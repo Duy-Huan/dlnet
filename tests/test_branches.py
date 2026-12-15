@@ -20,12 +20,16 @@ from dlnet import (
     gan_data,
     latex,
     objectives,
+    plan,
+    report,
     search,
     seeds,
+    selfmanage_cli,
+    service,
     surrogate,
     tensor_lora,
     unfold,
-)
+)  # fmt: skip
 
 
 # ----------------------------------------------------------------------------- core.py
@@ -148,3 +152,50 @@ def test_select_fills_by_rank_when_the_family_cap_leaves_room():
     cands = [{"family": "same", "origin": "random", "params": 100 + i} for i in range(5)]
     kept, _ = seeds.select(cands, {"n_train": 100}, n=4, max_per_family=1)
     assert len(kept) == 4 and len({id(c) for c in kept}) == 4
+
+
+# ----------------------------------------------------------------------------- report.py
+def test_observations_without_any_validation_score_skip_the_best_epoch_rule():
+    rows = [{"epoch": i, "train_loss": 1.0 / (i + 1)} for i in range(1, 4)]
+    obs = report.observations({"hparams": {"epochs": 3}}, rows, None)
+    assert not any("Best validation score" in o for o in obs)
+    assert any("Training loss" in o for o in obs)
+
+
+def test_observations_compare_with_the_design_only_when_both_scores_exist():
+    rows = [
+        {"epoch": 1, "val": 0.5, "train_loss": 1.0},
+        {"epoch": 2, "val": 0.6, "train_loss": 0.5},
+    ]
+    trial = {"hparams": {"epochs": 2}, "final": {"test": {"score": 0.6}}}  # no final val
+    obs = report.observations(trial, rows, {"val": 0.55, "test": 0.5})
+    assert not any("Design run estimate" in o for o in obs)
+
+
+# ----------------------------------------------------------------------------- plan.py
+def test_plan_text_without_a_classical_reference_has_no_to_beat_line():
+    p = {
+        "data": "d.csv", "plugin": "tabular", "task": "classification", "metric": "accuracy",
+        "budget": {"text": "1m"}, "shape": {"n_train": 10, "in_dim": 3, "out_dim": 2},
+        "candidates": {"valid": 4, "generated": 5, "families": ["mlp"]},
+        "timing": {"sec_per_epoch_median": None}, "seconds_design": 30, "reference": [],
+        "seconds_total": 30, "warnings": [],
+    }  # fmt: skip
+    out = plan.text(p)
+    assert "to beat" not in out and "total: about" in out
+
+
+# ----------------------------------------------------------------------------- service.py
+def test_releasing_no_run_folder_is_a_no_op(tmp_path):
+    service.Workspace(tmp_path / "w").release_run(None)
+
+
+# ----------------------------------------------------------------------------- selfmanage_cli.py
+def test_update_with_nothing_to_run_prints_no_command_line(monkeypatch, capsys):
+    out = {"status": "newer", "current": "1.0.0", "latest": "1.1.0", "install": {"kind": "pip", "can_self_update": True},
+           "commands": [], "applied": False}  # fmt: skip
+    monkeypatch.setattr(selfmanage_cli.selfmanage, "update", lambda *a, **k: dict(out))
+    args = type("A", (), {"check": False, "via": None, "yes": False, "dir": None, "json": False})()
+    assert selfmanage_cli.run_update(args) == 0
+    text = capsys.readouterr().out
+    assert "1.0.0 -> 1.1.0" in text and "would run" not in text
