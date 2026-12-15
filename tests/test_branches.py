@@ -241,3 +241,66 @@ def test_train_with_json_prints_only_the_result_on_stdout(ws, capsys):
     cap = capsys.readouterr()
     assert rc == 0 and "training " not in cap.out  # the "id: training ..." line is for people
     json.loads(cap.out)
+
+
+# ----------------------------------------------------------------------------- mcp_http.py
+@pytest.fixture
+def mcp_server_factory(tmp_path):
+    import threading
+
+    from dlnet import mcp_http, mcp_tools
+
+    made = []
+
+    def make(**cfg):
+        svc = mcp_tools.Service(tmp_path / f"ws{len(made)}", max_jobs=1, default_wait=30)
+        httpd = mcp_http.make_server(svc, mcp_http.Config(port=0, token="t", quiet=True, **cfg))
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        made.append((httpd, svc))
+        return httpd
+
+    yield make
+    for httpd, svc in made:
+        httpd.shutdown()
+        httpd.server_close()
+        svc.close()
+
+
+def test_a_forbidden_origin_stops_every_verb_before_it_does_anything(mcp_server_factory):
+    from test_mcp_http import TOKEN, Client
+
+    c = Client(mcp_server_factory(), token=TOKEN)
+    evil = {"Origin": "https://evil.example"}
+    for method, path in (
+        ("GET", "/healthz"),
+        ("GET", "/"),
+        ("GET", "/mcp"),
+        ("DELETE", "/mcp"),
+        ("PUT", "/files/x.txt"),
+    ):
+        code, _, _ = c.request(method, path, b"x" if method == "PUT" else None, evil)
+        assert code == 403, (method, path)
+
+
+def test_head_answers_with_headers_and_no_body(mcp_server_factory):
+    from test_mcp_http import Client
+
+    r, data = Client(mcp_server_factory(), token=None).request("HEAD", "/healthz", raw=True)
+    assert r.status == 200 and data == b""
+
+
+def test_a_server_bound_beyond_loopback_does_not_check_the_host_header(mcp_server_factory):
+    from test_mcp_http import Client
+
+    httpd = mcp_server_factory(host="0.0.0.0")
+    code, _, _ = Client(httpd, token="t").request(
+        "GET", "/status", headers={"Host": "some.name.example"}
+    )
+    assert code == 200
+
+
+def test_a_stateless_server_answers_without_a_session(mcp_server_factory):
+    from test_mcp_http import Client
+
+    code, body, _ = Client(mcp_server_factory(stateless=True), token="t").rpc("ping")
+    assert code == 200 and body["result"] == {}
