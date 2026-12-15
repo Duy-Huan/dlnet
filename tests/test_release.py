@@ -199,3 +199,80 @@ def test_npm_version_without_a_version_field_is_reported(tmp_path):
     (root / release.NPM_PACKAGE).write_text("{}")
     assert release.npm_version(root) == ""
     assert any("version mismatch" in e for e in release.check(root))
+
+
+# ---------------------------------------------------------------- release notes per version
+NOTES = (
+    "# DLNet v0.2.0\n\n## What changed\n\n### Added\n- b\n\n## Upgrade notes\n\nNone.\n\n"
+    "## Not verified\n\nNothing was run on Windows.\n"
+)
+
+
+def make_notes(root, text=NOTES, version="0.2.0"):
+    folder = root / "docs" / "releases"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"v{version}.md").write_text(text, encoding="utf-8")
+
+
+def test_the_current_version_has_release_notes_that_agree_with_the_changelog():
+    version = release.pyproject_version()
+    assert release.notes_file_errors(version) == []
+    assert release.release_body(version).startswith("## What changed")
+
+
+def test_unreleased_fixes_have_a_draft_notes_file():
+    draft = (ROOT / "docs" / "releases" / "unreleased.md").read_text(encoding="utf-8")
+    assert draft.startswith("# Unreleased") and "## What changed" in draft
+
+
+def test_notes_file_must_exist_and_have_the_three_sections(tmp_path):
+    root = make_repo(tmp_path)
+    assert any("missing" in e for e in release.notes_file_errors("0.2.0", root))
+    make_notes(root, "# DLNet v0.2.0\n\n## What changed\n\n### Added\n- b\n")
+    errors = release.notes_file_errors("0.2.0", root)
+    assert any("Upgrade notes" in e for e in errors) and any("Not verified" in e for e in errors)
+
+
+def test_notes_file_must_repeat_the_changelog_section(tmp_path):
+    root = make_repo(tmp_path)
+    make_notes(root, NOTES.replace("- b", "- something else"))
+    assert any("disagree" in e for e in release.notes_file_errors("0.2.0", root))
+    make_notes(root)
+    assert release.notes_file_errors("0.2.0", root) == []
+    make_notes(root, NOTES.replace("None.", "TODO"))
+    assert any("TODO" in e for e in release.notes_file_errors("0.2.0", root))
+
+
+def test_check_requires_the_notes_file_only_where_docs_releases_exists(tmp_path):
+    root = make_repo(tmp_path)
+    assert release.check(root) == []  # no docs/releases folder: not a repo that keeps notes
+    make_notes(root, version="0.1.0")
+    assert any("v0.2.0.md" in e for e in release.check(root))
+    make_notes(root)
+    assert release.check(root) == []
+
+
+def test_release_body_is_the_file_without_its_title(tmp_path):
+    root = make_repo(tmp_path)
+    make_notes(root)
+    assert release.release_body("0.2.0", root) == NOTES.split("\n\n", 1)[1].strip()
+
+
+def test_body_command_prints_the_notes_of_the_current_version(capsys):
+    assert release.main(["body", release.pyproject_version()]) == 0
+    assert capsys.readouterr().out.startswith("## What changed")
+
+
+def test_bump_writes_a_notes_skeleton_that_check_rejects_until_filled(tmp_path):
+    root = make_repo(tmp_path)
+    make_notes(root)
+    release.bump("0.3.0", "2030-01-01", root)
+    skeleton = release.notes_file("0.3.0", root)
+    assert skeleton.exists()
+    assert "TODO" in skeleton.read_text(encoding="utf-8")
+    assert any("TODO" in e for e in release.check(root))
+
+
+def test_release_workflow_publishes_the_notes_file():
+    text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert 'scripts/release.py body "$V"' in text

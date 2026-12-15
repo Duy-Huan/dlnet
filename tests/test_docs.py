@@ -92,7 +92,7 @@ def _unlisted_modules(doc: str, root: Path) -> list[str]:
     """
     import fnmatch
 
-    prose = re.sub(r"```.*?```", "", doc, flags=re.S)  # code fences would unpair the backticks
+    prose = re.sub(r"```.*?```", "", doc, flags=re.DOTALL)  # code fences would unpair the backticks
     tokens = [t.removeprefix("dlnet/").removesuffix(".py") for t in re.findall(r"`([^`]+)`", prose)]
     missing = []
     for f in sorted((root / "dlnet").glob("*.py")):

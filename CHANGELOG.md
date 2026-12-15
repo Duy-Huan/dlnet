@@ -7,6 +7,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 ## [Unreleased]
 
 ### Added
+- **Release notes per version**: `docs/releases/v<version>.md` (what changed, upgrade notes, what was not verified) for 2.5.0; `scripts/release.py check` and `tests/test_release.py` fail when the current version has no notes file or its "What changed" differs from the CHANGELOG section; `release.yml` publishes the file as the GitHub Release body (`release.py body`).
 - **Release gate** (agent.md 11.3): `release.yml` has a `gate` job that runs the whole `ci.yml` (lint, tests on 3.10-3.12 with no skip, regression, e2e, coverage at `fail_under = 100`) before any installer is built or a tag is created, unless `promote.yml` already ran it on the same tree (`ci_done`). `tests/test_release.py::test_release_gate_cannot_be_weakened` pins the wiring and the 100 % floor.
 
 ### Changed
