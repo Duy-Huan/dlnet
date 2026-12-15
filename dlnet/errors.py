@@ -131,10 +131,6 @@ CATALOG: dict[str, Entry] = {
         "An array in the file has a shape the chosen plugin cannot use.",
         "Reshape the data as the message says (doc/user-guide.md, data formats).",
     ),
-    "E-UNFOLD-DATA": Entry(
-        "The .npz for `dlnet unfold` does not hold the arrays A, Y and X with matching shapes.",
-        "Save A (m x n), Y (N x m) and X (N x n) with the same names (doc/user-guide.md, unfolding).",
-    ),
     "E-ARGS-INVALID": Entry(
         "A tool or form argument is missing, unknown or has the wrong form.",
         "Fix the argument as the message says; `dlnet_help` (MCP) and `dlnet <command> --help` list every option.",

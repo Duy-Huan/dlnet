@@ -39,7 +39,14 @@ def test_every_cli_error_site_names_a_catalogued_id():
     assert not missing, f"CliError without a catalogued error_id: {missing}"
 
 
-SELF_CONTAINED = {"core.py", "inference.py", "array_data.py", "hsi_data.py", "hsi_sr_data.py"}
+SELF_CONTAINED = {
+    "core.py",
+    "inference.py",
+    "unfold.py",
+    "array_data.py",
+    "hsi_data.py",
+    "hsi_sr_data.py",
+}
 
 
 def test_every_service_error_site_names_an_id():

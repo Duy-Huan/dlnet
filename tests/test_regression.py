@@ -2620,3 +2620,32 @@ def test_bug_012_unregistering_an_entry_that_was_never_added_touches_nothing(tmp
     mcp_clients.disconnect("codex")
     assert cfg.read_text() == "[tui]\n" and cfg.stat().st_mtime_ns == before
     assert not list(tmp_path.glob("*.dlnet-backup"))
+
+
+# ------------------------------------------------------------------ QA browser tier: BUG-013, BUG-014
+
+
+def _new_js() -> str:
+    from pathlib import Path
+
+    return (Path(cli.__file__).parent / "ui" / "js" / "pages" / "new.js").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_bug_013_the_custom_budget_input_is_never_re_parented_while_typing():
+    """`put(budgets, ..., custom)` replaced the children on every keystroke: the input node was
+    detached and re-attached, so the browser dropped its focus after each character (no JS runtime
+    in the test image, so the source is pinned: the redraw may only touch the preset buttons)."""
+    import re
+
+    src = _new_js()
+    assert not re.search(r"put\(\s*budgets\b[^;]*\bcustom\b", src, flags=re.DOTALL)
+    assert "budgets.append(custom)" in src or "budgets.appendChild(custom)" in src  # attached once
+
+
+def test_bug_014_run_lands_on_the_job_not_on_a_run_page_that_does_not_exist_yet():
+    src = _new_js()
+    start = src[src.index("async function start()") :]
+    assert "#/designs/run/" not in start.split("catch (e)")[0]
+    assert start.count("#/lab/jobs?id=") >= 2  # the CLI path and the tool path
