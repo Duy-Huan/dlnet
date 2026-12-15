@@ -285,6 +285,17 @@ list the domain plugins: file formats, tasks, split unit and metrics
 |---|---|---|---|
 | `--json` |  |  | print JSON (for scripts and AI) |
 
+## `dlnet advise`
+
+which model families to try first on a finished run's data, and why (no training)
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `path` | yes |  | a run folder (its profile.json) or a profile.json file |
+| `--meta-store` |  |  | a meta store (jsonl) whose vote is blended in |
+| `--top` |  | `3` | favoured families (one more slot is reserved) |
+| `--json` |  |  | print JSON (for scripts and AI) |
+
 ## `dlnet ui`
 
 optional web interface on this machine (the CLI stays the main tool)

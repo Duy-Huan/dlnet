@@ -57,6 +57,10 @@ Conclusion: learning from earlier runs is clearly better than hand rules and par
 
 An external AI CLI ranks candidates and proposes specs; the answer is treated as data, statically checked, and then enters Borda as one ranker. Its effectiveness on real data is **not yet measured**. Details: [ai-advisor.md](ai-advisor.md).
 
+## 3c. Dataset-to-method advice (`dlnet advise`, v2.7.0 first slice)
+
+`dlnet/explore.py` turns a run's `profile.json` (its `problem_spec` block, intrinsic dimension, sizes) into ordered hypotheses: which families of the plugin to try first, the profile field each reason cites, catalog modules of the plugin's domain whose tag matches (`tensor` for low rank, `efficient` for few samples, `attn` for many), and a falsifier that uses the validation sampling noise. The rules are priors: few training samples (< 2000) favour compact families and disfavour attention, many (>= 50000) favour attention, an intrinsic dimension below 25% of the features favours the low-rank families. The meta-recommender's vote (`--meta-store`, at least 3 records of the plugin) is averaged in by rank position. One slot is always reserved for a family the rules did not favour. Limits: the rule prior has not been measured against the baselines (agent.md 16.5 found a hand-written prior did not predict ranking), `dlnet design` does not use the advice yet, and no agent is involved; every reply is checked by `explore.check` (only family and catalog names pass).
+
 ## 4. Zero-cost proxies (measure only, do not drop)
 
 | Proxy | Source | Checked against |
