@@ -156,7 +156,7 @@ def reconstruction(cfg, dims):
 
 # ------------------------------------------------------------ super-resolution
 
-HSI_SR = ("srcnn", "vdsr", "edsr", "rcan", "sspsr", "fcnn3d", "swinir", "mst", "lowrank")
+HSI_SR = ("srcnn", "vdsr", "edsr", "rcan", "sspsr", "fcnn3d", "swinir", "mst", "lowrank", "unfold")
 
 
 def hsi_sr(cfg, dims):
@@ -167,6 +167,11 @@ def hsi_sr(cfg, dims):
         return S(conv(w, 9), conv(max(w // 2, 1), 1))
     if f == "vdsr":  # VDSR (Kim et al., CVPR 2016): plain 3x3 stack, global residual in the head
         return S(*[conv(w) for _ in range(d)])
+    if f == "unfold":  # unrolled proximal gradient with a learned prox (v2.6.0 hybrid line)
+        sc, hid = int(cfg["scale"]), max(w, 8)
+        return S(N("sr_unfold_init", scale=sc),
+                 *[N("sr_pg_stage", scale=sc, sigma=0.8, ksize=3, hidden=hid) for _ in range(d)],
+                 N("sr_unfold_out", scale=sc))  # fmt: skip
     if f == "fcnn3d":  # 3D-FCNN (Mei et al. 2017): 3-D convolutions over (bands, H, W)
         return S(N("sr3d", width=w, depth=d))
     block = {

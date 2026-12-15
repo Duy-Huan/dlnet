@@ -90,6 +90,7 @@ SPACE = {
     "fcnn3d": {"width": [8, 16], "depth": [2, 3]},
     "swinir": {"width": [32, 64], "depth": [1, 2]},  # SwinIR RSTB blocks (v2.6.0 transformer line)
     "mst": {"width": [32, 64], "depth": [1, 2]},  # MST++ spectral attention blocks
+    "unfold": {"width": [16, 32], "depth": [2, 4]},  # unrolled proximal gradient (hybrid line)
     "lowrank": {
         "width": [32, 64],
         "depth": [2, 4],
