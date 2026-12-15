@@ -1,6 +1,6 @@
 import { api, fileUrl } from "../api.js";
 import { act, copy, ctaLink, empty, head, toast } from "../components.js";
-import { S, ago, busy, bytes, commandText, duration, every, h, oneLine, put, statusEl, statusText, store, t, when } from "../core.js";
+import { S, ago, busy, bytes, commandText, duration, everyWhenBusy, h, oneLine, put, statusEl, statusText, store, t, when } from "../core.js";
 
 export async function viewJobs(main, _rest, params) {
   const st = { id: params.id || null, filter: store("jobs_filter") || "all", offset: 0, follow: true, jobs: [] };
@@ -41,16 +41,16 @@ export async function viewJobs(main, _rest, params) {
     st.offset = r.offset + new TextEncoder().encode(r.text).length;
     if (st.follow) logPre.scrollTop = logPre.scrollHeight;
     const cmd = commandText(j.argv);
-    const headEl = h("div", { class: "head", style: "margin-bottom:12px" },
-      h("div", { style: "min-width:0" }, h("h3", { class: "mono", style: "overflow-wrap:anywhere" }, j.title),
-        h("div", { class: "row", style: "font-size:12px; color:var(--muted)" }, statusEl(j.status), t("origin." + j.origin), "·", when(j.created),
+    const headEl = h("div", { class: "head u-margin-bottom-12px" },
+      h("div", { class: "u-min-width-0" }, h("h3", { class: "mono u-overflow-wrap-anywhere" }, j.title),
+        h("div", { class: "row u-font-size-12px-color-var-muted" }, statusEl(j.status), t("origin." + j.origin), "·", when(j.created),
           j.run_seconds ? "· " + duration(j.run_seconds) : null, j.error ? h("span", { class: "bad" }, "· " + j.error) : null)),
       h("div", { class: "row" },
         j.out ? h("a", { class: "btn", href: j.out.startsWith("runs/") && j.out.split("/").length === 2 ? "#/designs/run/" + encodeURIComponent(j.out.split("/")[1]) : fileUrl(j.out) }, t("jobs.output")) : null,
         h("a", { class: "btn", href: fileUrl(j.log, true) }, t("jobs.download_log")),
         busy(j.status) ? h("button", { type: "button", class: "danger", onclick: act(async () => { await api("POST", "/api/job/cancel", { id: j.job_id }); toast(t("run.cancelled")); tick(); }) }, t("jobs.cancel")) : null));
-    put(detail, headEl, cmd ? h("details", { style: "margin-bottom:10px" }, h("summary", { class: "hint" }, t("run.command")),
-      h("div", { class: "row", style: "align-items:flex-start; margin-top:8px" }, h("pre", { class: "code", style: "flex:1" }, cmd), h("button", { type: "button", class: "chip", onclick: () => copy(oneLine(cmd)) }, t("common.copy")))) : null,
+    put(detail, headEl, cmd ? h("details", { class: "u-margin-bottom-10px" }, h("summary", { class: "hint" }, t("run.command")),
+      h("div", { class: "row u-align-items-flex-start-margin-top-8px" }, h("pre", { class: "code u-flex-1" }, cmd), h("button", { type: "button", class: "chip", onclick: () => copy(oneLine(cmd)) }, t("common.copy")))) : null,
       logPre, h("p", { class: "hint" }, t("jobs.log_hint", { size: bytes(r.size) })));
   }
   async function load() {
@@ -59,13 +59,13 @@ export async function viewJobs(main, _rest, params) {
     drawList();
   }
   put(main, head(t("jobs.title"), t("jobs.lead")), live,
-    h("div", { class: "split" }, h("div", { class: "side" }, filters, h("div", { class: "card", style: "padding:6px; max-height:70vh; overflow:auto" }, list)), detail));
+    h("div", { class: "split" }, h("div", { class: "side" }, filters, h("div", { class: "card u-padding-6px-max-height-70vh-overflow-auto" }, list)), detail));
   drawFilters();
   await load();
   await tick();
   let n = 0;
-  every(1500, async () => {
+  everyWhenBusy(1500, async () => {
     if (S.view !== "lab/jobs") return;
     try { if (++n % 3 === 0) await load(); await tick(); } catch (e) { /* next tick */ }
-  });
+  }, () => st.jobs.some((j) => busy(j.status)));
 }

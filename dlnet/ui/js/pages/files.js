@@ -7,7 +7,7 @@ export async function viewFiles(main) {
   const preview = h("div", { class: "grow card" });
   let selected = null;
   const drop = h("div", { class: "drop" }, t("files.drop"));
-  const picker = h("input", { type: "file", multiple: true, style: "display:none", onchange: () => upload(picker.files) });
+  const picker = h("input", { type: "file", multiple: true, hidden: true, onchange: () => upload(picker.files) });
   drop.append(" ", h("button", { type: "button", class: "chip", onclick: () => picker.click() }, t("files.choose")), picker);
   drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
   drop.addEventListener("dragleave", () => drop.classList.remove("over"));
@@ -29,10 +29,10 @@ export async function viewFiles(main) {
   async function show(entry) {
     selected = entry.path;
     for (const b of tree.querySelectorAll(".item")) b.classList.toggle("on", b.dataset.path === selected);
-    const kids = [h("div", { class: "mono", style: "font-weight:500; overflow-wrap:anywhere" }, entry.path),
-      h("div", { class: "hint", style: "margin:4px 0 16px" }, bytes(entry.bytes) + " · " + entry.modified)];
+    const kids = [h("div", { class: "mono u-font-weight-500-overflow-wrap-anywhere" }, entry.path),
+      h("div", { class: "hint u-margin-4px-0-16px" }, bytes(entry.bytes) + " · " + entry.modified)];
     const e = ext(entry.path);
-    const actions = h("div", { class: "row", style: "margin-top:16px" });
+    const actions = h("div", { class: "row u-margin-top-16px" });
     if (DATA_EXT.includes(e) && entry.path.startsWith("data/")) {
       const info = h("div", { class: "grid3 sunken" }, h("div", { class: "hint" }, t("files.detecting")));
       kids.push(info);
@@ -51,8 +51,8 @@ export async function viewFiles(main) {
       }).catch((err) => { if (selected === entry.path) put(info, h("p", { class: "hint warn" }, t("files.not_data") + " " + err.message)); });
     }
     if (TEXT_EXT.includes(e) && entry.bytes < 2_000_000) {
-      const pre = h("pre", { class: "code", style: "max-height:420px; overflow:auto" }, "…");
-      kids.push(h("div", { style: "margin-top:14px" }, pre));
+      const pre = h("pre", { class: "code u-max-height-420px-overflow-auto" }, "…");
+      kids.push(h("div", { class: "u-margin-top-14px" }, pre));
       tool("dlnet_read_file", { path: entry.path, limit: 6000 }).then((r) => { pre.textContent = r.text + (r.more ? "\n…" : ""); })
         .catch((err) => { pre.textContent = err.message; });
     }
@@ -68,7 +68,7 @@ export async function viewFiles(main) {
     const items = [];
     for (const e of entries) {
       const folder = e.path.includes("/") ? e.path.slice(0, e.path.lastIndexOf("/") + 1) : "./";
-      if (folder !== last) { items.push(h("div", { class: "mono hint", style: "padding:12px 10px 4px; overflow-wrap:anywhere" }, folder)); last = folder; }
+      if (folder !== last) { items.push(h("div", { class: "mono hint u-padding-12px-10px-4px-overflow-wrap-anywhere" }, folder)); last = folder; }
       if (e.type === "dir") continue;
       items.push(h("button", { class: "item", type: "button", "data-path": e.path, onclick: () => show(e) },
         h("span", { class: "mono", title: e.path }, e.path.slice(folder === "./" ? 0 : folder.length)), h("span", { class: "meta" }, bytes(e.bytes))));
@@ -81,6 +81,6 @@ export async function viewFiles(main) {
       h("button", { type: "button", class: "primary", onclick: () => importFromComputer(() => load()) }, t("files.import")),
       h("button", { type: "button", onclick: act(() => api("POST", "/api/reveal", { path: "data" })) }, t("common.reveal"))),
     drop,
-    h("div", { class: "split", style: "margin-top:20px" }, h("nav", { class: "side card", style: "padding:6px; max-height:70vh; overflow:auto", "aria-label": t("files.title") }, tree), preview));
+    h("div", { class: "split u-margin-top-20px" }, h("nav", { class: "side card u-padding-6px-max-height-70vh-overflow-auto", "aria-label": t("files.title") }, tree), preview));
   await load();
 }

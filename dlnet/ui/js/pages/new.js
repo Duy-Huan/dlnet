@@ -275,14 +275,14 @@ function renderPlan(p) {
   rows.push(kv(t("plan.total"), duration(p.seconds_total)));
   const ref = (p.reference || [])[0];
   if (ref) rows.push(kv(t("plan.to_beat"), ref.name + " · val " + fmt(ref.val) + " · test " + fmt(ref.test)));
-  const kids = [h("h2", { style: "margin-top:24px" }, t("plan.title")), h("div", { class: "grid3 sunken" }, rows)];
+  const kids = [h("h2", { class: "u-margin-top-24px" }, t("plan.title")), h("div", { class: "grid3 sunken" }, rows)];
   if (p.rungs) kids.push(h("p", { class: "hint" }, p.rungs.map((r) => t("plan.rung", { r: r.rung, e: r.epochs, n: r.candidates })).join(" → ")));
   if (p.papers) {
-    kids.push(h("div", { style: "margin-top:14px" }, table([{ label: t("plan.paper") }, { label: t("run.col.params"), r: 1 }, { label: t("plan.time"), r: 1 }, { label: t("plan.reported") }, { label: t("runs.col.status") }],
+    kids.push(h("div", { class: "u-margin-top-14px" }, table([{ label: t("plan.paper") }, { label: t("run.col.params"), r: 1 }, { label: t("plan.time"), r: 1 }, { label: t("plan.reported") }, { label: t("runs.col.status") }],
       p.papers.map((x) => h("tr", {}, h("td", {}, x.paper || x.card.split("/").pop()),
         h("td", { class: "r num" }, x.params ? x.params.toLocaleString() : "—"), h("td", { class: "r num" }, x.code === "ok" ? duration(x.seconds) : "—"),
-        h("td", { style: "font-size:12px" }, (x.reported || []).filter((y) => y.metric).map((y) => (y.dataset || "?") + ": " + y.metric + " " + y.value).join("; ") || "—"),
-        h("td", { class: x.code === "ok" ? "good" : "warn", style: "font-size:12px" }, t("plan.status." + (x.code || "fail"), x.detail || {})))))));
+        h("td", { class: "u-font-size-12px" }, (x.reported || []).filter((y) => y.metric).map((y) => (y.dataset || "?") + ": " + y.metric + " " + y.value).join("; ") || "—"),
+        h("td", { class: "u-font-size-12px", class: x.code === "ok" ? "good" : "warn" }, t("plan.status." + (x.code || "fail"), x.detail || {})))))));
   }
   for (const w of p.warnings || []) kids.push(h("p", { class: "warn" }, t("plan.warn." + w.code, w.params || {})));
   kids.push(h("p", { class: "hint" }, t("plan.note")));

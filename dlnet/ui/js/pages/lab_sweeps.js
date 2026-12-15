@@ -4,7 +4,7 @@ import { DATA_EXT, ext, fmt, h, put, statusEl, store, t } from "../core.js";
 import { csvColumns, guessTarget } from "../forms.js";
 
 export function sweepsCard(colabData) {
-  const box = h("details", { class: "card", style: "margin-bottom:16px", open: store("sweep_open") === "1" ? "open" : null });
+  const box = h("details", { class: "card u-margin-bottom-16px", open: store("sweep_open") === "1" ? "open" : null });
   box.addEventListener("toggle", () => store("sweep_open", box.open ? "1" : "0"));
   const body = h("div");
   const st = { id: null, list: [], cur: null };
@@ -12,7 +12,7 @@ export function sweepsCard(colabData) {
     "not tested": t("sweep.v_untested"), "-": t("sweep.v_none") })[v] || v;
   const cfg = (hp) => Object.entries(hp).filter(([k]) => k !== "target").sort().map(([k, v]) => k + "=" + (typeof v === "number" ? +v.toPrecision(4) : v)).join(" ");
   function detail(g) {
-    const kids = [h("div", { class: "row", style: "align-items:center" }, h("strong", { class: "mono" }, g.id), statusEl(g.status),
+    const kids = [h("div", { class: "row u-align-items-center" }, h("strong", { class: "mono" }, g.id), statusEl(g.status),
       h("span", { class: "hint" }, g.done + "/" + g.total + " · " + g.backends.join(" + ") + (g.colab_units !== null && g.colab_units !== undefined ? " · " + t("colab.units_used", { n: g.colab_units }) : "")))];
     if (g.estimate) kids.push(h("p", { class: "hint" }, t("sweep.estimate", { units: g.estimate.units === null ? "?" : g.estimate.units, n: g.estimate.trials, balance: g.estimate.balance === null ? "?" : g.estimate.balance })));
     if (g.waiting) kids.push(h("p", { class: "warn" }, t("sweep.waiting") + " " + g.waiting));
@@ -58,13 +58,13 @@ export function sweepsCard(colabData) {
         note.textContent = t("sweep.plan_n", { n: r.count });
       } catch (e) { note.className = "bad"; note.textContent = e.message; }
     };
-    const field = (k, lab, type, w) => h("label", { class: "field" }, h("span", {}, lab), h("input", { type: type || "text", class: type ? null : "mono", style: "width:" + (w || 150) + "px", value: String(o[k]), oninput: (e) => { o[k] = e.target.value; preview(); } }));
+    const field = (k, lab, type, w) => h("label", { class: "field" }, h("span", {}, lab), h("input", { type: type || "text", class: (type ? "" : "mono ") + "w-" + (w || 150), value: String(o[k]), oninput: (e) => { o[k] = e.target.value; preview(); } }));
     const close = modal(h("h3", {}, t("sweep.new_title")),
-      h("div", { class: "field" }, h("span", {}, t("sweep.packages")), h("div", { style: "max-height:140px; overflow:auto" }, models.map((m) => h("label", { class: "row", style: "margin:2px 0" },
+      h("div", { class: "field" }, h("span", {}, t("sweep.packages")), h("div", { class: "u-max-height-140px-overflow-auto" }, models.map((m) => h("label", { class: "row u-margin-2px-0" },
         h("input", { type: "checkbox", checked: o.packages.has(m.package), onchange: (e) => { if (e.target.checked) o.packages.add(m.package); else o.packages.delete(m.package); preview(); } }), m.package)))),
       h("label", { class: "field" }, h("span", {}, t("lab.dataset")), h("select", { onchange: (e) => { o.data = e.target.value; drawTarget(); } }, files.map((f) => h("option", { value: f.path }, f.path)))),
       targetBox,
-      h("label", { class: "field" }, h("span", {}, t("sweep.space")), h("input", { type: "text", class: "mono", placeholder: "lr=0.001,0.003 wd=0.01,0.05", style: "width:100%", oninput: (e) => { o.space = e.target.value; preview(); } })),
+      h("label", { class: "field" }, h("span", {}, t("sweep.space")), h("input", { type: "text", class: "mono w-full", placeholder: "lr=0.001,0.003 wd=0.01,0.05", oninput: (e) => { o.space = e.target.value; preview(); } })),
       h("p", { class: "hint" }, t("sweep.space_hint")),
       h("div", { class: "row" }, h("label", { class: "field" }, h("span", {}, t("sweep.mode")), h("select", { onchange: (e) => { o.mode = e.target.value; preview(); } }, h("option", { value: "grid" }, t("sweep.grid")), h("option", { value: "random" }, t("sweep.random")))),
         field("n", t("sweep.n"), "number", 80), field("seeds", t("sweep.seeds"), "number", 80), field("epochs", t("models.epochs"), "number", 90)),
@@ -74,8 +74,8 @@ export function sweepsCard(colabData) {
         h("label", { class: "row" }, h("input", { type: "checkbox", disabled: colabReady ? null : "disabled", onchange: (e) => { o.colab = e.target.checked; } }), t("colab.colab") + (colabReady ? "" : " (" + t("colab.login_first") + ")")),
         field("slots", t("sweep.slots"), "number", 70), field("hours", t("sweep.hours_each"), "number", 80)),
       h("p", { class: "hint" }, t("colab.privacy")),
-      h("label", { class: "row", style: "margin:8px 0" }, h("input", { type: "checkbox", onchange: (e) => { o.promote = e.target.checked; } }), t("sweep.promote_opt")),
-      h("div", { class: "row", style: "margin-top:14px; justify-content:flex-end" },
+      h("label", { class: "row u-margin-8px-0" }, h("input", { type: "checkbox", onchange: (e) => { o.promote = e.target.checked; } }), t("sweep.promote_opt")),
+      h("div", { class: "row u-margin-top-14px-justify-content-flex-end" },
         h("button", { type: "button", class: "primary", onclick: act(async () => {
           const backends = [o.local ? "local" : null, o.colab ? "colab" : null].filter(Boolean);
           const a = { action: "start", packages: [...o.packages], data: o.data, space: o.space, mode: o.mode, n: Number(o.n), seeds: Number(o.seeds), backends,
@@ -100,7 +100,7 @@ export function sweepsCard(colabData) {
       h("p", { class: "hint" }, t("sweep.empty"));
     put(box, h("summary", {}, h("strong", {}, t("sweep.title")), " ", h("span", { class: "hint" }, String(st.list.length))), body);
     put(body, h("p", { class: "hint" }, t("sweep.lead")), h("div", { class: "row" }, h("button", { type: "button", class: "primary", onclick: act(newDialog) }, t("sweep.new"))), list,
-      ...(st.cur ? [h("div", { style: "margin-top:12px" }, ...detail(st.cur))] : []));
+      ...(st.cur ? [h("div", { class: "u-margin-top-12px" }, ...detail(st.cur))] : []));
   }
   async function refresh() {
     st.list = (await tool("dlnet_sweep", { action: "list" })).sweeps;

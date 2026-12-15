@@ -6,7 +6,7 @@ export const BUDGETS = ["5m", "10m", "1h", "400ep"];
 export const DATA_EXT = [".npz", ".npy", ".mat", ".csv"];
 export const TEXT_EXT = [".md", ".py", ".yaml", ".yml", ".json", ".txt", ".tex", ".log", ".csv", ".ipynb"];
 export const CLIENTS = ["claude", "codex", "antigravity"];
-export const S = { dict: {}, state: null, timer: null, view: null, chrome: null };
+export const S = { dict: {}, state: null, timers: new Set(), view: null, chrome: null };
 
 export function store(key, value) {
   try {
@@ -51,22 +51,21 @@ export const ICONS = {
   start: ["M3 13h8V3H3z", "M13 21h8V11h-8z", "M3 21h8v-6H3z", "M13 9h8V3h-8z"],
   designs: ["M12 3l8 4.5v9L12 21l-8-4.5v-9z", "M12 12l8-4.5", "M12 12v9", "M12 12L4 7.5"],
   connect: ["M12 3v4", "M5 11a7 7 0 0 1 14 0v4H5z", "M9 19h6", "M9 13h.01", "M15 13h.01"],
-  overview: ["M3 13h8V3H3z", "M13 21h8V11h-8z", "M3 21h8v-6H3z", "M13 9h8V3h-8z"],
   runs: ["M4 6h16", "M4 12h16", "M4 18h10"],
-  models: ["M12 3l8 4.5v9L12 21l-8-4.5v-9z", "M12 12l8-4.5", "M12 12v9", "M12 12L4 7.5"],
   lab: ["M9 3h6", "M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3", "M8 15h8"],
   jobs: ["M4 5h16v14H4z", "M8 10l3 2-3 2", "M13 15h3"],
   files: ["M3 7h6l2 2h10v10H3z"],
   commands: ["M5 7l5 5-5 5", "M12 19h7"],
-  ai: ["M12 3v4", "M5 11a7 7 0 0 1 14 0v4H5z", "M9 19h6", "M9 13h.01", "M15 13h.01"],
   system: ["M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M4 12h2", "M18 12h2", "M12 4v2", "M12 18v2", "M6.3 6.3l1.4 1.4", "M16.3 16.3l1.4 1.4", "M6.3 17.7l1.4-1.4", "M16.3 7.7l1.4-1.4"],
 };
+/* the names older markup still uses point at the one drawing */
+const ICON_ALIAS = { overview: "start", models: "designs", ai: "connect" };
 export function icon(name) {
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("aria-hidden", "true");
-  for (const d of ICONS[name] || []) {
+  for (const d of ICONS[ICON_ALIAS[name] || name] || []) {
     const p = document.createElementNS(NS, "path");
     p.setAttribute("d", d);
     svg.append(p);
@@ -134,19 +133,32 @@ export const oneLine = (cmd) => cmd.replace(/ \\\n {2}/g, " ");
 /** Re-runs the current route (after a retry, or when the page must be rebuilt). */
 export const reload = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
 
-/** One page timer at a time (S.timer; the router clears it on every route change). A page that needs two
- * loops runs both from one callback. */
+/** Page timers. The router clears all of them on every route change (clearTimers), so a page may start
+ * several loops; each one is also skipped while the tab is hidden. `fn` returns "stop" to end its own loop. */
 export function every(ms, fn) {
-  clearTimeout(S.timer);
-  S.timer = setInterval(() => { if (!document.hidden) fn(); }, ms);
+  const id = setInterval(async () => {
+    if (document.hidden) return;
+    if ((await fn()) === "stop") { clearInterval(id); S.timers.delete(id); }
+  }, ms);
+  S.timers.add(id);
+  return id;
+}
+/** `every`, but while `isBusy()` is false only every `slow`-th tick runs: an idle page stops polling hard. */
+export function everyWhenBusy(ms, fn, isBusy, slow = 6) {
+  let n = 0;
+  return every(ms, () => { if (isBusy() || ++n % slow === 0) return fn(); });
+}
+export function clearTimers() {
+  for (const id of S.timers) { clearInterval(id); clearTimeout(id); }
+  S.timers.clear();
 }
 
 /** Polls `fn` with back-off: every `ms`, 1.5x longer after each tick that changed nothing, up to `max`.
  * `fn` returns "stop" (done: no more ticks), true (something changed) or false (nothing changed).
- * Stops by itself when the page is left (the router clears S.timer, and `alive()` is checked). */
+ * Stops by itself when the page is left (the router clears the timers, and `alive()` is checked). */
 export function poll(fn, alive, ms = 10000, max = 30000) {
-  clearTimeout(S.timer);
   let delay = ms;
+  let id = null;
   const tick = async () => {
     if (!alive()) return;
     let r = false;
@@ -155,7 +167,10 @@ export function poll(fn, alive, ms = 10000, max = 30000) {
     }
     if (r === "stop" || !alive()) return;
     delay = r ? ms : Math.min(max, Math.round(delay * 1.5));
-    S.timer = setTimeout(tick, delay);
+    S.timers.delete(id);
+    id = setTimeout(tick, delay);
+    S.timers.add(id);
   };
-  S.timer = setTimeout(tick, delay);
+  id = setTimeout(tick, delay);
+  S.timers.add(id);
 }

@@ -1,7 +1,7 @@
 /* The page frame: version, theme, workspace link, and the live signals in the navigation. */
 
 import { api } from "./api.js";
-import { S, VERSION, busy, icon, put, store, t } from "./core.js";
+import { S, VERSION, icon, put, store, t } from "./core.js";
 
 export function applyChrome() {
   for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = t(el.dataset.i18n);
@@ -30,16 +30,27 @@ export async function loadState() {
   applyChrome();
 }
 
+let chromeBusy = false;
+
+/** Re-reads the chrome signals every 5 s while a job runs, every 20 s otherwise (and never in a hidden tab). */
+export function startChromePolling() {
+  const tick = async () => {
+    if (!document.hidden) await pollChrome();
+    setTimeout(tick, chromeBusy ? 5000 : 20000);
+  };
+  tick();
+}
+
 /** Running jobs (badge on Lab) and the MCP server (dot on Connect); both are read out politely. */
 export async function pollChrome() {
   try {
-    const { jobs } = await api("GET", "/api/jobs");
-    const n = jobs.filter((j) => busy(j.status)).length;
+    const st = await api("GET", "/api/state");  // one request: the job count rides along with the MCP state
+    const n = st.jobs_running || 0;
+    chromeBusy = n > 0;
     const b = document.getElementById("jobs-badge");
     b.hidden = !n;
     b.textContent = n;
     b.setAttribute("aria-label", t("chrome.jobs_running", { n }));
-    const st = await api("GET", "/api/state");
     const dot = document.getElementById("mcp-dot");
     dot.classList.toggle("on", !!st.mcp.running);
     dot.title = st.mcp.running ? t("ai.running") : t("ai.stopped");
