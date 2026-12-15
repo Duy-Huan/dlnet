@@ -48,4 +48,4 @@ Presets (check the flags against your CLI version):
 
 ## 2. MCP server
 
-Since v1.5, DLNet is an MCP server over HTTP (`dlnet serve`): an AI client connects and uses DLNet as a service to generate networks, train, evaluate and predict. The old stdio version (`dlnet mcp` of v0.16–v1.4) has been removed. How to run it, configure Claude Code / Codex / Antigravity, the tool list and security: **[mcp-server.md](mcp-server.md)**.
+Since v1.5, DLNet is an MCP server over HTTP (`dlnet serve`): an AI client connects and uses DLNet as a service to generate networks, train, evaluate and predict. It can also run over stdio (`dlnet mcp --stdio`, `dlnet mcp register <client>`). How to run it, configure Claude Code / Codex / Antigravity, the tool list and security: **[mcp-server.md](mcp-server.md)**.

@@ -33,7 +33,8 @@ The whole run sits inside `threads.limit(n)` (`--threads`): torch, OpenBLAS and 
 
 | Path | Role |
 |---|---|
-| `dlnet/cli.py` | The `design`, `selfcheck`, `zoo` commands; wires together every step above |
+| `dlnet/cli.py`, `cli_util.py`, `cli_tools.py`, `cli_schema.py` | `build_parser()` is the single source of every command and option; `cli_tools` holds the helper commands (welcome, quickstart, doctor, info, completion); `cli_schema` turns the parser into the dashboard forms |
+| `dlnet/design_run.py` | The `design` pipeline itself (load, profile, reference, generate, seed selection, search, export); `cli.py` only parses and dispatches |
 | `dlnet/plugins/` | Everything that depends on the data type: `tabular.py`, `hsi.py`, `arrays.py` (image classification, segmentation, reconstruction; time series; graphs; recommender) |
 | `dlnet/core.py`, `array_data.py`, `hsi_data.py` | Load, split and normalize data; `Trainer` (AdamW, cosine, checkpoint selection by validation) |
 | `dlnet/zoo/` | The module zoo and the architecture grammar (section 3) |
@@ -43,17 +44,21 @@ The whole run sits inside `threads.limit(n)` (`--threads`): torch, OpenBLAS and 
 | `dlnet/objectives.py` | Optimization objectives: accuracy, params, flops, balanced (MnasNet), pareto (NSGA-II) |
 | `dlnet/datacard.py`, `seeds.py`, `meta.py`, `surrogate.py` | Data features, seed selection, learning from earlier runs (kNN, portfolio, ZAP surrogate) |
 | `dlnet/advisor.py` | Optional AI: advisor that calls an AI CLI ([ai-advisor.md](ai-advisor.md)) |
+| `dlnet/mcp_schema.py`, `mcp_stdio.py`, `mcp_cli.py`, `mcp_clients.py`, `netutil.py` | Declarative tool definitions (JSON Schema 2020-12), the stdio transport (`dlnet mcp --stdio`), `dlnet mcp register <client>` and the client table, network helpers shared with `dlnet update` |
 | `dlnet/mcp_http.py`, `mcp_server.py`, `mcp_tools.py`, `service.py` | The `dlnet serve` MCP server: Streamable HTTP transport (authentication, sessions, SSE, file transfer), protocol layer (two MCP generations), 20 tools, isolated workspace and job queue ([mcp-server.md](mcp-server.md)) |
 | `dlnet/ui_server.py`, `dlnet/ui/` (`index.html`, `app.js`, `app.css`, `i18n/en.json`) | optional web interface `dlnet ui` (v1.7): HTTP server on 127.0.0.1 only, per-session token, calls the same MCP tools (`mcp_tools.Service`); static plain-JavaScript page, English strings from `i18n/en.json`, colors via CSS variables for light/dark ([ui.md](ui.md)) |
 | `dlnet/plan.py` | `dlnet plan` / tool `dlnet_plan`: estimates one `design` run (measures one training step per network, simulates successive halving against the budget) |
 | `dlnet/stats.py`, `dlnet/latex.py` | compare papers with top-1: paired t-test over runs, Holm correction; `results.tex` table (booktabs) |
+| `dlnet/zoo/ops_*.py` | Op families registered with `@op`: `basic`, `cnn`, `seq`, `vec`, `graph`, `gen`, `sr`, `hsi`, `img`, `domain`, `freq`, `modern`, `next`, `more`, `seq2`, `v21`; `ops_paper.py` (primitives named by paper diagrams), `ops_static.py` (the `static` card node: computations on the network's own tensors only). The versioned files (`v18`, `v21`, ...) are historical names, not release gates |
 | `dlnet/zoo/ops_prim.py` | (v1.8) primitive-layer library for paper cards and the importer: nearly all of `torch.nn` (conv / conv transpose per axis, all normalizations, activations, pooling, upsample, pad, embedding, LSTM / GRU) and tensor operations (reshape, permute, slice, select, chunk, reduce, operations with constants, fft); the `nd` kind for tensors that fit none of the existing kinds; nodes that merge several inputs (`add`, `sub`, `mul`, `div`, `concat`/`stack` along an axis, `matmul`, `attention`, `mha`, `einsum`, `linear_fn`, `conv_fn`); `param` (learnable parameter) and `static` (`StaticExpr`: a computation on weights only, such as a relative position bias table). Tag `primitive`: not picked by search |
 | `dlnet/zoo/ops_lib.py` | (v1.8) layers of a library that published networks use as whole blocks: the shifted-window attention of Swin v1/v2, ported from torchvision |
 | `dlnet/zoo/ops_v18.py` | (v1.8) efficient blocks for search, ported from timm and checked bit for bit: `pconv_block` (FasterNet), `gated_cnn_block` (MambaOut), `mobilevit_block`, `mobilevitv2_block`, `sdta_block` (EdgeNeXt) |
-| `dlnet/paper_import/` (package: `layers`, `tracing`, `tables`, `static`, `graph`, `card`) | (rewritten in v1.8) `torch.fx` + one real run: each node becomes a card line that records the original class name (`ref`); reused layers (`share`), merged/split batch axis, time-major tensors, large constants go to `.constants.npz`; (v1.8.1) tracing by real values when plain `torch.fx` fails (`_ConcreteTracer`), constants computed from sizes, in-place operations; `rebuild_check` / `copy_weights` (copies weights by layer name) are used by `paper verify` and `scripts/bench_import.py` |
+| `dlnet/paper_import/` (package: `layers`, `tracing`, `tables`, `static`, `graph`, `card`, `errors`) | (rewritten in v1.8) `torch.fx` + one real run: each node becomes a card line that records the original class name (`ref`); reused layers (`share`), merged/split batch axis, time-major tensors, large constants go to `.constants.npz`; (v1.8.1) tracing by real values when plain `torch.fx` fails (`_ConcreteTracer`), constants computed from sizes, in-place operations; `rebuild_check` / `copy_weights` (copies weights by layer name) are used by `paper verify` and `scripts/bench_import.py` |
 | `dlnet/proxies.py`, `hparams.py`, `profile.py` | Zero-cost proxies; lr / batch / weight decay; intrinsic dimension |
 | `dlnet/export.py`, `reference.py` | Output package, leaderboard, conclusion rules; classical baselines |
 | `dlnet/clock.py`, `threads.py`, `jsonsafe.py` | Budget clock and per-stage reporting; thread limits; standard JSON output (`NaN` → `null`) |
+| `dlnet/trials*.py`, `sweep*.py`, `report.py`, `envsetup.py`, `env_cli.py`, `colab*.py` | Training Lab: resumable trials, sweeps, reports, GPU scan and torch selection, Google Colab as a remote backend ([lab.md](lab.md)) |
+| `dlnet/selfmanage.py`, `selfmanage_cli.py`, `manifest.py` | `dlnet update` / `dlnet uninstall`; hash manifest that stops a modified exported package from running |
 | `dlnet/unfold*.py`, `gan_*.py` | The `unfold` (LISTA) and `gan` (DCGAN) commands |
 | `scripts/` | Checks against the original code (`verify_*.py`), measurements (`bench_*.py`), release, docs generation |
 

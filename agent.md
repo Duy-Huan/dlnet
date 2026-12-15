@@ -227,19 +227,15 @@ The standard deviation across seeds is < 0.01 dB because initialization is deter
 DLNet/
  ├─ agent.md  README.md  pyproject.toml
  ├─ dlnet/
- │   ├─ data/        # ingest, profile
- │   ├─ estimate/    # capacity, intrinsic-dim, proxies, modularity
- │   ├─ tensor/      # unfolding, CP/Tucker/TT/TR, rank selection
- │   ├─ plugins/     # tabular/ hsi/ image/ timeseries/ (loader, split, metric, stem, preset, prior)
- │   ├─ library/     # module registry + well-known preset baselines (see §13)
- │   ├─ evaluate/    # split, reference baseline set, metrics, reports (see §12)
- │   ├─ modules/     # computation/ routing/ aggregation/ unfolding/
- │   ├─ spec/        # ArchSpec, ProblemSpec (pydantic/dataclass)
- │   ├─ recommend/   # rules + meta-model
- │   ├─ search/      # BO, successive halving, Pareto
- │   ├─ compile/     # ArchSpec → nn.Module
- │   ├─ package/     # exporter + templates
- │   └─ cli.py       # `dlnet design --data X --task Y --budget Z`
+ │   ├─ cli.py (+ cli_util, cli_tools, cli_schema)   # parser and dispatch; the pipeline is design_run.py
+ │   ├─ core.py, search.py, proxies.py, seeds.py, hparams.py, objectives.py, surrogate.py, meta.py
+ │   ├─ export.py, inference.py, generate.py, standalone.py   # packages, verdict, templates copied into packages
+ │   ├─ plugins/     # tabular / arrays / hsi / hsi_sr (loader, split, metric, stem, preset, prior)
+ │   ├─ zoo/         # module registry (ops_*.py), grammar (space.py), presets, cost model, families (see §13)
+ │   ├─ paper.py, paper_import/   # paper cards and the importer
+ │   ├─ tensor.py, tensor_lora.py, unfold.py, unfold_run.py
+ │   ├─ mcp_*.py, service.py, ui_server.py, ui/   # MCP server (HTTP and stdio), shared job layer, dashboard
+ │   └─ trials.py, sweep.py, report.py, envsetup.py, colab*.py   # Training Lab
  ├─ benchmarks/      # standard datasets + reference baselines
  ├─ examples/
  └─ tests/
