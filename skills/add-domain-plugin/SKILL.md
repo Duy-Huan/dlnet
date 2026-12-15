@@ -1,21 +1,21 @@
 ---
 name: add-domain-plugin
-description: Thêm một plugin loại dữ liệu mới (image, timeseries, ...) vào DLNet theo giao diện DomainPlugin.
+description: Add a new data-type plugin (image, timeseries, ...) to DLNet following the DomainPlugin interface.
 triggers: plugin, domain, detect, prepare, loader, new data type
 ---
-# Thêm domain plugin
+# Add a domain plugin
 
-Tham chiếu mẫu: `dlnet/plugins/tabular.py` (đơn giản), `dlnet/plugins/arrays.py` + `dlnet/array_data.py` + `dlnet/array_lib.py` (ảnh và chuỗi thời gian, hai plugin chung một lớp cơ sở), `dlnet/plugins/hsi.py` + `dlnet/hsi_data.py` + `dlnet/hsi_lib.py` (đầy đủ). Giao diện: `dlnet/plugins/__init__.py`.
+Reference examples: `dlnet/plugins/tabular.py` (simple), `dlnet/plugins/arrays.py` + `dlnet/array_data.py` + `dlnet/array_lib.py` (images and time series, two plugins sharing one base class), `dlnet/plugins/hsi.py` + `dlnet/hsi_data.py` + `dlnet/hsi_lib.py` (complete). Interface: `dlnet/plugins/__init__.py`.
 
-1. Đọc `agent.md` §14.1 và skill `evaluate-honestly` (chia dữ liệu quyết định độ tin cậy của mọi kết quả).
-2. Viết `dlnet/<x>_data.py` (loader, chia split, build data dict) và `dlnet/<x>_lib.py` (thư viện mô hình, chỉ phụ thuộc torch). Hai file này được **copy nguyên vào từng gói xuất ra**, nên không import gì từ phần còn lại của `dlnet`.
-3. Viết `dlnet/plugins/<x>.py` kế thừa `DomainPlugin`: `name`, `model_file`, `extra_files`, `train_template`, `test_template`, `metric_keys`, `add_arguments`, `detect` (trả điểm 0–1), `prepare`, `profile`, `generate`, `build_model`, `reference`, `data_config`.
-4. Đăng ký trong `_registry()`.
-5. `prepare` trả data dict có `Xtr/Xva/Xte`, `ytr/yva/yte`, `y_raw`, `Xnp`, `in_dim`, `out_dim`, `task`, `primary`, `info`. Mọi bước fit (chuẩn hóa, PCA) chỉ dùng tập train.
-6. `reference` phải có baseline cổ điển **cùng mức thông tin đầu vào** với mô hình sâu (ví dụ HSI: cả phổ và phổ+không gian).
-7. `generate` phải bỏ cấu hình không build được (bắt `RuntimeError`/`ValueError`) và áp ngân sách tham số. Ghi rõ nếu ngân sách là heuristic.
-8. Test trong `tests/test_<x>.py`: loader roundtrip, kiểm tra không rò rỉ split, mọi họ mô hình forward đúng shape, một lần chạy end-to-end nhỏ. Test nặng dùng `pytest.importorskip("torch")`.
-9. Chạy `ruff check .` và `python3 -m pytest -q`, cập nhật `agent.md` §14 và `README.md`, rồi theo skill `git-dev-main`.
-10. Hai plugin cùng nhận một đuôi file (ví dụ `.npz`): `detect` phải mở file và nhìn tên mảng / số chiều, trả điểm cao hơn plugin chung chung (HSI trả 0,9 cho mọi `.npz`). Thêm test router phân biệt được các loại file (`tests/test_arrays.py::test_router_tells_images_series_and_hsi_apart`).
-11. Tùy chọn CLI trùng tên giữa các plugin gây lỗi argparse: đăng ký một lần, bắt `argparse.ArgumentError` ở plugin còn lại, và đọc bằng `getattr(args, ..., None)`.
-12. Kiểu dữ liệu mới (không phải tensor đồng nhất): thêm kiểu vào `KINDS` của zoo, cách tạo tensor dò (`core.probe`), dữ liệu trong `array_data.py` (cả `build_any` để `train.py` xuất ra dựng lại đúng), op, công thức họ, preset và bộ lấy mẫu; mẫu: `graph`, `ids`, `reconstruction` (tests/test_graph_ids.py, tests/test_reconstruction.py). Test của gói xuất ra phải tự tạo đầu vào đúng kiểu (ids là số nguyên, graph có ma trận kề đối xứng).
+1. Read `agent.md` §14.1 and the `evaluate-honestly` skill (the data split determines the reliability of every result).
+2. Write `dlnet/<x>_data.py` (loader, split, build the data dict) and `dlnet/<x>_lib.py` (model library, depends only on torch). These two files are **copied verbatim into every exported package**, so they import nothing from the rest of `dlnet`.
+3. Write `dlnet/plugins/<x>.py` inheriting `DomainPlugin`: `name`, `model_file`, `extra_files`, `train_template`, `test_template`, `metric_keys`, `add_arguments`, `detect` (returns a 0-1 score), `prepare`, `profile`, `generate`, `build_model`, `reference`, `data_config`.
+4. Register it in `_registry()`.
+5. `prepare` returns a data dict with `Xtr/Xva/Xte`, `ytr/yva/yte`, `y_raw`, `Xnp`, `in_dim`, `out_dim`, `task`, `primary`, `info`. Every fit step (normalization, PCA) uses the train set only.
+6. `reference` must include a classical baseline with **the same input information** as the deep model (e.g. HSI: both spectrum and spectrum+spatial).
+7. `generate` must drop configurations that cannot be built (catch `RuntimeError`/`ValueError`) and apply the parameter budget. State explicitly if the budget is heuristic.
+8. Tests in `tests/test_<x>.py`: loader roundtrip, no-split-leakage check, every model family forwards with the right shape, one small end-to-end run. Heavy tests use `pytest.importorskip("torch")`.
+9. Run `ruff check .` and `python3 -m pytest -q`, update `agent.md` §14 and `README.md`, then follow the `git-dev-main` skill.
+10. Two plugins accepting the same file extension (e.g. `.npz`): `detect` must open the file and look at array names / dimensions, returning a higher score than the generic plugin (HSI returns 0.9 for every `.npz`). Add a router test that tells the file types apart (`tests/test_arrays.py::test_router_tells_images_series_and_hsi_apart`).
+11. CLI options with the same name in different plugins cause an argparse error: register once, catch `argparse.ArgumentError` in the other plugin, and read with `getattr(args, ..., None)`.
+12. A new data kind (not a homogeneous tensor): add the kind to the zoo's `KINDS`, a way to build the probe tensor (`core.probe`), data in `array_data.py` (including `build_any` so the exported `train.py` rebuilds it correctly), ops, family recipes, presets and a sampler; examples: `graph`, `ids`, `reconstruction` (tests/test_graph_ids.py, tests/test_reconstruction.py). The exported package's tests must create inputs of the right kind themselves (ids are integers, graphs have a symmetric adjacency matrix).

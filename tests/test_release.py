@@ -33,7 +33,7 @@ def make_repo(tmp_path, pyproject="0.2.0", package="0.2.0", changelog=None):
 
             ## [0.2.0] - 2026-02-01
 
-            ### Thêm
+            ### Added
             - b
 
             ## [0.1.0] - 2026-01-01
@@ -60,7 +60,7 @@ def test_real_changelog_notes_are_non_empty_and_have_no_link_footer():
 def test_valid_repo_passes_and_notes_are_extracted_per_version(tmp_path):
     r = make_repo(tmp_path)
     assert release.check(r) == []
-    assert release.notes("0.2.0", r) == "### Thêm\n- b"
+    assert release.notes("0.2.0", r) == "### Added\n- b"
     assert release.notes("0.1.0", r) == "- a"
 
 

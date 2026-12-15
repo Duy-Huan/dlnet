@@ -71,7 +71,7 @@ def test_a_download_over_4_gb_is_refused(tmp_path, monkeypatch):
         def read(self, n):
             return Huge(b"x")
 
-    monkeypatch.setattr(mcp_tools.urllib.request, "urlopen", lambda req, timeout: Body())
+    monkeypatch.setattr(mcp_tools, "_open", lambda req, timeout: Body())
     with pytest.raises(ServiceError, match="larger than 4 GB"):
         svc.tool_fetch({"url": "https://example.org/big.npz"}, nop, lambda: False)
 

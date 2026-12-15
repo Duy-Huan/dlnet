@@ -662,3 +662,85 @@ def test_many_integer_classes_of_an_image_file_are_classes_not_a_regression():
     assert core.detect_task(np.repeat(np.arange(0, 90, 3), 4), labels=True) == "regression"  # gaps
     assert core.task_note(np.repeat(np.arange(5), 9), "classification") is None
     assert core.task_note(np.linspace(0, 1, 50), "regression") is None
+
+
+# ---- security audit (v2.4): file API of the MCP server -------------------------------------------
+
+
+def test_a_client_cannot_plant_code_in_runs_or_read_the_server_token(tmp_path):
+    """Audit v2.4: dlnet_write_file / PUT /files could write runs/<run>/<pkg>/train.py, which
+    dlnet_train then ran as the server user; jobs/dashboard.json (the MCP token) was readable."""
+    from dlnet import service
+
+    ws = service.Workspace(tmp_path / "ws")
+    for bad in ("runs/r/top1/train.py", "trials/t1/x.py", "sweeps/s.json", "jobs/x.json"):
+        with pytest.raises(service.ServiceError, match="written by the service only"):
+            ws.write(bad, b"print(1)")
+    assert ws.write("data/x.csv", b"a,b\n1,2\n")["bytes"] == 8
+    state = ws.root / "jobs" / "dashboard.json"
+    state.write_text('{"mcp": {"token": "secret"}}')
+    with pytest.raises(service.ServiceError, match="private"):
+        ws.read_text("jobs/dashboard.json")
+    assert "jobs/dashboard.json" not in {e["path"] for e in ws.listing("jobs")["entries"]}
+    assert (
+        service.Workspace(tmp_path / "ws", sandbox=False).write("runs/r/ok.py", b"1")["bytes"] == 1
+    )
+
+
+def test_fetch_checks_the_connected_address_and_every_redirect(monkeypatch):
+    """Audit v2.4: dlnet_fetch checked the DNS answer, then connected separately (DNS rebinding) and
+    followed redirects to anything (an internal host, plain http)."""
+    import http.client
+    import urllib.error
+    import urllib.request
+
+    from dlnet import mcp_tools
+
+    class Sock:
+        def __init__(self, ip):
+            self.ip, self.closed = ip, False
+
+        def getpeername(self):
+            return (self.ip, 443)
+
+        def close(self):
+            self.closed = True
+
+    def connect_to(ip):
+        def fake(self):
+            self.sock = Sock(ip)
+
+        monkeypatch.setattr(http.client.HTTPSConnection, "connect", fake)
+
+    connect_to("93.184.216.34")
+    mcp_tools._PublicHTTPSConnection("example.org").connect()  # a public address: fine
+    connect_to("169.254.169.254")
+    conn = mcp_tools._PublicHTTPSConnection("example.org")
+    with pytest.raises(OSError, match="non-public"):
+        conn.connect()
+    assert conn.sock.closed
+    assert isinstance(mcp_tools._PublicHTTPSHandler(), urllib.request.HTTPSHandler)
+    called = []
+    monkeypatch.setattr(
+        mcp_tools._PublicHTTPSHandler, "do_open", lambda self, cls, req: called.append(cls)
+    )
+    mcp_tools._PublicHTTPSHandler().https_open(object())
+    assert called == [mcp_tools._PublicHTTPSConnection]
+
+    redirect = mcp_tools._HttpsOnlyRedirect()
+    req = urllib.request.Request("https://example.org/a")
+    with pytest.raises(urllib.error.URLError, match="non-https"):
+        redirect.redirect_request(req, None, 302, "Found", {}, "http://intranet/x")
+    new = redirect.redirect_request(req, None, 302, "Found", {}, "https://example.org/b")
+    assert new.full_url == "https://example.org/b"
+    assert mcp_tools._open.__name__ == "_open"
+
+
+def test_download_file_names_cannot_break_the_header():
+    from dlnet import service
+
+    v = service.attachment('a"b\r\nSet-Cookie: x=1.csv')
+    assert "\r" not in v and "\n" not in v and v.count('"') == 2
+    assert "filename*=UTF-8''" in v and service.attachment("").startswith("attachment;")
+    v.encode("latin-1")  # http.server encodes headers as latin-1
+    service.attachment("\u1ea3nh.csv").encode("latin-1")

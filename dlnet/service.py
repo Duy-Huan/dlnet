@@ -29,6 +29,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import zipfile
 from pathlib import Path
 
@@ -68,12 +69,33 @@ class ServiceError(ValueError):
     """A problem the caller can fix (bad path, unknown job, ...): reported as a tool error."""
 
 
+def attachment(name: str) -> str:
+    """A Content-Disposition value that a file name cannot break (quotes, newlines, non-latin-1)."""
+    plain = re.sub(r"[^A-Za-z0-9._-]", "_", name) or "download"
+    return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{urllib.parse.quote(name)}"
+
+
 class Workspace:
     def __init__(self, root, sandbox: bool = True):
         self.root = Path(root).expanduser().resolve()
         self.sandbox = sandbox
         for d in ("data", "runs", "jobs"):
             (self.root / d).mkdir(parents=True, exist_ok=True)
+
+    # folders the service writes itself: a client may not put files there. runs/ holds exported
+    # packages whose train.py / predict.py the service executes, so a client able to write there
+    # could run its own code as the server user.
+    WRITE_PROTECTED = ("jobs", "runs", "trials", "sweeps")
+    # files a client may not read: the dashboard state holds the MCP token
+    PRIVATE = (("jobs", "dashboard.json"),)
+
+    def write_protected(self, full: Path) -> bool:
+        parts = full.relative_to(self.root).parts if full != self.root else ()
+        return self.sandbox and bool(parts) and parts[0] in self.WRITE_PROTECTED
+
+    def private(self, full: Path) -> bool:
+        parts = full.relative_to(self.root).parts if full != self.root else ()
+        return self.sandbox and parts in self.PRIVATE
 
     def path(self, p, must_exist: bool = False) -> Path:
         """Resolve a path given by a client. Relative paths are relative to the workspace; a path
@@ -134,6 +156,8 @@ class Workspace:
                 if len(entries) >= limit:
                     truncated = True
                     break
+                if self.private(cur / f):
+                    continue
                 with contextlib.suppress(OSError):
                     entries.append(self._entry(cur / f, (cur / f).stat()))
             if truncated:
@@ -146,6 +170,8 @@ class Workspace:
 
     def read_text(self, p: str, offset: int = 0, limit: int = 20_000, tail: bool = False) -> dict:
         full = self.path(p, must_exist=True)
+        if self.private(full):
+            raise ServiceError(f"{self.rel(full)} is private (it holds the server's token)")
         if not full.is_file():
             raise ServiceError(f"{self.rel(full)} is a folder; list it with dlnet_files")
         raw = full.read_bytes()
@@ -162,8 +188,11 @@ class Workspace:
 
     def write(self, p: str, data: bytes, overwrite: bool = False) -> dict:
         full = self.path(p)
-        if self.sandbox and self.root / "jobs" in [full, *full.parents]:
-            raise ServiceError("jobs/ is written by the service only")
+        if self.write_protected(full):
+            raise ServiceError(
+                f"{self.rel(full)}: jobs/, runs/, trials/ and sweeps/ are written by the service "
+                "only; put your data in data/"
+            )
         if full.exists() and not overwrite:
             raise ServiceError(f"{self.rel(full)} exists; pass overwrite=true to replace it")
         if full.is_dir():

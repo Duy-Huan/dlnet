@@ -1,17 +1,16 @@
 /* DLNet dashboard (`dlnet ui`). Plain JavaScript, no build step, no network access beyond this
- * machine. Every visible word comes from i18n/<lang>.json through t(); the two language files must
- * have the same keys (tests/test_ui.py). Data is put on the page with textContent only (h()), never
+ * machine. Every visible word comes from i18n/en.json through t(); every key used must exist and
+ * every key must be used (tests/test_ui.py). Data is put on the page with textContent only (h()), never
  * as HTML. Help texts of CLI options come from the CLI itself (English), shown as data. */
 "use strict";
 
 const TOKEN = document.querySelector('meta[name="dlnet-token"]').content;
 const VERSION = document.querySelector('meta[name="dlnet-version"]').content;
-const LANGS = ["en", "vi"];
 const BUDGETS = ["5m", "10m", "1h", "400ep"];
 const DATA_EXT = [".npz", ".npy", ".mat", ".csv"];
 const TEXT_EXT = [".md", ".py", ".yaml", ".yml", ".json", ".txt", ".tex", ".log", ".csv", ".ipynb"];
 const CLIENTS = ["claude", "codex", "antigravity"];
-const S = { dict: {}, lang: "en", state: null, timer: null, view: null, chrome: null };
+const S = { dict: {}, state: null, timer: null, view: null, chrome: null };
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -24,8 +23,7 @@ function store(key, value) {
 }
 
 function t(key, params) {
-  let s = (S.dict[S.lang] || {})[key];
-  if (s === undefined) s = (S.dict.en || {})[key];
+  let s = S.dict[key];
   if (s === undefined) return key;
   if (params) for (const k of Object.keys(params)) s = s.split("{" + k + "}").join(String(params[k]));
   return s;
@@ -138,7 +136,7 @@ function ago(ts) {
   if (!ts) return "—";
   return t("unit.ago", { d: duration(Math.max(0, Date.now() / 1000 - ts)) });
 }
-const when = (ts) => (ts ? new Date(ts * 1000).toLocaleString(S.lang) : "—");
+const when = (ts) => (ts ? new Date(ts * 1000).toLocaleString("en") : "—");
 const statusText = (s) => t("status." + (s || "empty"));
 const statusEl = (s) => h("span", { class: "status s-" + (s || "empty") }, statusText(s));
 const busy = (s) => s === "running" || s === "queued";
@@ -245,13 +243,10 @@ async function importFromComputer(after) {
 /* ------------------------------------------------------------------ shell */
 
 function applyChrome() {
-  document.documentElement.lang = S.lang;
   document.title = "DLNet " + VERSION;
   for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = t(el.dataset.i18n);
   for (const el of document.querySelectorAll("[data-ico]")) el.replaceChildren(icon(el.dataset.ico));
   document.getElementById("ver").textContent = VERSION;
-  document.getElementById("lang").textContent = t("chrome.other_lang");
-  document.getElementById("lang").setAttribute("aria-label", t("chrome.language"));
   const th = store("theme") || "auto";
   document.getElementById("theme").textContent = t("theme." + th);
   document.getElementById("theme").setAttribute("aria-label", t("chrome.theme"));
@@ -1670,16 +1665,7 @@ async function viewSystem(main) {
 /* ------------------------------------------------------------------ start */
 
 async function boot() {
-  const saved = store("lang");
-  S.lang = LANGS.includes(saved) ? saved : ((navigator.language || "en").toLowerCase().startsWith("vi") ? "vi" : "en");
-  const [en, vi] = await Promise.all(LANGS.map((l) => fetch("/static/i18n/" + l + ".json").then((r) => r.json())));
-  S.dict = { en, vi };
-  document.getElementById("lang").addEventListener("click", () => {
-    S.lang = S.lang === "en" ? "vi" : "en";
-    store("lang", S.lang);
-    applyChrome();
-    route();
-  });
+  S.dict = await fetch("/static/i18n/en.json").then((r) => r.json());
   document.getElementById("theme").addEventListener("click", () => {
     const order = ["auto", "light", "dark"];
     setTheme(order[(order.indexOf(store("theme") || "auto") + 1) % order.length]);

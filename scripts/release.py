@@ -94,7 +94,7 @@ def check(root: Path = ROOT) -> list[str]:
     return errors
 
 
-DOC_VERSION = r"Phiên bản tài liệu: \*\*([^*]+)\*\*"
+DOC_VERSION = r"Docs version: \*\*([^*]+)\*\*"
 
 
 HAND_DOCS = (
@@ -160,7 +160,7 @@ def bump(new: str, today: str, root: Path = ROOT) -> None:
     cp.write_text(c)
     doc = root / "doc" / "README.md"
     if doc.exists():
-        doc.write_text(re.sub(DOC_VERSION, f"Phiên bản tài liệu: **{new}**", doc.read_text()))
+        doc.write_text(re.sub(DOC_VERSION, f"Docs version: **{new}**", doc.read_text()))
         import subprocess
 
         subprocess.run([sys.executable, str(root / "scripts" / "gen_docs.py")], check=True)

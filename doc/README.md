@@ -1,24 +1,24 @@
-# Tài liệu DLNet
+# DLNet documentation
 
-Phiên bản tài liệu: **2.3.0** (phải trùng `version` trong `pyproject.toml`; `python scripts/release.py check` kiểm tra điều này).
+Docs version: **2.3.0** (must match `version` in `pyproject.toml`; `python scripts/release.py check` verifies this).
 
-DLNet nhận một bộ dữ liệu (bảng, ảnh, mask phân đoạn, chuỗi thời gian, ảnh siêu phổ, đồ thị, tương tác người dùng–mục) và trả về **Top-K mạng PyTorch** đã được huấn luyện thử, xếp hạng trung thực so với baseline cổ điển, mỗi mạng là một gói Python tự chạy (`model.py`, `train.py`, `config.yaml`, test).
+DLNet takes a dataset (tables, images, segmentation masks, time series, hyperspectral images, graphs, user–item interactions) and returns the **Top-K PyTorch networks** that were trial-trained and honestly ranked against classical baselines, each network being a self-contained Python package (`model.py`, `train.py`, `config.yaml`, tests).
 
-| Tài liệu | Nội dung | Dành cho |
+| Document | Contents | For |
 |---|---|---|
-| [user-guide.md](user-guide.md) | Cài đặt, định dạng dữ liệu, chạy từng loại bài toán, chọn hướng tối ưu, đọc kết quả, huấn luyện lại, xử lý sự cố | người dùng |
-| [cli.md](cli.md) | Tham chiếu đầy đủ mọi lệnh và tùy chọn (sinh tự động từ mã) | người dùng |
-| [architecture.md](architecture.md) | Kiến trúc: pipeline, plugin, kho module (zoo), tìm kiếm, xuất gói | người phát triển |
-| [algorithms.md](algorithms.md) | Thuật toán chuẩn đã dùng (tìm kiếm, hướng tối ưu, chọn hạt giống, proxy, hyperparameter), nguồn và kết quả đo | người dùng nâng cao, người phát triển |
-| [zoo.md](zoo.md) | Danh mục mọi module của zoo (sinh tự động) | người thiết kế kiến trúc |
-| [ai-advisor.md](ai-advisor.md) | Tùy chọn kết nối AI: advisor (Claude Code, Codex, Gemini/Antigravity) (`--advisor`) | người dùng muốn AI tham gia |
-| [ui.md](ui.md) | Dashboard (`dlnet ui`): quản lý lần chạy, mô hình, job, log, MCP server và client AI; ước lượng trước khi chạy (`dlnet plan`), song ngữ, sáng/tối, bảo mật | người dùng thích giao diện |
-| [lab.md](lab.md) | Phòng huấn luyện: trial, GPU và PyTorch tự cài, Google Colab (đăng nhập, compute unit), sweep siêu tham số, báo cáo qua web / CLI / MCP, danh sách thử trên GPU và Colab thật | người dùng huấn luyện thật |
-| [mcp-server.md](mcp-server.md) | DLNet như một dịch vụ MCP qua HTTP (`dlnet serve`): chạy server, kết nối Claude Code / Codex / Antigravity, tool, job, bảo mật | người dùng AI để điều khiển DLNet |
+| [user-guide.md](user-guide.md) | Installation, data formats, running each problem type, choosing the optimization objective, reading results, retraining, troubleshooting | users |
+| [cli.md](cli.md) | Full reference of every command and option (generated from the code) | users |
+| [architecture.md](architecture.md) | Architecture: pipeline, plugins, module zoo, search, package export | developers |
+| [algorithms.md](algorithms.md) | Standard algorithms used (search, optimization objective, seed selection, proxies, hyperparameters), sources and measured results | advanced users, developers |
+| [zoo.md](zoo.md) | Catalog of every zoo module (generated) | architecture designers |
+| [ai-advisor.md](ai-advisor.md) | Optional AI connection: advisor (Claude Code, Codex, Gemini/Antigravity) (`--advisor`) | users who want AI involved |
+| [ui.md](ui.md) | Dashboard (`dlnet ui`): manage runs, models, jobs, logs, MCP server and AI clients; estimate before running (`dlnet plan`), light/dark, security | users who prefer a GUI |
+| [lab.md](lab.md) | Training lab: trials, GPU and auto-installed PyTorch, Google Colab (sign-in, compute units), hyperparameter sweeps, reports through web / CLI / MCP, checklist for trying on a real GPU and Colab | users who do real training |
+| [mcp-server.md](mcp-server.md) | DLNet as an MCP service over HTTP (`dlnet serve`): run the server, connect Claude Code / Codex / Antigravity, tools, jobs, security | users who drive DLNet with AI |
 
-Tài liệu liên quan ở gốc repo: [`CHANGELOG.md`](../CHANGELOG.md) (thay đổi theo phiên bản), [`THIRD_PARTY.md`](../THIRD_PARTY.md) (nguồn module và kết quả đối chiếu với mã gốc), [`agent.md`](../agent.md) (kế hoạch, quy tắc phát triển, số đo chi tiết), [`skills/`](../skills/README.md) (quy trình cho người/AI phát triển).
+Related documents at the repo root: [`CHANGELOG.md`](../CHANGELOG.md) (changes by version), [`THIRD_PARTY.md`](../THIRD_PARTY.md) (module sources and results of checks against the original code), [`agent.md`](../agent.md) (plan, development rules, detailed measurements), [`skills/`](../skills/README.md) (workflows for human/AI developers).
 
-## Quy tắc cập nhật (tóm tắt, đầy đủ ở `agent.md` §17)
+## Update rules (summary, in full in `agent.md` §17)
 
-- Mỗi bản phát hành: sửa các trang chịu ảnh hưởng, đổi dòng "Phiên bản tài liệu" ở trên, chạy `python scripts/gen_docs.py` để sinh lại `cli.md` và `zoo.md`.
-- `cli.md` và `zoo.md` không sửa tay; test `tests/test_docs.py` báo lỗi khi chúng lệch với mã.
+- Every release: edit the affected pages, change the "Docs version" line above, and run `python scripts/gen_docs.py` to regenerate `cli.md` and `zoo.md`.
+- `cli.md` and `zoo.md` are not edited by hand; the test `tests/test_docs.py` fails when they drift from the code.

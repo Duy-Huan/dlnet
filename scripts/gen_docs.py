@@ -42,10 +42,10 @@ def cli_md() -> str:
     p = _parser()
     sub = next(a for a in p._actions if isinstance(a, argparse._SubParsersAction))
     intro = (
-        "Mọi lệnh chạy bằng `python -m dlnet <lệnh>` (hoặc `dlnet <lệnh>` sau khi cài). "
-        "Hướng dẫn dùng: [user-guide.md](user-guide.md).\n"
+        "Every command runs as `python -m dlnet <command>` (or `dlnet <command>` once installed). "
+        "Usage guide: [user-guide.md](user-guide.md).\n"
     )
-    out = [HEADER, f"# Tham chiếu lệnh (DLNet {__version__})\n", intro]
+    out = [HEADER, f"# Command reference (DLNet {__version__})\n", intro]
     helps = {a.dest: a.help for a in sub._choices_actions}
     for name, sp in sub.choices.items():
         out.append(f"## `dlnet {name}`\n\n{helps.get(name) or ''}\n")
@@ -63,13 +63,13 @@ def cli_md() -> str:
                 or a.default == argparse.SUPPRESS
                 else f"`{a.default}`"
             )
-            choices = f" (một trong: {', '.join(map(str, a.choices))})" if a.choices else ""
+            choices = f" (one of: {', '.join(map(str, a.choices))})" if a.choices else ""
             text = (a.help or "").replace("|", "\\|").replace("\n", " ")
             # a positional that takes zero or more values is never required (3.11 says it is)
             required = a.required and a.nargs not in (argparse.REMAINDER, "*", "?")
-            rows.append(f"| {flags} | {'có' if required else ''} | {default} | {text}{choices} |")
+            rows.append(f"| {flags} | {'yes' if required else ''} | {default} | {text}{choices} |")
         if rows:
-            out.append("| Tùy chọn | Bắt buộc | Mặc định | Ý nghĩa |\n|---|---|---|---|")
+            out.append("| Option | Required | Default | Meaning |\n|---|---|---|---|")
             out += rows
         out.append("")
     return "\n".join(out) + "\n"
@@ -80,10 +80,10 @@ def zoo_md() -> str:
     from dlnet.zoo.dense import DECODERS
 
     return (
-        HEADER + f"# Danh mục module của zoo (DLNet {__version__})\n\n"
-        f"{len(zoo.OPS)} module, {len(DECODERS)} decoder phân đoạn ({', '.join(DECODERS)}). "
-        "Nguồn và kết quả đối chiếu với mã gốc: [THIRD_PARTY.md](../THIRD_PARTY.md). "
-        "Kiểu tensor và combinator: [architecture.md](architecture.md#kho-module-zoo).\n\n"
+        HEADER + f"# Zoo module catalogue (DLNet {__version__})\n\n"
+        f"{len(zoo.OPS)} modules, {len(DECODERS)} segmentation decoders ({', '.join(DECODERS)}). "
+        "Sources and results of the comparison with the original code: [THIRD_PARTY.md](../THIRD_PARTY.md). "
+        "Tensor types and combinators: [architecture.md](architecture.md#3-module-zoo).\n\n"
         + zoo.describe()
         + "\n"
     )

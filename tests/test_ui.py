@@ -1,6 +1,6 @@
-"""v1.7 web UI (`dlnet ui`): the two languages are in sync (100%), every text of the page comes from
-them, and the local server refuses what it must (other hosts, other origins, no token, paths
-outside the workspace)."""
+"""Web UI (`dlnet ui`): the UI is English only, every text of the page comes from i18n/en.json, and
+the local server refuses what it must (other hosts, other origins, no token, paths outside the
+workspace)."""
 
 from __future__ import annotations
 
@@ -36,27 +36,12 @@ DYNAMIC = (
 
 
 def _dicts():
-    return {
-        lang: json.loads((UI / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
-        for lang in ("en", "vi")
-    }
+    return {"en": json.loads((UI / "i18n" / "en.json").read_text(encoding="utf-8"))}
 
 
-def test_languages_have_exactly_the_same_keys():
-    d = _dicts()
-    assert set(d["en"]) == set(d["vi"]), {
-        "only_en": sorted(set(d["en"]) - set(d["vi"])),
-        "only_vi": sorted(set(d["vi"]) - set(d["en"])),
-    }
-
-
-def test_every_text_is_translated_and_keeps_its_placeholders():
-    d = _dicts()
-    for k in d["en"]:
-        for lang in ("en", "vi"):
-            assert isinstance(d[lang][k], str) and d[lang][k].strip(), f"{lang}.{k} is empty"
-        ph = {lang: sorted(re.findall(r"\{(\w+)\}", d[lang][k])) for lang in ("en", "vi")}
-        assert ph["en"] == ph["vi"], f"{k}: placeholders differ {ph}"
+def test_every_text_is_present_and_not_empty():
+    for k, v in _dicts()["en"].items():
+        assert isinstance(v, str) and v.strip(), f"en.{k} is empty"
 
 
 def test_every_key_used_exists_and_every_key_is_used():
@@ -88,10 +73,15 @@ def test_dynamic_keys_cover_every_value():
     assert {f"status.{s}" for s in (*FINAL, "queued", "running", "empty", "done")} <= set(d)
 
 
-def test_no_hard_coded_vietnamese_in_the_code():
-    js = (UI / "app.js").read_text(encoding="utf-8")
-    viet = re.findall(r"[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]", js, re.IGNORECASE)
-    assert not viet, "Vietnamese text belongs in i18n/vi.json"
+VIETNAMESE = re.compile(
+    "[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]", re.IGNORECASE
+)
+
+
+def test_the_ui_has_no_vietnamese():
+    for f in UI.rglob("*"):
+        if f.is_file() and f.suffix in {".js", ".html", ".css", ".json", ".svg"}:
+            assert not VIETNAMESE.search(f.read_text(encoding="utf-8")), f"Vietnamese in {f}"
 
 
 def test_both_themes_define_every_colour_token():
@@ -164,7 +154,7 @@ def test_other_hosts_and_origins_are_refused(ui):
 def test_static_files_and_no_escape(ui):
     _, port = ui
     assert _req(port, "GET", "/static/app.js")[0] == 200
-    assert _req(port, "GET", "/static/i18n/vi.json")[0] == 200
+    assert _req(port, "GET", "/static/i18n/en.json")[0] == 200
     assert _req(port, "GET", "/static/../ui_server.py")[0] == 404
 
 
@@ -296,9 +286,8 @@ def test_plan_codes_have_translations():
         "input",
         "fail",
     }
-    for lang in ("en", "vi"):
-        assert {f"plan.warn.{w}" for w in warns} <= set(d[lang])
-        assert {f"plan.status.{c}" for c in codes} <= set(d[lang])
+    assert {f"plan.warn.{w}" for w in warns} <= set(d["en"])
+    assert {f"plan.status.{c}" for c in codes} <= set(d["en"])
 
 
 def test_run_in_progress_shows_job_log_and_can_be_stopped(ui):

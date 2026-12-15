@@ -66,7 +66,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--n", type=int, default=16)
 a = ap.parse_args()
 G = build_model(cfg["generator"])
-G.load_state_dict(torch.load("generator.pt"))
+G.load_state_dict(torch.load("generator.pt", weights_only=True))
 G.eval()
 with torch.no_grad():
     np.save("samples.npy", G(torch.randn(a.n, cfg["arch"]["zdim"])).numpy())

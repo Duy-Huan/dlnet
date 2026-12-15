@@ -15,6 +15,7 @@ Typical session of an AI client:
 from __future__ import annotations
 
 import base64
+import http.client
 import io
 import ipaddress
 import json
@@ -24,6 +25,7 @@ import socket
 import threading
 import time
 import types
+import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import redirect_stdout
@@ -313,6 +315,39 @@ def _seconds(budget: str) -> float | None:
     return None if unit == "ep" else v * {"s": 1, "m": 60, "h": 3600}[unit]
 
 
+class _PublicHTTPSConnection(http.client.HTTPSConnection):
+    """Refuse to talk to a non-public address: checked on the address actually connected to, so a DNS
+    answer that changes between the check and the request (DNS rebinding) cannot reach the intranet."""
+
+    def connect(self):
+        super().connect()
+        ip = self.sock.getpeername()[0]
+        if not ipaddress.ip_address(ip.split("%")[0]).is_global:
+            self.sock.close()
+            raise OSError(f"{self.host} connected to a non-public address ({ip}); refused")
+
+
+class _PublicHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_PublicHTTPSConnection, req)
+
+
+class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is a new request: it must be https too (its address is checked on connect)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlsplit(newurl).scheme != "https":
+            raise urllib.error.URLError(f"redirect to a non-https URL refused: {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_fetch_opener = urllib.request.build_opener(_PublicHTTPSHandler, _HttpsOnlyRedirect)
+
+
+def _open(req, timeout):
+    return _fetch_opener.open(req, timeout=timeout)
+
+
 class Service:
     """Workspace + jobs + the tool handlers. One instance per server."""
 
@@ -487,7 +522,7 @@ class Service:
         tmp = dest.with_name(dest.name + ".part")
         req = urllib.request.Request(a["url"], headers={"User-Agent": "dlnet-service"})
         try:
-            with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
+            with _open(req, 60) as r, open(tmp, "wb") as f:
                 while chunk := r.read(1 << 20):
                     got += len(chunk)
                     if got > cap:

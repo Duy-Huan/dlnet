@@ -1,13 +1,13 @@
 ---
 name: meta-recommender
-description: Dùng, đo và sửa recommender meta-learning (kho kết quả các lần chạy trước bỏ phiếu thứ tự họ mô hình).
+description: Use, measure and fix the meta-learning recommender (the results store of earlier runs votes on the model family order).
 triggers: meta-learning, meta store, recommender, warm start, family order, leave-one-out
 ---
-# Recommender meta-learning (agent.md §14.3)
+# Meta-learning recommender (agent.md §14.3)
 
-1. Mã: `dlnet/meta.py`. Bật bằng `dlnet design --meta-store <file.jsonl>`: trước khi tìm kiếm, k dataset gần nhất (cùng plugin, theo meta-feature đã chuẩn hóa) bỏ phiếu **thứ tự** họ mô hình; sau khi chạy, lần chạy này được ghi thêm vào kho.
-2. Recommender chỉ **sắp thứ tự**, không loại họ nào. Muốn cho nó loại ứng viên phải có số đo trước (quy tắc §16.1 mục 4–5).
-3. Đo: `python scripts/bench_meta.py` (leave-one-dataset-out, so với thứ tự toàn cục và với ngẫu nhiên). Ghi số đo vào `agent.md` §14.3 và `CHANGELOG.md`; nêu rõ số dataset.
-4. Thêm meta-feature: sửa `meta.features` (lấy từ `profile.json`), giữ thứ tự cũ ở đầu danh sách; bản ghi cũ có số feature khác sẽ bị bỏ qua khi so khoảng cách.
-5. Nhãn "họ tốt nhất" lấy từ điểm validation rung 1 (ít epoch), nên nhiễu. Đừng kết luận từ dưới vài chục dataset.
-6. Test: `tests/test_arrays.py` (phần meta). Xong thì theo skill `git-dev-main`.
+1. Code: `dlnet/meta.py`. Enable with `dlnet design --meta-store <file.jsonl>`: before the search, the k nearest datasets (same plugin, by normalized meta-features) vote on the **order** of model families; after the run, this run is appended to the store.
+2. The recommender only **orders**, it never drops a family. To let it drop candidates, a measurement is required first (rule §16.1 items 4-5).
+3. Measure: `python scripts/bench_meta.py` (leave-one-dataset-out, compared with the global order and with random). Record the measurements in `agent.md` §14.3 and `CHANGELOG.md`; state the number of datasets.
+4. Adding a meta-feature: edit `meta.features` (taken from `profile.json`), keep the old order at the head of the list; old records with a different number of features are skipped when comparing distances.
+5. The "best family" label comes from the validation score of round 1 (few epochs), so it is noisy. Do not draw conclusions from fewer than a few dozen datasets.
+6. Tests: `tests/test_arrays.py` (the meta part). When done, follow the `git-dev-main` skill.

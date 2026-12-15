@@ -56,7 +56,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import jsonsafe, mcp_server, mcp_tools
+from . import jsonsafe, mcp_server, mcp_tools, service
 from .service import ServiceError
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1", "[::1]")
@@ -524,6 +524,9 @@ class Handler(BaseHTTPRequestHandler):
         except ServiceError as e:
             self._fail(404, str(e))
             return
+        if ws.private(full):
+            self._fail(403, f"{ws.rel(full)} is private (it holds the server's token)")
+            return
         if full.is_dir():
             self._send(200, ws.listing(rel, 1))
             return
@@ -532,7 +535,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(size))
-        self.send_header("Content-Disposition", f'attachment; filename="{full.name}"')
+        self.send_header("Content-Disposition", service.attachment(full.name))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         if self.command == "HEAD":
@@ -545,14 +548,10 @@ class Handler(BaseHTTPRequestHandler):
         ws = self.proto.svc.ws
         try:
             full = ws.path(rel)
-            if (
-                ws.root / "jobs" in [full, *full.parents]
-                or full == ws.root
-                or not rel
-                or rel.endswith("/")
-            ):
+            if ws.write_protected(full) or full == ws.root or not rel or rel.endswith("/"):
                 raise ServiceError(
-                    "upload to data/<name> (or another file path of the workspace, not jobs/)"
+                    "upload to data/<name> (or another file path of the workspace; jobs/, runs/, "
+                    "trials/ and sweeps/ are written by the service only)"
                 )
             n = int(self.headers.get("Content-Length", "-1"))
         except (ServiceError, ValueError) as e:
