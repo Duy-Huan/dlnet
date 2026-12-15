@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dlnet"
-version = "2.3.0"
+version = "2.5.0"
 description = "Framework tu dong thiet ke mang deep learning tu du lieu, dong goi baseline PyTorch"
 requires-python = ">=3.10"
 dependencies = []
@@ -20,7 +20,7 @@ dlnet = "dlnet.cli:main"
 include = ["dlnet*"]
 
 [tool.setuptools.package-data]
-dlnet = ["data/*.jsonl", "ui/*.html", "ui/*.js", "ui/*.css", "ui/*.svg", "ui/i18n/*.json"]
+dlnet = ["data/*.jsonl", "ui/*.html", "ui/*.js", "ui/js/*.js", "ui/js/pages/*.js", "ui/*.css", "ui/*.svg", "ui/i18n/*.json"]
 
 [tool.ruff]
 line-length = 100

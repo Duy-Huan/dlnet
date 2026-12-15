@@ -25,14 +25,38 @@ def test_every_release_lists_installers_for_every_platform(tmp_path):
     }
     flat = [n for d in names.values() for n in d.values()]
     assert "DLNet-1.6.0-windows-x64-setup.exe" in flat and "DLNet-1.6.0-macos-arm64.pkg" in flat
+    assert "DLNet-1.6.0-linux-x64.rpm" in flat and "DLNet-1.6.0-linux-arm64.rpm" in flat
     assert "DLNet-1.6.0-linux-x64.deb" in flat and all(n.startswith("DLNet-1.6.0-") for n in flat)
-    assert len(release.missing_assets(tmp_path, "1.6.0")) == 12  # 8 files + 4 checksum lists
+    assert len(release.missing_assets(tmp_path, "1.6.0")) == 14  # 10 files + 4 checksum lists
     for n in flat + [f"SHA256SUMS-{o}-{a}.txt" for o, a in release.PLATFORMS]:
         (tmp_path / n).write_text("x")
     assert release.missing_assets(tmp_path, "1.6.0") == []
     (tmp_path / "DLNet-1.6.0-linux-x64.deb").unlink()
     assert release.missing_assets(tmp_path, "1.6.0") == ["DLNet-1.6.0-linux-x64.deb"]
     assert release.main(["assets", str(tmp_path)]) == 1
+    (tmp_path / "DLNet-1.6.0-linux-x64.deb").write_text("x")
+    (tmp_path / "DLNet-1.6.0-linux-arm64.rpm").unlink()  # the Fedora package is required too
+    assert release.missing_assets(tmp_path, "1.6.0") == ["DLNet-1.6.0-linux-arm64.rpm"]
+
+
+def test_assets_command_fails_without_the_rpm_and_passes_with_it(tmp_path):
+    v = release.pyproject_version()
+    for n in [
+        x for d in release.asset_names(v).values() for x in d.values() if not x.endswith(".rpm")
+    ]:
+        (tmp_path / n).write_text("x")
+    for o, a in release.PLATFORMS:
+        (tmp_path / f"SHA256SUMS-{o}-{a}.txt").write_text("x")
+    assert release.main(["assets", str(tmp_path)]) == 1  # no rpm yet
+    for a in ("x64", "arm64"):
+        (tmp_path / f"DLNet-{v}-linux-{a}.rpm").write_text("x")
+    assert release.main(["assets", str(tmp_path)]) == 0
+
+
+def test_rpm_spec_mirrors_the_deb_scripts():
+    spec = (ROOT / "packaging" / "linux" / "dlnet.spec.in").read_text()
+    assert "@VERSION@" in spec and "ln -sf /opt/dlnet/dlnet /usr/bin/dlnet" in spec
+    assert "rm -f /usr/bin/dlnet" in spec and "%files\n/opt/dlnet" in spec
 
 
 def test_installer_definitions_match_the_names_the_release_expects():

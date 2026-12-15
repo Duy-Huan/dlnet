@@ -3,7 +3,7 @@ name: Installers
 # Builds the installable DLNet program on Windows, macOS and Linux (scripts/build_installer.py:
 # PyInstaller, smoke test of the frozen program, then the OS installer), installs that installer
 # and uses and uninstalls it (scripts/test_install.py), and uploads them as the
-# artifact `installers-<os>`. Called by release.yml before a tag is created: a release without
+# artifact `installers-<os>` (Linux also builds and dnf-tests the Fedora .rpm in a container). Called by release.yml before a tag is created: a release without
 # every installer is not made. Also runs on dev when the packaging changes, and by hand.
 
 on:
@@ -56,6 +56,9 @@ jobs:
         shell: pwsh
         run: |
           if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - name: Podman for the Fedora RPM (Linux)
+        if: runner.os == 'Linux'
+        run: podman --version || (sudo apt-get update && sudo apt-get install -y podman)
       - name: Build, smoke-test, package
         run: python scripts/build_installer.py
       - name: Install the package, use it from PATH, uninstall

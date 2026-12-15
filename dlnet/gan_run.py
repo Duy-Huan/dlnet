@@ -15,6 +15,7 @@ There is no Inception network here, so no FID: pixel-space MMD is a coarse measu
 
 from __future__ import annotations
 
+import argparse
 import json
 import shutil
 import time
@@ -24,7 +25,8 @@ import numpy as np
 import torch
 from torch import nn
 
-from . import jsonsafe
+from . import cli_util, jsonsafe, manifest
+from .cli_util import BUDGET_HELP, add_device_options, budget_arg
 
 HERE = Path(__file__).parent
 
@@ -66,7 +68,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--n", type=int, default=16)
 a = ap.parse_args()
 G = build_model(cfg["generator"])
-G.load_state_dict(torch.load("generator.pt"))
+G.load_state_dict(torch.load("generator.pt", weights_only=True))
 G.eval()
 with torch.no_grad():
     np.save("samples.npy", G(torch.randn(a.n, cfg["arch"]["zdim"])).numpy())
@@ -201,6 +203,11 @@ def _data(path, key, seed):
 
 
 def run(args) -> int:
+    with cli_util.apply_device(args, cpu_only="gan"):
+        return _run(args)
+
+
+def _run(args) -> int:
     from . import export
 
     t0 = time.time()
@@ -234,7 +241,12 @@ def run(args) -> int:
             continue
     if not cfgs:
         raise SystemExit(f"no valid generator for image size {size}")
-    per_deadline = (args.budget_s - (time.time() - t0)) / len(cfgs)
+    total = (
+        args.budget_s
+        if getattr(args, "budget_s", None)
+        else cli_util.parse_budget_mode(args.budget)[0]
+    )
+    per_deadline = (total - (time.time() - t0)) / len(cfgs)
     rows = []
     for cfg in cfgs:
         vals, tests, best_state, best_val = [], [], None, float("inf")
@@ -302,6 +314,7 @@ def run(args) -> int:
             "    cfg = json.load(open(Path(__file__).parent.parent / 'config.yaml'))\n    g = build_model(cfg['generator']).eval()\n"
             "    z = cfg['arch']['zdim']\n    assert g(torch.randn(2, z)).shape == (2, cfg['data']['channels'], cfg['data']['size'], cfg['data']['size'])\n"
         )  # fmt: skip
+        manifest.seal(d)
     for r in rows:
         del r["_state"]
     best = rows[0]
@@ -344,11 +357,16 @@ def add_parser(sub) -> None:
         "gan", help="train and rank DCGAN-style generators on an image set (MMD^2 in pixel space)"
     )
     g.add_argument("--data", required=True, help=".npz with X (N, H, W[, C])")
-    g.add_argument("--x-key", default=None)
-    g.add_argument("--candidates", type=int, default=4)
-    g.add_argument("--epochs", type=int, default=40)
-    g.add_argument("--seeds", type=int, default=2)
-    g.add_argument("--budget-s", type=float, default=300.0, help="total seconds for all candidates")
-    g.add_argument("--topk", type=int, default=2)
-    g.add_argument("--seed", type=int, default=0)
-    g.add_argument("--out", default="dlnet_out")
+    g.add_argument("--x-key", default=None, help="name of the image array in the .npz (default: X)")
+    g.add_argument("--candidates", type=int, default=4, help="generator configurations to try")
+    g.add_argument("--epochs", type=int, default=40, help="training epochs per candidate")
+    g.add_argument("--seeds", type=int, default=2, help="training runs per finalist (seeds)")
+    g.add_argument("-b", "--budget", type=budget_arg, default="5m",
+                   help="total time for all candidates: " + BUDGET_HELP)  # fmt: skip
+    g.add_argument(
+        "--budget-s", type=float, default=None, help=argparse.SUPPRESS
+    )  # deprecated alias
+    add_device_options(g)
+    g.add_argument("--topk", type=int, default=2, help="number of exported generators")
+    g.add_argument("--seed", type=int, default=0, help="random seed (split, initialisation)")
+    g.add_argument("--out", default="dlnet_out", help="output folder (leaderboard + packages)")

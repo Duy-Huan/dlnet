@@ -115,3 +115,19 @@ jobs:
     uses: ./.github/workflows/image.yml
     with:
       version: ${{ needs.plan.outputs.version }}
+
+  # npm launcher `dlnet-mcp` (packaging/npm): `npx -y dlnet-mcp` starts `dlnet mcp --stdio`.
+  # The tarball is always built, smoke-tested and attached to the GitHub Release; it is
+  # published to npm only when the NPM_TOKEN secret exists (otherwise the job still succeeds).
+  npm:
+    name: npm
+    needs: [plan, release, image]
+    if: needs.plan.outputs.released == 'false'
+    permissions:
+      contents: write
+      id-token: write # npm provenance
+    uses: ./.github/workflows/npm.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      ref: ${{ needs.plan.outputs.sha }}
+    secrets: inherit

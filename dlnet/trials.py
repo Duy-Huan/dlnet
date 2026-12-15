@@ -21,12 +21,14 @@ import ast
 import contextlib
 import json
 import math
+import os
 import secrets
 import shutil
+import threading
 import time
 from pathlib import Path
 
-from . import envsetup, service
+from . import envsetup, manifest, service
 from .service import ServiceError, Workspace
 
 FINAL = ("succeeded", "failed", "cancelled", "lost")
@@ -49,9 +51,15 @@ def _read(path: Path, default=None):
 
 
 def _write(path: Path, obj) -> None:
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(obj, indent=1, default=str), encoding="utf-8")
-    tmp.replace(path)
+    tmp = path.with_name(
+        f"{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
+    )  # unique per write
+    try:
+        tmp.write_text(json.dumps(obj, indent=1, default=str), encoding="utf-8")
+        tmp.replace(path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def new_id() -> str:
@@ -96,6 +104,15 @@ class Trials:
     def __init__(self, ws: Workspace, jobs: service.Jobs | None = None, colab_service=None):
         self.ws, self.jobs, self.colab = ws, jobs, colab_service
         self.dir = ws.root / "trials"
+        self._locks: dict[str, threading.RLock] = {}
+        self._locks_guard = threading.Lock()
+        self._promote_lock = threading.RLock()
+
+    def lock(self, trial_id: str) -> threading.RLock:
+        """The lock of one trial: read-modify-write of trial.json (refresh, promote) runs under it,
+        since get, listing, the sweep driver, the UI and the MCP tools all call refresh."""
+        with self._locks_guard:
+            return self._locks.setdefault(trial_id, threading.RLock())
 
     # ------------------------------------------------------------------ paths and records
 
@@ -131,6 +148,7 @@ class Trials:
             raise ServiceError(
                 f"{self.ws.rel(pkg)} is not a trainable package (config.yaml and train.py)"
             )
+        manifest.verify(pkg)  # a train.py / model.py edited after the export is not run
         data_path = self.ws.path(data, must_exist=True)
         best = (
             _read(pkg / "best_hparams.json") or {}
@@ -174,6 +192,9 @@ class Trials:
         if core.exists() and "DLNET_TRACK" not in core.read_text(encoding="utf-8"):
             # a package exported before tracking existed: its core.py is replaced by the current one (a superset)
             shutil.copy2(Path(__file__).with_name("core.py"), core)
+        manifest.seal(
+            d / "package"
+        )  # the source was verified above; the copy is checked at every launch
         arch = cfg.get("arch") or {}
         t = {"id": tid, "title": title or f"{pkg.name} on {data_path.name}", "created": time.time(),
              "package": self.ws.rel(pkg), "run": pkg.parent.name, "name": pkg.name, "data": self.ws.rel(data_path),
@@ -222,6 +243,7 @@ class Trials:
         return {"gpu": gpu, "session": f"dlnet-{secrets.token_hex(3)}"}
 
     def _argv(self, d: Path, t: dict) -> list[str]:
+        manifest.verify(d / "package")
         argv = [*service.package_python(), str(d / "package" / "train.py"), "--data",
                 str(self.ws.path(t["data"], must_exist=True))]  # fmt: skip
         for k, v in t["hparams"].items():
@@ -232,6 +254,7 @@ class Trials:
         if self.jobs is None:
             raise ServiceError("this process has no job queue to train with")
         if t["backend"] == "colab":
+            manifest.verify(d / "package")
             job = self.jobs.submit("colab", [*service.python(), "colab", "run-trial", str(d)], cwd=d,
                                    out=d, title=f"trial {t['id']} on Colab {t['colab']['gpu']}",
                                    extra={"trial": t["id"], "package": t["package"]})  # fmt: skip
@@ -258,6 +281,13 @@ class Trials:
         """Bring the trial's state up to date with its job (the job may run in another server)."""
         if t["status"] in FINAL:
             return t
+        with self.lock(t["id"]):
+            t = _read(d / "trial.json") or t  # another thread may have refreshed it meanwhile
+            return self._refresh(d, t)
+
+    def _refresh(self, d: Path, t: dict) -> dict:
+        if t["status"] in FINAL:
+            return t
         j = self._job(t.get("job_id"))
         if j is None:
             return t
@@ -273,8 +303,10 @@ class Trials:
             self._close(d, t)
         if t["status"] == "succeeded" and t.get("promote") and not t.get("promoted"):
             try:
-                self.promote(t["id"])
-                t["promoted"] = True
+                res = self.promote(t["id"], force=False)
+                t["promoted"] = bool(res.get("promoted"))
+                if not t["promoted"]:  # kept the better weights already in the package
+                    t["promote"], t["promote_skipped"] = False, res["skipped"]
             except ServiceError as e:  # a train.py that saves no weights: the trial still succeeded
                 t["promote"], t["promote_error"] = False, str(e)
                 self._save(d, t)
@@ -360,21 +392,78 @@ class Trials:
         self._launch(d, t, resume=True)
         return self.get(trial_id)
 
-    def promote(self, trial_id: str) -> dict:
+    def promote(self, trial_id: str, force: bool = True) -> dict:
         """Copy the weights of a succeeded trial into its original package, so `dlnet_predict` and
-        predict.py use them. The previous weights of the package are overwritten."""
+        predict.py use them. With `force` (an explicit request) the previous weights are always replaced;
+        without it (automatic promotion after `dlnet_train`, sweeps) the trial must beat the best
+        validation score promoted into this package before, so a 1-epoch probe cannot replace a good
+        model. model.pt and preprocess.json are swapped in together."""
         d = self.path(trial_id)
+        with self.lock(trial_id):
+            return self._promote(trial_id, d, force)
+
+    def _promoted_file(self) -> Path:
+        return self.ws.root / "lab" / "promoted.json"
+
+    def promoted_score(self, package: str) -> float | None:
+        """Best validation score promoted into `package` so far (None: nothing recorded)."""
+        rec = (_read(self._promoted_file(), {}) or {}).get(package)
+        return rec.get("best_val") if isinstance(rec, dict) else None
+
+    def _promote(self, trial_id: str, d: Path, force: bool) -> dict:
         t = _read(d / "trial.json")
         src = d / "package"
         if not (src / "model.pt").exists():
             raise ServiceError(f"trial {trial_id} has no weights (model.pt): it did not succeed")
         dst = self.ws.path(t["package"], must_exist=True)
-        for name in ("model.pt", "preprocess.json"):
-            if (src / name).exists():
-                shutil.copy2(src / name, dst / name)
+        score = summarize(d)["best_val"]
+        with self._promote_lock:
+            have = self.promoted_score(t["package"])
+            if not force and have is not None and (score is None or score <= have):
+                t["promote"] = False  # decided: do not try again on every refresh
+                t["promote_skipped"] = (f"best validation {score} does not beat the {have} already "
+                                        f"promoted into {t['package']}")  # fmt: skip
+                self._save(d, t)
+                return {"promoted": None, "package": t["package"], "skipped": t["promote_skipped"]}
+            self._swap(src, dst, ("model.pt", "preprocess.json"))
+            rec = _read(self._promoted_file(), {}) or {}
+            rec[t["package"]] = {"trial": trial_id, "best_val": score, "time": time.time()}
+            self._promoted_file().parent.mkdir(parents=True, exist_ok=True)
+            _write(self._promoted_file(), rec)
         t["promoted"] = True
+        t.pop("promote_skipped", None)
         self._save(d, t)
-        return {"promoted": trial_id, "package": t["package"]}
+        return {"promoted": trial_id, "package": t["package"], "best_val": score}
+
+    @staticmethod
+    def _swap(src: Path, dst: Path, names) -> None:
+        """Copy `names` from src to dst as a set: stage every file next to its target, then rename them
+        in; if one rename fails the ones already swapped are put back."""
+        stamp = secrets.token_hex(4)
+        staged, done, olds = [], [], []
+        try:
+            for n in names:
+                if (src / n).exists():
+                    tmp = dst / f".{n}.{stamp}.new"
+                    shutil.copy2(src / n, tmp)
+                    staged.append((n, tmp))
+            for n, tmp in staged:
+                old = dst / f".{n}.{stamp}.old"
+                if (dst / n).exists():
+                    shutil.copy2(dst / n, old)
+                    olds.append(old)
+                os.replace(tmp, dst / n)
+                done.append((n, old))
+        except BaseException:
+            for n, old in done:
+                if old.exists():
+                    os.replace(old, dst / n)
+            raise
+        finally:
+            for _, tmp in staged:
+                tmp.unlink(missing_ok=True)
+            for old in olds:
+                old.unlink(missing_ok=True)
 
     def clone(self, trial_id: str, overrides: dict | None = None) -> dict:
         """A new trial with the same package, data and hyperparameters (changed by `overrides`)."""

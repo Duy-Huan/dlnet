@@ -83,9 +83,12 @@ def save_state(st: dict) -> None:
     f = state_file()
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_name(f.name + ".tmp")
-    tmp.write_text(json.dumps(st, indent=1))
     with contextlib.suppress(OSError):
-        os.chmod(tmp, 0o600)
+        tmp.unlink()  # a leftover with looser permissions must not be reused
+    # created with mode 0600 from the first byte (no window where the token is world-readable)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as out:
+        out.write(json.dumps(st, indent=1))
     tmp.replace(f)
 
 
@@ -362,9 +365,13 @@ class App:
             if j is not None:
                 row["status"], row["job_id"] = j.status, j.id
                 row["command"] = j.argv
+                row["started"], row["finished"] = j.started, j.finished
                 if j.status in ("running", "queued"):
                     tail = self.svc.jobs.log_tail(j, 1)
                     row["progress"] = tail[0] if tail else ""
+                elif j.status in ("failed", "lost", "cancelled"):
+                    lines = [x for x in self.svc.jobs.log_tail(j, 8) if x.strip()]
+                    row["reason"] = lines[-1][:200] if lines else ""
             board = d / "leaderboard.json"
             if board.exists():
                 with contextlib.suppress(OSError, ValueError, KeyError, IndexError):
@@ -390,7 +397,7 @@ class App:
             res["latex"] = (d / "results.tex").read_text(encoding="utf-8")
         res["files"] = [e for e in self.ws.listing(self.ws.rel(d), 2, 400)["entries"]]
         if row.get("job_id"):
-            res["log"] = self.svc.jobs.log_tail(self.svc.jobs.get(row["job_id"]), 30)
+            res["log"] = self.svc.jobs.log_tail(self.svc.jobs.get(row["job_id"]), 200)
         return res
 
     # ------------------------------------------------------------------ dashboard
@@ -403,6 +410,31 @@ class App:
         for r in rows:
             r["origin"] = "ui" if r["local"] else "mcp" if r["owner"] == mcp_pid else "other"
         return rows
+
+    def update_check(self, runner=None) -> dict:
+        """`dlnet update --check --json`, run only when the user presses the button (never on page load).
+
+        Answers {available, current, latest, kind, newer, command} or {available: False, message}
+        when this build has no `update` command (or its answer is not the agreed JSON shape)."""
+        run = runner or _run_update_check
+        try:
+            code, out = run([*service.python(), "update", "--check", "--json"])
+        except (OSError, subprocess.SubprocessError) as e:
+            return {"available": False, "message": f"could not run the check: {e}"}
+        try:
+            data = json.loads(out.strip().splitlines()[-1]) if code == 0 and out.strip() else None
+        except ValueError:
+            data = None
+        if not isinstance(data, dict) or "current" not in data:
+            return {"available": False, "message": "not available in this build"}
+        return {
+            "available": True,
+            "current": str(data.get("current") or "?"),
+            "latest": str(data.get("latest") or "?"),
+            "kind": str(data.get("kind") or "unknown"),
+            "newer": bool(data.get("newer")),
+            "command": str(data.get("command") or ""),
+        }
 
     def job_log(self, job_id: str, offset: int = 0) -> dict:
         """The log of a job from byte `offset` (at most 256 KB at a time): the page follows it."""
@@ -497,8 +529,8 @@ class App:
     def import_file(self, src: str, name: str | None, overwrite: bool = False) -> dict:
         """Copy a file of this computer (picked in the folder browser) into data/ or papers/."""
         f = Path(src).expanduser().resolve()
-        if not f.is_file():
-            raise service.ServiceError(f"{f} is not a file")
+        if not f.is_file():  # a folder, a pipe, a device, a missing path: only regular files
+            raise service.ServiceError(f"{f} is not a regular file")
         name = name or f.name
         if not service.NAME.match(name):
             raise service.ServiceError(f"file name {name!r}: letters, digits, . _ - only")
@@ -507,7 +539,19 @@ class App:
             raise service.ServiceError(f"{self.ws.rel(dest)} exists")
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_name(dest.name + ".part")
-        shutil.copyfile(f, tmp)
+        try:
+            with open(f, "rb") as src_f, open(tmp, "wb") as out:
+                left = UPLOAD_LIMIT + 1  # counted while copying: also holds for a file that grows
+                while chunk := src_f.read(min(left, 1 << 20)):
+                    left -= len(chunk)
+                    out.write(chunk)
+                    if left <= 0:
+                        raise service.ServiceError(
+                            f"{f} is over the import limit of {UPLOAD_LIMIT} bytes"
+                        )
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
         tmp.replace(dest)
         return {"path": self.ws.rel(dest), "bytes": dest.stat().st_size}
 
@@ -563,6 +607,11 @@ class App:
 
 JOB_ID = re.compile(r"^job-[0-9]{10}-[0-9a-f]{6}$")
 LOG_CHUNK = 256 * 1024
+
+
+def _run_update_check(argv: list[str]) -> tuple[int, str]:
+    r = subprocess.run(argv, capture_output=True, text=True, timeout=60, check=False)
+    return r.returncode, r.stdout
 
 
 def reveal(path: Path) -> None:
@@ -649,7 +698,9 @@ class Handler(BaseHTTPRequestHandler):
         ):
             self._send(403, {"error": "cross-origin request refused"})
             return False
-        if not secrets.compare_digest(self.headers.get("X-DLNet-Token", ""), self.app.token):
+        if not secrets.compare_digest(
+            self.headers.get("X-DLNet-Token", "").encode(), self.app.token.encode()
+        ):
             self._send(401, {"error": "missing or wrong UI token: reload the page"})
             return False
         return True
@@ -744,7 +795,9 @@ class Handler(BaseHTTPRequestHandler):
     def _download(self, rel: str, query: str) -> None:
         q = dict(urllib.parse.parse_qsl(query))
         # links in <img>/<a> cannot send a header: the token comes in the query
-        if not self._host_ok() or not secrets.compare_digest(q.get("t", ""), self.app.token):
+        if not self._host_ok() or not secrets.compare_digest(
+            q.get("t", "").encode(), self.app.token.encode()
+        ):
             return self._send(401, {"error": "missing or wrong UI token"})
         try:
             f = self.app.ws.path(rel, must_exist=True)
@@ -757,7 +810,7 @@ class Handler(BaseHTTPRequestHandler):
             ctype = "text/plain; charset=utf-8"  # shown, never run, by the browser
         headers = {"Content-Security-Policy": "sandbox"}
         if q.get("download"):
-            headers["Content-Disposition"] = f'attachment; filename="{f.name}"'
+            headers["Content-Disposition"] = service.attachment(f.name)
         return self._send(200, f.read_bytes(), ctype, headers)
 
     # ------------------------------------------------------------------ API
@@ -769,7 +822,8 @@ class Handler(BaseHTTPRequestHandler):
                 st = load_state()
                 return self._send(200, {"version": __version__, "workspace": str(app.ws.root),
                                         "recent": [p for p in st.get("recent", []) if Path(p).is_dir()],
-                                        "mcp": app.mcp.status()})  # fmt: skip
+                                        "mcp": app.mcp.status(),
+                                        "jobs_running": sum(1 for j in app.jobs() if j.get("status") in ("running", "queued"))})  # fmt: skip
             if path == "/api/browse":
                 return self._send(200, browse(q.get("path"), bool(q.get("files"))))
             if path == "/api/overview":
@@ -793,6 +847,8 @@ class Handler(BaseHTTPRequestHandler):
                         str(body["src"]), body.get("name"), bool(body.get("overwrite"))
                     ),
                 )
+            if path == "/api/update/check" and method == "POST":
+                return self._send(200, app.update_check())
             if path == "/api/reveal" and method == "POST":
                 reveal(app.ws.path(str(body.get("path") or "."), must_exist=True))
                 return self._send(200, {"ok": True})

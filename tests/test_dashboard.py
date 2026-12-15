@@ -86,6 +86,10 @@ def test_the_parser_is_left_as_it_was_after_a_failed_check():
 # ----------------------------------------------------------------------------- mcp_clients
 
 
+# Claude Desktop reads only local (stdio) servers from its file: tests/test_mcp_stdio.py
+REMOTE_CLIENTS = tuple(c for c in mcp_clients.CLIENTS if c != "claude-desktop")
+
+
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     monkeypatch.setattr(mcp_clients.Path, "home", classmethod(lambda cls: tmp_path))
@@ -94,7 +98,7 @@ def home(tmp_path, monkeypatch):
 
 
 @pytest.mark.regression
-@pytest.mark.parametrize("client", mcp_clients.CLIENTS)
+@pytest.mark.parametrize("client", REMOTE_CLIENTS)
 def test_register_update_and_remove_keep_the_rest_of_the_file(home, client):
     f = mcp_clients.config_path(client)
     f.parent.mkdir(parents=True, exist_ok=True)
@@ -125,7 +129,7 @@ def test_register_update_and_remove_keep_the_rest_of_the_file(home, client):
 
 
 def test_register_without_token_creates_a_missing_file(home):
-    for c in mcp_clients.CLIENTS:
+    for c in REMOTE_CLIENTS:
         assert not mcp_clients.config_path(c).exists()
         assert mcp_clients.connect(c, "http://h/mcp", None)["entry"] == {
             "url": "http://h/mcp",

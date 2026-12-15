@@ -101,7 +101,7 @@ def test_cli_filters_by_flops_and_writes_cost_columns(tmp_path, tabular_csv, cap
     argv = ["design", "--data", str(tabular_csv), "--target", "y", "--budget", "40s", "--topk", "1", "--per-family", "1",
             "--zoo", "4", "--evolve", "0", "--no-proxies", "--no-cache", "--max-flops", "20K", "--out", str(out)]  # fmt: skip
     assert cli.main(argv) == 0
-    text = capsys.readouterr().out
+    text = capsys.readouterr().err
     assert "[cost]" in text and "dropped" in text
     board = json.loads((out / "leaderboard.json").read_text())
     row = board["top_k"][0]

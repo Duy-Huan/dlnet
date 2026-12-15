@@ -212,7 +212,7 @@ def test_cli_meta_store_records_runs_and_reorders(tmp_path, tabular_csv, capsys)
             "--per-family", "1", "--no-proxies", "--meta-store", str(store),
             "--out", str(tmp_path / "o")]  # fmt: skip
     assert cli.main(argv) == 0
-    out = capsys.readouterr().out
+    out = capsys.readouterr().err
     assert "[meta] 4 past runs; family order ['tt_resmlp'" in out
     recs = meta.load(store)
     assert len(recs) == 5 and recs[-1]["name"] == "t.csv" and len(recs[-1]["family_scores"]) >= 2

@@ -17,6 +17,7 @@ import sys
 import time
 
 from . import colab, service, sweep, trials
+from .cli_util import WORKSPACE_HELP, workspace_default
 from .service import ServiceError
 
 ACTIONS = ("plan", "run", "list", "show", "rank", "cancel", "promote", "delete")
@@ -29,7 +30,7 @@ def add_parser(sub):
     p.add_argument(
         "ids", nargs="*", help="the sweep id (sw-YYMMDD-HHMMSS-xxxx, see `dlnet sweep list`)"
     )
-    p.add_argument("--workspace", default=".", help="the workspace folder (default: here)")
+    p.add_argument("--workspace", default=workspace_default(), help=WORKSPACE_HELP)
     p.add_argument("--json", action="store_true", help="print JSON (for scripts and AI)")
     p.add_argument(
         "--package", action="append", help="plan/run: a package folder (repeat for the Top-K)"

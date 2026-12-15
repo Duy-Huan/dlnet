@@ -207,7 +207,9 @@ def interleave(cands):
 class RunCache:
     """On-disk cache of from-scratch runs, so a repeated or interrupted command resumes.
 
-    Key = DLNet version + config + fingerprint of the split (train/val arrays) + seed + epochs.
+    Key = DLNet version + config + fingerprint of the split (train/val arrays) + seed + epochs +
+    everything the Trainer reads from globals (recipe, AMP, device), so a re-run with another
+    --recipe / --amp / --device trains again instead of returning old scores.
     Only stage-2 runs and the hyperparameter check use it; successive halving keeps its trainers
     in memory and is repeated on a re-run.
     """
@@ -221,14 +223,17 @@ class RunCache:
 
     @staticmethod
     def key(cfg, data, seed, epochs) -> str:
-        from . import __version__
+        from . import __version__, core
 
         if "_fingerprint" not in data:
             h = hashlib.sha1()
             for a in (data["Xnp"]["tr"], data["y_raw"]["tr"], data["y_raw"]["va"]):
                 h.update(np.ascontiguousarray(a).tobytes())
             data["_fingerprint"] = h.hexdigest()
-        blob = json.dumps([__version__, cfg, data["_fingerprint"], seed, epochs], sort_keys=True)
+        env = [core.RECIPE, core.AMP, core.DEVICE, "adamw"]  # what Trainer reads from globals
+        blob = json.dumps(
+            [__version__, cfg, data["_fingerprint"], seed, epochs, env], sort_keys=True
+        )
         return hashlib.sha1(blob.encode()).hexdigest()
 
     def get(self, key):
@@ -244,7 +249,23 @@ class RunCache:
         tmp.replace(self.path)
 
 
-def eval_runs(cfg, folds, build_fn, epochs, n_runs, deadline, first=None, cache=None, run_cost=0.0):
+def _note_failure(failed, run, error) -> None:
+    if failed is not None:
+        failed.append({"run": run, "error": error})
+
+
+def eval_runs(
+    cfg,
+    folds,
+    build_fn,
+    epochs,
+    n_runs,
+    deadline,
+    first=None,
+    cache=None,
+    run_cost=0.0,
+    failed=None,
+):
     """Train `cfg` n_runs times: run i uses seed i on split folds[i % len(folds)].
 
     With one fold this is plain multi-seed evaluation; with several folds (repeated splits) the
@@ -253,7 +274,8 @@ def eval_runs(cfg, folds, build_fn, epochs, n_runs, deadline, first=None, cache=
     `cache` (RunCache) returns stored results of identical runs instead of training again.
     `run_cost`: predicted cost of one run on the budget clock; a run that would end after
     `deadline` is not started (cached runs are always used: they cost nothing).
-    Runs that raise or end with a non-finite validation score are skipped.
+    Runs that raise or end with a non-finite validation score are skipped; each is appended to
+    `failed` (a list, when given) as {"run", "error"}, so the caller can report it.
     Returns (val scores, test metric dicts, seconds, number of distinct splits used).
     """
     vals, tests, secs = [], [], 0.0
@@ -274,9 +296,11 @@ def eval_runs(cfg, folds, build_fn, epochs, n_runs, deadline, first=None, cache=
                     "test": t.evaluate("te"),
                     "secs": t.seconds,
                 }
-            except Exception:  # noqa: BLE001, S112  a failed run is skipped, not fatal (audit R9)
+            except Exception as e:  # noqa: BLE001  a failed run is skipped and recorded (audit R9)
+                _note_failure(failed, i, f"{type(e).__name__}: {str(e)[:200]}")
                 continue
             if not math.isfinite(hit["val"]):
+                _note_failure(failed, i, f"non-finite validation score ({hit['val']})")
                 continue
             if cache:
                 cache.put(key, hit)
@@ -384,9 +408,11 @@ def stage2(finalists, folds, build_fn, seeds, deadline, cache=None):
     for a in finalists:
         cfg, ep = a["cfg"], a["tr"].epochs_done
         cost = float(ep) if clock.mode() == "work" else a["tr"].seconds
+        failed: list = []
         vals, tests, secs, n_splits = eval_runs(
-            cfg, folds, build_fn, ep, n_runs, deadline, first=a["tr"], cache=cache, run_cost=cost
-        )
+            cfg, folds, build_fn, ep, n_runs, deadline, first=a["tr"], cache=cache, run_cost=cost,
+            failed=failed,
+        )  # fmt: skip
         if not vals:  # its stage-1 run failed on test or every run diverged
             continue
         results.append(
@@ -396,6 +422,7 @@ def stage2(finalists, folds, build_fn, seeds, deadline, cache=None):
                 "n_splits": n_splits,
                 "train_seconds": round(secs, 1),
                 "epochs": ep,
+                "failed_runs": failed,  # runs that raised or diverged: n_seeds counts only the rest
                 "trainer": a["tr"],  # seed-0 trained model, used by hparams.estimate (not exported)
             }
         )
@@ -534,18 +561,30 @@ def equalize(results, folds, build_fn, deadline, cache=None, log=print):
             continue
         try:
             tr.fit(target - tr.epochs_done)
-        except Exception:  # noqa: BLE001, S112  keep the shorter result rather than lose the model
+        except Exception as e:  # noqa: BLE001  keep the shorter result rather than lose the model
+            # the trainer stopped part-way: its epochs no longer match r["epochs"], so it must not
+            # become run 0 of more_runs
+            r["trainer"] = None
+            r.setdefault("failed_runs", []).append(
+                {
+                    "run": 0,
+                    "error": f"equalize to {target} epochs: {type(e).__name__}: {str(e)[:200]}",
+                }
+            )
             continue
+        failed: list = []
         vals, tests, secs, n_splits = eval_runs(
             r["cfg"], folds, build_fn, target, r["n_seeds"], deadline, first=tr, cache=cache,
-            run_cost=per_epoch * target,
+            run_cost=per_epoch * target, failed=failed,
         )  # fmt: skip
         if vals:
             r.update(summarize(vals, tests), epochs=target, n_splits=n_splits,
-                     train_seconds=round(secs, 1))  # fmt: skip
+                     train_seconds=round(secs, 1), failed_runs=failed)  # fmt: skip
             log(
                 f"[equalize] {r['cfg']['family']}: trained on to {target} epochs, val={r['val_mean']:.4f}"
             )
+        else:  # trained on, but no run could be scored: the trainer is at `target`, r is not
+            r["trainer"] = None
     return results
 
 
@@ -560,12 +599,16 @@ def more_runs(results, folds, build_fn, deadline, runs=3, top=6, cache=None, log
         per_epoch = 1.0 if clock.mode() == "work" else tr.seconds / tr.epochs_done
         if not clock.fits(per_epoch * r["epochs"], deadline):
             continue
+        failed: list = []
         vals, tests, secs, n_splits = eval_runs(
             r["cfg"], folds, build_fn, r["epochs"], runs, deadline, first=tr, cache=cache,
-            run_cost=per_epoch * r["epochs"],
+            run_cost=per_epoch * r["epochs"], failed=failed,
         )  # fmt: skip
         if len(vals) > r["n_seeds"]:
-            r.update(summarize(vals, tests), n_splits=n_splits, train_seconds=round(secs, 1))
+            r.update(summarize(vals, tests), n_splits=n_splits, train_seconds=round(secs, 1),
+                     failed_runs=failed)  # fmt: skip
+        elif failed:
+            r["failed_runs"] = failed
             log(
                 f"[runs] {r['cfg']['family']}: {r['n_seeds']} runs, val={r['val_mean']:.4f} +/- {r['val_std']:.4f}"
             )

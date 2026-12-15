@@ -19,6 +19,7 @@ import sys
 import time
 
 from . import colab, report, service, trials
+from .cli_util import WORKSPACE_HELP, workspace_default
 from .service import ServiceError
 
 ACTIONS = ("list", "show", "curve", "report", "compare", "logs", "train", "resume", "clone", "promote",
@@ -34,8 +35,8 @@ def add_parser(sub):
     )
     p.add_argument(
         "--workspace",
-        default=".",
-        help="the workspace folder (data/, runs/, jobs/, trials/); default: here",
+        default=workspace_default(),
+        help=WORKSPACE_HELP,
     )
     p.add_argument("--json", action="store_true", help="print JSON (for scripts and AI)")
     p.add_argument(

@@ -51,7 +51,7 @@ def test_release_bump_updates_doc_version(tmp_path):
         cl.read_text().replace("## [Unreleased]\n", "## [Unreleased]\n\n- something\n", 1)
     )
     release.bump("9.9.9", "2030-01-01", tmp_path)
-    assert "Phiên bản tài liệu: **9.9.9**" in (tmp_path / "doc" / "README.md").read_text()
+    assert "Docs version: **9.9.9**" in (tmp_path / "doc" / "README.md").read_text()
     assert release.check(tmp_path) == []
 
 

@@ -654,7 +654,7 @@ class _Body(io.BytesIO):
 def _fetch_svc(tmp_path, monkeypatch, ip="93.184.216.34", body=b"x" * 10):
     svc = mcp_tools.Service(tmp_path / "ws", allow_fetch=True)
     monkeypatch.setattr(mcp_tools.socket, "getaddrinfo", lambda h, p: [(0, 0, 0, "", (ip, p))])
-    monkeypatch.setattr(mcp_tools.urllib.request, "urlopen", lambda req, timeout: _Body(body))
+    monkeypatch.setattr(mcp_tools, "_open", lambda req, timeout: _Body(body))
     return svc
 
 
@@ -712,7 +712,7 @@ def test_fetch_unresolvable_cancelled_and_failed(tmp_path, monkeypatch):
     def down(req, timeout):
         raise OSError("connection reset")
 
-    monkeypatch.setattr(mcp_tools.urllib.request, "urlopen", down)
+    monkeypatch.setattr(mcp_tools, "_open", down)
     with pytest.raises(mcp_tools.ServiceError, match="download failed"):
         svc.tool_fetch({"url": "https://example.org/c.npz"}, lambda *a: None, lambda: False)
 
@@ -723,3 +723,11 @@ def test_paper_tool_rejects_bad_arguments(tmp_path):
         svc.tool_paper({"action": "verify", "cards": ["x"]}, None, None)
     with pytest.raises(mcp_tools.ServiceError, match="non-empty list"):
         svc.tool_paper({"action": "check", "cards": []}, None, None)
+
+
+def test_the_server_state_file_is_not_downloadable(server, tmp_path):
+    state = tmp_path / "ws" / "jobs" / "dashboard.json"
+    state.parent.mkdir(parents=True, exist_ok=True)
+    state.write_text('{"mcp": {"token": "secret"}}')
+    code, body = Client(server).request("GET", "/files/jobs/dashboard.json")[:2]
+    assert code == 403 and "secret" not in str(body)

@@ -51,3 +51,18 @@ def _wall_clock_budget():
     clock.start("time")
     yield
     clock.start("time")
+
+
+@pytest.fixture(autouse=True)
+def _accept_unsealed_packages(monkeypatch):
+    """Tests build packages by hand (no export manifest); the manifest tests clear this variable."""
+    monkeypatch.setenv("DLNET_ALLOW_UNSEALED", "1")
+
+
+@pytest.fixture(autouse=True)
+def _client_configs_follow_the_patched_home(monkeypatch):
+    """`mcp_clients.config_path` prefers XDG_CONFIG_HOME / APPDATA over `Path.home()`. A CI runner
+    sets XDG_CONFIG_HOME, so a test that only patches the home folder wrote the real VS Code /
+    Claude Desktop file of the machine. No test may see these variables."""
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.delenv("APPDATA", raising=False)

@@ -172,15 +172,50 @@ def linux() -> None:
     r = run(["dpkg-query", "-W", "-f=${Version}", "dlnet"], capture_output=True, text=True)
     assert r.stdout == version, f"dpkg reports version {r.stdout!r}, file name says {version}"
     use(Path(dlnet), version)
+    r = run([dlnet, "uninstall", "--dry-run"], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0 and "apt remove dlnet" in r.stdout, r.stdout + r.stderr
     run(["sudo", "apt-get", "remove", "-y", "dlnet"], timeout=600)
     assert not Path("/usr/bin/dlnet").exists(), "apt-get remove left /usr/bin/dlnet"
     assert not Path("/opt/dlnet/dlnet").exists(), "apt-get remove left /opt/dlnet/dlnet"
     print("[install] Linux: apt-get remove removed the program and the command")
 
 
+def fedora_rpm() -> None:
+    """dnf install the .rpm in a clean Fedora container, use it, `dlnet uninstall --yes` (user data, then `dnf remove`), assert it is gone."""
+    pkg = find("*-linux-*.rpm")
+    version = version_of(pkg)
+    engine = shutil.which("podman") or shutil.which("docker")
+    assert engine, "testing the .rpm needs podman or docker (a Fedora container)"
+    script = f"""set -e
+dnf install -y sudo /out/{pkg.name} >/dev/null
+test "$(command -v dlnet)" = /usr/bin/dlnet
+test "$(rpm -q --qf '%{{VERSION}}' dlnet)" = {version}
+dlnet --version | grep -F {version}
+cd "$(mktemp -d)" && dlnet selfcheck | grep -F 'selfcheck OK'
+dlnet uninstall --dry-run | grep -F 'dnf remove dlnet'
+# user data first: a client that registered DLNet ends with no `dlnet` entry
+export HOME="$(mktemp -d)"
+dlnet mcp register claude
+grep -F '"dlnet"' "$HOME/.claude.json"
+dlnet uninstall --yes   # user level, then `sudo dnf remove dlnet` for the rpm kind
+! grep -F '"dlnet"' "$HOME/.claude.json"
+test ! -e "$HOME/.dlnet"
+test ! -e /usr/bin/dlnet && test ! -e /opt/dlnet/dlnet
+echo RPM-OK
+"""
+    r = run([engine, "run", "--rm", "--security-opt", "label=disable", "-v", f"{OUT}:/out:ro", "registry.fedoraproject.org/fedora:latest",
+             "bash", "-c", script], capture_output=True, text=True, timeout=1800)  # fmt: skip
+    assert "RPM-OK" in r.stdout, r.stdout[-2000:] + r.stderr[-2000:]
+    print(
+        "[install] Fedora: dnf install, --version, selfcheck, dlnet uninstall removed the client entry and the program"
+    )
+
+
 def main() -> int:
     check_sums()
     {"win32": windows, "darwin": macos}.get(sys.platform, linux)()
+    if sys.platform.startswith("linux"):
+        fedora_rpm()
     print("[install] OK")
     return 0
 

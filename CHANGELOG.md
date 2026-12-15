@@ -1,650 +1,699 @@
 # Changelog
 
-Định dạng theo [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/), phiên bản theo [SemVer](https://semver.org/lang/vi/) (trước 1.0: tăng minor khi thêm tính năng hoặc đổi hành vi, tăng patch khi sửa lỗi).
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning follows [SemVer](https://semver.org/) (before 1.0: bump minor when adding features or changing behavior, bump patch when fixing bugs).
 
-Quy tắc: mọi thay đổi người dùng nhìn thấy được phải thêm một dòng vào `[Unreleased]` trong cùng commit. Khi phát hành, đổi `[Unreleased]` thành `[x.y.z] - YYYY-MM-DD`, tăng version trong `pyproject.toml` và `dlnet/__init__.py`. Xem `agent.md` §11 và `skills/release/SKILL.md`.
+Rule: every user-visible change must add a line to `[Unreleased]` in the same commit. On release, rename `[Unreleased]` to `[x.y.z] - YYYY-MM-DD` and bump the version in `pyproject.toml` and `dlnet/__init__.py`. See `agent.md` §11 and `skills/release/SKILL.md`.
 
 ## [Unreleased]
 
+### Fixed
+- `Promote dev to main` no longer fails at startup: its `release` job now grants `id-token: write` (needed by the npm provenance job of `release.yml`; a called workflow cannot exceed its caller) and passes `secrets: inherit` so `NPM_TOKEN` reaches the publish step.
+
+## [2.5.0] - 2026-12-15
+
+### Added
+- **Roadmap and QA scenarios** (docs and tooling only): `upgrade/` holds one file per planned version (2.5.0 to 3.5.0) with scope, test plan and acceptance; `qa/scenarios/` has runnable install, update, uninstall, MCP, client-registration and agent-CLI scenarios and `qa/run_scenarios.py` runs them on an RPM in a Fedora container or in a toolbox with a throwaway HOME and writes `qa/reports/<version>/install-<date>.md`; checklist group I covers them.
+- **`dlnet update` and `dlnet uninstall`.** `dlnet update [--check] [--json] [--via github|npm] [--yes] [--dir DIR]` finds the newest stable release for the way DLNet was installed (deb, rpm, macOS pkg, Windows setup, portable archive, pip/pipx/uv wheel, source, container, npm launcher), never installs an older or equal version, downloads to a fresh temporary folder, verifies the SHA-256 against `SHA256SUMS-<os>-<arch>.txt` (a mismatch aborts and cleans up) and applies it (portable: swap keeping `<dir>.old`) or runs / prints the package command; `--check` exits 0 / 1 / 2 (current / newer / lookup failed). No background checks. `dlnet uninstall [--dry-run] [--yes] [--purge-env] [--purge-workspace PATH] [--keep-clients] [--json]` is user-level and plan-only without `--yes`: stops DLNet servers, removes the `dlnet` entry from every known AI client file (rest of the file kept, backups listed and kept), deletes the dashboard state with the MCP token and, on request, the torch env (marker file required) and the workspace (path must be typed back), then prints or runs the package-removal command. The npm launcher sets `DLNET_INSTALLED_VIA=npm` for the program it starts. See [doc/install.md](doc/install.md).
+- Dashboard polish: header tooltips, 200-row cap with "Show more", skeleton loading, themed chart colours, no inline styles, idle-aware polling (one request for the navigation badge), stacked-card tables keep multi-part cells together, mobile navigation fits, the AI sections stay off an empty Start page, `dlnet mcp` shows where it lives on Commands, the "Baselines to export" field is no longer 16 px wide, and a "Check for updates" button on Connect > System (calls `dlnet update --check --json` only when pressed).
+- **Dashboard journey (dataset -> good designs)**: the run page explains the result ("Why #1": gap of ranks 2-3 to #1 against the noise, indistinguishable group, cost order, verdict, from `dlnet_explain`, fetched once), shows live progress (rung i of n, candidates, elapsed, time left, best rung so far; only that area is redrawn, polling every 10 s with back-off) and, for a failed / lost / cancelled run, a card with the reason, the last 15 log lines and "Start again with these settings"; the leaderboard names its metric and direction ("Val accuracy ↑"), adds a FLOPs column, tags (classical / paper / `≈ #1`) instead of bare letters and says "single run, no noise estimate"; tick 2-4 designs in a run or in Models and press **Compare (n)** (`dlnet_compare`); New design validates budget / baselines / name inline, offers named budget presets (Quick look, Balanced, Thorough, Reproducible), explains and lets you change the guessed target and task, shows sample values, ignores stale detection answers, lists data outside `data/`, keeps start errors on the page, hides the command and the paper comparison under collapsible panels with a sticky Run bar; an empty workspace shows a 3-step checklist instead of zero counters (AI / MCP counters live on Connect). `/api/runs` rows gain `started`, `finished` and `reason`.
+- **CLI ergonomics for people and agents.** `dlnet` with no arguments prints a welcome; new `dlnet quickstart` (offline synthetic CSV -> design -> next commands), `dlnet doctor [--json]` (python, torch, device, writable folder, optional tools, a 5 second smoke design; ok/warn/fail with fix hints; exit 0/1), `dlnet info [--json]`, `dlnet completion bash|zsh|fish` (generated from the CLI, no dependency). `design --json` prints the result (out dir, leaderboard, `top_k`, `beats_reference`, `warnings`, `artifacts`) on stdout; `zoo`, `latex` and `paper check` got `--json`. Short flags `-d -t -b -o -k` for `design` / `plan`, env defaults `DLNET_BUDGET`, `DLNET_OUT`, `DLNET_DEVICE`, `--workspace` defaults to `$DLNET_WORKSPACE`. `--budget` accepts `1h30m`; `gan` takes `--budget` (`--budget-s` stays as a hidden alias) and `--device` / `--amp` (with `unfold`; both still train on the CPU). Documented exit codes: 0 ok, 1 check failed, 2 usage/input, 3 data, 4 no valid candidate, 5 budget exhausted.
+- **npm launcher `dlnet-mcp`** (`packaging/npm`): `npx -y dlnet-mcp` starts DLNet as a stdio MCP server (uses `dlnet` on PATH, else Podman/Docker with `ghcr.io/duy-huan/dlnet:<version>`, else an error with install links; `--workspace`, `--image`, `--engine`, and `--url/--token` to bridge stdio to a running HTTP server). `release.yml` gets an `npm` job (pack, smoke test, attach the tarball to the Release, publish with provenance only when `NPM_TOKEN` exists); `scripts/release.py check|bump` keep `packaging/npm/package.json` on the project version. Needs `dlnet mcp --stdio` (stdio transport feature).
+- **Fedora RPM** (`DLNet-<v>-linux-x64.rpm`, `-linux-arm64.rpm`): every release also ships an rpm for Fedora (`sudo dnf install ./DLNet-<v>-linux-x64.rpm`, remove with `sudo dnf remove dlnet`). It installs the same bundle to `/opt/dlnet` with the `/usr/bin/dlnet` command as the `.deb`. CI builds it with `rpmbuild` in a Fedora container, then installs it with dnf in a clean Fedora container, runs `dlnet --version` and `dlnet selfcheck`, removes it and checks it is gone. `scripts/release.py assets` now requires both rpm files, so a tag is not created without them.
+- **MCP over stdio and client registration**: `dlnet mcp --stdio [--workspace DIR]` serves the MCP protocol on stdin / stdout (one JSON-RPC message per line; no port, no token; same tools, sandbox and jobs as `dlnet serve`; `DLNET_WORKSPACE` sets the workspace; stdout carries nothing but protocol messages, logs go to stderr, EOF shuts it down), so `claude mcp add dlnet -- dlnet mcp --stdio` and `podman run -i --rm -v ws:/workspace ghcr.io/duy-huan/dlnet mcp --stdio` work. `dlnet mcp register|unregister <client>` and `dlnet mcp list` edit the user-level configuration of Claude Code, Codex CLI, Antigravity and now Cursor, VS Code, Gemini CLI and Claude Desktop (stdio entry, or `--url` for a running `dlnet serve`; backup kept). The Codex `config.toml` is read with a real TOML parser and never written unless it parses. `dlnet mcp` without `--stdio` or an action is still `dlnet serve`.
+- **MCP: an agent can go profile -> plan -> design -> compare -> explain -> train -> export without leaving MCP.** New tools `dlnet_compare` (packages side by side), `dlnet_explain` (the facts behind a rank, from `leaderboard.json`), `dlnet_export` (ONNX / TorchScript / `torch.export` of a trained package; `inference.export` also writes `.ts`) and `dlnet_delete_run`; MCP `resources` (`resources/list`, `resources/read`: `leaderboard.md`, `report.md`, `model.py`, `architecture.svg`); an `outputSchema` on every tool; `dlnet_job` `offset` follows a log; chunked `dlnet_write_file` (`offset` / `append`, up to 2 GB) so an MCP-only agent can load data over 5 MB. See [doc/mcp-server.md](doc/mcp-server.md).
+
+### Fixed
+- **Result integrity.** (1) The run cache key now includes the training recipe, AMP and device: re-running into the same `--out` with `--recipe plain` or `--amp bf16` no longer returns the scores of the old setting. Old `.dlnet_cache.json` entries are not reused after this upgrade. (2) `--tolerance` is relative to the best score for unbounded scores (-RMSE, PSNR); accuracy-like scores in [0, 1] keep the absolute meaning. (3) With `--cv-splits` > 1 all splits share the fold-0 test set (before, about 80 % of the test rows of folds 1-2 were train/validation rows of fold 0, i.e. selection rows); data types whose splitter cannot share it (HSI block, super-resolution) mark the test numbers `test_optimistic` and no win is declared from them. (4) Failed seed runs are recorded (`failed_runs`), warned about, and unequal run counts are listed in the verdict; `equalize` no longer leaves a half-trained trainer for `more_runs`. (5) A candidate whose validation score is NaN in every epoch raises a clear "training diverged" error instead of a `TypeError`. (6) Export builds the new output in a temp folder and swaps it in, so a cancelled export keeps the old output readable and the folder can be re-run.
+
+### Changed
+- `design` / `plan` progress lines (`[plugin]`, `[budget]`, `[cost]`, `[done]` ...) go to stderr, so `plan --json` is pure JSON on stdout. `design` options are grouped (Data, Budget and hardware, Search, Objective, Advisor and papers, Plugin options); every option has help; `design -h` and `plan -h` have examples; the top-level help lists each command once.
+- Bad input is rejected before any startup output: unknown plugin, missing or unsupported `--data`, a `--target` that is not a CSV column (the message lists the columns); `--budget` <= 0 and `--topk` < 1 fail at parse time; `colab status` exits 1 when colab is missing or not logged in; `paper check|build|verify` without cards fails with a clear message.
+- The SSRF-safe HTTPS opener (public addresses only, https-only redirects) moved from `dlnet/mcp_tools.py` to the new `dlnet/netutil.py`, shared with `dlnet update`; behaviour of `dlnet_fetch` is unchanged. Package scripts stay root-only and never touch user homes (comments added to `prerm` and the rpm `%preun`).
+- **Dashboard restructured around the agent workflow.** Navigation goes from nine pages to five sections: **Start** (overview with status-pill KPI cards, New design, Workspace), **Designs** (runs, run detail, models, model detail, with breadcrumbs), **Lab** (trials, sweeps, Colab, jobs, Commands), **Files**, **Connect** (AI & MCP, System). Old `#/runs`, `#/run/<name>`, `#/jobs`, `#/ai`... hashes redirect to the new ones and an unknown route shows a real "Page not found" page. A primary **New design** button is always in the header.
+- **Connect page lists the exact registration commands** with copy buttons: `npx -y dlnet-mcp` (stdio, labelled as possibly not published yet), `dlnet mcp --stdio`, the HTTP url + token (the token stays hidden on screen, Copy copies the real one) and the Podman command; the recent tool calls list stays on the page.
+- `dlnet/ui/app.js` (1.6k lines) is split into ES modules under `dlnet/ui/js/` (router, api, components, one file per page), still with no build step; `ui/js/*.js` and `ui/js/pages/*.js` are in the package data.
+- Accessibility: skip link; focus moves to `<main>` and the page title is announced on every route change; clickable table rows contain real links; dialogs are `role="dialog"` with a focus trap, Esc and focus restore; status pills carry an icon next to the text (never colour alone); job status changes are announced through an `aria-live` region.
+- Errors and empty states: an expired token shows a "reload" banner, a stopped server shows a banner with Retry, server errors show a friendly message with a technical-details disclosure; every empty list offers a next step. On screens under 640px tables collapse to stacked cards.
+- **English only.** The dashboard no longer has a Vietnamese translation or a language toggle (`dlnet/ui/i18n/vi.json` removed; `en.json` is the only string table), and all documentation, skills, QA reports and release tooling are in English. `tests/test_english_only.py` keeps it that way. The context keywords of seed selection no longer include Vietnamese words.
+- Development runs in Podman: `Containerfile.dev` and `python scripts/ci_local.py --podman`.
+- `dlnet_zoo` is paged (`offset`, `limit`, default 40; it returned the whole catalogue), `dlnet_check_spec` leaves out a diagram over 100 kB, `dlnet_profile` cuts very long lists and strings, and `dlnet_read_file` streams the file instead of loading it whole.
+- The result of `dlnet_train` no longer comes from regular expressions over the log: `train.py` writes `result.json` (validation, test, parameters) into the trial's folder.
+
+### Fixed
+- **Jobs, trials and MCP robustness.** A tool that crashes (IndexError, AttributeError, ...) now returns an `isError` result with the exception type, on stdio and HTTP, instead of leaving the client waiting; a job worker thread can no longer die and leave later jobs `queued` (any exception finalizes the job as failed; "could not save" is no longer reported as "could not start"). Epoch budgets (`400ep`, `epochs=`) obey the server limit (5000 epochs unless `--max-budget` is given in epochs). `dlnet_leaderboard` keeps `val_noise`, `noise_source`, `group`, `roles`, `n_splits`, `test_std` and shows `val_std: null` plus `single_run: true` for one run instead of an exact-looking 0; `dlnet_compare` / `dlnet_explain` say "single run". `ok` is false when a job's result could not be read. Run names are reserved while a job holds them (two queued `dlnet_design` with one `name` no longer delete each other). `trial.json` is written through unique temp files under a per-trial lock, and a sweep driver that crashes marks the sweep `failed` with the reason. A sweep whose trials all failed is `failed`, not `done`; configurations are ranked only among groups with the same number of successful seeds and the same epochs (the others are listed as `unranked` with the reason); `batch=0.5`, `lr=nan`, `lr=inf` are refused. Automatic promotion (`dlnet_train`, `promote_best`) only replaces a package's weights when the trial's best validation beats the score promoted before (`lab/promoted.json`); an explicit `dlnet trials promote` still forces it; `model.pt` and `preprocess.json` are swapped together. A resumed trial truncates `metrics.jsonl` to its checkpoint instead of appending the replayed epochs again. After a restart an orphaned job process is stopped (not just reported `lost`), and `dlnet_delete_run` also checks the jobs of other servers on the workspace.
+- Tracebacks on tiny or unreadable data: `design` / `plan` turn the loader's `ValueError` / `OSError` into exit code 3 with a fix hint; `notebook` and `latex` on a folder without `leaderboard.json` say "run `dlnet design ... --out X` first"; a run whose budget ends before any Top-1 exits 5 with a hint instead of an `IndexError`.
+- The dashboard printed the word "null" inside the MCP server card (and any card built with an optional child): all modules now fill containers through `put()`, which skips empty children.
+
+### Security
+- The file API of the MCP server (`dlnet_write_file`, `PUT /files`) can no longer write into `runs/`, `trials/`, `sweeps/` or `jobs/` (a client could plant a `train.py` that `dlnet_train` then ran), and `jobs/dashboard.json`, which holds the server token, can no longer be read or listed through it.
+- `dlnet_fetch` checks the address it actually connected to (DNS rebinding) and follows redirects only to https.
+- Download file names can no longer break the `Content-Disposition` header; token comparison in the dashboard no longer fails on non-ASCII headers; the generated GAN `predict` script loads weights with `weights_only=True`.
+- **Package manifest.** `dlnet design` (and the GAN and unfold runs) write `MANIFEST.sha256.json` into each package; `dlnet_train`, `dlnet_predict`, trials and sweeps refuse a package whose `train.py`, `model.py`, `predict.py`, `core.py`, zoo files or `config.yaml` changed after the export. Older packages: `python -m dlnet.manifest seal <package>` or `DLNET_ALLOW_UNSEALED=1`.
+- Paper cards with an `official:` repository: the generated `model.py` no longer clones anything unless `DLNET_ALLOW_OFFICIAL_CLONE=1`, and then only over https at the full 40-character commit sha (the checked-out commit is compared).
+- `dlnet serve`: socket timeout (30 s), at most 128 connections (`503` beyond), failed-token throttle (10 per minute per address, then `429`), a warning when `--token` is on the command line; a tool that raises any exception now returns `isError` instead of dropping the request.
+- Dashboard: the state file (it holds the MCP token) is created with mode 0600 from the first byte; `?t=` tokens only work for GET downloads; `/api/import` refuses non-regular files and stops copying at the 8 GB limit.
+- `backend=colab` (`dlnet_train`) and colab in `backends` (`dlnet_sweep` start) need `confirm_upload=true`; otherwise the compute-unit estimate is returned and nothing is uploaded.
+- Container image runs as the non-root user `dlnet` (uid 1000) and no directory is world-writable; the compose healthcheck probes `/healthz` on 8765 and the Quadlet unit has a `HealthCmd`. Rootless Podman with a bind mount: add `--userns=keep-id:uid=1000,gid=1000`.
+- `doc/mcp-server.md` security section rewritten as an honest threat model.
+
 ## [2.3.0] - 2026-12-07
 
-- **Training Lab (v2.3): huấn luyện thật, GPU, Google Colab, sweep, báo cáo.** Tổng hợp các giai đoạn dưới đây; hướng dẫn và danh sách thử trên GPU / Colab thật: [doc/lab.md](doc/lab.md). Chưa kiểm chứng trên GPU và tài khoản Colab thật (CI không có).
+- **Training Lab (v2.3): real training, GPU, Google Colab, sweeps, reports.** A roll-up of the phases below; guide and checklist for trying it on a real GPU / Colab: [doc/lab.md](doc/lab.md). Not yet verified on a real GPU or a real Colab account (CI has neither).
 
-- **Training Lab, giai đoạn 5: quét siêu tham số (sweep)** (`dlnet/sweep.py`, `dlnet sweep plan|run|list|show|rank|cancel|promote|delete`, tool MCP `dlnet_sweep`, thẻ "Hyperparameter sweeps" trên trang Lab): từ một hoặc nhiều package (Top-K) và dữ liệu, sinh các trial theo lưới hoặc chọn ngẫu nhiên trên `lr`, `wd`, `batch`, `epochs`, `seed`, `amp` (mỗi cấu hình lặp `--seeds` seed; bỏ trống thì thử lr đã tìm x0.5/x1/x2), chạy song song trên máy này (`--local-slots`) và Colab (`--backends local,colab`, tôn trọng số phiên tối đa; ước lượng compute unit so với số dư trước khi chạy, từ chối nếu không đủ). Xếp hạng theo trung bình các seed, kiểm định t ghép cặp (seed với seed) với cấu hình tốt nhất, hiệu chỉnh Holm; một seed = "chưa kiểm định". `promote` ghi cấu hình tốt nhất vào `best_hparams.json` của package (các lần huấn luyện sau dùng làm mặc định) và chép trọng số trial tốt nhất. Package xuất từ bản trước v2.3 (train.py không có `--lr/--wd/--batch`) bị từ chối với thông báo rõ.
-- **Training Lab, giai đoạn 4: huấn luyện trên Google Colab** (`dlnet/colab.py`, `colab_runner.py`, `colab_cli.py`; `dlnet colab status|usage|login|logout|sessions|stop|settings`, `dlnet trials train --backend colab --gpu T4|L4|G4|H100|A100|cpu`, tool MCP `dlnet_colab_usage`, `dlnet_train` có `backend`/`gpu`): bọc chương trình `colab` (google-colab-cli). Một trial Colab là job chạy trên máy này: tạo phiên, tải gói + dữ liệu lên, chạy `train.py` có theo dõi, tải `metrics.jsonl` mỗi 20 giây (đường cong cập nhật gần thời gian thực), tải kết quả, rồi luôn dừng phiên (kể cả khi lỗi hay bị Dừng). Đăng nhập OAuth ngay trên trang Lab (hiện URL, dán mã); token nằm ở volume riêng `/colab`. Giám sát compute unit: số dư, tốc độ/giờ, số giờ còn lại, lịch sử số dư (`lab/colab_usage.jsonl`) vẽ thành đường, đơn vị đã tiêu của từng trial, danh sách phiên có nút Dừng, ngưỡng cảnh báo / chặn và số phiên tối đa do bạn đặt, ước lượng chi phí trước khi chạy. Dữ liệu và gói rời máy lên Google (giao diện cảnh báo). Colab không resume được (nhân bản trial thay vào đó). Kiểm bằng `colab` giả chạy `train.py` thật; chưa thử với tài khoản Colab thật. Image cài `google-colab-cli` + `keyrings.alt`.
-- **Training Lab, giai đoạn 3: quét GPU và tự cài PyTorch phù hợp** (`dlnet/envsetup.py`, `dlnet env scan|plan|setup|status`, tool MCP `dlnet_env`): quét `nvidia-smi` (GPU, bộ nhớ, driver, CUDA cao nhất), ROCm, Apple MPS; chọn bản `cu128` / `cu126` / `rocm6.4` / `cpu`, kiểm tra index có đúng phiên bản torch, cài vào `DLNET_ENV_DIR` (container: `/workspace/.env`, trong volume) và chạy thử phép nhân ma trận; `--dry-run`, `--auto`. Mọi tiến trình và mọi lần huấn luyện dùng thư mục đó trước. Container có GPU tự chạy `env setup --auto` ở lần khởi động đầu (`DLNET_AUTO_ENV=0` để tắt); `compose.yaml` và Quadlet có dòng GPU; trang Hệ thống có thẻ GPU với nút cài. Nhiều GPU: trial mới lấy GPU ít việc nhất. Chưa kiểm chứng trên GPU thật (CI không có GPU; phần quét và chọn bản được kiểm bằng `nvidia-smi` giả).
-- **Training Lab, giai đoạn 2: trang Phòng huấn luyện** trên dashboard (`#/lab`): danh sách các lần huấn luyện (lọc theo trạng thái, cập nhật trực tiếp), chi tiết với đường cong loss / validation vẽ SVG, bảng hyperparameter (đã dùng so với bản thiết kế đã tìm), báo cáo phân tích, nút Dừng / Tiếp tục / Nhân bản / Dùng trọng số / Xóa, hộp thoại Huấn luyện mới (mạng, dữ liệu, cột target, epoch, seed, lr, wd, batch, thiết bị, độ chính xác số) và so sánh nhiều lần chạy chồng đường cong. `dlnet_train` có thêm `promote` (false: trọng số chỉ nằm trong trial).
-- **Training Lab, giai đoạn 1: huấn luyện thật có ghi lại** (`dlnet/trials.py`, `dlnet/report.py`, `dlnet/trials_cli.py`): mỗi lần huấn luyện là một *trial* `trials/<id>/` (hyperparameter, `metrics.jsonl` từng epoch, checkpoint `last.pt` để resume, `report.md` phân tích theo luật, `curves.svg`); `dlnet trials list|show|curve|report|compare|logs|train|resume|clone|promote|cancel|delete` (mọi lệnh có `--json`); tool MCP `dlnet_trials`, `dlnet_trial`, `dlnet_trial_curve`, `dlnet_trial_report`, `dlnet_trial_compare`, `dlnet_trial_control`; `dlnet_train` nay tạo trial (vẫn lưu trọng số vào package) và nhận `lr`, `wd`, `batch`, `amp`; `train.py` của mọi plugin có `--lr/--wd/--batch`. Package xuất từ bản cũ tự được thay `core.py` mới khi chạy trial.
-- **Sửa lỗi dashboard** (tìm bằng Playwright, duyệt mọi trang ở desktop và 390 px, sáng/tối, EN/VI, rồi bấm thử các nút): lỗi từ thư viện dạng `SystemExit` (vd. CSV thiếu `--target`) làm server ngắt kết nối không trả lời, nay trả lỗi 400 có thông báo; trang Chạy mới có ô chọn **cột target** cho CSV (trước đó không ước lượng hay chạy được dữ liệu bảng); nút Huấn luyện của trang Mô hình có hộp thoại (cột target, ground truth cho HSI, epoch, seed, thiết bị) thay vì chạy thiếu tham số; các ô Params / FLOPs / Val / Test của trang Mô hình hết hiện "—".
-- **Image container**: tách job đẩy image thành `image.yml` (gọi từ release, chạy tay được cho một bản đã có tag) và sửa gói qemu theo tên mới của Ubuntu; `promote.yml` cấp thêm `packages: write` (thiếu thì workflow không khởi động được).
+- **Training Lab, phase 5: hyperparameter sweeps** (`dlnet/sweep.py`, `dlnet sweep plan|run|list|show|rank|cancel|promote|delete`, MCP tool `dlnet_sweep`, "Hyperparameter sweeps" card on the Lab page): from one or more packages (Top-K) and a dataset, generate trials by grid or random choice over `lr`, `wd`, `batch`, `epochs`, `seed`, `amp` (each configuration is repeated for `--seeds` seeds; if left empty, the tuned lr x0.5/x1/x2 is tried), run them in parallel on this machine (`--local-slots`) and on Colab (`--backends local,colab`, respecting the maximum number of sessions; compute units are estimated against the balance before running, and the run is refused if they are insufficient). Ranking is by the mean over seeds, with a paired t-test (seed against seed) against the best configuration and Holm correction; a single seed = "not tested". `promote` writes the best configuration into the package's `best_hparams.json` (later training runs use it as the default) and copies the best trial's weights. Packages exported before v2.3 (whose train.py has no `--lr/--wd/--batch`) are rejected with a clear message.
+- **Training Lab, phase 4: training on Google Colab** (`dlnet/colab.py`, `colab_runner.py`, `colab_cli.py`; `dlnet colab status|usage|login|logout|sessions|stop|settings`, `dlnet trials train --backend colab --gpu T4|L4|G4|H100|A100|cpu`, MCP tool `dlnet_colab_usage`, `dlnet_train` has `backend`/`gpu`): wraps the `colab` program (google-colab-cli). A Colab trial is a job running on this machine: create a session, upload the package + data, run `train.py` with tracking, download `metrics.jsonl` every 20 seconds (curves update in near real time), download the results, then always stop the session (even on error or when Stopped). OAuth login happens right on the Lab page (shows the URL, paste the code); the token lives in a separate `/colab` volume. Compute unit monitoring: balance, rate per hour, hours remaining, balance history (`lab/colab_usage.jsonl`) drawn as a line, units spent by each trial, a session list with a Stop button, warning / blocking thresholds and a maximum number of sessions that you set, and a cost estimate before running. Data and packages leave this machine for Google (the interface warns about this). Colab cannot resume (clone the trial instead). Tested with a fake `colab` that runs the real `train.py`; not yet tried with a real Colab account. The image installs `google-colab-cli` + `keyrings.alt`.
+- **Training Lab, phase 3: GPU scan and automatic installation of a suitable PyTorch** (`dlnet/envsetup.py`, `dlnet env scan|plan|setup|status`, MCP tool `dlnet_env`): scans `nvidia-smi` (GPU, memory, driver, highest CUDA), ROCm, Apple MPS; picks a `cu128` / `cu126` / `rocm6.4` / `cpu` build, checks that the index has the right torch version, installs into `DLNET_ENV_DIR` (container: `/workspace/.env`, in the volume) and runs a matrix-multiplication smoke test; `--dry-run`, `--auto`. Every process and every training run uses that directory first. A container with a GPU runs `env setup --auto` by itself on first start (`DLNET_AUTO_ENV=0` to turn it off); `compose.yaml` and Quadlet have a GPU line; the System page has a GPU card with an install button. Multiple GPUs: a new trial gets the least busy GPU. Not yet verified on a real GPU (CI has no GPU; scanning and build selection are tested with a fake `nvidia-smi`).
+- **Training Lab, phase 2: the Training Lab page** on the dashboard (`#/lab`): a list of training runs (filter by status, live updates), details with SVG loss / validation curves, a hyperparameter table (used versus the designed values found), an analysis report, Stop / Resume / Clone / Use weights / Delete buttons, a New training dialog (network, data, target column, epochs, seed, lr, wd, batch, device, numeric precision) and a comparison of several runs with overlaid curves. `dlnet_train` has an additional `promote` (false: weights stay only inside the trial).
+- **Training Lab, phase 1: real training with recording** (`dlnet/trials.py`, `dlnet/report.py`, `dlnet/trials_cli.py`): each training run is a *trial* `trials/<id>/` (hyperparameters, per-epoch `metrics.jsonl`, checkpoint `last.pt` for resuming, rule-based analysis `report.md`, `curves.svg`); `dlnet trials list|show|curve|report|compare|logs|train|resume|clone|promote|cancel|delete` (every command has `--json`); MCP tools `dlnet_trials`, `dlnet_trial`, `dlnet_trial_curve`, `dlnet_trial_report`, `dlnet_trial_compare`, `dlnet_trial_control`; `dlnet_train` now creates a trial (still saving weights into the package) and accepts `lr`, `wd`, `batch`, `amp`; every plugin's `train.py` has `--lr/--wd/--batch`. Packages exported by an older version automatically get the new `core.py` when a trial is run.
+- **Dashboard bug fixes** (found with Playwright, browsing every page at desktop and 390 px, light/dark, then trying the buttons): library errors of the `SystemExit` kind (e.g. a CSV missing `--target`) made the server drop the connection without replying, and now return a 400 error with a message; the New run page has a **target column** selector for CSV (previously tabular data could be neither estimated nor run); the Train button on the Models page has a dialog (target column, ground truth for HSI, epochs, seed, device) instead of running with missing parameters; the Params / FLOPs / Val / Test cells of the Models page no longer show "—".
+- **Container image**: split the image push job into `image.yml` (called from release, and runnable by hand for an already tagged version) and fixed the qemu package for Ubuntu's new name; `promote.yml` is granted `packages: write` as well (without it the workflow cannot start).
 
 ## [2.2.0] - 2026-12-07
 
-- **Dashboard `dlnet ui` làm lại** (xem `doc/ui.md`): thanh điều hướng với Tổng quan, Lần chạy, Mô hình, Job, Tệp, Lệnh, AI, Hệ thống.
-  - Theo dõi mọi mạng đã thiết kế (sơ đồ, họ mạng, tham số, FLOPs, val/test; huấn luyện, dự đoán, PyTorch thuần, tải zip ngay trên trang); job và log cuộn trực tiếp, dừng job; chọn và đổi thư mục workspace, nhập tệp từ máy, mở thư mục, bỏ lần chạy vào `runs/_trash/`.
-  - Mọi lệnh CLI là một form lấy trực tiếp từ parser của CLI (`dlnet/cli_schema.py`, `cli.build_parser()`), nên giao diện luôn khớp CLI; mục Nâng cao của Chạy mới có đủ tùy chọn của `design`.
-  - Trang AI quản lý MCP server (bật / tắt / khởi động lại / thử kết nối, cài đặt, token giữ giữa các lần bật, tự bật), nhật ký, phiên và lời gọi tool gần đây; thẻ Claude Code, Codex CLI, Antigravity với nút Kết nối / Ngắt (`dlnet/mcp_clients.py`) và trạng thái chưa kết nối / cần cập nhật / server tắt / sẵn sàng / đang kết nối.
-- **MCP server**: `GET /status` (cần token) với client, phiên và lời gọi gần đây; job có chủ sở hữu và pid nên nhiều server dùng chung một workspace vẫn thấy job của nhau.
-- **Container**: lệnh mặc định của image chạy dashboard + MCP server; `compose.yaml`, Quadlet (`packaging/container/`), image đa kiến trúc đẩy lên `ghcr.io/duy-huan/dlnet` mỗi lần phát hành; token lưu trong volume; `DLNET_CONTAINER`, `DLNET_UI_PUBLIC_PORT`, `DLNET_MCP_PUBLIC_PORT`.
+- **`dlnet ui` dashboard rebuilt** (see `doc/ui.md`): a navigation bar with Overview, Runs, Models, Jobs, Files, Commands, AI, System.
+  - Tracks every network that was designed (diagram, family, parameters, FLOPs, val/test; train, predict, plain PyTorch, download the zip right on the page); jobs and logs scroll live, jobs can be stopped; choose and change the workspace directory, import files from your machine, open the folder, move runs to `runs/_trash/`.
+  - Every CLI command is a form taken directly from the CLI's parser (`dlnet/cli_schema.py`, `cli.build_parser()`), so the interface always matches the CLI; the Advanced section of New run has every option of `design`.
+  - The AI page manages the MCP server (turn on / off / restart / test the connection, settings, a token kept between runs, auto-start), the log, sessions and recent tool calls; Claude Code, Codex CLI, Antigravity cards with Connect / Disconnect buttons (`dlnet/mcp_clients.py`) and the states not connected / needs update / server off / ready / connecting.
+- **MCP server**: `GET /status` (needs a token) with clients, sessions and recent calls; jobs have an owner and a pid, so several servers sharing one workspace still see each other's jobs.
+- **Container**: the image's default command runs the dashboard + MCP server; `compose.yaml`, Quadlet (`packaging/container/`), a multi-architecture image pushed to `ghcr.io/duy-huan/dlnet` on every release; the token is stored in the volume; `DLNET_CONTAINER`, `DLNET_UI_PUBLIC_PORT`, `DLNET_MCP_PUBLIC_PORT`.
 
 ## [2.1.0] - 2026-11-24
 
-- **Kiến trúc chuỗi 2024–2026 trong zoo** (`dlnet/zoo/ops_v21.py`, 6 module mới, kho 221 module):
-  - `rwkv7_block` (RWKV-7), `kda_block` (Kimi Delta Attention, Kimi Linear), `fox_block` (Forgetting Transformer), `mla_block` (Multi-head Latent Attention, DeepSeek-V2/V3), `mamba3_block` (Mamba-3), và `scan2d_block` chạy một trong năm bộ trộn trên pixel theo hai chiều cho ảnh / HSI.
-  - Họ mới: `rwkv7`, `kimi_linear` (KDA + một MLA), `fox`, `mamba3` cho chuỗi thời gian; `mamba3_vision` cho ảnh. Ngữ pháp `--zoo` tự dùng các khối mới.
-  - PyTorch thuần, đối chiếu số học với flash-linear-attention 0.6.0 và state-spaces/mamba `e9594ce`: job CI mới `verify-v21`, 5/5 lớp khớp (sai số ≤ 3,6e-7).
-  - Regression test `tests/test_v21.py`: tính nhân quả của cả năm bộ trộn, quy tắc delta ghi / đọc lại đúng giá trị, cổng quên đóng attention về quá khứ, một bước Mamba-3 tính tay, khối RWKV-7 khởi đầu là phép đồng nhất. Coverage giữ 100 %.
-  - Hai dòng cũ chỉ được chạm tới nhờ lần bốc ngẫu nhiên của ngữ pháp (`space._sample_dense` gắn scSE, `MobileViTv2Block` khi kích thước không chia hết cho patch) giờ có test tất định riêng.
+- **2024–2026 sequence architectures in the zoo** (`dlnet/zoo/ops_v21.py`, 6 new modules, a zoo of 221 modules):
+  - `rwkv7_block` (RWKV-7), `kda_block` (Kimi Delta Attention, Kimi Linear), `fox_block` (Forgetting Transformer), `mla_block` (Multi-head Latent Attention, DeepSeek-V2/V3), `mamba3_block` (Mamba-3), and `scan2d_block`, which runs one of the five mixers over pixels in two directions for images / HSI.
+  - New families: `rwkv7`, `kimi_linear` (KDA + one MLA), `fox`, `mamba3` for time series; `mamba3_vision` for images. The `--zoo` grammar uses the new blocks automatically.
+  - Plain PyTorch, numerically checked against flash-linear-attention 0.6.0 and state-spaces/mamba `e9594ce`: new CI job `verify-v21`, 5/5 layers match (error ≤ 3.6e-7).
+  - Regression test `tests/test_v21.py`: causality of all five mixers, the delta rule writing / reading back the right values, the forgetting gate closing attention to the past, one hand-computed Mamba-3 step, the RWKV-7 block starting as the identity. Coverage stays at 100 %.
+  - Two old lines that were only reached through random draws of the grammar (`space._sample_dense` attaching scSE, `MobileViTv2Block` when the size is not divisible by the patch) now have their own deterministic tests.
 
 ## [2.0.0] - 2026-11-22
 
-- **Plugin mới `hsi_sr`: siêu phân giải ảnh siêu phổ** (lý do tăng major: thêm một loại tác vụ mới, `super_resolution`, có đầu ra là ảnh lớn hơn đầu vào).
-  - Dữ liệu: cube độ phân giải cao (`.npz` có `hr` tự nhận; `.mat` / `.npy` với `--plugin hsi_sr`), một hoặc nhiều cube. Ảnh thấp mô phỏng theo giao thức Wald: `--scale`, `--degrade bicubic|gauss`, `--sr-patch`. Từ 5 cube chia theo cube (test trên cảnh chưa thấy), ít hơn thì chia tile và cảnh báo.
-  - Metric: MPSNR (chính), MSSIM, SAM, ERGAS, RMSE. Baseline cổ điển: nội suy nearest, bilinear, bicubic.
-  - Mô hình: họ `srcnn`, `vdsr`, `edsr`, `rcan`, `sspsr`, `fcnn3d` và kiến trúc zoo giữ kích thước; head mới `srN` (pixel shuffle + residual bicubic); khối mới `edsr_block`, `rcab`, `ssb`, `sr3d` (`zoo/ops_sr.py`, viết theo cấu trúc paper, chưa đối chiếu số học với mã gốc). Loss L1, augmentation lật / chuyển vị chung cho ảnh vào và ảnh đích.
-  - Gói xuất: `train.py`, `predict.py` phóng to một cube độ phân giải thấp bất kỳ kích thước (tile chồng lấn, ghép trung bình), `--export` `.pt2` / `.onnx`, notebook có phần so sánh ảnh thấp / bicubic / mạng / ảnh thật, sơ đồ khối vẽ head upsample.
-  - MCP: `dlnet_design` / `dlnet_profile` nhận `plugin: hsi_sr`, `scale`, `sr_patch`, `degrade`.
-  - Head `srN` khởi tạo bằng 0: mạng chưa huấn luyện chính là bicubic (khởi tạo ngẫu nhiên kém bicubic 8 dB sau 10 epoch trên Salinas ×2).
-  - Kiểm định trên Salinas và Indian Pines (`qa/reports/v2.0.0/`): trong 10 phút CPU mạng chỉ bằng hoặc hơn bicubic vài phần mười dB; huấn luyện đầy đủ top-1 Salinas ×4 hơn bicubic 0,55 dB.
-- Sửa: ước lượng hyperparameter (`hparams`: LR range test, gradient noise scale) dùng cross-entropy cho tác vụ `reconstruction` (autoencoder), coi ảnh chuẩn hóa là nhãn mềm, nên đo trên một hàm loss khác hàm loss huấn luyện. Giờ dùng đúng loss của tác vụ (`core.loss_for`: MSE; L1 cho siêu phân giải).
-- Sửa: thông báo chọn hạt giống in "1000000000 per class" với dữ liệu không có lớp.
-- `predict.py` in kích thước mảng kết quả thay vì số dòng.
-- Regression test `tests/test_regression_v20.py` khóa hai lỗi trên (đỏ trên v1.9.0); `tests/test_hsi_sr.py` phủ plugin mới, kể cả một lần `design` → `train.py` → `predict.py` thật. Coverage giữ 100 %.
+- **New plugin `hsi_sr`: hyperspectral image super-resolution** (reason for the major bump: a new kind of task, `super_resolution`, whose output is an image larger than the input).
+  - Data: high-resolution cubes (a `.npz` with `hr` is recognized automatically; `.mat` / `.npy` with `--plugin hsi_sr`), one or more cubes. Low-resolution images are simulated following the Wald protocol: `--scale`, `--degrade bicubic|gauss`, `--sr-patch`. From 5 cubes the split is by cube (test on unseen scenes); with fewer, it splits tiles and warns.
+  - Metrics: MPSNR (primary), MSSIM, SAM, ERGAS, RMSE. Classical baselines: nearest, bilinear, bicubic interpolation.
+  - Models: families `srcnn`, `vdsr`, `edsr`, `rcan`, `sspsr`, `fcnn3d` and size-preserving zoo architectures; new head `srN` (pixel shuffle + bicubic residual); new blocks `edsr_block`, `rcab`, `ssb`, `sr3d` (`zoo/ops_sr.py`, written following the papers' structure, not numerically checked against the original code). L1 loss, flip / transpose augmentation shared between the input image and the target image.
+  - Exported package: `train.py`, `predict.py` upscales any low-resolution cube of any size (overlapping tiles, averaged merging), `--export` `.pt2` / `.onnx`, a notebook with a low-res / bicubic / network / ground-truth image comparison, a block diagram that draws the upsample head.
+  - MCP: `dlnet_design` / `dlnet_profile` accept `plugin: hsi_sr`, `scale`, `sr_patch`, `degrade`.
+  - The `srN` head is initialized to 0: an untrained network is exactly bicubic (a random initialization was 8 dB worse than bicubic after 10 epochs on Salinas ×2).
+  - Evaluation on Salinas and Indian Pines (`qa/reports/v2.0.0/`): in 10 minutes on CPU the network is only a few tenths of a dB better than or equal to bicubic; with full training, top-1 on Salinas ×4 beats bicubic by 0.55 dB.
+- Fixed: hyperparameter estimation (`hparams`: LR range test, gradient noise scale) used cross-entropy for the `reconstruction` task (autoencoder), treating the normalized image as soft labels, so it measured on a different loss function than the training one. It now uses the task's own loss (`core.loss_for`: MSE; L1 for super-resolution).
+- Fixed: the seed selection message printed "1000000000 per class" for data without classes.
+- `predict.py` prints the shape of the result array instead of the number of rows.
+- Regression test `tests/test_regression_v20.py` locks the two bugs above (red on v1.9.0); `tests/test_hsi_sr.py` covers the new plugin, including one real `design` → `train.py` → `predict.py` run. Coverage stays at 100 %.
 
 ## [1.9.0] - 2026-11-14
 
-- **Coverage 100 %** (trước là 97 %, sàn 95 %): job CI `coverage` giờ fail nếu dưới 100 % (`fail_under = 100`). Toàn bộ test chạy dưới coverage, kể cả CLI trong tiến trình con và e2e: 2.170+ test. Chỉ 4 dòng có `# pragma: no cover`, mỗi dòng ghi lý do: 2 dòng chỉ chạy khi có GPU CUDA (`channels_last`, `cuda.synchronize`), 2 dòng chỉ chạy trên Windows (dừng tiến trình con).
-  - Test mới cho các nhánh từ chối, nhánh dự phòng và giới hạn kích thước mà các lần chạy end-to-end không đi qua (`tests/test_cov_*.py`).
-  - Bỏ mã không bao giờ chạy: `Swish`, `ChannelLast`, `cbr`, `meta_shape`, nối dây cũ của concat/add/mul trong `zoo/core.py`, các nhánh chết trong `paper_import.py`.
-- **Regression test**: `tests/test_regression_v19.py` khóa 4 lỗi dưới đây; mỗi test đỏ trên v1.8.2, xanh sau khi sửa. Cùng `test_regression.py` và `test_regression_v18.py` chạy trong job `regression` (`pytest -m regression`).
-- **Sửa (tìm ra khi đưa coverage lên 100%)**:
-  - `paper import`: `.float()` / `.to(dtype)` / `.type_as()` bị coi là phép đồng nhất, nên `(x > a).float() + (x > b).float()` trong thẻ thành phép cộng hai tensor bool (torch tính là OR: kết quả 1 thay vì 2). Giờ là lớp cơ bản mới `cast`.
-  - `paper import`: `x[:, True]` bị đọc thành `x[:, 1]`; giờ báo không hỗ trợ.
-  - `paper import`: `len(x.shape)`, `for d in x.shape`, `*x.shape` hỏng khi dò theo giá trị thật (proxy thuộc tính của torch.fx không biết giá trị). Giờ mọi proxy đều biết giá trị.
-  - `dlnet serve` với host IPv6 đổi `address_family` của cả lớp `Server`, nên mọi server IPv4 tạo sau đó trong cùng tiến trình hỏng.
+- **100 % coverage** (previously 97 %, floor 95 %): the `coverage` CI job now fails below 100 % (`fail_under = 100`). All tests run under coverage, including the CLI in child processes and e2e: 2,170+ tests. Only 4 lines have `# pragma: no cover`, each with a stated reason: 2 lines that only run with a CUDA GPU (`channels_last`, `cuda.synchronize`), 2 lines that only run on Windows (stopping a child process).
+  - New tests for the rejection branches, fallback branches and size limits that the end-to-end runs do not pass through (`tests/test_cov_*.py`).
+  - Removed code that never ran: `Swish`, `ChannelLast`, `cbr`, `meta_shape`, the old concat/add/mul wiring in `zoo/core.py`, dead branches in `paper_import.py`.
+- **Regression tests**: `tests/test_regression_v19.py` locks the 4 bugs below; each test is red on v1.8.2 and green after the fix. Together with `test_regression.py` and `test_regression_v18.py` they run in the `regression` job (`pytest -m regression`).
+- **Fixed (found while raising coverage to 100%)**:
+  - `paper import`: `.float()` / `.to(dtype)` / `.type_as()` were treated as the identity, so `(x > a).float() + (x > b).float()` in a card became an addition of two bool tensors (torch computes OR: the result was 1 instead of 2). It is now a new primitive `cast`.
+  - `paper import`: `x[:, True]` was read as `x[:, 1]`; it now reports unsupported.
+  - `paper import`: `len(x.shape)`, `for d in x.shape`, `*x.shape` broke when tracing by real values (torch.fx's attribute proxies do not know the values). Every proxy now knows its value.
+  - `dlnet serve` with an IPv6 host changed the `address_family` of the whole `Server` class, so every IPv4 server created afterwards in the same process broke.
 
-- Tài liệu: hướng dẫn Podman trong `doc/install.md` viết lại đầy đủ: cài Podman và `podman machine` (Windows / macOS, RAM ≥ 8 GB), lệnh gắn thư mục cho Linux / macOS / PowerShell / cmd, lệnh tắt `dlnet-c`, chạy nền, cập nhật bản mới, bảng lỗi thường gặp.
+- Docs: the Podman guide in `doc/install.md` was fully rewritten: installing Podman and `podman machine` (Windows / macOS, RAM ≥ 8 GB), the mount command for Linux / macOS / PowerShell / cmd, the `dlnet-c` shortcut, running in the background, updating to a new version, a table of common errors.
 
 ## [1.8.2] - 2026-11-14
 
-- Sửa: test e2e dự đoán từ CSV (tabular) huấn luyện 30 epoch thay vì 5. Với 5 epoch, độ chính xác trên một máy CI đúng bằng ngưỡng 0,6.
+- Fixed: the e2e test for prediction from CSV (tabular) trains 30 epochs instead of 5. With 5 epochs, the accuracy on one CI machine was exactly at the 0.6 threshold.
 
-- **Container (Podman / Docker)**: `Containerfile` ở gốc repo (Python 3.12, PyTorch 2.15 CPU, DLNet); thư mục của máy gắn vào `/workspace`. Với Podman rootless, file ghi ra thuộc về user của bạn. Hướng dẫn: `doc/install.md`.
-  - `dlnet ui --bind ADDR` (hoặc biến `DLNET_UI_BIND`): địa chỉ nghe, mặc định vẫn 127.0.0.1; image đặt 0.0.0.0 để cổng publish tới được. UI vẫn chỉ trả lời request ghi `127.0.0.1` / `localhost` và có token của trang.
-  - `scripts/test_container.py`: build image rồi dùng thử như người dùng: `--version`, `selfcheck`, `design` → `train.py` → `predict.py` trên thư mục gắn vào, `serve` (từ chối 0.0.0.0 khi không có token) và `ui` qua cổng publish, request ghi host khác bị từ chối. Job CI `container` chạy script này bằng Podman.
+- **Container (Podman / Docker)**: a `Containerfile` at the repo root (Python 3.12, PyTorch 2.15 CPU, DLNet); a directory of the machine is mounted at `/workspace`. With rootless Podman, files written out belong to your user. Guide: `doc/install.md`.
+  - `dlnet ui --bind ADDR` (or the variable `DLNET_UI_BIND`): the listening address, still 127.0.0.1 by default; the image sets 0.0.0.0 so that the published port is reachable. The UI still answers write requests only for `127.0.0.1` / `localhost` and with the page's token.
+  - `scripts/test_container.py`: builds the image and then tries it as a user would: `--version`, `selfcheck`, `design` → `train.py` → `predict.py` on the mounted directory, `serve` (refuses 0.0.0.0 without a token) and `ui` through the published port, write requests from another host are rejected. The `container` CI job runs this script with Podman.
 
 ## [1.8.1] - 2026-11-14
 
-- **`dlnet paper import` dựng lại được nhiều mạng hơn**:
-  - dò theo giá trị thật khi `torch.fx` thường thất bại: `if` / `len` / `int` trên kích thước, đối số `mask=None` giữ mặc định, tensor mô hình tự lưu trong forward (ConViT, CrossViT, NFNet, EfficientViT, MobileViT, TinyViT, Hiera, VGG của timm, ...);
-  - mọi thứ chỉ tính từ kích thước, hằng và buffer được ghi thành hằng (lưới tọa độ, mặt nạ);
-  - phép tính trên trọng số thêm: tile / repeat, repeat_interleave, pad, interpolate, chunk / split / unbind, chuẩn hóa trọng số (NF-Net), lớp conv;
-  - lớp cơ bản mới `unfold_axis`, `im2col`, `col2im` (`Tensor.unfold`, `F.unfold` / `F.fold`, `nn.Unfold` / `nn.Fold`; HaloNet, TNT, VOLO). Kho có 210 module;
-  - `x.mul_(g)` rồi đọc lại `x`; `stack(xs, 0).sum(0)`; query học được mở rộng theo batch rồi qua Linear; `pos.repeat(B, ...)` trên trọng số (XCiT); `F.rms_norm`; tham số vô hướng.
-- **Đo lại** (`scripts/bench_import.py`, trọng số ngẫu nhiên): timm 1.0.31, mẫu cố định 200 mạng, **161/163 dựng lại trùng từng bit (99 %)**, trước là 115/163; torchvision vẫn 75/75. Hai mạng còn lại trộn các mẫu trong batch (CSATv2) hoặc dùng trọng số theo từng mẫu (CondConv). Job CI `verify-v18` giữ mẫu timm 60 mạng ≥ 90 %.
-- Import tốn ít bộ nhớ hơn: Swin v2 ở 384 px từ 9,9 GB xuống 3,3 GB. Mạng dựng từ thẻ (`graph`) giải phóng đầu ra của mỗi nút sau lần đọc cuối: forward của Swin v2 384 px từ hơn 13 GB xuống 4,4 GB.
-- `rebuild_check` so đầu ra trên một kích thước batch khác lần import, nên hằng lỡ phụ thuộc batch bị phát hiện.
-- Sửa: head của đặc trưng `nd` chỉ có một trục lấy trung bình cả trục batch.
+- **`dlnet paper import` rebuilds more networks**:
+  - traces by real values when plain `torch.fx` fails: `if` / `len` / `int` on sizes, `mask=None` arguments keeping their defaults, tensors that the model stores itself in forward (ConViT, CrossViT, NFNet, EfficientViT, MobileViT, TinyViT, Hiera, timm's VGG, ...);
+  - everything computed only from sizes, constants and buffers is written as constants (coordinate grids, masks);
+  - more operations on weights: tile / repeat, repeat_interleave, pad, interpolate, chunk / split / unbind, weight standardization (NF-Net), conv layers;
+  - new primitives `unfold_axis`, `im2col`, `col2im` (`Tensor.unfold`, `F.unfold` / `F.fold`, `nn.Unfold` / `nn.Fold`; HaloNet, TNT, VOLO). The zoo has 210 modules;
+  - `x.mul_(g)` followed by reading `x` again; `stack(xs, 0).sum(0)`; a learned query expanded over the batch and then passed through Linear; `pos.repeat(B, ...)` on weights (XCiT); `F.rms_norm`; scalar parameters.
+- **Re-measured** (`scripts/bench_import.py`, random weights): timm 1.0.31, a fixed sample of 200 networks, **161/163 rebuilt bit-for-bit identical (99 %)**, previously 115/163; torchvision still 75/75. The two remaining networks mix samples within a batch (CSATv2) or use per-sample weights (CondConv). The `verify-v18` CI job keeps a 60-network timm sample at ≥ 90 %.
+- Import uses less memory: Swin v2 at 384 px went from 9.9 GB down to 3.3 GB. A network built from a card (`graph`) frees each node's output after its last read: the forward of Swin v2 384 px dropped from over 13 GB to 4.4 GB.
+- `rebuild_check` compares outputs on a different batch size than the import used, so a constant that accidentally depends on the batch is detected.
+- Fixed: the head of an `nd` feature with only one axis averaged over the whole batch axis.
 
 ## [1.8.0] - 2026-11-14
 
-- **Thư viện lớp cơ bản** (`dlnet/zoo/ops_prim.py`): gần đủ `torch.nn` và các phép tensor của torch thành nút của thẻ paper, mỗi nút bọc đúng lớp / hàm torch cùng tên với cùng tham số.
-  - Lớp: conv và conv transpose với kernel / stride / padding / dilation riêng từng trục, `padding_mode`; BatchNorm / LayerNorm / GroupNorm / InstanceNorm / RMSNorm / LRN với eps, momentum, affine của tác giả; khoảng 25 activation (`activation fn: ...`) và PReLU; pooling max / avg / LP / adaptive với mọi tùy chọn; upsample; pixel (un)shuffle; channel shuffle; pad; embedding; LSTM / GRU / RNN.
-  - Phép tensor: reshape (kể cả khi trục batch gộp với trục khác), permute, transpose, flatten, unflatten, squeeze / unsqueeze, slice, select, chọn theo danh sách chỉ số, chunk / split, reduce, phép toán với hằng, các hàm một biến, clamp, normalize, roll, flip, cumsum, fft, fill, repeat_interleave.
-  - Kiểu tensor mới `nd` cho bố cục không thuộc kiểu nào có sẵn.
-  - Nút gộp nhiều đầu vào: add / sub / mul / div / maximum / minimum (có broadcast), concat / stack theo trục, matmul, scaled dot-product attention, `mha` (MultiheadAttention), einsum, `linear_fn` / `conv_fn` (trọng số tính từ tham số).
-  - `param`: tham số học được như class token, position embedding, layer scale.
-  - `static`: phép tính chỉ trên trọng số, như bảng relative position bias tra theo chỉ số hay MLP bias của Swin v2.
-  - `share`: dùng lại một lớp, cùng một bộ trọng số.
-  - Tag `primitive`: tìm kiếm không bao giờ chọn các lớp này.
-- **Swin v1 / v2**: `window_attention`, `patch_merge_pad` (`ops_lib.py`) port từ torchvision.
-- **`dlnet paper import` viết lại**:
-  - `torch.fx` cộng một lần chạy thật, nên mọi kích thước tính từ shape thành giá trị cụ thể.
-  - Mỗi nút ghi tên lớp gốc (`ref`); `paper verify` chép trọng số **theo tên lớp**.
-  - Xử lý được: lớp con của torch.nn có forward riêng (dò vào trong); permute qkv; tensor time-major của LSTM; trục batch gộp / tách khi chia cửa sổ; hằng số trong mô hình (lưu ra `<thẻ>.constants.npz` nếu lớn).
-  - Thẻ ghi ra YAML đọc lại đúng giá trị: `null`, `1.0e-05`, chuỗi được trích dẫn.
-- **Đo khả năng dựng lại mạng đã công bố** (`scripts/bench_import.py`, trọng số ngẫu nhiên, không tải gì):
-  - **torchvision: 75/75 mạng phân loại dựng lại trùng từng bit** (trước v1.8: 22/65). 5 mạng trên 160M tham số không đo.
-  - timm 1.0.31: mẫu cố định 200 mạng, **115/163 dựng lại trùng từng bit (71 %)**; 37 mạng quá lớn không đo. Chi tiết và danh sách lỗi còn lại: `agent.md` §16.8.
-  - Job CI `verify-v18` giữ mức torchvision ≥ 95 %.
-- **5 khối mới cho tìm kiếm** (`ops_v18.py`), port từ timm và đối chiếu trùng từng bit (`scripts/verify_v18.py`, 14/14 cấu hình):
+- **Primitive layer library** (`dlnet/zoo/ops_prim.py`): nearly all of `torch.nn` and torch's tensor operations as paper card nodes, each node wrapping the torch layer / function of the same name with the same parameters.
+  - Layers: conv and conv transpose with per-axis kernel / stride / padding / dilation, `padding_mode`; BatchNorm / LayerNorm / GroupNorm / InstanceNorm / RMSNorm / LRN with the authors' eps, momentum, affine; about 25 activations (`activation fn: ...`) and PReLU; max / avg / LP / adaptive pooling with all options; upsample; pixel (un)shuffle; channel shuffle; pad; embedding; LSTM / GRU / RNN.
+  - Tensor operations: reshape (including when the batch axis is merged with another axis), permute, transpose, flatten, unflatten, squeeze / unsqueeze, slice, select, selecting by an index list, chunk / split, reduce, operations with constants, unary functions, clamp, normalize, roll, flip, cumsum, fft, fill, repeat_interleave.
+  - New tensor type `nd` for layouts that fit none of the existing types.
+  - Nodes that merge several inputs: add / sub / mul / div / maximum / minimum (with broadcast), concat / stack along an axis, matmul, scaled dot-product attention, `mha` (MultiheadAttention), einsum, `linear_fn` / `conv_fn` (weights computed from parameters).
+  - `param`: learnable parameters such as class token, position embedding, layer scale.
+  - `static`: computation on weights only, such as the relative position bias table looked up by index or Swin v2's bias MLP.
+  - `share`: reuse a layer, with the same set of weights.
+  - Tag `primitive`: search never picks these layers.
+- **Swin v1 / v2**: `window_attention`, `patch_merge_pad` (`ops_lib.py`) ported from torchvision.
+- **`dlnet paper import` rewritten**:
+  - `torch.fx` plus one real run, so every size computed from shapes becomes a concrete value.
+  - Each node records the original layer name (`ref`); `paper verify` copies weights **by layer name**.
+  - Handled: torch.nn subclasses with their own forward (traced into); qkv permutes; LSTM's time-major tensors; a batch axis merged / split when partitioning into windows; constants in the model (saved to `<card>.constants.npz` if large).
+  - The card is written as YAML that reads back with the right values: `null`, `1.0e-05`, quoted strings.
+- **Measuring how well published networks can be rebuilt** (`scripts/bench_import.py`, random weights, nothing downloaded):
+  - **torchvision: 75/75 classification networks rebuilt bit-for-bit identical** (before v1.8: 22/65). 5 networks above 160M parameters are not measured.
+  - timm 1.0.31: a fixed sample of 200 networks, **115/163 rebuilt bit-for-bit identical (71 %)**; 37 networks are too large to measure. Details and the list of remaining failures: `agent.md` §16.8.
+  - The `verify-v18` CI job keeps torchvision at ≥ 95 %.
+- **5 new blocks for search** (`ops_v18.py`), ported from timm and checked bit-for-bit identical (`scripts/verify_v18.py`, 14/14 configurations):
   - `pconv_block` (FasterNet);
   - `gated_cnn_block` (MambaOut);
   - `mobilevit_block`, `mobilevitv2_block` (MobileViT v1 / v2);
   - `sdta_block` (EdgeNeXt).
 
-  Kho có 207 module.
-- Sửa:
-  - một op dựng với tham số sai giờ luôn báo `ValueError` thay vì `TypeError` / `RuntimeError` của torch;
-  - nút `concat` của thẻ cũ giữ đúng kiểu tensor.
-- Hạn chế đã biết:
-  - `torch.fx` không dò được mô hình rẽ nhánh theo dữ liệu (CrossViT, ConViT, NFNet, EfficientViT của timm, ...): dùng thẻ mức A;
-  - chưa có `~mask` (đảo bool) và đầu ra nhiều tensor.
+  The zoo has 207 modules.
+- Fixed:
+  - an op built with wrong parameters now always reports `ValueError` instead of torch's `TypeError` / `RuntimeError`;
+  - the `concat` node of old cards keeps the right tensor type.
+- Known limitations:
+  - `torch.fx` cannot trace models that branch on data (CrossViT, ConViT, NFNet, timm's EfficientViT, ...): use a level-A card;
+  - there is no `~mask` (bool inversion) yet, and no multi-tensor output.
 
 ## [1.7.0] - 2026-11-13
 
-- **So với 10–20 paper trong một lệnh** (`design --papers <thư mục>`):
-  - các thẻ chạy lần lượt, có tiến độ `[papers] i/N`;
-  - thẻ lỗi được ghi lại kèm lỗi (`leaderboard.json` `papers_failed`, cuối bảng Paper baselines), các thẻ khác chạy tiếp;
-  - mỗi mạng paper được so với top-1 theo từng lần chạy (cùng seed, cùng cách chia): cột Δ test và p của kiểm định t ghép cặp, hiệu chỉnh Holm trên mọi paper (`dlnet/stats.py`), kèm kết luận better / worse / no significant difference.
-- `leaderboard.json` ghi điểm từng lần chạy (`runs.val`, `runs.test`) cho mỗi baseline Top-K và mỗi paper.
-- **Bảng LaTeX**:
-  - `design` ghi `results.tex` (booktabs): Top-K, baseline cổ điển tốt nhất, các paper, mean ± std, điểm test tốt nhất in đậm, paper khác biệt có ý nghĩa đánh dấu † / ‡;
-  - `dlnet latex <run>` viết lại cho lần chạy cũ (`dlnet/latex.py`).
-- **`dlnet plan`**: ước lượng một lần `design` trước khi chạy (cùng tùy chọn; `--json`, `--save`). Đo một bước huấn luyện của 8 ứng viên và của từng mạng paper, rồi báo:
-  - số ứng viên mỗi vòng successive halving;
-  - thời gian tìm kiếm và thời gian so sánh paper;
-  - thẻ sẽ bị bỏ, kèm lý do;
-  - điểm cổ điển cần vượt.
+- **Compare against 10–20 papers in one command** (`design --papers <directory>`):
+  - cards run one after another, with progress `[papers] i/N`;
+  - a failing card is recorded together with its error (`leaderboard.json` `papers_failed`, end of the Paper baselines table), and the other cards keep running;
+  - each paper network is compared with top-1 run by run (same seed, same split): a Δ test column and the p of a paired t-test, Holm-corrected over all papers (`dlnet/stats.py`), with a better / worse / no significant difference conclusion.
+- `leaderboard.json` records per-run scores (`runs.val`, `runs.test`) for every Top-K baseline and every paper.
+- **LaTeX tables**:
+  - `design` writes `results.tex` (booktabs): Top-K, the best classical baseline, the papers, mean ± std, the best test score in bold, papers with a significant difference marked † / ‡;
+  - `dlnet latex <run>` rewrites it for an old run (`dlnet/latex.py`).
+- **`dlnet plan`**: estimates a `design` run before running it (same options; `--json`, `--save`). It measures one training step of 8 candidates and of each paper network, then reports:
+  - the number of candidates in each successive halving round;
+  - the search time and the paper comparison time;
+  - the cards that will be skipped, with reasons;
+  - the classical score to beat.
 
-  Không dự đoán điểm. Có thêm tool MCP `dlnet_plan`, nên server có 20 tool.
-- **Giao diện web tùy chọn `dlnet ui`** (`dlnet/ui_server.py`, `dlnet/ui/`; tài liệu `doc/ui.md`). CLI vẫn là chính.
-  - Sáu màn hình: workspace, lần chạy, tệp, chạy mới (có Ước lượng trước), chi tiết lần chạy (Top-K + paper + Δ/p + sơ đồ + LaTeX + lệnh), AI/MCP (bật/tắt `dlnet serve`, LAN, token, cấu hình Claude Code / Codex / Antigravity, thử kết nối, danh sách tool, nhật ký).
-  - Mọi thao tác hiện lệnh CLI tương ứng.
-  - **Tiếng Anh / tiếng Việt đồng bộ 100%**, có test: cùng khóa, cùng chỗ thay thế, mọi khóa được dùng, không chữ viết cứng.
-  - **Sáng / tối** theo hệ điều hành hoặc chọn tay. Test kiểm mọi màu chữ đạt độ tương phản ≥ 4,5:1 ở cả hai chế độ.
-  - Bảo mật: chỉ 127.0.0.1, token mỗi phiên, kiểm `Host` và `Origin`, đường dẫn giữ trong workspace.
-  - Gói cài chạy thử cả `dlnet ui`.
-- Hạn chế đã biết:
-  - `dlnet plan` chưa ước lượng FLOPs/VRAM của paper và chưa có dự báo sớm điểm số;
-  - so sánh paper chưa tiếp tục được sau khi bị ngắt và chưa chia nhiều GPU;
-  - kiểm định với 3 lần chạy có lực yếu.
+  It does not predict scores. There is also an MCP tool `dlnet_plan`, so the server has 20 tools.
+- **Optional web interface `dlnet ui`** (`dlnet/ui_server.py`, `dlnet/ui/`; docs `doc/ui.md`). The CLI remains primary.
+  - Six screens: workspace, runs, files, new run (with a pre-run estimate), run details (Top-K + papers + Δ/p + diagram + LaTeX + command), AI/MCP (turn `dlnet serve` on/off, LAN, token, Claude Code / Codex / Antigravity configuration, connection test, tool list, log).
+  - Every action shows the corresponding CLI command.
+  - **Light / dark** following the operating system or chosen by hand. A test checks that every text color reaches a contrast of ≥ 4.5:1 in both modes.
+  - Security: 127.0.0.1 only, a per-session token, `Host` and `Origin` checks, paths kept inside the workspace.
+  - The installers also smoke-test `dlnet ui`.
+- Known limitations:
+  - `dlnet plan` does not yet estimate FLOPs/VRAM for papers and has no early score forecast;
+  - the paper comparison cannot be resumed after an interruption and does not split across multiple GPUs;
+  - a test with 3 runs has weak power.
 
 ## [1.6.0] - 2026-11-13
 
-- **Gói cài cho Linux ARM64** (`DLNet-<v>-linux-arm64.deb` / `.tar.gz`): Raspberry Pi 4/5 với hệ điều hành 64-bit, AWS Graviton, CPU của Jetson. Build, chạy thử, cài thật và gỡ trên runner `ubuntu-22.04-arm` như các nền tảng khác. Từ v1.6 mỗi tag bắt buộc có 4 nền tảng (`scripts/release.py` `PLATFORMS`).
-- `doc/user-guide.md` mục Cài đặt chỉ tới gói cài; `doc/install.md` thuộc các tài liệu viết tay mà quy tắc tài liệu kiểm (`scripts/release.py docs`).
-- Hạn chế đã biết: không có gói cho macOS Intel (PyTorch không còn bản macOS x86_64 từ 2.3).
+- **Installers for Linux ARM64** (`DLNet-<v>-linux-arm64.deb` / `.tar.gz`): Raspberry Pi 4/5 with a 64-bit operating system, AWS Graviton, Jetson CPUs. Built, smoke-tested, really installed and uninstalled on the `ubuntu-22.04-arm` runner like the other platforms. From v1.6 every tag must have 4 platforms (`scripts/release.py` `PLATFORMS`).
+- The Installation section of `doc/user-guide.md` points to the installers; `doc/install.md` is among the hand-written docs that the docs rule checks (`scripts/release.py docs`).
+- Known limitation: there is no package for macOS Intel (PyTorch has had no macOS x86_64 build since 2.3).
 
 ## [1.5.0] - 2026-11-13
 
-- `dlnet design --rung-score val|tse|val+tse` và `--rungs 1,4,12,30`: xếp hạng mỗi vòng của successive halving bằng điểm validation, bằng TSE (ước lượng tốc độ huấn luyện: tổng loss huấn luyện các epoch, Ru et al., NeurIPS 2021, theo mã gốc rubinxin/TSE), hoặc cả hai; lịch vòng tùy chỉnh (vòng sàng lọc 1 epoch). `core.Trainer.epoch_losses` ghi loss trung bình từng epoch. **Đo rồi, mặc định giữ `val`, `4,12,30`**: sau 1 epoch TSE tương quan với điểm cuối tốt hơn val (Spearman 0,60 so với 0,44) nhưng val giữ các mạng đầu bảng tốt hơn; đầu-cuối ở 150 epoch trên 3 bộ ảnh, `val` và `val+tse` cho cùng top-1. Số liệu và script: `qa/reports/v1.5.0/`.
-- `dlnet run-script <script.py> ...`: chạy `train.py` / `predict.py` của gói đầu ra bằng chính chương trình DLNet (dùng cho bản cài đặt không có Python riêng).
-- **Gói cài cho Windows, macOS, Linux trong mỗi bản phát hành**: `DLNet-<v>-windows-x64-setup.exe` (Inno Setup, thêm `dlnet` vào PATH, mục Start menu cho MCP server), `-macos-arm64.pkg`, `-linux-x64.deb`, bản chạy ngay `.zip`/`.tar.gz`, `SHA256SUMS`. Chứa sẵn Python và PyTorch CPU (`packaging/`, PyInstaller). Trên runner của từng hệ điều hành, `scripts/build_installer.py` chạy thử chương trình đã đóng gói (`selfcheck`, `design`, `run-script` train/predict, `serve`), rồi `scripts/test_install.py` cài thật gói vừa tạo, gọi `dlnet` từ PATH, gỡ và kiểm đã sạch. `release.yml` chỉ tạo tag khi đủ mọi gói (`scripts/release.py assets`). Hướng dẫn: `doc/install.md`. Chưa có: chữ ký số, macOS Intel, Linux ARM.
-- Sửa: `doc/cli.md` sinh ra giống nhau trên Python 3.11 và 3.12+ (argparse 3.11 coi tham số vị trí `nargs=REMAINDER` là bắt buộc), CI không còn báo tài liệu lệch.
-- Sửa (bộ cài Windows): gỡ cài đặt không xóa được mục PATH khi DLNet đứng đầu danh sách.
+- `dlnet design --rung-score val|tse|val+tse` and `--rungs 1,4,12,30`: rank each successive halving round by validation score, by TSE (training speed estimation: the sum of training losses over epochs, Ru et al., NeurIPS 2021, following the original code rubinxin/TSE), or by both; a custom round schedule (a 1-epoch screening round). `core.Trainer.epoch_losses` records the average loss of each epoch. **Measured; the default stays `val`, `4,12,30`**: after 1 epoch TSE correlates with the final score better than val (Spearman 0.60 versus 0.44) but val keeps the top networks better; end-to-end at 150 epochs on 3 image datasets, `val` and `val+tse` give the same top-1. Numbers and script: `qa/reports/v1.5.0/`.
+- `dlnet run-script <script.py> ...`: runs the exported package's `train.py` / `predict.py` using DLNet's own program (for installations without a separate Python).
+- **Installers for Windows, macOS, Linux in every release**: `DLNet-<v>-windows-x64-setup.exe` (Inno Setup, adds `dlnet` to PATH, a Start menu entry for the MCP server), `-macos-arm64.pkg`, `-linux-x64.deb`, ready-to-run `.zip`/`.tar.gz`, `SHA256SUMS`. They contain Python and PyTorch CPU (`packaging/`, PyInstaller). On each operating system's runner, `scripts/build_installer.py` smoke-tests the packaged program (`selfcheck`, `design`, `run-script` train/predict, `serve`), then `scripts/test_install.py` really installs the package just built, calls `dlnet` from PATH, uninstalls and checks that everything is clean. `release.yml` only creates a tag when every package is present (`scripts/release.py assets`). Guide: `doc/install.md`. Not yet available: code signing, macOS Intel, Linux ARM.
+- Fixed: `doc/cli.md` is generated identically on Python 3.11 and 3.12+ (argparse 3.11 treats a positional `nargs=REMAINDER` argument as required), so CI no longer reports out-of-date docs.
+- Fixed (Windows installer): uninstalling did not remove the PATH entry when DLNet was first in the list.
 
-- **DLNet là một dịch vụ MCP qua HTTP: `dlnet serve`** (`dlnet/mcp_http.py`, `mcp_server.py`, `mcp_tools.py`, `service.py`; tài liệu `doc/mcp-server.md`). Claude Code, Codex CLI, Google Antigravity hoặc MCP client bất kỳ kết nối tới `http://<host>:8765/mcp` và dùng DLNet để phân tích dữ liệu, viết và kiểm kiến trúc, chạy `design`, huấn luyện, dự đoán, đọc kết quả. 19 tool, 3 prompt mẫu; việc dài chạy thành job nền có hàng đợi (tool chờ `wait` giây rồi trả `job_id` để hỏi lại, không vượt giới hạn thời gian của client), tiến độ gửi qua SSE; workspace cô lập (`data/`, `runs/`, `jobs/`), tải tệp lớn bằng `PUT` / `GET /files/...`.
-- Giao thức: transport Streamable HTTP, hai thế hệ song song: 2025-03-26 … 2025-11-25 (có phiên `MCP-Session-Id`) và 2026-07-28 (không phiên, `server/discover`, kiểm header `Mcp-Method` / `Mcp-Name`, `resultType`). Bảo mật: mặc định chỉ loopback, bind ra ngoài bắt buộc có bearer token, kiểm `Origin` và `Host` (DNS rebinding), đường dẫn bị giữ trong workspace.
-- Kiểm chứng: `scripts/verify_mcp.py` chạy toàn bộ luồng (design → train → predict → tải về) bằng **MCP Python SDK chính thức 2.3.0** làm client ở cả hai thế hệ (job CI `mcp-sdk` trên Linux, Windows, macOS); 18 test của `tests/test_mcp_http.py`.
-- **Gỡ** MCP server stdio cũ (`dlnet mcp` của v0.16–v1.4). `dlnet mcp` nay là tên gọi khác của `dlnet serve`; client cũ cấu hình lại theo `doc/mcp-server.md`. Tham số `out` của `dlnet_design` / `dlnet_leaderboard` thay bằng `name` / `run` (thư mục trong workspace).
+- **DLNet is an MCP service over HTTP: `dlnet serve`** (`dlnet/mcp_http.py`, `mcp_server.py`, `mcp_tools.py`, `service.py`; docs `doc/mcp-server.md`). Claude Code, Codex CLI, Google Antigravity or any MCP client connects to `http://<host>:8765/mcp` and uses DLNet to analyze data, write and check architectures, run `design`, train, predict, read results. 19 tools, 3 sample prompts; long work runs as background jobs with a queue (a tool waits `wait` seconds and then returns a `job_id` to poll, staying within the client's time limit), progress is sent over SSE; an isolated workspace (`data/`, `runs/`, `jobs/`), large files uploaded with `PUT` / `GET /files/...`.
+- Protocol: the Streamable HTTP transport, two generations side by side: 2025-03-26 … 2025-11-25 (with an `MCP-Session-Id` session) and 2026-07-28 (sessionless, `server/discover`, `Mcp-Method` / `Mcp-Name` header checks, `resultType`). Security: loopback only by default, binding to an external address requires a bearer token, `Origin` and `Host` are checked (DNS rebinding), paths are kept inside the workspace.
+- Verification: `scripts/verify_mcp.py` runs the whole flow (design → train → predict → download) with the **official MCP Python SDK 2.3.0** as the client for both generations (CI job `mcp-sdk` on Linux, Windows, macOS); 18 tests in `tests/test_mcp_http.py`.
+- **Removed** the old stdio MCP server (`dlnet mcp` of v0.16–v1.4). `dlnet mcp` is now another name for `dlnet serve`; old clients must be reconfigured following `doc/mcp-server.md`. The `out` parameter of `dlnet_design` / `dlnet_leaderboard` is replaced by `name` / `run` (a directory in the workspace).
 
 ## [1.4.0] - 2026-11-13
 
-- **Làm đầy kho module (137 → 158)**, `dlnet/zoo/ops_more.py`, viết theo mã chính thức và đối chiếu số học trên CI (`scripts/verify_more.py`, job `verify-more`): chuỗi thời gian `dlinear`, `tsmixer_block`, `tide_block`; đồ thị `gatv2`, `gcnii`, `appnp`, `sgc`; trường nhúng (CTR) `cin`, `autoint_attn`, `senet_fields`, `bilinear_fields`; tập hợp và gộp token `isab`, `pma`, `attn_pool`; ảnh `inception_next_block`, `focal_block`, `non_local`, `pvt_block`, `blur_pool`, `simam`, `gem`. Kết quả: 53/53 phép so khớp, trùng từng bit trừ các lớp đồ thị (ma trận kề dày so với danh sách cạnh của PyG, lệch ≤ 3,6e-7). Bảng nguồn và phần chưa port (TimesNet: lý do) ở `THIRD_PARTY.md`.
-- **13 họ kiến trúc mới (80 → 93)** cho `design`: `tide_mlp` (bảng); `dlinear`, `tsmixer` (chuỗi thời gian); `inceptionnext`, `focalnet`, `pvt` (ảnh); `gatv2_net`, `gcnii_net`, `appnp_net`, `sgc_net` (đồ thị); `xdeepfm`, `autoint`, `fibinet` (recommender).
-- `model.py` độc lập: hai cách viết cùng một import (`import torch.nn.functional as F` và `from torch.nn import functional as F`) không còn bị coi là xung đột tên (trước đây gói rơi về dạng `model.py` + `zoo/`).
-- Đo trên dữ liệu nhỏ (doc/algorithms.md): không họ mới nào thắng họ cũ; `dlinear` ở mức ngẫu nhiên trên bài phân loại chuỗi (mô hình tuyến tính cho dự báo), giữ làm mốc so sánh.
-- `paper import` chạy trên mã gốc thật (job `verify-papers`): StarNet-S1 sinh được thẻ 163 nút đạt mức B (đầu ra trùng từng bit); SSFTT không import được vì dùng einops, công cụ báo rõ và thẻ viết tay vẫn ở mức B.
-- Sửa: `doc/cli.md` sinh ra giống nhau trên Python 3.11–3.13 (`paper <cards>` có mặc định); `paper import` báo "không import được" thay vì sập khi `torch.fx` không lần được mô hình (einops, rẽ nhánh theo dữ liệu).
+- **Filling out the module zoo (137 → 158)**, `dlnet/zoo/ops_more.py`, written following the official code and numerically checked on CI (`scripts/verify_more.py`, job `verify-more`): time series `dlinear`, `tsmixer_block`, `tide_block`; graphs `gatv2`, `gcnii`, `appnp`, `sgc`; embedded fields (CTR) `cin`, `autoint_attn`, `senet_fields`, `bilinear_fields`; sets and token pooling `isab`, `pma`, `attn_pool`; images `inception_next_block`, `focal_block`, `non_local`, `pvt_block`, `blur_pool`, `simam`, `gem`. Result: 53/53 comparisons, bit-for-bit identical except the graph layers (a dense adjacency matrix versus PyG's edge list, difference ≤ 3.6e-7). A table of sources and what is not ported (TimesNet: reason) is in `THIRD_PARTY.md`.
+- **13 new architecture families (80 → 93)** for `design`: `tide_mlp` (tabular); `dlinear`, `tsmixer` (time series); `inceptionnext`, `focalnet`, `pvt` (images); `gatv2_net`, `gcnii_net`, `appnp_net`, `sgc_net` (graphs); `xdeepfm`, `autoint`, `fibinet` (recommender).
+- Standalone `model.py`: two ways of writing the same import (`import torch.nn.functional as F` and `from torch.nn import functional as F`) are no longer treated as a name conflict (previously the package fell back to the `model.py` + `zoo/` form).
+- Measured on small data (doc/algorithms.md): no new family beats the old families; `dlinear` is at chance level on the sequence classification task (a linear model for forecasting), kept as a reference point.
+- `paper import` runs on real original code (job `verify-papers`): StarNet-S1 produces a 163-node card reaching level B (output bit-for-bit identical); SSFTT cannot be imported because it uses einops, the tool says so clearly and the hand-written card stays at level B.
+- Fixed: `doc/cli.md` is generated identically on Python 3.11–3.13 (`paper <cards>` has a default); `paper import` reports "cannot import" instead of crashing when `torch.fx` cannot trace the model (einops, data-dependent branching).
 
 ## [1.3.0] - 2026-11-12
 
-- `dlnet paper import`: sinh nháp thẻ từ mã gốc của tác giả bằng `torch.fx` (mỗi lớp một dòng; `add`, `mul`, `concat`, pooling toàn cục, lớp Linear cuối thành head); gặp phép toán không viết được thì dừng và nêu tên. Lớp nguyên thủy mới cho thẻ: `maxpool`, `avgpool` (137 module).
-- `dlnet design --papers <thẻ hoặc thư mục>`: sau tìm kiếm, huấn luyện các mạng từ paper trên cùng dữ liệu theo giao thức của top-1 (cùng lần chia, số lần chạy, epoch, lr / wd / batch); `--paper-recipe` thêm một lần theo công thức của tác giả (`--paper-epochs` chặn số epoch). `leaderboard.md` có bảng "Paper baselines" ba cột (paper báo / giao thức chung / công thức tác giả), `leaderboard.json` có `papers`, gói `paper_<tên>/` vào notebook.
-- `core.Trainer` / `train_full` nhận `optimizer` (`adamw` mặc định, `adam`, `sgd` momentum 0,9) để chạy công thức của paper.
+- `dlnet paper import`: generates a draft card from the authors' original code using `torch.fx` (one line per layer; `add`, `mul`, `concat`, global pooling, the last Linear layer becoming the head); on an operation it cannot write, it stops and names it. New primitive layers for cards: `maxpool`, `avgpool` (137 modules).
+- `dlnet design --papers <card or directory>`: after the search, trains the paper networks on the same data following top-1's protocol (same split, number of runs, epochs, lr / wd / batch); `--paper-recipe` adds one run following the authors' recipe (`--paper-epochs` caps the number of epochs). `leaderboard.md` has a three-column "Paper baselines" table (paper reported / common protocol / authors' recipe), `leaderboard.json` has `papers`, and the `paper_<name>/` package goes into the notebook.
+- `core.Trainer` / `train_full` accept `optimizer` (`adamw` default, `adam`, `sgd` with momentum 0.9) to run a paper's recipe.
 
 ## [1.2.0] - 2026-11-12
 
-- Kiểm chứng thẻ với mã gốc (GitHub Actions `verify-papers`): StarNet-S1 và SSFTT đạt mức B, đầu ra trùng từng bit, số tham số bằng nhau; kết quả ở `papers/*.fidelity.json`. Gói mẫu của 4 thẻ ở `examples/papers/`. Thẻ có `official.skip_verify` (FAHM: mã gốc cần kernel CUDA) được bỏ qua và giữ mức C.
+- Card verification against the original code (GitHub Actions `verify-papers`): StarNet-S1 and SSFTT reach level B, output bit-for-bit identical, equal parameter counts; results in `papers/*.fidelity.json`. Sample packages of 4 cards in `examples/papers/`. A card with `official.skip_verify` (FAHM: the original code needs a CUDA kernel) is skipped and stays at level C.
 
-- **Thẻ mạng từ paper** (`dlnet/paper.py`, thư mục `papers/`): một mạng đã công bố viết thành YAML dễ đọc (`paper`: nguồn và số paper báo; `official`: repo, commit, lớp của tác giả; `architecture`: mỗi khối một dòng `{id, from, module, repeats, args}`; `blocks`: khối riêng của paper, có tham số `$dim`; `training`). Lệnh `dlnet paper check | build | verify`. `build` xuất gói như mọi baseline (`model.py` PyTorch thuần, `architecture.svg`); `--into <thư mục đầu ra>` cho gói dùng chung dữ liệu, `train.py` và notebook của lượt chạy đó.
-- **Mức trung thành được đo**: A = dùng chính lớp của tác giả; B = chép trọng số mô hình gốc sang mạng của thẻ rồi so đầu ra (`paper verify`, job CI `verify-papers`, kết quả ghi `<thẻ>.fidelity.json`); C = viết từ paper, chỉ kiểm kích thước và số tham số so với paper.
-- Kho: tổ hợp `graph` (đồ thị có hướng: `from`, `concat`, `add`, `mul`) và hai lớp nguyên thủy cho thẻ `conv`, `linear` (135 module); sơ đồ khối vẽ được đồ thị có đường tắt.
+- **Paper network cards** (`dlnet/paper.py`, directory `papers/`): a published network written as readable YAML (`paper`: source and numbers the paper reports; `official`: the authors' repo, commit, class; `architecture`: one line per block `{id, from, module, repeats, args}`; `blocks`: the paper's own blocks, with `$dim` parameters; `training`). The command `dlnet paper check | build | verify`. `build` exports a package like any baseline (plain PyTorch `model.py`, `architecture.svg`); `--into <output directory>` gives a package sharing the data, `train.py` and notebook of that run.
+- **Measured fidelity level**: A = uses the authors' own layers; B = copy the original model's weights into the card's network and compare outputs (`paper verify`, CI job `verify-papers`, results written to `<card>.fidelity.json`); C = written from the paper, only checking sizes and the parameter count against the paper.
+- Zoo: the `graph` combinator (a directed graph: `from`, `concat`, `add`, `mul`) and two primitive layers for cards `conv`, `linear` (135 modules); the block diagram can draw graphs with shortcuts.
 
 ## [1.1.0] - 2026-11-12
 
-- **Notebook huấn luyện `baselines.ipynb`** trong mỗi thư mục đầu ra (`dlnet/notebook.py`), chạy trên Jupyter hoặc Google Colab: setup (clone repo hoặc tải zip trên Colab, cài phần thiếu, chọn GPU), dữ liệu (cùng cách chia và tiền xử lý), mỗi baseline một mục (sơ đồ khối, đồ thị từng lớp bằng torchview, huấn luyện đầy đủ, đường cong, chỉ số test, lưu `model.pt`), so sánh, rồi nạp lại từng baseline và vẽ kết quả. Lệnh `dlnet notebook <out> --data ...` cho thư mục cũ (cập nhật cả mô-đun phụ trợ `core.py`, `inference.py`, ... của gói).
-- **Sơ đồ khối kiểu paper `architecture.svg`** cho mỗi gói (`dlnet/diagram.py`, SVG thuần, không phụ thuộc): khối tô màu theo loại, tham số chính, kích thước đầu ra thật; residual, nhánh song song, khối lặp, encoder–decoder có skip.
-- `core.train_full` ghi `tr.history` (loss huấn luyện, điểm validation, learning rate mỗi epoch).
+- **Training notebook `baselines.ipynb`** in every output directory (`dlnet/notebook.py`), running on Jupyter or Google Colab: setup (clone the repo or download the zip on Colab, install what is missing, pick a GPU), data (same split and preprocessing), one section per baseline (block diagram, layer-by-layer graph with torchview, full training, curves, test metrics, saving `model.pt`), a comparison, then reloading each baseline and plotting the results. The command `dlnet notebook <out> --data ...` for old directories (also updates the package's helper modules `core.py`, `inference.py`, ...).
+- **Paper-style block diagram `architecture.svg`** for every package (`dlnet/diagram.py`, plain SVG, no dependencies): blocks colored by kind, key parameters, real output sizes; residual, parallel branches, repeated blocks, encoder–decoder with skips.
+- `core.train_full` records `tr.history` (training loss, validation score, learning rate per epoch).
 
 ## [1.0.2] - 2026-11-12
 
-- Sửa (QA `examples/`, phân đoạn ảnh): `design` dựng sẵn mọi ứng viên trước khi tìm kiếm, nên (a) một mô hình không cấp phát được (khối attention trên ảnh 256×256 đòi 60 GB) làm hỏng cả lượt chạy, và (b) 100 mô hình nằm cùng lúc trong bộ nhớ làm máy hết RAM. Nay ứng viên được dựng lần lượt khi tới lượt (`search._open`); ứng viên không dựng được bị loại và ghi vào cảnh báo; ứng viên bị bỏ vì không vừa ngân sách được giải phóng ngay.
-- Sửa (QA `examples/`, Oxford-IIIT Pet 37 giống): file ảnh/chuỗi/đồ thị có nhãn nguyên 0..K−1 (hoặc 1..K) với hơn 20 lớp bị hiểu là bài hồi quy mà không báo gì. Nay `detect_task(y, labels=True)` nhận đó là phân loại (kiểu số nguyên, mã liên tiếp, mỗi lớp ≥ 2 mẫu); bảng CSV giữ quy tắc cũ. Mọi trường hợp còn mơ hồ (số nguyên, hơn 20 giá trị) có cảnh báo kèm cách ép `--task`.
+- Fixed (QA of `examples/`, image segmentation): `design` pre-built every candidate before searching, so (a) a model that could not be allocated (an attention block on a 256×256 image demanding 60 GB) broke the whole run, and (b) 100 models sitting in memory at once ran the machine out of RAM. Candidates are now built one at a time when their turn comes (`search._open`); a candidate that cannot be built is dropped and recorded in the warnings; a candidate dropped for not fitting the budget is freed immediately.
+- Fixed (QA of `examples/`, Oxford-IIIT Pet 37 breeds): image / sequence / graph files with integer labels 0..K−1 (or 1..K) and more than 20 classes were treated as a regression problem without any notice. `detect_task(y, labels=True)` now recognizes this as classification (integer type, consecutive codes, each class ≥ 2 samples); CSV tables keep the old rule. Every remaining ambiguous case (integers, more than 20 values) has a warning showing how to force `--task`.
 
 ## [1.0.1] - 2026-11-12
 
-- Sửa: `predict.py --export model.pt2` ghi kèm cả tập dữ liệu vào file (ví dụ CIFAR-10: mô hình 73 nghìn tham số ra file 74 MB), vì đầu vào mẫu là một lát cắt chung vùng nhớ với toàn bộ dữ liệu. Nay đầu vào mẫu được sao riêng (`inference.export`): file còn 0,4 MB, đồ thị và dự đoán không đổi. Có regression test.
+- Fixed: `predict.py --export model.pt2` wrote the whole dataset into the file as well (for example CIFAR-10: a model with 73 thousand parameters produced a 74 MB file), because the sample input was a slice sharing memory with the entire dataset. The sample input is now copied separately (`inference.export`): the file is 0.4 MB, and the graph and predictions are unchanged. Has a regression test.
 
 ## [1.0.0] - 2026-11-12
 
-- Số đo v1.0 (agent.md §9.9, doc/algorithms.md §7): bảng, ảnh, chuỗi thời gian 3 seed; HSI Indian Pines 2 seed (resnet2d 0,9841; fahm 0,9733; mambahsi_plus 0,9732; cnn2d 0,9720; ssftt 0,9620; mambahsi 0,9419). Chưa họ mới nào thắng họ cũ ở ngân sách nhỏ trên CPU.
+- v1.0 measurements (agent.md §9.9, doc/algorithms.md §7): tabular, image, time series with 3 seeds; HSI Indian Pines with 2 seeds (resnet2d 0.9841; fahm 0.9733; mambahsi_plus 0.9732; cnn2d 0.9720; ssftt 0.9620; mambahsi 0.9419). No new family yet beats the old families at a small budget on CPU.
 
-- **`model.py` của gói xuất ra là chính mạng được sinh, viết bằng PyTorch thuần** (`dlnet/standalone.py`): nguồn của đúng các lớp mạng dùng + `build_model()` với các lời gọi constructor tường minh; không import DLNet, không còn thư mục `zoo/` trong gói. File được chạy thử và so với mạng đã tìm kiếm trước khi ghi (cùng tham số, cùng seed cho cùng trọng số, cùng đầu ra); đo trên toàn kho: 238/238 cặp (op, kiểu) và 79 họ đều "identical". Không viết được thì giữ dạng cũ và ghi lý do trong `report.md`. Lệnh mới `dlnet standalone <gói>` chuyển gói cũ (giữ `model.pt`). Gated DeltaNet: tham số `D` không huấn luyện được đặt ngay trong lớp khối.
+- **The exported package's `model.py` is the generated network itself, written in plain PyTorch** (`dlnet/standalone.py`): the source of exactly the network layers used + `build_model()` with explicit constructor calls; it does not import DLNet, and there is no `zoo/` directory in the package. The file is run and compared with the searched network before being written (same parameters, same seed giving the same weights, same output); measured over the whole zoo: 238/238 (op, type) pairs and 79 families are all "identical". If it cannot be written, the old form is kept and the reason is recorded in `report.md`. The new command `dlnet standalone <package>` converts an old package (keeping `model.pt`). Gated DeltaNet: the untrainable parameter `D` is placed directly in the block class.
 
-- `scripts/ci_local.py`: chạy các cổng của CI trên máy trước khi push (`--quick`, mặc định, `--full`); `--install` cài hook pre-push (`scripts/hooks/pre-push`) để mọi `git push` tự kiểm trước. Quy tắc ghi ở agent.md §10 và skill `git-dev-main`.
+- `scripts/ci_local.py`: runs the CI gates on your machine before pushing (`--quick`, default, `--full`); `--install` installs a pre-push hook (`scripts/hooks/pre-push`) so that every `git push` checks first by itself. The rule is recorded in agent.md §10 and the skill `git-dev-main`.
 
-- CI: push chỉ đổi dữ liệu/kết quả ví dụ (`examples/*/*/input|output|qc`) không kích hoạt CI và Promote; push mới lên cùng nhánh thay thế lượt CI cũ đang chạy (trước đây các lượt dồn hàng).
+- CI: a push that only changes example data / results (`examples/*/*/input|output|qc`) does not trigger CI and Promote; a new push to the same branch replaces the CI run still in progress (previously runs piled up).
 
-- CI: `examples/<lĩnh vực>/<bộ>/input/` (file dữ liệu gốc của nhà phát hành) được phép tới 95 MB, dưới giới hạn cứng 100 MB của GitHub; mọi chỗ khác vẫn giới hạn 50 MB (`tests/test_env_setup.py`). Code do lượt chạy ví dụ sinh ra (`examples/*/*/output`) không nằm trong phạm vi ruff.
+- CI: `examples/<domain>/<dataset>/input/` (the publisher's original data files) is allowed up to 95 MB, under GitHub's hard limit of 100 MB; everywhere else the limit stays at 50 MB (`tests/test_env_setup.py`). Code generated by an example run (`examples/*/*/output`) is outside the scope of ruff.
 
-- Sửa ngân sách thời gian (phát hiện khi chạy QA `examples/`): `--budget 90s` chạy hơn 12 phút. Ứng viên đầu tiên luôn được train, và ứng viên chưa train được định giá theo FLOPs, mà FLOPs không tính chi phí vòng lặp Python (MambaVision, KAT, xLSTM chậm 10–100 lần so với FLOPs). Nay `Trainer.probe_epoch_seconds` đo thật một bước forward+backward (giữ nguyên trọng số, buffer, RNG) để định giá; rung 1 chỉ chạy ứng viên vừa ngân sách, hết chỗ thì train ứng viên rẻ nhất. Cùng lệnh nay xong trong 85 s. Có regression test.
+- Fixed the time budget (found while running QA of `examples/`): `--budget 90s` ran for more than 12 minutes. The first candidate is always trained, and an untrained candidate was priced by FLOPs, but FLOPs do not count the cost of Python loops (MambaVision, KAT, xLSTM are 10–100 times slower than their FLOPs suggest). `Trainer.probe_epoch_seconds` now measures one real forward+backward step (leaving weights, buffers, RNG unchanged) to price them; rung 1 only runs candidates that fit the budget, and when there is no room it trains the cheapest candidate. The same command now finishes in 85 s. Has a regression test.
 
-- Sửa hiệu năng: vòng quét của Mamba (`selective_scan`) và Gated DeltaNet dùng `unbind` thay cho chỉ số từng bước; backward trước đây cấp phát một tensor 0 bằng cả khối cho mỗi bước (O(L²)). Bước huấn luyện FAHM 13,8 s → 2,1 s, MambaHSI 5,3 s → 1,3 s, MambaHSI+ 23,1 s → 5,8 s (batch 64, 1 luồng CPU); kết quả số học không đổi. Có regression test.
+- Fixed performance: the Mamba scan loop (`selective_scan`) and Gated DeltaNet use `unbind` instead of indexing step by step; backward used to allocate a tensor of zeros the size of the whole block for each step (O(L²)). A FAHM training step went from 13.8 s to 2.1 s, MambaHSI 5.3 s → 1.3 s, MambaHSI+ 23.1 s → 5.8 s (batch 64, 1 CPU thread); numerical results are unchanged. Has a regression test.
 
-- Quy tắc tài liệu: mọi thay đổi hay nâng cấp phải cập nhật `README.md` và `doc/` (agent.md §17 quy tắc 0); `python scripts/release.py docs` kiểm trong job `lint` (lỗi trên commit phát hành, cảnh báo trên commit thường); `tests/test_docs.py` kiểm số module trong README và link README.
+- Docs rule: every change or upgrade must update `README.md` and `doc/` (agent.md §17 rule 0); `python scripts/release.py docs` checks it in the `lint` job (an error on a release commit, a warning on an ordinary commit); `tests/test_docs.py` checks the module count in the README and the README links.
 
-Mốc M27: **v1.0**, làm đầy kho khối theo khảo sát `qa/reports/v0.24.0/module-survey.md`; `agent.md` §9.9.
+Milestone M27: **v1.0**, filling out the block zoo following the survey `qa/reports/v0.24.0/module-survey.md`; `agent.md` §9.9.
 
-### Thêm
-- **33 op mới** (100 → 133), viết lại bằng torch thuần theo mã chính thức (commit ghim), so số học với mã gốc trên GitHub Actions:
-  - attention / chuẩn hóa: `gated_attn_block` (Gated Attention, NeurIPS 2025), `diff_attn_block` (Differential Transformer, ICLR 2025), `dyt` (DyT, CVPR 2025), `rope_vit_block` (RoPE 2-D);
-  - tích chập: `wtconv`, `wtconvnext_block` (WTConv), `uib`, `mobile_mqa` (MobileNetV4), `lsnet_block` (LSNet, CVPR 2025), `star_block` (StarNet), `efficientvit_block` (EfficientViT), `msca`, `msca_block` (SegNeXt);
-  - chuỗi: `gated_deltanet_block` (Gated DeltaNet, ICLR 2025), `mlstm_block` (xLSTM), `mambavision_block` (MambaVision, CVPR 2025), `gr_kan`, `kat_block` (KAT, ICLR 2025);
+### Added
+- **33 new ops** (100 → 133), rewritten in plain torch following the official code (pinned commit), numerically compared with the original code on GitHub Actions:
+  - attention / normalization: `gated_attn_block` (Gated Attention, NeurIPS 2025), `diff_attn_block` (Differential Transformer, ICLR 2025), `dyt` (DyT, CVPR 2025), `rope_vit_block` (2-D RoPE);
+  - convolution: `wtconv`, `wtconvnext_block` (WTConv), `uib`, `mobile_mqa` (MobileNetV4), `lsnet_block` (LSNet, CVPR 2025), `star_block` (StarNet), `efficientvit_block` (EfficientViT), `msca`, `msca_block` (SegNeXt);
+  - sequence: `gated_deltanet_block` (Gated DeltaNet, ICLR 2025), `mlstm_block` (xLSTM), `mambavision_block` (MambaVision, CVPR 2025), `gr_kan`, `kat_block` (KAT, ICLR 2025);
   - HSI: `mambahsi_block`, `mambahsi_plus_block`, `ssftt`, `fahm`;
-  - bảng / chuỗi thời gian: `realmlp` (RealMLP, NeurIPS 2024), `timemixer` (ICLR 2024), `timexer` (NeurIPS 2024);
-  - đồ thị: `gps_layer`, `rwse`, `graph_lin` (GraphGPS), `polynormer` (ICLR 2024), `sgformer` (NeurIPS 2023);
+  - tabular / time series: `realmlp` (RealMLP, NeurIPS 2024), `timemixer` (ICLR 2024), `timexer` (NeurIPS 2024);
+  - graph: `gps_layer`, `rwse`, `graph_lin` (GraphGPS), `polynormer` (ICLR 2024), `sgformer` (NeurIPS 2023);
   - recommender: `finalmlp`, `dcnv3`, `wukong`.
-- **17 họ mới**:
+- **17 new families**:
   - HSI: `mambahsi`, `mambahsi_plus`, `ssftt`, `fahm`;
-  - bảng: `realmlp`;
-  - chuỗi thời gian: `timemixer`, `timexer`, `xlstm`, `gated_deltanet`;
-  - ảnh: `mambavision`, `kat`;
-  - đồ thị: `gps_net`, `polynormer_net`, `sgformer_net`;
+  - tabular: `realmlp`;
+  - time series: `timemixer`, `timexer`, `xlstm`, `gated_deltanet`;
+  - images: `mambavision`, `kat`;
+  - graph: `gps_net`, `polynormer_net`, `sgformer_net`;
   - recommender: `finalmlp`, `dcnv3`, `wukong`.
-- Đối chiếu số học (CI `verify-next`, `verify-hsi`, `verify-domain`, `verify-seq2`): xem THIRD_PARTY.md mục v1.0. `tests/test_v1.py`: đáp án đóng, tính nhân quả, autocast, `torch.export`.
-- `scripts/bench_v1.py`: đo cùng split các họ mới với họ cũ (bảng, ảnh, chuỗi); số trong `agent.md` §9.9.
+- Numerical comparison (CI `verify-next`, `verify-hsi`, `verify-domain`, `verify-seq2`): see THIRD_PARTY.md, section v1.0. `tests/test_v1.py`: closed-form answers, causality, autocast, `torch.export`.
+- `scripts/bench_v1.py`: measures the new families against the old families on the same split (tabular, image, sequence); numbers in `agent.md` §9.9.
 
-### Chưa làm
-- OverLoCK (NATTEN, kiến trúc ba nhánh), xLSTM-Mixer (sLSTM), TabR/ModernNCA (truy hồi kNN khi huấn luyện), mô hình pretrained (proxy chặn).
+### Not done
+- OverLoCK (NATTEN, three-branch architecture), xLSTM-Mixer (sLSTM), TabR/ModernNCA (kNN retrieval during training), pretrained models (the proxy blocks them).
 
 ## [0.24.0] - 2026-11-11
 
-Mốc M26: module miền tần số (FFT/iFFT), `agent.md` §9.8.
+Milestone M26: frequency-domain modules (FFT/iFFT), `agent.md` §9.8.
 
-### Thêm
-- `dlnet/zoo/ops_freq.py`: các op miền tần số viết theo mã chính thức: `global_filter`, `gfnet_block` (GFNet), `afno`, `afno_block` (AFNO), `spectral_conv`, `fno_block` (FNO), `ffc_block` (FFC), `fca` (FcaNet, DCT), `fnet_block` (FNet); cho ảnh siêu phổ: `spectral_gf` (lọc Fourier dọc trục phổ) và `spectral_rfft` (hệ số Fourier của phổ từng pixel). Ngữ pháp tìm kiếm tự dùng các op này.
-- Họ HSI mới: `gfnet2d`, `fno2d`, `afno2d`, `ffc2d`, `fcanet2d`, `spec_fft2d`, `fourier_ss`; khối không gian `gfnet`, `fno`, `afno`, `ffc`, `fca` cho mô hình ghép (`composed`).
-- Đo trên Indian Pines (`scripts/bench_freq_hsi.py`, 3 seed): không họ tần số nào thắng ResNet quá nhiễu về OA; `spec_fft2d` với đủ 200 băng đạt OA 0,987 (ResNet 0,986) và AA 0,984 (ResNet 0,969; hơn ở 2/3 seed). FNO/AFNO kém CNN trên patch 9×9. Số đầy đủ: `agent.md` §9.8.
-- `scripts/verify_freq.py` + job CI `verify-freq`: so số học GFNet, AFNO, FFC, FcaNet với mã gốc (ghim commit); `tests/test_freq.py`: đáp án đóng cho tích chập vòng, góc tần số FNO, FNet, cơ sở DCT, autocast và torch.export.
-- Đối chiếu số học các họ của v0.23.0 với mã gốc: **7/7 khớp** (TabM, PLR, PatchTST trùng từng bit; iTransformer ≤ 4,8e-7). `verify_modern.py` chép trọng số theo tên.
-- CI `verify-modern.yml`: chạy `scripts/verify_modern.py` trên GitHub Actions với mã gốc ghim phiên bản (tabm 0.0.3, rtdl_num_embeddings 0.0.12, commit PatchTST/iTransformer).
+### Added
+- `dlnet/zoo/ops_freq.py`: frequency-domain ops written following the official code: `global_filter`, `gfnet_block` (GFNet), `afno`, `afno_block` (AFNO), `spectral_conv`, `fno_block` (FNO), `ffc_block` (FFC), `fca` (FcaNet, DCT), `fnet_block` (FNet); for hyperspectral images: `spectral_gf` (Fourier filtering along the spectral axis) and `spectral_rfft` (the Fourier coefficients of each pixel's spectrum). The search grammar uses these ops automatically.
+- New HSI families: `gfnet2d`, `fno2d`, `afno2d`, `ffc2d`, `fcanet2d`, `spec_fft2d`, `fourier_ss`; spatial blocks `gfnet`, `fno`, `afno`, `ffc`, `fca` for composed models (`composed`).
+- Measured on Indian Pines (`scripts/bench_freq_hsi.py`, 3 seeds): no frequency family beats ResNet on OA beyond the noise; `spec_fft2d` with all 200 bands reaches OA 0.987 (ResNet 0.986) and AA 0.984 (ResNet 0.969; better on 2/3 seeds). FNO/AFNO are worse than CNN on 9×9 patches. Full numbers: `agent.md` §9.8.
+- `scripts/verify_freq.py` + CI job `verify-freq`: numerically compares GFNet, AFNO, FFC, FcaNet with the original code (pinned commit); `tests/test_freq.py`: closed-form answers for circular convolution, FNO's frequency corners, FNet, the DCT basis, autocast and torch.export.
+- Numerical comparison of the v0.23.0 families with the original code: **7/7 match** (TabM, PLR, PatchTST bit-for-bit identical; iTransformer ≤ 4.8e-7). `verify_modern.py` copies weights by name.
+- CI `verify-modern.yml`: runs `scripts/verify_modern.py` on GitHub Actions with original code pinned by version (tabm 0.0.3, rtdl_num_embeddings 0.0.12, PatchTST/iTransformer commits).
 
 ## [0.23.0] - 2026-11-11
 
-Mốc M25 (Mốc 4 của lộ trình sau kiểm định, `agent.md` §9.7).
+Milestone M25 (Milestone 4 of the post-audit roadmap, `agent.md` §9.7).
 
-### Chưa làm
-- Mô hình pretrained (proxy chặn nguồn trọng số); tìm kiếm dựa mô hình (DEHB, PriorBand); graph transformer, DCNv2, Mamba cho HSI.
+### Not done
+- Pretrained models (the proxy blocks the weight source); model-based search (DEHB, PriorBand); graph transformer, DCNv2, Mamba for HSI.
 
-### Thêm
-- Họ bảng **`tabm`**, **`tabm_plr`**: TabM (Gorishniy et al. ICLR 2025) với head `ensemble` (mỗi thành viên một lớp đầu ra và một loss; dự đoán trung bình xác suất), tùy chọn embedding số PLR(lite).
-- Họ chuỗi thời gian **`patchtst`** (Nie et al. ICLR 2023) và **`itransformer`** (Liu et al. ICLR 2024).
-- `scripts/verify_modern.py`: đối chiếu số học các khối mới với mã chính thức (`tabm`, `rtdl_num_embeddings`, repo PatchTST, iTransformer). **Chưa chạy** trong bản này: các khối mới mới được đối chiếu bằng đọc mã.
-- Đo cùng split, 3 seed: TabM+PLR 1,000 so với MLP 0,957 trên wine, các bộ bảng khác trong nhiễu; PatchTST/iTransformer 1,00 so với Transformer cũ 0,37 trên một bộ chuỗi tổng hợp.
+### Added
+- Tabular families **`tabm`**, **`tabm_plr`**: TabM (Gorishniy et al. ICLR 2025) with an `ensemble` head (each member has its own output layer and its own loss; the prediction averages the probabilities), with the option of PLR(lite) numeric embeddings.
+- Time series families **`patchtst`** (Nie et al. ICLR 2023) and **`itransformer`** (Liu et al. ICLR 2024).
+- `scripts/verify_modern.py`: numerically compares the new blocks with the official code (`tabm`, `rtdl_num_embeddings`, the PatchTST repo, iTransformer). **Not yet run** in this version: the new blocks have only been compared by reading the code.
+- Measured on the same split, 3 seeds: TabM+PLR 1.000 versus MLP 0.957 on wine, the other tabular datasets within the noise; PatchTST/iTransformer 1.00 versus the old Transformer 0.37 on a synthetic sequence dataset.
 
 ## [0.22.0] - 2026-11-11
 
-Mốc M24 (Mốc 3 của lộ trình sau kiểm định, `agent.md` §9.6).
+Milestone M24 (Milestone 3 of the post-audit roadmap, `agent.md` §9.6).
 
-### Thêm
-- **`--recipe modern|plain`** (mặc định `modern`): augmentation cho ảnh (dịch, lật ngang cho ảnh màu và phân đoạn) và label smoothing 0,1; huấn luyện đầy đủ có warm-up rồi cosine. Đo: CIFAR-10 3k +10 điểm test (2/2 seed); ảnh xám nhỏ không đổi có ý nghĩa.
-- Gói xuất ra dùng được ngay: `train.py` lưu `model.pt` và `preprocess.json`; **`predict.py`** dự đoán file mới (CSV / `.npz` / cube) theo nhãn gốc cho mọi loại dữ liệu; `--export model.pt2` (torch.export) hoặc `model.onnx`; `inference.py` để dùng trong mã Python.
-- Leaderboard: `search_coverage` (số ứng viên được huấn luyện) và cảnh báo khi Top-K thiếu.
+### Added
+- **`--recipe modern|plain`** (default `modern`): augmentation for images (shift, horizontal flip for color images and segmentation) and label smoothing 0.1; full training has a warm-up followed by cosine. Measured: CIFAR-10 3k +10 test points (2/2 seeds); small grayscale images unchanged beyond significance.
+- The exported package is usable right away: `train.py` saves `model.pt` and `preprocess.json`; **`predict.py`** predicts a new file (CSV / `.npz` / cube) in the original labels for every kind of data; `--export model.pt2` (torch.export) or `model.onnx`; `inference.py` for use in Python code.
+- Leaderboard: `search_coverage` (the number of candidates trained) and a warning when Top-K is short.
 
-### Sửa
-- `train.py` chạy được từ bất kỳ thư mục nào.
-- `.npz` có tên mảng khác `X`/`y` không còn bị đưa nhầm sang plugin HSI; thông báo liệt kê các mảng và cách đặt tên.
-- Thông báo rõ cho: file không tồn tại, `--max-params abc`, giới hạn loại hết ứng viên, `--target` sai (gợi ý cột gần đúng).
-- Tài liệu cài đặt: torch CPU trước `requirements.txt`, Python 3.10–3.13; yêu cầu của từng loại gói.
+### Fixed
+- `train.py` runs from any directory.
+- A `.npz` with array names other than `X`/`y` is no longer wrongly sent to the HSI plugin; the message lists the arrays and how to name them.
+- Clear messages for: a file that does not exist, `--max-params abc`, a limit that eliminates every candidate, a wrong `--target` (suggesting the nearest column).
+- Installation docs: torch CPU before `requirements.txt`, Python 3.10–3.13; the requirements of each kind of package.
 
 ## [0.21.0] - 2026-11-11
 
-Mốc M23 (Mốc 2 của lộ trình sau kiểm định, `agent.md` §9.5).
+Milestone M23 (Milestone 2 of the post-audit roadmap, `agent.md` §9.5).
 
-### Đổi
-- Successive halving chia ngân sách đều cho các rung (4/12/30 epoch): ít ứng viên hơn nhưng Top-K được huấn luyện sâu hơn (đo 150 epoch: 12 → 30 epoch; test của top-1 không đổi có ý nghĩa, +0,005 ± 0,02).
-- Tiến hóa tự bỏ qua khi ngân sách không đủ huấn luyện con tới 12 epoch.
-- Ngân sách còn lại chạy lại các finalist tốt nhất (đo nhiễu thật) trước khi ước lượng hyperparameter.
-- **`--hparams auto|on|off`** (mặc định `auto`: chỉ ước lượng cho finalist có ≥ 2 lần chạy); chi phí ước lượng tính vào ngân sách epoch; LR đề xuất = LR tại cực tiểu loss / 10.
-- Prior viết tay không còn bỏ phiếu chọn hạt giống khi đã có surrogate (và không có `--context`).
-- Hyperband và successive halving bù Top-K bằng ứng viên của rung trước khi rung cuối thiếu người.
+### Changed
+- Successive halving splits the budget evenly across rungs (4/12/30 epochs): fewer candidates but the Top-K is trained deeper (measured at 150 epochs: 12 → 30 epochs; top-1's test did not change significantly, +0.005 ± 0.02).
+- Evolution is skipped automatically when the budget is not enough to train children to 12 epochs.
+- The remaining budget re-runs the best finalists (measuring real noise) before hyperparameter estimation.
+- **`--hparams auto|on|off`** (default `auto`: only estimates for finalists with ≥ 2 runs); the estimation cost is counted in the epoch budget; the suggested LR = the LR at the loss minimum / 10.
+- The hand-written prior no longer votes in seed selection once a surrogate exists (and there is no `--context`).
+- Hyperband and successive halving top up the Top-K with candidates from the previous rung when the last rung runs short of people.
 
 ## [0.20.0] - 2026-11-11
 
-Mốc M22 (Mốc 1 của lộ trình sau kiểm định, `agent.md` §9.4, `qa/reports/v0.19.0/SUMMARY.md`).
+Milestone M22 (Milestone 1 of the post-audit roadmap, `agent.md` §9.4, `qa/reports/v0.19.0/SUMMARY.md`).
 
-### Sửa
-- `--scheduler hyperband` không còn sập (`KeyError: 'val0'`) khi ngân sách epoch hết đúng hạn.
-- Một ứng viên ném lỗi hoặc phân kỳ (loss NaN/inf, điểm không hữu hạn) bị loại và ghi vào `failed_candidates`, không còn làm dừng lần chạy hay làm sai thứ tự xếp hạng.
-- Xếp hạng cuối chỉ so mô hình cùng số epoch: mô hình ít epoch được huấn luyện tiếp nếu còn ngân sách, nếu không thì xếp sau. Leaderboard có cột `epochs` và `runs`.
-- "± 0" khi chỉ có một lần chạy được thay bằng sai số lấy mẫu của tập validation; nhóm "không phân biệt được" dùng nhiễu này.
-- Vai trò `best-small` không còn gán cho mô hình lớn hơn top-1; `most-stable` chỉ gán khi có ≥ 2 lần chạy.
-- Kết luận "thắng baseline" cần hơn trên test quá sai số lấy mẫu, và tính nhiễu cho bài hồi quy.
-- CSV: cột số có vài giá trị lạ được đọc thành số thay vì one-hot hàng trăm cột; `--target` sai báo lỗi rõ.
-- Ước lượng VRAM của mô hình rất nhỏ không còn bị làm tròn thành 0.
+### Fixed
+- `--scheduler hyperband` no longer crashes (`KeyError: 'val0'`) when the epoch budget runs out exactly on time.
+- A candidate that raises an error or diverges (NaN/inf loss, a non-finite score) is dropped and recorded in `failed_candidates`, and no longer stops the run or spoils the ranking order.
+- The final ranking only compares models with the same number of epochs: a model with fewer epochs is trained further if budget remains, otherwise it is ranked after. The leaderboard has `epochs` and `runs` columns.
+- "± 0" when there is only one run is replaced by the sampling error of the validation set; the "indistinguishable" group uses this noise.
+- The `best-small` role is no longer assigned to a model larger than top-1; `most-stable` is only assigned when there are ≥ 2 runs.
+- The "beats the baseline" conclusion requires being better on test by more than the sampling error, and accounts for noise for regression problems.
+- CSV: a numeric column with a few odd values is read as a number instead of being one-hot encoded into hundreds of columns; a wrong `--target` reports a clear error.
+- The VRAM estimate of a very small model is no longer rounded to 0.
 
-### Thêm
-- Mục **Warnings** đầu `leaderboard.md` (và `warnings` trong JSON): top-1 ít epoch, một lần chạy, Top-K lẫn epoch, ứng viên lỗi, HSI chia pixel (rò rỉ không gian), cột CSV bất thường.
-- Đội agent kiểm định chất lượng: `qa/CHECKLIST.md` (34 tiêu chí: độ tin cậy, mức hiện đại, tính khả thi, thuật toán), 4 agent trong `.claude/agents/`, skill `quality-audit`. Kết quả kiểm định v0.19.0 và lộ trình: `qa/reports/v0.19.0/SUMMARY.md`, `agent.md` §18.1.
+### Added
+- A **Warnings** section at the top of `leaderboard.md` (and `warnings` in the JSON): top-1 with few epochs, a single run, a Top-K mixing epochs, failed candidates, HSI pixel split (spatial leakage), abnormal CSV columns.
+- The quality audit agent team: `qa/CHECKLIST.md` (34 criteria: reliability, cutting edge, feasibility, algorithms), 4 agents in `.claude/agents/`, the skill `quality-audit`. Audit results of v0.19.0 and the roadmap: `qa/reports/v0.19.0/SUMMARY.md`, `agent.md` §18.1.
 
 ## [0.19.0] - 2026-11-11
 
-Mốc M21 (xem `agent.md` §9.3): huấn luyện trên GPU.
+Milestone M21 (see `agent.md` §9.3): training on GPU.
 
-### Thêm
-- **`--device auto|cpu|cuda|cuda:N|mps`**: huấn luyện trên GPU CUDA (hoặc Apple MPS) khi có; `auto` chọn GPU nếu torch thấy nó. Dữ liệu được chép lên GPU một lần; HSI cắt patch ngay trên GPU.
-- **`--amp auto|off|bf16|fp16`**: mixed precision (bfloat16, hoặc float16 kèm loss scaling trên GPU cũ); `channels_last` cho ảnh trên CUDA. Trên CPU giữ float32.
-- Gói xuất ra: `train.py --device ... --amp ...` (mặc định tự dùng GPU nếu có).
-- MCP: tool `dlnet_design` nhận `device`, `threads`.
-- Khối `budget` của leaderboard ghi thiết bị và độ chính xác.
+### Added
+- **`--device auto|cpu|cuda|cuda:N|mps`**: trains on a CUDA GPU (or Apple MPS) when available; `auto` picks the GPU if torch sees it. Data is copied to the GPU once; HSI cuts patches right on the GPU.
+- **`--amp auto|off|bf16|fp16`**: mixed precision (bfloat16, or float16 with loss scaling on older GPUs); `channels_last` for images on CUDA. On CPU it stays float32.
+- Exported package: `train.py --device ... --amp ...` (uses the GPU automatically if present by default).
+- MCP: the tool `dlnet_design` accepts `device`, `threads`.
+- The leaderboard's `budget` block records the device and precision.
 
-### Kiểm tra
-- Chưa chạy trên GPU thật (môi trường phát triển và CI không có GPU). Đã kiểm: mọi ứng viên của 8 plugin chạy `forward` (train và eval) trên thiết bị `meta`, nơi lỗi lệch thiết bị lộ ra như trên CUDA; vòng huấn luyện chạy trọn trên `meta`; autocast bf16/fp16 và `GradScaler` chạy trên CPU với cùng độ chính xác như float32; đường CPU float32 cho kết quả giống từng bit với v0.18.0.
+### Testing
+- Not yet run on a real GPU (the development environment and CI have no GPU). Checked: every candidate of the 8 plugins runs `forward` (train and eval) on the `meta` device, where device-mismatch errors show up as on CUDA; the training loop runs through on `meta`; autocast bf16/fp16 and `GradScaler` run on CPU with the same precision as float32; the CPU float32 path gives results bit-for-bit identical to v0.18.0.
 
 ## [0.18.0] - 2026-11-11
 
-Mốc M20 (xem `agent.md` §9.2): ổn định khi chạy song song và ngân sách được tôn trọng.
+Milestone M20 (see `agent.md` §9.2): stability when running in parallel and respected budgets.
 
-### Thêm
-- **`--threads N`** (`dlnet/threads.py`): giới hạn luồng của torch, BLAS và OpenMP (scikit-learn, torch) cho cả lần chạy. Mặc định `0` = số CPU còn rảnh. Phụ thuộc mới: `threadpoolctl` (vốn đi kèm scikit-learn).
-- Báo cáo ngân sách theo giai đoạn: khối `budget` trong `leaderboard.json`, mục "Budget" trong `leaderboard.md`, dòng `[budget]` trên màn hình; cảnh báo khi vượt quá 10%.
+### Added
+- **`--threads N`** (`dlnet/threads.py`): limits the threads of torch, BLAS and OpenMP (scikit-learn, torch) for the whole run. Default `0` = the number of idle CPUs. New dependency: `threadpoolctl` (which already ships with scikit-learn).
+- Budget reporting by phase: a `budget` block in `leaderboard.json`, a "Budget" section in `leaderboard.md`, a `[budget]` line on screen; a warning when exceeded by more than 10%.
 
-### Sửa
-- Nhiều lệnh `design` chạy cùng lúc có thể treo hàng chục phút trong baseline HistGradientBoosting do OpenMP tranh luồng (4 lệnh 30 s: > 10 phút; nay 30–31 s).
-- Ngân sách không còn bị vượt bởi một lần huấn luyện bắt đầu sát hạn: DLNet chỉ bắt đầu một lần chạy khi dự báo nó xong trước hạn (tìm kiếm, Hyperband, giai đoạn nhiều seed, ước lượng hyperparameter). Với ngân sách epoch, số epoch đã train không vượt ngân sách.
-- File JSON luôn hợp lệ: `NaN`/`inf` (ví dụ intrinsic dimension của dữ liệu trùng mẫu trong `profile.json`) được ghi thành `null`.
+### Fixed
+- Several `design` commands running at the same time could hang for tens of minutes in the HistGradientBoosting baseline because OpenMP fought over threads (4 commands of 30 s: > 10 minutes; now 30–31 s).
+- The budget is no longer exceeded by a training run that starts right before the deadline: DLNet only starts a run when it predicts it will finish before the deadline (search, Hyperband, the multi-seed phase, hyperparameter estimation). With an epoch budget, the number of epochs trained does not exceed the budget.
+- JSON files are always valid: `NaN`/`inf` (for example the intrinsic dimension of data with duplicate samples in `profile.json`) are written as `null`.
 
 ## [0.17.0] - 2026-11-11
 
-Mốc M19 (xem `agent.md` §9.1, §18): regression test toàn bộ, ngân sách tái lập được.
+Milestone M19 (see `agent.md` §9.1, §18): full regression tests, reproducible budgets.
 
-### Thêm
-- **`--budget 400ep`**: ngân sách theo số epoch huấn luyện (`dlnet/clock.py`). Cùng lệnh cho cùng leaderboard trên máy nhanh hay chậm; các bước không huấn luyện không tính.
-- Đo bao phủ (`coverage`, đếm cả lệnh CLI trong tiến trình con): 90% → 97%; job CI `coverage` với sàn 95% (`pyproject.toml`).
-- Test mới: `tests/test_cli_flows.py` (mọi nhánh tùy chọn của `design`), `tests/test_coverage_gaps.py` (kiểm tra đầu vào, plugin, gói GAN, MCP, advisor, lỗi spec, RepVGG `fuse`, `train_full`).
-- `--plugin autoencoder` / `reconstruction` là tên khác của `image_reconstruction` (trợ giúp CLI đã nói vậy nhưng trước đây báo lỗi).
-- `agent.md` §18: lộ trình nâng cấp đề xuất (ổn định, hiệu quả, thông minh).
+### Added
+- **`--budget 400ep`**: a budget by number of training epochs (`dlnet/clock.py`). The same command gives the same leaderboard on a fast or slow machine; non-training steps are not counted.
+- Coverage measurement (`coverage`, counting CLI commands in child processes too): 90% → 97%; the `coverage` CI job with a floor of 95% (`pyproject.toml`).
+- New tests: `tests/test_cli_flows.py` (every option branch of `design`), `tests/test_coverage_gaps.py` (input checks, plugins, the GAN package, MCP, advisor, spec errors, RepVGG `fuse`, `train_full`).
+- `--plugin autoencoder` / `reconstruction` are other names for `image_reconstruction` (the CLI help said so but it used to report an error).
+- `agent.md` §18: the proposed upgrade roadmap (stability, efficiency, intelligence).
 
-### Sửa
-- `design` crash khi advisor lỗi ở lần gọi đầu nhưng trả lời ở vòng tiến hóa; khối `ai_advisor` nay luôn có khi dùng advisor.
-- Dữ liệu hằng hoặc trùng điểm: không còn cảnh báo 0/0 trong ước lượng intrinsic dimension; `pca_dims_for_95pct_energy` không vượt số đặc trưng.
-- Các test e2e khẳng định chất lượng dùng ngân sách epoch, không còn đỏ khi máy chậm.
+### Fixed
+- `design` crashed when the advisor failed on the first call but answered in an evolution round; the `ai_advisor` block is now always present when an advisor is used.
+- Constant or duplicate-point data: no more 0/0 warning in the intrinsic dimension estimate; `pca_dims_for_95pct_energy` does not exceed the number of features.
+- The e2e tests that assert quality use an epoch budget, and no longer go red when the machine is slow.
 
 ## [0.16.0] - 2026-11-10
 
-Mốc M17 và M18 (xem `agent.md` §16.6, `doc/algorithms.md` §3, `doc/ai-advisor.md`).
+Milestones M17 and M18 (see `agent.md` §16.6, `doc/algorithms.md` §3, `doc/ai-advisor.md`).
 
-### Thêm
-- **Surrogate zero-shot ZAP** (`dlnet/surrogate.py`, Öztürk et al. 2022): học ánh xạ (data card, đặc tính kiến trúc) → thứ hạng bằng loss xếp hạng cặp; tham gia xếp hạng hạt giống (`--surrogate-weight`).
-- **Meta-dataset có sẵn** `dlnet/data/meta_image.jsonl`: 14 bộ ảnh (CIFAR-10/100, hoa, MNIST, Fashion-MNIST, ...) × 24 kiến trúc; tắt bằng `--no-builtin-meta`. `--meta-store` nay ghi data card và kết quả từng ứng viên.
-- `scripts/build_meta.py`, `scripts/bench_surrogate.py` (leave-one-dataset-out): Borda(ZAP) Spearman +0,67 so với +0,19 của quy tắc tay và +0,33 của đếm tham số.
-- **AI advisor tùy chọn** (`--advisor claude|codex|gemini`, `--advisor-cmd`): AI CLI xếp hạng hạt giống và đề xuất kiến trúc trước khi tìm kiếm và ở mỗi thế hệ tiến hóa; câu trả lời được kiểm tra như dữ liệu. `leaderboard.json` có khối `ai_advisor`.
-- **MCP server** `dlnet mcp` (stdio, JSON-RPC): tool `dlnet_profile`, `dlnet_candidates`, `dlnet_zoo`, `dlnet_check_spec`, `dlnet_design`, `dlnet_leaderboard`; cấu hình cho Claude Code, Codex CLI, Antigravity, Gemini CLI trong `doc/ai-advisor.md`.
-- `--extra-specs file.json`: thêm kiến trúc viết tay (hoặc do AI viết) vào pool.
-- Skill `ai-advisor`.
+### Added
+- **Zero-shot surrogate ZAP** (`dlnet/surrogate.py`, Öztürk et al. 2022): learns a mapping (data card, architecture traits) → ranking using a pairwise ranking loss; takes part in seed ranking (`--surrogate-weight`).
+- **Built-in meta-dataset** `dlnet/data/meta_image.jsonl`: 14 image datasets (CIFAR-10/100, flowers, MNIST, Fashion-MNIST, ...) × 24 architectures; turn it off with `--no-builtin-meta`. `--meta-store` now records the data card and each candidate's result.
+- `scripts/build_meta.py`, `scripts/bench_surrogate.py` (leave-one-dataset-out): Borda(ZAP) Spearman +0.67 versus +0.19 for the hand rules and +0.33 for parameter counting.
+- **Optional AI advisor** (`--advisor claude|codex|gemini`, `--advisor-cmd`): an AI CLI ranks seeds and proposes architectures before the search and at every evolution generation; the answers are checked like data. `leaderboard.json` has an `ai_advisor` block.
+- **MCP server** `dlnet mcp` (stdio, JSON-RPC): tools `dlnet_profile`, `dlnet_candidates`, `dlnet_zoo`, `dlnet_check_spec`, `dlnet_design`, `dlnet_leaderboard`; configuration for Claude Code, Codex CLI, Antigravity, Gemini CLI in `doc/ai-advisor.md`.
+- `--extra-specs file.json`: add hand-written (or AI-written) architectures to the pool.
+- The skill `ai-advisor`.
 
 ## [0.15.0] - 2026-11-10
 
-Mốc M16 (xem `doc/user-guide.md` §5, `doc/algorithms.md` §2, `agent.md` §17): hướng tối ưu và bộ tài liệu.
+Milestone M16 (see `doc/user-guide.md` §5, `doc/algorithms.md` §2, `agent.md` §17): the optimization objective and the doc set.
 
-### Thêm
-- **`--objective accuracy | params | flops | balanced | pareto`** (`dlnet/objectives.py`): nhỏ nhất trong `--tolerance` của mô hình tốt nhất (ε-ràng buộc); phần thưởng MnasNet `acc × (cost/T)^w` (`--target-cost`, `--cost-weight`, `--cost params|flops`); xếp hạng Pareto (sắp xếp không bị trội + crowding distance của NSGA-II). Áp dụng ở mọi bước: giữa các rung, tournament của tiến hóa, Top-K. `leaderboard.md` luôn có bảng Pareto front.
-- `--max-params`; `--goal balanced`; seed selection theo `--objective`.
-- **Thư mục `doc/`**: `README.md` (mục lục, phiên bản tài liệu), `user-guide.md`, `architecture.md`, `algorithms.md`, và `cli.md`, `zoo.md` sinh tự động bằng `scripts/gen_docs.py`.
-- `python scripts/release.py bump X.Y.Z`: sửa phiên bản ở mọi nơi, mục CHANGELOG, phiên bản tài liệu, sinh lại tài liệu; `release.py check` báo lỗi khi `doc/README.md` lệch phiên bản; `tests/test_docs.py` báo lỗi khi tài liệu sinh tự động lệch mã hoặc có link hỏng.
+### Added
+- **`--objective accuracy | params | flops | balanced | pareto`** (`dlnet/objectives.py`): the smallest within `--tolerance` of the best model (ε-constraint); the MnasNet reward `acc × (cost/T)^w` (`--target-cost`, `--cost-weight`, `--cost params|flops`); Pareto ranking (non-dominated sorting + NSGA-II's crowding distance). Applied at every step: between rungs, evolution tournaments, Top-K. `leaderboard.md` always has a Pareto front table.
+- `--max-params`; `--goal balanced`; seed selection by `--objective`.
+- **The `doc/` directory**: `README.md` (table of contents, docs version), `user-guide.md`, `architecture.md`, `algorithms.md`, and `cli.md`, `zoo.md` generated automatically by `scripts/gen_docs.py`.
+- `python scripts/release.py bump X.Y.Z`: fixes the version everywhere, the CHANGELOG section, the docs version, and regenerates the docs; `release.py check` reports an error when `doc/README.md` has a different version; `tests/test_docs.py` reports an error when the auto-generated docs differ from the code or have broken links.
 
 ## [0.14.0] - 2026-11-10
 
-Mốc M15 (xem `agent.md` §16.5): phân tích dữ liệu, chọn hạt giống, thuật toán tìm kiếm chuẩn.
+Milestone M15 (see `agent.md` §16.5): data analysis, seed selection, standard search algorithms.
 
-### Thêm
-- **Data card ảnh** (`dlnet/datacard.py`): kích thước, mất cân bằng lớp, độ dốc phổ công suất, năng lượng tần số cao, độ dài tương quan, mật độ cạnh, độ phụ thuộc vị trí, tương quan kênh màu, 1-NN, và hai linear probe (pixel so với đặc trưng tích chập ngẫu nhiên). In ở `[datacard]`, ghi vào `leaderboard.json`.
-- **Chọn hạt giống** (`dlnet/seeds.py`, `--seeds N`, `--context "..."`, `--goal small`): đặc tính kiến trúc đọc từ module trong spec, quy tắc theo data card và ngữ cảnh (in lý do), tổng hợp xếp hạng Borda với meta-learning (kNN + portfolio tham lam của Auto-sklearn 2.0) và, khi bật `--seed-proxies`, vote đa số của zero-cost proxy (Abdelfattah 2021). Luôn giữ một ResNet làm mốc.
-- **Hyperband** (`--scheduler hyperband`, Li et al. 2018, Algorithm 1) và **aging evolution** (Real et al. 2019, tournament `--tournament`, quần thể `--evolve-population`) thay cho chọn 6 cha mẹ tốt nhất.
-- Proxy **SNIP** và **ZiCo** (theo mã chính thức); báo cáo Spearman có thêm `vote` và `seed_prior`.
-- `scripts/bench_seeds.py`: so tất cả / ngẫu nhiên N / theo dữ liệu N / theo dữ liệu N + Hyperband cùng ngân sách.
+### Added
+- **Image data card** (`dlnet/datacard.py`): size, class imbalance, power spectrum slope, high-frequency energy, correlation length, edge density, positional dependence, color channel correlation, 1-NN, and two linear probes (pixels versus random convolutional features). Printed at `[datacard]`, recorded in `leaderboard.json`.
+- **Seed selection** (`dlnet/seeds.py`, `--seeds N`, `--context "..."`, `--goal small`): architecture traits read from the modules in the spec, rules by data card and context (with the reason printed), Borda rank aggregation with meta-learning (kNN + the greedy portfolio of Auto-sklearn 2.0) and, when `--seed-proxies` is on, a majority vote of zero-cost proxies (Abdelfattah 2021). A ResNet is always kept as a reference point.
+- **Hyperband** (`--scheduler hyperband`, Li et al. 2018, Algorithm 1) and **aging evolution** (Real et al. 2019, tournament `--tournament`, population `--evolve-population`) replacing picking the 6 best parents.
+- **SNIP** and **ZiCo** proxies (following the official code); the Spearman report also has `vote` and `seed_prior`.
+- `scripts/bench_seeds.py`: compares all / random N / data-driven N / data-driven N + Hyperband at the same budget.
 
-### Đo (xem `agent.md` §16.5)
-- Prior theo data card **chưa** dự đoán được thứ hạng huấn luyện (Spearman −0,18…+0,35 trên MNIST, Fashion-MNIST, hai bộ tổng hợp); vì vậy `--seeds` mặc định 0 (không loại ứng viên) và proxy vẫn không được dùng để loại.
+### Measured (see `agent.md` §16.5)
+- The prior from the data card does **not** yet predict the training ranking (Spearman −0.18…+0.35 on MNIST, Fashion-MNIST, two synthetic datasets); therefore `--seeds` defaults to 0 (no candidates are dropped) and proxies are still not used to drop candidates.
 
-### Sửa
-- Ảnh nhiều kênh được lưu liền mạch trong bộ nhớ: trước đây stride channels-last làm torch 2.15 crash ("double free or corruption") khi backward đa luồng.
-- Bước zero-cost proxy được 10% ngân sách tính từ lúc nó bắt đầu (trước đây data card và baseline đã tiêu hết, báo cáo proxy biến mất).
-- Autoencoder được so với PCA có số thành phần không vượt kích thước mã của nó (trước đây luôn so với PCA-32).
+### Fixed
+- Multi-channel images are stored contiguously in memory: previously a channels-last stride made torch 2.15 crash ("double free or corruption") in multi-threaded backward.
+- The zero-cost proxy step gets 10% of the budget counted from when it starts (previously the data card and baselines had used it all up, and the proxy report vanished).
+- An autoencoder is compared with a PCA whose number of components does not exceed its code size (previously always compared with PCA-32).
 
 ## [0.13.0] - 2026-11-10
 
-Mốc M14 (xem `agent.md` §13.8, `THIRD_PARTY.md`): khối ảnh từ thư viện chính thống.
+Milestone M14 (see `agent.md` §13.8, `THIRD_PARTY.md`): image blocks from mainstream libraries.
 
-### Thêm
-- **Decoder phân đoạn của segmentation_models_pytorch 0.6.0**: `unet`, `unetpp` (UNet++), `fpn`, `deeplabv3`, `deeplabv3plus`, `pspnet`, `linknet`, `upernet`, `segformer`, tùy chọn `attention: scse`; họ phân đoạn tương ứng; preset; phép đột biến `decoder`.
-- **13 khối từ timm và MONAI** (`dlnet/zoo/ops_img.py`): `scse`, `coord_attn`, `gc_block`, `grn`, `sk_conv`, `split_attn`, `ghost_bottleneck`, `res2net_block`, `convmixer_block`, `repvgg_block` (có `fuse()`), `poolformer_block`, `segres_block`, `unet_res_block`; preset phân loại `ghostnet`, `repvgg`, `poolformer`, `convmixer`, `segresnet`, `nnunet_res`, `res2net`, `sknet`, `resnest`, `resnet_cbam/eca/coord/gc`.
-- `scripts/verify_vision_libs.py`: đối chiếu số học với timm, torchvision, smp, MONAI (39/39 khớp).
+### Added
+- **Segmentation decoders of segmentation_models_pytorch 0.6.0**: `unet`, `unetpp` (UNet++), `fpn`, `deeplabv3`, `deeplabv3plus`, `pspnet`, `linknet`, `upernet`, `segformer`, with the option `attention: scse`; matching segmentation families; presets; the `decoder` mutation.
+- **13 blocks from timm and MONAI** (`dlnet/zoo/ops_img.py`): `scse`, `coord_attn`, `gc_block`, `grn`, `sk_conv`, `split_attn`, `ghost_bottleneck`, `res2net_block`, `convmixer_block`, `repvgg_block` (with `fuse()`), `poolformer_block`, `segres_block`, `unet_res_block`; classification presets `ghostnet`, `repvgg`, `poolformer`, `convmixer`, `segresnet`, `nnunet_res`, `res2net`, `sknet`, `resnest`, `resnet_cbam/eca/coord/gc`.
+- `scripts/verify_vision_libs.py`: numerically compares with timm, torchvision, smp, MONAI (39/39 match).
 
-### Đổi
-- `cbam`, `eca`, `inception`, `window_attn`, `mixer_block` viết lại theo mã gốc (timm, torchvision); decoder `unet`, `fpn`, `aspp` thay bằng bản smp. Số tham số và kết quả của các mô hình dùng chúng khác v0.12; `dec: "aspp"` vẫn đọc được (là `deeplabv3`).
-- `window_attn` không còn đòi kích thước chia hết cho cửa sổ (đệm như torchvision).
+### Changed
+- `cbam`, `eca`, `inception`, `window_attn`, `mixer_block` rewritten following the original code (timm, torchvision); the decoders `unet`, `fpn`, `aspp` replaced by the smp versions. The parameter counts and results of models that use them differ from v0.12; `dec: "aspp"` can still be read (it is `deeplabv3`).
+- `window_attn` no longer demands that the size be divisible by the window (it pads like torchvision).
 
 ## [0.12.0] - 2026-11-10
 
-Mốc M13 (xem `agent.md` §13.7, `THIRD_PARTY.md`): port đồ thị, id/recommender, autoencoder/VAE, GAN.
+Milestone M13 (see `agent.md` §13.7, `THIRD_PARTY.md`): ports of graph, id/recommender, autoencoder/VAE, GAN.
 
-### Thêm
-- **Kiểu `graph`** và plugin `graph` (`.npz` với `X`, `A`, `y`): lớp GCN, GAT, GraphSAGE, GIN và readout; họ `gcn_net`, `gat_net`, `sage_net`, `gin_net`, `graph_mlp`; baseline cổ điển trên thống kê đồ thị. Hai bộ lọc lưới của rasbt (`grid_graph_avg`, `grid_spectral_conv`).
-- **Kiểu `ids`** và plugin `recsys` (`.npz` với `ids`, `y`): `embed_fields`, `gmf`, `pair_dots`; họ `mf`, `ncf`, `fm`, `dlrm`; baseline one-hot.
-- **Tác vụ `reconstruction`** và plugin `image_reconstruction` (`.npz` chỉ có `X`): họ `conv_ae`, `vae` (`vae_bottleneck` với KL), baseline PCA; metric MSE, PSNR.
-- **Lệnh `dlnet gan`**: DCGAN từ zoo, xếp hạng theo MMD², baseline Gaussian và ảnh train; gói xuất ra có `sample.py`.
-- Zoo có preset và bộ lấy mẫu cho `graph` và `ids`; `head: "none"` cho mô hình không cần head.
+### Added
+- **The `graph` type** and the `graph` plugin (a `.npz` with `X`, `A`, `y`): GCN, GAT, GraphSAGE, GIN layers and a readout; families `gcn_net`, `gat_net`, `sage_net`, `gin_net`, `graph_mlp`; a classical baseline on graph statistics. Two grid filters from rasbt (`grid_graph_avg`, `grid_spectral_conv`).
+- **The `ids` type** and the `recsys` plugin (a `.npz` with `ids`, `y`): `embed_fields`, `gmf`, `pair_dots`; families `mf`, `ncf`, `fm`, `dlrm`; a one-hot baseline.
+- **The `reconstruction` task** and the `image_reconstruction` plugin (a `.npz` with only `X`): families `conv_ae`, `vae` (`vae_bottleneck` with KL), a PCA baseline; metrics MSE, PSNR.
+- **The `dlnet gan` command**: DCGAN from the zoo, ranked by MMD², Gaussian and training-image baselines; the exported package has `sample.py`.
+- The zoo has presets and samplers for `graph` and `ids`; `head: "none"` for models that do not need a head.
 
-### Sửa
-- Cost model nay cũng áp cho ứng viên con của vòng tiến hóa (trước đó cột MFLOPs của chúng bị trống).
-- `moe` bị từ chối trên đầu vào `ids` (cổng cần giá trị thực); phép chiếu residual báo `ValueError` cho kiểu không hỗ trợ.
+### Fixed
+- The cost model now also applies to the child candidates of the evolution round (previously their MFLOPs column was empty).
+- `moe` is rejected on `ids` input (the gate needs real values); the residual projection reports `ValueError` for unsupported types.
 
-### Hạn chế đã biết
-- Đồ thị: chỉ đồ thị dày nhỏ; trên dữ liệu tổng hợp GNN **kém** baseline thống kê đồ thị. Recommender: chỉ điểm (pointwise), chưa có loss cặp BPR; kết quả MF tốt vì dữ liệu tổng hợp sinh đúng theo phân rã. Autoencoder: PCA 32 thành phần thắng conv-AE trên digits; baseline PCA không tự khớp kích thước mã.
-- GAN: chỉ DCGAN, chỉ MMD² trong không gian pixel (không có FID); chưa có CVAE và GAN có điều kiện.
+### Known limitations
+- Graph: only small dense graphs; on synthetic data the GNN is **worse** than the graph statistics baseline. Recommender: pointwise only, no BPR pairwise loss yet; the MF results are good because the synthetic data was generated exactly following the factorization. Autoencoder: 32-component PCA beats the conv-AE on digits; the PCA baseline does not match the code size by itself.
+- GAN: only DCGAN, only MMD² in pixel space (no FID); no CVAE and conditional GAN yet.
 
 ## [0.11.0] - 2026-11-10
 
-Mốc M12 (xem `agent.md` §13.6, `THIRD_PARTY.md`): một thư viện duy nhất, cost model FLOPs/VRAM, đối chiếu số học với mã gốc.
+Milestone M12 (see `agent.md` §13.6, `THIRD_PARTY.md`): one single library, a FLOPs/VRAM cost model, numerical comparison with the original code.
 
-### Thêm
-- **Cost model** (`dlnet/zoo/cost.py`) cho mọi ứng viên: FLOPs mỗi mẫu (ma trận và tích chập), bộ nhớ kích hoạt và VRAM huấn luyện ước lượng, đo trên thiết bị `meta` (không tốn bộ nhớ). `--max-flops 50M` và `--max-vram 4000` loại ứng viên trước khi huấn luyện; leaderboard có cột MFLOPs và MB, `report.md` có dòng cost model.
-- **Đối chiếu số học với mã gốc** (`scripts/verify_numeric.py`): chép trọng số từ khối gốc sang khối của zoo rồi so đầu ra. 24/24 khối khớp, gồm Mamba và Mamba-2 (`selective_scan_ref` và `Mamba` của `mamba_ssm`, sai khác 0), khối transformer và conv1d residual của cortex, ViT encoder block, Swin PatchMerging, MobileNetV3, RegNet, ConvNeXt, EfficientNet, ShuffleNet, SqueezeNet, ResNet/ResNeXt.
-- Module HSI trong zoo: `center_spectrum`, `to_vol`, `vol_to_map`, `tucker_conv`, `pool_flatten`; `conv_bn_act` và `pool` nhận nhân theo từng trục (`k=[7,3,3]`) và `pad: "valid"`; `par` có `merge: "gated"`.
-- `dlnet/zoo/families.py`: 33 họ mô hình (bảng, ảnh, phân đoạn, chuỗi thời gian, HSI) viết thành công thức sinh spec zoo.
+### Added
+- **Cost model** (`dlnet/zoo/cost.py`) for every candidate: FLOPs per sample (matrices and convolutions), activation memory and estimated training VRAM, measured on the `meta` device (costing no memory). `--max-flops 50M` and `--max-vram 4000` drop candidates before training; the leaderboard has MFLOPs and MB columns, and `report.md` has a cost model line.
+- **Numerical comparison with the original code** (`scripts/verify_numeric.py`): copies weights from the original block into the zoo's block and then compares outputs. 24/24 blocks match, including Mamba and Mamba-2 (`selective_scan_ref` and `Mamba` from `mamba_ssm`, difference 0), cortex's transformer and conv1d residual blocks, the ViT encoder block, Swin PatchMerging, MobileNetV3, RegNet, ConvNeXt, EfficientNet, ShuffleNet, SqueezeNet, ResNet/ResNeXt.
+- HSI modules in the zoo: `center_spectrum`, `to_vol`, `vol_to_map`, `tucker_conv`, `pool_flatten`; `conv_bn_act` and `pool` accept a per-axis kernel (`k=[7,3,3]`) and `pad: "valid"`; `par` has `merge: "gated"`.
+- `dlnet/zoo/families.py`: 33 model families (tabular, image, segmentation, time series, HSI) written as recipes that generate zoo specs.
 
-- **Mamba-2** (`mamba2_block`, SSD theo khối, PyTorch thuần): khớp `Mamba2Simple` của `mamba_ssm` đến 2,4e-7 và `ssd_minimal` đến 0; không giới hạn độ dài như Mamba bản quét tuần tự.
+- **Mamba-2** (`mamba2_block`, chunked SSD, plain PyTorch): matches `mamba_ssm`'s `Mamba2Simple` to 2.4e-7 and `ssd_minimal` to 0; no length limit unlike the sequentially scanned version of Mamba.
 
-### Đổi
-- **Gỡ `library.py`, `array_lib.py`, `hsi_lib.py`, `blocks.py` và lệnh `blocks`**: mọi họ là công thức trên zoo nên chỉ còn một registry, một bộ kiểm tra tĩnh, một cost model và mọi đột biến/lai ghép áp được cho cả họ cũ. `model.py` trong gói xuất ra là shim một dòng dùng thư mục `zoo/`. 22/33 họ có số tham số trùng tuyệt đối với bản cũ, phần còn lại lệch ≤ 10%.
-- `transformer_block` theo cortex: mặc định không bias (`bias=0`), thêm `cortex_skip` để tái hiện nhánh skip của cortex.
-- `conv1d_resid` dùng đúng LayerNorm theo kênh của cortex. `pool` làm tròn lên khi kích thước lẻ.
+### Changed
+- **Removed `library.py`, `array_lib.py`, `hsi_lib.py`, `blocks.py` and the `blocks` command**: every family is a recipe over the zoo, so only one registry, one static checker, one cost model remain, and every mutation/crossover applies to the old families too. `model.py` in the exported package is a one-line shim using the `zoo/` directory. 22/33 families have parameter counts exactly equal to the old versions, the rest differ by ≤ 10%.
+- `transformer_block` following cortex: no bias by default (`bias=0`), with `cortex_skip` added to reproduce cortex's skip branch.
+- `conv1d_resid` uses cortex's exact per-channel LayerNorm. `pool` rounds up when the size is odd.
 
-### Sửa
-- Phép đối chiếu số học phát hiện và sửa: SE của MobileNetV3 đặt trên kênh đã mở rộng; khác biệt giữa transformer của cortex và transformer chuẩn (nay có tùy chọn).
+### Fixed
+- The numerical comparison found and fixed: MobileNetV3's SE placed on the expanded channels; the difference between cortex's transformer and the standard transformer (now an option).
 
-### Hạn chế đã biết
-- VRAM là ước lượng, chưa đối chiếu với đo trên GPU (không có GPU ở môi trường phát triển). FLOPs không tính phép elementwise, chuẩn hóa, kích hoạt và vòng lặp quét của Mamba.
-- Chưa đối chiếu với mã gốc: `window_attn` (không có relative position bias), ASPP/FPN/FCN rút gọn, CBAM, ECA, Inception, MLP-Mixer, GLU, DCN, FT-Transformer, U-Net.
-- Các họ lệch ≤ 10% so với bản cũ (xem `THIRD_PARTY.md`), nên kết quả huấn luyện của chúng có thể khác bản trước.
+### Known limitations
+- VRAM is an estimate, not yet compared with GPU measurements (there is no GPU in the development environment). FLOPs do not count elementwise operations, normalization, activations and Mamba's scan loop.
+- Not yet compared with the original code: `window_attn` (no relative position bias), the reduced ASPP/FPN/FCN, CBAM, ECA, Inception, MLP-Mixer, GLU, DCN, FT-Transformer, U-Net.
+- The families that differ by ≤ 10% from the old versions (see `THIRD_PARTY.md`), so their training results may differ from the previous version.
 
 ## [0.10.0] - 2026-11-10
 
-Mốc M11 (xem `agent.md` §13.6, `THIRD_PARTY.md`): refactor lõi thành kho module có kiểu và tìm kiếm kiến trúc.
+Milestone M11 (see `agent.md` §13.6, `THIRD_PARTY.md`): refactoring the core into a typed module zoo and architecture search.
 
-### Thêm
-- **`dlnet/zoo/`**: kho module có kiểu dùng chung cho mọi plugin (bảng, HSI, ảnh, phân đoạn, chuỗi thời gian). 54 module có khai báo kiểu vào/ra, không gian tham số, thẻ chức năng và nguồn gốc; gom từ rasbt/deeplearning-models, prescient-design/cortex, ylongqi/openrec, yamsgithub/modular_deep_learning, pytorch/vision và state-spaces/mamba (giấy phép không xét vì dùng nội bộ). Liệt kê: `python -m dlnet zoo`; phần chưa port và lý do: `THIRD_PARTY.md`.
-- **Kiến trúc là cây spec JSON** ghép từ module và các toán tử `seq`, `res`, `par`, `rep`, `moe`, `encdec`. `zoo.check` kiểm tra tĩnh kiểu, shape và số tham số (dựng trên thiết bị `meta`) trước khi huấn luyện.
-- **Tìm kiếm kiến trúc**: `design` nay thêm ứng viên từ zoo (`--zoo N`, mặc định 12: tối đa một nửa là preset kiến trúc nổi tiếng viết dưới dạng spec, còn lại là mẫu ngẫu nhiên từ ngữ pháp) và chạy tiến hóa (`--evolve G` thế hệ, `--evolve-pop` con mỗi thế hệ) bằng 8 phép đột biến và lai ghép theo tầng. Nhãn nguồn gốc `origin` có trong `leaderboard.json` và `report.md`; khối `module_zoo` trong `leaderboard.json` ghi các thế hệ.
-- Gói xuất ra có thêm thư mục `zoo/` khi kiến trúc đến từ zoo; vẫn chạy độc lập.
-- `scripts/verify_zoo.py`: so 14 khối đã port với khối gốc của torchvision (số tham số và shape): 14/14 khớp. Các con số được ghim vào test.
-- `scripts/bench_zoo.py`: so top-1 của họ cũ với zoo + tiến hóa cùng ngân sách.
-- Skill mới `module-zoo`.
+### Added
+- **`dlnet/zoo/`**: a typed module zoo shared by every plugin (tabular, HSI, image, segmentation, time series). 54 modules with declared input/output types, parameter space, functional tags and origin; gathered from rasbt/deeplearning-models, prescient-design/cortex, ylongqi/openrec, yamsgithub/modular_deep_learning, pytorch/vision and state-spaces/mamba (licenses are not considered because it is for internal use). To list: `python -m dlnet zoo`; what is not ported and why: `THIRD_PARTY.md`.
+- **Architecture is a JSON spec tree** composed of modules and the operators `seq`, `res`, `par`, `rep`, `moe`, `encdec`. `zoo.check` statically checks types, shapes and parameter counts (built on the `meta` device) before training.
+- **Architecture search**: `design` now adds candidates from the zoo (`--zoo N`, default 12: at most half are presets of famous architectures written as specs, the rest are random samples from the grammar) and runs evolution (`--evolve G` generations, `--evolve-pop` children per generation) with 8 mutations and layer-wise crossover. The `origin` label is in `leaderboard.json` and `report.md`; the `module_zoo` block in `leaderboard.json` records the generations.
+- The exported package also has a `zoo/` directory when the architecture comes from the zoo; it still runs standalone.
+- `scripts/verify_zoo.py`: compares 14 ported blocks against torchvision's original blocks (parameter counts and shapes): 14/14 match. The numbers are pinned in tests.
+- `scripts/bench_zoo.py`: compares the top-1 of the old families with the zoo + evolution at the same budget.
+- New skill `module-zoo`.
 
-### Đổi
-- Lớp TT/TR/low-rank của `library.py` nay lấy từ `dlnet/zoo/ops_vec.py` (một bản duy nhất).
-- Các họ cũ (`library.py`, `array_lib.py`, `hsi_lib.py`, `blocks.py`) vẫn chạy song song với zoo.
+### Changed
+- The TT/TR/low-rank layers of `library.py` now come from `dlnet/zoo/ops_vec.py` (a single copy).
+- The old families (`library.py`, `array_lib.py`, `hsi_lib.py`, `blocks.py`) still run in parallel with the zoo.
 
-### Sửa
-- Khối MobileNetV3 phát hiện sai khi đối chiếu với torchvision (SE phải đặt trên kênh đã mở rộng): đã sửa trước khi phát hành.
+### Fixed
+- The MobileNetV3 block was found wrong when compared with torchvision (SE must be placed on the expanded channels): fixed before release.
 
-### Hạn chế đã biết
-- **Chưa có bằng chứng zoo tìm được kiến trúc tổng quát hóa tốt hơn họ cũ.** Đo 12 cặp (6 bộ dữ liệu nhỏ hoặc tổng hợp, 2 seed, 100 s): validation top-1 của zoo cao hơn 8/12, nhưng test chỉ cao hơn 4/12 và kém 7/12; phần lớn lợi thế validation là thiên lệch lựa chọn. Người thắng của zoo thường đến từ đột biến hoặc ngẫu nhiên (10/12), tức tìm kiếm có tạo cấu trúc mới được chọn. Chi tiết ở `agent.md` §13.6.
-- Mọi ứng viên zoo đi qua cùng ngân sách thời gian, nên thêm nhiều ứng viên làm các rung đầu ngắn hơn cho từng ứng viên.
-- Mamba là bản quét tuần tự (độ dài tối đa 256), chưa so với `mamba_ssm`. Các khối từ paper chưa đối chiếu mã tác giả. Chưa có kiểu `graph`/`ids`, trọng số pretrained, autoencoder/GAN (cần vòng huấn luyện khác).
-- Cost model vẫn chỉ đếm tham số (chưa có FLOPs/VRAM).
+### Known limitations
+- **There is no evidence yet that the zoo finds architectures that generalize better than the old families.** Measured on 12 pairs (6 small or synthetic datasets, 2 seeds, 100 s): the zoo's validation top-1 is higher in 8/12, but test is higher in only 4/12 and worse in 7/12; most of the validation advantage is selection bias. The zoo's winners often come from mutation or randomness (10/12), meaning the search does create newly structured candidates that get chosen. Details in `agent.md` §13.6.
+- Every zoo candidate goes through the same time budget, so adding more candidates makes the early rungs shorter for each candidate.
+- Mamba is a sequentially scanned version (maximum length 256), not yet compared with `mamba_ssm`. Blocks from papers are not yet compared with the authors' code. No `graph`/`ids` types, pretrained weights, autoencoder/GAN yet (they need a different training loop).
+- The cost model still only counts parameters (no FLOPs/VRAM yet).
 
 ## [0.9.0] - 2026-11-10
 
-Mốc M10 (xem `agent.md` §8, §13.5, §14.4): thư viện khối từ bốn repo GitHub, plugin phân loại và phân đoạn ảnh.
+Milestone M10 (see `agent.md` §8, §13.5, §14.4): a block library from four GitHub repos, image classification and segmentation plugins.
 
-### Thêm
-- `dlnet/blocks.py`: thư viện khối dùng chung (torch only): backbone (`lenet`, `allconv`, `vgg`, `resnet`, `densenet`, `mobilenetv2`), attention (`se`, `self_attention_2d`), decoder (`fcn`, `unet`, `deconv`), `MixtureOfExperts` (soft, top-k, product), `LatentFactor`, `SecondOrderInteraction`, `pairwise_log_loss`, `NeuralTree`/`SumTrunk`/`MeanPooling`. Mỗi khối ghi nguồn; liệt kê bằng `python -m dlnet blocks`. Được copy vào gói xuất ra (`blocks.py`).
-- `THIRD_PARTY.md`: repo, commit, giấy phép và phần đã dùng/chưa dùng của rasbt/deeplearning-models (MIT), prescient-design/cortex (Apache-2.0), ylongqi/openrec (Apache-2.0), yamsgithub/modular_deep_learning (không có giấy phép, nên chỉ cài lại phương pháp, không sao chép mã).
-- Plugin `image_segmentation` (`.npz` với `X` và mask `y`): họ `fcn`, `unet`, `deconvnet` với encoder `vgg`/`resnet`/`densenet`/`mobilenetv2` và tùy chọn attention; chia theo ảnh; metric mIoU; baseline pixel 5×5.
-- Plugin `image_classification` (đổi tên từ `image`, tên cũ vẫn dùng được) có thêm các họ `lenet`, `allconv`, `vgg`, `densenet`, `mobilenetv2`.
-- Dữ liệu bảng có thêm họ `moe_mlp` (mixture of experts) và `fm_mlp` (tương tác bậc hai kiểu factorisation machine). `design` sinh ứng viên từ 8 họ.
+### Added
+- `dlnet/blocks.py`: a shared block library (torch only): backbones (`lenet`, `allconv`, `vgg`, `resnet`, `densenet`, `mobilenetv2`), attention (`se`, `self_attention_2d`), decoders (`fcn`, `unet`, `deconv`), `MixtureOfExperts` (soft, top-k, product), `LatentFactor`, `SecondOrderInteraction`, `pairwise_log_loss`, `NeuralTree`/`SumTrunk`/`MeanPooling`. Each block records its source; list with `python -m dlnet blocks`. It is copied into the exported package (`blocks.py`).
+- `THIRD_PARTY.md`: the repo, commit, license, and the used/unused parts of rasbt/deeplearning-models (MIT), prescient-design/cortex (Apache-2.0), ylongqi/openrec (Apache-2.0), yamsgithub/modular_deep_learning (no license, so only the method is reimplemented, with no code copied).
+- Plugin `image_segmentation` (a `.npz` with `X` and mask `y`): families `fcn`, `unet`, `deconvnet` with encoders `vgg`/`resnet`/`densenet`/`mobilenetv2` and an optional attention; split by image; metric mIoU; a 5×5 pixel baseline.
+- Plugin `image_classification` (renamed from `image`, the old name still works) also has the families `lenet`, `allconv`, `vgg`, `densenet`, `mobilenetv2`.
+- Tabular data also has the families `moe_mlp` (mixture of experts) and `fm_mlp` (second-order interactions like a factorisation machine). `design` generates candidates from 8 families.
 
-### Đổi
-- Router không còn trả điểm 0,3 cho plugin ảnh/chuỗi khi hình dạng không khớp; nhập nhằng thì dùng `--plugin`.
+### Changed
+- The router no longer returns a score of 0.3 for the image/sequence plugin when the shape does not match; if ambiguous, use `--plugin`.
 
-### Hạn chế đã biết
-- Không khối nào là bản tái hiện đã kiểm chứng của mô hình gốc; không có trọng số pretrained.
-- Đo: digits (dữ liệu thật nhỏ) top-1 thắng baseline; phân đoạn chỉ đo trên dữ liệu tổng hợp rất dễ và **không** thắng baseline pixel 5×5 có ý nghĩa. Chưa có augmentation, Dice/focal loss, ảnh lớn.
-- `NeuralTree`, `SumTrunk`, `MeanPooling`, `LatentFactor`, `pairwise_log_loss` có test nhưng chưa có plugin nào dùng (chưa có bài toán nhiều đầu vào hoặc gợi ý).
+### Known limitations
+- No block is a verified reproduction of the original model; there are no pretrained weights.
+- Measured: on digits (small real data) top-1 beats the baseline; segmentation was only measured on very easy synthetic data and does **not** beat the 5×5 pixel baseline significantly. No augmentation, Dice/focal loss, or large images yet.
+- `NeuralTree`, `SumTrunk`, `MeanPooling`, `LatentFactor`, `pairwise_log_loss` have tests but no plugin uses them yet (there is no multi-input or recommendation problem yet).
 
 ## [0.8.0] - 2026-11-10
 
-Mốc M9 (xem `agent.md` §8, §14.3): plugin ảnh, chuỗi thời gian và recommender meta-learning.
+Milestone M9 (see `agent.md` §8, §14.3): image and time series plugins and a meta-learning recommender.
 
-### Thêm
-- Plugin `image`: `dlnet design --data images.npz` với `X` dạng (N, H, W) hoặc (N, H, W, C) và `y`. Họ mô hình: `cnn`, `resnet`, `vit`.
-- Plugin `timeseries`: `dlnet design --data series.npz` với `X` dạng (N, T) hoặc (N, T, C) và `y`. Họ mô hình: `tcn`, `gru`, `ts_transformer`.
-- Cả hai hỗ trợ phân loại và hồi quy (`--task`), tên mảng khác (`--x-key`, `--y-key`), xuất gói `top<i>_*/` chạy độc lập như các plugin khác. Router tự nhận loại dữ liệu theo số chiều của `X`.
-- `--meta-store file.jsonl`: recommender meta-learning. Mỗi lần chạy được ghi vào kho; các lần chạy trước trên dataset tương tự bỏ phiếu thứ tự họ mô hình (ghi trong `leaderboard.json`, khóa `meta_recommendation`). Chỉ sắp thứ tự, không loại họ nào.
-- `scripts/bench_meta.py`: đo recommender bằng leave-one-dataset-out trên 12 dataset bảng.
-- Skill mới: `deep-unfolding`, `meta-recommender`.
+### Added
+- Plugin `image`: `dlnet design --data images.npz` with `X` shaped (N, H, W) or (N, H, W, C) and `y`. Model families: `cnn`, `resnet`, `vit`.
+- Plugin `timeseries`: `dlnet design --data series.npz` with `X` shaped (N, T) or (N, T, C) and `y`. Model families: `tcn`, `gru`, `ts_transformer`.
+- Both support classification and regression (`--task`), other array names (`--x-key`, `--y-key`), and export a standalone `top<i>_*/` package like the other plugins. The router recognizes the data type by the number of dimensions of `X`.
+- `--meta-store file.jsonl`: a meta-learning recommender. Each run is written to the store; earlier runs on similar datasets vote on the order of model families (recorded in `leaderboard.json`, key `meta_recommendation`). It only orders, and drops no family.
+- `scripts/bench_meta.py`: measures the recommender by leave-one-dataset-out on 12 tabular datasets.
+- New skills: `deep-unfolding`, `meta-recommender`.
 
-### Hạn chế đã biết
-- Recommender **chưa đạt** tiêu chí của M9: họ tốt nhất nằm trong top-3 gợi ý ở 7/12 dataset (58%; ngẫu nhiên 51%; mục tiêu ≥80%). Kho 12 dataset quá nhỏ và nhãn lấy từ 4 epoch đầu nên nhiễu.
-- Plugin ảnh và chuỗi thời gian mới chạy trên dữ liệu tổng hợp nhỏ; chưa có số liệu trên dữ liệu thật. Các họ mô hình viết từ trí nhớ, chưa đối chiếu mã tác giả. Chưa có Mamba/SSM và ConvNeXt cho ảnh. Không có augmentation.
-- Mảng `(N, S, S)` được hiểu là ảnh xám vuông; chuỗi thời gian có T = C cần `--plugin timeseries`.
+### Known limitations
+- The recommender **does not yet meet** M9's criterion: the best family is in the top-3 suggestions on 7/12 datasets (58%; random 51%; target ≥80%). A store of 12 datasets is too small and the labels come from the first 4 epochs so they are noisy.
+- The image and time series plugins have only run on small synthetic data; there are no numbers on real data. The model families were written from memory, not compared with the authors' code. No Mamba/SSM and ConvNeXt for images yet. No augmentation.
+- An `(N, S, S)` array is interpreted as square grayscale images; a time series with T = C needs `--plugin timeseries`.
 
 ## [0.7.0] - 2026-11-10
 
-Mốc M8 (xem `agent.md` §5, §8): deep unfolding cho bài toán nghịch có mô hình thuận.
+Milestone M8 (see `agent.md` §5, §8): deep unfolding for inverse problems with a forward model.
 
-### Thêm
-- Lệnh mới `dlnet unfold --data problem.npz [--layers 4,8,16] [--epochs 100] [--seeds 3] [--shared]`: với bài toán `y = A x + nhiễu` (file `.npz` chứa `A`, `Y`, `X`), huấn luyện mạng unfolding LISTA cho từng độ sâu K, so với ISTA và FISTA chạy đúng K vòng (λ tune trên validation), ghi `leaderboard.md` / `leaderboard.json` và gói `top<i>_lista_K<k>/` (`model.py`, `weights.pt`, `train.py`, `config.yaml`, test).
-- `dlnet/unfold.py`: `ista`, `fista`, `LISTA` (dạng weight-coupled của Chen et al. 2018), `nmse_db`, `tune_lambda`. Mạng chưa huấn luyện bằng đúng K vòng ISTA.
-- `scripts/bench_unfold.py`: sinh bài toán khôi phục thưa tổng hợp và chạy phép so sánh.
+### Added
+- The new command `dlnet unfold --data problem.npz [--layers 4,8,16] [--epochs 100] [--seeds 3] [--shared]`: for a problem `y = A x + noise` (a `.npz` file holding `A`, `Y`, `X`), trains an unfolding LISTA network for each depth K, compares it with ISTA and FISTA run for exactly K iterations (λ tuned on validation), and writes `leaderboard.md` / `leaderboard.json` and a package `top<i>_lista_K<k>/` (`model.py`, `weights.pt`, `train.py`, `config.yaml`, tests).
+- `dlnet/unfold.py`: `ista`, `fista`, `LISTA` (the weight-coupled form of Chen et al. 2018), `nmse_db`, `tune_lambda`. An untrained network is exactly K ISTA iterations.
+- `scripts/bench_unfold.py`: generates a synthetic sparse recovery problem and runs the comparison.
 
-### Hạn chế đã biết
-- Đo trên một bài toán tổng hợp (m=64, n=128, SNR 30 dB): LISTA hơn solver cổ điển tốt nhất 3,3–6,3 dB ở cùng K = 4, 8, 16; lợi thế giảm khi K tăng. Chưa đo trên dữ liệu thật và chưa so với solver chạy đến hội tụ.
-- Chỉ hỗ trợ `A` là ma trận tường minh và nghiệm thưa. Chưa có ADMM/AMP, support selection, lịch huấn luyện theo tầng của paper.
+### Known limitations
+- Measured on one synthetic problem (m=64, n=128, SNR 30 dB): LISTA beats the best classical solver by 3.3–6.3 dB at the same K = 4, 8, 16; the advantage shrinks as K grows. Not yet measured on real data and not yet compared with a solver run to convergence.
+- Only an explicit matrix `A` and a sparse solution are supported. No ADMM/AMP, support selection, or the paper's layer-wise training schedule yet.
 
 ## [0.6.0] - 2026-11-10
 
-Mốc M7 (xem `agent.md` §4, §8): module tensor và phép đo nén.
+Milestone M7 (see `agent.md` §4, §8): tensor modules and compression measurements.
 
-### Thêm
-- Họ mô hình `tr_resmlp` cho dữ liệu bảng: ResMLP có lớp ẩn dạng Tensor-Ring (`TRLinear`). `design` nay sinh ứng viên từ 6 họ.
-- `dlnet/tensor_lora.py`: `TensorLoRALinear` (lớp tuyến tính đóng băng cộng delta huấn luyện được, format `lora`, `tt`, `tr`, `kronecker`), `apply_tensor_lora` / `merge_tensor_lora` cho cả mô hình, `tt_svd` để phân rã trọng số có sẵn. Delta bằng 0 lúc khởi tạo.
-- `dlnet/tensor.py`: HOSVD cắt cụt (`hosvd`, `tucker_to_tensor`), `multilinear_rank`, cận sai số và `compress_report` cho tensor dữ liệu.
-- `scripts/bench_tensor.py`: đo nén tham số, Tensor-LoRA và HOSVD trên dữ liệu digits của scikit-learn.
+### Added
+- The model family `tr_resmlp` for tabular data: a ResMLP whose hidden layers are Tensor-Ring (`TRLinear`). `design` now generates candidates from 6 families.
+- `dlnet/tensor_lora.py`: `TensorLoRALinear` (a frozen linear layer plus a trainable delta, formats `lora`, `tt`, `tr`, `kronecker`), `apply_tensor_lora` / `merge_tensor_lora` for whole models, `tt_svd` to decompose existing weights. The delta is 0 at initialization.
+- `dlnet/tensor.py`: truncated HOSVD (`hosvd`, `tucker_to_tensor`), `multilinear_rank`, error bounds and `compress_report` for data tensors.
+- `scripts/bench_tensor.py`: measures parameter compression, Tensor-LoRA and HOSVD on scikit-learn's digits data.
 
-### Hạn chế đã biết
-- Đo trên digits (3 seed): lớp TT/TR giảm 81–89% tham số, accuracy thay đổi trong mức nhiễu seed (≤0,4 điểm). Low-rank thường cho kết quả tương đương, chưa có bằng chứng TT/TR hơn.
-- Tensor-LoRA là module thư viện, chưa được `dlnet design` dùng (chưa có backbone pretrained). Trong phép đo nhỏ, adapter kém fine-tune toàn bộ 9–30 điểm và pretrain không hơn huấn luyện từ đầu.
-- HOSVD chưa dùng làm tiền xử lý HSI (nhân tử không gian cần cả pixel test).
+### Known limitations
+- Measured on digits (3 seeds): the TT/TR layers cut 81–89% of the parameters, with accuracy changing within the seed noise (≤0.4 points). Low-rank usually gives equivalent results; there is no evidence yet that TT/TR is better.
+- Tensor-LoRA is a library module, not yet used by `dlnet design` (there is no pretrained backbone yet). In a small measurement, the adapter is 9–30 points worse than full fine-tuning, and pretraining is no better than training from scratch.
+- HOSVD is not yet used as HSI preprocessing (the spatial factors need all pixels including test).
 
 ## [0.5.0] - 2026-11-10
 
-Mốc M6 (xem `agent.md` §8, §16.4): ước lượng intrinsic dimension có đo độ ổn định.
+Milestone M6 (see `agent.md` §8, §16.4): intrinsic dimension estimation with stability measurement.
 
-### Thêm
-- `profile.json` có khối `intrinsic_dim_estimators`: hai bộ ước lượng (TwoNN và MLE của Levina–Bickel) chạy trên 5 mẫu con, kèm mean ± std, mức lệch giữa hai bộ và cờ `stable`. Có cho cả plugin tabular và HSI.
-- `profile.json` có `capacity_hint` (độ rộng tối thiểu gợi ý, số mũ scaling ≈ 4/d). Chỉ là thông tin, không loại ứng viên.
-- Plugin HSI ghi `multilinear_rank_levels`: rank Tucker ở mức năng lượng 0,90 / 0,95 / 0,99.
-- `scripts/bench_estimators.py`: đo các bộ ước lượng trên 5 bộ dữ liệu biết trước số chiều và 5 bộ dữ liệu thật của scikit-learn.
+### Added
+- `profile.json` has an `intrinsic_dim_estimators` block: two estimators (TwoNN and Levina–Bickel's MLE) run on 5 subsamples, with mean ± std, the gap between the two estimators and a `stable` flag. Available for both the tabular and HSI plugins.
+- `profile.json` has a `capacity_hint` (a suggested minimum width, scaling exponent ≈ 4/d). Information only; it drops no candidates.
+- The HSI plugin records `multilinear_rank_levels`: the Tucker rank at energy levels 0.90 / 0.95 / 0.99.
+- `scripts/bench_estimators.py`: measures the estimators on 5 datasets with known dimension and 5 real scikit-learn datasets.
 
-### Hạn chế đã biết
-- Ước lượng ổn định qua mẫu con nhưng thiên thấp khi số chiều lớn (d=20 ra 13–16 với 1000 điểm). Trên dữ liệu thật hai bộ lệch nhau 21–34%.
-- Hai bộ ước lượng viết từ trí nhớ, chưa đối chiếu paper gốc. `capacity_hint` chưa được kiểm chứng là dự đoán đúng độ rộng tốt nhất.
+### Known limitations
+- The estimates are stable across subsamples but biased low at high dimension (d=20 gives 13–16 with 1000 points). On real data the two estimators differ by 21–34%.
+- The two estimators were written from memory, not compared with the original papers. `capacity_hint` has not been verified to predict the best width correctly.
 
 ## [0.4.0] - 2026-11-10
 
-Mốc M5 (xem `agent.md` §8, §16.3): zero-cost proxy có đo tương quan, cache để chạy tiếp, phép đo tiết kiệm thời gian.
+Milestone M5 (see `agent.md` §8, §16.3): zero-cost proxies with measured correlation, a cache for resuming, a time-saving measurement.
 
-### Thêm
-- `dlnet/proxies.py`: zero-cost proxy NASWOT (theo mã chính thức), SynFlow, grad_norm và baseline đếm tham số, có test với đáp án giải tích. Mỗi lần chạy `design` đo tương quan hạng Spearman của từng proxy với điểm validation thật sau rung 1 và ghi vào `leaderboard.json` (`zero_cost_proxies`) và `leaderboard.md`. Proxy **không** được dùng để loại ứng viên. Tắt bằng `--no-proxies`.
-- Cache để chạy tiếp: các lần huấn luyện đã xong ở giai đoạn nhiều seed và bước kiểm chứng hyperparameter được lưu trong `<out>/.dlnet_cache.json`; chạy lại đúng lệnh cũ thì dùng lại kết quả thay vì huấn luyện lại. Tắt bằng `--no-cache`.
-- `scripts/bench_search.py`: đo thời gian successive halving so với huấn luyện đầy đủ mọi ứng viên và tương quan của proxy với kết quả huấn luyện đầy đủ.
+### Added
+- `dlnet/proxies.py`: zero-cost proxies NASWOT (following the official code), SynFlow, grad_norm and a parameter-count baseline, with tests against analytic answers. Every `design` run measures the Spearman rank correlation of each proxy with the real validation score after rung 1 and records it in `leaderboard.json` (`zero_cost_proxies`) and `leaderboard.md`. The proxies are **not** used to drop candidates. Turn off with `--no-proxies`.
+- A cache for resuming: training runs finished in the multi-seed phase and the hyperparameter verification step are saved in `<out>/.dlnet_cache.json`; re-running the exact same command reuses the results instead of training again. Turn off with `--no-cache`.
+- `scripts/bench_search.py`: measures the time of successive halving versus fully training every candidate, and the correlation of the proxies with full-training results.
 
-### Đổi
-- `--out` trỏ vào thư mục lạ nay bị từ chối ngay khi bắt đầu, không phải sau khi đã dùng hết ngân sách.
+### Changed
+- `--out` pointing at an unfamiliar directory is now rejected right at the start, not after the budget has been used up.
 
-### Hạn chế đã biết
-- Đo trên dữ liệu tổng hợp (2 seed mỗi loại, 16 epoch): successive halving giảm 50–70% thời gian; chọn đúng top-1 của huấn luyện đầy đủ ở dữ liệu bảng (2/2) nhưng không ở HSI (0/2, điểm validation của top-1 thấp hơn 0,6–2,5 điểm, cùng cỡ với nhiễu của tập validation 160 mẫu). Chưa đo trên dữ liệu thật.
-- Không proxy nào hơn đếm tham số một cách ổn định (|Spearman| ≤ 0,6, SynFlow còn tương quan âm trên dữ liệu bảng), nên chưa dùng proxy để loại ứng viên. NASWOT không tính được cho mạng không có ReLU (mọi họ tabular).
-- Cache chưa bao gồm successive halving: chạy lại vẫn lặp lại giai đoạn này. Chưa có cost model FLOPs/VRAM.
+### Known limitations
+- Measured on synthetic data (2 seeds each, 16 epochs): successive halving cuts 50–70% of the time; it picks the right top-1 of full training on tabular data (2/2) but not on HSI (0/2, top-1's validation score is 0.6–2.5 points lower, the same order as the noise of a 160-sample validation set). Not yet measured on real data.
+- No proxy is consistently better than parameter counting (|Spearman| ≤ 0.6, SynFlow even correlates negatively on tabular data), so proxies are not yet used to drop candidates. NASWOT cannot be computed for networks without ReLU (every tabular family).
+- The cache does not yet include successive halving: re-running still repeats this phase. No FLOPs/VRAM cost model yet.
 
 ## [0.3.0] - 2026-11-10
 
-Mốc M4 (xem `agent.md` §8, §13): thư viện mở rộng và tự ghép mô hình theo grammar có kiểu.
+Milestone M4 (see `agent.md` §8, §13): an expanded library and automatic model composition by a typed grammar.
 
-### Thêm
-- HSI: registry khối có kiểu (`hsi_lib.BLOCKS`, `@register`): mã hóa phổ (`cnn1d`, `transformer`), không gian (`conv`, `res`, `dwsep`, `convnext`, `tucker`), chung (`conv3d`, `ssrn`), hợp nhất (`concat`, `gated`). Mỗi khối tự suy ra số đặc trưng đầu ra mà không cần tạo mô hình.
-- Grammar `Model := (Spectral ∥ Spatial | Spectral | Spatial | Joint) → Fusion → Head`: `plan_composed` loại cấu hình ghép sai trước khi tạo mô hình; họ `composed` lấy mẫu từ grammar.
-- Năm họ preset mới là cấu hình của registry: `resnet2d`, `dwsep2d`, `convnext2d`, `spec_transformer`, `ssrn`. Tổng cộng HSI có 11 họ.
+### Added
+- HSI: a typed block registry (`hsi_lib.BLOCKS`, `@register`): spectral encoding (`cnn1d`, `transformer`), spatial (`conv`, `res`, `dwsep`, `convnext`, `tucker`), joint (`conv3d`, `ssrn`), fusion (`concat`, `gated`). Each block infers its output feature count by itself without creating a model.
+- Grammar `Model := (Spectral ∥ Spatial | Spectral | Spatial | Joint) → Fusion → Head`: `plan_composed` drops wrongly composed configurations before the model is created; the `composed` family samples from the grammar.
+- Five new preset families that are registry configurations: `resnet2d`, `dwsep2d`, `convnext2d`, `spec_transformer`, `ssrn`. In total HSI has 11 families.
 
-### Đổi
-- Tìm kiếm duyệt ứng viên xen kẽ theo họ (round-robin). Trước đây hết ngân sách giữa rung đầu thì các họ đứng sau không bao giờ được huấn luyện.
+### Changed
+- Search walks candidates interleaved by family (round-robin). Previously, when the budget ran out in the middle of the first rung, the families at the back were never trained.
 
-### Hạn chế đã biết
-- Các khối `res`, `convnext`, `ssrn`, `transformer` viết lại từ trí nhớ, chưa đối chiếu mã của tác giả và chưa tái hiện số liệu trong paper; không phải bản tái hiện chính thức.
-- Chưa có khối Mamba/SSM, ViT/Swin, cross-attention. Registry mới chỉ có ở plugin HSI.
+### Known limitations
+- The blocks `res`, `convnext`, `ssrn`, `transformer` were rewritten from memory, not compared with the authors' code and have not reproduced the numbers in the papers; they are not official reproductions.
+- No Mamba/SSM, ViT/Swin, cross-attention blocks yet. The new registry exists only in the HSI plugin.
 
 ## [0.2.0] - 2026-11-10
 
-Mốc M2 và M3 (xem `agent.md` §8): xếp hạng ổn định trên nhiều lần chia dữ liệu, mỗi con số có ± std.
+Milestones M2 and M3 (see `agent.md` §8): stable ranking across several data splits, every number with ± std.
 
-### Thêm
-- Xếp hạng trên nhiều lần chia dữ liệu: `--cv-splits K` huấn luyện các finalist trên K lần chia khác nhau (seed chia = `--seed` + i, tiền xử lý fit lại trên train của từng lần chia). HSI chia theo khối mặc định K = 3; còn lại mặc định 1. Độ lệch chuẩn và nhóm "chưa phân biệt được" nay gồm cả nhiễu do cách chia. Baseline tham chiếu được lấy trung bình trên cùng các lần chia.
-- Leaderboard và `report.md` ghi số lần chạy, số lần chia và ± std của điểm test.
-- Hyperparameter đi kèm mỗi baseline: `dlnet/hparams.py` ước lượng lr (LR range test, Smith), batch size (gradient noise scale, McCandlish) và weight decay (normalized, AdamW), kiểm chứng bằng huấn luyện lại và chỉ chấp nhận khi tốt hơn rõ rệt. Khối `hyperparameters` có trong `config.yaml`, `leaderboard.json`, `report.md`; `leaderboard.md` thêm cột lr, wd, batch. 20% cuối `--budget` dành cho bước này.
-- `ref/optimazeDL/`: 22 paper về ước lượng chất lượng mạng và hyperparameter (SNIP, GraSP, ZiCo, Zen-NAS, TE-NAS, GradSign, WeightWatcher, Hyperband, BOHB, ASHA, Optuna, PBT, ...) cùng mã chính thức đã ghim commit; quy tắc `agent.md` §16 và skill `implement-standard-algorithm`: phải tham khảo và implement theo thuật toán chuẩn.
-- Môi trường Python tái lập: `scripts/setup_env.sh` (Linux/macOS) và `scripts/setup_env.ps1` (Windows) tạo `.venv`, cài torch CPU (tự lùi về PyPI nếu chỉ mục bị chặn) cùng DLNet và công cụ dev, rồi tự kiểm tra; `.python-version` (3.12) và `requirements.txt`/`requirements-dev.txt` ghim phiên bản đã kiểm tra, để pull về chỉ cần `python -m venv .venv`, activate, `pip install -r requirements.txt`. Không commit venv vì vượt giới hạn 100 MB/file của GitHub và không mang đi máy khác được.
-- Lệnh `dlnet selfcheck` (chứng minh cài đặt chạy đúng, ~20 giây) và `dlnet --version`.
-- CI: job `env-setup` chạy quy trình cài đặt như người dùng (script, kích hoạt `.venv`, `dlnet selfcheck`) trên Ubuntu, macOS và Windows.
-- Test chặn commit nhầm venv hoặc file lớn hơn 50 MB.
+### Added
+- Ranking across several data splits: `--cv-splits K` trains the finalists on K different splits (split seed = `--seed` + i, preprocessing refit on the train part of each split). HSI splits by block with a default of K = 3; the others default to 1. The standard deviation and the "not yet distinguishable" group now include the noise from how the data is split. The reference baselines are averaged over the same splits.
+- The leaderboard and `report.md` record the number of runs, the number of splits and the ± std of the test score.
+- Hyperparameters accompany each baseline: `dlnet/hparams.py` estimates lr (LR range test, Smith), batch size (gradient noise scale, McCandlish) and weight decay (normalized, AdamW), verified by retraining and accepted only when clearly better. The `hyperparameters` block is in `config.yaml`, `leaderboard.json`, `report.md`; `leaderboard.md` adds lr, wd, batch columns. The last 20% of `--budget` is reserved for this step.
+- `ref/optimazeDL/`: 22 papers on estimating network quality and hyperparameters (SNIP, GraSP, ZiCo, Zen-NAS, TE-NAS, GradSign, WeightWatcher, Hyperband, BOHB, ASHA, Optuna, PBT, ...) with official code pinned to a commit; the rule in `agent.md` §16 and the skill `implement-standard-algorithm`: you must consult and implement following the standard algorithm.
+- A reproducible Python environment: `scripts/setup_env.sh` (Linux/macOS) and `scripts/setup_env.ps1` (Windows) create `.venv`, install torch CPU (falling back to PyPI if the index is blocked) together with DLNet and dev tools, then self-check; `.python-version` (3.12) and `requirements.txt`/`requirements-dev.txt` pin the verified versions, so that after a pull all that is needed is `python -m venv .venv`, activate, `pip install -r requirements.txt`. The venv is not committed because it exceeds GitHub's 100 MB/file limit and cannot be carried to another machine.
+- The command `dlnet selfcheck` (proves the installation works, ~20 seconds) and `dlnet --version`.
+- CI: the `env-setup` job runs the installation procedure like a user (script, activating `.venv`, `dlnet selfcheck`) on Ubuntu, macOS and Windows.
+- A test blocks committing a venv or files larger than 50 MB by mistake.
 
-### Sửa
-- Seed nay quyết định cả khởi tạo trọng số (trước đây mô hình được tạo trước `torch.manual_seed` nên cùng seed vẫn cho trọng số khác nhau giữa các lần chạy).
+### Fixed
+- The seed now also determines weight initialization (previously the model was created before `torch.manual_seed`, so the same seed still gave different weights between runs).
 
-### Hạn chế đã biết
-- Chia theo khối vẫn bỏ nhiều pixel ở mép khối và có thể thiếu lớp trong train hoặc test; nhiều lần chia chỉ làm lộ nhiễu này trong ± std, không làm nó mất đi.
-- Gói xuất ra huấn luyện trên lần chia đầu tiên (`split_seed`); các lần chia khác chỉ dùng để xếp hạng.
-- Ước lượng hyperparameter chưa cho thấy lợi ích trên dữ liệu thật: trong lần chạy thử, mọi đề xuất đều thua giá trị đã tìm và bị loại.
+### Known limitations
+- Splitting by block still drops many pixels at block edges and can leave classes missing in train or test; multiple splits only expose this noise in the ± std, they do not make it disappear.
+- The exported package trains on the first split (`split_seed`); the other splits are only used for ranking.
+- Hyperparameter estimation has not shown a benefit on real data: in a trial run, every suggestion lost to the values already found and was dropped.
 
 ## [0.1.0] - 2026-11-10
 
-Bản đầu tiên: prototype chạy được từ dữ liệu đến Top-K baseline PyTorch cho dữ liệu bảng và ảnh siêu phổ (HSI).
+First version: a prototype running from data to Top-K PyTorch baselines for tabular data and hyperspectral images (HSI).
 
-### Thêm
-- Lệnh `python -m dlnet design --data <file> --budget 5m --topk 3 --out dlnet_out`: profile dữ liệu, sinh ứng viên, tìm kiếm (successive halving, nhiều seed), xếp hạng đa dạng và xuất Top-K gói baseline (`model.py`, `train.py`, `config.yaml`, `tests/`, `report.md`) cùng `leaderboard.md/json`.
-- Kiến trúc plugin theo loại dữ liệu (`DomainPlugin`) với router tự nhận dạng: plugin `tabular` (MLP, ResMLP, Tensor-Train ResMLP, low-rank MLP, FT-Transformer) và plugin `hsi` (CNN 1D/2D/3D, Tucker-2 CNN, HybridSN-style).
-- HSI: đọc `.mat/.npz/.npy`, chia `pixel` và `block` (chống rò rỉ patch), PCA stem fit trên train, ước lượng multilinear rank (HOSVD), baseline SVM/RF với đặc trưng phổ và phổ cộng không gian.
-- Ước lượng từ dữ liệu: intrinsic dimension (TwoNN), số mũ scaling α≈4/d, năng lượng PCA.
-- Quy tắc chấp nhận bảo thủ: top1 chỉ "thắng" khi vượt baseline trên validation (hơn nhiễu) và vượt mọi baseline trên test.
-- `agent.md` (kiến trúc, lộ trình, giao thức đánh giá, quy trình Git và CI/CD), `skills/` (9 quy trình đã đúc kết) và quy tắc chọn skill trước khi làm, `ref/` (39 paper).
-- CI/CD: `ci.yml` (lint, test py3.10–3.12, regression, e2e), `promote.yml` (CI xanh thì tự đưa `dev` lên `main`), `release.yml` (tag và GitHub Release theo version).
-- Bộ test: unit, regression (khóa các lỗi tìm được khi audit) và e2e (CLI thật rồi chạy gói đã xuất).
+### Added
+- The command `python -m dlnet design --data <file> --budget 5m --topk 3 --out dlnet_out`: profile the data, generate candidates, search (successive halving, multiple seeds), diverse ranking and export of Top-K baseline packages (`model.py`, `train.py`, `config.yaml`, `tests/`, `report.md`) together with `leaderboard.md/json`.
+- A plugin architecture by data type (`DomainPlugin`) with an auto-recognizing router: the `tabular` plugin (MLP, ResMLP, Tensor-Train ResMLP, low-rank MLP, FT-Transformer) and the `hsi` plugin (CNN 1D/2D/3D, Tucker-2 CNN, HybridSN-style).
+- HSI: reads `.mat/.npz/.npy`, `pixel` and `block` splits (preventing patch leakage), a PCA stem fit on train, multilinear rank estimation (HOSVD), SVM/RF baselines with spectral and spectral-plus-spatial features.
+- Estimates from data: intrinsic dimension (TwoNN), scaling exponent α≈4/d, PCA energy.
+- A conservative acceptance rule: top1 only "wins" when it beats the baseline on validation (by more than noise) and beats every baseline on test.
+- `agent.md` (architecture, roadmap, evaluation protocol, Git and CI/CD workflow), `skills/` (9 distilled procedures) and the rule to pick a skill before working, `ref/` (39 papers).
+- CI/CD: `ci.yml` (lint, test py3.10–3.12, regression, e2e), `promote.yml` (when CI is green, automatically promotes `dev` to `main`), `release.yml` (tag and GitHub Release by version).
+- A test suite: unit, regression (locking the bugs found during the audit) and e2e (the real CLI, then running the exported package).
 
-### Sửa
-- Hết ngân sách thời gian trước rung đầu không còn làm sập tìm kiếm; ứng viên bị bỏ lại khi hết giờ không còn bị xếp hạng cùng ứng viên train nhiều epoch hơn.
-- `--out` không còn xóa cả thư mục: chỉ thay thế output cũ của DLNet, từ chối thư mục lạ.
-- Điền giá trị thiếu dùng median của tập train (trước đây dùng toàn bộ dữ liệu, rò rỉ test); dòng thiếu nhãn bị loại.
-- Dữ liệu quá nhỏ, split rỗng hoặc không có ứng viên nào cho thông báo lỗi rõ ràng thay vì lỗi khó hiểu; lớp có từ 3 mẫu luôn có mặt trong mọi split.
+### Fixed
+- Running out of the time budget before the first rung no longer crashes the search; a candidate left behind when time ran out is no longer ranked alongside candidates trained for more epochs.
+- `--out` no longer deletes the whole directory: it only replaces DLNet's old output and rejects unfamiliar directories.
+- Missing-value filling uses the median of the train set (previously it used all the data, leaking test); rows missing a label are dropped.
+- Data that is too small, an empty split or no candidates at all give a clear error message instead of a confusing error; a class with 3 or more samples is always present in every split.
 
-### Hạn chế đã biết
-- Xếp hạng khi chia theo khối còn nhiễu (validation chỉ vài khối); chưa có cross-validation theo khối.
-- Ngân sách thời gian chỉ được kiểm tra giữa các ứng viên nên có thể bị vượt.
-- Chưa có zero-cost proxy, cost model FLOPs/VRAM, Tensor-LoRA, deep unfolding; chưa có plugin image và timeseries.
-- Kết quả trên Indian Pines và Pavia University là một lần chạy ngắn trên CPU: với chia theo khối, mạng sâu chưa vượt rõ baseline cổ điển.
+### Known limitations
+- Ranking when splitting by block is still noisy (validation has only a few blocks); there is no block-wise cross-validation yet.
+- The time budget is only checked between candidates, so it can be exceeded.
+- No zero-cost proxy, FLOPs/VRAM cost model, Tensor-LoRA, deep unfolding yet; no image and timeseries plugins yet.
+- The results on Indian Pines and Pavia University are one short run on CPU: with splitting by block, the deep networks do not yet clearly beat the classical baselines.
 
 [Unreleased]: https://github.com/Duy-Huan/DLNet/compare/v2.2.0...HEAD
 [2.2.0]: https://github.com/Duy-Huan/DLNet/releases/tag/v2.2.0

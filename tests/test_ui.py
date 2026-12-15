@@ -1,6 +1,6 @@
-"""v1.7 web UI (`dlnet ui`): the two languages are in sync (100%), every text of the page comes from
-them, and the local server refuses what it must (other hosts, other origins, no token, paths
-outside the workspace)."""
+"""Web UI (`dlnet ui`): the UI is English only, every text of the page comes from i18n/en.json, and
+the local server refuses what it must (other hosts, other origins, no token, paths outside the
+workspace)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import pytest
 from dlnet import ui_server
 
 UI = Path(__file__).resolve().parent.parent / "dlnet" / "ui"
-# keys built at run time in app.js: "<prefix>" + value; every key with the prefix counts as used
+# keys built at run time in ui/js/**: "<prefix>" + value; every key with the prefix counts as used
 DYNAMIC = (
     "kind.",
     "status.",
@@ -32,36 +32,29 @@ DYNAMIC = (
     "models.sort.",
     "plan.status.",
     "plan.warn.",
+    "new.err.",
+    "new.target_why.",
+    "new.task.",
 )
 
 
+def _js() -> str:
+    """Every module of the dashboard (ui/js/**), concatenated: a key used in any of them counts."""
+    return "\n".join(f.read_text(encoding="utf-8") for f in sorted((UI / "js").rglob("*.js")))
+
+
 def _dicts():
-    return {
-        lang: json.loads((UI / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
-        for lang in ("en", "vi")
-    }
+    return {"en": json.loads((UI / "i18n" / "en.json").read_text(encoding="utf-8"))}
 
 
-def test_languages_have_exactly_the_same_keys():
-    d = _dicts()
-    assert set(d["en"]) == set(d["vi"]), {
-        "only_en": sorted(set(d["en"]) - set(d["vi"])),
-        "only_vi": sorted(set(d["vi"]) - set(d["en"])),
-    }
-
-
-def test_every_text_is_translated_and_keeps_its_placeholders():
-    d = _dicts()
-    for k in d["en"]:
-        for lang in ("en", "vi"):
-            assert isinstance(d[lang][k], str) and d[lang][k].strip(), f"{lang}.{k} is empty"
-        ph = {lang: sorted(re.findall(r"\{(\w+)\}", d[lang][k])) for lang in ("en", "vi")}
-        assert ph["en"] == ph["vi"], f"{k}: placeholders differ {ph}"
+def test_every_text_is_present_and_not_empty():
+    for k, v in _dicts()["en"].items():
+        assert isinstance(v, str) and v.strip(), f"en.{k} is empty"
 
 
 def test_every_key_used_exists_and_every_key_is_used():
     d = _dicts()["en"]
-    js = (UI / "app.js").read_text(encoding="utf-8")
+    js = _js()
     html = (UI / "index.html").read_text(encoding="utf-8")
     used = set(re.findall(r'\bt\("([a-z_.0-9]+)"', js)) | set(
         re.findall(r'data-i18n="([a-z_.0-9]+)"', html)
@@ -73,7 +66,7 @@ def test_every_key_used_exists_and_every_key_is_used():
     assert not unused, f"keys in the dictionaries but never used: {unused}"
     for prefix in DYNAMIC:
         assert f'"{prefix}"' in js or f"'{prefix}'" in js, (
-            f"dynamic prefix {prefix} not used in app.js"
+            f"dynamic prefix {prefix} not used in ui/js"
         )
 
 
@@ -88,10 +81,15 @@ def test_dynamic_keys_cover_every_value():
     assert {f"status.{s}" for s in (*FINAL, "queued", "running", "empty", "done")} <= set(d)
 
 
-def test_no_hard_coded_vietnamese_in_the_code():
-    js = (UI / "app.js").read_text(encoding="utf-8")
-    viet = re.findall(r"[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]", js, re.IGNORECASE)
-    assert not viet, "Vietnamese text belongs in i18n/vi.json"
+VIETNAMESE = re.compile(
+    "[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]", re.IGNORECASE
+)
+
+
+def test_the_ui_has_no_vietnamese():
+    for f in UI.rglob("*"):
+        if f.is_file() and f.suffix in {".js", ".html", ".css", ".json", ".svg"}:
+            assert not VIETNAMESE.search(f.read_text(encoding="utf-8")), f"Vietnamese in {f}"
 
 
 def test_both_themes_define_every_colour_token():
@@ -163,8 +161,11 @@ def test_other_hosts_and_origins_are_refused(ui):
 
 def test_static_files_and_no_escape(ui):
     _, port = ui
-    assert _req(port, "GET", "/static/app.js")[0] == 200
-    assert _req(port, "GET", "/static/i18n/vi.json")[0] == 200
+    for page in ("js/main.js", "js/core.js", "js/router.js", "js/pages/start.js"):
+        st, body = _req(port, "GET", "/static/" + page)
+        assert st == 200 and (b"export" in body or b"import" in body), page
+    assert _req(port, "GET", "/static/app.js")[0] == 404  # the single-file app is gone
+    assert _req(port, "GET", "/static/i18n/en.json")[0] == 200
     assert _req(port, "GET", "/static/../ui_server.py")[0] == 404
 
 
@@ -284,6 +285,90 @@ def test_text_contrast_is_at_least_4_5_in_both_themes():
             assert r >= 4.5, f"{name}: --{fg} on --{bg} is {r:.2f}:1"
 
 
+# ----------------------------------------------------------------------------- the five sections
+
+
+def _modules():
+    return {
+        f.relative_to(UI / "js").as_posix(): f.read_text(encoding="utf-8")
+        for f in (UI / "js").rglob("*.js")
+    }
+
+
+def test_modules_import_only_files_that_exist_and_names_they_export():
+    mods = _modules()
+    assert {"main.js", "core.js", "api.js", "components.js", "router.js"} <= set(mods)
+    exports = {
+        k: set(re.findall(r"^export (?:async )?(?:function|const|class) (\w+)", v, re.MULTILINE))
+        for k, v in mods.items()
+    }
+    for name, src in mods.items():
+        for names, target in re.findall(r'^import \{([^}]*)\} from "([^"]+)";', src, re.MULTILINE):
+            dest = ((UI / "js" / name).parent / target).resolve().relative_to((UI / "js").resolve())
+            assert dest.as_posix() in mods, f"{name} imports {target}, which does not exist"
+            wanted = {n.strip() for n in names.split(",") if n.strip()}
+            assert wanted <= exports[dest.as_posix()], (
+                f"{name}: {sorted(wanted - exports[dest.as_posix()])} not exported by {target}"
+            )
+
+
+def test_one_file_per_page_and_no_inline_app():
+    pages = {k for k in _modules() if k.startswith("pages/")}
+    assert {"pages/start.js", "pages/runs.js", "pages/run.js", "pages/models.js", "pages/model.js",
+            "pages/lab.js", "pages/jobs.js", "pages/files.js", "pages/connect.js",
+            "pages/system.js", "pages/new.js", "pages/workspace.js"} <= pages  # fmt: skip
+    assert not (UI / "app.js").exists()
+    html = (UI / "index.html").read_text(encoding="utf-8")
+    assert '<script type="module" src="/static/js/main.js">' in html
+
+
+def test_navigation_has_five_sections_and_old_hashes_redirect():
+    html = (UI / "index.html").read_text(encoding="utf-8")
+    assert re.findall(r'data-nav="(\w+)"', html) == ["start", "designs", "lab", "files", "connect"]
+    router = _modules()["router.js"]
+    for old, new in {"overview": "start", "runs": "designs", "run": "designs/run", "models": "designs/models",
+                     "model": "designs/model", "jobs": "lab/jobs", "commands": "lab/commands",
+                     "ai": "connect", "system": "connect/system", "new": "start/new",
+                     "workspace": "start/workspace"}.items():  # fmt: skip
+        assert f'{old}: "{new}"' in router or f'"{old}": "{new}"' in router, old
+    for key in ("start", "start/new", "designs", "designs/run", "designs/models", "designs/model", "lab",
+                "lab/jobs", "lab/commands", "files", "connect", "connect/system"):  # fmt: skip
+        assert f'"{key}": {{' in router, key
+    assert "notFound" in router and "notfound.title" in router  # an unknown route is a real page
+
+
+def test_accessibility_hooks_are_in_place():
+    html = (UI / "index.html").read_text(encoding="utf-8")
+    assert 'id="skip"' in html and 'tabindex="-1"' in html and 'aria-live="polite"' in html
+    assert 'id="banner"' in html and 'role="alert"' in html
+    comp = _modules()["components.js"]
+    for needle in ('role: "dialog"', '"aria-modal"', '"Escape"', '"Tab"', "opener.focus"):
+        assert needle in comp, f"modal: {needle}"
+    router = _modules()["router.js"]
+    assert "main.focus(" in router and "announce(" in router and "document.title" in router
+    core = _modules()["core.js"]
+    assert 'class: "glyph"' in core and "aria-hidden" in core  # a status is text + icon, not colour
+    assert (
+        'role: "log"' in _modules()["pages/jobs.js"] and "aria-live" in _modules()["pages/jobs.js"]
+    )
+    api = _modules()["api.js"]
+    assert (
+        "401" in api and "error.expired" in api and "error.offline" in api and "error.server" in api
+    )
+    css = (UI / "app.css").read_text(encoding="utf-8")
+    assert "max-width: 640px" in css and "attr(data-label)" in css and ".sr-only" in css
+
+
+def test_connect_page_shows_every_way_to_register_dlnet():
+    src = _modules()["pages/connect.js"]
+    for cmd in ("npx -y dlnet-mcp", "dlnet mcp --stdio", "podman run", "Authorization: Bearer"):
+        assert cmd in src, cmd
+    d = _dicts()["en"]
+    assert (
+        "published" in d["connect.not_published"]
+    )  # the npx line is labelled as maybe not published
+
+
 def test_plan_codes_have_translations():
     """Warnings and paper statuses of `dlnet plan` reach the page as codes the UI translates."""
     src = (Path(__file__).resolve().parent.parent / "dlnet" / "plan.py").read_text(encoding="utf-8")
@@ -296,9 +381,8 @@ def test_plan_codes_have_translations():
         "input",
         "fail",
     }
-    for lang in ("en", "vi"):
-        assert {f"plan.warn.{w}" for w in warns} <= set(d[lang])
-        assert {f"plan.status.{c}" for c in codes} <= set(d[lang])
+    assert {f"plan.warn.{w}" for w in warns} <= set(d["en"])
+    assert {f"plan.status.{c}" for c in codes} <= set(d["en"])
 
 
 def test_run_in_progress_shows_job_log_and_can_be_stopped(ui):
@@ -369,3 +453,134 @@ def test_ui_command_starts_and_stops(tmp_path, monkeypatch, capsys):
         assert cli.main(["ui", "--port", str(busy), "--no-browser"]) == 2
     assert "cannot listen" in capsys.readouterr().err
     assert ui_server.load_state()["recent"][0] == str((tmp_path / "w").resolve())
+
+
+def test_failed_run_row_carries_reason_and_times(ui):
+    import sys
+    import time
+
+    srv, port = ui
+    tok = {"X-DLNet-Token": srv.app.token}
+    out = srv.app.ws.root / "runs" / "broken"
+    out.mkdir(parents=True)
+    argv = [sys.executable, "-c", "print('start'); raise SystemExit('no usable target column')",
+            "design", "--data", "data/x.csv"]  # fmt: skip
+    job = srv.app.svc.jobs.submit("design", argv, out=out, title="design x")
+    for _ in range(100):
+        if srv.app.svc.jobs.get(job.id).status == "failed":
+            break
+        time.sleep(0.1)
+    _, r = _req(port, "GET", "/api/runs", headers=tok)
+    row = next(x for x in r["runs"] if x["name"] == "broken")
+    assert row["status"] == "failed" and "no usable target column" in row["reason"]
+    assert row["started"] and row["finished"]
+
+
+def test_journey_modules_are_wired():
+    mods = _modules()
+    assert "dlnet_explain" in mods["pages/run.js"] and "dlnet_compare" in mods["compare.js"]
+    assert "picker" in mods["pages/models.js"] and "picker" in mods["pages/run.js"]
+    assert "input,label" in mods["components.js"]  # a checkbox never triggers row navigation
+    assert "parseCommand" in mods["pages/new.js"] and "BUDGET_RE" in mods["pages/new.js"]
+
+
+# ----------------------------------------------------------------------------- polish
+
+
+def test_every_command_has_a_renderable_form_or_a_where_hint():
+    """The Commands page builds a form from cli_schema for each subcommand. A new CLI command (update,
+    quickstart, doctor, info, completion ...) must give the form what it needs, or the page breaks."""
+    from dlnet import cli_schema
+
+    d = _dicts()["en"]
+    kinds = {"bool", "int", "float", "list", "str"}
+    cmds = cli_schema.commands()
+    assert {"design", "plan"} <= {c["name"] for c in cmds}
+    for c in cmds:
+        assert c["name"] and "help" in c
+        if "managed" in c:
+            assert f"cmd.where.{c['name']}" in d, f"managed command {c['name']} needs cmd.where.*"
+            continue
+        for o in c["options"]:
+            assert o["dest"] and o["kind"] in kinds, (c["name"], o)
+            assert o["positional"] or o["flag"].startswith("-")
+            if o["choices"]:
+                assert all(isinstance(x, str) for x in o["choices"])
+        required = [o for o in c["options"] if o["required"]]
+        if not required:  # an empty form must turn into a valid command line
+            assert isinstance(cli_schema.argv(c["name"], {}), list)
+
+
+def test_update_check_reads_the_agreed_json_and_degrades(ui):
+    srv, _ = ui
+    app = srv.app
+    ok = '{"current": "1.0.0", "latest": "1.1.0", "kind": "pip", "newer": true, "command": "pip install -U dlnet"}'
+    r = app.update_check(lambda argv: (0, "noise\n" + ok + "\n"))
+    assert r == {"available": True, "current": "1.0.0", "latest": "1.1.0", "kind": "pip",
+                 "newer": True, "command": "pip install -U dlnet"}  # fmt: skip
+    seen = []
+    app.update_check(lambda argv: seen.append(argv) or (0, ok))
+    assert seen[0][-3:] == ["update", "--check", "--json"]
+    for bad in [(2, ""), (0, ""), (0, "not json"), (0, "[1]"), (0, '{"x": 1}')]:
+        r = app.update_check(lambda argv, bad=bad: bad)
+        assert r["available"] is False and "not available" in r["message"]
+
+    def boom(argv):
+        raise OSError("no python")
+
+    assert app.update_check(boom)["available"] is False
+    assert app.update_check(lambda argv: (0, '{"current": "1"}'))["latest"] == "?"
+
+
+def test_update_check_endpoint_only_answers_a_post(ui, monkeypatch):
+    srv, port = ui
+    tok = {"X-DLNet-Token": srv.app.token}
+    monkeypatch.setattr(ui_server, "_run_update_check", lambda argv: (2, ""))
+    st, r = _req(port, "POST", "/api/update/check", {}, tok)
+    assert st == 200 and r["available"] is False
+    assert _req(port, "GET", "/api/update/check", headers=tok)[0] == 404
+    assert _req(port, "POST", "/api/update/check", {})[0] == 401
+
+
+def test_run_update_check_runs_a_subprocess():
+    import sys
+
+    code, out = ui_server._run_update_check([sys.executable, "-c", "print('hi')"])
+    assert code == 0 and out.strip() == "hi"
+
+
+def test_state_carries_the_running_job_count(ui):
+    srv, port = ui
+    _, s = _req(port, "GET", "/api/state", headers={"X-DLNet-Token": srv.app.token})
+    assert s["jobs_running"] == 0
+
+
+def test_pages_use_no_inline_styles_and_chart_colours_follow_the_theme():
+    js = _js()
+    assert not re.findall(r'style["\']?\s*[:=]\s*"(?!--min)', js), "inline style in ui/js"
+    assert "#1F5FD1" not in (UI / "js" / "charts.js").read_text(encoding="utf-8")
+    css = (UI / "app.css").read_text(encoding="utf-8")
+    for i in range(1, 7):
+        assert css.count(f"--c{i}:") == 3  # light, dark (auto) and dark (manual)
+        assert f".swatch-{i - 1} " in css
+
+
+def test_polling_is_idle_aware_and_tables_are_capped():
+    mods = _modules()
+    assert mods["chrome.js"].count('api("GET"') == 2 and "/api/jobs" not in mods["chrome.js"]
+    assert "everyWhenBusy" in mods["core.js"] and "clearTimers" in mods["router.js"]
+    for page in ("lab", "jobs", "start", "connect"):
+        assert "everyWhenBusy" in mods[f"pages/{page}.js"], page
+    assert "ROW_CAP = 200" in mods["components.js"]
+    for page in ("runs", "models"):
+        assert "moreRow" in mods[f"pages/{page}.js"]
+    assert 'class: "skeleton"' in mods["router.js"]
+
+
+def test_icons_are_not_duplicated():
+    from collections import Counter
+
+    src = (UI / "js" / "core.js").read_text(encoding="utf-8")
+    body = src.split("export const ICONS = {")[1].split("\n};")[0]
+    shapes = Counter(re.sub(r"^\s*\w+:", "", ln) for ln in body.splitlines() if ln.strip())
+    assert max(shapes.values()) == 1

@@ -1,69 +1,128 @@
-# Cài DLNet như một phần mềm (Windows, macOS, Linux)
+# Install DLNet as a program (Windows, macOS, Linux)
 
-Từ v1.5, mỗi bản phát hành trên GitHub (trang **Releases**, tag `vX.Y.Z`) có sẵn gói cài cho ba hệ điều hành. Gói cài chứa sẵn Python, PyTorch (CPU) và mọi thư viện DLNet cần: **không cần cài Python**. Sau khi cài, lệnh `dlnet` dùng được trong terminal, giống `python -m dlnet`.
+Since v1.5, every release on GitHub (the **Releases** page, tag `vX.Y.Z`) ships installers for three operating systems. The installer bundles Python, PyTorch (CPU) and every library DLNet needs: **no Python install required**. After installing, the `dlnet` command works in a terminal, the same as `python -m dlnet`.
 
-| Hệ điều hành | Gói cài | Bản chạy ngay (không cài) |
+| Operating system | Installer | Ready-to-run build (no install) |
 |---|---|---|
 | Windows 10/11 x64 | `DLNet-<ver>-windows-x64-setup.exe` | `DLNet-<ver>-windows-x64.zip` |
 | macOS 14+ Apple silicon (M1–M4) | `DLNet-<ver>-macos-arm64.pkg` | `DLNet-<ver>-macos-arm64.tar.gz` |
-| Linux x64 (glibc ≥ 2.35: Ubuntu 22.04+, Debian 12+, ...) | `DLNet-<ver>-linux-x64.deb` | `DLNet-<ver>-linux-x64.tar.gz` |
-| Linux ARM64 (từ v1.6; Raspberry Pi 4/5 với hệ điều hành 64-bit, AWS Graviton, CPU của Jetson; glibc ≥ 2.35) | `DLNet-<ver>-linux-arm64.deb` | `DLNet-<ver>-linux-arm64.tar.gz` |
+| Linux x64 (glibc ≥ 2.35: Ubuntu 22.04+, Debian 12+, ...) | `DLNet-<ver>-linux-x64.deb`, `DLNet-<ver>-linux-x64.rpm` (Fedora) | `DLNet-<ver>-linux-x64.tar.gz` |
+| Linux ARM64 (since v1.6; Raspberry Pi 4/5 with a 64-bit OS, AWS Graviton, Jetson CPU; glibc ≥ 2.35) | `DLNet-<ver>-linux-arm64.deb`, `DLNet-<ver>-linux-arm64.rpm` (Fedora) | `DLNet-<ver>-linux-arm64.tar.gz` |
 
-Mỗi hệ điều hành có `SHA256SUMS-<os>-<arch>.txt` để kiểm tra tệp tải về.
+Each operating system has a `SHA256SUMS-<os>-<arch>.txt` to verify the downloaded files.
 
-## Cài đặt
+## Installation
 
-**Windows**: chạy `DLNet-<ver>-windows-x64-setup.exe`. Không có quyền quản trị thì chọn "Install for me only". Bộ cài thêm `dlnet` vào PATH (mở terminal mới sau khi cài) và tạo hai mục trong Start menu: *DLNet MCP server* (chạy `dlnet serve`, workspace ở `Documents\dlnet-workspace`) và *DLNet command prompt*. Gỡ trong *Settings → Apps*. Windows SmartScreen có thể cảnh báo vì bộ cài chưa được ký số: chọn *More info → Run anyway*.
+**Windows**: run `DLNet-<ver>-windows-x64-setup.exe`. Without administrator rights, choose "Install for me only". The installer adds `dlnet` to PATH (open a new terminal after installing) and creates two Start menu entries: *DLNet MCP server* (runs `dlnet serve`, workspace at `Documents\dlnet-workspace`) and *DLNet command prompt*. Uninstall in *Settings → Apps*. Windows SmartScreen may warn because the installer is not code-signed: choose *More info → Run anyway*.
 
-**macOS**: mở `DLNet-<ver>-macos-arm64.pkg`. Gói chưa được Apple công chứng (notarize), nên lần đầu macOS chặn: chuột phải vào tệp → *Open*, hoặc *System Settings → Privacy & Security → Open Anyway*. DLNet được cài vào `/Library/DLNet`, lệnh `dlnet` ở `/usr/local/bin`. Gỡ: `sudo rm -rf /Library/DLNet /usr/local/bin/dlnet && sudo pkgutil --forget io.github.dlnet`. Trên Apple silicon, PyTorch dùng được GPU qua MPS (`--device mps`).
+**macOS**: open `DLNet-<ver>-macos-arm64.pkg`. The package is not notarized by Apple, so macOS blocks it the first time: right-click the file → *Open*, or *System Settings → Privacy & Security → Open Anyway*. DLNet is installed in `/Library/DLNet`, with the `dlnet` command in `/usr/local/bin`. Uninstall: `sudo rm -rf /Library/DLNet /usr/local/bin/dlnet && sudo pkgutil --forget io.github.dlnet`. On Apple silicon, PyTorch can use the GPU through MPS (`--device mps`).
 
 **Linux**:
 
 ```bash
-sudo apt install ./DLNet-<ver>-linux-x64.deb      # cài vào /opt/dlnet, lệnh /usr/bin/dlnet (ARM64: ...-linux-arm64.deb)
-sudo apt remove dlnet                              # gỡ
+sudo apt install ./DLNet-<ver>-linux-x64.deb      # installs to /opt/dlnet, command /usr/bin/dlnet (ARM64: ...-linux-arm64.deb)
+sudo apt remove dlnet                              # uninstall
 ```
 
-Bản `.tar.gz` (mọi hệ điều hành): giải nén ở đâu cũng được rồi chạy `dlnet` (Windows: `dlnet.exe`) trong thư mục đó.
+Fedora (and other dnf-based distributions) use the `.rpm`; it installs the same files (`/opt/dlnet`, command `/usr/bin/dlnet`):
 
-## Kiểm tra sau khi cài
+```bash
+sudo dnf install ./DLNet-<ver>-linux-x64.rpm      # ARM64: ...-linux-arm64.rpm
+sudo dnf remove dlnet                              # uninstall (or: sudo rpm -e dlnet)
+```
+
+The `.tar.gz` build (any operating system): extract it anywhere and run `dlnet` (Windows: `dlnet.exe`) in that folder.
+
+## Check after installing
 
 ```bash
 dlnet --version
-dlnet selfcheck            # chạy thử một lần design đầy đủ (khoảng 20-60 giây)
+dlnet selfcheck            # runs one full design trial (about 20-60 seconds)
 ```
 
-## Dùng
+## Usage
 
-Mọi lệnh như trong [user-guide.md](user-guide.md), thay `python -m dlnet` bằng `dlnet`:
+Every command is as in [user-guide.md](user-guide.md), with `dlnet` in place of `python -m dlnet`:
 
 ```bash
 dlnet design --data data.csv --target y --budget 10m --out results
-dlnet serve --workspace ~/dlnet-workspace          # MCP server cho Claude / Codex / Antigravity (mcp-server.md)
+dlnet serve --workspace ~/dlnet-workspace          # MCP server over HTTP for Claude / Codex / Antigravity (mcp-server.md)
+dlnet mcp register claude --workspace ~/dlnet-workspace   # or: claude mcp add dlnet -- dlnet mcp --stdio
 ```
 
-Script trong gói đầu ra (`train.py`, `predict.py`) cần Python và PyTorch. Máy chỉ có DLNet đã cài (không có Python) thì chạy chúng bằng chính chương trình DLNet:
+The scripts in an output package (`train.py`, `predict.py`) need Python and PyTorch. A machine that only has the installed DLNet (no Python) runs them with the DLNet program itself:
 
 ```bash
 dlnet run-script results/top1_cnn/train.py --data data.csv --target y
 dlnet run-script results/top1_cnn/predict.py --data new.csv --out pred.csv
 ```
 
-`model.py` của gói là PyTorch thuần, dùng được ở bất kỳ môi trường nào có `torch`.
+The package's `model.py` is pure PyTorch and works in any environment that has `torch`.
 
-## Chạy bằng container (Podman / Docker)
+### MCP over npm (`npx -y dlnet-mcp`)
 
-Từ v1.8.2, repo có `Containerfile`: một image Linux gồm Python 3.12, PyTorch 2.15 (CPU) và DLNet, khoảng 1,4 GB. Image chạy trên mọi máy có **Podman**: Linux chạy trực tiếp, Windows và macOS qua máy ảo `podman machine`. Docker cũng dùng được. Dữ liệu và kết quả nằm trong một thư mục trên máy bạn, gắn vào container ở `/workspace`; container chạy xong là xoá (`--rm`), không mất gì.
+To use DLNet as a stdio MCP server for Claude Code, Codex, Cursor or VS Code without configuring an HTTP server yourself: `claude mcp add dlnet -- npx -y dlnet-mcp`. The launcher (Node 18+) uses `dlnet` from PATH and otherwise Podman / Docker with the image `ghcr.io/duy-huan/dlnet:<version>`. Details and the JSON configuration of each client: [mcp-server.md](mcp-server.md). The npm package is built and tested in `release.yml` (job `npm`) and attached to the GitHub Release; it is published to npm only when the repository has the secret `NPM_TOKEN`.
 
-### 1. Cài Podman
+## Updating
 
-| Hệ điều hành | Cài | Chuẩn bị (một lần) |
+`dlnet update` updates DLNet the way you installed it. It never checks in the background and never phones home: it only looks when you run it.
+
+```bash
+dlnet update --check        # exit 0 = up to date, 1 = a newer release exists, 2 = lookup failed (--json for scripts)
+dlnet update                # print what would be done
+dlnet update --yes          # download, verify the SHA-256 against SHA256SUMS-<os>-<arch>.txt, apply
+```
+
+The latest version comes from the GitHub Release (`https://api.github.com/repos/Duy-Huan/DLNet/releases/latest`, stable releases only) or, for the npm launcher, from the npm registry. DLNet never installs an older or the same version. The download goes to a fresh temporary folder; a hash mismatch or a missing entry in the checksum file aborts and deletes everything it created. A running `dlnet serve` / `dlnet ui` is reported before you apply an update; stop it first. HTTP proxies (`HTTPS_PROXY`) are not supported: the downloader refuses private addresses and a proxy would bypass that check.
+
+| Installed as | `dlnet update --yes` does | Or run it yourself |
 |---|---|---|
-| Windows 10/11 | Podman Desktop hoặc gói `podman` từ podman.io; cần WSL2 (`wsl --install`) | `podman machine init --cpus 4 --memory 8192` rồi `podman machine start` |
-| macOS | Podman Desktop, hoặc `brew install podman` | `podman machine init --cpus 4 --memory 8192` rồi `podman machine start` |
-| Linux | `sudo apt install podman` / `sudo dnf install podman` | không cần |
+| `.deb` (Debian, Ubuntu) | downloads, verifies, runs `sudo apt install ./DLNet-<v>-linux-<arch>.deb` | the same command |
+| `.rpm` (Fedora) | downloads, verifies, runs `sudo dnf upgrade ./DLNet-<v>-linux-<arch>.rpm` | the same command |
+| macOS `.pkg` | downloads, verifies, runs `sudo installer -pkg ... -target /` | the same command |
+| Windows setup | downloads, verifies, runs the installer `/SILENT /CLOSEAPPLICATIONS` (same app id: upgrades in place) | download the new setup |
+| portable `.tar.gz` / `.zip` | extracts next to the folder as `<dir>.new`, then swaps and keeps `<dir>.old` for rollback (`--dir DIR` picks the folder; never a package-owned folder; Windows: do the swap by hand) | |
+| pip wheel / pipx / uv | prints `pip install -U "dlnet @ <wheel url>"`, `pipx install --force <url>` or `uv tool install --force <url>` (the wheel is on the GitHub Release, not on PyPI) | the printed command |
+| source checkout | prints `git pull && pip install -e .` | |
+| npm launcher `dlnet-mcp` | runs `npm i -g dlnet-mcp@latest` (`npx -y dlnet-mcp` already resolves the latest by itself) | |
+| container | prints `podman pull ghcr.io/duy-huan/dlnet:latest` and a restart hint; it never updates itself | the printed commands |
 
-Trên Windows và macOS, container chạy trong máy ảo của Podman. Máy ảo mặc định chỉ có 2 GB RAM, không đủ để huấn luyện, nên hãy cho nó **ít nhất 8 GB**. Máy ảo đã có sẵn thì chỉnh lại:
+The kind is detected from how the program runs (package ownership via `rpm -qf` / `dpkg -S` for `/opt/dlnet`, `/Library/DLNet`, `unins000.exe`, `pip` metadata, `DLNET_CONTAINER=1`). The npm launcher sets `DLNET_INSTALLED_VIA=npm`; `dlnet update --via npm|github` forces the channel. After an update, `dlnet env status` tells whether your GPU torch build still fits.
+
+## Uninstalling
+
+Two steps, in this order: **your user data first, the package second.** Package scripts (`apt remove`, `dnf remove`, the Windows uninstaller) are root-only and never touch your home folder, so they cannot clean user-level traces after the program is gone.
+
+```bash
+dlnet uninstall               # plan only: lists exactly what would happen (same as --dry-run)
+dlnet uninstall --yes         # does it, then runs the package-removal command (not for a container)
+```
+
+What `dlnet uninstall --yes` does, without root:
+
+1. stops `dlnet` servers listening on the dashboard / MCP ports;
+2. removes the entry named `dlnet` from the configuration of every AI client it knows (Claude Code, Codex CLI, Antigravity, Cursor, VS Code, Gemini CLI, Claude Desktop); the rest of each file is kept (`--keep-clients` skips this step);
+3. deletes the dashboard state file (`~/.dlnet/ui.json` or `$DLNET_UI_STATE`; it holds the MCP token) and the empty `~/.dlnet`;
+4. deletes the torch environment (`~/.dlnet/env` or `$DLNET_ENV_DIR`) only with `--purge-env`, and only if DLNet's marker file `dlnet-env.json` is inside it;
+5. lists leftover `*.dlnet-backup` files (your client configs as they were before DLNet first edited them) and leaves them alone;
+6. keeps your workspace (`~/dlnet-workspace` or `$DLNET_WORKSPACE`): it is your data. `--purge-workspace PATH` deletes it only when `PATH` equals the workspace folder exactly (never `/`, never your home);
+7. prints, and with `--yes` runs, the removal command of the install kind: `sudo apt remove dlnet`, `sudo dnf remove dlnet`, `sudo rm -rf /Library/DLNet /usr/local/bin/dlnet && sudo pkgutil --forget io.github.dlnet`, `unins000.exe /SILENT`, `pip uninstall dlnet` / `pipx uninstall dlnet` / `uv tool uninstall dlnet` / `npm uninstall -g dlnet-mcp`. A portable folder is deleted by you; a container prints `podman rm -f dlnet` and never removes its volume for you.
+
+**Honest limit:** only entries named `dlnet` in those seven client files are guaranteed to be removed. An entry you wrote by hand under another name whose command mentions `dlnet` / `dlnet-mcp` (for example `npx -y dlnet-mcp`) is listed as "not removed, you added it by hand". Servers started by an AI client over stdio are not running processes of DLNet's own and end with the client.
+
+## Run in a container (Podman / Docker)
+
+Since v1.8.2, the repo has a `Containerfile`: a Linux image with Python 3.12, PyTorch 2.15 (CPU) and DLNet, about 1.4 GB. The image runs on any machine with **Podman**: directly on Linux, and on Windows and macOS through the `podman machine` virtual machine. Docker works too. Data and results live in a folder on your machine, mounted into the container at `/workspace`; the container is deleted when it finishes (`--rm`), so nothing is lost.
+
+### 1. Install Podman
+
+| Operating system | Install | Preparation (once) |
+|---|---|---|
+| Windows 10/11 | Podman Desktop or the `podman` package from podman.io; needs WSL2 (`wsl --install`) | `podman machine init --cpus 4 --memory 8192` then `podman machine start` |
+| macOS | Podman Desktop, or `brew install podman` | `podman machine init --cpus 4 --memory 8192` then `podman machine start` |
+| Linux | `sudo apt install podman` / `sudo dnf install podman` | not needed |
+
+On Windows and macOS, the container runs inside Podman's virtual machine. The default VM has only 2 GB RAM, which is not enough for training, so give it **at least 8 GB**. If the VM already exists, adjust it:
 
 ```bash
 podman machine stop
@@ -77,9 +136,9 @@ podman machine set --cpus 4 --memory 8192
 podman machine start
 ```
 
-Kiểm tra: `podman info` chạy không lỗi là xong.
+Check: if `podman info` runs without error, you are done.
 
-### 2. Lấy mã và build image
+### 2. Get the code and build the image
 
 ```bash
 git clone -b dev https://github.com/Duy-Huan/DLNet.git
@@ -93,19 +152,19 @@ cd DLNet
 podman build -t dlnet -f Containerfile .
 ```
 
-Lần đầu mất vài phút (tải PyTorch CPU). Thử ngay:
+The first time takes a few minutes (downloading PyTorch CPU). Try it right away:
 
 ```bash
 podman run --rm dlnet selfcheck
 ```
 
-In ra `selfcheck OK` là image dùng được.
+If it prints `selfcheck OK`, the image works.
 
-### 3. Chạy lệnh trên dữ liệu của bạn
+### 3. Run commands on your data
 
-Tạo một thư mục làm việc, ví dụ `work`, chép dữ liệu vào đó (`work/data.csv`), rồi gắn nó vào `/workspace`. **Mọi đường dẫn trong lệnh `dlnet` tính từ thư mục này**: `--data data.csv`, `--out runs/a` sẽ ghi ra `work/runs/a` trên máy bạn.
+Create a working folder, for example `work`, copy your data into it (`work/data.csv`), then mount it at `/workspace`. **Every path in a `dlnet` command is relative to this folder**: `--data data.csv` and `--out runs/a` will write to `work/runs/a` on your machine.
 
-Linux (thêm `:Z` khi máy có SELinux: Fedora, RHEL):
+Linux (add `:Z` when the machine has SELinux: Fedora, RHEL):
 
 ```bash
 podman run --rm -v ./work:/workspace:Z dlnet design --data data.csv --target y --budget 10m --out runs/a
@@ -123,39 +182,49 @@ Windows PowerShell:
 podman run --rm -v "${PWD}\work:/workspace" dlnet design --data data.csv --target y --budget 10m --out runs/a
 ```
 
-Windows cmd: thay `${PWD}\work` bằng `%cd%\work`.
+Windows cmd: replace `${PWD}\work` with `%cd%\work`.
 
-Mọi lệnh khác viết giống hệt, chỉ đổi phần sau `dlnet`, ví dụ `selfcheck`, `paper import`, `run-script runs/a/top1_.../train.py --data data.csv --target y`, `predict`.
+Every other command is written the same way, only changing what follows `dlnet`, for example `selfcheck`, `paper import`, `run-script runs/a/top1_.../train.py --data data.csv --target y`, `predict`.
 
-Cho gọn, có thể đặt một lệnh tắt. Trên Linux / macOS, thêm dòng sau vào `~/.bashrc` hoặc `~/.zshrc`:
+To keep it short, you can define a shortcut. On Linux / macOS, add this line to `~/.bashrc` or `~/.zshrc`:
 
 ```bash
 alias dlnet-c='podman run --rm -v "$PWD":/workspace:Z dlnet'
 ```
 
-Sau đó, đứng trong thư mục dữ liệu, gõ `dlnet-c design --data data.csv --target y --out runs/a`. Trên PowerShell, thêm vào `$PROFILE`:
+Then, from inside the data folder, type `dlnet-c design --data data.csv --target y --out runs/a`. On PowerShell, add to `$PROFILE`:
 
 ```powershell
 function dlnet-c { podman run --rm -v "${PWD}:/workspace" dlnet @args }
 ```
 
-### 4. Dashboard và MCP server trong container
+### MCP over stdio from the container
 
-Lệnh mặc định của image là `dlnet ui --workspace /workspace --no-browser`: **dashboard và MCP server cùng chạy trong container**, MCP server tự bật khi dashboard mở (tắt được ở trang AI). Chỉ cần publish hai cổng:
+An AI client can start the container itself and talk to it over stdin / stdout, with no port and no token (`-i` keeps stdin open, nothing else may be attached to the terminal):
 
 ```bash
-podman run -d --name dlnet -p 127.0.0.1:8766:8766 -p 127.0.0.1:8765:8765 -v ./work:/workspace:Z dlnet
+claude mcp add dlnet -- podman run -i --rm -v dlnet-ws:/workspace:Z ghcr.io/duy-huan/dlnet mcp --stdio --workspace /workspace
 ```
 
-Mở `http://127.0.0.1:8766/`; trang **AI** hiện địa chỉ MCP server (`http://127.0.0.1:8765/mcp`), token, nhật ký, và lệnh để đăng ký với Claude Code / Codex / Antigravity chạy trên máy bạn. Xem log bằng `podman logs dlnet`, dừng bằng `podman stop dlnet`.
+The workspace is the volume, so datasets and results stay between sessions. See [mcp-server.md](mcp-server.md) §2.
 
-Bằng compose (`compose.yaml` ở gốc mã, dùng được với `podman compose` và `docker compose`):
+### 4. Dashboard and MCP server in the container
+
+The image's default command is `dlnet ui --workspace /workspace --no-browser`: **the dashboard and the MCP server run together in the container**, and the MCP server starts by itself when the dashboard opens (it can be turned off on the AI page). You only need to publish two ports:
+
+```bash
+podman run -d --name dlnet -p 127.0.0.1:8766:8766 -p 127.0.0.1:8765:8765 -v ./work:/workspace:Z --userns=keep-id:uid=1000,gid=1000 dlnet
+```
+
+The program runs as the non-root user `dlnet` (uid 1000); `--userns=keep-id:uid=1000,gid=1000` makes that user your own on the host, so the files in `work/` are yours. Open `http://127.0.0.1:8766/`; the **AI** page shows the MCP server address (`http://127.0.0.1:8765/mcp`), the token, the log, and the commands to register it with Claude Code / Codex / Antigravity running on your machine. View the log with `podman logs dlnet`, stop it with `podman stop dlnet`.
+
+With compose (`compose.yaml` at the code root, works with `podman compose` and `docker compose`):
 
 ```bash
 podman compose up -d
 ```
 
-Bằng systemd (Quadlet, chạy lại sau khi khởi động máy):
+With systemd (Quadlet, restarts after the machine boots):
 
 ```bash
 mkdir -p ~/.config/containers/systemd
@@ -163,17 +232,17 @@ cp packaging/container/dlnet.container packaging/container/dlnet-work.volume ~/.
 systemctl --user daemon-reload && systemctl --user start dlnet
 ```
 
-Image chính thức được push cho mỗi bản phát hành lên `ghcr.io/duy-huan/dlnet:<phiên bản>` và `:latest` (linux/amd64 và linux/arm64), nên không cần build: `podman pull ghcr.io/duy-huan/dlnet:latest` rồi chạy như trên với tên image đó. Lần đầu GitHub tạo package ở chế độ riêng tư, chủ repo phải đặt **Public** một lần.
+The official image is pushed for every release to `ghcr.io/duy-huan/dlnet:<version>` and `:latest` (linux/amd64 and linux/arm64), so there is no need to build: `podman pull ghcr.io/duy-huan/dlnet:latest` then run it as above with that image name. The first time, GitHub creates the package as private, and the repo owner must set it to **Public** once.
 
-Dữ liệu và trạng thái nằm trong thư mục gắn vào `/workspace` (dữ liệu, các lần chạy, job, và `jobs/dashboard.json` giữ token của MCP server, quyền 0600), nên **token giữ nguyên khi container khởi động lại**. Muốn tự đặt token: `-e DLNET_TOKEN=<token>`.
+Data and state live in the folder mounted at `/workspace` (data, runs, jobs, and `jobs/dashboard.json`, which holds the MCP server token, permission 0600), so **the token is kept when the container restarts**. To set your own token: `-e DLNET_TOKEN=<token>`.
 
-Đặc điểm trong container:
-- cổng bên ngoài mặc định giống bên trong. Đổi cổng ngoài thì báo cho container: `-p 127.0.0.1:9000:8766 -e DLNET_UI_PUBLIC_PORT=9000` và `-p 127.0.0.1:9001:8765 -e DLNET_MCP_PUBLIC_PORT=9001`; dashboard dùng chúng để hiển thị địa chỉ đúng và nhận Host đúng. Dashboard chỉ trả lời Host `127.0.0.1` / `localhost`; muốn dùng từ máy khác thì mở SSH tunnel tới cổng đó, đừng publish ra mạng;
-- trong image, dashboard và MCP server nghe trên 0.0.0.0 để cổng chuyển tiếp tới được; luôn viết `127.0.0.1:` trước cổng publish. MCP server luôn có token;
-- dashboard không sửa được tệp cấu hình của Claude / Codex / Antigravity vì chúng nằm trên máy host. Thẻ client hiện lệnh để chép và chạy trên máy host (ví dụ `claude mcp add --transport http dlnet http://127.0.0.1:8765/mcp --header "Authorization: Bearer <token>"`); trạng thái (đang kết nối / sẵn sàng) vẫn lấy từ hoạt động thật của server;
-- chỉ chạy MCP server riêng, không dashboard: `podman run --rm -p 127.0.0.1:8765:8765 -v ./work:/workspace:Z -e DLNET_TOKEN=<token> dlnet serve --host 0.0.0.0 --workspace /workspace`.
+Properties inside the container:
+- the external port defaults to the same as the internal one. If you change the external port, tell the container: `-p 127.0.0.1:9000:8766 -e DLNET_UI_PUBLIC_PORT=9000` and `-p 127.0.0.1:9001:8765 -e DLNET_MCP_PUBLIC_PORT=9001`; the dashboard uses them to display the right address and accept the right Host. The dashboard only answers to the Host `127.0.0.1` / `localhost`; to use it from another machine, open an SSH tunnel to that port, do not publish it to the network;
+- inside the image, the dashboard and the MCP server listen on 0.0.0.0 so the forwarded port can reach them; always write `127.0.0.1:` before the published port. The MCP server always has a token;
+- the dashboard cannot edit the configuration files of Claude / Codex / Antigravity because they are on the host machine. The client card shows a command to copy and run on the host (for example `claude mcp add --transport http dlnet http://127.0.0.1:8765/mcp --header "Authorization: Bearer <token>"`); the status (connected / ready) is still taken from the server's real activity;
+- to run only the MCP server, without the dashboard: `podman run --rm -p 127.0.0.1:8765:8765 -v ./work:/workspace:Z -e DLNET_TOKEN=<token> dlnet serve --host 0.0.0.0 --workspace /workspace`.
 
-### 5. Cập nhật lên bản mới
+### 5. Update to a new version
 
 ```bash
 git pull
@@ -187,62 +256,62 @@ podman build -t dlnet -f Containerfile .
 podman image prune -f
 ```
 
-Lệnh cuối xoá các image cũ không còn tên. Dữ liệu trong `work/` không bị ảnh hưởng.
+The last command deletes old images that no longer have a name. Data in `work/` is not affected.
 
-### 6. Lỗi thường gặp
+### 6. Common errors
 
-| Hiện tượng | Nguyên nhân và cách sửa |
+| Symptom | Cause and fix |
 |---|---|
-| Lệnh dừng giữa chừng, báo `Killed` hoặc mã thoát 137 | Hết RAM. Trên Windows / macOS, tăng RAM của `podman machine` (mục 1); hoặc giảm `--budget`. |
-| `Permission denied` khi ghi `/workspace` trên Linux | SELinux: thêm `:Z` sau đường dẫn gắn (`-v ./work:/workspace:Z`). |
-| File trong `work/` thuộc về root (khi dùng Docker) | Thêm `--user "$(id -u):$(id -g)"` vào `docker run`. Podman rootless không bị việc này. |
-| Trang UI báo `this interface only answers on 127.0.0.1 / localhost` | Mở bằng `127.0.0.1` / `localhost`, không dùng IP máy; cổng ngoài và trong phải giống nhau. |
-| `address already in use` | Cổng đang bận: chọn cổng khác, cùng một số cho cả `-p` và `--port`. |
-| `data.csv` không tìm thấy | Đường dẫn tính từ `/workspace`: file phải nằm trong thư mục đã gắn, ghi `--data data.csv` chứ không ghi đường dẫn của máy bạn. |
-| Build lỗi khi tải gói (mạng công ty) | Podman tự chuyển biến `HTTP_PROXY` / `HTTPS_PROXY` của máy vào lúc build; kiểm tra các biến này đã đặt. |
-| Muốn dùng GPU | Chạy container kèm GPU (`podman run --device nvidia.com/gpu=all ...` hoặc `docker run --gpus all ...`): lần khởi động đầu, dashboard quét GPU và cài đúng bản PyTorch vào `/workspace/.env` (xem mục **GPU trong container** dưới đây). Hoặc dùng gói cài / `pip install` như mục **GPU NVIDIA**. |
+| The command stops midway, reporting `Killed` or exit code 137 | Out of RAM. On Windows / macOS, increase the RAM of the `podman machine` (section 1); or reduce `--budget`. |
+| `Permission denied` when writing `/workspace` on Linux | SELinux: add `:Z` after the mount path (`-v ./work:/workspace:Z`). The image runs as the non-root user `dlnet` (uid 1000), so a folder you mount must be writable for uid 1000: with rootless Podman add `--userns=keep-id:uid=1000,gid=1000` (the files stay yours); with Docker run `chown -R 1000:1000 work` or add `--user "$(id -u):$(id -g)"`. Named volumes need nothing. |
+| Files in `work/` belong to uid 1000 (when using Docker) | That is the image user. Add `--user "$(id -u):$(id -g)"` to `docker run` to get your own uid. Rootless Podman with `--userns=keep-id:uid=1000,gid=1000` does not have this problem. |
+| The UI page reports `this interface only answers on 127.0.0.1 / localhost` | Open it with `127.0.0.1` / `localhost`, not the machine IP; the external and internal ports must be the same. |
+| `address already in use` | The port is busy: pick another port, the same number for both `-p` and `--port`. |
+| `data.csv` not found | Paths are relative to `/workspace`: the file must be in the mounted folder, write `--data data.csv` and not your machine's path. |
+| Build fails while downloading packages (corporate network) | Podman passes your machine's `HTTP_PROXY` / `HTTPS_PROXY` variables into the build; check that these variables are set. |
+| Want to use a GPU | Run the container with a GPU (`podman run --device nvidia.com/gpu=all ...` or `docker run --gpus all ...`): on first start, the dashboard scans the GPU and installs the right PyTorch build into `/workspace/.env` (see the section **GPU in a container** below). Or use the installer / `pip install` as in the section **NVIDIA GPU**. |
 
-### 7. Kiểm thử image (cho người phát triển)
+### 7. Testing the image (for developers)
 
-`python scripts/test_container.py` (cần Python 3 trên máy) build image rồi chạy thử như người dùng:
-- `--version` và `selfcheck`;
-- `design` → `train.py` → `predict.py` trên một thư mục gắn vào, kiểm tra file ghi ra thuộc về user;
-- lệnh mặc định: dashboard mở được, MCP server tự chạy trong container, token từ máy host gọi được `initialize` và `tools/call`, hoạt động hiện trên dashboard, token giữ nguyên sau khi container khởi động lại cùng volume;
-- `serve` và `ui` riêng qua cổng publish.
+`python scripts/test_container.py` (needs Python 3 on the machine) builds the image and then tries it like a user:
+- `--version` and `selfcheck`;
+- `design` → `train.py` → `predict.py` on a mounted folder, checking that written files belong to the user;
+- the default command: the dashboard opens, the MCP server starts by itself in the container, the host's token can call `initialize` and `tools/call`, the activity shows on the dashboard, and the token is kept after the container restarts with the same volume;
+- `serve` and `ui` separately through the published ports.
 
-Thêm `--engine docker` để dùng Docker. Job CI `container` chạy script này bằng Podman trên mỗi commit.
+Add `--engine docker` to use Docker. The CI job `container` runs this script with Podman on every commit.
 
-## GPU trong container (v2.3)
+## GPU in a container (v2.3)
 
-Image vẫn nhỏ (PyTorch CPU). Khi chạy kèm GPU, DLNet tự lo phần còn lại:
+The image stays small (PyTorch CPU). When run with a GPU, DLNet takes care of the rest:
 
-1. Quét máy chủ: `nvidia-smi` (tên GPU, bộ nhớ, driver, bản CUDA cao nhất driver chạy được), ROCm, Apple MPS: `dlnet env scan`.
-2. Chọn bản torch: CUDA ≥ 12.8 → `cu128`, ≥ 12.6 → `cu126`, ROCm → `rocm6.4`, còn lại CPU (driver quá cũ thì nói rõ cần cập nhật driver): `dlnet env plan`.
-3. Kiểm tra index có đúng phiên bản torch của DLNet, cài vào thư mục riêng `DLNET_ENV_DIR` (trong container: `/workspace/.env`, nằm trong volume nên chỉ cài một lần), rồi chạy thử một phép nhân ma trận trên GPU: `dlnet env setup`. `--dry-run` chỉ in kế hoạch.
+1. Scan the host: `nvidia-smi` (GPU name, memory, driver, the highest CUDA version the driver can run), ROCm, Apple MPS: `dlnet env scan`.
+2. Choose the torch build: CUDA ≥ 12.8 → `cu128`, ≥ 12.6 → `cu126`, ROCm → `rocm6.4`, otherwise CPU (if the driver is too old it says clearly that the driver needs updating): `dlnet env plan`.
+3. Check that the index has the torch version DLNet uses, install into the separate folder `DLNET_ENV_DIR` (in the container: `/workspace/.env`, inside the volume so it is installed only once), then run a matrix multiplication on the GPU as a test: `dlnet env setup`. `--dry-run` only prints the plan.
 
-Lần khởi động đầu có GPU, dashboard tự chạy `dlnet env setup --auto` như một job (xem ở trang Job; đặt `DLNET_AUTO_ENV=0` để tắt, rồi bấm nút ở trang Hệ thống khi muốn). Mọi tiến trình DLNet và mọi lần huấn luyện đặt thư mục đó lên đầu `sys.path` / `PYTHONPATH`, nên image không bị sửa; xóa `/workspace/.env` là về CPU. Có nhiều GPU thì mỗi trial mới lấy GPU đang có ít lần huấn luyện nhất (`cuda:N`).
+On the first start with a GPU, the dashboard runs `dlnet env setup --auto` by itself as a job (see it on the Jobs page; set `DLNET_AUTO_ENV=0` to turn it off, then press the button on the System page when you want it). Every DLNet process and every training puts that folder at the front of `sys.path` / `PYTHONPATH`, so the image is not modified; deleting `/workspace/.env` returns to CPU. With several GPUs, each new trial takes the GPU with the fewest trainings (`cuda:N`).
 
-Chạy kèm GPU: Podman (cần `nvidia-ctk cdi generate` một lần) `podman run --device nvidia.com/gpu=all ...`; Docker `docker run --gpus all ...`; `compose.yaml` và Quadlet có sẵn dòng để bỏ chú thích. **Chưa kiểm chứng trên GPU thật** trong CI của dự án (CI không có GPU): phần quét và chọn bản được kiểm bằng `nvidia-smi` giả, phần cài CUDA thật cần bạn thử trên máy có GPU.
+Run with a GPU: Podman (needs `nvidia-ctk cdi generate` once) `podman run --device nvidia.com/gpu=all ...`; Docker `docker run --gpus all ...`; `compose.yaml` and Quadlet have lines ready to uncomment. **Not yet verified on a real GPU** in the project's CI (CI has no GPU): the scanning and build selection are checked with a fake `nvidia-smi`, and the real CUDA install needs you to try it on a machine with a GPU.
 
-## GPU NVIDIA
+## NVIDIA GPU
 
-Gói cài dùng PyTorch **CPU** (bản CUDA nặng vài GB, vượt giới hạn tệp của GitHub Releases). Máy có GPU NVIDIA nên cài DLNet bằng pip trong một môi trường Python, với PyTorch CUDA:
+The installers use PyTorch **CPU** (the CUDA build weighs several GB, exceeding the GitHub Releases file limit). A machine with an NVIDIA GPU should install DLNet with pip in a Python environment, with PyTorch CUDA:
 
 ```bash
-./scripts/setup_env.sh --gpu                          # Linux / macOS (từ mã nguồn)
+./scripts/setup_env.sh --gpu                          # Linux / macOS (from source)
 powershell -ExecutionPolicy Bypass -File scripts\setup_env.ps1 -Gpu   # Windows
-# hoặc: pip install torch (bản CUDA theo pytorch.org) rồi pip install "dlnet[design] @ <wheel trong Release>"
+# or: pip install torch (CUDA build per pytorch.org) then pip install "dlnet[design] @ <wheel in the Release>"
 ```
 
-## Quy trình phát hành (cho người phát triển)
+## Release process (for developers)
 
-Mỗi tag phát hành **bắt buộc** có đủ gói cài cho mọi nền tảng trong `scripts/release.py` (`PLATFORMS`: Windows x64, macOS arm64, Linux x64, Linux arm64) (agent.md §11). `release.yml` gọi `installers.yml`: trên runner Windows, macOS (arm64) và Linux, `scripts/build_installer.py` build chương trình bằng PyInstaller (`packaging/dlnet.spec`), **chạy thử chính chương trình đã đóng gói** (`--version`, `selfcheck`, một lần `design` rồi `run-script train.py` và `predict.py` của gói đầu ra, `serve` trả lời `/healthz` và MCP `initialize`), rồi mới tạo gói cài (Inno Setup trên Windows, `pkgbuild` trên macOS, `dpkg-deb` trên Linux). Sau đó `scripts/test_install.py` **cài thật gói vừa tạo** như người dùng (Windows `setup.exe /VERYSILENT /CURRENTUSER`, macOS `sudo installer -pkg`, Linux `sudo apt-get install ./*.deb`), kiểm `SHA256SUMS`, gọi `dlnet` từ PATH mới (`--version` khớp tên tệp, `selfcheck`, `serve` trả lời `/healthz`), rồi gỡ và kiểm chương trình cùng mục PATH đã bị xóa. Chỉ khi `python scripts/release.py assets` thấy đủ mọi tệp, tag và GitHub Release mới được tạo (kèm wheel và sdist). Một hệ điều hành build hoặc chạy thử thất bại thì phiên bản đó chưa được phát hành; sửa rồi đẩy lại, `release.yml` tự chạy lại.
+Every release tag **must** have installers for every platform in `scripts/release.py` (`PLATFORMS`: Windows x64, macOS arm64, Linux x64, Linux arm64) (agent.md §11). `release.yml` calls `installers.yml`: on Windows, macOS (arm64) and Linux runners, `scripts/build_installer.py` builds the program with PyInstaller (`packaging/dlnet.spec`), **runs the packaged program itself** (`--version`, `selfcheck`, one `design` and then `run-script train.py` and `predict.py` of the output package, `serve` answering `/healthz` and MCP `initialize`), and only then creates the installer (Inno Setup on Windows, `pkgbuild` on macOS, `dpkg-deb` on Linux, and also `rpmbuild` in a Fedora container for the `.rpm`). Then `scripts/test_install.py` **really installs the package just created** like a user (Windows `setup.exe /VERYSILENT /CURRENTUSER`, macOS `sudo installer -pkg`, Linux `sudo apt-get install ./*.deb`, and the `.rpm` is installed with `dnf install`, used (`--version`, `selfcheck`) and removed with `dlnet uninstall --yes` in a clean Fedora container, which also checks that a client entry made by `dlnet mcp register` is gone), checks `SHA256SUMS`, calls `dlnet` from the new PATH (`--version` matches the file name, `selfcheck`, `serve` answers `/healthz`), then uninstalls and checks that the program and the PATH entry are removed. Only when `python scripts/release.py assets` sees every file are the tag and the GitHub Release created (with the wheel and sdist). If one operating system fails to build or run, that version is not released; fix it and push again, and `release.yml` re-runs by itself.
 
-Build thử trên máy của bạn (tạo gói của hệ điều hành đang dùng vào `dist/installers/`):
+Trial build on your machine (creates the installer for the operating system you are using in `dist/installers/`):
 
 ```bash
-pip install ".[design]" "pyinstaller==6.22.0"     # torch CPU trước, nếu không muốn gói vài GB
+pip install ".[design]" "pyinstaller==6.22.0"     # torch CPU first, unless you want a package of several GB
 python scripts/build_installer.py
 ```
 
-Chưa có: chữ ký số (Windows Authenticode, Apple notarization), gói Homebrew / winget, Windows ARM. **macOS Intel không được hỗ trợ**: PyTorch ngừng phát hành bản cho macOS x86_64 từ 2.3, còn DLNet dùng PyTorch 2.15 và chưa được kiểm với PyTorch 2.2.
+Not available yet: code signing (Windows Authenticode, Apple notarization), Homebrew / winget packages, Windows ARM. **macOS Intel is not supported**: PyTorch stopped releasing builds for macOS x86_64 since 2.3, and DLNet uses PyTorch 2.15 and has not been tested with PyTorch 2.2.

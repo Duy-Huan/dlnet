@@ -118,5 +118,5 @@ def test_cli_writes_proxy_report_and_reuses_cache(tmp_path, tabular_csv, capsys)
     assert "Zero-cost proxies" in (out / "leaderboard.md").read_text()
     capsys.readouterr()
     assert cli.main(argv) == 0  # same command again: stage-2 runs come from the cache
-    assert "[cache] reused" in capsys.readouterr().out
+    assert "[cache] reused" in capsys.readouterr().err
     assert (out / ".dlnet_cache.json").exists()

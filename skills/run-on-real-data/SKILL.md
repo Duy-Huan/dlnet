@@ -1,14 +1,14 @@
 ---
 name: run-on-real-data
-description: Chạy DLNet trên dữ liệu thật rồi kiểm tra và báo cáo kết quả trung thực.
+description: Run DLNet on real data, then verify and report the results honestly.
 triggers: experiment, dataset, budget, real data, run, report, Indian Pines, Pavia
 ---
-# Chạy trên dữ liệu thật
+# Run on real data
 
-1. Cài đặt: `pip install -e ".[dev,design]"` (cần torch, scikit-learn; HSI cần scipy). Môi trường có thể không có GPU: giữ budget nhỏ (3 đến 8 phút) và nói rõ khi báo cáo.
-2. Dữ liệu tải về đặt ngoài repo (thư mục scratchpad hoặc `/tmp`), không commit dữ liệu thô. Kiểm tra kích thước và thống kê khớp công bố trước khi dùng (HSI: số pixel có nhãn, số lớp). File rỗng hoặc sai kích thước thì bỏ.
-3. Chạy `python -m dlnet design --data ... --budget 5m --topk 3 --out <thư mục ngoài repo>`. Với HSI chạy cả hai chế độ `--split pixel` và `--split block`.
-4. Đọc `leaderboard.md`, `profile.json`, `reference/results.json`. Đối chiếu val với test của từng ứng viên: nếu top1 theo val không phải top1 theo test, ghi nhận nhiễu ranking.
-5. Kiểm tra thời gian thực so với budget: mục "Budget" trong `leaderboard.md` ghi giây và epoch của từng giai đoạn. Chạy nhiều lệnh cùng lúc thì đặt `--threads` sao cho tổng số luồng ≤ số CPU (`agent.md` §9.2).
-6. Báo cáo theo skill `evaluate-honestly`: nêu số của mô hình sâu, của baseline cổ điển, verdict, và các hạn chế. Không khái quát từ một lần chạy.
-7. Nếu phát hiện lỗi hoặc hạn chế mới, ghi vào `agent.md` §9.
+1. Install: `pip install -e ".[dev,design]"` (needs torch, scikit-learn; HSI needs scipy). The environment may have no GPU: keep the budget small (3 to 8 minutes) and say so in the report.
+2. Put downloaded data outside the repo (scratchpad directory or `/tmp`), never commit raw data. Check that the size and statistics match the published ones before use (HSI: number of labeled pixels, number of classes). Discard empty or wrongly sized files.
+3. Run `python -m dlnet design --data ... --budget 5m --topk 3 --out <directory outside the repo>`. For HSI run both modes `--split pixel` and `--split block`.
+4. Read `leaderboard.md`, `profile.json`, `reference/results.json`. Compare val with test for each candidate: if the val top1 is not the test top1, record ranking noise.
+5. Check the real time against the budget: the "Budget" section in `leaderboard.md` records seconds and epochs of each stage. When running several commands at once, set `--threads` so that the total number of threads is ≤ the number of CPUs (`agent.md` §9.2).
+6. Report following the `evaluate-honestly` skill: state the deep model's number, the classical baseline's, the verdict, and the limitations. Do not generalize from one run.
+7. If a new bug or limitation is found, record it in `agent.md` §9.

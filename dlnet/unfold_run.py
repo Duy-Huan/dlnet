@@ -11,7 +11,7 @@ import shutil
 import time
 from pathlib import Path
 
-from . import jsonsafe
+from . import cli_util, jsonsafe, manifest
 
 HERE = Path(__file__).parent
 
@@ -72,6 +72,11 @@ def _stats(v):
 
 
 def run(args) -> int:
+    with cli_util.apply_device(args, cpu_only="unfold"):
+        return _run(args)
+
+
+def _run(args) -> int:
     import torch
 
     from . import export, unfold
@@ -147,6 +152,7 @@ def run(args) -> int:
         (d / "config.yaml").write_text(jsonsafe.dumps(cfg, indent=2))
         (d / "train.py").write_text(TRAIN_PY)
         (d / "tests" / "test_model.py").write_text(TEST_PY)
+        manifest.seal(d)
     for r in rows:
         del r["_state"]
     board = {
@@ -182,13 +188,14 @@ def add_parser(sub) -> None:
     )
     u.add_argument("--data", required=True, help=".npz with A (m x n), Y (N x m), X (N x n)")
     u.add_argument("--layers", default="4,8,16", help="depths K to try, comma separated")
-    u.add_argument("--epochs", type=int, default=100)
-    u.add_argument("--seeds", type=int, default=3)
-    u.add_argument("--lr", type=float, default=1e-3)
-    u.add_argument("--batch", type=int, default=128)
+    u.add_argument("--epochs", type=int, default=100, help="training epochs per network")
+    u.add_argument("--seeds", type=int, default=3, help="training runs per depth (seeds)")
+    u.add_argument("--lr", type=float, default=1e-3, help="learning rate")
+    u.add_argument("--batch", type=int, default=128, help="batch size")
     u.add_argument(
         "--shared", action="store_true", help="share W between layers (fewer parameters)"
     )
-    u.add_argument("--topk", type=int, default=3)
-    u.add_argument("--seed", type=int, default=0)
-    u.add_argument("--out", default="dlnet_out")
+    u.add_argument("--topk", type=int, default=3, help="number of exported networks")
+    u.add_argument("--seed", type=int, default=0, help="random seed (split, initialisation)")
+    u.add_argument("--out", default="dlnet_out", help="output folder (leaderboard + packages)")
+    cli_util.add_device_options(u)

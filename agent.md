@@ -1,227 +1,227 @@
-# agent.md — Kiến trúc dự kiến của DLNet
+# agent.md — Planned architecture of DLNet
 
-> Framework **tổng quát** tự động thiết kế mạng deep learning: đầu vào là **dữ liệu bất kỳ** (tabular, chuỗi thời gian, ảnh, ảnh siêu phổ HSI, tín hiệu, tensor…), DLNet **phân tích dữ liệu, tự ghép và so sánh nhiều kiến trúc**, rồi trả về **danh sách Top-K baseline PyTorch đã xếp hạng** (top1, top2, …) để người dùng mang đi huấn luyện đầy đủ. Mục tiêu: thay cho việc thử tay, tiết kiệm thời gian và tìm baseline cho độ chính xác cao nhất.
-> Cơ sở lý thuyết: *Modular Deep Learning* (Pfeiffer, Ruder, Vulić, Ponti — arXiv:2302.11529).
+> A **general** framework that automatically designs deep learning networks: the input is **any data** (tabular, time series, images, hyperspectral images (HSI), signals, tensors…). DLNet **analyzes the data, assembles and compares many architectures on its own**, then returns a **ranked Top-K list of PyTorch baselines** (top1, top2, …) that the user takes away for full training. Goal: replace manual trial and error, save time, and find the baseline with the highest accuracy.
+> Theoretical basis: *Modular Deep Learning* (Pfeiffer, Ruder, Vulić, Ponti — arXiv:2302.11529).
 
 ---
 
-## 1. Mục tiêu & phạm vi
+## 1. Goals & scope
 
-| | Nội dung |
+| | Content |
 |---|---|
-| **Input** | Dữ liệu + nhãn (+ loại tác vụ, hoặc `auto` để DLNet tự nhận) + ngân sách (thời gian GPU, VRAM, tham số) + `K` (số baseline muốn nhận). |
-| **Output** | **Top-K baseline** xếp hạng, mỗi cái là một gói PyTorch độc lập (`model.py`, `config.yaml`, `train.py`, `report.md`, test) + `leaderboard` so sánh + công thức huấn luyện đầy đủ gợi ý (xem §12.3). |
-| **Tính tổng quát** | Lõi (spec, registry, search, đánh giá, đóng gói) không phụ thuộc loại dữ liệu; mỗi loại dữ liệu là một **domain plugin** (§14). HSI là plugin đầu tiên, không phải phạm vi duy nhất. |
-| **Giá trị cốt lõi** | **Tự động hóa việc thử tay**: một lệnh ra Top-K baseline kèm bằng chứng, tiết kiệm thời gian đề xuất baseline (§12). |
-| **Cách làm** | (1) Phân tích dữ liệu → (2) ước lượng "độ phức tạp" & cấu trúc → (3) chọn họ kiến trúc + module → (4) tìm kiếm cấu hình trong không gian có ràng buộc → (5) đóng gói. |
-| **Ngoài phạm vi** | Viết paper, đảm bảo tính mới khoa học; thu thập dữ liệu; NAS từ-đầu quy mô lớn; huấn luyện LLM. |
+| **Input** | Data + labels (+ task type, or `auto` so DLNet detects it) + budget (GPU time, VRAM, parameters) + `K` (number of baselines wanted). |
+| **Output** | **Top-K baselines**, ranked, each a self-contained PyTorch package (`model.py`, `config.yaml`, `train.py`, `report.md`, tests) + a comparison `leaderboard` + a suggested full training recipe (see §12.3). |
+| **Generality** | The core (spec, registry, search, evaluation, packaging) does not depend on the data type; each data type is a **domain plugin** (§14). HSI is the first plugin, not the only scope. |
+| **Core value** | **Automating manual trial and error**: one command yields Top-K baselines with evidence, saving the time of proposing baselines (§12). |
+| **Approach** | (1) Analyze the data → (2) estimate "complexity" & structure → (3) choose the architecture family + modules → (4) search configurations in a constrained space → (5) package. |
+| **Out of scope** | Writing papers, guaranteeing scientific novelty; data collection; large-scale from-scratch NAS; LLM training. |
 
-### Lưu ý quan trọng về paper
-Paper 2302.11529 là **survey về học sâu dạng mô-đun**, *không* phải thuật toán AutoML hay tensor decomposition. Ta dùng nó làm **ngôn ngữ thiết kế chuẩn hóa**: mọi mạng được mô tả bằng bốn trục độc lập
-**Computation · Routing · Aggregation · Training setting**. Phần *ước lượng* (profiling, scaling law, tensor rank) và *unfolding* là đóng góp của DLNet, ghép lên khung này.
+### Important note about the paper
+Paper 2302.11529 is a **survey of modular deep learning**, *not* an AutoML algorithm or tensor decomposition. We use it as a **standardized design language**: every network is described by four independent axes
+**Computation · Routing · Aggregation · Training setting**. The *estimation* part (profiling, scaling law, tensor rank) and *unfolding* are DLNet's own contributions, layered on this frame.
 
 ---
 
-## 2. Ánh xạ khung của paper → kiến trúc DLNet
+## 2. Mapping the paper's framework → DLNet architecture
 
-Một mô-đun hóa hàm theo paper: `y = g_γ( { f_i(x) · r_ρ(x)_i } )`.
+A module parameterizes a function per the paper: `y = g_γ( { f_i(x) · r_ρ(x)_i } )`.
 
-| Trục (paper) | Lựa chọn trong paper | Vai trò trong DLNet |
+| Axis (paper) | Choices in the paper | Role in DLNet |
 |---|---|---|
-| **Computation `f`** | Parameter composition (LoRA, sparse/masks, intrinsic dim.) · Input composition (prompt/prefix tuning) · Function composition (adapter, Compacter) · Hypernetwork | `ModuleZoo`: thư viện module chuẩn hóa. **Thêm**: *Tensor-decomposed module* (CP/Tucker/TT/TR) và *Unfolded module*. |
-| **Routing `r`** | Fixed · Learned (soft: MoE; hard: top-k, Routing Networks, PathNet) · Hypernetwork routing | `Router`: fixed khi có metadata tin cậy (domain/task/ngôn ngữ), learned khi không; có chống module-collapse. |
-| **Aggregation `g`** | Parameter (weight merging, task arithmetic) · Representation (weighted avg, AdapterFusion) · Input (concat prompt) · Function (sequential/hierarchical) | `Aggregator`: chọn theo topology mạng. |
-| **Training setting** | Multitask chung · Continual · Parameter-efficient transfer (frozen backbone) | `TrainingRecipe`: gắn với ràng buộc dữ liệu (ít nhãn → PEFT; nhiều domain → multitask/routing). |
+| **Computation `f`** | Parameter composition (LoRA, sparse/masks, intrinsic dim.) · Input composition (prompt/prefix tuning) · Function composition (adapter, Compacter) · Hypernetwork | `ModuleZoo`: a library of standardized modules. **Added**: *Tensor-decomposed module* (CP/Tucker/TT/TR) and *Unfolded module*. |
+| **Routing `r`** | Fixed · Learned (soft: MoE; hard: top-k, Routing Networks, PathNet) · Hypernetwork routing | `Router`: fixed when reliable metadata exists (domain/task/language), learned otherwise; with module-collapse protection. |
+| **Aggregation `g`** | Parameter (weight merging, task arithmetic) · Representation (weighted avg, AdapterFusion) · Input (concat prompt) · Function (sequential/hierarchical) | `Aggregator`: chosen according to the network topology. |
+| **Training setting** | Joint multitask · Continual · Parameter-efficient transfer (frozen backbone) | `TrainingRecipe`: tied to data constraints (few labels → PEFT; many domains → multitask/routing). |
 
-Quy tắc chọn tắt rút ra từ paper (dùng làm *prior* cho bộ gợi ý, sẽ kiểm chứng thực nghiệm):
-- Cần chi phí thấp nhất, thay thế "cắm vào" → **parameter composition** (LoRA, sparse).
-- Cực kỳ tiết kiệm tham số, backbone lớn → **input composition**.
-- Cần hiệu năng cao nhất, chấp nhận thêm tham số → **function composition** (adapter).
-- Có metadata tin cậy → **fixed routing**; không có → **learned routing** + regularizer.
+Shortcut rules drawn from the paper (used as a *prior* for the recommender, to be validated experimentally):
+- Need the lowest cost, "plug-in" replacement → **parameter composition** (LoRA, sparse).
+- Extremely parameter-frugal, large backbone → **input composition**.
+- Need the highest performance, accept extra parameters → **function composition** (adapter).
+- Reliable metadata available → **fixed routing**; otherwise → **learned routing** + regularizer.
 
 ---
 
-## 3. Kiến trúc tổng thể (pipeline)
+## 3. Overall architecture (pipeline)
 
 ```
-  Data ──► [0 Plugin Router]  nhận loại dữ liệu → chọn domain plugin (§14)
+  Data ──► [0 Plugin Router]  detect the data type → choose the domain plugin (§14)
                 │                 (loader, split, metric, stem, preset, prior)
                 ▼
           [1 Ingest & Profile] ──► DataProfile
                 │
                 ▼
-          [2 Estimator]  (ước lượng độ phức tạp & cấu trúc)
+          [2 Estimator]  (estimate complexity & structure)
      ┌──────────┬───────────────┬────────────────┬──────────────────┐
      ▼          ▼               ▼                ▼
  Capacity    Tensor-structure  Inverse-problem  Modularity est.
- (scaling)   (rank, unfolding) (có model vật lý?) (domain/task)
+ (scaling)   (rank, unfolding) (physical model?) (domain/task)
      └──────────┴───────────────┴────────────────┘
                 │  ProblemSpec
                 ▼
-          [3 Candidate Generator]  prior + preset + tự ghép từ Library (§13)
-                │  hàng chục–trăm ứng viên hợp lệ (đã qua cost model)
+          [3 Candidate Generator]  prior + preset + self-assembly from the Library (§13)
+                │  tens to hundreds of valid candidates (already through the cost model)
                 ▼
           [4 Search & Rank]  proxy → short-train → multi-seed (§12.3)
-                │  bảng xếp hạng ± std, nhóm "chưa phân biệt được"
+                │  ranking table ± std, "indistinguishable" groups
                 ▼
-          [5 Compiler]  ArchSpec ─► nn.Module PyTorch
+          [5 Compiler]  ArchSpec ─► PyTorch nn.Module
                 │
                 ▼
-          [6 Packager]  Top-K gói baseline + leaderboard + report
+          [6 Packager]  Top-K baseline packages + leaderboard + report
 ```
 
 ### 3.1 Ingest & Profile (`dlnet/data`)
-Trích `DataProfile`: modality, shape, kích thước mẫu N, số chiều/kênh, tỉ lệ nhiễu, mất cân bằng lớp, phụ thuộc thời gian/không gian (ACF, FFT phổ), thưa, missing, **metadata nhóm** (domain/task/ngôn ngữ) nếu có. Có cache + kiểm thử tính nhất quán.
+Extract a `DataProfile`: modality, shape, sample size N, number of dimensions/channels, noise ratio, class imbalance, temporal/spatial dependence (ACF, FFT spectrum), sparsity, missing values, and **group metadata** (domain/task/language) if present. Includes a cache + consistency checks.
 
-### 3.2 Estimator (`dlnet/estimate`) — "ước lượng qua thuật toán tính toán"
-Đây là phần người dùng yêu cầu: dùng **thuật toán đo được**, không đoán.
+### 3.2 Estimator (`dlnet/estimate`) — "estimation via computational algorithms"
+This is the part the user asked for: use **measurable algorithms**, not guesses.
 
-1. **Capacity / độ khó**: 
-   - Probe nhanh: huấn luyện model nhỏ ở vài mức N (learning-curve) → ngoại suy scaling law `L(N)=a·N^{-b}+c` để biết dữ liệu có "đủ cho model lớn" không.
-   - Intrinsic dimension (TwoNN / MLE), PCA/SVD spectrum → độ rộng hợp lý của lớp ẩn.
-   - **Scaling exponent từ intrinsic dimension** (Sharma & Kaplan, `ref/03_scaling-law-data-manifold_2004.10802.pdf`): khi dữ liệu đủ nhiều, loss theo số tham số `L ∝ N^{-α}` với `α ≈ 4/d` (d = intrinsic dimension). Dùng như sau:
-     1. Ước lượng `d` bằng TwoNN/MLE trên (embedding của) dữ liệu → `α̂ = 4/d`.
-     2. Fit song song `α` thực nghiệm từ learning-curve; so sánh `α̂` với `α` đo được làm kiểm tra chéo.
-     3. Từ `α` suy ra **lợi suất giảm dần**: tăng tham số ×k chỉ giảm loss ×`k^{-α}`; nếu `d` lớn (α nhỏ) thì ưu tiên mô hình nhỏ/nén hơn, nếu `d` nhỏ thì mở rộng mô hình có hiệu quả. Kết quả là **dung lượng khuyến nghị** `N*` (tham số) đưa vào `ProblemSpec` làm ngân sách mặc định cho Search.
-     - Giới hạn: công thức là lý thuyết cho miền dữ liệu dồi dào và loss cross-entropy/MSE; với N nhỏ chỉ dùng làm prior, luôn xác thực bằng short-train.
-   - Zero-cost proxy (grad-norm, SynFlow, NTK condition number) để xếp hạng sơ bộ.
-2. **Cấu trúc tensor** (`dlnet/tensor`):
-   - Biểu diễn dữ liệu như tensor bậc-k; tính **mode-n unfolding** và phổ singular từng mode → ước lượng **multilinear rank**.
-   - Thử CP / Tucker / Tensor-Train / Tensor-Ring; chọn theo lỗi tái tạo vs. số tham số (ngưỡng năng lượng, hoặc BIC/MDL).
-   - Kết luận: dữ liệu *low-rank rõ* → dùng lớp phân rã (compress/khởi tạo); *không* → giữ dense.
-3. **Có mô hình thuận không?** (bài toán nghịch: khôi phục ảnh, nén cảm biến, sparse coding, tách nguồn, matrix/tensor completion…): nếu có toán tử `A` đã biết hoặc học được → ứng viên **Deep Unfolding** (§5).
-4. **Modularity**: nếu có nhóm domain/task → kiểm tra phân bố giữa nhóm (MMD/độ lệch) để quyết định dùng module riêng + routing hay mạng chung.
+1. **Capacity / difficulty**: 
+   - Quick probe: train a small model at several levels of N (learning curve) → extrapolate the scaling law `L(N)=a·N^{-b}+c` to tell whether the data is "enough for a large model".
+   - Intrinsic dimension (TwoNN / MLE), PCA/SVD spectrum → a reasonable hidden-layer width.
+   - **Scaling exponent from intrinsic dimension** (Sharma & Kaplan, `ref/03_scaling-law-data-manifold_2004.10802.pdf`): when data is plentiful, loss versus parameter count follows `L ∝ N^{-α}` with `α ≈ 4/d` (d = intrinsic dimension). Use it as follows:
+     1. Estimate `d` with TwoNN/MLE on (an embedding of) the data → `α̂ = 4/d`.
+     2. In parallel, fit the empirical `α` from the learning curve; compare `α̂` with the measured `α` as a cross-check.
+     3. From `α` derive **diminishing returns**: scaling parameters ×k only reduces loss ×`k^{-α}`; if `d` is large (α small) prefer smaller/compressed models, if `d` is small scaling up the model is effective. The result is a **recommended capacity** `N*` (parameters) fed into `ProblemSpec` as the default budget for Search.
+     - Limitation: the formula is theoretical for the data-rich regime and cross-entropy/MSE loss; with small N use it only as a prior, always validate with short-train.
+   - Zero-cost proxies (grad-norm, SynFlow, NTK condition number) for a preliminary ranking.
+2. **Tensor structure** (`dlnet/tensor`):
+   - Represent the data as an order-k tensor; compute the **mode-n unfolding** and the singular spectrum of each mode → estimate the **multilinear rank**.
+   - Try CP / Tucker / Tensor-Train / Tensor-Ring; choose by reconstruction error vs. parameter count (energy threshold, or BIC/MDL).
+   - Conclusion: *clearly low-rank* data → use decomposed layers (compress/initialize); *not* → keep dense.
+3. **Is there a forward model?** (inverse problems: image restoration, sensor compression, sparse coding, source separation, matrix/tensor completion…): if a known or learnable operator `A` exists → a **Deep Unfolding** candidate (§5).
+4. **Modularity**: if domain/task groups exist → check the distribution across groups (MMD/divergence) to decide between separate modules + routing or a shared network.
 
-Đầu ra `ProblemSpec` (JSON) gồm: modality, N, intrinsic-dim, ước lượng rank, cờ `has_forward_model`, cờ `has_groups`, ràng buộc tài nguyên.
+The `ProblemSpec` output (JSON) contains: modality, N, intrinsic-dim, rank estimate, the `has_forward_model` flag, the `has_groups` flag, resource constraints.
 
 ### 3.3 Architecture Recommender (`dlnet/recommend`)
-- **Giai đoạn 1 — Rule prior** (xác định, giải thích được): bảng luật từ §2 + modality (ảnh→CNN/ViT, chuỗi→TCN/Transformer/SSM, tabular→MLP/FT-Transformer/GBDT-like MLP...).
-- **Giai đoạn 2 — Meta-learned** (sau khi có dữ liệu thực nghiệm): regress từ `ProblemSpec` → hiệu năng của từng `ArchSpec` (kho kết quả benchmark nội bộ, như meta-learning/AutoML warm-start).
-- Trả về tập ứng viên `ArchSpec` kèm lý do (đầu vào của bước Search & Rank, không phải kết quả cuối).
+- **Stage 1 — Rule prior** (deterministic, explainable): a rule table from §2 + modality (image→CNN/ViT, sequence→TCN/Transformer/SSM, tabular→MLP/FT-Transformer/GBDT-like MLP...).
+- **Stage 2 — Meta-learned** (once experimental data exists): regress from `ProblemSpec` → the performance of each `ArchSpec` (an internal benchmark results store, like meta-learning/AutoML warm-start).
+- Returns a set of candidate `ArchSpec`s with reasons (input to the Search & Rank step, not the final result).
 
 ### 3.4 Search & Refine (`dlnet/search`)
-- Không gian **có cấu trúc, nhỏ** (4 trục × siêu tham số) thay vì NAS vô hạn.
-- Thuật toán: Bayesian Optimization / Successive Halving / evolutionary; đánh giá bằng zero-cost proxy rồi short-train.
-- Đa mục tiêu: accuracy, #params, FLOPs, latency → Pareto front; luôn tôn trọng ràng buộc cứng.
-- Mọi lần chạy ghi seed, config, metric (tái lập).
-- Kết quả cuối là **bảng xếp hạng Top-K** theo §12.3.
+- A **structured, small** space (4 axes × hyperparameters) instead of unbounded NAS.
+- Algorithms: Bayesian Optimization / Successive Halving / evolutionary; evaluate with zero-cost proxies and then short-train.
+- Multi-objective: accuracy, #params, FLOPs, latency → Pareto front; always respect hard constraints.
+- Every run records seed, config, metrics (reproducibility).
+- The final result is the **Top-K ranking table** per §12.3.
 
 ### 3.5 Compiler (`dlnet/compile`)
-`ArchSpec` (YAML/dataclass) ⟶ `torch.nn.Module` qua registry. Mỗi module đăng ký `Computation/Router/Aggregator`. Có kiểm tra shape tĩnh và `torch.fx`/`torch.compile` smoke test.
+`ArchSpec` (YAML/dataclass) ⟶ `torch.nn.Module` through the registry. Each module registers `Computation/Router/Aggregator`. Includes static shape checks and a `torch.fx`/`torch.compile` smoke test.
 
 ### 3.6 Packager (`dlnet/package`)
-Xuất thư mục kết quả; mỗi baseline độc lập, chỉ phụ thuộc PyTorch:
+Exports the result folder; each baseline is self-contained and depends only on PyTorch:
 ```
 dlnet_out/
- ├─ leaderboard.md / leaderboard.json   # xếp hạng, metric ± std, params, FLOPs, thời gian
+ ├─ leaderboard.md / leaderboard.json   # ranking, metric ± std, params, FLOPs, time
  ├─ profile.json                        # DataProfile + ProblemSpec
- ├─ reference/                          # kết quả bộ baseline tham chiếu (§12.2)
+ ├─ reference/                          # results of the reference baseline set (§12.2)
  ├─ top1_<name>/
- │   ├─ model.py        # nn.Module đã sinh, đọc được, có docstring
+ │   ├─ model.py        # generated nn.Module, readable, with docstrings
  │   ├─ config.yaml     # ArchSpec + hyperparams + seed
- │   ├─ train.py        # vòng huấn luyện (+ eval) với công thức gợi ý
- │   ├─ init.pt         # (tuỳ chọn) khởi tạo từ phân rã tensor / pretrained
- │   ├─ report.md       # vì sao chọn, điểm ± std, chi phí, rủi ro
- │   └─ tests/          # test shape, forward/backward, tái lập
+ │   ├─ train.py        # training loop (+ eval) with the suggested recipe
+ │   ├─ init.pt         # (optional) initialization from tensor decomposition / pretrained
+ │   ├─ report.md       # why chosen, score ± std, cost, risks
+ │   └─ tests/          # shape, forward/backward, reproducibility tests
  ├─ top2_<name>/ ...
  └─ topK_<name>/
 ```
 
 ---
 
-## 4. Tensor decomposition trong framework
+## 4. Tensor decomposition in the framework
 
-Hai chỗ dùng, tách bạch:
-1. **Trên dữ liệu** (phân tích): rank ước lượng → quyết định kích thước/độ nén (§3.2).
-2. **Trên trọng số** (module): thay lớp dense/conv bằng dạng phân rã.
+Two uses, kept separate:
+1. **On the data** (analysis): the estimated rank → decides size/compression (§3.2).
+2. **On the weights** (modules): replace dense/conv layers with decomposed forms.
 
-| Phân rã | Dùng cho | Ghi chú |
+| Decomposition | Used for | Notes |
 |---|---|---|
-| CP | Conv kernel, embedding | Rất gọn, nhưng huấn luyện nhạy |
-| Tucker | Conv / lớp nhiều mode | Cân bằng nén–độ chính xác |
-| Tensor-Train / Tensor-Ring | FC lớn, embedding, attention proj. | Nén mạnh, mở rộng tốt |
-| LoRA (low-rank) | Parameter composition (paper) | Là trường hợp ma trận của phân rã |
+| CP | Conv kernel, embedding | Very compact, but training is sensitive |
+| Tucker | Conv / multi-mode layers | Balances compression and accuracy |
+| Tensor-Train / Tensor-Ring | Large FC, embedding, attention proj. | Strong compression, scales well |
+| LoRA (low-rank) | Parameter composition (paper) | The matrix special case of decomposition |
 
-Quan hệ với paper: phân rã hạng thấp chính là một dạng **parameter composition** (`θ ⊕ Δθ` với Δθ low-rank/tensor-factorized). DLNet tổng quát hóa LoRA → **Tensor-LoRA** như một `Computation` module.
+Relation to the paper: low-rank decomposition is itself a form of **parameter composition** (`θ ⊕ Δθ` with Δθ low-rank/tensor-factorized). DLNet generalizes LoRA → **Tensor-LoRA** as a `Computation` module.
 
-### Tensor-LoRA: cơ sở và thiết kế
-Tensor-LoRA = adapter/delta-weight được tham số hóa bằng cấu trúc tensor thay vì cặp ma trận `B·A`. Dựa trên ba nguồn trong `ref/`:
+### Tensor-LoRA: basis and design
+Tensor-LoRA = an adapter/delta-weight parameterized by a tensor structure instead of the matrix pair `B·A`. Based on three sources in `ref/`:
 
-| Nguồn | Đóng góp được dùng |
+| Source | Contribution used |
 |---|---|
-| **Tensorizing Neural Networks** (Novikov, 1509.06569) | Reshape ma trận `W ∈ R^{M×N}` thành tensor bậc-d (`M=∏m_k`, `N=∏n_k`) rồi biểu diễn bằng **Tensor-Train**; số tham số giảm từ `MN` xuống `∑ r_{k-1} m_k n_k r_k`. Dùng cho lớp FC/projection lớn. |
-| **Tensor Ring** (Zhao, 1606.05535) | Vòng lõi tensor, không cố định rank biên như TT → tham số hóa linh hoạt, bất biến theo hoán vị vòng; dùng khi TT bị nghẽn rank ở hai đầu. |
-| **Compacter** (Mahabadi, 2106.04647) | Adapter hạng thấp dạng **tổng tích Kronecker** `W = ∑_i A_i ⊗ (u_i v_iᵀ)`, chia sẻ `A_i` giữa các lớp → cực ít tham số; là mẫu thiết kế để chia sẻ lõi tensor giữa nhiều adapter/module. |
+| **Tensorizing Neural Networks** (Novikov, 1509.06569) | Reshape a matrix `W ∈ R^{M×N}` into an order-d tensor (`M=∏m_k`, `N=∏n_k`) and represent it with **Tensor-Train**; the parameter count drops from `MN` to `∑ r_{k-1} m_k n_k r_k`. Used for large FC/projection layers. |
+| **Tensor Ring** (Zhao, 1606.05535) | A ring of tensor cores, without TT's fixed boundary rank → flexible parameterization, invariant under circular permutation; used when TT is rank-bottlenecked at both ends. |
+| **Compacter** (Mahabadi, 2106.04647) | A low-rank adapter in the form of a **sum of Kronecker products** `W = ∑_i A_i ⊗ (u_i v_iᵀ)`, sharing `A_i` across layers → extremely few parameters; the design pattern for sharing tensor cores across many adapters/modules. |
 
-Thiết kế module `TensorLoRA`:
-- `Δθ = TT/TR/Kronecker(cores)`, `θ_eff = θ_frozen + (α/r)·Δθ`; backbone đóng băng (training setting = parameter-efficient transfer).
-- Tham số điều khiển trong `ArchSpec`: `format ∈ {lora, tt, tr, kronecker}`, `factor_shape` (cách reshape), `rank` (hoặc danh sách rank), `share_cores` (kiểu Compacter).
-- Chọn `format` bằng ước lượng ở §3.2: nếu trọng số/ma trận biến đổi có phổ singular suy giảm nhanh theo nhiều mode → TT/TR; ngược lại giữ LoRA (ma trận).
-- Khởi tạo: phân rã trọng số pretrained (TT-SVD / TR-SVD) khi có, nếu không thì khởi tạo nhỏ để `Δθ ≈ 0`.
-- Kiểm thử bắt buộc: `Δθ` tái tạo đúng shape; số tham số theo công thức; gradient chảy qua mọi lõi; với `rank` đủ lớn tái tạo được LoRA chuẩn.
-- Rủi ro đã biết: nén CNN bằng TT/TR dễ mất độ chính xác, CP dễ bất ổn số học (xem `ref/04_stable-lowrank-cp-cnn_2008.05441.pdf`) → mặc định dùng TT/TR cho FC/projection, Tucker cho conv, CP chỉ khi có bước ổn định hóa.
+`TensorLoRA` module design:
+- `Δθ = TT/TR/Kronecker(cores)`, `θ_eff = θ_frozen + (α/r)·Δθ`; frozen backbone (training setting = parameter-efficient transfer).
+- Control parameters in `ArchSpec`: `format ∈ {lora, tt, tr, kronecker}`, `factor_shape` (how to reshape), `rank` (or a list of ranks), `share_cores` (Compacter style).
+- Choose `format` using the estimate in §3.2: if the weight/transform matrix has a singular spectrum that decays fast across several modes → TT/TR; otherwise keep LoRA (matrix).
+- Initialization: decompose the pretrained weights (TT-SVD / TR-SVD) when available, otherwise use a small initialization so that `Δθ ≈ 0`.
+- Mandatory tests: `Δθ` is reconstructed with the right shape; parameter count matches the formula; gradients flow through every core; with a large enough `rank` it can reproduce standard LoRA.
+- Known risks: compressing CNNs with TT/TR easily loses accuracy, CP is prone to numerical instability (see `ref/04_stable-lowrank-cp-cnn_2008.05441.pdf`) → default to TT/TR for FC/projection, Tucker for conv, CP only with a stabilization step.
 
-### Kết quả đo M7 (`python scripts/bench_tensor.py`, scikit-learn digits, 3 seed, 40 epoch)
-Đã có: `dlnet/tensor_lora.py` (`TensorLoRALinear` với `lora`/`tt`/`tr`/`kronecker`, `apply_tensor_lora`, `merge_tensor_lora`, `tt_svd`), `dlnet/tensor.py` (`hosvd`, `multilinear_rank`, `compress_report`), lớp `TRLinear` và họ `tr_resmlp` trong `dlnet/library.py`. Công thức LoRA (eq. 3), Compacter (eq. 5) và Tensor Ring (eq. 1) đã đối chiếu PDF trong `ref/`; TT-SVD và HOSVD viết từ trí nhớ, có test đáp án đóng.
+### M7 measurements (`python scripts/bench_tensor.py`, scikit-learn digits, 3 seeds, 40 epochs)
+Available: `dlnet/tensor_lora.py` (`TensorLoRALinear` with `lora`/`tt`/`tr`/`kronecker`, `apply_tensor_lora`, `merge_tensor_lora`, `tt_svd`), `dlnet/tensor.py` (`hosvd`, `multilinear_rank`, `compress_report`), the `TRLinear` layer and the `tr_resmlp` family in `dlnet/library.py`. The LoRA (eq. 3), Compacter (eq. 5) and Tensor Ring (eq. 1) formulas were checked against the PDFs in `ref/`; TT-SVD and HOSVD were written from memory, with closed-form-answer tests.
 
-**A. Nén trọng số** (ResMLP rộng 256, sâu 2, 10 lớp):
+**A. Weight compression** (ResMLP width 256, depth 2, 10 classes):
 
-| Lớp ẩn | Tham số | Giảm | Test accuracy | Mất so với dense |
+| Hidden layer | Parameters | Reduction | Test accuracy | Loss vs. dense |
 |---|---|---|---|---|
-| dense (`resmlp`) | 283.914 | 0% | 0,9755 ± 0,0044 | 0 |
-| `tt_resmlp` r=16 | 54.538 | 80,8% | 0,9774 ± 0,0034 | −0,0018 |
-| `tt_resmlp` r=4 | 29.962 | 89,4% | 0,9719 ± 0,0046 | +0,0036 |
-| `tr_resmlp` r=4 | 54.538 | 80,8% | 0,9764 ± 0,0051 | −0,0009 |
-| `tr_resmlp` r=2 | 29.962 | 89,4% | 0,9755 ± 0,0022 | 0,0000 |
-| `lowrank_mlp` r=16 | 27.658 | 90,3% | 0,9792 ± 0,0026 | −0,0036 |
+| dense (`resmlp`) | 283,914 | 0% | 0.9755 ± 0.0044 | 0 |
+| `tt_resmlp` r=16 | 54,538 | 80.8% | 0.9774 ± 0.0034 | −0.0018 |
+| `tt_resmlp` r=4 | 29,962 | 89.4% | 0.9719 ± 0.0046 | +0.0036 |
+| `tr_resmlp` r=4 | 54,538 | 80.8% | 0.9764 ± 0.0051 | −0.0009 |
+| `tr_resmlp` r=2 | 29,962 | 89.4% | 0.9755 ± 0.0022 | 0.0000 |
+| `lowrank_mlp` r=16 | 27,658 | 90.3% | 0.9792 ± 0.0026 | −0.0036 |
 
-Mọi chênh lệch nằm trong độ lệch chuẩn qua seed: nén 80–90% không làm giảm accuracy đo được trên bộ này. Low-rank thường (ma trận) đạt kết quả tương đương TT/TR, nên chưa có bằng chứng TT/TR hơn low-rank.
+All differences fall within the standard deviation across seeds: 80–90% compression does not measurably reduce accuracy on this dataset. Plain low-rank (matrix) matches TT/TR, so there is no evidence yet that TT/TR beat low-rank.
 
-**B. Tensor-LoRA** (pretrain trên chữ số 0–4, thích nghi sang 5–9 với 100 nhãn, backbone đóng băng, head mới luôn được huấn luyện):
+**B. Tensor-LoRA** (pretrain on digits 0–4, adapt to 5–9 with 100 labels, frozen backbone, the new head always trained):
 
-| Phương pháp | Tham số huấn luyện | Test accuracy trên 5–9 |
+| Method | Trained parameters | Test accuracy on 5–9 |
 |---|---|---|
-| huấn luyện từ đầu | 41.989 | 0,9508 ± 0,0118 |
-| fine-tune toàn bộ | 41.989 | 0,9235 ± 0,0279 |
-| chỉ head | 645 | 0,5647 ± 0,0498 |
-| LoRA r=4 | 3.461 | 0,7978 ± 0,0648 |
-| TT r=4 | 3.973 | 0,8142 ± 0,0491 |
-| TR r=2 | 3.973 | 0,8342 ± 0,0670 |
-| Kronecker n=2, r=1 | 1.373 | 0,6321 ± 0,0545 |
+| train from scratch | 41,989 | 0.9508 ± 0.0118 |
+| full fine-tune | 41,989 | 0.9235 ± 0.0279 |
+| head only | 645 | 0.5647 ± 0.0498 |
+| LoRA r=4 | 3,461 | 0.7978 ± 0.0648 |
+| TT r=4 | 3,973 | 0.8142 ± 0.0491 |
+| TR r=2 | 3,973 | 0.8342 ± 0.0670 |
+| Kronecker n=2, r=1 | 1,373 | 0.6321 ± 0.0545 |
 
-Kết luận trung thực: với backbone nhỏ pretrain trên 5 chữ số, pretrain **không giúp** (huấn luyện từ đầu tốt nhất) và mọi adapter kém fine-tune toàn bộ 9–30 điểm. TT/TR ngang LoRA ở cùng số tham số (chênh lệch trong mức nhiễu). Phép đo này chỉ xác nhận module chạy đúng; muốn đánh giá Tensor-LoRA cần backbone pretrained lớn, DLNet chưa có.
+Honest conclusion: with a small backbone pretrained on 5 digits, pretraining **does not help** (training from scratch is best) and every adapter falls 9–30 points short of full fine-tuning. TT/TR match LoRA at the same parameter count (differences within noise). This measurement only confirms that the module runs correctly; evaluating Tensor-LoRA properly needs a large pretrained backbone, which DLNet does not have yet.
 
-**C. HOSVD** (khối tổng hợp 48×48×40, rank Tucker (6,6,4) + nhiễu 5%): giữ 99% năng lượng mỗi mode cho đúng rank [6,6,4], lưu 0,95% số phần tử, sai số tương đối 0,050 (cận lý thuyết 0,081). HOSVD **chưa** được dùng làm tiền xử lý trong plugin HSI: nhân tử không gian phải fit trên cả ảnh, kể cả pixel test, trái quy tắc "chỉ fit trên train".
+**C. HOSVD** (48×48×40 synthetic block, Tucker rank (6,6,4) + 5% noise): keeping 99% of the energy per mode recovers exactly the rank [6,6,4], stores 0.95% of the elements, relative error 0.050 (theoretical bound 0.081). HOSVD is **not yet** used as preprocessing in the HSI plugin: the spatial factors would have to be fit on the whole image, including test pixels, which violates the "fit on train only" rule.
 
 ---
 
-## 5. Deep Unfolding (khi cần)
+## 5. Deep Unfolding (when needed)
 
-Điều kiện kích hoạt: `has_forward_model = true` (bài toán nghịch/tối ưu lặp có cấu trúc).
-- Chọn thuật toán lặp nền: ISTA/FISTA, ADMM, Proximal Gradient, AMP, Unrolled Gradient Descent, (với tensor) **iterative tensor completion/ALS**.
-- Mỗi vòng lặp → một **tầng**; tham số (bước, ngưỡng, toán tử) trở thành **học được**, có thể chia sẻ hoặc riêng từng tầng.
-- Số tầng `K` do Search chọn theo ngân sách tính toán.
-- Trong khung paper: unfolding là **function composition tuần tự** (sequential aggregation); các tham số học được có thể sinh bằng hypernetwork.
-- Lợi ích: ít tham số, diễn giải được, hội tụ nhanh; kèm kiểm tra so với thuật toán lặp gốc làm baseline.
+Activation condition: `has_forward_model = true` (an inverse problem / structured iterative optimization).
+- Choose the underlying iterative algorithm: ISTA/FISTA, ADMM, Proximal Gradient, AMP, Unrolled Gradient Descent, (for tensors) **iterative tensor completion/ALS**.
+- Each iteration → one **layer**; the parameters (step, threshold, operator) become **learnable**, and can be shared or separate per layer.
+- The number of layers `K` is chosen by Search according to the compute budget.
+- In the paper's framework: unfolding is **sequential function composition** (sequential aggregation); the learnable parameters can be generated by a hypernetwork.
+- Benefits: few parameters, interpretable, fast convergence; accompanied by a comparison against the original iterative algorithm as a baseline.
 
-### Kết quả đo M8 (`python scripts/bench_unfold.py`)
-Đã có: `dlnet/unfold.py` (`ista`, `fista`, `LISTA` dạng weight-coupled LISTA-CP theo Chen et al., arXiv:1808.10038 phương trình 10, đã đối chiếu PDF; FISTA viết từ trí nhớ), lệnh `dlnet unfold --data problem.npz --layers 4,8,16` (file `.npz` chứa `A` m×n, `Y` N×m, `X` N×n). Mạng chưa huấn luyện **bằng đúng** K vòng ISTA (có test), nên mọi cải thiện là do học.
+### M8 measurements (`python scripts/bench_unfold.py`)
+Available: `dlnet/unfold.py` (`ista`, `fista`, `LISTA` as weight-coupled LISTA-CP following Chen et al., arXiv:1808.10038 equation 10, checked against the PDF; FISTA written from memory), the command `dlnet unfold --data problem.npz --layers 4,8,16` (the `.npz` file holds `A` m×n, `Y` N×m, `X` N×n). The untrained network **equals exactly** K ISTA iterations (tested), so every improvement comes from learning.
 
-Giao thức: chia 60/20/20; ISTA và FISTA chạy **đúng K vòng** với λ tune trên validation (19 giá trị); LISTA huấn luyện end-to-end (Adam, MSE, cosine, giữ trọng số tốt nhất trên validation), 3 seed; "thắng" khi mean + std trên test thấp hơn solver cổ điển tốt hơn.
+Protocol: 60/20/20 split; ISTA and FISTA run **exactly K iterations** with λ tuned on validation (19 values); LISTA is trained end-to-end (Adam, MSE, cosine, keeping the best weights on validation), 3 seeds; it "wins" when mean + std on test is lower than the better classical solver.
 
-Dữ liệu tổng hợp m=64, n=128, 10% phần tử khác 0, SNR 30 dB, 3000/1000/1000 mẫu, 60 epoch (NMSE dB trên test, thấp hơn là tốt hơn):
+Synthetic data m=64, n=128, 10% nonzero entries, SNR 30 dB, 3000/1000/1000 samples, 60 epochs (test NMSE in dB, lower is better):
 
-| K | Tham số | LISTA | ISTA cùng K | FISTA cùng K | Lợi | Thắng cả hai |
+| K | Parameters | LISTA | ISTA same K | FISTA same K | Gain | Beats both |
 |---|---|---|---|---|---|---|
-| 4 | 32.772 | −9,39 | −2,79 | −3,14 | +6,25 dB | có |
-| 8 | 65.544 | −11,43 | −4,11 | −5,68 | +5,75 dB | có |
-| 16 | 131.088 | −13,39 | −5,99 | −10,05 | +3,34 dB | có |
+| 4 | 32,772 | −9.39 | −2.79 | −3.14 | +6.25 dB | yes |
+| 8 | 65,544 | −11.43 | −4.11 | −5.68 | +5.75 dB | yes |
+| 16 | 131,088 | −13.39 | −5.99 | −10.05 | +3.34 dB | yes |
 
-Độ lệch chuẩn qua seed < 0,01 dB vì khởi tạo là tất định (W = A/L), seed chỉ đổi thứ tự batch. Giới hạn: chỉ một bài toán tổng hợp, một mức nhiễu; lợi thế giảm khi K tăng (FISTA đuổi kịp); solver cổ điển chạy đến hội tụ (K lớn) chưa được so. Chưa có ADMM/AMP, support selection (LISTA-CPSS), lịch huấn luyện theo tầng của paper, và toán tử A dạng hàm (blur, MRI).
+The standard deviation across seeds is < 0.01 dB because initialization is deterministic (W = A/L); the seed only changes the batch order. Limits: a single synthetic problem, a single noise level; the advantage shrinks as K grows (FISTA catches up); classical solvers run to convergence (large K) were not compared. Not yet available: ADMM/AMP, support selection (LISTA-CPSS), the paper's layer-wise training schedule, and function-form operators A (blur, MRI).
 
 ---
 
-## 6. Cấu trúc repo đề xuất
+## 6. Proposed repo structure
 
 ```
 DLNet/
@@ -231,8 +231,8 @@ DLNet/
  │   ├─ estimate/    # capacity, intrinsic-dim, proxies, modularity
  │   ├─ tensor/      # unfolding, CP/Tucker/TT/TR, rank selection
  │   ├─ plugins/     # tabular/ hsi/ image/ timeseries/ (loader, split, metric, stem, preset, prior)
- │   ├─ library/     # registry module + preset baseline nổi tiếng (xem §13)
- │   ├─ evaluate/    # split, bộ baseline tham chiếu, metric, báo cáo (xem §12)
+ │   ├─ library/     # module registry + well-known preset baselines (see §13)
+ │   ├─ evaluate/    # split, reference baseline set, metrics, reports (see §12)
  │   ├─ modules/     # computation/ routing/ aggregation/ unfolding/
  │   ├─ spec/        # ArchSpec, ProblemSpec (pydantic/dataclass)
  │   ├─ recommend/   # rules + meta-model
@@ -240,16 +240,16 @@ DLNet/
  │   ├─ compile/     # ArchSpec → nn.Module
  │   ├─ package/     # exporter + templates
  │   └─ cli.py       # `dlnet design --data X --task Y --budget Z`
- ├─ benchmarks/      # dataset chuẩn + baseline tham chiếu
+ ├─ benchmarks/      # standard datasets + reference baselines
  ├─ examples/
  └─ tests/
 ```
 
-Công nghệ: Python ≥3.10, PyTorch, `tensorly` (+`tensorly-torch`) cho phân rã, `optuna` cho search, `pydantic` cho spec, `pytest`.
+Technology: Python ≥3.10, PyTorch, `tensorly` (+`tensorly-torch`) for decomposition, `optuna` for search, `pydantic` for spec, `pytest`.
 
 ---
 
-## 7. Hợp đồng dữ liệu cốt lõi (rút gọn)
+## 7. Core data contract (abridged)
 
 ```yaml
 # ArchSpec
@@ -266,488 +266,496 @@ constraints:  {max_params: 5e6, max_latency_ms: 20}
 
 ---
 
-## 8. Lộ trình triển khai
+## 8. Implementation roadmap
 
-Nguyên tắc: lõi **tổng quát trước**, kiểm chứng end-to-end sớm trên dữ liệu nhỏ rẻ (tabular), rồi thêm plugin; HSI là plugin ưu tiên cao.
+Principle: **general core first**, validate end-to-end early on small cheap data (tabular), then add plugins; HSI is a high-priority plugin.
 
-| Mốc | Nội dung | Tiêu chí hoàn thành |
+| Milestone | Content | Completion criterion |
 |---|---|---|
-| **M0** | Khung repo, `ArchSpec/ProblemSpec`, registry module, compiler, giao diện plugin (§14) | Sinh model từ YAML, test pass |
-| **M1** | **End-to-end tổng quát**: plugin tabular + bộ ứng viên MLP/ResNet-MLP/FT-Transformer + proxy → short-train → **xuất Top-K + leaderboard** | `dlnet design --data x.csv --topk 3` ra 3 gói baseline chạy được |
-| **M2** | **Plugin HSI**: loader, split chống rò rỉ, preset 1D/2D/3D-CNN + HybridSN-style + CNN phân rã Tucker-2, metric OA/AA/Kappa | **Xong (v0.2.0)**: chạy thật trên Indian Pines, Pavia University; xếp hạng trên 3 lần chia khối (`--cv-splits`, §9 mục 7) |
-| **M3** | Giao thức đánh giá đầy đủ (§12.2–12.3): nhiều seed, nhóm "chưa phân biệt được", quy tắc chấp nhận | **Xong (v0.2.0)**: báo cáo tái lập, val và test đều có ± std qua seed và lần chia |
-| **M4** | Library mở rộng + tự ghép theo grammar (§13): SSRN, Transformer, Mamba/SSM, ResNet/ConvNeXt block | **Xong phần lõi (v0.3.0)**: registry có kiểu + grammar trong `hsi_lib.py`, test sinh ≥20 ứng viên hợp lệ. Chưa có: Mamba/SSM, ViT/Swin |
-| **M5** | Cost model + tiết kiệm thời gian: zero-cost proxy (theo §16.1), successive halving, cache, resume; **hyperparameter estimate (LR range test, noise scale) đã có, §16.2** | **Xong phần đo được (v0.4.0)**, xem §16.3: successive halving giảm 50–70% thời gian (dữ liệu tổng hợp), cùng top-1 trên tabular, lệch trong mức nhiễu trên HSI; proxy chỉ ghi thông tin vì chưa hơn đếm tham số; cache cho giai đoạn nhiều seed. Chưa có: FLOPs/VRAM, resume cho successive halving |
-| **M6** | Estimator: intrinsic dim → dung lượng, rank tensor | **Xong phần đo được (v0.5.0)**, xem §16.4: hai bộ ước lượng (TwoNN, MLE) kèm độ lệch chuẩn qua mẫu con và cờ `stable`; đo trên 5 bộ biết đáp án và 5 bộ thật. Chưa có: bằng chứng `capacity_hint` dự đoán đúng độ rộng tốt nhất (nên chỉ ghi thông tin) |
-| **M7** | Tensor: Tucker/HOSVD tiền xử lý, lớp TT/Tucker/TR, Tensor-LoRA | **Xong phần module và phép đo (v0.6.0)**, xem "Kết quả đo M7" ở §4: lớp TT/TR nén 81–89% tham số, mất ≤0,4 điểm accuracy (trong mức nhiễu) trên digits. Tensor-LoRA có đủ 4 format nhưng **chưa nối vào `design`** (DLNet chưa có backbone pretrained) và trong phép đo nhỏ chưa hơn huấn luyện từ đầu. HOSVD chưa dùng làm tiền xử lý HSI |
-| **M8** | Deep unfolding (khi có mô hình thuận) | **Xong cho bài toán thưa tuyến tính (v0.7.0)**, xem "Kết quả đo M8" ở §5: lệnh `dlnet unfold`, LISTA-CP hơn ISTA và FISTA (λ đã tune) 3,3–6,3 dB ở cùng số vòng K trên dữ liệu tổng hợp. Chưa có: ADMM/AMP, support selection, toán tử A không tường minh (ảnh), dữ liệu thật |
-| **M13** | Port nhóm còn thiếu: đồ thị, id/recommender, autoencoder/VAE, GAN, Mamba-2; cost model; hợp nhất họ cũ | **Xong (v0.11.0–v0.12.0)**, xem §13.7. Chưa có: CVAE, loss cặp (BPR), GAN có điều kiện/FID, đồ thị lớn (dense), graph cạnh học được |
-| **M14** | Khối ảnh từ thư viện chính thống (timm, smp, MONAI, torchvision); đối chiếu số học các khối viết từ trí nhớ | **Xong (v0.13.0)**, xem §13.8 |
-| **M25** | Mốc 4 sau kiểm định: TabM, PLR, PatchTST, iTransformer (pretrained bị chặn bởi mạng) | **v0.23.0**; đối chiếu số học 7/7 khớp trên CI (§9.7) |
-| **M26** | Module miền tần số (FFT/iFFT): GFNet, AFNO, FNO, FFC, FcaNet, FNet; lọc Fourier dọc trục phổ cho HSI; 7 họ HSI mới | **v0.24.0**; 11/11 khối trùng từng bit với mã gốc (CI), đo trên Indian Pines (§9.8) |
-| **M27** | v1.0: 33 op và 17 họ mới (2023–2025) theo khảo sát `qa/reports/v0.24.0/module-survey.md` (attention/chuẩn hóa/tích chập mới; HSI Mamba/Transformer; RealMLP; TimeMixer/TimeXer/xLSTM/Gated DeltaNet; GraphGPS/Polynormer/SGFormer; FinalMLP/DCNv3/WuKong; KAT; MambaVision) | **v1.0.0**; so số học với mã gốc trên CI (§9.9) |
-| **M24** | Mốc 3 sau kiểm định: công thức huấn luyện hiện đại, gói có `model.pt`/`predict.py`/export, thông báo lỗi | **Xong (v0.22.0)**, xem §9.6 |
-| **M23** | Mốc 2 sau kiểm định: phân bổ ngân sách (SH chia đều theo rung, chặn tiến hóa, chạy lại finalist, `--hparams auto`, bỏ prior tay) | **Xong (v0.21.0)**, xem §9.5 |
-| **M22** | Mốc 1 sau kiểm định: sửa kết quả sai (Hyperband, ứng viên lỗi, xếp hạng cùng epoch, nhiễu một lần chạy, vai trò, verdict, cảnh báo) | **Xong (v0.20.0)**, xem §9.4 |
-| **M21** | GPU: `--device`, mixed precision (`--amp`), `channels_last`, gói xuất ra dùng GPU (§18 P1 mục 1) | **Xong phần mã (v0.19.0), chưa đo trên GPU thật**, xem §9.3 |
-| **M20** | Ổn định (§18 P0 mục 1–3): ngân sách giây được tôn trọng, `--threads`, JSON chuẩn | **Xong (v0.18.0)**, xem §9.2 |
-| **M19** | Regression test toàn bộ dlnet (coverage 90% → 97%, CI có sàn 95%), ngân sách theo epoch tái lập được, sửa lỗi tìm thấy; lộ trình nâng cấp | **Xong (v0.17.0)**, xem §9.1, §18 |
-| **M17** | Học ánh xạ đặc trưng dữ liệu → hạt giống: surrogate zero-shot ZAP, meta-dataset 14 bộ ảnh có sẵn | **Xong (v0.16.0)**, xem §16.6 |
-| **M18** | Tùy chọn AI: advisor gọi Claude Code / Codex / Gemini CLI; MCP server `dlnet mcp` | **Xong (v0.16.0)**, xem `doc/ai-advisor.md`. Chưa đo hiệu quả với AI thật |
-| **M16** | Hướng tối ưu (`--objective`: accuracy, params, flops, balanced, pareto); bộ tài liệu `doc/` và quy tắc cập nhật theo phiên bản | **Xong (v0.15.0)**, xem §17, `doc/` |
-| **M15** | Phân tích dữ liệu ảnh (data card), ngữ cảnh, chọn hạt giống, Hyperband, aging evolution, portfolio, SNIP/ZiCo/vote | **Xong (v0.14.0)**, xem §16.5. Đo: prior **chưa** dự đoán được thứ hạng; mặc định giữ mọi ứng viên |
-| **M11** | Refactor lõi thành kho module có kiểu `dlnet/zoo/` dùng chung mọi plugin + ngữ pháp ghép + tiến hóa kiến trúc; gom module từ các repo GitHub | **Xong phần lõi (v0.10.0)**: §13.6; 54 op từ 6 repo, 14/14 khối đối chiếu torchvision khớp; kết quả đo zoo so với họ cũ ở §13.6. Chưa có: chuyển hẳn các họ cũ thành preset (vẫn song song), kiểu `graph`/`ids`, trọng số pretrained |
-| **M10** | Thư viện khối từ 4 repo GitHub (§13.5), plugin `image_classification` và `image_segmentation` | **Xong (v0.9.0)**: `dlnet/blocks.py` + `THIRD_PARTY.md`; kết quả đo ở §14.4. Chưa có: pretrained, augmentation, dữ liệu segmentation thật |
-| **M9** | Plugin ảnh, chuỗi thời gian; recommender học từ kho kết quả (meta-learning) | **Có plugin và recommender (v0.8.0), tiêu chí 80% CHƯA đạt**, xem §14.3: plugin `image` (cnn, resnet, vit) và `timeseries` (tcn, gru, ts_transformer) chạy end-to-end trên dữ liệu tổng hợp; recommender kNN đoán đúng họ tốt nhất trong top-3 ở 7/12 dataset bảng (58%, ngẫu nhiên 51%). Chưa có: Mamba/SSM, ConvNeXt cho ảnh, dữ liệu ảnh/chuỗi thật, kho kết quả đủ lớn |
+| **M0** | Repo skeleton, `ArchSpec/ProblemSpec`, module registry, compiler, plugin interface (§14) | Generate a model from YAML, tests pass |
+| **M1** | **General end-to-end**: tabular plugin + MLP/ResNet-MLP/FT-Transformer candidate set + proxy → short-train → **export Top-K + leaderboard** | `dlnet design --data x.csv --topk 3` produces 3 runnable baseline packages |
+| **M2** | **HSI plugin**: loader, leakage-proof split, presets 1D/2D/3D-CNN + HybridSN-style + Tucker-2 decomposed CNN, OA/AA/Kappa metrics | **Done (v0.2.0)**: real runs on Indian Pines, Pavia University; ranking over 3 block splits (`--cv-splits`, §9 item 7) |
+| **M3** | Full evaluation protocol (§12.2–12.3): multiple seeds, "indistinguishable" groups, acceptance rules | **Done (v0.2.0)**: reproducible report, val and test both have ± std across seeds and splits |
+| **M4** | Extended library + grammar-based self-assembly (§13): SSRN, Transformer, Mamba/SSM, ResNet/ConvNeXt block | **Core done (v0.3.0)**: typed registry + grammar in `hsi_lib.py`, tests generate ≥20 valid candidates. Not yet: Mamba/SSM, ViT/Swin |
+| **M5** | Cost model + time savings: zero-cost proxy (per §16.1), successive halving, cache, resume; **hyperparameter estimate (LR range test, noise scale) already available, §16.2** | **Measurable part done (v0.4.0)**, see §16.3: successive halving cuts time by 50–70% (synthetic data), same top-1 on tabular, differs within noise on HSI; the proxy is informational only because it does not yet beat parameter counting; cache for the multi-seed stage. Not yet: FLOPs/VRAM, resume for successive halving |
+| **M6** | Estimator: intrinsic dim → capacity, tensor rank | **Measurable part done (v0.5.0)**, see §16.4: two estimators (TwoNN, MLE) with standard deviation across subsamples and a `stable` flag; measured on 5 known-answer sets and 5 real sets. Not yet: evidence that `capacity_hint` correctly predicts the best width (so informational only) |
+| **M7** | Tensor: Tucker/HOSVD preprocessing, TT/Tucker/TR layers, Tensor-LoRA | **Module and measurements done (v0.6.0)**, see "M7 measurements" in §4: TT/TR layers compress 81–89% of parameters, losing ≤0.4 accuracy points (within noise) on digits. Tensor-LoRA has all 4 formats but is **not yet wired into `design`** (DLNet has no pretrained backbone) and in the small measurement did not beat training from scratch. HOSVD is not yet used as HSI preprocessing |
+| **M8** | Deep unfolding (when a forward model exists) | **Done for the linear sparse problem (v0.7.0)**, see "M8 measurements" in §5: the `dlnet unfold` command, LISTA-CP beats ISTA and FISTA (λ tuned) by 3.3–6.3 dB at the same number of iterations K on synthetic data. Not yet: ADMM/AMP, support selection, implicit operators A (images), real data |
+| **M13** | Port the missing groups: graph, id/recommender, autoencoder/VAE, GAN, Mamba-2; cost model; merge the old families | **Done (v0.11.0–v0.12.0)**, see §13.7. Not yet: CVAE, pairwise loss (BPR), conditional GAN/FID, large graphs (dense), learnable-edge graphs |
+| **M14** | Image blocks from official libraries (timm, smp, MONAI, torchvision); numerical cross-check of blocks written from memory | **Done (v0.13.0)**, see §13.8 |
+| **M25** | Milestone 4 after the audit: TabM, PLR, PatchTST, iTransformer (pretrained blocked by the network) | **v0.23.0**; numerical cross-check 7/7 match on CI (§9.7) |
+| **M26** | Frequency-domain modules (FFT/iFFT): GFNet, AFNO, FNO, FFC, FcaNet, FNet; Fourier filtering along the spectral axis for HSI; 7 new HSI families | **v0.24.0**; 11/11 blocks bit-identical to the original code (CI), measured on Indian Pines (§9.8) |
+| **M27** | v1.0: 33 ops and 17 new families (2023–2025) per the survey `qa/reports/v0.24.0/module-survey.md` (new attention/normalization/convolution; HSI Mamba/Transformer; RealMLP; TimeMixer/TimeXer/xLSTM/Gated DeltaNet; GraphGPS/Polynormer/SGFormer; FinalMLP/DCNv3/WuKong; KAT; MambaVision) | **v1.0.0**; numerical comparison with the original code on CI (§9.9) |
+| **M24** | Milestone 3 after the audit: modern training recipe, packages with `model.pt`/`predict.py`/export, error messages | **Done (v0.22.0)**, see §9.6 |
+| **M23** | Milestone 2 after the audit: budget allocation (SH split evenly per rung, evolution gating, finalist rerun, `--hparams auto`, drop hand-set priors) | **Done (v0.21.0)**, see §9.5 |
+| **M22** | Milestone 1 after the audit: fix wrong results (Hyperband, failed candidates, same-epoch ranking, single-run noise, roles, verdict, warnings) | **Done (v0.20.0)**, see §9.4 |
+| **M21** | GPU: `--device`, mixed precision (`--amp`), `channels_last`, exported packages use the GPU (§18 P1 item 1) | **Code done (v0.19.0), not yet measured on a real GPU**, see §9.3 |
+| **M20** | Stability (§18 P0 items 1–3): the seconds budget is respected, `--threads`, standard JSON | **Done (v0.18.0)**, see §9.2 |
+| **M19** | Regression tests for all of dlnet (coverage 90% → 97%, CI has a 95% floor), reproducible per-epoch budget, fixes for found bugs; upgrade roadmap | **Done (v0.17.0)**, see §9.1, §18 |
+| **M17** | Learn the mapping data features → seeds: zero-shot ZAP surrogate, meta-dataset of 14 built-in image sets | **Done (v0.16.0)**, see §16.6 |
+| **M18** | Optional AI: advisor calling Claude Code / Codex / Gemini CLI; MCP server `dlnet mcp` | **Done (v0.16.0)**, see `doc/ai-advisor.md`. Effectiveness with a real AI not yet measured |
+| **M16** | Optimization objective (`--objective`: accuracy, params, flops, balanced, pareto); the `doc/` documentation set and version-based update rules | **Done (v0.15.0)**, see §17, `doc/` |
+| **M15** | Image data analysis (data card), context, seed selection, Hyperband, aging evolution, portfolio, SNIP/ZiCo/vote | **Done (v0.14.0)**, see §16.5. Measured: the prior does **not** yet predict ranking; the default keeps every candidate |
+| **M11** | Refactor the core into a typed module store `dlnet/zoo/` shared by all plugins + composition grammar + architecture evolution; gather modules from GitHub repos | **Core done (v0.10.0)**: §13.6; 54 ops from 6 repos, 14/14 blocks cross-checked against torchvision match; zoo-vs-old-families measurements in §13.6. Not yet: fully converting the old families into presets (still parallel), `graph`/`ids` types, pretrained weights |
+| **M10** | Block library from 4 GitHub repos (§13.5), `image_classification` and `image_segmentation` plugins | **Done (v0.9.0)**: `dlnet/blocks.py` + `THIRD_PARTY.md`; measurements in §14.4. Not yet: pretrained, augmentation, real segmentation data |
+| **M9** | Image and time-series plugins; a recommender that learns from the results store (meta-learning) | **Plugins and recommender exist (v0.8.0), the 80% criterion is NOT met**, see §14.3: the `image` (cnn, resnet, vit) and `timeseries` (tcn, gru, ts_transformer) plugins run end-to-end on synthetic data; the kNN recommender guesses the best family within the top 3 on 7/12 tabular datasets (58%, random 51%). Not yet: Mamba/SSM, ConvNeXt for images, real image/sequence data, a large enough results store |
 
 ---
 
-## 9. Rủi ro & quyết định cần chốt
+## 9. Risks & decisions to settle
 
-1. **Phạm vi**: framework tổng quát theo plugin. Thứ tự plugin đề xuất: tabular (kiểm chứng lõi nhanh) → HSI (ưu tiên nghiên cứu của bạn) → ảnh → chuỗi thời gian. **Cần chốt** thứ tự này và dataset kiểm chứng.
-2. **Mức tự động**: tự chạy toàn bộ pipeline trong ngân sách; huấn luyện đầy đủ do người dùng thực hiện trên Top-K (tùy chọn `--finalize` để DLNet train đầy đủ top1).
-   - **Thứ hạng chỉ là ước lượng**: xếp hạng dựa trên huấn luyện ngân sách hạn chế; sau huấn luyện đầy đủ các hạng sát nhau có thể đổi thứ tự. Vì vậy trả Top-K chứ không chỉ một mô hình.
-3. **Độ tin cậy của ước lượng**: proxy zero-cost không luôn tương quan với hiệu năng → luôn xác thực bằng short-train.
-4. **Paper là survey**: không có thuật toán chọn kiến trúc sẵn; rule prior ở §2 là giả thuyết cần kiểm chứng bằng benchmark nội bộ.
-5. **Unfolding** chỉ hợp lý khi có mô hình thuận; nếu không, bỏ qua (không ép dùng).
-6. **Tái lập & giấy phép** dataset/pretrained.
-7. **Xếp hạng nhiễu khi chia theo khối** (phát hiện từ chạy thật trên Indian Pines/Pavia University): tập validation chỉ gồm vài khối ảnh nên điểm validation lệch xa điểm test (vd. Pavia: top1 theo validation 0.963 nhưng test 0.859, thấp hơn hạng 3 ở test 0.886). Std theo seed không phản ánh nhiễu này. **Đã cài đặt (v0.2.0)**: finalist được huấn luyện trên nhiều lần chia khác nhau (`--cv-splits`, mặc định 3 khi chia khối; lần chạy i dùng seed i trên lần chia i), baseline tham chiếu lấy trung bình trên cùng các lần chia. Đây là chia lặp lại (repeated split), chưa phải k-fold phủ kín ảnh; successive halving vẫn chạy trên một lần chia.
-8. **Chia khối làm mất nhiều dữ liệu và lớp**: bỏ 41–51% pixel có nhãn ở margin, một số lớp vắng trong train hoặc test. Cần chiến lược chọn khối cân bằng lớp hơn hoặc k-fold theo khối.
+1. **Scope**: a general framework organized by plugin. Suggested plugin order: tabular (fast core validation) → HSI (your research priority) → image → time series. **To settle**: this order and the validation datasets.
+2. **Level of automation**: run the whole pipeline automatically within the budget; full training is done by the user on the Top-K (the optional `--finalize` lets DLNet fully train top1).
+   - **Ranking is only an estimate**: the ranking is based on budget-limited training; after full training, closely ranked entries may swap places. Hence we return Top-K rather than a single model.
+3. **Reliability of estimates**: zero-cost proxies do not always correlate with performance → always validate with short-train.
+4. **The paper is a survey**: it has no ready-made architecture selection algorithm; the rule prior in §2 is a hypothesis to be validated with internal benchmarks.
+5. **Unfolding** only makes sense when a forward model exists; otherwise skip it (do not force it).
+6. **Reproducibility & licensing** of datasets/pretrained models.
+7. **Noisy ranking under block splits** (found from real runs on Indian Pines/Pavia University): the validation set consists of only a few image blocks, so the validation score deviates far from the test score (e.g. Pavia: top1 by validation 0.963 but test 0.859, lower than rank 3 at test 0.886). The std across seeds does not reflect this noise. **Implemented (v0.2.0)**: finalists are trained on several different splits (`--cv-splits`, default 3 for block splits; run i uses seed i on split i), and reference baselines are averaged over the same splits. This is a repeated split, not a k-fold that covers the whole image; successive halving still runs on a single split.
+8. **Block splitting loses much data and many classes**: 41–51% of labeled pixels are dropped at the margins, and some classes are absent from train or test. A more class-balanced block selection strategy or block-wise k-fold is needed.
 
-9. **Kết quả audit (regression test khóa từng lỗi, `tests/test_regression.py`)** — đã sửa: (a) hết ngân sách trước rung đầu → `IndexError`; (b) hết giờ giữa rung → ứng viên bị bỏ lại giữ điểm cũ và bị xếp hạng cùng ứng viên train nhiều epoch hơn; (c) `--out` bị `rmtree` toàn bộ (xóa cả file lạ); (d) impute thiếu dữ liệu bằng median của toàn bộ dòng (rò rỉ test sang train), giờ dùng median của train; (e) dòng thiếu nhãn không bị loại; (f) split rỗng (dữ liệu quá nhỏ, khối lớn hơn ảnh) làm `evaluate` sập với thông báo khó hiểu, giờ báo lỗi rõ; (g) không sinh được ứng viên nào → `IndexError`, giờ báo lỗi rõ; (h) lớp ≥3 mẫu có thể vắng trong val/test, giờ luôn có mặt trong mọi split. Chưa sửa: ngân sách thời gian vẫn chỉ kiểm tra giữa các ứng viên; các hạn chế ở mục 7–8.
+9. **Audit results (regression tests lock each bug, `tests/test_regression.py`)** — fixed: (a) budget exhausted before the first rung → `IndexError`; (b) time running out mid-rung → candidates left behind kept their old score and were ranked alongside candidates trained for more epochs; (c) `--out` was `rmtree`d entirely (deleting unrelated files too); (d) imputing missing data with the median of all rows (test leaking into train), now uses the train median; (e) rows with missing labels were not dropped; (f) an empty split (data too small, block larger than the image) crashed `evaluate` with a confusing message, now reports a clear error; (g) no candidate could be generated → `IndexError`, now a clear error; (h) classes with ≥3 samples could be absent from val/test, now always present in every split. Not yet fixed: the time budget is still only checked between candidates; the limitations in items 7–8.
 
 ---
 
-### 9.1 Audit v0.17 (bao phủ toàn bộ dlnet) và các phát hiện
-Đo bằng `coverage` (cả lệnh CLI trong tiến trình con): **90% → 97%**, 590+ test; CI có job `coverage` với sàn 95%. **v1.9.0: 100 %, sàn 100 %** (2.170+ test); chỉ dòng cần GPU CUDA hoặc Windows được đánh `# pragma: no cover - <lý do>`. Code mới phải kèm test phủ hết, kể cả nhánh từ chối.
-- **Kết quả phụ thuộc tốc độ máy (đã sửa)**: mọi ngân sách là giây, nên 2 test e2e khẳng định chất lượng (chuỗi thời gian, phân đoạn) đỏ khi máy chậm (dưới coverage). Thêm ngân sách theo epoch `--budget 400ep` (`dlnet/clock.py`): cùng lệnh, cùng leaderboard trên mọi máy; test chất lượng chuyển sang epoch.
-- **Crash (đã sửa)**: advisor lỗi ở lần gọi đầu nhưng trả lời ở vòng tiến hóa làm `design` crash (`None.setdefault`).
-- **Sai lệch tài liệu/mã (đã sửa)**: trợ giúp CLI nói `autoencoder` nhưng alias không có.
-- **Cảnh báo số học (đã sửa)**: dữ liệu hằng / trùng điểm cho 0/0 trong TwoNN và `pca_dims_for_95pct_energy` > số đặc trưng.
-- **Còn mở** (đưa vào §18): ngân sách giây bị vượt (30 s chạy 35–138 s: baseline, data card, proxy không bị giới hạn; HistGradientBoosting 0,07 s lúc rảnh nhưng 11,6 s khi máy bận vì OpenMP tranh luồng); `NaN` được ghi vào `profile.json` (JSON không chuẩn); không dùng GPU; `gan_data.py` là bản sao của `gan_run.py` trong gói GAN (có test so khớp, vẫn dễ lệch).
+### 9.1 Audit v0.17 (covering all of dlnet) and findings
+Measured with `coverage` (including CLI commands in subprocesses): **90% → 97%**, 590+ tests; CI has a `coverage` job with a 95% floor. **v1.9.0: 100%, floor 100%** (2,170+ tests); only lines that need a CUDA GPU or Windows are marked `# pragma: no cover - <reason>`. New code must come with tests that cover everything, including rejection branches.
+- **Results depended on machine speed (fixed)**: every budget is in seconds, so 2 e2e tests asserting quality (time series, segmentation) went red on slow machines (under coverage). Added a per-epoch budget `--budget 400ep` (`dlnet/clock.py`): the same command gives the same leaderboard on every machine; the quality tests switched to epochs.
+- **Crash (fixed)**: an advisor failing on the first call but answering in the evolution round made `design` crash (`None.setdefault`).
+- **Doc/code mismatch (fixed)**: the CLI help said `autoencoder` but the alias did not exist.
+- **Numerical warnings (fixed)**: constant / duplicate-point data gave 0/0 in TwoNN and `pca_dims_for_95pct_energy` > number of features.
+- **Still open** (moved to §18): the seconds budget is exceeded (30 s runs take 35–138 s: baselines, data card, proxies are not bounded; HistGradientBoosting takes 0.07 s when idle but 11.6 s when the machine is busy because OpenMP threads contend); `NaN` is written into `profile.json` (non-standard JSON); no GPU use; `gan_data.py` is a copy of `gan_run.py` in the GAN package (a matching test exists, but they can still drift).
 
-### 9.2 Ổn định v0.18 (M20): đo trước, sửa, đo lại
-Máy 4 CPU; dữ liệu ảnh 600 mẫu 16×16 và bảng 2000×20 (`--budget 30s`).
-- **Treo do tranh luồng OpenMP (đã sửa)**: 4 lệnh `design --budget 30s` chạy cùng lúc trên v0.17 vẫn kẹt trong `HistGradientBoosting` sau **10 phút** (py-spy: `run_reference` → `TreePredictor.predict` / `TreeGrower`). Đo riêng: 4 tiến trình × 4 luồng không xong trong 300 s; 4 × 2 luồng 1,0–1,3 s; 4 × 1 luồng **0,2 s**. `OMP_WAIT_POLICY=PASSIVE` cũng gỡ treo (0,8–1,6 s) nhưng làm chậm khi máy rảnh (HistGradientBoosting 0,69 → 5,7 s, torch 0,57 → 1,0 s) nên không dùng. Sửa: `--threads` (`dlnet/threads.py`) giới hạn torch, OpenBLAS, cả hai OpenMP (threadpoolctl) và `n_jobs` của random forest cho cả lần chạy; mặc định = số CPU được cấp trừ số CPU tiến trình khác đang dùng (`/proc/loadavg`), tối thiểu 1. Sau sửa: 4 lệnh cùng lúc mất **30,2–31,3 s**.
-- **Lần huấn luyện bắt đầu sát hạn (đã sửa)**: trước đây một lần chạy được bắt đầu nếu đồng hồ còn trước hạn, nên có thể kết thúc rất xa sau hạn (rung 30 epoch, giai đoạn nhiều seed, ước lượng hyperparameter 11,8 s khi phần còn lại ~6 s). Nay `search.Pace` dự báo chi phí (giây/epoch đo trên chính trainer; ứng viên chưa train thì theo FLOPs) và chỉ bắt đầu khi dự báo kết thúc trước hạn; lần chạy đầu tiên vẫn luôn chạy. Với `--budget 60ep` số epoch đã train ≤ 60 (trước: ≤ 96).
-- **Báo cáo ngân sách**: `leaderboard.json` khối `budget` và mục "Budget" trong `leaderboard.md`: giây và epoch theo giai đoạn (load, reference, generate, proxies, seed_selection, search, evolution, hparams, export), số luồng, % vượt; cảnh báo khi vượt > 10%. Đo: ở 30 s, các bước trước tìm kiếm chiếm ~13 s (sinh + tính chi phí ứng viên ~5 s); đây là chỗ cần tối ưu tiếp.
-- **JSON chuẩn (đã sửa)**: mẫu trùng nhau cho intrinsic dimension `NaN`, ghi ra `profile.json` thành token `NaN` (không phải JSON). Mọi file DLNet ghi đi qua `dlnet/jsonsafe.py` (`NaN`/`inf` → `null`, `allow_nan=False`).
-- Test: `tests/test_stability.py` (3 test đỏ trên mã v0.17, xanh sau sửa).
+### 9.2 Stability v0.18 (M20): measure first, fix, measure again
+4-CPU machine; image data 600 samples 16×16 and a 2000×20 table (`--budget 30s`).
+- **Hang from OpenMP thread contention (fixed)**: 4 `design --budget 30s` commands run simultaneously on v0.17 were still stuck in `HistGradientBoosting` after **10 minutes** (py-spy: `run_reference` → `TreePredictor.predict` / `TreeGrower`). Measured separately: 4 processes × 4 threads did not finish in 300 s; 4 × 2 threads 1.0–1.3 s; 4 × 1 thread **0.2 s**. `OMP_WAIT_POLICY=PASSIVE` also removes the hang (0.8–1.6 s) but slows things down when the machine is idle (HistGradientBoosting 0.69 → 5.7 s, torch 0.57 → 1.0 s), so it is not used. Fix: `--threads` (`dlnet/threads.py`) limits torch, OpenBLAS, both OpenMPs (threadpoolctl) and the random forest `n_jobs` for the whole run; the default = the number of CPUs granted minus the CPUs used by other processes (`/proc/loadavg`), at least 1. After the fix: 4 simultaneous commands take **30.2–31.3 s**.
+- **Training starting close to the deadline (fixed)**: previously a run was started if the clock was still before the deadline, so it could end far past the deadline (a 30-epoch rung, the multi-seed stage, hyperparameter estimation 11.8 s when ~6 s remained). Now `search.Pace` forecasts the cost (seconds/epoch measured on the trainer itself; for untrained candidates, from FLOPs) and only starts when the forecast ends before the deadline; the first run always runs. With `--budget 60ep` the number of epochs trained is ≤ 60 (before: ≤ 96).
+- **Budget report**: the `budget` block in `leaderboard.json` and the "Budget" section in `leaderboard.md`: seconds and epochs per stage (load, reference, generate, proxies, seed_selection, search, evolution, hparams, export), thread count, % overrun; a warning when over by > 10%. Measured: at 30 s, the pre-search steps take ~13 s (candidate generation + costing ~5 s); this is where further optimization is needed.
+- **Standard JSON (fixed)**: duplicate samples gave intrinsic dimension `NaN`, written to `profile.json` as a `NaN` token (not JSON). Every file DLNet writes now goes through `dlnet/jsonsafe.py` (`NaN`/`inf` → `null`, `allow_nan=False`).
+- Tests: `tests/test_stability.py` (3 tests red on v0.17 code, green after the fix).
 
-### 9.3 GPU v0.19 (M21): kiểm được gì, chưa kiểm được gì
-Môi trường phát triển và CI **không có GPU**, nên chưa có số đo tốc độ hay độ chính xác trên GPU thật. Thay vào đó:
-- **Lỗi lệch thiết bị**: thiết bị `meta` từ chối tensor CPU trộn với tensor của nó giống CUDA (chỉ cho phép số vô hướng 0 chiều trên CPU). Mọi ứng viên của 8 plugin (441 kiến trúc: 63 ảnh, 73 phân đoạn, 46 tái tạo, 49 chuỗi, 55 đồ thị, 22 recommender, 70 HSI, 63 bảng) chạy `forward` ở cả chế độ train và eval trên `meta` mà không lỗi; `Trainer.fit` chạy trọn trên `meta` (dữ liệu được chép sang, optimizer chạy). Test: `tests/test_device.py` (lấy mẫu ngữ pháp zoo cho 6 kiểu tensor).
-- **Mixed precision**: autocast bf16 và fp16 (kèm `GradScaler`) chạy trên CPU; trên dữ liệu thử cả ba độ chính xác đạt cùng validation (0,68). Trên CPU chậm hơn float32 (80 epoch: float32 45 s, bf16 64 s, fp16 315 s), nên `auto` giữ float32 trên CPU.
-- **Không đổi trên CPU**: cùng lệnh với `--threads 2` cho leaderboard giống từng bit với v0.18.0 (ảnh và bảng).
-- **Chưa làm**: lệnh `gan`, `unfold` vẫn chỉ chạy CPU; proxy, data card, surrogate chạy CPU (nhỏ); `torch.compile`; nhiều GPU. Ước lượng VRAM (`--max-vram`) vẫn chưa đối chiếu với GPU thật.
-- Cần làm khi có GPU: đo tốc độ so với CPU trên vài bộ dữ liệu, so độ chính xác bf16 với float32 cùng ngân sách epoch, đối chiếu VRAM ước lượng với `torch.cuda.max_memory_allocated`.
+### 9.3 GPU v0.19 (M21): what can and cannot be checked
+The development environment and CI **have no GPU**, so there are no speed or accuracy measurements on a real GPU. Instead:
+- **Device mismatch bugs**: the `meta` device rejects CPU tensors mixed with its own, like CUDA does (only 0-dim CPU scalars are allowed). Every candidate of the 8 plugins (441 architectures: 63 image, 73 segmentation, 46 reconstruction, 49 sequence, 55 graph, 22 recommender, 70 HSI, 63 tabular) runs `forward` in both train and eval modes on `meta` without error; `Trainer.fit` runs fully on `meta` (data is copied over, the optimizer runs). Test: `tests/test_device.py` (samples the zoo grammar for 6 tensor types).
+- **Mixed precision**: bf16 and fp16 autocast (with `GradScaler`) run on CPU; on test data all three precisions reach the same validation (0.68). On CPU they are slower than float32 (80 epochs: float32 45 s, bf16 64 s, fp16 315 s), so `auto` keeps float32 on CPU.
+- **Unchanged on CPU**: the same command with `--threads 2` gives a leaderboard bit-identical to v0.18.0 (image and tabular).
+- **Not done**: the `gan` and `unfold` commands still run on CPU only; the proxies, data card, and surrogate run on CPU (small); `torch.compile`; multi-GPU. The VRAM estimate (`--max-vram`) has not yet been checked against a real GPU.
+- To do once a GPU is available: measure speed against CPU on a few datasets, compare bf16 accuracy with float32 at the same epoch budget, compare the estimated VRAM with `torch.cuda.max_memory_allocated`.
 
-### 9.4 Mốc 1 sau kiểm định (M22, v0.20): sửa kết quả sai
-Theo `qa/reports/v0.19.0/SUMMARY.md` mục S1–S6, mỗi mục có test trong `tests/test_audit_fixes.py`:
-- **S1** Hyperband sập khi ngân sách epoch hết đúng hạn: ngoặc mới chỉ mở khi `now < deadline`; ngoặc không huấn luyện được ai bị bỏ qua. Lệnh tái hiện (`mnist14 --budget 150ep --seeds 16 --scheduler hyperband --evolve 0`) nay chạy xong.
-- **S2** Cô lập ứng viên lỗi: ngoại lệ, loss NaN/inf ở mọi batch của một epoch (`core.Trainer.fit` bỏ bước có loss không hữu hạn và báo `FloatingPointError` khi cả epoch như vậy), điểm validation không hữu hạn → ứng viên bị loại, ghi `failed_candidates`; chỉ dừng khi mọi ứng viên lỗi.
-- **S3** Xếp hạng trộn số epoch: `search.equalize` huấn luyện tiếp mô hình ít epoch tới mức cao nhất nếu ngân sách cho phép; `search.final_order` xếp nhóm nhiều epoch trước; leaderboard có cột `epochs`, `runs`; mặt Pareto chỉ trên nhóm epoch cao nhất. Đo trên fashion14 150ep: 3 mô hình được nâng từ 4 lên 12 epoch, Top-3 cùng 12 epoch.
-- **S4** Nhiễu một lần chạy: `search.sampling_noise` (accuracy: √(p(1−p)/n); RMSE: RMSE/√(2n); MSE: MSE·√(2/n)) làm sàn cho ± và cho nhóm; quy tắc nhận hyperparameter dùng cùng sàn; cảnh báo khi `runs` = 1.
-- **S5** Vai trò: `best-small` chỉ khi nhỏ hơn top-1; `most-stable` chỉ khi mọi mô hình có ≥ 2 lần chạy.
-- **S6/R1/R2** Cột số lẫn chuỗi được đọc thành số (giá trị lạ thành thiếu) kèm cảnh báo; cột chữ > 50 giá trị cảnh báo; `--target` sai báo rõ; HSI `--split pixel` cảnh báo rò rỉ không gian; verdict có ngưỡng nhiễu trên test và nhiễu cho hồi quy.
-- Mục leaderboard **Warnings** gom các cảnh báo trên, cộng "top-1 mới được huấn luyện < 12 epoch".
+### 9.4 Milestone 1 after the audit (M22, v0.20): fix wrong results
+Per `qa/reports/v0.19.0/SUMMARY.md` items S1–S6, each with a test in `tests/test_audit_fixes.py`:
+- **S1** Hyperband crashed when the epoch budget ran out exactly at the deadline: a new bracket only opens when `now < deadline`; a bracket that cannot train anyone is skipped. The reproduction command (`mnist14 --budget 150ep --seeds 16 --scheduler hyperband --evolve 0`) now finishes.
+- **S2** Isolate failed candidates: an exception, a NaN/inf loss in every batch of an epoch (`core.Trainer.fit` skips steps with a non-finite loss and raises `FloatingPointError` when a whole epoch is like that), or a non-finite validation score → the candidate is dropped and recorded in `failed_candidates`; stop only when every candidate fails.
+- **S3** Rankings mixing epoch counts: `search.equalize` keeps training models with fewer epochs up to the highest level if the budget allows; `search.final_order` ranks the higher-epoch group first; the leaderboard has `epochs` and `runs` columns; the Pareto front is only over the highest-epoch group. Measured on fashion14 150ep: 3 models were raised from 4 to 12 epochs, Top-3 all at 12 epochs.
+- **S4** Single-run noise: `search.sampling_noise` (accuracy: √(p(1−p)/n); RMSE: RMSE/√(2n); MSE: MSE·√(2/n)) is the floor for ± and for the groups; the hyperparameter acceptance rule uses the same floor; a warning when `runs` = 1.
+- **S5** Roles: `best-small` only when smaller than top-1; `most-stable` only when every model has ≥ 2 runs.
+- **S6/R1/R2** Columns mixing numbers and strings are read as numbers (odd values become missing) with a warning; a text column with > 50 values warns; a wrong `--target` reports clearly; HSI `--split pixel` warns about spatial leakage; the verdict has a noise threshold on test and noise for regression.
+- The leaderboard **Warnings** section gathers the warnings above, plus "top-1 was only trained for < 12 epochs".
 
-### 9.5 Mốc 2 sau kiểm định (M23, v0.21): dùng ngân sách đúng chỗ
-Thay đổi: mỗi rung của successive halving một phần ngân sách bằng nhau (Jamieson & Talwalkar, Algorithm 1), finalist bù từ rung trước khi rung cuối thiếu người; tiến hóa chỉ chạy khi con tới được 12 epoch; `more_runs` chạy lại finalist tốt nhất khi còn ngân sách; `--hparams auto` (chỉ finalist có ≥ 2 lần chạy), chi phí ước lượng tính vào ngân sách epoch, LR đề xuất = cực tiểu/10; prior viết tay trọng số 0 khi có surrogate.
+### 9.5 Milestone 2 after the audit (M23, v0.21): use the budget in the right place
+Changes: each successive-halving rung gets an equal share of the budget (Jamieson & Talwalkar, Algorithm 1), finalists are topped up from the previous rung when the last rung is short of candidates; evolution only runs when a child can reach 12 epochs; `more_runs` reruns the best finalist when budget remains; `--hparams auto` (only finalists with ≥ 2 runs), the estimated cost counts toward the epoch budget, suggested LR = minimum/10; the hand-written prior gets weight 0 when a surrogate exists.
 
-**Đo A/B** v0.20.0 so với v0.21.0, cấu hình mặc định, `--budget 150ep --threads 1`, mnist14 / fashion14 / digits × seed 0, 1:
+**A/B measurement** v0.20.0 vs. v0.21.0, default configuration, `--budget 150ep --threads 1`, mnist14 / fashion14 / digits × seed 0, 1:
 | | v0.20.0 | v0.21.0 |
 |---|---|---|
-| epoch của Top-3 | 12, 12, 12 | **30, 30, 30** (cả 6 lần) |
-| test của top-1, chênh new − old | | +0,005, −0,022, +0,039, +0,010, −0,003, +0,003 (TB **+0,005**, sd 0,02; 4/6 dương) |
+| epochs of Top-3 | 12, 12, 12 | **30, 30, 30** (all 6 runs) |
+| top-1 test, difference new − old | | +0.005, −0.022, +0.039, +0.010, −0.003, +0.003 (mean **+0.005**, sd 0.02; 4/6 positive) |
 
-Kết luận trung thực: Top-K được huấn luyện sâu gấp 2,5 lần nên thứ hạng gần kết quả huấn luyện đầy đủ hơn; độ chính xác test **không khác biệt có ý nghĩa** ở ngân sách này. Phiên bản đầu (chưa bù finalist) chỉ xuất 1 mô hình: đã sửa trước khi phát hành. Với ngân sách 150 epoch, `more_runs` thường không còn chỗ (top-1 vẫn 1 lần chạy).
+Honest conclusion: Top-K is trained 2.5 times deeper so the ranking is closer to the full-training result; test accuracy shows **no meaningful difference** at this budget. The first version (without finalist top-up) exported only 1 model: fixed before release. With a 150-epoch budget, `more_runs` usually has no room left (top-1 still has 1 run).
 
-### 9.6 Mốc 3 sau kiểm định (M24, v0.22): mạng đầu ra tốt hơn, gói dùng được ngay
-- **Công thức huấn luyện** (`--recipe modern`, mặc định): augmentation cho ảnh (dịch tối đa 1/8 cạnh; lật ngang cho ảnh màu và phân đoạn, mask lật cùng ảnh; một phép lấy mẫu affine theo số nguyên pixel trên thiết bị) và label smoothing 0,1; `train_full` warm-up 5 % rồi cosine. Chưa làm: EMA, mixup/cutmix, augmentation cho chuỗi thời gian.
-- **Đo A/B** `--recipe plain` so với `modern`, mặc định, `--budget 150ep --threads 1`, test của top-1:
+### 9.6 Milestone 3 after the audit (M24, v0.22): better output networks, ready-to-use packages
+- **Training recipe** (`--recipe modern`, default): augmentation for images (shift of up to 1/8 of the side; horizontal flip for color images and segmentation, the mask flipped together with the image; a single integer-pixel affine sampling on the device) and label smoothing 0.1; `train_full` 5% warm-up then cosine. Not done: EMA, mixup/cutmix, augmentation for time series.
+- **A/B measurement** `--recipe plain` vs. `modern`, default, `--budget 150ep --threads 1`, top-1 test:
 
   | | seed 0 | seed 1 |
   |---|---|---|
-  | CIFAR-10 3k (màu 32×32) | 0,479 → **0,584** (+0,105) | 0,487 → **0,587** (+0,100) |
-  | fashion14 (xám 14×14) | 0,863 → 0,836 (−0,027) | 0,821 → 0,828 (+0,007) |
-  | digits (8×8) | 0,997 → 1,000 | 1,000 → 0,995 |
+  | CIFAR-10 3k (color 32×32) | 0.479 → **0.584** (+0.105) | 0.487 → **0.587** (+0.100) |
+  | fashion14 (gray 14×14) | 0.863 → 0.836 (−0.027) | 0.821 → 0.828 (+0.007) |
+  | digits (8×8) | 0.997 → 1.000 | 1.000 → 0.995 |
 
-  Kết luận: +10 điểm, ổn định, trên ảnh màu tự nhiên; trên ảnh xám rất nhỏ thì trung tính (trong nhiễu). Mặc định `modern` vì không thấy thiệt hại có ý nghĩa.
-- **Gói xuất ra**: `train.py` chạy từ mọi thư mục, lưu `model.pt` + `preprocess.json` (mỗi hàm dựng dữ liệu ghi khối `preprocess`); `predict.py` + `inference.py` dự đoán file mới theo đơn vị nhãn gốc cho cả 8 loại dữ liệu (`tests/test_package_inference.py`); `--export model.pt2` (torch.export, không cần gói thêm) hoặc `.onnx` (cần onnx, onnxscript).
-- **Thông báo lỗi**: router không đưa `.npz` dạng mẫu/nhãn sang HSI và liệt kê các mảng; file không tồn tại; `--max-*` sai định dạng; giới hạn loại hết ứng viên (nêu ứng viên nhỏ nhất); `--target` sai gợi ý cột gần đúng; leaderboard ghi số ứng viên thật sự được huấn luyện (`search_coverage`) và cảnh báo khi Top-K thiếu.
-- Tài liệu: thứ tự cài torch CPU trước, Python 3.10–3.13, yêu cầu của từng loại gói (F1, F3).
+  Conclusion: +10 points, stable, on natural color images; on very small gray images it is neutral (within noise). `modern` is the default because no meaningful harm was seen.
+- **Exported package**: `train.py` runs from any directory, saves `model.pt` + `preprocess.json` (each data-building function writes a `preprocess` block); `predict.py` + `inference.py` predict new files in the original label units for all 8 data types (`tests/test_package_inference.py`); `--export model.pt2` (torch.export, no extra package needed) or `.onnx` (needs onnx, onnxscript).
+- **Error messages**: the router does not send a sample/label-style `.npz` to HSI and lists the arrays; a missing file; a badly formatted `--max-*`; a limit that eliminates every candidate (naming the smallest candidate); a wrong `--target` suggests a near-matching column; the leaderboard records the number of candidates actually trained (`search_coverage`) and warns when Top-K falls short.
+- Docs: install CPU torch first, Python 3.10–3.13, the requirements of each package type (F1, F3).
 
-### 9.7 Mốc 4 sau kiểm định (M25, v0.23): họ mạnh mới; phần bị chặn
-- **Thêm** (`dlnet/zoo/ops_modern.py`, viết theo mã chính thức, giữ thứ tự tham số để đối chiếu): TabM (BatchEnsemble k thành viên, head `ensemble`: một lớp đầu ra và một loss cho mỗi thành viên, dự đoán = trung bình xác suất), PLR(lite), PatchTST (RevIN, patch, encoder độc lập kênh, BatchNorm, residual attention), iTransformer (mỗi biến là một token). Họ mới: bảng `tabm`, `tabm_plr`; chuỗi `patchtst`, `itransformer`. `core.members` / `proxies` / `hparams` xử lý đầu ra nhiều thành viên.
-- **Đo** (cùng split, 60 epoch bảng / 30 epoch chuỗi, lr 1e-3, 3 seed, `scripts`-ngoài-repo `fam_ab.py`): test trung bình
-  - breast_cancer: MLP 0,977, ResMLP 0,980, TabM 0,980, TabM+PLR 0,977 (trong nhiễu);
-  - wine: MLP 0,957, TabM 0,974, **TabM+PLR 1,000** (3/3 seed);
-  - diabetes (−RMSE): MLP −56,1, ResMLP −59,0, TabM −56,0, TabM+PLR −55,9 (trong nhiễu);
-  - ts_freq (tổng hợp): TCN 1,00, ts_transformer cũ **0,37**, PatchTST 1,00, iTransformer 1,00.
-  Kết luận: TabM không kém MLP, PLR giúp trên wine; với chuỗi, hai họ mới sửa được điểm yếu của Transformer cũ. Chỉ một bộ chuỗi (tổng hợp) nên chưa khái quát.
-- **Đối chiếu số học với mã gốc** (`scripts/verify_modern.py`, chạy trên GitHub Actions vì môi trường phát triển không cho chạy mã tải từ ngoài; workflow `verify-modern.yml`): **7/7 khớp** sau bản phát hành v0.23.0 — TabM, PLR, PatchTST trùng từng bit, iTransformer sai khác ≤ 4,8e-7 ([lượt chạy](https://github.com/Duy-Huan/DLNet/actions/runs/43025944848)). Bảng: THIRD_PARTY.md.
-- **Bị chặn bởi mạng (không làm)**: mô hình pretrained (timm/torchvision/DINOv2 weights, TabPFN) — download.pytorch.org, huggingface.co, dl.fbaipublicfiles.com trả 403 qua proxy. **Chưa làm**: tìm kiếm dựa mô hình (DEHB, PriorBand, LC-PFN); graph transformer, DCNv2, Mamba cho HSI.
+### 9.7 Milestone 4 after the audit (M25, v0.23): new strong families; what is blocked
+- **Added** (`dlnet/zoo/ops_modern.py`, written following the official code, keeping parameter order for cross-checking): TabM (BatchEnsemble with k members, `ensemble` head: one output layer and one loss per member, prediction = mean of probabilities), PLR(lite), PatchTST (RevIN, patches, channel-independent encoder, BatchNorm, residual attention), iTransformer (each variate is a token). New families: tabular `tabm`, `tabm_plr`; sequence `patchtst`, `itransformer`. `core.members` / `proxies` / `hparams` handle multi-member outputs.
+- **Measured** (same split, 60 epochs tabular / 30 epochs sequence, lr 1e-3, 3 seeds, out-of-repo `scripts` file `fam_ab.py`): mean test
+  - breast_cancer: MLP 0.977, ResMLP 0.980, TabM 0.980, TabM+PLR 0.977 (within noise);
+  - wine: MLP 0.957, TabM 0.974, **TabM+PLR 1.000** (3/3 seeds);
+  - diabetes (−RMSE): MLP −56.1, ResMLP −59.0, TabM −56.0, TabM+PLR −55.9 (within noise);
+  - ts_freq (synthetic): TCN 1.00, old ts_transformer **0.37**, PatchTST 1.00, iTransformer 1.00.
+  Conclusion: TabM is no worse than MLP, PLR helps on wine; for sequences, the two new families fix the weakness of the old Transformer. Only one sequence set (synthetic), so it does not generalize.
+- **Numerical cross-check against the original code** (`scripts/verify_modern.py`, run on GitHub Actions because the development environment does not allow running code downloaded from outside; workflow `verify-modern.yml`): **7/7 match** after the v0.23.0 release — TabM, PLR, PatchTST bit-identical, iTransformer differs by ≤ 4.8e-7 ([run](https://github.com/Duy-Huan/DLNet/actions/runs/43025944848)). Table: THIRD_PARTY.md.
+- **Blocked by the network (not done)**: pretrained models (timm/torchvision/DINOv2 weights, TabPFN) — download.pytorch.org, huggingface.co, dl.fbaipublicfiles.com return 403 through the proxy. **Not yet done**: model-based search (DEHB, PriorBand, LC-PFN); graph transformer, DCNv2, Mamba for HSI.
 
-### 9.8 Module miền tần số (M26, v0.24): FFT → phép học trên phổ → iFFT
-- **Lý do**: nhiều bài HSI gần đây chuyển phổ/không gian sang miền tần số (FFT), xử lý ở đó rồi biến đổi ngược. Thêm các khối chuẩn của hướng này, viết theo mã chính thức, vào `dlnet/zoo/ops_freq.py`:
-  - `global_filter`, `gfnet_block` (GFNet: lọc phức học được trên mọi tần số, tương đương tích chập vòng toàn cục; 1/2/3-D và `seq`);
-  - `afno`, `afno_block` (AFNO: MLP phức chéo khối, soft-shrink);
-  - `spectral_conv`, `fno_block` (FNO: giữ `modes` tần số thấp, trộn kênh bằng ma trận phức);
-  - `ffc_block` (FFC: nhánh cục bộ 3×3 và nhánh toàn cục Fourier trao đổi thông tin);
-  - `fca` (FcaNet: SE với pooling bằng các hệ số DCT);
-  - `fnet_block` (FNet: phần thực FFT 2 chiều thay self-attention, cho `seq`);
-  - HSI (DLNet, không phải port): `spectral_gf` (lọc GFNet dọc **trục phổ**, có residual), `spectral_rfft` (hệ số Fourier của phổ từng pixel làm kênh).
-- **Họ HSI mới**: `gfnet2d`, `fno2d`, `afno2d`, `ffc2d`, `fcanet2d`, `spec_fft2d`, `fourier_ss`; khối không gian của mô hình ghép thêm `gfnet`, `fno`, `afno`, `ffc`, `fca`. Ngữ pháp tự dùng các op mới qua thẻ `block`/`attn`/`stem`.
-- **Kiểm chứng**: `scripts/verify_freq.py` (job CI `verify-freq`, mã gốc ghim commit): GFNet, AFNO, FFC, FcaNet **11/11 trùng từng bit**. FNO/FNet không có mã PyTorch chính thức chạy được: `tests/test_freq.py` kiểm bằng đáp án đóng (lọc toàn cục = tích chập vòng tính trực tiếp; FNO giữ đúng các góc tần số; FNet = phần thực FFT 2-D của numpy; cơ sở DCT trực chuẩn), cùng autocast bf16 và `torch.export`.
-- **Đo** (`scripts/bench_freq_hsi.py`): Indian Pines, cùng split mỗi seed, 3 seed, 40 epoch, rộng 64, sâu 2, AdamW 1e-3, công thức `train_full`. OA test trung bình ± std (AA):
-  | Họ | pixel, PCA 30 | pixel, đủ 200 băng (`--pca 0`) | khối không gian, PCA 30 |
+### 9.8 Frequency-domain modules (M26, v0.24): FFT → learned operation on the spectrum → iFFT
+- **Rationale**: many recent HSI papers move the spectrum/space into the frequency domain (FFT), process there, then transform back. Standard blocks of this direction were added, written following the official code, in `dlnet/zoo/ops_freq.py`:
+  - `global_filter`, `gfnet_block` (GFNet: a learnable complex filter over all frequencies, equivalent to a global circular convolution; 1/2/3-D and `seq`);
+  - `afno`, `afno_block` (AFNO: block-diagonal complex MLP, soft-shrink);
+  - `spectral_conv`, `fno_block` (FNO: keep the `modes` lowest frequencies, mix channels with a complex matrix);
+  - `ffc_block` (FFC: a local 3×3 branch and a global Fourier branch that exchange information);
+  - `fca` (FcaNet: SE with pooling by DCT coefficients);
+  - `fnet_block` (FNet: the real part of a 2-D FFT replaces self-attention, for `seq`);
+  - HSI (DLNet's own, not a port): `spectral_gf` (GFNet filtering along the **spectral axis**, with residual), `spectral_rfft` (Fourier coefficients of each pixel's spectrum as channels).
+- **New HSI families**: `gfnet2d`, `fno2d`, `afno2d`, `ffc2d`, `fcanet2d`, `spec_fft2d`, `fourier_ss`; the spatial block of the composite model additionally gets `gfnet`, `fno`, `afno`, `ffc`, `fca`. The grammar uses the new ops on its own through the `block`/`attn`/`stem` tags.
+- **Verification**: `scripts/verify_freq.py` (CI job `verify-freq`, original code pinned to a commit): GFNet, AFNO, FFC, FcaNet **11/11 bit-identical**. FNO/FNet have no runnable official PyTorch code: `tests/test_freq.py` checks them with closed-form answers (global filter = directly computed circular convolution; FNO keeps exactly the frequency corners; FNet = the real part of numpy's 2-D FFT; the DCT basis is orthonormal), plus bf16 autocast and `torch.export`.
+- **Measured** (`scripts/bench_freq_hsi.py`): Indian Pines, same split per seed, 3 seeds, 40 epochs, width 64, depth 2, AdamW 1e-3, `train_full` recipe. Mean test OA ± std (AA):
+  | Family | pixel, PCA 30 | pixel, all 200 bands (`--pca 0`) | spatial block, PCA 30 |
   |---|---|---|---|
-  | `spec_fft2d` (mới) | 0,9871 ± 0,0044 (0,974) | **0,9871 ± 0,0031 (0,984)** | 0,484 ± 0,039 |
-  | `ffc2d` (mới) | **0,9871 ± 0,0026** (0,951) | 0,9818 (0,868) | 0,497 ± 0,057 |
-  | `fcanet2d` (mới) | 0,9870 (0,932) | 0,9810 (0,843) | 0,461 ± 0,087 |
-  | `resnet2d` (cũ) | 0,9864 ± 0,0029 (**0,982**) | 0,9855 ± 0,0016 (0,969) | **0,517 ± 0,043** |
-  | `cnn2d` (cũ) | 0,9819 | 0,9784 | 0,420 ± 0,076 |
-  | `gfnet2d` (mới) | 0,9783 | 0,9731 | 0,513 ± 0,016 |
-  | `fourier_ss` (mới) | 0,9799 | 0,9717 | 0,437 ± 0,007 |
-  | `afno2d` (mới) | 0,9773 | 0,9650 | 0,454 ± 0,059 |
-  | `fno2d` (mới) | 0,9720 | 0,9360 | 0,496 ± 0,047 |
-  | `convnext2d` (cũ) | 0,9692 | 0,9374 | 0,486 ± 0,056 |
-  | `hybridsn` (cũ) | 0,8256 | 0,8575 | (không chạy) |
+  | `spec_fft2d` (new) | 0.9871 ± 0.0044 (0.974) | **0.9871 ± 0.0031 (0.984)** | 0.484 ± 0.039 |
+  | `ffc2d` (new) | **0.9871 ± 0.0026** (0.951) | 0.9818 (0.868) | 0.497 ± 0.057 |
+  | `fcanet2d` (new) | 0.9870 (0.932) | 0.9810 (0.843) | 0.461 ± 0.087 |
+  | `resnet2d` (old) | 0.9864 ± 0.0029 (**0.982**) | 0.9855 ± 0.0016 (0.969) | **0.517 ± 0.043** |
+  | `cnn2d` (old) | 0.9819 | 0.9784 | 0.420 ± 0.076 |
+  | `gfnet2d` (new) | 0.9783 | 0.9731 | 0.513 ± 0.016 |
+  | `fourier_ss` (new) | 0.9799 | 0.9717 | 0.437 ± 0.007 |
+  | `afno2d` (new) | 0.9773 | 0.9650 | 0.454 ± 0.059 |
+  | `fno2d` (new) | 0.9720 | 0.9360 | 0.496 ± 0.047 |
+  | `convnext2d` (old) | 0.9692 | 0.9374 | 0.486 ± 0.056 |
+  | `hybridsn` (old) | 0.8256 | 0.8575 | (not run) |
 
-  Kết luận trung thực: **không họ tần số nào thắng ResNet quá nhiễu về OA**. Điểm đáng giữ: `spec_fft2d` (hệ số Fourier của phổ từng pixel) khi giữ đủ băng có OA ngang ResNet và AA trung bình cao hơn (0,984 so với 0,969) nhưng chỉ 2/3 seed (seed 2: 0,975 so với 0,978): gợi ý tốt hơn trên các lớp nhỏ, chưa chắc chắn; `ffc2d`, `fcanet2d` ngang ResNet ở PCA 30; `gfnet2d` ổn định nhất khi chia theo khối (std 0,016). FNO và AFNO kém hơn CNN trên patch 9×9 (quá ít tần số để mô hình hóa). Chia theo khối: mọi họ 0,42–0,52 với nhiễu ±0,02–0,09, không phân biệt được. Các họ vẫn ở trong không gian tìm kiếm để Hyperband/tiến hóa chọn theo dữ liệu, không ưu tiên sẵn.
-- **Lưu ý**: FFT trên trục phổ chỉ có nghĩa khi giữ thứ tự băng (`--pca 0`); FLOPs của chính FFT không được `cost.py` đếm.
+  Honest conclusion: **no frequency family beats ResNet beyond noise on OA**. What is worth keeping: `spec_fft2d` (Fourier coefficients of each pixel's spectrum), when all bands are kept, has OA on par with ResNet and a higher mean AA (0.984 vs. 0.969) but only on 2/3 seeds (seed 2: 0.975 vs. 0.978): suggesting it is better on small classes, not conclusive; `ffc2d`, `fcanet2d` are on par with ResNet at PCA 30; `gfnet2d` is the most stable under block splits (std 0.016). FNO and AFNO are worse than CNN on 9×9 patches (too few frequencies to model). Under block splits: every family 0.42–0.52 with noise ±0.02–0.09, indistinguishable. The families remain in the search space for Hyperband/evolution to choose from by data, with no preferential treatment.
+- **Note**: FFT along the spectral axis is only meaningful when band order is kept (`--pca 0`); the FLOPs of the FFT itself are not counted by `cost.py`.
 
-### 9.9 v1.0 (M27): làm đầy kho khối theo khảo sát 2023–2025
-- **Nguồn**: khảo sát `qa/reports/v0.24.0/module-survey.md`. Mọi khối viết lại bằng torch thuần theo mã chính thức, ghim commit; bảng nguồn và các chỗ khác gốc nằm trong THIRD_PARTY.md, mục v1.0. Kho từ 100 lên 133 op (33 op mới) và thêm 17 họ; tổng 80 họ trên 8 miền dữ liệu.
-  - **Drop-in** (`ops_next.py`): `gated_attn_block`, `diff_attn_block`, `dyt`, `rope_vit_block`, `wtconv`, `wtconvnext_block`, `uib`, `mobile_mqa`, `lsnet_block`, `star_block`, `efficientvit_block`, `msca`, `msca_block`. Ngữ pháp tự dùng qua thẻ.
-  - **HSI** (`ops_hsi.py`): họ `mambahsi`, `mambahsi_plus`, `ssftt`, `fahm`.
-  - **Bảng / chuỗi** (`ops_domain.py`, `ops_seq2.py`): họ `realmlp`, `timemixer`, `timexer`, `xlstm` (mLSTM), `gated_deltanet`.
-  - **Đồ thị / CTR** (`ops_graph2.py`): họ `gps_net` (kèm RWSE), `polynormer_net`, `sgformer_net`, `finalmlp`, `dcnv3`, `wukong`.
-  - **Ảnh**: họ `mambavision`, `kat` (GR-KAN).
-- **Kiểm chứng**: 5 job CI so đầu ra với mã gốc sau khi chép trọng số (THIRD_PARTY.md). `tests/test_v1.py` kiểm bằng đáp án đóng:
-  - wavelet Haar khôi phục hoàn hảo;
-  - SKA bằng tổng trực tiếp;
-  - delta rule một bước;
-  - các bộ trộn nhân quả không nhìn trước;
-  - RWSE bằng lũy thừa ma trận numpy;
-  - GAT cho nút cô lập ra 0 như PyG;
-  - mỗi họ mới huấn luyện được, chạy dưới autocast bf16 và `torch.export` được (trừ các họ có vòng lặp Python).
-- **Đo** (`scripts/bench_v1.py`, `scripts/bench_freq_hsi.py`; cùng split, cùng epoch, 3 seed nếu không ghi khác):
-  - **Bảng** (sklearn, 60 epoch): wine: tabm 0,9915 ± 0,0121, **realmlp 0,9829 ± 0,0242**, mlp 0,9658, resmlp 0,9402; breast_cancer: **realmlp 0,9855 ± 0,0109**, resmlp 0,9797, mlp 0,9768, tabm 0,9768; diabetes (−RMSE): tabm −55,21, mlp −56,02, **realmlp −56,07**, resmlp −60,67. RealMLP nhất 1/3 bộ, không bộ nào hơn rõ quá độ lệch seed.
-  - **Ảnh** (digits 8×8, 30 epoch): cnn 0,9909, resnet 0,9900, **mambavision 0,9420**, **kat 0,8922**, vit 0,8850. Hai họ mới thua CNN trên ảnh nhỏ, ít dữ liệu.
-  - **Chuỗi thời gian** (tổng hợp, 30 epoch): `ts_freq`: itransformer 1,0000, **xlstm 0,9973**, **gated_deltanet 0,9946**, **timemixer 0,9919**, tcn 0,9785, **timexer 0,7984**, patchtst 0,7608, ts_transformer 0,3898; `ts_crosschannel`: **xlstm 0,9945**, tcn 0,9918, **gated_deltanet 0,9727**, ts_transformer 0,9426, **timemixer 0,7923 ± 0,2027** (không ổn định giữa các seed), itransformer 0,3416, **timexer 0,3306**, patchtst 0,2978 (ba họ cuối ở mức đoán ngẫu nhiên: bài cần so trễ giữa các kênh). xLSTM và Gated DeltaNet ngang TCN; TimeXer kém trên cả hai bài phân loại (bản gốc thiết kế cho dự báo có biến ngoại sinh).
-  - **HSI** (Indian Pines, chia pixel 10/10/80, PCA 30, patch 9, **20 epoch, 2 seed**; chia pixel thổi phồng OA): resnet2d OA 0,9841 ± 0,0005 (AA 0,9485; 166k tham số), **fahm 0,9733 ± 0,0007** (AA 0,8257; 213k), **mambahsi_plus 0,9732 ± 0,0025** (AA 0,9202; 278k), cnn2d 0,9720 ± 0,0027 (AA 0,9038; 64k), **ssftt 0,9620 ± 0,0056** (AA 0,8958; 153k), **mambahsi 0,9419 ± 0,0045** (AA 0,7796; 76k). Không họ mới nào hơn resnet2d. Thời gian train trên CPU (máy chạy song song việc khác nên chỉ so bậc độ lớn): resnet2d 15–71 s, ssftt 9–36 s, mambahsi 5–6 phút, fahm 8–25 phút, mambahsi_plus 23–60 phút.
-  - **Kết luận trung thực**: v1.0 làm kho đa dạng hơn, chưa cho thấy họ mới nào thắng họ cũ ở ngân sách nhỏ trên CPU; các họ Mamba/xLSTM/GDN chạy vòng lặp Python nên chậm hơn CNN hàng chục tới hàng trăm lần (đã sửa backward O(L²), §9.10).
-- **Chưa làm và lý do**:
-  - OverLoCK cần kernel NATTEN, và kiến trúc ba mạng con truyền ngữ cảnh không lắp vào ngữ pháp tuần tự.
-  - xLSTM-Mixer cần sLSTM.
-  - TabR/ModernNCA cần truy hồi kNN trong vòng huấn luyện.
-  - Pretrained bị proxy chặn.
-- **Hạn chế đã biết**:
-  - Các họ Mamba/mLSTM/Gated DeltaNet chạy bằng quét tuần tự Python, chậm trên CPU với chuỗi dài. Ví dụ `mambahsi_plus` trên Indian Pines chậm hơn ResNet nhiều lần.
-  - FLOPs của các vòng quét không được `cost.py` đếm đầy đủ.
+### 9.9 v1.0 (M27): fill out the block store following the 2023–2025 survey
+- **Source**: the survey `qa/reports/v0.24.0/module-survey.md`. Every block was rewritten in pure torch following the official code, commit pinned; the source table and the places that differ from the original are in THIRD_PARTY.md, section v1.0. The store grew from 100 to 133 ops (33 new ops) plus 17 families; 80 families in total across 8 data domains.
+  - **Drop-in** (`ops_next.py`): `gated_attn_block`, `diff_attn_block`, `dyt`, `rope_vit_block`, `wtconv`, `wtconvnext_block`, `uib`, `mobile_mqa`, `lsnet_block`, `star_block`, `efficientvit_block`, `msca`, `msca_block`. The grammar uses them on its own through tags.
+  - **HSI** (`ops_hsi.py`): families `mambahsi`, `mambahsi_plus`, `ssftt`, `fahm`.
+  - **Tabular / sequence** (`ops_domain.py`, `ops_seq2.py`): families `realmlp`, `timemixer`, `timexer`, `xlstm` (mLSTM), `gated_deltanet`.
+  - **Graph / CTR** (`ops_graph2.py`): families `gps_net` (with RWSE), `polynormer_net`, `sgformer_net`, `finalmlp`, `dcnv3`, `wukong`.
+  - **Image**: families `mambavision`, `kat` (GR-KAN).
+- **Verification**: 5 CI jobs compare outputs with the original code after copying weights (THIRD_PARTY.md). `tests/test_v1.py` checks with closed-form answers:
+  - the Haar wavelet reconstructs perfectly;
+  - SKA equals the direct sum;
+  - a one-step delta rule;
+  - the causal mixers do not look ahead;
+  - RWSE equals numpy matrix powers;
+  - GAT gives 0 for isolated nodes as in PyG;
+  - every new family trains, runs under bf16 autocast, and is `torch.export`-able (except families with Python loops).
+- **Measured** (`scripts/bench_v1.py`, `scripts/bench_freq_hsi.py`; same split, same epochs, 3 seeds unless noted otherwise):
+  - **Tabular** (sklearn, 60 epochs): wine: tabm 0.9915 ± 0.0121, **realmlp 0.9829 ± 0.0242**, mlp 0.9658, resmlp 0.9402; breast_cancer: **realmlp 0.9855 ± 0.0109**, resmlp 0.9797, mlp 0.9768, tabm 0.9768; diabetes (−RMSE): tabm −55.21, mlp −56.02, **realmlp −56.07**, resmlp −60.67. RealMLP is best on 1/3 sets, and on none is it clearly better beyond the seed deviation.
+  - **Image** (digits 8×8, 30 epochs): cnn 0.9909, resnet 0.9900, **mambavision 0.9420**, **kat 0.8922**, vit 0.8850. The two new families lose to CNN on small, low-data images.
+  - **Time series** (synthetic, 30 epochs): `ts_freq`: itransformer 1.0000, **xlstm 0.9973**, **gated_deltanet 0.9946**, **timemixer 0.9919**, tcn 0.9785, **timexer 0.7984**, patchtst 0.7608, ts_transformer 0.3898; `ts_crosschannel`: **xlstm 0.9945**, tcn 0.9918, **gated_deltanet 0.9727**, ts_transformer 0.9426, **timemixer 0.7923 ± 0.2027** (unstable across seeds), itransformer 0.3416, **timexer 0.3306**, patchtst 0.2978 (the last three are at random-guess level: the task needs lag comparison between channels). xLSTM and Gated DeltaNet are on par with TCN; TimeXer is weak on both classification tasks (the original was designed for forecasting with exogenous variables).
+  - **HSI** (Indian Pines, pixel split 10/10/80, PCA 30, patch 9, **20 epochs, 2 seeds**; pixel splits inflate OA): resnet2d OA 0.9841 ± 0.0005 (AA 0.9485; 166k parameters), **fahm 0.9733 ± 0.0007** (AA 0.8257; 213k), **mambahsi_plus 0.9732 ± 0.0025** (AA 0.9202; 278k), cnn2d 0.9720 ± 0.0027 (AA 0.9038; 64k), **ssftt 0.9620 ± 0.0056** (AA 0.8958; 153k), **mambahsi 0.9419 ± 0.0045** (AA 0.7796; 76k). No new family beats resnet2d. Training time on CPU (the machine was running other work in parallel so only orders of magnitude are comparable): resnet2d 15–71 s, ssftt 9–36 s, mambahsi 5–6 min, fahm 8–25 min, mambahsi_plus 23–60 min.
+  - **Honest conclusion**: v1.0 makes the store more diverse but has not shown any new family beating an old one at a small budget on CPU; the Mamba/xLSTM/GDN families run Python loops so they are tens to hundreds of times slower than CNNs (the O(L²) backward was fixed, §9.10).
+- **Not done and why**:
+  - OverLoCK needs the NATTEN kernel, and its three-subnetwork context-passing architecture does not fit the sequential grammar.
+  - xLSTM-Mixer needs sLSTM.
+  - TabR/ModernNCA need kNN retrieval inside the training loop.
+  - Pretrained is blocked by the proxy.
+- **Known limitations**:
+  - The Mamba/mLSTM/Gated DeltaNet families run through a sequential Python scan, slow on CPU with long sequences. For example `mambahsi_plus` on Indian Pines is several times slower than ResNet.
+  - The FLOPs of the scan loops are not fully counted by `cost.py`.
+### 9.10 Bugs found while running the `examples/` QA before v1.0, and how they were fixed
+- **O(L²) backward of the scan loops** (`selective_scan`, `recurrent_gated_delta_rule`): the index `dA[:, :, i]` made autograd allocate a whole-block zero tensor at every step. Switched to `unbind`: a train step with batch 64, 1 thread: FAHM 13.8 → 2.1 s; MambaHSI 5.3 → 1.3 s; MambaHSI+ 23.1 → 5.8 s; the numerics are unchanged.
+- **Seconds budget exceeded**: `--budget 90s` on MNIST ran for over 12 minutes because the first candidate is always trained and untrained candidates were priced by FLOPs (which ignore Python loops). Now `Trainer.probe_epoch_seconds` measures one real step; the same command finishes in 85 s.
+- **`model.py` did not contain the network**: the exported package only had `from zoo import build_model` + a copy of `zoo/`. Now `model.py` is the plain PyTorch source of the network itself (`dlnet/standalone.py`), run and compared with the searched network before being written; 238/238 (op, type) pairs and 79 families are identical.
+- **Process**: data files > 50 MB and unformatted code turned CI red many times; added `scripts/ci_local.py` + a pre-push hook (runs the CI gate on the local machine before pushing), and a push that changes only example data/results does not trigger CI.
+- **`model.pt2` contained the whole dataset** (after v1.0.0): the sample input of `torch.export` was a slice sharing memory with the entire dataset; CIFAR-10: 74 MB for a model of 73 thousand parameters. Copying the sample input separately: 0.4 MB.
+- **Pre-building every candidate** (after v1.0.1): ISBI 256×256: one attention block demanded 60 GB and broke the whole `design` run; Oxford Pets trimap: 100 models resident in memory at once made the machine restart. Now they are built one at a time, and candidates that cannot be built are dropped (`search._open`). Remaining: a candidate demanding a few GB (under the machine's RAM) is still tried; the cost model's memory estimate does not count the attention matrix inside a block.
+- **37 classes treated as regression** (after v1.0.1): integer labels with more than 20 values → regression, without a warning. Now an image/sequence file with consecutive class codes is classification; ambiguous cases carry a warning.
+- **v1.1 (user request after QA)**: every output folder has a `baselines.ipynb` (Jupyter / Colab: setup, data, diagrams, training of each baseline, comparison, reload; `dlnet/notebook.py`, an e2e test runs the notebook as a script) and every package has an `architecture.svg` (a paper-style block diagram built from the spec, `dlnet/diagram.py`; drawable for 238/238 op/type pairs and every family). The per-layer graph in the notebook uses torchview (needs the graphviz program, available in Colab).
+- **v1.2: networks from papers as baselines** (`dlnet/paper.py`, `papers/`, doc/user-guide.md): a YAML card (`paper`, `official`, `architecture` as a graph `{id, from, module, args}`, `blocks` with parameters, `training`), the command `dlnet paper check | build | verify`, measurable fidelity levels A/B/C. Real verification (job `verify-papers`, run 43257787470): **StarNet-S1** (CVPR 2024, a hand-written card from the diagram using the primitive layers `conv`/`norm`/`act`/`mul`/`add`) and **SSFTT** (TGRS 2022) are bit-identical to the authors' models, with equal parameter counts (2,869,168 and 153,224) → level B. ResNet-20 written from the paper (level C, 272,378 parameters vs. 0.27M). FAHM is level C in the card system because the original code needs a CUDA kernel (separate evidence in `verify-hsi`). Sample package: `examples/papers/`. Not done in v1.2: drafting a card from the original code, training under two protocols and a three-column table, `design --papers` (v1.3).
+- **v1.3: card drafting and same-protocol comparison**: `dlnet paper import` (torch.fx on the original code → card; tested with a network with residual, concat, pooling: the draft reaches level B on `verify`); `dlnet design --papers` trains the card under the top-1 protocol and, with `--paper-recipe`, under the authors' recipe; a "Paper baselines" table. Real measurement (Indian Pines, pixel split 10/10/80, patch 13, PCA 30, 6-minute budget, 3 runs × 30 epochs): SSFTT (level B, 153,224 parameters) val 0.9730 ± 0.0051, test OA 0.9772; authors' recipe (Adam, lr 1e-3, 100 epochs) test 0.9810; DLNet's top-1 `tucker_cnn2d` (40,080 parameters) val 0.9847 ± 0.0028, test 0.9828. A single split, a pixel split: the differences are small, not enough to conclude which is better. Not done: cards as seeds for the search (mutation on `graph`), folding repeated blocks on import.
+- **v1.4: fill out the store** (`dlnet/zoo/ops_more.py`, `scripts/verify_more.py`, job `verify-more`): 21 new modules and 13 new families after reviewing the store against timm / PyG / Time-Series-Library / FuxiCTR (source table in `THIRD_PARTY.md`). Measured (doc/algorithms.md): no new family beats an old one on small tasks; `dlinear` is at random level on sequence classification (true to its linear nature), kept as a reference point. TimesNet was not ported (period selection over the whole batch, not exportable). Lesson: a new module uses the same import names as the other op files, otherwise the standalone `model.py` reports a name conflict.
+- **v1.5: MCP server over HTTP** (`dlnet serve`, doc/mcp-server.md): replaces the old stdio version. Lessons: (1) the MCP specification changes fast, read the original on GitHub (`modelcontextprotocol/modelcontextprotocol`, `docs/specification/<version>`) rather than relying on memory: version 2026-07-28 drops sessions and the handshake, and the official SDK already uses it; (2) only checking with the official SDK as the client (`scripts/verify_mcp.py`) revealed schema errors, self-written tests were not enough; (3) long work must be a background job + `wait`, not block the tool call; (4) a forward hook returning a non-None value replaces the module's output (a bug in the v1.4 tests).
+- QA results per dataset: `examples/README.md`.
 
-### 9.10 Lỗi tìm ra khi chạy QA `examples/` trước v1.0 và cách sửa
-- **Backward O(L²) của các vòng quét** (`selective_scan`, `recurrent_gated_delta_rule`): chỉ số `dA[:, :, i]` làm autograd cấp một tensor 0 bằng cả khối cho mỗi bước. Đổi sang `unbind`: bước train batch 64, 1 luồng: FAHM 13,8 → 2,1 s; MambaHSI 5,3 → 1,3 s; MambaHSI+ 23,1 → 5,8 s; số học không đổi.
-- **Ngân sách giây bị vượt**: `--budget 90s` trên MNIST chạy hơn 12 phút vì ứng viên đầu luôn được train và ứng viên chưa train được định giá theo FLOPs (không tính vòng lặp Python). Nay `Trainer.probe_epoch_seconds` đo một bước thật; cùng lệnh xong trong 85 s.
-- **`model.py` không chứa mạng**: gói xuất ra chỉ có `from zoo import build_model` + bản sao `zoo/`. Nay `model.py` là nguồn PyTorch thuần của chính mạng (`dlnet/standalone.py`), được chạy thử và so với mạng đã tìm kiếm trước khi ghi; 238/238 cặp (op, kiểu) và 79 họ đều giống hệt.
-- **Quy trình**: file dữ liệu > 50 MB và mã chưa format làm đỏ CI nhiều lượt; thêm `scripts/ci_local.py` + hook pre-push (chạy cổng CI trên máy trước khi push), và push chỉ đổi dữ liệu/kết quả ví dụ không kích hoạt CI.
-- **`model.pt2` chứa cả tập dữ liệu** (sau v1.0.0): đầu vào mẫu của `torch.export` là lát cắt chung vùng nhớ với toàn bộ dữ liệu; CIFAR-10: 74 MB cho mô hình 73 nghìn tham số. Sao riêng đầu vào mẫu: 0,4 MB.
-- **Dựng sẵn mọi ứng viên** (sau v1.0.1): ISBI 256×256: một khối attention đòi 60 GB làm hỏng cả lượt `design`; Oxford Pets trimap: 100 mô hình cùng nằm trong bộ nhớ làm máy khởi động lại. Nay dựng lần lượt, loại ứng viên không dựng được (`search._open`). Còn lại: một ứng viên đòi vài GB (dưới RAM máy) vẫn được thử; ước lượng bộ nhớ của cost model không tính ma trận attention bên trong khối.
-- **37 lớp bị hiểu là hồi quy** (sau v1.0.1): nhãn nguyên hơn 20 giá trị → hồi quy, không cảnh báo. Nay file ảnh/chuỗi nhận mã lớp liên tiếp là phân loại; trường hợp mơ hồ có cảnh báo.
-- **v1.1 (yêu cầu người dùng sau QA)**: mỗi thư mục đầu ra có `baselines.ipynb` (Jupyter / Colab: setup, dữ liệu, sơ đồ, huấn luyện từng baseline, so sánh, nạp lại; `dlnet/notebook.py`, test e2e chạy notebook như script) và mỗi gói có `architecture.svg` (sơ đồ khối kiểu paper từ spec, `dlnet/diagram.py`; vẽ được cho 238/238 cặp op/kiểu và mọi họ). Đồ thị từng lớp trong notebook dùng torchview (cần chương trình graphviz, Colab có sẵn).
-- **v1.2: mạng từ paper làm baseline** (`dlnet/paper.py`, `papers/`, doc/user-guide.md): thẻ YAML (`paper`, `official`, `architecture` dạng đồ thị `{id, from, module, args}`, `blocks` có tham số, `training`), lệnh `dlnet paper check | build | verify`, mức trung thành A/B/C đo được. Kiểm chứng thật (job `verify-papers`, run 43257787470): **StarNet-S1** (CVPR 2024, thẻ viết tay từ sơ đồ bằng lớp nguyên thủy `conv`/`norm`/`act`/`mul`/`add`) và **SSFTT** (TGRS 2022) trùng từng bit với mô hình của tác giả, số tham số bằng nhau (2.869.168 và 153.224) → mức B. ResNet-20 viết từ paper (mức C, 272.378 tham số so với 0,27M). FAHM ở mức C trong hệ thẻ vì mã gốc cần kernel CUDA (bằng chứng riêng ở `verify-hsi`). Gói mẫu: `examples/papers/`. Chưa làm ở v1.2: sinh nháp thẻ từ mã gốc, huấn luyện hai giao thức và bảng ba cột, `design --papers` (v1.3).
-- **v1.3: sinh nháp thẻ và so sánh cùng giao thức**: `dlnet paper import` (torch.fx trên mã gốc → thẻ; test với một mạng có residual, concat, pooling: nháp đạt mức B khi `verify`); `dlnet design --papers` huấn luyện thẻ theo giao thức của top-1 và, với `--paper-recipe`, theo công thức tác giả; bảng "Paper baselines". Đo thật (Indian Pines, chia pixel 10/10/80, patch 13, PCA 30, ngân sách 6 phút, 3 lần chạy × 30 epoch): SSFTT (mức B, 153.224 tham số) val 0,9730 ± 0,0051, test OA 0,9772; công thức tác giả (Adam, lr 1e-3, 100 epoch) test 0,9810; top-1 của DLNet `tucker_cnn2d` (40.080 tham số) val 0,9847 ± 0,0028, test 0,9828. Một lần chia, chia pixel: chênh lệch nhỏ, chưa đủ để kết luận hơn kém. Chưa làm: thẻ làm hạt giống cho tìm kiếm (đột biến trên `graph`), gấp các khối lặp khi import.
-- **v1.4: làm đầy kho** (`dlnet/zoo/ops_more.py`, `scripts/verify_more.py`, job `verify-more`): 21 module và 13 họ mới sau khi rà kho với timm / PyG / Time-Series-Library / FuxiCTR (bảng nguồn ở `THIRD_PARTY.md`). Đo (doc/algorithms.md): không họ mới nào thắng họ cũ trên các bài nhỏ; `dlinear` ở mức ngẫu nhiên trên phân loại chuỗi (đúng bản chất tuyến tính), giữ làm mốc. TimesNet không port (chọn chu kỳ theo cả batch, không xuất được). Bài học: module mới dùng tên import giống các tệp op khác, nếu không `model.py` độc lập báo xung đột tên.
-- **v1.5: MCP server qua HTTP** (`dlnet serve`, doc/mcp-server.md): thay bản stdio cũ. Bài học: (1) đặc tả MCP đổi nhanh, đọc bản gốc trên GitHub (`modelcontextprotocol/modelcontextprotocol`, `docs/specification/<phiên bản>`) chứ không dựa trí nhớ: bản 2026-07-28 bỏ phiên và bước bắt tay, SDK chính thức đã dùng nó; (2) kiểm bằng SDK chính thức làm client (`scripts/verify_mcp.py`) mới lộ lỗi lược đồ, test tự viết không đủ; (3) việc dài phải là job nền + `wait`, không chặn lời gọi tool; (4) forward hook trả giá trị khác None sẽ thay đầu ra của module (lỗi trong test của v1.4).
-- Kết quả QA từng bộ: `examples/README.md`.
+## 10. Conventions for agents (human/AI) developing the repo
 
-## 10. Quy ước cho agent (người/AI) phát triển repo
+- Every architecture change must update `agent.md` and the `ArchSpec` schema.
+- Every new module: has a shape + forward/backward test + a docstring stating *which axis of the paper* it implements.
+- Do not add heavy dependencies beyond the §6 list without agreement.
+- Experimental results are stored with seed/config for reproducibility.
+- Do not commit raw data or keys/secrets.
+- **Python environment:** do not commit `.venv` (gigabytes in size, machine-specific, exceeds GitHub's 100 MB/file limit; `tests/test_env_setup.py` blocks it). The environment is reproduced with `scripts/setup_env.sh` / `scripts/setup_env.ps1` (or `requirements*.txt`), checked with `dlnet selfcheck`; the CI job `env-setup` runs exactly this procedure on Ubuntu, macOS, Windows. Adding a new dependency: edit `pyproject.toml` (extras `design`/`dev`), not just the scripts.
+- **Containers:** development and tests run in Podman containers.
+- Before working, pick the right skill in `skills/` (§15).
+- **Every change or upgrade must update `README.md` and the docs in `doc/`** (§17, rule 0); CI checks this with `python scripts/release.py docs`.
+- **Standard algorithms:** every network-quality or hyperparameter estimator must consult `ref/optimazeDL/` and implement the exact formula of the paper/official code (§16); do not invent your own.
+- Every user-visible change must add a line to `CHANGELOG.md` under `[Unreleased]`; release per §11.2.
+- **Run CI on the local machine before pushing** (`python scripts/ci_local.py`; the pre-push hook is installed with `--install`), so lint/test errors do not reach GitHub before being discovered (§11).
+- Every fixed bug must come with a regression test (`tests/test_regression.py`, red before and green after); a change is only green when `lint`, `test`, `regression`, `e2e` are all green.
 
-- Mọi thay đổi kiến trúc phải cập nhật `agent.md` và `ArchSpec` schema.
-- Mỗi module mới: có test shape + forward/backward + docstring nêu *trục nào của paper* nó hiện thực.
-- Không thêm phụ thuộc nặng ngoài danh sách §6 nếu chưa thống nhất.
-- Kết quả thực nghiệm lưu kèm seed/config để tái lập.
-- Không commit dữ liệu thô hoặc khóa/bí mật.
-- **Môi trường Python:** không commit `.venv` (nặng hàng GB, riêng từng máy, vượt giới hạn 100 MB/file của GitHub; `tests/test_env_setup.py` chặn). Môi trường tái lập bằng `scripts/setup_env.sh` / `scripts/setup_env.ps1` (hoặc `requirements*.txt`), kiểm bằng `dlnet selfcheck`; job CI `env-setup` chạy đúng quy trình này trên Ubuntu, macOS, Windows. Thêm phụ thuộc mới: sửa `pyproject.toml` (extras `design`/`dev`), không sửa riêng script.
-- Trước khi làm, chọn skill phù hợp trong `skills/` (§15).
-- **Mọi thay đổi hay nâng cấp đều phải cập nhật `README.md` và tài liệu trong `doc/`** (§17, quy tắc 0); CI kiểm bằng `python scripts/release.py docs`.
-- **Thuật toán chuẩn:** mọi bộ ước lượng chất lượng mạng hoặc hyperparameter phải tham khảo `ref/optimazeDL/` và implement đúng công thức của paper/mã chính thức (§16); không tự chế.
-- Mỗi thay đổi người dùng thấy được phải thêm một dòng vào `CHANGELOG.md` mục `[Unreleased]`; phát hành theo §11.2.
-- **Chạy CI trên máy trước khi push** (`python scripts/ci_local.py`; hook pre-push cài bằng `--install`), để lỗi lint/test không lên GitHub rồi mới lộ (§11).
-- Mỗi lỗi sửa phải có regression test đi kèm (`tests/test_regression.py`, đỏ trước xanh sau); thay đổi chỉ xanh khi `lint`, `test`, `regression`, `e2e` đều xanh.
+## 11. Git workflow, CI/CD & Release
 
-## 11. Quy trình Git, CI/CD & Release
+**Only two long-lived branches; apart from short-lived worktree branches, do not create more:**
+- `dev`: the only integration branch; changes land here (merged from a short-lived worktree branch, see the work rule below) and are pushed to `dev`.
+- `main`: always stable, only receives code from `dev` (automatically, after CI is green); nobody pushes to it directly.
+- Every other branch (including branches created automatically by tools) must be deleted immediately, except short-lived worktree branches, which are deleted right after they are merged; do not use hotfix or feature branches. Hotfixes also go through `dev`.
 
-**Chỉ có đúng hai nhánh, không tạo thêm:**
-- `dev`: nơi duy nhất để phát triển; commit và push trực tiếp vào `dev`.
-- `main`: luôn ổn định, chỉ nhận code từ `dev` (tự động, sau khi CI xanh); không ai push trực tiếp.
-- Mọi nhánh khác (kể cả nhánh do công cụ tự tạo) phải bị xóa ngay; không dùng nhánh hotfix hay feature. Sửa nóng cũng đi qua `dev`.
+**Work rule (worktree → `dev` → release on `main`):**
+1. Changes are made in a short-lived worktree branch.
+2. The worktree branch is merged into `dev`.
+3. After the merge, the agent on `main` is told to run the GitHub release (promote + `release.yml`, §11.1–11.2).
+4. The short-lived worktree branch is deleted after the merge.
+5. Nobody pushes to `main` directly.
+6. **Orca flow:** each upgrade feature gets its own child worktree with its own agent (`orca worktree create --name <feature> --parent-worktree active --agent claude --prompt ...`); one feature per worktree and no two agents in one worktree. The child runs the gates in Podman (`python scripts/ci_local.py --podman`), commits, and mails `merge_ready` to the integration agent (`orca orchestration send --type merge_ready`). The integration agent merges the child branches into `dev`, removes the merged worktrees and tells the agent on `main` to release. In-process helper subagents are for read-only research only.
 
-### 11.1 Luồng đầy đủ
+### 11.1 Full flow
 
 ```
 commit ► push dev ► CI (lint · test 3.10-3.12 · regression · e2e)
-                      │ tất cả xanh
+                      │ all green
                       ▼
-              promote: tạo PR dev→main và merge tự động
-                      │ merge xong
+              promote: create a dev→main PR and merge it automatically
+                      │ merge done
                       ▼
-              release: version trong pyproject.toml đã có tag vX.Y.Z chưa?
-                 ├─ rồi  → dừng (main cập nhật nhưng không phát hành)
-                 └─ chưa → kiểm tra version·CHANGELOG
-                           ► installers.yml: Windows · macOS · Linux, mỗi máy build,
-                             chạy thử chương trình, tạo gói cài, CÀI THẬT, dùng, GỠ
-                           ► đủ mọi gói cài? (release.py assets) ─ thiếu → dừng, không tag
-                           ► build wheel, thử cài, tạo tag vX.Y.Z và GitHub Release
-                             (wheel + sdist + gói cài 3 OS + SHA256SUMS)
+              release: does the version in pyproject.toml already have a vX.Y.Z tag?
+                 ├─ yes → stop (main is updated but nothing is released)
+                 └─ no  → check version·CHANGELOG
+                           ► installers.yml: Windows · macOS · Linux, each machine builds,
+                             smoke-runs the program, creates the installer, REALLY INSTALLS, uses, UNINSTALLS
+                           ► every installer present? (release.py assets) ─ missing → stop, no tag
+                           ► build wheel, test install, create tag vX.Y.Z and GitHub Release
+                             (wheel + sdist + installers for 3 OSes + SHA256SUMS)
 ```
 
-Workflow (`.github/workflows/`):
-- `ci.yml`: chạy khi push vào `dev`/`main`, khi được `promote.yml` gọi, và hàng tuần (bắt lỗi do nâng cấp thư viện). Các job: `lint` (ruff check + format), `test (py3.10–3.12)` (unit + regression + kiểm tra release, torch CPU, **fail nếu có test bị skip**), `regression` (riêng, để thấy ngay lỗi cũ quay lại), `e2e` (CLI thật → gói xuất ra → `pytest` và `train.py` trong gói, cho tabular và HSI). Không có trigger `pull_request`: PR do `GITHUB_TOKEN` tạo chưa từng chạy được job nào (8 lần đều đỏ hoặc `action_required`, 0 job); kiểm tra thật nằm ở lần push vào `dev` trên đúng SHA đó.
-- `promote.yml`: khi push vào `dev`, gọi `ci.yml`; **mọi job xanh** và `dev` có commit mới hơn `main` → tạo PR `dev → main` và merge (nếu merge ngay không được thì bật auto-merge); xong thì gọi `release.yml`.
-- `release.yml`: tạo tag và GitHub Release từ `main` (xem 11.2). Idempotent; cũng chạy được tay (`workflow_dispatch`, dùng khi auto-merge bị trễ) và hàng tuần để bắt kịp.
-Thiết lập thủ công trên GitHub (không làm được từ code): xem `.github/README.md`.
+Workflows (`.github/workflows/`):
+- `ci.yml`: runs on push to `dev`/`main`, when called by `promote.yml`, and weekly (to catch breakage from library upgrades). Jobs: `lint` (ruff check + format), `test (py3.10–3.12)` (unit + regression + release checks, CPU torch, **fails if any test is skipped**), `regression` (separate, so a returning old bug is seen immediately), `e2e` (real CLI → exported package → `pytest` and `train.py` inside the package, for tabular and HSI). There is no `pull_request` trigger: PRs created by `GITHUB_TOKEN` have never been able to run any job (8 times all red or `action_required`, 0 jobs); the real check is the push to `dev` on exactly that SHA.
+- `promote.yml`: on push to `dev`, calls `ci.yml`; **when every job is green** and `dev` has newer commits than `main` → create a `dev → main` PR and merge it (if merging immediately is not possible, enable auto-merge); then call `release.yml`.
+- `release.yml`: creates the tag and GitHub Release from `main` (see 11.2). Idempotent; can also be run by hand (`workflow_dispatch`, used when auto-merge is delayed) and weekly to catch up.
+Manual setup on GitHub (not possible from code): see `.github/README.md`.
 
-### 11.2 Release theo version tag
+### 11.2 Release by version tag
 
-- **Phiên bản** theo SemVer `X.Y.Z`. Trước 1.0: tăng **minor** khi thêm tính năng hoặc đổi hành vi (kể cả định dạng gói xuất ra, CLI), tăng **patch** khi sửa lỗi hoặc tài liệu. Từ 1.0: theo SemVer đầy đủ.
-- **Nguồn sự thật:** `pyproject.toml` (`version`). `dlnet/__init__.py` (`__version__`) và `CHANGELOG.md` phải khớp; `tests/test_release.py` và `python scripts/release.py check` bắt lệch.
-- **Tag:** `vX.Y.Z`, chỉ tạo trên `main` bởi `release.yml`; không tạo hay di chuyển tag bằng tay. Không đẩy lại một tag đã công bố: sai thì phát hành bản vá mới.
-- **Gói cài bắt buộc theo tag (từ v1.5):** mỗi tag phải kèm gói cài và bản chạy ngay của mọi nền tảng trong `scripts/release.py` `PLATFORMS` (v1.6: `windows-x64-setup.exe`/`.zip`, `macos-arm64.pkg`/`.tar.gz`, `linux-x64.deb`/`.tar.gz`, `linux-arm64.deb`/`.tar.gz`) và `SHA256SUMS-<os>-<arch>.txt` của từng nền tảng. Gói chỉ được tính khi `scripts/build_installer.py` (chạy thử chương trình đã đóng gói) **và** `scripts/test_install.py` (cài thật, gọi `dlnet` từ PATH, gỡ) đều qua. Thiếu một tệp thì `release.yml` dừng trước khi tạo tag. Không phát hành bằng tay để lách quy tắc này. Sửa gì trong `packaging/` thì push `dev` để `installers.yml` chạy lại trước khi bump. Hướng dẫn: `doc/install.md`.
-- **Changelog:** `CHANGELOG.md` (Keep a Changelog). Mỗi thay đổi người dùng thấy được thêm một dòng vào `[Unreleased]` ngay trong commit gây ra nó (mục Thêm, Đổi, Sửa, Loại bỏ, Bảo mật, Hạn chế đã biết).
+- **Version** follows SemVer `X.Y.Z`. Before 1.0: bump **minor** when adding features or changing behavior (including the exported package format, CLI), bump **patch** when fixing bugs or docs. From 1.0: full SemVer.
+- **Source of truth:** `pyproject.toml` (`version`). `dlnet/__init__.py` (`__version__`) and `CHANGELOG.md` must match; `tests/test_release.py` and `python scripts/release.py check` catch a mismatch.
+- **Tag:** `vX.Y.Z`, created only on `main` by `release.yml`; do not create or move tags by hand. Do not re-push a published tag: if it is wrong, release a new patch.
+- **Installers required per tag (from v1.5):** every tag must come with installers and ready-to-run builds for every platform in `scripts/release.py` `PLATFORMS` (v1.6: `windows-x64-setup.exe`/`.zip`, `macos-arm64.pkg`/`.tar.gz`, `linux-x64.deb`/`.rpm`/`.tar.gz`, `linux-arm64.deb`/`.rpm`/`.tar.gz`) and the `SHA256SUMS-<os>-<arch>.txt` of each platform. An installer only counts when both `scripts/build_installer.py` (smoke-runs the packaged program) **and** `scripts/test_install.py` (real install, call `dlnet` from PATH, uninstall) pass. If a single file is missing, `release.yml` stops before creating the tag. Do not release by hand to get around this rule. Whatever you change in `packaging/`, push `dev` so `installers.yml` reruns before the bump. Guide: `doc/install.md`.
+- **Changelog:** `CHANGELOG.md` (Keep a Changelog). Every user-visible change adds a line to `[Unreleased]` in the very commit that causes it (sections Added, Changed, Fixed, Removed, Security, Known limitations).
 
-**Cách phát hành một phiên bản (toàn bộ trên `dev`):**
-1. Đảm bảo CI trên `dev` xanh và không còn việc dở cho bản này.
-2. Quyết định số phiên bản theo quy tắc trên.
-3. Trong **một commit** `release: vX.Y.Z`: đổi `## [Unreleased]` thành `## [X.Y.Z] - YYYY-MM-DD` và thêm `## [Unreleased]` rỗng lên trên; sửa `version` trong `pyproject.toml` và `__version__` trong `dlnet/__init__.py`; cập nhật các dòng link cuối `CHANGELOG.md`.
-4. Chạy `python scripts/release.py check` và `python3 -m pytest -q -m "not e2e"`; push `dev`.
-5. Đợi `promote` rồi `release` xanh; kiểm tra có tag và Release mới (`gh`/trang Releases). Nếu `promote` chỉ bật auto-merge mà chưa merge, chạy tay workflow `Release` sau khi PR đã merge.
-6. Báo cho người dùng số phiên bản và link Release.
+**How to release a version (all on `dev`):**
+1. Make sure CI on `dev` is green and no unfinished work remains for this version.
+2. Decide the version number by the rules above.
+3. In **one commit** `release: vX.Y.Z`: rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and add an empty `## [Unreleased]` above it; edit `version` in `pyproject.toml` and `__version__` in `dlnet/__init__.py`; update the link lines at the end of `CHANGELOG.md`.
+4. Run `python scripts/release.py check` and `python3 -m pytest -q -m "not e2e"`; push `dev`.
+5. Wait for `promote` and then `release` to go green; check that the new tag and Release exist (`gh`/the Releases page). If `promote` only enabled auto-merge without merging, run the `Release` workflow by hand after the PR has merged.
+6. Tell the user the version number and the Release link.
 
-Push lên `dev` mà **không** tăng version thì vẫn lên `main` nhưng **không** tạo bản phát hành.
-**Gỡ bản lỗi:** không xóa tag/Release đã công bố; sửa trên `dev` rồi phát hành patch kế tiếp, ghi mục "Sửa" và nêu rõ bản lỗi trong CHANGELOG.
+A push to `dev` **without** bumping the version still reaches `main` but does **not** create a release.
+**Withdrawing a bad release:** do not delete a published tag/Release; fix on `dev` then release the next patch, add a "Fixed" entry and name the bad version in the CHANGELOG.
 
-## 12. Tiết kiệm thời gian & Giao thức đánh giá
+## 12. Time savings & Evaluation protocol
 
-### 12.1 Mục tiêu tiết kiệm thời gian
-Đo bằng **time-to-good-baseline**: từ lúc đưa dữ liệu vào đến lúc có baseline đạt chất lượng đã kiểm chứng. Cơ chế:
-1. **Một lệnh**: `dlnet design --data cube.mat --gt gt.mat --budget 2h` (mọi bước dưới tự động).
-2. **Cache dùng chung**: tiền xử lý (PCA/Tucker, patch, split) làm một lần cho mọi ứng viên.
-3. **Cost model chặn sớm**: ước lượng params/FLOPs/VRAM của từng ứng viên, loại cái không vừa trước khi huấn luyện.
-4. **Loại sớm**: zero-cost proxy xếp hạng sơ bộ, rồi Successive Halving (huấn luyện ngắn → giữ nửa tốt nhất → huấn luyện dài hơn).
-5. **Warm-start** bằng kho kết quả benchmark trước đó (dữ liệu tương tự → bắt đầu từ ứng viên từng thắng).
-6. **Resume & song song**: checkpoint từng ứng viên, chạy nhiều ứng viên cùng lúc theo VRAM.
-7. **Một báo cáo leaderboard duy nhất** thay cho việc tự gom kết quả.
+### 12.1 Time-saving goals
+Measured by **time-to-good-baseline**: from the moment data goes in to the moment a baseline of verified quality exists. Mechanisms:
+1. **One command**: `dlnet design --data cube.mat --gt gt.mat --budget 2h` (every step below is automatic).
+2. **Shared cache**: preprocessing (PCA/Tucker, patches, split) is done once for all candidates.
+3. **Cost model blocks early**: estimate params/FLOPs/VRAM of each candidate, drop those that do not fit before training.
+4. **Early elimination**: a zero-cost proxy gives a preliminary ranking, then Successive Halving (short training → keep the better half → longer training).
+5. **Warm-start** from the previous benchmark results store (similar data → start from candidates that won before).
+6. **Resume & parallel**: checkpoint each candidate, run several candidates at once according to VRAM.
+7. **A single leaderboard report** instead of gathering results by hand.
 
-### 12.2 Giao thức đánh giá (bắt buộc; cấu hình theo plugin, ví dụ dưới đây là HSI)
-- **Cách chia dữ liệu**
-  - Chuẩn few-shot theo pixel (vd. 10% / 5% / N mẫu mỗi lớp), nhưng **cảnh báo rò rỉ không gian**: patch của pixel train và test chồng lấn nhau làm OA bị thổi phồng. Mặc định có thêm chế độ **chia theo vùng không chồng lấn (spatial block split)** để cho con số trung thực.
-  - Mọi chế độ ghi rõ trong `report.md` (seed, kích thước patch, số mẫu mỗi lớp).
-- **Bộ baseline tham chiếu** chạy trên đúng cùng split: SVM-RBF, Random Forest, 1D-CNN, 2D-CNN, 3D-CNN, HybridSN (có thể thêm SSRN, SpectralFormer khi library đủ).
-- **Metric**: OA, AA, Kappa, F1 từng lớp; tác vụ khác dùng PSNR/SSIM/SAM (khôi phục), RMSE/SAD (unmixing), AUC (anomaly/target).
-- **Lặp lại**: ≥ 5 seed, báo cáo trung bình ± std.
-- **Quy tắc chấp nhận**: mô hình được đề xuất chỉ khi tốt hơn baseline tham chiếu mạnh nhất với chênh lệch lớn hơn std, và dùng cùng split. Nếu không, `report.md` nói thẳng "chưa vượt baseline" và trả về baseline tốt nhất thay vì mô hình tự ghép.
-- **Tái lập**: seed, phiên bản thư viện, commit, config đều ghi trong báo cáo.
+### 12.2 Evaluation protocol (mandatory; configured per plugin, the example below is HSI)
+- **Data splitting**
+  - Standard pixel-wise few-shot (e.g. 10% / 5% / N samples per class), but **warn about spatial leakage**: the patches of train and test pixels overlap, inflating OA. By default there is also a **non-overlapping region split (spatial block split)** mode to give honest numbers.
+  - Every mode is stated in `report.md` (seed, patch size, samples per class).
+- **Reference baseline set** run on exactly the same split: SVM-RBF, Random Forest, 1D-CNN, 2D-CNN, 3D-CNN, HybridSN (SSRN, SpectralFormer can be added once the library is sufficient).
+- **Metrics**: OA, AA, Kappa, per-class F1; other tasks use PSNR/SSIM/SAM (restoration), RMSE/SAD (unmixing), AUC (anomaly/target).
+- **Repetition**: ≥ 5 seeds, report mean ± std.
+- **Acceptance rule**: a model is proposed only when it beats the strongest reference baseline by a margin larger than the std, using the same split. Otherwise `report.md` says plainly "does not beat the baseline" and returns the best baseline instead of a self-assembled model.
+- **Reproducibility**: seed, library versions, commit, config are all recorded in the report.
 
-### 12.3 Xếp hạng và xuất Top-K
-**Mục tiêu tối ưu**: metric chính của plugin (accuracy, F1, RMSE, PSNR, AUC…) trên tập validation đúng giao thức; có thể thêm ràng buộc params/FLOPs/latency.
+### 12.3 Ranking and exporting Top-K
+**Optimization objective**: the plugin's main metric (accuracy, F1, RMSE, PSNR, AUC…) on the validation set under the correct protocol; params/FLOPs/latency constraints can be added.
 
-**Quy trình chấm điểm theo tầng** (ngân sách tăng dần, số ứng viên giảm dần):
-1. Lọc bằng prior + cost model → ~50–200 ứng viên hợp lệ.
-2. Zero-cost proxy → giữ ~30. (Hiện chỉ đo và ghi tương quan, chưa loại ứng viên: xem §16.3.)
-3. Short-train (Successive Halving) → giữ ~8–10.
-4. Huấn luyện vừa, nhiều seed và nhiều lần chia (`--cv-splits`) → xếp hạng cuối theo trung bình ± std.
+**Tiered scoring procedure** (budget increasing, number of candidates decreasing):
+1. Filter by prior + cost model → ~50–200 valid candidates.
+2. Zero-cost proxy → keep ~30. (Currently it only measures and records the correlation, without dropping candidates: see §16.3.)
+3. Short-train (Successive Halving) → keep ~8–10.
+4. Medium training, multiple seeds and multiple splits (`--cv-splits`) → final ranking by mean ± std.
 
-**Chọn Top-K**:
-- Xếp theo metric trung bình; ứng viên có chênh lệch nhỏ hơn std được gom thành **nhóm "chưa phân biệt được"** và ghi rõ trong leaderboard.
-- **Đa dạng**: không để K slot bị chiếm bởi các biến thể gần giống nhau; cố gắng phủ nhiều họ kiến trúc.
-- Gắn nhãn vai trò: `top1` (chính xác nhất), `best-small` (hiệu quả/độ chính xác), `most-stable` (std thấp nhất), `most-different` (họ khác, đáng thử).
+**Choosing Top-K**:
+- Rank by mean metric; candidates whose difference is smaller than the std are grouped into an **"indistinguishable" group** and clearly marked in the leaderboard.
+- **Diversity**: do not let the K slots be taken by near-identical variants; try to cover many architecture families.
+- Role labels: `top1` (most accurate), `best-small` (efficiency/accuracy), `most-stable` (lowest std), `most-different` (a different family, worth trying).
 
-**Mỗi baseline trong Top-K kèm**: điểm ± std, #params/FLOPs/VRAM, thời gian train đã dùng, **hyperparameter đầy đủ** (`hyperparameters` trong `config.yaml` và `leaderboard.json`, xem §16.2: optimizer, lr, weight decay, batch size, epochs, lr schedule, dropout, width/depth/rank, cùng nguồn gốc: tìm kiếm hay ước lượng) và lưu ý rủi ro.
+**Each baseline in Top-K comes with**: score ± std, #params/FLOPs/VRAM, training time used, **full hyperparameters** (`hyperparameters` in `config.yaml` and `leaderboard.json`, see §16.2: optimizer, lr, weight decay, batch size, epochs, lr schedule, dropout, width/depth/rank, together with their origin: searched or estimated) and risk notes.
 
-**Chính trực**: nếu không ứng viên nào vượt bộ baseline tham chiếu (§12.2), `leaderboard` ghi rõ và đưa baseline tham chiếu tốt nhất lên đầu.
+**Integrity**: if no candidate beats the reference baseline set (§12.2), the `leaderboard` says so clearly and puts the best reference baseline first.
 
 **CLI**:
 ```bash
 dlnet design --data data.csv --task auto --budget 2h --topk 5
 ```
 
-## 13. Module Library & tự động ghép baseline
+## 13. Module Library & automatic baseline assembly
 
 ### 13.1 Registry
-**Hiện trạng (v0.3.0):** registry nằm trong `dlnet/hsi_lib.py` (một file vì nó được copy thành `model.py` của gói xuất ra): `BLOCKS`, `@register(kind, name)`, lớp `Block` với `features(in_ch, width, depth, patch)` là suy luận shape tĩnh; `plan_composed` kiểm tra grammar; `sample_composed` lấy mẫu; `PRESETS` là các họ preset. Cost vẫn là đếm tham số (FLOPs/VRAM: M5). Đoạn dưới là thiết kế đích.
+**Current state (v0.3.0):** the registry lives in `dlnet/hsi_lib.py` (a single file because it is copied into the exported package's `model.py`): `BLOCKS`, `@register(kind, name)`, the `Block` class with `features(in_ch, width, depth, patch)` as static shape inference; `plan_composed` checks the grammar; `sample_composed` samples; `PRESETS` are the preset families. Cost is still parameter counting (FLOPs/VRAM: M5). The snippet below is the target design.
 
-Mọi khối nằm trong `dlnet/library/` và đăng ký qua một giao diện chung:
+Every block lives in `dlnet/library/` and registers through a common interface:
 ```python
 @register("spectral_encoder", name="spectral_mamba")
 class SpectralMamba(Block):
-    in_spec = TensorSpec(("B", "L", "C"))  # hợp đồng shape vào
-    out_spec = TensorSpec(("B", "L", "D"))  # hợp đồng shape ra
+    in_spec = TensorSpec(("B", "L", "C"))  # input shape contract
+    out_spec = TensorSpec(("B", "L", "D"))  # output shape contract
 
     def cost(self, in_shape) -> Cost: ...  # params, FLOPs, VRAM
 ```
-Hợp đồng shape cho phép **suy luận shape tĩnh và loại ứng viên ghép sai** trước khi tạo model.
+The shape contract enables **static shape inference and dropping wrongly assembled candidates** before the model is created.
 
-### 13.2 Danh mục khối (v1 → mở rộng)
-| Loại | Khối ví dụ |
+### 13.2 Block catalog (v1 → extended)
+| Type | Example blocks |
 |---|---|
-| Stem / tiền xử lý | PCA, chọn băng (band selection), **Tucker/HOSVD giảm chiều**, trích patch không gian–phổ |
-| Mã hóa phổ | 1D-CNN, spectral attention, Transformer theo băng, Mamba/SSM |
-| Mã hóa không gian | Conv 2D, ResNet block, depthwise-separable, ConvNeXt, ViT/Swin nhẹ |
-| Mã hóa chung | Conv 3D, khối kiểu HybridSN (3D → 2D) |
-| Hợp nhất | concat, gated, cross-attention |
-| Lớp tensor | Linear TT/TR, Conv Tucker, Tensor-LoRA (§4) |
-| Khối unfolded | ISTA/ADMM unrolled cho unmixing, fusion, khôi phục (§5) |
-| Đầu ra | phân loại, phân vùng, tái tạo |
+| Stem / preprocessing | PCA, band selection, **Tucker/HOSVD dimensionality reduction**, spatial–spectral patch extraction |
+| Spectral encoder | 1D-CNN, spectral attention, band-wise Transformer, Mamba/SSM |
+| Spatial encoder | Conv 2D, ResNet block, depthwise-separable, ConvNeXt, light ViT/Swin |
+| Joint encoder | Conv 3D, HybridSN-style block (3D → 2D) |
+| Fusion | concat, gated, cross-attention |
+| Tensor layers | Linear TT/TR, Conv Tucker, Tensor-LoRA (§4) |
+| Unfolded blocks | Unrolled ISTA/ADMM for unmixing, fusion, restoration (§5) |
+| Output | classification, segmentation, reconstruction |
 
-### 13.3 Preset baseline nổi tiếng
-Mỗi mô hình kinh điển được viết lại như **một cấu hình của registry** (không phải code riêng), ví dụ: 1D-CNN, 2D-CNN, 3D-CNN, HybridSN, SSRN, SpectralFormer, SSFTT, các biến thể Mamba cho HSI. Lợi ích: vừa là bộ baseline tham chiếu (§12.2), vừa là điểm xuất phát của tìm kiếm. Đã có dạng preset: `resnet2d`, `dwsep2d`, `convnext2d`, `spec_transformer`, `ssrn` (viết từ trí nhớ, chưa đối chiếu mã gốc). Danh sách này là tham chiếu; **phải kiểm tra lại nguồn gốc và tái hiện số liệu khi cài đặt**, chưa có trong `ref/`.
+### 13.3 Well-known preset baselines
+Each classic model is rewritten as **a configuration of the registry** (not separate code), for example: 1D-CNN, 2D-CNN, 3D-CNN, HybridSN, SSRN, SpectralFormer, SSFTT, Mamba variants for HSI. Benefits: it is both the reference baseline set (§12.2) and a starting point for search. Already available as presets: `resnet2d`, `dwsep2d`, `convnext2d`, `spec_transformer`, `ssrn` (written from memory, not yet cross-checked against the original code). This list is a reference; **the origin must be re-checked and the numbers reproduced when implementing**, it is not yet in `ref/`.
 
-### 13.4 Tự ghép (grammar có kiểu)
+### 13.4 Self-assembly (typed grammar)
 ```
 Model := Stem → ( SpectralEnc ∥ SpatialEnc | JointEnc ) → Fusion → Head
 ```
-1. Chọn nhánh theo `ProblemSpec` (vd. `has_forward_model` → thêm khối unfolded; rank thấp rõ → lớp tensor).
-2. Lấy mẫu từ prior (preset trước, tổ hợp ghép sau), kiểm tra shape, tính cost.
-3. Loại ứng viên vi phạm ngân sách, giữ Top-K đưa vào Search (§3.4).
-4. Siêu tham số (độ sâu, độ rộng, rank, kích thước patch) do Search chọn.
+1. Choose branches by `ProblemSpec` (e.g. `has_forward_model` → add an unfolded block; clearly low rank → tensor layers).
+2. Sample from the prior (presets first, assembled combinations after), check shapes, compute cost.
+3. Drop candidates that violate the budget, keep the Top-K for Search (§3.4).
+4. Hyperparameters (depth, width, rank, patch size) are chosen by Search.
 
-### 13.5 Thư viện khối dùng chung `dlnet/blocks.py` (M10)
-Thư viện khối torch-only, được copy vào gói xuất ra (`blocks.py`). Nguồn, commit và giấy phép: `THIRD_PARTY.md`. Liệt kê: `python -m dlnet blocks`.
+### 13.5 Shared block library `dlnet/blocks.py` (M10)
+A torch-only block library, copied into the exported package (`blocks.py`). Sources, commits and licenses: `THIRD_PARTY.md`. List them with: `python -m dlnet blocks`.
 
-| Loại (`kind`) | Khối | Nguồn | Trục của paper 2302.11529 |
+| Type (`kind`) | Block | Source | Axis of paper 2302.11529 |
 |---|---|---|---|
-| stage (backbone) | `lenet`, `allconv`, `vgg`, `resnet`, `densenet` | rasbt/deeplearning-models (MIT), viết lại | computation |
-| stage (backbone) | `mobilenetv2` | paper, từ trí nhớ | computation |
-| backbone | `Encoder` (stem + các stage, trả feature mỗi mức stride) | DLNet | function composition tuần tự |
+| stage (backbone) | `lenet`, `allconv`, `vgg`, `resnet`, `densenet` | rasbt/deeplearning-models (MIT), rewritten | computation |
+| stage (backbone) | `mobilenetv2` | paper, from memory | computation |
+| backbone | `Encoder` (stem + stages, returns the feature at each stride level) | DLNet | sequential function composition |
 | attention | `se`, `self_attention_2d` | paper / `torch.nn.MultiheadAttention` | computation |
-| decoder | `fcn`, `unet` (paper, từ trí nhớ), `deconv` (rasbt) | | aggregation ở mức representation (skip) |
+| decoder | `fcn`, `unet` (paper, from memory), `deconv` (rasbt) | | aggregation at the representation level (skip) |
 | head | `Classifier`, `Segmenter` | DLNet | |
-| routing | `MixtureOfExperts` (soft, top-k, product) | phương pháp của yamsgithub/modular_deep_learning, **cài lại, không sao chép** (repo không có giấy phép) | routing học được + aggregation |
-| interaction / loss | `LatentFactor`, `SecondOrderInteraction`, `pairwise_log_loss` | ylongqi/openrec (Apache-2.0), chuyển từ TensorFlow | computation |
-| composition | `NeuralTree`, `SumTrunk`, `MeanPooling` | prescient-design/cortex (Apache-2.0), viết lại | aggregation (nhiều đầu vào, nhiều tác vụ) |
+| routing | `MixtureOfExperts` (soft, top-k, product) | method of yamsgithub/modular_deep_learning, **reimplemented, not copied** (the repo has no license) | learned routing + aggregation |
+| interaction / loss | `LatentFactor`, `SecondOrderInteraction`, `pairwise_log_loss` | ylongqi/openrec (Apache-2.0), ported from TensorFlow | computation |
+| composition | `NeuralTree`, `SumTrunk`, `MeanPooling` | prescient-design/cortex (Apache-2.0), rewritten | aggregation (multiple inputs, multiple tasks) |
 
-Dùng ở đâu:
-- **Xây mạng:** họ ảnh `lenet`, `allconv`, `vgg`, `densenet`, `mobilenetv2` (tùy chọn `attention`), họ segmentation `fcn`, `unet`, `deconvnet` (tùy chọn `encoder`, `attention`), họ bảng `moe_mlp`, `fm_mlp`.
-- **Ước lượng:** mọi ứng viên dựng từ thư viện đều đi qua cùng pipeline (đếm tham số làm cost model, zero-cost proxy, successive halving, LR range test, noise scale).
-- Chưa được plugin nào dùng: `NeuralTree`, `SumTrunk`, `MeanPooling`, `LatentFactor`, `pairwise_log_loss`, `self_attention_2d` chỉ khi chọn `attention: self`. Có test nhưng chưa có bài toán nhiều đầu vào / recommendation.
-- Không có trọng số pretrained; không khối nào là bản tái hiện đã kiểm chứng của mô hình gốc.
+Where they are used:
+- **Building networks:** the image families `lenet`, `allconv`, `vgg`, `densenet`, `mobilenetv2` (optional `attention`), the segmentation families `fcn`, `unet`, `deconvnet` (optional `encoder`, `attention`), the tabular families `moe_mlp`, `fm_mlp`.
+- **Estimation:** every candidate built from the library goes through the same pipeline (parameter counting as the cost model, zero-cost proxy, successive halving, LR range test, noise scale).
+- Not yet used by any plugin: `NeuralTree`, `SumTrunk`, `MeanPooling`, `LatentFactor`, `pairwise_log_loss`, and `self_attention_2d` only when `attention: self` is chosen. They have tests but there is no multi-input / recommendation problem yet.
+- There are no pretrained weights; no block is a verified reproduction of the original model.
 
-### 13.6 Kho module `dlnet/zoo/` (M11): nơi kiến trúc mới được ghép và tìm ra
-Mục đích của platform là **tìm kiến trúc mới cho từng ứng dụng**, nên nguồn ứng viên không còn là một danh sách họ cố định mà là một **không gian kiến trúc**: module có kiểu + toán tử ghép + tìm kiếm trên cây ghép. Toàn bộ torch-only và được copy vào gói xuất ra (`zoo/`).
+### 13.6 The `dlnet/zoo/` module store (M11): where new architectures are assembled and found
+The platform's purpose is to **find new architectures for each application**, so the source of candidates is no longer a fixed list of families but an **architecture space**: typed modules + composition operators + search over the composition tree. Everything is torch-only and copied into the exported package (`zoo/`).
 
-**Kiểu tensor** (bỏ trục batch): `vec (D)`, `seq (T,D)`, `map (C,H,W)`, `ser (C,T)`, `vol (C,D,H,W)`. HSI là `map` với C = số băng sau PCA; ảnh là `map`; chuỗi thời gian là `ser`; bảng là `vec`.
+**Tensor types** (batch axis omitted): `vec (D)`, `seq (T,D)`, `map (C,H,W)`, `ser (C,T)`, `vol (C,D,H,W)`. HSI is a `map` with C = number of bands after PCA; an image is a `map`; a time series is a `ser`; a table is a `vec`.
 
-**Module (`@op`)**: khai báo kiểu vào, kiểu ra, không gian tham số rời rạc (`space`), thẻ chức năng (`block`, `down`, `attn`, `stem`, `adapt`, `norm`, `tensor`, ...) và nguồn gốc. Hiện có 54 op (`python -m dlnet zoo`): khối conv tổng quát cho 1-D/2-D/3-D (basic, bottleneck/ResNeXt/Wide, pre-act, dense, NiN, LeNet, VGG, MBConv, fused MBConv, MobileNetV3, ConvNeXt, RegNet, ShuffleNet, Fire, Inception, depthwise-separable), attention (SE, ECA, CBAM, self-attention không gian, window attention kiểu Swin, transformer block, attention chuỗi), chuỗi (RNN/GRU/LSTM, MLP-Mixer, Mamba, conv1d residual kiểu cortex, TextCNN), vector (MLP, FFN, GLU, TT/TR/low-rank, tương tác FM, cross network), cầu nối giữa các kiểu (patchify, tokens, pooling, feature tokens, cls token, vị trí).
+**Module (`@op`)**: declares the input type, output type, a discrete parameter space (`space`), function tags (`block`, `down`, `attn`, `stem`, `adapt`, `norm`, `tensor`, ...) and the origin. There are currently 54 ops (`python -m dlnet zoo`): generic conv blocks for 1-D/2-D/3-D (basic, bottleneck/ResNeXt/Wide, pre-act, dense, NiN, LeNet, VGG, MBConv, fused MBConv, MobileNetV3, ConvNeXt, RegNet, ShuffleNet, Fire, Inception, depthwise-separable), attention (SE, ECA, CBAM, spatial self-attention, Swin-style window attention, transformer block, sequence attention), sequence (RNN/GRU/LSTM, MLP-Mixer, Mamba, cortex-style residual conv1d, TextCNN), vector (MLP, FFN, GLU, TT/TR/low-rank, FM interaction, cross network), bridges between types (patchify, tokens, pooling, feature tokens, cls token, position).
 
-**Kiến trúc = cây spec JSON** gồm lá `{"op": ...}` và toán tử ghép: `seq`, `res` (residual, tự chiếu 1×1 khi đổi shape, có stochastic depth), `par` (concat/sum/gate), `rep` (lặp, có chia sẻ trọng số), `moe` (soft / top-k / product-of-experts, expert là spec bất kỳ), `encdec` (encoder–decoder cho dự đoán dày: unet, fcn, fpn, aspp, deconv). Đầu ra (head) không nằm trong spec: được thêm theo tác vụ (`cls` hoặc `dense`), nên đột biến không thể phá head.
+**Architecture = a JSON spec tree** made of leaves `{"op": ...}` and composition operators: `seq`, `res` (residual, automatically projects 1×1 when the shape changes, with stochastic depth), `par` (concat/sum/gate), `rep` (repeat, with weight sharing), `moe` (soft / top-k / product-of-experts, experts are arbitrary specs), `encdec` (encoder–decoder for dense prediction: unet, fcn, fpn, aspp, deconv). The output head is not in the spec: it is added by task (`cls` or `dense`), so a mutation cannot break the head.
 
-**Kiểm tra tĩnh**: `zoo.check(spec, kind, dims)` dựng mô hình trên thiết bị `meta` và chạy một batch giả, trả số tham số và shape đầu ra, hoặc `ValueError` (sai kiểu, bản đồ co về 0, số head không chia hết độ rộng...) trong vài mili-giây, **trước khi huấn luyện**. Cost model hiện chỉ là đếm tham số.
+**Static check**: `zoo.check(spec, kind, dims)` builds the model on the `meta` device and runs a dummy batch, returning the parameter count and the output shape, or a `ValueError` (wrong type, a map shrinking to 0, a head count that does not divide the width...) within a few milliseconds, **before training**. The cost model is currently just parameter counting.
 
-**Tìm kiếm có phương pháp** (`zoo/space.py`):
-1. **Ứng viên ban đầu** (`--zoo N`, mặc định 12): tối đa N/2 preset kiến trúc nổi tiếng viết dưới dạng spec (LeNet, VGG, ResNet/ResNeXt/Wide/pre-act/SE, DenseNet, MobileNet, EfficientNet, ConvNeXt, RegNet, ShuffleNet, SqueezeNet, NiN, Inception, ViT, Swin, hybrid CNN-transformer, TCN, TextCNN, GRU/LSTM, Mamba, MLP-Mixer, FT-Transformer, DCN, MoE, TT/TR-ResMLP, U-Net/FCN/FPN/DeepLab) và phần còn lại là mẫu ngẫu nhiên từ ngữ pháp theo thẻ (stem → các tầng độ phân giải → khối bổ sung → attention).
-2. **Tiến hóa** (`--evolve G`, mặc định 1 thế hệ, `--evolve-pop` con mỗi thế hệ): cha mẹ là các ứng viên zoo tốt nhất theo validation ở rung 1; con sinh bằng 8 phép đột biến (`param`, `swap` cùng kiểu và thẻ, `insert`, `delete`, `wrap_res`, `repeat`, `widen`, `to_moe`) và lai ghép theo tầng; mọi con đều qua `zoo.check` và ngân sách tham số, loại bản trùng (chữ ký SHA-1 của spec).
-3. Mọi ứng viên đi qua **cùng pipeline cũ**: successive halving, nhiều seed và lần chia, LR range test, noise scale, chọn Top-K đa dạng, verdict so với baseline cổ điển. Nhãn `origin` (preset / random / mutation / crossover) ghi trong leaderboard và `report.md` để biết kiến trúc đến từ đâu.
+**Systematic search** (`zoo/space.py`):
+1. **Initial candidates** (`--zoo N`, default 12): at most N/2 presets of well-known architectures written as specs (LeNet, VGG, ResNet/ResNeXt/Wide/pre-act/SE, DenseNet, MobileNet, EfficientNet, ConvNeXt, RegNet, ShuffleNet, SqueezeNet, NiN, Inception, ViT, Swin, hybrid CNN-transformer, TCN, TextCNN, GRU/LSTM, Mamba, MLP-Mixer, FT-Transformer, DCN, MoE, TT/TR-ResMLP, U-Net/FCN/FPN/DeepLab) and the rest are random samples from the grammar by tag (stem → resolution stages → extra blocks → attention).
+2. **Evolution** (`--evolve G`, default 1 generation, `--evolve-pop` children per generation): parents are the best zoo candidates by validation at rung 1; children are produced by 8 mutations (`param`, `swap` with the same type and tag, `insert`, `delete`, `wrap_res`, `repeat`, `widen`, `to_moe`) and layer-wise crossover; every child passes `zoo.check` and the parameter budget, and duplicates are dropped (SHA-1 signature of the spec).
+3. Every candidate goes through the **same old pipeline**: successive halving, multiple seeds and splits, LR range test, noise scale, diverse Top-K selection, a verdict against the classical baseline. The `origin` label (preset / random / mutation / crossover) is recorded in the leaderboard and `report.md` so you know where the architecture came from.
 
-**Thêm module mới**: một hàm có decorator `@op(name, kinds, space=..., tags=..., source=...)`; không cần sửa ngữ pháp, đột biến hay test: test tự quét mọi op trên mọi kiểu và mọi giá trị tham số (`tests/test_zoo.py`). Skill: `module-zoo`.
+**Adding a new module**: a function with the decorator `@op(name, kinds, space=..., tags=..., source=...)`; no need to change the grammar, mutations or tests: the tests automatically sweep every op on every type and every parameter value (`tests/test_zoo.py`). Skill: `module-zoo`.
 
-**Nguồn và đối chiếu** (`THIRD_PARTY.md`): rasbt/deeplearning-models, prescient-design/cortex, ylongqi/openrec, yamsgithub/modular_deep_learning (bốn repo bạn chỉ định), thêm pytorch/vision và state-spaces/mamba. Giấy phép không được xét (công cụ nội bộ). `scripts/verify_zoo.py` so 14 khối với torchvision gốc: 14/14 khớp số tham số và shape (ghim ở `tests/test_zoo.py::GOLDEN`). Danh sách lớp chưa port và lý do nằm ở `THIRD_PARTY.md`.
+**Sources and cross-checks** (`THIRD_PARTY.md`): rasbt/deeplearning-models, prescient-design/cortex, ylongqi/openrec, yamsgithub/modular_deep_learning (the four repos you specified), plus pytorch/vision and state-spaces/mamba. Licenses are not considered (an internal tool). `scripts/verify_zoo.py` compares 14 blocks with the original torchvision: 14/14 match in parameter count and shape (pinned in `tests/test_zoo.py::GOLDEN`). The list of unported classes and the reasons are in `THIRD_PARTY.md`.
 
-**Kết quả đo (`python scripts/bench_zoo.py`, ngân sách 100 s mỗi lần, 2 seed, 6 bộ dữ liệu; "họ cũ" = `--zoo 0 --evolve 0`, "zoo" = `--zoo 14 --evolve 1 --evolve-pop 8`):**
+**Measurements (`python scripts/bench_zoo.py`, 100 s budget per run, 2 seeds, 6 datasets; "old families" = `--zoo 0 --evolve 0`, "zoo" = `--zoo 14 --evolve 1 --evolve-pop 8`):**
 
-| Bộ dữ liệu | seed | val top-1 họ cũ | test họ cũ | val top-1 zoo | test zoo | Người thắng của zoo (nguồn) |
+| Dataset | seed | val top-1 old families | test old families | val top-1 zoo | test zoo | Zoo winner (origin) |
 |---|---|---|---|---|---|---|
-| breast_cancer | 0 | 0,9617 | 0,9768 | 0,9617 | 0,9623 | lowrank_linear (đột biến insert) |
-| breast_cancer | 1 | 0,9735 | 0,9826 | 0,9852 | 0,9768 | lowrank+tr+tt linear (ngẫu nhiên) |
-| wine | 0 | 0,9804 | 0,9915 | 0,9804 | 0,9829 | họ cũ `resmlp` |
-| wine | 1 | 0,9608 | 0,9487 | 0,9804 | 0,9744 | lowrank+mlp+tr (đột biến repeat) |
-| make_classification 1500×30 | 0 | 0,6544 | 0,6370 | 0,6790 | 0,6634 | `mlp` (đột biến param) |
-| make_classification 1500×30 | 1 | 0,6980 | 0,6920 | 0,7013 | 0,6678 | `tt_linear` (lai ghép) |
-| ảnh digits 8×8 | 0 | 0,9944 | 0,9973 | 0,9916 | 0,9946 | bottleneck + MoE (đột biến to_moe) |
-| ảnh digits 8×8 | 1 | 0,9944 | 0,9973 | 0,9916 | 1,0000 | họ cũ `cnn` |
-| chuỗi thời gian tổng hợp | 0 | 0,9887 | 0,9785 | 1,0000 | 1,0000 | mixer + mlp (ngẫu nhiên) |
-| chuỗi thời gian tổng hợp | 1 | 0,9859 | 0,9839 | 0,9915 | 0,9839 | mixer + mlp (đột biến repeat) |
-| phân đoạn tổng hợp (mIoU) | 0 | 0,9148 | 0,9339 | 0,9208 | 0,9333 | basic_block + CBAM + convnext (đột biến widen) |
-| phân đoạn tổng hợp (mIoU) | 1 | 0,9232 | 0,9412 | 0,9243 | 0,9381 | basic + convnext + pre-act (ngẫu nhiên) |
+| breast_cancer | 0 | 0.9617 | 0.9768 | 0.9617 | 0.9623 | lowrank_linear (insert mutation) |
+| breast_cancer | 1 | 0.9735 | 0.9826 | 0.9852 | 0.9768 | lowrank+tr+tt linear (random) |
+| wine | 0 | 0.9804 | 0.9915 | 0.9804 | 0.9829 | old family `resmlp` |
+| wine | 1 | 0.9608 | 0.9487 | 0.9804 | 0.9744 | lowrank+mlp+tr (repeat mutation) |
+| make_classification 1500×30 | 0 | 0.6544 | 0.6370 | 0.6790 | 0.6634 | `mlp` (param mutation) |
+| make_classification 1500×30 | 1 | 0.6980 | 0.6920 | 0.7013 | 0.6678 | `tt_linear` (crossover) |
+| digits 8×8 images | 0 | 0.9944 | 0.9973 | 0.9916 | 0.9946 | bottleneck + MoE (to_moe mutation) |
+| digits 8×8 images | 1 | 0.9944 | 0.9973 | 0.9916 | 1.0000 | old family `cnn` |
+| synthetic time series | 0 | 0.9887 | 0.9785 | 1.0000 | 1.0000 | mixer + mlp (random) |
+| synthetic time series | 1 | 0.9859 | 0.9839 | 0.9915 | 0.9839 | mixer + mlp (repeat mutation) |
+| synthetic segmentation (mIoU) | 0 | 0.9148 | 0.9339 | 0.9208 | 0.9333 | basic_block + CBAM + convnext (widen mutation) |
+| synthetic segmentation (mIoU) | 1 | 0.9232 | 0.9412 | 0.9243 | 0.9381 | basic + convnext + pre-act (random) |
 
-- **Validation**: zoo cao hơn ở 8/12 cặp, bằng ở 2, thấp hơn ở 2 (digits, chênh một mẫu). **Test**: zoo cao hơn ở 4/12, bằng 1, thấp hơn 7. Phần lớn lợi thế validation là **thiên lệch lựa chọn** (top-1 của nhiều ứng viên hơn nên validation lạc quan hơn), test không xác nhận. Verdict so với baseline cổ điển đổi từ không thắng sang thắng ở một cặp (chuỗi thời gian, seed 0).
-- Người thắng của zoo thường đến từ đột biến hoặc ngẫu nhiên (10/12), không phải từ preset: tức là tìm kiếm có tạo ra cấu trúc mới được chọn, nhưng **chưa có bằng chứng chúng tổng quát hóa tốt hơn họ cũ** ở ngân sách này.
-- Giới hạn của phép đo: bộ dữ liệu nhỏ hoặc tổng hợp, ngân sách 100 s (ứng viên chỉ được huấn luyện 4–30 epoch), 2 seed, chỉ 1 thế hệ tiến hóa. Chưa có kết luận cho ngân sách giờ trở lên hoặc dữ liệu thật lớn. Việc nên làm tiếp để kiểm tra: chạy lại với `--budget 30m --evolve 3` trên dữ liệu thật của bạn.
+- **Validation**: zoo is higher in 8/12 pairs, equal in 2, lower in 2 (digits, a one-sample difference). **Test**: zoo is higher in 4/12, equal in 1, lower in 7. Most of the validation advantage is **selection bias** (the top-1 of more candidates makes validation more optimistic); test does not confirm it. The verdict against the classical baseline changes from not winning to winning in one pair (time series, seed 0).
+- The zoo winners usually come from mutation or random sampling (10/12), not from presets: so the search does produce new structures that get selected, but **there is no evidence yet that they generalize better than the old families** at this budget.
+- Limits of the measurement: small or synthetic datasets, a 100 s budget (candidates are only trained for 4–30 epochs), 2 seeds, only 1 evolution generation. No conclusion yet for budgets of hours or more or for large real data. What to do next to check: rerun with `--budget 30m --evolve 3` on your own real data.
 
-**Họ mô hình = công thức trên zoo (M12)**: `library.py`, `array_lib.py`, `hsi_lib.py`, `blocks.py` đã bị gỡ. 33 họ (bảng 8, ảnh 8, phân đoạn 3, chuỗi thời gian 3, HSI 11) là các hàm `cấu hình → spec` trong `dlnet/zoo/families.py`; plugin vẫn lấy mẫu `SPACE` nhỏ như trước nhưng mọi mạng đều là kiến trúc zoo, nên cùng một registry, bộ kiểm tra tĩnh, cost model, đột biến và lai ghép. Gói xuất ra có `model.py` là shim 1 dòng (`from zoo import build_model`) cùng thư mục `zoo/`. 22/33 họ có số tham số trùng tuyệt đối với bản cũ, phần còn lại lệch ≤ 10% (xem `THIRD_PARTY.md`). HSI cần thêm các module `center_spectrum`, `to_vol`, `vol_to_map`, `tucker_conv`, `pool_flatten`, nhân conv theo từng trục (`k=[7,3,3]`) và hợp nhất có cổng (`par` với `merge: "gated"`).
+**Model families = recipes on the zoo (M12)**: `library.py`, `array_lib.py`, `hsi_lib.py`, `blocks.py` have been removed. 33 families (tabular 8, image 8, segmentation 3, time series 3, HSI 11) are `configuration → spec` functions in `dlnet/zoo/families.py`; plugins still sample a small `SPACE` as before but every network is a zoo architecture, hence the same registry, static checks, cost model, mutations and crossover. The exported package has a one-line shim `model.py` (`from zoo import build_model`) alongside the `zoo/` folder. 22/33 families have parameter counts exactly equal to the old version, the rest differ by ≤ 10% (see `THIRD_PARTY.md`). HSI additionally needs the modules `center_spectrum`, `to_vol`, `vol_to_map`, `tucker_conv`, `pool_flatten`, per-axis conv kernels (`k=[7,3,3]`) and gated fusion (`par` with `merge: "gated"`).
 
-**Cost model (M12)** (`dlnet/zoo/cost.py`, áp cho mọi ứng viên, cũ lẫn mới): đo trên thiết bị `meta` (không tốn bộ nhớ): FLOPs ma trận/tích chập của một mẫu (`FlopCounterMode`; không tính phép elementwise, chuẩn hóa, kích hoạt và vòng lặp quét của Mamba), bộ nhớ kích hoạt từ hook trên các module lá, và VRAM huấn luyện ước lượng `16·params + 2·batch·act` byte (trọng số, gradient, hai moment Adam, kích hoạt lưu và gradient của chúng). `--max-flops 50M` và `--max-vram 4000` (MB) loại ứng viên **trước khi huấn luyện**; leaderboard có cột MFLOPs và MB. **Chưa đối chiếu với VRAM đo trên GPU** (môi trường không có GPU): coi là ước lượng ±30%.
+**Cost model (M12)** (`dlnet/zoo/cost.py`, applied to every candidate, old and new): measured on the `meta` device (no memory cost): matrix/convolution FLOPs of one sample (`FlopCounterMode`; not counting elementwise operations, normalization, activations and Mamba's scan loop), activation memory from hooks on leaf modules, and an estimated training VRAM of `16·params + 2·batch·act` bytes (weights, gradients, two Adam moments, stored activations and their gradients). `--max-flops 50M` and `--max-vram 4000` (MB) drop candidates **before training**; the leaderboard has MFLOPs and MB columns. **Not yet checked against VRAM measured on a GPU** (the environment has no GPU): treat it as an estimate of ±30%.
 
-### 13.7 Các kiểu dữ liệu và tác vụ mới trong zoo (M13)
-- **Kiểu `graph`** `(N, F+N)` (đặc trưng nút rồi hàng kề của nó; đồ thị dày, N nhỏ) với các lớp GCN, GAT, GraphSAGE, GIN, readout; test bất biến theo thứ tự nút (hoán vị nút và ma trận kề không đổi đầu ra). Hai bộ lọc lưới của rasbt: `grid_graph_avg`, `grid_spectral_conv` (Laplacian của đồ thị pixel, `eigh` thay `eigsh`, bộ lọc được huấn luyện).
-- **Kiểu `ids`** (dims là số giá trị của từng trường, tensor `(B,F)` nguyên): `embed_fields` (LatentFactor của openrec), `gmf`, `pair_dots`; tác vụ điểm (pointwise) dạng hồi quy hoặc phân loại. Cold-start: id chưa thấy ở train giữ embedding khởi tạo.
-- **Tác vụ `reconstruction`**: mục tiêu là chính ảnh vào, metric MSE và PSNR (điểm = −MSE); `vae_bottleneck` thêm KL do `ZooNet.kl_loss()` gom và trainer cộng `beta·KL`. Baseline PCA 0/8/32 thành phần: **công bằng phụ thuộc kích thước mã** của ứng viên (xem `code` trong `config.yaml`), verdict không tự khớp kích thước mã.
-- **Lệnh `dlnet gan`**: DCGAN dựng từ zoo, huấn luyện Adam(2e-4, β=0,5/0,999) với loss generator không bão hòa, chọn checkpoint theo MMD² (nhân Gaussian, băng thông trung vị × {0,5; 1; 2}) trên ảnh validation; baseline là Gaussian khớp ảnh train và chính ảnh train. **Không có FID** (không có mạng Inception): MMD² trong không gian pixel là thước đo thô, ưu ái ảnh mờ.
-- **Đo trên dữ liệu tổng hợp (một lần chạy 120 s, `design`, 8 cấu hình zoo + 1 thế hệ tiến hóa):**
+### 13.7 New data types and tasks in the zoo (M13)
+- **Type `graph`** `(N, F+N)` (node features followed by its adjacency row; dense graphs, small N) with GCN, GAT, GraphSAGE, GIN layers, readout; tests for invariance to node order (permuting nodes and the adjacency matrix does not change the output). Two grid filters from rasbt: `grid_graph_avg`, `grid_spectral_conv` (Laplacian of the pixel graph, `eigh` instead of `eigsh`, trained filter).
+- **Type `ids`** (dims are the number of values of each field, an integer `(B,F)` tensor): `embed_fields` (openrec's LatentFactor), `gmf`, `pair_dots`; pointwise score tasks as regression or classification. Cold-start: an id unseen in train keeps its initial embedding.
+- **Task `reconstruction`**: the target is the input image itself, metrics MSE and PSNR (score = −MSE); `vae_bottleneck` adds a KL gathered by `ZooNet.kl_loss()` and the trainer adds `beta·KL`. PCA baselines with 0/8/32 components: **fairness depends on the candidate's code size** (see `code` in `config.yaml`), the verdict does not match code size on its own.
+- **Command `dlnet gan`**: a DCGAN built from the zoo, trained with Adam(2e-4, β=0.5/0.999) with a non-saturating generator loss, checkpoint chosen by MMD² (Gaussian kernel, median bandwidth × {0.5, 1, 2}) on validation images; the baselines are a Gaussian fit to the train images and the train images themselves. **No FID** (there is no Inception network): MMD² in pixel space is a crude measure that favors blurry images.
+- **Measured on synthetic data (a single 120 s run, `design`, 8 zoo configurations + 1 evolution generation):**
 
-| Bài toán | Dữ liệu | Top-1 | Baseline tốt nhất | Kết luận |
+| Problem | Data | Top-1 | Best baseline | Conclusion |
 |---|---|---|---|---|
-| đồ thị | 400 đồ thị 16 nút: ER so với thưa hơn cộng tam giác cài sẵn | GIN+GCN: val 0,72, test 0,75 | HistGradientBoosting trên thống kê đồ thị: val 0,90, test 0,87 | **GNN kém baseline** (baseline có đặc trưng tam giác và hệ số cụm đúng thứ phân biệt hai lớp) |
-| recommender | 150 người dùng × 80 mục, 8000 tương tác sinh từ phân rã hạng 4 | MF: RMSE test 0,129 | random forest trên one-hot: RMSE 1,77 | MF thắng xa, **nhưng dữ liệu sinh đúng theo mô hình MF** nên chỉ chứng minh khôi phục được cấu trúc đó |
-| autoencoder | digits 8×8 (thật) | `conv_ae` MSE 0,039 (mã 8–32 phần tử) | PCA 32 thành phần: MSE 0,019 | **PCA thắng** trên ảnh nhỏ gần tuyến tính |
+| graph | 400 graphs of 16 nodes: ER versus sparser plus planted triangles | GIN+GCN: val 0.72, test 0.75 | HistGradientBoosting on graph statistics: val 0.90, test 0.87 | **GNN is worse than the baseline** (the baseline has the triangle and clustering-coefficient features, exactly what separates the two classes) |
+| recommender | 150 users × 80 items, 8000 interactions generated from a rank-4 factorization | MF: test RMSE 0.129 | random forest on one-hot: RMSE 1.77 | MF wins by a wide margin, **but the data was generated exactly from the MF model**, so this only shows that structure can be recovered |
+| autoencoder | digits 8×8 (real) | `conv_ae` MSE 0.039 (code of 8–32 elements) | PCA with 32 components: MSE 0.019 | **PCA wins** on small, nearly linear images |
 
-- **Cost model áp cho cả ứng viên con** của vòng tiến hóa.
+- **The cost model also applies to the child candidates** of the evolution round.
 
-### 13.8 Khối ảnh từ thư viện chính thống (M14)
-- **Nguồn**: timm 1.0.31 (thư viện khối ảnh lớn nhất của PyTorch), segmentation_models_pytorch 0.6.0 (decoder phân đoạn), MONAI 1.6.1 (ảnh y tế 2-D/3-D), torchvision 0.29.2. Port bằng PyTorch thuần (`dlnet/zoo/ops_img.py`, `dlnet/zoo/dense.py`), không thành phụ thuộc lúc chạy.
-- **Mới**: 9 decoder smp (`unet`, `unetpp`, `fpn`, `deeplabv3`, `deeplabv3plus`, `pspnet`, `linknet`, `upernet`, `segformer`) + `attention: scse`; 13 op (`scse`, `coord_attn`, `gc_block`, `grn`, `sk_conv`, `split_attn`, `ghost_bottleneck`, `res2net_block`, `convmixer_block`, `repvgg_block` có `fuse()`, `poolformer_block`, `segres_block`, `unet_res_block`); preset `ghostnet`, `repvgg`, `poolformer`, `convmixer`, `segresnet`, `nnunet_res`, `res2net`, `sknet`, `resnest`, `resnet_cbam/eca/coord/gc` và 8 preset phân đoạn; phép đột biến `decoder`; 8 họ phân đoạn mới. Zoo có 85 op.
-- **Sửa theo mã gốc**: `cbam`, `eca`, `inception`, `window_attn` (relative bias + mask), `mixer_block`; decoder `unet`/`fpn`/`aspp` cũ thay bằng bản smp (`aspp` thành tên khác của `deeplabv3`).
-- **Đối chiếu**: `scripts/verify_vision_libs.py` 39/39 khớp (THIRD_PARTY.md). Cùng với `verify_numeric.py` (24/24), tổng 63 khối/decoder đã đối chiếu số học với mã gốc.
-- **Chưa đo** khối mới có giúp độ chính xác trên dữ liệu thật hay không: phép đo nằm trong M15 (chọn hạt giống theo dữ liệu).
+### 13.8 Image blocks from official libraries (M14)
+- **Sources**: timm 1.0.31 (PyTorch's largest image block library), segmentation_models_pytorch 0.6.0 (segmentation decoders), MONAI 1.6.1 (2-D/3-D medical imaging), torchvision 0.29.2. Ported in pure PyTorch (`dlnet/zoo/ops_img.py`, `dlnet/zoo/dense.py`), so they do not become runtime dependencies.
+- **New**: 9 smp decoders (`unet`, `unetpp`, `fpn`, `deeplabv3`, `deeplabv3plus`, `pspnet`, `linknet`, `upernet`, `segformer`) + `attention: scse`; 13 ops (`scse`, `coord_attn`, `gc_block`, `grn`, `sk_conv`, `split_attn`, `ghost_bottleneck`, `res2net_block`, `convmixer_block`, `repvgg_block` with `fuse()`, `poolformer_block`, `segres_block`, `unet_res_block`); presets `ghostnet`, `repvgg`, `poolformer`, `convmixer`, `segresnet`, `nnunet_res`, `res2net`, `sknet`, `resnest`, `resnet_cbam/eca/coord/gc` and 8 segmentation presets; the `decoder` mutation; 8 new segmentation families. The zoo has 85 ops.
+- **Fixed following the original code**: `cbam`, `eca`, `inception`, `window_attn` (relative bias + mask), `mixer_block`; the old `unet`/`fpn`/`aspp` decoders replaced by the smp versions (`aspp` became another name for `deeplabv3`).
+- **Cross-check**: `scripts/verify_vision_libs.py` 39/39 match (THIRD_PARTY.md). Together with `verify_numeric.py` (24/24), 63 blocks/decoders in total have been numerically cross-checked against the original code.
+- **Not yet measured** whether the new blocks help accuracy on real data: that measurement belongs to M15 (data-driven seed selection).
 
-## 14. Domain plugins (HSI là plugin đầu tiên)
+## 14. Domain plugins (HSI is the first plugin)
 
-### 14.1 Giao diện plugin
-Mỗi loại dữ liệu cung cấp cùng một giao diện; lõi không biết chi tiết từng domain:
+### 14.1 Plugin interface
+Each data type provides the same interface; the core does not know the details of each domain:
 ```python
 class DomainPlugin:
     name: str
-    def detect(self, data) -> float            # độ tin cậy "đây là dữ liệu của tôi"
+    def detect(self, data) -> float            # confidence "this is my data"
     def load(self, path) -> Dataset            # loader
-    def split(self, ds, mode, seed) -> Splits  # chia dữ liệu chống rò rỉ đặc thù domain
-    def metrics(self, task) -> list[Metric]    # metric chuẩn của domain
-    def stems(self) -> list[Block]             # tiền xử lý / giảm chiều
-    def presets(self) -> list[ArchSpec]        # baseline nổi tiếng của domain
-    def prior(self, profile) -> Rules          # luật chọn họ kiến trúc
+    def split(self, ds, mode, seed) -> Splits  # domain-specific leakage-proof data split
+    def metrics(self, task) -> list[Metric]    # the domain's standard metrics
+    def stems(self) -> list[Block]             # preprocessing / dimensionality reduction
+    def presets(self) -> list[ArchSpec]        # the domain's well-known baselines
+    def prior(self, profile) -> Rules          # rules for choosing the architecture family
 ```
 
-| Plugin | Dữ liệu | Preset ví dụ | Ưu tiên |
+| Plugin | Data | Example presets | Priority |
 |---|---|---|---|
-| `tabular` | bảng đặc trưng | MLP, ResNet-MLP, FT-Transformer | M1 (kiểm chứng lõi nhanh) |
-| `hsi` | khối `H×W×B` siêu phổ | 1D/2D/3D-CNN, HybridSN, SSRN, SpectralFormer | M2 |
-| `image_classification` (tên cũ `image` vẫn dùng được) | ảnh RGB/xám, `.npz` có `X` (N,H,W[,C]) và `y` (N) | **đã có:** `cnn`, `resnet`, `vit`, `lenet`, `allconv`, `vgg`, `densenet`, `mobilenetv2` | M9, M10 |
-| `graph` | `.npz` có `X` (G,N,F), `A` (G,N,N), `y` (G): phân loại cả đồ thị | **đã có:** `gcn_net`, `gat_net`, `sage_net`, `gin_net`, `graph_mlp`; baseline cổ điển trên thống kê đồ thị (mật độ, bậc, tam giác, hệ số cụm, phổ Laplacian) | M13 |
-| `recsys` | `.npz` có `ids` (N,F) số nguyên và `y` (điểm hoặc nhấp) | **đã có:** `mf` (GMF), `ncf`, `fm`, `dlrm`; baseline one-hot | M13 |
-| `image_reconstruction` | `.npz` có `X` ảnh, không nhãn | **đã có:** `conv_ae`, `vae` (mã 2–8 kênh); baseline PCA 0/8/32 thành phần | M13 |
-| `hsi_sr` | cube siêu phổ độ phân giải cao (`.npz` có `hr`, `.mat` / `.npy` với `--plugin hsi_sr`) | **đã có (v2.0):** `srcnn`, `vdsr`, `edsr`, `rcan`, `sspsr`, `fcnn3d` + zoo; baseline nội suy nearest / bilinear / bicubic | v2.0 |
-| `image_segmentation` | ảnh + mask, `.npz` có `X` (N,H,W[,C]) và `y` (N,H,W) | **đã có:** `fcn`, `unet`, `deconvnet` × encoder `vgg`/`resnet`/`densenet`/`mobilenetv2`; metric mIoU | M10 (v0.9.0) |
-| `timeseries` | chuỗi thời gian, `.npz` có `X` (N,T[,C]) và `y` | **đã có:** `tcn`, `gru`, `ts_transformer` | M9 (v0.8.0) |
-| `signal`/khác | tín hiệu, tensor đa chiều | tuỳ domain | sau |
+| `tabular` | feature tables | MLP, ResNet-MLP, FT-Transformer | M1 (fast core validation) |
+| `hsi` | hyperspectral `H×W×B` cube | 1D/2D/3D-CNN, HybridSN, SSRN, SpectralFormer | M2 |
+| `image_classification` (the old name `image` still works) | RGB/gray images, `.npz` with `X` (N,H,W[,C]) and `y` (N) | **available:** `cnn`, `resnet`, `vit`, `lenet`, `allconv`, `vgg`, `densenet`, `mobilenetv2` | M9, M10 |
+| `graph` | `.npz` with `X` (G,N,F), `A` (G,N,N), `y` (G): whole-graph classification | **available:** `gcn_net`, `gat_net`, `sage_net`, `gin_net`, `graph_mlp`; classical baselines on graph statistics (density, degree, triangles, clustering coefficient, Laplacian spectrum) | M13 |
+| `recsys` | `.npz` with integer `ids` (N,F) and `y` (score or click) | **available:** `mf` (GMF), `ncf`, `fm`, `dlrm`; one-hot baselines | M13 |
+| `image_reconstruction` | `.npz` with `X` images, no labels | **available:** `conv_ae`, `vae` (2–8 channel code); PCA baselines with 0/8/32 components | M13 |
+| `hsi_sr` | high-resolution hyperspectral cube (`.npz` with `hr`, `.mat` / `.npy` with `--plugin hsi_sr`) | **available (v2.0):** `srcnn`, `vdsr`, `edsr`, `rcan`, `sspsr`, `fcnn3d` + zoo; nearest / bilinear / bicubic interpolation baselines | v2.0 |
+| `image_segmentation` | images + masks, `.npz` with `X` (N,H,W[,C]) and `y` (N,H,W) | **available:** `fcn`, `unet`, `deconvnet` × encoder `vgg`/`resnet`/`densenet`/`mobilenetv2`; mIoU metric | M10 (v0.9.0) |
+| `timeseries` | time series, `.npz` with `X` (N,T[,C]) and `y` | **available:** `tcn`, `gru`, `ts_transformer` | M9 (v0.8.0) |
+| `signal`/other | signals, multidimensional tensors | per domain | later |
 
-`--task auto`: Plugin Router gọi `detect` của từng plugin, chọn plugin tin cậy nhất, hỏi lại người dùng nếu nhập nhằng.
+`--task auto`: the Plugin Router calls each plugin's `detect`, picks the most confident plugin, and asks the user again if ambiguous.
 
-### 14.2 Plugin HSI (chi tiết)
+### 14.2 HSI plugin (details)
 
-**Dữ liệu**: khối `H × W × B` (B thường 100–250 băng), nhãn thưa theo pixel. Dataset benchmark chuẩn: Indian Pines, Pavia University, Salinas, Houston.
+**Data**: an `H × W × B` cube (B usually 100–250 bands), labels sparse per pixel. Standard benchmark datasets: Indian Pines, Pavia University, Salinas, Houston.
 
-**Tác vụ hỗ trợ theo thứ tự ưu tiên**: phân loại → khôi phục/khử nhiễu → unmixing → anomaly/target detection.
+**Supported tasks in priority order**: classification → restoration/denoising → unmixing → anomaly/target detection.
 
-**Vai trò của tensor decomposition (tách bạch)**
-| Chỗ dùng | Cách làm |
+**Role of tensor decomposition (kept separate)**
+| Use | Approach |
 |---|---|
-| Tiền xử lý / giảm chiều | HOSVD/Tucker trên khối `H×W×B`, chọn multilinear rank bằng phổ singular từng mode (thay cho PCA chỉ theo phổ) |
-| Khử nhiễu, bù dữ liệu | Low-rank tensor (Tucker/TT/TR) làm tiền xử lý hoặc làm lớp trong mạng |
-| Nén mô hình | Lớp TT/TR cho FC, Tucker cho conv, Tensor-LoRA khi fine-tune (§4) |
-| Unfolding | Mô hình tuyến tính `y = A x + n` (trộn phổ, đo nén, fusion HSI–MSI) → ISTA/ADMM unrolled (§5) |
+| Preprocessing / dimensionality reduction | HOSVD/Tucker on the `H×W×B` cube, choosing the multilinear rank by the singular spectrum of each mode (instead of PCA over the spectrum only) |
+| Denoising, data completion | Low-rank tensor (Tucker/TT/TR) as preprocessing or as a layer in the network |
+| Model compression | TT/TR layers for FC, Tucker for conv, Tensor-LoRA when fine-tuning (§4) |
+| Unfolding | Linear model `y = A x + n` (spectral mixing, compressed sensing, HSI–MSI fusion) → unrolled ISTA/ADMM (§5) |
 
-**`ProblemSpec` bổ sung cho HSI**
+**Additional `ProblemSpec` for HSI**
 ```yaml
 modality: hsi
 cube: {height: 145, width: 145, bands: 200}
@@ -757,274 +765,277 @@ split: {mode: spatial_block, seeds: 5}
 budget: {time: 2h, vram_gb: 12}
 ```
 
-**Cạm bẫy đã biết**: rò rỉ do patch chồng lấn; chọn siêu tham số bằng chính tập test; số mẫu thiểu số rất ít; đánh giá một seed. Giao thức §12.2 xử lý các điểm này.
+**Known pitfalls**: leakage from overlapping patches; choosing hyperparameters with the test set itself; very few minority-class samples; evaluating a single seed. The §12.2 protocol handles these points.
 
-### 14.3 Plugin ảnh, chuỗi thời gian và recommender meta-learning (M9)
-- **Plugin `image` / `timeseries`** (`dlnet/plugins/arrays.py`, `dlnet/array_data.py`, `dlnet/array_lib.py`): đọc `.npz` có `X` và `y`; chia 60/20/20 phân tầng; chuẩn hóa theo kênh bằng thống kê train; baseline tham chiếu cổ điển chạy trên đầu vào duỗi phẳng (PCA 64 chiều fit trên train nếu > 512 chiều). Router phân biệt theo số chiều của `X`: 4 chiều hoặc (N,S,S) là ảnh, (N,T,C) với T≠C là chuỗi; nhập nhằng thì dùng `--plugin`.
-- Các họ mô hình viết từ trí nhớ theo ResNet (arXiv:1512.03385), ViT (arXiv:2010.11929), TCN (arXiv:1803.01271, lệch: padding không nhân quả, BatchNorm), **chưa đối chiếu** mã tác giả và các paper này chưa có trong `ref/`. Chưa có Mamba/SSM và ConvNeXt cho ảnh.
-- Chỉ mới chạy trên dữ liệu tổng hợp nhỏ (thanh ngang/dọc 8×8; sin hai tần số), chưa có số liệu trên dữ liệu thật.
-- **Recommender** (`dlnet/meta.py`, bật bằng `--meta-store file.jsonl`): mỗi lần chạy ghi một bản ghi (meta-feature: log n, log d, intrinsic dim, số lớp; điểm validation rung 1 tốt nhất của từng họ). Lần chạy sau, k=5 dataset gần nhất cùng plugin bỏ phiếu thứ tự họ (trung bình hạng chuẩn hóa, trọng số 1/(khoảng cách+0,1)). **Chỉ sắp thứ tự, không loại họ nào.**
-- **Kết quả đo (`python scripts/bench_meta.py`, 12 dataset bảng, ngân sách 30s mỗi bộ, leave-one-dataset-out):**
+### 14.3 Image, time-series plugins and the meta-learning recommender (M9)
+- **`image` / `timeseries` plugins** (`dlnet/plugins/arrays.py`, `dlnet/array_data.py`, `dlnet/array_lib.py`): read a `.npz` with `X` and `y`; stratified 60/20/20 split; per-channel normalization with train statistics; classical reference baselines run on the flattened input (PCA to 64 dimensions fit on train if > 512 dimensions). The router distinguishes by the number of dimensions of `X`: 4 dimensions or (N,S,S) is an image, (N,T,C) with T≠C is a sequence; if ambiguous use `--plugin`.
+- The model families were written from memory following ResNet (arXiv:1512.03385), ViT (arXiv:2010.11929), TCN (arXiv:1803.01271, deviating: non-causal padding, BatchNorm), **not yet cross-checked** against the authors' code, and these papers are not yet in `ref/`. There is no Mamba/SSM or ConvNeXt for images yet.
+- Only run on small synthetic data so far (horizontal/vertical bars 8×8; a two-frequency sine), no numbers on real data yet.
+- **Recommender** (`dlnet/meta.py`, enabled with `--meta-store file.jsonl`): each run writes one record (meta-features: log n, log d, intrinsic dim, number of classes; the best rung-1 validation score of each family). On later runs, the k=5 nearest datasets of the same plugin vote on the family order (mean normalized rank, weight 1/(distance+0.1)). **It only reorders, never drops a family.**
+- **Measurements (`python scripts/bench_meta.py`, 12 tabular datasets, 30 s budget per set, leave-one-dataset-out):**
 
-| Top-k | kNN theo meta-feature | Mọi dataset (không lọc láng giềng) | Ngẫu nhiên |
+| Top-k | kNN by meta-features | All datasets (no neighbor filtering) | Random |
 |---|---|---|---|
 | 1 | 4/12 = 33% | 3/12 = 25% | 17% |
 | 3 | 7/12 = 58% | 8/12 = 67% | 51% |
 
-- **Kết luận:** tiêu chí M9 "Top-K chứa mô hình tốt nhất trong ≥80% dataset giữ lại" **chưa đạt** (58%). Với 12 dataset, chênh lệch so với ngẫu nhiên (1 dataset) không có ý nghĩa thống kê, và meta-feature chưa hơn thứ tự toàn cục. Nhãn "họ tốt nhất" lấy từ rung 1 (4 epoch) nên nhiễu: bốn họ khác nhau chia nhau vị trí đầu. Cần kho lớn hơn nhiều (hàng chục đến hàng trăm dataset) và nhãn từ huấn luyện đầy đủ trước khi dùng recommender cho việc gì hơn sắp thứ tự.
+- **Conclusion:** the M9 criterion "Top-K contains the best model on ≥80% of held-out datasets" is **not met** (58%). With 12 datasets, the difference from random (1 dataset) is not statistically meaningful, and the meta-features do not beat a global ordering. The "best family" label comes from rung 1 (4 epochs) and is therefore noisy: four different families share the top spot. A much larger store (tens to hundreds of datasets) and labels from full training are needed before using the recommender for anything beyond reordering.
 
-### 14.4 Plugin ảnh phân loại và phân đoạn (M10)
-- **Segmentation** (`image_segmentation`): `.npz` có `X` (N,H,W[,C]) và `y` (N,H,W); pixel nhãn âm bị bỏ qua khi tính loss và metric. Chia 60/20/20 theo **ảnh** (không chia theo pixel, tránh rò rỉ giữa các pixel cùng ảnh). Metric chính: mIoU (trung bình IoU trên các lớp có trong nhãn thật); có thêm pixel accuracy và kappa. Baseline tham chiếu: logistic regression và random forest trên lân cận 5×5 của từng pixel (tối đa 20.000 pixel train).
-- Router nhận dạng theo `y`: `y` 3 chiều khớp `X` là segmentation; `y` 1 chiều là phân loại ảnh hoặc chuỗi.
-- **Kết quả đo (`dlnet design`, ngân sách 4 phút, 2 ứng viên mỗi họ):**
+### 14.4 Image classification and segmentation plugins (M10)
+- **Segmentation** (`image_segmentation`): a `.npz` with `X` (N,H,W[,C]) and `y` (N,H,W); pixels with a negative label are ignored in the loss and metrics. 60/20/20 split by **image** (not by pixel, to avoid leakage between pixels of the same image). Main metric: mIoU (mean IoU over the classes present in the ground truth); pixel accuracy and kappa are also given. Reference baselines: logistic regression and random forest on the 5×5 neighborhood of each pixel (at most 20,000 train pixels).
+- The router detects by `y`: a 3-dimensional `y` matching `X` is segmentation; a 1-dimensional `y` is image or sequence classification.
+- **Measurements (`dlnet design`, 4-minute budget, 2 candidates per family):**
 
-| Bài toán | Dữ liệu | Top-1 (val) | Test | Baseline tốt nhất | Kết luận của verdict |
+| Problem | Data | Top-1 (val) | Test | Best baseline | Verdict conclusion |
 |---|---|---|---|---|---|
-| phân loại ảnh | sklearn digits 8×8, 1797 ảnh, 10 lớp (dữ liệu thật, nhỏ) | `cnn` 0,9925 ± 0,0027; top-2 `vgg` 0,9925; top-3 `mobilenetv2` 0,9916 (89k tham số) | accuracy 0,9991 | random forest: val 0,9775, test 0,9891 | **thắng** (val +0,015 > nhiễu 0,005; test +0,010) |
-| phân đoạn | tổng hợp: 300 ảnh 24×24, hai hình vuông sáng/tối trên nền nhiễu | `fcn` (4.797 tham số) mIoU 0,985 ± 0,006; `deconvnet` 0,951; `unet` 0,871 ± 0,172 | mIoU 0,989 | random forest 5×5: val 0,971, test 0,989 | **không thắng có ý nghĩa** (margin 0,0145 < nhiễu 0,0156; test +0,0004) |
+| image classification | sklearn digits 8×8, 1797 images, 10 classes (real, small data) | `cnn` 0.9925 ± 0.0027; top-2 `vgg` 0.9925; top-3 `mobilenetv2` 0.9916 (89k parameters) | accuracy 0.9991 | random forest: val 0.9775, test 0.9891 | **wins** (val +0.015 > noise 0.005; test +0.010) |
+| segmentation | synthetic: 300 images 24×24, two bright/dark squares on a noisy background | `fcn` (4,797 parameters) mIoU 0.985 ± 0.006; `deconvnet` 0.951; `unet` 0.871 ± 0.172 | mIoU 0.989 | random forest 5×5: val 0.971, test 0.989 | **no meaningful win** (margin 0.0145 < noise 0.0156; test +0.0004) |
 
-- Giới hạn: digits rất dễ (mọi mô hình ≥ 0,97), 16 ứng viên và một lần chia, nên chưa nói được họ nào tốt hơn họ nào; hai ứng viên top đứng cùng nhóm "chưa phân biệt được". Segmentation chỉ có dữ liệu tổng hợp rất dễ (một baseline 5×5 đã gần tối đa), chưa có ảnh y tế / ảnh vệ tinh / Pascal thật; `unet` có độ lệch chuẩn lớn (0,17) nghĩa là huấn luyện chưa ổn định trong ngân sách ngắn. Sinh được 5 ứng viên hợp lệ cho segmentation (một số cấu hình bị loại vì shape hoặc ngân sách tham số).
-- Chưa có: augmentation (lật, cắt), loss cho lớp mất cân bằng (Dice, focal), mô hình pretrained, đầu vào lớn (ảnh > 128×128 chưa kiểm tra tốc độ và bộ nhớ).
+- Limits: digits is very easy (every model ≥ 0.97), with 16 candidates and one split, so we cannot say which family is better than which; the two top candidates are in the same "indistinguishable" group. Segmentation only has very easy synthetic data (a single 5×5 baseline is already near the maximum), no real medical / satellite / Pascal images yet; `unet` has a large standard deviation (0.17), meaning training is not yet stable in a short budget. 5 valid candidates were generated for segmentation (some configurations were dropped because of shape or parameter budget).
+- Not yet available: augmentation (flip, crop), losses for imbalanced classes (Dice, focal), pretrained models, large inputs (images > 128×128 have not been checked for speed and memory).
 
-### 14.5 Plugin siêu phân giải ảnh siêu phổ `hsi_sr` (v2.0)
+### 14.5 Hyperspectral image super-resolution plugin `hsi_sr` (v2.0)
 
-- **Dữ liệu** (`dlnet/hsi_sr_data.py`, được chép vào gói xuất): cube độ phân giải cao (H, W, B) hoặc chồng cube (N, H, W, B). Ảnh vào độ phân giải thấp được mô phỏng theo giao thức Wald: `bicubic` (thu nhỏ có chống răng cưa) hoặc `gauss` (Gauss sigma = scale/2 rồi lấy mẫu). Không có cặp LR/HR thật.
-- **Chia tập**: ≥ 5 cube thì chia cả cube (test trên cảnh chưa thấy); ít hơn thì chia tile không chồng lấn của cùng cảnh, kèm cảnh báo trong leaderboard.
-- **Thang**: (x − lo) / hi với lo = min(0, min train), hi = max train − lo; metric tính trên thang này (PSNR đỉnh 1).
-- **Tác vụ `super_resolution`** trong `core`: loss L1 (`core.loss_for`), metric `core.sr_metrics` (MPSNR = điểm, MSSIM cửa sổ đều 7x7, SAM độ, ERGAS, RMSE), augmentation dihedral chung cho ảnh vào và ảnh đích (`Trainer._dihedral`), batch đánh giá 64 (`data["eval_batch"]`). Nhiễu lấy mẫu của PSNR: (10 / ln 10)·sqrt(2/n), n = số tile validation (`search.sampling_noise`).
-- **Mô hình**: head `srN` của `zoo.core.Head` (conv 3x3 → PixelShuffle(N) → + bicubic của đầu vào). Thân phải giữ kích thước không gian; `build_model` và `space._candidate` loại thân làm nhỏ ảnh. Họ: `families.HSI_SR`; khối: `zoo/ops_sr.py` (tag `sr`, không vào ngữ pháp ngẫu nhiên của miền khác).
-- **Dự đoán**: `inference.prepare_input` trả `hsi_sr_data.Tiles` (tile chồng lấn nửa cạnh, đúng cỡ lúc train), `predict` ghép bằng trung bình → cube (H·s, W·s, B) theo thang gốc. Mọi kiến trúc (cả loại chỉ nhận đúng cỡ tile) đều dự đoán được trên cube bất kỳ kích thước.
-- **Chưa có**: cặp LR/HR thật (ảnh thấp đo riêng), hợp nhất với ảnh RGB/đa phổ (fusion), các họ transformer riêng cho SR (SwinIR, ESSA).
+- **Data** (`dlnet/hsi_sr_data.py`, copied into the exported package): a high-resolution cube (H, W, B) or a stack of cubes (N, H, W, B). The low-resolution input is simulated following the Wald protocol: `bicubic` (anti-aliased downscaling) or `gauss` (Gaussian with sigma = scale/2 then sampling). There are no real LR/HR pairs.
+- **Splitting**: with ≥ 5 cubes, split by whole cube (test on unseen scenes); with fewer, split non-overlapping tiles of the same scene, with a warning in the leaderboard.
+- **Scale**: (x − lo) / hi with lo = min(0, min train), hi = max train − lo; metrics are computed on this scale (PSNR peak 1).
+- **Task `super_resolution`** in `core`: L1 loss (`core.loss_for`), metrics `core.sr_metrics` (MPSNR = score, MSSIM with a uniform 7x7 window, SAM in degrees, ERGAS, RMSE), dihedral augmentation shared by the input and target images (`Trainer._dihedral`), evaluation batch 64 (`data["eval_batch"]`). Sampling noise of PSNR: (10 / ln 10)·sqrt(2/n), n = number of validation tiles (`search.sampling_noise`).
+- **Model**: the `srN` head of `zoo.core.Head` (conv 3x3 → PixelShuffle(N) → + bicubic of the input). The trunk must preserve spatial size; `build_model` and `space._candidate` drop trunks that shrink the image. Family: `families.HSI_SR`; blocks: `zoo/ops_sr.py` (tag `sr`, not part of other domains' random grammar).
+- **Prediction**: `inference.prepare_input` returns `hsi_sr_data.Tiles` (tiles overlapping by half a side, exactly the size used in training), `predict` stitches by averaging → a cube (H·s, W·s, B) in the original scale. Every architecture (including those that only accept the exact tile size) can predict on a cube of any size.
+- **Not yet available**: real LR/HR pairs (separately measured low-resolution images), fusion with RGB/multispectral images, SR-specific transformer families (SwinIR, ESSA).
 
-### 14.6 Kiến trúc chuỗi 2024–2026 (v2.1, `zoo/ops_v21.py`)
+### 14.6 Sequence architectures 2024–2026 (v2.1, `zoo/ops_v21.py`)
 
-- Lớp: `RWKV7Attention` + `RWKV7FeedForward` (fla `rwkv7.py`), `KimiDeltaAttention` (fla `kda.py`), `ForgettingAttention` (fla `forgetting_attn.py`), `MultiheadLatentAttention` (fla `mla.py`), `Mamba3` SISO (`state-spaces/mamba` `modules/mamba3.py`). Kernel Triton/CUDA thay bằng phép hồi quy tham chiếu mà chính repo gốc dùng để kiểm kernel (`dplr_recurrence`, `naive_recurrent_kda`, `naive_forgetting_attn`, `mamba3_siso_step_ref`); flash-attn thay bằng softmax attention chính xác.
-- Khác bản gốc: mỗi khối RWKV-7 là "lớp đầu tiên" (không có value residual `v_first` giữa các khối); Mamba-3 chỉ SISO, một nhóm B/C, không norm đầu ra; MLA không có YaRN; FoX không có qk-norm, không cửa sổ.
-- Khối: tiền chuẩn hóa (RMSNorm, riêng RWKV-7 dùng LayerNorm) + SwiGLU (RWKV-7: channel mixing ReLU²; Mamba-3: không MLP như Mamba-2). `scan2d_block` là thành phần của DLNet: quét pixel theo hàng hai chiều với hai khối riêng rồi lấy trung bình.
-- Kiểm chứng: `scripts/verify_v21.py` (job `verify-v21` trong `verify-modern.yml`) chạy file lớp gốc không sửa, chỉ thay kernel; regression test `tests/test_v21.py` khóa tính nhân quả, quy tắc delta, cổng quên, một bước Mamba-3 tính tay.
+- Layers: `RWKV7Attention` + `RWKV7FeedForward` (fla `rwkv7.py`), `KimiDeltaAttention` (fla `kda.py`), `ForgettingAttention` (fla `forgetting_attn.py`), `MultiheadLatentAttention` (fla `mla.py`), `Mamba3` SISO (`state-spaces/mamba` `modules/mamba3.py`). The Triton/CUDA kernels are replaced by the reference recurrences that the original repos themselves use to check kernels (`dplr_recurrence`, `naive_recurrent_kda`, `naive_forgetting_attn`, `mamba3_siso_step_ref`); flash-attn is replaced by exact softmax attention.
+- Differences from the original: every RWKV-7 block is a "first layer" (no value residual `v_first` between blocks); Mamba-3 is SISO only, one B/C group, no output norm; MLA has no YaRN; FoX has no qk-norm and no window.
+- Blocks: pre-normalization (RMSNorm, RWKV-7 alone uses LayerNorm) + SwiGLU (RWKV-7: ReLU² channel mixing; Mamba-3: no MLP, as in Mamba-2). `scan2d_block` is a DLNet component: scans pixels row-wise in two directions with two separate blocks and then averages.
+- Verification: `scripts/verify_v21.py` (job `verify-v21` in `verify-modern.yml`) runs the original layer file unmodified, replacing only the kernels; the regression test `tests/test_v21.py` locks causality, the delta rule, the forget gate, and a hand-computed Mamba-3 step.
 
-## 15. Skills (bắt buộc đọc trước khi làm)
+## 15. Skills (must be read before working)
 
-Quy trình đã đúc kết nằm trong `skills/` (chỉ mục: `skills/README.md`).
+The distilled procedures live in `skills/` (index: `skills/README.md`).
 
-**Quy tắc cho agent (người/AI):**
-1. Trước khi làm bất kỳ việc nào, tìm skill phù hợp: đọc bảng trong `skills/README.md` hoặc chạy `grep -ril "<từ khóa>" skills/*/SKILL.md`.
-2. Chọn skill khớp nhất, đọc đủ `SKILL.md` rồi làm theo. Việc nhiều phần có thể cần nhiều skill (ví dụ thêm plugin: `add-domain-plugin` + `evaluate-honestly` + `git-dev-main`).
-3. Không có skill nào khớp: làm việc đó, rồi thêm skill mới (thư mục `skills/<tên>/SKILL.md` có `name`, `description`, `triggers`) và một dòng vào `skills/README.md`.
-4. Skill sai hoặc lỗi thời: sửa skill trong cùng commit với thay đổi gây ra sự lệch.
-5. Báo cáo cho người dùng nêu skill nào đã dùng.
+**Rules for agents (human/AI):**
+1. Before doing any work, find the right skill: read the table in `skills/README.md` or run `grep -ril "<keyword>" skills/*/SKILL.md`.
+2. Pick the best-matching skill, read `SKILL.md` in full and follow it. Multi-part work may need several skills (e.g. adding a plugin: `add-domain-plugin` + `evaluate-honestly` + `git-dev-main`).
+3. If no skill matches: do the work, then add a new skill (a folder `skills/<name>/SKILL.md` with `name`, `description`, `triggers`) and a line in `skills/README.md`.
+4. A wrong or outdated skill: fix the skill in the same commit as the change that caused the drift.
+5. In the report to the user, state which skills were used.
 
-## 16. Thuật toán chuẩn và ước lượng hyperparameter
+## 16. Standard algorithms and hyperparameter estimation
 
-### 16.1 Quy tắc: tham khảo và implement theo thuật toán chuẩn
-`ref/optimazeDL/` chứa paper (nhóm `zc_` zero-cost proxy, `wq_` chất lượng trọng số, `hp_` hyperparameter, `bm_` benchmark) và mã chính thức của tác giả (`official_code/`, ghim commit trong `OFFICIAL_CODE.md`). Khi thêm hoặc sửa một bộ ước lượng chất lượng mạng hay hyperparameter:
-1. Đọc paper và mã chính thức trước (skill `implement-standard-algorithm`). Công thức trong code phải khớp paper; mỗi hàm có docstring nêu paper + arXiv id + phương trình.
-2. Điều gì chưa đối chiếu với paper (lấy từ trí nhớ hoặc cách làm phổ biến) phải ghi là "chưa đối chiếu" trong docstring.
-3. Có test với **đáp án giải tích** (ví dụ ước lượng noise scale phải khớp công thức đóng) chứ không chỉ test hình dạng.
-4. Zero-cost proxy chỉ được dùng để loại ứng viên sau khi đo tương quan hạng (Spearman) với kết quả huấn luyện thật trên dữ liệu của DLNet và so với baseline "đếm tham số". Chưa có phép đo đó thì chỉ ghi thông tin, không loại.
-5. Một ước lượng chỉ là **đề xuất**: phải được kiểm chứng bằng huấn luyện cùng ngân sách và chỉ được chấp nhận khi tốt hơn rõ rệt (xem 16.2).
+### 16.1 Rule: consult and implement according to the standard algorithm
+`ref/optimazeDL/` contains papers (groups `zc_` zero-cost proxy, `wq_` weight quality, `hp_` hyperparameter, `bm_` benchmark) and the authors' official code (`official_code/`, commits pinned in `OFFICIAL_CODE.md`). When adding or changing an estimator of network quality or hyperparameters:
+1. Read the paper and the official code first (skill `implement-standard-algorithm`). The formula in the code must match the paper; each function has a docstring stating the paper + arXiv id + equation.
+2. Anything not cross-checked against the paper (taken from memory or common practice) must be marked "not cross-checked" in the docstring.
+3. Have a test with an **analytic answer** (e.g. a noise scale estimate must match the closed-form formula), not only shape tests.
+4. A zero-cost proxy may only be used to drop candidates after measuring its rank correlation (Spearman) with real training results on DLNet's data and comparing against the "parameter counting" baseline. Without that measurement it is informational only and drops nothing.
+5. An estimate is only a **proposal**: it must be verified by training with the same budget and is only accepted when clearly better (see 16.2).
 
-### 16.2 Hyperparameter đi kèm mỗi baseline
-Sau khi tìm kiếm, `dlnet/hparams.py` (chạy trong 20% cuối của `--budget`) làm cho từng finalist:
-- **LR range test** (Smith, arXiv:1506.01186 §3.3): quét lr tăng theo cấp số nhân, lấy lr lớn nhất còn hội tụ `lr_max`; đề xuất `lr_max/2` (tối ưu thường trong hệ số 2 của lr lớn nhất hội tụ), khoảng `[lr_max/4, lr_max]`.
-- **Gradient noise scale** (McCandlish, arXiv:1812.06162, phương trình 2.9 và phụ lục A.1): `B_simple = tr(Σ)/|G|²` từ hai cỡ batch (16 và 256); đề xuất batch là lũy thừa của 2 không vượt `B_simple`, trong [16, 512] và ≤ n_train/4.
-- **Normalized weight decay** (Loshchilov & Hutter, arXiv:1711.05101 phụ lục B.1): khi đổi batch `b`, giữ `λ_norm` không đổi, tức `λ ∝ sqrt(b)`.
-- **Kiểm chứng**: huấn luyện lại bằng đề xuất với cùng số epoch và seed; chỉ **chấp nhận** nếu validation trung bình hơn bản đã tìm kiếm quá độ lệch chuẩn seed lớn hơn. Ngược lại giữ bản đã tìm và ghi cả hai con số.
+### 16.2 Hyperparameters accompanying each baseline
+After the search, `dlnet/hparams.py` (running in the last 20% of `--budget`) does the following for each finalist:
+- **LR range test** (Smith, arXiv:1506.01186 §3.3): sweep the lr increasing geometrically, take the largest lr that still converges `lr_max`; propose `lr_max/2` (the optimum is usually within a factor of 2 of the largest converging lr), range `[lr_max/4, lr_max]`.
+- **Gradient noise scale** (McCandlish, arXiv:1812.06162, equation 2.9 and appendix A.1): `B_simple = tr(Σ)/|G|²` from two batch sizes (16 and 256); propose a batch size that is a power of 2 not exceeding `B_simple`, within [16, 512] and ≤ n_train/4.
+- **Normalized weight decay** (Loshchilov & Hutter, arXiv:1711.05101 appendix B.1): when changing the batch `b`, keep `λ_norm` unchanged, i.e. `λ ∝ sqrt(b)`.
+- **Verification**: retrain with the proposal using the same number of epochs and seed; only **accept** if the mean validation exceeds the searched version by more than the larger seed standard deviation. Otherwise keep the searched version and record both numbers.
 
-Output: `top<i>_*/config.yaml` và `leaderboard.json` có khối `hyperparameters` (giá trị cuối dùng cho `train.py`, kèm `source`: đã tìm/ước lượng/chấp nhận, giá trị `noise scale`, khoảng lr, điểm validation của hai bản); `leaderboard.md` có cột lr, wd, batch.
+Output: `top<i>_*/config.yaml` and `leaderboard.json` have a `hyperparameters` block (the final values used by `train.py`, with `source`: searched/estimated/accepted, the `noise scale` value, the lr range, the validation scores of both versions); `leaderboard.md` has lr, wd, batch columns.
 
-Chưa làm: epochs (hiện là công thức mặc định 100 epoch, cosine, chọn checkpoint tốt nhất trên validation, chưa ước lượng), Hyperband/BOHB/ASHA (search hiện là một bracket successive halving).
+Not yet done: epochs (currently a default recipe of 100 epochs, cosine, best checkpoint chosen on validation, not estimated), Hyperband/BOHB/ASHA (search is currently a single successive halving bracket).
 
-### 16.3 Zero-cost proxy, cache và phép đo tiết kiệm thời gian (M5)
-- `dlnet/proxies.py`: `naswot` (Mellor, arXiv:2006.04647, theo `score_networks.py` chính thức: `K += x xᵀ + (1-x)(1-x)ᵀ` trên mỗi ReLU, điểm `log|det K|`), `synflow` (Tanaka, arXiv:2006.05467: tham số lấy trị tuyệt đối, đầu vào toàn 1, điểm `Σ|θ·∂R/∂θ|`), `grad_norm` (Abdelfattah, arXiv:2101.08134), `params` (baseline). Phần "chưa đối chiếu" ghi trong docstring.
-- **Phép đo theo quy tắc 16.1 mục 4** chạy trong mọi lần `design`: Spearman của từng proxy với điểm validation thật sau rung 1, ghi vào leaderboard. `used_for_pruning` luôn là `false`.
-- **Kết quả đo (`scripts/bench_search.py`, dữ liệu tổng hợp, 2 seed, 16 epoch, so với huấn luyện đầy đủ mọi ứng viên):**
+### 16.3 Zero-cost proxies, cache and time-saving measurements (M5)
+- `dlnet/proxies.py`: `naswot` (Mellor, arXiv:2006.04647, following the official `score_networks.py`: `K += x xᵀ + (1-x)(1-x)ᵀ` per ReLU, score `log|det K|`), `synflow` (Tanaka, arXiv:2006.05467: parameters taken in absolute value, all-ones input, score `Σ|θ·∂R/∂θ|`), `grad_norm` (Abdelfattah, arXiv:2101.08134), `params` (baseline). The "not cross-checked" parts are noted in the docstrings.
+- **The measurement under rule 16.1 item 4** runs in every `design`: the Spearman of each proxy with the real validation score after rung 1, written to the leaderboard. `used_for_pruning` is always `false`.
+- **Measurements (`scripts/bench_search.py`, synthetic data, 2 seeds, 16 epochs, compared with fully training every candidate):**
 
-| Dữ liệu | Ứng viên | Thời gian giảm | Cùng top-1 | Spearman: naswot / synflow / grad_norm / params |
+| Data | Candidates | Time reduction | Same top-1 | Spearman: naswot / synflow / grad_norm / params |
 |---|---|---|---|---|
-| tabular seed 0 | 10 | 50,0% | có | không tính được / −0,59 / 0,51 / 0,43 |
-| tabular seed 1 | 10 | 66,5% | có | không tính được / −0,60 / 0,27 / −0,26 |
-| HSI seed 0 | 20 | 68,9% | không (0,969 so với 0,994) | 0,14 / 0,13 / −0,12 / 0,33 |
-| HSI seed 1 | 20 | 69,7% | không (0,956 so với 0,963) | 0,02 / 0,15 / −0,21 / −0,02 |
+| tabular seed 0 | 10 | 50.0% | yes | not computable / −0.59 / 0.51 / 0.43 |
+| tabular seed 1 | 10 | 66.5% | yes | not computable / −0.60 / 0.27 / −0.26 |
+| HSI seed 0 | 20 | 68.9% | no (0.969 vs. 0.994) | 0.14 / 0.13 / −0.12 / 0.33 |
+| HSI seed 1 | 20 | 69.7% | no (0.956 vs. 0.963) | 0.02 / 0.15 / −0.21 / −0.02 |
 
-- **Kết luận:** không proxy nào hơn đếm tham số một cách ổn định, dấu tương quan còn đổi giữa các seed. Vì vậy **không dùng proxy để loại ứng viên**; muốn bật phải có số đo trên dữ liệu thật trước. Tiết kiệm thời gian hiện đến từ successive halving.
-- **Cache** (`search.RunCache`, file `<out>/.dlnet_cache.json`): khóa = phiên bản DLNet + cấu hình + dấu vân tay của lần chia + seed + số epoch. Chỉ áp dụng cho các lần huấn luyện từ đầu (giai đoạn nhiều seed, kiểm chứng hyperparameter).
+- **Conclusion:** no proxy consistently beats parameter counting, and the sign of the correlation even flips between seeds. Therefore **proxies are not used to drop candidates**; enabling that requires measurements on real data first. The time savings currently come from successive halving.
+- **Cache** (`search.RunCache`, file `<out>/.dlnet_cache.json`): key = DLNet version + configuration + fingerprint of the split + seed + number of epochs. Only applies to from-scratch training runs (the multi-seed stage, hyperparameter verification).
 
-### 16.4 Ước lượng intrinsic dimension và dung lượng (M6)
-- `dlnet/profile.py`: `twonn_intrinsic_dim` (Facco 2017, dạng maximum-likelihood `N/Σ log(r2/r1)`), `mle_intrinsic_dim` (Levina & Bickel 2004 với hiệu chỉnh MacKay & Ghahramani, `k=20`). Cả hai viết từ trí nhớ, **chưa đối chiếu** paper (chưa có trong `ref/`); test dùng dữ liệu biết trước số chiều và một trường hợp tính tay.
-- `intrinsic_dim_report`: chạy cả hai trên 5 mẫu con 80%, trả mean ± std, `rel_disagreement` và cờ `stable` (std ≤ 15% mean và hai bộ lệch nhau ≤ 30%; ngưỡng là heuristic). Ghi vào `profile.json` (`intrinsic_dim_estimators`) cho cả plugin tabular và HSI.
-- `capacity_hint`: `min_width` = lũy thừa của 2 nhỏ nhất ≥ 2·d, `scaling_exponent` ≈ 4/d (Sharma & Kaplan, arXiv:2004.10802). **Chỉ ghi thông tin**, không loại ứng viên (quy tắc 16.1 mục 5).
-- HSI: `multilinear_rank_levels` ghi rank Tucker ở ba mức năng lượng 0,90 / 0,95 / 0,99 để thấy độ nhạy theo ngưỡng.
-- **Kết quả đo (`python scripts/bench_estimators.py`):**
+### 16.4 Intrinsic dimension and capacity estimation (M6)
+- `dlnet/profile.py`: `twonn_intrinsic_dim` (Facco 2017, maximum-likelihood form `N/Σ log(r2/r1)`), `mle_intrinsic_dim` (Levina & Bickel 2004 with the MacKay & Ghahramani correction, `k=20`). Both were written from memory, **not yet cross-checked** against the papers (not yet in `ref/`); the tests use data with known dimension and one hand-computed case.
+- `intrinsic_dim_report`: runs both on 5 subsamples of 80%, returns mean ± std, `rel_disagreement` and a `stable` flag (std ≤ 15% of the mean and the two estimators differing by ≤ 30%; the thresholds are heuristic). Recorded in `profile.json` (`intrinsic_dim_estimators`) for both the tabular and HSI plugins.
+- `capacity_hint`: `min_width` = the smallest power of 2 ≥ 2·d, `scaling_exponent` ≈ 4/d (Sharma & Kaplan, arXiv:2004.10802). **Informational only**, drops no candidates (rule 16.1 item 5).
+- HSI: `multilinear_rank_levels` records the Tucker rank at three energy levels 0.90 / 0.95 / 0.99 to show the sensitivity to the threshold.
+- **Measurements (`python scripts/bench_estimators.py`):**
 
-| Dữ liệu | d thật | TwoNN | MLE | Lệch nhau | stable |
+| Data | True d | TwoNN | MLE | Disagreement | stable |
 |---|---|---|---|---|---|
-| tuyến tính d=5 trong R^50 | 5 | 4,8 ± 0,1 | 5,0 ± 0,0 | 4% | có |
-| tuyến tính d=10 | 10 | 9,3 ± 0,1 | 8,4 ± 0,0 | 10% | có |
-| tuyến tính d=20 | 20 | 15,7 ± 0,5 | 12,9 ± 0,1 | 20% | có |
-| mặt cầu S^5 trong R^20 | 5 | 5,1 ± 0,1 | 4,8 ± 0,0 | 8% | có |
-| d=10 + nhiễu 5% | 10 | 9,9 ± 0,1 | 8,6 ± 0,0 | 14% | có |
-| sklearn iris (150×4) | ? | 3,3 ± 0,3 | 2,4 ± 0,1 | 34% | không |
-| sklearn wine (178×13) | ? | 7,4 ± 0,5 | 5,6 ± 0,0 | 28% | có |
-| sklearn breast_cancer (569×30) | ? | 9,5 ± 0,3 | 7,3 ± 0,1 | 27% | có |
-| sklearn digits (1797×64) | ? | 8,8 ± 0,1 | 7,0 ± 0,0 | 22% | có |
-| sklearn diabetes (442×10) | ? | 7,1 ± 0,4 | 5,7 ± 0,0 | 21% | có |
+| linear d=5 in R^50 | 5 | 4.8 ± 0.1 | 5.0 ± 0.0 | 4% | yes |
+| linear d=10 | 10 | 9.3 ± 0.1 | 8.4 ± 0.0 | 10% | yes |
+| linear d=20 | 20 | 15.7 ± 0.5 | 12.9 ± 0.1 | 20% | yes |
+| sphere S^5 in R^20 | 5 | 5.1 ± 0.1 | 4.8 ± 0.0 | 8% | yes |
+| d=10 + 5% noise | 10 | 9.9 ± 0.1 | 8.6 ± 0.0 | 14% | yes |
+| sklearn iris (150×4) | ? | 3.3 ± 0.3 | 2.4 ± 0.1 | 34% | no |
+| sklearn wine (178×13) | ? | 7.4 ± 0.5 | 5.6 ± 0.0 | 28% | yes |
+| sklearn breast_cancer (569×30) | ? | 9.5 ± 0.3 | 7.3 ± 0.1 | 27% | yes |
+| sklearn digits (1797×64) | ? | 8.8 ± 0.1 | 7.0 ± 0.0 | 22% | yes |
+| sklearn diabetes (442×10) | ? | 7.1 ± 0.4 | 5.7 ± 0.0 | 21% | yes |
 
-- **Kết luận:** ước lượng ổn định qua mẫu con (std ≤ 0,5) nhưng **thiên thấp khi d lớn** (d=20 ra 13–16 với 1000 điểm; đây là thiên lệch đã biết của ước lượng dựa trên láng giềng gần). Trên dữ liệu thật hai bộ lệch nhau 21–34%, MLE luôn thấp hơn. Vì vậy con số chỉ nên đọc là "thấp / vừa / cao", chưa đủ tin để cắt không gian tìm kiếm.
+- **Conclusion:** the estimates are stable across subsamples (std ≤ 0.5) but **biased low when d is large** (d=20 yields 13–16 with 1000 points; this is a known bias of nearest-neighbor-based estimators). On real data the two estimators differ by 21–34%, with MLE always lower. So the number should only be read as "low / medium / high", not trustworthy enough to cut the search space.
 
-### 16.5 Data card, chọn hạt giống và thuật toán tìm kiếm chuẩn (M15)
-- **Data card** (`dlnet/datacard.py`, chỉ trên split train): kích thước, số mẫu/lớp, mất cân bằng; độ dốc phổ công suất và năng lượng tần số cao; độ dài tương quan (tuyệt đối và theo cạnh ảnh); mật độ cạnh; độ phụ thuộc vị trí (phương sai giữa các ảnh trung bình theo lớp); tương quan kênh màu; 1-NN; linear probe trên pixel so với trên đặc trưng tích chập ngẫu nhiên (`conv_bias_gain`). Test đáp án đóng: nhiễu 1/f cho slope ≈ 2, nhiễu trắng slope ≈ 0, phụ thuộc vị trí 1 khi lớp là một pixel cố định.
-- **Chọn hạt giống** (`dlnet/seeds.py`): đặc tính kiến trúc đọc từ module trong spec; quy tắc DLNet (data card + ngữ cảnh `--context`, mục tiêu `--goal`) cho điểm prior, in lý do; tổng hợp Borda với meta-learning (kNN của Feurer 2015 + **portfolio tham lam Auto-sklearn 2.0**, arXiv:2007.04074 Algorithm 1) và **vote đa số** của synflow/naswot/snip (Abdelfattah, arXiv:2101.08134 §4) khi bật `--seed-proxies`. `--seeds N` giữ N ứng viên, luôn có một ResNet làm mốc, tối đa 2 mỗi họ.
-- **Thuật toán tìm kiếm**: `--scheduler hyperband` (Li et al., arXiv:1603.06560 Algorithm 1; Table 1 của paper lệch với Algorithm 1 ở s = 1..3, DLNet theo Algorithm 1); tiến hóa thành **aging evolution** (Real et al., arXiv:1802.01548 Algorithm 1: tournament S lấy có hoàn lại, con thêm bên phải, già nhất bị loại; chạy theo lô; DLNet thêm lai ghép xác suất 0,3).
-- **Proxy mới**: SNIP (eq. 1 của 2101.08134), ZiCo (theo `compute_zico.py` chính thức), có test đáp án đóng.
-- **Đo 1: chọn hạt giống, cùng ngân sách** (`scripts/bench_seeds.py`, 120 s, N = 10, pool 104 ứng viên, 2 lần chạy; MNIST và Fashion-MNIST: 3000 ảnh con của tập train gốc; textures, shapes: tổng hợp 1600 ảnh 32×32). Giá trị: trung bình 2 lần của top-1 (val / test):
+### 16.5 Data card, seed selection and standard search algorithms (M15)
+- **Data card** (`dlnet/datacard.py`, on the train split only): size, samples per class, imbalance; power-spectrum slope and high-frequency energy; correlation length (absolute and relative to the image side); edge density; positional dependence (between-image variance averaged by class); color-channel correlation; 1-NN; a linear probe on pixels versus on random convolutional features (`conv_bias_gain`). Closed-form tests: 1/f noise gives slope ≈ 2, white noise slope ≈ 0, positional dependence 1 when the class is a fixed pixel.
+- **Seed selection** (`dlnet/seeds.py`): architecture properties read from the modules in the spec; DLNet's rules (data card + context `--context`, goal `--goal`) give a prior score and print the reasons; combined by Borda count with meta-learning (Feurer 2015's kNN + the **greedy portfolio of Auto-sklearn 2.0**, arXiv:2007.04074 Algorithm 1) and the **majority vote** of synflow/naswot/snip (Abdelfattah, arXiv:2101.08134 §4) when `--seed-proxies` is on. `--seeds N` keeps N candidates, always including a ResNet as a reference point, at most 2 per family.
+- **Search algorithms**: `--scheduler hyperband` (Li et al., arXiv:1603.06560 Algorithm 1; the paper's Table 1 deviates from Algorithm 1 at s = 1..3, DLNet follows Algorithm 1); evolution became **aging evolution** (Real et al., arXiv:1802.01548 Algorithm 1: tournament S drawn with replacement, children added on the right, the oldest is removed; run in batches; DLNet adds crossover with probability 0.3).
+- **New proxies**: SNIP (eq. 1 of 2101.08134), ZiCo (following the official `compute_zico.py`), with closed-form tests.
+- **Measurement 1: seed selection, same budget** (`scripts/bench_seeds.py`, 120 s, N = 10, pool of 104 candidates, 2 runs; MNIST and Fashion-MNIST: 3000 sub-images of the original train set; textures, shapes: synthetic 1600 images 32×32). Values: mean of the 2 runs of top-1 (val / test):
 
-| Dữ liệu | Tất cả, xếp theo prior | Ngẫu nhiên 10 | Theo dữ liệu 10 | Theo dữ liệu 10 + Hyperband |
+| Data | All, ordered by prior | Random 10 | Data-driven 10 | Data-driven 10 + Hyperband |
 |---|---|---|---|---|
-| MNIST 3k | 0,930 / 0,916 | 0,944 / 0,933 | 0,928 / 0,908 | **0,955 / 0,945** |
-| Fashion 3k | 0,767 / 0,763 | 0,762 / 0,768 | **0,791 / 0,788** | 0,770 / 0,757 |
-| textures | 0,991 / 0,985 | 0,991 / 0,978 | 0,991 / 0,985 | 0,989 / 0,985 |
-| shapes | 0,991 / 0,983 | 0,989 / 0,986 | 0,991 / 0,983 | 0,978 / 0,988 |
+| MNIST 3k | 0.930 / 0.916 | 0.944 / 0.933 | 0.928 / 0.908 | **0.955 / 0.945** |
+| Fashion 3k | 0.767 / 0.763 | 0.762 / 0.768 | **0.791 / 0.788** | 0.770 / 0.757 |
+| textures | 0.991 / 0.985 | 0.991 / 0.978 | 0.991 / 0.985 | 0.989 / 0.985 |
+| shapes | 0.991 / 0.983 | 0.989 / 0.986 | 0.991 / 0.983 | 0.978 / 0.988 |
 
-- **Đo 2: prior và proxy có dự đoán thứ hạng không** (`scripts/bench_prior.py`, 20 ứng viên ngẫu nhiên từ cùng pool, huấn luyện 4 epoch, 2 lần lấy mẫu). Spearman với validation (lần 1 / lần 2), trong ngoặc: số lần nằm trong top-3 thật trên 6:
+- **Measurement 2: do the prior and proxies predict ranking** (`scripts/bench_prior.py`, 20 random candidates from the same pool, trained 4 epochs, 2 samplings). Spearman with validation (run 1 / run 2), in parentheses: the number of times in the true top-3 out of 6:
 
-| Dữ liệu | params | synflow | snip | zico | vote | **seed_prior** |
+| Data | params | synflow | snip | zico | vote | **seed_prior** |
 |---|---|---|---|---|---|---|
-| MNIST 3k | +0,52 / +0,83 (2/6) | +0,35 / +0,49 | +0,39 / +0,62 | −0,09 / +0,58 | +0,26 / +0,51 | +0,07 / −0,16 (0/6) |
-| Fashion 3k | +0,45 / +0,77 (3/6) | +0,34 / +0,36 | +0,37 / +0,41 | −0,04 / +0,47 | +0,23 / +0,34 | −0,15 / −0,18 (0/6) |
-| textures | −0,25 / −0,44 (1/6) | −0,06 / +0,07 | −0,23 / +0,06 | −0,41 / −0,04 | −0,14 / +0,08 | −0,24 / +0,35 (0/6) |
-| shapes | +0,22 / −0,20 (3/6) | +0,68 / +0,46 | +0,40 / +0,34 | −0,07 / +0,18 | +0,63 / +0,36 | +0,12 / +0,23 (0/6) |
+| MNIST 3k | +0.52 / +0.83 (2/6) | +0.35 / +0.49 | +0.39 / +0.62 | −0.09 / +0.58 | +0.26 / +0.51 | +0.07 / −0.16 (0/6) |
+| Fashion 3k | +0.45 / +0.77 (3/6) | +0.34 / +0.36 | +0.37 / +0.41 | −0.04 / +0.47 | +0.23 / +0.34 | −0.15 / −0.18 (0/6) |
+| textures | −0.25 / −0.44 (1/6) | −0.06 / +0.07 | −0.23 / +0.06 | −0.41 / −0.04 | −0.14 / +0.08 | −0.24 / +0.35 (0/6) |
+| shapes | +0.22 / −0.20 (3/6) | +0.68 / +0.46 | +0.40 / +0.34 | −0.07 / +0.18 | +0.63 / +0.36 | +0.12 / +0.23 (0/6) |
 
-- **Kết luận (trung thực):** (1) Prior theo data card **không dự đoán được** thứ hạng sau 4 epoch (Spearman −0,18…+0,35, không lần nào trúng top-3), nên `--seeds` mặc định 0 (giữ mọi ứng viên, chỉ đổi thứ tự) và chênh lệch ở Đo 1 nằm trong nhiễu của 2 lần chạy. (2) Đếm tham số vẫn là baseline mạnh trên MNIST/Fashion; synflow và vote hơn nó trên shapes nhưng không ổn định qua dữ liệu, nên proxy vẫn **không** dùng để loại (§16.1). (3) Hyperband tốt nhất trên MNIST, kém hơn trên Fashion: chưa đủ bằng chứng để đổi mặc định. (4) Data card mô tả đúng dữ liệu (textures/shapes: phụ thuộc vị trí ≈ 0, lợi ích tích chập +0,5…0,66; MNIST/Fashion: lợi ích ≈ 0), nhưng mapping "đặc trưng → kiến trúc" bằng tay thì chưa đúng: cần học mapping đó từ meta-store khi có nhiều lần chạy thật (`--meta-store`).
-- **Phát hiện phụ khi đo**: ảnh 3 kênh bị lưu với stride channels-last; torch 2.15 crash (double free) khi backward đa luồng. Đã sửa (`array_data.to_channels_first` trả mảng liền mạch) và có regression test.
+- **Conclusion (honest):** (1) The prior from the data card **does not predict** the ranking after 4 epochs (Spearman −0.18…+0.35, never in the top-3), so `--seeds` defaults to 0 (keep every candidate, only reorder) and the differences in Measurement 1 are within the noise of 2 runs. (2) Parameter counting remains a strong baseline on MNIST/Fashion; synflow and vote beat it on shapes but not consistently across data, so proxies are still **not** used to drop candidates (§16.1). (3) Hyperband is best on MNIST, worse on Fashion: not enough evidence to change the default. (4) The data card describes the data correctly (textures/shapes: positional dependence ≈ 0, convolution gain +0.5…0.66; MNIST/Fashion: gain ≈ 0), but the hand-written "features → architecture" mapping is not right: that mapping must be learned from the meta-store once there are many real runs (`--meta-store`).
+- **Side finding during measurement**: 3-channel images were stored with channels-last strides; torch 2.15 crashes (double free) on multithreaded backward. Fixed (`array_data.to_channels_first` returns a contiguous array) and has a regression test.
 
-### 16.6 Surrogate zero-shot ZAP và AI advisor (M17, M18)
-- **Research**: các cách học ánh xạ đặc trưng dữ liệu → cấu hình tốt: kNN trên meta-feature (Feurer 2015, đã có), portfolio tĩnh (Auto-sklearn 2.0, đã có), phân rã ma trận dataset × cấu hình (PMF, Fusi et al., arXiv:1705.05355: cần cùng tập cấu hình trên mọi dataset, không hợp với pool thay đổi theo dữ liệu của DLNet), **surrogate zero-shot học bằng loss xếp hạng cặp (ZAP, Öztürk et al., arXiv:2206.08476)**: dùng được với cấu hình mô tả bằng đặc trưng, nên được chọn. Task2Vec (arXiv:1902.03545) cho meta-feature tốt hơn nhưng cần mạng probe huấn luyện sẵn: chưa làm.
-- **Áp dụng**: `dlnet/surrogate.py` (phương trình 4 của ZAP ở dạng điểm), meta-store ghi kết quả từng ứng viên, `scripts/build_meta.py`, meta-dataset có sẵn `dlnet/data/meta_image.jsonl` (14 bộ: CIFAR-10, CIFAR-10 xám, CIFAR mèo/chó, CIFAR-100 20 lớp, hoa, MNIST 3k/14×14/500/màu, Fashion 3k/14×14, digits, textures, shapes; 24 kiến trúc ngẫu nhiên, 4 epoch).
-- **Đo leave-one-dataset-out** (`scripts/bench_surrogate.py`): Borda(ZAP, ZAP không φ, kNN) Spearman +0,67, regret@1 0,061; ZAP +0,54 / 0,061; ZAP không φ +0,69 / 0,075; kNN họ +0,55 / 0,096 (best trong top-3: 9/14); prior quy tắc tay +0,19 / 0,104; đếm tham số +0,33 / 0,108; ngẫu nhiên 0 / 0,175.
-- **Kết luận**: học từ lần chạy trước là cách tốt nhất DLNet có để xếp hạng hạt giống, nên bật mặc định cho thứ tự (`--surrogate-weight 1`); `--seeds` vẫn mặc định 0 vì chưa đo việc **loại** ứng viên theo surrogate cùng ngân sách. Data card chưa tạo khác biệt về Spearman với 14 bộ: cần nhiều bộ hơn. Thứ hạng sau 4 epoch là mục tiêu học, chưa phải kết quả sau huấn luyện đầy đủ.
-- **AI advisor / MCP**: cài đặt và kiểm thử bằng advisor giả lập và test JSON-RPC; **chưa** chạy với Claude Code, Codex, Antigravity thật, chưa đo hiệu quả.
+### 16.6 ZAP zero-shot surrogate and the AI advisor (M17, M18)
+- **Research**: ways to learn the mapping data features → good configuration: kNN on meta-features (Feurer 2015, already present), a static portfolio (Auto-sklearn 2.0, already present), dataset × configuration matrix factorization (PMF, Fusi et al., arXiv:1705.05355: needs the same set of configurations on every dataset, not suited to DLNet's pool that varies with the data), a **zero-shot surrogate learned with a pairwise ranking loss (ZAP, Öztürk et al., arXiv:2206.08476)**: works with configurations described by features, so it was chosen. Task2Vec (arXiv:1902.03545) gives better meta-features but needs a pretrained probe network: not done.
+- **Applied**: `dlnet/surrogate.py` (equation 4 of ZAP in score form), the meta-store records each candidate's result, `scripts/build_meta.py`, the built-in meta-dataset `dlnet/data/meta_image.jsonl` (14 sets: CIFAR-10, gray CIFAR-10, CIFAR cat/dog, CIFAR-100 20 classes, flowers, MNIST 3k/14×14/500/color, Fashion 3k/14×14, digits, textures, shapes; 24 random architectures, 4 epochs).
+- **Leave-one-dataset-out measurement** (`scripts/bench_surrogate.py`): Borda(ZAP, ZAP without φ, kNN) Spearman +0.67, regret@1 0.061; ZAP +0.54 / 0.061; ZAP without φ +0.69 / 0.075; family kNN +0.55 / 0.096 (best within top-3: 9/14); hand-written rule prior +0.19 / 0.104; parameter counting +0.33 / 0.108; random 0 / 0.175.
+- **Conclusion**: learning from previous runs is the best way DLNet has to rank seeds, so it is on by default for ordering (`--surrogate-weight 1`); `--seeds` still defaults to 0 because **dropping** candidates by surrogate at the same budget has not been measured. The data card has not made a Spearman difference with 14 sets: more sets are needed. The ranking after 4 epochs is the learning target, not the result after full training.
+- **AI advisor / MCP**: implemented and tested with a simulated advisor and JSON-RPC tests; **not yet** run with real Claude Code, Codex, Antigravity, and its effectiveness has not been measured.
 
-### 16.7 Xếp hạng vòng successive halving bằng TSE (v1.5)
-- **Research**: TSE (Ru et al., NeurIPS 2021): tổng loss huấn luyện theo epoch dự đoán thứ hạng cuối tốt hơn điểm validation sớm. Port theo mã gốc rubinxin/TSE@5f55142 (TSE, TSE-E, TSE-EMA μ = 0,9).
-- **Áp dụng**: `--rung-score val|tse|val+tse` (Borda), `--rungs` tùy chỉnh (cho phép vòng sàng lọc 1 epoch), `Trainer.epoch_losses`; tool MCP `dlnet_design` có cùng tham số.
-- **Đo** (`qa/reports/v1.5.0/`): 7 lượt × 24 ứng viên, mục tiêu là val ở epoch 6. Spearman: val@1 0,44, TSE@1 0,60, val@2 0,70, val+TSE@2 0,72. Giữ được mạng tốt nhất khi giữ 1/3: val@2 5/7, TSE@2 4/7. Regret: val@2 thấp nhất (0,0029). Đầu-cuối (`scripts/bench_rungs.py`, 150 epoch, fashion3k / cifar10_3k / shapes, 1 seed): `val` và `val+tse` cho cùng top-1 và cùng finalist trên cả 3 bộ.
-- **Kết luận**: TSE xếp cả nhóm tốt hơn nhưng không giữ phần đầu tốt hơn; không có lợi ích đầu-cuối, **mặc định giữ `val`, `4,12,30`**. Đã rút kế hoạch đo (2 lần lặp, cách `screen`) vì mỗi lần chạy mất 15–23 phút trên CPU. Chưa đo HSI, bảng, ngân sách lớn.
+### 16.7 Ranking successive-halving rungs with TSE (v1.5)
+- **Research**: TSE (Ru et al., NeurIPS 2021): the sum of training losses over epochs predicts the final ranking better than the early validation score. Ported following the original code rubinxin/TSE@5f55142 (TSE, TSE-E, TSE-EMA μ = 0.9).
+- **Applied**: `--rung-score val|tse|val+tse` (Borda), custom `--rungs` (allows a 1-epoch screening rung), `Trainer.epoch_losses`; the MCP tool `dlnet_design` has the same parameters.
+- **Measured** (`qa/reports/v1.5.0/`): 7 runs × 24 candidates, the target is val at epoch 6. Spearman: val@1 0.44, TSE@1 0.60, val@2 0.70, val+TSE@2 0.72. Keeping the best network when keeping 1/3: val@2 5/7, TSE@2 4/7. Regret: val@2 is lowest (0.0029). End-to-end (`scripts/bench_rungs.py`, 150 epochs, fashion3k / cifar10_3k / shapes, 1 seed): `val` and `val+tse` give the same top-1 and the same finalists on all 3 sets.
+- **Conclusion**: TSE ranks the whole group better but does not keep the head of the ranking better; there is no end-to-end benefit, so **the default stays `val`, `4,12,30`**. The measurement plan was withdrawn (2 repetitions, the `screen` approach) because each run takes 15–23 minutes on CPU. HSI, tabular and large budgets have not been measured.
 
-### 16.8 Thư viện lớp cơ bản và dựng lại mạng đã công bố (v1.8)
-- **Mục tiêu (người dùng)**: dựng lại bất kỳ mạng nào từ paper với độ khớp cao, trước hết bằng các module cơ bản; làm dày kho để `design` tìm ra mạng tốt hơn.
-- **Cách đo**: `scripts/bench_import.py`, với mỗi mạng (trọng số ngẫu nhiên, không tải): `paper import` → thẻ → mạng DLNet → chép trọng số theo tên lớp → so đầu ra. "Dựng lại" = cùng số tham số và đầu ra lệch ≤ 1e-5 × max(1, |y|) (mức B).
-- **Trước v1.8**: 22/65 mạng torchvision. Importer chỉ biết conv / BN eps 1e-5 / linear / 7 activation / add / mul / cat / pooling, và dừng ở `permute`, `x.shape`, LayerNorm, attention.
-- **Thay đổi, từng bước đo lại**:
-  1. thư viện lớp cơ bản `ops_prim.py`, kiểu `nd`, nút gộp có tham số, nút `param`: 52/65;
-  2. dò vào lớp con có forward riêng (LayerNorm2d của torchvision), `param` chỉ tạo khi dùng làm dữ liệu: ConvNeXt;
-  3. Swin port từ torchvision (`ops_lib.py`), chép theo tên, concat một phần tử: 74/75;
-  4. nút `static` cho phép tính chỉ trên trọng số, chỉ tham số chưa dùng mới tính là thiếu: MaxViT → **75/75**.
-  5. Cho timm: thay kích thước tính từ shape bằng giá trị thật; permute qkv `(2, 0, ...)` + `unbind(0)` → select + permute; reshape để trục batch gộp / tách (theo dõi "hệ số batch" khi dò shape); lớp dùng lại (`share`); hằng số trong mô hình (`.constants.npz`); `linear_fn` với bias tính từ tham số (Swin v2 của timm); time-major của LSTM; fill / addcmul / repeat_interleave / norm.
-- **Kết quả**:
-  - torchvision 0.29: **75/75 trùng từng bit** (sai khác 0 trừ vài mạng ≤ 1e-6), 5 mạng trên 160M tham số không đo.
-  - timm 1.0.31 (mẫu cố định 200 mạng, seed 0):
-    - **115/163 mạng dựng lại trùng từng bit (71 %)**; 37 mạng trên 160M tham số không đo.
-    - Lần đo đầu với mã cuối là 106; thêm 9 nhờ: dropout trong phép tính trên trọng số, sin / cos, hằng tạo từ kích thước (`arange`), `~mask`, bộ lọc là buffer (BlurPool).
-    - Còn hỏng: 26 vì `torch.fx` không dò được; phần còn lại là đuôi dài, mỗi lỗi 1–4 mạng (`unfold`, `repeat`, `tile`, `getattr` trên module, `batch_norm` hàm với `training`, `build_grid`, hằng 5,3 triệu giá trị, param dùng làm đầu vào của một phép).
-    - Trên GitHub Actions (job `verify-v18`): torchvision 75/75; mẫu timm 60 mạng 32/54, đo trước nhóm sửa cuối.
-- **v1.8.1 (sửa phần tồn đọng), đo lại trên cùng mẫu 200 mạng timm: 161/163 (99 %)**, torchvision vẫn 75/75. Từng nhóm:
-  1. dò theo giá trị thật (`_ConcreteTracer`): mỗi phép chạy trên dữ liệu thật ngay khi ghi, nên `if` / `len` / `int` trên kích thước đi theo giá trị của lần chạy; đối số `mask=None` giữ mặc định; proxy mô hình tự lưu trong forward (thuộc tính, dict cache của EfficientViT) được gỡ ra sau khi dò. cả 26 mạng trước đây "torch.fx không dò được" giờ dựng lại;
-  2. mọi thứ chỉ tính từ kích thước, hằng, buffer thành hằng (lưới của Sapiens / Lingbot, mặt nạ của Swin v2 5,3 triệu giá trị qua `.constants.npz`);
-  3. bước tĩnh mới: tile / repeat, repeat_interleave, pad, interpolate, chunk / split / unbind, batch_norm (chuẩn hóa trọng số NF-Net), lớp conv (XCiT);
+### 16.8 Basic layer library and rebuilding published networks (v1.8)
+- **Goal (user)**: rebuild any network from a paper with a high degree of fidelity, first with basic modules; fill out the store so `design` can find better networks.
+- **How it is measured**: `scripts/bench_import.py`, for each network (random weights, no download): `paper import` → card → DLNet network → copy weights by layer name → compare outputs. "Rebuilt" = the same parameter count and an output deviation ≤ 1e-5 × max(1, |y|) (level B).
+- **Before v1.8**: 22/65 torchvision networks. The importer only knew conv / BN eps 1e-5 / linear / 7 activations / add / mul / cat / pooling, and stopped at `permute`, `x.shape`, LayerNorm, attention.
+- **Changes, re-measured step by step**:
+  1. the basic layer library `ops_prim.py`, the `nd` type, aggregation nodes with parameters, the `param` node: 52/65;
+  2. probing into subclasses with their own forward (torchvision's LayerNorm2d), `param` created only when used as data: ConvNeXt;
+  3. Swin ported from torchvision (`ops_lib.py`), copied by name, single-element concat: 74/75;
+  4. a `static` node allows computations on weights only, and only unused parameters count as missing: MaxViT → **75/75**.
+  5. For timm: replace sizes computed from shapes with real values; permute qkv `(2, 0, ...)` + `unbind(0)` → select + permute; reshape to merge / split the batch axis (tracking the "batch factor" when probing shapes); reused layers (`share`); constants in the model (`.constants.npz`); `linear_fn` with a bias computed from parameters (timm's Swin v2); LSTM time-major; fill / addcmul / repeat_interleave / norm.
+- **Results**:
+  - torchvision 0.29: **75/75 bit-identical** (difference 0 except a few networks ≤ 1e-6), 5 networks above 160M parameters not measured.
+  - timm 1.0.31 (fixed sample of 200 networks, seed 0):
+    - **115/163 networks rebuilt bit-identical (71%)**; 37 networks above 160M parameters not measured.
+    - The first measurement with the final code gave 106; 9 more thanks to: dropout in computations on weights, sin / cos, constants created from sizes (`arange`), `~mask`, a filter that is a buffer (BlurPool).
+    - Still broken: 26 because `torch.fx` cannot trace them; the rest is a long tail, 1–4 networks per error (`unfold`, `repeat`, `tile`, `getattr` on a module, function `batch_norm` with `training`, `build_grid`, a constant of 5.3 million values, a param used as the input of an operation).
+    - On GitHub Actions (job `verify-v18`): torchvision 75/75; timm sample of 60 networks 32/54, measured before the last group of fixes.
+- **v1.8.1 (fixing the backlog), re-measured on the same sample of 200 timm networks: 161/163 (99%)**, torchvision still 75/75. Group by group:
+  1. tracing by real values (`_ConcreteTracer`): each operation runs on real data as soon as it is recorded, so `if` / `len` / `int` on sizes follow the values of that run; the argument `mask=None` keeps its default; model proxies that the model stores itself during forward (attributes, EfficientViT's cache dict) are removed after tracing. All 26 networks formerly "torch.fx cannot trace" are now rebuilt;
+  2. everything computed only from sizes, constants, buffers becomes a constant (Sapiens / Lingbot grids, Swin v2's 5.3-million-value mask via `.constants.npz`);
+  3. new static steps: tile / repeat, repeat_interleave, pad, interpolate, chunk / split / unbind, batch_norm (NF-Net's weight standardization), conv layers (XCiT);
   4. `unfold_axis`, `im2col`, `col2im` (HaloNet, TNT, VOLO);
-  5. đọc lại tensor sau phép tại chỗ (`out.mul_(skipinit_gain)` của NFNet: trước đó lệch 0,025);
-  6. `stack(xs, 0).sum(0)` (EfficientViM), param / hằng mở rộng hoặc lặp theo batch rồi qua Linear (PE-Core, NaFlexViT, ConViT, XCiT), tham số vô hướng, `F.rms_norm`.
-- **Bộ nhớ**: import chỉ giữ shape của activation (Swin v2 384 px: 9,9 → 3,3 GB); `Graph.forward` giải phóng đầu ra sau lần đọc cuối (forward 13,6 → 4,4 GB).
-- **Kiểm tra chặt hơn**: `rebuild_check` so trên batch 3, khác batch 2 của lần import, nên hằng lỡ phụ thuộc batch bị bắt (TinyViT `cls.expand(B, ...)` từng bị đóng băng trước khi sửa).
-- **Lỗi thật tìm thấy kèm theo**: head của đặc trưng `nd` một trục lấy trung bình cả trục batch (`x.mean(())`).
-- **Còn lại 2 mạng, không viết được thành thẻ theo từng mẫu**: CSATv2 (`q @ k.transpose(-1, -2)` trên tensor (B, N) trộn các mẫu trong batch, dù chú thích trong mã gốc ghi (B, N, N)); EfficientNet-CondConv (trọng số tính theo từng mẫu, gộp batch vào kênh rồi conv nhóm). Dùng thẻ mức A.
-- **Khối cho tìm kiếm** (`ops_v18.py`):
+  5. re-reading a tensor after an in-place operation (NFNet's `out.mul_(skipinit_gain)`: previously off by 0.025);
+  6. `stack(xs, 0).sum(0)` (EfficientViM), params / constants expanded or repeated along the batch then passed through Linear (PE-Core, NaFlexViT, ConViT, XCiT), scalar parameters, `F.rms_norm`.
+- **Memory**: import only keeps the shape of activations (Swin v2 384 px: 9.9 → 3.3 GB); `Graph.forward` frees outputs after their last read (forward 13.6 → 4.4 GB).
+- **Stricter check**: `rebuild_check` compares on batch 3, different from the import's batch 2, so constants that happen to depend on the batch are caught (TinyViT's `cls.expand(B, ...)` had been frozen before the fix).
+- **Real bug found along the way**: the head of a single-axis `nd` feature averaged over the batch axis too (`x.mean(())`).
+- **2 networks remain that cannot be written as a card per sample**: CSATv2 (`q @ k.transpose(-1, -2)` on a (B, N) tensor mixes samples within the batch, although the comment in the original code says (B, N, N)); EfficientNet-CondConv (per-sample weights, merging the batch into channels and then a grouped conv). Use a level-A card.
+- **Blocks for search** (`ops_v18.py`):
   - `pconv_block` (FasterNet), `gated_cnn_block` (MambaOut), `mobilevit_block`, `mobilevitv2_block` (MobileViT v1/v2), `sdta_block` (EdgeNeXt);
-  - port từ timm 1.0.31, `scripts/verify_v18.py` 14/14 cấu hình trùng từng bit;
-  - **chưa đo** chúng có giúp `design` tìm ra mạng tốt hơn trên dữ liệu thật không.
-- **Quy tắc rút ra**:
-  - op cơ bản không dùng `lambda` trong constructor, vì standalone `model.py` phải viết lại được;
-  - op dựng với tham số sai phải báo `ValueError`;
-  - lớp con của torch.nn có forward riêng không phải lá.
+  - ported from timm 1.0.31, `scripts/verify_v18.py` 14/14 configurations bit-identical;
+  - **not yet measured** whether they help `design` find better networks on real data.
+- **Rules drawn**:
+  - basic ops do not use `lambda` in the constructor, because the standalone `model.py` must be able to rewrite them;
+  - an op built with wrong parameters must raise `ValueError`;
+  - a torch.nn subclass with its own forward is not a leaf.
 
-## 17. Tài liệu người dùng `doc/` và quy tắc cập nhật theo phiên bản
+## 17. User documentation `doc/` and version-based update rules
 
-`doc/` là tài liệu cho người dùng và người phát triển; `agent.md` là kế hoạch, quy tắc và số đo chi tiết. Cấu trúc:
+`doc/` is documentation for users and developers; `agent.md` is the plan, rules and detailed measurements. Structure:
 
-| File | Nội dung | Cách cập nhật |
+| File | Content | How it is updated |
 |---|---|---|
-| `doc/README.md` | mục lục, dòng **"Phiên bản tài liệu: X.Y.Z"** | dòng phiên bản do `scripts/release.py bump` sửa |
-| `doc/user-guide.md` | cài đặt, dữ liệu, chạy, hướng tối ưu, đọc kết quả, huấn luyện lại, sự cố | viết tay |
-| `doc/architecture.md` | pipeline, thư mục mã, zoo, plugin, gói đầu ra | viết tay |
-| `doc/algorithms.md` | thuật toán, nguồn, chỗ chưa đối chiếu, số đo tóm tắt | viết tay |
-| `doc/cli.md`, `doc/zoo.md` | tham chiếu lệnh, danh mục module | **sinh tự động** (`python scripts/gen_docs.py`), không sửa tay |
+| `doc/README.md` | table of contents, the line **"Docs version: X.Y.Z"** | the version line is edited by `scripts/release.py bump` |
+| `doc/user-guide.md` | installation, data, running, optimization objectives, reading results, retraining, troubleshooting | hand-written |
+| `doc/architecture.md` | pipeline, code folders, zoo, plugins, output package | hand-written |
+| `doc/algorithms.md` | algorithms, sources, places not cross-checked, summary of measurements | hand-written |
+| `doc/cli.md`, `doc/zoo.md` | command reference, module catalog | **auto-generated** (`python scripts/gen_docs.py`), do not edit by hand |
 
-**Quy tắc (bắt buộc cho mọi thay đổi và mọi bản phát hành):**
-0. **Mỗi khi có thay đổi hay nâng cấp, phải cập nhật `README.md` và tài liệu trong `doc/`** (ít nhất một trang viết tay: `user-guide.md`, `architecture.md` hoặc `algorithms.md`; `cli.md`/`zoo.md` sinh tự động không tính). Số liệu trong README (số module, số họ, phiên bản, tính năng) phải khớp mã; `tests/test_docs.py` kiểm số module. Tự động: `python scripts/release.py docs` so với tag gần nhất; mã trong `dlnet/` đổi mà README hoặc `doc/` không đổi thì job `lint` báo cảnh báo trên commit thường và **báo lỗi trên commit phát hành** (phiên bản chưa có tag), nên không phát hành được khi tài liệu chưa cập nhật.
-1. Commit nào đổi hành vi người dùng thấy (lệnh, tùy chọn, định dạng dữ liệu, đầu ra, thuật toán, kết quả đo) thì sửa luôn trang `doc/` liên quan trong **cùng commit**, giống quy tắc CHANGELOG. Thêm tùy chọn CLI hoặc op mới: chạy `python scripts/gen_docs.py`.
-2. Tài liệu chỉ mô tả điều đã có trong mã và đã đo; điều chưa làm hoặc kết quả âm tính ghi rõ như trong `agent.md`.
-3. Commit phát hành dùng `python scripts/release.py bump X.Y.Z`: đổi phiên bản trong `pyproject.toml`, `dlnet/__init__.py`, `doc/README.md`, mở mục CHANGELOG, sinh lại `doc/cli.md`, `doc/zoo.md`.
-4. Kiểm tra tự động: `python scripts/release.py check` (phiên bản tài liệu = phiên bản gói) và `tests/test_docs.py` (tài liệu sinh tự động khớp mã, không có link hỏng, mọi hướng tối ưu và lệnh đều được nhắc tới). CI chạy cả hai, nên tài liệu lệch thì không phát hành được.
-5. Mỗi mốc mới: thêm mục vào `doc/algorithms.md` (thuật toán + nguồn + số đo) và hướng dẫn dùng vào `doc/user-guide.md`.
+**Rules (mandatory for every change and every release):**
+0. **Whenever there is a change or upgrade, `README.md` and the docs in `doc/` must be updated** (at least one hand-written page: `user-guide.md`, `architecture.md` or `algorithms.md`; the auto-generated `cli.md`/`zoo.md` do not count). The numbers in the README (module count, family count, version, features) must match the code; `tests/test_docs.py` checks the module count. Automatically: `python scripts/release.py docs` compares against the latest tag; if code in `dlnet/` changes but neither the README nor `doc/` changes, the `lint` job raises a warning on ordinary commits and **an error on release commits** (a version without a tag yet), so a release is impossible while the docs are not updated.
+1. A commit that changes user-visible behavior (commands, options, data formats, output, algorithms, measurements) also fixes the relevant `doc/` page in the **same commit**, like the CHANGELOG rule. Adding a CLI option or a new op: run `python scripts/gen_docs.py`.
+2. The docs only describe what exists in the code and has been measured; what is not done or negative results are stated clearly as in `agent.md`.
+3. The release commit uses `python scripts/release.py bump X.Y.Z`: changes the version in `pyproject.toml`, `dlnet/__init__.py`, `doc/README.md`, opens the CHANGELOG section, regenerates `doc/cli.md`, `doc/zoo.md`.
+4. Automatic checks: `python scripts/release.py check` (docs version = package version) and `tests/test_docs.py` (auto-generated docs match the code, no broken links, every optimization objective and command is mentioned). CI runs both, so out-of-date docs cannot be released.
+5. Every new milestone: add a section to `doc/algorithms.md` (algorithm + source + measurements) and the usage guide to `doc/user-guide.md`.
 
-## 18. Lộ trình nâng cấp đề xuất (sau audit v0.17)
+## 18. Proposed upgrade roadmap (after the v0.17 audit)
 
-Ưu tiên theo (lợi ích cho người dùng) / (công sức). P0 = ổn định, nên làm trước; P1 = hiệu quả; P2 = thông minh hơn. Mỗi mục có bằng chứng từ §9.1 hoặc các phép đo trước.
+Prioritized by (benefit to users) / (effort). P0 = stability, do first; P1 = efficiency; P2 = smarter. Each item has evidence from §9.1 or earlier measurements.
 
-### P0. Ổn định và tái lập
-1. ~~**Ngân sách giây phải được tôn trọng**~~ (xong v0.18.0, §9.2): hạn giờ cho từng giai đoạn trước tìm kiếm (data card, baseline, proxy), ghi bảng "ngân sách đã tiêu theo giai đoạn" vào leaderboard, cảnh báo khi vượt > 10%. Bằng chứng: 30 s chạy 35–138 s.
-2. ~~**Kiểm soát số luồng**~~ (xong v0.18.0, §9.2) (`--threads`, `threadpoolctl` cho sklearn/OpenMP + `torch.set_num_threads`): tránh tranh luồng (HistGradientBoosting 0,07 s → 11,6 s khi máy bận) và crash đa luồng kiểu torch 2.15 (§16.5).
-3. ~~**JSON hợp lệ**~~ (xong v0.18.0): ghi `NaN`/`inf` thành `null` (`allow_nan=False` + làm sạch), có test; hiện `profile.json` có thể chứa `NaN`.
-4. **Manifest tái lập** trong `leaderboard.json`: phiên bản DLNet, torch, numpy, số luồng, thiết bị, seed, chế độ ngân sách, dấu vân tay dữ liệu; `--deterministic` bật `torch.use_deterministic_algorithms`.
-5. **Tiếp tục sau khi bị ngắt**: nhật ký từng bước (journal) để `design` chạy lại tiếp từ rung đang dở, không chỉ từ cache giai đoạn 2.
-6. **Kiểm tra dữ liệu đầu vào sớm**: lớp có < 3 mẫu, mất cân bằng cực đoan, ảnh quá lớn so với RAM, nhãn phân đoạn ngoài dải: báo lỗi rõ trước khi tiêu ngân sách.
-7. **Test mạnh hơn**: property-based test (hypothesis) cho ngữ pháp zoo ("mọi spec lấy mẫu đều dựng và lan truyền ngược được"), mutation testing (mutmut) cho `objectives`, `search`, `export.verdict`; nâng sàn coverage dần.
-8. **Một nguồn cho mã trong gói xuất ra**: `gan_data.py` sao chép từ `gan_run.py` thay vì viết lại.
+### P0. Stability and reproducibility
+1. ~~**The seconds budget must be respected**~~ (done v0.18.0, §9.2): time limits for each stage before the search (data card, baselines, proxies), write a "budget spent per stage" table into the leaderboard, warn when over by > 10%. Evidence: 30 s runs take 35–138 s.
+2. ~~**Thread-count control**~~ (done v0.18.0, §9.2) (`--threads`, `threadpoolctl` for sklearn/OpenMP + `torch.set_num_threads`): avoid thread contention (HistGradientBoosting 0.07 s → 11.6 s when the machine is busy) and multithreaded crashes like torch 2.15's (§16.5).
+3. ~~**Valid JSON**~~ (done v0.18.0): write `NaN`/`inf` as `null` (`allow_nan=False` + sanitizing), with tests; currently `profile.json` can contain `NaN`.
+4. **Reproducibility manifest** in `leaderboard.json`: DLNet version, torch, numpy, thread count, device, seed, budget mode, data fingerprint; `--deterministic` enables `torch.use_deterministic_algorithms`.
+5. **Resume after interruption**: a step-by-step journal so `design` can rerun and continue from the unfinished rung, not just from the stage-2 cache.
+6. **Check input data early**: classes with < 3 samples, extreme imbalance, images too large for RAM, segmentation labels out of range: report a clear error before spending budget.
+7. **Stronger tests**: property-based tests (hypothesis) for the zoo grammar ("every sampled spec builds and backpropagates"), mutation testing (mutmut) for `objectives`, `search`, `export.verdict`; raise the coverage floor gradually.
+8. **A single source for code in the exported package**: `gan_data.py` copied from `gan_run.py` instead of rewritten.
 
-### P1. Hiệu quả
-1. ~~**GPU và mixed precision**~~ (mã xong v0.19.0, chưa đo trên GPU thật, §9.3) (`--device auto`, AMP bf16/fp16, `channels_last`): hiện DLNet chỉ chạy CPU; đây là tăng tốc lớn nhất có thể (thường 10–50 lần với CNN).
-2. **Huấn luyện song song nhiều ứng viên** (nhiều tiến trình / nhiều GPU) với **ASHA** (arXiv:1810.05934, đã có trong `ref/`): successive halving bất đồng bộ không phải chờ cả rung.
-3. **Đa độ chính xác theo dữ liệu**: rung đầu dùng tập con dữ liệu / ảnh thu nhỏ (Hyperband với tài nguyên là số mẫu), chỉ ứng viên tốt mới thấy toàn bộ dữ liệu.
-4. **Dừng sớm theo đường học** (ngoại suy learning curve, freeze-thaw BO, arXiv:1406.3896 trong `ref/`): bỏ ứng viên giữa rung khi đường cong không thể vượt ngưỡng.
-5. **Khởi tạo con từ cha** trong tiến hóa (network morphism / Net2Net): con kế thừa trọng số, không huấn luyện từ đầu.
-6. **Baseline cổ điển chạy song song** với tìm kiếm và có giới hạn cỡ dữ liệu (HistGradientBoosting trên dữ liệu lớn).
-7. **Gói xuất ra nhẹ hơn**: xuất ONNX/TorchScript, gộp RepVGG khi xuất, lượng tử hóa cho `--objective params|flops`.
+### P1. Efficiency
+1. ~~**GPU and mixed precision**~~ (code done v0.19.0, not yet measured on a real GPU, §9.3) (`--device auto`, AMP bf16/fp16, `channels_last`): DLNet currently only runs on CPU; this is the largest possible speedup (typically 10–50× for CNNs).
+2. **Train many candidates in parallel** (multiple processes / multiple GPUs) with **ASHA** (arXiv:1810.05934, already in `ref/`): asynchronous successive halving does not wait for the whole rung.
+3. **Multi-fidelity over data**: the first rung uses a data subset / downscaled images (Hyperband with the number of samples as the resource), only good candidates see all the data.
+4. **Early stopping by learning curve** (learning-curve extrapolation, freeze-thaw BO, arXiv:1406.3896 in `ref/`): drop a candidate mid-rung when its curve cannot beat the threshold.
+5. **Initialize children from parents** in evolution (network morphism / Net2Net): children inherit weights instead of training from scratch.
+6. **Classical baselines run in parallel** with the search and with a data-size limit (HistGradientBoosting on large data).
+7. **Lighter exported packages**: export ONNX/TorchScript, fuse RepVGG on export, quantization for `--objective params|flops`.
 
-### P2. Thông minh hơn
-1. **Meta-dataset lớn hơn và đúng mục tiêu hơn**: thêm bộ dữ liệu, nhãn là kết quả sau huấn luyện đầy đủ thay vì 4 epoch; chỉ khi đó mới đo việc **loại** ứng viên theo surrogate cùng ngân sách (§16.6).
-2. **Meta-feature tốt hơn**: Task2Vec (arXiv:1902.03545) hoặc embedding từ mạng probe nhỏ thay cho data card viết tay.
-3. **Đề xuất cấu hình có mô hình** (BOHB, arXiv:1807.01774; TPE): sinh kiến trúc từ phân phối học được thay vì lấy mẫu ngẫu nhiên trong ngữ pháp.
-4. **Đo AI advisor** trên dữ liệu thật, nhiều seed, cùng ngân sách epoch; chỉ tăng trọng số khi thắng rõ.
+### P2. Smarter
+1. **A larger and better-targeted meta-dataset**: add datasets, with labels that are results after full training instead of 4 epochs; only then measure **dropping** candidates by surrogate at the same budget (§16.6).
+2. **Better meta-features**: Task2Vec (arXiv:1902.03545) or embeddings from a small probe network instead of the hand-written data card.
+3. **Model-based configuration proposals** (BOHB, arXiv:1807.01774; TPE): generate architectures from a learned distribution instead of random sampling in the grammar.
+4. **Measure the AI advisor** on real data, multiple seeds, the same epoch budget; only raise the weight when it clearly wins.
 
-### 18.1 Thứ tự mới sau kiểm định chất lượng v0.19 (thay thế thứ tự ở trên)
-Đội 4 agent kiểm định (`qa/`, skill `quality-audit`) chấm 34 tiêu chí: 6 ĐẠT, 17 MỘT PHẦN, 11 KHÔNG ĐẠT. Chi tiết, bằng chứng và nguồn: `qa/reports/v0.19.0/SUMMARY.md`.
-- ~~**Mốc 1 (P0, sửa kết quả sai)**~~ (xong v0.20.0, §9.4): Hyperband sập khi chạm đúng hạn; cô lập ứng viên lỗi hoặc NaN; chỉ xếp hạng cùng số epoch, có cột epoch; nhiễu trung thực khi chỉ có 1 lần chạy; sửa `best-small` và `most-stable`; verdict có ngưỡng nhiễu trên test; cảnh báo one-hot bất thường và HSI chia pixel.
-- ~~**Mốc 2 (P1, ngân sách)**~~ (xong v0.21.0, §9.5): pool ứng viên theo ngân sách (finalist ≥ rung 2–3); giai đoạn hyperparameter tắt ở ngân sách nhỏ và tính cả giờ thực; bỏ prior tay khỏi Borda; tiến hóa và Hyperband chỉ bật khi đủ ngân sách, về lâu dài dùng ASHA.
-- ~~**Mốc 3 (P1, mạng đầu ra)**~~ (xong v0.22.0, §9.6; còn EMA, mixup): công thức huấn luyện hiện đại (augmentation, label smoothing, warmup, EMA, mixup; ablation cho thấy tới 17 điểm trên CIFAR); gói xuất ra có `model.pt`, `preprocess.json`, `predict.py`, ONNX; thông báo lỗi và kiểm tra đầu vào.
-- **Mốc 4 (P2, cutting edge)**: pretrained (timm/DINOv2, TabPFN v2); TabM/PLR, PatchTST/iTransformer, Mamba-HSI, graph transformer; DEHB/PriorBand/LC-PFN; đo trên GPU.
-Mỗi mốc kết thúc bằng một lần chạy lại đội kiểm định.
+### 18.1 New order after the v0.19 quality audit (replaces the order above)
+A team of 4 audit agents (`qa/`, skill `quality-audit`) scored 34 criteria: 6 PASS, 17 PARTIAL, 11 FAIL. Details, evidence and sources: `qa/reports/v0.19.0/SUMMARY.md`.
+- ~~**Milestone 1 (P0, fix wrong results)**~~ (done v0.20.0, §9.4): Hyperband crashing when hitting the deadline exactly; isolate failed or NaN candidates; rank only at the same epoch count, with an epoch column; honest noise when there is only 1 run; fix `best-small` and `most-stable`; verdict with a noise threshold on test; warnings for abnormal one-hot and HSI pixel splits.
+- ~~**Milestone 2 (P1, budget)**~~ (done v0.21.0, §9.5): candidate pool sized by budget (finalists ≥ rung 2–3); the hyperparameter stage is off at small budgets and counts real hours too; drop the hand-written prior from Borda; evolution and Hyperband only on when the budget suffices, in the long run use ASHA.
+- ~~**Milestone 3 (P1, output networks)**~~ (done v0.22.0, §9.6; EMA, mixup remain): a modern training recipe (augmentation, label smoothing, warmup, EMA, mixup; ablation shows up to 17 points on CIFAR); the exported package has `model.pt`, `preprocess.json`, `predict.py`, ONNX; error messages and input checks.
+- **Milestone 4 (P2, cutting edge)**: pretrained (timm/DINOv2, TabPFN v2); TabM/PLR, PatchTST/iTransformer, Mamba-HSI, graph transformer; DEHB/PriorBand/LC-PFN; measure on GPU.
+Each milestone ends with a rerun of the audit team.
 
-### 18.2 Lộ trình v1.5 – v1.7 (người dùng đã duyệt)
-- **v1.5**: MCP server qua HTTP (`dlnet serve`, xong); nghiên cứu chọn hạt giống / xếp hạng vòng loại (TSE, đang đo đầu-cuối; chỉ đổi mặc định khi top-1 tốt hơn thật).
-- **v1.6**: gói cài Windows / macOS / Linux; mỗi tag phát hành bắt buộc có đủ gói cài (máy ép: `release.yml` → `installers.yml` → `release.py assets`).
-- **v1.7** (giao diện đã chốt: Artifact "DLNet UI tối giản", 6 màn: workspace, lần chạy, tệp, chạy mới, một lần chạy, AI/MCP):
-  - CLI vẫn là chính; giao diện là tùy chọn, chỉ đọc thư mục workspace trên đĩa và chạy đúng lệnh CLI (hiện lệnh tương ứng trên mọi màn).
-  - **Bắt buộc hai ngôn ngữ EN / VI, đồng bộ 100%**: một bộ khóa chung, test thất bại nếu một khóa thiếu ở một ngôn ngữ, chuỗi rỗng, hoặc chuỗi hiển thị nằm cứng trong HTML/JS ngoài bộ dịch.
-  - **Chế độ sáng / tối**: theo hệ điều hành mặc định, có nút chuyển, nhớ lựa chọn; mọi màu là token, kiểm tương phản ≥ 4.5:1 ở cả hai chế độ.
-  - So sánh 10–20 paper trong một lệnh: `dlnet plan` (ước lượng trước: tham số, FLOPs, VRAM, s/epoch đo thật, tổng thời gian, mức A/B/C, số paper báo, dự báo sớm thô), chạy chắc (lỗi một baseline không dừng cả lần chạy, tiếp tục được, nhiều GPU), kiểm định ý nghĩa thống kê, xuất bảng LaTeX.
-  - Thứ tự: phần CLI trước, giao diện sau.
-- **Đã làm ở v1.7**:
-  - CLI: `dlnet plan` (đo thật s/epoch, mô phỏng successive halving, thời gian paper, thẻ bị bỏ, điểm cổ điển cần vượt), `design --papers` chạy chắc (lỗi từng thẻ được ghi, tiến độ i/N), kiểm định t ghép cặp + Holm, `results.tex` và `dlnet latex`, tool MCP `dlnet_plan`.
-  - Giao diện `dlnet ui`: 6 màn; EN/VI đồng bộ bằng test (`tests/test_ui.py`); sáng/tối với test tương phản ≥ 4,5:1; bảo mật loopback + token + Host/Origin.
-  - **Chưa làm** (ghi rõ để không hiểu nhầm): FLOPs/VRAM của paper và dự báo sớm điểm số trong `plan`; tiếp tục so sánh paper sau khi bị ngắt; chia nhiều GPU.
+### 18.2 Roadmap v1.5 – v1.7 (approved by the user)
+- **v1.5**: MCP server over HTTP (`dlnet serve`, done); research on seed selection / qualifying-round ranking (TSE, end-to-end measurement in progress; the default only changes when top-1 is truly better).
+- **v1.6**: Windows / macOS / Linux installers; every release tag must have all installers (forcing machine: `release.yml` → `installers.yml` → `release.py assets`).
+- **v1.7** (UI settled: Artifact "minimal DLNet UI", 6 screens: workspace, runs, files, new run, one run, AI/MCP):
+  - The CLI remains primary; the UI is optional, only reads the workspace folder on disk and runs exactly the CLI commands (showing the corresponding command on every screen).
+  - **English only, with a single string table** (`dlnet/ui/i18n/en.json`): the test fails if a key is missing, a string is empty, or a displayed string is hard-coded in HTML/JS outside the string table.
+  - **Light / dark mode**: follows the operating system by default, has a toggle button, remembers the choice; every color is a token, with a contrast check ≥ 4.5:1 in both modes.
+  - Comparing 10–20 papers in one command: `dlnet plan` (up-front estimates: parameters, FLOPs, VRAM, measured s/epoch, total time, level A/B/C, the number reported in the paper, a rough early forecast), robust running (a failure in one baseline does not stop the whole run, resumable, multiple GPUs), statistical significance tests, LaTeX table export.
+  - Order: the CLI part first, the UI after.
+- **Done in v1.7**:
+  - CLI: `dlnet plan` (real s/epoch measurement, simulated successive halving, paper time, skipped cards, the classical score to beat), `design --papers` runs robustly (each card's error is recorded, progress i/N), paired t-test + Holm, `results.tex` and `dlnet latex`, the MCP tool `dlnet_plan`.
+  - The `dlnet ui` interface: 6 screens; the string table checked by tests (`tests/test_ui.py`); light/dark with contrast tests ≥ 4.5:1; loopback security + token + Host/Origin.
+  - **Not done** (stated clearly to avoid misunderstanding): the paper FLOPs/VRAM and the early score forecast in `plan`; resuming a paper comparison after interruption; multi-GPU splitting.
 
-## Tài liệu tham khảo
-Toàn bộ PDF nằm trong `ref/` (mục lục: `ref/README.md`); thuật toán ước lượng chất lượng và hyperparameter trong `ref/optimazeDL/` (§16).
+### 18.3 Versions after the audit roadmap (`upgrade/`)
+The P0/P1/P2 history above stays. Planned versions from 2.5.0 (`dlnet update` / `uninstall`) to 3.5.0 (verifier, agent adapters, MAP-Elites archive, explore/evolve loop, MCP tools and GPU runner, paper bridge) are written one file each in [`upgrade/`](upgrade/README.md) (status table, scope, test plan, acceptance mapped to tests or `qa/scenarios/` IDs). Install and agent-integration checks run with `python qa/run_scenarios.py` (checklist group I).
+
+## References
+All PDFs are in `ref/` (index: `ref/README.md`); the algorithms for estimating quality and hyperparameters are in `ref/optimazeDL/` (§16).
 
 - Pfeiffer, Ruder, Vulić, Ponti. *Modular Deep Learning.* arXiv:2302.11529.
 - Hu et al. *LoRA*; Houlsby et al. *Adapters*; Li & Liang *Prefix-tuning*; Lester et al. *Prompt tuning*.
 - Gregor & LeCun *LISTA*; Monga et al. *Algorithm Unrolling*.
 - Kolda & Bader *Tensor Decompositions and Applications*; Oseledets *Tensor-Train*.
 - Öztürk et al. *Zero-Shot AutoML with Pretrained Models* (ZAP, arXiv:2206.08476); Fusi et al. *Probabilistic Matrix Factorization for AutoML* (arXiv:1705.05355); Tan et al. *MnasNet* (arXiv:1807.11626); Elsken et al. *LEMONADE* (arXiv:1804.09081).
-- Real et al. *Regularized Evolution* (arXiv:1802.01548); Feurer et al. *Auto-Sklearn 2.0* (arXiv:2007.04074); Öztürk et al. *Zero-Shot AutoML with Pretrained Models* (arXiv:2206.08476); Achille et al. *Task2Vec* (arXiv:1902.03545, chưa dùng).
+- Real et al. *Regularized Evolution* (arXiv:1802.01548); Feurer et al. *Auto-Sklearn 2.0* (arXiv:2007.04074); Öztürk et al. *Zero-Shot AutoML with Pretrained Models* (arXiv:2206.08476); Achille et al. *Task2Vec* (arXiv:1902.03545, not yet used).

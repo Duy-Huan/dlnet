@@ -1,15 +1,22 @@
-"""Register DLNet's MCP server with the AI clients of this computer, from the `dlnet ui` dashboard.
+"""Register DLNet's MCP server with the AI clients of this computer: the `dlnet ui` dashboard and
+`dlnet mcp register <client>`.
 
-One button per client writes (or removes) the `dlnet` entry of its user-level configuration, the
-same entry a user would write by hand (doc/mcp-server.md §2). Nothing else of the file changes;
-the first time DLNet edits a file it keeps a copy next to it (`<file>.dlnet-backup`).
+One button (or command) writes, or removes, the `dlnet` entry of the client's user-level
+configuration, the same entry a user would write by hand (doc/mcp-server.md §2). Nothing else of
+the file changes; the first time DLNet edits a file it keeps a copy next to it
+(`<file>.dlnet-backup`). Two forms of entry: a remote one (Streamable HTTP: `url` and a token) and
+a local one (stdio: `command` and `args`, no port and no token: `dlnet mcp --stdio`).
 
-    Claude Code   ~/.claude.json                     mcpServers.dlnet = {type: http, url, headers}
-                  (user scope, what `claude mcp add --scope user` writes)
-    Codex CLI     $CODEX_HOME/config.toml            [mcp_servers.dlnet] url, http_headers
-                  (default ~/.codex; keys of codex-rs/config/src/mcp_types.rs, streamable HTTP)
-    Antigravity   ~/.gemini/config/mcp_config.json   mcpServers.dlnet = {serverUrl, headers}
-                  (Antigravity 2.0; ~/.gemini/antigravity/mcp_config.json when only that exists)
+    Claude Code     ~/.claude.json                    mcpServers.dlnet = {type: http|stdio, ...}
+                    (user scope, what `claude mcp add --scope user` writes)
+    Codex CLI       $CODEX_HOME/config.toml           [mcp_servers.dlnet] url, http_headers | command, args
+                    (default ~/.codex; keys of codex-rs/config/src/mcp_types.rs)
+    Antigravity     ~/.gemini/config/mcp_config.json  mcpServers.dlnet = {serverUrl, headers | command, args}
+                    (Antigravity 2.0; ~/.gemini/antigravity/mcp_config.json when only that exists)
+    Cursor          ~/.cursor/mcp.json                mcpServers.dlnet = {url, headers | command, args}
+    VS Code         <user dir>/Code/User/mcp.json     servers.dlnet = {type: http|stdio, ...}
+    Gemini CLI      ~/.gemini/settings.json           mcpServers.dlnet = {httpUrl, headers | command, args}
+    Claude Desktop  claude_desktop_config.json        mcpServers.dlnet = {command, args}   (stdio only)
 
 `status()` says for each client: is its program installed, is DLNet registered, does the entry
 point at the running server with its token (a stale entry after a port or token change is
@@ -22,19 +29,43 @@ import json
 import os
 import re
 import shutil
+import sys
 from pathlib import Path
 
 from .service import ServiceError
 
+try:
+    import tomllib
+except ImportError:  # pragma: no cover - Python 3.10 has no tomllib
+    tomllib = None
+
 NAME = "dlnet"
-CLIENTS = ("claude", "codex", "antigravity")
-TITLES = {"claude": "Claude Code", "codex": "Codex CLI", "antigravity": "Google Antigravity"}
-PROGRAMS = {"claude": ("claude",), "codex": ("codex",), "antigravity": ("agy", "antigravity")}
+CLIENTS = ("claude", "codex", "antigravity", "cursor", "vscode", "gemini", "claude-desktop")
+TITLES = {"claude": "Claude Code", "codex": "Codex CLI", "antigravity": "Google Antigravity",
+          "cursor": "Cursor", "vscode": "VS Code", "gemini": "Gemini CLI",
+          "claude-desktop": "Claude Desktop"}  # fmt: skip
+PROGRAMS = {"claude": ("claude",), "codex": ("codex",), "antigravity": ("agy", "antigravity"),
+            "cursor": ("cursor",), "vscode": ("code",), "gemini": ("gemini",),
+            "claude-desktop": ()}  # fmt: skip
 # how each client names itself in clientInfo / User-Agent (matched case-insensitively)
 SIGNATURES = {
     "claude": ("claude",),
     "codex": ("codex",),
-    "antigravity": ("antigravity", "agy", "gemini"),
+    "antigravity": ("antigravity", "agy"),
+    "cursor": ("cursor",),
+    "vscode": ("vscode", "visual studio code", "copilot"),
+    "gemini": ("gemini",),
+    "claude-desktop": ("claude-ai", "claude desktop"),
+}
+# JSON clients: the key holding the servers, how a remote entry names its URL and whether it has a
+# `type`; `remote=False` means the client reads only local (stdio) servers from this file
+JSON_SPEC = {
+    "claude": {"key": "mcpServers", "url": "url", "type": True},
+    "antigravity": {"key": "mcpServers", "url": "serverUrl", "type": False},
+    "cursor": {"key": "mcpServers", "url": "url", "type": False},
+    "vscode": {"key": "servers", "url": "url", "type": True},
+    "gemini": {"key": "mcpServers", "url": "httpUrl", "type": False},
+    "claude-desktop": {"key": "mcpServers", "url": None, "type": False},
 }
 ACTIVE_SECONDS = 15 * 60
 
@@ -51,6 +82,20 @@ def config_path(client: str) -> Path:
             home / ".gemini" / "antigravity" / "mcp_config.json",
         )
         return old if old.exists() and not new.exists() else new
+    if client == "cursor":
+        return home / ".cursor" / "mcp.json"
+    if client == "gemini":
+        return home / ".gemini" / "settings.json"
+    if client in ("vscode", "claude-desktop"):
+        app = "Code" if client == "vscode" else "Claude"
+        leaf = "User/mcp.json" if client == "vscode" else "claude_desktop_config.json"
+        if sys.platform == "darwin":  # pragma: no cover - macOS only
+            base = home / "Library" / "Application Support"
+        elif sys.platform == "win32":  # pragma: no cover - Windows only
+            base = Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming")
+        else:
+            base = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+        return base / app / leaf
     raise ServiceError(f"unknown client {client!r}: one of {', '.join(CLIENTS)}")
 
 
@@ -60,6 +105,17 @@ def program(client: str) -> str | None:
         if found:
             return found
     return None
+
+
+def stdio_command(workspace: str | None = None) -> tuple[str, list[str]]:
+    """The command a client runs to start the stdio server: `dlnet` when it is on PATH (clients
+    often have a short PATH, so its full path), else this interpreter with `-m dlnet`."""
+    found = shutil.which("dlnet")
+    command, args = (found, []) if found else (sys.executable, ["-m", "dlnet"])
+    args = [*args, "mcp", "--stdio"]
+    if workspace:
+        args += ["--workspace", str(workspace)]
+    return command, args
 
 
 # ---------------------------------------------------------------------------- file edits
@@ -87,7 +143,9 @@ def _read_json(f: Path) -> dict:
     try:
         d = json.loads(f.read_text(encoding="utf-8") or "{}")
     except ValueError as e:
-        raise ServiceError(f"{f} is not valid JSON ({e}): fix it by hand first") from None
+        raise ServiceError(
+            f"{f} is not valid JSON ({e}): fix it by hand first (comments are not allowed)"
+        ) from None
     if not isinstance(d, dict):
         raise ServiceError(f"{f} does not hold a JSON object")
     return d
@@ -117,54 +175,118 @@ def _toml_str(s: str) -> str:
     return json.dumps(s)  # a JSON string is a valid TOML basic string
 
 
-def _toml_entry(lines: list[str]) -> dict | None:
-    if not lines:
+def _toml_parse(text: str, f: Path) -> dict | None:
+    """The parsed TOML (None where this Python has no TOML parser). A file that does not parse is
+    never edited."""
+    if tomllib is None:  # pragma: no cover - Python 3.10 has no tomllib
         return None
-    text = "\n".join(lines)
-    url = re.search(r'^\s*url\s*=\s*"([^"]*)"', text, re.MULTILINE)
-    auth = re.search(r'Authorization"?\s*=\s*"([^"]*)"', text)
-    return {"url": url.group(1) if url else None, "auth": auth.group(1) if auth else None}
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        raise ServiceError(f"{f} is not valid TOML ({e}): fix it by hand first") from None
+
+
+def _toml_entry(text: str, f: Path) -> dict | None:
+    d = _toml_parse(text, f)
+    if d is None:  # pragma: no cover - Python 3.10: read the lines of the table
+        lines = _toml_without(text)[1]
+        if not lines:
+            return None
+        body = "\n".join(lines)
+        url = re.search(r'^\s*url\s*=\s*"([^"]*)"', body, re.MULTILINE)
+        auth = re.search(r'Authorization"?\s*=\s*"([^"]*)"', body)
+        return {"url": url.group(1) if url else None, "auth": auth.group(1) if auth else None}
+    servers = d.get("mcp_servers")
+    e = servers.get(NAME) if isinstance(servers, dict) else None
+    if not isinstance(e, dict):
+        return None
+    return _shape(e.get("url"), (e.get("http_headers") or {}).get("Authorization"), e)
+
+
+def _shape(url, auth, e: dict) -> dict:
+    """{"url", "auth"} of a remote entry; a local one adds {"command", "args"}."""
+    out = {"url": url, "auth": auth}
+    if isinstance(e.get("command"), str):
+        a = e.get("args")
+        out |= {"command": e["command"], "args": [str(x) for x in a] if isinstance(a, list) else []}
+    return out
 
 
 def entry(client: str) -> dict | None:
-    """The DLNet entry of the client's configuration: {"url", "auth"} or None."""
+    """The DLNet entry of the client's configuration: {"url", "auth"} (and "command", "args" for a
+    stdio entry), or None."""
     f = config_path(client)
     if client == "codex":
-        return _toml_entry(_toml_without(f.read_text(encoding="utf-8"))[1]) if f.exists() else None
-    e = (_read_json(f).get("mcpServers") or {}).get(NAME)
+        return _toml_entry(f.read_text(encoding="utf-8"), f) if f.exists() else None
+    spec = JSON_SPEC[client]
+    e = (_read_json(f).get(spec["key"]) or {}).get(NAME)
     if not isinstance(e, dict):
         return None
-    return {"url": e.get("serverUrl" if client == "antigravity" else "url"),
-            "auth": (e.get("headers") or {}).get("Authorization")}  # fmt: skip
+    url = e.get(spec["url"]) if spec["url"] else None
+    return _shape(url, (e.get("headers") or {}).get("Authorization"), e)
+
+
+def _servers(d: dict, key: str) -> dict:
+    return d[key] if isinstance(d.get(key), dict) else {}
+
+
+def _register(client: str, remote: dict | None, local: dict | None) -> dict:
+    """Write (or replace) the DLNet entry of one client: `remote` = {"url", "token"} or `local` =
+    {"command", "args", "env"}."""
+    f = config_path(client)
+    if client != "codex" and remote and not JSON_SPEC[client]["url"]:
+        raise ServiceError(
+            f"{TITLES[client]} only starts local servers from its configuration file: "
+            f"use `dlnet mcp register {client}` (stdio)"
+        )
+    _backup(f)
+    if client == "codex":
+        text = f.read_text(encoding="utf-8") if f.exists() else ""
+        _toml_parse(text, f)
+        rest = _toml_without(text)[0]
+        block = [f"[mcp_servers.{NAME}]"]
+        if remote:
+            block.append(f"url = {_toml_str(remote['url'])}")
+            if remote.get("token"):
+                auth = _toml_str(f"Bearer {remote['token']}")
+                block.append("http_headers = { Authorization = " + auth + " }")
+        else:
+            block.append(f"command = {_toml_str(local['command'])}")
+            block.append("args = [" + ", ".join(_toml_str(a) for a in local["args"]) + "]")
+            if local.get("env"):
+                pairs = ", ".join(f"{k} = {_toml_str(v)}" for k, v in local["env"].items())
+                block.append("env = { " + pairs + " }")
+        out = (rest + "\n\n" if rest else "") + "\n".join(block) + "\n"
+        _toml_parse(out, f)  # never write what does not parse
+        _write(f, out)
+    else:
+        spec = JSON_SPEC[client]
+        d = _read_json(f)
+        servers = _servers(d, spec["key"])
+        if remote:
+            e = {"type": "http"} if spec["type"] else {}
+            e[spec["url"]] = remote["url"]
+            if remote.get("token"):
+                e["headers"] = {"Authorization": f"Bearer {remote['token']}"}
+        else:
+            e = {"type": "stdio"} if spec["type"] else {}
+            e |= {"command": local["command"], "args": list(local["args"])}
+            if local.get("env"):
+                e["env"] = dict(local["env"])
+        servers[NAME] = e
+        d[spec["key"]] = servers
+        _write(f, json.dumps(d, indent=2) + "\n")
+    return {"client": client, "file": str(f), "entry": entry(client)}
 
 
 def connect(client: str, url: str, token: str | None) -> dict:
-    """Write (or replace) the DLNet entry of one client."""
-    f = config_path(client)
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
-    _backup(f)
-    if client == "codex":
-        rest = _toml_without(f.read_text(encoding="utf-8"))[0] if f.exists() else ""
-        block = [f"[mcp_servers.{NAME}]", f"url = {_toml_str(url)}"]
-        if headers:
-            block.append(
-                "http_headers = { Authorization = " + _toml_str(headers["Authorization"]) + " }"
-            )
-        _write(f, (rest + "\n\n" if rest else "") + "\n".join(block) + "\n")
-    else:
-        d = _read_json(f)
-        servers = d.get("mcpServers") if isinstance(d.get("mcpServers"), dict) else {}
-        if client == "claude":
-            servers[NAME] = {
-                "type": "http",
-                "url": url,
-                **({"headers": headers} if headers else {}),
-            }
-        else:
-            servers[NAME] = {"serverUrl": url, **({"headers": headers} if headers else {})}
-        d["mcpServers"] = servers
-        _write(f, json.dumps(d, indent=2) + "\n")
-    return {"client": client, "file": str(f), "entry": entry(client)}
+    """Write (or replace) the remote (HTTP) DLNet entry of one client."""
+    return _register(client, {"url": url, "token": token}, None)
+
+
+def connect_stdio(client: str, command: str, args: list[str], env: dict | None = None) -> dict:
+    """Write (or replace) the local (stdio) DLNet entry of one client."""
+    return _register(client, None, {"command": command, "args": args, "env": env})
 
 
 def disconnect(client: str) -> dict:
@@ -176,8 +298,9 @@ def disconnect(client: str) -> dict:
             rest = _toml_without(f.read_text(encoding="utf-8"))[0]
             _write(f, rest + "\n" if rest else "")
         else:
+            key = JSON_SPEC[client]["key"]
             d = _read_json(f)
-            d["mcpServers"].pop(NAME)
+            d[key].pop(NAME)
             _write(f, json.dumps(d, indent=2) + "\n")
     return {"client": client, "file": str(f), "entry": None}
 
@@ -197,7 +320,7 @@ def status(server: dict, seen: list[dict], now: float, container: bool = False) 
 
     state: not_configured | stale (points elsewhere or another token) | ready (registered with
     the running server) | active (the server heard from it in the last 15 minutes) | offline
-    (registered, server stopped). In a container (`container=True`) the clients' files are on the
+    (registered, server stopped); an entry that starts `dlnet mcp --stdio` is always ready. In a container (`container=True`) the clients' files are on the
     host, out of reach: nothing is read or written, the state comes from the server's activity alone
     (active / ready / offline) and the page shows the command to run on the host instead."""
     rows = []
@@ -221,6 +344,8 @@ def status(server: dict, seen: list[dict], now: float, container: bool = False) 
         hit = last_seen(c, seen)
         if e is None:
             state = "not_configured"
+        elif "command" in e:  # a stdio entry: the client starts DLNet itself, nothing to match
+            state = "ready"
         elif not matches:
             state = "stale"
         elif not server.get("running"):
@@ -232,6 +357,7 @@ def status(server: dict, seen: list[dict], now: float, container: bool = False) 
         rows.append({"client": c, "title": TITLES[c], "program": program(c), "file": str(f),
                      "file_exists": f.exists(), "registered": e is not None,
                      "url": (e or {}).get("url"), "state": state, "error": err,
+                     "transport": None if e is None else "stdio" if "command" in e else "http",
                      "last_seen": hit.get("last") if hit else None,
                      "calls": hit.get("calls", 0) if hit else 0,
                      "reported_as": hit.get("client") if hit else None})  # fmt: skip

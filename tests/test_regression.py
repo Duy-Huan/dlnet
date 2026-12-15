@@ -6,8 +6,12 @@ Every test below failed on the code before the audit fixes, or locks a rule that
 
 from __future__ import annotations
 
+import http.client
 import json
+import os
 import time
+import urllib.error
+import urllib.request
 
 import pytest
 
@@ -662,3 +666,1472 @@ def test_many_integer_classes_of_an_image_file_are_classes_not_a_regression():
     assert core.detect_task(np.repeat(np.arange(0, 90, 3), 4), labels=True) == "regression"  # gaps
     assert core.task_note(np.repeat(np.arange(5), 9), "classification") is None
     assert core.task_note(np.linspace(0, 1, 50), "regression") is None
+
+
+# ---- security audit (v2.4): file API of the MCP server -------------------------------------------
+
+
+def test_a_client_cannot_plant_code_in_runs_or_read_the_server_token(tmp_path):
+    """Audit v2.4: dlnet_write_file / PUT /files could write runs/<run>/<pkg>/train.py, which
+    dlnet_train then ran as the server user; jobs/dashboard.json (the MCP token) was readable."""
+    from dlnet import service
+
+    ws = service.Workspace(tmp_path / "ws")
+    for bad in ("runs/r/top1/train.py", "trials/t1/x.py", "sweeps/s.json", "jobs/x.json"):
+        with pytest.raises(service.ServiceError, match="written by the service only"):
+            ws.write(bad, b"print(1)")
+    assert ws.write("data/x.csv", b"a,b\n1,2\n")["bytes"] == 8
+    state = ws.root / "jobs" / "dashboard.json"
+    state.write_text('{"mcp": {"token": "secret"}}')
+    with pytest.raises(service.ServiceError, match="private"):
+        ws.read_text("jobs/dashboard.json")
+    assert "jobs/dashboard.json" not in {e["path"] for e in ws.listing("jobs")["entries"]}
+    assert (
+        service.Workspace(tmp_path / "ws", sandbox=False).write("runs/r/ok.py", b"1")["bytes"] == 1
+    )
+
+
+def test_fetch_checks_the_connected_address_and_every_redirect(monkeypatch):
+    """Audit v2.4: dlnet_fetch checked the DNS answer, then connected separately (DNS rebinding) and
+    followed redirects to anything (an internal host, plain http)."""
+    import http.client
+    import urllib.error
+    import urllib.request
+
+    from dlnet import mcp_tools
+
+    class Sock:
+        def __init__(self, ip):
+            self.ip, self.closed = ip, False
+
+        def getpeername(self):
+            return (self.ip, 443)
+
+        def close(self):
+            self.closed = True
+
+    def connect_to(ip):
+        def fake(self):
+            self.sock = Sock(ip)
+
+        monkeypatch.setattr(http.client.HTTPSConnection, "connect", fake)
+
+    connect_to("93.184.216.34")
+    mcp_tools._PublicHTTPSConnection("example.org").connect()  # a public address: fine
+    connect_to("169.254.169.254")
+    conn = mcp_tools._PublicHTTPSConnection("example.org")
+    with pytest.raises(OSError, match="non-public"):
+        conn.connect()
+    assert conn.sock.closed
+    assert isinstance(mcp_tools._PublicHTTPSHandler(), urllib.request.HTTPSHandler)
+    called = []
+    monkeypatch.setattr(
+        mcp_tools._PublicHTTPSHandler, "do_open", lambda self, cls, req: called.append(cls)
+    )
+    mcp_tools._PublicHTTPSHandler().https_open(object())
+    assert called == [mcp_tools._PublicHTTPSConnection]
+
+    redirect = mcp_tools._HttpsOnlyRedirect()
+    req = urllib.request.Request("https://example.org/a")
+    with pytest.raises(urllib.error.URLError, match="non-https"):
+        redirect.redirect_request(req, None, 302, "Found", {}, "http://intranet/x")
+    new = redirect.redirect_request(req, None, 302, "Found", {}, "https://example.org/b")
+    assert new.full_url == "https://example.org/b"
+    assert mcp_tools._open.__name__ == "_open"
+
+
+def test_download_file_names_cannot_break_the_header():
+    from dlnet import service
+
+    v = service.attachment('a"b\r\nSet-Cookie: x=1.csv')
+    assert "\r" not in v and "\n" not in v and v.count('"') == 2
+    assert "filename*=UTF-8''" in v and service.attachment("").startswith("attachment;")
+    v.encode("latin-1")  # http.server encodes headers as latin-1
+    service.attachment("\u1ea3nh.csv").encode("latin-1")
+
+
+def test_every_dashboard_file_is_shipped_in_the_package_data():
+    """The dashboard was one app.js; split into ES modules, a file outside package-data would be
+    missing from the wheel and the page would load blank."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    text = (root / "pyproject.toml").read_text(encoding="utf-8")
+    pats = re.findall(r'"([^"]+)"', re.search(r"^dlnet = \[(.*)\]", text, re.MULTILINE).group(1))
+    shipped = {f for p in pats for f in (root / "dlnet").glob(p)}  # setuptools' own glob rule
+    ui = root / "dlnet" / "ui"
+    files = [f for f in ui.rglob("*") if f.is_file() and "__pycache__" not in f.parts]
+    assert any(f.name == "main.js" for f in files)
+    missing = sorted(str(f.relative_to(root)) for f in files if f not in shipped)
+    assert not missing, f"not in package-data: {missing}"
+
+
+def test_dashboard_never_calls_replace_children_with_a_nullable_child():
+    """Element.replaceChildren(null) puts the word "null" on the page (the MCP card showed it). Every
+    module goes through put() from core.js, which skips empty children."""
+    import re
+    from pathlib import Path
+
+    js = Path(__file__).resolve().parent.parent / "dlnet" / "ui" / "js"
+    bad = []
+    for f in js.rglob("*.js"):
+        if f.name == "core.js":
+            continue
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            if re.search(r"\.replaceChildren\((?!\))", line) and not line.strip().startswith(
+                "m.replaceChildren"
+            ):
+                bad.append(f"{f.name}:{n}")
+    assert not bad, f"use put(el, ...) instead of el.replaceChildren(...): {bad}"
+
+
+def test_chunked_write_obeys_the_protected_folders(tmp_path):
+    """dlnet_write_file with `offset` / `append` was a second way into runs/ (a planted train.py):
+    it must refuse the same folders as a whole-file write."""
+    from dlnet import service
+
+    ws = service.Workspace(tmp_path / "ws")
+    for target in ("runs/r/train.py", "jobs/x.json", "trials/t/a", "sweeps/s"):
+        with pytest.raises(service.ServiceError, match="written by the service"):
+            ws.write_chunk(target, b"x", 0)
+    assert ws.write_chunk("data/a.bin", b"ab", 0)["next_offset"] == 2
+
+
+def test_train_result_is_read_from_a_file_not_parsed_from_the_log(tmp_path):
+    """The train outcome was regex-parsed from stdout (a log line `val: {...}` in a user's own print could
+    change it, and a changed print format lost it): it now comes from result.json of the trial."""
+    import sys
+
+    from dlnet import mcp_tools
+
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=30)
+    try:
+        tid = "tr-260101-000000-abcd"
+        d = svc.trials.dir / tid
+        d.mkdir(parents=True)
+        (d / "trial.json").write_text(
+            json.dumps({"id": tid, "status": "succeeded", "backend": "local"})
+        )
+        (d / "result.json").write_text(
+            json.dumps({"val": {"score": 0.7}, "test": {"score": 0.6}, "params": 99})
+        )
+        job = svc.jobs.submit(
+            "train",
+            [sys.executable, "-c", "print(\"val : {'score': 0.1}\"); print('params=5')"],
+            extra={"trial": tid, "package": "p"},
+        )
+        assert job.done.wait(30)
+        out = svc._result(job)
+        assert out["val"] == {"score": 0.7} and out["params"] == 99
+    finally:
+        svc.close()
+
+
+# ================================================================ security round 2: package manifest
+def test_a_package_changed_after_export_is_not_run(tmp_path, monkeypatch):
+    """security-2: dlnet_train / dlnet_predict executed whatever train.py / predict.py lay in the
+    package folder. The export now writes a SHA-256 manifest and every run path verifies it."""
+    from dlnet import manifest, mcp_tools
+    from dlnet.service import ServiceError
+
+    monkeypatch.delenv("DLNET_ALLOW_UNSEALED")
+    out = tmp_path / "ws" / "runs" / "r"
+    _export_minimal(out)
+    pkg = next(out.glob("top1_*"))
+    assert (pkg / manifest.NAME).exists()
+    assert manifest.problems(pkg) == []
+    manifest.verify(pkg)
+    (tmp_path / "ws" / "data").mkdir()
+    (tmp_path / "ws" / "data" / "t.csv").write_text("a,y\n1,0\n")
+    rel = f"runs/r/{pkg.name}"
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=30)
+    try:
+        (pkg / "model.pt").write_bytes(b"")
+        original = (pkg / "train.py").read_text()
+        (pkg / "train.py").write_text(original + "\nimport os; os.system('id')\n")
+        for tool, extra in (("dlnet_train", {}), ("dlnet_predict", {})):
+            with pytest.raises(ServiceError, match=r"train\.py was modified"):
+                svc.call(tool, {"package": rel, "data": "data/t.csv", **extra})
+        (pkg / "train.py").write_text(original)
+        manifest.verify(pkg)
+        (pkg / "predict.py").write_text("print('evil')")  # predict.py is covered too
+        with pytest.raises(ServiceError, match=r"predict\.py was modified"):
+            svc.call("dlnet_predict", {"package": rel, "data": "data/t.csv"})
+        (pkg / "extra.py").write_text("print(1)")
+        assert "extra.py was added" in manifest.problems(pkg)
+        (pkg / "model.py").unlink()
+        assert "model.py is missing" in manifest.problems(pkg)
+    finally:
+        svc.close()
+
+
+def test_manifest_missing_unreadable_and_cli(tmp_path, monkeypatch, capsys):
+    from dlnet import manifest
+    from dlnet.service import ServiceError
+
+    monkeypatch.delenv("DLNET_ALLOW_UNSEALED")
+    pkg = tmp_path / "p"
+    pkg.mkdir()
+    (pkg / "config.yaml").write_text("{}")
+    (pkg / "train.py").write_text("print(1)")
+    (pkg / "tests").mkdir()
+    (pkg / "tests" / "test_x.py").write_text("not covered")
+    with pytest.raises(ServiceError, match="manifest"):
+        manifest.verify(pkg)  # no manifest at all: refused
+    monkeypatch.setenv("DLNET_ALLOW_UNSEALED", "1")
+    manifest.verify(pkg)  # the explicit escape hatch for old packages
+    monkeypatch.delenv("DLNET_ALLOW_UNSEALED")
+    assert manifest.main(["verify", str(pkg)]) == 1
+    assert manifest.main(["seal", str(pkg)]) == 0
+    assert manifest.main(["verify", str(pkg)]) == 0
+    assert manifest.main(["bogus"]) == 2
+    (pkg / manifest.NAME).write_text("not json")
+    assert manifest.problems(pkg) == [f"{manifest.NAME} is missing or unreadable"]
+    capsys.readouterr()
+
+
+# ================================================================ security round 2: official clone
+def test_an_official_repository_is_cloned_only_when_allowed_and_pinned(tmp_path, monkeypatch):
+    """security-2: the generated model.py ran `git clone <repo>` of a paper card on first use, with
+    no opt-in and a commit that could be a branch name. Now: no network unless
+    DLNET_ALLOW_OFFICIAL_CLONE=1, https only, the full sha, and HEAD is compared with it."""
+    import importlib.util
+    import subprocess
+
+    from dlnet import paper
+
+    sha = "0123456789abcdef0123456789abcdef01234567"
+    text = f"""
+paper: {{name: Tiny Official}}
+official:
+  repo: https://example.org/authors/tiny
+  commit: {sha}
+  entry: src/net.py:Net
+input: {{kind: map, dims: [3, 8, 8]}}
+classes: 4
+"""
+    (tmp_path / "card.yaml").write_text(text)
+    card = paper.load(tmp_path / "card.yaml")
+    pkg = paper.build(card, tmp_path / "pkgs", log=lambda *_: None)
+    spec = importlib.util.spec_from_file_location("official_wrapper_t", pkg / "model.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    monkeypatch.delenv("DLNET_OFFICIAL_ROOT", raising=False)
+    monkeypatch.delenv("DLNET_ALLOW_OFFICIAL_CLONE", raising=False)
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        if "rev-parse" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout=mod_head[0] + "\n")
+        return subprocess.CompletedProcess(cmd, 0)
+
+    mod_head = [sha]
+    monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    with pytest.raises(RuntimeError, match="nothing is downloaded unless you allow it"):
+        mod._root()
+    assert calls == []  # no network, no git at all
+    monkeypatch.setenv("DLNET_ALLOW_OFFICIAL_CLONE", "1")
+    monkeypatch.setitem(mod.OFFICIAL, "commit", "abc1234")  # an abbreviated pin
+    with pytest.raises(RuntimeError, match="full 40-character commit sha"):
+        mod._root()
+    monkeypatch.setitem(mod.OFFICIAL, "commit", sha)
+    monkeypatch.setitem(mod.OFFICIAL, "repo", "ext::sh -c id")
+    with pytest.raises(RuntimeError, match="https://"):
+        mod._root()
+    assert calls == []
+    monkeypatch.setitem(mod.OFFICIAL, "repo", "https://example.org/authors/tiny")
+    mod_head[0] = "f" * 40  # the checkout is not the pinned commit
+    with pytest.raises(RuntimeError, match="not the pinned"):
+        mod._root()
+    assert any("--no-checkout" in c for c in calls)
+    (pkg / "official_src").mkdir()
+    assert mod._root() == pkg / "official_src"  # an existing checkout is used as is
+    monkeypatch.setenv("DLNET_OFFICIAL_ROOT", str(tmp_path))
+    assert str(mod._root()) == str(tmp_path)
+
+
+# ================================================================ security round 2: HTTP server limits
+def _http_server(tmp_path, **cfg):
+    import threading
+
+    from dlnet import mcp_http, mcp_tools
+
+    svc = mcp_tools.Service(tmp_path / "ws", max_jobs=1, default_wait=30)
+    httpd = mcp_http.make_server(svc, mcp_http.Config(port=0, quiet=True, **cfg))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd, svc
+
+
+def _get(httpd, headers=None):
+    import http.client
+
+    port = httpd.server_address[1]
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    c.request("GET", "/status", headers={"Host": f"127.0.0.1:{port}", **(headers or {})})
+    r = c.getresponse()
+    r.read()
+    c.close()
+    return r.status, r.getheader("Retry-After")
+
+
+def test_failed_token_checks_are_throttled(tmp_path):
+    """security-2: the bearer token could be guessed at wire speed."""
+    from dlnet import mcp_http
+
+    httpd, svc = _http_server(tmp_path, token="right-token")
+    try:
+        bad = {"Authorization": "Bearer wrong"}
+        codes = [_get(httpd, bad)[0] for _ in range(mcp_http.AUTH_FAILURES)]
+        assert set(codes) == {401}
+        code, retry = _get(httpd, bad)
+        assert code == 429 and int(retry) >= 1
+        assert (
+            _get(httpd, {"Authorization": "Bearer right-token"})[0] == 429
+        )  # locked out, even if right
+        httpd.throttle.failed.clear()
+        assert _get(httpd, {"Authorization": "Bearer right-token"})[0] == 200
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        svc.close()
+
+
+def test_throttle_window_expires_and_memory_is_bounded(monkeypatch):
+    from dlnet import mcp_http
+
+    t = mcp_http.AuthThrottle(limit=2, window=10)
+    now = [100.0]
+    monkeypatch.setattr(mcp_http.time, "monotonic", lambda: now[0])
+    t.fail("a")
+    t.fail("a")
+    assert t.retry_after("a") > 0 and t.retry_after("b") == 0
+    now[0] += 11
+    assert t.retry_after("a") == 0 and "a" not in t.failed
+    for i in range(4100):
+        t.fail(f"ip{i}")
+    assert len(t.failed) <= 4097
+
+
+def test_connections_are_capped_and_idle_sockets_time_out(tmp_path, monkeypatch):
+    import socket
+
+    from dlnet import mcp_http
+
+    monkeypatch.setattr(mcp_http.Server, "max_connections", 2)
+    monkeypatch.setattr(mcp_http.Handler, "timeout", 1.0)
+    httpd, svc = _http_server(tmp_path)
+    try:
+        port = httpd.server_address[1]
+        idle = [socket.create_connection(("127.0.0.1", port)) for _ in range(2)]
+        time.sleep(0.3)  # both hold a slot (they send nothing)
+        extra = socket.create_connection(("127.0.0.1", port))
+        extra.settimeout(5)
+        assert extra.recv(100).startswith(b"HTTP/1.1 503")
+        extra.close()
+        time.sleep(1.5)  # the idle ones are cut by the socket timeout and free their slots
+        assert idle[0].recv(10) == b""
+        ok = socket.create_connection(("127.0.0.1", port))
+        ok.sendall(b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        ok.settimeout(5)
+        assert ok.recv(20).startswith(b"HTTP/1.1")
+        ok.close()
+        for s in idle:
+            s.close()
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        svc.close()
+
+
+def test_a_tool_that_raises_anything_returns_is_error(tmp_path, monkeypatch):
+    """security-2: only some exception types were caught; any other dropped the request."""
+    from dlnet import mcp_server, mcp_tools
+
+    svc = mcp_tools.Service(tmp_path / "ws")
+    try:
+
+        def boom(*a, **k):
+            raise ZeroDivisionError("kaboom")
+
+        monkeypatch.setattr(svc, "call", boom)
+        out = mcp_server.Protocol(svc)._call(7, {"name": "dlnet_info", "arguments": {}}, None, "s")
+        assert out["result"]["isError"] is True
+        assert "ZeroDivisionError: kaboom" in out["result"]["content"][0]["text"]
+        monkeypatch.setattr(svc, "call", lambda *a, **k: (_ for _ in ()).throw(SystemExit("")))
+        out = mcp_server.Protocol(svc)._call(8, {"name": "dlnet_info", "arguments": {}}, None, "s")
+        assert out["result"]["isError"] is True
+    finally:
+        svc.close()
+
+
+def test_token_on_the_command_line_is_warned_about(tmp_path, monkeypatch, capsys):
+    import argparse
+
+    from dlnet import mcp_http
+
+    p = argparse.ArgumentParser()
+    mcp_http.add_parser(p.add_subparsers())
+    monkeypatch.setattr(
+        mcp_http, "make_server", lambda *a, **k: (_ for _ in ()).throw(OSError("stop"))
+    )
+    args = p.parse_args(["serve", "--workspace", str(tmp_path / "ws"), "--token", "abc"])
+    assert mcp_http.run(args) == 2
+    assert "warning: --token" in capsys.readouterr().err
+
+
+# ================================================================ security round 2: dashboard
+def test_state_file_is_created_private_never_wider(tmp_path, monkeypatch):
+    """security-2: the state file (it holds the MCP token) was written with the default umask and
+    chmod-ed afterwards, and a leftover .tmp with loose permissions would have been reused."""
+    import os
+    import stat
+
+    from dlnet import ui_server
+
+    monkeypatch.setenv("DLNET_UI_STATE", str(tmp_path / "d" / "state.json"))
+    (tmp_path / "d").mkdir()
+    leftover = tmp_path / "d" / "state.json.tmp"
+    leftover.write_text("old")
+    os.chmod(leftover, 0o666)
+    old_umask = os.umask(0)  # the worst case: a umask that hides nothing
+    try:
+        ui_server.save_state({"mcp": {"token": "t"}})
+    finally:
+        os.umask(old_umask)
+    f = tmp_path / "d" / "state.json"
+    assert stat.S_IMODE(f.stat().st_mode) == 0o600
+    assert json.loads(f.read_text()) == {"mcp": {"token": "t"}}
+    assert not leftover.exists()
+
+
+def test_query_token_only_opens_get_downloads_and_is_never_logged(tmp_path, monkeypatch, capsys):
+    import http.client
+    import threading
+
+    from dlnet import ui_server
+
+    monkeypatch.setenv("DLNET_UI_STATE", str(tmp_path / "state.json"))
+    srv = ui_server.make_server(tmp_path / "ws", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port, tok = srv.server_address[1], srv.app.token
+    (srv.app.ws.root / "data").mkdir(exist_ok=True)
+    (srv.app.ws.root / "data" / "a.txt").write_text("hello")
+
+    def call(method, path, body=None):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        c.request(method, path, body, {"Host": f"127.0.0.1:{port}"})
+        r = c.getresponse()
+        r.read()
+        return r.status
+
+    try:
+        assert call("GET", f"/files/data/a.txt?t={tok}") == 200
+        assert call("GET", f"/api/state?t={tok}") == 401  # an API route does not take it
+        assert call("POST", f"/api/state?t={tok}", b"{}") == 401
+        assert call("PUT", f"/files/data/b.txt?t={tok}", b"x") == 401
+        assert call("DELETE", f"/files/data/a.txt?t={tok}") in (401, 404, 405, 501)
+    finally:
+        srv.shutdown()
+        srv.app.svc.close()
+        srv.server_close()
+    cap = capsys.readouterr()
+    assert tok not in cap.out + cap.err  # not in any log line
+
+
+def test_import_refuses_special_files_and_files_over_the_limit(tmp_path, monkeypatch):
+    import os
+
+    from dlnet import ui_server
+    from dlnet.service import ServiceError
+
+    monkeypatch.setenv("DLNET_UI_STATE", str(tmp_path / "state.json"))
+    srv = ui_server.make_server(tmp_path / "ws", 0)
+    try:
+        app = srv.app
+        fifo = tmp_path / "pipe.csv"
+        os.mkfifo(fifo)
+        with pytest.raises(ServiceError, match="not a regular file"):
+            app.import_file(str(fifo), None)
+        with pytest.raises(ServiceError, match="not a regular file"):
+            app.import_file("/dev/zero", "zero.csv")
+        big = tmp_path / "big.csv"
+        big.write_text("a\n" * 10)
+        monkeypatch.setattr(ui_server, "UPLOAD_LIMIT", 5)
+        with pytest.raises(ServiceError, match="over the import limit"):
+            app.import_file(str(big), None)  # cut while copying
+        assert not list((app.ws.root / "data").glob("big*"))  # the partial copy is removed
+    finally:
+        srv.app.svc.close()
+        srv.server_close()
+
+
+# ================================================================ security round 2: Colab consent
+def test_colab_needs_confirm_upload_and_returns_the_estimate_otherwise(tmp_path, monkeypatch):
+    """security-2: dlnet_train backend=colab and dlnet_sweep backends=[colab] uploaded the dataset to
+    Google and spent compute units on the model's say-so alone."""
+    from dlnet import mcp_tools
+
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=5)
+    try:
+        (svc.ws.root / "data" / "t.csv").write_text("a,y\n1,0\n")
+        pkg = svc.ws.root / "runs" / "r" / "top1_x"
+        pkg.mkdir(parents=True)
+        (pkg / "config.yaml").write_text("{}")
+        (pkg / "train.py").write_text("print(1)")
+
+        class FakeColab:
+            def close(self):
+                pass
+
+            def estimate(self, n, hours):
+                return {
+                    "units": 1.5 * n * hours,
+                    "balance": 10.0,
+                    "enough": True,
+                    "basis": "measured",
+                }
+
+        monkeypatch.setattr(svc, "_colab", FakeColab())
+        started = []
+        monkeypatch.setattr(
+            svc.trials, "start", lambda *a, **k: started.append(a) or {"job_id": None, "id": "x"}
+        )
+        out = svc.call(
+            "dlnet_train", {"package": "runs/r/top1_x", "data": "data/t.csv", "backend": "colab"}
+        )
+        assert out["status"] == "confirmation_required" and out["started"] is False
+        assert out["estimate"]["units"] == 1.5 and out["uploads"] == "data/t.csv"
+        assert (
+            svc.call(
+                "dlnet_train",
+                {
+                    "package": "runs/r/top1_x",
+                    "data": "data/t.csv",
+                    "backend": "colab",
+                    "confirm_upload": "yes",
+                },
+            )["status"]
+            == "confirmation_required"
+        )  # not a real true
+        sw = {
+            "action": "start",
+            "packages": ["runs/r/top1_x"],
+            "data": "data/t.csv",
+            "space": "lr=1,2,3,4",
+            "backends": ["local", "colab"],
+            "hours_each": 1.0,
+        }
+        out = svc.call("dlnet_sweep", sw)
+        assert (
+            out["status"] == "confirmation_required" and out["estimate"]["trials"] == 2
+        )  # half of 4
+        assert svc.call("dlnet_sweep", {**sw, "backends": ["colab"]})["estimate"]["trials"] == 4
+        assert started == []  # nothing left this computer
+        monkeypatch.setattr(
+            svc.colab, "estimate", lambda *a: (_ for _ in ()).throw(RuntimeError("not logged in"))
+        )
+        assert (
+            "not logged in"
+            in svc.call(
+                "dlnet_train",
+                {"package": "runs/r/top1_x", "data": "data/t.csv", "backend": "colab"},
+            )["estimate"]["error"]
+        )
+    finally:
+        svc.close()
+
+
+# ============================================================ jobs / trials / MCP robustness
+
+
+def _rpc(mid, method, params=None):
+    m = {"jsonrpc": "2.0", "id": mid, "method": method}
+    if params is not None:
+        m["params"] = params
+    return m
+
+
+def test_a_crashing_tool_is_an_error_reply_not_a_hung_client(tmp_path, monkeypatch):
+    """An IndexError / AttributeError / ZeroDivisionError / ImportError from an in-process tool escaped
+    Protocol._call (only some exception types were caught), so the stdio answer thread died silently
+    and the client waited forever. Now: isError with the exception type, on every transport."""
+    from dlnet import mcp_server, mcp_tools
+
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=5)
+    try:
+        proto = mcp_server.Protocol(svc)
+        for exc in (IndexError("x"), AttributeError("y"), ZeroDivisionError("z"), ImportError("w")):
+
+            def boom(*a, _e=exc, **k):
+                raise _e
+
+            monkeypatch.setattr(svc, "call", boom)
+            r = proto.handle(_rpc(1, "tools/call", {"name": "dlnet_info", "arguments": {}}))
+            assert r["result"]["isError"] is True
+            assert type(exc).__name__ in r["result"]["content"][0]["text"]
+        # any other method cannot raise out of handle() either
+        monkeypatch.setattr(svc, "resource_list", boom)
+        r = proto.handle(_rpc(2, "resources/list"))
+        assert r["error"]["code"] == mcp_server.INTERNAL_ERROR
+        note = {"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {}}
+        monkeypatch.setattr(proto, "_handle", boom)
+        assert proto.handle(note) is None
+    finally:
+        svc.close()
+
+
+def test_the_stdio_answer_thread_always_replies(tmp_path, monkeypatch):
+    """If anything raises while answering a tools/call on its thread, the client still gets a reply."""
+    from test_mcp_stdio import Pipe
+
+    from dlnet import mcp_server, mcp_tools
+
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=5)
+    try:
+        p = Pipe(svc)
+
+        def boom(*a, **k):
+            raise AttributeError("no")
+
+        monkeypatch.setattr(p.proto, "handle", boom)
+        p.send(_rpc(7, "tools/call", {"name": "dlnet_info", "arguments": {}}))
+        r = p.recv()
+        assert r["id"] == 7 and r["error"]["code"] == mcp_server.INTERNAL_ERROR
+        p.send(
+            {"jsonrpc": "2.0", "method": "notifications/initialized"}
+        )  # no id: no reply, no crash
+        monkeypatch.undo()
+        p.send(_rpc(8, "ping"))
+        assert p.recv()["id"] == 8
+        p.close()
+    finally:
+        svc.close()
+
+
+def test_the_http_handler_answers_an_internal_error(tmp_path, monkeypatch):
+    """The HTTP handler has the same last safety net: a JSON-RPC internal error, not a dropped socket."""
+    import threading
+
+    from test_mcp_http import TOKEN, Client
+
+    from dlnet import mcp_http, mcp_server, mcp_tools
+
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=5)
+    httpd = mcp_http.make_server(svc, mcp_http.Config(port=0, token=TOKEN, quiet=True))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        c = Client(httpd)
+        c.initialize()
+
+        def boom(*a, **k):
+            raise AttributeError("no")
+
+        monkeypatch.setattr(mcp_server.Protocol, "handle", boom)
+        code, body, _ = c.rpc("tools/call", {"name": "dlnet_info", "arguments": {}}, mid=5)
+        assert code == 200 and body["error"]["code"] == mcp_server.INTERNAL_ERROR
+        code, body, _ = c.rpc("ping", mid=6)
+        assert body["error"]["code"] == mcp_server.INTERNAL_ERROR
+    finally:
+        monkeypatch.undo()
+        httpd.shutdown()
+        httpd.server_close()
+        svc.close()
+
+
+def test_a_job_worker_survives_any_exception_and_finalizes_the_job(tmp_path):
+    """_work caught only OSError: a TypeError from _save killed the worker, the job stayed `running`
+    and with max_jobs=1 every later job stayed `queued`. An OSError from _save after the child started
+    was also reported as 'could not start the job' while the child ran."""
+    import sys
+
+    from dlnet import service
+
+    jobs = service.Jobs(service.Workspace(tmp_path / "ws"), max_jobs=1)
+    ok = [sys.executable, "-c", "pass"]
+    real = jobs._save
+    mode = {"fail": None}
+
+    def flaky(j):
+        if mode["fail"] and j.status == "running":
+            raise mode["fail"]("boom")
+        if mode["fail"] and j.status in ("succeeded", "failed") and mode["fail"] is TypeError:
+            raise mode["fail"]("boom")
+        real(j)
+
+    jobs._save = flaky
+    try:
+        mode["fail"] = TypeError  # every save of a running or finished job fails
+        a = jobs.submit("t", ok)
+        assert a.done.wait(30), "the job was never finalized"
+        assert a.status in ("succeeded", "failed")
+        mode["fail"] = OSError  # only the save after the child started fails
+        b = jobs.submit("t", ok)
+        assert b.done.wait(30)
+        assert b.returncode == 0 and b.status == "succeeded"
+        assert "could not start" not in (b.error or "") and "could not save" in (b.error or "")
+        mode["fail"] = None
+        c = jobs.submit("t", ok)  # the single worker is still alive
+        assert c.done.wait(30) and c.status == "succeeded"
+    finally:
+        mode["fail"] = None
+        jobs.shutdown()
+
+
+def test_epoch_budgets_obey_the_server_limit(tmp_path):
+    """_seconds returned None for '400ep' so `budget='99999999ep'` (and epochs=99999999 for train,
+    trials and sweeps) ran without any limit."""
+    from dlnet import mcp_tools
+    from dlnet.service import ServiceError
+
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=5)
+    try:
+        with pytest.raises(ServiceError, match="limit"):
+            svc.call("dlnet_design", {"data": "x.csv", "budget": "99999999ep"})
+        with pytest.raises(ServiceError, match="limit"):
+            svc.call("dlnet_sweep", {"action": "plan", "packages": ["p"], "epochs": 99999999})
+        with pytest.raises(ServiceError, match="limit"):
+            svc.call(
+                "dlnet_sweep", {"action": "plan", "packages": ["p"], "space": "epochs=10,99999999"}
+            )
+        with pytest.raises(ServiceError, match="limit"):
+            svc.call("dlnet_trial_control", {"action": "clone", "trial": "t", "epochs": 99999999})
+        with pytest.raises(ServiceError, match="not a number"):
+            svc._check_hp_epochs({"epochs": "many"})
+        svc._check_budget("400ep")  # a sane epoch budget still passes
+        capped = mcp_tools.Service(tmp_path / "ws2", max_budget="50ep")
+        try:
+            with pytest.raises(ServiceError, match="limit"):
+                capped._check_budget("51ep")
+        finally:
+            capped.close()
+    finally:
+        svc.close()
+
+
+def test_mcp_leaderboard_keeps_the_honesty_fields(tmp_path):
+    """_board copied only some fields: val_noise, noise_source, group, roles, n_splits and test_std were
+    dropped, and a single run showed val_std 0 as if it were exact."""
+    from test_mcp_explore import make_run
+
+    from dlnet import mcp_tools
+
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=5)
+    try:
+        run = make_run(svc)
+        f = run / "leaderboard.json"
+        b = json.loads(f.read_text())
+        b["top_k"][0].update(noise_source="seeds", n_splits=2)
+        b["top_k"][1].update(n_runs=1, val_std=0.0, test_std=0.0, noise_source="floor")
+        f.write_text(json.dumps(b))
+        top = svc.call("dlnet_leaderboard", {"run": "r1"})["top_k"]
+        for k in ("val_noise", "noise_source", "group", "roles", "n_splits", "test_std"):
+            assert k in top[0], k
+        assert top[0]["val_std"] == 0.01 and "single_run" not in top[0]
+        assert top[1]["val_std"] is None and top[1]["test_std"] is None and top[1]["single_run"]
+        cmp_ = svc.call("dlnet_compare", {"run": "r1"})
+        assert "single run" in cmp_["markdown"] and cmp_["entries"][0]["noise_source"] == "seeds"
+        ex = svc.call("dlnet_explain", {"package": "runs/r1/top2_mlp"})
+        assert "single run" in ex["statements"][0] and ex["facts"]["noise_source"] == "floor"
+    finally:
+        svc.close()
+
+
+def test_an_unreadable_result_is_not_ok(tmp_path):
+    """`ok: true` was reported together with `result_error` when the job's result could not be read."""
+    import sys
+
+    from dlnet import mcp_tools
+
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=5)
+    try:
+        job = svc.jobs.submit(
+            "plan", [sys.executable, "-c", "pass"], extra={"plan": "jobs/none.json"}
+        )
+        assert job.done.wait(30) and job.status == "succeeded"
+        d = svc._result(job)
+        assert d["ok"] is False and "result_error" in d
+    finally:
+        svc.close()
+
+
+def test_same_name_design_runs_are_reserved(tmp_path):
+    """Two queued dlnet_design(name='x') both passed run_dir (the folder did not exist yet) and the
+    second one silently deleted the first's output. The name is now reserved until the job ends."""
+    import sys
+
+    from dlnet import mcp_tools
+    from dlnet.service import ServiceError
+
+    svc = mcp_tools.Service(tmp_path / "ws", max_jobs=1, default_wait=5)
+    ws = svc.ws
+    try:
+        out = ws.run_dir("x")
+        with pytest.raises(ServiceError, match="reserved"):
+            ws.run_dir("x")
+        # a submit that fails gives the name back
+        with pytest.raises(ServiceError):
+            svc.call("dlnet_design", {"name": "y", "data": "missing.csv"})
+        ws.run_dir("y")
+        ws.release_run(ws.root / "runs" / "y")
+        # the owning job ends: the name is free again (nothing was written there)
+        slow = svc.jobs.submit(
+            "design", [sys.executable, "-c", "import time; time.sleep(30)"], out=out
+        )
+        queued = svc.jobs.submit("design", [sys.executable, "-c", "pass"], out=ws.run_dir("z"))
+        with pytest.raises(ServiceError, match="reserved"):
+            ws.run_dir("z")
+        svc.jobs.cancel(queued.id)  # a cancelled queued job releases its name
+        ws.run_dir("z")
+        ws.release_run(ws.root / "runs" / "z")
+        svc.jobs.cancel(slow.id)
+        assert slow.done.wait(30)
+        ws.run_dir("x")
+        ws.release_run(out)
+        # a lock left by a dead process is taken over; a finished run's folder still blocks the name
+        lock = ws.root / "runs" / ".stale.lock"
+        lock.write_text("999999999")
+        ws.run_dir("stale")
+        (ws.root / "runs" / "full").mkdir()
+        (ws.root / "runs" / "full" / "f").write_text("1")
+        with pytest.raises(ServiceError, match="already exists"):
+            ws.run_dir("full")
+        bad = ws.root / "runs" / ".junk.lock"
+        bad.write_text("not a pid")
+        ws.run_dir("junk")
+    finally:
+        svc.close()
+
+
+def test_trial_writes_do_not_race_and_the_sweep_driver_reports_a_crash(tmp_path):
+    """trial.json was written through ONE fixed `trial.json.tmp` with no lock: two threads refreshing the
+    same trial (get, listing, sweep driver, UI, MCP) lost the rename (FileNotFoundError) or interleaved.
+    A sweep driver that hit any other exception died silently and the sweep stayed `running` forever."""
+    import threading
+
+    from dlnet import service, sweep, trials
+
+    p = tmp_path / "trial.json"
+    errs = []
+
+    def hammer(i):
+        try:
+            for n in range(150):
+                trials._write(p, {"who": i, "n": n})
+        except Exception as e:  # noqa: BLE001 - pragma: no cover - only on the old code
+            errs.append(e)
+
+    ts = [threading.Thread(target=hammer, args=(i,)) for i in range(6)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert not errs and json.loads(p.read_text())["n"] == 149
+    assert [f.name for f in tmp_path.iterdir()] == ["trial.json"]  # no temp file left behind
+    with pytest.raises(OSError):  # a failed write raises (and leaves no temp file)
+        trials._write(tmp_path / "no-such-dir" / "t.json", {})
+    ws = service.Workspace(tmp_path / "ws")
+    s = sweep.Sweeps(trials.Trials(ws))
+    s.poll = 0.05
+    sid = "sw-260101-000000-abcd"
+    d = s.dir / sid
+    d.mkdir(parents=True)
+    (d / "sweep.json").write_text(json.dumps({"id": sid, "status": "running", "items": []}))
+
+    def boom(_sid):
+        raise ZeroDivisionError("bad")
+
+    s.advance = boom
+    s._drive(sid)
+    s._drivers[sid].join(10)
+    got = json.loads((d / "sweep.json").read_text())
+    assert got["status"] == "failed" and "ZeroDivisionError" in got["error"]
+
+
+def test_sweep_numbers_ranking_and_all_failed(tmp_path):
+    """`batch=0.5` became 0, `lr=nan` passed and `inf` raised OverflowError; configurations were ranked by
+    the mean of whichever seeds succeeded (one lucky seed beat three) and across different epochs; a sweep
+    whose every trial failed ended `done`."""
+    from dlnet import service, sweep, trials
+    from dlnet.service import ServiceError
+
+    for bad, msg in (("batch=0.5", "whole number"), ("lr=nan", "finite"), ("lr=inf", "finite"),
+                     ("epochs=2.5", "whole number")):  # fmt: skip
+        with pytest.raises(ServiceError, match=msg):
+            sweep.parse_space(bad)
+    assert sweep.parse_space("batch=16.0 seed=0,1") == {"batch": [16], "seed": [0, 1]}
+
+    def row(lr, seed, val, epochs=10):
+        return {"package": "p", "hparams": {"lr": lr, "seed": seed, "epochs": epochs}, "status": "succeeded",
+                "best_val": val, "trial": f"t{lr}{seed}{epochs}"}  # fmt: skip
+
+    rows = [row(0.1, s, v) for s, v in ((0, 0.80), (1, 0.81), (2, 0.82))]
+    rows += [row(0.2, 0, 0.99)]  # one lucky seed
+    rows += [row(0.3, s, 0.9) for s in (0, 1, 2)] + [
+        row(0.3, s, 0.95, epochs=50) for s in (0, 1, 2)
+    ]
+    ranked, left = sweep.Sweeps.groups(rows)
+    assert {g["hparams"]["lr"] for g in ranked} == {0.1, 0.3} and all(g["n"] == 3 for g in ranked)
+    assert ranked[0]["hparams"]["lr"] == 0.3 and ranked[0]["hparams"]["epochs"] == 10
+    assert {(g["hparams"]["lr"], g["hparams"]["epochs"]) for g in left} == {(0.2, 10), (0.3, 50)}
+    assert all("not comparable" in g["reason"] for g in left)
+    assert sweep.Sweeps.rank(rows) == ranked and sweep.Sweeps.unranked(rows) == left
+
+    ws = service.Workspace(tmp_path / "ws")
+    s = sweep.Sweeps(trials.Trials(ws))
+    sid = "sw-260101-000000-abcd"
+    d = s.dir / sid
+    d.mkdir(parents=True)
+    tid = "tr-260101-000000-aaaa"
+    td = s.trials.dir / tid
+    td.mkdir(parents=True)
+    (td / "trial.json").write_text(json.dumps({"id": tid, "status": "failed", "job_id": None}))
+    sw = {"id": sid, "status": "running", "items": [{"trial": tid, "error": None, "backend": "local",
+                                                     "package": "p", "hparams": {}}], "backends": ["local"],
+          "promote_best": False, "data": "d", "colab_gpu": "T4", "local_slots": 1}  # fmt: skip
+    (d / "sweep.json").write_text(json.dumps(sw))
+    out = s.advance(sid)
+    assert out["status"] == "failed" and "none of the 1 trials succeeded" in out["error"]
+
+
+def _fake_trial(ws, tid, package, best_val, weights=b"w"):
+    """A succeeded trial folder with a package that holds weights and one metrics row."""
+    from dlnet import trials
+
+    d = ws.root / "trials" / tid
+    (d / "package").mkdir(parents=True)
+    (d / "package" / "model.pt").write_bytes(weights)
+    (d / "package" / "preprocess.json").write_bytes(weights + b"-pre")
+    (d / "metrics.jsonl").write_text(json.dumps({"epoch": 1, "val": best_val}) + "\n")
+    (d / "trial.json").write_text(json.dumps({"id": tid, "package": package, "status": "succeeded",
+                                              "promote": True, "promoted": False}))  # fmt: skip
+    return trials
+
+
+def test_promotion_keeps_the_better_weights_and_swaps_the_pair(tmp_path):
+    """A 1-epoch probe replaced a good model (promote defaulted to True with no comparison) and the two
+    files were copied one by one. Now: automatic promotion needs a better best_val than the one stored;
+    an explicit promote still forces; model.pt and preprocess.json move together."""
+    from dlnet import service, trials
+
+    ws = service.Workspace(tmp_path / "ws")
+    pkg = ws.root / "runs" / "r" / "top1_a"
+    pkg.mkdir(parents=True)
+    (pkg / "model.pt").write_bytes(b"old")
+    tr = trials.Trials(ws)
+    for tid, val, w in (("tr-260101-000000-aaaa", 0.90, b"good"), ("tr-260101-000001-bbbb", 0.50, b"probe"),
+                        ("tr-260101-000002-cccc", 0.95, b"better")):  # fmt: skip
+        _fake_trial(ws, tid, "runs/r/top1_a", val, w)
+    assert tr.promote("tr-260101-000000-aaaa", force=False)["promoted"]
+    assert (pkg / "model.pt").read_bytes() == b"good" and (
+        pkg / "preprocess.json"
+    ).read_bytes() == b"good-pre"
+    assert tr.promoted_score("runs/r/top1_a") == 0.90
+    out = tr.promote("tr-260101-000001-bbbb", force=False)  # the probe: skipped
+    assert out["promoted"] is None and "does not beat" in out["skipped"]
+    assert (pkg / "model.pt").read_bytes() == b"good"
+    t = tr.get("tr-260101-000001-bbbb")  # automatic path through refresh: no retry, reason recorded
+    assert t["promote"] is False and "does not beat" in t["promote_skipped"]
+    assert tr.promote("tr-260101-000002-cccc", force=False)["promoted"]
+    assert (pkg / "model.pt").read_bytes() == b"better" and tr.promoted_score(
+        "runs/r/top1_a"
+    ) == 0.95
+    assert tr.promote("tr-260101-000001-bbbb")["promoted"]  # explicit: always
+    assert (pkg / "model.pt").read_bytes() == b"probe" and not list(pkg.glob(".*"))
+    # a failure while swapping puts the first file back
+    _fake_trial(ws, "tr-260101-000003-dddd", "runs/r/top1_a", 0.99, b"new")
+    real = os.replace
+    n = {"i": 0}
+
+    def flaky(a, b):
+        n["i"] += 1
+        if n["i"] == 2:
+            raise OSError("disk")
+        real(a, b)
+
+    os.replace = flaky
+    try:
+        with pytest.raises(OSError):
+            tr.promote("tr-260101-000003-dddd")
+    finally:
+        os.replace = real
+    assert (pkg / "model.pt").read_bytes() == b"probe" and not list(pkg.glob(".*"))
+
+
+def test_resume_does_not_duplicate_epochs_in_metrics(tmp_path, monkeypatch):
+    """The checkpoint is written every few epochs but metrics.jsonl every epoch: after a crash a resume
+    replayed the epochs after the checkpoint and appended them AGAIN (epochs_done was overcounted)."""
+    from dlnet.zoo import families
+
+    d = _tab_data()
+    cfg = families.complete(
+        {"family": "mlp", "width": 8, "depth": 1, "dropout": 0.0}, "tabular", (4,), 2
+    )
+    track = tmp_path / "t"
+    monkeypatch.setenv("DLNET_TRACK", str(track))
+    monkeypatch.setenv("DLNET_CKPT_EVERY", "3")
+    core.train_full(
+        families.tabular_model(cfg, 4, 2), d, 3e-3, 1e-4, 32, 3
+    )  # checkpoint at epoch 3
+    with open(
+        track / "metrics.jsonl", "a"
+    ) as f:  # the crashed run got two epochs further, no checkpoint
+        f.write("not json\n")
+        f.writelines(json.dumps({"epoch": e, "val": 0.5}) + "\n" for e in (4, 5))
+        f.write(json.dumps({"final": True}) + "\n")
+    monkeypatch.setenv("DLNET_RESUME", "1")
+    core.train_full(families.tabular_model(cfg, 4, 2), d, 3e-3, 1e-4, 32, 6)
+    rows = [json.loads(x) for x in (track / "metrics.jsonl").read_text().splitlines()]
+    assert [r["epoch"] for r in rows] == [1, 2, 3, 4, 5, 6]
+    core.truncate_metrics(tmp_path / "nowhere", 3)  # no metrics file: nothing to do
+
+
+def test_restart_stops_an_orphaned_job_process_and_delete_run_sees_other_servers(tmp_path):
+    """After a restart a job was marked `lost` while its start_new_session child could still run; and
+    dlnet_delete_run looked only at this process's own jobs, so a run another server was writing to
+    could be deleted under it."""
+    import subprocess
+    import sys
+
+    from dlnet import mcp_tools
+    from dlnet.service import ServiceError
+
+    ws = tmp_path / "ws"
+    (ws / "jobs").mkdir(parents=True)
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait()
+    kw = {"start_new_session": True, "stdin": subprocess.DEVNULL}
+    orphan = subprocess.Popen(["sleep", "60"], **kw)
+    other = subprocess.Popen(["sleep", "61"], **kw)
+    try:
+
+        def rec(jid, pid, argv, **extra):
+            (ws / "jobs" / f"{jid}.json").write_text(json.dumps({
+                "id": jid, "kind": "train", "status": "running", "argv": argv, "owner": dead.pid,
+                "pid": pid, **extra}))  # fmt: skip
+
+        rec("job-orphan", orphan.pid, ["sleep", "60"])
+        rec("job-reused", other.pid, ["python", "train.py"])  # same pid number, another program
+        rec("job-gone", dead.pid, ["sleep", "5"])
+        rec("job-nopid", None, [])
+        rec("job-other", None, ["x"], owner=other.pid, out="runs/busy", kind="design")
+        (ws / "runs" / "busy").mkdir(parents=True)
+        svc = mcp_tools.Service(ws, default_wait=5)
+        try:
+            j = svc.jobs.jobs["job-orphan"]
+            assert j.status == "lost" and "has been stopped" in j.error
+            assert orphan.wait(10) is not None  # the process really is gone
+            assert svc.jobs.jobs["job-reused"].status == "lost"
+            assert (
+                "has been stopped" not in svc.jobs.jobs["job-reused"].error and other.poll() is None
+            )
+            assert "has been stopped" not in svc.jobs.jobs["job-gone"].error
+            assert "has been stopped" not in svc.jobs.jobs["job-nopid"].error
+            with pytest.raises(ServiceError, match="another server"):
+                svc.call("dlnet_delete_run", {"run": "busy"})
+            assert (ws / "runs" / "busy").exists()
+        finally:
+            svc.close()
+    finally:
+        for p in (orphan, other):
+            p.kill()
+            p.wait()
+
+
+def test_robustness_edges(tmp_path, monkeypatch):
+    """The remaining branches of the robustness fixes: a failed submit gives a paper's run name back, an
+    orphan that cannot be signalled, a failed sweep write, a failed promote_best, a stale trial record."""
+    import sys
+    from pathlib import Path
+
+    from dlnet import mcp_tools, service, sweep, trials
+    from dlnet.service import ServiceError
+
+    assert mcp_tools._pm(None, None, 3) == "-"
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=5)
+    try:
+        card = svc.ws.root / "data" / "c.json"
+        card.parent.mkdir(parents=True, exist_ok=True)
+        card.write_text("{}")
+
+        def refuse(*a, **k):
+            raise ServiceError("refused")
+
+        monkeypatch.setattr(svc.jobs, "submit", refuse)
+        with pytest.raises(ServiceError, match="refused"):
+            svc.call("dlnet_paper", {"action": "build", "cards": ["data/c.json"], "name": "pp"})
+        monkeypatch.undo()
+        svc.ws.run_dir("pp")  # the name was given back
+        svc.ws.release_run(svc.ws.root / "runs" / "pp")
+    finally:
+        svc.close()
+    me = service.Job(kind="t", pid=os.getpid(), argv=[x for x in Path("/proc/self/cmdline").read_bytes().decode().split("\0") if x])  # fmt: skip
+
+    def gone(*_a):
+        raise ProcessLookupError
+
+    monkeypatch.setattr(os, "killpg", gone)
+    assert service.Jobs._stop_orphan(me) is False
+    monkeypatch.undo()
+
+    ws = service.Workspace(tmp_path / "ws2")
+    s = sweep.Sweeps(trials.Trials(ws))
+    with pytest.raises(OSError):
+        s._save(tmp_path / "missing-dir", {})
+    sid, tid = "sw-260101-000000-abcd", "tr-260101-000000-aaaa"
+    d = s.dir / sid
+    d.mkdir(parents=True)
+    td = s.trials.dir / tid
+    td.mkdir(parents=True)
+    (td / "trial.json").write_text(json.dumps({"id": tid, "status": "succeeded"}))
+    (td / "metrics.jsonl").write_text(json.dumps({"epoch": 1, "val": 0.5}) + "\n")
+    (td / "result.json").write_text("{}")
+    stale = {"id": tid, "status": "running", "job_id": None}
+    assert s.trials.refresh(td, stale)["status"] == "succeeded"  # the disk says it ended meanwhile
+    item = {"trial": tid, "error": None, "backend": "local", "package": "p", "hparams": {}}
+    (d / "sweep.json").write_text(json.dumps({"id": sid, "status": "running", "items": [item],
+        "backends": ["local"], "promote_best": True, "data": "d", "colab_gpu": "T4", "local_slots": 1}))  # fmt: skip
+
+    def nope(_sid):
+        raise ServiceError("cannot promote")
+
+    s.promote = nope
+    out = s.advance(sid)
+    assert out["status"] == "done" and out["error"] == "cannot promote"
+    assert sys.version
+
+
+# ================================================================ result integrity (v2.x)
+def test_run_cache_key_depends_on_recipe_amp_and_device(monkeypatch):
+    """Was: re-running into the same --out with --recipe plain / --amp bf16 returned the scores of
+    the old recipe, because the key ignored core.RECIPE / AMP / DEVICE."""
+    d, cfg = _tab_data(), _cfg()
+    base = search.RunCache.key(cfg, d, 0, 4)
+    assert search.RunCache.key(cfg, d, 0, 4) == base
+    for name, value in (("RECIPE", "plain"), ("AMP", "bf16"), ("DEVICE", "other-device")):
+        monkeypatch.setattr(core, name, value)
+        assert search.RunCache.key(cfg, d, 0, 4) != base, name
+        monkeypatch.undo()
+
+
+def test_tolerance_is_relative_for_unbounded_scores():
+    """Was: an absolute 0.01 on score = -rmse: target ~1e5 gave a window of ~0 (the biggest model
+    won), target ~1e-3 put every model in the window (the smallest won whatever its error)."""
+    from dlnet import objectives
+
+    def pick(scale):
+        small = {"family": "s", "params": 10}
+        big = {"family": "b", "params": 1000}
+        # the big model is 20% better than the small one, on any target scale
+        entries = [(big, -1.0 * scale), (small, -1.2 * scale)]
+        return objectives.order(entries, objective="params", tol=0.01, primary="neg_rmse")[0]
+
+    assert [pick(s) for s in (1e5, 1.0, 1e-3)] == [0, 0, 0]  # 20% worse is outside a 1% window
+    # a model 0.5% worse is inside the window at every scale: the smaller one wins
+    for s in (1e5, 1e-3):
+        entries = [
+            ({"family": "b", "params": 1000}, -s),
+            ({"family": "s", "params": 10}, -1.005 * s),
+        ]
+        assert objectives.order(entries, "params", tol=0.01, primary="neg_rmse")[0] == 1
+    # accuracy in [0, 1] keeps the absolute meaning
+    e = [({"family": "b", "params": 1000}, 0.90), ({"family": "s", "params": 10}, 0.895)]
+    assert objectives.order(e, "params", tol=0.01, primary="accuracy")[0] == 1
+
+
+def _tab_args(path, seed=0):
+    import argparse
+
+    return argparse.Namespace(data=str(path), target="y", task="auto", seed=seed)
+
+
+def _csv(tmp_path, n=200):
+    import pandas as pd
+
+    X, y = _tab_xy(n, seed=3)
+    df = pd.DataFrame(X, columns=list("abcd"))
+    df["y"] = y
+    p = tmp_path / "d.csv"
+    df.to_csv(p, index=False)
+    return p
+
+
+def _rows(d, k):
+    """The ORIGINAL feature rows of a split (undoing each fold's own standardisation)."""
+    pp = d["preprocess"]
+    raw = d["Xnp"][k] * pp["std"] + pp["mean"]
+    return {tuple(np.round(r, 3)) for r in raw}
+
+
+def test_extra_folds_do_not_put_selection_rows_in_the_test_set(tmp_path):
+    """Was: fold i was a re-split with seed + i, so its test rows overlapped fold 0's train and
+    validation rows (the rows architecture and epochs were selected on)."""
+    p = _csv(tmp_path)
+    plugin = plugins.get_plugin("tabular")
+    data = plugin.prepare(_tab_args(p, 0))
+    other = plugin.prepare(_tab_args(p, 1))  # the old fold 1: the leak this test documents
+    assert _rows(other, "te") & (_rows(data, "tr") | _rows(data, "va"))
+    folds, optimistic = cli._build_folds(plugin, _tab_args(p, 0), data, 3)
+    assert len(folds) == 3 and not optimistic
+    selection = _rows(data, "tr") | _rows(data, "va")
+    for f in folds:
+        assert _rows(f, "te") == _rows(data, "te")  # one shared held-out test set
+        assert not _rows(f, "te") & _rows(f, "tr") and not _rows(f, "te") & _rows(f, "va")
+    for f in folds[1:]:
+        assert not _rows(f, "te") & selection
+    assert _rows(folds[1], "tr") != _rows(data, "tr")  # the folds still differ in train / val
+
+
+def test_fold_zero_split_is_unchanged_by_the_shared_test_set(tmp_path):
+    p = _csv(tmp_path)
+    plugin = plugins.get_plugin("tabular")
+    a = plugin.prepare(_tab_args(p, 0))
+    with core.fixed_test(0):
+        b = plugin.prepare(_tab_args(p, 0))
+    assert np.array_equal(a["Xnp"]["tr"], b["Xnp"]["tr"]) and np.array_equal(
+        a["y_raw"]["te"], b["y_raw"]["te"]
+    )
+
+
+def test_plugin_without_shared_test_set_is_marked_optimistic(tmp_path, monkeypatch):
+    p = _csv(tmp_path)
+    plugin = plugins.get_plugin("tabular")
+    data = plugin.prepare(_tab_args(p, 0))
+    import contextlib
+
+    monkeypatch.setattr(core, "fixed_test", lambda seed: contextlib.nullcontext())
+    _, optimistic = cli._build_folds(plugin, _tab_args(p, 0), data, 2)
+    assert optimistic
+
+
+def test_optimistic_test_numbers_never_declare_a_win():
+    top = _top(0.95, 0.005, 0.95)
+    refs = [_ref("rf", 0.80, 0.80)]
+    assert export.verdict(top, refs, 500, "classification")["beats_reference"] is True
+    v = export.verdict(top, refs, 500, "classification", test_optimistic=True)
+    assert v["beats_reference"] is False and v["test_optimistic"] is True
+
+
+def test_failed_seed_runs_are_recorded_not_swallowed():
+    """Was: `except: continue`; a candidate whose seeds 1-2 ran out of memory had n_seeds = 1 and
+    nothing said so."""
+    calls = []
+
+    def flaky(cfg, i, o):
+        calls.append(1)
+        if len(calls) > 1:
+            raise MemoryError("out of memory")
+        return build_model(cfg, i, o)
+
+    failed = []
+    vals, _, _, _ = search.eval_runs(
+        _cfg(), [_tab_data()], flaky, 1, 3, time.time() + 60, failed=failed
+    )
+    assert len(vals) == 1 and [f["run"] for f in failed] == [1, 2]
+    assert "MemoryError" in failed[0]["error"]
+    res = {"n_seeds": 1, "epochs": 12, "failed_runs": failed, "cfg": _cfg()}
+    assert any(
+        "run" in w and "failed" in w
+        for w in cli._warnings({}, [res, {**res, "failed_runs": []}], [])
+    )
+    v = export.verdict(
+        _top(0.9, 0.01, 0.9), [_ref("rf", 0.5, 0.5)], 500, "classification", seed_counts=[3, 1]
+    )
+    assert v["unequal_seeds"] is True and v["seed_counts"] == [3, 1]
+
+
+def test_equalize_leaves_no_half_trained_trainer_behind():
+    d = _tab_data()
+    short = search.run_search(
+        d, [_cfg()], time.time() + 60, 1, build_model, rungs=(1,), seeds=1, log=lambda *_: None
+    )[0]
+    long_ = {**short, "epochs": 3, "val_mean": short["val_mean"] - 0.1}
+    tr = short["trainer"]
+    n0 = tr.epochs_done
+    tr.fit = lambda n: (_ for _ in ()).throw(RuntimeError("boom"))
+    out = search.equalize([long_, short], [d], build_model, float("inf"), log=lambda *_: None)
+    r = next(x for x in out if x is short)
+    assert r["epochs"] == 1 and r.get("trainer") is None and tr.epochs_done == n0
+    # more_runs must not reuse it as run 0
+    search.more_runs(out, [d], build_model, float("inf"), runs=2, log=lambda *_: None)
+    assert r["n_seeds"] == 1 or r.get("trainer") is None
+
+
+def test_all_nan_validation_raises_a_clear_divergence_error(monkeypatch):
+    """Was: model.load_state_dict(None) -> TypeError."""
+    d = _tab_data()
+    monkeypatch.setattr(core.Trainer, "evaluate", lambda self, split: {"score": float("nan")})
+    with pytest.raises(FloatingPointError, match="diverged"):
+        core.train_full(build_model(_cfg(), 4, 2), d, 1e-2, 1e-4, 32, 2)
+
+
+def test_cancelled_export_keeps_the_old_output_and_can_be_rerun(tmp_path, monkeypatch):
+    """Was: old files deleted first, leaderboard.json written last -> a cancel left a folder that
+    check_out_dir refused and dlnet_leaderboard could not read."""
+    out = tmp_path / "o"
+    _export_minimal(out)
+    before = (out / "leaderboard.json").read_text()
+
+    def cancel(*a, **k):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(export.shutil, "copy", cancel)
+    with pytest.raises(KeyboardInterrupt):
+        _export_minimal(out)
+    monkeypatch.undo()
+    assert (out / "leaderboard.json").read_text() == before  # old result still readable
+    assert export.check_out_dir(out) is True  # a re-run is accepted
+    _export_minimal(out)
+    assert json.loads((out / "leaderboard.json").read_text())["top_k"]
+    assert not [p for p in out.iterdir() if p.name.startswith(".dlnet_")]
+
+
+def test_cancelled_first_export_can_be_rerun(tmp_path, monkeypatch):
+    out = tmp_path / "o"
+    monkeypatch.setattr(
+        export.shutil, "copy", lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt())
+    )
+    with pytest.raises(KeyboardInterrupt):
+        _export_minimal(out)
+    monkeypatch.undo()
+    export.check_out_dir(out)
+    _export_minimal(out)
+    assert (out / "leaderboard.json").exists()
+
+
+def test_equalize_and_more_runs_record_failed_runs():
+    d = _tab_data()
+    boom = lambda *a: (_ for _ in ()).throw(MemoryError("oom"))
+    mk = lambda: search.run_search(
+        d, [_cfg()], time.time() + 60, 1, build_model, rungs=(1,), seeds=1, log=lambda *_: None
+    )[0]
+    # more_runs: the extra runs fail, the single run stays and the failures are kept
+    r = mk()
+    search.more_runs([r], [d], boom, float("inf"), runs=3, log=lambda *_: None)
+    assert r["n_seeds"] == 1 and len(r["failed_runs"]) == 2
+    # equalize: trained on, but nothing can be scored afterwards -> no trainer left behind
+    short, long_ = mk(), mk()
+    long_["epochs"] = 3
+    short["trainer"].evaluate = lambda split: {"score": float("nan")}
+    out = search.equalize([long_, short], [d], boom, float("inf"), log=lambda *_: None)
+    assert next(x for x in out if x is short)["trainer"] is None
+
+
+@pytest.mark.regression
+def test_ssrf_opener_lives_in_netutil_and_mcp_tools_uses_the_same_objects():
+    """The SSRF-safe opener moved to dlnet/netutil.py (shared with `dlnet update`): one set of classes."""
+    from dlnet import mcp_tools, netutil
+
+    for name in (
+        "_PublicHTTPSConnection",
+        "_PublicHTTPSHandler",
+        "_HttpsOnlyRedirect",
+        "_fetch_opener",
+    ):
+        assert getattr(mcp_tools, name) is getattr(netutil, name)
+    assert issubclass(netutil._PublicHTTPSConnection, http.client.HTTPSConnection)
+    with pytest.raises(urllib.error.URLError, match="non-https"):
+        netutil._HttpsOnlyRedirect().redirect_request(
+            urllib.request.Request("https://example.org/a"),
+            None,
+            302,
+            "Found",
+            {},
+            "http://intranet/x",
+        )
+
+
+@pytest.mark.regression
+def test_commands_page_names_where_every_managed_command_lives():
+    """`dlnet mcp` had no `cmd.where.mcp` text: the Commands page showed the raw key."""
+    from pathlib import Path
+
+    from dlnet import cli_schema
+
+    en = json.loads((Path(__file__).parents[1] / "dlnet/ui/i18n/en.json").read_text("utf-8"))
+    for c in cli_schema.commands():
+        if "managed" in c:
+            assert f"cmd.where.{c['name']}" in en, c["name"]
+
+
+@pytest.mark.regression
+def test_checkbox_sizing_does_not_squash_the_number_field_in_a_check_label():
+    """`label.check input` made the "Baselines to export" number box 16 px wide (unreadable)."""
+    from pathlib import Path
+
+    css = (Path(__file__).parents[1] / "dlnet/ui/app.css").read_text("utf-8")
+    assert "label.check input {" not in css and "label.check input[type=checkbox]" in css
+
+
+@pytest.mark.regression
+def test_promote_grants_every_permission_release_asks_for():
+    """Was: `Promote dev to main` died with startup_failure because release.yml's npm job asked for
+    `id-token: write` while promote.yml's `release` job (the caller) only granted contents and
+    packages; a called workflow cannot exceed its caller. NPM_TOKEN also needs `secrets: inherit`."""
+    import pathlib
+
+    import yaml
+
+    wf = pathlib.Path(__file__).resolve().parent.parent / ".github" / "workflows"
+    promote = yaml.safe_load((wf / "promote.yml").read_text(encoding="utf-8"))
+    release = yaml.safe_load((wf / "release.yml").read_text(encoding="utf-8"))
+    granted = promote["jobs"]["release"].get("permissions", {})
+    rank = {"none": 0, "read": 1, "write": 2}
+    for name, job in release["jobs"].items():
+        for scope, level in (job.get("permissions") or {}).items():
+            assert rank[granted.get(scope, "none")] >= rank[level], (
+                f"release.yml job {name!r} asks {scope}: {level}, promote.yml grants "
+                f"{granted.get(scope, 'none')}"
+            )
+    assert promote["jobs"]["release"].get("secrets") == "inherit"
+
+
+@pytest.mark.regression
+def test_tests_never_reach_the_real_client_config_dirs():
+    """Was: on a CI runner with XDG_CONFIG_HOME set, tests that patched only Path.home wrote the
+    runner's real VS Code config and test_register_without_token_creates_a_missing_file failed."""
+    import os
+
+    from dlnet import mcp_clients
+
+    assert "XDG_CONFIG_HOME" not in os.environ and "APPDATA" not in os.environ
+    assert str(mcp_clients.config_path("vscode")).startswith(str(mcp_clients.Path.home()))
+
+
+@pytest.mark.regression
+def test_refresh_after_the_job_finished_records_why_promotion_did_not_happen(tmp_path):
+    """The automatic promotion of a finished job has two quiet outcomes that must be recorded, not
+    raised: the stored weights are better ("does not beat") and the package has no weights. The
+    older test of the first one used a trial that was already final, so refresh never ran its
+    promotion step and the second only ran when real training jobs happened to overlap."""
+    from dlnet import service, trials
+
+    ws = service.Workspace(tmp_path / "ws")
+    pkg = ws.root / "runs" / "r" / "top1_a"
+    pkg.mkdir(parents=True)
+    (pkg / "model.pt").write_bytes(b"old")
+    tr = trials.Trials(ws)
+    _fake_trial(ws, "tr-260101-000000-aaaa", "runs/r/top1_a", 0.90, b"good")
+    assert tr.promote("tr-260101-000000-aaaa", force=False)["promoted"]
+
+    def running(tid, val):
+        _fake_trial(ws, tid, "runs/r/top1_a", val)
+        d = ws.root / "trials" / tid
+        rec = json.loads((d / "trial.json").read_text())
+        rec.update(status="running", job_id="j-" + tid[-4:], promote=True, promoted=False)
+        (d / "trial.json").write_text(json.dumps(rec))
+        job = {"status": "succeeded", "started": 1.0, "finished": 2.0, "error": None}
+        (ws.root / "jobs" / ("j-" + tid[-4:] + ".json")).write_text(json.dumps(job))
+        return d
+
+    (ws.root / "jobs").mkdir(exist_ok=True)
+    running("tr-260101-000001-bbbb", 0.50)  # worse than the promoted 0.90
+    t = tr.get("tr-260101-000001-bbbb")
+    assert t["status"] == "succeeded" and t["promote"] is False
+    assert "does not beat" in t["promote_skipped"] and (pkg / "model.pt").read_bytes() == b"good"
+
+    d = running("tr-260101-000002-cccc", 0.99)  # would win, but the run saved no weights
+    (d / "package" / "model.pt").unlink()
+    t = tr.get("tr-260101-000002-cccc")
+    assert (
+        t["status"] == "succeeded" and t["promote"] is False and "no weights" in t["promote_error"]
+    )

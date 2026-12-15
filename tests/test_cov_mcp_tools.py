@@ -38,7 +38,7 @@ def test_arguments_and_small_tools(svc, monkeypatch):
             "dlnet_write_file",
             {"path": "data/a.txt", "base64": base64.b64encode(b"12345").decode()},
         )
-    ops = svc.call("dlnet_zoo", {})["ops"]
+    ops = svc.call("dlnet_zoo", {"limit": 200})["ops"]
     assert any(o["op"] == "linear" for o in ops)
 
 
@@ -71,7 +71,7 @@ def test_a_download_over_4_gb_is_refused(tmp_path, monkeypatch):
         def read(self, n):
             return Huge(b"x")
 
-    monkeypatch.setattr(mcp_tools.urllib.request, "urlopen", lambda req, timeout: Body())
+    monkeypatch.setattr(mcp_tools, "_open", lambda req, timeout: Body())
     with pytest.raises(ServiceError, match="larger than 4 GB"):
         svc.tool_fetch({"url": "https://example.org/big.npz"}, nop, lambda: False)
 
@@ -92,14 +92,8 @@ def test_outcomes_of_every_job_kind(svc):
         extra={"plan": ws.rel(plan)},
     )
     assert svc._result(j)["plan"] == {"ok": 1}
-    j = _job(
-        svc,
-        "train",
-        "print(\"val: {'score': bad}\"); print('params=1,234')",
-        extra={"package": "p"},
-    )
-    out = svc._result(j)
-    assert out["val"] == "{'score': bad}" and out["params"] == 1234  # unparsable: kept as text
+    j = _job(svc, "train", "pass", extra={"package": "p"})  # no trial recorded: only the package
+    assert svc._result(j)["package"] == "p" and "val" not in svc._result(j)
     j = _job(svc, "paper", "print('level B')")
     assert "level B" in svc._result(j)["output"]
     j = _job(svc, "predict", "pass", extra={"out": "data/none.npy"})

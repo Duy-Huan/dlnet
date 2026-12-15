@@ -1,31 +1,31 @@
 ---
 name: evaluate-honestly
-description: Giao thức chia dữ liệu, baseline tham chiếu và quy tắc kết luận thắng/không thắng, để không báo kết quả ảo.
+description: Protocol for splitting data, reference baselines and the win/no-win verdict rule, so that no inflated results are reported.
 triggers: split, leakage, reference, baseline, verdict, acceptance, overfit, selection bias
 ---
-# Đánh giá trung thực
+# Honest evaluation
 
-Bài học từ các lần chạy thật: hai lỗi lớn nhất là **rò rỉ dữ liệu** và **baseline tham chiếu không công bằng**.
+Lessons from real runs: the two biggest errors are **data leakage** and **unfair reference baselines**.
 
-## Chia dữ liệu
-- Mọi bước fit (scaler, PCA, tiền xử lý) chỉ dùng tập train.
-- Dữ liệu có cấu trúc không gian/thời gian: chia theo khối hoặc theo thời gian, bỏ các mẫu mà cửa sổ (patch, window) chạm sang split khác. Có test tự động kiểm tra điều này.
-- Chia ngẫu nhiên theo pixel/mẫu chỉ là chế độ "văn liệu": báo kèm cảnh báo rằng OA có thể bị thổi phồng.
-- Báo số mẫu bị loại, và các lớp vắng trong train hoặc test.
+## Splitting data
+- Every fit step (scaler, PCA, preprocessing) uses the train set only.
+- Data with spatial/temporal structure: split by block or by time, and drop samples whose window (patch, window) touches another split. An automated test checks this.
+- Random split by pixel/sample is only a "literature" mode: report it with a warning that OA may be inflated.
+- Report the number of dropped samples, and the classes absent from train or test.
 
-## Baseline tham chiếu
-- Phải cùng mức thông tin với mô hình sâu (mô hình dùng patch thì baseline phải có đặc trưng không gian).
-- Tinh chỉnh siêu tham số của baseline trên validation (ví dụ `C` của SVM).
+## Reference baselines
+- Must have the same information level as the deep model (a model that uses patches needs a baseline with spatial features).
+- Tune the baseline's hyperparameters on validation (e.g. SVM's `C`).
 - Tabular: logistic/ridge, RandomForest, HistGradientBoosting.
 
-## Quy tắc chấp nhận (bảo thủ)
-Top1 chỉ được tuyên bố "thắng" khi:
-1. vượt baseline validation tốt nhất một biên lớn hơn max(độ lệch chuẩn theo seed, ngưỡng nhiễu nhị thức), và
-2. vượt **mọi** baseline trên test.
+## Acceptance rule (conservative)
+Top1 may be declared a "win" only when:
+1. it beats the best validation baseline by a margin larger than max(standard deviation across seeds, binomial noise threshold), and
+2. it beats **every** baseline on test.
 
-Ngược lại: ghi "chưa thắng" và nói rõ không kết luận được hơn kém.
+Otherwise: record "no win" and state clearly that the difference cannot be concluded either way.
 
-## Báo cáo
-- Mỗi con số là một lần chạy duy nhất trừ khi nói khác. Ghi seed, budget, phần cứng.
-- Validation nhỏ (ít khối) làm thứ hạng nhiễu: xem skill `fix-ranking-noise`.
-- Xem `agent.md` §12.2.
+## Reporting
+- Each number is a single run unless stated otherwise. Record seed, budget, hardware.
+- A small validation set (few blocks) makes the ranking noisy: see the `fix-ranking-noise` skill.
+- See `agent.md` §12.2.

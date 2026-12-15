@@ -6,7 +6,7 @@ Part A, compression: the same residual MLP with dense / Tensor-Train / Tensor-Ri
 hidden layers; parameters saved versus test accuracy lost.
 Part B, Tensor-LoRA: pretrain on digits 0-4, adapt to digits 5-9 from few labels with the
 backbone frozen; trainable parameters versus test accuracy for each delta format.
-Results: agent.md sec. 4 (table "Kết quả đo M7").
+Results: agent.md sec. 4 (table "M7 measurements").
 """
 
 from __future__ import annotations

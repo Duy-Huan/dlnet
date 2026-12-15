@@ -14,9 +14,11 @@
 # the dashboard scans it and installs the matching PyTorch into /workspace/.env (a volume, so once);
 # `dlnet env status` shows the result, DLNET_AUTO_ENV=0 turns it off.
 #
-# Rootless Podman maps root in the container to your own user, so the files written in
-# /workspace are yours. With Docker add --user "$(id -u):$(id -g)". Tested by
-# scripts/test_container.py (CI job "container"). Details: doc/install.md.
+# The program runs as the user `dlnet` (uid/gid 1000), never as root. The named volumes (/workspace, /colab)
+# are created owned by that user. For a folder of yours (bind mount) make it writable for uid 1000:
+#   rootless Podman:  -v ./work:/workspace:Z --userns=keep-id:uid=1000,gid=1000   (files stay yours)
+#   Docker:           chown -R 1000:1000 ./work   (or run with --user "$(id -u):$(id -g)")
+# Tested by scripts/test_container.py (CI job "container"). Details: doc/install.md.
 
 FROM docker.io/library/python:3.12-slim
 
@@ -31,6 +33,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     HOME=/home/dlnet \
+    XDG_CACHE_HOME=/tmp/.cache \
+    MPLCONFIGDIR=/tmp/.mpl \
     DLNET_UI_BIND=0.0.0.0 \
     DLNET_CONTAINER=1 \
     DLNET_COLAB_DIR=/colab \
@@ -49,12 +53,18 @@ RUN pip install google-colab-cli keyrings.alt
 
 COPY pyproject.toml README.md ./
 COPY dlnet ./dlnet
-RUN pip install --no-deps . \
+# a fixed non-root user: the code under /opt/dlnet and the site-packages stay root-owned (read-only for it)
+RUN groupadd --gid 1000 dlnet \
+ && useradd --uid 1000 --gid 1000 --home-dir "${HOME}" --create-home --shell /usr/sbin/nologin dlnet \
+ && pip install --no-deps . \
  && rm -rf build ./*.egg-info \
- && mkdir -p /workspace /colab "${HOME}" \
- && chmod 1777 /workspace "${HOME}" \
- && chmod 1777 /colab \
+ && mkdir -p /workspace /colab \
+ && chown 1000:1000 /workspace /colab \
+ && chmod 0755 /workspace \
+ && chmod 0700 /colab \
  && dlnet --version
+
+USER 1000:1000
 
 WORKDIR /workspace
 VOLUME ["/workspace", "/colab"]

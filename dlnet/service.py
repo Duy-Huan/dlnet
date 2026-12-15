@@ -1,7 +1,7 @@
 """What the DLNet service does behind its MCP tools: a workspace, background jobs, file access.
 
-Used by both transports (`dlnet mcp`: stdio, dlnet/mcp_server.py; `dlnet serve`: HTTP,
-dlnet/mcp_http.py). Nothing here speaks MCP.
+Used by both transports (`dlnet mcp --stdio`: dlnet/mcp_stdio.py; `dlnet serve`: HTTP,
+dlnet/mcp_http.py; both on the protocol of dlnet/mcp_server.py). Nothing here speaks MCP.
 
 Workspace (one folder, `--workspace`):
     data/    datasets and paper cards (uploaded, written by a tool, or copied in by the user)
@@ -18,6 +18,7 @@ with a short tool timeout is never cut off in the middle of a run.
 
 from __future__ import annotations
 
+import codecs
 import contextlib
 import json
 import os
@@ -29,6 +30,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import zipfile
 from pathlib import Path
 
@@ -37,6 +39,7 @@ from . import envsetup, jsonsafe
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 TEXT_LIMIT = 200_000  # characters returned by read_file / log tails at most
 WRITE_LIMIT = 5_000_000  # bytes a tool call may write (bigger files: HTTP upload)
+FILE_LIMIT = 2 * 1024**3  # bytes of one file built from chunks
 FINAL = ("succeeded", "failed", "cancelled", "lost")
 
 
@@ -68,12 +71,33 @@ class ServiceError(ValueError):
     """A problem the caller can fix (bad path, unknown job, ...): reported as a tool error."""
 
 
+def attachment(name: str) -> str:
+    """A Content-Disposition value that a file name cannot break (quotes, newlines, non-latin-1)."""
+    plain = re.sub(r"[^A-Za-z0-9._-]", "_", name) or "download"
+    return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{urllib.parse.quote(name)}"
+
+
 class Workspace:
     def __init__(self, root, sandbox: bool = True):
         self.root = Path(root).expanduser().resolve()
         self.sandbox = sandbox
         for d in ("data", "runs", "jobs"):
             (self.root / d).mkdir(parents=True, exist_ok=True)
+
+    # folders the service writes itself: a client may not put files there. runs/ holds exported
+    # packages whose train.py / predict.py the service executes, so a client able to write there
+    # could run its own code as the server user.
+    WRITE_PROTECTED = ("jobs", "runs", "trials", "sweeps")
+    # files a client may not read: the dashboard state holds the MCP token
+    PRIVATE = (("jobs", "dashboard.json"),)
+
+    def write_protected(self, full: Path) -> bool:
+        parts = full.relative_to(self.root).parts if full != self.root else ()
+        return self.sandbox and bool(parts) and parts[0] in self.WRITE_PROTECTED
+
+    def private(self, full: Path) -> bool:
+        parts = full.relative_to(self.root).parts if full != self.root else ()
+        return self.sandbox and parts in self.PRIVATE
 
     def path(self, p, must_exist: bool = False) -> Path:
         """Resolve a path given by a client. Relative paths are relative to the workspace; a path
@@ -98,7 +122,9 @@ class Workspace:
             return str(full)
 
     def run_dir(self, name: str | None, prefix: str = "run") -> Path:
-        """Folder of a NEW run under runs/ (a name is made up when none is given)."""
+        """Folder of a NEW run under runs/ (a name is made up when none is given). The name is
+        reserved (runs/.<name>.lock, created atomically) until the job that owns it ends or
+        `release_run` is called, so two queued runs of one name cannot both pass."""
         if not name:
             name = f"{prefix}-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}"
         if not NAME.match(name):
@@ -108,7 +134,37 @@ class Workspace:
         out = self.root / "runs" / name
         if out.exists() and any(out.iterdir()):
             raise ServiceError(f"run {name!r} already exists; choose another name")
-        return out
+        lock = self._run_lock(out)
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        for _ in range(2):
+            try:
+                fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
+                try:
+                    owner = int(lock.read_text().strip() or 0)
+                except (OSError, ValueError):
+                    owner = 0
+                if pid_alive(owner):
+                    raise ServiceError(
+                        f"run {name!r} is reserved by a queued or running job; choose another name"
+                    ) from None
+                lock.unlink(missing_ok=True)  # left by a process that is gone
+                continue
+            with os.fdopen(fd, "w") as f:
+                f.write(str(os.getpid()))
+            return out
+        raise ServiceError(
+            f"run {name!r} is reserved; choose another name"
+        )  # pragma: no cover - a race
+
+    @staticmethod
+    def _run_lock(out: Path) -> Path:
+        return out.parent / f".{out.name}.lock"
+
+    def release_run(self, out) -> None:
+        """Give the reserved name of a run folder back (the job ended or never started)."""
+        if out:
+            self._run_lock(Path(out)).unlink(missing_ok=True)
 
     # ---------------------------------------------------------------- files
 
@@ -134,6 +190,8 @@ class Workspace:
                 if len(entries) >= limit:
                     truncated = True
                     break
+                if self.private(cur / f):
+                    continue
                 with contextlib.suppress(OSError):
                     entries.append(self._entry(cur / f, (cur / f).stat()))
             if truncated:
@@ -145,25 +203,50 @@ class Workspace:
                 "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime))}  # fmt: skip
 
     def read_text(self, p: str, offset: int = 0, limit: int = 20_000, tail: bool = False) -> dict:
+        """A window of `limit` characters of a text file, read as a stream: a big log or CSV is
+        never loaded whole (only its characters are counted)."""
         full = self.path(p, must_exist=True)
+        if self.private(full):
+            raise ServiceError(f"{self.rel(full)} is private (it holds the server's token)")
         if not full.is_file():
             raise ServiceError(f"{self.rel(full)} is a folder; list it with dlnet_files")
-        raw = full.read_bytes()
-        if b"\x00" in raw[:4096]:
-            raise ServiceError(
-                f"{self.rel(full)} is a binary file ({len(raw):,} bytes); download it over HTTP (GET /files/<path>)"
-            )
-        text = raw.decode("utf-8", errors="replace")
         limit = max(1, min(int(limit), TEXT_LIMIT))
-        start = max(len(text) - limit, 0) if tail else max(int(offset), 0)
-        chunk = text[start : start + limit]
-        return {"path": self.rel(full), "chars": len(text), "offset": start, "text": chunk,
-                "more": start + len(chunk) < len(text)}  # fmt: skip
+        offset = max(int(offset), 0)
+        size = full.stat().st_size
+        with open(full, "rb") as f:
+            head = f.read(4096)
+            if b"\x00" in head:
+                raise ServiceError(
+                    f"{self.rel(full)} is a binary file ({size:,} bytes); download it over HTTP (GET /files/<path>)"
+                )
+            f.seek(0)
+            total, window = 0, ""
+            start = None if tail else offset
+            dec = codecs.getincrementaldecoder("utf-8")("replace")
+            while True:
+                raw = f.read(1 << 20)
+                text = dec.decode(raw, final=not raw)
+                if start is not None and total + len(text) > start and len(window) < limit:
+                    window += text[
+                        max(start - total, 0) : max(start - total, 0) + limit - len(window)
+                    ]
+                if tail:
+                    window = (window + text)[-limit:]
+                total += len(text)
+                if not raw:
+                    break
+        if tail:
+            start = total - len(window)
+        return {"path": self.rel(full), "chars": total, "offset": start, "text": window,
+                "more": start + len(window) < total}  # fmt: skip
 
     def write(self, p: str, data: bytes, overwrite: bool = False) -> dict:
         full = self.path(p)
-        if self.sandbox and self.root / "jobs" in [full, *full.parents]:
-            raise ServiceError("jobs/ is written by the service only")
+        if self.write_protected(full):
+            raise ServiceError(
+                f"{self.rel(full)}: jobs/, runs/, trials/ and sweeps/ are written by the service "
+                "only; put your data in data/"
+            )
         if full.exists() and not overwrite:
             raise ServiceError(f"{self.rel(full)} exists; pass overwrite=true to replace it")
         if full.is_dir():
@@ -173,6 +256,43 @@ class Workspace:
         tmp.write_bytes(data)
         tmp.replace(full)
         return {"path": self.rel(full), "bytes": len(data)}
+
+    def write_chunk(
+        self,
+        p: str,
+        data: bytes,
+        offset: int | None = None,
+        append: bool = False,
+        overwrite: bool = False,
+    ) -> dict:
+        """Write one piece of a file that is uploaded in several calls: `offset` 0 starts the file (an
+        existing one needs overwrite), any other `offset` (or append=true) must equal the bytes already
+        there, so a lost or repeated piece is an error and never a corrupt file."""
+        full = self.path(p)
+        if self.write_protected(full):
+            raise ServiceError(
+                f"{self.rel(full)}: jobs/, runs/, trials/ and sweeps/ are written by the service "
+                "only; put your data in data/"
+            )
+        if full.is_dir():
+            raise ServiceError(f"{self.rel(full)} is a folder")
+        have = full.stat().st_size if full.exists() else 0
+        if offset is not None and offset < 0:
+            raise ServiceError("offset must be 0 or more")
+        offset = have if append else (offset or 0)
+        if offset == 0:
+            if full.exists() and not overwrite:
+                raise ServiceError(f"{self.rel(full)} exists; pass overwrite=true to replace it")
+        elif offset != have:
+            raise ServiceError(f"{self.rel(full)} has {have:,} bytes: the next piece starts at offset {have} "
+                               f"(got {offset}); upload the pieces in order")  # fmt: skip
+        if offset + len(data) > FILE_LIMIT:
+            raise ServiceError(f"a file may not be larger than {FILE_LIMIT:,} bytes")
+        full.parent.mkdir(parents=True, exist_ok=True)
+        with open(full, "wb" if offset == 0 else "ab") as f:
+            f.write(data)
+        return {"path": self.rel(full), "bytes": len(data), "size": offset + len(data),
+                "next_offset": offset + len(data)}  # fmt: skip
 
     def archive(self, p: str) -> dict:
         """Zip a folder of the workspace (a run, a package) next to it, for one download."""
@@ -211,6 +331,7 @@ class Job:
         self.env: dict = {}
         self.done = threading.Event()
         self.cancel_requested = False
+        self.error_note: str | None = None
         if self.status in FINAL:
             self.done.set()
 
@@ -247,6 +368,8 @@ class Jobs:
                         "lost",
                         "the server stopped while this job was queued or running",
                     )
+                    if self._stop_orphan(j):
+                        j.error += "; its process was still running and has been stopped"
                     j.finished = j.finished or time.time()
                     j.done.set()
                     self._save(j)
@@ -259,6 +382,22 @@ class Jobs:
                          for i in range(REMOTE_SLOTS)]  # fmt: skip
         for w in self.workers:
             w.start()
+
+    @staticmethod
+    def _stop_orphan(j: Job) -> bool:
+        """The job's own process outlives a server that stopped (it has a session of its own): stop it,
+        so the job is not `lost` while it still trains. The process is recognised by its command line
+        (a reused process id must not be killed); only where /proc can tell (Linux)."""
+        if os.name != "posix" or not pid_alive(j.pid) or not j.argv:
+            return False
+        try:
+            cmd = Path(f"/proc/{j.pid}/cmdline").read_bytes().split(b"\0")
+            if [c.decode(errors="replace") for c in cmd if c][: len(j.argv)] != j.argv:
+                return False
+            os.killpg(os.getpgid(j.pid), signal.SIGTERM)
+        except (OSError, ProcessLookupError):
+            return False
+        return True
 
     def log_path(self, j: Job) -> Path:
         return self.dir / f"{j.id}.log"
@@ -283,34 +422,50 @@ class Jobs:
 
     def _work(self, q: queue.Queue) -> None:
         while True:
-            j = self.jobs[q.get()]
-            with self.lock:
-                if j.cancel_requested or j.status != "queued":
-                    continue
-                j.status, j.started = "running", time.time()
-                self._save(j)
-            code, err = None, None
             try:
-                with open(self.log_path(j), "ab") as log:
-                    env = {
-                        **os.environ,
-                        **envsetup.child_env(),
-                        **(self.env or {}),
-                        **j.env,
-                        "PYTHONUNBUFFERED": "1",
-                    }
-                    kw = {"start_new_session": True} if os.name == "posix" else {
-                        "creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}  # fmt: skip
+                j = self.jobs[q.get()]
+                self._run_one(j)
+            except Exception:  # pragma: no cover  # noqa: BLE001, S112 - a worker thread must never die
+                continue
+
+    def _run_one(self, j: Job) -> None:
+        with self.lock:
+            if j.cancel_requested or j.status != "queued":
+                return
+            j.status, j.started = "running", time.time()
+            with contextlib.suppress(Exception):  # a state file that cannot be written is not fatal
+                self._save(j)
+        code, err = None, None
+        try:
+            try:
+                log = open(self.log_path(j), "ab")  # noqa: SIM115 - closed by `with log` below
+                env = {
+                    **os.environ,
+                    **envsetup.child_env(),
+                    **(self.env or {}),
+                    **j.env,
+                    "PYTHONUNBUFFERED": "1",
+                }
+                kw = {"start_new_session": True} if os.name == "posix" else {
+                    "creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}  # fmt: skip
+                with log:
                     j.proc = subprocess.Popen(j.argv, cwd=j.cwd, stdout=log, stderr=subprocess.STDOUT,
                                               stdin=subprocess.DEVNULL, env=env, **kw)  # fmt: skip
+            except Exception as e:  # noqa: BLE001 - safety net
+                err = f"could not start the job: {e}"
+            if j.proc is not None and err is None:
+                try:
                     with self.lock:
                         j.pid = j.proc.pid
                         self._save(j)
-                    if j.cancel_requested:  # cancelled between the status change and the start
-                        self._kill(j)
-                    code = j.proc.wait()
-            except OSError as e:
-                err = f"could not start the job: {e}"
+                except Exception as e:  # noqa: BLE001 - the child runs
+                    j.error_note = f"could not save the job state: {e}"
+                if j.cancel_requested:  # cancelled between the status change and the start
+                    self._kill(j)
+                code = j.proc.wait()
+        except Exception as e:  # pragma: no cover  # noqa: BLE001 - last resort
+            err = err or f"the job worker failed: {type(e).__name__}: {e}"
+        finally:
             with self.lock:
                 j.returncode, j.finished = code, time.time()
                 j.status = (
@@ -319,8 +474,20 @@ class Jobs:
                 j.error = err or (
                     None if code == 0 or j.cancel_requested else f"exit code {code}; see the log"
                 )
-                self._save(j)
+                if err is None and j.error is None and j.error_note:
+                    j.error = j.error_note  # finished fine, but say that its state was not saved
+                try:
+                    self._save(j)
+                except Exception as e:  # noqa: BLE001 - safety net
+                    j.error = j.error or f"could not save the job state: {e}"
+                self._release(j)
                 j.done.set()
+
+    def _release(self, j: Job) -> None:
+        """A finished job gives its reserved run name back (its output, if any, now blocks the name)."""
+        if j.out:
+            with contextlib.suppress(ServiceError, OSError):
+                self.ws.release_run(self.ws.path(j.out))
 
     @staticmethod
     def _kill(j: Job) -> None:
@@ -348,10 +515,16 @@ class Jobs:
             if j.status == "queued":
                 j.status, j.finished = "cancelled", time.time()
                 self._save(j)
+                self._release(j)
                 j.done.set()
                 return j
         self._kill(j)
-        if not j.done.wait(10) and j.proc is not None and j.proc.poll() is None:
+        # a Colab driver needs time to stop its remote session before it may be killed
+        if (
+            not j.done.wait(120 if j.kind == "colab" else 10)
+            and j.proc is not None
+            and j.proc.poll() is None
+        ):
             with contextlib.suppress(OSError, ProcessLookupError):
                 if os.name == "posix":
                     os.killpg(j.proc.pid, signal.SIGKILL)
@@ -369,6 +542,22 @@ class Jobs:
             f.seek(max(f.tell() - 64_000, 0))
             text = f.read().decode("utf-8", errors="replace")
         return [line[:500] for line in text.splitlines()[-max(1, int(lines)) :]]
+
+    def log_from(self, j: Job, offset: int = 0, limit: int = 20_000) -> dict:
+        """The log from byte `offset` (at most `limit` bytes); follow a job by calling again with `next_offset`."""
+        p, offset, limit = (
+            self.log_path(j),
+            max(int(offset), 0),
+            max(1, min(int(limit), TEXT_LIMIT)),
+        )
+        size = p.stat().st_size if p.exists() else 0
+        data = b""
+        if size > offset:
+            with open(p, "rb") as f:
+                f.seek(offset)
+                data = f.read(limit)
+        return {"offset": offset, "next_offset": offset + len(data), "size": size,
+                "text": data.decode("utf-8", errors="replace"), "more": offset + len(data) < size}  # fmt: skip
 
     def describe(self, j: Job, log_lines: int = 20) -> dict:
         now = time.time()

@@ -1,6 +1,6 @@
 """Release helpers (stdlib only). Single place that defines what a valid release looks like.
 
-python scripts/release.py check          # version and CHANGELOG are consistent
+python scripts/release.py check          # version, CHANGELOG and packaging/npm/package.json are consistent
 python scripts/release.py version        # print the version from pyproject.toml
 python scripts/release.py notes 0.1.0    # print the CHANGELOG section of that version
 python scripts/release.py bump 0.2.0     # release commit edits: versions, CHANGELOG, doc/ (agent.md sec. 17)
@@ -34,6 +34,19 @@ def package_version(root: Path = ROOT) -> str | None:
     return _first(r'^__version__\s*=\s*"([^"]+)"', root / "dlnet" / "__init__.py")
 
 
+NPM_PACKAGE = Path("packaging") / "npm" / "package.json"
+NPM_VERSION = re.compile(r'^(\s*"version"\s*:\s*")([^"]*)(")', re.MULTILINE)
+
+
+def npm_version(root: Path = ROOT) -> str | None:
+    """Version of the `dlnet-mcp` npm launcher (None when the package is absent)."""
+    p = root / NPM_PACKAGE
+    if not p.exists():
+        return None
+    m = NPM_VERSION.search(p.read_text(encoding="utf-8"))
+    return m.group(2) if m else ""
+
+
 def sections(text: str) -> list[dict]:
     """Split a changelog into [{'name', 'date', 'body'}] in file order."""
     marks = list(HEADING.finditer(text))
@@ -63,6 +76,9 @@ def check(root: Path = ROOT) -> list[str]:
         errors.append(f"pyproject.toml version {v!r} is not X.Y.Z")
     if v != pv:
         errors.append(f"version mismatch: pyproject.toml={v!r} dlnet/__init__.py={pv!r}")
+    nv = npm_version(root)
+    if nv is not None and nv != v:
+        errors.append(f"version mismatch: pyproject.toml={v!r} {NPM_PACKAGE.as_posix()}={nv!r}")
     cl = root / "CHANGELOG.md"
     if not cl.exists():
         return [*errors, "CHANGELOG.md is missing"]
@@ -94,7 +110,7 @@ def check(root: Path = ROOT) -> list[str]:
     return errors
 
 
-DOC_VERSION = r"Phiên bản tài liệu: \*\*([^*]+)\*\*"
+DOC_VERSION = r"Docs version: \*\*([^*]+)\*\*"
 
 
 HAND_DOCS = (
@@ -143,13 +159,16 @@ def docs(base: str | None = None, root: Path = ROOT) -> tuple[list[str], bool]:
 
 
 def bump(new: str, today: str, root: Path = ROOT) -> None:
-    """Release commit edits: version in pyproject / __init__ / doc/README.md, CHANGELOG section and
+    """Release commit edits: version in pyproject / __init__ / npm package.json / doc/README.md, CHANGELOG section and
     links, regenerated doc/cli.md and doc/zoo.md."""
     old = pyproject_version(root)
     pp = root / "pyproject.toml"
     pp.write_text(pp.read_text().replace(f'version = "{old}"', f'version = "{new}"', 1))
     ip = root / "dlnet" / "__init__.py"
     ip.write_text(ip.read_text().replace(old, new))
+    npm = root / NPM_PACKAGE
+    if npm.exists():
+        npm.write_text(NPM_VERSION.sub(rf"\g<1>{new}\g<3>", npm.read_text(), count=1))
     cp = root / "CHANGELOG.md"
     c = cp.read_text()
     c = c.replace("## [Unreleased]\n", f"## [Unreleased]\n\n## [{new}] - {today}\n", 1)
@@ -160,7 +179,7 @@ def bump(new: str, today: str, root: Path = ROOT) -> None:
     cp.write_text(c)
     doc = root / "doc" / "README.md"
     if doc.exists():
-        doc.write_text(re.sub(DOC_VERSION, f"Phiên bản tài liệu: **{new}**", doc.read_text()))
+        doc.write_text(re.sub(DOC_VERSION, f"Docs version: **{new}**", doc.read_text()))
         import subprocess
 
         subprocess.run([sys.executable, str(root / "scripts" / "gen_docs.py")], check=True)
@@ -171,6 +190,8 @@ def bump(new: str, today: str, root: Path = ROOT) -> None:
 # version when one is missing.
 PLATFORMS = (("windows", "x64"), ("macos", "arm64"), ("linux", "x64"), ("linux", "arm64"))
 EXT = {"windows": ("setup.exe", "zip"), "macos": ("pkg", "tar.gz"), "linux": ("deb", "tar.gz")}
+LINUX_RPM = "rpm"  # Linux also ships a Fedora package (dnf install ./x.rpm); required like the rest
+RPM_ARCH = {"x64": "x86_64", "arm64": "aarch64"}
 
 
 def asset_names(version: str) -> dict[tuple[str, str], dict[str, str]]:
@@ -180,6 +201,8 @@ def asset_names(version: str) -> dict[tuple[str, str], dict[str, str]]:
         stem = f"DLNet-{version}-{osn}-{arch}"
         out[(osn, arch)] = {"installer": f"{stem}{'-' if inst == 'setup.exe' else '.'}{inst}",
                             "portable": f"{stem}.{port}"}  # fmt: skip
+        if osn == "linux":
+            out[(osn, arch)]["rpm"] = f"{stem}.{LINUX_RPM}"
     return out
 
 

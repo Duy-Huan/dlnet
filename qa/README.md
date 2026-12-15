@@ -1,48 +1,50 @@
-# Đội agent kiểm định chất lượng DLNet
+# DLNet quality-audit agent team
 
-Một bộ khung kiểm định dùng lại được: 4 agent độc lập chấm DLNet theo [`CHECKLIST.md`](CHECKLIST.md), mỗi agent một nhóm tiêu chí. Một agent điều phối gộp kết quả thành báo cáo tổng hợp và lộ trình nâng cấp. Kết quả của mỗi lần kiểm định nằm ở `qa/reports/<phiên bản>/`.
+A reusable audit framework: 4 independent agents grade DLNet against [`CHECKLIST.md`](CHECKLIST.md), each agent covering one group of criteria. A coordinating agent merges the results into a summary report and an upgrade roadmap. The results of each audit are in `qa/reports/<version>/`.
 
-| Agent (định nghĩa trong `.claude/agents/`) | Nhóm | Câu hỏi chính |
+| Agent (defined in `.claude/agents/`) | Group | Main question |
 |---|---|---|
-| `dlnet-reliability-auditor` | R1–R11 | Có tin được leaderboard không? (rò rỉ, tái lập, ổn định thứ hạng, val so với test, ngắn so với dài) |
-| `dlnet-sota-auditor` | C1–C6 | Mạng đầu ra có hiện đại không? (kiến trúc, công thức huấn luyện, so với mạng chuẩn cùng ngân sách) |
-| `dlnet-feasibility-auditor` | F1–F8 | Người dùng thật có đi được từ dữ liệu tới mô hình dùng được không? |
-| `dlnet-algorithm-auditor` | A1–A9 | Thuật toán có đúng nguồn và có hiệu quả đo được không? |
+| `dlnet-reliability-auditor` | R1–R11 | Can the leaderboard be trusted? (leakage, reproducibility, ranking stability, val vs test, short vs long) |
+| `dlnet-sota-auditor` | C1–C6 | Are the output networks state of the art? (architecture, training recipe, versus a standard network at the same budget) |
+| `dlnet-feasibility-auditor` | F1–F8 | Can a real user get from data to a usable model? |
+| `dlnet-algorithm-auditor` | A1–A9 | Are the algorithms faithful to their sources and do they have a measurable benefit? |
 
-## Cách chạy
+## How to run
 
-Trong Claude Code, ở thư mục repo:
+In Claude Code, in the repo directory:
 
-1. Chuẩn bị dữ liệu thật vào một thư mục (`QA_DATA`), ví dụ các bộ `.npz` ảnh (MNIST, Fashion-MNIST, CIFAR con), CSV bảng, ảnh siêu phổ `.mat`, và một thư mục làm việc (`QA_WORK`) nằm ngoài repo.
-2. Yêu cầu: *"Chạy đội kiểm định chất lượng DLNet theo qa/README.md, dữ liệu ở <QA_DATA>, làm việc ở <QA_WORK>"*. Agent điều phối khởi động song song 4 agent ở trên, mỗi agent nhận hai đường dẫn này cùng phiên bản đang kiểm.
-3. Mỗi agent ghi `qa/reports/<phiên bản>/<tên agent>.md`. Agent điều phối đọc cả 4 báo cáo, kiểm lại các phát hiện nghiêm trọng (chạy lại lệnh bằng chứng), rồi viết `SUMMARY.md` và cập nhật `agent.md` §18.
+1. Put real data in a directory (`QA_DATA`), e.g. image `.npz` sets (MNIST, Fashion-MNIST, a CIFAR subset), tabular CSVs, hyperspectral `.mat` images, and a working directory (`QA_WORK`) outside the repo.
+2. Ask: *"Run the DLNet quality-audit team following qa/README.md, data in <QA_DATA>, working in <QA_WORK>"*. The coordinating agent starts the 4 agents above in parallel, each receiving these two paths and the version being audited.
+3. Each agent writes `qa/reports/<version>/<agent name>.md`. The coordinating agent reads all 4 reports, re-verifies the critical findings (re-runs the evidence commands), then writes `SUMMARY.md` and updates `agent.md` §18.
 
-Quy trình chi tiết cho agent điều phối: skill [`skills/quality-audit`](../skills/quality-audit/SKILL.md).
+Detailed procedure for the coordinating agent: skill [`skills/quality-audit`](../skills/quality-audit/SKILL.md).
 
-## Mẫu báo cáo của mỗi agent
+Install and agent-integration scenarios (group I of the checklist) live in [`scenarios/`](scenarios/README.md) and are run by `python qa/run_scenarios.py`.
+
+## Report template for each agent
 
 ```markdown
-# Kiểm định <nhóm> — DLNet <phiên bản>
+# Audit of <group> — DLNet <version>
 
-## Môi trường và dữ liệu
-(máy, số CPU, có GPU không, các bộ dữ liệu đã dùng, tổng thời gian)
+## Environment and data
+(machine, number of CPUs, GPU or not, datasets used, total time)
 
-## Bảng chấm
-| ID | Kết quả (ĐẠT / MỘT PHẦN / KHÔNG ĐẠT / CHƯA ĐO ĐƯỢC) | Bằng chứng (lệnh, số đo, file:dòng) |
+## Scoring table
+| ID | Result (PASS / PARTIAL / FAIL / NOT MEASURED) | Evidence (command, measurement, file:line) |
 
-## Phát hiện
-### Nghiêm trọng (kết quả sai hoặc gây hiểu nhầm, sập, mất dữ liệu)
-### Quan trọng (làm giảm chất lượng hoặc khả năng dùng rõ rệt)
-### Nên có
+## Findings
+### Critical (wrong or misleading results, crashes, data loss)
+### Important (clearly reduce quality or usability)
+### Nice to have
 
-## Đề xuất nâng cấp
-| Đề xuất | Vì sao (bằng chứng) | Nguồn (paper / mã chuẩn) | Công sức S/M/L | Lợi ích kỳ vọng |
+## Upgrade proposals
+| Proposal | Why (evidence) | Source (paper / reference code) | Effort S/M/L | Expected benefit |
 
-## Giới hạn của lần kiểm định này
+## Limits of this audit
 ```
 
-## Nguyên tắc
+## Principles
 
-- Agent kiểm định **không sửa** mã DLNet; việc sửa thuộc về các mốc phát triển sau, dựa trên báo cáo.
-- Ngân sách epoch và `--threads 1` để số đo tái lập được và các agent không tranh CPU.
-- Không có bằng chứng thì không kết luận. Kiểm định chưa chạy trên GPU thì phải ghi rõ.
+- Audit agents **do not edit** DLNet code; fixes belong to later development milestones, based on the reports.
+- Epoch budgets and `--threads 1` so that measurements are reproducible and the agents do not compete for CPU.
+- No evidence, no conclusion. If the audit has not run on a GPU, state it explicitly.

@@ -360,3 +360,16 @@ def test_trainer_optimizers_of_paper_recipes():
         tr.fit(1)
     with pytest.raises(ValueError, match="unknown optimizer"):
         core.Trainer(torch.nn.Linear(4, 2), d, optimizer="lion")
+
+
+def test_cli_paper_check_json_prints_one_report_per_card(tmp_path, capsys):
+    import json
+
+    from dlnet import cli
+
+    good = _card(tmp_path)
+    off = _card(tmp_path, params=1, name="off.yaml")  # reports 1 parameter: not the built count
+    rc = cli.main(["paper", "check", str(good), str(off), "--json"])
+    reports = json.loads(capsys.readouterr().out)
+    assert [r["name"] for r in reports] == ["Toy Net", "Toy Net"]
+    assert rc == (1 if any(not r["ok"] for r in reports) else 0)

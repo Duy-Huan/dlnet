@@ -1,129 +1,129 @@
-# Kiến trúc DLNet
+# DLNet architecture
 
-Tài liệu này mô tả DLNet được tổ chức thế nào và dữ liệu đi qua những bước nào. Chi tiết thuật toán ở [algorithms.md](algorithms.md); cách dùng ở [user-guide.md](user-guide.md).
+This document describes how DLNet is organized and which steps the data goes through. Algorithm details are in [algorithms.md](algorithms.md); usage is in [user-guide.md](user-guide.md).
 
-## 1. Pipeline của `dlnet design`
+## 1. The `dlnet design` pipeline
 
 ```mermaid
 flowchart TD
-    A[Dữ liệu: CSV / npz / mat] --> B[Router chọn plugin<br/>plugins.route]
-    B --> C[prepare: chia 60/20/20,<br/>chuẩn hóa bằng thống kê TRAIN]
+    A[Data: CSV / npz / mat] --> B[Router picks a plugin<br/>plugins.route]
+    B --> C[prepare: 60/20/20 split,<br/>normalize with TRAIN statistics]
     C --> D[profile + data card<br/>profile.py, datacard.py]
-    C --> E[Baseline cổ điển<br/>reference.py / plugin.reference]
-    D --> F[Sinh ứng viên<br/>họ mô hình + zoo presets + mẫu ngẫu nhiên]
-    F --> G[Cost model: tham số, FLOPs, VRAM<br/>zoo/cost.py, --max-*]
-    G --> H[Zero-cost proxy<br/>proxies.py, chỉ đo]
-    H --> I[Chọn / xếp hạng hạt giống: prior, meta kNN + portfolio,<br/>surrogate ZAP, AI advisor tùy chọn; seeds.py]
-    I --> J[Tìm kiếm: successive halving<br/>hoặc Hyperband, search.py]
-    J --> K[Aging evolution trên zoo<br/>zoo/space.py]
-    K --> L[Giai đoạn 2: nhiều seed / nhiều lần chia]
-    L --> M[Ước lượng hyperparameter<br/>hparams.py]
-    M --> N[Xếp hạng theo --objective<br/>objectives.py]
-    N --> O[Xuất Top-K + leaderboard<br/>export.py]
+    C --> E[Classical baselines<br/>reference.py / plugin.reference]
+    D --> F[Generate candidates<br/>model families + zoo presets + random samples]
+    F --> G[Cost model: params, FLOPs, VRAM<br/>zoo/cost.py, --max-*]
+    G --> H[Zero-cost proxy<br/>proxies.py, measure only]
+    H --> I[Select / rank seeds: prior, meta kNN + portfolio,<br/>ZAP surrogate, optional AI advisor; seeds.py]
+    I --> J[Search: successive halving<br/>or Hyperband, search.py]
+    J --> K[Aging evolution on the zoo<br/>zoo/space.py]
+    K --> L[Stage 2: multiple seeds / multiple splits]
+    L --> M[Hyperparameter estimation<br/>hparams.py]
+    M --> N[Rank by --objective<br/>objectives.py]
+    N --> O[Export Top-K + leaderboard<br/>export.py]
     E --> O
 ```
 
-Ngân sách (`--budget`, giây hoặc epoch, `dlnet/clock.py`) chia: tối đa 10% cho proxy (tính từ lúc bắt đầu bước proxy), 80% đầu cho tìm kiếm và tiến hóa, 20% cuối cho hyperparameter. Trong successive halving mỗi rung được một phần ngân sách bằng nhau (phần dư chuyển sang rung sau); tiến hóa chỉ chạy khi còn đủ ngân sách cho con tới 12 epoch; ngân sách còn lại sau tìm kiếm dùng để đưa finalist về cùng số epoch (`equalize`), chạy lại finalist tốt nhất (`more_runs`), rồi ước lượng hyperparameter (`--hparams`). Một lần huấn luyện chỉ được bắt đầu khi dự báo xong trước hạn của giai đoạn (`search.Pace`: giây/epoch đo trên trainer, hoặc theo FLOPs cho ứng viên chưa train; ngân sách epoch thì đúng bằng số epoch). Hết giờ giữa chừng thì DLNet vẫn xếp hạng những gì đã xong và luôn có ít nhất một kết quả. `clock.stage()` ghi giây và epoch của từng giai đoạn vào khối `budget` của leaderboard.
+The budget (`--budget`, seconds or epochs, `dlnet/clock.py`) is split as follows: at most 10% for proxies (counted from the start of the proxy step), the first 80% for search and evolution, the last 20% for hyperparameters. In successive halving each rung gets an equal share of the budget (any remainder carries over to the next rung); evolution runs only when enough budget is left for the children to reach 12 epochs; the budget left after search is used to bring the finalists to the same number of epochs (`equalize`), rerun the best finalist (`more_runs`), and then estimate hyperparameters (`--hparams`). A training run only starts when it is predicted to finish before the deadline of the stage (`search.Pace`: seconds per epoch measured on the trainer, or derived from FLOPs for candidates not yet trained; for an epoch budget it is exactly the number of epochs). If time runs out midway, DLNet still ranks whatever has finished and always has at least one result. `clock.stage()` records the seconds and epochs of each stage in the `budget` block of the leaderboard.
 
-Thiết bị (`--device`, `--amp`): `core.Trainer` đặt mô hình lên thiết bị, chép dữ liệu lên đó một lần cho mỗi bộ dữ liệu (`Trainer.split`; HSI chép cả cube và cắt patch trên GPU, `hsi_data.PatchStore.to`), dùng autocast (bf16, hoặc fp16 kèm `GradScaler`) và `channels_last` cho ảnh trên CUDA. Ước lượng hyperparameter dùng thiết bị của trainer. Data card, proxy, surrogate, cost model (thiết bị `meta`) và baseline cổ điển chạy trên CPU. Gói xuất ra có cùng `core.py`, nên `train.py --device/--amp` cũng dùng GPU.
+Device (`--device`, `--amp`): `core.Trainer` puts the model on the device and copies the data there once per dataset (`Trainer.split`; for HSI it copies the whole cube and cuts patches on the GPU, `hsi_data.PatchStore.to`), uses autocast (bf16, or fp16 with `GradScaler`) and `channels_last` for images on CUDA. Hyperparameter estimation uses the trainer's device. The data card, proxies, surrogate, cost model (`meta` device) and classical baselines run on the CPU. The exported package has the same `core.py`, so `train.py --device/--amp` can also use the GPU.
 
-Cả lần chạy nằm trong `threads.limit(n)` (`--threads`): torch, OpenBLAS và hai runtime OpenMP (torch, scikit-learn) bị giới hạn cùng một số luồng, tránh treo khi nhiều tiến trình tranh CPU.
+The whole run sits inside `threads.limit(n)` (`--threads`): torch, OpenBLAS and the two OpenMP runtimes (torch, scikit-learn) are capped to the same number of threads, avoiding hangs when many processes compete for the CPU.
 
-## 2. Thư mục mã
+## 2. Code layout
 
-| Đường dẫn | Vai trò |
+| Path | Role |
 |---|---|
-| `dlnet/cli.py` | Lệnh `design`, `selfcheck`, `zoo`; nối mọi bước ở trên |
-| `dlnet/plugins/` | Mọi thứ phụ thuộc loại dữ liệu: `tabular.py`, `hsi.py`, `arrays.py` (ảnh phân loại, phân đoạn, tái tạo; chuỗi thời gian; đồ thị; recommender) |
-| `dlnet/core.py`, `array_data.py`, `hsi_data.py` | Nạp, chia, chuẩn hóa dữ liệu; `Trainer` (AdamW, cosine, chọn checkpoint theo validation) |
-| `dlnet/zoo/` | Kho module và ngữ pháp kiến trúc (mục 3) |
-| `dlnet/paper.py`, `papers/` | Thẻ mạng từ paper (YAML) → spec `graph` → gói; mức trung thành A/B/C, `paper verify` so với mã gốc |
-| `dlnet/diagram.py`, `dlnet/notebook.py`, `dlnet/standalone.py` | Sơ đồ khối SVG, notebook huấn luyện, `model.py` thuần PyTorch của gói |
-| `dlnet/search.py` | Successive halving, Hyperband, giai đoạn nhiều seed, cache lần chạy, chọn Top-K đa dạng |
-| `dlnet/objectives.py` | Hướng tối ưu: accuracy, params, flops, balanced (MnasNet), pareto (NSGA-II) |
-| `dlnet/datacard.py`, `seeds.py`, `meta.py`, `surrogate.py` | Đặc trưng dữ liệu, chọn hạt giống, học từ các lần chạy trước (kNN, portfolio, surrogate ZAP) |
-| `dlnet/advisor.py` | Tùy chọn AI: advisor gọi AI CLI ([ai-advisor.md](ai-advisor.md)) |
-| `dlnet/mcp_http.py`, `mcp_server.py`, `mcp_tools.py`, `service.py` | MCP server `dlnet serve`: transport Streamable HTTP (xác thực, phiên, SSE, tải tệp), tầng giao thức (hai thế hệ MCP), 20 tool, workspace cô lập và hàng đợi job ([mcp-server.md](mcp-server.md)) |
-| `dlnet/ui_server.py`, `dlnet/ui/` (`index.html`, `app.js`, `app.css`, `i18n/en.json`, `i18n/vi.json`) | giao diện web tùy chọn `dlnet ui` (v1.7): máy chủ HTTP chỉ trên 127.0.0.1, token mỗi phiên, gọi cùng các tool của MCP (`mcp_tools.Service`); trang tĩnh JavaScript thuần, chữ lấy từ hai từ điển đồng bộ, màu qua biến CSS cho sáng/tối ([ui.md](ui.md)) |
-| `dlnet/plan.py` | `dlnet plan` / tool `dlnet_plan`: ước lượng một lần `design` (đo một bước huấn luyện mỗi mạng, mô phỏng successive halving theo ngân sách) |
-| `dlnet/stats.py`, `dlnet/latex.py` | so sánh paper với top-1: kiểm định t ghép cặp theo lần chạy, hiệu chỉnh Holm; bảng `results.tex` (booktabs) |
-| `dlnet/zoo/ops_prim.py` | (v1.8) thư viện lớp cơ bản cho thẻ paper và importer: gần đủ `torch.nn` (conv / conv transpose theo từng trục, mọi chuẩn hóa, activation, pooling, upsample, pad, embedding, LSTM / GRU) và các phép tensor (reshape, permute, slice, select, chunk, reduce, phép toán với hằng, fft); kiểu `nd` cho tensor không thuộc kiểu nào có sẵn; nút gộp nhiều đầu vào (`add`, `sub`, `mul`, `div`, `concat`/`stack` theo trục, `matmul`, `attention`, `mha`, `einsum`, `linear_fn`, `conv_fn`); `param` (tham số học được) và `static` (`StaticExpr`: phép tính chỉ trên trọng số, như bảng relative position bias). Tag `primitive`: tìm kiếm không chọn |
-| `dlnet/zoo/ops_lib.py` | (v1.8) lớp của thư viện mà mạng công bố dùng nguyên khối: shifted-window attention của Swin v1/v2 port từ torchvision |
-| `dlnet/zoo/ops_v18.py` | (v1.8) khối hiệu quả cho tìm kiếm, port từ timm và đối chiếu trùng từng bit: `pconv_block` (FasterNet), `gated_cnn_block` (MambaOut), `mobilevit_block`, `mobilevitv2_block`, `sdta_block` (EdgeNeXt) |
-| `dlnet/paper_import.py` | (viết lại ở v1.8) `torch.fx` + một lần chạy thật: mỗi nút thành một dòng thẻ, ghi tên lớp gốc (`ref`); lớp dùng lại (`share`), trục batch gộp/tách, tensor time-major, hằng số lớn ra `.constants.npz`; (v1.8.1) dò theo giá trị thật khi `torch.fx` thường thất bại (`_ConcreteTracer`), hằng tính từ kích thước, phép tại chỗ; `rebuild_check` / `copy_weights` (chép trọng số theo tên lớp) dùng cho `paper verify` và `scripts/bench_import.py` |
-| `dlnet/proxies.py`, `hparams.py`, `profile.py` | Zero-cost proxy; lr / batch / weight decay; intrinsic dimension |
-| `dlnet/export.py`, `reference.py` | Gói đầu ra, leaderboard, quy tắc kết luận; baseline cổ điển |
-| `dlnet/clock.py`, `threads.py`, `jsonsafe.py` | Đồng hồ ngân sách và báo cáo theo giai đoạn; giới hạn luồng; ghi JSON chuẩn (`NaN` → `null`) |
-| `dlnet/unfold*.py`, `gan_*.py` | Lệnh `unfold` (LISTA) và `gan` (DCGAN) |
-| `scripts/` | Đối chiếu với mã gốc (`verify_*.py`), đo đạc (`bench_*.py`), phát hành, sinh tài liệu |
+| `dlnet/cli.py` | The `design`, `selfcheck`, `zoo` commands; wires together every step above |
+| `dlnet/plugins/` | Everything that depends on the data type: `tabular.py`, `hsi.py`, `arrays.py` (image classification, segmentation, reconstruction; time series; graphs; recommender) |
+| `dlnet/core.py`, `array_data.py`, `hsi_data.py` | Load, split and normalize data; `Trainer` (AdamW, cosine, checkpoint selection by validation) |
+| `dlnet/zoo/` | The module zoo and the architecture grammar (section 3) |
+| `dlnet/paper.py`, `papers/` | Network cards from papers (YAML) → `graph` spec → package; fidelity levels A/B/C, `paper verify` compares against the original code |
+| `dlnet/diagram.py`, `dlnet/notebook.py`, `dlnet/standalone.py` | SVG block diagram, training notebook, the package's pure-PyTorch `model.py` |
+| `dlnet/search.py` | Successive halving, Hyperband, multi-seed stage, run cache, diverse Top-K selection |
+| `dlnet/objectives.py` | Optimization objectives: accuracy, params, flops, balanced (MnasNet), pareto (NSGA-II) |
+| `dlnet/datacard.py`, `seeds.py`, `meta.py`, `surrogate.py` | Data features, seed selection, learning from earlier runs (kNN, portfolio, ZAP surrogate) |
+| `dlnet/advisor.py` | Optional AI: advisor that calls an AI CLI ([ai-advisor.md](ai-advisor.md)) |
+| `dlnet/mcp_http.py`, `mcp_server.py`, `mcp_tools.py`, `service.py` | The `dlnet serve` MCP server: Streamable HTTP transport (authentication, sessions, SSE, file transfer), protocol layer (two MCP generations), 20 tools, isolated workspace and job queue ([mcp-server.md](mcp-server.md)) |
+| `dlnet/ui_server.py`, `dlnet/ui/` (`index.html`, `app.js`, `app.css`, `i18n/en.json`) | optional web interface `dlnet ui` (v1.7): HTTP server on 127.0.0.1 only, per-session token, calls the same MCP tools (`mcp_tools.Service`); static plain-JavaScript page, English strings from `i18n/en.json`, colors via CSS variables for light/dark ([ui.md](ui.md)) |
+| `dlnet/plan.py` | `dlnet plan` / tool `dlnet_plan`: estimates one `design` run (measures one training step per network, simulates successive halving against the budget) |
+| `dlnet/stats.py`, `dlnet/latex.py` | compare papers with top-1: paired t-test over runs, Holm correction; `results.tex` table (booktabs) |
+| `dlnet/zoo/ops_prim.py` | (v1.8) primitive-layer library for paper cards and the importer: nearly all of `torch.nn` (conv / conv transpose per axis, all normalizations, activations, pooling, upsample, pad, embedding, LSTM / GRU) and tensor operations (reshape, permute, slice, select, chunk, reduce, operations with constants, fft); the `nd` kind for tensors that fit none of the existing kinds; nodes that merge several inputs (`add`, `sub`, `mul`, `div`, `concat`/`stack` along an axis, `matmul`, `attention`, `mha`, `einsum`, `linear_fn`, `conv_fn`); `param` (learnable parameter) and `static` (`StaticExpr`: a computation on weights only, such as a relative position bias table). Tag `primitive`: not picked by search |
+| `dlnet/zoo/ops_lib.py` | (v1.8) layers of a library that published networks use as whole blocks: the shifted-window attention of Swin v1/v2, ported from torchvision |
+| `dlnet/zoo/ops_v18.py` | (v1.8) efficient blocks for search, ported from timm and checked bit for bit: `pconv_block` (FasterNet), `gated_cnn_block` (MambaOut), `mobilevit_block`, `mobilevitv2_block`, `sdta_block` (EdgeNeXt) |
+| `dlnet/paper_import.py` | (rewritten in v1.8) `torch.fx` + one real run: each node becomes a card line that records the original class name (`ref`); reused layers (`share`), merged/split batch axis, time-major tensors, large constants go to `.constants.npz`; (v1.8.1) tracing by real values when plain `torch.fx` fails (`_ConcreteTracer`), constants computed from sizes, in-place operations; `rebuild_check` / `copy_weights` (copies weights by layer name) are used by `paper verify` and `scripts/bench_import.py` |
+| `dlnet/proxies.py`, `hparams.py`, `profile.py` | Zero-cost proxies; lr / batch / weight decay; intrinsic dimension |
+| `dlnet/export.py`, `reference.py` | Output package, leaderboard, conclusion rules; classical baselines |
+| `dlnet/clock.py`, `threads.py`, `jsonsafe.py` | Budget clock and per-stage reporting; thread limits; standard JSON output (`NaN` → `null`) |
+| `dlnet/unfold*.py`, `gan_*.py` | The `unfold` (LISTA) and `gan` (DCGAN) commands |
+| `scripts/` | Checks against the original code (`verify_*.py`), measurements (`bench_*.py`), release, docs generation |
 
-## 3. Kho module (zoo)
+## 3. Module zoo
 
-Mọi mạng của DLNet được mô tả bằng một **spec** JSON và dựng bởi `dlnet/zoo/core.py`.
+Every DLNet network is described by a JSON **spec** and built by `dlnet/zoo/core.py`.
 
-- **Kiểu tensor** (không tính chiều batch): `vec (D)`, `seq (T, D)`, `ser (C, T)`, `map (C, H, W)`, `vol (C, D, H, W)`, `graph (N, F+N)`, `ids (F)`.
-- **Op**: một module một vào một ra, đăng ký bằng `@op(name, kinds, kout, space, tags, source)`. `space` liệt kê giá trị hợp lệ của tham số; `tags` (`block`, `down`, `attn`, `stem`, `adapt`, ...) cho ngữ pháp biết op được đặt ở đâu. Danh mục: [zoo.md](zoo.md).
-- **Combinator**: `seq`, `res` (residual, có drop path), `par` (nhánh song song: concat / sum / gate), `rep` (lặp), `moe` (mixture of experts: soft / top-k / product), `encdec` (encoder nhiều stage + một trong 11 decoder phân đoạn).
-- **Kiểm tra tĩnh**: `zoo.check(spec, kind, dims)` dựng mạng trên thiết bị `meta` (không tốn bộ nhớ) để suy ra shape và số tham số; spec sai bị loại trước khi huấn luyện.
-- **Head**: `build_model` thêm head phân loại / hồi quy (`cls`), dự đoán dày (`dense`) hoặc không (`none`).
-- **Ngữ pháp** (`zoo/space.py`): lấy mẫu kiến trúc ngẫu nhiên đúng kiểu, 9 phép đột biến (đổi tham số, đổi op, chèn, xóa, bọc residual, lặp, đổi độ rộng, thành MoE, đổi decoder), lai ghép.
-- **Preset** (`zoo/presets.py`): kiến trúc nổi tiếng viết thành spec (ResNet, ResNeXt, DenseNet, MobileNet, EfficientNet, ConvNeXt, RegNet, Swin-like, ViT, GhostNet, RepVGG, PoolFormer, Res2Net, SKNet, ResNeSt, U-Net, Unet++, DeepLabV3+, ...).
-- **Họ mô hình** (`zoo/families.py`): công thức "cấu hình → spec" cho từng miền (tabular, image, segmentation, timeseries, hsi, graph, recsys, reconstruction).
-- **Bổ sung v1.4** (`zoo/ops_more.py`): 21 module lấp chỗ trống sau khi rà kho với timm, PyTorch Geometric, Time-Series-Library, FuxiCTR (chuỗi thời gian tuyến tính / MLP, GNN kinh điển, tương tác trường của CTR, Set Transformer, gộp token bằng attention, khối ảnh InceptionNeXt / FocalNet / PVTv2 / non-local / SimAM / BlurPool / GeM) và 13 họ dùng chúng; đối chiếu bằng `scripts/verify_more.py`.
-- **Nguồn**: torchvision, timm, segmentation_models_pytorch, MONAI, rasbt/deeplearning-models, cortex, openrec, mamba; 63 khối đã đối chiếu số học với mã gốc ([THIRD_PARTY.md](../THIRD_PARTY.md)).
+- **Tensor kinds** (batch dimension not counted): `vec (D)`, `seq (T, D)`, `ser (C, T)`, `map (C, H, W)`, `vol (C, D, H, W)`, `graph (N, F+N)`, `ids (F)`.
+- **Op**: a module with one input and one output, registered with `@op(name, kinds, kout, space, tags, source)`. `space` lists the valid parameter values; `tags` (`block`, `down`, `attn`, `stem`, `adapt`, ...) tell the grammar where the op may be placed. Catalog: [zoo.md](zoo.md).
+- **Combinator**: `seq`, `res` (residual, with drop path), `par` (parallel branches: concat / sum / gate), `rep` (repeat), `moe` (mixture of experts: soft / top-k / product), `encdec` (multi-stage encoder + one of 11 segmentation decoders).
+- **Static check**: `zoo.check(spec, kind, dims)` builds the network on the `meta` device (no memory cost) to infer shapes and the parameter count; an invalid spec is rejected before training.
+- **Head**: `build_model` adds a classification / regression head (`cls`), a dense-prediction head (`dense`), or none (`none`).
+- **Grammar** (`zoo/space.py`): samples random architectures of the correct kind, 9 mutations (change parameter, change op, insert, delete, wrap in residual, repeat, change width, turn into MoE, change decoder), crossover.
+- **Presets** (`zoo/presets.py`): well-known architectures written as specs (ResNet, ResNeXt, DenseNet, MobileNet, EfficientNet, ConvNeXt, RegNet, Swin-like, ViT, GhostNet, RepVGG, PoolFormer, Res2Net, SKNet, ResNeSt, U-Net, Unet++, DeepLabV3+, ...).
+- **Model families** (`zoo/families.py`): "configuration → spec" recipes for each domain (tabular, image, segmentation, timeseries, hsi, graph, recsys, reconstruction).
+- **v1.4 additions** (`zoo/ops_more.py`): 21 modules that fill gaps found after auditing the zoo against timm, PyTorch Geometric, Time-Series-Library, FuxiCTR (linear / MLP time series, classic GNNs, CTR field interactions, Set Transformer, attention token pooling, the image blocks InceptionNeXt / FocalNet / PVTv2 / non-local / SimAM / BlurPool / GeM) and 13 families that use them; checked with `scripts/verify_more.py`.
+- **Sources**: torchvision, timm, segmentation_models_pytorch, MONAI, rasbt/deeplearning-models, cortex, openrec, mamba; 63 blocks checked numerically against the original code ([THIRD_PARTY.md](../THIRD_PARTY.md)).
 
-## 4. Plugin
+## 4. Plugins
 
-Một plugin (`dlnet/plugins/__init__.py: DomainPlugin`) cài: `detect` (độ tin cậy dữ liệu thuộc về nó), `prepare`, `profile`, `generate` (họ mô hình), `zoo_input` (kiểu tensor cho zoo), `build_model`, `reference` (baseline cổ điển cùng mức thông tin), `reference_for` (baseline công bằng cho một cấu hình, ví dụ PCA cùng kích thước mã cho autoencoder), mẫu `train.py` và test của gói xuất.
+A plugin (`dlnet/plugins/__init__.py: DomainPlugin`) implements: `detect` (confidence that the data belongs to it), `prepare`, `profile`, `generate` (model families), `zoo_input` (tensor kind for the zoo), `build_model`, `reference` (classical baseline with the same information), `reference_for` (a fair baseline for one configuration, for example PCA with the same code size for an autoencoder), the `train.py` template and the tests of the exported package.
 
-| Plugin | Dữ liệu | Metric chính |
+| Plugin | Data | Main metric |
 |---|---|---|
 | `tabular` | CSV + `--target` | accuracy / balanced accuracy / RMSE |
-| `hsi` | cube siêu phổ + ground truth (`.mat`, `.npz`, `.npy`) | OA, kappa |
+| `hsi` | hyperspectral cube + ground truth (`.mat`, `.npz`, `.npy`) | OA, kappa |
 | `image_classification` | `.npz`: `X (N,H,W[,C])`, `y (N,)` | accuracy |
 | `image_segmentation` | `.npz`: `X`, mask `y (N,H,W)` | mIoU |
-| `image_reconstruction` | `.npz`: chỉ `X` | MSE, PSNR |
-| `hsi_sr` | cube siêu phổ độ phân giải cao (`.npz` có `hr`, hoặc `.mat` / `.npy` với `--plugin hsi_sr`) | MPSNR; MSSIM, SAM, ERGAS |
+| `image_reconstruction` | `.npz`: `X` only | MSE, PSNR |
+| `hsi_sr` | high-resolution hyperspectral cube (`.npz` with `hr`, or `.mat` / `.npy` with `--plugin hsi_sr`) | MPSNR; MSSIM, SAM, ERGAS |
 | `timeseries` | `.npz`: `X (N,T[,C])`, `y` | accuracy / RMSE |
 | `graph` | `.npz`: `X (G,N,F)`, `A (G,N,N)`, `y (G)` | accuracy |
-| `recsys` | `.npz`: `ids (N,F)` nguyên, `y` | RMSE / accuracy |
+| `recsys` | `.npz`: integer `ids (N,F)`, `y` | RMSE / accuracy |
 
-## 5. Gói đầu ra
+## 5. Output package
 
 ```
 dlnet_out/
-  leaderboard.md, leaderboard.json   xếp hạng, baseline, kết luận, Pareto front, proxy, data card, ngân sách
-  baselines.ipynb                    notebook Jupyter / Colab: setup, dữ liệu, sơ đồ, huấn luyện, so sánh, dùng lại (dlnet/notebook.py)
-  profile.json                       hồ sơ dữ liệu
-  reference/results.json             baseline cổ điển
-  top1_<họ>/                         một gói độc lập cho mỗi baseline
-    model.py                          CHÍNH MẠNG ĐƯỢC SINH RA, viết bằng PyTorch thuần (chỉ import torch): mã các khối + lời gọi dựng mạng
-    core.py  array_data.py            vòng huấn luyện và dựng dữ liệu (không phụ thuộc DLNet)
-    config.yaml                       spec, hyperparameter, cách dựng lại dữ liệu
-    architecture.svg                  sơ đồ khối kiểu paper vẽ từ spec (dlnet/diagram.py)
-    train.py                          huấn luyện đầy đủ: python train.py --data ...  -> model.pt, preprocess.json
-    predict.py, inference.py          dự đoán trên file mới (nhãn gốc), xuất torch.export / ONNX
-    report.md                         số đo, nguồn gốc, chi phí
-    tests/test_model.py               kiểm tra shape
+  leaderboard.md, leaderboard.json   ranking, baselines, conclusion, Pareto front, proxies, data card, budget
+  baselines.ipynb                    Jupyter / Colab notebook: setup, data, diagram, training, comparison, reuse (dlnet/notebook.py)
+  profile.json                       data profile
+  reference/results.json             classical baselines
+  top1_<family>/                     one standalone package per baseline
+    model.py                          THE GENERATED NETWORK ITSELF, written in pure PyTorch (imports only torch): block code + the call that builds the network
+    core.py  array_data.py            training loop and data construction (no dependency on DLNet)
+    config.yaml                       spec, hyperparameters, how to rebuild the data
+    architecture.svg                  paper-style block diagram drawn from the spec (dlnet/diagram.py)
+    train.py                          full training: python train.py --data ...  -> model.pt, preprocess.json
+    predict.py, inference.py          predict on a new file (original labels), export torch.export / ONNX
+    report.md                         measurements, provenance, cost
+    tests/test_model.py               shape check
 ```
 
-**`model.py` độc lập (v1.0, `dlnet/standalone.py`).** Trước v1.0 `model.py` chỉ là `from zoo import build_model` kèm bản sao cả thư mục `zoo/`; mạng thật nằm trong spec của `config.yaml`. Nay `model.py` chứa nguồn của đúng các lớp mà mạng dùng (chép từ `dlnet/zoo`, không thừa) và hàm `build_model()` viết ra cây module bằng các lời gọi constructor tường minh. Cách sinh: dựng mạng một lần trong khi ghi lại đối số `__init__` của mọi module, viết lại cây module thành biểu thức, rồi lần theo tên để gom nguồn. Trước khi ghi, file được chạy thử và so với mạng đã tìm kiếm: cùng tên và kích thước tham số, cùng seed cho cùng trọng số khởi tạo, cùng đầu ra; kết quả ghi ở `report.md` ("identical"). Mạng nào không viết được theo cách này thì giữ dạng cũ (`model.py` + `zoo/`) và `report.md` nêu lý do. Gói cũ chuyển bằng `python -m dlnet standalone <thư mục gói>`; `model.pt` đã train vẫn nạp được vì tên tham số không đổi. Giới hạn: mạng phân đoạn encoder–decoder kéo theo nguồn của cả 11 decoder (file dài khoảng 750 dòng).
+**Standalone `model.py` (v1.0, `dlnet/standalone.py`).** Before v1.0, `model.py` was only `from zoo import build_model` together with a copy of the whole `zoo/` directory; the real network lived in the spec in `config.yaml`. Now `model.py` contains the source of exactly the layers the network uses (copied from `dlnet/zoo`, nothing extra) and a `build_model()` function that writes out the module tree as explicit constructor calls. How it is generated: build the network once while recording the `__init__` arguments of every module, rewrite the module tree as expressions, then follow the names to collect the sources. Before writing, the file is run and compared with the searched network: same parameter names and sizes, the same seed gives the same initial weights, the same output; the result is recorded in `report.md` ("identical"). A network that cannot be written this way keeps the old form (`model.py` + `zoo/`) and `report.md` states the reason. Old packages are converted with `python -m dlnet standalone <package directory>`; a trained `model.pt` can still be loaded because parameter names do not change. Limitation: an encoder–decoder segmentation network drags in the source of all 11 decoders (a file of about 750 lines).
 
-Gói chưa có trọng số khi vừa xuất: kết quả tìm kiếm là kết quả của ngân sách ngắn, nên gói được huấn luyện lại bằng `train.py`, lệnh này lưu `model.pt` và `preprocess.json` (thống kê chuẩn hóa TRAIN, cột, lớp; mỗi hàm dựng dữ liệu ghi khối `preprocess`). `inference.prepare_input` áp đúng các thống kê đó lên file mới.
+A package has no weights right after export: the search result is the result of a short budget, so the package is retrained with `train.py`, which saves `model.pt` and `preprocess.json` (TRAIN normalization statistics, columns, classes; each data-building function writes a `preprocess` block). `inference.prepare_input` applies exactly those statistics to the new file.
 
-Công thức huấn luyện (`core.RECIPE`, `--recipe`): `modern` thêm augmentation cho ảnh (`Trainer._augment`: dịch theo số nguyên pixel và lật ngang bằng một phép lấy mẫu affine trên thiết bị; mask phân đoạn lật cùng ảnh) và label smoothing 0,1; `train_full` dùng warm-up tuyến tính 5 % rồi cosine.
+Training recipe (`core.RECIPE`, `--recipe`): `modern` adds image augmentation (`Trainer._augment`: integer-pixel shifts and horizontal flips via one affine sampling operation on the device; segmentation masks are flipped together with the image) and label smoothing 0.1; `train_full` uses a 5 % linear warm-up and then cosine.
 
-## 6. Nguyên tắc đánh giá
+## 6. Evaluation principles
 
-- Mọi bước fit (chuẩn hóa, PCA) chỉ dùng split train; HSI chia theo khối được đề xuất để tránh rò rỉ.
-- So với baseline cổ điển cùng mức thông tin; top-1 chỉ được ghi "thắng" khi hơn baseline tốt nhất trên validation quá mức nhiễu **và** hơn mọi baseline trên test quá sai số lấy mẫu của tập test.
-- Chỉ so điểm của các mô hình cùng số epoch (`search.equalize`, `search.final_order`); nhiễu của một lần chạy là sai số lấy mẫu của tập validation (`search.sampling_noise`).
-- Một ứng viên ném lỗi hoặc phân kỳ (loss NaN/inf ở mọi batch của một epoch, điểm validation không hữu hạn) bị loại và ghi vào `failed_candidates`, không làm dừng lần chạy.
-- Proxy và quy tắc chọn hạt giống không loại ứng viên khi chưa có số đo chứng minh (`agent.md` §16).
+- Every fit step (normalization, PCA) uses only the train split; for HSI a block split is proposed to avoid leakage.
+- Comparison against classical baselines with the same information; top-1 is recorded as "wins" only when it beats the best baseline on validation by more than the noise **and** beats every baseline on test by more than the sampling error of the test set.
+- Only scores of models with the same number of epochs are compared (`search.equalize`, `search.final_order`); the noise of a single run is the sampling error of the validation set (`search.sampling_noise`).
+- A candidate that raises an error or diverges (NaN/inf loss on every batch of an epoch, non-finite validation score) is dropped and recorded in `failed_candidates`, without stopping the run.
+- Proxies and the seed-selection rule do not drop candidates without a measurement that justifies it (`agent.md` §16).
 
-## 7. Kiểm thử
+## 7. Testing
 
-- Coverage **100 %** (từ v1.9.0), đo trên toàn bộ test: unit, regression, e2e, kể cả lệnh CLI chạy trong tiến trình con (`coverage` với `patch = ["subprocess"]`). Job CI `coverage` fail nếu dưới 100 %.
-- `# pragma: no cover - <lý do>` chỉ dành cho dòng CI không chạy được: cần GPU CUDA (2 dòng trong `dlnet/core.py`) hoặc chỉ chạy trên Windows (2 dòng trong `dlnet/service.py`).
-- Regression test (`pytest -m regression`): `tests/test_regression.py`, `test_regression_v18.py`, `test_regression_v19.py`. Mỗi test đỏ trên mã trước khi sửa lỗi tương ứng.
-- Test cho nhánh từ chối và nhánh dự phòng: `tests/test_cov_*.py`.
+- Coverage **100 %** (since v1.9.0), measured over all tests: unit, regression, e2e, including CLI commands run in child processes (`coverage` with `patch = ["subprocess"]`). The CI job `coverage` fails below 100 %.
+- `# pragma: no cover - <reason>` is only for lines CI cannot run: those that need a CUDA GPU (2 lines in `dlnet/core.py`) or run only on Windows (2 lines in `dlnet/service.py`).
+- Regression tests (`pytest -m regression`): `tests/test_regression.py`, `test_regression_v18.py`, `test_regression_v19.py`. Each test fails on the code before the corresponding bug fix.
+- Tests for refusal branches and fallback branches: `tests/test_cov_*.py`.

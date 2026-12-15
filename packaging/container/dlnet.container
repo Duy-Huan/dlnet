@@ -16,6 +16,12 @@ Volume=dlnet-work.volume:/workspace:Z
 # the Google Colab login (Lab page) lives in its own volume
 Volume=dlnet-colab.volume:/colab:Z
 AutoUpdate=registry
+# liveness: the MCP server's /healthz (no token needed; the dashboard starts it with the container)
+HealthCmd=python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8765/healthz', timeout=5)"
+HealthInterval=30s
+HealthTimeout=10s
+HealthRetries=3
+NoNewPrivileges=true
 # GPU (NVIDIA, CDI; run `sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml` once): remove the # below.
 # The container then scans the GPU and installs the matching PyTorch into the volume on its first start.
 #AddDevice=nvidia.com/gpu=all

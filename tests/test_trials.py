@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from dlnet import mcp_tools, report, service, trials, trials_cli
+from dlnet import manifest, mcp_tools, report, service, trials, trials_cli
 from dlnet.service import ServiceError
 
 
@@ -161,6 +161,7 @@ def test_old_package_gets_tracking_and_scores_from_the_log(tr):
     )
     core = old / "core.py"
     core.write_text(core.read_text().replace("DLNET_TRACK", "DLNET_X"))  # as exported before v2.3
+    manifest.seal(old)  # an old package its owner has read and sealed
     g = _wait(t, t.start("runs/old", "data/t.csv", HP)["id"])
     assert "DLNET_TRACK" in (t.path(g["id"]) / "package" / "core.py").read_text()
     assert g["epochs_done"] == 3 and g["final"]
@@ -443,11 +444,13 @@ def test_a_package_from_before_lr_wd_batch_is_refused_clearly(tr):
     train = t.ws.path(pkg) / "train.py"
     keep = train.read_text()
     train.write_text(keep.replace("--lr", "--learning-rate-old"))
+    manifest.seal(t.ws.path(pkg))
     try:
         with pytest.raises(ServiceError, match="older DLNet: its train.py has no --lr"):
             t.start(pkg, "data/t.csv", {"target": "y", "lr": 0.01})
     finally:
         train.write_text(keep)
+        manifest.seal(t.ws.path(pkg))
 
 
 def test_a_train_py_without_weights_does_not_break_promotion(tr):

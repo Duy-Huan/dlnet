@@ -13,8 +13,11 @@ Records live in `<workspace>/sweeps/<id>/sweep.json`; the trials are ordinary tr
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import json
+import math
+import os
 import random
 import secrets
 import threading
@@ -70,9 +73,15 @@ def _num(k: str, v):
         x = float(v)
     except (TypeError, ValueError) as e:
         raise ServiceError(f"{k}: {v!r} is not a number") from e
+    if not math.isfinite(x):
+        raise ServiceError(f"{k}: {v!r} must be a finite number")
     if x <= 0 and k != "seed":
         raise ServiceError(f"{k}: {v!r} must be above 0")
-    return int(x) if k in ("batch", "epochs", "seed") else x
+    if k in ("batch", "epochs", "seed"):
+        if x != int(x):
+            raise ServiceError(f"{k}: {v!r} must be a whole number")
+        return int(x)
+    return x
 
 
 class Sweeps:
@@ -155,9 +164,13 @@ class Sweeps:
         return d
 
     def _save(self, d: Path, s: dict) -> None:
-        tmp = d / "sweep.json.part"
-        tmp.write_text(json.dumps(s, indent=1), encoding="utf-8")
-        tmp.replace(d / "sweep.json")
+        tmp = d / f"sweep.json.{os.getpid()}.{secrets.token_hex(4)}.part"  # unique per write
+        try:
+            tmp.write_text(json.dumps(s, indent=1), encoding="utf-8")
+            tmp.replace(d / "sweep.json")
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
 
     def start(self, packages: list[str], data: str, space=None, mode: str = "grid", n: int = 8, seeds: int = 1,
               hparams: dict | None = None, backends=("local",), colab_gpu: str = "T4", hours_each: float = 0.25,
@@ -210,10 +223,23 @@ class Sweeps:
                             return
                     except ServiceError:
                         return
+                    except Exception as e:  # noqa: BLE001 - the driver must not die silently: say why the sweep stopped
+                        self._fail(sid, e)
+                        return
                     time.sleep(self.poll)
 
             self._drivers[sid] = threading.Thread(target=loop, daemon=True, name=f"sweep-{sid}")
             self._drivers[sid].start()
+
+    def _fail(self, sid: str, e: Exception) -> None:
+        """Mark a running sweep failed with the reason (its driver thread hit an unexpected error)."""
+        with self.lock, contextlib.suppress(Exception):
+            d = self.path(sid)
+            s = _read(d / "sweep.json")
+            if s and s.get("status") == "running":
+                s.update(status="failed", finished=time.time(),
+                         error=f"the sweep driver stopped: {type(e).__name__}: {e}")  # fmt: skip
+                self._save(d, s)
 
     # ------------------------------------------------------------------ the scheduler
 
@@ -270,8 +296,12 @@ class Sweeps:
                 and all(self.trials.get(t)["status"] in FINAL for t in launched)
             ):
                 s["status"], s["finished"] = "done", time.time()
+                ok = sum(1 for t in launched if self.trials.get(t)["status"] == "succeeded")
+                if not ok:  # every trial failed (or was cancelled): that is not a finished sweep
+                    s["status"] = "failed"
+                    s["error"] = f"none of the {len(s['items'])} trials succeeded: see their logs"
                 self._save(d, s)
-                if s["promote_best"]:
+                if s["promote_best"] and ok:
                     err = None
                     try:
                         self.promote(sid)
@@ -308,7 +338,7 @@ class Sweeps:
         done = sum(1 for r in rows if r["status"] in FINAL)
         units = [r["units"] for r in rows if r["units"] is not None]
         return {**s, "items": rows, "done": done, "total": len(rows), "ranking": self.rank(rows),
-                "colab_units": round(sum(units), 2) if units else None}  # fmt: skip
+                "unranked": self.unranked(rows), "colab_units": round(sum(units), 2) if units else None}  # fmt: skip
 
     def listing(self) -> list[dict]:
         out = []
@@ -322,8 +352,21 @@ class Sweeps:
 
     @staticmethod
     def rank(rows: list[dict]) -> list[dict]:
-        """Configurations best first. Group = package + hyperparameters except the seed; value of a seed =
-        the best validation score of its trial. Paired t-test of each against the best (seed with seed), Holm."""
+        """Configurations best first, among the comparable ones (see `groups`)."""
+        return Sweeps.groups(rows)[0]
+
+    @staticmethod
+    def unranked(rows: list[dict]) -> list[dict]:
+        """Configurations left out of the ranking, each with the reason."""
+        return Sweeps.groups(rows)[1]
+
+    @staticmethod
+    def groups(rows: list[dict]) -> tuple[list[dict], list[dict]]:
+        """(ranked, unranked). Group = package + hyperparameters except the seed; value of a seed =
+        the best validation score of its trial. Paired t-test of each against the best (seed with seed), Holm.
+        Only groups with the same number of successful seeds AND the same epochs are comparable (a mean of
+        one lucky seed must not beat a mean of three, and 5 epochs must not be ranked against 50): the
+        cohort with the most seeds, then the most groups, is ranked; the others are listed as unranked."""
         groups: dict[str, dict] = {}
         for r in rows:
             if r["status"] != "succeeded" or r["best_val"] is None:
@@ -335,9 +378,20 @@ class Sweeps:
             )
             g["seeds"][r["hparams"].get("seed", 0)] = r["best_val"]
             g["trials"].append(r["trial"])
-        out = sorted(groups.values(), key=lambda g: -float(np.mean(list(g["seeds"].values()))))
-        if not out:
-            return []
+        if not groups:
+            return [], []
+        cohorts: dict[tuple, list] = {}
+        for g in groups.values():
+            cohorts.setdefault((len(g["seeds"]), g["hparams"].get("epochs")), []).append(g)
+        pick = max(cohorts, key=lambda c: (c[0], len(cohorts[c]), c[1] or 0))
+        out = sorted(cohorts[pick], key=lambda g: -float(np.mean(list(g["seeds"].values()))))
+        left = []
+        for c, gs in cohorts.items():
+            if c != pick:
+                left += [{"package": g["package"], "hparams": g["hparams"], "trials": g["trials"], "n": c[0],
+                          "mean": float(np.mean(list(g["seeds"].values()))),
+                          "reason": f"not comparable with the ranked groups ({pick[0]} seed(s), epochs {pick[1]}): "
+                                    f"it has {c[0]} successful seed(s), epochs {c[1]}"} for g in gs]  # fmt: skip
         best = out[0]
         pv, diffs = [], []
         for g in out:
@@ -355,7 +409,7 @@ class Sweeps:
             g.update(rank=i + 1, n=len(vals), mean=float(np.mean(vals)), std=float(np.std(vals, ddof=1)) if len(vals) > 1 else None,
                      diff=diffs[i], p_adj=adj[i], verdict="best" if i == 0 else stats.verdict(diffs[i], adj[i]))  # fmt: skip
             g["seeds"] = {str(k): v for k, v in g["seeds"].items()}
-        return out
+        return out, left
 
     # ------------------------------------------------------------------ control
 
@@ -387,8 +441,13 @@ class Sweeps:
         (pkg / BEST_FILE).write_text(json.dumps({"sweep": sid, "hparams": hp, "mean_val": best["mean"]}, indent=1), encoding="utf-8")  # fmt: skip
         vals = {t: self.trials.get(t)["best_val"] for t in best["trials"]}
         top = max(vals, key=lambda t: vals[t])
-        self.trials.promote(top)
-        s["promoted"] = {"package": best["package"], "hparams": hp, "trial": top}
+        res = self.trials.promote(top, force=False)
+        s["promoted"] = {
+            "package": best["package"],
+            "hparams": hp,
+            "trial": top,
+            "weights": "copied" if res.get("promoted") else res.get("skipped"),
+        }
         self._save(d, s)
         return s["promoted"]
 
