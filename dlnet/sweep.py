@@ -223,7 +223,7 @@ class Sweeps:
                             return
                     except ServiceError:
                         return
-                    except Exception as e:  # the driver must not die silently: say why the sweep stopped
+                    except Exception as e:  # noqa: BLE001 - the driver must not die silently: say why the sweep stopped
                         self._fail(sid, e)
                         return
                     time.sleep(self.poll)
@@ -442,8 +442,12 @@ class Sweeps:
         vals = {t: self.trials.get(t)["best_val"] for t in best["trials"]}
         top = max(vals, key=lambda t: vals[t])
         res = self.trials.promote(top, force=False)
-        s["promoted"] = {"package": best["package"], "hparams": hp, "trial": top,
-                         "weights": "copied" if res.get("promoted") else res.get("skipped")}
+        s["promoted"] = {
+            "package": best["package"],
+            "hparams": hp,
+            "trial": top,
+            "weights": "copied" if res.get("promoted") else res.get("skipped"),
+        }
         self._save(d, s)
         return s["promoted"]
 

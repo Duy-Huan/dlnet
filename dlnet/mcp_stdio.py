@@ -45,17 +45,23 @@ def serve(proto: mcp_server.Protocol, inp, out) -> None:
             resp = proto.handle(msg, send)
             if resp is not None:
                 send(resp)
-        except Exception as e:  # the client must always get a reply, never wait for a dead thread
+        except Exception as e:  # noqa: BLE001 - always reply
             mid = msg.get("id") if isinstance(msg, dict) else None
             if mid is not None:
-                send(mcp_server.error(mid, mcp_server.INTERNAL_ERROR, f"internal error ({type(e).__name__}: {e})"))
+                send(
+                    mcp_server.error(
+                        mid, mcp_server.INTERNAL_ERROR, f"internal error ({type(e).__name__}: {e})"
+                    )
+                )
 
     def dispatch(raw) -> None:
         if isinstance(raw, list):  # a batch (specification 2025-03-26): answers in one array
             if not raw:
                 send(mcp_server.error(None, mcp_server.INVALID_REQUEST, "empty batch"))
                 return
-            out_list = [r for r in (proto.handle(m, send) for m in raw) if r is not None]  # never raises
+            out_list = [
+                r for r in (proto.handle(m, send) for m in raw) if r is not None
+            ]  # never raises
             if out_list:
                 send(out_list)
         elif (

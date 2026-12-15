@@ -161,7 +161,11 @@ Every tool has an `outputSchema` (the fields clients can rely on) and returns `s
 
 There are also three sample prompts (`design_baselines`, `propose_architecture`, `compare_with_papers`) that the client shows as ready-made commands.
 
-Errors caused by wrong parameters (missing path, unknown parameter, budget over the limit) are returned as **tool errors** (`isError: true`) with a hint on how to fix them, so the AI can correct itself and call again.
+Errors caused by wrong parameters (missing path, unknown parameter, budget over the limit) are returned as **tool errors** (`isError: true`) with a hint on how to fix them, so the AI can correct itself and call again. An **unexpected** failure inside a tool (a bug) is also a tool error (`isError: true`, text `internal error in the tool (<ExceptionType>: ...)`), and any other failure of the server while answering a request is a JSON-RPC `-32603` error: the client always gets a reply, on stdio and HTTP.
+
+**Limits.** `--max-budget` bounds wall-clock budgets (`10m`, `2h`); epoch budgets (`400ep`, and `epochs` of `dlnet_train`, trials and sweeps) are capped at 5000 epochs, or at the server's own limit when `--max-budget` is given in epochs. A run `name` is reserved while a job holds it: a second `dlnet_design` with the same name is refused, not queued.
+
+**Leaderboard honesty fields.** `dlnet_leaderboard` rows carry `val_mean`, `val_std`, `val_noise`, `noise_source`, `group`, `roles`, `n_runs`, `n_splits`, `test`, `test_std`. A model with a single run has no spread: `val_std` / `test_std` are `null` and `single_run` is `true` (compare / explain write "single run", never "± 0"). Models in the same `group` are not distinguishable within the noise. A finished job whose result could not be read has `ok: false` and a `result_error`.
 
 ## 4. Background jobs
 
@@ -172,7 +176,7 @@ Errors caused by wrong parameters (missing path, unknown parameter, budget over 
 
 This way a 2-hour `design` never exceeds the client's tool-call time limit. Set `wait` below that limit (default 45 seconds). When the client sends a progress token, the server answers with an SSE stream carrying progress notifications (the latest log line) before the result.
 
-Cancelling a call (the client cancels or closes the connection) only stops the **waiting**; the job keeps running and its result stays in the workspace. To stop the job, call `dlnet_cancel`. If the server shuts down midway, running jobs are reported as `lost` at the next start.
+Cancelling a call (the client cancels or closes the connection) only stops the **waiting**; the job keeps running and its result stays in the workspace. To stop the job, call `dlnet_cancel`. If the server shuts down midway, running jobs are reported as `lost` at the next start, and a job process that is still running is stopped then. `dlnet_delete_run` also refuses a run that a job of another server on the same workspace still writes to.
 
 ## 5. Large files
 

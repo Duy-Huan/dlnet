@@ -153,7 +153,9 @@ class Workspace:
             with os.fdopen(fd, "w") as f:
                 f.write(str(os.getpid()))
             return out
-        raise ServiceError(f"run {name!r} is reserved; choose another name")  # pragma: no cover - a race
+        raise ServiceError(
+            f"run {name!r} is reserved; choose another name"
+        )  # pragma: no cover - a race
 
     @staticmethod
     def _run_lock(out: Path) -> Path:
@@ -423,7 +425,7 @@ class Jobs:
             try:
                 j = self.jobs[q.get()]
                 self._run_one(j)
-            except Exception:  # pragma: no cover - last resort: a worker thread must never die
+            except Exception:  # pragma: no cover  # noqa: BLE001, S112 - a worker thread must never die
                 continue
 
     def _run_one(self, j: Job) -> None:
@@ -436,7 +438,7 @@ class Jobs:
         code, err = None, None
         try:
             try:
-                log = open(self.log_path(j), "ab")
+                log = open(self.log_path(j), "ab")  # noqa: SIM115 - closed by `with log` below
                 env = {
                     **os.environ,
                     **envsetup.child_env(),
@@ -449,19 +451,19 @@ class Jobs:
                 with log:
                     j.proc = subprocess.Popen(j.argv, cwd=j.cwd, stdout=log, stderr=subprocess.STDOUT,
                                               stdin=subprocess.DEVNULL, env=env, **kw)  # fmt: skip
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - safety net
                 err = f"could not start the job: {e}"
             if j.proc is not None and err is None:
                 try:
                     with self.lock:
                         j.pid = j.proc.pid
                         self._save(j)
-                except Exception as e:  # the child runs: only its state file could not be written
+                except Exception as e:  # noqa: BLE001 - the child runs
                     j.error_note = f"could not save the job state: {e}"
                 if j.cancel_requested:  # cancelled between the status change and the start
                     self._kill(j)
                 code = j.proc.wait()
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - safety net
             err = err or f"the job worker failed: {type(e).__name__}: {e}"
         finally:
             with self.lock:
@@ -476,7 +478,7 @@ class Jobs:
                     j.error = j.error_note  # finished fine, but say that its state was not saved
                 try:
                     self._save(j)
-                except Exception as e:
+                except Exception as e:  # noqa: BLE001 - safety net
                     j.error = j.error or f"could not save the job state: {e}"
                 self._release(j)
                 j.done.set()

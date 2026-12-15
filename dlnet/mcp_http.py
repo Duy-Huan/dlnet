@@ -438,7 +438,7 @@ class Handler(BaseHTTPRequestHandler):
         for that request, never a dropped connection."""
         try:
             return self.proto.handle(msg, notify, scope=scope)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - safety net
             return mcp_server.error(msg.get("id"), mcp_server.INTERNAL_ERROR,
                                     f"internal error ({type(e).__name__}: {e})")  # fmt: skip
 

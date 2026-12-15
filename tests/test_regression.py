@@ -879,7 +879,9 @@ def test_the_stdio_answer_thread_always_replies(tmp_path, monkeypatch):
         p.send(_rpc(7, "tools/call", {"name": "dlnet_info", "arguments": {}}))
         r = p.recv()
         assert r["id"] == 7 and r["error"]["code"] == mcp_server.INTERNAL_ERROR
-        p.send({"jsonrpc": "2.0", "method": "notifications/initialized"})  # no id: no reply, no crash
+        p.send(
+            {"jsonrpc": "2.0", "method": "notifications/initialized"}
+        )  # no id: no reply, no crash
         monkeypatch.undo()
         p.send(_rpc(8, "ping"))
         assert p.recv()["id"] == 8
@@ -970,7 +972,9 @@ def test_epoch_budgets_obey_the_server_limit(tmp_path):
         with pytest.raises(ServiceError, match="limit"):
             svc.call("dlnet_sweep", {"action": "plan", "packages": ["p"], "epochs": 99999999})
         with pytest.raises(ServiceError, match="limit"):
-            svc.call("dlnet_sweep", {"action": "plan", "packages": ["p"], "space": "epochs=10,99999999"})
+            svc.call(
+                "dlnet_sweep", {"action": "plan", "packages": ["p"], "space": "epochs=10,99999999"}
+            )
         with pytest.raises(ServiceError, match="limit"):
             svc.call("dlnet_trial_control", {"action": "clone", "trial": "t", "epochs": 99999999})
         with pytest.raises(ServiceError, match="not a number"):
@@ -1022,7 +1026,9 @@ def test_an_unreadable_result_is_not_ok(tmp_path):
 
     svc = mcp_tools.Service(tmp_path / "ws", default_wait=5)
     try:
-        job = svc.jobs.submit("plan", [sys.executable, "-c", "pass"], extra={"plan": "jobs/none.json"})
+        job = svc.jobs.submit(
+            "plan", [sys.executable, "-c", "pass"], extra={"plan": "jobs/none.json"}
+        )
         assert job.done.wait(30) and job.status == "succeeded"
         d = svc._result(job)
         assert d["ok"] is False and "result_error" in d
@@ -1050,7 +1056,9 @@ def test_same_name_design_runs_are_reserved(tmp_path):
         ws.run_dir("y")
         ws.release_run(ws.root / "runs" / "y")
         # the owning job ends: the name is free again (nothing was written there)
-        slow = svc.jobs.submit("design", [sys.executable, "-c", "import time; time.sleep(30)"], out=out)
+        slow = svc.jobs.submit(
+            "design", [sys.executable, "-c", "import time; time.sleep(30)"], out=out
+        )
         queued = svc.jobs.submit("design", [sys.executable, "-c", "pass"], out=ws.run_dir("z"))
         with pytest.raises(ServiceError, match="reserved"):
             ws.run_dir("z")
@@ -1091,7 +1099,7 @@ def test_trial_writes_do_not_race_and_the_sweep_driver_reports_a_crash(tmp_path)
         try:
             for n in range(150):
                 trials._write(p, {"who": i, "n": n})
-        except Exception as e:  # pragma: no cover - only on the old code
+        except Exception as e:  # noqa: BLE001 - pragma: no cover - only on the old code
             errs.append(e)
 
     ts = [threading.Thread(target=hammer, args=(i,)) for i in range(6)]
@@ -1138,7 +1146,9 @@ def test_sweep_numbers_ranking_and_all_failed(tmp_path):
 
     rows = [row(0.1, s, v) for s, v in ((0, 0.80), (1, 0.81), (2, 0.82))]
     rows += [row(0.2, 0, 0.99)]  # one lucky seed
-    rows += [row(0.3, s, 0.9) for s in (0, 1, 2)] + [row(0.3, s, 0.95, epochs=50) for s in (0, 1, 2)]
+    rows += [row(0.3, s, 0.9) for s in (0, 1, 2)] + [
+        row(0.3, s, 0.95, epochs=50) for s in (0, 1, 2)
+    ]
     ranked, left = sweep.Sweeps.groups(rows)
     assert {g["hparams"]["lr"] for g in ranked} == {0.1, 0.3} and all(g["n"] == 3 for g in ranked)
     assert ranked[0]["hparams"]["lr"] == 0.3 and ranked[0]["hparams"]["epochs"] == 10
@@ -1192,7 +1202,9 @@ def test_promotion_keeps_the_better_weights_and_swaps_the_pair(tmp_path):
                         ("tr-260101-000002-cccc", 0.95, b"better")):  # fmt: skip
         _fake_trial(ws, tid, "runs/r/top1_a", val, w)
     assert tr.promote("tr-260101-000000-aaaa", force=False)["promoted"]
-    assert (pkg / "model.pt").read_bytes() == b"good" and (pkg / "preprocess.json").read_bytes() == b"good-pre"
+    assert (pkg / "model.pt").read_bytes() == b"good" and (
+        pkg / "preprocess.json"
+    ).read_bytes() == b"good-pre"
     assert tr.promoted_score("runs/r/top1_a") == 0.90
     out = tr.promote("tr-260101-000001-bbbb", force=False)  # the probe: skipped
     assert out["promoted"] is None and "does not beat" in out["skipped"]
@@ -1200,7 +1212,9 @@ def test_promotion_keeps_the_better_weights_and_swaps_the_pair(tmp_path):
     t = tr.get("tr-260101-000001-bbbb")  # automatic path through refresh: no retry, reason recorded
     assert t["promote"] is False and "does not beat" in t["promote_skipped"]
     assert tr.promote("tr-260101-000002-cccc", force=False)["promoted"]
-    assert (pkg / "model.pt").read_bytes() == b"better" and tr.promoted_score("runs/r/top1_a") == 0.95
+    assert (pkg / "model.pt").read_bytes() == b"better" and tr.promoted_score(
+        "runs/r/top1_a"
+    ) == 0.95
     assert tr.promote("tr-260101-000001-bbbb")["promoted"]  # explicit: always
     assert (pkg / "model.pt").read_bytes() == b"probe" and not list(pkg.glob(".*"))
     # a failure while swapping puts the first file back
@@ -1229,15 +1243,20 @@ def test_resume_does_not_duplicate_epochs_in_metrics(tmp_path, monkeypatch):
     from dlnet.zoo import families
 
     d = _tab_data()
-    cfg = families.complete({"family": "mlp", "width": 8, "depth": 1, "dropout": 0.0}, "tabular", (4,), 2)
+    cfg = families.complete(
+        {"family": "mlp", "width": 8, "depth": 1, "dropout": 0.0}, "tabular", (4,), 2
+    )
     track = tmp_path / "t"
     monkeypatch.setenv("DLNET_TRACK", str(track))
     monkeypatch.setenv("DLNET_CKPT_EVERY", "3")
-    core.train_full(families.tabular_model(cfg, 4, 2), d, 3e-3, 1e-4, 32, 3)  # checkpoint at epoch 3
-    with open(track / "metrics.jsonl", "a") as f:  # the crashed run got two epochs further, no checkpoint
+    core.train_full(
+        families.tabular_model(cfg, 4, 2), d, 3e-3, 1e-4, 32, 3
+    )  # checkpoint at epoch 3
+    with open(
+        track / "metrics.jsonl", "a"
+    ) as f:  # the crashed run got two epochs further, no checkpoint
         f.write("not json\n")
-        for e in (4, 5):
-            f.write(json.dumps({"epoch": e, "val": 0.5}) + "\n")
+        f.writelines(json.dumps({"epoch": e, "val": 0.5}) + "\n" for e in (4, 5))
         f.write(json.dumps({"final": True}) + "\n")
     monkeypatch.setenv("DLNET_RESUME", "1")
     core.train_full(families.tabular_model(cfg, 4, 2), d, 3e-3, 1e-4, 32, 6)
@@ -1264,6 +1283,7 @@ def test_restart_stops_an_orphaned_job_process_and_delete_run_sees_other_servers
     orphan = subprocess.Popen(["sleep", "60"], **kw)
     other = subprocess.Popen(["sleep", "61"], **kw)
     try:
+
         def rec(jid, pid, argv, **extra):
             (ws / "jobs" / f"{jid}.json").write_text(json.dumps({
                 "id": jid, "kind": "train", "status": "running", "argv": argv, "owner": dead.pid,
@@ -1281,7 +1301,9 @@ def test_restart_stops_an_orphaned_job_process_and_delete_run_sees_other_servers
             assert j.status == "lost" and "has been stopped" in j.error
             assert orphan.wait(10) is not None  # the process really is gone
             assert svc.jobs.jobs["job-reused"].status == "lost"
-            assert "has been stopped" not in svc.jobs.jobs["job-reused"].error and other.poll() is None
+            assert (
+                "has been stopped" not in svc.jobs.jobs["job-reused"].error and other.poll() is None
+            )
             assert "has been stopped" not in svc.jobs.jobs["job-gone"].error
             assert "has been stopped" not in svc.jobs.jobs["job-nopid"].error
             with pytest.raises(ServiceError, match="another server"):

@@ -51,7 +51,9 @@ def _read(path: Path, default=None):
 
 
 def _write(path: Path, obj) -> None:
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")  # unique per write
+    tmp = path.with_name(
+        f"{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
+    )  # unique per write
     try:
         tmp.write_text(json.dumps(obj, indent=1, default=str), encoding="utf-8")
         tmp.replace(path)

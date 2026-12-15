@@ -123,7 +123,7 @@ class Protocol:
         raises: an unexpected exception becomes a JSON-RPC internal error for that request."""
         try:
             return self._handle(msg, notify, scope)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - handle() never raises
             mid = msg.get("id") if isinstance(msg, dict) else None
             if mid is None:
                 return None
@@ -229,7 +229,7 @@ class Protocol:
             if ev.is_set():
                 return None
             result = {"content": [{"type": "text", "text": f"error: {e}"}], "isError": True}
-        except Exception as e:  # a tool must never leave the client waiting: report it as a tool error
+        except Exception as e:  # noqa: BLE001 - a tool must never leave the client waiting
             if ev.is_set():
                 return None
             result = {"content": [{"type": "text", "text": crash_text(e)}], "isError": True}

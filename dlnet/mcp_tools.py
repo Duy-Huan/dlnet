@@ -922,7 +922,9 @@ class Service:
         is capped in epochs (MAX_EPOCHS, or the server's own epoch limit)."""
         sec = _seconds(budget)
         if sec is None:
-            self._check_epochs(int(float(BUDGET.match(str(budget).strip().lower()).group(1))), budget)
+            self._check_epochs(
+                int(float(BUDGET.match(str(budget).strip().lower()).group(1))), budget
+            )
         elif self.max_seconds is not None and sec > self.max_seconds:
             raise ServiceError(f"budget {budget} is over this server's limit ({self.max_budget})")
 
@@ -1135,9 +1137,13 @@ class Service:
         if not a.get("sweep"):
             raise ServiceError(f"{act} needs `sweep`")
         sid = a["sweep"]
-        return {"show": lambda: sw.get(sid), "rank": lambda: (lambda g: {"ranking": g["ranking"], "unranked": g["unranked"]})(sw.get(sid)),
+        return {"show": lambda: sw.get(sid), "rank": lambda: self._rank_of(sw.get(sid)),
                 "cancel": lambda: sw.cancel(sid), "promote": lambda: sw.promote(sid),
                 "delete": lambda: sw.delete(sid)}[act]()  # fmt: skip
+
+    @staticmethod
+    def _rank_of(g: dict) -> dict:
+        return {"ranking": g["ranking"], "unranked": g["unranked"]}
 
     def tool_trial_control(self, a, progress, cancelled):
         act, tid = a["action"], a["trial"]
