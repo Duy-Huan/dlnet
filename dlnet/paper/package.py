@@ -126,40 +126,35 @@ def _report(card, res, lvl) -> str:
     return "\n".join(lines) + "\n"
 
 
-def build(card: dict, out=None, into=None, out_dim: int | None = None, log=print) -> Path:
-    """Write the package of a card: model.py (plain PyTorch, or the level-A wrapper),
-    architecture.svg, card and report. `into` = a DLNet output folder: the package then gets the
-    run's data pipeline (train.py, the same split) and joins its notebook."""
+def _read_run(card, into, log):
+    """The design run a card joins: its leaderboard, its top-1 package and that package's config;
+    refuses a card whose input is not the input of the run."""
+    into = Path(into)
+    board = json.loads((into / "leaderboard.json").read_text())
+    top1 = into / board["top_k"][0]["name"]
+    run_cfg = json.loads((top1 / "config.yaml").read_text())
+    out_dim = run_cfg["out_dim"]
+    run_dims = list(run_cfg["arch"]["input"]["dims"])
+    if (
+        list(card["input"]["dims"]) != run_dims
+        or card["input"]["kind"] != run_cfg["arch"]["input"]["kind"]
+    ):
+        raise CardError(
+            f"the card's input {card['input']['kind']} {list(card['input']['dims'])} is not the input of this run "
+            f"({run_cfg['arch']['input']['kind']} {run_dims}); run `dlnet design` with the paper's input size "
+            "(for HSI: --patch / --pca), or write a card for this size"
+        )
+    if card.get("classes") and int(card["classes"]) != out_dim:
+        log(
+            f"[paper] the card says {card['classes']} classes, this data has {out_dim}: built for {out_dim}"
+        )
+    return board, top1, run_cfg
+
+
+def _write_model_py(card, pkg, res, out_dim, log):
+    """model.py of the package (plain PyTorch, or the level-A wrapper); returns the arch spec or None."""
     from .. import diagram, standalone
 
-    lvl = level(card)
-    run_cfg = None
-    if into:
-        into = Path(into)
-        board = json.loads((into / "leaderboard.json").read_text())
-        top1 = into / board["top_k"][0]["name"]
-        run_cfg = json.loads((top1 / "config.yaml").read_text())
-        out_dim = run_cfg["out_dim"]
-        run_dims = list(run_cfg["arch"]["input"]["dims"])
-        if (
-            list(card["input"]["dims"]) != run_dims
-            or card["input"]["kind"] != run_cfg["arch"]["input"]["kind"]
-        ):
-            raise CardError(
-                f"the card's input {card['input']['kind']} {list(card['input']['dims'])} is not the input of this run "
-                f"({run_cfg['arch']['input']['kind']} {run_dims}); run `dlnet design` with the paper's input size "
-                "(for HSI: --patch / --pca), or write a card for this size"
-            )
-        if card.get("classes") and int(card["classes"]) != out_dim:
-            log(
-                f"[paper] the card says {card['classes']} classes, this data has {out_dim}: built for {out_dim}"
-            )
-        out = into
-    pkg = Path(out) / f"paper_{slug(card)}"
-    pkg.mkdir(parents=True, exist_ok=True)
-    res = check(card, out_dim)
-    if not res["ok"] and res.get("params") is None:
-        raise CardError("; ".join(res["issues"]))
     arch = None
     if "architecture" in card:
         arch = to_arch(card, out_dim)
@@ -181,6 +176,26 @@ def build(card: dict, out=None, into=None, out_dim: int | None = None, log=print
         log(
             f"[paper] {pkg / 'model.py'}: wrapper around the authors' class ({card['official']['entry']})"
         )
+    return arch
+
+
+def build(card: dict, out=None, into=None, out_dim: int | None = None, log=print) -> Path:
+    """Write the package of a card: model.py (plain PyTorch, or the level-A wrapper),
+    architecture.svg, card and report. `into` = a DLNet output folder: the package then gets the
+    run's data pipeline (train.py, the same split) and joins its notebook."""
+    lvl = level(card)
+    run_cfg = None
+    if into:
+        into = Path(into)
+        board, top1, run_cfg = _read_run(card, into, log)
+        out_dim = run_cfg["out_dim"]
+        out = into
+    pkg = Path(out) / f"paper_{slug(card)}"
+    pkg.mkdir(parents=True, exist_ok=True)
+    res = check(card, out_dim)
+    if not res["ok"] and res.get("params") is None:
+        raise CardError("; ".join(res["issues"]))
+    arch = _write_model_py(card, pkg, res, out_dim, log)
     shutil.copyfile(card["_path"], pkg / ("card" + Path(card["_path"]).suffix))
     if fidelity(card):
         shutil.copyfile(fidelity_path(card), pkg / "fidelity.json")
