@@ -3,6 +3,7 @@
 python scripts/release.py check          # version, CHANGELOG and packaging/npm/package.json are consistent
 python scripts/release.py version        # print the version from pyproject.toml
 python scripts/release.py notes 0.1.0    # print the CHANGELOG section of that version
+python scripts/release.py body 0.1.0     # print docs/releases/v0.1.0.md without its title (the Release body)
 python scripts/release.py bump 0.2.0     # release commit edits: versions, CHANGELOG, doc/ (agent.md sec. 17)
 python scripts/release.py docs [BASE]    # code changed since BASE (default: last tag) => README.md and doc/ too
 python scripts/release.py assets DIR     # DIR holds every installer a release must ship (agent.md sec. 11)
@@ -69,6 +70,49 @@ def notes(version: str, root: Path = ROOT) -> str:
     raise SystemExit(f"CHANGELOG.md has no section for {version}")
 
 
+NOTES_DIR = Path("docs") / "releases"
+NOTES_SECTIONS = ("What changed", "Upgrade notes", "Not verified")
+
+
+def notes_file(version: str, root: Path = ROOT) -> Path:
+    return root / NOTES_DIR / f"v{version}.md"
+
+
+def _notes_section(text: str, title: str) -> str | None:
+    m = re.search(rf"^## {re.escape(title)}\s*$", text, re.MULTILINE)
+    if not m:
+        return None
+    nxt = re.search(r"^## ", text[m.end() :], re.MULTILINE)
+    return text[m.end() : m.end() + nxt.start() if nxt else None].strip()
+
+
+def notes_file_errors(version: str, root: Path = ROOT) -> list[str]:
+    """Problems of docs/releases/v<version>.md: missing, a section absent, an unfinished TODO, or a
+    "What changed" that is not the CHANGELOG section of that version."""
+    path = notes_file(version, root)
+    rel = path.relative_to(root).as_posix()
+    if not path.exists():
+        return [f"{rel} is missing (what changed, upgrade notes, what was not verified)"]
+    text = path.read_text(encoding="utf-8")
+    errors = [
+        f"{rel} has no '## {s}' section" for s in NOTES_SECTIONS if _notes_section(text, s) is None
+    ]
+    if "TODO" in text:
+        errors.append(f"{rel} still contains TODO")
+    changed = _notes_section(text, NOTES_SECTIONS[0])
+    if changed is not None and changed != notes(version, root):
+        errors.append(
+            f"{rel} and CHANGELOG.md [{version}] disagree: 'What changed' must be the CHANGELOG section"
+        )
+    return errors
+
+
+def release_body(version: str, root: Path = ROOT) -> str:
+    """The GitHub Release body: the notes file without its `# DLNet vX.Y.Z` title line."""
+    text = notes_file(version, root).read_text(encoding="utf-8")
+    return re.sub(r"\A# [^\n]*\n+", "", text).strip()
+
+
 def check(root: Path = ROOT) -> list[str]:
     errors = []
     v, pv = pyproject_version(root), package_version(root)
@@ -102,6 +146,8 @@ def check(root: Path = ROOT) -> list[str]:
             errors.append(f"CHANGELOG.md [{s['name']}] is empty")
     if v and (not names or names[0] != v):
         errors.append(f"newest CHANGELOG.md section is {names[:1]}, but version is {v!r}")
+    if v and (root / NOTES_DIR).is_dir():  # a repo that keeps release notes needs them per version
+        errors.extend(notes_file_errors(v, root))
     doc = root / "doc" / "README.md"
     if doc.exists():  # agent.md sec. 17: the docs state the version they describe
         dv = _first(DOC_VERSION, doc)
@@ -177,6 +223,14 @@ def bump(new: str, today: str, root: Path = ROOT) -> None:
         f"compare/v{new}...HEAD\n[{new}]: https://github.com/Duy-Huan/DLNet/releases/tag/v{new}",
     )
     cp.write_text(c)
+    if (
+        root / NOTES_DIR
+    ).is_dir():  # skeleton: `release.py check` fails until the TODOs are written
+        notes_file(new, root).write_text(
+            f"# DLNet v{new}\n\n## What changed\n\n{notes(new, root)}\n\n"
+            "## Upgrade notes\n\nTODO\n\n## Not verified\n\nTODO\n",
+            encoding="utf-8",
+        )
     doc = root / "doc" / "README.md"
     if doc.exists():
         doc.write_text(re.sub(DOC_VERSION, f"Docs version: **{new}**", doc.read_text()))
@@ -246,6 +300,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if missing else 0
     if a[:1] == ["notes"] and len(a) == 2:
         print(notes(a[1]))
+        return 0
+    if a[:1] == ["body"] and len(a) == 2:
+        print(release_body(a[1]))
         return 0
     print(__doc__)
     return 2

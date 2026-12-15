@@ -10,7 +10,7 @@ requires-python = ">=3.10"
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.5", "pyyaml", "coverage>=7.10"]
+dev = ["pytest>=8", "ruff>=0.5", "pyyaml", "coverage>=7.10", "mypy>=1.10", "types-PyYAML"]
 design = ["numpy", "pandas", "scipy", "scikit-learn", "threadpoolctl", "torch", "pyyaml"]
 
 [project.scripts]
@@ -45,3 +45,54 @@ omit = ["dlnet/__main__.py"]
 fail_under = 100  # 100% since v1.9.0 (unit + regression + e2e); a line only a CUDA GPU or Windows runs is marked `# pragma: no cover - <reason>`
 show_missing = true
 skip_covered = true
+
+[tool.mypy]
+python_version = "3.10"
+files = ["dlnet"]
+ignore_missing_imports = true  # scikit-learn, scipy, pandas and friends ship no complete stubs
+
+# Modules that do not pass yet. Each one is listed in qa/reports/2.5.0/mypy-baseline.md with its error
+# count; tighten by fixing a module and deleting it from this list (tests/test_tooling_gates.py keeps
+# the list and the baseline table in step).
+[[tool.mypy.overrides]]
+module = [
+    "dlnet.array_data",
+    "dlnet.cli_schema",
+    "dlnet.cli_util",
+    "dlnet.colab",
+    "dlnet.colab_runner",
+    "dlnet.core",
+    "dlnet.datacard",
+    "dlnet.design_run",
+    "dlnet.diagram",
+    "dlnet.envsetup",
+    "dlnet.gan_run",
+    "dlnet.generate",
+    "dlnet.hparams",
+    "dlnet.hsi_sr_data",
+    "dlnet.latex",
+    "dlnet.mcp_clients",
+    "dlnet.mcp_http",
+    "dlnet.mcp_server",
+    "dlnet.mcp_tools",
+    "dlnet.meta",
+    "dlnet.objectives",
+    "dlnet.paper_import.card",
+    "dlnet.paper_import.graph",
+    "dlnet.paper_import.tracing",
+    "dlnet.plugins.arrays",
+    "dlnet.profile",
+    "dlnet.proxies",
+    "dlnet.reference",
+    "dlnet.selfmanage",
+    "dlnet.service",
+    "dlnet.sweep",
+    "dlnet.ui_server",
+    "dlnet.unfold",
+    "dlnet.unfold_run",
+    "dlnet.zoo.core",
+    "dlnet.zoo.dense",
+    "dlnet.zoo.ops_basic",
+    "dlnet.zoo.ops_prim",
+]
+ignore_errors = true

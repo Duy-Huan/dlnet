@@ -81,3 +81,39 @@ def test_docs_rule_requires_readme_and_a_hand_written_page():
         len(release.docs_errors(["dlnet/core.py", "README.md", "doc/zoo.md"])) == 1
     )  # generated page
     assert release.docs_errors(["dlnet/core.py", "README.md", "doc/user-guide.md"]) == []
+
+
+# ---------------------------------------------------------------- architecture doc lists every module
+def _unlisted_modules(doc: str, root: Path) -> list[str]:
+    """Modules of dlnet/ (and the ops_*.py of dlnet/zoo/) that doc/architecture.md does not name.
+
+    A top-level module counts as listed when a backticked token (a name, or a glob such as
+    `trials*.py`) matches it; a zoo op file must be named literally, so a glob cannot hide it.
+    """
+    import fnmatch
+
+    prose = re.sub(r"```.*?```", "", doc, flags=re.DOTALL)  # code fences would unpair the backticks
+    tokens = [t.removeprefix("dlnet/").removesuffix(".py") for t in re.findall(r"`([^`]+)`", prose)]
+    missing = []
+    for f in sorted((root / "dlnet").glob("*.py")):
+        if f.stem not in ("__init__", "__main__") and not any(
+            fnmatch.fnmatchcase(f.stem, t) for t in tokens
+        ):
+            missing.append(f"dlnet/{f.name}")
+    for f in sorted((root / "dlnet" / "zoo").glob("ops_*.py")):
+        if f.name not in doc:
+            missing.append(f"dlnet/zoo/{f.name}")
+    return missing
+
+
+def test_architecture_doc_lists_every_module():
+    doc = (ROOT / "doc" / "architecture.md").read_text()
+    assert _unlisted_modules(doc, ROOT) == []
+
+
+def test_architecture_doc_check_fails_on_a_planted_gap():
+    doc = (ROOT / "doc" / "architecture.md").read_text()
+    gap = doc.replace("`dlnet/design_run.py`", "`dlnet/something_else.py`").replace(
+        "ops_static.py", "ops_gone.py"
+    )
+    assert _unlisted_modules(gap, ROOT) == ["dlnet/design_run.py", "dlnet/zoo/ops_static.py"]

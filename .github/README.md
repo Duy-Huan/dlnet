@@ -10,7 +10,7 @@ Do not create other long-lived branches. When `dev` is pushed and CI is green, `
    (if it is on, `dev` may be deleted after a merge).
 3. **Settings -> Branches** (or Rulesets), rule for `main`:
    - Require a pull request before merging
-   - Require status checks: `lint`, `test (py3.10)`, `test (py3.11)`, `test (py3.12)`, `regression`, `e2e`
+   - Require status checks: `lint`, `typecheck (mypy)`, `test (py3.10)`, `test (py3.11)`, `test (py3.12)`, `regression`, `e2e`
    - Block force pushes and branch deletion
 4. Rule for `dev`: require status checks (`lint`, `test ...`, `regression`, `e2e`), block force pushes and branch deletion.
 5. Make `dev` the default branch.
@@ -23,7 +23,8 @@ Note: CI has no `pull_request` trigger (a PR created by `GITHUB_TOKEN` has never
 ## CI jobs
 | Job | What it runs | Purpose |
 |---|---|---|
-| `lint` | `ruff check`, `ruff format --check` | style, static errors |
+| `lint` | `ruff check`, `ruff format --check`, `shellcheck` | style, static errors, shell scripts |
+| `typecheck (mypy)` | `mypy` (modules not clean yet are exempt in `pyproject.toml`) | type errors |
 | `test (py3.10-3.12)` | `pytest -m "not e2e"` with CPU torch; **fails if any test is skipped** | unit + regression on 3 Python versions |
 | `regression` | `pytest -m regression` | a separate name, so an old bug coming back is obvious |
 | `e2e` | `pytest -m e2e` | real CLI -> exported package -> `pytest` and `train.py` inside the package (tabular + HSI) |

@@ -113,7 +113,7 @@ jobs:
           ls -l dist
       - name: Create the tag and the GitHub Release
         run: |
-          python scripts/release.py notes "$V" > notes.md
+          python scripts/release.py body "$V" > notes.md  # docs/releases/v<version>.md; `check` in the gate made sure it exists
           gh release create "v${V}" dist/* installers/* \
             --target "${{ needs.plan.outputs.sha }}" \
             --title "DLNet v${V}" \
