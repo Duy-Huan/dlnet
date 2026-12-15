@@ -558,3 +558,54 @@ def test_converting_an_untrained_package_writes_standalone_source_only(tmp_path,
     assert not (pkg / "model.pt").exists()
     assert standalone.convert(pkg, log=lambda *_: None) is True
     assert not (pkg / "zoo").exists() and "import dlnet" not in (pkg / "model.py").read_text()
+
+
+# ----------------------------------------------------------------------------- core.py, trials.py
+def test_data_is_copied_to_a_non_cpu_device_once_and_then_read_from_the_cache():
+    from types import SimpleNamespace
+
+    me = SimpleNamespace(device=torch.device("meta"), data={"x": torch.zeros(3)})
+    first = core.Trainer.split(me, "x")
+    assert first.device.type == "meta" and ("x", "meta") in me.data["_on_device"]
+    assert core.Trainer.split(me, "x") is first  # the second call finds it in the cache
+
+
+def test_report_final_without_a_tracking_folder_only_prints(monkeypatch, capsys):
+    monkeypatch.delenv("DLNET_TRACK", raising=False)
+
+    class Tr:
+        def evaluate(self, split):
+            return {"score": 0.5}
+
+    core.report_final(Tr())
+    assert "val : {'score': 0.5}" in capsys.readouterr().out
+
+
+def test_swap_skips_missing_files_and_puts_back_what_it_swapped_on_failure(tmp_path, monkeypatch):
+    import os
+
+    from dlnet import trials
+
+    src, dst = tmp_path / "src", tmp_path / "dst"
+    src.mkdir()
+    dst.mkdir()
+    (src / "a.pt").write_text("A")
+    (src / "b.pt").write_text("B")
+    trials.Trials._swap(src, dst, ("a.pt", "missing.pt"))  # a name that does not exist is skipped
+    assert (dst / "a.pt").read_text() == "A" and not (dst / "missing.pt").exists()
+
+    real, calls = os.replace, []
+
+    def flaky(a, b):
+        calls.append(b)
+        if len(calls) == 2:
+            raise OSError("disk full")
+        return real(a, b)
+
+    dst2 = tmp_path / "dst2"
+    dst2.mkdir()
+    monkeypatch.setattr(trials.os, "replace", flaky)
+    with pytest.raises(OSError, match="disk full"):
+        trials.Trials._swap(src, dst2, ("a.pt", "b.pt"))
+    # a.pt was renamed in, then the failure rolled back: there was no older copy to restore
+    assert sorted(p.name for p in dst2.iterdir() if not p.name.startswith(".")) == ["a.pt"]
