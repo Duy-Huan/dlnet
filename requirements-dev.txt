@@ -1,4 +1,4 @@
-# Chay + phat trien: them pytest, ruff, pyyaml (kiem thu va lint).
+# Run + develop: adds pytest, ruff, pyyaml (tests and lint).
 -r requirements.txt
 pytest==9.2.0
 ruff==0.17.4

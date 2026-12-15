@@ -147,21 +147,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Setup nhu nguoi dung (script cai .venv, co tu kiem tra)
+      - name: Set up like a user (script that creates .venv, with self-check)
         if: runner.os != 'Windows'
         run: ./scripts/setup_env.sh
-      - name: Setup nhu nguoi dung (Windows PowerShell)
+      - name: Set up like a user (Windows PowerShell)
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/setup_env.ps1
-      - name: Kich hoat .venv roi chay lenh (Linux/macOS)
+      - name: Activate .venv and run a command (Linux/macOS)
         if: runner.os != 'Windows'
         run: |
           source .venv/bin/activate
           which dlnet
           dlnet --version
           dlnet selfcheck
-      - name: Kich hoat .venv roi chay lenh (Windows)
+      - name: Activate .venv and run a command (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -183,7 +183,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version-file: .python-version
-      - name: venv va pip install -r requirements.txt (dung luong cua nguoi dung)
+      - name: venv and pip install -r requirements.txt (the user's footprint)
         shell: bash
         run: |
           python -m venv .venv

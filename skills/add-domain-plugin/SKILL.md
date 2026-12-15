@@ -5,7 +5,7 @@ triggers: plugin, domain, detect, prepare, loader, new data type
 ---
 # Add a domain plugin
 
-Reference examples: `dlnet/plugins/tabular.py` (simple), `dlnet/plugins/arrays.py` + `dlnet/array_data.py` + `dlnet/array_lib.py` (images and time series, two plugins sharing one base class), `dlnet/plugins/hsi.py` + `dlnet/hsi_data.py` + `dlnet/hsi_lib.py` (complete). Interface: `dlnet/plugins/__init__.py`.
+Reference examples: `dlnet/plugins/tabular.py` (simple), `dlnet/plugins/arrays.py` + `dlnet/array_data.py` (images and time series, two plugins sharing one base class), `dlnet/plugins/hsi.py` + `dlnet/hsi_data.py` (complete). Interface: `dlnet/plugins/__init__.py`.
 
 1. Read `agent.md` §14.1 and the `evaluate-honestly` skill (the data split determines the reliability of every result).
 2. Write `dlnet/<x>_data.py` (loader, split, build the data dict) and `dlnet/<x>_lib.py` (model library, depends only on torch). These two files are **copied verbatim into every exported package**, so they import nothing from the rest of `dlnet`.

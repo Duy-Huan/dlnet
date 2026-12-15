@@ -162,7 +162,7 @@ Tensor-LoRA = an adapter/delta-weight parameterized by a tensor structure instea
 - Known risks: compressing CNNs with TT/TR easily loses accuracy, CP is prone to numerical instability (see `ref/04_stable-lowrank-cp-cnn_2008.05441.pdf`) → default to TT/TR for FC/projection, Tucker for conv, CP only with a stabilization step.
 
 ### M7 measurements (`python scripts/bench_tensor.py`, scikit-learn digits, 3 seeds, 40 epochs)
-Available: `dlnet/tensor_lora.py` (`TensorLoRALinear` with `lora`/`tt`/`tr`/`kronecker`, `apply_tensor_lora`, `merge_tensor_lora`, `tt_svd`), `dlnet/tensor.py` (`hosvd`, `multilinear_rank`, `compress_report`), the `TRLinear` layer and the `tr_resmlp` family in `dlnet/library.py`. The LoRA (eq. 3), Compacter (eq. 5) and Tensor Ring (eq. 1) formulas were checked against the PDFs in `ref/`; TT-SVD and HOSVD were written from memory, with closed-form-answer tests.
+Available: `dlnet/tensor_lora.py` (`TensorLoRALinear` with `lora`/`tt`/`tr`/`kronecker`, `apply_tensor_lora`, `merge_tensor_lora`, `tt_svd`), `dlnet/tensor.py` (`hosvd`, `multilinear_rank`, `compress_report`), the `tr_linear` zoo op and the `tr_resmlp` family in `dlnet/zoo/families.py`. The LoRA (eq. 3), Compacter (eq. 5) and Tensor Ring (eq. 1) formulas were checked against the PDFs in `ref/`; TT-SVD and HOSVD were written from memory, with closed-form-answer tests.
 
 **A. Weight compression** (ResMLP width 256, depth 2, 10 classes):
 

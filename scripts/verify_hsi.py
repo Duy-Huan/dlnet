@@ -12,32 +12,17 @@ scans, flips, normalisation, fusion, embeddings. Weights and BatchNorm statistic
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import os
 import sys
 import types
 from unittest.mock import MagicMock
 
 import torch
+from _verify_common import load, report
 from torch import nn
 
 from dlnet.zoo import ops_hsi as hs
 from dlnet.zoo.ops_seq import Mamba
-
-
-def load(path, name):
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
-def report(name, ref, out, tol=1e-5):
-    err = (ref - out).abs().max().item()
-    ok = err < tol * max(1.0, ref.abs().max().item())
-    print(f"{name:<44} max|diff| = {err:.2e}  {'OK' if ok else 'MISMATCH'}")
-    return ok
 
 
 def perturb(m):
