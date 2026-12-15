@@ -6,6 +6,9 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Changed
+- `promote.yml` is manual (`workflow_dispatch`): a push to `dev` only runs CI, and the agent that owns `main` starts the `dev -> main` merge and the release by hand.
+
 ### Fixed
 - Install detection no longer reports `unknown` for a package install under `/opt/dlnet` when `rpm -qf` / `dpkg -S` give no answer (seen on the x64 CI container): it also asks about `/usr/bin/dlnet` and then falls back to the package manager the system has.
 - `dlnet update --yes` and `dlnet uninstall --yes` ask `apt` / `dnf` not to ask again (`-y`): without a terminal the package manager aborted at "Is this ok [y/N]" and the package stayed installed. The rpm build skips rpm's post-build `rmbuild` step (it failed after the rpm was written), and the install test shows the container's output when it fails.

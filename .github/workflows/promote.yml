@@ -1,12 +1,9 @@
 name: Promote dev to main
 
 on:
-  push:
-    branches: [dev]
-    paths-ignore:  # data and results of the example runs: no code, nothing for CI to check
-      - "examples/*/*/input/**"
-      - "examples/*/*/output/**"
-      - "examples/*/*/qc/**"
+  # Manual only. The agent that owns main runs this when dev is ready (CI already runs on every
+  # push to dev, from ci.yml). Pushing to dev must never open or merge the dev -> main PR.
+  workflow_dispatch:
 
 permissions:
   contents: write

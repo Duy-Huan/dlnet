@@ -105,6 +105,16 @@ def test_workflows_wire_release_after_promote():
     assert {"workflow_call", "workflow_dispatch"} <= set(triggers)
 
 
+def test_promote_runs_only_when_the_main_agent_dispatches_it():
+    """A push to dev only runs CI; merging dev into main and releasing is the main agent's step."""
+    import yaml
+
+    promote = yaml.safe_load((ROOT / ".github/workflows/promote.yml").read_text())
+    assert list(promote.get("on", promote.get(True))) == ["workflow_dispatch"]
+    ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    assert "dev" in ci.get("on", ci.get(True))["push"]["branches"]
+
+
 # --- npm launcher (packaging/npm) stays on the project version ---
 
 

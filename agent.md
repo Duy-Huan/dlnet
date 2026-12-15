@@ -514,7 +514,7 @@ commit ► push dev ► CI (lint · test 3.10-3.12 · regression · e2e)
 
 Workflows (`.github/workflows/`):
 - `ci.yml`: runs on push to `dev`/`main`, when called by `promote.yml`, and weekly (to catch breakage from library upgrades). Jobs: `lint` (ruff check + format), `test (py3.10–3.12)` (unit + regression + release checks, CPU torch, **fails if any test is skipped**), `regression` (separate, so a returning old bug is seen immediately), `e2e` (real CLI → exported package → `pytest` and `train.py` inside the package, for tabular and HSI). There is no `pull_request` trigger: PRs created by `GITHUB_TOKEN` have never been able to run any job (8 times all red or `action_required`, 0 jobs); the real check is the push to `dev` on exactly that SHA.
-- `promote.yml`: on push to `dev`, calls `ci.yml`; **when every job is green** and `dev` has newer commits than `main` → create a `dev → main` PR and merge it (if merging immediately is not possible, enable auto-merge); then call `release.yml`.
+- `promote.yml`: **manual only** (`workflow_dispatch`, run by the agent that owns `main`; a push to `dev` never starts it): calls `ci.yml`; **when every job is green** and `dev` has newer commits than `main` → create a `dev → main` PR and merge it (if merging immediately is not possible, enable auto-merge); then call `release.yml`.
 - `release.yml`: creates the tag and GitHub Release from `main` (see 11.2). Idempotent; can also be run by hand (`workflow_dispatch`, used when auto-merge is delayed) and weekly to catch up.
 Manual setup on GitHub (not possible from code): see `.github/README.md`.
 
