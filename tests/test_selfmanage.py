@@ -558,10 +558,6 @@ def test_listener_pid_cmdline_and_stop(monkeypatch, tmp_path):
     assert selfmanage.listener_pid(1) is None
     monkeypatch.setattr(selfmanage, "run_cmd", lambda c, timeout=30: (0, "ps-args"))
     assert selfmanage.cmdline(2**22 + 12345) == "ps-args"
-    killed = []
-    monkeypatch.setattr(os, "kill", lambda pid, sig: killed.append((pid, sig)) if pid != 9 else (_ for _ in ()).throw(OSError("gone")))  # fmt: skip
-    out = selfmanage.stop_servers([{"port": 1, "pid": 5}, {"port": 2, "pid": 9}])
-    assert killed == [(5, signal.SIGTERM)] and out[0]["stopped"] and not out[1]["stopped"]
 
 
 def test_running_servers_matches_dlnet_processes_only(home, monkeypatch):

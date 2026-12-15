@@ -281,11 +281,6 @@ def status() -> dict:
             "ready": satisfied(pl, probe), "env_dir": str(env_dir())}  # fmt: skip
 
 
-def gpu_summary(sc: dict | None = None) -> list[dict]:
-    """GPUs as the dashboard and `dlnet_info` show them (no torch import)."""
-    return (sc or scan())["gpus"]
-
-
 def pick_gpu(busy: list[str | None], count: int) -> str | None:
     """The GPU with the fewest trainings of `busy` (their devices): 'cuda:N'; None with a single GPU."""
     if count < 2:
