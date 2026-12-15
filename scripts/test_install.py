@@ -186,13 +186,14 @@ def fedora_rpm() -> None:
     version = version_of(pkg)
     engine = shutil.which("podman") or shutil.which("docker")
     assert engine, "testing the .rpm needs podman or docker (a Fedora container)"
-    script = f"""set -e
+    script = f"""set -ex
 dnf install -y sudo /out/{pkg.name} >/dev/null
 test "$(command -v dlnet)" = /usr/bin/dlnet
 test "$(rpm -q --qf '%{{VERSION}}' dlnet)" = {version}
 dlnet --version | grep -F {version}
 cd "$(mktemp -d)" && dlnet selfcheck | grep -F 'selfcheck OK'
-dlnet uninstall --dry-run | grep -F 'dnf remove dlnet'
+plan="$(dlnet uninstall --dry-run 2>&1)"; echo "uninstall plan: $plan"
+echo "$plan" | grep -F 'dnf remove dlnet'
 # user data first: a client that registered DLNet ends with no `dlnet` entry
 export HOME="$(mktemp -d)"
 dlnet mcp register claude
