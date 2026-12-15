@@ -57,6 +57,7 @@ ignore_missing_imports = true  # scikit-learn, scipy, pandas and friends ship no
 [[tool.mypy.overrides]]
 module = [
     "dlnet.array_data",
+    "dlnet.cli",
     "dlnet.cli_schema",
     "dlnet.cli_util",
     "dlnet.colab",
@@ -75,6 +76,9 @@ module = [
     "dlnet.mcp_http",
     "dlnet.mcp_server",
     "dlnet.mcp_tools",
+    "dlnet.mcp_tools_explore",
+    "dlnet.mcp_tools_files",
+    "dlnet.mcp_tools_lab",
     "dlnet.meta",
     "dlnet.objectives",
     "dlnet.paper_import.card",
@@ -84,9 +88,12 @@ module = [
     "dlnet.profile",
     "dlnet.proxies",
     "dlnet.reference",
+    "dlnet.search",
     "dlnet.selfmanage",
     "dlnet.service",
     "dlnet.sweep",
+    "dlnet.ui_app",
+    "dlnet.ui_mcp",
     "dlnet.ui_server",
     "dlnet.unfold",
     "dlnet.unfold_run",
@@ -94,5 +101,6 @@ module = [
     "dlnet.zoo.dense",
     "dlnet.zoo.ops_basic",
     "dlnet.zoo.ops_prim",
+    "dlnet.zoo.ops_prim_tensor"
 ]
 ignore_errors = true
