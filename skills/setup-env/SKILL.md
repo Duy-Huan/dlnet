@@ -1,15 +1,15 @@
 ---
 name: setup-env
-description: Tạo hoặc sửa môi trường Python tái lập (.venv) cho DLNet trên Linux/macOS/Windows, không commit venv.
-triggers: venv, virtualenv, environment, môi trường, cài đặt, install, requirements, setup, selfcheck, torch
+description: Create or fix a reproducible Python environment (.venv) for DLNet on Linux/macOS/Windows, without committing the venv.
+triggers: venv, virtualenv, environment, install, requirements, setup, selfcheck, torch
 ---
-# Môi trường Python
+# Python environment
 
-**Không bao giờ commit `.venv`** (6 GB, `libtorch_cuda.so` 520 MB so với giới hạn 100 MB/file của GitHub; đường dẫn tuyệt đối và binary riêng từng hệ điều hành). Mục tiêu "pull về rồi chạy được" đạt bằng script:
+**Never commit `.venv`** (6 GB, `libtorch_cuda.so` is 520 MB against GitHub's 100 MB/file limit; absolute paths and per-OS binaries). The goal "pull and it runs" is met by scripts:
 
-0. Đường đơn giản (ưu tiên): Python 3.12 (`.python-version`) → `python -m venv .venv` → activate → `pip install -r requirements.txt` → `python -m dlnet selfcheck`. `requirements.txt` ghim `name==version` đã kiểm tra; đổi phiên bản thì cập nhật cả `requirements*.txt` lẫn bản đã chạy được trong CI (test `test_env_setup` bắt thiếu hoặc không ghim).
-1. Tùy chọn một lệnh: `./scripts/setup_env.sh` (Linux/macOS) hoặc `scripts\setup_env.ps1` (Windows), `--gpu`/`-Gpu` cho torch CUDA, rồi kích hoạt `.venv` và chạy `dlnet selfcheck`.
-2. Phụ thuộc: `pyproject.toml` (extras `design`, `dev`, không ghim) là danh sách tên; `requirements*.txt` là bản ghim cho Python 3.12. Thêm thư viện: thêm vào cả hai (test bắt lệch).
-3. torch cài trước từ chỉ mục CPU (`download.pytorch.org/whl/cpu`), lỗi mạng thì tự lùi về PyPI. macOS luôn dùng PyPI.
-4. Sau khi sửa script hoặc phụ thuộc: chạy script trên bản sao sạch (chỉ file git theo dõi) rồi `dlnet selfcheck`; job CI `env-setup` kiểm chứng trên ba hệ điều hành, đọc kết quả trước khi báo "chạy được".
-5. Sự cố hay gặp: thiếu `python3-venv` (Debian/Ubuntu: `sudo apt install python3-venv`); PowerShell chặn script (dùng `-ExecutionPolicy Bypass`); Python ngoài 3.10-3.13; mạng chặn pytorch.org (script tự lùi về PyPI, nặng hơn).
+0. The simple path (preferred): Python 3.12 (`.python-version`) → `python -m venv .venv` → activate → `pip install -r requirements.txt` → `python -m dlnet selfcheck`. `requirements.txt` pins checked `name==version`; when changing a version, update both `requirements*.txt` and the version that has run in CI (the `test_env_setup` test catches missing or unpinned entries).
+1. One-command option: `./scripts/setup_env.sh` (Linux/macOS) or `scripts\setup_env.ps1` (Windows), `--gpu`/`-Gpu` for CUDA torch, then activate `.venv` and run `dlnet selfcheck`.
+2. Dependencies: `pyproject.toml` (extras `design`, `dev`, unpinned) is the list of names; `requirements*.txt` are the pinned versions for Python 3.12. Adding a library: add it to both (a test catches a mismatch).
+3. torch is installed first from the CPU index (`download.pytorch.org/whl/cpu`), and falls back to PyPI on a network error. macOS always uses PyPI.
+4. After changing the scripts or dependencies: run the script on a clean copy (git-tracked files only) then `dlnet selfcheck`; the CI job `env-setup` verifies on three operating systems, read its result before saying "it works".
+5. Common problems: missing `python3-venv` (Debian/Ubuntu: `sudo apt install python3-venv`); PowerShell blocks scripts (use `-ExecutionPolicy Bypass`); Python outside 3.10-3.13; a network blocking pytorch.org (the script falls back to PyPI, which is heavier).

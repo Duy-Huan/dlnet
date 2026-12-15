@@ -4,7 +4,7 @@
     python -m dlnet paper build  papers/resnet20.yaml --out pkgs            # or --into dlnet_out
     python -m dlnet paper verify papers/ssftt.yaml --official-root /path/to/the/authors/repo
 
-A card has four parts (doc/user-guide.md, "Mạng từ paper"):
+A card has four parts (doc/user-guide.md, "Networks from papers"):
 
     paper:        name, title, venue, url, code, reported: [{dataset, metric, value, protocol}, {params: N}]
     official:     repo, commit, entry "file.py:Class", init_args  (the authors' code: the reference)

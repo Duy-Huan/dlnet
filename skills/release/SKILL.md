@@ -1,18 +1,18 @@
 ---
 name: release
-description: Phát hành phiên bản DLNet theo SemVer: cập nhật CHANGELOG, tăng version, để CI/CD tự merge dev vào main và tạo tag vX.Y.Z cùng GitHub Release.
-triggers: release, version, tag, changelog, publish, semver, phát hành, bump
+description: Release a DLNet version following SemVer - update CHANGELOG, bump the version, let CI/CD merge dev into main automatically and create the vX.Y.Z tag with a GitHub Release.
+triggers: release, version, tag, changelog, publish, semver, ship, bump
 ---
 # Release
 
-Chi tiết đầy đủ: `agent.md` §11.2. Chỉ làm trên `dev`; không tạo nhánh, không tạo tag bằng tay.
+Full details: `agent.md` §11.2. Work only on `dev`; do not create branches, do not create tags by hand.
 
-1. Mọi thay đổi người dùng thấy được đã có dòng trong `CHANGELOG.md` mục `[Unreleased]` (nếu thiếu, thêm trước).
-2. Chọn số phiên bản: trước 1.0 thêm tính năng hoặc đổi hành vi = minor, sửa lỗi hoặc tài liệu = patch.
-2b. `README.md` và tài liệu `doc/` đã cập nhật theo các thay đổi (`agent.md` §17 quy tắc 0); `python scripts/gen_docs.py --check` và `python scripts/release.py docs` qua.
-3. Chạy `python scripts/release.py bump X.Y.Z` (sửa mọi chỗ ghi phiên bản, mở mục CHANGELOG, phiên bản tài liệu, sinh lại `doc/cli.md`, `doc/zoo.md`). Một commit `release: vX.Y.Z` gồm: `[Unreleased]` đổi thành `[X.Y.Z] - YYYY-MM-DD` kèm mục `[Unreleased]` rỗng mới; `version` trong `pyproject.toml`; `__version__` trong `dlnet/__init__.py`; link cuối `CHANGELOG.md`.
+1. Every user-visible change already has a line in `CHANGELOG.md` under `[Unreleased]` (if missing, add it first).
+2. Choose the version number: before 1.0, adding a feature or changing behaviour = minor, fixing a bug or docs = patch.
+2b. `README.md` and the `doc/` documents are updated for the changes (`agent.md` §17 rule 0); `python scripts/gen_docs.py --check` and `python scripts/release.py docs` pass.
+3. Run `python scripts/release.py bump X.Y.Z` (edits every place that records the version, opens the CHANGELOG section, the docs version, regenerates `doc/cli.md`, `doc/zoo.md`). One commit `release: vX.Y.Z` containing: `[Unreleased]` renamed to `[X.Y.Z] - YYYY-MM-DD` with a new empty `[Unreleased]` section; `version` in `pyproject.toml`; `__version__` in `dlnet/__init__.py`; the footer links of `CHANGELOG.md`.
 4. `python scripts/release.py check && ruff check . && ruff format --check . && python3 -m pytest -q -m "not e2e"`.
-5. `git push origin dev` (xem skill `git-dev-main`). `promote.yml` tự merge vào `main`, `release.yml` tự tạo tag và Release.
-6. Kiểm tra Actions và trang Releases: có tag `vX.Y.Z`, ghi chú đúng. Chưa kiểm tra thì nói là chưa kiểm tra.
-7. Auto-merge bị trễ (PR còn mở): sau khi PR merge, chạy tay workflow `Release`.
-8. Bản lỗi: không xóa hay đẩy lại tag; phát hành patch kế tiếp.
+5. `git push origin dev` (see the `git-dev-main` skill). `promote.yml` merges into `main` automatically, `release.yml` creates the tag and Release automatically.
+6. Check Actions and the Releases page: the tag `vX.Y.Z` exists, the notes are correct. If not checked, say it has not been checked.
+7. Auto-merge is delayed (PR still open): after the PR merges, run the `Release` workflow by hand.
+8. A faulty release: do not delete or re-push the tag; ship the next patch.

@@ -65,15 +65,15 @@ OP_TRAITS = {
 }  # fmt: skip
 TRAITS = sorted({t for v in OP_TRAITS.values() for t in v})
 
-# Task context: keywords (English and Vietnamese) -> trait weights.
+# Task context: keywords -> trait weights.
 CONTEXT = {
-    r"medical|y tế|mri|ct\b|x-?ray|histolog|patholog|lesion|tumou?r|khối u": {"fine_detail": 1.0, "group_norm": 1.0},
-    r"satellite|aerial|remote sens|vệ tinh|viễn thám|drone": {"multi_scale": 1.0, "context": 0.5},
-    r"edge|mobile|embedded|real-?time|fast|nhanh|nhẹ|thiết bị|camera": {"light": 1.5},
-    r"texture|material|surface|defect|fabric|kết cấu|bề mặt|lỗi": {"channel_attention": 1.0, "multi_scale": 0.5},
-    r"document|text|character|digit|handwrit|chữ|văn bản": {"position_aware": 1.0},
-    r"small object|tiny|vật nhỏ|chi tiết": {"fine_detail": 1.0, "multi_scale": 0.5},
-    r"natural|photo|scene|ảnh tự nhiên|cảnh": {"local_conv": 0.5, "channel_attention": 0.5},
+    r"medical|mri|ct\b|x-?ray|histolog|patholog|lesion|tumou?r": {"fine_detail": 1.0, "group_norm": 1.0},
+    r"satellite|aerial|remote sens|drone": {"multi_scale": 1.0, "context": 0.5},
+    r"edge|mobile|embedded|real-?time|fast|camera": {"light": 1.5},
+    r"texture|material|surface|defect|fabric": {"channel_attention": 1.0, "multi_scale": 0.5},
+    r"document|text|character|digit|handwrit": {"position_aware": 1.0},
+    r"small object|tiny": {"fine_detail": 1.0, "multi_scale": 0.5},
+    r"natural|photo|scene": {"local_conv": 0.5, "channel_attention": 0.5},
 }  # fmt: skip
 
 

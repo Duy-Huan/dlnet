@@ -67,8 +67,6 @@
  "ai.unregistered": "{client}: dlnet entry removed",
  "ai.update": "Update",
  "ai.uptime": "up for {d} · process {pid}",
- "chrome.language": "Switch language",
- "chrome.other_lang": "Tiếng Việt",
  "chrome.theme": "Switch light / dark",
  "client.help.active": "Registered, and it used DLNet in the last 15 minutes.",
  "client.help.container.active": "Used DLNet in the last 15 minutes.",

@@ -1,13 +1,13 @@
 ---
 name: deep-unfolding
-description: Thêm hoặc sửa mạng deep unfolding (LISTA, ...) cho bài toán nghịch có mô hình thuận, và so sánh trung thực với thuật toán lặp gốc.
+description: Add or fix deep unfolding networks (LISTA, ...) for inverse problems with a forward model, and compare honestly against the original iterative algorithm.
 triggers: unfolding, unrolling, LISTA, ISTA, FISTA, ADMM, inverse problem, forward model, sparse recovery
 ---
 # Deep unfolding (agent.md §5)
 
-1. Mã: `dlnet/unfold.py` (solver và mạng, chỉ phụ thuộc torch, được copy vào gói xuất ra làm `model.py`), `dlnet/unfold_run.py` (lệnh `dlnet unfold`, leaderboard, gói).
-2. Theo skill `implement-standard-algorithm`: đọc paper trong `ref/05_*`, ghi phương trình trong docstring, đánh dấu phần "chưa đối chiếu".
-3. Bất biến bắt buộc có test: mạng **chưa huấn luyện** phải bằng đúng K vòng của thuật toán lặp gốc (khởi tạo từ tham số của thuật toán). Nhờ đó mọi cải thiện là do học.
-4. So sánh công bằng: thuật toán lặp chạy **cùng số vòng K**, siêu tham số (λ) tune trên validation; kết luận trên test; "thắng" khi mean + std của mạng thấp hơn solver cổ điển tốt nhất.
-5. Đo: `python scripts/bench_unfold.py`. Ghi bảng vào `agent.md` §5 và `CHANGELOG.md`, nêu rõ dữ liệu tổng hợp hay thật.
-6. Thêm solver mới (ADMM, AMP): thêm hàm lặp + lớp `nn.Module` tương ứng + test bất biến ở mục 3 + một dòng trong bảng so sánh của `unfold_run.run`.
+1. Code: `dlnet/unfold.py` (solver and network, depends only on torch, copied into the exported package as `model.py`), `dlnet/unfold_run.py` (the `dlnet unfold` command, leaderboard, package).
+2. Follow the `implement-standard-algorithm` skill: read the paper in `ref/05_*`, write the equations in the docstring, mark the parts that are "not cross-checked".
+3. A mandatory invariant with a test: the **untrained** network must equal exactly K iterations of the original iterative algorithm (initialized from the algorithm's parameters). This way every improvement comes from learning.
+4. Fair comparison: the iterative algorithm runs for **the same number of iterations K**, with hyperparameters (λ) tuned on validation; conclude on test; "win" when the network's mean + std is lower than the best classical solver.
+5. Measure: `python scripts/bench_unfold.py`. Record the table in `agent.md` §5 and `CHANGELOG.md`, stating clearly whether the data is synthetic or real.
+6. Adding a new solver (ADMM, AMP): add the iteration function + a matching `nn.Module` class + the invariant test from item 3 + a line in the comparison table of `unfold_run.run`.

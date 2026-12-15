@@ -1,70 +1,70 @@
-# Checklist kiểm định chất lượng DLNet
+# DLNet quality-audit checklist
 
-Dùng cho đội agent kiểm định (`qa/README.md`). Mỗi tiêu chí có **ID**, **câu hỏi**, **cách đo** và **ngưỡng đạt**. Mỗi agent chấm từng tiêu chí của nhóm mình là **ĐẠT / MỘT PHẦN / KHÔNG ĐẠT / CHƯA ĐO ĐƯỢC**, kèm bằng chứng: lệnh đã chạy, số đo, file và dòng mã. Không có bằng chứng thì ghi "CHƯA ĐO ĐƯỢC", không đoán.
+Used by the audit agent team (`qa/README.md`). Each criterion has an **ID**, a **question**, a **how to measure** and a **pass threshold**. Each agent grades every criterion of its group as **PASS / PARTIAL / FAIL / NOT MEASURED**, with evidence: the command run, the measurement, the file and line of code. With no evidence, write "NOT MEASURED"; do not guess.
 
-Quy ước đo:
-- Dùng ngân sách epoch (`--budget Nep`) và `--threads 1` để kết quả tái lập được và các agent không tranh CPU.
-- Mỗi kết luận về chất lượng cần ít nhất 2 bộ dữ liệu; mỗi so sánh A/B cần ít nhất 2 seed.
-- Dữ liệu thật dùng chung nằm ở thư mục ghi trong `qa/README.md`.
+Measurement conventions:
+- Use epoch budgets (`--budget Nep`) and `--threads 1` so results are reproducible and the agents do not compete for CPU.
+- Every quality conclusion needs at least 2 datasets; every A/B comparison needs at least 2 seeds.
+- The shared real data is in the directory recorded in `qa/README.md`.
 
-## R. Độ tin cậy (kết quả có đáng tin không)
+## R. Reliability (can the results be trusted)
 
-| ID | Câu hỏi | Cách đo | Ngưỡng đạt |
+| ID | Question | How to measure | Pass threshold |
 |---|---|---|---|
-| R1 | Có rò rỉ dữ liệu không? | Đọc mã `prepare` của mọi plugin: chuẩn hóa, PCA, impute, chia khối HSI chỉ fit trên train; kiểm thêm bằng phép thử, ví dụ đổi nhãn test thì val không đổi | Không có bước fit nào dùng val/test |
-| R2 | Quy tắc kết luận "thắng baseline" có đúng không? | Đọc `export.verdict`; dựng ca biên (thắng val nhưng thua test, chênh trong nhiễu) | Chỉ "thắng" khi hơn quá nhiễu trên val **và** hơn trên test |
-| R3 | Cùng lệnh có cho cùng kết quả không? | Chạy 2 lần `--budget Nep --threads 1` | Leaderboard giống hệt |
-| R4 | Thứ hạng có ổn định qua seed không? | Cùng dữ liệu, `--seed 0/1/2`: so top-1 và tập top-3 | Top-1 thuộc top-3 của các seed khác ở ≥ 2/3 lần; ghi Kendall tau |
-| R5 | Val có dự đoán được test không? | Spearman(val_mean, test) trên mọi finalist; hạng test của top-1 theo val | Spearman ≥ 0,5; top-1 theo val nằm trong top-3 theo test |
-| R6 | Xếp hạng ngân sách ngắn có giữ khi huấn luyện đầy đủ không? | Huấn luyện lại top-K bằng `train.py` (ví dụ 30–60 epoch), so thứ tự với leaderboard | Spearman ≥ 0,5; top-1 vẫn trong top-2 |
-| R7 | Ngân sách có được tôn trọng không? | Mục Budget của leaderboard, đo giờ thực | Giây ≤ 1,1 × ngân sách; epoch ≤ ngân sách |
-| R8 | Đầu vào xấu có được xử lý rõ ràng không? | NaN, cột hằng, nhãn chuỗi, lớp chỉ 1–2 mẫu, mất cân bằng 1:50, dữ liệu rất nhỏ, sai shape, file sai định dạng | Báo lỗi dễ hiểu hoặc xử lý đúng; không có traceback khó hiểu, không treo |
-| R9 | Một ứng viên lỗi có làm sập cả lần chạy không? | Ứng viên sinh loss NaN/inf hoặc lỗi khi chạy (ví dụ lr cực lớn qua `--extra-specs` hoặc monkeypatch) | Ứng viên đó bị loại, lần chạy vẫn xong |
-| R10 | Gói xuất ra có tái tạo số liệu không? | `train.py --epochs <số epoch đã dùng>` so với val trong `config.yaml` | Lệch trong ±2 độ lệch chuẩn seed |
-| R11 | Báo cáo thống kê có trung thực không? | Số seed, std, nhóm không phân biệt, cảnh báo trong leaderboard | Mỗi con số chính có std và số lần chạy |
+| R1 | Is there data leakage? | Read the `prepare` code of every plugin: normalization, PCA, imputation, HSI block splitting fit only on train; also check with an experiment, e.g. change the test labels and val must not change | No fit step uses val/test |
+| R2 | Is the "beats the baseline" verdict rule correct? | Read `export.verdict`; build edge cases (wins on val but loses on test, difference within noise) | "Win" only when better by more than noise on val **and** better on test |
+| R3 | Does the same command give the same result? | Run twice with `--budget Nep --threads 1` | Identical leaderboard |
+| R4 | Is the ranking stable across seeds? | Same data, `--seed 0/1/2`: compare top-1 and the top-3 set | Top-1 is in the top-3 of the other seeds in ≥ 2/3 of cases; record Kendall tau |
+| R5 | Does val predict test? | Spearman(val_mean, test) over all finalists; test rank of the val top-1 | Spearman ≥ 0.5; the val top-1 is in the test top-3 |
+| R6 | Does the short-budget ranking hold under full training? | Retrain the top-K with `train.py` (e.g. 30–60 epochs), compare the order with the leaderboard | Spearman ≥ 0.5; top-1 still in the top-2 |
+| R7 | Is the budget respected? | Budget section of the leaderboard, measure real time | Seconds ≤ 1.1 × budget; epochs ≤ budget |
+| R8 | Is bad input handled clearly? | NaN, constant columns, string labels, classes with only 1–2 samples, 1:50 imbalance, very small data, wrong shape, wrongly formatted file | Understandable error or correct handling; no obscure traceback, no hang |
+| R9 | Does one failing candidate crash the whole run? | A candidate that produces NaN/inf loss or fails at run time (e.g. an extreme lr via `--extra-specs` or monkeypatch) | That candidate is dropped, the run still finishes |
+| R10 | Does the exported package reproduce the numbers? | `train.py --epochs <number of epochs used>` against val in `config.yaml` | Deviation within ±2 seed standard deviations |
+| R11 | Is the statistical reporting honest? | Number of seeds, std, indistinguishable group, warnings in the leaderboard | Every main number has a std and a number of runs |
 
-## C. Mức hiện đại (cutting edge) của mạng đầu ra
+## C. Cutting edge of the output networks
 
-| ID | Câu hỏi | Cách đo | Ngưỡng đạt |
+| ID | Question | How to measure | Pass threshold |
 |---|---|---|---|
-| C1 | Kho kiến trúc có các họ hiện đại của từng miền không? | Đối chiếu `doc/zoo.md`, `zoo/presets.py`, `zoo/families.py` với danh sách SOTA 2023–2026 (có nguồn) cho ảnh, phân đoạn, chuỗi, bảng, đồ thị, recommender, HSI | Mỗi miền có ≥ 1 họ trong nhóm mạnh hiện nay, hoặc lý do rõ vì sao không |
-| C2 | Công thức huấn luyện có hiện đại không? | Đọc `core.Trainer`, `train_full`: augmentation, label smoothing, warmup, EMA, mixup/cutmix, stochastic depth, gradient clipping, scheduler | Có các thành phần chuẩn của công thức hiện đại cho từng miền, hoặc ghi rõ cái nào thiếu |
-| C3 | Top-1 của DLNet có cạnh tranh không? | Trên dữ liệu thật (MNIST/Fashion/CIFAR con, bảng, HSI): so top-1 với baseline cổ điển mạnh và với một mạng chuẩn viết tay (ví dụ ResNet-18 nhỏ, MLP chuẩn) **cùng số epoch** | Top-1 ≥ mạng chuẩn viết tay cùng ngân sách trên ≥ 2/3 bộ |
-| C4 | Thuật toán tìm kiếm có theo kịp hiện nay không? | So SH, Hyperband, aging evolution, ZAP với BOHB, DEHB, ASHA, PriorBand, LLM-guided NAS, zero-shot NAS 2024+ | Liệt kê khoảng trống, có nguồn |
-| C5 | Có tận dụng mô hình pretrained / foundation model không? | Kiểm tra fine-tune từ trọng số có sẵn (ImageNet, TabPFN, ...) | Có, hoặc ghi rõ là khoảng trống |
-| C6 | Đầu ra có sẵn sàng triển khai hiện đại không? | Mixed precision, `torch.compile`, ONNX/TorchScript, lượng tử hóa, gộp RepVGG | Liệt kê có và thiếu |
+| C1 | Does the architecture zoo have the modern families of each domain? | Compare `doc/zoo.md`, `zoo/presets.py`, `zoo/families.py` with a sourced list of SOTA 2023–2026 for images, segmentation, sequences, tables, graphs, recommenders, HSI | Every domain has ≥ 1 family in the currently strong group, or a clear reason why not |
+| C2 | Is the training recipe modern? | Read `core.Trainer`, `train_full`: augmentation, label smoothing, warmup, EMA, mixup/cutmix, stochastic depth, gradient clipping, scheduler | Has the standard components of a modern recipe for each domain, or states which are missing |
+| C3 | Is DLNet's top-1 competitive? | On real data (MNIST/Fashion/CIFAR subset, tabular, HSI): compare top-1 with a strong classical baseline and with a hand-written standard network (e.g. small ResNet-18, standard MLP) **at the same number of epochs** | Top-1 ≥ the hand-written standard network at the same budget on ≥ 2/3 of the sets |
+| C4 | Is the search algorithm up to date? | Compare SH, Hyperband, aging evolution, ZAP with BOHB, DEHB, ASHA, PriorBand, LLM-guided NAS, zero-shot NAS 2024+ | List the gaps, with sources |
+| C5 | Does it use pretrained / foundation models? | Check fine-tuning from available weights (ImageNet, TabPFN, ...) | Yes, or the gap is stated explicitly |
+| C6 | Is the output ready for modern deployment? | Mixed precision, `torch.compile`, ONNX/TorchScript, quantization, RepVGG fusion | List what is present and missing |
 
-## F. Tính khả thi khi người dùng thật dùng DLNet để đề xuất thiết kế
+## F. Feasibility when a real user uses DLNet to propose designs
 
-| ID | Câu hỏi | Cách đo | Ngưỡng đạt |
+| ID | Question | How to measure | Pass threshold |
 |---|---|---|---|
-| F1 | Cài đặt từ đầu có dễ không? | Làm theo `doc/user-guide.md` §1 trong venv mới; `python -m dlnet selfcheck` | Thành công, không cần bước ngoài tài liệu |
-| F2 | Mỗi loại bài toán chạy được theo đúng hướng dẫn không? | Chạy từng lệnh của `doc/user-guide.md` §4 trên dữ liệu thật hoặc tổng hợp | Mọi lệnh chạy được, kết quả đúng như mô tả |
-| F3 | Tài liệu có khớp với mã không? | Đối chiếu tùy chọn, tên file đầu ra, khóa JSON trong tài liệu với hành vi thật | Không có sai lệch |
-| F4 | Thông báo lỗi có chỉ được cách sửa không? | Gây 10 lỗi thường gặp (sai `--target`, sai key, thư mục `--out` có sẵn, ...) | ≥ 8/10 thông báo nói rõ cần làm gì |
-| F5 | Gói đầu ra có dùng được ngay không? | Chạy test của gói, `train.py`, nạp mô hình trong mã khác; kiểm có đường suy luận (predict) và lưu/nạp trọng số không | Huấn luyện, lưu, nạp, dự đoán được mà không phải đọc mã DLNet |
-| F6 | Chạy được với dữ liệu cỡ thật không? | Đo thời gian và RAM khi tăng cỡ (ví dụ 3k → 30k ảnh, 100k dòng bảng) | Không vượt RAM; thời gian tăng gần tuyến tính; giới hạn được ghi trong tài liệu |
-| F7 | Người dùng có hiểu được kết quả không? | Đọc `leaderboard.md` như người mới: đủ để chọn mô hình và biết bước tiếp theo? | Có khuyến nghị rõ, giải thích được các cột |
-| F8 | Tích hợp AI (advisor, MCP) có chạy không? | MCP server qua JSON-RPC; advisor với `--advisor-cmd` giả | Chạy đúng, lỗi được xử lý |
+| F1 | Is installing from scratch easy? | Follow `doc/user-guide.md` §1 in a fresh venv; `python -m dlnet selfcheck` | Succeeds, no step outside the documentation needed |
+| F2 | Does each problem type run following the instructions? | Run every command of `doc/user-guide.md` §4 on real or synthetic data | Every command runs, the result is as described |
+| F3 | Does the documentation match the code? | Compare options, output file names, JSON keys in the documentation with real behaviour | No discrepancy |
+| F4 | Do error messages point to a fix? | Trigger 10 common errors (wrong `--target`, wrong key, existing `--out` directory, ...) | ≥ 8/10 messages say clearly what to do |
+| F5 | Is the output package immediately usable? | Run the package's tests, `train.py`, load the model in other code; check there is an inference (predict) path and weight save/load | Can train, save, load, predict without reading DLNet code |
+| F6 | Does it run with real-scale data? | Measure time and RAM as size grows (e.g. 3k → 30k images, 100k table rows) | Does not exceed RAM; time grows near-linearly; limits are recorded in the documentation |
+| F7 | Can the user understand the results? | Read `leaderboard.md` as a newcomer: is it enough to choose a model and know the next step? | Clear recommendation, columns can be explained |
+| F8 | Does the AI integration (advisor, MCP) work? | MCP server via JSON-RPC; advisor with a fake `--advisor-cmd` | Runs correctly, errors are handled |
 
-## A. Thuật toán (đúng nguồn, có hiệu quả đo được)
+## A. Algorithms (faithful to the source, with measurable benefit)
 
-| ID | Câu hỏi | Cách đo | Ngưỡng đạt |
+| ID | Question | How to measure | Pass threshold |
 |---|---|---|---|
-| A1 | Mỗi thuật toán có đúng với nguồn không? | Đối chiếu ngẫu nhiên ≥ 4 thuật toán trong `doc/algorithms.md` với paper hoặc mã chính thức | Không sai lệch, hoặc sai lệch đã được ghi lại |
-| A2 | Chọn hạt giống có tốt hơn ngẫu nhiên không? | `--seeds N` với `--seed-order data` so với `random`, cùng ngân sách epoch, ≥ 2 bộ × 2 seed | Val của top-1 tốt hơn ngẫu nhiên ổn định (quá nhiễu) |
-| A3 | Hyperband có hơn successive halving không? | `--scheduler hyperband` so với `sh`, cùng ngân sách epoch | Ghi kết quả; khuyến nghị mặc định dựa trên số đo |
-| A4 | Tiến hóa có thêm giá trị không? | `--evolve 0` so với `--evolve 2`, cùng ngân sách | Ghi kết quả; tiến hóa nên thắng hoặc không thua |
-| A5 | Ước lượng hyperparameter có giúp không? | Tỉ lệ đề xuất được nhận và mức cải thiện val trong `leaderboard.json` | Ghi tỉ lệ và lợi ích |
-| A6 | Zero-cost proxy có dự đoán được không? | Mục proxies của leaderboard trên ≥ 3 bộ | Ghi Spearman; so với đếm tham số |
-| A7 | Surrogate ZAP có tái lập được số đã công bố không? | `scripts/bench_surrogate.py` hoặc tập con | Khớp số trong `doc/algorithms.md` trong mức nhiễu |
-| A8 | Hướng tối ưu (`--objective`) có cho đúng thứ tự không? | `params`, `pareto` trên dữ liệu thật: top-1 có nhỏ hơn mà vẫn trong ngưỡng chênh cho phép không | Đúng định nghĩa |
-| A9 | Ngân sách có được phân bổ hiệu quả không? | Mục Budget: phần trăm thời gian không huấn luyện, số ứng viên được train đủ rung | Ghi số đo; chỉ ra giai đoạn lãng phí |
+| A1 | Is each algorithm faithful to its source? | Randomly cross-check ≥ 4 algorithms in `doc/algorithms.md` against the paper or the official code | No deviation, or the deviation is recorded |
+| A2 | Is seed selection better than random? | `--seeds N` with `--seed-order data` versus `random`, same epoch budget, ≥ 2 sets × 2 seeds | The val of the top-1 is stably better than random (beyond noise) |
+| A3 | Does Hyperband beat successive halving? | `--scheduler hyperband` versus `sh`, same epoch budget | Record the result; the default recommendation is based on the measurement |
+| A4 | Does evolution add value? | `--evolve 0` versus `--evolve 2`, same budget | Record the result; evolution should win or not lose |
+| A5 | Does hyperparameter estimation help? | Rate of accepted proposals and val improvement in `leaderboard.json` | Record the rate and the benefit |
+| A6 | Does the zero-cost proxy predict? | Proxies section of the leaderboard on ≥ 3 sets | Record Spearman; compare with parameter count |
+| A7 | Does the ZAP surrogate reproduce the published numbers? | `scripts/bench_surrogate.py` or a subset | Matches the numbers in `doc/algorithms.md` within noise |
+| A8 | Does the optimization direction (`--objective`) give the right order? | `params`, `pareto` on real data: is the top-1 smaller while still within the allowed difference threshold | Matches the definition |
+| A9 | Is the budget allocated efficiently? | Budget section: percentage of time not spent training, number of candidates trained for full rounds | Record the measurement; point out wasteful stages |
 
-## Tổng hợp
+## Summary
 
-Người điều phối (agent chính) gộp báo cáo của các agent thành `qa/reports/<phiên bản>/SUMMARY.md`:
-1. Bảng chấm toàn bộ checklist.
-2. Những phần chưa tốt, xếp theo mức độ (nghiêm trọng / quan trọng / nên có).
-3. Tính năng và thuật toán cần nâng cấp, có nguồn tham khảo và ước lượng công sức.
-4. Cập nhật lộ trình trong `agent.md` §18.
+The coordinator (main agent) merges the agents' reports into `qa/reports/<version>/SUMMARY.md`:
+1. A scoring table for the whole checklist.
+2. The weak parts, ordered by severity (critical / important / nice to have).
+3. Features and algorithms to upgrade, with reference sources and effort estimates.
+4. Update the roadmap in `agent.md` §18.

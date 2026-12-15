@@ -1,124 +1,118 @@
 # Dashboard (`dlnet ui`)
 
-Dashboard là cách dùng DLNet **chỉ bằng giao diện**: chọn thư mục, nhập dữ liệu, chạy mọi lệnh của CLI bằng form, theo dõi log trực tiếp, xem mọi mạng đã thiết kế, quản lý MCP server và các client AI (Claude Code, Codex, Antigravity). Nó đọc và ghi cùng thư mục làm việc với CLI, nên việc chạy trong terminal hay do AI khởi động đều hiện ở đây. Mọi thao tác đều hiện lệnh CLI tương ứng.
+The dashboard lets you use DLNet **through the interface alone**: pick a folder, import data, run every CLI command from a form, follow the log live, see every network you have designed, and manage the MCP server and AI clients (Claude Code, Codex, Antigravity). It reads and writes the same working directory as the CLI, so runs started in a terminal or by an AI show up here too. Every action shows the equivalent CLI command.
 
 ```bash
-dlnet ui                                    # mở http://127.0.0.1:8766 trong trình duyệt
-dlnet ui --workspace ~/research/hsi-paper   # mở một workspace cụ thể
+dlnet ui                                    # opens http://127.0.0.1:8766 in the browser
+dlnet ui --workspace ~/research/hsi-paper   # open a specific workspace
 dlnet ui --port 9000 --no-browser
 ```
 
-Lần đầu không có `--workspace` thì DLNet tạo `./dlnet-workspace`. Từ lần sau nó mở workspace dùng gần nhất (danh sách lưu ở `~/.dlnet/ui.json`, chỉ bạn đọc được vì có token của MCP server). Trong container: xem [install.md](install.md#chạy-bằng-container-podman--docker); dashboard và MCP server cùng chạy trong container.
+The first time, without `--workspace`, DLNet creates `./dlnet-workspace`. From then on it opens the most recently used workspace (the list is stored in `~/.dlnet/ui.json`, readable only by you because it holds the MCP server token). In a container: see [install.md](install.md#run-in-a-container-podman--docker); the dashboard and the MCP server run together in the container.
 
 ## Workspace
 
-Một thư mục gồm:
+A folder containing:
 
-| Thư mục | Chứa |
+| Folder | Contents |
 |---|---|
-| `data/` | dữ liệu: `.csv`, `.npz`, `.npy`, `.mat` |
-| `papers/` | thẻ paper `.yaml` để so sánh |
-| `runs/` | mỗi lần chạy `design` một thư mục (`runs/_trash/` giữ các lần chạy đã bỏ) |
-| `jobs/` | trạng thái và log của mọi job (do dashboard, MCP server và AI ghi) |
+| `data/` | data: `.csv`, `.npz`, `.npy`, `.mat` |
+| `papers/` | paper cards `.yaml` to compare against |
+| `runs/` | one folder per `design` run (`runs/_trash/` keeps discarded runs) |
+| `jobs/` | state and log of every job (written by the dashboard, the MCP server and AI) |
 
-Một lần chạy khởi động trong terminal (`dlnet design ... --out runs/ten`) ngay trong workspace cũng hiện trên dashboard.
+A run started in a terminal (`dlnet design ... --out runs/name`) inside the workspace also shows up on the dashboard.
 
-## Các màn hình
+## Screens
 
-Thanh bên trái: **Tổng quan, Lần chạy, Mô hình, Phòng huấn luyện, Job, Tệp, Lệnh, AI, Hệ thống**, nút **Chạy mới** và thư mục workspace (bấm để đổi). Chấm xanh cạnh AI nghĩa là MCP server đang chạy; số trên Job là số job đang chạy.
+Left sidebar: **Overview, Runs, Models, Training Lab, Jobs, Files, Commands, AI, System**, the **New run** button, and the workspace folder (click to change it). A green dot next to AI means the MCP server is running; the number on Jobs is the number of running jobs.
 
-1. **Tổng quan**: số lần chạy, mạng đã thiết kế, job đang chạy / lỗi, trạng thái MCP server và client AI đang hoạt động; job gần nhất, kết quả mới nhất, ba client AI và các lời gọi tool gần nhất của chúng. Tự cập nhật mỗi vài giây.
-2. **Lần chạy**: mọi thư mục trong `runs/` với top-1, val (± độ lệch), test, thời điểm và trạng thái; có ô tìm. Bấm vào để xem chi tiết:
-   - bảng Top-K, baseline cổ điển tốt nhất và mỗi paper (cột cuối: Δ test so với top-1 cùng p-value đã hiệu chỉnh Holm);
-   - sơ đồ khối của top-1, các tệp chính, tải cả lần chạy dạng `.zip`;
-   - lệnh đã chạy, bảng LaTeX, log;
-   - **Mở thư mục** (trong trình quản lý tệp của máy), **Dừng** khi còn chạy, **Chuyển vào thùng rác** (chuyển sang `runs/_trash/`, không xóa gì).
-3. **Mô hình**: mọi mạng do các lần chạy đề xuất (một dòng cho mỗi gói Top-K) với sơ đồ thu nhỏ, họ mạng, số tham số, FLOPs, val, test; tìm kiếm, lọc theo lần chạy, sắp xếp. Bấm vào một mạng:
-   - sơ đồ khối, kiến trúc dạng zoo spec, các tệp của gói, và `report.md`, `model.py` (PyTorch thuần), `config.yaml`, `train.py`, `predict.py` xem ngay trên trang;
-   - **Huấn luyện đầy đủ…** và **Dự đoán…**: chọn dữ liệu trong workspace (hoặc nhập từ máy) rồi chạy `dlnet_train` / `dlnet_predict` như một job;
-   - **PyTorch thuần** (`dlnet standalone`), tải `.zip`, mở thư mục.
-3b. **Phòng huấn luyện** (`#/lab`): mọi lần huấn luyện thật của các mạng đã thiết kế (mỗi lần là một thư mục `trials/<id>/`, đọc được cả bằng `dlnet trials` và tool MCP `dlnet_trials`...). Danh sách lọc theo trạng thái và cập nhật trực tiếp; chi tiết một lần có đường cong loss / validation theo epoch, bảng hyperparameter đã dùng so với bản thiết kế đã tìm, báo cáo phân tích, và các nút **Dừng, Tiếp tục** (từ checkpoint), **Nhân bản, Dùng trọng số** (chép vào gói để dự đoán), **Xóa**. **Huấn luyện mới…** chọn mạng, dữ liệu, cột target và epoch / seed / lr / wd / batch / thiết bị / độ chính xác số; tích hai lần chạy trở lên rồi **So sánh** để chồng đường cong và đặt hyperparameter cạnh nhau.
-4. **Job và log**: mọi job của workspace, kể cả job do AI qua MCP server khởi động hoặc do tiến trình DLNet khác, có nhãn nguồn (dashboard, client AI, tiến trình khác). Lọc theo đang chạy / lỗi / nguồn. Log của job đang chạy cuộn theo trực tiếp (cuộn lên để dừng theo), tải log, xem lệnh, **Dừng** job. Job của AI được dừng qua chính MCP server đã chạy nó; job của tiến trình khác phải dừng ở tiến trình đó.
-5. **Tệp**: cây tệp của workspace, kéo thả để tải lên (dữ liệu vào `data/`, `.yaml` vào `papers/`), hoặc **Nhập từ máy…**: duyệt bất kỳ thư mục nào của máy và chép tệp vào workspace (dữ liệu lớn không cần tải qua trình duyệt). Bấm một tệp để xem DLNet nhận ra loại gì (ảnh, ảnh siêu phổ, bảng…), kích thước, số lớp; tệp văn bản hiện nội dung.
-6. **Chạy mới**: chọn đầu vào (hoặc nhập từ máy) và ground truth (ảnh siêu phổ cần tệp `.mat` nhãn; DLNet tự đoán tệp có `gt` trong tên), tên đầu ra (tự đặt nếu để trống), ngân sách, số baseline, các paper cần so sánh. Mục **Tùy chọn nâng cao** có đủ mọi tùy chọn còn lại của `dlnet design`, đọc từ CLI; đặt tùy chọn nào thì dashboard chạy thẳng lệnh CLI với đúng tùy chọn đó. **Ước lượng trước** chạy `dlnet plan` (bên dưới).
-7. **Lệnh**: mọi lệnh của CLI (`design`, `plan`, `paper`, `notebook`, `standalone`, `latex`, `unfold`, `gan`, `selfcheck`, `zoo`) dưới dạng form với từng tùy chọn, **lấy trực tiếp từ bộ phân tích tham số của CLI** (`dlnet/cli_schema.py`): thêm một tùy chọn vào CLI thì form có ngay, không sửa giao diện (`tests/test_dashboard.py` kiểm cho mọi lệnh). Lệnh hợp lệ theo chính parser của CLI mới được chạy, chạy thành một job trong workspace và mở trang log. Ba lệnh không có form: `ui` (chính dashboard), `serve` (trang AI quản lý), `run-script` (chạy tệp Python bất kỳ; huấn luyện và dự đoán có ở trang Mô hình).
-8. **AI** (bên dưới).
-9. **Hệ thống**: phiên bản DLNet và PyTorch, thiết bị (CPU / CUDA / MPS), số luồng, danh mục 221 module của zoo có tìm kiếm và lọc theo loại đầu vào, nút chạy **Tự kiểm tra** (`dlnet selfcheck`).
+1. **Overview**: number of runs, designed networks, running / failed jobs, the state of the MCP server and the active AI clients; the latest job, the latest results, the three AI clients and their most recent tool calls. Refreshes itself every few seconds.
+2. **Runs**: every folder in `runs/` with top-1, val (± deviation), test, time and status; there is a search box. Click one to see details:
+   - the Top-K table, the best classical baseline and each paper (last column: Δ test against top-1 together with the Holm-corrected p-value);
+   - the block diagram of top-1, the main files, download the whole run as a `.zip`;
+   - the command that was run, the LaTeX table, the log;
+   - **Open folder** (in the machine's file manager), **Stop** while it is still running, **Move to trash** (moves to `runs/_trash/`, nothing is deleted).
+3. **Models**: every network proposed by the runs (one row per Top-K package) with a thumbnail diagram, network family, number of parameters, FLOPs, val, test; search, filter by run, sort. Click a network:
+   - the block diagram, the architecture as a zoo spec, the package files, and `report.md`, `model.py` (pure PyTorch), `config.yaml`, `train.py`, `predict.py` viewable right on the page;
+   - **Full training…** and **Predict…**: choose data in the workspace (or import from the machine) and run `dlnet_train` / `dlnet_predict` as a job;
+   - **Pure PyTorch** (`dlnet standalone`), download `.zip`, open folder.
+3b. **Training Lab** (`#/lab`): every real training of the designed networks (each one is a folder `trials/<id>/`, also readable with `dlnet trials` and the MCP tool `dlnet_trials`...). The list is filterable by status and updates live; the detail of one training has loss / validation curves per epoch, a table of the hyperparameters used compared with the designed ones that were found, the analysis report, and the buttons **Stop, Resume** (from a checkpoint), **Clone, Use weights** (copied into the package for prediction), **Delete**. **New training…** picks the network, data, target column and epochs / seed / lr / wd / batch / device / numeric precision; tick two or more runs and then **Compare** to overlay the curves and place the hyperparameters side by side.
+4. **Jobs and logs**: every job of the workspace, including jobs started by AI through the MCP server or by another DLNet process, labeled with the source (dashboard, AI client, other process). Filter by running / failed / source. The log of a running job scrolls live (scroll up to stop following), download the log, see the command, **Stop** the job. A job started by AI is stopped through the very MCP server that ran it; a job from another process must be stopped in that process.
+5. **Files**: the workspace file tree, drag and drop to upload (data into `data/`, `.yaml` into `papers/`), or **Import from this computer…**: browse any folder on the machine and copy files into the workspace (large data does not need to go through the browser). Click a file to see what DLNet recognizes it as (image, hyperspectral image, table...), its size, the number of classes; text files show their content.
+6. **New run**: choose the input (or import from the machine) and the ground truth (a hyperspectral image needs a `.mat` label file; DLNet guesses the file with `gt` in its name), the output name (set automatically if left empty), the budget, the number of baselines, and the papers to compare. The **Advanced options** section has every remaining option of `dlnet design`, read from the CLI; whichever option you set, the dashboard runs the CLI command with exactly that option. **Estimate first** runs `dlnet plan` (below).
+7. **Commands**: every CLI command (`design`, `plan`, `paper`, `notebook`, `standalone`, `latex`, `unfold`, `gan`, `selfcheck`, `zoo`) as a form with each option, **taken directly from the CLI's argument parser** (`dlnet/cli_schema.py`): add an option to the CLI and the form has it immediately, with no interface change (`tests/test_dashboard.py` checks this for every command). A command runs only if it is valid according to the CLI's own parser; it runs as a job in the workspace and opens the log page. Three commands have no form: `ui` (the dashboard itself), `serve` (managed by the AI page), `run-script` (runs any Python file; training and prediction are on the Models page).
+8. **AI** (below).
+9. **System**: DLNet and PyTorch versions, device (CPU / CUDA / MPS), number of threads, the catalog of 221 zoo modules with search and filtering by input kind, and the **Self-check** button (`dlnet selfcheck`).
 
-## Trang AI: quản lý MCP server và client
+## AI page: managing the MCP server and clients
 
-**MCP server** (`dlnet serve`) chạy như một tiến trình con của dashboard:
-- Bật, tắt, khởi động lại, **Thử kết nối** (dashboard tự đóng vai một client MCP: `initialize`, `tools/list`); hiện địa chỉ, tiến trình, thời gian chạy.
-- Cài đặt: cổng, số job cùng lúc, ngân sách tối đa, cho cả mạng LAN, cho tải dataset công khai, **tự bật khi mở dashboard**. Lệnh `dlnet serve` tương đương hiện bên cạnh.
-- **Token được giữ giữa các lần bật** (trong `~/.dlnet/ui.json`, quyền `0600`) nên client đã đăng ký vẫn dùng được sau khi khởi động lại. **Token mới** tạo token khác (cần cập nhật lại các client).
-- **Lời gọi tool gần đây** (tool, client, thời gian, thành công hay lỗi), **phiên đang mở** và nhật ký của server. Server báo qua `GET /status` (cần token); chỉ giữ trong bộ nhớ, không lưu tham số của lời gọi.
+The **MCP server** (`dlnet serve`) runs as a child process of the dashboard:
+- Start, stop, restart, **Test connection** (the dashboard plays an MCP client itself: `initialize`, `tools/list`); shows the address, process and uptime.
+- Settings: port, simultaneous jobs, maximum budget, allow the local network, allow downloading public datasets, **start automatically when the dashboard opens**. The equivalent `dlnet serve` command is shown next to them.
+- **The token is kept between starts** (in `~/.dlnet/ui.json`, permissions `0600`), so registered clients keep working after a restart. **New token** makes a different token (clients must be updated again).
+- **Recent tool calls** (tool, client, time, success or error), **open sessions**, and the server log. The server reports through `GET /status` (needs the token); it is kept in memory only and does not store call parameters.
 
-**Client AI trên máy này** (Claude Code, Codex CLI, Google Antigravity): mỗi client một thẻ cho biết đã cài chương trình chưa, DLNet đã nằm trong cấu hình của nó chưa, **trạng thái** và lần cuối nó dùng DLNet:
+**AI clients on this computer** (Claude Code, Codex CLI, Google Antigravity): each client has a card showing whether the program is installed, whether DLNet is already in its configuration, its **state**, and the last time it used DLNet:
 
-| Trạng thái | Nghĩa |
+| State | Meaning |
 |---|---|
-| chưa kết nối | cấu hình của client chưa có mục `dlnet` |
-| cần cập nhật | mục `dlnet` trỏ tới địa chỉ hoặc token khác (cổng hay token đã đổi) |
-| server đang tắt | đã đăng ký, MCP server chưa chạy |
-| sẵn sàng | đã đăng ký với đúng server và token |
-| đang kết nối | server nhận lời gọi từ client đó trong 15 phút qua |
+| not connected | the client's configuration has no `dlnet` entry |
+| needs update | the `dlnet` entry points to another address or token (the port or token has changed) |
+| server stopped | registered, but the MCP server is not running |
+| ready | registered with the correct server and token |
+| connected | the server received a call from that client in the last 15 minutes |
 
-Nút **Kết nối** ghi mục `dlnet` vào cấu hình riêng của client (lần đầu giữ bản sao `<tệp>.dlnet-backup`, phần còn lại của tệp giữ nguyên), **Ngắt** xóa mục đó; xong thì khởi động lại client. Tệp cấu hình:
+The **Connect** button writes the `dlnet` entry into the client's own configuration (the first time it keeps a copy `<file>.dlnet-backup`, the rest of the file is left unchanged), **Disconnect** removes that entry; afterwards restart the client. Configuration files:
 
-| Client | Tệp | Mục |
+| Client | File | Entry |
 |---|---|---|
-| Claude Code | `~/.claude.json` (phạm vi user) | `mcpServers.dlnet = {type: "http", url, headers}` |
-| Codex CLI | `$CODEX_HOME/config.toml` (mặc định `~/.codex`) | `[mcp_servers.dlnet]` với `url` và `http_headers` |
-| Antigravity | `~/.gemini/config/mcp_config.json` (bản cũ: `~/.gemini/antigravity/mcp_config.json`) | `mcpServers.dlnet = {serverUrl, headers}` |
+| Claude Code | `~/.claude.json` (user scope) | `mcpServers.dlnet = {type: "http", url, headers}` |
+| Codex CLI | `$CODEX_HOME/config.toml` (default `~/.codex`) | `[mcp_servers.dlnet]` with `url` and `http_headers` |
+| Antigravity | `~/.gemini/config/mcp_config.json` (older versions: `~/.gemini/antigravity/mcp_config.json`) | `mcpServers.dlnet = {serverUrl, headers}` |
 
-Client nhận ra qua `clientInfo` mà nó gửi lúc kết nối, hoặc User-Agent. **Trung thực về kiểm chứng**: khóa của Codex lấy từ mã nguồn Codex (`codex-rs/config/src/mcp_types.rs`), đường dẫn Antigravity từ tài liệu Antigravity; việc ghi và gỡ cấu hình được test bằng tệp giả, nhưng chưa chạy với chính ba chương trình này.
+A client is recognized by the `clientInfo` it sends when it connects, or by its User-Agent. **Honesty about verification**: Codex's keys come from the Codex source code (`codex-rs/config/src/mcp_types.rs`), the Antigravity path comes from the Antigravity documentation; writing and removing the configuration is tested with fake files, but has not been run with these three programs themselves.
 
-Trong container, cấu hình của client nằm trên máy host nên dashboard không ghi được: thẻ hiện lệnh để chép và chạy trên máy host, trạng thái lấy từ hoạt động của server.
+In a container, the client's configuration lives on the host machine so the dashboard cannot write it: the card shows a command to copy and run on the host, and the state comes from the server's activity.
 
-## Ngôn ngữ và giao diện sáng/tối
+## Light/dark theme
 
-- Nút `EN` / `VI` ở góc trên đổi ngôn ngữ. Mặc định theo ngôn ngữ của trình duyệt, lựa chọn được nhớ.
-- Hai tệp `dlnet/ui/i18n/en.json` và `vi.json` phải **đồng bộ 100%**. `tests/test_ui.py` kiểm, CI chặn nếu lệch:
-  - cùng một bộ khóa;
-  - không chuỗi rỗng;
-  - cùng các chỗ thay thế `{n}`;
-  - mọi khóa mã dùng đều có, mọi khóa có đều được dùng;
-  - không có tiếng Việt viết cứng trong `app.js`.
-- Thêm chữ mới vào giao diện thì thêm khóa vào cả hai tệp.
-- Nút thứ hai đổi giữa *Tự động* (theo hệ điều hành), *Sáng* và *Tối*. Màu chỉ khai báo bằng biến CSS, và test kiểm cả hai chế độ có đủ mọi biến.
+- The theme button in the top corner cycles between *Auto* (follows the operating system), *Light* and *Dark*. The choice is remembered.
+- Colors are declared only as CSS variables, and a test checks that both modes define every variable.
+- The interface is English only. Its strings live in one table, `dlnet/ui/i18n/en.json`; `tests/test_ui.py` checks that every key the code uses exists, that every key is used, that no string is empty, and that no string is hard-coded in `app.js`. When you add new text to the interface, add a key to `en.json`.
 
-## Ước lượng trước khi chạy: `dlnet plan`
+## Estimating before you run: `dlnet plan`
 
-Giao diện dùng lệnh này, nhưng nó chạy độc lập được:
+The interface uses this command, but it can run on its own:
 
 ```bash
 dlnet plan --data data/cifar10.npz --budget 10m --papers papers/
-dlnet plan ... --json          # JSON (giao diện và tool MCP dlnet_plan đọc dạng này)
+dlnet plan ... --json          # JSON (the interface and the MCP tool dlnet_plan read this form)
 ```
 
-**Cách làm** (mất 1–3 phút, không huấn luyện mạng nào tới hội tụ):
-- Nạp dữ liệu như `design` và chạy baseline cổ điển (điểm cần vượt).
-- Sinh ứng viên với cùng tùy chọn và giới hạn kích thước.
-- Đo **một bước huấn luyện** của 8 ứng viên trải từ nhỏ tới lớn và của từng mạng paper. `design` cũng dùng chính phép đo này để giữ ngân sách thời gian.
+**How it works** (takes 1–3 minutes, no network is trained to convergence):
+- Loads the data as `design` does and runs the classical baselines (the score to beat).
+- Generates candidates with the same options and size limits.
+- Measures **one training step** of 8 candidates spread from small to large and of each paper network. `design` also uses this same measurement to keep to the time budget.
 
-**Kết quả báo ra:**
-- Số ứng viên tới mỗi vòng successive halving.
-- Thời gian tìm kiếm. Với ngân sách theo epoch, thời gian = số epoch × giây mỗi epoch đo được.
-- Thời gian so sánh paper, tính thêm ngoài `--budget`.
-- Thẻ paper nào sẽ bị bỏ, và lý do (khác kích thước đầu vào, lỗi).
-- Điểm cổ điển cần vượt.
+**What it reports:**
+- The number of candidates reaching each successive-halving round.
+- Search time. With an epoch budget, time = number of epochs × measured seconds per epoch.
+- Paper comparison time, counted on top of `--budget`.
+- Which paper cards will be skipped, and why (different input size, error).
+- The classical score to beat.
 
-**Không dự đoán điểm của mạng.** Con số duy nhất về điểm là baseline cổ điển, đo thật, và con số paper tự báo trên cách chia dữ liệu của họ.
+**It does not predict network scores.** The only score figures are the classical baseline, which is really measured, and the number the paper itself reports on its own data split.
 
-## Bảo mật
+## Security
 
-- Giao diện chỉ nghe trên `127.0.0.1`.
-- Mỗi lần khởi động tạo một token ngẫu nhiên nhúng trong trang. Mọi lời gọi API phải gửi token, nên trang của site khác không gọi được.
-- Header `Host` phải là máy này (chống DNS rebinding). Gọi từ origin khác bị từ chối.
-- Tệp tải về hiện dạng văn bản, không bao giờ được chạy.
-- Đường dẫn luôn bị giữ trong workspace. Riêng màn hình Workspace được duyệt thư mục trên máy để chọn workspace.
+- The interface listens only on `127.0.0.1`.
+- Each start creates a random token embedded in the page. Every API call must send the token, so a page from another site cannot call it.
+- The `Host` header must be this machine (against DNS rebinding). Calls from another origin are rejected.
+- Downloaded files are shown as text and are never executed.
+- Paths are always kept inside the workspace. Only the Workspace screen may browse folders on the machine, to choose a workspace.
 
-- Nhập tệp từ máy chỉ chép **vào** workspace (dữ liệu hoặc thẻ paper); trang Lệnh chạy bằng đúng parser của CLI, không chạy chuỗi lệnh tự do.
-- File cấu hình client chỉ bị sửa khi bạn bấm Kết nối / Ngắt, và luôn có bản sao lưu lần đầu.
+- Importing files from the machine only copies **into** the workspace (data or paper cards); the Commands page runs through the CLI's own parser, not free-form command strings.
+- A client configuration file is modified only when you click Connect / Disconnect, and there is always a first-time backup.
 
-Vì vậy dashboard là công cụ một người dùng trên máy của mình. Đừng mở nó ra mạng; cho AI ở máy khác dùng DLNet thì dùng `dlnet serve` có token ([mcp-server.md](mcp-server.md)).
+So the dashboard is a single-user tool on your own machine. Do not expose it to the network; to let an AI on another machine use DLNet, use `dlnet serve` with a token ([mcp-server.md](mcp-server.md)).

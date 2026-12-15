@@ -4,6 +4,7 @@
     python scripts/ci_local.py --quick    # seconds: lint, format, release + docs checks, repo-hygiene tests
     python scripts/ci_local.py --full     # everything CI runs on Linux: all tests incl. e2e (10+ min)
     python scripts/ci_local.py --install  # git pre-push hook: every `git push` runs the gates first
+    python scripts/ci_local.py --podman   # run the chosen gates inside the Podman dev image (Containerfile.dev)
 
 Same commands as .github/workflows/ci.yml (jobs lint, regression, test, e2e). Not reproduced
 locally: the macOS / Windows env-setup jobs and the coverage floor. The hook (scripts/hooks/pre-push)
@@ -51,7 +52,35 @@ def run(gates) -> int:
     return 1 if failed else 0
 
 
+def in_podman(argv) -> int:
+    """Build the dev image and run these same gates in it, with the worktree bind-mounted."""
+    inner = [a for a in argv if a != "--podman"]
+    build = ["podman", "build", "-q", "-t", "dlnet-dev", "-f", "Containerfile.dev", "."]
+    if subprocess.run(build, cwd=ROOT, check=False).returncode:
+        return 1
+    mounts = ["-v", f"{ROOT}:/src:Z"]
+    git = ROOT / ".git"
+    if (
+        git.is_file()
+    ):  # a git worktree: .git points at a directory outside the checkout; mount that too
+        common = Path(git.read_text().split("gitdir:", 1)[1].strip()).parent.parent
+        mounts += ["-v", f"{common}:{common}:Z"]
+    run_cmd = [
+        "podman",
+        "run",
+        "--rm",
+        *mounts,
+        "dlnet-dev",
+        "python",
+        "scripts/ci_local.py",
+        *inner,
+    ]
+    return subprocess.run(run_cmd, cwd=ROOT, check=False).returncode
+
+
 def main(argv) -> int:
+    if "--podman" in argv:
+        return in_podman(argv)
     if "--install" in argv:
         subprocess.run(["git", "config", "core.hooksPath", "scripts/hooks"], cwd=ROOT, check=True)
         print("pre-push hook installed (git config core.hooksPath scripts/hooks)")

@@ -1,11 +1,11 @@
-# Kết nối AI (tùy chọn): advisor và MCP server
+# AI integration (optional): advisor and MCP server
 
-DLNet chạy đầy đủ mà không cần AI. Hai cơ chế dưới đây là **tùy chọn**, dùng khi bạn muốn một mô hình ngôn ngữ (Claude Code, Codex CLI, Gemini CLI / Google Antigravity, ...) tham gia chọn hạt giống và đề xuất kiến trúc.
+DLNet runs fully without AI. The two mechanisms below are **optional**, for when you want a language model (Claude Code, Codex CLI, Gemini CLI / Google Antigravity, ...) to take part in seed selection and architecture proposals.
 
-| Cơ chế | Ai điều khiển | Dùng khi |
+| Mechanism | Who is in control | Use when |
 |---|---|---|
-| **Advisor** (`--advisor`, `--advisor-cmd`) | DLNet gọi AI CLI như một "chuyên gia tư vấn" ở hai thời điểm: trước khi tìm kiếm và sau mỗi thế hệ tiến hóa | bạn chạy `dlnet design` như bình thường và muốn thêm ý kiến của AI |
-| **MCP server** (`dlnet mcp`) | AI client điều khiển DLNet qua các tool: xem dữ liệu, xem ứng viên, viết kiến trúc, chạy `design`, đọc kết quả | bạn làm việc trong Claude Code / Codex / Antigravity và muốn AI tự lặp thiết kế |
+| **Advisor** (`--advisor`, `--advisor-cmd`) | DLNet calls an AI CLI as an "advisor" at two points: before the search and after each evolution generation | you run `dlnet design` as usual and want AI's opinion added |
+| **MCP server** (`dlnet mcp`) | The AI client drives DLNet through tools: look at data, look at candidates, write architectures, run `design`, read results | you work in Claude Code / Codex / Antigravity and want the AI to iterate on the design itself |
 
 ## 1. Advisor
 
@@ -15,19 +15,19 @@ python -m dlnet design --data images.npz --advisor codex
 python -m dlnet design --data images.npz --advisor-cmd "my-ai-tool --prompt-file {prompt_file}"
 ```
 
-Preset (kiểm tra cờ với phiên bản CLI của bạn):
+Presets (check the flags against your CLI version):
 
-| `--advisor` | Lệnh được chạy | Ghi chú |
+| `--advisor` | Command run | Notes |
 |---|---|---|
-| `claude` | `claude -p --output-format text` (prompt qua stdin) | Claude Code, chế độ không tương tác |
-| `codex` | `codex exec --skip-git-repo-check -` (prompt qua stdin) | Codex CLI; `exec` mặc định chỉ đọc |
-| `gemini` | `gemini -p {prompt}` | Gemini CLI. Antigravity: dùng `--advisor-cmd` với lệnh không tương tác của bản bạn cài |
+| `claude` | `claude -p --output-format text` (prompt via stdin) | Claude Code, non-interactive mode |
+| `codex` | `codex exec --skip-git-repo-check -` (prompt via stdin) | Codex CLI; `exec` is read-only by default |
+| `gemini` | `gemini -p {prompt}` | Gemini CLI. Antigravity: use `--advisor-cmd` with the non-interactive command of the version you installed |
 
-`{prompt_file}` được thay bằng đường dẫn file chứa prompt; `{prompt}` bằng chính prompt; không có placeholder thì prompt đi qua stdin.
+`{prompt_file}` is replaced by the path of the file containing the prompt; `{prompt}` by the prompt itself; without a placeholder the prompt goes through stdin.
 
-**Prompt DLNet gửi** (dạng JSON): data card, ngữ cảnh `--context`, `--objective`, danh sách ứng viên (`c0`, `c1`, ... với họ, đặc tính, số tham số, FLOPs, module, điểm prior của DLNet), danh mục module zoo hợp lệ cho kiểu dữ liệu; ở vòng tiến hóa có thêm kết quả validation rung 1.
+**The prompt DLNet sends** (as JSON): the data card, the `--context`, `--objective`, the list of candidates (`c0`, `c1`, ... with family, traits, number of parameters, FLOPs, modules, DLNet's prior score), the catalog of zoo modules valid for the data kind; in an evolution round it also includes the rung-1 validation results.
 
-**Câu trả lời mong đợi** (một object JSON, có thể nằm trong khối ```json):
+**The expected answer** (one JSON object, possibly inside a ```json block):
 
 ```json
 {"ranking": ["c3", "c0", "c7"],
@@ -37,15 +37,15 @@ Preset (kiểm tra cờ với phiên bản CLI của bạn):
  "rationale": "small 28x28 grey digits: shallow CNNs with channel attention"}
 ```
 
-**Cách DLNet dùng câu trả lời:**
-- `ranking` thành một bộ xếp hạng trong Borda count (`--advisor-weight`, mặc định 1, ngang prior và meta-learning).
-- `proposals` (tối đa `--advisor-proposals`, mặc định 3) được kiểm tra tĩnh bằng `zoo.check`, tính chi phí, rồi vào pool như mọi ứng viên (`origin: ai_advisor`). Ở vòng tiến hóa chúng thành con của thế hệ đó.
-- Câu trả lời là **dữ liệu, không phải lệnh**: chỉ id có trong danh sách và spec hợp lệ được đọc; mọi thứ khác bị bỏ và được đếm (`dropped_ids`, `invalid_proposals`). DLNet không chạy mã do AI viết.
-- AI lỗi, hết giờ (`--advisor-timeout`, mặc định 120 s) hoặc trả lời không đọc được: DLNet ghi `[advisor] skipped` và chạy tiếp.
-- `leaderboard.json` có khối `ai_advisor`: lý do của AI, số đề xuất, số phần bị bỏ, và top-1 có phải kiến trúc do AI đề xuất không.
+**How DLNet uses the answer:**
+- `ranking` becomes one ranker in the Borda count (`--advisor-weight`, default 1, equal to the prior and meta-learning).
+- `proposals` (at most `--advisor-proposals`, default 3) are statically checked with `zoo.check`, costed, and then enter the pool like any candidate (`origin: ai_advisor`). In an evolution round they become children of that generation.
+- The answer is **data, not a command**: only ids present in the list and valid specs are read; everything else is dropped and counted (`dropped_ids`, `invalid_proposals`). DLNet does not run code written by the AI.
+- If the AI fails, times out (`--advisor-timeout`, default 120 s) or gives an unreadable answer: DLNet logs `[advisor] skipped` and continues.
+- `leaderboard.json` has an `ai_advisor` block: the AI's rationale, the number of proposals, the number of dropped parts, and whether top-1 is an architecture proposed by the AI.
 
-**Trung thực về hiệu quả:** chưa có số đo cho thấy advisor cải thiện kết quả; test của DLNet dùng một advisor giả lập. Ranking của AI chỉ là một phiếu trong Borda, và mọi đề xuất vẫn phải thắng trong huấn luyện thật. Muốn đo trên dữ liệu của bạn: chạy cùng `--budget` có và không có `--advisor`, nhiều seed, so validation và test.
+**Honesty about effectiveness:** there is no measurement showing the advisor improves results; DLNet's tests use a simulated advisor. The AI's ranking is only one vote in Borda, and every proposal still has to win in real training. To measure it on your data: run with the same `--budget` with and without `--advisor`, several seeds, and compare validation and test.
 
 ## 2. MCP server
 
-Từ v1.5, DLNet là một MCP server qua HTTP (`dlnet serve`): AI client kết nối tới và dùng DLNet như một dịch vụ để sinh mạng, huấn luyện, đánh giá, dự đoán. Bản stdio cũ (`dlnet mcp` của v0.16–v1.4) đã gỡ. Cách chạy, cấu hình Claude Code / Codex / Antigravity, danh sách tool và bảo mật: **[mcp-server.md](mcp-server.md)**.
+Since v1.5, DLNet is an MCP server over HTTP (`dlnet serve`): an AI client connects and uses DLNet as a service to generate networks, train, evaluate and predict. The old stdio version (`dlnet mcp` of v0.16–v1.4) has been removed. How to run it, configure Claude Code / Codex / Antigravity, the tool list and security: **[mcp-server.md](mcp-server.md)**.

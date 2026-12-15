@@ -649,7 +649,9 @@ class Handler(BaseHTTPRequestHandler):
         ):
             self._send(403, {"error": "cross-origin request refused"})
             return False
-        if not secrets.compare_digest(self.headers.get("X-DLNet-Token", ""), self.app.token):
+        if not secrets.compare_digest(
+            self.headers.get("X-DLNet-Token", "").encode(), self.app.token.encode()
+        ):
             self._send(401, {"error": "missing or wrong UI token: reload the page"})
             return False
         return True
@@ -744,7 +746,9 @@ class Handler(BaseHTTPRequestHandler):
     def _download(self, rel: str, query: str) -> None:
         q = dict(urllib.parse.parse_qsl(query))
         # links in <img>/<a> cannot send a header: the token comes in the query
-        if not self._host_ok() or not secrets.compare_digest(q.get("t", ""), self.app.token):
+        if not self._host_ok() or not secrets.compare_digest(
+            q.get("t", "").encode(), self.app.token.encode()
+        ):
             return self._send(401, {"error": "missing or wrong UI token"})
         try:
             f = self.app.ws.path(rel, must_exist=True)
@@ -757,7 +761,7 @@ class Handler(BaseHTTPRequestHandler):
             ctype = "text/plain; charset=utf-8"  # shown, never run, by the browser
         headers = {"Content-Security-Policy": "sandbox"}
         if q.get("download"):
-            headers["Content-Disposition"] = f'attachment; filename="{f.name}"'
+            headers["Content-Disposition"] = service.attachment(f.name)
         return self._send(200, f.read_bytes(), ctype, headers)
 
     # ------------------------------------------------------------------ API

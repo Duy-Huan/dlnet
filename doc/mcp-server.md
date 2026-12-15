@@ -1,41 +1,41 @@
 # DLNet MCP server (`dlnet serve`)
 
-DLNet chạy được như một **dịch vụ MCP qua HTTP**: bạn bảo AI (Claude Code, Codex CLI, Google Antigravity, hoặc bất kỳ MCP client nào) dùng DLNet để phân tích dữ liệu, sinh mạng deep learning, huấn luyện, đánh giá, dự đoán và đọc kết quả. Server chạy trên máy có dữ liệu / GPU; client ở cùng máy hoặc ở máy khác.
+DLNet can run as an **MCP service over HTTP**: you tell an AI (Claude Code, Codex CLI, Google Antigravity, or any MCP client) to use DLNet to analyze data, generate deep learning networks, train, evaluate, predict and read results. The server runs on the machine that has the data / GPU; the client is on the same machine or another one.
 
-Từ v1.5 đây là MCP server duy nhất của DLNet (bản stdio của các phiên bản trước đã gỡ). Chỉ dùng thư viện chuẩn của Python, không cần cài MCP SDK.
+Since v1.5 this is DLNet's only MCP server (the stdio version of earlier releases has been removed). It uses only the Python standard library; no MCP SDK needs to be installed.
 
-## 1. Chạy server
+## 1. Running the server
 
 ```bash
-# trên máy của bạn (chỉ máy này truy cập được, không cần token)
+# on your own machine (only this machine can reach it, no token needed)
 python -m dlnet serve --workspace ~/dlnet-workspace
 
-# cho máy khác truy cập: bắt buộc có token
+# to allow other machines in: a token is required
 export DLNET_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
 python -m dlnet serve --host 0.0.0.0 --port 8765 --workspace /data/dlnet-workspace
 ```
 
-Server in ra địa chỉ MCP (`http://<host>:8765/mcp`) và lệnh kết nối mẫu. `dlnet mcp` là tên gọi khác của `dlnet serve`.
+The server prints the MCP address (`http://<host>:8765/mcp`) and a sample connect command. `dlnet mcp` is another name for `dlnet serve`.
 
-| Tùy chọn | Mặc định | Ý nghĩa |
+| Option | Default | Meaning |
 |---|---|---|
-| `--host`, `--port` | `127.0.0.1`, `8765` | địa chỉ lắng nghe. Khác loopback thì **phải** có token, nếu không server từ chối khởi động |
-| `--workspace` | `dlnet-workspace` | thư mục làm việc: `data/` (dữ liệu, thẻ paper), `runs/` (kết quả), `jobs/` (trạng thái và log) |
-| `--token`, `--token-file`, `DLNET_TOKEN`, `--generate-token` | không | bearer token client phải gửi |
-| `--max-jobs` | 1 | số job chạy cùng lúc (các job khác xếp hàng). Tăng khi máy có nhiều GPU / CPU |
-| `--max-budget` | `12h` | ngân sách thời gian lớn nhất một lần `design` được xin |
-| `--wait` | 45 | số giây một tool chờ job trước khi trả `job_id` (xem mục 4) |
-| `--allow-fetch` | tắt | bật tool `dlnet_fetch` (tải URL https công khai về `data/`) |
-| `--no-sandbox` | tắt | chấp nhận đường dẫn ngoài workspace (chỉ khi mọi client đều đáng tin) |
-| `--allow-origin`, `--allow-host`, `--public-url` | | client chạy trong trình duyệt; server sau reverse proxy |
-| `--certfile`, `--keyfile` | | phục vụ https trực tiếp (hoặc đặt reverse proxy có TLS phía trước) |
-| `--max-upload-gb` | 8 | giới hạn một lần tải tệp lên |
+| `--host`, `--port` | `127.0.0.1`, `8765` | listening address. A non-loopback address **requires** a token, otherwise the server refuses to start |
+| `--workspace` | `dlnet-workspace` | working directory: `data/` (data, paper cards), `runs/` (results), `jobs/` (state and logs) |
+| `--token`, `--token-file`, `DLNET_TOKEN`, `--generate-token` | none | the bearer token clients must send |
+| `--max-jobs` | 1 | number of jobs running at once (others are queued). Raise it when the machine has several GPUs / CPUs |
+| `--max-budget` | `12h` | the largest time budget a single `design` may request |
+| `--wait` | 45 | seconds a tool waits for a job before returning a `job_id` (see section 4) |
+| `--allow-fetch` | off | enable the `dlnet_fetch` tool (downloads a public https URL into `data/`) |
+| `--no-sandbox` | off | accept paths outside the workspace (only when every client is trusted) |
+| `--allow-origin`, `--allow-host`, `--public-url` | | clients running in a browser; server behind a reverse proxy |
+| `--certfile`, `--keyfile` | | serve https directly (or put a reverse proxy with TLS in front) |
+| `--max-upload-gb` | 8 | limit for a single file upload |
 
-## 2. Kết nối client
+## 2. Connecting a client
 
-Cách dễ nhất: mở trang **AI** của dashboard (`dlnet ui`), bấm **Kết nối** ở thẻ client; DLNet ghi mục `dlnet` vào cấu hình của client đó (có bản sao lưu) và hiện trạng thái kết nối. Muốn tự làm tay thì theo các mục dưới. Antigravity 2.0: `~/.gemini/config/mcp_config.json`, mục `mcpServers.dlnet = {"serverUrl": ..., "headers": {"Authorization": "Bearer ..."}}` (bản cũ: `~/.gemini/antigravity/mcp_config.json`).
+The easiest way: open the **AI** page of the dashboard (`dlnet ui`) and click **Connect** on the client's card; DLNet writes the `dlnet` entry into that client's configuration (with a backup) and shows the connection state. To do it by hand, follow the sections below. Antigravity 2.0: `~/.gemini/config/mcp_config.json`, entry `mcpServers.dlnet = {"serverUrl": ..., "headers": {"Authorization": "Bearer ..."}}` (older versions: `~/.gemini/antigravity/mcp_config.json`).
 
-Thay URL và token bằng của bạn. Với server chỉ chạy trên loopback không có token thì bỏ phần header.
+Replace the URL and token with your own. For a loopback-only server without a token, drop the header part.
 
 **Claude Code**
 
@@ -43,7 +43,7 @@ Thay URL và token bằng của bạn. Với server chỉ chạy trên loopback 
 claude mcp add --transport http dlnet http://127.0.0.1:8765/mcp --header "Authorization: Bearer $DLNET_TOKEN"
 ```
 
-hoặc `.mcp.json` ở gốc dự án (biến môi trường được thay thế khi đọc):
+or `.mcp.json` at the project root (environment variables are substituted when read):
 
 ```json
 {"mcpServers": {"dlnet": {"type": "http", "url": "http://127.0.0.1:8765/mcp",
@@ -56,7 +56,7 @@ hoặc `.mcp.json` ở gốc dự án (biến môi trường được thay thế
 codex mcp add dlnet --url http://127.0.0.1:8765/mcp --bearer-token-env-var DLNET_TOKEN
 ```
 
-hoặc `~/.codex/config.toml`:
+or `~/.codex/config.toml`:
 
 ```toml
 [mcp_servers.dlnet]
@@ -64,86 +64,108 @@ url = "http://127.0.0.1:8765/mcp"
 bearer_token_env_var = "DLNET_TOKEN"
 ```
 
-**Google Antigravity** (Agent panel → MCP Servers → Manage MCP Servers → View raw config, tệp `mcp_config.json`):
+**Google Antigravity** (Agent panel → MCP Servers → Manage MCP Servers → View raw config, the file `mcp_config.json`):
 
 ```json
 {"mcpServers": {"dlnet": {"serverUrl": "http://127.0.0.1:8765/mcp",
                           "headers": {"Authorization": "Bearer <token>"}}}}
 ```
 
-**Client khác**: mọi client hỗ trợ transport "Streamable HTTP" đều dùng được; điểm cuối là `/mcp`, xác thực bằng header `Authorization: Bearer <token>`.
-
-Mức độ kiểm chứng (trung thực): server được kiểm bằng **MCP Python SDK chính thức** làm client ở cả hai thế hệ giao thức (job CI `mcp-sdk`, `scripts/verify_mcp.py`). Cú pháp Claude Code lấy từ tài liệu của Claude Code, khóa cấu hình Codex lấy từ mã nguồn Codex (`codex-rs/config/src/mcp_types.rs`, `codex-rs/cli/src/mcp_cmd.rs`). Cấu hình Antigravity viết theo định dạng đã biết của nó, **chưa** đối chiếu được với tài liệu chính thức và chưa chạy với Antigravity thật.
-
-## 3. Tool
-
-Mọi đường dẫn là **tương đối so với workspace** (`data/iris.csv`, `runs/exp1/top1_cnn`). Đường dẫn thoát ra ngoài (`..`, tuyệt đối, symlink) bị từ chối.
-
-| Tool | Làm gì |
-|---|---|
-| `dlnet_info` | phiên bản, thiết bị (GPU / CPU), cấu trúc workspace, giới hạn, thứ tự dùng tool |
-| `dlnet_files`, `dlnet_read_file`, `dlnet_write_file` | liệt kê, đọc tệp văn bản (report.md, model.py, log), ghi tệp nhỏ (CSV, thẻ paper; ≤ 5 MB) |
-| `dlnet_fetch` | tải một URL https công khai về `data/` (chỉ khi bật `--allow-fetch`; địa chỉ nội bộ bị từ chối) |
-| `dlnet_trials`, `dlnet_trial`, `dlnet_trial_curve`, `dlnet_trial_report`, `dlnet_trial_compare`, `dlnet_trial_control` | các lần huấn luyện thật (trial): danh sách, chi tiết, đường cong, báo cáo, so sánh, dừng / resume / nhân bản / dùng trọng số; xem [lab.md](lab.md) |
-| `dlnet_env`, `dlnet_colab_usage` | GPU và bản PyTorch của máy; compute unit, phiên và cảnh báo của Google Colab |
-| `dlnet_sweep` | quét siêu tham số của Top-K (plan, start, show, rank, cancel, promote), chạy song song local + Colab |
-| `dlnet_profile` | nạp dữ liệu: plugin, hồ sơ, data card |
-| `dlnet_candidates` | pool hạt giống DLNet sẽ tìm, kèm spec của từng ứng viên |
-| `dlnet_zoo`, `dlnet_check_spec` | danh mục module; kiểm tra tĩnh một kiến trúc do AI viết (số tham số, shape, sơ đồ khối SVG) |
-| `dlnet_design` | chạy `dlnet design`: tìm kiếm, huấn luyện, đánh giá Top-K; nhận `extra_specs` (kiến trúc của AI) và `papers` (thẻ paper) để so sánh cùng giao thức |
-| `dlnet_plan` | (v1.7) ước lượng trước một lần `design` với cùng tham số: số ứng viên mỗi vòng, giây mỗi epoch, thời gian tìm kiếm và so sánh paper, điểm cổ điển cần vượt, thẻ paper nào sẽ bị bỏ; không dự đoán điểm |
-| `dlnet_job`, `dlnet_jobs`, `dlnet_cancel` | trạng thái, log, kết quả của job; danh sách; hủy |
-| `dlnet_leaderboard`, `dlnet_package` | kết quả một lần chạy; chi tiết một gói baseline |
-| `dlnet_train` | huấn luyện đầy đủ một gói (`train.py` của gói), trả điểm validation và test |
-| `dlnet_predict` | dự đoán trên dữ liệu mới bằng gói đã huấn luyện |
-| `dlnet_paper` | kiểm tra / dựng gói từ thẻ paper |
-| `dlnet_archive` | nén một lần chạy hoặc một gói thành zip để tải về |
-
-Ngoài ra có ba prompt mẫu (`design_baselines`, `propose_architecture`, `compare_with_papers`) mà client hiển thị như lệnh có sẵn.
-
-Lỗi do tham số sai (đường dẫn không có, tham số lạ, ngân sách quá giới hạn) được trả như **lỗi của tool** (`isError: true`) kèm cách sửa, để AI tự chỉnh và gọi lại.
-
-## 4. Job chạy nền
-
-`dlnet_design`, `dlnet_plan`, `dlnet_train`, `dlnet_predict`, `dlnet_paper` chạy như **job**: một tiến trình con, tối đa `--max-jobs` cái cùng lúc, còn lại xếp hàng. Tool chờ job tối đa `wait` giây:
-
-- job xong trong lúc chờ: tool trả luôn kết quả (bảng xếp hạng, điểm số, ...);
-- chưa xong: tool trả `job_id` và `status`; AI gọi `dlnet_job` (cũng có `wait`) cho tới khi xong.
-
-Nhờ vậy một lần `design` 2 giờ không bao giờ vượt giới hạn thời gian gọi tool của client. Hãy đặt `wait` nhỏ hơn giới hạn đó (mặc định 45 giây). Khi client gửi progress token, server trả lời bằng luồng SSE có thông báo tiến độ (dòng log mới nhất) rồi mới tới kết quả.
-
-Hủy một lần gọi (client hủy hoặc đóng kết nối) chỉ dừng việc **chờ**; job vẫn chạy và kết quả vẫn nằm trong workspace. Muốn dừng job, gọi `dlnet_cancel`. Server tắt giữa chừng thì job đang chạy được báo là `lost` ở lần khởi động sau.
-
-## 5. Tệp lớn
-
-Tool chỉ ghi được tệp ≤ 5 MB. Dữ liệu lớn tải lên / xuống bằng HTTP thường, cùng token:
+**npm launcher (`npx -y dlnet-mcp`)**: stdio transport, no separate HTTP server needed. The npm package `dlnet-mcp` (folder `packaging/npm`) is only a small Node launcher: it uses `dlnet` from PATH (`dlnet mcp --stdio`); if that is missing, Podman (or Docker) runs the image `ghcr.io/duy-huan/dlnet:<version>`; if neither exists it prints an error with install links. Needs Node 18+. Options: `--workspace DIR` (default `$DLNET_WORKSPACE` or the current folder), `--image`, `--engine podman|docker`, and `--url URL --token T` to bridge stdio to a running HTTP server (for example the server of `dlnet ui`). The command `dlnet mcp --stdio` is provided by the stdio feature of DLNet.
 
 ```bash
-curl -H "Authorization: Bearer $DLNET_TOKEN" -T train.npz http://host:8765/files/data/train.npz        # tải lên
-curl -H "Authorization: Bearer $DLNET_TOKEN" -O http://host:8765/files/runs/exp1/top1_cnn.zip          # tải về
+claude mcp add dlnet -- npx -y dlnet-mcp
+claude mcp add dlnet -- npx -y dlnet-mcp --workspace ~/dlnet-workspace
+codex mcp add dlnet -- npx -y dlnet-mcp
 ```
 
-`GET /healthz` (không cần token) trả `{"status": "ok", "version": ...}` cho việc giám sát.
+Cursor (`~/.cursor/mcp.json`) and clients that use `mcpServers`:
 
-## 6. Bảo mật
+```json
+{"mcpServers": {"dlnet": {"command": "npx", "args": ["-y", "dlnet-mcp"]}}}
+```
 
-- Mặc định chỉ lắng nghe `127.0.0.1`. Lắng nghe địa chỉ khác mà không có token: server từ chối khởi động.
-- Token so sánh trong thời gian hằng; sai hoặc thiếu trả `401`.
-- Header `Origin` được kiểm ở mọi yêu cầu (chống DNS rebinding): origin lạ trả `403`; khi chạy trên loopback, header `Host` lạ cũng trả `403`.
-- Mọi đường dẫn bị giữ trong workspace; `jobs/` chỉ server ghi.
-- Server chạy lệnh huấn luyện trên máy của bạn theo yêu cầu của client: **chỉ cấp token cho client bạn tin**, và dùng https (reverse proxy hoặc `--certfile`) khi đi qua mạng không tin cậy. Chưa có OAuth.
+VS Code (`.vscode/mcp.json`, the key is `servers`):
 
-## 7. Giao thức
+```json
+{"servers": {"dlnet": {"type": "stdio", "command": "npx", "args": ["-y", "dlnet-mcp"]}}}
+```
 
-Viết theo đặc tả MCP, transport Streamable HTTP, hỗ trợ song song hai thế hệ:
+Bridge to an HTTP server that is already running (for clients that only support stdio): `{"command": "npx", "args": ["-y", "dlnet-mcp", "--url", "http://127.0.0.1:8765/mcp", "--token", "<token>"]}`. When registered with Podman, the workspace is mounted at `/workspace` in the container; the first run pulls the image, so it can be slow.
 
-| Thế hệ | Phiên bản | Cách hoạt động |
+**Other clients**: any client that supports the "Streamable HTTP" transport works; the endpoint is `/mcp`, authenticated with the header `Authorization: Bearer <token>`.
+
+Level of verification (honest): the server is tested with the **official MCP Python SDK** as the client for both protocol generations (CI job `mcp-sdk`, `scripts/verify_mcp.py`). The Claude Code syntax comes from Claude Code's documentation, the Codex configuration keys come from the Codex source (`codex-rs/config/src/mcp_types.rs`, `codex-rs/cli/src/mcp_cmd.rs`). The Antigravity configuration is written in its known format, has **not** been checked against official documentation and has not been run with a real Antigravity.
+
+## 3. Tools
+
+Every path is **relative to the workspace** (`data/iris.csv`, `runs/exp1/top1_cnn`). Paths that escape it (`..`, absolute, symlink) are rejected.
+
+| Tool | What it does |
+|---|---|
+| `dlnet_info` | version, device (GPU / CPU), workspace layout, limits, the order in which to use the tools |
+| `dlnet_files`, `dlnet_read_file`, `dlnet_write_file` | list files, read text files (report.md, model.py, logs), write small files (CSV, paper cards; ≤ 5 MB) |
+| `dlnet_fetch` | download a public https URL into `data/` (only when `--allow-fetch` is on; internal addresses are rejected) |
+| `dlnet_trials`, `dlnet_trial`, `dlnet_trial_curve`, `dlnet_trial_report`, `dlnet_trial_compare`, `dlnet_trial_control` | real training runs (trials): list, detail, curve, report, compare, stop / resume / clone / use weights; see [lab.md](lab.md) |
+| `dlnet_env`, `dlnet_colab_usage` | the machine's GPU and PyTorch build; Google Colab compute units, sessions and warnings |
+| `dlnet_sweep` | hyperparameter sweep of the Top-K (plan, start, show, rank, cancel, promote), running local + Colab in parallel |
+| `dlnet_profile` | load data: plugin, profile, data card |
+| `dlnet_candidates` | the seed pool DLNet will search, with the spec of each candidate |
+| `dlnet_zoo`, `dlnet_check_spec` | module catalog; static check of an architecture written by the AI (parameter count, shapes, SVG block diagram) |
+| `dlnet_design` | run `dlnet design`: search, train, evaluate the Top-K; accepts `extra_specs` (the AI's architectures) and `papers` (paper cards) to compare under the same protocol |
+| `dlnet_plan` | (v1.7) estimate a `design` run in advance with the same parameters: candidates per round, seconds per epoch, search time and paper comparison, the classical score to beat, which paper cards will be skipped; does not predict scores |
+| `dlnet_job`, `dlnet_jobs`, `dlnet_cancel` | status, log, result of a job; list; cancel |
+| `dlnet_leaderboard`, `dlnet_package` | the result of one run; the detail of one baseline package |
+| `dlnet_train` | fully train a package (the package's `train.py`), returns the validation and test scores |
+| `dlnet_predict` | predict on new data with a trained package |
+| `dlnet_paper` | check / build a package from a paper card |
+| `dlnet_archive` | compress a run or a package into a zip for download |
+
+There are also three sample prompts (`design_baselines`, `propose_architecture`, `compare_with_papers`) that the client shows as ready-made commands.
+
+Errors caused by wrong parameters (missing path, unknown parameter, budget over the limit) are returned as **tool errors** (`isError: true`) with a hint on how to fix them, so the AI can correct itself and call again.
+
+## 4. Background jobs
+
+`dlnet_design`, `dlnet_plan`, `dlnet_train`, `dlnet_predict`, `dlnet_paper` run as **jobs**: a child process, at most `--max-jobs` at once, the rest queued. A tool waits for the job at most `wait` seconds:
+
+- if the job finishes while waiting: the tool returns the result right away (leaderboard, scores, ...);
+- if not: the tool returns `job_id` and `status`; the AI calls `dlnet_job` (which also has `wait`) until it finishes.
+
+This way a 2-hour `design` never exceeds the client's tool-call time limit. Set `wait` below that limit (default 45 seconds). When the client sends a progress token, the server answers with an SSE stream carrying progress notifications (the latest log line) before the result.
+
+Cancelling a call (the client cancels or closes the connection) only stops the **waiting**; the job keeps running and its result stays in the workspace. To stop the job, call `dlnet_cancel`. If the server shuts down midway, running jobs are reported as `lost` at the next start.
+
+## 5. Large files
+
+Tools can only write files ≤ 5 MB. Upload / download large data over plain HTTP, with the same token:
+
+```bash
+curl -H "Authorization: Bearer $DLNET_TOKEN" -T train.npz http://host:8765/files/data/train.npz        # upload
+curl -H "Authorization: Bearer $DLNET_TOKEN" -O http://host:8765/files/runs/exp1/top1_cnn.zip          # download
+```
+
+`GET /healthz` (no token needed) returns `{"status": "ok", "version": ...}` for monitoring.
+
+## 6. Security
+
+- By default it listens only on `127.0.0.1`. Listening on another address without a token: the server refuses to start.
+- The token is compared in constant time; a wrong or missing one returns `401`.
+- The `Origin` header is checked on every request (against DNS rebinding): an unknown origin returns `403`; when running on loopback, an unknown `Host` header also returns `403`.
+- Every path is kept inside the workspace; only the server writes to `jobs/`.
+- The server runs training commands on your machine at the client's request: **give the token only to clients you trust**, and use https (reverse proxy or `--certfile`) when going over an untrusted network. There is no OAuth yet.
+
+## 7. Protocol
+
+Written to the MCP specification, Streamable HTTP transport, supporting two generations side by side:
+
+| Generation | Version | How it works |
 |---|---|---|
-| Cũ (có phiên) | 2025-03-26, 2025-06-18, 2025-11-25 | bắt tay `initialize`, server cấp `MCP-Session-Id`; thiếu id trả 400, id lạ trả 404; `DELETE /mcp` kết thúc phiên |
-| Mới (không phiên) | 2026-07-28 | không bắt tay; mỗi yêu cầu mang phiên bản trong `_meta` và các header `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` (phải khớp thân yêu cầu, sai trả 400 `HeaderMismatch`); `server/discover` công bố phiên bản và năng lực; mọi kết quả có `resultType` |
+| Old (with sessions) | 2025-03-26, 2025-06-18, 2025-11-25 | `initialize` handshake, the server issues an `MCP-Session-Id`; a missing id returns 400, an unknown id returns 404; `DELETE /mcp` ends the session |
+| New (sessionless) | 2026-07-28 | no handshake; each request carries the version in `_meta` and the headers `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` (must match the request body, otherwise 400 `HeaderMismatch`); `server/discover` announces version and capabilities; every result has a `resultType` |
 
-Phiên bản không hỗ trợ trả 400 kèm `UnsupportedProtocolVersionError` và danh sách phiên bản hỗ trợ. Chưa làm (đều là phần tùy chọn của đặc tả): luồng SSE nối lại được (`Last-Event-ID`), `subscriptions/listen` (danh sách tool không đổi khi server chạy), yêu cầu từ server về client (sampling, elicitation), OAuth.
+An unsupported version returns 400 with `UnsupportedProtocolVersionError` and the list of supported versions. Not done (all optional parts of the specification): resumable SSE streams (`Last-Event-ID`), `subscriptions/listen` (the tool list does not change while the server runs), server-to-client requests (sampling, elicitation), OAuth.
 
-## 8. Theo dõi hoạt động: `GET /status`
+## 8. Monitoring activity: `GET /status`
 
-Server ghi lại client nào đã kết nối (tên từ `clientInfo`, hoặc User-Agent), các phiên đang mở (không in id phiên) và 200 lời gọi tool gần nhất (tool, client, số giây, thành công hay lỗi; không lưu tham số). `GET /status` (cần token như `/mcp`) trả về cùng job đang chạy, và là nguồn của trang AI trong dashboard. Dữ liệu chỉ nằm trong bộ nhớ, mất khi server dừng. Job do AI chạy ghi vào `jobs/` của workspace nên dashboard (và bất kỳ server nào dùng chung workspace) thấy được và lọc theo nguồn.
+The server records which clients have connected (name from `clientInfo`, or User-Agent), the open sessions (session ids are not printed) and the 200 most recent tool calls (tool, client, seconds, success or error; parameters are not stored). `GET /status` (needs the token like `/mcp`) returns the same plus the running jobs, and is the source of the AI page in the dashboard. The data lives in memory only and is lost when the server stops. Jobs run by AI are written to the workspace's `jobs/`, so the dashboard (and any server sharing the workspace) sees them and can filter by source.
