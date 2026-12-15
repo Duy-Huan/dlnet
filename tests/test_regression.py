@@ -954,3 +954,76 @@ def test_a_job_worker_survives_any_exception_and_finalizes_the_job(tmp_path):
     finally:
         mode["fail"] = None
         jobs.shutdown()
+
+
+def test_epoch_budgets_obey_the_server_limit(tmp_path):
+    """_seconds returned None for '400ep' so `budget='99999999ep'` (and epochs=99999999 for train,
+    trials and sweeps) ran without any limit."""
+    from dlnet import mcp_tools
+    from dlnet.service import ServiceError
+
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=5)
+    try:
+        with pytest.raises(ServiceError, match="limit"):
+            svc.call("dlnet_design", {"data": "x.csv", "budget": "99999999ep"})
+        with pytest.raises(ServiceError, match="limit"):
+            svc.call("dlnet_sweep", {"action": "plan", "packages": ["p"], "epochs": 99999999})
+        with pytest.raises(ServiceError, match="limit"):
+            svc.call("dlnet_sweep", {"action": "plan", "packages": ["p"], "space": "epochs=10,99999999"})
+        with pytest.raises(ServiceError, match="limit"):
+            svc.call("dlnet_trial_control", {"action": "clone", "trial": "t", "epochs": 99999999})
+        with pytest.raises(ServiceError, match="not a number"):
+            svc._check_hp_epochs({"epochs": "many"})
+        svc._check_budget("400ep")  # a sane epoch budget still passes
+        capped = mcp_tools.Service(tmp_path / "ws2", max_budget="50ep")
+        try:
+            with pytest.raises(ServiceError, match="limit"):
+                capped._check_budget("51ep")
+        finally:
+            capped.close()
+    finally:
+        svc.close()
+
+
+def test_mcp_leaderboard_keeps_the_honesty_fields(tmp_path):
+    """_board copied only some fields: val_noise, noise_source, group, roles, n_splits and test_std were
+    dropped, and a single run showed val_std 0 as if it were exact."""
+    from test_mcp_explore import make_run
+
+    from dlnet import mcp_tools
+
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=5)
+    try:
+        run = make_run(svc)
+        f = run / "leaderboard.json"
+        b = json.loads(f.read_text())
+        b["top_k"][0].update(noise_source="seeds", n_splits=2)
+        b["top_k"][1].update(n_runs=1, val_std=0.0, test_std=0.0, noise_source="floor")
+        f.write_text(json.dumps(b))
+        top = svc.call("dlnet_leaderboard", {"run": "r1"})["top_k"]
+        for k in ("val_noise", "noise_source", "group", "roles", "n_splits", "test_std"):
+            assert k in top[0], k
+        assert top[0]["val_std"] == 0.01 and "single_run" not in top[0]
+        assert top[1]["val_std"] is None and top[1]["test_std"] is None and top[1]["single_run"]
+        cmp_ = svc.call("dlnet_compare", {"run": "r1"})
+        assert "single run" in cmp_["markdown"] and cmp_["entries"][0]["noise_source"] == "seeds"
+        ex = svc.call("dlnet_explain", {"package": "runs/r1/top2_mlp"})
+        assert "single run" in ex["statements"][0] and ex["facts"]["noise_source"] == "floor"
+    finally:
+        svc.close()
+
+
+def test_an_unreadable_result_is_not_ok(tmp_path):
+    """`ok: true` was reported together with `result_error` when the job's result could not be read."""
+    import sys
+
+    from dlnet import mcp_tools
+
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=5)
+    try:
+        job = svc.jobs.submit("plan", [sys.executable, "-c", "pass"], extra={"plan": "jobs/none.json"})
+        assert job.done.wait(30) and job.status == "succeeded"
+        d = svc._result(job)
+        assert d["ok"] is False and "result_error" in d
+    finally:
+        svc.close()
