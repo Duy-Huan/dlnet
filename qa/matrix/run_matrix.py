@@ -270,6 +270,16 @@ def probe_need(t: Target, need: str, cache: dict, ctx: dict) -> str:
                     2400,
                 )
                 why = "" if rc == 0 else f"chromium cannot be installed: {out[-200:].strip()}"
+        elif need == "browser-drive":
+            # python3 + a venv with Playwright (it drives the system Chromium; no browser download)
+            rc, out = t.exec(
+                f"test -x /opt/qa-pw/bin/python && test -x /usr/lib64/chromium-browser/headless_shell || "
+                f"({t.sudo} dnf install -y --setopt=install_weak_deps=False chromium-headless python3 "
+                f"libatomic >/dev/null 2>&1 && {t.sudo} python3 -m venv /opt/qa-pw && "
+                f"{t.sudo} /opt/qa-pw/bin/pip install -q playwright)",
+                2400,
+            )
+            why = "" if rc == 0 else f"playwright cannot be installed: {out[-200:].strip()}"
         elif need == "upgrade":
             why = "" if ctx.get("upgrade_from") else "run with --upgrade-from X"
         elif need.startswith("pkg:"):

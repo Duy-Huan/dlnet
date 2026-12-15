@@ -15483,6 +15483,118 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "ui:page:connect",
+    "ui:page:connect/system",
+    "ui:state:error.expired",
+    "ui:state:error.offline",
+    "ui:state:error.retry",
+    "ui:state:error.server",
+    "ui:state:error.title"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: UI_DRIVE_KEYBOARD DONE ok=\\d+ bad=0"
+   ],
+   "group": "UI",
+   "human_steps": "",
+   "id": "UI-drive-keyboard",
+   "image": "",
+   "isolated": false,
+   "needs": [
+    "browser-drive"
+   ],
+   "reason": "",
+   "steps": "/opt/qa-pw/bin/python \"$SUPPORT/ui_drive.py\" keyboard",
+   "support": [
+    "lib.py",
+    "ui_drive.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "dashboard by keyboard only: skip link, focus ring and name on every Tab stop, no trap, sections by Enter, dialog Esc and focus return, a design started and read with the keyboard"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "ui:page:connect",
+    "ui:page:connect/system",
+    "ui:page:designs",
+    "ui:page:designs/model",
+    "ui:page:designs/models",
+    "ui:page:designs/run",
+    "ui:page:files",
+    "ui:page:lab",
+    "ui:page:lab/commands",
+    "ui:page:lab/jobs",
+    "ui:page:start",
+    "ui:page:start/new",
+    "ui:page:start/workspace",
+    "ui:state:common.loading",
+    "ui:state:error.expired",
+    "ui:state:error.offline",
+    "ui:state:error.retry",
+    "ui:state:error.server",
+    "ui:state:error.title",
+    "ui:state:files.empty",
+    "ui:state:jobs.empty",
+    "ui:state:lab.empty",
+    "ui:state:models.empty",
+    "ui:state:notfound.designs",
+    "ui:state:notfound.lab",
+    "ui:state:notfound.lead",
+    "ui:state:notfound.start",
+    "ui:state:notfound.title",
+    "ui:state:runs.empty",
+    "ui:state:status.empty",
+    "ui:state:sweep.empty"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: UI_DRIVE_MOUSE DONE ok=\\d+ bad=0"
+   ],
+   "group": "UI",
+   "human_steps": "",
+   "id": "UI-drive-mouse",
+   "image": "",
+   "isolated": false,
+   "needs": [
+    "browser-drive"
+   ],
+   "reason": "",
+   "steps": "/opt/qa-pw/bin/python \"$SUPPORT/ui_drive.py\" mouse",
+   "support": [
+    "lib.py",
+    "ui_drive.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "dashboard driven by mouse in a real browser: five sections, every page, New design to a finished run, Results, Trials, Settings, theme, offline banner and Retry; screenshots"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "ui:state:error.expired"
+   ],
+   "expect": [],
+   "group": "UI",
+   "human_steps": "`dlnet ui`; leave the page open until the token expires (or restart the server with a new token) and check the 'expired' message offers a reload that works.",
+   "id": "UI-expiry",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "needs the page token to age out (hours) or a hand-edited server",
+   "steps": "",
+   "support": [],
+   "tier": "human",
+   "timeout": 300,
+   "title": "the page token expires while the page is open"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "ui:api:/api/browse",
     "ui:api:/api/clients",
     "ui:api:/api/clients/connect",
@@ -15608,32 +15720,6 @@
    "tier": "automated",
    "timeout": 600,
    "title": "dashboard over HTTP: pages, assets, every endpoint, every form, tokens and Host checks"
-  },
-  {
-   "axes": {},
-   "cleanup": "",
-   "covers": [
-    "ui:page:connect",
-    "ui:page:connect/system",
-    "ui:state:error.expired",
-    "ui:state:error.offline",
-    "ui:state:error.retry",
-    "ui:state:error.server",
-    "ui:state:error.title"
-   ],
-   "expect": [],
-   "group": "UI",
-   "human_steps": "`dlnet ui`; with Tab / Shift+Tab / Enter only open every tab of every section and submit `Start > New design`; stop the server and check the page shows the offline error with a Retry that works after restart; wait out the page token and check the expired message.",
-   "id": "UI-keyboard",
-   "image": "",
-   "isolated": false,
-   "needs": [],
-   "reason": "needs a driven browser session (key events, killing the server mid page); Chromium here is only used for dump-dom and screenshots",
-   "steps": "",
-   "support": [],
-   "tier": "human",
-   "timeout": 300,
-   "title": "dashboard by keyboard only and error states that need a dead server"
   },
   {
    "axes": {},
