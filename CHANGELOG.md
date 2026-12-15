@@ -6,6 +6,8 @@ Quy tắc: mọi thay đổi người dùng nhìn thấy được phải thêm m
 
 ## [Unreleased]
 
+- **npm launcher `dlnet-mcp`** (`packaging/npm`): `npx -y dlnet-mcp` starts DLNet as a stdio MCP server (uses `dlnet` on PATH, else Podman/Docker with `ghcr.io/duy-huan/dlnet:<version>`, else an error with install links; `--workspace`, `--image`, `--engine`, and `--url/--token` to bridge stdio to a running HTTP server). `release.yml` gets an `npm` job (pack, smoke test, attach the tarball to the Release, publish with provenance only when `NPM_TOKEN` exists); `scripts/release.py check|bump` keep `packaging/npm/package.json` on the project version. Needs `dlnet mcp --stdio` (stdio transport feature).
+
 ## [2.3.0] - 2026-12-07
 
 - **Training Lab (v2.3): huấn luyện thật, GPU, Google Colab, sweep, báo cáo.** Tổng hợp các giai đoạn dưới đây; hướng dẫn và danh sách thử trên GPU / Colab thật: [doc/lab.md](doc/lab.md). Chưa kiểm chứng trên GPU và tài khoản Colab thật (CI không có).

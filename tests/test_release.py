@@ -103,3 +103,67 @@ def test_workflows_wire_release_after_promote():
     wf = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
     triggers = wf.get("on", wf.get(True))
     assert {"workflow_call", "workflow_dispatch"} <= set(triggers)
+
+
+# --- npm launcher (packaging/npm) stays on the project version ---
+
+
+def _tree(tmp_path, with_npm=True):
+    import shutil
+
+    for f in ("pyproject.toml", "CHANGELOG.md"):
+        shutil.copy(ROOT / f, tmp_path / f)
+    (tmp_path / "dlnet").mkdir()
+    shutil.copy(ROOT / "dlnet" / "__init__.py", tmp_path / "dlnet" / "__init__.py")
+    if with_npm:
+        (tmp_path / "packaging" / "npm").mkdir(parents=True)
+        shutil.copy(ROOT / release.NPM_PACKAGE, tmp_path / release.NPM_PACKAGE)
+    return tmp_path
+
+
+def test_repo_npm_package_matches_pyproject_version():
+    import json
+
+    pkg = json.loads((ROOT / release.NPM_PACKAGE).read_text())
+    assert pkg["name"] == "dlnet-mcp"
+    assert pkg["version"] == release.pyproject_version()
+    assert release.check() == []
+
+
+def test_check_flags_npm_version_drift(tmp_path):
+    root = _tree(tmp_path)
+    assert release.check(root) == []
+    p = root / release.NPM_PACKAGE
+    p.write_text(p.read_text().replace(f'"{release.pyproject_version()}"', '"0.0.1"', 1))
+    errs = release.check(root)
+    assert any("packaging/npm/package.json='0.0.1'" in e for e in errs), errs
+
+
+def test_check_skips_a_tree_without_the_npm_package(tmp_path):
+    root = _tree(tmp_path, with_npm=False)
+    assert release.npm_version(root) is None
+    assert release.check(root) == []
+
+
+def test_bump_rewrites_the_npm_version_and_keeps_the_rest(tmp_path):
+    import json
+
+    root = _tree(tmp_path)
+    before = json.loads((root / release.NPM_PACKAGE).read_text())
+    cl = root / "CHANGELOG.md"
+    cl.write_text(cl.read_text().replace("## [Unreleased]\n", "## [Unreleased]\n\n- x\n", 1))
+    release.bump("9.9.9", "2030-01-01", root)
+    after = json.loads((root / release.NPM_PACKAGE).read_text())
+    assert after["version"] == "9.9.9"
+    assert {k: v for k, v in after.items() if k != "version"} == {
+        k: v for k, v in before.items() if k != "version"
+    }
+    assert release.npm_version(root) == "9.9.9"
+    assert release.check(root) == []
+
+
+def test_npm_version_without_a_version_field_is_reported(tmp_path):
+    root = _tree(tmp_path)
+    (root / release.NPM_PACKAGE).write_text("{}")
+    assert release.npm_version(root) == ""
+    assert any("version mismatch" in e for e in release.check(root))

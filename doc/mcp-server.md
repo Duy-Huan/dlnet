@@ -71,6 +71,28 @@ bearer_token_env_var = "DLNET_TOKEN"
                           "headers": {"Authorization": "Bearer <token>"}}}}
 ```
 
+**Launcher npm (`npx -y dlnet-mcp`)**: transport stdio, không cần chạy server HTTP riêng. Gói npm `dlnet-mcp` (thư mục `packaging/npm`) chỉ là launcher Node nhỏ: dùng `dlnet` có trong PATH (`dlnet mcp --stdio`), nếu không có thì Podman (hoặc Docker) chạy image `ghcr.io/duy-huan/dlnet:<version>`, nếu không có cả hai thì báo lỗi kèm đường dẫn cài. Cần Node 18+. Tùy chọn: `--workspace DIR` (mặc định `$DLNET_WORKSPACE` hoặc thư mục hiện tại), `--image`, `--engine podman|docker`, và `--url URL --token T` để nối stdio tới server HTTP đang chạy (ví dụ server của `dlnet ui`). Lệnh `dlnet mcp --stdio` do tính năng stdio của DLNet cung cấp.
+
+```bash
+claude mcp add dlnet -- npx -y dlnet-mcp
+claude mcp add dlnet -- npx -y dlnet-mcp --workspace ~/dlnet-workspace
+codex mcp add dlnet -- npx -y dlnet-mcp
+```
+
+Cursor (`~/.cursor/mcp.json`) và các client dùng `mcpServers`:
+
+```json
+{"mcpServers": {"dlnet": {"command": "npx", "args": ["-y", "dlnet-mcp"]}}}
+```
+
+VS Code (`.vscode/mcp.json`, khóa là `servers`):
+
+```json
+{"servers": {"dlnet": {"type": "stdio", "command": "npx", "args": ["-y", "dlnet-mcp"]}}}
+```
+
+Nối tới server HTTP đã chạy (client chỉ hỗ trợ stdio): `{"command": "npx", "args": ["-y", "dlnet-mcp", "--url", "http://127.0.0.1:8765/mcp", "--token", "<token>"]}`. Khi đăng ký bằng Podman, workspace được gắn vào `/workspace` của container; lần đầu chạy sẽ kéo image nên có thể chậm.
+
 **Client khác**: mọi client hỗ trợ transport "Streamable HTTP" đều dùng được; điểm cuối là `/mcp`, xác thực bằng header `Authorization: Bearer <token>`.
 
 Mức độ kiểm chứng (trung thực): server được kiểm bằng **MCP Python SDK chính thức** làm client ở cả hai thế hệ giao thức (job CI `mcp-sdk`, `scripts/verify_mcp.py`). Cú pháp Claude Code lấy từ tài liệu của Claude Code, khóa cấu hình Codex lấy từ mã nguồn Codex (`codex-rs/config/src/mcp_types.rs`, `codex-rs/cli/src/mcp_cmd.rs`). Cấu hình Antigravity viết theo định dạng đã biết của nó, **chưa** đối chiếu được với tài liệu chính thức và chưa chạy với Antigravity thật.

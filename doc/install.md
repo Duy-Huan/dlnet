@@ -51,6 +51,10 @@ dlnet run-script results/top1_cnn/predict.py --data new.csv --out pred.csv
 
 `model.py` của gói là PyTorch thuần, dùng được ở bất kỳ môi trường nào có `torch`.
 
+### MCP qua npm (`npx -y dlnet-mcp`)
+
+Muốn dùng DLNet làm MCP server stdio cho Claude Code, Codex, Cursor hoặc VS Code mà không tự cấu hình server HTTP: `claude mcp add dlnet -- npx -y dlnet-mcp`. Launcher (Node 18+) dùng `dlnet` trong PATH, nếu không có thì Podman / Docker với image `ghcr.io/duy-huan/dlnet:<version>`. Chi tiết và cấu hình JSON của từng client: [mcp-server.md](mcp-server.md). Gói npm được build và thử trong `release.yml` (job `npm`) và đính kèm GitHub Release; chỉ được publish lên npm khi repo có secret `NPM_TOKEN`.
+
 ## Chạy bằng container (Podman / Docker)
 
 Từ v1.8.2, repo có `Containerfile`: một image Linux gồm Python 3.12, PyTorch 2.15 (CPU) và DLNet, khoảng 1,4 GB. Image chạy trên mọi máy có **Podman**: Linux chạy trực tiếp, Windows và macOS qua máy ảo `podman machine`. Docker cũng dùng được. Dữ liệu và kết quả nằm trong một thư mục trên máy bạn, gắn vào container ở `/workspace`; container chạy xong là xoá (`--rm`), không mất gì.

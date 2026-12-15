@@ -1,0 +1,29 @@
+{
+  "name": "dlnet-mcp",
+  "version": "2.3.0",
+  "description": "Launcher that starts DLNet as a stdio MCP server (npx -y dlnet-mcp). No Python or torch in this package.",
+  "license": "UNLICENSED",
+  "bin": {
+    "dlnet-mcp": "bin/dlnet-mcp.js"
+  },
+  "files": [
+    "bin/dlnet-mcp.js",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Duy-Huan/DLNet.git",
+    "directory": "packaging/npm"
+  },
+  "homepage": "https://github.com/Duy-Huan/DLNet#readme",
+  "bugs": {
+    "url": "https://github.com/Duy-Huan/DLNet/issues"
+  },
+  "keywords": ["mcp", "model-context-protocol", "dlnet", "deep-learning", "neural-architecture-search"],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}
