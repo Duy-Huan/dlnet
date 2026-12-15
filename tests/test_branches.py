@@ -493,3 +493,35 @@ def test_colab_usage_when_not_logged_in_records_nothing(ws, fake):
         assert out["balance"] is None and not out["logged_in"]
     finally:
         svc.close()
+
+
+# ----------------------------------------------------------------------------- zoo/presets.py, datacard.py, unfold.py
+def test_id_presets_offer_gmf_only_for_two_fields():
+    from dlnet.zoo import presets
+
+    assert "gmf" in presets.presets("ids", (10, 20), "cls", 8)
+    three = presets.presets("ids", (10, 20, 30), "cls", 8)
+    assert "fm" in three and "gmf" not in three
+
+
+def test_image_card_skips_the_separability_probe_with_fewer_than_three_per_class():
+    from dlnet import datacard
+
+    data = {"Xtr": torch.rand(6, 1, 8, 8), "task": "classification",
+            "y_raw": {"tr": np.array([0, 0, 1, 1, 2, 3])}}  # classes 2 and 3 have one image  # fmt: skip
+    card = datacard.image_card(data)
+    assert card["samples_per_class_min"] == 1 and "knn_accuracy" not in card
+
+
+def test_train_lista_keeps_the_initial_weights_when_nothing_improves():
+    torch.manual_seed(0)
+    A = torch.randn(6, 10)
+    X = torch.randn(20, 10)
+    Y = X @ A.T
+    model = unfold.LISTA(A, 2)
+    before = {k: v.clone() for k, v in model.state_dict().items()}
+    best = unfold.train_lista(model, Y, X, Y, X, epochs=2, lr=0.0, batch=20)
+    assert best == unfold.nmse_db(model(Y), X)
+    assert all(
+        torch.equal(before[k], v) for k, v in model.state_dict().items()
+    )  # lr 0: no step helps
