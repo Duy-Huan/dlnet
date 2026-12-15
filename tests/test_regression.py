@@ -2083,3 +2083,15 @@ def test_promote_grants_every_permission_release_asks_for():
                 f"{granted.get(scope, 'none')}"
             )
     assert promote["jobs"]["release"].get("secrets") == "inherit"
+
+
+@pytest.mark.regression
+def test_tests_never_reach_the_real_client_config_dirs():
+    """Was: on a CI runner with XDG_CONFIG_HOME set, tests that patched only Path.home wrote the
+    runner's real VS Code config and test_register_without_token_creates_a_missing_file failed."""
+    import os
+
+    from dlnet import mcp_clients
+
+    assert "XDG_CONFIG_HOME" not in os.environ and "APPDATA" not in os.environ
+    assert str(mcp_clients.config_path("vscode")).startswith(str(mcp_clients.Path.home()))

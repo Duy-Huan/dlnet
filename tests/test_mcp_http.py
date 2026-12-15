@@ -723,3 +723,11 @@ def test_paper_tool_rejects_bad_arguments(tmp_path):
         svc.tool_paper({"action": "verify", "cards": ["x"]}, None, None)
     with pytest.raises(mcp_tools.ServiceError, match="non-empty list"):
         svc.tool_paper({"action": "check", "cards": []}, None, None)
+
+
+def test_the_server_state_file_is_not_downloadable(server, tmp_path):
+    state = tmp_path / "ws" / "jobs" / "dashboard.json"
+    state.parent.mkdir(parents=True, exist_ok=True)
+    state.write_text('{"mcp": {"token": "secret"}}')
+    code, body = Client(server).request("GET", "/files/jobs/dashboard.json")[:2]
+    assert code == 403 and "secret" not in str(body)

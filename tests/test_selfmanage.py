@@ -17,6 +17,20 @@ import pytest
 
 from dlnet import cli, mcp_clients, netutil, selfmanage, selfmanage_cli
 
+REAL_RUN_VISIBLE = selfmanage.run_visible
+
+
+@pytest.fixture(autouse=True)
+def _never_run_a_real_package_command(monkeypatch):
+    """`uninstall(yes=True)` of kind pip runs `python -m pip uninstall -y dlnet`: without this stub
+    a test that forgot its own stub removed the package under test from the environment, and every
+    later test that starts `python -m dlnet` failed with "No module named dlnet"."""
+    monkeypatch.setattr(selfmanage, "run_visible", lambda cmd: 0)
+
+
+def test_the_package_command_is_stubbed_for_every_test_here():
+    assert selfmanage.run_visible(["definitely", "not", "a", "command"]) == 0
+
 
 def sha(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
@@ -725,7 +739,8 @@ def test_run_dispatch_and_parser_flags():
     assert selfmanage_cli.run.__name__ == "run"
 
 
-def test_run_cmd_and_run_visible_real_processes(capsys):
+def test_run_cmd_and_run_visible_real_processes(capsys, monkeypatch):
+    monkeypatch.setattr(selfmanage, "run_visible", REAL_RUN_VISIBLE)  # harmless commands only
     rc, out = selfmanage.run_cmd([sys.executable, "-c", "print('hi')"])
     assert rc == 0 and out.startswith("hi")
     assert selfmanage.run_cmd(["/no/such/program"]) == (127, "")
@@ -747,3 +762,19 @@ def test_uninstall_stops_dlnet_servers(home, monkeypatch):
     assert killed == []  # a plan stops nothing
     out = selfmanage.uninstall(yes=True)
     assert killed == [(77, signal.SIGTERM)] and out["steps"][0]["action"] == "stop-server"
+
+
+def test_the_opener_seams_call_the_shared_opener(monkeypatch):
+    from dlnet import mcp_tools
+
+    seen = []
+
+    class Opener:
+        def open(self, req, timeout=None):
+            seen.append((req, timeout))
+            return "opened"
+
+    monkeypatch.setattr(netutil, "_fetch_opener", Opener())
+    assert netutil._open("r1", 3) == "opened"
+    assert mcp_tools._open("r2", 4) == "opened"  # the wrapper looks netutil._open up at call time
+    assert seen == [("r1", 3), ("r2", 4)]

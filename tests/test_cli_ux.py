@@ -496,3 +496,11 @@ def test_main_module_prints_cli_error_once(capsys):
     with pytest.raises(SystemExit) as e:
         cli.main(["paper", "check"])
     assert e.value.code == 2 and capsys.readouterr().err.count("dlnet: error:") == 1
+
+
+def test_cli_schema_lists_an_alias_once(monkeypatch):
+    ap = argparse.ArgumentParser(prog="x")
+    sub = ap.add_subparsers(dest="cmd")
+    sub.add_parser("real", aliases=["alias"], help="a command with an alias")
+    monkeypatch.setattr(cli_schema, "_parser", lambda: ap)
+    assert [c["name"] for c in cli_schema.commands()] == ["real"]
