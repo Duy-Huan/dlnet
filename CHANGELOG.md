@@ -20,6 +20,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - `promote.yml` is manual (`workflow_dispatch`): a push to `dev` only runs CI, and the agent that owns `main` starts the `dev -> main` merge and the release by hand.
 
 ### Fixed
+- A CSV cell with `inf` / `-inf` is treated as a missing value (with a warning naming the column) instead of crashing `design` in scikit-learn (BUG-006).
 - A missing file given to `gan`, `unfold`, `paper check` and any other command ends in one line with a next step (`E-FILE-MISSING`, exit 2) instead of a `FileNotFoundError` traceback (BUG-008).
 - Ctrl-C during any command prints one line (`dlnet: interrupted`) and exits 130 instead of a traceback (BUG-005).
 - `dlnet serve` honours `DLNET_WORKSPACE` like `dlnet mcp`, `trials` and `sweep`: `--workspace`, else the variable, else `./dlnet-workspace` (BUG-004).
