@@ -653,6 +653,94 @@ def browse(path: str | None, files: bool = False) -> dict:
 IMPORTABLE = (".csv", ".npz", ".npy", ".mat", ".yaml", ".yml", ".json")
 
 
+# --- API routes: `(app, query, body) -> JSON-able dict`; POST-only routes are listed separately ---
+
+_POLLED_TOOLS = ("dlnet_design", "dlnet_plan", "dlnet_job", "dlnet_paper", "dlnet_train")
+
+
+def _api_state(app, q, body):
+    st = load_state()
+    return {"version": __version__, "workspace": str(app.ws.root),
+            "recent": [p for p in st.get("recent", []) if Path(p).is_dir()],
+            "mcp": app.mcp.status(),
+            "jobs_running": sum(1 for j in app.jobs() if j.get("status") in ("running", "queued"))}  # fmt: skip
+
+
+def _api_reveal(app, q, body):
+    reveal(app.ws.path(str(body.get("path") or "."), must_exist=True))
+    return {"ok": True}
+
+
+def _api_mcp(app, q, body):
+    act = app.mcp.activity()
+    return {**app.mcp.status(), "log": app.mcp.tail(), "settings": mcp_settings(),
+            "activity": act, "clients": app.clients(act)}  # fmt: skip
+
+
+def _api_mcp_stop(app, q, body):
+    app.mcp.stop()
+    return app.mcp.status()
+
+
+def _api_workspace(app, q, body):
+    app.open(Path(body["path"]), bool(body.get("create")))
+    return {"workspace": str(app.ws.root)}
+
+
+_GET_ROUTES = {
+    "/api/state": _api_state,
+    "/api/browse": lambda app, q, body: browse(q.get("path"), bool(q.get("files"))),
+    "/api/overview": lambda app, q, body: app.overview(),
+    "/api/jobs": lambda app, q, body: {"jobs": app.jobs()},
+    "/api/job/log": lambda app, q, body: app.job_log(q.get("id", ""), int(q.get("offset") or 0)),
+    "/api/models": lambda app, q, body: {"models": app.models()},
+    "/api/commands": lambda app, q, body: {"commands": cli_schema.commands()},
+    "/api/clients": lambda app, q, body: {"clients": app.clients(app.mcp.activity())},
+    "/api/runs": lambda app, q, body: {"runs": app.runs()},
+    "/api/tools": lambda app, q, body: {
+        "tools": [{"name": t["name"], "title": t.get("title")} for t in mcp_tools.TOOLS]
+    },
+    "/api/mcp": _api_mcp,
+}  # fmt: skip
+_POST_ROUTES = {
+    "/api/job/cancel": lambda app, q, body: app.cancel(str(body["id"])),
+    "/api/command": lambda app, q, body: app.command(str(body["command"]), body.get("values") or {}),
+    "/api/import": lambda app, q, body: app.import_file(
+        str(body["src"]), body.get("name"), bool(body.get("overwrite"))
+    ),
+    "/api/update/check": lambda app, q, body: app.update_check(),
+    "/api/reveal": _api_reveal,
+    "/api/run/trash": lambda app, q, body: app.trash(str(body["name"])),
+    "/api/clients/connect": lambda app, q, body: app.connect(
+        str(body["client"]), body.get("on", True) is not False
+    ),
+    "/api/mcp/settings": lambda app, q, body: {
+        k: v for k, v in save_mcp_settings(body).items() if k != "token"
+    },
+    "/api/workspace": _api_workspace,
+    "/api/mcp/start": lambda app, q, body: app.mcp.start(app.ws.root, save_mcp_settings(body)),
+    "/api/mcp/stop": _api_mcp_stop,
+    "/api/mcp/test": lambda app, q, body: app.mcp.test(),
+}  # fmt: skip
+
+
+def _dispatch_api(app, method: str, path: str, q: dict, body: dict) -> dict | None:
+    """The JSON answer of one API request, or None when no endpoint matches (-> 404)."""
+    route = _GET_ROUTES.get(path) or (_POST_ROUTES.get(path) if method == "POST" else None)
+    if route:
+        return route(app, q, body)
+    if path.startswith("/api/run/"):
+        return app.run_detail(urllib.parse.unquote(path[len("/api/run/") :]))
+    if path.startswith("/api/tool/") and method == "POST":
+        name = path[len("/api/tool/") :]
+        if name in _POLLED_TOOLS:
+            body.setdefault("wait", 0)  # the page polls; a request never blocks
+        return {"ok": True, "result": app.svc.call(name, body)}
+    if path.startswith("/api/lab/colab"):
+        return app.colab_api(method, path[len("/api/lab/colab") :], q, body)
+    return None
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = f"dlnet-ui/{__version__}"
     protocol_version = "HTTP/1.1"
@@ -816,99 +904,8 @@ class Handler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------------ API
 
     def _api(self, method: str, path: str, q: dict, body: dict) -> None:
-        app = self.app
         try:
-            if path == "/api/state":
-                st = load_state()
-                return self._send(200, {"version": __version__, "workspace": str(app.ws.root),
-                                        "recent": [p for p in st.get("recent", []) if Path(p).is_dir()],
-                                        "mcp": app.mcp.status(),
-                                        "jobs_running": sum(1 for j in app.jobs() if j.get("status") in ("running", "queued"))})  # fmt: skip
-            if path == "/api/browse":
-                return self._send(200, browse(q.get("path"), bool(q.get("files"))))
-            if path == "/api/overview":
-                return self._send(200, app.overview())
-            if path == "/api/jobs":
-                return self._send(200, {"jobs": app.jobs()})
-            if path == "/api/job/log":
-                return self._send(200, app.job_log(q.get("id", ""), int(q.get("offset") or 0)))
-            if path == "/api/job/cancel" and method == "POST":
-                return self._send(200, app.cancel(str(body["id"])))
-            if path == "/api/models":
-                return self._send(200, {"models": app.models()})
-            if path == "/api/commands":
-                return self._send(200, {"commands": cli_schema.commands()})
-            if path == "/api/command" and method == "POST":
-                return self._send(200, app.command(str(body["command"]), body.get("values") or {}))
-            if path == "/api/import" and method == "POST":
-                return self._send(
-                    200,
-                    app.import_file(
-                        str(body["src"]), body.get("name"), bool(body.get("overwrite"))
-                    ),
-                )
-            if path == "/api/update/check" and method == "POST":
-                return self._send(200, app.update_check())
-            if path == "/api/reveal" and method == "POST":
-                reveal(app.ws.path(str(body.get("path") or "."), must_exist=True))
-                return self._send(200, {"ok": True})
-            if path == "/api/run/trash" and method == "POST":
-                return self._send(200, app.trash(str(body["name"])))
-            if path == "/api/clients":
-                return self._send(200, {"clients": app.clients(app.mcp.activity())})
-            if path == "/api/clients/connect" and method == "POST":
-                return self._send(
-                    200, app.connect(str(body["client"]), body.get("on", True) is not False)
-                )
-            if path == "/api/mcp/settings" and method == "POST":
-                return self._send(
-                    200, {k: v for k, v in save_mcp_settings(body).items() if k != "token"}
-                )
-            if path == "/api/workspace" and method == "POST":
-                app.open(Path(body["path"]), bool(body.get("create")))
-                return self._send(200, {"workspace": str(app.ws.root)})
-            if path == "/api/runs":
-                return self._send(200, {"runs": app.runs()})
-            if path.startswith("/api/run/"):
-                return self._send(
-                    200, app.run_detail(urllib.parse.unquote(path[len("/api/run/") :]))
-                )
-            if path.startswith("/api/tool/") and method == "POST":
-                name = path[len("/api/tool/") :]
-                if name in (
-                    "dlnet_design",
-                    "dlnet_plan",
-                    "dlnet_job",
-                    "dlnet_paper",
-                    "dlnet_train",
-                ):
-                    body.setdefault("wait", 0)  # the page polls; a request never blocks
-                return self._send(200, {"ok": True, "result": app.svc.call(name, body)})
-            if path.startswith("/api/lab/colab"):
-                return self._send(
-                    200, app.colab_api(method, path[len("/api/lab/colab") :], q, body)
-                )
-            if path == "/api/tools":
-                return self._send(
-                    200,
-                    {
-                        "tools": [
-                            {"name": t["name"], "title": t.get("title")} for t in mcp_tools.TOOLS
-                        ]
-                    },
-                )
-            if path == "/api/mcp":
-                act = app.mcp.activity()
-                return self._send(200, {**app.mcp.status(), "log": app.mcp.tail(), "settings": mcp_settings(),
-                                        "activity": act, "clients": app.clients(act)})  # fmt: skip
-            if path == "/api/mcp/start" and method == "POST":
-                cfg = save_mcp_settings(body)
-                return self._send(200, app.mcp.start(app.ws.root, cfg))
-            if path == "/api/mcp/stop" and method == "POST":
-                app.mcp.stop()
-                return self._send(200, app.mcp.status())
-            if path == "/api/mcp/test" and method == "POST":
-                return self._send(200, app.mcp.test())
+            result = _dispatch_api(self.app, method, path, q, body)
         except KeyError as e:
             return self._send(400, {"ok": False, "error": f"unknown or missing: {e}"})
         except urllib.error.URLError as e:
@@ -919,7 +916,9 @@ class Handler(BaseHTTPRequestHandler):
             # library code reports bad input the way the CLI does, with SystemExit(message): an
             # uncaught one would end the request thread and drop the connection without a reply
             return self._send(400, {"ok": False, "error": str(e)})
-        return self._send(404, {"error": f"no endpoint {method} {path}"})
+        if result is None:
+            return self._send(404, {"error": f"no endpoint {method} {path}"})
+        return self._send(200, result)
 
 
 class Server(ThreadingHTTPServer):
