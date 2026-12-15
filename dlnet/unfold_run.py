@@ -11,7 +11,7 @@ import shutil
 import time
 from pathlib import Path
 
-from . import jsonsafe
+from . import jsonsafe, manifest
 
 HERE = Path(__file__).parent
 
@@ -147,6 +147,7 @@ def run(args) -> int:
         (d / "config.yaml").write_text(jsonsafe.dumps(cfg, indent=2))
         (d / "train.py").write_text(TRAIN_PY)
         (d / "tests" / "test_model.py").write_text(TEST_PY)
+        manifest.seal(d)
     for r in rows:
         del r["_state"]
     board = {

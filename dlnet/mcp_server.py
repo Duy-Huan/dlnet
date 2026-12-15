@@ -200,18 +200,17 @@ class Protocol:
             text = jsonsafe.dumps(out, default=str)
             result = {"content": [{"type": "text", "text": text}], "structuredContent": json.loads(text),
                       "isError": False}  # fmt: skip
-        except (
-            ServiceError,
-            OSError,
-            KeyError,
-            ValueError,
-            TypeError,
-            RuntimeError,
-            SystemExit,
-        ) as e:
+        except (Exception, SystemExit) as e:  # noqa: BLE001 - whatever a tool raises is an isError result,
+            # never a dropped request (a client would wait for a reply that never comes)
             if ev.is_set():
                 return None
-            result = {"content": [{"type": "text", "text": f"error: {e}"}], "isError": True}
+            text = str(e) or type(e).__name__
+            if not isinstance(
+                e,
+                (ServiceError, OSError, KeyError, ValueError, TypeError, RuntimeError, SystemExit),
+            ):
+                text = f"{type(e).__name__}: {text}"  # an unexpected failure: say what kind
+            result = {"content": [{"type": "text", "text": f"error: {text}"}], "isError": True}
         finally:
             with self.lock:
                 self.cancelled.pop((scope, mid), None)

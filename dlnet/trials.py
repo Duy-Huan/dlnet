@@ -26,7 +26,7 @@ import shutil
 import time
 from pathlib import Path
 
-from . import envsetup, service
+from . import envsetup, manifest, service
 from .service import ServiceError, Workspace
 
 FINAL = ("succeeded", "failed", "cancelled", "lost")
@@ -131,6 +131,7 @@ class Trials:
             raise ServiceError(
                 f"{self.ws.rel(pkg)} is not a trainable package (config.yaml and train.py)"
             )
+        manifest.verify(pkg)  # a train.py / model.py edited after the export is not run
         data_path = self.ws.path(data, must_exist=True)
         best = (
             _read(pkg / "best_hparams.json") or {}
@@ -174,6 +175,9 @@ class Trials:
         if core.exists() and "DLNET_TRACK" not in core.read_text(encoding="utf-8"):
             # a package exported before tracking existed: its core.py is replaced by the current one (a superset)
             shutil.copy2(Path(__file__).with_name("core.py"), core)
+        manifest.seal(
+            d / "package"
+        )  # the source was verified above; the copy is checked at every launch
         arch = cfg.get("arch") or {}
         t = {"id": tid, "title": title or f"{pkg.name} on {data_path.name}", "created": time.time(),
              "package": self.ws.rel(pkg), "run": pkg.parent.name, "name": pkg.name, "data": self.ws.rel(data_path),
@@ -222,6 +226,7 @@ class Trials:
         return {"gpu": gpu, "session": f"dlnet-{secrets.token_hex(3)}"}
 
     def _argv(self, d: Path, t: dict) -> list[str]:
+        manifest.verify(d / "package")
         argv = [*service.package_python(), str(d / "package" / "train.py"), "--data",
                 str(self.ws.path(t["data"], must_exist=True))]  # fmt: skip
         for k, v in t["hparams"].items():
@@ -232,6 +237,7 @@ class Trials:
         if self.jobs is None:
             raise ServiceError("this process has no job queue to train with")
         if t["backend"] == "colab":
+            manifest.verify(d / "package")
             job = self.jobs.submit("colab", [*service.python(), "colab", "run-trial", str(d)], cwd=d,
                                    out=d, title=f"trial {t['id']} on Colab {t['colab']['gpu']}",
                                    extra={"trial": t["id"], "package": t["package"]})  # fmt: skip

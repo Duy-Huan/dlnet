@@ -83,9 +83,12 @@ def save_state(st: dict) -> None:
     f = state_file()
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_name(f.name + ".tmp")
-    tmp.write_text(json.dumps(st, indent=1))
     with contextlib.suppress(OSError):
-        os.chmod(tmp, 0o600)
+        tmp.unlink()  # a leftover with looser permissions must not be reused
+    # created with mode 0600 from the first byte (no window where the token is world-readable)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as out:
+        out.write(json.dumps(st, indent=1))
     tmp.replace(f)
 
 
@@ -497,8 +500,8 @@ class App:
     def import_file(self, src: str, name: str | None, overwrite: bool = False) -> dict:
         """Copy a file of this computer (picked in the folder browser) into data/ or papers/."""
         f = Path(src).expanduser().resolve()
-        if not f.is_file():
-            raise service.ServiceError(f"{f} is not a file")
+        if not f.is_file():  # a folder, a pipe, a device, a missing path: only regular files
+            raise service.ServiceError(f"{f} is not a regular file")
         name = name or f.name
         if not service.NAME.match(name):
             raise service.ServiceError(f"file name {name!r}: letters, digits, . _ - only")
@@ -507,7 +510,19 @@ class App:
             raise service.ServiceError(f"{self.ws.rel(dest)} exists")
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_name(dest.name + ".part")
-        shutil.copyfile(f, tmp)
+        try:
+            with open(f, "rb") as src_f, open(tmp, "wb") as out:
+                left = UPLOAD_LIMIT + 1  # counted while copying: also holds for a file that grows
+                while chunk := src_f.read(min(left, 1 << 20)):
+                    left -= len(chunk)
+                    out.write(chunk)
+                    if left <= 0:
+                        raise service.ServiceError(
+                            f"{f} is over the import limit of {UPLOAD_LIMIT} bytes"
+                        )
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
         tmp.replace(dest)
         return {"path": self.ws.rel(dest), "bytes": dest.stat().st_size}
 

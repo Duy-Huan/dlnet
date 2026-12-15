@@ -51,3 +51,9 @@ def _wall_clock_budget():
     clock.start("time")
     yield
     clock.start("time")
+
+
+@pytest.fixture(autouse=True)
+def _accept_unsealed_packages(monkeypatch):
+    """Tests build packages by hand (no export manifest); the manifest tests clear this variable."""
+    monkeypatch.setenv("DLNET_ALLOW_UNSEALED", "1")

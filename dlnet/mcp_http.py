@@ -63,6 +63,10 @@ LOOPBACK = ("127.0.0.1", "localhost", "::1", "[::1]")
 MAX_BODY = 16 * 1024 * 1024  # one JSON-RPC message
 SESSION_IDLE = 24 * 3600.0
 KEEPALIVE = 15.0
+SOCKET_TIMEOUT = 30.0  # a client that sends nothing for this long loses its connection (slow-loris)
+MAX_CONNECTIONS = 128  # open connections at once; more get 503
+AUTH_FAILURES = 10  # failed token checks from one address within AUTH_WINDOW ...
+AUTH_WINDOW = 60.0  # ... lock that address out (429) until the oldest one ages out
 
 
 class Config:
@@ -73,6 +77,34 @@ class Config:
         self.allow_hosts = {h.lower() for h in allow_hosts}
         self.max_upload, self.stateless, self.quiet = max_upload, stateless, quiet
         self.loopback = host in LOOPBACK
+
+
+class AuthThrottle:
+    """Failed bearer-token checks per client address: guessing the token is slowed to a crawl."""
+
+    def __init__(self, limit: int = AUTH_FAILURES, window: float = AUTH_WINDOW):
+        self.limit, self.window = limit, window
+        self.lock = threading.Lock()
+        self.failed: dict[str, list[float]] = {}
+
+    def retry_after(self, who: str) -> int:
+        """Seconds the address must wait (0: it may try)."""
+        now = time.monotonic()
+        with self.lock:
+            hits = [t for t in self.failed.get(who, []) if now - t < self.window]
+            if hits:
+                self.failed[who] = hits
+            else:
+                self.failed.pop(who, None)
+            if len(hits) < self.limit:
+                return 0
+            return max(1, int(hits[0] + self.window - now) + 1)
+
+    def fail(self, who: str) -> None:
+        with self.lock:
+            if len(self.failed) > 4096:  # bounded memory under a flood of addresses
+                self.failed.clear()
+            self.failed.setdefault(who, []).append(time.monotonic())
 
 
 class Sessions:
@@ -159,6 +191,7 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "dlnet-mcp"
     sys_version = ""
+    timeout = SOCKET_TIMEOUT  # socket timeout of every connection (StreamRequestHandler.setup)
 
     # set by make_server on the server object
     @property
@@ -229,11 +262,18 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return False
         if auth and self.cfg.token:
+            who = self.client_address[0]
+            wait = self.server.throttle.retry_after(who)
+            if wait:
+                self._fail(429, f"too many failed token checks: try again in {wait} s",
+                           {"Retry-After": str(wait)})  # fmt: skip
+                return False
             got = self.headers.get("Authorization") or ""
             scheme, _, value = got.partition(" ")
             if scheme.lower() != "bearer" or not hmac.compare_digest(
                 value.strip().encode(), self.cfg.token.encode()
             ):
+                self.server.throttle.fail(who)
                 self._fail(401, "missing or wrong bearer token",
                            {"WWW-Authenticate": 'Bearer realm="dlnet", error="invalid_token"'})  # fmt: skip
                 return False
@@ -594,6 +634,28 @@ class Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    max_connections = MAX_CONNECTIONS
+
+    def __init__(self, *a, **kw):
+        self.slots = threading.BoundedSemaphore(self.max_connections)
+        self.throttle = AuthThrottle()
+        super().__init__(*a, **kw)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):  # over the cap: refuse, do not queue
+            with contextlib.suppress(OSError):
+                request.settimeout(2)
+                request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n"
+                                b"Retry-After: 5\r\nConnection: close\r\n\r\n")  # fmt: skip
+            self.shutdown_request(request)
+            return
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
 
     def handle_error(
         self, request, client_address
@@ -703,6 +765,9 @@ def add_options(p, workspace_default="dlnet-workspace"):
 
 def run(args) -> int:
     token = read_token(args)
+    if getattr(args, "token", None):
+        print("[serve] warning: --token puts the token in this process's command line, where every user "
+              "of the machine can read it (ps, /proc). Use --token-file or DLNET_TOKEN instead.", file=sys.stderr)  # fmt: skip
     if args.generate_token and not token:
         token = secrets.token_urlsafe(32)
         print(f"[serve] generated token (shown once): {token}", file=sys.stderr)

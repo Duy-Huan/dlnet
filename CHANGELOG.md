@@ -30,6 +30,13 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - The file API of the MCP server (`dlnet_write_file`, `PUT /files`) can no longer write into `runs/`, `trials/`, `sweeps/` or `jobs/` (a client could plant a `train.py` that `dlnet_train` then ran), and `jobs/dashboard.json`, which holds the server token, can no longer be read or listed through it.
 - `dlnet_fetch` checks the address it actually connected to (DNS rebinding) and follows redirects only to https.
 - Download file names can no longer break the `Content-Disposition` header; token comparison in the dashboard no longer fails on non-ASCII headers; the generated GAN `predict` script loads weights with `weights_only=True`.
+- **Package manifest.** `dlnet design` (and the GAN and unfold runs) write `MANIFEST.sha256.json` into each package; `dlnet_train`, `dlnet_predict`, trials and sweeps refuse a package whose `train.py`, `model.py`, `predict.py`, `core.py`, zoo files or `config.yaml` changed after the export. Older packages: `python -m dlnet.manifest seal <package>` or `DLNET_ALLOW_UNSEALED=1`.
+- Paper cards with an `official:` repository: the generated `model.py` no longer clones anything unless `DLNET_ALLOW_OFFICIAL_CLONE=1`, and then only over https at the full 40-character commit sha (the checked-out commit is compared).
+- `dlnet serve`: socket timeout (30 s), at most 128 connections (`503` beyond), failed-token throttle (10 per minute per address, then `429`), a warning when `--token` is on the command line; a tool that raises any exception now returns `isError` instead of dropping the request.
+- Dashboard: the state file (it holds the MCP token) is created with mode 0600 from the first byte; `?t=` tokens only work for GET downloads; `/api/import` refuses non-regular files and stops copying at the 8 GB limit.
+- `backend=colab` (`dlnet_train`) and colab in `backends` (`dlnet_sweep` start) need `confirm_upload=true`; otherwise the compute-unit estimate is returned and nothing is uploaded.
+- Container image runs as the non-root user `dlnet` (uid 1000) and no directory is world-writable; the compose healthcheck probes `/healthz` on 8765 and the Quadlet unit has a `HealthCmd`. Rootless Podman with a bind mount: add `--userns=keep-id:uid=1000,gid=1000`.
+- `doc/mcp-server.md` security section rewritten as an honest threat model.
 
 ## [2.3.0] - 2026-12-07
 

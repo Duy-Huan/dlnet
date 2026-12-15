@@ -33,7 +33,7 @@ import urllib.request
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from . import envsetup, service, trials
+from . import envsetup, manifest, service, trials
 from .service import ServiceError
 
 RESOURCE_FILES = {"report.md": "text/markdown", "leaderboard.md": "text/markdown", "model.py": "text/x-python",
@@ -284,6 +284,8 @@ TOOLS = [
                       "description": "colab trains on a Google Colab machine (needs a login; the data is uploaded "
                       "to Google and compute units are spent): see dlnet_colab_usage first"},
           "gpu": {**S, "description": "colab only: T4 | L4 | G4 | H100 | A100 | cpu (default T4)"},
+          "confirm_upload": {**B, "description": "colab only: must be true. Without it nothing is uploaded and the "
+                             "compute-unit estimate is returned, so the person can agree to the upload first"},
           "promote": {"type": "boolean", "default": True, "description": "also copy the weights into the package "
                       "(so dlnet_predict uses them); false keeps them in the trial only"},
           "wait": {**WAIT, "default": 45}}, ["package", "data"], RW),
@@ -344,6 +346,8 @@ TOOLS = [
           "seeds": {**I, "default": 1},
           "backends": {"type": "array", "items": {**S, "enum": ["local", "colab"]}, "default": ["local"]},
           "gpu": S, "hours_each": {"type": "number", "default": 0.25}, "local_slots": {**I, "default": 1},
+          "confirm_upload": {**B, "description": "start with backends containing colab: must be true. Without it "
+                             "nothing is uploaded and the estimate is returned"},
           "promote_best": B}, [], RW),
     tool("dlnet_predict", "Predict with a trained baseline",
          "Run the package's predict.py on new data (same columns / shape as the training data, labels not "
@@ -996,6 +1000,8 @@ class Service:
         if not (pkg / "train.py").exists():
             raise ServiceError(f"{self.ws.rel(pkg)} has no train.py")
         ns = self._namespace(a)  # checks the data (and ground truth) paths
+        if a.get("backend") == "colab" and a.get("confirm_upload") is not True:
+            return self._needs_upload_consent(a, a["data"], 1, 1.0)
         hp = {k: a[k] for k in trials.FLAGS if a.get(k) not in (None, "")}
         t = self.trials.start(
             self.ws.rel(pkg),
@@ -1010,6 +1016,21 @@ class Service:
             t["id"]
         )  # the weights of a succeeded trial are copied into the package here
         return {**out, "trial": t["id"]}
+
+    def _needs_upload_consent(self, a, data: str, n_trials: int, hours_each: float) -> dict:
+        """Colab copies the dataset to Google and spends compute units: say so and do nothing yet."""
+        try:
+            est = self.colab.estimate(n_trials, hours_each)
+        except Exception as e:  # noqa: BLE001 - no login / no colab program: the estimate is only advice
+            est = {"units": None, "error": str(e)}
+        return {
+            "status": "confirmation_required",
+            "started": False,
+            "uploads": data,
+            "estimate": {**est, "trials": n_trials, "hours_each": hours_each},
+            "message": f"backend colab uploads {data!r} to Google Colab and spends compute units; nothing was "
+                       "started. Ask the person, then call again with confirm_upload=true",
+        }  # fmt: skip
 
     def tool_colab_usage(self, a, progress, cancelled):
         out = self.colab.summary(fresh=bool(a.get("refresh")))
@@ -1071,6 +1092,12 @@ class Service:
                 return {"trials": items, "count": len(items)}
             if not a.get("data"):
                 raise ServiceError("start needs `data`")
+            backends = a.get("backends") or ["local"]
+            if "colab" in backends and a.get("confirm_upload") is not True:
+                n = len(sw.plan(pk, a.get("space"), a.get("mode", "grid"), int(a.get("n", 8)),
+                                int(a.get("seeds", 1)), base))  # fmt: skip
+                each = float(a.get("hours_each", 0.25))
+                return self._needs_upload_consent(a, a["data"], n if backends == ["colab"] else -(-n // len(backends)), each)  # fmt: skip
             return sw.start(pk, a["data"], a.get("space"), a.get("mode", "grid"), int(a.get("n", 8)),
                             int(a.get("seeds", 1)), base, a.get("backends") or ["local"], a.get("gpu") or "T4",
                             float(a.get("hours_each", 0.25)), int(a.get("local_slots", 1)),
@@ -1102,6 +1129,7 @@ class Service:
             raise ServiceError(
                 f"{self.ws.rel(pkg)} has no trained weights (model.pt): run dlnet_train first"
             )
+        manifest.verify(pkg)  # predict.py / model.py / core.py are the ones the export wrote
         data = self.ws.path(a["data"], must_exist=True)
         out = self.ws.path(a["out"]) if a.get("out") else pkg / "predictions.npy"
         argv = [

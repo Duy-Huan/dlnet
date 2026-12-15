@@ -528,7 +528,7 @@ def test_mcp_tools_and_train_on_colab(ws, fake):
         )
         assert "estimate" not in svc.call("dlnet_colab_usage", {})
         out = svc.call("dlnet_train", {"package": pkg, "data": "data/t.csv", "target": "y", "epochs": 1, "backend": "colab",
-                                       "gpu": "L4", "promote": False, "wait": 240})  # fmt: skip
+                                       "gpu": "L4", "promote": False, "wait": 240, "confirm_upload": True})  # fmt: skip
         assert out["status"] == "succeeded" and out["trial"]
         t = svc.call("dlnet_trial", {"trial": out["trial"]})
         assert t["host"] == "colab:L4" and t["backend"] == "colab"
