@@ -35,7 +35,7 @@ The whole run sits inside `threads.limit(n)` (`--threads`): torch, OpenBLAS and 
 |---|---|
 | `dlnet/cli.py`, `cli_util.py`, `cli_tools.py`, `cli_schema.py` | `build_parser()` is the single source of every command and option; `cli_tools` holds the helper commands (welcome, quickstart, doctor, info, completion); `cli_schema` turns the parser into the dashboard forms |
 | `dlnet/design_run.py` | The `design` pipeline itself (load, profile, reference, generate, seed selection, search, export); `cli.py` only parses and dispatches |
-| `dlnet/plugins/`, `plugins_cli.py` (`dlnet plugins`), `problem_spec.py` (the `problem_spec` profile entry), `leakage.py` | Everything that depends on the data type: `tabular.py`, `hsi.py`, `arrays.py` (image classification, segmentation, reconstruction; time series; graphs; recommender) |
+| `dlnet/plugins/`, `doctor.py` (`dlnet doctor`, one report for the CLI, MCP and dashboard), `start.py` + `samples.py` (`dlnet start` with built-in samples per plugin), `plugins_cli.py` (`dlnet plugins`), `problem_spec.py` (the `problem_spec` profile entry), `leakage.py` | Everything that depends on the data type: `tabular.py`, `hsi.py`, `arrays.py` (image classification, segmentation, reconstruction; time series; graphs; recommender) |
 | `dlnet/core.py`, `array_data.py`, `hsi_data.py` | Load, split and normalize data; `Trainer` (AdamW, cosine, checkpoint selection by validation) |
 | `dlnet/zoo/` | The module zoo and the architecture grammar (section 3) |
 | `dlnet/paper/` (package: `card`, `official`, `package`, `compare`), `papers/` | Network cards from papers (YAML) → `graph` spec → package; fidelity levels A/B/C, `paper verify` compares against the original code |
