@@ -1143,7 +1143,7 @@ def test_query_token_only_opens_get_downloads_and_is_never_logged(tmp_path, monk
 def test_import_refuses_special_files_and_files_over_the_limit(tmp_path, monkeypatch):
     import os
 
-    from dlnet import ui_server
+    from dlnet import ui_app, ui_server
     from dlnet.service import ServiceError
 
     monkeypatch.setenv("DLNET_UI_STATE", str(tmp_path / "state.json"))
@@ -1158,7 +1158,7 @@ def test_import_refuses_special_files_and_files_over_the_limit(tmp_path, monkeyp
             app.import_file("/dev/zero", "zero.csv")
         big = tmp_path / "big.csv"
         big.write_text("a\n" * 10)
-        monkeypatch.setattr(ui_server, "UPLOAD_LIMIT", 5)
+        monkeypatch.setattr(ui_app, "UPLOAD_LIMIT", 5)
         with pytest.raises(ServiceError, match="over the import limit"):
             app.import_file(str(big), None)  # cut while copying
         assert not list((app.ws.root / "data").glob("big*"))  # the partial copy is removed

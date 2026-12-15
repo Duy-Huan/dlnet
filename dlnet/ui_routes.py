@@ -1,0 +1,99 @@
+"""The JSON API of the dashboard: route tables from path to handler."""
+
+from __future__ import annotations
+
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from . import __version__, cli_schema, mcp_tools
+from .ui_app import browse, reveal
+from .ui_state import load_state, mcp_settings, save_mcp_settings
+
+_POLLED_TOOLS = ("dlnet_design", "dlnet_plan", "dlnet_job", "dlnet_paper", "dlnet_train")
+
+
+def _api_state(app, q, body):
+    st = load_state()
+    return {"version": __version__, "workspace": str(app.ws.root),
+            "recent": [p for p in st.get("recent", []) if Path(p).is_dir()],
+            "mcp": app.mcp.status(),
+            "jobs_running": sum(1 for j in app.jobs() if j.get("status") in ("running", "queued"))}  # fmt: skip
+
+
+def _api_reveal(app, q, body):
+    reveal(app.ws.path(str(body.get("path") or "."), must_exist=True))
+    return {"ok": True}
+
+
+def _api_mcp(app, q, body):
+    act = app.mcp.activity()
+    return {**app.mcp.status(), "log": app.mcp.tail(), "settings": mcp_settings(),
+            "activity": act, "clients": app.clients(act)}  # fmt: skip
+
+
+def _api_mcp_stop(app, q, body):
+    app.mcp.stop()
+    return app.mcp.status()
+
+
+def _api_workspace(app, q, body):
+    app.open(Path(body["path"]), bool(body.get("create")))
+    return {"workspace": str(app.ws.root)}
+
+
+_GET_ROUTES = {
+    "/api/state": _api_state,
+    "/api/browse": lambda app, q, body: browse(q.get("path"), bool(q.get("files"))),
+    "/api/overview": lambda app, q, body: app.overview(),
+    "/api/jobs": lambda app, q, body: {"jobs": app.jobs()},
+    "/api/job/log": lambda app, q, body: app.job_log(q.get("id", ""), int(q.get("offset") or 0)),
+    "/api/models": lambda app, q, body: {"models": app.models()},
+    "/api/commands": lambda app, q, body: {"commands": cli_schema.commands()},
+    "/api/clients": lambda app, q, body: {"clients": app.clients(app.mcp.activity())},
+    "/api/runs": lambda app, q, body: {"runs": app.runs()},
+    "/api/tools": lambda app, q, body: {
+        "tools": [{"name": t["name"], "title": t.get("title")} for t in mcp_tools.TOOLS]
+    },
+    "/api/mcp": _api_mcp,
+}  # fmt: skip
+
+
+_POST_ROUTES = {
+    "/api/job/cancel": lambda app, q, body: app.cancel(str(body["id"])),
+    "/api/command": lambda app, q, body: app.command(str(body["command"]), body.get("values") or {}),
+    "/api/import": lambda app, q, body: app.import_file(
+        str(body["src"]), body.get("name"), bool(body.get("overwrite"))
+    ),
+    "/api/update/check": lambda app, q, body: app.update_check(),
+    "/api/reveal": _api_reveal,
+    "/api/run/trash": lambda app, q, body: app.trash(str(body["name"])),
+    "/api/clients/connect": lambda app, q, body: app.connect(
+        str(body["client"]), body.get("on", True) is not False
+    ),
+    "/api/mcp/settings": lambda app, q, body: {
+        k: v for k, v in save_mcp_settings(body).items() if k != "token"
+    },
+    "/api/workspace": _api_workspace,
+    "/api/mcp/start": lambda app, q, body: app.mcp.start(app.ws.root, save_mcp_settings(body)),
+    "/api/mcp/stop": _api_mcp_stop,
+    "/api/mcp/test": lambda app, q, body: app.mcp.test(),
+}  # fmt: skip
+
+
+def _dispatch_api(app, method: str, path: str, q: dict, body: dict) -> dict | None:
+    """The JSON answer of one API request, or None when no endpoint matches (-> 404)."""
+    route = _GET_ROUTES.get(path) or (_POST_ROUTES.get(path) if method == "POST" else None)
+    if route:
+        return route(app, q, body)
+    if path.startswith("/api/run/"):
+        return app.run_detail(urllib.parse.unquote(path[len("/api/run/") :]))
+    if path.startswith("/api/tool/") and method == "POST":
+        name = path[len("/api/tool/") :]
+        if name in _POLLED_TOOLS:
+            body.setdefault("wait", 0)  # the page polls; a request never blocks
+        return {"ok": True, "result": app.svc.call(name, body)}
+    if path.startswith("/api/lab/colab"):
+        return app.colab_api(method, path[len("/api/lab/colab") :], q, body)
+    return None

@@ -15,7 +15,7 @@ import time
 import pytest
 from test_ui import _req, ui  # noqa: F401  (the fixture)
 
-from dlnet import cli, cli_schema, mcp_clients, mcp_http, service, ui_server
+from dlnet import cli, cli_schema, mcp_clients, mcp_http, service, ui_app, ui_mcp, ui_server
 from dlnet.service import ServiceError
 
 # ----------------------------------------------------------------------------- cli_schema
@@ -455,7 +455,7 @@ def test_log_far_behind_jumps_to_the_last_chunk(ui, monkeypatch):
     srv, port = ui
     j = srv.app.svc.jobs.submit("cli", [sys.executable, "-c", "print('x' * 3000)"], title="big")
     j.done.wait(30)
-    monkeypatch.setattr(ui_server, "LOG_CHUNK", 1000)
+    monkeypatch.setattr(ui_app, "LOG_CHUNK", 1000)
     _, lg = _req(port, "GET", f"/api/job/log?id={j.id}&offset=0", headers=_tok(srv))
     assert lg["offset"] == lg["size"] - 1000 and len(lg["text"]) == 1000
     _, lg = _req(port, "GET", f"/api/job/log?id={j.id}&offset=99999", headers=_tok(srv))
@@ -576,18 +576,18 @@ def test_models_runs_trash_import_and_reveal(ui, tmp_path, monkeypatch):
     assert st == 200 and (ws / r["moved_to"] / "leaderboard.json").exists() and not run.exists()
     # reveal opens the folder in the file manager of the computer (faked here)
     opened = []
-    monkeypatch.setattr(ui_server.subprocess, "Popen", lambda argv, **kw: opened.append(argv))
-    monkeypatch.setattr(ui_server.shutil, "which", lambda p: "/usr/bin/" + p)
+    monkeypatch.setattr(ui_app.subprocess, "Popen", lambda argv, **kw: opened.append(argv))
+    monkeypatch.setattr(ui_app.shutil, "which", lambda p: "/usr/bin/" + p)
     assert _req(port, "POST", "/api/reveal", {"path": "data"}, _tok(srv))[0] == 200 and opened[0][
         -1
     ] == str(ws / "data")
     assert _req(port, "POST", "/api/reveal", {"path": "../.."}, _tok(srv))[0] == 400
-    monkeypatch.setattr(ui_server.shutil, "which", lambda p: None)
+    monkeypatch.setattr(ui_app.shutil, "which", lambda p: None)
     assert (
         "no file manager" in _req(port, "POST", "/api/reveal", {"path": "."}, _tok(srv))[1]["error"]
     )
-    monkeypatch.setattr(ui_server.sys, "platform", "darwin")
-    monkeypatch.setattr(ui_server.shutil, "which", lambda p: "/usr/bin/" + p)
+    monkeypatch.setattr(ui_app.sys, "platform", "darwin")
+    monkeypatch.setattr(ui_app.shutil, "which", lambda p: "/usr/bin/" + p)
     ui_server.reveal(ws)
     assert opened[-1][0] == "open"
 
@@ -816,7 +816,7 @@ def test_container_mode_listens_wide_and_leaves_client_files_alone(
         seen["argv"] = argv
         return P()
 
-    monkeypatch.setattr(ui_server.subprocess, "Popen", popen)
+    monkeypatch.setattr(ui_mcp.subprocess, "Popen", popen)
     monkeypatch.setattr(
         ui_server.urllib.request,
         "urlopen",
