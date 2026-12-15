@@ -11,8 +11,9 @@ cannot swallow protocol bytes.
 The protocol itself (`mcp_server.Protocol`) is the one of the HTTP server, with the same tools and
 sandbox. A tool call can run for minutes, so each `tools/call` runs on its own thread: pings,
 cancellations (`notifications/cancelled`) and progress notifications flow meanwhile. EOF on stdin
-is the shutdown signal: running calls are cancelled, background jobs are left to finish on their
-own (they live in the workspace), and the process exits.
+is the shutdown signal: running calls get `EOF_GRACE` seconds to answer, the ones still running are
+cancelled, background jobs are left to finish on their own (they live in the workspace), and the
+process exits.
 """
 
 from __future__ import annotations
@@ -21,10 +22,14 @@ import json
 import os
 import sys
 import threading
+import time
 
 from . import jsonsafe, mcp_server, mcp_tools
 
 MAX_LINE = 64 * 1024 * 1024  # one JSON-RPC message
+EOF_GRACE = (
+    5.0  # seconds a call in flight may still finish after stdin ended, before it is cancelled
+)
 
 
 def serve(proto: mcp_server.Protocol, inp, out) -> None:
@@ -86,7 +91,12 @@ def serve(proto: mcp_server.Protocol, inp, out) -> None:
             continue
         dispatch(raw)
         workers[:] = [t for t in workers if t.is_alive()]
-    proto.cancel_all()  # EOF: the client has gone, stop waiting for the calls in flight
+    # EOF: a script that pipes its requests ends stdin right after the last one, so calls that
+    # finish soon still answer; only the ones that outlast the grace period are cancelled.
+    deadline = time.monotonic() + EOF_GRACE
+    for t in workers:
+        t.join(timeout=max(0.0, deadline - time.monotonic()))
+    proto.cancel_all()
     for t in workers:
         t.join(timeout=10)
 

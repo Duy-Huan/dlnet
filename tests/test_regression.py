@@ -2243,3 +2243,60 @@ def test_the_public_https_handler_hands_its_context_to_the_connection(monkeypatc
     assert h.https_open(object()) == "reply"
     assert seen["cls"] is netutil._PublicHTTPSConnection
     assert seen["kw"]["context"] is h._context
+
+
+# --- BUG-002: stdio EOF dropped the answer of a call that was about to finish ---
+
+
+@pytest.mark.regression
+def test_stdio_eof_lets_a_call_that_finishes_soon_answer_before_the_server_exits(tmp_path):
+    """`printf ... | dlnet mcp --stdio` wrote the file but never printed the tool's reply."""
+    import io
+    import json
+    import sys
+
+    from dlnet import mcp_server, mcp_stdio, mcp_tools
+
+    svc = mcp_tools.Service(tmp_path / "ws", max_jobs=1, default_wait=30)
+    try:
+        job = svc.jobs.submit("demo", [sys.executable, "-c", "import time; time.sleep(0.6)"])
+        call = {
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "tools/call",
+            "params": {"name": "dlnet_job", "arguments": {"job_id": job.id, "wait": 30}},
+        }
+        out = io.StringIO()
+        mcp_stdio.serve(mcp_server.Protocol(svc), iter([json.dumps(call) + "\n"]), out)
+        replies = [json.loads(line) for line in out.getvalue().splitlines()]
+        assert [r["id"] for r in replies] == [7] and "error" not in replies[0]
+    finally:
+        svc.close()
+
+
+@pytest.mark.regression
+def test_stdio_eof_still_cancels_a_call_that_outlasts_the_grace_period(tmp_path, monkeypatch):
+    import io
+    import json
+    import sys
+    import time
+
+    from dlnet import mcp_server, mcp_stdio, mcp_tools
+
+    monkeypatch.setattr(mcp_stdio, "EOF_GRACE", 0.2)
+    svc = mcp_tools.Service(tmp_path / "ws", max_jobs=1, default_wait=30)
+    try:
+        job = svc.jobs.submit("demo", [sys.executable, "-c", "import time; time.sleep(60)"])
+        call = {
+            "jsonrpc": "2.0",
+            "id": 8,
+            "method": "tools/call",
+            "params": {"name": "dlnet_job", "arguments": {"job_id": job.id, "wait": 50}},
+        }
+        out = io.StringIO()
+        t0 = time.time()
+        mcp_stdio.serve(mcp_server.Protocol(svc), iter([json.dumps(call) + "\n"]), out)
+        assert time.time() - t0 < 15 and out.getvalue() == ""  # cancelled, no reply
+        svc.jobs.cancel(job.id)
+    finally:
+        svc.close()
