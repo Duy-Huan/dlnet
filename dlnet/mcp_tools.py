@@ -379,7 +379,10 @@ class Service(FileTools, LabTools, ExploreTools):
                 int(float(BUDGET.match(str(budget).strip().lower()).group(1))), budget
             )
         elif self.max_seconds is not None and sec > self.max_seconds:
-            raise ServiceError(f"budget {budget} is over this server's limit ({self.max_budget})")
+            raise ServiceError(
+                f"budget {budget} is over this server's limit ({self.max_budget})",
+                error_id="E-BUDGET-LIMIT",
+            )
 
     def _check_epochs(self, n, label=None) -> None:
         """Refuse an epoch count over the server's limit (`dlnet_train`, trials, sweeps, epoch budgets)."""

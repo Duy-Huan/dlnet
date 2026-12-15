@@ -43,7 +43,14 @@ def _api_workspace(app, q, body):
     return {"workspace": str(app.ws.root)}
 
 
+def _api_doctor(app, q, body):
+    from . import doctor
+
+    return doctor.report(doctor.run_checks(smoke=False, offline=q.get("offline") == "1"))
+
+
 _GET_ROUTES = {
+    "/api/doctor": _api_doctor,
     "/api/state": _api_state,
     "/api/browse": lambda app, q, body: browse(q.get("path"), bool(q.get("files"))),
     "/api/overview": lambda app, q, body: app.overview(),

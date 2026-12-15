@@ -26,6 +26,13 @@ def _open(req, timeout):
 class FileTools:
     """Workspace, file transfer and resource tools: info, files, read/write/fetch, export, archive, delete."""
 
+    def tool_doctor(self, a, progress, cancelled):
+        from . import doctor
+
+        return doctor.report(
+            doctor.run_checks(smoke=bool(a.get("smoke")), offline=bool(a.get("offline")))
+        )
+
     def tool_info(self, a, progress, cancelled):
         import torch
 

@@ -22,7 +22,7 @@ def _seconds(budget: str) -> float | None:
     """Seconds of a wall-clock budget; None for an epoch budget."""
     m = BUDGET.match(str(budget).strip().lower())
     if not m:
-        raise ServiceError(f"budget {budget!r}: use 90s, 10m, 2h or 400ep")
+        raise ServiceError(f"budget {budget!r}: use 90s, 10m, 2h or 400ep", error_id="E-BUDGET-BAD")
     v, unit = float(m.group(1)), m.group(2)
     return None if unit == "ep" else v * {"s": 1, "m": 60, "h": 3600}[unit]
 

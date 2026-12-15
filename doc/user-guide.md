@@ -32,7 +32,7 @@ dlnet quickstart                       # synthetic CSV -> design (1m, Top-2) -> 
 dlnet design -d my_data.csv -t label -b 5m -k 3
 ```
 
-`doctor [--json]` prints each check as ok / warn / fail with a fix hint and exits 0 (no fail) or 1; `selfcheck` is the older 30 second end-to-end check. `info [--json]` prints the version, python, torch, device, workspace and install kind (pip, frozen, container). `dlnet completion bash|zsh|fish` prints a shell completion script generated from the CLI itself.
+`start [--data FILE --target COL | --sample KIND] [--budget 1m] [--json]` is the guided first run: health checks, the data (yours, or a built-in synthetic sample of any plugin), a design run and the Top-K with the next commands, without prompts; `doctor [--json] [--no-smoke] [--offline]` prints each check (python, install kind, torch, device, workspace, disk, ports, CA store, update server, agent CLIs, a smoke design) as ok / warn / fail with a fix hint and exits 0 (no fail) or 1; the same checks are the MCP tool `dlnet_doctor` and the dashboard first-run panel; every error the CLI prints ends with a `next:` line and an `[E-...]` id from the error catalog (`dlnet/errors.py`); `selfcheck` is the older 30 second end-to-end check. `info [--json]` prints the version, python, torch, device, workspace and install kind (pip, frozen, container). `dlnet completion bash|zsh|fish` prints a shell completion script generated from the CLI itself.
 
 Short flags of `design` and `plan`: `-d` data, `-t` target, `-b` budget, `-o` out, `-k` topk. Defaults can come from the environment: `DLNET_BUDGET`, `DLNET_OUT`, `DLNET_DEVICE`; `--workspace` defaults to `$DLNET_WORKSPACE`, else the current folder.
 

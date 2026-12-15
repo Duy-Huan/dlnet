@@ -71,6 +71,7 @@ OUTPUTS = {
     "dlnet_info": out(
         {"dlnet": S, "torch": S, "device": O, "workspace": O, "limits": O, "zoo": O, "how_to": S}
     ),
+    "dlnet_doctor": out({"ok": B, "version": S, "checks": {**A, "items": O}}, ["ok", "checks"]),
     "dlnet_files": out({"folder": S, "entries": {**A, "items": O}, "truncated": B}, ["entries"]),
     "dlnet_read_file": out({"path": S, "chars": I, "offset": I, "text": S, "more": B}, ["text"]),
     "dlnet_write_file": out(
@@ -166,6 +167,12 @@ DESIGN_ARGS = {**DATA_ARGS,
 TOOLS = [
     tool("dlnet_info", "DLNet service information",
          "Version, compute device, workspace layout, limits and the recommended order of the tools. Call it first.", {}),
+    tool("dlnet_doctor", "Check this DLNet installation",
+         "Health checks of the machine DLNet runs on: install kind, torch build and GPU, workspace permissions "
+         "and disk, ports, CA store and release-server reachability, agent CLIs. Each check has a status "
+         "(ok | warn | fail) and, unless ok, a fix. `smoke` adds a 5 second design run; `offline` skips the "
+         "release-server lookup.",
+         {"smoke": {**B, "default": False}, "offline": {**B, "default": False}}),
     tool("dlnet_files", "List workspace files",
          "List files of the workspace (data/, runs/<run>/, a package folder). Paths are relative to the workspace.",
          {"folder": {**S, "description": "default: the workspace root"}, "depth": {**I, "default": 2},

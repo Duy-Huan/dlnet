@@ -40,10 +40,15 @@ class CliError(SystemExit):
 
     `str(e)` is the message, so callers and tests can match on it; `main()` prints it to stderr."""
 
-    def __init__(self, message: str, code: int = EXIT_USAGE):
+    def __init__(self, message: str, code: int = EXIT_USAGE, error_id: str | None = None):
+        from .errors import lookup
+
+        if error_id is not None:
+            lookup(error_id)  # a typo in an id fails here, not in front of a user
         super().__init__(message)
         self.message = message
         self.code = code
+        self.error_id = error_id
 
 
 def log(message: str = "") -> None:
@@ -75,7 +80,8 @@ def parse_budget_mode(s: str) -> tuple[float, str]:
     text = str(s).strip().lower()
     bad = CliError(
         f"bad --budget {s!r} (use e.g. 90s, 5m, 2h, 1h30m, or 400ep for a number of epochs; "
-        "a bare number means seconds)"
+        "a bare number means seconds)",
+        error_id="E-BUDGET-BAD",
     )
     if re.fullmatch(r"\d+(?:\.\d+)?(?:s|m|h)?", text) or re.fullmatch(r"\d+(?:\.\d+)?ep", text):
         m = re.fullmatch(r"(\d+(?:\.\d+)?)(s|m|h|ep)?", text)
@@ -90,7 +96,7 @@ def parse_budget_mode(s: str) -> tuple[float, str]:
     else:
         raise bad
     if value <= 0:
-        raise CliError(f"bad --budget {s!r}: it must be greater than 0")
+        raise CliError(f"bad --budget {s!r}: it must be greater than 0", error_id="E-BUDGET-ZERO")
     return value, mode
 
 
@@ -156,7 +162,7 @@ def apply_device(args, cpu_only: str | None = None):
     try:
         dev = core.pick_device(getattr(args, "device", "auto"))
     except ValueError as e:
-        raise CliError(f"--device: {e}") from None
+        raise CliError(f"--device: {e}", error_id="E-DEVICE-BAD") from None
     amp = getattr(args, "amp", "auto")
     if cpu_only and dev.type != "cpu":
         log(f"[device] {cpu_only} trains on the CPU in this version; --device {dev} is ignored")

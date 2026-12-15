@@ -29,12 +29,13 @@ first run: design on a synthetic CSV, offline on the CPU (about a minute)
 
 ## `dlnet doctor`
 
-check the installation: python, torch, device, folders, a 5 second smoke design
+check the installation: python, torch, device, folders, disk, ports, CA store, updates, a 5 second smoke design
 
 | Option | Required | Default | Meaning |
 |---|---|---|---|
 | `--json` |  |  | print the checks as JSON |
 | `--no-smoke` |  |  | skip the 5 second smoke design |
+| `--offline` |  |  | skip the check that contacts the release server (nothing else leaves this machine) |
 
 ## `dlnet info`
 
@@ -245,6 +246,19 @@ remove DLNet's user-level traces (servers, MCP client entries, state, optional e
 | `--purge-workspace` |  |  | also delete the workspace; PATH must equal the workspace folder exactly |
 | `--keep-clients` |  |  | leave the entries in AI clients' configuration files alone |
 | `--json` |  |  | print JSON (for scripts and AI) |
+
+## `dlnet start`
+
+guided first run: checks, data (yours or a built-in sample), a design, the Top-K
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `-d`, `--data` |  |  | your data file (omit it to run on a built-in sample) |
+| `-t`, `--target` |  |  | label column of a CSV given with --data |
+| `--sample` |  | `tabular` | the built-in sample to run on when --data is not given (default tabular) (one of: graph, hsi, hsi_sr, image_classification, image_reconstruction, image_segmentation, recsys, tabular, timeseries) |
+| `-o`, `--out` |  | `dlnet_start` | folder for the sample data and the run |
+| `-b`, `--budget` |  |  | budget of the run (default: 1m for a sample, 5m for your data) |
+| `--json` |  |  | print the result as JSON on stdout (steps go to stderr) |
 
 ## `dlnet colab`
 

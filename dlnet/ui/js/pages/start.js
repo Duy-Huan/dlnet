@@ -14,16 +14,27 @@ export async function viewStart(main) {
   const runsBox = h("div");
   const clientsBox = h("div", { class: "cols3" });
   const callsBox = h("div");
-  let aiSection, callsSection;
+  const doctorBox = h("div", { class: "list" });
+  let aiSection, callsSection, doctorSection;
   put(main, 
     head(t("overview.title"), t("overview.lead", { ws: S.state.workspace }),
       h("a", { class: "btn", href: "#/files" }, t("overview.add_data")), h("a", { class: "btn primary", href: "#/start/new" }, t("runs.new"))),
-    steps, kpis,
+    steps,
+    doctorSection = h("section", { class: "card", hidden: true }, h("h2", {}, t("doctor.title")), h("p", { class: "hint" }, t("doctor.lead")), doctorBox,
+      h("p", { class: "hint" }, t("doctor.sample")),
+      h("button", { class: "btn", type: "button", onclick: () => loadDoctor(false) }, t("doctor.update_btn"))),
+    kpis,
     h("div", { class: "cols2 u-margin-top-20px" },
       h("div", { class: "card" }, h("h2", {}, t("overview.active_jobs")), jobsBox),
       h("div", { class: "card" }, h("h2", {}, t("overview.best")), runsBox)),
     aiSection = h("section", {}, h("div", { class: "head u-margin-bottom-12px" }, h("h2", { class: "u-margin-0" }, t("overview.ai")), h("a", { href: "#/connect" }, t("overview.manage"))), clientsBox),
     callsSection = h("section", {}, h("h2", {}, t("overview.calls")), callsBox));
+  const tone = { ok: "ready", warn: "stale", fail: "failed" };
+  async function loadDoctor(offline) {
+    const r = await api("GET", "/api/doctor" + (offline ? "?offline=1" : ""));
+    put(doctorBox, ...r.checks.map((c) => h("div", { class: "row" }, statusEl(tone[c.status], c.status), h("span", { class: "u-font-weight-500" }, c.name),
+      h("span", { class: "sub" }, c.detail), c.fix ? h("span", { class: "hint" }, t("doctor.fix", { fix: c.fix })) : null)));
+  }
   async function load() {
     const o = await api("GET", "/api/overview");
     const c = o.counts;
@@ -31,6 +42,8 @@ export async function viewStart(main) {
       h("div", { class: "s" }, s || " "), pill ? h("div", { class: "pill" }, pill) : null);
     const fresh = !c.runs && !c.data && !c.models && !c.running && !c.failed;
     steps.hidden = !fresh;
+    if (fresh && doctorSection.hidden) loadDoctor(true).catch(() => {});  // offline first: the update check is a button
+    doctorSection.hidden = !fresh;
     kpis.hidden = fresh;
     aiSection.hidden = fresh;  // AI / MCP counters live on Connect until there is something to show
     callsSection.hidden = fresh;

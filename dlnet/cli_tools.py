@@ -4,7 +4,6 @@ and the early validation of `design` / `plan` inputs. Registered by dlnet/cli.py
 from __future__ import annotations
 
 import json
-import shutil
 import sys
 from pathlib import Path
 
@@ -46,14 +45,20 @@ def check_design_inputs(args) -> None:
     names = sorted(plugins._registry())
     plugin = getattr(args, "plugin", "auto")
     if plugin != "auto" and plugins.ALIASES.get(plugin, plugin) not in names:
-        raise CliError(f"--plugin {plugin!r}: use auto or one of: {' | '.join(names)}")
+        raise CliError(
+            f"--plugin {plugin!r}: use auto or one of: {' | '.join(names)}",
+            error_id="E-PLUGIN-UNKNOWN",
+        )
     path = Path(args.data)
     if not path.exists():
-        raise CliError(f"--data {args.data!r}: file not found. Supported: {FILE_TYPES}")
+        raise CliError(
+            f"--data {args.data!r}: file not found. Supported: {FILE_TYPES}",
+            error_id="E-DATA-MISSING",
+        )
     if path.is_file() and path.suffix.lower() not in SUPPORTED_SUFFIXES:
         raise CliError(f"--data {args.data!r}: unsupported file type {path.suffix or '(none)'!r}. "
                        f"Supported: {', '.join(SUPPORTED_SUFFIXES)} ({FILE_TYPES}); plugins: "
-                       f"{' | '.join(names)}")  # fmt: skip
+                       f"{' | '.join(names)}", error_id="E-DATA-TYPE")  # fmt: skip
     tabular = path.suffix.lower() in (".csv", ".tsv") and plugin in ("auto", "tabular")
     if not (tabular and path.is_file()):
         return
@@ -61,10 +66,11 @@ def check_design_inputs(args) -> None:
     target = getattr(args, "target", None)
     if not target:
         raise CliError(f"tabular data (CSV) needs --target <column>; columns: {', '.join(cols)}; "
-                       "the last is usually the label")  # fmt: skip
+                       "the last is usually the label", error_id="E-TARGET-MISSING")  # fmt: skip
     if target not in cols:
         raise CliError(f"--target {target!r} is not a column of {args.data}; columns: "
-                       f"{', '.join(cols)}; the last is usually the label")  # fmt: skip
+                       f"{', '.join(cols)}; the last is usually the label",
+                       error_id="E-TARGET-UNKNOWN")  # fmt: skip
 
 
 def _csv_columns(path: Path) -> list[str]:
@@ -74,7 +80,7 @@ def _csv_columns(path: Path) -> list[str]:
         return [str(c) for c in pd.read_csv(path, nrows=0).columns]
     except (ValueError, OSError) as e:  # EmptyDataError, ParserError are ValueErrors
         raise CliError(f"cannot read {path} as CSV: {e}. Check that it has a header row.",
-                       EXIT_DATA) from None  # fmt: skip
+                       EXIT_DATA, error_id="E-CSV-UNREADABLE") from None  # fmt: skip
 
 
 # ---------------------------------------------------------------- quickstart / synthetic data
@@ -151,95 +157,19 @@ def info(args) -> int:
     return EXIT_OK
 
 
-def _check(name, status, detail, fix=""):
-    return {"name": name, "status": status, "detail": detail, "fix": fix}
-
-
-def _smoke() -> dict:
-    import contextlib
-    import io
-    import tempfile
-
-    from . import cli
-
-    try:
-        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()), \
-                contextlib.redirect_stderr(io.StringIO()):  # fmt: skip
-            csv = make_synthetic_csv(Path(tmp) / "s.csv", rows=160)
-            rc = cli.main(["design", "--data", str(csv), "--target", "y", "--budget", "5s",
-                           "--topk", "1", "--per-family", "1", "--zoo", "2", "--evolve", "0",
-                           "--out", str(Path(tmp) / "out")])  # fmt: skip
-            ok = rc == 0 and (Path(tmp) / "out" / "leaderboard.json").exists()
-        return _check("smoke design", "ok" if ok else "fail", "a 5 second design run "
-                      + ("finished" if ok else f"failed (exit {rc})"),
-                      "" if ok else "run `dlnet quickstart` and read the error above")  # fmt: skip
-    except SystemExit as e:
-        return _check("smoke design", "fail", f"a 5 second design run stopped: {e}",
-                      "run `dlnet quickstart` and read the error")  # fmt: skip
-    except Exception as e:  # noqa: BLE001 - a check reports, it never crashes doctor
-        return _check("smoke design", "fail", f"{type(e).__name__}: {e}",
-                      "reinstall: pip install -U dlnet")  # fmt: skip
-
-
-def run_checks(smoke: bool = True) -> list[dict]:
-    from . import envsetup
-
-    checks = []
-    py = sys.version_info
-    checks.append(_check("python", "ok" if py >= (3, 10) else "fail", sys.version.split()[0],
-                         "" if py >= (3, 10) else "DLNet needs Python 3.10 or newer"))  # fmt: skip
-    tv = _torch_version()
-    checks.append(_check("torch", "ok" if tv else "fail", tv or "not installed",
-                         "" if tv else "pip install torch (or `dlnet env setup` for the GPU build)"))  # fmt: skip
-    sc = envsetup.scan()
-    has_gpu = sc["kind"] in ("cuda", "rocm")
-    cuda_ok = False
-    if tv:
-        try:
-            import torch
-
-            cuda_ok = bool(torch.cuda.is_available())
-        except Exception:  # noqa: BLE001
-            cuda_ok = False
-    if has_gpu and not cuda_ok:
-        checks.append(_check("device", "warn", f"a {sc['kind']} GPU is present but torch cannot use it",
-                             "run `dlnet env setup` to install the matching torch build"))  # fmt: skip
-    else:
-        checks.append(_check("device", "ok", sc["kind"] + (" (GPU usable)" if cuda_ok else "")))
-    ws = Path(workspace_default()).expanduser()
-    try:
-        ws.mkdir(parents=True, exist_ok=True)
-        probe = ws / ".dlnet_doctor"
-        probe.write_text("x")
-        probe.unlink()
-        checks.append(_check("output folder", "ok", f"{ws.resolve()} is writable"))
-    except OSError as e:
-        checks.append(_check("output folder", "fail", f"{ws}: {e}",
-                             "pick a writable folder: set DLNET_WORKSPACE or use --out"))  # fmt: skip
-    from . import colab
-
-    cb = colab.binary()
-    checks.append(_check("colab", "ok" if cb else "warn", cb or "not installed (optional)",
-                         "" if cb else "pip install google-colab-cli (only for remote training)"))  # fmt: skip
-    for tool in ("claude", "codex"):
-        p = shutil.which(tool)
-        checks.append(_check(tool, "ok" if p else "warn", p or "not on PATH (optional AI advisor)",
-                             "" if p else f"install the {tool} CLI to use `--advisor {tool}`"))  # fmt: skip
-    if smoke:
-        checks.append(_smoke())
-    return checks
-
-
 def doctor(args) -> int:
-    checks = run_checks(smoke=not args.no_smoke)
-    ok = all(c["status"] != "fail" for c in checks)
+    from . import doctor as doc
+
+    rep = doc.report(doc.run_checks(smoke=not args.no_smoke, offline=args.offline))
     if args.json:
-        print(json.dumps({"ok": ok, "version": __version__, "checks": checks}, indent=2))
+        print(json.dumps(rep, indent=2))
     else:
-        for c in checks:
+        for c in rep["checks"]:
             print(f"[{c['status']:<4}] {c['name']:<14} {c['detail']}" + (f"\n         fix: {c['fix']}" if c["fix"] and c["status"] != "ok" else ""))  # fmt: skip
-        print(f"doctor: {'all good' if ok else 'something needs fixing'} (dlnet {__version__})")
-    return EXIT_OK if ok else EXIT_FAIL
+        print(
+            f"doctor: {'all good' if rep['ok'] else 'something needs fixing'} (dlnet {__version__})"
+        )
+    return EXIT_OK if rep["ok"] else EXIT_FAIL
 
 
 # ---------------------------------------------------------------- completion
@@ -292,10 +222,12 @@ def add_parsers(sub) -> None:
     )
     dc = sub.add_parser(
         "doctor",
-        help="check the installation: python, torch, device, folders, a 5 second smoke design",
+        help="check the installation: python, torch, device, folders, disk, ports, CA store, updates, a 5 second smoke design",
     )
     dc.add_argument("--json", action="store_true", help="print the checks as JSON")
     dc.add_argument("--no-smoke", action="store_true", help="skip the 5 second smoke design")
+    dc.add_argument("--offline", action="store_true",
+                    help="skip the check that contacts the release server (nothing else leaves this machine)")  # fmt: skip
     i = sub.add_parser("info", help="version, python, torch, device, workspace and install kind")
     i.add_argument("--json", action="store_true", help="print as JSON")
     c = sub.add_parser("completion", help="print a shell completion script (bash, zsh or fish)")

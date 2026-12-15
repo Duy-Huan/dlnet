@@ -26,6 +26,7 @@ from .design_run import (  # noqa: F401 - the pipeline moved to design_run; name
     prepare_data,
     torch_name,
 )
+from .errors import next_step
 
 
 def run_script(path: str, argv: list[str]) -> int:
@@ -148,7 +149,7 @@ def _paper(args) -> int:
     if args.action == "import":
         return _paper_import(args)
     if not args.cards:
-        raise CliError("give at least one card file (.yaml/.json)")
+        raise CliError("give at least one card file (.yaml/.json)", error_id="E-PAPER-NO-CARD")
     bad, reports = 0, []
     for path in args.cards:
         try:
@@ -377,12 +378,13 @@ def build_parser() -> argparse.ArgumentParser:
     from . import mcp_cli
 
     mcp_cli.add_parser(sub)
-    from . import colab_cli, env_cli, selfmanage_cli, sweep_cli, trials_cli
+    from . import colab_cli, env_cli, selfmanage_cli, start, sweep_cli, trials_cli
 
     trials_cli.add_parser(sub)
     sweep_cli.add_parser(sub)
     env_cli.add_parser(sub)
     selfmanage_cli.add_parser(sub)
+    start.add_parser(sub)
     colab_cli.add_parser(sub)
     from . import plugins_cli, ui_server
 
@@ -469,6 +471,8 @@ def main(argv=None) -> int:
         return _main(argv)
     except CliError as e:  # the message AND the exit code (dlnet/cli_util.py): printed once
         print(f"dlnet: error: {e.message}", file=sys.stderr)
+        if e.error_id:
+            print(f"  {next_step(e)}", file=sys.stderr)
         raise
 
 
@@ -529,7 +533,10 @@ def _need_leaderboard(out: str) -> None:
     from pathlib import Path
 
     if not (Path(out) / "leaderboard.json").is_file():
-        raise CliError(f"{out}: no leaderboard.json here; run `dlnet design ... --out {out}` first")
+        raise CliError(
+            f"{out}: no leaderboard.json here; run `dlnet design ... --out {out}` first",
+            error_id="E-NO-LEADERBOARD",
+        )
 
 
 def _latex(args) -> int:
@@ -569,6 +576,10 @@ def _dispatch_rest(args) -> int:
         return sweep_cli.run(args)
     if args.cmd == "env":
         return env_cli.run(args)
+    if args.cmd == "start":
+        from . import start
+
+        return start.run(args)
     if args.cmd in ("update", "uninstall"):
         from . import selfmanage_cli
 
