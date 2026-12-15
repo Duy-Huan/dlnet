@@ -52,6 +52,10 @@ dlnet run-script results/top1_cnn/predict.py --data new.csv --out pred.csv
 
 The package's `model.py` is pure PyTorch and works in any environment that has `torch`.
 
+### MCP over npm (`npx -y dlnet-mcp`)
+
+To use DLNet as a stdio MCP server for Claude Code, Codex, Cursor or VS Code without configuring an HTTP server yourself: `claude mcp add dlnet -- npx -y dlnet-mcp`. The launcher (Node 18+) uses `dlnet` from PATH and otherwise Podman / Docker with the image `ghcr.io/duy-huan/dlnet:<version>`. Details and the JSON configuration of each client: [mcp-server.md](mcp-server.md). The npm package is built and tested in `release.yml` (job `npm`) and attached to the GitHub Release; it is published to npm only when the repository has the secret `NPM_TOKEN`.
+
 ## Run in a container (Podman / Docker)
 
 Since v1.8.2, the repo has a `Containerfile`: a Linux image with Python 3.12, PyTorch 2.15 (CPU) and DLNet, about 1.4 GB. The image runs on any machine with **Podman**: directly on Linux, and on Windows and macOS through the `podman machine` virtual machine. Docker works too. Data and results live in a folder on your machine, mounted into the container at `/workspace`; the container is deleted when it finishes (`--rm`), so nothing is lost.
