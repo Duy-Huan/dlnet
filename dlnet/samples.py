@@ -124,6 +124,30 @@ def _hsi_sr(folder: Path) -> tuple[Path, str]:
     return p, "ten 32x32 hyperspectral cubes with 8 bands to super-resolve"
 
 
+def _audio(folder: Path) -> tuple[Path, str]:
+    rng = np.random.default_rng(0)
+    rec = np.repeat(np.arange(40), 4)  # 40 recordings, 4 windows each: a split keeps them whole
+    cls = (np.arange(40) % 2)[rec]
+    grid = np.arange(64)[None, :]
+    freq = np.where(cls == 0, 0.08, 0.3)[:, None]
+    wave = np.sin(2 * np.pi * freq * grid + rng.uniform(0, 6.28, (160, 1)))
+    wave = (wave + rng.normal(scale=0.4, size=wave.shape)).astype(np.float32)
+    p = folder / "sample_audio.npz"
+    np.savez(p, wave=wave, y=cls, recording=rec)
+    return p, "160 waveform windows of 64 samples from 40 recordings, 2 classes (low or high tone)"
+
+
+def _volume(folder: Path) -> tuple[Path, str]:
+    rng = np.random.default_rng(0)
+    subject = np.repeat(np.arange(40), 2)  # 2 volumes per subject: a split keeps them whole
+    y = (np.arange(40) % 2)[subject]
+    vol = rng.normal(scale=0.5, size=(80, 8, 8, 8)).astype(np.float32)
+    vol[y == 1, :, :, 4:] += 1.0  # class 1 is bright on one side
+    p = folder / "sample_volume.npz"
+    np.savez(p, vol=vol, y=y, subject=subject)
+    return p, "80 volumes of 8x8x8 from 40 subjects, 2 classes (bright on one side)"
+
+
 SAMPLES: dict[str, Callable[[Path], tuple[Path, str]]] = {
     "tabular": _tabular,
     "image_classification": _image,
@@ -134,6 +158,8 @@ SAMPLES: dict[str, Callable[[Path], tuple[Path, str]]] = {
     "recsys": _recsys,
     "hsi": _hsi,
     "hsi_sr": _hsi_sr,
+    "audio": _audio,
+    "volume": _volume,
 }
 
 

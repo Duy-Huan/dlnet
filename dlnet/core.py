@@ -73,6 +73,14 @@ def load_csv(path: str, target: str, warnings: list | None = None):
     X = pd.get_dummies(feats)
     X = X.apply(pd.to_numeric, errors="coerce").astype("float32")
     # Missing features stay NaN here; prepare() imputes with TRAIN medians (no test leakage).
+    # An infinite cell is a missing value too: it would poison scalers and distances downstream.
+    inf = np.isinf(X.to_numpy(dtype=np.float32))
+    for j in np.flatnonzero(inf.any(axis=0)):
+        warn(
+            f"column {X.columns[j]!r} has {int(inf[:, j].sum())} infinite value(s); "
+            "those are treated as missing"
+        )
+    X = X.mask(inf)
     return X.to_numpy(dtype=np.float32), y, list(X.columns)
 
 

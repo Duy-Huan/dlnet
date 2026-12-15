@@ -103,7 +103,7 @@ run DLNet as a remote MCP server (Streamable HTTP) for Claude Code, Codex, Antig
 |---|---|---|---|
 | `--host` |  | `127.0.0.1` | address to listen on (default: this machine only) |
 | `--port` |  | `8765` |  |
-| `--workspace` |  | `dlnet-workspace` | folder for data/, runs/ and jobs/ |
+| `--workspace` |  |  | folder for data/, runs/ and jobs/ (default: $DLNET_WORKSPACE, else ./dlnet-workspace) |
 | `--token` |  |  | bearer token the clients must send (or DLNET_TOKEN, or --token-file) |
 | `--token-file` |  |  | file holding the bearer token |
 | `--generate-token` |  |  | make a random token and print it once |
@@ -134,7 +134,7 @@ MCP server over stdio (`dlnet mcp --stdio`: no port, no token) and registration 
 | `--json` |  |  | list: machine-readable output |
 | `--host` |  | `127.0.0.1` | address to listen on (default: this machine only) |
 | `--port` |  | `8765` |  |
-| `--workspace` |  |  | folder for data/, runs/ and jobs/ |
+| `--workspace` |  |  | folder for data/, runs/ and jobs/ (default: $DLNET_WORKSPACE, else ./dlnet-workspace) |
 | `--token` |  |  | bearer token the clients must send (or DLNET_TOKEN, or --token-file) |
 | `--token-file` |  |  | file holding the bearer token |
 | `--generate-token` |  |  | make a random token and print it once |
@@ -255,7 +255,7 @@ guided first run: checks, data (yours or a built-in sample), a design, the Top-K
 |---|---|---|---|
 | `-d`, `--data` |  |  | your data file (omit it to run on a built-in sample) |
 | `-t`, `--target` |  |  | label column of a CSV given with --data |
-| `--sample` |  | `tabular` | the built-in sample to run on when --data is not given (default tabular) (one of: graph, hsi, hsi_sr, image_classification, image_reconstruction, image_segmentation, recsys, tabular, timeseries) |
+| `--sample` |  | `tabular` | the built-in sample to run on when --data is not given (default tabular) (one of: audio, graph, hsi, hsi_sr, image_classification, image_reconstruction, image_segmentation, recsys, tabular, timeseries, volume) |
 | `-o`, `--out` |  | `dlnet_start` | folder for the sample data and the run |
 | `-b`, `--budget` |  |  | budget of the run (default: 1m for a sample, 5m for your data) |
 | `--json` |  |  | print the result as JSON on stdout (steps go to stderr) |

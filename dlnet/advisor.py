@@ -31,6 +31,9 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from . import cli_util
+from .cli_util import CliError
+
 PRESETS = {
     "claude": "claude -p --output-format text",
     "codex": "codex exec --skip-git-repo-check -",
@@ -55,7 +58,10 @@ def command(name: str | None, cmd: str | None) -> str | None:
         return cmd
     if name:
         if name not in PRESETS:
-            raise SystemExit(f"unknown --advisor {name!r}; use {sorted(PRESETS)} or --advisor-cmd")
+            raise CliError(
+                f"unknown --advisor {name!r}; use {sorted(PRESETS)} or --advisor-cmd",
+                error_id="E-ADVISOR-UNKNOWN",
+            )
         return PRESETS[name]
     return None
 
@@ -107,7 +113,7 @@ def run(cmd: str, prompt: str, timeout: float = 120.0) -> str:
         uses_arg = "{prompt_file}" in cmd or "{prompt}" in cmd
         p = subprocess.run(
             args, input=None if uses_arg else prompt, capture_output=True, text=True,
-            timeout=timeout, check=False,
+            timeout=timeout, check=False, env=cli_util.child_env(),
         )  # fmt: skip
     if p.returncode:
         raise RuntimeError(f"advisor exited with {p.returncode}: {p.stderr[-300:]}")

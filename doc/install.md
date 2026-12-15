@@ -97,6 +97,8 @@ Two steps, in this order: **your user data first, the package second.** Package 
 dlnet uninstall               # plan only: lists exactly what would happen (same as --dry-run)
 dlnet uninstall --yes         # does it, then runs the package-removal command (not for a container)
 ```
+The package command runs with `sudo`, except when you are root (a container, a minimal server): then it runs directly. Where a normal user has no `sudo`, DLNet prints the command to run as root and exits non-zero.
+
 
 What `dlnet uninstall --yes` does, without root:
 

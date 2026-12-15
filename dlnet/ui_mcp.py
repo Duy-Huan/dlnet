@@ -79,7 +79,7 @@ class McpProcess:
         with urllib.request.urlopen(req, timeout=30) as r:
             res = json.loads(r.read())["result"]
         if res.get("isError"):
-            raise service.ServiceError(res["content"][0]["text"])
+            raise service.ServiceError(res["content"][0]["text"], error_id="E-ARGS-INVALID")
         return res["structuredContent"]
 
     @staticmethod
@@ -95,7 +95,10 @@ class McpProcess:
                 break
             time.sleep(0.25)
         else:
-            raise service.ServiceError(f"port {port} is used by another program: pick another port")
+            raise service.ServiceError(
+                f"port {port} is used by another program: pick another port",
+                error_id="E-SERVER-STATE",
+            )
         token = cfg.get("token") or mcp_settings()["token"]
         lan = bool(cfg.get("lan"))
         self.cfg = {"port": port, "lan": lan, "token": token, "allow_fetch": bool(cfg.get("allow_fetch")),
@@ -128,7 +131,10 @@ class McpProcess:
             except OSError:
                 time.sleep(0.25)
         if not self.running():
-            raise service.ServiceError("the MCP server stopped at start: " + " ".join(self.tail(3)))
+            raise service.ServiceError(
+                "the MCP server stopped at start: " + " ".join(self.tail(3)),
+                error_id="E-SERVER-STATE",
+            )
         return self.status()
 
     def stop(self) -> None:

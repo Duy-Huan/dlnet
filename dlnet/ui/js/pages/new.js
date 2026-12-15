@@ -106,10 +106,12 @@ export async function viewNew(main, _rest, params) {
     { b: "1h", label: t("new.preset.thorough"), hint: t("new.preset.thorough_hint") },
     { b: "400ep", label: t("new.preset.repro"), hint: t("new.preset.repro_hint") },
   ];
+  budgets.append(custom);  // attached once; drawBudgets only replaces the preset buttons before it
   function drawBudgets() {
     const on = PRESETS.find((p) => p.b === st.budget);
-    put(budgets, ...PRESETS.map((p) => h("button", { type: "button", class: "choice" + (p.b === st.budget ? " on" : ""), "aria-pressed": p.b === st.budget ? "true" : "false",
-      onclick: () => { st.budget = p.b; custom.value = ""; drawBudgets(); update(); } }, p.label, h("span", { class: "mono tiny" }, p.b))), custom);
+    for (const b of [...budgets.querySelectorAll("button")]) b.remove();  // never touch `custom`: moving it drops the focus
+    budgets.prepend(...PRESETS.map((p) => h("button", { type: "button", class: "choice" + (p.b === st.budget ? " on" : ""), "aria-pressed": p.b === st.budget ? "true" : "false",
+      onclick: () => { st.budget = p.b; custom.value = ""; drawBudgets(); update(); } }, p.label, h("span", { class: "mono tiny" }, p.b))));
     presetHint.textContent = on ? on.hint : t("new.preset.custom_hint");
   }
   function drawTarget(sample) {
@@ -226,8 +228,8 @@ export async function viewNew(main, _rest, params) {
       }
       const job = await tool("dlnet_design", { ...toolArgs(), name: v.out.split("/").pop() });
       toast(t("new.started"));
-      const name = (job.out || "").split("/").pop();
-      location.hash = name ? "#/designs/run/" + encodeURIComponent(name) : "#/designs";
+      // the run folder does not exist while the job starts: show the job, which links to the run when it is there
+      location.hash = job.job_id ? "#/lab/jobs?id=" + encodeURIComponent(job.job_id) : "#/designs";
     } catch (e) {
       // stays on the page until the next try: a toast is gone in 3 seconds
       put(startError, h("strong", {}, t("new.start_failed")), " ", e.message);

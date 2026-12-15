@@ -137,7 +137,7 @@ def run(args) -> int:
             return 0
         if act == "train":
             if not args.package or not args.data:
-                raise ServiceError("train needs --package and --data")
+                raise ServiceError("train needs --package and --data", error_id="E-ARGS-INVALID")
             t = tr.start(args.package, args.data, _hparams(args), args.backend, promote=not args.no_promote,
                          options={"gpu": args.gpu})  # fmt: skip
             if not args.json:
@@ -148,7 +148,7 @@ def run(args) -> int:
             _out(args, data, report.compare_markdown(data))
             return 0
         if not ids or len(ids) != 1:
-            raise ServiceError(f"{act} needs exactly one trial id")
+            raise ServiceError(f"{act} needs exactly one trial id", error_id="E-ARGS-INVALID")
         tid = ids[0]
         if act == "show":
             t = tr.get(tid)

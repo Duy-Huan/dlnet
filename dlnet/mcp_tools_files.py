@@ -72,7 +72,7 @@ class FileTools:
 
     def tool_write_file(self, a, progress, cancelled):
         if (a.get("text") is None) == (a.get("base64") is None):
-            raise ServiceError("give exactly one of `text` and `base64`")
+            raise ServiceError("give exactly one of `text` and `base64`", error_id="E-ARGS-INVALID")
         try:
             data = (
                 a["text"].encode()
@@ -80,10 +80,10 @@ class FileTools:
                 else base64.b64decode(a["base64"], validate=True)
             )
         except (ValueError, AttributeError) as e:
-            raise ServiceError(f"invalid content: {e}") from e
+            raise ServiceError(f"invalid content: {e}", error_id="E-ARGS-INVALID") from e
         if len(data) > service.WRITE_LIMIT:
             raise ServiceError(f"{len(data):,} bytes is over the {service.WRITE_LIMIT:,} byte limit of this tool; "
-                               "send it in pieces (`offset`, `append`) or upload it over HTTP (PUT /files/data/<name>)")  # fmt: skip
+                               "send it in pieces (`offset`, `append`) or upload it over HTTP (PUT /files/data/<name>)", error_id="E-LIMIT")  # fmt: skip
         if a.get("offset") is not None or a.get("append"):
             return self.ws.write_chunk(a["path"], data, None if a.get("offset") is None else int(a["offset"]),
                                        bool(a.get("append")), bool(a.get("overwrite")))  # fmt: skip
@@ -92,23 +92,30 @@ class FileTools:
     def tool_fetch(self, a, progress, cancelled):
         if not self.allow_fetch:
             raise ServiceError("downloads are disabled on this server (start it with --allow-fetch), "
-                               "or upload the file: PUT /files/data/<name>")  # fmt: skip
+                               "or upload the file: PUT /files/data/<name>", error_id="E-FETCH-REFUSED")  # fmt: skip
         u = urllib.parse.urlsplit(a["url"])
         if u.scheme != "https" or not u.hostname:
-            raise ServiceError("only https URLs are downloaded")
+            raise ServiceError("only https URLs are downloaded", error_id="E-FETCH-REFUSED")
         try:
             addrs = {i[4][0] for i in socket.getaddrinfo(u.hostname, u.port or 443)}
         except OSError as e:
-            raise ServiceError(f"cannot resolve {u.hostname}: {e}") from e
+            raise ServiceError(
+                f"cannot resolve {u.hostname}: {e}", error_id="E-FETCH-REFUSED"
+            ) from e
         for ip in addrs:
             if not ipaddress.ip_address(ip.split("%")[0]).is_global:
-                raise ServiceError(f"{u.hostname} resolves to a non-public address ({ip}); refused")
+                raise ServiceError(
+                    f"{u.hostname} resolves to a non-public address ({ip}); refused",
+                    error_id="E-FETCH-REFUSED",
+                )
         name = a.get("name") or Path(urllib.parse.unquote(u.path)).name or "download"
         if not service.NAME.match(name):
-            raise ServiceError("name: letters, digits, '.', '_' and '-' only")
+            raise ServiceError(
+                "name: letters, digits, '.', '_' and '-' only", error_id="E-PATH-REFUSED"
+            )
         dest = self.ws.path(f"data/{name}")
         if dest.exists() and not a.get("overwrite"):
-            raise ServiceError(f"data/{name} exists; pass overwrite=true")
+            raise ServiceError(f"data/{name} exists; pass overwrite=true", error_id="E-EXISTS")
         cap, got = 4 * 1024**3, 0
         tmp = dest.with_name(dest.name + ".part")
         req = urllib.request.Request(a["url"], headers={"User-Agent": "dlnet-service"})
@@ -117,14 +124,16 @@ class FileTools:
                 while chunk := r.read(1 << 20):
                     got += len(chunk)
                     if got > cap:
-                        raise ServiceError("download larger than 4 GB: refused")
+                        raise ServiceError(
+                            "download larger than 4 GB: refused", error_id="E-FETCH-REFUSED"
+                        )
                     f.write(chunk)
                     progress(got, None, f"{got / 1e6:.0f} MB")
                     if cancelled():
-                        raise ServiceError("cancelled")
+                        raise ServiceError("cancelled", error_id="E-FETCH-REFUSED")
             tmp.replace(dest)
         except OSError as e:
-            raise ServiceError(f"download failed: {e}") from e
+            raise ServiceError(f"download failed: {e}", error_id="E-FETCH-REFUSED") from e
         finally:
             tmp.unlink(missing_ok=True)
         return {"path": self.ws.rel(dest), "bytes": got}
@@ -133,12 +142,13 @@ class FileTools:
         pkg = self._package(a["package"])
         if not (pkg / "model.pt").exists():
             raise ServiceError(
-                f"{self.ws.rel(pkg)} has no trained weights (model.pt): run dlnet_train first"
+                f"{self.ws.rel(pkg)} has no trained weights (model.pt): run dlnet_train first",
+                error_id="E-PACKAGE-INVALID",
             )
         fmt = a.get("format") or "onnx"
         ext = {"onnx": ".onnx", "torchscript": ".ts", "pt2": ".pt2"}.get(fmt)
         if ext is None:
-            raise ServiceError("format: onnx, torchscript or pt2")
+            raise ServiceError("format: onnx, torchscript or pt2", error_id="E-ARGS-INVALID")
         data = self.ws.path(a["data"], must_exist=True)
         dest = pkg / f"model{ext}"
         argv = [*service.package_python(), str(pkg / "predict.py"), "--data", str(data), "--out",
@@ -153,7 +163,10 @@ class FileTools:
         run = self._run_folder(a["run"])
         rel = self.ws.rel(run)
         if run.parent != self.ws.root / "runs" or not run.is_dir():
-            raise ServiceError(f"{a['run']!r} is not a run folder of runs/ (see dlnet_files runs)")
+            raise ServiceError(
+                f"{a['run']!r} is not a run folder of runs/ (see dlnet_files runs)",
+                error_id="E-PATH-REFUSED",
+            )
         for j in self.jobs.on_disk(100_000):  # also the jobs of other servers on this workspace
             if (
                 j["status"] not in service.FINAL
@@ -162,7 +175,8 @@ class FileTools:
             ):
                 where = "" if j["local"] else " in another server (stop it there)"
                 raise ServiceError(
-                    f"job {j['job_id']} ({j['status']}) still works in {rel}{where}: cancel it first (dlnet_cancel)"
+                    f"job {j['job_id']} ({j['status']}) still works in {rel}{where}: cancel it first (dlnet_cancel)",
+                    error_id="E-JOB-BUSY",
                 )
         files = [f for f in run.rglob("*") if f.is_file()]
         size = sum(f.stat().st_size for f in files)
@@ -186,7 +200,9 @@ class FileTools:
         try:
             start = max(int(cursor or 0), 0)
         except (TypeError, ValueError) as e:
-            raise ServiceError(f"cursor {cursor!r} is not one this server gave") from e
+            raise ServiceError(
+                f"cursor {cursor!r} is not one this server gave", error_id="E-PATH-REFUSED"
+            ) from e
         res = {"resources": items[start : start + page]}
         if start + page < len(items):
             res["nextCursor"] = str(start + page)
@@ -195,11 +211,15 @@ class FileTools:
     def resource_read(self, uri: str) -> dict:
         if not isinstance(uri, str) or not uri.startswith("dlnet://runs/"):
             raise ServiceError(
-                f"unknown resource {uri!r}: dlnet://runs/<run>/... (see resources/list)"
+                f"unknown resource {uri!r}: dlnet://runs/<run>/... (see resources/list)",
+                error_id="E-NOT-FOUND",
             )
         full = self.ws.path(urllib.parse.unquote(uri.removeprefix("dlnet://")))
         if self.ws.root / "runs" not in full.parents:
-            raise ServiceError(f"unknown resource {uri!r}: only files of runs/ are resources")
+            raise ServiceError(
+                f"unknown resource {uri!r}: only files of runs/ are resources",
+                error_id="E-NOT-FOUND",
+            )
         if full.name not in RESOURCE_FILES or not full.is_file():
             raise KeyError(uri)
         text = full.read_bytes()[: service.TEXT_LIMIT * 4].decode("utf-8", errors="replace")

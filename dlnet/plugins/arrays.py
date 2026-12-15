@@ -12,6 +12,7 @@ from typing import ClassVar
 import numpy as np
 
 from .. import array_data, core, profile, reference, threads, zoo
+from ..cli_util import CliError
 from ..zoo import families as recipes
 from . import DomainPlugin
 
@@ -567,7 +568,10 @@ class ImageSegmentationPlugin(ArrayPlugin):
         x_key, y_key = getattr(args, "x_key", None), getattr(args, "y_key", None)
         X, y = array_data.load(args.data, x_key, y_key)
         if y.ndim != 3:
-            raise SystemExit(f"segmentation needs masks y of shape (N, H, W), got {y.shape}")
+            raise CliError(
+                f"segmentation needs masks y of shape (N, H, W), got {y.shape}",
+                error_id="E-DATA-SHAPE",
+            )
         d = array_data.build_segmentation(X, y, seed=args.seed)
         d["keys"] = {"x_key": x_key or "X", "y_key": y_key or "y"}
         return d

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from .. import leakage, problem_spec
+from ..cli_util import CliError
 
 
 def _described(profile):
@@ -169,7 +170,9 @@ def get_plugin(name: str) -> DomainPlugin:
     reg = _registry()
     name = ALIASES.get(name, name)
     if name not in reg:
-        raise SystemExit(f"unknown plugin {name!r}; available: {sorted(reg)}")
+        raise CliError(
+            f"unknown plugin {name!r}; available: {sorted(reg)}", error_id="E-PLUGIN-UNKNOWN"
+        )
     return reg[name]
 
 
@@ -178,7 +181,7 @@ def route(path: str) -> DomainPlugin:
     from pathlib import Path
 
     if not Path(path).exists():
-        raise SystemExit(f"--data {path!r}: file not found")
+        raise CliError(f"--data {path!r}: file not found", error_id="E-DATA-MISSING")
     scored = sorted(((p.detect(path), p.name) for p in _registry().values()), reverse=True)
     if scored[0][0] < 0.1:
         hint = ""
@@ -189,7 +192,8 @@ def route(path: str) -> DomainPlugin:
                 hint = (f" Arrays in the file: {', '.join(f'{k} {z[k].shape}' for k in z.files)}. Name them "
                         "X and y (or pass --x-key/--y-key with --plugin image_classification / timeseries / "
                         "image_segmentation), and check that X and y have one row per sample.")  # fmt: skip
-        raise SystemExit(
-            f"cannot tell the data type of {path!r}; pass --plugin {sorted(_registry())}.{hint}"
+        raise CliError(
+            f"cannot tell the data type of {path!r}; pass --plugin {sorted(_registry())}.{hint}",
+            error_id="E-PLUGIN-UNDETECTED",
         )
     return get_plugin(scored[0][1])

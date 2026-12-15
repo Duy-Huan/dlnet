@@ -20,7 +20,7 @@ The server prints the MCP address (`http://<host>:8765/mcp`) and a sample connec
 | Option | Default | Meaning |
 |---|---|---|
 | `--host`, `--port` | `127.0.0.1`, `8765` | listening address. A non-loopback address **requires** a token, otherwise the server refuses to start |
-| `--workspace` | `dlnet-workspace` | working directory: `data/` (data, paper cards), `runs/` (results), `jobs/` (state and logs) |
+| `--workspace` | `$DLNET_WORKSPACE`, else `dlnet-workspace` | working directory: `data/` (data, paper cards), `runs/` (results), `jobs/` (state and logs) |
 | `--token`, `--token-file`, `DLNET_TOKEN`, `--generate-token` | none | the bearer token clients must send |
 | `--max-jobs` | 1 | number of jobs running at once (others are queued). Raise it when the machine has several GPUs / CPUs |
 | `--max-budget` | `12h` | the largest time budget a single `design` may request |
