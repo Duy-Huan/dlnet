@@ -20,7 +20,7 @@ from pathlib import Path
 import lib
 
 SHELL = "/usr/lib64/chromium-browser/headless_shell"
-NON_ENGLISH = re.compile("[À-ɏḀ-ỿ]")
+NON_ENGLISH = re.compile("[\u00c0-\u024f\u1e00-\u1eff]")
 SECTIONS = [  # (nav label, hash, what the page must show)
     ("Start", "#/start"),
     ("Designs", "#/designs"),
