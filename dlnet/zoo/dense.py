@@ -382,6 +382,8 @@ class LinknetDecoder(nn.Module):
 
 
 class LayerNorm2d(nn.LayerNorm):
+    """LayerNorm over the channels of an NCHW map (timm.layers.LayerNorm2d)."""
+
     def forward(self, x):
         x = x.permute(0, 2, 3, 1)
         x = F.layer_norm(x, self.normalized_shape, self.weight, self.bias, self.eps)

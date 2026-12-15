@@ -44,6 +44,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from .core import op
+from .ops_next import Mlp
 
 FFT_KINDS = ("ser", "map", "vol", "seq")
 
@@ -82,18 +83,6 @@ class GlobalFilter(nn.Module):
         x = x * torch.view_as_complex(self.complex_weight)
         x = torch.fft.irfftn(x, s=self.sizes, dim=axes, norm="ortho")
         return x.to(dtype)
-
-
-class Mlp(nn.Module):
-    """timm-style Mlp of GFNet / AFNO: fc1, GELU, dropout, fc2, dropout."""
-
-    def __init__(self, d, hidden, drop=0.0):
-        super().__init__()
-        self.fc1, self.act, self.fc2 = nn.Linear(d, hidden), nn.GELU(), nn.Linear(hidden, d)
-        self.drop = nn.Dropout(drop)
-
-    def forward(self, x):
-        return self.drop(self.fc2(self.drop(self.act(self.fc1(x)))))
 
 
 class GFNetBlock(nn.Module):
