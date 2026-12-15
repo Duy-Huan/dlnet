@@ -1,0 +1,84 @@
+name: npm
+
+# Builds, tests and publishes the `dlnet-mcp` npm package (packaging/npm) for an existing release tag.
+# Called by release.yml after the release and the container image exist, and runnable by hand
+# (Actions -> npm -> Run workflow) to publish or re-publish a version whose release already exists.
+# Publishing needs the NPM_TOKEN secret; without it the job still succeeds and says so.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      ref:
+        type: string
+        default: ""
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish (X.Y.Z; the tag vX.Y.Z must exist)"
+        type: string
+        required: true
+      ref:
+        description: "Commit or tag to build from (default: the tag vX.Y.Z)"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+  id-token: write # npm provenance
+
+jobs:
+  npm:
+    name: npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      V: ${{ inputs.version }}
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || format('v{0}', inputs.version) }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+      - name: Unit tests
+        working-directory: packaging/npm
+        run: node --test test/*.test.js
+      - name: Pack
+        working-directory: packaging/npm
+        run: |
+          mkdir -p "$RUNNER_TEMP/npm"
+          npm pack --pack-destination "$RUNNER_TEMP/npm"
+          ls -l "$RUNNER_TEMP/npm"
+          test "$(node -p "require('./package.json').version")" = "$V"
+      - name: Smoke test the tarball with a stub dlnet
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          mkdir "$work/bin" "$work/project"
+          printf '#!/bin/sh\necho "$@" > "%s/args"\nread -r line\necho "$line"\n' "$work" > "$work/bin/dlnet"
+          chmod +x "$work/bin/dlnet"
+          cd "$work/project"
+          npm init -y >/dev/null
+          npm install --ignore-scripts "$RUNNER_TEMP/npm/dlnet-mcp-${V}.tgz"
+          out="$(echo '{"jsonrpc":"2.0","id":1,"method":"ping"}' | PATH="$work/bin:$PATH" npx --no-install dlnet-mcp)"
+          test "$out" = '{"jsonrpc":"2.0","id":1,"method":"ping"}'
+          test "$(cat "$work/args")" = "mcp --stdio"
+          test "$(npx --no-install dlnet-mcp --version)" = "$V"
+      - name: Attach the tarball to the GitHub Release
+        run: gh release upload "v${V}" "$RUNNER_TEMP/npm/dlnet-mcp-${V}.tgz" --clobber
+      - name: Publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "${NPM_TOKEN:-}" ]; then
+            echo "skipped: NPM_TOKEN missing"
+            exit 0
+          fi
+          cd packaging/npm
+          npm publish --provenance --access public

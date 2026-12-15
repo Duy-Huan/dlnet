@@ -15,12 +15,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Duy-Huan/DLNet.git",
+    "url": "git+https://github.com/Duy-Huan/dlnet.git",
     "directory": "packaging/npm"
   },
-  "homepage": "https://github.com/Duy-Huan/DLNet#readme",
+  "homepage": "https://github.com/Duy-Huan/dlnet#readme",
   "bugs": {
-    "url": "https://github.com/Duy-Huan/DLNet/issues"
+    "url": "https://github.com/Duy-Huan/dlnet/issues"
   },
   "keywords": ["mcp", "model-context-protocol", "dlnet", "deep-learning", "neural-architecture-search"],
   "scripts": {

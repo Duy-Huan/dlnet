@@ -121,58 +121,13 @@ jobs:
   # published to npm only when the NPM_TOKEN secret exists (otherwise the job still succeeds).
   npm:
     name: npm
-    needs: [plan, release]
+    needs: [plan, release, image]
     if: needs.plan.outputs.released == 'false'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
     permissions:
       contents: write
       id-token: write # npm provenance
-    env:
-      GH_TOKEN: ${{ github.token }}
-      V: ${{ needs.plan.outputs.version }}
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.plan.outputs.sha }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          registry-url: "https://registry.npmjs.org"
-      - name: Unit tests
-        working-directory: packaging/npm
-        run: node --test test/*.test.js
-      - name: Pack
-        working-directory: packaging/npm
-        run: |
-          mkdir -p "$RUNNER_TEMP/npm"
-          npm pack --pack-destination "$RUNNER_TEMP/npm"
-          ls -l "$RUNNER_TEMP/npm"
-          test "$(node -p "require('./package.json').version")" = "$V"
-      - name: Smoke test the tarball with a stub dlnet
-        run: |
-          set -euo pipefail
-          work="$(mktemp -d)"
-          mkdir "$work/bin" "$work/project"
-          printf '#!/bin/sh\necho "$@" > "%s/args"\nread -r line\necho "$line"\n' "$work" > "$work/bin/dlnet"
-          chmod +x "$work/bin/dlnet"
-          cd "$work/project"
-          npm init -y >/dev/null
-          npm install --ignore-scripts "$RUNNER_TEMP/npm/dlnet-mcp-${V}.tgz"
-          out="$(echo '{"jsonrpc":"2.0","id":1,"method":"ping"}' | PATH="$work/bin:$PATH" npx --no-install dlnet-mcp)"
-          test "$out" = '{"jsonrpc":"2.0","id":1,"method":"ping"}'
-          test "$(cat "$work/args")" = "mcp --stdio"
-          test "$(npx --no-install dlnet-mcp --version)" = "$V"
-      - name: Attach the tarball to the GitHub Release
-        run: gh release upload "v${V}" "$RUNNER_TEMP/npm/dlnet-mcp-${V}.tgz" --clobber
-      - name: Publish to npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [ -z "${NPM_TOKEN:-}" ]; then
-            echo "skipped: NPM_TOKEN missing"
-            exit 0
-          fi
-          cd packaging/npm
-          npm publish --provenance --access public
+    uses: ./.github/workflows/npm.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      ref: ${{ needs.plan.outputs.sha }}
+    secrets: inherit
