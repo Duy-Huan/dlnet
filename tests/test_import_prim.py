@@ -14,6 +14,10 @@ import torch.nn.functional as F
 from torch import nn
 
 from dlnet import paper, paper_import, zoo
+from dlnet.paper_import import tables as tables_mod
+from dlnet.paper_import.card import _flow
+from dlnet.paper_import.layers import _module
+from dlnet.paper_import.tracing import _Tracer
 
 
 def roundtrip(model, dims, classes=None, tmp_path=None, tol=1e-6):
@@ -224,7 +228,7 @@ def test_window_patterns(tmp_path):
 
 
 def test_large_constants_go_to_a_sidecar(tmp_path, monkeypatch):
-    monkeypatch.setattr(paper_import, "SIDECAR_MIN", 10)
+    monkeypatch.setattr(tables_mod, "SIDECAR_MIN", 10)
     roundtrip(Windows(), (8, 8, 8), 5, tmp_path, tol=1e-5)
     assert (tmp_path / "card.constants.npz").exists()
     assert "npz" in (tmp_path / "card.yaml").read_text()
@@ -253,7 +257,7 @@ def test_unsupported_is_named():
 def test_yaml_values_read_back(v, text):
     import yaml
 
-    assert paper_import._flow(v) == text
+    assert _flow(v) == text
     assert yaml.safe_load(f"a: {text}")["a"] == v
 
 
@@ -530,9 +534,9 @@ def test_layers_without_card_equivalent_are_named():
     for m, match in ((nn.Conv2d(3, 3, 2, padding="same"), "even kernel"), (nn.Softmax(dim=None), "None"),
                      (nn.Embedding(5, 3, max_norm=1.0), "max_norm")):  # fmt: skip
         with pytest.raises(paper_import.ImportUnsupported, match=match):
-            paper_import._module(m, "x", (2, 3, 8, 8))
+            _module(m, "x", (2, 3, 8, 8))
     with pytest.raises(paper_import.ImportUnsupported, match="no card equivalent"):
-        paper_import._module(nn.EmbeddingBag(10, 4), "e", (2, 3))
+        _module(nn.EmbeddingBag(10, 4), "e", (2, 3))
 
 
 class StaticZoo(nn.Module):
@@ -724,7 +728,7 @@ class ControlFlowZoo(nn.Module):
 def test_control_flow_in_place_and_cached_state(tmp_path):
     model = ControlFlowZoo().eval()
     with pytest.raises(Exception):  # noqa: B017  plain torch.fx cannot trace it
-        paper_import._Tracer().trace(model)
+        _Tracer().trace(model)
     card = roundtrip(model, (4, 6), 3, tmp_path, tol=1e-5)
     # a tensor forward caches on the model is kept (as after a first call), never a trace proxy
     assert isinstance(model.cache, torch.Tensor) and not isinstance(model.cache, torch.fx.Proxy)
@@ -785,7 +789,7 @@ def test_rebuild_check_levels_and_helpers():
     got = paper_import.copy_weights(a, c)
     assert got["unmatched_official"] and not got["unmatched_card"]
 
-    assert paper_import._flow(np.array([1.5, 2.0])) == "[1.5, 2.0]"
+    assert _flow(np.array([1.5, 2.0])) == "[1.5, 2.0]"
     ids = paper_import.example_input("ids", (7, 3), batch=4)
     assert ids.shape == (4, 2) and int(ids[:, 0].max()) < 7
 

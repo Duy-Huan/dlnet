@@ -1,4 +1,4 @@
-"""`dlnet paper import` (dlnet/paper_import.py): every mapping and every refusal the other tests do not
+"""`dlnet paper import` (dlnet/paper_import/): every mapping and every refusal the other tests do not
 reach (v1.9 coverage). Small models, each written with one pattern; rebuilt models must give the
 same output as the original, refused ones must name the reason."""
 
@@ -16,6 +16,10 @@ from torch import nn
 
 from dlnet import paper_import as pi
 from dlnet.paper_import import ImportUnsupported
+from dlnet.paper_import import graph as graph_mod
+from dlnet.paper_import.card import _flow
+from dlnet.paper_import.static import _Resolved
+from dlnet.paper_import.tracing import _ConcreteTracer
 
 
 def unsup(model, dims, match, kind=None):
@@ -145,7 +149,7 @@ def test_concrete_tracing_of_python_on_sizes():
 
 
 def test_concrete_tracer_keys():
-    t = pi._ConcreteTracer(torch.zeros(1))
+    t = _ConcreteTracer(torch.zeros(1))
     node = type("N", (), {})()
     t.values[node] = {"a": 1}
     assert list(t.keys(type("P", (), {"node": node})())) == ["a"]
@@ -170,7 +174,7 @@ def test_constants_from_sizes_used_directly():
 
 
 def test_large_constants_are_refused(monkeypatch):
-    monkeypatch.setattr(pi, "INLINE_MAX", 2)
+    monkeypatch.setattr(graph_mod, "INLINE_MAX", 2)
 
     def f(s, x):
         return x + torch.arange(x.shape[1], dtype=torch.float32)
@@ -405,9 +409,9 @@ def test_draft_metadata_and_errors(tmp_path):
     card = pi.card_of(m.eval(), "nd", [4], 3)
     card["official"] = {"repo": "https://x"}
     assert "official:" in pi.to_yaml(card)
-    assert pi._flow(float("nan")) == ".nan"
+    assert _flow(float("nan")) == ".nan"
     g = torch.fx.symbolic_trace(m).graph
-    assert repr(pi._Resolved(next(iter(g.nodes)), {})).startswith("<")
+    assert repr(_Resolved(next(iter(g.nodes)), {})).startswith("<")
 
 
 def test_rebuild_check_reports_other_levels():

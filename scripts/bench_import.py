@@ -5,7 +5,7 @@
     python scripts/bench_import.py --source torchvision --only resnet18,vit_b_16 -v
 
 For every model (random weights, nothing is downloaded): trace it into card nodes
-(dlnet/paper_import.py), build the card's network with the zoo, copy the original weights by layer
+(dlnet/paper_import/), build the card's network with the zoo, copy the original weights by layer
 name, and compare the outputs on random input. A model counts as rebuilt when the outputs agree
 within 1e-5 x max(1, |y|) and the parameter counts are equal: fidelity level B of a paper card.
 Writes a JSON report (--out) with the reason of every failure, grouped, so the missing modules show.
