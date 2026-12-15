@@ -1,0 +1,5 @@
+OK the design finishes with the agent command
+OK an agent command started by dlnet can use HTTPS: no TLS error
+OK curl run by the agent command gets an HTTP answer
+BAD the bundle's private library path does not leak into the agent command: ['PWD=/tmp/dlnet-qa.WYngED', 'SUPPORT=/tmp/dlnet-qa-support', 'HOME=/tmp/dlnet-qa.WYngED/home', 'SCRATCH=/tmp/dlnet-qa.WYngED', 'QA_ART=/tmp/dlnet-qm-art/dlnet-qa.WYngED']
+NET_ADVISOR DONE ok=3 bad=1

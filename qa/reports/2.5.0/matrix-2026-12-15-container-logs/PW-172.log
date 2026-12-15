@@ -1,0 +1,17 @@
+Ctrl-C: exit code 1
+ROW FAIL Fail: Ctrl-C printed a traceback:
+oo_glu', 'zoo_glu_tt_linear', 'zoo_lowrank_linear', 'zoo_lowrank_linear_moe', 'zoo_mlp', 'zoo_mlp_moe', 'zoo_mlp_realmlp']
+Traceback (most recent call last):
+  File "entry.py", line 10, in <module>
+  File "dlnet/cli.py", line 1042, in main
+  File "dlnet/cli.py", line 1098, in _main
+  File "dlnet/cli.py", line 1151, in _dispatch_rest
+  File "dlnet/cli.py", line 192, in design
+  File "dlnet/cli.py", line 322, in _design
+  File "dlnet/proxies.py", line 157, in score
+  File "dlnet/proxies.py", line 150, in <lambda>
+  File "dlnet/proxies.py", line 45, in naswot
+  File "copy.py", line 145, in deepcopy
+KeyboardInterrupt
+[PYI-31069:ERROR] Failed to execute script 'entry' due to unhandled exception!
+

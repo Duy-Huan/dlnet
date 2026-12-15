@@ -1,0 +1,16 @@
+Ctrl-C: exit code 1
+ROW FAIL Fail: Ctrl-C printed a traceback:
+mportlib._bootstrap>", line 1360, in _find_and_load
+  File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked
+  File "<frozen importlib._bootstrap>", line 935, in _load_unlocked
+  File "pyimod02_importers.py", line 457, in exec_module
+  File "torch/_dynamo/convert_frame.py", line 1223, in <module>
+  File "dataclasses.py", line 1275, in dataclass
+  File "dataclasses.py", line 1265, in wrap
+  File "dataclasses.py", line 1063, in _process_class
+  File "dataclasses.py", line 619, in _init_fn
+  File "dataclasses.py", line 473, in _create_fn
+  File "<string>", line 0, in <module>
+KeyboardInterrupt
+[PYI-3594688:ERROR] Failed to execute script 'entry' due to unhandled exception!
+

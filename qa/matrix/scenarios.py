@@ -1,0 +1,331 @@
+"""What every scenario of the matrix is: id, axes, what it covers, exact steps, machine-checkable
+expectations, tier. `all_scenarios()` is deterministic; `generate.py` writes it to matrix.json.
+
+A scenario `covers` inventory ids (qa/matrix/inventory.py). A scenario is `automated` only when
+`run_matrix.py` really runs it on an installed product; anything else is `human` with the reason
+and the steps to follow by hand, and is listed as not automated in matrix.md and in every report.
+
+Steps run in one bash script inside the target. `$SUPPORT` holds qa/matrix/support/ and
+`dlnet run-script` runs a support script on the bundled Python of the installed product.
+"""
+
+from __future__ import annotations
+
+import inventory
+
+DEFAULTS = {
+    "axes": {}, "covers": [], "needs": [], "timeout": 300, "steps": "", "expect": [], "cleanup": "",
+    "support": [], "reason": "", "human_steps": "", "isolated": False, "image": "", "tier": "automated",
+}  # fmt: skip
+
+# what an operation touches, per entry point (inventory ids)
+OP_CLI = {
+    "design": ["cli:design"], "plan": ["cli:plan"], "trial": ["cli:trials"], "sweep": ["cli:sweep"],
+    "report": ["cli:trials"], "paper-check": ["cli:paper"], "notebook": ["cli:notebook"],
+    "standalone": ["cli:standalone"],
+}  # fmt: skip
+OP_TOOL = {
+    "design": "dlnet_design", "plan": "dlnet_plan", "check-spec": "dlnet_check_spec",
+    "explain": "dlnet_explain", "trial": "dlnet_train", "sweep": "dlnet_sweep",
+    "report": "dlnet_trial_report", "paper-check": "dlnet_paper", "export": "dlnet_export",
+}  # fmt: skip
+PLUGIN_EXTRA = {"image": ["plugin:arrays"], "timeseries": ["plugin:arrays"], "segmentation": ["plugin:arrays"],
+                "graph": ["plugin:arrays"], "recsys": ["plugin:arrays"], "reconstruction": ["plugin:arrays"]}  # fmt: skip
+HUMAN_CHANNEL = {
+    "npm": ("Node 18+: `npm install -g dlnet-mcp-X.tgz`; with DLNet on PATH `dlnet-mcp` starts the stdio server (send an initialize line); "
+            "without DLNet and without podman it exits 1 and prints install links; `npm rm -g dlnet-mcp` removes it"),
+    "container": ("podman needs a nested engine; run on a host: `podman build -t dlnet -f Containerfile .`, "
+                  "`podman run --rm dlnet --version`, `podman run --rm -v ./work:/workspace:Z dlnet quickstart`"),
+    "wheel": "python3.12 -m venv v && v/bin/pip install dlnet-X-py3-none-any.whl && v/bin/dlnet --version",
+    "pipx": "pipx install dlnet-X-py3-none-any.whl && dlnet --version",
+    "uv": "uv tool install dlnet-X-py3-none-any.whl && dlnet --version",
+    "source": "git clone the repo, python3.12 -m venv .venv, pip install -e '.[dev]', dlnet --version",
+    "macos-pkg": "", "windows-setup": "", "windows-zip": "",
+}  # fmt: skip
+LIFE_HUMAN = {
+    "install": "install the package the way the channel documents it, then `dlnet --version` prints X",
+    "first-run": "`dlnet quickstart` finishes and prints a leaderboard; `dlnet doctor` is green",
+    "update": "`dlnet update --check` names the newest release; `dlnet update --yes` applies it; `dlnet --version` shows it",
+    "uninstall": "`dlnet uninstall --yes` leaves no ~/.dlnet, no client entry, keeps the workspace; the package is gone",
+    "reinstall": "install again after the uninstall; `dlnet --version` runs and the workspace is still there",
+    "upgrade-workspace": "a workspace written by the previous release (runs, trials, sweeps) opens in this release",
+}  # fmt: skip
+
+
+def sc(sid: str, title: str, group: str, **kw) -> dict:
+    out = {**DEFAULTS, "id": sid, "title": title, "group": group}
+    out.update({k: (list(v) if isinstance(v, (list, tuple)) else v) for k, v in kw.items()})
+    out["covers"] = sorted(set(out["covers"]))
+    out["support"] = sorted(set(out["support"]))
+    return out
+
+
+def _items(inv: dict, prefix: str) -> list[str]:
+    return sorted(k for k in inv if k == prefix or k.startswith((prefix + ":", prefix + "/")))
+
+
+# ------------------------------------------------------------------ families
+
+
+def cli_probes(inv: dict) -> list[dict]:
+    """One scenario per top-level command: --help works and every option is accepted by the parser."""
+    out = []
+    tops = sorted({k.split(":")[1].split("/")[0] for k in inv if k.startswith("cli:")})
+    for top in tops:
+        ids = _items(inv, f"cli:{top}")
+        out.append(sc(
+            f"CLI-{top}", f"`dlnet {top}`: help, every subcommand and option is accepted", "CLI",
+            covers=ids, support=["lib.py", "cli_probe.py", "inventory.json"], timeout=max(240, 3 * len(ids) + 120),
+            steps=f'dlnet run-script "$SUPPORT/cli_probe.py" {top}',
+            expect=["exit 0", f"stdout contains: CLI_{top} DONE ok={len(ids)} bad=0"],
+        ))  # fmt: skip
+    return out
+
+
+def mcp_scenarios(inv: dict) -> list[dict]:
+    tools = [k for k in inv if k.startswith("mcp:")]
+    return [
+        sc(
+            "MCP-stdio",
+            "dlnet mcp --stdio: every method, tool, prompt and resource answers well-formed",
+            "MCP",
+            covers=[t for t in tools if not t.endswith(("http-token", "http-no-token"))],
+            support=["lib.py", "mcp_probe.py", "inventory.json"],
+            timeout=900,
+            steps='dlnet run-script "$SUPPORT/mcp_probe.py" stdio',
+            expect=["exit 0", "stdout matches: MCP_STDIO DONE ok=\\d+ bad=0"],
+        ),
+        sc(
+            "MCP-http-token",
+            "dlnet serve with a token: 401 without or with a wrong token, same tools as stdio",
+            "MCP",
+            covers=["mcp:transport:http-token", "cli:serve"],
+            support=["lib.py", "mcp_probe.py", "inventory.json"],
+            timeout=600,
+            steps='dlnet run-script "$SUPPORT/mcp_probe.py" http',
+            expect=["exit 0", "stdout matches: MCP_HTTP DONE ok=\\d+ bad=0"],
+        ),
+        sc(
+            "MCP-http-open",
+            "dlnet serve without a token never answers anonymous tool calls",
+            "MCP",
+            covers=["mcp:transport:http-no-token"],
+            support=["lib.py", "mcp_probe.py", "inventory.json"],
+            timeout=300,
+            steps='dlnet run-script "$SUPPORT/mcp_probe.py" http-open',
+            expect=["exit 0", "stdout matches: MCP_HTTP_OPEN DONE ok=\\d+ bad=0"],
+        ),
+    ]
+
+
+def ui_scenarios(inv: dict) -> list[dict]:
+    ui = [k for k in inv if k.startswith("ui:")]
+    pages = [k for k in ui if k.startswith("ui:page:")]
+    states = [k for k in ui if k.startswith("ui:state:")]
+    return [
+        sc(
+            "UI-http",
+            "dashboard over HTTP: pages, assets, every endpoint, every form, tokens and Host checks",
+            "UI",
+            covers=[k for k in ui if not k.startswith("ui:state:")] + states,
+            support=["lib.py", "ui_probe.py", "inventory.json"],
+            timeout=600,
+            steps='dlnet run-script "$SUPPORT/ui_probe.py"',
+            expect=["exit 0", "stdout matches: UI_HTTP DONE ok=\\d+ bad=0"],
+        ),
+        sc(
+            "UI-browser",
+            "dashboard in headless Chromium: every page at 360, 768 and 1280 px, no console errors, screenshots",
+            "UI",
+            covers=pages + states,
+            needs=["browser"],
+            support=["lib.py", "ui_browser.py"],
+            timeout=1500,
+            steps='dlnet run-script "$SUPPORT/ui_browser.py"',
+            expect=["exit 0", "stdout matches: UI_BROWSER DONE ok=\\d+ bad=0"],
+        ),
+        sc(
+            "UI-keyboard",
+            "dashboard by keyboard only and error states that need a dead server",
+            "UI",
+            tier="human",
+            covers=pages[:2] + [k for k in states if "error." in k],
+            reason="needs a driven browser session (key events, killing the server mid page); Chromium here is only used for dump-dom and screenshots",
+            human_steps="`dlnet ui`; with Tab / Shift+Tab / Enter only open every tab of every section and submit `Start > New design`; "
+            "stop the server and check the page shows the offline error with a Retry that works after restart; wait out the page token and check the expired message.",
+        ),
+    ]
+
+
+def client_scenarios(inv: dict) -> list[dict]:
+    return [
+        sc(f"CLIENT-{c.split(':')[1]}", f"register / list / unregister the {c.split(':')[1]} client in a throwaway HOME",
+           "CLIENT", covers=[c, "cli:mcp:action", "cli:mcp:client"], support=["lib.py", "client_probe.py"], timeout=180,
+           steps=f'dlnet run-script "$SUPPORT/client_probe.py" {c.split(":")[1]}',
+           expect=["exit 0", f"stdout matches: CLIENT_{c.split(':')[1].upper().replace('-', '_')} DONE ok=\\d+ bad=0"])
+        for c in sorted(k for k in inv if k.startswith("client:"))
+    ]  # fmt: skip
+
+
+def net_scenarios() -> list[dict]:
+    covers = {
+        "update": ["cli:update:--check", "lifecycle:update"], "fetch": ["mcp:tool:dlnet_fetch"],
+        "paper-import": ["cli:paper:--repo"], "advisor": ["cli:design:--advisor-cmd"],
+        "env-plan": ["cli:env:--index-url"],
+    }  # fmt: skip
+    titles = {
+        "update": "`dlnet update --check` reaches GitHub over HTTPS (frozen bundle has a CA store)",
+        "fetch": "MCP dlnet_fetch downloads an https URL (needs --allow-fetch)",
+        "paper-import": "`dlnet paper import --repo https://...` clones over HTTPS",
+        "advisor": "a design with an advisor command still finishes; the advisor's HTTPS is its own",
+        "env-plan": "`dlnet env plan` asks the torch wheel index over HTTPS",
+    }
+    return [
+        sc(f"NET-{k}", titles[k], "NET", covers=v, needs=["network"], support=["lib.py", "net_probe.py"], timeout=300,
+           steps=f'dlnet run-script "$SUPPORT/net_probe.py" {k}',
+           expect=["exit 0", f"stdout matches: NET_{k.upper().replace('-', '_')} DONE ok=\\d+ bad=0"])
+        for k, v in covers.items()
+    ]  # fmt: skip
+
+
+def research_scenarios() -> list[dict]:
+    props = {
+        "seed": ("same seed gives the same ranking and metrics (two designs, compared)", ["cli:design:--seed"]),
+        "leakage": ("leakage canary: labels independent of X must score at chance on test and never beat the reference", ["cli:design:--cv-splits"]),
+        "package": ("the exported package trains and predicts standalone with only PyTorch", ["cli:standalone"]),
+        "consistency": ("leaderboard numbers equal the exported package's own metrics; reference/ baseline present", ["cli:design:--topk"]),
+        "verdict": ("verdict wording is honest: noise thresholds named, no win claimed inside the noise", ["cli:design:--json"]),
+        "reproducible": ("report, notebook and LaTeX outputs are reproducible for the same seed", ["cli:latex", "cli:notebook"]),
+    }  # fmt: skip
+    return [
+        sc(f"RES-{k}", t, "RES", covers=c + ["plugin:tabular"], support=["lib.py", "research.py"], timeout=900,
+           steps=f'dlnet run-script "$SUPPORT/research.py" {k}',
+           expect=["exit 0", f"stdout matches: RES_{k.upper()} DONE ok=\\d+ bad=0"])
+        for k, (t, c) in props.items()
+    ]  # fmt: skip
+
+
+def ops_scenarios() -> list[dict]:
+    ops = {
+        "basics": ("doctor, info, selfcheck, completion (bash, zsh, fish), zoo, quickstart", ["cli:doctor", "cli:info", "cli:selfcheck", "cli:completion", "cli:zoo", "cli:quickstart"], 900),
+        "trials": ("trial train / list / show / curve / report / compare / resume / cancel / promote / delete", ["cli:trials", "lifecycle:first-run"], 900),
+        "sweep": ("sweep plan / run / list / rank / show / cancel / delete", ["cli:sweep"], 900),
+        "env": ("env scan / plan / status / setup --dry-run", ["cli:env"], 300),
+        "unfold": ("deep unfolding on a synthetic inverse problem", ["cli:unfold", "plugin:unfold"], 600),
+        "advisor": ("a fake agent CLI proposes specs through --advisor-cmd; DLNet evaluates them", ["cli:design:--advisor", "cli:design:--advisor-cmd"], 600),
+        "colab": ("colab commands without the colab program or login: a clear message, no traceback", ["cli:colab"], 180),
+        "uninstall": ("uninstall --dry-run lists the plan and removes nothing; update --check answers", ["cli:uninstall", "cli:update", "lifecycle:uninstall"], 180),
+        "paper": ("paper check / build on a card", ["cli:paper", "cli:paper:cards"], 600),
+    }  # fmt: skip
+    return [
+        sc(f"OPS-{k}", f"operation: {t}", "OPS", covers=c, support=["lib.py", "ops.py"], timeout=to,
+           steps=f'dlnet run-script "$SUPPORT/ops.py" {k}',
+           expect=["exit 0", f"stdout matches: OPS_{k.upper()} DONE ok=\\d+ bad=0"])
+        for k, (t, c, to) in ops.items()
+    ]  # fmt: skip
+
+
+def upgrade_scenarios() -> list[dict]:
+    return [
+        sc(
+            "UPG-workspace",
+            "a workspace made by the previous release (design, trial, sweep) opens in this release",
+            "UPG",
+            needs=["upgrade"],
+            covers=["lifecycle:upgrade-workspace", "lifecycle:update"],
+            support=["lib.py", "upgrade_probe.py"],
+            timeout=900,
+            steps='dlnet run-script "$SUPPORT/upgrade_probe.py"',
+            expect=["exit 0", "stdout matches: UPGRADE DONE ok=\\d+ bad=0"],
+        ),
+    ]
+
+
+# ------------------------------------------------------------------ rows
+
+
+def _row_covers(row: dict, spec: dict) -> list[str]:
+    cov = [f"plugin:{spec['data_plugin'][row['data']]}", *PLUGIN_EXTRA.get(row["data"], [])]
+    if row["data"] == "gan":
+        cov.append("cli:gan")
+    if row["entry"] == "cli":
+        cov += OP_CLI.get(row["operation"], [])
+    else:
+        tool = OP_TOOL.get(row["operation"])
+        cov += [f"mcp:tool:{tool}"] if tool and row["entry"].startswith("mcp") else []
+        cov += ["mcp:transport:stdio"] if row["entry"] == "mcp-stdio" else []
+        cov += ["mcp:transport:http-token"] if row["entry"] == "mcp-http" else []
+        cov += ["ui:api:/api/command"] if row["entry"] == "ui" else []
+    return cov
+
+
+def row_scenario(sid: str, title: str, row: dict, spec: dict, group: str) -> dict:
+    a = {k: row[k] for k in spec["axes"]}
+    args = " ".join(f"--{k} {v}" for k, v in a.items() if k != "environment")
+    isolated = "ports" in row.get("note", "")
+    return sc(
+        sid, title, group, axes=a, covers=_row_covers(row, spec),
+        support=["lib.py", "row.py"], isolated=isolated,
+        timeout=900 if row["operation"] in ("sweep", "trial") else 420,
+        steps=f'dlnet run-script "$SUPPORT/row.py" {args} --env {row["environment"]}',
+        expect=["exit 0", "stdout matches: ROW (PASS|SKIP)"],
+    )  # fmt: skip
+
+
+def all_scenarios(spec: dict, rows: list[dict]) -> list[dict]:
+    inv = inventory.load()
+    out: list[dict] = []
+    out += cli_probes(inv)
+    out += mcp_scenarios(inv)
+    out += ui_scenarios(inv)
+    out += client_scenarios(inv)
+    out += net_scenarios()
+    out += research_scenarios()
+    out += ops_scenarios()
+    out += upgrade_scenarios()
+    ax = spec["axes"]
+
+    # exhaustive: entry x operation (every supported combination)
+    import generate
+
+    for e in ax["entry"]:
+        for o in ax["operation"]:
+            if generate.allowed(spec, "entry", e, "operation", o):
+                data = "image" if o in ("explain",) else "tab-binary"
+                row = {"environment": "container", "entry": e, "operation": o, "data": data,
+                       "failure": "none", "pathstyle": "absolute"}  # fmt: skip
+                out.append(
+                    row_scenario(f"EO-{e}-{o}", f"{e} runs {o} on a clean install", row, spec, "EO")
+                )
+    # exhaustive: every data kind through design
+    for d in ax["data"]:
+        row = {"environment": "container", "entry": "cli", "operation": "design", "data": d,
+               "failure": "none", "pathstyle": "absolute"}  # fmt: skip
+        out.append(
+            row_scenario(
+                f"DD-{d}", f"design on {d} data (plugin {spec['data_plugin'][d]})", row, spec, "DD"
+            )
+        )
+    # the pairwise rows
+    for i, row in enumerate(rows, 1):
+        title = f"{row['entry']} {row['operation']} on {row['data']}, failure {row['failure']}, path {row['pathstyle']}"
+        out.append(row_scenario(f"PW-{i:03d}", title, row, spec, "PW"))
+    # exhaustive: channel x lifecycle
+    for ch, how in spec["channel"].items():
+        for life in spec["lifecycle"]:
+            sid = f"LC-{ch}-{life}"
+            cov = [f"channel:{ch}", f"lifecycle:{life}"]
+            title = f"{ch}: {life}"
+            if how == "automated":
+                out.append(sc(sid, title, "LC", covers=cov, isolated=True, needs=[f"pkg:{ch}"],
+                              image="debian" if ch == "deb" else "fedora",
+                              support=["lifecycle.sh"], timeout=900,
+                              steps=f'bash "$SUPPORT/lifecycle.sh" {ch} {life}',
+                              expect=["exit 0", "stdout matches: LIFECYCLE DONE ok=\\d+ bad=0"]))  # fmt: skip
+            else:
+                steps = HUMAN_CHANNEL.get(ch) or inventory.MANUAL_CHANNELS.get(ch, "")
+                out.append(sc(sid, title, "LC", tier="human", covers=cov,
+                              reason=f"{ch} cannot be installed by this runner (another platform or a heavy toolchain)",
+                              human_steps=f"{steps}\n{LIFE_HUMAN[life]}"))  # fmt: skip
+    out.sort(key=lambda s: (s["group"], s["id"]))
+    return out

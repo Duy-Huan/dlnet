@@ -1,0 +1,2 @@
+server killed with SIGKILL
+ROW FAIL Fail: processes survive the kill: ['/opt/dlnet/dlnet design --data /tmp/dlnet-qa.JeSMhA/work/ws/data/data.csv --out /tmp/dlnet-qa.JeSMhA/work/ws/runs/r1 --budget 40s --topk 1 --target y ']
