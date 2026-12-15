@@ -119,6 +119,7 @@ def fake_run(table):
      ({}, "unknown")],
 )  # fmt: skip
 def test_detect_frozen_opt(home, monkeypatch, tmp_path, table, kind):
+    monkeypatch.setattr(selfmanage.shutil, "which", lambda name: None)
     exe = tmp_path / "dlnet"
     exe.write_text("")
     monkeypatch.setattr(sys, "frozen", True, raising=False)
@@ -130,6 +131,24 @@ def test_detect_frozen_opt(home, monkeypatch, tmp_path, table, kind):
     assert inst.kind == kind and inst.prefix == "/opt/dlnet"
     if kind == "rpm":
         assert inst.remove_cmd == [["sudo", "dnf", "remove", "dlnet"]] and inst.can_self_update
+
+
+@pytest.mark.parametrize(("tools", "kind"), [({"rpm"}, "rpm"), ({"dpkg"}, "deb"),
+                                              ({"rpm", "dpkg"}, "unknown"), (set(), "unknown")])  # fmt: skip
+def test_opt_dlnet_without_an_ownership_answer_falls_back_to_the_manager(
+    home, monkeypatch, tmp_path, tools, kind
+):
+    exe = tmp_path / "dlnet"
+    exe.write_text("")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(exe))
+    monkeypatch.setattr(selfmanage, "run_cmd", lambda cmd, timeout=30: (1, ""))
+    monkeypatch.setattr(
+        selfmanage.shutil, "which", lambda n: f"/usr/bin/{n}" if n in tools else None
+    )
+    real = Path.resolve
+    monkeypatch.setattr(Path, "resolve", lambda self, *a, **k: Path("/opt/dlnet/dlnet") if self == exe else real(self, *a, **k))  # fmt: skip
+    assert selfmanage.detect_install().kind == kind
 
 
 def test_detect_frozen_other(home, monkeypatch, tmp_path):

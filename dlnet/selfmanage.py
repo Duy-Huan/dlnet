@@ -208,10 +208,18 @@ def _frozen_kind(exe: Path) -> Install:
     if str(prefix).startswith("/Library/DLNet"):
         return _make("pkg", prefix, "program under /Library/DLNet")
     if str(prefix) == "/opt/dlnet":
-        if run_cmd(["rpm", "-qf", str(exe)])[0] == 0:
-            return _make("rpm", prefix, "rpm -qf owns the program")
-        if run_cmd(["dpkg", "-S", str(exe)])[0] == 0:
-            return _make("deb", prefix, "dpkg -S owns the program")
+        # Ask about the program and about the /usr/bin link the package scripts create.
+        for path in (str(exe), "/usr/bin/dlnet"):
+            if run_cmd(["rpm", "-qf", path])[0] == 0:
+                return _make("rpm", prefix, "rpm -qf owns the program")
+            if run_cmd(["dpkg", "-S", path])[0] == 0:
+                return _make("deb", prefix, "dpkg -S owns the program")
+        # Ownership queries can fail on a fresh or odd package database; /opt/dlnet is only
+        # ever created by our packages, so the manager present on the system decides.
+        if shutil.which("rpm") and not shutil.which("dpkg"):
+            return _make("rpm", prefix, "/opt/dlnet on a system with rpm and no dpkg")
+        if shutil.which("dpkg") and not shutil.which("rpm"):
+            return _make("deb", prefix, "/opt/dlnet on a system with dpkg and no rpm")
         return _make("unknown", prefix, "/opt/dlnet, but neither rpm nor dpkg owns it")
     return _make("portable", prefix, "a frozen program outside a package prefix")
 

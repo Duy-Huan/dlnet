@@ -192,7 +192,7 @@ test "$(command -v dlnet)" = /usr/bin/dlnet
 test "$(rpm -q --qf '%{{VERSION}}' dlnet)" = {version}
 dlnet --version | grep -F {version}
 cd "$(mktemp -d)" && dlnet selfcheck | grep -F 'selfcheck OK'
-plan="$(dlnet uninstall --dry-run 2>&1)"; echo "uninstall plan: $plan"
+dlnet info --json || true; plan="$(dlnet uninstall --dry-run 2>&1)"; echo "uninstall plan: $plan"
 echo "$plan" | grep -F 'dnf remove dlnet'
 # user data first: a client that registered DLNet ends with no `dlnet` entry
 export HOME="$(mktemp -d)"
