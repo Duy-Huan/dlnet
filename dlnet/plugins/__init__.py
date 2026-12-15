@@ -5,8 +5,35 @@ The core (search, ranking, export) only talks to this interface.
 
 from __future__ import annotations
 
+import functools
 from pathlib import Path
 from typing import ClassVar
+
+from .. import leakage, problem_spec
+
+
+def _described(profile):
+    """`profile` of every plugin ends with the ProblemSpec fields (dlnet/problem_spec.py)."""
+
+    @functools.wraps(profile)
+    def wrapper(self, data):
+        prof = profile(self, data)
+        prof.setdefault("problem_spec", problem_spec.fields(self, data, prof))
+        return prof
+
+    wrapper.described = True
+    return wrapper
+
+
+def _checked(prepare):
+    """`prepare` of every plugin reports duplicate samples that crossed the split (dlnet/leakage.py)."""
+
+    @functools.wraps(prepare)
+    def wrapper(self, args):
+        return leakage.check(prepare(self, args))
+
+    wrapper.leak_checked = True
+    return wrapper
 
 
 class DomainPlugin:
@@ -16,6 +43,10 @@ class DomainPlugin:
     train_template = ""
     test_template = ""
     metric_keys: tuple[str, ...] = ()  # metrics shown in the leaderboard
+    # What `dlnet plugins` and doc/plugins.md print (generated from these, so they cannot drift):
+    formats: tuple[str, ...] = ()  # file formats the plugin reads
+    tasks: tuple[str, ...] = ()  # what it can be asked to learn
+    split_unit: str = ""  # the independent unit one split keeps whole (never a window or a patch)
 
     def add_arguments(self, parser) -> None:
         """Register plugin-specific CLI options."""
@@ -23,6 +54,15 @@ class DomainPlugin:
     def detect(self, path: str) -> float:
         """Confidence in [0, 1] that `path` is data for this plugin."""
         return 0.0
+
+    def __init_subclass__(cls, **kw) -> None:
+        super().__init_subclass__(**kw)
+        own = cls.__dict__.get("prepare")
+        if own is not None and not getattr(own, "leak_checked", False):
+            cls.prepare = _checked(own)
+        prof = cls.__dict__.get("profile")
+        if prof is not None and not getattr(prof, "described", False):
+            cls.profile = _described(prof)
 
     def prepare(self, args) -> dict:
         """Load + split + preprocess. Returns the data dict consumed by Trainer."""

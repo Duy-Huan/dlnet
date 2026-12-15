@@ -256,6 +256,9 @@ class ArrayPlugin(DomainPlugin):
     train_template = TRAIN_PY
     test_template = TEST_PY
     metric_keys = ("accuracy", "balanced_accuracy", "rmse", "r2")
+    formats = (".npz",)
+    tasks = ("classification", "regression")
+    split_unit = "sample"
 
     def add_arguments(self, parser):
         try:  # both array plugins share these options; --task is registered by tabular
@@ -348,12 +351,14 @@ class ImageClassificationPlugin(ArrayPlugin):
 
     name = "image_classification"
     kind = "image"
+    split_unit = "image"
     families = recipes.IMAGE
     domain = "image"
 
 
 class TimeSeriesPlugin(ArrayPlugin):
     name = kind = "timeseries"
+    split_unit = "series"
     families = recipes.TIMESERIES
     domain = "timeseries"
 
@@ -362,6 +367,7 @@ class GraphClassificationPlugin(ArrayPlugin):
     """Graph-level prediction: .npz with X (G, N, F) node features, A (G, N, N) adjacency, y (G)."""
 
     name, kind, domain = "graph", "graph", "graph"
+    split_unit = "whole graph"
     families = recipes.GRAPH
 
     def detect(self, path):
@@ -406,6 +412,7 @@ class RecommendationPlugin(ArrayPlugin):
     """Interactions of categorical fields (user, item, ...): .npz with ids (N, F) integers and y (N) rating or click."""
 
     name, kind, domain = "recsys", "ids", "recsys"
+    split_unit = "interaction"
     families = recipes.RECSYS
 
     def detect(self, path):
@@ -455,6 +462,8 @@ class ImageReconstructionPlugin(ArrayPlugin):
     families = recipes.RECONSTRUCTION
     train_template, test_template = RECON_TRAIN_PY, RECON_TEST_PY
     metric_keys = ("mse", "psnr")
+    tasks = ("reconstruction",)
+    split_unit = "image"
 
     def detect(self, path):
         if not str(path).lower().endswith(".npz"):
@@ -546,6 +555,8 @@ class ImageSegmentationPlugin(ArrayPlugin):
     domain = "segmentation"
     head = "dense"
     metric_keys = ("miou", "accuracy", "balanced_accuracy", "kappa")
+    tasks = ("segmentation",)
+    split_unit = "image"
     REF_PIXELS = 20000  # training pixels sampled for the classical per-pixel baselines
 
     def prepare(self, args):

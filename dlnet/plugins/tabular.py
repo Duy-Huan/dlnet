@@ -72,6 +72,9 @@ class TabularPlugin(DomainPlugin):
     train_template = TRAIN_PY
     test_template = TEST_PY
     metric_keys = ("accuracy", "balanced_accuracy", "rmse", "r2")
+    formats = (".csv", ".tsv")
+    tasks = ("classification", "regression")
+    split_unit = "row"
 
     def add_arguments(self, parser):
         parser.add_argument("-t", "--target", help="[tabular] target column (the label)")

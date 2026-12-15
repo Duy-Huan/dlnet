@@ -2300,3 +2300,56 @@ def test_stdio_eof_still_cancels_a_call_that_outlasts_the_grace_period(tmp_path,
         svc.jobs.cancel(job.id)
     finally:
         svc.close()
+
+
+# ----------------------------------------------------------------------------- duplicates across the split
+
+
+def _dup_csv(tmp_path, X, y):
+    import pandas as pd
+
+    df = pd.DataFrame(X, columns=[f"f{i}" for i in range(X.shape[1])])
+    df["y"] = y
+    df.to_csv(tmp_path / "d.csv", index=False)
+    return str(tmp_path / "d.csv")
+
+
+def _dup_tabular_data(tmp_path, X, y):
+    from dlnet import leakage  # noqa: F401  (the check lives there)
+
+    ns = cli.build_parser().parse_args(
+        ["design", "--data", _dup_csv(tmp_path, X, y), "--plugin", "tabular", "--target", "y"]
+    )
+    return plugins.get_plugin("tabular").prepare(ns)
+
+
+def test_duplicate_samples_across_the_split_are_reported_not_passed_silently(tmp_path):
+    """Every row twice: about half of validation/test are copies of training rows. Before the
+    fix `prepare` said nothing and the leaderboard reported memorisation as accuracy."""
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(100, 4))
+    y = (X[:, 0] > 0).astype(int)
+    d = _dup_tabular_data(tmp_path, np.concatenate([X, X]), np.concatenate([y, y]))
+    assert any("exact duplicates of training" in w for w in d["warnings"])
+
+
+def test_a_clean_split_has_no_duplicate_warning_and_the_warning_is_not_repeated(tmp_path):
+    from dlnet import leakage
+
+    rng = np.random.default_rng(1)
+    X = rng.normal(size=(100, 4))
+    d = _dup_tabular_data(tmp_path, X, (X[:, 0] > 0).astype(int))
+    assert not any("duplicates" in w for w in d["warnings"])
+    assert leakage.duplicate_overlap({}) == (0, 0)  # no inputs, nothing to compare
+    toy = {"Xnp": {"tr": np.ones((3, 2)), "va": np.ones((2, 2)), "te": np.zeros((0, 2))}}
+    assert leakage.duplicate_overlap(toy) == (2, 2)
+    leakage.check(toy)
+    leakage.check(toy)
+    assert len(toy["warnings"]) == 1  # reported once
+    few = {
+        "Xtr": np.arange(1000.0)[:, None],
+        "Xva": np.arange(1000.0, 1100.0)[:, None],
+        "Xte": np.zeros((1, 1)),  # one natural repeat in 101 evaluation rows
+    }
+    leakage.check(few)
+    assert not few.get("warnings")  # one natural repeat in 101 rows is below 1 %: silent

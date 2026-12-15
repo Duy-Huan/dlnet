@@ -120,6 +120,9 @@ class HSIPlugin(DomainPlugin):
     train_template = TRAIN_PY
     test_template = TEST_PY
     metric_keys = ("accuracy", "balanced_accuracy", "kappa")  # OA, AA, Kappa
+    formats = (".mat", ".npy", ".npz")
+    tasks = ("classification",)
+    split_unit = "labelled pixel (--split pixel) or spatial block (--split block)"
 
     def add_arguments(self, parser):
         parser.add_argument("--gt", help="[hsi] ground-truth file (omit if inside --data)")
