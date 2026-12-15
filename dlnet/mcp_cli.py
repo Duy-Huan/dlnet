@@ -47,7 +47,7 @@ def add_parser(sub):
     )
     p.add_argument("--json", action="store_true", help="list: machine-readable output")
     # no default: the workspace may come from DLNET_WORKSPACE (see the Service)
-    return mcp_http.add_options(p, workspace_default=None)
+    return mcp_http.add_options(p)
 
 
 def run(args) -> int:

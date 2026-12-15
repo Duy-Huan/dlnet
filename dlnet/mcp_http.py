@@ -729,14 +729,16 @@ def add_parser(sub):
     return add_options(p)
 
 
-def add_options(p, workspace_default="dlnet-workspace"):
+def add_options(p, workspace_default=None):
     """The options of the server, shared by `dlnet serve` and `dlnet mcp`."""
     p.add_argument(
         "--host", default="127.0.0.1", help="address to listen on (default: this machine only)"
     )
     p.add_argument("--port", type=int, default=8765)
     p.add_argument(
-        "--workspace", default=workspace_default, help="folder for data/, runs/ and jobs/"
+        "--workspace",
+        default=workspace_default,
+        help="folder for data/, runs/ and jobs/ (default: $DLNET_WORKSPACE, else ./dlnet-workspace)",
     )
     p.add_argument(
         "--token", help="bearer token the clients must send (or DLNET_TOKEN, or --token-file)"

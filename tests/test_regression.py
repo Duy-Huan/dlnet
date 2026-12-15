@@ -2432,7 +2432,7 @@ def test_bug_005_ctrl_c_is_one_line_and_exit_130(monkeypatch, capsys):
 def test_bug_006_an_infinite_cell_is_a_missing_value_not_a_crash(tmp_path):
     csv = _tab_csv(tmp_path / "i.csv", extra=["inf,1,1,0", "1,-inf,1,1"])
     warns: list = []
-    X, y, _cols = core.load_csv(str(csv), "y", warns)
+    X, _y, _cols = core.load_csv(str(csv), "y", warns)
     assert not np.isinf(X).any() and np.isnan(X).sum() == 2
     assert any("infinite" in w for w in warns)
 
