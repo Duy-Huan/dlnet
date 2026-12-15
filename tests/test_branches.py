@@ -643,3 +643,48 @@ def test_a_driver_failure_does_not_touch_a_sweep_that_is_not_running(tmp_path):
     (s.dir / sid / "sweep.json").write_text(json.dumps(body))
     s._fail(sid, RuntimeError("late"))
     assert json.loads((s.dir / sid / "sweep.json").read_text()) == body
+
+
+# ----------------------------------------------------------------------------- paper/
+def test_constants_shared_by_two_nodes_are_read_from_their_file_once(tmp_path, monkeypatch):
+    from dlnet.paper import card as paper_card
+
+    np.savez(tmp_path / "c.constants.npz", a=np.arange(3), b=np.arange(4))
+    loads = []
+    real = np.load
+    monkeypatch.setattr(np, "load", lambda f, *a, **k: loads.append(f) or real(f, *a, **k))
+    card = {"architecture": [{"module": "static", "args": {"tensors": [
+        {"npz": {"file": "c.constants.npz", "key": "a"}},
+        {"npz": {"file": "c.constants.npz", "key": "b"}},
+        {"value": [1]},  # an inline constant has nothing to load
+    ]}}]}  # fmt: skip
+    paper_card._load_constants(card, tmp_path / "c.yaml")
+    t = card["architecture"][0]["args"]["tensors"]
+    assert t[0]["value"].tolist() == [0, 1, 2] and t[1]["value"].tolist() == [0, 1, 2, 3]
+    assert len(loads) == 1
+
+
+def test_paper_table_without_failed_cards_has_no_not_trained_section():
+    import importlib
+
+    compare = importlib.import_module(
+        "dlnet.paper.compare"
+    )  # `dlnet.paper.compare` is also a function
+
+    board = {"metric": "accuracy", "top_k": [{"name": "top1_x", "val_mean": 0.9, "val_std": 0.01,
+                                              "test": {"score": 0.8}, "params": 10}]}  # fmt: skip
+    text = compare.table([], board, {"n_seeds": 3, "epochs": 5})
+    assert "Paper baselines" in text and "Not trained" not in text
+
+
+def test_official_class_leaves_an_already_imported_stub_module_alone(tmp_path):
+    import sys
+
+    from dlnet.paper import official
+
+    (tmp_path / "net.py").write_text("class Net:\n    pass\n")
+    card = {"paper": {"name": "Stub Paper"},
+            "official": {"entry": "net.py:Net", "repo": "r", "commit": "c", "stub_modules": ["json"]}}  # fmt: skip
+    before = sys.modules["json"]
+    assert official._official_class(card, tmp_path).__name__ == "Net"
+    assert sys.modules["json"] is before  # the real module was not replaced by a stub
