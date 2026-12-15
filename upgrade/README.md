@@ -20,6 +20,7 @@ versions that come after it.
 | Version | Title | Status | Branch | Depends on |
 |---|---|---|---|---|
 | [v2.5.0](v2.5.0.md) | `dlnet update` and `dlnet uninstall` | done | feat-update-uninstall | none |
+| [v2.6.0](v2.6.0.md) | HSI super-resolution lines: transformer, tensor, hybrid, fusion | proposed | - | v2.5.0 |
 | [v3.0.0](v3.0.0.md) | Verifier and diagnostics | proposed | - | v2.5.0 |
 | [v3.1.0](v3.1.0.md) | Agent adapters, config and doctor | proposed | - | v3.0.0 |
 | [v3.2.0](v3.2.0.md) | MAP-Elites archive and memory | proposed | - | v3.0.0 |

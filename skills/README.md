@@ -17,6 +17,7 @@ grep -ril "<keyword>" skills/*/SKILL.md      # e.g.: plugin, split, leakage, bra
 | [evaluate-honestly](evaluate-honestly/SKILL.md) | Splitting data, choosing reference baselines, concluding "win/no win" | split, leakage, reference, verdict, acceptance |
 | [run-on-real-data](run-on-real-data/SKILL.md) | Trying DLNet on real data and reporting results | experiment, dataset, budget, report |
 | [fix-ranking-noise](fix-ranking-noise/SKILL.md) | Top-K ranking is unstable / val is noisy | ranking, noise, cross-validation, seeds |
+| [test-first](test-first/SKILL.md) | Any feature, fix or refactor: write the failing test first, then the code; prove line and branch coverage | test first, TDD, red green, coverage, branch |
 | [audit-and-regression](audit-and-regression/SKILL.md) | Auditing code, adding regression tests, fixing CI | audit, regression, test, bug, CI |
 | [git-dev-main](git-dev-main/SKILL.md) | Commit, push, CI/CD, merge | git, branch, dev, main, CI, promote |
 | [release](release/SKILL.md) | Releasing a version, updating CHANGELOG, tagging | release, version, tag, changelog, semver |

@@ -476,6 +476,7 @@ Honest conclusion: Top-K is trained 2.5 times deeper so the ranking is closer to
 - **Standard algorithms:** every network-quality or hyperparameter estimator must consult `ref/optimazeDL/` and implement the exact formula of the paper/official code (§16); do not invent your own.
 - Every user-visible change must add a line to `CHANGELOG.md` under `[Unreleased]`; release per §11.2.
 - **Run CI on the local machine before pushing** (`python scripts/ci_local.py`; the pre-push hook is installed with `--install`), so lint/test errors do not reach GitHub before being discovered (§11).
+- **Test first, then code (TDD, `skills/test-first`):** for every feature, fix and refactor the test is written and seen failing before the production code; coverage of the change is proven (100% lines, and new branches covered; see the skill).
 - Every fixed bug must come with a regression test (`tests/test_regression.py`, red before and green after); a change is only green when `lint`, `test`, `regression`, `e2e` are all green.
 
 ## 11. Git workflow, CI/CD & Release
