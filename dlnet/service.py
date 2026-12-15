@@ -18,6 +18,7 @@ with a short tool timeout is never cut off in the middle of a run.
 
 from __future__ import annotations
 
+import codecs
 import contextlib
 import json
 import os
@@ -38,6 +39,7 @@ from . import envsetup, jsonsafe
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 TEXT_LIMIT = 200_000  # characters returned by read_file / log tails at most
 WRITE_LIMIT = 5_000_000  # bytes a tool call may write (bigger files: HTTP upload)
+FILE_LIMIT = 2 * 1024**3  # bytes of one file built from chunks
 FINAL = ("succeeded", "failed", "cancelled", "lost")
 
 
@@ -169,22 +171,42 @@ class Workspace:
                 "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime))}  # fmt: skip
 
     def read_text(self, p: str, offset: int = 0, limit: int = 20_000, tail: bool = False) -> dict:
+        """A window of `limit` characters of a text file, read as a stream: a big log or CSV is
+        never loaded whole (only its characters are counted)."""
         full = self.path(p, must_exist=True)
         if self.private(full):
             raise ServiceError(f"{self.rel(full)} is private (it holds the server's token)")
         if not full.is_file():
             raise ServiceError(f"{self.rel(full)} is a folder; list it with dlnet_files")
-        raw = full.read_bytes()
-        if b"\x00" in raw[:4096]:
-            raise ServiceError(
-                f"{self.rel(full)} is a binary file ({len(raw):,} bytes); download it over HTTP (GET /files/<path>)"
-            )
-        text = raw.decode("utf-8", errors="replace")
         limit = max(1, min(int(limit), TEXT_LIMIT))
-        start = max(len(text) - limit, 0) if tail else max(int(offset), 0)
-        chunk = text[start : start + limit]
-        return {"path": self.rel(full), "chars": len(text), "offset": start, "text": chunk,
-                "more": start + len(chunk) < len(text)}  # fmt: skip
+        offset = max(int(offset), 0)
+        size = full.stat().st_size
+        with open(full, "rb") as f:
+            head = f.read(4096)
+            if b"\x00" in head:
+                raise ServiceError(
+                    f"{self.rel(full)} is a binary file ({size:,} bytes); download it over HTTP (GET /files/<path>)"
+                )
+            f.seek(0)
+            total, window = 0, ""
+            start = None if tail else offset
+            dec = codecs.getincrementaldecoder("utf-8")("replace")
+            while True:
+                raw = f.read(1 << 20)
+                text = dec.decode(raw, final=not raw)
+                if start is not None and total + len(text) > start and len(window) < limit:
+                    window += text[
+                        max(start - total, 0) : max(start - total, 0) + limit - len(window)
+                    ]
+                if tail:
+                    window = (window + text)[-limit:]
+                total += len(text)
+                if not raw:
+                    break
+        if tail:
+            start = total - len(window)
+        return {"path": self.rel(full), "chars": total, "offset": start, "text": window,
+                "more": start + len(window) < total}  # fmt: skip
 
     def write(self, p: str, data: bytes, overwrite: bool = False) -> dict:
         full = self.path(p)
@@ -202,6 +224,43 @@ class Workspace:
         tmp.write_bytes(data)
         tmp.replace(full)
         return {"path": self.rel(full), "bytes": len(data)}
+
+    def write_chunk(
+        self,
+        p: str,
+        data: bytes,
+        offset: int | None = None,
+        append: bool = False,
+        overwrite: bool = False,
+    ) -> dict:
+        """Write one piece of a file that is uploaded in several calls: `offset` 0 starts the file (an
+        existing one needs overwrite), any other `offset` (or append=true) must equal the bytes already
+        there, so a lost or repeated piece is an error and never a corrupt file."""
+        full = self.path(p)
+        if self.write_protected(full):
+            raise ServiceError(
+                f"{self.rel(full)}: jobs/, runs/, trials/ and sweeps/ are written by the service "
+                "only; put your data in data/"
+            )
+        if full.is_dir():
+            raise ServiceError(f"{self.rel(full)} is a folder")
+        have = full.stat().st_size if full.exists() else 0
+        if offset is not None and offset < 0:
+            raise ServiceError("offset must be 0 or more")
+        offset = have if append else (offset or 0)
+        if offset == 0:
+            if full.exists() and not overwrite:
+                raise ServiceError(f"{self.rel(full)} exists; pass overwrite=true to replace it")
+        elif offset != have:
+            raise ServiceError(f"{self.rel(full)} has {have:,} bytes: the next piece starts at offset {have} "
+                               f"(got {offset}); upload the pieces in order")  # fmt: skip
+        if offset + len(data) > FILE_LIMIT:
+            raise ServiceError(f"a file may not be larger than {FILE_LIMIT:,} bytes")
+        full.parent.mkdir(parents=True, exist_ok=True)
+        with open(full, "wb" if offset == 0 else "ab") as f:
+            f.write(data)
+        return {"path": self.rel(full), "bytes": len(data), "size": offset + len(data),
+                "next_offset": offset + len(data)}  # fmt: skip
 
     def archive(self, p: str) -> dict:
         """Zip a folder of the workspace (a run, a package) next to it, for one download."""
@@ -403,6 +462,22 @@ class Jobs:
             f.seek(max(f.tell() - 64_000, 0))
             text = f.read().decode("utf-8", errors="replace")
         return [line[:500] for line in text.splitlines()[-max(1, int(lines)) :]]
+
+    def log_from(self, j: Job, offset: int = 0, limit: int = 20_000) -> dict:
+        """The log from byte `offset` (at most `limit` bytes); follow a job by calling again with `next_offset`."""
+        p, offset, limit = (
+            self.log_path(j),
+            max(int(offset), 0),
+            max(1, min(int(limit), TEXT_LIMIT)),
+        )
+        size = p.stat().st_size if p.exists() else 0
+        data = b""
+        if size > offset:
+            with open(p, "rb") as f:
+                f.seek(offset)
+                data = f.read(limit)
+        return {"offset": offset, "next_offset": offset + len(data), "size": size,
+                "text": data.decode("utf-8", errors="replace"), "more": offset + len(data) < size}  # fmt: skip
 
     def describe(self, j: Job, log_lines: int = 20) -> dict:
         now = time.time()

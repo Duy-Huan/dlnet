@@ -19,7 +19,8 @@ protocol are served side by side ("dual-era", specification 2026-07-28, basic/ve
            an unsupported version is answered with UnsupportedProtocolVersionError (-32022).
 
 Both: tools/list, tools/call (text content + structuredContent; tool errors as `isError`),
-prompts/list, prompts/get, notifications/progress for a call that carries a progress token, and
+prompts/list, prompts/get, resources/list, resources/read (report.md, model.py, architecture.svg of a
+package, leaderboard.md of a run), notifications/progress for a call that carries a progress token, and
 cancellation (notifications/cancelled; in the modern era a closed response stream).
 
 Client configuration: doc/mcp-server.md.
@@ -40,8 +41,13 @@ SUPPORTED = (*MODERN, *LEGACY)
 PROTOCOL = LEGACY[0]  # what `initialize` falls back to
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS = -32700, -32600, -32601, -32602
 HEADER_MISMATCH, UNSUPPORTED_VERSION = -32020, -32022
+RESOURCE_NOT_FOUND = -32002
 META = "io.modelcontextprotocol/"
-CAPABILITIES = {"tools": {"listChanged": False}, "prompts": {"listChanged": False}}
+CAPABILITIES = {
+    "tools": {"listChanged": False},
+    "prompts": {"listChanged": False},
+    "resources": {"listChanged": False, "subscribe": False},
+}
 LIST_TTL_MS = 3_600_000  # the tool and prompt lists only change with the DLNet version
 
 
@@ -133,6 +139,18 @@ class Protocol:
             result = {"tools": mcp_tools.TOOLS, **cache}
         elif method == "prompts/list":
             result = {"prompts": mcp_tools.PROMPTS, **cache}
+        elif method == "resources/list":
+            try:
+                result = {**self.svc.resource_list(params.get("cursor")), **cache}
+            except ServiceError as e:
+                return error(mid, INVALID_PARAMS, str(e))
+        elif method == "resources/read":
+            try:
+                result = self.svc.resource_read(params.get("uri"))
+            except ServiceError as e:
+                return error(mid, INVALID_PARAMS, str(e))
+            except (KeyError, OSError):
+                return error(mid, RESOURCE_NOT_FOUND, f"resource not found: {params.get('uri')}")
         elif method == "prompts/get":
             try:
                 text = mcp_tools.prompt_text(params.get("name"), params.get("arguments") or {})

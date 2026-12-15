@@ -21,6 +21,8 @@ import ipaddress
 import json
 import os
 import re
+import secrets
+import shutil
 import socket
 import threading
 import time
@@ -34,6 +36,9 @@ from pathlib import Path
 from . import envsetup, service, trials
 from .service import ServiceError
 
+RESOURCE_FILES = {"report.md": "text/markdown", "leaderboard.md": "text/markdown", "model.py": "text/x-python",
+    "architecture.svg": "image/svg+xml"}  # fmt: skip
+DIAGRAM_LIMIT = 100_000  # characters of an SVG a tool returns
 BUDGET = re.compile(r"^(\d+(?:\.\d+)?)(s|m|h|ep)$")
 S, I, B, N, O, A = (
     {"type": t} for t in ("string", "integer", "boolean", "number", "object", "array")
@@ -78,6 +83,92 @@ def tool(name, title, description, props, required=(), annotations=RO):
                             "additionalProperties": False}}  # fmt: skip
 
 
+def out(props=None, required=()):
+    """JSON Schema of a tool's structuredContent: the fields named here are typed, the others stay open."""
+    return {"type": "object", "properties": props or {}, "required": list(required),
+            "additionalProperties": True}  # fmt: skip
+
+
+JOB = {"job_id": S, "kind": S, "title": S, "status": S, "ok": {"type": ["boolean", "null"]}, "out": {"type": ["string", "null"]},
+       "run_seconds": {"type": ["number", "null"]}, "log": S, "log_tail": {**A, "items": S}, "error": {"type": ["string", "null"]},
+       "next": S}  # fmt: skip
+PAGE = {"total": I, "offset": I, "next_offset": {"type": ["integer", "null"]}}
+OUTPUTS = {
+    "dlnet_info": out(
+        {"dlnet": S, "torch": S, "device": O, "workspace": O, "limits": O, "zoo": O, "how_to": S}
+    ),
+    "dlnet_files": out({"folder": S, "entries": {**A, "items": O}, "truncated": B}, ["entries"]),
+    "dlnet_read_file": out({"path": S, "chars": I, "offset": I, "text": S, "more": B}, ["text"]),
+    "dlnet_write_file": out(
+        {"path": S, "bytes": I, "size": I, "next_offset": I}, ["path", "bytes"]
+    ),
+    "dlnet_fetch": out({"path": S, "bytes": I}, ["path"]),
+    "dlnet_profile": out({"plugin": S, "profile": O, "data_card": O}, ["plugin", "profile"]),
+    "dlnet_candidates": out(
+        {
+            "plugin": S,
+            "input": {"type": ["object", "null"]},
+            "data_card": O,
+            "candidates": {**A, "items": O},
+        }
+    ),
+    "dlnet_zoo": out({"ops": {**A, "items": O}, **PAGE, "more": B}, ["ops"]),
+    "dlnet_check_spec": out(
+        {"valid": B, "error": S, "params": I, "diagram_svg": S, "diagram_truncated": B}, ["valid"]
+    ),
+    "dlnet_design": out(
+        {**JOB, "run": S, "task": S, "metric": S, "verdict": O, "top_k": {**A, "items": O}}
+    ),
+    "dlnet_plan": out({**JOB, "plan": O}),
+    "dlnet_job": out({**JOB, "log_page": O}, ["job_id", "status"]),
+    "dlnet_jobs": out({"jobs": {**A, "items": O}}, ["jobs"]),
+    "dlnet_cancel": out(JOB, ["job_id", "status"]),
+    "dlnet_leaderboard": out(
+        {
+            "run": S,
+            "task": S,
+            "metric": S,
+            "verdict": O,
+            "top_k": {**A, "items": O},
+            "leaderboard_md": {"type": ["string", "null"]},
+        },
+        ["run", "top_k"],
+    ),
+    "dlnet_package": out(
+        {"package": S, "files": {**A, "items": S}, "config": O, "trained": B}, ["package", "config"]
+    ),
+    "dlnet_train": out({**JOB, "trial": S, "package": S, "val": O, "test": O, "params": I}),
+    "dlnet_env": out(),
+    "dlnet_colab_usage": out(),
+    "dlnet_trials": out({"trials": {**A, "items": O}, "count": I}, ["trials"]),
+    "dlnet_trial": out({"id": S, "status": S}),
+    "dlnet_trial_curve": out({"rows": {**A, "items": O}}),
+    "dlnet_trial_report": out(),
+    "dlnet_trial_compare": out({"markdown": S}),
+    "dlnet_trial_control": out(),
+    "dlnet_sweep": out(),
+    "dlnet_predict": out({**JOB, "predictions": S, "bytes": {"type": ["integer", "null"]}}),
+    "dlnet_paper": out({**JOB, "output": S}),
+    "dlnet_archive": out({"path": S, "bytes": I}, ["path"]),
+    "dlnet_compare": out(
+        {
+            "run": {"type": ["string", "null"]},
+            "metric": {"type": ["string", "null"]},
+            "entries": {**A, "items": O},
+            "best": O,
+            "markdown": S,
+        },
+        ["entries"],
+    ),
+    "dlnet_explain": out(
+        {"package": S, "run": S, "rank": I, "facts": O, "statements": {**A, "items": S}},
+        ["statements"],
+    ),
+    "dlnet_export": out({**JOB, "format": S, "path": S, "bytes": {"type": ["integer", "null"]}}),
+    "dlnet_delete_run": out({"deleted": S, "files": I, "bytes": I}, ["deleted"]),
+}
+
+
 DESIGN_ARGS = {**DATA_ARGS,
           "name": {**S, "description": "name of the run: results go to runs/<name> (default: made up)"},
           "budget": {**S, "default": "5m", "description": "wall clock (90s, 10m, 2h) or training epochs (400ep: "
@@ -113,9 +204,14 @@ TOOLS = [
          ["path"]),
     tool("dlnet_write_file", "Write a small file",
          "Write a file into the workspace (a CSV dataset, a paper card .yaml, a JSON of zoo specs): `text`, or "
-         "`base64` for binary content, at most 5 MB. Larger datasets are uploaded over HTTP: PUT /files/data/<name>.",
+         "`base64` for binary content, at most 5 MB per call. A larger file is written in pieces: call again with "
+         "`offset` = the `next_offset` of the previous call (or append=true); piece 1 has offset 0. "
+         "Over HTTP: PUT /files/data/<name>.",
          {"path": {**S, "description": "e.g. data/iris.csv"}, "text": S, "base64": S,
-          "overwrite": {**B, "default": False}}, ["path"],
+          "overwrite": {**B, "default": False},
+          "offset": {**I, "description": "byte position of this piece: 0 starts the file, otherwise it must "
+                     "equal the bytes already written (the `next_offset` returned)"},
+          "append": {**B, "default": False, "description": "add this piece at the end of the file"}}, ["path"],
          {**RW, "idempotentHint": True}),
     tool("dlnet_fetch", "Download a dataset",
          "Download a public https URL into data/ (only when the server was started with --allow-fetch; private "
@@ -133,11 +229,14 @@ TOOLS = [
           "limit": {**I, "default": 40}}, ["data"]),
     tool("dlnet_zoo", "Module catalogue",
          "Catalogue of zoo modules (ops) with input kinds, parameter values, tags and sources; use it to write "
-         "new architectures as zoo specs. Give `kind` to get only the modules usable on that tensor kind.",
-         {"kind": {**S, "description": "vec | seq | ser | map | vol | graph | ids"}}),
+         "new architectures as zoo specs. Give `kind` to get only the modules usable on that tensor kind. "
+         "Paged: `limit` modules from `offset` (default 40); `more` says whether `next_offset` has more.",
+         {"kind": {**S, "description": "vec | seq | ser | map | vol | graph | ids"},
+          "offset": {**I, "default": 0}, "limit": {**I, "default": 40}}),
     tool("dlnet_check_spec", "Check an architecture",
          "Statically check a zoo spec for an input kind and shape (no training): returns parameters, FLOPs and "
-         "output shape, or the error to fix. With diagram=true also returns the block diagram (SVG).",
+         "output shape, or the error to fix. With diagram=true also returns the block diagram (SVG, left out "
+         "when it is over 100 kB).",
          {"spec": {**O, "description": 'e.g. {"op": "seq", "body": [{"op": "conv_bn_act", "out": 32}, ...]}'},
           "kind": S, "dims": {**A, "items": I, "description": "input shape without the batch, e.g. [3, 32, 32]"},
           "diagram": {**B, "default": False}}, ["spec", "kind", "dims"]),
@@ -158,7 +257,9 @@ TOOLS = [
     tool("dlnet_job", "Status of a job",
          "Status, timing and the last log lines of a background job; when it has ended, its result (leaderboard "
          "of a design run, metrics of a training run, ...). `wait` blocks up to that many seconds for the end.",
-         {"job_id": S, "wait": {**WAIT, "default": 0}, "log_lines": {**I, "default": 20}}, ["job_id"]),
+         {"job_id": S, "wait": {**WAIT, "default": 0}, "log_lines": {**I, "default": 20},
+          "offset": {**I, "description": "also return `log_page`: the log from this byte (0 = the start); call "
+                     "again with its `next_offset` to follow a long job without re-reading the log"}}, ["job_id"]),
     tool("dlnet_jobs", "List jobs", "Recent background jobs, newest first.", {"limit": {**I, "default": 30}}),
     tool("dlnet_cancel", "Cancel a job", "Stop a queued or running job (its partial output stays in the workspace).",
          {"job_id": S}, ["job_id"], {**RW, "destructiveHint": True, "idempotentHint": True}),
@@ -257,16 +358,45 @@ TOOLS = [
     tool("dlnet_archive", "Zip a run or a package",
          "Zip a run or a package folder for one download; returns the zip's path and, over HTTP, its URL.",
          {"path": S}, ["path"], {**RW, "idempotentHint": True}),
+    tool("dlnet_compare", "Compare designs side by side",
+         "Packages of a run side by side, from leaderboard.json: family, origin, parameters, FLOPs, validation "
+         "mean ± noise, test, epochs, runs, whether the weights are trained, and the run's verdict. Give "
+         "`packages` (two or more folders of one or several runs) or `run` (all its Top-K). Names the best per column.",
+         {"packages": {**A, "items": S, "description": "package folders, e.g. runs/my-run/top1_cnn"},
+          "run": {**S, "description": "run name or folder: compare its whole Top-K"}}),
+    tool("dlnet_explain", "Why a design ranked where it did",
+         "The facts behind the rank of one package, taken from leaderboard.json (no new numbers): validation "
+         "against its neighbours and the noise, whether it is in the indistinguishable group of the one above, "
+         "cost against the others, test, and for rank 1 the verdict against the classical reference.",
+         {"package": {**S, "description": "package folder, e.g. runs/my-run/top2_cnn"}}, ["package"]),
+    tool("dlnet_export", "Export a trained package for deployment",
+         "Save the trained network of a package as a deployable graph with the package's own predict.py: "
+         "`format` onnx (needs the onnx and onnxscript packages), torchscript (a traced .ts) or pt2 (torch.export). "
+         "`data` is a few rows of the data (same format as for dlnet_predict) used as the example input. "
+         "Needs the weights: run dlnet_train first. Background job.",
+         {"package": S, "data": S, "format": {**S, "enum": ["onnx", "torchscript", "pt2"], "default": "onnx"},
+          "device": S, "wait": {**WAIT, "default": 45}}, ["package", "data"], RW),
+    tool("dlnet_delete_run", "Delete a run",
+         "Delete a run folder of runs/ (its packages, leaderboard, trial copies stay with their trials). "
+         "Refused while a job of the run is queued or running. Irreversible: archive it first to keep it.",
+         {"run": {**S, "description": "run name or folder, e.g. my-run or runs/my-run"}}, ["run"],
+         {**RW, "destructiveHint": True, "idempotentHint": True}),
 ]  # fmt: skip
+for _t in TOOLS:
+    _t["outputSchema"] = OUTPUTS[_t["name"]]
 
 INSTRUCTIONS = """DLNet turns a dataset into Top-K trained PyTorch baselines and compares them with \
 networks from papers under one protocol. All paths are relative to the server's workspace: \
 datasets live in data/, results in runs/<name>/. Start with dlnet_info and dlnet_files. Typical flow: \
-dlnet_profile (what the data is) -> optionally dlnet_zoo + dlnet_check_spec (write your own \
-architectures as zoo specs) -> dlnet_design (search, train, evaluate; long: it returns a job_id \
-when it does not finish within `wait`) -> dlnet_job (poll) -> dlnet_leaderboard -> dlnet_read_file \
-(report.md, model.py) -> dlnet_train / dlnet_predict on a package. Report numbers exactly as the \
-tools return them (validation mean ± std and the single test evaluation); do not invent results."""
+dlnet_profile (what the data is) -> dlnet_plan (cost, before spending the budget) -> optionally \
+dlnet_zoo + dlnet_check_spec (write your own architectures as zoo specs) -> dlnet_design (search, \
+train, evaluate; long: it returns a job_id when it does not finish within `wait`) -> dlnet_job (poll; \
+`offset` follows the log) -> dlnet_leaderboard -> dlnet_compare / dlnet_explain (side by side; why a \
+design ranked where it did) -> dlnet_read_file (report.md, model.py; also MCP resources) -> \
+dlnet_train -> dlnet_predict / dlnet_export (ONNX, TorchScript) on a package; dlnet_archive to \
+download, dlnet_delete_run to clean up. A file over 5 MB is written in pieces with dlnet_write_file \
+(`offset`). Report numbers exactly as the tools return them (validation mean ± std and the single \
+test evaluation); do not invent results."""
 
 PROMPTS = [
     {"name": "design_baselines", "title": "Design baselines for a dataset",
@@ -293,7 +423,9 @@ def prompt_text(name: str, a: dict) -> str:
                 + (f" and context {a['context']!r}" if a.get("context") else "")
                 + "; poll dlnet_job until it ends. 3) dlnet_leaderboard: report the Top-K with validation mean ± "
                 "std, the test score, parameters, and the verdict against the classical reference, exactly as "
-                "returned. 4) Read report.md of the top-1 package and summarise the architecture and the recipe.")  # fmt: skip
+                "returned. 4) dlnet_compare on the run and dlnet_explain on the top-1 package: say why it ranked "
+                "first and whether the packages below it are statistically distinguishable. 5) Read report.md of "
+                "the top-1 package and summarise the architecture and the recipe.")  # fmt: skip
     if name == "propose_architecture":
         return (f"For the dataset `{data}`: dlnet_profile, then dlnet_zoo for its tensor kind. Write 2-4 new "
                 f"architectures as zoo specs{' for this idea: ' + a['idea'] if a.get('idea') else ''}; validate each "
@@ -304,6 +436,18 @@ def prompt_text(name: str, a: dict) -> str:
                 "papers set to those cards. Report the 'Paper baselines' table next to DLNet's Top-K: the paper's "
                 "reported number, the result under DLNet's protocol, and the fidelity level of each card.")  # fmt: skip
     raise ServiceError(f"unknown prompt {name!r}")
+
+
+def _bound(x, items: int = 200, text: int = 5000):
+    """A JSON value with long lists and strings cut (marked), so one tool result stays small."""
+    if isinstance(x, dict):
+        return {k: _bound(v, items, text) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        out = [_bound(v, items, text) for v in x[:items]]
+        return out + [f"... {len(x) - items} more"] if len(x) > items else out
+    if isinstance(x, str) and len(x) > text:
+        return x[:text] + f"... ({len(x) - text} more characters)"
+    return x
 
 
 def _seconds(budget: str) -> float | None:
@@ -495,7 +639,10 @@ class Service:
             raise ServiceError(f"invalid content: {e}") from e
         if len(data) > service.WRITE_LIMIT:
             raise ServiceError(f"{len(data):,} bytes is over the {service.WRITE_LIMIT:,} byte limit of this tool; "
-                               "upload the file over HTTP (PUT /files/data/<name>)")  # fmt: skip
+                               "send it in pieces (`offset`, `append`) or upload it over HTTP (PUT /files/data/<name>)")  # fmt: skip
+        if a.get("offset") is not None or a.get("append"):
+            return self.ws.write_chunk(a["path"], data, None if a.get("offset") is None else int(a["offset"]),
+                                       bool(a.get("append")), bool(a.get("overwrite")))  # fmt: skip
         return self.ws.write(a["path"], data, bool(a.get("overwrite")))
 
     def tool_fetch(self, a, progress, cancelled):
@@ -572,7 +719,7 @@ class Service:
     def tool_profile(self, a, progress, cancelled):
         with self._torch:
             p, _, prof, card = self._prepare(a)
-        return {"plugin": p.name, "profile": prof, "data_card": card}
+        return {"plugin": p.name, "profile": _bound(prof), "data_card": _bound(card)}
 
     def tool_candidates(self, a, progress, cancelled):
         from . import advisor, seeds
@@ -599,9 +746,14 @@ class Service:
         if kind:
             if kind not in KINDS:
                 raise ServiceError(f"kind {kind!r}: one of {list(KINDS)}")
-            return {"ops": ops_catalogue(kind)}
-        return {"ops": [{"op": n, "kinds": list(o.kin), "params": o.space, "tags": sorted(o.tags),
-                         "source": o.source} for n, o in OPS.items()]}  # fmt: skip
+            rows = ops_catalogue(kind)
+        else:
+            rows = [{"op": n, "kinds": list(o.kin), "params": o.space, "tags": sorted(o.tags),
+                     "source": o.source} for n, o in OPS.items()]  # fmt: skip
+        off, lim = max(int(a.get("offset", 0)), 0), max(1, min(int(a.get("limit", 40)), 200))
+        more = off + lim < len(rows)
+        return {"ops": rows[off : off + lim], "total": len(rows), "offset": off,
+                "next_offset": off + lim if more else None, "more": more}  # fmt: skip
 
     def tool_check_spec(self, a, progress, cancelled):
         from . import zoo
@@ -624,7 +776,13 @@ class Service:
                 "head": "none",
             }
             try:
-                out["diagram_svg"] = diagram.svg(cfg)
+                svg = diagram.svg(cfg)
+                if len(svg) > DIAGRAM_LIMIT:
+                    out["diagram_truncated"] = True
+                    out["diagram_error"] = (f"the diagram is {len(svg):,} characters, over the {DIAGRAM_LIMIT:,} "
+                                            "limit: left out (check a smaller spec)")  # fmt: skip
+                else:
+                    out["diagram_svg"] = svg
             except (ValueError, KeyError, TypeError) as e:
                 out["diagram_error"] = str(e)
         return out
@@ -667,24 +825,17 @@ class Service:
             return self._board(ws.path(job.out))
         if job.kind == "plan":
             return {"plan": json.loads(ws.path(job.extra["plan"]).read_text())}
+        if job.kind == "train":
+            return {"package": job.extra.get("package"), **self._train_result(job)}
         log = (
             (self.jobs.log_path(job).read_text(errors="replace"))
             if self.jobs.log_path(job).exists()
             else ""
         )
-        if job.kind == "train":
-            out = {"package": job.extra.get("package")}
-            for key in ("val", "test"):
-                m = re.findall(rf"^{key}\s*:\s*(\{{.*\}})\s*$", log, re.MULTILINE)
-                if m:
-                    try:
-                        out[key] = json.loads(m[-1].replace("'", '"').replace("nan", "null"))
-                    except ValueError:
-                        out[key] = m[-1]
-            m = re.search(r"^params=([\d,]+)", log, re.MULTILINE)
-            if m:
-                out["params"] = int(m.group(1).replace(",", ""))
-            return out
+        if job.kind == "export":
+            p = ws.path(job.extra["export"])
+            return {"format": job.extra["format"], "path": ws.rel(p),
+                    "bytes": p.stat().st_size if p.exists() else None, **self._link(p)}  # fmt: skip
         if job.kind == "predict":
             p = ws.path(job.extra["out"])
             return {"predictions": ws.rel(p), "bytes": p.stat().st_size if p.exists() else None,
@@ -692,6 +843,20 @@ class Service:
         if job.kind == "paper":
             return {"output": log[-6000:], "run": job.out}
         return {}
+
+    def _train_result(self, job) -> dict:
+        """val / test / params of a finished training: the result.json that train.py writes into the
+        trial's folder (core.report_final), else the closing row of its metrics.jsonl."""
+        tid = job.extra.get("trial")
+        if not tid:
+            return {}
+        self.trials.get(tid)  # brings an older package's scores from its log into metrics.jsonl
+        d = self.trials.path(tid)
+        f = d / "result.json"
+        if f.exists():
+            return json.loads(f.read_text())
+        final = trials.read_metrics(d)["final"] or {}
+        return {k: final[k] for k in ("val", "test") if k in final}
 
     def _link(self, p: Path) -> dict:
         if not self.base_url:
@@ -789,7 +954,10 @@ class Service:
 
     def tool_job(self, a, progress, cancelled):
         job = self.jobs.get(a["job_id"])
-        return self._wait(job, {**a, "wait": a.get("wait", 0)}, progress, cancelled)
+        out = self._wait(job, {**a, "wait": a.get("wait", 0)}, progress, cancelled)
+        if a.get("offset") is not None:
+            out["log_page"] = self.jobs.log_from(job, int(a["offset"]))
+        return out
 
     def tool_jobs(self, a, progress, cancelled):
         return {"jobs": self.jobs.listing(int(a.get("limit", 30)))}
@@ -963,6 +1131,230 @@ class Service:
             argv += ["--out", str(out)]
         job = self.jobs.submit("paper", argv, out=out, title=f"paper {a['action']}")
         return self._wait(job, a, progress, cancelled)
+
+    # ------------------------------------------------------------------ compare / explain / export
+
+    def _entry(self, pkg: Path) -> tuple[dict, dict, Path]:
+        """(leaderboard row of a package, leaderboard.json of its run, run folder)."""
+        run = pkg.parent
+        f = run / "leaderboard.json"
+        if not f.exists():
+            raise ServiceError(f"{self.ws.rel(pkg)} is not in a finished design run (no leaderboard.json "
+                               f"in {self.ws.rel(run)}): see dlnet_leaderboard")  # fmt: skip
+        b = json.loads(f.read_text())
+        row = next((r for r in b.get("top_k", []) if r.get("name") == pkg.name), None)
+        if row is None:
+            raise ServiceError(f"{self.ws.rel(pkg)} is not a Top-K package of {self.ws.rel(run)}")
+        return row, b, run
+
+    def _flat(self, pkg: Path, row: dict, b: dict) -> dict:
+        arch = {}
+        if (pkg / "config.yaml").exists():
+            arch = json.loads((pkg / "config.yaml").read_text()).get("arch") or {}
+        e = {"package": self.ws.rel(pkg), "rank": row.get("rank"), "family": arch.get("family"),
+             "origin": row.get("origin"), "roles": row.get("roles"), "params": row.get("params"),
+             "flops": row.get("flops"), "val_mean": row.get("val_mean"), "val_noise": row.get("val_noise"),
+             "test": row.get("test"), "test_std": row.get("test_std"), "epochs": row.get("epochs"),
+             "n_runs": row.get("n_runs"), "group": row.get("group"), "trained": (pkg / "model.pt").exists()}  # fmt: skip
+        if row.get("rank") == 1:
+            e["verdict"] = b.get("verdict")
+        return e
+
+    def tool_compare(self, a, progress, cancelled):
+        pkgs = [self._package(p) for p in a.get("packages") or []]
+        run = None
+        if a.get("run"):
+            if pkgs:
+                raise ServiceError("give `packages` or `run`, not both")
+            folder = self._run_folder(a["run"])
+            board = self._board(folder)
+            pkgs = [self.ws.path(r["package"]) for r in board["top_k"] if r.get("package")]
+            run = board["run"]
+        if len(pkgs) < 2:
+            raise ServiceError(
+                "compare needs two or more packages (`packages`) or a `run` with a Top-K of two or more"
+            )
+        entries, metric = [], None
+        for pkg in pkgs:
+            row, b, _ = self._entry(pkg)
+            metric = metric or b.get("metric")
+            entries.append(self._flat(pkg, row, b))
+        best = {}
+        for key, hi in (("val_mean", True), ("params", False), ("flops", False)):
+            vals = [(e[key], e["package"]) for e in entries if e.get(key) is not None]
+            if vals:
+                best[key] = (max if hi else min)(vals)[1]
+        md = [
+            "| package | family | params | MFLOPs | val (mean ± noise) | test | trained |",
+            "|---|---|---|---|---|---|---|",
+        ]
+        for e in entries:
+            t = e["test"]
+            ts = ", ".join(f"{k} {v}" for k, v in t.items()) if isinstance(t, dict) else "-"
+            fl = "-" if e["flops"] is None else format(e["flops"] / 1e6, ".1f")
+            md.append(f"| {e['package']} | {e['family']} | {'-' if e['params'] is None else format(e['params'], ',')} | {fl} | {e['val_mean']} ± {e['val_noise']} "
+                      f"| {ts} | {'yes' if e['trained'] else 'no'} |")  # fmt: skip
+        return {
+            "run": run,
+            "metric": metric,
+            "entries": entries,
+            "best": best,
+            "markdown": "\n".join(md),
+        }
+
+    def tool_explain(self, a, progress, cancelled):
+        pkg = self._package(a["package"])
+        row, b, run = self._entry(pkg)
+        rows = b.get("top_k", [])
+        rk, metric = row["rank"], b.get("metric")
+        facts = {"rank": rk, "of": len(rows), "val_mean": row.get("val_mean"), "val_noise": row.get("val_noise"),
+                 "n_runs": row.get("n_runs"), "epochs": row.get("epochs"), "group": row.get("group"),
+                 "roles": row.get("roles"), "params": row.get("params"), "flops": row.get("flops"),
+                 "test": row.get("test"), "origin": row.get("origin")}  # fmt: skip
+        st = [
+            (
+                f"{pkg.name} is rank {rk} of {len(rows)} in {self.ws.rel(run)} "
+                f"(metric {metric}, validation {row.get('val_mean')} ± {row.get('val_noise')} over "
+                f"{row.get('n_runs')} run(s), {row.get('epochs')} epochs)."
+            )
+        ]
+        if row.get("roles"):
+            st.append(f"Roles it holds: {', '.join(row['roles'])}.")
+        for other in rows:
+            if abs(other["rank"] - rk) != 1:
+                continue
+            rel = "above" if other["rank"] < rk else "below"
+            gap = round(abs(other["val_mean"] - row["val_mean"]), 5)
+            noise = max(row.get("val_noise") or 0, other.get("val_noise") or 0)
+            same = other.get("group") == row.get("group")
+            facts[f"{rel}_neighbour"] = {"name": other["name"], "val_mean": other["val_mean"], "gap": gap,
+                                         "noise": noise, "same_group": same}  # fmt: skip
+            st.append(
+                f"{other['name']} ({rel}) has validation {other['val_mean']}: a gap of {gap} against a noise of "
+                f"{noise}; "
+                + (
+                    "same indistinguishable group (the order between them is not significant)."
+                    if same
+                    else "a different group (the difference is larger than the noise)."
+                )
+            )
+        if rk > 1 and rows[0].get("epochs") != row.get("epochs"):
+            st.append(f"It was ranked at {row.get('epochs')} epochs; rank 1 at {rows[0].get('epochs')} "
+                      "(models are ranked within the same epochs, more epochs first).")  # fmt: skip
+        for key, label in (("params", "parameters"), ("flops", "FLOPs")):
+            vals = sorted(r[key] for r in rows if r.get(key) is not None)
+            if row.get(key) is not None and vals:
+                pos = vals.index(row[key]) + 1
+                facts[f"{key}_order"] = f"{pos} of {len(vals)} (1 = smallest)"
+                st.append(f"{label}: {row[key]:,}, the {pos}. smallest of {len(vals)}.")
+        ob = b.get("objective") or {}
+        if ob.get("objective"):
+            front = [r.get("family") for r in ob.get("pareto_front", [])]
+            facts["objective"] = ob["objective"]
+            st.append(
+                f"The run's objective was {ob['objective']}; Pareto front (validation, parameters): {front}."
+            )
+        if rk == 1 and b.get("verdict"):
+            v = b["verdict"]
+            facts["verdict"] = v
+            st.append(("It beats" if v.get("beats_reference") else "It does NOT significantly beat")
+                      + f" the best reference ({v.get('best_reference')}): validation margin {v.get('val_margin')} "
+                      f"vs noise {v.get('val_noise')}, test margin {v.get('test_margin')} vs noise {v.get('test_noise')}.")  # fmt: skip
+        elif b.get("reference"):
+            ref = max(b["reference"], key=lambda r: r.get("val", float("-inf")))
+            st.append(f"Best reference {ref['name']}: validation {ref['val']} (this package: {row.get('val_mean')}). "
+                      "The verdict is computed for rank 1 only.")  # fmt: skip
+        for w in b.get("warnings") or []:
+            st.append(f"Run warning: {w}")
+        return {
+            "package": self.ws.rel(pkg),
+            "run": self.ws.rel(run),
+            "rank": rk,
+            "facts": facts,
+            "statements": st,
+        }
+
+    def tool_export(self, a, progress, cancelled):
+        pkg = self._package(a["package"])
+        if not (pkg / "model.pt").exists():
+            raise ServiceError(
+                f"{self.ws.rel(pkg)} has no trained weights (model.pt): run dlnet_train first"
+            )
+        fmt = a.get("format") or "onnx"
+        ext = {"onnx": ".onnx", "torchscript": ".ts", "pt2": ".pt2"}.get(fmt)
+        if ext is None:
+            raise ServiceError("format: onnx, torchscript or pt2")
+        data = self.ws.path(a["data"], must_exist=True)
+        dest = pkg / f"model{ext}"
+        argv = [*service.package_python(), str(pkg / "predict.py"), "--data", str(data), "--out",
+                str(self.ws.root / "jobs" / f"export-{secrets.token_hex(3)}.npy"), "--export", str(dest)]  # fmt: skip
+        if a.get("device"):
+            argv += ["--device", str(a["device"])]
+        job = self.jobs.submit("export", argv, cwd=pkg, out=pkg, title=f"export {self.ws.rel(pkg)} ({fmt})",
+                               extra={"export": self.ws.rel(dest), "format": fmt})  # fmt: skip
+        return self._wait(job, a, progress, cancelled)
+
+    def tool_delete_run(self, a, progress, cancelled):
+        run = self._run_folder(a["run"])
+        rel = self.ws.rel(run)
+        if run.parent != self.ws.root / "runs" or not run.is_dir():
+            raise ServiceError(f"{a['run']!r} is not a run folder of runs/ (see dlnet_files runs)")
+        for j in self.jobs.jobs.values():
+            if (
+                j.status not in service.FINAL
+                and j.out
+                and (self.ws.path(j.out) == run or run in self.ws.path(j.out).parents)
+            ):
+                raise ServiceError(
+                    f"job {j.id} ({j.status}) still works in {rel}: cancel it first (dlnet_cancel)"
+                )
+        files = [f for f in run.rglob("*") if f.is_file()]
+        size = sum(f.stat().st_size for f in files)
+        shutil.rmtree(run)
+        return {"deleted": rel, "files": len(files), "bytes": size}
+
+    # ------------------------------------------------------------------ resources
+
+    def resource_list(self, cursor=None, page: int = 100) -> dict:
+        """report.md, model.py, architecture.svg of every package and leaderboard.md of every run (MCP resources)."""
+        runs = self.ws.root / "runs"
+        items = []
+        for r in (
+            sorted((d for d in runs.iterdir() if d.is_dir()), key=lambda d: -d.stat().st_mtime)
+            if runs.is_dir()
+            else []
+        ):
+            for f in sorted(r.glob("leaderboard.md")) + sorted(r.glob("top*/*")):
+                if f.name in RESOURCE_FILES and f.is_file():
+                    rel = self.ws.rel(f)
+                    items.append({"uri": f"dlnet://{rel}", "name": rel, "mimeType": RESOURCE_FILES[f.name],
+                                  "size": f.stat().st_size})  # fmt: skip
+        try:
+            start = max(int(cursor or 0), 0)
+        except (TypeError, ValueError) as e:
+            raise ServiceError(f"cursor {cursor!r} is not one this server gave") from e
+        res = {"resources": items[start : start + page]}
+        if start + page < len(items):
+            res["nextCursor"] = str(start + page)
+        return res
+
+    def resource_read(self, uri: str) -> dict:
+        if not isinstance(uri, str) or not uri.startswith("dlnet://runs/"):
+            raise ServiceError(
+                f"unknown resource {uri!r}: dlnet://runs/<run>/... (see resources/list)"
+            )
+        full = self.ws.path(urllib.parse.unquote(uri.removeprefix("dlnet://")))
+        if self.ws.root / "runs" not in full.parents:
+            raise ServiceError(f"unknown resource {uri!r}: only files of runs/ are resources")
+        if full.name not in RESOURCE_FILES or not full.is_file():
+            raise KeyError(uri)
+        text = full.read_bytes()[: service.TEXT_LIMIT * 4].decode("utf-8", errors="replace")
+        if len(text) > service.TEXT_LIMIT:
+            text = (
+                text[: service.TEXT_LIMIT]
+                + "\n... (cut: read the rest with dlnet_read_file offset)"
+            )
+        return {"contents": [{"uri": uri, "mimeType": RESOURCE_FILES[full.name], "text": text}]}
 
     def tool_archive(self, a, progress, cancelled):
         r = self.ws.archive(a["path"])

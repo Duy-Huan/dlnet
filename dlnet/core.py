@@ -646,6 +646,10 @@ def report_final(tr) -> None:
     track = track_dir()
     if track is not None:
         track_row(track, {"final": True, "val": val, "test": test})
+        params = sum(p.numel() for p in tr.model.parameters())
+        (track / "result.json").write_text(
+            json.dumps(_json_safe({"val": val, "test": test, "params": params}))
+        )
 
 
 # ------------------------------------------------------------------------ artifacts
