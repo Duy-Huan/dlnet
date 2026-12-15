@@ -87,11 +87,10 @@ def _sample_conv(kind, dims, rng, w):
         seq = [N("conv_bn_act", out=max(w, 16), k=1, s=1, act="identity", norm="none"), N("tokens")]
         return S(*seq, *_sample_seq((dims[1], max(w, 16)), rng, max(w, 16))["body"])
     if kind == "map" and rng.random() < 0.2:  # patch-token transformer
-        for patch in (4, 2, 1):
-            if all(d % patch == 0 for d in dims[1:]):
-                dim = int(_pick(rng, [32, 64]))
-                body = _sample_seq((int(np.prod(dims[1:]) // patch**2), dim), rng, dim)["body"]
-                return S(N("patchify", dim=dim, patch=patch), *body)
+        patch = next(p for p in (4, 2, 1) if all(d % p == 0 for d in dims[1:]))  # 1 always divides
+        dim = int(_pick(rng, [32, 64]))
+        body = _sample_seq((int(np.prod(dims[1:]) // patch**2), dim), rng, dim)["body"]
+        return S(N("patchify", dim=dim, patch=patch), *body)
     stem = rand_params("conv_bn_act", rng, out=w, k=_pick(rng, [3, 5]), s=1)
     stages = [_stage(kind, rng, w * 2**i, i == 0, True) for i in range(n)]
     return S(stem, *stages)
