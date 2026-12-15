@@ -45,6 +45,7 @@ SEGMENTATION = (
     "fcn", "unet", "deconvnet", "unetpp", "fpn", "deeplabv3", "deeplabv3plus", "pspnet", "linknet",
     "upernet", "segformer",
 )  # fmt: skip
+VOLUME = ("cnn3d", "resnet3d")  # 3D images (kind `vol`)
 TIMESERIES = (
     "tcn",
     "gru",

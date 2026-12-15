@@ -112,6 +112,21 @@ def _audio(tmp, leak):
     return tmp / "a.npz", []
 
 
+def _volume(tmp, leak):
+    """Small 3D volumes of 12 subjects (two per class pattern); the planted leak is a copy of every
+    subject under a new subject id."""
+    rng = np.random.default_rng(0)
+    subject = np.repeat(np.arange(12), 6)
+    y = (subject % 2).astype(int)
+    vol = rng.normal(scale=0.5, size=(72, 8, 8, 8)).astype(np.float32)
+    for i in np.flatnonzero(y):
+        vol[i, 2:6, 2:6, 2:6] += 2.0
+    if leak:
+        vol, y, subject = _duplicate(vol), _duplicate(y), np.concatenate([subject, subject + 100])
+    np.savez(tmp / "v.npz", vol=vol, y=y, subject=subject)
+    return tmp / "v.npz", []
+
+
 def _graph(tmp, leak):
     rng = np.random.default_rng(0)
     g, n = 60, 10
@@ -176,6 +191,7 @@ DATASETS = {
     "image_reconstruction": _image_reconstruction,
     "timeseries": _timeseries,
     "audio": _audio,
+    "volume": _volume,
     "graph": _graph,
     "recsys": _recsys,
     "hsi": _hsi,

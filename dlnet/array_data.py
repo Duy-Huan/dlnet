@@ -21,6 +21,10 @@ except ImportError:  # inside an exported package (core.py sits next to this fil
     import core
 
 KINDS = ("image", "timeseries", "segmentation", "graph", "ids", "reconstruction")
+GROUPED = (
+    "audio",
+    "volume",
+)  # kinds whose split keeps an independent unit (recording, subject) whole
 IGNORE = -100  # label of pixels that do not count (torch CrossEntropyLoss default)
 
 
@@ -86,6 +90,11 @@ def to_channels_first(X: np.ndarray, kind: str) -> np.ndarray:
     3-channel images. See tests/test_regression.py.
     """
     X = X.astype(np.float32)
+    if kind == "volume":
+        X = X[..., None] if X.ndim == 4 else X
+        if X.ndim != 5:
+            raise SystemExit(f"volumes must be (N, D, H, W) or (N, D, H, W, C), got {X.shape}")
+        return np.ascontiguousarray(X.transpose(0, 4, 1, 2, 3))
     if kind == "image":
         if X.ndim == 3:
             X = X[..., None]
@@ -104,7 +113,7 @@ def build(X: np.ndarray, y: np.ndarray, kind: str, task: str, seed: int = 0, gro
 
     `groups` (audio: the recording of each window): the split is made over the groups, so a group
     is never in two splits."""
-    layout = "timeseries" if kind == "audio" else kind  # same tensor layout as a series
+    layout = "timeseries" if kind == "audio" else kind  # a waveform is laid out as a series
     X = to_channels_first(X, layout)
     if not np.isfinite(X).all():
         raise SystemExit("X contains NaN or infinite values; clean the data first")
@@ -182,7 +191,7 @@ def build_segmentation(X: np.ndarray, y: np.ndarray, seed: int = 0) -> dict:
 
 def build_any(X, y, kind: str, task: str, seed: int = 0, groups=None) -> dict:
     """Dispatch on the kind stored in config.yaml (used by the exported train.py)."""
-    if kind == "audio":
+    if kind in GROUPED:
         return build(X, y, kind, task, seed, groups)
     if kind == "segmentation":
         return build_segmentation(X, y, seed)

@@ -29,6 +29,7 @@ PLUGINS_ARRAYS = (
     "image_segmentation",
     "timeseries",
     "audio",
+    "volume",
     "graph",
     "recsys",
 )

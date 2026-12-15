@@ -415,7 +415,7 @@ propose Top-K deep learning baselines for a dataset
 | `--degrade` |  | `bicubic` | [hsi_sr] how the low-resolution input is simulated (one of: bicubic, gauss) |
 | `--x-key` |  |  | [image/timeseries] array name of the inputs (X) |
 | `--y-key` |  |  | [image/timeseries] array name of the targets (y) |
-| `--group-key` |  |  | [audio] array naming the recording of each window (recording) |
+| `--group-key` |  |  | [audio] array naming the recording of each sample (recording) |
 
 ## `dlnet plan`
 
@@ -489,7 +489,7 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--degrade` |  | `bicubic` | [hsi_sr] how the low-resolution input is simulated (one of: bicubic, gauss) |
 | `--x-key` |  |  | [image/timeseries] array name of the inputs (X) |
 | `--y-key` |  |  | [image/timeseries] array name of the targets (y) |
-| `--group-key` |  |  | [audio] array naming the recording of each window (recording) |
+| `--group-key` |  |  | [audio] array naming the recording of each sample (recording) |
 | `--save` |  |  | also write the plan as JSON to this file |
 
 ## `dlnet latex`

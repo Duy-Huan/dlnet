@@ -13,5 +13,6 @@ A plugin is the part of DLNet that understands one kind of input data: `detect` 
 | `image_reconstruction` | `.npz` | reconstruction | image | mse, psnr |
 | `timeseries` | `.npz` | classification, regression | series | accuracy, balanced_accuracy, rmse, r2 |
 | `audio` | `.npz` | classification, regression | recording | accuracy, balanced_accuracy, rmse, r2 |
+| `volume` | `.npz` | classification, regression | subject | accuracy, balanced_accuracy, rmse, r2 |
 | `graph` | `.npz` | classification, regression | whole graph | accuracy, balanced_accuracy, rmse, r2 |
 | `recsys` | `.npz` | classification, regression | interaction | accuracy, balanced_accuracy, rmse, r2 |

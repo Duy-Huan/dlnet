@@ -202,6 +202,8 @@ SPACE = {
         }
         for f in recipes.SEGMENTATION
     },
+    "cnn3d": {"width": [8, 16], "depth": [2, 3], "dropout": [0.0, 0.2]},
+    "resnet3d": {"width": [8, 16], "depth": [1, 2], "dropout": [0.0, 0.2]},
     "tcn": {"width": [32, 64], "depth": [2, 3, 4], "dropout": [0.0, 0.1], "kernel": [3, 5, 7]},
     "gru": {"width": [32, 64], "depth": [1, 2], "dropout": [0.0, 0.1]},
     "ts_transformer": {"width": [32, 64], "depth": [1, 2], "dropout": [0.0, 0.1]},

@@ -147,6 +147,7 @@ def _registry() -> dict[str, DomainPlugin]:
     from .hsi import HSIPlugin
     from .hsi_sr import HSISuperResolutionPlugin
     from .tabular import TabularPlugin
+    from .volume import VolumePlugin
 
     plugins = (
         TabularPlugin(),
@@ -157,6 +158,7 @@ def _registry() -> dict[str, DomainPlugin]:
         ImageReconstructionPlugin(),
         TimeSeriesPlugin(),
         AudioPlugin(),
+        VolumePlugin(),
         GraphClassificationPlugin(),
         RecommendationPlugin(),
     )
