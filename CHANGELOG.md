@@ -6,6 +6,12 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Added
+- **Release gate** (agent.md 11.3): `release.yml` has a `gate` job that runs the whole `ci.yml` (lint, tests on 3.10-3.12 with no skip, regression, e2e, coverage at `fail_under = 100`) before any installer is built or a tag is created, unless `promote.yml` already ran it on the same tree (`ci_done`). `tests/test_release.py::test_release_gate_cannot_be_weakened` pins the wiring and the 100 % floor.
+
+### Changed
+- `promote.yml` is manual (`workflow_dispatch`): a push to `dev` only runs CI, and the agent that owns `main` starts the `dev -> main` merge and the release by hand.
+
 ### Fixed
 - Install detection no longer reports `unknown` for a package install under `/opt/dlnet` when `rpm -qf` / `dpkg -S` give no answer (seen on the x64 CI container): it also asks about `/usr/bin/dlnet` and then falls back to the package manager the system has.
 - `dlnet update --yes` and `dlnet uninstall --yes` ask `apt` / `dnf` not to ask again (`-y`): without a terminal the package manager aborted at "Is this ok [y/N]" and the package stayed installed. The rpm build skips rpm's post-build `rmbuild` step (it failed after the rpm was written), and the install test shows the container's output when it fails.

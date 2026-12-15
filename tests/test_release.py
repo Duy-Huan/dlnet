@@ -105,6 +105,38 @@ def test_workflows_wire_release_after_promote():
     assert {"workflow_call", "workflow_dispatch"} <= set(triggers)
 
 
+def test_promote_runs_only_when_the_main_agent_dispatches_it():
+    """A push to dev only runs CI; merging dev into main and releasing is the main agent's step."""
+    import yaml
+
+    promote = yaml.safe_load((ROOT / ".github/workflows/promote.yml").read_text())
+    assert list(promote.get("on", promote.get(True))) == ["workflow_dispatch"]
+    ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    assert "dev" in ci.get("on", ci.get(True))["push"]["branches"]
+
+
+def test_release_gate_cannot_be_weakened():
+    """No tag without 100 % coverage, the regression job and a green CI (agent.md 11.3)."""
+    import tomllib
+    import yaml
+
+    cfg = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    assert cfg["tool"]["coverage"]["report"]["fail_under"] == 100
+    assert "regression" in cfg["tool"]["pytest"]["ini_options"]["markers"][0]
+    ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    assert {"regression", "coverage", "test", "e2e", "lint"} <= set(ci["jobs"])
+    assert "coverage report" in (ROOT / ".github/workflows/ci.yml").read_text()
+    wf = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
+    assert wf["jobs"]["gate"]["uses"].endswith("ci.yml")
+    assert "gate" in wf["jobs"]["installers"]["needs"]
+    triggers = wf.get("on", wf.get(True))
+    assert triggers["workflow_call"]["inputs"]["ci_done"]["default"] is False
+    promote = yaml.safe_load((ROOT / ".github/workflows/promote.yml").read_text())
+    assert promote["jobs"]["release"]["with"]["ci_done"] is True
+    assert promote["jobs"]["release"]["needs"] == "promote"
+    assert promote["jobs"]["promote"]["needs"] == "ci"
+
+
 # --- npm launcher (packaging/npm) stays on the project version ---
 
 

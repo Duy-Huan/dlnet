@@ -1,12 +1,9 @@
 name: Promote dev to main
 
 on:
-  push:
-    branches: [dev]
-    paths-ignore:  # data and results of the example runs: no code, nothing for CI to check
-      - "examples/*/*/input/**"
-      - "examples/*/*/output/**"
-      - "examples/*/*/qc/**"
+  # Manual only. The agent that owns main runs this when dev is ready (CI already runs on every
+  # push to dev, from ci.yml). Pushing to dev must never open or merge the dev -> main PR.
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -60,4 +57,6 @@ jobs:
       packages: write  # job `image` of release.yml pushes ghcr.io/duy-huan/dlnet; a called workflow cannot exceed this
       id-token: write  # job `npm` of release.yml publishes with provenance
     uses: ./.github/workflows/release.yml
+    with:
+      ci_done: true  # the `ci` job above ran ci.yml on this tree: no second run in release.yml
     secrets: inherit  # NPM_TOKEN reaches the npm job (it is skipped, not failed, when the secret is absent)
