@@ -215,7 +215,7 @@ def setup(wheel: str = "auto", index_url: str | None = None, dry_run: bool = Fal
     `auto` does nothing (and says why) unless there is a GPU and torch does not already use it."""
     sc = scan()
     pl = plan(sc, wheel, index_url)
-    out = {"scan": sc, "plan": pl, "installed": False, "dry_run": dry_run}
+    out: dict = {"scan": sc, "plan": pl, "installed": False, "dry_run": dry_run}
     log(f"[env] {sc['kind']}: {pl['reason']}")
     if auto and not pl["gpu_wheel"]:
         return {**out, "skipped": "no GPU wheel is needed here"}

@@ -470,7 +470,7 @@ def _bracket_rungs(alive, rungs, unit, deadline, done, first_rung, pace, failure
     for i, (n_i, ep) in enumerate(rungs):
         if i and clock.now() > deadline:  # budget spent: keep what the last rung gave
             break
-        finished = []
+        finished: list = []
         for a in alive[: max(n_i, 1)]:
             if clock.now() > deadline and (done or finished):
                 break

@@ -33,24 +33,11 @@ The listed modules are exempt through `[[tool.mypy.overrides]] ignore_errors = t
 | `dlnet.mcp_server` | 2 |
 | `dlnet.meta` | 2 |
 | `dlnet.paper_import.tracing` | 2 |
-| `dlnet.colab_runner` | 1 |
-| `dlnet.envsetup` | 1 |
-| `dlnet.hparams` | 1 |
-| `dlnet.latex` | 1 |
-| `dlnet.objectives` | 1 |
-| `dlnet.plugins.arrays` | 1 |
-| `dlnet.reference` | 1 |
-| `dlnet.sweep` | 1 |
-| `dlnet.unfold_run` | 1 |
-| `dlnet.zoo.core` | 1 |
-| `dlnet.zoo.dense` | 1 |
-| `dlnet.zoo.ops_basic` | 1 |
 | `dlnet.zoo.ops_prim` | 1 |
 | `dlnet.cli` | 1 |
 | `dlnet.mcp_tools_explore` | 5 |
 | `dlnet.mcp_tools_files` | 5 |
 | `dlnet.mcp_tools_lab` | 1 |
-| `dlnet.search` | 1 |
 | `dlnet.ui_app` | 14 |
 | `dlnet.ui_mcp` | 4 |
 | `dlnet.zoo.ops_prim_tensor` | 56 |
@@ -58,3 +45,5 @@ The listed modules are exempt through `[[tool.mypy.overrides]] ignore_errors = t
 Total: 197 at the 2.5.0 measurement, plus 87 in the modules added by the refactor merges (listed last).
 
 shellcheck 0.10.0 over `packaging/linux/postinst`, `packaging/linux/prerm`, `packaging/macos/postinstall`, `scripts/hooks/pre-push` and `scripts/setup_env.sh`: 0 findings, so there is no exemption list for it.
+
+Tightened since the baseline (annotation-only fixes, no behavior change; removed from the table above and from `pyproject.toml`): `dlnet.latex`, `dlnet.envsetup`, `dlnet.zoo.dense`, `dlnet.colab_runner`, `dlnet.search`, `dlnet.reference`, `dlnet.zoo.core`, `dlnet.zoo.ops_basic`, `dlnet.hparams`, `dlnet.sweep`, `dlnet.objectives`, `dlnet.unfold_run`, `dlnet.plugins.arrays` (1 error each). `dlnet.mcp_tools_lab` (1 error: `self.colab` is provided by another class) stays listed.

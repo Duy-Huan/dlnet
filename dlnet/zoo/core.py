@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import torch
@@ -59,7 +60,7 @@ class OpDef:
     space: dict
     tags: frozenset
     source: str
-    build: callable
+    build: Callable
     doc: str = ""
     defaults: dict = field(default_factory=dict)
 

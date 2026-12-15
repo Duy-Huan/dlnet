@@ -53,7 +53,7 @@ def rows(board: dict) -> list[dict]:
         if not c:
             continue
         v = (p.get("vs_top1") or {}).get("verdict")
-        mark = {"worse": r"$^\dagger$", "better": r"$^\ddagger$"}.get(v, "")
+        mark = {"worse": r"$^\dagger$", "better": r"$^\ddagger$"}.get(v or "", "")
         out.append({"name": p.get("paper", p.get("name")), "kind": "paper", "params": p.get("params"),
                     "val": c.get("val_mean"), "val_std": c.get("val_std"),
                     "test": (c.get("test") or {}).get("score"), "test_std": c.get("test_std"),

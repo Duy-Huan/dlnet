@@ -37,7 +37,7 @@ def run_reference(data: dict) -> list[dict]:
     for name, m in models.items():
         t0 = time.time()
         m.fit(data["Xnp"]["tr"], data["y_raw"]["tr"])
-        res = {"name": name, "seconds": round(time.time() - t0, 1)}
+        res: dict = {"name": name, "seconds": round(time.time() - t0, 1)}
         for sp in ("va", "te"):
             pred = m.predict(data["Xnp"][sp])
             res[sp] = compute_metrics(

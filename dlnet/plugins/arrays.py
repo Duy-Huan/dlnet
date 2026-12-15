@@ -255,7 +255,7 @@ class ArrayPlugin(DomainPlugin):
 
     train_template = TRAIN_PY
     test_template = TEST_PY
-    metric_keys = ("accuracy", "balanced_accuracy", "rmse", "r2")
+    metric_keys: tuple[str, ...] = ("accuracy", "balanced_accuracy", "rmse", "r2")
 
     def add_arguments(self, parser):
         try:  # both array plugins share these options; --task is registered by tabular
@@ -454,7 +454,7 @@ class ImageReconstructionPlugin(ArrayPlugin):
     name, kind, domain = "image_reconstruction", "reconstruction", "reconstruction"
     families = recipes.RECONSTRUCTION
     train_template, test_template = RECON_TRAIN_PY, RECON_TEST_PY
-    metric_keys = ("mse", "psnr")
+    metric_keys: tuple[str, ...] = ("mse", "psnr")
 
     def detect(self, path):
         if not str(path).lower().endswith(".npz"):

@@ -61,7 +61,7 @@ def nondominated_sort(points) -> list[list[int]]:
     """Fronts of indices (front 0 = Pareto front) for maximising score and minimising cost."""
     n = len(points)
     dom_by = [0] * n
-    dominated = [[] for _ in range(n)]
+    dominated: list[list[int]] = [[] for _ in range(n)]
     for i in range(n):
         for j in range(n):
             if i != j and dominates(points[i], points[j]):

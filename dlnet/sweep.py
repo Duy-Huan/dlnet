@@ -379,7 +379,8 @@ class Sweeps:
                           "reason": f"not comparable with the ranked groups ({pick[0]} seed(s), epochs {pick[1]}): "
                                     f"it has {c[0]} successful seed(s), epochs {c[1]}"} for g in gs]  # fmt: skip
         best = out[0]
-        pv, diffs = [], []
+        pv: list = []
+        diffs: list = []
         for g in out:
             common = sorted(set(g["seeds"]) & set(best["seeds"]))
             if g is best or not common:

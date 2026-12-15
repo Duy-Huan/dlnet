@@ -102,7 +102,9 @@ def _run(args) -> int:
             "fista": {"lam": lam_f, "val": fista_va,
                       "test": unfold.nmse_db(unfold.fista(A, Y[te], lam_f, K), X[te])},
         }  # fmt: skip
-        vals, tests, best_state = [], [], None
+        vals: list = []
+        tests: list = []
+        best_state = None
         for s in range(args.seeds):
             torch.manual_seed(args.seed + s)
             net = unfold.LISTA(A, K, lam=lam_i, shared=args.shared)

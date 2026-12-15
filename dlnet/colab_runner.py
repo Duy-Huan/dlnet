@@ -119,6 +119,7 @@ def _train_on_session(
     threading.Thread(target=_poller, args=(name, d, stop), daemon=True).start()
     p = colab.popen(["exec", "-s", name, "-f", str(remote), "--timeout", "0"], stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)  # fmt: skip
+    assert p.stdout is not None  # stdout=PIPE above
     try:
         for line in p.stdout:
             print(line, end="", flush=True)
