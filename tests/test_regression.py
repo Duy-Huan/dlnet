@@ -2353,3 +2353,39 @@ def test_a_clean_split_has_no_duplicate_warning_and_the_warning_is_not_repeated(
     }
     leakage.check(few)
     assert not few.get("warnings")  # one natural repeat in 101 rows is below 1 %: silent
+
+
+def test_near_duplicates_and_overlapping_windows_across_the_split_are_reported():
+    """Copies with float noise, and sliding windows of one recording split at random, leak like
+    exact duplicates but exact matching cannot see them (dlnet/leakage.py)."""
+    from dlnet import leakage
+
+    rng = np.random.default_rng(0)
+    base = rng.normal(size=(60, 5))
+    noisy = base + rng.normal(scale=1e-5, size=base.shape)  # equal after rounding to 3 decimals
+    near = {"Xtr": base.copy(), "Xva": noisy[:30], "Xte": rng.normal(size=(30, 5))}
+    assert leakage.duplicate_overlap(near) == (0, 60)  # exact matching sees nothing
+    leakage.check(near)
+    assert any("near-duplicates" in w for w in near["warnings"])
+
+    sig = rng.normal(size=400)  # one recording, windows of 32 samples every 8 samples
+    win = np.stack([sig[i : i + 32] for i in range(0, 368, 8)])[:, None, :]  # (N, 1, T)
+    order = rng.permutation(len(win))
+    cut = int(0.6 * len(win))
+    lapped = {"Xtr": win[order[:cut]], "Xva": win[order[cut:]], "Xte": win[order[cut:]][:0]}
+    shared, total = leakage.window_overlap(lapped)
+    assert total == len(order) - cut and shared > 0
+    leakage.check(lapped)
+    assert any("overlapping windows" in w for w in lapped["warnings"])
+
+    apart = {"Xtr": win[:20], "Xva": win[30:], "Xte": win[:0]}  # whole stretches kept apart (gap)
+    assert leakage.window_overlap(apart)[0] == 0
+    flat = {"Xtr": np.zeros((5, 1, 32)), "Xva": np.zeros((5, 1, 32)), "Xte": np.zeros((5, 1, 32))}
+    assert leakage.window_overlap(flat)[0] == 0  # silence is not a shared window
+    assert (
+        leakage.window_overlap(
+            {"Xtr": np.ones((4, 3)), "Xva": np.ones((2, 3)), "Xte": np.ones((2, 3))}
+        )[0]
+        == 0
+    )
+    assert leakage.window_overlap({}) == (0, 0)
