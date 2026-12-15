@@ -20,7 +20,7 @@ import zipfile
 
 import pytest
 
-from dlnet import mcp_http, mcp_server, mcp_tools, service
+from dlnet import mcp_http, mcp_server, mcp_tools, mcp_tools_files, service
 
 TOKEN = "test-token-123"
 V = "io.modelcontextprotocol/protocolVersion"
@@ -653,8 +653,10 @@ class _Body(io.BytesIO):
 
 def _fetch_svc(tmp_path, monkeypatch, ip="93.184.216.34", body=b"x" * 10):
     svc = mcp_tools.Service(tmp_path / "ws", allow_fetch=True)
-    monkeypatch.setattr(mcp_tools.socket, "getaddrinfo", lambda h, p: [(0, 0, 0, "", (ip, p))])
-    monkeypatch.setattr(mcp_tools, "_open", lambda req, timeout: _Body(body))
+    monkeypatch.setattr(
+        mcp_tools_files.socket, "getaddrinfo", lambda h, p: [(0, 0, 0, "", (ip, p))]
+    )
+    monkeypatch.setattr(mcp_tools_files, "_open", lambda req, timeout: _Body(body))
     return svc
 
 
@@ -699,7 +701,7 @@ def test_fetch_unresolvable_cancelled_and_failed(tmp_path, monkeypatch):
     def nores(h, p):
         raise OSError("no such host")
 
-    monkeypatch.setattr(mcp_tools.socket, "getaddrinfo", nores)
+    monkeypatch.setattr(mcp_tools_files.socket, "getaddrinfo", nores)
     with pytest.raises(mcp_tools.ServiceError, match="cannot resolve"):
         svc.tool_fetch({"url": "https://nowhere.example/a.npz"}, lambda *a: None, lambda: False)
 
@@ -712,7 +714,7 @@ def test_fetch_unresolvable_cancelled_and_failed(tmp_path, monkeypatch):
     def down(req, timeout):
         raise OSError("connection reset")
 
-    monkeypatch.setattr(mcp_tools, "_open", down)
+    monkeypatch.setattr(mcp_tools_files, "_open", down)
     with pytest.raises(mcp_tools.ServiceError, match="download failed"):
         svc.tool_fetch({"url": "https://example.org/c.npz"}, lambda *a: None, lambda: False)
 

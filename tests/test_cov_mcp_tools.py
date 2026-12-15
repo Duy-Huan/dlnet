@@ -10,7 +10,7 @@ import sys
 import pytest
 from test_mcp_http import _fetch_svc
 
-from dlnet import mcp_tools, service
+from dlnet import mcp_tools, mcp_tools_files, service
 from dlnet.service import ServiceError
 
 
@@ -71,7 +71,7 @@ def test_a_download_over_4_gb_is_refused(tmp_path, monkeypatch):
         def read(self, n):
             return Huge(b"x")
 
-    monkeypatch.setattr(mcp_tools, "_open", lambda req, timeout: Body())
+    monkeypatch.setattr(mcp_tools_files, "_open", lambda req, timeout: Body())
     with pytest.raises(ServiceError, match="larger than 4 GB"):
         svc.tool_fetch({"url": "https://example.org/big.npz"}, nop, lambda: False)
 
