@@ -156,7 +156,7 @@ def reconstruction(cfg, dims):
 
 # ------------------------------------------------------------ super-resolution
 
-HSI_SR = ("srcnn", "vdsr", "edsr", "rcan", "sspsr", "fcnn3d", "swinir", "mst")
+HSI_SR = ("srcnn", "vdsr", "edsr", "rcan", "sspsr", "fcnn3d", "swinir", "mst", "lowrank")
 
 
 def hsi_sr(cfg, dims):
@@ -177,6 +177,13 @@ def hsi_sr(cfg, dims):
             "swinir_rstb", depth=2, heads=2, window=4, mlp_ratio=2.0, resi_connection="1conv"
         ),
         "mst": lambda: N("spectral_msab", heads=1, blocks=1),  # MST++ (Cai et al. 2022)
+        "lowrank": lambda: (
+            S(  # CP convolution, then a low-rank spectral correction (v2.6.0 tensor line)
+                N("cp_conv", rank=8, k=3),
+                N("act", act="relu"),
+                N("spectral_subspace", rank=4, residual=1),
+            )
+        ),
     }
     if f not in block:
         raise ValueError(f"unknown super-resolution family {f!r}")

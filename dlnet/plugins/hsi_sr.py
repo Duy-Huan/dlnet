@@ -90,6 +90,10 @@ SPACE = {
     "fcnn3d": {"width": [8, 16], "depth": [2, 3]},
     "swinir": {"width": [32, 64], "depth": [1, 2]},  # SwinIR RSTB blocks (v2.6.0 transformer line)
     "mst": {"width": [32, 64], "depth": [1, 2]},  # MST++ spectral attention blocks
+    "lowrank": {
+        "width": [32, 64],
+        "depth": [2, 4],
+    },  # CP convolution + spectral subspace (tensor line)
 }
 # Adam-type learning rates of the SR literature are 1e-4..2e-4 for 300+ epochs; a short search budget
 # needs larger steps. Small batches: one tile already holds every band.
