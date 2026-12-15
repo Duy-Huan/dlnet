@@ -31,6 +31,43 @@ from .tables import (
 from .tracing import _ConcreteTracer, _no_proxies_left, _Tracer, _Values
 
 
+def _trace(model: nn.Module, x) -> torch.fx.GraphModule:
+    """Trace with plain torch.fx; when that fails, follow the values of the run on `x`."""
+    try:
+        with _no_proxies_left(model):
+            return torch.fx.GraphModule(model, _Tracer().trace(model))
+    except ImportUnsupported:
+        raise
+    except Exception as e:  # noqa: BLE001  control flow on sizes, len(), int(): follow the values of this run
+        try:
+            return torch.fx.GraphModule(model, _ConcreteTracer(x).trace(model))
+        except Exception as e2:  # einops, data-dependent control flow, ...
+            raise ImportUnsupported(
+                f"torch.fx cannot trace this model ({type(e).__name__}: {str(e)[:120]}; with the values of "
+                f"the run: {type(e2).__name__}: {str(e2)[:120]}): write the card by hand"
+            ) from e2
+
+
+def _learned_nodes(gm, vals, mods, params) -> set:
+    """Nodes whose value depends on a learned parameter (not only on its device / shape)."""
+    learned: set = set()
+    for g in gm.graph.nodes:
+        if g.op == "get_attr":
+            if g.target in params:
+                learned.add(g.name)
+            continue
+        if not _has_tensor(vals.get(g.name)):
+            continue
+        if g.op == "call_module" and any(True for _ in mods[g.target].parameters()):
+            learned.add(g.name)
+            continue
+        gd: list = []
+        torch.fx.node.map_arg((g.args, g.kwargs), gd.append)
+        if any(d.name in learned for d in gd):
+            learned.add(g.name)
+    return learned
+
+
 def nodes_of(model: nn.Module, classes: int | None = None, x=None):
     """(card nodes, whether the model's last Linear became the head, the head's layer name).
 
@@ -38,67 +75,58 @@ def nodes_of(model: nn.Module, classes: int | None = None, x=None):
     concrete value: shapes, sizes and constants come from one run on `x`."""
     if x is None:
         raise ImportUnsupported("an example input is needed to read the shapes")
-    try:
-        with _no_proxies_left(model):
-            gm = torch.fx.GraphModule(model, _Tracer().trace(model))
-    except ImportUnsupported:
-        raise
-    except Exception as e:  # noqa: BLE001  control flow on sizes, len(), int(): follow the values of this run
-        try:
-            gm = torch.fx.GraphModule(model, _ConcreteTracer(x).trace(model))
-        except Exception as e2:  # einops, data-dependent control flow, ...
-            raise ImportUnsupported(
-                f"torch.fx cannot trace this model ({type(e).__name__}: {str(e)[:120]}; with the values of "
-                f"the run: {type(e2).__name__}: {str(e2)[:120]}): write the card by hand"
-            ) from e2
+    gm = _trace(model, x)
     run = _Values(gm)
     with torch.no_grad():
         run.run(x)
-    vals = run.values
-    mods = dict(model.named_modules())
-    mods_all = mods
+    return _Importer(model, gm, run.values, x).run(classes)
 
-    def vals_of_run(g):
-        return vals.get(g.name)
 
-    static = _static_nodes(gm.graph, vals, x.shape[0])
-    learned = (
-        set()
-    )  # nodes whose value depends on a learned parameter (not only on its device / shape)
-    for g in gm.graph.nodes:
-        if g.op == "get_attr":
-            if g.target in dict(model.named_parameters()):
-                learned.add(g.name)
-            continue
-        if not _has_tensor(vals_of_run(g)):
-            continue
-        if g.op == "call_module" and any(True for _ in mods_all[g.target].parameters()):
-            learned.add(g.name)
-            continue
-        gd: list = []
-        torch.fx.node.map_arg((g.args, g.kwargs), gd.append)
-        if any(d.name in learned for d in gd):
-            learned.add(g.name)
-    alias, nodes, tuples = {}, [], {}
-    params = dict(model.named_parameters())
-    buffers = dict(model.named_buffers())
+class _Importer:
+    """One walk over the traced graph that writes the card nodes.
 
-    def is_t(a):
+    The state is what the walk has to remember between nodes: which tensors are still waiting to
+    be written as parameters, which are time-major, which permutes moved the batch axis, and
+    which layers were already written (a layer called again shares its weights)."""
+
+    def __init__(self, model: nn.Module, gm, vals: dict, x) -> None:
+        self.gm, self.vals, self.x = gm, vals, x
+        self.mods = dict(model.named_modules())
+        self.params = dict(model.named_parameters())
+        self.buffers = dict(model.named_buffers())
+        self.static = _static_nodes(gm.graph, vals, x.shape[0])
+        self.learned = _learned_nodes(gm, vals, self.mods, self.params)
+        self.alias: dict = {}
+        self.nodes: list = []
+        self.tuples: dict = {}
+        self.out = None
+        self.pending: dict = {}  # get_attr tensors: a param node is written where one is first used as data
+        self.done_static: set = set()
+        self.first_use: dict = {}  # (layer name, op, args) -> the first node written from it
+        self.tmajor: set = (
+            set()
+        )  # tensors that are (L, B, ...) in the original; the card keeps them (B, L, ...)
+        self.tm_ok = {
+            "v": False
+        }  # set while an operation that understands time-major tensors reads one
+        self.lead: set = (
+            set()
+        )  # stack(xs, dim=0) only reduced over dim 0: stacked on axis 1 in the card
+        self.moved: dict = {}  # permutes that move the batch axis: written as select + permute where they are indexed
+
+    def is_t(self, a):
+        vals = self.vals
         return isinstance(a, torch.fx.Node) and isinstance(vals.get(a.name), torch.Tensor)
 
-    def shape(a):
+    def shape(self, a):
+        vals = self.vals
         return tuple(vals[a.name].shape)
 
-    pending = {}  # get_attr tensors: a param node is written where one is first used as data
-    done_static = set()
-    first_use = {}  # (layer name, op, args) -> the first node written from it
-    tmajor = set()  # tensors that are (L, B, ...) in the original; the card keeps them (B, L, ...)
-    tm_ok = {"v": False}  # set while an operation that understands time-major tensors reads one
-    lead = set()  # stack(xs, dim=0) only reduced over dim 0: stacked on axis 1 in the card
-    moved = {}  # permutes that move the batch axis: written as select + permute where they are indexed
-
-    def from_moved(n, p_node, i):
+    def from_moved(self, n, p_node, i):
         """permute(order)[i] == select(order[0], i) then a permute of the other axes."""
+        add = self.add
+        moved = self.moved
+        src = self.src
         x, order = moved[p_node.name]
         j = order[0]
         rest = [a if a < j else a - 1 for a in order[1:]]
@@ -112,7 +140,21 @@ def nodes_of(model: nn.Module, classes: int | None = None, x=None):
         sel = add(f"{name}_sel", "select", [src(x)], {"axis": j, "index": int(i)})
         return add(n, "permute", [sel], {"order": rest})
 
-    def src(a):
+    def src(self, a):
+        add = self.add
+        alias = self.alias
+        buffers = self.buffers
+        done_static = self.done_static
+        learned = self.learned
+        mods = self.mods
+        moved = self.moved
+        params = self.params
+        pending = self.pending
+        src = self.src
+        static = self.static
+        tm_ok = self.tm_ok
+        tmajor = self.tmajor
+        vals = self.vals
         if a.name in moved:
             raise ImportUnsupported(
                 f"{a.name}: a permute that moves the batch axis is used other than by [i] / unbind(0)"
@@ -148,14 +190,18 @@ def nodes_of(model: nn.Module, classes: int | None = None, x=None):
             done_static.add(a.name)
         return alias.get(a.name, a.name)
 
-    def rank(a):
+    def rank(self, a):
+        shape = self.shape
         return len(shape(a))
 
-    def axis(a, d):
+    def axis(self, a, d):
+        rank = self.rank
         d = int(d)
         return d + rank(a) if d < 0 else d
 
-    def add(n, module, sources, args=None, ref=None):
+    def add(self, n, module, sources, args=None, ref=None):
+        first_use = self.first_use
+        nodes = self.nodes
         node = {"id": getattr(n, "name", n), "module": module}
         prev = nodes[-1]["id"] if nodes else "input"
         if module == "static" and sources:
@@ -178,7 +224,11 @@ def nodes_of(model: nn.Module, classes: int | None = None, x=None):
         nodes.append(node)
         return node["id"]
 
-    def scalar_or_merge(n, fn, a, b, rev_fn=None):
+    def scalar_or_merge(self, n, fn, a, b, rev_fn=None):
+        _num = self._num
+        add = self.add
+        is_t = self.is_t
+        src = self.src
         if is_t(a) and is_t(b):
             add(n, {"truediv": "div", "floordiv": "div"}.get(fn, fn), [src(a), src(b)])
         elif is_t(a):
@@ -186,31 +236,50 @@ def nodes_of(model: nn.Module, classes: int | None = None, x=None):
         else:  # (arithmetic on sizes only never reaches here: its value is not a tensor)
             add(n, "scalar", [src(b)], {"fn": rev_fn or fn, "value": _num(a)})
 
-    def _num(v):  # a number (sizes computed from shapes are already values: _Resolved)
+    def _num(self, v):  # a number (sizes computed from shapes are already values: _Resolved)
         return float(v) if isinstance(v, float) else v
 
-    head_ref = None
-    for n in gm.graph.nodes:
-        if n.op == "placeholder":
-            alias[n.name] = "input"
-            continue
-        if n.op == "output":
-            outv = n.args[0]
-            if isinstance(outv, tuple | list):
-                raise ImportUnsupported(
-                    "the model returns several outputs (an auxiliary head?): give the module that returns one"
-                )
-            if isinstance(outv, dict):
-                raise ImportUnsupported(
-                    "the model returns a dict: give the module that returns the tensor"
-                )
-            out = src(outv)
-            continue
-        v = vals.get(n.name)
+    def run(self, classes):
+        """Write every node, then decide whether the last Linear is the head."""
+        vals = self.vals
+        for n in self.gm.graph.nodes:
+            if n.op == "placeholder":
+                self.alias[n.name] = "input"
+            elif n.op == "output":
+                self._output(n)
+            else:
+                self._node(n, vals.get(n.name))
+        return self._finish(classes)
+
+    def _output(self, n):
+        src = self.src
+        outv = n.args[0]
+        if isinstance(outv, tuple | list):
+            raise ImportUnsupported(
+                "the model returns several outputs (an auxiliary head?): give the module that returns one"
+            )
+        if isinstance(outv, dict):
+            raise ImportUnsupported(
+                "the model returns a dict: give the module that returns the tensor"
+            )
+        self.out = src(outv)
+
+    def _node(self, n, v):
+        add = self.add
+        alias = self.alias
+        buffers = self.buffers
+        mods = self.mods
+        params = self.params
+        pending = self.pending
+        shape = self.shape
+        src = self.src
+        static = self.static
+        tuples = self.tuples
+        vals = self.vals
         if n.op in ("call_function", "call_method", "call_module"):
             n = _Resolved(n, vals)  # sizes computed from shapes -> their values in this run
         if n.name in static and n.op != "get_attr":
-            continue  # computed from the network's own tensors only: a static node, written where it is used
+            return  # computed from the network's own tensors only: a static node, written where it is used
         if n.op == "get_attr":
             t = n.target
             if t in params:
@@ -232,18 +301,18 @@ def nodes_of(model: nn.Module, classes: int | None = None, x=None):
                 if v.dtype != torch.float32:
                     entry["dtype"] = str(v.dtype).replace("torch.", "")
                 add(n, "static", [], {"tensors": [entry], "program": []})
-            continue
+            return
         if not isinstance(v, torch.Tensor):
             if isinstance(v, tuple | list) and any(isinstance(x_, torch.Tensor) for x_ in v):
                 tuples[n.name] = n
-                continue
+                return
             if isinstance(v, NON_TENSOR) or (
                 isinstance(v, tuple | list) and all(isinstance(x_, NON_TENSOR) for x_ in v)
             ):
                 alias[n.name] = (
                     None  # sizes, shapes, dims: read from the values, never computed by the card
                 )
-                continue
+                return
             raise ImportUnsupported(f"{n.name}: produces {type(v).__name__}, not a tensor")
         if n.op == "call_module":
             m = mods[n.target]
@@ -251,9 +320,20 @@ def nodes_of(model: nn.Module, classes: int | None = None, x=None):
             got = _module(m, n.target, shape(x0))
             if got is None:
                 alias[n.name] = src(x0)
-                continue
+                return
             add(n, got[0], [src(x0)], got[1], ref=n.target)
-            continue
+            return
+        self._function(n, v)
+
+    def _function(self, n, v):
+        add = self.add
+        alias = self.alias
+        is_t = self.is_t
+        shape = self.shape
+        src = self.src
+        static = self.static
+        vals = self.vals
+        x = self.x
         f = _fname(n)
         inplace_of = None
         if f.endswith("_") and f[:-1] in (
@@ -272,61 +352,10 @@ def nodes_of(model: nn.Module, classes: int | None = None, x=None):
                 inplace_of = n.args[0]  # x.mul_(g): later reads of x read this node
         tens = [a for a in n.args if is_t(a)]
         if f == "getitem" and not getattr(n, "node", n).users:
-            continue  # an unused item (`y, _ = rnn(x)`)
+            return  # an unused item (`y, _ = rnn(x)`)
         if f == "getitem":
-            base, idx = n.args
-            if base.name in moved and isinstance(idx, int):
-                from_moved(n, base, idx)
-                continue
-            if base.name in tmajor:  # x[t] of (L, B, ...): the card's tensor is (B, L, ...)
-                ix = idx if isinstance(idx, tuple) else (idx,)
-                ix = (*ix, slice(None)) if len(ix) == 1 else ix
-                ix = (ix[1], ix[0], *ix[2:])
-                tm_ok["v"] = True
-                _getitem_tensor(n, base, ix, add, src, axis, rank, shape, vals)
-                tm_ok["v"] = False
-                if isinstance(ix[1], slice):
-                    tmajor.add(n.name)
-                continue
-            tb = tuples.get(base.name)
-            if (
-                tb is not None
-                and tb.op == "call_module"
-                and isinstance(mods[tb.target], nn.LSTM | nn.GRU | nn.RNN)
-            ):
-                if idx != 0:
-                    raise ImportUnsupported(
-                        f"{tb.target}: only the output ([0]) of a recurrent layer is supported"
-                    )
-                got = _module(mods[tb.target], tb.target, shape(tb.args[0]))
-                x_in = tb.args[0]
-                args = dict(got[1])
-                if x_in.name in tmajor and not args["batch_first"]:
-                    args["batch_first"] = (
-                        True  # the card's tensor is batch first; the output stays so
-                    )
-                    tmajor.add(n.name)
-                elif not args["batch_first"]:
-                    raise ImportUnsupported(
-                        f"{tb.target}: batch_first=False on a batch-first tensor"
-                    )
-                tm_ok["v"] = True
-                add(n, "recurrent", [src(x_in)], args, ref=tb.target)
-                tm_ok["v"] = False
-                continue
-            if (
-                tb is not None
-                and _fname(tb) == "unbind"
-                and tb.args[0].name in moved
-                and _arg(tb, 1, "dim", 0) == 0
-            ):
-                from_moved(n, tb.args[0], idx)
-                continue
-            if base.name in tuples:
-                _getitem_tuple(n, base, idx, tuples, mods, vals, add, src, axis, shape)
-                continue
-            _getitem_tensor(n, base, idx, add, src, axis, rank, shape, vals)
-            continue
+            self._getitem(n)
+            return
         if f in ("expand", "expand_as", "broadcast_to") and (
             n.args[0].op == "get_attr" or n.args[0].name in static
         ):
@@ -338,7 +367,7 @@ def nodes_of(model: nn.Module, classes: int | None = None, x=None):
                     f"{n.name}_zeros", "fill", ["input"], {"shape": list(v.shape[1:]), "value": 0.0}
                 )
                 add(n, "add", [z, src(n.args[0])])
-            continue
+            return
         if (
             f in ("repeat", "tile")
             and isinstance(n.args[0], torch.fx.Node)
@@ -362,15 +391,99 @@ def nodes_of(model: nn.Module, classes: int | None = None, x=None):
                 f"{n.name}_zeros", "fill", ["input"], {"shape": list(v.shape[1:]), "value": 0.0}
             )
             add(n, "add", [z, base])
-            continue
+            return
         if f in CAST_F and isinstance(n.args[0], torch.fx.Node) and is_t(n.args[0]) \
                 and vals[n.args[0].name].dtype != v.dtype:  # fmt: skip
             # (x > 0).float(): the dtype changes what later arithmetic means (bool + bool is OR)
             add(n, "cast", [src(n.args[0])], {"dtype": str(v.dtype).replace("torch.", "")})
-            continue
+            return
         if f in ALIAS_F or f in CAST_F:
             alias[n.name] = src(n.args[0])
-            continue
+            return
+        if not (
+            self._arith(n, f, v, tens)
+            or self._activation(n, f, v, tens)
+            or self._shape_ops(n, f, v, tens)
+            or self._reduce_ops(n, f, v, tens)
+            or self._misc_ops(n, f, v, tens)
+        ):
+            raise ImportUnsupported(f"{n.name}: operation {f!r} has no card equivalent")
+        if inplace_of is not None:
+            alias[inplace_of.name] = alias.get(n.name, n.name)
+
+    def _getitem(self, n):
+        add = self.add
+        axis = self.axis
+        from_moved = self.from_moved
+        mods = self.mods
+        moved = self.moved
+        rank = self.rank
+        shape = self.shape
+        src = self.src
+        tm_ok = self.tm_ok
+        tmajor = self.tmajor
+        tuples = self.tuples
+        vals = self.vals
+        base, idx = n.args
+        if base.name in moved and isinstance(idx, int):
+            from_moved(n, base, idx)
+            return
+        if base.name in tmajor:  # x[t] of (L, B, ...): the card's tensor is (B, L, ...)
+            ix = idx if isinstance(idx, tuple) else (idx,)
+            ix = (*ix, slice(None)) if len(ix) == 1 else ix
+            ix = (ix[1], ix[0], *ix[2:])
+            tm_ok["v"] = True
+            _getitem_tensor(n, base, ix, add, src, axis, rank, shape, vals)
+            tm_ok["v"] = False
+            if isinstance(ix[1], slice):
+                tmajor.add(n.name)
+            return
+        tb = tuples.get(base.name)
+        if (
+            tb is not None
+            and tb.op == "call_module"
+            and isinstance(mods[tb.target], nn.LSTM | nn.GRU | nn.RNN)
+        ):
+            if idx != 0:
+                raise ImportUnsupported(
+                    f"{tb.target}: only the output ([0]) of a recurrent layer is supported"
+                )
+            got = _module(mods[tb.target], tb.target, shape(tb.args[0]))
+            x_in = tb.args[0]
+            args = dict(got[1])
+            if x_in.name in tmajor and not args["batch_first"]:
+                args["batch_first"] = True  # the card's tensor is batch first; the output stays so
+                tmajor.add(n.name)
+            elif not args["batch_first"]:
+                raise ImportUnsupported(f"{tb.target}: batch_first=False on a batch-first tensor")
+            tm_ok["v"] = True
+            add(n, "recurrent", [src(x_in)], args, ref=tb.target)
+            tm_ok["v"] = False
+            return
+        if (
+            tb is not None
+            and _fname(tb) == "unbind"
+            and tb.args[0].name in moved
+            and _arg(tb, 1, "dim", 0) == 0
+        ):
+            from_moved(n, tb.args[0], idx)
+            return
+        if base.name in tuples:
+            _getitem_tuple(n, base, idx, tuples, mods, vals, add, src, axis, shape)
+            return
+        _getitem_tensor(n, base, idx, add, src, axis, rank, shape, vals)
+        return
+
+    def _arith(self, n, f, v, tens) -> bool:
+        _num = self._num
+        add = self.add
+        alias = self.alias
+        axis = self.axis
+        is_t = self.is_t
+        lead = self.lead
+        rank = self.rank
+        scalar_or_merge = self.scalar_or_merge
+        src = self.src
         if f in ("add", "iadd", "radd"):
             scalar_or_merge(n, "add", n.args[0], n.args[1])
         elif f in ("sub", "isub", "rsub"):
@@ -408,7 +521,16 @@ def nodes_of(model: nn.Module, classes: int | None = None, x=None):
                 ax = 1  # stack(xs, 0).sum(0): the card stacks after the batch axis and reduces that axis
                 lead.add(n.name)
             add(n, "stack" if f == "stack" else "concat", [src(a) for a in seq], {"axis": ax})
-        elif f in FUNC_ACT:
+        else:
+            return False
+        return True
+
+    def _activation(self, n, f, v, tens) -> bool:
+        _num = self._num
+        add = self.add
+        axis = self.axis
+        src = self.src
+        if f in FUNC_ACT:
             add(n, "activation", [src(tens[0])], {"fn": FUNC_ACT[f]})
         elif f == "gelu":
             add(
@@ -480,7 +602,20 @@ def nodes_of(model: nn.Module, classes: int | None = None, x=None):
             add(n, "unary", [src(tens[0])], {"fn": "logical_not"})
         elif f in UNARY_F:
             add(n, "unary", [src(tens[0])], {"fn": f})
-        elif f in ("reshape", "view", "reshape_as", "view_as"):
+        else:
+            return False
+        return True
+
+    def _shape_ops(self, n, f, v, tens) -> bool:
+        add = self.add
+        alias = self.alias
+        axis = self.axis
+        moved = self.moved
+        shape = self.shape
+        src = self.src
+        tm_ok = self.tm_ok
+        tmajor = self.tmajor
+        if f in ("reshape", "view", "reshape_as", "view_as"):
             add(n, "reshape", [src(n.args[0])], {"shape": list(v.shape[1:])})
         elif f in ("expand", "expand_as", "broadcast_to"):
             if list(v.shape) == list(shape(n.args[0])):
@@ -523,13 +658,13 @@ def nodes_of(model: nn.Module, classes: int | None = None, x=None):
                     add(n, "permute", [src(n.args[0])], {"order": bf})
                 tmajor.add(n.name)
                 tm_ok["v"] = False
-                continue
+                return True
             if (
                 order[0] != 0
             ):  # the batch axis moves: only for unbind(0) / [i] (q, k, v = qkv.permute(2, 0, ...))
                 moved[n.name] = (n.args[0], order)
                 tm_ok["v"] = False
-                continue
+                return True
             if order == list(range(len(order))):
                 alias[n.name] = src(n.args[0])
             else:
@@ -544,7 +679,7 @@ def nodes_of(model: nn.Module, classes: int | None = None, x=None):
                 tm_ok["v"] = False
                 if not tm_in:
                     tmajor.add(n.name)
-                continue
+                return True
             if tm_in:
                 raise ImportUnsupported(
                     f"{n.name}: a transpose of a time-major tensor other than back to batch first"
@@ -563,7 +698,16 @@ def nodes_of(model: nn.Module, classes: int | None = None, x=None):
                     add(n, "squeeze", [src(n.args[0])], {"axis": d})
                 else:
                     alias[n.name] = src(n.args[0])
-        elif f in ("norm", "vector_norm", "linalg_vector_norm") and _arg(
+        else:
+            return False
+        return True
+
+    def _reduce_ops(self, n, f, v, tens) -> bool:
+        add = self.add
+        axis = self.axis
+        lead = self.lead
+        src = self.src
+        if f in ("norm", "vector_norm", "linalg_vector_norm") and _arg(
             n, 1, "p" if f == "norm" else "ord", 2
         ) in (
             2,
@@ -649,7 +793,20 @@ def nodes_of(model: nn.Module, classes: int | None = None, x=None):
         elif f == "normalize":
             add(n, "normalize", [src(n.args[0])], {"p": float(_arg(n, 1, "p", 2.0)), "axis": axis(n.args[0], _arg(n, 2, "dim", 1)),
                                                    "eps": float(_arg(n, 3, "eps", 1e-12))})  # fmt: skip
-        elif f == "scaled_dot_product_attention":
+        else:
+            return False
+        return True
+
+    def _misc_ops(self, n, f, v, tens) -> bool:
+        add = self.add
+        axis = self.axis
+        is_t = self.is_t
+        params = self.params
+        shape = self.shape
+        src = self.src
+        vals = self.vals
+        x = self.x
+        if f == "scaled_dot_product_attention":
             mask = _arg(n, 3, "attn_mask")
             ins = [src(a) for a in n.args[:3]] + ([src(mask)] if is_t(mask) else [])
             add(
@@ -748,26 +905,34 @@ def nodes_of(model: nn.Module, classes: int | None = None, x=None):
             add(n, "unflatten", [src(n.args[0])], {"axis": axis(n.args[0], _arg(n, 1, "dim")),
                                                    "sizes": list(_arg(n, 2, "sizes"))})  # fmt: skip
         else:
-            raise ImportUnsupported(f"{n.name}: operation {f!r} has no card equivalent")
-        if inplace_of is not None:
-            alias[inplace_of.name] = alias.get(n.name, n.name)
-    if not nodes or out != nodes[-1]["id"]:
-        if out in alias.values() or out == "input":
-            raise ImportUnsupported("the model's output is not computed by a layer")
-        # the output is an earlier node: read it last
-        nodes.append({"id": "out", "module": "as_kind", "from": out, "args": {"to": "nd"}})
-    head = False
-    last = nodes[-1]
-    if (
-        classes
-        and last["module"] == "linear"
-        and last["args"].get("out") == classes
-        and "bias" not in last["args"]
-    ):
-        nodes.pop()
-        if "from" in last and (not nodes or last["from"] != nodes[-1]["id"]):
-            nodes.append(
-                {"id": "pre_head", "module": "as_kind", "from": last["from"], "args": {"to": "nd"}}
-            )
-        head, head_ref = True, last.get("ref")
-    return nodes, head, head_ref
+            return False
+        return True
+
+    def _finish(self, classes):
+        nodes, alias, out = self.nodes, self.alias, self.out
+        head_ref = None
+        if not nodes or out != nodes[-1]["id"]:
+            if out in alias.values() or out == "input":
+                raise ImportUnsupported("the model's output is not computed by a layer")
+            # the output is an earlier node: read it last
+            nodes.append({"id": "out", "module": "as_kind", "from": out, "args": {"to": "nd"}})
+        head = False
+        last = nodes[-1]
+        if (
+            classes
+            and last["module"] == "linear"
+            and last["args"].get("out") == classes
+            and "bias" not in last["args"]
+        ):
+            nodes.pop()
+            if "from" in last and (not nodes or last["from"] != nodes[-1]["id"]):
+                nodes.append(
+                    {
+                        "id": "pre_head",
+                        "module": "as_kind",
+                        "from": last["from"],
+                        "args": {"to": "nd"},
+                    }
+                )
+            head, head_ref = True, last.get("ref")
+        return nodes, head, head_ref

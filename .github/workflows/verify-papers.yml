@@ -1,7 +1,7 @@
 name: Verify paper cards against the authors' code
 
 # Fidelity level B of the cards in papers/: the card's network, with the weights of the authors'
-# model copied in, must give the authors' outputs (scripts/verify_papers.py, dlnet/paper.py).
+# model copied in, must give the authors' outputs (scripts/verify_papers.py, dlnet/paper/).
 # The authors' repositories are cloned at the commits pinned in the cards, only on this runner.
 
 on:
@@ -10,7 +10,7 @@ on:
     branches: [dev]
     paths:
       - papers/**
-      - dlnet/paper.py
+      - dlnet/paper/**
       - dlnet/paper_import/**
       - dlnet/zoo/core.py
       - dlnet/zoo/ops_paper.py

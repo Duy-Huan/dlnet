@@ -38,7 +38,7 @@ The whole run sits inside `threads.limit(n)` (`--threads`): torch, OpenBLAS and 
 | `dlnet/plugins/` | Everything that depends on the data type: `tabular.py`, `hsi.py`, `arrays.py` (image classification, segmentation, reconstruction; time series; graphs; recommender) |
 | `dlnet/core.py`, `array_data.py`, `hsi_data.py` | Load, split and normalize data; `Trainer` (AdamW, cosine, checkpoint selection by validation) |
 | `dlnet/zoo/` | The module zoo and the architecture grammar (section 3) |
-| `dlnet/paper.py`, `papers/` | Network cards from papers (YAML) → `graph` spec → package; fidelity levels A/B/C, `paper verify` compares against the original code |
+| `dlnet/paper/` (package: `card`, `official`, `package`, `compare`), `papers/` | Network cards from papers (YAML) → `graph` spec → package; fidelity levels A/B/C, `paper verify` compares against the original code |
 | `dlnet/diagram.py`, `dlnet/notebook.py`, `dlnet/standalone.py` | SVG block diagram, training notebook, the package's pure-PyTorch `model.py` |
 | `dlnet/search.py` | Successive halving, Hyperband, multi-seed stage, run cache, diverse Top-K selection |
 | `dlnet/objectives.py` | Optimization objectives: accuracy, params, flops, balanced (MnasNet), pareto (NSGA-II) |
