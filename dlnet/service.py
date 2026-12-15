@@ -463,7 +463,7 @@ class Jobs:
                 if j.cancel_requested:  # cancelled between the status change and the start
                     self._kill(j)
                 code = j.proc.wait()
-        except Exception as e:  # noqa: BLE001 - safety net
+        except Exception as e:  # pragma: no cover  # noqa: BLE001 - last resort
             err = err or f"the job worker failed: {type(e).__name__}: {e}"
         finally:
             with self.lock:

@@ -1315,3 +1315,65 @@ def test_restart_stops_an_orphaned_job_process_and_delete_run_sees_other_servers
         for p in (orphan, other):
             p.kill()
             p.wait()
+
+
+def test_robustness_edges(tmp_path, monkeypatch):
+    """The remaining branches of the robustness fixes: a failed submit gives a paper's run name back, an
+    orphan that cannot be signalled, a failed sweep write, a failed promote_best, a stale trial record."""
+    import sys
+
+    from dlnet import mcp_tools, service, sweep, trials
+    from dlnet.service import ServiceError
+
+    assert mcp_tools._pm(None, None, 3) == "-"
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=5)
+    try:
+        card = svc.ws.root / "data" / "c.json"
+        card.parent.mkdir(parents=True, exist_ok=True)
+        card.write_text("{}")
+
+        def refuse(*a, **k):
+            raise ServiceError("refused")
+
+        monkeypatch.setattr(svc.jobs, "submit", refuse)
+        with pytest.raises(ServiceError, match="refused"):
+            svc.call("dlnet_paper", {"action": "build", "cards": ["data/c.json"], "name": "pp"})
+        monkeypatch.undo()
+        svc.ws.run_dir("pp")  # the name was given back
+        svc.ws.release_run(svc.ws.root / "runs" / "pp")
+    finally:
+        svc.close()
+    me = service.Job(kind="t", pid=os.getpid(), argv=[x for x in open("/proc/self/cmdline", "rb").read().decode().split("\0") if x])  # fmt: skip
+
+    def gone(*a):
+        raise ProcessLookupError
+
+    monkeypatch.setattr(os, "killpg", gone)
+    assert service.Jobs._stop_orphan(me) is False
+    monkeypatch.undo()
+
+    ws = service.Workspace(tmp_path / "ws2")
+    s = sweep.Sweeps(trials.Trials(ws))
+    with pytest.raises(OSError):
+        s._save(tmp_path / "missing-dir", {})
+    sid, tid = "sw-260101-000000-abcd", "tr-260101-000000-aaaa"
+    d = s.dir / sid
+    d.mkdir(parents=True)
+    td = s.trials.dir / tid
+    td.mkdir(parents=True)
+    (td / "trial.json").write_text(json.dumps({"id": tid, "status": "succeeded"}))
+    (td / "metrics.jsonl").write_text(json.dumps({"epoch": 1, "val": 0.5}) + "\n")
+    (td / "result.json").write_text("{}")
+    stale = {"id": tid, "status": "running", "job_id": None}
+    assert s.trials.refresh(td, stale)["status"] == "succeeded"  # the disk says it ended meanwhile
+    item = {"trial": tid, "error": None, "backend": "local", "package": "p", "hparams": {}}
+    (d / "sweep.json").write_text(json.dumps({"id": sid, "status": "running", "items": [item],
+        "backends": ["local"], "promote_best": True, "data": "d", "colab_gpu": "T4", "local_slots": 1}))  # fmt: skip
+
+    def nope(_sid):
+        raise ServiceError("cannot promote")
+
+    s.promote = nope
+    out = s.advance(sid)
+    assert out["status"] == "done" and out["error"] == "cannot promote"
+    assert sys.version

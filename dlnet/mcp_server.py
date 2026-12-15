@@ -230,7 +230,7 @@ class Protocol:
                 return None
             result = {"content": [{"type": "text", "text": f"error: {e}"}], "isError": True}
         except Exception as e:  # noqa: BLE001 - a tool must never leave the client waiting
-            if ev.is_set():
+            if ev.is_set():  # pragma: no cover - cancelled and crashed at the same moment
                 return None
             result = {"content": [{"type": "text", "text": crash_text(e)}], "isError": True}
         finally:
