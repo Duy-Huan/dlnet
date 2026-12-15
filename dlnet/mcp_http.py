@@ -424,14 +424,23 @@ class Handler(BaseHTTPRequestHandler):
     def _handle(self, msg: dict, client: str, notify=None, scope=None):
         """proto.handle, with each tools/call recorded in the activity (tool, time, success)."""
         if msg.get("method") != "tools/call":
-            return self.proto.handle(msg, notify, scope=scope)
+            return self._safe(msg, notify, scope)
         t0 = time.time()
-        resp = self.proto.handle(msg, notify, scope=scope)
+        resp = self._safe(msg, notify, scope)
         ok = resp is not None and "error" not in resp and not resp["result"].get("isError")
         self.server.activity.call(
             client, (msg.get("params") or {}).get("name"), time.time() - t0, ok
         )
         return resp
+
+    def _safe(self, msg: dict, notify, scope):
+        """proto.handle with a last safety net: an unexpected exception is an internal error
+        for that request, never a dropped connection."""
+        try:
+            return self.proto.handle(msg, notify, scope=scope)
+        except Exception as e:
+            return mcp_server.error(msg.get("id"), mcp_server.INTERNAL_ERROR,
+                                    f"internal error ({type(e).__name__}: {e})")  # fmt: skip
 
     def _mismatch(self, msg, version, declared) -> str | None:
         """Why the mirrored headers of a modern request do not match its body (None: they do)."""

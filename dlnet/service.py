@@ -299,6 +299,7 @@ class Job:
         self.env: dict = {}
         self.done = threading.Event()
         self.cancel_requested = False
+        self.error_note: str | None = None
         if self.status in FINAL:
             self.done.set()
 
@@ -371,34 +372,50 @@ class Jobs:
 
     def _work(self, q: queue.Queue) -> None:
         while True:
-            j = self.jobs[q.get()]
-            with self.lock:
-                if j.cancel_requested or j.status != "queued":
-                    continue
-                j.status, j.started = "running", time.time()
-                self._save(j)
-            code, err = None, None
             try:
-                with open(self.log_path(j), "ab") as log:
-                    env = {
-                        **os.environ,
-                        **envsetup.child_env(),
-                        **(self.env or {}),
-                        **j.env,
-                        "PYTHONUNBUFFERED": "1",
-                    }
-                    kw = {"start_new_session": True} if os.name == "posix" else {
-                        "creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}  # fmt: skip
+                j = self.jobs[q.get()]
+                self._run_one(j)
+            except Exception:  # pragma: no cover - last resort: a worker thread must never die
+                continue
+
+    def _run_one(self, j: Job) -> None:
+        with self.lock:
+            if j.cancel_requested or j.status != "queued":
+                return
+            j.status, j.started = "running", time.time()
+            with contextlib.suppress(Exception):  # a state file that cannot be written is not fatal
+                self._save(j)
+        code, err = None, None
+        try:
+            try:
+                log = open(self.log_path(j), "ab")
+                env = {
+                    **os.environ,
+                    **envsetup.child_env(),
+                    **(self.env or {}),
+                    **j.env,
+                    "PYTHONUNBUFFERED": "1",
+                }
+                kw = {"start_new_session": True} if os.name == "posix" else {
+                    "creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}  # fmt: skip
+                with log:
                     j.proc = subprocess.Popen(j.argv, cwd=j.cwd, stdout=log, stderr=subprocess.STDOUT,
                                               stdin=subprocess.DEVNULL, env=env, **kw)  # fmt: skip
+            except Exception as e:
+                err = f"could not start the job: {e}"
+            if j.proc is not None and err is None:
+                try:
                     with self.lock:
                         j.pid = j.proc.pid
                         self._save(j)
-                    if j.cancel_requested:  # cancelled between the status change and the start
-                        self._kill(j)
-                    code = j.proc.wait()
-            except OSError as e:
-                err = f"could not start the job: {e}"
+                except Exception as e:  # the child runs: only its state file could not be written
+                    j.error_note = f"could not save the job state: {e}"
+                if j.cancel_requested:  # cancelled between the status change and the start
+                    self._kill(j)
+                code = j.proc.wait()
+        except Exception as e:
+            err = err or f"the job worker failed: {type(e).__name__}: {e}"
+        finally:
             with self.lock:
                 j.returncode, j.finished = code, time.time()
                 j.status = (
@@ -407,7 +424,12 @@ class Jobs:
                 j.error = err or (
                     None if code == 0 or j.cancel_requested else f"exit code {code}; see the log"
                 )
-                self._save(j)
+                if err is None and j.error is None and j.error_note:
+                    j.error = j.error_note  # finished fine, but say that its state was not saved
+                try:
+                    self._save(j)
+                except Exception as e:
+                    j.error = j.error or f"could not save the job state: {e}"
                 j.done.set()
 
     @staticmethod

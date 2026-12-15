@@ -822,3 +822,135 @@ def test_train_result_is_read_from_a_file_not_parsed_from_the_log(tmp_path):
         assert out["val"] == {"score": 0.7} and out["params"] == 99
     finally:
         svc.close()
+
+
+# ============================================================ jobs / trials / MCP robustness
+def _rpc(mid, method, params=None):
+    m = {"jsonrpc": "2.0", "id": mid, "method": method}
+    if params is not None:
+        m["params"] = params
+    return m
+
+
+def test_a_crashing_tool_is_an_error_reply_not_a_hung_client(tmp_path, monkeypatch):
+    """An IndexError / AttributeError / ZeroDivisionError / ImportError from an in-process tool escaped
+    Protocol._call (only some exception types were caught), so the stdio answer thread died silently
+    and the client waited forever. Now: isError with the exception type, on every transport."""
+    from dlnet import mcp_server, mcp_tools
+
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=5)
+    try:
+        proto = mcp_server.Protocol(svc)
+        for exc in (IndexError("x"), AttributeError("y"), ZeroDivisionError("z"), ImportError("w")):
+
+            def boom(*a, _e=exc, **k):
+                raise _e
+
+            monkeypatch.setattr(svc, "call", boom)
+            r = proto.handle(_rpc(1, "tools/call", {"name": "dlnet_info", "arguments": {}}))
+            assert r["result"]["isError"] is True
+            assert type(exc).__name__ in r["result"]["content"][0]["text"]
+        # any other method cannot raise out of handle() either
+        monkeypatch.setattr(svc, "resource_list", boom)
+        r = proto.handle(_rpc(2, "resources/list"))
+        assert r["error"]["code"] == mcp_server.INTERNAL_ERROR
+        note = {"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {}}
+        monkeypatch.setattr(proto, "_handle", boom)
+        assert proto.handle(note) is None
+    finally:
+        svc.close()
+
+
+def test_the_stdio_answer_thread_always_replies(tmp_path, monkeypatch):
+    """If anything raises while answering a tools/call on its thread, the client still gets a reply."""
+    from test_mcp_stdio import Pipe
+
+    from dlnet import mcp_server, mcp_tools
+
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=5)
+    try:
+        p = Pipe(svc)
+
+        def boom(*a, **k):
+            raise AttributeError("no")
+
+        monkeypatch.setattr(p.proto, "handle", boom)
+        p.send(_rpc(7, "tools/call", {"name": "dlnet_info", "arguments": {}}))
+        r = p.recv()
+        assert r["id"] == 7 and r["error"]["code"] == mcp_server.INTERNAL_ERROR
+        p.send({"jsonrpc": "2.0", "method": "notifications/initialized"})  # no id: no reply, no crash
+        monkeypatch.undo()
+        p.send(_rpc(8, "ping"))
+        assert p.recv()["id"] == 8
+        p.close()
+    finally:
+        svc.close()
+
+
+def test_the_http_handler_answers_an_internal_error(tmp_path, monkeypatch):
+    """The HTTP handler has the same last safety net: a JSON-RPC internal error, not a dropped socket."""
+    import threading
+
+    from test_mcp_http import TOKEN, Client
+
+    from dlnet import mcp_http, mcp_server, mcp_tools
+
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=5)
+    httpd = mcp_http.make_server(svc, mcp_http.Config(port=0, token=TOKEN, quiet=True))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        c = Client(httpd)
+        c.initialize()
+
+        def boom(*a, **k):
+            raise AttributeError("no")
+
+        monkeypatch.setattr(mcp_server.Protocol, "handle", boom)
+        code, body, _ = c.rpc("tools/call", {"name": "dlnet_info", "arguments": {}}, mid=5)
+        assert code == 200 and body["error"]["code"] == mcp_server.INTERNAL_ERROR
+        code, body, _ = c.rpc("ping", mid=6)
+        assert body["error"]["code"] == mcp_server.INTERNAL_ERROR
+    finally:
+        monkeypatch.undo()
+        httpd.shutdown()
+        httpd.server_close()
+        svc.close()
+
+
+def test_a_job_worker_survives_any_exception_and_finalizes_the_job(tmp_path):
+    """_work caught only OSError: a TypeError from _save killed the worker, the job stayed `running`
+    and with max_jobs=1 every later job stayed `queued`. An OSError from _save after the child started
+    was also reported as 'could not start the job' while the child ran."""
+    import sys
+
+    from dlnet import service
+
+    jobs = service.Jobs(service.Workspace(tmp_path / "ws"), max_jobs=1)
+    ok = [sys.executable, "-c", "pass"]
+    real = jobs._save
+    mode = {"fail": None}
+
+    def flaky(j):
+        if mode["fail"] and j.status == "running":
+            raise mode["fail"]("boom")
+        if mode["fail"] and j.status in ("succeeded", "failed") and mode["fail"] is TypeError:
+            raise mode["fail"]("boom")
+        real(j)
+
+    jobs._save = flaky
+    try:
+        mode["fail"] = TypeError  # every save of a running or finished job fails
+        a = jobs.submit("t", ok)
+        assert a.done.wait(30), "the job was never finalized"
+        assert a.status in ("succeeded", "failed")
+        mode["fail"] = OSError  # only the save after the child started fails
+        b = jobs.submit("t", ok)
+        assert b.done.wait(30)
+        assert b.returncode == 0 and b.status == "succeeded"
+        assert "could not start" not in (b.error or "") and "could not save" in (b.error or "")
+        mode["fail"] = None
+        c = jobs.submit("t", ok)  # the single worker is still alive
+        assert c.done.wait(30) and c.status == "succeeded"
+    finally:
+        mode["fail"] = None
+        jobs.shutdown()
