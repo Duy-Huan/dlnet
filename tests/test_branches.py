@@ -13,6 +13,7 @@ import json
 import numpy as np
 import pytest
 from mcp_fixtures import svc  # noqa: F401  (fixture used by name)
+from test_colab import fake  # noqa: F401  (fixture used by name)
 from test_trials import ws  # noqa: F401  (module-scoped fixture used by name)
 
 torch = pytest.importorskip("torch")
@@ -444,3 +445,51 @@ def test_export_without_a_device_leaves_the_device_to_the_package(svc):
     )
     out = svc.call("dlnet_export", {"package": "runs/r1/top1_cnn", "data": "data/d.csv"})
     assert out["ok"]
+
+
+# ----------------------------------------------------------------------------- mcp_server.py, mcp_stdio.py
+def test_progress_without_a_message_has_no_message_field():
+    from dlnet import mcp_server
+
+    class Svc:
+        def call(self, name, args, progress, cancelled):
+            progress(1)  # no total, no message
+            return {"ok": True}
+
+    seen: list[dict] = []
+    msg = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+           "params": {"name": "dlnet_info", "arguments": {}, "_meta": {"progressToken": "p"}}}  # fmt: skip
+    mcp_server.Protocol(Svc()).handle(msg, seen.append)
+    assert seen[0]["params"] == {"progressToken": "p", "progress": 1}
+
+
+def test_a_notification_that_fails_gets_no_reply_on_stdio():
+    import io
+
+    from dlnet import mcp_stdio
+
+    class Proto:
+        def handle(self, msg, send):
+            raise RuntimeError("boom")
+
+    out = io.StringIO()
+    session = mcp_stdio._Session(Proto(), out)
+    session.answer(
+        {"jsonrpc": "2.0", "method": "notifications/initialized"}
+    )  # no id: nobody to answer
+    assert out.getvalue() == ""
+    session.answer({"jsonrpc": "2.0", "id": 3, "method": "ping"})  # with an id: an error reply
+    assert "internal error (RuntimeError: boom)" in out.getvalue()
+
+
+# ----------------------------------------------------------------------------- mcp_tools_lab.py
+def test_colab_usage_when_not_logged_in_records_nothing(ws, fake):
+    from dlnet import mcp_tools
+
+    root, _ = ws
+    svc = mcp_tools.Service(root, default_wait=30)
+    try:
+        out = svc.call("dlnet_colab_usage", {})  # the fake `colab` has no token: no balance
+        assert out["balance"] is None and not out["logged_in"]
+    finally:
+        svc.close()
