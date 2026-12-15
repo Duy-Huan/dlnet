@@ -10,7 +10,7 @@ import pytest
 pytest.importorskip("torch")
 pd = pytest.importorskip("pandas")
 
-from dlnet import cli, cli_schema, cli_tools, cli_util, envsetup
+from dlnet import cli, cli_schema, cli_tools, cli_util, design_run, envsetup
 from dlnet.cli_util import CliError
 
 pytestmark = pytest.mark.regression
@@ -208,7 +208,7 @@ def test_tiny_csv_is_exit_3_with_a_hint_not_a_traceback(tmp_path, capsys):
 
 
 def test_data_hint_other_errors():
-    assert "header row" in cli._data_hint("could not convert string")
+    assert "header row" in design_run._data_hint("could not convert string")
 
 
 def test_notebook_and_latex_on_an_empty_folder(tmp_path):
@@ -295,9 +295,9 @@ def test_budget_exhausted_is_exit_5_and_all_failed_is_exit_4(tabular_csv, tmp_pa
 
 
 def test_suggest_budget():
-    assert cli._suggest_budget("90s") == "3m"
-    assert cli._suggest_budget("10s") == "1m"
-    assert cli._suggest_budget("100ep") == "200ep"
+    assert design_run._suggest_budget("90s") == "3m"
+    assert design_run._suggest_budget("10s") == "1m"
+    assert design_run._suggest_budget("100ep") == "200ep"
 
 
 def test_bad_device_is_a_cli_error(tabular_csv, tmp_path):
