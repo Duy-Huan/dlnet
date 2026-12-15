@@ -10,7 +10,7 @@ import pytest
 pytest.importorskip("torch")
 pd = pytest.importorskip("pandas")
 
-from dlnet import cli, cli_schema, cli_tools, cli_util, design_run, envsetup
+from dlnet import cli, cli_schema, cli_tools, cli_util, design_run, doctor, envsetup, selfmanage
 from dlnet.cli_util import CliError
 
 pytestmark = pytest.mark.regression
@@ -369,7 +369,12 @@ def _fake_scan(kind):
 
 def test_doctor_all_ok_json(capsys, monkeypatch, tmp_path):
     monkeypatch.setenv("DLNET_WORKSPACE", str(tmp_path / "ws"))
-    monkeypatch.setattr(cli_tools, "_smoke", lambda: cli_tools._check("smoke design", "ok", "fine"))
+    monkeypatch.setattr(
+        doctor, "check_smoke", lambda: doctor.check("smoke", "smoke design", "ok", "fine")
+    )
+    monkeypatch.setattr(
+        selfmanage, "latest_release", lambda kind: {"version": "9", "source": "t", "assets": {}}
+    )
     monkeypatch.setattr(envsetup, "scan", _fake_scan("cpu"))
     rc, out, _ = _run(capsys, "doctor", "--json")
     d = json.loads(out)
@@ -377,9 +382,14 @@ def test_doctor_all_ok_json(capsys, monkeypatch, tmp_path):
     names = [c["name"] for c in d["checks"]]
     assert names == [
         "python",
+        "install",
         "torch",
         "device",
         "output folder",
+        "disk space",
+        "ports",
+        "ca store",
+        "update",
         "colab",
         "claude",
         "codex",
@@ -394,7 +404,7 @@ def test_doctor_text_reports_fixes_and_fails(capsys, monkeypatch, tmp_path):
     monkeypatch.setenv("DLNET_WORKSPACE", str(blocker / "ws"))  # cannot be created
     monkeypatch.setattr(envsetup, "scan", _fake_scan("cuda"))  # a GPU torch cannot use
     monkeypatch.setattr("torch.cuda.is_available", lambda: False)
-    monkeypatch.setattr(cli_tools, "_torch_version", lambda: None)
+    monkeypatch.setattr(doctor, "_torch_version", lambda: None)
     rc, out, _ = _run(capsys, "doctor", "--no-smoke")
     assert rc == 1 and "[fail]" in out and "fix:" in out and "something needs fixing" in out
     assert "smoke" not in out
@@ -412,15 +422,17 @@ def test_doctor_gpu_usable_and_torch_import_failure(monkeypatch, tmp_path):
     monkeypatch.setenv("DLNET_WORKSPACE", str(tmp_path))
     monkeypatch.setattr(envsetup, "scan", _fake_scan("cuda"))
     monkeypatch.setattr("torch.cuda.is_available", lambda: True)
-    assert {c["name"]: c for c in cli_tools.run_checks(smoke=False)}["device"]["detail"].endswith(
-        "(GPU usable)"
-    )
+    assert {c["name"]: c for c in doctor.run_checks(smoke=False, offline=True)}["device"][
+        "detail"
+    ].endswith("(GPU usable)")
 
     def boom():
         raise RuntimeError("driver")
 
     monkeypatch.setattr("torch.cuda.is_available", boom)
-    assert {c["name"]: c for c in cli_tools.run_checks(smoke=False)}["device"]["status"] == "warn"
+    assert {c["name"]: c for c in doctor.run_checks(smoke=False, offline=True)}["device"][
+        "status"
+    ] == "warn"
 
 
 def test_smoke_check_outcomes(monkeypatch):
@@ -433,22 +445,22 @@ def test_smoke_check_outcomes(monkeypatch):
         return 0
 
     monkeypatch.setattr(cli, "main", writes)
-    assert cli_tools._smoke()["status"] == "ok"
+    assert doctor.check_smoke()["status"] == "ok"
     monkeypatch.setattr(cli, "main", lambda argv: 5)
-    r = cli_tools._smoke()
+    r = doctor.check_smoke()
     assert r["status"] == "fail" and "exit 5" in r["detail"]
 
     def stops(argv):
         raise CliError("no luck", 3)
 
     monkeypatch.setattr(cli, "main", stops)
-    assert "no luck" in cli_tools._smoke()["detail"]
+    assert "no luck" in doctor.check_smoke()["detail"]
 
     def crashes(argv):
         raise RuntimeError("kaput")
 
     monkeypatch.setattr(cli, "main", crashes)
-    assert "RuntimeError: kaput" in cli_tools._smoke()["detail"]
+    assert "RuntimeError: kaput" in doctor.check_smoke()["detail"]
 
 
 # ------------------------------------------------------------------ misc commands

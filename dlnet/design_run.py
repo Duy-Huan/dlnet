@@ -38,7 +38,11 @@ def prepare_data(plugin, args) -> dict:
     try:
         return plugin.prepare(args)
     except (ValueError, OSError) as e:
-        raise CliError(f"cannot use {args.data!r}: {e}. {_data_hint(str(e))}", EXIT_DATA) from None
+        raise CliError(
+            f"cannot use {args.data!r}: {e}. {_data_hint(str(e))}",
+            EXIT_DATA,
+            error_id="E-DATA-UNUSABLE",
+        ) from None
 
 
 def _data_hint(msg: str) -> str:
@@ -333,7 +337,7 @@ def _generate(run: _Run) -> None:
             f"no valid candidate: {n_generated} were generated" + (
                 f" but none fits {', '.join(limits)} (the smallest has {smallest:,} parameters); loosen the limit"
                 if limits and n_generated else "; raise --per-family / --zoo"),
-            EXIT_NO_CANDIDATE)  # fmt: skip
+            EXIT_NO_CANDIDATE, error_id="E-NO-CANDIDATE-LIMITS")  # fmt: skip
     fams = sorted({c["family"] for c in cands})
     log(f"[generate] {len(cands)} valid candidates from families {fams}")
     if args.meta_store:  # past runs vote on the family ORDER; no family is removed
@@ -600,10 +604,10 @@ def _refine_finalists(run: _Run) -> list:
         if failed:
             raise CliError(f"no valid candidate: all {len(failed)} candidates failed or diverged "
                            "(see the [search] lines above); check the data, or lower --per-family / --zoo",
-                           EXIT_NO_CANDIDATE)  # fmt: skip
+                           EXIT_NO_CANDIDATE, error_id="E-ALL-FAILED")  # fmt: skip
         raise CliError(f"the budget ({args.budget}) ended before any candidate finished training, so "
                        f"there is no Top-1; raise --budget (try {_suggest_budget(args.budget)}) or "
-                       "lower --zoo / --per-family / --seeds", EXIT_BUDGET)  # fmt: skip
+                       "lower --zoo / --per-family / --seeds", EXIT_BUDGET, error_id="E-BUDGET-EXHAUSTED")  # fmt: skip
     if len({r["epochs"] for r in results}) > 1:  # never rank 4-epoch against 12-epoch models
         clock.stage("equalize")
         results = search.equalize(results, folds, plugin.build_model, run.deadline, cache=cache)

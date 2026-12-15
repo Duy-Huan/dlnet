@@ -90,7 +90,8 @@ class TabularPlugin(DomainPlugin):
             from ..cli_util import CliError
 
             raise CliError(
-                "tabular data (CSV) needs --target <column>; for .npz arrays leave --plugin auto"
+                "tabular data (CSV) needs --target <column>; for .npz arrays leave --plugin auto",
+                error_id="E-TARGET-REQUIRED",
             )
         warns = []
         X, y, cols = core.load_csv(args.data, args.target, warns)

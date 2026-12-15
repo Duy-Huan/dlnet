@@ -31,7 +31,7 @@ python -m venv .venv
 source .venv/bin/activate          # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt    # add pytest/ruff: requirements-dev.txt
 pip install -e .                   # puts the `dlnet` command on your PATH
-dlnet doctor                       # checks python, torch, device, folders and runs a 5 second design
+dlnet doctor                       # python, torch, device, folders, disk, ports, CA store, update server; runs a 5 second design
 dlnet quickstart                   # first run on a synthetic CSV, offline, about a minute
 ```
 

@@ -68,7 +68,18 @@ def pid_alive(pid) -> bool:
 
 
 class ServiceError(ValueError):
-    """A problem the caller can fix (bad path, unknown job, ...): reported as a tool error."""
+    """A problem the caller can fix (bad path, unknown job, ...): reported as a tool error.
+
+    `error_id` (dlnet/errors.py) adds the catalogued cause and next step for the MCP text and the
+    dashboard response."""
+
+    def __init__(self, message: str = "", error_id: str | None = None):
+        from .errors import lookup
+
+        if error_id is not None:
+            lookup(error_id)
+        super().__init__(message)
+        self.error_id = error_id
 
 
 def attachment(name: str) -> str:

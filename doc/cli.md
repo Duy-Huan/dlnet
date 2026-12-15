@@ -29,12 +29,13 @@ first run: design on a synthetic CSV, offline on the CPU (about a minute)
 
 ## `dlnet doctor`
 
-check the installation: python, torch, device, folders, a 5 second smoke design
+check the installation: python, torch, device, folders, disk, ports, CA store, updates, a 5 second smoke design
 
 | Option | Required | Default | Meaning |
 |---|---|---|---|
 | `--json` |  |  | print the checks as JSON |
 | `--no-smoke` |  |  | skip the 5 second smoke design |
+| `--offline` |  |  | skip the check that contacts the release server (nothing else leaves this machine) |
 
 ## `dlnet info`
 

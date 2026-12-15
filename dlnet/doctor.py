@@ -1,0 +1,235 @@
+"""`dlnet doctor`: what works on this machine and what to fix, one implementation for the CLI, the
+MCP tool `dlnet_doctor` and the dashboard first-run panel.
+
+Every check returns `{"id", "name", "status" (ok | warn | fail), "detail", "fix"}`; `fix` is empty
+only when the status is ok. A check reports a problem, it never raises. Checks that reach the
+network (`ca_store` is local, `update` is not) can be skipped with `offline=True`.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import shutil
+import socket
+import ssl
+import sys
+import urllib.error
+from pathlib import Path
+
+from . import __version__
+
+PORTS = {"dashboard": 8766, "mcp": 8765}  # `dlnet ui` and `dlnet serve` defaults
+MIN_FREE_MB, WARN_FREE_MB = (
+    200,
+    2000,
+)  # below the first a run cannot export; below the second it may not
+CA_FIX = (
+    "install the system CA certificates (Debian: ca-certificates, Fedora: ca-certificates) or point "
+    "SSL_CERT_FILE at a PEM bundle"
+)
+
+
+def check(cid: str, name: str, status: str, detail: str, fix: str = "") -> dict:
+    return {"id": cid, "name": name, "status": status, "detail": detail, "fix": fix}
+
+
+def _torch_version() -> str | None:
+    from . import envsetup
+
+    return envsetup.torch_version()
+
+
+def check_python() -> list[dict]:
+    ok = sys.version_info >= (3, 10)
+    return [check("python", "python", "ok" if ok else "fail", sys.version.split()[0],
+                  "" if ok else "DLNet needs Python 3.10 or newer")]  # fmt: skip
+
+
+def check_install() -> list[dict]:
+    from . import selfmanage
+
+    inst = selfmanage.detect_install()
+    if inst.kind == "unknown":
+        return [check("install", "install", "warn", "DLNet could not tell how it was installed",
+                      "update and uninstall with the tool you installed it with (pip, pipx, uv, ...)")]  # fmt: skip
+    return [check("install", "install", "ok", f"{inst.kind} ({inst.prefix})")]
+
+
+def check_torch() -> list[dict]:
+    tv = _torch_version()
+    return [check("torch", "torch", "ok" if tv else "fail", tv or "not installed",
+                  "" if tv else "pip install torch (or `dlnet env setup` for the GPU build)")]  # fmt: skip
+
+
+def check_device() -> list[dict]:
+    from . import envsetup
+
+    sc = envsetup.scan()
+    has_gpu = sc["kind"] in ("cuda", "rocm")
+    cuda_ok = False
+    if _torch_version():
+        try:
+            import torch
+
+            cuda_ok = bool(torch.cuda.is_available())
+        except Exception:  # noqa: BLE001 - a check reports, it never crashes doctor
+            cuda_ok = False
+    if has_gpu and not cuda_ok:
+        return [check("device", "device", "warn", f"a {sc['kind']} GPU is present but torch cannot use it",
+                      "run `dlnet env setup` to install the matching torch build")]  # fmt: skip
+    return [check("device", "device", "ok", sc["kind"] + (" (GPU usable)" if cuda_ok else ""))]
+
+
+def _workspace() -> Path:
+    from .cli_util import workspace_default
+
+    return Path(workspace_default()).expanduser()
+
+
+def check_workspace() -> list[dict]:
+    ws = _workspace()
+    try:
+        ws.mkdir(parents=True, exist_ok=True)
+        probe = ws / ".dlnet_doctor"
+        probe.write_text("x")
+        probe.unlink()
+    except OSError as e:
+        return [check("workspace", "output folder", "fail", f"{ws}: {e}",
+                      "pick a writable folder: set DLNET_WORKSPACE or use --out")]  # fmt: skip
+    return [check("workspace", "output folder", "ok", f"{ws.resolve()} is writable")]
+
+
+def check_disk() -> list[dict]:
+    ws = _workspace()
+    probe = ws
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    try:
+        free_mb = shutil.disk_usage(probe).free // 1024**2
+    except OSError as e:  # pragma: no cover - an unreadable mount point
+        return [check("disk", "disk space", "warn", f"cannot read the free space of {probe}: {e}",
+                      "check the disk of the workspace folder")]  # fmt: skip
+    detail = f"{free_mb:,} MB free where {ws} lives"
+    if free_mb < MIN_FREE_MB:
+        return [
+            check(
+                "disk", "disk space", "fail", detail, "free some disk space or move DLNET_WORKSPACE"
+            )
+        ]
+    if free_mb < WARN_FREE_MB:
+        return [check("disk", "disk space", "warn", detail,
+                      "a design run writes several packages: free space or move DLNET_WORKSPACE")]  # fmt: skip
+    return [check("disk", "disk space", "ok", detail)]
+
+
+def check_ports() -> list[dict]:
+    from . import selfmanage
+
+    busy = []
+    for name, port in PORTS.items():
+        with contextlib.closing(socket.socket()) as s:
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                pid = selfmanage.listener_pid(port)
+                busy.append(f"{name} port {port}" + (f" (pid {pid})" if pid else ""))
+    if busy:
+        return [check("ports", "ports", "warn", "in use: " + ", ".join(busy),
+                      "stop that program, or start DLNet with another port (--port)")]  # fmt: skip
+    return [
+        check("ports", "ports", "ok", ", ".join(f"{n} {p}" for n, p in PORTS.items()) + " are free")
+    ]
+
+
+def check_ca_store() -> list[dict]:
+    from . import netutil
+
+    n = netutil.tls_context().cert_store_stats().get("x509_ca", 0)
+    if not n:
+        return [check("ca_store", "ca store", "fail",
+                      "no trusted CA certificates: HTTPS (update, fetch) cannot verify any server", CA_FIX)]  # fmt: skip
+    return [check("ca_store", "ca store", "ok", f"{n} trusted CA certificates")]
+
+
+def check_update() -> list[dict]:
+    from . import selfmanage
+
+    kind = selfmanage.detect_install().kind
+    try:
+        rel = selfmanage.latest_release(kind)
+    except (urllib.error.URLError, ssl.SSLError) as e:
+        reason = getattr(e, "reason", e)
+        if isinstance(reason, ssl.SSLError):
+            return [check("update", "update", "fail", f"TLS verification failed: {reason}", CA_FIX)]
+        return [check("update", "update", "warn", f"cannot reach the release server (offline?): {reason}",
+                      "check the network or proxy; DLNet works offline, only `dlnet update` needs it")]  # fmt: skip
+    except (OSError, selfmanage.SelfManageError) as e:
+        return [check("update", "update", "warn", f"release lookup failed: {e}",
+                      "try `dlnet update --check` again later")]  # fmt: skip
+    return [check("update", "update", "ok", f"release server reachable; latest {rel['version']}")]
+
+
+def check_colab() -> list[dict]:
+    from . import colab
+
+    cb = colab.binary()
+    return [check("colab", "colab", "ok" if cb else "warn", cb or "not installed (optional)",
+                  "" if cb else "pip install google-colab-cli (only for remote training)")]  # fmt: skip
+
+
+def check_agents() -> list[dict]:
+    out = []
+    for tool in ("claude", "codex"):
+        p = shutil.which(tool)
+        out.append(check(f"agent_{tool}", tool, "ok" if p else "warn", p or "not on PATH (optional AI advisor)",
+                         "" if p else f"install the {tool} CLI to use `--advisor {tool}`"))  # fmt: skip
+    return out
+
+
+def check_smoke() -> dict:
+    import io
+    import tempfile
+
+    from . import cli
+    from .cli_tools import make_synthetic_csv
+
+    try:
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):  # fmt: skip
+            csv = make_synthetic_csv(Path(tmp) / "s.csv", rows=160)
+            rc = cli.main(["design", "--data", str(csv), "--target", "y", "--budget", "5s",
+                           "--topk", "1", "--per-family", "1", "--zoo", "2", "--evolve", "0",
+                           "--out", str(Path(tmp) / "out")])  # fmt: skip
+            ok = rc == 0 and (Path(tmp) / "out" / "leaderboard.json").exists()
+        return check("smoke", "smoke design", "ok" if ok else "fail", "a 5 second design run "
+                     + ("finished" if ok else f"failed (exit {rc})"),
+                     "" if ok else "run `dlnet quickstart` and read the error above")  # fmt: skip
+    except SystemExit as e:
+        return check("smoke", "smoke design", "fail", f"a 5 second design run stopped: {e}",
+                     "run `dlnet quickstart` and read the error")  # fmt: skip
+    except Exception as e:  # noqa: BLE001 - a check reports, it never crashes doctor
+        return check("smoke", "smoke design", "fail", f"{type(e).__name__}: {e}",
+                     "reinstall: pip install -U dlnet")  # fmt: skip
+
+
+def run_checks(smoke: bool = False, offline: bool = False) -> list[dict]:
+    """All checks in display order. `smoke` adds a 5 second design run; `offline` skips the
+    release-server lookup."""
+    groups = [check_python, check_install, check_torch, check_device, check_workspace, check_disk,
+              check_ports, check_ca_store]  # fmt: skip
+    if not offline:
+        groups.append(check_update)
+    groups += [check_colab, check_agents]
+    checks = [c for g in groups for c in g()]
+    if smoke:
+        checks.append(check_smoke())
+    return checks
+
+
+def report(checks: list[dict]) -> dict:
+    """`{"ok", "version", "checks"}`: ok unless a check failed (a warning does not fail doctor)."""
+    return {
+        "ok": all(c["status"] != "fail" for c in checks),
+        "version": __version__,
+        "checks": checks,
+    }

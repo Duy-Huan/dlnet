@@ -34,7 +34,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import __version__, envsetup, service
+from . import __version__, envsetup, errors, service
 from .ui_app import (  # noqa: F401 - the dashboard moved to ui_* modules; names kept for callers
     IMPORTABLE,
     JOB_ID,
@@ -241,7 +241,10 @@ class Handler(BaseHTTPRequestHandler):
         except (service.ServiceError, ValueError, OSError, SystemExit) as e:
             # library code reports bad input the way the CLI does, with SystemExit(message): an
             # uncaught one would end the request thread and drop the connection without a reply
-            return self._send(400, {"ok": False, "error": str(e)})
+            body = {"ok": False, "error": str(e)}
+            if getattr(e, "error_id", None):
+                body |= {"error_id": e.error_id, "next": errors.lookup(e.error_id).next}
+            return self._send(400, body)
         if result is None:
             return self._send(404, {"error": f"no endpoint {method} {path}"})
         return self._send(200, result)
