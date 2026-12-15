@@ -531,84 +531,110 @@ def _within(path: Path, root: Path) -> bool:
     return path == root or root in path.parents
 
 
-def uninstall(yes: bool = False, purge_env: bool = False, purge_workspace: str | None = None,
-              keep_clients: bool = False, log=print) -> dict:  # fmt: skip
-    """`dlnet uninstall`: plan, and with `yes` carry out the user-level steps then the package
-    command. Returns the plan with an `done` flag per step."""
-    from . import envsetup, ui_server
+class _Steps:
+    """The steps of an uninstall plan; with `yes` each one that has an action is carried out."""
 
-    inst = detect_install()
-    steps: list[dict] = []
+    def __init__(self, yes: bool):
+        self.yes = yes
+        self.items: list[dict] = []
 
-    def step(action: str, target: str, run=None, **extra):
+    def run(self, action: str, target: str, run=None, **extra) -> None:
         s = {"action": action, "target": target, "done": False, **extra}
-        if yes and run is not None:
+        if self.yes and run is not None:
             try:
                 run()
                 s["done"] = True
             except (OSError, mcp_clients.ServiceError, SelfManageError) as e:
                 s["error"] = str(e)
-        steps.append(s)
+        self.items.append(s)
 
-    servers = running_servers()
-    for s in servers:
-        step("stop-server", f"pid {s['pid']} (port {s['port']})",
-             lambda s=s: os.kill(s["pid"], signal.SIGTERM))  # fmt: skip
-    if not keep_clients:
-        for c in mcp_clients.CLIENTS:
-            try:
-                has = mcp_clients.entry(c) is not None
-            except (mcp_clients.ServiceError, OSError) as e:
-                steps.append({"action": "remove-client-entry", "target": str(mcp_clients.config_path(c)),
-                              "done": False, "error": str(e)})  # fmt: skip
-                continue
-            if has:
-                step("remove-client-entry", f"{mcp_clients.TITLES[c]}: {mcp_clients.config_path(c)}",
-                     lambda c=c: mcp_clients.disconnect(c))  # fmt: skip
-    state = ui_server.state_file()
-    if state.exists():
-        step("delete-state", str(state), lambda: state.unlink())
+    def note(self, action: str, target: str, **extra) -> None:
+        """A step that is only reported (kept or refused), never carried out."""
+        self.items.append({"action": action, "target": target, "done": False, **extra})
+
+
+def _plan_client_entries(steps: _Steps) -> None:
+    for c in mcp_clients.CLIENTS:
+        try:
+            has = mcp_clients.entry(c) is not None
+        except (mcp_clients.ServiceError, OSError) as e:
+            steps.note("remove-client-entry", str(mcp_clients.config_path(c)), error=str(e))
+            continue
+        if has:
+            steps.run("remove-client-entry", f"{mcp_clients.TITLES[c]}: {mcp_clients.config_path(c)}",
+                      lambda c=c: mcp_clients.disconnect(c))  # fmt: skip
+
+
+def _plan_env(steps: _Steps, purge_env: bool) -> None:
+    from . import envsetup
+
     env = envsetup.env_dir()
-    if env.exists():
-        if not purge_env:
-            steps.append({"action": "keep-env", "target": str(env), "done": False,
-                          "note": "the torch environment stays; --purge-env removes it"})  # fmt: skip
-        elif not (env / ENV_MARKER).exists():
-            steps.append({"action": "refuse-env", "target": str(env), "done": False,
-                          "error": f"no {ENV_MARKER} in it: not made by DLNet, left alone"})  # fmt: skip
-        else:
-            step("delete-env", str(env), lambda: shutil.rmtree(env))
-    home_dir = Path.home() / ".dlnet"
-    if home_dir.exists() or state.exists():
-        step(
-            "remove-empty-dir",
-            str(home_dir),
-            lambda: home_dir.rmdir() if not any(home_dir.iterdir()) else None,
+    if not env.exists():
+        return
+    if not purge_env:
+        steps.note("keep-env", str(env), note="the torch environment stays; --purge-env removes it")
+    elif not (env / ENV_MARKER).exists():
+        steps.note(
+            "refuse-env", str(env), error=f"no {ENV_MARKER} in it: not made by DLNet, left alone"
         )
+    else:
+        steps.run("delete-env", str(env), lambda: shutil.rmtree(env))
+
+
+def _plan_workspace(steps: _Steps, purge_workspace: str | None) -> None:
     ws = _workspace()
     if purge_workspace is None:
-        steps.append({"action": "keep-workspace", "target": str(ws), "done": False,
-                      "note": "your workspace is data: --purge-workspace PATH removes it"})  # fmt: skip
+        steps.note(
+            "keep-workspace",
+            str(ws),
+            note="your workspace is data: --purge-workspace PATH removes it",
+        )
+        return
+    p = Path(purge_workspace).expanduser()
+    try:
+        p = p.resolve()
+    except OSError:  # pragma: no cover - unresolvable path
+        pass
+    home = Path.home().resolve()
+    if p == ws and p != Path(p.anchor) and p != home and not _within(home, p):
+        steps.run("delete-workspace", str(p), lambda: shutil.rmtree(p))
     else:
-        p = Path(purge_workspace).expanduser()
-        try:
-            p = p.resolve()
-        except OSError:  # pragma: no cover - unresolvable path
-            pass
-        home = Path.home().resolve()
-        if p == ws and p != Path(p.anchor) and p != home and not _within(home, p):
-            step("delete-workspace", str(p), lambda: shutil.rmtree(p))
-        else:
-            steps.append({"action": "refuse-workspace", "target": str(p), "done": False,
-                          "error": f"must equal the workspace {ws} (and never / or your home)"})  # fmt: skip
+        steps.note(
+            "refuse-workspace",
+            str(p),
+            error=f"must equal the workspace {ws} (and never / or your home)",
+        )
+
+
+def uninstall(yes: bool = False, purge_env: bool = False, purge_workspace: str | None = None,
+              keep_clients: bool = False, log=print) -> dict:  # fmt: skip
+    """`dlnet uninstall`: plan, and with `yes` carry out the user-level steps then the package
+    command. Returns the plan with an `done` flag per step."""
+    from . import ui_server
+
+    inst = detect_install()
+    steps = _Steps(yes)
+    for s in running_servers():
+        steps.run("stop-server", f"pid {s['pid']} (port {s['port']})",
+                  lambda s=s: os.kill(s["pid"], signal.SIGTERM))  # fmt: skip
+    if not keep_clients:
+        _plan_client_entries(steps)
+    state = ui_server.state_file()
+    if state.exists():
+        steps.run("delete-state", str(state), lambda: state.unlink())
+    _plan_env(steps, purge_env)
+    home_dir = Path.home() / ".dlnet"
+    if home_dir.exists() or state.exists():
+        steps.run("remove-empty-dir", str(home_dir),
+                  lambda: home_dir.rmdir() if not any(home_dir.iterdir()) else None)  # fmt: skip
+    _plan_workspace(steps, purge_workspace)
     pkg = {"kind": inst.kind, "prefix": inst.prefix, "commands": inst.remove_cmd, "note": inst.note,
            "run": False}  # fmt: skip
     if yes and inst.kind != "container" and inst.remove_cmd:
         pkg["run"] = True
         pkg["done"] = _run_all(inst.remove_cmd)
-    result = {"dry_run": not yes, "install": inst.to_dict(), "steps": steps, "package": pkg,
-              "backups": _leftover_backups(), "hand_made": _hand_made()}  # fmt: skip
-    return result
+    return {"dry_run": not yes, "install": inst.to_dict(), "steps": steps.items, "package": pkg,
+            "backups": _leftover_backups(), "hand_made": _hand_made()}  # fmt: skip
 
 
 def _workspace() -> Path:
