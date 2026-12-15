@@ -83,6 +83,10 @@ CATALOG: dict[str, Entry] = {
         "The folder has no leaderboard.json, so it is not a finished design run.",
         "Run `dlnet design ... --out <folder>` first, or point --out at a finished run.",
     ),
+    "E-FILE-MISSING": Entry(
+        "A file or folder named on the command line (a dataset, a card, a config) does not exist.",
+        "Check the path (relative to the current folder) and the spelling.",
+    ),
     "E-TARGET-REQUIRED": Entry(
         "Tabular data needs a target column and none was given.",
         "Add --target <column>; for .npz arrays leave --plugin auto.",
