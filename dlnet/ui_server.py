@@ -362,9 +362,13 @@ class App:
             if j is not None:
                 row["status"], row["job_id"] = j.status, j.id
                 row["command"] = j.argv
+                row["started"], row["finished"] = j.started, j.finished
                 if j.status in ("running", "queued"):
                     tail = self.svc.jobs.log_tail(j, 1)
                     row["progress"] = tail[0] if tail else ""
+                elif j.status in ("failed", "lost", "cancelled"):
+                    lines = [x for x in self.svc.jobs.log_tail(j, 8) if x.strip()]
+                    row["reason"] = lines[-1][:200] if lines else ""
             board = d / "leaderboard.json"
             if board.exists():
                 with contextlib.suppress(OSError, ValueError, KeyError, IndexError):
@@ -390,7 +394,7 @@ class App:
             res["latex"] = (d / "results.tex").read_text(encoding="utf-8")
         res["files"] = [e for e in self.ws.listing(self.ws.rel(d), 2, 400)["entries"]]
         if row.get("job_id"):
-            res["log"] = self.svc.jobs.log_tail(self.svc.jobs.get(row["job_id"]), 30)
+            res["log"] = self.svc.jobs.log_tail(self.svc.jobs.get(row["job_id"]), 200)
         return res
 
     # ------------------------------------------------------------------ dashboard

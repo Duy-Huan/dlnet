@@ -10,6 +10,15 @@ dlnet ui --port 9000 --no-browser
 
 The first time, without `--workspace`, DLNet creates `./dlnet-workspace`. From then on it opens the most recently used workspace (the list is stored in `~/.dlnet/ui.json`, readable only by you because it holds the MCP server token). In a container: see [install.md](install.md#run-in-a-container-podman--docker); the dashboard and the MCP server run together in the container.
 
+## Journey: from a dataset to a design you can trust
+
+- **New design** checks the form as you type (budget `90s`, `10m`, `2h` or `400ep`; 1-10 baselines; an unused run name with letters, digits, `.`, `-`, `_`). The budget has four named presets (Quick look 5 m, Balanced 10 m, Thorough 1 h, Reproducible 400 epochs) and a custom field. The target of a CSV says why it was chosen (name or "last column, check it") with sample values; the task (classification / regression) can be changed. A stale answer for a file you left is dropped. **Run** stays disabled while the data is checked or unreadable; a start error stays on the page. The command is under "Show the command"; papers are under Advanced. "Start again with these settings" on a failed run opens this form filled from the run's command (`#/start/new?from=<run>`).
+- **A running design** shows a progress bar (rung i of n), the candidates, elapsed time, the time left of a wall-clock budget and the best of the last three rungs, read from the job log. Only that area is redrawn on each poll (every 10 s, slower while nothing changes, stopped when the run ends).
+- **A failed, lost or cancelled run** shows a card with the reason (last log line), the last 15 log lines, "Log" and "Start again with these settings"; the Runs list shows the reason in one line.
+- **A finished run** opens with **Why #1** (from `dlnet_explain`, fetched once): the gap of ranks 2 and 3 to #1 against the noise, whether they are in the same indistinguishable group, parameter / FLOPs order and the verdict. The leaderboard header names the metric and its direction (higher is better), has a FLOPs column, tags `≈ #1` for designs within the noise of rank 1, marks classical and paper rows with a tag and says "single run, no noise estimate" when a design was trained once.
+- **Compare**: tick 2-4 designs in a run's leaderboard or in Designs > Models and press **Compare (n)**: a dialog (`dlnet_compare`) shows rank, family, validation with noise, test, parameters, FLOPs, epochs, runs and trained weights side by side; ★ marks the best of a row and "≈ best" a gap within the noise. The checkbox does not open the row.
+- An empty workspace shows a three-step checklist (add data, start a design, read the results) on Start; the AI / MCP counters are on Connect.
+
 ## Workspace
 
 A folder containing:

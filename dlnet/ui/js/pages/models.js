@@ -1,5 +1,6 @@
 import { api, fileUrl } from "../api.js";
 import { clickRow, ctaLink, empty, head, rowLink, table } from "../components.js";
+import { picker } from "../compare.js";
 import { count, fmt, h, put, store, t } from "../core.js";
 
 export async function viewModels(main) {
@@ -7,6 +8,7 @@ export async function viewModels(main) {
   const runs = [...new Set(models.map((m) => m.run))];
   const st = { q: "", run: "", sort: store("models_sort") || "recent" };
   const body = h("tbody");
+  const pick = picker();
   const search = h("input", { type: "search", placeholder: t("common.search"), "aria-label": t("common.search"), oninput: (e) => { st.q = e.target.value.toLowerCase(); draw(); } });
   const runSel = h("select", { "aria-label": t("models.run"), onchange: (e) => { st.run = e.target.value; draw(); } },
     h("option", { value: "" }, t("models.all_runs")), runs.map((r) => h("option", { value: r }, r)));
@@ -17,6 +19,7 @@ export async function viewModels(main) {
     const key = { val: (m) => -(m.val ?? -Infinity), test: (m) => -(m.test ?? -Infinity), params: (m) => m.params ?? Infinity }[st.sort];
     if (key) rows = rows.slice().sort((a, b) => key(a) - key(b));
     put(body, ...(rows.length ? rows.map((m) => clickRow("#/designs/model/" + encodeURIComponent(m.run + "/" + m.name),
+      m.package ? pick.cell(m.package, m.name) : h("td", {}),
       h("td", {}, m.diagram ? h("img", { class: "thumb", src: fileUrl(m.diagram), alt: "", loading: "lazy" }) : h("span", { class: "tag" }, "—")),
       h("td", {}, rowLink("#/designs/model/" + encodeURIComponent(m.run + "/" + m.name), h("span", { class: "mono" }, m.name)), h("span", { class: "sub" }, [m.family, m.task].filter(Boolean).join(" · "))),
       h("td", {}, m.run, h("span", { class: "sub" }, "#" + m.rank)),
@@ -24,11 +27,13 @@ export async function viewModels(main) {
       h("td", { class: "r num" }, fmt(m.val), m.val_std ? h("span", { class: "pm" }, " ±" + fmt(m.val_std)) : null),
       h("td", { class: "r num" }, fmt(m.test)),
       h("td", {}, m.trained ? h("span", { class: "tag" }, t("models.trained")) : null)))
-      : [h("tr", {}, h("td", { colspan: 8 }, models.length ? empty(t("common.no_match")) : empty(t("models.empty"), ctaLink("#/start/new", t("runs.new"), true), ctaLink("#/designs", t("nav.runs")))))]));
+      : [h("tr", {}, h("td", { colspan: 9 }, models.length ? empty(t("common.no_match")) : empty(t("models.empty"), ctaLink("#/start/new", t("runs.new"), true), ctaLink("#/designs", t("nav.runs")))))]));
+  pick.sync();
   }
   put(main, 
     head(t("models.title"), t("models.lead", { n: models.length, r: runs.length }), search, runSel, sortSel),
-    table([{ label: "" }, { label: t("run.col.network") }, { label: t("models.run") }, { label: t("run.col.params"), r: 1 }, { label: t("models.flops"), r: 1 },
-      { label: t("runs.col.val"), r: 1 }, { label: t("runs.col.test"), r: 1 }, { label: "" }], body, 820));
+    pick.bar,
+    table([{ label: "" }, { label: "" }, { label: t("run.col.design") }, { label: t("models.run") }, { label: t("run.col.params"), r: 1 }, { label: t("models.flops"), r: 1 },
+      { label: t("runs.col.val"), r: 1 }, { label: t("runs.col.test"), r: 1 }, { label: "" }], body, 860));
   draw();
 }

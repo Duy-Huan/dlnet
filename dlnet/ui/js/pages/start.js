@@ -7,6 +7,9 @@ import { CLIENTS, S, ago, busy, every, fmt, h, put, statusEl, t } from "../core.
 
 export async function viewStart(main) {
   const kpis = h("div", { class: "kpis" });
+  const steps = h("ol", { class: "steps card", hidden: true },
+    [["files", t("overview.step1"), "#/files", t("overview.add_data")], ["new", t("overview.step2"), "#/start/new", t("runs.new")], ["read", t("overview.step3"), "#/designs", t("nav.runs")]]
+      .map(([k, txt, href, cta]) => h("li", {}, h("span", {}, txt), h("a", { class: "btn" + (k === "files" ? " primary" : ""), href }, cta))));
   const jobsBox = h("div");
   const runsBox = h("div");
   const clientsBox = h("div", { class: "cols3" });
@@ -14,7 +17,7 @@ export async function viewStart(main) {
   put(main, 
     head(t("overview.title"), t("overview.lead", { ws: S.state.workspace }),
       h("a", { class: "btn", href: "#/files" }, t("overview.add_data")), h("a", { class: "btn primary", href: "#/start/new" }, t("runs.new"))),
-    kpis,
+    steps, kpis,
     h("div", { class: "cols2", style: "margin-top:20px" },
       h("div", { class: "card" }, h("h2", {}, t("overview.active_jobs")), jobsBox),
       h("div", { class: "card" }, h("h2", {}, t("overview.best")), runsBox)),
@@ -25,16 +28,14 @@ export async function viewStart(main) {
     const c = o.counts;
     const kpi = (href, k, v, s, pill) => h("a", { class: "kpi", href }, h("div", { class: "k" }, k), h("div", { class: "v" }, v),
       h("div", { class: "s" }, s || " "), pill ? h("div", { class: "pill" }, pill) : null);
-    const activeClients = o.clients.filter((x) => x.state === "active").length;
-    put(kpis, 
+    const fresh = !c.runs && !c.data && !c.models && !c.running && !c.failed;
+    steps.hidden = !fresh;
+    kpis.hidden = fresh;
+    put(kpis,
       kpi("#/designs", t("overview.k_runs"), c.runs, t("overview.k_data", { n: c.data }), c.runs ? statusEl("succeeded", t("overview.p_designed")) : statusEl("empty", t("overview.p_none"))),
       kpi("#/designs/models", t("overview.k_models"), c.models, null, c.models ? statusEl("ready", t("overview.p_ready")) : statusEl("empty", t("overview.p_none"))),
       kpi("#/lab/jobs", t("overview.k_jobs"), c.running, t("overview.k_queued", { n: c.queued }), c.running ? statusEl("running") : statusEl("empty", t("overview.p_idle"))),
-      kpi("#/lab/jobs", t("overview.k_failed"), c.failed, null, c.failed ? statusEl("failed") : statusEl("succeeded", t("overview.p_none_failed"))),
-      kpi("#/connect", t("overview.k_mcp"), o.mcp.running ? t("ai.running") : t("ai.stopped"), o.mcp.running ? o.mcp.local_url : null,
-        o.mcp.running ? statusEl("active", t("ai.running")) : statusEl("offline", t("ai.stopped"))),
-      kpi("#/connect", t("overview.k_clients"), activeClients + " / " + CLIENTS.length, t("overview.k_clients_sub", { n: o.clients.filter((x) => x.registered).length }),
-        activeClients ? statusEl("active", t("client.state.active")) : statusEl("not_configured", t("client.state.not_configured"))));
+      kpi("#/lab/jobs", t("overview.k_failed"), c.failed, null, c.failed ? statusEl("failed") : statusEl("succeeded", t("overview.p_none_failed"))));
     const active = o.jobs.filter((j) => busy(j.status));
     put(jobsBox, active.length ? h("div", { class: "list" }, active.map((j) => jobItem(j))) :
       h("div", {}, h("p", { class: "hint", style: "margin:0 0 10px" }, t("overview.no_active")),
