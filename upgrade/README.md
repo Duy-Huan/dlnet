@@ -25,6 +25,11 @@ versions that come after it.
 | [v2.8.0](v2.8.0.md) | More domain plugins: DLNet as a general tool | approved | - | v2.5.0 |
 | [v2.9.0](v2.9.0.md) | Dev, test and QA process hardening | approved | - | v2.5.0 |
 | [v2.10.0](v2.10.0.md) | Module library expansion: the source of design breakthroughs | approved | - | v2.5.0 |
+| [v2.11.0](v2.11.0.md) | Design studies: ablation, statistics and design insights | approved | - | v2.9.0 |
+| [v2.12.0](v2.12.0.md) | Novelty check and design cartography | approved | - | v2.10.0 |
+| [v2.13.0](v2.13.0.md) | Search at library scale | approved | - | v2.10.0 |
+| [v2.14.0](v2.14.0.md) | Reproducible research pack | approved | - | v2.11.0 |
+| [v2.15.0](v2.15.0.md) | Onboarding, doctor and a first successful run | approved | - | v2.9.0 |
 | [v3.0.0](v3.0.0.md) | Verifier and diagnostics | proposed | - | v2.5.0 |
 | [v3.1.0](v3.1.0.md) | Agent adapters, config and doctor | proposed | - | v3.0.0 |
 | [v3.2.0](v3.2.0.md) | MAP-Elites archive and memory | proposed | - | v3.0.0 |
