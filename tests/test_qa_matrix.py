@@ -1,0 +1,231 @@
+"""The QA matrix (qa/matrix/): the proof that every user flow is in a scenario.
+
+These tests do not need podman. They fail when the code grows a flow no scenario covers, when a
+scenario names something that is gone, when a valid pair of axis values is missing from the
+matrix, when an automated scenario asserts nothing, or when a committed generated file is stale.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+MATRIX = ROOT / "qa" / "matrix"
+sys.path.insert(0, str(MATRIX))
+sys.path.insert(0, str(ROOT / "qa"))
+
+import generate as gen
+import inventory as inv
+import run_matrix as rm
+
+
+@pytest.fixture(scope="module")
+def spec():
+    return gen.load_axes()
+
+
+@pytest.fixture(scope="module")
+def matrix():
+    return json.loads(gen.MATRIX_JSON.read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def inventory():
+    return inv.load()
+
+
+# ------------------------------------------------------------------ the inventory is the code
+
+
+def test_inventory_snapshot_is_current():
+    """The committed inventory.json equals the inventory built from the code now."""
+    assert inv.dumps(inv.build()) == inv.SNAPSHOT.read_text(encoding="utf-8"), (
+        "run `python qa/matrix/inventory.py --write` (in the dev container)"
+    )
+
+
+def test_inventory_names_every_surface(inventory):
+    groups = {v["group"] for v in inventory.values()}
+    assert {"cli", "mcp", "ui", "client", "data", "channel", "lifecycle"} <= groups
+    assert "cli:design:--budget" in inventory
+    assert "mcp:tool:dlnet_design" in inventory
+    assert "client:claude" in inventory
+
+
+# ------------------------------------------------------------------ 100 percent of the flows
+
+
+def test_every_inventory_item_is_in_a_scenario(matrix, inventory):
+    covered = {c for s in matrix["scenarios"] for c in s["covers"]}
+    missing = sorted(set(inventory) - covered)
+    assert not missing, f"{len(missing)} flow(s) in no scenario, e.g. {missing[:15]}"
+
+
+def test_no_scenario_names_a_flow_that_is_gone(matrix, inventory):
+    gone = sorted({c for s in matrix["scenarios"] for c in s["covers"]} - set(inventory))
+    assert not gone, f"scenarios cover items that no longer exist: {gone[:15]}"
+
+
+def test_pairwise_covers_every_valid_pair(spec, matrix):
+    cov = gen.coverage(spec, matrix["rows"])
+    assert cov["uncovered"] == []
+    assert cov["invalid_rows"] == []
+    assert matrix["pairwise"]["unreachable_pairs"] == []
+    assert cov["valid_pairs"] > 500
+
+
+def test_coverage_check_detects_a_missing_pair(spec, matrix):
+    """The proof can fail: drop a row and some pair is uncovered."""
+    rows = matrix["rows"][1:]
+    assert gen.coverage(spec, rows)["uncovered"] or len(matrix["rows"]) == 1
+
+
+def test_coverage_check_detects_an_invalid_row(spec, matrix):
+    row = dict(matrix["rows"][0], entry="cli", operation="check-spec")  # MCP/UI only
+    assert gen.coverage(spec, [row])["invalid_rows"]
+
+
+def test_exhaustive_submatrices_are_complete(spec, matrix):
+    ids = {s["id"] for s in matrix["scenarios"]}
+    for entry in spec["axes"]["entry"]:
+        for op in spec["axes"]["operation"]:
+            if gen.allowed(spec, "entry", entry, "operation", op):
+                assert f"EO-{entry}-{op}" in ids
+    for data in spec["axes"]["data"]:
+        assert f"DD-{data}" in ids
+    for ch in spec["channel"]:
+        for life in spec["lifecycle"]:
+            assert f"LC-{ch}-{life}" in ids
+
+
+def test_every_axis_value_is_used(spec, matrix):
+    for axis, vals in spec["axes"].items():
+        used = {r[axis] for r in matrix["rows"]}
+        assert used == set(vals), f"axis {axis}: unused {set(vals) - used}"
+
+
+# ------------------------------------------------------------------ scenarios are checkable
+
+
+def test_automated_scenarios_assert_something(matrix):
+    for s in matrix["scenarios"]:
+        if s["tier"] == "automated":
+            assert s["steps"].strip(), s["id"]
+            assert s["expect"], f"{s['id']}: an automated scenario needs Expected lines"
+            assert any(
+                e.startswith(("stdout contains", "stdout matches", "file ")) for e in s["expect"]
+            ), s["id"]
+
+
+def test_every_scenario_is_complete(matrix):
+    ids = [s["id"] for s in matrix["scenarios"]]
+    assert len(ids) == len(set(ids))
+    for s in matrix["scenarios"]:
+        assert s["tier"] in ("automated", "agent", "human"), s["id"]
+        assert s["covers"], f"{s['id']} covers nothing"
+        assert s["title"] and s["timeout"] > 0, s["id"]
+        if s["tier"] == "human":
+            assert s["human_steps"].strip() and s["reason"], f"{s['id']}: say why and how by hand"
+        for line in s["expect"]:
+            rm.check_line_is_known(line)
+
+
+def test_every_support_script_exists(matrix):
+    support = {p.name for p in (MATRIX / "support").iterdir()} | {"inventory.json"}
+    for s in matrix["scenarios"]:
+        for name in s.get("support", []):
+            assert name in support, f"{s['id']} needs support/{name}"
+
+
+# ------------------------------------------------------------------ the generated files are fresh
+
+
+def test_matrix_files_are_current():
+    assert gen.main(["--check"]) == 0, "run `python qa/matrix/generate.py`"
+
+
+def test_generation_is_deterministic(spec):
+    a = gen.dumps(gen.build(spec))
+    b = gen.dumps(gen.build(spec))
+    assert a == b
+
+
+# ------------------------------------------------------------------ the generator logic
+
+
+def test_yaml_subset_parses():
+    got = gen.parse_yaml("a:\n  x: [1, 2]\n  y: {k: [p, q], j: v}\nb: z  # note\n")
+    assert got == {"a": {"x": ["1", "2"], "y": {"k": ["p", "q"], "j": "v"}}, "b": "z"}
+    with pytest.raises(ValueError, match="bad line"):
+        gen.parse_yaml("novalue\n")
+    with pytest.raises(ValueError, match="outside a list"):
+        gen.parse_yaml("a: x\n  - item\n")
+
+
+def test_pairwise_on_a_tiny_spec():
+    spec = {
+        "axes": {"a": ["a1", "a2"], "b": ["b1", "b2", "b3"], "c": ["c1", "c2"]},
+        "requires": {"b": {"b3": {"c": ["c1"]}}},
+    }
+    rows, unreachable = gen.pairwise(spec)
+    assert unreachable == []
+    cov = gen.coverage(spec, rows)
+    assert cov["uncovered"] == [] and cov["invalid_rows"] == []
+    assert cov["valid_pairs"] == 2 * 3 + 2 * 2 + 3 * 2 - 1  # b3 with c2 is impossible
+
+
+def test_pairwise_reports_an_unreachable_pair():
+    spec = {
+        "axes": {"a": ["a1", "a2"], "b": ["b1"], "c": ["c1", "c2"]},
+        "requires": {"a": {"a1": {"b": ["b1"], "c": ["c1"]}}, "b": {"b1": {"c": ["c2"]}}},
+    }
+    rows, unreachable = gen.pairwise(spec)
+    assert unreachable  # a1 needs c1 and b1 needs c2: a1 can never be in a row
+    assert all(r["a"] != "a1" for r in rows)
+
+
+# ------------------------------------------------------------------ the runner logic
+
+
+def test_runner_matches_expect_lines():
+    assert rm.check_line("stdout matches: ROW (PASS|SKIP)", 0, "xx ROW PASS yy", None)[0]
+    assert not rm.check_line("stdout matches: ROW PASS", 0, "ROW FAIL", None)[0]
+    assert rm.check_line("exit 0", 0, "", None)[0]
+    assert not rm.check_line("exit 0", 1, "", None)[0]
+    assert not rm.check_line("bogus line", 0, "", None)[0]
+    with pytest.raises(ValueError, match="unknown expect"):
+        rm.check_line_is_known("bogus line")
+
+
+def test_runner_selects_by_target_group_and_id(matrix):
+    scs = matrix["scenarios"]
+    tb = rm.select_scenarios(scs, target="toolbox", group=None, ids=None)
+    ct = rm.select_scenarios(scs, target="container", group=None, ids=None)
+    assert all(
+        s["axes"].get("environment", "toolbox") == "toolbox" for s in tb if s["group"] == "PW"
+    )
+    assert all(
+        s["axes"].get("environment", "container") == "container" for s in ct if s["group"] == "PW"
+    )
+    one = rm.select_scenarios(scs, target="container", group=None, ids=[scs[0]["id"]])
+    assert [s["id"] for s in one] == [scs[0]["id"]] or one == []
+    with pytest.raises(ValueError, match="unknown scenario"):
+        rm.select_scenarios(scs, target="container", group=None, ids=["NOPE-1"])
+    grp = rm.select_scenarios(scs, target="container", group="CLI", ids=None)
+    assert grp and all(s["group"] == "CLI" for s in grp)
+
+
+def test_runner_report_lists_skips_and_human_steps(matrix):
+    scs = matrix["scenarios"][:3]
+    results = [
+        rm.Outcome(scs[0], "PASS", ""),
+        rm.Outcome(scs[1], "SKIPPED", "needs network"),
+        rm.Outcome(scs[2], "FAIL", "exit 1", "tail text"),
+    ]
+    text = rm.render_report(results, {"Fedora": "45"}, "9.9.9", "container", "2026-01-01")
+    assert "| SKIPPED | needs network" in text
+    assert "tail text" in text
+    assert "Totals:" in text
+    assert "Not automated" in text

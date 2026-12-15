@@ -1,0 +1,4222 @@
+{
+ "channel:container": {
+  "group": "channel",
+  "what": "install channel container"
+ },
+ "channel:deb": {
+  "group": "channel",
+  "what": "install channel deb"
+ },
+ "channel:macos-pkg": {
+  "group": "channel",
+  "what": "install channel macos-pkg"
+ },
+ "channel:npm": {
+  "group": "channel",
+  "what": "install channel npm"
+ },
+ "channel:pipx": {
+  "group": "channel",
+  "what": "install channel pipx"
+ },
+ "channel:rpm": {
+  "group": "channel",
+  "what": "install channel rpm"
+ },
+ "channel:source": {
+  "group": "channel",
+  "what": "install channel source"
+ },
+ "channel:tarball": {
+  "group": "channel",
+  "what": "install channel tarball"
+ },
+ "channel:uv": {
+  "group": "channel",
+  "what": "install channel uv"
+ },
+ "channel:wheel": {
+  "group": "channel",
+  "what": "install channel wheel"
+ },
+ "channel:windows-setup": {
+  "group": "channel",
+  "what": "install channel windows-setup"
+ },
+ "channel:windows-zip": {
+  "group": "channel",
+  "what": "install channel windows-zip"
+ },
+ "cli:colab": {
+  "group": "cli",
+  "what": "command `dlnet colab`"
+ },
+ "cli:colab:--block-units": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --block-units of `dlnet colab`"
+ },
+ "cli:colab:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet colab`"
+ },
+ "cli:colab:--max-sessions": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --max-sessions of `dlnet colab`"
+ },
+ "cli:colab:--refresh": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --refresh of `dlnet colab`"
+ },
+ "cli:colab:--session": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --session of `dlnet colab`"
+ },
+ "cli:colab:--warn-hours": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --warn-hours of `dlnet colab`"
+ },
+ "cli:colab:--warn-units": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --warn-units of `dlnet colab`"
+ },
+ "cli:colab:--workspace": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --workspace of `dlnet colab`"
+ },
+ "cli:colab:action": {
+  "choices": [
+   "status",
+   "usage",
+   "login",
+   "logout",
+   "sessions",
+   "stop",
+   "settings",
+   "run-trial"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet colab`"
+ },
+ "cli:colab:ids": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option ids of `dlnet colab`"
+ },
+ "cli:completion": {
+  "group": "cli",
+  "what": "command `dlnet completion`"
+ },
+ "cli:completion:shell": {
+  "choices": [
+   "bash",
+   "zsh",
+   "fish"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option shell of `dlnet completion`"
+ },
+ "cli:design": {
+  "group": "cli",
+  "what": "command `dlnet design`"
+ },
+ "cli:design:--advisor": {
+  "choices": [
+   "claude",
+   "codex",
+   "gemini"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --advisor of `dlnet design`"
+ },
+ "cli:design:--advisor-cmd": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --advisor-cmd of `dlnet design`"
+ },
+ "cli:design:--advisor-proposals": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --advisor-proposals of `dlnet design`"
+ },
+ "cli:design:--advisor-timeout": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --advisor-timeout of `dlnet design`"
+ },
+ "cli:design:--advisor-weight": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --advisor-weight of `dlnet design`"
+ },
+ "cli:design:--amp": {
+  "choices": [
+   "auto",
+   "off",
+   "bf16",
+   "fp16"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --amp of `dlnet design`"
+ },
+ "cli:design:--block-size": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --block-size of `dlnet design`"
+ },
+ "cli:design:--budget": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --budget of `dlnet design`"
+ },
+ "cli:design:--context": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --context of `dlnet design`"
+ },
+ "cli:design:--cost": {
+  "choices": [
+   "params",
+   "flops"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --cost of `dlnet design`"
+ },
+ "cli:design:--cost-weight": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --cost-weight of `dlnet design`"
+ },
+ "cli:design:--cube-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --cube-key of `dlnet design`"
+ },
+ "cli:design:--cv-splits": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --cv-splits of `dlnet design`"
+ },
+ "cli:design:--data": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --data of `dlnet design`"
+ },
+ "cli:design:--degrade": {
+  "choices": [
+   "bicubic",
+   "gauss"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --degrade of `dlnet design`"
+ },
+ "cli:design:--device": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --device of `dlnet design`"
+ },
+ "cli:design:--evolve": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --evolve of `dlnet design`"
+ },
+ "cli:design:--evolve-pop": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --evolve-pop of `dlnet design`"
+ },
+ "cli:design:--evolve-population": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --evolve-population of `dlnet design`"
+ },
+ "cli:design:--extra-specs": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --extra-specs of `dlnet design`"
+ },
+ "cli:design:--frac": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --frac of `dlnet design`"
+ },
+ "cli:design:--goal": {
+  "choices": [
+   "accuracy",
+   "small",
+   "balanced"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --goal of `dlnet design`"
+ },
+ "cli:design:--gt": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --gt of `dlnet design`"
+ },
+ "cli:design:--gt-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --gt-key of `dlnet design`"
+ },
+ "cli:design:--hparams": {
+  "choices": [
+   "auto",
+   "on",
+   "off"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --hparams of `dlnet design`"
+ },
+ "cli:design:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet design`"
+ },
+ "cli:design:--max-flops": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --max-flops of `dlnet design`"
+ },
+ "cli:design:--max-params": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --max-params of `dlnet design`"
+ },
+ "cli:design:--max-vram": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --max-vram of `dlnet design`"
+ },
+ "cli:design:--meta-store": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --meta-store of `dlnet design`"
+ },
+ "cli:design:--no-builtin-meta": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-builtin-meta of `dlnet design`"
+ },
+ "cli:design:--no-cache": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-cache of `dlnet design`"
+ },
+ "cli:design:--no-proxies": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-proxies of `dlnet design`"
+ },
+ "cli:design:--no-zoo-presets": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-zoo-presets of `dlnet design`"
+ },
+ "cli:design:--objective": {
+  "choices": [
+   "accuracy",
+   "params",
+   "flops",
+   "balanced",
+   "pareto"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --objective of `dlnet design`"
+ },
+ "cli:design:--out": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --out of `dlnet design`"
+ },
+ "cli:design:--paper-epochs": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --paper-epochs of `dlnet design`"
+ },
+ "cli:design:--paper-recipe": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --paper-recipe of `dlnet design`"
+ },
+ "cli:design:--papers": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --papers of `dlnet design`"
+ },
+ "cli:design:--patch": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --patch of `dlnet design`"
+ },
+ "cli:design:--pca": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --pca of `dlnet design`"
+ },
+ "cli:design:--per-family": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --per-family of `dlnet design`"
+ },
+ "cli:design:--plugin": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --plugin of `dlnet design`"
+ },
+ "cli:design:--recipe": {
+  "choices": [
+   "modern",
+   "plain"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --recipe of `dlnet design`"
+ },
+ "cli:design:--rung-score": {
+  "choices": [
+   "val",
+   "tse",
+   "val+tse"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --rung-score of `dlnet design`"
+ },
+ "cli:design:--rungs": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --rungs of `dlnet design`"
+ },
+ "cli:design:--scale": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --scale of `dlnet design`"
+ },
+ "cli:design:--scheduler": {
+  "choices": [
+   "sh",
+   "hyperband"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --scheduler of `dlnet design`"
+ },
+ "cli:design:--seed": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --seed of `dlnet design`"
+ },
+ "cli:design:--seed-order": {
+  "choices": [
+   "data",
+   "random"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --seed-order of `dlnet design`"
+ },
+ "cli:design:--seed-proxies": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --seed-proxies of `dlnet design`"
+ },
+ "cli:design:--seeds": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --seeds of `dlnet design`"
+ },
+ "cli:design:--split": {
+  "choices": [
+   "pixel",
+   "block"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --split of `dlnet design`"
+ },
+ "cli:design:--sr-patch": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --sr-patch of `dlnet design`"
+ },
+ "cli:design:--surrogate-weight": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --surrogate-weight of `dlnet design`"
+ },
+ "cli:design:--target": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --target of `dlnet design`"
+ },
+ "cli:design:--target-cost": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --target-cost of `dlnet design`"
+ },
+ "cli:design:--task": {
+  "choices": [
+   "auto",
+   "classification",
+   "regression"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --task of `dlnet design`"
+ },
+ "cli:design:--threads": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --threads of `dlnet design`"
+ },
+ "cli:design:--tolerance": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --tolerance of `dlnet design`"
+ },
+ "cli:design:--topk": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --topk of `dlnet design`"
+ },
+ "cli:design:--tournament": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --tournament of `dlnet design`"
+ },
+ "cli:design:--x-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --x-key of `dlnet design`"
+ },
+ "cli:design:--y-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --y-key of `dlnet design`"
+ },
+ "cli:design:--zoo": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --zoo of `dlnet design`"
+ },
+ "cli:design:--zoo-width": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --zoo-width of `dlnet design`"
+ },
+ "cli:dlnet": {
+  "group": "cli",
+  "what": "command `dlnet` (no subcommand)"
+ },
+ "cli:dlnet:--version": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "positional": false,
+  "what": "option --version of `dlnet`"
+ },
+ "cli:doctor": {
+  "group": "cli",
+  "what": "command `dlnet doctor`"
+ },
+ "cli:doctor:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet doctor`"
+ },
+ "cli:doctor:--no-smoke": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-smoke of `dlnet doctor`"
+ },
+ "cli:env": {
+  "group": "cli",
+  "what": "command `dlnet env`"
+ },
+ "cli:env:--auto": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --auto of `dlnet env`"
+ },
+ "cli:env:--dry-run": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --dry-run of `dlnet env`"
+ },
+ "cli:env:--index-url": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --index-url of `dlnet env`"
+ },
+ "cli:env:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet env`"
+ },
+ "cli:env:--no-check": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-check of `dlnet env`"
+ },
+ "cli:env:--wheel": {
+  "choices": [
+   "auto",
+   "cpu",
+   "cu128",
+   "cu126",
+   "rocm6.4"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --wheel of `dlnet env`"
+ },
+ "cli:env:action": {
+  "choices": [
+   "scan",
+   "plan",
+   "setup",
+   "status"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet env`"
+ },
+ "cli:gan": {
+  "group": "cli",
+  "what": "command `dlnet gan`"
+ },
+ "cli:gan:--amp": {
+  "choices": [
+   "auto",
+   "off",
+   "bf16",
+   "fp16"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --amp of `dlnet gan`"
+ },
+ "cli:gan:--budget": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --budget of `dlnet gan`"
+ },
+ "cli:gan:--budget-s": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --budget-s of `dlnet gan`"
+ },
+ "cli:gan:--candidates": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --candidates of `dlnet gan`"
+ },
+ "cli:gan:--data": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --data of `dlnet gan`"
+ },
+ "cli:gan:--device": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --device of `dlnet gan`"
+ },
+ "cli:gan:--epochs": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --epochs of `dlnet gan`"
+ },
+ "cli:gan:--out": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --out of `dlnet gan`"
+ },
+ "cli:gan:--seed": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --seed of `dlnet gan`"
+ },
+ "cli:gan:--seeds": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --seeds of `dlnet gan`"
+ },
+ "cli:gan:--topk": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --topk of `dlnet gan`"
+ },
+ "cli:gan:--x-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --x-key of `dlnet gan`"
+ },
+ "cli:info": {
+  "group": "cli",
+  "what": "command `dlnet info`"
+ },
+ "cli:info:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet info`"
+ },
+ "cli:latex": {
+  "group": "cli",
+  "what": "command `dlnet latex`"
+ },
+ "cli:latex:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet latex`"
+ },
+ "cli:latex:out": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option out of `dlnet latex`"
+ },
+ "cli:mcp": {
+  "group": "cli",
+  "what": "command `dlnet mcp`"
+ },
+ "cli:mcp:--allow-fetch": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --allow-fetch of `dlnet mcp`"
+ },
+ "cli:mcp:--allow-host": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --allow-host of `dlnet mcp`"
+ },
+ "cli:mcp:--allow-origin": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --allow-origin of `dlnet mcp`"
+ },
+ "cli:mcp:--certfile": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --certfile of `dlnet mcp`"
+ },
+ "cli:mcp:--generate-token": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --generate-token of `dlnet mcp`"
+ },
+ "cli:mcp:--host": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --host of `dlnet mcp`"
+ },
+ "cli:mcp:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet mcp`"
+ },
+ "cli:mcp:--keyfile": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --keyfile of `dlnet mcp`"
+ },
+ "cli:mcp:--max-budget": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --max-budget of `dlnet mcp`"
+ },
+ "cli:mcp:--max-jobs": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --max-jobs of `dlnet mcp`"
+ },
+ "cli:mcp:--max-upload-gb": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --max-upload-gb of `dlnet mcp`"
+ },
+ "cli:mcp:--no-sandbox": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-sandbox of `dlnet mcp`"
+ },
+ "cli:mcp:--port": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --port of `dlnet mcp`"
+ },
+ "cli:mcp:--public-url": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --public-url of `dlnet mcp`"
+ },
+ "cli:mcp:--quiet": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --quiet of `dlnet mcp`"
+ },
+ "cli:mcp:--stateless": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --stateless of `dlnet mcp`"
+ },
+ "cli:mcp:--stdio": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --stdio of `dlnet mcp`"
+ },
+ "cli:mcp:--token": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --token of `dlnet mcp`"
+ },
+ "cli:mcp:--token-file": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --token-file of `dlnet mcp`"
+ },
+ "cli:mcp:--url": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --url of `dlnet mcp`"
+ },
+ "cli:mcp:--wait": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --wait of `dlnet mcp`"
+ },
+ "cli:mcp:--workspace": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --workspace of `dlnet mcp`"
+ },
+ "cli:mcp:action": {
+  "choices": [
+   "register",
+   "unregister",
+   "list"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet mcp`"
+ },
+ "cli:mcp:client": {
+  "choices": [
+   "claude",
+   "codex",
+   "antigravity",
+   "cursor",
+   "vscode",
+   "gemini",
+   "claude-desktop"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option client of `dlnet mcp`"
+ },
+ "cli:notebook": {
+  "group": "cli",
+  "what": "command `dlnet notebook`"
+ },
+ "cli:notebook:--cube-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --cube-key of `dlnet notebook`"
+ },
+ "cli:notebook:--data": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --data of `dlnet notebook`"
+ },
+ "cli:notebook:--git-subdir": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --git-subdir of `dlnet notebook`"
+ },
+ "cli:notebook:--git-url": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --git-url of `dlnet notebook`"
+ },
+ "cli:notebook:--gt": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --gt of `dlnet notebook`"
+ },
+ "cli:notebook:--gt-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --gt-key of `dlnet notebook`"
+ },
+ "cli:notebook:--target": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --target of `dlnet notebook`"
+ },
+ "cli:notebook:out": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option out of `dlnet notebook`"
+ },
+ "cli:paper": {
+  "group": "cli",
+  "what": "command `dlnet paper`"
+ },
+ "cli:paper:--classes": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --classes of `dlnet paper`"
+ },
+ "cli:paper:--commit": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --commit of `dlnet paper`"
+ },
+ "cli:paper:--dims": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --dims of `dlnet paper`"
+ },
+ "cli:paper:--entry": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --entry of `dlnet paper`"
+ },
+ "cli:paper:--init-args": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --init-args of `dlnet paper`"
+ },
+ "cli:paper:--into": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --into of `dlnet paper`"
+ },
+ "cli:paper:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet paper`"
+ },
+ "cli:paper:--kind": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --kind of `dlnet paper`"
+ },
+ "cli:paper:--name": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --name of `dlnet paper`"
+ },
+ "cli:paper:--official-root": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --official-root of `dlnet paper`"
+ },
+ "cli:paper:--out": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --out of `dlnet paper`"
+ },
+ "cli:paper:--repo": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --repo of `dlnet paper`"
+ },
+ "cli:paper:action": {
+  "choices": [
+   "check",
+   "build",
+   "verify",
+   "import"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet paper`"
+ },
+ "cli:paper:cards": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option cards of `dlnet paper`"
+ },
+ "cli:plan": {
+  "group": "cli",
+  "what": "command `dlnet plan`"
+ },
+ "cli:plan:--advisor": {
+  "choices": [
+   "claude",
+   "codex",
+   "gemini"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --advisor of `dlnet plan`"
+ },
+ "cli:plan:--advisor-cmd": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --advisor-cmd of `dlnet plan`"
+ },
+ "cli:plan:--advisor-proposals": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --advisor-proposals of `dlnet plan`"
+ },
+ "cli:plan:--advisor-timeout": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --advisor-timeout of `dlnet plan`"
+ },
+ "cli:plan:--advisor-weight": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --advisor-weight of `dlnet plan`"
+ },
+ "cli:plan:--amp": {
+  "choices": [
+   "auto",
+   "off",
+   "bf16",
+   "fp16"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --amp of `dlnet plan`"
+ },
+ "cli:plan:--block-size": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --block-size of `dlnet plan`"
+ },
+ "cli:plan:--budget": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --budget of `dlnet plan`"
+ },
+ "cli:plan:--context": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --context of `dlnet plan`"
+ },
+ "cli:plan:--cost": {
+  "choices": [
+   "params",
+   "flops"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --cost of `dlnet plan`"
+ },
+ "cli:plan:--cost-weight": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --cost-weight of `dlnet plan`"
+ },
+ "cli:plan:--cube-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --cube-key of `dlnet plan`"
+ },
+ "cli:plan:--cv-splits": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --cv-splits of `dlnet plan`"
+ },
+ "cli:plan:--data": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --data of `dlnet plan`"
+ },
+ "cli:plan:--degrade": {
+  "choices": [
+   "bicubic",
+   "gauss"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --degrade of `dlnet plan`"
+ },
+ "cli:plan:--device": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --device of `dlnet plan`"
+ },
+ "cli:plan:--evolve": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --evolve of `dlnet plan`"
+ },
+ "cli:plan:--evolve-pop": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --evolve-pop of `dlnet plan`"
+ },
+ "cli:plan:--evolve-population": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --evolve-population of `dlnet plan`"
+ },
+ "cli:plan:--extra-specs": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --extra-specs of `dlnet plan`"
+ },
+ "cli:plan:--frac": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --frac of `dlnet plan`"
+ },
+ "cli:plan:--goal": {
+  "choices": [
+   "accuracy",
+   "small",
+   "balanced"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --goal of `dlnet plan`"
+ },
+ "cli:plan:--gt": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --gt of `dlnet plan`"
+ },
+ "cli:plan:--gt-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --gt-key of `dlnet plan`"
+ },
+ "cli:plan:--hparams": {
+  "choices": [
+   "auto",
+   "on",
+   "off"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --hparams of `dlnet plan`"
+ },
+ "cli:plan:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet plan`"
+ },
+ "cli:plan:--max-flops": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --max-flops of `dlnet plan`"
+ },
+ "cli:plan:--max-params": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --max-params of `dlnet plan`"
+ },
+ "cli:plan:--max-vram": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --max-vram of `dlnet plan`"
+ },
+ "cli:plan:--meta-store": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --meta-store of `dlnet plan`"
+ },
+ "cli:plan:--no-builtin-meta": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-builtin-meta of `dlnet plan`"
+ },
+ "cli:plan:--no-cache": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-cache of `dlnet plan`"
+ },
+ "cli:plan:--no-proxies": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-proxies of `dlnet plan`"
+ },
+ "cli:plan:--no-zoo-presets": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-zoo-presets of `dlnet plan`"
+ },
+ "cli:plan:--objective": {
+  "choices": [
+   "accuracy",
+   "params",
+   "flops",
+   "balanced",
+   "pareto"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --objective of `dlnet plan`"
+ },
+ "cli:plan:--out": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --out of `dlnet plan`"
+ },
+ "cli:plan:--paper-epochs": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --paper-epochs of `dlnet plan`"
+ },
+ "cli:plan:--paper-recipe": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --paper-recipe of `dlnet plan`"
+ },
+ "cli:plan:--papers": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --papers of `dlnet plan`"
+ },
+ "cli:plan:--patch": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --patch of `dlnet plan`"
+ },
+ "cli:plan:--pca": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --pca of `dlnet plan`"
+ },
+ "cli:plan:--per-family": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --per-family of `dlnet plan`"
+ },
+ "cli:plan:--plugin": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --plugin of `dlnet plan`"
+ },
+ "cli:plan:--recipe": {
+  "choices": [
+   "modern",
+   "plain"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --recipe of `dlnet plan`"
+ },
+ "cli:plan:--rung-score": {
+  "choices": [
+   "val",
+   "tse",
+   "val+tse"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --rung-score of `dlnet plan`"
+ },
+ "cli:plan:--rungs": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --rungs of `dlnet plan`"
+ },
+ "cli:plan:--save": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --save of `dlnet plan`"
+ },
+ "cli:plan:--scale": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --scale of `dlnet plan`"
+ },
+ "cli:plan:--scheduler": {
+  "choices": [
+   "sh",
+   "hyperband"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --scheduler of `dlnet plan`"
+ },
+ "cli:plan:--seed": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --seed of `dlnet plan`"
+ },
+ "cli:plan:--seed-order": {
+  "choices": [
+   "data",
+   "random"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --seed-order of `dlnet plan`"
+ },
+ "cli:plan:--seed-proxies": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --seed-proxies of `dlnet plan`"
+ },
+ "cli:plan:--seeds": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --seeds of `dlnet plan`"
+ },
+ "cli:plan:--split": {
+  "choices": [
+   "pixel",
+   "block"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --split of `dlnet plan`"
+ },
+ "cli:plan:--sr-patch": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --sr-patch of `dlnet plan`"
+ },
+ "cli:plan:--surrogate-weight": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --surrogate-weight of `dlnet plan`"
+ },
+ "cli:plan:--target": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --target of `dlnet plan`"
+ },
+ "cli:plan:--target-cost": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --target-cost of `dlnet plan`"
+ },
+ "cli:plan:--task": {
+  "choices": [
+   "auto",
+   "classification",
+   "regression"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --task of `dlnet plan`"
+ },
+ "cli:plan:--threads": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --threads of `dlnet plan`"
+ },
+ "cli:plan:--tolerance": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --tolerance of `dlnet plan`"
+ },
+ "cli:plan:--topk": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --topk of `dlnet plan`"
+ },
+ "cli:plan:--tournament": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --tournament of `dlnet plan`"
+ },
+ "cli:plan:--x-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --x-key of `dlnet plan`"
+ },
+ "cli:plan:--y-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --y-key of `dlnet plan`"
+ },
+ "cli:plan:--zoo": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --zoo of `dlnet plan`"
+ },
+ "cli:plan:--zoo-width": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --zoo-width of `dlnet plan`"
+ },
+ "cli:quickstart": {
+  "group": "cli",
+  "what": "command `dlnet quickstart`"
+ },
+ "cli:quickstart:--out": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --out of `dlnet quickstart`"
+ },
+ "cli:run-script": {
+  "group": "cli",
+  "what": "command `dlnet run-script`"
+ },
+ "cli:run-script:script": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option script of `dlnet run-script`"
+ },
+ "cli:run-script:script_args": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option script_args of `dlnet run-script`"
+ },
+ "cli:selfcheck": {
+  "group": "cli",
+  "what": "command `dlnet selfcheck`"
+ },
+ "cli:serve": {
+  "group": "cli",
+  "what": "command `dlnet serve`"
+ },
+ "cli:serve:--allow-fetch": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --allow-fetch of `dlnet serve`"
+ },
+ "cli:serve:--allow-host": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --allow-host of `dlnet serve`"
+ },
+ "cli:serve:--allow-origin": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --allow-origin of `dlnet serve`"
+ },
+ "cli:serve:--certfile": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --certfile of `dlnet serve`"
+ },
+ "cli:serve:--generate-token": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --generate-token of `dlnet serve`"
+ },
+ "cli:serve:--host": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --host of `dlnet serve`"
+ },
+ "cli:serve:--keyfile": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --keyfile of `dlnet serve`"
+ },
+ "cli:serve:--max-budget": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --max-budget of `dlnet serve`"
+ },
+ "cli:serve:--max-jobs": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --max-jobs of `dlnet serve`"
+ },
+ "cli:serve:--max-upload-gb": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --max-upload-gb of `dlnet serve`"
+ },
+ "cli:serve:--no-sandbox": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-sandbox of `dlnet serve`"
+ },
+ "cli:serve:--port": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --port of `dlnet serve`"
+ },
+ "cli:serve:--public-url": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --public-url of `dlnet serve`"
+ },
+ "cli:serve:--quiet": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --quiet of `dlnet serve`"
+ },
+ "cli:serve:--stateless": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --stateless of `dlnet serve`"
+ },
+ "cli:serve:--token": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --token of `dlnet serve`"
+ },
+ "cli:serve:--token-file": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --token-file of `dlnet serve`"
+ },
+ "cli:serve:--wait": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --wait of `dlnet serve`"
+ },
+ "cli:serve:--workspace": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --workspace of `dlnet serve`"
+ },
+ "cli:standalone": {
+  "group": "cli",
+  "what": "command `dlnet standalone`"
+ },
+ "cli:standalone:packages": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option packages of `dlnet standalone`"
+ },
+ "cli:sweep": {
+  "group": "cli",
+  "what": "command `dlnet sweep`"
+ },
+ "cli:sweep:--backends": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --backends of `dlnet sweep`"
+ },
+ "cli:sweep:--data": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --data of `dlnet sweep`"
+ },
+ "cli:sweep:--epochs": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --epochs of `dlnet sweep`"
+ },
+ "cli:sweep:--gpu": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --gpu of `dlnet sweep`"
+ },
+ "cli:sweep:--hours-each": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --hours-each of `dlnet sweep`"
+ },
+ "cli:sweep:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet sweep`"
+ },
+ "cli:sweep:--local-slots": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --local-slots of `dlnet sweep`"
+ },
+ "cli:sweep:--mode": {
+  "choices": [
+   "grid",
+   "random"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --mode of `dlnet sweep`"
+ },
+ "cli:sweep:--n": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --n of `dlnet sweep`"
+ },
+ "cli:sweep:--package": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --package of `dlnet sweep`"
+ },
+ "cli:sweep:--promote-best": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --promote-best of `dlnet sweep`"
+ },
+ "cli:sweep:--seeds": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --seeds of `dlnet sweep`"
+ },
+ "cli:sweep:--space": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --space of `dlnet sweep`"
+ },
+ "cli:sweep:--target": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --target of `dlnet sweep`"
+ },
+ "cli:sweep:--workspace": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --workspace of `dlnet sweep`"
+ },
+ "cli:sweep:action": {
+  "choices": [
+   "plan",
+   "run",
+   "list",
+   "show",
+   "rank",
+   "cancel",
+   "promote",
+   "delete"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet sweep`"
+ },
+ "cli:sweep:ids": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option ids of `dlnet sweep`"
+ },
+ "cli:trials": {
+  "group": "cli",
+  "what": "command `dlnet trials`"
+ },
+ "cli:trials:--amp": {
+  "choices": [
+   "auto",
+   "off",
+   "bf16",
+   "fp16"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --amp of `dlnet trials`"
+ },
+ "cli:trials:--backend": {
+  "choices": [
+   "local",
+   "colab"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --backend of `dlnet trials`"
+ },
+ "cli:trials:--batch": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --batch of `dlnet trials`"
+ },
+ "cli:trials:--cube-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --cube-key of `dlnet trials`"
+ },
+ "cli:trials:--data": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --data of `dlnet trials`"
+ },
+ "cli:trials:--device": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --device of `dlnet trials`"
+ },
+ "cli:trials:--epochs": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --epochs of `dlnet trials`"
+ },
+ "cli:trials:--gpu": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --gpu of `dlnet trials`"
+ },
+ "cli:trials:--gt": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --gt of `dlnet trials`"
+ },
+ "cli:trials:--gt-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --gt-key of `dlnet trials`"
+ },
+ "cli:trials:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet trials`"
+ },
+ "cli:trials:--limit": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --limit of `dlnet trials`"
+ },
+ "cli:trials:--lr": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --lr of `dlnet trials`"
+ },
+ "cli:trials:--no-promote": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-promote of `dlnet trials`"
+ },
+ "cli:trials:--offset": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --offset of `dlnet trials`"
+ },
+ "cli:trials:--package": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --package of `dlnet trials`"
+ },
+ "cli:trials:--seed": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --seed of `dlnet trials`"
+ },
+ "cli:trials:--status": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --status of `dlnet trials`"
+ },
+ "cli:trials:--target": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --target of `dlnet trials`"
+ },
+ "cli:trials:--wd": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --wd of `dlnet trials`"
+ },
+ "cli:trials:--workspace": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --workspace of `dlnet trials`"
+ },
+ "cli:trials:--x-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --x-key of `dlnet trials`"
+ },
+ "cli:trials:--y-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --y-key of `dlnet trials`"
+ },
+ "cli:trials:action": {
+  "choices": [
+   "list",
+   "show",
+   "curve",
+   "report",
+   "compare",
+   "logs",
+   "train",
+   "resume",
+   "clone",
+   "promote",
+   "cancel",
+   "delete"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet trials`"
+ },
+ "cli:trials:ids": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option ids of `dlnet trials`"
+ },
+ "cli:ui": {
+  "group": "cli",
+  "what": "command `dlnet ui`"
+ },
+ "cli:ui:--bind": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --bind of `dlnet ui`"
+ },
+ "cli:ui:--no-browser": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-browser of `dlnet ui`"
+ },
+ "cli:ui:--port": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --port of `dlnet ui`"
+ },
+ "cli:ui:--workspace": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --workspace of `dlnet ui`"
+ },
+ "cli:unfold": {
+  "group": "cli",
+  "what": "command `dlnet unfold`"
+ },
+ "cli:unfold:--amp": {
+  "choices": [
+   "auto",
+   "off",
+   "bf16",
+   "fp16"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --amp of `dlnet unfold`"
+ },
+ "cli:unfold:--batch": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --batch of `dlnet unfold`"
+ },
+ "cli:unfold:--data": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --data of `dlnet unfold`"
+ },
+ "cli:unfold:--device": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --device of `dlnet unfold`"
+ },
+ "cli:unfold:--epochs": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --epochs of `dlnet unfold`"
+ },
+ "cli:unfold:--layers": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --layers of `dlnet unfold`"
+ },
+ "cli:unfold:--lr": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --lr of `dlnet unfold`"
+ },
+ "cli:unfold:--out": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --out of `dlnet unfold`"
+ },
+ "cli:unfold:--seed": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --seed of `dlnet unfold`"
+ },
+ "cli:unfold:--seeds": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --seeds of `dlnet unfold`"
+ },
+ "cli:unfold:--shared": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --shared of `dlnet unfold`"
+ },
+ "cli:unfold:--topk": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --topk of `dlnet unfold`"
+ },
+ "cli:uninstall": {
+  "group": "cli",
+  "what": "command `dlnet uninstall`"
+ },
+ "cli:uninstall:--dry-run": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --dry-run of `dlnet uninstall`"
+ },
+ "cli:uninstall:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet uninstall`"
+ },
+ "cli:uninstall:--keep-clients": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --keep-clients of `dlnet uninstall`"
+ },
+ "cli:uninstall:--purge-env": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --purge-env of `dlnet uninstall`"
+ },
+ "cli:uninstall:--purge-workspace": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --purge-workspace of `dlnet uninstall`"
+ },
+ "cli:uninstall:--yes": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --yes of `dlnet uninstall`"
+ },
+ "cli:update": {
+  "group": "cli",
+  "what": "command `dlnet update`"
+ },
+ "cli:update:--check": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --check of `dlnet update`"
+ },
+ "cli:update:--dir": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --dir of `dlnet update`"
+ },
+ "cli:update:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet update`"
+ },
+ "cli:update:--via": {
+  "choices": [
+   "github",
+   "npm"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --via of `dlnet update`"
+ },
+ "cli:update:--yes": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --yes of `dlnet update`"
+ },
+ "cli:zoo": {
+  "group": "cli",
+  "what": "command `dlnet zoo`"
+ },
+ "cli:zoo:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet zoo`"
+ },
+ "client:antigravity": {
+  "group": "client",
+  "what": "MCP client antigravity: register / disconnect"
+ },
+ "client:claude": {
+  "group": "client",
+  "what": "MCP client claude: register / disconnect"
+ },
+ "client:claude-desktop": {
+  "group": "client",
+  "what": "MCP client claude-desktop: register / disconnect"
+ },
+ "client:codex": {
+  "group": "client",
+  "what": "MCP client codex: register / disconnect"
+ },
+ "client:cursor": {
+  "group": "client",
+  "what": "MCP client cursor: register / disconnect"
+ },
+ "client:gemini": {
+  "group": "client",
+  "what": "MCP client gemini: register / disconnect"
+ },
+ "client:vscode": {
+  "group": "client",
+  "what": "MCP client vscode: register / disconnect"
+ },
+ "lifecycle:first-run": {
+  "group": "lifecycle",
+  "what": "lifecycle step first-run"
+ },
+ "lifecycle:install": {
+  "group": "lifecycle",
+  "what": "lifecycle step install"
+ },
+ "lifecycle:reinstall": {
+  "group": "lifecycle",
+  "what": "lifecycle step reinstall"
+ },
+ "lifecycle:uninstall": {
+  "group": "lifecycle",
+  "what": "lifecycle step uninstall"
+ },
+ "lifecycle:update": {
+  "group": "lifecycle",
+  "what": "lifecycle step update"
+ },
+ "lifecycle:upgrade-workspace": {
+  "group": "lifecycle",
+  "what": "lifecycle step upgrade-workspace"
+ },
+ "mcp:method:initialize": {
+  "group": "mcp",
+  "what": "JSON-RPC method initialize"
+ },
+ "mcp:method:notifications/cancelled": {
+  "group": "mcp",
+  "what": "JSON-RPC method notifications/cancelled"
+ },
+ "mcp:method:ping": {
+  "group": "mcp",
+  "what": "JSON-RPC method ping"
+ },
+ "mcp:method:prompts/get": {
+  "group": "mcp",
+  "what": "JSON-RPC method prompts/get"
+ },
+ "mcp:method:prompts/list": {
+  "group": "mcp",
+  "what": "JSON-RPC method prompts/list"
+ },
+ "mcp:method:resources/list": {
+  "group": "mcp",
+  "what": "JSON-RPC method resources/list"
+ },
+ "mcp:method:resources/read": {
+  "group": "mcp",
+  "what": "JSON-RPC method resources/read"
+ },
+ "mcp:method:server/discover": {
+  "group": "mcp",
+  "what": "JSON-RPC method server/discover"
+ },
+ "mcp:method:tools/call": {
+  "group": "mcp",
+  "what": "JSON-RPC method tools/call"
+ },
+ "mcp:method:tools/list": {
+  "group": "mcp",
+  "what": "JSON-RPC method tools/list"
+ },
+ "mcp:prompt:compare_with_papers": {
+  "group": "mcp",
+  "what": "MCP prompt compare_with_papers"
+ },
+ "mcp:prompt:design_baselines": {
+  "group": "mcp",
+  "what": "MCP prompt design_baselines"
+ },
+ "mcp:prompt:propose_architecture": {
+  "group": "mcp",
+  "what": "MCP prompt propose_architecture"
+ },
+ "mcp:resource:architecture.svg": {
+  "group": "mcp",
+  "what": "MCP resource dlnet://runs/<run>/architecture.svg"
+ },
+ "mcp:resource:leaderboard.md": {
+  "group": "mcp",
+  "what": "MCP resource dlnet://runs/<run>/leaderboard.md"
+ },
+ "mcp:resource:model.py": {
+  "group": "mcp",
+  "what": "MCP resource dlnet://runs/<run>/model.py"
+ },
+ "mcp:resource:report.md": {
+  "group": "mcp",
+  "what": "MCP resource dlnet://runs/<run>/report.md"
+ },
+ "mcp:tool:dlnet_archive": {
+  "args": [
+   "path"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [
+   "path"
+  ],
+  "what": "MCP tool dlnet_archive"
+ },
+ "mcp:tool:dlnet_cancel": {
+  "args": [
+   "job_id"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [
+   "job_id"
+  ],
+  "what": "MCP tool dlnet_cancel"
+ },
+ "mcp:tool:dlnet_candidates": {
+  "args": [
+   "context",
+   "cube_key",
+   "data",
+   "degrade",
+   "gt",
+   "gt_key",
+   "limit",
+   "patch",
+   "pca",
+   "per_family",
+   "plugin",
+   "scale",
+   "split",
+   "sr_patch",
+   "target",
+   "task",
+   "x_key",
+   "y_key",
+   "zoo"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [
+   "data"
+  ],
+  "what": "MCP tool dlnet_candidates"
+ },
+ "mcp:tool:dlnet_check_spec": {
+  "args": [
+   "diagram",
+   "dims",
+   "kind",
+   "spec"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [
+   "dims",
+   "kind",
+   "spec"
+  ],
+  "what": "MCP tool dlnet_check_spec"
+ },
+ "mcp:tool:dlnet_colab_usage": {
+  "args": [
+   "estimate_hours",
+   "estimate_trials",
+   "refresh"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [],
+  "what": "MCP tool dlnet_colab_usage"
+ },
+ "mcp:tool:dlnet_compare": {
+  "args": [
+   "packages",
+   "run"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [],
+  "what": "MCP tool dlnet_compare"
+ },
+ "mcp:tool:dlnet_delete_run": {
+  "args": [
+   "run"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [
+   "run"
+  ],
+  "what": "MCP tool dlnet_delete_run"
+ },
+ "mcp:tool:dlnet_design": {
+  "args": [
+   "budget",
+   "context",
+   "cube_key",
+   "cv_splits",
+   "data",
+   "degrade",
+   "device",
+   "evolve",
+   "extra_specs",
+   "goal",
+   "gt",
+   "gt_key",
+   "max_params",
+   "meta_store",
+   "name",
+   "objective",
+   "paper_recipe",
+   "papers",
+   "patch",
+   "pca",
+   "per_family",
+   "plugin",
+   "rung_score",
+   "rungs",
+   "scale",
+   "seed",
+   "seeds",
+   "split",
+   "sr_patch",
+   "target",
+   "task",
+   "threads",
+   "topk",
+   "wait",
+   "x_key",
+   "y_key",
+   "zoo"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [
+   "data"
+  ],
+  "what": "MCP tool dlnet_design"
+ },
+ "mcp:tool:dlnet_env": {
+  "args": [
+   "action"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [],
+  "what": "MCP tool dlnet_env"
+ },
+ "mcp:tool:dlnet_explain": {
+  "args": [
+   "package"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [
+   "package"
+  ],
+  "what": "MCP tool dlnet_explain"
+ },
+ "mcp:tool:dlnet_export": {
+  "args": [
+   "data",
+   "device",
+   "format",
+   "package",
+   "wait"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [
+   "data",
+   "package"
+  ],
+  "what": "MCP tool dlnet_export"
+ },
+ "mcp:tool:dlnet_fetch": {
+  "args": [
+   "name",
+   "overwrite",
+   "url"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [
+   "url"
+  ],
+  "what": "MCP tool dlnet_fetch"
+ },
+ "mcp:tool:dlnet_files": {
+  "args": [
+   "depth",
+   "folder",
+   "limit"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [],
+  "what": "MCP tool dlnet_files"
+ },
+ "mcp:tool:dlnet_info": {
+  "args": [],
+  "group": "mcp",
+  "read_only": true,
+  "required": [],
+  "what": "MCP tool dlnet_info"
+ },
+ "mcp:tool:dlnet_job": {
+  "args": [
+   "job_id",
+   "log_lines",
+   "offset",
+   "wait"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [
+   "job_id"
+  ],
+  "what": "MCP tool dlnet_job"
+ },
+ "mcp:tool:dlnet_jobs": {
+  "args": [
+   "limit"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [],
+  "what": "MCP tool dlnet_jobs"
+ },
+ "mcp:tool:dlnet_leaderboard": {
+  "args": [
+   "run"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [
+   "run"
+  ],
+  "what": "MCP tool dlnet_leaderboard"
+ },
+ "mcp:tool:dlnet_package": {
+  "args": [
+   "package"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [
+   "package"
+  ],
+  "what": "MCP tool dlnet_package"
+ },
+ "mcp:tool:dlnet_paper": {
+  "args": [
+   "action",
+   "cards",
+   "name",
+   "wait"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [
+   "action",
+   "cards"
+  ],
+  "what": "MCP tool dlnet_paper"
+ },
+ "mcp:tool:dlnet_plan": {
+  "args": [
+   "budget",
+   "context",
+   "cube_key",
+   "cv_splits",
+   "data",
+   "degrade",
+   "device",
+   "evolve",
+   "extra_specs",
+   "goal",
+   "gt",
+   "gt_key",
+   "max_params",
+   "meta_store",
+   "objective",
+   "paper_recipe",
+   "papers",
+   "patch",
+   "pca",
+   "per_family",
+   "plugin",
+   "rung_score",
+   "rungs",
+   "scale",
+   "seed",
+   "seeds",
+   "split",
+   "sr_patch",
+   "target",
+   "task",
+   "threads",
+   "topk",
+   "wait",
+   "x_key",
+   "y_key",
+   "zoo"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [
+   "data"
+  ],
+  "what": "MCP tool dlnet_plan"
+ },
+ "mcp:tool:dlnet_predict": {
+  "args": [
+   "data",
+   "device",
+   "out",
+   "package",
+   "wait"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [
+   "data",
+   "package"
+  ],
+  "what": "MCP tool dlnet_predict"
+ },
+ "mcp:tool:dlnet_profile": {
+  "args": [
+   "cube_key",
+   "data",
+   "degrade",
+   "gt",
+   "gt_key",
+   "patch",
+   "pca",
+   "plugin",
+   "scale",
+   "split",
+   "sr_patch",
+   "target",
+   "task",
+   "x_key",
+   "y_key"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [
+   "data"
+  ],
+  "what": "MCP tool dlnet_profile"
+ },
+ "mcp:tool:dlnet_read_file": {
+  "args": [
+   "limit",
+   "offset",
+   "path",
+   "tail"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [
+   "path"
+  ],
+  "what": "MCP tool dlnet_read_file"
+ },
+ "mcp:tool:dlnet_sweep": {
+  "args": [
+   "action",
+   "backends",
+   "confirm_upload",
+   "data",
+   "epochs",
+   "gpu",
+   "hours_each",
+   "local_slots",
+   "mode",
+   "n",
+   "packages",
+   "promote_best",
+   "seeds",
+   "space",
+   "sweep",
+   "target"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [],
+  "what": "MCP tool dlnet_sweep"
+ },
+ "mcp:tool:dlnet_train": {
+  "args": [
+   "amp",
+   "backend",
+   "batch",
+   "confirm_upload",
+   "cube_key",
+   "data",
+   "device",
+   "epochs",
+   "gpu",
+   "gt",
+   "gt_key",
+   "lr",
+   "package",
+   "promote",
+   "seed",
+   "target",
+   "wait",
+   "wd",
+   "x_key",
+   "y_key"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [
+   "data",
+   "package"
+  ],
+  "what": "MCP tool dlnet_train"
+ },
+ "mcp:tool:dlnet_trial": {
+  "args": [
+   "trial"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [
+   "trial"
+  ],
+  "what": "MCP tool dlnet_trial"
+ },
+ "mcp:tool:dlnet_trial_compare": {
+  "args": [
+   "trials"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [
+   "trials"
+  ],
+  "what": "MCP tool dlnet_trial_compare"
+ },
+ "mcp:tool:dlnet_trial_control": {
+  "args": [
+   "action",
+   "amp",
+   "batch",
+   "device",
+   "epochs",
+   "lr",
+   "seed",
+   "trial",
+   "wd"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [
+   "action",
+   "trial"
+  ],
+  "what": "MCP tool dlnet_trial_control"
+ },
+ "mcp:tool:dlnet_trial_curve": {
+  "args": [
+   "offset",
+   "trial"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [
+   "trial"
+  ],
+  "what": "MCP tool dlnet_trial_curve"
+ },
+ "mcp:tool:dlnet_trial_report": {
+  "args": [
+   "trial"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [
+   "trial"
+  ],
+  "what": "MCP tool dlnet_trial_report"
+ },
+ "mcp:tool:dlnet_trials": {
+  "args": [
+   "limit",
+   "package",
+   "status"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [],
+  "what": "MCP tool dlnet_trials"
+ },
+ "mcp:tool:dlnet_write_file": {
+  "args": [
+   "append",
+   "base64",
+   "offset",
+   "overwrite",
+   "path",
+   "text"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [
+   "path"
+  ],
+  "what": "MCP tool dlnet_write_file"
+ },
+ "mcp:tool:dlnet_zoo": {
+  "args": [
+   "kind",
+   "limit",
+   "offset"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [],
+  "what": "MCP tool dlnet_zoo"
+ },
+ "mcp:transport:http-no-token": {
+  "group": "mcp",
+  "what": "MCP transport http-no-token"
+ },
+ "mcp:transport:http-token": {
+  "group": "mcp",
+  "what": "MCP transport http-token"
+ },
+ "mcp:transport:stdio": {
+  "group": "mcp",
+  "what": "MCP transport stdio"
+ },
+ "plugin:arrays": {
+  "group": "data",
+  "what": "domain plugin arrays"
+ },
+ "plugin:gan": {
+  "group": "data",
+  "what": "data of `dlnet gan`"
+ },
+ "plugin:graph": {
+  "group": "data",
+  "what": "domain plugin graph"
+ },
+ "plugin:hsi": {
+  "group": "data",
+  "what": "domain plugin hsi"
+ },
+ "plugin:hsi_sr": {
+  "group": "data",
+  "what": "domain plugin hsi_sr"
+ },
+ "plugin:image_classification": {
+  "group": "data",
+  "what": "domain plugin image_classification"
+ },
+ "plugin:image_reconstruction": {
+  "group": "data",
+  "what": "domain plugin image_reconstruction"
+ },
+ "plugin:image_segmentation": {
+  "group": "data",
+  "what": "domain plugin image_segmentation"
+ },
+ "plugin:recsys": {
+  "group": "data",
+  "what": "domain plugin recsys"
+ },
+ "plugin:tabular": {
+  "group": "data",
+  "what": "domain plugin tabular"
+ },
+ "plugin:timeseries": {
+  "group": "data",
+  "what": "domain plugin timeseries"
+ },
+ "plugin:unfold": {
+  "group": "data",
+  "what": "data of `dlnet unfold`"
+ },
+ "ui:api:/api/browse": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/browse"
+ },
+ "ui:api:/api/clients": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/clients"
+ },
+ "ui:api:/api/clients/connect": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/clients/connect"
+ },
+ "ui:api:/api/command": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/command"
+ },
+ "ui:api:/api/commands": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/commands"
+ },
+ "ui:api:/api/import": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/import"
+ },
+ "ui:api:/api/job/cancel": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/job/cancel"
+ },
+ "ui:api:/api/job/log": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/job/log"
+ },
+ "ui:api:/api/jobs": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/jobs"
+ },
+ "ui:api:/api/lab/colab*": {
+  "group": "ui",
+  "what": "dashboard endpoint family /api/lab/colab*"
+ },
+ "ui:api:/api/mcp": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/mcp"
+ },
+ "ui:api:/api/mcp/settings": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/mcp/settings"
+ },
+ "ui:api:/api/mcp/start": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/mcp/start"
+ },
+ "ui:api:/api/mcp/stop": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/mcp/stop"
+ },
+ "ui:api:/api/mcp/test": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/mcp/test"
+ },
+ "ui:api:/api/models": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/models"
+ },
+ "ui:api:/api/overview": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/overview"
+ },
+ "ui:api:/api/reveal": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/reveal"
+ },
+ "ui:api:/api/run/*": {
+  "group": "ui",
+  "what": "dashboard endpoint family /api/run/*"
+ },
+ "ui:api:/api/run/trash": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/run/trash"
+ },
+ "ui:api:/api/runs": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/runs"
+ },
+ "ui:api:/api/state": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/state"
+ },
+ "ui:api:/api/tool/*": {
+  "group": "ui",
+  "what": "dashboard endpoint family /api/tool/*"
+ },
+ "ui:api:/api/tools": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/tools"
+ },
+ "ui:api:/api/update/check": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/update/check"
+ },
+ "ui:api:/api/workspace": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/workspace"
+ },
+ "ui:asset:js/api.js": {
+  "group": "ui",
+  "what": "dashboard script js/api.js loads"
+ },
+ "ui:asset:js/charts.js": {
+  "group": "ui",
+  "what": "dashboard script js/charts.js loads"
+ },
+ "ui:asset:js/chrome.js": {
+  "group": "ui",
+  "what": "dashboard script js/chrome.js loads"
+ },
+ "ui:asset:js/compare.js": {
+  "group": "ui",
+  "what": "dashboard script js/compare.js loads"
+ },
+ "ui:asset:js/components.js": {
+  "group": "ui",
+  "what": "dashboard script js/components.js loads"
+ },
+ "ui:asset:js/core.js": {
+  "group": "ui",
+  "what": "dashboard script js/core.js loads"
+ },
+ "ui:asset:js/forms.js": {
+  "group": "ui",
+  "what": "dashboard script js/forms.js loads"
+ },
+ "ui:asset:js/main.js": {
+  "group": "ui",
+  "what": "dashboard script js/main.js loads"
+ },
+ "ui:asset:js/pages/commands.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/commands.js loads"
+ },
+ "ui:asset:js/pages/connect.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/connect.js loads"
+ },
+ "ui:asset:js/pages/files.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/files.js loads"
+ },
+ "ui:asset:js/pages/jobs.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/jobs.js loads"
+ },
+ "ui:asset:js/pages/lab.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/lab.js loads"
+ },
+ "ui:asset:js/pages/lab_colab.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/lab_colab.js loads"
+ },
+ "ui:asset:js/pages/lab_sweeps.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/lab_sweeps.js loads"
+ },
+ "ui:asset:js/pages/model.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/model.js loads"
+ },
+ "ui:asset:js/pages/models.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/models.js loads"
+ },
+ "ui:asset:js/pages/new.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/new.js loads"
+ },
+ "ui:asset:js/pages/run.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/run.js loads"
+ },
+ "ui:asset:js/pages/runs.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/runs.js loads"
+ },
+ "ui:asset:js/pages/start.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/start.js loads"
+ },
+ "ui:asset:js/pages/system.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/system.js loads"
+ },
+ "ui:asset:js/pages/workspace.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/workspace.js loads"
+ },
+ "ui:asset:js/router.js": {
+  "group": "ui",
+  "what": "dashboard script js/router.js loads"
+ },
+ "ui:form:colab": {
+  "group": "ui",
+  "what": "dashboard form `colab`"
+ },
+ "ui:form:completion": {
+  "group": "ui",
+  "what": "dashboard form `completion`"
+ },
+ "ui:form:design": {
+  "group": "ui",
+  "what": "dashboard form `design`"
+ },
+ "ui:form:doctor": {
+  "group": "ui",
+  "what": "dashboard form `doctor`"
+ },
+ "ui:form:env": {
+  "group": "ui",
+  "what": "dashboard form `env`"
+ },
+ "ui:form:gan": {
+  "group": "ui",
+  "what": "dashboard form `gan`"
+ },
+ "ui:form:info": {
+  "group": "ui",
+  "what": "dashboard form `info`"
+ },
+ "ui:form:latex": {
+  "group": "ui",
+  "what": "dashboard form `latex`"
+ },
+ "ui:form:notebook": {
+  "group": "ui",
+  "what": "dashboard form `notebook`"
+ },
+ "ui:form:paper": {
+  "group": "ui",
+  "what": "dashboard form `paper`"
+ },
+ "ui:form:plan": {
+  "group": "ui",
+  "what": "dashboard form `plan`"
+ },
+ "ui:form:quickstart": {
+  "group": "ui",
+  "what": "dashboard form `quickstart`"
+ },
+ "ui:form:selfcheck": {
+  "group": "ui",
+  "what": "dashboard form `selfcheck`"
+ },
+ "ui:form:standalone": {
+  "group": "ui",
+  "what": "dashboard form `standalone`"
+ },
+ "ui:form:sweep": {
+  "group": "ui",
+  "what": "dashboard form `sweep`"
+ },
+ "ui:form:trials": {
+  "group": "ui",
+  "what": "dashboard form `trials`"
+ },
+ "ui:form:unfold": {
+  "group": "ui",
+  "what": "dashboard form `unfold`"
+ },
+ "ui:form:uninstall": {
+  "group": "ui",
+  "what": "dashboard form `uninstall`"
+ },
+ "ui:form:update": {
+  "group": "ui",
+  "what": "dashboard form `update`"
+ },
+ "ui:form:zoo": {
+  "group": "ui",
+  "what": "dashboard form `zoo`"
+ },
+ "ui:page:connect": {
+  "group": "ui",
+  "what": "dashboard page #/connect"
+ },
+ "ui:page:connect/system": {
+  "group": "ui",
+  "what": "dashboard page #/connect/system"
+ },
+ "ui:page:designs": {
+  "group": "ui",
+  "what": "dashboard page #/designs"
+ },
+ "ui:page:designs/model": {
+  "group": "ui",
+  "what": "dashboard page #/designs/model"
+ },
+ "ui:page:designs/models": {
+  "group": "ui",
+  "what": "dashboard page #/designs/models"
+ },
+ "ui:page:designs/run": {
+  "group": "ui",
+  "what": "dashboard page #/designs/run"
+ },
+ "ui:page:files": {
+  "group": "ui",
+  "what": "dashboard page #/files"
+ },
+ "ui:page:lab": {
+  "group": "ui",
+  "what": "dashboard page #/lab"
+ },
+ "ui:page:lab/commands": {
+  "group": "ui",
+  "what": "dashboard page #/lab/commands"
+ },
+ "ui:page:lab/jobs": {
+  "group": "ui",
+  "what": "dashboard page #/lab/jobs"
+ },
+ "ui:page:start": {
+  "group": "ui",
+  "what": "dashboard page #/start"
+ },
+ "ui:page:start/new": {
+  "group": "ui",
+  "what": "dashboard page #/start/new"
+ },
+ "ui:page:start/workspace": {
+  "group": "ui",
+  "what": "dashboard page #/start/workspace"
+ },
+ "ui:state:common.loading": {
+  "group": "ui",
+  "what": "dashboard state `common.loading`"
+ },
+ "ui:state:error.expired": {
+  "group": "ui",
+  "what": "dashboard state `error.expired`"
+ },
+ "ui:state:error.offline": {
+  "group": "ui",
+  "what": "dashboard state `error.offline`"
+ },
+ "ui:state:error.retry": {
+  "group": "ui",
+  "what": "dashboard state `error.retry`"
+ },
+ "ui:state:error.server": {
+  "group": "ui",
+  "what": "dashboard state `error.server`"
+ },
+ "ui:state:error.title": {
+  "group": "ui",
+  "what": "dashboard state `error.title`"
+ },
+ "ui:state:files.empty": {
+  "group": "ui",
+  "what": "dashboard state `files.empty`"
+ },
+ "ui:state:jobs.empty": {
+  "group": "ui",
+  "what": "dashboard state `jobs.empty`"
+ },
+ "ui:state:lab.empty": {
+  "group": "ui",
+  "what": "dashboard state `lab.empty`"
+ },
+ "ui:state:models.empty": {
+  "group": "ui",
+  "what": "dashboard state `models.empty`"
+ },
+ "ui:state:notfound.designs": {
+  "group": "ui",
+  "what": "dashboard state `notfound.designs`"
+ },
+ "ui:state:notfound.lab": {
+  "group": "ui",
+  "what": "dashboard state `notfound.lab`"
+ },
+ "ui:state:notfound.lead": {
+  "group": "ui",
+  "what": "dashboard state `notfound.lead`"
+ },
+ "ui:state:notfound.start": {
+  "group": "ui",
+  "what": "dashboard state `notfound.start`"
+ },
+ "ui:state:notfound.title": {
+  "group": "ui",
+  "what": "dashboard state `notfound.title`"
+ },
+ "ui:state:runs.empty": {
+  "group": "ui",
+  "what": "dashboard state `runs.empty`"
+ },
+ "ui:state:status.empty": {
+  "group": "ui",
+  "what": "dashboard state `status.empty`"
+ },
+ "ui:state:sweep.empty": {
+  "group": "ui",
+  "what": "dashboard state `sweep.empty`"
+ }
+}
