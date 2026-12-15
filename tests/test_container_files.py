@@ -76,3 +76,24 @@ def test_ui_bind_option(monkeypatch, tmp_path):
         assert srv.server_address[0] == "127.0.0.1"
     finally:
         srv.server_close()
+
+
+def test_image_runs_as_a_non_root_user_with_no_world_writable_dirs():
+    """security-2: the image ran as root with chmod 1777 on /workspace, $HOME and /colab."""
+    cf = (ROOT / "Containerfile").read_text()
+    assert "1777" not in cf
+    assert re.search(r"^USER 1000:1000$", cf, re.MULTILINE)
+    assert "chown 1000:1000 /workspace /colab" in cf and "chmod 0700 /colab" in cf
+    assert (
+        cf.index("chown 1000:1000 /workspace /colab")
+        < cf.index("USER 1000:1000")
+        < cf.index("ENTRYPOINT")
+    )
+
+
+def test_healthchecks_probe_the_mcp_healthz_on_8765():
+    """security-2: compose probed the dashboard page with a token-less GET; Quadlet had no check."""
+    compose = (ROOT / "compose.yaml").read_text()
+    assert "http://127.0.0.1:8765/healthz" in compose and "8766/'" not in compose
+    quadlet = (ROOT / "packaging/container/dlnet.container").read_text()
+    assert re.search(r"^HealthCmd=.*http://127\.0\.0\.1:8765/healthz", quadlet, re.MULTILINE)

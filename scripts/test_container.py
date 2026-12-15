@@ -108,10 +108,16 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         ws = Path(tmp)
         os.chmod(ws, 0o777)  # the container's user may be another uid (Docker with --user)
-        user = (
-            ["--user", f"{os.getuid()}:{os.getgid()}"] if docker and hasattr(os, "getuid") else []
-        )
+        if not hasattr(os, "getuid"):
+            user = []
+        elif docker:
+            user = ["--user", f"{os.getuid()}:{os.getgid()}"]
+        else:  # Podman: the image user (uid 1000) is the host user, so files in the folder stay yours
+            user = ["--userns=keep-id:uid=1000,gid=1000"]
         base = [*eng, "run", "--rm", *user, "-v", f"{ws}:/workspace"]
+        who = run([*eng, "run", "--rm", "--entrypoint", "id", a.image, "-u"]).stdout.strip()
+        assert who == "1000", f"the image runs as uid {who}, not the non-root user 1000"
+        print("[container] the image runs as uid 1000 (not root) OK")
 
         out = run([*base, a.image, "--version"])
         assert __version__ in out.stdout + out.stderr, (out.stdout, out.stderr)

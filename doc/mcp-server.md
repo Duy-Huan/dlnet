@@ -149,11 +149,29 @@ curl -H "Authorization: Bearer $DLNET_TOKEN" -O http://host:8765/files/runs/exp1
 
 ## 6. Security
 
+### Threat model (read this before exposing the server)
+
+**Whoever holds the token can run designs on the machine.** The tools start model searches, training and prediction (`train.py`, `predict.py` and the generated model code) as ordinary processes with the server user's rights; they can use all the CPU/GPU, RAM and disk of the machine, read and write everything inside the workspace, fetch URLs (`dlnet_fetch`, only if started with `--allow-fetch`) and, with `confirm_upload`, send datasets to Google Colab. The checks below make it hard to turn that into arbitrary code execution, but they are checks in one program, not a security boundary, so plan as if the token were close to shell access for that user. Treat it like an SSH key: give it only to clients you trust, never put it on a command line (`--token` prints a warning; use `--token-file` or `DLNET_TOKEN`), and use https (reverse proxy or `--certfile`) on any untrusted network. There is no OAuth and no per-tool permission yet.
+
+**Run the server in a container** (`podman run ...`, see the install guide) when anything other than your own AI client can reach it. The official image runs as the non-root user `dlnet` (uid 1000) and sees only `/workspace` and `/colab`. Without a container, the server runs with all the rights of the user who started it.
+
+### What the checks do
+
 - By default it listens only on `127.0.0.1`. Listening on another address without a token: the server refuses to start.
-- The token is compared in constant time; a wrong or missing one returns `401`.
+- The token is compared in constant time; a wrong or missing one returns `401`. After 10 wrong tokens from one address within 60 seconds that address gets `429` with `Retry-After` (even with the right token) until the window passes. Behind a reverse proxy or a published container port all clients can share one address, so the limit then applies to all of them together.
+- At most 128 connections are open at once (more get `503`), and a connection that sends nothing for 30 seconds is closed.
 - The `Origin` header is checked on every request (against DNS rebinding): an unknown origin returns `403`; when running on loopback, an unknown `Host` header also returns `403`.
-- Every path is kept inside the workspace; only the server writes to `jobs/`.
-- The server runs training commands on your machine at the client's request: **give the token only to clients you trust**, and use https (reverse proxy or `--certfile`) when going over an untrusted network. There is no OAuth yet.
+- The file API is a **path sandbox**: every path is kept inside the workspace, and `jobs/`, `runs/`, `trials/` and `sweeps/` cannot be written through it (only the server writes there), so a client cannot plant a `train.py` into a package. `jobs/dashboard.json` (it holds the token) cannot be read.
+- **Package manifest.** `dlnet design` writes `MANIFEST.sha256.json` into every package (SHA-256 of `config.yaml` and every Python file except `tests/`). `dlnet_train`, `dlnet_predict`, trials and sweeps check it first and refuse a package whose code was changed, added to or removed after the export. Packages exported by an older DLNet have no manifest and are refused: run `python -m dlnet.manifest seal <package>` after reading the code, or set `DLNET_ALLOW_UNSEALED=1`.
+- `backend: colab` (`dlnet_train`) and `backends` with colab (`dlnet_sweep` start) need `confirm_upload: true`; without it nothing is uploaded and the call returns the compute-unit estimate, so the person can agree first.
+- Paper cards with an `official:` repository are never cloned by DLNet itself. The generated `model.py` clones only with `DLNET_ALLOW_OFFICIAL_CLONE=1`, only from https, only at the full 40-character commit sha, and checks the result. That code then runs in your process.
+
+### What the checks do NOT cover
+
+- The sandbox limits file **paths**, not what a started process does. It is not an operating-system sandbox: no seccomp, no network isolation, no memory or disk limits beyond the job count and `--max-budget`. The scripts of a package run with the server user's full rights, and a package the server itself exported is trusted by the manifest.
+- The manifest detects changes; it is not a signature. Anyone who can write the manifest as well as the code (the server's user, a shell on the machine) can re-seal a package.
+- The `Origin`/`Host` checks protect a loopback server against web pages, not against other programs on the same machine.
+- Training data and weights are read with `numpy` and `torch`; a malicious `.npz`/`.pt` file from an untrusted source is a risk of its own. Use data you trust.
 
 ## 7. Protocol
 

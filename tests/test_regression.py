@@ -788,6 +788,7 @@ def test_manifest_missing_unreadable_and_cli(tmp_path, monkeypatch, capsys):
     from dlnet import manifest
     from dlnet.service import ServiceError
 
+    monkeypatch.delenv("DLNET_ALLOW_UNSEALED")
     pkg = tmp_path / "p"
     pkg.mkdir()
     (pkg / "config.yaml").write_text("{}")
@@ -904,7 +905,9 @@ def test_failed_token_checks_are_throttled(tmp_path):
         assert set(codes) == {401}
         code, retry = _get(httpd, bad)
         assert code == 429 and int(retry) >= 1
-        assert _get(httpd, {"Authorization": "Bearer right-token"})[0] == 429  # locked out, even if right
+        assert (
+            _get(httpd, {"Authorization": "Bearer right-token"})[0] == 429
+        )  # locked out, even if right
         httpd.throttle.failed.clear()
         assert _get(httpd, {"Authorization": "Bearer right-token"})[0] == 200
     finally:
@@ -966,6 +969,7 @@ def test_a_tool_that_raises_anything_returns_is_error(tmp_path, monkeypatch):
 
     svc = mcp_tools.Service(tmp_path / "ws")
     try:
+
         def boom(*a, **k):
             raise ZeroDivisionError("kaboom")
 
@@ -973,7 +977,7 @@ def test_a_tool_that_raises_anything_returns_is_error(tmp_path, monkeypatch):
         out = mcp_server.Protocol(svc)._call(7, {"name": "dlnet_info", "arguments": {}}, None, "s")
         assert out["result"]["isError"] is True
         assert "ZeroDivisionError: kaboom" in out["result"]["content"][0]["text"]
-        monkeypatch.setattr(svc, "call", lambda *a, **k: (_ for _ in ()).throw(SystemExit(""))) 
+        monkeypatch.setattr(svc, "call", lambda *a, **k: (_ for _ in ()).throw(SystemExit("")))
         out = mcp_server.Protocol(svc)._call(8, {"name": "dlnet_info", "arguments": {}}, None, "s")
         assert out["result"]["isError"] is True
     finally:
@@ -987,7 +991,9 @@ def test_token_on_the_command_line_is_warned_about(tmp_path, monkeypatch, capsys
 
     p = argparse.ArgumentParser()
     mcp_http.add_parser(p.add_subparsers())
-    monkeypatch.setattr(mcp_http, "make_server", lambda *a, **k: (_ for _ in ()).throw(OSError("stop")))
+    monkeypatch.setattr(
+        mcp_http, "make_server", lambda *a, **k: (_ for _ in ()).throw(OSError("stop"))
+    )
     args = p.parse_args(["serve", "--workspace", str(tmp_path / "ws"), "--token", "abc"])
     assert mcp_http.run(args) == 2
     assert "warning: --token" in capsys.readouterr().err
@@ -1077,3 +1083,79 @@ def test_import_refuses_special_files_and_files_over_the_limit(tmp_path, monkeyp
     finally:
         srv.app.svc.close()
         srv.server_close()
+
+
+# ================================================================ security round 2: Colab consent
+def test_colab_needs_confirm_upload_and_returns_the_estimate_otherwise(tmp_path, monkeypatch):
+    """security-2: dlnet_train backend=colab and dlnet_sweep backends=[colab] uploaded the dataset to
+    Google and spent compute units on the model's say-so alone."""
+    from dlnet import mcp_tools
+
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=5)
+    try:
+        (svc.ws.root / "data" / "t.csv").write_text("a,y\n1,0\n")
+        pkg = svc.ws.root / "runs" / "r" / "top1_x"
+        pkg.mkdir(parents=True)
+        (pkg / "config.yaml").write_text("{}")
+        (pkg / "train.py").write_text("print(1)")
+
+        class FakeColab:
+            def close(self):
+                pass
+
+            def estimate(self, n, hours):
+                return {
+                    "units": 1.5 * n * hours,
+                    "balance": 10.0,
+                    "enough": True,
+                    "basis": "measured",
+                }
+
+        monkeypatch.setattr(svc, "_colab", FakeColab())
+        started = []
+        monkeypatch.setattr(
+            svc.trials, "start", lambda *a, **k: started.append(a) or {"job_id": None, "id": "x"}
+        )
+        out = svc.call(
+            "dlnet_train", {"package": "runs/r/top1_x", "data": "data/t.csv", "backend": "colab"}
+        )
+        assert out["status"] == "confirmation_required" and out["started"] is False
+        assert out["estimate"]["units"] == 1.5 and out["uploads"] == "data/t.csv"
+        assert (
+            svc.call(
+                "dlnet_train",
+                {
+                    "package": "runs/r/top1_x",
+                    "data": "data/t.csv",
+                    "backend": "colab",
+                    "confirm_upload": "yes",
+                },
+            )["status"]
+            == "confirmation_required"
+        )  # not a real true
+        sw = {
+            "action": "start",
+            "packages": ["runs/r/top1_x"],
+            "data": "data/t.csv",
+            "space": "lr=1,2,3,4",
+            "backends": ["local", "colab"],
+            "hours_each": 1.0,
+        }
+        out = svc.call("dlnet_sweep", sw)
+        assert (
+            out["status"] == "confirmation_required" and out["estimate"]["trials"] == 2
+        )  # half of 4
+        assert svc.call("dlnet_sweep", {**sw, "backends": ["colab"]})["estimate"]["trials"] == 4
+        assert started == []  # nothing left this computer
+        monkeypatch.setattr(
+            svc.colab, "estimate", lambda *a: (_ for _ in ()).throw(RuntimeError("not logged in"))
+        )
+        assert (
+            "not logged in"
+            in svc.call(
+                "dlnet_train",
+                {"package": "runs/r/top1_x", "data": "data/t.csv", "backend": "colab"},
+            )["estimate"]["error"]
+        )
+    finally:
+        svc.close()

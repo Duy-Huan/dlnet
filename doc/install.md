@@ -148,10 +148,10 @@ function dlnet-c { podman run --rm -v "${PWD}:/workspace" dlnet @args }
 The image's default command is `dlnet ui --workspace /workspace --no-browser`: **the dashboard and the MCP server run together in the container**, and the MCP server starts by itself when the dashboard opens (it can be turned off on the AI page). You only need to publish two ports:
 
 ```bash
-podman run -d --name dlnet -p 127.0.0.1:8766:8766 -p 127.0.0.1:8765:8765 -v ./work:/workspace:Z dlnet
+podman run -d --name dlnet -p 127.0.0.1:8766:8766 -p 127.0.0.1:8765:8765 -v ./work:/workspace:Z --userns=keep-id:uid=1000,gid=1000 dlnet
 ```
 
-Open `http://127.0.0.1:8766/`; the **AI** page shows the MCP server address (`http://127.0.0.1:8765/mcp`), the token, the log, and the commands to register it with Claude Code / Codex / Antigravity running on your machine. View the log with `podman logs dlnet`, stop it with `podman stop dlnet`.
+The program runs as the non-root user `dlnet` (uid 1000); `--userns=keep-id:uid=1000,gid=1000` makes that user your own on the host, so the files in `work/` are yours. Open `http://127.0.0.1:8766/`; the **AI** page shows the MCP server address (`http://127.0.0.1:8765/mcp`), the token, the log, and the commands to register it with Claude Code / Codex / Antigravity running on your machine. View the log with `podman logs dlnet`, stop it with `podman stop dlnet`.
 
 With compose (`compose.yaml` at the code root, works with `podman compose` and `docker compose`):
 
@@ -198,8 +198,8 @@ The last command deletes old images that no longer have a name. Data in `work/` 
 | Symptom | Cause and fix |
 |---|---|
 | The command stops midway, reporting `Killed` or exit code 137 | Out of RAM. On Windows / macOS, increase the RAM of the `podman machine` (section 1); or reduce `--budget`. |
-| `Permission denied` when writing `/workspace` on Linux | SELinux: add `:Z` after the mount path (`-v ./work:/workspace:Z`). |
-| Files in `work/` belong to root (when using Docker) | Add `--user "$(id -u):$(id -g)"` to `docker run`. Rootless Podman does not have this problem. |
+| `Permission denied` when writing `/workspace` on Linux | SELinux: add `:Z` after the mount path (`-v ./work:/workspace:Z`). The image runs as the non-root user `dlnet` (uid 1000), so a folder you mount must be writable for uid 1000: with rootless Podman add `--userns=keep-id:uid=1000,gid=1000` (the files stay yours); with Docker run `chown -R 1000:1000 work` or add `--user "$(id -u):$(id -g)"`. Named volumes need nothing. |
+| Files in `work/` belong to uid 1000 (when using Docker) | That is the image user. Add `--user "$(id -u):$(id -g)"` to `docker run` to get your own uid. Rootless Podman with `--userns=keep-id:uid=1000,gid=1000` does not have this problem. |
 | The UI page reports `this interface only answers on 127.0.0.1 / localhost` | Open it with `127.0.0.1` / `localhost`, not the machine IP; the external and internal ports must be the same. |
 | `address already in use` | The port is busy: pick another port, the same number for both `-p` and `--port`. |
 | `data.csv` not found | Paths are relative to `/workspace`: the file must be in the mounted folder, write `--data data.csv` and not your machine's path. |

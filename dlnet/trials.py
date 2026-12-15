@@ -175,7 +175,9 @@ class Trials:
         if core.exists() and "DLNET_TRACK" not in core.read_text(encoding="utf-8"):
             # a package exported before tracking existed: its core.py is replaced by the current one (a superset)
             shutil.copy2(Path(__file__).with_name("core.py"), core)
-        manifest.seal(d / "package")  # the source was verified above; the copy is checked at every launch
+        manifest.seal(
+            d / "package"
+        )  # the source was verified above; the copy is checked at every launch
         arch = cfg.get("arch") or {}
         t = {"id": tid, "title": title or f"{pkg.name} on {data_path.name}", "created": time.time(),
              "package": self.ws.rel(pkg), "run": pkg.parent.name, "name": pkg.name, "data": self.ws.rel(data_path),

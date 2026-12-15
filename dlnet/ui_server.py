@@ -517,7 +517,9 @@ class App:
                     left -= len(chunk)
                     out.write(chunk)
                     if left <= 0:
-                        raise service.ServiceError(f"{f} is over the import limit of {UPLOAD_LIMIT} bytes")
+                        raise service.ServiceError(
+                            f"{f} is over the import limit of {UPLOAD_LIMIT} bytes"
+                        )
         except BaseException:
             tmp.unlink(missing_ok=True)
             raise

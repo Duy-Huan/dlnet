@@ -180,7 +180,10 @@ class Protocol:
             if ev.is_set():
                 return None
             text = str(e) or type(e).__name__
-            if not isinstance(e, (ServiceError, OSError, KeyError, ValueError, TypeError, RuntimeError, SystemExit)):
+            if not isinstance(
+                e,
+                (ServiceError, OSError, KeyError, ValueError, TypeError, RuntimeError, SystemExit),
+            ):
                 text = f"{type(e).__name__}: {text}"  # an unexpected failure: say what kind
             result = {"content": [{"type": "text", "text": f"error: {text}"}], "isError": True}
         finally:
