@@ -102,6 +102,9 @@ class HSISuperResolutionPlugin(DomainPlugin):
     train_template = TRAIN_PY
     test_template = TEST_PY
     metric_keys = ("psnr", "ssim", "sam", "ergas")
+    formats = (".npz", ".mat", ".npy")
+    tasks = ("super_resolution",)
+    split_unit = "cube (tile when fewer than 5 cubes)"
     zoo_train: ClassVar[dict] = TRAIN
 
     def add_arguments(self, parser):

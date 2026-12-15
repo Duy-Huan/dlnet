@@ -82,7 +82,7 @@ Every DLNet network is described by a JSON **spec** and built by `dlnet/zoo/core
 
 ## 4. Plugins
 
-A plugin (`dlnet/plugins/__init__.py: DomainPlugin`) implements: `detect` (confidence that the data belongs to it), `prepare`, `profile`, `generate` (model families), `zoo_input` (tensor kind for the zoo), `build_model`, `reference` (classical baseline with the same information), `reference_for` (a fair baseline for one configuration, for example PCA with the same code size for an autoencoder), the `train.py` template and the tests of the exported package.
+`dlnet plugins` lists every plugin with its file formats, tasks, split unit and metrics ([plugins.md](plugins.md), generated from the registry). Every plugin must pass `tests/test_plugin_conformance.py`; `prepare` of every plugin also reports exact duplicates of training samples in validation or test (`dlnet/leakage.py`). A plugin (`dlnet/plugins/__init__.py: DomainPlugin`) implements: `detect` (confidence that the data belongs to it), `prepare`, `profile`, `generate` (model families), `zoo_input` (tensor kind for the zoo), `build_model`, `reference` (classical baseline with the same information), `reference_for` (a fair baseline for one configuration, for example PCA with the same code size for an autoencoder), the `train.py` template and the tests of the exported package.
 
 | Plugin | Data | Main metric |
 |---|---|---|

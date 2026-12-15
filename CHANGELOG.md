@@ -8,6 +8,9 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ### Added
 - **Release notes per version**: `docs/releases/v<version>.md` (what changed, upgrade notes, what was not verified) for 2.5.0; `scripts/release.py check` and `tests/test_release.py` fail when the current version has no notes file or its "What changed" differs from the CHANGELOG section; `release.yml` publishes the file as the GitHub Release body (`release.py body`).
+- **`dlnet plugins`** lists the domain plugins with their file formats, tasks, split unit and metrics, generated from the registry (`dlnet/plugins_cli.py`); `doc/plugins.md` is generated from the same table. New plugin metadata: `formats`, `tasks`, `split_unit`.
+- **Plugin conformance suite** (`tests/test_plugin_conformance.py`, upgrade/v2.8.0.md): every registered plugin is checked for router detection that does not claim another plugin's file, a deterministic `prepare`, a planted-leak split, buildable candidates within the budget, a reference on the same rows, a deterministic profile without raw data, and an exported package that trains and predicts standalone.
+- Every plugin's `prepare` now reports exact duplicates of training samples found in validation or test as a warning in the leaderboard (`dlnet/leakage.py`); before, such a split passed silently and the score measured memorisation.
 - **Release gate** (agent.md 11.3): `release.yml` has a `gate` job that runs the whole `ci.yml` (lint, tests on 3.10-3.12 with no skip, regression, e2e, coverage at `fail_under = 100`) before any installer is built or a tag is created, unless `promote.yml` already ran it on the same tree (`ci_done`). `tests/test_release.py::test_release_gate_cannot_be_weakened` pins the wiring and the 100 % floor.
 
 ### Changed

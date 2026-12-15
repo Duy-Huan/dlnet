@@ -99,7 +99,21 @@ def zoo_md() -> str:
     )
 
 
-FILES = {"cli.md": cli_md, "zoo.md": zoo_md}
+def plugins_md() -> str:
+    from dlnet import plugins_cli
+
+    intro = (
+        "A plugin is the part of DLNet that understands one kind of input data: `detect` recognizes "
+        "the file, `prepare` loads and splits it, `profile` measures it, `generate` proposes "
+        "candidates and `reference` is the classical baseline that sees the same inputs. The "
+        "**split unit** is what one split keeps whole (never a window or a patch). Pass "
+        "`--plugin <name>` when the router cannot tell (`dlnet plugins` prints this table; "
+        "a new plugin must pass `tests/test_plugin_conformance.py`).\n"
+    )
+    return HEADER + "# Domain plugins\n\n" + intro + "\n" + plugins_cli.table_md()
+
+
+FILES = {"cli.md": cli_md, "zoo.md": zoo_md, "plugins.md": plugins_md}
 
 
 def main() -> int:

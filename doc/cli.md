@@ -263,6 +263,14 @@ Google Colab as a training machine: login, compute units, sessions (needs the `c
 | `--block-units` |  |  | settings: refuse to start a session below this balance |
 | `--max-sessions` |  |  | settings: Colab sessions at the same time |
 
+## `dlnet plugins`
+
+list the domain plugins: file formats, tasks, split unit and metrics
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `--json` |  |  | print JSON (for scripts and AI) |
+
 ## `dlnet ui`
 
 optional web interface on this machine (the CLI stays the main tool)
