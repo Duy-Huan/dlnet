@@ -306,6 +306,23 @@ def sr_metrics(y_true, y_pred, scale: int = 1) -> dict:
             "rmse": float(np.sqrt(mse_b.mean())), "score": psnr}  # fmt: skip
 
 
+def anomaly_metrics(y_true, score, primary: str = "auroc") -> dict:
+    """AUROC (rank statistic, ties count half: Mann-Whitney U / (n_pos n_neg)) and average
+    precision of the scores against 0/1 labels."""
+    y, s = np.asarray(y_true).astype(bool), np.asarray(score, dtype=np.float64)
+    n1, n0 = int(y.sum()), int((~y).sum())
+    _, inv, counts = np.unique(s, return_inverse=True, return_counts=True)
+    ranks = (np.cumsum(counts) - (counts - 1) / 2)[inv.ravel()]  # 1-based, ties share the mean rank
+    auroc = float((ranks[y].sum() - n1 * (n1 + 1) / 2) / (n1 * n0))
+    order = np.argsort(-s, kind="stable")
+    hits = y[order]
+    precision = np.cumsum(hits) / np.arange(1, len(y) + 1)
+    ap = float((precision * hits).sum() / n1)
+    m = {"auroc": auroc, "average_precision": ap}
+    m["score"] = m[primary]
+    return m
+
+
 def compute_metrics(y_true, y_pred, task: str, primary: str, scale: int = 1) -> dict:
     if task == "super_resolution":
         return sr_metrics(y_true, y_pred, scale)
@@ -332,6 +349,10 @@ def compute_metrics(y_true, y_pred, task: str, primary: str, scale: int = 1) -> 
              "subset_accuracy": float((t == p).all(1).mean())}  # fmt: skip
         m["score"] = m[primary]
         return m
+    if (
+        task == "anomaly"
+    ):  # y_true: 0/1 labels, y_pred: one anomaly score per sample (higher = odder)
+        return anomaly_metrics(y_true, y_pred, primary)
     if task == "reconstruction":  # y_true is the input itself; lower MSE is better
         mse = float(np.mean((y_true - y_pred) ** 2))
         rng = float(y_true.max() - y_true.min()) or 1.0
@@ -417,7 +438,7 @@ def loss_for(task: str, label_smoothing: float = 0.0) -> nn.Module:
     reconstruction, cross-entropy for classification."""
     if task == "super_resolution":
         return nn.L1Loss()
-    if task in ("regression", "reconstruction"):
+    if task in ("regression", "reconstruction", "anomaly"):
         return nn.MSELoss()
     if task == "multilabel":
         return nn.BCEWithLogitsLoss()
@@ -639,6 +660,8 @@ class Trainer:
             pred = out.squeeze(-1).numpy() * d["y_std"] + d["y_mean"]
         elif d["task"] == "multilabel":
             pred = (out > 0).numpy().astype(np.int64)
+        elif d["task"] == "anomaly":  # reconstruction error of every image
+            pred = ((out - X.float().cpu()) ** 2).flatten(1).mean(1).numpy()
         else:
             pred = out.argmax(1).numpy()
         return compute_metrics(d["y_raw"][split], pred, d["task"], d["primary"], d.get("scale", 1))

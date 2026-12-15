@@ -2524,6 +2524,7 @@
  },
  "cli:start:--sample": {
   "choices": [
+   "anomaly",
    "audio",
    "forecasting",
    "graph",
@@ -3925,6 +3926,10 @@
  "mcp:transport:stdio": {
   "group": "mcp",
   "what": "MCP transport stdio"
+ },
+ "plugin:anomaly": {
+  "group": "data",
+  "what": "domain plugin anomaly"
  },
  "plugin:arrays": {
   "group": "data",

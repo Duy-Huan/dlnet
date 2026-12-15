@@ -475,7 +475,7 @@ class ImageReconstructionPlugin(ArrayPlugin):
             return 0.0
         try:
             with np.load(path) as z:
-                label_free = "X" in z.files and not {"y", "A"} & set(z.files)
+                label_free = "X" in z.files and not {"y", "A", "anomaly"} & set(z.files)
                 return 0.95 if label_free and z["X"].ndim in (3, 4) else 0.0
         except (OSError, ValueError):
             return 0.0

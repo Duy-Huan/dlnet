@@ -164,6 +164,8 @@ def predict(model, meta, X, batch=1024, device="cpu"):
         shape = [1, -1] + [1] * (out.dim() - 2)
         mu, sd = (torch.tensor(pre[k]).reshape(shape) for k in ("mean", "std"))
         return (out * sd + mu).numpy()
+    if task == "anomaly":  # reconstruction error per sample, in standardised units: higher = odder
+        return ((out - X.float().cpu()) ** 2).flatten(1).mean(1).numpy()
     if task == "multilabel":  # one 0/1 column per label
         return (out > 0).numpy().astype(np.int64)
     classes = np.asarray(meta["classes"])

@@ -384,6 +384,50 @@ def build_reconstruction(X: np.ndarray, seed: int = 0) -> dict:
     return d
 
 
+def build_anomaly(X: np.ndarray, anomaly: np.ndarray, seed: int = 0) -> dict:
+    """Images + a 0/1 label per image (1 = anomalous). The detector is an autoencoder that learns
+    NORMAL images only: the labelled images are split 60/20/20 stratified on the label, the
+    anomalies of the training part are dropped (and counted in `warnings`), validation and test
+    keep both classes and are scored by AUROC of the reconstruction error. Statistics come from the
+    normal training images only."""
+    X = to_channels_first(X, "image")
+    lab = np.asarray(anomaly)
+    if lab.ndim != 1 or len(lab) != len(X) or not np.isin(lab, (0, 1)).all():
+        raise SystemExit(f"anomaly must be one 0/1 value per image, got shape {lab.shape}")
+    if not np.isfinite(X).all():
+        raise SystemExit("X contains NaN or infinite values")
+    lab = lab.astype(np.int64)
+    if min((lab == 0).sum(), (lab == 1).sum()) < 3:
+        raise SystemExit("anomaly detection needs both normal and anomalous images (3 of each)")
+    tr, va, te = core.stratified_split(lab, "classification", seed)
+    dropped = int(lab[tr].sum())
+    tr = tr[lab[tr] == 0]
+    if min(len(tr), len(va), len(te)) == 0 or any(len(np.unique(lab[i])) < 2 for i in (va, te)):
+        raise SystemExit(
+            f"{len(X)} images are too few: validation and test each need normal and anomalous images"
+        )
+    mu = X[tr].mean(axis=(0, 2, 3), keepdims=True)
+    sd = X[tr].std(axis=(0, 2, 3), keepdims=True) + 1e-6
+    Xs = ((X - mu) / sd).astype(np.float32)
+    d = {
+        "task": "anomaly", "classes": None, "in_dim": int(X.shape[1]), "out_dim": int(X.shape[1]),
+        "kind": "reconstruction", "primary": "auroc", "shape": [int(s) for s in X.shape[1:]], "keys": {},
+        "y_raw": {}, "Xnp": {}, "seed": seed,
+        "preprocess": {"type": "channels", "layout": "image", "mean": mu.ravel(), "std": sd.ravel()},
+        "warnings": [],
+    }  # fmt: skip
+    if dropped:
+        d["warnings"].append(
+            f"{dropped} anomalies in the training split are left out of training "
+            "(the detector learns normal images only)"
+        )
+    for k, i in zip(("tr", "va", "te"), (tr, va, te), strict=True):
+        d["X" + k] = d["y" + k] = torch.from_numpy(Xs[i])  # the target is the input
+        d["y_raw"][k] = lab[i]
+        d["Xnp"][k] = Xs[i].reshape(len(i), -1)
+    return d
+
+
 def build_forecast(series: np.ndarray, lookback: int, horizon: int, seed: int = 0) -> dict:
     """One long series (T,) or (T, C) -> windows (lookback L in, the next `horizon` H steps out).
 

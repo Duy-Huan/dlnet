@@ -68,6 +68,8 @@ def _fmt(m: dict, task: str) -> str:
         return f"MSE {m['mse']:.4f} (PSNR {m['psnr']:.2f} dB)"
     if task == "regression":
         return f"{m['rmse']:.4f} (R2 {m['r2']:.3f})"
+    if task == "anomaly":
+        return f"AUROC {m['auroc']:.4f} (average precision {m['average_precision']:.4f})"
     if task == "multilabel":
         return f"F1 macro {m['f1_macro']:.4f} (micro {m['f1_micro']:.4f}, exact {m['subset_accuracy']:.4f})"
     extra = f", kappa {m['kappa']:.4f}" if "kappa" in m else ""
@@ -83,6 +85,8 @@ def _short(t: dict, task: str) -> str:
         return f"mse {t['mse']}, psnr {t['psnr']} dB"
     if task == "regression":
         return f"rmse {t['rmse']}"
+    if task == "anomaly":
+        return f"auroc {t['auroc']}, ap {t['average_precision']}"
     if task == "multilabel":
         return f"f1 macro {t['f1_macro']}, exact {t['subset_accuracy']}"
     k = f", kappa {t['kappa']}" if "kappa" in t else ""

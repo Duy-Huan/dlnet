@@ -157,6 +157,16 @@ def _forecasting(folder: Path) -> tuple[Path, str]:
     return p, "one seasonal series of 600 steps and 2 channels to forecast"
 
 
+def _anomaly(folder: Path) -> tuple[Path, str]:
+    rng = np.random.default_rng(0)
+    lab = (rng.random(200) < 0.25).astype(np.int64)
+    X = rng.normal(scale=0.3, size=(200, 12, 12)).astype(np.float32) + np.linspace(0, 1, 12)
+    X[lab == 1, 3:9, 3:9] += 2.0
+    p = folder / "sample_anomaly.npz"
+    np.savez(p, X=X, anomaly=lab)
+    return p, "200 grey 12x12 images, a quarter anomalous (a bright patch)"
+
+
 SAMPLES: dict[str, Callable[[Path], tuple[Path, str]]] = {
     "tabular": _tabular,
     "image_classification": _image,
@@ -170,6 +180,7 @@ SAMPLES: dict[str, Callable[[Path], tuple[Path, str]]] = {
     "audio": _audio,
     "volume": _volume,
     "forecasting": _forecasting,
+    "anomaly": _anomaly,
 }
 
 

@@ -113,6 +113,19 @@ def _images_regression(tmp, leak):
     return tmp / "i.npz", []
 
 
+def _anomaly(tmp, leak):
+    """Normal images with a gradient plus noise; anomalies carry a bright patch. The planted leak
+    repeats every image, so evaluation images are exact copies of training ones."""
+    rng = np.random.default_rng(0)
+    lab = (rng.random(100) < 0.3).astype(np.int64)
+    X = rng.normal(scale=0.3, size=(100, 8, 8)).astype(np.float32) + np.linspace(0, 1, 8)
+    X[lab == 1, 2:6, 2:6] += 2.0
+    if leak:
+        X, lab = _duplicate(X), _duplicate(lab)
+    np.savez(tmp / "an.npz", X=X, anomaly=lab)
+    return tmp / "an.npz", []
+
+
 def _images(n=90, s=8):
     rng = np.random.default_rng(0)
     X = rng.normal(scale=0.5, size=(n, s, s)).astype(np.float32)
@@ -275,6 +288,7 @@ DATASETS = {
     "audio": _audio,
     "volume": _volume,
     "forecasting": _forecasting,
+    "anomaly": _anomaly,
     "tabular:multioutput": _tabular_multioutput,
     "tabular:multilabel": _tabular_multilabel,
     "image_classification:regression": _images_regression,
