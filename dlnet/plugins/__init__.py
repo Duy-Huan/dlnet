@@ -59,10 +59,10 @@ class DomainPlugin:
         super().__init_subclass__(**kw)
         own = cls.__dict__.get("prepare")
         if own is not None and not getattr(own, "leak_checked", False):
-            cls.prepare = _checked(own)
+            cls.prepare = _checked(own)  # type: ignore[method-assign]
         prof = cls.__dict__.get("profile")
         if prof is not None and not getattr(prof, "described", False):
-            cls.profile = _described(prof)
+            cls.profile = _described(prof)  # type: ignore[method-assign]
 
     def prepare(self, args) -> dict:
         """Load + split + preprocess. Returns the data dict consumed by Trainer."""
