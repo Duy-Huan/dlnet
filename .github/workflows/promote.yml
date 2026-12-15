@@ -57,4 +57,6 @@ jobs:
       packages: write  # job `image` of release.yml pushes ghcr.io/duy-huan/dlnet; a called workflow cannot exceed this
       id-token: write  # job `npm` of release.yml publishes with provenance
     uses: ./.github/workflows/release.yml
+    with:
+      ci_done: true  # the `ci` job above ran ci.yml on this tree: no second run in release.yml
     secrets: inherit  # NPM_TOKEN reaches the npm job (it is skipped, not failed, when the secret is absent)

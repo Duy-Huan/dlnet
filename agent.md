@@ -537,6 +537,29 @@ Manual setup on GitHub (not possible from code): see `.github/README.md`.
 A push to `dev` **without** bumping the version still reaches `main` but does **not** create a release.
 **Withdrawing a bad release:** do not delete a published tag/Release; fix on `dev` then release the next patch, add a "Fixed" entry and name the bad version in the CHANGELOG.
 
+### 11.3 Release gate (QA): no tag unless regression and coverage are 100 %
+
+A version is released only when **all** of this is true on the exact commit that gets the tag:
+
+| Gate | Where it is enforced | Pass condition |
+|---|---|---|
+| Lint, format | `ci.yml` `lint` | ruff check and format clean |
+| Unit + regression + release checks | `ci.yml` `test (py3.10-3.12)` | every test passes, **none skipped** |
+| Regression | `ci.yml` `regression` (`pytest -m regression`) | 100 % of the pinned bugs still pass |
+| End to end | `ci.yml` `e2e` | CLI -> exported package -> its own tests and `train.py` |
+| Coverage | `ci.yml` `coverage` (`fail_under = 100`) | 100 % line coverage, unit + regression + e2e, CLI subprocesses included; a line only a GPU or Windows runs carries `# pragma: no cover - <reason>` |
+| Installers | `installers.yml` | every platform builds, smoke-runs, really installs, uses and uninstalls |
+| Assets | `release.py assets` | every installer and `SHA256SUMS-*` present |
+
+`release.yml` job `gate` runs `ci.yml` before the installers when nothing ran it for this tree (manual or weekly run); `promote.yml` already ran it and passes `ci_done: true`. If any job fails there is no tag. `tests/test_release.py::test_release_gate_cannot_be_weakened` fails if the coverage floor drops below 100, a CI job is removed or the wiring is changed, so lowering the gate needs a visible change to that test.
+
+Procedure for the agent that owns `main` (merge and release):
+1. `git fetch`; read `git log origin/main..origin/dev` and the `[Unreleased]` section; check the CI run of the `dev` head is green (`gh run list --branch dev`).
+2. Run `gh workflow run promote.yml --ref dev` (CI, the `dev -> main` PR and merge, then `release.yml`). Never push `main`, never touch a tag.
+3. Watch `release.yml`: `plan`, `gate` (skipped after promote), `installers`, `release`, `image`, `npm`. Any red job means no release: report it, fix on `dev` through a worktree, release the next patch.
+4. Verify the Release: every asset of 11.2, `SHA256SUMS-*`, the notes equal the CHANGELOG section, the ghcr image `:<version>` exists, npm published or skipped (`NPM_TOKEN`).
+5. Report tag, asset list, image and npm status to the integration agent and the user.
+
 ## 12. Time savings & Evaluation protocol
 
 ### 12.1 Time-saving goals

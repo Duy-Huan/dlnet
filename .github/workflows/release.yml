@@ -8,6 +8,11 @@ name: Release
 
 on:
   workflow_call:
+    inputs:
+      ci_done:
+        description: "promote.yml already ran ci.yml on this exact tree; skip the gate re-run"
+        type: boolean
+        default: false
   workflow_dispatch:
   schedule:
     - cron: "43 4 * * 1"
@@ -53,11 +58,21 @@ jobs:
             echo "released=false" >> "$GITHUB_OUTPUT"
           fi
 
+  # Release gate (agent.md 11.3): nothing is tagged unless the whole CI is green on the commit to
+  # release: lint, tests on 3.10-3.12 with no skip, the regression job and the coverage job
+  # (`fail_under = 100`, pyproject.toml). promote.yml runs ci.yml itself and says so (ci_done);
+  # a manual or weekly run of this workflow has no CI behind it, so it runs it here.
+  gate:
+    name: gate
+    needs: plan
+    if: needs.plan.outputs.released == 'false' && !inputs.ci_done
+    uses: ./.github/workflows/ci.yml
+
   # Quy tac (agent.md muc 11): moi tag phat hanh phai kem goi cai cho Windows, macOS, Linux.
   # Goi cai duoc build va thu TRUOC; thieu mot goi thi khong tao tag.
   installers:
-    needs: plan
-    if: needs.plan.outputs.released == 'false'
+    needs: [plan, gate]
+    if: ${{ !cancelled() && needs.plan.outputs.released == 'false' && needs.gate.result != 'failure' && needs.gate.result != 'cancelled' }}
     uses: ./.github/workflows/installers.yml
     with:
       ref: ${{ needs.plan.outputs.sha }}
