@@ -34,9 +34,9 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "dist" / "installers"
 
 
-def run(cmd, **kw) -> subprocess.CompletedProcess:
+def run(cmd, check=True, **kw) -> subprocess.CompletedProcess:
     print("+", " ".join(map(str, cmd)), flush=True)
-    return subprocess.run([str(c) for c in cmd], check=True, **kw)
+    return subprocess.run([str(c) for c in cmd], check=check, **kw)
 
 
 def find(pattern: str) -> Path:
@@ -186,13 +186,14 @@ def fedora_rpm() -> None:
     version = version_of(pkg)
     engine = shutil.which("podman") or shutil.which("docker")
     assert engine, "testing the .rpm needs podman or docker (a Fedora container)"
-    script = f"""set -e
+    script = f"""set -ex
 dnf install -y sudo /out/{pkg.name} >/dev/null
 test "$(command -v dlnet)" = /usr/bin/dlnet
 test "$(rpm -q --qf '%{{VERSION}}' dlnet)" = {version}
 dlnet --version | grep -F {version}
 cd "$(mktemp -d)" && dlnet selfcheck | grep -F 'selfcheck OK'
-dlnet uninstall --dry-run | grep -F 'dnf remove dlnet'
+dlnet info --json || true; plan="$(dlnet uninstall --dry-run 2>&1)"; echo "uninstall plan: $plan"
+echo "$plan" | grep -F 'dnf remove dlnet'
 # user data first: a client that registered DLNet ends with no `dlnet` entry
 export HOME="$(mktemp -d)"
 dlnet mcp register claude
@@ -204,7 +205,7 @@ test ! -e /usr/bin/dlnet && test ! -e /opt/dlnet/dlnet
 echo RPM-OK
 """
     r = run([engine, "run", "--rm", "--security-opt", "label=disable", "-v", f"{OUT}:/out:ro", "registry.fedoraproject.org/fedora:latest",
-             "bash", "-c", script], capture_output=True, text=True, timeout=1800)  # fmt: skip
+             "bash", "-c", script], capture_output=True, text=True, timeout=1800, check=False)  # fmt: skip
     assert "RPM-OK" in r.stdout, r.stdout[-2000:] + r.stderr[-2000:]
     print(
         "[install] Fedora: dnf install, --version, selfcheck, dlnet uninstall removed the client entry and the program"

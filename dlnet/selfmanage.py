@@ -208,10 +208,18 @@ def _frozen_kind(exe: Path) -> Install:
     if str(prefix).startswith("/Library/DLNet"):
         return _make("pkg", prefix, "program under /Library/DLNet")
     if str(prefix) == "/opt/dlnet":
-        if run_cmd(["rpm", "-qf", str(exe)])[0] == 0:
-            return _make("rpm", prefix, "rpm -qf owns the program")
-        if run_cmd(["dpkg", "-S", str(exe)])[0] == 0:
-            return _make("deb", prefix, "dpkg -S owns the program")
+        # Ask about the program and about the /usr/bin link the package scripts create.
+        for path in (str(exe), "/usr/bin/dlnet"):
+            if run_cmd(["rpm", "-qf", path])[0] == 0:
+                return _make("rpm", prefix, "rpm -qf owns the program")
+            if run_cmd(["dpkg", "-S", path])[0] == 0:
+                return _make("deb", prefix, "dpkg -S owns the program")
+        # Ownership queries can fail on a fresh or odd package database; /opt/dlnet is only
+        # ever created by our packages, so the manager present on the system decides.
+        if shutil.which("rpm") and not shutil.which("dpkg"):
+            return _make("rpm", prefix, "/opt/dlnet on a system with rpm and no dpkg")
+        if shutil.which("dpkg") and not shutil.which("rpm"):
+            return _make("deb", prefix, "/opt/dlnet on a system with dpkg and no rpm")
         return _make("unknown", prefix, "/opt/dlnet, but neither rpm nor dpkg owns it")
     return _make("portable", prefix, "a frozen program outside a package prefix")
 
@@ -508,8 +516,17 @@ def update(via: str | None = None, yes: bool = False, target: str | None = None,
     return out
 
 
+def assume_yes(cmd: list[str]) -> list[str]:
+    """`apt` / `dnf` ask "Is this ok [y/N]" and abort when no terminal answers. DLNet only runs a
+    package command after the user passed `--yes`, so ask the package manager not to ask again."""
+    i = 1 if cmd[:1] == ["sudo"] else 0
+    if len(cmd) > i + 1 and cmd[i] in ("apt", "dnf") and "-y" not in cmd:
+        return [*cmd[: i + 2], "-y", *cmd[i + 2 :]]
+    return cmd
+
+
 def _run_all(cmds: list[list[str]]) -> bool:
-    return all(run_visible(c) == 0 for c in cmds)
+    return all(run_visible(assume_yes(c)) == 0 for c in cmds)
 
 
 def _apply_portable(archive: Path, tmp: Path, dest: Path, log) -> str:

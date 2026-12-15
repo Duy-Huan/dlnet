@@ -2148,3 +2148,28 @@ def test_the_rpm_build_does_not_run_rpms_post_build_cleanup():
         pathlib.Path(__file__).resolve().parent.parent / "scripts" / "build_installer.py"
     ).read_text()
     assert "rpmbuild -bb --noclean " in src
+
+
+@pytest.mark.regression
+def test_opt_dlnet_is_not_unknown_when_only_one_package_manager_exists(monkeypatch, tmp_path):
+    """x64 CI: rpm -qf gave no answer for /opt/dlnet and uninstall printed 'install kind: unknown'."""
+    import sys
+    from pathlib import Path
+
+    from dlnet import selfmanage
+
+    exe = tmp_path / "dlnet"
+    exe.write_text("")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(exe))
+    monkeypatch.setattr(selfmanage, "run_cmd", lambda cmd, timeout=30: (1, ""))
+    monkeypatch.setattr(
+        selfmanage.shutil, "which", lambda n: "/usr/bin/rpm" if n == "rpm" else None
+    )
+    real = Path.resolve
+    monkeypatch.setattr(
+        Path,
+        "resolve",
+        lambda s, *a, **k: Path("/opt/dlnet/dlnet") if s == exe else real(s, *a, **k),
+    )
+    assert selfmanage.detect_install().kind == "rpm"
