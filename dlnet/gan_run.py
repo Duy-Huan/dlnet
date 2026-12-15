@@ -24,7 +24,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from . import jsonsafe
+from . import jsonsafe, manifest
 
 HERE = Path(__file__).parent
 
@@ -302,6 +302,7 @@ def run(args) -> int:
             "    cfg = json.load(open(Path(__file__).parent.parent / 'config.yaml'))\n    g = build_model(cfg['generator']).eval()\n"
             "    z = cfg['arch']['zdim']\n    assert g(torch.randn(2, z)).shape == (2, cfg['data']['channels'], cfg['data']['size'], cfg['data']['size'])\n"
         )  # fmt: skip
+        manifest.seal(d)
     for r in rows:
         del r["_state"]
     best = rows[0]

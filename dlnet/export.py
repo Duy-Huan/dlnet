@@ -5,7 +5,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from . import jsonsafe, standalone
+from . import jsonsafe, manifest, standalone
 
 HERE = Path(__file__).parent
 
@@ -325,6 +325,7 @@ def export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe=1
             f"(`--export model.pt2` saves a deployable graph). Training recipe: {core_recipe()} "
             f"{core_recipe_detail()}.\n"
         )
+        manifest.seal(d)  # train.py / model.py / ... are verified against this before they run
         rows.append(
             {
                 "rank": i,

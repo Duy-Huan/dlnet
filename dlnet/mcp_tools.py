@@ -31,7 +31,7 @@ import urllib.request
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from . import envsetup, service, trials
+from . import envsetup, manifest, service, trials
 from .service import ServiceError
 
 BUDGET = re.compile(r"^(\d+(?:\.\d+)?)(s|m|h|ep)$")
@@ -934,6 +934,7 @@ class Service:
             raise ServiceError(
                 f"{self.ws.rel(pkg)} has no trained weights (model.pt): run dlnet_train first"
             )
+        manifest.verify(pkg)  # predict.py / model.py / core.py are the ones the export wrote
         data = self.ws.path(a["data"], must_exist=True)
         out = self.ws.path(a["out"]) if a.get("out") else pkg / "predictions.npy"
         argv = [
