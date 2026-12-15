@@ -33,6 +33,7 @@ from .families_common import (  # noqa: F401  (re-exported: the old import path 
     TABULAR,
     TB,
     TIMESERIES,
+    VOLUME,
     cba,
     rep,
 )
@@ -53,6 +54,7 @@ from .families_vision import (  # noqa: F401  (re-exported: the old import path 
     n_levels,
     segmentation,
     timeseries,
+    volume,
 )
 from .presets import N, R, S
 
@@ -281,6 +283,7 @@ DOMAINS = {
     "image": (IMAGE, image, "map", "cls"),
     "segmentation": (SEGMENTATION, segmentation, "map", "dense"),
     "timeseries": (TIMESERIES, timeseries, "ser", "cls"),
+    "volume": (VOLUME, volume, "vol", "cls"),
     "hsi": (HSI, hsi, "map", "cls"),
     "graph": (GRAPH, graph, "graph", "cls"),
     "recsys": (RECSYS, recsys, "ids", "cls"),

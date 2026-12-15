@@ -182,6 +182,32 @@ V21_SEQ = {
 }
 
 
+def volume(cfg, dims):
+    """3D images (kind `vol`): the 2D `cnn` and `resnet` recipes with 3D convolutions (the ops take
+    the spatial dimensionality from the kind). Paper axis: depth of the convolutional encoder."""
+    f, w, d = cfg["family"], cfg["width"], cfg["depth"]
+    size = min(dims[1:])
+    if f == "cnn3d":
+        body, s, ww = [], size, w
+        for i in range(d):
+            body += [cba(ww), cba(ww)]
+            if s >= 8 and i < d - 1:
+                body.append(N("pool", mode="max", k=2, s=2))
+                s //= 2
+                ww *= 2
+        return S(*body)
+    if f == "resnet3d":
+        s, body = size, [cba(w)]
+        for stage in range(min(d + 1, 3)):
+            down = stage > 0 and s >= 8
+            body.append(
+                N("basic_block", out=w * 2**stage, s=2 if down else 1, act="relu", norm="batch")
+            )
+            s = s // 2 if down else s
+        return S(*body)
+    raise ValueError(f"unknown volume family {f!r}")
+
+
 def timeseries(cfg, dims):
     f, w, d, p = cfg["family"], cfg["width"], cfg["depth"], cfg["dropout"]
     if f == "tcn":
