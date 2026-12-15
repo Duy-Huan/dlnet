@@ -7,6 +7,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 ## [Unreleased]
 
 ### Added
+- **`audio` plugin** (v2.8.0 Tier 1): `.npz` with `wave` windows, `y` and a `recording` id per window; the split keeps every recording whole (`array_data.split_by_groups`), a waveform is the zoo's `ser` kind, and the exported `train.py` rebuilds the same split (`--group-key`). Without a `recording` array it says so in a warning. It passes the plugin conformance suite.
 - **Release notes per version**: `docs/releases/v<version>.md` (what changed, upgrade notes, what was not verified) for 2.5.0; `scripts/release.py check` and `tests/test_release.py` fail when the current version has no notes file or its "What changed" differs from the CHANGELOG section; `release.yml` publishes the file as the GitHub Release body (`release.py body`).
 - **`dlnet plugins`** lists the domain plugins with their file formats, tasks, split unit and metrics, generated from the registry (`dlnet/plugins_cli.py`); `doc/plugins.md` is generated from the same table. New plugin metadata: `formats`, `tasks`, `split_unit`.
 - **Plugin conformance suite** (`tests/test_plugin_conformance.py`, upgrade/v2.8.0.md): every registered plugin is checked for router detection that does not claim another plugin's file, a deterministic `prepare`, a planted-leak split, buildable candidates within the budget, a reference on the same rows, a deterministic profile without raw data, and an exported package that trains and predicts standalone.

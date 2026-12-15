@@ -93,6 +93,7 @@ Every DLNet network is described by a JSON **spec** and built by `dlnet/zoo/core
 | `image_reconstruction` | `.npz`: `X` only | MSE, PSNR |
 | `hsi_sr` | high-resolution hyperspectral cube (`.npz` with `hr`, or `.mat` / `.npy` with `--plugin hsi_sr`) | MPSNR; MSSIM, SAM, ERGAS |
 | `timeseries` | `.npz`: `X (N,T[,C])`, `y` | accuracy / RMSE |
+| `audio` | `.npz`: `wave (N,T[,C])`, `y (N)`, `recording (N)` (+ `sr`); split by recording | accuracy / RMSE |
 | `graph` | `.npz`: `X (G,N,F)`, `A (G,N,N)`, `y (G)` | accuracy |
 | `recsys` | `.npz`: integer `ids (N,F)`, `y` | RMSE / accuracy |
 

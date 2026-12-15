@@ -60,6 +60,7 @@ DLNet recognizes the data type by itself, prints each step (`[plugin]`, `[profil
 | Image segmentation | `.npz` | `X` as above; `y` (N, H, W) integers, `-100` or a negative value = ignore |
 | Autoencoder / VAE | `.npz` | only `X` (no `y`) |
 | Time series | `.npz` | `X` (N, T) or (N, T, C); `y` (N,) |
+| Audio (`audio`, v2.8) | `.npz` | `wave` (N, T) or (N, T, C) windows; `y` (N,); `recording` (N,) = the recording each window was cut from (optional `sr`). The split keeps every recording whole; without `recording` each window counts as its own recording and DLNet warns |
 | Hyperspectral (HSI) | `.mat`, `.npz`, `.npy` | cube (H, W, bands) and ground truth (H, W), `0` = unlabeled |
 | Hyperspectral super-resolution (`hsi_sr`, v2.0) | `.npz` with `hr`, or `.mat` / `.npy` with `--plugin hsi_sr` | high-resolution cube (H, W, bands) or several cubes (N, H, W, bands); no labels needed |
 | Graph | `.npz` | `X` (G, N, F) node features, `A` (G, N, N) adjacency, `y` (G,) |

@@ -42,6 +42,31 @@ def load(path: str, x_key: str | None = None, y_key: str | None = None):
     return X, y
 
 
+def load_groups(path: str, key: str | None) -> np.ndarray | None:
+    """The array naming the independent unit of each sample (audio: the recording), or None."""
+    if not key:
+        return None
+    z = np.load(path)
+    if key not in z.files:
+        raise SystemExit(f"{path}: array {key!r} not found (has {z.files}); use --group-key")
+    return np.asarray(z[key])
+
+
+def split_by_groups(y: np.ndarray, groups: np.ndarray, task: str, seed: int):
+    """60/20/20 split of the GROUPS (stratified on each group's majority label), so every group
+    stays whole: windows of one recording never straddle train, validation and test."""
+    ids = np.unique(groups)
+    if len(ids) < 3:
+        raise SystemExit(f"{len(ids)} recording(s): a split needs at least 3 recordings")
+    first = np.array([np.flatnonzero(groups == g)[0] for g in ids])
+    if task == "classification":
+        label = np.array([np.bincount(y[groups == g]).argmax() for g in ids])
+    else:
+        label = y[first]
+    parts = core.stratified_split(label, task, seed)
+    return tuple(np.flatnonzero(np.isin(groups, ids[p])) for p in parts)
+
+
 def kind_of(X: np.ndarray, y: np.ndarray | None = None) -> str | None:
     """Guess the kind from the shapes. (N, S, S) is read as square grey images."""
     if y is not None and y.ndim == 3:
@@ -74,13 +99,20 @@ def to_channels_first(X: np.ndarray, kind: str) -> np.ndarray:
     return np.ascontiguousarray(X.transpose(0, 2, 1))
 
 
-def build(X: np.ndarray, y: np.ndarray, kind: str, task: str, seed: int = 0) -> dict:
-    """Split 60/20/20 (stratified), standardise per channel with TRAIN statistics, return tensors."""
-    X = to_channels_first(X, kind)
+def build(X: np.ndarray, y: np.ndarray, kind: str, task: str, seed: int = 0, groups=None) -> dict:
+    """Split 60/20/20 (stratified), standardise per channel with TRAIN statistics, return tensors.
+
+    `groups` (audio: the recording of each window): the split is made over the groups, so a group
+    is never in two splits."""
+    layout = "timeseries" if kind == "audio" else kind  # same tensor layout as a series
+    X = to_channels_first(X, layout)
     if not np.isfinite(X).all():
         raise SystemExit("X contains NaN or infinite values; clean the data first")
     y, classes = core.encode_target(y, task)
-    tr, va, te = core.stratified_split(y, task, seed)
+    if groups is None:
+        tr, va, te = core.stratified_split(y, task, seed)
+    else:
+        tr, va, te = split_by_groups(y, np.asarray(groups), task, seed)
     if min(len(tr), len(va), len(te)) == 0:
         raise ValueError(f"too few samples ({len(y)}) for a 60/20/20 split")
     axes = (0, *range(2, X.ndim))
@@ -90,8 +122,12 @@ def build(X: np.ndarray, y: np.ndarray, kind: str, task: str, seed: int = 0) -> 
     d = {
         "task": task, "classes": classes, "in_dim": int(X.shape[1]), "seed": seed, "kind": kind,
         "shape": [int(s) for s in X.shape[1:]], "y_raw": {}, "Xnp": {},
-        "preprocess": {"type": "channels", "layout": kind, "mean": mu.ravel(), "std": sd.ravel()},
+        "preprocess": {"type": "channels", "layout": layout, "mean": mu.ravel(), "std": sd.ravel()},
     }  # fmt: skip
+    if groups is not None:
+        d["groups"] = {
+            k: np.asarray(groups)[i] for k, i in zip(("tr", "va", "te"), (tr, va, te), strict=True)
+        }
     if task == "regression":
         d["y_mean"], d["y_std"] = float(y[tr].mean()), float(y[tr].std() + 1e-6)
         yt = ((y - d["y_mean"]) / d["y_std"]).astype(np.float32)
@@ -144,8 +180,10 @@ def build_segmentation(X: np.ndarray, y: np.ndarray, seed: int = 0) -> dict:
     return d
 
 
-def build_any(X, y, kind: str, task: str, seed: int = 0) -> dict:
+def build_any(X, y, kind: str, task: str, seed: int = 0, groups=None) -> dict:
     """Dispatch on the kind stored in config.yaml (used by the exported train.py)."""
+    if kind == "audio":
+        return build(X, y, kind, task, seed, groups)
     if kind == "segmentation":
         return build_segmentation(X, y, seed)
     if kind == "graph":

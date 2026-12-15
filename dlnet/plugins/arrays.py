@@ -88,6 +88,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--data", required=True)
 ap.add_argument("--x-key", default=cfg["data"]["x_key"])
 ap.add_argument("--y-key", default=cfg["data"]["y_key"])
+ap.add_argument("--group-key", default=cfg["data"].get("group_key"), help="[audio] array naming the recording of each window")
 ap.add_argument("--epochs", type=int, default=cfg["recipe"]["epochs"])
 ap.add_argument("--seed", type=int, default=0)
 ap.add_argument("--device", default="auto", help="auto | cpu | cuda | cuda:1 | mps")
@@ -98,7 +99,8 @@ ap.add_argument("--batch", type=int, default=cfg["arch"]["batch"], help="batch s
 a = ap.parse_args()
 
 X, y = array_data.load(a.data, a.x_key, a.y_key)
-data = array_data.build_any(X, y, cfg["data"]["kind"], cfg["task"], seed=cfg["split_seed"])
+groups = array_data.load_groups(a.data, a.group_key)
+data = array_data.build_any(X, y, cfg["data"]["kind"], cfg["task"], seed=cfg["split_seed"], groups=groups)
 model = build_model(cfg["arch"], data["in_dim"], data["out_dim"])
 print(f"params={count_params(model):,} epochs={a.epochs}")
 tr, best_val = core.train_full(

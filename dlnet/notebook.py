@@ -24,7 +24,14 @@ import json
 import os
 from pathlib import Path
 
-PLUGINS_ARRAYS = ("image_classification", "image_segmentation", "timeseries", "graph", "recsys")
+PLUGINS_ARRAYS = (
+    "image_classification",
+    "image_segmentation",
+    "timeseries",
+    "audio",
+    "graph",
+    "recsys",
+)
 
 
 def _md(text: str) -> dict:
@@ -165,7 +172,8 @@ print("rows", len(y), "| features", data["in_dim"], "| train / val / test:", len
 DATA = {data!r}
 p = use(BASELINES[0])
 X, y = p.array_data.load(DATA, p.cfg["data"].get("x_key"), p.cfg["data"].get("y_key"))
-data = p.array_data.build_any(X, y, p.cfg["data"]["kind"], p.cfg["task"], seed=p.cfg["split_seed"])
+groups = p.array_data.load_groups(DATA, p.cfg["data"].get("group_key"))
+data = p.array_data.build_any(X, y, p.cfg["data"]["kind"], p.cfg["task"], seed=p.cfg["split_seed"], groups=groups)
 print("X", X.shape, "| y", y.shape, "| train / val / test:", len(data["ytr"]), len(data["yva"]), len(data["yte"]))
 if plt is not None and p.cfg["data"]["kind"] in ("image", "segmentation"):
     fig, ax = plt.subplots(1, 8, figsize=(14, 2))
