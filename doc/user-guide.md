@@ -147,7 +147,7 @@ CPU budget hint: 5–15 minutes for a few thousand small samples; raise `--budge
 | Command | When to use | How it ranks |
 |---|---|---|
 | `--objective accuracy` (default) | you need the highest accuracy | validation score |
-| `--objective params --tolerance 0.01` | you need the smallest model that loses almost no accuracy | the model with the fewest parameters among those worse than the best model by at most `tolerance` (0.01 = 1 percentage point of accuracy) |
+| `--objective params --tolerance 0.01` | you need the smallest model that loses almost no accuracy | the model with the fewest parameters among those worse than the best model by at most `tolerance` (0.01 = 1 percentage point of accuracy; for RMSE or PSNR targets it is a fraction of the best score: 0.01 = within 1 % of the best RMSE) |
 | `--objective flops` | you need fast inference | like `params` but by FLOPs per sample |
 | `--objective balanced [--target-cost 200k] [--cost-weight -0.07] [--cost params\|flops]` | balance two goals with one number | MnasNet reward: `acc × (cost / T)^w`; T defaults to the median cost of the candidates; a more negative w = a stronger preference for small models |
 | `--objective pareto [--cost params\|flops]` | you want to see the whole trade-off | non-dominated models (no model is both better and smaller) come first; within the same Pareto front, models in sparse regions come first so the Top-K is spread out |
@@ -234,6 +234,12 @@ Candidates are built one at a time when their turn comes (since v1.0.2), so memo
 3. **Objective and Pareto front**.
 4. **Zero-cost proxies**: correlation with real training results (for reference only).
 5. **Budget**: seconds and epochs per stage (load, reference, generate, proxies, seed_selection, search, evolution, hparams, export), number of threads, percentage over budget.
+
+Result integrity (what the warnings mean):
+- **Failed runs.** If a seed or split run of a model raised an error (for example out of memory) or diverged, it is not counted: `runs` shows fewer runs, `failed_runs` in `leaderboard.json` lists them, and a warning appears. When the Top-K models have different numbers of runs, the verdict lists `seed_counts` and `unequal_seeds`.
+- **Test set.** With `--cv-splits` > 1 all splits share one test set. If a data type cannot do that, the leaderboard says "test numbers are optimistic" and the verdict is "inconclusive" (`test_optimistic`): use a single split for an honest test number.
+- **Interrupted runs.** The new output is built in `.dlnet_export_tmp` and swapped in at the end, so cancelling an export keeps the previous result readable; run the same command again to continue.
+- **Cache.** Old `.dlnet_cache.json` entries are not reused after upgrading (the key changed); delete the file or ignore it.
 
 `leaderboard.json` holds the same information in machine-readable form (standard JSON: unknown values are written as `null`), plus `seed_selection` (data card, rules, ranking), `module_zoo` (evolution), `objective`.
 

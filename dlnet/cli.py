@@ -58,6 +58,31 @@ def _seconds_per_epoch(results) -> float:
     return float(sorted(xs)[len(xs) // 2]) if xs else 0.0
 
 
+def _build_folds(plugin, args, data, n_cv):
+    """[data, extra splits...] and whether the test numbers are optimistic.
+
+    Extra splits (split seed + i) share ONE held-out test set with fold 0 (core.fixed_test): they
+    re-split only the train/validation rows, so no test row ever influences selection. A data type
+    whose splitter does not support that keeps independent splits and is flagged optimistic."""
+    from . import core
+
+    folds, optimistic = [data], False
+    for i in range(1, n_cv):  # preprocessing is refit on each train split
+        a = copy.copy(args)
+        a.seed = args.seed + i
+        used = core.FIXED_TEST_USED
+        try:
+            with core.fixed_test(args.seed):
+                f = plugin.prepare(a)
+        except (ValueError, SystemExit) as e:
+            print(f"[cv] split {i} skipped: {e}")
+            continue
+        if (f["in_dim"], f["out_dim"]) == (data["in_dim"], data["out_dim"]):
+            folds.append(f)
+            optimistic = optimistic or core.FIXED_TEST_USED == used
+    return folds, optimistic
+
+
 def _warnings(data, chosen, failed) -> list[str]:
     """Plain-language caveats shown at the top of the leaderboard (audit S3, S4, Q2, R9)."""
     out = list(data.get("warnings", []))
@@ -71,6 +96,14 @@ def _warnings(data, chosen, failed) -> list[str]:
     if chosen[0]["epochs"] < 12:
         out.append(f"top1 was trained only {chosen[0]['epochs']} epochs: its rank is a rough early "
                    "estimate. Increase --budget, or reduce --zoo / --per-family.")  # fmt: skip
+    for r in chosen:
+        if r.get("failed_runs"):
+            out.append(f"{r['cfg']['family']}: {len(r['failed_runs'])} extra run(s) failed (out of memory, "
+                       f"error or divergence) and are not counted: it has {r['n_seeds']} run(s), "
+                       "other models may have more (failed_runs in leaderboard.json).")  # fmt: skip
+    if len({r["n_seeds"] for r in chosen}) > 1:
+        out.append("The Top-K models have different numbers of runs "
+                   f"({sorted({r['n_seeds'] for r in chosen})}): compare their means with care.")  # fmt: skip
     if failed:
         out.append(
             f"{len(failed)} candidate(s) failed or diverged and were dropped (failed_candidates)."
@@ -202,21 +235,13 @@ def _design(args, n_threads) -> int:
         print(f"[datacard] {card}")
 
     n_cv = args.cv_splits or plugin.default_cv_splits(args)
-    folds = [data]
-    for i in range(
-        1, n_cv
-    ):  # repeated splits: same data, split seed + i (preprocessing refit on train)
-        a = copy.copy(args)
-        a.seed = args.seed + i
-        try:
-            f = plugin.prepare(a)
-        except (ValueError, SystemExit) as e:
-            print(f"[cv] split {i} skipped: {e}")
-            continue
-        if (f["in_dim"], f["out_dim"]) == (data["in_dim"], data["out_dim"]):
-            folds.append(f)
+    folds, test_optimistic = _build_folds(plugin, args, data, n_cv)
     if n_cv > 1:
         print(f"[cv] ranking finalists on {len(folds)} different splits")
+    if test_optimistic and len(folds) > 1:
+        print(
+            "[cv] warning: this data type has no shared test set across splits; test numbers are optimistic"
+        )
 
     clock.stage("reference")
     print("[reference] classical baselines on the same split(s)")
@@ -339,7 +364,7 @@ def _design(args, n_threads) -> int:
     )
     rank = functools.partial(
         objectives.order, objective=args.objective, cost=args.cost, tol=args.tolerance,
-        target=objectives.parse_target(args.target_cost), weight=args.cost_weight,
+        primary=data["primary"], target=objectives.parse_target(args.target_cost), weight=args.cost_weight,
     )  # fmt: skip
     trace = {}
     clock.stage("search")
@@ -446,6 +471,10 @@ def _design(args, n_threads) -> int:
     chosen = search.select_topk(results, args.topk)
     n_trained = len(trace.get("rung1", []))
     extras = {"warnings": _warnings(data, chosen, trace.get("failed", []))}
+    if test_optimistic and len(folds) > 1:
+        extras["warnings"].append("Optimistic test numbers: the extra splits of this data type re-split all rows, "
+                                  "so some test rows were used to select the architecture and epochs. "
+                                  "The beats-reference verdict does not use them (needs a single split).")  # fmt: skip
     extras["search_coverage"] = {"candidates": len(cands), "trained": n_trained,
                                  "top_k_requested": args.topk, "top_k_exported": len(chosen)}  # fmt: skip
     if n_trained < max(3, len(cands) // 4):
@@ -513,7 +542,17 @@ def _design(args, n_threads) -> int:
     extras["budget"] = _budget_report(
         args.budget, clock_mode, budget, time.time() - t_wall, n_threads
     )
-    v = export.export(args.out, plugin, data, prof, chosen, ref, args.seed, extras=extras)
+    v = export.export(
+        args.out,
+        plugin,
+        data,
+        prof,
+        chosen,
+        ref,
+        args.seed,
+        extras=extras,
+        test_optimistic=test_optimistic and len(folds) > 1,
+    )
     try:  # notebook + block diagrams: a convenience, must never fail a finished run
         from . import notebook
 
@@ -767,7 +806,11 @@ def _design_args(d, plugins) -> None:
         "--cost", default="params", choices=["params", "flops"], help="cost used by balanced/pareto"
     )
     d.add_argument(
-        "--tolerance", type=float, default=0.01, help="params/flops: allowed score loss vs the best"
+        "--tolerance",
+        type=float,
+        default=0.01,
+        help="params/flops: allowed score loss vs the best (absolute for accuracy-like scores in "
+        "[0, 1]; a fraction of the best score for RMSE, PSNR and other unbounded scores)",
     )
     d.add_argument(
         "--target-cost", help="balanced: target cost T, e.g. 200k params (default: pool median)"

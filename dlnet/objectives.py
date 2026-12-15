@@ -96,11 +96,20 @@ def crowding(points, front) -> dict[int, float]:
     return d
 
 
-def order(entries, objective="accuracy", cost="params", tol=0.01, target=None, weight=-0.07):
+BOUNDED = ("accuracy", "balanced_accuracy", "miou", "kappa")  # scores in [0, 1]: tol is absolute
+
+
+def order(entries, objective="accuracy", cost="params", tol=0.01, target=None, weight=-0.07,
+          primary=None):  # fmt: skip
     """Indices of `entries` = [(cfg, score), ...] from best to worst under `objective`.
 
     Candidates without a cost (not costed) are ranked by score after the costed ones when the
     objective needs a cost.
+
+    `tol` (params / flops): the window below the best score inside which the cheapest model wins.
+    For scores in [0, 1] (accuracy, mIoU, ...) it is absolute, as always. For the others
+    (`primary` = neg_rmse, psnr, ...: units of the target or dB) an absolute number means nothing,
+    so it is a fraction of |best score|: 0.01 = within 1 % of the best RMSE (or of its PSNR).
     """
     n = len(entries)
     scores = [float(v) for _, v in entries]
@@ -115,7 +124,8 @@ def order(entries, objective="accuracy", cost="params", tol=0.01, target=None, w
         return by_score
     if objective in ("params", "flops"):
         best = max(scores[i] for i in known)
-        ok = [i for i in known if scores[i] >= best - tol]
+        window = tol if primary is None or primary in BOUNDED else tol * abs(best)
+        ok = [i for i in known if scores[i] >= best - window]
         rest = [i for i in known if i not in ok]
         return (
             sorted(ok, key=lambda i: (costs[i], -scores[i]))

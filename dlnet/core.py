@@ -138,7 +138,32 @@ def encode_target(y: np.ndarray, task: str):
     return y.astype(np.float32), None
 
 
-def stratified_split(y: np.ndarray, task: str, seed: int, frac=(0.6, 0.2, 0.2)):
+_FIXED_TEST = None  # seed of the shared held-out test set, set by `fixed_test`
+FIXED_TEST_USED = 0  # how many splits honoured it (a plugin with its own splitter does not)
+
+
+@contextlib.contextmanager
+def fixed_test(seed: int):
+    """Inside this block `stratified_split` keeps the test rows of the split made with `seed` and
+    re-splits only the other rows into train / validation (cross-fold test sets must not overlap
+    the rows architecture, hyperparameters and epochs are selected on)."""
+    global _FIXED_TEST
+    old, _FIXED_TEST = _FIXED_TEST, seed
+    try:
+        yield
+    finally:
+        _FIXED_TEST = old
+
+
+def stratified_split(y: np.ndarray, task: str, seed: int, frac=(0.6, 0.2, 0.2), honor_fixed=True):
+    global FIXED_TEST_USED
+    if honor_fixed and _FIXED_TEST is not None and seed != _FIXED_TEST:
+        FIXED_TEST_USED += 1
+        te = stratified_split(y, task, _FIXED_TEST, frac, honor_fixed=False)[2]
+        rest = np.setdiff1d(np.arange(len(y)), te)
+        w = frac[0] / (frac[0] + frac[1])
+        a, b = _split_two(y[rest], task, seed, w)
+        return rest[a], rest[b], te
     rng = np.random.default_rng(seed)
     idx = np.arange(len(y))
     groups = [idx[y == c] for c in np.unique(y)] if task == "classification" else [idx]
@@ -154,6 +179,22 @@ def stratified_split(y: np.ndarray, task: str, seed: int, frac=(0.6, 0.2, 0.2)):
         va += list(g[a:b])
         te += list(g[b:])
     return np.array(tr), np.array(va), np.array(te)
+
+
+def _split_two(y: np.ndarray, task: str, seed: int, w: float):
+    """Stratified train / validation split (fraction `w` for train) of the rows left after the test set."""
+    rng = np.random.default_rng(seed)
+    idx = np.arange(len(y))
+    groups = [idx[y == c] for c in np.unique(y)] if task == "classification" else [idx]
+    tr, va = [], []
+    for g in groups:
+        g = rng.permutation(g)
+        a = int(len(g) * w)
+        if len(g) >= 2:
+            a = min(max(a, 1), len(g) - 1)
+        tr += list(g[:a])
+        va += list(g[a:])
+    return np.array(tr), np.array(va)
 
 
 def prepare(X, y, task: str, seed: int = 0) -> dict:
@@ -609,6 +650,10 @@ def train_full(
                          "best": best, "best_state": best_state, "history": tr.history, "epoch": e + 1}  # fmt: skip
                 torch.save(state, track / "last.pt.tmp")
                 os.replace(track / "last.pt.tmp", track / "last.pt")
+    if best_state is None:  # no epoch had a finite validation score (NaN never beats -inf)
+        raise FloatingPointError(
+            f"training diverged: no finite validation score in {epochs} epoch(s)"
+        )
     model.load_state_dict(best_state)
     return tr, best
 
