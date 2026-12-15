@@ -14,7 +14,18 @@ pytest.importorskip("pandas")
 
 from torch import nn
 
-from dlnet import core, gan_data, latex, objectives, tensor_lora, unfold
+from dlnet import (
+    clock,
+    core,
+    gan_data,
+    latex,
+    objectives,
+    search,
+    seeds,
+    surrogate,
+    tensor_lora,
+    unfold,
+)
 
 
 # ----------------------------------------------------------------------------- core.py
@@ -89,3 +100,51 @@ def test_gan_data_adds_a_channel_to_3d_images_only(tmp_path):
     np.savez(tmp_path / "a.npz", X=np.random.rand(10, 4, 4, 1))  # already (N, H, W, C)
     out = gan_data.load(str(tmp_path / "a.npz"), None, 0)
     assert out["train"].shape[1:] == (1, 4, 4)
+
+
+# ----------------------------------------------------------------------------- search.py
+class _Trainer:
+    def __init__(self, epochs_done=0, seconds=0.0, probe=None):
+        self.epochs_done, self.seconds = epochs_done, seconds
+        if probe is not None:
+            self.probe_epoch_seconds = lambda: probe
+
+
+def test_pace_ignores_a_candidate_that_trained_no_epoch():
+    pace = search.Pace()
+    pace.record(_Trainer(0, 0.0), {"flops": 10})
+    assert pace.per_epoch == [] and pace.per_flop == []
+    pace.record(_Trainer(2, 4.0), {"flops": 10})
+    assert pace.per_epoch == [2.0] and pace.per_flop == [0.2]
+
+
+def test_pace_probes_an_untrained_candidate_once(monkeypatch):
+    monkeypatch.setattr(clock, "_mode", "time")
+    tr = _Trainer(0, 0.0, probe=1.5)
+    pace = search.Pace()
+    assert pace.cost({}, 4, tr) == 6.0
+    tr.probe_epoch_seconds = lambda: pytest.fail("probed twice")  # the first answer is kept
+    assert pace.cost({}, 2, tr) == 3.0
+
+
+# ----------------------------------------------------------------------------- surrogate.py
+def test_meta_records_of_another_plugin_or_without_a_card_are_skipped():
+    recs = [
+        {"plugin": "other", "card": {"n": 1}, "candidates": [1, 2, 3]},
+        {"plugin": "tabular", "card": None, "candidates": [1, 2, 3]},
+        {"plugin": "tabular", "card": {"n": 1}, "candidates": [1, 2]},
+    ]
+    assert surrogate.datasets_from_records(recs, "tabular") == []
+
+
+# ----------------------------------------------------------------------------- seeds.py
+def test_select_without_prior_weight_has_no_anchor_and_still_fills_n():
+    cands = [{"family": f"f{i}", "origin": "random", "params": 100} for i in range(5)]
+    kept, _ = seeds.select(cands, {"n_train": 100}, n=3, weights=(0.0, 1.0, 0.0))
+    assert len(kept) == 3 and len({c["family"] for c in kept}) == 3
+
+
+def test_select_fills_by_rank_when_the_family_cap_leaves_room():
+    cands = [{"family": "same", "origin": "random", "params": 100 + i} for i in range(5)]
+    kept, _ = seeds.select(cands, {"n_train": 100}, n=4, max_per_family=1)
+    assert len(kept) == 4 and len({id(c) for c in kept}) == 4
