@@ -7,6 +7,7 @@ Every test below failed on the code before the audit fixes, or locks a rule that
 from __future__ import annotations
 
 import json
+import os
 import time
 
 import pytest
@@ -1160,3 +1161,86 @@ def test_sweep_numbers_ranking_and_all_failed(tmp_path):
     (d / "sweep.json").write_text(json.dumps(sw))
     out = s.advance(sid)
     assert out["status"] == "failed" and "none of the 1 trials succeeded" in out["error"]
+
+
+def _fake_trial(ws, tid, package, best_val, weights=b"w"):
+    """A succeeded trial folder with a package that holds weights and one metrics row."""
+    from dlnet import trials
+
+    d = ws.root / "trials" / tid
+    (d / "package").mkdir(parents=True)
+    (d / "package" / "model.pt").write_bytes(weights)
+    (d / "package" / "preprocess.json").write_bytes(weights + b"-pre")
+    (d / "metrics.jsonl").write_text(json.dumps({"epoch": 1, "val": best_val}) + "\n")
+    (d / "trial.json").write_text(json.dumps({"id": tid, "package": package, "status": "succeeded",
+                                              "promote": True, "promoted": False}))  # fmt: skip
+    return trials
+
+
+def test_promotion_keeps_the_better_weights_and_swaps_the_pair(tmp_path):
+    """A 1-epoch probe replaced a good model (promote defaulted to True with no comparison) and the two
+    files were copied one by one. Now: automatic promotion needs a better best_val than the one stored;
+    an explicit promote still forces; model.pt and preprocess.json move together."""
+    from dlnet import service, trials
+
+    ws = service.Workspace(tmp_path / "ws")
+    pkg = ws.root / "runs" / "r" / "top1_a"
+    pkg.mkdir(parents=True)
+    (pkg / "model.pt").write_bytes(b"old")
+    tr = trials.Trials(ws)
+    for tid, val, w in (("tr-260101-000000-aaaa", 0.90, b"good"), ("tr-260101-000001-bbbb", 0.50, b"probe"),
+                        ("tr-260101-000002-cccc", 0.95, b"better")):  # fmt: skip
+        _fake_trial(ws, tid, "runs/r/top1_a", val, w)
+    assert tr.promote("tr-260101-000000-aaaa", force=False)["promoted"]
+    assert (pkg / "model.pt").read_bytes() == b"good" and (pkg / "preprocess.json").read_bytes() == b"good-pre"
+    assert tr.promoted_score("runs/r/top1_a") == 0.90
+    out = tr.promote("tr-260101-000001-bbbb", force=False)  # the probe: skipped
+    assert out["promoted"] is None and "does not beat" in out["skipped"]
+    assert (pkg / "model.pt").read_bytes() == b"good"
+    t = tr.get("tr-260101-000001-bbbb")  # automatic path through refresh: no retry, reason recorded
+    assert t["promote"] is False and "does not beat" in t["promote_skipped"]
+    assert tr.promote("tr-260101-000002-cccc", force=False)["promoted"]
+    assert (pkg / "model.pt").read_bytes() == b"better" and tr.promoted_score("runs/r/top1_a") == 0.95
+    assert tr.promote("tr-260101-000001-bbbb")["promoted"]  # explicit: always
+    assert (pkg / "model.pt").read_bytes() == b"probe" and not list(pkg.glob(".*"))
+    # a failure while swapping puts the first file back
+    _fake_trial(ws, "tr-260101-000003-dddd", "runs/r/top1_a", 0.99, b"new")
+    real = os.replace
+    n = {"i": 0}
+
+    def flaky(a, b):
+        n["i"] += 1
+        if n["i"] == 2:
+            raise OSError("disk")
+        real(a, b)
+
+    os.replace = flaky
+    try:
+        with pytest.raises(OSError):
+            tr.promote("tr-260101-000003-dddd")
+    finally:
+        os.replace = real
+    assert (pkg / "model.pt").read_bytes() == b"probe" and not list(pkg.glob(".*"))
+
+
+def test_resume_does_not_duplicate_epochs_in_metrics(tmp_path, monkeypatch):
+    """The checkpoint is written every few epochs but metrics.jsonl every epoch: after a crash a resume
+    replayed the epochs after the checkpoint and appended them AGAIN (epochs_done was overcounted)."""
+    from dlnet.zoo import families
+
+    d = _tab_data()
+    cfg = families.complete({"family": "mlp", "width": 8, "depth": 1, "dropout": 0.0}, "tabular", (4,), 2)
+    track = tmp_path / "t"
+    monkeypatch.setenv("DLNET_TRACK", str(track))
+    monkeypatch.setenv("DLNET_CKPT_EVERY", "3")
+    core.train_full(families.tabular_model(cfg, 4, 2), d, 3e-3, 1e-4, 32, 3)  # checkpoint at epoch 3
+    with open(track / "metrics.jsonl", "a") as f:  # the crashed run got two epochs further, no checkpoint
+        f.write("not json\n")
+        for e in (4, 5):
+            f.write(json.dumps({"epoch": e, "val": 0.5}) + "\n")
+        f.write(json.dumps({"final": True}) + "\n")
+    monkeypatch.setenv("DLNET_RESUME", "1")
+    core.train_full(families.tabular_model(cfg, 4, 2), d, 3e-3, 1e-4, 32, 6)
+    rows = [json.loads(x) for x in (track / "metrics.jsonl").read_text().splitlines()]
+    assert [r["epoch"] for r in rows] == [1, 2, 3, 4, 5, 6]
+    core.truncate_metrics(tmp_path / "nowhere", 3)  # no metrics file: nothing to do

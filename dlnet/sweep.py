@@ -441,8 +441,9 @@ class Sweeps:
         (pkg / BEST_FILE).write_text(json.dumps({"sweep": sid, "hparams": hp, "mean_val": best["mean"]}, indent=1), encoding="utf-8")  # fmt: skip
         vals = {t: self.trials.get(t)["best_val"] for t in best["trials"]}
         top = max(vals, key=lambda t: vals[t])
-        self.trials.promote(top)
-        s["promoted"] = {"package": best["package"], "hparams": hp, "trial": top}
+        res = self.trials.promote(top, force=False)
+        s["promoted"] = {"package": best["package"], "hparams": hp, "trial": top,
+                         "weights": "copied" if res.get("promoted") else res.get("skipped")}
         self._save(d, s)
         return s["promoted"]
 

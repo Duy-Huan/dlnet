@@ -589,6 +589,7 @@ def train_full(
                 s["history"],
                 s["epoch"],
             )
+            truncate_metrics(track, start)  # the epochs after the checkpoint are about to be redone
     every = max(1, int(os.environ.get("DLNET_CKPT_EVERY") or 5))
     for e in range(start, epochs):
         t0 = time.perf_counter()
@@ -635,6 +636,25 @@ def track_row(folder, row) -> None:
     """Append one line to <folder>/metrics.jsonl (one JSON object, flushed, so a viewer can follow it)."""
     with open(Path(folder) / "metrics.jsonl", "a", encoding="utf-8") as f:
         f.write(json.dumps(_json_safe(row)) + "\n")
+
+
+def truncate_metrics(folder, epoch: int) -> None:
+    """Keep only the epoch rows up to `epoch` in <folder>/metrics.jsonl (and drop any closing row), so a
+    resumed run does not append the epochs it replays a second time."""
+    f = Path(folder) / "metrics.jsonl"
+    if not f.exists():
+        return
+    keep = []
+    for line in f.read_text(encoding="utf-8").splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not row.get("final") and row.get("epoch", 0) <= epoch:
+            keep.append(line)
+    tmp = f.with_name(f"metrics.jsonl.{os.getpid()}.tmp")
+    tmp.write_text("".join(x + "\n" for x in keep), encoding="utf-8")
+    os.replace(tmp, f)
 
 
 def report_final(tr) -> None:
