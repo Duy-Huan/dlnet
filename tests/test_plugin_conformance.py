@@ -112,6 +112,19 @@ def _audio(tmp, leak):
     return tmp / "a.npz", []
 
 
+def _forecasting(tmp, leak):
+    """A noisy seasonal series of 2 channels; the planted leak repeats the whole series, so the
+    validation and test windows are exact copies of training windows."""
+    rng = np.random.default_rng(0)
+    t = np.arange(300)[:, None]
+    series = np.sin(0.3 * t + np.array([[0.0, 1.0]])) + 0.1 * rng.normal(size=(300, 2))
+    series = series.astype(np.float32)
+    if leak:
+        series = np.concatenate([series, series])
+    np.savez(tmp / "f.npz", series=series)
+    return tmp / "f.npz", ["--lookback", "16", "--horizon", "4"]
+
+
 def _volume(tmp, leak):
     """Small 3D volumes of 12 subjects (two per class pattern); the planted leak is a copy of every
     subject under a new subject id."""
@@ -192,6 +205,7 @@ DATASETS = {
     "timeseries": _timeseries,
     "audio": _audio,
     "volume": _volume,
+    "forecasting": _forecasting,
     "graph": _graph,
     "recsys": _recsys,
     "hsi": _hsi,

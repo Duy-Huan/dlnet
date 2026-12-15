@@ -54,6 +54,18 @@ def prepare_input(meta, cfg, path):
         bad = np.isnan(X)
         X[bad] = np.take(med, np.nonzero(bad)[1])
         return torch.from_numpy(((X - mu) / sd).astype(np.float32))
+    if (
+        t == "channels" and pre["layout"] == "forecast"
+    ):  # the newest window: the forecast follows it
+        s = _npz(path, keys.get("x_key") or "series").astype(np.float32)
+        s = s[:, None] if s.ndim == 1 else s
+        L = pre["lookback"]
+        if len(s) < L:
+            raise SystemExit(f"{path}: {len(s)} samples, the model looks back {L}")
+        mu, sd = (np.asarray(pre[k], dtype=np.float32) for k in ("mean", "std"))
+        return torch.from_numpy(
+            np.ascontiguousarray(((s[-L:] - mu) / sd).T[None], dtype=np.float32)
+        )
     if t == "channels":
         X = _npz(path, keys.get("x_key") or "X").astype(np.float32)
         if pre["layout"] == "volume":

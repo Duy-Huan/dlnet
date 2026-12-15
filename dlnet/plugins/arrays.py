@@ -308,7 +308,7 @@ class ArrayPlugin(DomainPlugin):
 
     def generate(self, prof, n_per_family, seed):
         rng = np.random.default_rng(seed)
-        shape, out_dim = prof["shape"], prof["n_classes"] or 1
+        shape, out_dim = prof["shape"], prof["n_classes"] or prof.get("out_dim", 1)
         cands, seen = [], set()
         for fam in self.families:
             for _ in range(n_per_family * 6):

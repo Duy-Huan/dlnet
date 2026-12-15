@@ -244,6 +244,7 @@
  "jobs.pick": "Pick a job to see its log.",
  "jobs.title": "Jobs and logs",
  "kind.audio": "audio (waveform windows)",
+ "kind.forecasting": "forecasting (one long series)",
  "kind.graph": "graph",
  "kind.hsi": "hyperspectral image",
  "kind.hsi_sr": "hyperspectral super-resolution",

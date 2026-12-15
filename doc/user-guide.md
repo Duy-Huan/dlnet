@@ -62,6 +62,7 @@ DLNet recognizes the data type by itself, prints each step (`[plugin]`, `[profil
 | Time series | `.npz` | `X` (N, T) or (N, T, C); `y` (N,) |
 | Audio (`audio`, v2.8) | `.npz` | `wave` (N, T) or (N, T, C) windows; `y` (N,); `recording` (N,) = the recording each window was cut from (optional `sr`). The split keeps every recording whole; without `recording` each window counts as its own recording and DLNet warns |
 | 3D volumes (`volume`, v2.8) | `.npz` | `vol` (N, D, H, W) or (N, D, H, W, C); `y` (N,); `subject` (N,) = the subject each volume came from. The split keeps every subject whole; without `subject` each volume counts as its own subject and DLNet warns |
+| Forecasting (`forecasting`, v2.8) | `.npz` | `series` (T,) or (T, C): one long series. `--lookback L` samples are read, the next `--horizon H` are forecast. The split is in time order with a gap of H samples; the leaderboard also lists persistence (last value repeated) as the reference |
 | Hyperspectral (HSI) | `.mat`, `.npz`, `.npy` | cube (H, W, bands) and ground truth (H, W), `0` = unlabeled |
 | Hyperspectral super-resolution (`hsi_sr`, v2.0) | `.npz` with `hr`, or `.mat` / `.npy` with `--plugin hsi_sr` | high-resolution cube (H, W, bands) or several cubes (N, H, W, bands); no labels needed |
 | Graph | `.npz` | `X` (G, N, F) node features, `A` (G, N, N) adjacency, `y` (G,) |

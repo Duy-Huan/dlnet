@@ -430,6 +430,8 @@ propose Top-K deep learning baselines for a dataset
 | `--x-key` |  |  | [image/timeseries] array name of the inputs (X) |
 | `--y-key` |  |  | [image/timeseries] array name of the targets (y) |
 | `--group-key` |  |  | [audio] array naming the recording of each sample (recording) |
+| `--lookback` |  | `48` | [forecasting] samples the model reads |
+| `--horizon` |  | `12` | [forecasting] samples it forecasts (also the gap between splits) |
 
 ## `dlnet plan`
 
@@ -504,6 +506,8 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--x-key` |  |  | [image/timeseries] array name of the inputs (X) |
 | `--y-key` |  |  | [image/timeseries] array name of the targets (y) |
 | `--group-key` |  |  | [audio] array naming the recording of each sample (recording) |
+| `--lookback` |  | `48` | [forecasting] samples the model reads |
+| `--horizon` |  | `12` | [forecasting] samples it forecasts (also the gap between splits) |
 | `--save` |  |  | also write the plan as JSON to this file |
 
 ## `dlnet latex`
