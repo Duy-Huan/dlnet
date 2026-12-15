@@ -221,6 +221,16 @@ Ported from the authors' code (read in full, pinned commits) and compared numeri
 
 Differences from the original: no dropout or stochastic depth; the `attn_mask` buffer is computed from the size at each call (so any size works); the block pads to a multiple of the window by reflection (replication for tiny maps) and crops, where SwinIR pads outside the network. The full MST / MST++ U-shaped networks and SwinIR's up-sampling tail are not ported: the trunk is the zoo's `srN` head.
 
+### v2.6.0: HSI super-resolution, hybrid line (`dlnet/zoo/ops_hsisr_hybrid.py`)
+
+**Written from the paper's scheme, no code consulted or copied.** Licence of the ideas: not applicable (paper). Tests (`tests/test_hsisr_hybrid.py`) compare the stage with the dense forward operator.
+
+| Paper | Op / family in DLNet |
+|---|---|
+| Zhang & Ghanem, CVPR 2018, ISTA-Net (arXiv:1706.07929) | `sr_unfold_init`, `sr_pg_stage`, `sr_unfold_out`; family `unfold` |
+
+Not ported: learned step sizes per stage beyond one scalar, the symmetric ISTA-Net+ transform pair, a non-circular boundary, and an operator estimated from the data (the Gaussian blur width is a search parameter).
+
 ### v2.6.0: HSI super-resolution, tensor line (`dlnet/zoo/ops_hsisr_tensor.py`)
 
 **Written from the papers' equations, no code consulted or copied**, so there is no numerical comparison with an original; closed-form tests (`tests/test_hsisr_tensor.py`) compare each op with the dense operator it factorises. Licence of the ideas: not applicable (papers).

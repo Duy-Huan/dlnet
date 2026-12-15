@@ -84,6 +84,9 @@ OVERRIDE = {
     ("gmf", "seq"): (2, 16),
     ("fca", "map"): (32, 16, 16),
     ("ffc_block", "map"): (32, 16, 16),
+    # packed state of the unrolled stages: (scale^2 + 1) * bands channels (scale 2, 2 bands)
+    ("sr_pg_stage", "map"): (10, 16, 16),
+    ("sr_unfold_out", "map"): (10, 16, 16),
 }
 OLD_PRIMITIVES = {"conv": ("ser", "map", "vol"), "linear": ("vec", "seq"),
                   "maxpool": ("ser", "map", "vol"), "avgpool": ("ser", "map", "vol")}  # fmt: skip
