@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import argparse
 import ast
-import importlib.util
 import logging
 import math
 import sys
@@ -37,6 +36,7 @@ from pathlib import Path
 from typing import Optional
 
 import torch
+from _verify_common import load
 from einops import rearrange, repeat
 from torch import nn
 from torch.nn import functional as F
@@ -69,14 +69,6 @@ def module(name, **attrs):
     if parent:
         setattr(sys.modules.get(parent) or module(parent), child, m)
     return m
-
-
-def load(path, name):
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def report(name, ref, out, tol=1e-5):
