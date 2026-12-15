@@ -210,6 +210,17 @@ Verification (job `verify-v21`, `scripts/verify_v21.py`): the original class fil
 
 Differences from the original: RWKV-7 has no value residual `v_first` between blocks (each block is the first layer); Mamba-3 is SISO only, one group of B/C, no output norm, no MIMO; MLA has no YaRN; FoX has no qk-norm / window; KDA has no GVA. `scan2d_block` (two-directional scanning over pixels) is a DLNet component with no original to compare against.
 
+### v2.6.0: HSI super-resolution, transformer line (`dlnet/zoo/ops_hsisr_transformer.py`)
+
+Ported from the authors' code (read in full, pinned commits) and compared numerically: `scripts/verify_hsisr.py`, CI job `verify-hsisr`. State dict keys equal the original's, weights are copied by name with `strict=True`; outputs are **bit-for-bit identical** on all 6 configurations (3 MSAB, 3 RSTB incl. the `3conv` path and a window larger than the map).
+
+| Paper | Original code (pinned) | Licence | Original class | Op / family in DLNet |
+|---|---|---|---|---|
+| SwinIR (Liang et al., ICCVW 2021) | JingyunLiang/SwinIR `6545850` | Apache-2.0 | `RSTB`, `BasicLayer`, `SwinTransformerBlock`, `WindowAttention` | `swinir_rstb`, family `swinir` |
+| MST++ (Cai et al., CVPRW 2022) | caiyuanhao1998/MST-plus-plus `fd96df0` | MIT | `MSAB`, `MS_MSA`, `FeedForward` | `spectral_msab`, family `mst` |
+
+Differences from the original: no dropout or stochastic depth; the `attn_mask` buffer is computed from the size at each call (so any size works); the block pads to a multiple of the window by reflection (replication for tiny maps) and crops, where SwinIR pads outside the network. The full MST / MST++ U-shaped networks and SwinIR's up-sampling tail are not ported: the trunk is the zoo's `srN` head.
+
 ### v2.0: super-resolution (`dlnet/zoo/ops_sr.py`, the `srN` head in `zoo/core.py`)
 
 Rewritten following the structure described in the paper and the authors' public code, **not numerically compared with the original code** (unlike the ports above): small blocks consisting only of standard torch conv / ReLU / pooling.
