@@ -114,85 +114,25 @@ def _commands(kind: str, prefix: Path) -> tuple[list, list, str, bool]:
     """(remove_cmd, update_cmd, note, can_self_update) of a kind."""
     py = [sys.executable, "-m", "pip"]
     table = {
-        "deb": (
-            [["sudo", "apt", "remove", "dlnet"]],
-            [["sudo", "apt", "install", "{file}"]],
-            "",
-            True,
-        ),
-        "rpm": (
-            [["sudo", "dnf", "remove", "dlnet"]],
-            [["sudo", "dnf", "upgrade", "{file}"]],
-            "",
-            True,
-        ),
-        "pkg": (
-            [
-                ["sudo", "rm", "-rf", "/Library/DLNet", "/usr/local/bin/dlnet"],
-                ["sudo", "pkgutil", "--forget", "io.github.dlnet"],
-            ],
-            [["sudo", "installer", "-pkg", "{file}", "-target", "/"]],
-            "",
-            True,
-        ),
-        "windows-setup": (
-            [[str(prefix / "unins000.exe"), "/SILENT"]],
-            [["{file}", "/SILENT", "/CLOSEAPPLICATIONS"]],
-            "",
-            True,
-        ),
-        "portable": (
-            [],
-            [],
-            f"delete the folder {prefix} (and the PATH entry you added, if any)",
-            True,
-        ),
-        "pip": (
-            [[*py, "uninstall", "-y", "dlnet"]],
-            [[*py, "install", "-U", "dlnet @ {url}"]],
-            "",
-            False,
-        ),
-        "pipx": (
-            [["pipx", "uninstall", "dlnet"]],
-            [["pipx", "install", "--force", "{url}"]],
-            "",
-            False,
-        ),
-        "uv": (
-            [["uv", "tool", "uninstall", "dlnet"]],
-            [["uv", "tool", "install", "--force", "{url}"]],
-            "",
-            False,
-        ),
-        "source": (
-            [[*py, "uninstall", "-y", "dlnet"]],
-            [["git", "pull"], [*py, "install", "-e", "."]],
-            f"the checkout {prefix} stays: delete it yourself",
-            False,
-        ),
-        "npm": (
-            [["npm", "uninstall", "-g", "dlnet-mcp"]],
-            [["npm", "i", "-g", "dlnet-mcp@latest"]],
-            "",
-            True,
-        ),
-        "container": (
-            [["podman", "rm", "-f", "dlnet"]],
-            [["podman", "pull", IMAGE]],
-            (
-                "then restart it (podman compose up -d). The workspace volume is user data: "
-                "remove it only if you mean to (podman volume rm <volume>)"
-            ),
-            False,
-        ),
-        "unknown": (
-            [],
-            [],
-            "DLNet could not tell how it was installed: use the tool you installed it with",
-            False,
-        ),
-    }
+        "deb": ([["sudo", "apt", "remove", "dlnet"]], [["sudo", "apt", "install", "{file}"]], "", True),
+        "rpm": ([["sudo", "dnf", "remove", "dlnet"]], [["sudo", "dnf", "upgrade", "{file}"]], "", True),
+        "pkg": ([["sudo", "rm", "-rf", "/Library/DLNet", "/usr/local/bin/dlnet"],
+                 ["sudo", "pkgutil", "--forget", "io.github.dlnet"]],
+                [["sudo", "installer", "-pkg", "{file}", "-target", "/"]], "", True),
+        "windows-setup": ([[str(prefix / "unins000.exe"), "/SILENT"]],
+                          [["{file}", "/SILENT", "/CLOSEAPPLICATIONS"]], "", True),
+        "portable": ([], [], f"delete the folder {prefix} (and the PATH entry you added, if any)", True),
+        "pip": ([[*py, "uninstall", "-y", "dlnet"]], [[*py, "install", "-U", "dlnet @ {url}"]], "", False),
+        "pipx": ([["pipx", "uninstall", "dlnet"]], [["pipx", "install", "--force", "{url}"]], "", False),
+        "uv": ([["uv", "tool", "uninstall", "dlnet"]], [["uv", "tool", "install", "--force", "{url}"]], "", False),
+        "source": ([[*py, "uninstall", "-y", "dlnet"]], [["git", "pull"], [*py, "install", "-e", "."]],
+                   f"the checkout {prefix} stays: delete it yourself", False),
+        "npm": ([["npm", "uninstall", "-g", "dlnet-mcp"]], [["npm", "i", "-g", "dlnet-mcp@latest"]], "", True),
+        "container": ([["podman", "rm", "-f", "dlnet"]], [["podman", "pull", IMAGE]],
+                      ("then restart it (podman compose up -d). The workspace volume is user data: "
+                       "remove it only if you mean to (podman volume rm <volume>)"), False),
+        "unknown": ([], [], "DLNet could not tell how it was installed: use the tool you installed it with", False),
+    }  # fmt: skip
     return table[kind]
 
 
@@ -450,22 +390,8 @@ def update(via: str | None = None, yes: bool = False, target: str | None = None,
             + "): stop it before applying the update"
         )
     kind = inst.kind
-    if kind in ("pip", "pipx", "uv"):
-        url = wheel_url(rel["assets"])
-        if not url:
-            raise SelfManageError("the release has no wheel asset")
-        out["commands"] = [_fill(c, url=url) for c in inst.update_cmd]
-        return out
-    if kind in ("source", "npm", "container", "unknown"):
-        out["commands"] = inst.update_cmd
-        if kind == "npm" and yes:
-            out["applied"] = run_visible(inst.update_cmd[0]) == 0
-        if kind == "container":
-            out["hint"] = (
-                "then restart the container (podman compose up -d); it never updates itself"
-            )
-        if kind == "unknown":
-            out["hint"] = inst.note
+    if kind in ("pip", "pipx", "uv", "source", "npm", "container", "unknown"):
+        _plan_tool_update(kind, inst, rel, out, yes)
         return out
     osn, arch = platform_tag()
     name = asset_for(kind, info["latest"], osn, arch)
@@ -477,9 +403,36 @@ def update(via: str | None = None, yes: bool = False, target: str | None = None,
         dest = Path(target) if target else Path(inst.prefix)
         out["commands"] = [["swap", str(dest)]]
     else:
+        dest = None
         out["commands"] = [_fill(c, file="<download dir>/" + name) for c in inst.update_cmd]
-    if not yes:
-        return out
+    if yes:
+        _download_and_apply(inst, rel, name, sums_name, dest, out, log)
+    return out
+
+
+def _plan_tool_update(kind: str, inst: Install, rel: dict, out: dict, yes: bool) -> None:
+    """Installs another tool owns (pip, pipx, uv, npm, container, source): DLNet only prints the
+    command, except npm, which it runs with `yes`."""
+    if kind in ("pip", "pipx", "uv"):
+        url = wheel_url(rel["assets"])
+        if not url:
+            raise SelfManageError("the release has no wheel asset")
+        out["commands"] = [_fill(c, url=url) for c in inst.update_cmd]
+        return
+    out["commands"] = inst.update_cmd
+    if kind == "npm" and yes:
+        out["applied"] = run_visible(inst.update_cmd[0]) == 0
+    if kind == "container":
+        out["hint"] = "then restart the container (podman compose up -d); it never updates itself"
+    if kind == "unknown":
+        out["hint"] = inst.note
+
+
+def _download_and_apply(
+    inst: Install, rel: dict, name: str, sums_name: str, dest, out: dict, log
+) -> None:
+    """Download the asset to a temp dir, verify its SHA-256 and apply it; cleans up after itself."""
+    kind = inst.kind
     tmp = Path(tempfile.mkdtemp(prefix="dlnet-update-"))
     try:
         want = parse_sums(netutil.get_text(rel["assets"][sums_name])).get(name)
@@ -501,7 +454,6 @@ def update(via: str | None = None, yes: bool = False, target: str | None = None,
         raise SelfManageError(str(e)) from None
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    return out
 
 
 def assume_yes(cmd: list[str]) -> list[str]:
