@@ -11,6 +11,7 @@ import numpy as np
 import torch
 
 from . import clock, jsonsafe
+from .cli_util import EXIT_NO_CANDIDATE, CliError
 from .core import Trainer
 
 
@@ -390,8 +391,8 @@ def run_search(
         rung_deadline = start + (r + 1) / len(rungs) * (deadline - start)
         finished = _train_rung(alive, r, ep, rung_deadline, pace, data, build_fn, failures, log)
         if r == 0 and not finished:
-            raise SystemExit(f"every candidate failed to train ({len(failures)} failures, first: "
-                             f"{failures[0]['error'] if failures else '-'})")  # fmt: skip
+            raise CliError(f"every candidate failed to train ({len(failures)} failures, first: "
+                             f"{failures[0]['error'] if failures else '-'})", EXIT_NO_CANDIDATE, error_id="E-ALL-FAILED")  # fmt: skip
         if not finished:  # budget spent before this rung started: rank what the last rung left
             log("[search] time budget reached; ranking with what is done")
             break
@@ -544,7 +545,11 @@ def run_hyperband(
     if trace is not None:
         trace["rung1"], trace["rung1_epochs"] = first_rung, unit
     if not done:
-        raise SystemExit(f"every candidate failed to train ({len(failures)} failures)")
+        raise CliError(
+            f"every candidate failed to train ({len(failures)} failures)",
+            EXIT_NO_CANDIDATE,
+            error_id="E-ALL-FAILED",
+        )
     pool_final = []  # most-trained first; lower epochs only fill the Top-K (final_order ranks apart)
     for ep in sorted({a["tr"].epochs_done for a in done}, reverse=True):
         pool_final += _ranked([a for a in done if a["tr"].epochs_done == ep], rank, rung_score)

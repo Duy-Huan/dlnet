@@ -96,11 +96,12 @@ def save_mcp_settings(body: dict) -> dict:
             v = body[k]
             cfg[k] = bool(v) if isinstance(d, bool) else int(v) if isinstance(d, int) else str(v)
     if not 1 <= cfg["port"] <= 65535 or not 1 <= cfg["max_jobs"] <= 64:
-        raise service.ServiceError("port 1-65535, jobs at a time 1-64")
+        raise service.ServiceError("port 1-65535, jobs at a time 1-64", error_id="E-ARGS-INVALID")
     if body.get("rotate_token"):
         if os.environ.get("DLNET_TOKEN"):
             raise service.ServiceError(
-                "the token is set by DLNET_TOKEN: change it where the program is started"
+                "the token is set by DLNET_TOKEN: change it where the program is started",
+                error_id="E-ARGS-INVALID",
             )
         cfg["token"] = secrets.token_urlsafe(24)
     st = load_state()

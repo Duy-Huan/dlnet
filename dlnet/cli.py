@@ -13,7 +13,7 @@ import argparse
 import sys
 
 from . import __version__
-from .cli_util import BUDGET_HELP, CliError, log
+from .cli_util import BUDGET_HELP, EXIT_USAGE, CliError, log
 from .design_run import (  # noqa: F401 - the pipeline moved to design_run; names kept for callers
     _apply_cost_model,
     _budget_report,
@@ -90,8 +90,9 @@ def _paper_import(args) -> int:
     need = [k for k in ("official_root", "repo", "commit", "entry", "dims", "name", "out", "classes")
             if not getattr(args, k)]  # fmt: skip
     if need:
-        raise SystemExit(
-            "paper import needs " + ", ".join("--" + k.replace("_", "-") for k in need)
+        raise CliError(
+            "paper import needs " + ", ".join("--" + k.replace("_", "-") for k in need),
+            error_id="E-PAPER-OPTION",
         )
     off = {"repo": args.repo, "commit": args.commit, "entry": args.entry}
     if json.loads(args.init_args):
@@ -134,8 +135,9 @@ def _paper_verify(args, card) -> int:
     from . import paper
 
     if not args.official_root:
-        raise SystemExit(
-            "paper verify needs --official-root (a checkout of the authors' repository)"
+        raise CliError(
+            "paper verify needs --official-root (a checkout of the authors' repository)",
+            error_id="E-PAPER-OPTION",
         )
     r = paper.verify(card, args.official_root)
     print(f"[paper] {r['paper']}: level {r['level']}, parameters {r['params_card']:,} vs "
@@ -158,7 +160,10 @@ def _paper(args) -> int:
                 bad += _paper_check(args, card, reports)
             elif args.action == "build":
                 if not (args.out or args.into):
-                    raise SystemExit("paper build needs --out DIR or --into <DLNet output folder>")
+                    raise CliError(
+                        "paper build needs --out DIR or --into <DLNet output folder>",
+                        error_id="E-PAPER-OPTION",
+                    )
                 paper.build(card, args.out, args.into, args.classes)
             else:
                 bad += _paper_verify(args, card)
@@ -468,7 +473,22 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     try:
-        return _main(argv)
+        try:
+            return _main(argv)
+        except KeyboardInterrupt:  # Ctrl-C: one line, the conventional 128 + SIGINT
+            print("dlnet: interrupted", file=sys.stderr)
+            return 130
+        except CliError:
+            raise
+        except (
+            SystemExit
+        ) as e:  # a loader that runs inside exported packages as well (array_data, ...)
+            if not isinstance(e.code, str):
+                raise
+            raise CliError(e.code, EXIT_USAGE, error_id="E-INPUT-INVALID") from e
+        except FileNotFoundError as e:  # a path given on the command line that is not there
+            name = e.filename or str(e)
+            raise CliError(f"file not found: {name}", EXIT_USAGE, error_id="E-FILE-MISSING") from e
     except CliError as e:  # the message AND the exit code (dlnet/cli_util.py): printed once
         print(f"dlnet: error: {e.message}", file=sys.stderr)
         if e.error_id:

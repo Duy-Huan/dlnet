@@ -34,7 +34,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import __version__, envsetup, errors, service
+from . import __version__, cli_util, envsetup, errors, service
 from .ui_app import (  # noqa: F401 - the dashboard moved to ui_* modules; names kept for callers
     IMPORTABLE,
     JOB_ID,
@@ -122,11 +122,11 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self) -> dict:
         n = int(self.headers.get("Content-Length") or 0)
         if n > 2_000_000:
-            raise service.ServiceError("request too large")
+            raise service.ServiceError("request too large", error_id="E-LIMIT")
         raw = self.rfile.read(n) if n else b"{}"
         body = json.loads(raw or b"{}")
         if not isinstance(body, dict):
-            raise service.ServiceError("the body must be a JSON object")
+            raise service.ServiceError("the body must be a JSON object", error_id="E-ARGS-INVALID")
         return body
 
     # ------------------------------------------------------------------ static
@@ -187,10 +187,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             n = int(self.headers.get("Content-Length") or -1)
             if n < 0 or n > UPLOAD_LIMIT:
-                raise service.ServiceError("Content-Length required, at most 8 GB")
+                raise service.ServiceError(
+                    "Content-Length required, at most 8 GB", error_id="E-LIMIT"
+                )
             dest = self.app.ws.path(rel)
             if dest.exists() and self.headers.get("X-Overwrite") != "1":
-                raise service.ServiceError(f"{rel} exists")
+                raise service.ServiceError(f"{rel} exists", error_id="E-EXISTS")
             dest.parent.mkdir(parents=True, exist_ok=True)
             tmp = dest.with_name(dest.name + ".part")
             left = n
@@ -198,7 +200,7 @@ class Handler(BaseHTTPRequestHandler):
                 while left:
                     chunk = self.rfile.read(min(left, 1 << 20))
                     if not chunk:
-                        raise service.ServiceError("upload cut short")
+                        raise service.ServiceError("upload cut short", error_id="E-LIMIT")
                     f.write(chunk)
                     left -= len(chunk)
             tmp.replace(dest)
@@ -319,7 +321,8 @@ def run(args) -> int:
         with contextlib.suppress(Exception):
             webbrowser.open(url)
     try:
-        srv.serve_forever()
+        with cli_util.sigterm_as_interrupt():
+            srv.serve_forever()
     except KeyboardInterrupt:
         print("[ui] stopping", file=sys.stderr)
     finally:

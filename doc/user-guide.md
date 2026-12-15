@@ -55,7 +55,7 @@ DLNet recognizes the data type by itself, prints each step (`[plugin]`, `[profil
 
 | Problem | File | Contents |
 |---|---|---|
-| Tabular | `.csv` | one target column (`--target`); text columns are encoded automatically |
+| Tabular | `.csv` | one target column (`--target`); text columns are encoded automatically; an empty cell or `inf` / `-inf` counts as a missing value (imputed from the training rows, with a warning for `inf`) |
 | Image classification / regression | `.npz` | `X` (N, H, W) or (N, H, W, C); `y` (N,). Text labels, or integers that are consecutive class codes (0..K−1 or 1..K) → classification, real numbers → regression; DLNet prints a warning when unsure, force it with `--task classification` / `--task regression` |
 | Image segmentation | `.npz` | `X` as above; `y` (N, H, W) integers, `-100` or a negative value = ignore |
 | Autoencoder / VAE | `.npz` | only `X` (no `y`) |
@@ -260,7 +260,7 @@ Candidates are built one at a time when their turn comes (since v1.0.2), so memo
 Result integrity (what the warnings mean):
 - **Failed runs.** If a seed or split run of a model raised an error (for example out of memory) or diverged, it is not counted: `runs` shows fewer runs, `failed_runs` in `leaderboard.json` lists them, and a warning appears. When the Top-K models have different numbers of runs, the verdict lists `seed_counts` and `unequal_seeds`.
 - **Test set.** With `--cv-splits` > 1 all splits share one test set. If a data type cannot do that, the leaderboard says "test numbers are optimistic" and the verdict is "inconclusive" (`test_optimistic`): use a single split for an honest test number.
-- **Interrupted runs.** The new output is built in `.dlnet_export_tmp` and swapped in at the end, so cancelling an export keeps the previous result readable; run the same command again to continue.
+- **Interrupted runs.** The new output is built in `.dlnet_export_tmp` and swapped in at the end, so cancelling an export keeps the previous result readable; run the same command again to continue. Ctrl-C prints `dlnet: interrupted` and exits 130; a full or read-only disk ends in one line (`cannot write ...`, exit 1) and leaves no `.dlnet_export_tmp` behind.
 - **Cache.** Old `.dlnet_cache.json` entries are not reused after upgrading (the key changed); delete the file or ignore it.
 
 `leaderboard.json` holds the same information in machine-readable form (standard JSON: unknown values are written as `null`), plus `seed_selection` (data card, rules, ranking), `module_zoo` (evolution), `objective`.

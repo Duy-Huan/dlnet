@@ -103,7 +103,7 @@ run DLNet as a remote MCP server (Streamable HTTP) for Claude Code, Codex, Antig
 |---|---|---|---|
 | `--host` |  | `127.0.0.1` | address to listen on (default: this machine only) |
 | `--port` |  | `8765` |  |
-| `--workspace` |  | `dlnet-workspace` | folder for data/, runs/ and jobs/ |
+| `--workspace` |  |  | folder for data/, runs/ and jobs/ (default: $DLNET_WORKSPACE, else ./dlnet-workspace) |
 | `--token` |  |  | bearer token the clients must send (or DLNET_TOKEN, or --token-file) |
 | `--token-file` |  |  | file holding the bearer token |
 | `--generate-token` |  |  | make a random token and print it once |
@@ -134,7 +134,7 @@ MCP server over stdio (`dlnet mcp --stdio`: no port, no token) and registration 
 | `--json` |  |  | list: machine-readable output |
 | `--host` |  | `127.0.0.1` | address to listen on (default: this machine only) |
 | `--port` |  | `8765` |  |
-| `--workspace` |  |  | folder for data/, runs/ and jobs/ |
+| `--workspace` |  |  | folder for data/, runs/ and jobs/ (default: $DLNET_WORKSPACE, else ./dlnet-workspace) |
 | `--token` |  |  | bearer token the clients must send (or DLNET_TOKEN, or --token-file) |
 | `--token-file` |  |  | file holding the bearer token |
 | `--generate-token` |  |  | make a random token and print it once |

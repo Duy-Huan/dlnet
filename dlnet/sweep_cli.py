@@ -115,7 +115,9 @@ def run(args) -> int:
             return 0
         if act == "run":
             if not args.package or not args.data:
-                raise ServiceError("run needs --package (once or more) and --data")
+                raise ServiceError(
+                    "run needs --package (once or more) and --data", error_id="E-ARGS-INVALID"
+                )
             s = sw.start(args.package, args.data, args.space, args.mode, args.n, args.seeds, base,
                          [b.strip() for b in args.backends.split(",") if b.strip()], args.gpu, args.hours_each,
                          args.local_slots, args.promote_best, driver=False)  # fmt: skip
@@ -133,7 +135,7 @@ def run(args) -> int:
             _out(args, s, text(s))
             return 0 if s["status"] == "done" else 1
         if len(ids) != 1:
-            raise ServiceError(f"{act} needs exactly one sweep id")
+            raise ServiceError(f"{act} needs exactly one sweep id", error_id="E-ARGS-INVALID")
         if act == "show":
             s = sw.get(ids[0])
             _out(args, s, text(s))

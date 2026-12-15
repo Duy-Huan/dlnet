@@ -31,6 +31,8 @@ import threading
 import time
 from pathlib import Path
 
+from . import cli_util
+
 GPUS = ("T4", "L4", "G4", "H100", "A100")
 DEFAULTS = {"warn_units": 10.0, "warn_hours": 1.0, "block_units": 2.0, "max_sessions": 1}
 KEYRING = "keyrings.alt.file.PlaintextKeyring"
@@ -57,7 +59,7 @@ def binary() -> str | None:
 
 def child_env() -> dict:
     """Environment of every `colab` process: its own home and a file keyring when DLNET_COLAB_DIR is in use."""
-    env = dict(os.environ)
+    env = cli_util.child_env()
     d = colab_dir()
     if d is not None:
         d.mkdir(parents=True, exist_ok=True)

@@ -25,6 +25,8 @@ import time
 from importlib import metadata
 from pathlib import Path
 
+from . import cli_util
+
 MARKER = "dlnet-env.json"
 PYTORCH_INDEX = "https://download.pytorch.org/whl/"
 # CUDA wheel tags, newest first: (the CUDA version a driver must support, the tag)
@@ -41,7 +43,12 @@ def _run(cmd: list[str], timeout: float = 30, env: dict | None = None) -> tuple[
     """(exit code, stdout + stderr); (127, '') when the program does not exist."""
     try:
         p = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=timeout, env=env, check=False
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env=cli_util.child_env() if env is None else env,
+            check=False,
         )
     except FileNotFoundError:
         return 127, ""
