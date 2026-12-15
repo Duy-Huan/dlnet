@@ -6,6 +6,8 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+- **MCP over stdio and client registration**: `dlnet mcp --stdio [--workspace DIR]` serves the MCP protocol on stdin / stdout (one JSON-RPC message per line; no port, no token; same tools, sandbox and jobs as `dlnet serve`; `DLNET_WORKSPACE` sets the workspace; stdout carries nothing but protocol messages, logs go to stderr, EOF shuts it down), so `claude mcp add dlnet -- dlnet mcp --stdio` and `podman run -i --rm -v ws:/workspace ghcr.io/duy-huan/dlnet mcp --stdio` work. `dlnet mcp register|unregister <client>` and `dlnet mcp list` edit the user-level configuration of Claude Code, Codex CLI, Antigravity and now Cursor, VS Code, Gemini CLI and Claude Desktop (stdio entry, or `--url` for a running `dlnet serve`; backup kept). The Codex `config.toml` is read with a real TOML parser and never written unless it parses. `dlnet mcp` without `--stdio` or an action is still `dlnet serve`.
+
 ### Changed
 - **English only.** The dashboard no longer has a Vietnamese translation or a language toggle (`dlnet/ui/i18n/vi.json` removed; `en.json` is the only string table), and all documentation, skills, QA reports and release tooling are in English. `tests/test_english_only.py` keeps it that way. The context keywords of seed selection no longer include Vietnamese words.
 - Development runs in Podman: `Containerfile.dev` and `python scripts/ci_local.py --podman`.

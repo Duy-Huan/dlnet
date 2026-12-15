@@ -64,7 +64,7 @@ def commands() -> list[dict]:
     helps = {c.dest: c.help for c in act._choices_actions}
     seen, out = set(), []
     for name, p in act.choices.items():
-        if id(p) in seen:  # an alias (`mcp` for `serve`)
+        if id(p) in seen:  # an alias (none today)
             continue
         seen.add(id(p))
         row = {"name": name, "help": helps.get(name, "")}

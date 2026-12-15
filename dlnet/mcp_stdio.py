@@ -1,0 +1,108 @@
+"""`dlnet mcp --stdio`: DLNet as an MCP server over the stdio transport.
+
+The AI client starts DLNet as a child process and talks to it through the pipes: no port, no token.
+Framing (MCP specification, transports/stdio): one JSON-RPC message per line on stdin, one per
+line on stdout, UTF-8, no embedded newlines. Logs go to stderr. Nothing else may reach stdout, so
+`run()` moves the protocol to a private copy of the original stdout and points file descriptor 1
+(and `sys.stdout`) at stderr: a stray `print`, a library, or a child process (training jobs) cannot
+corrupt the stream. File descriptor 0 is likewise handed to /dev/null for the children, so they
+cannot swallow protocol bytes.
+
+The protocol itself (`mcp_server.Protocol`) is the one of the HTTP server, with the same tools and
+sandbox. A tool call can run for minutes, so each `tools/call` runs on its own thread: pings,
+cancellations (`notifications/cancelled`) and progress notifications flow meanwhile. EOF on stdin
+is the shutdown signal: running calls are cancelled, background jobs are left to finish on their
+own (they live in the workspace), and the process exits.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+
+from . import jsonsafe, mcp_server, mcp_tools
+
+MAX_LINE = 64 * 1024 * 1024  # one JSON-RPC message
+
+
+def serve(proto: mcp_server.Protocol, inp, out) -> None:
+    """Serve the protocol on text streams until `inp` reaches EOF. `out` is the protocol stream."""
+    lock, workers = threading.Lock(), []
+
+    def send(msg) -> None:
+        line = jsonsafe.dumps(msg, default=str, ensure_ascii=False)
+        with lock:
+            try:
+                out.write(line + "\n")
+                out.flush()
+            except (OSError, ValueError):  # the client is gone: the read loop sees the EOF next
+                pass
+
+    def answer(msg) -> None:
+        resp = proto.handle(msg, send)
+        if resp is not None:
+            send(resp)
+
+    def dispatch(raw) -> None:
+        if isinstance(raw, list):  # a batch (specification 2025-03-26): answers in one array
+            if not raw:
+                send(mcp_server.error(None, mcp_server.INVALID_REQUEST, "empty batch"))
+                return
+            out_list = [r for r in (proto.handle(m, send) for m in raw) if r is not None]
+            if out_list:
+                send(out_list)
+        elif (
+            isinstance(raw, dict)
+            and raw.get("method") == "tools/call"
+            and raw.get("id") is not None
+        ):
+            t = threading.Thread(target=answer, args=(raw,), daemon=True)
+            workers.append(t)
+            t.start()
+        else:
+            answer(raw)
+
+    for line in inp:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            raw = json.loads(line)
+        except ValueError as e:
+            send(mcp_server.error(None, mcp_server.PARSE_ERROR, f"parse error: {e}"))
+            continue
+        dispatch(raw)
+        workers[:] = [t for t in workers if t.is_alive()]
+    proto.cancel_all()  # EOF: the client has gone, stop waiting for the calls in flight
+    for t in workers:
+        t.join(timeout=10)
+
+
+def run(args) -> int:
+    """`dlnet mcp --stdio`: the protocol on the process's own stdin / stdout."""
+    svc = mcp_tools.Service(
+        args.workspace,
+        sandbox=not args.no_sandbox,
+        max_jobs=args.max_jobs,
+        default_wait=args.wait,
+        max_budget=args.max_budget,
+        allow_fetch=args.allow_fetch,
+    )
+    sys.stdout.flush()
+    out = os.fdopen(os.dup(1), "w", encoding="utf-8", newline="\n")
+    inp = os.fdopen(os.dup(0), "r", encoding="utf-8", newline=None)
+    os.dup2(2, 1)  # whatever else writes to stdout goes to the log
+    devnull = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(devnull, 0)
+    os.close(devnull)
+    sys.stdout = sys.stderr
+    print(f"[mcp] stdio server ready, workspace: {svc.ws.root}", file=sys.stderr)
+    try:
+        serve(mcp_server.Protocol(svc), inp, out)
+    except KeyboardInterrupt:  # pragma: no cover - a terminal user pressing Ctrl-C
+        pass
+    finally:
+        svc.close()
+    return 0

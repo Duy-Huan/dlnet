@@ -1,10 +1,10 @@
 """The protocol layer of the DLNet MCP server: JSON-RPC messages of MCP -> tool calls.
 
-The server itself is `dlnet serve` (dlnet/mcp_http.py, Streamable HTTP); the tools are in
+The servers are `dlnet serve` (dlnet/mcp_http.py, Streamable HTTP) and `dlnet mcp --stdio`
+(dlnet/mcp_stdio.py, one JSON-RPC message per line on stdin / stdout); the tools are in
 dlnet/mcp_tools.py. An AI client such as Claude Code, Codex CLI or Google Antigravity connects to
 it to profile data, write and check architectures, run `design`, train, predict and read the
-results. Optional; nothing else in DLNet depends on it. (The stdio server of DLNet <= 1.4 was
-removed in 1.5: one server, reachable from the same machine or over the network.)
+results. Optional; nothing else in DLNet depends on it.
 
 Written from the MCP specification without the MCP SDK, to avoid a dependency. Two eras of the
 protocol are served side by side ("dual-era", specification 2026-07-28, basic/versioning):
@@ -95,6 +95,13 @@ class Protocol:
         with self.lock:
             ev = self.cancelled.get((scope, request_id))
         if ev is not None:
+            ev.set()
+
+    def cancel_all(self) -> None:
+        """Cancel every call in flight (the stdio client closed its pipe)."""
+        with self.lock:
+            events = list(self.cancelled.values())
+        for ev in events:
             ev.set()
 
     def handle(self, msg, notify=None, scope=None) -> dict | None:

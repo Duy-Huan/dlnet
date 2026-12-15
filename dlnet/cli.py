@@ -863,6 +863,9 @@ def build_parser() -> argparse.ArgumentParser:
     from . import mcp_http
 
     mcp_http.add_parser(sub)
+    from . import mcp_cli
+
+    mcp_cli.add_parser(sub)
     from . import colab_cli, env_cli, sweep_cli, trials_cli
 
     trials_cli.add_parser(sub)
@@ -972,7 +975,11 @@ def main(argv=None) -> int:
         return run_script(args.script, args.script_args)
     if args.cmd == "ui":
         return ui_server.run(args)
-    if args.cmd in ("serve", "mcp"):
+    if args.cmd == "mcp":
+        from . import mcp_cli
+
+        return mcp_cli.run(args)
+    if args.cmd == "serve":
         from . import mcp_http
 
         return mcp_http.run(args)
