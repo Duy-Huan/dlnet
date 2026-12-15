@@ -56,7 +56,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import jsonsafe, mcp_server, mcp_tools, service
+from . import cli_util, jsonsafe, mcp_server, mcp_tools, service
 from .service import ServiceError
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1", "[::1]")
@@ -608,7 +608,8 @@ class Handler(BaseHTTPRequestHandler):
             if ws.write_protected(full) or full == ws.root or not rel or rel.endswith("/"):
                 raise ServiceError(
                     "upload to data/<name> (or another file path of the workspace; jobs/, runs/, "
-                    "trials/ and sweeps/ are written by the service only)"
+                    "trials/ and sweeps/ are written by the service only)",
+                    error_id="E-PATH-REFUSED",
                 )
             n = int(self.headers.get("Content-Length", "-1"))
         except (ServiceError, ValueError) as e:
@@ -729,14 +730,16 @@ def add_parser(sub):
     return add_options(p)
 
 
-def add_options(p, workspace_default="dlnet-workspace"):
+def add_options(p, workspace_default=None):
     """The options of the server, shared by `dlnet serve` and `dlnet mcp`."""
     p.add_argument(
         "--host", default="127.0.0.1", help="address to listen on (default: this machine only)"
     )
     p.add_argument("--port", type=int, default=8765)
     p.add_argument(
-        "--workspace", default=workspace_default, help="folder for data/, runs/ and jobs/"
+        "--workspace",
+        default=workspace_default,
+        help="folder for data/, runs/ and jobs/ (default: $DLNET_WORKSPACE, else ./dlnet-workspace)",
     )
     p.add_argument(
         "--token", help="bearer token the clients must send (or DLNET_TOKEN, or --token-file)"
@@ -804,7 +807,8 @@ def run(args) -> int:
     print(f"[serve] connect, e.g.: claude mcp add --transport http dlnet {svc.base_url}/mcp"
           + (' --header "Authorization: Bearer $DLNET_TOKEN"' if token else ""), file=sys.stderr)  # fmt: skip
     try:
-        httpd.serve_forever()
+        with cli_util.sigterm_as_interrupt():
+            httpd.serve_forever()
     except KeyboardInterrupt:
         print("[serve] stopping", file=sys.stderr)
     finally:

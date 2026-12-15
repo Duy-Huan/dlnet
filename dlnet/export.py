@@ -6,6 +6,7 @@ import shutil
 from pathlib import Path
 
 from . import jsonsafe, manifest, standalone
+from .cli_util import EXIT_FAIL, CliError
 
 HERE = Path(__file__).parent
 
@@ -227,9 +228,10 @@ def check_out_dir(out) -> bool:
     files = [p for p in out.iterdir() if p.name != CACHE_NAME] if out.exists() else []
     own = (out / "leaderboard.json").exists() or (out / PARTIAL_NAME).exists()
     if files and not own and any(p.name != TMP_NAME for p in files):
-        raise SystemExit(
+        raise CliError(
             f"--out {out} is not empty and does not look like a DLNet output; "
-            "pick an empty or new directory (nothing was deleted)"
+            "pick an empty or new directory (nothing was deleted)",
+            error_id="E-OUT-NOT-EMPTY",
         )
     return bool(files)
 
@@ -402,6 +404,20 @@ def _write_package(out, i, r, plugin, data, seed, epochs_recipe) -> dict:
 
 def export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe=100, extras=None,
            test_optimistic=False):  # fmt: skip
+    """Write the packages and the leaderboard. A disk that cannot take them (full, read-only, over
+    quota) ends in one line and no temp folder; the previous output is untouched (BUG-007)."""
+    try:
+        return _export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe,
+                       extras, test_optimistic)  # fmt: skip
+    except OSError as e:
+        shutil.rmtree(Path(out_dir) / TMP_NAME, ignore_errors=True)
+        raise CliError(
+            f"cannot write {out_dir}: {e.strerror or e}", EXIT_FAIL, error_id="E-DISK-WRITE"
+        ) from e
+
+
+def _export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe, extras,
+            test_optimistic):  # fmt: skip
     final = Path(out_dir)
     out = _prepare_tmp_dir(final)
     task = data["task"]

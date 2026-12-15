@@ -6,6 +6,8 @@ import json
 import re
 from pathlib import Path
 
+from ..cli_util import CliError
+
 MERGES = (
     "concat",
     "add",
@@ -59,15 +61,27 @@ def load(path) -> dict:
     path = Path(path)
     text = path.read_text(encoding="utf-8")
     if path.suffix == ".json":
-        card = json.loads(text)
+        try:
+            card = json.loads(text)
+        except json.JSONDecodeError as e:
+            raise CardError(
+                f"{path}: not valid JSON (line {e.lineno}, column {e.colno}): {e.msg}"
+            ) from e
     else:
         try:
             import yaml
         except ImportError:
-            raise SystemExit(
-                "paper cards in YAML need PyYAML: pip install pyyaml (or write the card as .json)"
+            raise CliError(
+                "paper cards in YAML need PyYAML: pip install pyyaml (or write the card as .json)",
+                error_id="E-PAPER-NEEDS-YAML",
             ) from None
-        card = yaml.safe_load(text)
+        try:
+            card = yaml.safe_load(text)
+        except yaml.YAMLError as e:
+            mark = getattr(e, "problem_mark", None)
+            where = f"line {mark.line + 1}, column {mark.column + 1}" if mark else "unknown line"
+            problem = getattr(e, "problem", None) or "invalid YAML"
+            raise CardError(f"{path}: not valid YAML ({where}): {problem}") from e
     if not isinstance(card, dict):
         raise CardError(f"{path}: a card is a mapping with the keys {sorted(TOP)}")
     card["_path"] = str(path)

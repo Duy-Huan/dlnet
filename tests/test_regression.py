@@ -2353,3 +2353,335 @@ def test_a_clean_split_has_no_duplicate_warning_and_the_warning_is_not_repeated(
     }
     leakage.check(few)
     assert not few.get("warnings")  # one natural repeat in 101 rows is below 1 %: silent
+
+
+def test_near_duplicates_and_overlapping_windows_across_the_split_are_reported():
+    """Copies with float noise, and sliding windows of one recording split at random, leak like
+    exact duplicates but exact matching cannot see them (dlnet/leakage.py)."""
+    from dlnet import leakage
+
+    rng = np.random.default_rng(0)
+    base = rng.normal(size=(60, 5))
+    noisy = base + rng.normal(scale=1e-5, size=base.shape)  # equal after rounding to 3 decimals
+    near = {"Xtr": base.copy(), "Xva": noisy[:30], "Xte": rng.normal(size=(30, 5))}
+    assert leakage.duplicate_overlap(near) == (0, 60)  # exact matching sees nothing
+    leakage.check(near)
+    assert any("near-duplicates" in w for w in near["warnings"])
+
+    sig = rng.normal(size=400)  # one recording, windows of 32 samples every 8 samples
+    win = np.stack([sig[i : i + 32] for i in range(0, 368, 8)])[:, None, :]  # (N, 1, T)
+    order = rng.permutation(len(win))
+    cut = int(0.6 * len(win))
+    lapped = {"Xtr": win[order[:cut]], "Xva": win[order[cut:]], "Xte": win[order[cut:]][:0]}
+    shared, total = leakage.window_overlap(lapped)
+    assert total == len(order) - cut and shared > 0
+    leakage.check(lapped)
+    assert any("overlapping windows" in w for w in lapped["warnings"])
+
+    apart = {"Xtr": win[:20], "Xva": win[30:], "Xte": win[:0]}  # whole stretches kept apart (gap)
+    assert leakage.window_overlap(apart)[0] == 0
+    flat = {"Xtr": np.zeros((5, 1, 32)), "Xva": np.zeros((5, 1, 32)), "Xte": np.zeros((5, 1, 32))}
+    assert leakage.window_overlap(flat)[0] == 0  # silence is not a shared window
+    assert (
+        leakage.window_overlap(
+            {"Xtr": np.ones((4, 3)), "Xva": np.ones((2, 3)), "Xte": np.ones((2, 3))}
+        )[0]
+        == 0
+    )
+    assert leakage.window_overlap({}) == (0, 0)
+
+
+# ================================================== QA matrix 2.5.0: BUG-003 .. BUG-012
+def _tab_csv(path, rows=80, extra=None):
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(rows, 3))
+    lines = ["a,b,c,y"] + [f"{x[0]},{x[1]},{x[2]},{int(x[0] + x[1] > 0)}" for x in X]
+    path.write_text("\n".join(lines + (extra or [])) + "\n")
+    return path
+
+
+def test_bug_003_children_do_not_inherit_the_bundle_library_path(monkeypatch):
+    """A frozen bundle sets LD_LIBRARY_PATH for itself; chromium, git or an agent CLI started by DLNet
+    then loaded the bundle's old libstdc++ and failed to start."""
+    import sys
+
+    from dlnet import cli_util
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/opt/dlnet/_internal")
+    monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", "/usr/local/lib")
+    assert cli_util.child_env()["LD_LIBRARY_PATH"] == "/usr/local/lib"
+    monkeypatch.delenv("LD_LIBRARY_PATH_ORIG")
+    assert "LD_LIBRARY_PATH" not in cli_util.child_env()  # the user had none
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/usr/lib/x")
+    assert cli_util.child_env()["LD_LIBRARY_PATH"] == "/usr/lib/x"  # not a bundle: untouched
+
+
+def test_bug_003_programs_dlnet_starts_use_the_clean_environment(monkeypatch, tmp_path):
+    import subprocess
+    import sys
+
+    from dlnet import advisor, selfmanage
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/opt/dlnet/_internal")
+    monkeypatch.delenv("LD_LIBRARY_PATH_ORIG", raising=False)
+    seen = []
+
+    class Done:
+        returncode, stdout, stderr = 0, "", ""
+
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: seen.append(k.get("env")) or Done())
+    selfmanage.run_cmd(["true"])
+    selfmanage.run_visible(["true"])
+    advisor.run("true", "prompt", 5)
+    assert len(seen) == 3
+    assert all(e is not None and "LD_LIBRARY_PATH" not in e for e in seen), seen
+
+
+def test_bug_004_serve_uses_dlnet_workspace_like_the_other_commands(tmp_path, monkeypatch):
+    from dlnet import mcp_tools
+
+    monkeypatch.setenv("DLNET_WORKSPACE", str(tmp_path / "w"))
+    args = cli.build_parser().parse_args(["serve"])
+    assert args.workspace is None  # the default is resolved by the service, from the environment
+    svc = mcp_tools.Service(args.workspace)
+    try:
+        assert svc.ws.root == (tmp_path / "w").resolve()
+    finally:
+        svc.close()
+    monkeypatch.delenv("DLNET_WORKSPACE")
+    assert mcp_tools.Service(None)._root == "dlnet-workspace"  # the documented default
+
+
+def test_bug_005_ctrl_c_is_one_line_and_exit_130(monkeypatch, capsys):
+    def interrupted(argv=None):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "_main", interrupted)
+    assert cli.main(["design", "-d", "x.csv"]) == 130
+    err = capsys.readouterr().err
+    assert "interrupted" in err and "Traceback" not in err and err.count("\n") == 1
+
+
+def test_bug_006_an_infinite_cell_is_a_missing_value_not_a_crash(tmp_path):
+    csv = _tab_csv(tmp_path / "i.csv", extra=["inf,1,1,0", "1,-inf,1,1"])
+    warns: list = []
+    X, _y, _cols = core.load_csv(str(csv), "y", warns)
+    assert not np.isinf(X).any() and np.isnan(X).sum() == 2
+    assert any("infinite" in w for w in warns)
+
+
+def test_bug_006_design_on_a_csv_with_inf_finishes(tmp_path, capsys):
+    csv = _tab_csv(tmp_path / "i.csv", extra=["inf,1,1,0"])
+    rc = cli.main(["design", "-d", str(csv), "-t", "y", "--budget", "30ep", "--topk", "1", "--per-family", "1",
+                   "--zoo", "1", "--evolve", "0", "-o", str(tmp_path / "o")])  # fmt: skip
+    assert rc == 0 and (tmp_path / "o" / "leaderboard.json").exists()
+
+
+def test_bug_007_a_full_disk_is_one_line_and_leaves_no_temp_folder(tmp_path, monkeypatch):
+    import errno
+
+    from dlnet.cli_util import CliError
+
+    csv = _tab_csv(tmp_path / "d.csv")
+
+    def full(*a, **k):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(export, "_write_model_files", full)
+    with pytest.raises(CliError) as e:
+        cli.main(["design", "-d", str(csv), "-t", "y", "--budget", "30ep", "--topk", "1", "--per-family", "1",
+                  "--zoo", "1", "--evolve", "0", "-o", str(tmp_path / "o")])  # fmt: skip
+    assert e.value.code == 1 and "cannot write" in e.value.message and "No space" in e.value.message
+    assert not (tmp_path / "o" / export.TMP_NAME).exists()
+
+
+@pytest.mark.parametrize("cmd", [["gan"], ["unfold"], ["paper", "check"]])
+def test_bug_008_a_missing_file_is_one_line_for_every_command(cmd, tmp_path, capsys):
+    from dlnet.cli_util import CliError
+
+    argv = (
+        [*cmd, "--data", str(tmp_path / "none.npz")]
+        if cmd[0] != "paper"
+        else [*cmd, str(tmp_path / "none.yaml")]
+    )
+    with pytest.raises(CliError) as e:
+        cli.main(argv)
+    assert e.value.code == 2 and "none." in e.value.message and e.value.error_id == "E-FILE-MISSING"
+    assert "Traceback" not in capsys.readouterr().err
+
+
+def test_bug_009_a_broken_card_is_one_line_with_the_file_and_the_line(tmp_path, capsys):
+    bad = tmp_path / "b.yaml"
+    bad.write_text("paper: [unclosed\n  - {")
+    assert cli.main(["paper", "check", str(bad)]) == 1
+    out = capsys.readouterr()
+    assert (
+        "b.yaml" in out.out + out.err and "line" in out.out + out.err and "Traceback" not in out.err
+    )
+    js = tmp_path / "b.json"
+    js.write_text("{not json")
+    assert cli.main(["paper", "check", str(js)]) == 1
+    assert "b.json" in capsys.readouterr().out
+
+
+def test_bug_010_package_commands_run_without_sudo_for_root_or_a_machine_without_it(
+    monkeypatch, capsys
+):
+    import shutil
+    import subprocess
+
+    from dlnet import selfmanage
+
+    ran = []
+    monkeypatch.setattr(selfmanage, "run_visible", lambda c: ran.append(c) or 0)
+    monkeypatch.setattr(os, "geteuid", lambda: 0, raising=False)
+    assert selfmanage._run_all([["sudo", "apt", "remove", "dlnet"]])
+    assert ran == [["apt", "remove", "-y", "dlnet"]]  # root: no sudo
+    ran.clear()
+    monkeypatch.setattr(os, "geteuid", lambda: 1000, raising=False)
+    selfmanage._run_all([["sudo", "dnf", "remove", "dlnet"]])
+    assert ran == [["sudo", "dnf", "remove", "-y", "dlnet"]]  # a normal user keeps sudo
+
+    monkeypatch.undo()
+    monkeypatch.setattr(os, "geteuid", lambda: 1000, raising=False)
+    monkeypatch.setattr(shutil, "which", lambda n: None)
+
+    def no_sudo(cmd, **k):
+        raise FileNotFoundError(2, "No such file", "sudo")
+
+    monkeypatch.setattr(subprocess, "run", no_sudo)
+    assert selfmanage.run_visible(["sudo", "apt", "remove", "dlnet"]) == 127
+    err = capsys.readouterr().err
+    assert "sudo is not installed" in err and "apt remove dlnet" in err and "Errno" not in err
+
+
+def test_bug_011a_an_empty_csv_is_refused_before_a_trial_starts(tmp_path):
+    from dlnet import service, trials
+
+    root = tmp_path / "w"
+    pkg = root / "runs" / "r" / "top1_x"
+    pkg.mkdir(parents=True)
+    (pkg / "config.yaml").write_text("{}")
+    (pkg / "train.py").write_text("print(1)")
+    (root / "data").mkdir()
+    (root / "data" / "e.csv").write_text("a,b,y\n")
+    wsp = service.Workspace(root)
+    jobs = service.Jobs(wsp, 1)
+    try:
+        with pytest.raises(service.ServiceError, match="no rows") as e:
+            trials.Trials(wsp, jobs).start("runs/r/top1_x", "data/e.csv", {"target": "y"})
+        assert e.value.error_id == "E-DATA-EMPTY"
+    finally:
+        jobs.shutdown()
+
+
+def test_bug_011b_serve_and_ui_turn_sigterm_into_a_clean_stop(monkeypatch):
+    """SIGTERM used to kill the server without running its cleanup: a design job it had started kept
+    running. The handler makes it the same path as Ctrl-C (svc.close() stops the jobs)."""
+    import signal
+
+    from dlnet import cli_util
+
+    before = signal.getsignal(signal.SIGTERM)
+    with cli_util.sigterm_as_interrupt():
+        handler = signal.getsignal(signal.SIGTERM)
+        assert callable(handler) and handler is not before
+        with pytest.raises(KeyboardInterrupt):
+            handler(signal.SIGTERM, None)
+    assert signal.getsignal(signal.SIGTERM) is before  # restored
+
+
+def test_bug_011b_the_serve_loop_runs_under_that_handler(monkeypatch, tmp_path):
+    import argparse
+    import signal
+
+    from dlnet import mcp_http, mcp_tools
+
+    seen = {}
+
+    class Httpd:
+        url = "http://x"
+
+        def serve_forever(self):
+            seen["handler"] = signal.getsignal(signal.SIGTERM)
+
+        def server_close(self):
+            pass
+
+    monkeypatch.setattr(mcp_http, "make_server", lambda svc, cfg, c=None, k=None: Httpd())
+    args = cli.build_parser().parse_args(["serve", "--workspace", str(tmp_path / "w")])
+    assert mcp_http.run(args) == 0
+    assert callable(seen["handler"]) and seen["handler"] not in (signal.SIG_DFL, signal.SIG_IGN)
+    assert isinstance(args, argparse.Namespace) and mcp_tools
+
+
+def test_bug_012_registering_the_same_entry_again_does_not_rewrite_the_config(
+    tmp_path, monkeypatch
+):
+    from dlnet import mcp_clients
+
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    mcp_clients.connect_stdio("codex", "dlnet", ["mcp", "--stdio"])
+    cfg = tmp_path / "config.toml"
+    for b in tmp_path.glob("*.dlnet-backup"):
+        b.unlink()
+    before = cfg.stat().st_mtime_ns
+    mcp_clients.connect_stdio("codex", "dlnet", ["mcp", "--stdio"])  # identical
+    assert cfg.stat().st_mtime_ns == before and not list(tmp_path.glob("*.dlnet-backup"))
+
+
+def test_bug_012_a_rewrite_keeps_the_owner_of_the_file(tmp_path, monkeypatch):
+    from dlnet import mcp_clients
+
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    cfg = tmp_path / "config.toml"
+    cfg.write_text("[tui]\n")
+    st = cfg.stat()
+    owners = []
+    monkeypatch.setattr(os, "chown", lambda p, uid, gid: owners.append((uid, gid)), raising=False)
+    mcp_clients.connect_stdio("codex", "dlnet", ["mcp", "--stdio"])
+    assert owners == [(st.st_uid, st.st_gid)]
+
+
+def test_bug_012_unregistering_an_entry_that_was_never_added_touches_nothing(tmp_path, monkeypatch):
+    from dlnet import mcp_clients
+
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    cfg = tmp_path / "config.toml"
+    cfg.write_text("[tui]\n")
+    before = cfg.stat().st_mtime_ns
+    mcp_clients.disconnect("codex")
+    assert cfg.read_text() == "[tui]\n" and cfg.stat().st_mtime_ns == before
+    assert not list(tmp_path.glob("*.dlnet-backup"))
+
+
+# ------------------------------------------------------------------ QA browser tier: BUG-013, BUG-014
+
+
+def _new_js() -> str:
+    from pathlib import Path
+
+    return (Path(cli.__file__).parent / "ui" / "js" / "pages" / "new.js").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_bug_013_the_custom_budget_input_is_never_re_parented_while_typing():
+    """`put(budgets, ..., custom)` replaced the children on every keystroke: the input node was
+    detached and re-attached, so the browser dropped its focus after each character (no JS runtime
+    in the test image, so the source is pinned: the redraw may only touch the preset buttons)."""
+    import re
+
+    src = _new_js()
+    assert not re.search(r"put\(\s*budgets\b[^;]*\bcustom\b", src, flags=re.DOTALL)
+    assert "budgets.append(custom)" in src or "budgets.appendChild(custom)" in src  # attached once
+
+
+def test_bug_014_run_lands_on_the_job_not_on_a_run_page_that_does_not_exist_yet():
+    src = _new_js()
+    start = src[src.index("async function start()") :]
+    assert "#/designs/run/" not in start.split("catch (e)")[0]
+    assert start.count("#/lab/jobs?id=") >= 2  # the CLI path and the tool path

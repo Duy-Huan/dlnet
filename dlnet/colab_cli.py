@@ -84,14 +84,16 @@ def run(args) -> int:
     try:
         if act == "run-trial":
             if len(args.ids) != 1:
-                raise ServiceError("run-trial needs the trial folder")
+                raise ServiceError("run-trial needs the trial folder", error_id="E-ARGS-INVALID")
             from . import colab_runner
 
             return colab_runner.main(args.ids[0])
         if act == "login":
             exe = colab.binary()
             if exe is None:
-                raise ServiceError("colab is not installed: pip install google-colab-cli")
+                raise ServiceError(
+                    "colab is not installed: pip install google-colab-cli", error_id="E-COLAB"
+                )
             return subprocess.call([exe, "sessions"], env=colab.child_env())
         if act == "logout":
             r = svc.logout()
@@ -99,7 +101,7 @@ def run(args) -> int:
             return 0 if r["ok"] else 1
         if act == "stop":
             if not args.session:
-                raise ServiceError("stop needs --session NAME")
+                raise ServiceError("stop needs --session NAME", error_id="E-ARGS-INVALID")
             r = svc.stop_session(args.session)
             print(r["output"] or ("stopped" if r["stopped"] else "could not stop"))
             return 0 if r["stopped"] else 1

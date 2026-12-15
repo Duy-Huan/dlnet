@@ -56,7 +56,10 @@ def prepare_input(meta, cfg, path):
         return torch.from_numpy(((X - mu) / sd).astype(np.float32))
     if t == "channels":
         X = _npz(path, keys.get("x_key") or "X").astype(np.float32)
-        if pre["layout"] == "image":
+        if pre["layout"] == "volume":
+            X = X[..., None] if X.ndim == 4 else X
+            X = X.transpose(0, 4, 1, 2, 3)
+        elif pre["layout"] == "image":
             X = X[..., None] if X.ndim == 3 else X
             X = X.transpose(0, 3, 1, 2)
         else:  # series (N, T[, C]) -> (N, C, T)

@@ -388,6 +388,15 @@
   "positional": false,
   "what": "option --goal of `dlnet design`"
  },
+ "cli:design:--group-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --group-key of `dlnet design`"
+ },
  "cli:design:--gt": {
   "choices": null,
   "flag": false,
@@ -1751,6 +1760,15 @@
   "positional": false,
   "what": "option --goal of `dlnet plan`"
  },
+ "cli:plan:--group-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --group-key of `dlnet plan`"
+ },
  "cli:plan:--gt": {
   "choices": null,
   "flag": false,
@@ -2468,6 +2486,7 @@
  },
  "cli:start:--sample": {
   "choices": [
+   "audio",
    "graph",
    "hsi",
    "hsi_sr",
@@ -2476,7 +2495,8 @@
    "image_segmentation",
    "recsys",
    "tabular",
-   "timeseries"
+   "timeseries",
+   "volume"
   ],
   "flag": false,
   "group": "cli",
@@ -3871,6 +3891,10 @@
   "group": "data",
   "what": "domain plugin arrays"
  },
+ "plugin:audio": {
+  "group": "data",
+  "what": "domain plugin audio"
+ },
  "plugin:gan": {
   "group": "data",
   "what": "data of `dlnet gan`"
@@ -3878,6 +3902,10 @@
  "plugin:graph": {
   "group": "data",
   "what": "domain plugin graph"
+ },
+ "plugin:grouped": {
+  "group": "data",
+  "what": "domain plugin grouped"
  },
  "plugin:hsi": {
   "group": "data",
@@ -3914,6 +3942,10 @@
  "plugin:unfold": {
   "group": "data",
   "what": "data of `dlnet unfold`"
+ },
+ "plugin:volume": {
+  "group": "data",
+  "what": "domain plugin volume"
  },
  "ui:api:/api/browse": {
   "group": "ui",

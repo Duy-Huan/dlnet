@@ -97,6 +97,36 @@ def _timeseries(tmp, leak):
     return tmp / "ts.npz", []
 
 
+def _audio(tmp, leak):
+    """Windows of 6 recordings (two tones); the planted leak is a copy of every recording under a
+    new recording id, which no split by recording can keep apart."""
+    rng = np.random.default_rng(0)
+    rec = np.repeat(np.arange(12), 8)
+    y = (rec % 2).astype(int)
+    t = np.arange(64)[None, :]
+    wave = np.sin(np.where(y, 0.9, 0.3)[:, None] * t + rng.uniform(0, 6.28, (96, 1)))
+    wave = (wave + rng.normal(scale=0.3, size=wave.shape)).astype(np.float32)
+    if leak:
+        wave, y, rec = _duplicate(wave), _duplicate(y), np.concatenate([rec, rec + 100])
+    np.savez(tmp / "a.npz", wave=wave, y=y, recording=rec, sr=np.array(8000))
+    return tmp / "a.npz", []
+
+
+def _volume(tmp, leak):
+    """Small 3D volumes of 12 subjects (two per class pattern); the planted leak is a copy of every
+    subject under a new subject id."""
+    rng = np.random.default_rng(0)
+    subject = np.repeat(np.arange(12), 6)
+    y = (subject % 2).astype(int)
+    vol = rng.normal(scale=0.5, size=(72, 8, 8, 8)).astype(np.float32)
+    for i in np.flatnonzero(y):
+        vol[i, 2:6, 2:6, 2:6] += 2.0
+    if leak:
+        vol, y, subject = _duplicate(vol), _duplicate(y), np.concatenate([subject, subject + 100])
+    np.savez(tmp / "v.npz", vol=vol, y=y, subject=subject)
+    return tmp / "v.npz", []
+
+
 def _graph(tmp, leak):
     rng = np.random.default_rng(0)
     g, n = 60, 10
@@ -160,6 +190,8 @@ DATASETS = {
     "image_segmentation": _image_segmentation,
     "image_reconstruction": _image_reconstruction,
     "timeseries": _timeseries,
+    "audio": _audio,
+    "volume": _volume,
     "graph": _graph,
     "recsys": _recsys,
     "hsi": _hsi,

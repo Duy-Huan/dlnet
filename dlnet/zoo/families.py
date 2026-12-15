@@ -33,6 +33,7 @@ from .families_common import (  # noqa: F401  (re-exported: the old import path 
     TABULAR,
     TB,
     TIMESERIES,
+    VOLUME,
     cba,
     rep,
 )
@@ -53,6 +54,7 @@ from .families_vision import (  # noqa: F401  (re-exported: the old import path 
     n_levels,
     segmentation,
     timeseries,
+    volume,
 )
 from .presets import N, R, S
 
@@ -154,7 +156,7 @@ def reconstruction(cfg, dims):
 
 # ------------------------------------------------------------ super-resolution
 
-HSI_SR = ("srcnn", "vdsr", "edsr", "rcan", "sspsr", "fcnn3d")
+HSI_SR = ("srcnn", "vdsr", "edsr", "rcan", "sspsr", "fcnn3d", "swinir", "mst")
 
 
 def hsi_sr(cfg, dims):
@@ -171,6 +173,10 @@ def hsi_sr(cfg, dims):
         "edsr": lambda: N("edsr_block", res_scale=0.1),  # EDSR (Lim et al. 2017)
         "rcan": lambda: N("rcab", reduction=8),  # RCAN (Zhang et al. 2018), one residual group
         "sspsr": lambda: N("ssb", res_scale=0.1, reduction=8),  # SSPSR (Jiang et al. 2020)
+        "swinir": lambda: N(
+            "swinir_rstb", depth=2, heads=2, window=4, mlp_ratio=2.0, resi_connection="1conv"
+        ),
+        "mst": lambda: N("spectral_msab", heads=1, blocks=1),  # MST++ (Cai et al. 2022)
     }
     if f not in block:
         raise ValueError(f"unknown super-resolution family {f!r}")
@@ -281,6 +287,7 @@ DOMAINS = {
     "image": (IMAGE, image, "map", "cls"),
     "segmentation": (SEGMENTATION, segmentation, "map", "dense"),
     "timeseries": (TIMESERIES, timeseries, "ser", "cls"),
+    "volume": (VOLUME, volume, "vol", "cls"),
     "hsi": (HSI, hsi, "map", "cls"),
     "graph": (GRAPH, graph, "graph", "cls"),
     "recsys": (RECSYS, recsys, "ids", "cls"),

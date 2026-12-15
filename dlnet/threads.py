@@ -18,6 +18,8 @@ import contextlib
 import math
 import os
 
+from .cli_util import CliError
+
 _current = 0  # 0 = not limited by DLNet
 
 
@@ -42,7 +44,9 @@ def busy_cpus() -> int:
 def resolve(n: int) -> int:
     """`--threads` value -> thread count (0 = auto)."""
     if n < 0:
-        raise SystemExit(f"bad --threads {n} (use 0 for auto or a positive number)")
+        raise CliError(
+            f"bad --threads {n} (use 0 for auto or a positive number)", error_id="E-OPTION-VALUE"
+        )
     return n if n > 0 else max(1, available_cpus() - busy_cpus())
 
 
