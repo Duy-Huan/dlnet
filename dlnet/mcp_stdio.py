@@ -32,54 +32,72 @@ EOF_GRACE = (
 )
 
 
-def serve(proto: mcp_server.Protocol, inp, out) -> None:
-    """Serve the protocol on text streams until `inp` reaches EOF. `out` is the protocol stream."""
-    lock, workers = threading.Lock(), []
+class _Session:
+    """One stdio conversation: replies are serialized on `out`, `tools/call` runs on its own thread."""
 
-    def send(msg) -> None:
+    def __init__(self, proto: mcp_server.Protocol, out):
+        self.proto, self.out = proto, out
+        self.lock = threading.Lock()
+        self.workers: list[threading.Thread] = []
+
+    def send(self, msg) -> None:
         line = jsonsafe.dumps(msg, default=str, ensure_ascii=False)
-        with lock:
+        with self.lock:
             try:
-                out.write(line + "\n")
-                out.flush()
+                self.out.write(line + "\n")
+                self.out.flush()
             except (OSError, ValueError):  # the client is gone: the read loop sees the EOF next
                 pass
 
-    def answer(msg) -> None:
+    def answer(self, msg) -> None:
         try:
-            resp = proto.handle(msg, send)
+            resp = self.proto.handle(msg, self.send)
             if resp is not None:
-                send(resp)
+                self.send(resp)
         except Exception as e:  # noqa: BLE001 - always reply
             mid = msg.get("id") if isinstance(msg, dict) else None
             if mid is not None:
-                send(
+                self.send(
                     mcp_server.error(
                         mid, mcp_server.INTERNAL_ERROR, f"internal error ({type(e).__name__}: {e})"
                     )
                 )
 
-    def dispatch(raw) -> None:
+    def dispatch(self, raw) -> None:
         if isinstance(raw, list):  # a batch (specification 2025-03-26): answers in one array
             if not raw:
-                send(mcp_server.error(None, mcp_server.INVALID_REQUEST, "empty batch"))
+                self.send(mcp_server.error(None, mcp_server.INVALID_REQUEST, "empty batch"))
                 return
             out_list = [
-                r for r in (proto.handle(m, send) for m in raw) if r is not None
+                r for r in (self.proto.handle(m, self.send) for m in raw) if r is not None
             ]  # never raises
             if out_list:
-                send(out_list)
+                self.send(out_list)
         elif (
             isinstance(raw, dict)
             and raw.get("method") == "tools/call"
             and raw.get("id") is not None
         ):
-            t = threading.Thread(target=answer, args=(raw,), daemon=True)
-            workers.append(t)
+            t = threading.Thread(target=self.answer, args=(raw,), daemon=True)
+            self.workers.append(t)
             t.start()
         else:
-            answer(raw)
+            self.answer(raw)
 
+    def finish(self) -> None:
+        """EOF: a script that pipes its requests ends stdin right after the last one, so calls that
+        finish soon still answer; only the ones that outlast the grace period are cancelled."""
+        deadline = time.monotonic() + EOF_GRACE
+        for t in self.workers:
+            t.join(timeout=max(0.0, deadline - time.monotonic()))
+        self.proto.cancel_all()
+        for t in self.workers:
+            t.join(timeout=10)
+
+
+def serve(proto: mcp_server.Protocol, inp, out) -> None:
+    """Serve the protocol on text streams until `inp` reaches EOF. `out` is the protocol stream."""
+    session = _Session(proto, out)
     for line in inp:
         line = line.strip()
         if not line:
@@ -87,18 +105,11 @@ def serve(proto: mcp_server.Protocol, inp, out) -> None:
         try:
             raw = json.loads(line)
         except ValueError as e:
-            send(mcp_server.error(None, mcp_server.PARSE_ERROR, f"parse error: {e}"))
+            session.send(mcp_server.error(None, mcp_server.PARSE_ERROR, f"parse error: {e}"))
             continue
-        dispatch(raw)
-        workers[:] = [t for t in workers if t.is_alive()]
-    # EOF: a script that pipes its requests ends stdin right after the last one, so calls that
-    # finish soon still answer; only the ones that outlast the grace period are cancelled.
-    deadline = time.monotonic() + EOF_GRACE
-    for t in workers:
-        t.join(timeout=max(0.0, deadline - time.monotonic()))
-    proto.cancel_all()
-    for t in workers:
-        t.join(timeout=10)
+        session.dispatch(raw)
+        session.workers[:] = [t for t in session.workers if t.is_alive()]
+    session.finish()
 
 
 def run(args) -> int:
