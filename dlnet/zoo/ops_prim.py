@@ -25,7 +25,15 @@ import torch.nn.functional as F
 from torch import nn
 
 from .core import KINDS, ND, op
-from .ops_static import STATIC_BINARY, STATIC_UNARY, StaticExpr, static_module  # noqa: F401  (re-exported)
+from .ops_static import (  # noqa: F401  (re-exported: the old import path stays valid)
+    STATIC_BINARY,
+    STATIC_UNARY,
+    StaticExpr,
+    _activation_table,
+    _idx,
+    _tup,
+    static_module,
+)
 
 ANY = KINDS
 P = {"primitive"}
