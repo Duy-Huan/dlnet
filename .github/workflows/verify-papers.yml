@@ -16,6 +16,7 @@ on:
       - dlnet/zoo/ops_paper.py
       - scripts/verify_papers.py
       - .github/workflows/verify-papers.yml
+      - .github/actions/setup-dlnet-cpu/**
 
 permissions:
   contents: read
@@ -26,13 +27,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
       - name: Install DLNet (CPU torch) and what the authors' model files import
-        run: |
-          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          pip install -e . numpy scipy pyyaml pillow beartype "timm==1.0.31" "einops==0.8.1"
+        uses: ./.github/actions/setup-dlnet-cpu
+        with:
+          torchvision: "true"
+          packages: 'scipy pyyaml pillow beartype "timm==1.0.31" "einops==0.8.1"'
       - name: Compare every card with the authors' model
         run: python scripts/verify_papers.py --cards papers --work /tmp/papers
       - uses: actions/upload-artifact@v4

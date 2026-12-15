@@ -1,0 +1,21 @@
+name: Set up DLNet for tests
+description: Python with a pip cache, CPU torch (from TORCH_INDEX of the calling workflow) and DLNet with the dev and design extras.
+
+inputs:
+  python-version:
+    description: Python version to install.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+        cache: pip
+        cache-dependency-path: pyproject.toml
+    - name: Install torch (CPU, so the torch tests really run) and DLNet
+      shell: bash
+      run: |
+        pip install torch --index-url "$TORCH_INDEX"
+        pip install -e ".[dev,design]"
