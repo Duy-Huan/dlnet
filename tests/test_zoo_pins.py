@@ -12,10 +12,10 @@ import pytest
 
 pytest.importorskip("torch")
 
-import torch  # noqa: E402
+import torch
 
-from dlnet import zoo  # noqa: E402
-from dlnet.zoo import presets  # noqa: E402
+from dlnet import zoo
+from dlnet.zoo import presets
 
 GOLDEN = Path(__file__).parent / "data" / "zoo_preset_pins.json"
 INPUTS = [
