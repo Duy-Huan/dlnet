@@ -70,13 +70,18 @@ run DLNet as a remote MCP server (Streamable HTTP) for Claude Code, Codex, Antig
 
 ## `dlnet mcp`
 
-
+MCP server over stdio (`dlnet mcp --stdio`: no port, no token) and registration with AI clients (`dlnet mcp register claude`); without those, the same as `serve`
 
 | Option | Required | Default | Meaning |
 |---|---|---|---|
+| `action` |  |  | register, unregister or list clients (one of: register, unregister, list) |
+| `client` |  |  | the AI client to (un)register (one of: claude, codex, antigravity, cursor, vscode, gemini, claude-desktop) |
+| `--stdio` |  |  | serve MCP over stdin / stdout (one JSON-RPC message per line); logs go to stderr |
+| `--url` |  |  | register: the URL of a running `dlnet serve` (with --token / DLNET_TOKEN) instead of the stdio command |
+| `--json` |  |  | list: machine-readable output |
 | `--host` |  | `127.0.0.1` | address to listen on (default: this machine only) |
 | `--port` |  | `8765` |  |
-| `--workspace` |  | `dlnet-workspace` | folder for data/, runs/ and jobs/ |
+| `--workspace` |  |  | folder for data/, runs/ and jobs/ |
 | `--token` |  |  | bearer token the clients must send (or DLNET_TOKEN, or --token-file) |
 | `--token-file` |  |  | file holding the bearer token |
 | `--generate-token` |  |  | make a random token and print it once |

@@ -645,15 +645,19 @@ def read_token(args) -> str | None:
 def add_parser(sub):
     p = sub.add_parser(
         "serve",
-        aliases=["mcp"],
         help="run DLNet as a remote MCP server (Streamable HTTP) for Claude Code, Codex, Antigravity and other AI clients",
     )
+    return add_options(p)
+
+
+def add_options(p, workspace_default="dlnet-workspace"):
+    """The options of the server, shared by `dlnet serve` and `dlnet mcp`."""
     p.add_argument(
         "--host", default="127.0.0.1", help="address to listen on (default: this machine only)"
     )
     p.add_argument("--port", type=int, default=8765)
     p.add_argument(
-        "--workspace", default="dlnet-workspace", help="folder for data/, runs/ and jobs/"
+        "--workspace", default=workspace_default, help="folder for data/, runs/ and jobs/"
     )
     p.add_argument(
         "--token", help="bearer token the clients must send (or DLNET_TOKEN, or --token-file)"

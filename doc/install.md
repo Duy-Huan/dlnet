@@ -46,7 +46,8 @@ Every command is as in [user-guide.md](user-guide.md), with `dlnet` in place of 
 
 ```bash
 dlnet design --data data.csv --target y --budget 10m --out results
-dlnet serve --workspace ~/dlnet-workspace          # MCP server for Claude / Codex / Antigravity (mcp-server.md)
+dlnet serve --workspace ~/dlnet-workspace          # MCP server over HTTP for Claude / Codex / Antigravity (mcp-server.md)
+dlnet mcp register claude --workspace ~/dlnet-workspace   # or: claude mcp add dlnet -- dlnet mcp --stdio
 ```
 
 The scripts in an output package (`train.py`, `predict.py`) need Python and PyTorch. A machine that only has the installed DLNet (no Python) runs them with the DLNet program itself:
@@ -149,6 +150,16 @@ Then, from inside the data folder, type `dlnet-c design --data data.csv --target
 ```powershell
 function dlnet-c { podman run --rm -v "${PWD}:/workspace" dlnet @args }
 ```
+
+### MCP over stdio from the container
+
+An AI client can start the container itself and talk to it over stdin / stdout, with no port and no token (`-i` keeps stdin open, nothing else may be attached to the terminal):
+
+```bash
+claude mcp add dlnet -- podman run -i --rm -v dlnet-ws:/workspace:Z ghcr.io/duy-huan/dlnet mcp --stdio --workspace /workspace
+```
+
+The workspace is the volume, so datasets and results stay between sessions. See [mcp-server.md](mcp-server.md) §2.
 
 ### 4. Dashboard and MCP server in the container
 

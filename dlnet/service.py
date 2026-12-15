@@ -1,7 +1,7 @@
 """What the DLNet service does behind its MCP tools: a workspace, background jobs, file access.
 
-Used by both transports (`dlnet mcp`: stdio, dlnet/mcp_server.py; `dlnet serve`: HTTP,
-dlnet/mcp_http.py). Nothing here speaks MCP.
+Used by both transports (`dlnet mcp --stdio`: dlnet/mcp_stdio.py; `dlnet serve`: HTTP,
+dlnet/mcp_http.py; both on the protocol of dlnet/mcp_server.py). Nothing here speaks MCP.
 
 Workspace (one folder, `--workspace`):
     data/    datasets and paper cards (uploaded, written by a tool, or copied in by the user)

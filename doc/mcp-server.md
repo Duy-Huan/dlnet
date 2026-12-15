@@ -2,7 +2,7 @@
 
 DLNet can run as an **MCP service over HTTP**: you tell an AI (Claude Code, Codex CLI, Google Antigravity, or any MCP client) to use DLNet to analyze data, generate deep learning networks, train, evaluate, predict and read results. The server runs on the machine that has the data / GPU; the client is on the same machine or another one.
 
-Since v1.5 this is DLNet's only MCP server (the stdio version of earlier releases has been removed). It uses only the Python standard library; no MCP SDK needs to be installed.
+Two transports, one protocol, the same tools, workspace sandbox and background jobs: **stdio** (`dlnet mcp --stdio`: the AI client starts DLNet itself, no port, no token; section 2) and **Streamable HTTP** (`dlnet serve`: one server for many clients, local or remote). It uses only the Python standard library; no MCP SDK needs to be installed.
 
 ## 1. Running the server
 
@@ -15,7 +15,7 @@ export DLNET_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32)
 python -m dlnet serve --host 0.0.0.0 --port 8765 --workspace /data/dlnet-workspace
 ```
 
-The server prints the MCP address (`http://<host>:8765/mcp`) and a sample connect command. `dlnet mcp` is another name for `dlnet serve`.
+The server prints the MCP address (`http://<host>:8765/mcp`) and a sample connect command. `dlnet mcp` without `--stdio` or an action (`register`, `unregister`, `list`) is another name for `dlnet serve`.
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -32,6 +32,38 @@ The server prints the MCP address (`http://<host>:8765/mcp`) and a sample connec
 | `--max-upload-gb` | 8 | limit for a single file upload |
 
 ## 2. Connecting a client
+
+### 2.1 stdio: no port, no token
+
+`dlnet mcp --stdio [--workspace DIR]` serves MCP on stdin / stdout: one JSON-RPC message per line, UTF-8, the client starts the process and closes its stdin to stop it. The workspace is `--workspace`, else the environment variable `DLNET_WORKSPACE`, else `dlnet-workspace` in the working directory. The options of section 1 that make sense without a network (`--max-jobs`, `--max-budget`, `--wait`, `--allow-fetch`, `--no-sandbox`) apply; `--host`, `--port`, `--token` and the TLS options do not. Nothing but protocol messages is written to stdout (a stray print, a library or a training job writes to stderr instead), so the log is on stderr. Progress notifications and cancellation work as over HTTP; a call that outlives the client's pipe is cancelled (a background job it started keeps running and keeps its result in the workspace).
+
+Register it with one command, or by hand:
+
+```bash
+dlnet mcp register claude --workspace ~/dlnet-workspace      # also: codex, antigravity, cursor, vscode, gemini, claude-desktop
+dlnet mcp list                                               # which clients have a DLNet entry
+dlnet mcp unregister claude
+
+claude mcp add dlnet -- dlnet mcp --stdio                    # Claude Code, by hand
+codex mcp add dlnet -- dlnet mcp --stdio                     # Codex CLI, by hand
+podman run -i --rm -v dlnet-ws:/workspace:Z ghcr.io/duy-huan/dlnet mcp --stdio --workspace /workspace   # in the container
+```
+
+`register` writes the user-level file of the client (a copy of the file is kept as `<file>.dlnet-backup`; nothing else in it changes) with the full path of the `dlnet` program (clients often have a short `PATH`) and an absolute workspace (`--workspace`, else `DLNET_WORKSPACE`, else `~/dlnet-workspace`). Add `--url http://host:8765/mcp` (and `--token` / `DLNET_TOKEN`) to register a running `dlnet serve` instead. Restart the client afterwards.
+
+| Client | File | Entry |
+|---|---|---|
+| Claude Code | `~/.claude.json` | `mcpServers.dlnet = {"type": "stdio", "command": ..., "args": [...]}` |
+| Codex CLI | `$CODEX_HOME/config.toml` (`~/.codex`) | `[mcp_servers.dlnet]` `command`, `args` |
+| Google Antigravity | `~/.gemini/config/mcp_config.json` | `mcpServers.dlnet = {"command", "args"}` |
+| Cursor | `~/.cursor/mcp.json` | `mcpServers.dlnet = {"command", "args"}` |
+| VS Code | `<user config>/Code/User/mcp.json` | `servers.dlnet = {"type": "stdio", "command", "args"}` |
+| Gemini CLI | `~/.gemini/settings.json` | `mcpServers.dlnet = {"command", "args"}` (remote: `httpUrl`) |
+| Claude Desktop | `claude_desktop_config.json` | `mcpServers.dlnet = {"command", "args"}` (stdio only) |
+
+JSON files must be plain JSON (VS Code's `mcp.json` may not contain comments when DLNet edits it); a file that does not parse is reported and left alone, and the Codex `config.toml` is read with a TOML parser and only written when the result parses. The dashboard's AI page uses the same code for its Connect buttons (HTTP entries). Level of verification: the file formats follow each client's documentation and are tested against files in a temporary home; none was run with the real client.
+
+### 2.2 Streamable HTTP
 
 The easiest way: open the **AI** page of the dashboard (`dlnet ui`) and click **Connect** on the client's card; DLNet writes the `dlnet` entry into that client's configuration (with a backup) and shows the connection state. To do it by hand, follow the sections below. Antigravity 2.0: `~/.gemini/config/mcp_config.json`, entry `mcpServers.dlnet = {"serverUrl": ..., "headers": {"Authorization": "Bearer ..."}}` (older versions: `~/.gemini/antigravity/mcp_config.json`).
 
