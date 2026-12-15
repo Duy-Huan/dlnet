@@ -110,3 +110,30 @@ Same command (`coverage run --branch -m pytest`, whole suite with e2e, `coverage
 | `dlnet/zoo/presets.py` | 476->478 |
 
 Status: filled in as the tests land (see the commits "tests: branch ..."); `.coverage` data is never committed.
+
+## Final status (rounds 1-14, `tests/test_branches.py`)
+
+82 partial branches outside the zoo were measured; one behavior test per branch
+landed in `tests/test_branches.py` (rounds 1-14), and `seeds.select` was
+restructured (same result) to drop an unreachable loop exit. The last full
+`coverage run --branch` measurement (before rounds 13-14) had about 25 partial
+branches left; rounds 13-14 closed paper card/compare/official and notebook.
+
+Still open (not re-measured after round 14) and why:
+
+| Module | Branches | Why still open |
+|---|---|---|
+| `dlnet/design_run.py` | 105->95, 584->588, 796->804 | needs a full design-pipeline harness with injected stage results |
+| `dlnet/gan_run.py` | 275->253 | loop exit needs a GAN training stub |
+| `dlnet/mcp_http.py` | 572->exit | server-shutdown path, thread timing |
+| `dlnet/paper/compare.py` | 63->71 | needs a card with a specific partial table |
+| `dlnet/paper/package.py` | 215->217 | export of a card without optional section |
+| `dlnet/paper_import/{graph,static,tracing}.py` | 351->353, 498->exit, 112->118 | need synthetic torch.fx graphs |
+| `dlnet/plan.py` | 212->216 | budget corner case |
+| `dlnet/plugins/hsi_sr.py` | 169->168 | likely unreachable on real data |
+| `dlnet/search.py` | 349->346, 639->624 | need a deeper search harness |
+| `dlnet/standalone.py` | 236->233, 239->217, 246->245 | need synthetic zoo modules; probably unreachable on the real zoo |
+| `dlnet/ui_mcp.py` | 113->115, 122->130 | MCP bridge error paths |
+| `dlnet/unfold_run.py` | 117->119 | loop exit |
+
+These are the next candidates; none is hidden with `# pragma: no cover`.
