@@ -87,6 +87,10 @@ CATALOG: dict[str, Entry] = {
         "A file or folder named on the command line (a dataset, a card, a config) does not exist.",
         "Check the path (relative to the current folder) and the spelling.",
     ),
+    "E-DISK-WRITE": Entry(
+        "DLNet could not write its output (the disk is full, the folder is read-only or not yours).",
+        "Free space or choose another --out folder; nothing half-written is left behind.",
+    ),
     "E-TARGET-REQUIRED": Entry(
         "Tabular data needs a target column and none was given.",
         "Add --target <column>; for .npz arrays leave --plugin auto.",

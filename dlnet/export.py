@@ -6,6 +6,7 @@ import shutil
 from pathlib import Path
 
 from . import jsonsafe, manifest, standalone
+from .cli_util import EXIT_FAIL, CliError
 
 HERE = Path(__file__).parent
 
@@ -402,6 +403,20 @@ def _write_package(out, i, r, plugin, data, seed, epochs_recipe) -> dict:
 
 def export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe=100, extras=None,
            test_optimistic=False):  # fmt: skip
+    """Write the packages and the leaderboard. A disk that cannot take them (full, read-only, over
+    quota) ends in one line and no temp folder; the previous output is untouched (BUG-007)."""
+    try:
+        return _export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe,
+                       extras, test_optimistic)  # fmt: skip
+    except OSError as e:
+        shutil.rmtree(Path(out_dir) / TMP_NAME, ignore_errors=True)
+        raise CliError(
+            f"cannot write {out_dir}: {e.strerror or e}", EXIT_FAIL, error_id="E-DISK-WRITE"
+        ) from e
+
+
+def _export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe, extras,
+            test_optimistic):  # fmt: skip
     final = Path(out_dir)
     out = _prepare_tmp_dir(final)
     task = data["task"]
