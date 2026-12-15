@@ -59,8 +59,19 @@ def test_pick_device_and_amp_policy(monkeypatch):
 def test_cli_refuses_a_missing_gpu_before_spending_the_budget(tmp_path):
     if torch.cuda.is_available():
         pytest.skip("a CUDA GPU is present")
+    (tmp_path / "x.npz").write_bytes(b"x")
     with pytest.raises(SystemExit, match="--device: .*no CUDA GPU"):
-        cli.main(["design", "--data", "x.npz", "--device", "cuda", "--out", str(tmp_path / "o")])
+        cli.main(
+            [
+                "design",
+                "--data",
+                str(tmp_path / "x.npz"),
+                "--device",
+                "cuda",
+                "--out",
+                str(tmp_path / "o"),
+            ]
+        )
 
 
 def test_training_loop_moves_every_tensor_to_the_device():

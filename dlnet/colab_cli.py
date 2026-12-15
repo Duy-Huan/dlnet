@@ -20,6 +20,7 @@ import subprocess
 import sys
 
 from . import colab, service
+from .cli_util import WORKSPACE_HELP, workspace_default
 from .service import ServiceError
 
 ACTIONS = ("status", "usage", "login", "logout", "sessions", "stop", "settings", "run-trial")
@@ -30,7 +31,7 @@ def add_parser(sub):
                        "(needs the `colab` program: pip install google-colab-cli)")  # fmt: skip
     p.add_argument("action", choices=ACTIONS, help="what to do")
     p.add_argument("ids", nargs="*", help="run-trial: the trial folder")
-    p.add_argument("--workspace", default=".", help="the workspace folder (default: here)")
+    p.add_argument("--workspace", default=workspace_default(), help=WORKSPACE_HELP)
     p.add_argument("--json", action="store_true", help="print JSON (for scripts and AI)")
     p.add_argument("--session", help="stop: the session name (see `dlnet colab sessions`)")
     p.add_argument("--refresh", action="store_true", help="usage/status: ask Colab now instead of using the last answer")  # fmt: skip
@@ -121,6 +122,8 @@ def run(args) -> int:
                   "\n".join(f"[{x['name']}] {x['hardware']} {x['shape']} {x['variant']} {x['status'] or ''}" for x in s["sessions"]) or "no sessions")  # fmt: skip
         else:
             print(json.dumps(s, indent=1, default=str) if args.json else text(s, act == "status"))
+            if act == "status" and (not s["installed"] or s["logged_in"] is not True):
+                return 1  # not installed / not logged in: a failed check, like `doctor`
         return 0
     except (ServiceError, ValueError) as e:
         print(f"dlnet colab: {e}", file=sys.stderr)

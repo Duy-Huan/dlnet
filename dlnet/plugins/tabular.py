@@ -74,9 +74,12 @@ class TabularPlugin(DomainPlugin):
     metric_keys = ("accuracy", "balanced_accuracy", "rmse", "r2")
 
     def add_arguments(self, parser):
-        parser.add_argument("--target", help="[tabular] target column")
+        parser.add_argument("-t", "--target", help="[tabular] target column (the label)")
         parser.add_argument(
-            "--task", default="auto", choices=["auto", "classification", "regression"]
+            "--task",
+            default="auto",
+            choices=["auto", "classification", "regression"],
+            help="[tabular] task kind (auto: from the label column)",
         )
 
     def detect(self, path):
@@ -84,7 +87,9 @@ class TabularPlugin(DomainPlugin):
 
     def prepare(self, args):
         if not args.target:
-            raise SystemExit(
+            from ..cli_util import CliError
+
+            raise CliError(
                 "tabular data (CSV) needs --target <column>; for .npz arrays leave --plugin auto"
             )
         warns = []

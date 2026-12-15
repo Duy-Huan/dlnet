@@ -128,7 +128,7 @@ def make(args) -> dict:
     t_start = time.time()
     budget, mode = parse_budget_mode(args.budget)
     plugin = plugins.route(args.data) if args.plugin == "auto" else plugins.get_plugin(args.plugin)
-    data = plugin.prepare(args)
+    data = cli.prepare_data(plugin, args)
     prof = plugin.profile(data)
     ref = [
         {"name": r["name"], "val": r["va"]["score"], "test": r["te"]["score"]}
@@ -277,11 +277,12 @@ def text(p: dict) -> str:
 
 
 def run(args) -> int:
-    from . import core, threads
+    from . import threads
+    from .cli_util import apply_device, logs_to_stderr
     from .jsonsafe import dumps
 
-    core.DEVICE = str(core.pick_device(args.device))
-    with threads.limit(threads.resolve(args.threads)):
+    # progress on stderr: stdout is the plan only
+    with logs_to_stderr(), apply_device(args), threads.limit(threads.resolve(args.threads)):
         p = make(args)
     if getattr(args, "save", None):
         from pathlib import Path

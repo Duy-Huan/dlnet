@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_budget_report_warns_on_an_overrun(capsys):
     rep = cli._budget_report("10s", "time", 10.0, 30.0, 1)
-    assert rep["overrun_pct"] > 10 and "WARNING" in capsys.readouterr().out
+    assert rep["overrun_pct"] > 10 and "WARNING" in capsys.readouterr().err
 
 
 def test_warnings_about_mixed_epochs_and_failures():
@@ -53,7 +53,7 @@ def test_cost_model_without_a_zoo_input_or_with_an_uncostable_candidate(capsys, 
     kept = cli._apply_cost_model(
         P(("vec", (3,), "cls")), {"in_dim": 3, "out_dim": 2}, [{"family": "f", "spec": []}], args
     )
-    assert kept == [{"family": "f", "spec": []}] and "not costed" in capsys.readouterr().out
+    assert kept == [{"family": "f", "spec": []}] and "not costed" in capsys.readouterr().err
 
 
 def test_device_name_and_rung_parsing(monkeypatch):
@@ -111,7 +111,7 @@ def test_design_rare_branches(tabular_csv, tmp_path, monkeypatch, capsys):
     rc = cli.main(["design", "--data", str(tabular_csv), "--target", "y", "--budget", "200ep", "--topk", "1",
                    "--zoo", "2", "--per-family", "1", "--evolve", "1", "--evolve-pop", "1", "--cv-splits", "2", "--no-proxies",
                    "--threads", "1", "--advisor", "claude", "--out", str(tmp_path / "o")])  # fmt: skip
-    out = capsys.readouterr().out
+    out = capsys.readouterr().err
     assert rc == 0
     assert (
         "[cv] split 1 skipped" in out
@@ -144,8 +144,11 @@ def test_notebook_command(tmp_path, monkeypatch):
     from dlnet import notebook
 
     seen = {}
+    (tmp_path / "leaderboard.json").write_text("{}")
     monkeypatch.setattr(notebook, "refresh_support", lambda out: seen.setdefault("support", out))
-    monkeypatch.setattr(notebook, "write", lambda out, src, url, sub: seen.update(src=src, url=url))
+    monkeypatch.setattr(
+        notebook, "write", lambda out, src, url, sub, log=None: seen.update(src=src, url=url)
+    )
     assert (
         cli.main(["notebook", str(tmp_path), "--data", "d.csv", "--target", "y", "--git-url", "u"])
         == 0
@@ -176,4 +179,4 @@ def test_evolution_stops_when_nothing_reached_rung_one(tabular_csv, tmp_path, mo
                    "--zoo", "2", "--per-family", "1", "--evolve", "3", "--no-proxies",
                    "--threads", "1", "--out", str(tmp_path / "o")])  # fmt: skip
     assert rc == 0
-    assert "[evolve] generation" not in capsys.readouterr().out
+    assert "[evolve] generation" not in capsys.readouterr().err

@@ -1,32 +1,59 @@
-"""Command line: dlnet design --data <file> [plugin options] --budget 5m --topk 3"""
+"""Command line: dlnet design --data <file> [plugin options] --budget 5m --topk 3
+
+Exit codes (defined once in dlnet/cli_util.py, listed in doc/cli.md): 0 ok, 1 a check or action
+failed (doctor, selfcheck, paper, colab status), 2 usage or input error, 3 data error, 4 no valid
+candidate, 5 budget exhausted before a Top-1. Errors raise `CliError` (a SystemExit with a message
+and a code); `main()` prints the message once to stderr. Progress lines go to stderr (`log`), so
+`--json` leaves stdout for the result only.
+"""
 
 from __future__ import annotations
 
 import argparse
 import copy
 import itertools
-import re
 import sys
 import time
 
 from . import __version__
+from .cli_util import (
+    BUDGET_HELP,
+    EXIT_BUDGET,
+    EXIT_DATA,
+    EXIT_NO_CANDIDATE,
+    CliError,
+    describe_budget,
+    log,
+    parse_budget_mode,
+)
 
 
 def parse_budget(s: str) -> float:
-    """Seconds for 90s / 5m / 2h / 300; for 400ep a number of training epochs (see dlnet/clock.py)."""
+    """Seconds for 90s / 5m / 2h / 1h30m / 300; for 400ep a number of training epochs (dlnet/clock.py)."""
     return parse_budget_mode(s)[0]
 
 
-def parse_budget_mode(s: str) -> tuple[float, str]:
-    m = re.fullmatch(r"(\d+(?:\.\d+)?)(s|m|h|ep)?", s.strip())
-    if not m:
-        raise SystemExit(
-            f"bad --budget {s!r} (use e.g. 90s, 5m, 2h, or 400ep for a number of epochs)"
-        )
-    unit = m.group(2) or "s"
-    if unit == "ep":
-        return float(m.group(1)), "work"
-    return float(m.group(1)) * {"s": 1, "m": 60, "h": 3600}[unit], "time"
+def _suggest_budget(text: str) -> str:
+    """A budget twice as large, in the unit of `text` (for the hint of exit code 5)."""
+    value, mode = parse_budget_mode(text)
+    return f"{2 * value:g}ep" if mode == "work" else f"{max(60, round(2 * value / 60) * 60) // 60}m"
+
+
+def prepare_data(plugin, args) -> dict:
+    """plugin.prepare, with unreadable or unusable data turned into exit code 3 and a fix hint."""
+    try:
+        return plugin.prepare(args)
+    except (ValueError, OSError) as e:
+        raise CliError(f"cannot use {args.data!r}: {e}. {_data_hint(str(e))}", EXIT_DATA) from None
+
+
+def _data_hint(msg: str) -> str:
+    m = msg.lower()
+    if "row" in m or "sample" in m or "too few" in m or "least" in m or "empty" in m:
+        return ("Need at least about 30 labelled rows for a train/validation/test split; "
+                "add data or check the file is not empty.")  # fmt: skip
+    return ("Check that the file is complete and has a header row, a numeric or categorical "
+            "label column, and consistent rows (`dlnet doctor` checks the installation).")  # fmt: skip
 
 
 def _budget_report(text, mode, budget, wall, threads) -> dict:
@@ -41,9 +68,9 @@ def _budget_report(text, mode, budget, wall, threads) -> dict:
     spent = wall if mode == "time" else clock.epochs()
     rep["overrun_pct"] = round(100 * (spent - budget) / budget, 1) if budget else 0.0
     shown = ", ".join(f"{d['stage']} {d['seconds']:.1f}s/{d['epochs']:.0f}ep" for d in stages)
-    print(f"[budget] {shown}")
+    log(f"[budget] {shown}")
     if rep["overrun_pct"] > 10:
-        print(f"[budget] WARNING: spent {spent:.0f} of a {text} budget (+{rep['overrun_pct']}%)")
+        log(f"[budget] WARNING: spent {spent:.0f} of a {text} budget (+{rep['overrun_pct']}%)")
     return rep
 
 
@@ -95,7 +122,7 @@ def _apply_cost_model(plugin, data, cands, args):
                 )
             )
         except (RuntimeError, ValueError, TypeError) as e:  # a candidate we cannot cost still runs
-            print(f"[cost] {c['family']}: not costed ({str(e)[:60]})")
+            log(f"[cost] {c['family']}: not costed ({str(e)[:60]})")
             kept.append(c)
             continue
         if cost.within(c, max_flops, max_vram) and (
@@ -105,12 +132,12 @@ def _apply_cost_model(plugin, data, cands, args):
         else:
             dropped += 1
     if dropped:
-        print(
+        log(
             f"[cost] dropped {dropped} candidates over --max-flops {args.max_flops} / --max-vram {args.max_vram}"
         )
     if kept and "flops" in kept[0]:
         fl = sorted(c["flops"] for c in kept if "flops" in c)
-        print(
+        log(
             f"[cost] {len(kept)} candidates; FLOPs/sample min {fl[0]:,} median {fl[len(fl) // 2]:,} max {fl[-1]:,}"
         )
     return kept
@@ -118,26 +145,25 @@ def _apply_cost_model(plugin, data, cands, args):
 
 def design(args) -> int:
     from . import core, threads
+    from .cli_util import apply_device, logs_to_stderr
 
-    try:
-        dev = core.pick_device(args.device)
-    except ValueError as e:
-        raise SystemExit(f"--device: {e}") from None
-    amp = core.amp_dtype(dev, args.amp)
-    saved = core.DEVICE, core.AMP, core.RECIPE
-    core.DEVICE, core.AMP, core.RECIPE = (
-        str(dev),
-        args.amp,
-        args.recipe,
-    )  # every Trainer of this run
-    print(f"[device] {dev}" + (f" ({torch_name(dev)})" if dev.type == "cuda" else "")
-          + f", precision {'float32' if amp is None else str(amp).split('.')[-1]} (--device, --amp)")  # fmt: skip
-    try:
-        with threads.limit(threads.resolve(args.threads)) as n:
-            print(f"[threads] {n} (of {threads.available_cpus()} CPUs; --threads to change)")
-            return _design(args, n)
-    finally:
-        core.DEVICE, core.AMP, core.RECIPE = saved
+    as_json = bool(getattr(args, "json", False))
+    result: dict = {}
+    with logs_to_stderr(as_json), apply_device(args) as (dev, amp):
+        saved_recipe, core.RECIPE = core.RECIPE, args.recipe  # every Trainer of this run
+        try:
+            log(f"[device] {dev}" + (f" ({torch_name(dev)})" if dev.type == "cuda" else "")
+                + f", precision {'float32' if amp is None else str(amp).split('.')[-1]} (--device, --amp)")  # fmt: skip
+            with threads.limit(threads.resolve(args.threads)) as n:
+                log(f"[threads] {n} (of {threads.available_cpus()} CPUs; --threads to change)")
+                rc = _design(args, n, result)
+        finally:
+            core.RECIPE = saved_recipe
+    if as_json:
+        from .jsonsafe import dumps
+
+        print(dumps(result, indent=2))
+    return rc
 
 
 def torch_name(dev) -> str:
@@ -146,8 +172,9 @@ def torch_name(dev) -> str:
     return torch.cuda.get_device_name(dev)
 
 
-def _design(args, n_threads) -> int:
+def _design(args, n_threads, result=None) -> int:
     import functools
+    import json
     from pathlib import Path
 
     import numpy as np
@@ -178,6 +205,7 @@ def _design(args, n_threads) -> int:
             raise SystemExit(f"bad --{k.replace('_', '-')} {getattr(args, k)!r}: use a number such as "
                              "500k, 50M or 2G") from None  # fmt: skip
     budget, clock_mode = parse_budget_mode(args.budget)
+    log(f"[budget] {describe_budget(args.budget)}")
     t0 = clock.start(clock_mode)
     clock.stage("load")
     deadline = t0 + budget
@@ -185,21 +213,21 @@ def _design(args, n_threads) -> int:
     export.check_out_dir(args.out)  # fail before spending the budget, not after
     cache = None if args.no_cache else search.RunCache(Path(args.out) / export.CACHE_NAME)
     plugin = plugins.route(args.data) if args.plugin == "auto" else plugins.get_plugin(args.plugin)
-    print(f"[plugin] {plugin.name}  data={args.data}")
+    log(f"[plugin] {plugin.name}  data={args.data}")
 
-    data = plugin.prepare(args)
-    print(
+    data = prepare_data(plugin, args)
+    log(
         f"[load] task={data['task']} features={data['in_dim']} classes={data['out_dim']} seed={args.seed}"
     )
     prof = plugin.profile(data)
     shown = {k: v for k, v in prof.items() if k not in ("task",)}
-    print(f"[profile] {shown}")
+    log(f"[profile] {shown}")
     card = {"n_train": prof.get("n_train", 0)}
     if data.get("kind") in ("image", "segmentation") and data["Xtr"].dim() == 4:
         from . import datacard
 
         card = datacard.image_card(data, seed=args.seed)
-        print(f"[datacard] {card}")
+        log(f"[datacard] {card}")
 
     n_cv = args.cv_splits or plugin.default_cv_splits(args)
     folds = [data]
@@ -211,18 +239,18 @@ def _design(args, n_threads) -> int:
         try:
             f = plugin.prepare(a)
         except (ValueError, SystemExit) as e:
-            print(f"[cv] split {i} skipped: {e}")
+            log(f"[cv] split {i} skipped: {e}")
             continue
         if (f["in_dim"], f["out_dim"]) == (data["in_dim"], data["out_dim"]):
             folds.append(f)
     if n_cv > 1:
-        print(f"[cv] ranking finalists on {len(folds)} different splits")
+        log(f"[cv] ranking finalists on {len(folds)} different splits")
 
     clock.stage("reference")
-    print("[reference] classical baselines on the same split(s)")
+    log("[reference] classical baselines on the same split(s)")
     ref = export.mean_reference([plugin.reference(f) for f in folds])
     for r in ref:
-        print(f"[reference] {r['name']:<26} val={r['va']['score']:.4f}")
+        log(f"[reference] {r['name']:<26} val={r['va']['score']:.4f}")
 
     clock.stage("generate")
     cands = plugin.generate(prof, args.per_family, args.seed)
@@ -231,7 +259,7 @@ def _design(args, n_threads) -> int:
     )
     if zoo_cands:
         origins = sorted({c["origin"].split(":")[0] for c in zoo_cands})
-        print(f"[zoo] {len(zoo_cands)} architectures from the module zoo ({', '.join(origins)})")
+        log(f"[zoo] {len(zoo_cands)} architectures from the module zoo ({', '.join(origins)})")
     cands += zoo_cands
     n_generated = len(cands)
     smallest = min((c.get("params") or 0 for c in cands), default=0)
@@ -239,23 +267,23 @@ def _design(args, n_threads) -> int:
     if not cands:
         limits = [f"--{k.replace('_', '-')} {getattr(args, k)}" for k in ("max_params", "max_flops", "max_vram")
                   if getattr(args, k)]  # fmt: skip
-        raise SystemExit(
+        raise CliError(
             f"no valid candidate: {n_generated} were generated" + (
                 f" but none fits {', '.join(limits)} (the smallest has {smallest:,} parameters); loosen the limit"
-                if limits and n_generated else "; raise --per-family / --zoo")
-        )  # fmt: skip
+                if limits and n_generated else "; raise --per-family / --zoo"),
+            EXIT_NO_CANDIDATE)  # fmt: skip
     fams = sorted({c["family"] for c in cands})
-    print(f"[generate] {len(cands)} valid candidates from families {fams}")
+    log(f"[generate] {len(cands)} valid candidates from families {fams}")
     meta_rec = None
     if args.meta_store:  # past runs vote on the family ORDER; no family is removed
         meta_rec = meta.recommend(meta.load(args.meta_store), plugin.name, meta.features(prof))
         if meta_rec:
             cands = meta.reorder(cands, meta_rec["family_order"])
-            print(
+            log(
                 f"[meta] {meta_rec['n_records']} past runs; family order {meta_rec['family_order']}"
             )
         else:
-            print(f"[meta] fewer than {meta.MIN_RECORDS} past {plugin.name} runs: default order")
+            log(f"[meta] fewer than {meta.MIN_RECORDS} past {plugin.name} runs: default order")
 
     # Zero-cost proxies of the untrained candidates: measured against real training below; they
     # vote in the seed selection only with --seed-proxies (agent.md 16.1). At most 10% of the budget.
@@ -279,7 +307,7 @@ def _design(args, n_threads) -> int:
                                   rng_x, prof["max_params"], "user_spec")
                  for sp in _json.loads(Path(args.extra_specs).read_text())]  # fmt: skip
         extra = _apply_cost_model(plugin, data, [c for c in extra if c], args)
-        print(f"[extra] {len(extra)} valid architectures from {args.extra_specs}")
+        log(f"[extra] {len(extra)} valid architectures from {args.extra_specs}")
         cands += extra
     adv_cmd, adv, adv_log = advisor.command(args.advisor, args.advisor_cmd), None, []
     if adv_cmd and zinp:
@@ -303,7 +331,7 @@ def _design(args, n_threads) -> int:
         )
         sur = surrogate.rank_candidates(past, plugin.name, card, cands)
         n_ds = len(surrogate.datasets_from_records(past, plugin.name))
-        print(f"[surrogate] ZAP ranking learned from {n_ds} past datasets" if sur
+        log(f"[surrogate] ZAP ranking learned from {n_ds} past datasets" if sur
               else "[surrogate] not enough past datasets")  # fmt: skip
     # Seed selection: data card + context prior, past runs, (optionally) the proxy vote
     port = None
@@ -332,8 +360,8 @@ def _design(args, n_threads) -> int:
             "seed_prior"
         ]
     for r in seed_report["rules_fired"]:
-        print(f"[seeds] {r}")
-    print(
+        log(f"[seeds] {r}")
+    log(
         f"[seeds] {seed_report['kept']}/{seed_report['pool']} candidates, rankers {seed_report['rankers']}; "
         f"first: {[t['origin'] if t['origin'] != 'family' else t['family'] for t in seed_report['top'][:5]]}"
     )
@@ -368,7 +396,7 @@ def _design(args, n_threads) -> int:
         # second rung only add 4-epoch noise (audit A4: lost on test 5/5 at 150 epochs)
         need = args.evolve_pop * 12 * _seconds_per_epoch(results)
         if not clock.fits(need, search_deadline):
-            print(f"[evolve] skipped: the remaining search budget cannot train {args.evolve_pop} "
+            log(f"[evolve] skipped: the remaining search budget cannot train {args.evolve_pop} "
                   "children to 12 epochs (raise --budget or lower --evolve-pop)")  # fmt: skip
             break
         S = args.tournament or max(2, len(population) // 4)
@@ -404,7 +432,7 @@ def _design(args, n_threads) -> int:
         seen |= {zoo.signature(k["spec"]) for k in kids}
         gen_deadline = clock.now() + (search_deadline - clock.now()) / (gens - g + 1)
         sub = {}
-        print(
+        log(
             f"[evolve] generation {g}: {len(kids)} children of {[p['family'] for p in parents[:3]]}"
         )
         res = search.run_search(
@@ -425,6 +453,15 @@ def _design(args, n_threads) -> int:
         population = (population + sub.get("rung1", []))[-pop_size:]  # the oldest die
         best = max((v for _, v in sub.get("rung1", [])), default=None)
         evolution.append({"generation": g, "children": len(kids), "best_rung1_val": best})
+    if not results:
+        failed = trace.get("failed", [])
+        if failed:
+            raise CliError(f"no valid candidate: all {len(failed)} candidates failed or diverged "
+                           "(see the [search] lines above); check the data, or lower --per-family / --zoo",
+                           EXIT_NO_CANDIDATE)  # fmt: skip
+        raise CliError(f"the budget ({args.budget}) ended before any candidate finished training, so "
+                       f"there is no Top-1; raise --budget (try {_suggest_budget(args.budget)}) or "
+                       "lower --zoo / --per-family / --seeds", EXIT_BUDGET)  # fmt: skip
     if len({r["epochs"] for r in results}) > 1:  # never rank 4-epoch against 12-epoch models
         clock.stage("equalize")
         results = search.equalize(results, folds, plugin.build_model, deadline, cache=cache)
@@ -433,9 +470,9 @@ def _design(args, n_threads) -> int:
         results, folds, plugin.build_model, deadline, top=2 * args.topk, cache=cache
     )
     clock.stage("hparams")
-    print("[hparams] estimating lr / batch size / weight decay for the finalists")
+    log("[hparams] estimating lr / batch size / weight decay for the finalists")
     results = hparams.refine(
-        results, data, plugin.build_model, deadline, log=print, folds=folds, cache=cache,
+        results, data, plugin.build_model, deadline, log=log, folds=folds, cache=cache,
         mode=args.hparams,
     )  # fmt: skip
     search.annotate_noise(results, data)
@@ -457,7 +494,7 @@ def _design(args, n_threads) -> int:
     if trace.get("failed"):
         extras["failed_candidates"] = trace["failed"]
     for w in extras["warnings"]:
-        print(f"[warning] {w}")
+        log(f"[warning] {w}")
     front = objectives.pareto_front(entries, "flops" if args.objective == "flops" else args.cost)
     extras["objective"] = {
         "objective": args.objective, "cost": args.cost, "tolerance": args.tolerance,
@@ -468,7 +505,7 @@ def _design(args, n_threads) -> int:
              for i in front), key=lambda r: r["params"] or 0),
     }  # fmt: skip
     if args.objective != "accuracy":
-        print(f"[objective] {args.objective}: top-1 {chosen[0]['cfg']['family']} "
+        log(f"[objective] {args.objective}: top-1 {chosen[0]['cfg']['family']} "
               f"val={chosen[0]['val_mean']:.4f} params={chosen[0]['cfg'].get('params'):,}; "
               f"Pareto front has {len(front)} models")  # fmt: skip
     if zoo_cands or evolution:
@@ -498,7 +535,7 @@ def _design(args, n_threads) -> int:
         )  # fmt: skip
         if rec:
             meta.append(args.meta_store, rec)
-            print(f"[meta] stored this run in {args.meta_store}")
+            log(f"[meta] stored this run in {args.meta_store}")
     pairs = [(zc[id(c)], val) for c, val in trace.get("rung1", []) if id(c) in zc]
     if len(pairs) >= 3:
         rep = proxies.correlation_report(
@@ -506,21 +543,23 @@ def _design(args, n_threads) -> int:
         )
         extras["zero_cost_proxies"] = rep
         shown = {k: v["spearman"] for k, v in rep["proxies"].items()}
-        print(f"[proxies] Spearman with rung-1 validation (n={len(pairs)}): {shown}")
+        log(f"[proxies] Spearman with rung-1 validation (n={len(pairs)}): {shown}")
     if cache and cache.hits:
-        print(f"[cache] reused {cache.hits} finished runs from {cache.path}")
+        log(f"[cache] reused {cache.hits} finished runs from {cache.path}")
     clock.stage("export")
     extras["budget"] = _budget_report(
         args.budget, clock_mode, budget, time.time() - t_wall, n_threads
     )
     v = export.export(args.out, plugin, data, prof, chosen, ref, args.seed, extras=extras)
+    artifacts = {"notebook": None, "latex": None}
     try:  # notebook + block diagrams: a convenience, must never fail a finished run
         from . import notebook
 
         src = {k: getattr(args, k, None) for k in ("data", "gt", "target", "cube_key", "gt_key")}
-        notebook.write(args.out, src)
+        notebook.write(args.out, src, log=log)
+        artifacts["notebook"] = str(Path(args.out) / "baselines.ipynb")
     except Exception as e:  # noqa: BLE001
-        print(f"[notebook] not written: {type(e).__name__}: {e}")
+        log(f"[notebook] not written: {type(e).__name__}: {e}")
     if getattr(args, "papers", None):
         from . import paper
 
@@ -531,15 +570,24 @@ def _design(args, n_threads) -> int:
     try:  # LaTeX table for the paper: a convenience, must never fail a finished run
         from . import latex
 
-        print(f"[latex] {latex.write(args.out)}")
+        artifacts["latex"] = str(latex.write(args.out))
+        log(f"[latex] {artifacts['latex']}")
     except Exception as e:  # noqa: BLE001
-        print(f"[latex] not written: {type(e).__name__}: {e}")
+        log(f"[latex] not written: {type(e).__name__}: {e}")
     spent = f"{clock.now() - t0:.0f} epochs, " if clock_mode == "work" else ""
-    print(f"[done] {spent}{time.time() - t_wall:.0f}s  -> {args.out}/leaderboard.md")
-    print(
+    log(f"[done] {spent}{time.time() - t_wall:.0f}s  -> {args.out}/leaderboard.md")
+    log(
         f"[verdict] beats_reference={v['beats_reference']} "
         f"val_margin={v['val_margin']} test_margin={v['test_margin']}"
     )
+    if result is not None:
+        board = json.loads((Path(args.out) / "leaderboard.json").read_text())
+        result.update({
+            "out": str(args.out), "leaderboard": str(Path(args.out) / "leaderboard.json"),
+            "leaderboard_md": str(Path(args.out) / "leaderboard.md"), "top_k": board["top_k"],
+            "beats_reference": bool(v["beats_reference"]), "warnings": extras["warnings"],
+            "artifacts": artifacts,
+        })  # fmt: skip
     return 0
 
 
@@ -582,16 +630,10 @@ def selfcheck() -> int:
     import tempfile
     from pathlib import Path
 
-    import numpy as np
-    import pandas as pd
+    from .cli_tools import make_synthetic_csv
 
     with tempfile.TemporaryDirectory() as tmp:
-        rng = np.random.default_rng(0)
-        X = rng.normal(size=(240, 6))
-        df = pd.DataFrame(X, columns=[f"f{i}" for i in range(6)])
-        df["y"] = (X[:, 0] + X[:, 1] > 0).astype(int)
-        csv, out = Path(tmp) / "selfcheck.csv", Path(tmp) / "out"
-        df.to_csv(csv, index=False)
+        csv, out = make_synthetic_csv(Path(tmp) / "selfcheck.csv"), Path(tmp) / "out"
         argv = ["design", "--data", str(csv), "--target", "y", "--budget", "30s", "--topk", "1"]
         rc = main([*argv, "--per-family", "1", "--zoo", "4", "--evolve", "0", "--out", str(out)])
         board = json.loads((out / "leaderboard.json").read_text())
@@ -643,12 +685,18 @@ def _paper(args) -> int:
         print(f"[paper] {args.out}: {len(r['nodes'])} nodes, {r.get('params')} parameters; "
               f"now run: dlnet paper verify {args.out} --official-root {args.official_root}")  # fmt: skip
         return 0 if r["ok"] else 1
-    bad = 0
+    if not args.cards:
+        raise CliError("give at least one card file (.yaml/.json)")
+    bad, reports = 0, []
     for path in args.cards:
         try:
             card = paper.load(path)
             if args.action == "check":
                 r = paper.check(card, args.classes)
+                reports.append(r)
+                if args.json:
+                    bad += not r["ok"]
+                    continue
                 print(f"[paper] {r['name']}: level {r['level']}, parameters {r.get('params')}"
                       + (f" (paper {r['reported_params']:,}, {r['params_diff']:+.1%})" if r.get("reported_params") else ""))  # fmt: skip
                 for n in r["nodes"]:
@@ -670,194 +718,188 @@ def _paper(args) -> int:
                       f"{r['params_official']:,}, max |diff| {r.get('max_abs_diff')}  {r.get('note', '')}")  # fmt: skip
                 bad += r["level"] != "B"
         except paper.CardError as e:
-            print(f"[paper] {path}: {e}")
+            print(f"[paper] {path}: {e}", file=sys.stderr if args.json else sys.stdout)
             bad += 1
+    if args.json and args.action == "check":
+        from .jsonsafe import dumps
+
+        print(dumps(reports, indent=2))
     return 1 if bad else 0
 
 
 def _design_args(d, plugins) -> None:
     """Options of `design`, shared with `plan` (which estimates the same run without training)."""
-    d.add_argument(
-        "--data",
-        required=True,
-        help="data file (CSV: tabular; .mat/.npz/.npy: hsi; .npz with X, y: images, masks, series)",
-    )
-    d.add_argument(
-        "--plugin",
-        default="auto",
+    from .cli_util import add_device_options, budget_arg, env_default, positive_int
+
+    g = d.add_argument_group("Data")
+    g.add_argument(
+        "-d", "--data", required=True,
+        help="data file: .csv/.tsv (tabular, needs --target), .mat/.npy/.npz cube (hsi), or an .npz "
+        "with X, y (images, masks, series, graphs, recommendation; see doc/user-guide.md)",
+    )  # fmt: skip
+    g.add_argument(
+        "--plugin", default="auto",
         help="auto | tabular | hsi | image_classification (image) | image_segmentation (segmentation) | "
         "image_reconstruction (autoencoder) | timeseries | graph | recsys | "
         "hsi_sr (hyperspectral super-resolution)",
+    )  # fmt: skip
+    g.add_argument("--cv-splits", type=int, default=0,
+                   help="rank finalists on this many different splits (0 = plugin default; 1 = off)")  # fmt: skip
+    g.add_argument(
+        "--seed", type=int, default=0, help="random seed (split, sampling, initialisation)"
     )
-    d.add_argument(
-        "--budget", default="5m",
-        help="budget of the whole run: wall clock (90s, 10m, 2h) or training epochs (400ep, reproducible)",
-    )  # fmt: skip
-    d.add_argument("--topk", type=int, default=3, help="number of exported baselines")
-    d.add_argument(
-        "--papers", nargs="+",
-        help="paper cards (files or folders) to train on this data with the same protocol as the top-1 "
-             "(after the search, outside --budget); adds a 'Paper baselines' table and their packages",
-    )  # fmt: skip
-    d.add_argument("--paper-recipe", action="store_true",
-                   help="also train every paper card once with its authors' recipe (card `training`)")  # fmt: skip
-    d.add_argument("--paper-epochs", type=int, default=100, help="epoch cap of --paper-recipe")
-    d.add_argument(
-        "--device", default="auto",
-        help="auto (CUDA GPU, else Apple MPS, else CPU) | cpu | cuda | cuda:1 | mps",
-    )  # fmt: skip
-    d.add_argument(
-        "--amp", default="auto", choices=["auto", "off", "bf16", "fp16"],
-        help="mixed precision: auto = bf16 (or fp16) on a CUDA GPU, float32 elsewhere",
-    )  # fmt: skip
-    d.add_argument(
+    g.add_argument("-o", "--out", default=env_default("DLNET_OUT", "dlnet_out"),
+                   help="output folder: leaderboard + one package per baseline (env DLNET_OUT)")  # fmt: skip
+    g.add_argument("--no-cache", action="store_true", help="do not reuse finished runs of --out")
+    g.add_argument("--json", action="store_true",
+                   help="print the result as JSON on stdout (progress goes to stderr)")  # fmt: skip
+
+    g = d.add_argument_group("Budget and hardware")
+    g.add_argument("-b", "--budget", type=budget_arg, default=env_default("DLNET_BUDGET", "5m"),
+                   help="budget of the whole run: " + BUDGET_HELP + " (env DLNET_BUDGET)")  # fmt: skip
+    g.add_argument(
+        "-k", "--topk", type=positive_int, default=3, help="number of exported baselines"
+    )
+    add_device_options(g)
+    g.add_argument(
         "--threads", type=int, default=0,
         help="CPU threads for torch, BLAS and OpenMP (0 = auto: free CPUs; fix it for identical reruns)",
     )  # fmt: skip
-    d.add_argument(
-        "--per-family", type=int, default=8, help="random configurations per model family"
-    )
-    d.add_argument(
-        "--seed", type=int, default=0, help="random seed (split, sampling, initialisation)"
-    )
-    d.add_argument(
-        "--cv-splits",
-        type=int,
-        default=0,
-        help="rank finalists on this many different splits (0 = plugin default; 1 = off)",
-    )
-    d.add_argument(
-        "--out", default="dlnet_out", help="output folder (leaderboard + one package per baseline)"
-    )
-    d.add_argument("--no-cache", action="store_true", help="do not reuse finished runs of --out")
-    d.add_argument(
-        "--meta-store",
-        help="JSONL file of past runs: used to order the families, and this run is appended",
-    )
-    d.add_argument(
-        "--zoo", type=int, default=12, help="architectures from the module zoo (presets + random)"
-    )
-    d.add_argument("--no-zoo-presets", action="store_true", help="random zoo architectures only")
-    d.add_argument("--zoo-width", type=int, default=16, help="base width of the zoo presets")
-    d.add_argument(
-        "--evolve", type=int, default=1, help="generations of mutation/crossover (0 = off)"
-    )
-    d.add_argument("--evolve-pop", type=int, default=8, help="children per generation")
-    d.add_argument(
+    g.add_argument(
         "--max-flops", help="drop candidates above this many forward FLOPs per sample, e.g. 50M"
     )
-    d.add_argument(
+    g.add_argument(
         "--max-vram", help="drop candidates above this estimated training VRAM in MB, e.g. 4000"
     )
-    d.add_argument("--no-proxies", action="store_true", help="skip the zero-cost proxy report")
-    d.add_argument(
-        "--context",
-        help='task context in words, e.g. "medical CT, small lesions" or "mobile, real-time"',
+    g.add_argument("--max-params", help="drop candidates with more parameters, e.g. 500k")
+
+    g = d.add_argument_group("Search")
+    g.add_argument(
+        "--per-family", type=int, default=8, help="random configurations per model family"
     )
-    d.add_argument(
-        "--goal", default="accuracy", choices=["accuracy", "small", "balanced"],
-        help="seed-selection bias (default: follows --objective)",
-    )  # fmt: skip
-    d.add_argument(
-        "--objective", default="accuracy", choices=["accuracy", "params", "flops", "balanced", "pareto"],
-        help="accuracy: best validation | params/flops: smallest model within --tolerance of the best | "
-        "balanced: MnasNet reward acc*(cost/T)^w | pareto: non-dominated (accuracy, cost) first",
-    )  # fmt: skip
-    d.add_argument(
-        "--cost", default="params", choices=["params", "flops"], help="cost used by balanced/pareto"
+    g.add_argument("--zoo", type=int, default=12, help="architectures from the module zoo (presets + random)")  # fmt: skip
+    g.add_argument("--no-zoo-presets", action="store_true", help="random zoo architectures only")
+    g.add_argument("--zoo-width", type=int, default=16, help="base width of the zoo presets")
+    g.add_argument(
+        "--evolve", type=int, default=1, help="generations of mutation/crossover (0 = off)"
     )
-    d.add_argument(
-        "--tolerance", type=float, default=0.01, help="params/flops: allowed score loss vs the best"
+    g.add_argument("--evolve-pop", type=int, default=8, help="children per generation")
+    g.add_argument("--evolve-population", type=int, default=0,
+                   help="aging-evolution population (0 = rung 1 size)")  # fmt: skip
+    g.add_argument(
+        "--tournament", type=int, default=0, help="tournament size S (0 = population / 4)"
     )
-    d.add_argument(
-        "--target-cost", help="balanced: target cost T, e.g. 200k params (default: pool median)"
-    )
-    d.add_argument(
-        "--cost-weight", type=float, default=-0.07, help="balanced: exponent w (MnasNet: -0.07)"
-    )
-    d.add_argument("--max-params", help="drop candidates with more parameters, e.g. 500k")
-    d.add_argument(
-        "--extra-specs", help="JSON file with a list of zoo specs to add to the candidates"
-    )
-    d.add_argument(
-        "--surrogate-weight", type=float, default=1.0,
-        help="weight of the zero-shot ZAP surrogate in the seed ranking (0 = off)",
-    )  # fmt: skip
-    d.add_argument(
-        "--no-builtin-meta", action="store_true",
-        help="do not use the meta-dataset shipped with DLNet for the surrogate (image classification)",
-    )  # fmt: skip
-    d.add_argument(
-        "--advisor", choices=sorted(advisor_presets()),
-        help="optional AI advisor CLI that ranks seeds and proposes architectures (doc/ai-advisor.md)",
-    )  # fmt: skip
-    d.add_argument(
-        "--advisor-cmd", help='custom advisor command; prompt on stdin or "{prompt_file}"'
-    )
-    d.add_argument(
-        "--advisor-weight", type=float, default=1.0, help="weight of the advisor ranking"
-    )
-    d.add_argument(
-        "--advisor-proposals", type=int, default=3, help="new architectures asked per call"
-    )
-    d.add_argument("--advisor-timeout", type=float, default=120.0, help="seconds per advisor call")
-    d.add_argument(
-        "--seeds", type=int, default=0,
-        help="keep only this many seed architectures (data-aware ranking); 0 = keep all, ranked",
-    )  # fmt: skip
-    d.add_argument(
-        "--seed-proxies", action="store_true",
-        help="let the zero-cost proxy vote (synflow, naswot, snip) rank the seeds too",
-    )  # fmt: skip
-    d.add_argument(
+    g.add_argument(
         "--scheduler", default="sh", choices=["sh", "hyperband"],
         help="sh: one successive-halving bracket (4/12/30 epochs) | hyperband: Li et al. 2018",
     )  # fmt: skip
-    d.add_argument(
-        "--rung-score",
-        default="val",
-        choices=["val", "tse", "val+tse"],
+    g.add_argument(
+        "--rung-score", default="val", choices=["val", "tse", "val+tse"],
         help="how successive halving ranks a rung before the cut: val (validation score), tse (training "
         "speed estimate, Ru et al. 2021), val+tse (Borda of both); see doc/algorithms.md",
-    )
-    d.add_argument(
+    )  # fmt: skip
+    g.add_argument(
         "--rungs", default="4,12,30",
         help="epochs at the end of each successive-halving rung, e.g. 1,4,12,30 (a 1-epoch screening "
         "rung, best with --rung-score tse); scheduler sh only",
     )  # fmt: skip
-    d.add_argument(
+    g.add_argument(
+        "--seeds", type=int, default=0,
+        help="keep only this many seed architectures (data-aware ranking); 0 = keep all, ranked",
+    )  # fmt: skip
+    g.add_argument("--seed-proxies", action="store_true",
+                   help="let the zero-cost proxy vote (synflow, naswot, snip) rank the seeds too")  # fmt: skip
+    g.add_argument(
         "--seed-order", default="data", choices=["data", "random"],
         help="random = control arm that keeps --seeds candidates at random (for measuring the selector)",
     )  # fmt: skip
-    d.add_argument(
+    g.add_argument("--no-proxies", action="store_true", help="skip the zero-cost proxy report")
+    g.add_argument("--surrogate-weight", type=float, default=1.0,
+                   help="weight of the zero-shot ZAP surrogate in the seed ranking (0 = off)")  # fmt: skip
+    g.add_argument("--no-builtin-meta", action="store_true",
+                   help="do not use the meta-dataset shipped with DLNet for the surrogate (image classification)")  # fmt: skip
+    g.add_argument("--meta-store", help="JSONL file of past runs: used to order the families, and this run is appended")  # fmt: skip
+    g.add_argument(
+        "--extra-specs", help="JSON file with a list of zoo specs to add to the candidates"
+    )
+    g.add_argument(
         "--recipe", default="modern", choices=["modern", "plain"],
         help="training recipe: modern = image augmentation (shifts, flips for colour) + label smoothing 0.1",
     )  # fmt: skip
-    d.add_argument(
+    g.add_argument(
         "--hparams", default="auto", choices=["auto", "on", "off"],
         help="lr/batch/wd estimation: auto = only for finalists run >= 2 times (noise measurable)",
     )  # fmt: skip
-    d.add_argument(
-        "--evolve-population",
-        type=int,
-        default=0,
-        help="aging-evolution population (0 = rung 1 size)",
+
+    g = d.add_argument_group("Objective")
+    g.add_argument(
+        "--objective", default="accuracy", choices=["accuracy", "params", "flops", "balanced", "pareto"],
+        help="accuracy: best validation | params/flops: smallest model within --tolerance of the best | "
+        "balanced: MnasNet reward acc*(cost/T)^w | pareto: non-dominated (accuracy, cost) first",
+    )  # fmt: skip
+    g.add_argument("--goal", default="accuracy", choices=["accuracy", "small", "balanced"],
+                   help="seed-selection bias (default: follows --objective)")  # fmt: skip
+    g.add_argument(
+        "--cost", default="params", choices=["params", "flops"], help="cost used by balanced/pareto"
     )
-    d.add_argument(
-        "--tournament", type=int, default=0, help="tournament size S (0 = population / 4)"
+    g.add_argument("--tolerance", type=float, default=0.01, help="params/flops: allowed score loss vs the best")  # fmt: skip
+    g.add_argument("--target-cost", help="balanced: target cost T, e.g. 200k params (default: pool median)")  # fmt: skip
+    g.add_argument("--cost-weight", type=float, default=-0.07, help="balanced: exponent w (MnasNet: -0.07)")  # fmt: skip
+
+    g = d.add_argument_group("Advisor and papers")
+    g.add_argument(
+        "--context",
+        help='task context in words, e.g. "medical CT, small lesions" or "mobile, real-time"',
     )
+    g.add_argument(
+        "--advisor", choices=sorted(advisor_presets()),
+        help="optional AI advisor CLI that ranks seeds and proposes architectures (doc/ai-advisor.md)",
+    )  # fmt: skip
+    g.add_argument(
+        "--advisor-cmd", help='custom advisor command; prompt on stdin or "{prompt_file}"'
+    )
+    g.add_argument(
+        "--advisor-weight", type=float, default=1.0, help="weight of the advisor ranking"
+    )
+    g.add_argument(
+        "--advisor-proposals", type=int, default=3, help="new architectures asked per call"
+    )
+    g.add_argument("--advisor-timeout", type=float, default=120.0, help="seconds per advisor call")
+    g.add_argument(
+        "--papers", nargs="+",
+        help="paper cards (files or folders) to train on this data with the same protocol as the top-1 "
+             "(after the search, outside --budget); adds a 'Paper baselines' table and their packages",
+    )  # fmt: skip
+    g.add_argument("--paper-recipe", action="store_true",
+                   help="also train every paper card once with its authors' recipe (card `training`)")  # fmt: skip
+    g.add_argument("--paper-epochs", type=int, default=100, help="epoch cap of --paper-recipe")
+
+    g = d.add_argument_group("Plugin options (each applies to its own data type)")
     for p in plugins._registry().values():
-        p.add_arguments(d)
+        p.add_arguments(g)
 
 
 def build_parser() -> argparse.ArgumentParser:
     """Every command and option of the CLI (also read by `dlnet ui`, dlnet/cli_schema.py)."""
     from . import gan_run, plugins, unfold_run
 
-    ap = argparse.ArgumentParser(prog="dlnet")
+    ap = argparse.ArgumentParser(
+        prog="dlnet",
+        description="DLNet: give it a dataset, get a ranked Top-K of standalone PyTorch baselines.",
+        epilog="Start with `dlnet quickstart` (offline, about a minute) or `dlnet doctor`; "
+        "`dlnet <command> -h` shows the options of one command. Exit codes: 0 ok, 1 check failed, "
+        "2 usage/input error, 3 data error, 4 no valid candidate, 5 budget exhausted.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     ap.add_argument("--version", action="version", version=f"dlnet {__version__}")
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("selfcheck", help="verify the installation end to end (about 20 seconds)")
+    sub = ap.add_subparsers(dest="cmd", metavar="<command>")
+    from . import cli_tools
+
+    cli_tools.add_parsers(sub)
+    sub.add_parser(
+        "selfcheck",
+        help="verify the installation end to end (about 20 seconds; `doctor` is the richer check)",
+    )
     unfold_run.add_parser(sub)
     gan_run.add_parser(sub)
     from . import mcp_http
@@ -875,7 +917,8 @@ def build_parser() -> argparse.ArgumentParser:
     from . import ui_server
 
     ui_server.add_parser(sub)
-    sub.add_parser("zoo", help="list every module of the zoo with kinds, tags and sources")
+    zp = sub.add_parser("zoo", help="list every module of the zoo with kinds, tags and sources")
+    zp.add_argument("--json", action="store_true", help="print the modules as JSON")
     rs = sub.add_parser(
         "run-script",
         help="run a Python script of an output package (train.py, predict.py) with DLNet's own "
@@ -889,16 +932,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     nb.add_argument("out", help="DLNet output folder (holds leaderboard.json)")
     nb.add_argument("--data", required=True, help="the data file of the run")
-    for opt in ("--gt", "--target", "--cube-key", "--gt-key"):
-        nb.add_argument(opt)
+    for opt, what in (("--gt", "ground-truth file (hsi)"), ("--target", "target column (tabular)"),
+                      ("--cube-key", "array name of the cube (hsi)"),
+                      ("--gt-key", "array name of the ground truth (hsi)")):  # fmt: skip
+        nb.add_argument(opt, help=f"the run's {what}")
     nb.add_argument("--git-url", default="", help="repository to clone on Colab (optional)")
     nb.add_argument("--git-subdir", default="", help="the output folder inside that repository")
     pp = sub.add_parser(
         "paper",
         help="a published network from a card (YAML): check it, build its package, verify it against the authors' code",
     )
-    pp.add_argument("action", choices=["check", "build", "verify", "import"])
+    pp.add_argument(
+        "action", choices=["check", "build", "verify", "import"], help="what to do with the card(s)"
+    )
     pp.add_argument("cards", nargs="*", default=[], help="card files (.yaml / .json)")
+    pp.add_argument("--json", action="store_true", help="[check] print the reports as JSON")
     pp.add_argument("--repo", help="[import] the authors' repository (URL)")
     pp.add_argument("--commit", help="[import] the commit of the checkout")
     pp.add_argument("--entry", help="[import] path/to/file.py:ClassName of the model")
@@ -921,27 +969,52 @@ def build_parser() -> argparse.ArgumentParser:
         help="rewrite model.py of exported packages as plain PyTorch source (no zoo/ folder)",
     )
     sa.add_argument("packages", nargs="+", help="package folders (each holds config.yaml)")
-    d = sub.add_parser("design", help="propose Top-K deep learning baselines for a dataset")
+    ex = "examples:\n  dlnet design -d data.csv -t label -b 10m -k 3 -o runs/a\n  dlnet design -d cube.mat --gt gt.mat --budget 1h30m\n  dlnet design -d data.csv -t y --budget 400ep --json > result.json   # progress on stderr\n\nexit codes: 0 ok, 2 usage/input error, 3 data error, 4 no valid candidate, 5 budget exhausted"
+    rf = argparse.RawDescriptionHelpFormatter
+    d = sub.add_parser("design", help="propose Top-K deep learning baselines for a dataset",
+                       epilog=ex, formatter_class=rf)  # fmt: skip
     _design_args(d, plugins)
     pl = sub.add_parser(
         "plan",
         help="estimate a design run before starting it: candidates, time, papers, the score to beat "
         "(no network is trained beyond one timing step each)",
+        epilog="examples:\n  dlnet plan -d data.csv -t label -b 10m\n  dlnet plan -d data.csv -t label --json | jq .seconds_total",
+        formatter_class=rf,
     )
     _design_args(pl, plugins)
-    pl.add_argument("--json", action="store_true", help="print the plan as JSON")
     pl.add_argument("--save", help="also write the plan as JSON to this file")
     lx = sub.add_parser(
         "latex", help="write results.tex (booktabs table of Top-K, reference, papers) for a run"
     )
     lx.add_argument("out", help="DLNet output folder (holds leaderboard.json)")
+    lx.add_argument(
+        "--json", action="store_true", help="print {path, tex} as JSON instead of the table"
+    )
     return ap
 
 
 def main(argv=None) -> int:
-    from . import colab_cli, env_cli, gan_run, sweep_cli, trials_cli, ui_server, unfold_run
+    try:
+        return _main(argv)
+    except CliError as e:  # the message AND the exit code (dlnet/cli_util.py): printed once
+        print(f"dlnet: error: {e.message}", file=sys.stderr)
+        raise
 
+
+def _main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    if args.cmd is None:
+        from . import cli_tools
+
+        return cli_tools.welcome()
+    if args.cmd in ("quickstart", "doctor", "info", "completion"):
+        from . import cli_tools
+
+        return cli_tools.run(args)
+    if args.cmd in ("design", "plan"):
+        from . import cli_tools
+
+        cli_tools.check_design_inputs(args)  # before any startup noise
     if args.cmd == "paper":
         return _paper(args)
     if args.cmd == "plan":
@@ -949,17 +1022,15 @@ def main(argv=None) -> int:
 
         return plan.run(args)
     if args.cmd == "latex":
-        from . import latex
-
-        print(latex.write(args.out).read_text(encoding="utf-8"), end="")
-        return 0
+        return _latex(args)
     if args.cmd == "notebook":
         from . import notebook
 
+        _need_leaderboard(args.out)
         notebook.refresh_support(args.out)
         src = {"data": args.data, "gt": args.gt, "target": args.target, "cube_key": args.cube_key,
                "gt_key": args.gt_key}  # fmt: skip
-        notebook.write(args.out, src, args.git_url, args.git_subdir)
+        notebook.write(args.out, src, args.git_url, args.git_subdir, log=log)
         return 0
     if args.cmd == "standalone":
         from . import standalone
@@ -969,10 +1040,44 @@ def main(argv=None) -> int:
     if args.cmd == "zoo":
         from . import zoo
 
-        print(zoo.describe())
+        if args.json:
+            from .jsonsafe import dumps
+
+            rows = [{"op": n, "in_kinds": list(o.kin), "out": o.kout or "same",
+                     "tags": sorted(o.tags), "source": o.source} for n, o in sorted(zoo.OPS.items())]  # fmt: skip
+            print(dumps(rows, indent=2))
+        else:
+            print(zoo.describe())
         return 0
     if args.cmd == "run-script":
         return run_script(args.script, args.script_args)
+    return _dispatch_rest(args)
+
+
+def _need_leaderboard(out: str) -> None:
+    from pathlib import Path
+
+    if not (Path(out) / "leaderboard.json").is_file():
+        raise CliError(f"{out}: no leaderboard.json here; run `dlnet design ... --out {out}` first")
+
+
+def _latex(args) -> int:
+    from . import latex
+
+    _need_leaderboard(args.out)
+    path = latex.write(args.out)
+    if args.json:
+        from .jsonsafe import dumps
+
+        print(dumps({"path": str(path), "tex": path.read_text(encoding="utf-8")}, indent=2))
+    else:
+        print(path.read_text(encoding="utf-8"), end="")
+    return 0
+
+
+def _dispatch_rest(args) -> int:
+    from . import colab_cli, env_cli, gan_run, sweep_cli, trials_cli, ui_server, unfold_run
+
     if args.cmd == "ui":
         return ui_server.run(args)
     if args.cmd == "mcp":
