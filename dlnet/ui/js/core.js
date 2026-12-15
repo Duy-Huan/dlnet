@@ -2,7 +2,6 @@
 
 export const TOKEN = document.querySelector('meta[name="dlnet-token"]').content;
 export const VERSION = document.querySelector('meta[name="dlnet-version"]').content;
-export const BUDGETS = ["5m", "10m", "1h", "400ep"];
 export const DATA_EXT = [".npz", ".npy", ".mat", ".csv"];
 export const TEXT_EXT = [".md", ".py", ".yaml", ".yml", ".json", ".txt", ".tex", ".log", ".csv", ".ipynb"];
 export const CLIENTS = ["claude", "codex", "antigravity"];

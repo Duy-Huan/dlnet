@@ -1,0 +1,175 @@
+"""Training Lab tools: train, trials, sweeps, Colab usage, environment, predict. Mixin of `mcp_tools.Service`."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from . import envsetup, manifest, service, trials
+from .service import ServiceError
+
+
+class LabTools:
+    """Training Lab tools: train, trials, sweeps, Colab usage, environment and predict."""
+
+    def tool_train(self, a, progress, cancelled):
+        pkg = self._package(a["package"])
+        if not (pkg / "train.py").exists():
+            raise ServiceError(f"{self.ws.rel(pkg)} has no train.py")
+        ns = self._namespace(a)  # checks the data (and ground truth) paths
+        if a.get("backend") == "colab" and a.get("confirm_upload") is not True:
+            return self._needs_upload_consent(a, a["data"], 1, 1.0)
+        hp = {k: a[k] for k in trials.FLAGS if a.get(k) not in (None, "")}
+        self._check_hp_epochs(hp)
+        t = self.trials.start(
+            self.ws.rel(pkg),
+            self.ws.rel(Path(ns.data)),
+            hp,
+            a.get("backend") or "local",
+            promote=a.get("promote", True) is not False,
+            options={"gpu": a.get("gpu")},
+        )
+        out = self._wait(self.jobs.get(t["job_id"]), a, progress, cancelled)
+        self.trials.get(
+            t["id"]
+        )  # the weights of a succeeded trial are copied into the package here
+        return {**out, "trial": t["id"]}
+
+    def _needs_upload_consent(self, a, data: str, n_trials: int, hours_each: float) -> dict:
+        """Colab copies the dataset to Google and spends compute units: say so and do nothing yet."""
+        try:
+            est = self.colab.estimate(n_trials, hours_each)
+        except Exception as e:  # noqa: BLE001 - no login / no colab program: the estimate is only advice
+            est = {"units": None, "error": str(e)}
+        return {
+            "status": "confirmation_required",
+            "started": False,
+            "uploads": data,
+            "estimate": {**est, "trials": n_trials, "hours_each": hours_each},
+            "message": f"backend colab uploads {data!r} to Google Colab and spends compute units; nothing was "
+                       "started. Ask the person, then call again with confirm_upload=true",
+        }  # fmt: skip
+
+    def tool_colab_usage(self, a, progress, cancelled):
+        out = self.colab.summary(fresh=bool(a.get("refresh")))
+        if out["balance"] is not None:
+            self.colab.record(
+                {"balance": out["balance"], "rate": out["rate"], "assignments": out["assignments"]}
+            )
+        if a.get("estimate_trials"):
+            out["estimate"] = self.colab.estimate(
+                int(a["estimate_trials"]), float(a.get("estimate_hours") or 1.0)
+            )
+        return out
+
+    def tool_env(self, a, progress, cancelled):
+        act = a.get("action", "status")
+        if act == "scan":
+            return envsetup.scan()
+        if act == "plan":
+            return envsetup.plan(envsetup.scan())
+        return envsetup.status()
+
+    def tool_trials(self, a, progress, cancelled):
+        rows = self.trials.listing(int(a.get("limit", 50)), a.get("status"), a.get("package"))
+        return {"trials": rows, "count": len(rows)}
+
+    def tool_trial(self, a, progress, cancelled):
+        t = self.trials.get(a["trial"])
+        t["recent"] = trials.read_metrics(self.trials.path(a["trial"]))["rows"][-5:]
+        return t
+
+    def tool_trial_curve(self, a, progress, cancelled):
+        return self.trials.metrics(a["trial"], int(a.get("offset", 0)))
+
+    def tool_trial_report(self, a, progress, cancelled):
+        from . import report
+
+        return report.build(self.trials, a["trial"])
+
+    def tool_trial_compare(self, a, progress, cancelled):
+        from . import report
+
+        data = self.trials.compare(list(a["trials"]))
+        return {**data, "markdown": report.compare_markdown(data)}
+
+    def tool_sweep(self, a, progress, cancelled):
+        from .sweep import parse_space
+
+        act, sw = a.get("action", "list"), self.sweeps
+        if act in ("plan", "start"):
+            base = {k: a[k] for k in ("target", "epochs") if a.get(k) not in (None, "")}
+            self._check_hp_epochs(base)
+            for n in parse_space(a.get("space")).get("epochs", []):
+                self._check_epochs(n)
+            pk = a.get("packages") or []
+            if act == "plan":
+                items = sw.plan(
+                    pk,
+                    a.get("space"),
+                    a.get("mode", "grid"),
+                    int(a.get("n", 8)),
+                    int(a.get("seeds", 1)),
+                    base,
+                )
+                return {"trials": items, "count": len(items)}
+            if not a.get("data"):
+                raise ServiceError("start needs `data`")
+            backends = a.get("backends") or ["local"]
+            if "colab" in backends and a.get("confirm_upload") is not True:
+                n = len(sw.plan(pk, a.get("space"), a.get("mode", "grid"), int(a.get("n", 8)),
+                                int(a.get("seeds", 1)), base))  # fmt: skip
+                each = float(a.get("hours_each", 0.25))
+                return self._needs_upload_consent(a, a["data"], n if backends == ["colab"] else -(-n // len(backends)), each)  # fmt: skip
+            return sw.start(pk, a["data"], a.get("space"), a.get("mode", "grid"), int(a.get("n", 8)),
+                            int(a.get("seeds", 1)), base, a.get("backends") or ["local"], a.get("gpu") or "T4",
+                            float(a.get("hours_each", 0.25)), int(a.get("local_slots", 1)),
+                            bool(a.get("promote_best")))  # fmt: skip
+        if act == "list":
+            return {"sweeps": sw.listing()}
+        if not a.get("sweep"):
+            raise ServiceError(f"{act} needs `sweep`")
+        sid = a["sweep"]
+        return {"show": lambda: sw.get(sid), "rank": lambda: self._rank_of(sw.get(sid)),
+                "cancel": lambda: sw.cancel(sid), "promote": lambda: sw.promote(sid),
+                "delete": lambda: sw.delete(sid)}[act]()  # fmt: skip
+
+    @staticmethod
+    def _rank_of(g: dict) -> dict:
+        return {"ranking": g["ranking"], "unranked": g["unranked"]}
+
+    def tool_trial_control(self, a, progress, cancelled):
+        act, tid = a["action"], a["trial"]
+        if act == "cancel":
+            return self.trials.cancel(tid)
+        if act == "resume":
+            return self.trials.resume(tid)
+        if act == "promote":
+            return self.trials.promote(tid)
+        if act == "delete":
+            return self.trials.delete(tid)
+        hp = {k: a[k] for k in trials.FLAGS if a.get(k) not in (None, "")}
+        self._check_hp_epochs(hp)
+        return self.trials.clone(tid, hp)
+
+    def tool_predict(self, a, progress, cancelled):
+        pkg = self._package(a["package"])
+        if not (pkg / "model.pt").exists():
+            raise ServiceError(
+                f"{self.ws.rel(pkg)} has no trained weights (model.pt): run dlnet_train first"
+            )
+        manifest.verify(pkg)  # predict.py / model.py / core.py are the ones the export wrote
+        data = self.ws.path(a["data"], must_exist=True)
+        out = self.ws.path(a["out"]) if a.get("out") else pkg / "predictions.npy"
+        argv = [
+            *service.package_python(),
+            str(pkg / "predict.py"),
+            "--data",
+            str(data),
+            "--out",
+            str(out),
+        ]
+        if a.get("device"):
+            argv += ["--device", str(a["device"])]
+        job = self.jobs.submit("predict", argv, cwd=pkg, out=pkg, title=f"predict {self.ws.rel(pkg)}",
+                               extra={"out": self.ws.rel(out)})  # fmt: skip
+        return self._wait(job, a, progress, cancelled)

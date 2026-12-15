@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from dlnet import ui_server
+from dlnet import ui_app, ui_server
 
 UI = Path(__file__).resolve().parent.parent / "dlnet" / "ui"
 # keys built at run time in ui/js/**: "<prefix>" + value; every key with the prefix counts as used
@@ -535,7 +535,7 @@ def test_update_check_reads_the_agreed_json_and_degrades(ui):
 def test_update_check_endpoint_only_answers_a_post(ui, monkeypatch):
     srv, port = ui
     tok = {"X-DLNet-Token": srv.app.token}
-    monkeypatch.setattr(ui_server, "_run_update_check", lambda argv: (2, ""))
+    monkeypatch.setattr(ui_app, "_run_update_check", lambda argv: (2, ""))
     st, r = _req(port, "POST", "/api/update/check", {}, tok)
     assert st == 200 and r["available"] is False
     assert _req(port, "GET", "/api/update/check", headers=tok)[0] == 404

@@ -79,38 +79,74 @@ def advisor_presets():
     return PRESETS
 
 
-def _paper(args) -> int:
+def _paper_import(args) -> int:
+    """`dlnet paper import`: draft a card from the authors' class and check it."""
     import json
     from pathlib import Path
 
+    from . import paper, paper_import
+
+    need = [k for k in ("official_root", "repo", "commit", "entry", "dims", "name", "out", "classes")
+            if not getattr(args, k)]  # fmt: skip
+    if need:
+        raise SystemExit(
+            "paper import needs " + ", ".join("--" + k.replace("_", "-") for k in need)
+        )
+    off = {"repo": args.repo, "commit": args.commit, "entry": args.entry}
+    if json.loads(args.init_args):
+        off["init_args"] = json.loads(args.init_args)
+    dims = [int(x) for x in args.dims.split(",")]
+    try:
+        text = paper_import.draft(
+            off, args.official_root, args.kind, dims, args.name, args.classes, out_path=args.out
+        )
+    except paper_import.ImportUnsupported as e:
+        print(f"[paper] cannot draft a card: {e}\n        use the authors' class as it is: a card with "
+              "`official` and no `architecture` (fidelity level A), or write the network by hand")  # fmt: skip
+        return 1
+    Path(args.out).write_text(text, encoding="utf-8")
+    r = paper.check(paper.load(args.out))
+    print(f"[paper] {args.out}: {len(r['nodes'])} nodes, {r.get('params')} parameters; "
+          f"now run: dlnet paper verify {args.out} --official-root {args.official_root}")  # fmt: skip
+    return 0 if r["ok"] else 1
+
+
+def _paper_check(args, card, reports: list) -> int:
+    """One card of `dlnet paper check`: prints (or collects for --json) and returns 1 if it failed."""
+    from . import paper
+
+    r = paper.check(card, args.classes)
+    reports.append(r)
+    if args.json:
+        return int(not r["ok"])
+    print(f"[paper] {r['name']}: level {r['level']}, parameters {r.get('params')}"
+          + (f" (paper {r['reported_params']:,}, {r['params_diff']:+.1%})" if r.get("reported_params") else ""))  # fmt: skip
+    for n in r["nodes"]:
+        print(f"    {n['id']:<16} -> {n['kind']} {n['shape']}")
+    for issue in r["issues"]:
+        print(f"  problem: {issue}")
+    return int(not r["ok"])
+
+
+def _paper_verify(args, card) -> int:
+    """One card of `dlnet paper verify` against the authors' checkout; 1 unless level B."""
+    from . import paper
+
+    if not args.official_root:
+        raise SystemExit(
+            "paper verify needs --official-root (a checkout of the authors' repository)"
+        )
+    r = paper.verify(card, args.official_root)
+    print(f"[paper] {r['paper']}: level {r['level']}, parameters {r['params_card']:,} vs "
+          f"{r['params_official']:,}, max |diff| {r.get('max_abs_diff')}  {r.get('note', '')}")  # fmt: skip
+    return int(r["level"] != "B")
+
+
+def _paper(args) -> int:
     from . import paper
 
     if args.action == "import":
-        from . import paper_import
-
-        need = [k for k in ("official_root", "repo", "commit", "entry", "dims", "name", "out", "classes")
-                if not getattr(args, k)]  # fmt: skip
-        if need:
-            raise SystemExit(
-                "paper import needs " + ", ".join("--" + k.replace("_", "-") for k in need)
-            )
-        off = {"repo": args.repo, "commit": args.commit, "entry": args.entry}
-        if json.loads(args.init_args):
-            off["init_args"] = json.loads(args.init_args)
-        dims = [int(x) for x in args.dims.split(",")]
-        try:
-            text = paper_import.draft(
-                off, args.official_root, args.kind, dims, args.name, args.classes, out_path=args.out
-            )
-        except paper_import.ImportUnsupported as e:
-            print(f"[paper] cannot draft a card: {e}\n        use the authors' class as it is: a card with "
-                  "`official` and no `architecture` (fidelity level A), or write the network by hand")  # fmt: skip
-            return 1
-        Path(args.out).write_text(text, encoding="utf-8")
-        r = paper.check(paper.load(args.out))
-        print(f"[paper] {args.out}: {len(r['nodes'])} nodes, {r.get('params')} parameters; "
-              f"now run: dlnet paper verify {args.out} --official-root {args.official_root}")  # fmt: skip
-        return 0 if r["ok"] else 1
+        return _paper_import(args)
     if not args.cards:
         raise CliError("give at least one card file (.yaml/.json)")
     bad, reports = 0, []
@@ -118,31 +154,13 @@ def _paper(args) -> int:
         try:
             card = paper.load(path)
             if args.action == "check":
-                r = paper.check(card, args.classes)
-                reports.append(r)
-                if args.json:
-                    bad += not r["ok"]
-                    continue
-                print(f"[paper] {r['name']}: level {r['level']}, parameters {r.get('params')}"
-                      + (f" (paper {r['reported_params']:,}, {r['params_diff']:+.1%})" if r.get("reported_params") else ""))  # fmt: skip
-                for n in r["nodes"]:
-                    print(f"    {n['id']:<16} -> {n['kind']} {n['shape']}")
-                for issue in r["issues"]:
-                    print(f"  problem: {issue}")
-                bad += not r["ok"]
+                bad += _paper_check(args, card, reports)
             elif args.action == "build":
                 if not (args.out or args.into):
                     raise SystemExit("paper build needs --out DIR or --into <DLNet output folder>")
                 paper.build(card, args.out, args.into, args.classes)
             else:
-                if not args.official_root:
-                    raise SystemExit(
-                        "paper verify needs --official-root (a checkout of the authors' repository)"
-                    )
-                r = paper.verify(card, args.official_root)
-                print(f"[paper] {r['paper']}: level {r['level']}, parameters {r['params_card']:,} vs "
-                      f"{r['params_official']:,}, max |diff| {r.get('max_abs_diff')}  {r.get('note', '')}")  # fmt: skip
-                bad += r["level"] != "B"
+                bad += _paper_verify(args, card)
         except paper.CardError as e:
             print(f"[paper] {path}: {e}", file=sys.stderr if args.json else sys.stdout)
             bad += 1
@@ -153,9 +171,8 @@ def _paper(args) -> int:
     return 1 if bad else 0
 
 
-def _design_args(d, plugins) -> None:
-    """Options of `design`, shared with `plan` (which estimates the same run without training)."""
-    from .cli_util import add_device_options, budget_arg, env_default, positive_int
+def _data_options(d) -> None:
+    from .cli_util import env_default
 
     g = d.add_argument_group("Data")
     g.add_argument(
@@ -180,6 +197,10 @@ def _design_args(d, plugins) -> None:
     g.add_argument("--json", action="store_true",
                    help="print the result as JSON on stdout (progress goes to stderr)")  # fmt: skip
 
+
+def _budget_options(d) -> None:
+    from .cli_util import add_device_options, budget_arg, env_default, positive_int
+
     g = d.add_argument_group("Budget and hardware")
     g.add_argument("-b", "--budget", type=budget_arg, default=env_default("DLNET_BUDGET", "5m"),
                    help="budget of the whole run: " + BUDGET_HELP + " (env DLNET_BUDGET)")  # fmt: skip
@@ -199,6 +220,8 @@ def _design_args(d, plugins) -> None:
     )
     g.add_argument("--max-params", help="drop candidates with more parameters, e.g. 500k")
 
+
+def _search_options(d) -> None:
     g = d.add_argument_group("Search")
     g.add_argument(
         "--per-family", type=int, default=8, help="random configurations per model family"
@@ -257,6 +280,8 @@ def _design_args(d, plugins) -> None:
         help="lr/batch/wd estimation: auto = only for finalists run >= 2 times (noise measurable)",
     )  # fmt: skip
 
+
+def _objective_options(d) -> None:
     g = d.add_argument_group("Objective")
     g.add_argument(
         "--objective", default="accuracy", choices=["accuracy", "params", "flops", "balanced", "pareto"],
@@ -276,6 +301,8 @@ def _design_args(d, plugins) -> None:
     g.add_argument("--target-cost", help="balanced: target cost T, e.g. 200k params (default: pool median)")  # fmt: skip
     g.add_argument("--cost-weight", type=float, default=-0.07, help="balanced: exponent w (MnasNet: -0.07)")  # fmt: skip
 
+
+def _advisor_options(d) -> None:
     g = d.add_argument_group("Advisor and papers")
     g.add_argument(
         "--context",
@@ -304,9 +331,21 @@ def _design_args(d, plugins) -> None:
                    help="also train every paper card once with its authors' recipe (card `training`)")  # fmt: skip
     g.add_argument("--paper-epochs", type=int, default=100, help="epoch cap of --paper-recipe")
 
+
+def _plugin_options(d, plugins) -> None:
     g = d.add_argument_group("Plugin options (each applies to its own data type)")
     for p in plugins._registry().values():
         p.add_arguments(g)
+
+
+def _design_args(d, plugins) -> None:
+    """Options of `design`, shared with `plan` (which estimates the same run without training)."""
+    _data_options(d)
+    _budget_options(d)
+    _search_options(d)
+    _objective_options(d)
+    _advisor_options(d)
+    _plugin_options(d, plugins)
 
 
 def build_parser() -> argparse.ArgumentParser:

@@ -133,23 +133,8 @@ class Trials:
 
     # ------------------------------------------------------------------ start
 
-    def start(self, package: str, data: str, hparams: dict | None = None, backend: str = "local",
-              title: str | None = None, promote: bool = False, options: dict | None = None) -> dict:  # fmt: skip
-        """Create a trial of `package` on `data` and start training it. `hparams` may hold any of FLAGS
-        (target, epochs, seed, device, amp, lr, wd, batch, x_key, y_key, cube_key, gt_key, gt)."""
-        if backend not in BACKENDS:
-            raise ServiceError(f"unknown backend {backend!r}: one of {', '.join(BACKENDS)}")
-        colab_opts = None
-        if backend == "colab":
-            colab_opts = self._colab_gate(options or {})
-        pkg = self.ws.path(package, must_exist=True)
-        cfg = _read(pkg / "config.yaml")
-        if cfg is None or not (pkg / "train.py").exists():
-            raise ServiceError(
-                f"{self.ws.rel(pkg)} is not a trainable package (config.yaml and train.py)"
-            )
-        manifest.verify(pkg)  # a train.py / model.py edited after the export is not run
-        data_path = self.ws.path(data, must_exist=True)
+    def _resolve_hparams(self, pkg: Path, hparams: dict | None) -> dict:
+        """The package's promoted defaults (best_hparams.json) overridden by `hparams`; validated."""
         best = (
             _read(pkg / "best_hparams.json") or {}
         )  # written by a promoted sweep: the defaults of this package
@@ -173,17 +158,39 @@ class Trials:
             )
         if hp.get("gt"):
             hp["gt"] = self.ws.rel(self.ws.path(hp["gt"], must_exist=True))
+        return hp
+
+    def _assign_gpu(self, hp: dict) -> None:
+        """Several GPUs: put the trial on the one with the fewest trainings."""
+        gpus = envsetup.scan()["gpus"] if self.jobs is not None else []
+        running = [x.get("hparams", {}).get("device") for x in self.listing(200, "running")]
+        running += [x.get("hparams", {}).get("device") for x in self.listing(200, "queued")]
+        pick = envsetup.pick_gpu(running, len(gpus))
+        if pick:
+            hp["device"] = pick
+
+    def start(self, package: str, data: str, hparams: dict | None = None, backend: str = "local",
+              title: str | None = None, promote: bool = False, options: dict | None = None) -> dict:  # fmt: skip
+        """Create a trial of `package` on `data` and start training it. `hparams` may hold any of FLAGS
+        (target, epochs, seed, device, amp, lr, wd, batch, x_key, y_key, cube_key, gt_key, gt)."""
+        if backend not in BACKENDS:
+            raise ServiceError(f"unknown backend {backend!r}: one of {', '.join(BACKENDS)}")
+        colab_opts = None
+        if backend == "colab":
+            colab_opts = self._colab_gate(options or {})
+        pkg = self.ws.path(package, must_exist=True)
+        cfg = _read(pkg / "config.yaml")
+        if cfg is None or not (pkg / "train.py").exists():
+            raise ServiceError(
+                f"{self.ws.rel(pkg)} is not a trainable package (config.yaml and train.py)"
+            )
+        manifest.verify(pkg)  # a train.py / model.py edited after the export is not run
+        data_path = self.ws.path(data, must_exist=True)
+        hp = self._resolve_hparams(pkg, hparams)
         if backend == "colab":
             hp.pop("device", None)  # the machine of the session decides
         elif hp.get("device") in (None, "auto", "cuda"):
-            gpus = envsetup.scan()["gpus"] if self.jobs is not None else []
-            running = [x.get("hparams", {}).get("device") for x in self.listing(200, "running")]
-            running += [x.get("hparams", {}).get("device") for x in self.listing(200, "queued")]
-            pick = envsetup.pick_gpu(
-                running, len(gpus)
-            )  # several GPUs: the one with the fewest trainings
-            if pick:
-                hp["device"] = pick
+            self._assign_gpu(hp)
         tid = new_id()
         d = self.dir / tid
         d.mkdir(parents=True)

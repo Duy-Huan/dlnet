@@ -7,10 +7,13 @@ import base64
 import json
 import sys
 
+import mcp_fixtures
 import pytest
 from test_mcp_http import _fetch_svc
 
-from dlnet import mcp_tools, service
+from dlnet import mcp_tools_files, service
+
+svc = mcp_fixtures.svc  # the shared fixture (tests/mcp_fixtures.py)
 from dlnet.service import ServiceError
 
 
@@ -20,13 +23,6 @@ def _py(code):
 
 def nop(*a):
     return None
-
-
-@pytest.fixture
-def svc(tmp_path):
-    s = mcp_tools.Service(tmp_path / "ws", default_wait=30)
-    yield s
-    s.close()
 
 
 def test_arguments_and_small_tools(svc, monkeypatch):
@@ -71,7 +67,7 @@ def test_a_download_over_4_gb_is_refused(tmp_path, monkeypatch):
         def read(self, n):
             return Huge(b"x")
 
-    monkeypatch.setattr(mcp_tools, "_open", lambda req, timeout: Body())
+    monkeypatch.setattr(mcp_tools_files, "_open", lambda req, timeout: Body())
     with pytest.raises(ServiceError, match="larger than 4 GB"):
         svc.tool_fetch({"url": "https://example.org/big.npz"}, nop, lambda: False)
 
