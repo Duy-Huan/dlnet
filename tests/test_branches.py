@@ -688,3 +688,20 @@ def test_official_class_leaves_an_already_imported_stub_module_alone(tmp_path):
     before = sys.modules["json"]
     assert official._official_class(card, tmp_path).__name__ == "Net"
     assert sys.modules["json"] is before  # the real module was not replaced by a stub
+
+
+# ----------------------------------------------------------------------------- notebook.py
+def test_notebook_for_a_package_without_a_zoo_spec_draws_no_diagram(tmp_path):
+    from dlnet import notebook
+
+    out = tmp_path / "run"
+    (out / "top1_mlp").mkdir(parents=True)
+    board = {"task": "classification", "metric": "accuracy", "top_k": [
+        {"name": "top1_mlp", "rank": 1, "params": 100, "val_mean": 0.9, "val_std": 0.01, "epochs": 3, "group": 0}
+    ]}  # fmt: skip
+    (out / "leaderboard.json").write_text(json.dumps(board))
+    (out / "top1_mlp" / "config.yaml").write_text(
+        json.dumps({"plugin": "tabular", "arch": {"family": "mlp"}})  # a classic family: no `spec`
+    )
+    path = notebook.write(out, {"data": "d.csv"}, log=lambda *_: None)
+    assert path.exists() and not (out / "top1_mlp" / "architecture.svg").exists()
