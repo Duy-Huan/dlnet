@@ -726,7 +726,7 @@ def test_fetch_checks_the_connected_address_and_every_redirect(monkeypatch):
     assert isinstance(mcp_tools._PublicHTTPSHandler(), urllib.request.HTTPSHandler)
     called = []
     monkeypatch.setattr(
-        mcp_tools._PublicHTTPSHandler, "do_open", lambda self, cls, req: called.append(cls)
+        mcp_tools._PublicHTTPSHandler, "do_open", lambda self, cls, req, **kw: called.append(cls)
     )
     mcp_tools._PublicHTTPSHandler().https_open(object())
     assert called == [mcp_tools._PublicHTTPSConnection]
@@ -2173,3 +2173,73 @@ def test_opt_dlnet_is_not_unknown_when_only_one_package_manager_exists(monkeypat
         lambda s, *a, **k: Path("/opt/dlnet/dlnet") if s == exe else real(s, *a, **k),
     )
     assert selfmanage.detect_install().kind == "rpm"
+
+
+# --- BUG-001: HTTPS from the installed bundle (qa/reports/2.5.0/bugs/BUG-001.md) ---
+
+
+class _FakeTLS:
+    def __init__(self):
+        self.loaded = []
+
+    def load_verify_locations(self, path):
+        self.loaded.append(path)
+
+
+@pytest.mark.regression
+def test_tls_context_adds_the_system_ca_bundle_the_frozen_bundle_does_not_know(
+    monkeypatch, tmp_path
+):
+    """`dlnet update` failed CERTIFICATE_VERIFY_FAILED in the rpm: its OpenSSL had no CA store."""
+    from dlnet import netutil
+
+    first = tmp_path / "ca-bundle.crt"
+    second = tmp_path / "other.crt"
+    first.write_text("x")
+    second.write_text("x")
+    fake = _FakeTLS()
+    monkeypatch.setattr(netutil.ssl, "create_default_context", lambda: fake)
+    monkeypatch.setattr(netutil, "CA_BUNDLES", (str(tmp_path / "missing"), str(first), str(second)))
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    assert netutil.tls_context() is fake
+    assert fake.loaded == [str(first)]  # the first bundle that exists, only that one
+
+
+@pytest.mark.regression
+def test_tls_context_prefers_ssl_cert_file_and_survives_an_unreadable_bundle(monkeypatch, tmp_path):
+    import ssl
+
+    from dlnet import netutil
+
+    mine = tmp_path / "mine.pem"
+    mine.write_text("x")
+    fake = _FakeTLS()
+    monkeypatch.setattr(netutil.ssl, "create_default_context", lambda: fake)
+    monkeypatch.setattr(netutil, "CA_BUNDLES", ())
+    monkeypatch.setenv("SSL_CERT_FILE", str(mine))
+    netutil.tls_context()
+    assert fake.loaded == [str(mine)]
+
+    def broken(path):
+        raise ssl.SSLError("bad pem")
+
+    fake.load_verify_locations = broken
+    assert netutil.tls_context() is fake  # a bad file never stops the fetch
+
+
+@pytest.mark.regression
+def test_the_public_https_handler_hands_its_context_to_the_connection(monkeypatch):
+    import urllib.request
+
+    from dlnet import netutil
+
+    seen = {}
+    monkeypatch.setattr(
+        urllib.request.AbstractHTTPHandler,
+        "do_open",
+        lambda self, cls, req, **kw: seen.update(cls=cls, kw=kw) or "reply",
+    )
+    h = netutil._PublicHTTPSHandler()
+    assert h.https_open(object()) == "reply"
+    assert seen["cls"] is netutil._PublicHTTPSConnection
+    assert seen["kw"]["context"] is h._context

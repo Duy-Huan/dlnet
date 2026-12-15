@@ -13,6 +13,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - `promote.yml` is manual (`workflow_dispatch`): a push to `dev` only runs CI, and the agent that owns `main` starts the `dev -> main` merge and the release by hand.
 
 ### Fixed
+- `dlnet update`, the MCP fetch tool and every other HTTPS request of the installed rpm/deb/portable bundle failed with `CERTIFICATE_VERIFY_FAILED`: the bundled OpenSSL knew no CA store. `netutil.tls_context()` now adds `SSL_CERT_FILE` or the first system CA bundle that exists (Fedora, Debian, Alpine, macOS paths) and the opener passes that context to every connection (BUG-001).
 - Install detection no longer reports `unknown` for a package install under `/opt/dlnet` when `rpm -qf` / `dpkg -S` give no answer (seen on the x64 CI container): it also asks about `/usr/bin/dlnet` and then falls back to the package manager the system has.
 - `dlnet update --yes` and `dlnet uninstall --yes` ask `apt` / `dnf` not to ask again (`-y`): without a terminal the package manager aborted at "Is this ok [y/N]" and the package stayed installed. The rpm build skips rpm's post-build `rmbuild` step (it failed after the rpm was written), and the install test shows the container's output when it fails.
 - `Promote dev to main` no longer fails at startup: its `release` job now grants `id-token: write` (needed by the npm provenance job of `release.yml`; a called workflow cannot exceed its caller) and passes `secrets: inherit` so `NPM_TOKEN` reaches the publish step.
