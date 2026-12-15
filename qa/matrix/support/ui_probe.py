@@ -16,7 +16,9 @@ INV = json.loads((HERE / "inventory.json").read_text())
 # POST endpoints called with an empty body: they must answer with a clean 4xx / 200 JSON, never 5xx
 POST_EMPTY = ["/api/job/cancel", "/api/command", "/api/import", "/api/clients/connect", "/api/run/trash",
               "/api/workspace", "/api/reveal", "/api/mcp/settings", "/api/update/check"]  # fmt: skip
-NON_ENGLISH = re.compile("[À-ɏḀ-ỿ]")  # Latin letters with diacritics (Vietnamese etc.)
+NON_ENGLISH = re.compile(
+    "[\u00c0-\u024f\u1e00-\u1eff]"
+)  # Latin letters with diacritics (Vietnamese etc.)
 
 
 def main() -> int:

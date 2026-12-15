@@ -1,0 +1,28 @@
+result: ok=False rc=1
+Traceback (most recent call last):
+  File "entry.py", line 10, in <module>
+  File "dlnet/cli.py", line 1042, in main
+  File "dlnet/cli.py", line 1098, in _main
+  File "dlnet/cli.py", line 1150, in _dispatch_rest
+  File "dlnet/gan_run.py", line 207, in run
+  File "dlnet/gan_run.py", line 215, in _run
+  File "dlnet/gan_run.py", line 196, in _data
+  File "dlnet/array_data.py", line 295, in load_x
+  File "numpy/lib/_npyio_impl.py", line 454, in load
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/dlnet-qa.59hvkC/work/ws/data/data.npz'
+[PYI-11083:ERROR] Failed to execute script 'entry' due to unhandled exception!
+
+ROW FAIL Fail: cli design [missing-file]: a traceback reached the user:
+Traceback (most recent call last):
+  File "entry.py", line 10, in <module>
+  File "dlnet/cli.py", line 1042, in main
+  File "dlnet/cli.py", line 1098, in _main
+  File "dlnet/cli.py", line 1150, in _dispatch_rest
+  File "dlnet/gan_run.py", line 207, in run
+  File "dlnet/gan_run.py", line 215, in _run
+  File "dlnet/gan_run.py", line 196, in _data
+  File "dlnet/array_data.py", line 295, in load_x
+  File "numpy/lib/_npyio_impl.py", line 454, in load
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/dlnet-qa.59hvkC/work/ws/data/data.npz'
+[PYI-11083:ERROR] Failed to execute script 'entry' due to unhandled exception!
+

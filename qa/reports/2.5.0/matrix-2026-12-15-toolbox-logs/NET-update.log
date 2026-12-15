@@ -1,0 +1,7 @@
+BAD update --check: no TLS error: dlnet update: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1011)>
+
+BAD update --check reaches GitHub (exit 0 = current, 1 = newer exists, never 2): rc=2 dlnet update: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1011)>
+
+BAD update --check honours SSL_CERT_FILE: rc=2 dlnet update: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1011)>
+
+NET_UPDATE DONE ok=0 bad=3

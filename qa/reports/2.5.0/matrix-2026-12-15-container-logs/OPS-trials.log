@@ -1,0 +1,18 @@
+OK a design to train from
+OK train finishes and names a trial
+Traceback (most recent call last):
+  File "entry.py", line 10, in <module>
+  File "dlnet/cli.py", line 1042, in main
+  File "dlnet/cli.py", line 1097, in _main
+  File "dlnet/cli.py", line 658, in run_script
+  File "<frozen runpy>", line 287, in run_path
+  File "<frozen runpy>", line 98, in _run_module_code
+  File "<frozen runpy>", line 88, in _run_code
+  File "/tmp/dlnet-qa-support/ops.py", line 414, in <module>
+    sys.exit({"basics": basics, "trials": trials, "sweep": sweep, "env": env, "unfold": unfold, "advisor": advisor,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/dlnet-qa-support/ops.py", line 94, in trials
+    rep.check("list shows it", rc == 0 and tid in o, o[-300:])
+                                           ^^^^^^^^
+TypeError: 'in <string>' requires string as left operand, not dict
+[PYI-10262:ERROR] Failed to execute script 'entry' due to unhandled exception!

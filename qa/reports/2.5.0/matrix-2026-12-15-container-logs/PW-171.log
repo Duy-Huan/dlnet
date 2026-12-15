@@ -1,0 +1,18 @@
+Ctrl-C: exit code 1
+ROW FAIL Fail: Ctrl-C printed a traceback:
+ <module>
+  File "dlnet/cli.py", line 1042, in main
+  File "dlnet/cli.py", line 1098, in _main
+  File "dlnet/cli.py", line 1151, in _dispatch_rest
+  File "dlnet/cli.py", line 192, in design
+  File "dlnet/cli.py", line 406, in _design
+  File "dlnet/search.py", line 357, in run_search
+  File "dlnet/search.py", line 53, in cost
+  File "dlnet/core.py", line 514, in probe_epoch_seconds
+  File "torch/_tensor.py", line 623, in backward
+  File "torch/autograd/__init__.py", line 395, in backward
+  File "torch/autograd/graph.py", line 1113, in _engine_run_backward
+KeyboardInterrupt
+[PYI-30827:ERROR] Failed to execute script 'entry' due to unhandled exception!
+[search] 86 candidates, rungs=(4, 12, 30)
+

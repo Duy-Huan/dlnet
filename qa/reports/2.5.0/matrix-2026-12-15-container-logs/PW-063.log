@@ -1,0 +1,4 @@
+result: ok=True rc=0
+[notebook] /tmp/dlnet-qa.4DTneJ/work/ws/runs/r0/baselines.ipynb and architecture.svg in 1 package(s)
+
+ROW FAIL Fail: cli notebook [missing-file]: succeeded but the product must refuse this input

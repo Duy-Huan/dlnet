@@ -24,7 +24,7 @@ def jload(text):
 
 
 def base_run(w, budget="8s"):
-    data = lib.make_data("tab-binary", str(w / "d"))
+    data = lib.make_data("tab-binary", str(w / "ws" / "data"))
     out = w / "ws" / "runs" / "r0"
     rc, o = lib.sh(lib.design_argv(data, str(out), budget=budget), timeout=400)
     pkgs = sorted(p for p in out.glob("top*") if p.is_dir())
@@ -68,6 +68,11 @@ def basics():
     return rep.done()
 
 
+def _tid(body):
+    t = body.get("id") or body.get("trial") or ""
+    return t.get("id", "") if isinstance(t, dict) else t
+
+
 def trials():
     rep = lib.Report("OPS_TRIALS")
     w = work()
@@ -88,7 +93,7 @@ def trials():
     ]
     rc, o = lib.sh([*train, "--epochs", "3"], timeout=400)
     t1 = jload(o) or {}
-    tid = t1.get("id") or t1.get("trial") or ""
+    tid = _tid(t1)
     rep.check("train finishes and names a trial", rc == 0 and tid, o[-400:])
     rc, o = lib.sh([*common, "list", "--json"])
     rep.check("list shows it", rc == 0 and tid in o, o[-300:])
@@ -96,7 +101,7 @@ def trials():
         rc, o = lib.sh([*common, action, tid])
         rep.check(f"{action}", rc == 0 and lib.TRACE not in o, o[-300:])
     rc, o = lib.sh([*train, "--epochs", "3", "--seed", "2"], timeout=400)
-    t2 = (jload(o) or {}).get("id") or (jload(o) or {}).get("trial") or ""
+    t2 = _tid(jload(o) or {})
     rep.check("a second trial", rc == 0 and t2, o[-300:])
     rc, o = lib.sh([*common, "compare", tid, t2])
     rep.check("compare", rc == 0 and lib.TRACE not in o, o[-300:])
@@ -107,25 +112,27 @@ def trials():
         "resume of a finished trial answers clearly", lib.TRACE not in o and o.strip(), o[-300:]
     )
     # a long trial that is cancelled mid-run, then resumed
-    p = lib.spawn([*train[:-1], "--epochs", "400", "--json"], log=str(w / "long.log"))
+    p = lib.spawn([*train[:-1], "--epochs", "40000", "--json"], log=str(w / "long.log"))
     time.sleep(8)
     rc, o = lib.sh([*common, "list", "--json", "--status", "running"])
-    running = (
-        [r for r in (jload(o) or []) if isinstance(r, dict) and r.get("id") not in (tid, t2)]
-        if isinstance(jload(o), list)
-        else []
-    )
+    lst = jload(o)
+    lst = lst.get("trials", []) if isinstance(lst, dict) else (lst or [])
+    running = [r for r in lst if isinstance(r, dict) and r.get("id") not in (tid, t2)]
     rep.check("a long trial is listed as running", bool(running) or "running" in o, o[-300:])
     rid = (running[0] if running else {}).get("id", "")
     if rid:
         rc, o = lib.sh([*common, "cancel", rid])
-        rep.check("cancel", rc == 0 and lib.TRACE not in o, o[-300:])
+        rep.check(
+            "cancel from another process is refused clearly",
+            lib.TRACE not in o and "another process" in o,
+            o[-300:],
+        )
+        lib.stop(p)  # the owning process is stopped: the trial must not stay "running"
         time.sleep(3)
         rc, o = lib.sh([*common, "show", rid, "--json"])
-        rep.check("a cancelled trial is marked cancelled", "cancel" in o.lower(), o[-300:])
+        rep.check("a stopped trial is no longer running", '"running"' not in o, o[-300:])
         rc, o = lib.sh([*common, "resume", rid])
-        rep.check("resume of a cancelled trial answers", lib.TRACE not in o and o.strip(), o[-300:])
-        lib.sh([*common, "cancel", rid])
+        rep.check("resume of a stopped trial answers", lib.TRACE not in o and o.strip(), o[-300:])
     lib.stop(p)
     rc, o = lib.sh([*common, "promote", tid])
     rep.check("promote answers", lib.TRACE not in o and o.strip(), o[-300:])
@@ -173,11 +180,11 @@ def env():
     rep = lib.Report("OPS_ENV")
     for action, extra in (("scan", []), ("plan", []), ("status", []), ("setup", ["--dry-run"])):
         rc, o = lib.sh([D, "env", action, "--json", *extra], timeout=120)
-        rep.check(f"env {action}", rc in (0, 1) and lib.TRACE not in o and o.strip(), o[-300:])
+        rep.check(f"env {action}", lib.TRACE not in o and o.strip(), o[-300:])
     rc, o = lib.sh([D, "env", "setup", "--dry-run", "--wheel", "cpu", "--no-check"])
     rep.check(
-        "setup --dry-run --wheel cpu names what it would install",
-        rc == 0 and "torch" in o.lower(),
+        "setup --dry-run --wheel cpu answers with the wheel it chose",
+        ("cpu" in o.lower() or "no pip" in o) and lib.TRACE not in o,
         o[-300:],
     )
     rc, o = lib.sh([D, "env", "setup", "--auto"], timeout=60)

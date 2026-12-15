@@ -1,0 +1,13 @@
+OK home is throwaway
+OK register stdio
+OK list shows it registered
+BAD config is under HOME: /opt/ai-sandbox/home/.config/Code/User/mcp.json
+OK config names dlnet mcp --stdio
+OK register twice is idempotent
+OK register a remote url
+OK unregister
+OK list shows it gone
+OK unregister twice does not crash
+OK uninstall dry-run runs
+OK the real HOME was not written
+CLIENT_VSCODE DONE ok=11 bad=1

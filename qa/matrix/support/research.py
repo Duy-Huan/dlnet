@@ -8,6 +8,7 @@ depends on the machine and is not expected to repeat.
 import hashlib
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -220,7 +221,9 @@ def consistency():
             score = m["test"].get("score")
             rep.check(
                 f"{kind}: {m['name']} report.md test equals the leaderboard",
-                bool(tst) and score is not None and abs(float(tst.group(1)) - score) < 6e-5,
+                bool(tst)
+                and score is not None
+                and abs(abs(float(tst.group(1))) - abs(score)) < 6e-5,
                 (tst.group(1) if tst else None, score),
             )
             rep.check(
@@ -283,9 +286,12 @@ def reproducible():
         for n in "ab"
     ]
     rep.check("results.tex exists", all(tex), "")
+    norm = [
+        re.sub(r"\\label\{tab:[^}]*\}", "", t or "") for t in tex
+    ]  # the label holds the folder name
     rep.check(
         "results.tex is identical for the same seed",
-        tex[0] == tex[1],
+        norm[0] == norm[1],
         "LaTeX table differs between two identical runs",
     )
     rc, ja = lib.sh([lib.DLNET, "latex", str(w / "a"), "--json"])

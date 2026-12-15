@@ -56,7 +56,7 @@ def wait_http(url: str, seconds: float = 40, headers=None) -> bool:
     while time.time() < end:
         try:
             req = urllib.request.Request(url, headers=headers or {})
-            urllib.request.urllib.slurp(req, timeout=2)
+            urllib.request.urlopen(req, timeout=2).read()
             return True
         except urllib.error.HTTPError:
             return True  # it answers (401 / 403 are answers)
@@ -138,9 +138,10 @@ class Report:
 class Stdio:
     """A `dlnet mcp --stdio` process driven with raw JSON-RPC lines."""
 
-    def __init__(self, env=None, extra=()):
+    def __init__(self, env=None, extra=(), wrap=None):
+        argv = [DLNET, "mcp", "--stdio", *extra]
         self.p = subprocess.Popen(
-            [DLNET, "mcp", "--stdio", *extra],
+            wrap(argv) if wrap else argv,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

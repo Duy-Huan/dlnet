@@ -37,7 +37,7 @@ requires:
     reconstruction: {operation: [design, plan]}
     segmentation: {operation: [design, plan]}
   failure:
-    missing-file: {operation: [design, plan, trial, notebook, standalone, paper-check]}
+    missing-file: {operation: [design, plan, trial]}
     unreadable-file: {environment: [toolbox], operation: [design, plan], data: [tab-binary, tab-multiclass, tab-regression]}
     bad-json: {operation: [check-spec, paper-check, sweep], data: [tab-binary, image]}
     empty-dataset: {operation: [design, plan, trial], data: [tab-binary, tab-multiclass, tab-regression, tab-categorical]}

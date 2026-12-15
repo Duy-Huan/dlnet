@@ -1,0 +1,17 @@
+Ctrl-C: exit code 1
+ROW FAIL Fail: Ctrl-C printed a traceback:
+e 1098, in _main
+  File "dlnet/cli.py", line 1151, in _dispatch_rest
+  File "dlnet/cli.py", line 192, in design
+  File "dlnet/cli.py", line 322, in _design
+  File "dlnet/proxies.py", line 157, in score
+  File "dlnet/proxies.py", line 154, in <lambda>
+  File "dlnet/proxies.py", line 107, in zico
+  File "torch/nn/modules/module.py", line 2979, in zero_grad
+  File "torch/nn/modules/module.py", line 2700, in parameters
+  File "torch/nn/modules/module.py", line 2733, in named_parameters
+  File "torch/nn/modules/module.py", line 2667, in _named_members
+  File "torch/_tensor.py", line 1234, in __hash__
+KeyboardInterrupt
+[PYI-31425:ERROR] Failed to execute script 'entry' due to unhandled exception!
+

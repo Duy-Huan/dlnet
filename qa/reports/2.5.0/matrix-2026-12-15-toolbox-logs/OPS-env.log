@@ -1,0 +1,9 @@
+OK env scan
+OK env plan
+OK env status
+OK env setup
+BAD setup --dry-run --wheel cpu answers with the wheel it chose: [env] cuda: chosen with --wheel
+dlnet env: the packaged program has no pip: use the container, or install DLNet with pip
+
+OK setup --auto does nothing without a GPU
+OPS_ENV DONE ok=5 bad=1

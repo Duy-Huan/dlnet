@@ -1,0 +1,32 @@
+result: ok=False rc=1
+ <module>
+  File "dlnet/cli.py", line 1042, in main
+  File "dlnet/cli.py", line 1098, in _main
+  File "dlnet/cli.py", line 1151, in _dispatch_rest
+  File "dlnet/cli.py", line 192, in design
+  File "dlnet/cli.py", line 583, in _design
+  File "dlnet/export.py", line 299, in export
+  File "shutil.py", line 435, in copy
+  File "shutil.py", line 273, in copyfile
+  File "shutil.py", line 170, in _fastcopy_sendfile
+  File "shutil.py", line 150, in _fastcopy_sendfile
+OSError: [Errno 27] File too large: '/opt/dlnet/_internal/dlnet/core.py' -> '/tmp/dlnet-qa.t7gAwH/my work dir/ws/runs/r1/.dlnet_export_tmp/top1_mlp/core.py'
+[PYI-32134:ERROR] Failed to execute script 'entry' due to unhandled exception!
+
+ROW FAIL Fail: cli design [out-of-disk]: a traceback reached the user:
+ hparams 0.0s/0ep, export 0.0s/0ep
+Traceback (most recent call last):
+  File "entry.py", line 10, in <module>
+  File "dlnet/cli.py", line 1042, in main
+  File "dlnet/cli.py", line 1098, in _main
+  File "dlnet/cli.py", line 1151, in _dispatch_rest
+  File "dlnet/cli.py", line 192, in design
+  File "dlnet/cli.py", line 583, in _design
+  File "dlnet/export.py", line 299, in export
+  File "shutil.py", line 435, in copy
+  File "shutil.py", line 273, in copyfile
+  File "shutil.py", line 170, in _fastcopy_sendfile
+  File "shutil.py", line 150, in _fastcopy_sendfile
+OSError: [Errno 27] File too large: '/opt/dlnet/_internal/dlnet/core.py' -> '/tmp/dlnet-qa.t7gAwH/my work dir/ws/runs/r1/.dlnet_export_tmp/top1_mlp/core.py'
+[PYI-32134:ERROR] Failed to execute script 'entry' due to unhandled exception!
+

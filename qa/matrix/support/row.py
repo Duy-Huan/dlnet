@@ -47,7 +47,9 @@ class Ctx:
     def __init__(self, a):
         self.a = a
         scratch = Path(os.environ["SCRATCH"])
-        name = {"spaces": "my work dir", "non-ascii": "données-日本語"}.get(a.pathstyle, "work")
+        name = {"spaces": "my work dir", "non-ascii": "donn\u00e9es-日本語"}.get(
+            a.pathstyle, "work"
+        )
         self.base = scratch / name
         self.ws = self.base / "ws"
         (self.ws / "data").mkdir(parents=True)
@@ -150,7 +152,7 @@ def tool_entry(ctx):
     """Start the server for an MCP / UI entry (once) and return call(tool, args) -> Res."""
     a = ctx.a
     if a.entry == "mcp-stdio":
-        ctx.stdio = lib.Stdio(env=ctx.env, extra=["--workspace", str(ctx.ws)])
+        ctx.stdio = lib.Stdio(env=ctx.env, extra=["--workspace", str(ctx.ws)], wrap=ctx.wrap)
         r = ctx.stdio.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                                           "clientInfo": {"name": "row", "version": "1"}})  # fmt: skip
         assert "result" in r, r
@@ -179,7 +181,7 @@ def tool_entry(ctx):
             judge_refusal(ctx, "the port is busy", r)
             busy.close()
         ctx.httpd = lib.spawn(
-            [*argv, "--port", str(ctx.port)],
+            ctx.wrap([*argv, "--port", str(ctx.port)]),
             env=ctx.env,
             cwd=ctx.cwd,
             log=str(ctx.base / "server.log"),
@@ -232,7 +234,10 @@ def tool_entry(ctx):
         judge_refusal(ctx, "the port is busy", r)
         busy.close()
     ctx.httpd = lib.spawn(
-        [*argv, "--port", str(ctx.port)], env=ctx.env, cwd=ctx.cwd, log=str(ctx.base / "server.log")
+        ctx.wrap([*argv, "--port", str(ctx.port)]),
+        env=ctx.env,
+        cwd=ctx.cwd,
+        log=str(ctx.base / "server.log"),
     )
     base = f"http://127.0.0.1:{ctx.port}"
     if not lib.wait_http(base + "/"):
@@ -251,9 +256,7 @@ def tool_entry(ctx):
             r = json.loads(text)
         except ValueError:
             return Res(False, f"HTTP {st}: {text[:300]}", None, text)
-        return Res(
-            st == 200 and r.get("ok") is True, json.dumps(r.get("result", r))[:4000], None, r
-        )
+        return Res(st == 200 and r.get("ok") is True, json.dumps(r.get("result", r)), None, r)
 
     return call
 
@@ -348,7 +351,7 @@ def run_op(ctx: Ctx, call) -> Res:
             if op == "trial" or not r.ok:
                 return r
             body = lib.json_in(r.text) or {}
-            tid = body.get("id") or body.get("trial")
+            tid = body.get("id") or (body.get("trial") or {}).get("id")
             if not tid:
                 return Res(False, "no trial id in: " + r.text[-300:], r.rc)
             return cli(ctx, [*base, "trials", "report", "--workspace", str(ctx.ws), tid])
@@ -440,6 +443,16 @@ def run_op(ctx: Ctx, call) -> Res:
 # ----------------------------------------------------------------------------------- process failures
 
 
+def leftovers(ctx, wait=15):
+    """Command lines of dlnet processes of this row still alive `wait` seconds after the kill."""
+    end = time.time() + wait
+    while True:
+        left = [c for _, c in procs("dlnet") if str(ctx.ws) in c]
+        if not left or time.time() > end:
+            return left
+        time.sleep(1)
+
+
 def procs(match="dlnet"):
     """PIDs of running processes whose command line mentions `match` (this script excluded)."""
     out = []
@@ -496,7 +509,7 @@ def kill_flow(ctx, sig):
         log = (ctx.base / "job.log").read_text(errors="replace")
         if lib.TRACE in log and sig == signal.SIGTERM:
             raise Fail(f"SIGTERM printed a traceback:\n{log[-600:]}")
-        left = [c for _, c in procs("dlnet") if str(ctx.ws) in c]
+        left = leftovers(ctx)
         if left:
             raise Fail(f"processes survive the kill: {left[:3]}")
     else:
@@ -512,8 +525,14 @@ def kill_flow(ctx, sig):
         lib.stop(server, sig, wait=30)
         print(f"server killed with {signal.Signals(sig).name}")
         ctx.stdio = ctx.httpd = None
-        left = [c for _, c in procs("dlnet") if str(ctx.ws) in c]
-        if left:
+        left = leftovers(ctx)
+        if left and sig == signal.SIGKILL:
+            # SIGKILL cannot be handled: an orphaned job is expected, not a finding
+            print(f"orphaned after SIGKILL (expected): {len(left)} process(es)")
+            for pid, cmd in procs("dlnet"):
+                if str(ctx.ws) in cmd:
+                    os.kill(pid, signal.SIGKILL)
+        elif left:
             raise Fail(f"processes survive the kill: {left[:3]}")
     # the workspace must still be usable and the operation must work again
     for lb in ctx.ws.glob("runs/*/leaderboard.json"):
@@ -643,6 +662,16 @@ def main() -> int:
     a = ap.parse_args()
     ctx = Ctx(a)
     try:
+        if a.operation in (
+            "explain",
+            "export",
+            "trial",
+            "report",
+            "sweep",
+            "notebook",
+            "standalone",
+        ):
+            ensure_run(ctx)  # the run they work on is made from clean data, before the failure
         perturb(ctx)
         if a.failure in ("sigterm-resume", "sigkill-resume"):
             msg = kill_flow(

@@ -241,6 +241,9 @@ def prelude(t: Target, scratch: str, real_home: str, extra: dict[str, str]) -> s
     }  # fmt: skip
     lines = [f"export {k}={shlex.quote(v)}" for k, v in env.items()]
     lines += [
+        # the toolbox exports XDG_* and CODEX_HOME that point into the REAL home: drop them,
+        # otherwise the product honours them and writes there
+        "unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_STATE_HOME XDG_DATA_HOME CODEX_HOME APPDATA",
         'export HOME="$SCRATCH/home" DLNET_WORKSPACE="$SCRATCH/ws"',
         'mkdir -p "$HOME" "$DLNET_WORKSPACE" "$QA_ART"; cd "$SCRATCH"',
     ]
@@ -257,9 +260,15 @@ def probe_need(t: Target, need: str, cache: dict, ctx: dict) -> str:
             rc, _ = t.exec("timeout 8 bash -c '</dev/tcp/github.com/443'", 30)
             why = "" if rc == 0 else "no network from the target (github.com:443)"
         elif need == "browser":
-            rc, _ = t.exec("command -v chromium-browser chromium >/dev/null", 30)
+            rc, _ = t.exec(
+                "test -x /usr/lib64/chromium-browser/headless_shell || command -v chromium-browser >/dev/null || command -v chromium >/dev/null",
+                30,
+            )
             if rc:
-                rc, out = t.exec(f"{t.sudo} dnf install -y chromium", 900)
+                rc, out = t.exec(
+                    f"{t.sudo} dnf install -y --setopt=install_weak_deps=False chromium-headless",
+                    2400,
+                )
                 why = "" if rc == 0 else f"chromium cannot be installed: {out[-200:].strip()}"
         elif need == "upgrade":
             why = "" if ctx.get("upgrade_from") else "run with --upgrade-from X"

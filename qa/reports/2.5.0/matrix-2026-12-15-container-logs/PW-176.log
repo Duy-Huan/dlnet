@@ -1,0 +1,28 @@
+result: ok=False rc=1
+ in _design
+  File "dlnet/plugins/tabular.py", line 117, in reference
+  File "dlnet/reference.py", line 42, in run_reference
+  File "sklearn/linear_model/_base.py", line 414, in predict
+  File "sklearn/linear_model/_base.py", line 389, in decision_function
+  File "sklearn/utils/validation.py", line 3041, in validate_data
+  File "sklearn/utils/validation.py", line 1083, in check_array
+  File "sklearn/utils/validation.py", line 133, in _assert_all_finite
+  File "sklearn/utils/validation.py", line 182, in _assert_all_finite_element_wise
+ValueError: Input X contains infinity or a value too large for dtype('float32').
+[PYI-31694:ERROR] Failed to execute script 'entry' due to unhandled exception!
+
+ROW FAIL Fail: cli design [nan-data]: a traceback reached the user:
+ 1151, in _dispatch_rest
+  File "dlnet/cli.py", line 192, in design
+  File "dlnet/cli.py", line 276, in _design
+  File "dlnet/plugins/tabular.py", line 117, in reference
+  File "dlnet/reference.py", line 42, in run_reference
+  File "sklearn/linear_model/_base.py", line 414, in predict
+  File "sklearn/linear_model/_base.py", line 389, in decision_function
+  File "sklearn/utils/validation.py", line 3041, in validate_data
+  File "sklearn/utils/validation.py", line 1083, in check_array
+  File "sklearn/utils/validation.py", line 133, in _assert_all_finite
+  File "sklearn/utils/validation.py", line 182, in _assert_all_finite_element_wise
+ValueError: Input X contains infinity or a value too large for dtype('float32').
+[PYI-31694:ERROR] Failed to execute script 'entry' due to unhandled exception!
+

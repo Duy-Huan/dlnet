@@ -1,0 +1,16 @@
+Ctrl-C: exit code 1
+ROW FAIL Fail: Ctrl-C printed a traceback:
+y", line 249, in inner
+  File "torch/_library/custom_ops.py", line 310, in __init__
+  File "torch/_library/custom_ops.py", line 762, in _register_to_dispatcher
+  File "torch/_library/custom_ops.py", line 798, in _register_fake_dispatcher_impl
+  File "torch/library.py", line 333, in _register_fake
+  File "torch/_library/utils.py", line 45, in get_source
+  File "inspect.py", line 1718, in getframeinfo
+  File "inspect.py", line 1090, in findsource
+  File "inspect.py", line 1016, in getmodule
+  File "<frozen posixpath>", line 424, in realpath
+  File "<frozen posixpath>", line 468, in _joinrealpath
+KeyboardInterrupt
+[PYI-3603464:ERROR] Failed to execute script 'entry' due to unhandled exception!
+

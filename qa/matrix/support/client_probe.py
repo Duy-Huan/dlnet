@@ -28,7 +28,14 @@ def main() -> int:
     rc, out = lib.sh(
         [lib.DLNET, "mcp", "register", c, "--url", "http://127.0.0.1:9/mcp", "--token", "t0k"]
     )
-    rep.check("register a remote url", rc == 0 and "remote" in out, out[-200:])
+    if c == "claude-desktop":  # documented: it only starts local (stdio) servers
+        rep.check(
+            "a remote url is refused in words",
+            rc != 0 and "stdio" in out and lib.TRACE not in out,
+            out[-200:],
+        )
+    else:
+        rep.check("register a remote url", rc == 0 and "remote" in out, out[-200:])
     rc, out = lib.sh([lib.DLNET, "mcp", "unregister", c])
     rep.check("unregister", rc == 0 and "removed" in out, out[-200:])
     rc, out = lib.sh([lib.DLNET, "mcp", "list", "--json"])

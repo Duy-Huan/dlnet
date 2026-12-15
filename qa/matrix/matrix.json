@@ -72,10 +72,10 @@
   ]
  },
  "pairwise": {
-  "rows": 223,
+  "rows": 226,
   "uncovered_pairs": 0,
   "unreachable_pairs": [],
-  "valid_pairs": 828
+  "valid_pairs": 825
  },
  "rows": [
   {
@@ -579,7 +579,7 @@
    "entry": "cli",
    "environment": "container",
    "failure": "missing-file",
-   "operation": "paper-check",
+   "operation": "plan",
    "pathstyle": "other-cwd"
   },
   {
@@ -603,7 +603,7 @@
    "entry": "cli",
    "environment": "container",
    "failure": "none",
-   "operation": "notebook",
+   "operation": "paper-check",
    "pathstyle": "absolute"
   },
   {
@@ -628,7 +628,7 @@
    "environment": "toolbox",
    "failure": "readonly-workspace",
    "operation": "notebook",
-   "pathstyle": "relative"
+   "pathstyle": "absolute"
   },
   {
    "data": "tab-binary",
@@ -971,7 +971,7 @@
    "entry": "cli",
    "environment": "toolbox",
    "failure": "missing-file",
-   "operation": "standalone",
+   "operation": "design",
    "pathstyle": "absolute"
   },
   {
@@ -987,8 +987,8 @@
    "entry": "mcp-http",
    "environment": "container",
    "failure": "no-network",
-   "operation": "design",
-   "pathstyle": "spaces"
+   "operation": "trial",
+   "pathstyle": "home-unset"
   },
   {
    "data": "tab-multiclass",
@@ -996,7 +996,7 @@
    "environment": "container",
    "failure": "none",
    "operation": "check-spec",
-   "pathstyle": "non-ascii"
+   "pathstyle": "spaces"
   },
   {
    "data": "tab-multiclass",
@@ -1004,7 +1004,7 @@
    "environment": "toolbox",
    "failure": "out-of-disk",
    "operation": "trial",
-   "pathstyle": "home-unset"
+   "pathstyle": "non-ascii"
   },
   {
    "data": "tab-multiclass",
@@ -1083,8 +1083,8 @@
    "entry": "ui",
    "environment": "container",
    "failure": "no-network",
-   "operation": "trial",
-   "pathstyle": "home-unset"
+   "operation": "design",
+   "pathstyle": "absolute"
   },
   {
    "data": "tab-regression",
@@ -1092,7 +1092,7 @@
    "environment": "container",
    "failure": "none",
    "operation": "standalone",
-   "pathstyle": "xdg-config"
+   "pathstyle": "home-unset"
   },
   {
    "data": "tab-regression",
@@ -1100,7 +1100,7 @@
    "environment": "container",
    "failure": "out-of-disk",
    "operation": "design",
-   "pathstyle": "relative"
+   "pathstyle": "xdg-config"
   },
   {
    "data": "tab-regression",
@@ -1116,7 +1116,7 @@
    "environment": "toolbox",
    "failure": "readonly-workspace",
    "operation": "export",
-   "pathstyle": "absolute"
+   "pathstyle": "relative"
   },
   {
    "data": "tab-regression",
@@ -1236,7 +1236,7 @@
    "environment": "container",
    "failure": "no-network",
    "operation": "trial",
-   "pathstyle": "absolute"
+   "pathstyle": "spaces"
   },
   {
    "data": "timeseries",
@@ -1244,22 +1244,6 @@
    "environment": "container",
    "failure": "none",
    "operation": "export",
-   "pathstyle": "spaces"
-  },
-  {
-   "data": "timeseries",
-   "entry": "cli",
-   "environment": "container",
-   "failure": "none",
-   "operation": "standalone",
-   "pathstyle": "home-unset"
-  },
-  {
-   "data": "timeseries",
-   "entry": "cli",
-   "environment": "container",
-   "failure": "none",
-   "operation": "report",
    "pathstyle": "non-ascii"
   },
   {
@@ -1268,6 +1252,14 @@
    "environment": "container",
    "failure": "none",
    "operation": "sweep",
+   "pathstyle": "home-unset"
+  },
+  {
+   "data": "timeseries",
+   "entry": "cli",
+   "environment": "container",
+   "failure": "none",
+   "operation": "report",
    "pathstyle": "other-cwd"
   },
   {
@@ -1275,7 +1267,7 @@
    "entry": "cli",
    "environment": "container",
    "failure": "none",
-   "operation": "sweep",
+   "operation": "standalone",
    "pathstyle": "xdg-config"
   },
   {
@@ -1300,7 +1292,7 @@
    "environment": "container",
    "failure": "port-busy",
    "operation": "check-spec",
-   "pathstyle": "spaces"
+   "pathstyle": "non-ascii"
   },
   {
    "data": "tab-binary",
@@ -1308,7 +1300,7 @@
    "environment": "container",
    "failure": "none",
    "operation": "export",
-   "pathstyle": "relative"
+   "pathstyle": "absolute"
   },
   {
    "data": "tab-binary",
@@ -1332,7 +1324,7 @@
    "environment": "toolbox",
    "failure": "none",
    "operation": "paper-check",
-   "pathstyle": "absolute"
+   "pathstyle": "relative"
   },
   {
    "data": "tab-multiclass",
@@ -1356,7 +1348,7 @@
    "environment": "container",
    "failure": "out-of-disk",
    "operation": "design",
-   "pathstyle": "spaces"
+   "pathstyle": "relative"
   },
   {
    "data": "tab-binary",
@@ -1383,6 +1375,22 @@
    "pathstyle": "spaces"
   },
   {
+   "data": "tab-multiclass",
+   "entry": "cli",
+   "environment": "container",
+   "failure": "none",
+   "operation": "notebook",
+   "pathstyle": "relative"
+  },
+  {
+   "data": "tab-binary",
+   "entry": "cli",
+   "environment": "toolbox",
+   "failure": "none",
+   "operation": "standalone",
+   "pathstyle": "absolute"
+  },
+  {
    "data": "tab-binary",
    "entry": "cli",
    "environment": "container",
@@ -1403,7 +1411,7 @@
    "entry": "cli",
    "environment": "container",
    "failure": "bad-json",
-   "operation": "paper-check",
+   "operation": "sweep",
    "pathstyle": "xdg-config"
   },
   {
@@ -1492,7 +1500,7 @@
    "environment": "container",
    "failure": "out-of-disk",
    "operation": "design",
-   "pathstyle": "non-ascii"
+   "pathstyle": "home-unset"
   },
   {
    "data": "tab-binary",
@@ -1508,7 +1516,7 @@
    "environment": "container",
    "failure": "out-of-disk",
    "operation": "design",
-   "pathstyle": "xdg-config"
+   "pathstyle": "spaces"
   },
   {
    "data": "tab-binary",
@@ -1524,15 +1532,15 @@
    "environment": "container",
    "failure": "port-busy",
    "operation": "plan",
-   "pathstyle": "non-ascii"
+   "pathstyle": "other-cwd"
   },
   {
    "data": "tab-binary",
    "entry": "mcp-http",
    "environment": "container",
    "failure": "port-busy",
-   "operation": "check-spec",
-   "pathstyle": "other-cwd"
+   "operation": "design",
+   "pathstyle": "spaces"
   },
   {
    "data": "tab-binary",
@@ -1716,6 +1724,14 @@
    "environment": "container",
    "failure": "none",
    "operation": "check-spec",
+   "pathstyle": "other-cwd"
+  },
+  {
+   "data": "tab-binary",
+   "entry": "mcp-stdio",
+   "environment": "container",
+   "failure": "none",
+   "operation": "check-spec",
    "pathstyle": "home-unset"
   },
   {
@@ -1756,7 +1772,7 @@
    "environment": "container",
    "failure": "none",
    "operation": "export",
-   "pathstyle": "non-ascii"
+   "pathstyle": "spaces"
   },
   {
    "data": "tab-multiclass",
@@ -1783,14 +1799,6 @@
    "pathstyle": "xdg-config"
   },
   {
-   "data": "tab-multiclass",
-   "entry": "cli",
-   "environment": "container",
-   "failure": "missing-file",
-   "operation": "notebook",
-   "pathstyle": "spaces"
-  },
-  {
    "data": "tab-binary",
    "entry": "cli",
    "environment": "container",
@@ -1803,8 +1811,24 @@
    "entry": "cli",
    "environment": "container",
    "failure": "none",
+   "operation": "notebook",
+   "pathstyle": "spaces"
+  },
+  {
+   "data": "tab-binary",
+   "entry": "cli",
+   "environment": "container",
+   "failure": "none",
    "operation": "paper-check",
-   "pathstyle": "relative"
+   "pathstyle": "other-cwd"
+  },
+  {
+   "data": "tab-binary",
+   "entry": "cli",
+   "environment": "container",
+   "failure": "none",
+   "operation": "paper-check",
+   "pathstyle": "xdg-config"
   },
   {
    "data": "tab-binary",
@@ -1812,7 +1836,7 @@
    "environment": "container",
    "failure": "none",
    "operation": "report",
-   "pathstyle": "other-cwd"
+   "pathstyle": "non-ascii"
   },
   {
    "data": "tab-binary",
@@ -1831,7 +1855,7 @@
    "pathstyle": "relative"
   },
   {
-   "data": "tab-binary",
+   "data": "tab-multiclass",
    "entry": "cli",
    "environment": "container",
    "failure": "none",
@@ -9211,12 +9235,12 @@
     "entry": "cli",
     "environment": "container",
     "failure": "missing-file",
-    "operation": "paper-check",
+    "operation": "plan",
     "pathstyle": "other-cwd"
    },
    "cleanup": "",
    "covers": [
-    "cli:paper",
+    "cli:plan",
     "plugin:tabular"
    ],
    "expect": [
@@ -9230,14 +9254,14 @@
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation paper-check --data tab-binary --failure missing-file --pathstyle other-cwd --env container",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation plan --data tab-binary --failure missing-file --pathstyle other-cwd --env container",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
    "timeout": 420,
-   "title": "cli paper-check on tab-binary, failure missing-file, path other-cwd"
+   "title": "cli plan on tab-binary, failure missing-file, path other-cwd"
   },
   {
    "axes": {
@@ -9314,12 +9338,12 @@
     "entry": "cli",
     "environment": "container",
     "failure": "none",
-    "operation": "notebook",
+    "operation": "paper-check",
     "pathstyle": "absolute"
    },
    "cleanup": "",
    "covers": [
-    "cli:notebook",
+    "cli:paper",
     "plugin:tabular"
    ],
    "expect": [
@@ -9333,14 +9357,14 @@
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation notebook --data tab-binary --failure none --pathstyle absolute --env container",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation paper-check --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
    "timeout": 420,
-   "title": "cli notebook on tab-binary, failure none, path absolute"
+   "title": "cli paper-check on tab-binary, failure none, path absolute"
   },
   {
    "axes": {
@@ -9418,7 +9442,7 @@
     "environment": "toolbox",
     "failure": "readonly-workspace",
     "operation": "notebook",
-    "pathstyle": "relative"
+    "pathstyle": "absolute"
    },
    "cleanup": "",
    "covers": [
@@ -9436,14 +9460,14 @@
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation notebook --data tab-binary --failure readonly-workspace --pathstyle relative --env toolbox",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation notebook --data tab-binary --failure readonly-workspace --pathstyle absolute --env toolbox",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
    "timeout": 420,
-   "title": "cli notebook on tab-binary, failure readonly-workspace, path relative"
+   "title": "cli notebook on tab-binary, failure readonly-workspace, path absolute"
   },
   {
    "axes": {
@@ -10894,12 +10918,12 @@
     "entry": "cli",
     "environment": "toolbox",
     "failure": "missing-file",
-    "operation": "standalone",
+    "operation": "design",
     "pathstyle": "absolute"
    },
    "cleanup": "",
    "covers": [
-    "cli:standalone",
+    "cli:design",
     "plugin:tabular"
    ],
    "expect": [
@@ -10913,14 +10937,14 @@
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation standalone --data tab-multiclass --failure missing-file --pathstyle absolute --env toolbox",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-multiclass --failure missing-file --pathstyle absolute --env toolbox",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
    "timeout": 420,
-   "title": "cli standalone on tab-multiclass, failure missing-file, path absolute"
+   "title": "cli design on tab-multiclass, failure missing-file, path absolute"
   },
   {
    "axes": {
@@ -10963,12 +10987,12 @@
     "entry": "mcp-http",
     "environment": "container",
     "failure": "no-network",
-    "operation": "design",
-    "pathstyle": "spaces"
+    "operation": "trial",
+    "pathstyle": "home-unset"
    },
    "cleanup": "",
    "covers": [
-    "mcp:tool:dlnet_design",
+    "mcp:tool:dlnet_train",
     "mcp:transport:http-token",
     "plugin:tabular"
    ],
@@ -10983,14 +11007,14 @@
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data tab-multiclass --failure no-network --pathstyle spaces --env container",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation trial --data tab-multiclass --failure no-network --pathstyle home-unset --env container",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
-   "timeout": 420,
-   "title": "mcp-http design on tab-multiclass, failure no-network, path spaces"
+   "timeout": 900,
+   "title": "mcp-http trial on tab-multiclass, failure no-network, path home-unset"
   },
   {
    "axes": {
@@ -10999,7 +11023,7 @@
     "environment": "container",
     "failure": "none",
     "operation": "check-spec",
-    "pathstyle": "non-ascii"
+    "pathstyle": "spaces"
    },
    "cleanup": "",
    "covers": [
@@ -11017,14 +11041,14 @@
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation check-spec --data tab-multiclass --failure none --pathstyle non-ascii --env container",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation check-spec --data tab-multiclass --failure none --pathstyle spaces --env container",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
    "timeout": 420,
-   "title": "ui check-spec on tab-multiclass, failure none, path non-ascii"
+   "title": "ui check-spec on tab-multiclass, failure none, path spaces"
   },
   {
    "axes": {
@@ -11033,7 +11057,7 @@
     "environment": "toolbox",
     "failure": "out-of-disk",
     "operation": "trial",
-    "pathstyle": "home-unset"
+    "pathstyle": "non-ascii"
    },
    "cleanup": "",
    "covers": [
@@ -11052,14 +11076,14 @@
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation trial --data tab-multiclass --failure out-of-disk --pathstyle home-unset --env toolbox",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation trial --data tab-multiclass --failure out-of-disk --pathstyle non-ascii --env toolbox",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
    "timeout": 900,
-   "title": "mcp-stdio trial on tab-multiclass, failure out-of-disk, path home-unset"
+   "title": "mcp-stdio trial on tab-multiclass, failure out-of-disk, path non-ascii"
   },
   {
    "axes": {
@@ -11379,8 +11403,8 @@
     "entry": "ui",
     "environment": "container",
     "failure": "no-network",
-    "operation": "trial",
-    "pathstyle": "home-unset"
+    "operation": "design",
+    "pathstyle": "absolute"
    },
    "cleanup": "",
    "covers": [
@@ -11398,14 +11422,14 @@
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation trial --data tab-regression --failure no-network --pathstyle home-unset --env container",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data tab-regression --failure no-network --pathstyle absolute --env container",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
-   "timeout": 900,
-   "title": "ui trial on tab-regression, failure no-network, path home-unset"
+   "timeout": 420,
+   "title": "ui design on tab-regression, failure no-network, path absolute"
   },
   {
    "axes": {
@@ -11414,7 +11438,7 @@
     "environment": "container",
     "failure": "none",
     "operation": "standalone",
-    "pathstyle": "xdg-config"
+    "pathstyle": "home-unset"
    },
    "cleanup": "",
    "covers": [
@@ -11432,14 +11456,14 @@
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation standalone --data tab-regression --failure none --pathstyle xdg-config --env container",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation standalone --data tab-regression --failure none --pathstyle home-unset --env container",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
    "timeout": 420,
-   "title": "cli standalone on tab-regression, failure none, path xdg-config"
+   "title": "cli standalone on tab-regression, failure none, path home-unset"
   },
   {
    "axes": {
@@ -11448,7 +11472,7 @@
     "environment": "container",
     "failure": "out-of-disk",
     "operation": "design",
-    "pathstyle": "relative"
+    "pathstyle": "xdg-config"
    },
    "cleanup": "",
    "covers": [
@@ -11467,14 +11491,14 @@
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data tab-regression --failure out-of-disk --pathstyle relative --env container",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data tab-regression --failure out-of-disk --pathstyle xdg-config --env container",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
    "timeout": 420,
-   "title": "mcp-http design on tab-regression, failure out-of-disk, path relative"
+   "title": "mcp-http design on tab-regression, failure out-of-disk, path xdg-config"
   },
   {
    "axes": {
@@ -11517,7 +11541,7 @@
     "environment": "toolbox",
     "failure": "readonly-workspace",
     "operation": "export",
-    "pathstyle": "absolute"
+    "pathstyle": "relative"
    },
    "cleanup": "",
    "covers": [
@@ -11536,14 +11560,14 @@
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation export --data tab-regression --failure readonly-workspace --pathstyle absolute --env toolbox",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation export --data tab-regression --failure readonly-workspace --pathstyle relative --env toolbox",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
    "timeout": 420,
-   "title": "mcp-stdio export on tab-regression, failure readonly-workspace, path absolute"
+   "title": "mcp-stdio export on tab-regression, failure readonly-workspace, path relative"
   },
   {
    "axes": {
@@ -12034,7 +12058,7 @@
     "environment": "container",
     "failure": "no-network",
     "operation": "trial",
-    "pathstyle": "absolute"
+    "pathstyle": "spaces"
    },
    "cleanup": "",
    "covers": [
@@ -12054,14 +12078,14 @@
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation trial --data timeseries --failure no-network --pathstyle absolute --env container",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation trial --data timeseries --failure no-network --pathstyle spaces --env container",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
    "timeout": 900,
-   "title": "mcp-http trial on timeseries, failure no-network, path absolute"
+   "title": "mcp-http trial on timeseries, failure no-network, path spaces"
   },
   {
    "axes": {
@@ -12070,7 +12094,7 @@
     "environment": "container",
     "failure": "none",
     "operation": "export",
-    "pathstyle": "spaces"
+    "pathstyle": "non-ascii"
    },
    "cleanup": "",
    "covers": [
@@ -12089,14 +12113,14 @@
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation export --data timeseries --failure none --pathstyle spaces --env container",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation export --data timeseries --failure none --pathstyle non-ascii --env container",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
    "timeout": 420,
-   "title": "ui export on timeseries, failure none, path spaces"
+   "title": "ui export on timeseries, failure none, path non-ascii"
   },
   {
    "axes": {
@@ -12104,12 +12128,12 @@
     "entry": "cli",
     "environment": "container",
     "failure": "none",
-    "operation": "standalone",
+    "operation": "sweep",
     "pathstyle": "home-unset"
    },
    "cleanup": "",
    "covers": [
-    "cli:standalone",
+    "cli:sweep",
     "plugin:arrays",
     "plugin:timeseries"
    ],
@@ -12124,14 +12148,14 @@
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation standalone --data timeseries --failure none --pathstyle home-unset --env container",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation sweep --data timeseries --failure none --pathstyle home-unset --env container",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
-   "timeout": 420,
-   "title": "cli standalone on timeseries, failure none, path home-unset"
+   "timeout": 900,
+   "title": "cli sweep on timeseries, failure none, path home-unset"
   },
   {
    "axes": {
@@ -12140,7 +12164,7 @@
     "environment": "container",
     "failure": "none",
     "operation": "report",
-    "pathstyle": "non-ascii"
+    "pathstyle": "other-cwd"
    },
    "cleanup": "",
    "covers": [
@@ -12159,14 +12183,14 @@
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation report --data timeseries --failure none --pathstyle non-ascii --env container",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation report --data timeseries --failure none --pathstyle other-cwd --env container",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
    "timeout": 420,
-   "title": "cli report on timeseries, failure none, path non-ascii"
+   "title": "cli report on timeseries, failure none, path other-cwd"
   },
   {
    "axes": {
@@ -12174,12 +12198,12 @@
     "entry": "cli",
     "environment": "container",
     "failure": "none",
-    "operation": "sweep",
-    "pathstyle": "other-cwd"
+    "operation": "standalone",
+    "pathstyle": "xdg-config"
    },
    "cleanup": "",
    "covers": [
-    "cli:sweep",
+    "cli:standalone",
     "plugin:arrays",
     "plugin:timeseries"
    ],
@@ -12194,49 +12218,14 @@
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation sweep --data timeseries --failure none --pathstyle other-cwd --env container",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation standalone --data timeseries --failure none --pathstyle xdg-config --env container",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
-   "timeout": 900,
-   "title": "cli sweep on timeseries, failure none, path other-cwd"
-  },
-  {
-   "axes": {
-    "data": "timeseries",
-    "entry": "cli",
-    "environment": "container",
-    "failure": "none",
-    "operation": "sweep",
-    "pathstyle": "xdg-config"
-   },
-   "cleanup": "",
-   "covers": [
-    "cli:sweep",
-    "plugin:arrays",
-    "plugin:timeseries"
-   ],
-   "expect": [
-    "exit 0",
-    "stdout matches: ROW (PASS|SKIP)"
-   ],
-   "group": "PW",
-   "human_steps": "",
-   "id": "PW-150",
-   "image": "",
-   "isolated": false,
-   "needs": [],
-   "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation sweep --data timeseries --failure none --pathstyle xdg-config --env container",
-   "support": [
-    "lib.py",
-    "row.py"
-   ],
-   "tier": "automated",
-   "timeout": 900,
-   "title": "cli sweep on timeseries, failure none, path xdg-config"
+   "timeout": 420,
+   "title": "cli standalone on timeseries, failure none, path xdg-config"
   },
   {
    "axes": {
@@ -12259,7 +12248,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-151",
+   "id": "PW-150",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -12294,7 +12283,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-152",
+   "id": "PW-151",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -12315,11 +12304,46 @@
     "environment": "container",
     "failure": "port-busy",
     "operation": "check-spec",
-    "pathstyle": "spaces"
+    "pathstyle": "non-ascii"
    },
    "cleanup": "",
    "covers": [
     "mcp:tool:dlnet_check_spec",
+    "mcp:transport:http-token",
+    "plugin:tabular"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: ROW (PASS|SKIP)"
+   ],
+   "group": "PW",
+   "human_steps": "",
+   "id": "PW-152",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation check-spec --data tab-regression --failure port-busy --pathstyle non-ascii --env container",
+   "support": [
+    "lib.py",
+    "row.py"
+   ],
+   "tier": "automated",
+   "timeout": 420,
+   "title": "mcp-http check-spec on tab-regression, failure port-busy, path non-ascii"
+  },
+  {
+   "axes": {
+    "data": "tab-binary",
+    "entry": "mcp-http",
+    "environment": "container",
+    "failure": "none",
+    "operation": "export",
+    "pathstyle": "absolute"
+   },
+   "cleanup": "",
+   "covers": [
+    "mcp:tool:dlnet_export",
     "mcp:transport:http-token",
     "plugin:tabular"
    ],
@@ -12334,49 +12358,14 @@
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation check-spec --data tab-regression --failure port-busy --pathstyle spaces --env container",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation export --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
    "timeout": 420,
-   "title": "mcp-http check-spec on tab-regression, failure port-busy, path spaces"
-  },
-  {
-   "axes": {
-    "data": "tab-binary",
-    "entry": "mcp-http",
-    "environment": "container",
-    "failure": "none",
-    "operation": "export",
-    "pathstyle": "relative"
-   },
-   "cleanup": "",
-   "covers": [
-    "mcp:tool:dlnet_export",
-    "mcp:transport:http-token",
-    "plugin:tabular"
-   ],
-   "expect": [
-    "exit 0",
-    "stdout matches: ROW (PASS|SKIP)"
-   ],
-   "group": "PW",
-   "human_steps": "",
-   "id": "PW-154",
-   "image": "",
-   "isolated": false,
-   "needs": [],
-   "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation export --data tab-binary --failure none --pathstyle relative --env container",
-   "support": [
-    "lib.py",
-    "row.py"
-   ],
-   "tier": "automated",
-   "timeout": 420,
-   "title": "mcp-http export on tab-binary, failure none, path relative"
+   "title": "mcp-http export on tab-binary, failure none, path absolute"
   },
   {
    "axes": {
@@ -12399,7 +12388,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-155",
+   "id": "PW-154",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -12434,7 +12423,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-156",
+   "id": "PW-155",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -12455,7 +12444,7 @@
     "environment": "toolbox",
     "failure": "none",
     "operation": "paper-check",
-    "pathstyle": "absolute"
+    "pathstyle": "relative"
    },
    "cleanup": "",
    "covers": [
@@ -12469,19 +12458,19 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-157",
+   "id": "PW-156",
    "image": "",
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation paper-check --data tab-binary --failure none --pathstyle absolute --env toolbox",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation paper-check --data tab-binary --failure none --pathstyle relative --env toolbox",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
    "timeout": 420,
-   "title": "mcp-stdio paper-check on tab-binary, failure none, path absolute"
+   "title": "mcp-stdio paper-check on tab-binary, failure none, path relative"
   },
   {
    "axes": {
@@ -12504,7 +12493,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-158",
+   "id": "PW-157",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -12538,7 +12527,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-159",
+   "id": "PW-158",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -12559,7 +12548,7 @@
     "environment": "container",
     "failure": "out-of-disk",
     "operation": "design",
-    "pathstyle": "spaces"
+    "pathstyle": "relative"
    },
    "cleanup": "",
    "covers": [
@@ -12572,19 +12561,19 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-160",
+   "id": "PW-159",
    "image": "",
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data tab-binary --failure out-of-disk --pathstyle spaces --env container",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data tab-binary --failure out-of-disk --pathstyle relative --env container",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
    "timeout": 420,
-   "title": "ui design on tab-binary, failure out-of-disk, path spaces"
+   "title": "ui design on tab-binary, failure out-of-disk, path relative"
   },
   {
    "axes": {
@@ -12606,7 +12595,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-161",
+   "id": "PW-160",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -12640,7 +12629,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-162",
+   "id": "PW-161",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -12674,7 +12663,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-163",
+   "id": "PW-162",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -12687,6 +12676,74 @@
    "tier": "automated",
    "timeout": 420,
    "title": "ui report on tab-regression, failure none, path spaces"
+  },
+  {
+   "axes": {
+    "data": "tab-multiclass",
+    "entry": "cli",
+    "environment": "container",
+    "failure": "none",
+    "operation": "notebook",
+    "pathstyle": "relative"
+   },
+   "cleanup": "",
+   "covers": [
+    "cli:notebook",
+    "plugin:tabular"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: ROW (PASS|SKIP)"
+   ],
+   "group": "PW",
+   "human_steps": "",
+   "id": "PW-163",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation notebook --data tab-multiclass --failure none --pathstyle relative --env container",
+   "support": [
+    "lib.py",
+    "row.py"
+   ],
+   "tier": "automated",
+   "timeout": 420,
+   "title": "cli notebook on tab-multiclass, failure none, path relative"
+  },
+  {
+   "axes": {
+    "data": "tab-binary",
+    "entry": "cli",
+    "environment": "toolbox",
+    "failure": "none",
+    "operation": "standalone",
+    "pathstyle": "absolute"
+   },
+   "cleanup": "",
+   "covers": [
+    "cli:standalone",
+    "plugin:tabular"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: ROW (PASS|SKIP)"
+   ],
+   "group": "PW",
+   "human_steps": "",
+   "id": "PW-164",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation standalone --data tab-binary --failure none --pathstyle absolute --env toolbox",
+   "support": [
+    "lib.py",
+    "row.py"
+   ],
+   "tier": "automated",
+   "timeout": 420,
+   "title": "cli standalone on tab-binary, failure none, path absolute"
   },
   {
    "axes": {
@@ -12708,7 +12765,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-164",
+   "id": "PW-165",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -12742,7 +12799,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-165",
+   "id": "PW-166",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -12762,12 +12819,12 @@
     "entry": "cli",
     "environment": "container",
     "failure": "bad-json",
-    "operation": "paper-check",
+    "operation": "sweep",
     "pathstyle": "xdg-config"
    },
    "cleanup": "",
    "covers": [
-    "cli:paper",
+    "cli:sweep",
     "plugin:tabular"
    ],
    "expect": [
@@ -12776,19 +12833,19 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-166",
+   "id": "PW-167",
    "image": "",
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation paper-check --data tab-binary --failure bad-json --pathstyle xdg-config --env container",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation sweep --data tab-binary --failure bad-json --pathstyle xdg-config --env container",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
-   "timeout": 420,
-   "title": "cli paper-check on tab-binary, failure bad-json, path xdg-config"
+   "timeout": 900,
+   "title": "cli sweep on tab-binary, failure bad-json, path xdg-config"
   },
   {
    "axes": {
@@ -12811,7 +12868,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-167",
+   "id": "PW-168",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -12846,7 +12903,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-168",
+   "id": "PW-169",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -12881,7 +12938,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-169",
+   "id": "PW-170",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -12916,7 +12973,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-170",
+   "id": "PW-171",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -12950,7 +13007,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-171",
+   "id": "PW-172",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -12984,7 +13041,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-172",
+   "id": "PW-173",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13018,7 +13075,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-173",
+   "id": "PW-174",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13052,7 +13109,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-174",
+   "id": "PW-175",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13086,7 +13143,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-175",
+   "id": "PW-176",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13120,7 +13177,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-176",
+   "id": "PW-177",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13141,7 +13198,7 @@
     "environment": "container",
     "failure": "out-of-disk",
     "operation": "design",
-    "pathstyle": "non-ascii"
+    "pathstyle": "home-unset"
    },
    "cleanup": "",
    "covers": [
@@ -13154,19 +13211,19 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-177",
+   "id": "PW-178",
    "image": "",
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure out-of-disk --pathstyle non-ascii --env container",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure out-of-disk --pathstyle home-unset --env container",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
    "timeout": 420,
-   "title": "cli design on tab-binary, failure out-of-disk, path non-ascii"
+   "title": "cli design on tab-binary, failure out-of-disk, path home-unset"
   },
   {
    "axes": {
@@ -13188,7 +13245,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-178",
+   "id": "PW-179",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13209,7 +13266,7 @@
     "environment": "container",
     "failure": "out-of-disk",
     "operation": "design",
-    "pathstyle": "xdg-config"
+    "pathstyle": "spaces"
    },
    "cleanup": "",
    "covers": [
@@ -13222,19 +13279,19 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-179",
+   "id": "PW-180",
    "image": "",
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure out-of-disk --pathstyle xdg-config --env container",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure out-of-disk --pathstyle spaces --env container",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
    "timeout": 420,
-   "title": "cli design on tab-binary, failure out-of-disk, path xdg-config"
+   "title": "cli design on tab-binary, failure out-of-disk, path spaces"
   },
   {
    "axes": {
@@ -13257,7 +13314,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-180",
+   "id": "PW-181",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13278,46 +13335,11 @@
     "environment": "container",
     "failure": "port-busy",
     "operation": "plan",
-    "pathstyle": "non-ascii"
-   },
-   "cleanup": "",
-   "covers": [
-    "mcp:tool:dlnet_plan",
-    "mcp:transport:http-token",
-    "plugin:tabular"
-   ],
-   "expect": [
-    "exit 0",
-    "stdout matches: ROW (PASS|SKIP)"
-   ],
-   "group": "PW",
-   "human_steps": "",
-   "id": "PW-181",
-   "image": "",
-   "isolated": false,
-   "needs": [],
-   "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation plan --data tab-binary --failure port-busy --pathstyle non-ascii --env container",
-   "support": [
-    "lib.py",
-    "row.py"
-   ],
-   "tier": "automated",
-   "timeout": 420,
-   "title": "mcp-http plan on tab-binary, failure port-busy, path non-ascii"
-  },
-  {
-   "axes": {
-    "data": "tab-binary",
-    "entry": "mcp-http",
-    "environment": "container",
-    "failure": "port-busy",
-    "operation": "check-spec",
     "pathstyle": "other-cwd"
    },
    "cleanup": "",
    "covers": [
-    "mcp:tool:dlnet_check_spec",
+    "mcp:tool:dlnet_plan",
     "mcp:transport:http-token",
     "plugin:tabular"
    ],
@@ -13332,14 +13354,49 @@
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation check-spec --data tab-binary --failure port-busy --pathstyle other-cwd --env container",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation plan --data tab-binary --failure port-busy --pathstyle other-cwd --env container",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
    "timeout": 420,
-   "title": "mcp-http check-spec on tab-binary, failure port-busy, path other-cwd"
+   "title": "mcp-http plan on tab-binary, failure port-busy, path other-cwd"
+  },
+  {
+   "axes": {
+    "data": "tab-binary",
+    "entry": "mcp-http",
+    "environment": "container",
+    "failure": "port-busy",
+    "operation": "design",
+    "pathstyle": "spaces"
+   },
+   "cleanup": "",
+   "covers": [
+    "mcp:tool:dlnet_design",
+    "mcp:transport:http-token",
+    "plugin:tabular"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: ROW (PASS|SKIP)"
+   ],
+   "group": "PW",
+   "human_steps": "",
+   "id": "PW-183",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data tab-binary --failure port-busy --pathstyle spaces --env container",
+   "support": [
+    "lib.py",
+    "row.py"
+   ],
+   "tier": "automated",
+   "timeout": 420,
+   "title": "mcp-http design on tab-binary, failure port-busy, path spaces"
   },
   {
    "axes": {
@@ -13362,7 +13419,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-183",
+   "id": "PW-184",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13396,7 +13453,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-184",
+   "id": "PW-185",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13430,7 +13487,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-185",
+   "id": "PW-186",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13464,7 +13521,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-186",
+   "id": "PW-187",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13498,7 +13555,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-187",
+   "id": "PW-188",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13532,7 +13589,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-188",
+   "id": "PW-189",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13566,7 +13623,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-189",
+   "id": "PW-190",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13600,7 +13657,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-190",
+   "id": "PW-191",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13634,7 +13691,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-191",
+   "id": "PW-192",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13668,7 +13725,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-192",
+   "id": "PW-193",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13703,7 +13760,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-193",
+   "id": "PW-194",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13738,7 +13795,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-194",
+   "id": "PW-195",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13773,7 +13830,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-195",
+   "id": "PW-196",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13808,7 +13865,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-196",
+   "id": "PW-197",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13843,7 +13900,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-197",
+   "id": "PW-198",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13877,7 +13934,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-198",
+   "id": "PW-199",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13911,7 +13968,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-199",
+   "id": "PW-200",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13945,7 +14002,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-200",
+   "id": "PW-201",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -13979,7 +14036,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-201",
+   "id": "PW-202",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -14013,7 +14070,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-202",
+   "id": "PW-203",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -14047,7 +14104,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-203",
+   "id": "PW-204",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -14083,7 +14140,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-204",
+   "id": "PW-205",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -14104,7 +14161,7 @@
     "environment": "container",
     "failure": "none",
     "operation": "check-spec",
-    "pathstyle": "home-unset"
+    "pathstyle": "other-cwd"
    },
    "cleanup": "",
    "covers": [
@@ -14119,19 +14176,54 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-205",
+   "id": "PW-206",
    "image": "",
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation check-spec --data timeseries --failure none --pathstyle home-unset --env container",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation check-spec --data timeseries --failure none --pathstyle other-cwd --env container",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
    "timeout": 420,
-   "title": "mcp-stdio check-spec on timeseries, failure none, path home-unset"
+   "title": "mcp-stdio check-spec on timeseries, failure none, path other-cwd"
+  },
+  {
+   "axes": {
+    "data": "tab-binary",
+    "entry": "mcp-stdio",
+    "environment": "container",
+    "failure": "none",
+    "operation": "check-spec",
+    "pathstyle": "home-unset"
+   },
+   "cleanup": "",
+   "covers": [
+    "mcp:tool:dlnet_check_spec",
+    "mcp:transport:stdio",
+    "plugin:tabular"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: ROW (PASS|SKIP)"
+   ],
+   "group": "PW",
+   "human_steps": "",
+   "id": "PW-207",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation check-spec --data tab-binary --failure none --pathstyle home-unset --env container",
+   "support": [
+    "lib.py",
+    "row.py"
+   ],
+   "tier": "automated",
+   "timeout": 420,
+   "title": "mcp-stdio check-spec on tab-binary, failure none, path home-unset"
   },
   {
    "axes": {
@@ -14155,7 +14247,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-206",
+   "id": "PW-208",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -14191,7 +14283,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-207",
+   "id": "PW-209",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -14226,7 +14318,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-208",
+   "id": "PW-210",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -14261,7 +14353,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-209",
+   "id": "PW-211",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -14282,7 +14374,7 @@
     "environment": "container",
     "failure": "none",
     "operation": "export",
-    "pathstyle": "non-ascii"
+    "pathstyle": "spaces"
    },
    "cleanup": "",
    "covers": [
@@ -14297,19 +14389,19 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-210",
+   "id": "PW-212",
    "image": "",
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation export --data image --failure none --pathstyle non-ascii --env container",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation export --data image --failure none --pathstyle spaces --env container",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
    "timeout": 420,
-   "title": "mcp-stdio export on image, failure none, path non-ascii"
+   "title": "mcp-stdio export on image, failure none, path spaces"
   },
   {
    "axes": {
@@ -14332,7 +14424,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-211",
+   "id": "PW-213",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -14367,7 +14459,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-212",
+   "id": "PW-214",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -14402,7 +14494,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-213",
+   "id": "PW-215",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -14415,40 +14507,6 @@
    "tier": "automated",
    "timeout": 420,
    "title": "mcp-stdio export on tab-binary, failure none, path xdg-config"
-  },
-  {
-   "axes": {
-    "data": "tab-multiclass",
-    "entry": "cli",
-    "environment": "container",
-    "failure": "missing-file",
-    "operation": "notebook",
-    "pathstyle": "spaces"
-   },
-   "cleanup": "",
-   "covers": [
-    "cli:notebook",
-    "plugin:tabular"
-   ],
-   "expect": [
-    "exit 0",
-    "stdout matches: ROW (PASS|SKIP)"
-   ],
-   "group": "PW",
-   "human_steps": "",
-   "id": "PW-214",
-   "image": "",
-   "isolated": false,
-   "needs": [],
-   "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation notebook --data tab-multiclass --failure missing-file --pathstyle spaces --env container",
-   "support": [
-    "lib.py",
-    "row.py"
-   ],
-   "tier": "automated",
-   "timeout": 420,
-   "title": "cli notebook on tab-multiclass, failure missing-file, path spaces"
   },
   {
    "axes": {
@@ -14470,7 +14528,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-215",
+   "id": "PW-216",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -14490,46 +14548,12 @@
     "entry": "cli",
     "environment": "container",
     "failure": "none",
-    "operation": "paper-check",
-    "pathstyle": "relative"
+    "operation": "notebook",
+    "pathstyle": "spaces"
    },
    "cleanup": "",
    "covers": [
-    "cli:paper",
-    "plugin:tabular"
-   ],
-   "expect": [
-    "exit 0",
-    "stdout matches: ROW (PASS|SKIP)"
-   ],
-   "group": "PW",
-   "human_steps": "",
-   "id": "PW-216",
-   "image": "",
-   "isolated": false,
-   "needs": [],
-   "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation paper-check --data tab-binary --failure none --pathstyle relative --env container",
-   "support": [
-    "lib.py",
-    "row.py"
-   ],
-   "tier": "automated",
-   "timeout": 420,
-   "title": "cli paper-check on tab-binary, failure none, path relative"
-  },
-  {
-   "axes": {
-    "data": "tab-binary",
-    "entry": "cli",
-    "environment": "container",
-    "failure": "none",
-    "operation": "report",
-    "pathstyle": "other-cwd"
-   },
-   "cleanup": "",
-   "covers": [
-    "cli:trials",
+    "cli:notebook",
     "plugin:tabular"
    ],
    "expect": [
@@ -14543,14 +14567,116 @@
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation report --data tab-binary --failure none --pathstyle other-cwd --env container",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation notebook --data tab-binary --failure none --pathstyle spaces --env container",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
    "timeout": 420,
-   "title": "cli report on tab-binary, failure none, path other-cwd"
+   "title": "cli notebook on tab-binary, failure none, path spaces"
+  },
+  {
+   "axes": {
+    "data": "tab-binary",
+    "entry": "cli",
+    "environment": "container",
+    "failure": "none",
+    "operation": "paper-check",
+    "pathstyle": "other-cwd"
+   },
+   "cleanup": "",
+   "covers": [
+    "cli:paper",
+    "plugin:tabular"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: ROW (PASS|SKIP)"
+   ],
+   "group": "PW",
+   "human_steps": "",
+   "id": "PW-218",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation paper-check --data tab-binary --failure none --pathstyle other-cwd --env container",
+   "support": [
+    "lib.py",
+    "row.py"
+   ],
+   "tier": "automated",
+   "timeout": 420,
+   "title": "cli paper-check on tab-binary, failure none, path other-cwd"
+  },
+  {
+   "axes": {
+    "data": "tab-binary",
+    "entry": "cli",
+    "environment": "container",
+    "failure": "none",
+    "operation": "paper-check",
+    "pathstyle": "xdg-config"
+   },
+   "cleanup": "",
+   "covers": [
+    "cli:paper",
+    "plugin:tabular"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: ROW (PASS|SKIP)"
+   ],
+   "group": "PW",
+   "human_steps": "",
+   "id": "PW-219",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation paper-check --data tab-binary --failure none --pathstyle xdg-config --env container",
+   "support": [
+    "lib.py",
+    "row.py"
+   ],
+   "tier": "automated",
+   "timeout": 420,
+   "title": "cli paper-check on tab-binary, failure none, path xdg-config"
+  },
+  {
+   "axes": {
+    "data": "tab-binary",
+    "entry": "cli",
+    "environment": "container",
+    "failure": "none",
+    "operation": "report",
+    "pathstyle": "non-ascii"
+   },
+   "cleanup": "",
+   "covers": [
+    "cli:trials",
+    "plugin:tabular"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: ROW (PASS|SKIP)"
+   ],
+   "group": "PW",
+   "human_steps": "",
+   "id": "PW-220",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation report --data tab-binary --failure none --pathstyle non-ascii --env container",
+   "support": [
+    "lib.py",
+    "row.py"
+   ],
+   "tier": "automated",
+   "timeout": 420,
+   "title": "cli report on tab-binary, failure none, path non-ascii"
   },
   {
    "axes": {
@@ -14572,7 +14698,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-218",
+   "id": "PW-221",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -14607,7 +14733,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-219",
+   "id": "PW-222",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -14623,7 +14749,7 @@
   },
   {
    "axes": {
-    "data": "tab-binary",
+    "data": "tab-multiclass",
     "entry": "cli",
     "environment": "container",
     "failure": "none",
@@ -14641,19 +14767,19 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-220",
+   "id": "PW-223",
    "image": "",
    "isolated": false,
    "needs": [],
    "reason": "",
-   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation standalone --data tab-binary --failure none --pathstyle spaces --env container",
+   "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation standalone --data tab-multiclass --failure none --pathstyle spaces --env container",
    "support": [
     "lib.py",
     "row.py"
    ],
    "tier": "automated",
    "timeout": 420,
-   "title": "cli standalone on tab-binary, failure none, path spaces"
+   "title": "cli standalone on tab-multiclass, failure none, path spaces"
   },
   {
    "axes": {
@@ -14675,7 +14801,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-221",
+   "id": "PW-224",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -14709,7 +14835,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-222",
+   "id": "PW-225",
    "image": "",
    "isolated": false,
    "needs": [],
@@ -14743,7 +14869,7 @@
    ],
    "group": "PW",
    "human_steps": "",
-   "id": "PW-223",
+   "id": "PW-226",
    "image": "",
    "isolated": false,
    "needs": [],

@@ -18,20 +18,30 @@ import lib
 HERE = Path(os.path.abspath(__file__)).parent
 INV = json.loads((HERE / "inventory.json").read_text())
 WIDTHS = (360, 768, 1280)
-NON_ENGLISH = re.compile("[À-ɏḀ-ỿ]")
+NON_ENGLISH = re.compile("[\u00c0-\u024f\u1e00-\u1eff]")
 CONSOLE_BAD = re.compile(
     r"(CONSOLE|console).*(error|Uncaught|Failed to load|ERR_|Refused to)", re.IGNORECASE
 )
-BROWSER = shutil.which("chromium-browser") or shutil.which("chromium")
+SHELL = "/usr/lib64/chromium-browser/headless_shell"  # Fedora's chromium-headless (small install)
+BROWSER = (
+    (SHELL if os.path.exists(SHELL) else None)
+    or shutil.which("chromium-browser")
+    or shutil.which("chromium")
+)
+
+
+def clean_env():
+    """The browser is a system program: it must not load the bundle's private libraries."""
+    return {k: v for k, v in os.environ.items() if k != "LD_LIBRARY_PATH"}
 
 
 def shot(url, width, png=None):
-    args = [BROWSER, "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--disable-dev-shm-usage",
+    args = [BROWSER, "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--disable-dev-shm-usage",
             f"--window-size={width},900", "--virtual-time-budget=9000", "--enable-logging=stderr", "--v=0"]  # fmt: skip
     if png:
         args += [f"--screenshot={png}", url]
-        return lib.sh(args, timeout=120)
-    return lib.sh([*args, "--dump-dom", url], timeout=120)
+        return lib.sh(args, timeout=120, env=clean_env())
+    return lib.sh([*args, "--dump-dom", url], timeout=120, env=clean_env())
 
 
 def main() -> int:
@@ -39,7 +49,7 @@ def main() -> int:
     ws = os.environ["DLNET_WORKSPACE"]
     art = Path(os.environ.get("QA_ART", os.environ["SCRATCH"] + "/art"))
     art.mkdir(parents=True, exist_ok=True)
-    rc, v = lib.sh([BROWSER, "--version"])
+    rc, v = lib.sh([BROWSER, "--version"], env=clean_env())
     print(f"browser: {v.strip()}")
     port = lib.free_port()
     p = lib.spawn(

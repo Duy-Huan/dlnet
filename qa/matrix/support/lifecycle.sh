@@ -52,8 +52,12 @@ case $life in
     dlnet uninstall --dry-run >/tmp/dry.log 2>&1; chk "uninstall --dry-run" $? "$(tail -5 /tmp/dry.log)"
     [ -f "$HOME/.claude.json" ]; chk "the dry run removed nothing" $? ""
     dlnet uninstall --yes >/tmp/un.log 2>&1; chk "uninstall --yes" $? "$(tail -8 /tmp/un.log)"
-    hash -r; ! command -v dlnet >/dev/null 2>&1 || [ ! -x "$(command -v dlnet)" ]; chk "dlnet is gone from PATH" $? "$(command -v dlnet)"
-    [ ! -d "$ROOT" ]; chk "$ROOT is removed" $? "$(ls $ROOT | head -3)"
+    if [ "$ch" = tarball ]; then  # a portable folder is not removed by dlnet: it says which folder to delete
+      grep -q "delete the folder" /tmp/un.log; chk "the plan names the folder to delete" $? "$(head -8 /tmp/un.log)"
+    else
+      hash -r; ! command -v dlnet >/dev/null 2>&1 || [ ! -x "$(command -v dlnet)" ]; chk "dlnet is gone from PATH" $? "$(command -v dlnet)"
+      [ ! -d "$ROOT" ]; chk "$ROOT is removed" $? "$(ls $ROOT | head -3)"
+    fi
     [ ! -e "$HOME/.dlnet" ]; chk "no ~/.dlnet is left" $? "$(ls -A $HOME/.dlnet 2>/dev/null | head)"
     ! grep -q dlnet "$HOME/.claude.json" 2>/dev/null; chk "the client entry is gone" $? "$(cat $HOME/.claude.json 2>/dev/null | head -c 300)"
     [ -f "$DLNET_WORKSPACE/d.csv" ]; chk "the workspace is kept" $? "" ;;

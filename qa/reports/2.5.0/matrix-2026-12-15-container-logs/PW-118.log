@@ -1,0 +1,2 @@
+server killed with SIGTERM
+ROW FAIL Fail: processes survive the kill: ['/opt/dlnet/dlnet design --data /tmp/dlnet-qa.n578rv/donnees-日本語/ws/data/data.csv --out /tmp/dlnet-qa.n578rv/donnees-日本語/ws/runs/r1 --budget 40s --topk 1 --target y ']

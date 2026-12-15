@@ -55,7 +55,9 @@ def main() -> int:
         else:
             args = argv_for(k, meta, inv)
         rc, out = lib.sh([lib.DLNET, *args], timeout=120)
-        if rc == 2 and "error: argument" in out and "x" in args:  # a validated text option: try shapes
+        if (
+            rc == 2 and "error: argument" in out and "x" in args
+        ):  # a validated text option: try shapes
             for alt in ("5s", "1", "a.csv", "1,2"):
                 rc, out = lib.sh([lib.DLNET, *[alt if a == "x" else a for a in args]], timeout=120)
                 if rc == 0:
