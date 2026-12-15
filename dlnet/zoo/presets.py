@@ -22,11 +22,8 @@ def n_stages(dims, cap=3, floor=2):
     return max(1, min(cap, int(math.log2(max(side // floor, 1)))))
 
 
-def _cnn_presets(kind, dims, w):
-    s = n_stages(dims)
-    st = range(s)
-    c = lambda i: w * 2**i
-    stem = N("conv_bn_act", out=w, k=3, s=1, act="relu", norm="batch")
+def _cnn_classic(dims, w, s, st, c, stem):
+    """Named CNN families that fit every input size (dict order is the order of the preset list)."""
     p = {
         "lenet": S(*[N("lenet_stage", out=c(i) if i else 6 * w // 8, k=5) for i in st]),
         "vgg": S(*[N("vgg_stage", out=c(i), n=2, norm="batch", pool=2) for i in st]),
@@ -189,58 +186,68 @@ def _cnn_presets(kind, dims, w):
     p["segresnet"] = S(stem, *[S(*([N("conv_bn_act", out=c(i), k=3, s=2, act="identity", norm="batch")] if i else []),
                                  N("segres_block", k=3)) for i in st])  # fmt: skip
     p["nnunet_res"] = S(*[S(N("unet_res_block", out=c(i), k=3, s=2 if i else 1), N("unet_res_block", out=c(i), k=3, s=1)) for i in st])  # fmt: skip
-    if kind == "map":
-        p["res2net"] = S(stem, *[N("res2net_block", out=4 * c(i), s=2 if i else 1, scale=4, base_width=26) for i in st])  # fmt: skip
-        p["sknet"] = S(stem, *[S(N("sk_conv", out=c(i), s=2 if i else 1), N("basic_block", out=c(i), s=1)) for i in st])  # fmt: skip
-        p["resnest"] = S(stem, *[S(N("split_attn", out=c(i), s=2 if i else 1, radix=2), N("basic_block", out=c(i), s=1)) for i in st])  # fmt: skip
-        for att, node in (
-            ("cbam", N("cbam", ratio=8)),
-            ("eca", N("eca", k=0)),
-            ("coord", N("coord_attn", rd_ratio=0.125)),
-            ("gc", N("gc_block", rd_ratio=0.125)),
-        ):
-            p[f"resnet_{att}"] = S(stem, *[S(N("basic_block", out=c(i), s=2 if i else 1), N("basic_block", out=c(i)), node) for i in st])  # fmt: skip
-        p["shufflenet"] = S(
-            N("conv_bn_act", out=2 * w, k=3, s=1, act="relu", norm="batch"),
+    return p
+
+
+def _cnn_map_only(p, dims, w, s, st, c, stem):
+    """Presets for 2-D maps only: attention variants, ShuffleNet, Swin-like and ViT."""
+    p["res2net"] = S(stem, *[N("res2net_block", out=4 * c(i), s=2 if i else 1, scale=4, base_width=26) for i in st])  # fmt: skip
+    p["sknet"] = S(stem, *[S(N("sk_conv", out=c(i), s=2 if i else 1), N("basic_block", out=c(i), s=1)) for i in st])  # fmt: skip
+    p["resnest"] = S(stem, *[S(N("split_attn", out=c(i), s=2 if i else 1, radix=2), N("basic_block", out=c(i), s=1)) for i in st])  # fmt: skip
+    for att, node in (
+        ("cbam", N("cbam", ratio=8)),
+        ("eca", N("eca", k=0)),
+        ("coord", N("coord_attn", rd_ratio=0.125)),
+        ("gc", N("gc_block", rd_ratio=0.125)),
+    ):
+        p[f"resnet_{att}"] = S(stem, *[S(N("basic_block", out=c(i), s=2 if i else 1), N("basic_block", out=c(i)), node) for i in st])  # fmt: skip
+    p["shufflenet"] = S(
+        N("conv_bn_act", out=2 * w, k=3, s=1, act="relu", norm="batch"),
+        *[
+            S(
+                N("shuffle_unit", out=2 * c(i), s=2 if i else 1),
+                N("shuffle_unit", out=2 * c(i), s=1),
+            )
+            for i in st
+        ],
+    )
+    side = min(dims[1:])
+    win = next((x for x in (8, 4, 2) if all(d % (x * 2 ** (s - 1)) == 0 for d in dims[1:])), None)
+    if win and side >= 4:
+        p["swin_like"] = S(
+            N("conv_bn_act", out=w, k=3, s=1, act="identity", norm="layer"),
             *[
-                S(
-                    N("shuffle_unit", out=2 * c(i), s=2 if i else 1),
-                    N("shuffle_unit", out=2 * c(i), s=1),
-                )
-                for i in st
+                S(*([N("patch_merge")] if i else []), N("window_attn", heads=2, window=win, shift=0),
+                  N("window_attn", heads=2, window=win, shift=1))
+                for i in range(s)
             ],
-        )
-        side = min(dims[1:])
-        win = next(
-            (x for x in (8, 4, 2) if all(d % (x * 2 ** (s - 1)) == 0 for d in dims[1:])), None
-        )
-        if win and side >= 4:
-            p["swin_like"] = S(
-                N("conv_bn_act", out=w, k=3, s=1, act="identity", norm="layer"),
-                *[
-                    S(*([N("patch_merge")] if i else []), N("window_attn", heads=2, window=win, shift=0),
-                      N("window_attn", heads=2, window=win, shift=1))
-                    for i in range(s)
-                ],
-            )  # fmt: skip
-        for patch in (4, 2):
-            if all(d % patch == 0 for d in dims[1:]):
-                dim = 4 * w
-                p["vit"] = S(
-                    N("patchify", dim=dim, patch=patch),
-                    N("pos", mode="learned"),
-                    {
-                        "op": "rep",
-                        "n": 2,
-                        "body": N(
-                            "transformer_block", heads=4, ratio=2, out=0, dropout=0.0, causal=0
-                        ),
-                    },
-                )
-                p["hybrid_cnn_transformer"] = S(stem, N("basic_block", out=2 * w, s=2), N("tokens"), N("pos", mode="learned"),
-                                                {"op": "rep", "n": 2, "body": N("transformer_block", heads=4, ratio=2, out=0, dropout=0.0, causal=0)}) \
-                    if (2 * w) % 4 == 0 and min(dims[1:]) >= 4 else None  # fmt: skip
-                break
+        )  # fmt: skip
+    for patch in (4, 2):
+        if all(d % patch == 0 for d in dims[1:]):
+            dim = 4 * w
+            p["vit"] = S(
+                N("patchify", dim=dim, patch=patch),
+                N("pos", mode="learned"),
+                {
+                    "op": "rep",
+                    "n": 2,
+                    "body": N("transformer_block", heads=4, ratio=2, out=0, dropout=0.0, causal=0),
+                },
+            )
+            p["hybrid_cnn_transformer"] = S(stem, N("basic_block", out=2 * w, s=2), N("tokens"), N("pos", mode="learned"),
+                                            {"op": "rep", "n": 2, "body": N("transformer_block", heads=4, ratio=2, out=0, dropout=0.0, causal=0)}) \
+                if (2 * w) % 4 == 0 and min(dims[1:]) >= 4 else None  # fmt: skip
+            break
+
+
+def _cnn_presets(kind, dims, w):
+    s = n_stages(dims)
+    st = range(s)
+    c = lambda i: w * 2**i
+    stem = N("conv_bn_act", out=w, k=3, s=1, act="relu", norm="batch")
+    p = _cnn_classic(dims, w, s, st, c, stem)
+    if kind == "map":
+        _cnn_map_only(p, dims, w, s, st, c, stem)
     return {k: v for k, v in p.items() if v is not None}
 
 
