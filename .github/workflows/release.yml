@@ -1,10 +1,10 @@
 name: Release
 
-# Tao tag vX.Y.Z va GitHub Release tu `main` khi version trong pyproject.toml chua co tag.
-# Release gom wheel, sdist va goi cai cua Windows / macOS / Linux (installers.yml); thieu goi nao
-# thi khong tao tag.
-# Goi tu promote.yml (ngay sau khi dev duoc merge vao main). Co the chay tay (workflow_dispatch)
-# khi auto-merge bi tre, va chay hang tuan de bat kip. Idempotent: da co tag thi bo qua.
+# Creates the tag vX.Y.Z and the GitHub Release from `main` when the version in pyproject.toml has no tag yet.
+# A release contains the wheel, the sdist and the Windows / macOS / Linux installers (installers.yml);
+# if any installer is missing, no tag is created.
+# Called from promote.yml (right after dev is merged into main). Can be run by hand (workflow_dispatch)
+# when auto-merge is delayed, and runs weekly as a safety net. Idempotent: an existing tag means nothing to do.
 
 on:
   workflow_call:
@@ -35,26 +35,26 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Version va CHANGELOG nhat quan
+      - name: Version and CHANGELOG are consistent
         id: v
         run: |
           python scripts/release.py check
           echo "version=$(python scripts/release.py version)" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - name: Da phat hanh chua?
+      - name: Already released?
         id: exists
         env:
           V: ${{ steps.v.outputs.version }}
         run: |
           if git ls-remote --exit-code --tags origin "refs/tags/v${V}" >/dev/null 2>&1; then
             echo "released=true" >> "$GITHUB_OUTPUT"
-            echo "v${V} da co tag, khong lam gi them."
+            echo "v${V} already has a tag, nothing to do."
           else
             echo "released=false" >> "$GITHUB_OUTPUT"
           fi
 
-  # Quy tac (agent.md muc 11): moi tag phat hanh phai kem goi cai cho Windows, macOS, Linux.
-  # Goi cai duoc build va thu TRUOC; thieu mot goi thi khong tao tag.
+  # Rule (agent.md section 11): every release tag ships installers for Windows, macOS and Linux.
+  # The installers are built and tested FIRST; if one is missing, no tag is created.
   installers:
     needs: plan
     if: needs.plan.outputs.released == 'false'
@@ -84,11 +84,11 @@ jobs:
           pattern: installers-*
           path: installers
           merge-multiple: true
-      - name: Du goi cai cho moi he dieu hanh
+      - name: Installers for every operating system
         run: |
           ls -l installers
           python scripts/release.py assets installers
-      - name: Build va thu cai wheel
+      - name: Build the wheel and try installing it
         run: |
           pip install build
           python -m build
@@ -96,7 +96,7 @@ jobs:
           /tmp/smoke/bin/pip install dist/*.whl
           /tmp/smoke/bin/python -c "import dlnet, os; assert dlnet.__version__ == os.environ['V'], dlnet.__version__"
           ls -l dist
-      - name: Tao tag va GitHub Release
+      - name: Create the tag and the GitHub Release
         run: |
           python scripts/release.py notes "$V" > notes.md
           gh release create "v${V}" dist/* installers/* \
@@ -104,7 +104,7 @@ jobs:
             --title "DLNet v${V}" \
             --notes-file notes.md
 
-  # Anh container chinh thuc (dashboard + MCP server): xem image.yml. Chay sau khi tag da tao.
+  # Official container image (dashboard + MCP server): see image.yml. Runs after the tag is created.
   image:
     name: image
     needs: [plan, release]
