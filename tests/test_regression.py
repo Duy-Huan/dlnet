@@ -1027,3 +1027,92 @@ def test_an_unreadable_result_is_not_ok(tmp_path):
         assert d["ok"] is False and "result_error" in d
     finally:
         svc.close()
+
+
+def test_same_name_design_runs_are_reserved(tmp_path):
+    """Two queued dlnet_design(name='x') both passed run_dir (the folder did not exist yet) and the
+    second one silently deleted the first's output. The name is now reserved until the job ends."""
+    import sys
+
+    from dlnet import mcp_tools
+    from dlnet.service import ServiceError
+
+    svc = mcp_tools.Service(tmp_path / "ws", max_jobs=1, default_wait=5)
+    ws = svc.ws
+    try:
+        out = ws.run_dir("x")
+        with pytest.raises(ServiceError, match="reserved"):
+            ws.run_dir("x")
+        # a submit that fails gives the name back
+        with pytest.raises(ServiceError):
+            svc.call("dlnet_design", {"name": "y", "data": "missing.csv"})
+        ws.run_dir("y")
+        ws.release_run(ws.root / "runs" / "y")
+        # the owning job ends: the name is free again (nothing was written there)
+        slow = svc.jobs.submit("design", [sys.executable, "-c", "import time; time.sleep(30)"], out=out)
+        queued = svc.jobs.submit("design", [sys.executable, "-c", "pass"], out=ws.run_dir("z"))
+        with pytest.raises(ServiceError, match="reserved"):
+            ws.run_dir("z")
+        svc.jobs.cancel(queued.id)  # a cancelled queued job releases its name
+        ws.run_dir("z")
+        ws.release_run(ws.root / "runs" / "z")
+        svc.jobs.cancel(slow.id)
+        assert slow.done.wait(30)
+        ws.run_dir("x")
+        ws.release_run(out)
+        # a lock left by a dead process is taken over; a finished run's folder still blocks the name
+        lock = ws.root / "runs" / ".stale.lock"
+        lock.write_text("999999999")
+        ws.run_dir("stale")
+        (ws.root / "runs" / "full").mkdir()
+        (ws.root / "runs" / "full" / "f").write_text("1")
+        with pytest.raises(ServiceError, match="already exists"):
+            ws.run_dir("full")
+        bad = ws.root / "runs" / ".junk.lock"
+        bad.write_text("not a pid")
+        ws.run_dir("junk")
+    finally:
+        svc.close()
+
+
+def test_trial_writes_do_not_race_and_the_sweep_driver_reports_a_crash(tmp_path):
+    """trial.json was written through ONE fixed `trial.json.tmp` with no lock: two threads refreshing the
+    same trial (get, listing, sweep driver, UI, MCP) lost the rename (FileNotFoundError) or interleaved.
+    A sweep driver that hit any other exception died silently and the sweep stayed `running` forever."""
+    import threading
+
+    from dlnet import service, sweep, trials
+
+    p = tmp_path / "trial.json"
+    errs = []
+
+    def hammer(i):
+        try:
+            for n in range(150):
+                trials._write(p, {"who": i, "n": n})
+        except Exception as e:  # pragma: no cover - only on the old code
+            errs.append(e)
+
+    ts = [threading.Thread(target=hammer, args=(i,)) for i in range(6)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert not errs and json.loads(p.read_text())["n"] == 149
+    assert [f.name for f in tmp_path.iterdir()] == ["trial.json"]  # no temp file left behind
+    with pytest.raises(OSError):  # a failed write raises (and leaves no temp file)
+        trials._write(tmp_path / "no-such-dir" / "t.json", {})
+    ws = service.Workspace(tmp_path / "ws")
+    s = sweep.Sweeps(trials.Trials(ws))
+    s.poll = 0.05
+    sid = "sw-260101-000000-abcd"
+    d = s.dir / sid
+    d.mkdir(parents=True)
+    (d / "sweep.json").write_text(json.dumps({"id": sid, "status": "running", "items": []}))
+
+    def boom(_sid):
+        raise ZeroDivisionError("bad")
+
+    s.advance = boom
+    s._drive(sid)
+    s._drivers[sid].join(10)
+    got = json.loads((d / "sweep.json").read_text())
+    assert got["status"] == "failed" and "ZeroDivisionError" in got["error"]

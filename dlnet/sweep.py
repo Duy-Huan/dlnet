@@ -13,8 +13,10 @@ Records live in `<workspace>/sweeps/<id>/sweep.json`; the trials are ordinary tr
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import json
+import os
 import random
 import secrets
 import threading
@@ -155,9 +157,13 @@ class Sweeps:
         return d
 
     def _save(self, d: Path, s: dict) -> None:
-        tmp = d / "sweep.json.part"
-        tmp.write_text(json.dumps(s, indent=1), encoding="utf-8")
-        tmp.replace(d / "sweep.json")
+        tmp = d / f"sweep.json.{os.getpid()}.{secrets.token_hex(4)}.part"  # unique per write
+        try:
+            tmp.write_text(json.dumps(s, indent=1), encoding="utf-8")
+            tmp.replace(d / "sweep.json")
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
 
     def start(self, packages: list[str], data: str, space=None, mode: str = "grid", n: int = 8, seeds: int = 1,
               hparams: dict | None = None, backends=("local",), colab_gpu: str = "T4", hours_each: float = 0.25,
@@ -210,10 +216,23 @@ class Sweeps:
                             return
                     except ServiceError:
                         return
+                    except Exception as e:  # the driver must not die silently: say why the sweep stopped
+                        self._fail(sid, e)
+                        return
                     time.sleep(self.poll)
 
             self._drivers[sid] = threading.Thread(target=loop, daemon=True, name=f"sweep-{sid}")
             self._drivers[sid].start()
+
+    def _fail(self, sid: str, e: Exception) -> None:
+        """Mark a running sweep failed with the reason (its driver thread hit an unexpected error)."""
+        with self.lock, contextlib.suppress(Exception):
+            d = self.path(sid)
+            s = _read(d / "sweep.json")
+            if s and s.get("status") == "running":
+                s.update(status="failed", finished=time.time(),
+                         error=f"the sweep driver stopped: {type(e).__name__}: {e}")  # fmt: skip
+                self._save(d, s)
 
     # ------------------------------------------------------------------ the scheduler
 

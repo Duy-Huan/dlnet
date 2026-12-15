@@ -21,8 +21,10 @@ import ast
 import contextlib
 import json
 import math
+import os
 import secrets
 import shutil
+import threading
 import time
 from pathlib import Path
 
@@ -49,9 +51,13 @@ def _read(path: Path, default=None):
 
 
 def _write(path: Path, obj) -> None:
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(obj, indent=1, default=str), encoding="utf-8")
-    tmp.replace(path)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")  # unique per write
+    try:
+        tmp.write_text(json.dumps(obj, indent=1, default=str), encoding="utf-8")
+        tmp.replace(path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def new_id() -> str:
@@ -96,6 +102,14 @@ class Trials:
     def __init__(self, ws: Workspace, jobs: service.Jobs | None = None, colab_service=None):
         self.ws, self.jobs, self.colab = ws, jobs, colab_service
         self.dir = ws.root / "trials"
+        self._locks: dict[str, threading.RLock] = {}
+        self._locks_guard = threading.Lock()
+
+    def lock(self, trial_id: str) -> threading.RLock:
+        """The lock of one trial: read-modify-write of trial.json (refresh, promote) runs under it,
+        since get, listing, the sweep driver, the UI and the MCP tools all call refresh."""
+        with self._locks_guard:
+            return self._locks.setdefault(trial_id, threading.RLock())
 
     # ------------------------------------------------------------------ paths and records
 
@@ -258,6 +272,13 @@ class Trials:
         """Bring the trial's state up to date with its job (the job may run in another server)."""
         if t["status"] in FINAL:
             return t
+        with self.lock(t["id"]):
+            t = _read(d / "trial.json") or t  # another thread may have refreshed it meanwhile
+            return self._refresh(d, t)
+
+    def _refresh(self, d: Path, t: dict) -> dict:
+        if t["status"] in FINAL:
+            return t
         j = self._job(t.get("job_id"))
         if j is None:
             return t
@@ -364,6 +385,10 @@ class Trials:
         """Copy the weights of a succeeded trial into its original package, so `dlnet_predict` and
         predict.py use them. The previous weights of the package are overwritten."""
         d = self.path(trial_id)
+        with self.lock(trial_id):
+            return self._promote(trial_id, d)
+
+    def _promote(self, trial_id: str, d: Path) -> dict:
         t = _read(d / "trial.json")
         src = d / "package"
         if not (src / "model.pt").exists():

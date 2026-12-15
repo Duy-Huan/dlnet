@@ -122,7 +122,9 @@ class Workspace:
             return str(full)
 
     def run_dir(self, name: str | None, prefix: str = "run") -> Path:
-        """Folder of a NEW run under runs/ (a name is made up when none is given)."""
+        """Folder of a NEW run under runs/ (a name is made up when none is given). The name is
+        reserved (runs/.<name>.lock, created atomically) until the job that owns it ends or
+        `release_run` is called, so two queued runs of one name cannot both pass."""
         if not name:
             name = f"{prefix}-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}"
         if not NAME.match(name):
@@ -132,7 +134,35 @@ class Workspace:
         out = self.root / "runs" / name
         if out.exists() and any(out.iterdir()):
             raise ServiceError(f"run {name!r} already exists; choose another name")
-        return out
+        lock = self._run_lock(out)
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        for _ in range(2):
+            try:
+                fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
+                try:
+                    owner = int(lock.read_text().strip() or 0)
+                except (OSError, ValueError):
+                    owner = 0
+                if pid_alive(owner):
+                    raise ServiceError(
+                        f"run {name!r} is reserved by a queued or running job; choose another name"
+                    ) from None
+                lock.unlink(missing_ok=True)  # left by a process that is gone
+                continue
+            with os.fdopen(fd, "w") as f:
+                f.write(str(os.getpid()))
+            return out
+        raise ServiceError(f"run {name!r} is reserved; choose another name")  # pragma: no cover - a race
+
+    @staticmethod
+    def _run_lock(out: Path) -> Path:
+        return out.parent / f".{out.name}.lock"
+
+    def release_run(self, out) -> None:
+        """Give the reserved name of a run folder back (the job ended or never started)."""
+        if out:
+            self._run_lock(Path(out)).unlink(missing_ok=True)
 
     # ---------------------------------------------------------------- files
 
@@ -430,7 +460,14 @@ class Jobs:
                     self._save(j)
                 except Exception as e:
                     j.error = j.error or f"could not save the job state: {e}"
+                self._release(j)
                 j.done.set()
+
+    def _release(self, j: Job) -> None:
+        """A finished job gives its reserved run name back (its output, if any, now blocks the name)."""
+        if j.out:
+            with contextlib.suppress(ServiceError, OSError):
+                self.ws.release_run(self.ws.path(j.out))
 
     @staticmethod
     def _kill(j: Job) -> None:
@@ -458,6 +495,7 @@ class Jobs:
             if j.status == "queued":
                 j.status, j.finished = "cancelled", time.time()
                 self._save(j)
+                self._release(j)
                 j.done.set()
                 return j
         self._kill(j)

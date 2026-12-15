@@ -977,13 +977,17 @@ class Service:
     def tool_design(self, a, progress, cancelled):
         ws = self.ws
         out = ws.run_dir(a.get("name"))
-        argv = self._design_argv(a, "design", out)
-        job = self.jobs.submit(
-            "design",
-            argv,
-            out=out,
-            title=f"design {ws.rel(Path(self._namespace(a).data))} ({a.get('budget', '5m')})",
-        )
+        try:
+            argv = self._design_argv(a, "design", out)
+            job = self.jobs.submit(
+                "design",
+                argv,
+                out=out,
+                title=f"design {ws.rel(Path(self._namespace(a).data))} ({a.get('budget', '5m')})",
+            )
+        except BaseException:  # the name was reserved but no job owns it: give it back
+            ws.release_run(out)
+            raise
         return self._wait(job, a, progress, cancelled)
 
     def tool_plan(self, a, progress, cancelled):
@@ -1182,7 +1186,11 @@ class Service:
         if a["action"] == "build":
             out = self.ws.run_dir(a.get("name"), "papers")
             argv += ["--out", str(out)]
-        job = self.jobs.submit("paper", argv, out=out, title=f"paper {a['action']}")
+        try:
+            job = self.jobs.submit("paper", argv, out=out, title=f"paper {a['action']}")
+        except BaseException:
+            self.ws.release_run(out)
+            raise
         return self._wait(job, a, progress, cancelled)
 
     # ------------------------------------------------------------------ compare / explain / export
