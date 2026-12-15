@@ -268,11 +268,9 @@ def select(cands, card, n=0, context="", goal="accuracy", meta=None, portfolio=N
                 continue
             chosen.append(i)
             per[f] = per.get(f, 0) + 1
-        for i in order:  # the family cap left room: fill by rank
-            if len(chosen) >= n:
-                break
-            if i not in chosen:
-                chosen.append(i)
+        chosen += [i for i in order if i not in chosen][
+            : n - len(chosen)
+        ]  # the cap left room: by rank
     out = [cands[i] for i in chosen]
     for i, c in enumerate(cands):
         c["seed_prior"] = round(float(prior[i]), 3)
