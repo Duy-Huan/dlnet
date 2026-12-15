@@ -87,6 +87,7 @@ def cli_md() -> str:
 
 def zoo_md() -> str:
     from dlnet import __version__, zoo
+    from dlnet.zoo import catalog
     from dlnet.zoo.dense import DECODERS
 
     return (
@@ -94,7 +95,7 @@ def zoo_md() -> str:
         f"{len(zoo.OPS)} modules, {len(DECODERS)} segmentation decoders ({', '.join(DECODERS)}). "
         "Sources and results of the comparison with the original code: [THIRD_PARTY.md](../THIRD_PARTY.md). "
         "Tensor types and combinators: [architecture.md](architecture.md#3-module-zoo).\n\n"
-        + zoo.describe()
+        + catalog.catalog_md()
         + "\n"
     )
 
