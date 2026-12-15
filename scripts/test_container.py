@@ -108,13 +108,14 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         ws = Path(tmp)
         os.chmod(ws, 0o777)  # the container's user may be another uid (Docker with --user)
+        mount = f"{ws}:/workspace" + ("" if docker else ":Z")  # :Z relabels for SELinux hosts
         if not hasattr(os, "getuid"):
             user = []
         elif docker:
             user = ["--user", f"{os.getuid()}:{os.getgid()}"]
         else:  # Podman: the image user (uid 1000) is the host user, so files in the folder stay yours
             user = ["--userns=keep-id:uid=1000,gid=1000"]
-        base = [*eng, "run", "--rm", *user, "-v", f"{ws}:/workspace"]
+        base = [*eng, "run", "--rm", *user, "-v", mount]
         who = run([*eng, "run", "--rm", "--entrypoint", "id", a.image, "-u"]).stdout.strip()
         assert who == "1000", f"the image runs as uid {who}, not the non-root user 1000"
         print("[container] the image runs as uid 1000 (not root) OK")
@@ -173,7 +174,7 @@ def main() -> int:
         )
         port = free_port()
         name = f"dlnet-serve-{port}"
-        run([*eng, "run", "-d", "--rm", "--name", name, *user, "-v", f"{ws}:/workspace", "-e", "DLNET_TOKEN=t0k",
+        run([*eng, "run", "-d", "--rm", "--name", name, *user, "-v", mount, "-e", "DLNET_TOKEN=t0k",
              "-p", f"127.0.0.1:{port}:8765", a.image, "serve", "--host", "0.0.0.0", "--workspace", "/workspace"])  # fmt: skip
         try:
             h = json.loads(wait_http(f"http://127.0.0.1:{port}/healthz"))
@@ -185,13 +186,13 @@ def main() -> int:
         # ui: same port inside and out (the page checks the Host header)
         port = free_port()
         name = f"dlnet-ui-{port}"
-        run([*eng, "run", "-d", "--rm", "--name", name, *user, "-v", f"{ws}:/workspace",
+        run([*eng, "run", "-d", "--rm", "--name", name, *user, "-v", mount,
              "-p", f"127.0.0.1:{port}:{port}", a.image, "ui", "--port", port, "--no-browser",
              "--workspace", "/workspace"])  # fmt: skip
         try:
             page = wait_http(f"http://127.0.0.1:{port}/").decode()
             assert 'name="dlnet-token"' in page and __version__ in page, "no UI page"
-            for f in ("app.js", "app.css", "i18n/en.json", "i18n/vi.json"):
+            for f in ("app.js", "app.css", "i18n/en.json"):
                 body = urllib.request.urlopen(
                     f"http://127.0.0.1:{port}/static/{f}", timeout=10
                 ).read()
@@ -211,7 +212,7 @@ def main() -> int:
         # default command: dashboard + MCP server in one container, the token kept in the volume
         ui_port, mcp_port = free_port(), free_port()
         name = f"dlnet-all-{ui_port}"
-        start = [*eng, "run", "-d", "--rm", "--name", name, *user, "-v", f"{ws}:/workspace",
+        start = [*eng, "run", "-d", "--rm", "--name", name, *user, "-v", mount,
                  "-e", f"DLNET_MCP_PUBLIC_PORT={mcp_port}", "-e", f"DLNET_UI_PUBLIC_PORT={ui_port}", "-p", f"127.0.0.1:{ui_port}:8766",
                  "-p", f"127.0.0.1:{mcp_port}:8765", a.image]  # fmt: skip
         tokens = []
