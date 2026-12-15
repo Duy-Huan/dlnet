@@ -10,6 +10,60 @@ from .mcp_util import _pm
 from .service import ServiceError
 
 
+def _explain_neighbours(row: dict, rows: list, facts: dict, st: list) -> None:
+    """The ranks directly above and below: the gap, the noise and whether they share a group."""
+    rk = row["rank"]
+    for other in rows:
+        if abs(other["rank"] - rk) != 1:
+            continue
+        rel = "above" if other["rank"] < rk else "below"
+        gap = round(abs(other["val_mean"] - row["val_mean"]), 5)
+        noise = max(row.get("val_noise") or 0, other.get("val_noise") or 0)
+        same = other.get("group") == row.get("group")
+        facts[f"{rel}_neighbour"] = {"name": other["name"], "val_mean": other["val_mean"], "gap": gap,
+                                     "noise": noise, "same_group": same}  # fmt: skip
+        st.append(
+            f"{other['name']} ({rel}) has validation {other['val_mean']}: a gap of {gap} against a noise of "
+            f"{noise}; "
+            + (
+                "same indistinguishable group (the order between them is not significant)."
+                if same
+                else "a different group (the difference is larger than the noise)."
+            )
+        )
+
+
+def _explain_costs(row: dict, rows: list, facts: dict, st: list) -> None:
+    """Where the package sits among the Top-K by parameters and FLOPs (1 = smallest)."""
+    for key, label in (("params", "parameters"), ("flops", "FLOPs")):
+        vals = sorted(r[key] for r in rows if r.get(key) is not None)
+        if row.get(key) is not None and vals:
+            pos = vals.index(row[key]) + 1
+            facts[f"{key}_order"] = f"{pos} of {len(vals)} (1 = smallest)"
+            st.append(f"{label}: {row[key]:,}, the {pos}. smallest of {len(vals)}.")
+
+
+def _explain_objective_and_verdict(row: dict, rk: int, b: dict, facts: dict, st: list) -> None:
+    """The run objective, then the verdict (rank 1) or the best reference (other ranks)."""
+    ob = b.get("objective") or {}
+    if ob.get("objective"):
+        front = [r.get("family") for r in ob.get("pareto_front", [])]
+        facts["objective"] = ob["objective"]
+        st.append(
+            f"The run's objective was {ob['objective']}; Pareto front (validation, parameters): {front}."
+        )
+    if rk == 1 and b.get("verdict"):
+        v = b["verdict"]
+        facts["verdict"] = v
+        st.append(("It beats" if v.get("beats_reference") else "It does NOT significantly beat")
+                  + f" the best reference ({v.get('best_reference')}): validation margin {v.get('val_margin')} "
+                  f"vs noise {v.get('val_noise')}, test margin {v.get('test_margin')} vs noise {v.get('test_noise')}.")  # fmt: skip
+    elif b.get("reference"):
+        ref = max(b["reference"], key=lambda r: r.get("val", float("-inf")))
+        st.append(f"Best reference {ref['name']}: validation {ref['val']} (this package: {row.get('val_mean')}). "
+                  "The verdict is computed for rank 1 only.")  # fmt: skip
+
+
 class ExploreTools:
     """Tools that explain results: paper cards, compare packages, explain a rank."""
 
@@ -120,50 +174,12 @@ class ExploreTools:
         ]
         if row.get("roles"):
             st.append(f"Roles it holds: {', '.join(row['roles'])}.")
-        for other in rows:
-            if abs(other["rank"] - rk) != 1:
-                continue
-            rel = "above" if other["rank"] < rk else "below"
-            gap = round(abs(other["val_mean"] - row["val_mean"]), 5)
-            noise = max(row.get("val_noise") or 0, other.get("val_noise") or 0)
-            same = other.get("group") == row.get("group")
-            facts[f"{rel}_neighbour"] = {"name": other["name"], "val_mean": other["val_mean"], "gap": gap,
-                                         "noise": noise, "same_group": same}  # fmt: skip
-            st.append(
-                f"{other['name']} ({rel}) has validation {other['val_mean']}: a gap of {gap} against a noise of "
-                f"{noise}; "
-                + (
-                    "same indistinguishable group (the order between them is not significant)."
-                    if same
-                    else "a different group (the difference is larger than the noise)."
-                )
-            )
+        _explain_neighbours(row, rows, facts, st)
         if rk > 1 and rows[0].get("epochs") != row.get("epochs"):
             st.append(f"It was ranked at {row.get('epochs')} epochs; rank 1 at {rows[0].get('epochs')} "
                       "(models are ranked within the same epochs, more epochs first).")  # fmt: skip
-        for key, label in (("params", "parameters"), ("flops", "FLOPs")):
-            vals = sorted(r[key] for r in rows if r.get(key) is not None)
-            if row.get(key) is not None and vals:
-                pos = vals.index(row[key]) + 1
-                facts[f"{key}_order"] = f"{pos} of {len(vals)} (1 = smallest)"
-                st.append(f"{label}: {row[key]:,}, the {pos}. smallest of {len(vals)}.")
-        ob = b.get("objective") or {}
-        if ob.get("objective"):
-            front = [r.get("family") for r in ob.get("pareto_front", [])]
-            facts["objective"] = ob["objective"]
-            st.append(
-                f"The run's objective was {ob['objective']}; Pareto front (validation, parameters): {front}."
-            )
-        if rk == 1 and b.get("verdict"):
-            v = b["verdict"]
-            facts["verdict"] = v
-            st.append(("It beats" if v.get("beats_reference") else "It does NOT significantly beat")
-                      + f" the best reference ({v.get('best_reference')}): validation margin {v.get('val_margin')} "
-                      f"vs noise {v.get('val_noise')}, test margin {v.get('test_margin')} vs noise {v.get('test_noise')}.")  # fmt: skip
-        elif b.get("reference"):
-            ref = max(b["reference"], key=lambda r: r.get("val", float("-inf")))
-            st.append(f"Best reference {ref['name']}: validation {ref['val']} (this package: {row.get('val_mean')}). "
-                      "The verdict is computed for rank 1 only.")  # fmt: skip
+        _explain_costs(row, rows, facts, st)
+        _explain_objective_and_verdict(row, rk, b, facts, st)
         for w in b.get("warnings") or []:
             st.append(f"Run warning: {w}")
         return {
