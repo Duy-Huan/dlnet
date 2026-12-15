@@ -24,6 +24,7 @@ versions that come after it.
 | [v2.7.0](v2.7.0.md) | Dataset exploration led by an AI agent (HSI-SR first) | proposed | - | v2.6.0 |
 | [v2.8.0](v2.8.0.md) | More domain plugins: DLNet as a general tool | proposed | - | v2.5.0 |
 | [v2.9.0](v2.9.0.md) | Dev, test and QA process hardening | proposed | - | v2.5.0 |
+| [v2.10.0](v2.10.0.md) | Module library expansion: the source of design breakthroughs | proposed | - | v2.5.0 |
 | [v3.0.0](v3.0.0.md) | Verifier and diagnostics | proposed | - | v2.5.0 |
 | [v3.1.0](v3.1.0.md) | Agent adapters, config and doctor | proposed | - | v3.0.0 |
 | [v3.2.0](v3.2.0.md) | MAP-Elites archive and memory | proposed | - | v3.0.0 |
