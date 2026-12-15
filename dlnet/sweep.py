@@ -17,7 +17,6 @@ import contextlib
 import itertools
 import json
 import math
-import os
 import random
 import secrets
 import threading
@@ -28,19 +27,12 @@ import numpy as np
 
 from . import stats
 from .service import ServiceError
-from .trials import FINAL, FLAGS, Trials
+from .trials import FINAL, FLAGS, Trials, _read, _write
 
 AXES = ("lr", "wd", "batch", "epochs", "seed", "amp", "target")
 MODES = ("grid", "random")
 MAX_TRIALS = 200
 BEST_FILE = "best_hparams.json"
-
-
-def _read(p: Path):
-    try:
-        return json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
 
 
 def parse_space(text: str | dict | None) -> dict[str, list]:
@@ -164,13 +156,7 @@ class Sweeps:
         return d
 
     def _save(self, d: Path, s: dict) -> None:
-        tmp = d / f"sweep.json.{os.getpid()}.{secrets.token_hex(4)}.part"  # unique per write
-        try:
-            tmp.write_text(json.dumps(s, indent=1), encoding="utf-8")
-            tmp.replace(d / "sweep.json")
-        except BaseException:
-            tmp.unlink(missing_ok=True)
-            raise
+        _write(d / "sweep.json", s)
 
     def start(self, packages: list[str], data: str, space=None, mode: str = "grid", n: int = 8, seeds: int = 1,
               hparams: dict | None = None, backends=("local",), colab_gpu: str = "T4", hours_each: float = 0.25,
