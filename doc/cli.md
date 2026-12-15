@@ -4,9 +4,57 @@
 
 Every command runs as `python -m dlnet <command>` (or `dlnet <command>` once installed). Usage guide: [user-guide.md](user-guide.md).
 
+## Exit codes
+
+The same for every command (`doctor`, `selfcheck`, `paper` and `colab status` use 1 for a failed check).
+
+| Code | Meaning |
+|---|---|
+| 0 | ok |
+| 1 | a check or an action failed |
+| 2 | usage or input error |
+| 3 | data error |
+| 4 | no valid candidate |
+| 5 | budget exhausted before a Top-1 |
+
+Progress lines go to stderr; with `--json` (`design`, `plan`, `zoo`, `latex`, `paper check`, `doctor`, `info`) stdout carries only the JSON result. Defaults can come from the environment: `DLNET_BUDGET`, `DLNET_OUT`, `DLNET_DEVICE`, `DLNET_WORKSPACE`.
+
+## `dlnet quickstart`
+
+first run: design on a synthetic CSV, offline on the CPU (about a minute)
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `--out` |  | `dlnet_quickstart` | folder for the synthetic data and the run |
+
+## `dlnet doctor`
+
+check the installation: python, torch, device, folders, a 5 second smoke design
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `--json` |  |  | print the checks as JSON |
+| `--no-smoke` |  |  | skip the 5 second smoke design |
+
+## `dlnet info`
+
+version, python, torch, device, workspace and install kind
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `--json` |  |  | print as JSON |
+
+## `dlnet completion`
+
+print a shell completion script (bash, zsh or fish)
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `shell` | yes |  | the shell to generate for (one of: bash, zsh, fish) |
+
 ## `dlnet selfcheck`
 
-verify the installation end to end (about 20 seconds)
+verify the installation end to end (about 20 seconds; `doctor` is the richer check)
 
 
 ## `dlnet unfold`
@@ -17,14 +65,16 @@ deep unfolding (LISTA) for y = A x + noise with a known forward model A
 |---|---|---|---|
 | `--data` | yes |  | .npz with A (m x n), Y (N x m), X (N x n) |
 | `--layers` |  | `4,8,16` | depths K to try, comma separated |
-| `--epochs` |  | `100` |  |
-| `--seeds` |  | `3` |  |
-| `--lr` |  | `0.001` |  |
-| `--batch` |  | `128` |  |
+| `--epochs` |  | `100` | training epochs per network |
+| `--seeds` |  | `3` | training runs per depth (seeds) |
+| `--lr` |  | `0.001` | learning rate |
+| `--batch` |  | `128` | batch size |
 | `--shared` |  |  | share W between layers (fewer parameters) |
-| `--topk` |  | `3` |  |
-| `--seed` |  | `0` |  |
-| `--out` |  | `dlnet_out` |  |
+| `--topk` |  | `3` | number of exported networks |
+| `--seed` |  | `0` | random seed (split, initialisation) |
+| `--out` |  | `dlnet_out` | output folder (leaderboard + packages) |
+| `--device` |  | `auto` | auto (CUDA GPU, else Apple MPS, else CPU) \| cpu \| cuda \| cuda:1 \| mps (env DLNET_DEVICE) |
+| `--amp` |  | `auto` | mixed precision: auto = bf16 (or fp16) on a CUDA GPU, float32 elsewhere (one of: auto, off, bf16, fp16) |
 
 ## `dlnet gan`
 
@@ -33,14 +83,16 @@ train and rank DCGAN-style generators on an image set (MMD^2 in pixel space)
 | Option | Required | Default | Meaning |
 |---|---|---|---|
 | `--data` | yes |  | .npz with X (N, H, W[, C]) |
-| `--x-key` |  |  |  |
-| `--candidates` |  | `4` |  |
-| `--epochs` |  | `40` |  |
-| `--seeds` |  | `2` |  |
-| `--budget-s` |  | `300.0` | total seconds for all candidates |
-| `--topk` |  | `2` |  |
-| `--seed` |  | `0` |  |
-| `--out` |  | `dlnet_out` |  |
+| `--x-key` |  |  | name of the image array in the .npz (default: X) |
+| `--candidates` |  | `4` | generator configurations to try |
+| `--epochs` |  | `40` | training epochs per candidate |
+| `--seeds` |  | `2` | training runs per finalist (seeds) |
+| `-b`, `--budget` |  | `5m` | total time for all candidates: wall clock: 90s, 10m, 2h, 1h30m (a bare number such as 300 means seconds) or training epochs: 400ep (reproducible) |
+| `--device` |  | `auto` | auto (CUDA GPU, else Apple MPS, else CPU) \| cpu \| cuda \| cuda:1 \| mps (env DLNET_DEVICE) |
+| `--amp` |  | `auto` | mixed precision: auto = bf16 (or fp16) on a CUDA GPU, float32 elsewhere (one of: auto, off, bf16, fp16) |
+| `--topk` |  | `2` | number of exported generators |
+| `--seed` |  | `0` | random seed (split, initialisation) |
+| `--out` |  | `dlnet_out` | output folder (leaderboard + packages) |
 
 ## `dlnet serve`
 
@@ -107,7 +159,7 @@ real trainings of designed networks: start, follow, compare, report (trials/<id>
 |---|---|---|---|
 | `action` | yes |  | what to do (train starts a new trial) (one of: list, show, curve, report, compare, logs, train, resume, clone, promote, cancel, delete) |
 | `ids` |  |  | trial id(s): tr-YYMMDD-HHMMSS-xxxx (see `dlnet trials list`) |
-| `--workspace` |  | `.` | the workspace folder (data/, runs/, jobs/, trials/); default: here |
+| `--workspace` |  | `.` | the workspace folder (default: $DLNET_WORKSPACE, else the current folder) |
 | `--json` |  |  | print JSON (for scripts and AI) |
 | `--status` |  |  | list: only this status (queued, running, succeeded, failed, cancelled, lost) |
 | `--limit` |  | `50` | list: at most this many trials |
@@ -139,7 +191,7 @@ hyperparameter sweep of designed networks over this machine and Google Colab, ra
 |---|---|---|---|
 | `action` | yes |  | what to do (one of: plan, run, list, show, rank, cancel, promote, delete) |
 | `ids` |  |  | the sweep id (sw-YYMMDD-HHMMSS-xxxx, see `dlnet sweep list`) |
-| `--workspace` |  | `.` | the workspace folder (default: here) |
+| `--workspace` |  | `.` | the workspace folder (default: $DLNET_WORKSPACE, else the current folder) |
 | `--json` |  |  | print JSON (for scripts and AI) |
 | `--package` |  |  | plan/run: a package folder (repeat for the Top-K) |
 | `--data` |  |  | run: the data file of the workspace |
@@ -177,7 +229,7 @@ Google Colab as a training machine: login, compute units, sessions (needs the `c
 |---|---|---|---|
 | `action` | yes |  | what to do (one of: status, usage, login, logout, sessions, stop, settings, run-trial) |
 | `ids` |  |  | run-trial: the trial folder |
-| `--workspace` |  | `.` | the workspace folder (default: here) |
+| `--workspace` |  | `.` | the workspace folder (default: $DLNET_WORKSPACE, else the current folder) |
 | `--json` |  |  | print JSON (for scripts and AI) |
 | `--session` |  |  | stop: the session name (see `dlnet colab sessions`) |
 | `--refresh` |  |  | usage/status: ask Colab now instead of using the last answer |
@@ -201,6 +253,9 @@ optional web interface on this machine (the CLI stays the main tool)
 
 list every module of the zoo with kinds, tags and sources
 
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `--json` |  |  | print the modules as JSON |
 
 ## `dlnet run-script`
 
@@ -219,10 +274,10 @@ write baselines.ipynb (Jupyter / Colab: train, compare, reuse) and block diagram
 |---|---|---|---|
 | `out` | yes |  | DLNet output folder (holds leaderboard.json) |
 | `--data` | yes |  | the data file of the run |
-| `--gt` |  |  |  |
-| `--target` |  |  |  |
-| `--cube-key` |  |  |  |
-| `--gt-key` |  |  |  |
+| `--gt` |  |  | the run's ground-truth file (hsi) |
+| `--target` |  |  | the run's target column (tabular) |
+| `--cube-key` |  |  | the run's array name of the cube (hsi) |
+| `--gt-key` |  |  | the run's array name of the ground truth (hsi) |
 | `--git-url` |  | `` | repository to clone on Colab (optional) |
 | `--git-subdir` |  | `` | the output folder inside that repository |
 
@@ -232,8 +287,9 @@ a published network from a card (YAML): check it, build its package, verify it a
 
 | Option | Required | Default | Meaning |
 |---|---|---|---|
-| `action` | yes |  |  (one of: check, build, verify, import) |
+| `action` | yes |  | what to do with the card(s) (one of: check, build, verify, import) |
 | `cards` |  |  | card files (.yaml / .json) |
+| `--json` |  |  | [check] print the reports as JSON |
 | `--repo` |  |  | [import] the authors' repository (URL) |
 | `--commit` |  |  | [import] the commit of the checkout |
 | `--entry` |  |  | [import] path/to/file.py:ClassName of the model |
@@ -260,58 +316,59 @@ propose Top-K deep learning baselines for a dataset
 
 | Option | Required | Default | Meaning |
 |---|---|---|---|
-| `--data` | yes |  | data file (CSV: tabular; .mat/.npz/.npy: hsi; .npz with X, y: images, masks, series) |
+| `-d`, `--data` | yes |  | data file: .csv/.tsv (tabular, needs --target), .mat/.npy/.npz cube (hsi), or an .npz with X, y (images, masks, series, graphs, recommendation; see doc/user-guide.md) |
 | `--plugin` |  | `auto` | auto \| tabular \| hsi \| image_classification (image) \| image_segmentation (segmentation) \| image_reconstruction (autoencoder) \| timeseries \| graph \| recsys \| hsi_sr (hyperspectral super-resolution) |
-| `--budget` |  | `5m` | budget of the whole run: wall clock (90s, 10m, 2h) or training epochs (400ep, reproducible) |
-| `--topk` |  | `3` | number of exported baselines |
-| `--papers` |  |  | paper cards (files or folders) to train on this data with the same protocol as the top-1 (after the search, outside --budget); adds a 'Paper baselines' table and their packages |
-| `--paper-recipe` |  |  | also train every paper card once with its authors' recipe (card `training`) |
-| `--paper-epochs` |  | `100` | epoch cap of --paper-recipe |
-| `--device` |  | `auto` | auto (CUDA GPU, else Apple MPS, else CPU) \| cpu \| cuda \| cuda:1 \| mps |
+| `--cv-splits` |  | `0` | rank finalists on this many different splits (0 = plugin default; 1 = off) |
+| `--seed` |  | `0` | random seed (split, sampling, initialisation) |
+| `-o`, `--out` |  | `dlnet_out` | output folder: leaderboard + one package per baseline (env DLNET_OUT) |
+| `--no-cache` |  |  | do not reuse finished runs of --out |
+| `--json` |  |  | print the result as JSON on stdout (progress goes to stderr) |
+| `-b`, `--budget` |  | `5m` | budget of the whole run: wall clock: 90s, 10m, 2h, 1h30m (a bare number such as 300 means seconds) or training epochs: 400ep (reproducible) (env DLNET_BUDGET) |
+| `-k`, `--topk` |  | `3` | number of exported baselines |
+| `--device` |  | `auto` | auto (CUDA GPU, else Apple MPS, else CPU) \| cpu \| cuda \| cuda:1 \| mps (env DLNET_DEVICE) |
 | `--amp` |  | `auto` | mixed precision: auto = bf16 (or fp16) on a CUDA GPU, float32 elsewhere (one of: auto, off, bf16, fp16) |
 | `--threads` |  | `0` | CPU threads for torch, BLAS and OpenMP (0 = auto: free CPUs; fix it for identical reruns) |
+| `--max-flops` |  |  | drop candidates above this many forward FLOPs per sample, e.g. 50M |
+| `--max-vram` |  |  | drop candidates above this estimated training VRAM in MB, e.g. 4000 |
+| `--max-params` |  |  | drop candidates with more parameters, e.g. 500k |
 | `--per-family` |  | `8` | random configurations per model family |
-| `--seed` |  | `0` | random seed (split, sampling, initialisation) |
-| `--cv-splits` |  | `0` | rank finalists on this many different splits (0 = plugin default; 1 = off) |
-| `--out` |  | `dlnet_out` | output folder (leaderboard + one package per baseline) |
-| `--no-cache` |  |  | do not reuse finished runs of --out |
-| `--meta-store` |  |  | JSONL file of past runs: used to order the families, and this run is appended |
 | `--zoo` |  | `12` | architectures from the module zoo (presets + random) |
 | `--no-zoo-presets` |  |  | random zoo architectures only |
 | `--zoo-width` |  | `16` | base width of the zoo presets |
 | `--evolve` |  | `1` | generations of mutation/crossover (0 = off) |
 | `--evolve-pop` |  | `8` | children per generation |
-| `--max-flops` |  |  | drop candidates above this many forward FLOPs per sample, e.g. 50M |
-| `--max-vram` |  |  | drop candidates above this estimated training VRAM in MB, e.g. 4000 |
+| `--evolve-population` |  | `0` | aging-evolution population (0 = rung 1 size) |
+| `--tournament` |  | `0` | tournament size S (0 = population / 4) |
+| `--scheduler` |  | `sh` | sh: one successive-halving bracket (4/12/30 epochs) \| hyperband: Li et al. 2018 (one of: sh, hyperband) |
+| `--rung-score` |  | `val` | how successive halving ranks a rung before the cut: val (validation score), tse (training speed estimate, Ru et al. 2021), val+tse (Borda of both); see doc/algorithms.md (one of: val, tse, val+tse) |
+| `--rungs` |  | `4,12,30` | epochs at the end of each successive-halving rung, e.g. 1,4,12,30 (a 1-epoch screening rung, best with --rung-score tse); scheduler sh only |
+| `--seeds` |  | `0` | keep only this many seed architectures (data-aware ranking); 0 = keep all, ranked |
+| `--seed-proxies` |  |  | let the zero-cost proxy vote (synflow, naswot, snip) rank the seeds too |
+| `--seed-order` |  | `data` | random = control arm that keeps --seeds candidates at random (for measuring the selector) (one of: data, random) |
 | `--no-proxies` |  |  | skip the zero-cost proxy report |
-| `--context` |  |  | task context in words, e.g. "medical CT, small lesions" or "mobile, real-time" |
-| `--goal` |  | `accuracy` | seed-selection bias (default: follows --objective) (one of: accuracy, small, balanced) |
+| `--surrogate-weight` |  | `1.0` | weight of the zero-shot ZAP surrogate in the seed ranking (0 = off) |
+| `--no-builtin-meta` |  |  | do not use the meta-dataset shipped with DLNet for the surrogate (image classification) |
+| `--meta-store` |  |  | JSONL file of past runs: used to order the families, and this run is appended |
+| `--extra-specs` |  |  | JSON file with a list of zoo specs to add to the candidates |
+| `--recipe` |  | `modern` | training recipe: modern = image augmentation (shifts, flips for colour) + label smoothing 0.1 (one of: modern, plain) |
+| `--hparams` |  | `auto` | lr/batch/wd estimation: auto = only for finalists run >= 2 times (noise measurable) (one of: auto, on, off) |
 | `--objective` |  | `accuracy` | accuracy: best validation \| params/flops: smallest model within --tolerance of the best \| balanced: MnasNet reward acc*(cost/T)^w \| pareto: non-dominated (accuracy, cost) first (one of: accuracy, params, flops, balanced, pareto) |
+| `--goal` |  | `accuracy` | seed-selection bias (default: follows --objective) (one of: accuracy, small, balanced) |
 | `--cost` |  | `params` | cost used by balanced/pareto (one of: params, flops) |
 | `--tolerance` |  | `0.01` | params/flops: allowed score loss vs the best (absolute for accuracy-like scores in [0, 1]; a fraction of the best score for RMSE, PSNR and other unbounded scores) |
 | `--target-cost` |  |  | balanced: target cost T, e.g. 200k params (default: pool median) |
 | `--cost-weight` |  | `-0.07` | balanced: exponent w (MnasNet: -0.07) |
-| `--max-params` |  |  | drop candidates with more parameters, e.g. 500k |
-| `--extra-specs` |  |  | JSON file with a list of zoo specs to add to the candidates |
-| `--surrogate-weight` |  | `1.0` | weight of the zero-shot ZAP surrogate in the seed ranking (0 = off) |
-| `--no-builtin-meta` |  |  | do not use the meta-dataset shipped with DLNet for the surrogate (image classification) |
+| `--context` |  |  | task context in words, e.g. "medical CT, small lesions" or "mobile, real-time" |
 | `--advisor` |  |  | optional AI advisor CLI that ranks seeds and proposes architectures (doc/ai-advisor.md) (one of: claude, codex, gemini) |
 | `--advisor-cmd` |  |  | custom advisor command; prompt on stdin or "{prompt_file}" |
 | `--advisor-weight` |  | `1.0` | weight of the advisor ranking |
 | `--advisor-proposals` |  | `3` | new architectures asked per call |
 | `--advisor-timeout` |  | `120.0` | seconds per advisor call |
-| `--seeds` |  | `0` | keep only this many seed architectures (data-aware ranking); 0 = keep all, ranked |
-| `--seed-proxies` |  |  | let the zero-cost proxy vote (synflow, naswot, snip) rank the seeds too |
-| `--scheduler` |  | `sh` | sh: one successive-halving bracket (4/12/30 epochs) \| hyperband: Li et al. 2018 (one of: sh, hyperband) |
-| `--rung-score` |  | `val` | how successive halving ranks a rung before the cut: val (validation score), tse (training speed estimate, Ru et al. 2021), val+tse (Borda of both); see doc/algorithms.md (one of: val, tse, val+tse) |
-| `--rungs` |  | `4,12,30` | epochs at the end of each successive-halving rung, e.g. 1,4,12,30 (a 1-epoch screening rung, best with --rung-score tse); scheduler sh only |
-| `--seed-order` |  | `data` | random = control arm that keeps --seeds candidates at random (for measuring the selector) (one of: data, random) |
-| `--recipe` |  | `modern` | training recipe: modern = image augmentation (shifts, flips for colour) + label smoothing 0.1 (one of: modern, plain) |
-| `--hparams` |  | `auto` | lr/batch/wd estimation: auto = only for finalists run >= 2 times (noise measurable) (one of: auto, on, off) |
-| `--evolve-population` |  | `0` | aging-evolution population (0 = rung 1 size) |
-| `--tournament` |  | `0` | tournament size S (0 = population / 4) |
-| `--target` |  |  | [tabular] target column |
-| `--task` |  | `auto` |  (one of: auto, classification, regression) |
+| `--papers` |  |  | paper cards (files or folders) to train on this data with the same protocol as the top-1 (after the search, outside --budget); adds a 'Paper baselines' table and their packages |
+| `--paper-recipe` |  |  | also train every paper card once with its authors' recipe (card `training`) |
+| `--paper-epochs` |  | `100` | epoch cap of --paper-recipe |
+| `-t`, `--target` |  |  | [tabular] target column (the label) |
+| `--task` |  | `auto` | [tabular] task kind (auto: from the label column) (one of: auto, classification, regression) |
 | `--gt` |  |  | [hsi] ground-truth file (omit if inside --data) |
 | `--cube-key` |  |  | [hsi] array name of the cube |
 | `--gt-key` |  |  | [hsi] array name of the ground truth |
@@ -332,58 +389,59 @@ estimate a design run before starting it: candidates, time, papers, the score to
 
 | Option | Required | Default | Meaning |
 |---|---|---|---|
-| `--data` | yes |  | data file (CSV: tabular; .mat/.npz/.npy: hsi; .npz with X, y: images, masks, series) |
+| `-d`, `--data` | yes |  | data file: .csv/.tsv (tabular, needs --target), .mat/.npy/.npz cube (hsi), or an .npz with X, y (images, masks, series, graphs, recommendation; see doc/user-guide.md) |
 | `--plugin` |  | `auto` | auto \| tabular \| hsi \| image_classification (image) \| image_segmentation (segmentation) \| image_reconstruction (autoencoder) \| timeseries \| graph \| recsys \| hsi_sr (hyperspectral super-resolution) |
-| `--budget` |  | `5m` | budget of the whole run: wall clock (90s, 10m, 2h) or training epochs (400ep, reproducible) |
-| `--topk` |  | `3` | number of exported baselines |
-| `--papers` |  |  | paper cards (files or folders) to train on this data with the same protocol as the top-1 (after the search, outside --budget); adds a 'Paper baselines' table and their packages |
-| `--paper-recipe` |  |  | also train every paper card once with its authors' recipe (card `training`) |
-| `--paper-epochs` |  | `100` | epoch cap of --paper-recipe |
-| `--device` |  | `auto` | auto (CUDA GPU, else Apple MPS, else CPU) \| cpu \| cuda \| cuda:1 \| mps |
+| `--cv-splits` |  | `0` | rank finalists on this many different splits (0 = plugin default; 1 = off) |
+| `--seed` |  | `0` | random seed (split, sampling, initialisation) |
+| `-o`, `--out` |  | `dlnet_out` | output folder: leaderboard + one package per baseline (env DLNET_OUT) |
+| `--no-cache` |  |  | do not reuse finished runs of --out |
+| `--json` |  |  | print the result as JSON on stdout (progress goes to stderr) |
+| `-b`, `--budget` |  | `5m` | budget of the whole run: wall clock: 90s, 10m, 2h, 1h30m (a bare number such as 300 means seconds) or training epochs: 400ep (reproducible) (env DLNET_BUDGET) |
+| `-k`, `--topk` |  | `3` | number of exported baselines |
+| `--device` |  | `auto` | auto (CUDA GPU, else Apple MPS, else CPU) \| cpu \| cuda \| cuda:1 \| mps (env DLNET_DEVICE) |
 | `--amp` |  | `auto` | mixed precision: auto = bf16 (or fp16) on a CUDA GPU, float32 elsewhere (one of: auto, off, bf16, fp16) |
 | `--threads` |  | `0` | CPU threads for torch, BLAS and OpenMP (0 = auto: free CPUs; fix it for identical reruns) |
+| `--max-flops` |  |  | drop candidates above this many forward FLOPs per sample, e.g. 50M |
+| `--max-vram` |  |  | drop candidates above this estimated training VRAM in MB, e.g. 4000 |
+| `--max-params` |  |  | drop candidates with more parameters, e.g. 500k |
 | `--per-family` |  | `8` | random configurations per model family |
-| `--seed` |  | `0` | random seed (split, sampling, initialisation) |
-| `--cv-splits` |  | `0` | rank finalists on this many different splits (0 = plugin default; 1 = off) |
-| `--out` |  | `dlnet_out` | output folder (leaderboard + one package per baseline) |
-| `--no-cache` |  |  | do not reuse finished runs of --out |
-| `--meta-store` |  |  | JSONL file of past runs: used to order the families, and this run is appended |
 | `--zoo` |  | `12` | architectures from the module zoo (presets + random) |
 | `--no-zoo-presets` |  |  | random zoo architectures only |
 | `--zoo-width` |  | `16` | base width of the zoo presets |
 | `--evolve` |  | `1` | generations of mutation/crossover (0 = off) |
 | `--evolve-pop` |  | `8` | children per generation |
-| `--max-flops` |  |  | drop candidates above this many forward FLOPs per sample, e.g. 50M |
-| `--max-vram` |  |  | drop candidates above this estimated training VRAM in MB, e.g. 4000 |
+| `--evolve-population` |  | `0` | aging-evolution population (0 = rung 1 size) |
+| `--tournament` |  | `0` | tournament size S (0 = population / 4) |
+| `--scheduler` |  | `sh` | sh: one successive-halving bracket (4/12/30 epochs) \| hyperband: Li et al. 2018 (one of: sh, hyperband) |
+| `--rung-score` |  | `val` | how successive halving ranks a rung before the cut: val (validation score), tse (training speed estimate, Ru et al. 2021), val+tse (Borda of both); see doc/algorithms.md (one of: val, tse, val+tse) |
+| `--rungs` |  | `4,12,30` | epochs at the end of each successive-halving rung, e.g. 1,4,12,30 (a 1-epoch screening rung, best with --rung-score tse); scheduler sh only |
+| `--seeds` |  | `0` | keep only this many seed architectures (data-aware ranking); 0 = keep all, ranked |
+| `--seed-proxies` |  |  | let the zero-cost proxy vote (synflow, naswot, snip) rank the seeds too |
+| `--seed-order` |  | `data` | random = control arm that keeps --seeds candidates at random (for measuring the selector) (one of: data, random) |
 | `--no-proxies` |  |  | skip the zero-cost proxy report |
-| `--context` |  |  | task context in words, e.g. "medical CT, small lesions" or "mobile, real-time" |
-| `--goal` |  | `accuracy` | seed-selection bias (default: follows --objective) (one of: accuracy, small, balanced) |
+| `--surrogate-weight` |  | `1.0` | weight of the zero-shot ZAP surrogate in the seed ranking (0 = off) |
+| `--no-builtin-meta` |  |  | do not use the meta-dataset shipped with DLNet for the surrogate (image classification) |
+| `--meta-store` |  |  | JSONL file of past runs: used to order the families, and this run is appended |
+| `--extra-specs` |  |  | JSON file with a list of zoo specs to add to the candidates |
+| `--recipe` |  | `modern` | training recipe: modern = image augmentation (shifts, flips for colour) + label smoothing 0.1 (one of: modern, plain) |
+| `--hparams` |  | `auto` | lr/batch/wd estimation: auto = only for finalists run >= 2 times (noise measurable) (one of: auto, on, off) |
 | `--objective` |  | `accuracy` | accuracy: best validation \| params/flops: smallest model within --tolerance of the best \| balanced: MnasNet reward acc*(cost/T)^w \| pareto: non-dominated (accuracy, cost) first (one of: accuracy, params, flops, balanced, pareto) |
+| `--goal` |  | `accuracy` | seed-selection bias (default: follows --objective) (one of: accuracy, small, balanced) |
 | `--cost` |  | `params` | cost used by balanced/pareto (one of: params, flops) |
 | `--tolerance` |  | `0.01` | params/flops: allowed score loss vs the best (absolute for accuracy-like scores in [0, 1]; a fraction of the best score for RMSE, PSNR and other unbounded scores) |
 | `--target-cost` |  |  | balanced: target cost T, e.g. 200k params (default: pool median) |
 | `--cost-weight` |  | `-0.07` | balanced: exponent w (MnasNet: -0.07) |
-| `--max-params` |  |  | drop candidates with more parameters, e.g. 500k |
-| `--extra-specs` |  |  | JSON file with a list of zoo specs to add to the candidates |
-| `--surrogate-weight` |  | `1.0` | weight of the zero-shot ZAP surrogate in the seed ranking (0 = off) |
-| `--no-builtin-meta` |  |  | do not use the meta-dataset shipped with DLNet for the surrogate (image classification) |
+| `--context` |  |  | task context in words, e.g. "medical CT, small lesions" or "mobile, real-time" |
 | `--advisor` |  |  | optional AI advisor CLI that ranks seeds and proposes architectures (doc/ai-advisor.md) (one of: claude, codex, gemini) |
 | `--advisor-cmd` |  |  | custom advisor command; prompt on stdin or "{prompt_file}" |
 | `--advisor-weight` |  | `1.0` | weight of the advisor ranking |
 | `--advisor-proposals` |  | `3` | new architectures asked per call |
 | `--advisor-timeout` |  | `120.0` | seconds per advisor call |
-| `--seeds` |  | `0` | keep only this many seed architectures (data-aware ranking); 0 = keep all, ranked |
-| `--seed-proxies` |  |  | let the zero-cost proxy vote (synflow, naswot, snip) rank the seeds too |
-| `--scheduler` |  | `sh` | sh: one successive-halving bracket (4/12/30 epochs) \| hyperband: Li et al. 2018 (one of: sh, hyperband) |
-| `--rung-score` |  | `val` | how successive halving ranks a rung before the cut: val (validation score), tse (training speed estimate, Ru et al. 2021), val+tse (Borda of both); see doc/algorithms.md (one of: val, tse, val+tse) |
-| `--rungs` |  | `4,12,30` | epochs at the end of each successive-halving rung, e.g. 1,4,12,30 (a 1-epoch screening rung, best with --rung-score tse); scheduler sh only |
-| `--seed-order` |  | `data` | random = control arm that keeps --seeds candidates at random (for measuring the selector) (one of: data, random) |
-| `--recipe` |  | `modern` | training recipe: modern = image augmentation (shifts, flips for colour) + label smoothing 0.1 (one of: modern, plain) |
-| `--hparams` |  | `auto` | lr/batch/wd estimation: auto = only for finalists run >= 2 times (noise measurable) (one of: auto, on, off) |
-| `--evolve-population` |  | `0` | aging-evolution population (0 = rung 1 size) |
-| `--tournament` |  | `0` | tournament size S (0 = population / 4) |
-| `--target` |  |  | [tabular] target column |
-| `--task` |  | `auto` |  (one of: auto, classification, regression) |
+| `--papers` |  |  | paper cards (files or folders) to train on this data with the same protocol as the top-1 (after the search, outside --budget); adds a 'Paper baselines' table and their packages |
+| `--paper-recipe` |  |  | also train every paper card once with its authors' recipe (card `training`) |
+| `--paper-epochs` |  | `100` | epoch cap of --paper-recipe |
+| `-t`, `--target` |  |  | [tabular] target column (the label) |
+| `--task` |  | `auto` | [tabular] task kind (auto: from the label column) (one of: auto, classification, regression) |
 | `--gt` |  |  | [hsi] ground-truth file (omit if inside --data) |
 | `--cube-key` |  |  | [hsi] array name of the cube |
 | `--gt-key` |  |  | [hsi] array name of the ground truth |
@@ -397,7 +455,6 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--degrade` |  | `bicubic` | [hsi_sr] how the low-resolution input is simulated (one of: bicubic, gauss) |
 | `--x-key` |  |  | [image/timeseries] array name of the inputs (X) |
 | `--y-key` |  |  | [image/timeseries] array name of the targets (y) |
-| `--json` |  |  | print the plan as JSON |
 | `--save` |  |  | also write the plan as JSON to this file |
 
 ## `dlnet latex`
@@ -407,4 +464,5 @@ write results.tex (booktabs table of Top-K, reference, papers) for a run
 | Option | Required | Default | Meaning |
 |---|---|---|---|
 | `out` | yes |  | DLNet output folder (holds leaderboard.json) |
+| `--json` |  |  | print {path, tex} as JSON instead of the table |
 

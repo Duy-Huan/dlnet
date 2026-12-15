@@ -26,8 +26,28 @@ Machine with an NVIDIA GPU: install the CUDA build of torch following the instru
 ## 2. First run
 
 ```bash
-python -m dlnet design --data my_data.csv --target label --budget 5m --topk 3
+dlnet                                  # a short welcome: the commands to start with
+dlnet doctor                           # python, torch, device, writable folder, a 5 second smoke design
+dlnet quickstart                       # synthetic CSV -> design (1m, Top-2) -> leaderboard path + next commands
+dlnet design -d my_data.csv -t label -b 5m -k 3
 ```
+
+`doctor [--json]` prints each check as ok / warn / fail with a fix hint and exits 0 (no fail) or 1; `selfcheck` is the older 30 second end-to-end check. `info [--json]` prints the version, python, torch, device, workspace and install kind (pip, frozen, container). `dlnet completion bash|zsh|fish` prints a shell completion script generated from the CLI itself.
+
+Short flags of `design` and `plan`: `-d` data, `-t` target, `-b` budget, `-o` out, `-k` topk. Defaults can come from the environment: `DLNET_BUDGET`, `DLNET_OUT`, `DLNET_DEVICE`; `--workspace` defaults to `$DLNET_WORKSPACE`, else the current folder.
+
+**Scripts and agents.** Progress lines (`[plugin]`, `[budget]`, `[done]` ...) go to stderr. `design --json` and `plan --json` print only the result on stdout: for `design` the output folder, leaderboard paths, `top_k`, `beats_reference`, `warnings` and `artifacts` (notebook, LaTeX); `zoo`, `latex`, `paper check` and `doctor` also take `--json`.
+
+**Exit codes** (same for every command):
+
+| Code | Meaning |
+|---|---|
+| 0 | ok |
+| 1 | a check or action failed (`doctor`, `selfcheck`, `paper`, `colab status` when colab is missing or not logged in) |
+| 2 | usage or input error: bad option, missing file, unknown `--target` column, `notebook` / `latex` on a folder without `leaderboard.json` |
+| 3 | data error: the file was read but cannot be used (for example too few rows) |
+| 4 | no valid candidate (nothing generated, everything over `--max-params` / `--max-flops` / `--max-vram`, or every candidate failed) |
+| 5 | the budget ended before any candidate finished training, so there is no Top-1 |
 
 DLNet recognizes the data type by itself, prints each step (`[plugin]`, `[profile]`, `[datacard]`, `[reference]`, `[seeds]`, `[search]`, `[evolve]`, `[hparams]`, `[done]`, `[verdict]`) and writes the results to `dlnet_out/`. Open `dlnet_out/leaderboard.md` first.
 
@@ -203,7 +223,7 @@ python -m dlnet design --data new.npz --meta-store meta_image.jsonl
 
 | Option | Meaning |
 |---|---|
-| `--budget 10m` | total time (seconds/minutes/hours); there is always at least one result even if time runs out early. The result depends on machine speed |
+| `--budget 10m` | total time (`90s`, `10m`, `2h`, `1h30m`; a bare `300` means seconds; `400ep` = training epochs); must be above 0, and the run echoes `[budget] 10m = 600s`; there is always at least one result even if time runs out early. The result depends on machine speed |
 | `--budget 400ep` | **epoch-based** budget: every epoch of any candidate counts 1; non-training steps (profile, baselines, proxies) do not count. The same command gives the same leaderboard on a fast or a slow machine: use it when you need reproducible results, to compare two configurations, or to run in CI |
 | `--device auto` | training device: `auto` (CUDA GPU if present, then Apple MPS, then CPU), `cpu`, `cuda`, `cuda:1`, `mps`. Choosing `cuda` without a GPU fails immediately, before spending any budget |
 | `--amp auto` | mixed precision: `auto` = bfloat16 on supported GPUs (fp16 with loss scaling on old GPUs), float32 on CPU/MPS; `off` turns it off; `bf16`/`fp16` force it (slower than float32 on CPU, only for trying) |
@@ -432,7 +452,7 @@ Each run appends a line to `runs.jsonl`. From 3 runs of the same plugin onward, 
 ```bash
 python -m dlnet zoo                                               # list modules
 python -m dlnet unfold --data problem.npz --layers 4,8,16         # LISTA for y = A x + noise
-python -m dlnet gan --data images.npz --budget-s 300              # DCGAN, ranked by MMD²
+python -m dlnet gan --data images.npz --budget 5m              # DCGAN, ranked by MMD²
 python -m dlnet serve --workspace ~/dlnet-workspace                 # MCP server over HTTP for AI clients (doc/mcp-server.md)
 python -m dlnet ui                                                # optional web interface on this machine (doc/ui.md)
 python -m dlnet plan --data d.npz --budget 10m --papers papers/   # estimate a design run before running it

@@ -59,7 +59,7 @@ def test_tabular_cli_to_package(tabular_csv, tmp_path):
              "--budget", "40s", "--topk", "2", "--per-family", "1", "--out", str(out)],
             tmp_path)  # fmt: skip
     assert p.returncode == 0, p.stdout + p.stderr
-    assert "[verdict]" in p.stdout
+    assert "[verdict]" in p.stdout + p.stderr
     lb = check_outputs(out)
     pkg = out / lb["top_k"][0]["name"]
     check_package(pkg, ["--data", str(tabular_csv), "--target", "y"])

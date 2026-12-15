@@ -30,10 +30,12 @@ The virtual environment (`.venv`) is **not** in git (it weighs gigabytes, is spe
 python -m venv .venv
 source .venv/bin/activate          # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt    # add pytest/ruff: requirements-dev.txt
-python -m dlnet selfcheck          # ~20 seconds, prints "selfcheck OK" when it is usable
+pip install -e .                   # puts the `dlnet` command on your PATH
+dlnet doctor                       # checks python, torch, device, folders and runs a 5 second design
+dlnet quickstart                   # first run on a synthetic CSV, offline, about a minute
 ```
 
-Run commands from the repo root; no extra package install is needed. To type `dlnet ...` instead of `python -m dlnet ...`: `pip install -e .`. On Linux/Windows a lighter CPU-only torch is enough: see the comment line in `requirements.txt`.
+`dlnet selfcheck` is kept (a 30 second end-to-end check). Without `pip install -e .`, run `python -m dlnet ...` from the repo root instead. On Linux/Windows a lighter CPU-only torch is enough: see the comment line in `requirements.txt`.
 
 Optional (does all the steps above in one command, finds Python 3.10–3.13 by itself and falls back to the PyPI torch if the network blocks the other index): `./scripts/setup_env.sh` or `powershell -ExecutionPolicy Bypass -File scripts\setup_env.ps1`. CI verifies both paths (the script and `requirements.txt`) on every push.
 
@@ -45,10 +47,10 @@ Optional (does all the steps above in one command, finds Python 3.10–3.13 by i
 - Library modules: Tensor-LoRA (`dlnet/tensor_lora.py`), HOSVD (`dlnet/tensor.py`); not yet used by `design`.
 - `graph` plugin (X, A, y), `recsys` (ids, y), `image_reconstruction` (X only); command `dlnet gan --data images.npz` (DCGAN, ranked by MMD).
 - `image_classification`, `image_segmentation` (mask `y` (N,H,W), metric mIoU) and `timeseries` plugins (`.npz` file with `X` and `y`).
-- **Module zoo `dlnet/zoo/` (221 modules + 11 segmentation decoders, from torchvision, timm, segmentation_models_pytorch, MONAI and the official code of 2022–2025 papers; numerically checked against the original code on GitHub Actions, see `THIRD_PARTY.md`)**: every `design` adds architectures from the zoo (`--zoo`, `--evolve`: aging evolution); `python -m dlnet zoo` lists the modules; sources are in `THIRD_PARTY.md`. v1.4 added 21 modules and 13 families (DLinear, TSMixer, TiDE; GATv2, GCNII, APPNP, SGC; xDeepFM, AutoInt, FiBiNET; Set Transformer, attention pooling; InceptionNeXt, FocalNet, non-local, PVTv2, BlurPool, SimAM, GeM); 53/53 checks against the original code match. v2.0 added 4 super-resolution blocks (`edsr_block`, `rcab`, `ssb`, `sr3d`) written from the papers, not yet numerically checked.
+- **Module zoo `dlnet/zoo/` (221 modules + 11 segmentation decoders, from torchvision, timm, segmentation_models_pytorch, MONAI and the official code of 2022–2025 papers; numerically checked against the original code on GitHub Actions, see `THIRD_PARTY.md`)**: every `design` adds architectures from the zoo (`--zoo`, `--evolve`: aging evolution); `dlnet zoo` lists the modules; sources are in `THIRD_PARTY.md`. v1.4 added 21 modules and 13 families (DLinear, TSMixer, TiDE; GATv2, GCNII, APPNP, SGC; xDeepFM, AutoInt, FiBiNET; Set Transformer, attention pooling; InceptionNeXt, FocalNet, non-local, PVTv2, BlurPool, SimAM, GeM); 53/53 checks against the original code match. v2.0 added 4 super-resolution blocks (`edsr_block`, `rcab`, `ssb`, `sr3d`) written from the papers, not yet numerically checked.
 - **Image data analysis and seed selection**: `[datacard]` (spectrum, correlation length, position dependence, random convolution probe...), `--context "medical CT"`, `--goal small`, `--seeds N`, `--scheduler hyperband`. Measured on MNIST/Fashion: the prior cannot yet predict the ranking (`agent.md` §16.5), so by default no candidate is dropped.
 - **DLNet as an MCP server over stdio** (`dlnet mcp --stdio`, no port, no token; `claude mcp add dlnet -- dlnet mcp --stdio`, or `dlnet mcp register <client>` for Claude Code, Codex, Antigravity, Cursor, VS Code, Gemini CLI, Claude Desktop). Guide: [doc/mcp-server.md](doc/mcp-server.md).
-- **DLNet is an MCP service over HTTP** (`python -m dlnet serve`): Claude Code, Codex, Antigravity connect to `http://<host>:8765/mcp` and use DLNet to analyze data, generate networks, train, evaluate and predict (33 tools with output schemas, resources for reports and models, compare / explain / export, background jobs, tokens, isolated workspace; the token is as powerful as a shell for the server's user, so run it in the container: threat model in the guide). Guide: [doc/mcp-server.md](doc/mcp-server.md).
+- **DLNet is an MCP service over HTTP** (`dlnet serve`): Claude Code, Codex, Antigravity connect to `http://<host>:8765/mcp` and use DLNet to analyze data, generate networks, train, evaluate and predict (33 tools with output schemas, resources for reports and models, compare / explain / export, background jobs, tokens, isolated workspace; the token is as powerful as a shell for the server's user, so run it in the container: threat model in the guide). Guide: [doc/mcp-server.md](doc/mcp-server.md).
 - **MCP robustness**: a crashing tool is an error reply (never a hung client), epoch budgets obey the server limit, the leaderboard keeps its noise / group fields, run names are reserved, sweeps rank only comparable configurations and a probe cannot overwrite a better trained model. See [doc/mcp-server.md](doc/mcp-server.md), [doc/lab.md](doc/lab.md).
 - **MCP over npm (stdio)**: `claude mcp add dlnet -- npx -y dlnet-mcp` (a Node launcher in `packaging/npm`; uses `dlnet` on PATH, otherwise Podman / Docker). See [doc/mcp-server.md](doc/mcp-server.md).
 - **v1.8**: base layer library (nearly all of `torch.nn` + tensor operations, `dlnet/zoo/ops_prim.py`) and a rewritten `dlnet paper import`: **75/75 torchvision classification networks are rebuilt bit-for-bit** from the original code (ResNet, EfficientNet, ConvNeXt, ViT, Swin v1/v2, MaxViT, ...), checked with `scripts/bench_import.py`; v1.8.1: timm (fixed sample of 200 networks) **161/163 rebuilt bit-for-bit**, including networks with an `if` on sizes in forward; 5 new efficient blocks for the search (FasterNet, MambaOut, MobileViT v1/v2, EdgeNeXt), bit-for-bit identical to timm.
@@ -62,30 +64,32 @@ Optional (does all the steps above in one command, finds Python 3.10–3.13 by i
 ## Quick try
 ```bash
 pip install -e ".[design]"
+dlnet quickstart                                   # synthetic CSV, offline, ~1 minute: prints the leaderboard path and next steps
+dlnet doctor --json                                # installation checks for scripts and agents (exit 0 / 1)
 
 # tabular
-python -m dlnet design --data data.csv --target label --budget 5m --topk 3
+dlnet design -d data.csv -t label -b 5m -k 3        # short flags; --json prints the result on stdout, logs go to stderr
 
 # hyperspectral (.mat / .npz / .npy)
-python -m dlnet design --data cube.mat --gt gt.mat --split block --patch 9 --pca 30 --budget 10m --topk 3
+dlnet design --data cube.mat --gt gt.mat --split block --patch 9 --pca 30 --budget 10m --topk 3
 
 # images (.npz: X (N,H,W[,C]), y) and time series (.npz: X (N,T[,C]), y)
-python -m dlnet design --data images.npz --budget 10m --topk 3          # y (N,): classification
-python -m dlnet design --data masks.npz --budget 10m --topk 3           # y (N,H,W): segmentation
-python -m dlnet design --data series.npz --budget 10m --topk 3
+dlnet design --data images.npz --budget 10m --topk 3          # y (N,): classification
+dlnet design --data masks.npz --budget 10m --topk 3           # y (N,H,W): segmentation
+dlnet design --data series.npz --budget 10m --topk 3
 
 # hyperspectral image super-resolution (high-resolution cube; an .npz with an hr array picks the plugin by itself)
-python -m dlnet design --data PaviaU.mat --plugin hsi_sr --scale 4 --budget 30m --topk 3
+dlnet design --data PaviaU.mat --plugin hsi_sr --scale 4 --budget 30m --topk 3
 
 # inverse problem y = A x + noise (.npz containing A, Y, X): LISTA versus ISTA / FISTA with the same number of iterations
-python -m dlnet unfold --data problem.npz --layers 4,8,16 --epochs 100
+dlnet unfold --data problem.npz --layers 4,8,16 --epochs 100
 ```
 Every baseline comes with hyperparameters (lr, weight decay, batch, epochs, schedule) under `hyperparameters` in `config.yaml`/`leaderboard.json`, estimated with an LR range test + gradient noise scale and accepted only when better than the version found by the search.
 Integer labels that are consecutive class codes (0..K-1) in an image/series file are taken as classification even if K > 20; when unsure DLNet prints a warning, and you can force it with `--task`. Candidates are built one at a time, and a candidate that cannot be built (out of memory) is dropped instead of breaking the run.
 `--cv-splits K`: ranks the finalists on K different data splits (HSI uses 3 block splits by default), so that +/- std includes the variation from the split. The splits share one held-out test set, so no test row is used to select a model.
 `leaderboard.md` also has a correlation table for the zero-cost proxies (for reference only, they do not drop candidates). Re-running the same command reuses the trainings that are already done (`--no-cache` turns this off).
 
-Every output folder has `baselines.ipynb` (Jupyter / Google Colab: environment setup, data, block diagram, train each baseline, comparison, reload) and every package has `architecture.svg` (paper-style block diagram); for an old folder: `python -m dlnet notebook <out> --data <file>`. `dlnet paper import` generates a draft card from the original code (torch.fx); `dlnet design --papers papers/` trains the networks from papers on the same data, with the same protocol as top-1, and adds a comparison table (number reported by the paper / shared protocol / authors' recipe). **Networks from papers**: write a published network as a YAML card in `papers/` (one line `{id, from, module, args}` per block), and `python -m dlnet paper check|build|verify` rebuilds it as a baseline and measures its fidelity to the authors' original code (A/B/C; see doc/user-guide.md). `predict.py --export model.pt2` saves the `torch.export` graph (graph and weights only). The `model.py` of each package is the generated network itself, written in pure PyTorch (only `import torch`, no DLNet dependency): copying just that file into a notebook works (`from model import build_model`). Old packages: `python -m dlnet standalone <package>`.
+Every output folder has `baselines.ipynb` (Jupyter / Google Colab: environment setup, data, block diagram, train each baseline, comparison, reload) and every package has `architecture.svg` (paper-style block diagram); for an old folder: `dlnet notebook <out> --data <file>`. `dlnet paper import` generates a draft card from the original code (torch.fx); `dlnet design --papers papers/` trains the networks from papers on the same data, with the same protocol as top-1, and adds a comparison table (number reported by the paper / shared protocol / authors' recipe). **Networks from papers**: write a published network as a YAML card in `papers/` (one line `{id, from, module, args}` per block), and `dlnet paper check|build|verify` rebuilds it as a baseline and measures its fidelity to the authors' original code (A/B/C; see doc/user-guide.md). `predict.py --export model.pt2` saves the `torch.export` graph (graph and weights only). The `model.py` of each package is the generated network itself, written in pure PyTorch (only `import torch`, no DLNet dependency): copying just that file into a notebook works (`from model import build_model`). Old packages: `dlnet standalone <package>`.
 
 Results: `dlnet_out/leaderboard.md` and `dlnet_out/top1_*/ ...` (every package is self-contained: `model.py`, `core.py`, `train.py`,
 `config.yaml`, `report.md`, `tests/`). Fully train a package: `python train.py -h`.

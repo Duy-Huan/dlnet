@@ -45,13 +45,23 @@ def cli_md() -> str:
         "Every command runs as `python -m dlnet <command>` (or `dlnet <command>` once installed). "
         "Usage guide: [user-guide.md](user-guide.md).\n"
     )
-    out = [HEADER, f"# Command reference (DLNet {__version__})\n", intro]
+    from dlnet.cli_util import EXIT_CODES
+
+    codes = "\n".join(f"| {c} | {t} |" for c, t in EXIT_CODES.items())
+    exit_md = (
+        "## Exit codes\n\nThe same for every command (`doctor`, `selfcheck`, `paper` and `colab status` "
+        "use 1 for a failed check).\n\n| Code | Meaning |\n|---|---|\n" + codes + "\n\n"
+        "Progress lines go to stderr; with `--json` (`design`, `plan`, `zoo`, `latex`, `paper check`, "
+        "`doctor`, `info`) stdout carries only the JSON result. Defaults can come from the environment: "
+        "`DLNET_BUDGET`, `DLNET_OUT`, `DLNET_DEVICE`, `DLNET_WORKSPACE`.\n"
+    )
+    out = [HEADER, f"# Command reference (DLNet {__version__})\n", intro, exit_md]
     helps = {a.dest: a.help for a in sub._choices_actions}
     for name, sp in sub.choices.items():
         out.append(f"## `dlnet {name}`\n\n{helps.get(name) or ''}\n")
         rows = []
         for a in sp._actions:
-            if isinstance(a, argparse._HelpAction):
+            if isinstance(a, argparse._HelpAction) or a.help == argparse.SUPPRESS:
                 continue
             flags = ", ".join(f"`{s}`" for s in a.option_strings) or f"`{a.dest}`"
             default = (

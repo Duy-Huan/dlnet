@@ -436,7 +436,7 @@ def _cli(tmp_path, *argv):
 
 
 def test_cli_every_action(tmp_path, fake, capsys):
-    assert _cli(tmp_path, "status") == 0 and "NOT logged in" in capsys.readouterr().out
+    assert _cli(tmp_path, "status") == 1 and "NOT logged in" in capsys.readouterr().out
     _login(fake)
     (fake / "sessions.json").write_text(json.dumps([{"name": "s1", "gpu": "L4"}]))
     (fake / "balance").write_text("8")
@@ -485,11 +485,11 @@ def test_cli_every_action(tmp_path, fake, capsys):
 def test_cli_without_the_program_and_odd_output(tmp_path, monkeypatch, capsys, fake):
     monkeypatch.setenv("FAKE_COLAB_ODD", "1")
     _login(fake)
-    assert _cli(tmp_path, "status") == 0 and "login unknown" in capsys.readouterr().out
+    assert _cli(tmp_path, "status") == 1 and "login unknown" in capsys.readouterr().out
     assert _cli(tmp_path, "sessions") == 0
     monkeypatch.delenv("DLNET_COLAB_BIN")
     monkeypatch.setattr(colab.shutil, "which", lambda _: None)
-    assert _cli(tmp_path, "status") == 0 and "not installed" in capsys.readouterr().out
+    assert _cli(tmp_path, "status") == 1 and "not installed" in capsys.readouterr().out
     assert _cli(tmp_path, "login") == 2 and "not installed" in capsys.readouterr().err
     odd = {"installed": True, "version": "1", "logged_in": True, "error": None, "balance": 5.0, "rate": 1.0, "assignments": 1,
            "hours_left": 5.0, "alerts": [{"code": "blocked", "balance": 1.0, "limit": 2.0}, {"code": "low_hours", "hours": 0.5, "limit": 1.0}, {"code": "other"}],

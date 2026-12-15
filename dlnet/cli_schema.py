@@ -37,14 +37,19 @@ def _kind(a: argparse.Action) -> str:
         return "bool"
     if a.nargs in ("+", "*", argparse.REMAINDER) or isinstance(a, argparse._AppendAction):
         return "list"
-    if a.type is int:
+    if a.type is int or getattr(a.type, "__name__", "") == "positive_int":
         return "int"
     if a.type is float:
         return "float"
     return "str"
 
 
-def _option(a: argparse.Action) -> dict:
+def _groups(p: argparse.ArgumentParser) -> dict[int, str]:
+    """id(action) -> title of its argument group (design: Data, Budget and hardware, Search, ...)."""
+    return {id(a): g.title for g in p._action_groups[2:] for a in g._group_actions}
+
+
+def _option(a: argparse.Action, group: str | None = None) -> dict:
     flag = max(a.option_strings, key=len) if a.option_strings else None
     default = (
         a.default if isinstance(a.default, (str, int, float, bool)) or a.default is None else None
@@ -54,7 +59,7 @@ def _option(a: argparse.Action) -> dict:
     return {"dest": a.dest, "flag": flag, "positional": not a.option_strings, "kind": _kind(a),
             "required": bool(a.required) or (not a.option_strings and a.nargs not in ("*", "?")),
             "choices": [str(c) for c in a.choices] if a.choices else None, "default": default,
-            "help": (a.help or "").replace("%(default)s", str(a.default)) if a.help != argparse.SUPPRESS else ""}  # fmt: skip
+            "group": group, "help": (a.help or "").replace("%(default)s", str(a.default)) if a.help != argparse.SUPPRESS else ""}  # fmt: skip
 
 
 def commands() -> list[dict]:
@@ -68,11 +73,14 @@ def commands() -> list[dict]:
             continue
         seen.add(id(p))
         row = {"name": name, "help": helps.get(name, "")}
+        groups = _groups(p)
         if name in MANAGED:
             row["managed"] = MANAGED[name]
         else:
             row["options"] = [
-                _option(a) for a in p._actions if not isinstance(a, argparse._HelpAction)
+                _option(a, groups.get(id(a)))
+                for a in p._actions
+                if not isinstance(a, argparse._HelpAction)
             ]
         out.append(row)
     return out
