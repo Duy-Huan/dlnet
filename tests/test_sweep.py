@@ -184,9 +184,9 @@ def test_trials_that_cannot_start_do_not_stop_the_others(sw):
     g = s.start(
         [pkg], "data/t.csv", "lr=0.003", hparams={**BASE, "target": "no_such_column"}, local_slots=1
     )
-    done = _wait(s, g["id"])  # the failing trial ends as failed: the sweep still finishes
+    done = _wait(s, g["id"])  # the failing trial ends as failed: the sweep finishes, as failed
     assert (
-        done["status"] == "done"
+        done["status"] == "failed"
         and done["ranking"] == []
         and done["items"][0]["status"] == "failed"
     )
@@ -411,4 +411,4 @@ def test_a_broken_record_is_skipped_and_promotion_of_nothing_is_reported(sw):
         promote_best=True,
     )
     done = _wait(s, g["id"])
-    assert done["status"] == "done" and "no trial of this sweep succeeded" in done["error"]
+    assert done["status"] == "failed" and "none of the 1 trials succeeded" in done["error"]

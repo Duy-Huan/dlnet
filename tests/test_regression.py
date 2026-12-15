@@ -1116,3 +1116,47 @@ def test_trial_writes_do_not_race_and_the_sweep_driver_reports_a_crash(tmp_path)
     s._drivers[sid].join(10)
     got = json.loads((d / "sweep.json").read_text())
     assert got["status"] == "failed" and "ZeroDivisionError" in got["error"]
+
+
+def test_sweep_numbers_ranking_and_all_failed(tmp_path):
+    """`batch=0.5` became 0, `lr=nan` passed and `inf` raised OverflowError; configurations were ranked by
+    the mean of whichever seeds succeeded (one lucky seed beat three) and across different epochs; a sweep
+    whose every trial failed ended `done`."""
+    from dlnet import service, sweep, trials
+    from dlnet.service import ServiceError
+
+    for bad, msg in (("batch=0.5", "whole number"), ("lr=nan", "finite"), ("lr=inf", "finite"),
+                     ("epochs=2.5", "whole number")):  # fmt: skip
+        with pytest.raises(ServiceError, match=msg):
+            sweep.parse_space(bad)
+    assert sweep.parse_space("batch=16.0 seed=0,1") == {"batch": [16], "seed": [0, 1]}
+
+    def row(lr, seed, val, epochs=10):
+        return {"package": "p", "hparams": {"lr": lr, "seed": seed, "epochs": epochs}, "status": "succeeded",
+                "best_val": val, "trial": f"t{lr}{seed}{epochs}"}  # fmt: skip
+
+    rows = [row(0.1, s, v) for s, v in ((0, 0.80), (1, 0.81), (2, 0.82))]
+    rows += [row(0.2, 0, 0.99)]  # one lucky seed
+    rows += [row(0.3, s, 0.9) for s in (0, 1, 2)] + [row(0.3, s, 0.95, epochs=50) for s in (0, 1, 2)]
+    ranked, left = sweep.Sweeps.groups(rows)
+    assert {g["hparams"]["lr"] for g in ranked} == {0.1, 0.3} and all(g["n"] == 3 for g in ranked)
+    assert ranked[0]["hparams"]["lr"] == 0.3 and ranked[0]["hparams"]["epochs"] == 10
+    assert {(g["hparams"]["lr"], g["hparams"]["epochs"]) for g in left} == {(0.2, 10), (0.3, 50)}
+    assert all("not comparable" in g["reason"] for g in left)
+    assert sweep.Sweeps.rank(rows) == ranked and sweep.Sweeps.unranked(rows) == left
+
+    ws = service.Workspace(tmp_path / "ws")
+    s = sweep.Sweeps(trials.Trials(ws))
+    sid = "sw-260101-000000-abcd"
+    d = s.dir / sid
+    d.mkdir(parents=True)
+    tid = "tr-260101-000000-aaaa"
+    td = s.trials.dir / tid
+    td.mkdir(parents=True)
+    (td / "trial.json").write_text(json.dumps({"id": tid, "status": "failed", "job_id": None}))
+    sw = {"id": sid, "status": "running", "items": [{"trial": tid, "error": None, "backend": "local",
+                                                     "package": "p", "hparams": {}}], "backends": ["local"],
+          "promote_best": False, "data": "d", "colab_gpu": "T4", "local_slots": 1}  # fmt: skip
+    (d / "sweep.json").write_text(json.dumps(sw))
+    out = s.advance(sid)
+    assert out["status"] == "failed" and "none of the 1 trials succeeded" in out["error"]

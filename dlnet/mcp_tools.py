@@ -1135,7 +1135,7 @@ class Service:
         if not a.get("sweep"):
             raise ServiceError(f"{act} needs `sweep`")
         sid = a["sweep"]
-        return {"show": lambda: sw.get(sid), "rank": lambda: {"ranking": sw.get(sid)["ranking"]},
+        return {"show": lambda: sw.get(sid), "rank": lambda: (lambda g: {"ranking": g["ranking"], "unranked": g["unranked"]})(sw.get(sid)),
                 "cancel": lambda: sw.cancel(sid), "promote": lambda: sw.promote(sid),
                 "delete": lambda: sw.delete(sid)}[act]()  # fmt: skip
 
