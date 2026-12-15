@@ -2060,3 +2060,26 @@ def test_checkbox_sizing_does_not_squash_the_number_field_in_a_check_label():
 
     css = (Path(__file__).parents[1] / "dlnet/ui/app.css").read_text("utf-8")
     assert "label.check input {" not in css and "label.check input[type=checkbox]" in css
+
+
+@pytest.mark.regression
+def test_promote_grants_every_permission_release_asks_for():
+    """Was: `Promote dev to main` died with startup_failure because release.yml's npm job asked for
+    `id-token: write` while promote.yml's `release` job (the caller) only granted contents and
+    packages; a called workflow cannot exceed its caller. NPM_TOKEN also needs `secrets: inherit`."""
+    import pathlib
+
+    import yaml
+
+    wf = pathlib.Path(__file__).resolve().parent.parent / ".github" / "workflows"
+    promote = yaml.safe_load((wf / "promote.yml").read_text(encoding="utf-8"))
+    release = yaml.safe_load((wf / "release.yml").read_text(encoding="utf-8"))
+    granted = promote["jobs"]["release"].get("permissions", {})
+    rank = {"none": 0, "read": 1, "write": 2}
+    for name, job in release["jobs"].items():
+        for scope, level in (job.get("permissions") or {}).items():
+            assert rank[granted.get(scope, "none")] >= rank[level], (
+                f"release.yml job {name!r} asks {scope}: {level}, promote.yml grants "
+                f"{granted.get(scope, 'none')}"
+            )
+    assert promote["jobs"]["release"].get("secrets") == "inherit"

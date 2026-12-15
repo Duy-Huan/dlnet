@@ -6,6 +6,9 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Fixed
+- `Promote dev to main` no longer fails at startup: its `release` job now grants `id-token: write` (needed by the npm provenance job of `release.yml`; a called workflow cannot exceed its caller) and passes `secrets: inherit` so `NPM_TOKEN` reaches the publish step.
+
 ## [2.5.0] - 2026-12-15
 
 ### Added
