@@ -10,8 +10,16 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - **Fedora RPM** (`DLNet-<v>-linux-x64.rpm`, `-linux-arm64.rpm`): every release also ships an rpm for Fedora (`sudo dnf install ./DLNet-<v>-linux-x64.rpm`, remove with `sudo dnf remove dlnet`). It installs the same bundle to `/opt/dlnet` with the `/usr/bin/dlnet` command as the `.deb`. CI builds it with `rpmbuild` in a Fedora container, then installs it with dnf in a clean Fedora container, runs `dlnet --version` and `dlnet selfcheck`, removes it and checks it is gone. `scripts/release.py assets` now requires both rpm files, so a tag is not created without them.
 
 ### Changed
+- **Dashboard restructured around the agent workflow.** Navigation goes from nine pages to five sections: **Start** (overview with status-pill KPI cards, New design, Workspace), **Designs** (runs, run detail, models, model detail, with breadcrumbs), **Lab** (trials, sweeps, Colab, jobs, Commands), **Files**, **Connect** (AI & MCP, System). Old `#/runs`, `#/run/<name>`, `#/jobs`, `#/ai`... hashes redirect to the new ones and an unknown route shows a real "Page not found" page. A primary **New design** button is always in the header.
+- **Connect page lists the exact registration commands** with copy buttons: `npx -y dlnet-mcp` (stdio, labelled as possibly not published yet), `dlnet mcp --stdio`, the HTTP url + token (the token stays hidden on screen, Copy copies the real one) and the Podman command; the recent tool calls list stays on the page.
+- `dlnet/ui/app.js` (1.6k lines) is split into ES modules under `dlnet/ui/js/` (router, api, components, one file per page), still with no build step; `ui/js/*.js` and `ui/js/pages/*.js` are in the package data.
+- Accessibility: skip link; focus moves to `<main>` and the page title is announced on every route change; clickable table rows contain real links; dialogs are `role="dialog"` with a focus trap, Esc and focus restore; status pills carry an icon next to the text (never colour alone); job status changes are announced through an `aria-live` region.
+- Errors and empty states: an expired token shows a "reload" banner, a stopped server shows a banner with Retry, server errors show a friendly message with a technical-details disclosure; every empty list offers a next step. On screens under 640px tables collapse to stacked cards.
 - **English only.** The dashboard no longer has a Vietnamese translation or a language toggle (`dlnet/ui/i18n/vi.json` removed; `en.json` is the only string table), and all documentation, skills, QA reports and release tooling are in English. `tests/test_english_only.py` keeps it that way. The context keywords of seed selection no longer include Vietnamese words.
 - Development runs in Podman: `Containerfile.dev` and `python scripts/ci_local.py --podman`.
+
+### Fixed
+- The dashboard printed the word "null" inside the MCP server card (and any card built with an optional child): all modules now fill containers through `put()`, which skips empty children.
 
 ### Security
 - The file API of the MCP server (`dlnet_write_file`, `PUT /files`) can no longer write into `runs/`, `trials/`, `sweeps/` or `jobs/` (a client could plant a `train.py` that `dlnet_train` then ran), and `jobs/dashboard.json`, which holds the server token, can no longer be read or listed through it.

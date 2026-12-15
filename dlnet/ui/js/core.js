@@ -1,0 +1,140 @@
+/* Shared state, string table, DOM helper and formatters. Imported by every other module. */
+
+export const TOKEN = document.querySelector('meta[name="dlnet-token"]').content;
+export const VERSION = document.querySelector('meta[name="dlnet-version"]').content;
+export const BUDGETS = ["5m", "10m", "1h", "400ep"];
+export const DATA_EXT = [".npz", ".npy", ".mat", ".csv"];
+export const TEXT_EXT = [".md", ".py", ".yaml", ".yml", ".json", ".txt", ".tex", ".log", ".csv", ".ipynb"];
+export const CLIENTS = ["claude", "codex", "antigravity"];
+export const S = { dict: {}, state: null, timer: null, view: null, chrome: null };
+
+export function store(key, value) {
+  try {
+    if (value === undefined) return localStorage.getItem("dlnet." + key);
+    localStorage.setItem("dlnet." + key, value);
+  } catch (e) { /* private mode: settings are not remembered */ }
+  return null;
+}
+
+export function t(key, params) {
+  let s = S.dict[key];
+  if (s === undefined) return key;
+  if (params) for (const k of Object.keys(params)) s = s.split("{" + k + "}").join(String(params[k]));
+  return s;
+}
+
+export function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "class") el.className = v;
+    else if (k === "value") el.value = v;
+    else if (k === "checked") el.checked = !!v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat(Infinity)) {
+    if (c === null || c === undefined || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+
+/** Replaces the children of `el`. Unlike el.replaceChildren(), a null / false / undefined child is skipped
+ * (the DOM method would print the word "null"), and nested arrays are flattened. */
+export function put(el, ...kids) {
+  el.replaceChildren(...kids.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
+  return el;
+}
+
+export const ICONS = {
+  start: ["M3 13h8V3H3z", "M13 21h8V11h-8z", "M3 21h8v-6H3z", "M13 9h8V3h-8z"],
+  designs: ["M12 3l8 4.5v9L12 21l-8-4.5v-9z", "M12 12l8-4.5", "M12 12v9", "M12 12L4 7.5"],
+  connect: ["M12 3v4", "M5 11a7 7 0 0 1 14 0v4H5z", "M9 19h6", "M9 13h.01", "M15 13h.01"],
+  overview: ["M3 13h8V3H3z", "M13 21h8V11h-8z", "M3 21h8v-6H3z", "M13 9h8V3h-8z"],
+  runs: ["M4 6h16", "M4 12h16", "M4 18h10"],
+  models: ["M12 3l8 4.5v9L12 21l-8-4.5v-9z", "M12 12l8-4.5", "M12 12v9", "M12 12L4 7.5"],
+  lab: ["M9 3h6", "M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3", "M8 15h8"],
+  jobs: ["M4 5h16v14H4z", "M8 10l3 2-3 2", "M13 15h3"],
+  files: ["M3 7h6l2 2h10v10H3z"],
+  commands: ["M5 7l5 5-5 5", "M12 19h7"],
+  ai: ["M12 3v4", "M5 11a7 7 0 0 1 14 0v4H5z", "M9 19h6", "M9 13h.01", "M15 13h.01"],
+  system: ["M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M4 12h2", "M18 12h2", "M12 4v2", "M12 18v2", "M6.3 6.3l1.4 1.4", "M16.3 16.3l1.4 1.4", "M6.3 17.7l1.4-1.4", "M16.3 7.7l1.4-1.4"],
+};
+export function icon(name) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of ICONS[name] || []) {
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("d", d);
+    svg.append(p);
+  }
+  return svg;
+}
+
+export const fmt = (x, d = 4) => (x === null || x === undefined || Number.isNaN(x) ? "—" : Number(x).toFixed(d));
+export const ext = (p) => { const i = p.lastIndexOf("."); return i < 0 ? "" : p.slice(i).toLowerCase(); };
+export function bytes(n) {
+  if (n === undefined || n === null) return "";
+  const u = ["B", "KB", "MB", "GB"];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return (i ? n.toFixed(1) : n) + " " + u[i];
+}
+export function count(n) {
+  if (n === null || n === undefined) return "—";
+  if (n >= 1e9) return (n / 1e9).toFixed(1) + "G";
+  if (n >= 1e6) return (n / 1e6).toFixed(1) + "M";
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + "k";
+  return String(n);
+}
+export function duration(s) {
+  if (s === null || s === undefined) return "—";
+  if (s < 90) return t("unit.seconds", { n: Math.round(s) });
+  if (s < 5400) return t("unit.minutes", { n: Math.round(s / 60) });
+  if (s < 172800) return t("unit.hours", { n: (s / 3600).toFixed(1) });
+  return t("unit.days", { n: Math.round(s / 86400) });
+}
+export function ago(ts) {
+  if (!ts) return "—";
+  return t("unit.ago", { d: duration(Math.max(0, Date.now() / 1000 - ts)) });
+}
+export const when = (ts) => (ts ? new Date(ts * 1000).toLocaleString("en") : "—");
+export const statusText = (s) => t("status." + (s || "empty"));
+/* A status is never conveyed by colour alone: every state has its own glyph next to its text. */
+export const STATUS_GLYPH = {
+  running: "↻", queued: "…", ready: "◆", active: "●", connected: "●", succeeded: "✓", done: "✓", failed: "✕", lost: "✕", stale: "!",
+  cancelled: "⊘", empty: "–", not_configured: "–", offline: "○", server_stopped: "○",
+};
+export const statusEl = (s, label) => h("span", { class: "status s-" + (s || "empty") },
+  h("span", { class: "glyph", "aria-hidden": "true" }, STATUS_GLYPH[s || "empty"] || "•"), label || statusText(s));
+export const busy = (s) => s === "running" || s === "queued";
+
+/** argv of a job -> the command a user would type (`dlnet design ...`), one option per line. */
+export function commandText(argv) {
+  if (!argv || !argv.length) return "";
+  let i = argv.findIndex((a) => a === "-m" || /(^|[\\/])dlnet(\.exe)?$/.test(a));
+  if (i >= 0 && argv[i] === "-m") i += 1;
+  const rest = i >= 0 ? argv.slice(i + 1) : argv;
+  const parts = i >= 0 ? ["dlnet", ...rest] : argv;
+  const quote = (a) => (/^[\w./:=+,@%-]+$/.test(a) ? a : "'" + a.replace(/'/g, "'\\''") + "'");
+  const lines = [];
+  let cur = [];
+  for (const p of parts) {
+    if (p.startsWith("--") && cur.length > 1) { lines.push(cur.join(" ")); cur = []; }
+    cur.push(quote(p));
+  }
+  lines.push(cur.join(" "));
+  return lines.join(" \\\n  ");
+}
+export const oneLine = (cmd) => cmd.replace(/ \\\n {2}/g, " ");
+
+/** Re-runs the current route (after a retry, or when the page must be rebuilt). */
+export const reload = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
+
+export function every(ms, fn) {
+  clearInterval(S.timer);
+  S.timer = setInterval(() => { if (!document.hidden) fn(); }, ms);
+}

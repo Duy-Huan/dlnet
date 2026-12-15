@@ -12,7 +12,7 @@ DLNet takes a dataset (tables, images, segmentation masks, time series, hyperspe
 | [algorithms.md](algorithms.md) | Standard algorithms used (search, optimization objective, seed selection, proxies, hyperparameters), sources and measured results | advanced users, developers |
 | [zoo.md](zoo.md) | Catalog of every zoo module (generated) | architecture designers |
 | [ai-advisor.md](ai-advisor.md) | Optional AI connection: advisor (Claude Code, Codex, Gemini/Antigravity) (`--advisor`) | users who want AI involved |
-| [ui.md](ui.md) | Dashboard (`dlnet ui`): manage runs, models, jobs, logs, MCP server and AI clients; estimate before running (`dlnet plan`), light/dark, security | users who prefer a GUI |
+| [ui.md](ui.md) | Dashboard (`dlnet ui`): five sections (Start, Designs, Lab, Files, Connect) to manage runs, models, jobs, logs, MCP server and AI clients; estimate before running (`dlnet plan`), light/dark, security | users who prefer a GUI |
 | [lab.md](lab.md) | Training lab: trials, GPU and auto-installed PyTorch, Google Colab (sign-in, compute units), hyperparameter sweeps, reports through web / CLI / MCP, checklist for trying on a real GPU and Colab | users who do real training |
 | [mcp-server.md](mcp-server.md) | DLNet as an MCP service over HTTP (`dlnet serve`): run the server, connect Claude Code / Codex / Antigravity, tools, jobs, security | users who drive DLNet with AI |
 

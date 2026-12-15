@@ -1,0 +1,182 @@
+/* Reusable pieces: toast, buttons that run async actions, tables, empty states, breadcrumbs, the
+ * accessible modal dialog, the folder picker and the sub-navigation of a section. */
+
+import { api } from "./api.js";
+import { ago, bytes, fmt, h, put, statusEl, store, t } from "./core.js";
+
+export function kv(k, v) { return h("div", { class: "kv" }, h("div", { class: "k" }, k), h("div", { class: "v" }, v)); }
+
+export function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => el.classList.remove("show"), 3200);
+}
+
+export async function copy(text) {
+  try { await navigator.clipboard.writeText(text); toast(t("common.copied")); }
+  catch (e) { toast(t("common.copy_failed")); }
+}
+
+/** Runs an async action from a button: disables it meanwhile and reports an error as a toast. */
+export function act(fn) {
+  return async (e) => {
+    const btn = e && e.currentTarget;
+    if (btn) btn.disabled = true;
+    try { await fn(e); } catch (err) { toast(err.message); } finally { if (btn) btn.disabled = false; }
+  };
+}
+
+export function head(title, lead, ...actions) {
+  return h("div", { class: "head" }, h("div", {}, h("h1", {}, title), lead ? h("p", { class: "lead" }, lead) : null),
+    actions.length ? h("div", { class: "row" }, actions) : null);
+}
+
+/** A table that collapses to stacked cards on a narrow screen (CSS reads each cell's data-label). */
+export function table(cols, rows, minWidth) {
+  const body = rows instanceof HTMLTableSectionElement ? rows : h("tbody", {}, rows);
+  const labelCells = () => {
+    for (const tr of body.rows) {
+      if (tr.cells.length === 1 && tr.cells[0].colSpan > 1) { tr.classList.add("whole"); continue; }
+      [...tr.cells].forEach((td, i) => { if (cols[i] && cols[i].label && !td.dataset.label) td.dataset.label = cols[i].label; });
+    }
+  };
+  new MutationObserver(labelCells).observe(body, { childList: true });
+  labelCells();
+  return h("div", { class: "scroll" }, h("table", { style: minWidth ? "--min:" + minWidth + "px" : null },
+    h("thead", {}, h("tr", {}, cols.map((c) => h("th", { class: c.r ? "r" : null, scope: "col" }, c.label)))), body));
+}
+
+/** The first cell of a row is a real link (keyboard, middle click, screen readers); a click anywhere
+ * else on the row follows it too. */
+export function rowLink(href, ...kids) {
+  return h("a", { class: "rowlink", href }, ...kids);
+}
+export function clickRow(href, ...cells) {
+  return h("tr", { class: "click", onclick: (e) => { if (!e.target.closest("a,button")) location.hash = href; } }, ...cells);
+}
+
+/** An empty list always says what to do next. `actions` are links or buttons. */
+export function empty(message, ...actions) {
+  return h("div", { class: "empty" }, h("p", { style: "margin:0 0 12px" }, message),
+    actions.length ? h("div", { class: "row", style: "justify-content:center" }, actions) : null);
+}
+export const ctaLink = (href, label, primary) => h("a", { class: "btn" + (primary ? " primary" : ""), href }, label);
+
+export function crumbs(...items) {
+  return h("nav", { class: "crumbs", "aria-label": t("chrome.breadcrumb") },
+    h("ol", {}, items.map((it, i) => h("li", i === items.length - 1 ? { "aria-current": "page" } : {},
+      it.href && i < items.length - 1 ? h("a", { href: it.href }, it.label) : it.label))));
+}
+
+/** The second level of the navigation: the pages of one section as tabs. */
+export function subnav(current, items) {
+  return h("nav", { class: "subnav", "aria-label": t("chrome.section") },
+    items.map((it) => h("a", { href: it.href, "aria-current": it.key === current ? "page" : null, class: it.key === current ? "on" : null }, it.label)));
+}
+
+/* ------------------------------------------------------------------ modal */
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** A real dialog: role=dialog + aria-modal, labelled by its first heading, Tab stays inside, Esc closes,
+ * and focus goes back to the control that opened it. */
+export const modal = (...kids) => dialog({}, ...kids);
+
+export function dialog(opts, ...kids) {
+  const m = document.getElementById("modal");
+  const opener = document.activeElement;
+  const box = h("div", { class: "box", role: "dialog", "aria-modal": "true", tabindex: "-1" }, ...kids);
+  const title = box.querySelector("h3");
+  if (title) { title.id = "modal-title"; box.setAttribute("aria-labelledby", "modal-title"); }
+  const close = () => {
+    if (m.hidden) return;
+    m.hidden = true;
+    m.replaceChildren();
+    document.removeEventListener("keydown", keys, true);
+    if (opts.onClose) opts.onClose();
+    if (opener && opener.isConnected && opener.focus) opener.focus();
+  };
+  const keys = (e) => {
+    if (e.key === "Escape") { e.stopPropagation(); close(); return; }
+    if (e.key !== "Tab") return;
+    const f = [...box.querySelectorAll(FOCUSABLE)].filter((x) => !x.hidden && x.offsetParent !== null);
+    if (!f.length) { e.preventDefault(); box.focus(); return; }
+    const first = f[0], last = f[f.length - 1];
+    if (!box.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  };
+  m.replaceChildren(box);
+  m.onclick = (e) => { if (e.target === m) close(); };
+  document.addEventListener("keydown", keys, true);
+  m.hidden = false;
+  const first = box.querySelector(FOCUSABLE);
+  (first || box).focus();
+  return close;
+}
+
+/** Folder browser of this computer. mode "folder": returns a folder; "file": returns a file path. */
+export function pickPath(mode, start) {
+  return new Promise((resolve) => {
+    let cur = start || "";
+    const list = h("div", { class: "list", style: "max-height:46vh; overflow:auto" });
+    const input = h("input", { type: "text", class: "mono", style: "flex:1", "aria-label": t("ws.folder") });
+    const pick = h("button", { type: "button", class: "primary", onclick: () => { resolve(cur); close(); } }, t("pick.this_folder"));
+    async function go(p) {
+      try {
+        const r = await api("GET", "/api/browse?files=" + (mode === "file" ? "1" : "") + "&path=" + encodeURIComponent(p || ""));
+        cur = r.path;
+        input.value = r.path;
+        const sep = r.path.includes("\\") && !r.path.includes("/") ? "\\" : "/";
+        const join = (n) => r.path.replace(/[\\/]$/, "") + sep + n;
+        put(list, 
+          r.parent ? h("button", { class: "item", type: "button", onclick: () => go(r.parent) }, h("span", { class: "mono" }, "../"), h("span", { class: "meta" }, t("ws.up"))) : null,
+          r.dirs.map((d) => h("button", { class: "item", type: "button", onclick: () => go(join(d.name)) },
+            h("span", { class: "mono" }, d.name + "/"), d.workspace ? h("span", { class: "meta" }, t("ws.badge")) : null)),
+          mode === "file" ? r.files.map((f) => h("button", { class: "item", type: "button", onclick: () => { resolve(join(f.name)); close(); } },
+            h("span", { class: "mono" }, f.name), h("span", { class: "meta" }, bytes(f.bytes)))) : null,
+          !r.dirs.length && !(r.files || []).length ? h("p", { class: "hint" }, t("ws.no_subfolders")) : null);
+      } catch (e) { toast(e.message); }
+    }
+    const close = dialog({ onClose: () => resolve(null) }, h("h3", {}, mode === "file" ? t("pick.file_title") : t("pick.folder_title")),
+      h("p", { class: "hint", style: "margin-bottom:12px" }, mode === "file" ? t("pick.file_hint") : t("pick.folder_hint")),
+      h("div", { class: "row", style: "margin-bottom:10px" }, input, h("button", { type: "button", onclick: () => go(input.value) }, t("ws.go"))),
+      list,
+      h("div", { class: "row", style: "margin-top:14px; justify-content:flex-end" },
+        h("button", { type: "button", onclick: () => { resolve(null); close(); } }, t("common.cancel")), mode === "folder" ? pick : null));
+    go(cur);
+  });
+}
+
+export async function importFromComputer(after) {
+  const src = await pickPath("file", store("import_dir") || "");
+  if (!src) return;
+  store("import_dir", src.replace(/[\\/][^\\/]*$/, ""));
+  toast(t("files.importing"));
+  try {
+    const r = await api("POST", "/api/import", { src });
+    toast(t("files.imported", { path: r.path }));
+    if (after) after(r.path);
+  } catch (e) {
+    if (/exists/.test(e.message) && confirm(t("files.overwrite", { msg: e.message }))) {
+      const r = await api("POST", "/api/import", { src, overwrite: true });
+      toast(t("files.imported", { path: r.path }));
+      if (after) after(r.path);
+    } else toast(e.message);
+  }
+}
+
+export function jobItem(j) {
+  return h("a", { class: "item", href: "#/lab/jobs?id=" + encodeURIComponent(j.job_id) },
+    h("span", { class: "two" }, h("span", { class: "mono", title: j.title }, j.title), h("span", { class: "meta" }, t("origin." + j.origin) + " · " + ago(j.created))),
+    statusEl(j.status));
+}
+export const clientState = (s) => statusEl(s, t("client.state." + s));
+export function callsTable(calls) {
+  return table([{ label: t("ai.col.time") }, { label: t("ai.col.client") }, { label: t("ai.col.tool") }, { label: t("ai.col.seconds"), r: 1 }, { label: t("ai.col.result") }],
+    calls.map((c) => h("tr", {}, h("td", { class: "muted" }, ago(c.time)), h("td", { class: "mono", style: "font-size:12px" }, c.client),
+      h("td", { class: "mono", style: "font-size:12px" }, c.tool), h("td", { class: "r num" }, fmt(c.seconds, 2)),
+      h("td", { class: c.ok ? "good" : "bad" }, c.ok ? "✓ " + t("ai.ok") : "✕ " + t("ai.error")))), 560);
+}

@@ -179,7 +179,7 @@ def smoke(version: str) -> None:
             else:
                 raise AssertionError("dlnet ui did not answer")
             assert 'name="dlnet-token"' in page and version in page, "dlnet ui served no page"
-            for f in ("app.js", "app.css", "i18n/en.json", "i18n/vi.json"):
+            for f in ("js/main.js", "js/pages/start.js", "app.css", "i18n/en.json"):
                 body = urllib.request.urlopen(
                     f"http://127.0.0.1:{port}/static/{f}", timeout=10
                 ).read()
