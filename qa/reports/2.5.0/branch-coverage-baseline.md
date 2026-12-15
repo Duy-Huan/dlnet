@@ -57,3 +57,56 @@ TOTAL                     19874      0   6020     96    99%
 
 54 files skipped due to complete coverage.
 ```
+
+
+## Re-measured after the refactors (2026-12-16, branch refactor-tooling at the merge of dlnet 47af33c)
+
+Same command (`coverage run --branch -m pytest`, whole suite with e2e, `coverage combine`, `coverage report --fail-under=0`): 20,774 statements, 0 missed; 6,054 branches, **82 partial** (98.6% of branches). The zoo has 1 partial branch left (`dlnet/zoo/presets.py`), the other 81 partial branches are listed here and are being closed one test per branch (see "Status" below).
+
+| Module | Partial branches (line->line) |
+|---|---|
+| `dlnet/advisor.py` | 174->176 |
+| `dlnet/core.py` | 42->exit, 70->62, 88->87, 193->195, 471->476, 712->exit |
+| `dlnet/datacard.py` | 195->198 |
+| `dlnet/design_run.py` | 105->95, 584->588, 796->804 |
+| `dlnet/gan_data.py` | 13->15 |
+| `dlnet/gan_run.py` | 275->253 |
+| `dlnet/latex.py` | 47->51 |
+| `dlnet/mcp_http.py` | 228->exit, 250->264, 316->exit, 327->exit, 331->exit, 349->exit, 364->exit, 404->408, 572->exit |
+| `dlnet/mcp_server.py` | 210->212 |
+| `dlnet/mcp_stdio.py` | 59->exit |
+| `dlnet/mcp_tools.py` | 364->363, 426->428 |
+| `dlnet/mcp_tools_explore.py` | 103->105, 137->135, 175->177 |
+| `dlnet/mcp_tools_files.py` | 146->148 |
+| `dlnet/mcp_tools_lab.py` | 54->58 |
+| `dlnet/notebook.py` | 490->487 |
+| `dlnet/objectives.py` | 93->89 |
+| `dlnet/paper/card.py` | 93->99 |
+| `dlnet/paper/compare.py` | 63->71, 138->142 |
+| `dlnet/paper/official.py` | 33->32 |
+| `dlnet/paper/package.py` | 215->217 |
+| `dlnet/paper_import/graph.py` | 351->353 |
+| `dlnet/paper_import/static.py` | 498->exit |
+| `dlnet/paper_import/tracing.py` | 112->118 |
+| `dlnet/plan.py` | 212->216, 251->256 |
+| `dlnet/plugins/hsi_sr.py` | 169->168 |
+| `dlnet/report.py` | 94->109, 120->124 |
+| `dlnet/search.py` | 37->exit, 51->56, 349->346, 639->624 |
+| `dlnet/seeds.py` | 260->263, 271->276 |
+| `dlnet/selfmanage_cli.py` | 86->89 |
+| `dlnet/service.py` | 177->exit |
+| `dlnet/standalone.py` | 166->165, 180->exit, 236->233, 239->217, 246->245, 529->532 |
+| `dlnet/start.py` | 133->136 |
+| `dlnet/surrogate.py` | 147->146 |
+| `dlnet/sweep.py` | 122->130, 225->exit |
+| `dlnet/tensor_lora.py` | 156->158 |
+| `dlnet/trials.py` | 453->452, 466->465 |
+| `dlnet/trials_cli.py` | 143->145 |
+| `dlnet/ui_app.py` | 58->57, 60->57, 76->79, 220->214 |
+| `dlnet/ui_mcp.py` | 113->115, 122->130 |
+| `dlnet/ui_server.py` | 93->exit, 145->147, 223->225 |
+| `dlnet/unfold.py` | 86->89, 116->102 |
+| `dlnet/unfold_run.py` | 117->119 |
+| `dlnet/zoo/presets.py` | 476->478 |
+
+Status: filled in as the tests land (see the commits "tests: branch ..."); `.coverage` data is never committed.
