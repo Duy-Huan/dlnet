@@ -82,6 +82,8 @@ def _loss(out, y, task):
         return nn.functional.mse_loss(out, y)
     if task == "regression":
         return nn.functional.mse_loss(out.squeeze(-1), y)
+    if task == "multilabel":
+        return nn.functional.binary_cross_entropy_with_logits(out, y)
     return nn.functional.cross_entropy(out, y)
 
 

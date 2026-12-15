@@ -255,7 +255,7 @@ guided first run: checks, data (yours or a built-in sample), a design, the Top-K
 |---|---|---|---|
 | `-d`, `--data` |  |  | your data file (omit it to run on a built-in sample) |
 | `-t`, `--target` |  |  | label column of a CSV given with --data |
-| `--sample` |  | `tabular` | the built-in sample to run on when --data is not given (default tabular) (one of: audio, graph, hsi, hsi_sr, image_classification, image_reconstruction, image_segmentation, recsys, tabular, timeseries, volume) |
+| `--sample` |  | `tabular` | the built-in sample to run on when --data is not given (default tabular) (one of: audio, forecasting, graph, hsi, hsi_sr, image_classification, image_reconstruction, image_segmentation, recsys, tabular, timeseries, volume) |
 | `-o`, `--out` |  | `dlnet_start` | folder for the sample data and the run |
 | `-b`, `--budget` |  |  | budget of the run (default: 1m for a sample, 5m for your data) |
 | `--json` |  |  | print the result as JSON on stdout (steps go to stderr) |
@@ -415,7 +415,7 @@ propose Top-K deep learning baselines for a dataset
 | `--paper-recipe` |  |  | also train every paper card once with its authors' recipe (card `training`) |
 | `--paper-epochs` |  | `100` | epoch cap of --paper-recipe |
 | `-t`, `--target` |  |  | [tabular] target column (the label) |
-| `--task` |  | `auto` | [tabular] task kind (auto: from the label column) (one of: auto, classification, regression) |
+| `--task` |  | `auto` | [tabular] task kind (auto: from the label column) (one of: auto, classification, regression, multilabel) |
 | `--gt` |  |  | [hsi] ground-truth file (omit if inside --data) |
 | `--cube-key` |  |  | [hsi] array name of the cube |
 | `--gt-key` |  |  | [hsi] array name of the ground truth |
@@ -430,6 +430,8 @@ propose Top-K deep learning baselines for a dataset
 | `--x-key` |  |  | [image/timeseries] array name of the inputs (X) |
 | `--y-key` |  |  | [image/timeseries] array name of the targets (y) |
 | `--group-key` |  |  | [audio] array naming the recording of each sample (recording) |
+| `--lookback` |  | `48` | [forecasting] samples the model reads |
+| `--horizon` |  | `12` | [forecasting] samples it forecasts (also the gap between splits) |
 
 ## `dlnet plan`
 
@@ -489,7 +491,7 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--paper-recipe` |  |  | also train every paper card once with its authors' recipe (card `training`) |
 | `--paper-epochs` |  | `100` | epoch cap of --paper-recipe |
 | `-t`, `--target` |  |  | [tabular] target column (the label) |
-| `--task` |  | `auto` | [tabular] task kind (auto: from the label column) (one of: auto, classification, regression) |
+| `--task` |  | `auto` | [tabular] task kind (auto: from the label column) (one of: auto, classification, regression, multilabel) |
 | `--gt` |  |  | [hsi] ground-truth file (omit if inside --data) |
 | `--cube-key` |  |  | [hsi] array name of the cube |
 | `--gt-key` |  |  | [hsi] array name of the ground truth |
@@ -504,6 +506,8 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--x-key` |  |  | [image/timeseries] array name of the inputs (X) |
 | `--y-key` |  |  | [image/timeseries] array name of the targets (y) |
 | `--group-key` |  |  | [audio] array naming the recording of each sample (recording) |
+| `--lookback` |  | `48` | [forecasting] samples the model reads |
+| `--horizon` |  | `12` | [forecasting] samples it forecasts (also the gap between splits) |
 | `--save` |  |  | also write the plan as JSON to this file |
 
 ## `dlnet latex`

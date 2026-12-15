@@ -87,3 +87,32 @@ def test_predict_input_of_a_volume_file_uses_the_training_statistics(tmp_path):
     cfg = {"data": {"x_key": "vol"}}
     x = inference.prepare_input(meta, cfg, str(path))
     assert x.shape == (72, 1, 8, 8, 8)
+
+
+def test_an_unknown_volume_family_is_rejected():
+    from dlnet.zoo import families_vision
+
+    with pytest.raises(ValueError, match="unknown volume family"):
+        families_vision.volume({"family": "nope", "width": 8, "depth": 1}, (1, 8, 8, 8))
+
+
+def test_a_file_that_is_not_an_npz_is_not_claimed_by_volume_or_audio(tmp_path):
+    bad = tmp_path / "broken.npz"
+    bad.write_bytes(b"not a zip archive")
+    assert plugins.get_plugin("volume").detect(str(bad)) == 0.0
+    assert plugins.get_plugin("audio").detect(str(bad)) == 0.0
+
+
+def test_group_split_of_a_classification_keeps_every_group_whole():
+    groups = np.repeat(np.arange(9), 4)
+    y = (groups % 3).astype(np.int64)
+    tr, va, te = array_data.split_by_groups(y, groups, "classification", 0)
+    sets = [set(groups[i]) for i in (tr, va, te)]
+    assert not (sets[0] & sets[1] or sets[0] & sets[2] or sets[1] & sets[2])
+
+
+def test_group_split_of_a_regression_target_uses_the_first_value_of_each_group():
+    groups = np.repeat(np.arange(9), 4)
+    y = groups.astype(np.float32)
+    tr, va, te = array_data.split_by_groups(y, groups, "regression", 0)
+    assert len(tr) + len(va) + len(te) == len(y)

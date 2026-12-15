@@ -41,7 +41,9 @@ def load(path: str, x_key: str | None = None, y_key: str | None = None):
         X = np.concatenate(
             [X, np.asarray(z["A"])], -1
         )  # graphs: features then adjacency, (G, N, F + N)
-    if len(X) != len(y) or y.ndim not in (1, 3):
+    if y.ndim == 2 and y.shape[1] == 1:
+        y = y[:, 0]  # a one-column target matrix is a vector
+    if len(X) != len(y) or y.ndim not in (1, 2, 3):
         raise SystemExit(f"{path}: X {X.shape} and y {y.shape} must have one row per sample")
     return X, y
 
@@ -138,14 +140,22 @@ def build(X: np.ndarray, y: np.ndarray, kind: str, task: str, seed: int = 0, gro
             k: np.asarray(groups)[i] for k, i in zip(("tr", "va", "te"), (tr, va, te), strict=True)
         }
     if task == "regression":
-        d["y_mean"], d["y_std"] = float(y[tr].mean()), float(y[tr].std() + 1e-6)
-        yt = ((y - d["y_mean"]) / d["y_std"]).astype(np.float32)
-        d["out_dim"], d["primary"] = 1, "neg_rmse"
+        if y.ndim == 2:  # multi-output: each target standardised on its own
+            d["y_mean"], d["y_std"] = y[tr].mean(0).tolist(), (y[tr].std(0) + 1e-6).tolist()
+            d["out_dim"] = y.shape[1]
+        else:
+            d["y_mean"], d["y_std"] = float(y[tr].mean()), float(y[tr].std() + 1e-6)
+            d["out_dim"] = 1
+        yt = ((y - np.asarray(d["y_mean"])) / np.asarray(d["y_std"])).astype(np.float32)
+        d["primary"] = "neg_rmse"
     else:
         yt = y
         d["out_dim"] = len(classes)
-        counts = np.bincount(y[tr])
-        d["primary"] = "accuracy" if counts.min() / counts.max() > 0.3 else "balanced_accuracy"
+        if task == "multilabel":
+            d["out_dim"], d["primary"] = int(y.shape[1]), "f1_macro"
+        else:
+            counts = np.bincount(y[tr])
+            d["primary"] = "accuracy" if counts.min() / counts.max() > 0.3 else "balanced_accuracy"
     for k, i in zip(("tr", "va", "te"), (tr, va, te), strict=True):
         d["X" + k] = torch.from_numpy(Xs[i])
         d["y" + k] = torch.from_numpy(yt[i])
@@ -371,4 +381,49 @@ def build_reconstruction(X: np.ndarray, seed: int = 0) -> dict:
         )  # the same tensor: the target is the input
         d["y_raw"][k] = Xs[i]
         d["Xnp"][k] = Xs[i].reshape(len(i), -1)
+    return d
+
+
+def build_forecast(series: np.ndarray, lookback: int, horizon: int, seed: int = 0) -> dict:
+    """One long series (T,) or (T, C) -> windows (lookback L in, the next `horizon` H steps out).
+
+    Honest split in TIME ORDER: train = the first 60 % of the samples, validation the next 20 %,
+    test the last 20 %, with a gap of `horizon` samples between segments, and every window lies
+    wholly inside one segment, so no sample is shared by two splits and no evaluation window looks
+    at a training target. Per-channel statistics come from the training segment only. The output
+    is the H x C future flattened (row-major), a multi-output regression."""
+    s = np.asarray(series, dtype=np.float32)
+    s = s[:, None] if s.ndim == 1 else s
+    if s.ndim != 2 or not np.isfinite(s).all():
+        raise SystemExit(f"series must be (T,) or (T, C) and finite, got {s.shape}")
+    span, t = lookback + horizon, len(s)
+    a, b = int(0.6 * t), int(0.8 * t)
+    seg = {"tr": (0, a), "va": (a + horizon, b), "te": (b + horizon, t)}
+    if min(hi - lo - span + 1 for lo, hi in seg.values()) < 2:
+        raise SystemExit(
+            f"series of {t} samples is too short for lookback {lookback} + horizon {horizon} "
+            "in three time-ordered segments with gaps: shorten the window or give more data"
+        )
+    mu, sd = s[:a].mean(0), s[:a].std(0) + 1e-6
+    z = ((s - mu) / sd).astype(np.float32)
+    d = {
+        "task": "regression", "classes": None, "in_dim": int(s.shape[1]), "seed": seed,
+        "kind": "forecast", "primary": "neg_rmse", "out_dim": horizon * s.shape[1],
+        "shape": [int(s.shape[1]), lookback], "y_raw": {}, "Xnp": {},
+        "info": {"lookback": lookback, "horizon": horizon, "gap": horizon, "samples": t,
+                 "segments": {k: [int(v[0]), int(v[1])] for k, v in seg.items()}},
+        "preprocess": {"type": "channels", "layout": "forecast", "mean": mu, "std": sd,
+                       "lookback": lookback, "horizon": horizon},
+    }  # fmt: skip
+    xs, ys = {}, {}
+    for k, (lo, hi) in seg.items():
+        starts = np.arange(lo, hi - span + 1)
+        xs[k] = np.stack([z[i : i + lookback].T for i in starts]).astype(np.float32)  # (N, C, L)
+        ys[k] = np.stack([s[i + lookback : i + span].ravel() for i in starts])  # (N, H * C)
+    d["y_mean"], d["y_std"] = float(ys["tr"].mean()), float(ys["tr"].std() + 1e-6)
+    for k in seg:
+        d["X" + k] = torch.from_numpy(np.ascontiguousarray(xs[k]))
+        d["y" + k] = torch.from_numpy(((ys[k] - d["y_mean"]) / d["y_std"]).astype(np.float32))
+        d["y_raw"][k] = ys[k]
+        d["Xnp"][k] = xs[k].reshape(len(xs[k]), -1)
     return d

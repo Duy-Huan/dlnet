@@ -1983,8 +1983,10 @@
     "cli:design:--group-key",
     "cli:design:--gt",
     "cli:design:--gt-key",
+    "cli:design:--horizon",
     "cli:design:--hparams",
     "cli:design:--json",
+    "cli:design:--lookback",
     "cli:design:--max-flops",
     "cli:design:--max-params",
     "cli:design:--max-vram",
@@ -2028,7 +2030,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_design DONE ok=68 bad=0"
+    "stdout contains: CLI_design DONE ok=70 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -2044,7 +2046,7 @@
     "lib.py"
    ],
    "tier": "automated",
-   "timeout": 324,
+   "timeout": 330,
    "title": "`dlnet design`: help, every subcommand and option is accepted"
   },
   {
@@ -2392,8 +2394,10 @@
     "cli:plan:--group-key",
     "cli:plan:--gt",
     "cli:plan:--gt-key",
+    "cli:plan:--horizon",
     "cli:plan:--hparams",
     "cli:plan:--json",
+    "cli:plan:--lookback",
     "cli:plan:--max-flops",
     "cli:plan:--max-params",
     "cli:plan:--max-vram",
@@ -2438,7 +2442,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_plan DONE ok=69 bad=0"
+    "stdout contains: CLI_plan DONE ok=71 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -2454,7 +2458,7 @@
     "lib.py"
    ],
    "tier": "automated",
-   "timeout": 327,
+   "timeout": 333,
    "title": "`dlnet plan`: help, every subcommand and option is accepted"
   },
   {
@@ -15168,6 +15172,35 @@
    "tier": "automated",
    "timeout": 300,
    "title": "`dlnet doctor --offline --no-smoke` and `dlnet plugins` answer without network"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:start:--sample",
+    "plugin:forecasting"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: \"plugin\": \"forecasting\"",
+    "stdout contains: \"sample\": true",
+    "stdout contains: [4/4] results",
+    "stdout contains: rank 1:",
+    "stdout not contains: Traceback",
+    "file $SCRATCH/s/run/leaderboard.json exists"
+   ],
+   "group": "START",
+   "human_steps": "",
+   "id": "START-forecasting",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet start --sample forecasting --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
+   "support": [],
+   "tier": "automated",
+   "timeout": 900,
+   "title": "`dlnet start --sample forecasting`: checks, sample data, a design, the Top-K"
   },
   {
    "axes": {},

@@ -54,6 +54,18 @@ def prepare_input(meta, cfg, path):
         bad = np.isnan(X)
         X[bad] = np.take(med, np.nonzero(bad)[1])
         return torch.from_numpy(((X - mu) / sd).astype(np.float32))
+    if (
+        t == "channels" and pre["layout"] == "forecast"
+    ):  # the newest window: the forecast follows it
+        s = _npz(path, keys.get("x_key") or "series").astype(np.float32)
+        s = s[:, None] if s.ndim == 1 else s
+        L = pre["lookback"]
+        if len(s) < L:
+            raise SystemExit(f"{path}: {len(s)} samples, the model looks back {L}")
+        mu, sd = (np.asarray(pre[k], dtype=np.float32) for k in ("mean", "std"))
+        return torch.from_numpy(
+            np.ascontiguousarray(((s[-L:] - mu) / sd).T[None], dtype=np.float32)
+        )
     if t == "channels":
         X = _npz(path, keys.get("x_key") or "X").astype(np.float32)
         if pre["layout"] == "volume":
@@ -152,6 +164,8 @@ def predict(model, meta, X, batch=1024, device="cpu"):
         shape = [1, -1] + [1] * (out.dim() - 2)
         mu, sd = (torch.tensor(pre[k]).reshape(shape) for k in ("mean", "std"))
         return (out * sd + mu).numpy()
+    if task == "multilabel":  # one 0/1 column per label
+        return (out > 0).numpy().astype(np.int64)
     classes = np.asarray(meta["classes"])
     pred = classes[out.argmax(1).numpy()]
     return pred.reshape(X.map_shape) if hasattr(X, "map_shape") else pred

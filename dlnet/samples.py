@@ -148,6 +148,15 @@ def _volume(folder: Path) -> tuple[Path, str]:
     return p, "80 volumes of 8x8x8 from 40 subjects, 2 classes (bright on one side)"
 
 
+def _forecasting(folder: Path) -> tuple[Path, str]:
+    rng = np.random.default_rng(0)
+    t = np.arange(600)[:, None]
+    series = np.sin(0.3 * t + np.array([[0.0, 1.0]])) + 0.1 * rng.normal(size=(600, 2))
+    p = folder / "sample_series_long.npz"
+    np.savez(p, series=series.astype(np.float32))
+    return p, "one seasonal series of 600 steps and 2 channels to forecast"
+
+
 SAMPLES: dict[str, Callable[[Path], tuple[Path, str]]] = {
     "tabular": _tabular,
     "image_classification": _image,
@@ -160,6 +169,7 @@ SAMPLES: dict[str, Callable[[Path], tuple[Path, str]]] = {
     "hsi_sr": _hsi_sr,
     "audio": _audio,
     "volume": _volume,
+    "forecasting": _forecasting,
 }
 
 

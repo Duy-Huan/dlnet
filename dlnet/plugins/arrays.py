@@ -262,7 +262,7 @@ class ArrayPlugin(DomainPlugin):
     test_template = TEST_PY
     metric_keys: tuple[str, ...] = ("accuracy", "balanced_accuracy", "rmse", "r2")
     formats = (".npz",)
-    tasks: tuple[str, ...] = ("classification", "regression")
+    tasks: tuple[str, ...] = ("classification", "regression", "multilabel")
     split_unit = "sample"
 
     def add_arguments(self, parser):
@@ -309,7 +309,7 @@ class ArrayPlugin(DomainPlugin):
 
     def generate(self, prof, n_per_family, seed):
         rng = np.random.default_rng(seed)
-        shape, out_dim = prof["shape"], prof["n_classes"] or 1
+        shape, out_dim = prof["shape"], prof["n_classes"] or prof.get("out_dim", 1)
         cands, seen = [], set()
         for fam in self.families:
             for _ in range(n_per_family * 6):

@@ -145,6 +145,7 @@ def _registry() -> dict[str, DomainPlugin]:
         TimeSeriesPlugin,
     )
     from .audio import AudioPlugin
+    from .forecasting import ForecastingPlugin
     from .hsi import HSIPlugin
     from .hsi_sr import HSISuperResolutionPlugin
     from .tabular import TabularPlugin
@@ -160,6 +161,7 @@ def _registry() -> dict[str, DomainPlugin]:
         TimeSeriesPlugin(),
         AudioPlugin(),
         VolumePlugin(),
+        ForecastingPlugin(),
         GraphClassificationPlugin(),
         RecommendationPlugin(),
     )

@@ -415,6 +415,15 @@
   "positional": false,
   "what": "option --gt-key of `dlnet design`"
  },
+ "cli:design:--horizon": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --horizon of `dlnet design`"
+ },
  "cli:design:--hparams": {
   "choices": [
    "auto",
@@ -436,6 +445,15 @@
   "pos": null,
   "positional": false,
   "what": "option --json of `dlnet design`"
+ },
+ "cli:design:--lookback": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --lookback of `dlnet design`"
  },
  "cli:design:--max-flops": {
   "choices": null,
@@ -742,7 +760,8 @@
   "choices": [
    "auto",
    "classification",
-   "regression"
+   "regression",
+   "multilabel"
   ],
   "flag": false,
   "group": "cli",
@@ -1787,6 +1806,15 @@
   "positional": false,
   "what": "option --gt-key of `dlnet plan`"
  },
+ "cli:plan:--horizon": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --horizon of `dlnet plan`"
+ },
  "cli:plan:--hparams": {
   "choices": [
    "auto",
@@ -1808,6 +1836,15 @@
   "pos": null,
   "positional": false,
   "what": "option --json of `dlnet plan`"
+ },
+ "cli:plan:--lookback": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --lookback of `dlnet plan`"
  },
  "cli:plan:--max-flops": {
   "choices": null,
@@ -2123,7 +2160,8 @@
   "choices": [
    "auto",
    "classification",
-   "regression"
+   "regression",
+   "multilabel"
   ],
   "flag": false,
   "group": "cli",
@@ -2487,6 +2525,7 @@
  "cli:start:--sample": {
   "choices": [
    "audio",
+   "forecasting",
    "graph",
    "hsi",
    "hsi_sr",
@@ -3894,6 +3933,10 @@
  "plugin:audio": {
   "group": "data",
   "what": "domain plugin audio"
+ },
+ "plugin:forecasting": {
+  "group": "data",
+  "what": "domain plugin forecasting"
  },
  "plugin:gan": {
   "group": "data",
