@@ -20,6 +20,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - `promote.yml` is manual (`workflow_dispatch`): a push to `dev` only runs CI, and the agent that owns `main` starts the `dev -> main` merge and the release by hand.
 
 ### Fixed
+- `dlnet uninstall --yes` / `update` run the package command without `sudo` when DLNet is root, and say "sudo is not installed" with the command to run by hand when a normal user has no `sudo`, instead of `[Errno 2]` (BUG-010).
 - A broken YAML/JSON paper card ends in one line naming the file, line and column (exit 1) instead of a parser traceback (BUG-009).
 - A full or read-only disk while writing the packages ends in one line (`cannot write <out>: No space left on device`, `E-DISK-WRITE`, exit 1), removes `.dlnet_export_tmp` and keeps the previous output, instead of an `OSError` traceback (BUG-007).
 - A CSV cell with `inf` / `-inf` is treated as a missing value (with a warning naming the column) instead of crashing `design` in scikit-learn (BUG-006).

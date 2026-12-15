@@ -72,7 +72,13 @@ def run_visible(cmd: list[str]) -> int:
     try:
         return subprocess.run(cmd, check=False, env=cli_util.child_env()).returncode
     except OSError as e:
-        print(f"dlnet: cannot run {shlex.join(cmd)}: {e}", file=sys.stderr)
+        if cmd[:1] == ["sudo"] and not shutil.which("sudo"):
+            print(
+                f"dlnet: sudo is not installed here; run this as root yourself: {shlex.join(cmd[1:])}",
+                file=sys.stderr,
+            )
+        else:
+            print(f"dlnet: cannot run {shlex.join(cmd)}: {e}", file=sys.stderr)
         return 127
 
 
@@ -472,8 +478,16 @@ def assume_yes(cmd: list[str]) -> list[str]:
     return cmd
 
 
+def drop_sudo(cmd: list[str]) -> list[str]:
+    """Root needs no `sudo` (and a minimal container image does not have it)."""
+    geteuid = getattr(os, "geteuid", None)  # absent on Windows
+    if cmd[:1] == ["sudo"] and geteuid is not None and geteuid() == 0:
+        return cmd[1:]
+    return cmd
+
+
 def _run_all(cmds: list[list[str]]) -> bool:
-    return all(run_visible(assume_yes(c)) == 0 for c in cmds)
+    return all(run_visible(assume_yes(drop_sudo(c))) == 0 for c in cmds)
 
 
 def _apply_portable(archive: Path, tmp: Path, dest: Path, log) -> str:
