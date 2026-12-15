@@ -32,6 +32,9 @@ DYNAMIC = (
     "models.sort.",
     "plan.status.",
     "plan.warn.",
+    "new.err.",
+    "new.target_why.",
+    "new.task.",
 )
 
 
@@ -450,3 +453,32 @@ def test_ui_command_starts_and_stops(tmp_path, monkeypatch, capsys):
         assert cli.main(["ui", "--port", str(busy), "--no-browser"]) == 2
     assert "cannot listen" in capsys.readouterr().err
     assert ui_server.load_state()["recent"][0] == str((tmp_path / "w").resolve())
+
+
+def test_failed_run_row_carries_reason_and_times(ui):
+    import sys
+    import time
+
+    srv, port = ui
+    tok = {"X-DLNet-Token": srv.app.token}
+    out = srv.app.ws.root / "runs" / "broken"
+    out.mkdir(parents=True)
+    argv = [sys.executable, "-c", "print('start'); raise SystemExit('no usable target column')",
+            "design", "--data", "data/x.csv"]  # fmt: skip
+    job = srv.app.svc.jobs.submit("design", argv, out=out, title="design x")
+    for _ in range(100):
+        if srv.app.svc.jobs.get(job.id).status == "failed":
+            break
+        time.sleep(0.1)
+    _, r = _req(port, "GET", "/api/runs", headers=tok)
+    row = next(x for x in r["runs"] if x["name"] == "broken")
+    assert row["status"] == "failed" and "no usable target column" in row["reason"]
+    assert row["started"] and row["finished"]
+
+
+def test_journey_modules_are_wired():
+    mods = _modules()
+    assert "dlnet_explain" in mods["pages/run.js"] and "dlnet_compare" in mods["compare.js"]
+    assert "picker" in mods["pages/models.js"] and "picker" in mods["pages/run.js"]
+    assert "input,label" in mods["components.js"]  # a checkbox never triggers row navigation
+    assert "parseCommand" in mods["pages/new.js"] and "BUDGET_RE" in mods["pages/new.js"]

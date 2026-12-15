@@ -1,6 +1,6 @@
 import { api } from "../api.js";
 import { clickRow, ctaLink, empty, rowLink, table } from "../components.js";
-import { S, ago, busy, every, fmt, h, put, statusEl, t } from "../core.js";
+import { S, ago, busy, fmt, h, poll, put, statusEl, t } from "../core.js";
 
 export async function viewRuns(main) {
   const body = h("tbody");
@@ -12,7 +12,7 @@ export async function viewRuns(main) {
       h("div", { class: "row" }, search, h("a", { class: "btn primary", href: "#/start/new" }, t("runs.new")))),
     table([{ label: t("runs.col.run") }, { label: t("runs.col.top1") }, { label: t("runs.col.val"), r: 1 }, { label: t("runs.col.test"), r: 1 },
       { label: t("runs.col.when") }, { label: t("runs.col.status"), r: 1 }], body, 760),
-    h("p", { class: "hint mono", style: "margin-top:24px" }, "dlnet ui --workspace " + S.state.workspace));
+    h("p", { class: "hint mono gap-top-lg" }, "dlnet ui --workspace " + S.state.workspace));
   function draw() {
     const q = search.value.trim().toLowerCase();
     const shown = runs.filter((r) => !q || [r.name, r.task, r.top1].join(" ").toLowerCase().includes(q));
@@ -25,7 +25,8 @@ export async function viewRuns(main) {
       const href = "#/designs/run/" + encodeURIComponent(r.name);
       return clickRow(href,
         h("td", {}, rowLink(href, r.name), h("span", { class: "sub" }, sub || r.path)),
-        h("td", {}, busy(r.status) ? h("span", { class: "muted mono", style: "font-size:12px" }, (r.progress || "").slice(0, 80)) : h("span", { class: "mono", style: "font-size:12px" }, r.top1 || "—")),
+        h("td", {}, busy(r.status) ? h("span", { class: "muted mono small" }, (r.progress || "").slice(0, 80)) : h("span", { class: "mono small" }, r.top1 || "—"),
+          r.reason && !busy(r.status) && ["failed", "lost", "cancelled"].includes(r.status) ? h("span", { class: "sub bad-text", title: r.reason }, r.reason.slice(0, 90)) : null),
         h("td", { class: "r num" }, fmt(r.val), r.val_std ? h("span", { class: "pm" }, " ±" + fmt(r.val_std)) : null),
         h("td", { class: "r num" }, fmt(r.test)),
         h("td", { class: "muted" }, ago(r.modified)),
@@ -38,8 +39,7 @@ export async function viewRuns(main) {
     draw();
     return runs.some((r) => busy(r.status));
   }
-  await load();
-  every(4000, () => { if (S.view === "designs") load().catch(() => {}); });
+  if (await load()) poll(async () => (await load()) ? true : "stop", () => S.view === "designs", 5000, 20000);
 }
 
 export function verdictText(v) {

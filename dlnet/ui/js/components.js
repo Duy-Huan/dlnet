@@ -54,7 +54,7 @@ export function rowLink(href, ...kids) {
   return h("a", { class: "rowlink", href }, ...kids);
 }
 export function clickRow(href, ...cells) {
-  return h("tr", { class: "click", onclick: (e) => { if (!e.target.closest("a,button")) location.hash = href; } }, ...cells);
+  return h("tr", { class: "click", onclick: (e) => { if (!e.target.closest("a,button,input,label,select")) location.hash = href; } }, ...cells);
 }
 
 /** An empty list always says what to do next. `actions` are links or buttons. */

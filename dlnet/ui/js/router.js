@@ -88,7 +88,7 @@ export function errorPage(main, err) {
 let lastHash = null;  // null until the first page is shown: focus stays on the skip link at load
 
 export async function route() {
-  clearInterval(S.timer);
+  clearInterval(S.timer);  // also cancels a setTimeout id
   const raw = location.hash.replace(/^#\/?/, "");
   const [path, query] = raw.split("?");
   const first = path.split("/")[0];

@@ -1,15 +1,32 @@
 import { api, tool } from "../api.js";
 import { copy, head, importFromComputer, kv, table, toast } from "../components.js";
-import { BUDGETS, DATA_EXT, S, bytes, duration, ext, fmt, h, oneLine, put, reload, t } from "../core.js";
-import { BASIC, cliLine, commands, csvColumns, guessTarget, optionForm } from "../forms.js";
+import { DATA_EXT, S, bytes, duration, ext, fmt, h, oneLine, put, reload, t } from "../core.js";
+import { BASIC, cliLine, commands, csvColumns, csvSample, guessTarget, guessWhy, optionForm, parseCommand } from "../forms.js";
+
+export const BUDGET_RE = /^\d+(s|m|h|ep)$/;
+const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+
+/** Problems of the form fields, as message keys (null = fine). Pure, so it can be tested on its own. */
+export function validate(v, existing) {
+  const out = { budget: null, topk: null, name: null };
+  if (!BUDGET_RE.test(v.budget || "")) out.budget = "budget";
+  const k = Number(v.topk);
+  if (!Number.isInteger(k) || k < 1 || k > 10) out.topk = "topk";
+  if (v.name && !NAME_RE.test(v.name)) out.name = "name_chars";
+  else if (v.name && existing.has(v.name)) out.name = "name_exists";
+  return out;
+}
 
 export async function viewNew(main, _rest, params) {
   const r = await tool("dlnet_files", { depth: 4, limit: 1000 });
   const files = r.entries.filter((e) => e.type === "file");
-  const dataFiles = files.filter((e) => e.path.startsWith("data/") && DATA_EXT.includes(ext(e.path)));
+  // data may live anywhere in the workspace (not only data/), except the results of runs
+  const dataFiles = files.filter((e) => !e.path.startsWith("runs/") && DATA_EXT.includes(ext(e.path)));
   const cards = files.filter((e) => /\.ya?ml$/i.test(e.path) && !e.path.startsWith("runs/"));
+  const existing = new Set(((await api("GET", "/api/runs")).runs || []).map((x) => x.name));
   const st = { data: params.data || (dataFiles[0] || {}).path || "", gt: "", name: "", budget: "10m", topk: 3,
-    papers: new Set(), recipe: false, plugin: null, extra: {}, target: "", cols: [] };
+    papers: new Set(), recipe: false, plugin: null, extra: {}, target: "", cols: [], task: "" };
+  const ui = { detecting: false, detectFailed: false, starting: false };
   if (!dataFiles.length) {
     put(main, head(t("new.title"), t("new.lead")), h("div", { class: "empty" }, t("new.no_data"), " ",
       h("a", { href: "#/files" }, t("new.go_files")), " ",
@@ -18,14 +35,39 @@ export async function viewNew(main, _rest, params) {
   }
   const design = (await commands()).find((c) => c.name === "design");
   const advanced = design.options.filter((o) => !BASIC.includes(o.dest));
+  if (params.from) {  // "Start again with these settings": the command of that run fills the form
+    try {
+      const old = (await api("GET", "/api/run/" + encodeURIComponent(params.from))).run || {};
+      const v = parseCommand(design.options, old.command);
+      if (v.data) st.data = v.data;
+      if (v.gt) st.gt = v.gt;
+      if (v.target) st.target = v.target;
+      if (v.budget) st.budget = v.budget;
+      if (v.topk) st.topk = v.topk;
+      if (v.papers) { st.papers = new Set(v.papers); st.recipe = !!v.paper_recipe; }
+      for (const o of advanced) if (v[o.dest] !== undefined) st.extra[o.dest] = v[o.dest];
+    } catch (e) { toast(e.message); }
+  }
   const info = h("div", { class: "grid3 sunken" });
   const gtWrap = h("div", { class: "field" });
   const targetWrap = h("div", { class: "field" });
+  const taskWrap = h("div", { class: "field" });
   const cmdPre = h("pre", { class: "code" });
   const planBox = h("div");
+  const startError = h("div", { class: "alert bad", role: "alert", hidden: true });
   const budgets = h("div", { class: "row" });
-  const custom = h("input", { type: "text", class: "mono", style: "width:110px", placeholder: "2h", "aria-label": t("new.custom_budget"),
+  const presetHint = h("p", { class: "hint" });
+  const errBudget = h("p", { class: "field-error", role: "alert", id: "err-budget" });
+  const errTopk = h("p", { class: "field-error", role: "alert", id: "err-topk" });
+  const errName = h("p", { class: "field-error", role: "alert", id: "err-name" });
+  const runBtn = h("button", { type: "button", class: "primary", onclick: () => start() }, t("new.run"));
+  const estBtn = h("button", { type: "button", onclick: () => estimate() }, t("new.estimate"));
+  const custom = h("input", { type: "text", class: "mono narrow-in", placeholder: "2h", "aria-label": t("new.custom_budget"), "aria-describedby": "err-budget",
     oninput: () => { if (custom.value.trim()) { st.budget = custom.value.trim(); drawBudgets(); update(); } } });
+  const topkInput = h("input", { type: "number", min: 1, max: 10, value: st.topk, class: "narrow-in", "aria-describedby": "err-topk",
+    oninput: (e) => { st.topk = e.target.value; update(); } });
+  const nameInput = h("input", { type: "text", class: "mono", placeholder: autoName(), "aria-label": t("new.output"), "aria-describedby": "err-name",
+    oninput: (e) => { st.name = e.target.value.trim(); update(); } });
 
   function extra() {
     const o = {};
@@ -40,48 +82,97 @@ export async function viewNew(main, _rest, params) {
     return v;
   }
   function autoName() {
-    const base = st.data.split("/").pop().replace(/\.[^.]+$/, "").replace(/[^\w.-]/g, "_");
+    const base = (st ? st.data : "").split("/").pop().replace(/\.[^.]+$/, "").replace(/[^\w.-]/g, "_");
     const d = new Date();
     const p = (n) => String(n).padStart(2, "0");
     return base + "-" + p(d.getMonth() + 1) + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes());
   }
-  function update() { cmdPre.textContent = cliLine("design", design.options, values()); }
-  function drawBudgets() {
-    put(budgets, ...BUDGETS.map((b) => h("button", { type: "button", class: "choice" + (b === st.budget ? " on" : ""),
-      onclick: () => { st.budget = b; custom.value = ""; drawBudgets(); update(); } }, b)), custom);
+  function problems() { return validate({ budget: st.budget, topk: st.topk, name: st.name }, existing); }
+  function update() {
+    cmdPre.textContent = cliLine("design", design.options, values());
+    const p = problems();
+    for (const [box, key, input] of [[errBudget, p.budget, custom], [errTopk, p.topk, topkInput], [errName, p.name, nameInput]]) {
+      box.textContent = key ? t("new.err." + key) : "";
+      input.setAttribute("aria-invalid", key ? "true" : "false");
+    }
+    const blocked = Object.values(p).some(Boolean) || ui.detecting || ui.detectFailed || ui.starting;
+    runBtn.disabled = blocked;
+    estBtn.disabled = blocked;
+    runBtn.title = ui.detecting ? t("new.wait_detect") : ui.detectFailed ? t("new.fix_data") : "";
   }
-  function drawTarget() {
+  const PRESETS = [
+    { b: "5m", label: t("new.preset.quick"), hint: t("new.preset.quick_hint") },
+    { b: "10m", label: t("new.preset.balanced"), hint: t("new.preset.balanced_hint") },
+    { b: "1h", label: t("new.preset.thorough"), hint: t("new.preset.thorough_hint") },
+    { b: "400ep", label: t("new.preset.repro"), hint: t("new.preset.repro_hint") },
+  ];
+  function drawBudgets() {
+    const on = PRESETS.find((p) => p.b === st.budget);
+    put(budgets, ...PRESETS.map((p) => h("button", { type: "button", class: "choice" + (p.b === st.budget ? " on" : ""), "aria-pressed": p.b === st.budget ? "true" : "false",
+      onclick: () => { st.budget = p.b; custom.value = ""; drawBudgets(); update(); } }, p.label, h("span", { class: "mono tiny" }, p.b))), custom);
+    presetHint.textContent = on ? on.hint : t("new.preset.custom_hint");
+  }
+  function drawTarget(sample) {
     if (ext(st.data) !== ".csv" || !st.cols.length) { targetWrap.replaceChildren(); return; }
+    const why = guessWhy(st.cols, st.target);
     put(targetWrap, h("span", {}, t("new.target")),
       h("select", { "aria-label": t("new.target"), onchange: (e) => { st.target = e.target.value; update(); detect(true); } },
         st.cols.map((c) => h("option", { value: c, selected: c === st.target ? "selected" : null }, c))),
-      h("p", { class: "hint" }, t("new.target_hint")));
+      h("p", { class: "hint" }, t("new.target_hint"), " ", t("new.target_why." + why)),
+      sample ? h("p", { class: "hint" }, t("new.target_sample", { n: sample.distinct, rows: sample.rows, v: sample.sample.join(", ") })) : null);
   }
+  function drawTask(task) {
+    const opt = design.options.find((o) => o.dest === "task");
+    if (!opt || !task || !["classification", "regression"].includes(task)) { taskWrap.replaceChildren(); return; }
+    st.task = st.extra.task || task;
+    put(taskWrap, h("span", {}, t("new.task")),
+      h("select", { "aria-label": t("new.task"), onchange: (e) => { if (e.target.value === task) delete st.extra.task; else st.extra.task = e.target.value; st.task = e.target.value; update(); } },
+        ["classification", "regression"].map((k) => h("option", { value: k, selected: k === st.task ? "selected" : null }, t("new.task." + k)))),
+      h("p", { class: "hint" }, t("new.task_hint", { task })));
+  }
+  let seq = 0;  // a slow answer for the file chosen before must not overwrite the one chosen now
   async function detect(keepTarget) {
+    const mine = ++seq;
+    ui.detecting = true;
+    ui.detectFailed = false;
+    update();
     put(info, h("div", { class: "hint" }, t("files.detecting")));
     gtWrap.replaceChildren();
-    if (!keepTarget) { st.target = ""; st.cols = []; targetWrap.replaceChildren(); }
+    if (!keepTarget) { if (!params.from || mine > 1) st.target = ""; st.cols = []; targetWrap.replaceChildren(); taskWrap.replaceChildren(); }
     try {
-      if (ext(st.data) === ".csv" && !keepTarget) {
-        st.cols = await csvColumns(st.data);
-        st.target = guessTarget(st.cols);
-        drawTarget();
+      let sample = null;
+      if (ext(st.data) === ".csv") {
+        if (!keepTarget) {
+          st.cols = await csvColumns(st.data);
+          if (mine !== seq) return;
+          if (!st.target || !st.cols.includes(st.target)) st.target = guessTarget(st.cols);
+        }
+        sample = await csvSample(st.data, st.target).catch(() => null);
+        if (mine !== seq) return;
+        drawTarget(sample);
         update();
       }
       const args = { data: st.data };
       if (st.gt) args.gt = st.gt;
       if (st.target) args.target = st.target;
       const p = await tool("dlnet_profile", args);
+      if (mine !== seq) return;
       const pr = p.profile || {};
       st.plugin = p.plugin;
       put(info, kv(t("files.kind"), t("kind." + (p.plugin || "unknown"))),
         kv(t("files.task"), pr.task || "—"),
         kv(t("files.shape"), pr.shape ? pr.shape.join(" × ") : (pr.n_features ? t("files.features", { n: pr.n_features }) : "—")),
         kv(t("files.classes"), pr.n_classes || "—"));
+      if (p.plugin === "tabular") drawTask(pr.task);
     } catch (e) {
-      put(info, h("p", { class: "hint warn" }, e.message));
+      if (mine !== seq) return;
+      ui.detectFailed = true;
+      put(info, h("p", { class: "alert warn" }, t("new.detect_failed", { msg: e.message })));
     }
+    if (mine !== seq) return;
+    ui.detecting = false;
     if (ext(st.data) === ".mat" || st.plugin === "hsi" || st.plugin === "hsi_sr") drawGt();
+    update();
   }
   function drawGt() {
     const others = dataFiles.filter((f) => f.path !== st.data && DATA_EXT.includes(ext(f.path)));
@@ -102,13 +193,15 @@ export async function viewNew(main, _rest, params) {
     return a;
   }
   const useCli = () => Object.keys(extra()).length > 0;  // advanced options: run through the CLI itself
-  async function estimate(btn) {
-    btn.disabled = true;
+  let estimating = 0;
+  async function estimate() {
+    const mine = ++estimating;  // leaving the page and coming back must not leave two loops polling
+    estBtn.disabled = true;
     put(planBox, h("p", { class: "hint" }, t("new.estimating")));
     try {
       let job = await tool("dlnet_plan", toolArgs());
       while (job.ok === null || job.ok === undefined) {
-        if (S.view !== "start/new") return;
+        if (S.view !== "start/new" || mine !== estimating) return;
         put(planBox, h("p", { class: "hint" }, t("new.estimating"), " ", h("span", { class: "mono" }, ((job.log_tail || []).slice(-1)[0] || "").slice(0, 90))));
         await new Promise((res) => setTimeout(res, 2000));
         job = await tool("dlnet_job", { job_id: job.job_id, log_lines: 2 });
@@ -116,55 +209,58 @@ export async function viewNew(main, _rest, params) {
       if (!job.ok) throw new Error((job.error || "") + " " + (job.log_tail || []).slice(-3).join(" "));
       put(planBox, renderPlan(job.plan));
     } catch (e) {
-      put(planBox, h("p", { class: "bad" }, t("new.plan_failed") + " " + e.message));
-    } finally { btn.disabled = false; }
+      put(planBox, h("p", { class: "alert bad", role: "alert" }, t("new.plan_failed") + " " + e.message));
+    } finally { if (mine === estimating) update(); }
   }
-  async function start(btn) {
-    btn.disabled = true;
+  async function start() {
+    ui.starting = true;
+    startError.hidden = true;
+    update();
     try {
       const v = values();
       if (useCli()) {
-        const r = await api("POST", "/api/command", { command: "design", values: v });
+        const res = await api("POST", "/api/command", { command: "design", values: v });
         toast(t("new.started"));
-        location.hash = "#/lab/jobs?id=" + encodeURIComponent(r.job_id);
+        location.hash = "#/lab/jobs?id=" + encodeURIComponent(res.job_id);
         return;
       }
       const job = await tool("dlnet_design", { ...toolArgs(), name: v.out.split("/").pop() });
       toast(t("new.started"));
       const name = (job.out || "").split("/").pop();
       location.hash = name ? "#/designs/run/" + encodeURIComponent(name) : "#/designs";
-    } catch (e) { toast(e.message); btn.disabled = false; }
+    } catch (e) {
+      // stays on the page until the next try: a toast is gone in 3 seconds
+      put(startError, h("strong", {}, t("new.start_failed")), " ", e.message);
+      startError.hidden = false;
+      startError.scrollIntoView({ block: "nearest" });
+    } finally { ui.starting = false; update(); }
   }
-  const nameInput = h("input", { type: "text", class: "mono", placeholder: autoName(), "aria-label": t("new.output"), oninput: (e) => { st.name = e.target.value.trim(); update(); } });
-  put(main, 
+  put(main,
     head(t("new.title"), t("new.lead")),
     h("div", { class: "card" }, h("h2", {}, t("new.input")),
-      h("div", { class: "row", style: "margin-bottom:12px" },
-        h("select", { style: "flex:1", "aria-label": t("new.input"), onchange: (e) => { st.data = e.target.value; st.gt = ""; nameInput.placeholder = autoName(); update(); detect(); } },
+      h("div", { class: "row gap-bottom" },
+        h("select", { class: "grow-1", "aria-label": t("new.input"), onchange: (e) => { st.data = e.target.value; st.gt = ""; nameInput.placeholder = autoName(); update(); detect(); } },
           dataFiles.map((f) => h("option", { value: f.path, selected: f.path === st.data ? "selected" : null }, f.path + "  (" + bytes(f.bytes) + ")"))),
         h("button", { type: "button", onclick: () => importFromComputer((p) => { location.hash = "#/start/new?data=" + encodeURIComponent(p); reload(); }) }, t("files.import"))),
-      info, targetWrap, gtWrap),
-    h("div", { class: "card", style: "margin-top:16px" }, h("h2", {}, t("new.output")),
-      h("div", { class: "row" }, h("span", { class: "mono muted" }, "runs/"), nameInput),
+      info, targetWrap, taskWrap, gtWrap),
+    h("div", { class: "card gap-top" }, h("h2", {}, t("new.output")),
+      h("div", { class: "row" }, h("span", { class: "mono muted" }, "runs/"), nameInput), errName,
       h("p", { class: "hint" }, t("new.output_hint")),
-      h("h2", { style: "margin-top:20px" }, t("new.budget")), budgets, h("p", { class: "hint" }, t("new.budget_hint")),
-      h("label", { class: "check", style: "margin-top:8px" }, t("new.topk"), h("input", { type: "number", min: 1, max: 10, value: st.topk, style: "width:72px",
-        oninput: (e) => { st.topk = e.target.value; update(); } }))),
-    h("div", { class: "card", style: "margin-top:16px" }, h("h2", {}, t("new.papers")),
-      cards.length ? h("div", {}, cards.map((c) => h("label", { class: "check", style: "display:flex" },
-        h("input", { type: "checkbox", onchange: (e) => { if (e.target.checked) st.papers.add(c.path); else st.papers.delete(c.path); update(); } }),
+      h("h2", { class: "gap-top" }, t("new.budget")), budgets, errBudget, presetHint,
+      h("label", { class: "check gap-top-sm" }, t("new.topk"), topkInput), errTopk),
+    h("details", { class: "card gap-top more flush" }, h("summary", {}, t("new.advanced", { n: advanced.length })),
+      h("h2", {}, t("new.papers")),
+      cards.length ? h("div", {}, cards.map((c) => h("label", { class: "check block-check" },
+        h("input", { type: "checkbox", checked: st.papers.has(c.path), onchange: (e) => { if (e.target.checked) st.papers.add(c.path); else st.papers.delete(c.path); update(); } }),
         h("span", { class: "mono" }, c.path))),
-        h("label", { class: "check" }, h("input", { type: "checkbox", onchange: (e) => { st.recipe = e.target.checked; update(); } }), t("new.recipe")))
+        h("label", { class: "check" }, h("input", { type: "checkbox", checked: st.recipe, onchange: (e) => { st.recipe = e.target.checked; update(); } }), t("new.recipe")))
         : h("p", { class: "hint" }, t("new.no_cards")),
-      h("p", { class: "hint" }, t("new.papers_hint")),
-      h("details", { class: "more" }, h("summary", {}, t("new.advanced", { n: advanced.length })),
-        h("p", { class: "hint", style: "margin:0 0 12px" }, t("new.advanced_hint")), optionForm(advanced, st.extra, update))),
-    h("section", {}, h("h2", {}, t("new.command")), cmdPre,
-      h("div", { class: "row", style: "margin-top:12px" },
-        h("button", { type: "button", onclick: (e) => estimate(e.currentTarget) }, t("new.estimate")),
-        h("button", { type: "button", class: "primary", onclick: (e) => start(e.currentTarget) }, t("new.run")),
-        h("button", { type: "button", onclick: () => copy(oneLine(cmdPre.textContent)) }, t("new.copy_command"))),
-      planBox));
+      h("p", { class: "hint" }, t("new.papers_hint"),),
+      h("p", { class: "hint" }, t("new.advanced_hint")), optionForm(advanced, st.extra, update)),
+    planBox,
+    h("details", { class: "more flush" }, h("summary", {}, t("new.show_command")), cmdPre,
+      h("div", { class: "row gap-top-sm" }, h("button", { type: "button", onclick: () => copy(oneLine(cmdPre.textContent)) }, t("new.copy_command")))),
+    h("div", { class: "sticky-foot" }, startError, h("div", { class: "row" }, runBtn, estBtn)));
   drawBudgets();
   update();
   detect();

@@ -134,7 +134,28 @@ export const oneLine = (cmd) => cmd.replace(/ \\\n {2}/g, " ");
 /** Re-runs the current route (after a retry, or when the page must be rebuilt). */
 export const reload = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
 
+/** One page timer at a time (S.timer; the router clears it on every route change). A page that needs two
+ * loops runs both from one callback. */
 export function every(ms, fn) {
-  clearInterval(S.timer);
+  clearTimeout(S.timer);
   S.timer = setInterval(() => { if (!document.hidden) fn(); }, ms);
+}
+
+/** Polls `fn` with back-off: every `ms`, 1.5x longer after each tick that changed nothing, up to `max`.
+ * `fn` returns "stop" (done: no more ticks), true (something changed) or false (nothing changed).
+ * Stops by itself when the page is left (the router clears S.timer, and `alive()` is checked). */
+export function poll(fn, alive, ms = 10000, max = 30000) {
+  clearTimeout(S.timer);
+  let delay = ms;
+  const tick = async () => {
+    if (!alive()) return;
+    let r = false;
+    if (!document.hidden) {
+      try { r = await fn(); } catch (e) { r = false; }
+    }
+    if (r === "stop" || !alive()) return;
+    delay = r ? ms : Math.min(max, Math.round(delay * 1.5));
+    S.timer = setTimeout(tick, delay);
+  };
+  S.timer = setTimeout(tick, delay);
 }

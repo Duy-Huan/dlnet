@@ -1,18 +1,167 @@
 import { api, fileUrl, tool } from "../api.js";
 import { act, clickRow, copy, crumbs, head, rowLink, table, toast } from "../components.js";
-import { S, busy, bytes, commandText, every, fmt, h, oneLine, put, statusText, t } from "../core.js";
+import { picker } from "../compare.js";
+import { S, busy, bytes, commandText, count, duration, fmt, h, oneLine, poll, put, statusText, t } from "../core.js";
 import { verdictText } from "./runs.js";
 
+/* "Why #1" is fetched once per finished run, not on every poll */
+const EXPLAIN = new Map();
+const BUDGET_SECONDS = { s: 1, m: 60, h: 3600 };
+
+/** What a running design says about itself in its log: "[search] 30 candidates, rungs=(4, 12, 30)" and
+ * one "[search] rung 2 (12 ep): kept 10; best val=0.9500" line per finished rung. */
+export function progressOf(lines) {
+  const out = { candidates: null, rungs: [], total: null };
+  for (const line of lines || []) {
+    const a = /\[search\] (\d+) candidates, rungs=\(([^)]*)\)/.exec(line);
+    if (a) { out.candidates = Number(a[1]); out.total = a[2].split(",").filter((x) => x.trim()).length; out.rungs = []; continue; }
+    const b = /\[search\] rung (\d+) \((\d+) ep\): kept (\d+); best val=([\d.]+)/.exec(line);
+    if (b) out.rungs.push({ rung: Number(b[1]), epochs: Number(b[2]), kept: Number(b[3]), best: Number(b[4]) });
+  }
+  return out;
+}
+
+/** "10m" -> 600 seconds; an epoch budget ("400ep") has no wall-clock length. */
+export function budgetSeconds(text) {
+  const m = /^(\d+)(s|m|h)$/.exec(text || "");
+  return m ? Number(m[1]) * BUDGET_SECONDS[m[2]] : null;
+}
+
+function progressArea(run, log) {
+  const p = progressOf(log);
+  const done = p.rungs.length ? p.rungs[p.rungs.length - 1].rung : 0;
+  const elapsed = run.started ? Date.now() / 1000 - run.started : null;
+  const limit = budgetSeconds(run.budget || optionOf(run.command, "--budget"));
+  const kids = [h("h2", {}, t("run.live.title"))];
+  if (run.status === "queued") kids.push(h("p", { class: "hint" }, t("run.live.queued")));
+  else if (p.total) {
+    kids.push(h("label", { class: "progress" }, h("span", {}, t("run.live.rung", { i: done, n: p.total })),
+      h("progress", { max: p.total, value: done, "aria-label": t("run.live.rung", { i: done, n: p.total }) })));
+    kids.push(h("p", { class: "hint" }, t("run.live.candidates", { n: p.candidates })));
+  } else kids.push(h("p", { class: "hint" }, t("run.live.starting")));
+  const facts = [];
+  if (elapsed !== null) facts.push(t("run.live.elapsed", { d: duration(elapsed) }));
+  if (limit && elapsed !== null) facts.push(t("run.live.eta", { d: duration(Math.max(0, limit - elapsed)) }));
+  if (facts.length) kids.push(h("p", { class: "hint" }, facts.join(" · ")));
+  if (p.rungs.length) {
+    const best = p.rungs.slice(-3).reverse();
+    kids.push(h("h3", { class: "sub-h" }, t("run.live.best")),
+      h("ol", { class: "plain mini" }, best.map((r) => h("li", {}, t("run.live.best_row", { r: r.rung, e: r.epochs, k: r.kept, v: fmt(r.best, 4) })))));
+  }
+  return kids;
+}
+
+function optionOf(argv, flag) {
+  const i = (argv || []).indexOf(flag);
+  return i >= 0 ? argv[i + 1] : null;
+}
+
+/** Start again with the settings of this run: the command is the source of truth. */
+const restartHref = (name) => "#/start/new?from=" + encodeURIComponent(name);
+
+function failedCard(run, log, name) {
+  const lines = (log || []).filter((x) => x.trim()).slice(-15);
+  return h("section", { class: "alert bad", role: "alert" },
+    h("h2", {}, t("run.failed.title", { s: statusText(run.status) })),
+    h("p", {}, run.reason ? t("run.failed.reason", { r: run.reason }) : t("run.failed.no_reason")),
+    lines.length ? h("pre", { class: "code" }, lines.join("\n")) : null,
+    h("div", { class: "row" },
+      run.job_id ? h("a", { class: "btn", href: "#/lab/jobs?id=" + encodeURIComponent(run.job_id) }, t("run.open_log")) : null,
+      run.command ? h("a", { class: "btn primary", href: restartHref(name) }, t("run.failed.again")) : null));
+}
+
+/** The gap of ranks 2-3 to #1 against the noise (from leaderboard.json), plus what the explain tool says. */
+function whyCard(b, ex) {
+  const rows = b.top_k;
+  const top = rows[0];
+  const facts = (ex && ex.facts) || {};
+  const lines = rows.slice(1, 3).map((r) => {
+    const gap = Math.abs(top.val_mean - r.val_mean);
+    const noise = Math.max(top.val_noise || 0, r.val_noise || 0);
+    const same = r.group === top.group;
+    return h("li", {}, h("span", { class: "mono" }, "#" + r.rank + " " + r.name), " ",
+      t("run.why.gap", { g: fmt(gap, 4), n: fmt(noise, 4) }), " ",
+      h("span", { class: same ? "tag warn-tag" : "tag ok-tag" }, same ? t("run.why.same") : t("run.why.clear")));
+  });
+  const kids = [h("h2", {}, t("run.why.title"))];
+  if (ex && ex.statements && ex.statements[0]) kids.push(h("p", {}, ex.statements[0]));
+  if (lines.length) kids.push(h("ul", { class: "plain" }, lines));
+  else kids.push(h("p", { class: "hint" }, t("run.why.alone")));
+  const cost = [facts.params_order ? t("run.why.params", { o: facts.params_order }) : null, facts.flops_order ? t("run.why.flops", { o: facts.flops_order }) : null].filter(Boolean);
+  if (cost.length) kids.push(h("p", { class: "hint" }, cost.join(" · ")));
+  const v = facts.verdict || b.verdict;
+  if (v) {
+    kids.push(h("p", { class: v.beats_reference ? "good" : "warn" }, v.beats_reference ? t("run.beats") : t("run.not_beats"),
+      " ", t("run.why.margin", { m: fmt(v.val_margin, 4), n: fmt(v.val_noise, 4), ref: v.best_reference || "?" })));
+  }
+  if (top.n_runs === 1) kids.push(h("p", { class: "hint" }, t("run.single")));
+  return h("section", { class: "card why" }, kids);
+}
+
+async function loadExplain(name, b, run, box) {
+  const top = b.top_k[0];
+  const key = [name, top.name, top.val_mean, b.top_k.length].join("|");
+  if (!EXPLAIN.has(key)) {
+    try { EXPLAIN.set(key, await tool("dlnet_explain", { package: (run.path || "runs/" + name) + "/" + top.name })); }
+    catch (e) { EXPLAIN.set(key, null); }  // the board alone still answers the question
+  }
+  put(box, whyCard(b, EXPLAIN.get(key)));
+}
+
+function boardTable(b, name, run) {
+  const top = b.top_k[0];
+  const pick = picker();
+  const link = (r) => "#/designs/model/" + encodeURIComponent(name + "/" + r.name);
+  const pkgOf = (r) => (run.path || "runs/" + name) + "/" + r.name;
+  const noiseOf = (r) => (r.val_noise ?? r.val_std);
+  const rows = b.top_k.map((r) => {
+    const near = r.rank > 1 && r.group === top.group;
+    return clickRow(link(r), pick.cell(pkgOf(r), r.name), h("td", { class: "muted" }, r.rank),
+      h("td", {}, rowLink(link(r), h("span", { class: "mono" + (r.rank === 1 ? " strong" : "") }, r.name)),
+        h("span", { class: "sub" }, [...(r.roles || []).map((x) => t("run.role", { r: x })), near ? t("run.near_top") : null].filter(Boolean).join(" · "))),
+      h("td", { class: "r num" }, count(r.params)), h("td", { class: "r num" }, count(r.flops)),
+      h("td", { class: "r num" }, fmt(r.val_mean, 3), r.n_runs > 1 && noiseOf(r) ? h("span", { class: "pm" }, " ±" + fmt(noiseOf(r), 3)) : null,
+        r.n_runs === 1 ? h("span", { class: "sub" }, t("run.single_short")) : null),
+      h("td", { class: "r num" }, fmt((r.test || {}).score, 3)), h("td", {}, ""));
+  });
+  const ref = (b.reference || []).slice().sort((a, c) => (c.val || 0) - (a.val || 0))[0];
+  if (ref) rows.push(h("tr", { class: "sep" }, h("td", {}, ""), h("td", {}, h("span", { class: "tag" }, t("run.tag.ref"))),
+    h("td", {}, ref.name, h("span", { class: "sub" }, t("run.classical"))), h("td", { class: "r num" }, "—"), h("td", { class: "r num" }, "—"),
+    h("td", { class: "r num" }, fmt(ref.val, 3)), h("td", { class: "r num" }, fmt((ref.test || {}).score, 3)), h("td", {}, "")));
+  const papers = (b.papers || []).filter((p) => p.common);
+  papers.forEach((p, i) => {
+    const vs = p.vs_top1 || {};
+    rows.push(h("tr", { class: i === 0 ? "sep" : "" }, h("td", {}, ""), h("td", {}, h("span", { class: "tag" }, t("run.tag.paper"))),
+      h("td", {}, p.paper || p.name, h("span", { class: "sub" }, t("run.paper_level", { l: p.level || "?" }))),
+      h("td", { class: "r num" }, count(p.params)), h("td", { class: "r num" }, "—"),
+      h("td", { class: "r num" }, fmt(p.common.val_mean, 3), p.common.val_std ? h("span", { class: "pm" }, " ±" + fmt(p.common.val_std, 3)) : null),
+      h("td", { class: "r num" }, fmt((p.common.test || {}).score, 3)),
+      h("td", { class: "num small" }, vs.diff === null || vs.diff === undefined ? "—"
+        : (vs.diff >= 0 ? "+" : "") + fmt(vs.diff, 3) + (vs.p_holm === null || vs.p_holm === undefined ? "" : " · p " + fmt(vs.p_holm, 3)),
+        h("span", { class: "sub" }, verdictText(vs.verdict)))));
+  });
+  const metric = b.metric || "";
+  return h("section", {}, h("h2", {}, t("run.results")), pick.bar,
+    table([{ label: "" }, { label: "#" }, { label: t("run.col.design") }, { label: t("run.col.params"), r: 1 }, { label: t("run.col.flops"), r: 1 },
+      { label: t("run.col.val", { m: metric }), r: 1 }, { label: t("run.col.test"), r: 1 }, { label: t("run.col.vs") }], rows, 760),
+    h("p", { class: "hint" }, t("run.click_model")), h("p", { class: "hint" }, t("run.legend")),
+    papers.length ? h("p", { class: "hint" }, t("run.papers_note")) : null,
+    (b.papers_failed || []).length ? h("p", { class: "hint warn" }, t("run.papers_failed", { n: b.papers_failed.length }) + " " +
+      b.papers_failed.map((f) => f.card.split("/").pop() + ": " + f.error).join("; ")) : null);
+}
+
 export async function viewRun(main, name) {
-  async function load() {
-    const d = await api("GET", "/api/run/" + encodeURIComponent(name));
+  let prev = null;     // the detail of the last full render
+  let live = null;     // the progress area of a running design: the only part a poll rewrites
+  const mine = () => S.view === "designs/run";
+  function render(d) {
     const b = d.board;
     const run = d.run || {};
     const kids = [];
     const actions = [
       h("button", { type: "button", onclick: act(() => api("POST", "/api/reveal", { path: run.path || "runs/" + name })) }, t("common.reveal")),
       run.job_id ? h("a", { class: "btn", href: "#/lab/jobs?id=" + encodeURIComponent(run.job_id) }, t("run.open_log")) : null,
-      busy(run.status) ? h("button", { type: "button", class: "danger", onclick: act(async () => { await api("POST", "/api/job/cancel", { id: run.job_id }); toast(t("run.cancelled")); load(); }) }, t("run.cancel"))
+      busy(run.status) ? h("button", { type: "button", class: "danger", onclick: act(async () => { await api("POST", "/api/job/cancel", { id: run.job_id }); toast(t("run.cancelled")); poll1(); }) }, t("run.cancel"))
         : h("button", { type: "button", class: "danger", onclick: act(async () => {
           if (!confirm(t("run.trash_confirm", { name }))) return;
           const r = await api("POST", "/api/run/trash", { name });
@@ -22,35 +171,10 @@ export async function viewRun(main, name) {
     ].filter(Boolean);
     if (b) {
       const top = b.top_k[0];
-      const v = b.verdict || {};
-      kids.push(h("p", { class: v.beats_reference ? "good" : "warn" }, v.beats_reference ? t("run.beats") : t("run.not_beats")));
-      const rows = b.top_k.map((r) => clickRow("#/designs/model/" + encodeURIComponent(name + "/" + r.name),
-        h("td", { class: "muted" }, r.rank), h("td", {}, rowLink("#/designs/model/" + encodeURIComponent(name + "/" + r.name), h("span", { class: "mono", style: r.rank === 1 ? "font-weight:600" : "" }, r.name))),
-        h("td", { class: "r num" }, (r.params || 0).toLocaleString()),
-        h("td", { class: "r num" }, fmt(r.val_mean), h("span", { class: "pm" }, r.val_std ? " ±" + fmt(r.val_std) : "")),
-        h("td", { class: "r num" }, fmt((r.test || {}).score)), h("td", {}, "")));
-      const ref = (b.reference || []).slice().sort((a, c) => (c.val || 0) - (a.val || 0))[0];
-      if (ref) rows.push(h("tr", { class: "sep" }, h("td", { class: "muted" }, "R"),
-        h("td", {}, ref.name, h("span", { class: "sub" }, t("run.classical"))), h("td", { class: "r num" }, "—"),
-        h("td", { class: "r num" }, fmt(ref.val)), h("td", { class: "r num" }, fmt((ref.test || {}).score)), h("td", {}, "")));
-      const papers = (b.papers || []).filter((p) => p.common);
-      papers.forEach((p, i) => {
-        const vs = p.vs_top1 || {};
-        rows.push(h("tr", { class: i === 0 ? "sep" : "" }, h("td", { class: "muted" }, "P"),
-          h("td", {}, p.paper || p.name, h("span", { class: "sub" }, t("run.paper_level", { l: p.level || "?" }))),
-          h("td", { class: "r num" }, (p.params || 0).toLocaleString()),
-          h("td", { class: "r num" }, fmt(p.common.val_mean), h("span", { class: "pm" }, p.common.val_std ? " ±" + fmt(p.common.val_std) : "")),
-          h("td", { class: "r num" }, fmt((p.common.test || {}).score)),
-          h("td", { class: "num", style: "font-size:12px" }, vs.diff === null || vs.diff === undefined ? "—"
-            : (vs.diff >= 0 ? "+" : "") + fmt(vs.diff) + (vs.p_holm === null || vs.p_holm === undefined ? "" : " · p " + fmt(vs.p_holm, 3)),
-            h("span", { class: "sub" }, verdictText(vs.verdict)))));
-      });
-      kids.push(h("section", { style: "margin-top:16px" }, h("h2", {}, t("run.results")), table([{ label: "#" }, { label: t("run.col.network") }, { label: t("run.col.params"), r: 1 },
-        { label: t("run.col.val", { n: top.n_runs || 1 }), r: 1 }, { label: t("run.col.test"), r: 1 }, { label: t("run.col.vs") }], rows, 700),
-        h("p", { class: "hint" }, t("run.click_model")),
-        papers.length ? h("p", { class: "hint" }, t("run.papers_note", { n: top.n_runs || 1 })) : null,
-        (b.papers_failed || []).length ? h("p", { class: "hint warn" }, t("run.papers_failed", { n: b.papers_failed.length }) + " " +
-          b.papers_failed.map((f) => f.card.split("/").pop() + ": " + f.error).join("; ")) : null));
+      const whyBox = h("div");
+      kids.push(whyBox, boardTable(b, name, run));
+      loadExplain(name, b, run, whyBox).catch(() => {});
+      actions.unshift(h("a", { class: "btn primary", href: "#/designs/model/" + encodeURIComponent(name + "/" + top.name) }, t("run.use_best")));
       const files = (d.files || []).filter((f) => f.type === "file");
       const svg = files.find((f) => f.path.endsWith("/architecture.svg") && f.path.includes("/" + top.name + "/"));
       kids.push(h("section", { class: "split" },
@@ -61,29 +185,51 @@ export async function viewRun(main, name) {
           files.filter((f) => /\/(leaderboard\.md|results\.tex|baselines\.ipynb)$/.test(f.path) || /\/top\d+_[^/]+\/(model\.py|report\.md|train\.py)$/.test(f.path))
             .slice(0, 14).map((f) => h("a", { class: "item", href: fileUrl(f.path), target: "_blank", rel: "noopener" },
               h("span", { class: "mono", title: f.path }, f.path.split("/").slice(2).join("/")), h("span", { class: "meta" }, bytes(f.bytes))))),
-          h("button", { type: "button", style: "margin-top:12px", onclick: act(async () => {
+          h("button", { type: "button", class: "gap-top", onclick: act(async () => {
             const z = await tool("dlnet_archive", { path: run.path || "runs/" + name });
             location.href = fileUrl(z.path || z.zip, true);
           }) }, t("run.download_zip")))));
+    } else if (busy(run.status)) {
+      live = h("section", { class: "card", "aria-live": "off" }, progressArea(run, d.log));
+      kids.push(live);
     } else {
-      kids.push(h("p", { class: "lead" }, statusText(run.status)));
+      if (["failed", "lost", "cancelled"].includes(run.status)) kids.push(failedCard(run, d.log, name));
+      else kids.push(h("p", { class: "lead" }, statusText(run.status)));
     }
+    if (b && ["failed", "lost"].includes(run.status)) kids.unshift(failedCard(run, d.log, name));
     const cmd = commandText(run.command);
-    kids.push(h("section", {}, h("h2", {}, t("run.command")),
-      cmd ? h("div", { class: "row", style: "align-items:flex-start" }, h("pre", { class: "code", style: "flex:1 1 420px" }, cmd),
+    kids.push(h("section", {}, h("details", { class: "more flush" }, h("summary", {}, t("run.command")),
+      cmd ? h("div", { class: "row top" }, h("pre", { class: "code grow-1" }, cmd),
         h("button", { type: "button", onclick: () => copy(oneLine(cmd)) }, t("common.copy")))
-        : h("p", { class: "hint" }, t("run.no_command"))));
+        : h("p", { class: "hint" }, t("run.no_command")))));
     if (d.latex) {
-      kids.push(h("section", {}, h("h2", {}, t("run.latex")),
-        h("div", { class: "row", style: "margin-bottom:10px" }, h("button", { type: "button", onclick: () => copy(d.latex) }, t("common.copy")),
+      kids.push(h("section", {}, h("details", { class: "more flush" }, h("summary", {}, t("run.latex")),
+        h("div", { class: "row gap-bottom" }, h("button", { type: "button", onclick: () => copy(d.latex) }, t("common.copy")),
           h("a", { class: "btn", href: fileUrl(run.path + "/results.tex", true) }, t("common.download"))),
-        h("pre", { class: "code" }, d.latex)));
+        h("pre", { class: "code" }, d.latex))));
     }
-    if (d.log && d.log.length && busy(run.status)) kids.push(h("section", {}, h("h2", {}, t("run.log")), h("pre", { class: "code" }, d.log.join("\n"))));
     const sub = b ? [b.task, t("run.metric", { m: b.metric }), (b.budget || {}).budget ? t("run.budget", { b: b.budget.budget }) : null].filter(Boolean).join(" · ") : null;
     put(main, crumbs({ label: t("nav.designs"), href: "#/designs" }, { label: t("nav.runs"), href: "#/designs" }, { label: name }),
       head(name, sub, ...actions), ...kids);
-    return busy(run.status);
+    prev = d;
   }
-  if (await load()) every(4000, async () => { if (S.view === "designs/run" && !(await load())) clearInterval(S.timer); });
+  async function fetchDetail() { return api("GET", "/api/run/" + encodeURIComponent(name)); }
+  async function poll1() {
+    const d = await fetchDetail();
+    if (!mine()) return "stop";
+    const was = prev && prev.run ? prev.run.status : null;
+    const now = (d.run || {}).status;
+    if (busy(now) && busy(was) && live && !d.board) {
+      // same run, still going: rewrite only the progress area, so scroll, focus and open details stay
+      const before = JSON.stringify(progressOf(prev.log)) + (prev.run.progress || "");
+      put(live, progressArea(d.run, d.log));
+      prev = d;
+      return before !== JSON.stringify(progressOf(d.log)) + (d.run.progress || "");
+    }
+    render(d);
+    return busy(now) ? true : "stop";
+  }
+  const d0 = await fetchDetail();
+  render(d0);
+  if (busy((d0.run || {}).status)) poll(poll1, mine);
 }

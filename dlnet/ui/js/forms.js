@@ -62,3 +62,36 @@ export async function csvColumns(path) {
   return line.split(sep).map((c) => c.trim().replace(/^"|"$/g, "")).filter(Boolean);
 }
 export const guessTarget = (cols) => cols.find((c) => /^(label|target|class|y|outcome|species)$/i.test(c)) || cols[cols.length - 1] || "";
+
+/** Why the target was guessed: by its name, or just because it is the last column (then say "check it"). */
+export function guessWhy(cols, target) {
+  return /^(label|target|class|y|outcome|species)$/i.test(target) ? "name" : cols.length && target === cols[cols.length - 1] ? "last" : "first";
+}
+
+/** The first rows of a CSV: sample values and the number of distinct values of one column. */
+export async function csvSample(path, column) {
+  const r = await tool("dlnet_read_file", { path, limit: 8192 });
+  const lines = (r.text || "").split(/\r?\n/).filter(Boolean);
+  const cols = await csvColumns(path);
+  const i = cols.indexOf(column);
+  const sep = [",", ";", "\t", "|"].map((c) => [c, (lines[0] || "").split(c).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const vals = lines.slice(1).map((l) => (l.split(sep)[i] || "").trim().replace(/^"|"$/g, "")).filter((v) => v !== "");
+  return { rows: vals.length, distinct: new Set(vals).size, sample: [...new Set(vals)].slice(0, 5) };
+}
+
+/** `dlnet design` argv of a finished or failed run -> form values (the inverse of cliLine). */
+export function parseCommand(options, argv) {
+  const out = {};
+  const at = (argv || []).indexOf("design");
+  const args = at >= 0 ? argv.slice(at + 1) : [];
+  const byFlag = new Map(options.map((o) => [o.flag, o]));
+  for (let i = 0; i < args.length; i++) {
+    const o = byFlag.get(args[i]);
+    if (!o) continue;
+    if (o.kind === "bool") { out[o.dest] = true; continue; }
+    const vals = [];
+    while (i + 1 < args.length && !args[i + 1].startsWith("--")) vals.push(args[++i]);
+    out[o.dest] = o.kind === "list" ? vals : o.kind === "int" ? parseInt(vals[0], 10) : o.kind === "float" ? parseFloat(vals[0]) : vals.join(" ");
+  }
+  return out;
+}
