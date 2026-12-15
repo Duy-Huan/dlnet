@@ -23,10 +23,18 @@ SKIP = (
 
 
 def _tracked() -> list[Path]:
-    out = subprocess.run(
-        ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True
-    ).stdout.splitlines()
-    return [ROOT / f for f in out if not f.startswith(SKIP)]
+    """The tracked files; when git cannot answer (a sibling worktree is changing the shared .git),
+    every file outside .git and the usual build folders."""
+    r = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=False)
+    if r.returncode == 0:
+        names = r.stdout.splitlines()
+    else:  # pragma: no cover - only when git is briefly unavailable
+        names = [
+            p.relative_to(ROOT).as_posix()
+            for p in ROOT.rglob("*")
+            if p.is_file() and not {".git", "__pycache__", ".venv", "dist", "build"} & set(p.parts)
+        ]
+    return [ROOT / f for f in names if not f.startswith(SKIP)]
 
 
 def test_no_vietnamese_in_tracked_text_files():
