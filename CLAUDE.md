@@ -19,6 +19,8 @@ DLNet takes a dataset (tabular, image, time series, HSI, arrays...) and returns 
 - Coverage floor is **100%** (`pyproject.toml`). A line only a CUDA GPU or Windows can run is marked `# pragma: no cover - <reason>`.
 - Quality estimators and hyperparameter logic must follow the official paper/code in `ref/` (`agent.md` §16); do not invent formulas. Every new zoo module needs shape + forward/backward tests and a docstring naming the paper axis it implements.
 - Never commit `.venv`, raw data, keys. Add dependencies in `pyproject.toml` extras (`design`/`dev`) and `requirements*.txt`, not in scripts only.
+- Types: `mypy` passes (config and the list of still-exempt modules in `pyproject.toml`, baseline in `qa/reports/2.5.0/mypy-baseline.md`); new code in a listed module should not add errors, and a fixed module is removed from the list. `shellcheck` covers the shell scripts of `packaging/` and `scripts/`.
+- Release notes: every version has `docs/releases/v<version>.md` (`release.py bump` writes the skeleton; `release.py check` rejects TODOs).
 - Release = one commit `release: vX.Y.Z`, made with `python scripts/release.py bump X.Y.Z`; verify with `python scripts/release.py check`. Details: `agent.md` §11.2, `skills/release`.
 - Honest-evaluation rules (no leakage, verdict with noise thresholds, same-epoch ranking) are in `skills/evaluate-honestly`; read it before touching `core.py`, `objectives.py`, `export.py` verdict logic or any split code.
 
@@ -38,7 +40,7 @@ podman run --rm -it -v .:/src:Z -v "$GITCOMMON:$GITCOMMON:Z" dlnet-dev bash
 Inside that shell (or with a host venv + `pip install -r requirements-dev.txt`):
 
 ```bash
-python scripts/ci_local.py --quick           # seconds: ruff check, ruff format --check, release/docs checks, hygiene tests
+python scripts/ci_local.py --quick           # seconds: ruff check, ruff format --check, mypy, shellcheck, release/docs checks, hygiene tests
 python scripts/ci_local.py                   # default: quick + regression suite (~3 min), run before every push
 python scripts/ci_local.py --full            # all CI gates on Linux incl. e2e (10+ min)
 python scripts/ci_local.py --install         # git pre-push hook running the gates
