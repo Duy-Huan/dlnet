@@ -304,3 +304,75 @@ def test_a_stateless_server_answers_without_a_session(mcp_server_factory):
 
     code, body, _ = Client(mcp_server_factory(stateless=True), token="t").rpc("ping")
     assert code == 200 and body["result"] == {}
+
+
+# ----------------------------------------------------------------------------- ui_server.py
+def test_ui_head_static_binary_and_downloads_of_other_file_types(tmp_path, monkeypatch):
+    import threading
+
+    from test_ui import _req
+
+    from dlnet import ui_server
+
+    monkeypatch.setenv("DLNET_UI_STATE", str(tmp_path / "state.json"))
+    srv = ui_server.make_server(tmp_path / "ws", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_address[1]
+    try:
+        tok = {"X-DLNet-Token": srv.app.token}
+        assert _req(port, "HEAD", "/static/favicon.svg")[1] == b""  # headers only
+        st, svg = _req(port, "GET", "/static/favicon.svg")
+        assert st == 200 and b"<svg" in svg  # an image type, not text
+        assert _req(port, "PUT", "/files/data/blob.bin", b"\x00\x01", tok)[0] == 200
+        st, raw = _req(port, "GET", f"/files/data/blob.bin?t={srv.app.token}")
+        assert st == 200 and raw == b"\x00\x01"  # a type that is not shown as text
+    finally:
+        srv.shutdown()
+        srv.app.svc.close()
+        srv.server_close()
+
+
+# ----------------------------------------------------------------------------- ui_app.py
+def _ui_app(tmp_path, monkeypatch):
+    from dlnet import ui_app
+
+    monkeypatch.setenv("DLNET_UI_STATE", str(tmp_path / "state.json"))
+    return ui_app.App(tmp_path / "ws", 0)
+
+
+def _job(**kw):
+    from types import SimpleNamespace
+
+    base = {"kind": "design", "out": "runs/a", "created": 1.0, "status": "succeeded", "id": "j",
+            "argv": ["x"], "started": 1.0, "finished": 2.0}  # fmt: skip
+    return SimpleNamespace(**{**base, **kw})
+
+
+def test_runs_listing_picks_the_newest_design_job_of_a_folder(tmp_path, monkeypatch):
+    app = _ui_app(tmp_path, monkeypatch)
+    try:
+        (app.ws.root / "runs" / "a").mkdir(parents=True)
+        app.svc.jobs.jobs = {
+            "newer": _job(id="newer", created=5.0),
+            "older": _job(id="older", created=2.0),  # not newer than the one kept: ignored
+            "other": _job(id="other", kind="export"),  # not a design job: ignored
+            "noout": _job(id="noout", out=None),
+        }
+        (row,) = app.runs()
+        assert row["job_id"] == "newer" and row["status"] == "succeeded"
+        assert (
+            "progress" not in row and "reason" not in row
+        )  # a finished, successful job has neither
+    finally:
+        app.svc.close()
+
+
+def test_models_listing_of_a_board_without_networks_is_empty(tmp_path, monkeypatch):
+    app = _ui_app(tmp_path, monkeypatch)
+    try:
+        run = app.ws.root / "runs" / "empty"
+        run.mkdir(parents=True)
+        (run / "leaderboard.json").write_text(json.dumps({"task": "classification", "top_k": []}))
+        assert app.models() == []
+    finally:
+        app.svc.close()
