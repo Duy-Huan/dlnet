@@ -9,6 +9,9 @@ list is explicit so it can only shrink (`tests/test_zoo_reachability.py` pins it
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any, cast
+
 from . import families, presets
 from .core import OPS, OpDef
 from .space import SWAP_TAGS
@@ -19,7 +22,7 @@ OUTSIDE_THE_GRAMMAR = {
 }
 
 # Input shapes the presets are offered for (the same set the preset tests sweep).
-PRESET_INPUTS = {
+PRESET_INPUTS: dict[str, list[tuple[int, ...]]] = {
     "vec": [(16,), (300,)],
     "seq": [(16, 32)],
     "ser": [(3, 64)],
@@ -28,7 +31,7 @@ PRESET_INPUTS = {
     "graph": [(8, 12)],
     "ids": [(5, 7)],
 }
-FAMILY_INPUTS = {
+FAMILY_INPUTS: dict[str, tuple[int, ...]] = {
     "tabular": (16,), "image": (3, 32, 32), "segmentation": (3, 32, 32), "timeseries": (3, 64),
     "hsi": (30, 9, 9), "graph": (8, 12), "recsys": (5, 7), "reconstruction": (1, 16, 16),
     "hsi_sr": (8, 16, 16),
@@ -59,9 +62,14 @@ def ops_in_presets_and_families() -> set[str]:
                 for spec in presets.presets(kind, dims, head, 16).values():
                     _collect(spec, found)
     for domain, (names, recipe, _kind, _head) in families.DOMAINS.items():
-        for family in names:
+        for family in cast("tuple[str, ...]", names):
             try:
-                _collect(recipe({"family": family, **FAMILY_CONFIG}, FAMILY_INPUTS[domain]), found)
+                _collect(
+                    cast("Callable[..., Any]", recipe)(
+                        {"family": family, **FAMILY_CONFIG}, FAMILY_INPUTS[domain]
+                    ),
+                    found,
+                )
             except (ValueError, KeyError):
                 continue  # a family that does not fit this probe input
     return found & set(OPS)
