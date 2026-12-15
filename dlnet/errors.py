@@ -91,6 +91,10 @@ CATALOG: dict[str, Entry] = {
         "DLNet could not write its output (the disk is full, the folder is read-only or not yours).",
         "Free space or choose another --out folder; nothing half-written is left behind.",
     ),
+    "E-DATA-EMPTY": Entry(
+        "The data file has a header but no rows.",
+        "Add rows to the file, or point --data at the right file.",
+    ),
     "E-TARGET-REQUIRED": Entry(
         "Tabular data needs a target column and none was given.",
         "Add --target <column>; for .npz arrays leave --plugin auto.",

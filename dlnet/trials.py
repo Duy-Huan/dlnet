@@ -100,6 +100,14 @@ def summarize(folder: Path) -> dict:
             "final": m["final"], "seconds": sum(r.get("seconds") or 0 for r in rows)}  # fmt: skip
 
 
+def _csv_has_no_rows(path: Path) -> bool:
+    """A .csv with a header line and nothing after it (checked before a trial folder is made)."""
+    if path.suffix.lower() != ".csv":
+        return False
+    with path.open(encoding="utf-8", errors="replace") as f:
+        return sum(1 for line in f if line.strip()) < 2
+
+
 class Trials:
     def __init__(self, ws: Workspace, jobs: service.Jobs | None = None, colab_service=None):
         self.ws, self.jobs, self.colab = ws, jobs, colab_service
@@ -186,6 +194,11 @@ class Trials:
             )
         manifest.verify(pkg)  # a train.py / model.py edited after the export is not run
         data_path = self.ws.path(data, must_exist=True)
+        if _csv_has_no_rows(data_path):
+            raise ServiceError(
+                f"{self.ws.rel(data_path)} has a header but no rows: nothing to train on",
+                error_id="E-DATA-EMPTY",
+            )
         hp = self._resolve_hparams(pkg, hparams)
         if backend == "colab":
             hp.pop("device", None)  # the machine of the session decides
