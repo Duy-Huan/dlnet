@@ -136,8 +136,9 @@ def ensure_run(ctx):
     out = ctx.ws / "runs" / "r0"
     if not (out / "leaderboard.json").is_file():
         d = dict(ctx.data)
-        argv = lib.design_argv(d, str(out), budget="6s")
-        r = cli(ctx, argv)
+        argv = lib.design_argv(d, str(out), budget="12s")
+        rc, text = lib.sh(argv, env=ctx.env, cwd=ctx.cwd, timeout=300)  # never under the disk limit
+        r = Res(rc == 0, text, rc)
         if not r.ok:
             raise RuntimeError(f"could not prepare a run: {r.text[-500:]}")
     pkgs = sorted(
