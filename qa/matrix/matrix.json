@@ -1980,6 +1980,7 @@
     "cli:design:--extra-specs",
     "cli:design:--frac",
     "cli:design:--goal",
+    "cli:design:--group-key",
     "cli:design:--gt",
     "cli:design:--gt-key",
     "cli:design:--hparams",
@@ -2027,7 +2028,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_design DONE ok=67 bad=0"
+    "stdout contains: CLI_design DONE ok=68 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -2043,7 +2044,7 @@
     "lib.py"
    ],
    "tier": "automated",
-   "timeout": 321,
+   "timeout": 324,
    "title": "`dlnet design`: help, every subcommand and option is accepted"
   },
   {
@@ -2388,6 +2389,7 @@
     "cli:plan:--extra-specs",
     "cli:plan:--frac",
     "cli:plan:--goal",
+    "cli:plan:--group-key",
     "cli:plan:--gt",
     "cli:plan:--gt-key",
     "cli:plan:--hparams",
@@ -2436,7 +2438,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_plan DONE ok=68 bad=0"
+    "stdout contains: CLI_plan DONE ok=69 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -2452,7 +2454,7 @@
     "lib.py"
    ],
    "tier": "automated",
-   "timeout": 324,
+   "timeout": 327,
    "title": "`dlnet plan`: help, every subcommand and option is accepted"
   },
   {
@@ -15113,6 +15115,36 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:start:--sample",
+    "plugin:audio",
+    "plugin:grouped"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: \"plugin\": \"audio\"",
+    "stdout contains: \"sample\": true",
+    "stdout contains: [4/4] results",
+    "stdout contains: rank 1:",
+    "stdout not contains: Traceback",
+    "file $SCRATCH/s/run/leaderboard.json exists"
+   ],
+   "group": "START",
+   "human_steps": "",
+   "id": "START-audio",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet start --sample audio --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
+   "support": [],
+   "tier": "automated",
+   "timeout": 900,
+   "title": "`dlnet start --sample audio`: checks, sample data, a design, the Top-K"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:doctor:--json",
     "cli:doctor:--no-smoke",
     "cli:doctor:--offline",
@@ -15420,6 +15452,36 @@
    "tier": "automated",
    "timeout": 900,
    "title": "`dlnet start --sample timeseries`: checks, sample data, a design, the Top-K"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:start:--sample",
+    "plugin:grouped",
+    "plugin:volume"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: \"plugin\": \"volume\"",
+    "stdout contains: \"sample\": true",
+    "stdout contains: [4/4] results",
+    "stdout contains: rank 1:",
+    "stdout not contains: Traceback",
+    "file $SCRATCH/s/run/leaderboard.json exists"
+   ],
+   "group": "START",
+   "human_steps": "",
+   "id": "START-volume",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet start --sample volume --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
+   "support": [],
+   "tier": "automated",
+   "timeout": 900,
+   "title": "`dlnet start --sample volume`: checks, sample data, a design, the Top-K"
   },
   {
    "axes": {},
