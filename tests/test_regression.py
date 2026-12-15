@@ -744,3 +744,45 @@ def test_download_file_names_cannot_break_the_header():
     assert "filename*=UTF-8''" in v and service.attachment("").startswith("attachment;")
     v.encode("latin-1")  # http.server encodes headers as latin-1
     service.attachment("\u1ea3nh.csv").encode("latin-1")
+
+
+def test_chunked_write_obeys_the_protected_folders(tmp_path):
+    """dlnet_write_file with `offset` / `append` was a second way into runs/ (a planted train.py):
+    it must refuse the same folders as a whole-file write."""
+    from dlnet import service
+
+    ws = service.Workspace(tmp_path / "ws")
+    for target in ("runs/r/train.py", "jobs/x.json", "trials/t/a", "sweeps/s"):
+        with pytest.raises(service.ServiceError, match="written by the service"):
+            ws.write_chunk(target, b"x", 0)
+    assert ws.write_chunk("data/a.bin", b"ab", 0)["next_offset"] == 2
+
+
+def test_train_result_is_read_from_a_file_not_parsed_from_the_log(tmp_path):
+    """The train outcome was regex-parsed from stdout (a log line `val: {...}` in a user's own print could
+    change it, and a changed print format lost it): it now comes from result.json of the trial."""
+    import sys
+
+    from dlnet import mcp_tools
+
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=30)
+    try:
+        tid = "tr-260101-000000-abcd"
+        d = svc.trials.dir / tid
+        d.mkdir(parents=True)
+        (d / "trial.json").write_text(
+            json.dumps({"id": tid, "status": "succeeded", "backend": "local"})
+        )
+        (d / "result.json").write_text(
+            json.dumps({"val": {"score": 0.7}, "test": {"score": 0.6}, "params": 99})
+        )
+        job = svc.jobs.submit(
+            "train",
+            [sys.executable, "-c", "print(\"val : {'score': 0.1}\"); print('params=5')"],
+            extra={"trial": tid, "package": "p"},
+        )
+        assert job.done.wait(30)
+        out = svc._result(job)
+        assert out["val"] == {"score": 0.7} and out["params"] == 99
+    finally:
+        svc.close()

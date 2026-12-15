@@ -43,8 +43,11 @@ PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS = -32700, -32600,
 HEADER_MISMATCH, UNSUPPORTED_VERSION = -32020, -32022
 RESOURCE_NOT_FOUND = -32002
 META = "io.modelcontextprotocol/"
-CAPABILITIES = {"tools": {"listChanged": False}, "prompts": {"listChanged": False},
-                "resources": {"listChanged": False, "subscribe": False}}
+CAPABILITIES = {
+    "tools": {"listChanged": False},
+    "prompts": {"listChanged": False},
+    "resources": {"listChanged": False, "subscribe": False},
+}
 LIST_TTL_MS = 3_600_000  # the tool and prompt lists only change with the DLNet version
 
 

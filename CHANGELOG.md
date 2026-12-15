@@ -10,6 +10,13 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - **English only.** The dashboard no longer has a Vietnamese translation or a language toggle (`dlnet/ui/i18n/vi.json` removed; `en.json` is the only string table), and all documentation, skills, QA reports and release tooling are in English. `tests/test_english_only.py` keeps it that way. The context keywords of seed selection no longer include Vietnamese words.
 - Development runs in Podman: `Containerfile.dev` and `python scripts/ci_local.py --podman`.
 
+### Added
+- **MCP: an agent can go profile -> plan -> design -> compare -> explain -> train -> export without leaving MCP.** New tools `dlnet_compare` (packages side by side), `dlnet_explain` (the facts behind a rank, from `leaderboard.json`), `dlnet_export` (ONNX / TorchScript / `torch.export` of a trained package; `inference.export` also writes `.ts`) and `dlnet_delete_run`; MCP `resources` (`resources/list`, `resources/read`: `leaderboard.md`, `report.md`, `model.py`, `architecture.svg`); an `outputSchema` on every tool; `dlnet_job` `offset` follows a log; chunked `dlnet_write_file` (`offset` / `append`, up to 2 GB) so an MCP-only agent can load data over 5 MB. See [doc/mcp-server.md](doc/mcp-server.md).
+
+### Changed (MCP output bounds)
+- `dlnet_zoo` is paged (`offset`, `limit`, default 40; it returned the whole catalogue), `dlnet_check_spec` leaves out a diagram over 100 kB, `dlnet_profile` cuts very long lists and strings, and `dlnet_read_file` streams the file instead of loading it whole.
+- The result of `dlnet_train` no longer comes from regular expressions over the log: `train.py` writes `result.json` (validation, test, parameters) into the trial's folder.
+
 ### Security
 - The file API of the MCP server (`dlnet_write_file`, `PUT /files`) can no longer write into `runs/`, `trials/`, `sweeps/` or `jobs/` (a client could plant a `train.py` that `dlnet_train` then ran), and `jobs/dashboard.json`, which holds the server token, can no longer be read or listed through it.
 - `dlnet_fetch` checks the address it actually connected to (DNS rebinding) and follows redirects only to https.

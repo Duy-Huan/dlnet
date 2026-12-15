@@ -82,22 +82,28 @@ Every path is **relative to the workspace** (`data/iris.csv`, `runs/exp1/top1_cn
 | Tool | What it does |
 |---|---|
 | `dlnet_info` | version, device (GPU / CPU), workspace layout, limits, the order in which to use the tools |
-| `dlnet_files`, `dlnet_read_file`, `dlnet_write_file` | list files, read text files (report.md, model.py, logs), write small files (CSV, paper cards; ≤ 5 MB) |
+| `dlnet_files`, `dlnet_read_file`, `dlnet_write_file` | list files, read text files (report.md, model.py, logs), write files (CSV, paper cards): ≤ 5 MB per call, a bigger file in pieces with `offset` / `append` (section 5). `dlnet_read_file` streams the file, so a large log or CSV is fine |
 | `dlnet_fetch` | download a public https URL into `data/` (only when `--allow-fetch` is on; internal addresses are rejected) |
 | `dlnet_trials`, `dlnet_trial`, `dlnet_trial_curve`, `dlnet_trial_report`, `dlnet_trial_compare`, `dlnet_trial_control` | real training runs (trials): list, detail, curve, report, compare, stop / resume / clone / use weights; see [lab.md](lab.md) |
 | `dlnet_env`, `dlnet_colab_usage` | the machine's GPU and PyTorch build; Google Colab compute units, sessions and warnings |
 | `dlnet_sweep` | hyperparameter sweep of the Top-K (plan, start, show, rank, cancel, promote), running local + Colab in parallel |
 | `dlnet_profile` | load data: plugin, profile, data card |
 | `dlnet_candidates` | the seed pool DLNet will search, with the spec of each candidate |
-| `dlnet_zoo`, `dlnet_check_spec` | module catalog; static check of an architecture written by the AI (parameter count, shapes, SVG block diagram) |
+| `dlnet_zoo`, `dlnet_check_spec` | module catalog, **paged** (`offset`, `limit`; `more` / `next_offset` say whether to ask again); static check of an architecture written by the AI (parameter count, shapes, SVG block diagram, left out above 100 kB) |
 | `dlnet_design` | run `dlnet design`: search, train, evaluate the Top-K; accepts `extra_specs` (the AI's architectures) and `papers` (paper cards) to compare under the same protocol |
 | `dlnet_plan` | (v1.7) estimate a `design` run in advance with the same parameters: candidates per round, seconds per epoch, search time and paper comparison, the classical score to beat, which paper cards will be skipped; does not predict scores |
-| `dlnet_job`, `dlnet_jobs`, `dlnet_cancel` | status, log, result of a job; list; cancel |
+| `dlnet_job`, `dlnet_jobs`, `dlnet_cancel` | status, log, result of a job (`offset` returns `log_page` from that byte; pass its `next_offset` to follow a long log); list; cancel |
 | `dlnet_leaderboard`, `dlnet_package` | the result of one run; the detail of one baseline package |
-| `dlnet_train` | fully train a package (the package's `train.py`), returns the validation and test scores |
+| `dlnet_compare`, `dlnet_explain` | packages side by side (family, parameters, FLOPs, validation ± noise, test, trained, verdict) and the facts behind one package's rank (gap to its neighbours against the noise, same indistinguishable group or not, cost order, the verdict for rank 1); both read `leaderboard.json`, nothing is estimated again |
+| `dlnet_train` | fully train a package (the package's `train.py`), returns the validation and test scores and the parameter count (from the trial's `result.json`, written by `train.py`) |
 | `dlnet_predict` | predict on new data with a trained package |
+| `dlnet_export` | save the trained network of a package as `model.onnx` (needs `onnx`, `onnxscript`), `model.ts` (TorchScript) or `model.pt2` (`torch.export`), using a few rows of data as the example input; a job |
 | `dlnet_paper` | check / build a package from a paper card |
-| `dlnet_archive` | compress a run or a package into a zip for download |
+| `dlnet_archive`, `dlnet_delete_run` | compress a run or a package into a zip for download; delete a run folder (refused while one of its jobs is running) |
+
+Every tool has an `outputSchema` (the fields clients can rely on) and returns `structuredContent` next to the text.
+
+**Resources.** `resources/list` and `resources/read` serve the files an agent reads most: `dlnet://runs/<run>/leaderboard.md` and, for each package, `dlnet://runs/<run>/<package>/report.md`, `model.py` and `architecture.svg` (text, cut at 200,000 characters; only these file names under `runs/`). The server advertises the `resources` capability.
 
 There are also three sample prompts (`design_baselines`, `propose_architecture`, `compare_with_papers`) that the client shows as ready-made commands.
 
@@ -116,7 +122,7 @@ Cancelling a call (the client cancels or closes the connection) only stops the *
 
 ## 5. Large files
 
-Tools can only write files ≤ 5 MB. Upload / download large data over plain HTTP, with the same token:
+`dlnet_write_file` writes at most 5 MB per call, but a larger file can be sent in pieces over MCP alone: the first call has `offset` 0, each next call has `offset` = the `next_offset` returned (or `append: true`); a piece out of order is refused, so the file is never silently corrupted (limit 2 GB, only under `data/`). Over plain HTTP, with the same token, it is one request:
 
 ```bash
 curl -H "Authorization: Bearer $DLNET_TOKEN" -T train.npz http://host:8765/files/data/train.npz        # upload

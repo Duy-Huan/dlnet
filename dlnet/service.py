@@ -195,7 +195,9 @@ class Workspace:
                 raw = f.read(1 << 20)
                 text = dec.decode(raw, final=not raw)
                 if start is not None and total + len(text) > start and len(window) < limit:
-                    window += text[max(start - total, 0) : max(start - total, 0) + limit - len(window)]
+                    window += text[
+                        max(start - total, 0) : max(start - total, 0) + limit - len(window)
+                    ]
                 if tail:
                     window = (window + text)[-limit:]
                 total += len(text)
@@ -223,14 +225,23 @@ class Workspace:
         tmp.replace(full)
         return {"path": self.rel(full), "bytes": len(data)}
 
-    def write_chunk(self, p: str, data: bytes, offset: int | None = None, append: bool = False,
-                    overwrite: bool = False) -> dict:
+    def write_chunk(
+        self,
+        p: str,
+        data: bytes,
+        offset: int | None = None,
+        append: bool = False,
+        overwrite: bool = False,
+    ) -> dict:
         """Write one piece of a file that is uploaded in several calls: `offset` 0 starts the file (an
         existing one needs overwrite), any other `offset` (or append=true) must equal the bytes already
         there, so a lost or repeated piece is an error and never a corrupt file."""
         full = self.path(p)
-        if self.sandbox and self.root / "jobs" in [full, *full.parents]:
-            raise ServiceError("jobs/ is written by the service only")
+        if self.write_protected(full):
+            raise ServiceError(
+                f"{self.rel(full)}: jobs/, runs/, trials/ and sweeps/ are written by the service "
+                "only; put your data in data/"
+            )
         if full.is_dir():
             raise ServiceError(f"{self.rel(full)} is a folder")
         have = full.stat().st_size if full.exists() else 0
@@ -457,7 +468,11 @@ class Jobs:
 
     def log_from(self, j: Job, offset: int = 0, limit: int = 20_000) -> dict:
         """The log from byte `offset` (at most `limit` bytes); follow a job by calling again with `next_offset`."""
-        p, offset, limit = self.log_path(j), max(int(offset), 0), max(1, min(int(limit), TEXT_LIMIT))
+        p, offset, limit = (
+            self.log_path(j),
+            max(int(offset), 0),
+            max(1, min(int(limit), TEXT_LIMIT)),
+        )
         size = p.stat().st_size if p.exists() else 0
         data = b""
         if size > offset:
