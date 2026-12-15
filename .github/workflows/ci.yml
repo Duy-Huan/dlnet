@@ -38,8 +38,23 @@ jobs:
       - run: pip install "ruff>=0.5"
       - run: ruff check .
       - run: ruff format --check .
+      - name: shellcheck (installers, hooks, setup script)
+        run: shellcheck packaging/linux/postinst packaging/linux/prerm packaging/macos/postinstall scripts/hooks/pre-push scripts/setup_env.sh
       - name: README.md and doc/ updated with the code (agent.md sec. 17; strict on release commits)
         run: python scripts/release.py docs
+
+  typecheck:
+    name: typecheck (mypy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python, CPU torch and DLNet
+        uses: ./.github/actions/setup-dlnet-dev
+        with:
+          python-version: "3.12"
+      - name: mypy (modules still exempt are listed in pyproject.toml and qa/reports/2.5.0/mypy-baseline.md)
+        run: mypy
 
   test:
     name: test (py${{ matrix.python }})
