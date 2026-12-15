@@ -29,6 +29,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - `promote.yml` is manual (`workflow_dispatch`): a push to `dev` only runs CI, and the agent that owns `main` starts the `dev -> main` merge and the release by hand.
 
 ### Fixed
+- `dlnet mcp list/register` on Python 3.10 (no `tomllib`) now reads a stdio entry of the Codex config with its `command` and `args` (the line-based fallback returned only `url` and `auth`).
 - Dashboard, New design: the "Other budget" field keeps keyboard focus while typing (the preset redraw no longer re-attaches it), so `40s` can be typed; Run now opens the job page (`#/lab/jobs?id=...`) instead of a run page that shows "no run" until the folder exists (BUG-013, BUG-014).
 - `dlnet mcp register` leaves a client config alone when it already holds the same entry (no rewrite, no `.dlnet-backup`), and a rewrite keeps the file owner as well as its mode; `unregister` of an entry that was never added touches nothing (BUG-012).
 - `dlnet serve` and `dlnet ui` treat SIGTERM like Ctrl-C (`cli_util.sigterm_as_interrupt`): the server stops its jobs and exits instead of leaving a running `dlnet design` child behind (BUG-011 part B).
