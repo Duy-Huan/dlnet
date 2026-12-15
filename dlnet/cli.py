@@ -153,9 +153,8 @@ def _paper(args) -> int:
     return 1 if bad else 0
 
 
-def _design_args(d, plugins) -> None:
-    """Options of `design`, shared with `plan` (which estimates the same run without training)."""
-    from .cli_util import add_device_options, budget_arg, env_default, positive_int
+def _data_options(d) -> None:
+    from .cli_util import env_default
 
     g = d.add_argument_group("Data")
     g.add_argument(
@@ -180,6 +179,10 @@ def _design_args(d, plugins) -> None:
     g.add_argument("--json", action="store_true",
                    help="print the result as JSON on stdout (progress goes to stderr)")  # fmt: skip
 
+
+def _budget_options(d) -> None:
+    from .cli_util import add_device_options, budget_arg, env_default, positive_int
+
     g = d.add_argument_group("Budget and hardware")
     g.add_argument("-b", "--budget", type=budget_arg, default=env_default("DLNET_BUDGET", "5m"),
                    help="budget of the whole run: " + BUDGET_HELP + " (env DLNET_BUDGET)")  # fmt: skip
@@ -199,6 +202,8 @@ def _design_args(d, plugins) -> None:
     )
     g.add_argument("--max-params", help="drop candidates with more parameters, e.g. 500k")
 
+
+def _search_options(d) -> None:
     g = d.add_argument_group("Search")
     g.add_argument(
         "--per-family", type=int, default=8, help="random configurations per model family"
@@ -257,6 +262,8 @@ def _design_args(d, plugins) -> None:
         help="lr/batch/wd estimation: auto = only for finalists run >= 2 times (noise measurable)",
     )  # fmt: skip
 
+
+def _objective_options(d) -> None:
     g = d.add_argument_group("Objective")
     g.add_argument(
         "--objective", default="accuracy", choices=["accuracy", "params", "flops", "balanced", "pareto"],
@@ -276,6 +283,8 @@ def _design_args(d, plugins) -> None:
     g.add_argument("--target-cost", help="balanced: target cost T, e.g. 200k params (default: pool median)")  # fmt: skip
     g.add_argument("--cost-weight", type=float, default=-0.07, help="balanced: exponent w (MnasNet: -0.07)")  # fmt: skip
 
+
+def _advisor_options(d) -> None:
     g = d.add_argument_group("Advisor and papers")
     g.add_argument(
         "--context",
@@ -304,9 +313,21 @@ def _design_args(d, plugins) -> None:
                    help="also train every paper card once with its authors' recipe (card `training`)")  # fmt: skip
     g.add_argument("--paper-epochs", type=int, default=100, help="epoch cap of --paper-recipe")
 
+
+def _plugin_options(d, plugins) -> None:
     g = d.add_argument_group("Plugin options (each applies to its own data type)")
     for p in plugins._registry().values():
         p.add_arguments(g)
+
+
+def _design_args(d, plugins) -> None:
+    """Options of `design`, shared with `plan` (which estimates the same run without training)."""
+    _data_options(d)
+    _budget_options(d)
+    _search_options(d)
+    _objective_options(d)
+    _advisor_options(d)
+    _plugin_options(d, plugins)
 
 
 def build_parser() -> argparse.ArgumentParser:
