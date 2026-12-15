@@ -261,7 +261,7 @@ class ArrayPlugin(DomainPlugin):
     test_template = TEST_PY
     metric_keys: tuple[str, ...] = ("accuracy", "balanced_accuracy", "rmse", "r2")
     formats = (".npz",)
-    tasks: tuple[str, ...] = ("classification", "regression")
+    tasks: tuple[str, ...] = ("classification", "regression", "multilabel")
     split_unit = "sample"
 
     def add_arguments(self, parser):

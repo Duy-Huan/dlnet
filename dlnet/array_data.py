@@ -41,7 +41,9 @@ def load(path: str, x_key: str | None = None, y_key: str | None = None):
         X = np.concatenate(
             [X, np.asarray(z["A"])], -1
         )  # graphs: features then adjacency, (G, N, F + N)
-    if len(X) != len(y) or y.ndim not in (1, 3):
+    if y.ndim == 2 and y.shape[1] == 1:
+        y = y[:, 0]  # a one-column target matrix is a vector
+    if len(X) != len(y) or y.ndim not in (1, 2, 3):
         raise SystemExit(f"{path}: X {X.shape} and y {y.shape} must have one row per sample")
     return X, y
 
@@ -138,14 +140,22 @@ def build(X: np.ndarray, y: np.ndarray, kind: str, task: str, seed: int = 0, gro
             k: np.asarray(groups)[i] for k, i in zip(("tr", "va", "te"), (tr, va, te), strict=True)
         }
     if task == "regression":
-        d["y_mean"], d["y_std"] = float(y[tr].mean()), float(y[tr].std() + 1e-6)
-        yt = ((y - d["y_mean"]) / d["y_std"]).astype(np.float32)
-        d["out_dim"], d["primary"] = 1, "neg_rmse"
+        if y.ndim == 2:  # multi-output: each target standardised on its own
+            d["y_mean"], d["y_std"] = y[tr].mean(0).tolist(), (y[tr].std(0) + 1e-6).tolist()
+            d["out_dim"] = y.shape[1]
+        else:
+            d["y_mean"], d["y_std"] = float(y[tr].mean()), float(y[tr].std() + 1e-6)
+            d["out_dim"] = 1
+        yt = ((y - np.asarray(d["y_mean"])) / np.asarray(d["y_std"])).astype(np.float32)
+        d["primary"] = "neg_rmse"
     else:
         yt = y
         d["out_dim"] = len(classes)
-        counts = np.bincount(y[tr])
-        d["primary"] = "accuracy" if counts.min() / counts.max() > 0.3 else "balanced_accuracy"
+        if task == "multilabel":
+            d["out_dim"], d["primary"] = int(y.shape[1]), "f1_macro"
+        else:
+            counts = np.bincount(y[tr])
+            d["primary"] = "accuracy" if counts.min() / counts.max() > 0.3 else "balanced_accuracy"
     for k, i in zip(("tr", "va", "te"), (tr, va, te), strict=True):
         d["X" + k] = torch.from_numpy(Xs[i])
         d["y" + k] = torch.from_numpy(yt[i])

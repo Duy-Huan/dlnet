@@ -44,6 +44,64 @@ def _tabular(tmp, leak):
     return tmp / "t.csv", ["--target", "y"]
 
 
+def _tabular_multioutput(tmp, leak):
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(120, 5))
+    Y = np.stack([X[:, 0] + X[:, 1], 2 * X[:, 2] - X[:, 3]], 1) + 0.05 * rng.normal(size=(120, 2))
+    if leak:
+        X, Y = _duplicate(X), _duplicate(Y)
+    with open(tmp / "t.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow([*(f"f{i}" for i in range(5)), "y1", "y2"])
+        w.writerows(
+            [[*(float(v) for v in r), *(float(v) for v in t)] for r, t in zip(X, Y, strict=True)]
+        )
+    return tmp / "t.csv", ["--target", "y1,y2"]
+
+
+def _images_multioutput(tmp, leak):
+    X, y = _images()
+    Y = np.stack([y.astype(np.float32) * 2.0 + X.mean((1, 2)), X.std((1, 2))], 1).astype(np.float32)
+    if leak:
+        X, Y = _duplicate(X), _duplicate(Y)
+    np.savez(tmp / "i.npz", X=X, y=Y)
+    return tmp / "i.npz", []
+
+
+def _timeseries_multioutput(tmp, leak):
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(90, 24, 2)).astype(np.float32)
+    Y = np.stack([X[:, :, 0].mean(1), X[:, :, 1].std(1)], 1).astype(np.float32)
+    if leak:
+        X, Y = _duplicate(X), _duplicate(Y)
+    np.savez(tmp / "ts.npz", X=X, y=Y)
+    return tmp / "ts.npz", []
+
+
+def _tabular_multilabel(tmp, leak):
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(120, 5))
+    Y = np.stack([X[:, 0] > 0, X[:, 1] + X[:, 2] > 0, X[:, 3] < 0.2], 1).astype(int)
+    if leak:
+        X, Y = _duplicate(X), _duplicate(Y)
+    with open(tmp / "t.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow([*(f"f{i}" for i in range(5)), "l1", "l2", "l3"])
+        w.writerows(
+            [[*(float(v) for v in r), *(int(v) for v in t)] for r, t in zip(X, Y, strict=True)]
+        )
+    return tmp / "t.csv", ["--target", "l1,l2,l3"]
+
+
+def _images_multilabel(tmp, leak):
+    X, y = _images()
+    Y = np.stack([y % 2, X.mean((1, 2)) > 0, X[:, 0, 0] > 0], 1).astype(np.int64)
+    if leak:
+        X, Y = _duplicate(X), _duplicate(Y)
+    np.savez(tmp / "i.npz", X=X, y=Y)
+    return tmp / "i.npz", []
+
+
 def _images(n=90, s=8):
     rng = np.random.default_rng(0)
     X = rng.normal(scale=0.5, size=(n, s, s)).astype(np.float32)
@@ -206,13 +264,29 @@ DATASETS = {
     "audio": _audio,
     "volume": _volume,
     "forecasting": _forecasting,
+    "tabular:multioutput": _tabular_multioutput,
+    "tabular:multilabel": _tabular_multilabel,
+    "image_classification:multilabel": _images_multilabel,
+    "image_classification:multioutput": _images_multioutput,
+    "timeseries:multioutput": _timeseries_multioutput,
     "graph": _graph,
     "recsys": _recsys,
     "hsi": _hsi,
     "hsi_sr": _hsi_sr,
 }
 NAMES = sorted(plugins._registry())
-TRAIN_EXTRA = {"tabular": ["--target", "y"]}  # train.py options the data file cannot carry
+CASES = sorted(DATASETS)  # "plugin" or "plugin:variant" (a task of an existing plugin)
+
+
+def _base(case: str) -> str:
+    return case.split(":")[0]
+
+
+TRAIN_EXTRA = {
+    "tabular": ["--target", "y"],
+    "tabular:multioutput": ["--target", "y1,y2"],
+    "tabular:multilabel": ["--target", "l1,l2,l3"],
+}  # train.py options the data file cannot carry
 NEW_INPUT = {
     "hsi_sr": np.random.default_rng(1).random((16, 16, 6)).astype(np.float32)
 }  # one LR cube
@@ -220,7 +294,7 @@ NEW_INPUT = {
 
 def _args(plugin, path, extra, seed=0):
     ns = cli.build_parser().parse_args(
-        ["design", "--data", str(path), "--plugin", plugin, "--seed", str(seed), *extra]
+        ["design", "--data", str(path), "--plugin", _base(plugin), "--seed", str(seed), *extra]
     )
     return ns
 
@@ -237,11 +311,11 @@ def dataset(request, tmp_path):
 
 def _prepare(name, dataset, seed=0, leak=False):
     path, extra = dataset(name, leak)
-    return plugins.get_plugin(name), path, extra, _prepare_with(name, path, extra, seed)
+    return plugins.get_plugin(_base(name)), path, extra, _prepare_with(name, path, extra, seed)
 
 
 def _prepare_with(name, path, extra, seed):
-    return plugins.get_plugin(name).prepare(_args(name, path, extra, seed))
+    return plugins.get_plugin(_base(name)).prepare(_args(name, path, extra, seed))
 
 
 def _arrays(d, prefix=""):
@@ -262,30 +336,34 @@ def _arrays(d, prefix=""):
 
 
 def test_every_registered_plugin_has_a_conformance_dataset():
-    assert set(NAMES) == set(DATASETS), "add the new plugin's tiny dataset to DATASETS"
+    assert set(NAMES) == {_base(c) for c in DATASETS}, (
+        "add the new plugin's tiny dataset to DATASETS"
+    )
 
 
-@pytest.mark.parametrize("name", NAMES)
+@pytest.mark.parametrize("name", CASES)
 def test_router_routes_the_plugins_own_file_to_it(name, dataset):
     path, _ = dataset(name)
     scores = {p: plugins.get_plugin(p).detect(str(path)) for p in NAMES}
-    others = {p: s for p, s in scores.items() if p != name}
-    assert scores[name] >= 0.1, scores
-    assert scores[name] > max(others.values()), f"another plugin claims {name}'s file: {scores}"
+    others = {p: s for p, s in scores.items() if p != _base(name)}
+    assert scores[_base(name)] >= 0.1, scores
+    assert scores[_base(name)] > max(others.values()), (
+        f"another plugin claims {name}'s file: {scores}"
+    )
 
 
-@pytest.mark.parametrize("name", NAMES)
+@pytest.mark.parametrize("name", CASES)
 def test_router_ignores_the_files_of_other_plugins(name, dataset):
-    plugin = plugins.get_plugin(name)
-    for other in NAMES:
-        if other == name:
+    plugin = plugins.get_plugin(_base(name))
+    for other in CASES:
+        if _base(other) == _base(name):
             continue
         path, _ = dataset(other)
-        own = plugins.get_plugin(other).detect(str(path))
+        own = plugins.get_plugin(_base(other)).detect(str(path))
         assert plugin.detect(str(path)) < own, f"{name} claims the file of {other}"
 
 
-@pytest.mark.parametrize("name", NAMES)
+@pytest.mark.parametrize("name", CASES)
 def test_prepare_is_deterministic_per_seed(name, dataset):
     path, extra = dataset(name)
     a, b = _prepare_with(name, path, extra, 0), _prepare_with(name, path, extra, 0)
@@ -302,7 +380,7 @@ def _rows(a: np.ndarray) -> set:
     return {r.tobytes() for r in np.ascontiguousarray(a).reshape(len(a), -1)}
 
 
-@pytest.mark.parametrize("name", NAMES)
+@pytest.mark.parametrize("name", CASES)
 def test_a_planted_leak_is_not_passed_by_the_split(name, dataset):
     """Every sample exists twice. Either no copy of a training sample reaches validation or test,
     or the data dict says so in `warnings`."""
@@ -326,7 +404,7 @@ def test_a_planted_leak_is_not_passed_by_the_split(name, dataset):
     )
 
 
-@pytest.mark.parametrize("name", NAMES)
+@pytest.mark.parametrize("name", CASES)
 def test_generate_returns_buildable_candidates_within_the_budget(name, dataset):
     plugin, _, _, d = _prepare(name, dataset)
     prof = plugin.profile(d)
@@ -338,7 +416,7 @@ def test_generate_returns_buildable_candidates_within_the_budget(name, dataset):
         assert sum(p.numel() for p in model.parameters()) > 0
 
 
-@pytest.mark.parametrize("name", NAMES)
+@pytest.mark.parametrize("name", CASES)
 def test_reference_exists_and_sees_the_same_rows(name, dataset):
     plugin, _, _, d = _prepare(name, dataset)
     ref = plugin.reference(d)
@@ -350,7 +428,7 @@ def test_reference_exists_and_sees_the_same_rows(name, dataset):
             assert len(d["Xnp"][part]) == len(d["y" + part]), part
 
 
-@pytest.mark.parametrize("name", NAMES)
+@pytest.mark.parametrize("name", CASES)
 def test_profile_is_deterministic_and_holds_no_raw_data(name, dataset):
     plugin, _, _, d = _prepare(name, dataset)
     a, b = plugin.profile(d), plugin.profile(d)
@@ -370,7 +448,7 @@ def test_profile_is_deterministic_and_holds_no_raw_data(name, dataset):
     assert len(text) < 50_000
 
 
-@pytest.mark.parametrize("name", NAMES)
+@pytest.mark.parametrize("name", CASES)
 def test_profile_carries_the_problem_spec_fields(name, dataset):
     """What the ProblemSpec, the recommender and the explorer read: the independent unit of the
     split, the size of each split, the structure of one sample and the noise of a validation score."""
@@ -379,7 +457,9 @@ def test_profile_carries_the_problem_spec_fields(name, dataset):
     assert spec["independent_unit"] == plugin.split_unit and spec["independent_unit"]
     size = spec["size"]
     assert size["n_train"] > 0 and size["n_val"] > 0 and size["n_test"] > 0, size
-    assert spec["structure"]["modality"] == name and spec["structure"]["shape"], spec["structure"]
+    assert spec["structure"]["modality"] == _base(name) and spec["structure"]["shape"], spec[
+        "structure"
+    ]
     noise = spec["noise_estimate"]
     assert noise["basis"] and (
         noise["val_sampling_noise"] is None or noise["val_sampling_noise"] >= 0
@@ -390,16 +470,16 @@ def test_profile_carries_the_problem_spec_fields(name, dataset):
 
 
 @pytest.mark.e2e
-@pytest.mark.parametrize("name", NAMES)
+@pytest.mark.parametrize("name", CASES)
 def test_exported_package_trains_and_predicts_standalone(name, dataset, tmp_path):
     path, extra = dataset(name)
     out = tmp_path / "out"
-    argv = ["design", "--data", str(path), "--plugin", name, *extra, "--budget", "40", "--topk", "1",
+    argv = ["design", "--data", str(path), "--plugin", _base(name), *extra, "--budget", "40", "--topk", "1",
             "--per-family", "1", "--zoo", "1", "--evolve", "0", "--no-proxies", "--out", str(out)]  # fmt: skip
     assert cli.main(argv) == 0
     pkg = next(out.glob("top1_*"))
     cfg = json.loads((pkg / "config.yaml").read_text())
-    assert cfg["plugin"] == name
+    assert cfg["plugin"] == _base(name)
 
     def run(*a):
         return subprocess.run(

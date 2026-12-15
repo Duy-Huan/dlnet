@@ -88,3 +88,39 @@ def test_a_one_dimensional_series_is_one_channel(tmp_path):
     np.savez(tmp_path / "one.npz", series=_series()[:, 0])
     d = plugins.get_plugin("forecasting").prepare(_args(tmp_path / "one.npz"))
     assert d["shape"] == [1, 16] and d["out_dim"] == 4
+
+
+def test_a_non_finite_series_is_refused():
+    s = _series().copy()
+    s[3, 0] = np.nan
+    with pytest.raises(SystemExit, match="finite"):
+        array_data.build_forecast(s, 16, 4, 0)
+
+
+def test_predict_input_shorter_than_the_lookback_is_refused(tmp_path):
+    d = plugins.get_plugin("forecasting").prepare(_args(_write(tmp_path)))
+    np.savez(tmp_path / "short.npz", series=_series()[:5])
+    with pytest.raises(SystemExit, match="looks back"):
+        inference.prepare_input(
+            {"preprocess": d["preprocess"]},
+            {"data": {"x_key": "series"}},
+            str(tmp_path / "short.npz"),
+        )
+
+
+def test_a_broken_npz_is_not_claimed_and_repeated_options_are_tolerated(tmp_path):
+    import argparse
+
+    bad = tmp_path / "bad.npz"
+    bad.write_bytes(b"not a zip")
+    plugin = plugins.get_plugin("forecasting")
+    assert plugin.detect(str(bad)) == 0.0
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--lookback", type=int)
+    plugin.add_arguments(parser)  # --lookback already exists: skipped, not an error
+    assert parser.parse_args(["--horizon", "3"]).horizon == 3
+
+
+def _write(tmp_path):
+    np.savez(tmp_path / "f.npz", series=_series())
+    return tmp_path / "f.npz"

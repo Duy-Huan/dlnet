@@ -388,6 +388,15 @@
   "positional": false,
   "what": "option --goal of `dlnet design`"
  },
+ "cli:design:--group-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --group-key of `dlnet design`"
+ },
  "cli:design:--gt": {
   "choices": null,
   "flag": false,
@@ -405,6 +414,15 @@
   "pos": null,
   "positional": false,
   "what": "option --gt-key of `dlnet design`"
+ },
+ "cli:design:--horizon": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --horizon of `dlnet design`"
  },
  "cli:design:--hparams": {
   "choices": [
@@ -427,6 +445,15 @@
   "pos": null,
   "positional": false,
   "what": "option --json of `dlnet design`"
+ },
+ "cli:design:--lookback": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --lookback of `dlnet design`"
  },
  "cli:design:--max-flops": {
   "choices": null,
@@ -733,7 +760,8 @@
   "choices": [
    "auto",
    "classification",
-   "regression"
+   "regression",
+   "multilabel"
   ],
   "flag": false,
   "group": "cli",
@@ -1751,6 +1779,15 @@
   "positional": false,
   "what": "option --goal of `dlnet plan`"
  },
+ "cli:plan:--group-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --group-key of `dlnet plan`"
+ },
  "cli:plan:--gt": {
   "choices": null,
   "flag": false,
@@ -1768,6 +1805,15 @@
   "pos": null,
   "positional": false,
   "what": "option --gt-key of `dlnet plan`"
+ },
+ "cli:plan:--horizon": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --horizon of `dlnet plan`"
  },
  "cli:plan:--hparams": {
   "choices": [
@@ -1790,6 +1836,15 @@
   "pos": null,
   "positional": false,
   "what": "option --json of `dlnet plan`"
+ },
+ "cli:plan:--lookback": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --lookback of `dlnet plan`"
  },
  "cli:plan:--max-flops": {
   "choices": null,
@@ -2105,7 +2160,8 @@
   "choices": [
    "auto",
    "classification",
-   "regression"
+   "regression",
+   "multilabel"
   ],
   "flag": false,
   "group": "cli",
@@ -2468,6 +2524,8 @@
  },
  "cli:start:--sample": {
   "choices": [
+   "audio",
+   "forecasting",
    "graph",
    "hsi",
    "hsi_sr",
@@ -2476,7 +2534,8 @@
    "image_segmentation",
    "recsys",
    "tabular",
-   "timeseries"
+   "timeseries",
+   "volume"
   ],
   "flag": false,
   "group": "cli",
@@ -3871,6 +3930,14 @@
   "group": "data",
   "what": "domain plugin arrays"
  },
+ "plugin:audio": {
+  "group": "data",
+  "what": "domain plugin audio"
+ },
+ "plugin:forecasting": {
+  "group": "data",
+  "what": "domain plugin forecasting"
+ },
  "plugin:gan": {
   "group": "data",
   "what": "data of `dlnet gan`"
@@ -3878,6 +3945,10 @@
  "plugin:graph": {
   "group": "data",
   "what": "domain plugin graph"
+ },
+ "plugin:grouped": {
+  "group": "data",
+  "what": "domain plugin grouped"
  },
  "plugin:hsi": {
   "group": "data",
@@ -3914,6 +3985,10 @@
  "plugin:unfold": {
   "group": "data",
   "what": "data of `dlnet unfold`"
+ },
+ "plugin:volume": {
+  "group": "data",
+  "what": "domain plugin volume"
  },
  "ui:api:/api/browse": {
   "group": "ui",

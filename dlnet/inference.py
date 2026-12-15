@@ -164,6 +164,8 @@ def predict(model, meta, X, batch=1024, device="cpu"):
         shape = [1, -1] + [1] * (out.dim() - 2)
         mu, sd = (torch.tensor(pre[k]).reshape(shape) for k in ("mean", "std"))
         return (out * sd + mu).numpy()
+    if task == "multilabel":  # one 0/1 column per label
+        return (out > 0).numpy().astype(np.int64)
     classes = np.asarray(meta["classes"])
     pred = classes[out.argmax(1).numpy()]
     return pred.reshape(X.map_shape) if hasattr(X, "map_shape") else pred

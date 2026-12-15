@@ -28,6 +28,11 @@ except ImportError:  # inside an exported package there is no budget
 # --------------------------------------------------------------------------- data
 
 
+def target_names(target: str) -> list[str]:
+    """`--target a,b` names several target columns; a single name stays a single target."""
+    return [t.strip() for t in str(target).split(",") if t.strip()] or [str(target)]
+
+
 def load_csv(path: str, target: str, warnings: list | None = None):
     """Features (float32, NaN kept for TRAIN-median imputation), labels, column names.
 
@@ -43,20 +48,22 @@ def load_csv(path: str, target: str, warnings: list | None = None):
             warnings.append(msg)
 
     df = pd.read_csv(path)
-    if target not in df.columns:
-        import difflib
+    targets = target_names(target)  # "a,b" = several targets (multi-output regression)
+    for t in targets:
+        if t not in df.columns:
+            import difflib
 
-        cols = [str(c) for c in df.columns]
-        close = [c for c in cols if c.lower() == str(target).lower()] or difflib.get_close_matches(
-            str(target), cols, n=3
-        )
-        hint = f"; did you mean {close}?" if close else ""
-        raise SystemExit(
-            f"--target {target!r} is not a column of {path}{hint} Columns: {list(df.columns)}"
-        )
-    df = df.dropna(subset=[target])  # a row without a label cannot be used
-    y = df[target].to_numpy()
-    feats = df.drop(columns=[target])
+            cols = [str(c) for c in df.columns]
+            close = [c for c in cols if c.lower() == t.lower()] or difflib.get_close_matches(
+                t, cols, n=3
+            )
+            hint = f"; did you mean {close}?" if close else ""
+            raise SystemExit(
+                f"--target {t!r} is not a column of {path}{hint} Columns: {list(df.columns)}"
+            )
+    df = df.dropna(subset=targets)  # a row without a label cannot be used
+    y = df[targets[0]].to_numpy() if len(targets) == 1 else df[targets].to_numpy(np.float32)
+    feats = df.drop(columns=targets)
     text_cols = [c for c in feats.columns if not pd.api.types.is_numeric_dtype(feats[c])
                  and not pd.api.types.is_bool_dtype(feats[c])]  # fmt: skip
     for c in text_cols:
@@ -83,7 +90,7 @@ def load_features(path: str, columns: list, target: str | None = None) -> np.nda
     import pandas as pd
 
     df = pd.read_csv(path)
-    feats = df.drop(columns=[target]) if target and target in df.columns else df
+    feats = df.drop(columns=[t for t in target_names(target) if t in df.columns]) if target else df
     for c in feats.columns:
         if not pd.api.types.is_numeric_dtype(feats[c]) and not pd.api.types.is_bool_dtype(feats[c]):
             num = pd.to_numeric(feats[c], errors="coerce")
@@ -106,7 +113,11 @@ def detect_task(y: np.ndarray, labels: bool = False) -> str:
     `labels=True` (image, series, graph, ids files, whose `y` is normally a label array): an
     INTEGER-typed y holding the consecutive codes 0..K-1 or 1..K, every one at least twice, is a
     label set of any size. Without it the 37 breeds of Oxford-IIIT Pet were silently fitted as a
-    regression (agent.md 9.10). Still ambiguous cases get a warning from `task_note`."""
+    regression (agent.md 9.10). Still ambiguous cases get a warning from `task_note`.
+    Several columns (K > 1): all 0/1 = `multilabel`, anything else a multi-output `regression`."""
+    if y.ndim == 2:
+        binary = y.dtype.kind in "biu" or np.isin(y, (0, 1)).all()
+        return "multilabel" if binary and np.isin(y, (0, 1)).all() else "regression"
     if y.dtype.kind in "OSUb":
         return "classification"
     integer_like = y.dtype.kind in "iu" or np.allclose(y, np.round(y))
@@ -121,7 +132,12 @@ def detect_task(y: np.ndarray, labels: bool = False) -> str:
 
 def task_note(y: np.ndarray, task: str) -> str | None:
     """Warning for a guessed task that could as well be the other one (whole numbers, many values)."""
-    if y.dtype.kind in "OSUb" or not (y.dtype.kind in "iu" or np.allclose(y, np.round(y))):
+    if (
+        task == "multilabel"
+        or y.ndim == 2
+        or y.dtype.kind in "OSUb"
+        or not (y.dtype.kind in "iu" or np.allclose(y, np.round(y)))
+    ):
         return None
     k = len(np.unique(y))
     if k <= 20 or k > len(y) // 2:
@@ -135,6 +151,8 @@ def encode_target(y: np.ndarray, task: str):
     if task == "classification":
         classes, yi = np.unique(y, return_inverse=True)
         return yi.astype(np.int64), classes.tolist()
+    if task == "multilabel":
+        return y.astype(np.float32), list(range(y.shape[1]))
     return y.astype(np.float32), None
 
 
@@ -215,11 +233,21 @@ def prepare(X, y, task: str, seed: int = 0) -> dict:
     Xs = ((X - mu) / sd).astype(np.float32)
     d = {"task": task, "classes": classes, "in_dim": X.shape[1], "seed": seed,
          "preprocess": {"type": "table", "median": med, "mean": mu, "std": sd}}  # fmt: skip
-    if task == "regression":
-        d["y_mean"], d["y_std"] = float(y[tr].mean()), float(y[tr].std() + 1e-6)
+    if task == "multilabel":
+        d["y_raw"] = {k: y[i].astype(np.int64) for k, i in zip(("tr", "va", "te"), (tr, va, te))}
+        d["out_dim"] = y.shape[1]
+        yt = y
+    elif task == "regression":
         d["y_raw"] = {k: y[i] for k, i in zip(("tr", "va", "te"), (tr, va, te))}
-        yt = ((y - d["y_mean"]) / d["y_std"]).astype(np.float32)
-        d["out_dim"] = 1
+        if y.ndim == 2 and y.shape[1] > 1:  # multi-output: each target standardised on its own
+            d["y_mean"], d["y_std"] = y[tr].mean(0).tolist(), (y[tr].std(0) + 1e-6).tolist()
+            d["out_dim"] = y.shape[1]
+        else:
+            y = y.reshape(len(y))
+            d["y_raw"] = {k: y[i] for k, i in zip(("tr", "va", "te"), (tr, va, te))}
+            d["y_mean"], d["y_std"] = float(y[tr].mean()), float(y[tr].std() + 1e-6)
+            d["out_dim"] = 1
+        yt = ((y - np.asarray(d["y_mean"])) / np.asarray(d["y_std"])).astype(np.float32)
     else:
         yt = y
         d["out_dim"] = len(classes)
@@ -234,6 +262,8 @@ def prepare(X, y, task: str, seed: int = 0) -> dict:
     d["primary"] = (
         "neg_rmse"
         if task == "regression"
+        else "f1_macro"
+        if task == "multilabel"
         else ("accuracy" if balance > 0.3 else "balanced_accuracy")
     )
     return d
@@ -273,9 +303,26 @@ def compute_metrics(y_true, y_pred, task: str, primary: str, scale: int = 1) -> 
         return sr_metrics(y_true, y_pred, scale)
     if task == "regression":
         rmse = float(np.sqrt(np.mean((y_true - y_pred) ** 2)))
-        r2 = float(1 - np.sum((y_true - y_pred) ** 2) / np.sum((y_true - y_true.mean()) ** 2))
+        t2 = y_true.reshape(len(y_true), -1)  # several outputs: the mean of each output's R2
+        r2 = float(
+            np.mean(
+                1
+                - np.sum((t2 - y_pred.reshape(t2.shape)) ** 2, 0)
+                / np.maximum(np.sum((t2 - t2.mean(0)) ** 2, 0), 1e-12)
+            )
+        )
         m = {"rmse": rmse, "r2": r2}
         m["score"] = -rmse
+        return m
+    if task == "multilabel":  # y_true, y_pred: (N, K) indicator matrices
+        t, p = np.asarray(y_true, dtype=bool), np.asarray(y_pred, dtype=bool)
+        tp, fp, fn = ((t & p).sum(0), (~t & p).sum(0), (t & ~p).sum(0))
+        f1 = 2 * tp / np.maximum(2 * tp + fp + fn, 1)  # a label absent everywhere scores 1
+        micro = 2 * tp.sum() / max(2 * tp.sum() + fp.sum() + fn.sum(), 1)
+        m = {"f1_macro": float(f1.mean()), "f1_micro": float(micro),
+             "hamming_accuracy": float((t == p).mean()),
+             "subset_accuracy": float((t == p).all(1).mean())}  # fmt: skip
+        m["score"] = m[primary]
         return m
     if task == "reconstruction":  # y_true is the input itself; lower MSE is better
         mse = float(np.mean((y_true - y_pred) ** 2))
@@ -364,6 +411,8 @@ def loss_for(task: str, label_smoothing: float = 0.0) -> nn.Module:
         return nn.L1Loss()
     if task in ("regression", "reconstruction"):
         return nn.MSELoss()
+    if task == "multilabel":
+        return nn.BCEWithLogitsLoss()
     return nn.CrossEntropyLoss(label_smoothing=label_smoothing)
 
 
@@ -580,6 +629,8 @@ class Trainer:
             pred = out.numpy()
         elif d["task"] == "regression":
             pred = out.squeeze(-1).numpy() * d["y_std"] + d["y_mean"]
+        elif d["task"] == "multilabel":
+            pred = (out > 0).numpy().astype(np.int64)
         else:
             pred = out.argmax(1).numpy()
         return compute_metrics(d["y_raw"][split], pred, d["task"], d["primary"], d.get("scale", 1))

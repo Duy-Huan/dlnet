@@ -53,11 +53,15 @@ def run_reference(data: dict) -> list[dict]:
         RandomForestRegressor,
     )
     from sklearn.linear_model import LogisticRegression, Ridge
+    from sklearn.multiclass import OneVsRestClassifier
 
-    clf = data["task"] == "classification"
+    multilabel = data["task"] == "multilabel"
+    clf = data["task"] == "classification" or multilabel
     models = (
         {
-            "logistic_regression": LogisticRegression(max_iter=3000),
+            "logistic_regression": OneVsRestClassifier(LogisticRegression(max_iter=3000))
+            if multilabel
+            else LogisticRegression(max_iter=3000),
             "random_forest": RandomForestClassifier(300, n_jobs=threads.current(), random_state=0),
             "hist_gradient_boosting": HistGradientBoostingClassifier(random_state=0),
         }
@@ -68,4 +72,6 @@ def run_reference(data: dict) -> list[dict]:
             "hist_gradient_boosting": HistGradientBoostingRegressor(random_state=0),
         }
     )
+    if multilabel or (not clf and np.ndim(data["y_raw"]["tr"]) == 2):
+        models.pop("hist_gradient_boosting")  # fits one output only
     return run_models(data, models)

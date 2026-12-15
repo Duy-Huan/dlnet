@@ -7,7 +7,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__
+from . import __version__, core
 from .cli_util import (
     EXIT_DATA,
     EXIT_FAIL,
@@ -67,8 +67,9 @@ def check_design_inputs(args) -> None:
     if not target:
         raise CliError(f"tabular data (CSV) needs --target <column>; columns: {', '.join(cols)}; "
                        "the last is usually the label", error_id="E-TARGET-MISSING")  # fmt: skip
-    if target not in cols:
-        raise CliError(f"--target {target!r} is not a column of {args.data}; columns: "
+    bad = [t for t in core.target_names(target) if t not in cols]
+    if bad:
+        raise CliError(f"--target {bad[0]!r} is not a column of {args.data}; columns: "
                        f"{', '.join(cols)}; the last is usually the label",
                        error_id="E-TARGET-UNKNOWN")  # fmt: skip
 

@@ -124,6 +124,39 @@ def _hsi_sr(folder: Path) -> tuple[Path, str]:
     return p, "ten 32x32 hyperspectral cubes with 8 bands to super-resolve"
 
 
+def _audio(folder: Path) -> tuple[Path, str]:
+    rng = np.random.default_rng(0)
+    rec = np.repeat(np.arange(24), 8)
+    y = (rec % 2).astype(int)
+    t = np.arange(64)[None, :]
+    wave = np.sin(np.where(y, 0.9, 0.3)[:, None] * t + rng.uniform(0, 6.28, (len(y), 1)))
+    wave = (wave + rng.normal(scale=0.3, size=wave.shape)).astype(np.float32)
+    p = folder / "sample_audio.npz"
+    np.savez(p, wave=wave, y=y, recording=rec, sr=np.array(8000))
+    return p, "192 waveform windows of 24 recordings, 2 classes (low or high tone)"
+
+
+def _volume(folder: Path) -> tuple[Path, str]:
+    rng = np.random.default_rng(0)
+    subject = np.repeat(np.arange(24), 4)
+    y = (subject % 2).astype(int)
+    vol = rng.normal(scale=0.5, size=(len(y), 8, 8, 8)).astype(np.float32)
+    for i in np.flatnonzero(y):
+        vol[i, 2:6, 2:6, 2:6] += 2.0
+    p = folder / "sample_volumes.npz"
+    np.savez(p, vol=vol, y=y, subject=subject)
+    return p, "96 volumes of 8x8x8 voxels from 24 subjects, 2 classes (bright core or not)"
+
+
+def _forecasting(folder: Path) -> tuple[Path, str]:
+    rng = np.random.default_rng(0)
+    t = np.arange(600)[:, None]
+    series = np.sin(0.3 * t + np.array([[0.0, 1.0]])) + 0.1 * rng.normal(size=(600, 2))
+    p = folder / "sample_series_long.npz"
+    np.savez(p, series=series.astype(np.float32))
+    return p, "one seasonal series of 600 steps and 2 channels to forecast"
+
+
 SAMPLES: dict[str, Callable[[Path], tuple[Path, str]]] = {
     "tabular": _tabular,
     "image_classification": _image,
@@ -134,6 +167,9 @@ SAMPLES: dict[str, Callable[[Path], tuple[Path, str]]] = {
     "recsys": _recsys,
     "hsi": _hsi,
     "hsi_sr": _hsi_sr,
+    "audio": _audio,
+    "volume": _volume,
+    "forecasting": _forecasting,
 }
 
 
