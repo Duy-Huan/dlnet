@@ -1321,6 +1321,7 @@ def test_robustness_edges(tmp_path, monkeypatch):
     """The remaining branches of the robustness fixes: a failed submit gives a paper's run name back, an
     orphan that cannot be signalled, a failed sweep write, a failed promote_best, a stale trial record."""
     import sys
+    from pathlib import Path
 
     from dlnet import mcp_tools, service, sweep, trials
     from dlnet.service import ServiceError
@@ -1343,9 +1344,9 @@ def test_robustness_edges(tmp_path, monkeypatch):
         svc.ws.release_run(svc.ws.root / "runs" / "pp")
     finally:
         svc.close()
-    me = service.Job(kind="t", pid=os.getpid(), argv=[x for x in open("/proc/self/cmdline", "rb").read().decode().split("\0") if x])  # fmt: skip
+    me = service.Job(kind="t", pid=os.getpid(), argv=[x for x in Path("/proc/self/cmdline").read_bytes().decode().split("\0") if x])  # fmt: skip
 
-    def gone(*a):
+    def gone(*_a):
         raise ProcessLookupError
 
     monkeypatch.setattr(os, "killpg", gone)
