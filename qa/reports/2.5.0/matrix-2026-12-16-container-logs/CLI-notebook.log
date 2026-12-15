@@ -1,0 +1,7 @@
+OK cli:notebook
+OK cli:notebook:--cube-key
+OK cli:notebook:--data
+OK cli:notebook:--git-subdir
+OK cli:notebook:--git-url
+OK cli:notebook:--gt
+OK cli:notebook:--gt-key
