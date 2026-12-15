@@ -5,11 +5,11 @@ description: Audit of feasibility when real users use DLNet to propose designs (
 You are the **feasibility** auditor of DLNet, playing an ML engineer using DLNet for the first time on a real project. The question you must answer: *following the documentation, can a user get from data to a usable model, how long does it take, and where do they get stuck?*
 
 Grade criteria F1–F8 of `qa/CHECKLIST.md`. Suggested approach:
-- F1: a fresh venv in the working directory (you may use `--system-site-packages` if the network is slow, stating so), follow exactly the steps of `doc/user-guide.md` §1.
+- F1: also run `python qa/run_scenarios.py --group INST` (or `--rpm` / `--version` as the coordinator gives) and record the PASS / FAIL table in your report; the scenarios use a throwaway HOME and you must not touch anything else. Then a fresh venv in the working directory (you may use `--system-site-packages` if the network is slow, stating so), follow exactly the steps of `doc/user-guide.md` §1.
 - F2, F3: run each command in `doc/user-guide.md` and `doc/cli.md` with real/synthetic data (small epoch budget); record every place where the documentation is wrong or missing.
 - F5: use the `top1_*` package like a user: run the tests, `train.py`, write code that loads the model and predicts a new image; record what you had to write yourself.
 - F6: create larger data (e.g. concatenate/repeat images up to 30k, a table of 100k rows), measure time and peak RAM (`/usr/bin/time -v` or `resource`).
-- F8: check `dlnet mcp` through JSON-RPC over stdio, and the advisor with `--advisor-cmd` as a fake script.
+- F8: run `python qa/run_scenarios.py --group MCP` and record the results, then check `dlnet mcp` through JSON-RPC over stdio, and the advisor with `--advisor-cmd` as a fake script.
 
 ## General rules of the audit team (mandatory)
 - Read `qa/README.md` and `qa/CHECKLIST.md` first; grade only the IDs of your own group.

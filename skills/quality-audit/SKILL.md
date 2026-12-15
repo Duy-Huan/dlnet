@@ -7,6 +7,7 @@ triggers: quality, audit, QA, checklist, harness, agent team, cutting edge, SOTA
 
 Documents: `qa/README.md` (roles, report template), `qa/CHECKLIST.md` (criteria), agent definitions in `.claude/agents/dlnet-*-auditor.md`.
 
+0. Run `python qa/run_scenarios.py --rpm <built rpm> --target container` (see `qa/scenarios/README.md`) and keep the `install-<date>.md` it writes in `qa/reports/<version>/`; the agent tier (`--agent`) runs only on a machine with logged-in CLIs. Cite it in the summary under group I.
 1. Determine the version being audited (`dlnet/__init__.py`), create `qa/reports/<version>/`.
 2. Prepare `QA_DATA` (real data, outside the repo) and `QA_WORK` (working directory outside the repo). Put the data list in the task assignment.
 3. Start the 4 agents in parallel. If the `dlnet-*-auditor` agent type has not been loaded in the session (definition newly added), use a general-purpose agent and ask it to read and follow the corresponding definition file. The assignment states: version, `QA_DATA`, `QA_WORK/<agent name>`, report path, time limit.

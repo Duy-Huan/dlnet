@@ -61,6 +61,18 @@ Measurement conventions:
 | A8 | Does the optimization direction (`--objective`) give the right order? | `params`, `pareto` on real data: is the top-1 smaller while still within the allowed difference threshold | Matches the definition |
 | A9 | Is the budget allocated efficiently? | Budget section: percentage of time not spent training, number of candidates trained for full rounds | Record the measurement; point out wasteful stages |
 
+## I. Install and agent integration
+
+| ID | Question | How to measure | Pass threshold |
+|---|---|---|---|
+| I1 | Does the RPM install, run and selfcheck? | `qa/run_scenarios.py --group INST` (INST-001, INST-002) | All PASS |
+| I2 | Does removing the package leave nothing behind? | INST-003 | `/opt/dlnet` and `/usr/bin/dlnet` gone |
+| I3 | Does `dlnet update --check` behave per contract? | UPD-001, UPD-002 | PASS, or SKIPPED until the feature is merged |
+| I4 | Does `dlnet uninstall` remove the user files and keep the workspace? | UNI-001, UNI-002 | PASS, or SKIPPED until the feature is merged |
+| I5 | Does MCP work over stdio and HTTP? | MCP-001, MCP-002, MCP-003 | All PASS |
+| I6 | Does client registration write the real config files? | REG-001, REG-002, REG-003 | All PASS |
+| I7 | Can a real agent CLI call a dlnet tool? | AGENT-001, AGENT-002, AGENT-003 with `--agent` | A `dlnet_*` call in the transcript and the expected workspace file; SKIPPED when the CLI is not logged in |
+
 ## Summary
 
 The coordinator (main agent) merges the agents' reports into `qa/reports/<version>/SUMMARY.md`:
