@@ -104,5 +104,8 @@ Before pushing: `python scripts/ci_local.py` runs the CI gates on your machine (
 
 Testing: **100 % coverage** (since v1.9.0; the CI job `coverage` fails below 100 %). Every fixed bug has a regression test (`pytest -m regression`). A few lines that only run with a CUDA GPU or on Windows are marked `# pragma: no cover` with a reason.
 
+## Roadmap and QA
+Planned versions are written up in [`upgrade/`](upgrade/README.md); install and agent-integration scenarios are in [`qa/scenarios/`](qa/scenarios/README.md) (`python qa/run_scenarios.py`).
+
 ## Versions
 See [CHANGELOG.md](CHANGELOG.md) and the Releases page (tag `vX.Y.Z`). Release process: `agent.md` §11.2.

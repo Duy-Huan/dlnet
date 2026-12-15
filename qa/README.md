@@ -19,6 +19,8 @@ In Claude Code, in the repo directory:
 
 Detailed procedure for the coordinating agent: skill [`skills/quality-audit`](../skills/quality-audit/SKILL.md).
 
+Install and agent-integration scenarios (group I of the checklist) live in [`scenarios/`](scenarios/README.md) and are run by `python qa/run_scenarios.py`.
+
 ## Report template for each agent
 
 ```markdown

@@ -1027,6 +1027,9 @@ Each milestone ends with a rerun of the audit team.
   - The `dlnet ui` interface: 6 screens; the string table checked by tests (`tests/test_ui.py`); light/dark with contrast tests ≥ 4.5:1; loopback security + token + Host/Origin.
   - **Not done** (stated clearly to avoid misunderstanding): the paper FLOPs/VRAM and the early score forecast in `plan`; resuming a paper comparison after interruption; multi-GPU splitting.
 
+### 18.3 Versions after the audit roadmap (`upgrade/`)
+The P0/P1/P2 history above stays. Planned versions from 2.5.0 (`dlnet update` / `uninstall`) to 3.5.0 (verifier, agent adapters, MAP-Elites archive, explore/evolve loop, MCP tools and GPU runner, paper bridge) are written one file each in [`upgrade/`](upgrade/README.md) (status table, scope, test plan, acceptance mapped to tests or `qa/scenarios/` IDs). Install and agent-integration checks run with `python qa/run_scenarios.py` (checklist group I).
+
 ## References
 All PDFs are in `ref/` (index: `ref/README.md`); the algorithms for estimating quality and hyperparameters are in `ref/optimazeDL/` (§16).
 
