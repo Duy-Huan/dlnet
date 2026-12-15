@@ -402,23 +402,8 @@ class Handler(BaseHTTPRequestHandler):
                                                  f"Header mismatch: {problem}"))  # fmt: skip
                 return
         elif not self.cfg.stateless:
-            if any(m.get("method") == "initialize" for m in msgs):
-                if isinstance(msg, list):
-                    self._fail(400, "initialize must not be part of a batch")
-                    return
-                params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
-                proto = self.proto.negotiate(params.get("protocolVersion"))
-                client = Activity.name(params.get("clientInfo"), self.headers.get("User-Agent"))
-                sid = self.server.sessions.new(proto, client)
-                self.server.activity.seen(client, proto)
-                headers["Mcp-Session-Id"] = sid
-            elif msgs[0].get("method") == "server/discover":
-                sid = None  # the probe of a dual-era client: answered without a session
-            elif not sid:
-                self._fail(400, "MCP-Session-Id header required (initialize first)")
-                return
-            elif self.server.sessions.touch(sid) is None:
-                self._fail(404, "unknown or expired session: initialize again")
+            ok, sid = self._session(msg, msgs, sid, headers)
+            if not ok:
                 return
         client = self._client(msgs[0], sid, version or declared)
         requests = [m for m in msgs if "method" in m and m.get("id") is not None]
@@ -446,6 +431,29 @@ class Handler(BaseHTTPRequestHandler):
         if modern and out[0].get("error", {}).get("code") == mcp_server.METHOD_NOT_FOUND:
             code = 404  # 2026-07-28: an unimplemented method is 404 with the JSON-RPC error
         self._send(code, out if isinstance(msg, list) else out[0], headers=headers)
+
+    def _session(self, msg, msgs: list, sid, headers: dict):
+        """Session handling of the classic (stateful) protocol era: `initialize` opens one, any
+        other request needs a live one. Returns (ok, session id); on not ok the reply was sent."""
+        if any(m.get("method") == "initialize" for m in msgs):
+            if isinstance(msg, list):
+                self._fail(400, "initialize must not be part of a batch")
+                return False, sid
+            params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+            proto = self.proto.negotiate(params.get("protocolVersion"))
+            client = Activity.name(params.get("clientInfo"), self.headers.get("User-Agent"))
+            sid = self.server.sessions.new(proto, client)
+            self.server.activity.seen(client, proto)
+            headers["Mcp-Session-Id"] = sid
+        elif msgs[0].get("method") == "server/discover":
+            sid = None  # the probe of a dual-era client: answered without a session
+        elif not sid:
+            self._fail(400, "MCP-Session-Id header required (initialize first)")
+            return False, sid
+        elif self.server.sessions.touch(sid) is None:
+            self._fail(404, "unknown or expired session: initialize again")
+            return False, sid
+        return True, sid
 
     def _client(self, msg: dict, sid, version) -> str:
         """The name of the client sending `msg` (see Activity), marked as seen now."""

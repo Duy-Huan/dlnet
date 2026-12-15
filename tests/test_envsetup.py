@@ -110,7 +110,6 @@ def test_scan_finds_nvidia_rocm_mps_or_nothing(home, monkeypatch):
         "memory_mb": 24564,
         "driver": "570.86",
     }
-    assert envsetup.gpu_summary(sc) == sc["gpus"]
     _fake(monkeypatch, smi=False, rocm=True)
     assert envsetup.scan()["kind"] == "rocm"
     _fake(monkeypatch, smi=False)

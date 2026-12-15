@@ -384,18 +384,6 @@ def running_servers() -> list[dict]:
     return out
 
 
-def stop_servers(servers: list[dict]) -> list[dict]:
-    """SIGTERM each (TerminateProcess on Windows); the entries say whether it worked."""
-    out = []
-    for s in servers:
-        try:
-            os.kill(s["pid"], signal.SIGTERM)
-            out.append({**s, "stopped": True})
-        except OSError as e:
-            out.append({**s, "stopped": False, "error": str(e)})
-    return out
-
-
 # ---------------------------------------------------------------------------- update
 
 
