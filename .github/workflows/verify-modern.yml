@@ -20,7 +20,7 @@ on:
       - dlnet/zoo/ops_v18.py
       - dlnet/zoo/ops_v21.py
       - scripts/verify_v21.py
-      - dlnet/paper_import.py
+      - dlnet/paper_import/**
       - scripts/verify_v18.py
       - scripts/bench_import.py
       - scripts/verify_hsi.py
