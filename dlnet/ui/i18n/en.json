@@ -59,7 +59,7 @@
  "ai.test_fail": "Connection failed: {err}",
  "ai.test_ok": "Connected: {tools} tools, protocol {proto}, {ms} ms.",
  "ai.testing": "Connecting as a client…",
- "ai.title": "AI",
+ "ai.title": "AI & MCP",
  "ai.token": "Token",
  "ai.token_hint": "The token is kept between starts (in ~/.dlnet/ui.json, readable by you only), so registered clients keep working.",
  "ai.unregister": "Disconnect",

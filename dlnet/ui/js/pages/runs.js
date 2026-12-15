@@ -1,13 +1,13 @@
 import { api } from "../api.js";
 import { clickRow, ctaLink, empty, rowLink, table } from "../components.js";
-import { S, ago, busy, every, fmt, h, statusEl, t } from "../core.js";
+import { S, ago, busy, every, fmt, h, put, statusEl, t } from "../core.js";
 
 export async function viewRuns(main) {
   const body = h("tbody");
   const lead = h("p", { class: "lead" });
   const search = h("input", { type: "search", placeholder: t("common.search"), "aria-label": t("common.search"), oninput: () => draw() });
   let runs = [];
-  main.replaceChildren(
+  put(main, 
     h("div", { class: "head" }, h("div", {}, h("h1", {}, t("runs.title")), lead),
       h("div", { class: "row" }, search, h("a", { class: "btn primary", href: "#/start/new" }, t("runs.new")))),
     table([{ label: t("runs.col.run") }, { label: t("runs.col.top1") }, { label: t("runs.col.val"), r: 1 }, { label: t("runs.col.test"), r: 1 },
@@ -17,10 +17,10 @@ export async function viewRuns(main) {
     const q = search.value.trim().toLowerCase();
     const shown = runs.filter((r) => !q || [r.name, r.task, r.top1].join(" ").toLowerCase().includes(q));
     if (!shown.length) {
-      body.replaceChildren(h("tr", {}, h("td", { colspan: 6 }, runs.length ? empty(t("common.no_match")) : empty(t("runs.empty"), ctaLink("#/start/new", t("runs.new"), true), ctaLink("#/files", t("overview.add_data"))))));
+      put(body, h("tr", {}, h("td", { colspan: 6 }, runs.length ? empty(t("common.no_match")) : empty(t("runs.empty"), ctaLink("#/start/new", t("runs.new"), true), ctaLink("#/files", t("overview.add_data"))))));
       return;
     }
-    body.replaceChildren(...shown.map((r) => {
+    put(body, ...shown.map((r) => {
       const sub = [r.task, r.budget, r.papers ? t("runs.papers", { n: r.papers }) : null].filter(Boolean).join(" · ");
       const href = "#/designs/run/" + encodeURIComponent(r.name);
       return clickRow(href,

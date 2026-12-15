@@ -1,7 +1,7 @@
 import { api } from "../api.js";
 import { LAB_COLORS, curvesChart } from "../charts.js";
 import { act, table, toast } from "../components.js";
-import { h, statusEl, store, t } from "../core.js";
+import { h, put, statusEl, store, t } from "../core.js";
 
 export function colabCard() {
   const box = h("details", { class: "card", style: "margin-bottom:16px", open: store("colab_open") !== "0" ? "open" : null });
@@ -63,8 +63,8 @@ export function colabCard() {
         h("button", { type: "button", onclick: () => refresh(true) }, t("colab.refresh"))));
     }
     kids.push(h("p", { class: "hint" }, t("colab.privacy")));
-    box.replaceChildren(h("summary", {}, h("strong", {}, t("colab.title")), " ", d.logged_in ? statusEl("succeeded", t("colab.ready")) : statusEl("empty", t("colab.off"))), body);
-    body.replaceChildren(...kids.filter(Boolean));
+    put(box, h("summary", {}, h("strong", {}, t("colab.title")), " ", d.logged_in ? statusEl("succeeded", t("colab.ready")) : statusEl("empty", t("colab.off"))), body);
+    put(body, ...kids.filter(Boolean));
   }
   async function refresh(fresh) { draw(await api("GET", "/api/lab/colab" + (fresh ? "?refresh=1" : ""))); }
   return { el: box, refresh, get data() { return st.data; } };

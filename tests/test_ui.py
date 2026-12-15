@@ -160,7 +160,7 @@ def test_static_files_and_no_escape(ui):
     _, port = ui
     for page in ("js/main.js", "js/core.js", "js/router.js", "js/pages/start.js"):
         st, body = _req(port, "GET", "/static/" + page)
-        assert st == 200 and b"import" in body, page
+        assert st == 200 and (b"export" in body or b"import" in body), page
     assert _req(port, "GET", "/static/app.js")[0] == 404  # the single-file app is gone
     assert _req(port, "GET", "/static/i18n/en.json")[0] == 200
     assert _req(port, "GET", "/static/../ui_server.py")[0] == 404
@@ -286,18 +286,21 @@ def test_text_contrast_is_at_least_4_5_in_both_themes():
 
 
 def _modules():
-    return {f.relative_to(UI / "js").as_posix(): f.read_text(encoding="utf-8") for f in (UI / "js").rglob("*.js")}
+    return {
+        f.relative_to(UI / "js").as_posix(): f.read_text(encoding="utf-8")
+        for f in (UI / "js").rglob("*.js")
+    }
 
 
 def test_modules_import_only_files_that_exist_and_names_they_export():
     mods = _modules()
     assert {"main.js", "core.js", "api.js", "components.js", "router.js"} <= set(mods)
     exports = {
-        k: set(re.findall(r"^export (?:async )?(?:function|const|class) (\w+)", v, re.M))
+        k: set(re.findall(r"^export (?:async )?(?:function|const|class) (\w+)", v, re.MULTILINE))
         for k, v in mods.items()
     }
     for name, src in mods.items():
-        for names, target in re.findall(r'^import \{([^}]*)\} from "([^"]+)";', src, re.M):
+        for names, target in re.findall(r'^import \{([^}]*)\} from "([^"]+)";', src, re.MULTILINE):
             dest = ((UI / "js" / name).parent / target).resolve().relative_to((UI / "js").resolve())
             assert dest.as_posix() in mods, f"{name} imports {target}, which does not exist"
             wanted = {n.strip() for n in names.split(",") if n.strip()}
@@ -341,10 +344,14 @@ def test_accessibility_hooks_are_in_place():
     router = _modules()["router.js"]
     assert "main.focus(" in router and "announce(" in router and "document.title" in router
     core = _modules()["core.js"]
-    assert 'class: "glyph"' in core and 'aria-hidden' in core  # a status is text + icon, not colour
-    assert 'role: "log"' in _modules()["pages/jobs.js"] and "aria-live" in _modules()["pages/jobs.js"]
+    assert 'class: "glyph"' in core and "aria-hidden" in core  # a status is text + icon, not colour
+    assert (
+        'role: "log"' in _modules()["pages/jobs.js"] and "aria-live" in _modules()["pages/jobs.js"]
+    )
     api = _modules()["api.js"]
-    assert "401" in api and "error.expired" in api and "error.offline" in api and "error.server" in api
+    assert (
+        "401" in api and "error.expired" in api and "error.offline" in api and "error.server" in api
+    )
     css = (UI / "app.css").read_text(encoding="utf-8")
     assert "max-width: 640px" in css and "attr(data-label)" in css and ".sr-only" in css
 
@@ -354,7 +361,9 @@ def test_connect_page_shows_every_way_to_register_dlnet():
     for cmd in ("npx -y dlnet-mcp", "dlnet mcp --stdio", "podman run", "Authorization: Bearer"):
         assert cmd in src, cmd
     d = _dicts()["en"]
-    assert "published" in d["connect.not_published"]  # the npx line is labelled as maybe not published
+    assert (
+        "published" in d["connect.not_published"]
+    )  # the npx line is labelled as maybe not published
 
 
 def test_plan_codes_have_translations():

@@ -1,7 +1,7 @@
 import { api, tool } from "../api.js";
 import { LAB_COLORS, curvesChart } from "../charts.js";
 import { act, ctaLink, empty, head, modal, table, toast } from "../components.js";
-import { DATA_EXT, S, busy, duration, every, ext, fmt, h, statusEl, store, t, when } from "../core.js";
+import { DATA_EXT, S, busy, duration, every, ext, fmt, h, put, statusEl, store, t, when } from "../core.js";
 import { csvColumns, guessTarget } from "../forms.js";
 import { colabCard } from "./lab_colab.js";
 import { sweepsCard } from "./lab_sweeps.js";
@@ -15,7 +15,7 @@ export async function viewLab(main, _rest, params) {
   const FIN = ["succeeded", "failed", "cancelled", "lost"];
   const test = (x) => ((x.final || {}).test || {}).score;
   function drawFilters() {
-    filters.replaceChildren(...["all", "active", "succeeded", "failed"].map((f) => h("button", { type: "button", class: f === st.filter ? "on" : "",
+    put(filters, ...["all", "active", "succeeded", "failed"].map((f) => h("button", { type: "button", class: f === st.filter ? "on" : "",
       onclick: () => { st.filter = f; store("lab_filter", f); drawFilters(); drawList(); } }, t("lab.filter." + f))));
   }
   function drawList() {
@@ -23,7 +23,7 @@ export async function viewLab(main, _rest, params) {
     const shown = st.trials.filter(keep);
     cmpBtn.textContent = t("lab.compare", { n: st.picked.size });
     cmpBtn.disabled = st.picked.size < 2;
-    list.replaceChildren(...(shown.length ? shown.map((x) => h("div", { class: "item" + (x.id === st.id && !st.compare ? " on" : ""), style: "gap:8px" },
+    put(list, ...(shown.length ? shown.map((x) => h("div", { class: "item" + (x.id === st.id && !st.compare ? " on" : ""), style: "gap:8px" },
       h("input", { type: "checkbox", "aria-label": t("lab.compare", { n: "" }), checked: st.picked.has(x.id),
         onchange: (e) => { if (e.target.checked) st.picked.add(x.id); else st.picked.delete(x.id); drawList(); } }),
       h("button", { type: "button", class: "item", style: "flex:1; min-width:0", onclick: () => { st.id = x.id; st.compare = false; st.offset = 0; st.rows = []; history.replaceState(null, "", "#/lab?id=" + encodeURIComponent(x.id)); drawList(); drawDetail(); } },
@@ -36,7 +36,7 @@ export async function viewLab(main, _rest, params) {
   }
   async function drawDetail() {
     if (st.compare) return drawCompare();
-    if (!st.id) { detail.replaceChildren(h("p", { class: "hint" }, t("lab.pick"))); return; }
+    if (!st.id) { put(detail, h("p", { class: "hint" }, t("lab.pick"))); return; }
     const id = st.id;
     const x = await tool("dlnet_trial", { trial: id });
     if (id !== st.id || st.compare) return;
@@ -55,7 +55,7 @@ export async function viewLab(main, _rest, params) {
     for (const k of ["seed", "device", "amp", "target"]) if (hp[k] !== undefined) rowsHp.push(h("tr", {}, h("td", {}, k), h("td", { class: "r num" }, String(hp[k])), h("td", {}, "")));
     const fin = FIN.includes(x.status);
     const kpi = (k, v) => h("div", { class: "kpi" }, h("div", { class: "k" }, k), h("div", { class: "v" }, v));
-    detail.replaceChildren(...[
+    put(detail, ...[
       h("div", { class: "head", style: "margin-bottom:12px" },
         h("div", { style: "min-width:0" }, h("h3", { style: "overflow-wrap:anywhere" }, x.title),
           h("div", { class: "row", style: "font-size:12px; color:var(--muted)" }, statusEl(x.status), h("span", { class: "mono" }, x.id), "·", when(x.created), x.error ? h("span", { class: "bad" }, "· " + x.error) : null)),
@@ -78,7 +78,7 @@ export async function viewLab(main, _rest, params) {
     const ids = [...st.picked];
     const c = await tool("dlnet_trial_compare", { trials: ids });
     const series = c.trials.map((x, i) => ({ rows: x.curve, color: LAB_COLORS[i % LAB_COLORS.length] }));
-    detail.replaceChildren(
+    put(detail, 
       h("div", { class: "head", style: "margin-bottom:12px" }, h("h3", {}, t("lab.cmp_title")), h("button", { type: "button", onclick: () => { st.compare = false; drawList(); drawDetail(); } }, t("lab.cmp_back"))),
       curvesChart(series, "val", t("lab.cmp_curves")),
       h("div", { class: "row", style: "margin:8px 0" }, c.trials.map((x, i) => h("span", { class: "chip", style: "border-left:4px solid " + LAB_COLORS[i % LAB_COLORS.length] }, x.id))),
@@ -100,7 +100,7 @@ export async function viewLab(main, _rest, params) {
     const deviceRow = h("div", { class: "row" });
     const drawBackend = () => {
       colabNote.hidden = o.backend !== "colab";
-      deviceRow.replaceChildren(o.backend === "colab" ?
+      put(deviceRow, o.backend === "colab" ?
         h("label", { class: "field" }, h("span", {}, t("colab.gpu")), h("select", { onchange: (e) => { o.gpu = e.target.value; } }, [...(cd.gpus || ["T4"]), "cpu"].map((d) => h("option", { value: d, selected: d === o.gpu ? "selected" : null }, d)))) :
         h("label", { class: "field" }, h("span", {}, t("models.device")), h("select", { onchange: (e) => { o.device = e.target.value; } }, ["auto", "cpu", "cuda", "mps"].map((d) => h("option", { value: d }, d)))),
         h("label", { class: "field" }, h("span", {}, t("lab.amp")), h("select", { onchange: (e) => { o.amp = e.target.value; } }, ["auto", "off", "bf16", "fp16"].map((d) => h("option", { value: d }, d)))));
@@ -112,9 +112,9 @@ export async function viewLab(main, _rest, params) {
       try {
         const cols = await csvColumns(o.data);
         o.target = guessTarget(cols);
-        targetBox.replaceChildren(h("label", { class: "field" }, h("span", {}, t("new.target")),
+        put(targetBox, h("label", { class: "field" }, h("span", {}, t("new.target")),
           h("select", { onchange: (e) => { o.target = e.target.value; } }, cols.map((c) => h("option", { value: c, selected: c === o.target ? "selected" : null }, c)))));
-      } catch (e) { targetBox.replaceChildren(h("p", { class: "bad" }, e.message)); }
+      } catch (e) { put(targetBox, h("p", { class: "bad" }, e.message)); }
     }
     const num = (k, lab, step) => h("label", { class: "field" }, h("span", {}, t(lab)), h("input", { type: "number", step: step || "any", min: 0, style: "width:120px", oninput: (e) => { o[k] = e.target.value; } }));
     const close = modal(h("h3", {}, t("lab.new_title")),
@@ -153,7 +153,7 @@ export async function viewLab(main, _rest, params) {
   }
   const cc = colabCard();
   const sc = sweepsCard(() => cc.data);
-  main.replaceChildren(head(t("lab.title"), t("lab.lead"), h("button", { type: "button", class: "primary", onclick: act(newDialog) }, t("lab.new")), cmpBtn), cc.el, sc.el,
+  put(main, head(t("lab.title"), t("lab.lead"), h("button", { type: "button", class: "primary", onclick: act(newDialog) }, t("lab.new")), cmpBtn), cc.el, sc.el,
     h("div", { class: "split" }, h("div", { class: "side" }, filters, h("div", { class: "card", style: "padding:6px; max-height:70vh; overflow:auto" }, list), h("p", { class: "hint" }, t("lab.compare_hint"))), detail));
   drawFilters();
   await load();

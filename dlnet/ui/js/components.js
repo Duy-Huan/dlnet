@@ -2,7 +2,7 @@
  * accessible modal dialog, the folder picker and the sub-navigation of a section. */
 
 import { api } from "./api.js";
-import { ago, bytes, fmt, h, statusEl, store, t } from "./core.js";
+import { ago, bytes, fmt, h, put, statusEl, store, t } from "./core.js";
 
 export function kv(k, v) { return h("div", { class: "kv" }, h("div", { class: "k" }, k), h("div", { class: "v" }, v)); }
 
@@ -131,7 +131,7 @@ export function pickPath(mode, start) {
         input.value = r.path;
         const sep = r.path.includes("\\") && !r.path.includes("/") ? "\\" : "/";
         const join = (n) => r.path.replace(/[\\/]$/, "") + sep + n;
-        list.replaceChildren(
+        put(list, 
           r.parent ? h("button", { class: "item", type: "button", onclick: () => go(r.parent) }, h("span", { class: "mono" }, "../"), h("span", { class: "meta" }, t("ws.up"))) : null,
           r.dirs.map((d) => h("button", { class: "item", type: "button", onclick: () => go(join(d.name)) },
             h("span", { class: "mono" }, d.name + "/"), d.workspace ? h("span", { class: "meta" }, t("ws.badge")) : null)),

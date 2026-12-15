@@ -1,6 +1,6 @@
 import { api } from "../api.js";
 import { act, callsTable, clientState, copy, head, table, toast } from "../components.js";
-import { S, ago, duration, every, h, statusEl, t } from "../core.js";
+import { S, ago, duration, every, h, put, statusEl, t } from "../core.js";
 
 function clientSnippet(c, url, token) {
   const tok = token || "<token>";
@@ -27,11 +27,11 @@ export async function viewConnect(main) {
     drawClients();
     drawToolbox();
     const a = st.data.activity;
-    sessionsBox.replaceChildren(a && a.sessions.length ? table([{ label: t("ai.col.client") }, { label: t("ai.col.protocol") }, { label: t("ai.col.since") }, { label: t("ai.col.seen") }],
+    put(sessionsBox, a && a.sessions.length ? table([{ label: t("ai.col.client") }, { label: t("ai.col.protocol") }, { label: t("ai.col.since") }, { label: t("ai.col.seen") }],
       a.sessions.map((s) => h("tr", {}, h("td", { class: "mono", style: "font-size:12px" }, s.client), h("td", { class: "mono", style: "font-size:12px" }, s.version),
         h("td", { class: "muted" }, ago(s.created)), h("td", { class: "muted" }, ago(s.seen)))), 520)
       : h("p", { class: "hint" }, st.data.running ? t("ai.no_sessions") : t("overview.mcp_off")));
-    callsBox.replaceChildren(a && a.calls.length ? callsTable(a.calls.slice(0, 30)) : h("p", { class: "hint" }, st.data.running ? t("ai.no_calls") : t("overview.mcp_off")));
+    put(callsBox, a && a.calls.length ? callsTable(a.calls.slice(0, 30)) : h("p", { class: "hint" }, st.data.running ? t("ai.no_calls") : t("overview.mcp_off")));
     const stick = logPre.scrollTop + logPre.clientHeight >= logPre.scrollHeight - 8;
     logPre.textContent = (st.data.log || []).slice(-60).join("\n") || t("ai.no_activity");
     if (stick) logPre.scrollTop = logPre.scrollHeight;
@@ -44,7 +44,7 @@ export async function viewConnect(main) {
     const token = on ? d.token : d.settings.token;
     const num = (k, w) => h("input", { type: "number", value: f[k], style: "width:" + w + "px", oninput: (e) => { f[k] = Number(e.target.value); } });
     const chk = (k, label) => h("label", { class: "check", style: "display:flex" }, h("input", { type: "checkbox", checked: f[k], onchange: (e) => { f[k] = e.target.checked; } }), label);
-    serverBox.replaceChildren(
+    put(serverBox, 
       h("div", { class: "head", style: "margin-bottom:8px" },
         h("div", {}, h("div", { class: "row" }, statusEl(on ? "active" : "offline", on ? t("ai.running") : t("ai.stopped")),
           on ? h("span", { class: "mono muted", style: "font-size:12px" }, d.url) : null),
@@ -94,7 +94,7 @@ export async function viewConnect(main) {
         h("button", { type: "button", "aria-label": t("connect.copy_cmd", { what: title }), onclick: () => copy(cmd) }, t("common.copy"))),
       note ? h("p", { class: "hint" }, note) : null);
     const podman = "podman run --rm -p 127.0.0.1:8765:8765 -v ./work:/workspace:Z -e DLNET_TOKEN=" + token + " dlnet serve --host 0.0.0.0 --workspace /workspace";
-    toolboxBox.replaceChildren(h("h2", {}, t("connect.toolbox")), h("p", { class: "hint", style: "margin:-4px 0 14px" }, t("connect.toolbox_hint")),
+    put(toolboxBox, h("h2", {}, t("connect.toolbox")), h("p", { class: "hint", style: "margin:-4px 0 14px" }, t("connect.toolbox_hint")),
       row(t("connect.stdio_npx"), "npx -y dlnet-mcp", t("connect.stdio_npx_note"), t("connect.not_published")),
       row(t("connect.stdio_cli"), "dlnet mcp --stdio", t("connect.stdio_cli_note")),
       row(t("connect.http"), "url: " + url + "\nAuthorization: Bearer " + token, t("connect.http_note", { state: d.running ? t("ai.running") : t("ai.stopped") })),
@@ -104,7 +104,7 @@ export async function viewConnect(main) {
   }
   function drawClients() {
     const d = st.data;
-    clientsBox.replaceChildren(...d.clients.map((c) => {
+    put(clientsBox, ...d.clients.map((c) => {
       const url = d.running ? d.url : "http://127.0.0.1:" + d.settings.port + "/mcp";
       const connectBtn = h("button", { type: "button", class: c.state === "not_configured" || c.state === "stale" ? "primary" : "", onclick: act(async () => {
         const r = await api("POST", "/api/clients/connect", { client: c.client });
@@ -140,7 +140,7 @@ export async function viewConnect(main) {
     testOut.className = r.ok ? "good" : "bad";
     testOut.textContent = r.ok ? t("ai.test_ok", { tools: r.tools, ms: r.ms, proto: r.protocol }) : t("ai.test_fail", { err: r.error });
   }
-  main.replaceChildren(
+  put(main, 
     head(t("ai.title"), t("ai.lead")),
     toolboxBox,
     h("h2", { style: "margin-top:32px" }, t("ai.server")), serverBox,

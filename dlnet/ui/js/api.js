@@ -1,7 +1,7 @@
 /* HTTP layer. Every failure becomes an ApiError whose message is safe to show to a person; the raw
  * status / server text stays in `detail` (shown inside a "Details" disclosure, never as the headline). */
 
-import { TOKEN, h, reload, t } from "./core.js";
+import { TOKEN, h, put, reload, t } from "./core.js";
 
 export class ApiError extends Error {
   constructor(kind, message, detail) {
@@ -17,7 +17,7 @@ function banner(kind) {
   if (!kind) { el.hidden = true; el.replaceChildren(); return; }
   el.hidden = false;
   el.className = "banner " + kind;
-  el.replaceChildren(
+  put(el, 
     h("span", {}, kind === "auth" ? t("error.expired") : t("error.offline")),
     kind === "auth" ? h("button", { type: "button", onclick: () => location.reload() }, t("error.reload"))
       : h("button", { type: "button", onclick: () => { banner(null); reload(); } }, t("error.retry")));

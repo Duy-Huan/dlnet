@@ -1,6 +1,6 @@
 import { api, tool } from "../api.js";
 import { copy, head, importFromComputer, kv, table, toast } from "../components.js";
-import { DATA_EXT, S, bytes, duration, ext, fmt, h, oneLine, reload, t } from "../core.js";
+import { BUDGETS, DATA_EXT, S, bytes, duration, ext, fmt, h, oneLine, put, reload, t } from "../core.js";
 import { BASIC, cliLine, commands, csvColumns, guessTarget, optionForm } from "../forms.js";
 
 export async function viewNew(main, _rest, params) {
@@ -11,7 +11,7 @@ export async function viewNew(main, _rest, params) {
   const st = { data: params.data || (dataFiles[0] || {}).path || "", gt: "", name: "", budget: "10m", topk: 3,
     papers: new Set(), recipe: false, plugin: null, extra: {}, target: "", cols: [] };
   if (!dataFiles.length) {
-    main.replaceChildren(head(t("new.title"), t("new.lead")), h("div", { class: "empty" }, t("new.no_data"), " ",
+    put(main, head(t("new.title"), t("new.lead")), h("div", { class: "empty" }, t("new.no_data"), " ",
       h("a", { href: "#/files" }, t("new.go_files")), " ",
       h("button", { type: "button", class: "primary", onclick: () => importFromComputer((p) => { location.hash = "#/start/new?data=" + encodeURIComponent(p); reload(); }) }, t("files.import"))));
     return;
@@ -47,18 +47,18 @@ export async function viewNew(main, _rest, params) {
   }
   function update() { cmdPre.textContent = cliLine("design", design.options, values()); }
   function drawBudgets() {
-    budgets.replaceChildren(...BUDGETS.map((b) => h("button", { type: "button", class: "choice" + (b === st.budget ? " on" : ""),
+    put(budgets, ...BUDGETS.map((b) => h("button", { type: "button", class: "choice" + (b === st.budget ? " on" : ""),
       onclick: () => { st.budget = b; custom.value = ""; drawBudgets(); update(); } }, b)), custom);
   }
   function drawTarget() {
     if (ext(st.data) !== ".csv" || !st.cols.length) { targetWrap.replaceChildren(); return; }
-    targetWrap.replaceChildren(h("span", {}, t("new.target")),
+    put(targetWrap, h("span", {}, t("new.target")),
       h("select", { "aria-label": t("new.target"), onchange: (e) => { st.target = e.target.value; update(); detect(true); } },
         st.cols.map((c) => h("option", { value: c, selected: c === st.target ? "selected" : null }, c))),
       h("p", { class: "hint" }, t("new.target_hint")));
   }
   async function detect(keepTarget) {
-    info.replaceChildren(h("div", { class: "hint" }, t("files.detecting")));
+    put(info, h("div", { class: "hint" }, t("files.detecting")));
     gtWrap.replaceChildren();
     if (!keepTarget) { st.target = ""; st.cols = []; targetWrap.replaceChildren(); }
     try {
@@ -74,12 +74,12 @@ export async function viewNew(main, _rest, params) {
       const p = await tool("dlnet_profile", args);
       const pr = p.profile || {};
       st.plugin = p.plugin;
-      info.replaceChildren(kv(t("files.kind"), t("kind." + (p.plugin || "unknown"))),
+      put(info, kv(t("files.kind"), t("kind." + (p.plugin || "unknown"))),
         kv(t("files.task"), pr.task || "—"),
         kv(t("files.shape"), pr.shape ? pr.shape.join(" × ") : (pr.n_features ? t("files.features", { n: pr.n_features }) : "—")),
         kv(t("files.classes"), pr.n_classes || "—"));
     } catch (e) {
-      info.replaceChildren(h("p", { class: "hint warn" }, e.message));
+      put(info, h("p", { class: "hint warn" }, e.message));
     }
     if (ext(st.data) === ".mat" || st.plugin === "hsi" || st.plugin === "hsi_sr") drawGt();
   }
@@ -89,7 +89,7 @@ export async function viewNew(main, _rest, params) {
       const guess = others.find((f) => /gt|ground/i.test(f.path) && f.path.split("/").slice(0, -1).join("/") === st.data.split("/").slice(0, -1).join("/"));
       if (guess) { st.gt = guess.path; update(); }
     }
-    gtWrap.replaceChildren(h("span", {}, t("new.gt")), h("select", { onchange: (e) => { st.gt = e.target.value; update(); } },
+    put(gtWrap, h("span", {}, t("new.gt")), h("select", { onchange: (e) => { st.gt = e.target.value; update(); } },
       h("option", { value: "" }, t("new.gt_none")), others.map((f) => h("option", { value: f.path, selected: f.path === st.gt ? "selected" : null }, f.path))),
       h("p", { class: "hint" }, t("new.gt_hint")));
   }
@@ -104,19 +104,19 @@ export async function viewNew(main, _rest, params) {
   const useCli = () => Object.keys(extra()).length > 0;  // advanced options: run through the CLI itself
   async function estimate(btn) {
     btn.disabled = true;
-    planBox.replaceChildren(h("p", { class: "hint" }, t("new.estimating")));
+    put(planBox, h("p", { class: "hint" }, t("new.estimating")));
     try {
       let job = await tool("dlnet_plan", toolArgs());
       while (job.ok === null || job.ok === undefined) {
         if (S.view !== "start/new") return;
-        planBox.replaceChildren(h("p", { class: "hint" }, t("new.estimating"), " ", h("span", { class: "mono" }, ((job.log_tail || []).slice(-1)[0] || "").slice(0, 90))));
+        put(planBox, h("p", { class: "hint" }, t("new.estimating"), " ", h("span", { class: "mono" }, ((job.log_tail || []).slice(-1)[0] || "").slice(0, 90))));
         await new Promise((res) => setTimeout(res, 2000));
         job = await tool("dlnet_job", { job_id: job.job_id, log_lines: 2 });
       }
       if (!job.ok) throw new Error((job.error || "") + " " + (job.log_tail || []).slice(-3).join(" "));
-      planBox.replaceChildren(renderPlan(job.plan));
+      put(planBox, renderPlan(job.plan));
     } catch (e) {
-      planBox.replaceChildren(h("p", { class: "bad" }, t("new.plan_failed") + " " + e.message));
+      put(planBox, h("p", { class: "bad" }, t("new.plan_failed") + " " + e.message));
     } finally { btn.disabled = false; }
   }
   async function start(btn) {
@@ -136,7 +136,7 @@ export async function viewNew(main, _rest, params) {
     } catch (e) { toast(e.message); btn.disabled = false; }
   }
   const nameInput = h("input", { type: "text", class: "mono", placeholder: autoName(), "aria-label": t("new.output"), oninput: (e) => { st.name = e.target.value.trim(); update(); } });
-  main.replaceChildren(
+  put(main, 
     head(t("new.title"), t("new.lead")),
     h("div", { class: "card" }, h("h2", {}, t("new.input")),
       h("div", { class: "row", style: "margin-bottom:12px" },

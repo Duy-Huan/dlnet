@@ -1,6 +1,6 @@
 import { api, tool } from "../api.js";
 import { act, modal, table, toast } from "../components.js";
-import { DATA_EXT, ext, fmt, h, statusEl, store, t } from "../core.js";
+import { DATA_EXT, ext, fmt, h, put, statusEl, store, t } from "../core.js";
 import { csvColumns, guessTarget } from "../forms.js";
 
 export function sweepsCard(colabData) {
@@ -46,8 +46,8 @@ export function sweepsCard(colabData) {
       try {
         const cols = await csvColumns(o.data);
         o.target = guessTarget(cols);
-        targetBox.replaceChildren(h("label", { class: "field" }, h("span", {}, t("new.target")), h("select", { onchange: (e) => { o.target = e.target.value; } }, cols.map((c) => h("option", { value: c, selected: c === o.target ? "selected" : null }, c)))));
-      } catch (e) { targetBox.replaceChildren(h("p", { class: "bad" }, e.message)); }
+        put(targetBox, h("label", { class: "field" }, h("span", {}, t("new.target")), h("select", { onchange: (e) => { o.target = e.target.value; } }, cols.map((c) => h("option", { value: c, selected: c === o.target ? "selected" : null }, c)))));
+      } catch (e) { put(targetBox, h("p", { class: "bad" }, e.message)); }
     }
     const note = h("p", { class: "hint" });
     const preview = async () => {
@@ -98,8 +98,8 @@ export function sweepsCard(colabData) {
       st.list.map((x) => h("tr", { class: x.id === st.id ? "on" : "", onclick: (e) => { if (!e.target.closest("button")) { st.id = x.id; refresh(); } } },
         h("td", { class: "mono" }, h("button", { type: "button", class: "rowlink", "aria-current": x.id === st.id ? "true" : null, onclick: () => { st.id = x.id; refresh(); } }, x.id)), h("td", {}, statusEl(x.status)), h("td", { class: "r" }, x.done + "/" + x.total), h("td", { class: "r" }, x.best === null || x.best === undefined ? "—" : fmt(x.best))))) :
       h("p", { class: "hint" }, t("sweep.empty"));
-    box.replaceChildren(h("summary", {}, h("strong", {}, t("sweep.title")), " ", h("span", { class: "hint" }, String(st.list.length))), body);
-    body.replaceChildren(h("p", { class: "hint" }, t("sweep.lead")), h("div", { class: "row" }, h("button", { type: "button", class: "primary", onclick: act(newDialog) }, t("sweep.new"))), list,
+    put(box, h("summary", {}, h("strong", {}, t("sweep.title")), " ", h("span", { class: "hint" }, String(st.list.length))), body);
+    put(body, h("p", { class: "hint" }, t("sweep.lead")), h("div", { class: "row" }, h("button", { type: "button", class: "primary", onclick: act(newDialog) }, t("sweep.new"))), list,
       ...(st.cur ? [h("div", { style: "margin-top:12px" }, ...detail(st.cur))] : []));
   }
   async function refresh() {

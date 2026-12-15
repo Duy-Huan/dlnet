@@ -1,7 +1,7 @@
 import { api } from "../api.js";
 import { loadState } from "../chrome.js";
 import { act, head, pickPath, toast } from "../components.js";
-import { S, h, t } from "../core.js";
+import { S, h, put, t } from "../core.js";
 
 export async function viewWorkspace(main) {
   const newName = h("input", { type: "text", class: "mono", placeholder: t("ws.new_placeholder"), "aria-label": t("ws.new_name") });
@@ -14,7 +14,7 @@ export async function viewWorkspace(main) {
     } catch (e) { toast(e.message); }
   }
   const recent = S.state.recent || [];
-  main.replaceChildren(
+  put(main, 
     head(t("ws.title"), t("ws.lead")),
     h("div", { class: "card" }, h("h2", {}, t("ws.current_title")), h("div", { class: "mono", style: "overflow-wrap:anywhere" }, S.state.workspace),
       h("div", { class: "row", style: "margin-top:12px" },

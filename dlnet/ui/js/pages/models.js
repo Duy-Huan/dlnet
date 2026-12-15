@@ -1,6 +1,6 @@
 import { api, fileUrl } from "../api.js";
 import { clickRow, ctaLink, empty, head, rowLink, table } from "../components.js";
-import { count, fmt, h, store, t } from "../core.js";
+import { count, fmt, h, put, store, t } from "../core.js";
 
 export async function viewModels(main) {
   const { models } = await api("GET", "/api/models");
@@ -16,7 +16,7 @@ export async function viewModels(main) {
     let rows = models.filter((m) => (!st.run || m.run === st.run) && (!st.q || [m.name, m.run, m.family, m.task].join(" ").toLowerCase().includes(st.q)));
     const key = { val: (m) => -(m.val ?? -Infinity), test: (m) => -(m.test ?? -Infinity), params: (m) => m.params ?? Infinity }[st.sort];
     if (key) rows = rows.slice().sort((a, b) => key(a) - key(b));
-    body.replaceChildren(...(rows.length ? rows.map((m) => clickRow("#/designs/model/" + encodeURIComponent(m.run + "/" + m.name),
+    put(body, ...(rows.length ? rows.map((m) => clickRow("#/designs/model/" + encodeURIComponent(m.run + "/" + m.name),
       h("td", {}, m.diagram ? h("img", { class: "thumb", src: fileUrl(m.diagram), alt: "", loading: "lazy" }) : h("span", { class: "tag" }, "—")),
       h("td", {}, rowLink("#/designs/model/" + encodeURIComponent(m.run + "/" + m.name), h("span", { class: "mono" }, m.name)), h("span", { class: "sub" }, [m.family, m.task].filter(Boolean).join(" · "))),
       h("td", {}, m.run, h("span", { class: "sub" }, "#" + m.rank)),
@@ -26,7 +26,7 @@ export async function viewModels(main) {
       h("td", {}, m.trained ? h("span", { class: "tag" }, t("models.trained")) : null)))
       : [h("tr", {}, h("td", { colspan: 8 }, models.length ? empty(t("common.no_match")) : empty(t("models.empty"), ctaLink("#/start/new", t("runs.new"), true), ctaLink("#/designs", t("nav.runs")))))]));
   }
-  main.replaceChildren(
+  put(main, 
     head(t("models.title"), t("models.lead", { n: models.length, r: runs.length }), search, runSel, sortSel),
     table([{ label: "" }, { label: t("run.col.network") }, { label: t("models.run") }, { label: t("run.col.params"), r: 1 }, { label: t("models.flops"), r: 1 },
       { label: t("runs.col.val"), r: 1 }, { label: t("runs.col.test"), r: 1 }, { label: "" }], body, 820));

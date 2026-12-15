@@ -25,27 +25,71 @@ A run started in a terminal (`dlnet design ... --out runs/name`) inside the work
 
 ## Screens
 
-Left sidebar: **Overview, Runs, Models, Training Lab, Jobs, Files, Commands, AI, System**, the **New run** button, and the workspace folder (click to change it). A green dot next to AI means the MCP server is running; the number on Jobs is the number of running jobs.
+The dashboard follows the agent workflow, in five sections. The left navigation lists them, the tabs under the header list the pages of the current section, and the **New design** button in the header is always there. A green dot next to Connect means the MCP server is running; the number next to Lab is the number of running jobs. The workspace folder is in the header (click it to change it).
 
-1. **Overview**: number of runs, designed networks, running / failed jobs, the state of the MCP server and the active AI clients; the latest job, the latest results, the three AI clients and their most recent tool calls. Refreshes itself every few seconds.
-2. **Runs**: every folder in `runs/` with top-1, val (± deviation), test, time and status; there is a search box. Click one to see details:
+| Section | Pages (hash) | What it is for |
+|---|---|---|
+| **Start** | Overview `#/start`, New design `#/start/new`, Workspace `#/start/workspace` | where the work begins |
+| **Designs** | Runs `#/designs`, Run detail `#/designs/run/<name>`, Models `#/designs/models`, Model detail `#/designs/model/<run>/<package>` | what DLNet designed |
+| **Lab** | Trials `#/lab`, Jobs `#/lab/jobs`, Commands `#/lab/commands/<command>` | training, sweeps, Google Colab, logs, every CLI command |
+| **Files** | `#/files` | the workspace folder |
+| **Connect** | AI & MCP `#/connect`, System `#/connect/system` | agents, MCP server, this computer |
+
+Hashes of the older nine-page layout (`#/overview`, `#/runs`, `#/run/<name>`, `#/models`, `#/model/...`, `#/jobs`, `#/commands`, `#/ai`, `#/system`, `#/new`, `#/workspace`) redirect to the pages above, so old links keep working. A hash that matches no page shows a "Page not found" page with links back.
+
+### Start
+
+1. **Overview**: six KPI cards, each with a status pill (text plus an icon, never colour alone): runs, designed networks, running jobs, failed jobs, the MCP server and the active AI clients; the active jobs, the latest results, the three AI clients and their most recent tool calls. It refreshes itself every few seconds. Empty areas say what to do next (New design, Add data, Connect an AI).
+2. **New design**: choose the input (or import from the machine) and the ground truth (a hyperspectral image needs a `.mat` label file; DLNet guesses the file with `gt` in its name), the output name (set automatically if left empty), the budget, the number of baselines, and the papers to compare. The **Advanced options** section has every remaining option of `dlnet design`, read from the CLI; whichever option you set, the dashboard runs the CLI command with exactly that option. **Estimate first** runs `dlnet plan` (below).
+3. **Workspace**: the current folder, the recent ones, a folder picker and "create a workspace".
+
+### Designs
+
+4. **Runs**: every folder in `runs/` with top-1, val (± deviation), test, time and status; there is a search box. Open one to see details (breadcrumb: Designs › Runs › name):
    - the Top-K table, the best classical baseline and each paper (last column: Δ test against top-1 together with the Holm-corrected p-value);
    - the block diagram of top-1, the main files, download the whole run as a `.zip`;
    - the command that was run, the LaTeX table, the log;
    - **Open folder** (in the machine's file manager), **Stop** while it is still running, **Move to trash** (moves to `runs/_trash/`, nothing is deleted).
-3. **Models**: every network proposed by the runs (one row per Top-K package) with a thumbnail diagram, network family, number of parameters, FLOPs, val, test; search, filter by run, sort. Click a network:
+5. **Models**: every network proposed by the runs (one row per Top-K package) with a thumbnail diagram, network family, number of parameters, FLOPs, val, test; search, filter by run, sort. Open a network (breadcrumb: Designs › Runs › run › network):
    - the block diagram, the architecture as a zoo spec, the package files, and `report.md`, `model.py` (pure PyTorch), `config.yaml`, `train.py`, `predict.py` viewable right on the page;
    - **Full training…** and **Predict…**: choose data in the workspace (or import from the machine) and run `dlnet_train` / `dlnet_predict` as a job;
    - **Pure PyTorch** (`dlnet standalone`), download `.zip`, open folder.
-3b. **Training Lab** (`#/lab`): every real training of the designed networks (each one is a folder `trials/<id>/`, also readable with `dlnet trials` and the MCP tool `dlnet_trials`...). The list is filterable by status and updates live; the detail of one training has loss / validation curves per epoch, a table of the hyperparameters used compared with the designed ones that were found, the analysis report, and the buttons **Stop, Resume** (from a checkpoint), **Clone, Use weights** (copied into the package for prediction), **Delete**. **New training…** picks the network, data, target column and epochs / seed / lr / wd / batch / device / numeric precision; tick two or more runs and then **Compare** to overlay the curves and place the hyperparameters side by side.
-4. **Jobs and logs**: every job of the workspace, including jobs started by AI through the MCP server or by another DLNet process, labeled with the source (dashboard, AI client, other process). Filter by running / failed / source. The log of a running job scrolls live (scroll up to stop following), download the log, see the command, **Stop** the job. A job started by AI is stopped through the very MCP server that ran it; a job from another process must be stopped in that process.
-5. **Files**: the workspace file tree, drag and drop to upload (data into `data/`, `.yaml` into `papers/`), or **Import from this computer…**: browse any folder on the machine and copy files into the workspace (large data does not need to go through the browser). Click a file to see what DLNet recognizes it as (image, hyperspectral image, table...), its size, the number of classes; text files show their content.
-6. **New run**: choose the input (or import from the machine) and the ground truth (a hyperspectral image needs a `.mat` label file; DLNet guesses the file with `gt` in its name), the output name (set automatically if left empty), the budget, the number of baselines, and the papers to compare. The **Advanced options** section has every remaining option of `dlnet design`, read from the CLI; whichever option you set, the dashboard runs the CLI command with exactly that option. **Estimate first** runs `dlnet plan` (below).
-7. **Commands**: every CLI command (`design`, `plan`, `paper`, `notebook`, `standalone`, `latex`, `unfold`, `gan`, `selfcheck`, `zoo`) as a form with each option, **taken directly from the CLI's argument parser** (`dlnet/cli_schema.py`): add an option to the CLI and the form has it immediately, with no interface change (`tests/test_dashboard.py` checks this for every command). A command runs only if it is valid according to the CLI's own parser; it runs as a job in the workspace and opens the log page. Three commands have no form: `ui` (the dashboard itself), `serve` (managed by the AI page), `run-script` (runs any Python file; training and prediction are on the Models page).
-8. **AI** (below).
-9. **System**: DLNet and PyTorch versions, device (CPU / CUDA / MPS), number of threads, the catalog of 221 zoo modules with search and filtering by input kind, and the **Self-check** button (`dlnet selfcheck`).
 
-## AI page: managing the MCP server and clients
+### Lab
+
+6. **Trials** (`#/lab`): every real training of the designed networks (each one is a folder `trials/<id>/`, also readable with `dlnet trials` and the MCP tool `dlnet_trials`...). The list is filterable by status and updates live; the detail of one training has loss / validation curves per epoch, a table of the hyperparameters used compared with the designed ones that were found, the analysis report, and the buttons **Stop, Resume** (from a checkpoint), **Clone, Use weights** (copied into the package for prediction), **Delete**. **New training…** picks the network, data, target column and epochs / seed / lr / wd / batch / device / numeric precision; tick two or more runs and then **Compare** to overlay the curves and place the hyperparameters side by side. The same page holds the **Google Colab** card (login, compute units, sessions, thresholds) and the **Sweeps** card (hyperparameter grids over local and Colab backends).
+7. **Jobs and logs**: every job of the workspace, including jobs started by AI through the MCP server or by another DLNet process, labeled with the source (dashboard, AI client, other process). Filter by running / failed / source. The log of a running job scrolls live (scroll up to stop following), download the log, see the command, **Stop** the job. A job started by AI is stopped through the very MCP server that ran it; a job from another process must be stopped in that process. A screen reader is told when the selected job changes state (a polite live region), not on every log line.
+8. **Commands**: every CLI command (`design`, `plan`, `paper`, `notebook`, `standalone`, `latex`, `unfold`, `gan`, `selfcheck`, `zoo`) as a form with each option, **taken directly from the CLI's argument parser** (`dlnet/cli_schema.py`): add an option to the CLI and the form has it immediately, with no interface change (`tests/test_dashboard.py` checks this for every command). A command runs only if it is valid according to the CLI's own parser; it runs as a job in the workspace and opens the log page. Three commands have no form: `ui` (the dashboard itself), `serve` (managed by the Connect page), `run-script` (runs any Python file; training and prediction are on the Models page).
+
+### Files
+
+9. **Files**: the workspace file tree, drag and drop to upload (data into `data/`, `.yaml` into `papers/`), or **Import from this computer…**: browse any folder on the machine and copy files into the workspace (large data does not need to go through the browser). Click a file to see what DLNet recognizes it as (image, hyperspectral image, table...), its size, the number of classes; text files show their content. An empty workspace offers the import button.
+
+### Connect
+
+10. **AI & MCP** (below): the registration commands, the MCP server, the AI clients, sessions and recent tool calls.
+11. **System**: DLNet and PyTorch versions, device (CPU / CUDA / MPS), number of threads, the catalog of 221 zoo modules with search and filtering by input kind, and the **Self-check** button (`dlnet selfcheck`).
+
+### Keyboard, screen readers, small screens
+
+- A **Skip to content** link is the first stop of the Tab key. On every change of page, focus moves to the main area and the page title is announced; the browser tab title follows the page.
+- Table rows are real links (the first cell), so Tab / Enter / middle-click work; a click anywhere on the row also opens it. Dialogs are `role="dialog"`: focus moves in, Tab stays inside, Esc closes, and focus returns to the button that opened it.
+- Status is always text **and** an icon (✓ done, ↻ running, ✕ failed, ○ stopped...), never only a colour.
+- Problems are explained, not dumped: an expired session token shows a banner with **Reload** (the server was restarted), a stopped server shows a banner with **Retry**, and a server error shows a short message with a **Technical details** disclosure. Every empty list says what to do next.
+- Under 640px wide, tables collapse to stacked cards (each value carries its column name), the navigation scrolls sideways, and the header keeps the **New design** button.
+
+## AI & MCP page (Connect): registering DLNet and managing the MCP server and clients
+
+**Register DLNet in an agent toolbox.** The top card lists the exact commands, each with a Copy button; paste one into the agent's MCP configuration:
+
+| Way | Command | Note |
+|---|---|---|
+| Stdio through npx | `npx -y dlnet-mcp` | launcher package `dlnet-mcp`; labelled "may not be published yet": if npx cannot find it use the next line |
+| Stdio through the CLI | `dlnet mcp --stdio` | the agent starts DLNet itself and talks over stdin/stdout; needs `dlnet` on its PATH |
+| HTTP | the server URL plus `Authorization: Bearer <token>` | the token is hidden on screen until you press Show; Copy always copies the real one |
+| Podman | `podman run --rm -p 127.0.0.1:8765:8765 -v ./work:/workspace:Z -e DLNET_TOKEN=<token> dlnet serve --host 0.0.0.0 --workspace /workspace` | only the MCP server, in a container |
+
+The stdio entries are the transport of the native stdio feature and the npm launcher; the dashboard only shows the commands.
 
 The **MCP server** (`dlnet serve`) runs as a child process of the dashboard:
 - Start, stop, restart, **Test connection** (the dashboard plays an MCP client itself: `initialize`, `tools/list`); shows the address, process and uptime.
@@ -79,7 +123,15 @@ In a container, the client's configuration lives on the host machine so the dash
 
 - The theme button in the top corner cycles between *Auto* (follows the operating system), *Light* and *Dark*. The choice is remembered.
 - Colors are declared only as CSS variables, and a test checks that both modes define every variable.
-- The interface is English only. Its strings live in one table, `dlnet/ui/i18n/en.json`; `tests/test_ui.py` checks that every key the code uses exists, that every key is used, that no string is empty, and that no string is hard-coded in `app.js`. When you add new text to the interface, add a key to `en.json`.
+- The interface is English only. Its strings live in one table, `dlnet/ui/i18n/en.json`; `tests/test_ui.py` checks, across every module under `dlnet/ui/js/`, that every key the code uses exists, that every key is used, and that no string is empty. When you add new text to the interface, add a key to `en.json`.
+
+## How the page is built
+
+Plain ES modules, **no build step** and no network access beyond this machine: `dlnet/ui/index.html` loads `js/main.js`, which imports `router.js` (hash routing, redirects, focus and title), `api.js` (every request; failures become friendly errors), `components.js` (modal, tables, empty states, breadcrumbs), `core.js` (state, string table, DOM helper `h()`, `put()`, formatters) and one file per page under `js/pages/`. Data is put on the page with `textContent` only, never as HTML. The files are listed in `pyproject.toml` (`package-data`), and a test fails if one is missing.
+
+## How the page is built
+
+Plain ES modules, **no build step** and no network access beyond this machine: `dlnet/ui/index.html` loads `js/main.js`, which imports `router.js` (hash routing, redirects, focus and title), `api.js` (every request; failures become friendly errors), `components.js` (modal, tables, empty states, breadcrumbs), `core.js` (state, string table, DOM helper `h()`, `put()`, formatters) and one file per page under `js/pages/`. Data is put on the page with `textContent` only, never as HTML. The files are listed in `pyproject.toml` (`package-data`), and a test fails if one is missing.
 
 ## Estimating before you run: `dlnet plan`
 

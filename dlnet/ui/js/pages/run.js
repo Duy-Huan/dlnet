@@ -1,6 +1,6 @@
 import { api, fileUrl, tool } from "../api.js";
 import { act, clickRow, copy, crumbs, head, rowLink, table, toast } from "../components.js";
-import { S, busy, bytes, commandText, every, fmt, h, oneLine, statusText, t } from "../core.js";
+import { S, busy, bytes, commandText, every, fmt, h, oneLine, put, statusText, t } from "../core.js";
 import { verdictText } from "./runs.js";
 
 export async function viewRun(main, name) {
@@ -81,7 +81,7 @@ export async function viewRun(main, name) {
     }
     if (d.log && d.log.length && busy(run.status)) kids.push(h("section", {}, h("h2", {}, t("run.log")), h("pre", { class: "code" }, d.log.join("\n"))));
     const sub = b ? [b.task, t("run.metric", { m: b.metric }), (b.budget || {}).budget ? t("run.budget", { b: b.budget.budget }) : null].filter(Boolean).join(" · ") : null;
-    main.replaceChildren(crumbs({ label: t("nav.designs"), href: "#/designs" }, { label: t("nav.runs"), href: "#/designs" }, { label: name }),
+    put(main, crumbs({ label: t("nav.designs"), href: "#/designs" }, { label: t("nav.runs"), href: "#/designs" }, { label: name }),
       head(name, sub, ...actions), ...kids);
     return busy(run.status);
   }

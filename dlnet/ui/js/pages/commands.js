@@ -1,6 +1,6 @@
 import { api } from "../api.js";
 import { act, copy, head, pickPath, toast } from "../components.js";
-import { h, oneLine, store, t } from "../core.js";
+import { h, oneLine, put, store, t } from "../core.js";
 import { cliLine, commands, optionForm } from "../forms.js";
 
 export async function viewCommands(main, rest) {
@@ -12,7 +12,7 @@ export async function viewCommands(main, rest) {
   const update = () => { pre.textContent = cliLine(current.name, current.options, values); };
   const req = current.options.filter((o) => o.required);
   const opt = current.options.filter((o) => !o.required);
-  main.replaceChildren(
+  put(main, 
     head(t("cmd.title"), t("cmd.lead")),
     h("div", { class: "split" },
       h("nav", { class: "side" }, h("div", { class: "list card", style: "padding:6px" }, cmds.map((c) => c.options

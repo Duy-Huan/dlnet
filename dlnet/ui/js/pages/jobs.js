@@ -1,6 +1,6 @@
 import { api, fileUrl } from "../api.js";
 import { act, copy, ctaLink, empty, head, toast } from "../components.js";
-import { S, ago, busy, bytes, commandText, duration, every, h, oneLine, statusEl, statusText, store, t, when } from "../core.js";
+import { S, ago, busy, bytes, commandText, duration, every, h, oneLine, put, statusEl, statusText, store, t, when } from "../core.js";
 
 export async function viewJobs(main, _rest, params) {
   const st = { id: params.id || null, filter: store("jobs_filter") || "all", offset: 0, follow: true, jobs: [] };
@@ -11,13 +11,13 @@ export async function viewJobs(main, _rest, params) {
   const filters = h("div", { class: "tabs" });
   logPre.addEventListener("scroll", () => { st.follow = logPre.scrollTop + logPre.clientHeight >= logPre.scrollHeight - 8; });
   function drawFilters() {
-    filters.replaceChildren(...["all", "active", "failed", "ui", "mcp"].map((f) => h("button", { type: "button", class: f === st.filter ? "on" : "",
+    put(filters, ...["all", "active", "failed", "ui", "mcp"].map((f) => h("button", { type: "button", class: f === st.filter ? "on" : "",
       onclick: () => { st.filter = f; store("jobs_filter", f); drawFilters(); drawList(); } }, t("jobs.filter." + f))));
   }
   function drawList() {
     const keep = (j) => st.filter === "all" || (st.filter === "active" && busy(j.status)) || (st.filter === "failed" && (j.status === "failed" || j.status === "lost")) || j.origin === st.filter;
     const shown = st.jobs.filter(keep);
-    list.replaceChildren(...(shown.length ? shown.map((j) => h("button", { class: "item" + (j.job_id === st.id ? " on" : ""), type: "button", onclick: () => select(j.job_id) },
+    put(list, ...(shown.length ? shown.map((j) => h("button", { class: "item" + (j.job_id === st.id ? " on" : ""), type: "button", onclick: () => select(j.job_id) },
       h("span", { class: "two" }, h("span", { class: "mono", title: j.title }, j.title), h("span", { class: "meta" }, t("origin." + j.origin) + " · " + ago(j.created) + (j.run_seconds ? " · " + duration(j.run_seconds) : ""))),
       statusEl(j.status))) : [empty(t("jobs.empty"), ctaLink("#/start/new", t("runs.new"), true), ctaLink("#/lab/commands", t("nav.commands")))]));
   }
@@ -31,7 +31,7 @@ export async function viewJobs(main, _rest, params) {
     tick();
   }
   async function tick() {
-    if (!st.id) { detail.replaceChildren(h("p", { class: "hint" }, t("jobs.pick"))); return; }
+    if (!st.id) { put(detail, h("p", { class: "hint" }, t("jobs.pick"))); return; }
     const r = await api("GET", "/api/job/log?id=" + encodeURIComponent(st.id) + "&offset=" + st.offset);
     const j = r.job;
     if (st.liveFor !== j.job_id) { st.liveFor = j.job_id; st.liveStatus = j.status; }
@@ -49,7 +49,7 @@ export async function viewJobs(main, _rest, params) {
         j.out ? h("a", { class: "btn", href: j.out.startsWith("runs/") && j.out.split("/").length === 2 ? "#/designs/run/" + encodeURIComponent(j.out.split("/")[1]) : fileUrl(j.out) }, t("jobs.output")) : null,
         h("a", { class: "btn", href: fileUrl(j.log, true) }, t("jobs.download_log")),
         busy(j.status) ? h("button", { type: "button", class: "danger", onclick: act(async () => { await api("POST", "/api/job/cancel", { id: j.job_id }); toast(t("run.cancelled")); tick(); }) }, t("jobs.cancel")) : null));
-    detail.replaceChildren(headEl, cmd ? h("details", { style: "margin-bottom:10px" }, h("summary", { class: "hint" }, t("run.command")),
+    put(detail, headEl, cmd ? h("details", { style: "margin-bottom:10px" }, h("summary", { class: "hint" }, t("run.command")),
       h("div", { class: "row", style: "align-items:flex-start; margin-top:8px" }, h("pre", { class: "code", style: "flex:1" }, cmd), h("button", { type: "button", class: "chip", onclick: () => copy(oneLine(cmd)) }, t("common.copy")))) : null,
       logPre, h("p", { class: "hint" }, t("jobs.log_hint", { size: bytes(r.size) })));
   }
@@ -58,7 +58,7 @@ export async function viewJobs(main, _rest, params) {
     if (!st.id && st.jobs.length) st.id = (st.jobs.find((j) => busy(j.status)) || st.jobs[0]).job_id;
     drawList();
   }
-  main.replaceChildren(head(t("jobs.title"), t("jobs.lead")), live,
+  put(main, head(t("jobs.title"), t("jobs.lead")), live,
     h("div", { class: "split" }, h("div", { class: "side" }, filters, h("div", { class: "card", style: "padding:6px; max-height:70vh; overflow:auto" }, list)), detail));
   drawFilters();
   await load();

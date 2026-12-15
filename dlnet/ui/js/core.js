@@ -1,6 +1,5 @@
 /* Shared state, string table, DOM helper and formatters. Imported by every other module. */
 
-
 export const TOKEN = document.querySelector('meta[name="dlnet-token"]').content;
 export const VERSION = document.querySelector('meta[name="dlnet-version"]').content;
 export const BUDGETS = ["5m", "10m", "1h", "400ep"];
@@ -38,6 +37,13 @@ export function h(tag, attrs, ...kids) {
     if (c === null || c === undefined || c === false) continue;
     el.append(c instanceof Node ? c : document.createTextNode(String(c)));
   }
+  return el;
+}
+
+/** Replaces the children of `el`. Unlike el.replaceChildren(), a null / false / undefined child is skipped
+ * (the DOM method would print the word "null"), and nested arrays are flattened. */
+export function put(el, ...kids) {
+  el.replaceChildren(...kids.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
   return el;
 }
 

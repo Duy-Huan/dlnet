@@ -69,7 +69,7 @@ a:hover { color: var(--accent-hover); }
 .dot { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong); }
 .dot.on { background: var(--ok); }
 .ws { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 4px; }
-main { padding: 32px 36px 72px; outline: none; min-width: 0; max-width: 1280px; }
+main { padding: 32px 36px 72px; min-width: 0; max-width: 1280px; }
 main.narrow { max-width: 820px; }
 h1 { margin: 0 0 6px; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
 h2 { margin: 0 0 12px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
@@ -230,7 +230,7 @@ details.more pre.code { margin-top: 8px; }
   tbody tr:last-child td { border-bottom: 0; }
   tr.sep td { border-top: 0; }
   td { border: 0; padding: 4px 0; display: flex; justify-content: space-between; gap: 14px; text-align: right; }
-  td > :first-child { text-align: left; }
+  td:empty { display: none; }
   td::before { content: attr(data-label); flex: none; color: var(--muted); font-size: 12px; text-align: left; }
   tr.whole { border: 0; background: none; padding: 0; }
   tr.whole td::before { content: none; }
@@ -245,3 +245,4 @@ details.more pre.code { margin-top: 8px; }
 svg.curve { width: 100%; height: auto; max-height: 240px; }
 svg.curve .cf { fill: none; stroke: var(--line-strong); }
 svg.curve .ct { fill: var(--muted); font-size: 11px; font-family: inherit; }
+main:focus, main:focus-visible { outline: none; }  /* focus moves here on a route change; the page title is announced instead */

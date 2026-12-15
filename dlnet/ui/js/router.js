@@ -3,7 +3,7 @@
  * announces the page title. */
 
 import { ctaLink, head, subnav } from "./components.js";
-import { S, VERSION, h, t } from "./core.js";
+import { S, VERSION, h, put, t } from "./core.js";
 import { viewCommands } from "./pages/commands.js";
 import { viewConnect } from "./pages/connect.js";
 import { viewFiles } from "./pages/files.js";
@@ -18,15 +18,15 @@ import { viewStart } from "./pages/start.js";
 import { viewSystem } from "./pages/system.js";
 import { viewWorkspace } from "./pages/workspace.js";
 
-/* path -> page. `rest` means the page takes the remaining path (a run name, a command...). */
+/* path -> page. `rest` means the page takes the remaining path (a run name, a command...); `need` that it must have one. */
 export const ROUTES = {
   "start": { view: viewStart, nav: "start", title: () => t("nav.overview") },
   "start/new": { view: viewNew, nav: "start", title: () => t("new.title"), narrow: true },
   "start/workspace": { view: viewWorkspace, nav: "start", title: () => t("ws.title"), narrow: true },
   "designs": { view: viewRuns, nav: "designs", title: () => t("nav.runs") },
-  "designs/run": { view: viewRun, nav: "designs", title: () => t("nav.run"), rest: true, sub: "designs" },
+  "designs/run": { view: viewRun, nav: "designs", title: () => t("nav.run"), rest: true, need: true, sub: "designs" },
   "designs/models": { view: viewModels, nav: "designs", title: () => t("nav.models") },
-  "designs/model": { view: viewModel, nav: "designs", title: () => t("nav.model"), rest: true, sub: "designs/models" },
+  "designs/model": { view: viewModel, nav: "designs", title: () => t("nav.model"), rest: true, need: true, sub: "designs/models" },
   "lab": { view: viewLab, nav: "lab", title: () => t("nav.trials") },
   "lab/jobs": { view: viewJobs, nav: "lab", title: () => t("nav.jobs") },
   "lab/commands": { view: viewCommands, nav: "lab", title: () => t("nav.commands"), rest: true },
@@ -60,7 +60,7 @@ export function resolve(path) {
     const def = ROUTES[key];
     if (!def || (n === 2 && segs.length < 2)) continue;
     const rest = segs.slice(n).join("/");
-    if (rest && !def.rest) continue;
+    if ((rest && !def.rest) || (def.need && !rest)) continue;
     return { key, rest, def };
   }
   return { key: null, rest: "", def: null };
@@ -74,18 +74,18 @@ function announce(text) {
 }
 
 function notFound(main, raw) {
-  main.replaceChildren(head(t("notfound.title"), t("notfound.lead", { path: "#/" + raw })),
+  put(main, head(t("notfound.title"), t("notfound.lead", { path: "#/" + raw })),
     h("div", { class: "row" }, ctaLink("#/start", t("notfound.start"), true), ctaLink("#/designs", t("notfound.designs")), ctaLink("#/lab", t("notfound.lab"))));
 }
 
 /** A failed page: a friendly headline, a retry, and the technical details folded away. */
 export function errorPage(main, err) {
-  main.replaceChildren(h("h1", {}, t("error.title")), h("p", { class: "bad", role: "alert" }, err.message),
+  put(main, h("h1", {}, t("error.title")), h("p", { class: "bad", role: "alert" }, err.message),
     h("div", { class: "row" }, h("button", { type: "button", class: "primary", onclick: () => window.dispatchEvent(new HashChangeEvent("hashchange")) }, t("error.retry"))),
     err.detail && err.detail !== err.message ? h("details", { class: "more" }, h("summary", {}, t("error.details")), h("pre", { class: "code" }, err.detail)) : null);
 }
 
-let lastHash = null;
+let lastHash = null;  // null until the first page is shown: focus stays on the skip link at load
 
 export async function route() {
   clearInterval(S.timer);
@@ -100,7 +100,8 @@ export async function route() {
   const { key, rest, def } = resolve(path);
   const params = Object.fromEntries(new URLSearchParams(query || ""));
   const main = document.getElementById("view");
-  const moved = raw !== lastHash;
+  const moved = lastHash !== null && raw !== lastHash;
+  const initial = lastHash === null;
   lastHash = raw;
   for (const a of document.querySelectorAll("[data-nav]")) {
     const on = def && a.dataset.nav === def.nav;
@@ -121,6 +122,7 @@ export async function route() {
       errorPage(main, e);
     }
   }
+  if (initial) announce(def ? def.title() : t("notfound.title"));
   if (moved) {
     announce(def ? def.title() : t("notfound.title"));
     window.scrollTo(0, 0);

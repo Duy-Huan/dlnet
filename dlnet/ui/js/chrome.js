@@ -1,11 +1,11 @@
 /* The page frame: version, theme, workspace link, and the live signals in the navigation. */
 
 import { api } from "./api.js";
-import { S, VERSION, busy, icon, store, t } from "./core.js";
+import { S, VERSION, busy, icon, put, store, t } from "./core.js";
 
 export function applyChrome() {
   for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = t(el.dataset.i18n);
-  for (const el of document.querySelectorAll("[data-ico]")) el.replaceChildren(icon(el.dataset.ico));
+  for (const el of document.querySelectorAll("[data-ico]")) put(el, icon(el.dataset.ico));
   document.getElementById("ver").textContent = VERSION;
   const th = store("theme") || "auto";
   const btn = document.getElementById("theme");

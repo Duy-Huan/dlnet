@@ -1,6 +1,6 @@
 import { api, fileUrl, tool } from "../api.js";
 import { act, copy, crumbs, head, importFromComputer, kv, modal, toast } from "../components.js";
-import { DATA_EXT, bytes, count, ext, fmt, h, t } from "../core.js";
+import { DATA_EXT, bytes, count, ext, fmt, h, put, t } from "../core.js";
 import { csvColumns, guessTarget } from "../forms.js";
 
 export async function viewModel(main, path) {
@@ -63,14 +63,14 @@ export async function viewModel(main, path) {
   }
   const show = async (f) => {
     const r = await tool("dlnet_read_file", { path: pkg + "/" + f, limit: 60000 });
-    out.replaceChildren(h("div", { class: "row", style: "justify-content:space-between; margin-bottom:8px" }, h("span", { class: "mono" }, f),
+    put(out, h("div", { class: "row", style: "justify-content:space-between; margin-bottom:8px" }, h("span", { class: "mono" }, f),
       h("div", { class: "row" }, h("button", { type: "button", class: "chip", onclick: () => copy(r.text) }, t("common.copy")), h("a", { class: "btn", href: fileUrl(pkg + "/" + f, true) }, t("common.download")))),
       h("pre", { class: "code", style: "max-height:60vh; overflow:auto" }, r.text + (r.more ? "\n…" : "")));
   };
   const tabs = h("div", { class: "tabs", role: "tablist" }, ["report.md", "model.py", "config.yaml", "train.py", "predict.py"].filter(has).map((f) =>
     h("button", { type: "button", role: "tab", "aria-selected": "false", onclick: (e) => { for (const b of tabs.children) { b.classList.toggle("on", b === e.currentTarget); b.setAttribute("aria-selected", b === e.currentTarget ? "true" : "false"); } show(f).catch((err) => toast(err.message)); } }, f)));
   const spec = cfg.spec || cfg.architecture;
-  main.replaceChildren(
+  put(main, 
     crumbs({ label: t("nav.designs"), href: "#/designs" }, { label: t("nav.runs"), href: "#/designs" }, { label: run, href: "#/designs/run/" + encodeURIComponent(run) }, { label: name }),
     head(name, [cfg.family, cfg.task || cfg.domain].filter(Boolean).join(" · ") || pkg,
       h("button", { type: "button", class: "primary", onclick: () => dataPicker(t("models.train"), (d) => trainDialog(d)) }, t("models.train")),

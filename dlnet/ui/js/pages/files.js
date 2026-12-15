@@ -1,6 +1,6 @@
 import { api, fileUrl, tool } from "../api.js";
 import { act, empty, head, importFromComputer, kv, toast } from "../components.js";
-import { DATA_EXT, TEXT_EXT, TOKEN, bytes, ext, h, t } from "../core.js";
+import { DATA_EXT, TEXT_EXT, TOKEN, bytes, ext, h, put, t } from "../core.js";
 
 export async function viewFiles(main) {
   const tree = h("div", { class: "list" });
@@ -38,17 +38,17 @@ export async function viewFiles(main) {
       kids.push(info);
       actions.append(h("a", { class: "btn primary", href: "#/start/new?data=" + encodeURIComponent(entry.path) }, t("files.use_input")));
       if (e === ".csv") {
-        info.replaceChildren(h("p", { class: "hint" }, t("files.csv_hint")));
+        put(info, h("p", { class: "hint" }, t("files.csv_hint")));
       } else tool("dlnet_profile", { data: entry.path }).then((p) => {
         if (selected !== entry.path) return;
         const pr = p.profile || {};
-        info.replaceChildren(
+        put(info, 
           kv(t("files.kind"), t("kind." + (p.plugin || "unknown"))),
           kv(t("files.task"), pr.task || "—"),
           kv(t("files.shape"), pr.shape ? pr.shape.join(" × ") : (pr.n_features ? t("files.features", { n: pr.n_features }) : "—")),
           kv(t("files.samples"), pr.n_train ? t("files.train_samples", { n: pr.n_train }) : "—"),
           kv(t("files.classes"), pr.n_classes || "—"));
-      }).catch((err) => { if (selected === entry.path) info.replaceChildren(h("p", { class: "hint warn" }, t("files.not_data") + " " + err.message)); });
+      }).catch((err) => { if (selected === entry.path) put(info, h("p", { class: "hint warn" }, t("files.not_data") + " " + err.message)); });
     }
     if (TEXT_EXT.includes(e) && entry.bytes < 2_000_000) {
       const pre = h("pre", { class: "code", style: "max-height:420px; overflow:auto" }, "…");
@@ -59,7 +59,7 @@ export async function viewFiles(main) {
     actions.append(h("a", { class: "btn", href: fileUrl(entry.path), target: "_blank", rel: "noopener" }, t("files.open_raw")),
       h("a", { class: "btn", href: fileUrl(entry.path, true) }, t("common.download")));
     kids.push(actions);
-    preview.replaceChildren(...kids);
+    put(preview, ...kids);
   }
   async function load() {
     const r = await tool("dlnet_files", { depth: 3, limit: 600 });
@@ -73,10 +73,10 @@ export async function viewFiles(main) {
       items.push(h("button", { class: "item", type: "button", "data-path": e.path, onclick: () => show(e) },
         h("span", { class: "mono", title: e.path }, e.path.slice(folder === "./" ? 0 : folder.length)), h("span", { class: "meta" }, bytes(e.bytes))));
     }
-    tree.replaceChildren(...(items.length ? items : [empty(t("files.empty"), h("button", { type: "button", class: "primary", onclick: () => importFromComputer(() => load()) }, t("files.import")))]));
-    if (!selected) preview.replaceChildren(h("p", { class: "hint" }, t("files.pick")));
+    put(tree, ...(items.length ? items : [empty(t("files.empty"), h("button", { type: "button", class: "primary", onclick: () => importFromComputer(() => load()) }, t("files.import")))]));
+    if (!selected) put(preview, h("p", { class: "hint" }, t("files.pick")));
   }
-  main.replaceChildren(
+  put(main, 
     head(t("files.title"), t("files.lead"),
       h("button", { type: "button", class: "primary", onclick: () => importFromComputer(() => load()) }, t("files.import")),
       h("button", { type: "button", onclick: act(() => api("POST", "/api/reveal", { path: "data" })) }, t("common.reveal"))),
