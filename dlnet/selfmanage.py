@@ -508,8 +508,17 @@ def update(via: str | None = None, yes: bool = False, target: str | None = None,
     return out
 
 
+def assume_yes(cmd: list[str]) -> list[str]:
+    """`apt` / `dnf` ask "Is this ok [y/N]" and abort when no terminal answers. DLNet only runs a
+    package command after the user passed `--yes`, so ask the package manager not to ask again."""
+    i = 1 if cmd[:1] == ["sudo"] else 0
+    if len(cmd) > i + 1 and cmd[i] in ("apt", "dnf") and "-y" not in cmd:
+        return [*cmd[: i + 2], "-y", *cmd[i + 2 :]]
+    return cmd
+
+
 def _run_all(cmds: list[list[str]]) -> bool:
-    return all(run_visible(c) == 0 for c in cmds)
+    return all(run_visible(assume_yes(c)) == 0 for c in cmds)
 
 
 def _apply_portable(archive: Path, tmp: Path, dest: Path, log) -> str:

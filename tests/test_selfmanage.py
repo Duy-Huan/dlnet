@@ -609,7 +609,7 @@ def test_uninstall_yes_removes_entries_keeps_the_rest(home, monkeypatch):
         assert mcp_clients.entry(c) is None
     assert not state.exists() and not (home / ".dlnet").exists()
     assert backup.exists() and str(backup) in out["backups"]  # never deleted
-    assert ran == [["sudo", "dnf", "remove", "dlnet"]] and out["package"]["done"]
+    assert ran == [["sudo", "dnf", "remove", "-y", "dlnet"]] and out["package"]["done"]
     assert "[codex]" not in mcp_clients.config_path("codex").read_text()
     assert (
         selfmanage.uninstall(yes=True)["steps"][0]["action"] != "remove-client-entry"
@@ -778,3 +778,15 @@ def test_the_opener_seams_call_the_shared_opener(monkeypatch):
     assert netutil._open("r1", 3) == "opened"
     assert mcp_tools._open("r2", 4) == "opened"  # the wrapper looks netutil._open up at call time
     assert seen == [("r1", 3), ("r2", 4)]
+
+
+def test_package_managers_are_not_asked_to_confirm_twice():
+    """Was: `dlnet uninstall --yes` ran `sudo dnf remove dlnet`, dnf asked "Is this ok [y/N]", got no
+    answer in a container / CI and aborted: the package stayed installed (found by the Fedora job)."""
+    a = selfmanage.assume_yes
+    assert a(["sudo", "dnf", "remove", "dlnet"]) == ["sudo", "dnf", "remove", "-y", "dlnet"]
+    assert a(["sudo", "apt", "install", "./x.deb"]) == ["sudo", "apt", "install", "-y", "./x.deb"]
+    assert a(["dnf", "upgrade", "./x.rpm"]) == ["dnf", "upgrade", "-y", "./x.rpm"]
+    assert a(["sudo", "dnf", "remove", "-y", "dlnet"]) == ["sudo", "dnf", "remove", "-y", "dlnet"]
+    assert a(["sudo", "dnf"]) == ["sudo", "dnf"] and a([]) == []
+    assert a(["sudo", "rm", "-rf", "/x"]) == ["sudo", "rm", "-rf", "/x"]

@@ -7,6 +7,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 ## [Unreleased]
 
 ### Fixed
+- `dlnet update --yes` and `dlnet uninstall --yes` ask `apt` / `dnf` not to ask again (`-y`): without a terminal the package manager aborted at "Is this ok [y/N]" and the package stayed installed. The rpm build skips rpm's post-build `rmbuild` step (it failed after the rpm was written), and the install test shows the container's output when it fails.
 - `Promote dev to main` no longer fails at startup: its `release` job now grants `id-token: write` (needed by the npm provenance job of `release.yml`; a called workflow cannot exceed its caller) and passes `secrets: inherit` so `NPM_TOKEN` reaches the publish step.
 
 ## [2.5.0] - 2026-12-15
