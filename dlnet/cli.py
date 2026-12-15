@@ -79,38 +79,74 @@ def advisor_presets():
     return PRESETS
 
 
-def _paper(args) -> int:
+def _paper_import(args) -> int:
+    """`dlnet paper import`: draft a card from the authors' class and check it."""
     import json
     from pathlib import Path
 
+    from . import paper, paper_import
+
+    need = [k for k in ("official_root", "repo", "commit", "entry", "dims", "name", "out", "classes")
+            if not getattr(args, k)]  # fmt: skip
+    if need:
+        raise SystemExit(
+            "paper import needs " + ", ".join("--" + k.replace("_", "-") for k in need)
+        )
+    off = {"repo": args.repo, "commit": args.commit, "entry": args.entry}
+    if json.loads(args.init_args):
+        off["init_args"] = json.loads(args.init_args)
+    dims = [int(x) for x in args.dims.split(",")]
+    try:
+        text = paper_import.draft(
+            off, args.official_root, args.kind, dims, args.name, args.classes, out_path=args.out
+        )
+    except paper_import.ImportUnsupported as e:
+        print(f"[paper] cannot draft a card: {e}\n        use the authors' class as it is: a card with "
+              "`official` and no `architecture` (fidelity level A), or write the network by hand")  # fmt: skip
+        return 1
+    Path(args.out).write_text(text, encoding="utf-8")
+    r = paper.check(paper.load(args.out))
+    print(f"[paper] {args.out}: {len(r['nodes'])} nodes, {r.get('params')} parameters; "
+          f"now run: dlnet paper verify {args.out} --official-root {args.official_root}")  # fmt: skip
+    return 0 if r["ok"] else 1
+
+
+def _paper_check(args, card, reports: list) -> int:
+    """One card of `dlnet paper check`: prints (or collects for --json) and returns 1 if it failed."""
+    from . import paper
+
+    r = paper.check(card, args.classes)
+    reports.append(r)
+    if args.json:
+        return int(not r["ok"])
+    print(f"[paper] {r['name']}: level {r['level']}, parameters {r.get('params')}"
+          + (f" (paper {r['reported_params']:,}, {r['params_diff']:+.1%})" if r.get("reported_params") else ""))  # fmt: skip
+    for n in r["nodes"]:
+        print(f"    {n['id']:<16} -> {n['kind']} {n['shape']}")
+    for issue in r["issues"]:
+        print(f"  problem: {issue}")
+    return int(not r["ok"])
+
+
+def _paper_verify(args, card) -> int:
+    """One card of `dlnet paper verify` against the authors' checkout; 1 unless level B."""
+    from . import paper
+
+    if not args.official_root:
+        raise SystemExit(
+            "paper verify needs --official-root (a checkout of the authors' repository)"
+        )
+    r = paper.verify(card, args.official_root)
+    print(f"[paper] {r['paper']}: level {r['level']}, parameters {r['params_card']:,} vs "
+          f"{r['params_official']:,}, max |diff| {r.get('max_abs_diff')}  {r.get('note', '')}")  # fmt: skip
+    return int(r["level"] != "B")
+
+
+def _paper(args) -> int:
     from . import paper
 
     if args.action == "import":
-        from . import paper_import
-
-        need = [k for k in ("official_root", "repo", "commit", "entry", "dims", "name", "out", "classes")
-                if not getattr(args, k)]  # fmt: skip
-        if need:
-            raise SystemExit(
-                "paper import needs " + ", ".join("--" + k.replace("_", "-") for k in need)
-            )
-        off = {"repo": args.repo, "commit": args.commit, "entry": args.entry}
-        if json.loads(args.init_args):
-            off["init_args"] = json.loads(args.init_args)
-        dims = [int(x) for x in args.dims.split(",")]
-        try:
-            text = paper_import.draft(
-                off, args.official_root, args.kind, dims, args.name, args.classes, out_path=args.out
-            )
-        except paper_import.ImportUnsupported as e:
-            print(f"[paper] cannot draft a card: {e}\n        use the authors' class as it is: a card with "
-                  "`official` and no `architecture` (fidelity level A), or write the network by hand")  # fmt: skip
-            return 1
-        Path(args.out).write_text(text, encoding="utf-8")
-        r = paper.check(paper.load(args.out))
-        print(f"[paper] {args.out}: {len(r['nodes'])} nodes, {r.get('params')} parameters; "
-              f"now run: dlnet paper verify {args.out} --official-root {args.official_root}")  # fmt: skip
-        return 0 if r["ok"] else 1
+        return _paper_import(args)
     if not args.cards:
         raise CliError("give at least one card file (.yaml/.json)")
     bad, reports = 0, []
@@ -118,31 +154,13 @@ def _paper(args) -> int:
         try:
             card = paper.load(path)
             if args.action == "check":
-                r = paper.check(card, args.classes)
-                reports.append(r)
-                if args.json:
-                    bad += not r["ok"]
-                    continue
-                print(f"[paper] {r['name']}: level {r['level']}, parameters {r.get('params')}"
-                      + (f" (paper {r['reported_params']:,}, {r['params_diff']:+.1%})" if r.get("reported_params") else ""))  # fmt: skip
-                for n in r["nodes"]:
-                    print(f"    {n['id']:<16} -> {n['kind']} {n['shape']}")
-                for issue in r["issues"]:
-                    print(f"  problem: {issue}")
-                bad += not r["ok"]
+                bad += _paper_check(args, card, reports)
             elif args.action == "build":
                 if not (args.out or args.into):
                     raise SystemExit("paper build needs --out DIR or --into <DLNet output folder>")
                 paper.build(card, args.out, args.into, args.classes)
             else:
-                if not args.official_root:
-                    raise SystemExit(
-                        "paper verify needs --official-root (a checkout of the authors' repository)"
-                    )
-                r = paper.verify(card, args.official_root)
-                print(f"[paper] {r['paper']}: level {r['level']}, parameters {r['params_card']:,} vs "
-                      f"{r['params_official']:,}, max |diff| {r.get('max_abs_diff')}  {r.get('note', '')}")  # fmt: skip
-                bad += r["level"] != "B"
+                bad += _paper_verify(args, card)
         except paper.CardError as e:
             print(f"[paper] {path}: {e}", file=sys.stderr if args.json else sys.stdout)
             bad += 1
