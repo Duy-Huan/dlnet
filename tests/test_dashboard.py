@@ -346,7 +346,10 @@ def test_pid_alive_and_jobs_of_other_processes_are_left_alone(tmp_path):
     mk = lambda i, owner, status="running": (ws.root / "jobs" / f"job-0101010101-00000{i}.json").write_text(json.dumps(
         {"id": f"job-0101010101-00000{i}", "kind": "design", "title": f"t{i}", "status": status, "argv": ["x"],
          "created": time.time() - i, "owner": owner}))  # fmt: skip
-    mk(1, os.getppid())  # running in a process that is alive (not this one)
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+    mk(
+        1, other.pid
+    )  # running in a process that is alive (not this one); os.getppid() is 0 in a container
     mk(2, dead.pid)  # its server died
     mk(3, os.getpid(), "succeeded")
     jobs = service.Jobs(ws)
@@ -377,6 +380,8 @@ def test_pid_alive_and_jobs_of_other_processes_are_left_alone(tmp_path):
         )
         assert {r["job_id"]: r["status"] for r in jobs.on_disk()}["job-0101010101-000004"] == "lost"
     finally:
+        other.kill()
+        other.wait()
         jobs.shutdown()
 
 
