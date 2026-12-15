@@ -15,7 +15,7 @@ import pytest
 from dlnet import ui_server
 
 UI = Path(__file__).resolve().parent.parent / "dlnet" / "ui"
-# keys built at run time in app.js: "<prefix>" + value; every key with the prefix counts as used
+# keys built at run time in ui/js/**: "<prefix>" + value; every key with the prefix counts as used
 DYNAMIC = (
     "kind.",
     "status.",
@@ -35,6 +35,11 @@ DYNAMIC = (
 )
 
 
+def _js() -> str:
+    """Every module of the dashboard (ui/js/**), concatenated: a key used in any of them counts."""
+    return "\n".join(f.read_text(encoding="utf-8") for f in sorted((UI / "js").rglob("*.js")))
+
+
 def _dicts():
     return {"en": json.loads((UI / "i18n" / "en.json").read_text(encoding="utf-8"))}
 
@@ -46,7 +51,7 @@ def test_every_text_is_present_and_not_empty():
 
 def test_every_key_used_exists_and_every_key_is_used():
     d = _dicts()["en"]
-    js = (UI / "app.js").read_text(encoding="utf-8")
+    js = _js()
     html = (UI / "index.html").read_text(encoding="utf-8")
     used = set(re.findall(r'\bt\("([a-z_.0-9]+)"', js)) | set(
         re.findall(r'data-i18n="([a-z_.0-9]+)"', html)
@@ -58,7 +63,7 @@ def test_every_key_used_exists_and_every_key_is_used():
     assert not unused, f"keys in the dictionaries but never used: {unused}"
     for prefix in DYNAMIC:
         assert f'"{prefix}"' in js or f"'{prefix}'" in js, (
-            f"dynamic prefix {prefix} not used in app.js"
+            f"dynamic prefix {prefix} not used in ui/js"
         )
 
 
@@ -153,7 +158,10 @@ def test_other_hosts_and_origins_are_refused(ui):
 
 def test_static_files_and_no_escape(ui):
     _, port = ui
-    assert _req(port, "GET", "/static/app.js")[0] == 200
+    for page in ("js/main.js", "js/core.js", "js/router.js", "js/pages/start.js"):
+        st, body = _req(port, "GET", "/static/" + page)
+        assert st == 200 and b"import" in body, page
+    assert _req(port, "GET", "/static/app.js")[0] == 404  # the single-file app is gone
     assert _req(port, "GET", "/static/i18n/en.json")[0] == 200
     assert _req(port, "GET", "/static/../ui_server.py")[0] == 404
 
@@ -272,6 +280,81 @@ def test_text_contrast_is_at_least_4_5_in_both_themes():
         for fg, bg in pairs:
             r = _contrast(tok["--" + fg], tok["--" + bg])
             assert r >= 4.5, f"{name}: --{fg} on --{bg} is {r:.2f}:1"
+
+
+# ----------------------------------------------------------------------------- the five sections
+
+
+def _modules():
+    return {f.relative_to(UI / "js").as_posix(): f.read_text(encoding="utf-8") for f in (UI / "js").rglob("*.js")}
+
+
+def test_modules_import_only_files_that_exist_and_names_they_export():
+    mods = _modules()
+    assert {"main.js", "core.js", "api.js", "components.js", "router.js"} <= set(mods)
+    exports = {
+        k: set(re.findall(r"^export (?:async )?(?:function|const|class) (\w+)", v, re.M))
+        for k, v in mods.items()
+    }
+    for name, src in mods.items():
+        for names, target in re.findall(r'^import \{([^}]*)\} from "([^"]+)";', src, re.M):
+            dest = ((UI / "js" / name).parent / target).resolve().relative_to((UI / "js").resolve())
+            assert dest.as_posix() in mods, f"{name} imports {target}, which does not exist"
+            wanted = {n.strip() for n in names.split(",") if n.strip()}
+            assert wanted <= exports[dest.as_posix()], (
+                f"{name}: {sorted(wanted - exports[dest.as_posix()])} not exported by {target}"
+            )
+
+
+def test_one_file_per_page_and_no_inline_app():
+    pages = {k for k in _modules() if k.startswith("pages/")}
+    assert {"pages/start.js", "pages/runs.js", "pages/run.js", "pages/models.js", "pages/model.js",
+            "pages/lab.js", "pages/jobs.js", "pages/files.js", "pages/connect.js",
+            "pages/system.js", "pages/new.js", "pages/workspace.js"} <= pages  # fmt: skip
+    assert not (UI / "app.js").exists()
+    html = (UI / "index.html").read_text(encoding="utf-8")
+    assert '<script type="module" src="/static/js/main.js">' in html
+
+
+def test_navigation_has_five_sections_and_old_hashes_redirect():
+    html = (UI / "index.html").read_text(encoding="utf-8")
+    assert re.findall(r'data-nav="(\w+)"', html) == ["start", "designs", "lab", "files", "connect"]
+    router = _modules()["router.js"]
+    for old, new in {"overview": "start", "runs": "designs", "run": "designs/run", "models": "designs/models",
+                     "model": "designs/model", "jobs": "lab/jobs", "commands": "lab/commands",
+                     "ai": "connect", "system": "connect/system", "new": "start/new",
+                     "workspace": "start/workspace"}.items():  # fmt: skip
+        assert f'{old}: "{new}"' in router or f'"{old}": "{new}"' in router, old
+    for key in ("start", "start/new", "designs", "designs/run", "designs/models", "designs/model", "lab",
+                "lab/jobs", "lab/commands", "files", "connect", "connect/system"):  # fmt: skip
+        assert f'"{key}": {{' in router, key
+    assert "notFound" in router and "notfound.title" in router  # an unknown route is a real page
+
+
+def test_accessibility_hooks_are_in_place():
+    html = (UI / "index.html").read_text(encoding="utf-8")
+    assert 'id="skip"' in html and 'tabindex="-1"' in html and 'aria-live="polite"' in html
+    assert 'id="banner"' in html and 'role="alert"' in html
+    comp = _modules()["components.js"]
+    for needle in ('role: "dialog"', '"aria-modal"', '"Escape"', '"Tab"', "opener.focus"):
+        assert needle in comp, f"modal: {needle}"
+    router = _modules()["router.js"]
+    assert "main.focus(" in router and "announce(" in router and "document.title" in router
+    core = _modules()["core.js"]
+    assert 'class: "glyph"' in core and 'aria-hidden' in core  # a status is text + icon, not colour
+    assert 'role: "log"' in _modules()["pages/jobs.js"] and "aria-live" in _modules()["pages/jobs.js"]
+    api = _modules()["api.js"]
+    assert "401" in api and "error.expired" in api and "error.offline" in api and "error.server" in api
+    css = (UI / "app.css").read_text(encoding="utf-8")
+    assert "max-width: 640px" in css and "attr(data-label)" in css and ".sr-only" in css
+
+
+def test_connect_page_shows_every_way_to_register_dlnet():
+    src = _modules()["pages/connect.js"]
+    for cmd in ("npx -y dlnet-mcp", "dlnet mcp --stdio", "podman run", "Authorization: Bearer"):
+        assert cmd in src, cmd
+    d = _dicts()["en"]
+    assert "published" in d["connect.not_published"]  # the npx line is labelled as maybe not published
 
 
 def test_plan_codes_have_translations():

@@ -744,3 +744,20 @@ def test_download_file_names_cannot_break_the_header():
     assert "filename*=UTF-8''" in v and service.attachment("").startswith("attachment;")
     v.encode("latin-1")  # http.server encodes headers as latin-1
     service.attachment("\u1ea3nh.csv").encode("latin-1")
+
+
+def test_every_dashboard_file_is_shipped_in_the_package_data():
+    """The dashboard was one app.js; split into ES modules, a file outside package-data would be
+    missing from the wheel and the page would load blank."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    text = (root / "pyproject.toml").read_text(encoding="utf-8")
+    pats = re.findall(r'"([^"]+)"', re.search(r"^dlnet = \[(.*)\]", text, re.M).group(1))
+    shipped = {f for p in pats for f in (root / "dlnet").glob(p)}  # setuptools' own glob rule
+    ui = root / "dlnet" / "ui"
+    files = [f for f in ui.rglob("*") if f.is_file() and "__pycache__" not in f.parts]
+    assert any(f.name == "main.js" for f in files)
+    missing = sorted(str(f.relative_to(root)) for f in files if f not in shipped)
+    assert not missing, f"not in package-data: {missing}"
