@@ -105,7 +105,7 @@ def _mcp(out: dict) -> None:
 
 
 def _ui(out: dict) -> None:
-    from dlnet import cli_schema, ui_server
+    from dlnet import cli_schema, ui_routes, ui_server
 
     ui = ROOT / "dlnet" / "ui"
     router = (ui / "js" / "router.js").read_text(encoding="utf-8")
@@ -118,8 +118,10 @@ def _ui(out: dict) -> None:
                 "group": "ui",
                 "what": f"dashboard form `{cmd['name']}`",
             }
-    src = Path(ui_server.__file__).read_text(encoding="utf-8")
-    for path in sorted(set(re.findall(r'path == "(/[a-z/_]+)"', src))):
+    # the endpoints live in ui_routes.py (moved out of ui_server.py); both files are scanned
+    src = "\n".join(Path(m.__file__).read_text(encoding="utf-8") for m in (ui_server, ui_routes))
+    table = re.findall(r'^    "(/api/[a-z/_]+)":', src, re.MULTILINE)  # ui_routes.py route tables
+    for path in sorted(set(re.findall(r'path == "(/[a-z/_]+)"', src)) | set(table)):
         out[f"ui:api:{path}"] = {"group": "ui", "what": f"dashboard endpoint {path}"}
     for path in sorted(set(re.findall(r'path\.startswith\("(/api/[a-z/_]+)"\)', src))):
         out[f"ui:api:{path}*"] = {"group": "ui", "what": f"dashboard endpoint family {path}*"}

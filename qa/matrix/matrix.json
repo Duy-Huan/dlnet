@@ -2080,11 +2080,12 @@
    "covers": [
     "cli:doctor",
     "cli:doctor:--json",
-    "cli:doctor:--no-smoke"
+    "cli:doctor:--no-smoke",
+    "cli:doctor:--offline"
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_doctor DONE ok=3 bad=0"
+    "stdout contains: CLI_doctor DONE ok=4 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -2458,6 +2459,34 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:plugins",
+    "cli:plugins:--json"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_plugins DONE ok=2 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-plugins",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" plugins",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet plugins`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:quickstart",
     "cli:quickstart:--out"
    ],
@@ -2611,6 +2640,39 @@
    "tier": "automated",
    "timeout": 240,
    "title": "`dlnet standalone`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:start",
+    "cli:start:--budget",
+    "cli:start:--data",
+    "cli:start:--json",
+    "cli:start:--out",
+    "cli:start:--sample",
+    "cli:start:--target"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_start DONE ok=7 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-start",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" start",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet start`: help, every subcommand and option is accepted"
   },
   {
    "axes": {},
@@ -6619,6 +6681,7 @@
     "mcp:tool:dlnet_compare",
     "mcp:tool:dlnet_delete_run",
     "mcp:tool:dlnet_design",
+    "mcp:tool:dlnet_doctor",
     "mcp:tool:dlnet_env",
     "mcp:tool:dlnet_explain",
     "mcp:tool:dlnet_export",
@@ -15113,6 +15176,7 @@
     "ui:api:/api/clients/connect",
     "ui:api:/api/command",
     "ui:api:/api/commands",
+    "ui:api:/api/doctor",
     "ui:api:/api/import",
     "ui:api:/api/job/cancel",
     "ui:api:/api/job/log",
@@ -15169,9 +15233,11 @@
     "ui:form:notebook",
     "ui:form:paper",
     "ui:form:plan",
+    "ui:form:plugins",
     "ui:form:quickstart",
     "ui:form:selfcheck",
     "ui:form:standalone",
+    "ui:form:start",
     "ui:form:sweep",
     "ui:form:trials",
     "ui:form:unfold",
