@@ -35,6 +35,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from .core import ND, op
+from .ops_img import make_divisible
 
 # ------------------------------------------------------------------------------- DyT
 
@@ -285,6 +286,8 @@ class RoPEAttention(nn.Module):
 
 
 class Mlp(nn.Module):
+    """timm-style Mlp (GFNet, AFNO, PVT): fc1, GELU, dropout, fc2, dropout."""
+
     def __init__(self, d, hidden, drop=0.0):
         super().__init__()
         self.fc1, self.act, self.fc2, self.drop = (
@@ -477,14 +480,6 @@ def _wtconvnext(dims, kind, k, levels, mlp_ratio):
 
 
 # ------------------------------------------------------------------- MobileNetV4 (timm)
-
-
-def make_divisible(v, divisor=8, min_value=None, round_limit=0.9):
-    min_value = min_value or divisor
-    new_v = max(min_value, int(v + divisor / 2) // divisor * divisor)
-    if new_v < round_limit * v:
-        new_v += divisor
-    return new_v
 
 
 class ConvNormAct(nn.Module):

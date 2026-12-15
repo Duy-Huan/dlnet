@@ -33,15 +33,6 @@ def make_divisible(v, divisor=8, min_value=None, round_limit=0.9):
     return new_v
 
 
-class LayerNorm2d(nn.LayerNorm):
-    """LayerNorm over the channels of an NCHW map (timm.layers.LayerNorm2d)."""
-
-    def forward(self, x):
-        x = x.permute(0, 2, 3, 1)
-        x = F.layer_norm(x, self.normalized_shape, self.weight, self.bias, self.eps)
-        return x.permute(0, 3, 1, 2)
-
-
 def conv_bn(nd, i, o, k, s=1, d=1, groups=1, act=True):
     """timm ConvNormAct / byobnet conv_norm_act: conv (no bias, 'same' padding), BN, optional ReLU."""
     layers = [
@@ -54,7 +45,7 @@ def conv_bn(nd, i, o, k, s=1, d=1, groups=1, act=True):
 # ----------------------------------------------------------------------- attention
 
 
-from .dense import SCSE  # smp module, also used by the U-Net decoders
+from .dense import SCSE, LayerNorm2d  # smp modules (LayerNorm2d is timm's)
 
 
 @op("scse", "map", space={"reduction": [16, 8, 4]}, tags={"attn"},
