@@ -71,6 +71,28 @@ bearer_token_env_var = "DLNET_TOKEN"
                           "headers": {"Authorization": "Bearer <token>"}}}}
 ```
 
+**npm launcher (`npx -y dlnet-mcp`)**: stdio transport, no separate HTTP server needed. The npm package `dlnet-mcp` (folder `packaging/npm`) is only a small Node launcher: it uses `dlnet` from PATH (`dlnet mcp --stdio`); if that is missing, Podman (or Docker) runs the image `ghcr.io/duy-huan/dlnet:<version>`; if neither exists it prints an error with install links. Needs Node 18+. Options: `--workspace DIR` (default `$DLNET_WORKSPACE` or the current folder), `--image`, `--engine podman|docker`, and `--url URL --token T` to bridge stdio to a running HTTP server (for example the server of `dlnet ui`). The command `dlnet mcp --stdio` is provided by the stdio feature of DLNet.
+
+```bash
+claude mcp add dlnet -- npx -y dlnet-mcp
+claude mcp add dlnet -- npx -y dlnet-mcp --workspace ~/dlnet-workspace
+codex mcp add dlnet -- npx -y dlnet-mcp
+```
+
+Cursor (`~/.cursor/mcp.json`) and clients that use `mcpServers`:
+
+```json
+{"mcpServers": {"dlnet": {"command": "npx", "args": ["-y", "dlnet-mcp"]}}}
+```
+
+VS Code (`.vscode/mcp.json`, the key is `servers`):
+
+```json
+{"servers": {"dlnet": {"type": "stdio", "command": "npx", "args": ["-y", "dlnet-mcp"]}}}
+```
+
+Bridge to an HTTP server that is already running (for clients that only support stdio): `{"command": "npx", "args": ["-y", "dlnet-mcp", "--url", "http://127.0.0.1:8765/mcp", "--token", "<token>"]}`. When registered with Podman, the workspace is mounted at `/workspace` in the container; the first run pulls the image, so it can be slow.
+
 **Other clients**: any client that supports the "Streamable HTTP" transport works; the endpoint is `/mcp`, authenticated with the header `Authorization: Bearer <token>`.
 
 Level of verification (honest): the server is tested with the **official MCP Python SDK** as the client for both protocol generations (CI job `mcp-sdk`, `scripts/verify_mcp.py`). The Claude Code syntax comes from Claude Code's documentation, the Codex configuration keys come from the Codex source (`codex-rs/config/src/mcp_types.rs`, `codex-rs/cli/src/mcp_cmd.rs`). The Antigravity configuration is written in its known format, has **not** been checked against official documentation and has not been run with a real Antigravity.

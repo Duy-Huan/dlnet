@@ -21,6 +21,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - The file API of the MCP server (`dlnet_write_file`, `PUT /files`) can no longer write into `runs/`, `trials/`, `sweeps/` or `jobs/` (a client could plant a `train.py` that `dlnet_train` then ran), and `jobs/dashboard.json`, which holds the server token, can no longer be read or listed through it.
 - `dlnet_fetch` checks the address it actually connected to (DNS rebinding) and follows redirects only to https.
 - Download file names can no longer break the `Content-Disposition` header; token comparison in the dashboard no longer fails on non-ASCII headers; the generated GAN `predict` script loads weights with `weights_only=True`.
+- **npm launcher `dlnet-mcp`** (`packaging/npm`): `npx -y dlnet-mcp` starts DLNet as a stdio MCP server (uses `dlnet` on PATH, else Podman/Docker with `ghcr.io/duy-huan/dlnet:<version>`, else an error with install links; `--workspace`, `--image`, `--engine`, and `--url/--token` to bridge stdio to a running HTTP server). `release.yml` gets an `npm` job (pack, smoke test, attach the tarball to the Release, publish with provenance only when `NPM_TOKEN` exists); `scripts/release.py check|bump` keep `packaging/npm/package.json` on the project version. Needs `dlnet mcp --stdio` (stdio transport feature).
 
 ## [2.3.0] - 2026-12-07
 
