@@ -21,7 +21,7 @@ Detailed procedure for the coordinating agent: skill [`skills/quality-audit`](..
 
 Install and agent-integration scenarios (group I of the checklist) live in [`scenarios/`](scenarios/README.md) and are run by `python qa/run_scenarios.py`.
 
-The QA matrix ([`matrix/`](matrix/README.md)) covers every user flow of the installed product, with a test that proves it, and is run by `python qa/matrix/run_matrix.py`; its reports are `qa/reports/<version>/matrix-<date>-<target>.md` (summary: `matrix-RESULTS.md`), bug write-ups `qa/reports/<version>/bugs/BUG-NNN.md`.
+The QA matrix ([`matrix/`](matrix/README.md)) covers every user flow of the installed product, with a test that proves it, and is run by `python qa/matrix/run_matrix.py`; its reports are `qa/reports/<version>/matrix-<date>-<target>.md` (summary: `matrix-RESULTS.md`; browser screenshots: `ui-screenshots/`), bug write-ups `qa/reports/<version>/bugs/BUG-NNN.md`.
 
 ## Report template for each agent
 

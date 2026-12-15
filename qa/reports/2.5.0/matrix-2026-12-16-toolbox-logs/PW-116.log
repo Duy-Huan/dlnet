@@ -1,0 +1,6 @@
+ROW FAIL RuntimeError: could not prepare a run: ; raise --budget, or lower --zoo / --per-family, or use --seeds N.
+[budget] load 1.5s/0ep, reference 2.0s/0ep, generate 7.6s/0ep, proxies 0.6s/0ep, seed_selection 0.0s/0ep, search 0.0s/4ep, evolution 0.0s/0ep, runs 0.0s/0ep, hparams 0.0s/0ep, export 0.0s/0ep
+[budget] WARNING: spent 12 of a 6s budget (+95.8%)
+dlnet: error: cannot write /tmp/dlnet-qa.j4uiEa/données-日本語/ws/runs/r0: File too large
+  next: Free space or choose another --out folder; nothing half-written is left behind. [E-DISK-WRITE]
+

@@ -10,7 +10,7 @@ REAL installed product (the release rpm in a clean Fedora container and in the T
 | `axes.yaml` | The axes (environment, entry point, operation, data kind, failure branch, path style), which values can be combined, the exhaustive sub-matrices and the channels. |
 | `generate.py` | Stdlib all-pairs generator + exhaustive sub-matrices. Writes `matrix.json` (the scenarios) and `matrix.md` (the human view, including the list of what is **not** automated). `--check` fails when they are stale. |
 | `scenarios.py` | What each scenario is: axes, what it `covers` (inventory ids), exact steps, machine-checkable Expected lines, tier. |
-| `support/` | Scripts that run **inside the target** on the bundled Python (`dlnet run-script`): the probes, the row engine `row.py`, the lifecycle script `lifecycle.sh`. |
+| `support/` | Scripts that run **inside the target** on the bundled Python (`dlnet run-script`): the probes, the row engine `row.py`, the lifecycle script `lifecycle.sh`. `ui_drive.py` is the exception: it drives the dashboard by mouse and by keyboard with Playwright over the system Chromium, on a Python venv `/opt/qa-pw` that the runner installs (need `browser-drive`). |
 | `run_matrix.py` | The runner (below). |
 | `matrix.md`, `matrix.json` | Generated. Do not edit. |
 | `../../tests/test_qa_matrix.py` | The proof: fails when a flow is in no scenario, a scenario names something gone, a valid pair is uncovered, an automated scenario asserts nothing, or a generated file is stale. Needs no podman. |
@@ -21,7 +21,7 @@ REAL installed product (the release rpm in a clean Fedora container and in the T
 - **All-pairs over the axes.** Every valid pair of values of two axes appears in at least one `PW-nnn` row (`requires:` in `axes.yaml` says which pairs are impossible, for example `port-busy` only exists for the HTTP entry points). `coverage()` recomputes it from the rows.
 - **Exhaustive sub-matrices.** `EO-<entry>-<op>` (entry point x operation), `DD-<data>` (every data kind through design), `LC-<channel>-<step>` (install channel x lifecycle step).
 - **Depth differs by scenario family, and the matrix says which.** `CLI-*` proves every option is accepted by the real parser of the installed binary; `MCP-*`, `UI-*`, `CLIENT-*`, `NET-*`, `OPS-*`, `RES-*`, `START-*` (`dlnet start` on each plugin sample, `doctor`, `plugins`) exercise behaviour; `PW/EO/DD` rows run the operation and judge the outcome (success, a graceful refusal, or recovery after a kill).
-- **Tiers.** `automated` runs on a real install; `agent` needs a logged-in AI CLI; `human` cannot run on this machine (macOS, Windows, pipx/uv/wheel, container image, keyboard-only UI, dead-server error pages) and carries its exact steps. Every report lists them under "Not automated".
+- **Tiers.** `automated` runs on a real install; `agent` needs a logged-in AI CLI; `human` cannot run on this machine (macOS, Windows, pipx/uv/wheel, container image, dead-server error pages) and carries its exact steps. Every report lists them under "Not automated".
 
 ## Running
 
@@ -33,7 +33,7 @@ python qa/matrix/run_matrix.py --version 2.5.0 --group CLI,MCP --select PW-001
 python qa/matrix/run_matrix.py --dry-run                                     # select and report, no podman
 ```
 
-Reports go to `qa/reports/<version>/matrix-<date>-<target>.md` (a pass / fail / skip table, the human-tier list, the tail of every failure) with full failure logs in `matrix-<date>-<target>-logs/` and the dashboard screenshots in `artifacts-<target>/`. A skip always says why. Failed scenarios are root-caused: a scenario bug is fixed in `support/`, a product bug is written to `qa/reports/<version>/bugs/BUG-NNN.md`.
+Reports go to `qa/reports/<version>/matrix-<date>-<target>.md` (a pass / fail / skip table, the human-tier list, the tail of every failure) with full failure logs in `matrix-<date>-<target>-logs/` and the dashboard screenshots in `ui-screenshots/` (copied from the run's `artifacts-<target>/`). A skip always says why. Failed scenarios are root-caused: a scenario bug is fixed in `support/`, a product bug is written to `qa/reports/<version>/bugs/BUG-NNN.md`.
 
 `--upgrade-from X` installs release X, lets it write a workspace (design, trial, sweep plan), updates to the version under test (`--update-via dnf|dlnet`), then runs the matrix; `UPG-workspace` checks that the old workspace opens. Run it on every new release.
 
