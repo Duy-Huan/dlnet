@@ -102,6 +102,17 @@ def _images_multilabel(tmp, leak):
     return tmp / "i.npz", []
 
 
+def _images_regression(tmp, leak):
+    X, _ = _images()
+    y = (X.mean((1, 2)) * 3.0 + 0.1 * np.random.default_rng(1).normal(size=len(X))).astype(
+        np.float32
+    )
+    if leak:
+        X, y = _duplicate(X), _duplicate(y)
+    np.savez(tmp / "i.npz", X=X, y=y)
+    return tmp / "i.npz", []
+
+
 def _images(n=90, s=8):
     rng = np.random.default_rng(0)
     X = rng.normal(scale=0.5, size=(n, s, s)).astype(np.float32)
@@ -266,6 +277,7 @@ DATASETS = {
     "forecasting": _forecasting,
     "tabular:multioutput": _tabular_multioutput,
     "tabular:multilabel": _tabular_multilabel,
+    "image_classification:regression": _images_regression,
     "image_classification:multilabel": _images_multilabel,
     "image_classification:multioutput": _images_multioutput,
     "timeseries:multioutput": _timeseries_multioutput,
