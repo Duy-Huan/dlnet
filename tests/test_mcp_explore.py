@@ -7,21 +7,17 @@ import base64
 import json
 import sys
 
+import mcp_fixtures
 import pytest
 
 from dlnet import core, inference, mcp_server, mcp_tools, service, trials
+
+svc = mcp_fixtures.svc  # the shared fixture (tests/mcp_fixtures.py)
 from dlnet.service import ServiceError
 
 
 def nop(*a):
     return None
-
-
-@pytest.fixture
-def svc(tmp_path):
-    s = mcp_tools.Service(tmp_path / "ws", default_wait=30)
-    yield s
-    s.close()
 
 
 def row(rank, name, val, noise, group, **kw):

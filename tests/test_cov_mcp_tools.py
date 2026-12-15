@@ -7,10 +7,13 @@ import base64
 import json
 import sys
 
+import mcp_fixtures
 import pytest
 from test_mcp_http import _fetch_svc
 
-from dlnet import mcp_tools, mcp_tools_files, service
+from dlnet import mcp_tools_files, service
+
+svc = mcp_fixtures.svc  # the shared fixture (tests/mcp_fixtures.py)
 from dlnet.service import ServiceError
 
 
@@ -20,13 +23,6 @@ def _py(code):
 
 def nop(*a):
     return None
-
-
-@pytest.fixture
-def svc(tmp_path):
-    s = mcp_tools.Service(tmp_path / "ws", default_wait=30)
-    yield s
-    s.close()
 
 
 def test_arguments_and_small_tools(svc, monkeypatch):
