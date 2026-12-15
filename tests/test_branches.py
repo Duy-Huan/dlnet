@@ -609,3 +609,37 @@ def test_swap_skips_missing_files_and_puts_back_what_it_swapped_on_failure(tmp_p
         trials.Trials._swap(src, dst2, ("a.pt", "b.pt"))
     # a.pt was renamed in, then the failure rolled back: there was no older copy to restore
     assert sorted(p.name for p in dst2.iterdir() if not p.name.startswith(".")) == ["a.pt"]
+
+
+# ----------------------------------------------------------------------------- sweep.py
+def _sweeps(tmp_path):
+    from dlnet import service, sweep, trials
+
+    return sweep.Sweeps(trials.Trials(service.Workspace(tmp_path / "ws")))
+
+
+def test_random_plan_gives_up_after_its_draws_when_the_generator_repeats_itself(
+    tmp_path, monkeypatch
+):
+    from dlnet import sweep
+
+    class Stuck:
+        def __init__(self, seed):
+            pass
+
+        def choice(self, options):
+            return options[0]  # always the same value: never reaches min(n, cap) distinct ones
+
+    monkeypatch.setattr(sweep.random, "Random", Stuck)
+    plan = _sweeps(tmp_path).plan(["runs/r/top1_x"], "lr=0.1,0.2", mode="random", n=2)
+    assert [p["hparams"]["lr"] for p in plan] == [0.1]
+
+
+def test_a_driver_failure_does_not_touch_a_sweep_that_is_not_running(tmp_path):
+    s = _sweeps(tmp_path)
+    sid = "sw-260101-000000-abcd"
+    (s.dir / sid).mkdir(parents=True)
+    body = {"id": sid, "status": "done", "items": []}
+    (s.dir / sid / "sweep.json").write_text(json.dumps(body))
+    s._fail(sid, RuntimeError("late"))
+    assert json.loads((s.dir / sid / "sweep.json").read_text()) == body
