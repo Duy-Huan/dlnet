@@ -40,6 +40,7 @@ RESOURCE_FILES = {"report.md": "text/markdown", "leaderboard.md": "text/markdown
     "architecture.svg": "image/svg+xml"}  # fmt: skip
 DIAGRAM_LIMIT = 100_000  # characters of an SVG a tool returns
 BUDGET = re.compile(r"^(\d+(?:\.\d+)?)(s|m|h|ep)$")
+MAX_EPOCHS = 5000  # epochs one train / trial / sweep trial / epoch budget may ask for
 S, I, B, N, O, A = (
     {"type": t} for t in ("string", "integer", "boolean", "number", "object", "array")
 )
@@ -463,6 +464,15 @@ def _seconds(budget: str) -> float | None:
     return None if unit == "ep" else v * {"s": 1, "m": 60, "h": 3600}[unit]
 
 
+def _pm(mean, noise, n_runs, source=None) -> str:
+    """`mean ± noise`, or the mean alone for a single run (a spread of 0 would read as exact)."""
+    if mean is None:
+        return "-"
+    if (n_runs or 0) <= 1:
+        return f"{mean} (single run{', noise ' + str(noise) + ' from ' + str(source) if noise else ''})"
+    return f"{mean} ± {noise}"
+
+
 class _PublicHTTPSConnection(http.client.HTTPSConnection):
     """Refuse to talk to a non-public address: checked on the address actually connected to, so a DNS
     answer that changes between the check and the request (DNS rebinding) cannot reach the intranet."""
@@ -506,6 +516,10 @@ class Service:
         self.default_wait, self.allow_fetch, self.base_url = default_wait, allow_fetch, base_url
         self.max_budget = max_budget
         self.max_seconds = _seconds(max_budget)
+        # the epoch limit: the server's own when it is given in epochs, else a fixed ceiling (an epoch
+        # budget has no wall clock, so a wall-clock limit alone would not bound it)
+        m = BUDGET.match(str(max_budget).strip().lower())
+        self.max_epochs = int(float(m.group(1))) if m and m.group(2) == "ep" else MAX_EPOCHS
         self._ws: service.Workspace | None = None
         self._jobs: service.Jobs | None = None
         self._trials = None
@@ -820,6 +834,7 @@ class Service:
             try:
                 d.update(self._outcome(job))
             except (OSError, ValueError, KeyError) as e:
+                d["ok"] = False
                 d["result_error"] = f"the job ended but its result could not be read: {e}"
         return d
 
@@ -879,13 +894,23 @@ class Service:
             "origin",
             "params",
             "flops",
+            "roles",
+            "group",
             "val_mean",
             "val_std",
+            "val_noise",
+            "noise_source",
             "n_runs",
+            "n_splits",
             "epochs",
             "test",
+            "test_std",
         )
         top = [{k: r.get(k) for k in keys if k in r} for r in b.get("top_k", [])]
+        for r in top:
+            if (r.get("n_runs") or 0) <= 1:  # one run has no spread: "0" would pass for exact
+                r["val_std"] = r["test_std"] = None
+                r["single_run"] = True
         for r in top:
             if r.get("name") and (out / r["name"]).is_dir():
                 r["package"] = self.ws.rel(out / r["name"])
@@ -896,14 +921,36 @@ class Service:
                 "leaderboard_md": md.read_text()[:12000] if md.exists() else None,
                 "files": [e["path"] for e in self.ws.listing(self.ws.rel(out), 1, 60)["entries"]]}  # fmt: skip
 
+    def _check_budget(self, budget) -> None:
+        """Refuse a design budget over this server's limit. An epoch budget has no wall clock, so it
+        is capped in epochs (MAX_EPOCHS, or the server's own epoch limit)."""
+        sec = _seconds(budget)
+        if sec is None:
+            self._check_epochs(
+                int(float(BUDGET.match(str(budget).strip().lower()).group(1))), budget
+            )
+        elif self.max_seconds is not None and sec > self.max_seconds:
+            raise ServiceError(f"budget {budget} is over this server's limit ({self.max_budget})")
+
+    def _check_epochs(self, n, label=None) -> None:
+        """Refuse an epoch count over the server's limit (`dlnet_train`, trials, sweeps, epoch budgets)."""
+        cap = self.max_epochs
+        if n > cap:
+            raise ServiceError(f"{label or str(n) + ' epochs'} is over this server's limit "
+                               f"({cap} epochs; max budget {self.max_budget})")  # fmt: skip
+
+    def _check_hp_epochs(self, hp: dict) -> None:
+        if hp.get("epochs") not in (None, ""):
+            try:
+                n = int(float(hp["epochs"]))
+            except (TypeError, ValueError) as e:
+                raise ServiceError(f"epochs: {hp['epochs']!r} is not a number") from e
+            self._check_epochs(n)
+
     def _design_argv(self, a: dict, cmd: str, out: Path) -> list[str]:
         """`dlnet design` (or `plan`) arguments for the tool arguments `a`."""
         ws = self.ws
-        sec = _seconds(a.get("budget", "5m"))
-        if sec is not None and self.max_seconds is not None and sec > self.max_seconds:
-            raise ServiceError(
-                f"budget {a['budget']} is over this server's limit ({self.max_budget})"
-            )
+        self._check_budget(a.get("budget", "5m"))
         ns = self._namespace(a)
         argv = [*service.python(), cmd, "--data", ns.data, "--out", str(out),
                 "--budget", str(a.get("budget", "5m")), "--topk", str(int(a.get("topk", 3)))]  # fmt: skip
@@ -936,13 +983,17 @@ class Service:
     def tool_design(self, a, progress, cancelled):
         ws = self.ws
         out = ws.run_dir(a.get("name"))
-        argv = self._design_argv(a, "design", out)
-        job = self.jobs.submit(
-            "design",
-            argv,
-            out=out,
-            title=f"design {ws.rel(Path(self._namespace(a).data))} ({a.get('budget', '5m')})",
-        )
+        try:
+            argv = self._design_argv(a, "design", out)
+            job = self.jobs.submit(
+                "design",
+                argv,
+                out=out,
+                title=f"design {ws.rel(Path(self._namespace(a).data))} ({a.get('budget', '5m')})",
+            )
+        except BaseException:  # the name was reserved but no job owns it: give it back
+            ws.release_run(out)
+            raise
         return self._wait(job, a, progress, cancelled)
 
     def tool_plan(self, a, progress, cancelled):
@@ -1003,6 +1054,7 @@ class Service:
         if a.get("backend") == "colab" and a.get("confirm_upload") is not True:
             return self._needs_upload_consent(a, a["data"], 1, 1.0)
         hp = {k: a[k] for k in trials.FLAGS if a.get(k) not in (None, "")}
+        self._check_hp_epochs(hp)
         t = self.trials.start(
             self.ws.rel(pkg),
             self.ws.rel(Path(ns.data)),
@@ -1076,9 +1128,14 @@ class Service:
         return {**data, "markdown": report.compare_markdown(data)}
 
     def tool_sweep(self, a, progress, cancelled):
+        from .sweep import parse_space
+
         act, sw = a.get("action", "list"), self.sweeps
         if act in ("plan", "start"):
             base = {k: a[k] for k in ("target", "epochs") if a.get(k) not in (None, "")}
+            self._check_hp_epochs(base)
+            for n in parse_space(a.get("space")).get("epochs", []):
+                self._check_epochs(n)
             pk = a.get("packages") or []
             if act == "plan":
                 items = sw.plan(
@@ -1107,9 +1164,13 @@ class Service:
         if not a.get("sweep"):
             raise ServiceError(f"{act} needs `sweep`")
         sid = a["sweep"]
-        return {"show": lambda: sw.get(sid), "rank": lambda: {"ranking": sw.get(sid)["ranking"]},
+        return {"show": lambda: sw.get(sid), "rank": lambda: self._rank_of(sw.get(sid)),
                 "cancel": lambda: sw.cancel(sid), "promote": lambda: sw.promote(sid),
                 "delete": lambda: sw.delete(sid)}[act]()  # fmt: skip
+
+    @staticmethod
+    def _rank_of(g: dict) -> dict:
+        return {"ranking": g["ranking"], "unranked": g["unranked"]}
 
     def tool_trial_control(self, a, progress, cancelled):
         act, tid = a["action"], a["trial"]
@@ -1121,7 +1182,9 @@ class Service:
             return self.trials.promote(tid)
         if act == "delete":
             return self.trials.delete(tid)
-        return self.trials.clone(tid, {k: a[k] for k in trials.FLAGS if a.get(k) not in (None, "")})
+        hp = {k: a[k] for k in trials.FLAGS if a.get(k) not in (None, "")}
+        self._check_hp_epochs(hp)
+        return self.trials.clone(tid, hp)
 
     def tool_predict(self, a, progress, cancelled):
         pkg = self._package(a["package"])
@@ -1157,7 +1220,11 @@ class Service:
         if a["action"] == "build":
             out = self.ws.run_dir(a.get("name"), "papers")
             argv += ["--out", str(out)]
-        job = self.jobs.submit("paper", argv, out=out, title=f"paper {a['action']}")
+        try:
+            job = self.jobs.submit("paper", argv, out=out, title=f"paper {a['action']}")
+        except BaseException:
+            self.ws.release_run(out)
+            raise
         return self._wait(job, a, progress, cancelled)
 
     # ------------------------------------------------------------------ compare / explain / export
@@ -1182,6 +1249,7 @@ class Service:
         e = {"package": self.ws.rel(pkg), "rank": row.get("rank"), "family": arch.get("family"),
              "origin": row.get("origin"), "roles": row.get("roles"), "params": row.get("params"),
              "flops": row.get("flops"), "val_mean": row.get("val_mean"), "val_noise": row.get("val_noise"),
+             "noise_source": row.get("noise_source"), "n_splits": row.get("n_splits"),
              "test": row.get("test"), "test_std": row.get("test_std"), "epochs": row.get("epochs"),
              "n_runs": row.get("n_runs"), "group": row.get("group"), "trained": (pkg / "model.pt").exists()}  # fmt: skip
         if row.get("rank") == 1:
@@ -1220,7 +1288,7 @@ class Service:
             t = e["test"]
             ts = ", ".join(f"{k} {v}" for k, v in t.items()) if isinstance(t, dict) else "-"
             fl = "-" if e["flops"] is None else format(e["flops"] / 1e6, ".1f")
-            md.append(f"| {e['package']} | {e['family']} | {'-' if e['params'] is None else format(e['params'], ',')} | {fl} | {e['val_mean']} ± {e['val_noise']} "
+            md.append(f"| {e['package']} | {e['family']} | {'-' if e['params'] is None else format(e['params'], ',')} | {fl} | {_pm(e['val_mean'], e['val_noise'], e['n_runs'], e.get('noise_source'))} "
                       f"| {ts} | {'yes' if e['trained'] else 'no'} |")  # fmt: skip
         return {
             "run": run,
@@ -1236,14 +1304,16 @@ class Service:
         rows = b.get("top_k", [])
         rk, metric = row["rank"], b.get("metric")
         facts = {"rank": rk, "of": len(rows), "val_mean": row.get("val_mean"), "val_noise": row.get("val_noise"),
-                 "n_runs": row.get("n_runs"), "epochs": row.get("epochs"), "group": row.get("group"),
+                 "noise_source": row.get("noise_source"), "n_splits": row.get("n_splits"),
+                 "test_std": row.get("test_std"), "n_runs": row.get("n_runs"), "epochs": row.get("epochs"), "group": row.get("group"),
                  "roles": row.get("roles"), "params": row.get("params"), "flops": row.get("flops"),
                  "test": row.get("test"), "origin": row.get("origin")}  # fmt: skip
         st = [
             (
                 f"{pkg.name} is rank {rk} of {len(rows)} in {self.ws.rel(run)} "
-                f"(metric {metric}, validation {row.get('val_mean')} ± {row.get('val_noise')} over "
-                f"{row.get('n_runs')} run(s), {row.get('epochs')} epochs)."
+                f"(metric {metric}, validation "
+                f"{_pm(row.get('val_mean'), row.get('val_noise'), row.get('n_runs'), row.get('noise_source'))} "
+                f"over {row.get('n_runs')} run(s), {row.get('epochs')} epochs)."
             )
         ]
         if row.get("roles"):
@@ -1327,14 +1397,15 @@ class Service:
         rel = self.ws.rel(run)
         if run.parent != self.ws.root / "runs" or not run.is_dir():
             raise ServiceError(f"{a['run']!r} is not a run folder of runs/ (see dlnet_files runs)")
-        for j in self.jobs.jobs.values():
+        for j in self.jobs.on_disk(100_000):  # also the jobs of other servers on this workspace
             if (
-                j.status not in service.FINAL
-                and j.out
-                and (self.ws.path(j.out) == run or run in self.ws.path(j.out).parents)
+                j["status"] not in service.FINAL
+                and j.get("out")
+                and (self.ws.path(j["out"]) == run or run in self.ws.path(j["out"]).parents)
             ):
+                where = "" if j["local"] else " in another server (stop it there)"
                 raise ServiceError(
-                    f"job {j.id} ({j.status}) still works in {rel}: cancel it first (dlnet_cancel)"
+                    f"job {j['job_id']} ({j['status']}) still works in {rel}{where}: cancel it first (dlnet_cancel)"
                 )
         files = [f for f in run.rglob("*") if f.is_file()]
         size = sum(f.stat().st_size for f in files)

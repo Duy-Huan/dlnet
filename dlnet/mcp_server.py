@@ -40,6 +40,7 @@ LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 SUPPORTED = (*MODERN, *LEGACY)
 PROTOCOL = LEGACY[0]  # what `initialize` falls back to
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS = -32700, -32600, -32601, -32602
+INTERNAL_ERROR = -32603
 HEADER_MISMATCH, UNSUPPORTED_VERSION = -32020, -32022
 RESOURCE_NOT_FOUND = -32002
 META = "io.modelcontextprotocol/"
@@ -62,6 +63,12 @@ def request_version(msg) -> str | None:
     params = msg.get("params") if isinstance(msg, dict) else None
     meta = params.get("_meta") if isinstance(params, dict) else None
     return meta.get(META + "protocolVersion") if isinstance(meta, dict) else None
+
+
+def crash_text(e: BaseException) -> str:
+    """The text of a tool error for an unexpected exception: its type and a one-line hint."""
+    return (f"error: internal error in the tool ({type(e).__name__}: {e}); check the arguments "
+            "(dlnet_files, dlnet_jobs) and retry, or report this as a bug")  # fmt: skip
 
 
 def error(mid, code: int, message: str) -> dict:
@@ -112,7 +119,17 @@ class Protocol:
 
     def handle(self, msg, notify=None, scope=None) -> dict | None:
         """One JSON-RPC message -> its response (None for a notification or a cancelled call).
-        `notify(dict)` sends a server notification to the caller while the call runs."""
+        `notify(dict)` sends a server notification to the caller while the call runs. Never
+        raises: an unexpected exception becomes a JSON-RPC internal error for that request."""
+        try:
+            return self._handle(msg, notify, scope)
+        except Exception as e:  # noqa: BLE001 - handle() never raises
+            mid = msg.get("id") if isinstance(msg, dict) else None
+            if mid is None:
+                return None
+            return error(mid, INTERNAL_ERROR, f"internal error ({type(e).__name__}: {e})")
+
+    def _handle(self, msg, notify=None, scope=None) -> dict | None:
         if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" and "method" not in msg:
             return error(None, INVALID_REQUEST, "not a JSON-RPC 2.0 message")
         mid, method, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
@@ -204,13 +221,14 @@ class Protocol:
             # never a dropped request (a client would wait for a reply that never comes)
             if ev.is_set():
                 return None
-            text = str(e) or type(e).__name__
-            if not isinstance(
+            if isinstance(
                 e,
                 (ServiceError, OSError, KeyError, ValueError, TypeError, RuntimeError, SystemExit),
             ):
-                text = f"{type(e).__name__}: {text}"  # an unexpected failure: say what kind
-            result = {"content": [{"type": "text", "text": f"error: {text}"}], "isError": True}
+                text = f"error: {str(e) or type(e).__name__}"  # an expected refusal: its own words
+            else:
+                text = crash_text(e)  # an unexpected crash: say what kind, and what to do
+            result = {"content": [{"type": "text", "text": text}], "isError": True}
         finally:
             with self.lock:
                 self.cancelled.pop((scope, mid), None)

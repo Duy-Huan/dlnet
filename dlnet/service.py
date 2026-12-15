@@ -122,7 +122,9 @@ class Workspace:
             return str(full)
 
     def run_dir(self, name: str | None, prefix: str = "run") -> Path:
-        """Folder of a NEW run under runs/ (a name is made up when none is given)."""
+        """Folder of a NEW run under runs/ (a name is made up when none is given). The name is
+        reserved (runs/.<name>.lock, created atomically) until the job that owns it ends or
+        `release_run` is called, so two queued runs of one name cannot both pass."""
         if not name:
             name = f"{prefix}-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}"
         if not NAME.match(name):
@@ -132,7 +134,37 @@ class Workspace:
         out = self.root / "runs" / name
         if out.exists() and any(out.iterdir()):
             raise ServiceError(f"run {name!r} already exists; choose another name")
-        return out
+        lock = self._run_lock(out)
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        for _ in range(2):
+            try:
+                fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
+                try:
+                    owner = int(lock.read_text().strip() or 0)
+                except (OSError, ValueError):
+                    owner = 0
+                if pid_alive(owner):
+                    raise ServiceError(
+                        f"run {name!r} is reserved by a queued or running job; choose another name"
+                    ) from None
+                lock.unlink(missing_ok=True)  # left by a process that is gone
+                continue
+            with os.fdopen(fd, "w") as f:
+                f.write(str(os.getpid()))
+            return out
+        raise ServiceError(
+            f"run {name!r} is reserved; choose another name"
+        )  # pragma: no cover - a race
+
+    @staticmethod
+    def _run_lock(out: Path) -> Path:
+        return out.parent / f".{out.name}.lock"
+
+    def release_run(self, out) -> None:
+        """Give the reserved name of a run folder back (the job ended or never started)."""
+        if out:
+            self._run_lock(Path(out)).unlink(missing_ok=True)
 
     # ---------------------------------------------------------------- files
 
@@ -299,6 +331,7 @@ class Job:
         self.env: dict = {}
         self.done = threading.Event()
         self.cancel_requested = False
+        self.error_note: str | None = None
         if self.status in FINAL:
             self.done.set()
 
@@ -335,6 +368,8 @@ class Jobs:
                         "lost",
                         "the server stopped while this job was queued or running",
                     )
+                    if self._stop_orphan(j):
+                        j.error += "; its process was still running and has been stopped"
                     j.finished = j.finished or time.time()
                     j.done.set()
                     self._save(j)
@@ -347,6 +382,22 @@ class Jobs:
                          for i in range(REMOTE_SLOTS)]  # fmt: skip
         for w in self.workers:
             w.start()
+
+    @staticmethod
+    def _stop_orphan(j: Job) -> bool:
+        """The job's own process outlives a server that stopped (it has a session of its own): stop it,
+        so the job is not `lost` while it still trains. The process is recognised by its command line
+        (a reused process id must not be killed); only where /proc can tell (Linux)."""
+        if os.name != "posix" or not pid_alive(j.pid) or not j.argv:
+            return False
+        try:
+            cmd = Path(f"/proc/{j.pid}/cmdline").read_bytes().split(b"\0")
+            if [c.decode(errors="replace") for c in cmd if c][: len(j.argv)] != j.argv:
+                return False
+            os.killpg(os.getpgid(j.pid), signal.SIGTERM)
+        except (OSError, ProcessLookupError):
+            return False
+        return True
 
     def log_path(self, j: Job) -> Path:
         return self.dir / f"{j.id}.log"
@@ -371,34 +422,50 @@ class Jobs:
 
     def _work(self, q: queue.Queue) -> None:
         while True:
-            j = self.jobs[q.get()]
-            with self.lock:
-                if j.cancel_requested or j.status != "queued":
-                    continue
-                j.status, j.started = "running", time.time()
-                self._save(j)
-            code, err = None, None
             try:
-                with open(self.log_path(j), "ab") as log:
-                    env = {
-                        **os.environ,
-                        **envsetup.child_env(),
-                        **(self.env or {}),
-                        **j.env,
-                        "PYTHONUNBUFFERED": "1",
-                    }
-                    kw = {"start_new_session": True} if os.name == "posix" else {
-                        "creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}  # fmt: skip
+                j = self.jobs[q.get()]
+                self._run_one(j)
+            except Exception:  # pragma: no cover  # noqa: BLE001, S112 - a worker thread must never die
+                continue
+
+    def _run_one(self, j: Job) -> None:
+        with self.lock:
+            if j.cancel_requested or j.status != "queued":
+                return
+            j.status, j.started = "running", time.time()
+            with contextlib.suppress(Exception):  # a state file that cannot be written is not fatal
+                self._save(j)
+        code, err = None, None
+        try:
+            try:
+                log = open(self.log_path(j), "ab")  # noqa: SIM115 - closed by `with log` below
+                env = {
+                    **os.environ,
+                    **envsetup.child_env(),
+                    **(self.env or {}),
+                    **j.env,
+                    "PYTHONUNBUFFERED": "1",
+                }
+                kw = {"start_new_session": True} if os.name == "posix" else {
+                    "creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}  # fmt: skip
+                with log:
                     j.proc = subprocess.Popen(j.argv, cwd=j.cwd, stdout=log, stderr=subprocess.STDOUT,
                                               stdin=subprocess.DEVNULL, env=env, **kw)  # fmt: skip
+            except Exception as e:  # noqa: BLE001 - safety net
+                err = f"could not start the job: {e}"
+            if j.proc is not None and err is None:
+                try:
                     with self.lock:
                         j.pid = j.proc.pid
                         self._save(j)
-                    if j.cancel_requested:  # cancelled between the status change and the start
-                        self._kill(j)
-                    code = j.proc.wait()
-            except OSError as e:
-                err = f"could not start the job: {e}"
+                except Exception as e:  # noqa: BLE001 - the child runs
+                    j.error_note = f"could not save the job state: {e}"
+                if j.cancel_requested:  # cancelled between the status change and the start
+                    self._kill(j)
+                code = j.proc.wait()
+        except Exception as e:  # pragma: no cover  # noqa: BLE001 - last resort
+            err = err or f"the job worker failed: {type(e).__name__}: {e}"
+        finally:
             with self.lock:
                 j.returncode, j.finished = code, time.time()
                 j.status = (
@@ -407,8 +474,20 @@ class Jobs:
                 j.error = err or (
                     None if code == 0 or j.cancel_requested else f"exit code {code}; see the log"
                 )
-                self._save(j)
+                if err is None and j.error is None and j.error_note:
+                    j.error = j.error_note  # finished fine, but say that its state was not saved
+                try:
+                    self._save(j)
+                except Exception as e:  # noqa: BLE001 - safety net
+                    j.error = j.error or f"could not save the job state: {e}"
+                self._release(j)
                 j.done.set()
+
+    def _release(self, j: Job) -> None:
+        """A finished job gives its reserved run name back (its output, if any, now blocks the name)."""
+        if j.out:
+            with contextlib.suppress(ServiceError, OSError):
+                self.ws.release_run(self.ws.path(j.out))
 
     @staticmethod
     def _kill(j: Job) -> None:
@@ -436,6 +515,7 @@ class Jobs:
             if j.status == "queued":
                 j.status, j.finished = "cancelled", time.time()
                 self._save(j)
+                self._release(j)
                 j.done.set()
                 return j
         self._kill(j)
