@@ -255,11 +255,15 @@ def _leaves(spec):
 # ---------------------------------------------------------------------------- mutation
 
 
+# Tags the search treats as exchangeable roles: a mutation swaps an op for one with the same role.
+SWAP_TAGS = frozenset(
+    {"block", "attn", "down", "norm", "act", "stem", "adapt", "tensor", "interaction"}
+)
+
+
 def _swap_candidates(name, kind_hint):
     o = OPS[name]
-    keep = (
-        o.tags & {"block", "attn", "down", "norm", "act", "stem", "adapt", "tensor", "interaction"}
-    ) or o.tags
+    keep = (o.tags & SWAP_TAGS) or o.tags
     return [
         n
         for n, q in OPS.items()
