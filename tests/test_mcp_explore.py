@@ -256,12 +256,12 @@ def test_chunked_upload(svc):
 
 def test_read_text_streams(svc):
     ws = svc.ws
-    text = ("é" * 700_000) + "END"  # multibyte characters across the 1 MB read blocks
+    text = ("ñ" * 700_000) + "END"  # multibyte characters across the 1 MB read blocks
     (ws.root / "data" / "t.txt").write_text(text, encoding="utf-8")
     r = ws.read_text("data/t.txt", 0, 5)
-    assert r["text"] == "ééééé" and r["chars"] == len(text) and r["more"]
+    assert r["text"] == "ñññññ" and r["chars"] == len(text) and r["more"]
     r = ws.read_text("data/t.txt", 699_998, 10)
-    assert r["text"] == "ééEND" and not r["more"]
+    assert r["text"] == "ññEND" and not r["more"]
     r = ws.read_text("data/t.txt", 0, 3, tail=True)
     assert r["text"] == "END" and r["offset"] == len(text) - 3 and not r["more"]
     assert ws.read_text("data/t.txt", 10_000_000, 5)["text"] == ""

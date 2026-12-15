@@ -247,10 +247,7 @@ class Workspace:
         have = full.stat().st_size if full.exists() else 0
         if offset is not None and offset < 0:
             raise ServiceError("offset must be 0 or more")
-        if append:
-            offset = have
-        elif offset is None:
-            offset = 0
+        offset = have if append else (offset or 0)
         if offset == 0:
             if full.exists() and not overwrite:
                 raise ServiceError(f"{self.rel(full)} exists; pass overwrite=true to replace it")
