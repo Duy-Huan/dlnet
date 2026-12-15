@@ -6,9 +6,12 @@ Every test below failed on the code before the audit fixes, or locks a rule that
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import time
+import urllib.error
+import urllib.request
 
 import pytest
 
@@ -2011,3 +2014,27 @@ def test_equalize_and_more_runs_record_failed_runs():
     short["trainer"].evaluate = lambda split: {"score": float("nan")}
     out = search.equalize([long_, short], [d], boom, float("inf"), log=lambda *_: None)
     assert next(x for x in out if x is short)["trainer"] is None
+
+
+@pytest.mark.regression
+def test_ssrf_opener_lives_in_netutil_and_mcp_tools_uses_the_same_objects():
+    """The SSRF-safe opener moved to dlnet/netutil.py (shared with `dlnet update`): one set of classes."""
+    from dlnet import mcp_tools, netutil
+
+    for name in (
+        "_PublicHTTPSConnection",
+        "_PublicHTTPSHandler",
+        "_HttpsOnlyRedirect",
+        "_fetch_opener",
+    ):
+        assert getattr(mcp_tools, name) is getattr(netutil, name)
+    assert issubclass(netutil._PublicHTTPSConnection, http.client.HTTPSConnection)
+    with pytest.raises(urllib.error.URLError, match="non-https"):
+        netutil._HttpsOnlyRedirect().redirect_request(
+            urllib.request.Request("https://example.org/a"),
+            None,
+            302,
+            "Found",
+            {},
+            "http://intranet/x",
+        )

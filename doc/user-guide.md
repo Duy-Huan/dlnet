@@ -461,6 +461,9 @@ python -m dlnet latex runs/my-run                                 # rewrite resu
 
 **Web interface** (v1.7, optional): `dlnet ui` opens a page at `http://127.0.0.1:8766` with six screens (workspace, runs, files, new run with an estimate, result details with a LaTeX table, AI/MCP), light and dark. Every action shows the corresponding CLI command. See [ui.md](ui.md).
 
+- `dlnet update [--check] [--yes]`: update DLNet the way it was installed (GitHub release package or npm); prints the plan unless `--yes`; `--check` exits 0 / 1 / 2 (current / newer exists / lookup failed).
+- `dlnet uninstall [--yes] [--purge-env] [--purge-workspace PATH]`: remove DLNet's user-level traces (servers, MCP client entries, state), then the package. Plan only without `--yes`; your workspace is kept. See [install.md](install.md#uninstalling).
+
 ## 12. Troubleshooting
 
 | Symptom | Fix |

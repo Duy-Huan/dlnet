@@ -117,7 +117,9 @@ function plan(opts, env = process.env) {
 }
 
 function runChild({ cmd, args }) {
-  const child = spawn(cmd, args, { stdio: "inherit" });
+  // tell `dlnet update` / `dlnet uninstall` (when dlnet runs from here) that the npm package launched it
+  const env = { ...process.env, DLNET_INSTALLED_VIA: "npm", DLNET_NPM_VERSION: VERSION };
+  const child = spawn(cmd, args, { stdio: "inherit", env });
   const forwarded = ["SIGINT", "SIGTERM", "SIGHUP"];
   const handlers = forwarded.map((sig) => {
     const h = () => child.kill(sig);

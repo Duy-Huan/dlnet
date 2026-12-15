@@ -138,18 +138,15 @@ def test_info_text_and_json(capsys, monkeypatch):
     assert "workspace" in out and "install" in out
 
 
-def test_install_kind(monkeypatch, tmp_path):
-    import sys
+def test_install_kind_is_the_one_from_selfmanage(monkeypatch):
+    from dlnet import selfmanage
 
-    assert cli_tools.install_kind() in ("pip", "container")
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    assert cli_tools.install_kind() == "frozen"
-    monkeypatch.undo()
-    real = cli_tools.Path.exists
     monkeypatch.setattr(
-        cli_tools.Path, "exists", lambda self: str(self) == "/run/.containerenv" or real(self)
+        selfmanage,
+        "detect_install",
+        lambda via=None: selfmanage.Install("rpm", "/opt/dlnet", "t", False),
     )
-    assert cli_tools.install_kind() == "container"
+    assert cli_tools.install_kind() == "rpm"
 
 
 def test_device_kind_reads_the_machine_scan(monkeypatch):

@@ -951,11 +951,12 @@ def build_parser() -> argparse.ArgumentParser:
     from . import mcp_cli
 
     mcp_cli.add_parser(sub)
-    from . import colab_cli, env_cli, sweep_cli, trials_cli
+    from . import colab_cli, env_cli, selfmanage_cli, sweep_cli, trials_cli
 
     trials_cli.add_parser(sub)
     sweep_cli.add_parser(sub)
     env_cli.add_parser(sub)
+    selfmanage_cli.add_parser(sub)
     colab_cli.add_parser(sub)
     from . import ui_server
 
@@ -1137,6 +1138,10 @@ def _dispatch_rest(args) -> int:
         return sweep_cli.run(args)
     if args.cmd == "env":
         return env_cli.run(args)
+    if args.cmd in ("update", "uninstall"):
+        from . import selfmanage_cli
+
+        return selfmanage_cli.run(args)
     if args.cmd == "colab":
         return colab_cli.run(args)
     if args.cmd == "unfold":

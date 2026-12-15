@@ -15,7 +15,6 @@ Typical session of an AI client:
 from __future__ import annotations
 
 import base64
-import http.client
 import io
 import ipaddress
 import json
@@ -33,7 +32,13 @@ import urllib.request
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from . import envsetup, manifest, service, trials
+from . import envsetup, manifest, netutil, service, trials
+from .netutil import (  # noqa: F401 - the SSRF-safe opener lives in netutil; names kept for callers
+    _fetch_opener,
+    _HttpsOnlyRedirect,
+    _PublicHTTPSConnection,
+    _PublicHTTPSHandler,
+)
 from .service import ServiceError
 
 RESOURCE_FILES = {"report.md": "text/markdown", "leaderboard.md": "text/markdown", "model.py": "text/x-python",
@@ -473,37 +478,8 @@ def _pm(mean, noise, n_runs, source=None) -> str:
     return f"{mean} ± {noise}"
 
 
-class _PublicHTTPSConnection(http.client.HTTPSConnection):
-    """Refuse to talk to a non-public address: checked on the address actually connected to, so a DNS
-    answer that changes between the check and the request (DNS rebinding) cannot reach the intranet."""
-
-    def connect(self):
-        super().connect()
-        ip = self.sock.getpeername()[0]
-        if not ipaddress.ip_address(ip.split("%")[0]).is_global:
-            self.sock.close()
-            raise OSError(f"{self.host} connected to a non-public address ({ip}); refused")
-
-
-class _PublicHTTPSHandler(urllib.request.HTTPSHandler):
-    def https_open(self, req):
-        return self.do_open(_PublicHTTPSConnection, req)
-
-
-class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
-    """A redirect is a new request: it must be https too (its address is checked on connect)."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if urllib.parse.urlsplit(newurl).scheme != "https":
-            raise urllib.error.URLError(f"redirect to a non-https URL refused: {newurl}")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
-_fetch_opener = urllib.request.build_opener(_PublicHTTPSHandler, _HttpsOnlyRedirect)
-
-
 def _open(req, timeout):
-    return _fetch_opener.open(req, timeout=timeout)
+    return netutil._open(req, timeout)  # looked up at call time, so a test patching netutil is seen
 
 
 class Service:

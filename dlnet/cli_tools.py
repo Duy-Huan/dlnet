@@ -117,11 +117,10 @@ def quickstart(args) -> int:
 
 
 def install_kind() -> str:
-    if getattr(sys, "frozen", False):
-        return "frozen"
-    if Path("/run/.containerenv").exists() or Path("/.dockerenv").exists():
-        return "container"
-    return "pip"
+    """How DLNet was installed (deb, rpm, pkg, windows-setup, portable, pip, container, npm ...)."""
+    from . import selfmanage
+
+    return selfmanage.detect_install().kind
 
 
 def _torch_version() -> str | None:
