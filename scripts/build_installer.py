@@ -13,7 +13,8 @@ Steps
      `assets` lists what a release must hold):
        Windows  -setup.exe (Inno Setup: Program Files or per-user, PATH, Start-menu entries) and .zip
        macOS    .pkg (pkgbuild: /Library/DLNet, /usr/local/bin/dlnet) and .tar.gz
-       Linux    .deb (/opt/dlnet, /usr/bin/dlnet) and .tar.gz
+       Linux    .deb and .rpm (/opt/dlnet, /usr/bin/dlnet) and .tar.gz; the .rpm is built in a Fedora
+                container (Podman or Docker)
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
-from release import asset_names, pyproject_version
+from release import RPM_ARCH, asset_names, pyproject_version
 
 DIST = ROOT / "dist"
 APP = DIST / "dlnet"
@@ -225,6 +226,34 @@ def macos(version: str, names: dict) -> None:
     _tar(OUT / names["portable"])
 
 
+RPM_IMAGE = "registry.fedoraproject.org/fedora:latest"
+
+
+def rpm(version: str, names: dict) -> None:
+    """Repackage the bundle as a Fedora RPM with rpmbuild inside a Fedora container."""
+    engine = shutil.which("podman") or shutil.which("docker")
+    if not engine:
+        raise SystemExit("building the .rpm needs podman or docker (a Fedora container)")
+    arch = RPM_ARCH[os_arch()[1]]
+    DIST.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=DIST) as tmp:  # under dist/: visible to a remote engine
+        spec = Path(tmp) / "dlnet.spec"
+        spec.write_text(
+            (ROOT / "packaging" / "linux" / "dlnet.spec.in")
+            .read_text()
+            .replace("@VERSION@", version)
+        )
+        OUT.mkdir(parents=True, exist_ok=True)
+        script = (
+            "set -e; dnf install -y rpm-build >/dev/null; "
+            "rpmbuild -bb --define '_topdir /tmp/rpmtop' --define '_dlnet_app /app' "
+            "/spec/dlnet.spec; "
+            f"cp /tmp/rpmtop/RPMS/{arch}/dlnet-{version}-1.{arch}.rpm /out/{names['rpm']}"
+        )
+        run([engine, "run", "--rm", "--security-opt", "label=disable", "-v", f"{APP}:/app:ro", "-v", f"{tmp}:/spec:ro",
+             "-v", f"{OUT}:/out", RPM_IMAGE, "bash", "-c", script])  # fmt: skip
+
+
 def linux(version: str, names: dict) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         pkg = Path(tmp) / "pkg"
@@ -243,6 +272,7 @@ def linux(version: str, names: dict) -> None:
             shutil.copy2(ROOT / "packaging" / "linux" / s, deb / s)
             (deb / s).chmod(0o755)
         run(["dpkg-deb", "--root-owner-group", "--build", pkg, OUT / names["installer"]])
+    rpm(version, names)
     _tar(OUT / names["portable"])
 
 

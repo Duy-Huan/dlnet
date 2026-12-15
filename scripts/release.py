@@ -171,6 +171,8 @@ def bump(new: str, today: str, root: Path = ROOT) -> None:
 # version when one is missing.
 PLATFORMS = (("windows", "x64"), ("macos", "arm64"), ("linux", "x64"), ("linux", "arm64"))
 EXT = {"windows": ("setup.exe", "zip"), "macos": ("pkg", "tar.gz"), "linux": ("deb", "tar.gz")}
+LINUX_RPM = "rpm"  # Linux also ships a Fedora package (dnf install ./x.rpm); required like the rest
+RPM_ARCH = {"x64": "x86_64", "arm64": "aarch64"}
 
 
 def asset_names(version: str) -> dict[tuple[str, str], dict[str, str]]:
@@ -180,6 +182,8 @@ def asset_names(version: str) -> dict[tuple[str, str], dict[str, str]]:
         stem = f"DLNet-{version}-{osn}-{arch}"
         out[(osn, arch)] = {"installer": f"{stem}{'-' if inst == 'setup.exe' else '.'}{inst}",
                             "portable": f"{stem}.{port}"}  # fmt: skip
+        if osn == "linux":
+            out[(osn, arch)]["rpm"] = f"{stem}.{LINUX_RPM}"
     return out
 
 

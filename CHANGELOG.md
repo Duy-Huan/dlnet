@@ -6,6 +6,8 @@ Quy tắc: mọi thay đổi người dùng nhìn thấy được phải thêm m
 
 ## [Unreleased]
 
+- **Fedora RPM** (`DLNet-<v>-linux-x64.rpm`, `-linux-arm64.rpm`): every release also ships an rpm for Fedora (`sudo dnf install ./DLNet-<v>-linux-x64.rpm`, remove with `sudo dnf remove dlnet`). It installs the same bundle to `/opt/dlnet` with the `/usr/bin/dlnet` command as the `.deb`. CI builds it with `rpmbuild` in a Fedora container, then installs it with dnf in a clean Fedora container, runs `dlnet --version` and `dlnet selfcheck`, removes it and checks it is gone. `scripts/release.py assets` now requires both rpm files, so a tag is not created without them.
+
 ## [2.3.0] - 2026-12-07
 
 - **Training Lab (v2.3): huấn luyện thật, GPU, Google Colab, sweep, báo cáo.** Tổng hợp các giai đoạn dưới đây; hướng dẫn và danh sách thử trên GPU / Colab thật: [doc/lab.md](doc/lab.md). Chưa kiểm chứng trên GPU và tài khoản Colab thật (CI không có).

@@ -178,9 +178,33 @@ def linux() -> None:
     print("[install] Linux: apt-get remove removed the program and the command")
 
 
+def fedora_rpm() -> None:
+    """dnf install the .rpm in a clean Fedora container, use it, `rpm -e`, assert it is gone."""
+    pkg = find("*-linux-*.rpm")
+    version = version_of(pkg)
+    engine = shutil.which("podman") or shutil.which("docker")
+    assert engine, "testing the .rpm needs podman or docker (a Fedora container)"
+    script = f"""set -e
+dnf install -y /out/{pkg.name} >/dev/null
+test "$(command -v dlnet)" = /usr/bin/dlnet
+test "$(rpm -q --qf '%{{VERSION}}' dlnet)" = {version}
+dlnet --version | grep -F {version}
+cd "$(mktemp -d)" && dlnet selfcheck | grep -F 'selfcheck OK'
+rpm -e dlnet
+test ! -e /usr/bin/dlnet && test ! -e /opt/dlnet/dlnet
+echo RPM-OK
+"""
+    r = run([engine, "run", "--rm", "--security-opt", "label=disable", "-v", f"{OUT}:/out:ro", "registry.fedoraproject.org/fedora:latest",
+             "bash", "-c", script], capture_output=True, text=True, timeout=1800)  # fmt: skip
+    assert "RPM-OK" in r.stdout, r.stdout[-2000:] + r.stderr[-2000:]
+    print("[install] Fedora: dnf install, --version, selfcheck, rpm -e removed the program")
+
+
 def main() -> int:
     check_sums()
     {"win32": windows, "darwin": macos}.get(sys.platform, linux)()
+    if sys.platform.startswith("linux"):
+        fedora_rpm()
     print("[install] OK")
     return 0
 
