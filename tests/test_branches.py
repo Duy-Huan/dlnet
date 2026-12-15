@@ -12,6 +12,7 @@ import json
 
 import numpy as np
 import pytest
+from mcp_fixtures import svc  # noqa: F401  (fixture used by name)
 from test_trials import ws  # noqa: F401  (module-scoped fixture used by name)
 
 torch = pytest.importorskip("torch")
@@ -260,10 +261,10 @@ def mcp_server_factory(tmp_path):
         return httpd
 
     yield make
-    for httpd, svc in made:
+    for httpd, service_ in made:
         httpd.shutdown()
         httpd.server_close()
-        svc.close()
+        service_.close()
 
 
 def test_a_forbidden_origin_stops_every_verb_before_it_does_anything(mcp_server_factory):
@@ -376,3 +377,70 @@ def test_models_listing_of_a_board_without_networks_is_empty(tmp_path, monkeypat
         assert app.models() == []
     finally:
         app.svc.close()
+
+
+# ----------------------------------------------------------------------------- mcp_tools*.py
+def _edit_board(run, fn):
+    path = run / "leaderboard.json"
+    board = json.loads(path.read_text())
+    fn(board)
+    path.write_text(json.dumps(board))
+
+
+def test_board_summary_skips_a_package_folder_that_is_gone(svc):
+    from test_mcp_explore import make_run
+
+    run = make_run(svc)
+    import shutil
+
+    shutil.rmtree(run / "top3_gru")
+    top = {r["name"]: r for r in svc._board(run)["top_k"]}
+    assert "package" in top["top1_cnn"] and "package" not in top["top3_gru"]
+
+
+def test_design_arguments_without_the_paper_recipe_flag(svc):
+    (svc.ws.root / "data" / "x.npz").write_bytes(b"")
+    (svc.ws.root / "data" / "card.yaml").write_text("")
+    argv = svc._design_argv(
+        {"data": "data/x.npz", "papers": ["data/card.yaml"]}, "design", svc.ws.root / "runs" / "r"
+    )
+    assert "--papers" in argv and "--paper-recipe" not in argv
+
+
+def test_compare_a_package_without_config_and_a_run_without_sizes(svc):
+    from test_mcp_explore import make_run
+
+    run = make_run(svc)
+    (run / "top2_mlp" / "config.yaml").unlink()  # no architecture record: the family is unknown
+
+    def strip(board):
+        for r in board["top_k"]:
+            r["params"] = r["flops"] = None  # nothing to pick a smallest network from
+
+    _edit_board(run, strip)
+    out = svc.call("dlnet_compare", {"run": "r1"})
+    by = {e["package"].rsplit("/", 1)[1]: e for e in out["entries"]}
+    assert by["top2_mlp"]["family"] is None and by["top1_cnn"]["family"] == "cnn"
+    assert "params" not in out["best"] and "flops" not in out["best"] and "val_mean" in out["best"]
+
+
+def test_explain_a_network_that_holds_no_role(svc):
+    from test_mcp_explore import make_run
+
+    run = make_run(svc)
+    _edit_board(run, lambda b: b["top_k"][0].update(roles=[]))
+    text = " ".join(svc.call("dlnet_explain", {"package": "runs/r1/top1_cnn"})["statements"])
+    assert "Roles it holds" not in text
+
+
+def test_export_without_a_device_leaves_the_device_to_the_package(svc):
+    from test_mcp_explore import make_run
+
+    run = make_run(svc, trained=("top1_cnn",))
+    (svc.ws.root / "data" / "d.csv").write_text("a\n1\n")
+    (run / "top1_cnn" / "predict.py").write_text(
+        "import sys\na = sys.argv\nassert '--device' not in a\n"
+        "open(a[a.index('--export') + 1], 'w').write('graph')\n"
+    )
+    out = svc.call("dlnet_export", {"package": "runs/r1/top1_cnn", "data": "data/d.csv"})
+    assert out["ok"]
