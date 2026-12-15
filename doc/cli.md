@@ -169,6 +169,31 @@ scan this machine's GPU and install the PyTorch build that fits it (into DLNET_E
 | `--auto` |  |  | setup: do nothing unless a GPU is found and torch does not use it yet (container start) |
 | `--no-check` |  |  | setup: do not ask the index first whether it has the wheel |
 
+## `dlnet update`
+
+update DLNet the way it was installed (GitHub release package or npm); prints the plan, `--yes` applies it
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `--check` |  |  | only look: exit 0 = up to date, 1 = a newer release exists, 2 = lookup failed |
+| `--json` |  |  | print JSON (for scripts and AI) |
+| `--via` |  |  | force the channel instead of detecting it: github (release packages) or npm (dlnet-mcp) (one of: github, npm) |
+| `--yes` |  |  | download, verify and apply (portable: swap folders; packages: run the install command) |
+| `--dir` |  |  | portable install: the folder to update (default: the one this program runs from) |
+
+## `dlnet uninstall`
+
+remove DLNet's user-level traces (servers, MCP client entries, state, optional env), then print or run the package-removal command; plan only without --yes
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `--dry-run` |  |  | only print what would be removed (the default without --yes) |
+| `--yes` |  |  | carry the plan out, then run the package-removal command (never for a container) |
+| `--purge-env` |  |  | also delete the torch environment folder (only if DLNet made it) |
+| `--purge-workspace` |  |  | also delete the workspace; PATH must equal the workspace folder exactly |
+| `--keep-clients` |  |  | leave the entries in AI clients' configuration files alone |
+| `--json` |  |  | print JSON (for scripts and AI) |
+
 ## `dlnet colab`
 
 Google Colab as a training machine: login, compute units, sessions (needs the `colab` program: pip install google-colab-cli)

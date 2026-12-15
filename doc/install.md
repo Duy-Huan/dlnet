@@ -63,6 +63,53 @@ The package's `model.py` is pure PyTorch and works in any environment that has `
 
 To use DLNet as a stdio MCP server for Claude Code, Codex, Cursor or VS Code without configuring an HTTP server yourself: `claude mcp add dlnet -- npx -y dlnet-mcp`. The launcher (Node 18+) uses `dlnet` from PATH and otherwise Podman / Docker with the image `ghcr.io/duy-huan/dlnet:<version>`. Details and the JSON configuration of each client: [mcp-server.md](mcp-server.md). The npm package is built and tested in `release.yml` (job `npm`) and attached to the GitHub Release; it is published to npm only when the repository has the secret `NPM_TOKEN`.
 
+## Updating
+
+`dlnet update` updates DLNet the way you installed it. It never checks in the background and never phones home: it only looks when you run it.
+
+```bash
+dlnet update --check        # exit 0 = up to date, 1 = a newer release exists, 2 = lookup failed (--json for scripts)
+dlnet update                # print what would be done
+dlnet update --yes          # download, verify the SHA-256 against SHA256SUMS-<os>-<arch>.txt, apply
+```
+
+The latest version comes from the GitHub Release (`https://api.github.com/repos/Duy-Huan/DLNet/releases/latest`, stable releases only) or, for the npm launcher, from the npm registry. DLNet never installs an older or the same version. The download goes to a fresh temporary folder; a hash mismatch or a missing entry in the checksum file aborts and deletes everything it created. A running `dlnet serve` / `dlnet ui` is reported before you apply an update; stop it first. HTTP proxies (`HTTPS_PROXY`) are not supported: the downloader refuses private addresses and a proxy would bypass that check.
+
+| Installed as | `dlnet update --yes` does | Or run it yourself |
+|---|---|---|
+| `.deb` (Debian, Ubuntu) | downloads, verifies, runs `sudo apt install ./DLNet-<v>-linux-<arch>.deb` | the same command |
+| `.rpm` (Fedora) | downloads, verifies, runs `sudo dnf upgrade ./DLNet-<v>-linux-<arch>.rpm` | the same command |
+| macOS `.pkg` | downloads, verifies, runs `sudo installer -pkg ... -target /` | the same command |
+| Windows setup | downloads, verifies, runs the installer `/SILENT /CLOSEAPPLICATIONS` (same app id: upgrades in place) | download the new setup |
+| portable `.tar.gz` / `.zip` | extracts next to the folder as `<dir>.new`, then swaps and keeps `<dir>.old` for rollback (`--dir DIR` picks the folder; never a package-owned folder; Windows: do the swap by hand) | |
+| pip wheel / pipx / uv | prints `pip install -U "dlnet @ <wheel url>"`, `pipx install --force <url>` or `uv tool install --force <url>` (the wheel is on the GitHub Release, not on PyPI) | the printed command |
+| source checkout | prints `git pull && pip install -e .` | |
+| npm launcher `dlnet-mcp` | runs `npm i -g dlnet-mcp@latest` (`npx -y dlnet-mcp` already resolves the latest by itself) | |
+| container | prints `podman pull ghcr.io/duy-huan/dlnet:latest` and a restart hint; it never updates itself | the printed commands |
+
+The kind is detected from how the program runs (package ownership via `rpm -qf` / `dpkg -S` for `/opt/dlnet`, `/Library/DLNet`, `unins000.exe`, `pip` metadata, `DLNET_CONTAINER=1`). The npm launcher sets `DLNET_INSTALLED_VIA=npm`; `dlnet update --via npm|github` forces the channel. After an update, `dlnet env status` tells whether your GPU torch build still fits.
+
+## Uninstalling
+
+Two steps, in this order: **your user data first, the package second.** Package scripts (`apt remove`, `dnf remove`, the Windows uninstaller) are root-only and never touch your home folder, so they cannot clean user-level traces after the program is gone.
+
+```bash
+dlnet uninstall               # plan only: lists exactly what would happen (same as --dry-run)
+dlnet uninstall --yes         # does it, then runs the package-removal command (not for a container)
+```
+
+What `dlnet uninstall --yes` does, without root:
+
+1. stops `dlnet` servers listening on the dashboard / MCP ports;
+2. removes the entry named `dlnet` from the configuration of every AI client it knows (Claude Code, Codex CLI, Antigravity, Cursor, VS Code, Gemini CLI, Claude Desktop); the rest of each file is kept (`--keep-clients` skips this step);
+3. deletes the dashboard state file (`~/.dlnet/ui.json` or `$DLNET_UI_STATE`; it holds the MCP token) and the empty `~/.dlnet`;
+4. deletes the torch environment (`~/.dlnet/env` or `$DLNET_ENV_DIR`) only with `--purge-env`, and only if DLNet's marker file `dlnet-env.json` is inside it;
+5. lists leftover `*.dlnet-backup` files (your client configs as they were before DLNet first edited them) and leaves them alone;
+6. keeps your workspace (`~/dlnet-workspace` or `$DLNET_WORKSPACE`): it is your data. `--purge-workspace PATH` deletes it only when `PATH` equals the workspace folder exactly (never `/`, never your home);
+7. prints, and with `--yes` runs, the removal command of the install kind: `sudo apt remove dlnet`, `sudo dnf remove dlnet`, `sudo rm -rf /Library/DLNet /usr/local/bin/dlnet && sudo pkgutil --forget io.github.dlnet`, `unins000.exe /SILENT`, `pip uninstall dlnet` / `pipx uninstall dlnet` / `uv tool uninstall dlnet` / `npm uninstall -g dlnet-mcp`. A portable folder is deleted by you; a container prints `podman rm -f dlnet` and never removes its volume for you.
+
+**Honest limit:** only entries named `dlnet` in those seven client files are guaranteed to be removed. An entry you wrote by hand under another name whose command mentions `dlnet` / `dlnet-mcp` (for example `npx -y dlnet-mcp`) is listed as "not removed, you added it by hand". Servers started by an AI client over stdio are not running processes of DLNet's own and end with the client.
+
 ## Run in a container (Podman / Docker)
 
 Since v1.8.2, the repo has a `Containerfile`: a Linux image with Python 3.12, PyTorch 2.15 (CPU) and DLNet, about 1.4 GB. The image runs on any machine with **Podman**: directly on Linux, and on Windows and macOS through the `podman machine` virtual machine. Docker works too. Data and results live in a folder on your machine, mounted into the container at `/workspace`; the container is deleted when it finishes (`--rm`), so nothing is lost.
@@ -258,7 +305,7 @@ powershell -ExecutionPolicy Bypass -File scripts\setup_env.ps1 -Gpu   # Windows
 
 ## Release process (for developers)
 
-Every release tag **must** have installers for every platform in `scripts/release.py` (`PLATFORMS`: Windows x64, macOS arm64, Linux x64, Linux arm64) (agent.md §11). `release.yml` calls `installers.yml`: on Windows, macOS (arm64) and Linux runners, `scripts/build_installer.py` builds the program with PyInstaller (`packaging/dlnet.spec`), **runs the packaged program itself** (`--version`, `selfcheck`, one `design` and then `run-script train.py` and `predict.py` of the output package, `serve` answering `/healthz` and MCP `initialize`), and only then creates the installer (Inno Setup on Windows, `pkgbuild` on macOS, `dpkg-deb` on Linux, and also `rpmbuild` in a Fedora container for the `.rpm`). Then `scripts/test_install.py` **really installs the package just created** like a user (Windows `setup.exe /VERYSILENT /CURRENTUSER`, macOS `sudo installer -pkg`, Linux `sudo apt-get install ./*.deb`, and the `.rpm` is installed with `dnf install`, used (`--version`, `selfcheck`) and removed with `rpm -e` in a clean Fedora container), checks `SHA256SUMS`, calls `dlnet` from the new PATH (`--version` matches the file name, `selfcheck`, `serve` answers `/healthz`), then uninstalls and checks that the program and the PATH entry are removed. Only when `python scripts/release.py assets` sees every file are the tag and the GitHub Release created (with the wheel and sdist). If one operating system fails to build or run, that version is not released; fix it and push again, and `release.yml` re-runs by itself.
+Every release tag **must** have installers for every platform in `scripts/release.py` (`PLATFORMS`: Windows x64, macOS arm64, Linux x64, Linux arm64) (agent.md §11). `release.yml` calls `installers.yml`: on Windows, macOS (arm64) and Linux runners, `scripts/build_installer.py` builds the program with PyInstaller (`packaging/dlnet.spec`), **runs the packaged program itself** (`--version`, `selfcheck`, one `design` and then `run-script train.py` and `predict.py` of the output package, `serve` answering `/healthz` and MCP `initialize`), and only then creates the installer (Inno Setup on Windows, `pkgbuild` on macOS, `dpkg-deb` on Linux, and also `rpmbuild` in a Fedora container for the `.rpm`). Then `scripts/test_install.py` **really installs the package just created** like a user (Windows `setup.exe /VERYSILENT /CURRENTUSER`, macOS `sudo installer -pkg`, Linux `sudo apt-get install ./*.deb`, and the `.rpm` is installed with `dnf install`, used (`--version`, `selfcheck`) and removed with `dlnet uninstall --yes` in a clean Fedora container, which also checks that a client entry made by `dlnet mcp register` is gone), checks `SHA256SUMS`, calls `dlnet` from the new PATH (`--version` matches the file name, `selfcheck`, `serve` answers `/healthz`), then uninstalls and checks that the program and the PATH entry are removed. Only when `python scripts/release.py assets` sees every file are the tag and the GitHub Release created (with the wheel and sdist). If one operating system fails to build or run, that version is not released; fix it and push again, and `release.yml` re-runs by itself.
 
 Trial build on your machine (creates the installer for the operating system you are using in `dist/installers/`):
 

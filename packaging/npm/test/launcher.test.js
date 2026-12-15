@@ -24,6 +24,7 @@ function fakeBin(dir, name) {
     `#!/bin/sh
 printf '%s\\n' "$@" > "$FAKE_OUT/${name}.args"
 echo "$DLNET_WORKSPACE" > "$FAKE_OUT/${name}.ws"
+echo "$DLNET_INSTALLED_VIA $DLNET_NPM_VERSION" > "$FAKE_OUT/${name}.via"
 case "$FAKE_MODE" in
   echo) read -r line; echo "$line" ;;
   exit7) exit 7 ;;
@@ -229,4 +230,13 @@ test("bridge: unreachable server yields a JSON-RPC error, not a crash", async ()
   const r = await bridge(url, [], '{"jsonrpc":"2.0","id":9,"method":"ping"}\n');
   assert.equal(r.status, 0);
   assert.match(JSON.parse(r.stdout).error.message, /cannot reach/);
+});
+
+test("the child learns it was started by the npm package (dlnet update reads this)", () => {
+  const bin = tmp();
+  const out = tmp();
+  fakeBin(bin, "dlnet");
+  const r = run([], env(bin, out));
+  assert.equal(r.status, 0);
+  assert.equal(lines(path.join(out, "dlnet.via"))[0], `npm ${VERSION}`);
 });

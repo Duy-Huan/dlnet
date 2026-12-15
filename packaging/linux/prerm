@@ -1,3 +1,5 @@
 #!/bin/sh
 set -e
+# Root-only on purpose: a package script must never touch user homes (~/.dlnet, MCP client files,
+# the workspace). Those are removed first, by the user, with `dlnet uninstall` (doc/install.md).
 if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then rm -f /usr/bin/dlnet; fi

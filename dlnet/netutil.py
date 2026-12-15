@@ -1,0 +1,102 @@
+"""Network helpers shared by the MCP fetch tool and `dlnet update`.
+
+Every request goes through an opener that refuses non-public addresses (checked on the address
+actually connected to, against DNS rebinding) and non-https redirects. The opener does not read
+HTTPS_PROXY: a proxy would connect on our behalf and defeat the address check, so proxies are
+unsupported.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import http.client
+import ipaddress
+import json
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+USER_AGENT = "dlnet-service"
+
+
+class _PublicHTTPSConnection(http.client.HTTPSConnection):
+    """Refuse to talk to a non-public address: checked on the address actually connected to, so a DNS
+    answer that changes between the check and the request (DNS rebinding) cannot reach the intranet."""
+
+    def connect(self):
+        super().connect()
+        ip = self.sock.getpeername()[0]
+        if not ipaddress.ip_address(ip.split("%")[0]).is_global:
+            self.sock.close()
+            raise OSError(f"{self.host} connected to a non-public address ({ip}); refused")
+
+
+class _PublicHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_PublicHTTPSConnection, req)
+
+
+class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is a new request: it must be https too (its address is checked on connect)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlsplit(newurl).scheme != "https":
+            raise urllib.error.URLError(f"redirect to a non-https URL refused: {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_fetch_opener = urllib.request.build_opener(_PublicHTTPSHandler, _HttpsOnlyRedirect)
+
+
+def _open(req, timeout):
+    return _fetch_opener.open(req, timeout=timeout)
+
+
+def get_json(url: str, timeout: float = 15):
+    """GET `url` (https only) and parse the JSON body."""
+    if urllib.parse.urlsplit(url).scheme != "https":
+        raise urllib.error.URLError(f"only https URLs are fetched: {url}")
+    req = urllib.request.Request(
+        url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"}
+    )
+    with _open(req, timeout) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def get_text(url: str, timeout: float = 15) -> str:
+    if urllib.parse.urlsplit(url).scheme != "https":
+        raise urllib.error.URLError(f"only https URLs are fetched: {url}")
+    with _open(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}), timeout) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def download(url, dest, sha256=None, max_bytes=2 * 1024**3, progress=None, timeout: float = 60):
+    """Download `url` to `dest` through `dest.part`: hash checked, then an atomic replace. Any
+    failure (network, size, hash) deletes the `.part` file and raises."""
+    if urllib.parse.urlsplit(url).scheme != "https":
+        raise urllib.error.URLError(f"only https URLs are fetched: {url}")
+    dest = Path(dest)
+    part = dest.with_name(dest.name + ".part")
+    h, got = hashlib.sha256(), 0
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        with _open(req, timeout) as r, open(part, "wb") as f:
+            while chunk := r.read(1 << 20):
+                got += len(chunk)
+                if got > max_bytes:
+                    raise OSError(f"download larger than {max_bytes} bytes: refused")
+                h.update(chunk)
+                f.write(chunk)
+                if progress:
+                    progress(got)
+        if sha256 and h.hexdigest() != sha256.lower():
+            raise OSError(
+                f"sha256 mismatch for {dest.name}: expected {sha256}, got {h.hexdigest()}"
+            )
+        os.replace(part, dest)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
+    return dest
