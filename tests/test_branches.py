@@ -525,3 +525,36 @@ def test_train_lista_keeps_the_initial_weights_when_nothing_improves():
     assert all(
         torch.equal(before[k], v) for k, v in model.state_dict().items()
     )  # lr 0: no step helps
+
+
+# ----------------------------------------------------------------------------- standalone.py
+def test_standalone_scan_of_keyword_only_arguments_without_default_and_local_imports():
+    import ast
+
+    from dlnet import standalone
+
+    names = standalone._Names()
+    names.visit(ast.parse("def f(a, *, b):\n    from os import path\n    return a + b + path\n"))
+    assert "path" not in names.used  # bound inside the function; no default value to scan for `b`
+
+
+def test_converting_an_untrained_package_writes_standalone_source_only(tmp_path, monkeypatch):
+    from test_regression import _export_minimal
+
+    from dlnet import search, standalone
+    from dlnet.zoo import families
+
+    real = search.select_topk
+
+    def with_spec(*a, **k):  # the searched network as a zoo spec
+        out = real(*a, **k)
+        for r in out:
+            r["cfg"] = families.complete({**r["cfg"]}, "tabular", (4,), 2)
+        return out
+
+    monkeypatch.setattr(search, "select_topk", with_spec)
+    _export_minimal(tmp_path / "o")
+    (pkg,) = list((tmp_path / "o").glob("top1_*"))
+    assert not (pkg / "model.pt").exists()
+    assert standalone.convert(pkg, log=lambda *_: None) is True
+    assert not (pkg / "zoo").exists() and "import dlnet" not in (pkg / "model.py").read_text()
