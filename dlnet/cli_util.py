@@ -24,6 +24,24 @@ import os
 import re
 import sys
 
+
+def child_env() -> dict:
+    """Environment for a program DLNet starts (an agent CLI, git, the file manager, a package manager).
+
+    The frozen bundle's bootloader points LD_LIBRARY_PATH at its own libraries; a child that
+    inherited it loaded the older bundled libstdc++/libssl instead of the system's and could fail to
+    start. Restore the user's value (kept in LD_LIBRARY_PATH_ORIG) or drop the variable.
+    """
+    env = dict(os.environ)
+    if getattr(sys, "frozen", False):
+        orig = env.pop("LD_LIBRARY_PATH_ORIG", None)
+        if orig is None:
+            env.pop("LD_LIBRARY_PATH", None)
+        else:
+            env["LD_LIBRARY_PATH"] = orig
+    return env
+
+
 EXIT_OK, EXIT_FAIL, EXIT_USAGE, EXIT_DATA, EXIT_NO_CANDIDATE, EXIT_BUDGET = 0, 1, 2, 3, 4, 5
 EXIT_CODES = {
     EXIT_OK: "ok",

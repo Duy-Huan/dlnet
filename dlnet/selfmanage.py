@@ -30,7 +30,7 @@ import zipfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import __version__, mcp_clients, netutil
+from . import __version__, cli_util, mcp_clients, netutil
 
 REPO = "Duy-Huan/DLNet"
 GITHUB_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
@@ -52,7 +52,14 @@ class SelfManageError(Exception):
 def run_cmd(cmd: list[str], timeout: float = 30) -> tuple[int, str]:
     """(exit code, output); (127, '') when the program does not exist. The seam tests replace."""
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+        p = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            env=cli_util.child_env(),
+        )
     except (FileNotFoundError, PermissionError):
         return 127, ""
     except subprocess.TimeoutExpired:
@@ -63,7 +70,7 @@ def run_cmd(cmd: list[str], timeout: float = 30) -> tuple[int, str]:
 def run_visible(cmd: list[str]) -> int:
     """Run a command with the terminal attached (sudo may ask for a password). A seam as well."""
     try:
-        return subprocess.run(cmd, check=False).returncode
+        return subprocess.run(cmd, check=False, env=cli_util.child_env()).returncode
     except OSError as e:
         print(f"dlnet: cannot run {shlex.join(cmd)}: {e}", file=sys.stderr)
         return 127

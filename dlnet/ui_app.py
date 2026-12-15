@@ -14,7 +14,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import __version__, cli_schema, mcp_clients, mcp_tools, service
+from . import __version__, cli_schema, cli_util, mcp_clients, mcp_tools, service
 from .ui_mcp import McpProcess
 from .ui_state import UPLOAD_LIMIT, in_container, load_state, mcp_settings, save_state
 
@@ -328,7 +328,12 @@ def reveal(path: Path) -> None:
     opener = "open" if sys.platform == "darwin" else "xdg-open"
     if not shutil.which(opener):
         raise service.ServiceError(f"no file manager found ({opener}); the folder is {path}")
-    subprocess.Popen([opener, str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.Popen(
+        [opener, str(path)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env=cli_util.child_env(),
+    )
 
 
 def browse(path: str | None, files: bool = False) -> dict:
