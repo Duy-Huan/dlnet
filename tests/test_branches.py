@@ -4,10 +4,15 @@ Each test names the module and the path it pins; the baseline list is in
 qa/reports/2.5.0/branch-coverage-baseline.md. Plain behavior assertions, no mocks of the code under test.
 """
 
+# ruff: noqa: F811  (the `ws` fixture is imported from test_trials and used by name)
+
 from __future__ import annotations
+
+import json
 
 import numpy as np
 import pytest
+from test_trials import ws  # noqa: F401  (module-scoped fixture used by name)
 
 torch = pytest.importorskip("torch")
 pytest.importorskip("pandas")
@@ -15,6 +20,7 @@ pytest.importorskip("pandas")
 from torch import nn
 
 from dlnet import (
+    advisor,
     clock,
     core,
     gan_data,
@@ -26,6 +32,7 @@ from dlnet import (
     seeds,
     selfmanage_cli,
     service,
+    start,
     surrogate,
     tensor_lora,
     unfold,
@@ -199,3 +206,38 @@ def test_update_with_nothing_to_run_prints_no_command_line(monkeypatch, capsys):
     assert selfmanage_cli.run_update(args) == 0
     text = capsys.readouterr().out
     assert "1.0.0 -> 1.1.0" in text and "would run" not in text
+
+
+# ----------------------------------------------------------------------------- advisor.py
+def test_advisor_reply_without_a_rationale_logs_no_rationale_line(tmp_path):
+    from test_advisor_mcp import _cands, _fake
+
+    logs: list[str] = []
+    out = advisor.advise(
+        _fake(tmp_path, json.dumps({"ranking": ["c1"]})), {"n_train": 100}, "", "accuracy",
+        _cands(), "map", (1, 8, 8), 10, "cls", {"lr": [1e-3], "wd": [1e-4], "batch": [32]}, 10**6,
+        np.random.default_rng(0), log=logs.append,
+    )  # fmt: skip
+    assert out["ranking"] == [1] and not any("rationale" in line for line in logs)
+
+
+# ----------------------------------------------------------------------------- start.py
+def test_start_results_without_a_verdict_print_no_verdict_line(tmp_path, capsys):
+    board = {"metric": "accuracy", "top_k": [
+        {"rank": 1, "name": "top1_mlp", "val_mean": 0.9, "val_noise": 0.01, "test": 0.88, "params": 1000}
+    ]}  # fmt: skip
+    args = type("A", (), {"json": False, "out": str(tmp_path)})()
+    start._results(args, board, tmp_path, tmp_path / "d.csv", "y")
+    text = capsys.readouterr().out
+    assert "rank 1: top1_mlp" in text and "verdict:" not in text
+
+
+# ----------------------------------------------------------------------------- trials_cli.py
+def test_train_with_json_prints_only_the_result_on_stdout(ws, capsys):
+    from test_trials import _cli
+
+    rc = _cli(ws, "train", "--package", ws[1], "--data", "data/t.csv", "--target", "y", "--epochs", "1",
+              "--device", "cpu", "--amp", "off", "--no-promote", "--json")  # fmt: skip
+    cap = capsys.readouterr()
+    assert rc == 0 and "training " not in cap.out  # the "id: training ..." line is for people
+    json.loads(cap.out)
