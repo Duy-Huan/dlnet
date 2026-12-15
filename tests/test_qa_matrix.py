@@ -229,3 +229,20 @@ def test_runner_report_lists_skips_and_human_steps(matrix):
     assert "tail text" in text
     assert "Totals:" in text
     assert "Not automated" in text
+
+
+def test_inventory_reads_the_ui_route_tables(inventory):
+    """The dashboard routes moved out of ui_server.py (refactor): the inventory must still see them."""
+    api = {k for k in inventory if k.startswith("ui:api:")}
+    for must in ("/api/command", "/api/jobs", "/api/doctor", "/api/runs", "/api/job/cancel"):
+        assert f"ui:api:{must}" in api, f"{must} missing from the inventory"
+    assert len(api) >= 20
+
+
+def test_every_plugin_sample_has_a_start_scenario(matrix):
+    ids = {s["id"] for s in matrix["scenarios"]}
+    from dlnet import samples
+
+    for name in samples.SAMPLES:
+        assert f"START-{name}" in ids
+    assert {"START-own-data", "START-doctor"} <= ids

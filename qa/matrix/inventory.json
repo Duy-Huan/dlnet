@@ -848,6 +848,15 @@
   "positional": false,
   "what": "option --no-smoke of `dlnet doctor`"
  },
+ "cli:doctor:--offline": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --offline of `dlnet doctor`"
+ },
  "cli:env": {
   "group": "cli",
   "what": "command `dlnet env`"
@@ -2177,6 +2186,19 @@
   "positional": false,
   "what": "option --zoo-width of `dlnet plan`"
  },
+ "cli:plugins": {
+  "group": "cli",
+  "what": "command `dlnet plugins`"
+ },
+ "cli:plugins:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet plugins`"
+ },
  "cli:quickstart": {
   "group": "cli",
   "what": "command `dlnet quickstart`"
@@ -2403,6 +2425,74 @@
   "pos": 0,
   "positional": true,
   "what": "option packages of `dlnet standalone`"
+ },
+ "cli:start": {
+  "group": "cli",
+  "what": "command `dlnet start`"
+ },
+ "cli:start:--budget": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --budget of `dlnet start`"
+ },
+ "cli:start:--data": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --data of `dlnet start`"
+ },
+ "cli:start:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet start`"
+ },
+ "cli:start:--out": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --out of `dlnet start`"
+ },
+ "cli:start:--sample": {
+  "choices": [
+   "graph",
+   "hsi",
+   "hsi_sr",
+   "image_classification",
+   "image_reconstruction",
+   "image_segmentation",
+   "recsys",
+   "tabular",
+   "timeseries"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --sample of `dlnet start`"
+ },
+ "cli:start:--target": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --target of `dlnet start`"
  },
  "cli:sweep": {
   "group": "cli",
@@ -3369,6 +3459,16 @@
   ],
   "what": "MCP tool dlnet_design"
  },
+ "mcp:tool:dlnet_doctor": {
+  "args": [
+   "offline",
+   "smoke"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [],
+  "what": "MCP tool dlnet_doctor"
+ },
  "mcp:tool:dlnet_env": {
   "args": [
    "action"
@@ -3835,6 +3935,10 @@
   "group": "ui",
   "what": "dashboard endpoint /api/commands"
  },
+ "ui:api:/api/doctor": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/doctor"
+ },
  "ui:api:/api/import": {
   "group": "ui",
   "what": "dashboard endpoint /api/import"
@@ -4059,6 +4163,10 @@
   "group": "ui",
   "what": "dashboard form `plan`"
  },
+ "ui:form:plugins": {
+  "group": "ui",
+  "what": "dashboard form `plugins`"
+ },
  "ui:form:quickstart": {
   "group": "ui",
   "what": "dashboard form `quickstart`"
@@ -4070,6 +4178,10 @@
  "ui:form:standalone": {
   "group": "ui",
   "what": "dashboard form `standalone`"
+ },
+ "ui:form:start": {
+  "group": "ui",
+  "what": "dashboard form `start`"
  },
  "ui:form:sweep": {
   "group": "ui",

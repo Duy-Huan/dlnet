@@ -2080,11 +2080,12 @@
    "covers": [
     "cli:doctor",
     "cli:doctor:--json",
-    "cli:doctor:--no-smoke"
+    "cli:doctor:--no-smoke",
+    "cli:doctor:--offline"
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_doctor DONE ok=3 bad=0"
+    "stdout contains: CLI_doctor DONE ok=4 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -2458,6 +2459,34 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:plugins",
+    "cli:plugins:--json"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_plugins DONE ok=2 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-plugins",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" plugins",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet plugins`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:quickstart",
     "cli:quickstart:--out"
    ],
@@ -2611,6 +2640,39 @@
    "tier": "automated",
    "timeout": 240,
    "title": "`dlnet standalone`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:start",
+    "cli:start:--budget",
+    "cli:start:--data",
+    "cli:start:--json",
+    "cli:start:--out",
+    "cli:start:--sample",
+    "cli:start:--target"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_start DONE ok=7 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-start",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" start",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet start`: help, every subcommand and option is accepted"
   },
   {
    "axes": {},
@@ -6619,6 +6681,7 @@
     "mcp:tool:dlnet_compare",
     "mcp:tool:dlnet_delete_run",
     "mcp:tool:dlnet_design",
+    "mcp:tool:dlnet_doctor",
     "mcp:tool:dlnet_env",
     "mcp:tool:dlnet_explain",
     "mcp:tool:dlnet_export",
@@ -15050,6 +15113,318 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:doctor:--json",
+    "cli:doctor:--no-smoke",
+    "cli:doctor:--offline",
+    "cli:plugins",
+    "cli:plugins:--json"
+   ],
+   "expect": [
+    "stdout contains: doctor: all good",
+    "stdout contains: tabular",
+    "stdout not contains: Traceback"
+   ],
+   "group": "START",
+   "human_steps": "",
+   "id": "START-doctor",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet doctor --offline --no-smoke; echo \"doctor rc=$?\"; dlnet doctor --offline --no-smoke --json | head -c 300; dlnet plugins; dlnet plugins --json | head -c 300",
+   "support": [],
+   "tier": "automated",
+   "timeout": 300,
+   "title": "`dlnet doctor --offline --no-smoke` and `dlnet plugins` answer without network"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:start:--sample"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: \"plugin\": \"graph\"",
+    "stdout contains: \"sample\": true",
+    "stdout contains: [4/4] results",
+    "stdout contains: rank 1:",
+    "stdout not contains: Traceback",
+    "file $SCRATCH/s/run/leaderboard.json exists"
+   ],
+   "group": "START",
+   "human_steps": "",
+   "id": "START-graph",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet start --sample graph --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
+   "support": [],
+   "tier": "automated",
+   "timeout": 900,
+   "title": "`dlnet start --sample graph`: checks, sample data, a design, the Top-K"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:start:--sample"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: \"plugin\": \"hsi\"",
+    "stdout contains: \"sample\": true",
+    "stdout contains: [4/4] results",
+    "stdout contains: rank 1:",
+    "stdout not contains: Traceback",
+    "file $SCRATCH/s/run/leaderboard.json exists"
+   ],
+   "group": "START",
+   "human_steps": "",
+   "id": "START-hsi",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet start --sample hsi --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
+   "support": [],
+   "tier": "automated",
+   "timeout": 900,
+   "title": "`dlnet start --sample hsi`: checks, sample data, a design, the Top-K"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:start:--sample"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: \"plugin\": \"hsi_sr\"",
+    "stdout contains: \"sample\": true",
+    "stdout contains: [4/4] results",
+    "stdout contains: rank 1:",
+    "stdout not contains: Traceback",
+    "file $SCRATCH/s/run/leaderboard.json exists"
+   ],
+   "group": "START",
+   "human_steps": "",
+   "id": "START-hsi_sr",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet start --sample hsi_sr --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
+   "support": [],
+   "tier": "automated",
+   "timeout": 900,
+   "title": "`dlnet start --sample hsi_sr`: checks, sample data, a design, the Top-K"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:start:--sample"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: \"plugin\": \"image_classification\"",
+    "stdout contains: \"sample\": true",
+    "stdout contains: [4/4] results",
+    "stdout contains: rank 1:",
+    "stdout not contains: Traceback",
+    "file $SCRATCH/s/run/leaderboard.json exists"
+   ],
+   "group": "START",
+   "human_steps": "",
+   "id": "START-image_classification",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet start --sample image_classification --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
+   "support": [],
+   "tier": "automated",
+   "timeout": 900,
+   "title": "`dlnet start --sample image_classification`: checks, sample data, a design, the Top-K"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:start:--sample"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: \"plugin\": \"image_reconstruction\"",
+    "stdout contains: \"sample\": true",
+    "stdout contains: [4/4] results",
+    "stdout contains: rank 1:",
+    "stdout not contains: Traceback",
+    "file $SCRATCH/s/run/leaderboard.json exists"
+   ],
+   "group": "START",
+   "human_steps": "",
+   "id": "START-image_reconstruction",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet start --sample image_reconstruction --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
+   "support": [],
+   "tier": "automated",
+   "timeout": 900,
+   "title": "`dlnet start --sample image_reconstruction`: checks, sample data, a design, the Top-K"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:start:--sample"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: \"plugin\": \"image_segmentation\"",
+    "stdout contains: \"sample\": true",
+    "stdout contains: [4/4] results",
+    "stdout contains: rank 1:",
+    "stdout not contains: Traceback",
+    "file $SCRATCH/s/run/leaderboard.json exists"
+   ],
+   "group": "START",
+   "human_steps": "",
+   "id": "START-image_segmentation",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet start --sample image_segmentation --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
+   "support": [],
+   "tier": "automated",
+   "timeout": 900,
+   "title": "`dlnet start --sample image_segmentation`: checks, sample data, a design, the Top-K"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:start:--data",
+    "cli:start:--target"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: \"sample\": false",
+    "stdout contains: your file",
+    "stdout not contains: Traceback"
+   ],
+   "group": "START",
+   "human_steps": "",
+   "id": "START-own-data",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "printf \"a,b,y\n0,0,0\\n1,3,0\\n2,1,0\\n3,4,0\\n4,2,1\\n5,0,1\\n6,3,1\\n0,1,0\\n1,4,0\\n2,2,0\\n3,0,0\\n4,3,1\\n5,1,1\\n6,4,1\\n0,2,0\\n1,0,0\\n2,3,0\\n3,1,0\\n4,4,1\\n5,2,1\\n6,0,1\\n0,3,0\\n1,1,0\\n2,4,0\\n3,2,0\\n4,0,1\\n5,3,1\\n6,1,1\\n0,4,0\\n1,2,0\\n2,0,0\\n3,3,0\\n4,1,1\\n5,4,1\\n6,2,1\\n0,0,0\\n1,3,0\\n2,1,0\\n3,4,0\\n4,2,1\\n5,0,1\\n6,3,1\\n0,1,0\\n1,4,0\\n2,2,0\\n3,0,0\\n4,3,1\\n5,1,1\\n6,4,1\\n0,2,0\\n1,0,0\\n2,3,0\\n3,1,0\\n4,4,1\\n5,2,1\\n6,0,1\\n0,3,0\\n1,1,0\\n2,4,0\\n3,2,0\\n4,0,1\\n5,3,1\\n6,1,1\\n0,4,0\\n1,2,0\\n2,0,0\\n3,3,0\\n4,1,1\\n5,4,1\\n6,2,1\\n0,0,0\\n1,3,0\\n2,1,0\\n3,4,0\\n4,2,1\\n5,0,1\\n6,3,1\\n0,1,0\\n1,4,0\\n2,2,0\\n3,0,0\\n4,3,1\\n5,1,1\\n6,4,1\\n0,2,0\\n1,0,0\\n2,3,0\\n3,1,0\\n4,4,1\\n5,2,1\\n6,0,1\\n0,3,0\\n1,1,0\\n2,4,0\\n3,2,0\\n4,0,1\\n5,3,1\\n6,1,1\\n0,4,0\\n1,2,0\\n2,0,0\\n3,3,0\\n4,1,1\\n5,4,1\\n6,2,1\\n0,0,0\\n1,3,0\\n2,1,0\\n3,4,0\\n4,2,1\\n5,0,1\\n6,3,1\\n0,1,0\\n1,4,0\\n2,2,0\\n3,0,0\\n4,3,1\\n5,1,1\\n6,4,1\\n0,2,0\\n\" > \"$SCRATCH/own.csv\"; dlnet start --data \"$SCRATCH/own.csv\" --target y --out \"$SCRATCH/o\" --budget 30s --json 2>&1; echo \"rc=$?\"",
+   "support": [
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 900,
+   "title": "`dlnet start --data F --target y`: the own-data path, same four steps"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:start:--sample"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: \"plugin\": \"recsys\"",
+    "stdout contains: \"sample\": true",
+    "stdout contains: [4/4] results",
+    "stdout contains: rank 1:",
+    "stdout not contains: Traceback",
+    "file $SCRATCH/s/run/leaderboard.json exists"
+   ],
+   "group": "START",
+   "human_steps": "",
+   "id": "START-recsys",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet start --sample recsys --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
+   "support": [],
+   "tier": "automated",
+   "timeout": 900,
+   "title": "`dlnet start --sample recsys`: checks, sample data, a design, the Top-K"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:start",
+    "cli:start:--budget",
+    "cli:start:--json",
+    "cli:start:--out",
+    "cli:start:--sample"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: \"plugin\": \"tabular\"",
+    "stdout contains: \"sample\": true",
+    "stdout contains: [4/4] results",
+    "stdout contains: rank 1:",
+    "stdout not contains: Traceback",
+    "file $SCRATCH/s/run/leaderboard.json exists"
+   ],
+   "group": "START",
+   "human_steps": "",
+   "id": "START-tabular",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet start --sample tabular --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
+   "support": [],
+   "tier": "automated",
+   "timeout": 900,
+   "title": "`dlnet start --sample tabular`: checks, sample data, a design, the Top-K"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:start:--sample"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: \"plugin\": \"timeseries\"",
+    "stdout contains: \"sample\": true",
+    "stdout contains: [4/4] results",
+    "stdout contains: rank 1:",
+    "stdout not contains: Traceback",
+    "file $SCRATCH/s/run/leaderboard.json exists"
+   ],
+   "group": "START",
+   "human_steps": "",
+   "id": "START-timeseries",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet start --sample timeseries --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
+   "support": [],
+   "tier": "automated",
+   "timeout": 900,
+   "title": "`dlnet start --sample timeseries`: checks, sample data, a design, the Top-K"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "ui:page:connect",
     "ui:page:connect/system",
     "ui:page:designs",
@@ -15113,6 +15488,7 @@
     "ui:api:/api/clients/connect",
     "ui:api:/api/command",
     "ui:api:/api/commands",
+    "ui:api:/api/doctor",
     "ui:api:/api/import",
     "ui:api:/api/job/cancel",
     "ui:api:/api/job/log",
@@ -15169,9 +15545,11 @@
     "ui:form:notebook",
     "ui:form:paper",
     "ui:form:plan",
+    "ui:form:plugins",
     "ui:form:quickstart",
     "ui:form:selfcheck",
     "ui:form:standalone",
+    "ui:form:start",
     "ui:form:sweep",
     "ui:form:trials",
     "ui:form:unfold",

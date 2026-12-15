@@ -20,7 +20,7 @@ REAL installed product (the release rpm in a clean Fedora container and in the T
 - **Flows in the inventory: 100%.** A scenario `covers` the ids it exercises; the test fails if an id is in no scenario or a scenario names an id that no longer exists.
 - **All-pairs over the axes.** Every valid pair of values of two axes appears in at least one `PW-nnn` row (`requires:` in `axes.yaml` says which pairs are impossible, for example `port-busy` only exists for the HTTP entry points). `coverage()` recomputes it from the rows.
 - **Exhaustive sub-matrices.** `EO-<entry>-<op>` (entry point x operation), `DD-<data>` (every data kind through design), `LC-<channel>-<step>` (install channel x lifecycle step).
-- **Depth differs by scenario family, and the matrix says which.** `CLI-*` proves every option is accepted by the real parser of the installed binary; `MCP-*`, `UI-*`, `CLIENT-*`, `NET-*`, `OPS-*`, `RES-*` exercise behaviour; `PW/EO/DD` rows run the operation and judge the outcome (success, a graceful refusal, or recovery after a kill).
+- **Depth differs by scenario family, and the matrix says which.** `CLI-*` proves every option is accepted by the real parser of the installed binary; `MCP-*`, `UI-*`, `CLIENT-*`, `NET-*`, `OPS-*`, `RES-*`, `START-*` (`dlnet start` on each plugin sample, `doctor`, `plugins`) exercise behaviour; `PW/EO/DD` rows run the operation and judge the outcome (success, a graceful refusal, or recovery after a kill).
 - **Tiers.** `automated` runs on a real install; `agent` needs a logged-in AI CLI; `human` cannot run on this machine (macOS, Windows, pipx/uv/wheel, container image, keyboard-only UI, dead-server error pages) and carries its exact steps. Every report lists them under "Not automated".
 
 ## Running

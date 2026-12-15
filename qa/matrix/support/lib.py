@@ -18,7 +18,17 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-import numpy as np
+
+class _LazyNumpy:
+    """numpy is only needed to make data; the browser driver runs on a Python without it."""
+
+    def __getattr__(self, name):
+        import numpy
+
+        return getattr(numpy, name)
+
+
+np = _LazyNumpy()
 
 TRACE = "Traceback (most recent call last)"
 DLNET = os.environ.get("DLNET_BIN", "dlnet")

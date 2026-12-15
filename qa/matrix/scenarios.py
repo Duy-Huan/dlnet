@@ -225,6 +225,50 @@ def ops_scenarios() -> list[dict]:
     ]  # fmt: skip
 
 
+def start_scenarios() -> list[dict]:
+    """`dlnet start` on the built-in sample of each of the nine plugins, on the own-data path, and
+    the new health commands (`doctor --offline`, `plugins`)."""
+    samples = ["graph", "hsi", "hsi_sr", "image_classification", "image_reconstruction",
+               "image_segmentation", "recsys", "tabular", "timeseries"]  # fmt: skip
+    out = []
+    for name in samples:
+        extra = [
+            "cli:start",
+            "cli:start:--sample",
+            "cli:start:--json",
+            "cli:start:--out",
+            "cli:start:--budget",
+        ]
+        out.append(sc(
+            f"START-{name}", f"`dlnet start --sample {name}`: checks, sample data, a design, the Top-K",
+            "START", covers=extra if name == "tabular" else ["cli:start:--sample"], timeout=900,
+            steps=f'dlnet start --sample {name} --out "$SCRATCH/s" --budget 30s --json 2>&1; '
+                  f'echo "rc=$?"',
+            expect=["exit 0", f'stdout contains: "plugin": "{name}"', 'stdout contains: "sample": true',
+                    "stdout contains: [4/4] results", "stdout contains: rank 1:", "stdout not contains: Traceback",
+                    "file $SCRATCH/s/run/leaderboard.json exists"],
+        ))  # fmt: skip
+    out.append(sc(
+        "START-own-data", "`dlnet start --data F --target y`: the own-data path, same four steps",
+        "START", covers=["cli:start:--data", "cli:start:--target"], timeout=900,
+        support=["lib.py"],
+        steps='printf "a,b,y\n' + "".join(f"{i % 7},{(i * 3) % 5},{int(i % 7 > 3)}\\n" for i in range(120))
+              + '" > "$SCRATCH/own.csv"; dlnet start --data "$SCRATCH/own.csv" --target y --out "$SCRATCH/o" '
+                '--budget 30s --json 2>&1; echo "rc=$?"',
+        expect=["exit 0", 'stdout contains: "sample": false', "stdout contains: your file",
+                "stdout not contains: Traceback"],
+    ))  # fmt: skip
+    out.append(sc(
+        "START-doctor", "`dlnet doctor --offline --no-smoke` and `dlnet plugins` answer without network",
+        "START", covers=["cli:doctor:--offline", "cli:doctor:--no-smoke", "cli:doctor:--json", "cli:plugins",
+                         "cli:plugins:--json"], timeout=300,
+        steps='dlnet doctor --offline --no-smoke; echo "doctor rc=$?"; dlnet doctor --offline --no-smoke --json | head -c 300; '
+              'dlnet plugins; dlnet plugins --json | head -c 300',
+        expect=["stdout contains: doctor: all good", "stdout contains: tabular", "stdout not contains: Traceback"],
+    ))  # fmt: skip
+    return out
+
+
 def upgrade_scenarios() -> list[dict]:
     return [
         sc(
@@ -282,6 +326,7 @@ def all_scenarios(spec: dict, rows: list[dict]) -> list[dict]:
     out += net_scenarios()
     out += research_scenarios()
     out += ops_scenarios()
+    out += start_scenarios()
     out += upgrade_scenarios()
     ax = spec["axes"]
 
