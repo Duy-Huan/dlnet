@@ -288,7 +288,7 @@ propose Top-K deep learning baselines for a dataset
 | `--goal` |  | `accuracy` | seed-selection bias (default: follows --objective) (one of: accuracy, small, balanced) |
 | `--objective` |  | `accuracy` | accuracy: best validation \| params/flops: smallest model within --tolerance of the best \| balanced: MnasNet reward acc*(cost/T)^w \| pareto: non-dominated (accuracy, cost) first (one of: accuracy, params, flops, balanced, pareto) |
 | `--cost` |  | `params` | cost used by balanced/pareto (one of: params, flops) |
-| `--tolerance` |  | `0.01` | params/flops: allowed score loss vs the best |
+| `--tolerance` |  | `0.01` | params/flops: allowed score loss vs the best (absolute for accuracy-like scores in [0, 1]; a fraction of the best score for RMSE, PSNR and other unbounded scores) |
 | `--target-cost` |  |  | balanced: target cost T, e.g. 200k params (default: pool median) |
 | `--cost-weight` |  | `-0.07` | balanced: exponent w (MnasNet: -0.07) |
 | `--max-params` |  |  | drop candidates with more parameters, e.g. 500k |
@@ -360,7 +360,7 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--goal` |  | `accuracy` | seed-selection bias (default: follows --objective) (one of: accuracy, small, balanced) |
 | `--objective` |  | `accuracy` | accuracy: best validation \| params/flops: smallest model within --tolerance of the best \| balanced: MnasNet reward acc*(cost/T)^w \| pareto: non-dominated (accuracy, cost) first (one of: accuracy, params, flops, balanced, pareto) |
 | `--cost` |  | `params` | cost used by balanced/pareto (one of: params, flops) |
-| `--tolerance` |  | `0.01` | params/flops: allowed score loss vs the best |
+| `--tolerance` |  | `0.01` | params/flops: allowed score loss vs the best (absolute for accuracy-like scores in [0, 1]; a fraction of the best score for RMSE, PSNR and other unbounded scores) |
 | `--target-cost` |  |  | balanced: target cost T, e.g. 200k params (default: pool median) |
 | `--cost-weight` |  | `-0.07` | balanced: exponent w (MnasNet: -0.07) |
 | `--max-params` |  |  | drop candidates with more parameters, e.g. 500k |

@@ -822,3 +822,219 @@ def test_train_result_is_read_from_a_file_not_parsed_from_the_log(tmp_path):
         assert out["val"] == {"score": 0.7} and out["params"] == 99
     finally:
         svc.close()
+
+
+# ================================================================ result integrity (v2.x)
+def test_run_cache_key_depends_on_recipe_amp_and_device(monkeypatch):
+    """Was: re-running into the same --out with --recipe plain / --amp bf16 returned the scores of
+    the old recipe, because the key ignored core.RECIPE / AMP / DEVICE."""
+    d, cfg = _tab_data(), _cfg()
+    base = search.RunCache.key(cfg, d, 0, 4)
+    assert search.RunCache.key(cfg, d, 0, 4) == base
+    for name, value in (("RECIPE", "plain"), ("AMP", "bf16"), ("DEVICE", "other-device")):
+        monkeypatch.setattr(core, name, value)
+        assert search.RunCache.key(cfg, d, 0, 4) != base, name
+        monkeypatch.undo()
+
+
+def test_tolerance_is_relative_for_unbounded_scores():
+    """Was: an absolute 0.01 on score = -rmse: target ~1e5 gave a window of ~0 (the biggest model
+    won), target ~1e-3 put every model in the window (the smallest won whatever its error)."""
+    from dlnet import objectives
+
+    def pick(scale):
+        small = {"family": "s", "params": 10}
+        big = {"family": "b", "params": 1000}
+        # the big model is 20% better than the small one, on any target scale
+        entries = [(big, -1.0 * scale), (small, -1.2 * scale)]
+        return objectives.order(entries, objective="params", tol=0.01, primary="neg_rmse")[0]
+
+    assert [pick(s) for s in (1e5, 1.0, 1e-3)] == [0, 0, 0]  # 20% worse is outside a 1% window
+    # a model 0.5% worse is inside the window at every scale: the smaller one wins
+    for s in (1e5, 1e-3):
+        entries = [
+            ({"family": "b", "params": 1000}, -s),
+            ({"family": "s", "params": 10}, -1.005 * s),
+        ]
+        assert objectives.order(entries, "params", tol=0.01, primary="neg_rmse")[0] == 1
+    # accuracy in [0, 1] keeps the absolute meaning
+    e = [({"family": "b", "params": 1000}, 0.90), ({"family": "s", "params": 10}, 0.895)]
+    assert objectives.order(e, "params", tol=0.01, primary="accuracy")[0] == 1
+
+
+def _tab_args(path, seed=0):
+    import argparse
+
+    return argparse.Namespace(data=str(path), target="y", task="auto", seed=seed)
+
+
+def _csv(tmp_path, n=200):
+    import pandas as pd
+
+    X, y = _tab_xy(n, seed=3)
+    df = pd.DataFrame(X, columns=list("abcd"))
+    df["y"] = y
+    p = tmp_path / "d.csv"
+    df.to_csv(p, index=False)
+    return p
+
+
+def _rows(d, k):
+    """The ORIGINAL feature rows of a split (undoing each fold's own standardisation)."""
+    pp = d["preprocess"]
+    raw = d["Xnp"][k] * pp["std"] + pp["mean"]
+    return {tuple(np.round(r, 3)) for r in raw}
+
+
+def test_extra_folds_do_not_put_selection_rows_in_the_test_set(tmp_path):
+    """Was: fold i was a re-split with seed + i, so its test rows overlapped fold 0's train and
+    validation rows (the rows architecture and epochs were selected on)."""
+    p = _csv(tmp_path)
+    plugin = plugins.get_plugin("tabular")
+    data = plugin.prepare(_tab_args(p, 0))
+    other = plugin.prepare(_tab_args(p, 1))  # the old fold 1: the leak this test documents
+    assert _rows(other, "te") & (_rows(data, "tr") | _rows(data, "va"))
+    folds, optimistic = cli._build_folds(plugin, _tab_args(p, 0), data, 3)
+    assert len(folds) == 3 and not optimistic
+    selection = _rows(data, "tr") | _rows(data, "va")
+    for f in folds:
+        assert _rows(f, "te") == _rows(data, "te")  # one shared held-out test set
+        assert not _rows(f, "te") & _rows(f, "tr") and not _rows(f, "te") & _rows(f, "va")
+    for f in folds[1:]:
+        assert not _rows(f, "te") & selection
+    assert _rows(folds[1], "tr") != _rows(data, "tr")  # the folds still differ in train / val
+
+
+def test_fold_zero_split_is_unchanged_by_the_shared_test_set(tmp_path):
+    p = _csv(tmp_path)
+    plugin = plugins.get_plugin("tabular")
+    a = plugin.prepare(_tab_args(p, 0))
+    with core.fixed_test(0):
+        b = plugin.prepare(_tab_args(p, 0))
+    assert np.array_equal(a["Xnp"]["tr"], b["Xnp"]["tr"]) and np.array_equal(
+        a["y_raw"]["te"], b["y_raw"]["te"]
+    )
+
+
+def test_plugin_without_shared_test_set_is_marked_optimistic(tmp_path, monkeypatch):
+    p = _csv(tmp_path)
+    plugin = plugins.get_plugin("tabular")
+    data = plugin.prepare(_tab_args(p, 0))
+    import contextlib
+
+    monkeypatch.setattr(core, "fixed_test", lambda seed: contextlib.nullcontext())
+    _, optimistic = cli._build_folds(plugin, _tab_args(p, 0), data, 2)
+    assert optimistic
+
+
+def test_optimistic_test_numbers_never_declare_a_win():
+    top = _top(0.95, 0.005, 0.95)
+    refs = [_ref("rf", 0.80, 0.80)]
+    assert export.verdict(top, refs, 500, "classification")["beats_reference"] is True
+    v = export.verdict(top, refs, 500, "classification", test_optimistic=True)
+    assert v["beats_reference"] is False and v["test_optimistic"] is True
+
+
+def test_failed_seed_runs_are_recorded_not_swallowed():
+    """Was: `except: continue`; a candidate whose seeds 1-2 ran out of memory had n_seeds = 1 and
+    nothing said so."""
+    calls = []
+
+    def flaky(cfg, i, o):
+        calls.append(1)
+        if len(calls) > 1:
+            raise MemoryError("out of memory")
+        return build_model(cfg, i, o)
+
+    failed = []
+    vals, _, _, _ = search.eval_runs(
+        _cfg(), [_tab_data()], flaky, 1, 3, time.time() + 60, failed=failed
+    )
+    assert len(vals) == 1 and [f["run"] for f in failed] == [1, 2]
+    assert "MemoryError" in failed[0]["error"]
+    res = {"n_seeds": 1, "epochs": 12, "failed_runs": failed, "cfg": _cfg()}
+    assert any(
+        "run" in w and "failed" in w
+        for w in cli._warnings({}, [res, {**res, "failed_runs": []}], [])
+    )
+    v = export.verdict(
+        _top(0.9, 0.01, 0.9), [_ref("rf", 0.5, 0.5)], 500, "classification", seed_counts=[3, 1]
+    )
+    assert v["unequal_seeds"] is True and v["seed_counts"] == [3, 1]
+
+
+def test_equalize_leaves_no_half_trained_trainer_behind():
+    d = _tab_data()
+    short = search.run_search(
+        d, [_cfg()], time.time() + 60, 1, build_model, rungs=(1,), seeds=1, log=lambda *_: None
+    )[0]
+    long_ = {**short, "epochs": 3, "val_mean": short["val_mean"] - 0.1}
+    tr = short["trainer"]
+    n0 = tr.epochs_done
+    tr.fit = lambda n: (_ for _ in ()).throw(RuntimeError("boom"))
+    out = search.equalize([long_, short], [d], build_model, float("inf"), log=lambda *_: None)
+    r = next(x for x in out if x is short)
+    assert r["epochs"] == 1 and r.get("trainer") is None and tr.epochs_done == n0
+    # more_runs must not reuse it as run 0
+    search.more_runs(out, [d], build_model, float("inf"), runs=2, log=lambda *_: None)
+    assert r["n_seeds"] == 1 or r.get("trainer") is None
+
+
+def test_all_nan_validation_raises_a_clear_divergence_error(monkeypatch):
+    """Was: model.load_state_dict(None) -> TypeError."""
+    d = _tab_data()
+    monkeypatch.setattr(core.Trainer, "evaluate", lambda self, split: {"score": float("nan")})
+    with pytest.raises(FloatingPointError, match="diverged"):
+        core.train_full(build_model(_cfg(), 4, 2), d, 1e-2, 1e-4, 32, 2)
+
+
+def test_cancelled_export_keeps_the_old_output_and_can_be_rerun(tmp_path, monkeypatch):
+    """Was: old files deleted first, leaderboard.json written last -> a cancel left a folder that
+    check_out_dir refused and dlnet_leaderboard could not read."""
+    out = tmp_path / "o"
+    _export_minimal(out)
+    before = (out / "leaderboard.json").read_text()
+
+    def cancel(*a, **k):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(export.shutil, "copy", cancel)
+    with pytest.raises(KeyboardInterrupt):
+        _export_minimal(out)
+    monkeypatch.undo()
+    assert (out / "leaderboard.json").read_text() == before  # old result still readable
+    assert export.check_out_dir(out) is True  # a re-run is accepted
+    _export_minimal(out)
+    assert json.loads((out / "leaderboard.json").read_text())["top_k"]
+    assert not [p for p in out.iterdir() if p.name.startswith(".dlnet_")]
+
+
+def test_cancelled_first_export_can_be_rerun(tmp_path, monkeypatch):
+    out = tmp_path / "o"
+    monkeypatch.setattr(
+        export.shutil, "copy", lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt())
+    )
+    with pytest.raises(KeyboardInterrupt):
+        _export_minimal(out)
+    monkeypatch.undo()
+    export.check_out_dir(out)
+    _export_minimal(out)
+    assert (out / "leaderboard.json").exists()
+
+
+def test_equalize_and_more_runs_record_failed_runs():
+    d = _tab_data()
+    boom = lambda *a: (_ for _ in ()).throw(MemoryError("oom"))
+    mk = lambda: search.run_search(
+        d, [_cfg()], time.time() + 60, 1, build_model, rungs=(1,), seeds=1, log=lambda *_: None
+    )[0]
+    # more_runs: the extra runs fail, the single run stays and the failures are kept
+    r = mk()
+    search.more_runs([r], [d], boom, float("inf"), runs=3, log=lambda *_: None)
+    assert r["n_seeds"] == 1 and len(r["failed_runs"]) == 2
+    # equalize: trained on, but nothing can be scored afterwards -> no trainer left behind
+    short, long_ = mk(), mk()
+    long_["epochs"] = 3
+    short["trainer"].evaluate = lambda split: {"score": float("nan")}
+    out = search.equalize([long_, short], [d], boom, float("inf"), log=lambda *_: None)
+    assert next(x for x in out if x is short)["trainer"] is None

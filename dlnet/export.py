@@ -110,7 +110,8 @@ def _hp_note(hp: dict) -> str:
 
 
 def verdict(top1: dict, reference: list[dict], n_val: int, task: str, primary: str = "accuracy",
-            n_test: int | None = None) -> dict:  # fmt: skip
+            n_test: int | None = None, test_optimistic: bool = False,
+            seed_counts: list[int] | None = None) -> dict:  # fmt: skip
     """Acceptance rule (conservative).
 
     top1 must beat the best reference (picked on validation) on BOTH
@@ -119,6 +120,10 @@ def verdict(top1: dict, reference: list[dict], n_val: int, task: str, primary: s
       - the held-out test split, against EVERY reference model (not only the validation winner),
         by more than the sampling error of the test set.
     Comparing on validation alone is optimistic: top1 is the best of many candidates.
+
+    `test_optimistic`: some test rows were used to select the model (the splits of this data type
+    are not nested), so the test numbers cannot support a win: beats_reference is False.
+    `seed_counts`: number of runs of each Top-K model; unequal counts are reported.
     """
     from .search import sampling_noise
 
@@ -129,9 +134,13 @@ def verdict(top1: dict, reference: list[dict], n_val: int, task: str, primary: s
         r["te"]["score"] for r in reference
     )  # vs every reference
     test_noise = sampling_noise(top1["test"]["score"], primary, n_test or n_val)
-    ok = margin > noise and test_margin > test_noise
+    ok = margin > noise and test_margin > test_noise and not test_optimistic
+    counts = list(seed_counts) if seed_counts else []
     return {
         "beats_reference": bool(ok),
+        "test_optimistic": bool(test_optimistic),
+        "seed_counts": counts,
+        "unequal_seeds": len(set(counts)) > 1,
         "val_margin": round(margin, 5),
         "val_noise": round(noise, 5),
         "test_margin": round(test_margin, 5),
@@ -205,13 +214,19 @@ def hyperparameters(r: dict, recipe_epochs: int) -> dict:
 
 _OWN = ("leaderboard.md", "leaderboard.json", "profile.json", "reference", "results.tex")
 CACHE_NAME = ".dlnet_cache.json"  # kept between runs (resume); see search.RunCache
+TMP_NAME = ".dlnet_export_tmp"  # the new output is built here, then swapped in
+PARTIAL_NAME = ".dlnet_export_partial"  # exists only while the swap runs: a cancel leaves it
 
 
 def check_out_dir(out) -> bool:
-    """Refuse a non-empty directory that is not a DLNet output. True if old output is present."""
+    """Refuse a non-empty directory that is not a DLNet output. True if old output is present.
+
+    A folder left by a cancelled export (only the temp folder / partial marker, or a previous
+    output) is accepted, so the user can simply run again."""
     out = Path(out)
     files = [p for p in out.iterdir() if p.name != CACHE_NAME] if out.exists() else []
-    if files and not (out / "leaderboard.json").exists():
+    own = (out / "leaderboard.json").exists() or (out / PARTIAL_NAME).exists()
+    if files and not own and any(p.name != TMP_NAME for p in files):
         raise SystemExit(
             f"--out {out} is not empty and does not look like a DLNet output; "
             "pick an empty or new directory (nothing was deleted)"
@@ -219,23 +234,56 @@ def check_out_dir(out) -> bool:
     return bool(files)
 
 
+def _clear_old(out: Path) -> None:
+    """Remove only what a previous DLNet run wrote, never foreign files."""
+    for p in [*(out / n for n in _OWN), *out.glob("top[0-9]*_*")]:
+        if p.is_dir():
+            shutil.rmtree(p)
+        elif p.exists():
+            p.unlink()
+
+
 def _prepare_out_dir(out: Path) -> None:
-    """Create `out`; replace only what a previous DLNet run wrote, never foreign files."""
+    """Create `out`; replace only what a previous DLNet run wrote, never foreign files (the
+    GAN and unfolding exporters write straight into it)."""
     if check_out_dir(out):
-        for p in [*(out / n for n in _OWN), *out.glob("top[0-9]*_*")]:
-            if p.is_dir():
-                shutil.rmtree(p)
-            elif p.exists():
-                p.unlink()
+        _clear_old(out)
     out.mkdir(parents=True, exist_ok=True)
 
 
-def export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe=100, extras=None):
-    out = Path(out_dir)
-    _prepare_out_dir(out)
+def _prepare_tmp_dir(out: Path) -> Path:
+    """Create `out` and an empty temp folder inside it for the new output; the old output stays
+    untouched until the new one is complete (see `_publish`)."""
+    check_out_dir(out)
+    out.mkdir(parents=True, exist_ok=True)
+    tmp = out / TMP_NAME
+    if tmp.exists():
+        shutil.rmtree(tmp)
+    tmp.mkdir()
+    return tmp
+
+
+def _publish(tmp: Path, out: Path) -> None:
+    """Swap the finished output in: the package folders first, leaderboard.json last (it is what
+    readers look for), all inside a window marked by PARTIAL_NAME."""
+    marker = out / PARTIAL_NAME
+    marker.write_text("export in progress; run dlnet again\n")
+    _clear_old(out)
+    names = sorted(p.name for p in tmp.iterdir() if p.name != "leaderboard.json")
+    for n in [*names, "leaderboard.json"]:
+        (tmp / n).replace(out / n)
+    tmp.rmdir()
+    marker.unlink()
+
+
+def export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe=100, extras=None,
+           test_optimistic=False):  # fmt: skip
+    final = Path(out_dir)
+    out = _prepare_tmp_dir(final)
     task = data["task"]
     fair = plugin.reference_for(chosen[0]["cfg"], reference)  # e.g. PCA with the same code size
-    v = verdict(chosen[0], fair, len(data["yva"]), task, data["primary"], len(data["yte"]))
+    v = verdict(chosen[0], fair, len(data["yva"]), task, data["primary"], len(data["yte"]),
+                test_optimistic=test_optimistic, seed_counts=[r["n_seeds"] for r in chosen])  # fmt: skip
     if fair is not reference:
         v["reference_matched_to"] = [r["name"] for r in fair]
 
@@ -346,6 +394,7 @@ def export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe=1
                 "test_std": round(r.get("test_std", 0.0), 5),
                 "test": {k: round(x, 5) for k, x in r["test"].items()},
                 "runs": {k: [round(x, 5) for x in v] for k, v in (r.get("runs") or {}).items()},
+                "failed_runs": r.get("failed_runs") or [],
             }
         )
 
@@ -397,13 +446,22 @@ def export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe=1
         f"Finalists were ranked on {ns} split(s)"
         + (", so the std includes split-to-split noise." if ns > 1 else ".")
     )
+    if v["unequal_seeds"]:
+        md.append(f"\nThe Top-K models have different numbers of runs: {v['seed_counts']} "
+                  "(a run that failed is not counted; see `failed_runs` in leaderboard.json).")  # fmt: skip
     md.append("\n## Reference baselines (same split(s))\n")
     md.append("| model | val | test |\n|---|---|---|")
     for r in ref_rows:
         ts = _short(r["test"], task)
         md.append(f"| {r['name']} | {r['val']} | {ts} |")
     md.append("\n## Verdict\n")
-    if v["beats_reference"]:
+    if v["test_optimistic"]:
+        md.append(
+            "**Inconclusive: the test numbers are optimistic.** The extra splits of this data type "
+            "re-split all rows, so some test rows were used to select the architecture and epochs; "
+            "no win over the reference is declared from them. Run with --cv-splits 1 for an honest test."
+        )
+    elif v["beats_reference"]:
         md.append(
             f"top1 beats the best reference ({v['best_reference']}): val margin {v['val_margin']} "
             f"(> noise {v['val_noise']}) and test margin {v['test_margin']} (> noise {v['test_noise']})."
@@ -445,4 +503,5 @@ def export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe=1
         md.append("| stage | seconds | epochs |\n|---|---|---|")
         md += [f"| {d['stage']} | {d['seconds']} | {d['epochs']:.0f} |" for d in bu["stages"]]
     (out / "leaderboard.md").write_text("\n".join(md) + "\n")
+    _publish(out, final)
     return v

@@ -16,9 +16,11 @@ Each section: which algorithm, the source (paper / official code), where it live
 
 | Objective | Source | Formula |
 |---|---|---|
-| `params`, `flops` | ε-constraint method (written from memory) | the smallest among models with score ≥ best score − `tolerance` |
+| `params`, `flops` | ε-constraint method (written from memory) | the smallest among models with score ≥ best score − window. Window = `tolerance` for scores in [0, 1] (accuracy, balanced accuracy, mIoU, kappa); `tolerance × |best score|` for unbounded scores (−RMSE in target units, PSNR in dB), so 0.01 means "within 1 % of the best RMSE" whatever the scale of the target |
 | `balanced` | MnasNet, Tan et al., arXiv:1807.11626, equation 2 | `ACC × (COST / T)^w`, w = −0.07 (the paper's soft constraint); scores outside [0, 1] are min-max normalized |
 | `pareto` | NSGA-II (Deb et al. 2002, written from memory); LEMONADE arXiv:1804.09081 | non-dominated sorting, then crowding distance within each front |
+
+**Splits and the test set.** The default split is 60/20/20 (train/validation/test). With `--cv-splits K` the extra splits share the fold-0 test set: only the train and validation rows are re-split (seed + i), so no test row is ever a row that architecture, hyperparameters or epochs were selected on (before, fold i had its own test set, about 80 % of which sat in fold 0's train/validation rows). Plugins with their own splitter (HSI block, super-resolution) cannot share the test set yet: with `--cv-splits` > 1 their test numbers are flagged `test_optimistic` and `beats_reference` is false. The run cache key contains the recipe, AMP and device, so changing `--recipe`, `--amp` or `--device` never returns scores of an earlier run.
 
 The same function `objectives.order` is used between rungs, in the tournament, and when ranking Top-K. Closed-answer test: `tests/test_objectives.py`.
 
