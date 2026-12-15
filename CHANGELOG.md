@@ -20,6 +20,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - `promote.yml` is manual (`workflow_dispatch`): a push to `dev` only runs CI, and the agent that owns `main` starts the `dev -> main` merge and the release by hand.
 
 ### Fixed
+- `dlnet serve` and `dlnet ui` treat SIGTERM like Ctrl-C (`cli_util.sigterm_as_interrupt`): the server stops its jobs and exits instead of leaving a running `dlnet design` child behind (BUG-011 part B).
 - A header-only CSV given to `trials train` / the dashboard is refused in one line before a trial folder is made (`E-DATA-EMPTY`) instead of a `too few samples (0)` traceback in the trial log (BUG-011 part A).
 - `dlnet uninstall --yes` / `update` run the package command without `sudo` when DLNet is root, and say "sudo is not installed" with the command to run by hand when a normal user has no `sudo`, instead of `[Errno 2]` (BUG-010).
 - A broken YAML/JSON paper card ends in one line naming the file, line and column (exit 1) instead of a parser traceback (BUG-009).

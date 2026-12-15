@@ -34,7 +34,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import __version__, envsetup, errors, service
+from . import __version__, cli_util, envsetup, errors, service
 from .ui_app import (  # noqa: F401 - the dashboard moved to ui_* modules; names kept for callers
     IMPORTABLE,
     JOB_ID,
@@ -319,7 +319,8 @@ def run(args) -> int:
         with contextlib.suppress(Exception):
             webbrowser.open(url)
     try:
-        srv.serve_forever()
+        with cli_util.sigterm_as_interrupt():
+            srv.serve_forever()
     except KeyboardInterrupt:
         print("[ui] stopping", file=sys.stderr)
     finally:

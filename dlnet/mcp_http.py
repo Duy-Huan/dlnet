@@ -56,7 +56,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import jsonsafe, mcp_server, mcp_tools, service
+from . import cli_util, jsonsafe, mcp_server, mcp_tools, service
 from .service import ServiceError
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1", "[::1]")
@@ -806,7 +806,8 @@ def run(args) -> int:
     print(f"[serve] connect, e.g.: claude mcp add --transport http dlnet {svc.base_url}/mcp"
           + (' --header "Authorization: Bearer $DLNET_TOKEN"' if token else ""), file=sys.stderr)  # fmt: skip
     try:
-        httpd.serve_forever()
+        with cli_util.sigterm_as_interrupt():
+            httpd.serve_forever()
     except KeyboardInterrupt:
         print("[serve] stopping", file=sys.stderr)
     finally:

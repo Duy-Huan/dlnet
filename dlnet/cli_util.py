@@ -69,6 +69,28 @@ class CliError(SystemExit):
         self.error_id = error_id
 
 
+@contextlib.contextmanager
+def sigterm_as_interrupt():
+    """Make SIGTERM take the Ctrl-C path while a server runs, so its `finally` cleanup stops the
+    jobs it started (a plain SIGTERM killed the server and left `dlnet design` children running).
+    Only the main thread can install a handler; elsewhere this does nothing."""
+    import signal
+    import threading
+
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    def stop(signum, frame):
+        raise KeyboardInterrupt
+
+    before = signal.signal(signal.SIGTERM, stop)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, before)
+
+
 def log(message: str = "") -> None:
     """A progress line ([tag] text): stderr, so stdout carries only the result (--json)."""
     print(message, file=sys.stderr)
