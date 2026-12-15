@@ -2135,3 +2135,16 @@ def test_refresh_after_the_job_finished_records_why_promotion_did_not_happen(tmp
     assert (
         t["status"] == "succeeded" and t["promote"] is False and "no weights" in t["promote_error"]
     )
+
+
+@pytest.mark.regression
+def test_the_rpm_build_does_not_run_rpms_post_build_cleanup():
+    """Was: the Linux installers jobs of the first release attempt failed after `Wrote: dlnet-2.5.0-1.
+    x86_64.rpm` because rpm 6's final `rmbuild` step (chmod -Rf over the build tree of the whole
+    PyInstaller bundle) exited non-zero. The build runs in a throw-away container: skip that step."""
+    import pathlib
+
+    src = (
+        pathlib.Path(__file__).resolve().parent.parent / "scripts" / "build_installer.py"
+    ).read_text()
+    assert "rpmbuild -bb --noclean " in src
