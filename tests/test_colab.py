@@ -628,6 +628,40 @@ def test_interrupt_while_streaming_is_a_stop(fake, tmp_path, monkeypatch):
     assert json.loads((fake / "sessions.json").read_text()) == []
 
 
+def test_sigterm_while_streaming_is_a_stop(fake, tmp_path, monkeypatch):
+    """The stop handler is installed by main() and used when `dlnet trials cancel` sends SIGTERM to
+    the driver process. Send it to ourselves, deterministically, from inside the stream."""
+    import os
+    import signal
+
+    _login(fake)
+    d = tmp_path / "ws" / "trials" / "tr-1"
+    d.mkdir(parents=True)
+    (d / "package").mkdir()
+    (d / "package" / "train.py").write_text("print(1)\n")
+    (tmp_path / "ws" / "data").mkdir()
+    (tmp_path / "ws" / "data" / "x.csv").write_text("a\n1\n")
+    (d / "trial.json").write_text(json.dumps({"id": "tr-1", "data": "data/x.csv", "hparams": {}}))
+
+    class Term:
+        class stdout:
+            def __iter__(self):
+                os.kill(os.getpid(), signal.SIGTERM)
+                time.sleep(2)  # the handler runs in this thread before the sleep ends
+                return iter(())
+
+        stdout = stdout()
+
+        def kill(self):
+            self.killed = True
+
+    before = signal.getsignal(signal.SIGTERM)
+    monkeypatch.setattr(colab, "popen", lambda *a, **k: Term())
+    assert colab_runner.main(str(d)) == 130
+    assert signal.getsignal(signal.SIGTERM) == before  # restored for in-process callers
+    assert json.loads((fake / "sessions.json").read_text()) == []
+
+
 def test_colab_routes_over_http_and_cli_dispatch(ws, fake, tmp_path, capsys):
     import threading
 

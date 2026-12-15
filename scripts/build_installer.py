@@ -246,7 +246,9 @@ def rpm(version: str, names: dict) -> None:
         OUT.mkdir(parents=True, exist_ok=True)
         script = (
             "set -e; dnf install -y rpm-build >/dev/null; "
-            "rpmbuild -bb --define '_topdir /tmp/rpmtop' --define '_dlnet_app /app' "
+            # --noclean: rpm 6 runs `chmod -Rf` over the whole build tree after writing the rpm and
+            # that step failed on the real bundle (rpm already written); the container is thrown away
+            "rpmbuild -bb --noclean --define '_topdir /tmp/rpmtop' --define '_dlnet_app /app' "
             "/spec/dlnet.spec; "
             f"cp /tmp/rpmtop/RPMS/{arch}/dlnet-{version}-1.{arch}.rpm /out/{names['rpm']}"
         )

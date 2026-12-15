@@ -44,7 +44,8 @@ def test_cancel_queued_running_stubborn_and_racing_jobs(tmp_path, monkeypatch):
     first = jobs.submit("demo", _py("import time; time.sleep(30)"))
     queued = jobs.submit("demo", _py("print('never')"))
     deadline = time.time() + 20
-    while first.status != "running" and time.time() < deadline:
+    # "running" is set just before Popen: a cancel in between finds no process to stop
+    while (first.status != "running" or first.proc is None) and time.time() < deadline:
         time.sleep(0.05)
     assert jobs.cancel(queued.id).status == "cancelled"  # never started
 
@@ -78,7 +79,7 @@ def test_cancel_queued_running_stubborn_and_racing_jobs(tmp_path, monkeypatch):
     assert racing.done.wait(20) and racing.status == "cancelled"
     monkeypatch.setattr(service.subprocess, "Popen", real)
     last = jobs.submit("demo", _py("import time; time.sleep(30)"))
-    while last.status != "running" and time.time() < deadline + 20:
+    while (last.status != "running" or last.proc is None) and time.time() < deadline + 20:
         time.sleep(0.05)
     jobs.shutdown()
     assert last.status == "cancelled"
