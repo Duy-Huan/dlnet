@@ -5,8 +5,11 @@ evolution, hyperparameters, export. `cli.py` only parses arguments and dispatche
 from __future__ import annotations
 
 import copy
+import functools
 import itertools
 import time
+from dataclasses import dataclass, field
+from typing import Any
 
 from .cli_util import (
     EXIT_BUDGET,
@@ -196,30 +199,44 @@ def torch_name(dev) -> str:
     return torch.cuda.get_device_name(dev)
 
 
-def _design(args, n_threads, result=None) -> int:
-    import functools
-    import json
-    from pathlib import Path
+@dataclass
+class _Run:
+    """State one `dlnet design` run carries from stage to stage."""
 
-    import numpy as np
-    import torch
+    args: Any
+    n_threads: int
+    t_wall: float = field(default_factory=time.time)
+    budget: float = 0.0
+    clock_mode: str = "time"
+    t0: float = 0.0
+    deadline: float = 0.0
+    search_deadline: float = 0.0
+    cache: Any = None
+    plugin: Any = None
+    data: dict = field(default_factory=dict)
+    prof: dict = field(default_factory=dict)
+    card: dict = field(default_factory=dict)
+    folds: list = field(default_factory=list)
+    test_optimistic: bool = False
+    ref: list = field(default_factory=list)
+    cands: list = field(default_factory=list)
+    zoo_cands: list = field(default_factory=list)
+    meta_rec: dict | None = None
+    zc: dict = field(default_factory=dict)  # zero-cost proxy scores by id(candidate)
+    zinp: Any = None
+    adv_cmd: str | None = None
+    adv: dict | None = None
+    adv_log: list = field(default_factory=list)
+    port: Any = None
+    goal: str = "accuracy"
+    seed_report: dict = field(default_factory=dict)
+    rank: Any = None
+    trace: dict = field(default_factory=dict)
+    results: list = field(default_factory=list)
+    evolution: list = field(default_factory=list)
 
-    from . import (
-        advisor,
-        clock,
-        export,
-        hparams,
-        meta,
-        objectives,
-        plugins,
-        proxies,
-        search,
-        seeds,
-        zoo,
-    )
-    from .zoo import space
 
-    t_wall = time.time()
+def _check_size_limits(args) -> None:
     from .zoo import cost as _cost
 
     for k in ("max_params", "max_flops", "max_vram"):  # fail before any work, not with a traceback
@@ -228,55 +245,84 @@ def _design(args, n_threads, result=None) -> int:
         except (ValueError, KeyError):
             raise SystemExit(f"bad --{k.replace('_', '-')} {getattr(args, k)!r}: use a number such as "
                              "500k, 50M or 2G") from None  # fmt: skip
-    budget, clock_mode = parse_budget_mode(args.budget)
-    log(f"[budget] {describe_budget(args.budget)}")
-    t0 = clock.start(clock_mode)
-    clock.stage("load")
-    deadline = t0 + budget
-    search_deadline = t0 + 0.8 * budget  # the last 20% goes to hyperparameter estimation
-    export.check_out_dir(args.out)  # fail before spending the budget, not after
-    cache = None if args.no_cache else search.RunCache(Path(args.out) / export.CACHE_NAME)
-    plugin = plugins.route(args.data) if args.plugin == "auto" else plugins.get_plugin(args.plugin)
-    log(f"[plugin] {plugin.name}  data={args.data}")
 
-    data = prepare_data(plugin, args)
+
+def _start(run: _Run) -> None:
+    """Validate the options, start the budget clock and pick the plugin."""
+    from pathlib import Path
+
+    from . import clock, export, plugins, search
+
+    args = run.args
+    _check_size_limits(args)
+    run.budget, run.clock_mode = parse_budget_mode(args.budget)
+    log(f"[budget] {describe_budget(args.budget)}")
+    run.t0 = clock.start(run.clock_mode)
+    clock.stage("load")
+    run.deadline = run.t0 + run.budget
+    run.search_deadline = (
+        run.t0 + 0.8 * run.budget
+    )  # the last 20% goes to hyperparameter estimation
+    export.check_out_dir(args.out)  # fail before spending the budget, not after
+    run.cache = None if args.no_cache else search.RunCache(Path(args.out) / export.CACHE_NAME)
+    run.plugin = (
+        plugins.route(args.data) if args.plugin == "auto" else plugins.get_plugin(args.plugin)
+    )
+    log(f"[plugin] {run.plugin.name}  data={args.data}")
+
+
+def _load_and_profile(run: _Run) -> None:
+    """Load the data, profile it and build the CV folds."""
+    args, plugin = run.args, run.plugin
+    run.data = prepare_data(plugin, args)
+    data = run.data
     log(
         f"[load] task={data['task']} features={data['in_dim']} classes={data['out_dim']} seed={args.seed}"
     )
-    prof = plugin.profile(data)
-    shown = {k: v for k, v in prof.items() if k not in ("task",)}
+    run.prof = plugin.profile(data)
+    shown = {k: v for k, v in run.prof.items() if k not in ("task",)}
     log(f"[profile] {shown}")
-    card = {"n_train": prof.get("n_train", 0)}
+    run.card = {"n_train": run.prof.get("n_train", 0)}
     if data.get("kind") in ("image", "segmentation") and data["Xtr"].dim() == 4:
         from . import datacard
 
-        card = datacard.image_card(data, seed=args.seed)
-        log(f"[datacard] {card}")
+        run.card = datacard.image_card(data, seed=args.seed)
+        log(f"[datacard] {run.card}")
 
     n_cv = args.cv_splits or plugin.default_cv_splits(args)
-    folds, test_optimistic = _build_folds(plugin, args, data, n_cv)
+    run.folds, run.test_optimistic = _build_folds(plugin, args, data, n_cv)
     if n_cv > 1:
-        log(f"[cv] ranking finalists on {len(folds)} different splits")
-    if test_optimistic and len(folds) > 1:
+        log(f"[cv] ranking finalists on {len(run.folds)} different splits")
+    if run.test_optimistic and len(run.folds) > 1:
         log(
             "[cv] warning: this data type has no shared test set across splits; test numbers are optimistic"
         )
 
+
+def _reference(run: _Run) -> None:
+    from . import clock, export
+
     clock.stage("reference")
     log("[reference] classical baselines on the same split(s)")
-    ref = export.mean_reference([plugin.reference(f) for f in folds])
-    for r in ref:
+    run.ref = export.mean_reference([run.plugin.reference(f) for f in run.folds])
+    for r in run.ref:
         log(f"[reference] {r['name']:<26} val={r['va']['score']:.4f}")
 
+
+def _generate(run: _Run) -> None:
+    """Candidate pool: plugin families + zoo, costed and filtered, reordered by past runs."""
+    from . import clock, meta
+
+    args, plugin, data, prof = run.args, run.plugin, run.data, run.prof
     clock.stage("generate")
     cands = plugin.generate(prof, args.per_family, args.seed)
-    zoo_cands = plugin.generate_zoo(
+    run.zoo_cands = plugin.generate_zoo(
         data, prof, args.zoo, args.seed, not args.no_zoo_presets, args.zoo_width
     )
-    if zoo_cands:
-        origins = sorted({c["origin"].split(":")[0] for c in zoo_cands})
-        log(f"[zoo] {len(zoo_cands)} architectures from the module zoo ({', '.join(origins)})")
-    cands += zoo_cands
+    if run.zoo_cands:
+        origins = sorted({c["origin"].split(":")[0] for c in run.zoo_cands})
+        log(f"[zoo] {len(run.zoo_cands)} architectures from the module zoo ({', '.join(origins)})")
+    cands += run.zoo_cands
     n_generated = len(cands)
     smallest = min((c.get("params") or 0 for c in cands), default=0)
     cands = _apply_cost_model(plugin, data, cands, args)
@@ -290,75 +336,124 @@ def _design(args, n_threads, result=None) -> int:
             EXIT_NO_CANDIDATE)  # fmt: skip
     fams = sorted({c["family"] for c in cands})
     log(f"[generate] {len(cands)} valid candidates from families {fams}")
-    meta_rec = None
     if args.meta_store:  # past runs vote on the family ORDER; no family is removed
-        meta_rec = meta.recommend(meta.load(args.meta_store), plugin.name, meta.features(prof))
-        if meta_rec:
-            cands = meta.reorder(cands, meta_rec["family_order"])
+        run.meta_rec = meta.recommend(meta.load(args.meta_store), plugin.name, meta.features(prof))
+        if run.meta_rec:
+            cands = meta.reorder(cands, run.meta_rec["family_order"])
             log(
-                f"[meta] {meta_rec['n_records']} past runs; family order {meta_rec['family_order']}"
+                f"[meta] {run.meta_rec['n_records']} past runs; family order {run.meta_rec['family_order']}"
             )
         else:
             log(f"[meta] fewer than {meta.MIN_RECORDS} past {plugin.name} runs: default order")
+    run.cands = cands
 
-    # Zero-cost proxies of the untrained candidates: measured against real training below; they
-    # vote in the seed selection only with --seed-proxies (agent.md 16.1). At most 10% of the budget.
+
+def _score_proxies(run: _Run) -> None:
+    """Zero-cost proxies of the untrained candidates: measured against real training below; they
+    vote in the seed selection only with --seed-proxies (agent.md 16.1). At most 10% of the budget."""
+    import torch
+
+    from . import clock, proxies
+
+    args, plugin, data = run.args, run.plugin, run.data
     clock.stage("proxies")
-    zc, t_px = {}, time.time()  # the proxy stage gets 10% of the budget from ITS start
-    px_limit = 0.1 * budget if clock_mode == "time" else float("inf")  # proxies train nothing
-    for c in cands:
+    t_px = time.time()  # the proxy stage gets 10% of the budget from ITS start
+    px_limit = (
+        0.1 * run.budget if run.clock_mode == "time" else float("inf")
+    )  # proxies train nothing
+    for c in run.cands:
         if args.no_proxies or time.time() > t_px + px_limit:
             break
         torch.manual_seed(args.seed)
-        zc[id(c)] = proxies.score(
+        run.zc[id(c)] = proxies.score(
             plugin.build_model(c, data["in_dim"], data["out_dim"]), data, seed=args.seed
         )
-    clock.stage("seed_selection")
-    zinp = plugin.zoo_input(data)
-    if args.extra_specs and zinp:  # user- or AI-written architectures (JSON list of zoo specs)
-        import json as _json
 
-        rng_x = np.random.default_rng(args.seed)
-        extra = [space._candidate(sp, zinp[0], zinp[1], data["out_dim"], zinp[2], plugin.zoo_train,
-                                  rng_x, prof["max_params"], "user_spec")
-                 for sp in _json.loads(Path(args.extra_specs).read_text())]  # fmt: skip
-        extra = _apply_cost_model(plugin, data, [c for c in extra if c], args)
-        log(f"[extra] {len(extra)} valid architectures from {args.extra_specs}")
-        cands += extra
-    adv_cmd, adv, adv_log = advisor.command(args.advisor, args.advisor_cmd), None, []
-    if adv_cmd and zinp:
-        adv = advisor.advise(
-            adv_cmd, card, args.context, args.objective, cands, zinp[0], zinp[1], data["out_dim"],
-            zinp[2], plugin.zoo_train, prof["max_params"], np.random.default_rng(args.seed),
-            args.advisor_proposals, timeout=args.advisor_timeout,
+
+def _add_extra_specs(run: _Run) -> None:
+    """User- or AI-written architectures (JSON list of zoo specs) join the pool."""
+    import json
+    from pathlib import Path
+
+    import numpy as np
+
+    from .zoo import space
+
+    args, plugin, data, prof, zinp = run.args, run.plugin, run.data, run.prof, run.zinp
+    rng_x = np.random.default_rng(args.seed)
+    extra = [space._candidate(sp, zinp[0], zinp[1], data["out_dim"], zinp[2], plugin.zoo_train,
+                              rng_x, prof["max_params"], "user_spec")
+             for sp in json.loads(Path(args.extra_specs).read_text())]  # fmt: skip
+    extra = _apply_cost_model(plugin, data, [c for c in extra if c], args)
+    log(f"[extra] {len(extra)} valid architectures from {args.extra_specs}")
+    run.cands += extra
+
+
+def _ask_advisor(run: _Run) -> None:
+    """The AI advisor ranks the pool and proposes extra architectures (seed selection)."""
+    import numpy as np
+
+    from . import advisor
+
+    args, plugin, data, prof, zinp = run.args, run.plugin, run.data, run.prof, run.zinp
+    run.adv_cmd = advisor.command(args.advisor, args.advisor_cmd)
+    if run.adv_cmd and zinp:
+        run.adv = advisor.advise(
+            run.adv_cmd, run.card, args.context, args.objective, run.cands, zinp[0], zinp[1],
+            data["out_dim"], zinp[2], plugin.zoo_train, prof["max_params"],
+            np.random.default_rng(args.seed), args.advisor_proposals, timeout=args.advisor_timeout,
         )  # fmt: skip
-        if adv:
-            n0 = len(cands)
-            cands += _apply_cost_model(plugin, data, adv["proposals"], args)
-            adv["scores"] = advisor.scores_from_ranking(
-                len(cands), adv["ranking"] + list(range(n0, len(cands)))
+        if run.adv:
+            n0 = len(run.cands)
+            run.cands += _apply_cost_model(plugin, data, run.adv["proposals"], args)
+            run.adv["scores"] = advisor.scores_from_ranking(
+                len(run.cands), run.adv["ranking"] + list(range(n0, len(run.cands)))
             )
-    sur = None
-    if len(card) > 1 and args.surrogate_weight:  # zero-shot surrogate (ZAP) learned from past runs
-        from . import surrogate
 
-        past = (meta.load(args.meta_store) if args.meta_store else []) + (
-            [] if args.no_builtin_meta else surrogate.builtin_records(plugin.name)
-        )
-        sur = surrogate.rank_candidates(past, plugin.name, card, cands)
-        n_ds = len(surrogate.datasets_from_records(past, plugin.name))
-        log(f"[surrogate] ZAP ranking learned from {n_ds} past datasets" if sur
-              else "[surrogate] not enough past datasets")  # fmt: skip
-    # Seed selection: data card + context prior, past runs, (optionally) the proxy vote
-    port = None
+
+def _surrogate_ranking(run: _Run):
+    """Zero-shot surrogate (ZAP) learned from past runs, or None."""
+    from . import meta
+
+    args = run.args
+    if not (len(run.card) > 1 and args.surrogate_weight):
+        return None
+    from . import surrogate
+
+    name = run.plugin.name
+    past = (meta.load(args.meta_store) if args.meta_store else []) + (
+        [] if args.no_builtin_meta else surrogate.builtin_records(name)
+    )
+    sur = surrogate.rank_candidates(past, name, run.card, run.cands)
+    n_ds = len(surrogate.datasets_from_records(past, name))
+    log(f"[surrogate] ZAP ranking learned from {n_ds} past datasets" if sur
+          else "[surrogate] not enough past datasets")  # fmt: skip
+    return sur
+
+
+def _select_seeds(run: _Run) -> None:
+    """Seed selection: data card + context prior, past runs, the surrogate, the advisor and
+    (optionally) the proxy vote narrow the pool; also builds the objective ranking function."""
+    from . import clock, meta, objectives, seeds
+
+    args, data, prof = run.args, run.data, run.prof
+    clock.stage("seed_selection")
+    run.zinp = run.plugin.zoo_input(data)
+    if args.extra_specs and run.zinp:
+        _add_extra_specs(run)
+    _ask_advisor(run)
+    sur = _surrogate_ranking(run)
+    zc, adv = run.zc, run.adv
     if args.meta_store:
-        port = meta.portfolio(meta.load(args.meta_store), plugin.name, meta.features(prof)) or None
-    use_px = args.seed_proxies and len(zc) == len(cands)
-    goal = args.goal if args.goal != "accuracy" else {
+        run.port = (
+            meta.portfolio(meta.load(args.meta_store), run.plugin.name, meta.features(prof)) or None
+        )
+    use_px = args.seed_proxies and len(zc) == len(run.cands)
+    run.goal = args.goal if args.goal != "accuracy" else {
         "params": "small", "flops": "small", "balanced": "balanced"}.get(args.objective, "accuracy")  # fmt: skip
-    cands, seed_report = seeds.select(
-        cands, card, args.seeds, args.context or "", goal, meta_rec, port,
-        [zc[id(c)] for c in cands] if use_px else None,
+    run.cands, run.seed_report = seeds.select(
+        run.cands, run.card, args.seeds, args.context or "", run.goal, run.meta_rec, run.port,
+        [zc[id(c)] for c in run.cands] if use_px else None,
         # the hand-written prior ranked real validation NEGATIVELY on 3 image sets (audit A6) and
         # lowered the learned ranking (A7): it only votes when nothing learned is available
         (0.0 if sur is not None and not args.context else 1.0, 1.0, 1.0 if use_px else 0.0),
@@ -366,6 +461,7 @@ def _design(args, n_threads, result=None) -> int:
         surrogate_scores=sur, surrogate_weight=args.surrogate_weight,
         advice=adv["scores"] if adv else None, advice_weight=args.advisor_weight,
     )  # fmt: skip
+    cands, seed_report = run.cands, run.seed_report
     if len(zc) == len(cands) and len(cands) > 2:  # the vote and the prior are measured like proxies
         from .seeds import proxy_vote
 
@@ -381,11 +477,19 @@ def _design(args, n_threads, result=None) -> int:
         f"[seeds] {seed_report['kept']}/{seed_report['pool']} candidates, rankers {seed_report['rankers']}; "
         f"first: {[t['origin'] if t['origin'] != 'family' else t['family'] for t in seed_report['top'][:5]]}"
     )
-    rank = functools.partial(
+    run.rank = functools.partial(
         objectives.order, objective=args.objective, cost=args.cost, tol=args.tolerance,
         primary=data["primary"], target=objectives.parse_target(args.target_cost), weight=args.cost_weight,
     )  # fmt: skip
-    trace = {}
+
+
+def _search_and_evolve(run: _Run) -> None:
+    """Successive halving / Hyperband over the pool, then aging evolution on what was learned."""
+    from . import clock, search, zoo
+
+    args, plugin, data, cands, rank = run.args, run.plugin, run.data, run.cands, run.rank
+    folds, cache, trace = run.folds, run.cache, run.trace
+    search_deadline = run.search_deadline
     clock.stage("search")
     t_search = clock.now()
     gens = args.evolve if any(c.get("spec") for c in cands) else 0
@@ -394,11 +498,10 @@ def _design(args, n_threads, result=None) -> int:
         runner, extra = search.run_hyperband, {}
     else:
         runner, extra = search.run_search, {"rungs": parse_rungs(args.rungs)}
-    results = runner(
+    run.results = runner(
         data, cands, gen0_deadline, args.topk, plugin.build_model, folds=folds,
         cache=cache, trace=trace, rank=rank, rung_score=args.rung_score, **extra,
     )  # fmt: skip
-    evolution = []
     seen = {zoo.signature(c["spec"]) for c in cands if c.get("spec")}
     # aging evolution (Real et al. 2019): population = the last P evaluated models, oldest first
     pop_size = args.evolve_population or max(len(trace.get("rung1", [])), 4)
@@ -406,43 +509,16 @@ def _design(args, n_threads, result=None) -> int:
     if gens:
         clock.stage("evolution")
     for g in range(1, gens + 1):
-        if clock.now() > search_deadline - (5 if clock_mode == "time" else 1) or not population:
+        if clock.now() > search_deadline - (5 if run.clock_mode == "time" else 1) or not population:
             break
         # Aging evolution needs many children (Real et al. 2019); children that cannot reach the
         # second rung only add 4-epoch noise (audit A4: lost on test 5/5 at 150 epochs)
-        need = args.evolve_pop * 12 * _seconds_per_epoch(results)
+        need = args.evolve_pop * 12 * _seconds_per_epoch(run.results)
         if not clock.fits(need, search_deadline):
             log(f"[evolve] skipped: the remaining search budget cannot train {args.evolve_pop} "
                   "children to 12 epochs (raise --budget or lower --evolve-pop)")  # fmt: skip
             break
-        S = args.tournament or max(2, len(population) // 4)
-        pos = {i: p for p, i in enumerate(rank(population))}  # tournament fitness = objective rank
-        kids = space.aging_children(
-            [(c, -pos[i]) for i, (c, _) in enumerate(population)],
-            args.evolve_pop,
-            S,
-            args.seed + g,
-            prof["max_params"],
-            plugin.zoo_train,
-            seen,
-        )
-        parents = sorted(population, key=lambda cv: -cv[1])[:3]
-        parents = [p for p, _ in parents]
-        if adv_cmd and zinp:  # the advisor sees the results so far and may propose children
-            res_tab = [{"id": f"c{i}", "val": round(v, 4)} for i, (_, v) in enumerate(population)]
-            a2 = advisor.advise(
-                adv_cmd, card, args.context, args.objective, [c for c, _ in population], zinp[0],
-                zinp[1], data["out_dim"], zinp[2], plugin.zoo_train, prof["max_params"],
-                np.random.default_rng(args.seed + g), args.advisor_proposals, results=res_tab,
-                timeout=args.advisor_timeout,
-            )  # fmt: skip
-            if a2:
-                kids += a2["proposals"]
-                adv_log.append({"generation": g, "rationale": a2["rationale"],
-                                "proposals": len(a2["proposals"])})  # fmt: skip
-        kids = _apply_cost_model(
-            plugin, data, kids, args
-        )  # children are costed and filtered like the rest
+        kids, parents = _breed(run, population, seen, g)
         if not kids:
             break
         seen |= {zoo.signature(k["spec"]) for k in kids}
@@ -464,11 +540,61 @@ def _design(args, n_threads, result=None) -> int:
             rung_score=args.rung_score,
             rungs=parse_rungs(args.rungs),
         )
-        results = results + res
+        run.results = run.results + res
         trace.setdefault("failed", []).extend(sub.get("failed", []))
         population = (population + sub.get("rung1", []))[-pop_size:]  # the oldest die
         best = max((v for _, v in sub.get("rung1", [])), default=None)
-        evolution.append({"generation": g, "children": len(kids), "best_rung1_val": best})
+        run.evolution.append({"generation": g, "children": len(kids), "best_rung1_val": best})
+
+
+def _breed(run: _Run, population: list, seen: set, g: int):
+    """Children of generation `g` (tournament selection, plus advisor proposals), costed and
+    filtered like the rest; returns (children, the three best parents)."""
+    import numpy as np
+
+    from . import advisor
+    from .zoo import space
+
+    args, plugin, data, prof, zinp = run.args, run.plugin, run.data, run.prof, run.zinp
+    S = args.tournament or max(2, len(population) // 4)
+    pos = {i: p for p, i in enumerate(run.rank(population))}  # tournament fitness = objective rank
+    kids = space.aging_children(
+        [(c, -pos[i]) for i, (c, _) in enumerate(population)],
+        args.evolve_pop,
+        S,
+        args.seed + g,
+        prof["max_params"],
+        plugin.zoo_train,
+        seen,
+    )
+    parents = sorted(population, key=lambda cv: -cv[1])[:3]
+    parents = [p for p, _ in parents]
+    if run.adv_cmd and zinp:  # the advisor sees the results so far and may propose children
+        res_tab = [{"id": f"c{i}", "val": round(v, 4)} for i, (_, v) in enumerate(population)]
+        a2 = advisor.advise(
+            run.adv_cmd, run.card, args.context, args.objective, [c for c, _ in population], zinp[0],
+            zinp[1], data["out_dim"], zinp[2], plugin.zoo_train, prof["max_params"],
+            np.random.default_rng(args.seed + g), args.advisor_proposals, results=res_tab,
+            timeout=args.advisor_timeout,
+        )  # fmt: skip
+        if a2:
+            kids += a2["proposals"]
+            run.adv_log.append({"generation": g, "rationale": a2["rationale"],
+                                "proposals": len(a2["proposals"])})  # fmt: skip
+    kids = _apply_cost_model(
+        plugin, data, kids, args
+    )  # children are costed and filtered like the rest
+    return kids, parents
+
+
+def _refine_finalists(run: _Run) -> list:
+    """Equalize epochs, measure the spread of the best models, estimate hyperparameters and order
+    the finalists. Raises the exit-4 / exit-5 errors when nothing finished training."""
+    from . import clock, hparams, search
+
+    args, plugin, data, folds, cache, trace = (run.args, run.plugin, run.data, run.folds,
+                                               run.cache, run.trace)  # fmt: skip
+    results = run.results
     if not results:
         failed = trace.get("failed", [])
         if failed:
@@ -480,26 +606,35 @@ def _design(args, n_threads, result=None) -> int:
                        "lower --zoo / --per-family / --seeds", EXIT_BUDGET)  # fmt: skip
     if len({r["epochs"] for r in results}) > 1:  # never rank 4-epoch against 12-epoch models
         clock.stage("equalize")
-        results = search.equalize(results, folds, plugin.build_model, deadline, cache=cache)
+        results = search.equalize(results, folds, plugin.build_model, run.deadline, cache=cache)
     clock.stage("runs")  # measure the spread of the best models instead of estimating it
     results = search.more_runs(
-        results, folds, plugin.build_model, deadline, top=2 * args.topk, cache=cache
+        results, folds, plugin.build_model, run.deadline, top=2 * args.topk, cache=cache
     )
     clock.stage("hparams")
     log("[hparams] estimating lr / batch size / weight decay for the finalists")
     results = hparams.refine(
-        results, data, plugin.build_model, deadline, log=log, folds=folds, cache=cache,
+        results, data, plugin.build_model, run.deadline, log=log, folds=folds, cache=cache,
         mode=args.hparams,
     )  # fmt: skip
     search.annotate_noise(results, data)
-    results = search.final_order(results, rank if args.objective != "accuracy" else None)
+    results = search.final_order(results, run.rank if args.objective != "accuracy" else None)
     search.assign_groups(results, ordered=True)
-    top_ep = results[0]["epochs"]
-    entries = [(r["cfg"], r["val_mean"]) for r in results if r["epochs"] == top_ep]
-    chosen = search.select_topk(results, args.topk)
+    return results
+
+
+def _report_extras(run: _Run, chosen: list, entries: list) -> dict:
+    """The `extras` of the leaderboard: warnings, coverage, objective, zoo, meta, advisor, seeds,
+    zero-cost-proxy correlation and the budget breakdown."""
+    from pathlib import Path
+
+    from . import meta, objectives, proxies, zoo
+
+    args, data, results, trace, folds = run.args, run.data, run.results, run.trace, run.folds
+    cands, adv, adv_cmd = run.cands, run.adv, run.adv_cmd
     n_trained = len(trace.get("rung1", []))
     extras = {"warnings": _warnings(data, chosen, trace.get("failed", []))}
-    if test_optimistic and len(folds) > 1:
+    if run.test_optimistic and len(folds) > 1:
         extras["warnings"].append("Optimistic test numbers: the extra splits of this data type re-split all rows, "
                                   "so some test rows were used to select the architecture and epochs. "
                                   "The beats-reference verdict does not use them (needs a single split).")  # fmt: skip
@@ -528,35 +663,35 @@ def _design(args, n_threads, result=None) -> int:
         log(f"[objective] {args.objective}: top-1 {chosen[0]['cfg']['family']} "
               f"val={chosen[0]['val_mean']:.4f} params={chosen[0]['cfg'].get('params'):,}; "
               f"Pareto front has {len(front)} models")  # fmt: skip
-    if zoo_cands or evolution:
+    if run.zoo_cands or run.evolution:
         extras["module_zoo"] = {
-            "initial_candidates": len(zoo_cands),
-            "evolution": evolution,
+            "initial_candidates": len(run.zoo_cands),
+            "evolution": run.evolution,
             "top_origins": [c["cfg"].get("origin", "legacy family") for c in chosen],
             "ops_registered": len(zoo.OPS),
         }
-    if meta_rec:
-        extras["meta_recommendation"] = meta_rec
+    if run.meta_rec:
+        extras["meta_recommendation"] = run.meta_rec
     if adv_cmd:  # reported even when a call failed, so the user sees what the advisor did
         extras["ai_advisor"] = {
             "command": adv_cmd.split()[0],
             "seed_selection": None if adv is None else {
                 k: adv[k] for k in ("rationale", "dropped_ids", "invalid_proposals")
             } | {"proposals": len(adv["proposals"])},
-            "evolution": adv_log,
+            "evolution": run.adv_log,
             "top1_from_advisor": chosen[0]["cfg"].get("origin") == "ai_advisor",
         }  # fmt: skip
-    extras["seed_selection"] = {**seed_report, "data_card": card, "context": args.context or "",
-                                "goal": goal, "portfolio": port, "scheduler": args.scheduler}  # fmt: skip
+    extras["seed_selection"] = {**run.seed_report, "data_card": run.card, "context": args.context or "",
+                                "goal": run.goal, "portfolio": run.port, "scheduler": args.scheduler}  # fmt: skip
     if args.meta_store:
         rec = meta.make_record(
-            plugin.name, prof, trace.get("rung1", []), Path(args.data).name,
-            card=card if len(card) > 1 else None, epochs=trace.get("rung1_epochs"),
+            run.plugin.name, run.prof, trace.get("rung1", []), Path(args.data).name,
+            card=run.card if len(run.card) > 1 else None, epochs=trace.get("rung1_epochs"),
         )  # fmt: skip
         if rec:
             meta.append(args.meta_store, rec)
             log(f"[meta] stored this run in {args.meta_store}")
-    pairs = [(zc[id(c)], val) for c, val in trace.get("rung1", []) if id(c) in zc]
+    pairs = [(run.zc[id(c)], val) for c, val in trace.get("rung1", []) if id(c) in run.zc]
     if len(pairs) >= 3:
         rep = proxies.correlation_report(
             *map(list, zip(*pairs, strict=True)), trace["rung1_epochs"]
@@ -564,23 +699,36 @@ def _design(args, n_threads, result=None) -> int:
         extras["zero_cost_proxies"] = rep
         shown = {k: v["spearman"] for k, v in rep["proxies"].items()}
         log(f"[proxies] Spearman with rung-1 validation (n={len(pairs)}): {shown}")
-    if cache and cache.hits:
-        log(f"[cache] reused {cache.hits} finished runs from {cache.path}")
+    if run.cache and run.cache.hits:
+        log(f"[cache] reused {run.cache.hits} finished runs from {run.cache.path}")
+    from . import clock
+
     clock.stage("export")
     extras["budget"] = _budget_report(
-        args.budget, clock_mode, budget, time.time() - t_wall, n_threads
+        args.budget, run.clock_mode, run.budget, time.time() - run.t_wall, run.n_threads
     )
+    return extras
+
+
+def _export_and_extras(run: _Run, chosen: list, extras: dict) -> tuple[dict, dict]:
+    """Write the package, then the notebook, the paper comparison and the LaTeX table (the
+    conveniences must never fail a finished run). Returns (verdict, artifacts)."""
+    from pathlib import Path
+
+    from . import clock, export
+
+    args, plugin, data = run.args, run.plugin, run.data
     artifacts = {"notebook": None, "latex": None}
     v = export.export(
         args.out,
         plugin,
         data,
-        prof,
+        run.prof,
         chosen,
-        ref,
+        run.ref,
         args.seed,
         extras=extras,
-        test_optimistic=test_optimistic and len(folds) > 1,
+        test_optimistic=run.test_optimistic and len(run.folds) > 1,
     )
     try:  # notebook + block diagrams: a convenience, must never fail a finished run
         from . import notebook
@@ -595,7 +743,14 @@ def _design(args, n_threads, result=None) -> int:
 
         clock.stage("papers")
         paper.compare(
-            args.papers, args.out, plugin, data, folds, chosen, args.paper_recipe, args.paper_epochs
+            args.papers,
+            args.out,
+            plugin,
+            data,
+            run.folds,
+            chosen,
+            args.paper_recipe,
+            args.paper_epochs,
         )
     try:  # LaTeX table for the paper: a convenience, must never fail a finished run
         from . import latex
@@ -604,8 +759,32 @@ def _design(args, n_threads, result=None) -> int:
         log(f"[latex] {artifacts['latex']}")
     except Exception as e:  # noqa: BLE001
         log(f"[latex] not written: {type(e).__name__}: {e}")
-    spent = f"{clock.now() - t0:.0f} epochs, " if clock_mode == "work" else ""
-    log(f"[done] {spent}{time.time() - t_wall:.0f}s  -> {args.out}/leaderboard.md")
+    return v, artifacts
+
+
+def _design(args, n_threads, result=None) -> int:
+    import json
+    from pathlib import Path
+
+    from . import clock, search
+
+    run = _Run(args, n_threads)
+    _start(run)
+    _load_and_profile(run)
+    _reference(run)
+    _generate(run)
+    _score_proxies(run)
+    _select_seeds(run)
+    _search_and_evolve(run)
+    run.results = _refine_finalists(run)
+    results = run.results
+    top_ep = results[0]["epochs"]
+    entries = [(r["cfg"], r["val_mean"]) for r in results if r["epochs"] == top_ep]
+    chosen = search.select_topk(results, args.topk)
+    extras = _report_extras(run, chosen, entries)
+    v, artifacts = _export_and_extras(run, chosen, extras)
+    spent = f"{clock.now() - run.t0:.0f} epochs, " if run.clock_mode == "work" else ""
+    log(f"[done] {spent}{time.time() - run.t_wall:.0f}s  -> {args.out}/leaderboard.md")
     log(
         f"[verdict] beats_reference={v['beats_reference']} "
         f"val_margin={v['val_margin']} test_margin={v['test_margin']}"
