@@ -11,7 +11,9 @@ on:
     paths:
       - dlnet/mcp_http.py
       - dlnet/mcp_server.py
-      - dlnet/mcp_tools.py
+      - dlnet/mcp_schema.py
+      - dlnet/mcp_tools*.py
+      - dlnet/mcp_util.py
       - dlnet/service.py
       - scripts/verify_mcp.py
       - .github/workflows/verify-mcp.yml
