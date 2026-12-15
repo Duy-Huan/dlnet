@@ -9,6 +9,7 @@ from typing import ClassVar
 import numpy as np
 
 from .. import hsi_data, threads, zoo
+from ..cli_util import CliError
 from ..core import compute_metrics
 from ..profile import capacity_hint, intrinsic_dim_report, rounded, twonn_intrinsic_dim
 from ..zoo import families
@@ -161,7 +162,7 @@ class HSIPlugin(DomainPlugin):
 
     def prepare(self, args):
         if args.patch % 2 == 0:
-            raise SystemExit("--patch must be odd")
+            raise CliError("--patch must be odd", error_id="E-OPTION-VALUE")
         cube, gt = hsi_data.load(args.data, args.gt, args.cube_key, args.gt_key)
         frac = tuple(float(x) for x in args.frac.split(",")) if args.frac else None
         d = hsi_data.build(

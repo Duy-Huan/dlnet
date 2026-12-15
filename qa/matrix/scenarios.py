@@ -29,6 +29,11 @@ OP_TOOL = {
     "explain": "dlnet_explain", "trial": "dlnet_train", "sweep": "dlnet_sweep",
     "report": "dlnet_trial_report", "paper-check": "dlnet_paper", "export": "dlnet_export",
 }  # fmt: skip
+GROUPED = {
+    "audio": ["plugin:audio", "plugin:grouped"],
+    "volume": ["plugin:volume", "plugin:grouped"],
+    "forecasting": ["plugin:forecasting"],
+}
 PLUGIN_EXTRA = {"image": ["plugin:arrays"], "timeseries": ["plugin:arrays"], "segmentation": ["plugin:arrays"],
                 "graph": ["plugin:arrays"], "recsys": ["plugin:arrays"], "reconstruction": ["plugin:arrays"]}  # fmt: skip
 HUMAN_CHANNEL = {
@@ -225,20 +230,11 @@ def ops_scenarios() -> list[dict]:
     ]  # fmt: skip
 
 
-# plugins that only the START scenarios exercise (no data axis value yet); `grouped` is their base class
-NEW_PLUGIN = {
-    "audio": ["plugin:audio", "plugin:grouped"],
-    "volume": ["plugin:volume"],
-    "forecasting": ["plugin:forecasting"],
-}
-
-
 def start_scenarios() -> list[dict]:
-    """`dlnet start` on the built-in sample of each plugin, on the own-data path, and
+    """`dlnet start` on the built-in sample of each of every plugin, on the own-data path, and
     the new health commands (`doctor --offline`, `plugins`)."""
-    samples = ["audio", "forecasting", "graph", "hsi", "hsi_sr", "image_classification",
-               "image_reconstruction", "image_segmentation", "recsys", "tabular", "timeseries",
-               "volume"]  # fmt: skip
+    samples = ["audio", "forecasting", "graph", "hsi", "hsi_sr", "image_classification", "image_reconstruction",
+               "image_segmentation", "recsys", "tabular", "timeseries", "volume"]  # fmt: skip
     out = []
     for name in samples:
         extra = [
@@ -250,7 +246,7 @@ def start_scenarios() -> list[dict]:
         ]
         out.append(sc(
             f"START-{name}", f"`dlnet start --sample {name}`: checks, sample data, a design, the Top-K",
-            "START", covers=extra if name == "tabular" else ["cli:start:--sample", *NEW_PLUGIN.get(name, [])],
+            "START", covers=extra if name == "tabular" else ["cli:start:--sample", *GROUPED.get(name, [])],
             timeout=900,
             steps=f'dlnet start --sample {name} --out "$SCRATCH/s" --budget 30s --json 2>&1; '
                   f'echo "rc=$?"',

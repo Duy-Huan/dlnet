@@ -77,7 +77,8 @@ def verify(pkg) -> None:
             f"{pkg.name} does not match its export manifest ({'; '.join(bad[:5])}): refusing to run "
             "it. Export the package again (dlnet design), or, if you have read the code and trust "
             f"it, run `python -m dlnet.manifest seal <package folder>` (DLNET_ALLOW_UNSEALED=1 "
-            "accepts packages that have no manifest at all)"
+            "accepts packages that have no manifest at all)",
+            error_id="E-PACKAGE-INVALID",
         )
 
 

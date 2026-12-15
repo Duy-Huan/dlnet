@@ -247,8 +247,8 @@ def _check_size_limits(args) -> None:
         try:
             _cost.parse_size(getattr(args, k))
         except (ValueError, KeyError):
-            raise SystemExit(f"bad --{k.replace('_', '-')} {getattr(args, k)!r}: use a number such as "
-                             "500k, 50M or 2G") from None  # fmt: skip
+            raise CliError(f"bad --{k.replace('_', '-')} {getattr(args, k)!r}: use a number such as "
+                             "500k, 50M or 2G", error_id="E-OPTION-VALUE") from None  # fmt: skip
 
 
 def _start(run: _Run) -> None:
@@ -809,7 +809,13 @@ def parse_rungs(text: str) -> tuple[int, ...]:
     try:
         r = tuple(int(x) for x in str(text).split(","))
     except ValueError:
-        raise SystemExit(f"--rungs {text!r}: comma-separated epoch counts, e.g. 4,12,30") from None
+        raise CliError(
+            f"--rungs {text!r}: comma-separated epoch counts, e.g. 4,12,30",
+            error_id="E-OPTION-VALUE",
+        ) from None
     if not r or r[0] < 1 or any(b <= a for a, b in itertools.pairwise(r)):
-        raise SystemExit(f"--rungs {text!r}: epoch counts must be positive and increasing")
+        raise CliError(
+            f"--rungs {text!r}: epoch counts must be positive and increasing",
+            error_id="E-OPTION-VALUE",
+        )
     return r

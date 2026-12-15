@@ -258,3 +258,25 @@ jobs:
           pip install -e . numpy einops
       - name: Compare outputs
         run: python scripts/verify_v21.py --fla /tmp/v21/pkg/fla --mamba /tmp/v21/mamba
+
+  verify-hsisr:
+    # v2.6.0 HSI super-resolution transformer line (dlnet/zoo/ops_hsisr_transformer.py): SwinIR RSTB and
+    # MST++ MSAB against the authors' code, pinned commits (SSPSR, MCNet, CDDFuse have no licence file: not run)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Reference code (pinned; cloned, not installed)
+        run: |
+          set -e
+          git clone -q https://github.com/caiyuanhao1998/MST-plus-plus /tmp/MST && git -C /tmp/MST checkout -q fd96df0
+          git clone -q https://github.com/JingyunLiang/SwinIR /tmp/SwinIR && git -C /tmp/SwinIR checkout -q 6545850
+      - name: Install DLNet (CPU torch)
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e . numpy
+      - name: Compare outputs
+        run: python scripts/verify_hsisr.py --mst /tmp/MST --swinir /tmp/SwinIR

@@ -30,6 +30,8 @@ LICENCES: dict[str, str] = {
     "timm": "Apache-2.0",
     "qubvel-org/segmentation_models_pytorch": "MIT",
     "Project-MONAI/MONAI": "Apache-2.0",
+    "JingyunLiang/SwinIR": "Apache-2.0",
+    "caiyuanhao1998/MST-plus-plus": "MIT",
     "torch": PYTORCH,
 }
 
@@ -64,6 +66,8 @@ KIND_DOMAINS = {
 MODULE_DOMAINS = {
     "ops_hsi": "hsi",
     "ops_sr": "super-resolution",
+    "ops_hsisr_transformer": "super-resolution",
+    "ops_hsisr_tensor": "super-resolution",
     "ops_freq": "frequency",
     "ops_graph": "graph",
     "ops_graph2": "graph",

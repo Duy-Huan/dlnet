@@ -69,9 +69,9 @@ class ExploreTools:
 
     def tool_paper(self, a, progress, cancelled):
         if a["action"] not in ("check", "build"):
-            raise ServiceError("action: check or build")
+            raise ServiceError("action: check or build", error_id="E-ARGS-INVALID")
         if not isinstance(a["cards"], list) or not a["cards"]:
-            raise ServiceError("cards: a non-empty list of card files")
+            raise ServiceError("cards: a non-empty list of card files", error_id="E-ARGS-INVALID")
         cards = [str(self.ws.path(c, must_exist=True)) for c in a["cards"]]
         argv = [*service.python(), "paper", a["action"], *cards]
         out = None
@@ -91,11 +91,14 @@ class ExploreTools:
         f = run / "leaderboard.json"
         if not f.exists():
             raise ServiceError(f"{self.ws.rel(pkg)} is not in a finished design run (no leaderboard.json "
-                               f"in {self.ws.rel(run)}): see dlnet_leaderboard")  # fmt: skip
+                               f"in {self.ws.rel(run)}): see dlnet_leaderboard", error_id="E-PACKAGE-INVALID")  # fmt: skip
         b = json.loads(f.read_text())
         row = next((r for r in b.get("top_k", []) if r.get("name") == pkg.name), None)
         if row is None:
-            raise ServiceError(f"{self.ws.rel(pkg)} is not a Top-K package of {self.ws.rel(run)}")
+            raise ServiceError(
+                f"{self.ws.rel(pkg)} is not a Top-K package of {self.ws.rel(run)}",
+                error_id="E-PACKAGE-INVALID",
+            )
         return row, b, run
 
     def _flat(self, pkg: Path, row: dict, b: dict) -> dict:
@@ -117,14 +120,15 @@ class ExploreTools:
         run = None
         if a.get("run"):
             if pkgs:
-                raise ServiceError("give `packages` or `run`, not both")
+                raise ServiceError("give `packages` or `run`, not both", error_id="E-ARGS-INVALID")
             folder = self._run_folder(a["run"])
             board = self._board(folder)
             pkgs = [self.ws.path(r["package"]) for r in board["top_k"] if r.get("package")]
             run = board["run"]
         if len(pkgs) < 2:
             raise ServiceError(
-                "compare needs two or more packages (`packages`) or a `run` with a Top-K of two or more"
+                "compare needs two or more packages (`packages`) or a `run` with a Top-K of two or more",
+                error_id="E-ARGS-INVALID",
             )
         entries, metric = [], None
         for pkg in pkgs:

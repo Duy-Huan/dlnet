@@ -25,6 +25,7 @@ reported, and the button updates it), and when the server last heard from it (`G
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -96,7 +97,9 @@ def config_path(client: str) -> Path:
         else:
             base = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
         return base / app / leaf
-    raise ServiceError(f"unknown client {client!r}: one of {', '.join(CLIENTS)}")
+    raise ServiceError(
+        f"unknown client {client!r}: one of {', '.join(CLIENTS)}", error_id="E-NOT-FOUND"
+    )
 
 
 def program(client: str) -> str | None:
@@ -134,7 +137,22 @@ def _write(f: Path, text: str) -> None:
     tmp = f.with_name(f.name + ".dlnet-tmp")
     tmp.write_text(text, encoding="utf-8")
     os.chmod(tmp, mode)
+    if f.exists() and hasattr(
+        os, "chown"
+    ):  # a root-run rewrite must not take the file from its user
+        st = f.stat()
+        with contextlib.suppress(OSError):
+            os.chown(tmp, st.st_uid, st.st_gid)
     tmp.replace(f)
+
+
+def _commit(f: Path, text: str) -> None:
+    """Write `text` to a client's config: nothing happens when the file already holds it (no
+    rewrite, no backup); otherwise the first-ever backup is kept and the file is replaced."""
+    if f.exists() and f.read_text(encoding="utf-8") == text:
+        return
+    _backup(f)
+    _write(f, text)
 
 
 def _read_json(f: Path) -> dict:
@@ -144,10 +162,11 @@ def _read_json(f: Path) -> dict:
         d = json.loads(f.read_text(encoding="utf-8") or "{}")
     except ValueError as e:
         raise ServiceError(
-            f"{f} is not valid JSON ({e}): fix it by hand first (comments are not allowed)"
+            f"{f} is not valid JSON ({e}): fix it by hand first (comments are not allowed)",
+            error_id="E-CLIENT-CONFIG",
         ) from None
     if not isinstance(d, dict):
-        raise ServiceError(f"{f} does not hold a JSON object")
+        raise ServiceError(f"{f} does not hold a JSON object", error_id="E-CLIENT-CONFIG")
     return d
 
 
@@ -183,7 +202,9 @@ def _toml_parse(text: str, f: Path) -> dict | None:
     try:
         return tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
-        raise ServiceError(f"{f} is not valid TOML ({e}): fix it by hand first") from None
+        raise ServiceError(
+            f"{f} is not valid TOML ({e}): fix it by hand first", error_id="E-CLIENT-CONFIG"
+        ) from None
 
 
 def _toml_entry(text: str, f: Path) -> dict | None:
@@ -237,9 +258,9 @@ def _register(client: str, remote: dict | None, local: dict | None) -> dict:
     if client != "codex" and remote and not JSON_SPEC[client]["url"]:
         raise ServiceError(
             f"{TITLES[client]} only starts local servers from its configuration file: "
-            f"use `dlnet mcp register {client}` (stdio)"
+            f"use `dlnet mcp register {client}` (stdio)",
+            error_id="E-CLIENT-CONFIG",
         )
-    _backup(f)
     if client == "codex":
         text = f.read_text(encoding="utf-8") if f.exists() else ""
         _toml_parse(text, f)
@@ -258,7 +279,7 @@ def _register(client: str, remote: dict | None, local: dict | None) -> dict:
                 block.append("env = { " + pairs + " }")
         out = (rest + "\n\n" if rest else "") + "\n".join(block) + "\n"
         _toml_parse(out, f)  # never write what does not parse
-        _write(f, out)
+        _commit(f, out)
     else:
         spec = JSON_SPEC[client]
         d = _read_json(f)
@@ -275,7 +296,7 @@ def _register(client: str, remote: dict | None, local: dict | None) -> dict:
                 e["env"] = dict(local["env"])
         servers[NAME] = e
         d[spec["key"]] = servers
-        _write(f, json.dumps(d, indent=2) + "\n")
+        _commit(f, json.dumps(d, indent=2) + "\n")
     return {"client": client, "file": str(f), "entry": entry(client)}
 
 
@@ -293,15 +314,14 @@ def disconnect(client: str) -> dict:
     """Remove the DLNet entry of one client (nothing else of the file changes)."""
     f = config_path(client)
     if f.exists() and entry(client) is not None:
-        _backup(f)
         if client == "codex":
             rest = _toml_without(f.read_text(encoding="utf-8"))[0]
-            _write(f, rest + "\n" if rest else "")
+            _commit(f, rest + "\n" if rest else "")
         else:
             key = JSON_SPEC[client]["key"]
             d = _read_json(f)
             d[key].pop(NAME)
-            _write(f, json.dumps(d, indent=2) + "\n")
+            _commit(f, json.dumps(d, indent=2) + "\n")
     return {"client": client, "file": str(f), "entry": None}
 
 

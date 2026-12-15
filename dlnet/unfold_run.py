@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 from . import cli_util, jsonsafe, manifest
+from .cli_util import EXIT_DATA, CliError
 
 HERE = Path(__file__).parent
 
@@ -86,7 +87,11 @@ def _run(args) -> int:
     A, Y, X = unfold.load_problem(args.data)
     tr, va, te = unfold.split_indices(len(Y), args.seed)
     if min(len(tr), len(va), len(te)) < 2:
-        raise SystemExit(f"too few samples ({len(Y)}) for a 60/20/20 split")
+        raise CliError(
+            f"too few samples ({len(Y)}) for a 60/20/20 split",
+            EXIT_DATA,
+            error_id="E-DATA-UNUSABLE",
+        )
     depths = sorted({int(k) for k in args.layers.split(",")})
     print(
         f"[unfold] A {tuple(A.shape)}  train/val/test = {len(tr)}/{len(va)}/{len(te)}  K={depths}"

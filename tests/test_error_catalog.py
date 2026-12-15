@@ -39,6 +39,63 @@ def test_every_cli_error_site_names_a_catalogued_id():
     assert not missing, f"CliError without a catalogued error_id: {missing}"
 
 
+SELF_CONTAINED = {
+    "core.py",
+    "inference.py",
+    "unfold.py",
+    "array_data.py",
+    "hsi_data.py",
+    "hsi_sr_data.py",
+}
+
+
+def test_every_service_error_site_names_an_id():
+    """ServiceError(...) and service.ServiceError(...) alike: a person always gets a next step."""
+    missing = []
+    for f in sorted(PKG.rglob("*.py")):
+        for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if not isinstance(n, ast.Call):
+                continue
+            fn = n.func
+            is_service_error = "ServiceError" in (
+                getattr(fn, "id", None),
+                getattr(fn, "attr", None),
+            )
+            if is_service_error and not any(k.arg == "error_id" for k in n.keywords):
+                missing.append((f.name, n.lineno))
+    assert not missing, f"ServiceError without error_id: {missing}"
+
+
+def test_a_bare_message_system_exit_lives_only_in_modules_that_ship_inside_packages():
+    """core.py, inference.py and the data loaders are copied into every exported package and may
+    not import dlnet.cli_util; the CLI turns their SystemExit(message) into E-INPUT-INVALID."""
+    bad = []
+    for f in sorted(PKG.rglob("*.py")):
+        for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if (isinstance(n, ast.Call) and getattr(n.func, "id", None) == "SystemExit" and n.args
+                    and not isinstance(n.args[0], ast.Call) and f.name not in SELF_CONTAINED):  # fmt: skip
+                bad.append((f.name, n.lineno))
+    assert not bad, f"use CliError(message, error_id=...) instead of SystemExit(message): {bad}"
+
+
+def test_the_cli_gives_a_next_step_to_the_messages_of_the_self_contained_modules(
+    monkeypatch, capsys
+):
+    def loader(argv=None):
+        raise SystemExit("x.npz: X (4, 8, 8) and y (3,) must have one row per sample")
+
+    monkeypatch.setattr(cli, "_main", loader)
+    with pytest.raises(CliError) as e:
+        cli.main(["design", "--data", "x.npz"])
+    err = capsys.readouterr().err
+    assert e.value.code == 2 and "one row per sample" in err and "[E-INPUT-INVALID]" in err
+
+    monkeypatch.setattr(cli, "_main", lambda argv=None: (_ for _ in ()).throw(SystemExit(3)))
+    with pytest.raises(SystemExit) as e2:  # a numeric exit code passes through untouched
+        cli.main(["design"])
+    assert e2.value.code == 3
+
+
 def test_service_error_ids_are_catalogued():
     bad = [(f, ln, e) for f, ln, e in _raise_sites("ServiceError") if e and e not in errors.CATALOG]
     assert not bad, bad

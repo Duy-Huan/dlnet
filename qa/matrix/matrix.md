@@ -496,7 +496,7 @@ Tiers: `automated` run by `run_matrix.py` on a real install; `agent` need a logg
 | START-recsys | automated | `dlnet start --sample recsys`: checks, sample data, a design, the Top-K | cli:start:--sample |
 | START-tabular | automated | `dlnet start --sample tabular`: checks, sample data, a design, the Top-K | cli:start, cli:start:--budget, cli:start:--json (+2) |
 | START-timeseries | automated | `dlnet start --sample timeseries`: checks, sample data, a design, the Top-K | cli:start:--sample |
-| START-volume | automated | `dlnet start --sample volume`: checks, sample data, a design, the Top-K | cli:start:--sample, plugin:volume |
+| START-volume | automated | `dlnet start --sample volume`: checks, sample data, a design, the Top-K | cli:start:--sample, plugin:grouped, plugin:volume |
 
 ### UI (3)
 

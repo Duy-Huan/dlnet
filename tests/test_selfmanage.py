@@ -26,6 +26,7 @@ def _never_run_a_real_package_command(monkeypatch):
     a test that forgot its own stub removed the package under test from the environment, and every
     later test that starts `python -m dlnet` failed with "No module named dlnet"."""
     monkeypatch.setattr(selfmanage, "run_visible", lambda cmd: 0)
+    monkeypatch.setattr(os, "geteuid", lambda: 1000, raising=False)  # the CI container runs as root
 
 
 def test_the_package_command_is_stubbed_for_every_test_here():

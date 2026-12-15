@@ -89,17 +89,22 @@ def commands() -> list[dict]:
 def argv(command: str, values: dict) -> list[str]:
     """The command line (without the program) for a filled form, checked by the CLI's parser."""
     if command in MANAGED:
-        raise ServiceError(f"`{command}` is run from {MANAGED[command]}, not as a command")
+        raise ServiceError(
+            f"`{command}` is run from {MANAGED[command]}, not as a command",
+            error_id="E-ARGS-INVALID",
+        )
     subs = _subparsers(_parser())
     if command not in subs:
-        raise ServiceError(f"unknown command {command!r}")
+        raise ServiceError(f"unknown command {command!r}", error_id="E-ARGS-INVALID")
     if not isinstance(values, dict):
-        raise ServiceError("the options must be an object")
+        raise ServiceError("the options must be an object", error_id="E-ARGS-INVALID")
     p = subs[command]
     acts = {a.dest: a for a in p._actions if not isinstance(a, argparse._HelpAction)}
     unknown = sorted(set(values) - set(acts))
     if unknown:
-        raise ServiceError(f"unknown option(s) {unknown} for `{command}`")
+        raise ServiceError(
+            f"unknown option(s) {unknown} for `{command}`", error_id="E-ARGS-INVALID"
+        )
     pos, opt = [], []
     for dest, a in acts.items():  # parser order: positionals keep their place
         v = values.get(dest)
@@ -108,16 +113,18 @@ def argv(command: str, values: dict) -> list[str]:
         kind = _kind(a)
         if kind == "bool":
             if v is not True:
-                raise ServiceError(f"{dest}: true or false")
+                raise ServiceError(f"{dest}: true or false", error_id="E-ARGS-INVALID")
             opt.append(a.option_strings[0])
             continue
         items = v if isinstance(v, list) else [v]
         if kind != "list" and isinstance(v, list):
-            raise ServiceError(f"{dest}: one value")
+            raise ServiceError(f"{dest}: one value", error_id="E-ARGS-INVALID")
         items = [str(x) for x in items]
         if not a.option_strings:
             if any(x.startswith("-") for x in items):
-                raise ServiceError(f"{dest}: a value may not start with '-'")
+                raise ServiceError(
+                    f"{dest}: a value may not start with '-'", error_id="E-ARGS-INVALID"
+                )
             pos += items
         elif isinstance(a, argparse._AppendAction):
             opt += [f"{a.option_strings[-1]}={x}" for x in items]
@@ -134,7 +141,7 @@ def _check(p: argparse.ArgumentParser, line: list[str]) -> None:
     """Parse with the CLI's own parser; its error message becomes a ServiceError."""
 
     def fail(message):
-        raise ServiceError(message)
+        raise ServiceError(message, error_id="E-ARGS-INVALID")
 
     old = p.error
     p.error = fail

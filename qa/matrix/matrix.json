@@ -15491,6 +15491,7 @@
    "cleanup": "",
    "covers": [
     "cli:start:--sample",
+    "plugin:grouped",
     "plugin:volume"
    ],
    "expect": [
