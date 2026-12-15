@@ -2095,3 +2095,43 @@ def test_tests_never_reach_the_real_client_config_dirs():
 
     assert "XDG_CONFIG_HOME" not in os.environ and "APPDATA" not in os.environ
     assert str(mcp_clients.config_path("vscode")).startswith(str(mcp_clients.Path.home()))
+
+
+@pytest.mark.regression
+def test_refresh_after_the_job_finished_records_why_promotion_did_not_happen(tmp_path):
+    """The automatic promotion of a finished job has two quiet outcomes that must be recorded, not
+    raised: the stored weights are better ("does not beat") and the package has no weights. The
+    older test of the first one used a trial that was already final, so refresh never ran its
+    promotion step and the second only ran when real training jobs happened to overlap."""
+    from dlnet import service, trials
+
+    ws = service.Workspace(tmp_path / "ws")
+    pkg = ws.root / "runs" / "r" / "top1_a"
+    pkg.mkdir(parents=True)
+    (pkg / "model.pt").write_bytes(b"old")
+    tr = trials.Trials(ws)
+    _fake_trial(ws, "tr-260101-000000-aaaa", "runs/r/top1_a", 0.90, b"good")
+    assert tr.promote("tr-260101-000000-aaaa", force=False)["promoted"]
+
+    def running(tid, val):
+        _fake_trial(ws, tid, "runs/r/top1_a", val)
+        d = ws.root / "trials" / tid
+        rec = json.loads((d / "trial.json").read_text())
+        rec.update(status="running", job_id="j-" + tid[-4:], promote=True, promoted=False)
+        (d / "trial.json").write_text(json.dumps(rec))
+        job = {"status": "succeeded", "started": 1.0, "finished": 2.0, "error": None}
+        (ws.root / "jobs" / ("j-" + tid[-4:] + ".json")).write_text(json.dumps(job))
+        return d
+
+    (ws.root / "jobs").mkdir(exist_ok=True)
+    running("tr-260101-000001-bbbb", 0.50)  # worse than the promoted 0.90
+    t = tr.get("tr-260101-000001-bbbb")
+    assert t["status"] == "succeeded" and t["promote"] is False
+    assert "does not beat" in t["promote_skipped"] and (pkg / "model.pt").read_bytes() == b"good"
+
+    d = running("tr-260101-000002-cccc", 0.99)  # would win, but the run saved no weights
+    (d / "package" / "model.pt").unlink()
+    t = tr.get("tr-260101-000002-cccc")
+    assert (
+        t["status"] == "succeeded" and t["promote"] is False and "no weights" in t["promote_error"]
+    )
