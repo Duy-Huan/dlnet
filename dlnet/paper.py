@@ -493,8 +493,10 @@ OFFICIAL_MODEL_PY = '''"""{name}: the authors' own model class (fidelity level A
 
 Needs the authors' repository at the pinned commit:
     {repo} @ {commit}   ({entry})
-It is cloned into ./official_src on first use; set DLNET_OFFICIAL_ROOT to use an existing checkout.
-The code of that repository keeps its own licence.
+Nothing is downloaded by default: set DLNET_OFFICIAL_ROOT to a checkout you made and read, or opt in
+to the clone with DLNET_ALLOW_OFFICIAL_CLONE=1 (it needs an https repository and the full 40-character
+commit sha; the checked-out commit is compared with it). The authors' code RUNS in your process: only
+allow it for a repository you trust. That repository keeps its own licence.
 """
 
 import importlib.util
@@ -514,9 +516,23 @@ def _root() -> Path:
     if env:
         return Path(env)
     root = HERE / "official_src"
-    if not root.exists():
-        subprocess.run(["git", "clone", "-q", OFFICIAL["repo"], str(root)], check=True)
-        subprocess.run(["git", "-C", str(root), "checkout", "-q", OFFICIAL["commit"]], check=True)
+    if root.exists():
+        return root
+    repo, commit = OFFICIAL["repo"], OFFICIAL["commit"]
+    if os.environ.get("DLNET_ALLOW_OFFICIAL_CLONE") != "1":
+        raise RuntimeError(
+            f"this model needs the authors' code ({{repo}} @ {{commit}}): nothing is downloaded unless you allow it. "
+            "Set DLNET_OFFICIAL_ROOT to a checkout you have read, or DLNET_ALLOW_OFFICIAL_CLONE=1 to clone it here"
+        )
+    if not repo.startswith("https://") or len(commit) != 40 or set(commit) - set("0123456789abcdef"):
+        raise RuntimeError(
+            f"refusing to clone {{repo}} @ {{commit}}: it needs an https:// URL and the full 40-character commit sha"
+        )
+    subprocess.run(["git", "clone", "-q", "--no-checkout", "--", repo, str(root)], check=True)
+    subprocess.run(["git", "-C", str(root), "checkout", "-q", "--detach", commit], check=True)
+    head = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], check=True, capture_output=True, text=True)
+    if head.stdout.strip() != commit:
+        raise RuntimeError(f"{{repo}}: checked out {{head.stdout.strip()}}, not the pinned {{commit}}")
     return root
 
 

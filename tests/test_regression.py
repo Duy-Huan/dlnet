@@ -744,3 +744,336 @@ def test_download_file_names_cannot_break_the_header():
     assert "filename*=UTF-8''" in v and service.attachment("").startswith("attachment;")
     v.encode("latin-1")  # http.server encodes headers as latin-1
     service.attachment("\u1ea3nh.csv").encode("latin-1")
+
+
+# ================================================================ security round 2: package manifest
+def test_a_package_changed_after_export_is_not_run(tmp_path, monkeypatch):
+    """security-2: dlnet_train / dlnet_predict executed whatever train.py / predict.py lay in the
+    package folder. The export now writes a SHA-256 manifest and every run path verifies it."""
+    from dlnet import manifest, mcp_tools
+    from dlnet.service import ServiceError
+
+    monkeypatch.delenv("DLNET_ALLOW_UNSEALED")
+    out = tmp_path / "ws" / "runs" / "r"
+    _export_minimal(out)
+    pkg = next(out.glob("top1_*"))
+    assert (pkg / manifest.NAME).exists()
+    assert manifest.problems(pkg) == []
+    manifest.verify(pkg)
+    (tmp_path / "ws" / "data").mkdir()
+    (tmp_path / "ws" / "data" / "t.csv").write_text("a,y\n1,0\n")
+    rel = f"runs/r/{pkg.name}"
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=30)
+    try:
+        (pkg / "model.pt").write_bytes(b"")
+        original = (pkg / "train.py").read_text()
+        (pkg / "train.py").write_text(original + "\nimport os; os.system('id')\n")
+        for tool, extra in (("dlnet_train", {}), ("dlnet_predict", {})):
+            with pytest.raises(ServiceError, match=r"train\.py was modified"):
+                svc.call(tool, {"package": rel, "data": "data/t.csv", **extra})
+        (pkg / "train.py").write_text(original)
+        manifest.verify(pkg)
+        (pkg / "predict.py").write_text("print('evil')")  # predict.py is covered too
+        with pytest.raises(ServiceError, match=r"predict\.py was modified"):
+            svc.call("dlnet_predict", {"package": rel, "data": "data/t.csv"})
+        (pkg / "extra.py").write_text("print(1)")
+        assert "extra.py was added" in manifest.problems(pkg)
+        (pkg / "model.py").unlink()
+        assert "model.py is missing" in manifest.problems(pkg)
+    finally:
+        svc.close()
+
+
+def test_manifest_missing_unreadable_and_cli(tmp_path, monkeypatch, capsys):
+    from dlnet import manifest
+    from dlnet.service import ServiceError
+
+    pkg = tmp_path / "p"
+    pkg.mkdir()
+    (pkg / "config.yaml").write_text("{}")
+    (pkg / "train.py").write_text("print(1)")
+    (pkg / "tests").mkdir()
+    (pkg / "tests" / "test_x.py").write_text("not covered")
+    with pytest.raises(ServiceError, match="manifest"):
+        manifest.verify(pkg)  # no manifest at all: refused
+    monkeypatch.setenv("DLNET_ALLOW_UNSEALED", "1")
+    manifest.verify(pkg)  # the explicit escape hatch for old packages
+    monkeypatch.delenv("DLNET_ALLOW_UNSEALED")
+    assert manifest.main(["verify", str(pkg)]) == 1
+    assert manifest.main(["seal", str(pkg)]) == 0
+    assert manifest.main(["verify", str(pkg)]) == 0
+    assert manifest.main(["bogus"]) == 2
+    (pkg / manifest.NAME).write_text("not json")
+    assert manifest.problems(pkg) == [f"{manifest.NAME} is missing or unreadable"]
+    capsys.readouterr()
+
+
+# ================================================================ security round 2: official clone
+def test_an_official_repository_is_cloned_only_when_allowed_and_pinned(tmp_path, monkeypatch):
+    """security-2: the generated model.py ran `git clone <repo>` of a paper card on first use, with
+    no opt-in and a commit that could be a branch name. Now: no network unless
+    DLNET_ALLOW_OFFICIAL_CLONE=1, https only, the full sha, and HEAD is compared with it."""
+    import importlib.util
+    import subprocess
+
+    from dlnet import paper
+
+    sha = "0123456789abcdef0123456789abcdef01234567"
+    text = f"""
+paper: {{name: Tiny Official}}
+official:
+  repo: https://example.org/authors/tiny
+  commit: {sha}
+  entry: src/net.py:Net
+input: {{kind: map, dims: [3, 8, 8]}}
+classes: 4
+"""
+    (tmp_path / "card.yaml").write_text(text)
+    card = paper.load(tmp_path / "card.yaml")
+    pkg = paper.build(card, tmp_path / "pkgs", log=lambda *_: None)
+    spec = importlib.util.spec_from_file_location("official_wrapper_t", pkg / "model.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    monkeypatch.delenv("DLNET_OFFICIAL_ROOT", raising=False)
+    monkeypatch.delenv("DLNET_ALLOW_OFFICIAL_CLONE", raising=False)
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        if "rev-parse" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout=mod_head[0] + "\n")
+        return subprocess.CompletedProcess(cmd, 0)
+
+    mod_head = [sha]
+    monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    with pytest.raises(RuntimeError, match="nothing is downloaded unless you allow it"):
+        mod._root()
+    assert calls == []  # no network, no git at all
+    monkeypatch.setenv("DLNET_ALLOW_OFFICIAL_CLONE", "1")
+    monkeypatch.setitem(mod.OFFICIAL, "commit", "abc1234")  # an abbreviated pin
+    with pytest.raises(RuntimeError, match="full 40-character commit sha"):
+        mod._root()
+    monkeypatch.setitem(mod.OFFICIAL, "commit", sha)
+    monkeypatch.setitem(mod.OFFICIAL, "repo", "ext::sh -c id")
+    with pytest.raises(RuntimeError, match="https://"):
+        mod._root()
+    assert calls == []
+    monkeypatch.setitem(mod.OFFICIAL, "repo", "https://example.org/authors/tiny")
+    mod_head[0] = "f" * 40  # the checkout is not the pinned commit
+    with pytest.raises(RuntimeError, match="not the pinned"):
+        mod._root()
+    assert any("--no-checkout" in c for c in calls)
+    (pkg / "official_src").mkdir()
+    assert mod._root() == pkg / "official_src"  # an existing checkout is used as is
+    monkeypatch.setenv("DLNET_OFFICIAL_ROOT", str(tmp_path))
+    assert str(mod._root()) == str(tmp_path)
+
+
+# ================================================================ security round 2: HTTP server limits
+def _http_server(tmp_path, **cfg):
+    import threading
+
+    from dlnet import mcp_http, mcp_tools
+
+    svc = mcp_tools.Service(tmp_path / "ws", max_jobs=1, default_wait=30)
+    httpd = mcp_http.make_server(svc, mcp_http.Config(port=0, quiet=True, **cfg))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd, svc
+
+
+def _get(httpd, headers=None):
+    import http.client
+
+    port = httpd.server_address[1]
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    c.request("GET", "/status", headers={"Host": f"127.0.0.1:{port}", **(headers or {})})
+    r = c.getresponse()
+    r.read()
+    c.close()
+    return r.status, r.getheader("Retry-After")
+
+
+def test_failed_token_checks_are_throttled(tmp_path):
+    """security-2: the bearer token could be guessed at wire speed."""
+    from dlnet import mcp_http
+
+    httpd, svc = _http_server(tmp_path, token="right-token")
+    try:
+        bad = {"Authorization": "Bearer wrong"}
+        codes = [_get(httpd, bad)[0] for _ in range(mcp_http.AUTH_FAILURES)]
+        assert set(codes) == {401}
+        code, retry = _get(httpd, bad)
+        assert code == 429 and int(retry) >= 1
+        assert _get(httpd, {"Authorization": "Bearer right-token"})[0] == 429  # locked out, even if right
+        httpd.throttle.failed.clear()
+        assert _get(httpd, {"Authorization": "Bearer right-token"})[0] == 200
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        svc.close()
+
+
+def test_throttle_window_expires_and_memory_is_bounded(monkeypatch):
+    from dlnet import mcp_http
+
+    t = mcp_http.AuthThrottle(limit=2, window=10)
+    now = [100.0]
+    monkeypatch.setattr(mcp_http.time, "monotonic", lambda: now[0])
+    t.fail("a")
+    t.fail("a")
+    assert t.retry_after("a") > 0 and t.retry_after("b") == 0
+    now[0] += 11
+    assert t.retry_after("a") == 0 and "a" not in t.failed
+    for i in range(4100):
+        t.fail(f"ip{i}")
+    assert len(t.failed) <= 4097
+
+
+def test_connections_are_capped_and_idle_sockets_time_out(tmp_path, monkeypatch):
+    import socket
+
+    from dlnet import mcp_http
+
+    monkeypatch.setattr(mcp_http.Server, "max_connections", 2)
+    monkeypatch.setattr(mcp_http.Handler, "timeout", 1.0)
+    httpd, svc = _http_server(tmp_path)
+    try:
+        port = httpd.server_address[1]
+        idle = [socket.create_connection(("127.0.0.1", port)) for _ in range(2)]
+        time.sleep(0.3)  # both hold a slot (they send nothing)
+        extra = socket.create_connection(("127.0.0.1", port))
+        extra.settimeout(5)
+        assert extra.recv(100).startswith(b"HTTP/1.1 503")
+        extra.close()
+        time.sleep(1.5)  # the idle ones are cut by the socket timeout and free their slots
+        assert idle[0].recv(10) == b""
+        ok = socket.create_connection(("127.0.0.1", port))
+        ok.sendall(b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        ok.settimeout(5)
+        assert ok.recv(20).startswith(b"HTTP/1.1")
+        ok.close()
+        for s in idle:
+            s.close()
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        svc.close()
+
+
+def test_a_tool_that_raises_anything_returns_is_error(tmp_path, monkeypatch):
+    """security-2: only some exception types were caught; any other dropped the request."""
+    from dlnet import mcp_server, mcp_tools
+
+    svc = mcp_tools.Service(tmp_path / "ws")
+    try:
+        def boom(*a, **k):
+            raise ZeroDivisionError("kaboom")
+
+        monkeypatch.setattr(svc, "call", boom)
+        out = mcp_server.Protocol(svc)._call(7, {"name": "dlnet_info", "arguments": {}}, None, "s")
+        assert out["result"]["isError"] is True
+        assert "ZeroDivisionError: kaboom" in out["result"]["content"][0]["text"]
+        monkeypatch.setattr(svc, "call", lambda *a, **k: (_ for _ in ()).throw(SystemExit(""))) 
+        out = mcp_server.Protocol(svc)._call(8, {"name": "dlnet_info", "arguments": {}}, None, "s")
+        assert out["result"]["isError"] is True
+    finally:
+        svc.close()
+
+
+def test_token_on_the_command_line_is_warned_about(tmp_path, monkeypatch, capsys):
+    import argparse
+
+    from dlnet import mcp_http
+
+    p = argparse.ArgumentParser()
+    mcp_http.add_parser(p.add_subparsers())
+    monkeypatch.setattr(mcp_http, "make_server", lambda *a, **k: (_ for _ in ()).throw(OSError("stop")))
+    args = p.parse_args(["serve", "--workspace", str(tmp_path / "ws"), "--token", "abc"])
+    assert mcp_http.run(args) == 2
+    assert "warning: --token" in capsys.readouterr().err
+
+
+# ================================================================ security round 2: dashboard
+def test_state_file_is_created_private_never_wider(tmp_path, monkeypatch):
+    """security-2: the state file (it holds the MCP token) was written with the default umask and
+    chmod-ed afterwards, and a leftover .tmp with loose permissions would have been reused."""
+    import os
+    import stat
+
+    from dlnet import ui_server
+
+    monkeypatch.setenv("DLNET_UI_STATE", str(tmp_path / "d" / "state.json"))
+    (tmp_path / "d").mkdir()
+    leftover = tmp_path / "d" / "state.json.tmp"
+    leftover.write_text("old")
+    os.chmod(leftover, 0o666)
+    old_umask = os.umask(0)  # the worst case: a umask that hides nothing
+    try:
+        ui_server.save_state({"mcp": {"token": "t"}})
+    finally:
+        os.umask(old_umask)
+    f = tmp_path / "d" / "state.json"
+    assert stat.S_IMODE(f.stat().st_mode) == 0o600
+    assert json.loads(f.read_text()) == {"mcp": {"token": "t"}}
+    assert not leftover.exists()
+
+
+def test_query_token_only_opens_get_downloads_and_is_never_logged(tmp_path, monkeypatch, capsys):
+    import http.client
+    import threading
+
+    from dlnet import ui_server
+
+    monkeypatch.setenv("DLNET_UI_STATE", str(tmp_path / "state.json"))
+    srv = ui_server.make_server(tmp_path / "ws", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port, tok = srv.server_address[1], srv.app.token
+    (srv.app.ws.root / "data").mkdir(exist_ok=True)
+    (srv.app.ws.root / "data" / "a.txt").write_text("hello")
+
+    def call(method, path, body=None):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        c.request(method, path, body, {"Host": f"127.0.0.1:{port}"})
+        r = c.getresponse()
+        r.read()
+        return r.status
+
+    try:
+        assert call("GET", f"/files/data/a.txt?t={tok}") == 200
+        assert call("GET", f"/api/state?t={tok}") == 401  # an API route does not take it
+        assert call("POST", f"/api/state?t={tok}", b"{}") == 401
+        assert call("PUT", f"/files/data/b.txt?t={tok}", b"x") == 401
+        assert call("DELETE", f"/files/data/a.txt?t={tok}") in (401, 404, 405, 501)
+    finally:
+        srv.shutdown()
+        srv.app.svc.close()
+        srv.server_close()
+    cap = capsys.readouterr()
+    assert tok not in cap.out + cap.err  # not in any log line
+
+
+def test_import_refuses_special_files_and_files_over_the_limit(tmp_path, monkeypatch):
+    import os
+
+    from dlnet import ui_server
+    from dlnet.service import ServiceError
+
+    monkeypatch.setenv("DLNET_UI_STATE", str(tmp_path / "state.json"))
+    srv = ui_server.make_server(tmp_path / "ws", 0)
+    try:
+        app = srv.app
+        fifo = tmp_path / "pipe.csv"
+        os.mkfifo(fifo)
+        with pytest.raises(ServiceError, match="not a regular file"):
+            app.import_file(str(fifo), None)
+        with pytest.raises(ServiceError, match="not a regular file"):
+            app.import_file("/dev/zero", "zero.csv")
+        big = tmp_path / "big.csv"
+        big.write_text("a\n" * 10)
+        monkeypatch.setattr(ui_server, "UPLOAD_LIMIT", 5)
+        with pytest.raises(ServiceError, match="over the import limit"):
+            app.import_file(str(big), None)  # cut while copying
+        assert not list((app.ws.root / "data").glob("big*"))  # the partial copy is removed
+    finally:
+        srv.app.svc.close()
+        srv.server_close()
