@@ -162,7 +162,7 @@ def predict_file(model, meta, cfg, path, device="cpu"):
 
 
 def export(model, sample, path):
-    """Save a deployable graph of the model: .pt2 (torch.export, no extra package) or .onnx
+    """Save a deployable graph of the model: .pt2 (torch.export, no extra package), .ts (TorchScript trace) or .onnx
     (needs `pip install onnx onnxscript`). `sample` = a model input batch (e.g. 2 rows)."""
     path = Path(path)
     # A slice of the data set shares its storage, and torch.export.save writes the whole storage of
@@ -173,6 +173,10 @@ def export(model, sample, path):
             torch.onnx.export(model, (sample,), str(path), dynamo=True)
         except ImportError as e:
             raise SystemExit(f"ONNX export needs `pip install onnx onnxscript` ({e})") from None
+        return path
+    if path.suffix in (".ts", ".torchscript"):
+        with torch.no_grad():
+            torch.jit.trace(model, (sample,)).save(str(path))
         return path
     prog = torch.export.export(model, (sample,))
     torch.export.save(prog, str(path))
