@@ -35,7 +35,7 @@ function progressArea(run, log) {
   const kids = [h("h2", {}, t("run.live.title"))];
   if (run.status === "queued") kids.push(h("p", { class: "hint" }, t("run.live.queued")));
   else if (p.total) {
-    kids.push(h("label", { class: "progress" }, h("span", {}, t("run.live.rung", { i: done, n: p.total })),
+    kids.push(h("label", { class: "progress" }, h("span", { class: "term", title: t("term.rung") }, t("run.live.rung", { i: done, n: p.total })),
       h("progress", { max: p.total, value: done, "aria-label": t("run.live.rung", { i: done, n: p.total }) })));
     kids.push(h("p", { class: "hint" }, t("run.live.candidates", { n: p.candidates })));
   } else kids.push(h("p", { class: "hint" }, t("run.live.starting")));
@@ -142,8 +142,8 @@ function boardTable(b, name, run) {
   });
   const metric = b.metric || "";
   return h("section", {}, h("h2", {}, t("run.results")), pick.bar,
-    table([{ label: "" }, { label: "#" }, { label: t("run.col.design") }, { label: t("run.col.params"), r: 1 }, { label: t("run.col.flops"), r: 1 },
-      { label: t("run.col.val", { m: metric }), r: 1 }, { label: t("run.col.test"), r: 1 }, { label: t("run.col.vs") }], rows, 760),
+    table([{ label: "" }, { label: "#" }, { label: t("run.col.design") }, { label: t("run.col.params"), r: 1, tip: t("term.params") }, { label: t("run.col.flops"), r: 1, tip: t("term.flops") },
+      { label: t("run.col.val", { m: metric }), r: 1, tip: t("term.val") }, { label: t("run.col.test"), r: 1, tip: t("term.test") }, { label: t("run.col.vs"), tip: t("term.vs") }], rows, 760),
     h("p", { class: "hint" }, t("run.click_model")), h("p", { class: "hint" }, t("run.legend")),
     papers.length ? h("p", { class: "hint" }, t("run.papers_note")) : null,
     (b.papers_failed || []).length ? h("p", { class: "hint warn" }, t("run.papers_failed", { n: b.papers_failed.length }) + " " +

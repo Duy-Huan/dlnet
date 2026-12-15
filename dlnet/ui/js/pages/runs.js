@@ -1,12 +1,13 @@
 import { api } from "../api.js";
-import { clickRow, ctaLink, empty, rowLink, table } from "../components.js";
+import { ROW_CAP, clickRow, ctaLink, empty, moreRow, rowLink, table } from "../components.js";
 import { S, ago, busy, fmt, h, poll, put, statusEl, t } from "../core.js";
 
 export async function viewRuns(main) {
   const body = h("tbody");
   const lead = h("p", { class: "lead" });
-  const search = h("input", { type: "search", placeholder: t("common.search"), "aria-label": t("common.search"), oninput: () => draw() });
+  const search = h("input", { type: "search", placeholder: t("common.search"), "aria-label": t("common.search"), oninput: () => { cap = ROW_CAP; draw(); } });
   let runs = [];
+  let cap = ROW_CAP;
   put(main, 
     h("div", { class: "head" }, h("div", {}, h("h1", {}, t("runs.title")), lead),
       h("div", { class: "row" }, search, h("a", { class: "btn primary", href: "#/start/new" }, t("runs.new")))),
@@ -20,7 +21,7 @@ export async function viewRuns(main) {
       put(body, h("tr", {}, h("td", { colspan: 6 }, runs.length ? empty(t("common.no_match")) : empty(t("runs.empty"), ctaLink("#/start/new", t("runs.new"), true), ctaLink("#/files", t("overview.add_data"))))));
       return;
     }
-    put(body, ...shown.map((r) => {
+    put(body, ...shown.slice(0, cap).map((r) => {
       const sub = [r.task, r.budget, r.papers ? t("runs.papers", { n: r.papers }) : null].filter(Boolean).join(" · ");
       const href = "#/designs/run/" + encodeURIComponent(r.name);
       return clickRow(href,
@@ -31,7 +32,7 @@ export async function viewRuns(main) {
         h("td", { class: "r num" }, fmt(r.test)),
         h("td", { class: "muted" }, ago(r.modified)),
         h("td", { class: "r" }, statusEl(r.status)));
-    }));
+    }), shown.length > cap ? moreRow(6, shown.length - cap, () => { cap += ROW_CAP; draw(); }) : null);
   }
   async function load() {
     runs = (await api("GET", "/api/runs")).runs;

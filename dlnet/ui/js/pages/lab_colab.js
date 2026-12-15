@@ -4,14 +4,14 @@ import { act, table, toast } from "../components.js";
 import { h, put, statusEl, store, t } from "../core.js";
 
 export function colabCard() {
-  const box = h("details", { class: "card", style: "margin-bottom:16px", open: store("colab_open") !== "0" ? "open" : null });
+  const box = h("details", { class: "card u-margin-bottom-16px", open: store("colab_open") !== "0" ? "open" : null });
   box.addEventListener("toggle", () => store("colab_open", box.open ? "1" : "0"));
   const body = h("div");
-  const codeIn = h("input", { type: "text", class: "mono", placeholder: t("colab.code_ph"), "aria-label": t("colab.code_ph"), style: "min-width:260px" });
+  const codeIn = h("input", { type: "text", class: "mono u-min-width-260px", placeholder: t("colab.code_ph"), "aria-label": t("colab.code_ph") });
   const st = { data: null };
   const post = (sub, b) => api("POST", "/api/lab/colab" + sub, b || {});
   function alertsBox(d) {
-    return d.alerts.map((a) => h("p", { class: a.level === "block" ? "bad" : "warn", style: "margin:6px 0" },
+    return d.alerts.map((a) => h("p", { class: "u-margin-6px-0", class: a.level === "block" ? "bad" : "warn" },
       t("colab.alert." + a.code, { balance: a.balance !== undefined ? a.balance.toFixed(2) : "", limit: a.limit, hours: a.hours })));
   }
   function loginPart(d) {
@@ -32,9 +32,9 @@ export function colabCard() {
   function settingsForm(d) {
     const v = { ...d.settings };
     const num = (k, lab, step) => h("label", { class: "field" }, h("span", {}, lab),
-      h("input", { type: "number", min: 0, step: step || "any", value: String(v[k]), style: "width:110px", oninput: (e) => { v[k] = e.target.value; } }));
+      h("input", { type: "number", min: 0, step: step || "any", value: String(v[k]), class: "narrow-in", oninput: (e) => { v[k] = e.target.value; } }));
     return h("details", {}, h("summary", { class: "hint" }, t("colab.settings")),
-      h("div", { class: "row", style: "margin-top:8px" }, num("warn_units", t("colab.warn_units")), num("warn_hours", t("colab.warn_hours")), num("block_units", t("colab.block_units")), num("max_sessions", t("colab.max_sessions"), 1),
+      h("div", { class: "row u-margin-top-8px" }, num("warn_units", t("colab.warn_units")), num("warn_hours", t("colab.warn_hours")), num("block_units", t("colab.block_units")), num("max_sessions", t("colab.max_sessions"), 1),
         h("button", { type: "button", onclick: act(async () => { await post("/settings", v); toast(t("colab.saved")); refresh(); }) }, t("colab.save"))),
       h("p", { class: "hint" }, t("colab.settings_hint")));
   }
@@ -46,7 +46,7 @@ export function colabCard() {
     else {
       if (d.logged_in === null) kids.push(h("p", { class: "warn" }, t("colab.unknown") + " " + (d.error || "")), d.raw ? h("pre", { class: "code" }, d.raw) : null);
       kids.push(...alertsBox(d));
-      kids.push(h("div", { class: "kpis", style: "margin:8px 0" },
+      kids.push(h("div", { class: "kpis u-margin-8px-0" },
         h("div", { class: "kpi" }, h("div", { class: "k" }, t("colab.balance")), h("div", { class: "v" }, d.balance === null ? "—" : d.balance.toFixed(2))),
         h("div", { class: "kpi" }, h("div", { class: "k" }, t("colab.rate")), h("div", { class: "v" }, d.rate === null ? "—" : d.rate.toFixed(2))),
         h("div", { class: "kpi" }, h("div", { class: "k" }, t("colab.hours_left")), h("div", { class: "v" }, d.hours_left === null ? "—" : d.hours_left.toFixed(1))),
@@ -59,7 +59,7 @@ export function colabCard() {
           h("td", { class: "r" }, x.name !== "?" ? h("button", { type: "button", class: "danger", onclick: act(async () => { await post("/stop", { name: x.name }); refresh(); }) }, t("lab.stop")) : "")))) :
         h("p", { class: "hint" }, d.sessions_error || t("colab.no_sessions")));
       if (d.unparsed.length) kids.push(h("p", { class: "warn" }, t("colab.unparsed")), h("pre", { class: "code" }, d.unparsed.join("\n")));
-      kids.push(settingsForm(d), h("div", { class: "row", style: "margin-top:8px" }, h("button", { type: "button", onclick: act(async () => { await post("/logout"); refresh(); }) }, t("colab.logout")),
+      kids.push(settingsForm(d), h("div", { class: "row u-margin-top-8px" }, h("button", { type: "button", onclick: act(async () => { await post("/logout"); refresh(); }) }, t("colab.logout")),
         h("button", { type: "button", onclick: () => refresh(true) }, t("colab.refresh"))));
     }
     kids.push(h("p", { class: "hint" }, t("colab.privacy")));

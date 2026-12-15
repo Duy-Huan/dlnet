@@ -3,7 +3,7 @@
  * must be used (tests/test_ui.py reads every file under ui/js/). Data is put on the page with
  * textContent only (h()), never as HTML. */
 
-import { applyChrome, loadState, pollChrome, setTheme } from "./chrome.js";
+import { applyChrome, loadState, setTheme, startChromePolling } from "./chrome.js";
 import { S, store } from "./core.js";
 import { route } from "./router.js";
 
@@ -21,8 +21,7 @@ async function boot() {
   try { await loadState(); } catch (e) { /* the banner explains; the router renders the error page */ }
   window.addEventListener("hashchange", route);
   route();
-  pollChrome();
-  setInterval(() => { if (!document.hidden) pollChrome(); }, 5000);
+  startChromePolling();
 }
 
 boot();

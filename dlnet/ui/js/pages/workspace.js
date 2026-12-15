@@ -16,12 +16,12 @@ export async function viewWorkspace(main) {
   const recent = S.state.recent || [];
   put(main, 
     head(t("ws.title"), t("ws.lead")),
-    h("div", { class: "card" }, h("h2", {}, t("ws.current_title")), h("div", { class: "mono", style: "overflow-wrap:anywhere" }, S.state.workspace),
-      h("div", { class: "row", style: "margin-top:12px" },
+    h("div", { class: "card" }, h("h2", {}, t("ws.current_title")), h("div", { class: "mono u-overflow-wrap-anywhere" }, S.state.workspace),
+      h("div", { class: "row u-margin-top-12px" },
         h("button", { type: "button", class: "primary", onclick: async () => { const p = await pickPath("folder", S.state.workspace); if (p) openWs(p, false); } }, t("ws.choose")),
         h("button", { type: "button", onclick: act(() => api("POST", "/api/reveal", { path: "." })) }, t("common.reveal")))),
     h("section", {}, h("h2", {}, t("ws.recent")),
-      recent.length ? h("div", { class: "list card", style: "padding:6px" }, recent.map((p) => h("button", { class: "item" + (p === S.state.workspace ? " on" : ""), type: "button", onclick: () => openWs(p, false) },
+      recent.length ? h("div", { class: "list card u-padding-6px" }, recent.map((p) => h("button", { class: "item" + (p === S.state.workspace ? " on" : ""), type: "button", onclick: () => openWs(p, false) },
         h("span", { class: "mono" }, p), p === S.state.workspace ? h("span", { class: "meta" }, t("ws.current")) : null)))
         : h("p", { class: "hint" }, t("ws.no_recent"))),
     h("section", {}, h("h2", {}, t("ws.create")),

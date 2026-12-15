@@ -411,6 +411,31 @@ class App:
             r["origin"] = "ui" if r["local"] else "mcp" if r["owner"] == mcp_pid else "other"
         return rows
 
+    def update_check(self, runner=None) -> dict:
+        """`dlnet update --check --json`, run only when the user presses the button (never on page load).
+
+        Answers {available, current, latest, kind, newer, command} or {available: False, message}
+        when this build has no `update` command (or its answer is not the agreed JSON shape)."""
+        run = runner or _run_update_check
+        try:
+            code, out = run([*service.python(), "update", "--check", "--json"])
+        except (OSError, subprocess.SubprocessError) as e:
+            return {"available": False, "message": f"could not run the check: {e}"}
+        try:
+            data = json.loads(out.strip().splitlines()[-1]) if code == 0 and out.strip() else None
+        except ValueError:
+            data = None
+        if not isinstance(data, dict) or "current" not in data:
+            return {"available": False, "message": "not available in this build"}
+        return {
+            "available": True,
+            "current": str(data.get("current") or "?"),
+            "latest": str(data.get("latest") or "?"),
+            "kind": str(data.get("kind") or "unknown"),
+            "newer": bool(data.get("newer")),
+            "command": str(data.get("command") or ""),
+        }
+
     def job_log(self, job_id: str, offset: int = 0) -> dict:
         """The log of a job from byte `offset` (at most 256 KB at a time): the page follows it."""
         if not JOB_ID.match(job_id or ""):
@@ -582,6 +607,11 @@ class App:
 
 JOB_ID = re.compile(r"^job-[0-9]{10}-[0-9a-f]{6}$")
 LOG_CHUNK = 256 * 1024
+
+
+def _run_update_check(argv: list[str]) -> tuple[int, str]:
+    r = subprocess.run(argv, capture_output=True, text=True, timeout=60, check=False)
+    return r.returncode, r.stdout
 
 
 def reveal(path: Path) -> None:
@@ -792,7 +822,8 @@ class Handler(BaseHTTPRequestHandler):
                 st = load_state()
                 return self._send(200, {"version": __version__, "workspace": str(app.ws.root),
                                         "recent": [p for p in st.get("recent", []) if Path(p).is_dir()],
-                                        "mcp": app.mcp.status()})  # fmt: skip
+                                        "mcp": app.mcp.status(),
+                                        "jobs_running": sum(1 for j in app.jobs() if j.get("status") in ("running", "queued"))})  # fmt: skip
             if path == "/api/browse":
                 return self._send(200, browse(q.get("path"), bool(q.get("files"))))
             if path == "/api/overview":
@@ -816,6 +847,8 @@ class Handler(BaseHTTPRequestHandler):
                         str(body["src"]), body.get("name"), bool(body.get("overwrite"))
                     ),
                 )
+            if path == "/api/update/check" and method == "POST":
+                return self._send(200, app.update_check())
             if path == "/api/reveal" and method == "POST":
                 reveal(app.ws.path(str(body.get("path") or "."), must_exist=True))
                 return self._send(200, {"ok": True})

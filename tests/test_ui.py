@@ -482,3 +482,105 @@ def test_journey_modules_are_wired():
     assert "picker" in mods["pages/models.js"] and "picker" in mods["pages/run.js"]
     assert "input,label" in mods["components.js"]  # a checkbox never triggers row navigation
     assert "parseCommand" in mods["pages/new.js"] and "BUDGET_RE" in mods["pages/new.js"]
+
+
+# ----------------------------------------------------------------------------- polish
+
+
+def test_every_command_has_a_renderable_form_or_a_where_hint():
+    """The Commands page builds a form from cli_schema for each subcommand. A new CLI command (update,
+    quickstart, doctor, info, completion ...) must give the form what it needs, or the page breaks."""
+    from dlnet import cli_schema
+
+    d = _dicts()["en"]
+    kinds = {"bool", "int", "float", "list", "str"}
+    cmds = cli_schema.commands()
+    assert {"design", "plan"} <= {c["name"] for c in cmds}
+    for c in cmds:
+        assert c["name"] and "help" in c
+        if "managed" in c:
+            assert f"cmd.where.{c['name']}" in d, f"managed command {c['name']} needs cmd.where.*"
+            continue
+        for o in c["options"]:
+            assert o["dest"] and o["kind"] in kinds, (c["name"], o)
+            assert o["positional"] or o["flag"].startswith("-")
+            if o["choices"]:
+                assert all(isinstance(x, str) for x in o["choices"])
+        required = [o for o in c["options"] if o["required"]]
+        if not required:  # an empty form must turn into a valid command line
+            assert isinstance(cli_schema.argv(c["name"], {}), list)
+
+
+def test_update_check_reads_the_agreed_json_and_degrades(ui):
+    srv, _ = ui
+    app = srv.app
+    ok = '{"current": "1.0.0", "latest": "1.1.0", "kind": "pip", "newer": true, "command": "pip install -U dlnet"}'
+    r = app.update_check(lambda argv: (0, "noise\n" + ok + "\n"))
+    assert r == {"available": True, "current": "1.0.0", "latest": "1.1.0", "kind": "pip",
+                 "newer": True, "command": "pip install -U dlnet"}  # fmt: skip
+    seen = []
+    app.update_check(lambda argv: seen.append(argv) or (0, ok))
+    assert seen[0][-3:] == ["update", "--check", "--json"]
+    for bad in [(2, ""), (0, ""), (0, "not json"), (0, "[1]"), (0, '{"x": 1}')]:
+        r = app.update_check(lambda argv, bad=bad: bad)
+        assert r["available"] is False and "not available" in r["message"]
+
+    def boom(argv):
+        raise OSError("no python")
+
+    assert app.update_check(boom)["available"] is False
+    assert app.update_check(lambda argv: (0, '{"current": "1"}'))["latest"] == "?"
+
+
+def test_update_check_endpoint_only_answers_a_post(ui, monkeypatch):
+    srv, port = ui
+    tok = {"X-DLNet-Token": srv.app.token}
+    monkeypatch.setattr(ui_server, "_run_update_check", lambda argv: (2, ""))
+    st, r = _req(port, "POST", "/api/update/check", {}, tok)
+    assert st == 200 and r["available"] is False
+    assert _req(port, "GET", "/api/update/check", headers=tok)[0] == 404
+    assert _req(port, "POST", "/api/update/check", {})[0] == 401
+
+
+def test_run_update_check_runs_a_subprocess():
+    import sys
+
+    code, out = ui_server._run_update_check([sys.executable, "-c", "print('hi')"])
+    assert code == 0 and out.strip() == "hi"
+
+
+def test_state_carries_the_running_job_count(ui):
+    srv, port = ui
+    _, s = _req(port, "GET", "/api/state", headers={"X-DLNet-Token": srv.app.token})
+    assert s["jobs_running"] == 0
+
+
+def test_pages_use_no_inline_styles_and_chart_colours_follow_the_theme():
+    js = _js()
+    assert not re.findall(r'style["\']?\s*[:=]\s*"(?!--min)', js), "inline style in ui/js"
+    assert "#1F5FD1" not in (UI / "js" / "charts.js").read_text(encoding="utf-8")
+    css = (UI / "app.css").read_text(encoding="utf-8")
+    for i in range(1, 7):
+        assert css.count(f"--c{i}:") == 3  # light, dark (auto) and dark (manual)
+        assert f".swatch-{i - 1} " in css
+
+
+def test_polling_is_idle_aware_and_tables_are_capped():
+    mods = _modules()
+    assert mods["chrome.js"].count('api("GET"') == 2 and "/api/jobs" not in mods["chrome.js"]
+    assert "everyWhenBusy" in mods["core.js"] and "clearTimers" in mods["router.js"]
+    for page in ("lab", "jobs", "start", "connect"):
+        assert "everyWhenBusy" in mods[f"pages/{page}.js"], page
+    assert "ROW_CAP = 200" in mods["components.js"]
+    for page in ("runs", "models"):
+        assert "moreRow" in mods[f"pages/{page}.js"]
+    assert 'class: "skeleton"' in mods["router.js"]
+
+
+def test_icons_are_not_duplicated():
+    from collections import Counter
+
+    src = (UI / "js" / "core.js").read_text(encoding="utf-8")
+    body = src.split("export const ICONS = {")[1].split("\n};")[0]
+    shapes = Counter(re.sub(r"^\s*\w+:", "", ln) for ln in body.splitlines() if ln.strip())
+    assert max(shapes.values()) == 1

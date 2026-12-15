@@ -3,7 +3,7 @@
  * announces the page title. */
 
 import { ctaLink, head, subnav } from "./components.js";
-import { S, VERSION, h, put, t } from "./core.js";
+import { S, VERSION, clearTimers, h, put, t } from "./core.js";
 import { viewCommands } from "./pages/commands.js";
 import { viewConnect } from "./pages/connect.js";
 import { viewFiles } from "./pages/files.js";
@@ -88,7 +88,7 @@ export function errorPage(main, err) {
 let lastHash = null;  // null until the first page is shown: focus stays on the skip link at load
 
 export async function route() {
-  clearInterval(S.timer);  // also cancels a setTimeout id
+  clearTimers();
   const raw = location.hash.replace(/^#\/?/, "");
   const [path, query] = raw.split("?");
   const first = path.split("/")[0];
@@ -116,6 +116,7 @@ export async function route() {
   else {
     const mk = SECTION_TABS[def.nav];
     if (mk) tabs.append(subnav(def.sub || key, mk()));
+    put(main, h("div", { class: "skeleton", "aria-busy": "true", "aria-label": t("common.loading") }, h("span"), h("span"), h("span")));
     try {
       await def.view(main, decodeURIComponent(rest), params);
     } catch (e) {

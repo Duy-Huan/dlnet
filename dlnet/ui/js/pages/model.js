@@ -20,10 +20,10 @@ export async function viewModel(main, path) {
   async function dataPicker(title, onPick) {
     const r = await tool("dlnet_files", { folder: "data", depth: 3, limit: 500 });
     const list = r.entries.filter((e) => e.type === "file" && DATA_EXT.includes(ext(e.path)));
-    const close = modal(h("h3", {}, title), h("p", { class: "hint", style: "margin-bottom:12px" }, t("models.pick_data_hint")),
+    const close = modal(h("h3", {}, title), h("p", { class: "hint u-margin-bottom-12px" }, t("models.pick_data_hint")),
       list.length ? h("div", { class: "list" }, list.map((e) => h("button", { class: "item", type: "button", onclick: () => { close(); onPick(e.path); } },
         h("span", { class: "mono" }, e.path), h("span", { class: "meta" }, bytes(e.bytes))))) : h("p", { class: "hint" }, t("new.no_data")),
-      h("div", { class: "row", style: "margin-top:14px; justify-content:flex-end" },
+      h("div", { class: "row u-margin-top-14px-justify-content-flex-end" },
         h("button", { type: "button", onclick: () => { close(); importFromComputer((p) => onPick(p)); } }, t("files.import")),
         h("button", { type: "button", onclick: () => close() }, t("common.cancel"))));
   }
@@ -46,12 +46,12 @@ export async function viewModel(main, path) {
     }
     const dflt = (cfg.recipe || {}).epochs || (cfg.hyperparameters || {}).epochs || "";
     fields.push(
-      h("label", { class: "field" }, h("span", {}, t("models.epochs")), h("input", { type: "number", min: 1, placeholder: String(dflt), style: "width:110px", oninput: (e) => { o.epochs = e.target.value; } })),
-      h("label", { class: "field" }, h("span", {}, t("models.seed")), h("input", { type: "number", min: 0, placeholder: "0", style: "width:110px", oninput: (e) => { o.seed = e.target.value; } })),
+      h("label", { class: "field" }, h("span", {}, t("models.epochs")), h("input", { type: "number", min: 1, placeholder: String(dflt), class: "narrow-in", oninput: (e) => { o.epochs = e.target.value; } })),
+      h("label", { class: "field" }, h("span", {}, t("models.seed")), h("input", { type: "number", min: 0, placeholder: "0", class: "narrow-in", oninput: (e) => { o.seed = e.target.value; } })),
       h("label", { class: "field" }, h("span", {}, t("models.device")),
         h("select", { onchange: (e) => { o.device = e.target.value; } }, ["auto", "cpu", "cuda", "mps"].map((d) => h("option", { value: d }, d)))));
-    const close = modal(h("h3", {}, t("models.train")), h("p", { class: "hint mono", style: "margin-bottom:12px" }, data), ...fields,
-      h("div", { class: "row", style: "margin-top:14px; justify-content:flex-end" },
+    const close = modal(h("h3", {}, t("models.train")), h("p", { class: "hint mono u-margin-bottom-12px" }, data), ...fields,
+      h("div", { class: "row u-margin-top-14px-justify-content-flex-end" },
         h("button", { type: "button", class: "primary", onclick: () => {
           const a = { package: pkg, data };
           for (const k of ["target", "gt", "epochs", "seed"]) if (o[k] !== "") a[k] = o[k];
@@ -63,9 +63,9 @@ export async function viewModel(main, path) {
   }
   const show = async (f) => {
     const r = await tool("dlnet_read_file", { path: pkg + "/" + f, limit: 60000 });
-    put(out, h("div", { class: "row", style: "justify-content:space-between; margin-bottom:8px" }, h("span", { class: "mono" }, f),
+    put(out, h("div", { class: "row u-justify-content-space-between-margin-bottom-8px" }, h("span", { class: "mono" }, f),
       h("div", { class: "row" }, h("button", { type: "button", class: "chip", onclick: () => copy(r.text) }, t("common.copy")), h("a", { class: "btn", href: fileUrl(pkg + "/" + f, true) }, t("common.download")))),
-      h("pre", { class: "code", style: "max-height:60vh; overflow:auto" }, r.text + (r.more ? "\n…" : "")));
+      h("pre", { class: "code u-max-height-60vh-overflow-auto" }, r.text + (r.more ? "\n…" : "")));
   };
   const tabs = h("div", { class: "tabs", role: "tablist" }, ["report.md", "model.py", "config.yaml", "train.py", "predict.py"].filter(has).map((f) =>
     h("button", { type: "button", role: "tab", "aria-selected": "false", onclick: (e) => { for (const b of tabs.children) { b.classList.toggle("on", b === e.currentTarget); b.setAttribute("aria-selected", b === e.currentTarget ? "true" : "false"); } show(f).catch((err) => toast(err.message)); } }, f)));
@@ -88,7 +88,7 @@ export async function viewModel(main, path) {
         : h("div", { class: "empty" }, t("run.no_diagram"))),
       h("div", { class: "side" }, h("h2", {}, t("run.files")), h("div", { class: "list" }, files.map((f) => h("a", { class: "item", href: fileUrl(f.path), target: "_blank", rel: "noopener" },
         h("span", { class: "mono" }, f.path.split("/").pop()), h("span", { class: "meta" }, bytes(f.bytes))))))),
-    spec ? h("section", {}, h("h2", {}, t("models.spec")), h("pre", { class: "code", style: "max-height:320px; overflow:auto" }, JSON.stringify(spec, null, 1))) : null,
+    spec ? h("section", {}, h("h2", {}, t("models.spec")), h("pre", { class: "code u-max-height-320px-overflow-auto" }, JSON.stringify(spec, null, 1))) : null,
     h("section", {}, tabs, out));
   if (tabs.firstChild) tabs.firstChild.click();
 }

@@ -207,6 +207,8 @@ def sh(cmd: list[str], timeout: int = 600, inp: str | None = None) -> tuple[int,
         r = subprocess.run(
             cmd, input=inp, capture_output=True, text=True, timeout=timeout, check=False
         )
+    except FileNotFoundError as e:
+        return 127, f"command not found: {e.filename}"
     except subprocess.TimeoutExpired as e:
         partial = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else e.stdout
         return 124, (partial or "") + f"\n[timeout after {timeout}s]"
@@ -375,7 +377,8 @@ def render_report(results: list[Result], env: dict[str, str], version: str, targ
     lines += ["", "| ID | Title | Result | Detail |", "|---|---|---|---|"]
     for r in results:
         detail = r.reason.replace("|", "/").replace("\n", " ")
-        lines.append(f"| {r.scenario.id} | {r.scenario.title} | {r.status} | {detail} |")
+        title = r.scenario.title.replace("|", "/")
+        lines.append(f"| {r.scenario.id} | {title} | {r.status} | {detail} |")
     counts = {
         s: sum(r.status == s for r in results) for s in ("PASS", "FAIL", "SKIPPED", "NOT RUN")
     }

@@ -14,8 +14,8 @@ export function optionForm(options, values, onChange) {
     const set = (v) => { values[o.dest] = v; onChange(); };
     let input;
     if (o.kind === "bool") {
-      return h("label", { class: "check", style: "display:flex", title: o.help }, h("input", { type: "checkbox", checked: values[o.dest] === true, onchange: (e) => set(e.target.checked) }),
-        h("span", { class: "mono", style: "font-size:12px" }, label));
+      return h("label", { class: "check u-display-flex", title: o.help }, h("input", { type: "checkbox", checked: values[o.dest] === true, onchange: (e) => set(e.target.checked) }),
+        h("span", { class: "mono u-font-size-12px" }, label));
     }
     if (o.choices) {
       input = h("select", { onchange: (e) => set(e.target.value || null) }, h("option", { value: "" }, o.default !== null && o.default !== undefined ? t("cmd.default", { v: o.default }) : "—"),

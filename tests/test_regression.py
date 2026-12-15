@@ -2038,3 +2038,25 @@ def test_ssrf_opener_lives_in_netutil_and_mcp_tools_uses_the_same_objects():
             {},
             "http://intranet/x",
         )
+
+
+@pytest.mark.regression
+def test_commands_page_names_where_every_managed_command_lives():
+    """`dlnet mcp` had no `cmd.where.mcp` text: the Commands page showed the raw key."""
+    from pathlib import Path
+
+    from dlnet import cli_schema
+
+    en = json.loads((Path(__file__).parents[1] / "dlnet/ui/i18n/en.json").read_text("utf-8"))
+    for c in cli_schema.commands():
+        if "managed" in c:
+            assert f"cmd.where.{c['name']}" in en, c["name"]
+
+
+@pytest.mark.regression
+def test_checkbox_sizing_does_not_squash_the_number_field_in_a_check_label():
+    """`label.check input` made the "Baselines to export" number box 16 px wide (unreadable)."""
+    from pathlib import Path
+
+    css = (Path(__file__).parents[1] / "dlnet/ui/app.css").read_text("utf-8")
+    assert "label.check input {" not in css and "label.check input[type=checkbox]" in css

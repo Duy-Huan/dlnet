@@ -39,13 +39,17 @@ export function table(cols, rows, minWidth) {
   const labelCells = () => {
     for (const tr of body.rows) {
       if (tr.cells.length === 1 && tr.cells[0].colSpan > 1) { tr.classList.add("whole"); continue; }
-      [...tr.cells].forEach((td, i) => { if (cols[i] && cols[i].label && !td.dataset.label) td.dataset.label = cols[i].label; });
+      [...tr.cells].forEach((td, i) => {
+        if (cols[i] && cols[i].label && !td.dataset.label) td.dataset.label = cols[i].label;
+        // a cell with several parts (value + noise + note) stays one block when the row is stacked on a phone
+        if (td.childNodes.length > 1 && !td.querySelector(":scope > .cv") && !td.classList.contains("pick")) put(td, h("span", { class: "cv" }, ...td.childNodes));
+      });
     }
   };
   new MutationObserver(labelCells).observe(body, { childList: true });
   labelCells();
   return h("div", { class: "scroll" }, h("table", { style: minWidth ? "--min:" + minWidth + "px" : null },
-    h("thead", {}, h("tr", {}, cols.map((c) => h("th", { class: c.r ? "r" : null, scope: "col" }, c.label)))), body));
+    h("thead", {}, h("tr", {}, cols.map((c) => h("th", { class: c.r ? "r" : null, scope: "col" }, c.tip ? h("span", { class: "term", title: c.tip, tabindex: "0", "aria-label": c.label + ": " + c.tip }, c.label) : c.label)))), body));
 }
 
 /** The first cell of a row is a real link (keyboard, middle click, screen readers); a click anywhere
@@ -57,10 +61,18 @@ export function clickRow(href, ...cells) {
   return h("tr", { class: "click", onclick: (e) => { if (!e.target.closest("a,button,input,label,select")) location.hash = href; } }, ...cells);
 }
 
+/** Tables show at most ROW_CAP rows; the last row offers the rest ("Show more"). */
+export const ROW_CAP = 200;
+export function moreRow(cols, hidden, onMore) {
+  return h("tr", {}, h("td", { colspan: cols }, h("div", { class: "more-rows" },
+    h("button", { type: "button", onclick: onMore }, t("common.show_more", { n: Math.min(hidden, ROW_CAP) })), " ",
+    h("span", { class: "hint" }, t("common.rows_hidden", { n: hidden })))));
+}
+
 /** An empty list always says what to do next. `actions` are links or buttons. */
 export function empty(message, ...actions) {
-  return h("div", { class: "empty" }, h("p", { style: "margin:0 0 12px" }, message),
-    actions.length ? h("div", { class: "row", style: "justify-content:center" }, actions) : null);
+  return h("div", { class: "empty" }, h("p", { class: "u-margin-0-0-12px" }, message),
+    actions.length ? h("div", { class: "row u-justify-content-center" }, actions) : null);
 }
 export const ctaLink = (href, label, primary) => h("a", { class: "btn" + (primary ? " primary" : ""), href }, label);
 
@@ -121,8 +133,8 @@ export function dialog(opts, ...kids) {
 export function pickPath(mode, start) {
   return new Promise((resolve) => {
     let cur = start || "";
-    const list = h("div", { class: "list", style: "max-height:46vh; overflow:auto" });
-    const input = h("input", { type: "text", class: "mono", style: "flex:1", "aria-label": t("ws.folder") });
+    const list = h("div", { class: "list u-max-height-46vh-overflow-auto" });
+    const input = h("input", { type: "text", class: "mono u-flex-1", "aria-label": t("ws.folder") });
     const pick = h("button", { type: "button", class: "primary", onclick: () => { resolve(cur); close(); } }, t("pick.this_folder"));
     async function go(p) {
       try {
@@ -141,10 +153,10 @@ export function pickPath(mode, start) {
       } catch (e) { toast(e.message); }
     }
     const close = dialog({ onClose: () => resolve(null) }, h("h3", {}, mode === "file" ? t("pick.file_title") : t("pick.folder_title")),
-      h("p", { class: "hint", style: "margin-bottom:12px" }, mode === "file" ? t("pick.file_hint") : t("pick.folder_hint")),
-      h("div", { class: "row", style: "margin-bottom:10px" }, input, h("button", { type: "button", onclick: () => go(input.value) }, t("ws.go"))),
+      h("p", { class: "hint u-margin-bottom-12px" }, mode === "file" ? t("pick.file_hint") : t("pick.folder_hint")),
+      h("div", { class: "row u-margin-bottom-10px" }, input, h("button", { type: "button", onclick: () => go(input.value) }, t("ws.go"))),
       list,
-      h("div", { class: "row", style: "margin-top:14px; justify-content:flex-end" },
+      h("div", { class: "row u-margin-top-14px-justify-content-flex-end" },
         h("button", { type: "button", onclick: () => { resolve(null); close(); } }, t("common.cancel")), mode === "folder" ? pick : null));
     go(cur);
   });
@@ -176,7 +188,7 @@ export function jobItem(j) {
 export const clientState = (s) => statusEl(s, t("client.state." + s));
 export function callsTable(calls) {
   return table([{ label: t("ai.col.time") }, { label: t("ai.col.client") }, { label: t("ai.col.tool") }, { label: t("ai.col.seconds"), r: 1 }, { label: t("ai.col.result") }],
-    calls.map((c) => h("tr", {}, h("td", { class: "muted" }, ago(c.time)), h("td", { class: "mono", style: "font-size:12px" }, c.client),
-      h("td", { class: "mono", style: "font-size:12px" }, c.tool), h("td", { class: "r num" }, fmt(c.seconds, 2)),
+    calls.map((c) => h("tr", {}, h("td", { class: "muted" }, ago(c.time)), h("td", { class: "mono u-font-size-12px" }, c.client),
+      h("td", { class: "mono u-font-size-12px" }, c.tool), h("td", { class: "r num" }, fmt(c.seconds, 2)),
       h("td", { class: c.ok ? "good" : "bad" }, c.ok ? "✓ " + t("ai.ok") : "✕ " + t("ai.error")))), 560);
 }

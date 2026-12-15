@@ -15,15 +15,15 @@ export async function viewCommands(main, rest) {
   put(main, 
     head(t("cmd.title"), t("cmd.lead")),
     h("div", { class: "split" },
-      h("nav", { class: "side" }, h("div", { class: "list card", style: "padding:6px" }, cmds.map((c) => c.options
-        ? h("a", { class: "item" + (c === current ? " on" : ""), href: "#/lab/commands/" + c.name }, h("span", { class: "two" }, h("span", { class: "mono" }, "dlnet " + c.name), h("span", { class: "meta", style: "white-space:normal" }, c.help)))
-        : h("div", { class: "item", style: "opacity:.7" }, h("span", { class: "two" }, h("span", { class: "mono" }, "dlnet " + c.name), h("span", { class: "meta", style: "white-space:normal" }, t("cmd.managed", { where: t("cmd.where." + c.name) }))))))),
+      h("nav", { class: "side" }, h("div", { class: "list card u-padding-6px" }, cmds.map((c) => c.options
+        ? h("a", { class: "item" + (c === current ? " on" : ""), href: "#/lab/commands/" + c.name }, h("span", { class: "two" }, h("span", { class: "mono" }, "dlnet " + c.name), h("span", { class: "meta u-white-space-normal" }, c.help)))
+        : h("div", { class: "item u-opacity-7" }, h("span", { class: "two" }, h("span", { class: "mono" }, "dlnet " + c.name), h("span", { class: "meta u-white-space-normal" }, t("cmd.managed", { where: t("cmd.where." + c.name) }))))))),
       h("div", { class: "grow card" },
-        h("h3", { class: "mono" }, "dlnet " + current.name), h("p", { class: "hint", style: "margin:0 0 16px" }, current.help),
+        h("h3", { class: "mono" }, "dlnet " + current.name), h("p", { class: "hint u-margin-0-0-16px" }, current.help),
         req.length ? optionForm(req, values, update) : null,
         opt.length ? h("details", { class: "more", open: req.length ? null : true }, h("summary", {}, t("cmd.options", { n: opt.length })), optionForm(opt, values, update)) : h("p", { class: "hint" }, t("cmd.no_options")),
-        h("h2", { style: "margin-top:18px" }, t("run.command")), pre,
-        h("div", { class: "row", style: "margin-top:12px" },
+        h("h2", { class: "u-margin-top-18px" }, t("run.command")), pre,
+        h("div", { class: "row u-margin-top-12px" },
           h("button", { type: "button", class: "primary", onclick: act(async () => {
             const r = await api("POST", "/api/command", { command: current.name, values });
             toast(t("cmd.started"));

@@ -1,6 +1,6 @@
 import { t } from "./core.js";
 
-export const LAB_COLORS = ["#1F5FD1", "#B42318", "#1E7F4F", "#A15C00", "#7B3FB5", "#0E7C86"];
+export const LAB_COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--c6)"]  /* themed: see --c1..--c6 in app.css */;
 
 /** Training loss / validation score per epoch as inline SVG; `series` = [{rows, color}] drawn over each other. */
 export function curvesChart(series, key, label, xlabel) {

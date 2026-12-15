@@ -173,7 +173,8 @@ def test_run_one_skip_and_not_run_tiers():
         rs.run_one(_sc(needs=["cli:nope"]), FakeTarget({"command -v": (1, "")}), "", 0, {}).status
         == "SKIPPED"
     )
-    assert rs.run_one(_sc(needs=["rpm"]), FakeTarget(), "", False, {}).status == "PASS"
+    ok = FakeTarget({"echo hi": (0, "hi\n")})
+    assert rs.run_one(_sc(needs=["rpm"]), ok, "", False, {}).status == "PASS"
     assert rs.run_one(_sc(needs=["mystery"]), FakeTarget(), "", False, {}).status == "FAIL"
 
 
@@ -202,12 +203,12 @@ def test_run_one_scratch_failure():
 
 
 def test_agent_tier_retries_once_and_detects_login():
-    t = FakeTarget({"echo hi": [(0, "nothing"), (0, "hi")]})
+    t = FakeTarget({"echo hi": [(0, "nope"), (0, "hi")]})
     assert rs.run_one(_sc(automated="agent"), t, "", True, {}).status == "PASS"
     t = FakeTarget({"echo hi": (0, "Error: Not logged in")})
     r = rs.run_one(_sc(automated="agent"), t, "", True, {})
     assert (r.status, r.reason) == ("SKIPPED", "CLI is not logged in")
-    t = FakeTarget({"echo hi": (0, "nothing")})
+    t = FakeTarget({"echo hi": (0, "nope")})
     assert rs.run_one(_sc(automated="agent"), t, "", True, {}).status == "FAIL"
     assert sum("echo hi" in c for c in t.calls) == 2
 
@@ -223,6 +224,7 @@ def test_sh_runs_and_times_out():
     rc, out = rs.sh([sys.executable, "-c", "import time; print('p', flush=True); time.sleep(5)"], 1)
     assert rc == 124 and "timeout" in out
     assert rs.sh(["cat"], inp="piped") == (0, "piped")
+    assert rs.sh(["definitely-not-a-command-xyz"])[0] == 127
 
 
 def test_render_report():
