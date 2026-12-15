@@ -1244,3 +1244,52 @@ def test_resume_does_not_duplicate_epochs_in_metrics(tmp_path, monkeypatch):
     rows = [json.loads(x) for x in (track / "metrics.jsonl").read_text().splitlines()]
     assert [r["epoch"] for r in rows] == [1, 2, 3, 4, 5, 6]
     core.truncate_metrics(tmp_path / "nowhere", 3)  # no metrics file: nothing to do
+
+
+def test_restart_stops_an_orphaned_job_process_and_delete_run_sees_other_servers(tmp_path):
+    """After a restart a job was marked `lost` while its start_new_session child could still run; and
+    dlnet_delete_run looked only at this process's own jobs, so a run another server was writing to
+    could be deleted under it."""
+    import subprocess
+    import sys
+
+    from dlnet import mcp_tools
+    from dlnet.service import ServiceError
+
+    ws = tmp_path / "ws"
+    (ws / "jobs").mkdir(parents=True)
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait()
+    kw = {"start_new_session": True, "stdin": subprocess.DEVNULL}
+    orphan = subprocess.Popen(["sleep", "60"], **kw)
+    other = subprocess.Popen(["sleep", "61"], **kw)
+    try:
+        def rec(jid, pid, argv, **extra):
+            (ws / "jobs" / f"{jid}.json").write_text(json.dumps({
+                "id": jid, "kind": "train", "status": "running", "argv": argv, "owner": dead.pid,
+                "pid": pid, **extra}))  # fmt: skip
+
+        rec("job-orphan", orphan.pid, ["sleep", "60"])
+        rec("job-reused", other.pid, ["python", "train.py"])  # same pid number, another program
+        rec("job-gone", dead.pid, ["sleep", "5"])
+        rec("job-nopid", None, [])
+        rec("job-other", None, ["x"], owner=other.pid, out="runs/busy", kind="design")
+        (ws / "runs" / "busy").mkdir(parents=True)
+        svc = mcp_tools.Service(ws, default_wait=5)
+        try:
+            j = svc.jobs.jobs["job-orphan"]
+            assert j.status == "lost" and "has been stopped" in j.error
+            assert orphan.wait(10) is not None  # the process really is gone
+            assert svc.jobs.jobs["job-reused"].status == "lost"
+            assert "has been stopped" not in svc.jobs.jobs["job-reused"].error and other.poll() is None
+            assert "has been stopped" not in svc.jobs.jobs["job-gone"].error
+            assert "has been stopped" not in svc.jobs.jobs["job-nopid"].error
+            with pytest.raises(ServiceError, match="another server"):
+                svc.call("dlnet_delete_run", {"run": "busy"})
+            assert (ws / "runs" / "busy").exists()
+        finally:
+            svc.close()
+    finally:
+        for p in (orphan, other):
+            p.kill()
+            p.wait()

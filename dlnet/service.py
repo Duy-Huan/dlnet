@@ -366,6 +366,8 @@ class Jobs:
                         "lost",
                         "the server stopped while this job was queued or running",
                     )
+                    if self._stop_orphan(j):
+                        j.error += "; its process was still running and has been stopped"
                     j.finished = j.finished or time.time()
                     j.done.set()
                     self._save(j)
@@ -378,6 +380,22 @@ class Jobs:
                          for i in range(REMOTE_SLOTS)]  # fmt: skip
         for w in self.workers:
             w.start()
+
+    @staticmethod
+    def _stop_orphan(j: Job) -> bool:
+        """The job's own process outlives a server that stopped (it has a session of its own): stop it,
+        so the job is not `lost` while it still trains. The process is recognised by its command line
+        (a reused process id must not be killed); only where /proc can tell (Linux)."""
+        if os.name != "posix" or not pid_alive(j.pid) or not j.argv:
+            return False
+        try:
+            cmd = Path(f"/proc/{j.pid}/cmdline").read_bytes().split(b"\0")
+            if [c.decode(errors="replace") for c in cmd if c][: len(j.argv)] != j.argv:
+                return False
+            os.killpg(os.getpgid(j.pid), signal.SIGTERM)
+        except (OSError, ProcessLookupError):
+            return False
+        return True
 
     def log_path(self, j: Job) -> Path:
         return self.dir / f"{j.id}.log"

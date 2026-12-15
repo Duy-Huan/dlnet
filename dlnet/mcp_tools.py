@@ -1363,14 +1363,15 @@ class Service:
         rel = self.ws.rel(run)
         if run.parent != self.ws.root / "runs" or not run.is_dir():
             raise ServiceError(f"{a['run']!r} is not a run folder of runs/ (see dlnet_files runs)")
-        for j in self.jobs.jobs.values():
+        for j in self.jobs.on_disk(100_000):  # also the jobs of other servers on this workspace
             if (
-                j.status not in service.FINAL
-                and j.out
-                and (self.ws.path(j.out) == run or run in self.ws.path(j.out).parents)
+                j["status"] not in service.FINAL
+                and j.get("out")
+                and (self.ws.path(j["out"]) == run or run in self.ws.path(j["out"]).parents)
             ):
+                where = "" if j["local"] else " in another server (stop it there)"
                 raise ServiceError(
-                    f"job {j.id} ({j.status}) still works in {rel}: cancel it first (dlnet_cancel)"
+                    f"job {j['job_id']} ({j['status']}) still works in {rel}{where}: cancel it first (dlnet_cancel)"
                 )
         files = [f for f in run.rglob("*") if f.is_file()]
         size = sum(f.stat().st_size for f in files)
