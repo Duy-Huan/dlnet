@@ -137,16 +137,17 @@ class Service(FileTools, LabTools, ExploreTools):
         if fn is None:
             raise KeyError(name)
         if not isinstance(a, dict):
-            raise ServiceError("arguments must be an object")
+            raise ServiceError("arguments must be an object", error_id="E-ARGS-INVALID")
         spec = next(t for t in TOOLS if t["name"] == name)["inputSchema"]
         unknown = sorted(set(a) - set(spec["properties"]))
         if unknown:
             raise ServiceError(
-                f"unknown argument(s) {unknown}; {name} takes {sorted(spec['properties'])}"
+                f"unknown argument(s) {unknown}; {name} takes {sorted(spec['properties'])}",
+                error_id="E-ARGS-INVALID",
             )
         missing = [k for k in spec["required"] if a.get(k) in (None, "")]
         if missing:
-            raise ServiceError(f"missing required argument(s) {missing}")
+            raise ServiceError(f"missing required argument(s) {missing}", error_id="E-ARGS-INVALID")
         self._progress, self._cancelled = progress, cancelled
         return fn(a, progress or (lambda *_: None), cancelled or (lambda: False))
 
@@ -172,7 +173,7 @@ class Service(FileTools, LabTools, ExploreTools):
         try:
             p = plugins.get_plugin(a["plugin"]) if a.get("plugin") else plugins.route(ns.data)
         except (KeyError, ValueError, SystemExit) as e:
-            raise ServiceError(f"plugin: {e}") from e
+            raise ServiceError(f"plugin: {e}", error_id="E-ARGS-INVALID") from e
         with redirect_stdout(io.StringIO()):
             data = p.prepare(ns)
             prof = p.profile(data)
@@ -212,7 +213,9 @@ class Service(FileTools, LabTools, ExploreTools):
         kind = a.get("kind")
         if kind:
             if kind not in KINDS:
-                raise ServiceError(f"kind {kind!r}: one of {list(KINDS)}")
+                raise ServiceError(
+                    f"kind {kind!r}: one of {list(KINDS)}", error_id="E-ARGS-INVALID"
+                )
             rows = ops_catalogue(kind)
         else:
             rows = [{"op": n, "kinds": list(o.kin), "params": o.space, "tags": sorted(o.tags),
@@ -335,7 +338,7 @@ class Service(FileTools, LabTools, ExploreTools):
         f = out / "leaderboard.json"
         if not f.exists():
             raise ServiceError(f"{self.ws.rel(out)} has no leaderboard.json: not a finished design run "
-                               "(see dlnet_jobs / dlnet_files)")  # fmt: skip
+                               "(see dlnet_jobs / dlnet_files)", error_id="E-PACKAGE-INVALID")  # fmt: skip
         b = json.loads(f.read_text())
         keys = (
             "rank",
@@ -389,14 +392,16 @@ class Service(FileTools, LabTools, ExploreTools):
         cap = self.max_epochs
         if n > cap:
             raise ServiceError(f"{label or str(n) + ' epochs'} is over this server's limit "
-                               f"({cap} epochs; max budget {self.max_budget})")  # fmt: skip
+                               f"({cap} epochs; max budget {self.max_budget})", error_id="E-LIMIT")  # fmt: skip
 
     def _check_hp_epochs(self, hp: dict) -> None:
         if hp.get("epochs") not in (None, ""):
             try:
                 n = int(float(hp["epochs"]))
             except (TypeError, ValueError) as e:
-                raise ServiceError(f"epochs: {hp['epochs']!r} is not a number") from e
+                raise ServiceError(
+                    f"epochs: {hp['epochs']!r} is not a number", error_id="E-ARGS-INVALID"
+                ) from e
             self._check_epochs(n)
 
     def _design_argv(self, a: dict, cmd: str, out: Path) -> list[str]:
@@ -486,7 +491,7 @@ class Service(FileTools, LabTools, ExploreTools):
         pkg = self.ws.path(p, must_exist=True)
         if not (pkg / "config.yaml").exists():
             raise ServiceError(f"{self.ws.rel(pkg)} is not a package (no config.yaml); packages are the "
-                               "top<k>_<name> folders of a run, see dlnet_leaderboard")  # fmt: skip
+                               "top<k>_<name> folders of a run, see dlnet_leaderboard", error_id="E-PACKAGE-INVALID")  # fmt: skip
         return pkg
 
     def tool_package(self, a, progress, cancelled):

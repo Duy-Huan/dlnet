@@ -14,7 +14,7 @@ class LabTools:
     def tool_train(self, a, progress, cancelled):
         pkg = self._package(a["package"])
         if not (pkg / "train.py").exists():
-            raise ServiceError(f"{self.ws.rel(pkg)} has no train.py")
+            raise ServiceError(f"{self.ws.rel(pkg)} has no train.py", error_id="E-PACKAGE-INVALID")
         ns = self._namespace(a)  # checks the data (and ground truth) paths
         if a.get("backend") == "colab" and a.get("confirm_upload") is not True:
             return self._needs_upload_consent(a, a["data"], 1, 1.0)
@@ -113,7 +113,7 @@ class LabTools:
                 )
                 return {"trials": items, "count": len(items)}
             if not a.get("data"):
-                raise ServiceError("start needs `data`")
+                raise ServiceError("start needs `data`", error_id="E-ARGS-INVALID")
             backends = a.get("backends") or ["local"]
             if "colab" in backends and a.get("confirm_upload") is not True:
                 n = len(sw.plan(pk, a.get("space"), a.get("mode", "grid"), int(a.get("n", 8)),
@@ -127,7 +127,7 @@ class LabTools:
         if act == "list":
             return {"sweeps": sw.listing()}
         if not a.get("sweep"):
-            raise ServiceError(f"{act} needs `sweep`")
+            raise ServiceError(f"{act} needs `sweep`", error_id="E-ARGS-INVALID")
         sid = a["sweep"]
         return {"show": lambda: sw.get(sid), "rank": lambda: self._rank_of(sw.get(sid)),
                 "cancel": lambda: sw.cancel(sid), "promote": lambda: sw.promote(sid),
@@ -155,7 +155,8 @@ class LabTools:
         pkg = self._package(a["package"])
         if not (pkg / "model.pt").exists():
             raise ServiceError(
-                f"{self.ws.rel(pkg)} has no trained weights (model.pt): run dlnet_train first"
+                f"{self.ws.rel(pkg)} has no trained weights (model.pt): run dlnet_train first",
+                error_id="E-PACKAGE-INVALID",
             )
         manifest.verify(pkg)  # predict.py / model.py / core.py are the ones the export wrote
         data = self.ws.path(a["data"], must_exist=True)

@@ -95,7 +95,8 @@ def _manage(args) -> int:
         return 0
     if not args.client:
         raise ServiceError(
-            f"{args.action}: name the client, one of {', '.join(mcp_clients.CLIENTS)}"
+            f"{args.action}: name the client, one of {', '.join(mcp_clients.CLIENTS)}",
+            error_id="E-ARGS-INVALID",
         )
     if args.action == "unregister":
         r = mcp_clients.disconnect(args.client)

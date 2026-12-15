@@ -95,6 +95,94 @@ CATALOG: dict[str, Entry] = {
         "The data file has a header but no rows.",
         "Add rows to the file, or point --data at the right file.",
     ),
+    "E-ADVISOR-UNKNOWN": Entry(
+        "--advisor names a preset that does not exist.",
+        "Use one of the presets listed in the message, or give your own command with --advisor-cmd.",
+    ),
+    "E-PAPER-OPTION": Entry(
+        "A `dlnet paper` action was called without an option it needs.",
+        "Add the option named in the message (see `dlnet paper --help`).",
+    ),
+    "E-OPTION-VALUE": Entry(
+        "An option has a value of the wrong form or outside its range.",
+        "Use the form the message shows (see `dlnet <command> --help` for the option).",
+    ),
+    "E-OUT-NOT-EMPTY": Entry(
+        "--out points at a folder that has other files and is not a DLNet output, so nothing was written there.",
+        "Pick an empty or new folder for --out; nothing in the old one was deleted.",
+    ),
+    "E-GAN-SIZE": Entry(
+        "No generator architecture fits the image size of the data.",
+        "Resize the images to a power of two between 8 and 128 pixels per side.",
+    ),
+    "E-PAPER-NEEDS-YAML": Entry(
+        "A YAML paper card needs PyYAML and it is not installed.",
+        "Run `pip install pyyaml`, or write the card as .json.",
+    ),
+    "E-PAPER-OFFICIAL-ROOT": Entry(
+        "--official-root is not a checkout of the authors' repository at the pinned commit.",
+        "Clone the repository named in the message, check out that commit and pass its folder.",
+    ),
+    "E-PLUGIN-UNDETECTED": Entry(
+        "No data plugin recognises the file, so DLNet cannot tell what kind of data it is.",
+        "Pass --plugin with one of the names in the message (`dlnet plugins` lists them), or fix the array names.",
+    ),
+    "E-DATA-SHAPE": Entry(
+        "An array in the file has a shape the chosen plugin cannot use.",
+        "Reshape the data as the message says (doc/user-guide.md, data formats).",
+    ),
+    "E-UNFOLD-DATA": Entry(
+        "The .npz for `dlnet unfold` does not hold the arrays A, Y and X with matching shapes.",
+        "Save A (m x n), Y (N x m) and X (N x n) with the same names (doc/user-guide.md, unfolding).",
+    ),
+    "E-ARGS-INVALID": Entry(
+        "A tool or form argument is missing, unknown or has the wrong form.",
+        "Fix the argument as the message says; `dlnet_help` (MCP) and `dlnet <command> --help` list every option.",
+    ),
+    "E-NOT-FOUND": Entry(
+        "The job, run, trial, sweep, client, prompt or resource named in the request does not exist.",
+        "List what exists first (`dlnet_jobs`, `dlnet_files runs`, `dlnet trials list`, `dlnet sweep list`) and copy the id from there.",
+    ),
+    "E-PATH-REFUSED": Entry(
+        "The path or name is outside the workspace, reserved for the service, private, or of the wrong kind (file versus folder).",
+        "Use a path inside the workspace (`dlnet_files` lists it); jobs/, runs/, trials/ and sweeps/ are written by DLNet only.",
+    ),
+    "E-EXISTS": Entry(
+        "Something with that name already exists and would be overwritten.",
+        "Choose another name, or pass overwrite=true when replacing it is what you want.",
+    ),
+    "E-JOB-BUSY": Entry(
+        "A job, trial or sweep is still running or queued for this item, or runs in another DLNet process.",
+        "Wait for it to finish, or cancel/stop it first (`dlnet_cancel`, `dlnet trials stop`, `dlnet sweep cancel`).",
+    ),
+    "E-PACKAGE-INVALID": Entry(
+        "The folder is not a usable exported package: no config.yaml/train.py/weights/leaderboard, a failed manifest check, or an export from an older DLNet.",
+        "Point at a `top<k>_<name>` folder of a finished design run; re-run `dlnet design` if the package is old or was edited.",
+    ),
+    "E-LIMIT": Entry(
+        "The request is over a size, count or budget limit of this server.",
+        "Send less (a smaller file, fewer epochs or trials), or raise the limit where the server is started (see doc/mcp-server.md).",
+    ),
+    "E-FETCH-REFUSED": Entry(
+        "A download was refused or failed: downloads are off, the URL is not public https, or the transfer broke.",
+        "Start the server with --allow-fetch for public https URLs, or upload the file yourself (dlnet_write / PUT /files).",
+    ),
+    "E-CLIENT-CONFIG": Entry(
+        "An AI client's configuration file cannot be read or does not support this entry.",
+        "Fix the file by hand as the message says (valid JSON/TOML, no comments); DLNet does not touch it until it parses.",
+    ),
+    "E-COLAB": Entry(
+        "Google Colab cannot be used for this request: not installed, no session service, an unknown accelerator or not enough compute units.",
+        "Run `dlnet colab status`; install google-colab-cli and log in, or train with --backend local.",
+    ),
+    "E-SERVER-STATE": Entry(
+        "The server or dashboard is in a state that cannot do this (port busy, server stopped, container, no file manager, no job queue).",
+        "Read the message: pick another port, start the server again, or do the step on the host computer.",
+    ),
+    "E-INPUT-INVALID": Entry(
+        "The data file was read but its content does not fit what the chosen data type needs.",
+        "Fix the data as the message says (shapes, NaN values, array names); doc/user-guide.md lists the formats.",
+    ),
     "E-TARGET-REQUIRED": Entry(
         "Tabular data needs a target column and none was given.",
         "Add --target <column>; for .npz arrays leave --plugin auto.",

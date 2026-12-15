@@ -17,6 +17,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - **Release gate** (agent.md 11.3): `release.yml` has a `gate` job that runs the whole `ci.yml` (lint, tests on 3.10-3.12 with no skip, regression, e2e, coverage at `fail_under = 100`) before any installer is built or a tag is created, unless `promote.yml` already ran it on the same tree (`ci_done`). `tests/test_release.py::test_release_gate_cannot_be_weakened` pins the wiring and the 100 % floor.
 
 ### Changed
+- **Every error has an id and a next step**: the remaining `SystemExit(message)` sites of the CLI modules are `CliError`s and all `ServiceError`s (MCP tools, dashboard) carry an `error_id` from `dlnet/errors.py` (21 new ids, e.g. `E-NOT-FOUND`, `E-PATH-REFUSED`, `E-JOB-BUSY`, `E-FILE-MISSING`, `E-DISK-WRITE`, `E-DATA-EMPTY`). Messages from the loaders that also run inside exported packages (`core.py`, `array_data.py`, ...) are mapped to `E-INPUT-INVALID` by the CLI. Exit code of those input errors is now 2 (was 1). `tests/test_error_catalog.py` fails for a new site without an id.
 - `promote.yml` is manual (`workflow_dispatch`): a push to `dev` only runs CI, and the agent that owns `main` starts the `dev -> main` merge and the release by hand.
 
 ### Fixed

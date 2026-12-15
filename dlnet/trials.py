@@ -129,11 +129,12 @@ class Trials:
 
         if not re.match(TRIAL_ID, str(trial_id)):
             raise ServiceError(
-                f"{trial_id!r} is not a trial id (tr-YYMMDD-HHMMSS-xxxx, see `dlnet trials list`)"
+                f"{trial_id!r} is not a trial id (tr-YYMMDD-HHMMSS-xxxx, see `dlnet trials list`)",
+                error_id="E-PATH-REFUSED",
             )
         d = self.dir / trial_id
         if not (d / "trial.json").exists():
-            raise ServiceError(f"unknown trial {trial_id!r}")
+            raise ServiceError(f"unknown trial {trial_id!r}", error_id="E-NOT-FOUND")
         return d
 
     def _save(self, d: Path, t: dict) -> None:
@@ -153,7 +154,10 @@ class Trials:
         }
         unknown = sorted(set(hp) - set(FLAGS))
         if unknown:
-            raise ServiceError(f"unknown hyperparameter(s) {unknown}; use {sorted(FLAGS)}")
+            raise ServiceError(
+                f"unknown hyperparameter(s) {unknown}; use {sorted(FLAGS)}",
+                error_id="E-ARGS-INVALID",
+            )
         old = [
             f
             for f in ("lr", "wd", "batch")
@@ -162,7 +166,8 @@ class Trials:
         if old:
             raise ServiceError(
                 f"{self.ws.rel(pkg)} was exported by an older DLNet: its train.py has no --{', --'.join(old)}. "
-                "Run the design again to get a package with them, or leave these out"
+                "Run the design again to get a package with them, or leave these out",
+                error_id="E-PACKAGE-INVALID",
             )
         if hp.get("gt"):
             hp["gt"] = self.ws.rel(self.ws.path(hp["gt"], must_exist=True))
@@ -182,7 +187,10 @@ class Trials:
         """Create a trial of `package` on `data` and start training it. `hparams` may hold any of FLAGS
         (target, epochs, seed, device, amp, lr, wd, batch, x_key, y_key, cube_key, gt_key, gt)."""
         if backend not in BACKENDS:
-            raise ServiceError(f"unknown backend {backend!r}: one of {', '.join(BACKENDS)}")
+            raise ServiceError(
+                f"unknown backend {backend!r}: one of {', '.join(BACKENDS)}",
+                error_id="E-ARGS-INVALID",
+            )
         colab_opts = None
         if backend == "colab":
             colab_opts = self._colab_gate(options or {})
@@ -190,7 +198,8 @@ class Trials:
         cfg = _read(pkg / "config.yaml")
         if cfg is None or not (pkg / "train.py").exists():
             raise ServiceError(
-                f"{self.ws.rel(pkg)} is not a trainable package (config.yaml and train.py)"
+                f"{self.ws.rel(pkg)} is not a trainable package (config.yaml and train.py)",
+                error_id="E-PACKAGE-INVALID",
             )
         manifest.verify(pkg)  # a train.py / model.py edited after the export is not run
         data_path = self.ws.path(data, must_exist=True)
@@ -248,10 +257,11 @@ class Trials:
         gpu = str(options.get("gpu") or "T4").upper()
         if gpu not in (*colab.GPUS, "CPU"):
             raise ServiceError(
-                f"unknown Colab accelerator {gpu!r}: one of {', '.join(colab.GPUS)} or cpu"
+                f"unknown Colab accelerator {gpu!r}: one of {', '.join(colab.GPUS)} or cpu",
+                error_id="E-COLAB",
             )
         if self.colab is None:
-            raise ServiceError("this process has no Colab service")
+            raise ServiceError("this process has no Colab service", error_id="E-COLAB")
         running = sum(
             1
             for x in self.listing(200, "running") + self.listing(200, "queued")
@@ -259,7 +269,7 @@ class Trials:
         )
         ok, why = self.colab.can_start(running)
         if not ok:
-            raise ServiceError(why)
+            raise ServiceError(why, error_id="E-ARGS-INVALID")
         return {"gpu": gpu, "session": f"dlnet-{secrets.token_hex(3)}"}
 
     def _argv(self, d: Path, t: dict) -> list[str]:
@@ -272,7 +282,9 @@ class Trials:
 
     def _launch(self, d: Path, t: dict, resume: bool = False) -> None:
         if self.jobs is None:
-            raise ServiceError("this process has no job queue to train with")
+            raise ServiceError(
+                "this process has no job queue to train with", error_id="E-SERVER-STATE"
+            )
         if t["backend"] == "colab":
             manifest.verify(d / "package")
             job = self.jobs.submit("colab", [*service.python(), "colab", "run-trial", str(d)], cwd=d,
@@ -396,7 +408,9 @@ class Trials:
         if self.jobs is not None and t.get("job_id") in self.jobs.jobs:
             self.jobs.cancel(t["job_id"])
         else:
-            raise ServiceError(f"trial {trial_id} runs in another process: stop it there")
+            raise ServiceError(
+                f"trial {trial_id} runs in another process: stop it there", error_id="E-JOB-BUSY"
+            )
         return self.get(trial_id)
 
     def resume(self, trial_id: str) -> dict:
@@ -404,11 +418,18 @@ class Trials:
         d = self.path(trial_id)
         t = self.refresh(d, _read(d / "trial.json"))
         if t["status"] not in FINAL:
-            raise ServiceError(f"trial {trial_id} is {t['status']}: stop it before resuming")
+            raise ServiceError(
+                f"trial {trial_id} is {t['status']}: stop it before resuming", error_id="E-JOB-BUSY"
+            )
         if t["backend"] == "colab":
-            raise ServiceError("a Colab session ends with the trial: clone it to train again")
+            raise ServiceError(
+                "a Colab session ends with the trial: clone it to train again", error_id="E-COLAB"
+            )
         if not (d / "last.pt").exists():
-            raise ServiceError(f"trial {trial_id} has no checkpoint (last.pt) to resume from")
+            raise ServiceError(
+                f"trial {trial_id} has no checkpoint (last.pt) to resume from",
+                error_id="E-PACKAGE-INVALID",
+            )
         self._launch(d, t, resume=True)
         return self.get(trial_id)
 
@@ -434,7 +455,10 @@ class Trials:
         t = _read(d / "trial.json")
         src = d / "package"
         if not (src / "model.pt").exists():
-            raise ServiceError(f"trial {trial_id} has no weights (model.pt): it did not succeed")
+            raise ServiceError(
+                f"trial {trial_id} has no weights (model.pt): it did not succeed",
+                error_id="E-PACKAGE-INVALID",
+            )
         dst = self.ws.path(t["package"], must_exist=True)
         score = summarize(d)["best_val"]
         with self._promote_lock:
@@ -500,7 +524,9 @@ class Trials:
         d = self.path(trial_id)
         t = self.refresh(d, _read(d / "trial.json"))
         if t["status"] not in FINAL:
-            raise ServiceError(f"trial {trial_id} is {t['status']}: stop it first")
+            raise ServiceError(
+                f"trial {trial_id} is {t['status']}: stop it first", error_id="E-JOB-BUSY"
+            )
         shutil.rmtree(d)
         return {"deleted": trial_id}
 
@@ -509,7 +535,7 @@ class Trials:
     def compare(self, ids: list[str]) -> dict:
         """Hyperparameters, scores and curves of several trials side by side."""
         if len(ids) < 2:
-            raise ServiceError("give at least two trial ids to compare")
+            raise ServiceError("give at least two trial ids to compare", error_id="E-ARGS-INVALID")
         items = []
         for i in ids:
             t = self.get(i)

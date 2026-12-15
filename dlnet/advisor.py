@@ -32,6 +32,7 @@ import tempfile
 from pathlib import Path
 
 from . import cli_util
+from .cli_util import CliError
 
 PRESETS = {
     "claude": "claude -p --output-format text",
@@ -57,7 +58,10 @@ def command(name: str | None, cmd: str | None) -> str | None:
         return cmd
     if name:
         if name not in PRESETS:
-            raise SystemExit(f"unknown --advisor {name!r}; use {sorted(PRESETS)} or --advisor-cmd")
+            raise CliError(
+                f"unknown --advisor {name!r}; use {sorted(PRESETS)} or --advisor-cmd",
+                error_id="E-ADVISOR-UNKNOWN",
+            )
         return PRESETS[name]
     return None
 

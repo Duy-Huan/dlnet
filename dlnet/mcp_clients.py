@@ -97,7 +97,9 @@ def config_path(client: str) -> Path:
         else:
             base = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
         return base / app / leaf
-    raise ServiceError(f"unknown client {client!r}: one of {', '.join(CLIENTS)}")
+    raise ServiceError(
+        f"unknown client {client!r}: one of {', '.join(CLIENTS)}", error_id="E-NOT-FOUND"
+    )
 
 
 def program(client: str) -> str | None:
@@ -160,10 +162,11 @@ def _read_json(f: Path) -> dict:
         d = json.loads(f.read_text(encoding="utf-8") or "{}")
     except ValueError as e:
         raise ServiceError(
-            f"{f} is not valid JSON ({e}): fix it by hand first (comments are not allowed)"
+            f"{f} is not valid JSON ({e}): fix it by hand first (comments are not allowed)",
+            error_id="E-CLIENT-CONFIG",
         ) from None
     if not isinstance(d, dict):
-        raise ServiceError(f"{f} does not hold a JSON object")
+        raise ServiceError(f"{f} does not hold a JSON object", error_id="E-CLIENT-CONFIG")
     return d
 
 
@@ -199,7 +202,9 @@ def _toml_parse(text: str, f: Path) -> dict | None:
     try:
         return tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
-        raise ServiceError(f"{f} is not valid TOML ({e}): fix it by hand first") from None
+        raise ServiceError(
+            f"{f} is not valid TOML ({e}): fix it by hand first", error_id="E-CLIENT-CONFIG"
+        ) from None
 
 
 def _toml_entry(text: str, f: Path) -> dict | None:
@@ -253,7 +258,8 @@ def _register(client: str, remote: dict | None, local: dict | None) -> dict:
     if client != "codex" and remote and not JSON_SPEC[client]["url"]:
         raise ServiceError(
             f"{TITLES[client]} only starts local servers from its configuration file: "
-            f"use `dlnet mcp register {client}` (stdio)"
+            f"use `dlnet mcp register {client}` (stdio)",
+            error_id="E-CLIENT-CONFIG",
         )
     if client == "codex":
         text = f.read_text(encoding="utf-8") if f.exists() else ""

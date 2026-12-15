@@ -38,7 +38,7 @@ class App:
         path = Path(path).expanduser().resolve()
         if not path.is_dir():
             if not create:
-                raise service.ServiceError(f"{path} is not a folder")
+                raise service.ServiceError(f"{path} is not a folder", error_id="E-PATH-REFUSED")
             path.mkdir(parents=True)
         with self.lock:
             if self.svc is not None:
@@ -92,7 +92,7 @@ class App:
     def run_detail(self, name: str) -> dict:
         d = self.ws.root / "runs" / name
         if not service.NAME.match(name) or not d.is_dir():
-            raise service.ServiceError(f"no run {name!r}")
+            raise service.ServiceError(f"no run {name!r}", error_id="E-NOT-FOUND")
         row = next((r for r in self.runs() if r["name"] == name), {"name": name})
         res = {"run": row, "board": None}
         if (d / "leaderboard.json").exists():
@@ -143,10 +143,10 @@ class App:
     def job_log(self, job_id: str, offset: int = 0) -> dict:
         """The log of a job from byte `offset` (at most 256 KB at a time): the page follows it."""
         if not JOB_ID.match(job_id or ""):
-            raise service.ServiceError(f"bad job id {job_id!r}")
+            raise service.ServiceError(f"bad job id {job_id!r}", error_id="E-NOT-FOUND")
         row = next((r for r in self.jobs() if r["job_id"] == job_id), None)
         if row is None:
-            raise service.ServiceError(f"unknown job {job_id!r}")
+            raise service.ServiceError(f"unknown job {job_id!r}", error_id="E-NOT-FOUND")
         f = self.ws.root / "jobs" / f"{job_id}.log"
         size = f.stat().st_size if f.exists() else 0
         offset = max(0, min(int(offset), size))
@@ -162,13 +162,14 @@ class App:
     def cancel(self, job_id: str) -> dict:
         row = next((r for r in self.jobs() if r["job_id"] == job_id), None)
         if row is None:
-            raise service.ServiceError(f"unknown job {job_id!r}")
+            raise service.ServiceError(f"unknown job {job_id!r}", error_id="E-NOT-FOUND")
         if row["origin"] == "ui":
             return self.svc.call("dlnet_cancel", {"job_id": job_id})
         if row["origin"] == "mcp":
             return self.mcp.cancel(job_id)
         raise service.ServiceError(
-            f"job {job_id} belongs to another DLNet process (pid {row['owner']}): stop it there"
+            f"job {job_id} belongs to another DLNet process (pid {row['owner']}): stop it there",
+            error_id="E-JOB-BUSY",
         )
 
     def command(self, name: str, values: dict) -> dict:
@@ -234,13 +235,15 @@ class App:
         """Copy a file of this computer (picked in the folder browser) into data/ or papers/."""
         f = Path(src).expanduser().resolve()
         if not f.is_file():  # a folder, a pipe, a device, a missing path: only regular files
-            raise service.ServiceError(f"{f} is not a regular file")
+            raise service.ServiceError(f"{f} is not a regular file", error_id="E-PATH-REFUSED")
         name = name or f.name
         if not service.NAME.match(name):
-            raise service.ServiceError(f"file name {name!r}: letters, digits, . _ - only")
+            raise service.ServiceError(
+                f"file name {name!r}: letters, digits, . _ - only", error_id="E-PATH-REFUSED"
+            )
         dest = self.ws.root / ("papers" if f.suffix.lower() in (".yaml", ".yml") else "data") / name
         if dest.exists() and not overwrite:
-            raise service.ServiceError(f"{self.ws.rel(dest)} exists")
+            raise service.ServiceError(f"{self.ws.rel(dest)} exists", error_id="E-EXISTS")
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_name(dest.name + ".part")
         try:
@@ -251,7 +254,8 @@ class App:
                     out.write(chunk)
                     if left <= 0:
                         raise service.ServiceError(
-                            f"{f} is over the import limit of {UPLOAD_LIMIT} bytes"
+                            f"{f} is over the import limit of {UPLOAD_LIMIT} bytes",
+                            error_id="E-LIMIT",
                         )
         except BaseException:
             tmp.unlink(missing_ok=True)
@@ -263,9 +267,11 @@ class App:
         """Move a run to runs/_trash/ (kept, hidden from the lists; delete it there by hand)."""
         d = self.ws.root / "runs" / name
         if not service.NAME.match(name) or not d.is_dir():
-            raise service.ServiceError(f"no run {name!r}")
+            raise service.ServiceError(f"no run {name!r}", error_id="E-NOT-FOUND")
         if any(r["status"] in ("running", "queued") for r in self.runs() if r["name"] == name):
-            raise service.ServiceError(f"run {name!r} is still running: stop it first")
+            raise service.ServiceError(
+                f"run {name!r} is still running: stop it first", error_id="E-JOB-BUSY"
+            )
         dest = self.ws.root / "runs" / "_trash" / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"
         dest.parent.mkdir(parents=True, exist_ok=True)
         d.rename(dest)
@@ -282,11 +288,12 @@ class App:
 
     def connect(self, client: str, on: bool) -> dict:
         if client not in mcp_clients.CLIENTS:
-            raise service.ServiceError(f"unknown client {client!r}")
+            raise service.ServiceError(f"unknown client {client!r}", error_id="E-NOT-FOUND")
         if in_container():
             raise service.ServiceError(
                 "DLNet runs in a container: the client's configuration is on your computer, "
-                "use the command shown under Manual setup"
+                "use the command shown under Manual setup",
+                error_id="E-SERVER-STATE",
             )
         if not on:
             return mcp_clients.disconnect(client)
@@ -327,7 +334,9 @@ def reveal(path: Path) -> None:
         return
     opener = "open" if sys.platform == "darwin" else "xdg-open"
     if not shutil.which(opener):
-        raise service.ServiceError(f"no file manager found ({opener}); the folder is {path}")
+        raise service.ServiceError(
+            f"no file manager found ({opener}); the folder is {path}", error_id="E-SERVER-STATE"
+        )
     subprocess.Popen(
         [opener, str(path)],
         stdout=subprocess.DEVNULL,
@@ -340,7 +349,7 @@ def browse(path: str | None, files: bool = False) -> dict:
     p = Path(path).expanduser() if path else Path.home()
     p = p.resolve()
     if not p.is_dir():
-        raise service.ServiceError(f"{p} is not a folder")
+        raise service.ServiceError(f"{p} is not a folder", error_id="E-PATH-REFUSED")
     dirs, found = [], []
     with contextlib.suppress(OSError):
         for c in sorted(p.iterdir(), key=lambda c: c.name.lower()):

@@ -114,15 +114,19 @@ class Workspace:
         """Resolve a path given by a client. Relative paths are relative to the workspace; a path
         that leaves the workspace (.., absolute, symlink) is refused in sandbox mode."""
         if not isinstance(p, str) or not p.strip() or "\x00" in p:
-            raise ServiceError("a path must be a non-empty string")
+            raise ServiceError("a path must be a non-empty string", error_id="E-PATH-REFUSED")
         raw = Path(p).expanduser()
         full = (raw if raw.is_absolute() else self.root / raw).resolve()
         if self.sandbox and full != self.root and self.root not in full.parents:
             raise ServiceError(
-                f"path {p!r} is outside the workspace; use a path relative to it (see dlnet_files)"
+                f"path {p!r} is outside the workspace; use a path relative to it (see dlnet_files)",
+                error_id="E-PATH-REFUSED",
             )
         if must_exist and not full.exists():
-            raise ServiceError(f"no such file or folder: {self.rel(full)} (see dlnet_files)")
+            raise ServiceError(
+                f"no such file or folder: {self.rel(full)} (see dlnet_files)",
+                error_id="E-PATH-REFUSED",
+            )
         return full
 
     def rel(self, full: Path) -> str:
@@ -140,11 +144,14 @@ class Workspace:
             name = f"{prefix}-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}"
         if not NAME.match(name):
             raise ServiceError(
-                "a run name is 1-100 characters of letters, digits, '.', '_' and '-'"
+                "a run name is 1-100 characters of letters, digits, '.', '_' and '-'",
+                error_id="E-PATH-REFUSED",
             )
         out = self.root / "runs" / name
         if out.exists() and any(out.iterdir()):
-            raise ServiceError(f"run {name!r} already exists; choose another name")
+            raise ServiceError(
+                f"run {name!r} already exists; choose another name", error_id="E-EXISTS"
+            )
         lock = self._run_lock(out)
         lock.parent.mkdir(parents=True, exist_ok=True)
         for _ in range(2):
@@ -157,7 +164,8 @@ class Workspace:
                     owner = 0
                 if pid_alive(owner):
                     raise ServiceError(
-                        f"run {name!r} is reserved by a queued or running job; choose another name"
+                        f"run {name!r} is reserved by a queued or running job; choose another name",
+                        error_id="E-JOB-BUSY",
                     ) from None
                 lock.unlink(missing_ok=True)  # left by a process that is gone
                 continue
@@ -165,7 +173,7 @@ class Workspace:
                 f.write(str(os.getpid()))
             return out
         raise ServiceError(
-            f"run {name!r} is reserved; choose another name"
+            f"run {name!r} is reserved; choose another name", error_id="E-PATH-REFUSED"
         )  # pragma: no cover - a race
 
     @staticmethod
@@ -218,9 +226,14 @@ class Workspace:
         never loaded whole (only its characters are counted)."""
         full = self.path(p, must_exist=True)
         if self.private(full):
-            raise ServiceError(f"{self.rel(full)} is private (it holds the server's token)")
+            raise ServiceError(
+                f"{self.rel(full)} is private (it holds the server's token)",
+                error_id="E-PATH-REFUSED",
+            )
         if not full.is_file():
-            raise ServiceError(f"{self.rel(full)} is a folder; list it with dlnet_files")
+            raise ServiceError(
+                f"{self.rel(full)} is a folder; list it with dlnet_files", error_id="E-PATH-REFUSED"
+            )
         limit = max(1, min(int(limit), TEXT_LIMIT))
         offset = max(int(offset), 0)
         size = full.stat().st_size
@@ -228,7 +241,8 @@ class Workspace:
             head = f.read(4096)
             if b"\x00" in head:
                 raise ServiceError(
-                    f"{self.rel(full)} is a binary file ({size:,} bytes); download it over HTTP (GET /files/<path>)"
+                    f"{self.rel(full)} is a binary file ({size:,} bytes); download it over HTTP (GET /files/<path>)",
+                    error_id="E-PATH-REFUSED",
                 )
             f.seek(0)
             total, window = 0, ""
@@ -256,12 +270,15 @@ class Workspace:
         if self.write_protected(full):
             raise ServiceError(
                 f"{self.rel(full)}: jobs/, runs/, trials/ and sweeps/ are written by the service "
-                "only; put your data in data/"
+                "only; put your data in data/",
+                error_id="E-PATH-REFUSED",
             )
         if full.exists() and not overwrite:
-            raise ServiceError(f"{self.rel(full)} exists; pass overwrite=true to replace it")
+            raise ServiceError(
+                f"{self.rel(full)} exists; pass overwrite=true to replace it", error_id="E-EXISTS"
+            )
         if full.is_dir():
-            raise ServiceError(f"{self.rel(full)} is a folder")
+            raise ServiceError(f"{self.rel(full)} is a folder", error_id="E-PATH-REFUSED")
         full.parent.mkdir(parents=True, exist_ok=True)
         tmp = full.with_name(full.name + f".part-{secrets.token_hex(3)}")
         tmp.write_bytes(data)
@@ -283,22 +300,28 @@ class Workspace:
         if self.write_protected(full):
             raise ServiceError(
                 f"{self.rel(full)}: jobs/, runs/, trials/ and sweeps/ are written by the service "
-                "only; put your data in data/"
+                "only; put your data in data/",
+                error_id="E-PATH-REFUSED",
             )
         if full.is_dir():
-            raise ServiceError(f"{self.rel(full)} is a folder")
+            raise ServiceError(f"{self.rel(full)} is a folder", error_id="E-PATH-REFUSED")
         have = full.stat().st_size if full.exists() else 0
         if offset is not None and offset < 0:
-            raise ServiceError("offset must be 0 or more")
+            raise ServiceError("offset must be 0 or more", error_id="E-ARGS-INVALID")
         offset = have if append else (offset or 0)
         if offset == 0:
             if full.exists() and not overwrite:
-                raise ServiceError(f"{self.rel(full)} exists; pass overwrite=true to replace it")
+                raise ServiceError(
+                    f"{self.rel(full)} exists; pass overwrite=true to replace it",
+                    error_id="E-EXISTS",
+                )
         elif offset != have:
             raise ServiceError(f"{self.rel(full)} has {have:,} bytes: the next piece starts at offset {have} "
-                               f"(got {offset}); upload the pieces in order")  # fmt: skip
+                               f"(got {offset}); upload the pieces in order", error_id="E-ARGS-INVALID")  # fmt: skip
         if offset + len(data) > FILE_LIMIT:
-            raise ServiceError(f"a file may not be larger than {FILE_LIMIT:,} bytes")
+            raise ServiceError(
+                f"a file may not be larger than {FILE_LIMIT:,} bytes", error_id="E-LIMIT"
+            )
         full.parent.mkdir(parents=True, exist_ok=True)
         with open(full, "wb" if offset == 0 else "ab") as f:
             f.write(data)
@@ -309,9 +332,14 @@ class Workspace:
         """Zip a folder of the workspace (a run, a package) next to it, for one download."""
         src = self.path(p, must_exist=True)
         if not src.is_dir():
-            raise ServiceError(f"{self.rel(src)} is a file: download it directly")
+            raise ServiceError(
+                f"{self.rel(src)} is a file: download it directly", error_id="E-PATH-REFUSED"
+            )
         if src == self.root:
-            raise ServiceError("refusing to zip the whole workspace; name a run or a package")
+            raise ServiceError(
+                "refusing to zip the whole workspace; name a run or a package",
+                error_id="E-PATH-REFUSED",
+            )
         out = src.with_name(src.name + ".zip")
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
             for f in sorted(src.rglob("*")):
@@ -514,7 +542,7 @@ class Jobs:
     def get(self, job_id: str) -> Job:
         j = self.jobs.get(job_id)
         if j is None:
-            raise ServiceError(f"unknown job {job_id!r} (see dlnet_jobs)")
+            raise ServiceError(f"unknown job {job_id!r} (see dlnet_jobs)", error_id="E-NOT-FOUND")
         return j
 
     def cancel(self, job_id: str) -> Job:

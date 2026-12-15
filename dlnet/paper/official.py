@@ -8,6 +8,7 @@ import sys
 import types
 from pathlib import Path
 
+from ..cli_util import CliError
 from .card import CardError, fidelity_path, slug, to_arch
 
 
@@ -26,8 +27,9 @@ def _official_class(card, root):
     root = Path(root)
     path = root / file
     if not path.exists():
-        raise SystemExit(
-            f"{path} not found: --official-root must be a checkout of {off['repo']} at {off['commit']}"
+        raise CliError(
+            f"{path} not found: --official-root must be a checkout of {off['repo']} at {off['commit']}",
+            error_id="E-PAPER-OFFICIAL-ROOT",
         )
     for name in off.get("stub_modules") or []:  # imports the model file does not need to run
         if name not in sys.modules:

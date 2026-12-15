@@ -15,6 +15,7 @@ import numpy as np
 import torch
 
 from .. import hsi_sr_data, zoo
+from ..cli_util import EXIT_DATA, CliError
 from ..core import sr_metrics
 from ..zoo import families
 from . import DomainPlugin
@@ -134,7 +135,7 @@ class HSISuperResolutionPlugin(DomainPlugin):
             d = hsi_sr_data.build(cubes, scale=args.scale, patch=args.sr_patch, seed=args.seed,
                                   degradation=args.degrade)  # fmt: skip
         except ValueError as e:
-            raise SystemExit(f"hsi_sr: {e}") from None
+            raise CliError(f"hsi_sr: {e}", EXIT_DATA, error_id="E-DATA-UNUSABLE") from None
         d["keys"] = {"cube_key": key}
         i = d["info"]
         print(f"[hsi_sr] {i['cubes']} cube(s) {i['cube_shape']}, x{i['scale']} ({i['degradation']}), tiles "

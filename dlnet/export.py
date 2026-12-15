@@ -228,9 +228,10 @@ def check_out_dir(out) -> bool:
     files = [p for p in out.iterdir() if p.name != CACHE_NAME] if out.exists() else []
     own = (out / "leaderboard.json").exists() or (out / PARTIAL_NAME).exists()
     if files and not own and any(p.name != TMP_NAME for p in files):
-        raise SystemExit(
+        raise CliError(
             f"--out {out} is not empty and does not look like a DLNet output; "
-            "pick an empty or new directory (nothing was deleted)"
+            "pick an empty or new directory (nothing was deleted)",
+            error_id="E-OUT-NOT-EMPTY",
         )
     return bool(files)
 

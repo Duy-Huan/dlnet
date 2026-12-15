@@ -420,4 +420,4 @@ def prompt_text(name: str, a: dict) -> str:
         return (f"For the dataset `{data}`: dlnet_paper check on {a.get('cards', '<cards>')}, then dlnet_design with "
                 "papers set to those cards. Report the 'Paper baselines' table next to DLNet's Top-K: the paper's "
                 "reported number, the result under DLNet's protocol, and the fidelity level of each card.")  # fmt: skip
-    raise ServiceError(f"unknown prompt {name!r}")
+    raise ServiceError(f"unknown prompt {name!r}", error_id="E-NOT-FOUND")

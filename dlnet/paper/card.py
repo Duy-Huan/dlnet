@@ -6,6 +6,8 @@ import json
 import re
 from pathlib import Path
 
+from ..cli_util import CliError
+
 MERGES = (
     "concat",
     "add",
@@ -69,8 +71,9 @@ def load(path) -> dict:
         try:
             import yaml
         except ImportError:
-            raise SystemExit(
-                "paper cards in YAML need PyYAML: pip install pyyaml (or write the card as .json)"
+            raise CliError(
+                "paper cards in YAML need PyYAML: pip install pyyaml (or write the card as .json)",
+                error_id="E-PAPER-NEEDS-YAML",
             ) from None
         try:
             card = yaml.safe_load(text)

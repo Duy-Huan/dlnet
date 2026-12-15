@@ -24,6 +24,8 @@ import math
 import torch
 from torch import nn
 
+from .cli_util import EXIT_DATA, CliError
+
 
 def soft(x: torch.Tensor, theta) -> torch.Tensor:
     """Soft-thresholding eta_theta(x) = sign(x) * max(|x| - theta, 0)."""
@@ -126,11 +128,17 @@ def load_problem(path: str):
     z = np.load(path)
     missing = [k for k in ("A", "Y", "X") if k not in z]
     if missing:
-        raise SystemExit(f"{path}: missing arrays {missing}; need A (m x n), Y (N x m), X (N x n)")
+        raise CliError(
+            f"{path}: missing arrays {missing}; need A (m x n), Y (N x m), X (N x n)",
+            EXIT_DATA,
+            error_id="E-UNFOLD-DATA",
+        )
     A, Y, X = (torch.from_numpy(np.asarray(z[k], dtype=np.float32)) for k in ("A", "Y", "X"))
     if A.ndim != 2 or Y.shape != (len(X), A.shape[0]) or X.shape[1] != A.shape[1]:
-        raise SystemExit(
-            f"{path}: shapes A{tuple(A.shape)} Y{tuple(Y.shape)} X{tuple(X.shape)} do not fit Y = X A^T"
+        raise CliError(
+            f"{path}: shapes A{tuple(A.shape)} Y{tuple(Y.shape)} X{tuple(X.shape)} do not fit Y = X A^T",
+            EXIT_DATA,
+            error_id="E-UNFOLD-DATA",
         )
     return A, Y, X
 
