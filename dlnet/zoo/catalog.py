@@ -67,6 +67,7 @@ MODULE_DOMAINS = {
     "ops_hsi": "hsi",
     "ops_sr": "super-resolution",
     "ops_hsisr_transformer": "super-resolution",
+    "ops_hsisr_tensor": "super-resolution",
     "ops_freq": "frequency",
     "ops_graph": "graph",
     "ops_graph2": "graph",

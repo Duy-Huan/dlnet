@@ -221,6 +221,17 @@ Ported from the authors' code (read in full, pinned commits) and compared numeri
 
 Differences from the original: no dropout or stochastic depth; the `attn_mask` buffer is computed from the size at each call (so any size works); the block pads to a multiple of the window by reflection (replication for tiny maps) and crops, where SwinIR pads outside the network. The full MST / MST++ U-shaped networks and SwinIR's up-sampling tail are not ported: the trunk is the zoo's `srN` head.
 
+### v2.6.0: HSI super-resolution, tensor line (`dlnet/zoo/ops_hsisr_tensor.py`)
+
+**Written from the papers' equations, no code consulted or copied**, so there is no numerical comparison with an original; closed-form tests (`tests/test_hsisr_tensor.py`) compare each op with the dense operator it factorises. Licence of the ideas: not applicable (papers).
+
+| Paper | Op / family in DLNet |
+|---|---|
+| Lebedev et al., ICLR 2015, CP-decomposition of convolution kernels (arXiv:1412.6553) | `cp_conv` |
+| Bioucas-Dias et al., IEEE JSTARS 2012 (linear mixing model); Simoes et al., IEEE TGRS 2015 (HySure subspace) | `spectral_subspace`; family `lowrank` (CP convolution, ReLU, subspace correction) |
+
+Not ported: Tensor-Train / Tensor-Ring convolutions, tensor regression and contraction layers (TensorLy-Torch), the classical non-learning low-rank tensor reconstruction baseline of the `hsi_sr` plugin.
+
 ### v2.0: super-resolution (`dlnet/zoo/ops_sr.py`, the `srN` head in `zoo/core.py`)
 
 Rewritten following the structure described in the paper and the authors' public code, **not numerically compared with the original code** (unlike the ports above): small blocks consisting only of standard torch conv / ReLU / pooling.
