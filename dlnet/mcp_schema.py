@@ -1,0 +1,416 @@
+"""Declarative side of the DLNet MCP server: tool definitions with JSON Schema 2020-12 input and
+output schemas, the server instructions and the sample prompts. No behaviour lives here; the
+handlers are in `mcp_tools.Service`.
+"""
+
+from __future__ import annotations
+
+import re
+
+from .service import ServiceError
+
+RESOURCE_FILES = {"report.md": "text/markdown", "leaderboard.md": "text/markdown", "model.py": "text/x-python",
+    "architecture.svg": "image/svg+xml"}  # fmt: skip
+DIAGRAM_LIMIT = 100_000  # characters of an SVG a tool returns
+BUDGET = re.compile(r"^(\d+(?:\.\d+)?)(s|m|h|ep)$")
+MAX_EPOCHS = 5000  # epochs one train / trial / sweep trial / epoch budget may ask for
+S, I, B, N, O, A = (
+    {"type": t} for t in ("string", "integer", "boolean", "number", "object", "array")
+)
+DATA_ARGS = {
+    "data": {**S, "description": "dataset file in the workspace, e.g. data/train.csv (.csv, .npz, .npy, .mat)"},
+    "plugin": {**S, "description": "force a plugin: tabular | image | timeseries | hsi | hsi_sr | segmentation | graph | recsys "
+               "(default: detected from the file)"},
+    "target": {**S, "description": "tabular: name of the target column"},
+    "task": {**S, "enum": ["auto", "classification", "regression"], "description": "default auto"},
+    "x_key": {**S, "description": "arrays (.npz): name of the inputs (default X)"},
+    "y_key": {**S, "description": "arrays (.npz): name of the targets (default y)"},
+    "gt": {**S, "description": "hyperspectral: ground-truth file (.mat / .npy) of the cube given as data"},
+    "cube_key": {**S, "description": "hyperspectral: variable name of the cube in the .mat file"},
+    "gt_key": {**S, "description": "hyperspectral: variable name of the ground truth in its file"},
+    "patch": {**I, "description": "hyperspectral: spatial patch size (default 9)"},
+    "pca": {**I, "description": "hyperspectral: PCA components kept (default 30; 0 = all bands)"},
+    "split": {**S, "enum": ["pixel", "block"], "description": "hyperspectral: how train / test pixels are separated"},
+    "scale": {**I, "description": "hsi_sr: upsampling factor (default 2)"},
+    "sr_patch": {**I, "description": "hsi_sr: side of a high-resolution tile, a multiple of scale (default 32)"},
+    "degrade": {**S, "enum": ["bicubic", "gauss"], "description": "hsi_sr: how the low-resolution input is simulated"},
+}  # fmt: skip
+WAIT = {**N, "description": "seconds to wait for the job before returning its id instead of the result "
+        "(poll with dlnet_job); keep it below your client's tool timeout"}  # fmt: skip
+RO = {
+    "readOnlyHint": True,
+    "destructiveHint": False,
+    "idempotentHint": True,
+    "openWorldHint": False,
+}
+RW = {
+    "readOnlyHint": False,
+    "destructiveHint": False,
+    "idempotentHint": False,
+    "openWorldHint": False,
+}
+
+
+def tool(name, title, description, props, required=(), annotations=RO):
+    return {"name": name, "title": title, "description": description, "annotations": annotations,
+            "inputSchema": {"type": "object", "properties": props, "required": list(required),
+                            "additionalProperties": False}}  # fmt: skip
+
+
+def out(props=None, required=()):
+    """JSON Schema of a tool's structuredContent: the fields named here are typed, the others stay open."""
+    return {"type": "object", "properties": props or {}, "required": list(required),
+            "additionalProperties": True}  # fmt: skip
+
+
+JOB = {"job_id": S, "kind": S, "title": S, "status": S, "ok": {"type": ["boolean", "null"]}, "out": {"type": ["string", "null"]},
+       "run_seconds": {"type": ["number", "null"]}, "log": S, "log_tail": {**A, "items": S}, "error": {"type": ["string", "null"]},
+       "next": S}  # fmt: skip
+PAGE = {"total": I, "offset": I, "next_offset": {"type": ["integer", "null"]}}
+OUTPUTS = {
+    "dlnet_info": out(
+        {"dlnet": S, "torch": S, "device": O, "workspace": O, "limits": O, "zoo": O, "how_to": S}
+    ),
+    "dlnet_files": out({"folder": S, "entries": {**A, "items": O}, "truncated": B}, ["entries"]),
+    "dlnet_read_file": out({"path": S, "chars": I, "offset": I, "text": S, "more": B}, ["text"]),
+    "dlnet_write_file": out(
+        {"path": S, "bytes": I, "size": I, "next_offset": I}, ["path", "bytes"]
+    ),
+    "dlnet_fetch": out({"path": S, "bytes": I}, ["path"]),
+    "dlnet_profile": out({"plugin": S, "profile": O, "data_card": O}, ["plugin", "profile"]),
+    "dlnet_candidates": out(
+        {
+            "plugin": S,
+            "input": {"type": ["object", "null"]},
+            "data_card": O,
+            "candidates": {**A, "items": O},
+        }
+    ),
+    "dlnet_zoo": out({"ops": {**A, "items": O}, **PAGE, "more": B}, ["ops"]),
+    "dlnet_check_spec": out(
+        {"valid": B, "error": S, "params": I, "diagram_svg": S, "diagram_truncated": B}, ["valid"]
+    ),
+    "dlnet_design": out(
+        {**JOB, "run": S, "task": S, "metric": S, "verdict": O, "top_k": {**A, "items": O}}
+    ),
+    "dlnet_plan": out({**JOB, "plan": O}),
+    "dlnet_job": out({**JOB, "log_page": O}, ["job_id", "status"]),
+    "dlnet_jobs": out({"jobs": {**A, "items": O}}, ["jobs"]),
+    "dlnet_cancel": out(JOB, ["job_id", "status"]),
+    "dlnet_leaderboard": out(
+        {
+            "run": S,
+            "task": S,
+            "metric": S,
+            "verdict": O,
+            "top_k": {**A, "items": O},
+            "leaderboard_md": {"type": ["string", "null"]},
+        },
+        ["run", "top_k"],
+    ),
+    "dlnet_package": out(
+        {"package": S, "files": {**A, "items": S}, "config": O, "trained": B}, ["package", "config"]
+    ),
+    "dlnet_train": out({**JOB, "trial": S, "package": S, "val": O, "test": O, "params": I}),
+    "dlnet_env": out(),
+    "dlnet_colab_usage": out(),
+    "dlnet_trials": out({"trials": {**A, "items": O}, "count": I}, ["trials"]),
+    "dlnet_trial": out({"id": S, "status": S}),
+    "dlnet_trial_curve": out({"rows": {**A, "items": O}}),
+    "dlnet_trial_report": out(),
+    "dlnet_trial_compare": out({"markdown": S}),
+    "dlnet_trial_control": out(),
+    "dlnet_sweep": out(),
+    "dlnet_predict": out({**JOB, "predictions": S, "bytes": {"type": ["integer", "null"]}}),
+    "dlnet_paper": out({**JOB, "output": S}),
+    "dlnet_archive": out({"path": S, "bytes": I}, ["path"]),
+    "dlnet_compare": out(
+        {
+            "run": {"type": ["string", "null"]},
+            "metric": {"type": ["string", "null"]},
+            "entries": {**A, "items": O},
+            "best": O,
+            "markdown": S,
+        },
+        ["entries"],
+    ),
+    "dlnet_explain": out(
+        {"package": S, "run": S, "rank": I, "facts": O, "statements": {**A, "items": S}},
+        ["statements"],
+    ),
+    "dlnet_export": out({**JOB, "format": S, "path": S, "bytes": {"type": ["integer", "null"]}}),
+    "dlnet_delete_run": out({"deleted": S, "files": I, "bytes": I}, ["deleted"]),
+}
+
+
+DESIGN_ARGS = {**DATA_ARGS,
+          "name": {**S, "description": "name of the run: results go to runs/<name> (default: made up)"},
+          "budget": {**S, "default": "5m", "description": "wall clock (90s, 10m, 2h) or training epochs (400ep: "
+                     "reproducible on any machine)"},
+          "topk": {**I, "default": 3}, "objective": {**S, "enum": ["accuracy", "params", "flops", "balanced", "pareto"]},
+          "goal": {**S, "enum": ["accuracy", "small", "balanced"]},
+          "context": {**S, "description": "what the data is, in words (e.g. 'satellite images of crops'): steers the seeds"},
+          "seeds": {**I, "description": "keep only the N best-ranked seed candidates (0 = all)"},
+          "zoo": {**I, "description": "random zoo architectures added to the pool"},
+          "evolve": {**I, "description": "children created by evolution"},
+          "rung_score": {**S, "enum": ["val", "tse", "val+tse"], "description": "how successive halving ranks "
+                         "a rung: validation, training speed estimate, or both"},
+          "rungs": {**S, "description": "epochs at the end of each rung, e.g. 1,4,12,30"},
+          "per_family": I, "seed": I, "cv_splits": I, "max_params": I,
+          "device": {**S, "description": "auto | cpu | cuda | cuda:1 | mps"}, "threads": I,
+          "papers": {**A, "items": S, "description": "paper cards (.yaml) or folders of cards in the workspace"},
+          "paper_recipe": {**B, "description": "also train each paper network with its authors' recipe"},
+          "extra_specs": {**A, "items": O, "description": "zoo specs to add to the candidates"},
+          "meta_store": S, "wait": {**WAIT, "default": 45}}  # fmt: skip
+
+TOOLS = [
+    tool("dlnet_info", "DLNet service information",
+         "Version, compute device, workspace layout, limits and the recommended order of the tools. Call it first.", {}),
+    tool("dlnet_files", "List workspace files",
+         "List files of the workspace (data/, runs/<run>/, a package folder). Paths are relative to the workspace.",
+         {"folder": {**S, "description": "default: the workspace root"}, "depth": {**I, "default": 2},
+          "limit": {**I, "default": 300}}),
+    tool("dlnet_read_file", "Read a text file",
+         "Read a text file of the workspace: report.md, leaderboard.md, config.yaml, model.py (the generated "
+         "network as plain PyTorch), a job log, a paper card. Returns at most `limit` characters from `offset` "
+         "(or the end with tail=true).",
+         {"path": S, "offset": {**I, "default": 0}, "limit": {**I, "default": 20000}, "tail": {**B, "default": False}},
+         ["path"]),
+    tool("dlnet_write_file", "Write a small file",
+         "Write a file into the workspace (a CSV dataset, a paper card .yaml, a JSON of zoo specs): `text`, or "
+         "`base64` for binary content, at most 5 MB per call. A larger file is written in pieces: call again with "
+         "`offset` = the `next_offset` of the previous call (or append=true); piece 1 has offset 0. "
+         "Over HTTP: PUT /files/data/<name>.",
+         {"path": {**S, "description": "e.g. data/iris.csv"}, "text": S, "base64": S,
+          "overwrite": {**B, "default": False},
+          "offset": {**I, "description": "byte position of this piece: 0 starts the file, otherwise it must "
+                     "equal the bytes already written (the `next_offset` returned)"},
+          "append": {**B, "default": False, "description": "add this piece at the end of the file"}}, ["path"],
+         {**RW, "idempotentHint": True}),
+    tool("dlnet_fetch", "Download a dataset",
+         "Download a public https URL into data/ (only when the server was started with --allow-fetch; private "
+         "and local addresses are refused).",
+         {"url": S, "name": {**S, "description": "file name under data/ (default: taken from the URL)"},
+          "overwrite": {**B, "default": False}}, ["url"], {**RW, "openWorldHint": True}),
+    tool("dlnet_profile", "Profile a dataset",
+         "Load a dataset with DLNet and return the detected plugin, its profile (sizes, classes, task) and, for "
+         "images, the data card (spectrum, structure size, position dependence, colour, probes).",
+         DATA_ARGS, ["data"]),
+    tool("dlnet_candidates", "Seed architectures for a dataset",
+         "The seed pool DLNet would search for this dataset (model families, zoo presets, random architectures), "
+         "each with traits, size, FLOPs, the DLNet prior score and its zoo spec.",
+         {**DATA_ARGS, "zoo": {**I, "default": 24}, "per_family": {**I, "default": 2}, "context": S,
+          "limit": {**I, "default": 40}}, ["data"]),
+    tool("dlnet_zoo", "Module catalogue",
+         "Catalogue of zoo modules (ops) with input kinds, parameter values, tags and sources; use it to write "
+         "new architectures as zoo specs. Give `kind` to get only the modules usable on that tensor kind. "
+         "Paged: `limit` modules from `offset` (default 40); `more` says whether `next_offset` has more.",
+         {"kind": {**S, "description": "vec | seq | ser | map | vol | graph | ids"},
+          "offset": {**I, "default": 0}, "limit": {**I, "default": 40}}),
+    tool("dlnet_check_spec", "Check an architecture",
+         "Statically check a zoo spec for an input kind and shape (no training): returns parameters, FLOPs and "
+         "output shape, or the error to fix. With diagram=true also returns the block diagram (SVG, left out "
+         "when it is over 100 kB).",
+         {"spec": {**O, "description": 'e.g. {"op": "seq", "body": [{"op": "conv_bn_act", "out": 32}, ...]}'},
+          "kind": S, "dims": {**A, "items": I, "description": "input shape without the batch, e.g. [3, 32, 32]"},
+          "diagram": {**B, "default": False}}, ["spec", "kind", "dims"]),
+    tool("dlnet_design", "Design baselines (search + train)",
+         "Run `dlnet design` on a dataset: generate candidate networks, search within the budget, train and "
+         "evaluate the Top-K (validation mean ± std over repeated runs, one test evaluation), write one package "
+         "per baseline (model.py as plain PyTorch, weights, train.py, predict.py, report.md, architecture.svg) "
+         "plus leaderboard.md and a Colab notebook. Runs as a background job: returns the result when it ends "
+         "within `wait` seconds, otherwise a job_id to poll with dlnet_job. `extra_specs` (zoo specs written by "
+         "you) and `papers` (paper cards) join the comparison under the same protocol.",
+         DESIGN_ARGS, ["data"], RW),
+    tool("dlnet_plan", "Estimate a design run",
+         "What dlnet_design with the same arguments would do, before spending the budget: candidates, the "
+         "number reaching each rung, seconds per epoch (one timed step per network), the wall-clock time of "
+         "the search and of the paper comparison, the classical score to beat and which paper cards will be "
+         "skipped. Scores are not predicted. Takes the arguments of dlnet_design; a job (about 1-3 minutes).",
+         {**{k: v for k, v in DESIGN_ARGS.items() if k != "name"}, "wait": {**WAIT, "default": 120}}, ["data"]),
+    tool("dlnet_job", "Status of a job",
+         "Status, timing and the last log lines of a background job; when it has ended, its result (leaderboard "
+         "of a design run, metrics of a training run, ...). `wait` blocks up to that many seconds for the end.",
+         {"job_id": S, "wait": {**WAIT, "default": 0}, "log_lines": {**I, "default": 20},
+          "offset": {**I, "description": "also return `log_page`: the log from this byte (0 = the start); call "
+                     "again with its `next_offset` to follow a long job without re-reading the log"}}, ["job_id"]),
+    tool("dlnet_jobs", "List jobs", "Recent background jobs, newest first.", {"limit": {**I, "default": 30}}),
+    tool("dlnet_cancel", "Cancel a job", "Stop a queued or running job (its partial output stays in the workspace).",
+         {"job_id": S}, ["job_id"], {**RW, "destructiveHint": True, "idempotentHint": True}),
+    tool("dlnet_leaderboard", "Results of a design run",
+         "leaderboard.md, the verdict and the Top-K table (validation mean ± std, test, parameters, FLOPs, package "
+         "folder) of a finished design run.",
+         {"run": {**S, "description": "run name or folder, e.g. my-run or runs/my-run"}}, ["run"]),
+    tool("dlnet_package", "Inspect a baseline package",
+         "One package of a run (e.g. runs/my-run/top1_cnn): its files, config (architecture spec, recipe, "
+         "preprocessing), metrics and the first part of report.md.",
+         {"package": {**S, "description": "package folder"}}, ["package"]),
+    tool("dlnet_train", "Train a baseline in full",
+         "Run the package's own train.py (the full recipe) on a dataset and report validation and test metrics; "
+         "the weights (model.pt) and preprocess.json are saved in the package. Every training is recorded as a "
+         "trial (see dlnet_trials: hyperparameters, one metrics row per epoch, report). Background job, like "
+         "dlnet_design.",
+         {"package": S, **{k: DATA_ARGS[k] for k in ("data", "target", "x_key", "y_key", "gt", "cube_key", "gt_key")},
+          "epochs": I, "seed": I, "device": S, "amp": {**S, "enum": ["auto", "off", "bf16", "fp16"]},
+          "lr": {"type": "number", "description": "learning rate (default: the one the design searched)"},
+          "wd": {"type": "number", "description": "weight decay"}, "batch": {**I, "description": "batch size"},
+          "backend": {**S, "enum": ["local", "colab"], "default": "local",
+                      "description": "colab trains on a Google Colab machine (needs a login; the data is uploaded "
+                      "to Google and compute units are spent): see dlnet_colab_usage first"},
+          "gpu": {**S, "description": "colab only: T4 | L4 | G4 | H100 | A100 | cpu (default T4)"},
+          "confirm_upload": {**B, "description": "colab only: must be true. Without it nothing is uploaded and the "
+                             "compute-unit estimate is returned, so the person can agree to the upload first"},
+          "promote": {"type": "boolean", "default": True, "description": "also copy the weights into the package "
+                      "(so dlnet_predict uses them); false keeps them in the trial only"},
+          "wait": {**WAIT, "default": 45}}, ["package", "data"], RW),
+    tool("dlnet_env", "GPU and PyTorch build of this machine",
+         "What accelerators the machine has (NVIDIA GPUs with memory and driver, the highest CUDA the driver "
+         "runs, ROCm, Apple MPS), the PyTorch wheel that fits them and why, and the torch a fresh Python gets "
+         "now. `action` scan | plan | status. Installing the build is `dlnet env setup` (CLI or the "
+         "dashboard), not a tool: it downloads gigabytes.",
+         {"action": {**S, "enum": ["scan", "plan", "status"], "default": "status"}}),
+    tool("dlnet_colab_usage", "Google Colab compute units and sessions",
+         "Whether the colab program is installed and logged in, the compute-unit balance, the usage rate per "
+         "hour, the hours left at that rate, the sessions running on the account (GPU, shape, status), the "
+         "alerts against the user's thresholds and the balance history. Read this before starting a trial "
+         "or sweep with backend colab; `estimate_hours` and `estimate_trials` add the expected cost of a batch.",
+         {"refresh": {**B, "default": False}, "estimate_trials": I, "estimate_hours": {"type": "number"}}),
+    tool("dlnet_trials", "List training trials",
+         "The trials (real trainings of designed networks) of this workspace, newest first: id, status, network, "
+         "data, hyperparameters, epochs done, best validation score, final scores, time. Filter by status "
+         "(queued | running | succeeded | failed | cancelled | lost) or package.",
+         {"status": S, "package": S, "limit": {**I, "default": 50}}),
+    tool("dlnet_trial", "One training trial",
+         "Everything about a trial: hyperparameters (used and searched by the design), state, device, the last "
+         "epochs of metrics, final scores, files.",
+         {"trial": {**S, "description": "trial id, tr-YYMMDD-HHMMSS-xxxx"}}, ["trial"]),
+    tool("dlnet_trial_curve", "Per-epoch metrics of a trial",
+         "The rows of metrics.jsonl (epoch, train_loss, val, lr, seconds, gpu_mem_mb) from byte `offset`; call "
+         "again with the returned `offset` to follow a running trial. `final` holds the closing scores.",
+         {"trial": S, "offset": {**I, "default": 0}}, ["trial"]),
+    tool("dlnet_trial_report", "Analysis report of a trial",
+         "Write and return report.md of a trial (hyperparameters, result, rule-based analysis: overfitting, "
+         "convergence, noise, comparison with the design's estimate) and curves.svg.",
+         {"trial": S}, ["trial"]),
+    tool("dlnet_trial_compare", "Compare trials",
+         "Hyperparameters, best/final scores, time and curves of two or more trials side by side, as data and "
+         "as a markdown table; names the best.",
+         {"trials": {"type": "array", "items": S, "minItems": 2}}, ["trials"]),
+    tool("dlnet_trial_control", "Stop, resume, clone, promote or delete a trial",
+         "action: cancel a running trial; resume an interrupted one from its checkpoint; clone it (optionally "
+         "with other epochs / seed / lr / wd / batch / device / amp) as a new trial; promote copies its weights "
+         "into the original package; delete removes it.",
+         {"trial": S, "action": {**S, "enum": ["cancel", "resume", "clone", "promote", "delete"]},
+          "epochs": I, "seed": I, "device": S, "amp": {**S, "enum": ["auto", "off", "bf16", "fp16"]},
+          "lr": {"type": "number"}, "wd": {"type": "number"}, "batch": I}, ["trial", "action"], RW),
+    tool("dlnet_sweep", "Hyperparameter sweep of designed networks",
+         "Try many hyperparameter values for one or several packages (the Top-K of a run) and rank them. "
+         "`action`: plan (the trials a sweep would make), start (runs in the server; poll with show), list, "
+         "show (progress + ranking), rank, cancel, promote (best configuration -> package best_hparams.json "
+         "and its weights), delete. Ranking = mean over seeds, paired t-test against the best, Holm "
+         "correction; one seed is 'not tested'. `space` like \"lr=0.001,0.003 wd=0.01\" (names: lr, wd, batch, "
+         "epochs, seed, amp); empty: the searched lr x0.5/x1/x2. `backends` local and/or colab run in "
+         "parallel; colab spends compute units: the estimate is checked against the balance first.",
+         {"action": {**S, "enum": ["plan", "start", "list", "show", "rank", "cancel", "promote", "delete"],
+                     "default": "list"},
+          "sweep": {**S, "description": "sweep id sw-YYMMDD-HHMMSS-xxxx (show, rank, cancel, promote, delete)"},
+          "packages": {"type": "array", "items": S, "description": "package folders (plan, start)"},
+          "data": S, "target": S, "epochs": I, "space": S,
+          "mode": {**S, "enum": ["grid", "random"], "default": "grid"}, "n": {**I, "default": 8},
+          "seeds": {**I, "default": 1},
+          "backends": {"type": "array", "items": {**S, "enum": ["local", "colab"]}, "default": ["local"]},
+          "gpu": S, "hours_each": {"type": "number", "default": 0.25}, "local_slots": {**I, "default": 1},
+          "confirm_upload": {**B, "description": "start with backends containing colab: must be true. Without it "
+                             "nothing is uploaded and the estimate is returned"},
+          "promote_best": B}, [], RW),
+    tool("dlnet_predict", "Predict with a trained baseline",
+         "Run the package's predict.py on new data (same columns / shape as the training data, labels not "
+         "needed) and write the predictions (.npy, or .csv). Background job.",
+         {"package": S, "data": S, "out": {**S, "description": "default: <package>/predictions.npy"},
+          "device": S, "wait": {**WAIT, "default": 45}}, ["package", "data"], RW),
+    tool("dlnet_paper", "Paper cards",
+         "Work with paper cards (a published network written as YAML, see doc/user-guide.md): `check` validates "
+         "cards and reports parameters and fidelity level; `build` writes the package of each card into a new run.",
+         {"action": {**S, "enum": ["check", "build"]}, "cards": {**A, "items": S},
+          "name": {**S, "description": "build: run name"}, "wait": {**WAIT, "default": 45}}, ["action", "cards"], RW),
+    tool("dlnet_archive", "Zip a run or a package",
+         "Zip a run or a package folder for one download; returns the zip's path and, over HTTP, its URL.",
+         {"path": S}, ["path"], {**RW, "idempotentHint": True}),
+    tool("dlnet_compare", "Compare designs side by side",
+         "Packages of a run side by side, from leaderboard.json: family, origin, parameters, FLOPs, validation "
+         "mean ± noise, test, epochs, runs, whether the weights are trained, and the run's verdict. Give "
+         "`packages` (two or more folders of one or several runs) or `run` (all its Top-K). Names the best per column.",
+         {"packages": {**A, "items": S, "description": "package folders, e.g. runs/my-run/top1_cnn"},
+          "run": {**S, "description": "run name or folder: compare its whole Top-K"}}),
+    tool("dlnet_explain", "Why a design ranked where it did",
+         "The facts behind the rank of one package, taken from leaderboard.json (no new numbers): validation "
+         "against its neighbours and the noise, whether it is in the indistinguishable group of the one above, "
+         "cost against the others, test, and for rank 1 the verdict against the classical reference.",
+         {"package": {**S, "description": "package folder, e.g. runs/my-run/top2_cnn"}}, ["package"]),
+    tool("dlnet_export", "Export a trained package for deployment",
+         "Save the trained network of a package as a deployable graph with the package's own predict.py: "
+         "`format` onnx (needs the onnx and onnxscript packages), torchscript (a traced .ts) or pt2 (torch.export). "
+         "`data` is a few rows of the data (same format as for dlnet_predict) used as the example input. "
+         "Needs the weights: run dlnet_train first. Background job.",
+         {"package": S, "data": S, "format": {**S, "enum": ["onnx", "torchscript", "pt2"], "default": "onnx"},
+          "device": S, "wait": {**WAIT, "default": 45}}, ["package", "data"], RW),
+    tool("dlnet_delete_run", "Delete a run",
+         "Delete a run folder of runs/ (its packages, leaderboard, trial copies stay with their trials). "
+         "Refused while a job of the run is queued or running. Irreversible: archive it first to keep it.",
+         {"run": {**S, "description": "run name or folder, e.g. my-run or runs/my-run"}}, ["run"],
+         {**RW, "destructiveHint": True, "idempotentHint": True}),
+]  # fmt: skip
+for _t in TOOLS:
+    _t["outputSchema"] = OUTPUTS[_t["name"]]
+
+INSTRUCTIONS = """DLNet turns a dataset into Top-K trained PyTorch baselines and compares them with \
+networks from papers under one protocol. All paths are relative to the server's workspace: \
+datasets live in data/, results in runs/<name>/. Start with dlnet_info and dlnet_files. Typical flow: \
+dlnet_profile (what the data is) -> dlnet_plan (cost, before spending the budget) -> optionally \
+dlnet_zoo + dlnet_check_spec (write your own architectures as zoo specs) -> dlnet_design (search, \
+train, evaluate; long: it returns a job_id when it does not finish within `wait`) -> dlnet_job (poll; \
+`offset` follows the log) -> dlnet_leaderboard -> dlnet_compare / dlnet_explain (side by side; why a \
+design ranked where it did) -> dlnet_read_file (report.md, model.py; also MCP resources) -> \
+dlnet_train -> dlnet_predict / dlnet_export (ONNX, TorchScript) on a package; dlnet_archive to \
+download, dlnet_delete_run to clean up. A file over 5 MB is written in pieces with dlnet_write_file \
+(`offset`). Report numbers exactly as the tools return them (validation mean ± std and the single \
+test evaluation); do not invent results."""
+
+PROMPTS = [
+    {"name": "design_baselines", "title": "Design baselines for a dataset",
+     "description": "Profile a dataset, run a design within a budget and report the leaderboard honestly.",
+     "arguments": [{"name": "data", "description": "dataset path in the workspace", "required": True},
+                   {"name": "budget", "description": "e.g. 10m or 400ep", "required": False},
+                   {"name": "context", "description": "what the data is", "required": False}]},
+    {"name": "propose_architecture", "title": "Propose and test a new architecture",
+     "description": "Write new zoo specs for a dataset, check them and compare them with DLNet's own baselines.",
+     "arguments": [{"name": "data", "description": "dataset path in the workspace", "required": True},
+                   {"name": "idea", "description": "the idea to try", "required": False}]},
+    {"name": "compare_with_papers", "title": "Compare with published networks",
+     "description": "Run a design with paper cards as extra baselines under the same protocol.",
+     "arguments": [{"name": "data", "description": "dataset path in the workspace", "required": True},
+                   {"name": "cards", "description": "paper cards or a folder of them", "required": True}]},
+]  # fmt: skip
+
+
+def prompt_text(name: str, a: dict) -> str:
+    data = a.get("data", "<dataset>")
+    if name == "design_baselines":
+        return (f"Use the DLNet tools on the dataset `{data}`. 1) dlnet_info and dlnet_profile: say what the data "
+                f"is. 2) dlnet_design with budget {a.get('budget', '10m')}"
+                + (f" and context {a['context']!r}" if a.get("context") else "")
+                + "; poll dlnet_job until it ends. 3) dlnet_leaderboard: report the Top-K with validation mean ± "
+                "std, the test score, parameters, and the verdict against the classical reference, exactly as "
+                "returned. 4) dlnet_compare on the run and dlnet_explain on the top-1 package: say why it ranked "
+                "first and whether the packages below it are statistically distinguishable. 5) Read report.md of "
+                "the top-1 package and summarise the architecture and the recipe.")  # fmt: skip
+    if name == "propose_architecture":
+        return (f"For the dataset `{data}`: dlnet_profile, then dlnet_zoo for its tensor kind. Write 2-4 new "
+                f"architectures as zoo specs{' for this idea: ' + a['idea'] if a.get('idea') else ''}; validate each "
+                "with dlnet_check_spec (fix what it reports). Run dlnet_design with them as extra_specs so they are "
+                "trained under the same protocol as DLNet's own candidates, and report where they rank.")  # fmt: skip
+    if name == "compare_with_papers":
+        return (f"For the dataset `{data}`: dlnet_paper check on {a.get('cards', '<cards>')}, then dlnet_design with "
+                "papers set to those cards. Report the 'Paper baselines' table next to DLNet's Top-K: the paper's "
+                "reported number, the result under DLNet's protocol, and the fidelity level of each card.")  # fmt: skip
+    raise ServiceError(f"unknown prompt {name!r}")
