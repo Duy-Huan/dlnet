@@ -491,6 +491,24 @@
   "positional": false,
   "what": "option --meta-store of `dlnet design`"
  },
+ "cli:design:--msi-bands": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --msi-bands of `dlnet design`"
+ },
+ "cli:design:--msi-response": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --msi-response of `dlnet design`"
+ },
  "cli:design:--no-builtin-meta": {
   "choices": null,
   "flag": true,
@@ -761,7 +779,8 @@
    "auto",
    "classification",
    "regression",
-   "multilabel"
+   "multilabel",
+   "fusion"
   ],
   "flag": false,
   "group": "cli",
@@ -1882,6 +1901,24 @@
   "positional": false,
   "what": "option --meta-store of `dlnet plan`"
  },
+ "cli:plan:--msi-bands": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --msi-bands of `dlnet plan`"
+ },
+ "cli:plan:--msi-response": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --msi-response of `dlnet plan`"
+ },
  "cli:plan:--no-builtin-meta": {
   "choices": null,
   "flag": true,
@@ -2161,7 +2198,8 @@
    "auto",
    "classification",
    "regression",
-   "multilabel"
+   "multilabel",
+   "fusion"
   ],
   "flag": false,
   "group": "cli",

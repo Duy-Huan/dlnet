@@ -285,3 +285,12 @@ def test_the_notebook_rebuilds_fusion_data_and_shows_the_low_resolution_cube():
     show = notebook.SHOW["hsi_sr"]
     compile(show, "<show>", "exec")
     assert 'data["Xlr"]["te"]' in show
+
+
+def test_a_family_with_few_settings_runs_out_of_distinct_candidates(prepared):
+    p, d, _ = prepared
+    many = p.generate(
+        p.profile(d), 200, 0
+    )  # 2 widths x 3 depths x 12 training settings < 200 x 6 draws
+    per = {f: sum(c["family"] == f for c in many) for f in families.HSI_FUSION}
+    assert all(0 < n < 200 for n in per.values())
