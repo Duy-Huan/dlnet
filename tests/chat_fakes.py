@@ -59,6 +59,8 @@ def install(tmp_path: Path, monkeypatch, provider: str, *steps: dict) -> Path:
     for name in ("COVERAGE_PROCESS_START", "COVERAGE_PROCESS_CONFIG"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
+    # the guard of conftest.py refuses a real claude/codex/agy: this folder holds the stand-ins
+    __import__("conftest")._EXTRA_FAKE_DIRS.add(folder)
     return state / f"{provider}.argv.jsonl"
 
 
