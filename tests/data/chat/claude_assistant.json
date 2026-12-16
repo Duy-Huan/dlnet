@@ -1,0 +1,40 @@
+{
+ "type": "assistant",
+ "message": {
+  "model": "claude-haiku-5-5",
+  "id": "msg_011Ci4dTrVGLcUVDVBXSS7Zt",
+  "type": "message",
+  "role": "assistant",
+  "content": [
+   {
+    "type": "text",
+    "text": "ok"
+   }
+  ],
+  "container": null,
+  "stop_reason": null,
+  "stop_sequence": null,
+  "stop_details": null,
+  "usage": {
+   "input_tokens": 2,
+   "cache_creation_input_tokens": 19305,
+   "cache_read_input_tokens": 9444,
+   "cache_creation": {
+    "ephemeral_5m_input_tokens": 0,
+    "ephemeral_1h_input_tokens": 19305
+   },
+   "output_tokens": 8,
+   "service_tier": "standard",
+   "inference_geo": "global",
+   "speed": "standard"
+  },
+  "input_transformations": [],
+  "diagnostics": null,
+  "context_management": null
+ },
+ "parent_tool_use_id": null,
+ "session_id": "00000000-0000-0000-0000-000000000000",
+ "uuid": "00000000-0000-0000-0000-000000000000",
+ "timestamp": "2026-12-16T02:38:45.899Z",
+ "request_id": "req_011Ci4dTrM5vDk7FrAAFef5J"
+}

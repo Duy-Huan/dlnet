@@ -130,6 +130,15 @@ A client is recognized by the `clientInfo` it sends when it connects, or by its 
 
 In a container, the client's configuration lives on the host machine so the dashboard cannot write it: the card shows a command to copy and run on the host, and the state comes from the server's activity.
 
+## Chat: models, usage limits and handoff
+
+The chat session of v2.7.0 (an agent that calls DLNet's MCP tools) is built from separate packages; this part is the library under the model picker, the usage panel and **Continue in...** (`dlnet/chat/models.py`, `usage.py`, `handoff.py`). The HTTP routes and the page use these functions.
+
+- **Model list** (`ModelPool.get_models(refresh=False)`): per provider the first source that answers wins: the provider API when `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` is set (`live`), the agent CLI (`codex debug models`, `agy models`; Claude Code has no model-list command) (`cli`), `<chat config>/models.json` such as `{"claude": ["id", {"id": "x", "label": "X"}]}` (`config`), then a built-in list (`offline`). Each entry has `id`, `label`, `provider`, `tier`, `best_for`, `source`, `context_window`, `efforts`; `providers.<name>` says which source was used, how many models and a `note` with why a better source was skipped (for example `agy models failed: Error: Please sign in...`). The answer is cached for 300 s; a cached answer has `cached: true` and `age_seconds`; `refresh=True` asks again.
+- **Usage limits** (`UsageTracker.snapshot(refresh=False)`): Codex through `codex app-server` (`account/rateLimits/read`), agy through `agy usage --json`, Claude from the `rate_limit_event` of its own stream and from a session-only `--settings` statusLine command that writes `<chat config>/status/usage_claude.json` (`claude_statusline_settings`; `~/.claude/settings.json` is never read or written). Each window has `label` (5-hour, 7-day), `used_percent`, `resets_at`. A value the agent does not report is `null` and shown as unknown, never 0%; Claude's numbers exist only after a turn ran in DLNet. Results are cached 30 s (Claude is read from its file every time).
+- **Tokens of a session** (`turn_tokens`, `accumulate_tokens`): input, cache read/write and output tokens of a turn from the stream, the context tokens of the latest request and `context_percent` of the model's context window (`null` when the window is unknown).
+- **Continue on another provider or model** (`handoff.fork_session`): the new session starts with the handoff as its first prompt: workspace, run names, the latest leaderboard (task, metric, top models, whether it beats the reference), summary, pinned files, goal and the last 6 turns. **Compact** (`handoff.compact_session`) stores a summary (written by a model call when one is given, composed from the goal and the last turns otherwise) and a divider; messages before it leave the handoff.
+
 ## Light/dark theme
 
 - The theme button in the top corner cycles between *Auto* (follows the operating system), *Light* and *Dark*. The choice is remembered.
