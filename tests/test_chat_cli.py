@@ -328,3 +328,10 @@ def test_a_message_without_a_matching_skill_has_no_preamble(ws, tmp_path, monkey
     assert chat(ws, "--message", "zzz qqq") == 0
     sent = " ".join(calls(log)[0]["argv"])
     assert "dlnet-quickstart" not in sent
+
+
+def test_a_slow_turn_is_followed_until_it_ends(ws, tmp_path, monkeypatch, capsys):
+    """The first wait(0.2) comes back unfinished: the loop reads the events and waits again."""
+    install(tmp_path, monkeypatch, "claude", {"fixture": "claude_tool_turn.jsonl", "sleep": 0.7})
+    assert chat(ws, "--message", "Call dlnet_info") == 0
+    assert capsys.readouterr().out.strip() == "9.9.9"

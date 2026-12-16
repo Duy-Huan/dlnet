@@ -148,3 +148,12 @@ def test_options_are_shared_and_the_zoo_sees_a_sequence(tmp_path):
     assert plugin.data_config(d)["x_key"] == "points"
     with pytest.raises(ValueError, match="unknown pointset family"):
         families.pointset({"family": "nope", "width": 8, "depth": 1, "dropout": 0.0}, (32, 3))
+
+
+def test_inference_names_a_point_file_of_the_wrong_shape(tmp_path):
+    """The exported model reads (N, P, D) sets: another rank or width is refused with the shape."""
+    pre = {"type": "channels", "layout": "points", "mean": [0.0, 0.0, 0.0], "std": [1.0, 1.0, 1.0]}
+    for name, arr in (("flat.npz", np.zeros((5, 3))), ("narrow.npz", np.zeros((5, 4, 2)))):
+        np.savez(tmp_path / name, points=arr)
+        with pytest.raises(SystemExit, match=r"points must be \(N, P, 3\)"):
+            inference.prepare_input({"preprocess": pre}, {}, str(tmp_path / name))
