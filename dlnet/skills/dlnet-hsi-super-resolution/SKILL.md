@@ -1,0 +1,45 @@
+---
+name: dlnet-hsi-super-resolution
+description: Hyperspectral image super-resolution with the hsi_sr plugin - data layout, scale and degradation options, the four architecture lines (CNN, transformer, tensor and hybrid, fusion) and the honest caveats, including that fusion data is not built yet.
+triggers: super-resolution, super resolution, hsi_sr, hyperspectral, hsi sr, upscale, upsampling, scale factor, psnr, sam, ergas, fusion, pansharpening, hr-msi
+tools: dlnet_profile, dlnet_plan, dlnet_design, dlnet_zoo, dlnet_check_spec, dlnet_leaderboard, dlnet_predict
+---
+# HSI super-resolution (`hsi_sr`)
+
+Give a **high-resolution** cube. DLNet makes the low-resolution input itself with a known degradation (Wald protocol), so every metric is measured against real pixels.
+
+## Data
+
+- `.npz` with an `hr` array, or `.mat` / `.npy` with `--plugin hsi_sr` (`--cube-key` names the array). Shape (H, W, bands) for one cube or (N, H, W, bands) for several. No labels.
+- The split: from 5 cubes up, whole cubes go to train, validation and test, so the test is on unseen scenes. With fewer, each cube is cut into tiles and the tiles are split: the test is then on unseen pixels of the same scene, and DLNet warns. State this when you report.
+- Values are divided by the training maximum; PSNR uses peak 1.
+
+## Options
+
+| Option | Meaning |
+|---|---|
+| `--scale` | upscaling factor (default 2) |
+| `--sr-patch` | side of a high-resolution tile, a multiple of `--scale`; the low-resolution tile is `sr-patch / scale`, at least 4 |
+| `--degrade` | `bicubic` (anti-aliased) or `gauss` (blur, then every scale-th pixel) |
+
+```bash
+dlnet design --data scene.npz --plugin hsi_sr --scale 4 --sr-patch 32 --budget 30m
+```
+
+Metrics: MPSNR (main), MSSIM, SAM (degrees, lower is better), ERGAS (lower is better), RMSE. The references are nearest, bilinear and bicubic interpolation on the same tiles.
+
+## The four lines of architectures
+
+1. **CNN**: SRCNN, VDSR, EDSR, RCAN, SSPSR, 3D-FCNN families (blocks `edsr_block`, `rcab`, `ssb`, `sr3d`).
+2. **Transformer**: `swinir` (shifted-window attention) and `mst` (spectral-wise attention).
+3. **Tensor and hybrid**: `lowrank` (CP-factorised convolution `cp_conv` plus a low-rank spectral subspace `spectral_subspace`) and `unfold` (an unrolled proximal-gradient network with the blur and decimation operator as data term).
+4. **Fusion** (LR-HSI + HR-MSI): blocks `fuse_concat`, `fuse_gated`, `fuse_cross_attn`, `fuse_inject`, `fusion_out` exist in the zoo for hand-written specs on a packed `[hsi | msi]` input. **`design` does not search them: the fusion data protocol is not built.** Do not claim a fusion result from a `design` run on a single cube.
+
+Look up the exact ops with `dlnet_zoo` (`kind` map) and check a hand-written spec with `dlnet_check_spec`.
+
+## Caveats to state
+
+- Bicubic interpolation is a tough opponent. With one scene and a short CPU budget the best network may only match it; a full training of the top-1 (`dlnet_train`) can win by a few tenths of a dB. Use several scenes, a larger budget or a GPU, and say how far the gap is relative to the noise.
+- The fusion, transformer, tensor and hybrid lines were tested for shapes, gradients and closed-form checks; their accuracy against published numbers on real HSI-SR data was not measured for 2.6.0.
+- Keep `--pca 0` and the band order for any model that works along the spectral axis.
+- `predict.py` takes a low-resolution cube of any size and returns (H x scale, W x scale, bands) in the original scale (`dlnet_predict`).

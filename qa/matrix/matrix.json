@@ -2654,6 +2654,38 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:skills",
+    "cli:skills:--dest",
+    "cli:skills:--force",
+    "cli:skills:--json",
+    "cli:skills:action",
+    "cli:skills:target"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_skills DONE ok=6 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-skills",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" skills",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet skills`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:standalone",
     "cli:standalone:packages"
    ],
@@ -6734,6 +6766,7 @@
     "mcp:tool:dlnet_predict",
     "mcp:tool:dlnet_profile",
     "mcp:tool:dlnet_read_file",
+    "mcp:tool:dlnet_skills",
     "mcp:tool:dlnet_sweep",
     "mcp:tool:dlnet_train",
     "mcp:tool:dlnet_trial",
@@ -15461,6 +15494,34 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:skills:--dest",
+    "cli:skills:--json"
+   ],
+   "expect": [
+    "stdout contains: dlnet-design-workflow",
+    "stdout contains: name: dlnet-quickstart",
+    "stdout contains: installed 9 skills",
+    "stdout contains: removed 9 skills",
+    "stdout contains: mine",
+    "stdout not contains: Traceback"
+   ],
+   "group": "START",
+   "human_steps": "",
+   "id": "START-skills",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet skills list; dlnet skills show dlnet-quickstart | head -n 3; mkdir -p \"$SCRATCH/sk/mine\"; dlnet skills install claude --dest \"$SCRATCH/sk\"; ls \"$SCRATCH/sk\"; dlnet skills uninstall claude --dest \"$SCRATCH/sk\"; ls \"$SCRATCH/sk\"",
+   "support": [],
+   "tier": "automated",
+   "timeout": 300,
+   "title": "`dlnet skills` lists, shows, installs into a client folder and uninstalls without touching others"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:start",
     "cli:start:--budget",
     "cli:start:--json",
@@ -15787,6 +15848,7 @@
     "ui:form:plugins",
     "ui:form:quickstart",
     "ui:form:selfcheck",
+    "ui:form:skills",
     "ui:form:standalone",
     "ui:form:start",
     "ui:form:sweep",

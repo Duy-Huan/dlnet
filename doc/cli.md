@@ -285,6 +285,18 @@ list the domain plugins: file formats, tasks, split unit and metrics
 |---|---|---|---|
 | `--json` |  |  | print JSON (for scripts and AI) |
 
+## `dlnet skills`
+
+the DLNet skills for AI agents: list, show, install into claude / codex / agy
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `action` | yes |  | list the skills, show one, install them into a client's skill folder, or remove them again (one of: list, show, install, uninstall) |
+| `target` |  |  | show: the skill name; install, uninstall: claude, codex or agy |
+| `--dest` |  |  | install, uninstall: a skills folder instead of the client's own |
+| `--force` |  |  | install: also replace a skill folder DLNet did not write |
+| `--json` |  |  | list: print JSON (for scripts and AI) |
+
 ## `dlnet advise`
 
 which model families to try first on a finished run's data, and why (no training)

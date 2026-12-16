@@ -293,6 +293,16 @@ def start_scenarios() -> list[dict]:
               'dlnet plugins; dlnet plugins --json | head -c 300',
         expect=["stdout contains: doctor: all good", "stdout contains: tabular", "stdout not contains: Traceback"],
     ))  # fmt: skip
+    out.append(sc(
+        "START-skills", "`dlnet skills` lists, shows, installs into a client folder and uninstalls without touching others",
+        "START", covers=["cli:skills:--dest", "cli:skills:--json"], timeout=300,
+        steps='dlnet skills list; dlnet skills show dlnet-quickstart | head -n 3; '
+              'mkdir -p "$SCRATCH/sk/mine"; dlnet skills install claude --dest "$SCRATCH/sk"; '
+              'ls "$SCRATCH/sk"; dlnet skills uninstall claude --dest "$SCRATCH/sk"; ls "$SCRATCH/sk"',
+        expect=["stdout contains: dlnet-design-workflow", "stdout contains: name: dlnet-quickstart",
+                "stdout contains: installed 9 skills", "stdout contains: removed 9 skills",
+                "stdout contains: mine", "stdout not contains: Traceback"],
+    ))  # fmt: skip
     return out
 
 

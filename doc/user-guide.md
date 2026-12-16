@@ -456,6 +456,7 @@ Each run appends a line to `runs.jsonl`. From 3 runs of the same plugin onward, 
 ```bash
 python -m dlnet zoo                                               # list modules
 python -m dlnet plugins                                           # list the domain plugins (formats, tasks, split unit)
+python -m dlnet skills list                                       # the DLNet skills for AI agents (show NAME, install claude|codex|agy)
 python -m dlnet advise dlnet_out [--meta-store store.jsonl]       # which families to try first on a finished run's data, and why
 python -m dlnet unfold --data problem.npz --layers 4,8,16         # LISTA for y = A x + noise
 python -m dlnet gan --data images.npz --budget 5m              # DCGAN, ranked by MMD²
@@ -469,6 +470,22 @@ python -m dlnet latex runs/my-run                                 # rewrite resu
 
 - `dlnet update [--check] [--yes]`: update DLNet the way it was installed (GitHub release package or npm); prints the plan unless `--yes`; `--check` exits 0 / 1 / 2 (current / newer exists / lookup failed).
 - `dlnet uninstall [--yes] [--purge-env] [--purge-workspace PATH]`: remove DLNet's user-level traces (servers, MCP client entries, state), then the package. Plan only without `--yes`; your workspace is kept. See [install.md](install.md#uninstalling).
+
+### DLNet skills for AI agents
+
+A skill is a short Markdown playbook (`SKILL.md`, with `name`, `description`, `triggers` and `tools` in its header) that tells an agent how to use DLNet well. Nine ship with the package: `dlnet-quickstart`, `dlnet-design-workflow`, `dlnet-pick-data-and-plugin`, `dlnet-read-results-honestly`, `dlnet-compose-architecture`, `dlnet-train-export-predict`, `dlnet-hsi-super-resolution`, `dlnet-troubleshoot`, `dlnet-research-study`.
+
+```bash
+dlnet skills list [--json]                    # names and descriptions
+dlnet skills show dlnet-design-workflow       # the whole text
+dlnet skills install claude                   # ~/.claude/skills (or $CLAUDE_CONFIG_DIR/skills)
+dlnet skills install codex                    # ~/.agents/skills
+dlnet skills install agy                      # ~/.gemini/config/skills
+dlnet skills install claude --dest ./skills   # another folder; --force replaces a folder DLNet did not write
+dlnet skills uninstall claude                 # removes only what install made (each folder holds a .dlnet-skill marker)
+```
+
+An agent connected over MCP needs no install: the tool `dlnet_skills` lists and reads them and the resources `dlnet://skills/<name>` serve the same files. These are the skills for **using** DLNet; the playbooks in `skills/` of the repository are for **changing** its code. A skill is checked against the code by `tests/test_skills.py`, so every tool, option, command and error id it names exists.
 
 ## 12. Troubleshooting
 

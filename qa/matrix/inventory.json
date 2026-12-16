@@ -2509,6 +2509,60 @@
   "positional": false,
   "what": "option --workspace of `dlnet serve`"
  },
+ "cli:skills": {
+  "group": "cli",
+  "what": "command `dlnet skills`"
+ },
+ "cli:skills:--dest": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --dest of `dlnet skills`"
+ },
+ "cli:skills:--force": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --force of `dlnet skills`"
+ },
+ "cli:skills:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet skills`"
+ },
+ "cli:skills:action": {
+  "choices": [
+   "list",
+   "show",
+   "install",
+   "uninstall"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet skills`"
+ },
+ "cli:skills:target": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option target of `dlnet skills`"
+ },
  "cli:standalone": {
   "group": "cli",
   "what": "command `dlnet standalone`"
@@ -3796,6 +3850,15 @@
   ],
   "what": "MCP tool dlnet_read_file"
  },
+ "mcp:tool:dlnet_skills": {
+  "args": [
+   "name"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [],
+  "what": "MCP tool dlnet_skills"
+ },
  "mcp:tool:dlnet_sweep": {
   "args": [
    "action",
@@ -4293,6 +4356,10 @@
  "ui:form:selfcheck": {
   "group": "ui",
   "what": "dashboard form `selfcheck`"
+ },
+ "ui:form:skills": {
+  "group": "ui",
+  "what": "dashboard form `skills`"
  },
  "ui:form:standalone": {
   "group": "ui",
