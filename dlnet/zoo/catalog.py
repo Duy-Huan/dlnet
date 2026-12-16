@@ -37,6 +37,7 @@ LICENCES: dict[str, str] = {
     "tensorly/tensorly-torch": "BSD-3-Clause",
     "fla-org/flash-linear-attention": "MIT",
     "yandex-research/tabm": "Apache-2.0",
+    "torch_geometric": "MIT",
     "torch": PYTORCH,
 }
 
@@ -52,7 +53,7 @@ UNRECORDED = frozenset(
         "naver-ai/rope-vit", "pkumivision/FFC", "qiuzh20/gated_attention", "qitianwu/SGFormer",
         "rampasek/GraphGPS", "raoyongming/GFNet", "reczoo/FuxiCTR", "salmon1802/FCN",
         "sanghyun-son/EDSR-PyTorch", "junjun-jiang/SSPSR", "thuml/Time-Series-Library", "thuml/TimeXer",
-        "torch_geometric", "yulunzhang/RCAN", "zgr6010/HSI_SSFTT", "zhangxc0105/FAHM",
+        "yulunzhang/RCAN", "zgr6010/HSI_SSFTT", "zhangxc0105/FAHM",
     }
 )  # fmt: skip
 UNRECORDED_LICENCE = "not recorded yet"

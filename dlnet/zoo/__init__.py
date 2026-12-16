@@ -21,6 +21,7 @@ Importing this package registers every op. Layout:
   ops_tensorly           TensorLy-Torch layers: TT convolution, tensor contraction, tensor regression
   ops_hsisr_cst          HSI super-resolution, CST line: cross-window + spectral attention (CST, MIT)
   ops_hsisr_fusion       HSI super-resolution, fusion line: LR-HSI + HR-MSI blocks on a packed two-input state
+  ops_pyg                PyTorch Geometric layers on a dense adjacency: ChebConv, TAGConv, ARMAConv, TransformerConv, LEConv...
   ops_inn                invertible affine-coupling block (CDDFuse detail encoder, from the paper)
   ops_hsisr_hybrid       HSI super-resolution, hybrid line: unrolled proximal gradient with a learned prox
   ops_next     2023-2025 drop-ins: gated/diff attention, DyT, 2-D RoPE, WTConv, UIB, MQA, LSNet, StarNet, EfficientViT, MSCA
@@ -57,6 +58,7 @@ from . import (  # noqa: F401  (registers the ops)
     ops_next,
     ops_paper,
     ops_prim,
+    ops_pyg,
     ops_seq,
     ops_seq2,
     ops_sr,

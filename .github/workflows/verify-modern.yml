@@ -343,6 +343,23 @@ jobs:
       - name: Compare outputs
         run: python scripts/verify_fla.py --fla /tmp/fla
 
+  verify-pyg:
+    # v2.10.0 PyG layers on a dense adjacency (dlnet/zoo/ops_pyg.py): the original layers of torch_geometric 2.6.1
+    # (MIT) run unchanged, weights copied by name
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install DLNet (CPU torch) and torch_geometric
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e . numpy "torch_geometric==2.6.1"
+      - name: Compare outputs
+        run: python scripts/verify_pyg.py
+
   verify-cst:
     # v2.10.0 CST blocks (dlnet/zoo/ops_hsisr_cst.py): CSMA and Cstage against Tomchenshi/CST (MIT),
     # pinned commit, cloned and not installed (timm's DropPath is stubbed by the script)

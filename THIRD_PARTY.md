@@ -282,6 +282,25 @@ Source: [tensorly/tensorly-torch](https://github.com/tensorly/tensorly-torch), B
 
 Cross-check: `scripts/verify_tensorly.py` (the original `tt_conv`, `TCL` and `TRL` run unchanged, weights copied). Result (local, CPU float32): `tt_conv` matches bit for bit (2 configurations); `TCL` max abs difference 1.9e-05 and `TRL` (CP, Tucker, TT) 1.1e-05 at most, float rounding of a different contraction order; the CI job `verify-tensorly` repeats it. Not ported: Tucker and CP convolutions of other orders, factorised linear layers and embeddings, tensor dropout, tntorch (no clone).
 
+### v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)
+
+Source: [pyg-team/pytorch_geometric](https://github.com/pyg-team/pytorch_geometric), MIT (LICENSE read in the clone), commit `d1f2f8642387`; compared against the released 2.6.1 (`pip install torch_geometric==2.6.1`). Rewritten in plain PyTorch on the zoo's dense adjacency (no `torch_geometric` dependency); parameter names are PyG's, so weights copy by name (`strict`).
+
+| Original | Op in DLNet | Differences |
+|---|---|---|
+| `ChebConv` (Defferrard et al., NeurIPS 2016) | `cheb_conv` | symmetric normalisation and `lambda_max = 2` only (PyG's default) |
+| `TAGConv` (Du et al., 2017) | `tag_conv` | `normalize=True` only |
+| `ARMAConv` (Bianchi et al., IEEE TPAMI 2021) | `arma_conv` | no dropout; activation `relu` or identity |
+| `GraphConv` (Morris et al., AAAI 2019) | `graph_conv` | sum aggregation over the weighted adjacency |
+| `ResGatedGraphConv` (Bresson & Laurent, 2017) | `res_gated_graph_conv` | no edge features; weights ignored like PyG |
+| `TransformerConv` (Shi et al., IJCAI 2021) | `transformer_conv` | no edge features, no attention dropout; `beta` gate kept |
+| `GatedGraphConv` (Li et al., ICLR 2016) | `gated_graph_conv` | output width is `max(out, F)` (PyG refuses a narrower output) |
+| `SSGConv` (Zhu & Koniusz, ICLR 2021) | `ssg_conv` | `add_self_loops=True` only |
+| `AGNNConv` (Thekumparampil et al., 2018) | `agnn_conv` | `beta` learned (PyG `requires_grad=True`) |
+| `LEConv` (Ranjan et al., AAAI 2020) | `le_conv` | none |
+
+Cross-check: `scripts/verify_pyg.py` builds the PyG layer, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency). Result (local, CPU float32, PyG 2.6.1): all 25 configurations agree to at most 4.8e-07 (absolute); the CI job `verify-pyg` repeats it. Not ported: dropout, edge features, bipartite inputs, cached propagation, the sparse paths; the layers DLNet already had are recorded as covered in the library catalog.
+
 ### v2.10.0: inverse-problem denoisers (`dlnet/zoo/ops_deepinv.py`)
 
 Source: [deepinv/deepinv](https://github.com/deepinv/deepinv), BSD-3-Clause (LICENSE read in the clone), commit `4379445e88a8`. Rewritten in plain PyTorch for 2-D maps; state-dict keys are the originals' (weights copy by name, `strict=True`).

@@ -34,6 +34,7 @@ TENSOR = "tensor networks"
 SEQUENCE = "efficient sequence layers"
 TABULAR = "tabular"
 HSI = "hsi super-resolution and fusion"
+GRAPH = "graph neural networks"
 OTHER = "other domains (to research)"
 
 PLAN: list[dict[str, Any]] = [
@@ -338,13 +339,54 @@ PLAN: list[dict[str, Any]] = [
         commit="5b6fcc54e5cd",
     ),
     _row(
-        OTHER,
-        "PyTorch Geometric layers",
+        GRAPH,
+        "PyG filters and message passing, batch 1: ChebConv, TAGConv, ARMAConv, GraphConv, ResGatedGraphConv, TransformerConv, GatedGraphConv, SSGConv, AGNNConv, LEConv",
         "pyg-team/pytorch_geometric",
         "MIT",
-        "message-passing layers",
+        "message-passing layers on a dense adjacency",
+        "ported",
+        [
+            "cheb_conv",
+            "tag_conv",
+            "arma_conv",
+            "graph_conv",
+            "res_gated_graph_conv",
+            "transformer_conv",
+            "gated_graph_conv",
+            "ssg_conv",
+            "agnn_conv",
+            "le_conv",
+        ],
+        commit="d1f2f8642387",
+    ),
+    _row(
+        GRAPH,
+        "PyG layers the zoo already has: GCNConv, GATConv, GATv2Conv, SAGEConv, GINConv, SGConv, APPNP, GCN2Conv",
+        "pyg-team/pytorch_geometric",
+        "MIT",
+        "message-passing layers on a dense adjacency",
+        "rejected",
+        reason="covered by gcn, gat, gatv2, sage, gin, sgc, appnp and gcnii (ops_graph.py, ops_more.py), the last four already compared with PyG in scripts/verify_more.py",
+        commit="d1f2f8642387",
+    ),
+    _row(
+        GRAPH,
+        "PyG layers that need edge features, node types, point coordinates or sparse-only machinery: NNConv, GINEConv, CGConv, RGCNConv, RGATConv, HGTConv, HANConv, PNAConv, PointNetConv, XConv, SplineConv, HypergraphConv",
+        "pyg-team/pytorch_geometric",
+        "MIT",
+        "message-passing layers on a dense adjacency",
+        "rejected",
+        reason="the zoo's graph kind is one dense (N, F + N) sample with a scalar edge weight: it carries no edge attributes, node or edge types, positions or hyperedges, so these layers would lose the input that defines them",
+        commit="d1f2f8642387",
+    ),
+    _row(
+        GRAPH,
+        "PyG layers batch 2: ClusterGCNConv, FAConv, MFConv, GeneralConv, GENConv, FiLMConv, MixHopConv, DNAConv, EGConv, AntiSymmetricConv",
+        "pyg-team/pytorch_geometric",
+        "MIT",
+        "message-passing layers on a dense adjacency",
         "planned",
-        reason="graph track: compare with ops_graph*.py first",
+        reason="not read yet: candidates that may fit the dense kind without edge features; each is ported only with a same-weights comparison against the PyG layer, as in batch 1 (scripts/verify_pyg.py)",
         commit="d1f2f8642387",
     ),
     _row(
