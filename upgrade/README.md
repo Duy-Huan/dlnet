@@ -23,6 +23,8 @@ versions that come after it.
 | [v2.6.0](v2.6.0.md) | HSI super-resolution lines: transformer, tensor, hybrid, fusion | approved | - | v2.5.0 |
 | [v2.7.0](v2.7.0.md) | Agent chat session in the dashboard and DLNet skills | approved | - | v2.6.0 |
 | [v2.7.1](v2.7.1.md) | Dataset exploration led by an AI agent (HSI-SR first) | approved | - | v2.7.0 |
+| [v2.7.2](v2.7.2.md) | MATLAB-style example notebooks: design a network, load it as a baseline, benchmark | approved | - | v2.7.0 |
+| [v2.7.3](v2.7.3.md) | VS Code Server to manage the source from the dashboard | approved | - | v2.7.2 |
 | [v2.8.0](v2.8.0.md) | More domain plugins: DLNet as a general tool | approved | - | v2.5.0 |
 | [v2.9.0](v2.9.0.md) | Dev, test and QA process hardening | approved | - | v2.5.0 |
 | [v2.10.0](v2.10.0.md) | Module library expansion: the source of design breakthroughs | approved | - | v2.5.0 |
