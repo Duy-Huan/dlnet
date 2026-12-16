@@ -28,6 +28,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 ### Fixed
 - **UX-003 (honest evaluation): HSI no longer defaults to a leaky split.** `--split` is now `auto`: `block` when `--patch` > 1, `pixel` otherwise. A forced `--split pixel` with patches marks the data `leaky_split`: the verdict reads "Not reliable: leaky split" and declares no win, and every `report.md` carries the caveat.
 - **UX-005 (honest evaluation): one run never claims a win.** With a single run the +/- is only the validation sampling error, which research QA measured at 1.7 to 3.2 times smaller than the gap between two seeds. When the top-1 has one run the verdict reads "Indicative, single seed" (`single_seed`, `indicative_win` in `leaderboard.json`), `beats_reference` stays false and `report.md` carries the caveat; a larger `--budget` lets the best models run on 3 seeds, which decides it. No new formula: the existing margins and noise are reported, only the claim is withheld (project protocol: several seeds, agent.md 12.3).
+- The AI advisor CLI is started in an empty temporary folder, not in the current directory, so an agent that writes files cannot change the user's workspace (agent eval `an_advisor_never_edits_the_workspace`, `tests/test_evals.py`).
 - `dlnet mcp list/register` on Python 3.10 (no `tomllib`) now reads a stdio entry of the Codex config with its `command` and `args` (the line-based fallback returned only `url` and `auth`).
 
 ## [2.6.0] - 2026-12-16

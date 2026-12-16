@@ -1024,3 +1024,11 @@ def test_tracing_with_explicit_arguments_keeps_them():
     t = _ConcreteTracer(torch.zeros(1, 4))
     t.trace(nn.Linear(4, 4), concrete_args={})
     assert t.concrete == {}
+
+
+def test_cancelling_a_request_that_is_not_in_flight_does_nothing(svc):
+    from dlnet import mcp_server
+
+    proto = mcp_server.Protocol(svc)
+    proto.cancel("scope", 12345)  # the call already ended, or never existed
+    assert proto.cancelled == {}
