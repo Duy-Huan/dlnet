@@ -211,8 +211,6 @@ def build_any(X, y, kind: str, task: str, seed: int = 0, groups=None) -> dict:
         return build_ids(X, y, task, seed)
     if kind == "reconstruction":
         return build_reconstruction(X, seed)
-    if kind == "text":
-        return build_text(X, y, task, seed, groups)
     return build(X, y, kind, task, seed)
 
 

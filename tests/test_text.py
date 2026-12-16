@@ -226,3 +226,19 @@ def test_new_token_ids_are_checked_against_the_training_length_and_vocabulary(
     np.savez(short, tokens=np.ones((2, 7), dtype=np.int64))
     with pytest.raises(SystemExit, match="token ids must be"):
         inference.prepare_input(meta, cfg, str(short))
+
+
+def test_too_few_documents_and_an_unknown_family_are_refused():
+    with pytest.raises(ValueError, match="too few documents"):
+        array_data.build_text(
+            np.array(["ab", "cd"], dtype="U4"), np.array([0, 1]), "classification"
+        )
+    with pytest.raises(ValueError, match="unknown text family"):
+        families.text({"family": "nope", "width": 8, "depth": 1, "dropout": 0.0}, (5, 5))
+    odd = families.complete(
+        {"family": "text_transformer", "width": 18, "depth": 1, "dropout": 0.0},
+        "text",
+        (6, 6, 6),
+        2,
+    )  # a width the 4 heads do not divide: one head
+    assert odd["spec"]
