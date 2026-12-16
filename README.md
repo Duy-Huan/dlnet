@@ -81,6 +81,8 @@ dlnet design --data series.npz --budget 10m --topk 3
 
 # hyperspectral image super-resolution (high-resolution cube; an .npz with an hr array picks the plugin by itself)
 dlnet design --data PaviaU.mat --plugin hsi_sr --scale 4 --budget 30m --topk 3
+# the same cube as an LR-HSI + HR-MSI fusion task (the MSI is simulated with a spectral response)
+dlnet design --data PaviaU.mat --plugin hsi_sr --task fusion --scale 4 --msi-bands 4 --budget 30m --topk 3
 
 # inverse problem y = A x + noise (.npz containing A, Y, X): LISTA versus ISTA / FISTA with the same number of iterations
 dlnet unfold --data problem.npz --layers 4,8,16 --epochs 100

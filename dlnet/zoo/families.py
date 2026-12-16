@@ -294,6 +294,31 @@ def recsys(cfg, dims):
 
 # ------------------------------------------------------------------------ dispatch
 
+# ------------------------------------------------------------ HSI-MSI fusion
+
+HSI_FUSION = ("fusion_concat", "fusion_gated", "fusion_attn", "fusion_inject", "fusion_hybrid")
+
+
+def hsi_fusion(cfg, dims):
+    """Fusion stages on the packed state [upsampled HSI | MSI] (ops_hsisr_fusion); the `fuse` head
+    reads the HSI part back. `cfg["msi"]` is the number of MSI channels, the bands are the rest."""
+    f, w, d, m = cfg["family"], cfg["width"], cfg["depth"], int(cfg["msi"])
+    stage = {
+        "fusion_concat": lambda: [N("fuse_concat", msi=m)],
+        "fusion_gated": lambda: [N("fuse_gated", msi=m)],
+        "fusion_attn": lambda: [N("fuse_cross_attn", msi=m, heads=2, dim=2 * max(w // 2, 1))],
+        "fusion_inject": lambda: [N("fuse_concat", msi=m), N("fuse_inject", msi=m)],
+        "fusion_hybrid": lambda: [
+            N("fuse_gated", msi=m),
+            N("fuse_cross_attn", msi=m, heads=2, dim=2 * max(w // 2, 1)),
+            N("fuse_inject", msi=m),
+        ],
+    }
+    if f not in stage:
+        raise ValueError(f"unknown fusion family {f!r}")
+    return S(*[n for _ in range(d) for n in stage[f]()], N("fusion_out", msi=m))
+
+
 DOMAINS = {
     "tabular": (TABULAR, tabular, "vec", "cls"),
     "image": (IMAGE, image, "map", "cls"),
@@ -305,6 +330,7 @@ DOMAINS = {
     "recsys": (RECSYS, recsys, "ids", "cls"),
     "reconstruction": (RECONSTRUCTION, reconstruction, "map", "dense"),
     "hsi_sr": (HSI_SR, hsi_sr, "map", "sr"),
+    "hsi_fusion": (HSI_FUSION, hsi_fusion, "map", "fuse"),
 }
 
 

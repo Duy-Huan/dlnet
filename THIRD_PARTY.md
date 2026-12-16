@@ -232,7 +232,9 @@ Differences from the original: no dropout or stochastic depth; the `attn_mask` b
 | Zamir et al., Restormer, CVPR 2022 (transposed attention, arXiv:2111.09881), used across two modalities | `fuse_cross_attn` |
 | Yokoya et al., IEEE TGRS 2012 (coupled NMF); Simoes et al., IEEE TGRS 2015 (HySure): the spectral-response observation model | `fuse_inject` |
 
-Not done: the `--task fusion` data protocol (MSI simulated with a spectral response, Wald protocol), a fusion family or preset, the plugin switch, the exported `predict.py` taking two inputs, and the specific CDDFuse / MCNet architectures.
+Used by the `hsi_sr` plugin (`--task fusion`, families `fusion_*`, the classical reference `dlnet/hsi_fusion_ref.py`, a per-pixel low-rank least squares after the subspace models of Bioucas-Dias et al., IEEE JSTARS 2012 and Simoes et al., IEEE TGRS 2015; a simplified variant, not a reproduction of a published method).
+
+Not done: the specific CDDFuse / MCNet architectures, a real LR-HSI / HR-MSI sensor pair (the MSI is simulated), spatial regularisation or an estimated blur / response in the classical reference.
 
 ### v2.6.0: HSI super-resolution, hybrid line (`dlnet/zoo/ops_hsisr_hybrid.py`)
 

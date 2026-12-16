@@ -255,6 +255,11 @@ def _hsi_sr(tmp, leak):
     return tmp / "sr.npz", ["--sr-patch", "16"]
 
 
+def _hsi_sr_fusion(tmp, leak):
+    path, extra = _hsi_sr(tmp, leak)
+    return path, [*extra, "--task", "fusion", "--msi-bands", "3"]
+
+
 DATASETS = {
     "tabular": _tabular,
     "image_classification": _image_classification,
@@ -273,6 +278,7 @@ DATASETS = {
     "recsys": _recsys,
     "hsi": _hsi,
     "hsi_sr": _hsi_sr,
+    "hsi_sr:fusion": _hsi_sr_fusion,
 }
 NAMES = sorted(plugins._registry())
 CASES = sorted(DATASETS)  # "plugin" or "plugin:variant" (a task of an existing plugin)
@@ -288,8 +294,12 @@ TRAIN_EXTRA = {
     "tabular:multilabel": ["--target", "l1,l2,l3"],
 }  # train.py options the data file cannot carry
 NEW_INPUT = {
-    "hsi_sr": np.random.default_rng(1).random((16, 16, 6)).astype(np.float32)
+    "hsi_sr": np.random.default_rng(1).random((16, 16, 6)).astype(np.float32),
+    "hsi_sr:fusion": np.random.default_rng(1).random((16, 16, 6)).astype(np.float32),
 }  # one LR cube
+NEW_MSI = {
+    "hsi_sr:fusion": np.random.default_rng(2).random((32, 32, 3)).astype(np.float32)
+}  # its high-resolution MSI (scale 2): the second input of a fusion package
 
 
 def _args(plugin, path, extra, seed=0):
@@ -494,7 +504,11 @@ def test_exported_package_trains_and_predicts_standalone(name, dataset, tmp_path
     new = tmp_path / "new.npy"
     if name in NEW_INPUT:  # inputs of a different shape than the training file
         np.save(new, NEW_INPUT[name])
-    r = run("predict.py", "--data", str(new if name in NEW_INPUT else path))
+    more = []
+    if name in NEW_MSI:
+        np.save(tmp_path / "msi.npy", NEW_MSI[name])
+        more = ["--msi", str(tmp_path / "msi.npy")]
+    r = run("predict.py", "--data", str(new if name in NEW_INPUT else path), *more)
     assert r.returncode == 0, r.stderr[-800:]
 
 

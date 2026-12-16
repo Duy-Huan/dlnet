@@ -190,7 +190,8 @@ DATA, CUBE_KEY = {data!r}, {cube_key!r}
 p = use(BASELINES[0])
 dc = p.cfg["data"]
 data = p.hsi_sr_data.build(p.hsi_sr_data.load(DATA, CUBE_KEY), scale=dc["scale"], patch=dc["patch"],
-                           seed=p.cfg["split_seed"], degradation=dc["degradation"])
+                           seed=p.cfg["split_seed"], degradation=dc["degradation"],
+                           **{{k: dc[k] for k in ("task", "msi_bands", "response") if k in dc}})
 print(data["info"])
 """,
     "forecasting": """
@@ -339,13 +340,15 @@ if plt is not None:
 # One band of a test tile: the low-resolution input, bicubic interpolation, the best saved baseline, the truth
 best = max(RESULTS, key=lambda n: RESULTS[n]["val"]["score"]) if RESULTS else BASELINES[0]
 p, model, meta, cfg = evaluate_saved(best)
-s, band = cfg["data"]["scale"], data["in_dim"] // 2
+s, band = cfg["data"]["scale"], data["out_dim"] // 2
+fusion = cfg["data"].get("task") == "fusion"  # the input is the packed [upsampled HSI | MSI]
+lr = data["Xlr"]["te"] if fusion else data["Xte"]
 with torch.no_grad():
     sr = model(data["Xte"][:1])[0, band].numpy()
-bic = p.hsi_sr_data.upsample(data["Xte"][:1], s, "bicubic")[0, band].numpy()
+bic = p.hsi_sr_data.upsample(lr[:1], s, "bicubic")[0, band].numpy()
 if plt is not None:
     fig, ax = plt.subplots(1, 4, figsize=(14, 4))
-    for a, img, t in zip(ax, (data["Xte"][0, band].numpy(), bic, sr, data["yte"][0, band].numpy()),
+    for a, img, t in zip(ax, (lr[0, band].numpy(), bic, sr, data["yte"][0, band].numpy()),
                          ("low resolution", "bicubic", best, "ground truth")):
         a.imshow(img, cmap="gray"); a.set_title(t, fontsize=9); a.axis("off")
     plt.show()

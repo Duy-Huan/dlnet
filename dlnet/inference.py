@@ -42,10 +42,14 @@ def _npz(path, key):
     return np.asarray(z[key])
 
 
-def prepare_input(meta, cfg, path):
-    """New data file -> model input, with the TRAINING statistics of preprocess.json."""
+def prepare_input(meta, cfg, path, msi=None):
+    """New data file -> model input, with the TRAINING statistics of preprocess.json.
+
+    `msi`: the high-resolution multispectral image of a fusion package (the second input)."""
     pre, keys = meta["preprocess"], cfg.get("data", {})
     t = pre["type"]
+    if msi and not (t == "hsi_sr" and pre.get("fusion")):
+        raise SystemExit("--msi is only for fusion packages (trained with --task fusion)")
     if t == "table":
         import core
 
@@ -111,6 +115,11 @@ def prepare_input(meta, cfg, path):
         if len(cube) != 1:
             raise SystemExit(f"{path}: give one low-resolution cube (H, W, bands), got {len(cube)}")
         try:
+            if pre.get("fusion"):
+                if not msi:
+                    raise SystemExit("this is a fusion package: give the high-resolution multispectral "
+                                     "image with --msi")  # fmt: skip
+                return hsi_sr_data.FusionTiles(cube[0], hsi_sr_data.load_msi(msi), pre)
             return hsi_sr_data.Tiles(cube[0], pre)
         except ValueError as e:
             raise SystemExit(str(e)) from None
@@ -171,8 +180,8 @@ def predict(model, meta, X, batch=1024, device="cpu"):
     return pred.reshape(X.map_shape) if hasattr(X, "map_shape") else pred
 
 
-def predict_file(model, meta, cfg, path, device="cpu"):
-    return predict(model, meta, prepare_input(meta, cfg, path), device=device)
+def predict_file(model, meta, cfg, path, device="cpu", msi=None):
+    return predict(model, meta, prepare_input(meta, cfg, path, msi), device=device)
 
 
 # ---------------------------------------------------------------------------- export

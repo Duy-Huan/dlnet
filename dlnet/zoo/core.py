@@ -457,7 +457,7 @@ def build_model(cfg: dict, in_dim=None, out_dim=None) -> nn.Module:
     body, kind, dims = _build(cfg["spec"], inp["kind"], tuple(inp["dims"]))
     if cfg.get("head") == "none":  # the spec already produces the output (a generator)
         return body
-    if str(cfg.get("head", "")).startswith("sr") and (
+    if (str(cfg.get("head", "")).startswith("sr") or cfg.get("head") == "fuse") and (
         kind != "map" or tuple(dims[1:]) != tuple(inp["dims"][1:])
     ):
         raise ValueError("a super-resolution body must keep the spatial size of its input")
