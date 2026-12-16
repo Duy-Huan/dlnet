@@ -152,6 +152,23 @@ MCP server over stdio (`dlnet mcp --stdio`: no port, no token) and registration 
 | `--keyfile` |  |  | TLS private key (PEM) |
 | `--quiet` |  |  | no access log |
 
+## `dlnet chat`
+
+chat with Claude Code, Codex or agy; the agent calls DLNet's MCP tools (one message with --message, a loop without it)
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `--provider` |  |  | the agent CLI (default: the chat's, else claude) (one of: claude, codex, agy) |
+| `--model` |  |  | model to ask for (default: the CLI's own) |
+| `--session` |  |  | continue this chat (its id, or the first characters of it) |
+| `--message` |  |  | send this message, print the answer and stop |
+| `--permission` |  |  | ask = read-only DLNet tools (default) \| approve_safe = + tools that start work \| accept_edits = + file edits \| full = everything, nothing is asked (one of: ask, approve_safe, accept_edits, full) |
+| `--effort` |  |  | reasoning effort of the agent (one of: low, medium, high, xhigh, max) |
+| `--list` |  |  | list the chats and stop |
+| `--json` |  |  | print JSON (one document per message) |
+| `--timeout` |  |  | seconds one answer may take (default 1800) |
+| `--workspace` |  | `.` | the workspace folder (default: $DLNET_WORKSPACE, else the current folder) |
+
 ## `dlnet trials`
 
 real trainings of designed networks: start, follow, compare, report (trials/<id>/ of the workspace; also in the dashboard and as MCP tools)

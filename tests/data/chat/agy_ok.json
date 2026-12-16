@@ -1,0 +1,1 @@
+{"conversation_id":"c0ffee00-0000-4000-8000-000000000002","status":"SUCCESS","response":"pong","error":"","duration_seconds":1.5,"num_turns":1,"usage":{"input_tokens":120,"output_tokens":3,"thinking_tokens":0,"cache_read_tokens":40,"total_tokens":163},"finished_reason":"stop"}

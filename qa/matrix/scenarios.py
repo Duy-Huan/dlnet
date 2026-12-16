@@ -239,6 +239,7 @@ def ops_scenarios() -> list[dict]:
         "env": ("env scan / plan / status / setup --dry-run", ["cli:env"], 300),
         "unfold": ("deep unfolding on a synthetic inverse problem", ["cli:unfold", "plugin:unfold"], 600),
         "advisor": ("a fake agent CLI proposes specs through --advisor-cmd; DLNet evaluates them", ["cli:design:--advisor", "cli:design:--advisor-cmd"], 600),
+        "chat": ("`dlnet chat` with a fake agent CLI: one message, --json, --list, resume, a failing and a missing CLI, a terminal-only command", ["cli:chat", "cli:chat:--message", "cli:chat:--json", "cli:chat:--list", "cli:chat:--session", "cli:chat:--permission", "cli:chat:--model"], 300),
         "colab": ("colab commands without the colab program or login: a clear message, no traceback", ["cli:colab"], 180),
         "uninstall": ("uninstall --dry-run lists the plan and removes nothing; update --check answers", ["cli:uninstall", "cli:update", "lifecycle:uninstall"], 180),
         "paper": ("paper check / build on a card", ["cli:paper", "cli:paper:cards"], 600),

@@ -87,6 +87,115 @@
   "positional": true,
   "what": "option path of `dlnet advise`"
  },
+ "cli:chat": {
+  "group": "cli",
+  "what": "command `dlnet chat`"
+ },
+ "cli:chat:--effort": {
+  "choices": [
+   "low",
+   "medium",
+   "high",
+   "xhigh",
+   "max"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --effort of `dlnet chat`"
+ },
+ "cli:chat:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet chat`"
+ },
+ "cli:chat:--list": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --list of `dlnet chat`"
+ },
+ "cli:chat:--message": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --message of `dlnet chat`"
+ },
+ "cli:chat:--model": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --model of `dlnet chat`"
+ },
+ "cli:chat:--permission": {
+  "choices": [
+   "ask",
+   "approve_safe",
+   "accept_edits",
+   "full"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --permission of `dlnet chat`"
+ },
+ "cli:chat:--provider": {
+  "choices": [
+   "claude",
+   "codex",
+   "agy"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --provider of `dlnet chat`"
+ },
+ "cli:chat:--session": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --session of `dlnet chat`"
+ },
+ "cli:chat:--timeout": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --timeout of `dlnet chat`"
+ },
+ "cli:chat:--workspace": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --workspace of `dlnet chat`"
+ },
  "cli:colab": {
   "group": "cli",
   "what": "command `dlnet colab`"
@@ -4237,6 +4346,10 @@
  "ui:form:advise": {
   "group": "ui",
   "what": "dashboard form `advise`"
+ },
+ "ui:form:chat": {
+  "group": "ui",
+  "what": "dashboard form `chat`"
  },
  "ui:form:colab": {
   "group": "ui",

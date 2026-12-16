@@ -1923,6 +1923,43 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:chat",
+    "cli:chat:--effort",
+    "cli:chat:--json",
+    "cli:chat:--list",
+    "cli:chat:--message",
+    "cli:chat:--model",
+    "cli:chat:--permission",
+    "cli:chat:--provider",
+    "cli:chat:--session",
+    "cli:chat:--timeout",
+    "cli:chat:--workspace"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_chat DONE ok=11 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-chat",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" chat",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet chat`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:colab",
     "cli:colab:--block-units",
     "cli:colab:--json",
@@ -6965,6 +7002,38 @@
    "tier": "automated",
    "timeout": 900,
    "title": "operation: doctor, info, selfcheck, completion (bash, zsh, fish), zoo, quickstart"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:chat",
+    "cli:chat:--json",
+    "cli:chat:--list",
+    "cli:chat:--message",
+    "cli:chat:--model",
+    "cli:chat:--permission",
+    "cli:chat:--session"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: OPS_CHAT DONE ok=\\d+ bad=0"
+   ],
+   "group": "OPS",
+   "human_steps": "",
+   "id": "OPS-chat",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/ops.py\" chat",
+   "support": [
+    "lib.py",
+    "ops.py"
+   ],
+   "tier": "automated",
+   "timeout": 300,
+   "title": "operation: `dlnet chat` with a fake agent CLI: one message, --json, --list, resume, a failing and a missing CLI, a terminal-only command"
   },
   {
    "axes": {},
@@ -15773,6 +15842,7 @@
     "ui:asset:js/pages/workspace.js",
     "ui:asset:js/router.js",
     "ui:form:advise",
+    "ui:form:chat",
     "ui:form:colab",
     "ui:form:completion",
     "ui:form:design",
