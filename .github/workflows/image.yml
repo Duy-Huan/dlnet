@@ -47,6 +47,21 @@ jobs:
           # the package name depends on the Ubuntu release: qemu-user-binfmt (new) or qemu-user-static (old)
           sudo apt-get install -y podman qemu-user-binfmt || sudo apt-get install -y podman qemu-user-static
           podman --version
+      - name: Registry credentials and a Docker Hub mirror
+        # Same steps as .github/actions/podman-registry, inline: this job checks out an older tag when it
+        # is dispatched by hand, and that tag has no such action.
+        run: |
+          podman logout --all || true
+          rm -f "$HOME/.docker/config.json" "$HOME/.config/containers/auth.json" "${XDG_RUNTIME_DIR:-/nonexistent}/containers/auth.json"
+          mkdir -p "$HOME/.config/containers/registries.conf.d"
+          cat > "$HOME/.config/containers/registries.conf.d/mirror.conf" <<'CONF'
+          [[registry]]
+          prefix = "docker.io"
+          location = "docker.io"
+
+          [[registry.mirror]]
+          location = "mirror.gcr.io"
+          CONF
       - name: Multi-architecture build
         run: |
           podman build --platform linux/amd64,linux/arm64 --manifest "localhost/dlnet:${V}" -f Containerfile .

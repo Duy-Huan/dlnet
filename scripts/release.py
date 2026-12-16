@@ -180,7 +180,8 @@ def _git(*args: str, root: Path = ROOT) -> str:
 def docs_errors(changed: list[str]) -> list[str]:
     """agent.md sec. 17 rule 0: a change to the package comes with README.md and a hand-written
     doc/ page (doc/cli.md, doc/zoo.md are generated and do not count)."""
-    if not any(f.startswith("dlnet/") for f in changed):
+    # dlnet/__init__.py alone is the version line of the release commit, not a change to the package
+    if not any(f.startswith("dlnet/") and f != "dlnet/__init__.py" for f in changed):
         return []
     errors = []
     if "README.md" not in changed:

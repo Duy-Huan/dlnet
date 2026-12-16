@@ -6,6 +6,13 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+## [2.8.1] - 2026-12-17
+
+### Fixed
+- **Container image job (`image.yml`) and CI job `container`**: the 2.8.0 image build (and then the CI job `container`) died pulling `python:3.12-slim` with "unable to retrieve auth token: unauthorized" because the runner carried stale docker.io credentials. The job now drops every saved registry login (`podman logout --all`, `~/.docker/config.json`, `auth.json`) and lets Podman try `mirror.gcr.io` before Docker Hub, before the build (a shared action `.github/actions/podman-registry` for CI, the same steps inline in `image.yml`, which builds an older tag when dispatched by hand). There is no 2.8.0 image: `ghcr.io/duy-huan/dlnet:latest` moves from 2.7.0 to 2.8.1.
+
+- **Docs rule on a patch release**: `release.py docs` no longer counts `dlnet/__init__.py` alone (the version line of the release commit) as a change to the package, so a release that only touches CI files does not demand README and doc pages.
+
 ## [2.8.0] - 2026-12-17
 
 ### Added

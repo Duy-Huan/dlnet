@@ -3043,3 +3043,35 @@ def test_torchscript_export_says_so_when_torch_has_no_torchscript(tmp_path, monk
     monkeypatch.delattr(torch.jit, "trace", raising=False)
     with pytest.raises(SystemExit, match=r"TorchScript.*\.pt2"):
         inference.export(torch.nn.Linear(2, 2).eval(), torch.zeros(1, 2), tmp_path / "m.ts")
+
+
+@pytest.mark.regression
+def test_podman_builds_clear_stale_registry_credentials_and_have_a_mirror():
+    """2.8.0: `podman build` died pulling python:3.12-slim with "unable to retrieve auth token:
+    unauthorized" on the runner (stale docker.io credentials), in image.yml and in the CI job
+    `container`. Both must run the shared action before they build."""
+    from pathlib import Path
+
+    import yaml
+
+    root = Path(__file__).resolve().parent.parent
+    action = yaml.safe_load((root / ".github/actions/podman-registry/action.yml").read_text())
+    run = action["runs"]["steps"][0]["run"]
+    assert "podman logout --all" in run and ".docker/config.json" in run and "auth.json" in run
+    assert "mirror.gcr.io" in run and "registries.conf.d" in run
+    wf = ".github/workflows/"
+    steps = yaml.safe_load((root / wf / "ci.yml").read_text())["jobs"]["container"]["steps"]
+    uses = [i for i, s in enumerate(steps) if s.get("uses") == "./.github/actions/podman-registry"]
+    build = [i for i, s in enumerate(steps) if "test_container" in str(s.get("run", ""))]
+    assert uses and build and uses[0] < build[0]
+    # image.yml checks out an older tag when dispatched by hand: it carries the same steps inline
+    steps = yaml.safe_load((root / wf / "image.yml").read_text())["jobs"]["image"]["steps"]
+    prep = [
+        i
+        for i, s in enumerate(steps)
+        if s.get("run") == run.replace("        ", "").strip()
+        or "podman logout --all" in str(s.get("run", ""))
+    ]
+    build = [i for i, s in enumerate(steps) if "podman build" in str(s.get("run", ""))]
+    assert prep and build and prep[0] < build[0]
+    assert "mirror.gcr.io" in steps[prep[0]]["run"] and "auth.json" in steps[prep[0]]["run"]
