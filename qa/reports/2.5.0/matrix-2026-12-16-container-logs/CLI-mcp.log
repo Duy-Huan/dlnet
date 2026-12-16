@@ -1,0 +1,8 @@
+OK cli:mcp
+OK cli:mcp:--allow-fetch
+OK cli:mcp:--allow-host
+OK cli:mcp:--allow-origin
+OK cli:mcp:--certfile
+OK cli:mcp:--generate-token
+OK cli:mcp:--host
+OK cli:mcp:--json

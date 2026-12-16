@@ -1,0 +1,12 @@
+Ctrl-C: exit code -9
+ROW FAIL Fail: Ctrl-C printed a traceback:
+tention: 144 training images: global attention needs much data
+[seeds] 86/86 candidates, rankers ['prior']; first: ['mlp', 'mlp', 'mlp', 'mlp', 'mlp']
+[cost] 8 candidates; FLOPs/sample min 10,240 median 33,280 max 395,264
+[evolve] generation 1: 8 children of ['tide_mlp', 'realmlp', 'zoo_lowrank_linear_moe']
+[hparams] estimating lr / batch size / weight decay for the finalists
+[hparams] zoo_lowrank_linear_moe: searched val=-0.0983 estimated val=-0.1154 -> searched
+[hparams] zoo_mlp_moe: searched val=-0.0987 estimated val=-0.0999 -> searched
+[hparams] resmlp: searched val=-0.1092 estimated val=-0.1014 -> searched
+[hparams] zoo_tide_block: searched val=-0.1086 estimated val=-0.1009 -> searched
+

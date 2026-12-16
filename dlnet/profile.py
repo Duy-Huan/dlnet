@@ -128,6 +128,7 @@ def profile(data: dict) -> dict:
         "n_train": int(n),
         "n_features": int(d),
         "n_classes": len(data["classes"]) if data["classes"] else None,
+        "out_dim": int(data.get("out_dim") or 0) or None,
         "primary_metric": data["primary"],
         "intrinsic_dim": round(d_int, 2),
         "scaling_exponent_hat": round(4.0 / max(d_int, 1e-6), 3)

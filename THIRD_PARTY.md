@@ -221,6 +221,29 @@ Ported from the authors' code (read in full, pinned commits) and compared numeri
 
 Differences from the original: no dropout or stochastic depth; the `attn_mask` buffer is computed from the size at each call (so any size works); the block pads to a multiple of the window by reflection (replication for tiny maps) and crops, where SwinIR pads outside the network. The full MST / MST++ U-shaped networks and SwinIR's up-sampling tail are not ported: the trunk is the zoo's `srN` head.
 
+### v2.6.0: HSI super-resolution, fusion line (`dlnet/zoo/ops_hsisr_fusion.py`)
+
+**Written from the papers, no code consulted or copied.** The reference repositories for fusion (CDDFuse, MCNet) carry no licence, so their code was not used. Licence of the ideas: not applicable (papers). Tests (`tests/test_hsisr_fusion.py`) use closed forms (dense spectral response, an independent einsum reference of the attention).
+
+| Paper | Op in DLNet |
+|---|---|
+| Yang et al., PanNet, ICCV 2017 (input concatenation) | `fuse_concat` |
+| Arevalo et al., Gated Multimodal Units, 2017 (arXiv:1702.01992) | `fuse_gated` |
+| Zamir et al., Restormer, CVPR 2022 (transposed attention, arXiv:2111.09881), used across two modalities | `fuse_cross_attn` |
+| Yokoya et al., IEEE TGRS 2012 (coupled NMF); Simoes et al., IEEE TGRS 2015 (HySure): the spectral-response observation model | `fuse_inject` |
+
+Not done: the `--task fusion` data protocol (MSI simulated with a spectral response, Wald protocol), a fusion family or preset, the plugin switch, the exported `predict.py` taking two inputs, and the specific CDDFuse / MCNet architectures.
+
+### v2.6.0: HSI super-resolution, hybrid line (`dlnet/zoo/ops_hsisr_hybrid.py`)
+
+**Written from the paper's scheme, no code consulted or copied.** Licence of the ideas: not applicable (paper). Tests (`tests/test_hsisr_hybrid.py`) compare the stage with the dense forward operator.
+
+| Paper | Op / family in DLNet |
+|---|---|
+| Zhang & Ghanem, CVPR 2018, ISTA-Net (arXiv:1706.07929) | `sr_unfold_init`, `sr_pg_stage`, `sr_unfold_out`; family `unfold` |
+
+Not ported: learned step sizes per stage beyond one scalar, the symmetric ISTA-Net+ transform pair, a non-circular boundary, and an operator estimated from the data (the Gaussian blur width is a search parameter).
+
 ### v2.6.0: HSI super-resolution, tensor line (`dlnet/zoo/ops_hsisr_tensor.py`)
 
 **Written from the papers' equations, no code consulted or copied**, so there is no numerical comparison with an original; closed-form tests (`tests/test_hsisr_tensor.py`) compare each op with the dense operator it factorises. Licence of the ideas: not applicable (papers).

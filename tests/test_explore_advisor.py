@@ -168,3 +168,16 @@ def test_a_profile_without_a_problem_spec_still_gets_advice_and_a_broken_one_is_
     assert e.value.error_id == "E-PROFILE-UNUSABLE"
     bad.write_text(json.dumps(old))  # no problem_spec block: the plugin comes from the profile
     assert cli.main(["advise", str(bad)]) == 0
+
+
+def test_check_rejects_a_module_of_another_domain(monkeypatch):
+    out = explore.advise("tabular", prof(n_train=5000, intrinsic=2.0, n_features=40))
+    monkeypatch.setitem(explore.DOMAIN, "tabular", "no_such_domain")
+    assert any("does not serve" in p for p in explore.check(out))
+
+
+def test_the_text_output_lists_the_modules(tmp_path, capsys):
+    p = prof(n_train=5000, intrinsic=2.0, n_features=40)
+    (tmp_path / "profile.json").write_text(json.dumps({**p, "plugin": "tabular"}))
+    assert cli.main(["advise", str(tmp_path)]) == 0
+    assert "modules:" in capsys.readouterr().out

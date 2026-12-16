@@ -348,8 +348,7 @@ class _Importer:
             "neg",
         ):
             f = f[:-1]  # in-place: the same value (verify compares the outputs)
-            if n.op == "call_method" and isinstance(n.args[0], torch.fx.Node):
-                inplace_of = n.args[0]  # x.mul_(g): later reads of x read this node
+            inplace_of = n.args[0]  # x.mul_(g): later reads of x read this node
         tens = [a for a in n.args if is_t(a)]
         if f == "getitem" and not getattr(n, "node", n).users:
             return  # an unused item (`y, _ = rnn(x)`)

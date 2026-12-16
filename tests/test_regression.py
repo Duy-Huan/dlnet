@@ -2694,6 +2694,10 @@ def test_codex_stdio_entry_is_read_without_a_toml_parser(tmp_path, monkeypatch):
 
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     monkeypatch.setattr(mcp_clients, "tomllib", None)
+    assert mcp_clients.entry("codex") is None  # no config yet: nothing to read
+    (tmp_path / "config.toml").write_text('model = "x"\n')
+    assert mcp_clients.entry("codex") is None  # a config without the DLNet table
+    (tmp_path / "config.toml").unlink()
     r = mcp_clients.connect_stdio("codex", "/bin/dlnet", ["mcp", "--stdio", "--workspace", "/w"])
     assert r["entry"] == {"url": None, "auth": None, "command": "/bin/dlnet",
                           "args": ["mcp", "--stdio", "--workspace", "/w"]}  # fmt: skip

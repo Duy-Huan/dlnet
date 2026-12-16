@@ -19,6 +19,10 @@ from .space import SWAP_TAGS
 OUTSIDE_THE_GRAMMAR = {
     "up_deconv": "used by the DCGAN generator of `dlnet gan` (gan_run.py), not by search",
     "up_bilinear": "no preset, family or grammar tag names it; usable in hand-written specs only",
+    **{
+        name: "needs the packed [hsi | msi] two-input state; the `--task fusion` data protocol is not built yet"
+        for name in ("fuse_concat", "fuse_gated", "fuse_cross_attn", "fuse_inject", "fusion_out")
+    },
 }
 
 # Input shapes the presets are offered for (the same set the preset tests sweep).

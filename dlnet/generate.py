@@ -29,7 +29,7 @@ TRAIN = {"lr": [1e-3, 3e-3], "wd": [1e-4, 1e-2], "batch": [64, 128]}
 def generate(profile: dict, n_per_family: int = 8, seed: int = 0) -> list[dict]:
     rng = np.random.default_rng(seed)
     in_dim = profile["n_features"]
-    out_dim = profile["n_classes"] or 1
+    out_dim = profile.get("out_dim") or profile["n_classes"] or 1
     cands, seen = [], set()
     for fam in families.TABULAR:
         for _ in range(n_per_family * 4):

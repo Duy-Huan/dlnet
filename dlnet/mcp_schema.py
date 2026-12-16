@@ -22,7 +22,7 @@ DATA_ARGS = {
     "plugin": {**S, "description": "force a plugin: tabular | image | timeseries | hsi | hsi_sr | segmentation | graph | recsys "
                "(default: detected from the file)"},
     "target": {**S, "description": "tabular: name of the target column"},
-    "task": {**S, "enum": ["auto", "classification", "regression"], "description": "default auto"},
+    "task": {**S, "enum": ["auto", "classification", "regression", "multilabel"], "description": "default auto"},
     "x_key": {**S, "description": "arrays (.npz): name of the inputs (default X)"},
     "y_key": {**S, "description": "arrays (.npz): name of the targets (default y)"},
     "gt": {**S, "description": "hyperspectral: ground-truth file (.mat / .npy) of the cube given as data"},
