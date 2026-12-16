@@ -6,6 +6,8 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-16
+
 ### Added
 - **`dlnet advise`** (`dlnet/explore.py`, first slice of upgrade/v2.7.0.md): a dataset-to-method advisor. From a run's `profile.json` (ProblemSpec block, intrinsic dimension), the module catalog and optionally the meta store it lists ordered hypotheses (families, the profile field behind each reason, catalog modules, a falsifier with the validation noise) and always reserves one slot for a family the rules did not favour. Deterministic, no network, no agent; `explore.check` accepts only family and catalog names. The rules are unmeasured priors (see doc/algorithms.md 3c).
 - **HSI super-resolution, fusion line (blocks only)** (v2.6.0, `dlnet/zoo/ops_hsisr_fusion.py`): ops `fuse_concat`, `fuse_gated` (gated multimodal unit), `fuse_cross_attn` (queries from the HSI, keys and values from the MSI, attention across channels), `fuse_inject` (spectral-response data-consistency step) and `fusion_out`. The two inputs of LR-HSI + HR-MSI fusion travel packed in channels as `[hsi | msi]`. The blocks are registered and tested but not in any search grammar yet: the `--task fusion` data protocol of `hsi_sr` does not exist. Written from the papers.
@@ -31,6 +33,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 ### Changed
 - **Every error has an id and a next step**: the remaining `SystemExit(message)` sites of the CLI modules are `CliError`s and all `ServiceError`s (MCP tools, dashboard) carry an `error_id` from `dlnet/errors.py` (21 new ids, e.g. `E-NOT-FOUND`, `E-PATH-REFUSED`, `E-JOB-BUSY`, `E-FILE-MISSING`, `E-DISK-WRITE`, `E-DATA-EMPTY`). Messages from the loaders that also run inside exported packages (`core.py`, `array_data.py`, ...) are mapped to `E-INPUT-INVALID` by the CLI. Exit code of those input errors is now 2 (was 1). `tests/test_error_catalog.py` fails for a new site without an id.
 - `promote.yml` is manual (`workflow_dispatch`): a push to `dev` only runs CI, and the agent that owns `main` starts the `dev -> main` merge and the release by hand.
+- **Known limitations that affect a verdict (fixed in 2.6.1)**: for `hsi` with a patch model the default split is still by pixel, so the verdict is computed on a split with spatial leakage (the leaderboard warns; use `--split block` for an honest number); and with `runs = 1` the reported `+/-` is only the validation sampling error, which can be several times smaller than the seed-to-seed gap on cheap budgets, so a "clearly beats" verdict at a small budget is indicative only.
 
 ### Fixed
 - `dlnet mcp list/register` on Python 3.10 (no `tomllib`) now reads a stdio entry of the Codex config with its `command` and `args` (the line-based fallback returned only `url` and `auth`).
