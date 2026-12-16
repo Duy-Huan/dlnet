@@ -1,0 +1,323 @@
+"""The library plan and its progress report (upgrade/v2.10.0.md, `doc/library-catalog.md`).
+
+`PLAN` is the hand-kept source table: one row per candidate source or idea, with the repo (or the
+paper), its licence, the module axis it adds and a status: `ported` (the ops exist), `planned` or
+`rejected` (with the reason). `metrics()` joins it with the registry: ops per domain and kind, the
+share the grammar reaches, how many licences are recorded. `problems()` is what the tests run on the
+table; `library_md()` renders the generated page.
+
+Rules the table enforces: a ported row names existing ops with a known licence and no op belongs to
+two rows (de-duplication); a planned or rejected row says why; a source whose licence forbids
+redistribution is `rejected` and its idea is rewritten from the paper (`repo` starts with `paper:`).
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from . import catalog, reach
+from .core import OPS
+
+STATUSES = ("ported", "planned", "rejected")
+_REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+NO_LICENCE = "none stated (written from the paper)"
+
+
+def _row(track, candidate, repo, licence, axis, status, ops=(), reason="", commit=""):
+    return {"track": track, "candidate": candidate, "repo": repo, "licence": licence, "axis": axis,
+            "status": status, "ops": list(ops), "reason": reason, "commit": commit}  # fmt: skip
+
+
+INVERSE = "inverse problems and unrolling"
+TENSOR = "tensor networks"
+SEQUENCE = "efficient sequence layers"
+TABULAR = "tabular"
+HSI = "hsi super-resolution and fusion"
+OTHER = "other domains (to research)"
+
+PLAN: list[dict[str, Any]] = [
+    _row(
+        INVERSE,
+        "ISTA-Net proximal-gradient stage with an explicit blur + decimation operator",
+        "paper: Zhang and Ghanem, ISTA-Net (CVPR 2018, arXiv:1706.07929)",
+        "not applicable",
+        "computation by an unrolled solver",
+        "ported",
+        ["sr_unfold_init", "sr_pg_stage", "sr_unfold_out"],
+    ),
+    _row(
+        INVERSE,
+        "DeepInverse: matrix-free physics operators, DnCNN / DRUNet denoisers, unfolded architectures",
+        "deepinv/deepinv",
+        "BSD-3-Clause",
+        "plug-and-play denoisers, physics operators",
+        "planned",
+        reason="next track: read the clone, port the denoisers and the operator family",
+        commit="4379445e88a8",
+    ),
+    _row(
+        TENSOR,
+        "CP convolution (Lebedev et al., ICLR 2015)",
+        "paper: Lebedev et al., arXiv:1412.6553",
+        "not applicable",
+        "factorised convolution",
+        "ported",
+        ["cp_conv"],
+    ),
+    _row(
+        TENSOR,
+        "Low-rank spectral subspace (linear mixing model; HySure)",
+        "paper: Bioucas-Dias et al., JSTARS 2012; Simoes et al., TGRS 2015",
+        "not applicable",
+        "low-rank structure of spectra",
+        "ported",
+        ["spectral_subspace"],
+    ),
+    _row(
+        TENSOR,
+        "TensorLy-Torch: factorised CP / Tucker / TT convolutions, regression and contraction layers, tensor dropout",
+        "tensorly/tensorly-torch",
+        "BSD-3-Clause",
+        "factorised layers",
+        "planned",
+        reason="track 3: TT / Tucker convolutions and contraction layers are not in the zoo",
+        commit="25c915d55447",
+    ),
+    _row(
+        TENSOR,
+        "tntorch: tensor-train tensors with cross-approximation (arXiv:2206.11128)",
+        "tensor-train/tntorch",
+        "to check",
+        "tensor-train layers",
+        "planned",
+        reason="not cloned yet: licence and code unread; needs a clone",
+    ),
+    _row(
+        SEQUENCE,
+        "flash-linear-attention: GLA, GSA, DeltaNet, Mamba2, RWKV6, HGRN2, Rebased (pure PyTorch parts)",
+        "fla-org/flash-linear-attention",
+        "MIT",
+        "linear-time token mixing",
+        "planned",
+        reason="track 4: check the overlap with the existing gated-delta, RWKV and Mamba ops first (de-duplication)",
+        commit="e84f38985618",
+    ),
+    _row(
+        TABULAR,
+        "TabM: efficient ensembles (BatchEnsemble-style adapters, piecewise-linear embeddings)",
+        "yandex-research/tabm",
+        "Apache-2.0",
+        "parameter-efficient ensembles, numerical embeddings",
+        "planned",
+        reason="track 5: the ensemble head exists; port what is genuinely missing",
+        commit="b53fd7cf2d9b",
+    ),
+    _row(
+        TABULAR,
+        "TabPFN-style in-context blocks (no pretrained weights)",
+        "paper: Hollmann et al., TabPFN (ICLR 2023, Nature 2025)",
+        "not applicable",
+        "in-context learning over rows and columns",
+        "planned",
+        reason="track 5: written from the papers",
+    ),
+    _row(
+        HSI,
+        "SwinIR residual Swin transformer block (RSTB)",
+        "JingyunLiang/SwinIR",
+        "Apache-2.0",
+        "shifted-window attention",
+        "ported",
+        ["swinir_rstb"],
+        commit="6545850fbf8d",
+    ),
+    _row(
+        HSI,
+        "MST++ spectral-wise multi-head self-attention block (MSAB)",
+        "caiyuanhao1998/MST-plus-plus",
+        "MIT",
+        "attention across channels (bands)",
+        "ported",
+        ["spectral_msab"],
+        commit="fd96df0ad0ad",
+    ),
+    _row(
+        HSI,
+        "HSI-MSI fusion blocks: concatenation, gated multimodal unit, cross-attention, response injection",
+        "paper: Arevalo et al. 2017 (arXiv:1702.01992); Zamir et al., Restormer (arXiv:2111.09881); Yokoya et al. 2012; Simoes et al. 2015",
+        "not applicable",
+        "multimodal fusion",
+        "ported",
+        ["fuse_concat", "fuse_gated", "fuse_cross_attn", "fuse_inject", "fusion_out"],
+    ),
+    _row(
+        HSI,
+        "CST: spectral-spatial transformer (Tomchenshi/CST)",
+        "Tomchenshi/CST",
+        "MIT",
+        "spectral-spatial attention",
+        "planned",
+        reason="track 6: module ideas, not the whole network",
+        commit="23974f8a517b",
+    ),
+    _row(
+        HSI,
+        "HSSDCT: hybrid spatial-spectral dual-domain transformer",
+        "jemmyleee/HSSDCT",
+        NO_LICENCE,
+        "dual-domain attention",
+        "planned",
+        reason="no licence file: paper-only rewrite, no copied code",
+        commit="041ee5cb7cd3",
+    ),
+    _row(
+        HSI,
+        "CDDFuse and MCNet architectures (fusion)",
+        "Zhaozixiang1228/MMIF-CDDFuse",
+        NO_LICENCE,
+        "correlation-driven dual-branch fusion",
+        "planned",
+        reason="no licence file in either repo: paper-only rewrite, no copied code",
+    ),
+    _row(
+        HSI,
+        "DSTrans, EFGN, FusionMamba, LE-Mamba",
+        "paper: see upgrade/v2.10.0.md",
+        "to check",
+        "state-space and efficient fusion blocks",
+        "planned",
+        reason="not cloned yet: licences unread; needs clones",
+    ),
+    _row(
+        OTHER,
+        "PyTorch Geometric layers",
+        "pyg-team/pytorch_geometric",
+        "MIT",
+        "message-passing layers",
+        "planned",
+        reason="graph track: compare with ops_graph*.py first",
+        commit="d1f2f8642387",
+    ),
+    _row(
+        OTHER,
+        "Audio blocks (torchaudio, SpeechBrain), video, point sets, forecasting (tsai, neuralforecast), KAN, neural ODE",
+        "paper: see upgrade/v2.10.0.md",
+        "to check",
+        "domain blocks",
+        "planned",
+        reason="to research: repos not cloned yet",
+    ),
+]
+
+
+def problems(plan: list[dict[str, Any]]) -> list[str]:
+    """What is wrong with a plan table; [] when it is valid."""
+    found: list[str] = []
+    owner: dict[str, str] = {}
+    for r in plan:
+        who = r.get("candidate") or "<unnamed row>"
+        for k in ("candidate", "axis", "licence", "repo", "track"):
+            if not str(r.get(k, "")).strip():
+                found.append(f"{who}: empty {k}")
+        if r.get("status") not in STATUSES:
+            found.append(f"{who}: status {r.get('status')!r} is not one of {STATUSES}")
+        repo = str(r.get("repo", ""))
+        if repo.strip() and not (repo.startswith("paper:") or _REPO.match(repo)):
+            found.append(f"{who}: repo {repo!r} is neither owner/name nor `paper: ...`")
+        ops = list(r.get("ops", []))
+        if r.get("status") == "ported":
+            if not ops:
+                found.append(f"{who}: a ported row ports no op")
+            if str(r.get("licence", "")).strip().lower() in ("to check", "unknown"):
+                found.append(f"{who}: a ported row needs a known licence")
+            for name in ops:
+                if name not in OPS:
+                    found.append(f"{who}: op {name} is not registered")
+                if name in owner and owner[name] != who:
+                    found.append(f"{name}: claimed by two rows ({owner[name]!r} and {who!r})")
+                owner.setdefault(name, who)
+        else:
+            if ops:
+                found.append(f"{who}: only a ported row lists ops")
+            if not str(r.get("reason", "")).strip():
+                found.append(f"{who}: a {r.get('status')} row needs a reason")
+    return found
+
+
+def metrics() -> dict[str, Any]:
+    """Library-level numbers from the registry: ops per domain and kind, reach, licences."""
+    rows = catalog.entries()
+    per_domain: dict[str, int] = {}
+    per_kind: dict[str, int] = {}
+    for e in rows:
+        for d in e["domains"]:
+            per_domain[d] = per_domain.get(d, 0) + 1
+        for k in e["kin"]:
+            per_kind[k] = per_kind.get(k, 0) + 1
+    unrecorded = sum(1 for e in rows if e["licence"] in (None, catalog.UNRECORDED_LICENCE))
+    unreachable = len(reach.unreachable_ops())
+    return {
+        "ops": len(rows),
+        "per_domain": dict(sorted(per_domain.items())),
+        "per_kind": dict(sorted(per_kind.items())),
+        "unreachable": unreachable,
+        "reachable_share": 1 - unreachable / len(rows),
+        "with_licence": len(rows) - unrecorded,
+        "unrecorded_licence": unrecorded,
+    }
+
+
+def library_md() -> str:
+    """The body of doc/library-catalog.md."""
+    from .. import __version__
+
+    m = metrics()
+    out = [
+        f"# Library catalog (DLNet {__version__})",
+        "",
+        (
+            f"{m['ops']} ops in the registry. This page is the plan and the progress report of the "
+            "module library (upgrade/v2.10.0.md); the per-op table (source, licence, kinds, domains) "
+            "is [zoo.md](zoo.md), the sources and cross-checks are in "
+            "[THIRD_PARTY.md](../THIRD_PARTY.md). Rows and statuses come from "
+            "`dlnet/zoo/library.py` (`PLAN`), the numbers from the registry."
+        ),
+        "",
+        "## Library metrics",
+        "",
+        (
+            f"- ops: {m['ops']}; reachable by the grammar, a preset or a family: "
+            f"{m['reachable_share']:.1%} ({m['unreachable']} outside the grammar, listed in "
+            "`dlnet/zoo/reach.py`)"
+        ),
+        f"- licence recorded: {m['with_licence']}; not recorded yet: {m['unrecorded_licence']}",
+        "",
+        "| domain | ops |",
+        "|---|---|",
+        *[f"| {d} | {n} |" for d, n in m["per_domain"].items()],
+        "",
+        "| input kind | ops |",
+        "|---|---|",
+        *[f"| {k} | {n} |" for k, n in m["per_kind"].items()],
+        "",
+        "An op can serve several domains and kinds, so the columns do not add up to the number of ops.",
+        "",
+        "## Sources and status by track",
+    ]
+    for track in dict.fromkeys(r["track"] for r in PLAN):
+        out += [
+            "",
+            f"### {track}",
+            "",
+            "| candidate | source | licence | axis | status | ops / reason | commit |",
+            "|---|---|---|---|---|---|---|",
+        ]
+        for r in (x for x in PLAN if x["track"] == track):
+            what = ", ".join(f"`{o}`" for o in r["ops"]) if r["status"] == "ported" else r["reason"]
+            out.append(f"| {r['candidate']} | {r['repo']} | {r['licence']} | {r['axis']} | "
+                       f"{r['status']} | {what} | {r['commit'] or '-'} |")  # fmt: skip
+    counts = {s: sum(1 for r in PLAN if r["status"] == s) for s in STATUSES}
+    out += ["", "## Progress", "",
+            ", ".join(f"{n} {s}" for s, n in counts.items()) + " rows."]  # fmt: skip
+    return "\n".join(out) + "\n"

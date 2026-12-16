@@ -100,6 +100,12 @@ def zoo_md() -> str:
     )
 
 
+def library_md() -> str:
+    from dlnet.zoo import library
+
+    return HEADER + library.library_md()
+
+
 def plugins_md() -> str:
     from dlnet import plugins_cli
 
@@ -114,7 +120,8 @@ def plugins_md() -> str:
     return HEADER + "# Domain plugins\n\n" + intro + "\n" + plugins_cli.table_md()
 
 
-FILES = {"cli.md": cli_md, "zoo.md": zoo_md, "plugins.md": plugins_md}
+FILES = {"cli.md": cli_md, "zoo.md": zoo_md, "plugins.md": plugins_md,
+         "library-catalog.md": library_md}  # fmt: skip
 
 
 def main() -> int:
