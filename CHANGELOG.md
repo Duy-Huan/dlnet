@@ -6,6 +6,8 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-16
+
 ### Added
 - **HSI super-resolution, fusion line (blocks only)** (v2.6.0, `dlnet/zoo/ops_hsisr_fusion.py`): ops `fuse_concat`, `fuse_gated` (gated multimodal unit), `fuse_cross_attn` (queries from the HSI, keys and values from the MSI, attention across channels), `fuse_inject` (spectral-response data-consistency step) and `fusion_out`. The two inputs of LR-HSI + HR-MSI fusion travel packed in channels as `[hsi | msi]`. The blocks are registered and tested but not in any search grammar yet: the `--task fusion` data protocol of `hsi_sr` does not exist. Written from the papers.
 - **HSI super-resolution, hybrid line** (v2.6.0, `dlnet/zoo/ops_hsisr_hybrid.py`): ops `sr_unfold_init`, `sr_pg_stage` and `sr_unfold_out` and the family `unfold` of `dlnet design --plugin hsi_sr`: an unrolled proximal-gradient network (ISTA-Net scheme) whose data term is the explicit blur + decimate operator and whose prox is a small conv net; with an untrained prox the network equals the classical gradient iteration. Written from the paper; tests compare the stage with the dense operator.
@@ -30,6 +32,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 ### Changed
 - **Every error has an id and a next step**: the remaining `SystemExit(message)` sites of the CLI modules are `CliError`s and all `ServiceError`s (MCP tools, dashboard) carry an `error_id` from `dlnet/errors.py` (21 new ids, e.g. `E-NOT-FOUND`, `E-PATH-REFUSED`, `E-JOB-BUSY`, `E-FILE-MISSING`, `E-DISK-WRITE`, `E-DATA-EMPTY`). Messages from the loaders that also run inside exported packages (`core.py`, `array_data.py`, ...) are mapped to `E-INPUT-INVALID` by the CLI. Exit code of those input errors is now 2 (was 1). `tests/test_error_catalog.py` fails for a new site without an id.
 - `promote.yml` is manual (`workflow_dispatch`): a push to `dev` only runs CI, and the agent that owns `main` starts the `dev -> main` merge and the release by hand.
+- **Known limitations that affect a verdict (fixed in 2.6.1)**: for `hsi` with a patch model the default split is still by pixel, so the verdict is computed on a split with spatial leakage (the leaderboard warns; use `--split block` for an honest number); and with `runs = 1` the reported `+/-` is only the validation sampling error, which can be several times smaller than the seed-to-seed gap on cheap budgets, so a "clearly beats" verdict at a small budget is indicative only.
 
 ### Fixed
 - The AI advisor CLI is started in an empty temporary folder, not in the current directory, so an agent that writes files cannot change the user's workspace (agent eval `an_advisor_never_edits_the_workspace`, `tests/test_evals.py`).
