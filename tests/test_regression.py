@@ -2685,3 +2685,90 @@ def test_bug_014_run_lands_on_the_job_not_on_a_run_page_that_does_not_exist_yet(
     start = src[src.index("async function start()") :]
     assert "#/designs/run/" not in start.split("catch (e)")[0]
     assert start.count("#/lab/jobs?id=") >= 2  # the CLI path and the tool path
+
+
+# ------------------------------------------------- UX-003, UX-005: honest verdict (research QA)
+
+
+def _hsi_scene(tmp_path):
+    rng = np.random.default_rng(0)
+    gt = np.zeros((32, 32), dtype=np.int64)
+    gt[:16, :16], gt[:16, 16:], gt[16:, :16], gt[16:, 16:] = 1, 2, 3, 4
+    base = np.cumsum(rng.normal(size=(4, 12)), axis=1)
+    cube = (base[gt - 1] + rng.normal(scale=0.8, size=(32, 32, 12))).astype(np.float32)
+    np.savez(tmp_path / "cube.npz", cube=cube, gt=gt)
+    return tmp_path / "cube.npz"
+
+
+def _hsi_args(path, *extra):
+    return cli.build_parser().parse_args(["design", "--data", str(path), "--plugin", "hsi", *extra])
+
+
+def test_ux_003_a_patch_model_on_hsi_defaults_to_the_block_split(tmp_path):
+    plugin = plugins.get_plugin("hsi")
+    path = _hsi_scene(tmp_path)
+    d = plugin.prepare(_hsi_args(path, "--patch", "5", "--pca", "6"))
+    assert d["split_mode"] == "block" and not d.get("leaky_split")
+    assert plugin.default_cv_splits(_hsi_args(path, "--patch", "5")) == 3  # block ranks noisily
+    one = plugin.prepare(_hsi_args(path, "--patch", "1", "--pca", "6"))  # no patch, no overlap
+    assert one["split_mode"] == "pixel" and not one.get("leaky_split")
+
+
+def test_ux_003_a_forced_pixel_split_with_patches_is_marked_leaky(tmp_path):
+    d = plugins.get_plugin("hsi").prepare(
+        _hsi_args(_hsi_scene(tmp_path), "--split", "pixel", "--patch", "5", "--pca", "6")
+    )
+    assert d["split_mode"] == "pixel" and d["leaky_split"] is True
+
+
+def test_ux_003_a_leaky_split_never_declares_a_win_and_says_why():
+    top, refs = _top(0.97, 0.005, 0.97), [_ref("rf", 0.80, 0.80)]
+    assert export.verdict(top, refs, 500, "classification")["beats_reference"] is True
+    v = export.verdict(top, refs, 500, "classification", leaky_split=True)
+    assert v["beats_reference"] is False and v["leaky_split"] is True
+    md = "\n".join(
+        export._leaderboard_md("classification", {"primary": "accuracy"}, [_row()], [], v, {})
+    )
+    assert (
+        "not reliable" in md.lower()
+        and "leaky split" in md
+        and "beats the best reference" not in md
+    )
+
+
+def _row():
+    return {
+        "rank": 1, "name": "m", "roles": [], "group": 0, "epochs": 1, "n_runs": 1, "params": 1,
+        "flops": None, "vram_mb": None, "val_mean": 0.9, "val_noise": 0.01, "test_std": 0.0,
+        "hyperparameters": {"lr": 1e-3, "weight_decay": 1e-2, "batch_size": 8},
+        "test": {"score": 0.9, "accuracy": 0.9, "balanced_accuracy": 0.9}, "n_splits": 1,
+    }  # fmt: skip
+
+
+def test_ux_005_one_run_never_claims_a_clear_win_only_an_indication():
+    top, refs = _top(0.97, 0.0, 0.97), [_ref("rf", 0.80, 0.80)]
+    v = export.verdict(top, refs, 500, "classification", seed_counts=[1, 1])
+    assert (
+        v["beats_reference"] is False and v["single_seed"] is True and v["indicative_win"] is True
+    )
+    many = export.verdict(top, refs, 500, "classification", seed_counts=[3, 1])
+    assert many["beats_reference"] is True and many["single_seed"] is False  # top-1 has 3 runs
+    losing = export.verdict(_top(0.80, 0.0, 0.8), refs, 500, "classification", seed_counts=[1])
+    assert losing["indicative_win"] is False
+    md = "\n".join(
+        export._leaderboard_md("classification", {"primary": "accuracy"}, [_row()], [], v, {})
+    )
+    assert "indicative, single seed" in md.lower() and "beats the best reference" not in md
+
+
+def test_ux_005_the_exported_report_and_start_carry_the_same_caveat(tmp_path):
+    path = _hsi_scene(tmp_path)
+    out = tmp_path / "run"
+    rc = cli.main(["design", "--data", str(path), "--plugin", "hsi", "--split", "pixel",
+                   "--patch", "5", "--pca", "6", "--budget", "20", "--topk", "1",
+                   "--out", str(out)])  # fmt: skip
+    assert rc == 0
+    report = next(out.glob("*/report.md")).read_text()
+    assert "leaky split" in report and "single seed" in report
+    board = __import__("json").loads((out / "leaderboard.json").read_text())
+    assert board["verdict"]["leaky_split"] is True and board["verdict"]["beats_reference"] is False

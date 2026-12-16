@@ -103,16 +103,18 @@ def _recsys(folder: Path) -> tuple[Path, str]:
 
 def _hsi(folder: Path) -> tuple[Path, str]:
     rng = np.random.default_rng(0)
-    h = w = 32
+    h = w = 48
     bands, k = 30, 4
-    gt = np.zeros((h, w), dtype=np.int64)
-    gt[: h // 2, : w // 2], gt[: h // 2, w // 2 :] = 1, 2
-    gt[h // 2 :, : w // 2], gt[h // 2 :, w // 2 :] = 3, 4
+    # diagonal stripes: every 16x16 block of the default block split holds all four classes
+    gt = 1 + ((np.arange(h)[:, None] + np.arange(w)[None, :]) // 6) % k
     base = np.cumsum(rng.normal(size=(k, bands)), axis=1)
     cube = (base[gt - 1] + rng.normal(scale=0.8, size=(h, w, bands))).astype(np.float32)
     p = folder / "sample_hsi.npz"
-    np.savez(p, cube=cube, gt=gt)
-    return p, "a 32x32 hyperspectral scene with 30 bands and 4 land-cover classes"
+    np.savez(p, cube=cube, gt=gt.astype(np.int64))
+    return (
+        p,
+        "a 48x48 hyperspectral scene with 30 bands and 4 land-cover classes (diagonal stripes)",
+    )
 
 
 def _hsi_sr(folder: Path) -> tuple[Path, str]:

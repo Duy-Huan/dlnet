@@ -6,6 +6,10 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Fixed
+- **UX-003 (honest evaluation): HSI no longer defaults to a leaky split.** `--split` is now `auto`: `block` when `--patch` > 1, `pixel` otherwise. A forced `--split pixel` with patches marks the data `leaky_split`: the verdict reads "Not reliable: leaky split" and declares no win, and every `report.md` carries the caveat.
+- **UX-005 (honest evaluation): one run never claims a win.** With a single run the +/- is only the validation sampling error, which research QA measured at 1.7 to 3.2 times smaller than the gap between two seeds. When the top-1 has one run the verdict reads "Indicative, single seed" (`single_seed`, `indicative_win` in `leaderboard.json`), `beats_reference` stays false and `report.md` carries the caveat; a larger `--budget` lets the best models run on 3 seeds, which decides it. No new formula: the existing margins and noise are reported, only the claim is withheld (project protocol: several seeds, agent.md 12.3).
+
 ### Added
 - **`anomaly` plugin** (v2.8.0 Tier 1, task on an existing kind): `.npz` with images `X` and a 0/1 `anomaly` array; an autoencoder from the reconstruction families is trained on the NORMAL images of the training split only (anomalies that fall in it are dropped and reported), the anomaly score is the reconstruction error and the metric is AUROC (with average precision) on validation and test, which are stratified on the label so both classes are present. References: isolation forest and a PCA residual fit on the same normal images. `predict.py` prints one score per image (higher = odder). `dlnet start --sample anomaly`, conformance suite case, `tests/test_anomaly.py`.
 - **Image regression** (v2.8.0 Tier 1): an image `.npz` whose `y` is real-valued (or `--task regression` for whole-number counts) is a regression scored by RMSE and R2 with regression references (ridge, random forest, gradient boosting); proven by the conformance case `image_classification:regression` (design, package tests, `train.py`, `predict.py`) and `tests/test_multitarget.py`.

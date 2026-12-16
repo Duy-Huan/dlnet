@@ -710,6 +710,7 @@
  },
  "cli:design:--split": {
   "choices": [
+   "auto",
    "pixel",
    "block"
   ],
@@ -2110,6 +2111,7 @@
  },
  "cli:plan:--split": {
   "choices": [
+   "auto",
    "pixel",
    "block"
   ],

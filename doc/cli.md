@@ -419,7 +419,7 @@ propose Top-K deep learning baselines for a dataset
 | `--gt` |  |  | [hsi] ground-truth file (omit if inside --data) |
 | `--cube-key` |  |  | [hsi] array name of the cube |
 | `--gt-key` |  |  | [hsi] array name of the ground truth |
-| `--split` |  | `pixel` | [hsi] split mode (one of: pixel, block) |
+| `--split` |  | `auto` | [hsi] split mode (auto: block when --patch > 1, else pixel) (one of: auto, pixel, block) |
 | `--frac` |  |  | [hsi] train,val,test fractions, e.g. 0.1,0.1,0.8 |
 | `--patch` |  | `9` | [hsi] odd patch size |
 | `--pca` |  | `30` | [hsi] spectral components (0 = keep all bands) |
@@ -495,7 +495,7 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--gt` |  |  | [hsi] ground-truth file (omit if inside --data) |
 | `--cube-key` |  |  | [hsi] array name of the cube |
 | `--gt-key` |  |  | [hsi] array name of the ground truth |
-| `--split` |  | `pixel` | [hsi] split mode (one of: pixel, block) |
+| `--split` |  | `auto` | [hsi] split mode (auto: block when --patch > 1, else pixel) (one of: auto, pixel, block) |
 | `--frac` |  |  | [hsi] train,val,test fractions, e.g. 0.1,0.1,0.8 |
 | `--patch` |  | `9` | [hsi] odd patch size |
 | `--pca` |  | `30` | [hsi] spectral components (0 = keep all bands) |

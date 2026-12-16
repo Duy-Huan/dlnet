@@ -30,7 +30,7 @@ DATA_ARGS = {
     "gt_key": {**S, "description": "hyperspectral: variable name of the ground truth in its file"},
     "patch": {**I, "description": "hyperspectral: spatial patch size (default 9)"},
     "pca": {**I, "description": "hyperspectral: PCA components kept (default 30; 0 = all bands)"},
-    "split": {**S, "enum": ["pixel", "block"], "description": "hyperspectral: how train / test pixels are separated"},
+    "split": {**S, "enum": ["auto", "pixel", "block"], "description": "hyperspectral: how train / test pixels are separated (auto: block when patch > 1)"},
     "scale": {**I, "description": "hsi_sr: upsampling factor (default 2)"},
     "sr_patch": {**I, "description": "hsi_sr: side of a high-resolution tile, a multiple of scale (default 32)"},
     "degrade": {**S, "enum": ["bicubic", "gauss"], "description": "hsi_sr: how the low-resolution input is simulated"},

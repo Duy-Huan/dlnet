@@ -96,7 +96,8 @@ Results: `dlnet_out/leaderboard.md` and `dlnet_out/top1_*/ ...` (every package i
 `config.yaml`, `report.md`, `tests/`). Fully train a package: `python train.py -h`.
 
 ## Notes on HSI evaluation
-- `--split pixel`: few-shot split by pixel, but the train/test patches overlap so OA is usually inflated.
+- `--split auto` (the default): `block` when `--patch` > 1, else `pixel`.
+- `--split pixel`: few-shot split by pixel, but the train/test patches overlap so OA is usually inflated; with `--patch` > 1 the leaderboard marks the split as leaky and declares no win.
 - `--split block`: split by non-overlapping blocks, dropping pixels whose patch touches another split's region. The numbers are more honest.
 - The ranking is only an estimate from a small budget; ranks in the same `group` may swap after full training.
 

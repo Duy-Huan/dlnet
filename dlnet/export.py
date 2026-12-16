@@ -120,7 +120,7 @@ def _hp_note(hp: dict) -> str:
 
 def verdict(top1: dict, reference: list[dict], n_val: int, task: str, primary: str = "accuracy",
             n_test: int | None = None, test_optimistic: bool = False,
-            seed_counts: list[int] | None = None) -> dict:  # fmt: skip
+            seed_counts: list[int] | None = None, leaky_split: bool = False) -> dict:  # fmt: skip
     """Acceptance rule (conservative).
 
     top1 must beat the best reference (picked on validation) on BOTH
@@ -133,6 +133,13 @@ def verdict(top1: dict, reference: list[dict], n_val: int, task: str, primary: s
     `test_optimistic`: some test rows were used to select the model (the splits of this data type
     are not nested), so the test numbers cannot support a win: beats_reference is False.
     `seed_counts`: number of runs of each Top-K model; unequal counts are reported.
+    `leaky_split`: validation and test samples share information with training samples (pixels
+    inside the patches of training pixels), so every score is optimistic: no win is declared.
+    A top-1 with ONE run has no seed-to-seed spread to compare with (the +/- is then only the
+    sampling error of the validation set, which research QA measured at 1.7 to 3.2 times smaller
+    than the gap between two seeds, UX-005): the margins are still reported as an indication
+    (`indicative_win`) but `beats_reference` stays False (the project protocol asks for several
+    seeds, agent.md 12.3).
     """
     from .search import sampling_noise
 
@@ -143,10 +150,15 @@ def verdict(top1: dict, reference: list[dict], n_val: int, task: str, primary: s
         r["te"]["score"] for r in reference
     )  # vs every reference
     test_noise = sampling_noise(top1["test"]["score"], primary, n_test or n_val)
-    ok = margin > noise and test_margin > test_noise and not test_optimistic
+    passes = margin > noise and test_margin > test_noise and not test_optimistic and not leaky_split
     counts = list(seed_counts) if seed_counts else []
+    single = bool(counts) and counts[0] < 2
+    ok = passes and not single
     return {
         "beats_reference": bool(ok),
+        "single_seed": single,
+        "indicative_win": bool(passes and single),
+        "leaky_split": bool(leaky_split),
         "test_optimistic": bool(test_optimistic),
         "seed_counts": counts,
         "unequal_seeds": len(set(counts)) > 1,
@@ -343,8 +355,15 @@ def _config_of(r, arch, hp, plugin, data, seed, epochs_recipe) -> dict:
 
 def _report_of(i, r, cfg, arch, hp, data, model_note) -> str:
     task = data["task"]
+    caveats = ""
+    if data.get("leaky_split"):
+        caveats += ("- **Caveat: leaky split.** Validation and test samples overlap the patches of "
+                    "training samples: these scores are optimistic and not reliable.\n")  # fmt: skip
+    if r["n_seeds"] < 2:
+        caveats += ("- **Caveat: single seed.** One run: the +/- is only the validation sampling "
+                    "error; the seed-to-seed spread is unknown and can be several times larger.\n")  # fmt: skip
     return (
-        f"# top{i}: {cfg['family']}  {r['roles']}\n\n"
+        f"# top{i}: {cfg['family']}  {r['roles']}\n\n{caveats}"
         f"- Config: `{arch}`\n- Origin: {cfg.get('origin', 'legacy family')}\n- Params: {cfg['params']:,}\n"
         f"- Cost model: {_cost_line(cfg)}\n"
         f"- Validation ({data['primary']}): {r['val_mean']:.4f} +/- {r.get('val_noise', r['val_std']):.4f} "
@@ -431,7 +450,8 @@ def _export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe,
     task = data["task"]
     fair = plugin.reference_for(chosen[0]["cfg"], reference)  # e.g. PCA with the same code size
     v = verdict(chosen[0], fair, len(data["yva"]), task, data["primary"], len(data["yte"]),
-                test_optimistic=test_optimistic, seed_counts=[r["n_seeds"] for r in chosen])  # fmt: skip
+                test_optimistic=test_optimistic, seed_counts=[r["n_seeds"] for r in chosen],
+                leaky_split=bool(data.get("leaky_split")))  # fmt: skip
     if fair is not reference:
         v["reference_matched_to"] = [r["name"] for r in fair]
 
@@ -512,6 +532,25 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
             "**Inconclusive: the test numbers are optimistic.** The extra splits of this data type "
             "re-split all rows, so some test rows were used to select the architecture and epochs; "
             "no win over the reference is declared from them. Run with --cv-splits 1 for an honest test."
+        )
+    elif v["leaky_split"]:
+        md.append(
+            "**Not reliable: leaky split.** Validation and test samples overlap the patches of "
+            "training samples, so every score is optimistic and no win over the reference is "
+            "declared. Re-run with `--split block`."
+        )
+    elif v["single_seed"]:
+        md.append(
+            f"**Indicative, single seed.** top1 has one run, so its +/- is only the sampling error "
+            f"of the validation set and the seed-to-seed spread is unknown (it can be several times "
+            f"larger). Val margin {v['val_margin']} vs noise {v['val_noise']}; test margin "
+            f"{v['test_margin']} vs noise {v['test_noise']}: "
+            + (
+                "the margins exceed the noise (a possible win over "
+                if v["indicative_win"]
+                else "the margins do not exceed the noise (no win over "
+            )
+            + f"{v['best_reference']}). No win is declared; a larger `--budget` lets the best models run on 3 seeds, which decides it."
         )
     elif v["beats_reference"]:
         md.append(
