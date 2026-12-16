@@ -309,7 +309,12 @@ class Sweeps:
                         self.promote(sid)
                     except ServiceError as e:
                         err = str(e)
-                    s = {**_read(d / "sweep.json"), "status": "done", "finished": s["finished"], "error": err}
+                    s = {
+                        **_read(d / "sweep.json"),
+                        "status": "done",
+                        "finished": s["finished"],
+                        "error": err,
+                    }
                 else:
                     self._save(d, s)
             self._save(d, s)
