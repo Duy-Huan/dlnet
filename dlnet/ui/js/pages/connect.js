@@ -95,7 +95,7 @@ export async function viewConnect(main) {
       note ? h("p", { class: "hint" }, note) : null);
     const podman = "podman run --rm -p 127.0.0.1:8765:8765 -v ./work:/workspace:Z -e DLNET_TOKEN=" + token + " dlnet serve --host 0.0.0.0 --workspace /workspace";
     put(toolboxBox, h("h2", {}, t("connect.toolbox")), h("p", { class: "hint u-margin-4px-0-14px" }, t("connect.toolbox_hint")),
-      row(t("connect.stdio_npx"), "npx -y @winxkin/dlnet", t("connect.stdio_npx_note"), t("connect.not_published")),
+      row(t("connect.stdio_npx"), "npx -y @winxkin/dlnet", t("connect.stdio_npx_note")),
       row(t("connect.stdio_cli"), "dlnet mcp --stdio", t("connect.stdio_cli_note")),
       row(t("connect.http"), "url: " + url + "\nAuthorization: Bearer " + token, t("connect.http_note", { state: d.running ? t("ai.running") : t("ai.stopped") })),
       row(t("connect.podman"), podman, t("connect.podman_note")),

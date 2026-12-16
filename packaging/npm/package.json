@@ -1,6 +1,6 @@
 {
   "name": "@winxkin/dlnet",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "description": "Launcher that starts DLNet as a stdio MCP server (npx -y @winxkin/dlnet). No Python or torch in this package.",
   "license": "UNLICENSED",
   "bin": {
