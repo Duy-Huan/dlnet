@@ -461,6 +461,7 @@ python -m dlnet unfold --data problem.npz --layers 4,8,16         # LISTA for y 
 python -m dlnet gan --data images.npz --budget 5m              # DCGAN, ranked by MMD²
 python -m dlnet serve --workspace ~/dlnet-workspace                 # MCP server over HTTP for AI clients (doc/mcp-server.md)
 python -m dlnet ui                                                # optional web interface on this machine (doc/ui.md)
+python -m dlnet chat --message "profile data/train.csv"           # chat with your Claude Code / Codex / agy over DLNet's tools
 python -m dlnet plan --data d.npz --budget 10m --papers papers/   # estimate a design run before running it
 python -m dlnet latex runs/my-run                                 # rewrite results.tex (LaTeX table) of a run
 ```
@@ -469,6 +470,37 @@ python -m dlnet latex runs/my-run                                 # rewrite resu
 
 - `dlnet update [--check] [--yes]`: update DLNet the way it was installed (GitHub release package or npm); prints the plan unless `--yes`; `--check` exits 0 / 1 / 2 (current / newer exists / lookup failed).
 - `dlnet uninstall [--yes] [--purge-env] [--purge-workspace PATH]`: remove DLNet's user-level traces (servers, MCP client entries, state), then the package. Plan only without `--yes`; your workspace is kept. See [install.md](install.md#uninstalling).
+
+### Chat with an agent (`dlnet chat`)
+
+`dlnet chat` talks to the agent CLI you already use (Claude Code, Codex or agy; sign in to it first) and lets it call DLNet's MCP tools in your workspace: profile a dataset, start a design, read the leaderboard, train, predict. DLNet starts the CLI headless, one process per message; nothing is sent anywhere else and no key is read.
+
+```bash
+dlnet chat --message "Profile data/train.csv and tell me what you see"      # one message; the answer on stdout
+dlnet chat --provider codex --model gpt-5 --message "..." --json            # one JSON document with every event
+dlnet chat                                                                  # a loop: type, read, /help, /exit
+dlnet chat --list                                                           # your chats
+dlnet chat --session 3fa9 --message "now design a model for it"             # continue one (the first characters of its id)
+```
+
+Progress (tool calls, notes) and the session id go to stderr, so stdout can be piped. In the loop, `/permission LEVEL`, `/model NAME`, `/effort LEVEL`, `/provider NAME`, `/new`, `/list`, `/session`, `/help` and `/exit` are the loop's own; any other `/command` goes to the agent (a skill or custom command of the CLI). Commands that only work in an interactive CLI (`/compact`, `/clear`, `/mcp`, ...) are refused with a message. Ctrl-C while the agent is answering cancels it.
+
+**Permission levels** (`--permission`, default `ask`). A headless agent cannot answer a prompt, so a tool that is not allowed is refused, never asked:
+
+| Level | DLNet tools | The agent's own tools |
+|---|---|---|
+| `ask` | read-only ones (`readOnlyHint`: info, profile, leaderboard, files, ...) | none |
+| `approve_safe` | + tools that start work or write (design, train, predict, write_file, ...) | read files (Read, Grep, Glob) |
+| `accept_edits` | the same | + edit files (Edit, Write) |
+| `full` | all, including `destructiveHint` ones (cancel a job, delete a run) | everything, no prompts at all |
+
+Below `full` the agent's own file tools get the limits the DLNet tools already have: `jobs/`, `runs/`, `trials/`, `sweeps/` and `chats/` cannot be written and `jobs/dashboard.json` and `chats/*/meta.json` cannot be read (Claude Code only; Codex runs in its `workspace-write` sandbox).
+
+**What is stored.** `<workspace>/chats/<id>/` holds `meta.json` (title, provider, model, permission, effort, one native session id per provider), `messages.jsonl`, `events.jsonl` (what each turn did, read by the dashboard by offset) and `attachments/`. The agent's own DLNet tools cannot write `chats/` or read `meta.json`. The next message resumes the CLI's own session so it remembers the conversation; when that session is gone, a fresh one is started.
+
+**How the agent gets DLNet's tools.** For each message DLNet gives the CLI a configuration made for that message only: Claude Code `--mcp-config <temp file> --strict-mcp-config` (only DLNet's server, none of your other MCP servers; the file is removed afterwards) and Codex `-c mcp_servers.dlnet=...` (nothing written; the server is limited to the tools of the level). Your own client files (`~/.claude.json`, `~/.codex/config.toml`) are never changed. The server is `dlnet mcp --stdio --workspace <workspace>`: no port, no token. **agy** has no per-session way to take an MCP server (`--settings` refuses it, `agy mcp add` edits the global file), so an agy turn has DLNet's tools only if you ran `dlnet mcp register antigravity`; the turn says so.
+
+**Limits.** An answer may take up to 30 minutes (`DLNET_CHAT_TIMEOUT` seconds to change it). One message at a time per chat. The agent CLI must be on the same machine as `dlnet chat`; the official container image does not include them.
 
 ## 12. Troubleshooting
 

@@ -130,6 +130,10 @@ A client is recognized by the `clientInfo` it sends when it connects, or by its 
 
 In a container, the client's configuration lives on the host machine so the dashboard cannot write it: the card shows a command to copy and run on the host, and the state comes from the server's activity.
 
+## Chat sessions
+
+Chats with Claude Code, Codex or agy (v2.7.0) are plain files under `<workspace>/chats/<id>/` (`meta.json`, `messages.jsonl`, `events.jsonl`, `attachments/`), the same ones `dlnet chat` writes in a terminal, so a chat started in either place continues in the other. A running message appends its events (`text`, `tool_call`, `tool_result`, `usage`, `error`, `done`) to `events.jsonl`; a page reads them by byte offset, the same way it follows a job log, and shows the tool calls of the agent as cards. The permission of a chat defaults to `ask` (read-only DLNet tools): see [user-guide.md](user-guide.md#chat-with-an-agent-dlnet-chat). `chats/` is write-protected and every `meta.json` private for the agent's own DLNet tools, like `jobs/dashboard.json`.
+
 ## Light/dark theme
 
 - The theme button in the top corner cycles between *Auto* (follows the operating system), *Light* and *Dark*. The choice is remembered.

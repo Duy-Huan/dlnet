@@ -98,9 +98,10 @@ class Workspace:
     # folders the service writes itself: a client may not put files there. runs/ holds exported
     # packages whose train.py / predict.py the service executes, so a client able to write there
     # could run its own code as the server user.
-    WRITE_PROTECTED = ("jobs", "runs", "trials", "sweeps")
-    # files a client may not read: the dashboard state holds the MCP token
-    PRIVATE = (("jobs", "dashboard.json"),)
+    WRITE_PROTECTED = ("jobs", "runs", "trials", "sweeps", "chats")
+    # files a client may not read: the dashboard state holds the MCP token, a chat's meta.json the
+    # native session ids of the agent CLIs ("*" matches one folder name)
+    PRIVATE = (("jobs", "dashboard.json"), ("chats", "*", "meta.json"))
 
     def write_protected(self, full: Path) -> bool:
         parts = full.relative_to(self.root).parts if full != self.root else ()
@@ -108,7 +109,10 @@ class Workspace:
 
     def private(self, full: Path) -> bool:
         parts = full.relative_to(self.root).parts if full != self.root else ()
-        return self.sandbox and parts in self.PRIVATE
+        return self.sandbox and any(
+            len(parts) == len(rule) and all(r in ("*", p) for r, p in zip(rule, parts))
+            for rule in self.PRIVATE
+        )
 
     def path(self, p, must_exist: bool = False) -> Path:
         """Resolve a path given by a client. Relative paths are relative to the workspace; a path
@@ -269,7 +273,7 @@ class Workspace:
         full = self.path(p)
         if self.write_protected(full):
             raise ServiceError(
-                f"{self.rel(full)}: jobs/, runs/, trials/ and sweeps/ are written by the service "
+                f"{self.rel(full)}: jobs/, runs/, trials/, sweeps/ and chats/ are written by the service "
                 "only; put your data in data/",
                 error_id="E-PATH-REFUSED",
             )
@@ -299,7 +303,7 @@ class Workspace:
         full = self.path(p)
         if self.write_protected(full):
             raise ServiceError(
-                f"{self.rel(full)}: jobs/, runs/, trials/ and sweeps/ are written by the service "
+                f"{self.rel(full)}: jobs/, runs/, trials/, sweeps/ and chats/ are written by the service "
                 "only; put your data in data/",
                 error_id="E-PATH-REFUSED",
             )

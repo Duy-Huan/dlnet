@@ -383,6 +383,9 @@ def build_parser() -> argparse.ArgumentParser:
     from . import mcp_cli
 
     mcp_cli.add_parser(sub)
+    from .chat import cli as chat_cli
+
+    chat_cli.add_parser(sub)
     from . import colab_cli, env_cli, selfmanage_cli, start, sweep_cli, trials_cli
 
     trials_cli.add_parser(sub)
@@ -595,6 +598,10 @@ def _dispatch_rest(args) -> int:
         from . import mcp_http
 
         return mcp_http.run(args)
+    if args.cmd == "chat":
+        from .chat import cli as chat_cli
+
+        return chat_cli.run(args)
     if args.cmd == "trials":
         return trials_cli.run(args)
     if args.cmd == "sweep":

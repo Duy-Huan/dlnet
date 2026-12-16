@@ -141,7 +141,7 @@ CATALOG: dict[str, Entry] = {
     ),
     "E-PATH-REFUSED": Entry(
         "The path or name is outside the workspace, reserved for the service, private, or of the wrong kind (file versus folder).",
-        "Use a path inside the workspace (`dlnet_files` lists it); jobs/, runs/, trials/ and sweeps/ are written by DLNet only.",
+        "Use a path inside the workspace (`dlnet_files` lists it); jobs/, runs/, trials/, sweeps/ and chats/ are written by DLNet only.",
     ),
     "E-EXISTS": Entry(
         "Something with that name already exists and would be overwritten.",
