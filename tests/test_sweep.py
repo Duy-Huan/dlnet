@@ -128,6 +128,23 @@ def test_ranking_pairs_seeds_and_corrects_for_many():
     )  # no seed in common: nothing to pair
 
 
+@pytest.mark.regression
+def test_a_sweep_is_not_done_before_its_promotion_is_written(sw, monkeypatch):
+    """A poller saw status "done" while `promoted` was still null (flaky CI): done comes last."""
+    s, pkg, _ = sw
+    seen = []
+    real = s.promote
+
+    def spy(sid):
+        seen.append(sweep._read(s.path(sid) / "sweep.json")["status"])
+        return real(sid)
+
+    monkeypatch.setattr(s, "promote", spy)
+    g = s.start([pkg], "data/t.csv", "lr=0.003,0.03", "grid", seeds=1, hparams=BASE, local_slots=2, promote_best=True)  # fmt: skip
+    done = _wait(s, g["id"])
+    assert seen == ["running"] and done["status"] == "done" and done["promoted"]["package"] == pkg
+
+
 def test_a_local_sweep_ranks_promotes_and_changes_the_defaults(sw):
     s, pkg, _ = sw
     g = s.start([pkg], "data/t.csv", "lr=0.003,0.03", "grid", seeds=2, hparams=BASE, local_slots=2, promote_best=True, title="two lrs")  # fmt: skip
