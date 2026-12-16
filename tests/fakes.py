@@ -9,8 +9,8 @@ makes any real binary of these names unreachable for every test.
 from __future__ import annotations
 
 import json
+import os
 import shlex
-import shutil
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -81,8 +81,17 @@ def is_fake_or_not_external(args, env, fake_dir) -> bool:
     first = str(args[0])
     if Path(first).name not in EXTERNAL:
         return True
-    found = shutil.which(first, path=(env or {}).get("PATH") if env else None)
-    return bool(found and fake_dir is not None and Path(found).parent == fake_dir)
+    found = _resolve(first, (env or os.environ).get("PATH", ""))
+    return bool(found and fake_dir is not None and found.parent == fake_dir)
+
+
+def _resolve(name: str, path: str) -> Path | None:
+    """The executable `name` means (own lookup: tests patch `shutil.which`)."""
+    if os.sep in name:
+        candidates = [Path(name)]
+    else:
+        candidates = [Path(d) / name for d in path.split(os.pathsep) if d]
+    return next((c for c in candidates if c.is_file() and os.access(c, os.X_OK)), None)
 
 
 class FakeHttp:

@@ -1,0 +1,18 @@
+FAILED tests/test_qa_scenarios.py::test_main_errors - TypeError: test_main_er...
+FAILED tests/test_release.py::test_the_real_repo_is_release_ready - assert ['...
+FAILED tests/test_release.py::test_repo_npm_package_matches_pyproject_version
+FAILED tests/test_release.py::test_the_current_version_has_release_notes_that_agree_with_the_changelog
+FAILED tests/test_sweep.py::test_a_local_sweep_ranks_promotes_and_changes_the_defaults
+5 failed, 3835 passed, 2 skipped, 12 warnings in 3828.01s (1:03:48)
+Combined 30 files, skipped 407
+Name                  Stmts   Miss Branch BrPart  Cover   Missing
+-----------------------------------------------------------------
+dlnet/mcp_server.py     155      0     52      1    99%   111->exit
+dlnet/sweep.py          321      2    136      2    99%   163, 218
+-----------------------------------------------------------------
+TOTAL                 21696      2   6246      3    99%
+
+142 files skipped due to complete coverage.
+Coverage failure: total of 99 is less than fail-under=100
+REPORT_EXIT 0
+DONE
