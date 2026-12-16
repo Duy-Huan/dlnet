@@ -6,6 +6,8 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-16
+
 ### Added
 - **HSI super-resolution, fusion line (blocks only)** (v2.6.0, `dlnet/zoo/ops_hsisr_fusion.py`): ops `fuse_concat`, `fuse_gated` (gated multimodal unit), `fuse_cross_attn` (queries from the HSI, keys and values from the MSI, attention across channels), `fuse_inject` (spectral-response data-consistency step) and `fusion_out`. The two inputs of LR-HSI + HR-MSI fusion travel packed in channels as `[hsi | msi]`. The blocks are registered and tested but not in any search grammar yet: the `--task fusion` data protocol of `hsi_sr` does not exist. Written from the papers.
 - **HSI super-resolution, hybrid line** (v2.6.0, `dlnet/zoo/ops_hsisr_hybrid.py`): ops `sr_unfold_init`, `sr_pg_stage` and `sr_unfold_out` and the family `unfold` of `dlnet design --plugin hsi_sr`: an unrolled proximal-gradient network (ISTA-Net scheme) whose data term is the explicit blur + decimate operator and whose prox is a small conv net; with an untrained prox the network equals the classical gradient iteration. Written from the paper; tests compare the stage with the dense operator.

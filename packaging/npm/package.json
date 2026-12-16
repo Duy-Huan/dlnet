@@ -1,6 +1,6 @@
 {
   "name": "dlnet-mcp",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Launcher that starts DLNet as a stdio MCP server (npx -y dlnet-mcp). No Python or torch in this package.",
   "license": "UNLICENSED",
   "bin": {
