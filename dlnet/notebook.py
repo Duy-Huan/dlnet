@@ -30,6 +30,7 @@ PLUGINS_ARRAYS = (
     "timeseries",
     "audio",
     "volume",
+    "video",
     "pointset",
     "graph",
     "recsys",

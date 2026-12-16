@@ -36,6 +36,7 @@ GROUPED = {
     "anomaly": ["plugin:anomaly"],
     "text": ["plugin:text", "plugin:grouped"],
     "pointset": ["plugin:pointset", "plugin:grouped"],
+    "video": ["plugin:video", "plugin:grouped"],
 }
 PLUGIN_EXTRA = {"image": ["plugin:arrays"], "timeseries": ["plugin:arrays"], "segmentation": ["plugin:arrays"],
                 "graph": ["plugin:arrays"], "recsys": ["plugin:arrays"], "reconstruction": ["plugin:arrays"]}  # fmt: skip
@@ -258,7 +259,7 @@ def start_scenarios() -> list[dict]:
     """`dlnet start` on the built-in sample of each of every plugin, on the own-data path, and
     the new health commands (`doctor --offline`, `plugins`)."""
     samples = ["anomaly", "audio", "forecasting", "graph", "hsi", "hsi_sr", "image_classification", "image_reconstruction",
-               "image_segmentation", "pointset", "recsys", "tabular", "text", "timeseries", "volume"]  # fmt: skip
+               "image_segmentation", "pointset", "recsys", "tabular", "text", "timeseries", "video", "volume"]  # fmt: skip
     out = []
     for name in samples:
         extra = [

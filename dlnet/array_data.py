@@ -24,6 +24,7 @@ KINDS = ("image", "timeseries", "segmentation", "graph", "ids", "reconstruction"
 GROUPED = (
     "audio",
     "volume",
+    "video",
 )  # kinds whose split keeps an independent unit (recording, subject) whole
 IGNORE = -100  # label of pixels that do not count (torch CrossEntropyLoss default)
 
@@ -115,7 +116,8 @@ def build(X: np.ndarray, y: np.ndarray, kind: str, task: str, seed: int = 0, gro
 
     `groups` (audio: the recording of each window): the split is made over the groups, so a group
     is never in two splits."""
-    layout = "timeseries" if kind == "audio" else kind  # a waveform is laid out as a series
+    # a waveform is laid out as a series, a clip as a volume whose depth is time
+    layout = {"audio": "timeseries", "video": "volume"}.get(kind, kind)
     X = to_channels_first(X, layout)
     if not np.isfinite(X).all():
         raise SystemExit("X contains NaN or infinite values; clean the data first")

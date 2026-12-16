@@ -18,5 +18,6 @@ A plugin is the part of DLNet that understands one kind of input data: `detect` 
 | `anomaly` | `.npz` | anomaly | image (stratified on the anomaly label) | auroc, average_precision |
 | `text` | `.npz` | classification, regression, multilabel | document | accuracy, balanced_accuracy, rmse, r2 |
 | `pointset` | `.npz` | classification, regression, multilabel | object | accuracy, balanced_accuracy, rmse, r2 |
+| `video` | `.npz` | classification, regression, multilabel | video | accuracy, balanced_accuracy, rmse, r2 |
 | `graph` | `.npz` | classification, regression, multilabel | whole graph | accuracy, balanced_accuracy, rmse, r2 |
 | `recsys` | `.npz` | classification, regression, multilabel | interaction | accuracy, balanced_accuracy, rmse, r2 |

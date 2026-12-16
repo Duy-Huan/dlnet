@@ -15614,6 +15614,36 @@
    "covers": [
     "cli:start:--sample",
     "plugin:grouped",
+    "plugin:video"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: \"plugin\": \"video\"",
+    "stdout contains: \"sample\": true",
+    "stdout contains: [4/4] results",
+    "stdout contains: rank 1:",
+    "stdout not contains: Traceback",
+    "file $SCRATCH/s/run/leaderboard.json exists"
+   ],
+   "group": "START",
+   "human_steps": "",
+   "id": "START-video",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet start --sample video --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
+   "support": [],
+   "tier": "automated",
+   "timeout": 900,
+   "title": "`dlnet start --sample video`: checks, sample data, a design, the Top-K"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:start:--sample",
+    "plugin:grouped",
     "plugin:volume"
    ],
    "expect": [

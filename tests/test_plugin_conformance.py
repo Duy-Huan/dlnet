@@ -155,6 +155,22 @@ def _pointset(tmp, leak):
     return tmp / "pc.npz", []
 
 
+def _video(tmp, leak):
+    """Clips of 12 videos (a patch that moves or not); the planted leak is a copy of every video
+    under a new video id, which no split by video can keep apart."""
+    rng = np.random.default_rng(0)
+    vid = np.repeat(np.arange(12), 6)
+    y = (vid % 2).astype(int)
+    clip = rng.normal(scale=0.4, size=(72, 4, 8, 8)).astype(np.float32)
+    for i in np.flatnonzero(y):
+        for f in range(4):
+            clip[i, f, f : f + 3, 2:5] += 2.0
+    if leak:
+        clip, y, vid = _duplicate(clip), _duplicate(y), np.concatenate([vid, vid + 100])
+    np.savez(tmp / "vd.npz", clip=clip, y=y, video=vid)
+    return tmp / "vd.npz", []
+
+
 def _images(n=90, s=8):
     rng = np.random.default_rng(0)
     X = rng.normal(scale=0.5, size=(n, s, s)).astype(np.float32)
@@ -320,6 +336,7 @@ DATASETS = {
     "anomaly": _anomaly,
     "text": _text,
     "pointset": _pointset,
+    "video": _video,
     "tabular:multioutput": _tabular_multioutput,
     "tabular:multilabel": _tabular_multilabel,
     "image_classification:regression": _images_regression,

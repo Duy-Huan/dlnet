@@ -2598,6 +2598,7 @@
    "tabular",
    "text",
    "timeseries",
+   "video",
    "volume"
   ],
   "flag": false,
@@ -4060,6 +4061,10 @@
  "plugin:unfold": {
   "group": "data",
   "what": "data of `dlnet unfold`"
+ },
+ "plugin:video": {
+  "group": "data",
+  "what": "domain plugin video"
  },
  "plugin:volume": {
   "group": "data",

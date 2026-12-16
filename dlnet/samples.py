@@ -190,6 +190,19 @@ def _pointset(folder: Path) -> tuple[Path, str]:
     return p, "120 point clouds of 24 points from 30 objects, 2 classes (tight or wide)"
 
 
+def _video(folder: Path) -> tuple[Path, str]:
+    rng = np.random.default_rng(0)
+    vid = np.repeat(np.arange(24), 4)
+    y = (vid % 2).astype(int)
+    clip = rng.normal(scale=0.4, size=(len(y), 4, 8, 8)).astype(np.float32)
+    for i in np.flatnonzero(y):
+        for f in range(4):
+            clip[i, f, f : f + 3, 2:5] += 2.0
+    p = folder / "sample_clips.npz"
+    np.savez(p, clip=clip, y=y, video=vid)
+    return p, "96 clips of 4 frames (8x8) from 24 videos, 2 classes (a patch moves or not)"
+
+
 SAMPLES: dict[str, Callable[[Path], tuple[Path, str]]] = {
     "tabular": _tabular,
     "image_classification": _image,
@@ -206,6 +219,7 @@ SAMPLES: dict[str, Callable[[Path], tuple[Path, str]]] = {
     "anomaly": _anomaly,
     "text": _text,
     "pointset": _pointset,
+    "video": _video,
 }
 
 

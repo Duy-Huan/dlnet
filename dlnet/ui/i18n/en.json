@@ -258,6 +258,7 @@
  "kind.text": "text (documents, token ids)",
  "kind.timeseries": "time series",
  "kind.unknown": "not recognised",
+ "kind.video": "video clips",
  "kind.volume": "3D volume",
  "lab.amp": "Precision",
  "lab.backend": "Backend",

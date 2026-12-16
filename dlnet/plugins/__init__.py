@@ -152,6 +152,7 @@ def _registry() -> dict[str, DomainPlugin]:
     from .pointset import PointsetPlugin
     from .tabular import TabularPlugin
     from .text import TextPlugin
+    from .video import VideoPlugin
     from .volume import VolumePlugin
 
     plugins = (
@@ -168,6 +169,7 @@ def _registry() -> dict[str, DomainPlugin]:
         AnomalyPlugin(),
         TextPlugin(),
         PointsetPlugin(),
+        VideoPlugin(),
         GraphClassificationPlugin(),
         RecommendationPlugin(),
     )
