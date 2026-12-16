@@ -4,7 +4,7 @@ Status: proposal for owner review. Nothing in this file is built yet. It replace
 
 ## Layout proposal (simple first; the IDE is one workspace, not the front door)
 Principles: one primary action per screen; advanced options sit under "More"; the same four words everywhere (Design, Compare, Examples, Studio); dark and light; keyboard first.
-Top bar (always): `DLNet` | Home | Studio | Examples | Results | (right side) Chat toggle, Jobs indicator, Settings gear. Settings holds what is now Connect and System. Five sections become four plus Settings.
+Top bar (always): `DLNet` | Home | Projects | Studio | Examples | Results | (right side) Chat toggle, Jobs indicator, Settings gear. Settings holds what is now Connect and System. Five sections become four plus Settings.
 
 ### Screen 1: Home (new user, 10 seconds to the first design)
 ```
@@ -68,3 +68,6 @@ Chat dock (toggle, right side, over Workspace): conversation, model picker, usag
 Examples = gallery grouped by field (HSI, image, tabular...), card = title, task, data size, runtime; "Open" asks for a folder (outside DLNet) and offers git init and GitHub (public by default, per the owner), then lands in Studio.
 Settings = AI clients and keys, workspace, system check (doctor), updates, theme.
 
+
+## Projects (added after review)
+A Projects section holds the project list, the New project wizard, Git and Sync (commit graph, changes, branches, stash, live diff, conflicts, versions), Worktrees, GitHub (repository, pull requests, issues, releases) and Health (project check and settings). Scope is in [v2.7.4.md](v2.7.4.md); the clickable mock shows each page.
