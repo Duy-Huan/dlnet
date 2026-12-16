@@ -34,6 +34,7 @@ LICENCES: dict[str, str] = {
     "caiyuanhao1998/MST-plus-plus": "MIT",
     "deepinv/deepinv": "BSD-3-Clause",
     "tensorly/tensorly-torch": "BSD-3-Clause",
+    "fla-org/flash-linear-attention": "MIT",
     "torch": PYTORCH,
 }
 
@@ -43,7 +44,7 @@ UNRECORDED = frozenset(
         "Adamdad/kat", "BGU-CS-VIL/WTConv", "NVlabs/AFNO-transformer", "NVlabs/GatedDeltaNet",
         "NVlabs/MambaVision", "NX-AI/xlstm", "RockAilab/MambaHSI_Plus", "Visual-Attention-Network/SegNeXt",
         "ZjjConan/SimAM", "cfzd/FcaNet", "cornell-zhang/Polynormer", "dholzmueller/pytabkit",
-        "fla-org/flash-linear-attention", "filipradenovic/cnnimageretrieval-pytorch",
+        "filipradenovic/cnnimageretrieval-pytorch",
         "jameslahm/lsnet", "jiachenzhu/DyT", "juho-lee/set_transformer", "kwuking/TimeMixer",
         "li-yapeng/MambaHSI", "ma-xu/Rewrite-the-Stars", "microsoft/unilm", "mit-han-lab/efficientvit",
         "naver-ai/rope-vit", "pkumivision/FFC", "qiuzh20/gated_attention", "qitianwu/SGFormer",
@@ -74,6 +75,7 @@ MODULE_DOMAINS = {
     "ops_hsisr_fusion": "super-resolution",
     "ops_deepinv": "restoration",
     "ops_tensorly": "tensor networks",
+    "ops_fla": "sequence",
     "ops_freq": "frequency",
     "ops_graph": "graph",
     "ops_graph2": "graph",

@@ -221,6 +221,19 @@ Ported from the authors' code (read in full, pinned commits) and compared numeri
 
 Differences from the original: no dropout or stochastic depth; the `attn_mask` buffer is computed from the size at each call (so any size works); the block pads to a multiple of the window by reflection (replication for tiny maps) and crops, where SwinIR pads outside the network. The full MST / MST++ U-shaped networks and SwinIR's up-sampling tail are not ported: the trunk is the zoo's `srN` head.
 
+### v2.10.0: linear-time token mixers (`dlnet/zoo/ops_fla.py`)
+
+Source: [fla-org/flash-linear-attention](https://github.com/fla-org/flash-linear-attention), MIT (LICENSE read in the clone), commit `e84f38985618` (`fla/layers/*.py`; the earlier ops `rwkv7_block`, `kda_block`, `fox_block`, `mla_block` come from the same repository, 0.6.0). The Triton kernels are replaced by the repository's own reference recurrences (`fla/ops/<rule>/naive.py`), run step by step.
+
+| Original | Op in DLNet | Differences |
+|---|---|---|
+| `layers/gla.py` GatedLinearAttention (Yang et al., ICML 2024) | `gla_block` | expand_k 0.5, expand_v 1, rank-16 gate with normaliser 16, no short convolution, no GQA, no cache |
+| `layers/multiscale_retention.py` MultiScaleRetention (Sun et al., 2023) | `retention_block` | expand_k 1, expand_v 2, per-head decay 1 - 2^(-5-h), rotary (NeoX, not interleaved) on q and k |
+| `layers/hgrn2.py` HGRN2Attention (Qin et al., COLM 2024) | `hgrn2_block` | no short convolution, no `lower_bound`; heads x f_dim replaces `expand_ratio` |
+| `layers/linear_attn.py` LinearAttention (Katharopoulos et al., ICML 2020) | `linear_attn_block` | feature maps elu + 1, relu, identity only (not hadamard, hedgehog, t2r, dpfp); optional normalisation |
+
+Which weights are the original's and which are DLNet's: the state update rules and the parameterisation of the gates are the original's; the projections, per-head RMSNorm with swish gate, `o_proj` and the block wrapper (pre-RMSNorm, residual, SwiGLU MLP, as `gated_deltanet_block`) are written here, so a layer's weights are not loadable from a fla checkpoint. Cross-check: `scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, loaded by path, Triton not imported) against DLNet's recurrences. Result (local, CPU float32): GLA and linear attention (with and without normalisation) match bit for bit (max abs difference 0.00e+00, 2 shapes); retention 3.4e-06 at most (the original is the parallel form, DLNet's the recurrent one); the CI job `verify-fla` repeats it. HGRN2 is the GLA recurrence with the tied key and is checked against `recurrent_gla` in `tests/test_ops_fla.py`. Not ported: GSA, Rebased / Based, RWKV6 (planned); DeltaNet, SimpleGLA, HGRN, the Mamba layers (rejected, see `doc/library-catalog.md`).
+
 ### v2.10.0: tensor-network layers (`dlnet/zoo/ops_tensorly.py`)
 
 Source: [tensorly/tensorly-torch](https://github.com/tensorly/tensorly-torch), BSD-3-Clause (LICENSE read in the clone), commit `25c915d55447`; the cross-check also runs [tensorly/tensorly](https://github.com/tensorly/tensorly) (BSD-3-Clause, commit `1460fc0977d3`) as the numerical backend of the originals. Rewritten in plain PyTorch for 2-D maps, without the TensorLy dependency.

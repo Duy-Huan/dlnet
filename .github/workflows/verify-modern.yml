@@ -323,3 +323,23 @@ jobs:
           pip install -e . numpy scipy
       - name: Compare outputs
         run: python scripts/verify_tensorly.py --tensorly /tmp/tensorly --tltorch /tmp/tltorch
+
+  verify-fla:
+    # v2.10.0 flash-linear-attention mixers (dlnet/zoo/ops_fla.py): the recurrences against the originals'
+    # reference functions (fla-org/flash-linear-attention, MIT), pinned commit, cloned and not installed
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Reference code (pinned; cloned, not installed)
+        run: git clone -q https://github.com/fla-org/flash-linear-attention /tmp/fla && git -C /tmp/fla checkout -q e84f389
+      - name: Install DLNet (CPU torch) and the reference's imports
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e . einops
+      - name: Compare outputs
+        run: python scripts/verify_fla.py --fla /tmp/fla
+
