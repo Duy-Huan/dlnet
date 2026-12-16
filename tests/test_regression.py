@@ -2741,3 +2741,35 @@ def test_csv_row_check_only_looks_at_csv_files(tmp_path):
     assert trials._csv_has_no_rows(one) is True
     one.write_text("a,b\n1,2\n")
     assert trials._csv_has_no_rows(one) is False
+
+
+@pytest.mark.regression
+def test_npm_launcher_is_the_scoped_package_everywhere():
+    """The npm launcher is `@winxkin/dlnet` (the unscoped `dlnet-mcp` was never published): the
+    package, its workflow, the registry lookup, the UI command and the docs all name the new one,
+    and `npx -y @winxkin/dlnet` can run because the package has exactly one bin."""
+    from pathlib import Path
+
+    from dlnet import selfmanage
+
+    root = Path(__file__).resolve().parent.parent
+    pkg = json.loads((root / "packaging/npm/package.json").read_text())
+    assert pkg["name"] == "@winxkin/dlnet" and len(pkg["bin"]) == 1
+    assert pkg["publishConfig"]["access"] == "public"
+    assert selfmanage.NPM_LATEST.endswith("/@winxkin%2Fdlnet/latest")
+    wf = (root / ".github/workflows/npm.yml").read_text()
+    assert "winxkin-dlnet-${V}.tgz" in wf and "dlnet-mcp-${V}.tgz" not in wf
+    assert "--access public" in wf and "--provenance" in wf
+    for rel in ("README.md", "doc/install.md", "doc/mcp-server.md", "packaging/npm/README.md"):
+        text = (root / rel).read_text()
+        assert "npx -y @winxkin/dlnet" in text and "npx -y dlnet-mcp" not in text, rel
+    assert "@winxkin/dlnet" in (root / "dlnet/ui/js/pages/connect.js").read_text()
+
+
+@pytest.mark.regression
+def test_uninstall_of_an_npm_install_removes_both_package_names():
+    from dlnet import selfmanage
+
+    inst = selfmanage._make("npm", "/p", "t")
+    names = [c[-1] for c in inst.remove_cmd]
+    assert names == ["@winxkin/dlnet", "dlnet-mcp"]

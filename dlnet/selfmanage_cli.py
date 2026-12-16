@@ -24,7 +24,7 @@ def add_parser(sub):
     )
     u.add_argument("--check", action="store_true", help="only look: exit 0 = up to date, 1 = a newer release exists, 2 = lookup failed")  # fmt: skip
     u.add_argument("--json", action="store_true", help="print JSON (for scripts and AI)")
-    u.add_argument("--via", choices=selfmanage.VIA, help="force the channel instead of detecting it: github (release packages) or npm (dlnet-mcp)")  # fmt: skip
+    u.add_argument("--via", choices=selfmanage.VIA, help="force the channel instead of detecting it: github (release packages) or npm (@winxkin/dlnet)")  # fmt: skip
     u.add_argument("--yes", action="store_true", help="download, verify and apply (portable: swap folders; packages: run the install command)")  # fmt: skip
     u.add_argument("--dir", help="portable install: the folder to update (default: the one this program runs from)")  # fmt: skip
     n = sub.add_parser(

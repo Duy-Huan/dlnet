@@ -157,7 +157,9 @@ def test_repo_npm_package_matches_pyproject_version():
     import json
 
     pkg = json.loads((ROOT / release.NPM_PACKAGE).read_text())
-    assert pkg["name"] == "dlnet-mcp"
+    assert pkg["name"] == "@winxkin/dlnet"
+    assert list(pkg["bin"]) == ["dlnet-mcp"]  # one bin: npx -y @winxkin/dlnet runs it
+    assert pkg["publishConfig"]["access"] == "public"
     assert pkg["version"] == release.pyproject_version()
     assert release.check() == []
 
