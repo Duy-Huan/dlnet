@@ -128,7 +128,7 @@ jobs:
           clone salmon1802/FCN FCN 8eaa864
       - name: Install DLNet (CPU torch), torch_geometric and pytabkit
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e . numpy einops scipy "torch_geometric==2.6.1"
           pip install -e /tmp/dom/pytabkit
       - name: Compare outputs
@@ -178,7 +178,7 @@ jobs:
           clone NVlabs/MambaVision MambaVision 7860a50
       - name: Install DLNet (CPU torch) and what the official files import
         run: |
-          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install -e . numpy einops "timm==1.0.31" dacite omegaconf
       - name: Compare outputs
         run: python scripts/verify_seq2.py --root /tmp/seq
@@ -204,7 +204,7 @@ jobs:
           clone filipradenovic/cnnimageretrieval-pytorch cirtorch 1e66a41
       - name: Install DLNet (CPU torch), timm and torch_geometric
         run: |
-          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install -e . numpy "timm==1.0.31" "torch_geometric==2.6.1"
       - name: Compare outputs
         run: python scripts/verify_more.py --root /tmp/more
@@ -254,7 +254,7 @@ jobs:
           git clone -q https://github.com/state-spaces/mamba mamba && git -C mamba checkout -q e9594ce
       - name: Install DLNet (CPU torch)
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e . numpy einops
       - name: Compare outputs
         run: python scripts/verify_v21.py --fla /tmp/v21/pkg/fla --mamba /tmp/v21/mamba
@@ -276,7 +276,7 @@ jobs:
           git clone -q https://github.com/JingyunLiang/SwinIR /tmp/SwinIR && git -C /tmp/SwinIR checkout -q 6545850
       - name: Install DLNet (CPU torch)
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e . numpy
       - name: Compare outputs
         run: python scripts/verify_hsisr.py --mst /tmp/MST --swinir /tmp/SwinIR
@@ -297,7 +297,7 @@ jobs:
           git clone -q https://github.com/deepinv/deepinv /tmp/deepinv && git -C /tmp/deepinv checkout -q 4379445
       - name: Install DLNet (CPU torch) and the reference's imports
         run: |
-          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install -e . numpy matplotlib tqdm torchmetrics einops requests h5py natsort
       - name: Compare outputs
         run: python scripts/verify_deepinv.py --deepinv /tmp/deepinv
@@ -319,7 +319,7 @@ jobs:
           git clone -q https://github.com/tensorly/tensorly-torch /tmp/tltorch && git -C /tmp/tltorch checkout -q 25c915d
       - name: Install DLNet (CPU torch) and the references' imports
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e . numpy scipy packaging
       - name: Compare outputs
         run: python scripts/verify_tensorly.py --tensorly /tmp/tensorly --tltorch /tmp/tltorch
@@ -338,7 +338,7 @@ jobs:
         run: git clone -q https://github.com/fla-org/flash-linear-attention /tmp/fla && git -C /tmp/fla checkout -q e84f389
       - name: Install DLNet (CPU torch) and the reference's imports
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e . einops
       - name: Compare outputs
         run: python scripts/verify_fla.py --fla /tmp/fla
@@ -355,7 +355,7 @@ jobs:
           python-version: "3.12"
       - name: Install DLNet (CPU torch) and torch_geometric
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e . numpy "torch_geometric==2.6.1"
       - name: Compare outputs
         run: python scripts/verify_pyg.py
@@ -374,7 +374,7 @@ jobs:
         run: git clone -q https://github.com/Tomchenshi/CST /tmp/CST && git -C /tmp/CST checkout -q 23974f8
       - name: Install DLNet (CPU torch) and the reference's imports
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e . einops scipy
       - name: Compare outputs
         run: python scripts/verify_cst.py --cst /tmp/CST

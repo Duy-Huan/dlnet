@@ -3031,3 +3031,15 @@ def test_per_model_epochs_in_work_and_time_mode():
     assert design_run._per_model_epochs(run, chosen) == 10  # 20 reserved epochs / 2 models
     run.budget, run.clock_mode = 80.0, "time"  # 20 s / 2 = 10 s at 0.5 s per epoch
     assert design_run._per_model_epochs(run, chosen) == 20
+
+
+@pytest.mark.regression
+def test_torchscript_export_says_so_when_torch_has_no_torchscript(tmp_path, monkeypatch):
+    """torch 2.16 removed TorchScript: `.ts` export died with an AttributeError instead of a message."""
+    import torch
+
+    from dlnet import inference
+
+    monkeypatch.delattr(torch.jit, "trace", raising=False)
+    with pytest.raises(SystemExit, match=r"TorchScript.*\.pt2"):
+        inference.export(torch.nn.Linear(2, 2).eval(), torch.zeros(1, 2), tmp_path / "m.ts")

@@ -219,6 +219,11 @@ def export(model, sample, path):
             raise SystemExit(f"ONNX export needs `pip install onnx onnxscript` ({e})") from None
         return path
     if path.suffix in (".ts", ".torchscript"):
+        if not hasattr(torch.jit, "trace"):
+            raise SystemExit(
+                f"torch {torch.__version__} has no TorchScript (removed in 2.16): export to .pt2 "
+                "(torch.export) or .onnx instead, or install torch < 2.16"
+            )
         with torch.no_grad():
             torch.jit.trace(model, (sample,)).save(str(path))
         return path
