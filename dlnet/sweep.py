@@ -301,14 +301,22 @@ class Sweeps:
                 if not ok:  # every trial failed (or was cancelled): that is not a finished sweep
                     s["status"] = "failed"
                     s["error"] = f"none of the {len(s['items'])} trials succeeded: see their logs"
-                self._save(d, s)
                 if s["promote_best"] and ok:
+                    # a reader must not see "done" before the promotion is written
+                    self._save(d, {**s, "status": "running", "finished": None})
                     err = None
                     try:
                         self.promote(sid)
                     except ServiceError as e:
                         err = str(e)
-                    s = {**_read(d / "sweep.json"), "error": err}
+                    s = {
+                        **_read(d / "sweep.json"),
+                        "status": "done",
+                        "finished": s["finished"],
+                        "error": err,
+                    }
+                else:
+                    self._save(d, s)
             self._save(d, s)
             return s
 

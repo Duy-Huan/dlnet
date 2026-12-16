@@ -37,7 +37,7 @@ jobs:
       - name: Install DLNet (CPU torch) and the MCP SDK
         shell: bash
         run: |
-          if [ "$RUNNER_OS" = "Linux" ]; then pip install torch --index-url https://download.pytorch.org/whl/cpu; fi
+          if [ "$RUNNER_OS" = "Linux" ]; then pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu; fi
           pip install -e ".[design]" "mcp==2.3.0"
       - name: Client session, both eras
         run: python scripts/verify_mcp.py

@@ -32,10 +32,12 @@ LICENCES: dict[str, str] = {
     "Project-MONAI/MONAI": "Apache-2.0",
     "JingyunLiang/SwinIR": "Apache-2.0",
     "caiyuanhao1998/MST-plus-plus": "MIT",
+    "Tomchenshi/CST": "MIT",
     "deepinv/deepinv": "BSD-3-Clause",
     "tensorly/tensorly-torch": "BSD-3-Clause",
     "fla-org/flash-linear-attention": "MIT",
     "yandex-research/tabm": "Apache-2.0",
+    "torch_geometric": "MIT",
     "torch": PYTORCH,
 }
 
@@ -51,7 +53,7 @@ UNRECORDED = frozenset(
         "naver-ai/rope-vit", "pkumivision/FFC", "qiuzh20/gated_attention", "qitianwu/SGFormer",
         "rampasek/GraphGPS", "raoyongming/GFNet", "reczoo/FuxiCTR", "salmon1802/FCN",
         "sanghyun-son/EDSR-PyTorch", "junjun-jiang/SSPSR", "thuml/Time-Series-Library", "thuml/TimeXer",
-        "torch_geometric", "yulunzhang/RCAN", "zgr6010/HSI_SSFTT", "zhangxc0105/FAHM",
+        "yulunzhang/RCAN", "zgr6010/HSI_SSFTT", "zhangxc0105/FAHM",
     }
 )  # fmt: skip
 UNRECORDED_LICENCE = "not recorded yet"
@@ -75,6 +77,7 @@ MODULE_DOMAINS = {
     "ops_hsisr_tensor": "super-resolution",
     "ops_hsisr_hybrid": "super-resolution",
     "ops_hsisr_fusion": "super-resolution",
+    "ops_hsisr_cst": "super-resolution",
     "ops_deepinv": "restoration",
     "ops_tensorly": "tensor networks",
     "ops_fla": "sequence",

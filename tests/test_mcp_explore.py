@@ -400,6 +400,8 @@ def test_report_final_writes_result_json(tmp_path, monkeypatch):
 def test_torchscript_export(tmp_path):
     import torch
 
+    if not hasattr(torch.jit, "trace"):  # pragma: no cover - torch >= 2.16 dropped TorchScript
+        return
     m = torch.nn.Linear(3, 2).eval()
     out = inference.export(m, torch.zeros(2, 3), tmp_path / "m.ts")
     assert torch.jit.load(str(out))(torch.ones(1, 3)).shape == (1, 2)

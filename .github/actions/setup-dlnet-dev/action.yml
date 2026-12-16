@@ -17,5 +17,5 @@ runs:
     - name: Install torch (CPU, so the torch tests really run) and DLNet
       shell: bash
       run: |
-        pip install torch --index-url "$TORCH_INDEX"
+        pip install "torch<2.16" --index-url "$TORCH_INDEX"
         pip install -e ".[dev,design]"

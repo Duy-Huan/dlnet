@@ -369,9 +369,9 @@ def test_connect_page_shows_every_way_to_register_dlnet():
     ):
         assert cmd in src, cmd
     d = _dicts()["en"]
-    assert (
-        "published" in d["connect.not_published"]
-    )  # the npx line is labelled as maybe not published
+    # @winxkin/dlnet is on npm since 2.7.0: the npx line no longer says it may be unpublished
+    assert "connect.not_published" not in d and "@winxkin/dlnet" in d["connect.stdio_npx_note"]
+    assert "not be published" not in d["connect.stdio_npx_note"]
 
 
 def test_plan_codes_have_translations():
