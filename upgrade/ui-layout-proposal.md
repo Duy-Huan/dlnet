@@ -1,6 +1,6 @@
 # Dashboard layout proposal (read before building)
 
-Status: proposal for owner review. Update: the Studio (VS Code Server), Apps and MATLAB-style workbench parts were dropped; VS Code Server and Jupyter stay as the editor (v2.7.3); the top bar is Home, Projects, Editor, Toolbox, Examples, Results (sections below that describe Studio are historical). Nothing in this file is built yet. It replaces the five sections (Start, Designs, Lab, Files, Connect) with four plus Settings, and is the shell every later page (Chat, Examples, Projects, Apps, Studio) lives in.
+Status: proposal for owner review. Update: the Studio (VS Code Server), Apps and MATLAB-style workbench parts were dropped; VS Code Server (with notebooks inside it) stays as the editor (v2.7.3); the top bar is Home, Projects, Editor, Toolbox, Examples, Results (sections below that describe Studio are historical). Nothing in this file is built yet. It replaces the five sections (Start, Designs, Lab, Files, Connect) with four plus Settings, and is the shell every later page (Chat, Examples, Projects, Apps, Studio) lives in.
 
 ## Layout proposal (simple first; the IDE is one workspace, not the front door)
 Principles: one primary action per screen; advanced options sit under "More"; the same four words everywhere (Design, Compare, Examples, Studio); dark and light; keyboard first.
