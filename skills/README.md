@@ -2,6 +2,8 @@
 
 Each skill is a directory `skills/<name>/SKILL.md`. The frontmatter has `name`, `description` and `triggers` for searching.
 
+> **Developer playbooks, not user skills.** The skills here are for the people and agents that **change DLNet's code**; they are not packaged. The skills for **using** DLNet (quickstart, design workflow, reading results honestly, troubleshooting, ...) live in `dlnet/skills/<name>/SKILL.md`, ship with the package, and are served by the MCP tool `dlnet_skills` and `dlnet skills list|show|install`.
+
 **Rule (see `agent.md` §15):** before doing any task, read the table below, pick the best-matching skill and follow it. If no skill matches, do the task, then add a new skill here.
 
 Quick search:

@@ -1,9 +1,11 @@
 """OPS_<name>: one operation of the product end to end, with every branch the CLI offers.
 
-basics | trials | sweep | env | unfold | advisor | colab | uninstall | paper
+basics | trials | sweep | env | unfold | advisor | chat | colab | uninstall | paper
 """
 
+import json
 import os
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -329,6 +331,97 @@ def advisor():
     return rep.done()
 
 
+def chat():
+    """`dlnet chat` against a fake `claude` that replays a recorded stream (no model is called)."""
+    rep = lib.Report("OPS_CHAT")
+    w = work()
+    ws, bin_dir, log = w / "chatws", w / "chatbin", w / "chat-argv.log"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    stream = [
+        {"type": "system", "subtype": "init", "session_id": "6da7d995-4853-4ecf-b525-b8d059be7116",
+         "model": "fake-model", "mcp_servers": [{"name": "dlnet", "status": "connected"}]},
+        {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "t1", "name": "mcp__dlnet__dlnet_info", "input": {}}]}},
+        {"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "t1", "content": "{\"dlnet\": \"x\"}"}]}},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "DLNet answered"}]}},
+        {"type": "result", "subtype": "success", "is_error": False, "result": "DLNet answered",
+         "usage": {"input_tokens": 3, "output_tokens": 2}},
+    ]  # fmt: skip
+    fake = bin_dir / "claude"
+    fake.write_text(
+        '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$FAKE_LOG"\n'
+        'if [ -n "$FAKE_FAIL" ]; then echo "boom: cannot continue" >&2; exit 1; fi\n'
+        "cat <<'EOF'\n" + "\n".join(json.dumps(line) for line in stream) + "\nEOF\n"
+    )
+    fake.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "FAKE_LOG": str(log)}
+    base = [D, "chat", "--workspace", str(ws)]
+    rc, o = lib.sh(
+        [*base, "--message", "Call dlnet_info", "--json", "--model", "fake-model"], env=env
+    )
+    doc = jload(o) or {}
+    rep.check(
+        "one message with --json is one document", rc == 0 and doc.get("status") == "done", o[-400:]
+    )
+    rep.check(
+        "the tool call and the answer are in it",
+        doc.get("text") == "DLNet answered"
+        and any(e.get("name") == "dlnet_info" for e in doc.get("events", [])),
+        o[-400:],
+    )
+    uid = doc.get("session", "")
+    rep.check(
+        "the chat is stored in the workspace", (ws / "chats" / uid / "meta.json").is_file(), uid
+    )
+    rc, o = lib.sh([*base, "--list"], env=env)
+    rep.check("--list shows the chat", rc == 0 and uid in o and "Call dlnet_info" in o, o[-300:])
+    rc, o = lib.sh(
+        [*base, "--session", uid[:8], "--message", "and again", "--permission", "full"], env=env
+    )
+    rep.check(
+        "a second message, by the first characters of the chat id, prints the answer",
+        rc == 0 and "DLNet answered" in o,
+        o[-300:],
+    )
+    calls = log.read_text().splitlines() if log.exists() else []
+    rep.check(
+        "the first turn is read-only with a strict MCP config, the second resumes at level full",
+        len(calls) == 2
+        and "--strict-mcp-config" in calls[0]
+        and "--tools" in calls[0]
+        and "--session-id" in calls[0]
+        and "--resume 6da7d995" in calls[1]
+        and "--dangerously-skip-permissions" in calls[1],
+        "\n".join(calls)[-500:],
+    )
+    rc, o = lib.sh([*base, "--message", "x", "--json"], env={**env, "FAKE_FAIL": "1"})
+    doc = jload(o) or {}
+    rep.check(
+        "a failing agent CLI is an error document and exit 1, not a traceback",
+        rc == 1
+        and doc.get("status") == "error"
+        and "boom" in (doc.get("error") or {}).get("message", "")
+        and lib.TRACE not in o,
+        o[-400:],
+    )
+    dlnet = shutil.which(D) or D  # found before PATH loses everything
+    rc, o = lib.sh(
+        [dlnet, "chat", "--workspace", str(ws), "--provider", "codex", "--message", "x"],
+        env={**env, "PATH": str(w / "nowhere")},
+    )
+    rep.check(
+        "a missing agent CLI says so",
+        rc == 1 and "not on PATH" in o and lib.TRACE not in o,
+        o[-300:],
+    )
+    rc, o = lib.sh([*base, "--message", "/model"], env=env)
+    rep.check(
+        "a terminal-only command is refused with exit 2", rc == 2 and "live terminal" in o, o[-300:]
+    )
+    return rep.done()
+
+
 def colab():
     rep = lib.Report("OPS_COLAB")
     for action in ("status", "usage", "sessions", "settings"):
@@ -418,5 +511,5 @@ def paper():
 
 
 if __name__ == "__main__":
-    sys.exit({"basics": basics, "trials": trials, "sweep": sweep, "env": env, "unfold": unfold, "advisor": advisor,
+    sys.exit({"basics": basics, "trials": trials, "sweep": sweep, "env": env, "unfold": unfold, "advisor": advisor, "chat": chat,
               "colab": colab, "uninstall": uninstall, "paper": paper}[sys.argv[1]]())  # fmt: skip

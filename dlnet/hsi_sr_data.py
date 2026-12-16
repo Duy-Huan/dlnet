@@ -12,6 +12,12 @@ metric compares the network output with real pixels.
 Split: with 5 or more cubes, whole cubes go to train / validation / test (60/20/20, unseen scenes);
 otherwise every cube is cut into non-overlapping tiles and the tiles are split. Tiles never overlap,
 so no test pixel is seen in training; neighbouring tiles of one scene are still correlated.
+Fusion (`task="fusion"`, LR-HSI + HR-MSI): the same cube, split and degradation, plus a simulated
+multispectral image msi = R x on the high-resolution grid, R a spectral response (m x bands; the
+documented default cuts the bands into m contiguous groups with orthonormal rows, or a file). The
+network input is the packed state [bicubic-upsampled low-resolution cube | msi] (bands + m
+channels at the high-resolution tile size), the target the high-resolution tile. R is applied to
+the scaled cube, so the MSI shares the constants of the training part.
 Scaling: values are divided by the largest training value (after shifting by the smallest one if it
 is negative), so metrics are on a [0, 1]-like range: PSNR with peak 1, as in the literature.
 """
@@ -25,6 +31,7 @@ import torch
 from torch.nn import functional as F
 
 DEGRADATIONS = ("bicubic", "gauss")
+TASKS = ("super_resolution", "fusion")
 SPLIT_BY_CUBE = 5  # at least this many cubes: split whole cubes, not tiles
 
 
@@ -67,6 +74,41 @@ def load(path: str, key: str | None = None) -> np.ndarray:
     return a[None] if a.ndim == 3 else a
 
 
+def spectral_response(msi_bands: int, bands: int, path: str | None = None) -> np.ndarray:
+    """The spectral response R (msi_bands x bands): from `path` (.npy / .npz / .mat, one 2-D array,
+    or the array named `response` / `R`), else the documented default: the bands are cut into
+    `msi_bands` contiguous groups, each MSI channel is the group sum over sqrt(group size), so the
+    rows are orthonormal (R R^T = I)."""
+    if path:
+        arrs = _arrays(path)
+        named = [k for k in ("response", "R", "srf") if k in arrs]
+        cands = [arrs[named[0]]] if named else [v for v in arrs.values() if v.ndim == 2]
+        if len(cands) != 1:
+            raise ValueError(
+                f"cannot pick the spectral response in {path}: name the array `response`"
+            )
+        r = np.asarray(cands[0], dtype=np.float32)
+        if not np.isfinite(r).all():
+            raise ValueError(f"the spectral response {path} contains NaN or infinite values")
+        if r.shape != (msi_bands, bands):
+            raise ValueError(f"the spectral response must be ({msi_bands}, {bands}) = (msi channels, "
+                             f"bands), got {r.shape}")  # fmt: skip
+        return r
+    r = np.zeros((msi_bands, bands), dtype=np.float32)
+    for i in range(msi_bands):
+        lo, hi = round(i * bands / msi_bands), round((i + 1) * bands / msi_bands)
+        r[i, lo:hi] = (hi - lo) ** -0.5
+    return r
+
+
+def load_msi(path: str, key: str | None = None) -> np.ndarray:
+    """(H, W, m) float32: the multispectral image of a fusion input (one cube)."""
+    msi = load(path, key)
+    if len(msi) != 1:
+        raise ValueError(f"{path}: give one multispectral image (H, W, channels), got {len(msi)}")
+    return msi[0]
+
+
 def degrade(hr: torch.Tensor, scale: int, mode: str = "bicubic") -> torch.Tensor:
     """(N, B, H, W) -> (N, B, H / scale, W / scale): the simulated low-resolution observation."""
     if mode == "bicubic":
@@ -106,9 +148,35 @@ def _split(n: int, seed: int, frac=(0.6, 0.2, 0.2)):
 
 
 def build(
-    cubes: np.ndarray, scale: int = 2, patch: int = 32, seed: int = 0, degradation: str = "bicubic"
+    cubes: np.ndarray,
+    scale: int = 2,
+    patch: int = 32,
+    seed: int = 0,
+    degradation: str = "bicubic",
+    task: str = "super_resolution",
+    msi_bands: int = 4,
+    response: np.ndarray | None = None,
 ) -> dict:
-    """The data dict of the trainer: X = low-resolution tiles, y = high-resolution tiles."""
+    """The data dict of the trainer: X = low-resolution tiles (fusion: the packed [bicubic-upsampled
+    low-resolution tile | MSI tile]), y = high-resolution tiles."""
+    if task not in TASKS:
+        raise ValueError(f"unknown task {task!r}: one of {TASKS}")
+    fusion = task == "fusion"
+    bands = int(cubes.shape[-1])
+    if fusion:
+        if not 1 <= msi_bands <= bands:
+            raise ValueError(
+                f"--msi-bands must be between 1 and the {bands} bands, got {msi_bands}"
+            )
+        resp = (
+            spectral_response(msi_bands, bands)
+            if response is None
+            else np.asarray(response, dtype=np.float32)
+        )
+        if resp.shape != (msi_bands, bands):
+            raise ValueError(
+                f"the spectral response must be ({msi_bands}, {bands}), got {resp.shape}"
+            )
     if scale < 2:
         raise ValueError("--scale must be at least 2")
     if patch % scale or patch // scale < 4:
@@ -134,23 +202,36 @@ def build(
                          "split: use a smaller --sr-patch or a larger cube")  # fmt: skip
     lo = min(0.0, float(parts[0].min()))
     hi = float(parts[0].max()) - lo or 1.0
-    bands = int(cubes.shape[-1])
+    in_bands = bands + msi_bands if fusion else bands
+    side = (
+        patch if fusion else patch // scale
+    )  # the network sees the high-resolution grid in fusion
     d = {
-        "task": "super_resolution", "kind": "hsi_sr", "classes": None, "in_dim": bands, "out_dim": bands,
-        "scale": int(scale), "primary": "psnr", "shape": [bands, patch // scale, patch // scale],
+        "task": "super_resolution", "kind": "hsi_sr", "classes": None, "in_dim": in_bands, "out_dim": bands,
+        "scale": int(scale), "primary": "psnr", "shape": [in_bands, side, side],
         "seed": seed, "keys": {}, "y_raw": {}, "Xnp": {}, "eval_batch": 64,
         "preprocess": {"type": "hsi_sr", "lo": lo, "hi": hi, "scale": int(scale), "tile": patch // scale,
                        "bands": bands, "degradation": degradation},
-        "info": {"cubes": len(cubes), "cube_shape": list(cubes.shape[1:]), "split_by": "cube" if by_cube else "tile",
+        "info": {"task": task, "cubes": len(cubes), "cube_shape": list(cubes.shape[1:]), "split_by": "cube" if by_cube else "tile",
                  "patch": patch, "scale": int(scale), "degradation": degradation,
                  "n_train": len(parts[0]), "n_val": len(parts[1]), "n_test": len(parts[2])},
     }  # fmt: skip
+    if fusion:
+        d["preprocess"].update(fusion=True, msi_bands=int(msi_bands), response=resp.tolist())
+        d["info"]["msi_bands"] = int(msi_bands)
+        d["Xlr"] = {}
     for k, p in zip(("tr", "va", "te"), parts, strict=True):
         hr = torch.from_numpy(((p - lo) / hi).astype(np.float32))
         lr = degrade(hr, scale, degradation)
-        d["X" + k], d["y" + k] = lr, hr
+        d["y" + k] = hr
         d["y_raw"][k] = hr.numpy()
         d["Xnp"][k] = lr.reshape(len(lr), -1).numpy()
+        if fusion:
+            msi = torch.einsum("mc,nchw->nmhw", torch.from_numpy(resp), hr)
+            d["Xlr"][k] = lr
+            d["X" + k] = torch.cat([upsample(lr, scale, "bicubic"), msi], 1)
+        else:
+            d["X" + k] = lr
     return d
 
 
@@ -194,4 +275,61 @@ class Tiles:
             acc[:, i * s : i * s + t, j * s : j * s + t] += o
             cnt[:, i * s : i * s + t, j * s : j * s + t] += 1
         sr = (acc / cnt)[:, : self.shape[0] * s, : self.shape[1] * s]
+        return (sr.permute(1, 2, 0).numpy() * self.pre["hi"] + self.pre["lo"]).astype(np.float32)
+
+
+class FusionTiles:
+    """A low-resolution cube and its high-resolution MSI cut into overlapping packed tiles
+    [bicubic-upsampled low-resolution tile | MSI tile] of the training size (on the high-resolution
+    grid); `stitch` averages the overlapping outputs into the super-resolved cube (H*s, W*s, B).
+    The MSI is scaled like the training MSI: the response of the scaled cube,
+    (msi - lo R 1) / hi = R (x - lo) / hi."""
+
+    def __init__(self, lr: np.ndarray, msi: np.ndarray, pre: dict):
+        bands, m, s = pre["bands"], pre["msi_bands"], pre["scale"]
+        if lr.ndim != 3 or lr.shape[2] != bands:
+            raise ValueError(
+                f"need a low-resolution cube (H, W, {bands} bands), got shape {lr.shape}"
+            )
+        if msi.ndim != 3 or msi.shape[2] != m:
+            raise ValueError(
+                f"need an MSI (H * {s}, W * {s}, {m} MSI channels), got shape {msi.shape}"
+            )
+        if msi.shape[:2] != (lr.shape[0] * s, lr.shape[1] * s):
+            raise ValueError(f"the MSI must be on the high-resolution grid {(lr.shape[0] * s, lr.shape[1] * s)} "
+                             f"(the cube x {s}), got {msi.shape[:2]}")  # fmt: skip
+        r = torch.tensor(pre["response"], dtype=torch.float32)
+        x = torch.from_numpy(((lr - pre["lo"]) / pre["hi"]).astype(np.float32)).permute(2, 0, 1)[
+            None
+        ]
+        z = torch.from_numpy(msi.astype(np.float32)).permute(2, 0, 1)
+        z = (z - pre["lo"] * r.sum(1)[:, None, None]) / pre["hi"]
+        full = torch.cat([upsample(x, s, "bicubic")[0], z], 0)  # (B + m, H*s, W*s)
+        self.pre, self.shape, t = pre, full.shape[1:], pre["tile"] * s
+        ph, pw = max(t - full.shape[1], 0), max(t - full.shape[2], 0)
+        if ph or pw:  # smaller than one tile: replicate the border
+            full = F.pad(full[None], (0, pw, 0, ph), mode="replicate")[0]
+        self.padded = full.shape[1:]
+
+        def starts(n):
+            st = list(range(0, n - t + 1, max(t // 2, 1)))
+            return st if st[-1] == n - t else [*st, n - t]
+
+        self.pos = [(i, j) for i in starts(full.shape[1]) for j in starts(full.shape[2])]
+        self.tiles = torch.stack([full[:, i : i + t, j : j + t] for i, j in self.pos])
+
+    def __len__(self):
+        return len(self.tiles)
+
+    def __getitem__(self, k):
+        return self.tiles[k]
+
+    def stitch(self, out: torch.Tensor) -> np.ndarray:
+        t = self.pre["tile"] * self.pre["scale"]
+        acc = torch.zeros(out.shape[1], *self.padded)
+        cnt = torch.zeros(1, *self.padded)
+        for (i, j), o in zip(self.pos, out, strict=True):
+            acc[:, i : i + t, j : j + t] += o
+            cnt[:, i : i + t, j : j + t] += 1
+        sr = (acc / cnt)[:, : self.shape[0], : self.shape[1]]
         return (sr.permute(1, 2, 0).numpy() * self.pre["hi"] + self.pre["lo"]).astype(np.float32)

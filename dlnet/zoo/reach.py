@@ -19,10 +19,6 @@ from .space import SWAP_TAGS
 OUTSIDE_THE_GRAMMAR = {
     "up_deconv": "used by the DCGAN generator of `dlnet gan` (gan_run.py), not by search",
     "up_bilinear": "no preset, family or grammar tag names it; usable in hand-written specs only",
-    **{
-        name: "needs the packed [hsi | msi] two-input state; the `--task fusion` data protocol is not built yet"
-        for name in ("fuse_concat", "fuse_gated", "fuse_cross_attn", "fuse_inject", "fusion_out")
-    },
 }
 
 # Input shapes the presets are offered for (the same set the preset tests sweep).
@@ -38,10 +34,10 @@ PRESET_INPUTS: dict[str, list[tuple[int, ...]]] = {
 FAMILY_INPUTS: dict[str, tuple[int, ...]] = {
     "tabular": (16,), "image": (3, 32, 32), "segmentation": (3, 32, 32), "timeseries": (3, 64),
     "hsi": (30, 9, 9), "graph": (8, 12), "recsys": (5, 7), "reconstruction": (1, 16, 16),
-    "hsi_sr": (8, 16, 16),
+    "hsi_sr": (8, 16, 16), "hsi_fusion": (12, 16, 16),
 }  # fmt: skip
 FAMILY_CONFIG = {
-    "width": 16, "depth": 2, "dropout": 0.0, "rank": 4, "scale": 2, "spatial": "conv",
+    "width": 16, "depth": 2, "dropout": 0.0, "msi": 4, "rank": 4, "scale": 2, "spatial": "conv",
     "spectral": "cnn1d", "joint": "none", "fusion": "concat", "patch": 4, "heads": 2, "attention": "none",
 }  # fmt: skip
 

@@ -221,6 +221,55 @@ Ported from the authors' code (read in full, pinned commits) and compared numeri
 
 Differences from the original: no dropout or stochastic depth; the `attn_mask` buffer is computed from the size at each call (so any size works); the block pads to a multiple of the window by reflection (replication for tiny maps) and crops, where SwinIR pads outside the network. The full MST / MST++ U-shaped networks and SwinIR's up-sampling tail are not ported: the trunk is the zoo's `srN` head.
 
+### v2.10.0: TabM architecture variants (`dlnet/zoo/ops_tabm.py`)
+
+Source: [yandex-research/tabm](https://github.com/yandex-research/tabm), Apache-2.0 (LICENSE read in the clone), commit `b53fd7cf2d9b` (the `tabm` package, PyPI 0.0.3; the BatchEnsemble backbone `tabm` itself is in `ops_modern.py`, see the table above). Rewritten in plain PyTorch with the original's parameter order.
+
+| Original | Op in DLNet | Differences |
+|---|---|---|
+| `MLPBackboneMiniEnsemble` (`arch_type="tabm-mini"`) | `tabm_mini` | one elementwise scaling (k, d_in) without bias, random-signs or normal initialisation, no initialisation chunks (one chunk per scalar feature is the same); ReLU only |
+| `MLPBackboneEnsemble` with `LinearEnsemble` (`arch_type="tabm-packed"`) | `tabm_packed` | ReLU only |
+
+Cross-check: `scripts/verify_modern.py` (`check_tabm`, CI job `verify-modern`) builds the original `tabm.TabM` for both arch types (k 8 / 4, width 64 / 32, depth 3 / 2), copies weights in definition order and compares the outputs in eval mode: bit for bit (max abs difference 0.00e+00, 4 configurations). Families `tabm_mini` and `tabm_packed` (head `ensemble`) make the ops reachable from the tabular grammar. Not taken: the embedding wrappers of `tabm.TabM` (the zoo has `plr_embed`), the activation option, shared training batches. TabPFN-style in-context blocks: rejected (no reference code read; see `doc/library-catalog.md`).
+
+### v2.10.0: linear-time token mixers (`dlnet/zoo/ops_fla.py`)
+
+Source: [fla-org/flash-linear-attention](https://github.com/fla-org/flash-linear-attention), MIT (LICENSE read in the clone), commit `e84f38985618` (`fla/layers/*.py`; the earlier ops `rwkv7_block`, `kda_block`, `fox_block`, `mla_block` come from the same repository, 0.6.0). The Triton kernels are replaced by the repository's own reference recurrences (`fla/ops/<rule>/naive.py`), run step by step.
+
+| Original | Op in DLNet | Differences |
+|---|---|---|
+| `layers/gla.py` GatedLinearAttention (Yang et al., ICML 2024) | `gla_block` | expand_k 0.5, expand_v 1, rank-16 gate with normaliser 16, no short convolution, no GQA, no cache |
+| `layers/multiscale_retention.py` MultiScaleRetention (Sun et al., 2023) | `retention_block` | expand_k 1, expand_v 2, per-head decay 1 - 2^(-5-h), rotary (NeoX, not interleaved) on q and k |
+| `layers/hgrn2.py` HGRN2Attention (Qin et al., COLM 2024) | `hgrn2_block` | no short convolution, no `lower_bound`; heads x f_dim replaces `expand_ratio` |
+| `layers/linear_attn.py` LinearAttention (Katharopoulos et al., ICML 2020) | `linear_attn_block` | feature maps elu + 1, relu, identity only (not hadamard, hedgehog, t2r, dpfp); optional normalisation |
+| `layers/gsa.py` GatedSlotAttention (Zhang et al., NeurIPS 2024) | `gsa_block` | swish feature map, no short convolution, no output gate, scale 1, `slots` per head (the original's `num_slots`), no GQA |
+| `layers/rebased.py` ReBasedLinearAttention (Aksenov et al., ACL 2024) | `rebased_block` | the `parallel` mode only (quadratic form, as the kernel computes it), gamma / beta / normalize on, kv heads = heads |
+
+Which weights are the original's and which are DLNet's: the state update rules and the parameterisation of the gates are the original's; the projections, per-head RMSNorm with swish gate, `o_proj` and the block wrapper (pre-RMSNorm, residual, SwiGLU MLP, as `gated_deltanet_block`) are written here, so a layer's weights are not loadable from a fla checkpoint. Cross-check: `scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences. Result (local, CPU float32): GLA, GSA, ReBased and linear attention (with and without normalisation) match bit for bit (max abs difference 0.00e+00, 2 shapes each; ReBased is run with the original reference's 1e-6 denominator, the layer itself uses 1e-5); retention 3.4e-06 at most (the original is the parallel form, DLNet's the recurrent one) (the original is the parallel form, DLNet's the recurrent one); the CI job `verify-fla` repeats it. HGRN2 is the GLA recurrence with the tied key and is checked against `recurrent_gla` in `tests/test_ops_fla.py`. Not ported: DeltaNet, SimpleGLA, HGRN, Based, RWKV6 and the Mamba layers (rejected with reasons in `doc/library-catalog.md`); the newer and sparse designs stay planned.
+
+### v2.10.0: tensor-network layers (`dlnet/zoo/ops_tensorly.py`)
+
+Source: [tensorly/tensorly-torch](https://github.com/tensorly/tensorly-torch), BSD-3-Clause (LICENSE read in the clone), commit `25c915d55447`; the cross-check also runs [tensorly/tensorly](https://github.com/tensorly/tensorly) (BSD-3-Clause, commit `1460fc0977d3`) as the numerical backend of the originals. Rewritten in plain PyTorch for 2-D maps, without the TensorLy dependency.
+
+| Original | Op in DLNet | Differences |
+|---|---|---|
+| `tltorch/functional/convolution.py` `tt_conv` (Tensor-Train kernel) | `tt_conv` | 2-D only, equal ranks, 'same' padding, channels kept; run as 1x1, (k x 1), (1 x k), 1x1 convolutions with the original factor layout |
+| `tltorch/factorized_layers/tensor_contraction_layers.py` TCL (Kossaifi et al., CVPRW 2017) | `tcl` | ranks set as `ceil(ratio * size)` per mode; no bias, no batch-norm option |
+| `tltorch/factorized_layers/tensor_regression_layers.py` TRL (Kossaifi et al., JMLR 2020) | `tensor_regression` | CP, Tucker and TT only; one rank for every mode; initialisation scaled for unit output variance (tltorch draws the full tensor with std 1); dense rebuild in `forward` |
+
+Cross-check: `scripts/verify_tensorly.py` (the original `tt_conv`, `TCL` and `TRL` run unchanged, weights copied). Result (local, CPU float32): `tt_conv` matches bit for bit (2 configurations); `TCL` max abs difference 1.9e-05 and `TRL` (CP, Tucker, TT) 1.1e-05 at most, float rounding of a different contraction order; the CI job `verify-tensorly` repeats it. Not ported: Tucker and CP convolutions of other orders, factorised linear layers and embeddings, tensor dropout, tntorch (no clone).
+
+### v2.10.0: inverse-problem denoisers (`dlnet/zoo/ops_deepinv.py`)
+
+Source: [deepinv/deepinv](https://github.com/deepinv/deepinv), BSD-3-Clause (LICENSE read in the clone), commit `4379445e88a8`. Rewritten in plain PyTorch for 2-D maps; state-dict keys are the originals' (weights copy by name, `strict=True`).
+
+| Original | Op in DLNet | Differences |
+|---|---|---|
+| `deepinv/models/dncnn.py` DnCNN (Zhang et al., IEEE TIP 2017, arXiv:1608.03981) | `dncnn_block` | none in the computation; no pretrained weights, no 3-D |
+| `deepinv/models/drunet.py` DRUNet (Zhang et al., IEEE TPAMI 2021, arXiv:2008.13751) | `drunet_body` | blind variant: no noise-level input channel; replicate padding to a multiple of 8 instead of `test_pad` / `test_onesplit`; strided-conv down and transposed-conv up only |
+
+Cross-check: `scripts/verify_deepinv.py` (original modules run unchanged, weights copied by name). Result (local, original modules unchanged, CPU float32): DnCNN (none / batch / instance norm) and DRUNet (nb 1 and 2) match bit for bit (max abs difference 0.00e+00, 5 configurations at 32 x 32); the CI job `verify-deepinv` repeats it. Not ported: the physics operators (blur, CASSI, compressed sensing), the unfolded and deep-equilibrium wrappers, the other denoisers (SCUNet, Restormer, DiffUNet), pretrained weights.
+
 ### v2.6.0: HSI super-resolution, fusion line (`dlnet/zoo/ops_hsisr_fusion.py`)
 
 **Written from the papers, no code consulted or copied.** The reference repositories for fusion (CDDFuse, MCNet) carry no licence, so their code was not used. Licence of the ideas: not applicable (papers). Tests (`tests/test_hsisr_fusion.py`) use closed forms (dense spectral response, an independent einsum reference of the attention).
@@ -232,7 +281,9 @@ Differences from the original: no dropout or stochastic depth; the `attn_mask` b
 | Zamir et al., Restormer, CVPR 2022 (transposed attention, arXiv:2111.09881), used across two modalities | `fuse_cross_attn` |
 | Yokoya et al., IEEE TGRS 2012 (coupled NMF); Simoes et al., IEEE TGRS 2015 (HySure): the spectral-response observation model | `fuse_inject` |
 
-Not done: the `--task fusion` data protocol (MSI simulated with a spectral response, Wald protocol), a fusion family or preset, the plugin switch, the exported `predict.py` taking two inputs, and the specific CDDFuse / MCNet architectures.
+Used by the `hsi_sr` plugin (`--task fusion`, families `fusion_*`, the classical reference `dlnet/hsi_fusion_ref.py`, a per-pixel low-rank least squares after the subspace models of Bioucas-Dias et al., IEEE JSTARS 2012 and Simoes et al., IEEE TGRS 2015; a simplified variant, not a reproduction of a published method).
+
+Not done: the specific CDDFuse / MCNet architectures, a real LR-HSI / HR-MSI sensor pair (the MSI is simulated), spatial regularisation or an estimated blur / response in the classical reference.
 
 ### v2.6.0: HSI super-resolution, hybrid line (`dlnet/zoo/ops_hsisr_hybrid.py`)
 

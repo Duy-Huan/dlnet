@@ -41,6 +41,7 @@ from .mcp_schema import (  # noqa: F401 - the declarative half lives in mcp_sche
 from .mcp_tools_explore import ExploreTools
 from .mcp_tools_files import FileTools, _open  # noqa: F401 - _open: tests patch it on mcp_tools_files
 from .mcp_tools_lab import LabTools
+from .mcp_tools_skills import SkillTools
 from .mcp_util import _bound, _pm, _seconds  # noqa: F401 - names kept for callers
 from .netutil import (  # noqa: F401 - the SSRF-safe opener lives in netutil; names kept for callers
     _fetch_opener,
@@ -51,7 +52,7 @@ from .netutil import (  # noqa: F401 - the SSRF-safe opener lives in netutil; na
 from .service import ServiceError
 
 
-class Service(FileTools, LabTools, ExploreTools):
+class Service(FileTools, LabTools, ExploreTools, SkillTools):
     """Workspace + jobs + the tool handlers. One instance per server."""
 
     def __init__(self, workspace=None, sandbox: bool = True, max_jobs: int = 1, default_wait: float = 45.0,
@@ -161,7 +162,7 @@ class Service(FileTools, LabTools, ExploreTools):
         return types.SimpleNamespace(
             data=str(data), seed=int(a.get("seed", 0)), x_key=a.get("x_key"), y_key=a.get("y_key"),
             task=a.get("task", "auto"), target=a.get("target"), gt=str(gt) if gt else None,
-            cube_key=a.get("cube_key"), gt_key=a.get("gt_key"), split=a.get("split", "pixel"), frac=None,
+            cube_key=a.get("cube_key"), gt_key=a.get("gt_key"), split=a.get("split", "auto"), frac=None,
             patch=int(a.get("patch", 9)), pca=int(a.get("pca", 30)), block_size=16,
             scale=int(a.get("scale", 2)), sr_patch=int(a.get("sr_patch", 32)), degrade=a.get("degrade", "bicubic"),
         )  # fmt: skip

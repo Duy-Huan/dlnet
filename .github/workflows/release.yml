@@ -80,7 +80,7 @@ jobs:
   release:
     name: release
     needs: [plan, installers]
-    if: needs.plan.outputs.released == 'false'
+    if: ${{ !cancelled() && needs.plan.outputs.released == 'false' && needs.installers.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -123,7 +123,7 @@ jobs:
   image:
     name: image
     needs: [plan, release]
-    if: needs.plan.outputs.released == 'false'
+    if: ${{ !cancelled() && needs.plan.outputs.released == 'false' && needs.release.result == 'success' }}
     permissions:
       contents: read
       packages: write
@@ -137,7 +137,7 @@ jobs:
   npm:
     name: npm
     needs: [plan, release, image]
-    if: needs.plan.outputs.released == 'false'
+    if: ${{ !cancelled() && needs.plan.outputs.released == 'false' && needs.release.result == 'success' && needs.image.result == 'success' }}
     permissions:
       contents: write
       id-token: write # npm provenance

@@ -275,6 +275,12 @@ def render_md(matrix: dict, inventory: dict) -> str:
             )
             lines.append(f"| {s['id']} | {s['tier']} | {s['title'].replace('|', '/')} | {cov} |")
         lines.append("")
+    pend = [s for s in scs if s.get("pending")]
+    if pend:
+        lines += ["## Pending features", "",
+                  ("Written before the feature exists. They run, must fail cleanly and are reported "
+                  "PENDING; the runner flags UNEXPECTED PASS when the mark should be removed."), ""]  # fmt: skip
+        lines += [f"- **{s['id']}** {s['pending']}" for s in pend] + [""]
     lines += ["## Not automated (human tier)", ""]
     for s in scs:
         if s["tier"] == "human":

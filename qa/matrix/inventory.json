@@ -87,6 +87,115 @@
   "positional": true,
   "what": "option path of `dlnet advise`"
  },
+ "cli:chat": {
+  "group": "cli",
+  "what": "command `dlnet chat`"
+ },
+ "cli:chat:--effort": {
+  "choices": [
+   "low",
+   "medium",
+   "high",
+   "xhigh",
+   "max"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --effort of `dlnet chat`"
+ },
+ "cli:chat:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet chat`"
+ },
+ "cli:chat:--list": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --list of `dlnet chat`"
+ },
+ "cli:chat:--message": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --message of `dlnet chat`"
+ },
+ "cli:chat:--model": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --model of `dlnet chat`"
+ },
+ "cli:chat:--permission": {
+  "choices": [
+   "ask",
+   "approve_safe",
+   "accept_edits",
+   "full"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --permission of `dlnet chat`"
+ },
+ "cli:chat:--provider": {
+  "choices": [
+   "claude",
+   "codex",
+   "agy"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --provider of `dlnet chat`"
+ },
+ "cli:chat:--session": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --session of `dlnet chat`"
+ },
+ "cli:chat:--timeout": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --timeout of `dlnet chat`"
+ },
+ "cli:chat:--workspace": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --workspace of `dlnet chat`"
+ },
  "cli:colab": {
   "group": "cli",
   "what": "command `dlnet colab`"
@@ -504,6 +613,15 @@
   "positional": false,
   "what": "option --max-flops of `dlnet design`"
  },
+ "cli:design:--max-len": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --max-len of `dlnet design`"
+ },
  "cli:design:--max-params": {
   "choices": null,
   "flag": false,
@@ -530,6 +648,24 @@
   "pos": null,
   "positional": false,
   "what": "option --meta-store of `dlnet design`"
+ },
+ "cli:design:--msi-bands": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --msi-bands of `dlnet design`"
+ },
+ "cli:design:--msi-response": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --msi-response of `dlnet design`"
  },
  "cli:design:--no-builtin-meta": {
   "choices": null,
@@ -750,6 +886,7 @@
  },
  "cli:design:--split": {
   "choices": [
+   "auto",
    "pixel",
    "block"
   ],
@@ -801,7 +938,8 @@
    "auto",
    "classification",
    "regression",
-   "multilabel"
+   "multilabel",
+   "fusion"
   ],
   "flag": false,
   "group": "cli",
@@ -1895,6 +2033,15 @@
   "positional": false,
   "what": "option --max-flops of `dlnet plan`"
  },
+ "cli:plan:--max-len": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --max-len of `dlnet plan`"
+ },
  "cli:plan:--max-params": {
   "choices": null,
   "flag": false,
@@ -1921,6 +2068,24 @@
   "pos": null,
   "positional": false,
   "what": "option --meta-store of `dlnet plan`"
+ },
+ "cli:plan:--msi-bands": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --msi-bands of `dlnet plan`"
+ },
+ "cli:plan:--msi-response": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --msi-response of `dlnet plan`"
  },
  "cli:plan:--no-builtin-meta": {
   "choices": null,
@@ -2150,6 +2315,7 @@
  },
  "cli:plan:--split": {
   "choices": [
+   "auto",
    "pixel",
    "block"
   ],
@@ -2201,7 +2367,8 @@
    "auto",
    "classification",
    "regression",
-   "multilabel"
+   "multilabel",
+   "fusion"
   ],
   "flag": false,
   "group": "cli",
@@ -2509,6 +2676,60 @@
   "positional": false,
   "what": "option --workspace of `dlnet serve`"
  },
+ "cli:skills": {
+  "group": "cli",
+  "what": "command `dlnet skills`"
+ },
+ "cli:skills:--dest": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --dest of `dlnet skills`"
+ },
+ "cli:skills:--force": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --force of `dlnet skills`"
+ },
+ "cli:skills:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet skills`"
+ },
+ "cli:skills:action": {
+  "choices": [
+   "list",
+   "show",
+   "install",
+   "uninstall"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet skills`"
+ },
+ "cli:skills:target": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option target of `dlnet skills`"
+ },
  "cli:standalone": {
   "group": "cli",
   "what": "command `dlnet standalone`"
@@ -2564,6 +2785,7 @@
  },
  "cli:start:--sample": {
   "choices": [
+   "anomaly",
    "audio",
    "forecasting",
    "graph",
@@ -2572,9 +2794,12 @@
    "image_classification",
    "image_reconstruction",
    "image_segmentation",
+   "pointset",
    "recsys",
    "tabular",
+   "text",
    "timeseries",
+   "video",
    "volume"
   ],
   "flag": false,
@@ -3796,6 +4021,15 @@
   ],
   "what": "MCP tool dlnet_read_file"
  },
+ "mcp:tool:dlnet_skills": {
+  "args": [
+   "name"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [],
+  "what": "MCP tool dlnet_skills"
+ },
  "mcp:tool:dlnet_sweep": {
   "args": [
    "action",
@@ -3966,6 +4200,10 @@
   "group": "mcp",
   "what": "MCP transport stdio"
  },
+ "plugin:anomaly": {
+  "group": "data",
+  "what": "domain plugin anomaly"
+ },
  "plugin:arrays": {
   "group": "data",
   "what": "domain plugin arrays"
@@ -4010,6 +4248,10 @@
   "group": "data",
   "what": "domain plugin image_segmentation"
  },
+ "plugin:pointset": {
+  "group": "data",
+  "what": "domain plugin pointset"
+ },
  "plugin:recsys": {
   "group": "data",
   "what": "domain plugin recsys"
@@ -4018,6 +4260,10 @@
   "group": "data",
   "what": "domain plugin tabular"
  },
+ "plugin:text": {
+  "group": "data",
+  "what": "domain plugin text"
+ },
  "plugin:timeseries": {
   "group": "data",
   "what": "domain plugin timeseries"
@@ -4025,6 +4271,10 @@
  "plugin:unfold": {
   "group": "data",
   "what": "data of `dlnet unfold`"
+ },
+ "plugin:video": {
+  "group": "data",
+  "what": "domain plugin video"
  },
  "plugin:volume": {
   "group": "data",
@@ -4238,6 +4488,10 @@
   "group": "ui",
   "what": "dashboard form `advise`"
  },
+ "ui:form:chat": {
+  "group": "ui",
+  "what": "dashboard form `chat`"
+ },
  "ui:form:colab": {
   "group": "ui",
   "what": "dashboard form `colab`"
@@ -4293,6 +4547,10 @@
  "ui:form:selfcheck": {
   "group": "ui",
   "what": "dashboard form `selfcheck`"
+ },
+ "ui:form:skills": {
+  "group": "ui",
+  "what": "dashboard form `skills`"
  },
  "ui:form:standalone": {
   "group": "ui",

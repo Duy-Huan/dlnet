@@ -17,6 +17,8 @@ SPACE = {
     "fm_mlp": {"width": [64, 128], "depth": [2, 3], "dropout": [0.0, 0.1], "rank": [4, 8, 16]},
     # TabM: the paper's default is k = 32, d_block = 512; smaller here to fit CPU budgets
     "tabm": {"width": [128, 256], "depth": [2, 3], "dropout": [0.0, 0.1], "k": [8, 16]},
+    "tabm_mini": {"width": [128, 256], "depth": [2, 3], "dropout": [0.0, 0.1], "k": [8, 16]},
+    "tabm_packed": {"width": [64, 128], "depth": [2, 3], "dropout": [0.0, 0.1], "k": [4, 8]},
     "tabm_plr": {"width": [128, 256], "depth": [2], "dropout": [0.0, 0.1], "k": [8, 16], "emb": [8, 16],
                  "sigma": [0.01, 0.1]},
     # RealMLP-TD (NeurIPS 2024): 256 x 3 with SELU / Mish as in its defaults

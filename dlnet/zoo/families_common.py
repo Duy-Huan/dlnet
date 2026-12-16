@@ -18,12 +18,16 @@ TABULAR = (
     "fm_mlp",
     "tabm",
     "tabm_plr",
+    "tabm_mini",
+    "tabm_packed",
     "realmlp",
     "tide_mlp",
 )
 ENSEMBLE_FAMILIES = (
     "tabm",
     "tabm_plr",
+    "tabm_mini",
+    "tabm_packed",
 )  # one output layer and one loss per member (head "ensemble")
 IMAGE = (
     "cnn",
@@ -46,6 +50,8 @@ SEGMENTATION = (
     "upernet", "segformer",
 )  # fmt: skip
 VOLUME = ("cnn3d", "resnet3d")  # 3D images (kind `vol`)
+POINTSET = ("deepsets", "pointnet", "set_transformer")  # unordered sets of points (kind `seq`)
+TEXT = ("bag", "text_cnn", "text_gru", "text_transformer")  # token ids (kind `ids`, a shared table)
 TIMESERIES = (
     "tcn",
     "gru",

@@ -279,3 +279,47 @@ def timeseries(cfg, dims):
     if f == "tsmixer":  # TSMixer (TMLR 2023): MLPs over time and over the channels
         return S(*[N("tsmixer_block", d_model=w, dropout=p) for _ in range(d)])
     raise ValueError(f"unknown time-series family {f!r}")
+
+
+def text(cfg, dims):
+    """Token ids: a shared embedding table + positions, then a bag of tokens (fastText-like), a
+    TextCNN (Kim 2014), a bidirectional GRU or a transformer encoder. Paper axis: how the
+    sequence of tokens is aggregated into one vector."""
+    f, w, d, p = cfg["family"], cfg["width"], cfg["depth"], cfg["dropout"]
+    emb = N("embed_tokens", dim=w)
+    if f == "bag":
+        return S(emb, N("seq_pool", mode="mean"), N("mlp", width=w, depth=d, act="gelu", dropout=p))
+    if f == "text_cnn":
+        return S(emb, N("seq_to_ser"), N("textcnn", filters=w, ks=[3, 4, 5], dropout=p))
+    if f == "text_gru":
+        return S(emb, N("rnn", cell="gru", hidden=w, layers=d, bidir=1, dropout=p))
+    if f == "text_transformer":
+        return S(emb, rep(d, TB(4 if w % 4 == 0 else 1, 2, p)))
+    raise ValueError(f"unknown text family {f!r}")
+
+
+def pointset(cfg, dims):
+    """Unordered sets of points (kind `seq`, no positions): a shared per-point network then a
+    symmetric pooling (Deep Sets, Zaheer et al. 2017: mean; PointNet, Qi et al. 2017: max, without
+    the input transform) or Set Transformer blocks (Lee et al. 2019: ISAB then pooling by
+    multihead attention). Paper axis: permutation invariance of the aggregation."""
+    f, w, d, p = cfg["family"], cfg["width"], cfg["depth"], cfg["dropout"]
+    heads = 4 if w % 4 == 0 else 1
+    per_point = [N("linear_act", out=w, act="gelu") for _ in range(d)]
+    if f == "deepsets":
+        return S(
+            *per_point,
+            N("seq_pool", mode="mean"),
+            N("mlp", width=w, depth=1, act="gelu", dropout=p),
+        )
+    if f == "pointnet":
+        return S(
+            *per_point, N("seq_pool", mode="max"), N("mlp", width=w, depth=1, act="gelu", dropout=p)
+        )
+    if f == "set_transformer":
+        return S(
+            N("linear_act", out=w, act="identity"),
+            *[N("isab", out=w, heads=heads, num_inds=8, ln=1) for _ in range(d)],
+            N("pma", heads=heads, num_seeds=1, ln=1),
+        )
+    raise ValueError(f"unknown pointset family {f!r}")

@@ -37,7 +37,7 @@ LOW_RANK_FAMILIES = frozenset({"lowrank_mlp", "tt_resmlp", "tr_resmlp", "tucker_
 DOMAIN = {  # plugin -> the catalog domain its modules live in
     "tabular": "tabular", "hsi": "hsi", "hsi_sr": "super-resolution", "image_classification": "image",
     "image_segmentation": "image", "image_reconstruction": "image", "timeseries": "time series",
-    "audio": "time series", "volume": "volume", "graph": "graph", "recsys": "recsys",
+    "audio": "time series", "volume": "volume", "video": "volume", "text": "text", "pointset": "sequence", "graph": "graph", "recsys": "recsys",
 }  # fmt: skip
 TAG_FOR = {"small": "efficient", "large": "attn", "low_rank": "tensor"}  # signal -> catalog tag
 

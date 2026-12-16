@@ -20,6 +20,7 @@ from _verify_common import report
 
 from dlnet.zoo.core import _build
 from dlnet.zoo.ops_modern import ITransformer, PatchTST, PeriodicLite, TabMBackbone
+from dlnet.zoo.ops_tabm import TabMMiniBackbone, TabMPackedBackbone
 
 
 def tensors(m):
@@ -48,6 +49,18 @@ def check_tabm():
         copy_list(tensors(ref), tensors(mine))
         x = torch.randn(5, 10)
         ok &= report(f"TabM backbone k={k} w={w} d={d}", ref(x), mine(x))
+    for arch, cls, args in (
+        ("tabm-mini", TabMMiniBackbone, ()),
+        ("tabm-packed", TabMPackedBackbone, ()),
+    ):
+        for k, w, d in ((8, 64, 3), (4, 32, 2)):
+            ref = tabm.TabM(n_num_features=10, cat_cardinalities=None, d_out=None, n_blocks=d, d_block=w,
+                            dropout=0.1, k=k, arch_type=arch,
+                            start_scaling_init=None if arch == "tabm-packed" else "random-signs").eval()  # fmt: skip
+            mine = cls(10, k, w, d, 0.1, *args).eval()
+            copy_list(tensors(ref), tensors(mine))
+            x = torch.randn(5, 10)
+            ok &= report(f"{arch} backbone k={k} w={w} d={d}", ref(x), mine(x))
     emb = rtdl_num_embeddings.PeriodicEmbeddings(
         7, 24, n_frequencies=16, frequency_init_scale=0.1, lite=True
     )

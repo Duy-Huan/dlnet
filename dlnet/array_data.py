@@ -24,6 +24,7 @@ KINDS = ("image", "timeseries", "segmentation", "graph", "ids", "reconstruction"
 GROUPED = (
     "audio",
     "volume",
+    "video",
 )  # kinds whose split keeps an independent unit (recording, subject) whole
 IGNORE = -100  # label of pixels that do not count (torch CrossEntropyLoss default)
 
@@ -115,7 +116,8 @@ def build(X: np.ndarray, y: np.ndarray, kind: str, task: str, seed: int = 0, gro
 
     `groups` (audio: the recording of each window): the split is made over the groups, so a group
     is never in two splits."""
-    layout = "timeseries" if kind == "audio" else kind  # a waveform is laid out as a series
+    # a waveform is laid out as a series, a clip as a volume whose depth is time
+    layout = {"audio": "timeseries", "video": "volume"}.get(kind, kind)
     X = to_channels_first(X, layout)
     if not np.isfinite(X).all():
         raise SystemExit("X contains NaN or infinite values; clean the data first")
@@ -201,6 +203,8 @@ def build_segmentation(X: np.ndarray, y: np.ndarray, seed: int = 0) -> dict:
 
 def build_any(X, y, kind: str, task: str, seed: int = 0, groups=None) -> dict:
     """Dispatch on the kind stored in config.yaml (used by the exported train.py)."""
+    if kind == "pointset":
+        return build_points(X, y, task, seed, groups)
     if kind in GROUPED:
         return build(X, y, kind, task, seed, groups)
     if kind == "segmentation":
@@ -325,6 +329,110 @@ def build_ids(ids: np.ndarray, y: np.ndarray, task: str, seed: int = 0) -> dict:
     )
 
 
+PAD, UNK = 0, 1  # token ids: padding, a character or word the training documents never had
+
+
+def encode_text(docs, vocab: list, max_len: int) -> np.ndarray:
+    """Documents -> (N, max_len) int64 ids: characters of `vocab` start at 2, others are UNK, the
+    rest is PAD. Pure Python, no tokenizer dependency (also used by inference.py)."""
+    index = {c: i + 2 for i, c in enumerate(vocab)}
+    out = np.zeros((len(docs), max_len), dtype=np.int64)
+    for i, doc in enumerate(docs):
+        ids = [index.get(c, UNK) for c in str(doc)[:max_len]]
+        out[i, : len(ids)] = ids
+    return out
+
+
+def build_text(X, y, task: str, seed: int = 0, groups=None, max_len: int = 128,
+               max_vocab: int = 256) -> dict:  # fmt: skip
+    """Documents -> token ids. `X` is an array of strings (read character by character: the
+    vocabulary is the `max_vocab` most frequent characters of the TRAINING documents, 0 = padding,
+    1 = unknown, texts cut or padded to `max_len`) or an integer array (N, L) of ids already
+    tokenized. The split is made over `groups` (the document of each row) when given, so rows of
+    one document never straddle train and test. The classical baselines read the relative
+    frequency of every token (ids hashed into 2048 buckets above that)."""
+    X = np.asarray(X)
+    if max_len < 1:
+        raise SystemExit("--max-len must be at least 1")
+    char = X.dtype.kind in "US" and X.ndim == 1
+    if not char and not (X.dtype.kind in "iu" and X.ndim == 2):
+        raise SystemExit(
+            f"text must be an array of strings (N,) or integer token ids (N, L), got {X.dtype} {X.shape}"
+        )
+    if not char and X.min() < 0:
+        raise SystemExit("token ids must be non-negative integers")
+    yt, classes = core.encode_target(y, task)
+    if groups is None:
+        tr, va, te = core.stratified_split(yt, task, seed)
+    else:
+        tr, va, te = split_by_groups(yt, np.asarray(groups), task, seed)
+    if min(len(tr), len(va), len(te)) == 0:
+        raise ValueError(f"too few documents ({len(yt)}) for a 60/20/20 split")
+    if char:
+        count: dict = {}
+        for doc in X[tr]:
+            for c in str(doc):
+                count[c] = count.get(c, 0) + 1
+        ranked = sorted(count.items(), key=lambda kv: (-kv[1], kv[0]))[: max_vocab - 2]
+        vocab = [c for c, _ in ranked]
+        ids, n_vocab = encode_text(X, vocab, max_len), len(vocab) + 2
+    else:
+        vocab, ids = None, X[:, :max_len].astype(np.int64)
+        n_vocab = int(ids.max()) + 1
+    buckets = min(n_vocab, 2048)
+    flat = np.zeros((len(ids), buckets), dtype=np.float32)
+    for j in range(ids.shape[1]):
+        keep = ids[:, j] != PAD
+        np.add.at(flat, (np.flatnonzero(keep), ids[keep, j] % buckets), 1.0)
+    flat /= np.maximum(flat.sum(1, keepdims=True), 1.0)
+    length = int(ids.shape[1])
+    d = {
+        "kind": "text", "shape": [n_vocab] * length, "in_dim": length, "cards": [n_vocab] * length,
+        "preprocess": {"type": "text", "mode": "char" if char else "tokens", "vocab": vocab,
+                       "max_len": length, "n_vocab": n_vocab},
+    }  # fmt: skip
+    if groups is not None:
+        d["groups"] = {
+            k: np.asarray(groups)[i] for k, i in zip(("tr", "va", "te"), (tr, va, te), strict=True)
+        }
+    return _finish(d, ids, flat, yt, classes, y, task, (tr, va, te))
+
+
+def build_points(X, y, task: str, seed: int = 0, groups=None) -> dict:
+    """Sets of points (N, P, D): no order, no grid. The split is made over `groups` (the object each
+    set was sampled from) when given. Every coordinate is standardised with TRAINING statistics over
+    all points of all training sets. The classical baselines read order-free statistics of each set
+    (mean, std, min, max of every coordinate), so a permutation of the points changes nothing."""
+    X = np.asarray(X, dtype=np.float32)
+    if X.ndim != 3:
+        raise SystemExit(
+            f"points must be (N, P, D): sets of P points with D coordinates, got {X.shape}"
+        )
+    if not np.isfinite(X).all():
+        raise SystemExit("points contain NaN or infinite values")
+    yt, classes = core.encode_target(y, task)
+    if groups is None:
+        tr, va, te = core.stratified_split(yt, task, seed)
+    else:
+        tr, va, te = split_by_groups(yt, np.asarray(groups), task, seed)
+    if min(len(tr), len(va), len(te)) == 0:
+        raise ValueError(f"too few sets ({len(yt)}) for a 60/20/20 split")
+    mu, sd = X[tr].mean(axis=(0, 1)), X[tr].std(axis=(0, 1)) + 1e-6
+    Xs = ((X - mu) / sd).astype(np.float32)
+    flat = np.concatenate([Xs.mean(1), Xs.std(1), Xs.min(1), Xs.max(1)], axis=1).astype(
+        np.float32
+    )  # order-free summary of every set
+    d = {
+        "kind": "pointset", "shape": [int(X.shape[1]), int(X.shape[2])], "in_dim": int(X.shape[2]),
+        "preprocess": {"type": "channels", "layout": "points", "mean": mu, "std": sd},
+    }  # fmt: skip
+    if groups is not None:
+        d["groups"] = {
+            k: np.asarray(groups)[i] for k, i in zip(("tr", "va", "te"), (tr, va, te), strict=True)
+        }
+    return _finish(d, Xs, flat, yt, classes, y, task, (tr, va, te))
+
+
 def _finish(d, X, flat, yt, classes, y, task, splits):
     """Common tail: tensors per split, classical-baseline view `Xnp`, target scaling, primary metric."""
     tr, va, te = splits
@@ -380,6 +488,45 @@ def build_reconstruction(X: np.ndarray, seed: int = 0) -> dict:
             Xs[i]
         )  # the same tensor: the target is the input
         d["y_raw"][k] = Xs[i]
+        d["Xnp"][k] = Xs[i].reshape(len(i), -1)
+    return d
+
+
+def build_anomaly(X: np.ndarray, anomaly: np.ndarray, seed: int = 0) -> dict:
+    """Images + a 0/1 label per image (1 = anomalous). The detector is an autoencoder that learns
+    NORMAL images only: the labelled images are split 60/20/20 stratified on the label, the
+    anomalies of the training part are dropped (and counted in `warnings`), validation and test
+    keep both classes and are scored by AUROC of the reconstruction error. Statistics come from the
+    normal training images only."""
+    X = to_channels_first(X, "image")
+    lab = np.asarray(anomaly)
+    if lab.ndim != 1 or len(lab) != len(X) or not np.isin(lab, (0, 1)).all():
+        raise SystemExit(f"anomaly must be one 0/1 value per image, got shape {lab.shape}")
+    if not np.isfinite(X).all():
+        raise SystemExit("X contains NaN or infinite values")
+    lab = lab.astype(np.int64)
+    if min((lab == 0).sum(), (lab == 1).sum()) < 3:
+        raise SystemExit("anomaly detection needs both normal and anomalous images (3 of each)")
+    tr, va, te = core.stratified_split(lab, "classification", seed)
+    dropped = int(lab[tr].sum())
+    tr = tr[lab[tr] == 0]
+    mu = X[tr].mean(axis=(0, 2, 3), keepdims=True)
+    sd = X[tr].std(axis=(0, 2, 3), keepdims=True) + 1e-6
+    Xs = ((X - mu) / sd).astype(np.float32)
+    d = {
+        "task": "anomaly", "classes": None, "in_dim": int(X.shape[1]), "out_dim": int(X.shape[1]),
+        "kind": "reconstruction", "primary": "auroc", "shape": [int(s) for s in X.shape[1:]], "keys": {},
+        "y_raw": {}, "Xnp": {}, "seed": seed,
+        "preprocess": {"type": "channels", "layout": "image", "mean": mu.ravel(), "std": sd.ravel()},
+        "warnings": [],
+    }  # fmt: skip
+    d["warnings"].append(  # a stratified split of >= 3 anomalies always puts some in training
+        f"{dropped} anomalies in the training split are left out of training "
+        "(the detector learns normal images only)"
+    )
+    for k, i in zip(("tr", "va", "te"), (tr, va, te), strict=True):
+        d["X" + k] = d["y" + k] = torch.from_numpy(Xs[i])  # the target is the input
+        d["y_raw"][k] = lab[i]
         d["Xnp"][k] = Xs[i].reshape(len(i), -1)
     return d
 

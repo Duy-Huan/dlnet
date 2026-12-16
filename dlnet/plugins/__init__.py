@@ -136,6 +136,7 @@ ALIASES = {
 
 
 def _registry() -> dict[str, DomainPlugin]:
+    from .anomaly import AnomalyPlugin
     from .arrays import (
         GraphClassificationPlugin,
         ImageClassificationPlugin,
@@ -148,7 +149,10 @@ def _registry() -> dict[str, DomainPlugin]:
     from .forecasting import ForecastingPlugin
     from .hsi import HSIPlugin
     from .hsi_sr import HSISuperResolutionPlugin
+    from .pointset import PointsetPlugin
     from .tabular import TabularPlugin
+    from .text import TextPlugin
+    from .video import VideoPlugin
     from .volume import VolumePlugin
 
     plugins = (
@@ -162,6 +166,10 @@ def _registry() -> dict[str, DomainPlugin]:
         AudioPlugin(),
         VolumePlugin(),
         ForecastingPlugin(),
+        AnomalyPlugin(),
+        TextPlugin(),
+        PointsetPlugin(),
+        VideoPlugin(),
         GraphClassificationPlugin(),
         RecommendationPlugin(),
     )

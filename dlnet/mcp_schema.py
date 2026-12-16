@@ -30,7 +30,7 @@ DATA_ARGS = {
     "gt_key": {**S, "description": "hyperspectral: variable name of the ground truth in its file"},
     "patch": {**I, "description": "hyperspectral: spatial patch size (default 9)"},
     "pca": {**I, "description": "hyperspectral: PCA components kept (default 30; 0 = all bands)"},
-    "split": {**S, "enum": ["pixel", "block"], "description": "hyperspectral: how train / test pixels are separated"},
+    "split": {**S, "enum": ["auto", "pixel", "block"], "description": "hyperspectral: how train / test pixels are separated (auto: block when patch > 1)"},
     "scale": {**I, "description": "hsi_sr: upsampling factor (default 2)"},
     "sr_patch": {**I, "description": "hsi_sr: side of a high-resolution tile, a multiple of scale (default 32)"},
     "degrade": {**S, "enum": ["bicubic", "gauss"], "description": "hsi_sr: how the low-resolution input is simulated"},
@@ -141,6 +141,7 @@ OUTPUTS = {
     ),
     "dlnet_export": out({**JOB, "format": S, "path": S, "bytes": {"type": ["integer", "null"]}}),
     "dlnet_delete_run": out({"deleted": S, "files": I, "bytes": I}, ["deleted"]),
+    "dlnet_skills": out({"skills": {**A, "items": O}, "skill": O, "text": S}),
 }
 
 
@@ -361,6 +362,12 @@ TOOLS = [
          "Needs the weights: run dlnet_train first. Background job.",
          {"package": S, "data": S, "format": {**S, "enum": ["onnx", "torchscript", "pt2"], "default": "onnx"},
           "device": S, "wait": {**WAIT, "default": 45}}, ["package", "data"], RW),
+    tool("dlnet_skills", "DLNet skills: how to use DLNet",
+         "Short, checked playbooks for using DLNet well (quickstart, design workflow, picking data and plugin, "
+         "reading results honestly, composing architectures, train / export / predict, HSI super-resolution, "
+         "troubleshooting, reproducible studies). Without `name`: the list with descriptions, triggers and the "
+         "tools each one uses. With `name`: the whole skill. Also served as the resources dlnet://skills/<name>.",
+         {"name": {**S, "description": "skill name, e.g. dlnet-design-workflow (default: list them all)"}}),
     tool("dlnet_delete_run", "Delete a run",
          "Delete a run folder of runs/ (its packages, leaderboard, trial copies stay with their trials). "
          "Refused while a job of the run is queued or running. Irreversible: archive it first to keep it.",
@@ -379,7 +386,9 @@ train, evaluate; long: it returns a job_id when it does not finish within `wait`
 `offset` follows the log) -> dlnet_leaderboard -> dlnet_compare / dlnet_explain (side by side; why a \
 design ranked where it did) -> dlnet_read_file (report.md, model.py; also MCP resources) -> \
 dlnet_train -> dlnet_predict / dlnet_export (ONNX, TorchScript) on a package; dlnet_archive to \
-download, dlnet_delete_run to clean up. A file over 5 MB is written in pieces with dlnet_write_file \
+download, dlnet_delete_run to clean up. dlnet_skills lists and reads the DLNet skills (how to use \
+these tools well: reading a verdict honestly, picking a plugin, troubleshooting): read the one that \
+fits before you start a task. A file over 5 MB is written in pieces with dlnet_write_file \
 (`offset`). Report numbers exactly as the tools return them (validation mean ± std and the single \
 test evaluation); do not invent results."""
 

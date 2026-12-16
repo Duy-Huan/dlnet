@@ -1,0 +1,8 @@
+NOTE dataset wine: 178 samples, plugin tabular, budget 60s
+NOTE wall clock 28s for a 60s budget
+NOTE verdict: does not clearly beat hist_gradient_boosting (val margin 0.0, noise 0.02898, test margin -0.03419)
+NOTE top1 top1_tr_resmlp: val 0.97059 +/- 0.02898, test {'accuracy': 0.96581, 'balanced_accuracy': 0.97037, 'kappa': 0.94857, 'score': 0.96581}, params 5507
+NOTE train.py 6 epochs: 2s
+NOTE predictions: accuracy 0.921 vs the majority class 0.399
+NOTE seed 1 vs seed 2 (200ep): top1 top1_resmlp 0.9804 vs top1_mlp 0.9902 (noise 0.02378)
+RES2_WINE DONE ok=18 bad=0

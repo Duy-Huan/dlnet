@@ -81,8 +81,8 @@ class TabularPlugin(DomainPlugin):
         parser.add_argument(
             "--task",
             default="auto",
-            choices=["auto", "classification", "regression", "multilabel"],
-            help="[tabular] task kind (auto: from the label column)",
+            choices=["auto", "classification", "regression", "multilabel", "fusion"],
+            help="[tabular] task kind (auto: from the label column); [hsi_sr] `fusion`: LR-HSI + simulated HR-MSI",
         )
 
     def detect(self, path):
@@ -98,6 +98,13 @@ class TabularPlugin(DomainPlugin):
             )
         warns = []
         X, y, cols = core.load_csv(args.data, args.target, warns)
+        if args.task == "fusion":
+            from ..cli_util import CliError
+
+            raise CliError(
+                "--task fusion is for hyperspectral cubes (--plugin hsi_sr), not for tables",
+                error_id="E-TARGET-REQUIRED",
+            )
         task = core.detect_task(y) if args.task == "auto" else args.task
         d = core.prepare(X, y, task, seed=args.seed)
         note = core.task_note(y, task) if args.task == "auto" else None

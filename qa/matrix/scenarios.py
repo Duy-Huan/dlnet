@@ -15,7 +15,7 @@ import inventory
 
 DEFAULTS = {
     "axes": {}, "covers": [], "needs": [], "timeout": 300, "steps": "", "expect": [], "cleanup": "",
-    "support": [], "reason": "", "human_steps": "", "isolated": False, "image": "", "tier": "automated",
+    "support": [], "reason": "", "human_steps": "", "isolated": False, "image": "", "tier": "automated", "pending": "",
 }  # fmt: skip
 
 # what an operation touches, per entry point (inventory ids)
@@ -33,6 +33,10 @@ GROUPED = {
     "audio": ["plugin:audio", "plugin:grouped"],
     "volume": ["plugin:volume", "plugin:grouped"],
     "forecasting": ["plugin:forecasting"],
+    "anomaly": ["plugin:anomaly"],
+    "text": ["plugin:text", "plugin:grouped"],
+    "pointset": ["plugin:pointset", "plugin:grouped"],
+    "video": ["plugin:video", "plugin:grouped"],
 }
 PLUGIN_EXTRA = {"image": ["plugin:arrays"], "timeseries": ["plugin:arrays"], "segmentation": ["plugin:arrays"],
                 "graph": ["plugin:arrays"], "recsys": ["plugin:arrays"], "reconstruction": ["plugin:arrays"]}  # fmt: skip
@@ -239,6 +243,7 @@ def ops_scenarios() -> list[dict]:
         "env": ("env scan / plan / status / setup --dry-run", ["cli:env"], 300),
         "unfold": ("deep unfolding on a synthetic inverse problem", ["cli:unfold", "plugin:unfold"], 600),
         "advisor": ("a fake agent CLI proposes specs through --advisor-cmd; DLNet evaluates them", ["cli:design:--advisor", "cli:design:--advisor-cmd"], 600),
+        "chat": ("`dlnet chat` with a fake agent CLI: one message, --json, --list, resume, a failing and a missing CLI, a terminal-only command", ["cli:chat", "cli:chat:--message", "cli:chat:--json", "cli:chat:--list", "cli:chat:--session", "cli:chat:--permission", "cli:chat:--model"], 300),
         "colab": ("colab commands without the colab program or login: a clear message, no traceback", ["cli:colab"], 180),
         "uninstall": ("uninstall --dry-run lists the plan and removes nothing; update --check answers", ["cli:uninstall", "cli:update", "lifecycle:uninstall"], 180),
         "paper": ("paper check / build on a card", ["cli:paper", "cli:paper:cards"], 600),
@@ -254,8 +259,8 @@ def ops_scenarios() -> list[dict]:
 def start_scenarios() -> list[dict]:
     """`dlnet start` on the built-in sample of each of every plugin, on the own-data path, and
     the new health commands (`doctor --offline`, `plugins`)."""
-    samples = ["audio", "forecasting", "graph", "hsi", "hsi_sr", "image_classification", "image_reconstruction",
-               "image_segmentation", "recsys", "tabular", "timeseries", "volume"]  # fmt: skip
+    samples = ["anomaly", "audio", "forecasting", "graph", "hsi", "hsi_sr", "image_classification", "image_reconstruction",
+               "image_segmentation", "pointset", "recsys", "tabular", "text", "timeseries", "video", "volume"]  # fmt: skip
     out = []
     for name in samples:
         extra = [
@@ -293,6 +298,86 @@ def start_scenarios() -> list[dict]:
               'dlnet plugins; dlnet plugins --json | head -c 300',
         expect=["stdout contains: doctor: all good", "stdout contains: tabular", "stdout not contains: Traceback"],
     ))  # fmt: skip
+    out.append(sc(
+        "START-skills", "`dlnet skills` lists, shows, installs into a client folder and uninstalls without touching others",
+        "START", covers=["cli:skills:--dest", "cli:skills:--json"], timeout=300,
+        steps='dlnet skills list; dlnet skills show dlnet-quickstart | head -n 3; '
+              'mkdir -p "$SCRATCH/sk/mine"; dlnet skills install claude --dest "$SCRATCH/sk"; '
+              'ls "$SCRATCH/sk"; dlnet skills uninstall claude --dest "$SCRATCH/sk"; ls "$SCRATCH/sk"',
+        expect=["stdout contains: dlnet-design-workflow", "stdout contains: name: dlnet-quickstart",
+                "stdout contains: installed 9 skills", "stdout contains: removed 9 skills",
+                "stdout contains: mine", "stdout not contains: Traceback"],
+    ))  # fmt: skip
+    return out
+
+
+def research2_scenarios() -> list[dict]:
+    """A researcher's whole journey per dataset: design with a real budget, verdict, package, seed repeat."""
+    sets = {
+        "digits": (
+            "scikit-learn digits as 8x8 images (1797), image plugin",
+            ["plugin:image_classification"],
+        ),
+        "wine": ("scikit-learn wine table (178 rows, 3 classes), tabular", ["plugin:tabular"]),
+        "breast-cancer": (
+            "scikit-learn breast-cancer table (569 rows, binary), tabular",
+            ["plugin:tabular"],
+        ),
+        "diabetes": (
+            "scikit-learn diabetes table (442 rows, regression: an error metric), tabular",
+            ["plugin:tabular"],
+        ),
+        "hsi": (
+            "a seeded synthetic HSI scene (48x48, 30 bands, 6 land-cover regions)",
+            ["plugin:hsi"],
+        ),
+        "timeseries": (
+            "a seeded 3-class multichannel time series (600 x 64 x 3)",
+            ["plugin:timeseries"],
+        ),
+    }
+    return [
+        sc(f"RES2-{k}", f"researcher journey on {t}: design with a real budget, verdict, Top-1 package, seed repeat, classical baseline",
+           "RES2", covers=c + ["cli:design:--seed", "cli:design:--budget", "cli:design:--topk"],
+           support=["lib.py", "research.py", "research2.py"], timeout=3600,
+           steps=f'dlnet run-script "$SUPPORT/research2.py" {k}',
+           expect=["exit 0", f"stdout matches: RES2_{k.upper().replace('-', '_')} DONE ok=\\d+ bad=0"])
+        for k, (t, c) in sets.items()
+    ]  # fmt: skip
+
+
+def chat_scenarios() -> list[dict]:
+    """The Chat page of v2.7.0 (upgrade/v2.7.0.md), written before the feature.
+
+    `pending` makes the runner report PENDING while the page is missing (the driver prints
+    `CHAT FEATURE MISSING`), a FAIL if it crashes, and UNEXPECTED PASS once it works. They cover no
+    inventory item yet: when the Chat route, `dlnet chat` and the chat MCP tools land in the code,
+    regenerate the inventory and add them to `covers`, then remove `pending`.
+    """
+    out = []
+    for mode, what in (
+        (
+            "mouse",
+            "new session, model picker, send, streamed reply, usage panel, Continue in..., Undo",
+        ),
+        (
+            "keyboard",
+            "the same flow with Tab / Enter / Esc / the `/` menu only, focus names and no trap",
+        ),
+    ):
+        out.append(
+            sc(
+                f"CHAT-drive-{mode}",
+                f"Chat page by {mode} against fake claude / codex / agy CLIs on PATH: {what}",
+                "CHAT",
+                needs=["browser-drive"],
+                support=["lib.py", "ui_drive.py", "chat_drive.py", "fake_agent.py"],
+                timeout=1500,
+                pending="v2.7.0 Chat page (upgrade/v2.7.0.md) is not built yet",
+                steps=f'/opt/qa-pw/bin/python "$SUPPORT/chat_drive.py" {mode}',
+                expect=["exit 0", f"stdout matches: CHAT_DRIVE_{mode.upper()} DONE ok=\\d+ bad=0"],
+            )
+        )
     return out
 
 
@@ -354,6 +439,8 @@ def all_scenarios(spec: dict, rows: list[dict]) -> list[dict]:
     out += research_scenarios()
     out += ops_scenarios()
     out += start_scenarios()
+    out += research2_scenarios()
+    out += chat_scenarios()
     out += upgrade_scenarios()
     ax = spec["axes"]
 

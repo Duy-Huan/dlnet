@@ -12,12 +12,13 @@ HERE = Path(__file__).parent
 
 PREDICT_PY = '''"""Predict with this baseline after `python train.py` (which writes model.pt, preprocess.json).
 
-    python predict.py --data new_file [--out predictions.npy|.csv] [--export model.pt2|model.onnx]
+    python predict.py --data new_file [--msi msi_file] [--out predictions.npy|.csv] [--export model.pt2|model.onnx]
 
 new_file has the same format as the training data, without labels (CSV: the same columns;
 .npz: the same array names; HSI: a cube). Output: class labels / target values in the original
 units (segmentation: masks, reconstruction: images, HSI: a class map, hsi_sr: the super-resolved
-cube of a LOW-resolution input cube). Requires: torch, numpy.
+cube of a LOW-resolution input cube; fusion: also give --msi, the high-resolution multispectral
+image of the same scene). Requires: torch, numpy.
 """
 import argparse
 from pathlib import Path
@@ -31,11 +32,12 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--data", required=True)
 ap.add_argument("--out", default="predictions.npy", help=".npy, or .csv for one value per row")
 ap.add_argument("--device", default="cpu")
+ap.add_argument("--msi", help="hsi_sr fusion packages: the high-resolution multispectral image (the second input)")
 ap.add_argument("--export", help="also save a deployable graph: model.pt2 (torch.export) or model.onnx")
 a = ap.parse_args()
 
 model, meta, cfg = inference.load(HERE, a.device)
-X = inference.prepare_input(meta, cfg, a.data)
+X = inference.prepare_input(meta, cfg, a.data, a.msi)
 pred = inference.predict(model, meta, X, device=a.device)
 if a.out.endswith(".csv"):
     np.savetxt(a.out, np.asarray(pred).reshape(len(pred), -1), delimiter=",", fmt="%s")
@@ -68,6 +70,8 @@ def _fmt(m: dict, task: str) -> str:
         return f"MSE {m['mse']:.4f} (PSNR {m['psnr']:.2f} dB)"
     if task == "regression":
         return f"{m['rmse']:.4f} (R2 {m['r2']:.3f})"
+    if task == "anomaly":
+        return f"AUROC {m['auroc']:.4f} (average precision {m['average_precision']:.4f})"
     if task == "multilabel":
         return f"F1 macro {m['f1_macro']:.4f} (micro {m['f1_micro']:.4f}, exact {m['subset_accuracy']:.4f})"
     extra = f", kappa {m['kappa']:.4f}" if "kappa" in m else ""
@@ -83,6 +87,8 @@ def _short(t: dict, task: str) -> str:
         return f"mse {t['mse']}, psnr {t['psnr']} dB"
     if task == "regression":
         return f"rmse {t['rmse']}"
+    if task == "anomaly":
+        return f"auroc {t['auroc']}, ap {t['average_precision']}"
     if task == "multilabel":
         return f"f1 macro {t['f1_macro']}, exact {t['subset_accuracy']}"
     k = f", kappa {t['kappa']}" if "kappa" in t else ""
@@ -116,7 +122,7 @@ def _hp_note(hp: dict) -> str:
 
 def verdict(top1: dict, reference: list[dict], n_val: int, task: str, primary: str = "accuracy",
             n_test: int | None = None, test_optimistic: bool = False,
-            seed_counts: list[int] | None = None) -> dict:  # fmt: skip
+            seed_counts: list[int] | None = None, leaky_split: bool = False) -> dict:  # fmt: skip
     """Acceptance rule (conservative).
 
     top1 must beat the best reference (picked on validation) on BOTH
@@ -129,6 +135,13 @@ def verdict(top1: dict, reference: list[dict], n_val: int, task: str, primary: s
     `test_optimistic`: some test rows were used to select the model (the splits of this data type
     are not nested), so the test numbers cannot support a win: beats_reference is False.
     `seed_counts`: number of runs of each Top-K model; unequal counts are reported.
+    `leaky_split`: validation and test samples share information with training samples (pixels
+    inside the patches of training pixels), so every score is optimistic: no win is declared.
+    A top-1 with ONE run has no seed-to-seed spread to compare with (the +/- is then only the
+    sampling error of the validation set, which research QA measured at 1.7 to 3.2 times smaller
+    than the gap between two seeds, UX-005): the margins are still reported as an indication
+    (`indicative_win`) but `beats_reference` stays False (the project protocol asks for several
+    seeds, agent.md 12.3).
     """
     from .search import sampling_noise
 
@@ -139,10 +152,15 @@ def verdict(top1: dict, reference: list[dict], n_val: int, task: str, primary: s
         r["te"]["score"] for r in reference
     )  # vs every reference
     test_noise = sampling_noise(top1["test"]["score"], primary, n_test or n_val)
-    ok = margin > noise and test_margin > test_noise and not test_optimistic
+    passes = margin > noise and test_margin > test_noise and not test_optimistic and not leaky_split
     counts = list(seed_counts) if seed_counts else []
+    single = bool(counts) and counts[0] < 2
+    ok = passes and not single
     return {
         "beats_reference": bool(ok),
+        "single_seed": single,
+        "indicative_win": bool(passes and single),
+        "leaky_split": bool(leaky_split),
         "test_optimistic": bool(test_optimistic),
         "seed_counts": counts,
         "unequal_seeds": len(set(counts)) > 1,
@@ -337,10 +355,30 @@ def _config_of(r, arch, hp, plugin, data, seed, epochs_recipe) -> dict:
     }
 
 
+def full_budget_note(epochs: int, recipe: int) -> str | None:
+    """Words for a model whose rank came from a short search, not from the full recipe."""
+    if epochs >= recipe:
+        return None
+    return (f"ranked at {epochs} epochs, not trained to full budget "
+            f"(the full recipe is {recipe} epochs)")  # fmt: skip
+
+
+def _budget_line(epochs: int, recipe: int) -> str:
+    note = full_budget_note(epochs, recipe)
+    return "" if note is None else f"- Training length: {note}.\n"
+
+
 def _report_of(i, r, cfg, arch, hp, data, model_note) -> str:
     task = data["task"]
+    caveats = ""
+    if data.get("leaky_split"):
+        caveats += ("- **Caveat: leaky split.** Validation and test samples overlap the patches of "
+                    "training samples: these scores are optimistic and not reliable.\n")  # fmt: skip
+    if r["n_seeds"] < 2:
+        caveats += ("- **Caveat: single seed.** One run: the +/- is only the validation sampling "
+                    "error; the seed-to-seed spread is unknown and can be several times larger.\n")  # fmt: skip
     return (
-        f"# top{i}: {cfg['family']}  {r['roles']}\n\n"
+        f"# top{i}: {cfg['family']}  {r['roles']}\n\n{caveats}"
         f"- Config: `{arch}`\n- Origin: {cfg.get('origin', 'legacy family')}\n- Params: {cfg['params']:,}\n"
         f"- Cost model: {_cost_line(cfg)}\n"
         f"- Validation ({data['primary']}): {r['val_mean']:.4f} +/- {r.get('val_noise', r['val_std']):.4f} "
@@ -351,6 +389,7 @@ def _report_of(i, r, cfg, arch, hp, data, model_note) -> str:
         f"batch {hp['batch_size']}, dropout {hp['dropout']}, AdamW, cosine, "
         f"{hp['epochs']} epochs (full recipe), clip {hp['grad_clip_norm']}"
         f"{_hp_note(hp)}\n"
+        f"{_budget_line(r['epochs'], hp['epochs'])}"
         f"- Model file: {model_note}\n"
         f"- Search time spent on this candidate: {r['train_seconds']}s\n"
         f"- Indistinguishable-group id: {r['group']} (same id = difference within run-to-run noise)\n\n"
@@ -376,6 +415,7 @@ def _leaderboard_row(i, d, r, cfg, hp) -> dict:
         "val_noise": round(r.get("val_noise", r["val_std"]), 5),
         "noise_source": r.get("noise_source", "runs"),
         "epochs": r["epochs"],
+        "trained_to_full_budget": r["epochs"] >= hp["epochs"],
         "origin": cfg.get("origin"),
         "flops": cfg.get("flops"),
         "vram_mb": None if cfg.get("vram_mb") is None else round(cfg["vram_mb"], 3),
@@ -427,7 +467,8 @@ def _export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe,
     task = data["task"]
     fair = plugin.reference_for(chosen[0]["cfg"], reference)  # e.g. PCA with the same code size
     v = verdict(chosen[0], fair, len(data["yva"]), task, data["primary"], len(data["yte"]),
-                test_optimistic=test_optimistic, seed_counts=[r["n_seeds"] for r in chosen])  # fmt: skip
+                test_optimistic=test_optimistic, seed_counts=[r["n_seeds"] for r in chosen],
+                leaky_split=bool(data.get("leaky_split")))  # fmt: skip
     if fair is not reference:
         v["reference_matched_to"] = [r["name"] for r in fair]
 
@@ -494,6 +535,12 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
         f"Finalists were ranked on {ns} split(s)"
         + (", so the std includes split-to-split noise." if ns > 1 else ".")
     )
+    short = [r for r in rows if not r.get("trained_to_full_budget", True)]
+    if short:
+        md.append("\nNot trained to full budget: " + "; ".join(
+            f"top{r['rank']} {full_budget_note(r['epochs'], r['hyperparameters']['epochs'])}"
+            for r in short) + ". The scores above come from that short run; re-train with "
+            "`train.py` for the full recipe.")  # fmt: skip
     if v["unequal_seeds"]:
         md.append(f"\nThe Top-K models have different numbers of runs: {v['seed_counts']} "
                   "(a run that failed is not counted; see `failed_runs` in leaderboard.json).")  # fmt: skip
@@ -509,6 +556,25 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
             "re-split all rows, so some test rows were used to select the architecture and epochs; "
             "no win over the reference is declared from them. Run with --cv-splits 1 for an honest test."
         )
+    elif v["leaky_split"]:
+        md.append(
+            "**Not reliable: leaky split.** Validation and test samples overlap the patches of "
+            "training samples, so every score is optimistic and no win over the reference is "
+            "declared. Re-run with `--split block`."
+        )
+    elif v["single_seed"]:
+        md.append(
+            f"**Indicative, single seed.** top1 has one run, so its +/- is only the sampling error "
+            f"of the validation set and the seed-to-seed spread is unknown (it can be several times "
+            f"larger). Val margin {v['val_margin']} vs noise {v['val_noise']}; test margin "
+            f"{v['test_margin']} vs noise {v['test_noise']}: "
+            + (
+                "the margins exceed the noise (a possible win over "
+                if v["indicative_win"]
+                else "the margins do not exceed the noise (no win over "
+            )
+            + f"{v['best_reference']}). No win is declared; a larger `--budget` lets the best models run on 3 seeds, which decides it."
+        )
     elif v["beats_reference"]:
         md.append(
             f"top1 beats the best reference ({v['best_reference']}): val margin {v['val_margin']} "
@@ -521,6 +587,9 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
             f"vs noise {v['test_noise']}. "
             "Consider the reference baseline first; the deep-learning candidates below are still valid to try."
         )
+    if not rows[0].get("trained_to_full_budget", True):
+        md.append(f"\ntop1 was {full_budget_note(rows[0]['epochs'], rows[0]['hyperparameters']['epochs'])}; "
+                  "this verdict compares the short-run scores.")  # fmt: skip
     md += _extras_md(extras)
     return md
 

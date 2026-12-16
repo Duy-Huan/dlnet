@@ -42,10 +42,14 @@ def _npz(path, key):
     return np.asarray(z[key])
 
 
-def prepare_input(meta, cfg, path):
-    """New data file -> model input, with the TRAINING statistics of preprocess.json."""
+def prepare_input(meta, cfg, path, msi=None):
+    """New data file -> model input, with the TRAINING statistics of preprocess.json.
+
+    `msi`: the high-resolution multispectral image of a fusion package (the second input)."""
     pre, keys = meta["preprocess"], cfg.get("data", {})
     t = pre["type"]
+    if msi and not (t == "hsi_sr" and pre.get("fusion")):
+        raise SystemExit("--msi is only for fusion packages (trained with --task fusion)")
     if t == "table":
         import core
 
@@ -66,6 +70,12 @@ def prepare_input(meta, cfg, path):
         return torch.from_numpy(
             np.ascontiguousarray(((s[-L:] - mu) / sd).T[None], dtype=np.float32)
         )
+    if t == "channels" and pre["layout"] == "points":  # sets (N, P, D), no transposition
+        X = _npz(path, keys.get("x_key") or "points").astype(np.float32)
+        if X.ndim != 3 or X.shape[2] != len(pre["mean"]):
+            raise SystemExit(f"points must be (N, P, {len(pre['mean'])}), got {X.shape}")
+        mu, sd = (np.asarray(pre[k], dtype=np.float32) for k in ("mean", "std"))
+        return torch.from_numpy(np.ascontiguousarray((X - mu) / sd, dtype=np.float32))
     if t == "channels":
         X = _npz(path, keys.get("x_key") or "X").astype(np.float32)
         if pre["layout"] == "volume":
@@ -102,6 +112,16 @@ def prepare_input(meta, cfg, path):
             raise SystemExit(f"{int(unseen.sum())} id(s) above the training range {cards}: the model has no "
                              "embedding for them")  # fmt: skip
         return torch.from_numpy(ids)
+    if t == "text":
+        import array_data
+
+        x = _npz(path, keys.get("x_key") or "text")
+        if pre["mode"] == "char":
+            return torch.from_numpy(array_data.encode_text(x, pre["vocab"], pre["max_len"]))
+        ids = x.astype(np.int64)[:, : pre["max_len"]]
+        if ids.ndim != 2 or ids.shape[1] != pre["max_len"] or (ids < 0).any():
+            raise SystemExit(f"token ids must be (N, {pre['max_len']}) non-negative integers")
+        return torch.from_numpy(np.where(ids >= pre["n_vocab"], array_data.UNK, ids))
     if t == "hsi":
         return _hsi_patches(meta, path, keys)
     if t == "hsi_sr":  # a LOW-resolution cube, cut into overlapping tiles of the training size
@@ -111,6 +131,11 @@ def prepare_input(meta, cfg, path):
         if len(cube) != 1:
             raise SystemExit(f"{path}: give one low-resolution cube (H, W, bands), got {len(cube)}")
         try:
+            if pre.get("fusion"):
+                if not msi:
+                    raise SystemExit("this is a fusion package: give the high-resolution multispectral "
+                                     "image with --msi")  # fmt: skip
+                return hsi_sr_data.FusionTiles(cube[0], hsi_sr_data.load_msi(msi), pre)
             return hsi_sr_data.Tiles(cube[0], pre)
         except ValueError as e:
             raise SystemExit(str(e)) from None
@@ -164,6 +189,8 @@ def predict(model, meta, X, batch=1024, device="cpu"):
         shape = [1, -1] + [1] * (out.dim() - 2)
         mu, sd = (torch.tensor(pre[k]).reshape(shape) for k in ("mean", "std"))
         return (out * sd + mu).numpy()
+    if task == "anomaly":  # reconstruction error per sample, in standardised units: higher = odder
+        return ((out - X.float().cpu()) ** 2).flatten(1).mean(1).numpy()
     if task == "multilabel":  # one 0/1 column per label
         return (out > 0).numpy().astype(np.int64)
     classes = np.asarray(meta["classes"])
@@ -171,8 +198,8 @@ def predict(model, meta, X, batch=1024, device="cpu"):
     return pred.reshape(X.map_shape) if hasattr(X, "map_shape") else pred
 
 
-def predict_file(model, meta, cfg, path, device="cpu"):
-    return predict(model, meta, prepare_input(meta, cfg, path), device=device)
+def predict_file(model, meta, cfg, path, device="cpu", msi=None):
+    return predict(model, meta, prepare_input(meta, cfg, path, msi), device=device)
 
 
 # ---------------------------------------------------------------------------- export

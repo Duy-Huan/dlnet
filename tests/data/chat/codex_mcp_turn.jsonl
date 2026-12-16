@@ -1,0 +1,9 @@
+{"type":"thread.started","thread_id":"019f0000-0000-7000-8000-000000000001"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_0","type":"mcp_tool_call","server":"dlnet","tool":"dlnet_info","arguments":{},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_0","type":"mcp_tool_call","server":"dlnet","tool":"dlnet_info","arguments":{},"result":{"content":[{"type":"text","text":"{\"dlnet\":\"9.9.9\"}"}],"structured_content":{"dlnet":"9.9.9"}},"error":null,"status":"completed"}}
+{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"ls data","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"ls data","aggregated_output":"train.csv\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"reasoning","text":"checking the version"}}
+{"type":"item.completed","item":{"id":"item_3","type":"agent_message","text":"The DLNet version is 9.9.9."}}
+{"type":"turn.completed","usage":{"input_tokens":1200,"cached_input_tokens":800,"output_tokens":40}}

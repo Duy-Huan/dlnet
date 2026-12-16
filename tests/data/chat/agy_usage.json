@@ -1,0 +1,1 @@
+{"command": {"data": {"groups": [{"name": "Gemini", "buckets": [{"id": "gemini-5h", "window": "five_hour", "remaining_fraction": 0.75, "reset_time": "2026-12-16T10:00:00Z", "disabled": false}, {"id": "gemini-7d", "window": "seven_day", "disabled": true}]}]}}}

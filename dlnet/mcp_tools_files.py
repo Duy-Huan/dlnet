@@ -203,12 +203,17 @@ class FileTools:
             raise ServiceError(
                 f"cursor {cursor!r} is not one this server gave", error_id="E-PATH-REFUSED"
             ) from e
+        items += (
+            self.skill_resources()
+        )  # after the runs, so a client that pages sees its runs first
         res = {"resources": items[start : start + page]}
         if start + page < len(items):
             res["nextCursor"] = str(start + page)
         return res
 
     def resource_read(self, uri: str) -> dict:
+        if isinstance(uri, str) and uri.startswith("dlnet://skills/"):
+            return self.skill_resource_read(uri)
         if not isinstance(uri, str) or not uri.startswith("dlnet://runs/"):
             raise ServiceError(
                 f"unknown resource {uri!r}: dlnet://runs/<run>/... (see resources/list)",

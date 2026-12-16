@@ -30,6 +30,8 @@ PLUGINS_ARRAYS = (
     "timeseries",
     "audio",
     "volume",
+    "video",
+    "pointset",
     "graph",
     "recsys",
 )
@@ -190,7 +192,8 @@ DATA, CUBE_KEY = {data!r}, {cube_key!r}
 p = use(BASELINES[0])
 dc = p.cfg["data"]
 data = p.hsi_sr_data.build(p.hsi_sr_data.load(DATA, CUBE_KEY), scale=dc["scale"], patch=dc["patch"],
-                           seed=p.cfg["split_seed"], degradation=dc["degradation"])
+                           seed=p.cfg["split_seed"], degradation=dc["degradation"],
+                           **{{k: dc[k] for k in ("task", "msi_bands", "response") if k in dc}})
 print(data["info"])
 """,
     "forecasting": """
@@ -200,6 +203,25 @@ p = use(BASELINES[0])
 dc = p.cfg["data"]
 data = p.array_data.build_forecast(p.array_data.load_x(DATA, dc.get("x_key")), dc["lookback"], dc["horizon"])
 print(data["info"]["segments"], "| windows train / val / test:", len(data["Xtr"]), len(data["Xva"]), len(data["Xte"]))
+""",
+    "text": """
+# 2. Data: the same documents, vocabulary and split by document as the search (the package's array_data.py)
+DATA = {data!r}
+p = use(BASELINES[0])
+dc = p.cfg["data"]
+X, y = p.array_data.load(DATA, dc.get("x_key"), dc.get("y_key"))
+groups = p.array_data.load_groups(DATA, dc.get("group_key"))
+data = p.array_data.build_text(X, y, p.cfg["task"], seed=p.cfg["split_seed"], groups=groups, max_len=dc["max_len"])
+print("train / val / test:", len(data["Xtr"]), len(data["Xva"]), len(data["Xte"]))
+""",
+    "anomaly": """
+# 2. Data: the same images and labels, stratified split and normal-only training set as the search
+DATA = {data!r}
+p = use(BASELINES[0])
+dc = p.cfg["data"]
+data = p.array_data.build_anomaly(p.array_data.load_x(DATA, dc.get("x_key")),
+                                  p.array_data.load_x(DATA, dc.get("y_key")), seed=p.cfg["split_seed"])
+print("normal train / val / test:", len(data["Xtr"]), len(data["Xva"]), len(data["Xte"]))
 """,
     "image_reconstruction": """
 # 2. Data: the same images, split and normalisation as the search (the package's array_data.py)
@@ -339,13 +361,15 @@ if plt is not None:
 # One band of a test tile: the low-resolution input, bicubic interpolation, the best saved baseline, the truth
 best = max(RESULTS, key=lambda n: RESULTS[n]["val"]["score"]) if RESULTS else BASELINES[0]
 p, model, meta, cfg = evaluate_saved(best)
-s, band = cfg["data"]["scale"], data["in_dim"] // 2
+s, band = cfg["data"]["scale"], data["out_dim"] // 2
+fusion = cfg["data"].get("task") == "fusion"  # the input is the packed [upsampled HSI | MSI]
+lr = data["Xlr"]["te"] if fusion else data["Xte"]
 with torch.no_grad():
     sr = model(data["Xte"][:1])[0, band].numpy()
-bic = p.hsi_sr_data.upsample(data["Xte"][:1], s, "bicubic")[0, band].numpy()
+bic = p.hsi_sr_data.upsample(lr[:1], s, "bicubic")[0, band].numpy()
 if plt is not None:
     fig, ax = plt.subplots(1, 4, figsize=(14, 4))
-    for a, img, t in zip(ax, (data["Xte"][0, band].numpy(), bic, sr, data["yte"][0, band].numpy()),
+    for a, img, t in zip(ax, (lr[0, band].numpy(), bic, sr, data["yte"][0, band].numpy()),
                          ("low resolution", "bicubic", best, "ground truth")):
         a.imshow(img, cmap="gray"); a.set_title(t, fontsize=9); a.axis("off")
     plt.show()
@@ -434,7 +458,8 @@ def cells(out_dir, source: dict, git_url: str = "", git_subdir: str = "") -> lis
     plugin = cfg["plugin"]
     kind = (
         plugin
-        if plugin in ("hsi", "hsi_sr", "tabular", "image_reconstruction", "forecasting")
+        if plugin
+        in ("hsi", "hsi_sr", "tabular", "image_reconstruction", "forecasting", "anomaly", "text")
         else "arrays"
     )
     rel = {k: (os.path.relpath(v, out) if v and Path(v).exists() else v) for k, v in source.items()}

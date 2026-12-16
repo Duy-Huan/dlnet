@@ -31,7 +31,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _common import ROOT, container_engine, run
+from _common import ROOT, container_engine, mcp_call, run
 
 OUT = ROOT / "dist" / "installers"
 
@@ -61,13 +61,17 @@ def check_sums() -> None:
     print(f"[install] {sums.name}: {len(lines)} files match")
 
 
-def use(dlnet: Path, version: str) -> None:
-    """What a user does first: --version, selfcheck, serve."""
+def use(dlnet: Path, version: str) -> list[str]:
+    """What a user does first: --version, selfcheck, start the server, call it over MCP, ask for an
+    update. Returns the steps that passed (tests/test_install_script.py pins the list)."""
+    steps = []
     r = run([dlnet, "--version"], capture_output=True, text=True, timeout=300)
     assert version in r.stdout, f"`dlnet --version` printed {r.stdout!r}, expected {version}"
+    steps.append("--version")
     with tempfile.TemporaryDirectory() as tmp:
         r = run([dlnet, "selfcheck"], capture_output=True, text=True, timeout=900, cwd=tmp)
         assert "selfcheck OK" in r.stdout, r.stdout[-2000:] + r.stderr[-2000:]
+        steps.append("selfcheck")
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
@@ -84,13 +88,30 @@ def use(dlnet: Path, version: str) -> None:
             else:
                 raise AssertionError("the installed `dlnet serve` did not answer /healthz")
             assert h["version"] == version, h
+            steps.append("serve")
+            info = mcp_call(f"http://127.0.0.1:{port}/mcp", "dlnet_info", {})
+            assert info["dlnet"] == version, info
+            steps.append("mcp")
         finally:
             srv.terminate()
             try:
                 srv.wait(20)
             except subprocess.TimeoutExpired:
                 srv.kill()
-    print(f"[install] dlnet {version}: --version, selfcheck, serve OK")
+        # the lookup may fail (no network, release not published yet): it must say so, not crash
+        r = run(
+            [dlnet, "update", "--check"],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            cwd=tmp,
+            check=False,
+        )
+        out = r.stdout + r.stderr
+        assert "Traceback" not in out and (r.returncode == 0 or out.strip()), out[-2000:]
+        steps.append("update --check")
+    print(f"[install] dlnet {version}: {', '.join(steps)} OK")
+    return steps
 
 
 # ----------------------------------------------------------------------------- Windows
@@ -189,6 +210,10 @@ test "$(command -v dlnet)" = /usr/bin/dlnet
 test "$(rpm -q --qf '%{{VERSION}}' dlnet)" = {version}
 dlnet --version | grep -F {version}
 cd "$(mktemp -d)" && dlnet selfcheck | grep -F 'selfcheck OK'
+# an AI client starts the installed program over stdio: initialize, then dlnet_info answers
+printf '%s\\n' '{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":"2025-11-25","capabilities":{{}},"clientInfo":{{"name":"t","version":"0"}}}}}}' '{{"jsonrpc":"2.0","method":"notifications/initialized"}}' '{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{"name":"dlnet_info","arguments":{{}}}}}}' | dlnet mcp --stdio --workspace "$(mktemp -d)" | grep -F '"structuredContent"' | grep -F {version}
+# the update lookup may fail without a network: it must report, not crash
+dlnet update --check >/tmp/upd.txt 2>&1 || true; ! grep -F Traceback /tmp/upd.txt
 dlnet info --json || true; plan="$(dlnet uninstall --dry-run 2>&1)"; echo "uninstall plan: $plan"
 echo "$plan" | grep -F 'dnf remove dlnet'
 # user data first: a client that registered DLNet ends with no `dlnet` entry

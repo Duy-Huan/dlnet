@@ -153,7 +153,9 @@ class Head(nn.Module):
     """Global pooling + dropout + linear (cls), a 1x1 convolution per pixel (dense), one output
     layer per ensemble member (ensemble: TabM, arXiv:2410.24210), or a super-resolution upsampler
     (sr2, sr3, sr4, ...: 3x3 convolution to out_dim * r^2 channels, pixel shuffle by r (ESPCN, Shi
-    et al. 2016), plus the bicubic upsampling of the input as global residual (VDSR, Kim et al. 2016))."""
+    et al. 2016), plus the bicubic upsampling of the input as global residual (VDSR, Kim et al. 2016)),
+    or the fusion head (`fuse`: the same zero-initialised 3x3 convolution on the high-resolution grid,
+    plus the first `out_dim` channels of the packed input [upsampled HSI | MSI] as global residual)."""
 
     def __init__(self, kind, dims, out_dim, mode="cls", dropout=0.0):
         super().__init__()
@@ -168,6 +170,13 @@ class Head(nn.Module):
             nn.init.zeros_(conv.weight)
             nn.init.zeros_(conv.bias)
             self.f = nn.Sequential(conv, nn.PixelShuffle(self.scale))
+            return
+        if mode == "fuse":
+            if kind != "map":
+                raise ValueError("fusion needs a map feature")
+            self.f = nn.Conv2d(dims[0], out_dim, 3, padding=1)
+            nn.init.zeros_(self.f.weight)  # the untrained network IS the upsampled HSI
+            nn.init.zeros_(self.f.bias)
             return
         if mode == "ensemble":
             # tabm.LinearEnsemble: k separate linear layers on the k member representations (k, d).
@@ -191,6 +200,8 @@ class Head(nn.Module):
             self.f = nn.Sequential(nn.Dropout(dropout), nn.Linear(feat, out_dim))
 
     def forward(self, x, size=None, inp=None):
+        if self.mode == "fuse":
+            return self.f(x) + inp[:, : self.f.out_channels]
         if self.mode == "sr":
             up = nn.functional.interpolate(
                 inp, scale_factor=self.scale, mode="bicubic", align_corners=False
@@ -230,6 +241,6 @@ class ZooNet(nn.Module):
 
     def forward(self, x):
         z = self.body(x)
-        if self.head.mode == "sr":
+        if self.head.mode in ("sr", "fuse"):
             return self.head(z, inp=x)
         return self.head(z, x.shape[-2:]) if self.head.mode == "dense" else self.head(z)

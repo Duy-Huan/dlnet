@@ -27,11 +27,13 @@ from .families_common import (  # noqa: F401  (re-exported: the old import path 
     HSI_SPATIAL,
     HSI_SPECTRAL,
     IMAGE,
+    POINTSET,
     RECONSTRUCTION,
     RECSYS,
     SEGMENTATION,
     TABULAR,
     TB,
+    TEXT,
     TIMESERIES,
     VOLUME,
     cba,
@@ -52,7 +54,9 @@ from .families_vision import (  # noqa: F401  (re-exported: the old import path 
     encoder_stages,
     image,
     n_levels,
+    pointset,
     segmentation,
+    text,
     timeseries,
     volume,
 )
@@ -122,6 +126,10 @@ def tabular(cfg, dims):
                  init="normal" if f == "tabm_plr" else "random-signs")  # fmt: skip
         return S(N("plr_embed", d=cfg.get("emb", 16), freq=16, sigma=cfg.get("sigma", 0.01)), body) \
             if f == "tabm_plr" else S(body)  # fmt: skip
+    if f == "tabm_mini":  # TabM-mini: every weight shared but one input scaling per member
+        return S(N("tabm_mini", k=cfg.get("k", 16), width=w, depth=d, dropout=p))
+    if f == "tabm_packed":  # TabM-packed: k independent MLPs (no sharing)
+        return S(N("tabm_packed", k=cfg.get("k", 8), width=w, depth=d, dropout=p))
     if f == "fm_mlp":
         return S(
             N("fm_interaction", rank=r, self_interaction=0),
@@ -294,17 +302,45 @@ def recsys(cfg, dims):
 
 # ------------------------------------------------------------------------ dispatch
 
+# ------------------------------------------------------------ HSI-MSI fusion
+
+HSI_FUSION = ("fusion_concat", "fusion_gated", "fusion_attn", "fusion_inject", "fusion_hybrid")
+
+
+def hsi_fusion(cfg, dims):
+    """Fusion stages on the packed state [upsampled HSI | MSI] (ops_hsisr_fusion); the `fuse` head
+    reads the HSI part back. `cfg["msi"]` is the number of MSI channels, the bands are the rest."""
+    f, w, d, m = cfg["family"], cfg["width"], cfg["depth"], int(cfg["msi"])
+    stage = {
+        "fusion_concat": lambda: [N("fuse_concat", msi=m)],
+        "fusion_gated": lambda: [N("fuse_gated", msi=m)],
+        "fusion_attn": lambda: [N("fuse_cross_attn", msi=m, heads=2, dim=2 * max(w // 2, 1))],
+        "fusion_inject": lambda: [N("fuse_concat", msi=m), N("fuse_inject", msi=m)],
+        "fusion_hybrid": lambda: [
+            N("fuse_gated", msi=m),
+            N("fuse_cross_attn", msi=m, heads=2, dim=2 * max(w // 2, 1)),
+            N("fuse_inject", msi=m),
+        ],
+    }
+    return S(
+        *[n for _ in range(d) for n in stage[f]()], N("fusion_out", msi=m)
+    )  # `complete` checked f
+
+
 DOMAINS = {
     "tabular": (TABULAR, tabular, "vec", "cls"),
     "image": (IMAGE, image, "map", "cls"),
     "segmentation": (SEGMENTATION, segmentation, "map", "dense"),
     "timeseries": (TIMESERIES, timeseries, "ser", "cls"),
     "volume": (VOLUME, volume, "vol", "cls"),
+    "text": (TEXT, text, "ids", "cls"),
+    "pointset": (POINTSET, pointset, "seq", "cls"),
     "hsi": (HSI, hsi, "map", "cls"),
     "graph": (GRAPH, graph, "graph", "cls"),
     "recsys": (RECSYS, recsys, "ids", "cls"),
     "reconstruction": (RECONSTRUCTION, reconstruction, "map", "dense"),
     "hsi_sr": (HSI_SR, hsi_sr, "map", "sr"),
+    "hsi_fusion": (HSI_FUSION, hsi_fusion, "map", "fuse"),
 }
 
 

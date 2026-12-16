@@ -458,6 +458,10 @@ def _head(arch, kind, dims) -> Box:
     if mode == "dense":
         return block(f"1x1 conv -> {out} classes", "per pixel, resized to the input", "head",
                      f"{out} x {' x '.join(map(str, arch['input']['dims'][1:]))}")  # fmt: skip
+    if mode == "fuse":
+        _, h, w = arch["input"]["dims"]
+        return block("conv 3x3 (zero start)", "+ the upsampled HSI part of the input", "head",
+                     f"{out} x {h} x {w}")  # fmt: skip
     if str(mode).startswith("sr"):
         r, (_, h, w) = int(mode[2:]), arch["input"]["dims"]
         return block(f"conv 3x3 + pixel shuffle x{r}", "+ bicubic upsampling of the input", "head",

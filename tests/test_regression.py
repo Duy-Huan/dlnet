@@ -2687,6 +2687,95 @@ def test_bug_014_run_lands_on_the_job_not_on_a_run_page_that_does_not_exist_yet(
     assert start.count("#/lab/jobs?id=") >= 2  # the CLI path and the tool path
 
 
+# ------------------------------------------------- UX-003, UX-005: honest verdict (research QA)
+
+
+def _hsi_scene(tmp_path):
+    rng = np.random.default_rng(0)
+    gt = np.zeros((32, 32), dtype=np.int64)
+    gt[:16, :16], gt[:16, 16:], gt[16:, :16], gt[16:, 16:] = 1, 2, 3, 4
+    base = np.cumsum(rng.normal(size=(4, 12)), axis=1)
+    cube = (base[gt - 1] + rng.normal(scale=0.8, size=(32, 32, 12))).astype(np.float32)
+    np.savez(tmp_path / "cube.npz", cube=cube, gt=gt)
+    return tmp_path / "cube.npz"
+
+
+def _hsi_args(path, *extra):
+    return cli.build_parser().parse_args(["design", "--data", str(path), "--plugin", "hsi", *extra])
+
+
+def test_ux_003_a_patch_model_on_hsi_defaults_to_the_block_split(tmp_path):
+    plugin = plugins.get_plugin("hsi")
+    path = _hsi_scene(tmp_path)
+    d = plugin.prepare(_hsi_args(path, "--patch", "5", "--pca", "6"))
+    assert d["split_mode"] == "block" and not d.get("leaky_split")
+    assert plugin.default_cv_splits(_hsi_args(path, "--patch", "5")) == 3  # block ranks noisily
+    one = plugin.prepare(_hsi_args(path, "--patch", "1", "--pca", "6"))  # no patch, no overlap
+    assert one["split_mode"] == "pixel" and not one.get("leaky_split")
+
+
+def test_ux_003_a_forced_pixel_split_with_patches_is_marked_leaky(tmp_path):
+    d = plugins.get_plugin("hsi").prepare(
+        _hsi_args(_hsi_scene(tmp_path), "--split", "pixel", "--patch", "5", "--pca", "6")
+    )
+    assert d["split_mode"] == "pixel" and d["leaky_split"] is True
+
+
+def test_ux_003_a_leaky_split_never_declares_a_win_and_says_why():
+    top, refs = _top(0.97, 0.005, 0.97), [_ref("rf", 0.80, 0.80)]
+    assert export.verdict(top, refs, 500, "classification")["beats_reference"] is True
+    v = export.verdict(top, refs, 500, "classification", leaky_split=True)
+    assert v["beats_reference"] is False and v["leaky_split"] is True
+    md = "\n".join(
+        export._leaderboard_md("classification", {"primary": "accuracy"}, [_row()], [], v, {})
+    )
+    assert (
+        "not reliable" in md.lower()
+        and "leaky split" in md
+        and "beats the best reference" not in md
+    )
+
+
+def _row():
+    return {
+        "rank": 1, "name": "m", "roles": [], "group": 0, "epochs": 1, "n_runs": 1, "params": 1,
+        "flops": None, "vram_mb": None, "val_mean": 0.9, "val_noise": 0.01, "test_std": 0.0,
+        "hyperparameters": {"lr": 1e-3, "weight_decay": 1e-2, "batch_size": 8},
+        "test": {"score": 0.9, "accuracy": 0.9, "balanced_accuracy": 0.9}, "n_splits": 1,
+    }  # fmt: skip
+
+
+def test_ux_005_one_run_never_claims_a_clear_win_only_an_indication():
+    top, refs = _top(0.97, 0.0, 0.97), [_ref("rf", 0.80, 0.80)]
+    v = export.verdict(top, refs, 500, "classification", seed_counts=[1, 1])
+    assert (
+        v["beats_reference"] is False and v["single_seed"] is True and v["indicative_win"] is True
+    )
+    many = export.verdict(top, refs, 500, "classification", seed_counts=[3, 1])
+    assert many["beats_reference"] is True and many["single_seed"] is False  # top-1 has 3 runs
+    losing = export.verdict(_top(0.80, 0.0, 0.8), refs, 500, "classification", seed_counts=[1])
+    assert losing["indicative_win"] is False
+    md = "\n".join(
+        export._leaderboard_md("classification", {"primary": "accuracy"}, [_row()], [], v, {})
+    )
+    assert "indicative, single seed" in md.lower() and "beats the best reference" not in md
+
+
+def test_ux_005_the_exported_report_and_start_carry_the_same_caveat(tmp_path):
+    path = _hsi_scene(tmp_path)
+    out = tmp_path / "run"
+    rc = cli.main(["design", "--data", str(path), "--plugin", "hsi", "--split", "pixel",
+                   "--patch", "5", "--pca", "6", "--budget", "20", "--topk", "1",
+                   "--out", str(out)])  # fmt: skip
+    assert rc == 0
+    report = next(out.glob("*/report.md")).read_text()
+    board = __import__("json").loads((out / "leaderboard.json").read_text())
+    assert "leaky split" in report  # always
+    # the single-seed caveat follows the number of runs the budget allowed (timing dependent)
+    assert ("single seed" in report) == (board["top_k"][0]["n_runs"] < 2)
+    assert board["verdict"]["leaky_split"] is True and board["verdict"]["beats_reference"] is False
+
+
 def test_codex_stdio_entry_is_read_without_a_toml_parser(tmp_path, monkeypatch):
     """CI on Python 3.10 (no tomllib) read a stdio entry as {url, auth} only: the fallback that
     reads the table's lines dropped `command` and `args`. Forced here on every Python."""
@@ -2773,3 +2862,71 @@ def test_uninstall_of_an_npm_install_removes_both_package_names():
     inst = selfmanage._make("npm", "/p", "t")
     names = [c[-1] for c in inst.remove_cmd]
     assert names == ["@winxkin/dlnet", "dlnet-mcp"]
+
+
+@pytest.mark.regression
+def test_release_jobs_run_when_the_ci_gate_is_skipped_by_promote():
+    """promote passes ci_done=true, so `gate` is skipped; a bare success() then skips release,
+    image and npm (no tag). Each must say !cancelled() and name the result of its direct needs."""
+    from pathlib import Path
+
+    import yaml
+
+    root = Path(__file__).resolve().parent.parent
+    jobs = yaml.safe_load((root / ".github/workflows/release.yml").read_text())["jobs"]
+    want = {
+        "release": ["needs.installers.result == 'success'"],
+        "image": ["needs.release.result == 'success'"],
+        "npm": ["needs.release.result == 'success'", "needs.image.result == 'success'"],
+    }
+    for name, results in want.items():
+        cond = str(jobs[name]["if"])
+        assert "!cancelled()" in cond, name
+        assert "needs.plan.outputs.released == 'false'" in cond, name
+        for r in results:
+            assert r in cond, (name, r)
+
+
+def _tiny_design(data, out, *extra):
+    argv = ["design", "--data", str(data), "--budget", "20ep", "--topk", "2", "--per-family", "1",
+            "--zoo", "2", "--evolve", "0", "--no-proxies", "--threads", "1", "--out", str(out),
+            *extra]  # fmt: skip
+    assert cli.main(argv) == 0
+    return json.loads((out / "leaderboard.json").read_text())
+
+
+@pytest.mark.regression
+def test_a_model_ranked_on_a_short_search_says_it_was_not_trained_to_full_budget(
+    tabular_csv, tmp_path
+):
+    """The Top-1 was ranked at a few epochs (budget arithmetic); the files must say so."""
+    out = tmp_path / "o"
+    board = _tiny_design(tabular_csv, out, "--target", "y")
+    full = board["top_k"][0]["hyperparameters"]["epochs"]
+    for row in board["top_k"]:
+        assert row["epochs"] < full and row["trained_to_full_budget"] is False
+    n = board["top_k"][0]["epochs"]
+    phrase = f"ranked at {n} epochs, not trained to full budget"
+    md = (out / "leaderboard.md").read_text()
+    assert phrase in md.split("## Verdict")[0] and phrase in md.split("## Verdict")[1]
+    reports = sorted(out.glob("top1_*/report.md"))
+    assert phrase in reports[0].read_text()
+    # the statistics of the verdict are untouched by the note
+    assert set(board["verdict"]) >= {"beats_reference", "val_margin", "val_noise"}
+
+
+@pytest.mark.regression
+def test_the_full_budget_note_is_absent_when_the_recipe_length_was_reached():
+    assert export.full_budget_note(100, 100) is None
+    assert "ranked at 12 epochs, not trained to full budget" in export.full_budget_note(12, 100)
+
+
+@pytest.mark.regression
+def test_a_block_split_warns_that_validation_may_not_transfer_to_test(hsi_npz, tmp_path):
+    """Based on the split kind only: validation and test are different spatial regions."""
+    block = _tiny_design(
+        hsi_npz, tmp_path / "b", "--split", "block", "--block-size", "3", "--patch", "1"
+    )
+    assert any("block split" in w and "may not transfer" in w for w in block["warnings"])
+    pixel = _tiny_design(hsi_npz, tmp_path / "p", "--split", "pixel", "--patch", "1")
+    assert not any("block split" in w for w in pixel["warnings"])

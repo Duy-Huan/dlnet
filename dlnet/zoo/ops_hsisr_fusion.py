@@ -8,8 +8,8 @@ the same scene. The typed grammar passes ONE tensor, so the two inputs travel pa
 
 Every fusion op updates the HSI part and carries the MSI part unchanged (`fusion_out` returns the
 HSI part), so any number of them chain in a `seq`. The data protocol that produces the packed input
-(the `--task fusion` of `hsi_sr_data.py`) is NOT part of this module: these ops are registered,
-tested and outside the search grammar until that protocol exists (`reach.OUTSIDE_THE_GRAMMAR`).
+(the `--task fusion` of `hsi_sr_data.py`) is not part of this module; the `fusion_*` families of
+`families.HSI_FUSION` assemble these ops (the free zoo grammar does not use them).
 
 Written from the papers (no code copied; the reference repositories for CDDFuse and MCNet carry no
 licence). Module axes (agent.md 13.2: fusion blocks):

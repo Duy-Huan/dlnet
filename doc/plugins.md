@@ -7,7 +7,7 @@ A plugin is the part of DLNet that understands one kind of input data: `detect` 
 |---|---|---|---|---|
 | `tabular` | `.csv`, `.tsv` | classification, regression, multilabel | row | accuracy, balanced_accuracy, rmse, r2 |
 | `hsi` | `.mat`, `.npy`, `.npz` | classification | labelled pixel (--split pixel) or spatial block (--split block) | accuracy, balanced_accuracy, kappa |
-| `hsi_sr` | `.npz`, `.mat`, `.npy` | super_resolution | cube (tile when fewer than 5 cubes) | psnr, ssim, sam, ergas |
+| `hsi_sr` | `.npz`, `.mat`, `.npy` | super_resolution, fusion | cube (tile when fewer than 5 cubes) | psnr, ssim, sam, ergas |
 | `image_classification` | `.npz` | classification, regression, multilabel | image | accuracy, balanced_accuracy, rmse, r2 |
 | `image_segmentation` | `.npz` | segmentation | image | miou, accuracy, balanced_accuracy, kappa |
 | `image_reconstruction` | `.npz` | reconstruction | image | mse, psnr |
@@ -15,5 +15,9 @@ A plugin is the part of DLNet that understands one kind of input data: `detect` 
 | `audio` | `.npz` | classification, regression, multilabel | recording | accuracy, balanced_accuracy, rmse, r2 |
 | `volume` | `.npz` | classification, regression, multilabel | subject | accuracy, balanced_accuracy, rmse, r2 |
 | `forecasting` | `.npz` | forecasting | time block (train | gap | validation | gap | test, in time order) | rmse, r2 |
+| `anomaly` | `.npz` | anomaly | image (stratified on the anomaly label) | auroc, average_precision |
+| `text` | `.npz` | classification, regression, multilabel | document | accuracy, balanced_accuracy, rmse, r2 |
+| `pointset` | `.npz` | classification, regression, multilabel | object | accuracy, balanced_accuracy, rmse, r2 |
+| `video` | `.npz` | classification, regression, multilabel | video | accuracy, balanced_accuracy, rmse, r2 |
 | `graph` | `.npz` | classification, regression, multilabel | whole graph | accuracy, balanced_accuracy, rmse, r2 |
 | `recsys` | `.npz` | classification, regression, multilabel | interaction | accuracy, balanced_accuracy, rmse, r2 |

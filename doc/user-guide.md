@@ -49,7 +49,7 @@ Short flags of `design` and `plan`: `-d` data, `-t` target, `-b` budget, `-o` ou
 | 4 | no valid candidate (nothing generated, everything over `--max-params` / `--max-flops` / `--max-vram`, or every candidate failed) |
 | 5 | the budget ended before any candidate finished training, so there is no Top-1 |
 
-DLNet recognizes the data type by itself, prints each step (`[plugin]`, `[profile]`, `[datacard]`, `[reference]`, `[seeds]`, `[search]`, `[evolve]`, `[hparams]`, `[done]`, `[verdict]`) and writes the results to `dlnet_out/`. Open `dlnet_out/leaderboard.md` first.
+DLNet recognizes the data type by itself, prints each step (`[plugin]`, `[profile]`, `[datacard]`, `[reference]`, `[seeds]`, `[search]`, `[evolve]`, `[hparams]`, `[done]`, `[verdict]`) and writes the results to `dlnet_out/`. Open `dlnet_out/leaderboard.md` first. A model ranked on a short search is marked "ranked at N epochs, not trained to full budget" (leaderboard note, verdict section, `report.md`, `trained_to_full_budget` in `leaderboard.json`); re-train it with its `train.py` for the full recipe. Hyperspectral `--split block` adds a warning that validation may not transfer to test.
 
 ## 3. Preparing data
 
@@ -62,6 +62,11 @@ DLNet recognizes the data type by itself, prints each step (`[plugin]`, `[profil
 | Time series | `.npz` | `X` (N, T) or (N, T, C); `y` (N,) |
 | Audio (`audio`, v2.8) | `.npz` | `wave` (N, T) or (N, T, C) windows; `y` (N,); `recording` (N,) = the recording each window was cut from (optional `sr`). The split keeps every recording whole; without `recording` each window counts as its own recording and DLNet warns |
 | 3D volumes (`volume`, v2.8) | `.npz` | `vol` (N, D, H, W) or (N, D, H, W, C); `y` (N,); `subject` (N,) = the subject each volume came from. The split keeps every subject whole; without `subject` each volume counts as its own subject and DLNet warns |
+| Video (`video`, v2.8) | `.npz` | `clip` (N, T, H, W) or (N, T, H, W, C): N clips of T frames; `y` (N,); `video` (N,) = the video each clip was cut from (optional). The split keeps every video whole; clips are read as volumes whose depth is time |
+| Point sets (`pointset`, v2.8) | `.npz` | `points` (N, P, D): N sets of P points with D coordinates; `y` (N,); `object` (N,) = the object each set was sampled from (optional). The split keeps every object whole; the models do not depend on the order of the points |
+| Text (`text`, v2.8) | `.npz` | `text` (N,) strings read character by character (vocabulary from the training documents, `--max-len` default 128) or `tokens` (N, L) integer ids (0 = padding); `y` (N,); `document` (N,) = the document of each row (optional). The split keeps every document whole; without `document` each row counts as its own document and DLNet warns |
+| Anomaly detection (`anomaly`, v2.8) | `.npz` | `X` images and `anomaly` (N,) of 0/1 (1 = anomalous). The autoencoder learns normal images only; the leaderboard metric is AUROC of the reconstruction error (references: isolation forest, PCA residual). `predict.py` prints a score per image |
+| Image regression | `.npz` | `X` images and a real-valued `y` (N,): a regression (RMSE, R2). Whole-number counts are read as classes unless `--task regression` is given |
 | Several targets | `.csv` / `.npz` | CSV: `--target a,b`. NPZ: `y` of shape (N, K). Real-valued columns = multi-output regression (RMSE and mean per-output R2); all-0/1 columns (or `--task multilabel`) = multi-label classification (macro F1, `predict.py` writes one 0/1 column per label) |
 | Forecasting (`forecasting`, v2.8) | `.npz` | `series` (T,) or (T, C): one long series. `--lookback L` samples are read, the next `--horizon H` are forecast. The split is in time order with a gap of H samples; the leaderboard also lists persistence (last value repeated) as the reference |
 | Hyperspectral (HSI) | `.mat`, `.npz`, `.npy` | cube (H, W, bands) and ground truth (H, W), `0` = unlabeled |
@@ -110,14 +115,18 @@ python -m dlnet design --data cave.npz --plugin hsi_sr --scale 2 --sr-patch 48 -
 | `--sr-patch` | 32 | side of one high-resolution tile, must be divisible by `--scale`; low-resolution tile = `sr-patch / scale` ≥ 4 |
 | `--degrade` | `bicubic` | `bicubic`: anti-aliased bicubic downscaling; `gauss`: Gaussian blur (sigma = scale/2) then take every `scale`-th pixel |
 | `--cube-key` | | name of the cube array if the file has several arrays (default: `hr`, then the only 3-D / 4-D array) |
+| `--task fusion` | | LR-HSI + HR-MSI fusion (below); the default is single-image super-resolution |
+| `--msi-bands` | 4 | fusion: channels of the simulated multispectral image |
+| `--msi-response` | | fusion: spectral response (msi channels x bands) as `.npy`, `.npz` (array `response`) or `.mat`; default: the bands cut into contiguous groups with orthonormal rows |
 
 - **Split**: from 5 cubes up, whole cubes go to train / val / test (60/20/20), so the test score is on **unseen scenes**; with fewer, each cube is cut into non-overlapping tiles and the tiles are split (DLNet prints a warning: the test is on unseen pixels of the **same scene**).
 - **Value scale**: divided by the maximum of the train set, so PSNR is computed with peak 1 as in the papers.
 - **Metrics**: MPSNR (mean per-band PSNR, the main metric), MSSIM, SAM (spectral angle, degrees), ERGAS, RMSE.
 - **Classical baselines**: nearest, bilinear, bicubic interpolation on the same tiles. A network is accepted when it beats the best interpolation by more than the noise.
-- **Model families**: `srcnn` (SRCNN), `vdsr` (VDSR), `edsr` (EDSR), `rcan` (RCAN), `sspsr` (the spatial–spectral block of SSPSR, without band grouping), `fcnn3d` (3D-FCNN), `swinir` (SwinIR residual Swin blocks: shifted-window attention), `mst` (MST++ spectral-wise attention blocks), `lowrank` (CP-factorised convolution plus a low-rank spectral subspace correction), `unfold` (unrolled proximal gradient: the blur + decimation operator as data term, a learned conv prox per stage), plus architectures from the zoo (`--zoo`) that keep the spatial size. Fusion blocks for LR-HSI + HR-MSI (`fuse_concat`, `fuse_gated`, `fuse_cross_attn`, `fuse_inject`, `fusion_out`) are in the zoo (`dlnet zoo`) for hand-written specs, on a packed `[hsi | msi]` input; `design` does not search them yet because the fusion data protocol is not built. Every network ends with an `srN` head: 3x3 conv → pixel shuffle ×N, adding the bicubic-interpolated input image (global residual). The loss is L1, the augmentation is flip / transpose (the 8 dihedral operations) applied to the input and target images simultaneously.
+- **Model families**: `srcnn` (SRCNN), `vdsr` (VDSR), `edsr` (EDSR), `rcan` (RCAN), `sspsr` (the spatial–spectral block of SSPSR, without band grouping), `fcnn3d` (3D-FCNN), `swinir` (SwinIR residual Swin blocks: shifted-window attention), `mst` (MST++ spectral-wise attention blocks), `lowrank` (CP-factorised convolution plus a low-rank spectral subspace correction), `unfold` (unrolled proximal gradient: the blur + decimation operator as data term, a learned conv prox per stage), plus architectures from the zoo (`--zoo`) that keep the spatial size. Fusion blocks for LR-HSI + HR-MSI (`fuse_concat`, `fuse_gated`, `fuse_cross_attn`, `fuse_inject`, `fusion_out`) are in the zoo (`dlnet zoo`); `design --plugin hsi_sr --task fusion` assembles them (packed `[hsi | msi]` input). Every network ends with an `srN` head: 3x3 conv → pixel shuffle ×N, adding the bicubic-interpolated input image (global residual). The loss is L1, the augmentation is flip / transpose (the 8 dihedral operations) applied to the input and target images simultaneously.
 - **Expectations** (measured on Salinas and Indian Pines, `qa/reports/v2.0.0/`): bicubic interpolation is a tough opponent. With one scene and 10 minutes of CPU, the best network only equals or beats bicubic by a few tenths of a dB; fully training the top-1 package (`train.py`, 100 epochs) beats bicubic by 0.55 dB on Salinas ×4. Use multiple scenes, a large budget or a GPU.
 - **Prediction**: `predict.py --data low_res_cube.npy --out sr.npy` takes a **low-resolution** cube (H, W, bands) of any size, cuts it into overlapping tiles of the training size, stitches them back by averaging, and returns a cube (H·scale, W·scale, bands) in the original scale.
+- **Fusion** (`--task fusion`, v2.6.0): the same cube is the ground truth; the low-resolution cube is simulated as above and a multispectral image msi = R x is simulated on the high-resolution grid with a spectral response R (a file, or the documented default). Splitting, scaling (training part only) and metrics are the same as for single-image super-resolution; the MSI uses the training constants, so nothing of validation or test reaches training. The network input is the packed state `[bicubic-upsampled low-resolution cube | MSI]` on the high-resolution grid; the `fuse` head adds the HSI part back, so an untrained network is the bicubic baseline. Families: `fusion_concat`, `fusion_gated`, `fusion_attn`, `fusion_inject`, `fusion_hybrid` (blocks of the zoo: `fuse_concat`, `fuse_gated`, `fuse_cross_attn`, `fuse_inject`). Classical references: interpolation of the low-resolution cube, and `lowrank_subspace_fusion`, a per-pixel low-rank least-squares fusion whose subspace comes from the training pixels and whose rank and prior weight are picked on validation. The free zoo grammar is not used (it would break the packed state). Prediction: `predict.py --data low_res_cube.npy --msi msi.npy` takes both inputs (the MSI on the high-resolution grid, in the same units as the cube). The MSI is simulated, so a fusion score says how well the network inverts your response and degradation, not how it handles a real sensor pair.
 
 **Frequency-domain families for hyperspectral images** (FFT → a learned operation on the frequency spectrum → iFFT, `dlnet/zoo/ops_freq.py`): `gfnet2d` (GFNet, global 2-D filtering), `afno2d` (AFNO), `fno2d` (Fourier Neural Operator), `ffc2d` (Fast Fourier Convolution), `fcanet2d` (channel attention with DCT), `spec_fft2d` (Fourier coefficients of each pixel's spectrum, then a ResNet), `fourier_ss` (Fourier filtering along the spectral axis, then a spatial GFNet). These families are already in the HSI search space; the grammar (`--zoo`) also inserts the ops `gfnet_block`, `fno_block`, `afno_block`, `ffc_block`, `fca`, `spectral_gf` into the sampled architectures. The two families that work on the **spectral axis** (`spec_fft2d`, `fourier_ss`) only make physical sense when the band order is kept: use `--pca 0` (with PCA, the channel axis holds principal components, not wavelengths).
 
@@ -254,7 +263,7 @@ Candidates are built one at a time when their turn comes (since v1.0.2), so memo
    - **The ranking only compares models with the same number of epochs**: a model with more epochs comes first; before ranking, DLNet tries to train the models with fewer epochs further to the same level if budget remains.
    - **± noise** is the deviation across runs, but never smaller than the sampling error of the validation set (for example accuracy: √(p(1−p)/n)). With `runs` = 1 this is the only noise estimate, so there is no "± 0" any more.
    - Roles: `best-small` is only assigned when smaller than top-1; `most-stable` only when every model ran ≥ 2 times; `most-different` is a family different from top-1.
-2. **Classical baselines** and the **verdict** (`beats_reference`): "yes" only when top-1 beats the best baseline on validation by more than the noise **and** beats every baseline on test by more than the sampling error of the test set. "No" means you should consider the classical baseline first.
+2. **Classical baselines** and the **verdict** (`beats_reference`): "yes" only when top-1 beats the best baseline on validation by more than the noise **and** beats every baseline on test by more than the sampling error of the test set, **and** the split has no leakage (an HSI `--split pixel` with patches does) **and** the top-1 has at least two runs (with one run the +/- is only the validation sampling error, so the leaderboard says "Indicative, single seed" and declares no win; a larger `--budget` gives the best models 3 seeds). "No" means you should consider the classical baseline first.
 3. **Objective and Pareto front**.
 4. **Zero-cost proxies**: correlation with real training results (for reference only).
 5. **Budget**: seconds and epochs per stage (load, reference, generate, proxies, seed_selection, search, evolution, hparams, export), number of threads, percentage over budget.
@@ -456,11 +465,13 @@ Each run appends a line to `runs.jsonl`. From 3 runs of the same plugin onward, 
 ```bash
 python -m dlnet zoo                                               # list modules
 python -m dlnet plugins                                           # list the domain plugins (formats, tasks, split unit)
+python -m dlnet skills list                                       # the DLNet skills for AI agents (show NAME, install claude|codex|agy)
 python -m dlnet advise dlnet_out [--meta-store store.jsonl]       # which families to try first on a finished run's data, and why
 python -m dlnet unfold --data problem.npz --layers 4,8,16         # LISTA for y = A x + noise
 python -m dlnet gan --data images.npz --budget 5m              # DCGAN, ranked by MMD²
 python -m dlnet serve --workspace ~/dlnet-workspace                 # MCP server over HTTP for AI clients (doc/mcp-server.md)
 python -m dlnet ui                                                # optional web interface on this machine (doc/ui.md)
+python -m dlnet chat --message "profile data/train.csv"           # chat with your Claude Code / Codex / agy over DLNet's tools
 python -m dlnet plan --data d.npz --budget 10m --papers papers/   # estimate a design run before running it
 python -m dlnet latex runs/my-run                                 # rewrite results.tex (LaTeX table) of a run
 ```
@@ -469,6 +480,55 @@ python -m dlnet latex runs/my-run                                 # rewrite resu
 
 - `dlnet update [--check] [--yes]`: update DLNet the way it was installed (GitHub release package or npm); prints the plan unless `--yes`; `--check` exits 0 / 1 / 2 (current / newer exists / lookup failed).
 - `dlnet uninstall [--yes] [--purge-env] [--purge-workspace PATH]`: remove DLNet's user-level traces (servers, MCP client entries, state), then the package. Plan only without `--yes`; your workspace is kept. See [install.md](install.md#uninstalling).
+
+### Chat with an agent (`dlnet chat`)
+
+`dlnet chat` talks to the agent CLI you already use (Claude Code, Codex or agy; sign in to it first) and lets it call DLNet's MCP tools in your workspace: profile a dataset, start a design, read the leaderboard, train, predict. DLNet starts the CLI headless, one process per message; nothing is sent anywhere else and no key is read.
+
+```bash
+dlnet chat --message "Profile data/train.csv and tell me what you see"      # one message; the answer on stdout
+dlnet chat --provider codex --model gpt-5 --message "..." --json            # one JSON document with every event
+dlnet chat                                                                  # a loop: type, read, /help, /exit
+dlnet chat --list                                                           # your chats
+dlnet chat --session 3fa9 --message "now design a model for it"             # continue one (the first characters of its id)
+```
+
+Progress (tool calls, notes) and the session id go to stderr, so stdout can be piped. In the loop, `/permission LEVEL`, `/model NAME`, `/effort LEVEL`, `/provider NAME`, `/new`, `/list`, `/session`, `/help` and `/exit` are the loop's own; any other `/command` goes to the agent (a skill or custom command of the CLI). Commands that only work in an interactive CLI (`/compact`, `/clear`, `/mcp`, ...) are refused with a message. Ctrl-C while the agent is answering cancels it.
+
+**Permission levels** (`--permission`, default `ask`). A headless agent cannot answer a prompt, so a tool that is not allowed is refused, never asked:
+
+| Level | DLNet tools | The agent's own tools |
+|---|---|---|
+| `ask` | read-only ones (`readOnlyHint`: info, profile, leaderboard, files, ...) | none |
+| `approve_safe` | + tools that start work or write (design, train, predict, write_file, ...) | read files (Read, Grep, Glob) |
+| `accept_edits` | the same | + edit files (Edit, Write) |
+| `full` | all, including `destructiveHint` ones (cancel a job, delete a run) | everything, no prompts at all |
+
+Below `full` the agent's own file tools get the limits the DLNet tools already have: `jobs/`, `runs/`, `trials/`, `sweeps/` and `chats/` cannot be written and `jobs/dashboard.json` and `chats/*/meta.json` cannot be read (Claude Code only; Codex runs in its `workspace-write` sandbox).
+
+**What is stored.** `<workspace>/chats/<id>/` holds `meta.json` (title, provider, model, permission, effort, one native session id per provider), `messages.jsonl`, `events.jsonl` (what each turn did, read by the dashboard by offset) and `attachments/`. The agent's own DLNet tools cannot write `chats/` or read `meta.json`. The next message resumes the CLI's own session so it remembers the conversation; when that session is gone, a fresh one is started.
+
+**How the agent gets DLNet's tools.** For each message DLNet gives the CLI a configuration made for that message only: Claude Code `--mcp-config <temp file> --strict-mcp-config` (only DLNet's server, none of your other MCP servers; the file is removed afterwards) and Codex `-c mcp_servers.dlnet=...` (nothing written; the server is limited to the tools of the level). Your own client files (`~/.claude.json`, `~/.codex/config.toml`) are never changed. The server is `dlnet mcp --stdio --workspace <workspace>`: no port, no token. **agy** has no per-session way to take an MCP server (`--settings` refuses it, `agy mcp add` edits the global file), so an agy turn has DLNet's tools only if you ran `dlnet mcp register antigravity`; the turn says so.
+
+**Limits.** An answer may take up to 30 minutes (`DLNET_CHAT_TIMEOUT` seconds to change it). One message at a time per chat. The agent CLI must be on the same machine as `dlnet chat`; the official container image does not include them.
+### DLNet skills for AI agents
+
+A skill is a short Markdown playbook (`SKILL.md`, with `name`, `description`, `triggers` and `tools` in its header) that tells an agent how to use DLNet well. Nine ship with the package: `dlnet-quickstart`, `dlnet-design-workflow`, `dlnet-pick-data-and-plugin`, `dlnet-read-results-honestly`, `dlnet-compose-architecture`, `dlnet-train-export-predict`, `dlnet-hsi-super-resolution`, `dlnet-troubleshoot`, `dlnet-research-study`.
+
+```bash
+dlnet skills list [--json]                    # names and descriptions
+dlnet skills show dlnet-design-workflow       # the whole text
+dlnet skills install claude                   # ~/.claude/skills (or $CLAUDE_CONFIG_DIR/skills)
+dlnet skills install codex                    # ~/.agents/skills
+dlnet skills install agy                      # ~/.gemini/config/skills
+dlnet skills install claude --dest ./skills   # another folder; --force replaces a folder DLNet did not write
+dlnet skills uninstall claude                 # removes only what install made (each folder holds a .dlnet-skill marker)
+```
+
+An agent connected over MCP needs no install: the tool `dlnet_skills` lists and reads them and the resources `dlnet://skills/<name>` serve the same files. These are the skills for **using** DLNet; the playbooks in `skills/` of the repository are for **changing** its code. A skill is checked against the code by `tests/test_skills.py`, so every tool, option, command and error id it names exists.
+### Models, usage limits and continuing a chat session
+
+The chat of `dlnet ui` / `dlnet chat` (v2.7.0) picks a model from a live list per agent. The list comes from the provider API (when its key is in the environment), from the agent CLI, from `models.json` in the chat config folder or from a built-in list, and every entry says which (`live`, `cli`, `config`, `offline`); an offline list means the live sources did not answer and the page says why. Usage windows (5-hour, 7-day: percent used and when they reset) come from each agent's own interface; a number an agent does not report is shown as unknown, never 0% (Claude's appear after the first turn in DLNet; your Claude settings are not changed). **Continue in...** opens a new session on another agent or model with the goal, pinned files, the latest leaderboard and the last 6 turns as its first prompt. Details: [ui.md](ui.md#chat-models-usage-limits-and-handoff).
 
 ## 12. Troubleshooting
 
