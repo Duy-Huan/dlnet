@@ -314,7 +314,9 @@ def hsi_fusion(cfg, dims):
             N("fuse_inject", msi=m),
         ],
     }
-    return S(*[n for _ in range(d) for n in stage[f]()], N("fusion_out", msi=m))  # `complete` checked f
+    return S(
+        *[n for _ in range(d) for n in stage[f]()], N("fusion_out", msi=m)
+    )  # `complete` checked f
 
 
 DOMAINS = {
