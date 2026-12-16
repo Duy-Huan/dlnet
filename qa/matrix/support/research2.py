@@ -197,6 +197,12 @@ def journey(name: str) -> int:
     )
     for x in warns:
         print(f"NOTE warning: {x}")
+    budget_md = md.split("## Budget")[-1].split("\n## ")[0] if "## Budget" in md else ""
+    rep.check(
+        "the Budget section records the thread count of the run (the user guide says it does; the result depends on it)",
+        "thread" in budget_md.lower(),
+        budget_md[:200],
+    )
     rep.check("results.tex and the training notebook are written",
               (out / "results.tex").is_file() and (out / "baselines.ipynb").is_file(), sorted(os.listdir(out)))  # fmt: skip
 
