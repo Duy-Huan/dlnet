@@ -14,7 +14,7 @@ The functions work on plain dicts shaped like the sessions of the chat store (`C
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -77,6 +77,45 @@ class CompactResult(TypedDict):
     compaction_count: int
     open_tasks: list[str]
     pinned_files: list[str]
+
+
+_GOAL_CHARS = 300
+
+
+def session_from_store(
+    meta: Mapping[str, Any],
+    messages: Iterable[Mapping[str, Any]],
+    extras: Mapping[str, Any] | None = None,
+) -> ChatSession:
+    """A `ChatSession` from the chat store: `meta` is `Session.to_dict()` (meta.json), `messages`
+    the records of `messages.jsonl`. The store keeps no goal, summary, pinned files, open tasks or
+    compaction count; pass them in `extras` when the caller has them. Without a `goal` the first
+    user message (cut to 300 characters) stands in for it."""
+    extra = dict(extras or {})
+    msgs: list[ChatMessage] = []
+    for m in messages:
+        atts = m.get("attachments")
+        msgs.append(
+            {
+                "role": str(m.get("role") or ""),
+                "content": str(m.get("content") or ""),
+                "attachments": list(atts) if isinstance(atts, list) else [],
+            }
+        )
+    first_user = next((m["content"] for m in msgs if m["role"] == "user" and m["content"]), "")
+    goal = extra.get("goal")
+    return {
+        "uid": str(meta.get("uid") or ""),
+        "title": str(meta.get("title") or ""),
+        "provider": str(meta.get("provider") or ""),
+        "model": str(meta.get("model") or ""),
+        "goal": goal if isinstance(goal, str) else first_user[:_GOAL_CHARS],
+        "summary": str(extra.get("summary") or ""),
+        "pinned_files": [str(f) for f in extra.get("pinned_files") or []],
+        "open_tasks": [str(t) for t in extra.get("open_tasks") or []],
+        "compaction_count": int(extra.get("compaction_count") or 0),
+        "messages": msgs,
+    }
 
 
 def _leaderboard(run: Path) -> LeaderboardSummary | None:

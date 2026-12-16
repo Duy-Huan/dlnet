@@ -234,3 +234,58 @@ def test_active_messages_and_token_estimate() -> None:
     s = session(summary="x" * 1000, goal="", messages=[msg("user", "y" * 1000)])
     assert handoff.estimate_context_tokens(s) == 500
     assert handoff.estimate_context_tokens({"title": "t"}) == 250  # never below the floor
+
+
+# Shapes written by chat-core's ChatStore (Session.to_dict() and messages.jsonl records).
+STORE_META = {
+    "uid": "ab12",
+    "title": "Churn",
+    "provider": "codex",
+    "model": "gpt-6.2-sol",
+    "permission": "ask",
+    "effort": "",
+    "pinned": False,
+    "native": {"codex": "n-1"},
+    "forked_from": "",
+    "auto_title": False,
+    "created_at": "2026-12-16T00:00:00Z",
+    "updated_at": "2026-12-16T00:01:00Z",
+}
+
+
+def test_session_from_store_maps_meta_and_messages() -> None:
+    records = [
+        {"id": 1, "role": "user", "content": "x" * 400, "attachments": ["a.png"], "ts": "t"},
+        {"id": 2, "role": "assistant", "content": "ok", "attachments": None, "provider": "codex"},
+    ]
+    s = handoff.session_from_store(STORE_META, records)
+    assert (s["uid"], s["title"], s["provider"], s["model"]) == (
+        "ab12",
+        "Churn",
+        "codex",
+        "gpt-6.2-sol",
+    )
+    assert s["goal"] == "x" * 300 and s["summary"] == "" and s["compaction_count"] == 0
+    assert s["pinned_files"] == [] and s["open_tasks"] == []
+    assert s["messages"] == [
+        {"role": "user", "content": "x" * 400, "attachments": ["a.png"]},
+        {"role": "assistant", "content": "ok", "attachments": []},
+    ]
+    # the result feeds the handoff functions directly
+    assert "x" * 300 in handoff.build_handoff_context(s)
+    assert handoff.fork_session(s, "claude", "m")["parent_uid"] == "ab12"
+
+
+def test_session_from_store_extras_and_empty() -> None:
+    extras = {
+        "goal": "",
+        "summary": "S",
+        "pinned_files": ["data/a.csv"],
+        "open_tasks": ["t"],
+        "compaction_count": 2,
+    }
+    s = handoff.session_from_store(STORE_META, [{"role": "user", "content": "hi"}], extras)
+    assert s["goal"] == "" and s["summary"] == "S" and s["compaction_count"] == 2
+    assert s["pinned_files"] == ["data/a.csv"] and s["open_tasks"] == ["t"]
+    bare = handoff.session_from_store({}, [])
+    assert bare["uid"] == "" and bare["goal"] == "" and bare["messages"] == []
