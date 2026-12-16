@@ -355,6 +355,19 @@ def _config_of(r, arch, hp, plugin, data, seed, epochs_recipe) -> dict:
     }
 
 
+def full_budget_note(epochs: int, recipe: int) -> str | None:
+    """Words for a model whose rank came from a short search, not from the full recipe."""
+    if epochs >= recipe:
+        return None
+    return (f"ranked at {epochs} epochs, not trained to full budget "
+            f"(the full recipe is {recipe} epochs)")  # fmt: skip
+
+
+def _budget_line(epochs: int, recipe: int) -> str:
+    note = full_budget_note(epochs, recipe)
+    return "" if note is None else f"- Training length: {note}.\n"
+
+
 def _report_of(i, r, cfg, arch, hp, data, model_note) -> str:
     task = data["task"]
     caveats = ""
@@ -376,6 +389,7 @@ def _report_of(i, r, cfg, arch, hp, data, model_note) -> str:
         f"batch {hp['batch_size']}, dropout {hp['dropout']}, AdamW, cosine, "
         f"{hp['epochs']} epochs (full recipe), clip {hp['grad_clip_norm']}"
         f"{_hp_note(hp)}\n"
+        f"{_budget_line(r['epochs'], hp['epochs'])}"
         f"- Model file: {model_note}\n"
         f"- Search time spent on this candidate: {r['train_seconds']}s\n"
         f"- Indistinguishable-group id: {r['group']} (same id = difference within run-to-run noise)\n\n"
@@ -401,6 +415,7 @@ def _leaderboard_row(i, d, r, cfg, hp) -> dict:
         "val_noise": round(r.get("val_noise", r["val_std"]), 5),
         "noise_source": r.get("noise_source", "runs"),
         "epochs": r["epochs"],
+        "trained_to_full_budget": r["epochs"] >= hp["epochs"],
         "origin": cfg.get("origin"),
         "flops": cfg.get("flops"),
         "vram_mb": None if cfg.get("vram_mb") is None else round(cfg["vram_mb"], 3),
@@ -520,6 +535,12 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
         f"Finalists were ranked on {ns} split(s)"
         + (", so the std includes split-to-split noise." if ns > 1 else ".")
     )
+    short = [r for r in rows if not r.get("trained_to_full_budget", True)]
+    if short:
+        md.append("\nNot trained to full budget: " + "; ".join(
+            f"top{r['rank']} {full_budget_note(r['epochs'], r['hyperparameters']['epochs'])}"
+            for r in short) + ". The scores above come from that short run; re-train with "
+            "`train.py` for the full recipe.")  # fmt: skip
     if v["unequal_seeds"]:
         md.append(f"\nThe Top-K models have different numbers of runs: {v['seed_counts']} "
                   "(a run that failed is not counted; see `failed_runs` in leaderboard.json).")  # fmt: skip
@@ -566,6 +587,9 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
             f"vs noise {v['test_noise']}. "
             "Consider the reference baseline first; the deep-learning candidates below are still valid to try."
         )
+    if not rows[0].get("trained_to_full_budget", True):
+        md.append(f"\ntop1 was {full_budget_note(rows[0]['epochs'], rows[0]['hyperparameters']['epochs'])}; "
+                  "this verdict compares the short-run scores.")  # fmt: skip
     md += _extras_md(extras)
     return md
 

@@ -2885,3 +2885,48 @@ def test_release_jobs_run_when_the_ci_gate_is_skipped_by_promote():
         assert "needs.plan.outputs.released == 'false'" in cond, name
         for r in results:
             assert r in cond, (name, r)
+
+
+def _tiny_design(data, out, *extra):
+    argv = ["design", "--data", str(data), "--budget", "20ep", "--topk", "2", "--per-family", "1",
+            "--zoo", "2", "--evolve", "0", "--no-proxies", "--threads", "1", "--out", str(out),
+            *extra]  # fmt: skip
+    assert cli.main(argv) == 0
+    return json.loads((out / "leaderboard.json").read_text())
+
+
+@pytest.mark.regression
+def test_a_model_ranked_on_a_short_search_says_it_was_not_trained_to_full_budget(
+    tabular_csv, tmp_path
+):
+    """The Top-1 was ranked at a few epochs (budget arithmetic); the files must say so."""
+    out = tmp_path / "o"
+    board = _tiny_design(tabular_csv, out, "--target", "y")
+    full = board["top_k"][0]["hyperparameters"]["epochs"]
+    for row in board["top_k"]:
+        assert row["epochs"] < full and row["trained_to_full_budget"] is False
+    n = board["top_k"][0]["epochs"]
+    phrase = f"ranked at {n} epochs, not trained to full budget"
+    md = (out / "leaderboard.md").read_text()
+    assert phrase in md.split("## Verdict")[0] and phrase in md.split("## Verdict")[1]
+    reports = sorted(out.glob("top1_*/report.md"))
+    assert phrase in reports[0].read_text()
+    # the statistics of the verdict are untouched by the note
+    assert set(board["verdict"]) >= {"beats_reference", "val_margin", "val_noise"}
+
+
+@pytest.mark.regression
+def test_the_full_budget_note_is_absent_when_the_recipe_length_was_reached():
+    assert export.full_budget_note(100, 100) is None
+    assert "ranked at 12 epochs, not trained to full budget" in export.full_budget_note(12, 100)
+
+
+@pytest.mark.regression
+def test_a_block_split_warns_that_validation_may_not_transfer_to_test(hsi_npz, tmp_path):
+    """Based on the split kind only: validation and test are different spatial regions."""
+    block = _tiny_design(
+        hsi_npz, tmp_path / "b", "--split", "block", "--block-size", "3", "--patch", "1"
+    )
+    assert any("block split" in w and "may not transfer" in w for w in block["warnings"])
+    pixel = _tiny_design(hsi_npz, tmp_path / "p", "--split", "pixel", "--patch", "1")
+    assert not any("block split" in w for w in pixel["warnings"])
