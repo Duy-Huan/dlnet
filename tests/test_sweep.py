@@ -429,3 +429,21 @@ def test_a_broken_record_is_skipped_and_promotion_of_nothing_is_reported(sw):
     )
     done = _wait(s, g["id"])
     assert done["status"] == "failed" and "none of the 1 trials succeeded" in done["error"]
+
+
+def test_a_second_driver_is_not_started_while_one_is_alive(sw):
+    """`_drive` leaves a live driver alone (this line was covered only by timing before)."""
+    import threading
+
+    s, pkg, _ = sw
+    g = s.start([pkg], "data/t.csv", "lr=0.003", hparams=BASE, driver=False)
+    stop = threading.Event()
+    live = threading.Thread(target=stop.wait, daemon=True)
+    live.start()
+    s._drivers[g["id"]] = live
+    try:
+        s._drive(g["id"])
+        assert s._drivers[g["id"]] is live
+    finally:
+        stop.set()
+        live.join()
