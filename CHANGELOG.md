@@ -6,6 +6,12 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Added
+- **`dlnet advise`** (`dlnet/explore.py`, first slice of upgrade/v2.7.0.md): a dataset-to-method advisor. From a run's `profile.json` (ProblemSpec block, intrinsic dimension), the module catalog and optionally the meta store it lists ordered hypotheses (families, the profile field behind each reason, catalog modules, a falsifier with the validation noise) and always reserves one slot for a family the rules did not favour. Deterministic, no network, no agent; `explore.check` accepts only family and catalog names. The rules are unmeasured priors (see doc/algorithms.md 3c).
+
+### Fixed
+- `dlnet mcp list/register` on Python 3.10 (no `tomllib`) now reads a stdio entry of the Codex config with its `command` and `args` (the line-based fallback returned only `url` and `auth`).
+
 ## [2.6.0] - 2026-12-16
 
 ### Added

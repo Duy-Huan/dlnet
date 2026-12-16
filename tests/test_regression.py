@@ -2685,3 +2685,59 @@ def test_bug_014_run_lands_on_the_job_not_on_a_run_page_that_does_not_exist_yet(
     start = src[src.index("async function start()") :]
     assert "#/designs/run/" not in start.split("catch (e)")[0]
     assert start.count("#/lab/jobs?id=") >= 2  # the CLI path and the tool path
+
+
+def test_codex_stdio_entry_is_read_without_a_toml_parser(tmp_path, monkeypatch):
+    """CI on Python 3.10 (no tomllib) read a stdio entry as {url, auth} only: the fallback that
+    reads the table's lines dropped `command` and `args`. Forced here on every Python."""
+    from dlnet import mcp_clients
+
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    monkeypatch.setattr(mcp_clients, "tomllib", None)
+    assert mcp_clients.entry("codex") is None  # no config yet: nothing to read
+    (tmp_path / "config.toml").write_text('model = "x"\n')
+    assert mcp_clients.entry("codex") is None  # a config without the DLNet table
+    (tmp_path / "config.toml").unlink()
+    r = mcp_clients.connect_stdio("codex", "/bin/dlnet", ["mcp", "--stdio", "--workspace", "/w"])
+    assert r["entry"] == {"url": None, "auth": None, "command": "/bin/dlnet",
+                          "args": ["mcp", "--stdio", "--workspace", "/w"]}  # fmt: skip
+    mcp_clients.connect(
+        "codex", "http://127.0.0.1:8765/mcp", "tok"
+    )  # a remote entry keeps its shape
+    assert mcp_clients.entry("codex") == {
+        "url": "http://127.0.0.1:8765/mcp", "auth": "Bearer tok",
+    }  # fmt: skip
+
+
+def test_sigterm_handler_is_left_alone_outside_the_main_thread(monkeypatch):
+    """`dlnet ui` / `serve` may run in a worker thread (tests, embedding): only the main thread can
+    install a signal handler, elsewhere the context manager does nothing."""
+    import signal
+    import threading
+
+    from dlnet import cli_util
+
+    before = signal.getsignal(signal.SIGTERM)
+    seen = []
+
+    def work():
+        with cli_util.sigterm_as_interrupt():
+            seen.append(signal.getsignal(signal.SIGTERM))
+
+    th = threading.Thread(target=work)
+    th.start()
+    th.join()
+    assert seen == [before] and signal.getsignal(signal.SIGTERM) is before
+
+
+def test_csv_row_check_only_looks_at_csv_files(tmp_path):
+    from dlnet import trials
+
+    npz = tmp_path / "x.npz"
+    npz.write_bytes(b"not read")
+    assert trials._csv_has_no_rows(npz) is False
+    one = tmp_path / "h.csv"
+    one.write_text("a,b\n\n")
+    assert trials._csv_has_no_rows(one) is True
+    one.write_text("a,b\n1,2\n")
+    assert trials._csv_has_no_rows(one) is False

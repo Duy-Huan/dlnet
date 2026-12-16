@@ -1892,6 +1892,37 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:advise",
+    "cli:advise:--json",
+    "cli:advise:--meta-store",
+    "cli:advise:--top",
+    "cli:advise:path"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_advise DONE ok=5 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-advise",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" advise",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet advise`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:colab",
     "cli:colab:--block-units",
     "cli:colab:--json",
@@ -15741,6 +15772,7 @@
     "ui:asset:js/pages/system.js",
     "ui:asset:js/pages/workspace.js",
     "ui:asset:js/router.js",
+    "ui:form:advise",
     "ui:form:colab",
     "ui:form:completion",
     "ui:form:design",
