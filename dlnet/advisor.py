@@ -114,6 +114,7 @@ def run(cmd: str, prompt: str, timeout: float = 120.0) -> str:
         p = subprocess.run(
             args, input=None if uses_arg else prompt, capture_output=True, text=True,
             timeout=timeout, check=False, env=cli_util.child_env(),
+            cwd=tmp,  # not the workspace: what the agent writes cannot land in the user's folder
         )  # fmt: skip
     if p.returncode:
         raise RuntimeError(f"advisor exited with {p.returncode}: {p.stderr[-300:]}")

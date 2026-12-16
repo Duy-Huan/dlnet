@@ -25,6 +25,8 @@ Presets (check the flags against your CLI version):
 
 `{prompt_file}` is replaced by the path of the file containing the prompt; `{prompt}` by the prompt itself; without a placeholder the prompt goes through stdin.
 
+The advisor command runs in an empty temporary folder (never in your current directory) and receives only the data card, the candidate table and validation results: no data rows and no test-fold score. `tests/test_evals.py` checks both rules offline with a fake agent CLI.
+
 **The prompt DLNet sends** (as JSON): the data card, the `--context`, `--objective`, the list of candidates (`c0`, `c1`, ... with family, traits, number of parameters, FLOPs, modules, DLNet's prior score), the catalog of zoo modules valid for the data kind; in an evolution round it also includes the rung-1 validation results.
 
 **The expected answer** (one JSON object, possibly inside a ```json block):
