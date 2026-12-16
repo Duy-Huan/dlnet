@@ -2773,3 +2773,26 @@ def test_uninstall_of_an_npm_install_removes_both_package_names():
     inst = selfmanage._make("npm", "/p", "t")
     names = [c[-1] for c in inst.remove_cmd]
     assert names == ["@winxkin/dlnet", "dlnet-mcp"]
+
+
+@pytest.mark.regression
+def test_release_jobs_run_when_the_ci_gate_is_skipped_by_promote():
+    """promote passes ci_done=true, so `gate` is skipped; a bare success() then skips release,
+    image and npm (no tag). Each must say !cancelled() and name the result of its direct needs."""
+    from pathlib import Path
+
+    import yaml
+
+    root = Path(__file__).resolve().parent.parent
+    jobs = yaml.safe_load((root / ".github/workflows/release.yml").read_text())["jobs"]
+    want = {
+        "release": ["needs.installers.result == 'success'"],
+        "image": ["needs.release.result == 'success'"],
+        "npm": ["needs.release.result == 'success'", "needs.image.result == 'success'"],
+    }
+    for name, results in want.items():
+        cond = str(jobs[name]["if"])
+        assert "!cancelled()" in cond, name
+        assert "needs.plan.outputs.released == 'false'" in cond, name
+        for r in results:
+            assert r in cond, (name, r)
