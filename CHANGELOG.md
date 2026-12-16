@@ -10,6 +10,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - **`dlnet advise`** (`dlnet/explore.py`, first slice of upgrade/v2.7.0.md): a dataset-to-method advisor. From a run's `profile.json` (ProblemSpec block, intrinsic dimension), the module catalog and optionally the meta store it lists ordered hypotheses (families, the profile field behind each reason, catalog modules, a falsifier with the validation noise) and always reserves one slot for a family the rules did not favour. Deterministic, no network, no agent; `explore.check` accepts only family and catalog names. The rules are unmeasured priors (see doc/algorithms.md 3c).
 
 ### Fixed
+- A model ranked on a short search says so: leaderboard rows carry `trained_to_full_budget`, and `leaderboard.md` (table note and verdict section) and each `report.md` state "ranked at N epochs, not trained to full budget" when the search epochs are below the full recipe. Verdict statistics unchanged. `design --split block` on hyperspectral data warns that the validation ranking may not transfer to test (by split kind only).
 - The AI advisor CLI is started in an empty temporary folder, not in the current directory, so an agent that writes files cannot change the user's workspace (agent eval `an_advisor_never_edits_the_workspace`, `tests/test_evals.py`).
 - `dlnet mcp list/register` on Python 3.10 (no `tomllib`) now reads a stdio entry of the Codex config with its `command` and `args` (the line-based fallback returned only `url` and `auth`).
 

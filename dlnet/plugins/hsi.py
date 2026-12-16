@@ -180,13 +180,21 @@ class HSIPlugin(DomainPlugin):
             str(e): hsi_data.multilinear_rank(cube, energy=e) for e in (0.9, 0.95, 0.99)
         }
         d["info"]["cube_shape"] = list(cube.shape)
+        d["warnings"] = []
         if args.split == "pixel" and args.patch > 1:  # audit R1: 99.6 % overlap on Indian Pines
-            d["warnings"] = [(
+            d["warnings"].append(
                 f"--split pixel with --patch {args.patch}: validation/test pixels sit inside the patches of "
                 "training pixels, so scores are optimistic (spatial leakage). Use --split block for an "
                 "honest estimate of performance on new areas."
-            )]  # fmt: skip
-            print(f"[warning] {d['warnings'][0]}")
+            )
+        if args.split == "block":  # by the kind of split only, not by a measured correlation
+            d["warnings"].append(
+                "With a block split (--split block) validation and test are different spatial blocks, so the validation "
+                "ranking may not transfer to test (different areas can differ in class mix and "
+                "spectra); read the test margin with that in mind."
+            )
+        for w in d["warnings"]:
+            print(f"[warning] {w}")
         return d
 
     def profile(self, data):
