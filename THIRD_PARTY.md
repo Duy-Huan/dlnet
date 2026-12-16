@@ -221,6 +221,17 @@ Ported from the authors' code (read in full, pinned commits) and compared numeri
 
 Differences from the original: no dropout or stochastic depth; the `attn_mask` buffer is computed from the size at each call (so any size works); the block pads to a multiple of the window by reflection (replication for tiny maps) and crops, where SwinIR pads outside the network. The full MST / MST++ U-shaped networks and SwinIR's up-sampling tail are not ported: the trunk is the zoo's `srN` head.
 
+### v2.10.0: inverse-problem denoisers (`dlnet/zoo/ops_deepinv.py`)
+
+Source: [deepinv/deepinv](https://github.com/deepinv/deepinv), BSD-3-Clause (LICENSE read in the clone), commit `4379445e88a8`. Rewritten in plain PyTorch for 2-D maps; state-dict keys are the originals' (weights copy by name, `strict=True`).
+
+| Original | Op in DLNet | Differences |
+|---|---|---|
+| `deepinv/models/dncnn.py` DnCNN (Zhang et al., IEEE TIP 2017, arXiv:1608.03981) | `dncnn_block` | none in the computation; no pretrained weights, no 3-D |
+| `deepinv/models/drunet.py` DRUNet (Zhang et al., IEEE TPAMI 2021, arXiv:2008.13751) | `drunet_body` | blind variant: no noise-level input channel; replicate padding to a multiple of 8 instead of `test_pad` / `test_onesplit`; strided-conv down and transposed-conv up only |
+
+Cross-check: `scripts/verify_deepinv.py` (original modules run unchanged, weights copied by name). Result (local, original modules unchanged, CPU float32): DnCNN (none / batch / instance norm) and DRUNet (nb 1 and 2) match bit for bit (max abs difference 0.00e+00, 5 configurations at 32 x 32); the CI job `verify-deepinv` repeats it. Not ported: the physics operators (blur, CASSI, compressed sensing), the unfolded and deep-equilibrium wrappers, the other denoisers (SCUNet, Restormer, DiffUNet), pretrained weights.
+
 ### v2.6.0: HSI super-resolution, fusion line (`dlnet/zoo/ops_hsisr_fusion.py`)
 
 **Written from the papers, no code consulted or copied.** The reference repositories for fusion (CDDFuse, MCNet) carry no licence, so their code was not used. Licence of the ideas: not applicable (papers). Tests (`tests/test_hsisr_fusion.py`) use closed forms (dense spectral response, an independent einsum reference of the attention).

@@ -32,6 +32,7 @@ LICENCES: dict[str, str] = {
     "Project-MONAI/MONAI": "Apache-2.0",
     "JingyunLiang/SwinIR": "Apache-2.0",
     "caiyuanhao1998/MST-plus-plus": "MIT",
+    "deepinv/deepinv": "BSD-3-Clause",
     "torch": PYTORCH,
 }
 
@@ -70,6 +71,7 @@ MODULE_DOMAINS = {
     "ops_hsisr_tensor": "super-resolution",
     "ops_hsisr_hybrid": "super-resolution",
     "ops_hsisr_fusion": "super-resolution",
+    "ops_deepinv": "restoration",
     "ops_freq": "frequency",
     "ops_graph": "graph",
     "ops_graph2": "graph",

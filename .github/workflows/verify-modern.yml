@@ -280,3 +280,24 @@ jobs:
           pip install -e . numpy
       - name: Compare outputs
         run: python scripts/verify_hsisr.py --mst /tmp/MST --swinir /tmp/SwinIR
+
+  verify-deepinv:
+    # v2.10.0 DeepInverse denoisers (dlnet/zoo/ops_deepinv.py): DnCNN and DRUNet against deepinv/deepinv
+    # (BSD-3-Clause), pinned commit, cloned and not installed
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Reference code (pinned; cloned, not installed)
+        run: |
+          set -e
+          git clone -q https://github.com/deepinv/deepinv /tmp/deepinv && git -C /tmp/deepinv checkout -q 4379445
+      - name: Install DLNet (CPU torch) and the reference's imports
+        run: |
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install -e . numpy matplotlib tqdm torchmetrics einops requests h5py natsort
+      - name: Compare outputs
+        run: python scripts/verify_deepinv.py --deepinv /tmp/deepinv
