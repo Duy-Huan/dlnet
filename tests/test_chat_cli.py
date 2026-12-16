@@ -311,3 +311,20 @@ def test_loop_can_continue_a_listed_session(ws, tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "old work" in out and "earlier answer" in out  # the loop shows where the chat stands
     assert len(store.list()) == 1
+
+
+def test_a_message_carries_the_matching_dlnet_skill(ws, tmp_path, monkeypatch, capsys):
+    """The turn's text starts with the skills that fit the message (dlnet.skills.context_for)."""
+    log = install(tmp_path, monkeypatch, "claude", {"fixture": "claude_tool_turn.jsonl"})
+    assert chat(ws, "--message", "I am new to dlnet, how do I use dlnet?") == 0
+    argv = calls(log)[0]["argv"]
+    sent = " ".join(argv)
+    assert "DLNet skill" in sent or "dlnet-quickstart" in sent
+    assert sent.rstrip().endswith("how do I use dlnet?")
+
+
+def test_a_message_without_a_matching_skill_has_no_preamble(ws, tmp_path, monkeypatch, capsys):
+    log = install(tmp_path, monkeypatch, "claude", {"fixture": "claude_tool_turn.jsonl"})
+    assert chat(ws, "--message", "zzz qqq") == 0
+    sent = " ".join(calls(log)[0]["argv"])
+    assert "dlnet-quickstart" not in sent

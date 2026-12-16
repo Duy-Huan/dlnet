@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 from typing import Any, TextIO
 
-from .. import cli_util
+from .. import cli_util, skills
 from . import permissions, runner
 from .store import (
     EFFORTS,
@@ -156,7 +156,11 @@ def _send(
     indent: int | None,
 ) -> int:
     """One message in an existing chat, shown as `--json` says; 0 when the answer came."""
-    turn = runner.start_turn(store, uid, text, timeout=args.timeout, **settings)
+    provider = settings.get("provider") or store.get(uid).provider
+    preamble = skills.context_for(text, provider)  # the DLNet skills that fit the message, if any
+    turn = runner.start_turn(
+        store, uid, text, timeout=args.timeout, preamble=preamble, **settings
+    )
     events = _follow(store, turn, args.json)
     doc = _document(store, turn, events)
     if args.json:
