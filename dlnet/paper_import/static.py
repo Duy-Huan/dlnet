@@ -495,7 +495,7 @@ def _functional_layer(n, f, add, src, shape, vals, params=None):
             raise ImportUnsupported(f"{n.name}: batch_norm in training mode")
         add(n, "batch_norm", [src(x0)], {"eps": float(_arg(n, 7, "eps", 1e-5)), "affine": w is not None, "track": rm is not None},
             ref=[r for r in (w, b, rm, rv) if r])  # fmt: skip
-    elif f == "group_norm":
+    else:  # group_norm: the caller passes only the five functional layers handled here
         w, b = name(_arg(n, 2, "weight")), name(_arg(n, 3, "bias"))
         add(n, "group_norm", [src(x0)], {"groups": int(_arg(n, 1, "num_groups")), "eps": float(_arg(n, 4, "eps", 1e-5)),
                                          "affine": w is not None}, ref=[r for r in (w, b) if r])  # fmt: skip

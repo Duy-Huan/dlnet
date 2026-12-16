@@ -315,7 +315,7 @@ Principle: **general core first**, validate end-to-end early on small cheap data
 ---
 
 ### 9.1 Audit v0.17 (covering all of dlnet) and findings
-Measured with `coverage` (including CLI commands in subprocesses): **90% → 97%**, 590+ tests; CI has a `coverage` job with a 95% floor. **v1.9.0: 100%, floor 100%** (2,170+ tests); only lines that need a CUDA GPU or Windows are marked `# pragma: no cover - <reason>`. New code must come with tests that cover everything, including rejection branches.
+Measured with `coverage` (including CLI commands in subprocesses): **90% → 97%**, 590+ tests; CI has a `coverage` job with a 95% floor. **v1.9.0: 100%, floor 100%** (2,170+ tests); only lines that need a CUDA GPU or Windows are marked `# pragma: no cover - <reason>`. From v2.9.0 the floor counts branches too (`branch = true`: 21,330 statements and 6,180 branches, none missed). New code must come with tests that cover everything, including rejection branches.
 - **Results depended on machine speed (fixed)**: every budget is in seconds, so 2 e2e tests asserting quality (time series, segmentation) went red on slow machines (under coverage). Added a per-epoch budget `--budget 400ep` (`dlnet/clock.py`): the same command gives the same leaderboard on every machine; the quality tests switched to epochs.
 - **Crash (fixed)**: an advisor failing on the first call but answering in the evolution round made `design` crash (`None.setdefault`).
 - **Doc/code mismatch (fixed)**: the CLI help said `autoencoder` but the alias did not exist.
@@ -472,7 +472,7 @@ Honest conclusion: Top-K is trained 2.5 times deeper so the ranking is closer to
 - **Standard algorithms:** every network-quality or hyperparameter estimator must consult `ref/optimazeDL/` and implement the exact formula of the paper/official code (§16); do not invent your own.
 - Every user-visible change must add a line to `CHANGELOG.md` under `[Unreleased]`; release per §11.2.
 - **Run CI on the local machine before pushing** (`python scripts/ci_local.py`; the pre-push hook is installed with `--install`), so lint/test errors do not reach GitHub before being discovered (§11).
-- **Test first, then code (TDD, `skills/test-first`):** for every feature, fix and refactor the test is written and seen failing before the production code; coverage of the change is proven (100% lines, and new branches covered; see the skill).
+- **Test first, then code (TDD, `skills/test-first`):** for every feature, fix and refactor the test is written and seen failing before the production code; coverage of the change is proven (100% of lines and branches, `branch = true`; see the skill).
 - Every fixed bug must come with a regression test (`tests/test_regression.py`, red before and green after); a change is only green when `lint`, `test`, `regression`, `e2e` are all green.
 
 ## 11. Git workflow, CI/CD & Release
