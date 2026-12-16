@@ -517,6 +517,9 @@ dlnet skills uninstall claude                 # removes only what install made (
 ```
 
 An agent connected over MCP needs no install: the tool `dlnet_skills` lists and reads them and the resources `dlnet://skills/<name>` serve the same files. These are the skills for **using** DLNet; the playbooks in `skills/` of the repository are for **changing** its code. A skill is checked against the code by `tests/test_skills.py`, so every tool, option, command and error id it names exists.
+### Models, usage limits and continuing a chat session
+
+The chat of `dlnet ui` / `dlnet chat` (v2.7.0) picks a model from a live list per agent. The list comes from the provider API (when its key is in the environment), from the agent CLI, from `models.json` in the chat config folder or from a built-in list, and every entry says which (`live`, `cli`, `config`, `offline`); an offline list means the live sources did not answer and the page says why. Usage windows (5-hour, 7-day: percent used and when they reset) come from each agent's own interface; a number an agent does not report is shown as unknown, never 0% (Claude's appear after the first turn in DLNet; your Claude settings are not changed). **Continue in...** opens a new session on another agent or model with the goal, pinned files, the latest leaderboard and the last 6 turns as its first prompt. Details: [ui.md](ui.md#chat-models-usage-limits-and-handoff).
 
 ## 12. Troubleshooting
 

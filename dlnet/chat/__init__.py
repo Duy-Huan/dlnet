@@ -8,6 +8,7 @@ The small, stable Python API other parts (`dlnet chat`, the dashboard) build on:
     runner.cancel_turn(uid)             kill the turn's process group
     store.read_events(uid, after)       -> (events, next_offset): the turn's normalized events
     permissions                         the levels ask / approve_safe / accept_edits / full
+    models / usage / handoff            the live model pool, usage windows and session handoff text
     mcp_wiring.prepare(...)             the throwaway per-turn MCP configuration
 
 Event types in `<uid>/events.jsonl` (each has `turn` and `ts`): `start`, `notice`, `text`,
