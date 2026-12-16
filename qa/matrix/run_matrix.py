@@ -378,7 +378,7 @@ def download_assets(version: str, dest: Path) -> dict[str, Path]:
     """The linux-x64 release assets of a version: rpm, deb, tarball, and the npm launcher."""
     names = {
         "rpm": f"DLNet-{version}-linux-x64.rpm", "deb": f"DLNet-{version}-linux-x64.deb",
-        "tarball": f"DLNet-{version}-linux-x64.tar.gz", "npm": f"dlnet-mcp-{version}.tgz",
+        "tarball": f"DLNet-{version}-linux-x64.tar.gz", "npm": f"winxkin-dlnet-{version}.tgz",
     }  # fmt: skip
     got: dict[str, Path] = {}
     for key, name in names.items():

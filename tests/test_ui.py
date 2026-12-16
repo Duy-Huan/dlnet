@@ -361,7 +361,12 @@ def test_accessibility_hooks_are_in_place():
 
 def test_connect_page_shows_every_way_to_register_dlnet():
     src = _modules()["pages/connect.js"]
-    for cmd in ("npx -y dlnet-mcp", "dlnet mcp --stdio", "podman run", "Authorization: Bearer"):
+    for cmd in (
+        "npx -y @winxkin/dlnet",
+        "dlnet mcp --stdio",
+        "podman run",
+        "Authorization: Bearer",
+    ):
         assert cmd in src, cmd
     d = _dicts()["en"]
     assert (
