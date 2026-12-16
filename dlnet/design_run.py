@@ -15,6 +15,7 @@ from .cli_util import (
     EXIT_BUDGET,
     EXIT_DATA,
     EXIT_NO_CANDIDATE,
+    EXIT_USAGE,
     CliError,
     describe_budget,
     log,
@@ -263,9 +264,17 @@ def _start(run: _Run) -> None:
     log(f"[budget] {describe_budget(args.budget)}")
     run.t0 = clock.start(run.clock_mode)
     clock.stage("load")
-    run.deadline = run.t0 + run.budget
+    share = getattr(args, "final_share", 0.0)
+    if not 0.0 <= share <= 0.5:
+        raise CliError(
+            f"--final-share must be between 0 and 0.5, got {share}",
+            EXIT_USAGE,
+            error_id="E-OPTION-VALUE",
+        )
+    searchable = run.budget * (1.0 - share)  # the rest is kept for the final retrain
+    run.deadline = run.t0 + searchable
     run.search_deadline = (
-        run.t0 + 0.8 * run.budget
+        run.t0 + 0.8 * searchable
     )  # the last 20% goes to hyperparameter estimation
     export.check_out_dir(args.out)  # fail before spending the budget, not after
     run.cache = None if args.no_cache else search.RunCache(Path(args.out) / export.CACHE_NAME)
@@ -627,6 +636,43 @@ def _refine_finalists(run: _Run) -> list:
     return results
 
 
+def _per_model_epochs(run: _Run, chosen: list) -> int:
+    """Epochs of the final retrain each Top-K model can afford from the reserved share."""
+    reserved = run.budget * getattr(run.args, "final_share", 0.0) / len(chosen)
+    if run.clock_mode == "work":
+        return int(reserved)
+    slowest = max(r["train_seconds"] / max(r["epochs"] * r["n_seeds"], 1) for r in chosen)
+    return int(reserved / max(slowest, 1e-9))
+
+
+def _final_retrain(run: _Run, chosen: list, per_model_epochs: int, recipe: int) -> None:
+    """Retrain the Top-K with the full recipe (warm-up + cosine, best-validation checkpoint) for
+    `per_model_epochs` (at most `recipe`) and record validation and test as `final_train`. The
+    search numbers, the order and the groups are not touched, and the test split picks nothing:
+    it is read once after the training, to report. A model that cannot gain epochs is skipped."""
+    from . import core
+
+    epochs = min(recipe, per_model_epochs)
+    for r in chosen:
+        if epochs <= r["epochs"]:
+            continue
+        cfg = r["cfg"]
+        try:
+            model = run.plugin.build_model(cfg, run.data["in_dim"], run.data["out_dim"])
+            tr, _ = core.train_full(
+                model, run.data, cfg["lr"], cfg["wd"], cfg["batch"], epochs, seed=0
+            )
+            val, test = tr.evaluate("va")["score"], tr.evaluate("te")
+        except Exception as e:  # noqa: BLE001 - a failed retrain leaves the search result as it is
+            log(
+                f"[final] {cfg['family']}: retrain failed ({type(e).__name__}: {str(e)[:100]}); skipped"
+            )
+            continue
+        r["final_train"] = {"epochs": epochs, "val": round(val, 5),
+                            "test": {k: round(x, 5) for k, x in test.items()}}  # fmt: skip
+        log(f"[final] {cfg['family']}: {epochs} epochs, val {val:.4f}")
+
+
 def _report_extras(run: _Run, chosen: list, entries: list) -> dict:
     """The `extras` of the leaderboard: warnings, coverage, objective, zoo, meta, advisor, seeds,
     zero-cost-proxy correlation and the budget breakdown."""
@@ -770,7 +816,7 @@ def _design(args, n_threads, result: dict) -> int:
     import json
     from pathlib import Path
 
-    from . import clock, search
+    from . import clock, export, search
 
     run = _Run(args, n_threads)
     _start(run)
@@ -785,6 +831,9 @@ def _design(args, n_threads, result: dict) -> int:
     top_ep = results[0]["epochs"]
     entries = [(r["cfg"], r["val_mean"]) for r in results if r["epochs"] == top_ep]
     chosen = search.select_topk(results, args.topk)
+    if getattr(args, "final_share", 0.0) > 0:
+        clock.stage("final_retrain")
+        _final_retrain(run, chosen, _per_model_epochs(run, chosen), export.RECIPE_EPOCHS)
     extras = _report_extras(run, chosen, entries)
     v, artifacts = _export_and_extras(run, chosen, extras)
     spent = f"{clock.now() - run.t0:.0f} epochs, " if run.clock_mode == "work" else ""

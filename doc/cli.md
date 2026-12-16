@@ -412,6 +412,7 @@ propose Top-K deep learning baselines for a dataset
 | `--json` |  |  | print the result as JSON on stdout (progress goes to stderr) |
 | `-b`, `--budget` |  | `5m` | budget of the whole run: wall clock: 90s, 10m, 2h, 1h30m (a bare number such as 300 means seconds) or training epochs: 400ep (reproducible) (env DLNET_BUDGET) |
 | `-k`, `--topk` |  | `3` | number of exported baselines |
+| `--final-share` |  | `0.0` | reserve this share (0-0.5) of the budget to retrain the Top-K with the full recipe after the search; adds a `final_train` result per model, the ranking and verdict stay as searched (default 0 = off). Only useful when the share per model is well above the search epochs (about 480 epochs of budget or more); it did not help at 60ep |
 | `--device` |  | `auto` | auto (CUDA GPU, else Apple MPS, else CPU) \| cpu \| cuda \| cuda:1 \| mps (env DLNET_DEVICE) |
 | `--amp` |  | `auto` | mixed precision: auto = bf16 (or fp16) on a CUDA GPU, float32 elsewhere (one of: auto, off, bf16, fp16) |
 | `--threads` |  | `0` | CPU threads for torch, BLAS and OpenMP (0 = auto: free CPUs; fix it for identical reruns) |
@@ -491,6 +492,7 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--json` |  |  | print the result as JSON on stdout (progress goes to stderr) |
 | `-b`, `--budget` |  | `5m` | budget of the whole run: wall clock: 90s, 10m, 2h, 1h30m (a bare number such as 300 means seconds) or training epochs: 400ep (reproducible) (env DLNET_BUDGET) |
 | `-k`, `--topk` |  | `3` | number of exported baselines |
+| `--final-share` |  | `0.0` | reserve this share (0-0.5) of the budget to retrain the Top-K with the full recipe after the search; adds a `final_train` result per model, the ranking and verdict stay as searched (default 0 = off). Only useful when the share per model is well above the search epochs (about 480 epochs of budget or more); it did not help at 60ep |
 | `--device` |  | `auto` | auto (CUDA GPU, else Apple MPS, else CPU) \| cpu \| cuda \| cuda:1 \| mps (env DLNET_DEVICE) |
 | `--amp` |  | `auto` | mixed precision: auto = bf16 (or fp16) on a CUDA GPU, float32 elsewhere (one of: auto, off, bf16, fp16) |
 | `--threads` |  | `0` | CPU threads for torch, BLAS and OpenMP (0 = auto: free CPUs; fix it for identical reruns) |

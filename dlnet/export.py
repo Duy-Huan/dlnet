@@ -355,17 +355,28 @@ def _config_of(r, arch, hp, plugin, data, seed, epochs_recipe) -> dict:
     }
 
 
-def full_budget_note(epochs: int, recipe: int) -> str | None:
-    """Words for a model whose rank came from a short search, not from the full recipe."""
-    if epochs >= recipe:
+RECIPE_EPOCHS = 100  # the length of the full training recipe written into every package
+
+
+def full_budget_note(epochs: int, recipe: int, final: int | None = None) -> str | None:
+    """Words for a model whose rank came from a short search, not from the full recipe.
+    `final` = epochs of the optional final retrain (design --final-share)."""
+    if max(epochs, final or 0) >= recipe:
         return None
-    return (f"ranked at {epochs} epochs, not trained to full budget "
+    again = "" if final is None else f", retrained for {final} epochs"
+    return (f"ranked at {epochs} epochs{again}, not trained to full budget "
             f"(the full recipe is {recipe} epochs)")  # fmt: skip
 
 
-def _budget_line(epochs: int, recipe: int) -> str:
-    note = full_budget_note(epochs, recipe)
-    return "" if note is None else f"- Training length: {note}.\n"
+def _budget_line(r: dict, recipe: int) -> str:
+    final = (r.get("final_train") or {}).get("epochs")
+    note = full_budget_note(r["epochs"], recipe, final)
+    out = "" if note is None else f"- Training length: {note}.\n"
+    if final is not None:
+        f = r["final_train"]
+        out += (f"- Final training ({final} epochs, full recipe, not used for ranking): "
+                f"validation {f['val']}, test {f['test']}\n")  # fmt: skip
+    return out
 
 
 def _report_of(i, r, cfg, arch, hp, data, model_note) -> str:
@@ -389,7 +400,7 @@ def _report_of(i, r, cfg, arch, hp, data, model_note) -> str:
         f"batch {hp['batch_size']}, dropout {hp['dropout']}, AdamW, cosine, "
         f"{hp['epochs']} epochs (full recipe), clip {hp['grad_clip_norm']}"
         f"{_hp_note(hp)}\n"
-        f"{_budget_line(r['epochs'], hp['epochs'])}"
+        f"{_budget_line(r, hp['epochs'])}"
         f"- Model file: {model_note}\n"
         f"- Search time spent on this candidate: {r['train_seconds']}s\n"
         f"- Indistinguishable-group id: {r['group']} (same id = difference within run-to-run noise)\n\n"
@@ -415,7 +426,9 @@ def _leaderboard_row(i, d, r, cfg, hp) -> dict:
         "val_noise": round(r.get("val_noise", r["val_std"]), 5),
         "noise_source": r.get("noise_source", "runs"),
         "epochs": r["epochs"],
-        "trained_to_full_budget": r["epochs"] >= hp["epochs"],
+        "trained_to_full_budget": max(r["epochs"], (r.get("final_train") or {}).get("epochs", 0))
+        >= hp["epochs"],
+        **({"final_train": r["final_train"]} if r.get("final_train") else {}),
         "origin": cfg.get("origin"),
         "flops": cfg.get("flops"),
         "vram_mb": None if cfg.get("vram_mb") is None else round(cfg["vram_mb"], 3),
@@ -446,7 +459,7 @@ def _write_package(out, i, r, plugin, data, seed, epochs_recipe) -> dict:
     return _leaderboard_row(i, d, r, cfg, hp)
 
 
-def export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe=100, extras=None,
+def export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe=RECIPE_EPOCHS, extras=None,
            test_optimistic=False):  # fmt: skip
     """Write the packages and the leaderboard. A disk that cannot take them (full, read-only, over
     quota) ends in one line and no temp folder; the previous output is untouched (BUG-007)."""
@@ -538,7 +551,7 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
     short = [r for r in rows if not r.get("trained_to_full_budget", True)]
     if short:
         md.append("\nNot trained to full budget: " + "; ".join(
-            f"top{r['rank']} {full_budget_note(r['epochs'], r['hyperparameters']['epochs'])}"
+            f"top{r['rank']} {full_budget_note(r['epochs'], r['hyperparameters']['epochs'], r.get('final_train', {}).get('epochs'))}"
             for r in short) + ". The scores above come from that short run; re-train with "
             "`train.py` for the full recipe.")  # fmt: skip
     if v["unequal_seeds"]:
@@ -588,9 +601,28 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
             "Consider the reference baseline first; the deep-learning candidates below are still valid to try."
         )
     if not rows[0].get("trained_to_full_budget", True):
-        md.append(f"\ntop1 was {full_budget_note(rows[0]['epochs'], rows[0]['hyperparameters']['epochs'])}; "
+        md.append(f"\ntop1 was {full_budget_note(rows[0]['epochs'], rows[0]['hyperparameters']['epochs'], rows[0].get('final_train', {}).get('epochs'))}; "
                   "this verdict compares the short-run scores.")  # fmt: skip
+    md += _final_md(task, rows)
     md += _extras_md(extras)
+    return md
+
+
+def _final_md(task, rows) -> list:
+    """The optional retrain of the Top-K (`design --final-share`): informational numbers only."""
+    fin = [r for r in rows if r.get("final_train")]
+    if not fin:
+        return []
+    md = ["\n## Final training (retrained, informational)\n",
+          ("The Top-K were retrained after the search with the full recipe for as many epochs as the "
+          "reserved budget share allowed. The ranking, the groups and the verdict above come from "
+          "the search; nothing was picked with these numbers, and the test column was read once.\n"),
+          "| rank | model | epochs | val | test |", "|---|---|---|---|---|"]  # fmt: skip
+    for r in fin:
+        f = r["final_train"]
+        md.append(
+            f"| {r['rank']} | {r['name']} | {f['epochs']} | {f['val']} | {_short(f['test'], task)} |"
+        )
     return md
 
 

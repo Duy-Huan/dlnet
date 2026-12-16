@@ -2930,3 +2930,104 @@ def test_a_block_split_warns_that_validation_may_not_transfer_to_test(hsi_npz, t
     assert any("block split" in w and "may not transfer" in w for w in block["warnings"])
     pixel = _tiny_design(hsi_npz, tmp_path / "p", "--split", "pixel", "--patch", "1")
     assert not any("block split" in w for w in pixel["warnings"])
+
+
+@pytest.mark.regression
+def test_final_share_retrains_the_finalists_longer_without_changing_the_selection(
+    tabular_csv, tmp_path
+):
+    """--final-share reserves part of the budget to retrain the Top-K with the full recipe.
+    The ranking and the verdict come from the search; the retrain only adds numbers."""
+    base = _tiny_design(tabular_csv, tmp_path / "a", "--target", "y")
+    assert all("final_train" not in r for r in base["top_k"])  # off by default
+    out = tmp_path / "b"
+    board = _tiny_design(tabular_csv, out, "--target", "y", "--final-share", "0.4")
+    for row in board["top_k"]:
+        f = row["final_train"]
+        assert f["epochs"] > row["epochs"] and 0.0 <= f["val"] <= 1.0 and f["test"]
+    spent = board["budget"]["epochs_trained"]
+    assert spent <= 20 * 1.15  # the retrain draws on the same budget, it does not extend it
+    assert any(s["stage"] == "final_retrain" for s in board["budget"]["stages"])
+    md = (out / "leaderboard.md").read_text()
+    assert "retrained" in md and "Final training" in md
+    # the verdict only has the search statistics
+    assert "final_train" not in json.dumps(board["verdict"])
+
+
+@pytest.mark.regression
+def test_final_retrain_never_reorders_or_edits_the_search_numbers(
+    tabular_csv, tmp_path, monkeypatch
+):
+    from dlnet import design_run
+
+    seen = {}
+
+    def fake_train_full(model, data, lr, wd, batch, epochs, **kw):
+        seen["data"] = data
+
+        class T:
+            def evaluate(self, split):
+                return {"score": 0.5, "acc": 0.5}
+
+        return T(), None
+
+    monkeypatch.setattr(core, "train_full", fake_train_full)
+    chosen = [
+        {"cfg": {"lr": 0.01, "wd": 0.0, "batch": 16, "family": "a"}, "epochs": 4, "val_mean": 0.9,
+         "n_seeds": 1, "train_seconds": 1.0},
+        {"cfg": {"lr": 0.01, "wd": 0.0, "batch": 16, "family": "b"}, "epochs": 4, "val_mean": 0.8,
+         "n_seeds": 1, "train_seconds": 1.0},
+    ]  # fmt: skip
+    before = json.dumps(chosen)
+    run = type("R", (), {})()
+    run.plugin = type("P", (), {"build_model": staticmethod(lambda c, i, o: object())})()
+    run.data = {"in_dim": 3, "out_dim": 2, "primary": "accuracy"}
+    run.clock_mode = "work"
+    design_run._final_retrain(run, chosen, per_model_epochs=10, recipe=100)
+    assert [c["cfg"]["family"] for c in chosen] == ["a", "b"]
+    for c in chosen:
+        assert c["final_train"]["epochs"] == 10 and c["final_train"]["test"] == {
+            "score": 0.5,
+            "acc": 0.5,
+        }
+        c.pop("final_train")
+    assert json.dumps(chosen) == before  # nothing else was touched
+    # no more epochs than the search already used: nothing to do
+    design_run._final_retrain(run, chosen, per_model_epochs=4, recipe=100)
+    assert all("final_train" not in c for c in chosen)
+
+
+@pytest.mark.regression
+def test_final_share_is_validated_and_a_failed_retrain_keeps_the_search_result(
+    tabular_csv, tmp_path, monkeypatch, capsys
+):
+    from dlnet import design_run
+    from dlnet.cli_util import CliError
+
+    with pytest.raises(CliError, match="--final-share"):
+        cli.main(["design", "--data", str(tabular_csv), "--target", "y", "--final-share", "0.9",
+                  "--out", str(tmp_path / "x")])  # fmt: skip
+
+    def boom(*a, **k):
+        raise RuntimeError("out of memory")
+
+    monkeypatch.setattr(core, "train_full", boom)
+    r = {"cfg": {"lr": 0.1, "wd": 0.0, "batch": 8, "family": "a"}, "epochs": 4}
+    run = type("R", (), {})()
+    run.plugin = type("P", (), {"build_model": staticmethod(lambda c, i, o: object())})()
+    run.data = {"in_dim": 3, "out_dim": 2}
+    design_run._final_retrain(run, [r], 10, 100)
+    assert "final_train" not in r and "retrain failed" in capsys.readouterr().err
+
+
+@pytest.mark.regression
+def test_per_model_epochs_in_work_and_time_mode():
+    from dlnet import design_run
+
+    run = type("R", (), {})()
+    run.args = type("A", (), {"final_share": 0.25})()
+    run.budget, run.clock_mode = 80.0, "work"
+    chosen = [{"epochs": 4, "n_seeds": 2, "train_seconds": 4.0}] * 2
+    assert design_run._per_model_epochs(run, chosen) == 10  # 20 reserved epochs / 2 models
+    run.budget, run.clock_mode = 80.0, "time"  # 20 s / 2 = 10 s at 0.5 s per epoch
+    assert design_run._per_model_epochs(run, chosen) == 20
