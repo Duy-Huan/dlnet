@@ -35,6 +35,7 @@ LICENCES: dict[str, str] = {
     "deepinv/deepinv": "BSD-3-Clause",
     "tensorly/tensorly-torch": "BSD-3-Clause",
     "fla-org/flash-linear-attention": "MIT",
+    "yandex-research/tabm": "Apache-2.0",
     "torch": PYTORCH,
 }
 
@@ -76,6 +77,7 @@ MODULE_DOMAINS = {
     "ops_deepinv": "restoration",
     "ops_tensorly": "tensor networks",
     "ops_fla": "sequence",
+    "ops_tabm": "tabular",
     "ops_freq": "frequency",
     "ops_graph": "graph",
     "ops_graph2": "graph",

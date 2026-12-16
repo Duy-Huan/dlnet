@@ -221,6 +221,17 @@ Ported from the authors' code (read in full, pinned commits) and compared numeri
 
 Differences from the original: no dropout or stochastic depth; the `attn_mask` buffer is computed from the size at each call (so any size works); the block pads to a multiple of the window by reflection (replication for tiny maps) and crops, where SwinIR pads outside the network. The full MST / MST++ U-shaped networks and SwinIR's up-sampling tail are not ported: the trunk is the zoo's `srN` head.
 
+### v2.10.0: TabM architecture variants (`dlnet/zoo/ops_tabm.py`)
+
+Source: [yandex-research/tabm](https://github.com/yandex-research/tabm), Apache-2.0 (LICENSE read in the clone), commit `b53fd7cf2d9b` (the `tabm` package, PyPI 0.0.3; the BatchEnsemble backbone `tabm` itself is in `ops_modern.py`, see the table above). Rewritten in plain PyTorch with the original's parameter order.
+
+| Original | Op in DLNet | Differences |
+|---|---|---|
+| `MLPBackboneMiniEnsemble` (`arch_type="tabm-mini"`) | `tabm_mini` | one elementwise scaling (k, d_in) without bias, random-signs or normal initialisation, no initialisation chunks (one chunk per scalar feature is the same); ReLU only |
+| `MLPBackboneEnsemble` with `LinearEnsemble` (`arch_type="tabm-packed"`) | `tabm_packed` | ReLU only |
+
+Cross-check: `scripts/verify_modern.py` (`check_tabm`, CI job `verify-modern`) builds the original `tabm.TabM` for both arch types (k 8 / 4, width 64 / 32, depth 3 / 2), copies weights in definition order and compares the outputs in eval mode: bit for bit (max abs difference 0.00e+00, 4 configurations). Families `tabm_mini` and `tabm_packed` (head `ensemble`) make the ops reachable from the tabular grammar. Not taken: the embedding wrappers of `tabm.TabM` (the zoo has `plr_embed`), the activation option, shared training batches. TabPFN-style in-context blocks: rejected (no reference code read; see `doc/library-catalog.md`).
+
 ### v2.10.0: linear-time token mixers (`dlnet/zoo/ops_fla.py`)
 
 Source: [fla-org/flash-linear-attention](https://github.com/fla-org/flash-linear-attention), MIT (LICENSE read in the clone), commit `e84f38985618` (`fla/layers/*.py`; the earlier ops `rwkv7_block`, `kda_block`, `fox_block`, `mla_block` come from the same repository, 0.6.0). The Triton kernels are replaced by the repository's own reference recurrences (`fla/ops/<rule>/naive.py`), run step by step.

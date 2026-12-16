@@ -122,6 +122,10 @@ def tabular(cfg, dims):
                  init="normal" if f == "tabm_plr" else "random-signs")  # fmt: skip
         return S(N("plr_embed", d=cfg.get("emb", 16), freq=16, sigma=cfg.get("sigma", 0.01)), body) \
             if f == "tabm_plr" else S(body)  # fmt: skip
+    if f == "tabm_mini":  # TabM-mini: every weight shared but one input scaling per member
+        return S(N("tabm_mini", k=cfg.get("k", 16), width=w, depth=d, dropout=p))
+    if f == "tabm_packed":  # TabM-packed: k independent MLPs (no sharing)
+        return S(N("tabm_packed", k=cfg.get("k", 8), width=w, depth=d, dropout=p))
     if f == "fm_mlp":
         return S(
             N("fm_interaction", rank=r, self_interaction=0),
