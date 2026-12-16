@@ -39,6 +39,7 @@ markers = [
 source = ["dlnet"]
 patch = ["subprocess"]  # count the CLI runs of the e2e tests too
 parallel = true
+branch = true  # every if/loop exit is measured too (v2.9.0), with the same 100% floor
 omit = ["dlnet/__main__.py"]
 
 [tool.coverage.report]

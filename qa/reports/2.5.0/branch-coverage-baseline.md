@@ -137,3 +137,17 @@ Still open (not re-measured after round 14) and why:
 | `dlnet/unfold_run.py` | 117->119 | loop exit |
 
 These are the next candidates; none is hidden with `# pragma: no cover`.
+
+## Result (2026-12-16, after the second pass)
+
+All residual branches above were closed: a behavior test for each in `tests/test_branches.py`
+(rounds 15+), or, where the branch could never be taken, the dead condition was removed from
+the code (same behavior): `design_run._design` (`result` is always a dict),
+`paper_import.static._functional_layer` (`elif group_norm` is the only case left: `else`),
+`ui_server._send` (no `do_HEAD`, so a HEAD request never reaches it),
+`paper_import.graph._function` (`_fname` strips the `_` of a function, so an in-place name is
+always a method call).
+
+Measured with the CI command (`coverage run -m pytest -q -p no:cacheprovider`, `coverage
+combine`, `coverage report`) and `branch = true` in `pyproject.toml`:
+**21330 statements, 6180 branches, 0 missed, 0 partial, 100%** (3614 passed, 2 skipped, 40 min).
