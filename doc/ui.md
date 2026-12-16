@@ -81,6 +81,8 @@ Hashes of the older nine-page layout (`#/overview`, `#/runs`, `#/run/<name>`, `#
 10. **AI & MCP** (below): the registration commands, the MCP server, the AI clients, sessions and recent tool calls.
 11. **System**: DLNet and PyTorch versions, device (CPU / CUDA / MPS), number of threads, the catalog of 221 zoo modules with search and filtering by input kind, and the **Self-check** button (`dlnet selfcheck`).
 
+The DLNet skills (`dlnet skills`, the MCP tool `dlnet_skills`) have no page of their own: the AI agent reads them through MCP, and the Chat of v2.7.0 puts the skills that fit a message in front of the agent's turn (`dlnet.skills.context_for`). `dlnet skills install claude|codex|agy` copies them where those clients look.
+
 ### Keyboard, screen readers, small screens
 
 - A **Skip to content** link is the first stop of the Tab key. On every change of page, focus moves to the main area and the page title is announced; the browser tab title follows the page.

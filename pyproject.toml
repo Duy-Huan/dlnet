@@ -20,7 +20,7 @@ dlnet = "dlnet.cli:main"
 include = ["dlnet*"]
 
 [tool.setuptools.package-data]
-dlnet = ["data/*.jsonl", "ui/*.html", "ui/*.js", "ui/js/*.js", "ui/js/pages/*.js", "ui/*.css", "ui/*.svg", "ui/i18n/*.json"]
+dlnet = ["data/*.jsonl", "ui/*.html", "ui/*.js", "ui/js/*.js", "ui/js/pages/*.js", "ui/*.css", "ui/*.svg", "ui/i18n/*.json", "skills/*/SKILL.md"]
 
 [tool.ruff]
 line-length = 100

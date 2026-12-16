@@ -639,6 +639,7 @@
  "tool.dlnet_predict": "predict on new data",
  "tool.dlnet_profile": "read a dataset: task, sizes, data card",
  "tool.dlnet_read_file": "read a text file (report, model.py, log)",
+ "tool.dlnet_skills": "how to use DLNet: the skills an AI agent reads",
  "tool.dlnet_sweep": "hyperparameter sweep of designed networks",
  "tool.dlnet_train": "train a baseline in full",
  "tool.dlnet_trial": "one training trial",

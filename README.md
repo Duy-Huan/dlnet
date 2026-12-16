@@ -63,6 +63,8 @@ Optional (does all the steps above in one command, finds Python 3.10–3.13 by i
 - `--meta-store file.jsonl`: learns the family order from previous runs (only reorders; measured 58% top-3, the 80% target is not reached yet).
 - FLOPs/VRAM cost model (`--max-flops`, `--max-vram`), Mamba/Mamba-2. Not yet available: numbers on real sample image data (CIFAR...) and real time series.
 
+**DLNet skills for AI agents** (v2.7.0): `dlnet skills list`, `dlnet skills show NAME` and `dlnet skills install claude|codex|agy` give an agent short, checked playbooks for using DLNet (design workflow, reading results honestly, troubleshooting); the MCP tool `dlnet_skills` serves the same text. `skills/` in this repository is different: playbooks for people who change DLNet's code. See [doc/user-guide.md](doc/user-guide.md#dlnet-skills-for-ai-agents).
+
 ## Quick try
 ```bash
 pip install -e ".[design]"

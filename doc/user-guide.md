@@ -456,6 +456,7 @@ Each run appends a line to `runs.jsonl`. From 3 runs of the same plugin onward, 
 ```bash
 python -m dlnet zoo                                               # list modules
 python -m dlnet plugins                                           # list the domain plugins (formats, tasks, split unit)
+python -m dlnet skills list                                       # the DLNet skills for AI agents (show NAME, install claude|codex|agy)
 python -m dlnet advise dlnet_out [--meta-store store.jsonl]       # which families to try first on a finished run's data, and why
 python -m dlnet unfold --data problem.npz --layers 4,8,16         # LISTA for y = A x + noise
 python -m dlnet gan --data images.npz --budget 5m              # DCGAN, ranked by MMD²
@@ -501,6 +502,21 @@ Below `full` the agent's own file tools get the limits the DLNet tools already h
 **How the agent gets DLNet's tools.** For each message DLNet gives the CLI a configuration made for that message only: Claude Code `--mcp-config <temp file> --strict-mcp-config` (only DLNet's server, none of your other MCP servers; the file is removed afterwards) and Codex `-c mcp_servers.dlnet=...` (nothing written; the server is limited to the tools of the level). Your own client files (`~/.claude.json`, `~/.codex/config.toml`) are never changed. The server is `dlnet mcp --stdio --workspace <workspace>`: no port, no token. **agy** has no per-session way to take an MCP server (`--settings` refuses it, `agy mcp add` edits the global file), so an agy turn has DLNet's tools only if you ran `dlnet mcp register antigravity`; the turn says so.
 
 **Limits.** An answer may take up to 30 minutes (`DLNET_CHAT_TIMEOUT` seconds to change it). One message at a time per chat. The agent CLI must be on the same machine as `dlnet chat`; the official container image does not include them.
+### DLNet skills for AI agents
+
+A skill is a short Markdown playbook (`SKILL.md`, with `name`, `description`, `triggers` and `tools` in its header) that tells an agent how to use DLNet well. Nine ship with the package: `dlnet-quickstart`, `dlnet-design-workflow`, `dlnet-pick-data-and-plugin`, `dlnet-read-results-honestly`, `dlnet-compose-architecture`, `dlnet-train-export-predict`, `dlnet-hsi-super-resolution`, `dlnet-troubleshoot`, `dlnet-research-study`.
+
+```bash
+dlnet skills list [--json]                    # names and descriptions
+dlnet skills show dlnet-design-workflow       # the whole text
+dlnet skills install claude                   # ~/.claude/skills (or $CLAUDE_CONFIG_DIR/skills)
+dlnet skills install codex                    # ~/.agents/skills
+dlnet skills install agy                      # ~/.gemini/config/skills
+dlnet skills install claude --dest ./skills   # another folder; --force replaces a folder DLNet did not write
+dlnet skills uninstall claude                 # removes only what install made (each folder holds a .dlnet-skill marker)
+```
+
+An agent connected over MCP needs no install: the tool `dlnet_skills` lists and reads them and the resources `dlnet://skills/<name>` serve the same files. These are the skills for **using** DLNet; the playbooks in `skills/` of the repository are for **changing** its code. A skill is checked against the code by `tests/test_skills.py`, so every tool, option, command and error id it names exists.
 
 ## 12. Troubleshooting
 

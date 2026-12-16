@@ -280,7 +280,8 @@ def test_resources(svc):
     res = rpc(proto, "resources/list")["result"]["resources"]
     uris = {r["uri"] for r in res}
     assert "dlnet://runs/r1/leaderboard.md" in uris and "dlnet://runs/r1/top1_cnn/model.py" in uris
-    assert not any(u.endswith("model.bin") for u in uris) and len(res) == 1 + 3 * 3
+    assert not any(u.endswith("model.bin") for u in uris)
+    assert len([u for u in uris if u.startswith("dlnet://runs/")]) == 1 + 3 * 3  # plus the skills
     got = rpc(proto, "resources/read", {"uri": "dlnet://runs/r1/top1_cnn/architecture.svg"})[
         "result"
     ]["contents"][0]
@@ -308,7 +309,7 @@ def test_resources(svc):
                            "params": {"_meta": {mcp_server.META + "protocolVersion": "2026-07-28"}}})  # fmt: skip
     assert modern["result"]["ttlMs"] and "resources" in modern["result"]
     (svc.ws.root / "runs" / "loose.txt").write_text("x")  # a file in runs/ is not a run
-    assert len(svc.resource_list()["resources"]) == 1 + 3 * 3
+    assert len([r for r in svc.resource_list()["resources"] if "/runs/" in r["uri"]]) == 1 + 3 * 3
 
 
 def test_resources_without_runs_folder(tmp_path):
@@ -316,7 +317,7 @@ def test_resources_without_runs_folder(tmp_path):
     import shutil
 
     shutil.rmtree(s.ws.root / "runs")
-    assert s.resource_list() == {"resources": []}
+    assert not [r for r in s.resource_list()["resources"] if r["uri"].startswith("dlnet://runs/")]
     s.close()
 
 
