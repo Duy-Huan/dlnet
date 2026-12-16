@@ -35,7 +35,7 @@ python qa/matrix/run_matrix.py --dry-run                                     # s
 
 Reports go to `qa/reports/<version>/matrix-<date>-<target>.md` (a pass / fail / skip table, the human-tier list, the tail of every failure) with full failure logs in `matrix-<date>-<target>-logs/` and the dashboard screenshots in `ui-screenshots/` (copied from the run's `artifacts-<target>/`). A skip always says why. Failed scenarios are root-caused: a scenario bug is fixed in `support/`, a product bug is written to `qa/reports/<version>/bugs/BUG-NNN.md`.
 
-`--upgrade-from X` installs release X, lets it write a workspace (design, trial, sweep plan), updates to the version under test (`--update-via dnf|dlnet`), then runs the matrix; `UPG-workspace` checks that the old workspace opens. Run it on every new release.
+`--upgrade-from X` installs release X (a GitHub rpm asset; only releases that publish an rpm, today 2.5.0 onward) or `--upgrade-from-rpm PATH` a local old rpm (offline),  lets it write a workspace (design, trial, sweep plan), updates to the version under test (`--update-via dnf|dlnet`), then runs the matrix; `UPG-workspace` checks that the old workspace opens. Run it on every new release.
 
 Podman bind mounts need a path the engine can see: the runner uses `/tmp` instead of the sandbox's default temp directory. The toolbox run uses a throwaway HOME and workspace per scenario and removes the package afterwards; it never touches the user's real `~/.config` or workspace.
 
@@ -44,3 +44,9 @@ Podman bind mounts need a path the engine can see: the runner uses `/tmp` instea
 - A new CLI option, MCP tool, UI page or client: run `python qa/matrix/inventory.py --write` and `python qa/matrix/generate.py`; the test then names what lacks a scenario. Add the scenario (usually nothing: the per-command probes pick up options by themselves).
 - A new axis value: edit `axes.yaml`, regenerate. Add a data generator to `support/lib.py` (`make_data`) for a new data kind.
 - Commit `inventory.json`, `matrix.json` and `matrix.md` with the change.
+
+The version under test is `--version Y` (downloaded) or `--rpm PATH` named `DLNet-Y-linux-x64.rpm`; the runner refuses the same or a newer old version, a missing new package and a name it cannot read a version from (`plan_upgrade`, tested in `tests/test_qa_matrix.py`). Recipe for the 2.5.0 -> 2.6.0 path: `python qa/matrix/run_matrix.py --upgrade-from 2.5.0 --version 2.6.0 --target container` once the 2.6.0 release has its rpm; before that, build the rpm from the dev head (`/tmp` build as in the research round), rename it `DLNet-2.6.0-linux-x64.rpm` and pass `--rpm`.
+
+## Pending features
+
+A scenario with `pending` in `scenarios.py` is for a feature that is not built yet (today the Chat page of v2.7.0: `CHAT-drive-mouse`, `CHAT-drive-keyboard`, driven by `support/chat_drive.py` against the fake `claude`/`codex`/`agy` CLIs of `support/fake_agent.py` placed on PATH in the target). It runs for real and must fail cleanly: the script prints `CHAT FEATURE MISSING: <what>` and exits 1, and the report shows PENDING with that reason (listed under "Pending features", not counted as a failure). A crash without the marker is a FAIL. When the feature works the run reports UNEXPECTED PASS and exits 1: delete `pending`, add the new inventory ids to `covers`, adjust `CHAT_NAMES` in `chat_drive.py` to the final UI strings.

@@ -1891,6 +1891,64 @@
   {
    "axes": {},
    "cleanup": "",
+   "covers": [],
+   "expect": [
+    "exit 0",
+    "stdout matches: CHAT_DRIVE_KEYBOARD DONE ok=\\d+ bad=0"
+   ],
+   "group": "CHAT",
+   "human_steps": "",
+   "id": "CHAT-drive-keyboard",
+   "image": "",
+   "isolated": false,
+   "needs": [
+    "browser-drive"
+   ],
+   "pending": "v2.7.0 Chat page (upgrade/v2.7.0.md) is not built yet",
+   "reason": "",
+   "steps": "/opt/qa-pw/bin/python \"$SUPPORT/chat_drive.py\" keyboard",
+   "support": [
+    "chat_drive.py",
+    "fake_agent.py",
+    "lib.py",
+    "ui_drive.py"
+   ],
+   "tier": "automated",
+   "timeout": 1500,
+   "title": "Chat page by keyboard against fake claude / codex / agy CLIs on PATH: the same flow with Tab / Enter / Esc / the `/` menu only, focus names and no trap"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [],
+   "expect": [
+    "exit 0",
+    "stdout matches: CHAT_DRIVE_MOUSE DONE ok=\\d+ bad=0"
+   ],
+   "group": "CHAT",
+   "human_steps": "",
+   "id": "CHAT-drive-mouse",
+   "image": "",
+   "isolated": false,
+   "needs": [
+    "browser-drive"
+   ],
+   "pending": "v2.7.0 Chat page (upgrade/v2.7.0.md) is not built yet",
+   "reason": "",
+   "steps": "/opt/qa-pw/bin/python \"$SUPPORT/chat_drive.py\" mouse",
+   "support": [
+    "chat_drive.py",
+    "fake_agent.py",
+    "lib.py",
+    "ui_drive.py"
+   ],
+   "tier": "automated",
+   "timeout": 1500,
+   "title": "Chat page by mouse against fake claude / codex / agy CLIs on PATH: new session, model picker, send, streamed reply, usage panel, Continue in..., Undo"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
    "covers": [
     "cli:advise",
     "cli:advise:--json",
@@ -1908,6 +1966,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" advise",
    "support": [
@@ -1945,6 +2004,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" colab",
    "support": [
@@ -1973,6 +2033,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" completion",
    "support": [
@@ -2069,6 +2130,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" design",
    "support": [
@@ -2097,6 +2159,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" dlnet",
    "support": [
@@ -2127,6 +2190,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" doctor",
    "support": [
@@ -2161,6 +2225,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" env",
    "support": [
@@ -2200,6 +2265,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" gan",
    "support": [
@@ -2228,6 +2294,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" info",
    "support": [
@@ -2257,6 +2324,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" latex",
    "support": [
@@ -2308,6 +2376,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" mcp",
    "support": [
@@ -2343,6 +2412,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" notebook",
    "support": [
@@ -2384,6 +2454,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" paper",
    "support": [
@@ -2481,6 +2552,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" plan",
    "support": [
@@ -2509,6 +2581,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" plugins",
    "support": [
@@ -2537,6 +2610,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" quickstart",
    "support": [
@@ -2566,6 +2640,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" run-script",
    "support": [
@@ -2593,6 +2668,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" selfcheck",
    "support": [
@@ -2639,6 +2715,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" serve",
    "support": [
@@ -2667,6 +2744,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" standalone",
    "support": [
@@ -2700,6 +2778,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" start",
    "support": [
@@ -2744,6 +2823,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" sweep",
    "support": [
@@ -2796,6 +2876,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" trials",
    "support": [
@@ -2827,6 +2908,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" ui",
    "support": [
@@ -2866,6 +2948,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" unfold",
    "support": [
@@ -2899,6 +2982,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" uninstall",
    "support": [
@@ -2931,6 +3015,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" update",
    "support": [
@@ -2959,6 +3044,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" zoo",
    "support": [
@@ -2988,6 +3074,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/client_probe.py\" antigravity",
    "support": [
@@ -3016,6 +3103,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/client_probe.py\" claude",
    "support": [
@@ -3044,6 +3132,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/client_probe.py\" claude-desktop",
    "support": [
@@ -3072,6 +3161,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/client_probe.py\" codex",
    "support": [
@@ -3100,6 +3190,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/client_probe.py\" cursor",
    "support": [
@@ -3128,6 +3219,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/client_probe.py\" gemini",
    "support": [
@@ -3156,6 +3248,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/client_probe.py\" vscode",
    "support": [
@@ -3191,6 +3284,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data gan --failure none --pathstyle absolute --env container",
    "support": [
@@ -3226,6 +3320,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data graph --failure none --pathstyle absolute --env container",
    "support": [
@@ -3260,6 +3355,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data hsi --failure none --pathstyle absolute --env container",
    "support": [
@@ -3294,6 +3390,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data hsi-sr --failure none --pathstyle absolute --env container",
    "support": [
@@ -3329,6 +3426,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data image --failure none --pathstyle absolute --env container",
    "support": [
@@ -3364,6 +3462,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data reconstruction --failure none --pathstyle absolute --env container",
    "support": [
@@ -3399,6 +3498,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data recsys --failure none --pathstyle absolute --env container",
    "support": [
@@ -3434,6 +3534,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data segmentation --failure none --pathstyle absolute --env container",
    "support": [
@@ -3468,6 +3569,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -3502,6 +3604,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-categorical --failure none --pathstyle absolute --env container",
    "support": [
@@ -3536,6 +3639,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-dup-columns --failure none --pathstyle absolute --env container",
    "support": [
@@ -3570,6 +3674,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-idcol --failure none --pathstyle absolute --env container",
    "support": [
@@ -3604,6 +3709,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-large --failure none --pathstyle absolute --env container",
    "support": [
@@ -3638,6 +3744,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-missing --failure none --pathstyle absolute --env container",
    "support": [
@@ -3672,6 +3779,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-multiclass --failure none --pathstyle absolute --env container",
    "support": [
@@ -3706,6 +3814,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-regression --failure none --pathstyle absolute --env container",
    "support": [
@@ -3740,6 +3849,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-tiny --failure none --pathstyle absolute --env container",
    "support": [
@@ -3775,6 +3885,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data timeseries --failure none --pathstyle absolute --env container",
    "support": [
@@ -3809,6 +3920,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -3843,6 +3955,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation notebook --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -3877,6 +3990,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation paper-check --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -3911,6 +4025,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation plan --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -3945,6 +4060,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation report --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -3979,6 +4095,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation standalone --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4013,6 +4130,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation sweep --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4047,6 +4165,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation trial --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4082,6 +4201,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation check-spec --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4117,6 +4237,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4153,6 +4274,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation explain --data image --failure none --pathstyle absolute --env container",
    "support": [
@@ -4188,6 +4310,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation export --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4223,6 +4346,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation paper-check --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4258,6 +4382,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation plan --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4293,6 +4418,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation report --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4328,6 +4454,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation sweep --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4363,6 +4490,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation trial --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4398,6 +4526,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation check-spec --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4433,6 +4562,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation design --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4469,6 +4599,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation explain --data image --failure none --pathstyle absolute --env container",
    "support": [
@@ -4504,6 +4635,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation export --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4539,6 +4671,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation paper-check --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4574,6 +4707,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation plan --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4609,6 +4743,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation report --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4644,6 +4779,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation sweep --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4679,6 +4815,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation trial --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4713,6 +4850,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation check-spec --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4747,6 +4885,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4782,6 +4921,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation explain --data image --failure none --pathstyle absolute --env container",
    "support": [
@@ -4816,6 +4956,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation export --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4850,6 +4991,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation paper-check --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4884,6 +5026,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation plan --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4918,6 +5061,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation report --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4952,6 +5096,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation sweep --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -4986,6 +5131,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation trial --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -5010,6 +5156,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "container cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5031,6 +5178,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "container cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5052,6 +5200,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "container cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5073,6 +5222,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "container cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5094,6 +5244,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "container cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5115,6 +5266,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "container cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5141,6 +5293,7 @@
    "needs": [
     "pkg:deb"
    ],
+   "pending": "",
    "reason": "",
    "steps": "bash \"$SUPPORT/lifecycle.sh\" deb first-run",
    "support": [
@@ -5169,6 +5322,7 @@
    "needs": [
     "pkg:deb"
    ],
+   "pending": "",
    "reason": "",
    "steps": "bash \"$SUPPORT/lifecycle.sh\" deb install",
    "support": [
@@ -5197,6 +5351,7 @@
    "needs": [
     "pkg:deb"
    ],
+   "pending": "",
    "reason": "",
    "steps": "bash \"$SUPPORT/lifecycle.sh\" deb reinstall",
    "support": [
@@ -5225,6 +5380,7 @@
    "needs": [
     "pkg:deb"
    ],
+   "pending": "",
    "reason": "",
    "steps": "bash \"$SUPPORT/lifecycle.sh\" deb uninstall",
    "support": [
@@ -5253,6 +5409,7 @@
    "needs": [
     "pkg:deb"
    ],
+   "pending": "",
    "reason": "",
    "steps": "bash \"$SUPPORT/lifecycle.sh\" deb update",
    "support": [
@@ -5281,6 +5438,7 @@
    "needs": [
     "pkg:deb"
    ],
+   "pending": "",
    "reason": "",
    "steps": "bash \"$SUPPORT/lifecycle.sh\" deb upgrade-workspace",
    "support": [
@@ -5304,6 +5462,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "macos-pkg cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5325,6 +5484,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "macos-pkg cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5346,6 +5506,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "macos-pkg cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5367,6 +5528,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "macos-pkg cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5388,6 +5550,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "macos-pkg cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5409,6 +5572,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "macos-pkg cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5430,6 +5594,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "npm cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5451,6 +5616,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "npm cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5472,6 +5638,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "npm cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5493,6 +5660,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "npm cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5514,6 +5682,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "npm cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5535,6 +5704,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "npm cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5556,6 +5726,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "pipx cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5577,6 +5748,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "pipx cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5598,6 +5770,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "pipx cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5619,6 +5792,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "pipx cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5640,6 +5814,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "pipx cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5661,6 +5836,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "pipx cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5687,6 +5863,7 @@
    "needs": [
     "pkg:rpm"
    ],
+   "pending": "",
    "reason": "",
    "steps": "bash \"$SUPPORT/lifecycle.sh\" rpm first-run",
    "support": [
@@ -5715,6 +5892,7 @@
    "needs": [
     "pkg:rpm"
    ],
+   "pending": "",
    "reason": "",
    "steps": "bash \"$SUPPORT/lifecycle.sh\" rpm install",
    "support": [
@@ -5743,6 +5921,7 @@
    "needs": [
     "pkg:rpm"
    ],
+   "pending": "",
    "reason": "",
    "steps": "bash \"$SUPPORT/lifecycle.sh\" rpm reinstall",
    "support": [
@@ -5771,6 +5950,7 @@
    "needs": [
     "pkg:rpm"
    ],
+   "pending": "",
    "reason": "",
    "steps": "bash \"$SUPPORT/lifecycle.sh\" rpm uninstall",
    "support": [
@@ -5799,6 +5979,7 @@
    "needs": [
     "pkg:rpm"
    ],
+   "pending": "",
    "reason": "",
    "steps": "bash \"$SUPPORT/lifecycle.sh\" rpm update",
    "support": [
@@ -5827,6 +6008,7 @@
    "needs": [
     "pkg:rpm"
    ],
+   "pending": "",
    "reason": "",
    "steps": "bash \"$SUPPORT/lifecycle.sh\" rpm upgrade-workspace",
    "support": [
@@ -5850,6 +6032,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "source cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5871,6 +6054,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "source cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5892,6 +6076,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "source cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5913,6 +6098,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "source cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5934,6 +6120,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "source cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5955,6 +6142,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "source cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -5981,6 +6169,7 @@
    "needs": [
     "pkg:tarball"
    ],
+   "pending": "",
    "reason": "",
    "steps": "bash \"$SUPPORT/lifecycle.sh\" tarball first-run",
    "support": [
@@ -6009,6 +6198,7 @@
    "needs": [
     "pkg:tarball"
    ],
+   "pending": "",
    "reason": "",
    "steps": "bash \"$SUPPORT/lifecycle.sh\" tarball install",
    "support": [
@@ -6037,6 +6227,7 @@
    "needs": [
     "pkg:tarball"
    ],
+   "pending": "",
    "reason": "",
    "steps": "bash \"$SUPPORT/lifecycle.sh\" tarball reinstall",
    "support": [
@@ -6065,6 +6256,7 @@
    "needs": [
     "pkg:tarball"
    ],
+   "pending": "",
    "reason": "",
    "steps": "bash \"$SUPPORT/lifecycle.sh\" tarball uninstall",
    "support": [
@@ -6093,6 +6285,7 @@
    "needs": [
     "pkg:tarball"
    ],
+   "pending": "",
    "reason": "",
    "steps": "bash \"$SUPPORT/lifecycle.sh\" tarball update",
    "support": [
@@ -6121,6 +6314,7 @@
    "needs": [
     "pkg:tarball"
    ],
+   "pending": "",
    "reason": "",
    "steps": "bash \"$SUPPORT/lifecycle.sh\" tarball upgrade-workspace",
    "support": [
@@ -6144,6 +6338,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "uv cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6165,6 +6360,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "uv cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6186,6 +6382,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "uv cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6207,6 +6404,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "uv cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6228,6 +6426,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "uv cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6249,6 +6448,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "uv cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6270,6 +6470,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "wheel cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6291,6 +6492,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "wheel cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6312,6 +6514,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "wheel cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6333,6 +6536,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "wheel cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6354,6 +6558,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "wheel cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6375,6 +6580,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "wheel cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6396,6 +6602,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "windows-setup cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6417,6 +6624,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "windows-setup cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6438,6 +6646,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "windows-setup cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6459,6 +6668,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "windows-setup cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6480,6 +6690,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "windows-setup cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6501,6 +6712,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "windows-setup cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6522,6 +6734,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "windows-zip cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6543,6 +6756,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "windows-zip cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6564,6 +6778,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "windows-zip cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6585,6 +6800,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "windows-zip cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6606,6 +6822,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "windows-zip cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6627,6 +6844,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "windows-zip cannot be installed by this runner (another platform or a heavy toolchain)",
    "steps": "",
    "support": [],
@@ -6650,6 +6868,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/mcp_probe.py\" http-open",
    "support": [
@@ -6678,6 +6897,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/mcp_probe.py\" http",
    "support": [
@@ -6756,6 +6976,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/mcp_probe.py\" stdio",
    "support": [
@@ -6785,6 +7006,7 @@
    "needs": [
     "network"
    ],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/net_probe.py\" advisor",
    "support": [
@@ -6813,6 +7035,7 @@
    "needs": [
     "network"
    ],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/net_probe.py\" env-plan",
    "support": [
@@ -6841,6 +7064,7 @@
    "needs": [
     "network"
    ],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/net_probe.py\" fetch",
    "support": [
@@ -6869,6 +7093,7 @@
    "needs": [
     "network"
    ],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/net_probe.py\" paper-import",
    "support": [
@@ -6898,6 +7123,7 @@
    "needs": [
     "network"
    ],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/net_probe.py\" update",
    "support": [
@@ -6925,6 +7151,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/ops.py\" advisor",
    "support": [
@@ -6956,6 +7183,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/ops.py\" basics",
    "support": [
@@ -6982,6 +7210,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/ops.py\" colab",
    "support": [
@@ -7008,6 +7237,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/ops.py\" env",
    "support": [
@@ -7035,6 +7265,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/ops.py\" paper",
    "support": [
@@ -7061,6 +7292,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/ops.py\" sweep",
    "support": [
@@ -7088,6 +7320,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/ops.py\" trials",
    "support": [
@@ -7115,6 +7348,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/ops.py\" unfold",
    "support": [
@@ -7143,6 +7377,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/ops.py\" uninstall",
    "support": [
@@ -7178,6 +7413,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data gan --failure missing-file --pathstyle absolute --env container",
    "support": [
@@ -7213,6 +7449,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data gan --failure none --pathstyle relative --env toolbox",
    "support": [
@@ -7248,6 +7485,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data gan --failure none --pathstyle home-unset --env container",
    "support": [
@@ -7283,6 +7521,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data gan --failure none --pathstyle non-ascii --env container",
    "support": [
@@ -7318,6 +7557,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data gan --failure none --pathstyle other-cwd --env container",
    "support": [
@@ -7353,6 +7593,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data gan --failure none --pathstyle spaces --env container",
    "support": [
@@ -7388,6 +7629,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data gan --failure none --pathstyle xdg-config --env container",
    "support": [
@@ -7424,6 +7666,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation plan --data graph --failure missing-file --pathstyle spaces --env toolbox",
    "support": [
@@ -7460,6 +7703,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation plan --data graph --failure none --pathstyle absolute --env container",
    "support": [
@@ -7495,6 +7739,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data graph --failure missing-file --pathstyle home-unset --env toolbox",
    "support": [
@@ -7531,6 +7776,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data graph --failure missing-file --pathstyle non-ascii --env toolbox",
    "support": [
@@ -7566,6 +7812,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation plan --data graph --failure missing-file --pathstyle other-cwd --env toolbox",
    "support": [
@@ -7602,6 +7849,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation design --data graph --failure none --pathstyle relative --env container",
    "support": [
@@ -7638,6 +7886,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation plan --data graph --failure missing-file --pathstyle xdg-config --env toolbox",
    "support": [
@@ -7672,6 +7921,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation plan --data hsi --failure missing-file --pathstyle relative --env container",
    "support": [
@@ -7706,6 +7956,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data hsi --failure none --pathstyle absolute --env toolbox",
    "support": [
@@ -7741,6 +7992,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation plan --data hsi --failure none --pathstyle home-unset --env container",
    "support": [
@@ -7776,6 +8028,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation plan --data hsi --failure none --pathstyle non-ascii --env container",
    "support": [
@@ -7811,6 +8064,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data hsi --failure none --pathstyle other-cwd --env container",
    "support": [
@@ -7846,6 +8100,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data hsi --failure none --pathstyle spaces --env container",
    "support": [
@@ -7881,6 +8136,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data hsi --failure none --pathstyle xdg-config --env container",
    "support": [
@@ -7915,6 +8171,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data hsi-sr --failure missing-file --pathstyle absolute --env container",
    "support": [
@@ -7949,6 +8206,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation plan --data hsi-sr --failure none --pathstyle spaces --env toolbox",
    "support": [
@@ -7984,6 +8242,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data hsi-sr --failure none --pathstyle home-unset --env container",
    "support": [
@@ -8019,6 +8278,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation design --data hsi-sr --failure none --pathstyle non-ascii --env container",
    "support": [
@@ -8054,6 +8314,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation design --data hsi-sr --failure none --pathstyle other-cwd --env container",
    "support": [
@@ -8089,6 +8350,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data hsi-sr --failure none --pathstyle relative --env container",
    "support": [
@@ -8123,6 +8385,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data hsi-sr --failure none --pathstyle xdg-config --env container",
    "support": [
@@ -8158,6 +8421,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation sweep --data image --failure bad-json --pathstyle absolute --env container",
    "support": [
@@ -8194,6 +8458,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation trial --data image --failure cancel-midrun --pathstyle absolute --env toolbox",
    "support": [
@@ -8229,6 +8494,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation trial --data image --failure ctrl-c --pathstyle relative --env container",
    "support": [
@@ -8265,6 +8531,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation trial --data image --failure missing-file --pathstyle spaces --env container",
    "support": [
@@ -8300,6 +8567,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data image --failure nan-data --pathstyle non-ascii --env container",
    "support": [
@@ -8335,6 +8603,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation plan --data image --failure no-network --pathstyle other-cwd --env container",
    "support": [
@@ -8370,6 +8639,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation report --data image --failure none --pathstyle home-unset --env container",
    "support": [
@@ -8405,6 +8675,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data image --failure sigkill-resume --pathstyle xdg-config --env container",
    "support": [
@@ -8440,6 +8711,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data image --failure sigterm-resume --pathstyle absolute --env container",
    "support": [
@@ -8475,6 +8747,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data reconstruction --failure missing-file --pathstyle absolute --env container",
    "support": [
@@ -8511,6 +8784,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation plan --data reconstruction --failure none --pathstyle relative --env toolbox",
    "support": [
@@ -8547,6 +8821,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data reconstruction --failure none --pathstyle home-unset --env container",
    "support": [
@@ -8582,6 +8857,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data reconstruction --failure none --pathstyle non-ascii --env container",
    "support": [
@@ -8617,6 +8893,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data reconstruction --failure none --pathstyle other-cwd --env container",
    "support": [
@@ -8652,6 +8929,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data reconstruction --failure none --pathstyle spaces --env container",
    "support": [
@@ -8687,6 +8965,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data reconstruction --failure none --pathstyle xdg-config --env container",
    "support": [
@@ -8722,6 +9001,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data recsys --failure missing-file --pathstyle absolute --env container",
    "support": [
@@ -8758,6 +9038,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation plan --data recsys --failure none --pathstyle relative --env toolbox",
    "support": [
@@ -8794,6 +9075,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data recsys --failure none --pathstyle home-unset --env container",
    "support": [
@@ -8829,6 +9111,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data recsys --failure none --pathstyle non-ascii --env container",
    "support": [
@@ -8864,6 +9147,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data recsys --failure none --pathstyle other-cwd --env container",
    "support": [
@@ -8899,6 +9183,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data recsys --failure none --pathstyle spaces --env container",
    "support": [
@@ -8934,6 +9219,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data recsys --failure none --pathstyle xdg-config --env container",
    "support": [
@@ -8969,6 +9255,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data segmentation --failure missing-file --pathstyle absolute --env container",
    "support": [
@@ -9005,6 +9292,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation plan --data segmentation --failure none --pathstyle relative --env toolbox",
    "support": [
@@ -9041,6 +9329,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data segmentation --failure none --pathstyle home-unset --env container",
    "support": [
@@ -9076,6 +9365,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data segmentation --failure none --pathstyle non-ascii --env container",
    "support": [
@@ -9111,6 +9401,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data segmentation --failure none --pathstyle other-cwd --env container",
    "support": [
@@ -9146,6 +9437,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data segmentation --failure none --pathstyle spaces --env container",
    "support": [
@@ -9181,6 +9473,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data segmentation --failure none --pathstyle xdg-config --env container",
    "support": [
@@ -9216,6 +9509,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation check-spec --data tab-binary --failure bad-json --pathstyle relative --env toolbox",
    "support": [
@@ -9251,6 +9545,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation sweep --data tab-binary --failure cancel-midrun --pathstyle spaces --env container",
    "support": [
@@ -9285,6 +9580,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure ctrl-c --pathstyle absolute --env toolbox",
    "support": [
@@ -9319,6 +9615,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation trial --data tab-binary --failure empty-dataset --pathstyle non-ascii --env container",
    "support": [
@@ -9353,6 +9650,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation plan --data tab-binary --failure missing-file --pathstyle other-cwd --env container",
    "support": [
@@ -9387,6 +9685,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation plan --data tab-binary --failure nan-data --pathstyle home-unset --env toolbox",
    "support": [
@@ -9422,6 +9721,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation design --data tab-binary --failure no-network --pathstyle xdg-config --env toolbox",
    "support": [
@@ -9456,6 +9756,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation paper-check --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -9490,6 +9791,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure out-of-disk --pathstyle absolute --env container",
    "support": [
@@ -9525,6 +9827,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation explain --data tab-binary --failure port-busy --pathstyle absolute --env container",
    "support": [
@@ -9559,6 +9862,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation notebook --data tab-binary --failure readonly-workspace --pathstyle absolute --env toolbox",
    "support": [
@@ -9594,6 +9898,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation sweep --data tab-binary --failure sigkill-resume --pathstyle relative --env toolbox",
    "support": [
@@ -9629,6 +9934,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation trial --data tab-binary --failure sigterm-resume --pathstyle other-cwd --env toolbox",
    "support": [
@@ -9664,6 +9970,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data tab-binary --failure two-jobs --pathstyle absolute --env container",
    "support": [
@@ -9698,6 +10005,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure unreadable-file --pathstyle absolute --env toolbox",
    "support": [
@@ -9732,6 +10040,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure wrong-target --pathstyle absolute --env container",
    "support": [
@@ -9766,6 +10075,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-categorical --failure empty-dataset --pathstyle absolute --env toolbox",
    "support": [
@@ -9801,6 +10111,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation plan --data tab-categorical --failure missing-file --pathstyle relative --env container",
    "support": [
@@ -9836,6 +10147,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data tab-categorical --failure nan-data --pathstyle spaces --env container",
    "support": [
@@ -9870,6 +10182,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data tab-categorical --failure none --pathstyle absolute --env container",
    "support": [
@@ -9905,6 +10218,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation plan --data tab-categorical --failure wrong-target --pathstyle non-ascii --env toolbox",
    "support": [
@@ -9939,6 +10253,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-categorical --failure empty-dataset --pathstyle home-unset --env container",
    "support": [
@@ -9973,6 +10288,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-categorical --failure empty-dataset --pathstyle other-cwd --env container",
    "support": [
@@ -10007,6 +10323,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-categorical --failure empty-dataset --pathstyle xdg-config --env container",
    "support": [
@@ -10041,6 +10358,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-dup-columns --failure missing-file --pathstyle absolute --env container",
    "support": [
@@ -10076,6 +10394,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation plan --data tab-dup-columns --failure none --pathstyle relative --env toolbox",
    "support": [
@@ -10111,6 +10430,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data tab-dup-columns --failure none --pathstyle home-unset --env container",
    "support": [
@@ -10145,6 +10465,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data tab-dup-columns --failure none --pathstyle non-ascii --env container",
    "support": [
@@ -10179,6 +10500,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-dup-columns --failure none --pathstyle other-cwd --env container",
    "support": [
@@ -10213,6 +10535,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-dup-columns --failure none --pathstyle spaces --env container",
    "support": [
@@ -10247,6 +10570,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-dup-columns --failure none --pathstyle xdg-config --env container",
    "support": [
@@ -10281,6 +10605,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-idcol --failure missing-file --pathstyle absolute --env container",
    "support": [
@@ -10316,6 +10641,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation plan --data tab-idcol --failure none --pathstyle relative --env toolbox",
    "support": [
@@ -10351,6 +10677,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data tab-idcol --failure none --pathstyle home-unset --env container",
    "support": [
@@ -10385,6 +10712,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data tab-idcol --failure none --pathstyle non-ascii --env container",
    "support": [
@@ -10419,6 +10747,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-idcol --failure none --pathstyle other-cwd --env container",
    "support": [
@@ -10453,6 +10782,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-idcol --failure none --pathstyle spaces --env container",
    "support": [
@@ -10487,6 +10817,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-idcol --failure none --pathstyle xdg-config --env container",
    "support": [
@@ -10521,6 +10852,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-large --failure missing-file --pathstyle absolute --env container",
    "support": [
@@ -10556,6 +10888,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation plan --data tab-large --failure none --pathstyle relative --env toolbox",
    "support": [
@@ -10591,6 +10924,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data tab-large --failure none --pathstyle home-unset --env container",
    "support": [
@@ -10625,6 +10959,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data tab-large --failure none --pathstyle non-ascii --env container",
    "support": [
@@ -10659,6 +10994,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-large --failure none --pathstyle other-cwd --env container",
    "support": [
@@ -10693,6 +11029,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-large --failure none --pathstyle spaces --env container",
    "support": [
@@ -10727,6 +11064,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-large --failure none --pathstyle xdg-config --env container",
    "support": [
@@ -10761,6 +11099,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-missing --failure missing-file --pathstyle absolute --env container",
    "support": [
@@ -10796,6 +11135,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation plan --data tab-missing --failure none --pathstyle relative --env toolbox",
    "support": [
@@ -10831,6 +11171,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data tab-missing --failure none --pathstyle home-unset --env container",
    "support": [
@@ -10865,6 +11206,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data tab-missing --failure none --pathstyle non-ascii --env container",
    "support": [
@@ -10899,6 +11241,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-missing --failure none --pathstyle other-cwd --env container",
    "support": [
@@ -10933,6 +11276,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-missing --failure none --pathstyle spaces --env container",
    "support": [
@@ -10967,6 +11311,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-missing --failure none --pathstyle xdg-config --env container",
    "support": [
@@ -11002,6 +11347,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation plan --data tab-multiclass --failure empty-dataset --pathstyle relative --env container",
    "support": [
@@ -11036,6 +11382,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-multiclass --failure missing-file --pathstyle absolute --env toolbox",
    "support": [
@@ -11071,6 +11418,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation trial --data tab-multiclass --failure nan-data --pathstyle xdg-config --env container",
    "support": [
@@ -11106,6 +11454,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation trial --data tab-multiclass --failure no-network --pathstyle home-unset --env container",
    "support": [
@@ -11140,6 +11489,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation check-spec --data tab-multiclass --failure none --pathstyle spaces --env container",
    "support": [
@@ -11175,6 +11525,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation trial --data tab-multiclass --failure out-of-disk --pathstyle non-ascii --env toolbox",
    "support": [
@@ -11210,6 +11561,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation trial --data tab-multiclass --failure sigkill-resume --pathstyle other-cwd --env container",
    "support": [
@@ -11245,6 +11597,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation sweep --data tab-multiclass --failure sigterm-resume --pathstyle non-ascii --env container",
    "support": [
@@ -11280,6 +11633,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation plan --data tab-multiclass --failure unreadable-file --pathstyle relative --env toolbox",
    "support": [
@@ -11315,6 +11669,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation trial --data tab-multiclass --failure wrong-target --pathstyle relative --env container",
    "support": [
@@ -11349,6 +11704,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data tab-regression --failure cancel-midrun --pathstyle relative --env container",
    "support": [
@@ -11383,6 +11739,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation trial --data tab-regression --failure ctrl-c --pathstyle spaces --env toolbox",
    "support": [
@@ -11418,6 +11775,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation plan --data tab-regression --failure empty-dataset --pathstyle absolute --env container",
    "support": [
@@ -11453,6 +11811,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation design --data tab-regression --failure missing-file --pathstyle non-ascii --env container",
    "support": [
@@ -11487,6 +11846,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-regression --failure nan-data --pathstyle other-cwd --env container",
    "support": [
@@ -11521,6 +11881,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data tab-regression --failure no-network --pathstyle absolute --env container",
    "support": [
@@ -11555,6 +11916,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation standalone --data tab-regression --failure none --pathstyle home-unset --env container",
    "support": [
@@ -11590,6 +11952,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data tab-regression --failure out-of-disk --pathstyle xdg-config --env container",
    "support": [
@@ -11624,6 +11987,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation explain --data tab-regression --failure port-busy --pathstyle relative --env toolbox",
    "support": [
@@ -11659,6 +12023,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation export --data tab-regression --failure readonly-workspace --pathstyle relative --env toolbox",
    "support": [
@@ -11693,6 +12058,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation sweep --data tab-regression --failure sigkill-resume --pathstyle home-unset --env container",
    "support": [
@@ -11727,6 +12093,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data tab-regression --failure sigterm-resume --pathstyle relative --env container",
    "support": [
@@ -11761,6 +12128,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation trial --data tab-regression --failure two-jobs --pathstyle relative --env toolbox",
    "support": [
@@ -11796,6 +12164,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data tab-regression --failure unreadable-file --pathstyle spaces --env toolbox",
    "support": [
@@ -11830,6 +12199,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data tab-regression --failure wrong-target --pathstyle spaces --env container",
    "support": [
@@ -11864,6 +12234,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-tiny --failure missing-file --pathstyle absolute --env container",
    "support": [
@@ -11899,6 +12270,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation plan --data tab-tiny --failure no-network --pathstyle relative --env toolbox",
    "support": [
@@ -11934,6 +12306,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data tab-tiny --failure none --pathstyle spaces --env container",
    "support": [
@@ -11968,6 +12341,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data tab-tiny --failure none --pathstyle home-unset --env container",
    "support": [
@@ -12002,6 +12376,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-tiny --failure no-network --pathstyle non-ascii --env container",
    "support": [
@@ -12036,6 +12411,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-tiny --failure none --pathstyle other-cwd --env container",
    "support": [
@@ -12070,6 +12446,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-tiny --failure none --pathstyle xdg-config --env container",
    "support": [
@@ -12105,6 +12482,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data timeseries --failure missing-file --pathstyle absolute --env container",
    "support": [
@@ -12141,6 +12519,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation plan --data timeseries --failure nan-data --pathstyle relative --env toolbox",
    "support": [
@@ -12177,6 +12556,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation trial --data timeseries --failure no-network --pathstyle spaces --env container",
    "support": [
@@ -12212,6 +12592,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation export --data timeseries --failure none --pathstyle non-ascii --env container",
    "support": [
@@ -12247,6 +12628,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation sweep --data timeseries --failure none --pathstyle home-unset --env container",
    "support": [
@@ -12282,6 +12664,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation report --data timeseries --failure none --pathstyle other-cwd --env container",
    "support": [
@@ -12317,6 +12700,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation standalone --data timeseries --failure none --pathstyle xdg-config --env container",
    "support": [
@@ -12352,6 +12736,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation paper-check --data tab-binary --failure bad-json --pathstyle spaces --env container",
    "support": [
@@ -12387,6 +12772,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data tab-binary --failure readonly-workspace --pathstyle spaces --env toolbox",
    "support": [
@@ -12422,6 +12808,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation check-spec --data tab-regression --failure port-busy --pathstyle non-ascii --env container",
    "support": [
@@ -12457,6 +12844,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation export --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -12492,6 +12880,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation report --data tab-binary --failure none --pathstyle absolute --env toolbox",
    "support": [
@@ -12527,6 +12916,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation explain --data tab-multiclass --failure none --pathstyle spaces --env container",
    "support": [
@@ -12562,6 +12952,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation paper-check --data tab-binary --failure none --pathstyle relative --env toolbox",
    "support": [
@@ -12597,6 +12988,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation report --data tab-multiclass --failure none --pathstyle relative --env container",
    "support": [
@@ -12631,6 +13023,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation paper-check --data tab-binary --failure bad-json --pathstyle non-ascii --env container",
    "support": [
@@ -12665,6 +13058,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data tab-binary --failure out-of-disk --pathstyle relative --env container",
    "support": [
@@ -12699,6 +13093,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation trial --data tab-binary --failure readonly-workspace --pathstyle non-ascii --env toolbox",
    "support": [
@@ -12733,6 +13128,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation design --data tab-binary --failure unreadable-file --pathstyle non-ascii --env toolbox",
    "support": [
@@ -12767,6 +13163,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry ui --operation report --data tab-regression --failure none --pathstyle spaces --env container",
    "support": [
@@ -12801,6 +13198,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation notebook --data tab-multiclass --failure none --pathstyle relative --env container",
    "support": [
@@ -12835,6 +13233,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation standalone --data tab-binary --failure none --pathstyle absolute --env toolbox",
    "support": [
@@ -12869,6 +13268,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation paper-check --data tab-binary --failure bad-json --pathstyle home-unset --env container",
    "support": [
@@ -12903,6 +13303,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation sweep --data tab-binary --failure bad-json --pathstyle other-cwd --env container",
    "support": [
@@ -12937,6 +13338,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation sweep --data tab-binary --failure bad-json --pathstyle xdg-config --env container",
    "support": [
@@ -12972,6 +13374,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation design --data tab-binary --failure cancel-midrun --pathstyle home-unset --env container",
    "support": [
@@ -13007,6 +13410,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation design --data tab-binary --failure cancel-midrun --pathstyle non-ascii --env container",
    "support": [
@@ -13042,6 +13446,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation design --data tab-binary --failure cancel-midrun --pathstyle other-cwd --env container",
    "support": [
@@ -13077,6 +13482,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation design --data tab-binary --failure cancel-midrun --pathstyle xdg-config --env container",
    "support": [
@@ -13111,6 +13517,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure ctrl-c --pathstyle home-unset --env container",
    "support": [
@@ -13145,6 +13552,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure ctrl-c --pathstyle non-ascii --env container",
    "support": [
@@ -13179,6 +13587,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure ctrl-c --pathstyle other-cwd --env container",
    "support": [
@@ -13213,6 +13622,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure ctrl-c --pathstyle xdg-config --env container",
    "support": [
@@ -13247,6 +13657,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure empty-dataset --pathstyle spaces --env container",
    "support": [
@@ -13281,6 +13692,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure nan-data --pathstyle absolute --env container",
    "support": [
@@ -13315,6 +13727,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure out-of-disk --pathstyle home-unset --env container",
    "support": [
@@ -13349,6 +13762,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure out-of-disk --pathstyle other-cwd --env container",
    "support": [
@@ -13383,6 +13797,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure out-of-disk --pathstyle spaces --env container",
    "support": [
@@ -13418,6 +13833,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data tab-binary --failure port-busy --pathstyle home-unset --env container",
    "support": [
@@ -13453,6 +13869,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation plan --data tab-binary --failure port-busy --pathstyle other-cwd --env container",
    "support": [
@@ -13488,6 +13905,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data tab-binary --failure port-busy --pathstyle spaces --env container",
    "support": [
@@ -13523,6 +13941,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation check-spec --data tab-binary --failure port-busy --pathstyle xdg-config --env container",
    "support": [
@@ -13557,6 +13976,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation notebook --data tab-regression --failure readonly-workspace --pathstyle home-unset --env toolbox",
    "support": [
@@ -13591,6 +14011,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation notebook --data tab-binary --failure readonly-workspace --pathstyle other-cwd --env toolbox",
    "support": [
@@ -13625,6 +14046,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation notebook --data tab-binary --failure readonly-workspace --pathstyle xdg-config --env toolbox",
    "support": [
@@ -13659,6 +14081,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure sigkill-resume --pathstyle absolute --env container",
    "support": [
@@ -13693,6 +14116,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure sigkill-resume --pathstyle non-ascii --env container",
    "support": [
@@ -13727,6 +14151,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure sigkill-resume --pathstyle spaces --env container",
    "support": [
@@ -13761,6 +14186,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure sigterm-resume --pathstyle home-unset --env container",
    "support": [
@@ -13795,6 +14221,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure sigterm-resume --pathstyle spaces --env container",
    "support": [
@@ -13829,6 +14256,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure sigterm-resume --pathstyle xdg-config --env container",
    "support": [
@@ -13864,6 +14292,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data tab-binary --failure two-jobs --pathstyle home-unset --env container",
    "support": [
@@ -13899,6 +14328,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data tab-binary --failure two-jobs --pathstyle non-ascii --env container",
    "support": [
@@ -13934,6 +14364,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data tab-binary --failure two-jobs --pathstyle other-cwd --env container",
    "support": [
@@ -13969,6 +14400,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data tab-binary --failure two-jobs --pathstyle spaces --env container",
    "support": [
@@ -14004,6 +14436,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-http --operation design --data tab-binary --failure two-jobs --pathstyle xdg-config --env container",
    "support": [
@@ -14038,6 +14471,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure unreadable-file --pathstyle home-unset --env toolbox",
    "support": [
@@ -14072,6 +14506,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure unreadable-file --pathstyle other-cwd --env toolbox",
    "support": [
@@ -14106,6 +14541,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure unreadable-file --pathstyle xdg-config --env toolbox",
    "support": [
@@ -14140,6 +14576,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure wrong-target --pathstyle home-unset --env container",
    "support": [
@@ -14174,6 +14611,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure wrong-target --pathstyle other-cwd --env container",
    "support": [
@@ -14208,6 +14646,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation design --data tab-binary --failure wrong-target --pathstyle xdg-config --env container",
    "support": [
@@ -14244,6 +14683,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation check-spec --data image --failure none --pathstyle absolute --env container",
    "support": [
@@ -14280,6 +14720,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation check-spec --data timeseries --failure none --pathstyle other-cwd --env container",
    "support": [
@@ -14315,6 +14756,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation check-spec --data tab-binary --failure none --pathstyle home-unset --env container",
    "support": [
@@ -14351,6 +14793,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation explain --data image --failure none --pathstyle non-ascii --env container",
    "support": [
@@ -14387,6 +14830,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation explain --data timeseries --failure none --pathstyle other-cwd --env container",
    "support": [
@@ -14422,6 +14866,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation explain --data tab-binary --failure none --pathstyle home-unset --env container",
    "support": [
@@ -14457,6 +14902,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation explain --data tab-binary --failure none --pathstyle xdg-config --env container",
    "support": [
@@ -14493,6 +14939,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation export --data image --failure none --pathstyle spaces --env container",
    "support": [
@@ -14528,6 +14975,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation export --data tab-multiclass --failure none --pathstyle other-cwd --env container",
    "support": [
@@ -14563,6 +15011,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation export --data tab-binary --failure none --pathstyle home-unset --env container",
    "support": [
@@ -14598,6 +15047,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry mcp-stdio --operation export --data tab-binary --failure none --pathstyle xdg-config --env container",
    "support": [
@@ -14632,6 +15082,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation notebook --data tab-binary --failure none --pathstyle non-ascii --env container",
    "support": [
@@ -14666,6 +15117,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation notebook --data tab-binary --failure none --pathstyle spaces --env container",
    "support": [
@@ -14700,6 +15152,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation paper-check --data tab-binary --failure none --pathstyle other-cwd --env container",
    "support": [
@@ -14734,6 +15187,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation paper-check --data tab-binary --failure none --pathstyle xdg-config --env container",
    "support": [
@@ -14768,6 +15222,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation report --data tab-binary --failure none --pathstyle non-ascii --env container",
    "support": [
@@ -14802,6 +15257,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation report --data tab-binary --failure none --pathstyle xdg-config --env container",
    "support": [
@@ -14837,6 +15293,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation standalone --data image --failure none --pathstyle relative --env container",
    "support": [
@@ -14871,6 +15328,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation standalone --data tab-multiclass --failure none --pathstyle spaces --env container",
    "support": [
@@ -14905,6 +15363,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation standalone --data tab-binary --failure none --pathstyle non-ascii --env container",
    "support": [
@@ -14939,6 +15398,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation standalone --data tab-binary --failure none --pathstyle other-cwd --env container",
    "support": [
@@ -14973,6 +15433,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/row.py\" --entry cli --operation trial --data tab-binary --failure none --pathstyle absolute --env container",
    "support": [
@@ -15000,6 +15461,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/research.py\" consistency",
    "support": [
@@ -15027,6 +15489,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/research.py\" leakage",
    "support": [
@@ -15054,6 +15517,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/research.py\" package",
    "support": [
@@ -15082,6 +15546,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/research.py\" reproducible",
    "support": [
@@ -15109,6 +15574,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/research.py\" seed",
    "support": [
@@ -15136,6 +15602,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/research.py\" verdict",
    "support": [
@@ -15165,6 +15632,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/research2.py\" breast-cancer",
    "support": [
@@ -15195,6 +15663,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/research2.py\" diabetes",
    "support": [
@@ -15225,6 +15694,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/research2.py\" digits",
    "support": [
@@ -15255,6 +15725,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/research2.py\" hsi",
    "support": [
@@ -15285,6 +15756,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/research2.py\" timeseries",
    "support": [
@@ -15315,6 +15787,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/research2.py\" wine",
    "support": [
@@ -15349,6 +15822,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet start --sample audio --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
    "support": [],
@@ -15377,6 +15851,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet doctor --offline --no-smoke; echo \"doctor rc=$?\"; dlnet doctor --offline --no-smoke --json | head -c 300; dlnet plugins; dlnet plugins --json | head -c 300",
    "support": [],
@@ -15406,6 +15881,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet start --sample forecasting --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
    "support": [],
@@ -15434,6 +15910,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet start --sample graph --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
    "support": [],
@@ -15462,6 +15939,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet start --sample hsi --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
    "support": [],
@@ -15490,6 +15968,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet start --sample hsi_sr --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
    "support": [],
@@ -15518,6 +15997,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet start --sample image_classification --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
    "support": [],
@@ -15546,6 +16026,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet start --sample image_reconstruction --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
    "support": [],
@@ -15574,6 +16055,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet start --sample image_segmentation --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
    "support": [],
@@ -15600,6 +16082,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "printf \"a,b,y\n0,0,0\\n1,3,0\\n2,1,0\\n3,4,0\\n4,2,1\\n5,0,1\\n6,3,1\\n0,1,0\\n1,4,0\\n2,2,0\\n3,0,0\\n4,3,1\\n5,1,1\\n6,4,1\\n0,2,0\\n1,0,0\\n2,3,0\\n3,1,0\\n4,4,1\\n5,2,1\\n6,0,1\\n0,3,0\\n1,1,0\\n2,4,0\\n3,2,0\\n4,0,1\\n5,3,1\\n6,1,1\\n0,4,0\\n1,2,0\\n2,0,0\\n3,3,0\\n4,1,1\\n5,4,1\\n6,2,1\\n0,0,0\\n1,3,0\\n2,1,0\\n3,4,0\\n4,2,1\\n5,0,1\\n6,3,1\\n0,1,0\\n1,4,0\\n2,2,0\\n3,0,0\\n4,3,1\\n5,1,1\\n6,4,1\\n0,2,0\\n1,0,0\\n2,3,0\\n3,1,0\\n4,4,1\\n5,2,1\\n6,0,1\\n0,3,0\\n1,1,0\\n2,4,0\\n3,2,0\\n4,0,1\\n5,3,1\\n6,1,1\\n0,4,0\\n1,2,0\\n2,0,0\\n3,3,0\\n4,1,1\\n5,4,1\\n6,2,1\\n0,0,0\\n1,3,0\\n2,1,0\\n3,4,0\\n4,2,1\\n5,0,1\\n6,3,1\\n0,1,0\\n1,4,0\\n2,2,0\\n3,0,0\\n4,3,1\\n5,1,1\\n6,4,1\\n0,2,0\\n1,0,0\\n2,3,0\\n3,1,0\\n4,4,1\\n5,2,1\\n6,0,1\\n0,3,0\\n1,1,0\\n2,4,0\\n3,2,0\\n4,0,1\\n5,3,1\\n6,1,1\\n0,4,0\\n1,2,0\\n2,0,0\\n3,3,0\\n4,1,1\\n5,4,1\\n6,2,1\\n0,0,0\\n1,3,0\\n2,1,0\\n3,4,0\\n4,2,1\\n5,0,1\\n6,3,1\\n0,1,0\\n1,4,0\\n2,2,0\\n3,0,0\\n4,3,1\\n5,1,1\\n6,4,1\\n0,2,0\\n\" > \"$SCRATCH/own.csv\"; dlnet start --data \"$SCRATCH/own.csv\" --target y --out \"$SCRATCH/o\" --budget 30s --json 2>&1; echo \"rc=$?\"",
    "support": [
@@ -15630,6 +16113,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet start --sample recsys --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
    "support": [],
@@ -15662,6 +16146,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet start --sample tabular --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
    "support": [],
@@ -15690,6 +16175,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet start --sample timeseries --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
    "support": [],
@@ -15720,6 +16206,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet start --sample volume --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
    "support": [],
@@ -15775,6 +16262,7 @@
    "needs": [
     "browser"
    ],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/ui_browser.py\"",
    "support": [
@@ -15809,6 +16297,7 @@
    "needs": [
     "browser-drive"
    ],
+   "pending": "",
    "reason": "",
    "steps": "/opt/qa-pw/bin/python \"$SUPPORT/ui_drive.py\" keyboard",
    "support": [
@@ -15867,6 +16356,7 @@
    "needs": [
     "browser-drive"
    ],
+   "pending": "",
    "reason": "",
    "steps": "/opt/qa-pw/bin/python \"$SUPPORT/ui_drive.py\" mouse",
    "support": [
@@ -15890,6 +16380,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "needs the page token to age out (hours) or a hand-edited server",
    "steps": "",
    "support": [],
@@ -16017,6 +16508,7 @@
    "image": "",
    "isolated": false,
    "needs": [],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/ui_probe.py\"",
    "support": [
@@ -16047,6 +16539,7 @@
    "needs": [
     "upgrade"
    ],
+   "pending": "",
    "reason": "",
    "steps": "dlnet run-script \"$SUPPORT/upgrade_probe.py\"",
    "support": [

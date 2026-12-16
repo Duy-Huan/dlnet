@@ -15,7 +15,7 @@ import inventory
 
 DEFAULTS = {
     "axes": {}, "covers": [], "needs": [], "timeout": 300, "steps": "", "expect": [], "cleanup": "",
-    "support": [], "reason": "", "human_steps": "", "isolated": False, "image": "", "tier": "automated",
+    "support": [], "reason": "", "human_steps": "", "isolated": False, "image": "", "tier": "automated", "pending": "",
 }  # fmt: skip
 
 # what an operation touches, per entry point (inventory ids)
@@ -331,6 +331,41 @@ def research2_scenarios() -> list[dict]:
     ]  # fmt: skip
 
 
+def chat_scenarios() -> list[dict]:
+    """The Chat page of v2.7.0 (upgrade/v2.7.0.md), written before the feature.
+
+    `pending` makes the runner report PENDING while the page is missing (the driver prints
+    `CHAT FEATURE MISSING`), a FAIL if it crashes, and UNEXPECTED PASS once it works. They cover no
+    inventory item yet: when the Chat route, `dlnet chat` and the chat MCP tools land in the code,
+    regenerate the inventory and add them to `covers`, then remove `pending`.
+    """
+    out = []
+    for mode, what in (
+        (
+            "mouse",
+            "new session, model picker, send, streamed reply, usage panel, Continue in..., Undo",
+        ),
+        (
+            "keyboard",
+            "the same flow with Tab / Enter / Esc / the `/` menu only, focus names and no trap",
+        ),
+    ):
+        out.append(
+            sc(
+                f"CHAT-drive-{mode}",
+                f"Chat page by {mode} against fake claude / codex / agy CLIs on PATH: {what}",
+                "CHAT",
+                needs=["browser-drive"],
+                support=["lib.py", "ui_drive.py", "chat_drive.py", "fake_agent.py"],
+                timeout=1500,
+                pending="v2.7.0 Chat page (upgrade/v2.7.0.md) is not built yet",
+                steps=f'/opt/qa-pw/bin/python "$SUPPORT/chat_drive.py" {mode}',
+                expect=["exit 0", f"stdout matches: CHAT_DRIVE_{mode.upper()} DONE ok=\\d+ bad=0"],
+            )
+        )
+    return out
+
+
 def upgrade_scenarios() -> list[dict]:
     return [
         sc(
@@ -390,6 +425,7 @@ def all_scenarios(spec: dict, rows: list[dict]) -> list[dict]:
     out += ops_scenarios()
     out += start_scenarios()
     out += research2_scenarios()
+    out += chat_scenarios()
     out += upgrade_scenarios()
     ax = spec["axes"]
 

@@ -59,7 +59,7 @@ EXPECT = re.compile(
 @dataclass
 class Outcome:
     scenario: dict
-    status: str  # PASS | FAIL | SKIPPED | NOT RUN
+    status: str  # PASS | FAIL | SKIPPED | NOT RUN | PENDING | UNEXPECTED PASS
     reason: str = ""
     tail: str = ""
     log: str = ""
@@ -296,6 +296,72 @@ def probe_need(t: Target, need: str, cache: dict, ctx: dict) -> str:
         return why
 
 
+MISSING = re.compile(r"FEATURE MISSING:? ?(.*)")
+
+
+def apply_pending(sc: dict, rc: int, out: str, problems: list[str]) -> Outcome | None:
+    """A scenario for a feature that does not exist yet (`pending` in the generator).
+
+    It runs for real and must fail *cleanly*: its script prints `... FEATURE MISSING: <what>`.
+    That is PENDING (reported, not a failure). A crash without the marker is a FAIL, and a pass
+    is UNEXPECTED PASS (the feature arrived: remove the mark). None when the scenario is not pending.
+    """
+    if not sc.get("pending"):
+        return None
+    if not problems and rc == 0:
+        return Outcome(
+            sc, "UNEXPECTED PASS",
+            f"the feature exists now ({sc['pending']}): remove `pending` from the generator",
+            rs.tail(out, 3), out,
+        )  # fmt: skip
+    m = MISSING.search(out)
+    if m:
+        return Outcome(
+            sc,
+            "PENDING",
+            f"{sc['pending']}: {m.group(1).strip() or 'feature missing'}",
+            rs.tail(out, 3),
+            out,
+        )
+    return Outcome(
+        sc, "FAIL",
+        "pending scenario failed without the feature-missing marker: " + "; ".join(problems or [f"exit {rc}"]),
+        rs.tail(out, 25), out,
+    )  # fmt: skip
+
+
+def plan_upgrade(
+    old: str | None, new: str | None, new_rpm: Path | None, old_rpm: Path | None
+) -> tuple[str | None, str | None]:
+    """Validate an upgrade run and return (old version, new version).
+
+    The old package is a release asset (`--upgrade-from X`) or a local file (`--upgrade-from-rpm`);
+    the new one is `--version Y` (release asset) or `--rpm` (a build, named DLNet-Y-linux-x64.rpm).
+    """
+
+    def of(path: Path | None) -> str | None:
+        m = re.search(r"DLNet-(\d+\.\d+\.\d+)-linux-x64\.rpm$", path.name) if path else None
+        return m.group(1) if m else None
+
+    if old_rpm and not old:
+        old = of(old_rpm)
+    if not (new or new_rpm):
+        raise ValueError("an upgrade run needs --version or --rpm for the version under test")
+    if not new and new_rpm:
+        new = of(new_rpm)
+        if not new:
+            raise ValueError(
+                f"cannot read a version from {new_rpm.name}: name it DLNet-X.Y.Z-linux-x64.rpm"
+            )
+    if old and new:
+        a, b = (tuple(int(x) for x in v.split(".")) for v in (old, new))
+        if a == b:
+            raise ValueError(f"upgrade from the same version {old}")
+        if a > b:
+            raise ValueError(f"upgrade from {old} to the older {new}")
+    return old, new
+
+
 def run_scenario(sc: dict, t: Target, ctx: dict, cache: dict, art_dir: Path) -> Outcome:
     if sc["tier"] == "human":
         return Outcome(sc, "NOT RUN", "human tier: " + sc["reason"])
@@ -348,6 +414,9 @@ def run_scenario(sc: dict, t: Target, ctx: dict, cache: dict, art_dir: Path) -> 
                 if not ok
             ]
             host.exec(f"test -d /tmp/dlnet-qm-art/{Path(scratch).name}", 30)
+            pend = apply_pending(sc, rc, out, problems)
+            if pend:
+                return pend
             if not problems and "ROW SKIP" in out:
                 why = re.search(r"ROW SKIP (.*)", out)
                 return Outcome(sc, "SKIPPED", why.group(1) if why else "row skipped", log=out)
@@ -433,7 +502,8 @@ def render_report(
     results: list[Outcome], env: dict[str, str], version: str, target: str, date: str
 ) -> str:
     counts = {
-        s: sum(r.status == s for r in results) for s in ("PASS", "FAIL", "SKIPPED", "NOT RUN")
+        s: sum(r.status == s for r in results)
+        for s in ("PASS", "FAIL", "SKIPPED", "NOT RUN", "PENDING", "UNEXPECTED PASS")
     }
     lines = [
         f"# QA matrix run - DLNet {version} on {target}", "", f"Date: {date}  ",
@@ -453,6 +523,12 @@ def render_report(
             lines.append(f"- {r.scenario['id']}: {r.scenario['title']} ({r.reason})")
             if r.scenario.get("human_steps"):
                 lines.append(f"  - steps: {r.scenario['human_steps'].replace(chr(10), ' ')}")
+    pend = [r for r in results if r.status in ("PENDING", "UNEXPECTED PASS")]
+    if pend:
+        lines += ["", "## Pending features", "",
+                  ("These scenarios exist for features not built yet. PENDING is expected; "
+                  "UNEXPECTED PASS means the feature is there and the mark must go."), ""]  # fmt: skip
+        lines += [f"- {r.status} {r.scenario['id']}: {r.reason}" for r in pend]
     for r in results:
         if r.status == "FAIL":
             lines += ["", f"## FAIL {r.scenario['id']}: {r.scenario['title']}", "", f"Reason: {r.reason}", "",
@@ -472,6 +548,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument(
         "--upgrade-from", help="install this release first, create data, update, then run"
+    )
+    ap.add_argument(
+        "--upgrade-from-rpm", type=Path, help="local rpm of the old release (offline upgrade run)"
     )
     ap.add_argument("--update-via", choices=["dnf", "dlnet"], default="dnf")
     ap.add_argument("--target", choices=["container", "toolbox"], default="container")
@@ -493,7 +572,17 @@ def main(argv: list[str] | None = None) -> int:
     if not chosen:
         print("error: no scenario selected", file=sys.stderr)
         return 2
-    version = args.version or project_version()
+    new_version = args.version
+    if args.upgrade_from or args.upgrade_from_rpm:
+        try:
+            old_version, new_version = plan_upgrade(
+                args.upgrade_from, args.version, args.rpm, args.upgrade_from_rpm
+            )
+        except ValueError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+        args.upgrade_from = old_version or "local"
+    version = new_version or project_version()
     report_dir = args.report_dir or ROOT / "qa" / "reports" / version
     date = datetime.date.today().isoformat()
     env: dict[str, str] = {}
@@ -528,10 +617,14 @@ def main(argv: list[str] | None = None) -> int:
             t.upload(HERE / "inventory.json", f"{SUPPORT_IN}/inventory.json")
             if args.upgrade_from:
                 (tmp / "old").mkdir()
-                old = download_assets(args.upgrade_from, tmp / "old")
-                if "rpm" not in old:
-                    raise RuntimeError(f"release {args.upgrade_from} has no rpm asset")
-                prepare_upgrade(t, ctx, old["rpm"], pkgs["rpm"], args.update_via)
+                if args.upgrade_from_rpm:
+                    old_rpm = args.upgrade_from_rpm
+                else:
+                    old = download_assets(args.upgrade_from, tmp / "old")
+                    if "rpm" not in old:
+                        raise RuntimeError(f"release {args.upgrade_from} has no rpm asset")
+                    old_rpm = old["rpm"]
+                prepare_upgrade(t, ctx, old_rpm, pkgs["rpm"], args.update_via)
             _, rh = t.exec('printf %s "$HOME"', 60)
             ctx["real_home"] = rh.strip()
             cache: dict[str, str] = {}
@@ -568,7 +661,7 @@ def main(argv: list[str] | None = None) -> int:
             logs.mkdir(exist_ok=True)
             (logs / f"{r.scenario['id']}.log").write_text(r.log, encoding="utf-8")
     print(f"report: {out}")
-    return 1 if any(r.status == "FAIL" for r in results) else 0
+    return 1 if any(r.status in ("FAIL", "UNEXPECTED PASS") for r in results) else 0
 
 
 if __name__ == "__main__":

@@ -124,7 +124,7 @@ def test_every_scenario_is_complete(matrix):
     assert len(ids) == len(set(ids))
     for s in matrix["scenarios"]:
         assert s["tier"] in ("automated", "agent", "human"), s["id"]
-        assert s["covers"], f"{s['id']} covers nothing"
+        assert s["covers"] or s["pending"], f"{s['id']} covers nothing"
         assert s["title"] and s["timeout"] > 0, s["id"]
         if s["tier"] == "human":
             assert s["human_steps"].strip() and s["reason"], f"{s['id']}: say why and how by hand"
@@ -271,3 +271,69 @@ def test_research_journey_script_knows_the_same_datasets():
     finally:
         sys.path.remove(str(path))
     assert set(mod.SETS) == {"digits", "wine", "breast-cancer", "diabetes", "hsi", "timeseries"}
+
+
+# ------------------------------------------------------------------ pending features (Chat, v2.7.0)
+
+
+def test_chat_scenarios_are_pending_not_skipped(matrix):
+    chat = [s for s in matrix["scenarios"] if s["id"].startswith("CHAT-")]
+    assert {s["id"] for s in chat} >= {"CHAT-drive-mouse", "CHAT-drive-keyboard"}
+    for s in chat:
+        assert s["pending"].startswith("v2.7.0"), s["id"]
+        assert s["tier"] == "automated" and "browser-drive" in s["needs"]
+        assert any("DONE" in e for e in s["expect"]), "a pending scenario still asserts"
+    md = (MATRIX / "matrix.md").read_text(encoding="utf-8")
+    assert "## Pending features" in md and "CHAT-drive-mouse" in md
+
+
+def test_a_pending_scenario_fails_cleanly_until_the_feature_exists(matrix):
+    sc = next(s for s in matrix["scenarios"] if s["id"] == "CHAT-drive-mouse")
+    missing = rm.apply_pending(sc, 1, "x\nCHAT FEATURE MISSING: no Chat section\n", ["exit 0"])
+    assert missing.status == "PENDING" and "no Chat section" in missing.reason
+    crash = rm.apply_pending(sc, 1, "Traceback (most recent call last)\n", ["exit 0"])
+    assert crash.status == "FAIL" and "without the feature-missing marker" in crash.reason
+    passed = rm.apply_pending(sc, 0, "CHAT_DRIVE_MOUSE DONE ok=3 bad=0", [])
+    assert passed.status == "UNEXPECTED PASS" and "remove" in passed.reason
+    plain = {**sc, "pending": ""}
+    assert rm.apply_pending(plain, 1, "", ["exit 0"]) is None
+
+
+def test_report_counts_pending_and_flags_unexpected_pass(matrix):
+    scs = matrix["scenarios"][:2]
+    results = [
+        rm.Outcome(scs[0], "PENDING", "feature missing"),
+        rm.Outcome(scs[1], "UNEXPECTED PASS", "remove the pending mark"),
+    ]
+    text = rm.render_report(results, {}, "9.9.9", "container", "2026-01-01")
+    assert "1 PENDING" in text and "1 UNEXPECTED PASS" in text
+    assert "## Pending features" in text
+
+
+def test_chat_driver_and_fake_agents_exist():
+    sup = MATRIX / "support"
+    assert (sup / "chat_drive.py").is_file() and (sup / "fake_agent.py").is_file()
+    src = (sup / "chat_drive.py").read_text(encoding="utf-8")
+    for word in ("new session", "model", "send", "usage", "handoff", "undo"):
+        assert word in src.lower(), word
+
+
+# ------------------------------------------------------------------ the upgrade path
+
+
+def test_upgrade_plan_needs_both_packages_and_two_versions(tmp_path):
+    rpm = tmp_path / "DLNet-2.6.0-linux-x64.rpm"
+    rpm.write_bytes(b"x")
+    assert rm.plan_upgrade("2.5.0", "2.6.0", None, None) == ("2.5.0", "2.6.0")
+    assert rm.plan_upgrade("2.5.0", None, rpm, None) == ("2.5.0", "2.6.0")
+    with pytest.raises(ValueError, match="needs --version or --rpm"):
+        rm.plan_upgrade("2.5.0", None, None, None)
+    with pytest.raises(ValueError, match="same version"):
+        rm.plan_upgrade("2.6.0", "2.6.0", None, None)
+    with pytest.raises(ValueError, match="older"):
+        rm.plan_upgrade("2.6.0", "2.5.0", None, None)
+    with pytest.raises(ValueError, match="cannot read a version"):
+        rm.plan_upgrade("2.5.0", None, tmp_path / "dev.rpm", None)
+    old = tmp_path / "DLNet-2.5.0-linux-x64.rpm"
+    old.write_bytes(b"x")
+    assert rm.plan_upgrade(None, "2.6.0", None, old) == ("2.5.0", "2.6.0")
