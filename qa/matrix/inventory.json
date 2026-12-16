@@ -613,6 +613,15 @@
   "positional": false,
   "what": "option --max-flops of `dlnet design`"
  },
+ "cli:design:--max-len": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --max-len of `dlnet design`"
+ },
  "cli:design:--max-params": {
   "choices": null,
   "flag": false,
@@ -859,6 +868,7 @@
  },
  "cli:design:--split": {
   "choices": [
+   "auto",
    "pixel",
    "block"
   ],
@@ -2004,6 +2014,15 @@
   "positional": false,
   "what": "option --max-flops of `dlnet plan`"
  },
+ "cli:plan:--max-len": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --max-len of `dlnet plan`"
+ },
  "cli:plan:--max-params": {
   "choices": null,
   "flag": false,
@@ -2259,6 +2278,7 @@
  },
  "cli:plan:--split": {
   "choices": [
+   "auto",
    "pixel",
    "block"
   ],
@@ -2727,6 +2747,7 @@
  },
  "cli:start:--sample": {
   "choices": [
+   "anomaly",
    "audio",
    "forecasting",
    "graph",
@@ -2735,9 +2756,12 @@
    "image_classification",
    "image_reconstruction",
    "image_segmentation",
+   "pointset",
    "recsys",
    "tabular",
+   "text",
    "timeseries",
+   "video",
    "volume"
   ],
   "flag": false,
@@ -4138,6 +4162,10 @@
   "group": "mcp",
   "what": "MCP transport stdio"
  },
+ "plugin:anomaly": {
+  "group": "data",
+  "what": "domain plugin anomaly"
+ },
  "plugin:arrays": {
   "group": "data",
   "what": "domain plugin arrays"
@@ -4182,6 +4210,10 @@
   "group": "data",
   "what": "domain plugin image_segmentation"
  },
+ "plugin:pointset": {
+  "group": "data",
+  "what": "domain plugin pointset"
+ },
  "plugin:recsys": {
   "group": "data",
   "what": "domain plugin recsys"
@@ -4190,6 +4222,10 @@
   "group": "data",
   "what": "domain plugin tabular"
  },
+ "plugin:text": {
+  "group": "data",
+  "what": "domain plugin text"
+ },
  "plugin:timeseries": {
   "group": "data",
   "what": "domain plugin timeseries"
@@ -4197,6 +4233,10 @@
  "plugin:unfold": {
   "group": "data",
   "what": "data of `dlnet unfold`"
+ },
+ "plugin:video": {
+  "group": "data",
+  "what": "domain plugin video"
  },
  "plugin:volume": {
   "group": "data",

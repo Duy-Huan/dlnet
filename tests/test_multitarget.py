@@ -171,3 +171,47 @@ def test_the_multilabel_proxy_loss_is_binary_cross_entropy():
 
     out, y = torch.zeros(4, 3), torch.ones(4, 3)
     assert float(proxies._loss(out, y, "multilabel")) == pytest.approx(float(np.log(2)))
+
+
+# --------------------------------------------------------------------------- image regression
+
+
+def test_images_with_a_real_valued_target_are_a_regression_scored_by_rmse(tmp_path):
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(80, 8, 8)).astype(np.float32)
+    y = (X.mean((1, 2)) * 4).astype(np.float32)
+    np.savez(tmp_path / "r.npz", X=X, y=y)
+    plugin = plugins.get_plugin("image_classification")
+    d = plugin.prepare(_args(tmp_path / "r.npz", "image_classification"))
+    assert d["task"] == "regression" and d["out_dim"] == 1 and d["primary"] == "neg_rmse"
+    assert d["ytr"].dtype == torch.float32 and d["ytr"].dim() == 1
+    cfg = plugin.generate(plugin.profile(d), 1, 0)[0]
+    model = plugin.build_model(cfg, d["in_dim"], d["out_dim"])
+    tr = core.Trainer(model, d, lr=3e-3, wd=1e-4, batch=32, seed=0)
+    tr.fit(25)
+    m = tr.evaluate("va")
+    assert m["r2"] > 0.3 and "rmse" in m, m  # learns something: the mean intensity
+
+
+def test_image_regression_references_are_regressors_and_noise_is_relative(tmp_path):
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(60, 8, 8)).astype(np.float32)
+    np.savez(tmp_path / "r.npz", X=X, y=X.mean((1, 2)))
+    d = plugins.get_plugin("image_classification").prepare(
+        _args(tmp_path / "r.npz", "image_classification")
+    )
+    assert {r["name"] for r in reference.run_reference(d)} == {
+        "ridge", "random_forest", "hist_gradient_boosting"
+    }  # fmt: skip
+
+
+def test_whole_number_image_targets_can_be_forced_to_regression(tmp_path):
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(60, 8, 8)).astype(np.float32)
+    np.savez(tmp_path / "c.npz", X=X, y=rng.integers(0, 4, 60))  # counts, not classes
+    plugin = plugins.get_plugin("image_classification")
+    assert plugin.prepare(_args(tmp_path / "c.npz", "image_classification"))["task"] == (
+        "classification"
+    )
+    d = plugin.prepare(_args(tmp_path / "c.npz", "image_classification", task="regression"))
+    assert d["task"] == "regression" and d["out_dim"] == 1

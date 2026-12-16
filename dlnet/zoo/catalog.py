@@ -65,6 +65,7 @@ KIND_DOMAINS = {
 }
 MODULE_DOMAINS = {
     "ops_hsi": "hsi",
+    "ops_text": "text",
     "ops_sr": "super-resolution",
     "ops_hsisr_transformer": "super-resolution",
     "ops_hsisr_tensor": "super-resolution",

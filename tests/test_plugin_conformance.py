@@ -102,6 +102,75 @@ def _images_multilabel(tmp, leak):
     return tmp / "i.npz", []
 
 
+def _images_regression(tmp, leak):
+    X, _ = _images()
+    y = (X.mean((1, 2)) * 3.0 + 0.1 * np.random.default_rng(1).normal(size=len(X))).astype(
+        np.float32
+    )
+    if leak:
+        X, y = _duplicate(X), _duplicate(y)
+    np.savez(tmp / "i.npz", X=X, y=y)
+    return tmp / "i.npz", []
+
+
+def _anomaly(tmp, leak):
+    """Normal images with a gradient plus noise; anomalies carry a bright patch. The planted leak
+    repeats every image, so evaluation images are exact copies of training ones."""
+    rng = np.random.default_rng(0)
+    lab = (rng.random(100) < 0.3).astype(np.int64)
+    X = rng.normal(scale=0.3, size=(100, 8, 8)).astype(np.float32) + np.linspace(0, 1, 8)
+    X[lab == 1, 2:6, 2:6] += 2.0
+    if leak:
+        X, lab = _duplicate(X), _duplicate(lab)
+    np.savez(tmp / "an.npz", X=X, anomaly=lab)
+    return tmp / "an.npz", []
+
+
+def _text(tmp, leak):
+    """Short documents of two word lists; the planted leak is a copy of every document under a new
+    document id, which no split by document can keep apart."""
+    rng = np.random.default_rng(0)
+    doc = np.repeat(np.arange(24), 3)
+    y = (doc % 2).astype(int)
+    words = [["alpha", "beta", "gamma"], ["delta", "omega", "sigma"]]
+    text = np.array([" ".join(rng.choice(words[c], 4)) for c in y], dtype="U40")
+    if leak:
+        text, y, doc = _duplicate(text), _duplicate(y), np.concatenate([doc, doc + 100])
+    np.savez(tmp / "tx.npz", text=text, y=y, document=doc)
+    return tmp / "tx.npz", ["--max-len", "24"]
+
+
+def _pointset(tmp, leak):
+    """Point clouds of 12 objects (two spreads); the planted leak is a copy of every object under a
+    new object id, which no split by object can keep apart."""
+    rng = np.random.default_rng(0)
+    obj = np.repeat(np.arange(12), 6)
+    y = (obj % 2).astype(int)
+    pts = (rng.normal(size=(72, 16, 3)) * np.where(y == 1, 2.0, 1.0)[:, None, None]).astype(
+        np.float32
+    )
+    if leak:
+        pts, y, obj = _duplicate(pts), _duplicate(y), np.concatenate([obj, obj + 100])
+    np.savez(tmp / "pc.npz", points=pts, y=y, object=obj)
+    return tmp / "pc.npz", []
+
+
+def _video(tmp, leak):
+    """Clips of 12 videos (a patch that moves or not); the planted leak is a copy of every video
+    under a new video id, which no split by video can keep apart."""
+    rng = np.random.default_rng(0)
+    vid = np.repeat(np.arange(12), 6)
+    y = (vid % 2).astype(int)
+    clip = rng.normal(scale=0.4, size=(72, 4, 8, 8)).astype(np.float32)
+    for i in np.flatnonzero(y):
+        for f in range(4):
+            clip[i, f, f : f + 3, 2:5] += 2.0
+    if leak:
+        clip, y, vid = _duplicate(clip), _duplicate(y), np.concatenate([vid, vid + 100])
+    np.savez(tmp / "vd.npz", clip=clip, y=y, video=vid)
+    return tmp / "vd.npz", []
+
+
 def _images(n=90, s=8):
     rng = np.random.default_rng(0)
     X = rng.normal(scale=0.5, size=(n, s, s)).astype(np.float32)
@@ -264,8 +333,13 @@ DATASETS = {
     "audio": _audio,
     "volume": _volume,
     "forecasting": _forecasting,
+    "anomaly": _anomaly,
+    "text": _text,
+    "pointset": _pointset,
+    "video": _video,
     "tabular:multioutput": _tabular_multioutput,
     "tabular:multilabel": _tabular_multilabel,
+    "image_classification:regression": _images_regression,
     "image_classification:multilabel": _images_multilabel,
     "image_classification:multioutput": _images_multioutput,
     "timeseries:multioutput": _timeseries_multioutput,

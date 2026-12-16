@@ -158,7 +158,7 @@ def test_numeric_text_columns_are_read_as_numbers(tmp_path):
 def test_hsi_pixel_split_warns_about_spatial_leakage(hsi_npz, tmp_path):
     out = tmp_path / "o"
     argv = ["design", "--data", str(hsi_npz), "--budget", "20ep", "--topk", "1", "--per-family", "1",
-            "--zoo", "2", "--evolve", "0", "--no-proxies", "--threads", "1", "--out", str(out)]  # fmt: skip
+            "--zoo", "2", "--evolve", "0", "--no-proxies", "--threads", "1", "--split", "pixel", "--out", str(out)]  # fmt: skip
     assert cli.main(argv) == 0
     board = json.loads((out / "leaderboard.json").read_text())
     assert any("spatial leakage" in w for w in board["warnings"])

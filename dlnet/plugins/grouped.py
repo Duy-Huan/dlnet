@@ -57,7 +57,7 @@ class GroupedPlugin(ArrayPlugin):
             g_key = None
         asked = getattr(args, "task", "auto")
         task = core.detect_task(y, labels=True) if asked == "auto" else asked
-        d = array_data.build(X, y, self.kind, task, seed=args.seed, groups=groups)
+        d = array_data.build_any(X, y, self.kind, task, seed=args.seed, groups=groups)
         d["warnings"] = warns
         d["keys"] = {"x_key": x_key, "y_key": y_key or "y", "group_key": g_key}
         return d

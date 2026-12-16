@@ -125,7 +125,7 @@ def test_forward_shape():
     cfg = json.load(open(Path(__file__).parent.parent / "config.yaml"))
     m = build_model(cfg["arch"], cfg["in_dim"], cfg["out_dim"]).eval()
     kind, shape = cfg["data"]["kind"], cfg["data"]["shape"]
-    if kind == "ids":  # shape = cardinalities of the id fields
+    if kind in ("ids", "text"):  # shape = cardinalities of the id fields
         x = torch.stack([torch.randint(0, c, (4,)) for c in shape], 1)
     elif kind == "graph":  # shape = (N, F + N): features, then a symmetric adjacency
         n = shape[0]
@@ -204,6 +204,10 @@ SPACE = {
         for f in recipes.SEGMENTATION
     },
     "cnn3d": {"width": [8, 16], "depth": [2, 3], "dropout": [0.0, 0.2]},
+    **{
+        f: {"width": [16, 32, 64], "depth": [1, 2], "dropout": [0.0, 0.2]}
+        for f in (*recipes.TEXT, *recipes.POINTSET)
+    },
     "resnet3d": {"width": [8, 16], "depth": [1, 2], "dropout": [0.0, 0.2]},
     "tcn": {"width": [32, 64], "depth": [2, 3, 4], "dropout": [0.0, 0.1], "kernel": [3, 5, 7]},
     "gru": {"width": [32, 64], "depth": [1, 2], "dropout": [0.0, 0.1]},
@@ -475,7 +479,7 @@ class ImageReconstructionPlugin(ArrayPlugin):
             return 0.0
         try:
             with np.load(path) as z:
-                label_free = "X" in z.files and not {"y", "A"} & set(z.files)
+                label_free = "X" in z.files and not {"y", "A", "anomaly"} & set(z.files)
                 return 0.95 if label_free and z["X"].ndim in (3, 4) else 0.0
         except (OSError, ValueError):
             return 0.0

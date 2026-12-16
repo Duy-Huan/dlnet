@@ -103,16 +103,18 @@ def _recsys(folder: Path) -> tuple[Path, str]:
 
 def _hsi(folder: Path) -> tuple[Path, str]:
     rng = np.random.default_rng(0)
-    h = w = 32
+    h = w = 48
     bands, k = 30, 4
-    gt = np.zeros((h, w), dtype=np.int64)
-    gt[: h // 2, : w // 2], gt[: h // 2, w // 2 :] = 1, 2
-    gt[h // 2 :, : w // 2], gt[h // 2 :, w // 2 :] = 3, 4
+    # diagonal stripes: every 16x16 block of the default block split holds all four classes
+    gt = 1 + ((np.arange(h)[:, None] + np.arange(w)[None, :]) // 6) % k
     base = np.cumsum(rng.normal(size=(k, bands)), axis=1)
     cube = (base[gt - 1] + rng.normal(scale=0.8, size=(h, w, bands))).astype(np.float32)
     p = folder / "sample_hsi.npz"
-    np.savez(p, cube=cube, gt=gt)
-    return p, "a 32x32 hyperspectral scene with 30 bands and 4 land-cover classes"
+    np.savez(p, cube=cube, gt=gt.astype(np.int64))
+    return (
+        p,
+        "a 48x48 hyperspectral scene with 30 bands and 4 land-cover classes (diagonal stripes)",
+    )
 
 
 def _hsi_sr(folder: Path) -> tuple[Path, str]:
@@ -157,6 +159,50 @@ def _forecasting(folder: Path) -> tuple[Path, str]:
     return p, "one seasonal series of 600 steps and 2 channels to forecast"
 
 
+def _anomaly(folder: Path) -> tuple[Path, str]:
+    rng = np.random.default_rng(0)
+    lab = (rng.random(200) < 0.25).astype(np.int64)
+    X = rng.normal(scale=0.3, size=(200, 12, 12)).astype(np.float32) + np.linspace(0, 1, 12)
+    X[lab == 1, 3:9, 3:9] += 2.0
+    p = folder / "sample_anomaly.npz"
+    np.savez(p, X=X, anomaly=lab)
+    return p, "200 grey 12x12 images, a quarter anomalous (a bright patch)"
+
+
+def _text(folder: Path) -> tuple[Path, str]:
+    rng = np.random.default_rng(0)
+    doc = np.repeat(np.arange(40), 4)
+    y = (doc % 2).astype(int)
+    words = [["alpha", "beta", "gamma", "delta"], ["omega", "sigma", "theta", "kappa"]]
+    text = np.array([" ".join(rng.choice(words[c], 6)) for c in y], dtype="U64")
+    p = folder / "sample_text.npz"
+    np.savez(p, text=text, y=y, document=doc)
+    return p, "160 short passages of 40 documents, 2 classes (two word lists)"
+
+
+def _pointset(folder: Path) -> tuple[Path, str]:
+    rng = np.random.default_rng(0)
+    obj = np.repeat(np.arange(30), 4)
+    y = (obj % 2).astype(int)
+    pts = rng.normal(size=(len(y), 24, 3)) * np.where(y == 1, 2.0, 1.0)[:, None, None]
+    p = folder / "sample_points.npz"
+    np.savez(p, points=pts.astype(np.float32), y=y, object=obj)
+    return p, "120 point clouds of 24 points from 30 objects, 2 classes (tight or wide)"
+
+
+def _video(folder: Path) -> tuple[Path, str]:
+    rng = np.random.default_rng(0)
+    vid = np.repeat(np.arange(24), 4)
+    y = (vid % 2).astype(int)
+    clip = rng.normal(scale=0.4, size=(len(y), 4, 8, 8)).astype(np.float32)
+    for i in np.flatnonzero(y):
+        for f in range(4):
+            clip[i, f, f : f + 3, 2:5] += 2.0
+    p = folder / "sample_clips.npz"
+    np.savez(p, clip=clip, y=y, video=vid)
+    return p, "96 clips of 4 frames (8x8) from 24 videos, 2 classes (a patch moves or not)"
+
+
 SAMPLES: dict[str, Callable[[Path], tuple[Path, str]]] = {
     "tabular": _tabular,
     "image_classification": _image,
@@ -170,6 +216,10 @@ SAMPLES: dict[str, Callable[[Path], tuple[Path, str]]] = {
     "audio": _audio,
     "volume": _volume,
     "forecasting": _forecasting,
+    "anomaly": _anomaly,
+    "text": _text,
+    "pointset": _pointset,
+    "video": _video,
 }
 
 

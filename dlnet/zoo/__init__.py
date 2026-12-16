@@ -8,6 +8,7 @@ Importing this package registers every op. Layout:
   ops_img      image blocks ported from timm, smp and MONAI
   ops_domain   RealMLP (tabular), TimeMixer, TimeXer (time series)
   ops_graph2   GraphGPS + RWSE, Polynormer, SGFormer; FinalMLP, DCNv3, WuKong (CTR)
+  ops_text     token embedding (shared table + positions) for the text plugin
   ops_seq2     Gated DeltaNet, mLSTM, GR-KAN / KAT, MambaVision (reference implementations)
   ops_hsi      HSI networks: MambaHSI, MambaHSI+, SSFTT, FAHM
   ops_v21      2024-2026 mixers: RWKV-7, Kimi Delta Attention, Forgetting Transformer, MLA, Mamba-3, 2-D scan
@@ -49,6 +50,7 @@ from . import (  # noqa: F401  (registers the ops)
     ops_seq,
     ops_seq2,
     ops_sr,
+    ops_text,
     ops_v18,
     ops_v21,
     ops_vec,

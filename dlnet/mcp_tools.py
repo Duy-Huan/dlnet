@@ -162,7 +162,7 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools):
         return types.SimpleNamespace(
             data=str(data), seed=int(a.get("seed", 0)), x_key=a.get("x_key"), y_key=a.get("y_key"),
             task=a.get("task", "auto"), target=a.get("target"), gt=str(gt) if gt else None,
-            cube_key=a.get("cube_key"), gt_key=a.get("gt_key"), split=a.get("split", "pixel"), frac=None,
+            cube_key=a.get("cube_key"), gt_key=a.get("gt_key"), split=a.get("split", "auto"), frac=None,
             patch=int(a.get("patch", 9)), pca=int(a.get("pca", 30)), block_size=16,
             scale=int(a.get("scale", 2)), sr_patch=int(a.get("sr_patch", 32)), degrade=a.get("degrade", "bicubic"),
         )  # fmt: skip

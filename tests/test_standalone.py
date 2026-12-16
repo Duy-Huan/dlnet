@@ -15,7 +15,7 @@ from dlnet.zoo import families
 
 DIMS = {"tabular": (16,), "image": (3, 32, 32), "segmentation": (3, 32, 32), "timeseries": (3, 64),
         "hsi": (32, 9, 9), "graph": (8, 12), "recsys": (10, 7), "reconstruction": (3, 32, 32),
-        "hsi_sr": (6, 8, 8), "volume": (2, 12, 12, 12)}  # fmt: skip
+        "hsi_sr": (6, 8, 8), "volume": (2, 12, 12, 12), "text": (20, 20, 20, 20, 20, 20), "pointset": (16, 3), "video": (1, 6, 8, 8)}  # fmt: skip
 FAMILIES = [(d, f) for d, (fams, *_) in families.DOMAINS.items() for f in fams if f != "composed"]
 
 

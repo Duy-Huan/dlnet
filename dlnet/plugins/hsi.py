@@ -130,7 +130,10 @@ class HSIPlugin(DomainPlugin):
         parser.add_argument("--cube-key", help="[hsi] array name of the cube")
         parser.add_argument("--gt-key", help="[hsi] array name of the ground truth")
         parser.add_argument(
-            "--split", default="pixel", choices=["pixel", "block"], help="[hsi] split mode"
+            "--split",
+            default="auto",
+            choices=["auto", "pixel", "block"],
+            help="[hsi] split mode (auto: block when --patch > 1, else pixel)",
         )
         parser.add_argument("--frac", help="[hsi] train,val,test fractions, e.g. 0.1,0.1,0.8")
         parser.add_argument("--patch", type=int, default=9, help="[hsi] odd patch size")
@@ -141,9 +144,17 @@ class HSIPlugin(DomainPlugin):
             "--block-size", type=int, default=16, help="[hsi] block size for --split block"
         )
 
+    @staticmethod
+    def split_mode(args) -> str:
+        """The split actually used. A patch model on a pixel split reads validation / test pixels
+        inside the patches of training pixels (UX-003), so `auto` means block whenever patch > 1."""
+        if args.split != "auto":
+            return args.split
+        return "block" if args.patch > 1 else "pixel"
+
     def default_cv_splits(self, args):
         # A block split leaves only a few validation blocks: one split ranks noisily (agent.md 9.7).
-        return 3 if args.split == "block" else 1
+        return 3 if self.split_mode(args) == "block" else 1
 
     def detect(self, path):
         p = str(path).lower()
@@ -168,7 +179,7 @@ class HSIPlugin(DomainPlugin):
         d = hsi_data.build(
             cube,
             gt,
-            split=args.split,
+            split=self.split_mode(args),
             seed=args.seed,
             patch=args.patch,
             pca=args.pca,
@@ -180,7 +191,10 @@ class HSIPlugin(DomainPlugin):
             str(e): hsi_data.multilinear_rank(cube, energy=e) for e in (0.9, 0.95, 0.99)
         }
         d["info"]["cube_shape"] = list(cube.shape)
-        if args.split == "pixel" and args.patch > 1:  # audit R1: 99.6 % overlap on Indian Pines
+        if (
+            self.split_mode(args) == "pixel" and args.patch > 1
+        ):  # audit R1: 99.6 % overlap on Indian Pines
+            d["leaky_split"] = True
             d["warnings"] = [(
                 f"--split pixel with --patch {args.patch}: validation/test pixels sit inside the patches of "
                 "training pixels, so scores are optimistic (spatial leakage). Use --split block for an "
