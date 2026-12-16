@@ -189,7 +189,7 @@
  "connect.stdio_cli": "Stdio through the DLNet CLI",
  "connect.stdio_cli_note": "The agent starts DLNet itself and talks to it over stdin/stdout. Needs `dlnet` on the agent's PATH.",
  "connect.stdio_npx": "Stdio through npx",
- "connect.stdio_npx_note": "Launcher package dlnet-mcp. It may not be published to npm yet; if npx cannot find it, use the next line.",
+ "connect.stdio_npx_note": "Launcher package @winxkin/dlnet. It may not be published to npm yet; if npx cannot find it, use the next line.",
  "connect.token_hint": "The token is hidden on screen; Copy always copies the real one.",
  "connect.toolbox": "Register DLNet in an agent toolbox",
  "connect.toolbox_hint": "Pick the way your agent (Claude Code, Codex, Antigravity, any MCP client) starts or reaches DLNet, copy the command, and paste it into the agent's MCP configuration.",

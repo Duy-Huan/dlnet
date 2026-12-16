@@ -230,7 +230,7 @@ update DLNet the way it was installed (GitHub release package or npm); prints th
 |---|---|---|---|
 | `--check` |  |  | only look: exit 0 = up to date, 1 = a newer release exists, 2 = lookup failed |
 | `--json` |  |  | print JSON (for scripts and AI) |
-| `--via` |  |  | force the channel instead of detecting it: github (release packages) or npm (dlnet-mcp) (one of: github, npm) |
+| `--via` |  |  | force the channel instead of detecting it: github (release packages) or npm (@winxkin/dlnet) (one of: github, npm) |
 | `--yes` |  |  | download, verify and apply (portable: swap folders; packages: run the install command) |
 | `--dir` |  |  | portable install: the folder to update (default: the one this program runs from) |
 

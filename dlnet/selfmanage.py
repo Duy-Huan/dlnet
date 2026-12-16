@@ -34,7 +34,7 @@ from . import __version__, cli_util, mcp_clients, netutil
 
 REPO = "Duy-Huan/DLNet"
 GITHUB_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
-NPM_LATEST = "https://registry.npmjs.org/dlnet-mcp/latest"
+NPM_LATEST = "https://registry.npmjs.org/@winxkin%2Fdlnet/latest"
 IMAGE = "ghcr.io/duy-huan/dlnet:latest"
 KINDS = ("deb", "rpm", "pkg", "windows-setup", "portable", "pip", "pipx", "uv", "source",
          "container", "npm", "unknown")  # fmt: skip
@@ -140,7 +140,8 @@ def _commands(kind: str, prefix: Path) -> tuple[list, list, str, bool]:
         "uv": ([["uv", "tool", "uninstall", "dlnet"]], [["uv", "tool", "install", "--force", "{url}"]], "", False),
         "source": ([[*py, "uninstall", "-y", "dlnet"]], [["git", "pull"], [*py, "install", "-e", "."]],
                    f"the checkout {prefix} stays: delete it yourself", False),
-        "npm": ([["npm", "uninstall", "-g", "dlnet-mcp"]], [["npm", "i", "-g", "dlnet-mcp@latest"]], "", True),
+        "npm": ([["npm", "uninstall", "-g", "@winxkin/dlnet"], ["npm", "uninstall", "-g", "dlnet-mcp"]],
+                 [["npm", "i", "-g", "@winxkin/dlnet@latest"]], "", True),
         "container": ([["podman", "rm", "-f", "dlnet"]], [["podman", "pull", IMAGE]],
                       ("then restart it (podman compose up -d). The workspace volume is user data: "
                        "remove it only if you mean to (podman volume rm <volume>)"), False),

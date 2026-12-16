@@ -1,6 +1,6 @@
 name: npm
 
-# Builds, tests and publishes the `dlnet-mcp` npm package (packaging/npm) for an existing release tag.
+# Builds, tests and publishes the `@winxkin/dlnet` npm package (packaging/npm) for an existing release tag.
 # Called by release.yml after the release and the container image exist, and runnable by hand
 # (Actions -> npm -> Run workflow) to publish or re-publish a version whose release already exists.
 # Publishing needs the NPM_TOKEN secret; without it the job still succeeds and says so.
@@ -65,13 +65,13 @@ jobs:
           chmod +x "$work/bin/dlnet"
           cd "$work/project"
           npm init -y >/dev/null
-          npm install --ignore-scripts "$RUNNER_TEMP/npm/dlnet-mcp-${V}.tgz"
-          out="$(echo '{"jsonrpc":"2.0","id":1,"method":"ping"}' | PATH="$work/bin:$PATH" npx --no-install dlnet-mcp)"
+          npm install --ignore-scripts "$RUNNER_TEMP/npm/winxkin-dlnet-${V}.tgz"
+          out="$(echo '{"jsonrpc":"2.0","id":1,"method":"ping"}' | PATH="$work/bin:$PATH" npx --no-install @winxkin/dlnet)"
           test "$out" = '{"jsonrpc":"2.0","id":1,"method":"ping"}'
           test "$(cat "$work/args")" = "mcp --stdio"
-          test "$(npx --no-install dlnet-mcp --version)" = "$V"
+          test "$(npx --no-install @winxkin/dlnet --version)" = "$V"
       - name: Attach the tarball to the GitHub Release
-        run: gh release upload "v${V}" "$RUNNER_TEMP/npm/dlnet-mcp-${V}.tgz" --clobber
+        run: gh release upload "v${V}" "$RUNNER_TEMP/npm/winxkin-dlnet-${V}.tgz" --clobber
       - name: Publish to npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
