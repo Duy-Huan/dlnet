@@ -252,12 +252,12 @@ PLAN: list[dict[str, Any]] = [
     ),
     _row(
         HSI,
-        "CST: spectral-spatial transformer (Tomchenshi/CST)",
+        "CST: cross-window spatial attention, spectral attention and feed-forward (CSMA, Cstage)",
         "Tomchenshi/CST",
         "MIT",
         "spectral-spatial attention",
-        "planned",
-        reason="track 6: module ideas, not the whole network",
+        "ported",
+        ["cst_block", "cst_stage"],
         commit="23974f8a517b",
     ),
     _row(

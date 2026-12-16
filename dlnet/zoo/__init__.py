@@ -19,6 +19,7 @@ Importing this package registers every op. Layout:
   ops_fla                flash-linear-attention mixers: GLA, retention (sequence track)
   ops_tabm               TabM architecture variants: tabm-mini, tabm-packed (tabular track)
   ops_tensorly           TensorLy-Torch layers: TT convolution, tensor contraction, tensor regression
+  ops_hsisr_cst          HSI super-resolution, CST line: cross-window + spectral attention (CST, MIT)
   ops_hsisr_fusion       HSI super-resolution, fusion line: LR-HSI + HR-MSI blocks on a packed two-input state
   ops_hsisr_hybrid       HSI super-resolution, hybrid line: unrolled proximal gradient with a learned prox
   ops_next     2023-2025 drop-ins: gated/diff attention, DyT, 2-D RoPE, WTConv, UIB, MQA, LSNet, StarNet, EfficientViT, MSCA
@@ -42,6 +43,7 @@ from . import (  # noqa: F401  (registers the ops)
     ops_graph,
     ops_graph2,
     ops_hsi,
+    ops_hsisr_cst,
     ops_hsisr_fusion,
     ops_hsisr_hybrid,
     ops_hsisr_tensor,

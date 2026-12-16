@@ -221,6 +221,19 @@ Ported from the authors' code (read in full, pinned commits) and compared numeri
 
 Differences from the original: no dropout or stochastic depth; the `attn_mask` buffer is computed from the size at each call (so any size works); the block pads to a multiple of the window by reflection (replication for tiny maps) and crops, where SwinIR pads outside the network. The full MST / MST++ U-shaped networks and SwinIR's up-sampling tail are not ported: the trunk is the zoo's `srN` head.
 
+### v2.10.0: HSI super-resolution, CST line (`dlnet/zoo/ops_hsisr_cst.py`)
+
+Source: [Tomchenshi/CST](https://github.com/Tomchenshi/CST), MIT (LICENSE read in the clone), commit `23974f8a517b` (`network/CST.py`, `network/csa.py`, `common.py`); Chen et al., "Cross-Scope Spatial-Spectral Transformer for Hyperspectral Image Super-Resolution" (arXiv:2311.17340). The cross-window attention builds on the Cross Aggregation Transformer and CrossFormer code the repository cites; only the CST files were read and ported.
+
+| Original | Op in DLNet | Differences |
+|---|---|---|
+| `CSMA` (with `CSA`, `Attention_regular`, `DynamicPosBias`, `CSE`, `FeedForward`, `BSConvU`) | `cst_block` | window sides `win_h` x `win_w` as parameters, `shift` 0 / 1 (shift = half a window); no stochastic depth; attention mask built for the actual input size; pooled query tiled per sample (see below) |
+| `Cstage` (CSMA blocks, shifted on every second, 1x1 conv, `ResAttentionBlock` with `CALayer`) | `cst_stage` | `depth` and heads as parameters, no stochastic depth |
+
+Deviation on purpose: the original tiles the window-pooled query with `q.repeat(...)`, which pairs the windows of sample j with the pooled query of sample j mod B; for a batch larger than 1 a sample's output therefore depends on the other samples. DLNet uses `repeat_interleave` (per-sample pairing); the two are identical for a batch of 1, which is what the cross-check uses. Not ported: the whole network (shallow conv, upsampler, `lms` skip: the block runs inside the HSI-SR families), training code.
+
+Cross-check: `scripts/verify_cst.py` (the original `CSMA` and `Cstage` run unchanged, timm's `DropPath` stubbed, weights copied by name with `strict=True`). Result (local, CPU float32, batch 1): `CSMA` matches bit for bit (max abs difference 0.00e+00, 4 configurations: 2 widths, plain and shifted windows); `Cstage` 9.5e-07; the CI job `verify-cst` repeats it.
+
 ### v2.10.0: TabM architecture variants (`dlnet/zoo/ops_tabm.py`)
 
 Source: [yandex-research/tabm](https://github.com/yandex-research/tabm), Apache-2.0 (LICENSE read in the clone), commit `b53fd7cf2d9b` (the `tabm` package, PyPI 0.0.3; the BatchEnsemble backbone `tabm` itself is in `ops_modern.py`, see the table above). Rewritten in plain PyTorch with the original's parameter order.
