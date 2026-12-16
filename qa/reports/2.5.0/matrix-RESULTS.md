@@ -1,5 +1,15 @@
 # Matrix results on 2.5.0
 
+## 2026-12-16 (second round): RPM built from the then-current dev, with the research track
+Folder `run-2026-12-16-research/`. New group RES2: six researcher journeys (digits images, wine, breast-cancer, diabetes regression, a seeded HSI scene, a seeded time series) with a real budget, verdict, Top-1 package (own tests, train.py, predict.py), seed repeat and classical baseline.
+
+| Target | Result | Report |
+|---|---|---|
+| clean Fedora container | 327 PASS; 3 FAIL (LC-deb-uninstall BUG-010, LC-deb-update and LC-tarball-update BUG-001); 1 skipped (UPG-workspace). RES2-digits passed only because both repeat runs happened to get the same idle-CPU count | [container](run-2026-12-16-research/matrix-2026-12-16-container.md) |
+| Toolbx `ai-agents` | 167 PASS; PW-071 (BUG-015) and RES2-digits (UX-001: same seed and `-b 400ep` gave val 0.99155 vs 0.99296) fail; unreadable-file / read-only rows and LC-* skip as before | [toolbox](run-2026-12-16-research/matrix-2026-12-16-toolbox.md) |
+
+Research findings (UX-001..005 in `bugs/`, evidence in `research2/`): epoch budget not reproducible with the default thread count and the thread count is not recorded (UX-001); chance-level Top-1 with a verdict that says only "no significant win" (UX-002); HSI defaults to a leaky split (UX-003, algorithm owner); package tests cannot be run from the installed product (UX-004); the +/- of single-run models understates seed spread (UX-005, algorithm owner).
+
 ## 2026-12-16: RPM built from dev (dlnet 9f0c093, version string 2.5.0)
 Built with PyInstaller in the dev image plus `scripts/build_installer.py`'s rpm step (the host has no `dpkg-deb`); not a release artifact.
 
