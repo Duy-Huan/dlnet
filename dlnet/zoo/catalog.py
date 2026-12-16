@@ -33,6 +33,7 @@ LICENCES: dict[str, str] = {
     "JingyunLiang/SwinIR": "Apache-2.0",
     "caiyuanhao1998/MST-plus-plus": "MIT",
     "deepinv/deepinv": "BSD-3-Clause",
+    "tensorly/tensorly-torch": "BSD-3-Clause",
     "torch": PYTORCH,
 }
 
@@ -72,6 +73,7 @@ MODULE_DOMAINS = {
     "ops_hsisr_hybrid": "super-resolution",
     "ops_hsisr_fusion": "super-resolution",
     "ops_deepinv": "restoration",
+    "ops_tensorly": "tensor networks",
     "ops_freq": "frequency",
     "ops_graph": "graph",
     "ops_graph2": "graph",

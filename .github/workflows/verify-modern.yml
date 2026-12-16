@@ -301,3 +301,25 @@ jobs:
           pip install -e . numpy matplotlib tqdm torchmetrics einops requests h5py natsort
       - name: Compare outputs
         run: python scripts/verify_deepinv.py --deepinv /tmp/deepinv
+
+  verify-tensorly:
+    # v2.10.0 TensorLy-Torch layers (dlnet/zoo/ops_tensorly.py): tt_conv, TCL and TRL against
+    # tensorly/tensorly-torch and tensorly/tensorly (BSD-3-Clause), pinned commits, cloned and not installed
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Reference code (pinned; cloned, not installed)
+        run: |
+          set -e
+          git clone -q https://github.com/tensorly/tensorly /tmp/tensorly && git -C /tmp/tensorly checkout -q 1460fc0
+          git clone -q https://github.com/tensorly/tensorly-torch /tmp/tltorch && git -C /tmp/tltorch checkout -q 25c915d
+      - name: Install DLNet (CPU torch) and the references' imports
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e . numpy scipy
+      - name: Compare outputs
+        run: python scripts/verify_tensorly.py --tensorly /tmp/tensorly --tltorch /tmp/tltorch

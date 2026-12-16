@@ -221,6 +221,18 @@ Ported from the authors' code (read in full, pinned commits) and compared numeri
 
 Differences from the original: no dropout or stochastic depth; the `attn_mask` buffer is computed from the size at each call (so any size works); the block pads to a multiple of the window by reflection (replication for tiny maps) and crops, where SwinIR pads outside the network. The full MST / MST++ U-shaped networks and SwinIR's up-sampling tail are not ported: the trunk is the zoo's `srN` head.
 
+### v2.10.0: tensor-network layers (`dlnet/zoo/ops_tensorly.py`)
+
+Source: [tensorly/tensorly-torch](https://github.com/tensorly/tensorly-torch), BSD-3-Clause (LICENSE read in the clone), commit `25c915d55447`; the cross-check also runs [tensorly/tensorly](https://github.com/tensorly/tensorly) (BSD-3-Clause, commit `1460fc0977d3`) as the numerical backend of the originals. Rewritten in plain PyTorch for 2-D maps, without the TensorLy dependency.
+
+| Original | Op in DLNet | Differences |
+|---|---|---|
+| `tltorch/functional/convolution.py` `tt_conv` (Tensor-Train kernel) | `tt_conv` | 2-D only, equal ranks, 'same' padding, channels kept; run as 1x1, (k x 1), (1 x k), 1x1 convolutions with the original factor layout |
+| `tltorch/factorized_layers/tensor_contraction_layers.py` TCL (Kossaifi et al., CVPRW 2017) | `tcl` | ranks set as `ceil(ratio * size)` per mode; no bias, no batch-norm option |
+| `tltorch/factorized_layers/tensor_regression_layers.py` TRL (Kossaifi et al., JMLR 2020) | `tensor_regression` | CP, Tucker and TT only; one rank for every mode; initialisation scaled for unit output variance (tltorch draws the full tensor with std 1); dense rebuild in `forward` |
+
+Cross-check: `scripts/verify_tensorly.py` (the original `tt_conv`, `TCL` and `TRL` run unchanged, weights copied). Result (local, CPU float32): `tt_conv` matches bit for bit (2 configurations); `TCL` max abs difference 1.9e-05 and `TRL` (CP, Tucker, TT) 1.1e-05 at most, float rounding of a different contraction order; the CI job `verify-tensorly` repeats it. Not ported: Tucker and CP convolutions of other orders, factorised linear layers and embeddings, tensor dropout, tntorch (no clone).
+
 ### v2.10.0: inverse-problem denoisers (`dlnet/zoo/ops_deepinv.py`)
 
 Source: [deepinv/deepinv](https://github.com/deepinv/deepinv), BSD-3-Clause (LICENSE read in the clone), commit `4379445e88a8`. Rewritten in plain PyTorch for 2-D maps; state-dict keys are the originals' (weights copy by name, `strict=True`).

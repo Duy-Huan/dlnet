@@ -15,6 +15,7 @@ Importing this package registers every op. Layout:
   ops_hsisr_transformer  HSI super-resolution, transformer line: SwinIR RSTB, MST++ spectral attention
   ops_hsisr_tensor       HSI super-resolution, tensor line: CP convolution, spectral subspace
   ops_deepinv            DeepInverse denoisers: DnCNN, DRUNet (inverse-problem track)
+  ops_tensorly           TensorLy-Torch layers: TT convolution, tensor contraction, tensor regression
   ops_hsisr_fusion       HSI super-resolution, fusion line: LR-HSI + HR-MSI blocks on a packed two-input state
   ops_hsisr_hybrid       HSI super-resolution, hybrid line: unrolled proximal gradient with a learned prox
   ops_next     2023-2025 drop-ins: gated/diff attention, DyT, 2-D RoPE, WTConv, UIB, MQA, LSNet, StarNet, EfficientViT, MSCA
@@ -51,6 +52,7 @@ from . import (  # noqa: F401  (registers the ops)
     ops_seq,
     ops_seq2,
     ops_sr,
+    ops_tensorly,
     ops_v18,
     ops_v21,
     ops_vec,
