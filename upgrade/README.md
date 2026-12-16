@@ -34,6 +34,7 @@ Dashboard layout for owner review: [ui-layout-proposal.md](ui-layout-proposal.md
 | [v2.7.8](v2.7.8.md) | One capability list for CLI, MCP, dashboard and API, plus the public API facade | approved | - | v2.7.0 |
 | [v2.7.9](v2.7.9.md) | Package layout: design, data, lab, interfaces as subpackages | approved | - | v2.7.8 |
 | [v2.7.10](v2.7.10.md) | Toolbox plots: comparison, diagnostics and HSI figures | approved | - | v2.7.5, v2.7.8 |
+| [v2.7.11](v2.7.11.md) | Vendored lib/: projects that run after a clean clone | approved | - | v2.7.2, v2.7.4, v2.7.5 |
 | [v2.8.0](v2.8.0.md) | More domain plugins: DLNet as a general tool | approved | - | v2.5.0 |
 | [v2.9.0](v2.9.0.md) | Dev, test and QA process hardening | approved | - | v2.5.0 |
 | [v2.10.0](v2.10.0.md) | Module library expansion: the source of design breakthroughs | approved | - | v2.5.0 |
