@@ -47,6 +47,46 @@
   "group": "channel",
   "what": "install channel windows-zip"
  },
+ "cli:advise": {
+  "group": "cli",
+  "what": "command `dlnet advise`"
+ },
+ "cli:advise:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet advise`"
+ },
+ "cli:advise:--meta-store": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --meta-store of `dlnet advise`"
+ },
+ "cli:advise:--top": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --top of `dlnet advise`"
+ },
+ "cli:advise:path": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option path of `dlnet advise`"
+ },
  "cli:colab": {
   "group": "cli",
   "what": "command `dlnet colab`"
@@ -4193,6 +4233,10 @@
  "ui:asset:js/router.js": {
   "group": "ui",
   "what": "dashboard script js/router.js loads"
+ },
+ "ui:form:advise": {
+  "group": "ui",
+  "what": "dashboard form `advise`"
  },
  "ui:form:colab": {
   "group": "ui",

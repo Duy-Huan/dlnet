@@ -1,9 +1,9 @@
-# dlnet-mcp
+# @winxkin/dlnet
 
 Start [DLNet](https://github.com/Duy-Huan/DLNet) as a **stdio MCP server** with one command:
 
 ```bash
-npx -y dlnet-mcp
+npx -y @winxkin/dlnet
 ```
 
 This package is only a small Node launcher (no dependencies, no torch, no Python). It finds DLNet on your machine and runs `dlnet mcp --stdio`, in this order:
@@ -26,15 +26,15 @@ Only MCP protocol bytes are written to stdout; every diagnostic goes to stderr. 
 ## Register it with an agent
 
 ```bash
-claude mcp add dlnet -- npx -y dlnet-mcp
-claude mcp add dlnet -- npx -y dlnet-mcp --workspace ~/dlnet-workspace
-codex mcp add dlnet -- npx -y dlnet-mcp
+claude mcp add dlnet -- npx -y @winxkin/dlnet
+claude mcp add dlnet -- npx -y @winxkin/dlnet --workspace ~/dlnet-workspace
+codex mcp add dlnet -- npx -y @winxkin/dlnet
 ```
 
 JSON clients (Cursor `~/.cursor/mcp.json`, VS Code `.vscode/mcp.json` uses `"servers"` instead of `"mcpServers"`):
 
 ```json
-{"mcpServers": {"dlnet": {"command": "npx", "args": ["-y", "dlnet-mcp"]}}}
+{"mcpServers": {"dlnet": {"command": "npx", "args": ["-y", "@winxkin/dlnet"]}}}
 ```
 
 More recipes: [doc/mcp-server.md](https://github.com/Duy-Huan/DLNet/blob/main/doc/mcp-server.md).

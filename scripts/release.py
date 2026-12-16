@@ -40,7 +40,7 @@ NPM_VERSION = re.compile(r'^(\s*"version"\s*:\s*")([^"]*)(")', re.MULTILINE)
 
 
 def npm_version(root: Path = ROOT) -> str | None:
-    """Version of the `dlnet-mcp` npm launcher (None when the package is absent)."""
+    """Version of the `@winxkin/dlnet` npm launcher (None when the package is absent)."""
     p = root / NPM_PACKAGE
     if not p.exists():
         return None

@@ -95,7 +95,7 @@ Hashes of the older nine-page layout (`#/overview`, `#/runs`, `#/run/<name>`, `#
 
 | Way | Command | Note |
 |---|---|---|
-| Stdio through npx | `npx -y dlnet-mcp` | launcher package `dlnet-mcp`; labelled "may not be published yet": if npx cannot find it use the next line |
+| Stdio through npx | `npx -y @winxkin/dlnet` | launcher package `@winxkin/dlnet`; labelled "may not be published yet": if npx cannot find it use the next line |
 | Stdio through the CLI | `dlnet mcp --stdio` | the agent starts DLNet itself and talks over stdin/stdout; needs `dlnet` on its PATH |
 | HTTP | the server URL plus `Authorization: Bearer <token>` | the token is hidden on screen until you press Show; Copy always copies the real one |
 | Podman | `podman run --rm -p 127.0.0.1:8765:8765 -v ./work:/workspace:Z -e DLNET_TOKEN=<token> dlnet serve --host 0.0.0.0 --workspace /workspace` | only the MCP server, in a container |

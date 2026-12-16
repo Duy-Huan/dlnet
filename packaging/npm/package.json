@@ -1,7 +1,7 @@
 {
-  "name": "dlnet-mcp",
-  "version": "2.5.0",
-  "description": "Launcher that starts DLNet as a stdio MCP server (npx -y dlnet-mcp). No Python or torch in this package.",
+  "name": "@winxkin/dlnet",
+  "version": "2.6.0",
+  "description": "Launcher that starts DLNet as a stdio MCP server (npx -y @winxkin/dlnet). No Python or torch in this package.",
   "license": "UNLICENSED",
   "bin": {
     "dlnet-mcp": "bin/dlnet-mcp.js"
@@ -10,6 +10,9 @@
     "bin/dlnet-mcp.js",
     "README.md"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": ">=18"
   },

@@ -21,7 +21,8 @@ versions that come after it.
 |---|---|---|---|---|
 | [v2.5.0](v2.5.0.md) | `dlnet update` and `dlnet uninstall` | done | feat-update-uninstall | none |
 | [v2.6.0](v2.6.0.md) | HSI super-resolution lines: transformer, tensor, hybrid, fusion | approved | - | v2.5.0 |
-| [v2.7.0](v2.7.0.md) | Dataset exploration led by an AI agent (HSI-SR first) | approved | - | v2.6.0 |
+| [v2.7.0](v2.7.0.md) | Agent chat session in the dashboard and DLNet skills | approved | - | v2.6.0 |
+| [v2.7.1](v2.7.1.md) | Dataset exploration led by an AI agent (HSI-SR first) | approved | - | v2.7.0 |
 | [v2.8.0](v2.8.0.md) | More domain plugins: DLNet as a general tool | approved | - | v2.5.0 |
 | [v2.9.0](v2.9.0.md) | Dev, test and QA process hardening | approved | - | v2.5.0 |
 | [v2.10.0](v2.10.0.md) | Module library expansion: the source of design breakthroughs | approved | - | v2.5.0 |
@@ -45,7 +46,7 @@ Goal: DLNet designs new networks for PhD research, and is genuinely usable.
 2. v2.9.0 process hardening: branch-coverage baseline, then the gates, so every later version is built under them.
 3. v2.10.0 library: catalog and composability gate first, then one track per domain.
 4. v2.6.0 HSI-SR lines (the first deep use of the library), v2.8.0 more plugins.
-5. v2.7.0 exploration led by an agent, then v3.0.0 verifier, v3.1.0-v3.5.0 agents, archive, explore/evolve, MCP tools.
+5. v2.7.0 chat session and skills, then v2.7.1 exploration led by an agent, then v3.0.0 verifier, v3.1.0-v3.5.0 agents, archive, explore/evolve, MCP tools.
 
 Self-review rule: after each merged version the integration agent re-reads this table against the product: install and update from the real release, the QA matrix, a real `design` run, and what a PhD user would still be unable to do. Anything missing becomes a new `upgrade/` file; a version that does not change what a user can do is dropped.
 

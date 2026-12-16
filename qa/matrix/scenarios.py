@@ -37,8 +37,8 @@ GROUPED = {
 PLUGIN_EXTRA = {"image": ["plugin:arrays"], "timeseries": ["plugin:arrays"], "segmentation": ["plugin:arrays"],
                 "graph": ["plugin:arrays"], "recsys": ["plugin:arrays"], "reconstruction": ["plugin:arrays"]}  # fmt: skip
 HUMAN_CHANNEL = {
-    "npm": ("Node 18+: `npm install -g dlnet-mcp-X.tgz`; with DLNet on PATH `dlnet-mcp` starts the stdio server (send an initialize line); "
-            "without DLNet and without podman it exits 1 and prints install links; `npm rm -g dlnet-mcp` removes it"),
+    "npm": ("Node 18+: `npm install -g winxkin-dlnet-X.tgz`; with DLNet on PATH `@winxkin/dlnet` starts the stdio server (send an initialize line); "
+            "without DLNet and without podman it exits 1 and prints install links; `npm rm -g @winxkin/dlnet` removes it"),
     "container": ("podman needs a nested engine; run on a host: `podman build -t dlnet -f Containerfile .`, "
                   "`podman run --rm dlnet --version`, `podman run --rm -v ./work:/workspace:Z dlnet quickstart`"),
     "wheel": "python3.12 -m venv v && v/bin/pip install dlnet-X-py3-none-any.whl && v/bin/dlnet --version",

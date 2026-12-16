@@ -209,14 +209,20 @@ def _toml_parse(text: str, f: Path) -> dict | None:
 
 def _toml_entry(text: str, f: Path) -> dict | None:
     d = _toml_parse(text, f)
-    if d is None:  # pragma: no cover - Python 3.10: read the lines of the table
+    if d is None:  # Python 3.10 has no tomllib: read the lines of the table DLNet itself wrote
         lines = _toml_without(text)[1]
         if not lines:
             return None
         body = "\n".join(lines)
         url = re.search(r'^\s*url\s*=\s*"([^"]*)"', body, re.MULTILINE)
         auth = re.search(r'Authorization"?\s*=\s*"([^"]*)"', body)
-        return {"url": url.group(1) if url else None, "auth": auth.group(1) if auth else None}
+        out = {"url": url.group(1) if url else None, "auth": auth.group(1) if auth else None}
+        cmd = re.search(r'^\s*command\s*=\s*("(?:[^"\\]|\\.)*")', body, re.MULTILINE)
+        if cmd:
+            args = re.search(r"^\s*args\s*=\s*\[(.*)\]", body, re.MULTILINE)
+            items = re.findall(r'"(?:[^"\\]|\\.)*"', args.group(1)) if args else []
+            out |= {"command": json.loads(cmd.group(1)), "args": [json.loads(s) for s in items]}
+        return out
     servers = d.get("mcp_servers")
     e = servers.get(NAME) if isinstance(servers, dict) else None
     if not isinstance(e, dict):

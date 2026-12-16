@@ -131,7 +131,7 @@ jobs:
     with:
       version: ${{ needs.plan.outputs.version }}
 
-  # npm launcher `dlnet-mcp` (packaging/npm): `npx -y dlnet-mcp` starts `dlnet mcp --stdio`.
+  # npm launcher `@winxkin/dlnet` (packaging/npm): `npx -y @winxkin/dlnet` starts `dlnet mcp --stdio`.
   # The tarball is always built, smoke-tested and attached to the GitHub Release; it is
   # published to npm only when the NPM_TOKEN secret exists (otherwise the job still succeeds).
   npm:

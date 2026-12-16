@@ -179,6 +179,10 @@ CATALOG: dict[str, Entry] = {
         "The data file was read but its content does not fit what the chosen data type needs.",
         "Fix the data as the message says (shapes, NaN values, array names); doc/user-guide.md lists the formats.",
     ),
+    "E-PROFILE-UNUSABLE": Entry(
+        "The profile.json cannot be read or does not say which data plugin made it.",
+        "Point `dlnet advise` at the folder of a finished `dlnet design` run (or its profile.json).",
+    ),
     "E-TARGET-REQUIRED": Entry(
         "Tabular data needs a target column and none was given.",
         "Add --target <column>; for .npz arrays leave --plugin auto.",

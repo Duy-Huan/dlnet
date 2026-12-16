@@ -456,6 +456,7 @@ Each run appends a line to `runs.jsonl`. From 3 runs of the same plugin onward, 
 ```bash
 python -m dlnet zoo                                               # list modules
 python -m dlnet plugins                                           # list the domain plugins (formats, tasks, split unit)
+python -m dlnet advise dlnet_out [--meta-store store.jsonl]       # which families to try first on a finished run's data, and why
 python -m dlnet unfold --data problem.npz --layers 4,8,16         # LISTA for y = A x + noise
 python -m dlnet gan --data images.npz --budget 5m              # DCGAN, ranked by MMD²
 python -m dlnet serve --workspace ~/dlnet-workspace                 # MCP server over HTTP for AI clients (doc/mcp-server.md)

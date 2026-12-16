@@ -391,9 +391,10 @@ def build_parser() -> argparse.ArgumentParser:
     selfmanage_cli.add_parser(sub)
     start.add_parser(sub)
     colab_cli.add_parser(sub)
-    from . import plugins_cli, ui_server
+    from . import explore, plugins_cli, ui_server
 
     plugins_cli.add_parser(sub)
+    explore.add_parser(sub)
     ui_server.add_parser(sub)
     zp = sub.add_parser("zoo", help="list every module of the zoo with kinds, tags and sources")
     zp.add_argument("--json", action="store_true", help="print the modules as JSON")
@@ -576,6 +577,10 @@ def _latex(args) -> int:
 def _dispatch_rest(args) -> int:
     from . import colab_cli, env_cli, gan_run, sweep_cli, trials_cli, ui_server, unfold_run
 
+    if args.cmd == "advise":
+        from . import explore
+
+        return explore.run(args)
     if args.cmd == "plugins":
         from . import plugins_cli
 

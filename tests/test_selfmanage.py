@@ -208,7 +208,14 @@ def test_commands_for_every_kind():
     for kind in selfmanage.KINDS:
         inst = selfmanage._make(kind, "/p", "t")
         assert inst.to_dict()["kind"] == kind
-    assert selfmanage._make("npm", "/p", "t").update_cmd == [["npm", "i", "-g", "dlnet-mcp@latest"]]
+    npm = selfmanage._make("npm", "/p", "t")
+    assert npm.update_cmd == [["npm", "i", "-g", "@winxkin/dlnet@latest"]]
+    # the scoped name first, the pre-rename name too, so an old global install is removed as well
+    assert npm.remove_cmd == [
+        ["npm", "uninstall", "-g", "@winxkin/dlnet"],
+        ["npm", "uninstall", "-g", "dlnet-mcp"],
+    ]
+    assert selfmanage.NPM_LATEST == "https://registry.npmjs.org/@winxkin%2Fdlnet/latest"
 
 
 def test_asset_names_match_release_script():
@@ -384,9 +391,9 @@ def test_update_print_only_kinds(net, monkeypatch):
     assert "could not tell" in selfmanage.update()["hint"]
     as_kind(monkeypatch, "npm")
     monkeypatch.setenv("DLNET_NPM_VERSION", "1.0.0")
-    assert selfmanage.update()["commands"] == [["npm", "i", "-g", "dlnet-mcp@latest"]]
+    assert selfmanage.update()["commands"] == [["npm", "i", "-g", "@winxkin/dlnet@latest"]]
     assert selfmanage.update(yes=True)["applied"] and net["ran"] == [
-        ["npm", "i", "-g", "dlnet-mcp@latest"]
+        ["npm", "i", "-g", "@winxkin/dlnet@latest"]
     ]
 
 
