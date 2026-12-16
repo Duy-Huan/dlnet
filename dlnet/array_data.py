@@ -201,6 +201,8 @@ def build_segmentation(X: np.ndarray, y: np.ndarray, seed: int = 0) -> dict:
 
 def build_any(X, y, kind: str, task: str, seed: int = 0, groups=None) -> dict:
     """Dispatch on the kind stored in config.yaml (used by the exported train.py)."""
+    if kind == "pointset":
+        return build_points(X, y, task, seed, groups)
     if kind in GROUPED:
         return build(X, y, kind, task, seed, groups)
     if kind == "segmentation":
@@ -392,6 +394,41 @@ def build_text(X, y, task: str, seed: int = 0, groups=None, max_len: int = 128,
             k: np.asarray(groups)[i] for k, i in zip(("tr", "va", "te"), (tr, va, te), strict=True)
         }
     return _finish(d, ids, flat, yt, classes, y, task, (tr, va, te))
+
+
+def build_points(X, y, task: str, seed: int = 0, groups=None) -> dict:
+    """Sets of points (N, P, D): no order, no grid. The split is made over `groups` (the object each
+    set was sampled from) when given. Every coordinate is standardised with TRAINING statistics over
+    all points of all training sets. The classical baselines read order-free statistics of each set
+    (mean, std, min, max of every coordinate), so a permutation of the points changes nothing."""
+    X = np.asarray(X, dtype=np.float32)
+    if X.ndim != 3:
+        raise SystemExit(
+            f"points must be (N, P, D): sets of P points with D coordinates, got {X.shape}"
+        )
+    if not np.isfinite(X).all():
+        raise SystemExit("points contain NaN or infinite values")
+    yt, classes = core.encode_target(y, task)
+    if groups is None:
+        tr, va, te = core.stratified_split(yt, task, seed)
+    else:
+        tr, va, te = split_by_groups(yt, np.asarray(groups), task, seed)
+    if min(len(tr), len(va), len(te)) == 0:
+        raise ValueError(f"too few sets ({len(yt)}) for a 60/20/20 split")
+    mu, sd = X[tr].mean(axis=(0, 1)), X[tr].std(axis=(0, 1)) + 1e-6
+    Xs = ((X - mu) / sd).astype(np.float32)
+    flat = np.concatenate([Xs.mean(1), Xs.std(1), Xs.min(1), Xs.max(1)], axis=1).astype(
+        np.float32
+    )  # order-free summary of every set
+    d = {
+        "kind": "pointset", "shape": [int(X.shape[1]), int(X.shape[2])], "in_dim": int(X.shape[2]),
+        "preprocess": {"type": "channels", "layout": "points", "mean": mu, "std": sd},
+    }  # fmt: skip
+    if groups is not None:
+        d["groups"] = {
+            k: np.asarray(groups)[i] for k, i in zip(("tr", "va", "te"), (tr, va, te), strict=True)
+        }
+    return _finish(d, Xs, flat, yt, classes, y, task, (tr, va, te))
 
 
 def _finish(d, X, flat, yt, classes, y, task, splits):

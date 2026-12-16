@@ -2593,6 +2593,7 @@
    "image_classification",
    "image_reconstruction",
    "image_segmentation",
+   "pointset",
    "recsys",
    "tabular",
    "text",
@@ -4035,6 +4036,10 @@
  "plugin:image_segmentation": {
   "group": "data",
   "what": "domain plugin image_segmentation"
+ },
+ "plugin:pointset": {
+  "group": "data",
+  "what": "domain plugin pointset"
  },
  "plugin:recsys": {
   "group": "data",

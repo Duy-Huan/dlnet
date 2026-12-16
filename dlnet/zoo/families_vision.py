@@ -296,3 +296,30 @@ def text(cfg, dims):
     if f == "text_transformer":
         return S(emb, rep(d, TB(4 if w % 4 == 0 else 1, 2, p)))
     raise ValueError(f"unknown text family {f!r}")
+
+
+def pointset(cfg, dims):
+    """Unordered sets of points (kind `seq`, no positions): a shared per-point network then a
+    symmetric pooling (Deep Sets, Zaheer et al. 2017: mean; PointNet, Qi et al. 2017: max, without
+    the input transform) or Set Transformer blocks (Lee et al. 2019: ISAB then pooling by
+    multihead attention). Paper axis: permutation invariance of the aggregation."""
+    f, w, d, p = cfg["family"], cfg["width"], cfg["depth"], cfg["dropout"]
+    heads = 4 if w % 4 == 0 else 1
+    per_point = [N("linear_act", out=w, act="gelu") for _ in range(d)]
+    if f == "deepsets":
+        return S(
+            *per_point,
+            N("seq_pool", mode="mean"),
+            N("mlp", width=w, depth=1, act="gelu", dropout=p),
+        )
+    if f == "pointnet":
+        return S(
+            *per_point, N("seq_pool", mode="max"), N("mlp", width=w, depth=1, act="gelu", dropout=p)
+        )
+    if f == "set_transformer":
+        return S(
+            N("linear_act", out=w, act="identity"),
+            *[N("isab", out=w, heads=heads, num_inds=8, ln=1) for _ in range(d)],
+            N("pma", heads=heads, num_seeds=1, ln=1),
+        )
+    raise ValueError(f"unknown pointset family {f!r}")

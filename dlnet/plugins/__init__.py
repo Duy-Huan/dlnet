@@ -149,6 +149,7 @@ def _registry() -> dict[str, DomainPlugin]:
     from .forecasting import ForecastingPlugin
     from .hsi import HSIPlugin
     from .hsi_sr import HSISuperResolutionPlugin
+    from .pointset import PointsetPlugin
     from .tabular import TabularPlugin
     from .text import TextPlugin
     from .volume import VolumePlugin
@@ -166,6 +167,7 @@ def _registry() -> dict[str, DomainPlugin]:
         ForecastingPlugin(),
         AnomalyPlugin(),
         TextPlugin(),
+        PointsetPlugin(),
         GraphClassificationPlugin(),
         RecommendationPlugin(),
     )

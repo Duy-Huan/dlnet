@@ -46,6 +46,7 @@ SEGMENTATION = (
     "upernet", "segformer",
 )  # fmt: skip
 VOLUME = ("cnn3d", "resnet3d")  # 3D images (kind `vol`)
+POINTSET = ("deepsets", "pointnet", "set_transformer")  # unordered sets of points (kind `seq`)
 TEXT = ("bag", "text_cnn", "text_gru", "text_transformer")  # token ids (kind `ids`, a shared table)
 TIMESERIES = (
     "tcn",

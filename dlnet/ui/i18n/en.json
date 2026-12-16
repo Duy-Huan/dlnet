@@ -252,6 +252,7 @@
  "kind.image_classification": "image classification",
  "kind.image_reconstruction": "image reconstruction",
  "kind.image_segmentation": "image segmentation",
+ "kind.pointset": "point cloud / set of points",
  "kind.recsys": "recommender (ids)",
  "kind.tabular": "table (CSV)",
  "kind.text": "text (documents, token ids)",

@@ -180,6 +180,16 @@ def _text(folder: Path) -> tuple[Path, str]:
     return p, "160 short passages of 40 documents, 2 classes (two word lists)"
 
 
+def _pointset(folder: Path) -> tuple[Path, str]:
+    rng = np.random.default_rng(0)
+    obj = np.repeat(np.arange(30), 4)
+    y = (obj % 2).astype(int)
+    pts = rng.normal(size=(len(y), 24, 3)) * np.where(y == 1, 2.0, 1.0)[:, None, None]
+    p = folder / "sample_points.npz"
+    np.savez(p, points=pts.astype(np.float32), y=y, object=obj)
+    return p, "120 point clouds of 24 points from 30 objects, 2 classes (tight or wide)"
+
+
 SAMPLES: dict[str, Callable[[Path], tuple[Path, str]]] = {
     "tabular": _tabular,
     "image_classification": _image,
@@ -195,6 +205,7 @@ SAMPLES: dict[str, Callable[[Path], tuple[Path, str]]] = {
     "forecasting": _forecasting,
     "anomaly": _anomaly,
     "text": _text,
+    "pointset": _pointset,
 }
 
 

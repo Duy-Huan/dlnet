@@ -96,6 +96,7 @@ Every DLNet network is described by a JSON **spec** and built by `dlnet/zoo/core
 | `image_reconstruction` | `.npz`: `X` only | MSE, PSNR |
 | `hsi_sr` | high-resolution hyperspectral cube (`.npz` with `hr`, or `.mat` / `.npy` with `--plugin hsi_sr`) | MPSNR; MSSIM, SAM, ERGAS |
 | `timeseries` | `.npz`: `X (N,T[,C])`, `y` | accuracy / RMSE |
+| `pointset` | `.npz`: `points (N,P,D)`, `y`, `object`; split by object, permutation-invariant families | accuracy / RMSE |
 | `text` | `.npz`: `text (N)` or `tokens (N,L)`, `y`, `document`; character vocabulary from the training documents, split by document | accuracy / RMSE |
 | `anomaly` | `.npz`: `X` images, `anomaly (N,)` 0/1; autoencoder trained on normal images, stratified split | AUROC of reconstruction error |
 | `forecasting` | `.npz`: `series (T[,C])`, `--lookback L --horizon H`; split in time order with a gap | RMSE (vs persistence) |

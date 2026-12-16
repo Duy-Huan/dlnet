@@ -140,6 +140,21 @@ def _text(tmp, leak):
     return tmp / "tx.npz", ["--max-len", "24"]
 
 
+def _pointset(tmp, leak):
+    """Point clouds of 12 objects (two spreads); the planted leak is a copy of every object under a
+    new object id, which no split by object can keep apart."""
+    rng = np.random.default_rng(0)
+    obj = np.repeat(np.arange(12), 6)
+    y = (obj % 2).astype(int)
+    pts = (rng.normal(size=(72, 16, 3)) * np.where(y == 1, 2.0, 1.0)[:, None, None]).astype(
+        np.float32
+    )
+    if leak:
+        pts, y, obj = _duplicate(pts), _duplicate(y), np.concatenate([obj, obj + 100])
+    np.savez(tmp / "pc.npz", points=pts, y=y, object=obj)
+    return tmp / "pc.npz", []
+
+
 def _images(n=90, s=8):
     rng = np.random.default_rng(0)
     X = rng.normal(scale=0.5, size=(n, s, s)).astype(np.float32)
@@ -304,6 +319,7 @@ DATASETS = {
     "forecasting": _forecasting,
     "anomaly": _anomaly,
     "text": _text,
+    "pointset": _pointset,
     "tabular:multioutput": _tabular_multioutput,
     "tabular:multilabel": _tabular_multilabel,
     "image_classification:regression": _images_regression,

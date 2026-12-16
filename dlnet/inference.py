@@ -66,6 +66,12 @@ def prepare_input(meta, cfg, path):
         return torch.from_numpy(
             np.ascontiguousarray(((s[-L:] - mu) / sd).T[None], dtype=np.float32)
         )
+    if t == "channels" and pre["layout"] == "points":  # sets (N, P, D), no transposition
+        X = _npz(path, keys.get("x_key") or "points").astype(np.float32)
+        if X.ndim != 3 or X.shape[2] != len(pre["mean"]):
+            raise SystemExit(f"points must be (N, P, {len(pre['mean'])}), got {X.shape}")
+        mu, sd = (np.asarray(pre[k], dtype=np.float32) for k in ("mean", "std"))
+        return torch.from_numpy(np.ascontiguousarray((X - mu) / sd, dtype=np.float32))
     if t == "channels":
         X = _npz(path, keys.get("x_key") or "X").astype(np.float32)
         if pre["layout"] == "volume":
