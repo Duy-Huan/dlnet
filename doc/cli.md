@@ -455,7 +455,7 @@ propose Top-K deep learning baselines for a dataset
 | `--paper-recipe` |  |  | also train every paper card once with its authors' recipe (card `training`) |
 | `--paper-epochs` |  | `100` | epoch cap of --paper-recipe |
 | `-t`, `--target` |  |  | [tabular] target column (the label) |
-| `--task` |  | `auto` | [tabular] task kind (auto: from the label column) (one of: auto, classification, regression, multilabel) |
+| `--task` |  | `auto` | [tabular] task kind (auto: from the label column); [hsi_sr] `fusion`: LR-HSI + simulated HR-MSI (one of: auto, classification, regression, multilabel, fusion) |
 | `--gt` |  |  | [hsi] ground-truth file (omit if inside --data) |
 | `--cube-key` |  |  | [hsi] array name of the cube |
 | `--gt-key` |  |  | [hsi] array name of the ground truth |
@@ -467,6 +467,8 @@ propose Top-K deep learning baselines for a dataset
 | `--scale` |  | `2` | [hsi_sr] upsampling factor (2, 3, 4, ...) |
 | `--sr-patch` |  | `32` | [hsi_sr] side of a high-resolution tile (a multiple of --scale) |
 | `--degrade` |  | `bicubic` | [hsi_sr] how the low-resolution input is simulated (one of: bicubic, gauss) |
+| `--msi-bands` |  | `4` | [hsi_sr --task fusion] channels of the simulated multispectral image |
+| `--msi-response` |  |  | [hsi_sr --task fusion] spectral response (msi channels x bands) as .npy/.npz/.mat; default: orthonormal contiguous band groups |
 | `--x-key` |  |  | [image/timeseries] array name of the inputs (X) |
 | `--y-key` |  |  | [image/timeseries] array name of the targets (y) |
 | `--group-key` |  |  | [audio] array naming the recording of each sample (recording) |
@@ -532,7 +534,7 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--paper-recipe` |  |  | also train every paper card once with its authors' recipe (card `training`) |
 | `--paper-epochs` |  | `100` | epoch cap of --paper-recipe |
 | `-t`, `--target` |  |  | [tabular] target column (the label) |
-| `--task` |  | `auto` | [tabular] task kind (auto: from the label column) (one of: auto, classification, regression, multilabel) |
+| `--task` |  | `auto` | [tabular] task kind (auto: from the label column); [hsi_sr] `fusion`: LR-HSI + simulated HR-MSI (one of: auto, classification, regression, multilabel, fusion) |
 | `--gt` |  |  | [hsi] ground-truth file (omit if inside --data) |
 | `--cube-key` |  |  | [hsi] array name of the cube |
 | `--gt-key` |  |  | [hsi] array name of the ground truth |
@@ -544,6 +546,8 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--scale` |  | `2` | [hsi_sr] upsampling factor (2, 3, 4, ...) |
 | `--sr-patch` |  | `32` | [hsi_sr] side of a high-resolution tile (a multiple of --scale) |
 | `--degrade` |  | `bicubic` | [hsi_sr] how the low-resolution input is simulated (one of: bicubic, gauss) |
+| `--msi-bands` |  | `4` | [hsi_sr --task fusion] channels of the simulated multispectral image |
+| `--msi-response` |  |  | [hsi_sr --task fusion] spectral response (msi channels x bands) as .npy/.npz/.mat; default: orthonormal contiguous band groups |
 | `--x-key` |  |  | [image/timeseries] array name of the inputs (X) |
 | `--y-key` |  |  | [image/timeseries] array name of the targets (y) |
 | `--group-key` |  |  | [audio] array naming the recording of each sample (recording) |

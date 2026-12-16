@@ -18,12 +18,16 @@ TABULAR = (
     "fm_mlp",
     "tabm",
     "tabm_plr",
+    "tabm_mini",
+    "tabm_packed",
     "realmlp",
     "tide_mlp",
 )
 ENSEMBLE_FAMILIES = (
     "tabm",
     "tabm_plr",
+    "tabm_mini",
+    "tabm_packed",
 )  # one output layer and one loss per member (head "ensemble")
 IMAGE = (
     "cnn",
