@@ -1,0 +1,28 @@
+NOTE dataset digits: 1797 samples, plugin image_classification, budget 150s
+OK the design finishes
+OK no traceback anywhere in the run
+OK wall clock stays within 1.35 x the budget (plus start-up)
+NOTE wall clock 153s for a 150s budget
+OK the leaderboard lists the requested Top-3
+OK classical reference baselines are listed
+OK the leaderboard has a Verdict section
+OK the verdict names the best reference and the noise
+OK the verdict states win / no win in words
+OK a claimed win is larger than the noise on validation and positive on test
+NOTE verdict: beats random_forest (val margin 0.0216, noise 0.00528, test margin 0.01087)
+NOTE top1 top1_allconv: val 0.99061 +/- 0.00528, test {'accuracy': 0.99185, 'balanced_accuracy': 0.99169, 'kappa': 0.99094, 'score': 0.99185}, params 103466
+BAD every warning tells the researcher what to do (budget, flag or action): ['Some models were trained only once: their +/- is the sampling error of the validation set, not run-to-run noise. A larger --budget repeats the finalists.', 'The Top-K models have different numbers of runs ([1, 2, 3]): compare their means with care.', '
+NOTE warning: Some models were trained only once: their +/- is the sampling error of the validation set, not run-to-run noise. A larger --budget repeats the finalists.
+NOTE warning: The Top-K models have different numbers of runs ([1, 2, 3]): compare their means with care.
+NOTE warning: Only 20 of 124 candidates could be trained within the budget; raise --budget, or lower --zoo / --per-family, or use --seeds N.
+OK results.tex and the training notebook are written
+OK a top1 package is exported
+OK the package's own tests pass (run without pytest, which the bundle lacks)
+OK train.py trains the package on the data
+NOTE train.py 6 epochs: 3s
+OK predict.py writes predictions
+OK the two epoch-budget designs finish
+BAD same seed: the leaderboard repeats exactly: {"ref": [{"name": "random_forest", "test": {"accuracy": 0.97283, "balanced_accuracy": 0.97267, "kappa": 0.96981, "score": 0.97283}, "val": 0.96901}, {"name": "hist_gradient_boosting", "test": {"accuracy": 0.96467, "balanced_accuracy": 0.96441, "kappa": 0.96075, "score": 0.96467}, "
+BAD another seed: the top-1 score stays within the noise: gap 0.7765 bound 0.2434
+NOTE seed 1 vs seed 2 (25 epochs): top1 top1_zoo_dw_sep_global_filter_res2net_block 0.1812 vs top1_mobilenetv2 0.9577 (noise 0.08113)
+RES2_DIGITS DONE ok=15 bad=3

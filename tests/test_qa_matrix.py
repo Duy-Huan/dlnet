@@ -246,3 +246,28 @@ def test_every_plugin_sample_has_a_start_scenario(matrix):
     for name in samples.SAMPLES:
         assert f"START-{name}" in ids
     assert {"START-own-data", "START-doctor"} <= ids
+
+
+def test_every_research_journey_has_a_scenario(matrix):
+    """RES2-<dataset>: design with a real budget, verdict, package, seed repeat, classical baseline."""
+    by_id = {s["id"]: s for s in matrix["scenarios"]}
+    for name in ("digits", "wine", "breast-cancer", "diabetes", "hsi", "timeseries"):
+        s = by_id[f"RES2-{name}"]
+        assert s["group"] == "RES2" and s["tier"] == "automated"
+        assert "research2.py" in s["support"] and name in s["steps"]
+        assert s["timeout"] >= 1200  # a real budget, not a smoke run
+        assert any(e.startswith("stdout matches: RES2_") for e in s["expect"])
+
+
+def test_research_journey_script_knows_the_same_datasets():
+    import importlib.util
+
+    path = Path(__file__).resolve().parents[1] / "qa" / "matrix" / "support"
+    sys.path.insert(0, str(path))
+    try:
+        spec = importlib.util.spec_from_file_location("research2", path / "research2.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    finally:
+        sys.path.remove(str(path))
+    assert set(mod.SETS) == {"digits", "wine", "breast-cancer", "diabetes", "hsi", "timeseries"}

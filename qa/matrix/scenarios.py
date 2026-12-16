@@ -295,6 +295,41 @@ def start_scenarios() -> list[dict]:
     return out
 
 
+def research2_scenarios() -> list[dict]:
+    """A researcher's whole journey per dataset: design with a real budget, verdict, package, seed repeat."""
+    sets = {
+        "digits": (
+            "scikit-learn digits as 8x8 images (1797), image plugin",
+            ["plugin:image_classification"],
+        ),
+        "wine": ("scikit-learn wine table (178 rows, 3 classes), tabular", ["plugin:tabular"]),
+        "breast-cancer": (
+            "scikit-learn breast-cancer table (569 rows, binary), tabular",
+            ["plugin:tabular"],
+        ),
+        "diabetes": (
+            "scikit-learn diabetes table (442 rows, regression: an error metric), tabular",
+            ["plugin:tabular"],
+        ),
+        "hsi": (
+            "a seeded synthetic HSI scene (48x48, 30 bands, 6 land-cover regions)",
+            ["plugin:hsi"],
+        ),
+        "timeseries": (
+            "a seeded 3-class multichannel time series (600 x 64 x 3)",
+            ["plugin:timeseries"],
+        ),
+    }
+    return [
+        sc(f"RES2-{k}", f"researcher journey on {t}: design with a real budget, verdict, Top-1 package, seed repeat, classical baseline",
+           "RES2", covers=c + ["cli:design:--seed", "cli:design:--budget", "cli:design:--topk"],
+           support=["lib.py", "research.py", "research2.py"], timeout=3600,
+           steps=f'dlnet run-script "$SUPPORT/research2.py" {k}',
+           expect=["exit 0", f"stdout matches: RES2_{k.upper().replace('-', '_')} DONE ok=\\d+ bad=0"])
+        for k, (t, c) in sets.items()
+    ]  # fmt: skip
+
+
 def upgrade_scenarios() -> list[dict]:
     return [
         sc(
@@ -353,6 +388,7 @@ def all_scenarios(spec: dict, rows: list[dict]) -> list[dict]:
     out += research_scenarios()
     out += ops_scenarios()
     out += start_scenarios()
+    out += research2_scenarios()
     out += upgrade_scenarios()
     ax = spec["axes"]
 

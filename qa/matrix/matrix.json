@@ -15115,6 +15115,186 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:design:--budget",
+    "cli:design:--seed",
+    "cli:design:--topk",
+    "plugin:tabular"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: RES2_BREAST_CANCER DONE ok=\\d+ bad=0"
+   ],
+   "group": "RES2",
+   "human_steps": "",
+   "id": "RES2-breast-cancer",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/research2.py\" breast-cancer",
+   "support": [
+    "lib.py",
+    "research.py",
+    "research2.py"
+   ],
+   "tier": "automated",
+   "timeout": 3600,
+   "title": "researcher journey on scikit-learn breast-cancer table (569 rows, binary), tabular: design with a real budget, verdict, Top-1 package, seed repeat, classical baseline"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:design:--budget",
+    "cli:design:--seed",
+    "cli:design:--topk",
+    "plugin:tabular"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: RES2_DIABETES DONE ok=\\d+ bad=0"
+   ],
+   "group": "RES2",
+   "human_steps": "",
+   "id": "RES2-diabetes",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/research2.py\" diabetes",
+   "support": [
+    "lib.py",
+    "research.py",
+    "research2.py"
+   ],
+   "tier": "automated",
+   "timeout": 3600,
+   "title": "researcher journey on scikit-learn diabetes table (442 rows, regression: an error metric), tabular: design with a real budget, verdict, Top-1 package, seed repeat, classical baseline"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:design:--budget",
+    "cli:design:--seed",
+    "cli:design:--topk",
+    "plugin:image_classification"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: RES2_DIGITS DONE ok=\\d+ bad=0"
+   ],
+   "group": "RES2",
+   "human_steps": "",
+   "id": "RES2-digits",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/research2.py\" digits",
+   "support": [
+    "lib.py",
+    "research.py",
+    "research2.py"
+   ],
+   "tier": "automated",
+   "timeout": 3600,
+   "title": "researcher journey on scikit-learn digits as 8x8 images (1797), image plugin: design with a real budget, verdict, Top-1 package, seed repeat, classical baseline"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:design:--budget",
+    "cli:design:--seed",
+    "cli:design:--topk",
+    "plugin:hsi"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: RES2_HSI DONE ok=\\d+ bad=0"
+   ],
+   "group": "RES2",
+   "human_steps": "",
+   "id": "RES2-hsi",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/research2.py\" hsi",
+   "support": [
+    "lib.py",
+    "research.py",
+    "research2.py"
+   ],
+   "tier": "automated",
+   "timeout": 3600,
+   "title": "researcher journey on a seeded synthetic HSI scene (48x48, 30 bands, 6 land-cover regions): design with a real budget, verdict, Top-1 package, seed repeat, classical baseline"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:design:--budget",
+    "cli:design:--seed",
+    "cli:design:--topk",
+    "plugin:timeseries"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: RES2_TIMESERIES DONE ok=\\d+ bad=0"
+   ],
+   "group": "RES2",
+   "human_steps": "",
+   "id": "RES2-timeseries",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/research2.py\" timeseries",
+   "support": [
+    "lib.py",
+    "research.py",
+    "research2.py"
+   ],
+   "tier": "automated",
+   "timeout": 3600,
+   "title": "researcher journey on a seeded 3-class multichannel time series (600 x 64 x 3): design with a real budget, verdict, Top-1 package, seed repeat, classical baseline"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:design:--budget",
+    "cli:design:--seed",
+    "cli:design:--topk",
+    "plugin:tabular"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: RES2_WINE DONE ok=\\d+ bad=0"
+   ],
+   "group": "RES2",
+   "human_steps": "",
+   "id": "RES2-wine",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/research2.py\" wine",
+   "support": [
+    "lib.py",
+    "research.py",
+    "research2.py"
+   ],
+   "tier": "automated",
+   "timeout": 3600,
+   "title": "researcher journey on scikit-learn wine table (178 rows, 3 classes), tabular: design with a real budget, verdict, Top-1 package, seed repeat, classical baseline"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:start:--sample",
     "plugin:audio",
     "plugin:grouped"

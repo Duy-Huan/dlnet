@@ -1,0 +1,26 @@
+NOTE dataset hsi: 2304 samples, plugin hsi, budget 180s
+OK the design finishes
+OK no traceback anywhere in the run
+OK wall clock stays within 1.35 x the budget (plus start-up)
+NOTE wall clock 178s for a 180s budget
+OK the leaderboard lists the requested Top-3
+OK classical reference baselines are listed
+OK the leaderboard has a Verdict section
+OK the verdict names the best reference and the noise
+OK the verdict states win / no win in words
+NOTE verdict: does not clearly beat svm_rbf_spectral (val margin -0.02174, noise 0.00962, test margin -0.01844)
+NOTE top1 top1_tucker_cnn2d: val 0.97826 +/- 0.00962, test {'accuracy': 0.98156, 'balanced_accuracy': 0.98202, 'kappa': 0.97741, 'score': 0.98156}, params 34310
+OK every warning tells the researcher what to do (budget, flag or action)
+NOTE warning: --split pixel with --patch 9: validation/test pixels sit inside the patches of training pixels, so scores are optimistic (spatial leakage). Use --split block for an honest estimate of performance on new areas.
+NOTE warning: Only 23 of 159 candidates could be trained within the budget; raise --budget, or lower --zoo / --per-family, or use --seeds N.
+OK results.tex and the training notebook are written
+OK a top1 package is exported
+OK the package's own tests pass (run without pytest, which the bundle lacks)
+OK train.py trains the package on the data
+NOTE train.py 6 epochs: 2s
+OK predict.py writes predictions
+OK the two epoch-budget designs finish
+OK same seed: the leaderboard repeats exactly
+OK another seed: the top-1 score stays within the noise
+NOTE seed 1 vs seed 2 (25 epochs): top1 top1_cnn1d 0.6478 vs top1_cnn1d 0.5536 (noise 0.0315)
+RES2_HSI DONE ok=17 bad=0
