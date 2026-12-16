@@ -123,3 +123,28 @@ def test_split_keeps_each_class_in_every_evaluation_split():
     lab = np.array([1] * 12 + [0] * 48)
     d = array_data.build_anomaly(X.transpose(0, 2, 3, 1), lab, seed=3)
     assert set(np.unique(d["y_raw"]["va"])) == {0, 1} and set(np.unique(d["y_raw"]["te"])) == {0, 1}
+
+
+def test_non_finite_images_are_refused():
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(40, 8, 8)).astype(np.float32)
+    X[0, 0, 0] = np.nan
+    with pytest.raises(SystemExit, match="NaN"):
+        array_data.build_anomaly(X, np.array([1] * 10 + [0] * 30))
+
+
+def test_three_of_each_class_are_enough_for_both_classes_in_every_split():
+    """The guard `3 of each` is what makes the stratified split safe: no extra emptiness check."""
+    X = np.random.default_rng(0).normal(size=(6, 8, 8)).astype(np.float32)
+    for seed in range(20):
+        d = array_data.build_anomaly(X, np.array([1, 1, 1, 0, 0, 0]), seed=seed)
+        assert len(d["Xtr"]) >= 1 and d["warnings"]
+        for sp in ("va", "te"):
+            assert set(np.unique(d["y_raw"][sp])) == {0, 1}
+
+
+def test_a_broken_npz_is_not_claimed_by_the_anomaly_plugin(tmp_path):
+    bad = tmp_path / "bad.npz"
+    bad.write_bytes(b"not a zip")
+    assert plugins.get_plugin("anomaly").detect(str(bad)) == 0.0
+    assert plugins.get_plugin("anomaly").detect(str(tmp_path / "x.csv")) == 0.0

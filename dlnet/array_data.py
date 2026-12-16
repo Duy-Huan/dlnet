@@ -402,10 +402,6 @@ def build_anomaly(X: np.ndarray, anomaly: np.ndarray, seed: int = 0) -> dict:
     tr, va, te = core.stratified_split(lab, "classification", seed)
     dropped = int(lab[tr].sum())
     tr = tr[lab[tr] == 0]
-    if min(len(tr), len(va), len(te)) == 0 or any(len(np.unique(lab[i])) < 2 for i in (va, te)):
-        raise SystemExit(
-            f"{len(X)} images are too few: validation and test each need normal and anomalous images"
-        )
     mu = X[tr].mean(axis=(0, 2, 3), keepdims=True)
     sd = X[tr].std(axis=(0, 2, 3), keepdims=True) + 1e-6
     Xs = ((X - mu) / sd).astype(np.float32)
@@ -416,11 +412,10 @@ def build_anomaly(X: np.ndarray, anomaly: np.ndarray, seed: int = 0) -> dict:
         "preprocess": {"type": "channels", "layout": "image", "mean": mu.ravel(), "std": sd.ravel()},
         "warnings": [],
     }  # fmt: skip
-    if dropped:
-        d["warnings"].append(
-            f"{dropped} anomalies in the training split are left out of training "
-            "(the detector learns normal images only)"
-        )
+    d["warnings"].append(  # a stratified split of >= 3 anomalies always puts some in training
+        f"{dropped} anomalies in the training split are left out of training "
+        "(the detector learns normal images only)"
+    )
     for k, i in zip(("tr", "va", "te"), (tr, va, te), strict=True):
         d["X" + k] = d["y" + k] = torch.from_numpy(Xs[i])  # the target is the input
         d["y_raw"][k] = lab[i]
