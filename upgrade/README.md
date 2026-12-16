@@ -37,6 +37,7 @@ Dashboard layout for owner review: [ui-layout-proposal.md](ui-layout-proposal.md
 | [v2.7.11](v2.7.11.md) | Vendored lib/: projects that run after a clean clone | approved | - | v2.7.2, v2.7.4, v2.7.5 |
 | [v2.7.12](v2.7.12.md) | Labs: manifest, reproducibility record, cross-branch comparison, report and data pointers | approved | - | v2.7.2, v2.7.4, v2.7.11 |
 | [v2.7.13](v2.7.13.md) | Projects, second phase: commit graph, pull requests and issues | proposed | - | v2.7.4 |
+| [v2.7.14](v2.7.14.md) | AI center: the chat opens from any page with the context to help with merges, diffs and code | approved | - | v2.7.0, v2.7.4 |
 | [v2.8.0](v2.8.0.md) | More domain plugins: DLNet as a general tool | approved | - | v2.5.0 |
 | [v2.9.0](v2.9.0.md) | Dev, test and QA process hardening | approved | - | v2.5.0 |
 | [v2.10.0](v2.10.0.md) | Module library expansion: the source of design breakthroughs | approved | - | v2.5.0 |
