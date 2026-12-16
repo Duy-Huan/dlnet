@@ -5,14 +5,15 @@ A plugin is the part of DLNet that understands one kind of input data: `detect` 
 
 | plugin | file formats | tasks | split unit | metrics |
 |---|---|---|---|---|
-| `tabular` | `.csv`, `.tsv` | classification, regression | row | accuracy, balanced_accuracy, rmse, r2 |
+| `tabular` | `.csv`, `.tsv` | classification, regression, multilabel | row | accuracy, balanced_accuracy, rmse, r2 |
 | `hsi` | `.mat`, `.npy`, `.npz` | classification | labelled pixel (--split pixel) or spatial block (--split block) | accuracy, balanced_accuracy, kappa |
 | `hsi_sr` | `.npz`, `.mat`, `.npy` | super_resolution | cube (tile when fewer than 5 cubes) | psnr, ssim, sam, ergas |
-| `image_classification` | `.npz` | classification, regression | image | accuracy, balanced_accuracy, rmse, r2 |
+| `image_classification` | `.npz` | classification, regression, multilabel | image | accuracy, balanced_accuracy, rmse, r2 |
 | `image_segmentation` | `.npz` | segmentation | image | miou, accuracy, balanced_accuracy, kappa |
 | `image_reconstruction` | `.npz` | reconstruction | image | mse, psnr |
-| `timeseries` | `.npz` | classification, regression | series | accuracy, balanced_accuracy, rmse, r2 |
-| `audio` | `.npz` | classification, regression | recording | accuracy, balanced_accuracy, rmse, r2 |
-| `volume` | `.npz` | classification, regression | subject | accuracy, balanced_accuracy, rmse, r2 |
-| `graph` | `.npz` | classification, regression | whole graph | accuracy, balanced_accuracy, rmse, r2 |
-| `recsys` | `.npz` | classification, regression | interaction | accuracy, balanced_accuracy, rmse, r2 |
+| `timeseries` | `.npz` | classification, regression, multilabel | series | accuracy, balanced_accuracy, rmse, r2 |
+| `audio` | `.npz` | classification, regression, multilabel | recording | accuracy, balanced_accuracy, rmse, r2 |
+| `volume` | `.npz` | classification, regression, multilabel | subject | accuracy, balanced_accuracy, rmse, r2 |
+| `forecasting` | `.npz` | forecasting | time block (train | gap | validation | gap | test, in time order) | rmse, r2 |
+| `graph` | `.npz` | classification, regression, multilabel | whole graph | accuracy, balanced_accuracy, rmse, r2 |
+| `recsys` | `.npz` | classification, regression, multilabel | interaction | accuracy, balanced_accuracy, rmse, r2 |

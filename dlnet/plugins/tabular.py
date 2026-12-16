@@ -73,7 +73,7 @@ class TabularPlugin(DomainPlugin):
     test_template = TEST_PY
     metric_keys = ("accuracy", "balanced_accuracy", "rmse", "r2")
     formats = (".csv", ".tsv")
-    tasks = ("classification", "regression")
+    tasks = ("classification", "regression", "multilabel")
     split_unit = "row"
 
     def add_arguments(self, parser):
@@ -81,7 +81,7 @@ class TabularPlugin(DomainPlugin):
         parser.add_argument(
             "--task",
             default="auto",
-            choices=["auto", "classification", "regression"],
+            choices=["auto", "classification", "regression", "multilabel"],
             help="[tabular] task kind (auto: from the label column)",
         )
 

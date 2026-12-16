@@ -766,7 +766,7 @@ def _export_and_extras(run: _Run, chosen: list, extras: dict) -> tuple[dict, dic
     return v, artifacts
 
 
-def _design(args, n_threads, result=None) -> int:
+def _design(args, n_threads, result: dict) -> int:
     import json
     from pathlib import Path
 
@@ -793,14 +793,13 @@ def _design(args, n_threads, result=None) -> int:
         f"[verdict] beats_reference={v['beats_reference']} "
         f"val_margin={v['val_margin']} test_margin={v['test_margin']}"
     )
-    if result is not None:
-        board = json.loads((Path(args.out) / "leaderboard.json").read_text())
-        result.update({
-            "out": str(args.out), "leaderboard": str(Path(args.out) / "leaderboard.json"),
-            "leaderboard_md": str(Path(args.out) / "leaderboard.md"), "top_k": board["top_k"],
-            "beats_reference": bool(v["beats_reference"]), "warnings": extras["warnings"],
-            "artifacts": artifacts,
-        })  # fmt: skip
+    board = json.loads((Path(args.out) / "leaderboard.json").read_text())
+    result.update({
+        "out": str(args.out), "leaderboard": str(Path(args.out) / "leaderboard.json"),
+        "leaderboard_md": str(Path(args.out) / "leaderboard.md"), "top_k": board["top_k"],
+        "beats_reference": bool(v["beats_reference"]), "warnings": extras["warnings"],
+        "artifacts": artifacts,
+    })  # fmt: skip
     return 0
 
 
