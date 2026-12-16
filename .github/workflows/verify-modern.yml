@@ -320,7 +320,7 @@ jobs:
       - name: Install DLNet (CPU torch) and the references' imports
         run: |
           pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install -e . numpy scipy
+          pip install -e . numpy scipy packaging
       - name: Compare outputs
         run: python scripts/verify_tensorly.py --tensorly /tmp/tensorly --tltorch /tmp/tltorch
 
