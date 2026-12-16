@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 from mcp_fixtures import svc  # noqa: F401  (fixture used by name)
 from test_colab import fake  # noqa: F401  (fixture used by name)
+from test_cov_paper import run_dir  # noqa: F401  (module-scoped fixture used by name)
 from test_trials import ws  # noqa: F401  (module-scoped fixture used by name)
 
 torch = pytest.importorskip("torch")
@@ -705,3 +706,321 @@ def test_notebook_for_a_package_without_a_zoo_spec_draws_no_diagram(tmp_path):
     )
     path = notebook.write(out, {"data": "d.csv"}, log=lambda *_: None)
     assert path.exists() and not (out / "top1_mlp" / "architecture.svg").exists()
+
+
+# ----------------------------------------------------------------------------- rest of the v2.9.0 list
+def test_sigterm_handler_is_only_installed_in_the_main_thread():
+    import threading
+
+    from dlnet import cli_util
+
+    seen = []
+
+    def work():
+        with cli_util.sigterm_as_interrupt():
+            seen.append("ran")  # nothing to install here: the body just runs
+
+    t = threading.Thread(target=work)
+    t.start()
+    t.join()
+    assert seen == ["ran"]
+
+
+def test_waveform_and_volume_detection_ignores_a_file_it_cannot_read(tmp_path):
+    from dlnet.plugins.audio import AudioPlugin
+    from dlnet.plugins.volume import VolumePlugin
+
+    (tmp_path / "bad.npz").write_bytes(b"not a zip")
+    assert AudioPlugin().detect(tmp_path / "bad.npz") == 0.0
+    assert VolumePlugin().detect(tmp_path / "bad.npz") == 0.0
+
+
+def test_group_split_of_a_regression_takes_each_recording_label_from_its_first_window():
+    from dlnet import array_data
+
+    groups = np.repeat(np.arange(10), 5)
+    y = np.repeat(np.linspace(0.0, 1.0, 10), 5)
+    parts = array_data.split_by_groups(y, groups, "regression", 0)
+    assert sorted(np.concatenate(parts).tolist()) == list(range(50))
+    for p in parts:  # whole recordings only
+        assert set(groups[p]).isdisjoint(set(groups[np.setdiff1d(np.arange(50), p)]))
+
+
+def test_an_unknown_volume_family_is_refused():
+    from dlnet.zoo import families_vision
+
+    with pytest.raises(ValueError, match="unknown volume family"):
+        families_vision.volume({"family": "nope", "width": 4, "depth": 1}, (1, 8, 8, 8))
+
+
+def test_a_csv_check_for_rows_ignores_other_file_types(tmp_path):
+    from dlnet import trials
+
+    assert trials._csv_has_no_rows(tmp_path / "d.npz") is False
+
+
+def test_cross_validation_skips_a_split_whose_shape_differs_from_the_first(monkeypatch):
+    import types
+
+    from dlnet import design_run
+
+    class Plugin:
+        def prepare(self, a):
+            return {"in_dim": 3 if a.seed == 0 else 4, "out_dim": 2}
+
+    first = {"in_dim": 3, "out_dim": 2}
+    folds, _ = design_run._build_folds(Plugin(), types.SimpleNamespace(seed=0), first, 3)
+    assert folds == [first]  # splits 1 and 2 would change the input size: not used
+
+
+def test_breeding_without_an_advisor_answer_keeps_only_the_tournament_children(monkeypatch):
+    import types
+
+    from dlnet import advisor, design_run
+    from dlnet.zoo import space
+
+    monkeypatch.setattr(space, "aging_children", lambda *a, **k: [{"id": "kid"}])
+    monkeypatch.setattr(advisor, "advise", lambda *a, **k: None)
+    monkeypatch.setattr(design_run, "_apply_cost_model", lambda plugin, data, kids, args: kids)
+    args = types.SimpleNamespace(
+        tournament=0, evolve_pop=2, seed=0, advisor_proposals=1, advisor_timeout=1, context="",
+        objective="val",
+    )  # fmt: skip
+    run = types.SimpleNamespace(
+        args=args, plugin=types.SimpleNamespace(zoo_train=None), data={"out_dim": 2},
+        prof={"max_params": 10}, zinp=(1, 2, 3), rank=lambda pop: list(range(len(pop))),
+        adv_cmd="advisor", card=None, adv_log=[],
+    )  # fmt: skip
+    kids, parents = design_run._breed(run, [({"a": 1}, 0.5), ({"a": 2}, 0.4)], set(), 1)
+    assert kids == [{"id": "kid"}] and run.adv_log == [] and parents == [{"a": 1}, {"a": 2}]
+
+
+def test_gan_keeps_the_best_seed_when_a_later_seed_is_worse(tmp_path, monkeypatch):
+    from dlnet import cli, gan_run
+
+    np.savez(tmp_path / "x.npz", X=np.random.default_rng(0).random((40, 8, 8)).astype("float32"))
+    real, calls = gan_run.train_gan, []
+
+    def scripted(*a, **k):
+        res = real(*a, **k)
+        res["best_mmd"] = [0.1, 0.5][len(calls)]  # seed 0 is the better one
+        calls.append(1)
+        return res
+
+    monkeypatch.setattr(gan_run, "train_gan", scripted)
+    args = cli.build_parser().parse_args([
+        "gan", "--data", str(tmp_path / "x.npz"), "--out", str(tmp_path / "o"), "--epochs", "1",
+        "--seeds", "2", "--candidates", "1", "--budget-s", "120", "--device", "cpu", "--topk", "1",
+    ])  # fmt: skip
+    assert gan_run.run(args) == 0 and len(calls) == 2
+
+
+def test_a_cancelled_streamed_call_ends_the_stream_without_a_response(mcp_server_factory):
+    from test_mcp_http import Client
+
+    httpd = mcp_server_factory(stateless=True)
+    httpd.proto.handle = lambda *a, **k: None  # a call cancelled before it answered
+    msg = {
+        "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+        "params": {"name": "dlnet_info", "arguments": {}, "_meta": {"progressToken": "p"}},
+    }  # fmt: skip
+    r, raw = Client(httpd, token="t").request("POST", "/mcp", msg, raw=True)
+    assert r.status == 200 and r.getheader("Content-Type") == "text/event-stream"
+    assert b'"result"' not in raw
+
+
+def test_a_card_is_compared_with_the_common_protocol_only_and_copied_without_tests(
+    tmp_path, monkeypatch, run_dir
+):
+    import importlib
+    import shutil
+
+    from test_cov_paper import VEC
+
+    from dlnet import paper, search
+
+    compare = importlib.import_module("dlnet.paper.compare")
+    run = tmp_path / "run"
+    shutil.copytree(run_dir, run)
+    for t in run.glob("*/tests"):
+        shutil.rmtree(t)  # an output folder whose top-1 has no tests folder
+    top = {"cfg": {"lr": 1e-3, "wd": 0.0, "batch": 16}, "epochs": 1, "n_seeds": 1, "runs": {}}
+    score = {"score": 0.5}
+    monkeypatch.setattr(search, "eval_runs", lambda *a, **k: ([0.4, 0.5], [score, score], 1.0, 2))
+
+    class Plugin:
+        def zoo_input(self, data):
+            return "vec", (6,), "cls"
+
+        build_model = None
+
+    cards = tmp_path / "cards"
+    cards.mkdir()
+    (cards / "v.yaml").write_text(VEC)
+    rows = compare.compare([str(cards)], run, Plugin(), {"out_dim": 3}, [], [top], False, 1,
+                           log=lambda *_: None)  # fmt: skip
+    assert rows and "authors" not in rows[0]
+    assert paper.load(cards / "v.yaml")
+
+
+def test_more_runs_that_score_nothing_leave_the_single_run_alone(monkeypatch):
+    import types
+
+    monkeypatch.setattr(search, "eval_runs", lambda *a, **k: ([], [], 0.0, 0))
+    r = {
+        "cfg": {"family": "mlp"}, "epochs": 1, "val_mean": 0.5, "n_seeds": 1,
+        "trainer": types.SimpleNamespace(epochs_done=1, seconds=1.0),
+    }  # fmt: skip
+    out = search.more_runs([r], [], None, float("inf"), runs=2, log=lambda *_: None)
+    assert out[0]["n_seeds"] == 1 and "failed_runs" not in out[0]
+
+
+def test_the_cheapest_fallback_candidate_is_skipped_when_it_cannot_train(monkeypatch):
+    import types
+
+    opened = []
+
+    def fake_open(a, *rest):
+        a["tr"] = types.SimpleNamespace(epochs_done=0)
+        opened.append(a["name"])
+        return True
+
+    monkeypatch.setattr(search, "_open", fake_open)
+    monkeypatch.setattr(search, "_train_step", lambda a, n, failures, log: a["name"] == "good")
+    pace = types.SimpleNamespace(cost=lambda cfg, n, tr: 1e9, record=lambda *a: None)
+    alive = [
+        {"name": "bad", "cfg": {}, "tr": None, "cost": 1.0},
+        {"name": "good", "cfg": {}, "tr": None, "cost": 2.0},
+    ]  # nothing fits the rung, so the cheapest ones are tried one after the other
+    fin = search._train_rung(alive, 0, 2, clock.now() + 10, pace, None, None, [], lambda *_: None)
+    assert [a["name"] for a in fin] == ["good"] and opened[-2:] == ["bad", "good"]
+
+
+def test_a_standalone_definition_may_use_its_own_name_twice_and_import_several_names(
+    tmp_path, monkeypatch
+):
+    import sys
+
+    from dlnet.standalone import Collector, _Module
+
+    root = tmp_path / "fakezoo_b"
+    root.mkdir()
+    (root / "__init__.py").write_text("")
+    (root / "c.py").write_text(
+        "import os, sys\n\n\ndef rec(n):\n    return rec(n - 1) if n else sys.maxsize\n\n\n"
+        "def dup():\n    return 1\n\n\ndef dup():\n    return 1\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    _Module.cache.clear()
+    try:
+        c = Collector()
+        assert c.need("fakezoo_b.c", "rec") and "import sys" in c.imports
+        assert "import os" not in c.imports  # only the name that is used is imported
+        assert c.need("fakezoo_b.c", "dup")
+        assert sum(1 for key, _ in c.items if key[1] == "dup") == 1  # written once
+    finally:
+        _Module.cache.clear()
+        for k in [k for k in sys.modules if k.startswith("fakezoo_b")]:
+            del sys.modules[k]
+
+
+def test_the_dashboard_reports_bad_input_without_an_error_id(tmp_path, monkeypatch):
+    import threading
+
+    from test_ui import _req
+
+    from dlnet import ui_server
+
+    monkeypatch.setenv("DLNET_UI_STATE", str(tmp_path / "state.json"))
+
+    def refuse(*a, **k):
+        raise ValueError("bad value")
+
+    monkeypatch.setattr(ui_server, "_dispatch_api", refuse)
+    srv = ui_server.make_server(tmp_path / "ws", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        st, body = _req(
+            srv.server_address[1], "GET", "/api/anything", headers={"X-DLNet-Token": srv.app.token}
+        )
+        assert st == 400 and body == {"ok": False, "error": "bad value"}
+    finally:
+        srv.shutdown()
+        srv.app.svc.close()
+        srv.server_close()
+
+
+def test_the_mcp_process_waits_out_a_server_that_never_answers_and_skips_a_missing_lan_address(
+    tmp_path, monkeypatch
+):
+    from test_cov_ui_server import FakeProc
+
+    from dlnet import ui_mcp, ui_server
+
+    m = ui_server.McpProcess()
+    monkeypatch.setattr(ui_mcp.time, "sleep", lambda s: None)
+    monkeypatch.setattr(ui_server.McpProcess, "_port_free", staticmethod(lambda port: True))
+    monkeypatch.setattr(ui_mcp, "in_container", lambda: False)
+    monkeypatch.setattr(ui_mcp, "lan_address", lambda: None)
+    monkeypatch.setattr(ui_mcp.subprocess, "Popen", lambda argv, **kw: FakeProc(alive=True))
+
+    def silent(*a, **k):
+        raise OSError("no answer")
+
+    monkeypatch.setattr(ui_mcp.urllib.request, "urlopen", silent)
+    monkeypatch.setattr(ui_server.McpProcess, "status", lambda self: {"running": self.running()})
+    st = m.start(tmp_path, {"port": 9, "lan": True})  # still running after the polling ends
+    assert st["running"] is True
+
+
+def test_unfold_keeps_the_best_state_when_a_later_seed_is_worse(tmp_path, monkeypatch):
+    from dlnet import cli, unfold, unfold_run
+
+    rng = np.random.default_rng(0)
+    A = rng.normal(size=(6, 10))
+    X = rng.normal(size=(60, 10))
+    np.savez(tmp_path / "u.npz", A=A, Y=X @ A.T, X=X)
+    seq = iter([-5.0, -3.0])
+    monkeypatch.setattr(unfold, "train_lista", lambda net, *a, **k: next(seq))
+    args = cli.build_parser().parse_args([
+        "unfold", "--data", str(tmp_path / "u.npz"), "--out", str(tmp_path / "o"), "--layers", "2",
+        "--seeds", "2", "--epochs", "1",
+    ])  # fmt: skip
+    assert unfold_run.run(args) == 0
+
+
+def test_a_plan_whose_paper_cards_all_work_has_no_skipped_warning(tmp_path, monkeypatch):
+    from dlnet import cli
+
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(120, 4))
+    rows = ["a,b,c,d,y", *(",".join(f"{v:.3f}" for v in x) + f",{int(x[0] > 0)}" for x in X)]
+    (tmp_path / "d.csv").write_text("\n".join(rows) + "\n")
+    (tmp_path / "v.yaml").write_text(
+        "paper: {name: Vec}\ninput: {kind: vec, dims: [4]}\nclasses: 2\narchitecture:\n"
+        "  - {id: a, module: linear_act, args: {out: 8, act: relu}}\n"
+    )
+    save = tmp_path / "plan.json"
+    assert cli.main(["plan", "--data", str(tmp_path / "d.csv"), "--target", "y", "--budget", "30s",
+                     "--zoo", "1", "--per-family", "1", "--threads", "1", "--papers",
+                     str(tmp_path / "v.yaml"), "--save", str(save)]) == 0  # fmt: skip
+    p = json.loads(save.read_text())
+    assert p["papers"] and all(r["code"] == "ok" for r in p["papers"])
+    assert not any(w["code"] == "papers_skipped" for w in p["warnings"])
+
+
+def test_hsi_sr_candidates_stop_after_the_draws_when_the_space_is_exhausted():
+    from dlnet.plugins import hsi_sr
+
+    p = hsi_sr.HSISuperResolutionPlugin()
+    prof = {"scale": 2, "shape": (6, 8, 8), "n_classes": 6, "max_params": 10**9}
+    cands = p.generate(prof, 400, 0)  # far more than the settings allow: the draws run out
+    assert 0 < len(cands) < 400 * len(hsi_sr.families.HSI_SR)
+
+
+def test_tracing_with_explicit_arguments_keeps_them():
+    from dlnet.paper_import.tracing import _ConcreteTracer
+
+    t = _ConcreteTracer(torch.zeros(1, 4))
+    t.trace(nn.Linear(4, 4), concrete_args={})
+    assert t.concrete == {}

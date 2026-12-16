@@ -90,8 +90,7 @@ class Handler(BaseHTTPRequestHandler):
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
-        if self.command != "HEAD":
-            self.wfile.write(body)
+        self.wfile.write(body)  # there is no do_HEAD: a HEAD request never gets here
 
     def _ports(self) -> tuple:
         """The port the page is reached on: its own, and in a container the one it is published on."""
