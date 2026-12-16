@@ -15,25 +15,35 @@ import pytest
 EXTERNAL = ("podman", "docker", "dnf", "gh", "claude", "codex", "agy")
 
 
-def _planted(tmp_path, name):
-    """An executable of that name on PATH that is NOT one of the fakes (a stand-in for a real one)."""
-    d = tmp_path / "real"
-    d.mkdir(exist_ok=True)
-    exe = d / name
-    exe.write_text("#!/bin/sh\necho REAL\n")
-    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
-    return d
+@pytest.fixture
+def planted():
+    """An executable of that name on PATH that is NOT one of the fakes (a stand-in for a real one).
+    It lives outside the temp dir: scripts under the temp dir count as test stand-ins (chat tests)."""
+    import shutil
+    import tempfile
+    from pathlib import Path
+
+    d = Path(tempfile.mkdtemp(dir=Path(__file__).parent, prefix=".real_"))
+
+    def make(name):
+        exe = d / name
+        exe.write_text("#!/bin/sh\necho REAL\n")
+        exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+        return d
+
+    yield make
+    shutil.rmtree(d, ignore_errors=True)
 
 
 @pytest.mark.parametrize("name", EXTERNAL)
-def test_a_real_external_binary_is_never_started(tmp_path, monkeypatch, name):
-    monkeypatch.setenv("PATH", f"{_planted(tmp_path, name)}{os.pathsep}{os.environ['PATH']}")
+def test_a_real_external_binary_is_never_started(planted, monkeypatch, name):
+    monkeypatch.setenv("PATH", f"{planted(name)}{os.pathsep}{os.environ['PATH']}")
     with pytest.raises(FileNotFoundError, match=name):
         subprocess.run([name, "--version"], capture_output=True, check=False)
 
 
-def test_a_path_to_a_real_external_binary_is_refused_too(tmp_path):
-    exe = _planted(tmp_path, "gh") / "gh"
+def test_a_path_to_a_real_external_binary_is_refused_too(planted):
+    exe = planted("gh") / "gh"
     with pytest.raises(FileNotFoundError):
         subprocess.Popen([str(exe)])
 

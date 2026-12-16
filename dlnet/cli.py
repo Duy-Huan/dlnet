@@ -213,6 +213,12 @@ def _budget_options(d) -> None:
     g.add_argument(
         "-k", "--topk", type=positive_int, default=3, help="number of exported baselines"
     )
+    g.add_argument(
+        "--final-share", type=float, default=0.0, metavar="FRAC",
+        help="reserve this share (0-0.5) of the budget to retrain the Top-K with the full recipe "
+        "after the search; adds a `final_train` result per model, the ranking and verdict stay as "
+        "searched (default 0 = off)",
+    )  # fmt: skip
     add_device_options(g)
     g.add_argument(
         "--threads", type=int, default=0,

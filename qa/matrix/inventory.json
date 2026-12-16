@@ -515,6 +515,15 @@
   "positional": false,
   "what": "option --extra-specs of `dlnet design`"
  },
+ "cli:design:--final-share": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --final-share of `dlnet design`"
+ },
  "cli:design:--frac": {
   "choices": null,
   "flag": false,
@@ -1934,6 +1943,15 @@
   "pos": null,
   "positional": false,
   "what": "option --extra-specs of `dlnet plan`"
+ },
+ "cli:plan:--final-share": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --final-share of `dlnet plan`"
  },
  "cli:plan:--frac": {
   "choices": null,

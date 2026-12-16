@@ -49,7 +49,7 @@ Short flags of `design` and `plan`: `-d` data, `-t` target, `-b` budget, `-o` ou
 | 4 | no valid candidate (nothing generated, everything over `--max-params` / `--max-flops` / `--max-vram`, or every candidate failed) |
 | 5 | the budget ended before any candidate finished training, so there is no Top-1 |
 
-DLNet recognizes the data type by itself, prints each step (`[plugin]`, `[profile]`, `[datacard]`, `[reference]`, `[seeds]`, `[search]`, `[evolve]`, `[hparams]`, `[done]`, `[verdict]`) and writes the results to `dlnet_out/`. Open `dlnet_out/leaderboard.md` first. A model ranked on a short search is marked "ranked at N epochs, not trained to full budget" (leaderboard note, verdict section, `report.md`, `trained_to_full_budget` in `leaderboard.json`); re-train it with its `train.py` for the full recipe. Hyperspectral `--split block` adds a warning that validation may not transfer to test.
+DLNet recognizes the data type by itself, prints each step (`[plugin]`, `[profile]`, `[datacard]`, `[reference]`, `[seeds]`, `[search]`, `[evolve]`, `[hparams]`, `[done]`, `[verdict]`) and writes the results to `dlnet_out/`. Open `dlnet_out/leaderboard.md` first. A model ranked on a short search is marked "ranked at N epochs, not trained to full budget" (leaderboard note, verdict section, `report.md`, `trained_to_full_budget` in `leaderboard.json`); re-train it with its `train.py` for the full recipe. `--final-share 0.3` reserves 30 % of the budget to retrain the Top-K with the full recipe right away: the leaderboard then has a "Final training" table (validation and test after the longer training); the ranking and verdict are still the search's. Hyperspectral `--split block` adds a warning that validation may not transfer to test.
 
 ## 3. Preparing data
 

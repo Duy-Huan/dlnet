@@ -12,6 +12,7 @@ import json
 import os
 import shlex
 import sys
+import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -82,7 +83,12 @@ def is_fake_or_not_external(args, env, fake_dir) -> bool:
     if Path(first).name not in EXTERNAL:
         return True
     found = _resolve(first, (env or os.environ).get("PATH", ""))
-    return bool(found and fake_dir is not None and found.parent == fake_dir)
+    if not found:
+        return False
+    if fake_dir is not None and found.parent == fake_dir:
+        return True
+    # a stand-in script a test wrote under the temp dir (chat tests) is not the real program
+    return found.resolve().is_relative_to(Path(tempfile.gettempdir()).resolve())
 
 
 def _resolve(name: str, path: str) -> Path | None:
