@@ -18,6 +18,12 @@ the original defaults), feature maps.
 - linear_attn_block: kernel linear attention (Katharopoulos et al., ICML 2020, arXiv:2006.16236): S_t = S_{t-1}
   + phi(k_t) v_t^T, o_t = (phi(q_t) / sqrt(d_k))^T S_t, optionally divided by the running sum of phi(k) (`normalize`);
   feature maps elu + 1 (the paper's), relu, identity. Not taken: hadamard, hedgehog, t2r, dpfp feature maps.
+- gsa_block: Gated Slot Attention (Zhang et al., NeurIPS 2024, arXiv:2409.07146): two gated-linear-attention
+  passes through `slots` memory slots, softmax over the slots in between; swish feature map on q and k, silu on v,
+  slot gate f = logsigmoid(W x) / 8, input s = 1 - exp(f), swish on the output, RMSNorm, o_proj.
+- rebased_block: ReBased (Aksenov et al., ACL 2024, arXiv:2402.10644): causal attention with the squared score
+  (q . k)^2 after a learned layer-norm of q and k (gamma, beta), normalised by the row sum; this is the original's
+  `parallel` mode, quadratic in the length like softmax attention.
 """
 
 from __future__ import annotations
@@ -190,6 +196,81 @@ class LinearAttention(Mixer):
         return self.o_proj(self.norm(o.transpose(1, 2)).reshape(*x.shape[:2], -1))
 
 
+def recurrent_gsa(q, k, v, s, g, scale=1.0):
+    """fla ops/gsa/naive.py naive_recurrent_gsa. q, k (B, H, L, K), v (B, H, L, V), s, g (B, H, L, M)."""
+    q, k, v, s, g = (x.float() for x in (q, k, v, s, g))
+    b, h, dk = q.shape[0], q.shape[1], q.shape[-1]
+    hk = q.new_zeros(b, h, dk, s.shape[-1])
+    ok = []
+    for q_i, k_i, s_i, g_i in zip(*(x.unbind(2) for x in (q * scale, k, s, g))):
+        hk = hk * g_i.exp()[..., None, :] + k_i[..., None] * s_i[..., None, :]
+        ok.append((q_i[..., None] * hk).sum(-2))
+    qv = torch.stack(ok, 2).softmax(-1)
+    hv = q.new_zeros(b, h, s.shape[-1], v.shape[-1])
+    out = []
+    for q_i, s_i, v_i, g_i in zip(*(x.unbind(2) for x in (qv, s, v, g))):
+        hv = hv * g_i.exp()[..., :, None] + s_i[..., None] * v_i[..., None, :]
+        out.append((q_i[..., None] * hv).sum(-2))
+    return torch.stack(out, 2)
+
+
+class GatedSlotAttention(nn.Module):
+    """fla GatedSlotAttention (expand 1 / 1, swish feature map, no conv, no output gate, scale 1)."""
+
+    def __init__(self, d, heads=4, slots=16, normalizer=8):
+        super().__init__()
+        if d % heads:
+            raise ValueError(f"gsa_block: width {d} not divisible by {heads} heads")
+        self.h, self.slots, self.normalizer = heads, slots, normalizer
+        self.q_proj = nn.Linear(d, d, bias=False)
+        self.k_proj = nn.Linear(d, d, bias=False)
+        self.v_proj = nn.Linear(d, d, bias=False)
+        self.f_proj = nn.Linear(d, heads * slots, bias=False)
+        self.g_norm = RMSNorm(d, eps=1e-5)
+        self.o_proj = nn.Linear(d, d, bias=False)
+
+    def forward(self, x):
+        b, n, d = x.shape
+        sp = lambda t: t.view(b, n, self.h, -1).transpose(1, 2)
+        f = F.logsigmoid(sp(self.f_proj(x).float())) / self.normalizer
+        q, k, v = sp(F.silu(self.q_proj(x))), sp(F.silu(self.k_proj(x))), sp(F.silu(self.v_proj(x)))
+        o = recurrent_gsa(q, k, v, 1 - f.exp(), f).to(x.dtype).transpose(1, 2).reshape(b, n, d)
+        return self.o_proj(self.g_norm(F.silu(o)))
+
+
+def rebased_attention(q, k, v, eps=1e-5):
+    """fla ops/rebased/naive.py naive_parallel_rebased (use_norm). q, k (B, H, L, F), v (B, H, L, V)."""
+    q, k, v = (x.float() for x in (q, k, v))
+    att = (q * q.shape[-1] ** -0.5 @ k.transpose(-2, -1)) ** 2
+    att = att * torch.tril(torch.ones(q.shape[2], q.shape[2], device=q.device))
+    return (att @ v) / (att.sum(-1, keepdim=True) + eps)
+
+
+class ReBased(nn.Module):
+    """fla ReBasedLinearAttention in `parallel` mode (gamma, beta, normalize; as many kv heads as heads)."""
+
+    def __init__(self, d, heads=4, feature_dim=16):
+        super().__init__()
+        if d % heads:
+            raise ValueError(f"rebased_block: width {d} not divisible by {heads} heads")
+        self.h, self.f = heads, feature_dim
+        self.gamma, self.beta = (
+            nn.Parameter(torch.ones(feature_dim)),
+            nn.Parameter(torch.zeros(feature_dim)),
+        )
+        self.q_proj = nn.Linear(d, heads * feature_dim, bias=False)
+        self.k_proj = nn.Linear(d, heads * feature_dim, bias=False)
+        self.v_proj = nn.Linear(d, d, bias=False)
+        self.o_proj = nn.Linear(d, d, bias=False)
+
+    def forward(self, x):
+        b, n, d = x.shape
+        sp = lambda t: t.view(b, n, self.h, -1).transpose(1, 2)
+        fm = lambda t: F.layer_norm(sp(t), (self.f,), self.gamma, self.beta)
+        o = rebased_attention(fm(self.q_proj(x)), fm(self.k_proj(x)), sp(self.v_proj(x)))
+        return self.o_proj(o.to(x.dtype).transpose(1, 2).reshape(b, n, d))
+
+
 class MixerBlock(nn.Module):
     """x + mixer(RMSNorm x); x + SwiGLU(RMSNorm x) (the block of `gated_deltanet_block`)."""
 
@@ -237,3 +318,21 @@ def _linear_attn(dims, kind, heads, feature, normalize, ratio):
     return MixerBlock(
         LinearAttention(dims[1], int(heads), feature, bool(normalize)), dims[1], int(ratio)
     )
+
+
+@op("gsa_block", "seq", space={"heads": [4, 2, 1], "slots": [16, 8, 32], "ratio": [2, 4]}, tags={"block"},
+    source=f"{SRC}/gsa.py GatedSlotAttention (Zhang et al., NeurIPS 2024), recurrent reference naive_recurrent_gsa")  # fmt: skip
+def _gsa(dims, kind, heads, slots, ratio):
+    """Gated slot attention block: two gated linear passes through a bounded set of memory slots."""
+    if int(slots) < 1:
+        raise ValueError("gsa_block needs slots >= 1")
+    return MixerBlock(GatedSlotAttention(dims[1], int(heads), int(slots)), dims[1], int(ratio))
+
+
+@op("rebased_block", "seq", space={"heads": [4, 2, 1], "feature_dim": [16, 8, 32], "ratio": [2, 4]}, tags={"block"},
+    source=f"{SRC}/rebased.py ReBasedLinearAttention (Aksenov et al., ACL 2024), parallel form naive_parallel_rebased")  # fmt: skip
+def _rebased(dims, kind, heads, feature_dim, ratio):
+    """ReBased block: squared-score causal attention after a learned layer-norm of q and k."""
+    if int(feature_dim) < 1:
+        raise ValueError("rebased_block needs feature_dim >= 1")
+    return MixerBlock(ReBased(dims[1], int(heads), int(feature_dim)), dims[1], int(ratio))

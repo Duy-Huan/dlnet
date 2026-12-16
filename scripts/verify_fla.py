@@ -28,6 +28,8 @@ def main(argv=None):
     gla = load(os.path.join(ops, "gla", "naive.py"), "fla_gla_naive")
     ret = load(os.path.join(ops, "retention", "naive.py"), "fla_retention_naive")
     lin = load(os.path.join(ops, "linear_attn", "naive.py"), "fla_linear_naive")
+    gsa = load(os.path.join(ops, "gsa", "naive.py"), "fla_gsa_naive")
+    reb = load(os.path.join(ops, "rebased", "naive.py"), "fla_rebased_naive")
     torch.manual_seed(0)
     ok = True
     for b, h, n, k, v in [(2, 3, 17, 8, 6), (1, 4, 33, 16, 16)]:
@@ -47,6 +49,18 @@ def main(argv=None):
             ref, _ = lin.naive_recurrent_linear_attn(t(q.abs()), t(kk.abs()), t(vv), normalize=norm)
             mine = ops_fla.recurrent_linear_attn(q.abs(), kk.abs(), vv, norm)
             ok &= report(f"linear attention normalize={norm} L={n}", t(ref), mine)
+    for b, h, n, k, v, m in [(2, 3, 17, 8, 6, 5), (1, 2, 33, 16, 16, 8)]:
+        q, kk, vv = torch.randn(b, h, n, k), torch.randn(b, h, n, k), torch.randn(b, h, n, v)
+        g = torch.nn.functional.logsigmoid(torch.randn(b, h, n, m)) / 8
+        t = lambda x: x.transpose(1, 2)
+        ref, _ = gsa.naive_recurrent_gsa(t(q), t(kk), t(vv), t(1 - g.exp()), t(g), scale=1.0)
+        ok &= report(
+            f"GSA b={b} h={h} L={n} slots={m}",
+            t(ref),
+            ops_fla.recurrent_gsa(q, kk, vv, 1 - g.exp(), g),
+        )
+        ref = reb.naive_parallel_rebased(q, kk, vv)  # the original's 1e-6 in the denominator
+        ok &= report(f"ReBased L={n}", ref, ops_fla.rebased_attention(q, kk, vv, eps=1e-6))
     print("ALL MATCH" if ok else "MISMATCH")
     return 0 if ok else 1
 

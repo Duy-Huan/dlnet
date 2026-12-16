@@ -69,12 +69,22 @@ def test_rotary_preserves_norm_and_makes_scores_depend_on_the_offset_only():
 
 
 @pytest.mark.parametrize(
-    "name", ["gla_block", "retention_block", "hgrn2_block", "linear_attn_block"]
+    "name",
+    [
+        "gla_block",
+        "retention_block",
+        "hgrn2_block",
+        "linear_attn_block",
+        "gsa_block",
+        "rebased_block",
+    ],
 )
 def test_blocks_are_causal_residual_and_trainable(name):
     extra = {
         "hgrn2_block": {"f_dim": 4},
         "linear_attn_block": {"feature": "elu", "normalize": True},
+        "gsa_block": {"slots": 4},
+        "rebased_block": {"feature_dim": 4},
     }.get(name, {})
     m = _build({"op": name, "heads": 2, "ratio": 2, **extra}, "seq", (9, 16))[0].eval()
     x = torch.randn(2, 9, 16)
@@ -97,12 +107,16 @@ def test_blocks_are_causal_residual_and_trainable(name):
         ("retention_block", 6, 2),
         ("hgrn2_block", 15, 4),
         ("linear_attn_block", 10, 4),
+        ("gsa_block", 10, 4),
+        ("rebased_block", 10, 4),
     ],
 )
 def test_widths_that_do_not_fit_are_refused(name, width, heads):
     extra = {
         "hgrn2_block": {"f_dim": 4},
         "linear_attn_block": {"feature": "elu", "normalize": False},
+        "gsa_block": {"slots": 4},
+        "rebased_block": {"feature_dim": 4},
     }.get(name, {})
     with pytest.raises(ValueError, match=name):
         zoo.check({"op": name, "heads": heads, "ratio": 2, **extra}, "seq", (5, width))
@@ -152,7 +166,48 @@ def test_every_feature_map_builds_and_runs(feature):
     assert m(torch.randn(2, 6, 8)).shape == (2, 6, 8)
 
 
+def test_gsa_recurrence_equals_its_closed_form():
+    m_slots = 3
+    q, k, v = _qkv(4)
+    s = torch.rand(B, H, L, m_slots)
+    g = -torch.rand(B, H, L, m_slots) * 0.5
+    cum = g.cumsum(2)
+    dec = torch.exp(cum[:, :, :, None] - cum[:, :, None])  # (b, h, t, s, m)
+    mask = torch.tril(torch.ones(L, L))[:, :, None]
+    ok = torch.einsum("bhtc,bhsc,bhtsm,bhsm->bhtm", q, k, dec * mask, s)
+    qv = ok.softmax(-1)
+    ref = torch.einsum("bhtm,bhtsm,bhsm,bhsv->bhtv", qv, dec * mask, s, v)
+    torch.testing.assert_close(ops_fla.recurrent_gsa(q, k, v, s, g), ref, atol=1e-5, rtol=1e-5)
+
+
+def test_gsa_refuses_zero_slots():
+    with pytest.raises(ValueError, match="slots"):
+        zoo.check({"op": "gsa_block", "heads": 2, "slots": 0, "ratio": 2}, "seq", (6, 8))
+
+
+def test_rebased_is_squared_score_attention_normalised_by_the_row_sum():
+    q, k, v = _qkv(5)
+    att = torch.tril(torch.einsum("bhtc,bhsc->bhts", q * K**-0.5, k) ** 2)
+    ref = torch.einsum("bhts,bhsv->bhtv", att, v) / (att.sum(-1, keepdim=True) + 1e-5)
+    torch.testing.assert_close(ops_fla.rebased_attention(q, k, v), ref, atol=1e-5, rtol=1e-5)
+    weights = att / att.sum(-1, keepdim=True)
+    assert (weights >= 0).all() and torch.allclose(weights.sum(-1), torch.ones(B, H, L), atol=1e-4)
+
+
+def test_rebased_refuses_zero_feature_dim():
+    with pytest.raises(ValueError, match="feature_dim"):
+        zoo.check({"op": "rebased_block", "heads": 2, "feature_dim": 0, "ratio": 2}, "seq", (6, 8))
+
+
 def test_the_ops_carry_source_and_licence():
-    for name in ("gla_block", "retention_block", "hgrn2_block", "linear_attn_block", "rwkv7_block"):
+    for name in (
+        "gla_block",
+        "retention_block",
+        "hgrn2_block",
+        "linear_attn_block",
+        "gsa_block",
+        "rebased_block",
+        "rwkv7_block",
+    ):
         e = catalog.entry(name)
         assert "fla-org/flash-linear-attention" in e["source"] and e["licence"] == "MIT"
