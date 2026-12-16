@@ -3043,3 +3043,25 @@ def test_torchscript_export_says_so_when_torch_has_no_torchscript(tmp_path, monk
     monkeypatch.delattr(torch.jit, "trace", raising=False)
     with pytest.raises(SystemExit, match=r"TorchScript.*\.pt2"):
         inference.export(torch.nn.Linear(2, 2).eval(), torch.zeros(1, 2), tmp_path / "m.ts")
+
+
+@pytest.mark.regression
+def test_image_build_clears_stale_registry_credentials_and_has_a_mirror():
+    """2.8.0: `podman build` died pulling python:3.12-slim with "unable to retrieve auth token:
+    unauthorized" on the runner (stale docker.io credentials). The image job must drop any saved
+    credentials and configure a mirror before the build step."""
+    from pathlib import Path
+
+    import yaml
+
+    root = Path(__file__).resolve().parent.parent
+    steps = yaml.safe_load((root / ".github/workflows/image.yml").read_text())["jobs"]["image"][
+        "steps"
+    ]
+    names = [s.get("name", "") for s in steps]
+    build = next(i for i, n in enumerate(names) if n.startswith("Multi-architecture build"))
+    prep = next(i for i, n in enumerate(names) if n.startswith("Registry credentials"))
+    assert prep < build
+    run = steps[prep]["run"]
+    assert "podman logout --all" in run and ".docker/config.json" in run and "auth.json" in run
+    assert "mirror.gcr.io" in run and "registries.conf.d" in run

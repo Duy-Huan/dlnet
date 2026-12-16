@@ -47,6 +47,22 @@ jobs:
           # the package name depends on the Ubuntu release: qemu-user-binfmt (new) or qemu-user-static (old)
           sudo apt-get install -y podman qemu-user-binfmt || sudo apt-get install -y podman qemu-user-static
           podman --version
+      - name: Registry credentials and a Docker Hub mirror
+        # The runner image can carry stale docker.io credentials: `podman build` then fails pulling the
+        # base image with "unable to retrieve auth token: unauthorized" (2.8.0). Pulling it is anonymous,
+        # so drop every saved login first, and let Podman try a mirror before Docker Hub.
+        run: |
+          podman logout --all || true
+          rm -f "$HOME/.docker/config.json" "$HOME/.config/containers/auth.json" "${XDG_RUNTIME_DIR:-/nonexistent}/containers/auth.json"
+          mkdir -p "$HOME/.config/containers/registries.conf.d"
+          cat > "$HOME/.config/containers/registries.conf.d/mirror.conf" <<'CONF'
+          [[registry]]
+          prefix = "docker.io"
+          location = "docker.io"
+
+          [[registry.mirror]]
+          location = "mirror.gcr.io"
+          CONF
       - name: Multi-architecture build
         run: |
           podman build --platform linux/amd64,linux/arm64 --manifest "localhost/dlnet:${V}" -f Containerfile .
