@@ -6,8 +6,10 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+## [2.8.1] - 2026-12-16
+
 ### Fixed
-- **Container image job (`image.yml`)**: the 2.8.0 image build died pulling `python:3.12-slim` with "unable to retrieve auth token: unauthorized" because the runner carried stale docker.io credentials. The job now drops every saved registry login (`podman logout --all`, `~/.docker/config.json`, `auth.json`) and lets Podman try `mirror.gcr.io` before Docker Hub, before the build. The 2.8.0 image on ghcr.io is published by this release.
+- **Container image job (`image.yml`)**: the 2.8.0 image build died pulling `python:3.12-slim` with "unable to retrieve auth token: unauthorized" because the runner carried stale docker.io credentials. The job now drops every saved registry login (`podman logout --all`, `~/.docker/config.json`, `auth.json`) and lets Podman try `mirror.gcr.io` before Docker Hub, before the build. There is no 2.8.0 image: `ghcr.io/duy-huan/dlnet:latest` moves from 2.7.0 to 2.8.1.
 
 ## [2.8.0] - 2026-12-17
 
