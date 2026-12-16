@@ -19,7 +19,10 @@ Importing this package registers every op. Layout:
   ops_fla                flash-linear-attention mixers: GLA, retention (sequence track)
   ops_tabm               TabM architecture variants: tabm-mini, tabm-packed (tabular track)
   ops_tensorly           TensorLy-Torch layers: TT convolution, tensor contraction, tensor regression
+  ops_hsisr_cst          HSI super-resolution, CST line: cross-window + spectral attention (CST, MIT)
   ops_hsisr_fusion       HSI super-resolution, fusion line: LR-HSI + HR-MSI blocks on a packed two-input state
+  ops_pyg                PyTorch Geometric layers on a dense adjacency: ChebConv, TAGConv, ARMAConv, TransformerConv, LEConv...
+  ops_inn                invertible affine-coupling block (CDDFuse detail encoder, from the paper)
   ops_hsisr_hybrid       HSI super-resolution, hybrid line: unrolled proximal gradient with a learned prox
   ops_next     2023-2025 drop-ins: gated/diff attention, DyT, 2-D RoPE, WTConv, UIB, MQA, LSNet, StarNet, EfficientViT, MSCA
   ops_freq     frequency domain (FFT/iFFT): GFNet, AFNO, FNO, FFC, FcaNet, FNet, spectral filters
@@ -42,17 +45,20 @@ from . import (  # noqa: F401  (registers the ops)
     ops_graph,
     ops_graph2,
     ops_hsi,
+    ops_hsisr_cst,
     ops_hsisr_fusion,
     ops_hsisr_hybrid,
     ops_hsisr_tensor,
     ops_hsisr_transformer,
     ops_img,
+    ops_inn,
     ops_lib,
     ops_modern,
     ops_more,
     ops_next,
     ops_paper,
     ops_prim,
+    ops_pyg,
     ops_seq,
     ops_seq2,
     ops_sr,

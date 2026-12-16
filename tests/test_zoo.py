@@ -33,6 +33,9 @@ PROBE_OVERRIDE = {
     # the packed state of the unrolled stages has (scale^2 + 1) * bands channels: scale 2, 2 bands
     ("sr_pg_stage", "map"): (10, 16, 16),
     ("sr_unfold_out", "map"): (10, 16, 16),
+    # CST: width a multiple of 16, the 16 x 16 map tiled by the 2 x 16 / 16 x 2 windows
+    ("cst_block", "map"): (32, 16, 16),
+    ("cst_stage", "map"): (32, 16, 16),
 }
 
 

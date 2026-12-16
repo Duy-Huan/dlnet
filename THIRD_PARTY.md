@@ -221,6 +221,29 @@ Ported from the authors' code (read in full, pinned commits) and compared numeri
 
 Differences from the original: no dropout or stochastic depth; the `attn_mask` buffer is computed from the size at each call (so any size works); the block pads to a multiple of the window by reflection (replication for tiny maps) and crops, where SwinIR pads outside the network. The full MST / MST++ U-shaped networks and SwinIR's up-sampling tail are not ported: the trunk is the zoo's `srN` head.
 
+### v2.10.0: invertible coupling block, written from the CDDFuse paper (`dlnet/zoo/ops_inn.py`)
+
+Source: Zhao et al., "CDDFuse" (CVPR 2023, arXiv:2211.14461), eq. 4, written from the paper alone. The repository (Zhaozixiang1228/MMIF-CDDFuse, no licence file) was not read for this op and nothing was copied; MCNet and HSSDCT (no licence file either) were not ported (see `doc/library-catalog.md`).
+
+| Original | Op in DLNet | Differences |
+|---|---|---|
+| eq. 4: K invertible affine-coupling layers, `y2 = x2 + I1(x1)`, `y1 = x1 * exp(I2(y2)) + I3(y2)` | `inn_coupling_block` | the paper leaves K, the channel split and the inner mappings open ("any mapping", a MobileNetV2 bottleneck residual block): here K and the expansion ratio are parameters, the split is C / 2, each I is 1x1 expand, 3x3 depthwise, 1x1 project; the exponent is soft-clamped, `exp(2 tanh(s / 2))`; the last projections start at zero (identity at initialisation) |
+
+Cross-check: none against an original (there is none to run: written from the paper). The claim is limited to what the paper states: `tests/test_ops_inn.py` checks eq. 4 literally on one layer and the exact inverse for random weights (to float rounding, 3 widths and depths). The rest of CDDFuse (Restormer and Lite Transformer blocks, decoder, the two-stage loss) is defined in the paper only by citation and is not ported.
+
+### v2.10.0: HSI super-resolution, CST line (`dlnet/zoo/ops_hsisr_cst.py`)
+
+Source: [Tomchenshi/CST](https://github.com/Tomchenshi/CST), MIT (LICENSE read in the clone), commit `23974f8a517b` (`network/CST.py`, `network/csa.py`, `common.py`); Chen et al., "Cross-Scope Spatial-Spectral Transformer for Hyperspectral Image Super-Resolution" (arXiv:2311.17340). The cross-window attention builds on the Cross Aggregation Transformer and CrossFormer code the repository cites; only the CST files were read and ported.
+
+| Original | Op in DLNet | Differences |
+|---|---|---|
+| `CSMA` (with `CSA`, `Attention_regular`, `DynamicPosBias`, `CSE`, `FeedForward`, `BSConvU`) | `cst_block` | window sides `win_h` x `win_w` as parameters, `shift` 0 / 1 (shift = half a window); no stochastic depth; attention mask built for the actual input size; pooled query tiled per sample (see below) |
+| `Cstage` (CSMA blocks, shifted on every second, 1x1 conv, `ResAttentionBlock` with `CALayer`) | `cst_stage` | `depth` and heads as parameters, no stochastic depth |
+
+Deviation on purpose: the original tiles the window-pooled query with `q.repeat(...)`, which pairs the windows of sample j with the pooled query of sample j mod B; for a batch larger than 1 a sample's output therefore depends on the other samples. DLNet uses `repeat_interleave` (per-sample pairing); the two are identical for a batch of 1, which is what the cross-check uses. Not ported: the whole network (shallow conv, upsampler, `lms` skip: the block runs inside the HSI-SR families), training code.
+
+Cross-check: `scripts/verify_cst.py` (the original `CSMA` and `Cstage` run unchanged, timm's `DropPath` stubbed, weights copied by name with `strict=True`). Result (local, CPU float32, batch 1): `CSMA` matches bit for bit (max abs difference 0.00e+00, 4 configurations: 2 widths, plain and shifted windows); `Cstage` 9.5e-07; the CI job `verify-cst` repeats it.
+
 ### v2.10.0: TabM architecture variants (`dlnet/zoo/ops_tabm.py`)
 
 Source: [yandex-research/tabm](https://github.com/yandex-research/tabm), Apache-2.0 (LICENSE read in the clone), commit `b53fd7cf2d9b` (the `tabm` package, PyPI 0.0.3; the BatchEnsemble backbone `tabm` itself is in `ops_modern.py`, see the table above). Rewritten in plain PyTorch with the original's parameter order.
@@ -258,6 +281,25 @@ Source: [tensorly/tensorly-torch](https://github.com/tensorly/tensorly-torch), B
 | `tltorch/factorized_layers/tensor_regression_layers.py` TRL (Kossaifi et al., JMLR 2020) | `tensor_regression` | CP, Tucker and TT only; one rank for every mode; initialisation scaled for unit output variance (tltorch draws the full tensor with std 1); dense rebuild in `forward` |
 
 Cross-check: `scripts/verify_tensorly.py` (the original `tt_conv`, `TCL` and `TRL` run unchanged, weights copied). Result (local, CPU float32): `tt_conv` matches bit for bit (2 configurations); `TCL` max abs difference 1.9e-05 and `TRL` (CP, Tucker, TT) 1.1e-05 at most, float rounding of a different contraction order; the CI job `verify-tensorly` repeats it. Not ported: Tucker and CP convolutions of other orders, factorised linear layers and embeddings, tensor dropout, tntorch (no clone).
+
+### v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)
+
+Source: [pyg-team/pytorch_geometric](https://github.com/pyg-team/pytorch_geometric), MIT (LICENSE read in the clone), commit `d1f2f8642387`; compared against the released 2.6.1 (`pip install torch_geometric==2.6.1`). Rewritten in plain PyTorch on the zoo's dense adjacency (no `torch_geometric` dependency); parameter names are PyG's, so weights copy by name (`strict`).
+
+| Original | Op in DLNet | Differences |
+|---|---|---|
+| `ChebConv` (Defferrard et al., NeurIPS 2016) | `cheb_conv` | symmetric normalisation and `lambda_max = 2` only (PyG's default) |
+| `TAGConv` (Du et al., 2017) | `tag_conv` | `normalize=True` only |
+| `ARMAConv` (Bianchi et al., IEEE TPAMI 2021) | `arma_conv` | no dropout; activation `relu` or identity |
+| `GraphConv` (Morris et al., AAAI 2019) | `graph_conv` | sum aggregation over the weighted adjacency |
+| `ResGatedGraphConv` (Bresson & Laurent, 2017) | `res_gated_graph_conv` | no edge features; weights ignored like PyG |
+| `TransformerConv` (Shi et al., IJCAI 2021) | `transformer_conv` | no edge features, no attention dropout; `beta` gate kept |
+| `GatedGraphConv` (Li et al., ICLR 2016) | `gated_graph_conv` | output width is `max(out, F)` (PyG refuses a narrower output) |
+| `SSGConv` (Zhu & Koniusz, ICLR 2021) | `ssg_conv` | `add_self_loops=True` only |
+| `AGNNConv` (Thekumparampil et al., 2018) | `agnn_conv` | `beta` learned (PyG `requires_grad=True`) |
+| `LEConv` (Ranjan et al., AAAI 2020) | `le_conv` | none |
+
+Cross-check: `scripts/verify_pyg.py` builds the PyG layer, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency). Result (local, CPU float32, PyG 2.6.1): all 25 configurations agree to at most 4.8e-07 (absolute); the CI job `verify-pyg` repeats it. Not ported: dropout, edge features, bipartite inputs, cached propagation, the sparse paths; the layers DLNet already had are recorded as covered in the library catalog.
 
 ### v2.10.0: inverse-problem denoisers (`dlnet/zoo/ops_deepinv.py`)
 
