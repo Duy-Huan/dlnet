@@ -1,0 +1,22 @@
+name: Podman registry setup
+description: >
+  Drop stale registry logins and let Podman try a Docker Hub mirror first. The runner image can carry
+  docker.io credentials that are no longer valid: `podman build` then fails pulling the base image with
+  "unable to retrieve auth token: unauthorized" (CI job `container`, image.yml, 2.8.0). Pulling a public
+  base image is anonymous, so no login is needed.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        podman logout --all || true
+        rm -f "$HOME/.docker/config.json" "$HOME/.config/containers/auth.json" "${XDG_RUNTIME_DIR:-/nonexistent}/containers/auth.json"
+        mkdir -p "$HOME/.config/containers/registries.conf.d"
+        cat > "$HOME/.config/containers/registries.conf.d/mirror.conf" <<'CONF'
+        [[registry]]
+        prefix = "docker.io"
+        location = "docker.io"
+
+        [[registry.mirror]]
+        location = "mirror.gcr.io"
+        CONF

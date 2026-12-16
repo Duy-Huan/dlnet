@@ -81,6 +81,12 @@ def test_docs_rule_requires_readme_and_a_hand_written_page():
         len(release.docs_errors(["dlnet/core.py", "README.md", "doc/zoo.md"])) == 1
     )  # generated page
     assert release.docs_errors(["dlnet/core.py", "README.md", "doc/user-guide.md"]) == []
+    # a patch release that changes only the version line of dlnet/__init__.py (2.8.1: CI files only)
+    assert (
+        release.docs_errors(["dlnet/__init__.py", "pyproject.toml", ".github/workflows/x.yml"])
+        == []
+    )
+    assert len(release.docs_errors(["dlnet/__init__.py", "dlnet/core.py"])) == 2
 
 
 # ---------------------------------------------------------------- architecture doc lists every module

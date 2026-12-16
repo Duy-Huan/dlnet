@@ -87,6 +87,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: podman --version
+      - name: Registry credentials and a Docker Hub mirror
+        uses: ./.github/actions/podman-registry
       - name: Build the Containerfile image and use it (version, selfcheck, design -> train -> predict, serve, ui)
         run: python scripts/test_container.py --engine podman
 

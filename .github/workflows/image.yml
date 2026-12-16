@@ -48,9 +48,8 @@ jobs:
           sudo apt-get install -y podman qemu-user-binfmt || sudo apt-get install -y podman qemu-user-static
           podman --version
       - name: Registry credentials and a Docker Hub mirror
-        # The runner image can carry stale docker.io credentials: `podman build` then fails pulling the
-        # base image with "unable to retrieve auth token: unauthorized" (2.8.0). Pulling it is anonymous,
-        # so drop every saved login first, and let Podman try a mirror before Docker Hub.
+        # Same steps as .github/actions/podman-registry, inline: this job checks out an older tag when it
+        # is dispatched by hand, and that tag has no such action.
         run: |
           podman logout --all || true
           rm -f "$HOME/.docker/config.json" "$HOME/.config/containers/auth.json" "${XDG_RUNTIME_DIR:-/nonexistent}/containers/auth.json"
