@@ -92,7 +92,10 @@ An op can serve several domains and kinds, so the columns do not add up to the n
 | CDDFuse detail encoder: invertible affine-coupling block (eq. 4) | paper: Zhao et al., CDDFuse (CVPR 2023, arXiv:2211.14461) | not applicable | invertible detail encoder | ported | `inn_coupling_block` | - |
 | CDDFuse Restormer and Lite Transformer blocks, decoder | Zhaozixiang1228/MMIF-CDDFuse | none stated (written from the paper) | correlation-driven dual-branch fusion | rejected | no licence file; the paper defines these blocks only by citation (Restormer, Lite Transformer), so there is nothing to port from it; channel attention and window attention blocks already exist in the zoo | - |
 | MCNet (fusion) | paper: MCNet (not identified; repository without a licence file) | none stated (written from the paper) | to check | planned | the paper behind the repository is not identified (no title, no link in the clone); needs a URL; paper-only rewrite, no copied code | - |
-| DSTrans, EFGN, FusionMamba, LE-Mamba | paper: see upgrade/v2.10.0.md | to check | state-space and efficient fusion blocks | planned | not cloned yet: licences unread; needs clones | - |
+| FusionMamba: two-input Mamba block (arXiv:2404.07932) | PSRben/FusionMamba | none stated (written from the paper) | state-space fusion | rejected | cloned at 6bd5cbd2c65b, no licence file, so paper-only; the paper gives the selective-scan equations but the wiring of the second input, the kernel sizes, the expansion factor and the per-stage widths are only in figures or code, so a rewrite could not claim to be FusionMamba | 6bd5cbd2c65b |
+| LE-Mamba: local-enhanced vision Mamba and state sharing (arXiv:2404.09293) | 294coder/Efficient-MIF | none stated (written from the paper) | state-space fusion | rejected | cloned at 134434abbabc, no licence file, so paper-only; the state sharing threads the SSM hidden state from block to block and from encoder to decoder, which the one-tensor-in, one-tensor-out zoo ops cannot carry; the window size, widths and depths are not in the paper text | 134434abbabc |
+| EFGN: efficient feedback gate network (arXiv:2506.17361) | X-F-Wang/EFGN | none stated (written from the paper) | efficient group-based blocks | rejected | cloned at c98185b15a68, no licence file, so paper-only; the paper does not give the group count, widths, dilation schedule, channel-attention type or upsamplers, and the feedback gate is not defined beyond its figure | c98185b15a68 |
+| DSTrans: dual-stream transformer (WACV 2023) | yudadabing/Dual-Stream-Transformer-for-Hyperspectral-Image-Restoration | none stated (written from the paper) | dual-stream attention | planned | cloned at 5b6fcc54e5cd, no licence file, so paper-only; the paper could not be read here (the CVF server refused the fetch): needs an author- or arXiv-hosted copy or its text | 5b6fcc54e5cd |
 
 ### other domains (to research)
 
@@ -103,4 +106,4 @@ An op can serve several domains and kinds, so the columns do not add up to the n
 
 ## Progress
 
-13 ported, 9 planned, 8 rejected rows.
+13 ported, 9 planned, 11 rejected rows.
