@@ -217,7 +217,8 @@ def _budget_options(d) -> None:
         "--final-share", type=float, default=0.0, metavar="FRAC",
         help="reserve this share (0-0.5) of the budget to retrain the Top-K with the full recipe "
         "after the search; adds a `final_train` result per model, the ranking and verdict stay as "
-        "searched (default 0 = off)",
+        "searched (default 0 = off). Only useful when the share per model is well above the search "
+        "epochs (about 480 epochs of budget or more); it did not help at 60ep",
     )  # fmt: skip
     add_device_options(g)
     g.add_argument(
