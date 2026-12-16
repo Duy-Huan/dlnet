@@ -72,6 +72,7 @@ def _client_configs_follow_the_patched_home(monkeypatch):
 
 # ----------------------------------------------------------------------------- fakes (v2.9.0 item 7)
 _FAKE_DIR = None  # the directory of the active `fake_bins`, if any
+_EXTRA_FAKE_DIRS: set = set()  # other stand-in folders (the chat tests' fake agent CLIs)
 
 
 @pytest.fixture(autouse=True)
@@ -86,7 +87,9 @@ def _no_real_external_binary(monkeypatch):
     real_init = subprocess.Popen.__init__
 
     def guarded(self, args, *a, **kw):
-        if not is_fake_or_not_external(args, kw.get("env") or os.environ, _FAKE_DIR):
+        if not is_fake_or_not_external(
+            args, kw.get("env") or os.environ, {_FAKE_DIR, *_EXTRA_FAKE_DIRS} - {None}
+        ):
             name = str(args if isinstance(args, str) else args[0])
             raise FileNotFoundError(2, f"No such file or directory: {name!r}")
         real_init(self, args, *a, **kw)

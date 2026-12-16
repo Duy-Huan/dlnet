@@ -82,7 +82,10 @@ def is_fake_or_not_external(args, env, fake_dir) -> bool:
     if Path(first).name not in EXTERNAL:
         return True
     found = _resolve(first, (env or os.environ).get("PATH", ""))
-    return bool(found and fake_dir is not None and found.parent == fake_dir)
+    dirs = {
+        Path(d) for d in (fake_dir if isinstance(fake_dir, (set, frozenset)) else [fake_dir]) if d
+    }
+    return bool(found and found.parent in dirs)
 
 
 def _resolve(name: str, path: str) -> Path | None:

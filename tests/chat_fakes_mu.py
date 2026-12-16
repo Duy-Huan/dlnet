@@ -25,6 +25,7 @@ def fake_cli(bin_dir: Path, name: str, body: str) -> Path:
     path = bin_dir / name
     path.write_text(f"#!{sys.executable}\nimport json, sys\n{body}\n", encoding="utf-8")
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    __import__("conftest")._EXTRA_FAKE_DIRS.add(bin_dir)  # the guard of conftest.py lets it run
     return path
 
 

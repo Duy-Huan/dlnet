@@ -6,6 +6,8 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-16
+
 ### Added
 - **PyG graph layers, batch 1** (v2.10.0, `dlnet/zoo/ops_pyg.py`): ops `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv`, `agnn_conv` and `le_conv`, dense-adjacency versions of the PyTorch Geometric layers (pyg-team/pytorch_geometric, MIT, commit d1f2f8642387) with PyG's parameter names; all 25 test configurations match PyG 2.6.1 on the same weights to 4.8e-07 (`scripts/verify_pyg.py`, CI job `verify-pyg`). `torch_geometric` sources now carry the MIT licence in the catalog. Library catalog: the eight layers the zoo already had are recorded as covered, the layers that need edge features or node types as rejected, a second batch as planned.
 - **Library catalog, HSI fusion extras** (v2.10.0): FusionMamba, LE-Mamba and EFGN are recorded as rejected and DSTrans as planned, each with the clone commit read and the reason: all four official repositories have no licence file (paper-only), and the papers do not specify the modules (FusionMamba, EFGN), the LE-Mamba state sharing cannot cross the one-tensor zoo ops, and the DSTrans paper could not be fetched.
