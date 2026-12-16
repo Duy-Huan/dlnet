@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import numpy as np
 import pytest
 
@@ -66,3 +68,51 @@ def _client_configs_follow_the_patched_home(monkeypatch):
     Claude Desktop file of the machine. No test may see these variables."""
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.delenv("APPDATA", raising=False)
+
+
+# ----------------------------------------------------------------------------- fakes (v2.9.0 item 7)
+_FAKE_DIR = None  # the directory of the active `fake_bins`, if any
+
+
+@pytest.fixture(autouse=True)
+def _no_real_external_binary(monkeypatch):
+    """podman, docker, dnf, gh, claude, codex and agy of the machine are never started by a test:
+    a call that does not resolve to a `fake_bins` stub fails as if the program were not installed
+    (the same as on a CI runner). Tests that need the answer of such a program use `fake_bins`."""
+    import subprocess
+
+    from fakes import is_fake_or_not_external
+
+    real_init = subprocess.Popen.__init__
+
+    def guarded(self, args, *a, **kw):
+        if not is_fake_or_not_external(args, kw.get("env") or os.environ, _FAKE_DIR):
+            name = str(args if isinstance(args, str) else args[0])
+            raise FileNotFoundError(2, f"No such file or directory: {name!r}")
+        real_init(self, args, *a, **kw)
+
+    monkeypatch.setattr(subprocess.Popen, "__init__", guarded)
+
+
+@pytest.fixture
+def fake_bins(tmp_path, monkeypatch):
+    """Stubs named podman, docker, dnf, gh, claude, codex and agy first on PATH: `.script(name,
+    stdout=, stderr=, code=, args=)` sets the answer, `.calls(name)` and `.stdin(name)` read back."""
+    from fakes import FakeBins
+
+    global _FAKE_DIR
+    bins = FakeBins(tmp_path / "fakebin")
+    monkeypatch.setenv("PATH", f"{bins.dir}{os.pathsep}{os.environ.get('PATH', '')}")
+    _FAKE_DIR = bins.dir
+    yield bins
+    _FAKE_DIR = None
+
+
+@pytest.fixture
+def fake_http():
+    """A local HTTP service: `.route(method, path, payload, status=200)`, `.url`, `.requests`."""
+    from fakes import FakeHttp
+
+    http = FakeHttp()
+    yield http
+    http.close()
