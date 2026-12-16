@@ -194,3 +194,35 @@ def test_bad_text_files_are_named(tmp_path):
         array_data.build_text(np.full((9, 4), -1), np.arange(9) % 2, "classification")
     with pytest.raises(SystemExit, match="text"):
         array_data.build_text(np.zeros((9, 4, 2)), np.arange(9) % 2, "classification")
+
+
+def test_options_are_registered_once_and_the_zoo_sees_ids(tmp_path):
+    import argparse
+
+    plugin = plugins.get_plugin("text")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--max-len", type=int)
+    plugin.add_arguments(parser)  # already there (another plugin or a repeated call): skipped
+    path, _ = _file(tmp_path)
+    d = plugin.prepare(_args(path, max_len=16))
+    kind, dims, head = plugin.zoo_input(d)
+    assert kind == "ids" and dims == tuple(d["shape"]) and head == "cls"
+
+
+def test_new_token_ids_are_checked_against_the_training_length_and_vocabulary(
+    tmp_path, monkeypatch
+):
+    _as_package(tmp_path, monkeypatch)
+    path, _ = _file(tmp_path, kind="tokens")
+    d = plugins.get_plugin("text").prepare(_args(path))
+    meta = {"preprocess": d["preprocess"]}
+    cfg = {"data": {"x_key": "tokens"}}
+    n_vocab = d["preprocess"]["n_vocab"]
+    ok = tmp_path / "ok.npz"
+    np.savez(ok, tokens=np.full((2, 40), n_vocab + 5))  # an id the model never saw: UNK
+    x = inference.prepare_input(meta, cfg, str(ok))
+    assert x.shape == (2, 40) and set(x.flatten().tolist()) == {array_data.UNK}
+    short = tmp_path / "short.npz"
+    np.savez(short, tokens=np.ones((2, 7), dtype=np.int64))
+    with pytest.raises(SystemExit, match="token ids must be"):
+        inference.prepare_input(meta, cfg, str(short))
