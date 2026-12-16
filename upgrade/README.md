@@ -26,11 +26,11 @@ Dashboard layout for owner review: [ui-layout-proposal.md](ui-layout-proposal.md
 | [v2.7.0](v2.7.0.md) | Agent chat session in the dashboard and DLNet skills | approved | - | v2.6.0 |
 | [v2.7.1](v2.7.1.md) | Dataset exploration led by an AI agent (HSI-SR first) | approved | - | v2.7.0 |
 | [v2.7.2](v2.7.2.md) | MATLAB-style example notebooks: design a network, load it as a baseline, benchmark | approved | - | v2.7.0 |
-| [v2.7.3](v2.7.3.md) | VS Code Server to manage the source from the dashboard | approved | - | v2.7.2 |
+| [v2.7.3](v2.7.3.md) | Editor: VS Code Server and Jupyter notebooks for the labs | approved | - | v2.7.2 |
 | [v2.7.4](v2.7.4.md) | Projects: repository, GitHub, worktrees and versions | approved | - | v2.7.2 |
 | [v2.7.5](v2.7.5.md) | Toolbox layer: domain function libraries, starting with HSI | approved | - | v2.7.0 |
-| [v2.7.6](v2.7.6.md) | Apps: HSI Viewer, Spectral Labeler and Benchmark Viewer | approved | - | v2.7.5 |
-| [v2.7.7](v2.7.7.md) | Studio: one workbench for editor, console, variables, apps, git and chat | approved | - | v2.7.6 |
+| [v2.7.6](v2.7.6.md) | Apps: HSI Viewer, Spectral Labeler and Benchmark Viewer | dropped | - | v2.7.5 |
+| [v2.7.7](v2.7.7.md) | Studio: one workbench for editor, console, variables, apps, git and chat | dropped | - | v2.7.6 |
 | [v2.7.8](v2.7.8.md) | One capability list for CLI, MCP, dashboard and API, plus the public API facade | approved | - | v2.7.0 |
 | [v2.7.9](v2.7.9.md) | Package layout: design, data, lab, interfaces as subpackages | approved | - | v2.7.8 |
 | [v2.7.10](v2.7.10.md) | Toolbox plots: comparison, diagnostics and HSI figures | approved | - | v2.7.5, v2.7.8 |
