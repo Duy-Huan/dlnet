@@ -2769,8 +2769,10 @@ def test_ux_005_the_exported_report_and_start_carry_the_same_caveat(tmp_path):
                    "--out", str(out)])  # fmt: skip
     assert rc == 0
     report = next(out.glob("*/report.md")).read_text()
-    assert "leaky split" in report and "single seed" in report
     board = __import__("json").loads((out / "leaderboard.json").read_text())
+    assert "leaky split" in report  # always
+    # the single-seed caveat follows the number of runs the budget allowed (timing dependent)
+    assert ("single seed" in report) == (board["top_k"][0]["n_runs"] < 2)
     assert board["verdict"]["leaky_split"] is True and board["verdict"]["beats_reference"] is False
 
 

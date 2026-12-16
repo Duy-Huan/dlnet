@@ -126,6 +126,20 @@ def _anomaly(tmp, leak):
     return tmp / "an.npz", []
 
 
+def _text(tmp, leak):
+    """Short documents of two word lists; the planted leak is a copy of every document under a new
+    document id, which no split by document can keep apart."""
+    rng = np.random.default_rng(0)
+    doc = np.repeat(np.arange(24), 3)
+    y = (doc % 2).astype(int)
+    words = [["alpha", "beta", "gamma"], ["delta", "omega", "sigma"]]
+    text = np.array([" ".join(rng.choice(words[c], 4)) for c in y], dtype="U40")
+    if leak:
+        text, y, doc = _duplicate(text), _duplicate(y), np.concatenate([doc, doc + 100])
+    np.savez(tmp / "tx.npz", text=text, y=y, document=doc)
+    return tmp / "tx.npz", ["--max-len", "24"]
+
+
 def _images(n=90, s=8):
     rng = np.random.default_rng(0)
     X = rng.normal(scale=0.5, size=(n, s, s)).astype(np.float32)
@@ -289,6 +303,7 @@ DATASETS = {
     "volume": _volume,
     "forecasting": _forecasting,
     "anomaly": _anomaly,
+    "text": _text,
     "tabular:multioutput": _tabular_multioutput,
     "tabular:multilabel": _tabular_multilabel,
     "image_classification:regression": _images_regression,

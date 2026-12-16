@@ -32,6 +32,7 @@ from .families_common import (  # noqa: F401  (re-exported: the old import path 
     SEGMENTATION,
     TABULAR,
     TB,
+    TEXT,
     TIMESERIES,
     VOLUME,
     cba,
@@ -53,6 +54,7 @@ from .families_vision import (  # noqa: F401  (re-exported: the old import path 
     image,
     n_levels,
     segmentation,
+    text,
     timeseries,
     volume,
 )
@@ -300,6 +302,7 @@ DOMAINS = {
     "segmentation": (SEGMENTATION, segmentation, "map", "dense"),
     "timeseries": (TIMESERIES, timeseries, "ser", "cls"),
     "volume": (VOLUME, volume, "vol", "cls"),
+    "text": (TEXT, text, "ids", "cls"),
     "hsi": (HSI, hsi, "map", "cls"),
     "graph": (GRAPH, graph, "graph", "cls"),
     "recsys": (RECSYS, recsys, "ids", "cls"),

@@ -279,3 +279,20 @@ def timeseries(cfg, dims):
     if f == "tsmixer":  # TSMixer (TMLR 2023): MLPs over time and over the channels
         return S(*[N("tsmixer_block", d_model=w, dropout=p) for _ in range(d)])
     raise ValueError(f"unknown time-series family {f!r}")
+
+
+def text(cfg, dims):
+    """Token ids: a shared embedding table + positions, then a bag of tokens (fastText-like), a
+    TextCNN (Kim 2014), a bidirectional GRU or a transformer encoder. Paper axis: how the
+    sequence of tokens is aggregated into one vector."""
+    f, w, d, p = cfg["family"], cfg["width"], cfg["depth"], cfg["dropout"]
+    emb = N("embed_tokens", dim=w)
+    if f == "bag":
+        return S(emb, N("seq_pool", mode="mean"), N("mlp", width=w, depth=d, act="gelu", dropout=p))
+    if f == "text_cnn":
+        return S(emb, N("seq_to_ser"), N("textcnn", filters=w, ks=[3, 4, 5], dropout=p))
+    if f == "text_gru":
+        return S(emb, N("rnn", cell="gru", hidden=w, layers=d, bidir=1, dropout=p))
+    if f == "text_transformer":
+        return S(emb, rep(d, TB(4 if w % 4 == 0 else 1, 2, p)))
+    raise ValueError(f"unknown text family {f!r}")

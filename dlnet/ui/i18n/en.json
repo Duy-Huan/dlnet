@@ -254,6 +254,7 @@
  "kind.image_segmentation": "image segmentation",
  "kind.recsys": "recommender (ids)",
  "kind.tabular": "table (CSV)",
+ "kind.text": "text (documents, token ids)",
  "kind.timeseries": "time series",
  "kind.unknown": "not recognised",
  "kind.volume": "3D volume",

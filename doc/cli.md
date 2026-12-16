@@ -255,7 +255,7 @@ guided first run: checks, data (yours or a built-in sample), a design, the Top-K
 |---|---|---|---|
 | `-d`, `--data` |  |  | your data file (omit it to run on a built-in sample) |
 | `-t`, `--target` |  |  | label column of a CSV given with --data |
-| `--sample` |  | `tabular` | the built-in sample to run on when --data is not given (default tabular) (one of: anomaly, audio, forecasting, graph, hsi, hsi_sr, image_classification, image_reconstruction, image_segmentation, recsys, tabular, timeseries, volume) |
+| `--sample` |  | `tabular` | the built-in sample to run on when --data is not given (default tabular) (one of: anomaly, audio, forecasting, graph, hsi, hsi_sr, image_classification, image_reconstruction, image_segmentation, recsys, tabular, text, timeseries, volume) |
 | `-o`, `--out` |  | `dlnet_start` | folder for the sample data and the run |
 | `-b`, `--budget` |  |  | budget of the run (default: 1m for a sample, 5m for your data) |
 | `--json` |  |  | print the result as JSON on stdout (steps go to stderr) |
@@ -443,6 +443,7 @@ propose Top-K deep learning baselines for a dataset
 | `--group-key` |  |  | [audio] array naming the recording of each sample (recording) |
 | `--lookback` |  | `48` | [forecasting] samples the model reads |
 | `--horizon` |  | `12` | [forecasting] samples it forecasts (also the gap between splits) |
+| `--max-len` |  | `128` | [text] characters (or token ids) kept per document; shorter ones are padded |
 
 ## `dlnet plan`
 
@@ -519,6 +520,7 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--group-key` |  |  | [audio] array naming the recording of each sample (recording) |
 | `--lookback` |  | `48` | [forecasting] samples the model reads |
 | `--horizon` |  | `12` | [forecasting] samples it forecasts (also the gap between splits) |
+| `--max-len` |  | `128` | [text] characters (or token ids) kept per document; shorter ones are padded |
 | `--save` |  |  | also write the plan as JSON to this file |
 
 ## `dlnet latex`

@@ -504,6 +504,15 @@
   "positional": false,
   "what": "option --max-flops of `dlnet design`"
  },
+ "cli:design:--max-len": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --max-len of `dlnet design`"
+ },
  "cli:design:--max-params": {
   "choices": null,
   "flag": false,
@@ -1896,6 +1905,15 @@
   "positional": false,
   "what": "option --max-flops of `dlnet plan`"
  },
+ "cli:plan:--max-len": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --max-len of `dlnet plan`"
+ },
  "cli:plan:--max-params": {
   "choices": null,
   "flag": false,
@@ -2577,6 +2595,7 @@
    "image_segmentation",
    "recsys",
    "tabular",
+   "text",
    "timeseries",
    "volume"
   ],
@@ -4024,6 +4043,10 @@
  "plugin:tabular": {
   "group": "data",
   "what": "domain plugin tabular"
+ },
+ "plugin:text": {
+  "group": "data",
+  "what": "domain plugin text"
  },
  "plugin:timeseries": {
   "group": "data",

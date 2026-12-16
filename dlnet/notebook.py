@@ -201,6 +201,16 @@ dc = p.cfg["data"]
 data = p.array_data.build_forecast(p.array_data.load_x(DATA, dc.get("x_key")), dc["lookback"], dc["horizon"])
 print(data["info"]["segments"], "| windows train / val / test:", len(data["Xtr"]), len(data["Xva"]), len(data["Xte"]))
 """,
+    "text": """
+# 2. Data: the same documents, vocabulary and split by document as the search (the package's array_data.py)
+DATA = {data!r}
+p = use(BASELINES[0])
+dc = p.cfg["data"]
+X, y = p.array_data.load(DATA, dc.get("x_key"), dc.get("y_key"))
+groups = p.array_data.load_groups(DATA, dc.get("group_key"))
+data = p.array_data.build_text(X, y, p.cfg["task"], seed=p.cfg["split_seed"], groups=groups, max_len=dc["max_len"])
+print("train / val / test:", len(data["Xtr"]), len(data["Xva"]), len(data["Xte"]))
+""",
     "anomaly": """
 # 2. Data: the same images and labels, stratified split and normal-only training set as the search
 DATA = {data!r}
@@ -443,7 +453,8 @@ def cells(out_dir, source: dict, git_url: str = "", git_subdir: str = "") -> lis
     plugin = cfg["plugin"]
     kind = (
         plugin
-        if plugin in ("hsi", "hsi_sr", "tabular", "image_reconstruction", "forecasting", "anomaly")
+        if plugin
+        in ("hsi", "hsi_sr", "tabular", "image_reconstruction", "forecasting", "anomaly", "text")
         else "arrays"
     )
     rel = {k: (os.path.relpath(v, out) if v and Path(v).exists() else v) for k, v in source.items()}

@@ -102,6 +102,16 @@ def prepare_input(meta, cfg, path):
             raise SystemExit(f"{int(unseen.sum())} id(s) above the training range {cards}: the model has no "
                              "embedding for them")  # fmt: skip
         return torch.from_numpy(ids)
+    if t == "text":
+        import array_data
+
+        x = _npz(path, keys.get("x_key") or "text")
+        if pre["mode"] == "char":
+            return torch.from_numpy(array_data.encode_text(x, pre["vocab"], pre["max_len"]))
+        ids = x.astype(np.int64)[:, : pre["max_len"]]
+        if ids.ndim != 2 or ids.shape[1] != pre["max_len"] or (ids < 0).any():
+            raise SystemExit(f"token ids must be (N, {pre['max_len']}) non-negative integers")
+        return torch.from_numpy(np.where(ids >= pre["n_vocab"], array_data.UNK, ids))
     if t == "hsi":
         return _hsi_patches(meta, path, keys)
     if t == "hsi_sr":  # a LOW-resolution cube, cut into overlapping tiles of the training size

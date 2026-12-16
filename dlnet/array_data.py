@@ -211,6 +211,8 @@ def build_any(X, y, kind: str, task: str, seed: int = 0, groups=None) -> dict:
         return build_ids(X, y, task, seed)
     if kind == "reconstruction":
         return build_reconstruction(X, seed)
+    if kind == "text":
+        return build_text(X, y, task, seed, groups)
     return build(X, y, kind, task, seed)
 
 
@@ -323,6 +325,75 @@ def build_ids(ids: np.ndarray, y: np.ndarray, task: str, seed: int = 0) -> dict:
         task,
         (tr, va, te),
     )
+
+
+PAD, UNK = 0, 1  # token ids: padding, a character or word the training documents never had
+
+
+def encode_text(docs, vocab: list, max_len: int) -> np.ndarray:
+    """Documents -> (N, max_len) int64 ids: characters of `vocab` start at 2, others are UNK, the
+    rest is PAD. Pure Python, no tokenizer dependency (also used by inference.py)."""
+    index = {c: i + 2 for i, c in enumerate(vocab)}
+    out = np.zeros((len(docs), max_len), dtype=np.int64)
+    for i, doc in enumerate(docs):
+        ids = [index.get(c, UNK) for c in str(doc)[:max_len]]
+        out[i, : len(ids)] = ids
+    return out
+
+
+def build_text(X, y, task: str, seed: int = 0, groups=None, max_len: int = 128,
+               max_vocab: int = 256) -> dict:  # fmt: skip
+    """Documents -> token ids. `X` is an array of strings (read character by character: the
+    vocabulary is the `max_vocab` most frequent characters of the TRAINING documents, 0 = padding,
+    1 = unknown, texts cut or padded to `max_len`) or an integer array (N, L) of ids already
+    tokenized. The split is made over `groups` (the document of each row) when given, so rows of
+    one document never straddle train and test. The classical baselines read the relative
+    frequency of every token (ids hashed into 2048 buckets above that)."""
+    X = np.asarray(X)
+    if max_len < 1:
+        raise SystemExit("--max-len must be at least 1")
+    char = X.dtype.kind in "US" and X.ndim == 1
+    if not char and not (X.dtype.kind in "iu" and X.ndim == 2):
+        raise SystemExit(
+            f"text must be an array of strings (N,) or integer token ids (N, L), got {X.dtype} {X.shape}"
+        )
+    if not char and X.min() < 0:
+        raise SystemExit("token ids must be non-negative integers")
+    yt, classes = core.encode_target(y, task)
+    if groups is None:
+        tr, va, te = core.stratified_split(yt, task, seed)
+    else:
+        tr, va, te = split_by_groups(yt, np.asarray(groups), task, seed)
+    if min(len(tr), len(va), len(te)) == 0:
+        raise ValueError(f"too few documents ({len(yt)}) for a 60/20/20 split")
+    if char:
+        count: dict = {}
+        for doc in X[tr]:
+            for c in str(doc):
+                count[c] = count.get(c, 0) + 1
+        ranked = sorted(count.items(), key=lambda kv: (-kv[1], kv[0]))[: max_vocab - 2]
+        vocab = [c for c, _ in ranked]
+        ids, n_vocab = encode_text(X, vocab, max_len), len(vocab) + 2
+    else:
+        vocab, ids = None, X[:, :max_len].astype(np.int64)
+        n_vocab = int(ids.max()) + 1
+    buckets = min(n_vocab, 2048)
+    flat = np.zeros((len(ids), buckets), dtype=np.float32)
+    for j in range(ids.shape[1]):
+        keep = ids[:, j] != PAD
+        np.add.at(flat, (np.flatnonzero(keep), ids[keep, j] % buckets), 1.0)
+    flat /= np.maximum(flat.sum(1, keepdims=True), 1.0)
+    length = int(ids.shape[1])
+    d = {
+        "kind": "text", "shape": [n_vocab] * length, "in_dim": length, "cards": [n_vocab] * length,
+        "preprocess": {"type": "text", "mode": "char" if char else "tokens", "vocab": vocab,
+                       "max_len": length, "n_vocab": n_vocab},
+    }  # fmt: skip
+    if groups is not None:
+        d["groups"] = {
+            k: np.asarray(groups)[i] for k, i in zip(("tr", "va", "te"), (tr, va, te), strict=True)
+        }
+    return _finish(d, ids, flat, yt, classes, y, task, (tr, va, te))
 
 
 def _finish(d, X, flat, yt, classes, y, task, splits):

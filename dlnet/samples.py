@@ -169,6 +169,17 @@ def _anomaly(folder: Path) -> tuple[Path, str]:
     return p, "200 grey 12x12 images, a quarter anomalous (a bright patch)"
 
 
+def _text(folder: Path) -> tuple[Path, str]:
+    rng = np.random.default_rng(0)
+    doc = np.repeat(np.arange(40), 4)
+    y = (doc % 2).astype(int)
+    words = [["alpha", "beta", "gamma", "delta"], ["omega", "sigma", "theta", "kappa"]]
+    text = np.array([" ".join(rng.choice(words[c], 6)) for c in y], dtype="U64")
+    p = folder / "sample_text.npz"
+    np.savez(p, text=text, y=y, document=doc)
+    return p, "160 short passages of 40 documents, 2 classes (two word lists)"
+
+
 SAMPLES: dict[str, Callable[[Path], tuple[Path, str]]] = {
     "tabular": _tabular,
     "image_classification": _image,
@@ -183,6 +194,7 @@ SAMPLES: dict[str, Callable[[Path], tuple[Path, str]]] = {
     "volume": _volume,
     "forecasting": _forecasting,
     "anomaly": _anomaly,
+    "text": _text,
 }
 
 
