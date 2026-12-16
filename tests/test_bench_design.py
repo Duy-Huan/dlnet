@@ -129,3 +129,18 @@ def test_the_markdown_is_rebuilt_from_the_json_without_training(tmp_path):
     assert bench.main(["--redo-md", "--out-dir", str(tmp_path)]) == 0
     assert md.read_text() == first
     assert "## Per seed" in first and "## Reading the table" in first
+
+
+def test_a_final_share_run_scores_the_top1_after_the_retrain(tmp_path):
+    out = tmp_path / "o"
+    assert bench.main(["--quick", "--final-share", "0.4", "--out-dir", str(out)]) == 0
+    raw = json.loads((out / "design-vs-baseline.json").read_text())
+    top = raw["datasets"][0]["runs"][0]["top1"]
+    assert top["final_epochs"] > top["search_epochs"] and top["epochs"] == top["final_epochs"]
+    assert "--final-share 0.4" in raw["meta"]["design_args"]
+    plain = tmp_path / "p"
+    assert bench.main(["--quick", "--out-dir", str(plain)]) == 0
+    t0 = json.loads((plain / "design-vs-baseline.json").read_text())["datasets"][0]["runs"][0][
+        "top1"
+    ]
+    assert "final_epochs" not in t0 and t0["epochs"] == t0["search_epochs"]

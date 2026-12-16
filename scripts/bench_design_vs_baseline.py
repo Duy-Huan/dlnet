@@ -206,6 +206,12 @@ def run_one(name, build, seed, workdir: Path, design_args: list[str], log) -> di
     design_s = time.time() - t0
     board = json.loads((out / "leaderboard.json").read_text())
     top1 = board["top_k"][0]
+    search_top = {"search_epochs": top1["epochs"], "search_test": top1["test"]["score"],
+                  "search_val": top1["val_mean"]}  # fmt: skip
+    fin = top1.get("final_train")
+    if fin:  # score the Top-1 as retrained; the standard networks then get the same epochs
+        top1 = {**top1, "epochs": fin["epochs"], "val_mean": fin["val"], "test": fin["test"]}
+        search_top["final_epochs"] = fin["epochs"]
     ref = max(board["reference"], key=lambda r: r["val"])
     parsed = cli.build_parser().parse_args(["design", *argv, "--out", str(out)])
     plugin = (
@@ -220,7 +226,7 @@ def run_one(name, build, seed, workdir: Path, design_args: list[str], log) -> di
         "n_val": len(data["yva"]), "n_test": len(data["yte"]),
         "top1": {"name": top1["name"], "test": top1["test"]["score"], "val": top1["val_mean"],
                  "params": top1["params"], "flops": top1["flops"], "epochs": top1["epochs"],
-                 "n_runs": top1["n_runs"]},
+                 "n_runs": top1["n_runs"], **search_top},
         "classical": {"name": ref["name"], "val": ref["val"], "test": ref["test"]["score"],
                       "all": {r["name"]: r["test"]["score"] for r in board["reference"]}},
         "standard": nets, "standard_best": best_net,
@@ -364,6 +370,10 @@ def main(argv=None) -> int:
     ap.add_argument("--per-family", type=int, default=1)
     ap.add_argument("--evolve", type=int, default=0)
     ap.add_argument(
+        "--final-share", type=float, default=0.0,
+        help="design --final-share: score the Top-1 after the retrain (search numbers kept as search_*)",
+    )  # fmt: skip
+    ap.add_argument(
         "--out-dir",
         default=str(Path(__file__).resolve().parent.parent / "qa" / "reports" / "2.6.0"),
     )
@@ -385,7 +395,7 @@ def main(argv=None) -> int:
         )
         return 0
     if a.quick:
-        a.datasets, a.seeds, a.budget, a.zoo = "wine", 2, "6ep", 1
+        a.datasets, a.seeds, a.budget, a.zoo = "wine", 2, "40ep" if a.final_share else "6ep", 1
     avail = builders()
     names = list(avail) if a.datasets == "all" else a.datasets.split(",")
     unknown = [n for n in names if n not in avail]
@@ -393,6 +403,8 @@ def main(argv=None) -> int:
         raise SystemExit(f"unknown dataset(s) {unknown}; choose from {sorted(avail)}")
     design_args = ["--budget", a.budget, "--topk", "1", "--zoo", str(a.zoo), "--per-family", str(a.per_family),
                    "--evolve", str(a.evolve), "--no-proxies"]  # fmt: skip
+    if a.final_share:
+        design_args += ["--final-share", str(a.final_share)]
     log = print
     results = []
     with tempfile.TemporaryDirectory() as tmp:
