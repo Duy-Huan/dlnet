@@ -15,6 +15,8 @@ versions that come after it.
 - English only. Work follows `agent.md` section 11 (one worktree per feature, gates in Podman).
 - The folder is excluded from the container build context (`.containerignore`, `.dockerignore`).
 
+Dashboard layout for owner review: [ui-layout-proposal.md](ui-layout-proposal.md).
+
 ## Status
 
 | Version | Title | Status | Branch | Depends on |
@@ -29,6 +31,8 @@ versions that come after it.
 | [v2.7.5](v2.7.5.md) | Toolbox layer: domain function libraries, starting with HSI | approved | - | v2.7.0 |
 | [v2.7.6](v2.7.6.md) | Apps: HSI Viewer, Spectral Labeler and Benchmark Viewer | approved | - | v2.7.5 |
 | [v2.7.7](v2.7.7.md) | Studio: one workbench for editor, console, variables, apps, git and chat | approved | - | v2.7.6 |
+| [v2.7.8](v2.7.8.md) | One capability list for CLI, MCP, dashboard and API, plus the public API facade | approved | - | v2.7.0 |
+| [v2.7.9](v2.7.9.md) | Package layout: design, data, lab, interfaces as subpackages | approved | - | v2.7.8 |
 | [v2.8.0](v2.8.0.md) | More domain plugins: DLNet as a general tool | approved | - | v2.5.0 |
 | [v2.9.0](v2.9.0.md) | Dev, test and QA process hardening | approved | - | v2.5.0 |
 | [v2.10.0](v2.10.0.md) | Module library expansion: the source of design breakthroughs | approved | - | v2.5.0 |
