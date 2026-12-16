@@ -11,7 +11,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from dlnet import cli, notebook, plan
-from dlnet.zoo import ops_next
+from dlnet.zoo import ops_img
 from dlnet.zoo.core import _build
 
 
@@ -33,7 +33,7 @@ def test_small_maps_use_quadratic_attention_and_divisible_rounding():
         {"op": "efficientvit_block", "dim": 8}, "map", (16, 2, 2)
     )  # 2 x 2 <= 8: quadratic form
     assert m(torch.randn(2, 16, 2, 2)).shape == (2, 16, 2, 2)
-    assert ops_next.make_divisible(10, 8) == 16  # 8 would lose more than 10 %
+    assert ops_img.make_divisible(10, 8) == 16  # 8 would lose more than 10 %
 
 
 def _table(tmp_path):

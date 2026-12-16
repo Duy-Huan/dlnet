@@ -23,12 +23,21 @@ ROOT = Path(__file__).resolve().parent.parent
 PY = sys.executable
 PYTEST = [PY, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
 
+SHELL_FILES = [
+    "packaging/linux/postinst",
+    "packaging/linux/prerm",
+    "packaging/macos/postinstall",
+    "scripts/hooks/pre-push",
+    "scripts/setup_env.sh",
+]
 QUICK = [
     ("ruff check", [PY, "-m", "ruff", "check", "."]),
     ("ruff format --check", [PY, "-m", "ruff", "format", "--check", "."]),
+    ("mypy", [PY, "-m", "mypy"]),
+    ("shellcheck", ["shellcheck", *SHELL_FILES]),
     ("release check (versions, CHANGELOG)", [PY, "scripts/release.py", "check"]),
     ("docs rule (README.md, doc/)", [PY, "scripts/release.py", "docs"]),
-    ("repo hygiene + docs tests", [*PYTEST, "tests/test_env_setup.py", "tests/test_docs.py", "tests/test_release.py", "tests/test_paper.py"]),
+    ("repo hygiene + docs tests", [*PYTEST, "tests/test_env_setup.py", "tests/test_docs.py", "tests/test_release.py", "tests/test_paper.py", "tests/test_tooling_gates.py"]),
 ]  # fmt: skip
 DEFAULT = [*QUICK, ("regression suite", [*PYTEST, "-m", "regression"])]
 FULL = [

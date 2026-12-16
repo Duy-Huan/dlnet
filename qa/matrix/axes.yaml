@@ -1,0 +1,98 @@
+# Axes of the QA matrix. Parsed by qa/matrix/generate.py (a small YAML subset: block keys,
+# `key: [a, b]` lists, `key: {k: [a], k2: [b]}` one-line maps, `# comments`).
+#
+# `axes`        every axis and its values. The pairwise set covers every VALID pair of values.
+# `requires`    `axis: value: {other_axis: [allowed values]}`: the value can only be combined with
+#               those values of the other axis (a pair outside the list is impossible, not skipped).
+# `exhaustive`  small critical sub-matrices where every combination is a scenario.
+# `data_plugin` the domain plugin an axis value of `data` exercises (what it `covers`).
+# `channel_tier` how a channel can be checked on this machine: automated | human (with steps).
+
+axes:
+  environment: [container, toolbox]
+  entry: [cli, mcp-stdio, mcp-http, ui]
+  operation: [design, plan, check-spec, explain, trial, sweep, report, paper-check, notebook, standalone, export]
+  data: [tab-binary, tab-multiclass, tab-regression, tab-missing, tab-categorical, tab-idcol, tab-tiny, tab-large, tab-dup-columns, image, timeseries, segmentation, hsi, hsi-sr, graph, recsys, reconstruction, gan]
+  failure: [none, missing-file, unreadable-file, bad-json, empty-dataset, nan-data, wrong-target, out-of-disk, port-busy, no-network, sigterm-resume, sigkill-resume, two-jobs, cancel-midrun, ctrl-c, readonly-workspace]
+  pathstyle: [absolute, relative, spaces, non-ascii, other-cwd, home-unset, xdg-config]
+
+requires:
+  operation:
+    plan: {entry: [cli, mcp-stdio, mcp-http, ui]}
+    check-spec: {entry: [mcp-stdio, mcp-http, ui], data: [tab-binary, tab-multiclass, tab-regression, image, timeseries]}
+    explain: {entry: [mcp-stdio, mcp-http, ui], data: [tab-binary, tab-multiclass, tab-regression, image, timeseries]}
+    trial: {data: [tab-binary, tab-multiclass, tab-regression, image, timeseries]}
+    sweep: {data: [tab-binary, tab-multiclass, tab-regression, image, timeseries]}
+    report: {data: [tab-binary, tab-multiclass, tab-regression, image, timeseries]}
+    paper-check: {data: [tab-binary]}
+    notebook: {entry: [cli], data: [tab-binary, tab-multiclass, tab-regression]}
+    standalone: {entry: [cli], data: [tab-binary, tab-multiclass, tab-regression, image, timeseries]}
+    export: {entry: [mcp-stdio, mcp-http, ui], data: [tab-binary, tab-multiclass, tab-regression, image, timeseries]}
+  data:
+    gan: {entry: [cli], operation: [design]}
+    hsi: {operation: [design, plan]}
+    hsi-sr: {operation: [design, plan]}
+    graph: {operation: [design, plan]}
+    recsys: {operation: [design, plan]}
+    reconstruction: {operation: [design, plan]}
+    segmentation: {operation: [design, plan]}
+  failure:
+    missing-file: {operation: [design, plan, trial]}
+    unreadable-file: {environment: [toolbox], operation: [design, plan], data: [tab-binary, tab-multiclass, tab-regression]}
+    bad-json: {operation: [check-spec, paper-check, sweep], data: [tab-binary, image]}
+    empty-dataset: {operation: [design, plan, trial], data: [tab-binary, tab-multiclass, tab-regression, tab-categorical]}
+    nan-data: {operation: [design, plan, trial], data: [tab-binary, tab-multiclass, tab-regression, tab-categorical, image, timeseries]}
+    wrong-target: {operation: [design, plan, trial], data: [tab-binary, tab-multiclass, tab-regression, tab-categorical]}
+    out-of-disk: {operation: [design, trial], data: [tab-binary, tab-multiclass, tab-regression]}
+    port-busy: {entry: [mcp-http, ui], operation: [design, plan, check-spec, explain], data: [tab-binary, tab-regression]}
+    no-network: {operation: [design, plan, trial], data: [tab-binary, tab-multiclass, tab-regression, image, timeseries, tab-tiny]}
+    sigterm-resume: {operation: [design, trial, sweep], data: [tab-binary, tab-multiclass, tab-regression, image]}
+    sigkill-resume: {operation: [design, trial, sweep], data: [tab-binary, tab-multiclass, tab-regression, image]}
+    two-jobs: {entry: [mcp-http, ui], operation: [design, trial], data: [tab-binary, tab-regression]}
+    cancel-midrun: {entry: [mcp-stdio, mcp-http, ui], operation: [design, trial, sweep], data: [tab-binary, tab-regression, image]}
+    ctrl-c: {entry: [cli], operation: [design, trial], data: [tab-binary, tab-regression, image]}
+    readonly-workspace: {environment: [toolbox], operation: [design, trial, notebook, export], data: [tab-binary, tab-regression]}
+
+exhaustive:
+  # a name, then the axes that are crossed completely
+  - {name: entry-operation, axes: [entry, operation]}
+  - {name: data-design, axes: [data]}
+  - {name: channel-lifecycle, axes: [channel, lifecycle]}
+
+# channel x lifecycle is crossed completely; the channels and steps are declared here because no
+# running code can say how a human installs DLNet on a platform this machine does not have
+channel:
+  rpm: automated
+  deb: automated
+  tarball: automated
+  npm: human
+  container: human
+  wheel: human
+  pipx: human
+  uv: human
+  source: human
+  macos-pkg: human
+  windows-setup: human
+  windows-zip: human
+
+lifecycle: [install, first-run, update, uninstall, reinstall, upgrade-workspace]
+
+data_plugin:
+  tab-binary: tabular
+  tab-multiclass: tabular
+  tab-regression: tabular
+  tab-missing: tabular
+  tab-categorical: tabular
+  tab-idcol: tabular
+  tab-tiny: tabular
+  tab-large: tabular
+  tab-dup-columns: tabular
+  image: image_classification
+  timeseries: timeseries
+  segmentation: image_segmentation
+  hsi: hsi
+  hsi-sr: hsi_sr
+  graph: graph
+  recsys: recsys
+  reconstruction: image_reconstruction
+  gan: gan

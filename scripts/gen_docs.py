@@ -87,6 +87,7 @@ def cli_md() -> str:
 
 def zoo_md() -> str:
     from dlnet import __version__, zoo
+    from dlnet.zoo import catalog
     from dlnet.zoo.dense import DECODERS
 
     return (
@@ -94,12 +95,26 @@ def zoo_md() -> str:
         f"{len(zoo.OPS)} modules, {len(DECODERS)} segmentation decoders ({', '.join(DECODERS)}). "
         "Sources and results of the comparison with the original code: [THIRD_PARTY.md](../THIRD_PARTY.md). "
         "Tensor types and combinators: [architecture.md](architecture.md#3-module-zoo).\n\n"
-        + zoo.describe()
+        + catalog.catalog_md()
         + "\n"
     )
 
 
-FILES = {"cli.md": cli_md, "zoo.md": zoo_md}
+def plugins_md() -> str:
+    from dlnet import plugins_cli
+
+    intro = (
+        "A plugin is the part of DLNet that understands one kind of input data: `detect` recognizes "
+        "the file, `prepare` loads and splits it, `profile` measures it, `generate` proposes "
+        "candidates and `reference` is the classical baseline that sees the same inputs. The "
+        "**split unit** is what one split keeps whole (never a window or a patch). Pass "
+        "`--plugin <name>` when the router cannot tell (`dlnet plugins` prints this table; "
+        "a new plugin must pass `tests/test_plugin_conformance.py`).\n"
+    )
+    return HEADER + "# Domain plugins\n\n" + intro + "\n" + plugins_cli.table_md()
+
+
+FILES = {"cli.md": cli_md, "zoo.md": zoo_md, "plugins.md": plugins_md}
 
 
 def main() -> int:

@@ -257,7 +257,7 @@ class ASPP(nn.Module):
         return self.project(torch.cat([c(x) for c in self.convs], 1))
 
 
-def atrous_rates(min_side: int) -> tuple[int, int, int]:
+def atrous_rates(min_side: int) -> tuple[int, ...]:
     """smp default (12, 24, 36) for maps of 48+ pixels; else 1/4, 1/2, 3/4 of the side (DLNet)."""
     if min_side >= 48:
         return (12, 24, 36)
@@ -382,6 +382,8 @@ class LinknetDecoder(nn.Module):
 
 
 class LayerNorm2d(nn.LayerNorm):
+    """LayerNorm over the channels of an NCHW map (timm.layers.LayerNorm2d)."""
+
     def forward(self, x):
         x = x.permute(0, 2, 3, 1)
         x = F.layer_norm(x, self.normalized_shape, self.weight, self.bias, self.eps)

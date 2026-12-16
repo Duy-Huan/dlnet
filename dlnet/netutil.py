@@ -13,6 +13,7 @@ import http.client
 import ipaddress
 import json
 import os
+import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -33,9 +34,38 @@ class _PublicHTTPSConnection(http.client.HTTPSConnection):
             raise OSError(f"{self.host} connected to a non-public address ({ip}); refused")
 
 
+# Where Linux distributions keep the trusted CA certificates. The OpenSSL inside a frozen bundle
+# (rpm, deb, tar.gz) was built elsewhere and finds none of them by itself.
+CA_BUNDLES = (
+    "/etc/pki/tls/certs/ca-bundle.crt",  # Fedora, RHEL
+    "/etc/ssl/certs/ca-certificates.crt",  # Debian, Ubuntu
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+    "/etc/ssl/cert.pem",  # macOS, Alpine
+)
+
+
+def tls_context() -> ssl.SSLContext:
+    """The default TLS context plus the first CA bundle that exists (SSL_CERT_FILE first).
+
+    An unreadable or invalid file is skipped: a missing CA store must not be hidden, but a bad
+    candidate must not stop the other ones either."""
+    ctx = ssl.create_default_context()
+    for path in (os.environ.get("SSL_CERT_FILE"), *CA_BUNDLES):
+        if path and os.path.isfile(path):
+            try:
+                ctx.load_verify_locations(path)
+            except (ssl.SSLError, OSError):
+                continue
+            break
+    return ctx
+
+
 class _PublicHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self):
+        super().__init__(context=tls_context())
+
     def https_open(self, req):
-        return self.do_open(_PublicHTTPSConnection, req)
+        return self.do_open(_PublicHTTPSConnection, req, context=self._context)
 
 
 class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):

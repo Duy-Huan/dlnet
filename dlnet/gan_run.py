@@ -26,7 +26,7 @@ import torch
 from torch import nn
 
 from . import cli_util, jsonsafe, manifest
-from .cli_util import BUDGET_HELP, add_device_options, budget_arg
+from .cli_util import BUDGET_HELP, CliError, add_device_options, budget_arg
 
 HERE = Path(__file__).parent
 
@@ -240,7 +240,7 @@ def _run(args) -> int:
         except ValueError:
             continue
     if not cfgs:
-        raise SystemExit(f"no valid generator for image size {size}")
+        raise CliError(f"no valid generator for image size {size}", error_id="E-GAN-SIZE")
     total = (
         args.budget_s
         if getattr(args, "budget_s", None)

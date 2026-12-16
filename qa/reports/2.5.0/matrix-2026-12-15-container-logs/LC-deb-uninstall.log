@@ -1,0 +1,18 @@
+OK deb installs
+OK dlnet is on PATH
+OK dlnet --version is 2.5.0
+OK uninstall --dry-run
+OK the dry run removed nothing
+BAD uninstall --yes: dlnet: cannot run sudo apt remove -y dlnet: [Errno 2] No such file or directory: 'sudo'
+Uninstall, install kind: deb
+  [done ] remove-client-entry: Claude Code: /root/qa-home/.claude.json
+  [     ] keep-workspace: /root/qa-ws  (your workspace is data: --purge-workspace PATH removes it)
+  left alone (your config as it was before DLNet): /root/qa-home/.claude.json.dlnet-backup
+  ran: sudo apt remove dlnet
+BAD dlnet is gone from PATH: /usr/bin/dlnet
+BAD /opt/dlnet is removed: _internal
+dlnet
+OK no ~/.dlnet is left
+OK the client entry is gone
+OK the workspace is kept
+LIFECYCLE DONE ok=8 bad=3

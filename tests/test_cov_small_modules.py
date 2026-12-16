@@ -315,3 +315,8 @@ def test_export_bundles_the_zoo_when_the_network_cannot_be_written_standalone(
     monkeypatch.setattr(standalone, "write_package", refuse)
     _export_minimal(tmp_path / "o")
     assert list((tmp_path / "o").glob("top1_*/zoo/__init__.py"))
+
+
+def test_cancelling_a_call_that_is_not_running_is_ignored():
+    proto = mcp_server.Protocol(FakeService(False))
+    assert proto.cancel(None, 12345) is None

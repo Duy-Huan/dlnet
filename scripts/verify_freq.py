@@ -15,30 +15,15 @@ closed-form tests in tests/test_freq.py.
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import sys
 import types
 from unittest.mock import MagicMock
 
 import numpy as np
 import torch
+from _verify_common import load, report
 
 from dlnet.zoo import ops_freq as fq
-
-
-def load(path, name):
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
-def report(name, ref, out):
-    err = (ref - out).abs().max().item()
-    ok = err < 1e-5 * max(1.0, ref.abs().max().item())
-    print(f"{name:<40} max|diff| = {err:.2e}  {'OK' if ok else 'MISMATCH'}")
-    return ok
 
 
 def random_bn(m):

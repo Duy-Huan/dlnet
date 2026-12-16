@@ -1,0 +1,6 @@
+BAD dlnet_fetch of an https URL: no TLS error: error: download failed: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1011)>
+BAD the file arrives in the workspace: error: download failed: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1011)>
+OK a refused connection is a clean error result
+OK a file:// URL is refused
+OK without --allow-fetch the tool refuses
+NET_FETCH DONE ok=3 bad=2

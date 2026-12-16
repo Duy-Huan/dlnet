@@ -11,8 +11,9 @@ Full details: `agent.md` §11.2. Work only on `dev`; do not create branches, do 
 2. Choose the version number: before 1.0, adding a feature or changing behaviour = minor, fixing a bug or docs = patch.
 2b. `README.md` and the `doc/` documents are updated for the changes (`agent.md` §17 rule 0); `python scripts/gen_docs.py --check` and `python scripts/release.py docs` pass.
 3. Run `python scripts/release.py bump X.Y.Z` (edits every place that records the version, opens the CHANGELOG section, the docs version, regenerates `doc/cli.md`, `doc/zoo.md`). One commit `release: vX.Y.Z` containing: `[Unreleased]` renamed to `[X.Y.Z] - YYYY-MM-DD` with a new empty `[Unreleased]` section; `version` in `pyproject.toml`; `__version__` in `dlnet/__init__.py`; the footer links of `CHANGELOG.md`.
+3b. `bump` also writes the skeleton `docs/releases/vX.Y.Z.md` (what changed = the CHANGELOG section; write the upgrade notes and what was NOT verified, replacing every TODO; `release.py check` fails until you do). The release workflow publishes that file as the GitHub Release body (`release.py body X.Y.Z`). Keep `docs/releases/unreleased.md` as the running draft.
 4. `python scripts/release.py check && ruff check . && ruff format --check . && python3 -m pytest -q -m "not e2e"`.
-5. `git push origin dev` (see the `git-dev-main` skill). `promote.yml` merges into `main` automatically, `release.yml` creates the tag and Release automatically.
+5. `git push origin dev` (see the `git-dev-main` skill). The push only runs CI. The agent that owns `main` then runs `promote.yml` by hand (`gh workflow run promote.yml --ref dev`): it merges into `main`, and `release.yml` creates the tag and Release.
 6. Check Actions and the Releases page: the tag `vX.Y.Z` exists, the notes are correct. If not checked, say it has not been checked.
 7. Auto-merge is delayed (PR still open): after the PR merges, run the `Release` workflow by hand.
 8. A faulty release: do not delete or re-push the tag; ship the next patch.

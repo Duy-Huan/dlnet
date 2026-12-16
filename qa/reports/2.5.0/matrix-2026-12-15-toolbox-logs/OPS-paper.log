@@ -1,0 +1,21 @@
+OK check passes on a matching card
+OK check --json
+OK a card whose parameter count is off is reported (exit 1)
+BAD a broken YAML card is one clean line: er.ParserError: while parsing a flow sequence
+  in "<unicode string>", line 1, column 8:
+    paper: [unclosed
+           ^
+expected ',' or ']', but got '{'
+  in "<unicode string>", line 2, column 5:
+      - {
+        ^
+[PYI-3582556:ERROR] Failed to execute script 'entry' due to unhandled exception!
+
+OK build writes a package
+BAD a missing card is one clean line:  File "dlnet/paper.py", line 89, in load
+  File "pathlib.py", line 1027, in read_text
+  File "pathlib.py", line 1013, in open
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/dlnet-qa.DAnlzW/ops/nope.yaml'
+[PYI-3583746:ERROR] Failed to execute script 'entry' due to unhandled exception!
+
+OPS_PAPER DONE ok=4 bad=2

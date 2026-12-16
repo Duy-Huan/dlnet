@@ -72,13 +72,16 @@ class TabularPlugin(DomainPlugin):
     train_template = TRAIN_PY
     test_template = TEST_PY
     metric_keys = ("accuracy", "balanced_accuracy", "rmse", "r2")
+    formats = (".csv", ".tsv")
+    tasks = ("classification", "regression", "multilabel")
+    split_unit = "row"
 
     def add_arguments(self, parser):
         parser.add_argument("-t", "--target", help="[tabular] target column (the label)")
         parser.add_argument(
             "--task",
             default="auto",
-            choices=["auto", "classification", "regression"],
+            choices=["auto", "classification", "regression", "multilabel"],
             help="[tabular] task kind (auto: from the label column)",
         )
 
@@ -90,7 +93,8 @@ class TabularPlugin(DomainPlugin):
             from ..cli_util import CliError
 
             raise CliError(
-                "tabular data (CSV) needs --target <column>; for .npz arrays leave --plugin auto"
+                "tabular data (CSV) needs --target <column>; for .npz arrays leave --plugin auto",
+                error_id="E-TARGET-REQUIRED",
             )
         warns = []
         X, y, cols = core.load_csv(args.data, args.target, warns)

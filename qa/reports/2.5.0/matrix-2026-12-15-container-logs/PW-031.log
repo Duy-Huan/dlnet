@@ -1,0 +1,15 @@
+Ctrl-C: exit code 1
+ROW FAIL Fail: Ctrl-C printed a traceback:
+dules/module.py", line 1787, in _wrapped_call_impl
+  File "torch/nn/modules/module.py", line 1798, in _call_impl
+  File "dlnet/zoo/ops_more.py", line 580, in forward
+  File "torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+  File "torch/nn/modules/module.py", line 1798, in _call_impl
+  File "torch/nn/modules/conv.py", line 565, in forward
+  File "torch/nn/modules/conv.py", line 560, in _conv_forward
+  File "torch/utils/_device.py", line 122, in __torch_function__
+  File "torch/_meta_registrations.py", line 2982, in meta_conv
+  File "torch/_prims_common/wrappers.py", line 291, in _fn
+KeyboardInterrupt
+[PYI-14986:ERROR] Failed to execute script 'entry' due to unhandled exception!
+

@@ -30,6 +30,9 @@ PROBE_OVERRIDE = {
     # Fourier unit splits the global half of the channels into 4
     ("fca", "map"): (32, 16, 16),
     ("ffc_block", "map"): (32, 16, 16),
+    # the packed state of the unrolled stages has (scale^2 + 1) * bands channels: scale 2, 2 bands
+    ("sr_pg_stage", "map"): (10, 16, 16),
+    ("sr_unfold_out", "map"): (10, 16, 16),
 }
 
 

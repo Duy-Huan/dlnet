@@ -22,6 +22,14 @@ SKIP = (
 )  # these two hold the pattern itself
 
 
+# Unaccented Vietnamese ("khong tim thay"): whole-word markers that are not English words or identifiers.
+UNACCENTED = re.compile(
+    r"\b(khong|duoc|nhung|thieu|nhieu|chay|tren|voi|lenh|nhanh|phien ban|thu muc|ngan sach|"
+    r"moi truong|kiem tra|goi cai|da co|chua co|nguoi dung|tu dong|xanh)\b",
+    re.IGNORECASE,
+)
+
+
 def _tracked() -> list[Path]:
     """The tracked files; when git cannot answer (a sibling worktree is changing the shared .git),
     every file outside .git and the usual build folders."""
@@ -37,18 +45,33 @@ def _tracked() -> list[Path]:
     return [ROOT / f for f in names if not f.startswith(SKIP)]
 
 
-def test_no_vietnamese_in_tracked_text_files():
+def _text_files() -> list[Path]:
+    return [
+        f
+        for f in _tracked()
+        if (f.suffix in TEXT or f.name in {"Containerfile", "compose.yaml", "control"})
+        and f.is_file()
+    ]
+
+
+def _scan(pattern: re.Pattern[str]) -> list[str]:
     bad = []
-    for f in _tracked():
-        if f.suffix not in TEXT and f.name not in {"Containerfile", "compose.yaml", "control"}:
-            continue
-        if not f.is_file():
-            continue
+    for f in _text_files():
         try:
             text = f.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
-        hits = [i + 1 for i, line in enumerate(text.splitlines()) if VIETNAMESE.search(line)]
+        hits = [i + 1 for i, line in enumerate(text.splitlines()) if pattern.search(line)]
         if hits:
             bad.append(f"{f.relative_to(ROOT)}: lines {hits[:5]}")
+    return bad
+
+
+def test_no_vietnamese_in_tracked_text_files():
+    bad = _scan(VIETNAMESE)
     assert not bad, "Vietnamese text found (the repo is English only):\n" + "\n".join(bad)
+
+
+def test_no_unaccented_vietnamese_in_tracked_text_files():
+    bad = _scan(UNACCENTED)
+    assert not bad, "Unaccented Vietnamese found (the repo is English only):\n" + "\n".join(bad)

@@ -59,9 +59,9 @@ dlnet run-script results/top1_cnn/predict.py --data new.csv --out pred.csv
 
 The package's `model.py` is pure PyTorch and works in any environment that has `torch`.
 
-### MCP over npm (`npx -y dlnet-mcp`)
+### MCP over npm (`npx -y @winxkin/dlnet`)
 
-To use DLNet as a stdio MCP server for Claude Code, Codex, Cursor or VS Code without configuring an HTTP server yourself: `claude mcp add dlnet -- npx -y dlnet-mcp`. The launcher (Node 18+) uses `dlnet` from PATH and otherwise Podman / Docker with the image `ghcr.io/duy-huan/dlnet:<version>`. Details and the JSON configuration of each client: [mcp-server.md](mcp-server.md). The npm package is built and tested in `release.yml` (job `npm`) and attached to the GitHub Release; it is published to npm only when the repository has the secret `NPM_TOKEN`.
+To use DLNet as a stdio MCP server for Claude Code, Codex, Cursor or VS Code without configuring an HTTP server yourself: `claude mcp add dlnet -- npx -y @winxkin/dlnet`. The launcher (Node 18+) uses `dlnet` from PATH and otherwise Podman / Docker with the image `ghcr.io/duy-huan/dlnet:<version>`. Details and the JSON configuration of each client: [mcp-server.md](mcp-server.md). The npm package is built and tested in `release.yml` (job `npm`) and attached to the GitHub Release; it is published to npm only when the repository has the secret `NPM_TOKEN`.
 
 ## Updating
 
@@ -84,7 +84,7 @@ The latest version comes from the GitHub Release (`https://api.github.com/repos/
 | portable `.tar.gz` / `.zip` | extracts next to the folder as `<dir>.new`, then swaps and keeps `<dir>.old` for rollback (`--dir DIR` picks the folder; never a package-owned folder; Windows: do the swap by hand) | |
 | pip wheel / pipx / uv | prints `pip install -U "dlnet @ <wheel url>"`, `pipx install --force <url>` or `uv tool install --force <url>` (the wheel is on the GitHub Release, not on PyPI) | the printed command |
 | source checkout | prints `git pull && pip install -e .` | |
-| npm launcher `dlnet-mcp` | runs `npm i -g dlnet-mcp@latest` (`npx -y dlnet-mcp` already resolves the latest by itself) | |
+| npm launcher `@winxkin/dlnet` | runs `npm i -g @winxkin/dlnet@latest` (`npx -y @winxkin/dlnet` already resolves the latest by itself) | |
 | container | prints `podman pull ghcr.io/duy-huan/dlnet:latest` and a restart hint; it never updates itself | the printed commands |
 
 The kind is detected from how the program runs (package ownership via `rpm -qf` / `dpkg -S` for `/opt/dlnet`, `/Library/DLNet`, `unins000.exe`, `pip` metadata, `DLNET_CONTAINER=1`). The npm launcher sets `DLNET_INSTALLED_VIA=npm`; `dlnet update --via npm|github` forces the channel. After an update, `dlnet env status` tells whether your GPU torch build still fits.
@@ -97,6 +97,8 @@ Two steps, in this order: **your user data first, the package second.** Package 
 dlnet uninstall               # plan only: lists exactly what would happen (same as --dry-run)
 dlnet uninstall --yes         # does it, then runs the package-removal command (not for a container)
 ```
+The package command runs with `sudo`, except when you are root (a container, a minimal server): then it runs directly. Where a normal user has no `sudo`, DLNet prints the command to run as root and exits non-zero.
+
 
 What `dlnet uninstall --yes` does, without root:
 
@@ -106,9 +108,9 @@ What `dlnet uninstall --yes` does, without root:
 4. deletes the torch environment (`~/.dlnet/env` or `$DLNET_ENV_DIR`) only with `--purge-env`, and only if DLNet's marker file `dlnet-env.json` is inside it;
 5. lists leftover `*.dlnet-backup` files (your client configs as they were before DLNet first edited them) and leaves them alone;
 6. keeps your workspace (`~/dlnet-workspace` or `$DLNET_WORKSPACE`): it is your data. `--purge-workspace PATH` deletes it only when `PATH` equals the workspace folder exactly (never `/`, never your home);
-7. prints, and with `--yes` runs, the removal command of the install kind: `sudo apt remove dlnet`, `sudo dnf remove dlnet`, `sudo rm -rf /Library/DLNet /usr/local/bin/dlnet && sudo pkgutil --forget io.github.dlnet`, `unins000.exe /SILENT`, `pip uninstall dlnet` / `pipx uninstall dlnet` / `uv tool uninstall dlnet` / `npm uninstall -g dlnet-mcp`. A portable folder is deleted by you; a container prints `podman rm -f dlnet` and never removes its volume for you.
+7. prints, and with `--yes` runs, the removal command of the install kind: `sudo apt remove dlnet`, `sudo dnf remove dlnet`, `sudo rm -rf /Library/DLNet /usr/local/bin/dlnet && sudo pkgutil --forget io.github.dlnet`, `unins000.exe /SILENT`, `pip uninstall dlnet` / `pipx uninstall dlnet` / `uv tool uninstall dlnet` / `npm uninstall -g @winxkin/dlnet` (and the pre-rename name `dlnet-mcp`, which is always printed too). A portable folder is deleted by you; a container prints `podman rm -f dlnet` and never removes its volume for you.
 
-**Honest limit:** only entries named `dlnet` in those seven client files are guaranteed to be removed. An entry you wrote by hand under another name whose command mentions `dlnet` / `dlnet-mcp` (for example `npx -y dlnet-mcp`) is listed as "not removed, you added it by hand". Servers started by an AI client over stdio are not running processes of DLNet's own and end with the client.
+**Honest limit:** only entries named `dlnet` in those seven client files are guaranteed to be removed. An entry you wrote by hand under another name whose command mentions `dlnet` / `@winxkin/dlnet` (for example `npx -y @winxkin/dlnet`) is listed as "not removed, you added it by hand". Servers started by an AI client over stdio are not running processes of DLNet's own and end with the client.
 
 ## Run in a container (Podman / Docker)
 

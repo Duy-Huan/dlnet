@@ -1,23 +1,23 @@
 name: Container image
 
-# Build anh container chinh thuc cho linux/amd64 va linux/arm64 (Apple Silicon, Windows tren ARM) bang
-# Podman va day len GitHub Container Registry: ghcr.io/duy-huan/dlnet:<phien ban> va :latest.
-# Goi tu release.yml sau khi tag da tao; co the chay tay (workflow_dispatch) cho mot phien ban da co tag
-# (vd. khi lan phat hanh dau tien that bai o buoc nay). Gia tri cuoi cung do CI job `container` (ci.yml)
-# da thu: build Containerfile nay va dung that bang Podman.
-# Lan dau: vao trang package cua ghcr.io/duy-huan/dlnet va dat Visibility = Public de ai cung pull duoc.
+# Builds the official container image for linux/amd64 and linux/arm64 (Apple Silicon, Windows on ARM) with
+# Podman and pushes it to the GitHub Container Registry: ghcr.io/duy-huan/dlnet:<version> and :latest.
+# Called from release.yml after the tag is created; can be run by hand (workflow_dispatch) for a version
+# that already has a tag (e.g. when the first release failed at this step). The CI job `container` (ci.yml)
+# already tested the same thing: it builds this Containerfile and runs it with Podman.
+# First time: open the package page of ghcr.io/duy-huan/dlnet and set Visibility = Public so anyone can pull it.
 
 on:
   workflow_call:
     inputs:
       version:
-        description: "Phien ban (khong co chu v), vd 2.2.0; tag v<phien ban> phai da ton tai"
+        description: "Version (without the v), e.g. 2.2.0; the tag v<version> must already exist"
         required: true
         type: string
   workflow_dispatch:
     inputs:
       version:
-        description: "Phien ban (khong co chu v), vd 2.2.0; tag v<phien ban> phai da ton tai"
+        description: "Version (without the v), e.g. 2.2.0; the tag v<version> must already exist"
         required: true
         type: string
 
@@ -41,16 +41,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: v${{ inputs.version }}
-      - name: Podman va qemu (build cho arm64 tren runner amd64)
+      - name: Podman and qemu (to build for arm64 on an amd64 runner)
         run: |
           sudo apt-get update
-          # ten goi doi theo ban Ubuntu: qemu-user-binfmt (moi) hoac qemu-user-static (cu)
+          # the package name depends on the Ubuntu release: qemu-user-binfmt (new) or qemu-user-static (old)
           sudo apt-get install -y podman qemu-user-binfmt || sudo apt-get install -y podman qemu-user-static
           podman --version
-      - name: Build da kien truc
+      - name: Multi-architecture build
         run: |
           podman build --platform linux/amd64,linux/arm64 --manifest "localhost/dlnet:${V}" -f Containerfile .
-      - name: Day len ghcr.io (phien ban va latest)
+      - name: Push to ghcr.io (version and latest)
         env:
           TOKEN: ${{ github.token }}
           ACTOR: ${{ github.actor }}

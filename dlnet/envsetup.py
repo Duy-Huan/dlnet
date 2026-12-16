@@ -25,6 +25,8 @@ import time
 from importlib import metadata
 from pathlib import Path
 
+from . import cli_util
+
 MARKER = "dlnet-env.json"
 PYTORCH_INDEX = "https://download.pytorch.org/whl/"
 # CUDA wheel tags, newest first: (the CUDA version a driver must support, the tag)
@@ -41,7 +43,12 @@ def _run(cmd: list[str], timeout: float = 30, env: dict | None = None) -> tuple[
     """(exit code, stdout + stderr); (127, '') when the program does not exist."""
     try:
         p = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=timeout, env=env, check=False
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env=cli_util.child_env() if env is None else env,
+            check=False,
         )
     except FileNotFoundError:
         return 127, ""
@@ -215,7 +222,7 @@ def setup(wheel: str = "auto", index_url: str | None = None, dry_run: bool = Fal
     `auto` does nothing (and says why) unless there is a GPU and torch does not already use it."""
     sc = scan()
     pl = plan(sc, wheel, index_url)
-    out = {"scan": sc, "plan": pl, "installed": False, "dry_run": dry_run}
+    out: dict = {"scan": sc, "plan": pl, "installed": False, "dry_run": dry_run}
     log(f"[env] {sc['kind']}: {pl['reason']}")
     if auto and not pl["gpu_wheel"]:
         return {**out, "skipped": "no GPU wheel is needed here"}
@@ -279,11 +286,6 @@ def status() -> dict:
     probe = probe_torch()
     return {"scan": sc, "plan": pl, "marker": marker, "torch": probe, "build": current_build(probe),
             "ready": satisfied(pl, probe), "env_dir": str(env_dir())}  # fmt: skip
-
-
-def gpu_summary(sc: dict | None = None) -> list[dict]:
-    """GPUs as the dashboard and `dlnet_info` show them (no torch import)."""
-    return (sc or scan())["gpus"]
 
 
 def pick_gpu(busy: list[str | None], count: int) -> str | None:

@@ -30,13 +30,10 @@ import time
 import urllib.request
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _common import ROOT, container_engine, run
+
 OUT = ROOT / "dist" / "installers"
-
-
-def run(cmd, check=True, **kw) -> subprocess.CompletedProcess:
-    print("+", " ".join(map(str, cmd)), flush=True)
-    return subprocess.run([str(c) for c in cmd], check=check, **kw)
 
 
 def find(pattern: str) -> Path:
@@ -184,7 +181,7 @@ def fedora_rpm() -> None:
     """dnf install the .rpm in a clean Fedora container, use it, `dlnet uninstall --yes` (user data, then `dnf remove`), assert it is gone."""
     pkg = find("*-linux-*.rpm")
     version = version_of(pkg)
-    engine = shutil.which("podman") or shutil.which("docker")
+    engine = container_engine()
     assert engine, "testing the .rpm needs podman or docker (a Fedora container)"
     script = f"""set -ex
 dnf install -y sudo /out/{pkg.name} >/dev/null

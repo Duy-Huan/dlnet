@@ -1,0 +1,666 @@
+{
+"map[1, 28, 28]/cls/convmixer": {
+"layout": "df308ae118ab978b",
+"params": 12420
+},
+"map[1, 28, 28]/cls/convnext": {
+"layout": "f287eb5e0d52e748",
+"params": 109876
+},
+"map[1, 28, 28]/cls/densenet": {
+"layout": "c31cdedcc7e5cef1",
+"params": 17384
+},
+"map[1, 28, 28]/cls/dw_cnn": {
+"layout": "020827bb90e3fa37",
+"params": 11012
+},
+"map[1, 28, 28]/cls/efficientnet": {
+"layout": "cf19bc8dd6af3bed",
+"params": 94480
+},
+"map[1, 28, 28]/cls/ghostnet": {
+"layout": "265af5702b30276c",
+"params": 32844
+},
+"map[1, 28, 28]/cls/hybrid_cnn_transformer": {
+"layout": "b3ae2fe8d95f8209",
+"params": 37620
+},
+"map[1, 28, 28]/cls/inception": {
+"layout": "c4ff928e661dfc76",
+"params": 187804
+},
+"map[1, 28, 28]/cls/lenet": {
+"layout": "c681d04091e4bb4e",
+"params": 61468
+},
+"map[1, 28, 28]/cls/mobilenet": {
+"layout": "f150a5116c299c6a",
+"params": 70452
+},
+"map[1, 28, 28]/cls/nin": {
+"layout": "6e7edad80ad3c247",
+"params": 34532
+},
+"map[1, 28, 28]/cls/nnunet_res": {
+"layout": "ad73af371f70dfc0",
+"params": 171172
+},
+"map[1, 28, 28]/cls/poolformer": {
+"layout": "4098f58ae9616358",
+"params": 112148
+},
+"map[1, 28, 28]/cls/preact_resnet": {
+"layout": "4454779a29393bd1",
+"params": 174292
+},
+"map[1, 28, 28]/cls/regnet": {
+"layout": "5add54c96724b80b",
+"params": 43968
+},
+"map[1, 28, 28]/cls/repvgg": {
+"layout": "e176fb45437392a8",
+"params": 80900
+},
+"map[1, 28, 28]/cls/res2net": {
+"layout": "e308845ba6ec34a9",
+"params": 121237
+},
+"map[1, 28, 28]/cls/resnest": {
+"layout": "e0a4046087b0ec06",
+"params": 134708
+},
+"map[1, 28, 28]/cls/resnet": {
+"layout": "fcdaffe290135855",
+"params": 174580
+},
+"map[1, 28, 28]/cls/resnet_cbam": {
+"layout": "96ef0864fb294368",
+"params": 176224
+},
+"map[1, 28, 28]/cls/resnet_coord": {
+"layout": "6a447486a7038393",
+"params": 177316
+},
+"map[1, 28, 28]/cls/resnet_eca": {
+"layout": "c37ae298cc4be7ce",
+"params": 174589
+},
+"map[1, 28, 28]/cls/resnet_gc": {
+"layout": "6bf6bf7edd6d640e",
+"params": 176193
+},
+"map[1, 28, 28]/cls/resnet_se": {
+"layout": "119b2634f7401556",
+"params": 177408
+},
+"map[1, 28, 28]/cls/resnext": {
+"layout": "988231cd3dec8224",
+"params": 86852
+},
+"map[1, 28, 28]/cls/segresnet": {
+"layout": "12fe32af499102c1",
+"params": 120884
+},
+"map[1, 28, 28]/cls/shufflenet": {
+"layout": "9b36b7375d866350",
+"params": 32100
+},
+"map[1, 28, 28]/cls/sknet": {
+"layout": "8e48ad3e033be799",
+"params": 126180
+},
+"map[1, 28, 28]/cls/squeezenet": {
+"layout": "1fa94b24c4674b95",
+"params": 16204
+},
+"map[1, 28, 28]/cls/vgg": {
+"layout": "ab87c68524eb3937",
+"params": 72276
+},
+"map[1, 28, 28]/cls/vit": {
+"layout": "154c26ddf8e3b44c",
+"params": 70276
+},
+"map[1, 28, 28]/cls/wide_resnet": {
+"layout": "46bbf88000ced29a",
+"params": 303412
+},
+"map[3, 32, 32]/cls/convmixer": {
+"layout": "3bcaf6071fff7ea7",
+"params": 12676
+},
+"map[3, 32, 32]/cls/convnext": {
+"layout": "d578b816f0980bef",
+"params": 110164
+},
+"map[3, 32, 32]/cls/densenet": {
+"layout": "cc6d60ec77418989",
+"params": 17672
+},
+"map[3, 32, 32]/cls/dw_cnn": {
+"layout": "d172d0c20188b671",
+"params": 11300
+},
+"map[3, 32, 32]/cls/efficientnet": {
+"layout": "a8079ac3d11916f3",
+"params": 94768
+},
+"map[3, 32, 32]/cls/ghostnet": {
+"layout": "8eebb6ae2c9667ae",
+"params": 33132
+},
+"map[3, 32, 32]/cls/hybrid_cnn_transformer": {
+"layout": "66e47d332ad9601d",
+"params": 39828
+},
+"map[3, 32, 32]/cls/inception": {
+"layout": "a55150df8bc37928",
+"params": 188092
+},
+"map[3, 32, 32]/cls/lenet": {
+"layout": "ad4b075e2c3175e6",
+"params": 62068
+},
+"map[3, 32, 32]/cls/mobilenet": {
+"layout": "6fe608f2fe87f171",
+"params": 70740
+},
+"map[3, 32, 32]/cls/nin": {
+"layout": "515dae61503092c0",
+"params": 34820
+},
+"map[3, 32, 32]/cls/nnunet_res": {
+"layout": "c8e59f47251d67d5",
+"params": 171492
+},
+"map[3, 32, 32]/cls/poolformer": {
+"layout": "9eedf5a49904626c",
+"params": 112436
+},
+"map[3, 32, 32]/cls/preact_resnet": {
+"layout": "e183e306f22ab660",
+"params": 174580
+},
+"map[3, 32, 32]/cls/regnet": {
+"layout": "2d5a12d686711b6a",
+"params": 44256
+},
+"map[3, 32, 32]/cls/repvgg": {
+"layout": "0e5256450cadffab",
+"params": 81220
+},
+"map[3, 32, 32]/cls/res2net": {
+"layout": "0578ca6730b2083c",
+"params": 121525
+},
+"map[3, 32, 32]/cls/resnest": {
+"layout": "3a5269a2f3b97604",
+"params": 134996
+},
+"map[3, 32, 32]/cls/resnet": {
+"layout": "65e1b76ccb15e11a",
+"params": 174868
+},
+"map[3, 32, 32]/cls/resnet_cbam": {
+"layout": "3d974d7399193fa7",
+"params": 176512
+},
+"map[3, 32, 32]/cls/resnet_coord": {
+"layout": "cfbedbd508c12d87",
+"params": 177604
+},
+"map[3, 32, 32]/cls/resnet_eca": {
+"layout": "f621a0cd4f1761d4",
+"params": 174877
+},
+"map[3, 32, 32]/cls/resnet_gc": {
+"layout": "fdab94b55dc494a7",
+"params": 176481
+},
+"map[3, 32, 32]/cls/resnet_se": {
+"layout": "4ebf29a7751ef21b",
+"params": 177696
+},
+"map[3, 32, 32]/cls/resnext": {
+"layout": "78e48ba7aeefd248",
+"params": 87140
+},
+"map[3, 32, 32]/cls/segresnet": {
+"layout": "7c0bfcab49d35728",
+"params": 121172
+},
+"map[3, 32, 32]/cls/shufflenet": {
+"layout": "0f2a9cb4626d1d58",
+"params": 32676
+},
+"map[3, 32, 32]/cls/sknet": {
+"layout": "8ae6f989f4dd30f5",
+"params": 126468
+},
+"map[3, 32, 32]/cls/squeezenet": {
+"layout": "b093292f0d293c34",
+"params": 16492
+},
+"map[3, 32, 32]/cls/swin_like": {
+"layout": "b48d3a276d888864",
+"params": 58400
+},
+"map[3, 32, 32]/cls/vgg": {
+"layout": "66890736792be4e9",
+"params": 72564
+},
+"map[3, 32, 32]/cls/vit": {
+"layout": "c3b3316ec7019eec",
+"params": 73284
+},
+"map[3, 32, 32]/cls/wide_resnet": {
+"layout": "1a559cb138030e37",
+"params": 303700
+},
+"map[3, 32, 32]/dense/autoencoder_deconv": {
+"layout": "d7e5aa106fed2bcb",
+"params": 82756
+},
+"map[3, 32, 32]/dense/deeplab_res": {
+"layout": "6886c54df06bbd31",
+"params": 203508
+},
+"map[3, 32, 32]/dense/deeplabv3plus_res": {
+"layout": "b97f07f143fa6d7e",
+"params": 182020
+},
+"map[3, 32, 32]/dense/fcn_vgg": {
+"layout": "db9885d090254d78",
+"params": 74212
+},
+"map[3, 32, 32]/dense/fpn_res": {
+"layout": "dcd68fee13c40527",
+"params": 189940
+},
+"map[3, 32, 32]/dense/linknet_res": {
+"layout": "3608c067dd204f4f",
+"params": 177696
+},
+"map[3, 32, 32]/dense/pspnet_res": {
+"layout": "8d4f1901b5ff5b0c",
+"params": 176292
+},
+"map[3, 32, 32]/dense/segformer_mobile": {
+"layout": "abab9c7a30bcf212",
+"params": 24132
+},
+"map[3, 32, 32]/dense/unet_mobile": {
+"layout": "79db60e11ea6d06c",
+"params": 69492
+},
+"map[3, 32, 32]/dense/unet_res": {
+"layout": "c6a596bce7b79198",
+"params": 218004
+},
+"map[3, 32, 32]/dense/unet_scse_res": {
+"layout": "6360cf22b7556b6a",
+"params": 220104
+},
+"map[3, 32, 32]/dense/unet_vgg": {
+"layout": "c14cce2ea6c086f2",
+"params": 120372
+},
+"map[3, 32, 32]/dense/unetpp_res": {
+"layout": "38e72a900679337c",
+"params": 229588
+},
+"map[3, 32, 32]/dense/upernet_res": {
+"layout": "9738353678fb9a4f",
+"params": 200404
+},
+"map[30, 9, 9]/cls/convmixer": {
+"layout": "3837b452fdc393d1",
+"params": 12100
+},
+"map[30, 9, 9]/cls/convnext": {
+"layout": "de3b9fcf4180af35",
+"params": 32644
+},
+"map[30, 9, 9]/cls/densenet": {
+"layout": "3d646309f2a9083b",
+"params": 15324
+},
+"map[30, 9, 9]/cls/dw_cnn": {
+"layout": "ebf849f0efc18639",
+"params": 7604
+},
+"map[30, 9, 9]/cls/efficientnet": {
+"layout": "a83460347499a195",
+"params": 31056
+},
+"map[30, 9, 9]/cls/ghostnet": {
+"layout": "81ffb42028fdd20a",
+"params": 13708
+},
+"map[30, 9, 9]/cls/inception": {
+"layout": "4342edd84aa75ff1",
+"params": 48908
+},
+"map[30, 9, 9]/cls/lenet": {
+"layout": "7216c8dddf100060",
+"params": 18776
+},
+"map[30, 9, 9]/cls/mobilenet": {
+"layout": "a22956015484fe01",
+"params": 24196
+},
+"map[30, 9, 9]/cls/nin": {
+"layout": "1c2aa720b7998b0f",
+"params": 11764
+},
+"map[30, 9, 9]/cls/nnunet_res": {
+"layout": "b2c70b6cd9363f24",
+"params": 44612
+},
+"map[30, 9, 9]/cls/poolformer": {
+"layout": "df138cfca8fbda30",
+"params": 30692
+},
+"map[30, 9, 9]/cls/preact_resnet": {
+"layout": "de0bb6310295ce4d",
+"params": 46820
+},
+"map[30, 9, 9]/cls/regnet": {
+"layout": "2338a00c1133156e",
+"params": 18296
+},
+"map[30, 9, 9]/cls/repvgg": {
+"layout": "d04c5447507d0cd6",
+"params": 23332
+},
+"map[30, 9, 9]/cls/res2net": {
+"layout": "468326de90e0689d",
+"params": 32557
+},
+"map[30, 9, 9]/cls/resnest": {
+"layout": "3ef8529524760f68",
+"params": 39716
+},
+"map[30, 9, 9]/cls/resnet": {
+"layout": "2b8d0b8336125ab1",
+"params": 46916
+},
+"map[30, 9, 9]/cls/resnet_cbam": {
+"layout": "6a54b80d2278c5b1",
+"params": 47436
+},
+"map[30, 9, 9]/cls/resnet_coord": {
+"layout": "c92464f8e3a270ce",
+"params": 48100
+},
+"map[30, 9, 9]/cls/resnet_eca": {
+"layout": "59b61d79a69883cf",
+"params": 46922
+},
+"map[30, 9, 9]/cls/resnet_gc": {
+"layout": "a055829a448de186",
+"params": 47352
+},
+"map[30, 9, 9]/cls/resnet_se": {
+"layout": "c543a752e89c1dfb",
+"params": 47616
+},
+"map[30, 9, 9]/cls/resnext": {
+"layout": "eba0a0724f694b59",
+"params": 24980
+},
+"map[30, 9, 9]/cls/segresnet": {
+"layout": "487ad40e1a9fe4e3",
+"params": 32388
+},
+"map[30, 9, 9]/cls/shufflenet": {
+"layout": "71d319fb630a26ce",
+"params": 16964
+},
+"map[30, 9, 9]/cls/sknet": {
+"layout": "a36a54e795a81de3",
+"params": 36004
+},
+"map[30, 9, 9]/cls/squeezenet": {
+"layout": "8515efaf7fe5424a",
+"params": 8316
+},
+"map[30, 9, 9]/cls/vgg": {
+"layout": "cc018eb318b84eb1",
+"params": 20772
+},
+"map[30, 9, 9]/cls/wide_resnet": {
+"layout": "28c88216d91f69c9",
+"params": 76164
+},
+"seq[16, 32]/cls/gru": {
+"layout": "97963a98b3efe68e",
+"params": 38148
+},
+"seq[16, 32]/cls/lstm": {
+"layout": "805573271e1b8f31",
+"params": 150020
+},
+"seq[16, 32]/cls/mamba": {
+"layout": "97e3f64424685521",
+"params": 20036
+},
+"seq[16, 32]/cls/mixer": {
+"layout": "d223ea31311dbf12",
+"params": 10916
+},
+"seq[16, 32]/cls/mlp_seq": {
+"layout": "d608363b53ecdc88",
+"params": 21252
+},
+"seq[16, 32]/cls/transformer": {
+"layout": "5256cb622a4c02b3",
+"params": 16644
+},
+"seq[16, 32]/cls/transformer_cls": {
+"layout": "946379ec46359de0",
+"params": 17220
+},
+"ser[3, 64]/cls/gru": {
+"layout": "f6939511286a4c33",
+"params": 7364
+},
+"ser[3, 64]/cls/lstm": {
+"layout": "c3c377d6a11a8204",
+"params": 9732
+},
+"ser[3, 64]/cls/mamba": {
+"layout": "aad459ac6078af18",
+"params": 20164
+},
+"ser[3, 64]/cls/mbconv1d": {
+"layout": "571ad7b547f4087b",
+"params": 27956
+},
+"ser[3, 64]/cls/resnet1d": {
+"layout": "ab472ad27d680082",
+"params": 28132
+},
+"ser[3, 64]/cls/tcn": {
+"layout": "03eabfd9a4d2210d",
+"params": 16234
+},
+"ser[3, 64]/cls/textcnn": {
+"layout": "53c8a98f1edb9656",
+"params": 1636
+},
+"ser[3, 64]/cls/transformer": {
+"layout": "6c5e04b9fc371924",
+"params": 16772
+},
+"vec[16]/cls/dcn": {
+"layout": "e9e97dc5231acf9e",
+"params": 5572
+},
+"vec[16]/cls/fm_mlp": {
+"layout": "e91bdbd7ba1bd95d",
+"params": 13316
+},
+"vec[16]/cls/ft_transformer": {
+"layout": "1b06d30e9b2a769d",
+"params": 17700
+},
+"vec[16]/cls/glu_net": {
+"layout": "879439dcb093109c",
+"params": 10756
+},
+"vec[16]/cls/lowrank_mlp": {
+"layout": "30eddfb25abb7140",
+"params": 5572
+},
+"vec[16]/cls/mlp": {
+"layout": "2869db0e0e92b4ad",
+"params": 9668
+},
+"vec[16]/cls/moe_mlp": {
+"layout": "0074157e9e1c35fb",
+"params": 4616
+},
+"vec[16]/cls/moe_topk": {
+"layout": "0074157e9e1c35fb",
+"params": 4616
+},
+"vec[16]/cls/resmlp": {
+"layout": "4942a47cbfcdb12c",
+"params": 34756
+},
+"vec[16]/cls/tr_resmlp": {
+"layout": "8474ba490e95ca4a",
+"params": 14148
+},
+"vec[16]/cls/tt_resmlp": {
+"layout": "7af642d752efd82f",
+"params": 12100
+},
+"vec[300]/cls/dcn": {
+"layout": "42ec063dfed9fc52",
+"params": 24884
+},
+"vec[300]/cls/glu_net": {
+"layout": "796ae17e7cd2cda0",
+"params": 47108
+},
+"vec[300]/cls/lowrank_mlp": {
+"layout": "d1d93db15f98b4bd",
+"params": 23748
+},
+"vec[300]/cls/mlp": {
+"layout": "0b794709d3d4ddf9",
+"params": 27844
+},
+"vec[300]/cls/moe_mlp": {
+"layout": "8c889857d03f5040",
+"params": 42104
+},
+"vec[300]/cls/moe_topk": {
+"layout": "8c889857d03f5040",
+"params": 42104
+},
+"vec[300]/cls/resmlp": {
+"layout": "36b54eaff000497f",
+"params": 52932
+},
+"vec[300]/cls/tr_resmlp": {
+"layout": "bb6ba9d7ab4da263",
+"params": 32324
+},
+"vec[300]/cls/tt_resmlp": {
+"layout": "f422fca94a3727c3",
+"params": 30276
+},
+"vol[2, 8, 8, 8]/cls/convmixer": {
+"layout": "47bb901d997170b1",
+"params": 21572
+},
+"vol[2, 8, 8, 8]/cls/convnext": {
+"layout": "6f371342eb20c654",
+"params": 59460
+},
+"vol[2, 8, 8, 8]/cls/densenet": {
+"layout": "403bda5aea1a7998",
+"params": 25692
+},
+"vol[2, 8, 8, 8]/cls/dw_cnn": {
+"layout": "8d5390066a3ecbb7",
+"params": 5588
+},
+"vol[2, 8, 8, 8]/cls/efficientnet": {
+"layout": "354351d24b2d2b22",
+"params": 49488
+},
+"vol[2, 8, 8, 8]/cls/ghostnet": {
+"layout": "7ed26866aa49740c",
+"params": 14428
+},
+"vol[2, 8, 8, 8]/cls/inception": {
+"layout": "6dafd10be994997c",
+"params": 117452
+},
+"vol[2, 8, 8, 8]/cls/lenet": {
+"layout": "6ca3363b2c97dbdc",
+"params": 51176
+},
+"vol[2, 8, 8, 8]/cls/mobilenet": {
+"layout": "f1f43e42ac888321",
+"params": 26500
+},
+"vol[2, 8, 8, 8]/cls/nin": {
+"layout": "3048cfcdfa7bd7ec",
+"params": 17524
+},
+"vol[2, 8, 8, 8]/cls/nnunet_res": {
+"layout": "11810314bb0a73bb",
+"params": 119044
+},
+"vol[2, 8, 8, 8]/cls/poolformer": {
+"layout": "65024708415bf7b1",
+"params": 36452
+},
+"vol[2, 8, 8, 8]/cls/preact_resnet": {
+"layout": "2b84bf412bc1b9e3",
+"params": 126308
+},
+"vol[2, 8, 8, 8]/cls/regnet": {
+"layout": "7ad1dd75548c3b17",
+"params": 28664
+},
+"vol[2, 8, 8, 8]/cls/repvgg": {
+"layout": "7007e61b69d5d18b",
+"params": 51684
+},
+"vol[2, 8, 8, 8]/cls/resnet": {
+"layout": "deec076f98068766",
+"params": 126404
+},
+"vol[2, 8, 8, 8]/cls/resnet_se": {
+"layout": "d9d2d57f101c1743",
+"params": 127104
+},
+"vol[2, 8, 8, 8]/cls/resnext": {
+"layout": "96dc8461991c6fac",
+"params": 22964
+},
+"vol[2, 8, 8, 8]/cls/segresnet": {
+"layout": "ca2d89632f969988",
+"params": 84228
+},
+"vol[2, 8, 8, 8]/cls/squeezenet": {
+"layout": "c1cb3edd4a15690c",
+"params": 10620
+},
+"vol[2, 8, 8, 8]/cls/vgg": {
+"layout": "e37ef3d76a709686",
+"params": 49572
+},
+"vol[2, 8, 8, 8]/cls/wide_resnet": {
+"layout": "5a331f86da5200c5",
+"params": 164868
+}
+}

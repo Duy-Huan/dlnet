@@ -162,7 +162,7 @@ Tensor-LoRA = an adapter/delta-weight parameterized by a tensor structure instea
 - Known risks: compressing CNNs with TT/TR easily loses accuracy, CP is prone to numerical instability (see `ref/04_stable-lowrank-cp-cnn_2008.05441.pdf`) → default to TT/TR for FC/projection, Tucker for conv, CP only with a stabilization step.
 
 ### M7 measurements (`python scripts/bench_tensor.py`, scikit-learn digits, 3 seeds, 40 epochs)
-Available: `dlnet/tensor_lora.py` (`TensorLoRALinear` with `lora`/`tt`/`tr`/`kronecker`, `apply_tensor_lora`, `merge_tensor_lora`, `tt_svd`), `dlnet/tensor.py` (`hosvd`, `multilinear_rank`, `compress_report`), the `TRLinear` layer and the `tr_resmlp` family in `dlnet/library.py`. The LoRA (eq. 3), Compacter (eq. 5) and Tensor Ring (eq. 1) formulas were checked against the PDFs in `ref/`; TT-SVD and HOSVD were written from memory, with closed-form-answer tests.
+Available: `dlnet/tensor_lora.py` (`TensorLoRALinear` with `lora`/`tt`/`tr`/`kronecker`, `apply_tensor_lora`, `merge_tensor_lora`, `tt_svd`), `dlnet/tensor.py` (`hosvd`, `multilinear_rank`, `compress_report`), the `tr_linear` zoo op and the `tr_resmlp` family in `dlnet/zoo/families.py`. The LoRA (eq. 3), Compacter (eq. 5) and Tensor Ring (eq. 1) formulas were checked against the PDFs in `ref/`; TT-SVD and HOSVD were written from memory, with closed-form-answer tests.
 
 **A. Weight compression** (ResMLP width 256, depth 2, 10 classes):
 
@@ -227,19 +227,15 @@ The standard deviation across seeds is < 0.01 dB because initialization is deter
 DLNet/
  ├─ agent.md  README.md  pyproject.toml
  ├─ dlnet/
- │   ├─ data/        # ingest, profile
- │   ├─ estimate/    # capacity, intrinsic-dim, proxies, modularity
- │   ├─ tensor/      # unfolding, CP/Tucker/TT/TR, rank selection
- │   ├─ plugins/     # tabular/ hsi/ image/ timeseries/ (loader, split, metric, stem, preset, prior)
- │   ├─ library/     # module registry + well-known preset baselines (see §13)
- │   ├─ evaluate/    # split, reference baseline set, metrics, reports (see §12)
- │   ├─ modules/     # computation/ routing/ aggregation/ unfolding/
- │   ├─ spec/        # ArchSpec, ProblemSpec (pydantic/dataclass)
- │   ├─ recommend/   # rules + meta-model
- │   ├─ search/      # BO, successive halving, Pareto
- │   ├─ compile/     # ArchSpec → nn.Module
- │   ├─ package/     # exporter + templates
- │   └─ cli.py       # `dlnet design --data X --task Y --budget Z`
+ │   ├─ cli.py (+ cli_util, cli_tools, cli_schema)   # parser and dispatch; the pipeline is design_run.py
+ │   ├─ core.py, search.py, proxies.py, seeds.py, hparams.py, objectives.py, surrogate.py, meta.py
+ │   ├─ export.py, inference.py, generate.py, standalone.py   # packages, verdict, templates copied into packages
+ │   ├─ plugins/     # tabular / arrays / hsi / hsi_sr (loader, split, metric, stem, preset, prior)
+ │   ├─ zoo/         # module registry (ops_*.py), grammar (space.py), presets, cost model, families (see §13)
+ │   ├─ paper.py, paper_import/   # paper cards and the importer
+ │   ├─ tensor.py, tensor_lora.py, unfold.py, unfold_run.py
+ │   ├─ mcp_*.py, service.py, ui_server.py, ui/   # MCP server (HTTP and stdio), shared job layer, dashboard
+ │   └─ trials.py, sweep.py, report.py, envsetup.py, colab*.py   # Training Lab
  ├─ benchmarks/      # standard datasets + reference baselines
  ├─ examples/
  └─ tests/
@@ -319,7 +315,7 @@ Principle: **general core first**, validate end-to-end early on small cheap data
 ---
 
 ### 9.1 Audit v0.17 (covering all of dlnet) and findings
-Measured with `coverage` (including CLI commands in subprocesses): **90% → 97%**, 590+ tests; CI has a `coverage` job with a 95% floor. **v1.9.0: 100%, floor 100%** (2,170+ tests); only lines that need a CUDA GPU or Windows are marked `# pragma: no cover - <reason>`. New code must come with tests that cover everything, including rejection branches.
+Measured with `coverage` (including CLI commands in subprocesses): **90% → 97%**, 590+ tests; CI has a `coverage` job with a 95% floor. **v1.9.0: 100%, floor 100%** (2,170+ tests); only lines that need a CUDA GPU or Windows are marked `# pragma: no cover - <reason>`. From v2.9.0 the floor counts branches too (`branch = true`: 21,330 statements and 6,180 branches, none missed). New code must come with tests that cover everything, including rejection branches.
 - **Results depended on machine speed (fixed)**: every budget is in seconds, so 2 e2e tests asserting quality (time series, segmentation) went red on slow machines (under coverage). Added a per-epoch budget `--budget 400ep` (`dlnet/clock.py`): the same command gives the same leaderboard on every machine; the quality tests switched to epochs.
 - **Crash (fixed)**: an advisor failing on the first call but answering in the evolution round made `design` crash (`None.setdefault`).
 - **Doc/code mismatch (fixed)**: the CLI help said `autoencoder` but the alias did not exist.
@@ -476,6 +472,7 @@ Honest conclusion: Top-K is trained 2.5 times deeper so the ranking is closer to
 - **Standard algorithms:** every network-quality or hyperparameter estimator must consult `ref/optimazeDL/` and implement the exact formula of the paper/official code (§16); do not invent your own.
 - Every user-visible change must add a line to `CHANGELOG.md` under `[Unreleased]`; release per §11.2.
 - **Run CI on the local machine before pushing** (`python scripts/ci_local.py`; the pre-push hook is installed with `--install`), so lint/test errors do not reach GitHub before being discovered (§11).
+- **Test first, then code (TDD, `skills/test-first`):** for every feature, fix and refactor the test is written and seen failing before the production code; coverage of the change is proven (100% of lines and branches, `branch = true`; see the skill).
 - Every fixed bug must come with a regression test (`tests/test_regression.py`, red before and green after); a change is only green when `lint`, `test`, `regression`, `e2e` are all green.
 
 ## 11. Git workflow, CI/CD & Release
@@ -514,7 +511,7 @@ commit ► push dev ► CI (lint · test 3.10-3.12 · regression · e2e)
 
 Workflows (`.github/workflows/`):
 - `ci.yml`: runs on push to `dev`/`main`, when called by `promote.yml`, and weekly (to catch breakage from library upgrades). Jobs: `lint` (ruff check + format), `test (py3.10–3.12)` (unit + regression + release checks, CPU torch, **fails if any test is skipped**), `regression` (separate, so a returning old bug is seen immediately), `e2e` (real CLI → exported package → `pytest` and `train.py` inside the package, for tabular and HSI). There is no `pull_request` trigger: PRs created by `GITHUB_TOKEN` have never been able to run any job (8 times all red or `action_required`, 0 jobs); the real check is the push to `dev` on exactly that SHA.
-- `promote.yml`: on push to `dev`, calls `ci.yml`; **when every job is green** and `dev` has newer commits than `main` → create a `dev → main` PR and merge it (if merging immediately is not possible, enable auto-merge); then call `release.yml`.
+- `promote.yml`: **manual only** (`workflow_dispatch`, run by the agent that owns `main`; a push to `dev` never starts it): calls `ci.yml`; **when every job is green** and `dev` has newer commits than `main` → create a `dev → main` PR and merge it (if merging immediately is not possible, enable auto-merge); then call `release.yml`.
 - `release.yml`: creates the tag and GitHub Release from `main` (see 11.2). Idempotent; can also be run by hand (`workflow_dispatch`, used when auto-merge is delayed) and weekly to catch up.
 Manual setup on GitHub (not possible from code): see `.github/README.md`.
 
@@ -536,6 +533,29 @@ Manual setup on GitHub (not possible from code): see `.github/README.md`.
 
 A push to `dev` **without** bumping the version still reaches `main` but does **not** create a release.
 **Withdrawing a bad release:** do not delete a published tag/Release; fix on `dev` then release the next patch, add a "Fixed" entry and name the bad version in the CHANGELOG.
+
+### 11.3 Release gate (QA): no tag unless regression and coverage are 100 %
+
+A version is released only when **all** of this is true on the exact commit that gets the tag:
+
+| Gate | Where it is enforced | Pass condition |
+|---|---|---|
+| Lint, format | `ci.yml` `lint` | ruff check and format clean |
+| Unit + regression + release checks | `ci.yml` `test (py3.10-3.12)` | every test passes, **none skipped** |
+| Regression | `ci.yml` `regression` (`pytest -m regression`) | 100 % of the pinned bugs still pass |
+| End to end | `ci.yml` `e2e` | CLI -> exported package -> its own tests and `train.py` |
+| Coverage | `ci.yml` `coverage` (`fail_under = 100`) | 100 % line coverage, unit + regression + e2e, CLI subprocesses included; a line only a GPU or Windows runs carries `# pragma: no cover - <reason>` |
+| Installers | `installers.yml` | every platform builds, smoke-runs, really installs, uses and uninstalls |
+| Assets | `release.py assets` | every installer and `SHA256SUMS-*` present |
+
+`release.yml` job `gate` runs `ci.yml` before the installers when nothing ran it for this tree (manual or weekly run); `promote.yml` already ran it and passes `ci_done: true`. If any job fails there is no tag. `tests/test_release.py::test_release_gate_cannot_be_weakened` fails if the coverage floor drops below 100, a CI job is removed or the wiring is changed, so lowering the gate needs a visible change to that test.
+
+Procedure for the agent that owns `main` (merge and release):
+1. `git fetch`; read `git log origin/main..origin/dev` and the `[Unreleased]` section; check the CI run of the `dev` head is green (`gh run list --branch dev`).
+2. Run `gh workflow run promote.yml --ref dev` (CI, the `dev -> main` PR and merge, then `release.yml`). Never push `main`, never touch a tag.
+3. Watch `release.yml`: `plan`, `gate` (skipped after promote), `installers`, `release`, `image`, `npm`. Any red job means no release: report it, fix on `dev` through a worktree, release the next patch.
+4. Verify the Release: every asset of 11.2, `SHA256SUMS-*`, the notes equal the CHANGELOG section, the ghcr image `:<version>` exists, npm published or skipped (`NPM_TOKEN`).
+5. Report tag, asset list, image and npm status to the integration agent and the user.
 
 ## 12. Time savings & Evaluation protocol
 

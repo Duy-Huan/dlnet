@@ -24,6 +24,24 @@ import os
 import re
 import sys
 
+
+def child_env() -> dict:
+    """Environment for a program DLNet starts (an agent CLI, git, the file manager, a package manager).
+
+    The frozen bundle's bootloader points LD_LIBRARY_PATH at its own libraries; a child that
+    inherited it loaded the older bundled libstdc++/libssl instead of the system's and could fail to
+    start. Restore the user's value (kept in LD_LIBRARY_PATH_ORIG) or drop the variable.
+    """
+    env = dict(os.environ)
+    if getattr(sys, "frozen", False):
+        orig = env.pop("LD_LIBRARY_PATH_ORIG", None)
+        if orig is None:
+            env.pop("LD_LIBRARY_PATH", None)
+        else:
+            env["LD_LIBRARY_PATH"] = orig
+    return env
+
+
 EXIT_OK, EXIT_FAIL, EXIT_USAGE, EXIT_DATA, EXIT_NO_CANDIDATE, EXIT_BUDGET = 0, 1, 2, 3, 4, 5
 EXIT_CODES = {
     EXIT_OK: "ok",
@@ -40,10 +58,37 @@ class CliError(SystemExit):
 
     `str(e)` is the message, so callers and tests can match on it; `main()` prints it to stderr."""
 
-    def __init__(self, message: str, code: int = EXIT_USAGE):
+    def __init__(self, message: str, code: int = EXIT_USAGE, error_id: str | None = None):
+        from .errors import lookup
+
+        if error_id is not None:
+            lookup(error_id)  # a typo in an id fails here, not in front of a user
         super().__init__(message)
         self.message = message
         self.code = code
+        self.error_id = error_id
+
+
+@contextlib.contextmanager
+def sigterm_as_interrupt():
+    """Make SIGTERM take the Ctrl-C path while a server runs, so its `finally` cleanup stops the
+    jobs it started (a plain SIGTERM killed the server and left `dlnet design` children running).
+    Only the main thread can install a handler; elsewhere this does nothing."""
+    import signal
+    import threading
+
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    def stop(signum, frame):
+        raise KeyboardInterrupt
+
+    before = signal.signal(signal.SIGTERM, stop)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, before)
 
 
 def log(message: str = "") -> None:
@@ -75,7 +120,8 @@ def parse_budget_mode(s: str) -> tuple[float, str]:
     text = str(s).strip().lower()
     bad = CliError(
         f"bad --budget {s!r} (use e.g. 90s, 5m, 2h, 1h30m, or 400ep for a number of epochs; "
-        "a bare number means seconds)"
+        "a bare number means seconds)",
+        error_id="E-BUDGET-BAD",
     )
     if re.fullmatch(r"\d+(?:\.\d+)?(?:s|m|h)?", text) or re.fullmatch(r"\d+(?:\.\d+)?ep", text):
         m = re.fullmatch(r"(\d+(?:\.\d+)?)(s|m|h|ep)?", text)
@@ -90,7 +136,7 @@ def parse_budget_mode(s: str) -> tuple[float, str]:
     else:
         raise bad
     if value <= 0:
-        raise CliError(f"bad --budget {s!r}: it must be greater than 0")
+        raise CliError(f"bad --budget {s!r}: it must be greater than 0", error_id="E-BUDGET-ZERO")
     return value, mode
 
 
@@ -156,7 +202,7 @@ def apply_device(args, cpu_only: str | None = None):
     try:
         dev = core.pick_device(getattr(args, "device", "auto"))
     except ValueError as e:
-        raise CliError(f"--device: {e}") from None
+        raise CliError(f"--device: {e}", error_id="E-DEVICE-BAD") from None
     amp = getattr(args, "amp", "auto")
     if cpu_only and dev.type != "cpu":
         log(f"[device] {cpu_only} trains on the CPU in this version; --device {dev} is ignored")

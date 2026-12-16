@@ -72,6 +72,7 @@ Measurement conventions:
 | I5 | Does MCP work over stdio and HTTP? | MCP-001, MCP-002, MCP-003 | All PASS |
 | I6 | Does client registration write the real config files? | REG-001, REG-002, REG-003 | All PASS |
 | I7 | Can a real agent CLI call a dlnet tool? | AGENT-001, AGENT-002, AGENT-003 with `--agent` | A `dlnet_*` call in the transcript and the expected workspace file; SKIPPED when the CLI is not logged in |
+| I8 | Is every flow of the product in a scenario and run on the installed product? | `python qa/matrix/run_matrix.py` (see [`matrix/README.md`](matrix/README.md)); `tests/test_qa_matrix.py` proves the coverage | 0 FAIL; every SKIPPED and human item explained in the report |
 
 ## Summary
 

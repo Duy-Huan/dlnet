@@ -20,14 +20,16 @@ on:
       - dlnet/zoo/ops_v18.py
       - dlnet/zoo/ops_v21.py
       - scripts/verify_v21.py
-      - dlnet/paper_import.py
+      - dlnet/paper_import/**
       - scripts/verify_v18.py
       - scripts/bench_import.py
       - scripts/verify_hsi.py
       - scripts/verify_next.py
       - scripts/verify_modern.py
       - scripts/verify_freq.py
+      - scripts/_verify_common.py
       - .github/workflows/verify-modern.yml
+      - .github/actions/setup-dlnet-cpu/**
 
 permissions:
   contents: read
@@ -38,13 +40,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
       - name: Install DLNet (CPU torch)
-        run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install -e . numpy
+        uses: ./.github/actions/setup-dlnet-cpu
       - name: Official code (pinned)
         run: |
           pip install --target /tmp/m --no-deps tabm==0.0.3 rtdl_num_embeddings==0.0.12
@@ -63,13 +60,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
       - name: Install DLNet (CPU torch)
-        run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install -e . numpy
+        uses: ./.github/actions/setup-dlnet-cpu
       - name: Official code (pinned)
         run: |
           set -e
@@ -89,13 +81,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
       - name: Install DLNet (CPU torch) and the reference libraries
-        run: |
-          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          pip install -e . numpy "transformers==4.51.3" "timm==1.0.31" "PyWavelets==1.8.0"
+        uses: ./.github/actions/setup-dlnet-cpu
+        with:
+          torchvision: "true"
+          packages: '"transformers==4.51.3" "timm==1.0.31" "PyWavelets==1.8.0"'
       - name: Official code (pinned)
         run: |
           set -e
@@ -150,13 +140,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
       - name: Install DLNet (CPU torch) and what the official files import
-        run: |
-          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          pip install -e . numpy einops beartype pillow
+        uses: ./.github/actions/setup-dlnet-cpu
+        with:
+          torchvision: "true"
+          packages: 'einops beartype pillow'
       - name: Official code (pinned)
         run: |
           set -e
@@ -228,13 +216,11 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
       - name: Install DLNet (CPU torch), torchvision, timm
-        run: |
-          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          pip install -e . numpy pyyaml "timm==1.0.31"
+        uses: ./.github/actions/setup-dlnet-cpu
+        with:
+          torchvision: "true"
+          packages: 'pyyaml "timm==1.0.31"'
       - name: v1.8 blocks equal timm
         run: python scripts/verify_v18.py
       - name: Rebuild every torchvision classifier (must stay >= 95%)
@@ -272,3 +258,25 @@ jobs:
           pip install -e . numpy einops
       - name: Compare outputs
         run: python scripts/verify_v21.py --fla /tmp/v21/pkg/fla --mamba /tmp/v21/mamba
+
+  verify-hsisr:
+    # v2.6.0 HSI super-resolution transformer line (dlnet/zoo/ops_hsisr_transformer.py): SwinIR RSTB and
+    # MST++ MSAB against the authors' code, pinned commits (SSPSR, MCNet, CDDFuse have no licence file: not run)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Reference code (pinned; cloned, not installed)
+        run: |
+          set -e
+          git clone -q https://github.com/caiyuanhao1998/MST-plus-plus /tmp/MST && git -C /tmp/MST checkout -q fd96df0
+          git clone -q https://github.com/JingyunLiang/SwinIR /tmp/SwinIR && git -C /tmp/SwinIR checkout -q 6545850
+      - name: Install DLNet (CPU torch)
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e . numpy
+      - name: Compare outputs
+        run: python scripts/verify_hsisr.py --mst /tmp/MST --swinir /tmp/SwinIR

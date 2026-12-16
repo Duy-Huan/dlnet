@@ -17,7 +17,6 @@ import contextlib
 import itertools
 import json
 import math
-import os
 import random
 import secrets
 import threading
@@ -28,19 +27,12 @@ import numpy as np
 
 from . import stats
 from .service import ServiceError
-from .trials import FINAL, FLAGS, Trials
+from .trials import FINAL, FLAGS, Trials, _read, _write
 
 AXES = ("lr", "wd", "batch", "epochs", "seed", "amp", "target")
 MODES = ("grid", "random")
 MAX_TRIALS = 200
 BEST_FILE = "best_hparams.json"
-
-
-def _read(p: Path):
-    try:
-        return json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
 
 
 def parse_space(text: str | dict | None) -> dict[str, list]:
@@ -53,15 +45,20 @@ def parse_space(text: str | dict | None) -> dict[str, list]:
         items = {}
         for part in str(text).replace(";", " ").split():
             if "=" not in part:
-                raise ServiceError(f"space item {part!r}: write name=v1,v2 (e.g. lr=0.001,0.003)")
+                raise ServiceError(
+                    f"space item {part!r}: write name=v1,v2 (e.g. lr=0.001,0.003)",
+                    error_id="E-ARGS-INVALID",
+                )
             k, v = part.split("=", 1)
             items[k.strip()] = [x for x in v.split(",") if x != ""]
     out = {}
     for k, vals in items.items():
         if k not in AXES:
-            raise ServiceError(f"cannot sweep {k!r}: one of {', '.join(AXES)}")
+            raise ServiceError(
+                f"cannot sweep {k!r}: one of {', '.join(AXES)}", error_id="E-ARGS-INVALID"
+            )
         if not vals:
-            raise ServiceError(f"{k} has no values")
+            raise ServiceError(f"{k} has no values", error_id="E-ARGS-INVALID")
         out[k] = [_num(k, v) for v in vals]
     return out
 
@@ -72,14 +69,14 @@ def _num(k: str, v):
     try:
         x = float(v)
     except (TypeError, ValueError) as e:
-        raise ServiceError(f"{k}: {v!r} is not a number") from e
+        raise ServiceError(f"{k}: {v!r} is not a number", error_id="E-ARGS-INVALID") from e
     if not math.isfinite(x):
-        raise ServiceError(f"{k}: {v!r} must be a finite number")
+        raise ServiceError(f"{k}: {v!r} must be a finite number", error_id="E-ARGS-INVALID")
     if x <= 0 and k != "seed":
-        raise ServiceError(f"{k}: {v!r} must be above 0")
+        raise ServiceError(f"{k}: {v!r} must be above 0", error_id="E-ARGS-INVALID")
     if k in ("batch", "epochs", "seed"):
         if x != int(x):
-            raise ServiceError(f"{k}: {v!r} must be a whole number")
+            raise ServiceError(f"{k}: {v!r} must be a whole number", error_id="E-ARGS-INVALID")
         return int(x)
     return x
 
@@ -101,21 +98,28 @@ class Sweeps:
         """Around the searched learning rate of the first package: x0.5, x1, x2."""
         s = self.trials.searched_of(packages[0])
         if not s.get("lr"):
-            raise ServiceError("this package has no searched learning rate: give --space lr=...")
+            raise ServiceError(
+                "this package has no searched learning rate: give --space lr=...",
+                error_id="E-PACKAGE-INVALID",
+            )
         return {"lr": [round(s["lr"] * m, 8) for m in (0.5, 1.0, 2.0)]}
 
     def plan(self, packages: list[str], space=None, mode: str = "grid", n: int = 8, seeds: int = 1,
              base: dict | None = None, rng_seed: int = 0) -> list[dict]:  # fmt: skip
         """The trials a sweep would run: [{"package", "hparams"}], in the order they start."""
         if mode not in MODES:
-            raise ServiceError(f"unknown mode {mode!r}: one of {', '.join(MODES)}")
+            raise ServiceError(
+                f"unknown mode {mode!r}: one of {', '.join(MODES)}", error_id="E-ARGS-INVALID"
+            )
         if not packages:
-            raise ServiceError("give at least one package")
+            raise ServiceError("give at least one package", error_id="E-ARGS-INVALID")
         if seeds < 1:
-            raise ServiceError("seeds must be at least 1")
+            raise ServiceError("seeds must be at least 1", error_id="E-ARGS-INVALID")
         sp = parse_space(space) or self._default_space(packages)
         if "seed" in sp and seeds > 1:
-            raise ServiceError("seed is already in the space: leave --seeds at 1")
+            raise ServiceError(
+                "seed is already in the space: leave --seeds at 1", error_id="E-ARGS-INVALID"
+            )
         names = sorted(sp)
         if mode == "grid":
             combos = [
@@ -145,7 +149,8 @@ class Sweeps:
                     out.append({"package": pkg, "hparams": hp})
         if len(out) > MAX_TRIALS:
             raise ServiceError(
-                f"{len(out)} trials is more than the limit of {MAX_TRIALS}: narrow the space"
+                f"{len(out)} trials is more than the limit of {MAX_TRIALS}: narrow the space",
+                error_id="E-LIMIT",
             )
         return out
 
@@ -156,21 +161,16 @@ class Sweeps:
 
         if not re.match(r"^sw-\d{6}-\d{6}-[0-9a-f]{4}$", str(sweep_id)):
             raise ServiceError(
-                f"{sweep_id!r} is not a sweep id (sw-YYMMDD-HHMMSS-xxxx, see `dlnet sweep list`)"
+                f"{sweep_id!r} is not a sweep id (sw-YYMMDD-HHMMSS-xxxx, see `dlnet sweep list`)",
+                error_id="E-PATH-REFUSED",
             )
         d = self.dir / sweep_id
         if not (d / "sweep.json").exists():
-            raise ServiceError(f"unknown sweep {sweep_id!r}")
+            raise ServiceError(f"unknown sweep {sweep_id!r}", error_id="E-NOT-FOUND")
         return d
 
     def _save(self, d: Path, s: dict) -> None:
-        tmp = d / f"sweep.json.{os.getpid()}.{secrets.token_hex(4)}.part"  # unique per write
-        try:
-            tmp.write_text(json.dumps(s, indent=1), encoding="utf-8")
-            tmp.replace(d / "sweep.json")
-        except BaseException:
-            tmp.unlink(missing_ok=True)
-            raise
+        _write(d / "sweep.json", s)
 
     def start(self, packages: list[str], data: str, space=None, mode: str = "grid", n: int = 8, seeds: int = 1,
               hparams: dict | None = None, backends=("local",), colab_gpu: str = "T4", hours_each: float = 0.25,
@@ -179,7 +179,7 @@ class Sweeps:
         backends = [backends] if isinstance(backends, str) else list(backends)
         bad = [b for b in backends if b not in ("local", "colab")]
         if not backends or bad:
-            raise ServiceError("backends: local, colab or both")
+            raise ServiceError("backends: local, colab or both", error_id="E-ARGS-INVALID")
         for p in packages:
             self.ws.path(p, must_exist=True)
         self.ws.path(data, must_exist=True)
@@ -188,12 +188,13 @@ class Sweeps:
         if "colab" in backends:
             colab_trials = len(items) if backends == ["colab"] else -(-len(items) // len(backends))
             if self.trials.colab is None:
-                raise ServiceError("this process has no Colab service")
+                raise ServiceError("this process has no Colab service", error_id="E-COLAB")
             est = {**self.trials.colab.estimate(colab_trials, hours_each), "trials": colab_trials, "hours_each": hours_each}  # fmt: skip
             if est["enough"] is False:
                 raise ServiceError(
                     f"the sweep would use about {est['units']} Colab compute units and the balance is "
-                    f"{est['balance']}: run it on this machine, shrink it, or lower --hours-each"
+                    f"{est['balance']}: run it on this machine, shrink it, or lower --hours-each",
+                    error_id="E-COLAB",
                 )
         sid = f"sw-{time.strftime('%y%m%d-%H%M%S')}-{secrets.token_hex(2)}"
         d = self.dir / sid
@@ -393,7 +394,8 @@ class Sweeps:
                           "reason": f"not comparable with the ranked groups ({pick[0]} seed(s), epochs {pick[1]}): "
                                     f"it has {c[0]} successful seed(s), epochs {c[1]}"} for g in gs]  # fmt: skip
         best = out[0]
-        pv, diffs = [], []
+        pv: list = []
+        diffs: list = []
         for g in out:
             common = sorted(set(g["seeds"]) & set(best["seeds"]))
             if g is best or not common:
@@ -432,7 +434,7 @@ class Sweeps:
         s = _read(d / "sweep.json")
         ranking = self.rank(self._rows(s))
         if not ranking:
-            raise ServiceError("no trial of this sweep succeeded yet")
+            raise ServiceError("no trial of this sweep succeeded yet", error_id="E-PACKAGE-INVALID")
         best = ranking[0]
         pkg = self.ws.path(best["package"], must_exist=True)
         hp = {
@@ -469,6 +471,6 @@ class Sweeps:
 
         d = self.path(sid)
         if _read(d / "sweep.json")["status"] == "running":
-            raise ServiceError(f"sweep {sid} is running: cancel it first")
+            raise ServiceError(f"sweep {sid} is running: cancel it first", error_id="E-JOB-BUSY")
         shutil.rmtree(d)
         return {"deleted": sid}

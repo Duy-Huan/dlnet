@@ -378,24 +378,28 @@ def test_gates_and_failures_of_a_colab_trial(lab, monkeypatch):
         t.start(pkg, "data/t.csv", HP, "colab")
 
 
-def test_stopping_a_colab_trial_stops_the_session(lab):
+def _until(condition, seconds: float, what: str) -> None:
+    """Wait for a condition (not for a fixed time): fails with `what` only when it never holds."""
+    end = time.time() + seconds
+    while not condition():
+        assert time.time() < end, f"gave up waiting for {what}"
+        time.sleep(0.2)
+
+
+def test_stopping_a_colab_trial_stops_the_session(lab, monkeypatch):
     t, pkg, fake = lab
+    monkeypatch.setattr(
+        colab_runner, "POLL_SECONDS", 0.5
+    )  # undone after the test, set before the thread starts
     g = t.start(pkg, "data/t.csv", {**HP, "epochs": 400}, "colab")
     with pytest.raises(ServiceError, match="already run"):
         t.start(pkg, "data/t.csv", HP, "colab")  # the limit of one session at a time
-    end = time.time() + 120
-    while t.get(g["id"])["epochs_done"] < 1 and time.time() < end:
-        time.sleep(0.5)  # needs the metrics poll, which is every POLL_SECONDS
-        colab_runner.POLL_SECONDS = 1
-        if time.time() > end - 100:
-            break
+    _until(lambda: t.get(g["id"])["epochs_done"] >= 1, 240, "the first epoch from the metrics poll")
     t.cancel(g["id"])
-    done = _wait(t, g["id"], 120)
-    assert done["status"] == "cancelled"
-    end = time.time() + 60
-    while json.loads((fake / "sessions.json").read_text()) and time.time() < end:
-        time.sleep(0.3)
-    assert json.loads((fake / "sessions.json").read_text()) == []  # stopped on the way out
+    assert _wait(t, g["id"], 240)["status"] == "cancelled"
+    sessions = fake / "sessions.json"
+    _until(lambda: not json.loads(sessions.read_text()), 120, "the session to be stopped")
+    assert json.loads(sessions.read_text()) == []  # stopped on the way out
 
 
 def test_bundle_with_ground_truth(ws, tmp_path):

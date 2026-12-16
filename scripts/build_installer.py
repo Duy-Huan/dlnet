@@ -35,8 +35,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _common import ROOT, container_engine, run
 from release import RPM_ARCH, asset_names, pyproject_version
 
 DIST = ROOT / "dist"
@@ -53,11 +53,6 @@ def os_arch() -> tuple[str, str]:
 
 def exe() -> Path:
     return APP / ("dlnet.exe" if sys.platform == "win32" else "dlnet")
-
-
-def run(cmd, **kw):
-    print("+", " ".join(map(str, cmd)), flush=True)
-    return subprocess.run([str(c) for c in cmd], check=True, **kw)
 
 
 def build() -> None:
@@ -231,7 +226,7 @@ RPM_IMAGE = "registry.fedoraproject.org/fedora:latest"
 
 def rpm(version: str, names: dict) -> None:
     """Repackage the bundle as a Fedora RPM with rpmbuild inside a Fedora container."""
-    engine = shutil.which("podman") or shutil.which("docker")
+    engine = container_engine()
     if not engine:
         raise SystemExit("building the .rpm needs podman or docker (a Fedora container)")
     arch = RPM_ARCH[os_arch()[1]]

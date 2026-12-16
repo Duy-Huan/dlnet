@@ -5,8 +5,36 @@ The core (search, ranking, export) only talks to this interface.
 
 from __future__ import annotations
 
+import functools
 from pathlib import Path
 from typing import ClassVar
+
+from .. import leakage, problem_spec
+from ..cli_util import CliError
+
+
+def _described(profile):
+    """`profile` of every plugin ends with the ProblemSpec fields (dlnet/problem_spec.py)."""
+
+    @functools.wraps(profile)
+    def wrapper(self, data):
+        prof = profile(self, data)
+        prof.setdefault("problem_spec", problem_spec.fields(self, data, prof))
+        return prof
+
+    wrapper.described = True
+    return wrapper
+
+
+def _checked(prepare):
+    """`prepare` of every plugin reports duplicate samples that crossed the split (dlnet/leakage.py)."""
+
+    @functools.wraps(prepare)
+    def wrapper(self, args):
+        return leakage.check(prepare(self, args))
+
+    wrapper.leak_checked = True
+    return wrapper
 
 
 class DomainPlugin:
@@ -16,6 +44,10 @@ class DomainPlugin:
     train_template = ""
     test_template = ""
     metric_keys: tuple[str, ...] = ()  # metrics shown in the leaderboard
+    # What `dlnet plugins` and doc/plugins.md print (generated from these, so they cannot drift):
+    formats: tuple[str, ...] = ()  # file formats the plugin reads
+    tasks: tuple[str, ...] = ()  # what it can be asked to learn
+    split_unit: str = ""  # the independent unit one split keeps whole (never a window or a patch)
 
     def add_arguments(self, parser) -> None:
         """Register plugin-specific CLI options."""
@@ -23,6 +55,15 @@ class DomainPlugin:
     def detect(self, path: str) -> float:
         """Confidence in [0, 1] that `path` is data for this plugin."""
         return 0.0
+
+    def __init_subclass__(cls, **kw) -> None:
+        super().__init_subclass__(**kw)
+        own = cls.__dict__.get("prepare")
+        if own is not None and not getattr(own, "leak_checked", False):
+            cls.prepare = _checked(own)  # type: ignore[method-assign]
+        prof = cls.__dict__.get("profile")
+        if prof is not None and not getattr(prof, "described", False):
+            cls.profile = _described(prof)  # type: ignore[method-assign]
 
     def prepare(self, args) -> dict:
         """Load + split + preprocess. Returns the data dict consumed by Trainer."""
@@ -103,9 +144,12 @@ def _registry() -> dict[str, DomainPlugin]:
         RecommendationPlugin,
         TimeSeriesPlugin,
     )
+    from .audio import AudioPlugin
+    from .forecasting import ForecastingPlugin
     from .hsi import HSIPlugin
     from .hsi_sr import HSISuperResolutionPlugin
     from .tabular import TabularPlugin
+    from .volume import VolumePlugin
 
     plugins = (
         TabularPlugin(),
@@ -115,6 +159,9 @@ def _registry() -> dict[str, DomainPlugin]:
         ImageSegmentationPlugin(),
         ImageReconstructionPlugin(),
         TimeSeriesPlugin(),
+        AudioPlugin(),
+        VolumePlugin(),
+        ForecastingPlugin(),
         GraphClassificationPlugin(),
         RecommendationPlugin(),
     )
@@ -125,7 +172,9 @@ def get_plugin(name: str) -> DomainPlugin:
     reg = _registry()
     name = ALIASES.get(name, name)
     if name not in reg:
-        raise SystemExit(f"unknown plugin {name!r}; available: {sorted(reg)}")
+        raise CliError(
+            f"unknown plugin {name!r}; available: {sorted(reg)}", error_id="E-PLUGIN-UNKNOWN"
+        )
     return reg[name]
 
 
@@ -134,7 +183,7 @@ def route(path: str) -> DomainPlugin:
     from pathlib import Path
 
     if not Path(path).exists():
-        raise SystemExit(f"--data {path!r}: file not found")
+        raise CliError(f"--data {path!r}: file not found", error_id="E-DATA-MISSING")
     scored = sorted(((p.detect(path), p.name) for p in _registry().values()), reverse=True)
     if scored[0][0] < 0.1:
         hint = ""
@@ -145,7 +194,8 @@ def route(path: str) -> DomainPlugin:
                 hint = (f" Arrays in the file: {', '.join(f'{k} {z[k].shape}' for k in z.files)}. Name them "
                         "X and y (or pass --x-key/--y-key with --plugin image_classification / timeseries / "
                         "image_segmentation), and check that X and y have one row per sample.")  # fmt: skip
-        raise SystemExit(
-            f"cannot tell the data type of {path!r}; pass --plugin {sorted(_registry())}.{hint}"
+        raise CliError(
+            f"cannot tell the data type of {path!r}; pass --plugin {sorted(_registry())}.{hint}",
+            error_id="E-PLUGIN-UNDETECTED",
         )
     return get_plugin(scored[0][1])

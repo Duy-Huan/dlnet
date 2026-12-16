@@ -1,0 +1,24 @@
+name: Set up DLNet with CPU torch
+description: Python 3.12, CPU-only torch (and optionally torchvision), DLNet in editable mode and extra pip packages.
+
+inputs:
+  torchvision:
+    description: Install torchvision next to torch ("true" or "false").
+    default: "false"
+  packages:
+    description: Extra pip requirements, space separated, quoted as in a shell command.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Install torch (CPU), DLNet and the extra packages
+      shell: bash
+      run: |
+        TORCH="torch"
+        if [ "${{ inputs.torchvision }}" = "true" ]; then TORCH="torch torchvision"; fi
+        pip install $TORCH --index-url https://download.pytorch.org/whl/cpu
+        pip install -e . numpy ${{ inputs.packages }}

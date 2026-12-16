@@ -128,7 +128,9 @@ def lr_range_test(
     X, y = tr.split("Xtr"), tr.split("ytr")
     gamma = (lr_hi / lr_lo) ** (1.0 / max(n_iter - 1, 1))
     model.train()
-    lrs, smooth, avg, best = [], [], 0.0, math.inf
+    lrs: list[float] = []
+    smooth: list[float] = []
+    avg, best = 0.0, math.inf
     perm, pos = torch.randperm(len(X), generator=tr.gen), 0
     for it in range(n_iter):
         lr = lr_lo * gamma**it

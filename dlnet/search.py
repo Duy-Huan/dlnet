@@ -11,6 +11,7 @@ import numpy as np
 import torch
 
 from . import clock, jsonsafe
+from .cli_util import EXIT_NO_CANDIDATE, CliError
 from .core import Trainer
 
 
@@ -322,6 +323,46 @@ def summarize(vals, tests) -> dict:
     }
 
 
+def _train_rung(alive, r, ep, rung_deadline, pace, data, build_fn, failures, log) -> list:
+    """Train every candidate that fits the rung's deadline up to `ep` epochs; return the finished."""
+    finished, tried = [], set()
+    for a in alive:
+        if clock.now() > rung_deadline:
+            break
+        if not _open(a, data, build_fn, failures, log):
+            continue
+        cost = pace.cost(a["cfg"], ep - a["tr"].epochs_done, a["tr"])
+        if not clock.fits(cost, rung_deadline):
+            if r == 0:  # keep the price, free the model (rebuilt if nothing else fits)
+                a["cost"], a["tr"] = cost, None
+            continue  # would end after the deadline; a cheaper candidate may still fit
+        tried.add(id(a))
+        if _train_step(a, ep - a["tr"].epochs_done, failures, log):
+            pace.record(a["tr"], a["cfg"])
+            finished.append(a)
+    # Nothing fitted rung 1: train the cheapest candidates (predicted) until one has a score,
+    # so even a spent budget yields a result without starting with the slowest one.
+    if r == 0 and not finished:
+        untried = [a for a in alive if id(a) not in tried and not a.get("dead")]
+        for a in sorted(untried, key=lambda a: a.get("cost", math.inf)):
+            if not _open(a, data, build_fn, failures, log):
+                continue
+            if _train_step(a, ep - a["tr"].epochs_done, failures, log):
+                pace.record(a["tr"], a["cfg"])
+                finished.append(a)
+                break
+    return finished
+
+
+def _finalists(by_rung, topk) -> list:
+    """The most-trained survivors first; when fewer than the Top-K reached the last rung, the best
+    of earlier rungs fill it (ranked apart by final_order, flagged in the leaderboard)."""
+    n_final, finalists = max(topk * 2, topk + 2), []
+    for ep, ranked in reversed(by_rung):
+        finalists += [a for a in ranked if a["tr"].epochs_done == ep and a not in finalists]
+    return finalists[:n_final]
+
+
 def run_search(
     data, cands, deadline, topk, build_fn, rungs=(4, 12, 30), eta=3, seeds=3, log=print, folds=None,
     cache=None, trace=None, rank=None, rung_score="val",
@@ -348,35 +389,10 @@ def run_search(
     start, by_rung = clock.now(), []
     for r, ep in enumerate(rungs):
         rung_deadline = start + (r + 1) / len(rungs) * (deadline - start)
-        finished, tried = [], set()
-        for a in alive:
-            if clock.now() > rung_deadline:
-                break
-            if not _open(a, data, build_fn, failures, log):
-                continue
-            cost = pace.cost(a["cfg"], ep - a["tr"].epochs_done, a["tr"])
-            if not clock.fits(cost, rung_deadline):
-                if r == 0:  # keep the price, free the model (rebuilt if nothing else fits)
-                    a["cost"], a["tr"] = cost, None
-                continue  # would end after the deadline; a cheaper candidate may still fit
-            tried.add(id(a))
-            if _train_step(a, ep - a["tr"].epochs_done, failures, log):
-                pace.record(a["tr"], a["cfg"])
-                finished.append(a)
-        # Nothing fitted rung 1: train the cheapest candidates (predicted) until one has a score,
-        # so even a spent budget yields a result without starting with the slowest one.
+        finished = _train_rung(alive, r, ep, rung_deadline, pace, data, build_fn, failures, log)
         if r == 0 and not finished:
-            untried = [a for a in alive if id(a) not in tried and not a.get("dead")]
-            for a in sorted(untried, key=lambda a: a.get("cost", math.inf)):
-                if not _open(a, data, build_fn, failures, log):
-                    continue
-                if _train_step(a, ep - a["tr"].epochs_done, failures, log):
-                    pace.record(a["tr"], a["cfg"])
-                    finished.append(a)
-                    break
-        if r == 0 and not finished:
-            raise SystemExit(f"every candidate failed to train ({len(failures)} failures, first: "
-                             f"{failures[0]['error'] if failures else '-'})")  # fmt: skip
+            raise CliError(f"every candidate failed to train ({len(failures)} failures, first: "
+                             f"{failures[0]['error'] if failures else '-'})", EXIT_NO_CANDIDATE, error_id="E-ALL-FAILED")  # fmt: skip
         if not finished:  # budget spent before this rung started: rank what the last rung left
             log("[search] time budget reached; ranking with what is done")
             break
@@ -392,13 +408,7 @@ def run_search(
         if clock.now() > deadline:
             log("[search] time budget reached; ranking with what is done")
             break
-    # Finalists: the most-trained survivors first; when fewer than the Top-K reached the last rung,
-    # the best of earlier rungs fill it (ranked apart by final_order, flagged in the leaderboard)
-    n_final, finalists = max(topk * 2, topk + 2), []
-    for ep, ranked in reversed(by_rung):
-        finalists += [a for a in ranked if a["tr"].epochs_done == ep and a not in finalists]
-    finalists = finalists[:n_final]
-    return stage2(finalists, folds, build_fn, seeds, deadline, cache)
+    return stage2(_finalists(by_rung, topk), folds, build_fn, seeds, deadline, cache)
 
 
 def stage2(finalists, folds, build_fn, seeds, deadline, cache=None):
@@ -452,6 +462,35 @@ def hyperband_brackets(R: int, eta: int = 3, unit: int = 4) -> list[list[tuple[i
     return out
 
 
+def _bracket_rungs(alive, rungs, unit, deadline, done, first_rung, pace, failures, rank,
+                   rung_score, log) -> list:  # fmt: skip
+    """Run one Hyperband bracket's rungs (train, rank, keep the best of the next rung's size).
+
+    `first_rung` collects (cfg, val) after `unit` epochs; `done` is only read: a budget that is
+    already spent still lets the first candidate through."""
+    for i, (n_i, ep) in enumerate(rungs):
+        if i and clock.now() > deadline:  # budget spent: keep what the last rung gave
+            break
+        finished: list = []
+        for a in alive[: max(n_i, 1)]:
+            if clock.now() > deadline and (done or finished):
+                break
+            left = ep - a["tr"].epochs_done
+            if (done or finished) and not clock.fits(pace.cost(a["cfg"], left, a["tr"]), deadline):
+                continue
+            if _train_step(a, left, failures, log):
+                pace.record(a["tr"], a["cfg"])
+                finished.append(a)
+        if not finished:
+            break
+        if ep == unit:
+            first_rung += [(a["cfg"], a["val0"]) for a in finished]
+        alive = _ranked(finished, rank, rung_score)
+        if i < len(rungs) - 1:
+            alive = alive[: max(rungs[i + 1][0], 1)]
+    return alive
+
+
 def run_hyperband(
     data, cands, deadline, topk, build_fn, R=36, eta=3, unit=4, seeds=3, log=print, folds=None,
     cache=None, trace=None, rank=None, rung_score="val",
@@ -481,28 +520,19 @@ def run_hyperband(
             take, pool = pool[: rungs[0][0]], pool[rungs[0][0] :]
             alive = [{"cfg": c, "tr": None} for c in take]
             alive = [a for a in alive if _open(a, data, build_fn, failures, log)]
-            for i, (n_i, ep) in enumerate(rungs):
-                if i and clock.now() > deadline:  # budget spent: keep what the last rung gave
-                    break
-                finished = []
-                for a in alive[: max(n_i, 1)]:
-                    if clock.now() > deadline and (done or finished):
-                        break
-                    left = ep - a["tr"].epochs_done
-                    if (done or finished) and not clock.fits(
-                        pace.cost(a["cfg"], left, a["tr"]), deadline
-                    ):
-                        continue
-                    if _train_step(a, left, failures, log):
-                        pace.record(a["tr"], a["cfg"])
-                        finished.append(a)
-                if not finished:
-                    break
-                if ep == unit:
-                    first_rung += [(a["cfg"], a["val0"]) for a in finished]
-                alive = _ranked(finished, rank, rung_score)
-                if i < len(rungs) - 1:
-                    alive = alive[: max(rungs[i + 1][0], 1)]
+            alive = _bracket_rungs(
+                alive,
+                rungs,
+                unit,
+                deadline,
+                done,
+                first_rung,
+                pace,
+                failures,
+                rank,
+                rung_score,
+                log,
+            )
             alive = [
                 a for a in alive if "val0" in a
             ]  # a bracket may train nobody (budget, failures)
@@ -515,7 +545,11 @@ def run_hyperband(
     if trace is not None:
         trace["rung1"], trace["rung1_epochs"] = first_rung, unit
     if not done:
-        raise SystemExit(f"every candidate failed to train ({len(failures)} failures)")
+        raise CliError(
+            f"every candidate failed to train ({len(failures)} failures)",
+            EXIT_NO_CANDIDATE,
+            error_id="E-ALL-FAILED",
+        )
     pool_final = []  # most-trained first; lower epochs only fill the Top-K (final_order ranks apart)
     for ep in sorted({a["tr"].epochs_done for a in done}, reverse=True):
         pool_final += _ranked([a for a in done if a["tr"].epochs_done == ep], rank, rung_score)

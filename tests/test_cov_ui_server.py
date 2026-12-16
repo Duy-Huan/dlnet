@@ -10,7 +10,7 @@ import subprocess
 import pytest
 from test_ui import _req, ui  # noqa: F401  (the fixture)
 
-from dlnet import service, ui_server
+from dlnet import service, ui_mcp, ui_server, ui_state
 
 
 def test_lan_address(monkeypatch):
@@ -21,7 +21,7 @@ def test_lan_address(monkeypatch):
         def connect(self, addr):
             raise OSError("no network")
 
-    monkeypatch.setattr(ui_server.socket, "socket", NoNet)
+    monkeypatch.setattr(ui_state.socket, "socket", NoNet)
     assert ui_server.lan_address() is None
 
 
@@ -47,12 +47,12 @@ class FakeProc:
 def test_mcp_process_start_failures_and_stop(tmp_path, monkeypatch):
     m = ui_server.McpProcess()
     assert m.tail() == []
-    monkeypatch.setattr(ui_server.time, "sleep", lambda s: None)
+    monkeypatch.setattr(ui_mcp.time, "sleep", lambda s: None)
     monkeypatch.setattr(ui_server.McpProcess, "_port_free", staticmethod(lambda port: False))
     with pytest.raises(service.ServiceError, match="used by another program"):
         m.start(tmp_path, {"port": 9})
     monkeypatch.setattr(ui_server.McpProcess, "_port_free", staticmethod(lambda port: True))
-    monkeypatch.setattr(ui_server, "lan_address", lambda: "192.168.1.5")
+    monkeypatch.setattr(ui_mcp, "lan_address", lambda: "192.168.1.5")
     seen = {}
 
     def popen(argv, **kw):
@@ -60,7 +60,7 @@ def test_mcp_process_start_failures_and_stop(tmp_path, monkeypatch):
         kw["stdout"].write(b"Traceback: it could not start\n")
         return FakeProc(alive=False)
 
-    monkeypatch.setattr(ui_server.subprocess, "Popen", popen)
+    monkeypatch.setattr(ui_mcp.subprocess, "Popen", popen)
     with pytest.raises(service.ServiceError, match="stopped at start"):
         m.start(tmp_path, {"port": 9, "lan": True, "allow_fetch": True})
     assert "--allow-fetch" in seen["argv"] and "192.168.1.5:9" in seen["argv"]
@@ -76,7 +76,7 @@ def test_mcp_test_reports_a_server_that_does_not_answer(tmp_path, monkeypatch):
         s.bind(("127.0.0.1", 0))
         free = s.getsockname()[1]
     m.cfg = {"port": free, "token": "t"}
-    monkeypatch.setattr(ui_server.time, "sleep", lambda s: None)
+    monkeypatch.setattr(ui_mcp.time, "sleep", lambda s: None)
     r = m.test()
     assert r["ok"] is False and "Error" in r["error"]
 

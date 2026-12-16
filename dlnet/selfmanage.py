@@ -30,11 +30,11 @@ import zipfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import __version__, mcp_clients, netutil
+from . import __version__, cli_util, mcp_clients, netutil
 
 REPO = "Duy-Huan/DLNet"
 GITHUB_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
-NPM_LATEST = "https://registry.npmjs.org/dlnet-mcp/latest"
+NPM_LATEST = "https://registry.npmjs.org/@winxkin%2Fdlnet/latest"
 IMAGE = "ghcr.io/duy-huan/dlnet:latest"
 KINDS = ("deb", "rpm", "pkg", "windows-setup", "portable", "pip", "pipx", "uv", "source",
          "container", "npm", "unknown")  # fmt: skip
@@ -52,7 +52,14 @@ class SelfManageError(Exception):
 def run_cmd(cmd: list[str], timeout: float = 30) -> tuple[int, str]:
     """(exit code, output); (127, '') when the program does not exist. The seam tests replace."""
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+        p = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            env=cli_util.child_env(),
+        )
     except (FileNotFoundError, PermissionError):
         return 127, ""
     except subprocess.TimeoutExpired:
@@ -63,9 +70,15 @@ def run_cmd(cmd: list[str], timeout: float = 30) -> tuple[int, str]:
 def run_visible(cmd: list[str]) -> int:
     """Run a command with the terminal attached (sudo may ask for a password). A seam as well."""
     try:
-        return subprocess.run(cmd, check=False).returncode
+        return subprocess.run(cmd, check=False, env=cli_util.child_env()).returncode
     except OSError as e:
-        print(f"dlnet: cannot run {shlex.join(cmd)}: {e}", file=sys.stderr)
+        if cmd[:1] == ["sudo"] and not shutil.which("sudo"):
+            print(
+                f"dlnet: sudo is not installed here; run this as root yourself: {shlex.join(cmd[1:])}",
+                file=sys.stderr,
+            )
+        else:
+            print(f"dlnet: cannot run {shlex.join(cmd)}: {e}", file=sys.stderr)
         return 127
 
 
@@ -114,85 +127,26 @@ def _commands(kind: str, prefix: Path) -> tuple[list, list, str, bool]:
     """(remove_cmd, update_cmd, note, can_self_update) of a kind."""
     py = [sys.executable, "-m", "pip"]
     table = {
-        "deb": (
-            [["sudo", "apt", "remove", "dlnet"]],
-            [["sudo", "apt", "install", "{file}"]],
-            "",
-            True,
-        ),
-        "rpm": (
-            [["sudo", "dnf", "remove", "dlnet"]],
-            [["sudo", "dnf", "upgrade", "{file}"]],
-            "",
-            True,
-        ),
-        "pkg": (
-            [
-                ["sudo", "rm", "-rf", "/Library/DLNet", "/usr/local/bin/dlnet"],
-                ["sudo", "pkgutil", "--forget", "io.github.dlnet"],
-            ],
-            [["sudo", "installer", "-pkg", "{file}", "-target", "/"]],
-            "",
-            True,
-        ),
-        "windows-setup": (
-            [[str(prefix / "unins000.exe"), "/SILENT"]],
-            [["{file}", "/SILENT", "/CLOSEAPPLICATIONS"]],
-            "",
-            True,
-        ),
-        "portable": (
-            [],
-            [],
-            f"delete the folder {prefix} (and the PATH entry you added, if any)",
-            True,
-        ),
-        "pip": (
-            [[*py, "uninstall", "-y", "dlnet"]],
-            [[*py, "install", "-U", "dlnet @ {url}"]],
-            "",
-            False,
-        ),
-        "pipx": (
-            [["pipx", "uninstall", "dlnet"]],
-            [["pipx", "install", "--force", "{url}"]],
-            "",
-            False,
-        ),
-        "uv": (
-            [["uv", "tool", "uninstall", "dlnet"]],
-            [["uv", "tool", "install", "--force", "{url}"]],
-            "",
-            False,
-        ),
-        "source": (
-            [[*py, "uninstall", "-y", "dlnet"]],
-            [["git", "pull"], [*py, "install", "-e", "."]],
-            f"the checkout {prefix} stays: delete it yourself",
-            False,
-        ),
-        "npm": (
-            [["npm", "uninstall", "-g", "dlnet-mcp"]],
-            [["npm", "i", "-g", "dlnet-mcp@latest"]],
-            "",
-            True,
-        ),
-        "container": (
-            [["podman", "rm", "-f", "dlnet"]],
-            [["podman", "pull", IMAGE]],
-            (
-                "then restart it (podman compose up -d). The workspace volume is user data: "
-                "remove it only if you mean to (podman volume rm <volume>)"
-            ),
-            False,
-        ),
-        "unknown": (
-            [],
-            [],
-            "DLNet could not tell how it was installed: use the tool you installed it with",
-            False,
-        ),
-    }
+        "deb": ([["sudo", "apt", "remove", "dlnet"]], [["sudo", "apt", "install", "{file}"]], "", True),
+        "rpm": ([["sudo", "dnf", "remove", "dlnet"]], [["sudo", "dnf", "upgrade", "{file}"]], "", True),
+        "pkg": ([["sudo", "rm", "-rf", "/Library/DLNet", "/usr/local/bin/dlnet"],
+                 ["sudo", "pkgutil", "--forget", "io.github.dlnet"]],
+                [["sudo", "installer", "-pkg", "{file}", "-target", "/"]], "", True),
+        "windows-setup": ([[str(prefix / "unins000.exe"), "/SILENT"]],
+                          [["{file}", "/SILENT", "/CLOSEAPPLICATIONS"]], "", True),
+        "portable": ([], [], f"delete the folder {prefix} (and the PATH entry you added, if any)", True),
+        "pip": ([[*py, "uninstall", "-y", "dlnet"]], [[*py, "install", "-U", "dlnet @ {url}"]], "", False),
+        "pipx": ([["pipx", "uninstall", "dlnet"]], [["pipx", "install", "--force", "{url}"]], "", False),
+        "uv": ([["uv", "tool", "uninstall", "dlnet"]], [["uv", "tool", "install", "--force", "{url}"]], "", False),
+        "source": ([[*py, "uninstall", "-y", "dlnet"]], [["git", "pull"], [*py, "install", "-e", "."]],
+                   f"the checkout {prefix} stays: delete it yourself", False),
+        "npm": ([["npm", "uninstall", "-g", "@winxkin/dlnet"], ["npm", "uninstall", "-g", "dlnet-mcp"]],
+                 [["npm", "i", "-g", "@winxkin/dlnet@latest"]], "", True),
+        "container": ([["podman", "rm", "-f", "dlnet"]], [["podman", "pull", IMAGE]],
+                      ("then restart it (podman compose up -d). The workspace volume is user data: "
+                       "remove it only if you mean to (podman volume rm <volume>)"), False),
+        "unknown": ([], [], "DLNet could not tell how it was installed: use the tool you installed it with", False),
+    }  # fmt: skip
     return table[kind]
 
 
@@ -384,18 +338,6 @@ def running_servers() -> list[dict]:
     return out
 
 
-def stop_servers(servers: list[dict]) -> list[dict]:
-    """SIGTERM each (TerminateProcess on Windows); the entries say whether it worked."""
-    out = []
-    for s in servers:
-        try:
-            os.kill(s["pid"], signal.SIGTERM)
-            out.append({**s, "stopped": True})
-        except OSError as e:
-            out.append({**s, "stopped": False, "error": str(e)})
-    return out
-
-
 # ---------------------------------------------------------------------------- update
 
 
@@ -462,22 +404,8 @@ def update(via: str | None = None, yes: bool = False, target: str | None = None,
             + "): stop it before applying the update"
         )
     kind = inst.kind
-    if kind in ("pip", "pipx", "uv"):
-        url = wheel_url(rel["assets"])
-        if not url:
-            raise SelfManageError("the release has no wheel asset")
-        out["commands"] = [_fill(c, url=url) for c in inst.update_cmd]
-        return out
-    if kind in ("source", "npm", "container", "unknown"):
-        out["commands"] = inst.update_cmd
-        if kind == "npm" and yes:
-            out["applied"] = run_visible(inst.update_cmd[0]) == 0
-        if kind == "container":
-            out["hint"] = (
-                "then restart the container (podman compose up -d); it never updates itself"
-            )
-        if kind == "unknown":
-            out["hint"] = inst.note
+    if kind in ("pip", "pipx", "uv", "source", "npm", "container", "unknown"):
+        _plan_tool_update(kind, inst, rel, out, yes)
         return out
     osn, arch = platform_tag()
     name = asset_for(kind, info["latest"], osn, arch)
@@ -489,9 +417,36 @@ def update(via: str | None = None, yes: bool = False, target: str | None = None,
         dest = Path(target) if target else Path(inst.prefix)
         out["commands"] = [["swap", str(dest)]]
     else:
+        dest = None
         out["commands"] = [_fill(c, file="<download dir>/" + name) for c in inst.update_cmd]
-    if not yes:
-        return out
+    if yes:
+        _download_and_apply(inst, rel, name, sums_name, dest, out, log)
+    return out
+
+
+def _plan_tool_update(kind: str, inst: Install, rel: dict, out: dict, yes: bool) -> None:
+    """Installs another tool owns (pip, pipx, uv, npm, container, source): DLNet only prints the
+    command, except npm, which it runs with `yes`."""
+    if kind in ("pip", "pipx", "uv"):
+        url = wheel_url(rel["assets"])
+        if not url:
+            raise SelfManageError("the release has no wheel asset")
+        out["commands"] = [_fill(c, url=url) for c in inst.update_cmd]
+        return
+    out["commands"] = inst.update_cmd
+    if kind == "npm" and yes:
+        out["applied"] = run_visible(inst.update_cmd[0]) == 0
+    if kind == "container":
+        out["hint"] = "then restart the container (podman compose up -d); it never updates itself"
+    if kind == "unknown":
+        out["hint"] = inst.note
+
+
+def _download_and_apply(
+    inst: Install, rel: dict, name: str, sums_name: str, dest, out: dict, log
+) -> None:
+    """Download the asset to a temp dir, verify its SHA-256 and apply it; cleans up after itself."""
+    kind = inst.kind
     tmp = Path(tempfile.mkdtemp(prefix="dlnet-update-"))
     try:
         want = parse_sums(netutil.get_text(rel["assets"][sums_name])).get(name)
@@ -513,7 +468,6 @@ def update(via: str | None = None, yes: bool = False, target: str | None = None,
         raise SelfManageError(str(e)) from None
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    return out
 
 
 def assume_yes(cmd: list[str]) -> list[str]:
@@ -525,8 +479,16 @@ def assume_yes(cmd: list[str]) -> list[str]:
     return cmd
 
 
+def drop_sudo(cmd: list[str]) -> list[str]:
+    """Root needs no `sudo` (and a minimal container image does not have it)."""
+    geteuid = getattr(os, "geteuid", None)  # absent on Windows
+    if cmd[:1] == ["sudo"] and geteuid is not None and geteuid() == 0:
+        return cmd[1:]
+    return cmd
+
+
 def _run_all(cmds: list[list[str]]) -> bool:
-    return all(run_visible(assume_yes(c)) == 0 for c in cmds)
+    return all(run_visible(assume_yes(drop_sudo(c))) == 0 for c in cmds)
 
 
 def _apply_portable(archive: Path, tmp: Path, dest: Path, log) -> str:
@@ -591,84 +553,110 @@ def _within(path: Path, root: Path) -> bool:
     return path == root or root in path.parents
 
 
-def uninstall(yes: bool = False, purge_env: bool = False, purge_workspace: str | None = None,
-              keep_clients: bool = False, log=print) -> dict:  # fmt: skip
-    """`dlnet uninstall`: plan, and with `yes` carry out the user-level steps then the package
-    command. Returns the plan with an `done` flag per step."""
-    from . import envsetup, ui_server
+class _Steps:
+    """The steps of an uninstall plan; with `yes` each one that has an action is carried out."""
 
-    inst = detect_install()
-    steps: list[dict] = []
+    def __init__(self, yes: bool):
+        self.yes = yes
+        self.items: list[dict] = []
 
-    def step(action: str, target: str, run=None, **extra):
+    def run(self, action: str, target: str, run=None, **extra) -> None:
         s = {"action": action, "target": target, "done": False, **extra}
-        if yes and run is not None:
+        if self.yes and run is not None:
             try:
                 run()
                 s["done"] = True
             except (OSError, mcp_clients.ServiceError, SelfManageError) as e:
                 s["error"] = str(e)
-        steps.append(s)
+        self.items.append(s)
 
-    servers = running_servers()
-    for s in servers:
-        step("stop-server", f"pid {s['pid']} (port {s['port']})",
-             lambda s=s: os.kill(s["pid"], signal.SIGTERM))  # fmt: skip
-    if not keep_clients:
-        for c in mcp_clients.CLIENTS:
-            try:
-                has = mcp_clients.entry(c) is not None
-            except (mcp_clients.ServiceError, OSError) as e:
-                steps.append({"action": "remove-client-entry", "target": str(mcp_clients.config_path(c)),
-                              "done": False, "error": str(e)})  # fmt: skip
-                continue
-            if has:
-                step("remove-client-entry", f"{mcp_clients.TITLES[c]}: {mcp_clients.config_path(c)}",
-                     lambda c=c: mcp_clients.disconnect(c))  # fmt: skip
-    state = ui_server.state_file()
-    if state.exists():
-        step("delete-state", str(state), lambda: state.unlink())
+    def note(self, action: str, target: str, **extra) -> None:
+        """A step that is only reported (kept or refused), never carried out."""
+        self.items.append({"action": action, "target": target, "done": False, **extra})
+
+
+def _plan_client_entries(steps: _Steps) -> None:
+    for c in mcp_clients.CLIENTS:
+        try:
+            has = mcp_clients.entry(c) is not None
+        except (mcp_clients.ServiceError, OSError) as e:
+            steps.note("remove-client-entry", str(mcp_clients.config_path(c)), error=str(e))
+            continue
+        if has:
+            steps.run("remove-client-entry", f"{mcp_clients.TITLES[c]}: {mcp_clients.config_path(c)}",
+                      lambda c=c: mcp_clients.disconnect(c))  # fmt: skip
+
+
+def _plan_env(steps: _Steps, purge_env: bool) -> None:
+    from . import envsetup
+
     env = envsetup.env_dir()
-    if env.exists():
-        if not purge_env:
-            steps.append({"action": "keep-env", "target": str(env), "done": False,
-                          "note": "the torch environment stays; --purge-env removes it"})  # fmt: skip
-        elif not (env / ENV_MARKER).exists():
-            steps.append({"action": "refuse-env", "target": str(env), "done": False,
-                          "error": f"no {ENV_MARKER} in it: not made by DLNet, left alone"})  # fmt: skip
-        else:
-            step("delete-env", str(env), lambda: shutil.rmtree(env))
-    home_dir = Path.home() / ".dlnet"
-    if home_dir.exists() or state.exists():
-        step(
-            "remove-empty-dir",
-            str(home_dir),
-            lambda: home_dir.rmdir() if not any(home_dir.iterdir()) else None,
+    if not env.exists():
+        return
+    if not purge_env:
+        steps.note("keep-env", str(env), note="the torch environment stays; --purge-env removes it")
+    elif not (env / ENV_MARKER).exists():
+        steps.note(
+            "refuse-env", str(env), error=f"no {ENV_MARKER} in it: not made by DLNet, left alone"
         )
+    else:
+        steps.run("delete-env", str(env), lambda: shutil.rmtree(env))
+
+
+def _plan_workspace(steps: _Steps, purge_workspace: str | None) -> None:
     ws = _workspace()
     if purge_workspace is None:
-        steps.append({"action": "keep-workspace", "target": str(ws), "done": False,
-                      "note": "your workspace is data: --purge-workspace PATH removes it"})  # fmt: skip
+        steps.note(
+            "keep-workspace",
+            str(ws),
+            note="your workspace is data: --purge-workspace PATH removes it",
+        )
+        return
+    p = Path(purge_workspace).expanduser()
+    try:
+        p = p.resolve()
+    except OSError:  # pragma: no cover - unresolvable path
+        pass
+    home = Path.home().resolve()
+    if p == ws and p != Path(p.anchor) and p != home and not _within(home, p):
+        steps.run("delete-workspace", str(p), lambda: shutil.rmtree(p))
     else:
-        p = Path(purge_workspace).expanduser()
-        try:
-            p = p.resolve()
-        except OSError:  # pragma: no cover - unresolvable path
-            pass
-        home = Path.home().resolve()
-        if p == ws and p != Path(p.anchor) and p != home and not _within(home, p):
-            step("delete-workspace", str(p), lambda: shutil.rmtree(p))
-        else:
-            steps.append({"action": "refuse-workspace", "target": str(p), "done": False,
-                          "error": f"must equal the workspace {ws} (and never / or your home)"})  # fmt: skip
+        steps.note(
+            "refuse-workspace",
+            str(p),
+            error=f"must equal the workspace {ws} (and never / or your home)",
+        )
+
+
+def uninstall(yes: bool = False, purge_env: bool = False, purge_workspace: str | None = None,
+              keep_clients: bool = False, log=print) -> dict:  # fmt: skip
+    """`dlnet uninstall`: plan, and with `yes` carry out the user-level steps then the package
+    command. Returns the plan with an `done` flag per step."""
+    from . import ui_server
+
+    inst = detect_install()
+    steps = _Steps(yes)
+    for s in running_servers():
+        steps.run("stop-server", f"pid {s['pid']} (port {s['port']})",
+                  lambda s=s: os.kill(s["pid"], signal.SIGTERM))  # fmt: skip
+    if not keep_clients:
+        _plan_client_entries(steps)
+    state = ui_server.state_file()
+    if state.exists():
+        steps.run("delete-state", str(state), lambda: state.unlink())
+    _plan_env(steps, purge_env)
+    home_dir = Path.home() / ".dlnet"
+    if home_dir.exists() or state.exists():
+        steps.run("remove-empty-dir", str(home_dir),
+                  lambda: home_dir.rmdir() if not any(home_dir.iterdir()) else None)  # fmt: skip
+    _plan_workspace(steps, purge_workspace)
     pkg = {"kind": inst.kind, "prefix": inst.prefix, "commands": inst.remove_cmd, "note": inst.note,
            "run": False}  # fmt: skip
     if yes and inst.kind != "container" and inst.remove_cmd:
         pkg["run"] = True
         pkg["done"] = _run_all(inst.remove_cmd)
-    result = {"dry_run": not yes, "install": inst.to_dict(), "steps": steps, "package": pkg,
-              "backups": _leftover_backups(), "hand_made": _hand_made()}  # fmt: skip
-    return result
+    return {"dry_run": not yes, "install": inst.to_dict(), "steps": steps.items, "package": pkg,
+            "backups": _leftover_backups(), "hand_made": _hand_made()}  # fmt: skip
 
 
 def _workspace() -> Path:

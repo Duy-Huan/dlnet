@@ -14,6 +14,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from .cli_util import CliError
+
 _ESC = {"&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#", "_": r"\_", "{": r"\{", "}": r"\}",
         "~": r"\textasciitilde{}", "^": r"\textasciicircum{}", "\\": r"\textbackslash{}"}  # fmt: skip
 
@@ -53,7 +55,7 @@ def rows(board: dict) -> list[dict]:
         if not c:
             continue
         v = (p.get("vs_top1") or {}).get("verdict")
-        mark = {"worse": r"$^\dagger$", "better": r"$^\ddagger$"}.get(v, "")
+        mark = {"worse": r"$^\dagger$", "better": r"$^\ddagger$"}.get(v or "", "")
         out.append({"name": p.get("paper", p.get("name")), "kind": "paper", "params": p.get("params"),
                     "val": c.get("val_mean"), "val_std": c.get("val_std"),
                     "test": (c.get("test") or {}).get("score"), "test_std": c.get("test_std"),
@@ -104,7 +106,10 @@ def write(run_dir) -> Path:
     run = Path(run_dir)
     board_path = run / "leaderboard.json"
     if not board_path.exists():
-        raise SystemExit(f"{board_path} not found: run `dlnet design ... --out {run}` first")
+        raise CliError(
+            f"{board_path} not found: run `dlnet design ... --out {run}` first",
+            error_id="E-NO-LEADERBOARD",
+        )
     board = json.loads(board_path.read_text())
     out = run / "results.tex"
     out.write_text(

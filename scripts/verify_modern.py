@@ -16,6 +16,7 @@ import sys
 from types import SimpleNamespace
 
 import torch
+from _verify_common import report
 
 from dlnet.zoo.core import _build
 from dlnet.zoo.ops_modern import ITransformer, PatchTST, PeriodicLite, TabMBackbone
@@ -32,13 +33,6 @@ def copy_list(a, b):
     with torch.no_grad():
         for x, y in zip(a, b, strict=True):
             y.copy_(x)
-
-
-def report(name, ref, out):
-    err = (ref - out).abs().max().item()
-    ok = err < 1e-5 * max(1.0, ref.abs().max().item())
-    print(f"{name:<36} max|diff| = {err:.2e}  {'OK' if ok else 'MISMATCH'}")
-    return ok
 
 
 def check_tabm():

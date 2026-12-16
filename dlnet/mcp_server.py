@@ -32,6 +32,7 @@ import json
 import threading
 
 from . import jsonsafe, mcp_tools
+from .errors import next_step
 from .mcp_tools import TOOLS  # noqa: F401  (re-exported: the tool list of the service)
 from .service import ServiceError
 
@@ -226,6 +227,8 @@ class Protocol:
                 (ServiceError, OSError, KeyError, ValueError, TypeError, RuntimeError, SystemExit),
             ):
                 text = f"error: {str(e) or type(e).__name__}"  # an expected refusal: its own words
+                if getattr(e, "error_id", None):
+                    text += "\n" + next_step(e)
             else:
                 text = crash_text(e)  # an unexpected crash: say what kind, and what to do
             result = {"content": [{"type": "text", "text": text}], "isError": True}

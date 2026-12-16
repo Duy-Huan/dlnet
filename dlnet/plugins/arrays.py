@@ -12,6 +12,7 @@ from typing import ClassVar
 import numpy as np
 
 from .. import array_data, core, profile, reference, threads, zoo
+from ..cli_util import CliError
 from ..zoo import families as recipes
 from . import DomainPlugin
 
@@ -88,6 +89,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--data", required=True)
 ap.add_argument("--x-key", default=cfg["data"]["x_key"])
 ap.add_argument("--y-key", default=cfg["data"]["y_key"])
+ap.add_argument("--group-key", default=cfg["data"].get("group_key"), help="[audio] array naming the recording of each window")
 ap.add_argument("--epochs", type=int, default=cfg["recipe"]["epochs"])
 ap.add_argument("--seed", type=int, default=0)
 ap.add_argument("--device", default="auto", help="auto | cpu | cuda | cuda:1 | mps")
@@ -98,7 +100,8 @@ ap.add_argument("--batch", type=int, default=cfg["arch"]["batch"], help="batch s
 a = ap.parse_args()
 
 X, y = array_data.load(a.data, a.x_key, a.y_key)
-data = array_data.build_any(X, y, cfg["data"]["kind"], cfg["task"], seed=cfg["split_seed"])
+groups = array_data.load_groups(a.data, a.group_key)
+data = array_data.build_any(X, y, cfg["data"]["kind"], cfg["task"], seed=cfg["split_seed"], groups=groups)
 model = build_model(cfg["arch"], data["in_dim"], data["out_dim"])
 print(f"params={count_params(model):,} epochs={a.epochs}")
 tr, best_val = core.train_full(
@@ -200,6 +203,8 @@ SPACE = {
         }
         for f in recipes.SEGMENTATION
     },
+    "cnn3d": {"width": [8, 16], "depth": [2, 3], "dropout": [0.0, 0.2]},
+    "resnet3d": {"width": [8, 16], "depth": [1, 2], "dropout": [0.0, 0.2]},
     "tcn": {"width": [32, 64], "depth": [2, 3, 4], "dropout": [0.0, 0.1], "kernel": [3, 5, 7]},
     "gru": {"width": [32, 64], "depth": [1, 2], "dropout": [0.0, 0.1]},
     "ts_transformer": {"width": [32, 64], "depth": [1, 2], "dropout": [0.0, 0.1]},
@@ -255,7 +260,10 @@ class ArrayPlugin(DomainPlugin):
 
     train_template = TRAIN_PY
     test_template = TEST_PY
-    metric_keys = ("accuracy", "balanced_accuracy", "rmse", "r2")
+    metric_keys: tuple[str, ...] = ("accuracy", "balanced_accuracy", "rmse", "r2")
+    formats = (".npz",)
+    tasks: tuple[str, ...] = ("classification", "regression", "multilabel")
+    split_unit = "sample"
 
     def add_arguments(self, parser):
         try:  # both array plugins share these options; --task is registered by tabular
@@ -301,7 +309,7 @@ class ArrayPlugin(DomainPlugin):
 
     def generate(self, prof, n_per_family, seed):
         rng = np.random.default_rng(seed)
-        shape, out_dim = prof["shape"], prof["n_classes"] or 1
+        shape, out_dim = prof["shape"], prof["n_classes"] or prof.get("out_dim", 1)
         cands, seen = [], set()
         for fam in self.families:
             for _ in range(n_per_family * 6):
@@ -348,12 +356,14 @@ class ImageClassificationPlugin(ArrayPlugin):
 
     name = "image_classification"
     kind = "image"
+    split_unit = "image"
     families = recipes.IMAGE
     domain = "image"
 
 
 class TimeSeriesPlugin(ArrayPlugin):
     name = kind = "timeseries"
+    split_unit = "series"
     families = recipes.TIMESERIES
     domain = "timeseries"
 
@@ -362,6 +372,7 @@ class GraphClassificationPlugin(ArrayPlugin):
     """Graph-level prediction: .npz with X (G, N, F) node features, A (G, N, N) adjacency, y (G)."""
 
     name, kind, domain = "graph", "graph", "graph"
+    split_unit = "whole graph"
     families = recipes.GRAPH
 
     def detect(self, path):
@@ -406,6 +417,7 @@ class RecommendationPlugin(ArrayPlugin):
     """Interactions of categorical fields (user, item, ...): .npz with ids (N, F) integers and y (N) rating or click."""
 
     name, kind, domain = "recsys", "ids", "recsys"
+    split_unit = "interaction"
     families = recipes.RECSYS
 
     def detect(self, path):
@@ -454,7 +466,9 @@ class ImageReconstructionPlugin(ArrayPlugin):
     name, kind, domain = "image_reconstruction", "reconstruction", "reconstruction"
     families = recipes.RECONSTRUCTION
     train_template, test_template = RECON_TRAIN_PY, RECON_TEST_PY
-    metric_keys = ("mse", "psnr")
+    metric_keys: tuple[str, ...] = ("mse", "psnr")
+    tasks = ("reconstruction",)
+    split_unit = "image"
 
     def detect(self, path):
         if not str(path).lower().endswith(".npz"):
@@ -546,13 +560,18 @@ class ImageSegmentationPlugin(ArrayPlugin):
     domain = "segmentation"
     head = "dense"
     metric_keys = ("miou", "accuracy", "balanced_accuracy", "kappa")
+    tasks = ("segmentation",)
+    split_unit = "image"
     REF_PIXELS = 20000  # training pixels sampled for the classical per-pixel baselines
 
     def prepare(self, args):
         x_key, y_key = getattr(args, "x_key", None), getattr(args, "y_key", None)
         X, y = array_data.load(args.data, x_key, y_key)
         if y.ndim != 3:
-            raise SystemExit(f"segmentation needs masks y of shape (N, H, W), got {y.shape}")
+            raise CliError(
+                f"segmentation needs masks y of shape (N, H, W), got {y.shape}",
+                error_id="E-DATA-SHAPE",
+            )
         d = array_data.build_segmentation(X, y, seed=args.seed)
         d["keys"] = {"x_key": x_key or "X", "y_key": y_key or "y"}
         return d

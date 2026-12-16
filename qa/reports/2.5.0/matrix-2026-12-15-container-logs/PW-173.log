@@ -1,0 +1,18 @@
+Ctrl-C: exit code 1
+ROW FAIL Fail: Ctrl-C printed a traceback:
+st recent call last):
+  File "entry.py", line 10, in <module>
+  File "dlnet/cli.py", line 1042, in main
+  File "dlnet/cli.py", line 1098, in _main
+  File "dlnet/cli.py", line 1151, in _dispatch_rest
+  File "dlnet/cli.py", line 192, in design
+  File "dlnet/cli.py", line 322, in _design
+  File "dlnet/proxies.py", line 157, in score
+  File "dlnet/proxies.py", line 154, in <lambda>
+  File "dlnet/proxies.py", line 108, in zico
+  File "torch/_tensor.py", line 623, in backward
+  File "torch/autograd/__init__.py", line 395, in backward
+  File "torch/autograd/graph.py", line 1113, in _engine_run_backward
+KeyboardInterrupt
+[PYI-31135:ERROR] Failed to execute script 'entry' due to unhandled exception!
+

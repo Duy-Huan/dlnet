@@ -89,6 +89,61 @@ def _poller(name: str, d: Path, stop: threading.Event) -> None:
         _download(name, "/content/trial_out/metrics.jsonl", d / "metrics.jsonl")
 
 
+def _train_on_session(
+    d: Path, t: dict, ws_root: Path, name: str, gpu: str, save, stop, state: dict
+) -> int:
+    """Create the session, upload the bundle, train, fetch the results. `state["created"]` tells the
+    caller whether a session may be left behind to stop. Returns the exit code of the run."""
+    say(f"creating session {name} ({gpu}); compute units are used until it is stopped")
+    state["created"] = (
+        True  # a stop during `new` may leave a session behind: the final stop covers it
+    )
+    c, out = colab.run(["new", "-s", name, *([] if gpu.lower() == "cpu" else ["--gpu", gpu])], 600)
+    print(out.strip(), flush=True)
+    if c != 0:
+        state["created"] = False
+        say("could not create the session (Colab terms not accepted yet? no units? see above)")
+        return 3
+    save(stage="upload")
+    z, argv = bundle(d, t, ws_root)
+    say(f"uploading {z.stat().st_size / 1e6:.1f} MB (the package and the data go to Google)")
+    c, out = colab.run(["upload", "-s", name, str(z), "/content/bundle.zip"], 1800)
+    print(out.strip(), flush=True)
+    z.unlink(missing_ok=True)
+    if c != 0:
+        return 4
+    remote = d / "remote.py"
+    remote.write_text(REMOTE.format(argv=argv), encoding="utf-8")
+    save(stage="train")
+    say("training")
+    threading.Thread(target=_poller, args=(name, d, stop), daemon=True).start()
+    p = colab.popen(["exec", "-s", name, "-f", str(remote), "--timeout", "0"], stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)  # fmt: skip
+    assert p.stdout is not None  # stdout=PIPE above
+    try:
+        for line in p.stdout:
+            print(line, end="", flush=True)
+        code = p.wait()
+    except KeyboardInterrupt:
+        p.kill()
+        raise
+    stop.set()
+    save(stage="fetch")
+    say("fetching the results")
+    _download(name, "/content/trial_out/metrics.jsonl", d / "metrics.jsonl")
+    _download(name, "/content/trial_out/last.pt", d / "last.pt")
+    if code == 0:
+        for f in ("model.pt", "preprocess.json"):
+            _download(name, "/content/trial/package/" + f, d / "package" / f)
+    return code
+
+
+def _stop_session(name: str) -> None:
+    c, out = colab.run(["stop", "-s", name], 120)
+    say("session stopped" if c == 0 else f"could not stop the session {name}: {out.strip()[-200:]} "
+        "(stop it from the Lab page or `colab stop`: it still uses compute units)")  # fmt: skip
+
+
 def main(trial_dir: str) -> int:
     d = Path(trial_dir)
     t = json.loads((d / "trial.json").read_text(encoding="utf-8"))
@@ -106,50 +161,10 @@ def main(trial_dir: str) -> int:
 
     previous = signal.signal(signal.SIGTERM, stop_requested)
     save()
-    created, code = False, 1
+    state = {"created": False}
     stop = threading.Event()
     try:
-        say(f"creating session {name} ({gpu}); compute units are used until it is stopped")
-        created = True  # a stop during `new` may leave a session behind: the final stop covers it
-        c, out = colab.run(
-            ["new", "-s", name, *([] if gpu.lower() == "cpu" else ["--gpu", gpu])], 600
-        )
-        print(out.strip(), flush=True)
-        if c != 0:
-            created = False
-            say("could not create the session (Colab terms not accepted yet? no units? see above)")
-            return 3
-        save(stage="upload")
-        z, argv = bundle(d, t, ws_root)
-        say(f"uploading {z.stat().st_size / 1e6:.1f} MB (the package and the data go to Google)")
-        c, out = colab.run(["upload", "-s", name, str(z), "/content/bundle.zip"], 1800)
-        print(out.strip(), flush=True)
-        z.unlink(missing_ok=True)
-        if c != 0:
-            return 4
-        remote = d / "remote.py"
-        remote.write_text(REMOTE.format(argv=argv), encoding="utf-8")
-        save(stage="train")
-        say("training")
-        threading.Thread(target=_poller, args=(name, d, stop), daemon=True).start()
-        p = colab.popen(["exec", "-s", name, "-f", str(remote), "--timeout", "0"], stdout=subprocess.PIPE,
-                        stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)  # fmt: skip
-        try:
-            for line in p.stdout:
-                print(line, end="", flush=True)
-            code = p.wait()
-        except KeyboardInterrupt:
-            p.kill()
-            raise
-        stop.set()
-        save(stage="fetch")
-        say("fetching the results")
-        _download(name, "/content/trial_out/metrics.jsonl", d / "metrics.jsonl")
-        _download(name, "/content/trial_out/last.pt", d / "last.pt")
-        if code == 0:
-            for f in ("model.pt", "preprocess.json"):
-                _download(name, "/content/trial/package/" + f, d / "package" / f)
-        return code
+        return _train_on_session(d, t, ws_root, name, gpu, save, stop, state)
     except KeyboardInterrupt:
         say("stopped")
         return 130
@@ -158,10 +173,8 @@ def main(trial_dir: str) -> int:
             signal.SIGTERM, signal.SIG_IGN
         )  # a second stop request must not cut the session stop short
         stop.set()
-        if created:
-            c, out = colab.run(["stop", "-s", name], 120)
-            say("session stopped" if c == 0 else f"could not stop the session {name}: {out.strip()[-200:]} "
-                "(stop it from the Lab page or `colab stop`: it still uses compute units)")  # fmt: skip
+        if state["created"]:
+            _stop_session(name)
         save(stage="done", finished=time.time())
         signal.signal(
             signal.SIGTERM, previous

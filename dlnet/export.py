@@ -6,6 +6,7 @@ import shutil
 from pathlib import Path
 
 from . import jsonsafe, manifest, standalone
+from .cli_util import EXIT_FAIL, CliError
 
 HERE = Path(__file__).parent
 
@@ -67,6 +68,8 @@ def _fmt(m: dict, task: str) -> str:
         return f"MSE {m['mse']:.4f} (PSNR {m['psnr']:.2f} dB)"
     if task == "regression":
         return f"{m['rmse']:.4f} (R2 {m['r2']:.3f})"
+    if task == "multilabel":
+        return f"F1 macro {m['f1_macro']:.4f} (micro {m['f1_micro']:.4f}, exact {m['subset_accuracy']:.4f})"
     extra = f", kappa {m['kappa']:.4f}" if "kappa" in m else ""
     if "miou" in m:
         return f"mIoU {m['miou']:.4f} (pixel acc {m['accuracy']:.4f}{extra})"
@@ -80,6 +83,8 @@ def _short(t: dict, task: str) -> str:
         return f"mse {t['mse']}, psnr {t['psnr']} dB"
     if task == "regression":
         return f"rmse {t['rmse']}"
+    if task == "multilabel":
+        return f"f1 macro {t['f1_macro']}, exact {t['subset_accuracy']}"
     k = f", kappa {t['kappa']}" if "kappa" in t else ""
     if "miou" in t:
         return f"mIoU {t['miou']}, pixel acc {t['accuracy']}{k}"
@@ -227,9 +232,10 @@ def check_out_dir(out) -> bool:
     files = [p for p in out.iterdir() if p.name != CACHE_NAME] if out.exists() else []
     own = (out / "leaderboard.json").exists() or (out / PARTIAL_NAME).exists()
     if files and not own and any(p.name != TMP_NAME for p in files):
-        raise SystemExit(
+        raise CliError(
             f"--out {out} is not empty and does not look like a DLNet output; "
-            "pick an empty or new directory (nothing was deleted)"
+            "pick an empty or new directory (nothing was deleted)",
+            error_id="E-OUT-NOT-EMPTY",
         )
     return bool(files)
 
@@ -276,8 +282,146 @@ def _publish(tmp: Path, out: Path) -> None:
     marker.unlink()
 
 
+def _write_model_files(d, i, cfg, plugin, data) -> str:
+    """Copy the runtime files into the package and write `model.py`; return the note for report.md.
+
+    model.py is the network itself as plain PyTorch source (dlnet/standalone.py), checked against
+    the searched model. Only if that is not possible: the spec interpreter + a copy of the zoo."""
+    shutil.copy(HERE / "core.py", d / "core.py")
+    shutil.copy(HERE / "inference.py", d / "inference.py")
+    for name, src in plugin.extra_files.items():
+        shutil.copy(src, d / name)
+    model_note = "`model.py` is plain PyTorch (no DLNet import): the network's own source"
+    try:
+        if not cfg.get("spec"):
+            raise standalone.Unsupported("no zoo spec")
+        how = standalone.write_package(
+            d, {k: v for k, v in cfg.items() if k != "params"}, data["out_dim"],
+            f"Network `{cfg['family']}` (top{i})",
+        )  # fmt: skip
+        return model_note + f", {how} to the searched network"
+    except standalone.Unsupported as e:
+        shutil.copy(plugin.model_file, d / "model.py")
+        if cfg.get("spec"):
+            for name, src in plugin.extra_dirs.items():
+                shutil.copytree(src, d / name, ignore=shutil.ignore_patterns("__pycache__"))
+        return f"`model.py` builds the network from config.yaml with the bundled `zoo/` ({e})"
+
+
+def _config_of(r, arch, hp, plugin, data, seed, epochs_recipe) -> dict:
+    return {
+        "plugin": plugin.name,
+        "task": data["task"],
+        "split_seed": seed,
+        "in_dim": data["in_dim"],
+        "out_dim": data["out_dim"],
+        "primary_metric": data["primary"],
+        "arch": arch,
+        "hyperparameters": hp,
+        "data": plugin.data_config(data),
+        "recipe": {
+            "epochs": epochs_recipe,
+            "schedule": "linear warm-up (5 %) then cosine",
+            "select": "best-val checkpoint",
+            "name": core_recipe(),
+            **core_recipe_detail(),
+        },
+        "search_result": {
+            "val_mean": r["val_mean"],
+            "val_std": r["val_std"],
+            "epochs_used": r["epochs"],
+            "seeds": r["n_seeds"],
+            "splits": r.get("n_splits", 1),
+            "test_std": r.get("test_std"),
+        },
+    }
+
+
+def _report_of(i, r, cfg, arch, hp, data, model_note) -> str:
+    task = data["task"]
+    return (
+        f"# top{i}: {cfg['family']}  {r['roles']}\n\n"
+        f"- Config: `{arch}`\n- Origin: {cfg.get('origin', 'legacy family')}\n- Params: {cfg['params']:,}\n"
+        f"- Cost model: {_cost_line(cfg)}\n"
+        f"- Validation ({data['primary']}): {r['val_mean']:.4f} +/- {r.get('val_noise', r['val_std']):.4f} "
+        f"({r['n_seeds']} runs on {r.get('n_splits', 1)} split(s), {r['epochs']} epochs)\n"
+        f"- Test (mean over runs): {_fmt(r['test'], task)}, "
+        f"primary metric +/- {r.get('test_std', 0.0):.4f}\n"
+        f"- Hyperparameters: lr {hp['lr']:.2g}, weight decay {hp['weight_decay']:.2g}, "
+        f"batch {hp['batch_size']}, dropout {hp['dropout']}, AdamW, cosine, "
+        f"{hp['epochs']} epochs (full recipe), clip {hp['grad_clip_norm']}"
+        f"{_hp_note(hp)}\n"
+        f"- Model file: {model_note}\n"
+        f"- Search time spent on this candidate: {r['train_seconds']}s\n"
+        f"- Indistinguishable-group id: {r['group']} (same id = difference within run-to-run noise)\n\n"
+        f"Short search budget only. Re-train with the full recipe (see `python train.py -h`); "
+        f"neighbouring ranks may reorder.\n\n"
+        f"Use: `python train.py --data ...` writes model.pt and preprocess.json; then "
+        f"`python predict.py --data new_file` predicts in the original label units "
+        f"(`--export model.pt2` saves a deployable graph). Training recipe: {core_recipe()} "
+        f"{core_recipe_detail()}.\n"
+    )
+
+
+def _leaderboard_row(i, d, r, cfg, hp) -> dict:
+    return {
+        "rank": i,
+        "name": d.name,
+        "roles": r["roles"],
+        "group": r["group"],
+        "params": cfg["params"],
+        "hyperparameters": hp,
+        "val_mean": round(r["val_mean"], 5),
+        "val_std": round(r["val_std"], 5),
+        "val_noise": round(r.get("val_noise", r["val_std"]), 5),
+        "noise_source": r.get("noise_source", "runs"),
+        "epochs": r["epochs"],
+        "origin": cfg.get("origin"),
+        "flops": cfg.get("flops"),
+        "vram_mb": None if cfg.get("vram_mb") is None else round(cfg["vram_mb"], 3),
+        "n_runs": r["n_seeds"],
+        "n_splits": r.get("n_splits", 1),
+        "test_std": round(r.get("test_std", 0.0), 5),
+        "test": {k: round(x, 5) for k, x in r["test"].items()},
+        "runs": {k: [round(x, 5) for x in v] for k, v in (r.get("runs") or {}).items()},
+        "failed_runs": r.get("failed_runs") or [],
+    }
+
+
+def _write_package(out, i, r, plugin, data, seed, epochs_recipe) -> dict:
+    """One Top-K package (`top<i>_<family>/`); returns its leaderboard row."""
+    cfg = r["cfg"]
+    d = out / f"top{i}_{cfg['family']}"
+    (d / "tests").mkdir(parents=True)
+    model_note = _write_model_files(d, i, cfg, plugin, data)
+    arch = {k: v for k, v in cfg.items() if k != "params"}
+    hp = hyperparameters(r, epochs_recipe)
+    config = _config_of(r, arch, hp, plugin, data, seed, epochs_recipe)
+    (d / "config.yaml").write_text(jsonsafe.dumps(config, indent=2))
+    (d / "train.py").write_text(plugin.train_template)
+    (d / "predict.py").write_text(PREDICT_PY)
+    (d / "tests" / "test_model.py").write_text(plugin.test_template)
+    (d / "report.md").write_text(_report_of(i, r, cfg, arch, hp, data, model_note))
+    manifest.seal(d)  # train.py / model.py / ... are verified against this before they run
+    return _leaderboard_row(i, d, r, cfg, hp)
+
+
 def export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe=100, extras=None,
            test_optimistic=False):  # fmt: skip
+    """Write the packages and the leaderboard. A disk that cannot take them (full, read-only, over
+    quota) ends in one line and no temp folder; the previous output is untouched (BUG-007)."""
+    try:
+        return _export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe,
+                       extras, test_optimistic)  # fmt: skip
+    except OSError as e:
+        shutil.rmtree(Path(out_dir) / TMP_NAME, ignore_errors=True)
+        raise CliError(
+            f"cannot write {out_dir}: {e.strerror or e}", EXIT_FAIL, error_id="E-DISK-WRITE"
+        ) from e
+
+
+def _export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe, extras,
+            test_optimistic):  # fmt: skip
     final = Path(out_dir)
     out = _prepare_tmp_dir(final)
     task = data["task"]
@@ -291,114 +435,10 @@ def export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe=1
     (out / "reference").mkdir()
     (out / "reference" / "results.json").write_text(jsonsafe.dumps(reference, indent=2))
 
-    rows = []
-    for i, r in enumerate(chosen, 1):
-        cfg = r["cfg"]
-        d = out / f"top{i}_{cfg['family']}"
-        (d / "tests").mkdir(parents=True)
-        shutil.copy(HERE / "core.py", d / "core.py")
-        shutil.copy(HERE / "inference.py", d / "inference.py")
-        for name, src in plugin.extra_files.items():
-            shutil.copy(src, d / name)
-        # model.py: the network itself as plain PyTorch source (dlnet/standalone.py), checked against
-        # the searched model. Only if that is not possible: the spec interpreter + a copy of the zoo.
-        model_note = "`model.py` is plain PyTorch (no DLNet import): the network's own source"
-        try:
-            if not cfg.get("spec"):
-                raise standalone.Unsupported("no zoo spec")
-            how = standalone.write_package(
-                d, {k: v for k, v in cfg.items() if k != "params"}, data["out_dim"],
-                f"Network `{cfg['family']}` (top{i})",
-            )  # fmt: skip
-            model_note += f", {how} to the searched network"
-        except standalone.Unsupported as e:
-            shutil.copy(plugin.model_file, d / "model.py")
-            if cfg.get("spec"):
-                for name, src in plugin.extra_dirs.items():
-                    shutil.copytree(src, d / name, ignore=shutil.ignore_patterns("__pycache__"))
-            model_note = (
-                f"`model.py` builds the network from config.yaml with the bundled `zoo/` ({e})"
-            )
-        arch = {k: v for k, v in cfg.items() if k != "params"}
-        hp = hyperparameters(r, epochs_recipe)
-        config = {
-            "plugin": plugin.name,
-            "task": task,
-            "split_seed": seed,
-            "in_dim": data["in_dim"],
-            "out_dim": data["out_dim"],
-            "primary_metric": data["primary"],
-            "arch": arch,
-            "hyperparameters": hp,
-            "data": plugin.data_config(data),
-            "recipe": {
-                "epochs": epochs_recipe,
-                "schedule": "linear warm-up (5 %) then cosine",
-                "select": "best-val checkpoint",
-                "name": core_recipe(),
-                **core_recipe_detail(),
-            },
-            "search_result": {
-                "val_mean": r["val_mean"],
-                "val_std": r["val_std"],
-                "epochs_used": r["epochs"],
-                "seeds": r["n_seeds"],
-                "splits": r.get("n_splits", 1),
-                "test_std": r.get("test_std"),
-            },
-        }
-        (d / "config.yaml").write_text(jsonsafe.dumps(config, indent=2))
-        (d / "train.py").write_text(plugin.train_template)
-        (d / "predict.py").write_text(PREDICT_PY)
-        (d / "tests" / "test_model.py").write_text(plugin.test_template)
-        (d / "report.md").write_text(
-            f"# top{i}: {cfg['family']}  {r['roles']}\n\n"
-            f"- Config: `{arch}`\n- Origin: {cfg.get('origin', 'legacy family')}\n- Params: {cfg['params']:,}\n"
-            f"- Cost model: {_cost_line(cfg)}\n"
-            f"- Validation ({data['primary']}): {r['val_mean']:.4f} +/- {r.get('val_noise', r['val_std']):.4f} "
-            f"({r['n_seeds']} runs on {r.get('n_splits', 1)} split(s), {r['epochs']} epochs)\n"
-            f"- Test (mean over runs): {_fmt(r['test'], task)}, "
-            f"primary metric +/- {r.get('test_std', 0.0):.4f}\n"
-            f"- Hyperparameters: lr {hp['lr']:.2g}, weight decay {hp['weight_decay']:.2g}, "
-            f"batch {hp['batch_size']}, dropout {hp['dropout']}, AdamW, cosine, "
-            f"{hp['epochs']} epochs (full recipe), clip {hp['grad_clip_norm']}"
-            f"{_hp_note(hp)}\n"
-            f"- Model file: {model_note}\n"
-            f"- Search time spent on this candidate: {r['train_seconds']}s\n"
-            f"- Indistinguishable-group id: {r['group']} (same id = difference within run-to-run noise)\n\n"
-            f"Short search budget only. Re-train with the full recipe (see `python train.py -h`); "
-            f"neighbouring ranks may reorder.\n\n"
-            f"Use: `python train.py --data ...` writes model.pt and preprocess.json; then "
-            f"`python predict.py --data new_file` predicts in the original label units "
-            f"(`--export model.pt2` saves a deployable graph). Training recipe: {core_recipe()} "
-            f"{core_recipe_detail()}.\n"
-        )
-        manifest.seal(d)  # train.py / model.py / ... are verified against this before they run
-        rows.append(
-            {
-                "rank": i,
-                "name": d.name,
-                "roles": r["roles"],
-                "group": r["group"],
-                "params": cfg["params"],
-                "hyperparameters": hp,
-                "val_mean": round(r["val_mean"], 5),
-                "val_std": round(r["val_std"], 5),
-                "val_noise": round(r.get("val_noise", r["val_std"]), 5),
-                "noise_source": r.get("noise_source", "runs"),
-                "epochs": r["epochs"],
-                "origin": cfg.get("origin"),
-                "flops": cfg.get("flops"),
-                "vram_mb": None if cfg.get("vram_mb") is None else round(cfg["vram_mb"], 3),
-                "n_runs": r["n_seeds"],
-                "n_splits": r.get("n_splits", 1),
-                "test_std": round(r.get("test_std", 0.0), 5),
-                "test": {k: round(x, 5) for k, x in r["test"].items()},
-                "runs": {k: [round(x, 5) for x in v] for k, v in (r.get("runs") or {}).items()},
-                "failed_runs": r.get("failed_runs") or [],
-            }
-        )
-
+    rows = [
+        _write_package(out, i, r, plugin, data, seed, epochs_recipe)
+        for i, r in enumerate(chosen, 1)
+    ]
     ref_rows = [
         {
             "name": x["name"],
@@ -420,6 +460,13 @@ def export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe=1
             indent=2,
         )
     )
+    md = _leaderboard_md(task, data, rows, ref_rows, v, extras)
+    (out / "leaderboard.md").write_text("\n".join(md) + "\n")
+    _publish(out, final)
+    return v
+
+
+def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
     md = [f"# Leaderboard ({task}, primary metric = {data['primary']}, higher is better)\n"]
     warns = (extras or {}).get("warnings") or []
     if warns:
@@ -474,6 +521,13 @@ def export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe=1
             f"vs noise {v['test_noise']}. "
             "Consider the reference baseline first; the deep-learning candidates below are still valid to try."
         )
+    md += _extras_md(extras)
+    return md
+
+
+def _extras_md(extras) -> list:
+    """The optional leaderboard sections: objective, zero-cost proxies, budget."""
+    md: list = []
     ob = (extras or {}).get("objective")
     if ob:
         md.append(f"\n## Objective: {ob['objective']}\n")
@@ -503,6 +557,4 @@ def export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe=1
                   f"overrun {bu['overrun_pct']}%.\n")  # fmt: skip
         md.append("| stage | seconds | epochs |\n|---|---|---|")
         md += [f"| {d['stage']} | {d['seconds']} | {d['epochs']:.0f} |" for d in bu["stages"]]
-    (out / "leaderboard.md").write_text("\n".join(md) + "\n")
-    _publish(out, final)
-    return v
+    return md

@@ -32,7 +32,7 @@ dlnet quickstart                       # synthetic CSV -> design (1m, Top-2) -> 
 dlnet design -d my_data.csv -t label -b 5m -k 3
 ```
 
-`doctor [--json]` prints each check as ok / warn / fail with a fix hint and exits 0 (no fail) or 1; `selfcheck` is the older 30 second end-to-end check. `info [--json]` prints the version, python, torch, device, workspace and install kind (pip, frozen, container). `dlnet completion bash|zsh|fish` prints a shell completion script generated from the CLI itself.
+`start [--data FILE --target COL | --sample KIND] [--budget 1m] [--json]` is the guided first run: health checks, the data (yours, or a built-in synthetic sample of any plugin), a design run and the Top-K with the next commands, without prompts; `doctor [--json] [--no-smoke] [--offline]` prints each check (python, install kind, torch, device, workspace, disk, ports, CA store, update server, agent CLIs, a smoke design) as ok / warn / fail with a fix hint and exits 0 (no fail) or 1; the same checks are the MCP tool `dlnet_doctor` and the dashboard first-run panel; every error the CLI prints ends with a `next:` line and an `[E-...]` id from the error catalog (`dlnet/errors.py`); `selfcheck` is the older 30 second end-to-end check. `info [--json]` prints the version, python, torch, device, workspace and install kind (pip, frozen, container). `dlnet completion bash|zsh|fish` prints a shell completion script generated from the CLI itself.
 
 Short flags of `design` and `plan`: `-d` data, `-t` target, `-b` budget, `-o` out, `-k` topk. Defaults can come from the environment: `DLNET_BUDGET`, `DLNET_OUT`, `DLNET_DEVICE`; `--workspace` defaults to `$DLNET_WORKSPACE`, else the current folder.
 
@@ -55,11 +55,15 @@ DLNet recognizes the data type by itself, prints each step (`[plugin]`, `[profil
 
 | Problem | File | Contents |
 |---|---|---|
-| Tabular | `.csv` | one target column (`--target`); text columns are encoded automatically |
+| Tabular | `.csv` | one target column (`--target`); text columns are encoded automatically; an empty cell or `inf` / `-inf` counts as a missing value (imputed from the training rows, with a warning for `inf`) |
 | Image classification / regression | `.npz` | `X` (N, H, W) or (N, H, W, C); `y` (N,). Text labels, or integers that are consecutive class codes (0..K−1 or 1..K) → classification, real numbers → regression; DLNet prints a warning when unsure, force it with `--task classification` / `--task regression` |
 | Image segmentation | `.npz` | `X` as above; `y` (N, H, W) integers, `-100` or a negative value = ignore |
 | Autoencoder / VAE | `.npz` | only `X` (no `y`) |
 | Time series | `.npz` | `X` (N, T) or (N, T, C); `y` (N,) |
+| Audio (`audio`, v2.8) | `.npz` | `wave` (N, T) or (N, T, C) windows; `y` (N,); `recording` (N,) = the recording each window was cut from (optional `sr`). The split keeps every recording whole; without `recording` each window counts as its own recording and DLNet warns |
+| 3D volumes (`volume`, v2.8) | `.npz` | `vol` (N, D, H, W) or (N, D, H, W, C); `y` (N,); `subject` (N,) = the subject each volume came from. The split keeps every subject whole; without `subject` each volume counts as its own subject and DLNet warns |
+| Several targets | `.csv` / `.npz` | CSV: `--target a,b`. NPZ: `y` of shape (N, K). Real-valued columns = multi-output regression (RMSE and mean per-output R2); all-0/1 columns (or `--task multilabel`) = multi-label classification (macro F1, `predict.py` writes one 0/1 column per label) |
+| Forecasting (`forecasting`, v2.8) | `.npz` | `series` (T,) or (T, C): one long series. `--lookback L` samples are read, the next `--horizon H` are forecast. The split is in time order with a gap of H samples; the leaderboard also lists persistence (last value repeated) as the reference |
 | Hyperspectral (HSI) | `.mat`, `.npz`, `.npy` | cube (H, W, bands) and ground truth (H, W), `0` = unlabeled |
 | Hyperspectral super-resolution (`hsi_sr`, v2.0) | `.npz` with `hr`, or `.mat` / `.npy` with `--plugin hsi_sr` | high-resolution cube (H, W, bands) or several cubes (N, H, W, bands); no labels needed |
 | Graph | `.npz` | `X` (G, N, F) node features, `A` (G, N, N) adjacency, `y` (G,) |
@@ -111,7 +115,7 @@ python -m dlnet design --data cave.npz --plugin hsi_sr --scale 2 --sr-patch 48 -
 - **Value scale**: divided by the maximum of the train set, so PSNR is computed with peak 1 as in the papers.
 - **Metrics**: MPSNR (mean per-band PSNR, the main metric), MSSIM, SAM (spectral angle, degrees), ERGAS, RMSE.
 - **Classical baselines**: nearest, bilinear, bicubic interpolation on the same tiles. A network is accepted when it beats the best interpolation by more than the noise.
-- **Model families**: `srcnn` (SRCNN), `vdsr` (VDSR), `edsr` (EDSR), `rcan` (RCAN), `sspsr` (the spatial–spectral block of SSPSR, without band grouping), `fcnn3d` (3D-FCNN), plus architectures from the zoo (`--zoo`) that keep the spatial size. Every network ends with an `srN` head: 3x3 conv → pixel shuffle ×N, adding the bicubic-interpolated input image (global residual). The loss is L1, the augmentation is flip / transpose (the 8 dihedral operations) applied to the input and target images simultaneously.
+- **Model families**: `srcnn` (SRCNN), `vdsr` (VDSR), `edsr` (EDSR), `rcan` (RCAN), `sspsr` (the spatial–spectral block of SSPSR, without band grouping), `fcnn3d` (3D-FCNN), `swinir` (SwinIR residual Swin blocks: shifted-window attention), `mst` (MST++ spectral-wise attention blocks), `lowrank` (CP-factorised convolution plus a low-rank spectral subspace correction), `unfold` (unrolled proximal gradient: the blur + decimation operator as data term, a learned conv prox per stage), plus architectures from the zoo (`--zoo`) that keep the spatial size. Fusion blocks for LR-HSI + HR-MSI (`fuse_concat`, `fuse_gated`, `fuse_cross_attn`, `fuse_inject`, `fusion_out`) are in the zoo (`dlnet zoo`) for hand-written specs, on a packed `[hsi | msi]` input; `design` does not search them yet because the fusion data protocol is not built. Every network ends with an `srN` head: 3x3 conv → pixel shuffle ×N, adding the bicubic-interpolated input image (global residual). The loss is L1, the augmentation is flip / transpose (the 8 dihedral operations) applied to the input and target images simultaneously.
 - **Expectations** (measured on Salinas and Indian Pines, `qa/reports/v2.0.0/`): bicubic interpolation is a tough opponent. With one scene and 10 minutes of CPU, the best network only equals or beats bicubic by a few tenths of a dB; fully training the top-1 package (`train.py`, 100 epochs) beats bicubic by 0.55 dB on Salinas ×4. Use multiple scenes, a large budget or a GPU.
 - **Prediction**: `predict.py --data low_res_cube.npy --out sr.npy` takes a **low-resolution** cube (H, W, bands) of any size, cuts it into overlapping tiles of the training size, stitches them back by averaging, and returns a cube (H·scale, W·scale, bands) in the original scale.
 
@@ -258,7 +262,7 @@ Candidates are built one at a time when their turn comes (since v1.0.2), so memo
 Result integrity (what the warnings mean):
 - **Failed runs.** If a seed or split run of a model raised an error (for example out of memory) or diverged, it is not counted: `runs` shows fewer runs, `failed_runs` in `leaderboard.json` lists them, and a warning appears. When the Top-K models have different numbers of runs, the verdict lists `seed_counts` and `unequal_seeds`.
 - **Test set.** With `--cv-splits` > 1 all splits share one test set. If a data type cannot do that, the leaderboard says "test numbers are optimistic" and the verdict is "inconclusive" (`test_optimistic`): use a single split for an honest test number.
-- **Interrupted runs.** The new output is built in `.dlnet_export_tmp` and swapped in at the end, so cancelling an export keeps the previous result readable; run the same command again to continue.
+- **Interrupted runs.** The new output is built in `.dlnet_export_tmp` and swapped in at the end, so cancelling an export keeps the previous result readable; run the same command again to continue. Ctrl-C prints `dlnet: interrupted` and exits 130; a full or read-only disk ends in one line (`cannot write ...`, exit 1) and leaves no `.dlnet_export_tmp` behind.
 - **Cache.** Old `.dlnet_cache.json` entries are not reused after upgrading (the key changed); delete the file or ignore it.
 
 `leaderboard.json` holds the same information in machine-readable form (standard JSON: unknown values are written as `null`), plus `seed_selection` (data card, rules, ranking), `module_zoo` (evolution), `objective`.
@@ -451,6 +455,8 @@ Each run appends a line to `runs.jsonl`. From 3 runs of the same plugin onward, 
 
 ```bash
 python -m dlnet zoo                                               # list modules
+python -m dlnet plugins                                           # list the domain plugins (formats, tasks, split unit)
+python -m dlnet advise dlnet_out [--meta-store store.jsonl]       # which families to try first on a finished run's data, and why
 python -m dlnet unfold --data problem.npz --layers 4,8,16         # LISTA for y = A x + noise
 python -m dlnet gan --data images.npz --budget 5m              # DCGAN, ranked by MMD²
 python -m dlnet serve --workspace ~/dlnet-workspace                 # MCP server over HTTP for AI clients (doc/mcp-server.md)

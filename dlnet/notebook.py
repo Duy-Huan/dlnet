@@ -24,7 +24,15 @@ import json
 import os
 from pathlib import Path
 
-PLUGINS_ARRAYS = ("image_classification", "image_segmentation", "timeseries", "graph", "recsys")
+PLUGINS_ARRAYS = (
+    "image_classification",
+    "image_segmentation",
+    "timeseries",
+    "audio",
+    "volume",
+    "graph",
+    "recsys",
+)
 
 
 def _md(text: str) -> dict:
@@ -165,7 +173,8 @@ print("rows", len(y), "| features", data["in_dim"], "| train / val / test:", len
 DATA = {data!r}
 p = use(BASELINES[0])
 X, y = p.array_data.load(DATA, p.cfg["data"].get("x_key"), p.cfg["data"].get("y_key"))
-data = p.array_data.build_any(X, y, p.cfg["data"]["kind"], p.cfg["task"], seed=p.cfg["split_seed"])
+groups = p.array_data.load_groups(DATA, p.cfg["data"].get("group_key"))
+data = p.array_data.build_any(X, y, p.cfg["data"]["kind"], p.cfg["task"], seed=p.cfg["split_seed"], groups=groups)
 print("X", X.shape, "| y", y.shape, "| train / val / test:", len(data["ytr"]), len(data["yva"]), len(data["yte"]))
 if plt is not None and p.cfg["data"]["kind"] in ("image", "segmentation"):
     fig, ax = plt.subplots(1, 8, figsize=(14, 2))
@@ -183,6 +192,14 @@ dc = p.cfg["data"]
 data = p.hsi_sr_data.build(p.hsi_sr_data.load(DATA, CUBE_KEY), scale=dc["scale"], patch=dc["patch"],
                            seed=p.cfg["split_seed"], degradation=dc["degradation"])
 print(data["info"])
+""",
+    "forecasting": """
+# 2. Data: the same series, time-ordered split and scaling as the search (the package's array_data.py)
+DATA = {data!r}
+p = use(BASELINES[0])
+dc = p.cfg["data"]
+data = p.array_data.build_forecast(p.array_data.load_x(DATA, dc.get("x_key")), dc["lookback"], dc["horizon"])
+print(data["info"]["segments"], "| windows train / val / test:", len(data["Xtr"]), len(data["Xva"]), len(data["Xte"]))
 """,
     "image_reconstruction": """
 # 2. Data: the same images, split and normalisation as the search (the package's array_data.py)
@@ -415,7 +432,11 @@ def cells(out_dir, source: dict, git_url: str = "", git_subdir: str = "") -> lis
     names = [r["name"] for r in board["top_k"]]
     cfg = json.loads((out / names[0] / "config.yaml").read_text())
     plugin = cfg["plugin"]
-    kind = plugin if plugin in ("hsi", "hsi_sr", "tabular", "image_reconstruction") else "arrays"
+    kind = (
+        plugin
+        if plugin in ("hsi", "hsi_sr", "tabular", "image_reconstruction", "forecasting")
+        else "arrays"
+    )
     rel = {k: (os.path.relpath(v, out) if v and Path(v).exists() else v) for k, v in source.items()}
     c = [
         _md(INTRO.format(n=len(names), task=board["task"], metric=board["metric"])),

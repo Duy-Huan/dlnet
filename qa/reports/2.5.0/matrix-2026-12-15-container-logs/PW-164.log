@@ -1,0 +1,38 @@
+result: ok=False rc=1
+ile "yaml/composer.py", line 55, in compose_document
+  File "yaml/composer.py", line 84, in compose_node
+  File "yaml/composer.py", line 133, in compose_mapping_node
+  File "yaml/composer.py", line 82, in compose_node
+  File "yaml/composer.py", line 110, in compose_sequence_node
+  File "yaml/parser.py", line 98, in check_event
+  File "yaml/parser.py", line 483, in parse_flow_sequence_entry
+yaml.parser.ParserError: while parsing a flow sequence
+  in "<unicode string>", line 1, column 8:
+    paper: [unclosed
+           ^
+expected ',' or ']', but got '{'
+  in "<unicode string>", line 2, column 5:
+      - {
+        ^
+[PYI-29692:ERROR] Failed to execute script 'entry' due to unhandled exception!
+
+ROW FAIL Fail: cli paper-check [bad-json]: a traceback reached the user:
+structor.py", line 49, in get_single_data
+  File "yaml/composer.py", line 36, in get_single_node
+  File "yaml/composer.py", line 55, in compose_document
+  File "yaml/composer.py", line 84, in compose_node
+  File "yaml/composer.py", line 133, in compose_mapping_node
+  File "yaml/composer.py", line 82, in compose_node
+  File "yaml/composer.py", line 110, in compose_sequence_node
+  File "yaml/parser.py", line 98, in check_event
+  File "yaml/parser.py", line 483, in parse_flow_sequence_entry
+yaml.parser.ParserError: while parsing a flow sequence
+  in "<unicode string>", line 1, column 8:
+    paper: [unclosed
+           ^
+expected ',' or ']', but got '{'
+  in "<unicode string>", line 2, column 5:
+      - {
+        ^
+[PYI-29692:ERROR] Failed to execute script 'entry' due to unhandled exception!
+

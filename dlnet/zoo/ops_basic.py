@@ -8,6 +8,7 @@ yamsgithub/modular_deep_learning (escort activation), pytorch/vision (Conv2dNorm
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
 import torch
 from torch import nn
@@ -34,7 +35,7 @@ class Escort(nn.Module):
         return n / (n.sum(1, keepdim=True) + 1e-8)
 
 
-ACTS = {
+ACTS: dict[str, Callable[[], nn.Module]] = {
     "relu": nn.ReLU, "gelu": nn.GELU, "swish": nn.SiLU, "tanh": nn.Tanh, "leaky": lambda: nn.LeakyReLU(0.1),
     "relu6": nn.ReLU6, "hswish": nn.Hardswish, "sigmoid": nn.Sigmoid, "escort": Escort, "identity": nn.Identity, "elu": nn.ELU,
 }  # fmt: skip

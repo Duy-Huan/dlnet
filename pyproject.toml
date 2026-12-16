@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dlnet"
-version = "2.5.0"
-description = "Framework tu dong thiet ke mang deep learning tu du lieu, dong goi baseline PyTorch"
+version = "2.6.0"
+description = "Framework that designs deep learning networks from data and packages PyTorch baselines"
 requires-python = ">=3.10"
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.5", "pyyaml", "coverage>=7.10"]
+dev = ["pytest>=8", "ruff>=0.5", "pyyaml", "coverage>=7.10", "mypy>=1.10", "types-PyYAML"]
 design = ["numpy", "pandas", "scipy", "scikit-learn", "threadpoolctl", "torch", "pyyaml"]
 
 [project.scripts]
@@ -39,9 +39,56 @@ markers = [
 source = ["dlnet"]
 patch = ["subprocess"]  # count the CLI runs of the e2e tests too
 parallel = true
+branch = true  # every if/loop exit is measured too (v2.9.0), with the same 100% floor
 omit = ["dlnet/__main__.py"]
 
 [tool.coverage.report]
 fail_under = 100  # 100% since v1.9.0 (unit + regression + e2e); a line only a CUDA GPU or Windows runs is marked `# pragma: no cover - <reason>`
 show_missing = true
 skip_covered = true
+
+[tool.mypy]
+python_version = "3.10"
+files = ["dlnet"]
+ignore_missing_imports = true  # scikit-learn, scipy, pandas and friends ship no complete stubs
+
+# Modules that do not pass yet. Each one is listed in qa/reports/2.5.0/mypy-baseline.md with its error
+# count; tighten by fixing a module and deleting it from this list (tests/test_tooling_gates.py keeps
+# the list and the baseline table in step).
+[[tool.mypy.overrides]]
+module = [
+    "dlnet.array_data",
+    "dlnet.cli",
+    "dlnet.cli_schema",
+    "dlnet.cli_util",
+    "dlnet.colab",
+    "dlnet.core",
+    "dlnet.datacard",
+    "dlnet.design_run",
+    "dlnet.diagram",
+    "dlnet.gan_run",
+    "dlnet.generate",
+    "dlnet.hsi_sr_data",
+    "dlnet.mcp_clients",
+    "dlnet.mcp_http",
+    "dlnet.mcp_server",
+    "dlnet.mcp_tools",
+    "dlnet.mcp_tools_explore",
+    "dlnet.mcp_tools_files",
+    "dlnet.mcp_tools_lab",
+    "dlnet.meta",
+    "dlnet.paper_import.card",
+    "dlnet.paper_import.graph",
+    "dlnet.paper_import.tracing",
+    "dlnet.profile",
+    "dlnet.proxies",
+    "dlnet.selfmanage",
+    "dlnet.service",
+    "dlnet.ui_app",
+    "dlnet.ui_mcp",
+    "dlnet.ui_server",
+    "dlnet.unfold",
+    "dlnet.zoo.ops_prim",
+    "dlnet.zoo.ops_prim_tensor"
+]
+ignore_errors = true

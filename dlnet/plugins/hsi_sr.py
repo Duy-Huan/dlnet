@@ -15,6 +15,7 @@ import numpy as np
 import torch
 
 from .. import hsi_sr_data, zoo
+from ..cli_util import EXIT_DATA, CliError
 from ..core import sr_metrics
 from ..zoo import families
 from . import DomainPlugin
@@ -87,6 +88,13 @@ SPACE = {
     "rcan": {"width": [32, 64], "depth": [2, 4]},
     "sspsr": {"width": [32, 64], "depth": [2, 4]},
     "fcnn3d": {"width": [8, 16], "depth": [2, 3]},
+    "swinir": {"width": [32, 64], "depth": [1, 2]},  # SwinIR RSTB blocks (v2.6.0 transformer line)
+    "mst": {"width": [32, 64], "depth": [1, 2]},  # MST++ spectral attention blocks
+    "unfold": {"width": [16, 32], "depth": [2, 4]},  # unrolled proximal gradient (hybrid line)
+    "lowrank": {
+        "width": [32, 64],
+        "depth": [2, 4],
+    },  # CP convolution + spectral subspace (tensor line)
 }
 # Adam-type learning rates of the SR literature are 1e-4..2e-4 for 300+ epochs; a short search budget
 # needs larger steps. Small batches: one tile already holds every band.
@@ -102,6 +110,9 @@ class HSISuperResolutionPlugin(DomainPlugin):
     train_template = TRAIN_PY
     test_template = TEST_PY
     metric_keys = ("psnr", "ssim", "sam", "ergas")
+    formats = (".npz", ".mat", ".npy")
+    tasks = ("super_resolution",)
+    split_unit = "cube (tile when fewer than 5 cubes)"
     zoo_train: ClassVar[dict] = TRAIN
 
     def add_arguments(self, parser):
@@ -131,7 +142,7 @@ class HSISuperResolutionPlugin(DomainPlugin):
             d = hsi_sr_data.build(cubes, scale=args.scale, patch=args.sr_patch, seed=args.seed,
                                   degradation=args.degrade)  # fmt: skip
         except ValueError as e:
-            raise SystemExit(f"hsi_sr: {e}") from None
+            raise CliError(f"hsi_sr: {e}", EXIT_DATA, error_id="E-DATA-UNUSABLE") from None
         d["keys"] = {"cube_key": key}
         i = d["info"]
         print(f"[hsi_sr] {i['cubes']} cube(s) {i['cube_shape']}, x{i['scale']} ({i['degradation']}), tiles "

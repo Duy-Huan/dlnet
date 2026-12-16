@@ -1,0 +1,9 @@
+ROW FAIL RuntimeError: could not prepare a run: t/cli.py", line 583, in _design
+  File "dlnet/export.py", line 299, in export
+  File "shutil.py", line 435, in copy
+  File "shutil.py", line 273, in copyfile
+  File "shutil.py", line 170, in _fastcopy_sendfile
+  File "shutil.py", line 150, in _fastcopy_sendfile
+OSError: [Errno 27] File too large: '/opt/dlnet/_internal/dlnet/core.py' -> '/tmp/dlnet-qa.MHAZHf/donnees-日本語/ws/runs/r0/.dlnet_export_tmp/top1_mlp/core.py'
+[PYI-3601787:ERROR] Failed to execute script 'entry' due to unhandled exception!
+

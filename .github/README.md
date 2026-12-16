@@ -1,38 +1,39 @@
-# Quy trinh nhanh & CI/CD
+# Branch flow and CI/CD
 
-Chi co 2 nhanh: `dev` (phat trien, push truc tiep) va `main` (on dinh, khong push truc tiep).
-Khong tao them nhanh khac. Khi push vao `dev` va CI xanh, `promote.yml` tu tao PR `dev -> main` va merge.
+There are only two branches: `dev` (development, direct pushes) and `main` (stable, no direct pushes).
+Do not create other long-lived branches. When `dev` is pushed and CI is green, `promote.yml` opens a `dev -> main` PR and merges it.
 
-## Thiet lap thu cong tren GitHub (mot lan)
-1. **Settings -> Actions -> General -> Workflow permissions**: *Read and write permissions* va tick
+## One-time manual setup on GitHub
+1. **Settings -> Actions -> General -> Workflow permissions**: *Read and write permissions*, and tick
    *Allow GitHub Actions to create and approve pull requests*.
-2. **Settings -> General -> Pull Requests**: bat *Allow auto-merge*; TAT *Automatically delete head branches*
-   (neu bat, `dev` co the bi xoa sau khi merge).
-3. **Settings -> Branches** (hoac Rulesets), rule cho `main`:
+2. **Settings -> General -> Pull Requests**: enable *Allow auto-merge*; turn OFF *Automatically delete head branches*
+   (if it is on, `dev` may be deleted after a merge).
+3. **Settings -> Branches** (or Rulesets), rule for `main`:
    - Require a pull request before merging
-   - Require status checks: `lint`, `test (py3.10)`, `test (py3.11)`, `test (py3.12)`, `regression`, `e2e`
-   - Block force pushes, khong cho xoa nhanh
-4. Rule cho `dev`: Require status checks (`lint`, `test ...`, `regression`, `e2e`), block force pushes, khong cho xoa nhanh.
-5. Dat `dev` lam nhanh mac dinh.
-6. **Settings -> Rules -> Rulesets -> New tag ruleset**: pattern `v*`, chan xoa va chan cap nhat tag (tag phat hanh la bat bien). Workflow `release.yml` van tao tag duoc (khong dua bot vao danh sach chan tao).
-7. Release dung `GITHUB_TOKEN` voi `contents: write` (da co trong Workflow permissions o muc 1).
+   - Require status checks: `lint`, `typecheck (mypy)`, `test (py3.10)`, `test (py3.11)`, `test (py3.12)`, `regression`, `e2e`
+   - Block force pushes and branch deletion
+4. Rule for `dev`: require status checks (`lint`, `test ...`, `regression`, `e2e`), block force pushes and branch deletion.
+5. Make `dev` the default branch.
+6. **Settings -> Rules -> Rulesets -> New tag ruleset**: pattern `v*`, block deletion and updates of tags (release tags are immutable). `release.yml` can still create tags (do not put the bot on the creation block list).
+7. The release uses `GITHUB_TOKEN` with `contents: write` (already granted by the Workflow permissions in step 1).
 
-Luu y: CI khong co trigger `pull_request` (PR do `GITHUB_TOKEN` tao chua tung chay duoc job nao). Cac check
-(`lint`, `test`, `regression`, `e2e`) chay tren push vao `dev` va gan vao dung SHA, nen van thoa dieu kien merge vao `main`.
+Note: CI has no `pull_request` trigger (a PR created by `GITHUB_TOKEN` has never run any job). The checks
+(`lint`, `test`, `regression`, `e2e`) run on pushes to `dev` and attach to the exact SHA, so they still satisfy the merge rule for `main`.
 
-## Cac job CI
-| Job | Chay gi | Muc dich |
+## CI jobs
+| Job | What it runs | Purpose |
 |---|---|---|
-| `lint` | `ruff check`, `ruff format --check` | style, loi tinh |
-| `test (py3.10-3.12)` | `pytest -m "not e2e"` voi torch CPU; **fail neu co test bi skip** | unit + regression tren 3 ban Python |
-| `regression` | `pytest -m regression` | ten rieng de thay ngay khi mot loi cu quay lai |
-| `e2e` | `pytest -m e2e` | CLI that -> goi xuat ra -> `pytest` va `train.py` trong goi (tabular + HSI) |
+| `lint` | `ruff check`, `ruff format --check`, `shellcheck` | style, static errors, shell scripts |
+| `typecheck (mypy)` | `mypy` (modules not clean yet are exempt in `pyproject.toml`) | type errors |
+| `test (py3.10-3.12)` | `pytest -m "not e2e"` with CPU torch; **fails if any test is skipped** | unit + regression on 3 Python versions |
+| `regression` | `pytest -m regression` | a separate name, so an old bug coming back is obvious |
+| `e2e` | `pytest -m e2e` | real CLI -> exported package -> `pytest` and `train.py` inside the package (tabular + HSI) |
 
-Moi tuan (thu Hai 03:17 UTC) CI tu chay lai tren nhanh mac dinh de bat loi do nang cap torch/scikit-learn.
-`promote.yml` goi ca `ci.yml`, nen `dev -> main` chi xay ra khi moi job tren xanh.
+Every week (Monday 03:17 UTC) CI reruns on the default branch to catch breakage from torch/scikit-learn upgrades.
+`promote.yml` calls `ci.yml`, so `dev -> main` only happens when every job above is green.
 
 ## Release
-`promote.yml` goi `release.yml` ngay sau khi merge dev vao main. `release.yml` doc `version` trong `pyproject.toml`;
-neu chua co tag `vX.Y.Z` thi kiem tra (`scripts/release.py check`), build wheel, thu cai, roi tao tag va GitHub Release
-voi ghi chu lay tu `CHANGELOG.md`. Chay tay: **Actions -> Release -> Run workflow** (dung khi auto-merge bi tre).
-Quy trinh day du: `agent.md` §11.2 va `skills/release/SKILL.md`.
+`promote.yml` calls `release.yml` right after dev is merged into main. `release.yml` reads `version` in `pyproject.toml`;
+if there is no tag `vX.Y.Z` yet, it checks (`scripts/release.py check`), builds the wheel, test-installs it, then creates the tag and the
+GitHub Release with notes taken from `CHANGELOG.md`. Manual run: **Actions -> Release -> Run workflow** (use it when auto-merge is delayed).
+Full procedure: `agent.md` §11.2 and `skills/release/SKILL.md`.
