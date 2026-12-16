@@ -221,6 +221,16 @@ Ported from the authors' code (read in full, pinned commits) and compared numeri
 
 Differences from the original: no dropout or stochastic depth; the `attn_mask` buffer is computed from the size at each call (so any size works); the block pads to a multiple of the window by reflection (replication for tiny maps) and crops, where SwinIR pads outside the network. The full MST / MST++ U-shaped networks and SwinIR's up-sampling tail are not ported: the trunk is the zoo's `srN` head.
 
+### v2.10.0: invertible coupling block, written from the CDDFuse paper (`dlnet/zoo/ops_inn.py`)
+
+Source: Zhao et al., "CDDFuse" (CVPR 2023, arXiv:2211.14461), eq. 4, written from the paper alone. The repository (Zhaozixiang1228/MMIF-CDDFuse, no licence file) was not read for this op and nothing was copied; MCNet and HSSDCT (no licence file either) were not ported (see `doc/library-catalog.md`).
+
+| Original | Op in DLNet | Differences |
+|---|---|---|
+| eq. 4: K invertible affine-coupling layers, `y2 = x2 + I1(x1)`, `y1 = x1 * exp(I2(y2)) + I3(y2)` | `inn_coupling_block` | the paper leaves K, the channel split and the inner mappings open ("any mapping", a MobileNetV2 bottleneck residual block): here K and the expansion ratio are parameters, the split is C / 2, each I is 1x1 expand, 3x3 depthwise, 1x1 project; the exponent is soft-clamped, `exp(2 tanh(s / 2))`; the last projections start at zero (identity at initialisation) |
+
+Cross-check: none against an original (there is none to run: written from the paper). The claim is limited to what the paper states: `tests/test_ops_inn.py` checks eq. 4 literally on one layer and the exact inverse for random weights (to float rounding, 3 widths and depths). The rest of CDDFuse (Restormer and Lite Transformer blocks, decoder, the two-stage loss) is defined in the paper only by citation and is not ported.
+
 ### v2.10.0: HSI super-resolution, CST line (`dlnet/zoo/ops_hsisr_cst.py`)
 
 Source: [Tomchenshi/CST](https://github.com/Tomchenshi/CST), MIT (LICENSE read in the clone), commit `23974f8a517b` (`network/CST.py`, `network/csa.py`, `common.py`); Chen et al., "Cross-Scope Spatial-Spectral Transformer for Hyperspectral Image Super-Resolution" (arXiv:2311.17340). The cross-window attention builds on the Cross Aggregation Transformer and CrossFormer code the repository cites; only the CST files were read and ported.
