@@ -129,12 +129,12 @@ def test_image_family():
 
 
 def test_dense_samples_sometimes_carry_decoder_attention():
-    """space._sample_dense adds scSE to some U-Net decoders (lost by chance when the grammar grew)."""
+    """space._sample_dense adds scSE to some U-Net decoders (lost by chance when the grammar grew: the seeds are fixed, so 300 of them keep the check stable as ops are added)."""
     import numpy as np
 
     from dlnet.zoo import space
 
-    specs = [space._sample_dense((3, 16, 16), np.random.default_rng(s), 8) for s in range(60)]
+    specs = [space._sample_dense((3, 16, 16), np.random.default_rng(s), 8) for s in range(300)]
     assert any(sp.get("attention") == "scse" for sp in specs)
 
 
