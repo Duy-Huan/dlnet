@@ -371,7 +371,7 @@ PLAN: list[dict[str, Any]] = [
     ),
     _row(
         GRAPH,
-        "PyG layers that need edge features, node types, point coordinates or sparse-only machinery: NNConv, GINEConv, CGConv, RGCNConv, RGATConv, HGTConv, HANConv, PNAConv, PointNetConv, XConv, SplineConv, HypergraphConv",
+        "PyG layers that need edge features, node types, point coordinates or sparse-only machinery: NNConv, GINEConv, RGCNConv, RGATConv, HGTConv, HANConv, PointNetConv, XConv, SplineConv, HypergraphConv",
         "pyg-team/pytorch_geometric",
         "MIT",
         "message-passing layers on a dense adjacency",
@@ -381,12 +381,12 @@ PLAN: list[dict[str, Any]] = [
     ),
     _row(
         GRAPH,
-        "PyG layers batch 2: ClusterGCNConv, FAConv, MFConv, GeneralConv, GENConv, FiLMConv, MixHopConv, DNAConv, EGConv, AntiSymmetricConv",
+        "PyG layers batch 2: ClusterGCNConv, FAConv, MFConv, GeneralConv, GENConv, FiLMConv, MixHopConv, DNAConv, EGConv, AntiSymmetricConv, CGConv, PNAConv",
         "pyg-team/pytorch_geometric",
         "MIT",
         "message-passing layers on a dense adjacency",
         "planned",
-        reason="not read yet: candidates that may fit the dense kind without edge features; each is ported only with a same-weights comparison against the PyG layer, as in batch 1 (scripts/verify_pyg.py)",
+        reason="not read yet, stopped by decision (the zoo expansion is paused while the lab framework is built): candidates that may fit the dense kind without edge features (CGConv and PNAConv take edge features only optionally; PNAConv also needs a degree histogram); each is ported only with a same-weights comparison against the PyG layer, as in batch 1 (scripts/verify_pyg.py)",
         commit="d1f2f8642387",
     ),
     _row(
