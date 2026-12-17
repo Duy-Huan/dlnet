@@ -142,6 +142,7 @@ OUTPUTS = {
     "dlnet_export": out({**JOB, "format": S, "path": S, "bytes": {"type": ["integer", "null"]}}),
     "dlnet_delete_run": out({"deleted": S, "files": I, "bytes": I}, ["deleted"]),
     "dlnet_skills": out({"skills": {**A, "items": O}, "skill": O, "text": S}),
+    "dlnet_toolbox": out({"functions": {**A, "items": O}, "total": I, "function": O, "text": S}),
     "dlnet_example": out(
         {
             "examples": {**A, "items": O},
@@ -381,6 +382,17 @@ TOOLS = [
          "troubleshooting, reproducible studies). Without `name`: the list with descriptions, triggers and the "
          "tools each one uses. With `name`: the whole skill. Also served as the resources dlnet://skills/<name>.",
          {"name": {**S, "description": "skill name, e.g. dlnet-design-workflow (default: list them all)"}}),
+    tool("dlnet_toolbox", "Domain toolbox functions: list, search, describe",
+         "Read-only index of the classical NumPy/SciPy functions in the DLNet toolboxes (for example the "
+         "hyperspectral `hsi.*` functions: target detection, unmixing, band selection, denoising, "
+         "pansharpening, superpixels). `action`: list (optionally one `domain`), search (`query` matches names, "
+         "summaries, docstrings and citations) or describe (`name`, full or unique short name: signature, "
+         "paper citation, docstring and an example). It does not run a function; call it from Python with "
+         "`from dlnet.toolbox.hsi import ...`.",
+         {"action": {**S, "enum": ["list", "search", "describe"], "default": "list"},
+          "domain": {**S, "description": "list, search: only this domain, e.g. hsi"},
+          "query": {**S, "description": "search: keyword text"},
+          "name": {**S, "description": "describe: function name, e.g. hsi.sam or sam"}}),
     tool("dlnet_example", "Example notebooks: list, show, copy, import, check, run, status, results, register",
          "Work with DLNet example notebooks (percent-cell `example.py` + `example.ipynb`). "
          "`action`: list (built-in and workspace examples), show (metadata + README + script), "
@@ -420,7 +432,8 @@ design ranked where it did) -> dlnet_read_file (report.md, model.py; also MCP re
 dlnet_train -> dlnet_predict / dlnet_export (ONNX, TorchScript) on a package; dlnet_archive to \
 download, dlnet_delete_run to clean up. dlnet_skills lists and reads the DLNet skills (how to use \
 these tools well: reading a verdict honestly, picking a plugin, troubleshooting): read the one that \
-fits before you start a task. A file over 5 MB is written in pieces with dlnet_write_file \
+fits before you start a task. dlnet_toolbox lists, searches and describes the classical domain functions \
+(HSI detectors, unmixing, band selection ...) with their paper citations. A file over 5 MB is written in pieces with dlnet_write_file \
 (`offset`). Report numbers exactly as the tools return them (validation mean ± std and the single \
 test evaluation); do not invent results."""
 

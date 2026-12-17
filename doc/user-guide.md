@@ -529,7 +529,7 @@ Below `full` the agent's own file tools get the limits the DLNet tools already h
 **Limits.** An answer may take up to 30 minutes (`DLNET_CHAT_TIMEOUT` seconds to change it). One message at a time per chat. The agent CLI must be on the same machine as `dlnet chat`; the official container image does not include them.
 ### DLNet skills for AI agents
 
-A skill is a short Markdown playbook (`SKILL.md`, with `name`, `description`, `triggers` and `tools` in its header) that tells an agent how to use DLNet well. Nine ship with the package: `dlnet-quickstart`, `dlnet-design-workflow`, `dlnet-pick-data-and-plugin`, `dlnet-read-results-honestly`, `dlnet-compose-architecture`, `dlnet-train-export-predict`, `dlnet-hsi-super-resolution`, `dlnet-troubleshoot`, `dlnet-research-study`.
+A skill is a short Markdown playbook (`SKILL.md`, with `name`, `description`, `triggers` and `tools` in its header) that tells an agent how to use DLNet well. Ten ship with the package: `dlnet-quickstart`, `dlnet-design-workflow`, `dlnet-pick-data-and-plugin`, `dlnet-read-results-honestly`, `dlnet-compose-architecture`, `dlnet-train-export-predict`, `dlnet-hsi-super-resolution`, `dlnet-troubleshoot`, `dlnet-research-study`, `dlnet-toolbox`.
 
 ```bash
 dlnet skills list [--json]                    # names and descriptions
@@ -555,6 +555,8 @@ dlnet toolbox list [--domain hsi] [--json]   # list registered functions
 dlnet toolbox search anomaly [--json]        # search by keyword across names, summaries and docs
 dlnet toolbox doc hsi.fcls [--json]          # show signature, reference paper and usage example
 ```
+
+Group 2 adds target detection (`hsi.cem`, `hsi.matched_filter`, `hsi.ace`), `hsi.sam_classify`, PPI endmembers (`hsi.ppi`), `hsi.band_selection` (variance, or mutual information with labels computed on training pixels only), `hsi.mnf_denoise`, Brovey and PCA pansharpening, and `hsi.slic` superpixels; each docstring names its paper. An AI agent over MCP uses the read-only tool `dlnet_toolbox` (`action` `list`, `search` or `describe`) and the skill `dlnet-toolbox`; the tool only describes, the function is called from Python (`from dlnet.toolbox.hsi import ace`).
 
 The generated reference table of all registered functions is in [toolbox.md](toolbox.md).
 
