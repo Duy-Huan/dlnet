@@ -4414,6 +4414,10 @@
   "group": "ui",
   "what": "dashboard script js/charts.js loads"
  },
+ "ui:asset:js/chat_dock.js": {
+  "group": "ui",
+  "what": "dashboard script js/chat_dock.js loads"
+ },
  "ui:asset:js/chrome.js": {
   "group": "ui",
   "what": "dashboard script js/chrome.js loads"
@@ -4434,9 +4438,17 @@
   "group": "ui",
   "what": "dashboard script js/forms.js loads"
  },
+ "ui:asset:js/jobs_popover.js": {
+  "group": "ui",
+  "what": "dashboard script js/jobs_popover.js loads"
+ },
  "ui:asset:js/main.js": {
   "group": "ui",
   "what": "dashboard script js/main.js loads"
+ },
+ "ui:asset:js/pages/coming.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/coming.js loads"
  },
  "ui:asset:js/pages/commands.js": {
   "group": "ui",
@@ -4449,6 +4461,10 @@
  "ui:asset:js/pages/files.js": {
   "group": "ui",
   "what": "dashboard script js/pages/files.js loads"
+ },
+ "ui:asset:js/pages/home.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/home.js loads"
  },
  "ui:asset:js/pages/jobs.js": {
   "group": "ui",
@@ -4486,9 +4502,9 @@
   "group": "ui",
   "what": "dashboard script js/pages/runs.js loads"
  },
- "ui:asset:js/pages/start.js": {
+ "ui:asset:js/pages/settings.js": {
   "group": "ui",
-  "what": "dashboard script js/pages/start.js loads"
+  "what": "dashboard script js/pages/settings.js loads"
  },
  "ui:asset:js/pages/system.js": {
   "group": "ui",
@@ -4602,57 +4618,81 @@
   "group": "ui",
   "what": "dashboard form `zoo`"
  },
- "ui:page:connect": {
+ "ui:page:editor": {
   "group": "ui",
-  "what": "dashboard page #/connect"
+  "what": "dashboard page #/editor"
  },
- "ui:page:connect/system": {
+ "ui:page:examples": {
   "group": "ui",
-  "what": "dashboard page #/connect/system"
+  "what": "dashboard page #/examples"
  },
- "ui:page:designs": {
+ "ui:page:home": {
   "group": "ui",
-  "what": "dashboard page #/designs"
+  "what": "dashboard page #/home"
  },
- "ui:page:designs/model": {
+ "ui:page:home/new": {
   "group": "ui",
-  "what": "dashboard page #/designs/model"
+  "what": "dashboard page #/home/new"
  },
- "ui:page:designs/models": {
+ "ui:page:projects": {
   "group": "ui",
-  "what": "dashboard page #/designs/models"
+  "what": "dashboard page #/projects"
  },
- "ui:page:designs/run": {
+ "ui:page:projects/files": {
   "group": "ui",
-  "what": "dashboard page #/designs/run"
+  "what": "dashboard page #/projects/files"
  },
- "ui:page:files": {
+ "ui:page:results": {
   "group": "ui",
-  "what": "dashboard page #/files"
+  "what": "dashboard page #/results"
  },
- "ui:page:lab": {
+ "ui:page:results/model": {
   "group": "ui",
-  "what": "dashboard page #/lab"
+  "what": "dashboard page #/results/model"
  },
- "ui:page:lab/commands": {
+ "ui:page:results/models": {
   "group": "ui",
-  "what": "dashboard page #/lab/commands"
+  "what": "dashboard page #/results/models"
  },
- "ui:page:lab/jobs": {
+ "ui:page:results/run": {
   "group": "ui",
-  "what": "dashboard page #/lab/jobs"
+  "what": "dashboard page #/results/run"
  },
- "ui:page:start": {
+ "ui:page:settings": {
   "group": "ui",
-  "what": "dashboard page #/start"
+  "what": "dashboard page #/settings"
  },
- "ui:page:start/new": {
+ "ui:page:settings/ai": {
   "group": "ui",
-  "what": "dashboard page #/start/new"
+  "what": "dashboard page #/settings/ai"
  },
- "ui:page:start/workspace": {
+ "ui:page:settings/system": {
   "group": "ui",
-  "what": "dashboard page #/start/workspace"
+  "what": "dashboard page #/settings/system"
+ },
+ "ui:page:settings/workspace": {
+  "group": "ui",
+  "what": "dashboard page #/settings/workspace"
+ },
+ "ui:page:toolbox": {
+  "group": "ui",
+  "what": "dashboard page #/toolbox"
+ },
+ "ui:page:toolbox/commands": {
+  "group": "ui",
+  "what": "dashboard page #/toolbox/commands"
+ },
+ "ui:page:toolbox/jobs": {
+  "group": "ui",
+  "what": "dashboard page #/toolbox/jobs"
+ },
+ "ui:page:toolbox/trials": {
+  "group": "ui",
+  "what": "dashboard page #/toolbox/trials"
+ },
+ "ui:state:chat.empty": {
+  "group": "ui",
+  "what": "dashboard state `chat.empty`"
  },
  "ui:state:common.loading": {
   "group": "ui",
@@ -4694,25 +4734,25 @@
   "group": "ui",
   "what": "dashboard state `models.empty`"
  },
- "ui:state:notfound.designs": {
+ "ui:state:notfound.home": {
   "group": "ui",
-  "what": "dashboard state `notfound.designs`"
- },
- "ui:state:notfound.lab": {
-  "group": "ui",
-  "what": "dashboard state `notfound.lab`"
+  "what": "dashboard state `notfound.home`"
  },
  "ui:state:notfound.lead": {
   "group": "ui",
   "what": "dashboard state `notfound.lead`"
  },
- "ui:state:notfound.start": {
+ "ui:state:notfound.results": {
   "group": "ui",
-  "what": "dashboard state `notfound.start`"
+  "what": "dashboard state `notfound.results`"
  },
  "ui:state:notfound.title": {
   "group": "ui",
   "what": "dashboard state `notfound.title`"
+ },
+ "ui:state:notfound.toolbox": {
+  "group": "ui",
+  "what": "dashboard state `notfound.toolbox`"
  },
  "ui:state:runs.empty": {
   "group": "ui",

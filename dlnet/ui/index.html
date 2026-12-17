@@ -14,25 +14,28 @@
 <a id="skip" class="skip" href="#view" data-i18n="chrome.skip"></a>
 <div id="banner" class="banner" role="alert" hidden></div>
 <header class="topbar">
-  <a class="brand" href="#/start"><img src="/static/favicon.svg" alt="" width="22" height="22"><span>DLNet</span><span id="ver" class="ver mono"></span></a>
-  <a id="new-design" class="btn primary" href="#/start/new" data-i18n="runs.new"></a>
-  <a id="ws-link" class="ws mono" href="#/start/workspace"></a>
-  <button id="theme" class="chip" type="button"></button>
+  <a class="brand" href="#/home"><img src="/static/favicon.svg" alt="" width="22" height="22"><span>DLNet</span><span id="ver" class="ver mono"></span></a>
+  <nav id="main-nav" class="nav">
+    <a data-nav="home" href="#/home" aria-keyshortcuts="Alt+1"><span class="ico" data-ico="home"></span><span data-i18n="nav.home"></span></a>
+    <a data-nav="projects" href="#/projects" aria-keyshortcuts="Alt+2"><span class="ico" data-ico="projects"></span><span data-i18n="nav.projects"></span></a>
+    <a data-nav="editor" href="#/editor" aria-keyshortcuts="Alt+3"><span class="ico" data-ico="editor"></span><span data-i18n="nav.editor"></span></a>
+    <a data-nav="toolbox" href="#/toolbox" aria-keyshortcuts="Alt+4"><span class="ico" data-ico="toolbox"></span><span data-i18n="nav.toolbox"></span></a>
+    <a data-nav="examples" href="#/examples" aria-keyshortcuts="Alt+5"><span class="ico" data-ico="examples"></span><span data-i18n="nav.examples"></span></a>
+    <a data-nav="results" href="#/results" aria-keyshortcuts="Alt+6"><span class="ico" data-ico="results"></span><span data-i18n="nav.results"></span></a>
+  </nav>
+  <div class="tools">
+    <button id="chat-toggle" class="tool" type="button" aria-expanded="false" aria-controls="chat-dock" aria-keyshortcuts="Alt+C"><span class="ico" data-ico="chat"></span><span data-i18n="nav.chat"></span></button>
+    <button id="jobs-toggle" class="tool" type="button" aria-expanded="false" aria-controls="jobs-pop" aria-keyshortcuts="Alt+J"><span class="ico" data-ico="jobs"></span><span data-i18n="nav.jobs"></span><span id="jobs-badge" class="badge" hidden></span></button>
+    <a id="settings-link" class="tool" data-nav="settings" href="#/settings" aria-keyshortcuts="Alt+S"><span class="ico" data-ico="settings"></span><span data-i18n="nav.settings"></span><span id="mcp-dot" class="dot"></span></a>
+  </div>
+  <div id="jobs-pop" class="popover" role="dialog" aria-labelledby="jobs-pop-title" hidden></div>
 </header>
-<div class="shell">
-  <aside class="side-nav">
-    <nav id="main-nav" class="nav">
-      <a data-nav="start" href="#/start"><span class="ico" data-ico="start"></span><span data-i18n="nav.start"></span></a>
-      <a data-nav="designs" href="#/designs"><span class="ico" data-ico="designs"></span><span data-i18n="nav.designs"></span></a>
-      <a data-nav="lab" href="#/lab"><span class="ico" data-ico="lab"></span><span data-i18n="nav.lab"></span><span id="jobs-badge" class="badge" hidden></span></a>
-      <a data-nav="files" href="#/files"><span class="ico" data-ico="files"></span><span data-i18n="nav.files"></span></a>
-      <a data-nav="connect" href="#/connect"><span class="ico" data-ico="connect"></span><span data-i18n="nav.connect"></span><span id="mcp-dot" class="dot"></span></a>
-    </nav>
-  </aside>
+<div class="frame">
   <div class="content">
     <div id="subnav"></div>
     <main id="view" tabindex="-1"></main>
   </div>
+  <aside id="chat-dock" class="dock" aria-labelledby="chat-dock-title" hidden></aside>
 </div>
 <div id="modal" class="modal" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>

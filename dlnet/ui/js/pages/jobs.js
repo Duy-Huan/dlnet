@@ -19,14 +19,14 @@ export async function viewJobs(main, _rest, params) {
     const shown = st.jobs.filter(keep);
     put(list, ...(shown.length ? shown.map((j) => h("button", { class: "item" + (j.job_id === st.id ? " on" : ""), type: "button", onclick: () => select(j.job_id) },
       h("span", { class: "two" }, h("span", { class: "mono", title: j.title }, j.title), h("span", { class: "meta" }, t("origin." + j.origin) + " · " + ago(j.created) + (j.run_seconds ? " · " + duration(j.run_seconds) : ""))),
-      statusEl(j.status))) : [empty(t("jobs.empty"), ctaLink("#/start/new", t("runs.new"), true), ctaLink("#/lab/commands", t("nav.commands")))]));
+      statusEl(j.status))) : [empty(t("jobs.empty"), ctaLink("#/home/new", t("runs.new"), true), ctaLink("#/toolbox/commands", t("nav.commands")))]));
   }
   function select(id) {
     st.id = id;
     st.offset = 0;
     st.follow = true;
     logPre.textContent = "";
-    history.replaceState(null, "", "#/lab/jobs?id=" + encodeURIComponent(id));
+    history.replaceState(null, "", "#/toolbox/jobs?id=" + encodeURIComponent(id));
     drawList();
     tick();
   }
@@ -46,7 +46,7 @@ export async function viewJobs(main, _rest, params) {
         h("div", { class: "row u-font-size-12px-color-var-muted" }, statusEl(j.status), t("origin." + j.origin), "·", when(j.created),
           j.run_seconds ? "· " + duration(j.run_seconds) : null, j.error ? h("span", { class: "bad" }, "· " + j.error) : null)),
       h("div", { class: "row" },
-        j.out ? h("a", { class: "btn", href: j.out.startsWith("runs/") && j.out.split("/").length === 2 ? "#/designs/run/" + encodeURIComponent(j.out.split("/")[1]) : fileUrl(j.out) }, t("jobs.output")) : null,
+        j.out ? h("a", { class: "btn", href: j.out.startsWith("runs/") && j.out.split("/").length === 2 ? "#/results/run/" + encodeURIComponent(j.out.split("/")[1]) : fileUrl(j.out) }, t("jobs.output")) : null,
         h("a", { class: "btn", href: fileUrl(j.log, true) }, t("jobs.download_log")),
         busy(j.status) ? h("button", { type: "button", class: "danger", onclick: act(async () => { await api("POST", "/api/job/cancel", { id: j.job_id }); toast(t("run.cancelled")); tick(); }) }, t("jobs.cancel")) : null));
     put(detail, headEl, cmd ? h("details", { class: "u-margin-bottom-10px" }, h("summary", { class: "hint" }, t("run.command")),
@@ -65,7 +65,7 @@ export async function viewJobs(main, _rest, params) {
   await tick();
   let n = 0;
   everyWhenBusy(1500, async () => {
-    if (S.view !== "lab/jobs") return;
+    if (S.view !== "toolbox/jobs") return;
     try { if (++n % 3 === 0) await load(); await tick(); } catch (e) { /* next tick */ }
   }, () => st.jobs.some((j) => busy(j.status)));
 }

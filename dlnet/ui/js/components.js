@@ -1,8 +1,8 @@
 /* Reusable pieces: toast, buttons that run async actions, tables, empty states, breadcrumbs, the
  * accessible modal dialog, the folder picker and the sub-navigation of a section. */
 
-import { api } from "./api.js";
-import { ago, bytes, fmt, h, put, statusEl, store, t } from "./core.js";
+import { api, fileUrl } from "./api.js";
+import { TOKEN, ago, bytes, fmt, h, put, statusEl, store, t } from "./core.js";
 
 export function kv(k, v) { return h("div", { class: "kv" }, h("div", { class: "k" }, k), h("div", { class: "v" }, v)); }
 
@@ -180,8 +180,26 @@ export async function importFromComputer(after) {
   }
 }
 
+/** Uploads browser files into the workspace (data/ for data, papers/ for paper cards). Returns the workspace paths
+ * stored, or null when one failed (the reason is already a toast). Shared by Files and Home. */
+export async function uploadFiles(files) {
+  const done = [];
+  for (const f of files) {
+    const dest = (/\.ya?ml$/i.test(f.name) ? "papers/" : "data/") + f.name.replace(/[^\w.-]/g, "_");
+    toast(t("files.uploading", { name: f.name }));
+    let r;
+    try { r = await fetch(fileUrl(dest).split("?")[0], { method: "PUT", body: f, headers: { "X-DLNet-Token": TOKEN } }); }
+    catch (e) { toast(t("error.offline")); return null; }
+    if (r.status === 401) { toast(t("error.expired")); return null; }
+    if (!r.ok) { toast(((await r.json().catch(() => ({}))).error) || r.statusText); return null; }
+    done.push(dest);
+  }
+  toast(t("files.uploaded", { n: files.length }));
+  return done;
+}
+
 export function jobItem(j) {
-  return h("a", { class: "item", href: "#/lab/jobs?id=" + encodeURIComponent(j.job_id) },
+  return h("a", { class: "item", href: "#/toolbox/jobs?id=" + encodeURIComponent(j.job_id) },
     h("span", { class: "two" }, h("span", { class: "mono", title: j.title }, j.title), h("span", { class: "meta" }, t("origin." + j.origin) + " · " + ago(j.created))),
     statusEl(j.status));
 }

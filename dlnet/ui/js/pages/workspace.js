@@ -10,7 +10,7 @@ export async function viewWorkspace(main) {
       await api("POST", "/api/workspace", { path, create });
       await loadState();
       toast(t("ws.opened", { path: S.state.workspace }));
-      location.hash = "#/start";
+      location.hash = "#/home";
     } catch (e) { toast(e.message); }
   }
   const recent = S.state.recent || [];

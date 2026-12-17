@@ -1,6 +1,6 @@
 import { api, tool } from "../api.js";
 import { act, copy, head, kv, table, toast } from "../components.js";
-import { bytes, h, put, reload, t } from "../core.js";
+import { bytes, h, put, reload, statusEl, t } from "../core.js";
 
 /** "Check for updates": asks the server only when pressed (the server runs `dlnet update --check --json`). */
 function updateCard() {
@@ -20,9 +20,24 @@ function updateCard() {
   return h("section", {}, h("h2", {}, t("update.title")), h("p", { class: "hint" }, t("update.hint")), h("div", { class: "row gap-bottom" }, btn), out);
 }
 
+/** The health check (what works on this computer and what to fix); it moved here from the old Start page. */
+function doctorCard() {
+  const box = h("div", { class: "list" });
+  const tone = { ok: "ready", warn: "stale", fail: "failed" };
+  async function load(offline) {
+    const r = await api("GET", "/api/doctor" + (offline ? "?offline=1" : ""));
+    put(box, ...r.checks.map((c) => h("div", { class: "row" }, statusEl(tone[c.status], c.status), h("span", { class: "u-font-weight-500" }, c.name),
+      h("span", { class: "sub" }, c.detail), c.fix ? h("span", { class: "hint" }, t("doctor.fix", { fix: c.fix })) : null)));
+  }
+  load(true).catch((e) => put(box, h("p", { class: "bad" }, e.message)));
+  return h("section", { class: "card" }, h("h2", {}, t("doctor.title")), h("p", { class: "hint" }, t("doctor.lead")), box,
+    h("p", { class: "hint" }, t("doctor.sample")),
+    h("button", { class: "btn", type: "button", onclick: act(() => load(false)) }, t("doctor.update_btn")));
+}
+
 export async function viewSystem(main) {
   const gpuBox = h("div", { class: "card" }, h("p", { class: "hint" }, t("files.detecting")));
-  const runEnv = (values) => act(async () => { const r = await api("POST", "/api/command", { command: "env", values }); location.hash = "#/lab/jobs?id=" + encodeURIComponent(r.job_id); });
+  const runEnv = (values) => act(async () => { const r = await api("POST", "/api/command", { command: "env", values }); location.hash = "#/toolbox/jobs?id=" + encodeURIComponent(r.job_id); });
   tool("dlnet_env", { action: "status" }).then((e) => {
     const sc = e.scan, tc = e.torch || {};
     put(gpuBox, 
@@ -58,8 +73,8 @@ export async function viewSystem(main) {
   }
   put(main, 
     head(t("system.title"), t("system.lead"),
-      h("button", { type: "button", class: "primary", onclick: act(async () => { const r = await api("POST", "/api/command", { command: "selfcheck", values: {} }); location.hash = "#/lab/jobs?id=" + encodeURIComponent(r.job_id); }) }, t("system.selfcheck"))),
-    infoBox, updateCard(),
+      h("button", { type: "button", class: "primary", onclick: act(async () => { const r = await api("POST", "/api/command", { command: "selfcheck", values: {} }); location.hash = "#/toolbox/jobs?id=" + encodeURIComponent(r.job_id); }) }, t("system.selfcheck"))),
+    doctorCard(), infoBox, updateCard(),
     h("section", {}, h("h2", {}, t("system.gpu")), gpuBox),
     h("section", {}, h("div", { class: "head u-margin-bottom-10px" }, h("h2", { class: "u-margin-0" }, t("system.zoo")), h("div", { class: "row" }, q, kindSel)),
       table([{ label: t("system.col.op") }, { label: t("system.col.kinds") }, { label: t("system.col.tags") }, { label: t("system.col.source") }], zooBody, 640)));

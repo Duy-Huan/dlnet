@@ -6,6 +6,9 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Changed
+- **New dashboard shell** (v2.7.0, package `ui-shell`, `dlnet ui`): the five sections (Start, Designs, Lab, Files, Connect) and the left sidebar are replaced by a top bar, Home | Projects | Editor | Toolbox | Examples | Results, with the Chat toggle, a Jobs popover (running count badge) and the Settings gear on the right. **Home** is the new front door (drop data or pick a workspace file, target column, budget preset, **Design**; "More options" opens the full form; the latest runs). **Results** shows the verdict banner, the ranking and the tabs Diagram / Curves / Confusion / Report / Code. **Settings** holds theme, workspace, AI & MCP (was Connect) and System with the health check (was on Start). Projects, Editor, Toolbox and Examples are real placeholder pages that link to the page that does the job today; Files is under Projects, Trials / Jobs / Commands under Toolbox. A Chat dock (Alt+C, empty until the chat package) and keyboard shortcuts (Alt+1..6, Alt+S, Alt+J) are in. Every old hash (`#/start`, `#/designs/run/<name>`, `#/lab/jobs`, `#/files`, `#/connect/system`, and the nine-page ones) redirects. Tests, the QA matrix inventory and the browser-tier scenarios follow the new routes. See `doc/ui.md`.
+
 ## [2.8.1] - 2026-12-17
 
 ### Fixed
