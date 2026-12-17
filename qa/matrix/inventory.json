@@ -3005,6 +3005,50 @@
   "positional": true,
   "what": "option ids of `dlnet sweep`"
  },
+ "cli:toolbox": {
+  "group": "cli",
+  "what": "command `dlnet toolbox`"
+ },
+ "cli:toolbox:--domain": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --domain of `dlnet toolbox`"
+ },
+ "cli:toolbox:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet toolbox`"
+ },
+ "cli:toolbox:action": {
+  "choices": [
+   "list",
+   "doc",
+   "search"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet toolbox`"
+ },
+ "cli:toolbox:target": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option target of `dlnet toolbox`"
+ },
  "cli:trials": {
   "group": "cli",
   "what": "command `dlnet trials`"
@@ -4597,6 +4641,10 @@
  "ui:form:sweep": {
   "group": "ui",
   "what": "dashboard form `sweep`"
+ },
+ "ui:form:toolbox": {
+  "group": "ui",
+  "what": "dashboard form `toolbox`"
  },
  "ui:form:trials": {
   "group": "ui",

@@ -2918,6 +2918,38 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:toolbox",
+    "cli:toolbox:--domain",
+    "cli:toolbox:--json",
+    "cli:toolbox:action",
+    "cli:toolbox:target"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_toolbox DONE ok=5 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-toolbox",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" toolbox",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet toolbox`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:trials",
     "cli:trials:--amp",
     "cli:trials:--backend",
@@ -16744,6 +16776,7 @@
     "ui:form:standalone",
     "ui:form:start",
     "ui:form:sweep",
+    "ui:form:toolbox",
     "ui:form:trials",
     "ui:form:unfold",
     "ui:form:uninstall",

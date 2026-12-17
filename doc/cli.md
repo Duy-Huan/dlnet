@@ -169,6 +169,17 @@ chat with Claude Code, Codex or agy; the agent calls DLNet's MCP tools (one mess
 | `--timeout` |  |  | seconds one answer may take (default 1800) |
 | `--workspace` |  | `.` | the workspace folder (default: $DLNET_WORKSPACE, else the current folder) |
 
+## `dlnet toolbox`
+
+domain function toolboxes (HSI, ...): list, show docs, or search functions
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `action` | yes |  | list registered functions, show documentation for one, or search by keyword (one of: list, doc, search) |
+| `target` |  |  | doc: function name (e.g. hsi.sam); search: keyword text |
+| `--domain` |  |  | list, search: filter by toolbox domain (e.g. hsi) |
+| `--json` |  |  | print output as JSON |
+
 ## `dlnet trials`
 
 real trainings of designed networks: start, follow, compare, report (trials/<id>/ of the workspace; also in the dashboard and as MCP tools)

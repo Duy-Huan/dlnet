@@ -530,6 +530,18 @@ An agent connected over MCP needs no install: the tool `dlnet_skills` lists and 
 
 The chat of `dlnet ui` / `dlnet chat` (v2.7.0) picks a model from a live list per agent. The list comes from the provider API (when its key is in the environment), from the agent CLI, from `models.json` in the chat config folder or from a built-in list, and every entry says which (`live`, `cli`, `config`, `offline`); an offline list means the live sources did not answer and the page says why. Usage windows (5-hour, 7-day: percent used and when they reset) come from each agent's own interface; a number an agent does not report is shown as unknown, never 0% (Claude's appear after the first turn in DLNet; your Claude settings are not changed). **Continue in...** opens a new session on another agent or model with the goal, pinned files, the latest leaderboard and the last 6 turns as its first prompt. Details: [ui.md](ui.md#chat-models-usage-limits-and-handoff).
 
+### Domain toolboxes (`dlnet toolbox`)
+
+`dlnet/toolbox/` provides plain NumPy/SciPy classical domain functions (data I/O, visualization, preprocessing, transforms, matching, unmixing, detection, clustering), kept separate from the trainable neural modules in `dlnet/zoo/`. Third-party or user packages can register additional toolboxes through the `dlnet.toolboxes` Python entry point group.
+
+```bash
+dlnet toolbox list [--domain hsi] [--json]   # list registered functions
+dlnet toolbox search anomaly [--json]        # search by keyword across names, summaries and docs
+dlnet toolbox doc hsi.fcls [--json]          # show signature, reference paper and usage example
+```
+
+The generated reference table of all registered functions is in [toolbox.md](toolbox.md).
+
 ## 12. Troubleshooting
 
 | Symptom | Fix |
