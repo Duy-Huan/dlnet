@@ -6,6 +6,9 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Added
+- **Domain toolbox registry and HSI toolbox** (`dlnet/toolbox/`, `dlnet/toolbox/hsi/`): plain NumPy/SciPy classical domain functions registered with name, domain, summary, docstring example, and citation, extensible via the `dlnet.toolboxes` Python entry point group. First HSI group (13 functions): `hsi.read_cube` (`.mat`/`.npy` with optional ENVI `.hdr`/`.json` header), `hsi.colorize` (RGB, CIR, false colour), `hsi.select_bands`, `hsi.resample_bands` (linear and Gaussian FWHM), `hsi.pca`, `hsi.mnf`, `hsi.sam`, `hsi.sid`, `hsi.spectral_index` (NDVI, NDWI, NDBI, NBR, custom), `hsi.nfindr`, `hsi.fcls`, `hsi.rx_detector`, and `hsi.isodata`. CLI: `dlnet toolbox list|doc <name>|search <text>` (with `--domain`, `--json`, automatically exposed as a dashboard form via `cli_schema`); generated reference at `doc/toolbox.md`.
+
 ## [2.8.1] - 2026-12-17
 
 ### Fixed

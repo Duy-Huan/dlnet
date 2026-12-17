@@ -66,6 +66,8 @@ Optional (does all the steps above in one command, finds Python 3.10–3.13 by i
 
 **DLNet skills for AI agents** (v2.7.0): `dlnet skills list`, `dlnet skills show NAME` and `dlnet skills install claude|codex|agy` give an agent short, checked playbooks for using DLNet (design workflow, reading results honestly, troubleshooting); the MCP tool `dlnet_skills` serves the same text. `skills/` in this repository is different: playbooks for people who change DLNet's code. See [doc/user-guide.md](doc/user-guide.md#dlnet-skills-for-ai-agents).
 
+**Domain toolboxes** (`dlnet/toolbox/`, `dlnet toolbox list|doc|search`): pure NumPy/SciPy classical domain functions separate from the neural module zoo, extensible via the `dlnet.toolboxes` entry point group. Starts with 13 Hyperspectral Imaging (HSI) functions (cube I/O with ENVI/JSON headers, RGB/CIR/false-colour rendering, band selection/resampling, PCA, MNF, SAM, SID, NDVI/NDWI/NDBI/NBR indices, N-FINDR, FCLS unmixing, RX anomaly detection, and ISODATA clustering). Reference: [doc/toolbox.md](doc/toolbox.md).
+
 ## Quick try
 ```bash
 pip install -e ".[design]"

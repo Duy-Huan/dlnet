@@ -120,8 +120,14 @@ def plugins_md() -> str:
     return HEADER + "# Domain plugins\n\n" + intro + "\n" + plugins_cli.table_md()
 
 
+def toolbox_md() -> str:
+    from dlnet import toolbox
+
+    return HEADER + toolbox.toolbox_md()
+
+
 FILES = {"cli.md": cli_md, "zoo.md": zoo_md, "plugins.md": plugins_md,
-         "library-catalog.md": library_md}  # fmt: skip
+         "library-catalog.md": library_md, "toolbox.md": toolbox_md}  # fmt: skip
 
 
 def main() -> int:

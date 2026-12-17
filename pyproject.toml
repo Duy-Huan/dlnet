@@ -16,6 +16,9 @@ design = ["numpy", "pandas", "scipy", "scikit-learn", "threadpoolctl", "torch", 
 [project.scripts]
 dlnet = "dlnet.cli:main"
 
+[project.entry-points."dlnet.toolboxes"]
+hsi = "dlnet.toolbox.hsi:register_hsi"
+
 [tool.setuptools.packages.find]
 include = ["dlnet*"]
 
