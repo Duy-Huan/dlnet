@@ -451,6 +451,18 @@ which model families to try first on a finished run's data, and why (no training
 | `--top` |  | `3` | favoured families (one more slot is reserved) |
 | `--json` |  |  | print JSON (for scripts and AI) |
 
+## `dlnet ide`
+
+launch an optional local VS Code Server (openvscode-server or code-server) on 127.0.0.1
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `action` | yes |  | start \| stop \| status \| url (one of: start, stop, status, url) |
+| `--folder` |  | `.` | workspace or project folder to open (default: current directory) |
+| `--port` |  | `0` | start: loopback port (default: 0, pick a free port) |
+| `--bind` |  | `127.0.0.1` | start: bind address (must be 127.0.0.1) |
+| `--json` |  |  | print JSON output |
+
 ## `dlnet ui`
 
 optional web interface on this machine (the CLI stays the main tool)

@@ -7,6 +7,7 @@ import { S, VERSION, clearTimers, h, put, t } from "./core.js";
 import { viewComing } from "./pages/coming.js";
 import { viewCommands } from "./pages/commands.js";
 import { viewConnect } from "./pages/connect.js";
+import { viewEditor } from "./pages/editor.js";
 import { viewFiles } from "./pages/files.js";
 import { viewHome } from "./pages/home.js";
 import { viewJobs } from "./pages/jobs.js";
@@ -41,6 +42,20 @@ export const ROUTES = {
   "settings/ai": { view: viewConnect, nav: "settings", title: () => t("nav.ai") },
   "settings/system": { view: viewSystem, nav: "settings", title: () => t("nav.system") },
   "settings/workspace": { view: viewWorkspace, nav: "settings", title: () => t("ws.title"), narrow: true },
+  "start": { view: viewStart, nav: "start", title: () => t("nav.overview") },
+  "start/new": { view: viewNew, nav: "start", title: () => t("new.title"), narrow: true },
+  "start/workspace": { view: viewWorkspace, nav: "start", title: () => t("ws.title"), narrow: true },
+  "designs": { view: viewRuns, nav: "designs", title: () => t("nav.runs") },
+  "designs/run": { view: viewRun, nav: "designs", title: () => t("nav.run"), rest: true, need: true, sub: "designs" },
+  "designs/models": { view: viewModels, nav: "designs", title: () => t("nav.models") },
+  "designs/model": { view: viewModel, nav: "designs", title: () => t("nav.model"), rest: true, need: true, sub: "designs/models" },
+  "lab": { view: viewLab, nav: "lab", title: () => t("nav.trials") },
+  "lab/jobs": { view: viewJobs, nav: "lab", title: () => t("nav.jobs") },
+  "lab/commands": { view: viewCommands, nav: "lab", title: () => t("nav.commands"), rest: true },
+  "files": { view: viewFiles, nav: "files", title: () => t("nav.files") },
+  "files/editor": { view: viewEditor, nav: "files", title: () => t("nav.editor") },
+  "connect": { view: viewConnect, nav: "connect", title: () => t("nav.ai") },
+  "connect/system": { view: viewSystem, nav: "connect", title: () => t("nav.system") },
 };
 
 /* the pages of each section, shown as tabs under the top bar (a section with one page shows none) */
@@ -52,6 +67,13 @@ const SECTION_TABS = {
   results: () => [{ key: "results", href: "#/results", label: t("nav.runs") }, { key: "results/models", href: "#/results/models", label: t("nav.models") }],
   settings: () => [{ key: "settings", href: "#/settings", label: t("nav.general") }, { key: "settings/ai", href: "#/settings/ai", label: t("nav.ai") },
     { key: "settings/system", href: "#/settings/system", label: t("nav.system") }, { key: "settings/workspace", href: "#/settings/workspace", label: t("ws.title") }],
+  start: () => [{ key: "start", href: "#/start", label: t("nav.overview") }, { key: "start/new", href: "#/start/new", label: t("new.title") },
+    { key: "start/workspace", href: "#/start/workspace", label: t("ws.title") }],
+  designs: () => [{ key: "designs", href: "#/designs", label: t("nav.runs") }, { key: "designs/models", href: "#/designs/models", label: t("nav.models") }],
+  lab: () => [{ key: "lab", href: "#/lab", label: t("nav.trials") }, { key: "lab/jobs", href: "#/lab/jobs", label: t("nav.jobs") },
+    { key: "lab/commands", href: "#/lab/commands", label: t("nav.commands") }],
+  files: () => [{ key: "files", href: "#/files", label: t("nav.files") }, { key: "files/editor", href: "#/files/editor", label: t("nav.editor") }],
+  connect: () => [{ key: "connect", href: "#/connect", label: t("nav.ai") }, { key: "connect/system", href: "#/connect/system", label: t("nav.system") }],
 };
 
 /* every hash of the earlier layouts (nine pages, then five sections) -> where the page lives now. Two-segment keys win. */

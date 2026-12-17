@@ -101,7 +101,12 @@ class Workspace:
     WRITE_PROTECTED = ("jobs", "runs", "trials", "sweeps", "chats")
     # files a client may not read: the dashboard state holds the MCP token, a chat's meta.json the
     # native session ids of the agent CLIs ("*" matches one folder name)
-    PRIVATE = (("jobs", "dashboard.json"), ("chats", "*", "meta.json"))
+    PRIVATE = (
+        ("jobs", "dashboard.json"),
+        ("jobs", "ide.json"),
+        ("jobs", "ide.token"),
+        ("chats", "*", "meta.json"),
+    )
 
     def write_protected(self, full: Path) -> bool:
         parts = full.relative_to(self.root).parts if full != self.root else ()

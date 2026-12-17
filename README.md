@@ -74,6 +74,8 @@ Optional (does all the steps above in one command, finds Python 3.10–3.13 by i
 
 **Example notebooks** (`dlnet example`): runnable percent-cell notebooks (`example.py` + `example.ipynb`) laid out under `examples/<field>/<topic>/` (indexed in [examples/INDEX.md](examples/INDEX.md)). `dlnet example list|show|open|data|check|run` lists packaged examples, opens one into your own external project folder (with `AGENTS.md`, `.agents/memory.md`, `.gitignore`, `.gitattributes`, `dlnet.project.yaml`), checks structure and split leakage, and runs notebooks via the optional `dlnet[notebook]` extra (`pip install -e ".[notebook]"`). The MCP tool `dlnet_example` exposes the same workflow to AI agents. See [doc/user-guide.md](doc/user-guide.md#example-notebooks-dlnet-example).
 
+**Optional local VS Code Server (`dlnet ide`)**: `dlnet ide start|stop|status|url --folder DIR` launches an externally installed `openvscode-server` or `code-server` on `127.0.0.1` with a mode-`0600` per-workspace connection token (or prints Remote-SSH / Dev Containers guidance when neither is installed). The dashboard embeds it on the **Editor** page (`#/files/editor`) with an exact loopback `frame-src` CSP; containers also ship an opt-in `ide` profile in `compose.yaml` and Quadlet unit `packaging/container/dlnet-ide.container`. See [doc/ui.md](doc/ui.md).
+
 ## Quick try
 ```bash
 pip install -e ".[design]"

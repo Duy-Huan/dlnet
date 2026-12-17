@@ -21,6 +21,9 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 ### Added
 - **Plotting and comparison toolbox (`dlnet/toolbox/plot/`, `dlnet plot`)**: SVG-first, stdlib-only plotting library (`Figure` with `.svg`, `.data()`, `.caption`, `.save(path)`, colour-blind-safe Okabe-Ito palette, light/dark CSS variables, no inline JS; statistics via `dlnet/stats.py`). Includes Group 1 design comparison plots (`ranking_bars`, `paired_difference`, `verdict_strip`, `cd_diagram` per Demsar 2006 with caveat, `seed_variance`, `pareto_front`, `learning_curves`, `budget_vs_score`), Group 2 classification diagnostics (`confusion_matrix`, `per_class_metrics`, `oa_aa_kappa`, `roc_curve`, `pr_curve`, `calibration_curve` + ECE), CLI `dlnet plot list|show <name> --run R --out F` reading `leaderboard.json`/`metrics.jsonl`/`profile.json`, and `scripts/gen_docs.py::render_plot_docs()`.
 
+### Added
+- **Local VS Code Server (`dlnet ide`, `dlnet/ide.py`)**: detects external MIT-licensed `openvscode-server` or `code-server` on `PATH` (never packaged) and launches it on `127.0.0.1` only with a random per-workspace connection token kept mode `0600` in `<folder>/jobs/ide.token` (never logged, never stored in the repo; blocked from `/files/` and `dlnet_read_file`). Supports `dlnet ide start|stop|status|url --folder DIR`, process-group stop, and Remote-SSH / Dev Containers install guidance when neither binary is installed. Added the dashboard **Editor** page (`#/files/editor`) with Start/Stop controls, status line, iframe embed, and exact loopback CSP `frame-src`, plus an optional `ide` profile in `compose.yaml` and Podman Quadlet unit `packaging/container/dlnet-ide.container` (off by default, loopback only).
+
 ## [2.8.1] - 2026-12-17
 
 ### Fixed
