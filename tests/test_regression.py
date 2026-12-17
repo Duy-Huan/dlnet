@@ -2683,8 +2683,8 @@ def test_bug_013_the_custom_budget_input_is_never_re_parented_while_typing():
 def test_bug_014_run_lands_on_the_job_not_on_a_run_page_that_does_not_exist_yet():
     src = _new_js()
     start = src[src.index("async function start()") :]
-    assert "#/designs/run/" not in start.split("catch (e)")[0]
-    assert start.count("#/lab/jobs?id=") >= 2  # the CLI path and the tool path
+    assert "#/results/run/" not in start.split("catch (e)")[0]
+    assert start.count("#/toolbox/jobs?id=") >= 2  # the CLI path and the tool path
 
 
 # ------------------------------------------------- UX-003, UX-005: honest verdict (research QA)

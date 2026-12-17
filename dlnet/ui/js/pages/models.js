@@ -19,17 +19,17 @@ export async function viewModels(main) {
     let rows = models.filter((m) => (!st.run || m.run === st.run) && (!st.q || [m.name, m.run, m.family, m.task].join(" ").toLowerCase().includes(st.q)));
     const key = { val: (m) => -(m.val ?? -Infinity), test: (m) => -(m.test ?? -Infinity), params: (m) => m.params ?? Infinity }[st.sort];
     if (key) rows = rows.slice().sort((a, b) => key(a) - key(b));
-    put(body, ...(rows.length ? [...rows.slice(0, cap).map((m) => clickRow("#/designs/model/" + encodeURIComponent(m.run + "/" + m.name),
+    put(body, ...(rows.length ? [...rows.slice(0, cap).map((m) => clickRow("#/results/model/" + encodeURIComponent(m.run + "/" + m.name),
       m.package ? pick.cell(m.package, m.name) : h("td", {}),
       h("td", {}, m.diagram ? h("img", { class: "thumb", src: fileUrl(m.diagram), alt: "", loading: "lazy" }) : h("span", { class: "tag" }, "—")),
-      h("td", {}, rowLink("#/designs/model/" + encodeURIComponent(m.run + "/" + m.name), h("span", { class: "mono" }, m.name)), h("span", { class: "sub" }, [m.family, m.task].filter(Boolean).join(" · "))),
+      h("td", {}, rowLink("#/results/model/" + encodeURIComponent(m.run + "/" + m.name), h("span", { class: "mono" }, m.name)), h("span", { class: "sub" }, [m.family, m.task].filter(Boolean).join(" · "))),
       h("td", {}, m.run, h("span", { class: "sub" }, "#" + m.rank)),
       h("td", { class: "r num" }, count(m.params)), h("td", { class: "r num" }, count(m.flops)),
       h("td", { class: "r num" }, fmt(m.val), m.val_std ? h("span", { class: "pm" }, " ±" + fmt(m.val_std)) : null),
       h("td", { class: "r num" }, fmt(m.test)),
       h("td", {}, m.trained ? h("span", { class: "tag" }, t("models.trained")) : null))),
       rows.length > cap ? moreRow(9, rows.length - cap, () => { cap += ROW_CAP; draw(); }) : null]
-      : [h("tr", {}, h("td", { colspan: 9 }, models.length ? empty(t("common.no_match")) : empty(t("models.empty"), ctaLink("#/start/new", t("runs.new"), true), ctaLink("#/designs", t("nav.runs")))))]));
+      : [h("tr", {}, h("td", { colspan: 9 }, models.length ? empty(t("common.no_match")) : empty(t("models.empty"), ctaLink("#/home/new", t("runs.new"), true), ctaLink("#/results", t("nav.runs")))))]));
   pick.sync();
   }
   put(main, 

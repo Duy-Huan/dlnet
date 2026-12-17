@@ -52,6 +52,14 @@ export function cliLine(name, options, values) {
   }
   return commandText(argv);
 }
+/** "data/iris.csv" -> "iris-0131-0942": a run name that is readable and (almost) never taken. */
+export function autoRunName(data) {
+  const base = (data || "").split("/").pop().replace(/\.[^.]+$/, "").replace(/[^\w.-]/g, "_");
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  return base + "-" + p(d.getMonth() + 1) + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes());
+}
+
 export const BASIC = ["data", "gt", "out", "budget", "topk", "papers", "paper_recipe"];
 
 /* the header of a CSV: the target column is chosen from it (DLNet cannot guess which one is the label) */

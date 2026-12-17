@@ -21,25 +21,26 @@ import lib
 
 SHELL = "/usr/lib64/chromium-browser/headless_shell"
 NON_ENGLISH = re.compile("[\u00c0-\u024f\u1e00-\u1eff]")
-SECTIONS = [  # (nav label, hash, what the page must show)
-    ("Start", "#/start"),
-    ("Designs", "#/designs"),
-    ("Lab", "#/lab"),
-    ("Files", "#/files"),
-    ("Connect", "#/connect"),
+SECTIONS = [  # (nav label, hash): the six sections of the top bar
+    ("Home", "#/home"),
+    ("Projects", "#/projects"),
+    ("Editor", "#/editor"),
+    ("Toolbox", "#/toolbox"),
+    ("Examples", "#/examples"),
+    ("Results", "#/results"),
 ]
 PAGES = [  # every page the router knows without a parameter, with the user-facing name
-    ("Start", "#/start"),
-    ("New design", "#/start/new"),
-    ("Workspace", "#/start/workspace"),
-    ("Designs (results)", "#/designs"),
-    ("Models", "#/designs/models"),
-    ("Trials", "#/lab"),
-    ("Jobs", "#/lab/jobs"),
-    ("Commands", "#/lab/commands"),
-    ("Files", "#/files"),
-    ("AI connect", "#/connect"),
-    ("Settings / System", "#/connect/system"),
+    *SECTIONS,
+    ("New design (More options)", "#/home/new"),
+    ("Files", "#/projects/files"),
+    ("Trials", "#/toolbox/trials"),
+    ("Jobs", "#/toolbox/jobs"),
+    ("Commands", "#/toolbox/commands"),
+    ("Models", "#/results/models"),
+    ("Settings", "#/settings"),
+    ("AI connect", "#/settings/ai"),
+    ("Settings / System", "#/settings/system"),
+    ("Workspace", "#/settings/workspace"),
 ]
 NAME_JS = """(e) => {
   const lab = e.getAttribute('aria-label'); if (lab) return lab.trim();
@@ -143,7 +144,7 @@ def design_in_ui(d, rep, tag, keyboard):
     """The whole journey: New design form -> Run -> job -> Results -> Trials -> Settings."""
     pg = d.page
     d.take_problems()
-    d.go("#/start/new")
+    d.go("#/home/new")
     time.sleep(1.5)
     if keyboard:
         pg.evaluate("document.activeElement && document.activeElement.blur()")
@@ -184,7 +185,7 @@ def design_in_ui(d, rep, tag, keyboard):
         "went wrong" not in txt.lower() and "no run" not in txt.lower(),
         f"{h}: {txt[:160]}",
     )
-    pg.goto(d.base + "#/lab/jobs")
+    pg.goto(d.base + "#/toolbox/jobs")
     d.settle(1)
     d.shot(f"{tag}-job-started")
     # wait for the job to finish: its leaderboard.json is the last file a design writes
@@ -211,7 +212,7 @@ def design_in_ui(d, rep, tag, keyboard):
     # Results
     txt = ""
     for _ in range(45):  # the run is listed once the job is over: allow the job to finish
-        d.go("#/designs")
+        d.go("#/results")
         txt = d.text()
         if "ui-" + tag in txt:
             break
@@ -239,10 +240,10 @@ def design_in_ui(d, rep, tag, keyboard):
     )
     d.shot(f"{tag}-run-page")
     # Trials and Settings
-    d.go("#/lab")
+    d.go("#/toolbox/trials")
     rep.check(f"[{tag}] Trials page opens after a design", len(d.text()) > 15, d.text()[:100])
     d.shot(f"{tag}-trials")
-    d.go("#/connect/system")
+    d.go("#/settings/system")
     txt = d.text()
     rep.check(
         f"[{tag}] Settings / System shows the installation checks",
@@ -260,7 +261,7 @@ SERVER = {}
 def offline_retry(d, rep):
     """Stop the server under an open page: the page says so; restart it and Retry works."""
     pg = d.page
-    d.go("#/start")
+    d.go("#/home")
     SERVER["stop"]()
     banner = ""
     for _ in range(40):
@@ -309,8 +310,8 @@ def offline_retry(d, rep):
 def run_mouse(d, rep, base, data_csv):
     for label, h in PAGES:
         audit_page(d, label, h, rep, "mouse")
-    # navigating by clicking the five sections
-    d.go("#/start")
+    # navigating by clicking the six sections
+    d.go("#/home")
     for label, h in SECTIONS:
         d.page.click(f"#main-nav a[href='{h}']")
         d.settle(0.8)
@@ -330,7 +331,7 @@ def run_mouse(d, rep, base, data_csv):
         re.search(r"not found|doesn.t exist|no such", d.text(), re.IGNORECASE) is not None,
         d.text()[:120],
     )
-    d.go("#/designs/run/none")
+    d.go("#/results/run/none")
     rep.check(
         "an unknown run is explained",
         len(d.text()) > 15 and lib.TRACE not in d.text(),
@@ -340,20 +341,23 @@ def run_mouse(d, rep, base, data_csv):
     before = d.page.evaluate(
         "document.documentElement.dataset.theme || document.documentElement.className"
     )
-    d.page.click("#theme")
+    d.go("#/settings")
+    d.page.click("#view button.choice:has-text('Dark')")
     after = d.page.evaluate(
         "document.documentElement.dataset.theme || document.documentElement.className"
     )
-    rep.check("the theme button changes the theme", before != after, f"{before} -> {after}")
+    rep.check(
+        "the theme buttons in Settings change the theme", before != after, f"{before} -> {after}"
+    )
     d.shot("mouse-theme-toggled")
-    d.page.click("#theme")
+    d.page.click("#view button.choice:has-text('Auto')")
     design_in_ui(d, rep, "mouse", keyboard=False)
     offline_retry(d, rep)
 
 
 def run_keyboard(d, rep, base, data_csv):
     pg = d.page
-    d.go("#/start")
+    d.go("#/home")
     pg.evaluate("document.activeElement && document.activeElement.blur()")
     pg.keyboard.press("Tab")
     f = pg.evaluate(FOCUS_JS) or {}
@@ -411,8 +415,8 @@ def run_keyboard(d, rep, base, data_csv):
         probs = d.take_problems()
         rep.check(f"{label}: no console / network error while tabbing", not probs, probs[:3])
 
-    # the five sections by keyboard
-    d.go("#/start")
+    # the six sections by keyboard
+    d.go("#/home")
     for label, h in SECTIONS[1:]:
         pg.evaluate("document.activeElement && document.activeElement.blur()")
         reached = False
@@ -431,10 +435,10 @@ def run_keyboard(d, rep, base, data_csv):
                 pg.evaluate("location.hash").startswith(h),
                 pg.evaluate("location.hash"),
             )
-        d.go("#/start")
+        d.go("#/home")
 
     # a dialog: open it by keyboard, Tab stays inside, Esc closes, focus returns
-    d.go("#/start/workspace")
+    d.go("#/settings/workspace")
     opener = None
     for _ in range(40):
         pg.keyboard.press("Tab")

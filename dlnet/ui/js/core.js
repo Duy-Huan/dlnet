@@ -47,24 +47,22 @@ export function put(el, ...kids) {
 }
 
 export const ICONS = {
-  start: ["M3 13h8V3H3z", "M13 21h8V11h-8z", "M3 21h8v-6H3z", "M13 9h8V3h-8z"],
-  designs: ["M12 3l8 4.5v9L12 21l-8-4.5v-9z", "M12 12l8-4.5", "M12 12v9", "M12 12L4 7.5"],
-  connect: ["M12 3v4", "M5 11a7 7 0 0 1 14 0v4H5z", "M9 19h6", "M9 13h.01", "M15 13h.01"],
-  runs: ["M4 6h16", "M4 12h16", "M4 18h10"],
-  lab: ["M9 3h6", "M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3", "M8 15h8"],
+  home: ["M3 11l9-7 9 7", "M5 10v10h14V10", "M10 20v-6h4v6"],
+  projects: ["M3 7h6l2 2h10v10H3z"],
+  editor: ["M4 4h16v16H4z", "M9 9l-3 3 3 3", "M15 9l3 3-3 3"],
+  toolbox: ["M3 8h18v12H3z", "M9 8V5h6v3", "M3 13h18"],
+  examples: ["M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"],
+  results: ["M4 20V10", "M10 20V4", "M16 20v-8", "M22 20H2"],
+  settings: ["M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M4 12h2", "M18 12h2", "M12 4v2", "M12 18v2", "M6.3 6.3l1.4 1.4", "M16.3 16.3l1.4 1.4", "M6.3 17.7l1.4-1.4", "M16.3 7.7l1.4-1.4"],
+  chat: ["M4 5h16v11H9l-5 4z"],
   jobs: ["M4 5h16v14H4z", "M8 10l3 2-3 2", "M13 15h3"],
-  files: ["M3 7h6l2 2h10v10H3z"],
-  commands: ["M5 7l5 5-5 5", "M12 19h7"],
-  system: ["M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M4 12h2", "M18 12h2", "M12 4v2", "M12 18v2", "M6.3 6.3l1.4 1.4", "M16.3 16.3l1.4 1.4", "M6.3 17.7l1.4-1.4", "M16.3 7.7l1.4-1.4"],
 };
-/* the names older markup still uses point at the one drawing */
-const ICON_ALIAS = { overview: "start", models: "designs", ai: "connect" };
 export function icon(name) {
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("aria-hidden", "true");
-  for (const d of ICONS[ICON_ALIAS[name] || name] || []) {
+  for (const d of ICONS[name] || []) {
     const p = document.createElementNS(NS, "path");
     p.setAttribute("d", d);
     svg.append(p);

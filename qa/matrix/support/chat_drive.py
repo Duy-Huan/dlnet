@@ -39,7 +39,7 @@ def find(pg, key, role="button"):
 
 def has_chat(d) -> str:
     """'' when the Chat section exists, else why not."""
-    d.go("#/start")
+    d.go("#/home")
     nav = d.page.get_by_role("link", name=re.compile(CHAT_NAMES["nav"], re.IGNORECASE))
     if nav.count() == 0:
         return "no Chat section in the navigation"

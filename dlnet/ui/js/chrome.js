@@ -1,4 +1,4 @@
-/* The page frame: version, theme, workspace link, and the live signals in the navigation. */
+/* The page frame: version, theme, and the live signals of the top bar (running jobs, MCP server). */
 
 import { api } from "./api.js";
 import { S, VERSION, icon, put, store, t } from "./core.js";
@@ -7,14 +7,6 @@ export function applyChrome() {
   for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = t(el.dataset.i18n);
   for (const el of document.querySelectorAll("[data-ico]")) put(el, icon(el.dataset.ico));
   document.getElementById("ver").textContent = VERSION;
-  const th = store("theme") || "auto";
-  const btn = document.getElementById("theme");
-  btn.textContent = t("theme." + th);
-  btn.setAttribute("aria-label", t("chrome.theme"));
-  const ws = S.state ? S.state.workspace : "";
-  const link = document.getElementById("ws-link");
-  link.textContent = ws ? "▸ " + ws : t("nav.workspace");
-  link.title = t("nav.workspace") + (ws ? ": " + ws : "");
   document.getElementById("main-nav").setAttribute("aria-label", t("chrome.main_nav"));
 }
 
@@ -41,7 +33,7 @@ export function startChromePolling() {
   tick();
 }
 
-/** Running jobs (badge on Lab) and the MCP server (dot on Connect); both are read out politely. */
+/** Running jobs (badge on Jobs) and the MCP server (dot on Settings); both are read out politely. */
 export async function pollChrome() {
   try {
     const st = await api("GET", "/api/state");  // one request: the job count rides along with the MCP state
