@@ -410,8 +410,7 @@ def build_parser() -> argparse.ArgumentParser:
     selfmanage_cli.add_parser(sub)
     start.add_parser(sub)
     colab_cli.add_parser(sub)
-    from . import example_cli, explore, plugins_cli, skills_cli, ui_server
-    from . import explore, ide, plugins_cli, skills_cli, ui_server
+    from . import example_cli, explore, ide, plugins_cli, skills_cli, ui_server
 
     plugins_cli.add_parser(sub)
     skills_cli.add_parser(sub)

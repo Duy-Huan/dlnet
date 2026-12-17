@@ -124,6 +124,8 @@ def toolbox_md() -> str:
     from dlnet import toolbox
 
     return HEADER + toolbox.toolbox_md()
+
+
 def render_plot_docs() -> str:
     """Render the Plots section of doc/toolbox.md from ``dlnet.toolbox.plot.PLOTS``."""
     from dlnet.toolbox.plot import list_plots

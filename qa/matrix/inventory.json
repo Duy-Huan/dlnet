@@ -1150,6 +1150,116 @@
   "positional": true,
   "what": "option action of `dlnet env`"
  },
+ "cli:example": {
+  "group": "cli",
+  "what": "command `dlnet example`"
+ },
+ "cli:example:--git": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --git of `dlnet example`"
+ },
+ "cli:example:--github": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --github of `dlnet example`"
+ },
+ "cli:example:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet example`"
+ },
+ "cli:example:--name": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --name of `dlnet example`"
+ },
+ "cli:example:--out": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --out of `dlnet example`"
+ },
+ "cli:example:--private": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --private of `dlnet example`"
+ },
+ "cli:example:--public": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --public of `dlnet example`"
+ },
+ "cli:example:--timeout": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --timeout of `dlnet example`"
+ },
+ "cli:example:--to": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --to of `dlnet example`"
+ },
+ "cli:example:action": {
+  "choices": [
+   "list",
+   "show",
+   "open",
+   "data",
+   "check",
+   "run"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet example`"
+ },
+ "cli:example:target": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option target of `dlnet example`"
+ },
  "cli:gan": {
   "group": "cli",
   "what": "command `dlnet gan`"
@@ -1641,6 +1751,60 @@
   "pos": 1,
   "positional": true,
   "what": "option target of `dlnet github`"
+ },
+ "cli:ide": {
+  "group": "cli",
+  "what": "command `dlnet ide`"
+ },
+ "cli:ide:--bind": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --bind of `dlnet ide`"
+ },
+ "cli:ide:--folder": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --folder of `dlnet ide`"
+ },
+ "cli:ide:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet ide`"
+ },
+ "cli:ide:--port": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --port of `dlnet ide`"
+ },
+ "cli:ide:action": {
+  "choices": [
+   "start",
+   "stop",
+   "status",
+   "url"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet ide`"
  },
  "cli:info": {
   "group": "cli",
@@ -2841,6 +3005,58 @@
   "pos": null,
   "positional": false,
   "what": "option --zoo-width of `dlnet plan`"
+ },
+ "cli:plot": {
+  "group": "cli",
+  "what": "command `dlnet plot`"
+ },
+ "cli:plot:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet plot`"
+ },
+ "cli:plot:--out": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --out of `dlnet plot`"
+ },
+ "cli:plot:--run": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --run of `dlnet plot`"
+ },
+ "cli:plot:action": {
+  "choices": [
+   "list",
+   "show"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet plot`"
+ },
+ "cli:plot:name": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option name of `dlnet plot`"
  },
  "cli:plugins": {
   "group": "cli",
@@ -4481,6 +4697,25 @@
   "required": [],
   "what": "MCP tool dlnet_env"
  },
+ "mcp:tool:dlnet_example": {
+  "args": [
+   "action",
+   "example",
+   "field",
+   "job_id",
+   "path",
+   "slug",
+   "source",
+   "text",
+   "timeout",
+   "topic",
+   "wait"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [],
+  "what": "MCP tool dlnet_example"
+ },
  "mcp:tool:dlnet_explain": {
   "args": [
    "package"
@@ -4983,6 +5218,18 @@
   "group": "ui",
   "what": "dashboard endpoint /api/doctor"
  },
+ "ui:api:/api/ide": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/ide"
+ },
+ "ui:api:/api/ide/start": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/ide/start"
+ },
+ "ui:api:/api/ide/stop": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/ide/stop"
+ },
  "ui:api:/api/import": {
   "group": "ui",
   "what": "dashboard endpoint /api/import"
@@ -5119,6 +5366,10 @@
   "group": "ui",
   "what": "dashboard script js/pages/connect.js loads"
  },
+ "ui:asset:js/pages/editor.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/editor.js loads"
+ },
  "ui:asset:js/pages/files.js": {
   "group": "ui",
   "what": "dashboard script js/pages/files.js loads"
@@ -5207,6 +5458,10 @@
   "group": "ui",
   "what": "dashboard form `env`"
  },
+ "ui:form:example": {
+  "group": "ui",
+  "what": "dashboard form `example`"
+ },
  "ui:form:gan": {
   "group": "ui",
   "what": "dashboard form `gan`"
@@ -5218,6 +5473,10 @@
  "ui:form:github": {
   "group": "ui",
   "what": "dashboard form `github`"
+ },
+ "ui:form:ide": {
+  "group": "ui",
+  "what": "dashboard form `ide`"
  },
  "ui:form:info": {
   "group": "ui",
@@ -5238,6 +5497,10 @@
  "ui:form:plan": {
   "group": "ui",
   "what": "dashboard form `plan`"
+ },
+ "ui:form:plot": {
+  "group": "ui",
+  "what": "dashboard form `plot`"
  },
  "ui:form:plugins": {
   "group": "ui",

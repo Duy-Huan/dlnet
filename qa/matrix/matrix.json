@@ -2283,6 +2283,45 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:example",
+    "cli:example:--git",
+    "cli:example:--github",
+    "cli:example:--json",
+    "cli:example:--name",
+    "cli:example:--out",
+    "cli:example:--private",
+    "cli:example:--public",
+    "cli:example:--timeout",
+    "cli:example:--to",
+    "cli:example:action",
+    "cli:example:target"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_example DONE ok=12 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-example",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" example",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet example`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:gan",
     "cli:gan:--amp",
     "cli:gan:--budget",
@@ -2412,6 +2451,39 @@
    "tier": "automated",
    "timeout": 240,
    "title": "`dlnet github`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:ide",
+    "cli:ide:--bind",
+    "cli:ide:--folder",
+    "cli:ide:--json",
+    "cli:ide:--port",
+    "cli:ide:action"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_ide DONE ok=6 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-ide",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" ide",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet ide`: help, every subcommand and option is accepted"
   },
   {
    "axes": {},
@@ -2703,6 +2775,39 @@
    "tier": "automated",
    "timeout": 345,
    "title": "`dlnet plan`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:plot",
+    "cli:plot:--json",
+    "cli:plot:--out",
+    "cli:plot:--run",
+    "cli:plot:action",
+    "cli:plot:name"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_plot DONE ok=6 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-plot",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" plot",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet plot`: help, every subcommand and option is accepted"
   },
   {
    "axes": {},
@@ -7253,6 +7358,7 @@
     "mcp:tool:dlnet_design",
     "mcp:tool:dlnet_doctor",
     "mcp:tool:dlnet_env",
+    "mcp:tool:dlnet_example",
     "mcp:tool:dlnet_explain",
     "mcp:tool:dlnet_export",
     "mcp:tool:dlnet_fetch",
@@ -16909,6 +17015,9 @@
     "ui:api:/api/command",
     "ui:api:/api/commands",
     "ui:api:/api/doctor",
+    "ui:api:/api/ide",
+    "ui:api:/api/ide/start",
+    "ui:api:/api/ide/stop",
     "ui:api:/api/import",
     "ui:api:/api/job/cancel",
     "ui:api:/api/job/log",
@@ -16943,6 +17052,7 @@
     "ui:asset:js/pages/coming.js",
     "ui:asset:js/pages/commands.js",
     "ui:asset:js/pages/connect.js",
+    "ui:asset:js/pages/editor.js",
     "ui:asset:js/pages/files.js",
     "ui:asset:js/pages/home.js",
     "ui:asset:js/pages/jobs.js",
@@ -16965,14 +17075,17 @@
     "ui:form:design",
     "ui:form:doctor",
     "ui:form:env",
+    "ui:form:example",
     "ui:form:gan",
     "ui:form:git",
     "ui:form:github",
+    "ui:form:ide",
     "ui:form:info",
     "ui:form:latex",
     "ui:form:notebook",
     "ui:form:paper",
     "ui:form:plan",
+    "ui:form:plot",
     "ui:form:plugins",
     "ui:form:project",
     "ui:form:quickstart",

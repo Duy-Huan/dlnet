@@ -277,6 +277,18 @@ version tags: create, restore as a new commit, or publish a GitHub release
 | `--repo` |  | `.` | project or git repository folder (default: .) |
 | `--json` |  |  | print JSON output |
 
+## `dlnet plot`
+
+list or render SVG comparison and diagnostic plots from an existing run
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `action` | yes |  | list available plots or render one plot from a run folder (one of: list, show) |
+| `name` |  |  | show: plot name (see `dlnet plot list`) |
+| `--run` |  |  | show: run folder containing leaderboard.json |
+| `--out` |  |  | show: output .svg file path (omit to print SVG to stdout) |
+| `--json` |  |  | print JSON metadata instead of plain text |
+
 ## `dlnet trials`
 
 real trainings of designed networks: start, follow, compare, report (trials/<id>/ of the workspace; also in the dashboard and as MCP tools)

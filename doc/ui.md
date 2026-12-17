@@ -48,13 +48,7 @@ The dashboard has a top bar: **Home | Projects | Editor | Toolbox | Examples | R
 | **Results** | Runs `#/results`, Run detail `#/results/run/<name>`, Models `#/results/models`, Model detail `#/results/model/<run>/<package>` | what DLNet designed |
 | **Settings** | General `#/settings`, AI & MCP `#/settings/ai`, System `#/settings/system`, Workspace `#/settings/workspace` | theme, workspace, agents and the MCP server, this computer |
 
-| **Start** | Overview `#/start`, New design `#/start/new`, Workspace `#/start/workspace` | where the work begins |
-| **Designs** | Runs `#/designs`, Run detail `#/designs/run/<name>`, Models `#/designs/models`, Model detail `#/designs/model/<run>/<package>` | what DLNet designed |
-| **Lab** | Trials `#/lab`, Jobs `#/lab/jobs`, Commands `#/lab/commands/<command>` | training, sweeps, Google Colab, logs, every CLI command |
-| **Files** | Files `#/files`, Editor `#/files/editor` | the workspace folder and optional local VS Code Server (`dlnet ide`, loopback only, exact `frame-src` CSP) |
-| **Connect** | AI & MCP `#/connect`, System `#/connect/system` | agents, MCP server, this computer |
-
-The pages marked "coming" (Projects, Editor, Toolbox, Examples) are real pages that say what is coming and link to the page that does the job today. The **Chat dock** opens on the right of every page; it is empty until the chat package fills it. The **Jobs popover** lists the running jobs first, then the latest ones, and links to the full list.
+The **Editor** page embeds an optional local VS Code Server (`dlnet ide`, loopback only, exact `frame-src` CSP, token kept in the workspace). The pages marked "coming" (Projects, Toolbox, Examples) are real pages that say what is coming and link to the page that does the job today. The **Chat dock** opens on the right of every page; it is empty until the chat package fills it. The **Jobs popover** lists the running jobs first, then the latest ones, and links to the full list.
 
 Hashes of every earlier layout redirect to the pages above, so old links keep working: the five sections of v2.2-v2.8 (`#/start`, `#/start/new`, `#/start/workspace`, `#/designs`, `#/designs/run/<name>`, `#/designs/models`, `#/designs/model/...`, `#/lab`, `#/lab/jobs`, `#/lab/commands`, `#/files`, `#/connect`, `#/connect/system`) and the nine-page layout before (`#/overview`, `#/runs`, `#/run/<name>`, `#/models`, `#/model/...`, `#/jobs`, `#/commands`, `#/ai`, `#/system`, `#/new`, `#/workspace`). A hash that matches no page shows a "not found" page with links to Home, Results and Toolbox.
 
