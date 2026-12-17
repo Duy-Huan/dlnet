@@ -142,6 +142,19 @@ OUTPUTS = {
     "dlnet_export": out({**JOB, "format": S, "path": S, "bytes": {"type": ["integer", "null"]}}),
     "dlnet_delete_run": out({"deleted": S, "files": I, "bytes": I}, ["deleted"]),
     "dlnet_skills": out({"skills": {**A, "items": O}, "skill": O, "text": S}),
+    "dlnet_example": out(
+        {
+            "examples": {**A, "items": O},
+            "example": O,
+            "example_id": S,
+            "path": S,
+            "ok": {"type": ["boolean", "null"]},
+            "errors": {**A, "items": S},
+            "job_id": S,
+            "status": S,
+            "registered": B,
+        }
+    ),
 }
 
 
@@ -368,6 +381,25 @@ TOOLS = [
          "troubleshooting, reproducible studies). Without `name`: the list with descriptions, triggers and the "
          "tools each one uses. With `name`: the whole skill. Also served as the resources dlnet://skills/<name>.",
          {"name": {**S, "description": "skill name, e.g. dlnet-design-workflow (default: list them all)"}}),
+    tool("dlnet_example", "Example notebooks: list, show, copy, import, check, run, status, results, register",
+         "Work with DLNet example notebooks (percent-cell `example.py` + `example.ipynb`). "
+         "`action`: list (built-in and workspace examples), show (metadata + README + script), "
+         "copy (built-in example into workspace), import (read `.m`/`.mlx`/`.py`/`.ipynb` or inline text), "
+         "check (structure lint, English-only, output size, split leakage), run (execute via nbclient as a job), "
+         "status (poll run job), results (validate results.json against expected.json ranges), "
+         "register (add a checked workspace example to My examples).",
+         {"action": {**S, "enum": ["list", "show", "copy", "import", "check", "run", "status", "results", "register"],
+                     "default": "list"},
+          "example": {**S, "description": "show/copy: built-in example id <field>/<topic>"},
+          "slug": {**S, "description": "copy: relative destination folder inside workspace"},
+          "path": {**S, "description": "check/run/results/register: relative folder path inside workspace"},
+          "source": {**S, "description": "import: relative path to .m/.mlx/.py/.ipynb inside workspace"},
+          "text": {**S, "description": "import: inline source code or text"},
+          "field": {**S, "description": "register: domain field name (default tabular)"},
+          "topic": {**S, "description": "register: topic slug (default folder name)"},
+          "job_id": {**S, "description": "status: job id returned by run"},
+          "timeout": {**I, "default": 600, "description": "run: per-cell timeout in seconds"},
+          "wait": {**WAIT, "default": 45}}, [], RW),
     tool("dlnet_delete_run", "Delete a run",
          "Delete a run folder of runs/ (its packages, leaderboard, trial copies stay with their trials). "
          "Refused while a job of the run is queued or running. Irreversible: archive it first to keep it.",

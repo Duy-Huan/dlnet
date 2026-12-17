@@ -530,6 +530,21 @@ An agent connected over MCP needs no install: the tool `dlnet_skills` lists and 
 
 The chat of `dlnet ui` / `dlnet chat` (v2.7.0) picks a model from a live list per agent. The list comes from the provider API (when its key is in the environment), from the agent CLI, from `models.json` in the chat config folder or from a built-in list, and every entry says which (`live`, `cli`, `config`, `offline`); an offline list means the live sources did not answer and the page says why. Usage windows (5-hour, 7-day: percent used and when they reset) come from each agent's own interface; a number an agent does not report is shown as unknown, never 0% (Claude's appear after the first turn in DLNet; your Claude settings are not changed). **Continue in...** opens a new session on another agent or model with the goal, pinned files, the latest leaderboard and the last 6 turns as its first prompt. Details: [ui.md](ui.md#chat-models-usage-limits-and-handoff).
 
+### Example notebooks (`dlnet example`)
+
+Curated examples live under `examples/<field>/<topic>/` (`example.py` in jupytext percent format as source of truth, generated `example.ipynb`, `README.md`, and `expected.json` metric ranges) and are packaged into `dlnet/examples_pkg/` without large data files. Each notebook follows the same eight-step order: Load and visualize, Profile and honest split, Standard baselines, Design a new network with DLNet, Load the designed model as a baseline row, Benchmark (multi-seed verdict via `dlnet.stats`), Results (generated from `results.json`), and References.
+
+```bash
+dlnet example list [--json]
+dlnet example show tabular/sample_classification
+dlnet example open tabular/sample_classification --to ~/dlnet-projects/sample_classification
+dlnet example data tabular/sample_classification --to ~/dlnet-projects/sample_classification/data
+dlnet example check ~/dlnet-projects/sample_classification
+dlnet example run ~/dlnet-projects/sample_classification   # requires pip install 'dlnet[notebook]'
+```
+
+`dlnet example open` copies the example outside the DLNet repository and workspace into your own project folder and writes `AGENTS.md`, `.agents/memory.md`, `.gitignore`, `.gitattributes` (Git LFS rules for large datasets), and `dlnet.project.yaml` (no tokens or absolute paths). Passing `--git` or `--github` delegates to `dlnet.gitops` (returns a clear unavailable error until `dlnet.gitops` is installed). `dlnet example check` verifies step order, bootstrap cell, verdict cell, English-only text, notebook output size, and split leakage via `dlnet.leakage`.
+
 ## 12. Troubleshooting
 
 | Symptom | Fix |

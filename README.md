@@ -66,6 +66,8 @@ Optional (does all the steps above in one command, finds Python 3.10–3.13 by i
 
 **DLNet skills for AI agents** (v2.7.0): `dlnet skills list`, `dlnet skills show NAME` and `dlnet skills install claude|codex|agy` give an agent short, checked playbooks for using DLNet (design workflow, reading results honestly, troubleshooting); the MCP tool `dlnet_skills` serves the same text. `skills/` in this repository is different: playbooks for people who change DLNet's code. See [doc/user-guide.md](doc/user-guide.md#dlnet-skills-for-ai-agents).
 
+**Example notebooks** (`dlnet example`): runnable percent-cell notebooks (`example.py` + `example.ipynb`) laid out under `examples/<field>/<topic>/` (indexed in [examples/INDEX.md](examples/INDEX.md)). `dlnet example list|show|open|data|check|run` lists packaged examples, opens one into your own external project folder (with `AGENTS.md`, `.agents/memory.md`, `.gitignore`, `.gitattributes`, `dlnet.project.yaml`), checks structure and split leakage, and runs notebooks via the optional `dlnet[notebook]` extra (`pip install -e ".[notebook]"`). The MCP tool `dlnet_example` exposes the same workflow to AI agents. See [doc/user-guide.md](doc/user-guide.md#example-notebooks-dlnet-example).
+
 ## Quick try
 ```bash
 pip install -e ".[design]"

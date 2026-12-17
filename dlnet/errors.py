@@ -187,6 +187,14 @@ CATALOG: dict[str, Entry] = {
         "Tabular data needs a target column and none was given.",
         "Add --target <column>; for .npz arrays leave --plugin auto.",
     ),
+    "E-NOTEBOOK-EXTRA": Entry(
+        "This notebook sync or execution step needs the optional `dlnet[notebook]` packages.",
+        "Install them with `pip install 'dlnet[notebook]'` (jupyterlab, nbclient, nbformat, jupytext).",
+    ),
+    "E-GITOPS-UNAVAILABLE": Entry(
+        "Git/GitHub project integration (`dlnet.gitops`) is not installed or merged yet.",
+        "Run `dlnet example open` without `--git` / `--github`, or install the gitops package.",
+    ),
 }
 
 

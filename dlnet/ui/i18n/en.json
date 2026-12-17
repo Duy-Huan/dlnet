@@ -628,6 +628,7 @@
  "tool.dlnet_design": "search, train and evaluate the Top-K baselines",
  "tool.dlnet_doctor": "health checks of this installation",
  "tool.dlnet_env": "the GPU and PyTorch build of this machine",
+ "tool.dlnet_example": "list, inspect, copy, import, check, run and register example notebooks",
  "tool.dlnet_explain": "why a design ranked where it did",
  "tool.dlnet_export": "export a trained package as ONNX / TorchScript",
  "tool.dlnet_fetch": "download a public dataset (if allowed)",
