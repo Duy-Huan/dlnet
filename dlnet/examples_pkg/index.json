@@ -1,0 +1,16 @@
+{
+  "examples": [
+    {
+      "id": "tabular/sample_classification",
+      "field": "tabular",
+      "topic": "sample_classification",
+      "source": "builtin",
+      "title": "Tabular Sample Classification",
+      "task": "classification",
+      "plugin": "tabular",
+      "data_source": "dlnet.samples (synthetic, 240 rows)",
+      "runtime_cpu": "<15s",
+      "status": "ready"
+    }
+  ]
+}

@@ -190,6 +190,13 @@ CATALOG: dict[str, Entry] = {
     "E-GITOPS": Entry(
         "A git, GitHub, worktree, version, or project operation failed or was refused by a safety check.",
         "Read the message above; run `dlnet git status`, `dlnet project check`, or `dlnet github auth` to inspect the state.",
+    "E-NOTEBOOK-EXTRA": Entry(
+        "This notebook sync or execution step needs the optional `dlnet[notebook]` packages.",
+        "Install them with `pip install 'dlnet[notebook]'` (jupyterlab, nbclient, nbformat, jupytext).",
+    ),
+    "E-GITOPS-UNAVAILABLE": Entry(
+        "Git/GitHub project integration (`dlnet.gitops`) is not installed or merged yet.",
+        "Run `dlnet example open` without `--git` / `--github`, or install the gitops package.",
     ),
 }
 

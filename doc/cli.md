@@ -422,6 +422,24 @@ the DLNet skills for AI agents: list, show, install into claude / codex / agy
 | `--force` |  |  | install: also replace a skill folder DLNet did not write |
 | `--json` |  |  | list: print JSON (for scripts and AI) |
 
+## `dlnet example`
+
+built-in example notebooks: list, show, open into your own folder, fetch data, check, run
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `action` | yes |  | example action to perform (one of: list, show, open, data, check, run) |
+| `target` |  |  | show/open/data: <field>/<topic>; check/run: path to an example folder or .ipynb |
+| `--to` |  |  | open/data: destination folder (outside DLNet) |
+| `--name` |  |  | open: project name (default: topic name) |
+| `--git` |  |  | open: initialize git repository via dlnet.gitops |
+| `--github` |  |  | open: create or link a GitHub repository (`create` or `<owner>/<name>`) via dlnet.gitops |
+| `--public` |  |  | open --github: public repo (default) |
+| `--private` |  |  | open --github: private repo |
+| `--out` |  |  | run: path to write the executed .ipynb |
+| `--timeout` |  | `600` | run: per-cell timeout in seconds |
+| `--json` |  |  | print JSON output |
+
 ## `dlnet advise`
 
 which model families to try first on a finished run's data, and why (no training)

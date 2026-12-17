@@ -71,6 +71,8 @@ Optional (does all the steps above in one command, finds Python 3.10–3.13 by i
 
 **Projects, Git, GitHub and worktrees**: `dlnet project new|open|list|check|config`, `dlnet git status|diff|log|commit|push|pull|branch|stash|resolve`, `dlnet worktree list|add|remove`, `dlnet github auth|repo|visibility|issue|pr|release`, and `dlnet version create|restore|release` manage project repositories using your own `git` and `gh` CLIs (no tokens stored), with safety checks, backup commits before pull/restore, per-hunk conflict resolution, and git-ignored worktrees under `.dlnet/worktree/`. See [doc/user-guide.md](doc/user-guide.md#projects-git-github-worktrees-and-versions).
 
+**Example notebooks** (`dlnet example`): runnable percent-cell notebooks (`example.py` + `example.ipynb`) laid out under `examples/<field>/<topic>/` (indexed in [examples/INDEX.md](examples/INDEX.md)). `dlnet example list|show|open|data|check|run` lists packaged examples, opens one into your own external project folder (with `AGENTS.md`, `.agents/memory.md`, `.gitignore`, `.gitattributes`, `dlnet.project.yaml`), checks structure and split leakage, and runs notebooks via the optional `dlnet[notebook]` extra (`pip install -e ".[notebook]"`). The MCP tool `dlnet_example` exposes the same workflow to AI agents. See [doc/user-guide.md](doc/user-guide.md#example-notebooks-dlnet-example).
+
 ## Quick try
 ```bash
 pip install -e ".[design]"

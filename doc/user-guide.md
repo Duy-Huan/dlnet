@@ -558,6 +558,21 @@ dlnet version create|restore|release v1.0    # restore creates a new commit, pre
 
 Safety rules: `dlnet github repo --op create` defaults to public (pass `--private` for private); visibility changes require `--confirm`; `--force` push requires `--confirm-force force-push:<branch>`; deleting a remote repository requires `--confirm-delete <owner/repo>`; and `dlnet project check` blocks the first push on errors unless `--override-reason` is provided.
 
+### Example notebooks (`dlnet example`)
+
+Curated examples live under `examples/<field>/<topic>/` (`example.py` in jupytext percent format as source of truth, generated `example.ipynb`, `README.md`, and `expected.json` metric ranges) and are packaged into `dlnet/examples_pkg/` without large data files. Each notebook follows the same eight-step order: Load and visualize, Profile and honest split, Standard baselines, Design a new network with DLNet, Load the designed model as a baseline row, Benchmark (multi-seed verdict via `dlnet.stats`), Results (generated from `results.json`), and References.
+
+```bash
+dlnet example list [--json]
+dlnet example show tabular/sample_classification
+dlnet example open tabular/sample_classification --to ~/dlnet-projects/sample_classification
+dlnet example data tabular/sample_classification --to ~/dlnet-projects/sample_classification/data
+dlnet example check ~/dlnet-projects/sample_classification
+dlnet example run ~/dlnet-projects/sample_classification   # requires pip install 'dlnet[notebook]'
+```
+
+`dlnet example open` copies the example outside the DLNet repository and workspace into your own project folder and writes `AGENTS.md`, `.agents/memory.md`, `.gitignore`, `.gitattributes` (Git LFS rules for large datasets), and `dlnet.project.yaml` (no tokens or absolute paths). Passing `--git` or `--github` delegates to `dlnet.gitops` (returns a clear unavailable error until `dlnet.gitops` is installed). `dlnet example check` verifies step order, bootstrap cell, verdict cell, English-only text, notebook output size, and split leakage via `dlnet.leakage`.
+
 ## 12. Troubleshooting
 
 | Symptom | Fix |
