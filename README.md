@@ -66,6 +66,8 @@ Optional (does all the steps above in one command, finds Python 3.10–3.13 by i
 
 **DLNet skills for AI agents** (v2.7.0): `dlnet skills list`, `dlnet skills show NAME` and `dlnet skills install claude|codex|agy` give an agent short, checked playbooks for using DLNet (design workflow, reading results honestly, troubleshooting); the MCP tool `dlnet_skills` serves the same text. `skills/` in this repository is different: playbooks for people who change DLNet's code. See [doc/user-guide.md](doc/user-guide.md#dlnet-skills-for-ai-agents).
 
+**Projects, Git, GitHub and worktrees**: `dlnet project new|open|list|check|config`, `dlnet git status|diff|log|commit|push|pull|branch|stash|resolve`, `dlnet worktree list|add|remove`, `dlnet github auth|repo|visibility|issue|pr|release`, and `dlnet version create|restore|release` manage project repositories using your own `git` and `gh` CLIs (no tokens stored), with safety checks, backup commits before pull/restore, per-hunk conflict resolution, and git-ignored worktrees under `.dlnet/worktree/`. See [doc/user-guide.md](doc/user-guide.md#projects-git-github-worktrees-and-versions).
+
 ## Quick try
 ```bash
 pip install -e ".[design]"

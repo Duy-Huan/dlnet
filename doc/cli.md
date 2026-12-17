@@ -169,6 +169,103 @@ chat with Claude Code, Codex or agy; the agent calls DLNet's MCP tools (one mess
 | `--timeout` |  |  | seconds one answer may take (default 1800) |
 | `--workspace` |  | `.` | the workspace folder (default: $DLNET_WORKSPACE, else the current folder) |
 
+## `dlnet project`
+
+create, open, list, check, or configure DLNet project repositories
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `action` | yes |  | project action (one of: new, open, list, check, config) |
+| `target` |  |  | new/open: folder path |
+| `--name` |  |  | new: project name (default: folder name) |
+| `--no-git` |  |  | new: skip git init |
+| `--default-branch` |  | `main` | new: initial default branch |
+| `--work-branch` |  | `dev` | new: working branch created after init |
+| `--set` |  |  | config: key=value pair to update |
+| `--repo` |  | `.` | project or git repository folder (default: .) |
+| `--json` |  |  | print JSON output |
+
+## `dlnet git`
+
+repository operations: status, diff, log, commit, push, pull, branch, stash, resolve
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `action` | yes |  | git action (one of: status, diff, log, commit, push, pull, branch, stash, resolve) |
+| `targets` |  |  | commit: file paths; resolve: file path |
+| `-m`, `--message` |  | `` | commit/stash/resolve: message |
+| `--all` |  |  | commit: stage all changes |
+| `--path` |  |  | diff: limit diff to a path |
+| `--staged` |  |  | diff: show staged changes |
+| `--rev` |  |  | diff: show diff for a commit revision |
+| `--limit` |  | `30` | log: maximum commits to show |
+| `--remote` |  | `origin` | push/pull: remote name |
+| `--branch` |  |  | push/pull: branch name |
+| `--force` |  |  | push: force push (requires --confirm-force) |
+| `--confirm-force` |  |  | push --force: typed confirmation `force-push:<branch>` |
+| `--override-reason` |  |  | push: reason to override first-push project check errors |
+| `--no-backup` |  |  | pull: skip safety backup commit |
+| `--op` |  | `list` | branch: list\|create\|switch\|delete\|compare; stash: list\|save\|apply\|pop\|drop |
+| `--name` |  |  | branch: branch name; stash: stash ref (e.g. stash@{0}) |
+| `--base` |  | `main` | branch compare: base branch |
+| `--stash` |  |  | branch switch: auto-stash dirty changes |
+| `--choice` |  |  | resolve: conflict choice (one of: mine, theirs, both, both-reversed) |
+| `--hunk` |  |  | resolve: 0-based hunk index (omit to resolve whole file) |
+| `--complete` |  |  | resolve: commit the resolved merge |
+| `--repo` |  | `.` | project or git repository folder (default: .) |
+| `--json` |  |  | print JSON output |
+
+## `dlnet worktree`
+
+manage git worktrees under <repo>/.dlnet/worktree/<name>
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `action` | yes |  | worktree action (one of: list, add, remove) |
+| `name` |  |  | add/remove: worktree name (or path for remove) |
+| `--branch` |  |  | add: branch name to create or check out |
+| `--base` |  |  | add: base commit or branch for a new branch |
+| `--force` |  |  | remove: force removal with dirty files |
+| `--repo` |  | `.` | project or git repository folder (default: .) |
+| `--json` |  |  | print JSON output |
+
+## `dlnet github`
+
+GitHub operations via the user's `gh` CLI: auth, repo, visibility, issue, pr, release
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `action` | yes |  | GitHub action (one of: auth, repo, visibility, issue, pr, release) |
+| `target` |  |  | repo: name or owner/repo; release: tag name |
+| `--op` |  | `view` | repo: view\|create\|delete; release: list\|create |
+| `--private` |  |  | repo create: make repository private (default: public) |
+| `--description` |  | `` | repo create: repository description |
+| `--push` |  |  | repo create: push current branch after creating |
+| `--set` |  |  | visibility: target visibility (one of: public, private) |
+| `--confirm` |  |  | visibility --set: explicit confirmation |
+| `--confirm-delete` |  |  | repo delete: typed confirmation matching owner/repo |
+| `--state` |  | `open` | issue/pr: open\|closed\|all |
+| `--limit` |  | `30` | issue/pr/release: maximum items |
+| `--title` |  | `` | release create: release title |
+| `--notes` |  | `` | release create: release notes |
+| `--repo` |  | `.` | project or git repository folder (default: .) |
+| `--json` |  |  | print JSON output |
+
+## `dlnet version`
+
+version tags: create, restore as a new commit, or publish a GitHub release
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `action` | yes |  | version action (one of: create, restore, release) |
+| `tag` | yes |  | version tag name (e.g. v1.0) |
+| `-m`, `--message` |  | `` | create: tag message; release: notes |
+| `--title` |  | `` | release: release title |
+| `--no-backup` |  |  | restore: skip safety backup commit |
+| `--no-push` |  |  | release: do not push tag before release |
+| `--repo` |  | `.` | project or git repository folder (default: .) |
+| `--json` |  |  | print JSON output |
+
 ## `dlnet trials`
 
 real trainings of designed networks: start, follow, compare, report (trials/<id>/ of the workspace; also in the dashboard and as MCP tools)

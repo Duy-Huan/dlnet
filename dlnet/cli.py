@@ -393,6 +393,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .chat import cli as chat_cli
 
     chat_cli.add_parser(sub)
+    from .gitops import cli as gitops_cli
+
+    gitops_cli.add_parsers(sub)
     from . import colab_cli, env_cli, selfmanage_cli, start, sweep_cli, trials_cli
 
     trials_cli.add_parser(sub)
@@ -614,6 +617,10 @@ def _dispatch_rest(args) -> int:
         from .chat import cli as chat_cli
 
         return chat_cli.run(args)
+    if args.cmd in ("project", "git", "worktree", "github", "version"):
+        from .gitops import cli as gitops_cli
+
+        return gitops_cli.run(args)
     if args.cmd == "trials":
         return trials_cli.run(args)
     if args.cmd == "sweep":

@@ -6,6 +6,9 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Added
+- **Projects, Git, GitHub, worktrees and versions (`dlnet/gitops/`)**: backend and CLI (`dlnet project new|open|list|check|config`, `dlnet git status|diff|log|commit|push|pull|branch|stash|resolve`, `dlnet worktree list|add|remove`, `dlnet github auth|repo|visibility|issue|pr|release`, `dlnet version create|restore|release`). Calls the user's own `git` and `gh` via subprocess (`cli_util.child_env`, no tokens stored). Includes safety guards: backup commits before `pull` and `version restore`, push refused when behind, typed confirmation required for `--force` push and remote repository deletion, explicit confirmation for visibility changes, public-by-default repo creation with `--private` option, per-hunk conflict resolution (`mine`/`theirs`/`both`/`both-reversed`, nothing merged until chosen), git-ignored worktrees under `<repo>/.dlnet/worktree/<name>` with "newer edits elsewhere" notices, and `project check` (secrets, file size limits, misplaced data, LFS hints, missing `.gitignore` entries) blocking the first push on errors.
+
 ## [2.8.1] - 2026-12-17
 
 ### Fixed
