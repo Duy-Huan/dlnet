@@ -399,6 +399,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .gitops import cli as gitops_cli
 
     gitops_cli.add_parsers(sub)
+    from .toolbox.plot import cli as plot_cli
+
+    plot_cli.add_parser(sub)
     from . import colab_cli, env_cli, selfmanage_cli, start, sweep_cli, trials_cli
 
     trials_cli.add_parser(sub)
@@ -633,6 +636,10 @@ def _dispatch_rest(args) -> int:
         from .gitops import cli as gitops_cli
 
         return gitops_cli.run(args)
+    if args.cmd == "plot":
+        from .toolbox.plot import cli as plot_cli
+
+        return plot_cli.run(args)
     if args.cmd == "trials":
         return trials_cli.run(args)
     if args.cmd == "sweep":

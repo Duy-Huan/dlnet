@@ -474,6 +474,22 @@ python -m dlnet ui                                                # optional web
 python -m dlnet chat --message "profile data/train.csv"           # chat with your Claude Code / Codex / agy over DLNet's tools
 python -m dlnet plan --data d.npz --budget 10m --papers papers/   # estimate a design run before running it
 python -m dlnet latex runs/my-run                                 # rewrite results.tex (LaTeX table) of a run
+python -m dlnet plot list                                         # list SVG comparison & diagnostic plots
+python -m dlnet plot show ranking_bars --run runs/my-run --out rank.svg
+```
+
+### Plotting and comparison (`dlnet plot`)
+
+`dlnet.toolbox.plot` provides SVG-first, stdlib-only figures with a colour-blind-safe palette, light/dark CSS variables, no inline JavaScript, exact plotted numbers via `.data()`, and data-generated captions via `.caption`:
+
+- **Design comparison (Group 1):** `ranking_bars`, `paired_difference` (using `dlnet.stats` paired t-test + Holm correction and noise band), `verdict_strip`, `cd_diagram` (Friedman/Nemenyi per Demsar 2006 with caveat), `seed_variance`, `pareto_front`, `learning_curves`, `budget_vs_score`.
+- **Classification diagnostics (Group 2):** `confusion_matrix`, `per_class_metrics`, `oa_aa_kappa`, `roc_curve`, `pr_curve`, `calibration_curve` (reliability diagram + ECE).
+
+Render run-level figures from any finished `dlnet design` folder:
+
+```bash
+dlnet plot list [--json]
+dlnet plot show paired_difference --run runs/my-run --out paired.svg
 ```
 
 **Web interface** (v1.7, optional): `dlnet ui` opens a page at `http://127.0.0.1:8766` with six screens (workspace, runs, files, new run with an estimate, result details with a LaTeX table, AI/MCP), light and dark. Every action shows the corresponding CLI command. See [ui.md](ui.md).

@@ -124,6 +124,26 @@ def toolbox_md() -> str:
     from dlnet import toolbox
 
     return HEADER + toolbox.toolbox_md()
+def render_plot_docs() -> str:
+    """Render the Plots section of doc/toolbox.md from ``dlnet.toolbox.plot.PLOTS``."""
+    from dlnet.toolbox.plot import list_plots
+
+    rows = list_plots()
+    lines = [
+        "## Plots (`dlnet.toolbox.plot`)\n",
+        (
+            "SVG-first, stdlib-only plotting and comparison figures with colour-blind-safe colours, "
+            "light/dark CSS variables, no inline JS, reproducible `.data()`, and data-generated "
+            "`.caption` text. Statistics come from `dlnet/stats.py`.\n"
+        ),
+        "CLI: `dlnet plot list` and `dlnet plot show <name> --run <run_dir> --out <file.svg>`.\n",
+        "| Function | Group | CLI from run | Description |",
+        "|---|---|---|---|",
+    ]
+    for r in rows:
+        from_run = "yes" if r["from_run"] else "Python API"
+        lines.append(f"| `{r['name']}` | {r['group']} | {from_run} | {r['summary']} |")
+    return "\n".join(lines) + "\n"
 
 
 FILES = {"cli.md": cli_md, "zoo.md": zoo_md, "plugins.md": plugins_md,
