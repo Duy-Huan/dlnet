@@ -4968,6 +4968,18 @@
   "required": [],
   "what": "MCP tool dlnet_sweep"
  },
+ "mcp:tool:dlnet_toolbox": {
+  "args": [
+   "action",
+   "domain",
+   "name",
+   "query"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [],
+  "what": "MCP tool dlnet_toolbox"
+ },
  "mcp:tool:dlnet_train": {
   "args": [
    "amp",

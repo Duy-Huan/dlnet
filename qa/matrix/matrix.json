@@ -7375,6 +7375,7 @@
     "mcp:tool:dlnet_read_file",
     "mcp:tool:dlnet_skills",
     "mcp:tool:dlnet_sweep",
+    "mcp:tool:dlnet_toolbox",
     "mcp:tool:dlnet_train",
     "mcp:tool:dlnet_trial",
     "mcp:tool:dlnet_trial_compare",
