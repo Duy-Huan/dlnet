@@ -66,6 +66,8 @@ Optional (does all the steps above in one command, finds Python 3.10–3.13 by i
 
 **DLNet skills for AI agents** (v2.7.0): `dlnet skills list`, `dlnet skills show NAME` and `dlnet skills install claude|codex|agy` give an agent short, checked playbooks for using DLNet (design workflow, reading results honestly, troubleshooting); the MCP tool `dlnet_skills` serves the same text. `skills/` in this repository is different: playbooks for people who change DLNet's code. See [doc/user-guide.md](doc/user-guide.md#dlnet-skills-for-ai-agents).
 
+**Optional local VS Code Server (`dlnet ide`)**: `dlnet ide start|stop|status|url --folder DIR` launches an externally installed `openvscode-server` or `code-server` on `127.0.0.1` with a mode-`0600` per-workspace connection token (or prints Remote-SSH / Dev Containers guidance when neither is installed). The dashboard embeds it on the **Editor** page (`#/files/editor`) with an exact loopback `frame-src` CSP; containers also ship an opt-in `ide` profile in `compose.yaml` and Quadlet unit `packaging/container/dlnet-ide.container`. See [doc/ui.md](doc/ui.md).
+
 ## Quick try
 ```bash
 pip install -e ".[design]"

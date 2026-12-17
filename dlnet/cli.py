@@ -401,11 +401,12 @@ def build_parser() -> argparse.ArgumentParser:
     selfmanage_cli.add_parser(sub)
     start.add_parser(sub)
     colab_cli.add_parser(sub)
-    from . import explore, plugins_cli, skills_cli, ui_server
+    from . import explore, ide, plugins_cli, skills_cli, ui_server
 
     plugins_cli.add_parser(sub)
     skills_cli.add_parser(sub)
     explore.add_parser(sub)
+    ide.add_parser(sub)
     ui_server.add_parser(sub)
     zp = sub.add_parser("zoo", help="list every module of the zoo with kinds, tags and sources")
     zp.add_argument("--json", action="store_true", help="print the modules as JSON")
@@ -600,6 +601,10 @@ def _dispatch_rest(args) -> int:
         from . import skills_cli
 
         return skills_cli.run(args)
+    if args.cmd == "ide":
+        from . import ide
+
+        return ide.run(args)
     if args.cmd == "ui":
         return ui_server.run(args)
     if args.cmd == "mcp":

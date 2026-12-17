@@ -62,6 +62,8 @@ def main() -> int:
                     "/api/mcp/start",
                     "/api/mcp/stop",
                     "/api/mcp/test",
+                    "/api/ide/start",
+                    "/api/ide/stop",
                     "/api/job/log",
                     "/api/browse",
                 )
@@ -106,6 +108,14 @@ def main() -> int:
         st, text = lib.http("POST", base + "/api/mcp/stop", {}, H)
         rep.check(
             "ui:api:/api/mcp/stop", st < 500 and _json(text) is not None, f"{st} {text[:160]}"
+        )
+        st, text = lib.http("POST", base + "/api/ide/start", {}, H)
+        rep.check(
+            "ui:api:/api/ide/start", st < 500 and _json(text) is not None, f"{st} {text[:160]}"
+        )
+        st, text = lib.http("POST", base + "/api/ide/stop", {}, H)
+        rep.check(
+            "ui:api:/api/ide/stop", st < 500 and _json(text) is not None, f"{st} {text[:160]}"
         )
         # forms: the dashboard offers every CLI command with every option
         st, text = lib.http("GET", base + "/api/commands", headers=H)

@@ -6,6 +6,9 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Added
+- **Local VS Code Server (`dlnet ide`, `dlnet/ide.py`)**: detects external MIT-licensed `openvscode-server` or `code-server` on `PATH` (never packaged) and launches it on `127.0.0.1` only with a random per-workspace connection token kept mode `0600` in `<folder>/jobs/ide.token` (never logged, never stored in the repo; blocked from `/files/` and `dlnet_read_file`). Supports `dlnet ide start|stop|status|url --folder DIR`, process-group stop, and Remote-SSH / Dev Containers install guidance when neither binary is installed. Added the dashboard **Editor** page (`#/files/editor`) with Start/Stop controls, status line, iframe embed, and exact loopback CSP `frame-src`, plus an optional `ide` profile in `compose.yaml` and Podman Quadlet unit `packaging/container/dlnet-ide.container` (off by default, loopback only).
+
 ## [2.8.1] - 2026-12-17
 
 ### Fixed

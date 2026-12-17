@@ -43,7 +43,7 @@ The dashboard follows the agent workflow, in five sections. The left navigation 
 | **Start** | Overview `#/start`, New design `#/start/new`, Workspace `#/start/workspace` | where the work begins |
 | **Designs** | Runs `#/designs`, Run detail `#/designs/run/<name>`, Models `#/designs/models`, Model detail `#/designs/model/<run>/<package>` | what DLNet designed |
 | **Lab** | Trials `#/lab`, Jobs `#/lab/jobs`, Commands `#/lab/commands/<command>` | training, sweeps, Google Colab, logs, every CLI command |
-| **Files** | `#/files` | the workspace folder |
+| **Files** | Files `#/files`, Editor `#/files/editor` | the workspace folder and optional local VS Code Server (`dlnet ide`, loopback only, exact `frame-src` CSP) |
 | **Connect** | AI & MCP `#/connect`, System `#/connect/system` | agents, MCP server, this computer |
 
 Hashes of the older nine-page layout (`#/overview`, `#/runs`, `#/run/<name>`, `#/models`, `#/model/...`, `#/jobs`, `#/commands`, `#/ai`, `#/system`, `#/new`, `#/workspace`) redirect to the pages above, so old links keep working. A hash that matches no page shows a "Page not found" page with links back.

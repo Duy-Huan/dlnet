@@ -6,6 +6,7 @@ import { ctaLink, head, subnav } from "./components.js";
 import { S, VERSION, clearTimers, h, put, t } from "./core.js";
 import { viewCommands } from "./pages/commands.js";
 import { viewConnect } from "./pages/connect.js";
+import { viewEditor } from "./pages/editor.js";
 import { viewFiles } from "./pages/files.js";
 import { viewJobs } from "./pages/jobs.js";
 import { viewLab } from "./pages/lab.js";
@@ -31,6 +32,7 @@ export const ROUTES = {
   "lab/jobs": { view: viewJobs, nav: "lab", title: () => t("nav.jobs") },
   "lab/commands": { view: viewCommands, nav: "lab", title: () => t("nav.commands"), rest: true },
   "files": { view: viewFiles, nav: "files", title: () => t("nav.files") },
+  "files/editor": { view: viewEditor, nav: "files", title: () => t("nav.editor") },
   "connect": { view: viewConnect, nav: "connect", title: () => t("nav.ai") },
   "connect/system": { view: viewSystem, nav: "connect", title: () => t("nav.system") },
 };
@@ -42,6 +44,7 @@ const SECTION_TABS = {
   designs: () => [{ key: "designs", href: "#/designs", label: t("nav.runs") }, { key: "designs/models", href: "#/designs/models", label: t("nav.models") }],
   lab: () => [{ key: "lab", href: "#/lab", label: t("nav.trials") }, { key: "lab/jobs", href: "#/lab/jobs", label: t("nav.jobs") },
     { key: "lab/commands", href: "#/lab/commands", label: t("nav.commands") }],
+  files: () => [{ key: "files", href: "#/files", label: t("nav.files") }, { key: "files/editor", href: "#/files/editor", label: t("nav.editor") }],
   connect: () => [{ key: "connect", href: "#/connect", label: t("nav.ai") }, { key: "connect/system", href: "#/connect/system", label: t("nav.system") }],
 };
 

@@ -1267,6 +1267,60 @@
   "positional": false,
   "what": "option --x-key of `dlnet gan`"
  },
+ "cli:ide": {
+  "group": "cli",
+  "what": "command `dlnet ide`"
+ },
+ "cli:ide:--bind": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --bind of `dlnet ide`"
+ },
+ "cli:ide:--folder": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --folder of `dlnet ide`"
+ },
+ "cli:ide:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet ide`"
+ },
+ "cli:ide:--port": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --port of `dlnet ide`"
+ },
+ "cli:ide:action": {
+  "choices": [
+   "start",
+   "stop",
+   "status",
+   "url"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet ide`"
+ },
  "cli:info": {
   "group": "cli",
   "what": "command `dlnet info`"
@@ -4322,6 +4376,18 @@
   "group": "ui",
   "what": "dashboard endpoint /api/doctor"
  },
+ "ui:api:/api/ide": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/ide"
+ },
+ "ui:api:/api/ide/start": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/ide/start"
+ },
+ "ui:api:/api/ide/stop": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/ide/stop"
+ },
  "ui:api:/api/import": {
   "group": "ui",
   "what": "dashboard endpoint /api/import"
@@ -4446,6 +4512,10 @@
   "group": "ui",
   "what": "dashboard script js/pages/connect.js loads"
  },
+ "ui:asset:js/pages/editor.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/editor.js loads"
+ },
  "ui:asset:js/pages/files.js": {
   "group": "ui",
   "what": "dashboard script js/pages/files.js loads"
@@ -4533,6 +4603,10 @@
  "ui:form:gan": {
   "group": "ui",
   "what": "dashboard form `gan`"
+ },
+ "ui:form:ide": {
+  "group": "ui",
+  "what": "dashboard form `ide`"
  },
  "ui:form:info": {
   "group": "ui",
@@ -4629,6 +4703,10 @@
  "ui:page:files": {
   "group": "ui",
   "what": "dashboard page #/files"
+ },
+ "ui:page:files/editor": {
+  "group": "ui",
+  "what": "dashboard page #/files/editor"
  },
  "ui:page:lab": {
   "group": "ui",
