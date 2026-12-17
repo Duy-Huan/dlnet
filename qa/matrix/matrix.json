@@ -2323,6 +2323,100 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:git",
+    "cli:git:--all",
+    "cli:git:--base",
+    "cli:git:--branch",
+    "cli:git:--choice",
+    "cli:git:--complete",
+    "cli:git:--confirm-force",
+    "cli:git:--force",
+    "cli:git:--hunk",
+    "cli:git:--json",
+    "cli:git:--limit",
+    "cli:git:--message",
+    "cli:git:--name",
+    "cli:git:--no-backup",
+    "cli:git:--op",
+    "cli:git:--override-reason",
+    "cli:git:--path",
+    "cli:git:--remote",
+    "cli:git:--repo",
+    "cli:git:--rev",
+    "cli:git:--staged",
+    "cli:git:--stash",
+    "cli:git:action",
+    "cli:git:targets"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_git DONE ok=24 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-git",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" git",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet git`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:github",
+    "cli:github:--confirm",
+    "cli:github:--confirm-delete",
+    "cli:github:--description",
+    "cli:github:--json",
+    "cli:github:--limit",
+    "cli:github:--notes",
+    "cli:github:--op",
+    "cli:github:--private",
+    "cli:github:--push",
+    "cli:github:--repo",
+    "cli:github:--set",
+    "cli:github:--state",
+    "cli:github:--title",
+    "cli:github:action",
+    "cli:github:target"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_github DONE ok=16 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-github",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" github",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet github`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:info",
     "cli:info:--json"
    ],
@@ -2638,6 +2732,43 @@
    "tier": "automated",
    "timeout": 240,
    "title": "`dlnet plugins`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:project",
+    "cli:project:--default-branch",
+    "cli:project:--json",
+    "cli:project:--name",
+    "cli:project:--no-git",
+    "cli:project:--repo",
+    "cli:project:--set",
+    "cli:project:--work-branch",
+    "cli:project:action",
+    "cli:project:target"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_project DONE ok=10 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-project",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" project",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet project`: help, every subcommand and option is accepted"
   },
   {
    "axes": {},
@@ -3137,6 +3268,77 @@
    "tier": "automated",
    "timeout": 240,
    "title": "`dlnet update`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:version",
+    "cli:version:--json",
+    "cli:version:--message",
+    "cli:version:--no-backup",
+    "cli:version:--no-push",
+    "cli:version:--repo",
+    "cli:version:--title",
+    "cli:version:action",
+    "cli:version:tag"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_version DONE ok=9 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-version",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" version",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet version`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:worktree",
+    "cli:worktree:--base",
+    "cli:worktree:--branch",
+    "cli:worktree:--force",
+    "cli:worktree:--json",
+    "cli:worktree:--repo",
+    "cli:worktree:action",
+    "cli:worktree:name"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_worktree DONE ok=8 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-worktree",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" worktree",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet worktree`: help, every subcommand and option is accepted"
   },
   {
    "axes": {},
@@ -16764,12 +16966,15 @@
     "ui:form:doctor",
     "ui:form:env",
     "ui:form:gan",
+    "ui:form:git",
+    "ui:form:github",
     "ui:form:info",
     "ui:form:latex",
     "ui:form:notebook",
     "ui:form:paper",
     "ui:form:plan",
     "ui:form:plugins",
+    "ui:form:project",
     "ui:form:quickstart",
     "ui:form:selfcheck",
     "ui:form:skills",
@@ -16781,6 +16986,8 @@
     "ui:form:unfold",
     "ui:form:uninstall",
     "ui:form:update",
+    "ui:form:version",
+    "ui:form:worktree",
     "ui:form:zoo",
     "ui:page:editor",
     "ui:page:examples",

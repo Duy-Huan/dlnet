@@ -1267,6 +1267,381 @@
   "positional": false,
   "what": "option --x-key of `dlnet gan`"
  },
+ "cli:git": {
+  "group": "cli",
+  "what": "command `dlnet git`"
+ },
+ "cli:git:--all": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --all of `dlnet git`"
+ },
+ "cli:git:--base": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --base of `dlnet git`"
+ },
+ "cli:git:--branch": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --branch of `dlnet git`"
+ },
+ "cli:git:--choice": {
+  "choices": [
+   "mine",
+   "theirs",
+   "both",
+   "both-reversed"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --choice of `dlnet git`"
+ },
+ "cli:git:--complete": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --complete of `dlnet git`"
+ },
+ "cli:git:--confirm-force": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --confirm-force of `dlnet git`"
+ },
+ "cli:git:--force": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --force of `dlnet git`"
+ },
+ "cli:git:--hunk": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --hunk of `dlnet git`"
+ },
+ "cli:git:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet git`"
+ },
+ "cli:git:--limit": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --limit of `dlnet git`"
+ },
+ "cli:git:--message": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --message of `dlnet git`"
+ },
+ "cli:git:--name": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --name of `dlnet git`"
+ },
+ "cli:git:--no-backup": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-backup of `dlnet git`"
+ },
+ "cli:git:--op": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --op of `dlnet git`"
+ },
+ "cli:git:--override-reason": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --override-reason of `dlnet git`"
+ },
+ "cli:git:--path": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --path of `dlnet git`"
+ },
+ "cli:git:--remote": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --remote of `dlnet git`"
+ },
+ "cli:git:--repo": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --repo of `dlnet git`"
+ },
+ "cli:git:--rev": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --rev of `dlnet git`"
+ },
+ "cli:git:--staged": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --staged of `dlnet git`"
+ },
+ "cli:git:--stash": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --stash of `dlnet git`"
+ },
+ "cli:git:action": {
+  "choices": [
+   "status",
+   "diff",
+   "log",
+   "commit",
+   "push",
+   "pull",
+   "branch",
+   "stash",
+   "resolve"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet git`"
+ },
+ "cli:git:targets": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option targets of `dlnet git`"
+ },
+ "cli:github": {
+  "group": "cli",
+  "what": "command `dlnet github`"
+ },
+ "cli:github:--confirm": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --confirm of `dlnet github`"
+ },
+ "cli:github:--confirm-delete": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --confirm-delete of `dlnet github`"
+ },
+ "cli:github:--description": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --description of `dlnet github`"
+ },
+ "cli:github:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet github`"
+ },
+ "cli:github:--limit": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --limit of `dlnet github`"
+ },
+ "cli:github:--notes": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --notes of `dlnet github`"
+ },
+ "cli:github:--op": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --op of `dlnet github`"
+ },
+ "cli:github:--private": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --private of `dlnet github`"
+ },
+ "cli:github:--push": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --push of `dlnet github`"
+ },
+ "cli:github:--repo": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --repo of `dlnet github`"
+ },
+ "cli:github:--set": {
+  "choices": [
+   "public",
+   "private"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --set of `dlnet github`"
+ },
+ "cli:github:--state": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --state of `dlnet github`"
+ },
+ "cli:github:--title": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --title of `dlnet github`"
+ },
+ "cli:github:action": {
+  "choices": [
+   "auth",
+   "repo",
+   "visibility",
+   "issue",
+   "pr",
+   "release"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet github`"
+ },
+ "cli:github:target": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option target of `dlnet github`"
+ },
  "cli:info": {
   "group": "cli",
   "what": "command `dlnet info`"
@@ -2480,6 +2855,97 @@
   "positional": false,
   "what": "option --json of `dlnet plugins`"
  },
+ "cli:project": {
+  "group": "cli",
+  "what": "command `dlnet project`"
+ },
+ "cli:project:--default-branch": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --default-branch of `dlnet project`"
+ },
+ "cli:project:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet project`"
+ },
+ "cli:project:--name": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --name of `dlnet project`"
+ },
+ "cli:project:--no-git": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-git of `dlnet project`"
+ },
+ "cli:project:--repo": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --repo of `dlnet project`"
+ },
+ "cli:project:--set": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --set of `dlnet project`"
+ },
+ "cli:project:--work-branch": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --work-branch of `dlnet project`"
+ },
+ "cli:project:action": {
+  "choices": [
+   "new",
+   "open",
+   "list",
+   "check",
+   "config"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet project`"
+ },
+ "cli:project:target": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option target of `dlnet project`"
+ },
  "cli:quickstart": {
   "group": "cli",
   "what": "command `dlnet quickstart`"
@@ -3566,6 +4032,157 @@
   "positional": false,
   "what": "option --yes of `dlnet update`"
  },
+ "cli:version": {
+  "group": "cli",
+  "what": "command `dlnet version`"
+ },
+ "cli:version:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet version`"
+ },
+ "cli:version:--message": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --message of `dlnet version`"
+ },
+ "cli:version:--no-backup": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-backup of `dlnet version`"
+ },
+ "cli:version:--no-push": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-push of `dlnet version`"
+ },
+ "cli:version:--repo": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --repo of `dlnet version`"
+ },
+ "cli:version:--title": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --title of `dlnet version`"
+ },
+ "cli:version:action": {
+  "choices": [
+   "create",
+   "restore",
+   "release"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet version`"
+ },
+ "cli:version:tag": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option tag of `dlnet version`"
+ },
+ "cli:worktree": {
+  "group": "cli",
+  "what": "command `dlnet worktree`"
+ },
+ "cli:worktree:--base": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --base of `dlnet worktree`"
+ },
+ "cli:worktree:--branch": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --branch of `dlnet worktree`"
+ },
+ "cli:worktree:--force": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --force of `dlnet worktree`"
+ },
+ "cli:worktree:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet worktree`"
+ },
+ "cli:worktree:--repo": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --repo of `dlnet worktree`"
+ },
+ "cli:worktree:action": {
+  "choices": [
+   "list",
+   "add",
+   "remove"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet worktree`"
+ },
+ "cli:worktree:name": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option name of `dlnet worktree`"
+ },
  "cli:zoo": {
   "group": "cli",
   "what": "command `dlnet zoo`"
@@ -4594,6 +5211,14 @@
   "group": "ui",
   "what": "dashboard form `gan`"
  },
+ "ui:form:git": {
+  "group": "ui",
+  "what": "dashboard form `git`"
+ },
+ "ui:form:github": {
+  "group": "ui",
+  "what": "dashboard form `github`"
+ },
  "ui:form:info": {
   "group": "ui",
   "what": "dashboard form `info`"
@@ -4617,6 +5242,10 @@
  "ui:form:plugins": {
   "group": "ui",
   "what": "dashboard form `plugins`"
+ },
+ "ui:form:project": {
+  "group": "ui",
+  "what": "dashboard form `project`"
  },
  "ui:form:quickstart": {
   "group": "ui",
@@ -4661,6 +5290,14 @@
  "ui:form:update": {
   "group": "ui",
   "what": "dashboard form `update`"
+ },
+ "ui:form:version": {
+  "group": "ui",
+  "what": "dashboard form `version`"
+ },
+ "ui:form:worktree": {
+  "group": "ui",
+  "what": "dashboard form `worktree`"
  },
  "ui:form:zoo": {
   "group": "ui",

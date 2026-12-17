@@ -69,6 +69,8 @@ Optional (does all the steps above in one command, finds Python 3.10–3.13 by i
 
 **Domain toolboxes** (`dlnet/toolbox/`, `dlnet toolbox list|doc|search`): pure NumPy/SciPy classical domain functions separate from the neural module zoo, extensible via the `dlnet.toolboxes` entry point group. Starts with 13 Hyperspectral Imaging (HSI) functions (cube I/O with ENVI/JSON headers, RGB/CIR/false-colour rendering, band selection/resampling, PCA, MNF, SAM, SID, NDVI/NDWI/NDBI/NBR indices, N-FINDR, FCLS unmixing, RX anomaly detection, and ISODATA clustering). Reference: [doc/toolbox.md](doc/toolbox.md).
 
+**Projects, Git, GitHub and worktrees**: `dlnet project new|open|list|check|config`, `dlnet git status|diff|log|commit|push|pull|branch|stash|resolve`, `dlnet worktree list|add|remove`, `dlnet github auth|repo|visibility|issue|pr|release`, and `dlnet version create|restore|release` manage project repositories using your own `git` and `gh` CLIs (no tokens stored), with safety checks, backup commits before pull/restore, per-hunk conflict resolution, and git-ignored worktrees under `.dlnet/worktree/`. See [doc/user-guide.md](doc/user-guide.md#projects-git-github-worktrees-and-versions).
+
 ## Quick try
 ```bash
 pip install -e ".[design]"

@@ -542,6 +542,22 @@ dlnet toolbox doc hsi.fcls [--json]          # show signature, reference paper a
 
 The generated reference table of all registered functions is in [toolbox.md](toolbox.md).
 
+### Projects, Git, GitHub, worktrees and versions
+
+DLNet manages project repositories using your own `git` and `gh` executables (no tokens are ever stored by DLNet).
+
+```bash
+dlnet project new ~/dlnet-projects/demo      # creates dlnet.project.yaml, AGENTS.md, .gitignore, main + dev
+dlnet project check --repo .                 # secrets, >100 MB files, misplaced data, LFS hints, .gitignore
+dlnet git status|diff|log|commit|push|pull   # backup commit before pull; push refused when behind
+dlnet git branch|stash|resolve               # per-hunk conflict resolution (mine/theirs/both/both-reversed)
+dlnet worktree add exp1 --branch exp-one     # creates git-ignored <repo>/.dlnet/worktree/exp1
+dlnet github auth|repo|visibility|issue|pr|release
+dlnet version create|restore|release v1.0    # restore creates a new commit, preserving history
+```
+
+Safety rules: `dlnet github repo --op create` defaults to public (pass `--private` for private); visibility changes require `--confirm`; `--force` push requires `--confirm-force force-push:<branch>`; deleting a remote repository requires `--confirm-delete <owner/repo>`; and `dlnet project check` blocks the first push on errors unless `--override-reason` is provided.
+
 ## 12. Troubleshooting
 
 | Symptom | Fix |

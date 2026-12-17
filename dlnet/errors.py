@@ -187,6 +187,10 @@ CATALOG: dict[str, Entry] = {
         "Tabular data needs a target column and none was given.",
         "Add --target <column>; for .npz arrays leave --plugin auto.",
     ),
+    "E-GITOPS": Entry(
+        "A git, GitHub, worktree, version, or project operation failed or was refused by a safety check.",
+        "Read the message above; run `dlnet git status`, `dlnet project check`, or `dlnet github auth` to inspect the state.",
+    ),
 }
 
 
