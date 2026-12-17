@@ -587,7 +587,7 @@ dlnet example check ~/dlnet-projects/sample_classification
 dlnet example run ~/dlnet-projects/sample_classification   # requires pip install 'dlnet[notebook]'
 ```
 
-`dlnet example open` copies the example outside the DLNet repository and workspace into your own project folder and writes `AGENTS.md`, `.agents/memory.md`, `.gitignore`, `.gitattributes` (Git LFS rules for large datasets), and `dlnet.project.yaml` (no tokens or absolute paths). Passing `--git` or `--github` delegates to `dlnet.gitops` (returns a clear unavailable error until `dlnet.gitops` is installed). `dlnet example check` verifies step order, bootstrap cell, verdict cell, English-only text, notebook output size, and split leakage via `dlnet.leakage`.
+`dlnet example open` copies the example outside the DLNet repository and workspace into your own project folder and writes `AGENTS.md`, `.agents/memory.md`, `.gitignore`, `.gitattributes` (Git LFS rules for large datasets), and `dlnet.project.yaml` (no tokens or absolute paths). `--git` runs `git init` (first commit on `main`, then work on `dev`; an existing repository is left alone) and `--github create` makes a repository named after the folder through your own `gh` (public by default, `--private` on request; `--github owner/name` only links `origin`). Neither pushes: use `dlnet project check` and then `dlnet git push`. A failing `git` or `gh` is reported with the error id `E-GITOPS`. `dlnet example check` verifies step order, bootstrap cell, verdict cell, English-only text, notebook output size, and split leakage via `dlnet.leakage`.
 
 ## 12. Troubleshooting
 

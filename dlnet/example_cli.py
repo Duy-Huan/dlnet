@@ -17,8 +17,8 @@ from pathlib import Path
 from typing import Any
 
 from .cli_util import CliError
+from .gitops import GhError, GitError
 from .notebook import catalog, check, data_fetch, open_project, runner, sync
-from .notebook.gitops_bridge import GitOpsUnavailableError
 
 
 def add_parser(sub: Any) -> None:
@@ -102,8 +102,8 @@ def _cmd_open(args: Any) -> int:
         raise CliError(str(exc), error_id="E-EXISTS") from None
     except ValueError as exc:
         raise CliError(str(exc), error_id="E-PATH-REFUSED") from None
-    except GitOpsUnavailableError as exc:
-        raise CliError(str(exc), error_id="E-GITOPS-UNAVAILABLE") from None
+    except (GitError, GhError) as exc:
+        raise CliError(str(exc), error_id="E-GITOPS") from None
     if args.json:
         print(json.dumps(res, indent=2))
     else:

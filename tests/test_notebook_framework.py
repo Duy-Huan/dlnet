@@ -374,34 +374,67 @@ def test_check_example_structure_english_outputs_and_leakage(tmp_path):
 # ---------------------------------------------------------------------------- gitops bridge & open
 
 
-def test_gitops_bridge_stub_and_delegation(tmp_path, monkeypatch):
-    from dlnet.notebook.gitops_bridge import (
-        GitOpsUnavailableError,
-        init_project_repo,
-        setup_github,
-    )
+def test_gitops_bridge_inits_repo_and_sets_up_github(tmp_path, fake_bins, monkeypatch):
+    import subprocess
 
-    _block_imports(monkeypatch, {"dlnet.gitops"})
-    # Ensure dlnet.gitops is not in sys.modules
-    monkeypatch.delitem(sys.modules, "dlnet.gitops", raising=False)
-    with pytest.raises(GitOpsUnavailableError, match="not available"):
-        init_project_repo(tmp_path)
-    with pytest.raises(GitOpsUnavailableError, match="not available"):
-        setup_github(tmp_path, "create", "public")
+    from dlnet.gitops import GhError, GitError
+    from dlnet.notebook.gitops_bridge import init_project_repo, setup_github
 
-    # With a fake dlnet.gitops module
-    calls = []
-    fake_gitops = types.ModuleType("dlnet.gitops")
-    fake_gitops.init_project_repo = lambda d: calls.append(("init", d)) or {"ok": True}  # type: ignore[attr-defined]
-    fake_gitops.setup_github = lambda d, t, v: calls.append(("gh", d, t, v)) or {"ok": True}  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "dlnet.gitops", fake_gitops)
-    assert init_project_repo(tmp_path) == {"ok": True}
-    assert setup_github(tmp_path, "create", "private") == {"ok": True}
-    assert len(calls) == 2
+    empty_cfg = tmp_path / "empty.gitconfig"
+    empty_cfg.write_text("", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty_cfg))  # no identity: DLNet sets a local one
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "a.txt").write_text("x\n", encoding="utf-8")
+    res = init_project_repo(proj)
+    assert res == {"initialized": True, "branch": "dev", "default_branch": "main"}
+    branches = subprocess.run(
+        ["git", "branch", "--show-current"], cwd=proj, capture_output=True, text=True, check=False
+    ).stdout.strip()
+    assert branches == "dev"
+    # a second call on an existing repository changes nothing
+    assert init_project_repo(proj) == {
+        "initialized": False,
+        "branch": "dev",
+        "default_branch": "main",
+    }
+
+    # create: public by default, private on request; the repository is named after the folder
+    fake_bins.script("gh", stdout="https://github.com/me/proj\n", args=["repo", "create"])
+    pub = setup_github(proj, "create", "public")
+    assert pub["visibility"] == "public" and pub["name"] == "proj" and pub["pushed"] is False
+    assert "--public" in fake_bins.calls("gh")[-1]
+    priv = setup_github(proj, "create", "private")
+    assert priv["visibility"] == "private"
+    assert "--private" in fake_bins.calls("gh")[-1]
+
+    # link an existing repository: remote only, nothing is created or pushed
+    fresh = tmp_path / "linked"
+    fresh.mkdir()
+    own_cfg = tmp_path / "own.gitconfig"
+    own_cfg.write_text("[user]\n\tname = Me\n\temail = me@example.org\n", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(own_cfg))  # the user's identity is kept
+    init_project_repo(fresh)
+    linked = setup_github(fresh, "alice/linked", "public")
+    assert linked == {"name": "alice/linked", "linked": True, "remote": "origin"}
+    url = subprocess.run(
+        ["git", "remote", "get-url", "origin"],
+        cwd=fresh,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    assert url == "https://github.com/alice/linked.git"
+    with pytest.raises(GitError, match="owner/name"):
+        setup_github(fresh, "not a repo", "public")
+    with pytest.raises(GitError, match="visibility"):
+        setup_github(fresh, "create", "secret")
+    assert GhError  # gh failures surface as GhError from dlnet.gitops
 
 
-def test_open_example_writes_project_files_and_enforces_boundaries(tmp_path, monkeypatch):
-    from dlnet.notebook.gitops_bridge import GitOpsUnavailableError
+def test_open_example_writes_project_files_and_enforces_boundaries(
+    tmp_path, monkeypatch, fake_bins
+):
     from dlnet.notebook.open_project import open_example
 
     dest = tmp_path / "my-proj"
@@ -461,26 +494,22 @@ def test_open_example_writes_project_files_and_enforces_boundaries(tmp_path, mon
             workspace_root=ws_root,
         )
 
-    # --git calls gitops_bridge stub
+    # --git initialises a real repository: main with the first commit, work on dev
     dest2 = tmp_path / "my-proj-git"
-    monkeypatch.delitem(sys.modules, "dlnet.gitops", raising=False)
-    with pytest.raises(GitOpsUnavailableError, match="not available"):
-        open_example(
-            "tabular/sample_classification",
-            dest2,
-            git=True,
-            repo_root=repo_root,
-            workspace_root=ws_root,
-        )
+    res2 = open_example(
+        "tabular/sample_classification",
+        dest2,
+        git=True,
+        repo_root=repo_root,
+        workspace_root=ws_root,
+    )
+    assert res2["git"]["branch"] == "dev" and (dest2 / ".git").exists()
 
-    # --github with fake dlnet.gitops + minimal pkg_root missing README.md
+    # --github create goes through the user's own gh (fake here); nothing is pushed
     fake_pkg = tmp_path / "fake_pkg"
     (fake_pkg / "tabular" / "mini").mkdir(parents=True)
     (fake_pkg / "tabular" / "mini" / "example.py").write_text("# %%\nx=1\n", encoding="utf-8")
-    fake_gitops = types.ModuleType("dlnet.gitops")
-    fake_gitops.init_project_repo = lambda d: {"init": True}  # type: ignore[attr-defined]
-    fake_gitops.setup_github = lambda d, t, v: {"target": t, "vis": v}  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "dlnet.gitops", fake_gitops)
+    fake_bins.script("gh", stdout="https://github.com/me/my-proj-gh\n", args=["repo", "create"])
     dest3 = tmp_path / "my-proj-gh"
     res3 = open_example(
         "tabular/mini",
@@ -491,8 +520,8 @@ def test_open_example_writes_project_files_and_enforces_boundaries(tmp_path, mon
         workspace_root=ws_root,
         pkg_root=fake_pkg,
     )
-    assert res3["git"] == {"init": True}
-    assert res3["github"] == {"target": "create", "vis": "private"}
+    assert res3["git"]["initialized"] is True
+    assert res3["github"]["visibility"] == "private" and res3["github"]["pushed"] is False
 
 
 def test_import_source_m_mlx_ipynb_and_errors(tmp_path):

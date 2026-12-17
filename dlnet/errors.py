@@ -195,10 +195,6 @@ CATALOG: dict[str, Entry] = {
         "This notebook sync or execution step needs the optional `dlnet[notebook]` packages.",
         "Install them with `pip install 'dlnet[notebook]'` (jupyterlab, nbclient, nbformat, jupytext).",
     ),
-    "E-GITOPS-UNAVAILABLE": Entry(
-        "Git/GitHub project integration (`dlnet.gitops`) is not installed or merged yet.",
-        "Run `dlnet example open` without `--git` / `--github`, or install the gitops package.",
-    ),
 }
 
 

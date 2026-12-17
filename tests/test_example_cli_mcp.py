@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import json
-import sys
 import types
 from pathlib import Path
 
@@ -51,7 +50,7 @@ def test_cli_example_list_and_show(capsys):
     assert e2.value.error_id == "E-NOT-FOUND"
 
 
-def test_cli_example_open_and_gitops_stub(tmp_path, capsys, monkeypatch):
+def test_cli_example_open_and_gitops_errors(tmp_path, capsys, monkeypatch, fake_bins):
     dest = tmp_path / "ext_project"
     rc, out, _ = _run_cli(
         capsys,
@@ -96,22 +95,8 @@ def test_cli_example_open_and_gitops_stub(tmp_path, capsys, monkeypatch):
         cli.main(["example", "open", "tabular/no_such_example", "--to", str(tmp_path / "x")])
     assert e_nf.value.error_id == "E-NOT-FOUND"
 
-    # --git / --github fail cleanly with E-GITOPS-UNAVAILABLE until dlnet.gitops merges
-    monkeypatch.delitem(sys.modules, "dlnet.gitops", raising=False)
-    dest3 = tmp_path / "ext_project_git"
-    with pytest.raises(CliError) as e_git:
-        cli.main(
-            [
-                "example",
-                "open",
-                "tabular/sample_classification",
-                "--to",
-                str(dest3),
-                "--git",
-            ]
-        )
-    assert e_git.value.error_id == "E-GITOPS-UNAVAILABLE"
-
+    # a failing gh (not signed in, name taken...) is reported with the E-GITOPS id, not a traceback
+    fake_bins.script("gh", code=1, stderr="not logged in", args=["repo", "create"])
     dest4 = tmp_path / "ext_project_gh"
     with pytest.raises(CliError) as e_gh:
         cli.main(
@@ -126,7 +111,7 @@ def test_cli_example_open_and_gitops_stub(tmp_path, capsys, monkeypatch):
                 "--public",
             ]
         )
-    assert e_gh.value.error_id == "E-GITOPS-UNAVAILABLE"
+    assert e_gh.value.error_id == "E-GITOPS"
 
 
 def test_cli_example_data_check_and_run(tmp_path, capsys, monkeypatch):

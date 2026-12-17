@@ -32,7 +32,7 @@ from .catalog import (
 )
 from .check import MAX_OUTPUT_BYTES, check_example, find_vietnamese
 from .data_fetch import fetch_example_data
-from .gitops_bridge import GitOpsUnavailableError, init_project_repo, setup_github
+from .gitops_bridge import init_project_repo, setup_github
 from .open_project import open_example
 from .runner import collect_results, run_notebook
 from .sync import (
@@ -63,7 +63,6 @@ __all__ = [
     "SUPPORT",
     "Cell",
     "ExampleEntry",
-    "GitOpsUnavailableError",
     "MissingNotebookExtra",
     "Path",
     "benchmark_verdict",
