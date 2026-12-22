@@ -3315,9 +3315,7 @@ def test_ui_rejected_posts_and_puts_do_not_corrupt_the_next_request_on_the_conne
     ]
     try:
         for first, hdr, want in cases:
-            s1, s2, _ = _keepalive_after_reject(
-                port, first, ("GET", "/api/state", tok), hdr
-            )
+            s1, s2, _ = _keepalive_after_reject(port, first, ("GET", "/api/state", tok), hdr)
             assert (s1, s2) == (want, 200), (first[:2], hdr, s1, s2)
         # a body over the size limit is not read: the answer says the connection closes
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
