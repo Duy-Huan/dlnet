@@ -1989,6 +1989,7 @@
     "cli:chat:--message",
     "cli:chat:--model",
     "cli:chat:--permission",
+    "cli:chat:--project",
     "cli:chat:--provider",
     "cli:chat:--session",
     "cli:chat:--timeout",
@@ -1996,7 +1997,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_chat DONE ok=11 bad=0"
+    "stdout contains: CLI_chat DONE ok=12 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -2844,18 +2845,24 @@
    "covers": [
     "cli:project",
     "cli:project:--default-branch",
+    "cli:project:--dest",
+    "cli:project:--git",
+    "cli:project:--github",
     "cli:project:--json",
     "cli:project:--name",
     "cli:project:--no-git",
     "cli:project:--repo",
     "cli:project:--set",
+    "cli:project:--template",
+    "cli:project:--visibility",
     "cli:project:--work-branch",
     "cli:project:action",
+    "cli:project:hypothesis",
     "cli:project:target"
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_project DONE ok=10 bad=0"
+    "stdout contains: CLI_project DONE ok=16 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",

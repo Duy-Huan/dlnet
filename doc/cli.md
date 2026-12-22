@@ -164,6 +164,7 @@ chat with Claude Code, Codex or agy; the agent calls DLNet's MCP tools (one mess
 | `--message` |  |  | send this message, print the answer and stop |
 | `--permission` |  |  | ask = read-only DLNet tools (default) \| approve_safe = + tools that start work \| accept_edits = + file edits \| full = everything, nothing is asked (one of: ask, approve_safe, accept_edits, full) |
 | `--effort` |  |  | reasoning effort of the agent (one of: low, medium, high, xhigh, max) |
+| `--project` |  |  | run the agent in this project folder (it reads the project's AGENTS.md); DLNet's tools keep using --workspace |
 | `--list` |  |  | list the chats and stop |
 | `--json` |  |  | print JSON (one document per message) |
 | `--timeout` |  |  | seconds one answer may take (default 1800) |
@@ -182,13 +183,19 @@ domain function toolboxes (HSI, ...): list, show docs, or search functions
 
 ## `dlnet project`
 
-create, open, list, check, or configure DLNet project repositories
+create (research template or plain repository), open, list, check, configure, promote a lab, or add an experiment
 
 | Option | Required | Default | Meaning |
 |---|---|---|---|
-| `action` | yes |  | project action (one of: new, open, list, check, config) |
-| `target` |  |  | new/open: folder path |
-| `--name` |  |  | new: project name (default: folder name) |
+| `action` | yes |  | project action (one of: new, open, list, check, config, promote, exp) |
+| `target` |  |  | new: project name (research) or folder (repo); open: folder; promote: lab folder; exp: `new` |
+| `hypothesis` |  |  | exp new: the hypothesis, quoted ("...") |
+| `--template` |  |  | new: research = the long-running layout (implied by --dest, --git, --github); repo = dlnet.project.yaml, AGENTS.md and git branches only (default) (one of: research, repo) |
+| `--dest` |  |  | new (research): parent folder of the project (default: .) |
+| `--git` |  |  | new (research): git init, first commit |
+| `--github` |  |  | new (research): `create` a GitHub repository (your gh) or link `owner/name` |
+| `--visibility` |  | `public` | new --github create: repository visibility (one of: public, private) |
+| `--name` |  |  | new (repo): project name (default: folder name) |
 | `--no-git` |  |  | new: skip git init |
 | `--default-branch` |  | `main` | new: initial default branch |
 | `--work-branch` |  | `dev` | new: working branch created after init |

@@ -1,7 +1,7 @@
 """CLI for `dlnet project|git|worktree|github|version` (registered in `dlnet/cli.py`).
 
 Commands:
-    dlnet project new|open|list|check|config
+    dlnet project new|open|list|check|config|promote|exp
     dlnet git status|diff|log|commit|push|pull|branch|stash|resolve
     dlnet worktree list|add|remove
     dlnet github auth|repo|visibility|issue|pr|release
@@ -14,7 +14,9 @@ import json
 from typing import Any
 
 from ..cli_util import EXIT_FAIL, CliError
-from . import branch, check, commit, github, project, repo, resolve, versions, worktrees
+from ..project import check as research_check
+from ..project import experiments, promote, template
+from . import branch, commit, github, project, repo, resolve, versions, worktrees
 
 COMMANDS = ("project", "git", "worktree", "github", "version")
 
@@ -29,13 +31,40 @@ def add_parsers(sub: Any) -> None:
     # dlnet project
     pp = sub.add_parser(
         "project",
-        help="create, open, list, check, or configure DLNet project repositories",
+        help="create (research template or plain repository), open, list, check, configure, "
+        "promote a lab, or add an experiment",
     )
     pp.add_argument(
-        "action", choices=["new", "open", "list", "check", "config"], help="project action"
+        "action",
+        choices=["new", "open", "list", "check", "config", "promote", "exp"],
+        help="project action",
     )
-    pp.add_argument("target", nargs="?", help="new/open: folder path")
-    pp.add_argument("--name", help="new: project name (default: folder name)")
+    pp.add_argument(
+        "target",
+        nargs="?",
+        help="new: project name (research) or folder (repo); open: folder; "
+        "promote: lab folder; exp: `new`",
+    )
+    pp.add_argument("hypothesis", nargs="?", help='exp new: the hypothesis, quoted ("...")')
+    pp.add_argument(
+        "--template",
+        choices=["research", "repo"],
+        help="new: research = the long-running layout (implied by --dest, --git, --github); "
+        "repo = dlnet.project.yaml, AGENTS.md and git branches only (default)",
+    )
+    pp.add_argument("--dest", help="new (research): parent folder of the project (default: .)")
+    pp.add_argument("--git", action="store_true", help="new (research): git init, first commit")
+    pp.add_argument(
+        "--github",
+        help="new (research): `create` a GitHub repository (your gh) or link `owner/name`",
+    )
+    pp.add_argument(
+        "--visibility",
+        choices=["public", "private"],
+        default="public",
+        help="new --github create: repository visibility",
+    )
+    pp.add_argument("--name", help="new (repo): project name (default: folder name)")
     pp.add_argument("--no-git", action="store_true", help="new: skip git init")
     pp.add_argument("--default-branch", default="main", help="new: initial default branch")
     pp.add_argument("--work-branch", default="dev", help="new: working branch created after init")
@@ -168,6 +197,32 @@ def _need(val: str | None, what: str) -> str:
 
 def _run_project(args: Any) -> int:
     act = args.action
+    if act == "new" and (args.template == "research" or args.dest or args.git or args.github):
+        res = template.create_project(
+            _need(args.target, "project name"),
+            args.dest,
+            git=args.git,
+            github=args.github,
+            visibility=args.visibility,
+        )
+        _emit(
+            args,
+            res,
+            f"created research project {res['name']} at {res['path']} (package {res['package']})\n"
+            f'next: cd {res["path"]} && pip install -e . && dlnet project exp new "..."',
+        )
+        return 0
+    if act == "promote":
+        res = promote.promote_lab(args.repo, _need(args.target, "lab folder"))
+        verb = "promoted" if res["created"] else "already promoted"
+        _emit(args, res, f"{verb} {res['folder']} as {res['id']} ({len(res['updated'])} file(s))")
+        return 0
+    if act == "exp":
+        if args.target != "new":
+            raise CliError("project exp: the only action is `new`", error_id="E-ARGS-INVALID")
+        res = experiments.new_experiment(args.repo, _need(args.hypothesis, "hypothesis"))
+        _emit(args, res, f"{res['id']}: {res['config']} (commit it before training)")
+        return 0
     if act == "new":
         target = _need(args.target, "folder path")
         res = project.new_project(
@@ -194,7 +249,7 @@ def _run_project(args: Any) -> int:
         _emit(args, rows, "\n".join(lines) or "no registered projects")
         return 0
     if act == "check":
-        rep = check.check_project(args.repo)
+        rep = research_check.check_all(args.repo)
         summary = f"project check: {'OK' if rep['ok'] else 'FAILED'} ({len(rep['errors'])} errors, {len(rep['warnings'])} warnings)"
         _emit(args, rep, summary)
         return 0 if rep["ok"] else EXIT_FAIL
