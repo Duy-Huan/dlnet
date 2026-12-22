@@ -542,6 +542,22 @@ dlnet toolbox doc hsi.fcls [--json]          # show signature, reference paper a
 
 The generated reference table of all registered functions is in [toolbox.md](toolbox.md).
 
+### Vendoring DLNet code into a project (`dlnet vendor`, experimental)
+
+A project that should run from a clean `git clone` without DLNet installed keeps the DLNet code it uses in its own `lib/`:
+
+```bash
+dlnet vendor add hsi.pca se                 # a toolbox function and a zoo block
+dlnet vendor add model runs/exp1/top1_net   # an exported standalone model.py (it must not import dlnet)
+dlnet vendor sync                           # vendor what scripts and notebooks use (lib.* or dlnet.toolbox)
+dlnet vendor check [--json]                 # exit 1 on an error: hand edit, missing file, dlnet import, ...
+dlnet vendor update [--force]               # re-copy from the installed DLNet, print the diff, commit nothing
+```
+
+Only the definitions a target needs are copied (the closure is computed on the AST, as in `dlnet/standalone.py`); a file is byte-identical to its source apart from a header (origin module, DLNet version, reference), the import lines (rewritten to relative imports) and the removed `@op(...)` registration. If anything would still need `dlnet` at run time, `vendor add` fails instead of importing it. `lib/MANIFEST.json` records the DLNet version and, per file, the origin module, the LF-normalised sha256 and the paper reference; `requirements.txt` lists only the packages the vendored files import (`numpy`, `torch`, `scipy`, ...). **DLNet is UNLICENSED**, so vendoring is experimental: read `lib/LICENSES/README.md` before you share a project that contains `lib/`.
+
+Notebooks start with the cells from `dlnet.vendor.bootstrap_cells(["hsi"])` (put the project root on `sys.path`, `from lib import hsi`, `lib.env_check()` which lists the missing packages and the `pip install` line); `bootstrap_percent()` gives the same as a `# %%` script. `dlnet.vendor.check(project)` returns the problems as `Problem` records for other tools.
+
 ## 12. Troubleshooting
 
 | Symptom | Fix |

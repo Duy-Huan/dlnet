@@ -69,6 +69,8 @@ Optional (does all the steps above in one command, finds Python 3.10–3.13 by i
 
 **Domain toolboxes** (`dlnet/toolbox/`, `dlnet toolbox list|doc|search`): pure NumPy/SciPy classical domain functions separate from the neural module zoo, extensible via the `dlnet.toolboxes` entry point group. Starts with 13 Hyperspectral Imaging (HSI) functions (cube I/O with ENVI/JSON headers, RGB/CIR/false-colour rendering, band selection/resampling, PCA, MNF, SAM, SID, NDVI/NDWI/NDBI/NBR indices, N-FINDR, FCLS unmixing, RX anomaly detection, and ISODATA clustering). Reference: [doc/toolbox.md](doc/toolbox.md).
 
+**Vendor the code a project uses** (`dlnet vendor add|sync|check|update`, experimental): copies the toolbox functions, zoo blocks and exported `model.py` files a project uses into its own `lib/` (only the definitions they need, imports rewritten to relative ones, nothing under `lib/` imports `dlnet`), with a `lib/MANIFEST.json` (origin, sha256, paper reference), a licence note (DLNet is UNLICENSED) and a minimal `requirements.txt`, so a clean `git clone` of the project runs with only numpy/torch. See [doc/user-guide.md](doc/user-guide.md).
+
 ## Quick try
 ```bash
 pip install -e ".[design]"
