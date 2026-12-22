@@ -6,6 +6,12 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Added
+- **Toolbox function browser** (`dlnet/ui_toolbox.py`, `dlnet/ui/js/pages/toolbox.js`, package `toolbox-ui`): the Toolbox placeholder is now a tree by domain (hsi, plot) with search and a detail pane (summary, signature, citation, docstring, example, "Copy as code") and, for plot functions, a live preview drawn from sample data and sanitised before it is shown. New read-only routes `/api/toolbox`, `/api/toolbox/fn`, `/api/toolbox/preview`, `/api/toolbox/run_plot`. Results gets a **Ranking** tab (`ranking_bars`) and the **Confusion** tab draws `confusion_matrix` when the run holds `confusion.json`. Trials, Jobs and Commands stay as tabs.
+
+### Fixed
+- Two dashboard tests that failed on the integration head (the Editor is a real page; two unused `nav.*` strings removed).
+
 ## [2.9.0] - 2026-12-17
 
 

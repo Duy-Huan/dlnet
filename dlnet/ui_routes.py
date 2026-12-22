@@ -7,7 +7,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import __version__, cli_schema, mcp_tools
+from . import __version__, cli_schema, mcp_tools, ui_toolbox
 from .ui_app import browse, reveal
 from .ui_state import load_state, mcp_settings, save_mcp_settings
 
@@ -65,6 +65,12 @@ _GET_ROUTES = {
     },
     "/api/mcp": _api_mcp,
     "/api/ide": lambda app, q, body: app.ide_status(),
+    "/api/toolbox": lambda app, q, body: ui_toolbox.catalog(q.get("domain", ""), q.get("q", "")),
+    "/api/toolbox/fn": lambda app, q, body: ui_toolbox.detail(q.get("name", "")),
+    "/api/toolbox/preview": lambda app, q, body: ui_toolbox.preview(q.get("name", "")),
+    "/api/toolbox/run_plot": lambda app, q, body: ui_toolbox.run_plot(
+        app.ws.root, q.get("run", ""), q.get("name", "")
+    ),
 }  # fmt: skip
 
 

@@ -409,3 +409,27 @@ dfn.term { font-style: normal; border-bottom: 1px dotted var(--muted); cursor: h
 .ide-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-3); }
 .ide-frame { display: block; width: 100%; height: 74vh; min-height: 480px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .ide-guide ul { margin: var(--sp-2) 0 0; padding-left: 1.25rem; display: grid; gap: var(--sp-2); }
+
+/* Toolbox: the tree of functions and the live plot preview */
+.tree, .tree ul { list-style: none; margin: 0; padding: 0; }
+.tree ul { padding-left: 14px; }
+.tree .item.dom { font-weight: 600; }
+.tree .item .meta { white-space: normal; }
+.tree-none { padding: 12px; }
+.split > .side > input[type="search"] { width: 100%; margin-bottom: 8px; }
+.plot-figure { margin: 0; }
+.plot-figure figcaption { margin-top: 8px; }
+.plot-preview {
+  --dlnet-bg: var(--surface); --dlnet-fg: var(--text); --dlnet-muted: var(--muted); --dlnet-grid: var(--line);
+  --dlnet-axis: var(--muted); --dlnet-band: var(--sunken); --dlnet-panel: var(--sunken);
+  --dlnet-font: Inter, ui-sans-serif, system-ui, sans-serif;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 8px; overflow-x: auto;
+}
+.plot-preview svg { display: block; max-width: 100%; height: auto; margin: 0 auto; font-family: var(--dlnet-font); color: var(--dlnet-fg); }
+.plot-preview .title { fill: var(--dlnet-fg); font-size: 14px; font-weight: bold; }
+.plot-preview .axis-label { fill: var(--dlnet-fg); font-size: 11px; }
+.plot-preview .tick { fill: var(--dlnet-muted); font-size: 10px; }
+.plot-preview .label { fill: var(--dlnet-fg); font-size: 10px; }
+.plot-preview .muted { fill: var(--dlnet-muted); font-size: 10px; }
+.plot-preview .grid { stroke: var(--dlnet-grid); stroke-width: 1; }
+.plot-preview .axis { stroke: var(--dlnet-axis); stroke-width: 1.2; }

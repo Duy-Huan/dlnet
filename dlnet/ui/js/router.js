@@ -19,6 +19,7 @@ import { viewRun } from "./pages/run.js";
 import { viewRuns } from "./pages/runs.js";
 import { viewSettings } from "./pages/settings.js";
 import { viewSystem } from "./pages/system.js";
+import { viewToolbox } from "./pages/toolbox.js";
 import { viewWorkspace } from "./pages/workspace.js";
 
 /* path -> page. `rest` means the page takes the remaining path (a run name, a command...); `need` that it must have one.
@@ -29,7 +30,7 @@ export const ROUTES = {
   "projects": { view: viewComing("projects"), nav: "projects", title: () => t("nav.projects") },
   "projects/files": { view: viewFiles, nav: "projects", title: () => t("nav.files") },
   "editor": { view: viewEditor, nav: "editor", title: () => t("nav.editor") },
-  "toolbox": { view: viewComing("toolbox"), nav: "toolbox", title: () => t("nav.toolbox") },
+  "toolbox": { view: viewToolbox, nav: "toolbox", title: () => t("nav.toolbox") },
   "toolbox/trials": { view: viewLab, nav: "toolbox", title: () => t("nav.trials") },
   "toolbox/jobs": { view: viewJobs, nav: "toolbox", title: () => t("nav.jobs") },
   "toolbox/commands": { view: viewCommands, nav: "toolbox", title: () => t("nav.commands"), rest: true },
@@ -48,7 +49,7 @@ export const ROUTES = {
 const SECTION_TABS = {
   home: (key) => (key === "home/new" ? [{ key: "home", href: "#/home", label: t("nav.home") }, { key: "home/new", href: "#/home/new", label: t("new.title") }] : []),
   projects: () => [{ key: "projects", href: "#/projects", label: t("nav.projects") }, { key: "projects/files", href: "#/projects/files", label: t("nav.files") }],
-  toolbox: () => [{ key: "toolbox", href: "#/toolbox", label: t("nav.toolbox") }, { key: "toolbox/trials", href: "#/toolbox/trials", label: t("nav.trials") },
+  toolbox: () => [{ key: "toolbox", href: "#/toolbox", label: t("nav.functions") }, { key: "toolbox/trials", href: "#/toolbox/trials", label: t("nav.trials") },
     { key: "toolbox/jobs", href: "#/toolbox/jobs", label: t("nav.jobs") }, { key: "toolbox/commands", href: "#/toolbox/commands", label: t("nav.commands") }],
   results: () => [{ key: "results", href: "#/results", label: t("nav.runs") }, { key: "results/models", href: "#/results/models", label: t("nav.models") }],
   settings: () => [{ key: "settings", href: "#/settings", label: t("nav.general") }, { key: "settings/ai", href: "#/settings/ai", label: t("nav.ai") },
