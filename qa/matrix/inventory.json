@@ -7,10 +7,6 @@
   "group": "channel",
   "what": "install channel deb"
  },
- "channel:macos-pkg": {
-  "group": "channel",
-  "what": "install channel macos-pkg"
- },
  "channel:npm": {
   "group": "channel",
   "what": "install channel npm"
@@ -27,10 +23,6 @@
   "group": "channel",
   "what": "install channel source"
  },
- "channel:tarball": {
-  "group": "channel",
-  "what": "install channel tarball"
- },
  "channel:uv": {
   "group": "channel",
   "what": "install channel uv"
@@ -42,10 +34,6 @@
  "channel:windows-setup": {
   "group": "channel",
   "what": "install channel windows-setup"
- },
- "channel:windows-zip": {
-  "group": "channel",
-  "what": "install channel windows-zip"
  },
  "cli:advise": {
   "group": "cli",
@@ -4208,15 +4196,6 @@
   "pos": null,
   "positional": false,
   "what": "option --check of `dlnet update`"
- },
- "cli:update:--dir": {
-  "choices": null,
-  "flag": false,
-  "group": "cli",
-  "kind": "str",
-  "pos": null,
-  "positional": false,
-  "what": "option --dir of `dlnet update`"
  },
  "cli:update:--json": {
   "choices": null,

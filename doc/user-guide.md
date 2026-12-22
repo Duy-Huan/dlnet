@@ -6,9 +6,9 @@ Every option is in [cli.md](cli.md).
 
 ## 1. Installation
 
-**No Python needed:** each release has installers for Windows x64, macOS Apple silicon, Linux x64 and (since v1.6) Linux ARM64 such as Raspberry Pi 4/5, AWS Graviton. After installing, type `dlnet` in place of `python -m dlnet`; the scripts of an output package run with `dlnet run-script train.py ...`. See [install.md](install.md). Install from source as below when you need an NVIDIA GPU or want to modify DLNet.
+**No Python needed:** each release has Windows x64, Fedora (.rpm) and Ubuntu (.deb) installers and the npm launcher (macOS, ARM64 and portable builds: use npm, pip or the container; no new installers since v2.9.0). After installing, type `dlnet` in place of `python -m dlnet`; the scripts of an output package run with `dlnet run-script train.py ...`. See [install.md](install.md). Install from source as below when you need an NVIDIA GPU or want to modify DLNet.
 
-Python 3.10–3.13 is required (CI tests 3.10, 3.11, 3.12 on Linux, macOS, Windows).
+Python 3.10–3.13 is required (CI tests 3.10, 3.11, 3.12 on Linux and Windows).
 
 ```bash
 python -m venv .venv

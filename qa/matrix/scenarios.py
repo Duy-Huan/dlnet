@@ -49,7 +49,7 @@ HUMAN_CHANNEL = {
     "pipx": "pipx install dlnet-X-py3-none-any.whl && dlnet --version",
     "uv": "uv tool install dlnet-X-py3-none-any.whl && dlnet --version",
     "source": "git clone the repo, python3.12 -m venv .venv, pip install -e '.[dev]', dlnet --version",
-    "macos-pkg": "", "windows-setup": "", "windows-zip": "",
+    "windows-setup": "",
 }  # fmt: skip
 LIFE_HUMAN = {
     "install": "install the package the way the channel documents it, then `dlnet --version` prints X",

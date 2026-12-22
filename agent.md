@@ -465,7 +465,7 @@ Honest conclusion: Top-K is trained 2.5 times deeper so the ranking is closer to
 - Do not add heavy dependencies beyond the §6 list without agreement.
 - Experimental results are stored with seed/config for reproducibility.
 - Do not commit raw data or keys/secrets.
-- **Python environment:** do not commit `.venv` (gigabytes in size, machine-specific, exceeds GitHub's 100 MB/file limit; `tests/test_env_setup.py` blocks it). The environment is reproduced with `scripts/setup_env.sh` / `scripts/setup_env.ps1` (or `requirements*.txt`), checked with `dlnet selfcheck`; the CI job `env-setup` runs exactly this procedure on Ubuntu, macOS, Windows. Adding a new dependency: edit `pyproject.toml` (extras `design`/`dev`), not just the scripts.
+- **Python environment:** do not commit `.venv` (gigabytes in size, machine-specific, exceeds GitHub's 100 MB/file limit; `tests/test_env_setup.py` blocks it). The environment is reproduced with `scripts/setup_env.sh` / `scripts/setup_env.ps1` (or `requirements*.txt`), checked with `dlnet selfcheck`; the CI job `env-setup` runs exactly this procedure on Ubuntu and Windows. Adding a new dependency: edit `pyproject.toml` (extras `design`/`dev`), not just the scripts.
 - **Containers:** development and tests run in Podman containers.
 - Before working, pick the right skill in `skills/` (§15).
 - **Every change or upgrade must update `README.md` and the docs in `doc/`** (§17, rule 0); CI checks this with `python scripts/release.py docs`.
@@ -502,11 +502,11 @@ commit ► push dev ► CI (lint · test 3.10-3.12 · regression · e2e)
               release: does the version in pyproject.toml already have a vX.Y.Z tag?
                  ├─ yes → stop (main is updated but nothing is released)
                  └─ no  → check version·CHANGELOG
-                           ► installers.yml: Windows · macOS · Linux, each machine builds,
+                           ► installers.yml: Windows · Linux (x64), each machine builds,
                              smoke-runs the program, creates the installer, REALLY INSTALLS, uses, UNINSTALLS
                            ► every installer present? (release.py assets) ─ missing → stop, no tag
                            ► build wheel, test install, create tag vX.Y.Z and GitHub Release
-                             (wheel + sdist + installers for 3 OSes + SHA256SUMS)
+                             (wheel + sdist + Windows, Fedora and Ubuntu installers + SHA256SUMS; npm launcher)
 ```
 
 Workflows (`.github/workflows/`):
@@ -520,7 +520,7 @@ Manual setup on GitHub (not possible from code): see `.github/README.md`.
 - **Version** follows SemVer `X.Y.Z`. Before 1.0: bump **minor** when adding features or changing behavior (including the exported package format, CLI), bump **patch** when fixing bugs or docs. From 1.0: full SemVer.
 - **Source of truth:** `pyproject.toml` (`version`). `dlnet/__init__.py` (`__version__`) and `CHANGELOG.md` must match; `tests/test_release.py` and `python scripts/release.py check` catch a mismatch.
 - **Tag:** `vX.Y.Z`, created only on `main` by `release.yml`; do not create or move tags by hand. Do not re-push a published tag: if it is wrong, release a new patch.
-- **Installers required per tag (from v1.5):** every tag must come with installers and ready-to-run builds for every platform in `scripts/release.py` `PLATFORMS` (v1.6: `windows-x64-setup.exe`/`.zip`, `macos-arm64.pkg`/`.tar.gz`, `linux-x64.deb`/`.rpm`/`.tar.gz`, `linux-arm64.deb`/`.rpm`/`.tar.gz`) and the `SHA256SUMS-<os>-<arch>.txt` of each platform. An installer only counts when both `scripts/build_installer.py` (smoke-runs the packaged program) **and** `scripts/test_install.py` (real install, call `dlnet` from PATH, uninstall) pass. If a single file is missing, `release.yml` stops before creating the tag. Do not release by hand to get around this rule. Whatever you change in `packaging/`, push `dev` so `installers.yml` reruns before the bump. Guide: `doc/install.md`.
+- **Installers required per tag (from v1.5):** every tag must come with installers for every platform in `scripts/release.py` `PLATFORMS` (v2.9.0: `windows-x64-setup.exe`, `linux-x64.deb`, `linux-x64.rpm`; macOS, the portable `.zip`/`.tar.gz` and linux-arm64 were dropped by owner decision 2026-12-22) and the `SHA256SUMS-<os>-<arch>.txt` of each platform. An installer only counts when both `scripts/build_installer.py` (smoke-runs the packaged program) **and** `scripts/test_install.py` (real install, call `dlnet` from PATH, uninstall) pass. If a single file is missing, `release.yml` stops before creating the tag. Do not release by hand to get around this rule. Whatever you change in `packaging/`, push `dev` so `installers.yml` reruns before the bump. Guide: `doc/install.md`.
 - **Changelog:** `CHANGELOG.md` (Keep a Changelog). Every user-visible change adds a line to `[Unreleased]` in the very commit that causes it (sections Added, Changed, Fixed, Removed, Security, Known limitations).
 
 **How to release a version (all on `dev`):**
@@ -1036,7 +1036,7 @@ Each milestone ends with a rerun of the audit team.
 
 ### 18.2 Roadmap v1.5 – v1.7 (approved by the user)
 - **v1.5**: MCP server over HTTP (`dlnet serve`, done); research on seed selection / qualifying-round ranking (TSE, end-to-end measurement in progress; the default only changes when top-1 is truly better).
-- **v1.6**: Windows / macOS / Linux installers; every release tag must have all installers (forcing machine: `release.yml` → `installers.yml` → `release.py assets`).
+- **v1.6**: Windows / macOS / Linux installers (since v2.9.0 only Windows x64 and Linux x64 .deb/.rpm); every release tag must have all installers (forcing machine: `release.yml` → `installers.yml` → `release.py assets`).
 - **v1.7** (UI settled: Artifact "minimal DLNet UI", 6 screens: workspace, runs, files, new run, one run, AI/MCP):
   - The CLI remains primary; the UI is optional, only reads the workspace folder on disk and runs exactly the CLI commands (showing the corresponding command on every screen).
   - **English only, with a single string table** (`dlnet/ui/i18n/en.json`): the test fails if a key is missing, a string is empty, or a displayed string is hard-coded in HTML/JS outside the string table.

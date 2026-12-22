@@ -3110,3 +3110,23 @@ def test_ci_local_podman_shares_the_git_common_dir_label_between_parallel_gates(
     run_cmd = calls[-1]
     assert f"{wt}:/src:Z" in run_cmd
     assert f"{common}:{common}:z" in run_cmd and f"{common}:{common}:Z" not in run_cmd
+
+
+@pytest.mark.parametrize(
+    ("kind", "plat"),
+    [("pkg", ("macos", "arm64")), ("portable", ("linux", "x64")), ("deb", ("linux", "arm64")),
+     ("windows-setup", ("windows", "arm64"))],
+)  # fmt: skip
+def test_update_without_a_release_asset_for_this_install_says_so(monkeypatch, kind, plat):
+    """v2.9.0 ships the Windows x64 setup, the Linux x64 .rpm/.deb and npm only: an old macOS,
+    portable or arm64 install gets a clear refusal, not a missing-asset error."""
+    from dlnet import selfmanage
+
+    inst = selfmanage._make(kind, "/opt/dlnet", "test")
+    info = {"install": inst.to_dict(), "current": "2.8.1", "latest": "9.9.9",
+            "status": "newer", "release": {"assets": {}}}  # fmt: skip
+    monkeypatch.setattr(selfmanage, "check", lambda via=None: info)
+    monkeypatch.setattr(selfmanage, "running_servers", list)
+    monkeypatch.setattr(selfmanage, "platform_tag", lambda: plat)
+    with pytest.raises(selfmanage.SelfManageError, match="no release asset for this .*npm"):
+        selfmanage.update(yes=True)

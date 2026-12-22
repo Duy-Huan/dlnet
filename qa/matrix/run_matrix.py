@@ -284,7 +284,7 @@ def probe_need(t: Target, need: str, cache: dict, ctx: dict) -> str:
             why = "" if ctx.get("upgrade_from") else "run with --upgrade-from X"
         elif need.startswith("pkg:"):
             ch = need[4:]
-            names = {"rpm": "rpm", "deb": "deb", "tarball": "tarball", "npm": "npm"}
+            names = {"rpm": "rpm", "deb": "deb", "npm": "npm"}
             why = (
                 ""
                 if names.get(ch) in ctx["pkgs"]
@@ -444,10 +444,10 @@ def _collect(t: Target, src: str, dest: Path) -> None:
 
 
 def download_assets(version: str, dest: Path) -> dict[str, Path]:
-    """The linux-x64 release assets of a version: rpm, deb, tarball, and the npm launcher."""
+    """The linux-x64 release assets of a version: rpm, deb and the npm launcher."""
     names = {
         "rpm": f"DLNet-{version}-linux-x64.rpm", "deb": f"DLNet-{version}-linux-x64.deb",
-        "tarball": f"DLNet-{version}-linux-x64.tar.gz", "npm": f"winxkin-dlnet-{version}.tgz",
+        "npm": f"winxkin-dlnet-{version}.tgz",
     }  # fmt: skip
     got: dict[str, Path] = {}
     for key, name in names.items():
@@ -544,7 +544,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--rpm", type=Path, help="local rpm to install (replaces the downloaded one)")
     ap.add_argument(
         "--version",
-        help="download this release's linux-x64 packages (rpm, deb, tarball) from GitHub",
+        help="download this release's linux-x64 packages (rpm, deb) from GitHub",
     )
     ap.add_argument(
         "--upgrade-from", help="install this release first, create data, update, then run"

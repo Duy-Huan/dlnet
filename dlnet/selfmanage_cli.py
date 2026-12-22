@@ -25,8 +25,7 @@ def add_parser(sub):
     u.add_argument("--check", action="store_true", help="only look: exit 0 = up to date, 1 = a newer release exists, 2 = lookup failed")  # fmt: skip
     u.add_argument("--json", action="store_true", help="print JSON (for scripts and AI)")
     u.add_argument("--via", choices=selfmanage.VIA, help="force the channel instead of detecting it: github (release packages) or npm (@winxkin/dlnet)")  # fmt: skip
-    u.add_argument("--yes", action="store_true", help="download, verify and apply (portable: swap folders; packages: run the install command)")  # fmt: skip
-    u.add_argument("--dir", help="portable install: the folder to update (default: the one this program runs from)")  # fmt: skip
+    u.add_argument("--yes", action="store_true", help="download, verify and apply (packages: run the install command)")  # fmt: skip
     n = sub.add_parser(
         "uninstall",
         help="remove DLNet's user-level traces (servers, MCP client entries, state, optional env), "
@@ -67,9 +66,7 @@ def run_update(args) -> int:
                       + {"newer": "an update exists", "current": "up to date",
                          "ahead": "newer than the latest release, nothing to do"}[info["status"]])  # fmt: skip
             return code
-        out = selfmanage.update(
-            args.via, args.yes, args.dir, log=lambda m: print(m, file=sys.stderr)
-        )
+        out = selfmanage.update(args.via, args.yes, log=lambda m: print(m, file=sys.stderr))
     except (selfmanage.SelfManageError, OSError, ValueError, KeyError) as e:
         print(f"dlnet update: {e}", file=sys.stderr)
         return 2
@@ -85,7 +82,7 @@ def run_update(args) -> int:
         print("warning: " + out["warning"])
     if out["commands"]:
         label = "ran" if out["applied"] else "run" if args.yes else "would run"
-        print(f"{label}: " + (" ".join(out["commands"][0]) if out["commands"][0][:1] == ["swap"] else _cmds(out["commands"])))  # fmt: skip
+        print(f"{label}: " + (_cmds(out["commands"])))  # fmt: skip
     if out.get("hint"):
         print(out["hint"])
     if out["applied"]:
