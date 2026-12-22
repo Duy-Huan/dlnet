@@ -6,7 +6,6 @@ import { h, put, t } from "../core.js";
 
 /* section -> the pages that cover it today (label, href) */
 const TODAY = {
-  projects: () => [[t("nav.files"), "#/projects/files"], [t("ws.title"), "#/settings/workspace"]],
   editor: () => [[t("nav.files"), "#/projects/files"], [t("nav.commands"), "#/toolbox/commands"]],
   toolbox: () => [[t("nav.trials"), "#/toolbox/trials"], [t("nav.jobs"), "#/toolbox/jobs"], [t("nav.commands"), "#/toolbox/commands"]],
   examples: () => [[t("nav.home"), "#/home"], [t("nav.files"), "#/projects/files"]],

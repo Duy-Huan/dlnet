@@ -324,7 +324,8 @@ def test_one_file_per_page_and_no_inline_app():
 
 
 SECTIONS = ["home", "projects", "editor", "toolbox", "examples", "results"]
-NEW_ROUTES = ("home", "home/new", "projects", "projects/files", "editor", "toolbox", "toolbox/trials",
+NEW_ROUTES = ("home", "home/new", "projects", "projects/new", "projects/git", "projects/worktrees",
+              "projects/github", "projects/health", "projects/files", "editor", "toolbox", "toolbox/trials",
               "toolbox/jobs", "toolbox/commands", "examples", "results", "results/run", "results/models",
               "results/model", "settings", "settings/ai", "settings/system", "settings/workspace")  # fmt: skip
 OLD_TO_NEW = {"start": "home", "start/new": "home/new", "start/workspace": "settings/workspace",
@@ -390,13 +391,13 @@ def test_every_redirect_lands_on_a_route_that_exists():
 def test_placeholder_pages_say_what_is_coming_and_link_today_pages():
     d = _dicts()["en"]
     coming = _modules()["pages/coming.js"]
-    for section in ("projects", "editor", "toolbox", "examples"):
+    for section in ("editor", "toolbox", "examples"):
         assert f"{section}: () =>" in coming
         for part in ("title", "lead", "soon"):
             assert d[f"coming.{section}.{part}"].strip()
     assert "ctaLink(" in coming  # real links, focusable
     router = _modules()["router.js"]
-    for section in ("projects", "editor", "toolbox", "examples"):
+    for section in ("editor", "toolbox", "examples"):
         assert f'viewComing("{section}")' in router
 
 

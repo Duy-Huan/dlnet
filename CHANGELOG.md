@@ -6,6 +6,9 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Added
+- **Projects pages in the dashboard** (package `projects-ui`, `#/projects`, `dlnet/projects_service.py`, `/api/projects/*`): the Projects placeholder is replaced by a project list (name, path, branch, changed files, GitHub link, sync state; New project, Open folder), a **New project wizard** (name and folder, empty or a tabular / image / HSI template, git init on `main` + `dev`, agent memory, Git LFS, GitHub none / public / private: a GitHub repository is created only after its visibility is typed back), **Git & Sync** (commit graph with branch lanes and a row for uncommitted changes, changes with checkboxes and Commit / Commit and push / Push, branch switcher with stash-and-switch, live diff with revert per hunk and per file, per-hunk conflict resolution (mine, theirs, both, both reversed), versions, stash), **Worktrees**, **GitHub** (sign-in state, visibility as GitHub reports it now, make public / private with a typed confirmation, issues, pull requests and releases read-only) and **Health** (`dlnet project check`). The routes call `dlnet.gitops` through a small service layer that serves registered projects only, ignores any `force` field (a push is never forced, a push that is behind is refused) and offers no way to delete a remote repository or branch. `dlnet.gitops.project.new_project` gained `agent_memory`, `lfs` and `extra_files`; `repo.log_graph` is now topologically ordered. See `doc/ui.md`.
+
 ## [2.9.0] - 2026-12-17
 
 
