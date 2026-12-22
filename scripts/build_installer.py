@@ -5,15 +5,14 @@
 
 Steps
   1. PyInstaller (packaging/dlnet.spec): one folder dist/dlnet/ with the dlnet program, Python,
-     torch (CPU; MPS on Apple silicon) and every dependency of `design`, `serve`, `paper`.
+     torch (CPU) and every dependency of `design`, `serve`, `paper`.
   2. Smoke test of the FROZEN program, not of the source: `--version` must print this version,
      `selfcheck` runs a whole design, `run-script` runs a package's predict.py, and `serve` must
      answer /healthz and an MCP initialize. A failure stops the build: no installer is written.
   3. Installer for the OS, all named DLNet-<version>-<os>-<arch>.<ext> (scripts/release.py
      `assets` lists what a release must hold):
-       Windows  -setup.exe (Inno Setup: Program Files or per-user, PATH, Start-menu entries) and .zip
-       macOS    .pkg (pkgbuild: /Library/DLNet, /usr/local/bin/dlnet) and .tar.gz
-       Linux    .deb and .rpm (/opt/dlnet, /usr/bin/dlnet) and .tar.gz; the .rpm is built in a Fedora
+       Windows  -setup.exe (Inno Setup: Program Files or per-user, PATH, Start-menu entries)
+       Linux    .deb and .rpm (/opt/dlnet, /usr/bin/dlnet); the .rpm is built in a Fedora
                 container (Podman or Docker)
 """
 
@@ -28,11 +27,9 @@ import shutil
 import socket
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
 import urllib.request
-import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -45,7 +42,7 @@ OUT = DIST / "installers"
 
 
 def os_arch() -> tuple[str, str]:
-    osn = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
+    osn = "windows" if sys.platform == "win32" else "linux"
     m = platform.machine().lower()
     arch = "arm64" if m in ("arm64", "aarch64") else "x64"
     return osn, arch
@@ -191,34 +188,10 @@ def smoke(version: str) -> None:
 # ----------------------------------------------------------------------------- installers
 
 
-def _tar(dest: Path) -> None:
-    with tarfile.open(dest, "w:gz") as t:
-        t.add(APP, arcname=f"dlnet-{dest.name.split('-')[1]}")
-
-
-def _zip(dest: Path) -> None:
-    with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in sorted(APP.rglob("*")):
-            if f.is_file():
-                z.write(f, Path("DLNet") / f.relative_to(APP))
-
-
 def windows(version: str, names: dict) -> None:
     iscc = shutil.which("iscc") or r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
     run([iscc, f"/DAppVersion={version}", f"/DSourceDir={APP}", f"/DOutputDir={OUT}",
          ROOT / "packaging" / "windows" / "dlnet.iss"])  # fmt: skip
-    _zip(OUT / names["portable"])
-
-
-def macos(version: str, names: dict) -> None:
-    with tempfile.TemporaryDirectory() as tmp:
-        root, scripts = Path(tmp) / "root" / "Library" / "DLNet", Path(tmp) / "scripts"
-        shutil.copytree(APP, root, symlinks=True)
-        scripts.mkdir()
-        shutil.copy2(ROOT / "packaging" / "macos" / "postinstall", scripts / "postinstall")
-        run(["pkgbuild", "--root", Path(tmp) / "root", "--identifier", "io.github.dlnet", "--version", version,
-             "--install-location", "/", "--scripts", scripts, OUT / names["installer"]])  # fmt: skip
-    _tar(OUT / names["portable"])
 
 
 RPM_IMAGE = "registry.fedoraproject.org/fedora:latest"
@@ -270,7 +243,6 @@ def linux(version: str, names: dict) -> None:
             (deb / s).chmod(0o755)
         run(["dpkg-deb", "--root-owner-group", "--build", pkg, OUT / names["installer"]])
     rpm(version, names)
-    _tar(OUT / names["portable"])
 
 
 def checksums() -> None:
@@ -304,7 +276,7 @@ def main() -> int:
         smoke(version)
     shutil.rmtree(OUT, ignore_errors=True)
     OUT.mkdir(parents=True)
-    {"windows": windows, "macos": macos, "linux": linux}[osn](version, names)
+    {"windows": windows, "linux": linux}[osn](version, names)
     missing = [n for n in names.values() if not (OUT / n).exists()]
     if missing:
         raise SystemExit(f"installer files missing: {missing}")

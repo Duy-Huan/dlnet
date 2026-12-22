@@ -64,16 +64,13 @@ exhaustive:
 channel:
   rpm: automated
   deb: automated
-  tarball: automated
   npm: human
   container: human
   wheel: human
   pipx: human
   uv: human
   source: human
-  macos-pkg: human
   windows-setup: human
-  windows-zip: human
 
 lifecycle: [install, first-run, update, uninstall, reinstall, upgrade-workspace]
 

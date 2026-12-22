@@ -1,7 +1,7 @@
 name: Release
 
 # Creates the tag vX.Y.Z and the GitHub Release from `main` when the version in pyproject.toml has no tag yet.
-# A release contains the wheel, the sdist and the Windows / macOS / Linux installers (installers.yml);
+# A release contains the wheel, the sdist and the Windows setup and the Fedora .rpm / Ubuntu .deb installers (installers.yml);
 # if any installer is missing, no tag is created.
 # Called from promote.yml (right after dev is merged into main). Can be run by hand (workflow_dispatch)
 # when auto-merge is delayed, and runs weekly as a safety net. Idempotent: an existing tag means nothing to do.
@@ -68,7 +68,7 @@ jobs:
     if: needs.plan.outputs.released == 'false' && !inputs.ci_done
     uses: ./.github/workflows/ci.yml
 
-  # Rule (agent.md section 11): every release tag ships installers for Windows, macOS and Linux.
+  # Rule (agent.md section 11): every release tag ships Windows, Fedora and Ubuntu installers (no macOS, no portable builds, no arm64).
   # The installers are built and tested FIRST; if one is missing, no tag is created.
   installers:
     needs: [plan, gate]

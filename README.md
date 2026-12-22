@@ -6,7 +6,7 @@ Automatically proposes Top-K deep learning baselines (PyTorch) for a dataset. Ar
 
 ## Install as a program (no Python needed)
 
-Each release (the **Releases** page) ships installers for Windows (`.exe`), macOS Apple silicon (`.pkg`) and Linux x64 / ARM64 (`.deb`, and `.rpm` for Fedora: `sudo dnf install ./DLNet-<ver>-linux-x64.rpm`), plus ready-to-run `.zip`/`.tar.gz` builds. After installing, use the `dlnet` command in a terminal (`dlnet --version`, `dlnet selfcheck`, `dlnet design ...`, `dlnet serve`). CI really installs each package, runs it and uninstalls it before the tag is created. Keep it current with `dlnet update` (`--check` to only look) and remove it cleanly with `dlnet uninstall` (user data first, then the package). Details, GPU, updating and uninstalling: [doc/install.md](doc/install.md).
+Each release (the **Releases** page) ships Windows, Fedora and Ubuntu installers (`.exe`; `.rpm` for Fedora: `sudo dnf install ./DLNet-<ver>-linux-x64.rpm`; `.deb` for Ubuntu) and the npm launcher. Since v2.9.0 there is no macOS `.pkg`, no portable `.zip`/`.tar.gz` and no Linux ARM64 package; on those systems use npm, pip/pipx/uv or the container. After installing, use the `dlnet` command in a terminal (`dlnet --version`, `dlnet selfcheck`, `dlnet design ...`, `dlnet serve`). CI really installs each package, runs it and uninstalls it before the tag is created. Keep it current with `dlnet update` (`--check` to only look) and remove it cleanly with `dlnet uninstall` (user data first, then the package). Details, GPU, updating and uninstalling: [doc/install.md](doc/install.md).
 
 ## Run in a container (Podman / Docker)
 

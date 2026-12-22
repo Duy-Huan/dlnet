@@ -8,9 +8,7 @@ import json
 import os
 import signal
 import sys
-import tarfile
 import urllib.error
-import zipfile
 from pathlib import Path
 
 import pytest
@@ -225,7 +223,7 @@ def test_asset_names_match_release_script():
     spec = importlib.util.spec_from_file_location("release_script", root / "scripts" / "release.py")
     rel = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(rel)
-    kinds = {"installer": {"linux": "deb", "macos": "pkg", "windows": "windows-setup"}, "portable": "portable", "rpm": "rpm"}  # fmt: skip
+    kinds = {"installer": {"linux": "deb", "windows": "windows-setup"}, "rpm": "rpm"}  # fmt: skip
     for (osn, arch), names in rel.asset_names("2.5.0").items():
         for role, name in names.items():
             kind = kinds[role] if isinstance(kinds[role], str) else kinds[role][osn]
@@ -256,7 +254,7 @@ PKG = b"package-bytes"
 
 
 def release(version="9.9.9", **extra):
-    names = [f"DLNet-{version}-linux-x64.{e}" for e in ("deb", "rpm", "tar.gz")]
+    names = [f"DLNet-{version}-linux-x64.{e}" for e in ("deb", "rpm")]
     assets = [{"name": n, "browser_download_url": f"https://dl.example/{n}"} for n in names]
     assets.append(
         {"name": "dlnet-9.9.9-py3-none-any.whl", "browser_download_url": "https://dl.example/w.whl"}
@@ -279,7 +277,7 @@ def net(monkeypatch, home):
 
     def get_text(url, timeout=15):
         return st["sums"] if st["sums"] is not None else "".join(
-            f"{sha(st['body'])}  {n}\n" for n in ("DLNet-9.9.9-linux-x64.deb", "DLNet-9.9.9-linux-x64.rpm", "DLNet-9.9.9-linux-x64.tar.gz"))  # fmt: skip
+            f"{sha(st['body'])}  {n}\n" for n in ("DLNet-9.9.9-linux-x64.deb", "DLNet-9.9.9-linux-x64.rpm"))  # fmt: skip
 
     monkeypatch.setattr(netutil, "get_json", get_json)
     monkeypatch.setattr(netutil, "get_text", get_text)
@@ -321,11 +319,11 @@ def test_update_current_and_ahead_do_nothing(net, monkeypatch):
 @pytest.mark.parametrize(
     ("kind", "head"),
     [("deb", ["sudo", "apt", "install"]), ("rpm", ["sudo", "dnf", "upgrade"]),
-     ("pkg", ["sudo", "installer", "-pkg"]), ("windows-setup", None)],
+     ("windows-setup", None)],
 )  # fmt: skip
 def test_update_package_kinds_download_verify_then_run(net, monkeypatch, kind, head):
     as_kind(monkeypatch, kind)
-    ext = {"deb": "deb", "rpm": "rpm", "pkg": "pkg", "windows-setup": "setup.exe"}[kind]
+    ext = {"deb": "deb", "rpm": "rpm", "windows-setup": "setup.exe"}[kind]
     stem = "DLNet-9.9.9-linux-x64"
     name = f"{stem}.{ext}" if kind != "windows-setup" else f"{stem}-setup.exe"
     net["release"]["assets"].append(
@@ -337,15 +335,10 @@ def test_update_package_kinds_download_verify_then_run(net, monkeypatch, kind, h
     out = selfmanage.update(yes=True, log=lambda *a: None)
     assert out["applied"] and len(net["ran"]) == 1
     cmd = net["ran"][0]
-    assert (
-        Path(cmd[-1] if kind == "deb" or kind == "rpm" else cmd[3 if kind == "pkg" else 0]).name
-        == name
-    )
+    assert Path(cmd[-1] if kind in ("deb", "rpm") else cmd[0]).name == name
     if head:
         assert cmd[: len(head)] == head
-    assert not Path(
-        cmd[-1] if head and kind != "pkg" else cmd[3] if kind == "pkg" else cmd[0]
-    ).exists()  # temp dir cleaned
+    assert not Path(cmd[-1] if head else cmd[0]).exists()  # temp dir cleaned
 
 
 def test_update_hash_mismatch_aborts_and_cleans(net, monkeypatch, tmp_path):
@@ -403,83 +396,6 @@ def test_update_warns_when_a_server_runs(net, monkeypatch):
     assert "port 8765" in selfmanage.update()["warning"]
 
 
-def make_tar(top="DLNet", files=None, evil=False):
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as t:
-        for n, c in (files or {f"{top}/dlnet": b"new"}).items():
-            ti = tarfile.TarInfo(("../" if evil else "") + n)
-            ti.size = len(c)
-            t.addfile(ti, io.BytesIO(c))
-    return buf.getvalue()
-
-
-def test_update_portable_swaps_and_keeps_old(net, monkeypatch, tmp_path):
-    as_kind(monkeypatch, "portable", str(tmp_path / "DLNet"))
-    app = tmp_path / "DLNet"
-    app.mkdir()
-    (app / "dlnet").write_text("old")
-    net["body"] = make_tar()
-    net["sums"] = f"{sha(net['body'])}  DLNet-9.9.9-linux-x64.tar.gz\n"
-    net["release"]["assets"].append({"name": "DLNet-9.9.9-linux-x64.tar.gz", "browser_download_url": "https://dl.example/t"})  # fmt: skip
-    (tmp_path / "DLNet.new").mkdir()  # a leftover of an earlier try is cleared
-    plan = selfmanage.update()
-    assert plan["commands"] == [["swap", str(app)]] and (app / "dlnet").read_text() == "old"
-    out = selfmanage.update(yes=True, target=str(app), log=lambda *a: None)
-    assert out["applied"] and (app / "dlnet").read_text() == "new"
-    assert (tmp_path / "DLNet.old" / "dlnet").read_text() == "old"
-    assert not (tmp_path / "DLNet.new").exists()
-
-
-def test_update_portable_refusals_and_rollback(net, monkeypatch, tmp_path):
-    app = tmp_path / "DLNet"
-    app.mkdir()
-    (app / "dlnet").write_text("old")
-    net["release"]["assets"].append({"name": "DLNet-9.9.9-linux-x64.tar.gz", "browser_download_url": "https://dl.example/t"})  # fmt: skip
-    as_kind(monkeypatch, "portable", "/opt/dlnet")
-    net["body"] = make_tar()
-    net["sums"] = f"{sha(net['body'])}  DLNet-9.9.9-linux-x64.tar.gz\n"
-    with pytest.raises(selfmanage.SelfManageError, match="package manager"):
-        selfmanage.update(yes=True)
-    as_kind(monkeypatch, "portable", str(app))
-    net["body"] = make_tar(evil=True)  # a member that escapes the folder
-    net["sums"] = f"{sha(net['body'])}  DLNet-9.9.9-linux-x64.tar.gz\n"
-    with pytest.raises(Exception, match="outside|unsafe|escape|Illegal|link"):
-        selfmanage.update(yes=True, log=lambda *a: None)
-    assert (app / "dlnet").read_text() == "old" and not (tmp_path / "DLNet.new").exists()
-    # a rename that fails after the old folder moved aside puts it back
-    new = tmp_path / "n"
-    new.mkdir()
-    real = Path.rename
-    calls = []
-
-    def flaky(self, target):
-        calls.append(self)
-        if self == new:
-            raise OSError("disk")
-        return real(self, target)
-
-    monkeypatch.setattr(Path, "rename", flaky)
-    (tmp_path / "DLNet.old").mkdir()  # a stale .old is replaced
-    with pytest.raises(OSError, match="disk"):
-        selfmanage.swap_portable(new, app)
-    assert (app / "dlnet").read_text() == "old"
-
-
-def test_extract_zip_and_layouts(tmp_path):
-    z = tmp_path / "a.zip"
-    with zipfile.ZipFile(z, "w") as f:
-        f.writestr("DLNet/dlnet.exe", "x")
-        f.writestr("DLNet/lib/a", "y")
-    assert selfmanage._extract(z, tmp_path / "o1").name == "DLNet"
-    with zipfile.ZipFile(tmp_path / "b.zip", "w") as f:
-        f.writestr("../escape", "x")
-    with pytest.raises(selfmanage.SelfManageError, match="unsafe"):
-        selfmanage._extract(tmp_path / "b.zip", tmp_path / "o2")
-    t = tmp_path / "flat.tar.gz"
-    t.write_bytes(make_tar(files={"a": b"1", "b": b"2"}))
-    assert selfmanage._extract(t, tmp_path / "o3").name == "o3"
-
-
 def test_check_via_cli_exit_codes(net, monkeypatch, capsys):
     as_kind(monkeypatch, "deb")
     assert cli.main(["update", "--check"]) == 1
@@ -523,11 +439,6 @@ def test_update_cli_text_paths(net, monkeypatch, capsys):
     assert "ran:" in out and "dlnet env status" in out
     assert cli.main(["update", "--yes", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["applied"] is True
-    as_kind(monkeypatch, "portable", "/opt/dlnet")
-    net["release"]["assets"].append({"name": "DLNet-9.9.9-linux-x64.tar.gz", "browser_download_url": "https://dl.example/t"})  # fmt: skip
-    net["sums"] = f"{sha(PKG)}  DLNet-9.9.9-linux-x64.tar.gz\n"
-    assert cli.main(["update"]) == 0
-    assert "swap" in capsys.readouterr().out
     monkeypatch.setattr(selfmanage, "__version__", "9.9.9")
     assert cli.main(["update"]) == 0 and "up to date" in capsys.readouterr().out
     monkeypatch.setattr(selfmanage, "__version__", "10.0.0")
@@ -758,7 +669,7 @@ def test_run_dispatch_and_parser_flags():
     ap = cli.build_parser()
     a = ap.parse_args(["uninstall", "--purge-env", "--purge-workspace", "/w", "--keep-clients"])
     assert a.purge_env and a.purge_workspace == "/w" and a.keep_clients
-    assert ap.parse_args(["update", "--via", "npm", "--dir", "/d"]).via == "npm"
+    assert ap.parse_args(["update", "--via", "npm"]).via == "npm"
     assert selfmanage_cli.run.__name__ == "run"
 
 

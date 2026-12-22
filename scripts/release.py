@@ -243,8 +243,10 @@ def bump(new: str, today: str, root: Path = ROOT) -> None:
 # Every release ships the installable program for these platforms (agent.md sec. 11, doc/install.md).
 # scripts/build_installer.py writes exactly these names; the release workflow refuses to tag a
 # version when one is missing.
-PLATFORMS = (("windows", "x64"), ("macos", "arm64"), ("linux", "x64"), ("linux", "arm64"))
-EXT = {"windows": ("setup.exe", "zip"), "macos": ("pkg", "tar.gz"), "linux": ("deb", "tar.gz")}
+# Owner decision 2026-12-22: Windows setup.exe, Fedora .rpm and Ubuntu .deb (x64) only; no macOS,
+# no portable .zip/.tar.gz, no linux-arm64. The npm launcher is not a release asset.
+PLATFORMS = (("windows", "x64"), ("linux", "x64"))
+EXT = {"windows": "setup.exe", "linux": "deb"}
 LINUX_RPM = "rpm"  # Linux also ships a Fedora package (dnf install ./x.rpm); required like the rest
 RPM_ARCH = {"x64": "x86_64", "arm64": "aarch64"}
 
@@ -252,10 +254,9 @@ RPM_ARCH = {"x64": "x86_64", "arm64": "aarch64"}
 def asset_names(version: str) -> dict[tuple[str, str], dict[str, str]]:
     out = {}
     for osn, arch in PLATFORMS:
-        inst, port = EXT[osn]
+        inst = EXT[osn]
         stem = f"DLNet-{version}-{osn}-{arch}"
-        out[(osn, arch)] = {"installer": f"{stem}{'-' if inst == 'setup.exe' else '.'}{inst}",
-                            "portable": f"{stem}.{port}"}  # fmt: skip
+        out[(osn, arch)] = {"installer": f"{stem}{'-' if inst == 'setup.exe' else '.'}{inst}"}
         if osn == "linux":
             out[(osn, arch)]["rpm"] = f"{stem}.{LINUX_RPM}"
     return out
