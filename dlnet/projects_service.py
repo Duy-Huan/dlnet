@@ -62,7 +62,7 @@ def guard(fn: Callable[..., Any]) -> Callable[..., Any]:
         try:
             return fn(*a, **k)
         except (repo.GitError, ggh.GhError) as e:
-            raise ServiceError(str(e), "E-GITOPS") from None
+            raise ServiceError(str(e), error_id="E-GITOPS") from None
 
     return wrapper
 
@@ -74,32 +74,34 @@ def _registered() -> set[str]:
 def project_path(raw: Any) -> Path:
     """The folder of a registered project, or `ServiceError`."""
     if not raw:
-        raise ServiceError("missing project path", "E-ARGS-INVALID")
+        raise ServiceError("missing project path", error_id="E-ARGS-INVALID")
     p = Path(str(raw)).expanduser().resolve()
     if str(p) not in _registered():
-        raise ServiceError(f"{p} is not a registered project: open it first", "E-PATH-REFUSED")
+        raise ServiceError(
+            f"{p} is not a registered project: open it first", error_id="E-PATH-REFUSED"
+        )
     return p
 
 
 def _rel(file: Any) -> str:
     f = str(file or "")
     if not f or Path(f).is_absolute() or ".." in Path(f).parts:
-        raise ServiceError("the file must be a path inside the project", "E-PATH-REFUSED")
+        raise ServiceError("the file must be a path inside the project", error_id="E-PATH-REFUSED")
     return Path(f).as_posix()
 
 
 def _branch_name(root: Path, name: Any) -> str:
     n = str(name or "").strip()
     if not n or n.startswith("-"):
-        raise ServiceError("give a valid branch name", "E-ARGS-INVALID")
+        raise ServiceError("give a valid branch name", error_id="E-ARGS-INVALID")
     if repo.run_git(root, ["check-ref-format", "--branch", n], check=False).returncode != 0:
-        raise ServiceError(f"{n!r} is not a valid branch name", "E-ARGS-INVALID")
+        raise ServiceError(f"{n!r} is not a valid branch name", error_id="E-ARGS-INVALID")
     return n
 
 
 def _need_confirm(body: dict, what: str) -> None:
     if body.get("confirm") is not True:
-        raise ServiceError(f"{what} needs confirm: true", "E-ARGS-INVALID")
+        raise ServiceError(f"{what} needs confirm: true", error_id="E-ARGS-INVALID")
 
 
 def github_slug(remotes: dict[str, str]) -> tuple[str, str]:
@@ -146,10 +148,10 @@ def list_projects() -> dict[str, Any]:
 def open_project(body: dict) -> dict[str, Any]:
     raw = str(body.get("path") or "").strip()
     if not raw:
-        raise ServiceError("choose a folder", "E-ARGS-INVALID")
+        raise ServiceError("choose a folder", error_id="E-ARGS-INVALID")
     p = Path(raw).expanduser().resolve()
     if not p.is_dir():
-        raise ServiceError(f"{p} is not a folder", "E-PATH-REFUSED")
+        raise ServiceError(f"{p} is not a folder", error_id="E-PATH-REFUSED")
     return {"project": project.open_project(p)}
 
 
@@ -167,29 +169,34 @@ def new_project(body: dict) -> dict[str, Any]:
     folder = str(body.get("folder") or "").strip()
     if not NAME_RE.match(name):
         raise ServiceError(
-            "the project name uses letters, digits, '.', '_' and '-'", "E-ARGS-INVALID"
+            "the project name uses letters, digits, '.', '_' and '-'", error_id="E-ARGS-INVALID"
         )
     if not folder:
-        raise ServiceError("choose the folder that will hold the project", "E-ARGS-INVALID")
+        raise ServiceError(
+            "choose the folder that will hold the project", error_id="E-ARGS-INVALID"
+        )
     template = str(body.get("template") or "empty")
     if template not in TEMPLATES:
         raise ServiceError(
-            f"unknown template {template!r}; use {', '.join(TEMPLATES)}", "E-ARGS-INVALID"
+            f"unknown template {template!r}; use {', '.join(TEMPLATES)}", error_id="E-ARGS-INVALID"
         )
     vis = str(body.get("github") or "none")
     if vis != "none" and vis not in VISIBILITIES:
-        raise ServiceError("github must be none, public or private", "E-ARGS-INVALID")
+        raise ServiceError("github must be none, public or private", error_id="E-ARGS-INVALID")
     git_init = body.get("git", True) is not False
     if vis != "none":
         if not git_init:
-            raise ServiceError("a GitHub repository needs git init: turn it on", "E-ARGS-INVALID")
+            raise ServiceError(
+                "a GitHub repository needs git init: turn it on", error_id="E-ARGS-INVALID"
+            )
         if body.get("confirm_visibility") != vis:
             raise ServiceError(
-                f"type {vis!r} to confirm that the new GitHub repository is {vis}", "E-ARGS-INVALID"
+                f"type {vis!r} to confirm that the new GitHub repository is {vis}",
+                error_id="E-ARGS-INVALID",
             )
     target = Path(folder).expanduser().resolve() / name
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
-        raise ServiceError(f"{target} exists and is not empty", "E-PATH-REFUSED")
+        raise ServiceError(f"{target} exists and is not empty", error_id="E-PATH-REFUSED")
     made = project.new_project(
         target, name=name, git_init=git_init,
         agent_memory=body.get("agent_memory", True) is not False,
@@ -268,7 +275,7 @@ def commit_files(path: Any, rev: Any) -> dict[str, Any]:
     root = project_path(path)
     r = str(rev or "").strip()
     if not r or r.startswith("-"):
-        raise ServiceError("give a commit", "E-ARGS-INVALID")
+        raise ServiceError("give a commit", error_id="E-ARGS-INVALID")
     out = repo.run_git(root, ["show", "--name-status", "--format=", r]).stdout
     files = []
     for ln in out.splitlines():
@@ -354,7 +361,7 @@ def revert(body: dict) -> dict[str, Any]:
     _need_confirm(body, "reverting changes")
     if not _tracked(root, rel):
         raise ServiceError(
-            "an untracked file cannot be reverted: delete it in Files", "E-ARGS-INVALID"
+            "an untracked file cannot be reverted: delete it in Files", error_id="E-ARGS-INVALID"
         )
     if body.get("hunk") is None:
         repo.run_git(root, ["restore", "--source=HEAD", "--staged", "--worktree", "--", rel])
@@ -363,7 +370,7 @@ def revert(body: dict) -> dict[str, Any]:
     head, hunks = _hunks(text)
     idx = int(body["hunk"])
     if not 0 <= idx < len(hunks):
-        raise ServiceError(f"no such hunk: {idx}", "E-ARGS-INVALID")
+        raise ServiceError(f"no such hunk: {idx}", error_id="E-ARGS-INVALID")
     args = ["apply", "-R", "--recount", *(["--index"] if staged else []), "-"]
     repo.run_git(root, args, input_text=_patch(head, hunks[idx]))
     return {"file": rel, "reverted": "hunk", "hunk": idx}
@@ -378,7 +385,7 @@ def commit(body: dict) -> dict[str, Any]:
     root = project_path(body.get("path"))
     files = [_rel(f) for f in body.get("files") or []]
     if not files:
-        raise ServiceError("select at least one file to commit", "E-ARGS-INVALID")
+        raise ServiceError("select at least one file to commit", error_id="E-ARGS-INVALID")
     made = gcommit.commit(root, str(body.get("message") or ""), files=files)
     out: dict[str, Any] = {"commit": made, "push": None, "push_error": None}
     if body.get("push"):
@@ -422,7 +429,9 @@ def resolve(body: dict) -> dict[str, Any]:
     rel = _rel(body.get("file"))
     choice = str(body.get("choice") or "")
     if choice not in gres.CHOICES:
-        raise ServiceError(f"choice must be one of {', '.join(gres.CHOICES)}", "E-ARGS-INVALID")
+        raise ServiceError(
+            f"choice must be one of {', '.join(gres.CHOICES)}", error_id="E-ARGS-INVALID"
+        )
     if body.get("hunk") is None:
         return gres.resolve_file(root, rel, choice)
     return gres.resolve_hunk(root, rel, int(body["hunk"]), choice)
@@ -436,7 +445,7 @@ def branch(body: dict) -> dict[str, Any]:
     root = project_path(body.get("path"))
     op = str(body.get("op") or "")
     if op not in ("create", "switch", "delete"):
-        raise ServiceError(f"unknown branch operation {op!r}", "E-ARGS-INVALID")
+        raise ServiceError(f"unknown branch operation {op!r}", error_id="E-ARGS-INVALID")
     name = _branch_name(root, body.get("name"))
     if op == "create":
         return gbranch.create_branch(root, name)
@@ -451,12 +460,14 @@ def stash(body: dict) -> dict[str, Any]:
     root = project_path(body.get("path"))
     op = str(body.get("op") or "")
     if op not in ("save", "apply", "drop"):
-        raise ServiceError(f"unknown stash operation {op!r}", "E-ARGS-INVALID")
+        raise ServiceError(f"unknown stash operation {op!r}", error_id="E-ARGS-INVALID")
     if op == "save":
         return gbranch.stash_save(root, str(body.get("message") or "") or None)
     ref = str(body.get("ref") or "stash@{0}")
     if not _STASH_RE.match(ref):
-        raise ServiceError(f"{ref!r} is not a stash reference (stash@{{0}})", "E-ARGS-INVALID")
+        raise ServiceError(
+            f"{ref!r} is not a stash reference (stash@{{0}})", error_id="E-ARGS-INVALID"
+        )
     if op == "apply":
         return gbranch.stash_apply(root, ref)
     _need_confirm(body, "dropping a stash")
@@ -474,7 +485,7 @@ def version(body: dict) -> dict[str, Any]:
         op == "restore"
     ):  # a new commit with that version's files; uncommitted work is backed up first
         return gver.restore_version(root, tag)
-    raise ServiceError(f"unknown version operation {op!r}", "E-ARGS-INVALID")
+    raise ServiceError(f"unknown version operation {op!r}", error_id="E-ARGS-INVALID")
 
 
 # -------------------------------------------------------------------------------- worktrees
@@ -501,10 +512,11 @@ def worktree(body: dict) -> dict[str, Any]:
         force = bool(body.get("force"))
         if force and body.get("confirm_name") != name:
             raise ServiceError(
-                f"type the worktree name {name!r} to remove it with its changes", "E-ARGS-INVALID"
+                f"type the worktree name {name!r} to remove it with its changes",
+                error_id="E-ARGS-INVALID",
             )
         return gwt.remove_worktree(root, name, force=force)
-    raise ServiceError(f"unknown worktree operation {op!r}", "E-ARGS-INVALID")
+    raise ServiceError(f"unknown worktree operation {op!r}", error_id="E-ARGS-INVALID")
 
 
 # ---------------------------------------------------------------------------- GitHub, health
@@ -547,9 +559,11 @@ def visibility(body: dict) -> dict[str, Any]:
     root = project_path(body.get("path"))
     vis = str(body.get("visibility") or "")
     if vis not in VISIBILITIES:
-        raise ServiceError("visibility must be public or private", "E-ARGS-INVALID")
+        raise ServiceError("visibility must be public or private", error_id="E-ARGS-INVALID")
     if body.get("confirm_visibility") != vis:
-        raise ServiceError(f"type {vis!r} to confirm making the repository {vis}", "E-ARGS-INVALID")
+        raise ServiceError(
+            f"type {vis!r} to confirm making the repository {vis}", error_id="E-ARGS-INVALID"
+        )
     return ggh.set_visibility(root, vis, confirm=True)
 
 

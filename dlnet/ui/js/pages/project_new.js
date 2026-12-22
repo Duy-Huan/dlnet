@@ -3,7 +3,7 @@
 
 import { api } from "../api.js";
 import { act, head, pickPath, toast } from "../components.js";
-import { S, h, store, t } from "../core.js";
+import { S, h, put, store, t } from "../core.js";
 import { typedDialog } from "./project_common.js";
 
 export async function viewProjectNew(main) {
@@ -36,7 +36,7 @@ export async function viewProjectNew(main) {
       location.hash = "#/projects/git?p=" + encodeURIComponent(r.project.path);
     } catch (e) { err.textContent = e.message; }
   }
-  main.replaceChildren(head(t("pnew.title"), t("pnew.lead")),
+  put(main, head(t("pnew.title"), t("pnew.lead")),
     h("form", { class: "card", onsubmit: (e) => { e.preventDefault(); } },
       h("label", { class: "field" }, h("span", {}, t("pnew.name")), name, h("p", { class: "hint" }, t("pnew.name_hint"))),
       h("div", { class: "field" }, h("span", {}, t("pnew.folder")),
