@@ -421,6 +421,10 @@ def test_dashboard_ide_api_security_and_exact_csp(ui, fake_bins, monkeypatch):
         ide_origin = started["origin"]
         assert ide_origin == f"http://127.0.0.1:{started['port']}"
 
+        # Authorized status reports the running server
+        st, status, _ = _req_full(port, "GET", "/api/ide", headers=tok)
+        assert st == 200 and status["running"] is True and status["port"] == started["port"]
+
         st, _, hdrs = _req_full(port, "GET", "/")
         assert st == 200
         assert hdrs["content-security-policy"] == base_csp.format(frame=ide_origin)
