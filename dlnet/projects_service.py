@@ -155,7 +155,9 @@ def open_project(body: dict) -> dict[str, Any]:
 
 def _template_files(name: str, template: str) -> dict[str, str]:
     kind, data = TEMPLATES[template]
-    return {} if not kind else {"README.md": _TEMPLATE_README.format(name=name, kind=kind, data=data)}
+    return (
+        {} if not kind else {"README.md": _TEMPLATE_README.format(name=name, kind=kind, data=data)}
+    )
 
 
 @guard
@@ -164,12 +166,16 @@ def new_project(body: dict) -> dict[str, Any]:
     name = str(body.get("name") or "").strip()
     folder = str(body.get("folder") or "").strip()
     if not NAME_RE.match(name):
-        raise ServiceError("the project name uses letters, digits, '.', '_' and '-'", "E-ARGS-INVALID")
+        raise ServiceError(
+            "the project name uses letters, digits, '.', '_' and '-'", "E-ARGS-INVALID"
+        )
     if not folder:
         raise ServiceError("choose the folder that will hold the project", "E-ARGS-INVALID")
     template = str(body.get("template") or "empty")
     if template not in TEMPLATES:
-        raise ServiceError(f"unknown template {template!r}; use {', '.join(TEMPLATES)}", "E-ARGS-INVALID")
+        raise ServiceError(
+            f"unknown template {template!r}; use {', '.join(TEMPLATES)}", "E-ARGS-INVALID"
+        )
     vis = str(body.get("github") or "none")
     if vis != "none" and vis not in VISIBILITIES:
         raise ServiceError("github must be none, public or private", "E-ARGS-INVALID")
@@ -178,7 +184,9 @@ def new_project(body: dict) -> dict[str, Any]:
         if not git_init:
             raise ServiceError("a GitHub repository needs git init: turn it on", "E-ARGS-INVALID")
         if body.get("confirm_visibility") != vis:
-            raise ServiceError(f"type {vis!r} to confirm that the new GitHub repository is {vis}", "E-ARGS-INVALID")
+            raise ServiceError(
+                f"type {vis!r} to confirm that the new GitHub repository is {vis}", "E-ARGS-INVALID"
+            )
     target = Path(folder).expanduser().resolve() / name
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
         raise ServiceError(f"{target} exists and is not empty", "E-PATH-REFUSED")
@@ -222,7 +230,11 @@ def graph_lanes(commits: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for n, parent in enumerate(c["parents"]):
             joined = next((i for i, x in enumerate(lanes) if x == parent), None)
             if joined is None:
-                joined = col if n == 0 else next((i for i, x in enumerate(lanes) if x is None), len(lanes))
+                joined = (
+                    col
+                    if n == 0
+                    else next((i for i, x in enumerate(lanes) if x is None), len(lanes))
+                )
                 if joined == len(lanes):
                     lanes.append(None)
                 lanes[joined] = parent
@@ -294,7 +306,9 @@ def _patch(head: list[str], hunk: dict[str, Any]) -> str:
 
 
 def _tracked(root: Path, rel: str) -> bool:
-    return repo.run_git(root, ["ls-files", "--error-unmatch", "--", rel], check=False).returncode == 0
+    return (
+        repo.run_git(root, ["ls-files", "--error-unmatch", "--", rel], check=False).returncode == 0
+    )
 
 
 def _tracked_diff(root: Path, rel: str) -> tuple[str, bool]:
@@ -339,7 +353,9 @@ def revert(body: dict) -> dict[str, Any]:
     rel = _rel(body.get("file"))
     _need_confirm(body, "reverting changes")
     if not _tracked(root, rel):
-        raise ServiceError("an untracked file cannot be reverted: delete it in Files", "E-ARGS-INVALID")
+        raise ServiceError(
+            "an untracked file cannot be reverted: delete it in Files", "E-ARGS-INVALID"
+        )
     if body.get("hunk") is None:
         repo.run_git(root, ["restore", "--source=HEAD", "--staged", "--worktree", "--", rel])
         return {"file": rel, "reverted": "file"}
@@ -367,7 +383,9 @@ def commit(body: dict) -> dict[str, Any]:
     out: dict[str, Any] = {"commit": made, "push": None, "push_error": None}
     if body.get("push"):
         try:
-            out["push"] = gcommit.push(root, override_reason=str(body.get("override_reason") or "") or None)
+            out["push"] = gcommit.push(
+                root, override_reason=str(body.get("override_reason") or "") or None
+            )
         except repo.GitError as e:
             out["push_error"] = str(e)
     return out
@@ -408,7 +426,6 @@ def resolve(body: dict) -> dict[str, Any]:
     if body.get("hunk") is None:
         return gres.resolve_file(root, rel, choice)
     return gres.resolve_hunk(root, rel, int(body["hunk"]), choice)
-
 
 
 # --------------------------------------------------------------- branches, stash, versions
@@ -453,7 +470,9 @@ def version(body: dict) -> dict[str, Any]:
     tag = str(body.get("tag") or "")
     if op == "create":
         return gver.create_version(root, tag, str(body.get("message") or ""))
-    if op == "restore":  # a new commit with that version's files; uncommitted work is backed up first
+    if (
+        op == "restore"
+    ):  # a new commit with that version's files; uncommitted work is backed up first
         return gver.restore_version(root, tag)
     raise ServiceError(f"unknown version operation {op!r}", "E-ARGS-INVALID")
 
@@ -473,12 +492,17 @@ def worktree(body: dict) -> dict[str, Any]:
     name = str(body.get("name") or "")
     if op == "add":
         return gwt.add_worktree(
-            root, name, branch=str(body.get("branch") or "") or None, base=str(body.get("base") or "") or None
+            root,
+            name,
+            branch=str(body.get("branch") or "") or None,
+            base=str(body.get("base") or "") or None,
         )
     if op == "remove":
         force = bool(body.get("force"))
         if force and body.get("confirm_name") != name:
-            raise ServiceError(f"type the worktree name {name!r} to remove it with its changes", "E-ARGS-INVALID")
+            raise ServiceError(
+                f"type the worktree name {name!r} to remove it with its changes", "E-ARGS-INVALID"
+            )
         return gwt.remove_worktree(root, name, force=force)
     raise ServiceError(f"unknown worktree operation {op!r}", "E-ARGS-INVALID")
 
@@ -505,7 +529,11 @@ def github(path: Any) -> dict[str, Any]:
     except ggh.GhError as e:
         out["repo_error"] = str(e)
         return out
-    for key, fn in (("issues", ggh.list_issues), ("prs", ggh.list_prs), ("releases", ggh.list_releases)):
+    for key, fn in (
+        ("issues", ggh.list_issues),
+        ("prs", ggh.list_prs),
+        ("releases", ggh.list_releases),
+    ):
         try:
             out[key] = fn(root)
         except ggh.GhError as e:
@@ -528,4 +556,8 @@ def visibility(body: dict) -> dict[str, Any]:
 @guard
 def health(path: Any) -> dict[str, Any]:
     root = project_path(path)
-    return {"path": str(root), "check": gcheck.check_project(root), "config": project.read_config(root)}
+    return {
+        "path": str(root),
+        "check": gcheck.check_project(root),
+        "config": project.read_config(root),
+    }

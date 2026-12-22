@@ -40,7 +40,9 @@ def proj(tmp_path):
 
 def bare_remote(tmp_path, proj_path):
     remote = tmp_path / "remote.git"
-    subprocess.run(["git", "init", "--bare", "-b", "main", str(remote)], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "init", "--bare", "-b", "main", str(remote)], check=True, capture_output=True
+    )
     git(proj_path, "remote", "add", "origin", str(remote))
     return remote
 
@@ -52,7 +54,13 @@ def test_new_project_defaults_register_and_list(tmp_path):
     res = ps.new_project({"name": "demo", "folder": str(tmp_path)})
     p = Path(res["project"]["path"])
     assert res["project"]["branch"] == "dev" and res["github_error"] is None
-    for f in ("dlnet.project.yaml", "AGENTS.md", ".agents/README.md", ".gitattributes", ".gitignore"):
+    for f in (
+        "dlnet.project.yaml",
+        "AGENTS.md",
+        ".agents/README.md",
+        ".gitattributes",
+        ".gitignore",
+    ):
         assert (p / f).exists(), f
     assert git(p, "branch", "--list", "main").strip().endswith("main")
     rows = ps.list_projects()["projects"]
@@ -125,11 +133,16 @@ def test_only_registered_projects_are_served(tmp_path, proj):
     other = tmp_path / "other"
     other.mkdir()
     git(other, "init", "-b", "main")
-    git(other, "-c", "user.name=x", "-c", "user.email=x@y", "commit", "--allow-empty", "-qm", "init")
+    git(
+        other, "-c", "user.name=x", "-c", "user.email=x@y", "commit", "--allow-empty", "-qm", "init"
+    )
     with pytest.raises(ServiceError, match="not a registered"):
         ps.git_state(str(other))
     res = ps.open_project({"path": str(other)})  # opening is the explicit way to register
-    assert res["project"]["path"] == str(other.resolve()) and ps.git_state(str(other))["branch"] == "main"
+    assert (
+        res["project"]["path"] == str(other.resolve())
+        and ps.git_state(str(other))["branch"] == "main"
+    )
     with pytest.raises(ServiceError, match="not a folder"):
         ps.open_project({"path": str(tmp_path / "missing")})
     with pytest.raises(ServiceError):
@@ -274,7 +287,9 @@ def test_revert_needs_confirmation_and_works_per_hunk_and_per_file(proj):
     assert "one" in text and "EIGHT" in text  # only hunk 0 went back
     git(proj, "add", "a.txt")
     ps.revert({"path": proj, "file": "a.txt", "hunk": 0, "confirm": True})  # staged hunk
-    assert "eight" in (Path(proj) / "a.txt").read_text() and git(proj, "status", "--porcelain") == ""
+    assert (
+        "eight" in (Path(proj) / "a.txt").read_text() and git(proj, "status", "--porcelain") == ""
+    )
     edit_two_places(proj)
     ps.revert({"path": proj, "file": "a.txt", "confirm": True})
     assert git(proj, "status", "--porcelain") == ""
@@ -311,7 +326,9 @@ def test_commit_and_push_then_a_push_that_is_behind_is_refused(tmp_path, proj):
     assert res["push"]["branch"] == "dev" and res["push_error"] is None
     assert ps.git_state(proj)["upstream"] is True
     clone = tmp_path / "clone"
-    subprocess.run(["git", "clone", "-q", "-b", "dev", str(tmp_path / "remote.git"), str(clone)], check=True)
+    subprocess.run(
+        ["git", "clone", "-q", "-b", "dev", str(tmp_path / "remote.git"), str(clone)], check=True
+    )
     git(clone, "config", "user.email", "x@y")
     git(clone, "config", "user.name", "x")
     (clone / "z.txt").write_text("z")
@@ -320,7 +337,9 @@ def test_commit_and_push_then_a_push_that_is_behind_is_refused(tmp_path, proj):
     git(clone, "push", "-q")
     (Path(proj) / "w.txt").write_text("w")
     res = ps.commit({"path": proj, "message": "w", "files": ["w.txt"], "push": True})
-    assert res["commit"]["message"] == "w" and "behind" in res["push_error"]  # committed, push refused
+    assert (
+        res["commit"]["message"] == "w" and "behind" in res["push_error"]
+    )  # committed, push refused
     with pytest.raises(ServiceError, match="behind"):
         ps.push({"path": proj, "force": True, "confirm_force": "force-push:dev"})  # never forced
     assert git(tmp_path / "remote.git", "log", "-1", "--format=%s", "dev").strip() == "z"
@@ -343,13 +362,17 @@ def test_pull_conflicts_are_resolved_per_hunk(tmp_path, proj):
     bare_remote(tmp_path, proj)
     ps.push({"path": proj, "override_reason": "test"})
     clone = tmp_path / "clone"
-    subprocess.run(["git", "clone", "-q", "-b", "dev", str(tmp_path / "remote.git"), str(clone)], check=True)
+    subprocess.run(
+        ["git", "clone", "-q", "-b", "dev", str(tmp_path / "remote.git"), str(clone)], check=True
+    )
     git(clone, "config", "user.email", "x@y")
     git(clone, "config", "user.name", "x")
     (clone / "a.txt").write_text(BODY.replace("one", "ONE-theirs").replace("eight", "EIGHT-theirs"))
     git(clone, "commit", "-qam", "theirs")
     git(clone, "push", "-q")
-    (Path(proj) / "a.txt").write_text(BODY.replace("one", "ONE-mine").replace("eight", "EIGHT-mine"))
+    (Path(proj) / "a.txt").write_text(
+        BODY.replace("one", "ONE-mine").replace("eight", "EIGHT-mine")
+    )
     ps.commit({"path": proj, "message": "mine", "files": ["a.txt"]})
     out = ps.pull({"path": proj})
     assert not out["ok"] and out["conflicts"] == ["a.txt"]
@@ -377,7 +400,12 @@ def test_resolve_a_whole_file(tmp_path, proj):
     git(proj, "checkout", "-q", "dev")
     (Path(proj) / "a.txt").write_text("dev\n")
     git(proj, "commit", "-qam", "dev")
-    assert subprocess.run(["git", "merge", "side"], cwd=proj, capture_output=True).returncode != 0
+    assert (
+        subprocess.run(
+            ["git", "merge", "side"], check=False, cwd=proj, capture_output=True
+        ).returncode
+        != 0
+    )
     r = ps.resolve({"path": proj, "file": "a.txt", "choice": "both"})
     assert r["staged"] and (Path(proj) / "a.txt").read_text() == "dev\nside\n"
     assert ps.resolve({"path": proj, "complete": True})["committed"]
@@ -455,7 +483,9 @@ def test_worktrees_add_list_and_remove_dirty_needs_a_typed_name(proj):
     with pytest.raises(ServiceError, match="type"):
         ps.worktree({"path": proj, "op": "remove", "name": "exp1", "force": True,
                      "confirm_name": "nope"})  # fmt: skip
-    ps.worktree({"path": proj, "op": "remove", "name": "exp1", "force": True, "confirm_name": "exp1"})
+    ps.worktree(
+        {"path": proj, "op": "remove", "name": "exp1", "force": True, "confirm_name": "exp1"}
+    )
     assert len(ps.worktrees(proj)["worktrees"]) == 1
     ps.worktree({"path": proj, "op": "add", "name": "w2", "branch": "feature", "base": "main"})
     ps.worktree({"path": proj, "op": "remove", "name": "w2"})
@@ -476,15 +506,29 @@ def test_github_without_gh_or_remote(proj):
 
 def test_github_card_reads_state_and_visibility_needs_a_typed_name(proj, fake_bins):
     git(proj, "remote", "add", "origin", "https://github.com/me/demo.git")
-    fake_bins.script("gh", stdout="Logged in to github.com account me (keyring)\n", args=["auth", "status"])
+    fake_bins.script(
+        "gh", stdout="Logged in to github.com account me (keyring)\n", args=["auth", "status"]
+    )
     view = {"nameWithOwner": "me/demo", "visibility": "PUBLIC", "isPrivate": False,
             "url": "https://github.com/me/demo", "forkCount": 2}  # fmt: skip
     fake_bins.script("gh", stdout=json.dumps(view), args=["repo", "view"])
-    fake_bins.script("gh", stdout=json.dumps([{"number": 12, "title": "bug", "state": "OPEN"}]), args=["issue", "list"])
-    fake_bins.script("gh", stdout=json.dumps([{"number": 7, "title": "pr", "state": "OPEN"}]), args=["pr", "list"])
-    fake_bins.script("gh", stdout=json.dumps([{"tagName": "v1.0", "name": "v1.0"}]), args=["release", "list"])
+    fake_bins.script(
+        "gh",
+        stdout=json.dumps([{"number": 12, "title": "bug", "state": "OPEN"}]),
+        args=["issue", "list"],
+    )
+    fake_bins.script(
+        "gh",
+        stdout=json.dumps([{"number": 7, "title": "pr", "state": "OPEN"}]),
+        args=["pr", "list"],
+    )
+    fake_bins.script(
+        "gh", stdout=json.dumps([{"tagName": "v1.0", "name": "v1.0"}]), args=["release", "list"]
+    )
     res = ps.github(proj)
-    assert res["auth"]["account"] == "me" and res["linked"] and res["repo"]["visibility"] == "public"
+    assert (
+        res["auth"]["account"] == "me" and res["linked"] and res["repo"]["visibility"] == "public"
+    )
     assert res["repo"]["fork_count"] == 2 and res["issues"][0]["number"] == 12
     assert res["prs"][0]["number"] == 7 and res["releases"][0]["tagName"] == "v1.0"
     fake_bins.script("gh", stdout="", args=["repo", "edit"])
@@ -495,7 +539,12 @@ def test_github_card_reads_state_and_visibility_needs_a_typed_name(proj, fake_bi
     with pytest.raises(ServiceError):
         ps.visibility({"path": proj, "visibility": "internal", "confirm_visibility": "internal"})
     assert not any("edit" in c for c in fake_bins.calls("gh"))
-    assert ps.visibility({"path": proj, "visibility": "private", "confirm_visibility": "private"})["visibility"] == "private"
+    assert (
+        ps.visibility({"path": proj, "visibility": "private", "confirm_visibility": "private"})[
+            "visibility"
+        ]
+        == "private"
+    )
     assert "edit" in fake_bins.calls("gh")[-1]
 
 
@@ -506,8 +555,14 @@ def test_github_lists_degrade_to_an_error_note(proj, fake_bins):
     fake_bins.script("gh", stderr="boom", code=1, args=["issue", "list"])
     res = ps.github(proj)
     assert res["linked"] is False and "Could not resolve" in res["repo_error"]
-    assert res["issues"] == [] and res["errors"] == []  # nothing is asked of an unreachable repository
-    fake_bins.script("gh", stdout=json.dumps({"nameWithOwner": "me/demo", "isPrivate": True}), args=["repo", "view"])
+    assert (
+        res["issues"] == [] and res["errors"] == []
+    )  # nothing is asked of an unreachable repository
+    fake_bins.script(
+        "gh",
+        stdout=json.dumps({"nameWithOwner": "me/demo", "isPrivate": True}),
+        args=["repo", "view"],
+    )
     fake_bins.script("gh", stderr="no pr", code=1, args=["pr", "list"])
     fake_bins.script("gh", stderr="no rel", code=1, args=["release", "list"])
     res = ps.github(proj)
@@ -520,7 +575,11 @@ def test_github_lists_degrade_to_an_error_note(proj, fake_bins):
 
 def test_health_runs_the_project_check(proj):
     res = ps.health(proj)
-    assert res["check"]["ok"] and res["config"]["name"] == "demo" and res["config"]["work_branch"] == "dev"
+    assert (
+        res["check"]["ok"]
+        and res["config"]["name"] == "demo"
+        and res["config"]["work_branch"] == "dev"
+    )
     (Path(proj) / "key.txt").write_text("aws_secret_access_key = AKIAABCDEFGHIJKLMNOP\n")
     res = ps.health(proj)
     assert not res["check"]["ok"] and res["check"]["errors"][0]["kind"]
@@ -556,7 +615,9 @@ def test_log_is_topological_even_with_equal_timestamps(proj):
     import os
 
     def gt(*a):
-        subprocess.run(["git", *a], cwd=proj, check=True, capture_output=True, env={**os.environ, **env})
+        subprocess.run(
+            ["git", *a], cwd=proj, check=True, capture_output=True, env={**os.environ, **env}
+        )
 
     gt("checkout", "-qb", "side")
     (Path(proj) / "s.txt").write_text("s")
