@@ -31,6 +31,27 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+  # Optional VS Code Server (openvscode-server, MIT): off by default; start with
+  #   podman compose --profile ide up -d
+  # Published on 127.0.0.1 only. Create a 0600 connection token at jobs/ide.token in the workspace.
+  ide:
+    image: ${DLNET_IDE_IMAGE:-gitpod/openvscode-server:latest}
+    container_name: dlnet-ide
+    profiles: ["ide"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DLNET_IDE_PORT:-3000}:3000"
+    volumes:
+      - ${DLNET_WORKSPACE:-dlnet-work}:/home/workspace:Z
+    command:
+      - --host
+      - 0.0.0.0
+      - --port
+      - "3000"
+      - --connection-token-file
+      - /home/workspace/jobs/ide.token
+      - --default-folder
+      - /home/workspace
 volumes:
   dlnet-work:
   dlnet-colab:

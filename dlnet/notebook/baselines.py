@@ -526,7 +526,7 @@ def cells(out_dir, source: dict, git_url: str = "", git_subdir: str = "") -> lis
 
 def write(out_dir, source: dict, git_url: str = "", git_subdir: str = "", log=print) -> Path:
     """Write <out>/baselines.ipynb and <pkg>/architecture.svg for every exported baseline."""
-    from . import diagram
+    from .. import diagram
 
     out = Path(out_dir)
     board = json.loads((out / "leaderboard.json").read_text())
@@ -570,7 +570,7 @@ def refresh_support(out_dir, log=print) -> int:
     inference) into an older output folder; model.py, config.yaml and weights are not touched."""
     import shutil
 
-    here, n = Path(__file__).parent, 0
+    here, n = Path(__file__).resolve().parent.parent, 0
     for pkg in Path(out_dir).glob("top*_*"):
         for name in SUPPORT:
             dst = pkg / name

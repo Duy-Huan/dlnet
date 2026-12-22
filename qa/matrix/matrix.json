@@ -2283,6 +2283,45 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:example",
+    "cli:example:--git",
+    "cli:example:--github",
+    "cli:example:--json",
+    "cli:example:--name",
+    "cli:example:--out",
+    "cli:example:--private",
+    "cli:example:--public",
+    "cli:example:--timeout",
+    "cli:example:--to",
+    "cli:example:action",
+    "cli:example:target"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_example DONE ok=12 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-example",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" example",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet example`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:gan",
     "cli:gan:--amp",
     "cli:gan:--budget",
@@ -2318,6 +2357,133 @@
    "tier": "automated",
    "timeout": 240,
    "title": "`dlnet gan`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:git",
+    "cli:git:--all",
+    "cli:git:--base",
+    "cli:git:--branch",
+    "cli:git:--choice",
+    "cli:git:--complete",
+    "cli:git:--confirm-force",
+    "cli:git:--force",
+    "cli:git:--hunk",
+    "cli:git:--json",
+    "cli:git:--limit",
+    "cli:git:--message",
+    "cli:git:--name",
+    "cli:git:--no-backup",
+    "cli:git:--op",
+    "cli:git:--override-reason",
+    "cli:git:--path",
+    "cli:git:--remote",
+    "cli:git:--repo",
+    "cli:git:--rev",
+    "cli:git:--staged",
+    "cli:git:--stash",
+    "cli:git:action",
+    "cli:git:targets"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_git DONE ok=24 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-git",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" git",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet git`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:github",
+    "cli:github:--confirm",
+    "cli:github:--confirm-delete",
+    "cli:github:--description",
+    "cli:github:--json",
+    "cli:github:--limit",
+    "cli:github:--notes",
+    "cli:github:--op",
+    "cli:github:--private",
+    "cli:github:--push",
+    "cli:github:--repo",
+    "cli:github:--set",
+    "cli:github:--state",
+    "cli:github:--title",
+    "cli:github:action",
+    "cli:github:target"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_github DONE ok=16 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-github",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" github",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet github`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:ide",
+    "cli:ide:--bind",
+    "cli:ide:--folder",
+    "cli:ide:--json",
+    "cli:ide:--port",
+    "cli:ide:action"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_ide DONE ok=6 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-ide",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" ide",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet ide`: help, every subcommand and option is accepted"
   },
   {
    "axes": {},
@@ -2614,6 +2780,39 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:plot",
+    "cli:plot:--json",
+    "cli:plot:--out",
+    "cli:plot:--run",
+    "cli:plot:action",
+    "cli:plot:name"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_plot DONE ok=6 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-plot",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" plot",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet plot`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:plugins",
     "cli:plugins:--json"
    ],
@@ -2638,6 +2837,43 @@
    "tier": "automated",
    "timeout": 240,
    "title": "`dlnet plugins`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:project",
+    "cli:project:--default-branch",
+    "cli:project:--json",
+    "cli:project:--name",
+    "cli:project:--no-git",
+    "cli:project:--repo",
+    "cli:project:--set",
+    "cli:project:--work-branch",
+    "cli:project:action",
+    "cli:project:target"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_project DONE ok=10 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-project",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" project",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet project`: help, every subcommand and option is accepted"
   },
   {
    "axes": {},
@@ -2918,6 +3154,38 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:toolbox",
+    "cli:toolbox:--domain",
+    "cli:toolbox:--json",
+    "cli:toolbox:action",
+    "cli:toolbox:target"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_toolbox DONE ok=5 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-toolbox",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" toolbox",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet toolbox`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:trials",
     "cli:trials:--amp",
     "cli:trials:--backend",
@@ -3079,14 +3347,13 @@
    "covers": [
     "cli:update",
     "cli:update:--check",
-    "cli:update:--dir",
     "cli:update:--json",
     "cli:update:--via",
     "cli:update:--yes"
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_update DONE ok=6 bad=0"
+    "stdout contains: CLI_update DONE ok=5 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -3105,6 +3372,77 @@
    "tier": "automated",
    "timeout": 240,
    "title": "`dlnet update`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:version",
+    "cli:version:--json",
+    "cli:version:--message",
+    "cli:version:--no-backup",
+    "cli:version:--no-push",
+    "cli:version:--repo",
+    "cli:version:--title",
+    "cli:version:action",
+    "cli:version:tag"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_version DONE ok=9 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-version",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" version",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet version`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:worktree",
+    "cli:worktree:--base",
+    "cli:worktree:--branch",
+    "cli:worktree:--force",
+    "cli:worktree:--json",
+    "cli:worktree:--repo",
+    "cli:worktree:action",
+    "cli:worktree:name"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_worktree DONE ok=8 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-worktree",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" worktree",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet worktree`: help, every subcommand and option is accepted"
   },
   {
    "axes": {},
@@ -5531,138 +5869,6 @@
    "axes": {},
    "cleanup": "",
    "covers": [
-    "channel:macos-pkg",
-    "lifecycle:first-run"
-   ],
-   "expect": [],
-   "group": "LC",
-   "human_steps": "macOS only: install DLNet-X-macos-arm64.pkg, run `dlnet --version`, `dlnet selfcheck`, `dlnet quickstart`, then `dlnet uninstall --yes` and check /usr/local/bin/dlnet is gone.\n`dlnet quickstart` finishes and prints a leaderboard; `dlnet doctor` is green",
-   "id": "LC-macos-pkg-first-run",
-   "image": "",
-   "isolated": false,
-   "needs": [],
-   "pending": "",
-   "reason": "macos-pkg cannot be installed by this runner (another platform or a heavy toolchain)",
-   "steps": "",
-   "support": [],
-   "tier": "human",
-   "timeout": 300,
-   "title": "macos-pkg: first-run"
-  },
-  {
-   "axes": {},
-   "cleanup": "",
-   "covers": [
-    "channel:macos-pkg",
-    "lifecycle:install"
-   ],
-   "expect": [],
-   "group": "LC",
-   "human_steps": "macOS only: install DLNet-X-macos-arm64.pkg, run `dlnet --version`, `dlnet selfcheck`, `dlnet quickstart`, then `dlnet uninstall --yes` and check /usr/local/bin/dlnet is gone.\ninstall the package the way the channel documents it, then `dlnet --version` prints X",
-   "id": "LC-macos-pkg-install",
-   "image": "",
-   "isolated": false,
-   "needs": [],
-   "pending": "",
-   "reason": "macos-pkg cannot be installed by this runner (another platform or a heavy toolchain)",
-   "steps": "",
-   "support": [],
-   "tier": "human",
-   "timeout": 300,
-   "title": "macos-pkg: install"
-  },
-  {
-   "axes": {},
-   "cleanup": "",
-   "covers": [
-    "channel:macos-pkg",
-    "lifecycle:reinstall"
-   ],
-   "expect": [],
-   "group": "LC",
-   "human_steps": "macOS only: install DLNet-X-macos-arm64.pkg, run `dlnet --version`, `dlnet selfcheck`, `dlnet quickstart`, then `dlnet uninstall --yes` and check /usr/local/bin/dlnet is gone.\ninstall again after the uninstall; `dlnet --version` runs and the workspace is still there",
-   "id": "LC-macos-pkg-reinstall",
-   "image": "",
-   "isolated": false,
-   "needs": [],
-   "pending": "",
-   "reason": "macos-pkg cannot be installed by this runner (another platform or a heavy toolchain)",
-   "steps": "",
-   "support": [],
-   "tier": "human",
-   "timeout": 300,
-   "title": "macos-pkg: reinstall"
-  },
-  {
-   "axes": {},
-   "cleanup": "",
-   "covers": [
-    "channel:macos-pkg",
-    "lifecycle:uninstall"
-   ],
-   "expect": [],
-   "group": "LC",
-   "human_steps": "macOS only: install DLNet-X-macos-arm64.pkg, run `dlnet --version`, `dlnet selfcheck`, `dlnet quickstart`, then `dlnet uninstall --yes` and check /usr/local/bin/dlnet is gone.\n`dlnet uninstall --yes` leaves no ~/.dlnet, no client entry, keeps the workspace; the package is gone",
-   "id": "LC-macos-pkg-uninstall",
-   "image": "",
-   "isolated": false,
-   "needs": [],
-   "pending": "",
-   "reason": "macos-pkg cannot be installed by this runner (another platform or a heavy toolchain)",
-   "steps": "",
-   "support": [],
-   "tier": "human",
-   "timeout": 300,
-   "title": "macos-pkg: uninstall"
-  },
-  {
-   "axes": {},
-   "cleanup": "",
-   "covers": [
-    "channel:macos-pkg",
-    "lifecycle:update"
-   ],
-   "expect": [],
-   "group": "LC",
-   "human_steps": "macOS only: install DLNet-X-macos-arm64.pkg, run `dlnet --version`, `dlnet selfcheck`, `dlnet quickstart`, then `dlnet uninstall --yes` and check /usr/local/bin/dlnet is gone.\n`dlnet update --check` names the newest release; `dlnet update --yes` applies it; `dlnet --version` shows it",
-   "id": "LC-macos-pkg-update",
-   "image": "",
-   "isolated": false,
-   "needs": [],
-   "pending": "",
-   "reason": "macos-pkg cannot be installed by this runner (another platform or a heavy toolchain)",
-   "steps": "",
-   "support": [],
-   "tier": "human",
-   "timeout": 300,
-   "title": "macos-pkg: update"
-  },
-  {
-   "axes": {},
-   "cleanup": "",
-   "covers": [
-    "channel:macos-pkg",
-    "lifecycle:upgrade-workspace"
-   ],
-   "expect": [],
-   "group": "LC",
-   "human_steps": "macOS only: install DLNet-X-macos-arm64.pkg, run `dlnet --version`, `dlnet selfcheck`, `dlnet quickstart`, then `dlnet uninstall --yes` and check /usr/local/bin/dlnet is gone.\na workspace written by the previous release (runs, trials, sweeps) opens in this release",
-   "id": "LC-macos-pkg-upgrade-workspace",
-   "image": "",
-   "isolated": false,
-   "needs": [],
-   "pending": "",
-   "reason": "macos-pkg cannot be installed by this runner (another platform or a heavy toolchain)",
-   "steps": "",
-   "support": [],
-   "tier": "human",
-   "timeout": 300,
-   "title": "macos-pkg: upgrade-workspace"
-  },
-  {
-   "axes": {},
-   "cleanup": "",
-   "covers": [
     "channel:npm",
     "lifecycle:first-run"
    ],
@@ -6233,180 +6439,6 @@
    "axes": {},
    "cleanup": "",
    "covers": [
-    "channel:tarball",
-    "lifecycle:first-run"
-   ],
-   "expect": [
-    "exit 0",
-    "stdout matches: LIFECYCLE DONE ok=\\d+ bad=0"
-   ],
-   "group": "LC",
-   "human_steps": "",
-   "id": "LC-tarball-first-run",
-   "image": "fedora",
-   "isolated": true,
-   "needs": [
-    "pkg:tarball"
-   ],
-   "pending": "",
-   "reason": "",
-   "steps": "bash \"$SUPPORT/lifecycle.sh\" tarball first-run",
-   "support": [
-    "lifecycle.sh"
-   ],
-   "tier": "automated",
-   "timeout": 900,
-   "title": "tarball: first-run"
-  },
-  {
-   "axes": {},
-   "cleanup": "",
-   "covers": [
-    "channel:tarball",
-    "lifecycle:install"
-   ],
-   "expect": [
-    "exit 0",
-    "stdout matches: LIFECYCLE DONE ok=\\d+ bad=0"
-   ],
-   "group": "LC",
-   "human_steps": "",
-   "id": "LC-tarball-install",
-   "image": "fedora",
-   "isolated": true,
-   "needs": [
-    "pkg:tarball"
-   ],
-   "pending": "",
-   "reason": "",
-   "steps": "bash \"$SUPPORT/lifecycle.sh\" tarball install",
-   "support": [
-    "lifecycle.sh"
-   ],
-   "tier": "automated",
-   "timeout": 900,
-   "title": "tarball: install"
-  },
-  {
-   "axes": {},
-   "cleanup": "",
-   "covers": [
-    "channel:tarball",
-    "lifecycle:reinstall"
-   ],
-   "expect": [
-    "exit 0",
-    "stdout matches: LIFECYCLE DONE ok=\\d+ bad=0"
-   ],
-   "group": "LC",
-   "human_steps": "",
-   "id": "LC-tarball-reinstall",
-   "image": "fedora",
-   "isolated": true,
-   "needs": [
-    "pkg:tarball"
-   ],
-   "pending": "",
-   "reason": "",
-   "steps": "bash \"$SUPPORT/lifecycle.sh\" tarball reinstall",
-   "support": [
-    "lifecycle.sh"
-   ],
-   "tier": "automated",
-   "timeout": 900,
-   "title": "tarball: reinstall"
-  },
-  {
-   "axes": {},
-   "cleanup": "",
-   "covers": [
-    "channel:tarball",
-    "lifecycle:uninstall"
-   ],
-   "expect": [
-    "exit 0",
-    "stdout matches: LIFECYCLE DONE ok=\\d+ bad=0"
-   ],
-   "group": "LC",
-   "human_steps": "",
-   "id": "LC-tarball-uninstall",
-   "image": "fedora",
-   "isolated": true,
-   "needs": [
-    "pkg:tarball"
-   ],
-   "pending": "",
-   "reason": "",
-   "steps": "bash \"$SUPPORT/lifecycle.sh\" tarball uninstall",
-   "support": [
-    "lifecycle.sh"
-   ],
-   "tier": "automated",
-   "timeout": 900,
-   "title": "tarball: uninstall"
-  },
-  {
-   "axes": {},
-   "cleanup": "",
-   "covers": [
-    "channel:tarball",
-    "lifecycle:update"
-   ],
-   "expect": [
-    "exit 0",
-    "stdout matches: LIFECYCLE DONE ok=\\d+ bad=0"
-   ],
-   "group": "LC",
-   "human_steps": "",
-   "id": "LC-tarball-update",
-   "image": "fedora",
-   "isolated": true,
-   "needs": [
-    "pkg:tarball"
-   ],
-   "pending": "",
-   "reason": "",
-   "steps": "bash \"$SUPPORT/lifecycle.sh\" tarball update",
-   "support": [
-    "lifecycle.sh"
-   ],
-   "tier": "automated",
-   "timeout": 900,
-   "title": "tarball: update"
-  },
-  {
-   "axes": {},
-   "cleanup": "",
-   "covers": [
-    "channel:tarball",
-    "lifecycle:upgrade-workspace"
-   ],
-   "expect": [
-    "exit 0",
-    "stdout matches: LIFECYCLE DONE ok=\\d+ bad=0"
-   ],
-   "group": "LC",
-   "human_steps": "",
-   "id": "LC-tarball-upgrade-workspace",
-   "image": "fedora",
-   "isolated": true,
-   "needs": [
-    "pkg:tarball"
-   ],
-   "pending": "",
-   "reason": "",
-   "steps": "bash \"$SUPPORT/lifecycle.sh\" tarball upgrade-workspace",
-   "support": [
-    "lifecycle.sh"
-   ],
-   "tier": "automated",
-   "timeout": 900,
-   "title": "tarball: upgrade-workspace"
-  },
-  {
-   "axes": {},
-   "cleanup": "",
-   "covers": [
     "channel:uv",
     "lifecycle:first-run"
    ],
@@ -6803,138 +6835,6 @@
    "axes": {},
    "cleanup": "",
    "covers": [
-    "channel:windows-zip",
-    "lifecycle:first-run"
-   ],
-   "expect": [],
-   "group": "LC",
-   "human_steps": "Windows only: unzip DLNet-X-windows-x64.zip, run dlnet.exe --version and selfcheck from a path with spaces.\n`dlnet quickstart` finishes and prints a leaderboard; `dlnet doctor` is green",
-   "id": "LC-windows-zip-first-run",
-   "image": "",
-   "isolated": false,
-   "needs": [],
-   "pending": "",
-   "reason": "windows-zip cannot be installed by this runner (another platform or a heavy toolchain)",
-   "steps": "",
-   "support": [],
-   "tier": "human",
-   "timeout": 300,
-   "title": "windows-zip: first-run"
-  },
-  {
-   "axes": {},
-   "cleanup": "",
-   "covers": [
-    "channel:windows-zip",
-    "lifecycle:install"
-   ],
-   "expect": [],
-   "group": "LC",
-   "human_steps": "Windows only: unzip DLNet-X-windows-x64.zip, run dlnet.exe --version and selfcheck from a path with spaces.\ninstall the package the way the channel documents it, then `dlnet --version` prints X",
-   "id": "LC-windows-zip-install",
-   "image": "",
-   "isolated": false,
-   "needs": [],
-   "pending": "",
-   "reason": "windows-zip cannot be installed by this runner (another platform or a heavy toolchain)",
-   "steps": "",
-   "support": [],
-   "tier": "human",
-   "timeout": 300,
-   "title": "windows-zip: install"
-  },
-  {
-   "axes": {},
-   "cleanup": "",
-   "covers": [
-    "channel:windows-zip",
-    "lifecycle:reinstall"
-   ],
-   "expect": [],
-   "group": "LC",
-   "human_steps": "Windows only: unzip DLNet-X-windows-x64.zip, run dlnet.exe --version and selfcheck from a path with spaces.\ninstall again after the uninstall; `dlnet --version` runs and the workspace is still there",
-   "id": "LC-windows-zip-reinstall",
-   "image": "",
-   "isolated": false,
-   "needs": [],
-   "pending": "",
-   "reason": "windows-zip cannot be installed by this runner (another platform or a heavy toolchain)",
-   "steps": "",
-   "support": [],
-   "tier": "human",
-   "timeout": 300,
-   "title": "windows-zip: reinstall"
-  },
-  {
-   "axes": {},
-   "cleanup": "",
-   "covers": [
-    "channel:windows-zip",
-    "lifecycle:uninstall"
-   ],
-   "expect": [],
-   "group": "LC",
-   "human_steps": "Windows only: unzip DLNet-X-windows-x64.zip, run dlnet.exe --version and selfcheck from a path with spaces.\n`dlnet uninstall --yes` leaves no ~/.dlnet, no client entry, keeps the workspace; the package is gone",
-   "id": "LC-windows-zip-uninstall",
-   "image": "",
-   "isolated": false,
-   "needs": [],
-   "pending": "",
-   "reason": "windows-zip cannot be installed by this runner (another platform or a heavy toolchain)",
-   "steps": "",
-   "support": [],
-   "tier": "human",
-   "timeout": 300,
-   "title": "windows-zip: uninstall"
-  },
-  {
-   "axes": {},
-   "cleanup": "",
-   "covers": [
-    "channel:windows-zip",
-    "lifecycle:update"
-   ],
-   "expect": [],
-   "group": "LC",
-   "human_steps": "Windows only: unzip DLNet-X-windows-x64.zip, run dlnet.exe --version and selfcheck from a path with spaces.\n`dlnet update --check` names the newest release; `dlnet update --yes` applies it; `dlnet --version` shows it",
-   "id": "LC-windows-zip-update",
-   "image": "",
-   "isolated": false,
-   "needs": [],
-   "pending": "",
-   "reason": "windows-zip cannot be installed by this runner (another platform or a heavy toolchain)",
-   "steps": "",
-   "support": [],
-   "tier": "human",
-   "timeout": 300,
-   "title": "windows-zip: update"
-  },
-  {
-   "axes": {},
-   "cleanup": "",
-   "covers": [
-    "channel:windows-zip",
-    "lifecycle:upgrade-workspace"
-   ],
-   "expect": [],
-   "group": "LC",
-   "human_steps": "Windows only: unzip DLNet-X-windows-x64.zip, run dlnet.exe --version and selfcheck from a path with spaces.\na workspace written by the previous release (runs, trials, sweeps) opens in this release",
-   "id": "LC-windows-zip-upgrade-workspace",
-   "image": "",
-   "isolated": false,
-   "needs": [],
-   "pending": "",
-   "reason": "windows-zip cannot be installed by this runner (another platform or a heavy toolchain)",
-   "steps": "",
-   "support": [],
-   "tier": "human",
-   "timeout": 300,
-   "title": "windows-zip: upgrade-workspace"
-  },
-  {
-   "axes": {},
-   "cleanup": "",
-   "covers": [
     "mcp:transport:http-no-token"
    ],
    "expect": [
@@ -7019,6 +6919,7 @@
     "mcp:tool:dlnet_design",
     "mcp:tool:dlnet_doctor",
     "mcp:tool:dlnet_env",
+    "mcp:tool:dlnet_example",
     "mcp:tool:dlnet_explain",
     "mcp:tool:dlnet_export",
     "mcp:tool:dlnet_fetch",
@@ -7035,6 +6936,7 @@
     "mcp:tool:dlnet_read_file",
     "mcp:tool:dlnet_skills",
     "mcp:tool:dlnet_sweep",
+    "mcp:tool:dlnet_toolbox",
     "mcp:tool:dlnet_train",
     "mcp:tool:dlnet_trial",
     "mcp:tool:dlnet_trial_compare",
@@ -16483,19 +16385,25 @@
    "axes": {},
    "cleanup": "",
    "covers": [
-    "ui:page:connect",
-    "ui:page:connect/system",
-    "ui:page:designs",
-    "ui:page:designs/model",
-    "ui:page:designs/models",
-    "ui:page:designs/run",
-    "ui:page:files",
-    "ui:page:lab",
-    "ui:page:lab/commands",
-    "ui:page:lab/jobs",
-    "ui:page:start",
-    "ui:page:start/new",
-    "ui:page:start/workspace",
+    "ui:page:editor",
+    "ui:page:examples",
+    "ui:page:home",
+    "ui:page:home/new",
+    "ui:page:projects",
+    "ui:page:projects/files",
+    "ui:page:results",
+    "ui:page:results/model",
+    "ui:page:results/models",
+    "ui:page:results/run",
+    "ui:page:settings",
+    "ui:page:settings/ai",
+    "ui:page:settings/system",
+    "ui:page:settings/workspace",
+    "ui:page:toolbox",
+    "ui:page:toolbox/commands",
+    "ui:page:toolbox/jobs",
+    "ui:page:toolbox/trials",
+    "ui:state:chat.empty",
     "ui:state:common.loading",
     "ui:state:error.expired",
     "ui:state:error.offline",
@@ -16506,11 +16414,11 @@
     "ui:state:jobs.empty",
     "ui:state:lab.empty",
     "ui:state:models.empty",
-    "ui:state:notfound.designs",
-    "ui:state:notfound.lab",
+    "ui:state:notfound.home",
     "ui:state:notfound.lead",
-    "ui:state:notfound.start",
+    "ui:state:notfound.results",
     "ui:state:notfound.title",
+    "ui:state:notfound.toolbox",
     "ui:state:runs.empty",
     "ui:state:status.empty",
     "ui:state:sweep.empty"
@@ -16542,8 +16450,8 @@
    "axes": {},
    "cleanup": "",
    "covers": [
-    "ui:page:connect",
-    "ui:page:connect/system",
+    "ui:page:editor",
+    "ui:page:examples",
     "ui:state:error.expired",
     "ui:state:error.offline",
     "ui:state:error.retry",
@@ -16577,19 +16485,25 @@
    "axes": {},
    "cleanup": "",
    "covers": [
-    "ui:page:connect",
-    "ui:page:connect/system",
-    "ui:page:designs",
-    "ui:page:designs/model",
-    "ui:page:designs/models",
-    "ui:page:designs/run",
-    "ui:page:files",
-    "ui:page:lab",
-    "ui:page:lab/commands",
-    "ui:page:lab/jobs",
-    "ui:page:start",
-    "ui:page:start/new",
-    "ui:page:start/workspace",
+    "ui:page:editor",
+    "ui:page:examples",
+    "ui:page:home",
+    "ui:page:home/new",
+    "ui:page:projects",
+    "ui:page:projects/files",
+    "ui:page:results",
+    "ui:page:results/model",
+    "ui:page:results/models",
+    "ui:page:results/run",
+    "ui:page:settings",
+    "ui:page:settings/ai",
+    "ui:page:settings/system",
+    "ui:page:settings/workspace",
+    "ui:page:toolbox",
+    "ui:page:toolbox/commands",
+    "ui:page:toolbox/jobs",
+    "ui:page:toolbox/trials",
+    "ui:state:chat.empty",
     "ui:state:common.loading",
     "ui:state:error.expired",
     "ui:state:error.offline",
@@ -16600,11 +16514,11 @@
     "ui:state:jobs.empty",
     "ui:state:lab.empty",
     "ui:state:models.empty",
-    "ui:state:notfound.designs",
-    "ui:state:notfound.lab",
+    "ui:state:notfound.home",
     "ui:state:notfound.lead",
-    "ui:state:notfound.start",
+    "ui:state:notfound.results",
     "ui:state:notfound.title",
+    "ui:state:notfound.toolbox",
     "ui:state:runs.empty",
     "ui:state:status.empty",
     "ui:state:sweep.empty"
@@ -16663,6 +16577,9 @@
     "ui:api:/api/command",
     "ui:api:/api/commands",
     "ui:api:/api/doctor",
+    "ui:api:/api/ide",
+    "ui:api:/api/ide/start",
+    "ui:api:/api/ide/stop",
     "ui:api:/api/import",
     "ui:api:/api/job/cancel",
     "ui:api:/api/job/log",
@@ -16686,15 +16603,20 @@
     "ui:api:/api/workspace",
     "ui:asset:js/api.js",
     "ui:asset:js/charts.js",
+    "ui:asset:js/chat_dock.js",
     "ui:asset:js/chrome.js",
     "ui:asset:js/compare.js",
     "ui:asset:js/components.js",
     "ui:asset:js/core.js",
     "ui:asset:js/forms.js",
+    "ui:asset:js/jobs_popover.js",
     "ui:asset:js/main.js",
+    "ui:asset:js/pages/coming.js",
     "ui:asset:js/pages/commands.js",
     "ui:asset:js/pages/connect.js",
+    "ui:asset:js/pages/editor.js",
     "ui:asset:js/pages/files.js",
+    "ui:asset:js/pages/home.js",
     "ui:asset:js/pages/jobs.js",
     "ui:asset:js/pages/lab.js",
     "ui:asset:js/pages/lab_colab.js",
@@ -16704,7 +16626,7 @@
     "ui:asset:js/pages/new.js",
     "ui:asset:js/pages/run.js",
     "ui:asset:js/pages/runs.js",
-    "ui:asset:js/pages/start.js",
+    "ui:asset:js/pages/settings.js",
     "ui:asset:js/pages/system.js",
     "ui:asset:js/pages/workspace.js",
     "ui:asset:js/router.js",
@@ -16715,37 +16637,52 @@
     "ui:form:design",
     "ui:form:doctor",
     "ui:form:env",
+    "ui:form:example",
     "ui:form:gan",
+    "ui:form:git",
+    "ui:form:github",
+    "ui:form:ide",
     "ui:form:info",
     "ui:form:latex",
     "ui:form:notebook",
     "ui:form:paper",
     "ui:form:plan",
+    "ui:form:plot",
     "ui:form:plugins",
+    "ui:form:project",
     "ui:form:quickstart",
     "ui:form:selfcheck",
     "ui:form:skills",
     "ui:form:standalone",
     "ui:form:start",
     "ui:form:sweep",
+    "ui:form:toolbox",
     "ui:form:trials",
     "ui:form:unfold",
     "ui:form:uninstall",
     "ui:form:update",
+    "ui:form:version",
+    "ui:form:worktree",
     "ui:form:zoo",
-    "ui:page:connect",
-    "ui:page:connect/system",
-    "ui:page:designs",
-    "ui:page:designs/model",
-    "ui:page:designs/models",
-    "ui:page:designs/run",
-    "ui:page:files",
-    "ui:page:lab",
-    "ui:page:lab/commands",
-    "ui:page:lab/jobs",
-    "ui:page:start",
-    "ui:page:start/new",
-    "ui:page:start/workspace",
+    "ui:page:editor",
+    "ui:page:examples",
+    "ui:page:home",
+    "ui:page:home/new",
+    "ui:page:projects",
+    "ui:page:projects/files",
+    "ui:page:results",
+    "ui:page:results/model",
+    "ui:page:results/models",
+    "ui:page:results/run",
+    "ui:page:settings",
+    "ui:page:settings/ai",
+    "ui:page:settings/system",
+    "ui:page:settings/workspace",
+    "ui:page:toolbox",
+    "ui:page:toolbox/commands",
+    "ui:page:toolbox/jobs",
+    "ui:page:toolbox/trials",
+    "ui:state:chat.empty",
     "ui:state:common.loading",
     "ui:state:error.expired",
     "ui:state:error.offline",
@@ -16756,11 +16693,11 @@
     "ui:state:jobs.empty",
     "ui:state:lab.empty",
     "ui:state:models.empty",
-    "ui:state:notfound.designs",
-    "ui:state:notfound.lab",
+    "ui:state:notfound.home",
     "ui:state:notfound.lead",
-    "ui:state:notfound.start",
+    "ui:state:notfound.results",
     "ui:state:notfound.title",
+    "ui:state:notfound.toolbox",
     "ui:state:runs.empty",
     "ui:state:status.empty",
     "ui:state:sweep.empty"

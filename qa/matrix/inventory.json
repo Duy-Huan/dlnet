@@ -7,10 +7,6 @@
   "group": "channel",
   "what": "install channel deb"
  },
- "channel:macos-pkg": {
-  "group": "channel",
-  "what": "install channel macos-pkg"
- },
  "channel:npm": {
   "group": "channel",
   "what": "install channel npm"
@@ -27,10 +23,6 @@
   "group": "channel",
   "what": "install channel source"
  },
- "channel:tarball": {
-  "group": "channel",
-  "what": "install channel tarball"
- },
  "channel:uv": {
   "group": "channel",
   "what": "install channel uv"
@@ -42,10 +34,6 @@
  "channel:windows-setup": {
   "group": "channel",
   "what": "install channel windows-setup"
- },
- "channel:windows-zip": {
-  "group": "channel",
-  "what": "install channel windows-zip"
  },
  "cli:advise": {
   "group": "cli",
@@ -1150,6 +1138,116 @@
   "positional": true,
   "what": "option action of `dlnet env`"
  },
+ "cli:example": {
+  "group": "cli",
+  "what": "command `dlnet example`"
+ },
+ "cli:example:--git": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --git of `dlnet example`"
+ },
+ "cli:example:--github": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --github of `dlnet example`"
+ },
+ "cli:example:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet example`"
+ },
+ "cli:example:--name": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --name of `dlnet example`"
+ },
+ "cli:example:--out": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --out of `dlnet example`"
+ },
+ "cli:example:--private": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --private of `dlnet example`"
+ },
+ "cli:example:--public": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --public of `dlnet example`"
+ },
+ "cli:example:--timeout": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --timeout of `dlnet example`"
+ },
+ "cli:example:--to": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --to of `dlnet example`"
+ },
+ "cli:example:action": {
+  "choices": [
+   "list",
+   "show",
+   "open",
+   "data",
+   "check",
+   "run"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet example`"
+ },
+ "cli:example:target": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option target of `dlnet example`"
+ },
  "cli:gan": {
   "group": "cli",
   "what": "command `dlnet gan`"
@@ -1266,6 +1364,435 @@
   "pos": null,
   "positional": false,
   "what": "option --x-key of `dlnet gan`"
+ },
+ "cli:git": {
+  "group": "cli",
+  "what": "command `dlnet git`"
+ },
+ "cli:git:--all": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --all of `dlnet git`"
+ },
+ "cli:git:--base": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --base of `dlnet git`"
+ },
+ "cli:git:--branch": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --branch of `dlnet git`"
+ },
+ "cli:git:--choice": {
+  "choices": [
+   "mine",
+   "theirs",
+   "both",
+   "both-reversed"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --choice of `dlnet git`"
+ },
+ "cli:git:--complete": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --complete of `dlnet git`"
+ },
+ "cli:git:--confirm-force": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --confirm-force of `dlnet git`"
+ },
+ "cli:git:--force": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --force of `dlnet git`"
+ },
+ "cli:git:--hunk": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --hunk of `dlnet git`"
+ },
+ "cli:git:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet git`"
+ },
+ "cli:git:--limit": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --limit of `dlnet git`"
+ },
+ "cli:git:--message": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --message of `dlnet git`"
+ },
+ "cli:git:--name": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --name of `dlnet git`"
+ },
+ "cli:git:--no-backup": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-backup of `dlnet git`"
+ },
+ "cli:git:--op": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --op of `dlnet git`"
+ },
+ "cli:git:--override-reason": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --override-reason of `dlnet git`"
+ },
+ "cli:git:--path": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --path of `dlnet git`"
+ },
+ "cli:git:--remote": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --remote of `dlnet git`"
+ },
+ "cli:git:--repo": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --repo of `dlnet git`"
+ },
+ "cli:git:--rev": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --rev of `dlnet git`"
+ },
+ "cli:git:--staged": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --staged of `dlnet git`"
+ },
+ "cli:git:--stash": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --stash of `dlnet git`"
+ },
+ "cli:git:action": {
+  "choices": [
+   "status",
+   "diff",
+   "log",
+   "commit",
+   "push",
+   "pull",
+   "branch",
+   "stash",
+   "resolve"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet git`"
+ },
+ "cli:git:targets": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option targets of `dlnet git`"
+ },
+ "cli:github": {
+  "group": "cli",
+  "what": "command `dlnet github`"
+ },
+ "cli:github:--confirm": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --confirm of `dlnet github`"
+ },
+ "cli:github:--confirm-delete": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --confirm-delete of `dlnet github`"
+ },
+ "cli:github:--description": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --description of `dlnet github`"
+ },
+ "cli:github:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet github`"
+ },
+ "cli:github:--limit": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --limit of `dlnet github`"
+ },
+ "cli:github:--notes": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --notes of `dlnet github`"
+ },
+ "cli:github:--op": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --op of `dlnet github`"
+ },
+ "cli:github:--private": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --private of `dlnet github`"
+ },
+ "cli:github:--push": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --push of `dlnet github`"
+ },
+ "cli:github:--repo": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --repo of `dlnet github`"
+ },
+ "cli:github:--set": {
+  "choices": [
+   "public",
+   "private"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --set of `dlnet github`"
+ },
+ "cli:github:--state": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --state of `dlnet github`"
+ },
+ "cli:github:--title": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --title of `dlnet github`"
+ },
+ "cli:github:action": {
+  "choices": [
+   "auth",
+   "repo",
+   "visibility",
+   "issue",
+   "pr",
+   "release"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet github`"
+ },
+ "cli:github:target": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option target of `dlnet github`"
+ },
+ "cli:ide": {
+  "group": "cli",
+  "what": "command `dlnet ide`"
+ },
+ "cli:ide:--bind": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --bind of `dlnet ide`"
+ },
+ "cli:ide:--folder": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --folder of `dlnet ide`"
+ },
+ "cli:ide:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet ide`"
+ },
+ "cli:ide:--port": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --port of `dlnet ide`"
+ },
+ "cli:ide:action": {
+  "choices": [
+   "start",
+   "stop",
+   "status",
+   "url"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet ide`"
  },
  "cli:info": {
   "group": "cli",
@@ -2467,6 +2994,58 @@
   "positional": false,
   "what": "option --zoo-width of `dlnet plan`"
  },
+ "cli:plot": {
+  "group": "cli",
+  "what": "command `dlnet plot`"
+ },
+ "cli:plot:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet plot`"
+ },
+ "cli:plot:--out": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --out of `dlnet plot`"
+ },
+ "cli:plot:--run": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --run of `dlnet plot`"
+ },
+ "cli:plot:action": {
+  "choices": [
+   "list",
+   "show"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet plot`"
+ },
+ "cli:plot:name": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option name of `dlnet plot`"
+ },
  "cli:plugins": {
   "group": "cli",
   "what": "command `dlnet plugins`"
@@ -2479,6 +3058,97 @@
   "pos": null,
   "positional": false,
   "what": "option --json of `dlnet plugins`"
+ },
+ "cli:project": {
+  "group": "cli",
+  "what": "command `dlnet project`"
+ },
+ "cli:project:--default-branch": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --default-branch of `dlnet project`"
+ },
+ "cli:project:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet project`"
+ },
+ "cli:project:--name": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --name of `dlnet project`"
+ },
+ "cli:project:--no-git": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-git of `dlnet project`"
+ },
+ "cli:project:--repo": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --repo of `dlnet project`"
+ },
+ "cli:project:--set": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --set of `dlnet project`"
+ },
+ "cli:project:--work-branch": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --work-branch of `dlnet project`"
+ },
+ "cli:project:action": {
+  "choices": [
+   "new",
+   "open",
+   "list",
+   "check",
+   "config"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet project`"
+ },
+ "cli:project:target": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option target of `dlnet project`"
  },
  "cli:quickstart": {
   "group": "cli",
@@ -3005,6 +3675,50 @@
   "positional": true,
   "what": "option ids of `dlnet sweep`"
  },
+ "cli:toolbox": {
+  "group": "cli",
+  "what": "command `dlnet toolbox`"
+ },
+ "cli:toolbox:--domain": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --domain of `dlnet toolbox`"
+ },
+ "cli:toolbox:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet toolbox`"
+ },
+ "cli:toolbox:action": {
+  "choices": [
+   "list",
+   "doc",
+   "search"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet toolbox`"
+ },
+ "cli:toolbox:target": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option target of `dlnet toolbox`"
+ },
  "cli:trials": {
   "group": "cli",
   "what": "command `dlnet trials`"
@@ -3483,15 +4197,6 @@
   "positional": false,
   "what": "option --check of `dlnet update`"
  },
- "cli:update:--dir": {
-  "choices": null,
-  "flag": false,
-  "group": "cli",
-  "kind": "str",
-  "pos": null,
-  "positional": false,
-  "what": "option --dir of `dlnet update`"
- },
  "cli:update:--json": {
   "choices": null,
   "flag": true,
@@ -3521,6 +4226,157 @@
   "pos": null,
   "positional": false,
   "what": "option --yes of `dlnet update`"
+ },
+ "cli:version": {
+  "group": "cli",
+  "what": "command `dlnet version`"
+ },
+ "cli:version:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet version`"
+ },
+ "cli:version:--message": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --message of `dlnet version`"
+ },
+ "cli:version:--no-backup": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-backup of `dlnet version`"
+ },
+ "cli:version:--no-push": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-push of `dlnet version`"
+ },
+ "cli:version:--repo": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --repo of `dlnet version`"
+ },
+ "cli:version:--title": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --title of `dlnet version`"
+ },
+ "cli:version:action": {
+  "choices": [
+   "create",
+   "restore",
+   "release"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet version`"
+ },
+ "cli:version:tag": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option tag of `dlnet version`"
+ },
+ "cli:worktree": {
+  "group": "cli",
+  "what": "command `dlnet worktree`"
+ },
+ "cli:worktree:--base": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --base of `dlnet worktree`"
+ },
+ "cli:worktree:--branch": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --branch of `dlnet worktree`"
+ },
+ "cli:worktree:--force": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --force of `dlnet worktree`"
+ },
+ "cli:worktree:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet worktree`"
+ },
+ "cli:worktree:--repo": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --repo of `dlnet worktree`"
+ },
+ "cli:worktree:action": {
+  "choices": [
+   "list",
+   "add",
+   "remove"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet worktree`"
+ },
+ "cli:worktree:name": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option name of `dlnet worktree`"
  },
  "cli:zoo": {
   "group": "cli",
@@ -3820,6 +4676,25 @@
   "required": [],
   "what": "MCP tool dlnet_env"
  },
+ "mcp:tool:dlnet_example": {
+  "args": [
+   "action",
+   "example",
+   "field",
+   "job_id",
+   "path",
+   "slug",
+   "source",
+   "text",
+   "timeout",
+   "topic",
+   "wait"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [],
+  "what": "MCP tool dlnet_example"
+ },
  "mcp:tool:dlnet_explain": {
   "args": [
    "package"
@@ -4072,6 +4947,18 @@
   "required": [],
   "what": "MCP tool dlnet_sweep"
  },
+ "mcp:tool:dlnet_toolbox": {
+  "args": [
+   "action",
+   "domain",
+   "name",
+   "query"
+  ],
+  "group": "mcp",
+  "read_only": true,
+  "required": [],
+  "what": "MCP tool dlnet_toolbox"
+ },
  "mcp:tool:dlnet_train": {
   "args": [
    "amp",
@@ -4322,6 +5209,18 @@
   "group": "ui",
   "what": "dashboard endpoint /api/doctor"
  },
+ "ui:api:/api/ide": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/ide"
+ },
+ "ui:api:/api/ide/start": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/ide/start"
+ },
+ "ui:api:/api/ide/stop": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/ide/stop"
+ },
  "ui:api:/api/import": {
   "group": "ui",
   "what": "dashboard endpoint /api/import"
@@ -4414,6 +5313,10 @@
   "group": "ui",
   "what": "dashboard script js/charts.js loads"
  },
+ "ui:asset:js/chat_dock.js": {
+  "group": "ui",
+  "what": "dashboard script js/chat_dock.js loads"
+ },
  "ui:asset:js/chrome.js": {
   "group": "ui",
   "what": "dashboard script js/chrome.js loads"
@@ -4434,9 +5337,17 @@
   "group": "ui",
   "what": "dashboard script js/forms.js loads"
  },
+ "ui:asset:js/jobs_popover.js": {
+  "group": "ui",
+  "what": "dashboard script js/jobs_popover.js loads"
+ },
  "ui:asset:js/main.js": {
   "group": "ui",
   "what": "dashboard script js/main.js loads"
+ },
+ "ui:asset:js/pages/coming.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/coming.js loads"
  },
  "ui:asset:js/pages/commands.js": {
   "group": "ui",
@@ -4446,9 +5357,17 @@
   "group": "ui",
   "what": "dashboard script js/pages/connect.js loads"
  },
+ "ui:asset:js/pages/editor.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/editor.js loads"
+ },
  "ui:asset:js/pages/files.js": {
   "group": "ui",
   "what": "dashboard script js/pages/files.js loads"
+ },
+ "ui:asset:js/pages/home.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/home.js loads"
  },
  "ui:asset:js/pages/jobs.js": {
   "group": "ui",
@@ -4486,9 +5405,9 @@
   "group": "ui",
   "what": "dashboard script js/pages/runs.js loads"
  },
- "ui:asset:js/pages/start.js": {
+ "ui:asset:js/pages/settings.js": {
   "group": "ui",
-  "what": "dashboard script js/pages/start.js loads"
+  "what": "dashboard script js/pages/settings.js loads"
  },
  "ui:asset:js/pages/system.js": {
   "group": "ui",
@@ -4530,9 +5449,25 @@
   "group": "ui",
   "what": "dashboard form `env`"
  },
+ "ui:form:example": {
+  "group": "ui",
+  "what": "dashboard form `example`"
+ },
  "ui:form:gan": {
   "group": "ui",
   "what": "dashboard form `gan`"
+ },
+ "ui:form:git": {
+  "group": "ui",
+  "what": "dashboard form `git`"
+ },
+ "ui:form:github": {
+  "group": "ui",
+  "what": "dashboard form `github`"
+ },
+ "ui:form:ide": {
+  "group": "ui",
+  "what": "dashboard form `ide`"
  },
  "ui:form:info": {
   "group": "ui",
@@ -4554,9 +5489,17 @@
   "group": "ui",
   "what": "dashboard form `plan`"
  },
+ "ui:form:plot": {
+  "group": "ui",
+  "what": "dashboard form `plot`"
+ },
  "ui:form:plugins": {
   "group": "ui",
   "what": "dashboard form `plugins`"
+ },
+ "ui:form:project": {
+  "group": "ui",
+  "what": "dashboard form `project`"
  },
  "ui:form:quickstart": {
   "group": "ui",
@@ -4582,6 +5525,10 @@
   "group": "ui",
   "what": "dashboard form `sweep`"
  },
+ "ui:form:toolbox": {
+  "group": "ui",
+  "what": "dashboard form `toolbox`"
+ },
  "ui:form:trials": {
   "group": "ui",
   "what": "dashboard form `trials`"
@@ -4598,61 +5545,93 @@
   "group": "ui",
   "what": "dashboard form `update`"
  },
+ "ui:form:version": {
+  "group": "ui",
+  "what": "dashboard form `version`"
+ },
+ "ui:form:worktree": {
+  "group": "ui",
+  "what": "dashboard form `worktree`"
+ },
  "ui:form:zoo": {
   "group": "ui",
   "what": "dashboard form `zoo`"
  },
- "ui:page:connect": {
+ "ui:page:editor": {
   "group": "ui",
-  "what": "dashboard page #/connect"
+  "what": "dashboard page #/editor"
  },
- "ui:page:connect/system": {
+ "ui:page:examples": {
   "group": "ui",
-  "what": "dashboard page #/connect/system"
+  "what": "dashboard page #/examples"
  },
- "ui:page:designs": {
+ "ui:page:home": {
   "group": "ui",
-  "what": "dashboard page #/designs"
+  "what": "dashboard page #/home"
  },
- "ui:page:designs/model": {
+ "ui:page:home/new": {
   "group": "ui",
-  "what": "dashboard page #/designs/model"
+  "what": "dashboard page #/home/new"
  },
- "ui:page:designs/models": {
+ "ui:page:projects": {
   "group": "ui",
-  "what": "dashboard page #/designs/models"
+  "what": "dashboard page #/projects"
  },
- "ui:page:designs/run": {
+ "ui:page:projects/files": {
   "group": "ui",
-  "what": "dashboard page #/designs/run"
+  "what": "dashboard page #/projects/files"
  },
- "ui:page:files": {
+ "ui:page:results": {
   "group": "ui",
-  "what": "dashboard page #/files"
+  "what": "dashboard page #/results"
  },
- "ui:page:lab": {
+ "ui:page:results/model": {
   "group": "ui",
-  "what": "dashboard page #/lab"
+  "what": "dashboard page #/results/model"
  },
- "ui:page:lab/commands": {
+ "ui:page:results/models": {
   "group": "ui",
-  "what": "dashboard page #/lab/commands"
+  "what": "dashboard page #/results/models"
  },
- "ui:page:lab/jobs": {
+ "ui:page:results/run": {
   "group": "ui",
-  "what": "dashboard page #/lab/jobs"
+  "what": "dashboard page #/results/run"
  },
- "ui:page:start": {
+ "ui:page:settings": {
   "group": "ui",
-  "what": "dashboard page #/start"
+  "what": "dashboard page #/settings"
  },
- "ui:page:start/new": {
+ "ui:page:settings/ai": {
   "group": "ui",
-  "what": "dashboard page #/start/new"
+  "what": "dashboard page #/settings/ai"
  },
- "ui:page:start/workspace": {
+ "ui:page:settings/system": {
   "group": "ui",
-  "what": "dashboard page #/start/workspace"
+  "what": "dashboard page #/settings/system"
+ },
+ "ui:page:settings/workspace": {
+  "group": "ui",
+  "what": "dashboard page #/settings/workspace"
+ },
+ "ui:page:toolbox": {
+  "group": "ui",
+  "what": "dashboard page #/toolbox"
+ },
+ "ui:page:toolbox/commands": {
+  "group": "ui",
+  "what": "dashboard page #/toolbox/commands"
+ },
+ "ui:page:toolbox/jobs": {
+  "group": "ui",
+  "what": "dashboard page #/toolbox/jobs"
+ },
+ "ui:page:toolbox/trials": {
+  "group": "ui",
+  "what": "dashboard page #/toolbox/trials"
+ },
+ "ui:state:chat.empty": {
+  "group": "ui",
+  "what": "dashboard state `chat.empty`"
  },
  "ui:state:common.loading": {
   "group": "ui",
@@ -4694,25 +5673,25 @@
   "group": "ui",
   "what": "dashboard state `models.empty`"
  },
- "ui:state:notfound.designs": {
+ "ui:state:notfound.home": {
   "group": "ui",
-  "what": "dashboard state `notfound.designs`"
- },
- "ui:state:notfound.lab": {
-  "group": "ui",
-  "what": "dashboard state `notfound.lab`"
+  "what": "dashboard state `notfound.home`"
  },
  "ui:state:notfound.lead": {
   "group": "ui",
   "what": "dashboard state `notfound.lead`"
  },
- "ui:state:notfound.start": {
+ "ui:state:notfound.results": {
   "group": "ui",
-  "what": "dashboard state `notfound.start`"
+  "what": "dashboard state `notfound.results`"
  },
  "ui:state:notfound.title": {
   "group": "ui",
   "what": "dashboard state `notfound.title`"
+ },
+ "ui:state:notfound.toolbox": {
+  "group": "ui",
+  "what": "dashboard state `notfound.toolbox`"
  },
  "ui:state:runs.empty": {
   "group": "ui",

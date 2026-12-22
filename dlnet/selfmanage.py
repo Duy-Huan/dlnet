@@ -24,9 +24,7 @@ import shutil
 import signal
 import subprocess
 import sys
-import tarfile
 import tempfile
-import zipfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -131,10 +129,10 @@ def _commands(kind: str, prefix: Path) -> tuple[list, list, str, bool]:
         "rpm": ([["sudo", "dnf", "remove", "dlnet"]], [["sudo", "dnf", "upgrade", "{file}"]], "", True),
         "pkg": ([["sudo", "rm", "-rf", "/Library/DLNet", "/usr/local/bin/dlnet"],
                  ["sudo", "pkgutil", "--forget", "io.github.dlnet"]],
-                [["sudo", "installer", "-pkg", "{file}", "-target", "/"]], "", True),
+                [], "new releases no longer ship a macOS installer", False),
         "windows-setup": ([[str(prefix / "unins000.exe"), "/SILENT"]],
                           [["{file}", "/SILENT", "/CLOSEAPPLICATIONS"]], "", True),
-        "portable": ([], [], f"delete the folder {prefix} (and the PATH entry you added, if any)", True),
+        "portable": ([], [], f"delete the folder {prefix} (and the PATH entry you added, if any)", False),
         "pip": ([[*py, "uninstall", "-y", "dlnet"]], [[*py, "install", "-U", "dlnet @ {url}"]], "", False),
         "pipx": ([["pipx", "uninstall", "dlnet"]], [["pipx", "install", "--force", "{url}"]], "", False),
         "uv": ([["uv", "tool", "uninstall", "dlnet"]], [["uv", "tool", "install", "--force", "{url}"]], "", False),
@@ -253,12 +251,8 @@ def asset_for(kind: str, version: str, osn: str, arch: str) -> str | None:
         return f"{stem}.deb"
     if kind == "rpm":
         return f"{stem}.rpm"
-    if kind == "pkg":
-        return f"{stem}.pkg"
     if kind == "windows-setup":
         return f"{stem}-setup.exe"
-    if kind == "portable":
-        return f"{stem}.zip" if osn == "windows" else f"{stem}.tar.gz"
     return None
 
 
@@ -345,46 +339,12 @@ def _fill(cmd: list[str], file: str = "", url: str = "") -> list[str]:
     return [a.replace("{file}", file).replace("{url}", url) for a in cmd]
 
 
-def _extract(archive: Path, target: Path) -> Path:
-    """Unpack a portable archive into `target`; return the program folder inside it. Members that
-    escape the folder are refused."""
-    target.mkdir(parents=True)
-    root = target.resolve()
-    if archive.suffix == ".zip":
-        with zipfile.ZipFile(archive) as z:
-            for n in z.namelist():
-                if not (root / n).resolve().is_relative_to(root):
-                    raise SelfManageError(f"{archive.name}: unsafe member {n!r}")
-            z.extractall(target)
-    else:
-        with tarfile.open(archive) as t:
-            if hasattr(t, "extraction_filter") or hasattr(tarfile, "data_filter"):
-                t.extractall(target, filter="data")  # refuses escaping paths and links
-            else:  # pragma: no cover - Python without tarfile filters
-                for m in t.getmembers():
-                    if m.issym() or m.islnk() or not (root / m.name).resolve().is_relative_to(root):
-                        raise SelfManageError(f"{archive.name}: unsafe member {m.name!r}")
-                t.extractall(target)
-    kids = [p for p in target.iterdir()]
-    return kids[0] if len(kids) == 1 and kids[0].is_dir() else target
+# What a release ships (scripts/release.py PLATFORMS): everything else gets a clear refusal.
+SHIPPED = {("windows", "x64"), ("linux", "x64")}
+NO_ASSET_KINDS = ("pkg", "portable")  # old macOS / portable installs are still detected
 
 
-def swap_portable(new_dir: Path, current: Path) -> Path:
-    """`current` -> `<current>.old`, `new_dir` -> `current`; on a failure the old one is put back.
-    Returns the `.old` path (kept for rollback)."""
-    old = current.with_name(current.name + ".old")
-    if old.exists():
-        shutil.rmtree(old)
-    current.rename(old)
-    try:
-        new_dir.rename(current)
-    except OSError:
-        old.rename(current)
-        raise
-    return old
-
-
-def update(via: str | None = None, yes: bool = False, target: str | None = None, log=print) -> dict:
+def update(via: str | None = None, yes: bool = False, log=print) -> dict:
     """`dlnet update`: the plan, and with `yes` the download, verification and apply step.
 
     Returns {"status", "applied", ...}; raises SelfManageError for refusals (hash mismatch,
@@ -408,19 +368,21 @@ def update(via: str | None = None, yes: bool = False, target: str | None = None,
         _plan_tool_update(kind, inst, rel, out, yes)
         return out
     osn, arch = platform_tag()
+    if kind in NO_ASSET_KINDS or (osn, arch) not in SHIPPED:
+        raise SelfManageError(
+            f"no release asset for this {'install kind' if kind in NO_ASSET_KINDS else 'platform'} "
+            f"({kind}, {osn}-{arch}): new releases ship only the Windows x64 setup, the Linux x64 "
+            ".rpm (Fedora) and .deb (Ubuntu), and the npm launcher. Install one of those, or use "
+            "pip/pipx/uv (npm i -g @winxkin/dlnet)"
+        )
     name = asset_for(kind, info["latest"], osn, arch)
     sums_name = f"SHA256SUMS-{osn}-{arch}.txt"
     if name not in rel["assets"] or sums_name not in rel["assets"]:
         raise SelfManageError(f"the release has no {name} / {sums_name}")
     out["asset"] = name
-    if kind == "portable":
-        dest = Path(target) if target else Path(inst.prefix)
-        out["commands"] = [["swap", str(dest)]]
-    else:
-        dest = None
-        out["commands"] = [_fill(c, file="<download dir>/" + name) for c in inst.update_cmd]
+    out["commands"] = [_fill(c, file="<download dir>/" + name) for c in inst.update_cmd]
     if yes:
-        _download_and_apply(inst, rel, name, sums_name, dest, out, log)
+        _download_and_apply(inst, rel, name, sums_name, out, log)
     return out
 
 
@@ -443,7 +405,7 @@ def _plan_tool_update(kind: str, inst: Install, rel: dict, out: dict, yes: bool)
 
 
 def _download_and_apply(
-    inst: Install, rel: dict, name: str, sums_name: str, dest, out: dict, log
+    inst: Install, rel: dict, name: str, sums_name: str, out: dict, log
 ) -> None:
     """Download the asset to a temp dir, verify its SHA-256 and apply it; cleans up after itself."""
     kind = inst.kind
@@ -455,15 +417,11 @@ def _download_and_apply(
         log(f"downloading {name} ...")
         f = netutil.download(rel["assets"][name], tmp / name, sha256=want)
         log("sha256 verified")
-        if kind == "portable":
-            out["old"] = _apply_portable(f, tmp, dest, log)
-            out["applied"] = True
-        else:
-            cmds = [_fill(c, file=str(f)) for c in inst.update_cmd]
-            out["commands"] = cmds
-            out["applied"] = _run_all(cmds)
-            if kind == "windows-setup":  # pragma: no cover - windows
-                log("the installer replaces the running program: this window can be closed")
+        cmds = [_fill(c, file=str(f)) for c in inst.update_cmd]
+        out["commands"] = cmds
+        out["applied"] = _run_all(cmds)
+        if kind == "windows-setup":  # pragma: no cover - windows
+            log("the installer replaces the running program: this window can be closed")
     except OSError as e:
         raise SelfManageError(str(e)) from None
     finally:
@@ -489,29 +447,6 @@ def drop_sudo(cmd: list[str]) -> list[str]:
 
 def _run_all(cmds: list[list[str]]) -> bool:
     return all(run_visible(assume_yes(drop_sudo(c))) == 0 for c in cmds)
-
-
-def _apply_portable(archive: Path, tmp: Path, dest: Path, log) -> str:
-    """Extract to `<dest>.new`, swap keeping `<dest>.old`. Never touches a package-owned prefix."""
-    if str(dest) in ("/opt/dlnet",) or str(dest).startswith("/Library/DLNet"):
-        raise SelfManageError(f"{dest} belongs to a package: update it with the package manager")
-    if sys.platform == "win32":  # pragma: no cover - windows
-        raise SelfManageError(
-            f"extract {archive} next to {dest} and swap the folders after closing DLNet "
-            "(a running program cannot replace itself on Windows)"
-        )
-    new = dest.with_name(dest.name + ".new")
-    if new.exists():
-        shutil.rmtree(new)
-    try:
-        inner = _extract(archive, tmp / "x")
-        shutil.copytree(inner, new, symlinks=True)
-        old = swap_portable(new, dest)
-    except BaseException:
-        shutil.rmtree(new, ignore_errors=True)
-        raise
-    log(f"updated {dest}; the previous version is kept in {old} (delete it when happy)")
-    return str(old)
 
 
 # ---------------------------------------------------------------------------- uninstall

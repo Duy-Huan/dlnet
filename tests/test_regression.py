@@ -2683,8 +2683,8 @@ def test_bug_013_the_custom_budget_input_is_never_re_parented_while_typing():
 def test_bug_014_run_lands_on_the_job_not_on_a_run_page_that_does_not_exist_yet():
     src = _new_js()
     start = src[src.index("async function start()") :]
-    assert "#/designs/run/" not in start.split("catch (e)")[0]
-    assert start.count("#/lab/jobs?id=") >= 2  # the CLI path and the tool path
+    assert "#/results/run/" not in start.split("catch (e)")[0]
+    assert start.count("#/toolbox/jobs?id=") >= 2  # the CLI path and the tool path
 
 
 # ------------------------------------------------- UX-003, UX-005: honest verdict (research QA)
@@ -3075,3 +3075,58 @@ def test_podman_builds_clear_stale_registry_credentials_and_have_a_mirror():
     build = [i for i, s in enumerate(steps) if "podman build" in str(s.get("run", ""))]
     assert prep and build and prep[0] < build[0]
     assert "mirror.gcr.io" in steps[prep[0]]["run"] and "auth.json" in steps[prep[0]]["run"]
+
+
+def test_ci_local_podman_shares_the_git_common_dir_label_between_parallel_gates(
+    tmp_path, monkeypatch
+):
+    """Two worktrees running `ci_local.py --podman` at once both mount the shared git directory. With
+    `:Z` each container relabelled it with its own private SELinux label, so the other one lost access
+    mid-run ("PermissionError: [Errno 13] Permission denied: '/src'", unit and e2e steps killed). The
+    shared directory now uses `:z` (shared label); the worktree itself stays private with `:Z`."""
+    import importlib.util
+    import subprocess as sp
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location(
+        "ci_local_mounts", Path(__file__).resolve().parent.parent / "scripts" / "ci_local.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    common = tmp_path / "repo" / ".git"
+    (common / "worktrees" / "wt").mkdir(parents=True)
+    wt = tmp_path / "wt"
+    wt.mkdir()
+    (wt / ".git").write_text(f"gitdir: {common / 'worktrees' / 'wt'}\n")
+    monkeypatch.setattr(mod, "ROOT", wt)
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        return sp.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    assert mod.in_podman(["--podman", "--quick"]) == 0
+    run_cmd = calls[-1]
+    assert f"{wt}:/src:Z" in run_cmd
+    assert f"{common}:{common}:z" in run_cmd and f"{common}:{common}:Z" not in run_cmd
+
+
+@pytest.mark.parametrize(
+    ("kind", "plat"),
+    [("pkg", ("macos", "arm64")), ("portable", ("linux", "x64")), ("deb", ("linux", "arm64")),
+     ("windows-setup", ("windows", "arm64"))],
+)  # fmt: skip
+def test_update_without_a_release_asset_for_this_install_says_so(monkeypatch, kind, plat):
+    """v2.9.0 ships the Windows x64 setup, the Linux x64 .rpm/.deb and npm only: an old macOS,
+    portable or arm64 install gets a clear refusal, not a missing-asset error."""
+    from dlnet import selfmanage
+
+    inst = selfmanage._make(kind, "/opt/dlnet", "test")
+    info = {"install": inst.to_dict(), "current": "2.8.1", "latest": "9.9.9",
+            "status": "newer", "release": {"assets": {}}}  # fmt: skip
+    monkeypatch.setattr(selfmanage, "check", lambda via=None: info)
+    monkeypatch.setattr(selfmanage, "running_servers", list)
+    monkeypatch.setattr(selfmanage, "platform_tag", lambda: plat)
+    with pytest.raises(selfmanage.SelfManageError, match="no release asset for this .*npm"):
+        selfmanage.update(yes=True)

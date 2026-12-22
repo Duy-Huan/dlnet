@@ -15,7 +15,7 @@ export async function viewModel(main, path) {
   async function job(toolName, args) {
     const j = await tool(toolName, { ...args, wait: 0 });
     toast(t("models.job_started"));
-    location.hash = "#/lab/jobs?id=" + encodeURIComponent(j.job_id);
+    location.hash = "#/toolbox/jobs?id=" + encodeURIComponent(j.job_id);
   }
   async function dataPicker(title, onPick) {
     const r = await tool("dlnet_files", { folder: "data", depth: 3, limit: 500 });
@@ -71,11 +71,11 @@ export async function viewModel(main, path) {
     h("button", { type: "button", role: "tab", "aria-selected": "false", onclick: (e) => { for (const b of tabs.children) { b.classList.toggle("on", b === e.currentTarget); b.setAttribute("aria-selected", b === e.currentTarget ? "true" : "false"); } show(f).catch((err) => toast(err.message)); } }, f)));
   const spec = cfg.spec || cfg.architecture;
   put(main, 
-    crumbs({ label: t("nav.designs"), href: "#/designs" }, { label: t("nav.runs"), href: "#/designs" }, { label: run, href: "#/designs/run/" + encodeURIComponent(run) }, { label: name }),
+    crumbs({ label: t("nav.results"), href: "#/results" }, { label: run, href: "#/results/run/" + encodeURIComponent(run) }, { label: name }),
     head(name, [cfg.family, cfg.task || cfg.domain].filter(Boolean).join(" · ") || pkg,
       h("button", { type: "button", class: "primary", onclick: () => dataPicker(t("models.train"), (d) => trainDialog(d)) }, t("models.train")),
       h("button", { type: "button", onclick: () => dataPicker(t("models.predict"), (d) => job("dlnet_predict", { package: pkg, data: d }).catch((e) => toast(e.message))) }, t("models.predict")),
-      h("button", { type: "button", onclick: act(async () => { const r = await api("POST", "/api/command", { command: "standalone", values: { packages: [pkg] } }); location.hash = "#/lab/jobs?id=" + encodeURIComponent(r.job_id); }) }, t("models.standalone")),
+      h("button", { type: "button", onclick: act(async () => { const r = await api("POST", "/api/command", { command: "standalone", values: { packages: [pkg] } }); location.hash = "#/toolbox/jobs?id=" + encodeURIComponent(r.job_id); }) }, t("models.standalone")),
       h("button", { type: "button", onclick: act(async () => { const z = await tool("dlnet_archive", { path: pkg }); location.href = fileUrl(z.path || z.zip, true); }) }, t("common.zip")),
       h("button", { type: "button", onclick: act(() => api("POST", "/api/reveal", { path: pkg })) }, t("common.reveal"))),
     h("div", { class: "grid3 sunken" },

@@ -14,7 +14,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import __version__, cli_schema, cli_util, mcp_clients, mcp_tools, service
+from . import __version__, cli_schema, cli_util, ide, mcp_clients, mcp_tools, service
 from .ui_mcp import McpProcess
 from .ui_state import UPLOAD_LIMIT, in_container, load_state, mcp_settings, save_state
 
@@ -27,6 +27,7 @@ class App:
         self.port = port
         self.lock = threading.Lock()
         self.mcp = McpProcess()
+        self._ide_started = False
         self.svc: mcp_tools.Service | None = None
         self.open(workspace, create=True)  # the first start: ./dlnet-workspace does not exist yet
 
@@ -301,6 +302,28 @@ class App:
         port = self.mcp.cfg.get("port") if self.mcp.running() else cfg["port"]
         token = self.mcp.cfg.get("token") if self.mcp.running() else cfg["token"]
         return mcp_clients.connect(client, f"http://127.0.0.1:{port}/mcp", token)
+
+    def ide_status(self) -> dict:
+        return ide.status(self.ws.root)
+
+    def ide_start(self, body: dict) -> dict:
+        port = int(body.get("port") or 0)
+        bind = str(body.get("bind") or ide.LOOPBACK)
+        res = ide.start(self.ws.root, port=port, bind=bind)
+        self._ide_started = True
+        return res
+
+    def ide_stop(self) -> dict:
+        self._ide_started = False
+        return ide.stop(self.ws.root)
+
+    def csp(self) -> str:
+        st = ide.status(self.ws.root, include_token=False)
+        frame = st["origin"] if st["running"] and st.get("origin") else "'none'"
+        return (
+            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+            f"script-src 'self'; connect-src 'self'; frame-src {frame}; frame-ancestors 'none'"
+        )
 
     def overview(self) -> dict:
         runs, jobs = self.runs(), self.jobs()

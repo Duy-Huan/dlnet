@@ -141,7 +141,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -154,7 +154,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/setup_env.ps1
-      - name: Activate .venv and run a command (Linux/macOS)
+      - name: Activate .venv and run a command (Linux)
         if: runner.os != 'Windows'
         run: |
           source .venv/bin/activate
@@ -177,7 +177,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

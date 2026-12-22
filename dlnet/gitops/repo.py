@@ -1,0 +1,227 @@
+"""Repository inspection: status, changed files, diff, log graph, branches, remotes."""
+
+from __future__ import annotations
+
+import subprocess
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+from ..cli_util import child_env
+
+
+class GitError(RuntimeError):
+    """Raised when a `git` command fails or a safety check refuses an operation."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        cmd: Sequence[str] = (),
+        returncode: int = 1,
+        stderr: str = "",
+    ) -> None:
+        super().__init__(message)
+        self.cmd = tuple(cmd)
+        self.returncode = returncode
+        self.stderr = stderr
+
+
+def run_git(
+    repo: Path | str,
+    args: Sequence[str],
+    *,
+    check: bool = True,
+    input_text: str | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Run `git <args>` in `repo` using `cli_util.child_env()` with terminal prompts disabled."""
+    env = child_env()
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    cmd = ["git", *args]
+    res = subprocess.run(
+        cmd,
+        cwd=str(repo),
+        env=env,
+        input=input_text,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if check and res.returncode != 0:
+        msg = (res.stderr or res.stdout).strip() or f"git {' '.join(args)} failed"
+        raise GitError(msg, cmd=cmd, returncode=res.returncode, stderr=res.stderr)
+    return res
+
+
+def repo_root(path: Path | str) -> Path:
+    """Return the resolved top-level directory of the git repository containing `path`."""
+    out = run_git(path, ["rev-parse", "--show-toplevel"]).stdout.strip()
+    return Path(out).resolve()
+
+
+def is_repo(path: Path | str) -> bool:
+    """Return True if `path` is inside a git working tree."""
+    p = Path(path)
+    if not p.exists():
+        return False
+    res = run_git(p, ["rev-parse", "--is-inside-work-tree"], check=False)
+    return res.returncode == 0 and res.stdout.strip() == "true"
+
+
+def git_dir(repo: Path | str) -> Path:
+    """Return the resolved `.git` directory for `repo` (works in worktrees too)."""
+    out = run_git(repo, ["rev-parse", "--git-dir"]).stdout.strip()
+    p = Path(out)
+    return p.resolve() if p.is_absolute() else (Path(repo) / p).resolve()
+
+
+def current_branch(repo: Path | str) -> str:
+    """Current branch name, or `'HEAD'` when detached."""
+    return run_git(repo, ["rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
+
+
+def has_upstream(repo: Path | str) -> bool:
+    """Return True when the current branch tracks an upstream branch."""
+    res = run_git(repo, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], check=False)
+    return res.returncode == 0
+
+
+def ahead_behind(repo: Path | str, upstream: str = "@{u}") -> tuple[int, int]:
+    """Return `(ahead, behind)` commit counts relative to `upstream` (or `(0, 0)` if none)."""
+    res = run_git(repo, ["rev-list", "--left-right", "--count", f"HEAD...{upstream}"], check=False)
+    if res.returncode != 0:
+        return (0, 0)
+    parts = res.stdout.strip().split()
+    return (int(parts[0]), int(parts[1]))
+
+
+def changed_files(repo: Path | str) -> list[dict[str, str]]:
+    """List modified, staged, untracked, and conflicted files from `git status --porcelain`."""
+    out = run_git(repo, ["status", "--porcelain=v1", "-uall"]).stdout
+    rows: list[dict[str, str]] = []
+    for line in out.splitlines():
+        idx, wt, path = line[0], line[1], line[3:]
+        if " -> " in path:
+            path = path.split(" -> ", 1)[1]
+        rows.append({"path": path, "index": idx, "worktree": wt, "status": f"{idx}{wt}"})
+    return rows
+
+
+def status(repo: Path | str) -> dict[str, Any]:
+    """Full repository status snapshot."""
+    root = repo_root(repo)
+    br = current_branch(root)
+    up = has_upstream(root)
+    ahead, behind = ahead_behind(root) if up else (0, 0)
+    files = changed_files(root)
+    conflicts = [f["path"] for f in files if "U" in f["status"] or f["status"] in ("AA", "DD")]
+    merging = (git_dir(root) / "MERGE_HEAD").exists()
+    return {
+        "root": str(root),
+        "branch": br,
+        "detached": br == "HEAD",
+        "upstream": up,
+        "ahead": ahead,
+        "behind": behind,
+        "merging": merging,
+        "conflicts": conflicts,
+        "changed": files,
+        "clean": len(files) == 0,
+    }
+
+
+def diff(
+    repo: Path | str,
+    *,
+    path: str | None = None,
+    staged: bool = False,
+    rev: str | None = None,
+) -> str:
+    """Return unified diff for working tree, staged changes, or a specific commit `rev`."""
+    if rev:
+        args = ["show", "--format=", "--patch", rev]
+    else:
+        args = ["diff", "--staged"] if staged else ["diff"]
+    if path:
+        args += ["--", path]
+    return run_git(repo, args).stdout
+
+
+def _parse_refs(raw: str) -> tuple[list[str], list[str], list[str]]:
+    """Split a git `%D` ref list into `(all_refs, branches, tags)`."""
+    refs: list[str] = []
+    brs: list[str] = []
+    tags: list[str] = []
+    for item in [s.strip() for s in raw.split(",") if s.strip()]:
+        refs.append(item)
+        if item.startswith("tag: "):
+            tags.append(item.removeprefix("tag: ").strip())
+        elif " -> " in item:
+            brs.append(item.split(" -> ", 1)[1].strip())
+        else:
+            brs.append(item)
+    return refs, brs, tags
+
+
+def log_graph(
+    repo: Path | str,
+    *,
+    limit: int = 30,
+    all_refs: bool = True,
+) -> list[dict[str, Any]]:
+    """Return structured commit graph entries with parents, branches, and tags."""
+    fmt = "%H%x1f%h%x1f%P%x1f%an%x1f%aI%x1f%s%x1f%D"
+    args = ["log", f"-n{limit}", f"--format={fmt}", "--decorate=short"]
+    if all_refs:
+        args.append("--all")
+    res = run_git(repo, args, check=False)
+    if res.returncode != 0:
+        return []
+    commits: list[dict[str, Any]] = []
+    for line in res.stdout.splitlines():
+        parts = line.split("\x1f")
+        refs, brs, tags = _parse_refs(parts[6])
+        commits.append(
+            {
+                "hash": parts[0],
+                "short": parts[1],
+                "parents": parts[2].split() if parts[2] else [],
+                "author": parts[3],
+                "date": parts[4],
+                "subject": parts[5],
+                "refs": refs,
+                "branches": brs,
+                "tags": tags,
+            }
+        )
+    return commits
+
+
+def branches(repo: Path | str) -> list[dict[str, Any]]:
+    """List local branches with current flag, hash, upstream, and tracking state."""
+    fmt = "%(HEAD)\x1f%(refname:short)\x1f%(objectname:short)\x1f%(upstream:short)\x1f%(upstream:track)"
+    out = run_git(repo, ["branch", f"--format={fmt}"]).stdout
+    rows: list[dict[str, Any]] = []
+    for line in out.splitlines():
+        head, name, sha, up, track = line.split("\x1f")
+        rows.append(
+            {
+                "name": name,
+                "current": head == "*",
+                "hash": sha,
+                "upstream": up,
+                "track": track,
+            }
+        )
+    return rows
+
+
+def remotes(repo: Path | str) -> dict[str, str]:
+    """Return `{name: fetch_url}` for configured git remotes."""
+    out = run_git(repo, ["remote", "-v"]).stdout
+    found: dict[str, str] = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and parts[2] == "(fetch)":
+            found[parts[0]] = parts[1]
+    return found

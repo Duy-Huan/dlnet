@@ -35,6 +35,7 @@ DYNAMIC = (
     "new.err.",
     "new.target_why.",
     "new.task.",
+    "coming.",
 )
 
 
@@ -161,7 +162,7 @@ def test_other_hosts_and_origins_are_refused(ui):
 
 def test_static_files_and_no_escape(ui):
     _, port = ui
-    for page in ("js/main.js", "js/core.js", "js/router.js", "js/pages/start.js"):
+    for page in ("js/main.js", "js/core.js", "js/router.js", "js/pages/home.js"):
         st, body = _req(port, "GET", "/static/" + page)
         assert st == 200 and (b"export" in body or b"import" in body), page
     assert _req(port, "GET", "/static/app.js")[0] == 404  # the single-file app is gone
@@ -314,7 +315,7 @@ def test_modules_import_only_files_that_exist_and_names_they_export():
 
 def test_one_file_per_page_and_no_inline_app():
     pages = {k for k in _modules() if k.startswith("pages/")}
-    assert {"pages/start.js", "pages/runs.js", "pages/run.js", "pages/models.js", "pages/model.js",
+    assert {"pages/home.js", "pages/coming.js", "pages/settings.js", "pages/runs.js", "pages/run.js", "pages/models.js", "pages/model.js",
             "pages/lab.js", "pages/jobs.js", "pages/files.js", "pages/connect.js",
             "pages/system.js", "pages/new.js", "pages/workspace.js"} <= pages  # fmt: skip
     assert not (UI / "app.js").exists()
@@ -322,19 +323,112 @@ def test_one_file_per_page_and_no_inline_app():
     assert '<script type="module" src="/static/js/main.js">' in html
 
 
-def test_navigation_has_five_sections_and_old_hashes_redirect():
+SECTIONS = ["home", "projects", "editor", "toolbox", "examples", "results"]
+NEW_ROUTES = ("home", "home/new", "projects", "projects/files", "editor", "toolbox", "toolbox/trials",
+              "toolbox/jobs", "toolbox/commands", "examples", "results", "results/run", "results/models",
+              "results/model", "settings", "settings/ai", "settings/system", "settings/workspace")  # fmt: skip
+OLD_TO_NEW = {"start": "home", "start/new": "home/new", "start/workspace": "settings/workspace",
+              "designs": "results", "designs/run": "results/run", "designs/models": "results/models",
+              "designs/model": "results/model", "lab": "toolbox/trials", "lab/jobs": "toolbox/jobs",
+              "lab/commands": "toolbox/commands", "files": "projects/files", "connect": "settings/ai",
+              "connect/system": "settings/system", "overview": "home", "workspace": "settings/workspace",
+              "new": "home/new", "runs": "results", "run": "results/run", "models": "results/models",
+              "model": "results/model", "jobs": "toolbox/jobs", "commands": "toolbox/commands",
+              "ai": "settings/ai", "system": "settings/system"}  # fmt: skip
+
+
+def test_top_bar_has_six_sections_chat_jobs_and_settings():
     html = (UI / "index.html").read_text(encoding="utf-8")
-    assert re.findall(r'data-nav="(\w+)"', html) == ["start", "designs", "lab", "files", "connect"]
+    assert re.findall(r'<a data-nav="(\w+)" href="#/(\w+)"', html) == [(s, s) for s in SECTIONS]
+    assert 'data-nav="settings" href="#/settings"' in html
+    for ident in ("chat-toggle", "jobs-toggle", "jobs-pop", "chat-dock", "jobs-badge", "mcp-dot"):
+        assert f'id="{ident}"' in html, ident
+    assert 'aria-expanded="false"' in html and 'aria-controls="chat-dock"' in html
+    assert "side-nav" not in html  # the left sidebar is gone
+    mods = _modules()
+    for i, name in enumerate(SECTIONS, 1):  # every section has an icon and a keyboard shortcut
+        assert f'"{name}"' in mods["main.js"] and f'aria-keyshortcuts="Alt+{i}"' in html
+        assert re.search(rf"^  {name}: \[", mods["core.js"], re.MULTILINE), name
+    assert "altKey" in mods["main.js"]
+    d = _dicts()["en"]
+    for k in (
+        "home",
+        "projects",
+        "editor",
+        "toolbox",
+        "examples",
+        "results",
+        "chat",
+        "jobs",
+        "settings",
+    ):
+        assert f"nav.{k}" in d
+
+
+def test_every_new_route_exists_and_old_hashes_redirect():
     router = _modules()["router.js"]
-    for old, new in {"overview": "start", "runs": "designs", "run": "designs/run", "models": "designs/models",
-                     "model": "designs/model", "jobs": "lab/jobs", "commands": "lab/commands",
-                     "ai": "connect", "system": "connect/system", "new": "start/new",
-                     "workspace": "start/workspace"}.items():  # fmt: skip
-        assert f'{old}: "{new}"' in router or f'"{old}": "{new}"' in router, old
-    for key in ("start", "start/new", "designs", "designs/run", "designs/models", "designs/model", "lab",
-                "lab/jobs", "lab/commands", "files", "connect", "connect/system"):  # fmt: skip
+    for key in NEW_ROUTES:
         assert f'"{key}": {{' in router, key
+    for old, new in OLD_TO_NEW.items():
+        assert f'"{old}": "{new}"' in router or f'{old}: "{new}"' in router, old
     assert "notFound" in router and "notfound.title" in router  # an unknown route is a real page
+    for old in ("start", "designs", "lab", "files", "connect"):
+        assert f'"{old}": {{' not in router  # the old keys are redirects only, never routes
+
+
+def test_every_redirect_lands_on_a_route_that_exists():
+    router = _modules()["router.js"]
+    table = router.split("export const REDIRECTS = {")[1].split("\n};")[0]
+    redirects = dict(re.findall(r'"?([\w/]+)"?: "([\w/]+)"', table))
+    assert redirects == OLD_TO_NEW
+    routes = set(re.findall(r'^  "([\w/]+)": \{ view:', router, re.MULTILINE))
+    assert routes == set(NEW_ROUTES)
+    assert set(redirects.values()) <= routes
+    assert not set(redirects) & routes  # an old key never shadows a live route
+
+
+def test_placeholder_pages_say_what_is_coming_and_link_today_pages():
+    d = _dicts()["en"]
+    coming = _modules()["pages/coming.js"]
+    for section in ("projects", "toolbox", "examples"):
+        assert f"{section}: () =>" in coming
+        for part in ("title", "lead", "soon"):
+            assert d[f"coming.{section}.{part}"].strip()
+    assert "ctaLink(" in coming  # real links, focusable
+    router = _modules()["router.js"]
+    for section in ("projects", "toolbox", "examples"):
+        assert f'viewComing("{section}")' in router
+    assert '"editor": { view: viewEditor,' in router  # the Editor is real: dlnet ide
+
+
+def test_settings_holds_connect_system_theme_and_workspace():
+    router = _modules()["router.js"]
+    for key, view in (("settings", "viewSettings"), ("settings/ai", "viewConnect"),
+                      ("settings/system", "viewSystem"), ("settings/workspace", "viewWorkspace")):  # fmt: skip
+        assert re.search(rf'"{key}": \{{ view: {view},', router), key
+    settings = _modules()["pages/settings.js"]
+    assert "setTheme" in settings and "aria-pressed" in settings and "state.workspace" in settings
+    assert (
+        "doctor" in _modules()["pages/system.js"]
+    )  # the health check moved here from the old Start
+
+
+def test_home_wires_the_design_capability():
+    home = _modules()["pages/home.js"]
+    assert 'tool("dlnet_design"' in home and "#/home/new" in home and "uploadFiles" in home
+    assert 'api("GET", "/api/runs")' in home  # the recent runs
+    run = _modules()["pages/run.js"]
+    for tab in ("diagram", "curves", "confusion", "report", "code"):
+        assert f'"{tab}"' in run
+    assert 'role: "tablist"' in run and "ArrowRight" in run and '"verdict' in run
+
+
+def test_jobs_popover_and_chat_dock_are_wired():
+    mods = _modules()
+    assert "Escape" in mods["jobs_popover.js"] and "aria-expanded" in mods["jobs_popover.js"]
+    assert '"/api/jobs"' in mods["jobs_popover.js"]
+    assert 'id: "chat-body"' in mods["chat_dock.js"] and "chat.empty" in mods["chat_dock.js"]
+    assert "initJobsPopover" in mods["main.js"] and "initChatDock" in mods["main.js"]
 
 
 def test_accessibility_hooks_are_in_place():
@@ -574,7 +668,7 @@ def test_polling_is_idle_aware_and_tables_are_capped():
     mods = _modules()
     assert mods["chrome.js"].count('api("GET"') == 2 and "/api/jobs" not in mods["chrome.js"]
     assert "everyWhenBusy" in mods["core.js"] and "clearTimers" in mods["router.js"]
-    for page in ("lab", "jobs", "start", "connect"):
+    for page in ("lab", "jobs", "connect"):
         assert "everyWhenBusy" in mods[f"pages/{page}.js"], page
     assert "ROW_CAP = 200" in mods["components.js"]
     for page in ("runs", "models"):

@@ -1,6 +1,6 @@
 import { api, fileUrl, tool } from "../api.js";
-import { act, empty, head, importFromComputer, kv, toast } from "../components.js";
-import { DATA_EXT, TEXT_EXT, TOKEN, bytes, ext, h, put, t } from "../core.js";
+import { act, empty, head, importFromComputer, kv, toast, uploadFiles } from "../components.js";
+import { DATA_EXT, TEXT_EXT, bytes, ext, h, put, t } from "../core.js";
 
 export async function viewFiles(main) {
   const tree = h("div", { class: "list" });
@@ -14,17 +14,7 @@ export async function viewFiles(main) {
   drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); upload(e.dataTransfer.files); });
 
   async function upload(files) {
-    for (const f of files) {
-      const dest = (/\.ya?ml$/i.test(f.name) ? "papers/" : "data/") + f.name.replace(/[^\w.-]/g, "_");
-      toast(t("files.uploading", { name: f.name }));
-      let r;
-      try { r = await fetch(fileUrl(dest).split("?")[0], { method: "PUT", body: f, headers: { "X-DLNet-Token": TOKEN } }); }
-      catch (e) { toast(t("error.offline")); return; }
-      if (r.status === 401) { toast(t("error.expired")); return; }
-      if (!r.ok) { toast(((await r.json().catch(() => ({}))).error) || r.statusText); return; }
-    }
-    toast(t("files.uploaded", { n: files.length }));
-    load();
+    if (await uploadFiles(files)) load();
   }
   async function show(entry) {
     selected = entry.path;
@@ -36,7 +26,7 @@ export async function viewFiles(main) {
     if (DATA_EXT.includes(e) && entry.path.startsWith("data/")) {
       const info = h("div", { class: "grid3 sunken" }, h("div", { class: "hint" }, t("files.detecting")));
       kids.push(info);
-      actions.append(h("a", { class: "btn primary", href: "#/start/new?data=" + encodeURIComponent(entry.path) }, t("files.use_input")));
+      actions.append(h("a", { class: "btn primary", href: "#/home/new?data=" + encodeURIComponent(entry.path) }, t("files.use_input")));
       if (e === ".csv") {
         put(info, h("p", { class: "hint" }, t("files.csv_hint")));
       } else tool("dlnet_profile", { data: entry.path }).then((p) => {

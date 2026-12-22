@@ -79,7 +79,7 @@ def test_refresh_support_updates_old_packages(tmp_path):
     pkg.mkdir()
     (pkg / "core.py").write_text("# an older core.py\n")
     (pkg / "inference.py").write_bytes(
-        (notebook.Path(notebook.__file__).parent / "inference.py").read_bytes()
+        (notebook.Path(notebook.__file__).parent.parent / "inference.py").read_bytes()
     )
     logs = []
     assert notebook.refresh_support(tmp_path, logs.append) == 1 and "refreshed 1" in logs[0]

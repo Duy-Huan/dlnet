@@ -25,13 +25,9 @@ SNAPSHOT = Path(__file__).with_name("inventory.json")
 
 # What no code can tell: the platforms this sandbox cannot run (listed as `manual`, with steps).
 MANUAL_CHANNELS = {
-    "macos-pkg": "macOS only: install DLNet-X-macos-arm64.pkg, run `dlnet --version`, `dlnet selfcheck`, "
-    "`dlnet quickstart`, then `dlnet uninstall --yes` and check /usr/local/bin/dlnet is gone.",
     "windows-setup": "Windows only: run DLNet-X-windows-x64-setup.exe, open a new terminal, run "
     "`dlnet --version`, `dlnet selfcheck`, `dlnet quickstart`; uninstall from Settings > Apps and "
     "check %LOCALAPPDATA%\\dlnet and the PATH entry are gone.",
-    "windows-zip": "Windows only: unzip DLNet-X-windows-x64.zip, run dlnet.exe --version and selfcheck "
-    "from a path with spaces.",
 }
 
 
@@ -162,10 +158,7 @@ def _channels(out: dict) -> None:
     found = {
         "rpm": (pk / "linux" / "dlnet.spec.in").is_file(),
         "deb": (pk / "linux" / "control").is_file(),
-        "tarball": (pk / "dlnet.spec").is_file(),
-        "macos-pkg": (pk / "macos" / "postinstall").is_file(),
         "windows-setup": (pk / "windows" / "dlnet.iss").is_file(),
-        "windows-zip": (pk / "windows" / "dlnet.iss").is_file(),
         "npm": (pk / "npm" / "package.json").is_file(),
         "container": (ROOT / "Containerfile").is_file(),
         "wheel": (ROOT / "pyproject.toml").is_file(),

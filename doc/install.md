@@ -1,37 +1,31 @@
-# Install DLNet as a program (Windows, macOS, Linux)
+# Install DLNet as a program (Windows, Fedora, Ubuntu)
 
-Since v1.5, every release on GitHub (the **Releases** page, tag `vX.Y.Z`) ships installers for three operating systems. The installer bundles Python, PyTorch (CPU) and every library DLNet needs: **no Python install required**. After installing, the `dlnet` command works in a terminal, the same as `python -m dlnet`.
+Since v1.5, every release on GitHub (the **Releases** page, tag `vX.Y.Z`) ships installers for Windows, Fedora and Ubuntu (x64). **Since v2.9.0 there is no macOS installer, no portable `.zip` / `.tar.gz` and no Linux ARM64 package** (older releases keep theirs; the npm launcher, pip/pipx/uv and the container image run on any system). The installer bundles Python, PyTorch (CPU) and every library DLNet needs: **no Python install required**. After installing, the `dlnet` command works in a terminal, the same as `python -m dlnet`.
 
-| Operating system | Installer | Ready-to-run build (no install) |
-|---|---|---|
-| Windows 10/11 x64 | `DLNet-<ver>-windows-x64-setup.exe` | `DLNet-<ver>-windows-x64.zip` |
-| macOS 14+ Apple silicon (M1–M4) | `DLNet-<ver>-macos-arm64.pkg` | `DLNet-<ver>-macos-arm64.tar.gz` |
-| Linux x64 (glibc ≥ 2.35: Ubuntu 22.04+, Debian 12+, ...) | `DLNet-<ver>-linux-x64.deb`, `DLNet-<ver>-linux-x64.rpm` (Fedora) | `DLNet-<ver>-linux-x64.tar.gz` |
-| Linux ARM64 (since v1.6; Raspberry Pi 4/5 with a 64-bit OS, AWS Graviton, Jetson CPU; glibc ≥ 2.35) | `DLNet-<ver>-linux-arm64.deb`, `DLNet-<ver>-linux-arm64.rpm` (Fedora) | `DLNet-<ver>-linux-arm64.tar.gz` |
+| Operating system | Installer |
+|---|---|
+| Windows 10/11 x64 | `DLNet-<ver>-windows-x64-setup.exe` |
+| Linux x64 (glibc ≥ 2.35: Ubuntu 22.04+, Debian 12+, ...) | `DLNet-<ver>-linux-x64.deb`, `DLNet-<ver>-linux-x64.rpm` (Fedora) |
 
-Each operating system has a `SHA256SUMS-<os>-<arch>.txt` to verify the downloaded files.
+Each platform has a `SHA256SUMS-<os>-<arch>.txt` to verify the downloaded files.
 
 ## Installation
 
 **Windows**: run `DLNet-<ver>-windows-x64-setup.exe`. Without administrator rights, choose "Install for me only". The installer adds `dlnet` to PATH (open a new terminal after installing) and creates two Start menu entries: *DLNet MCP server* (runs `dlnet serve`, workspace at `Documents\dlnet-workspace`) and *DLNet command prompt*. Uninstall in *Settings → Apps*. Windows SmartScreen may warn because the installer is not code-signed: choose *More info → Run anyway*.
 
-**macOS**: open `DLNet-<ver>-macos-arm64.pkg`. The package is not notarized by Apple, so macOS blocks it the first time: right-click the file → *Open*, or *System Settings → Privacy & Security → Open Anyway*. DLNet is installed in `/Library/DLNet`, with the `dlnet` command in `/usr/local/bin`. Uninstall: `sudo rm -rf /Library/DLNet /usr/local/bin/dlnet && sudo pkgutil --forget io.github.dlnet`. On Apple silicon, PyTorch can use the GPU through MPS (`--device mps`).
-
 **Linux**:
 
 ```bash
-sudo apt install ./DLNet-<ver>-linux-x64.deb      # installs to /opt/dlnet, command /usr/bin/dlnet (ARM64: ...-linux-arm64.deb)
+sudo apt install ./DLNet-<ver>-linux-x64.deb      # installs to /opt/dlnet, command /usr/bin/dlnet
 sudo apt remove dlnet                              # uninstall
 ```
 
 Fedora (and other dnf-based distributions) use the `.rpm`; it installs the same files (`/opt/dlnet`, command `/usr/bin/dlnet`):
 
 ```bash
-sudo dnf install ./DLNet-<ver>-linux-x64.rpm      # ARM64: ...-linux-arm64.rpm
+sudo dnf install ./DLNet-<ver>-linux-x64.rpm
 sudo dnf remove dlnet                              # uninstall (or: sudo rpm -e dlnet)
 ```
-
-The `.tar.gz` build (any operating system): extract it anywhere and run `dlnet` (Windows: `dlnet.exe`) in that folder.
 
 ## Check after installing
 
@@ -79,9 +73,8 @@ The latest version comes from the GitHub Release (`https://api.github.com/repos/
 |---|---|---|
 | `.deb` (Debian, Ubuntu) | downloads, verifies, runs `sudo apt install ./DLNet-<v>-linux-<arch>.deb` | the same command |
 | `.rpm` (Fedora) | downloads, verifies, runs `sudo dnf upgrade ./DLNet-<v>-linux-<arch>.rpm` | the same command |
-| macOS `.pkg` | downloads, verifies, runs `sudo installer -pkg ... -target /` | the same command |
 | Windows setup | downloads, verifies, runs the installer `/SILENT /CLOSEAPPLICATIONS` (same app id: upgrades in place) | download the new setup |
-| portable `.tar.gz` / `.zip` | extracts next to the folder as `<dir>.new`, then swaps and keeps `<dir>.old` for rollback (`--dir DIR` picks the folder; never a package-owned folder; Windows: do the swap by hand) | |
+| old macOS `.pkg`, portable folder, Linux ARM64 (v2.8 and earlier) | refuses: `no release asset for this install kind / platform`, new releases ship only the Windows x64 setup, the Linux x64 `.rpm` / `.deb` and npm; install one of those or use npm / pip | `npm i -g @winxkin/dlnet` |
 | pip wheel / pipx / uv | prints `pip install -U "dlnet @ <wheel url>"`, `pipx install --force <url>` or `uv tool install --force <url>` (the wheel is on the GitHub Release, not on PyPI) | the printed command |
 | source checkout | prints `git pull && pip install -e .` | |
 | npm launcher `@winxkin/dlnet` | runs `npm i -g @winxkin/dlnet@latest` (`npx -y @winxkin/dlnet` already resolves the latest by itself) | |
@@ -307,7 +300,7 @@ powershell -ExecutionPolicy Bypass -File scripts\setup_env.ps1 -Gpu   # Windows
 
 ## Release process (for developers)
 
-Every release tag **must** have installers for every platform in `scripts/release.py` (`PLATFORMS`: Windows x64, macOS arm64, Linux x64, Linux arm64) (agent.md §11). `release.yml` calls `installers.yml`: on Windows, macOS (arm64) and Linux runners, `scripts/build_installer.py` builds the program with PyInstaller (`packaging/dlnet.spec`), **runs the packaged program itself** (`--version`, `selfcheck`, one `design` and then `run-script train.py` and `predict.py` of the output package, `serve` answering `/healthz` and MCP `initialize`), and only then creates the installer (Inno Setup on Windows, `pkgbuild` on macOS, `dpkg-deb` on Linux, and also `rpmbuild` in a Fedora container for the `.rpm`). Then `scripts/test_install.py` **really installs the package just created** like a user (Windows `setup.exe /VERYSILENT /CURRENTUSER`, macOS `sudo installer -pkg`, Linux `sudo apt-get install ./*.deb`, and the `.rpm` is installed with `dnf install`, used (`--version`, `selfcheck`) and removed with `dlnet uninstall --yes` in a clean Fedora container, which also checks that a client entry made by `dlnet mcp register` is gone), checks `SHA256SUMS`, calls `dlnet` from the new PATH (`--version` matches the file name, `selfcheck`, `serve` answers `/healthz`), then uninstalls and checks that the program and the PATH entry are removed. Only when `python scripts/release.py assets` sees every file are the tag and the GitHub Release created (with the wheel and sdist). If one operating system fails to build or run, that version is not released; fix it and push again, and `release.yml` re-runs by itself.
+Every release tag **must** have installers for every platform in `scripts/release.py` (`PLATFORMS`: Windows x64 and Linux x64; macOS, portable archives and Linux ARM64 were dropped in v2.9.0) (agent.md §11). `release.yml` calls `installers.yml`: on the Windows and Linux (Ubuntu 22.04) runners, `scripts/build_installer.py` builds the program with PyInstaller (`packaging/dlnet.spec`), **runs the packaged program itself** (`--version`, `selfcheck`, one `design` and then `run-script train.py` and `predict.py` of the output package, `serve` answering `/healthz` and MCP `initialize`), and only then creates the installer (Inno Setup on Windows, `dpkg-deb` on Linux, and also `rpmbuild` in a Fedora container for the `.rpm`). Then `scripts/test_install.py` **really installs the package just created** like a user (Windows `setup.exe /VERYSILENT /CURRENTUSER`, Linux `sudo apt-get install ./*.deb`, and the `.rpm` is installed with `dnf install`, used (`--version`, `selfcheck`) and removed with `dlnet uninstall --yes` in a clean Fedora container, which also checks that a client entry made by `dlnet mcp register` is gone), checks `SHA256SUMS`, calls `dlnet` from the new PATH (`--version` matches the file name, `selfcheck`, `serve` answers `/healthz`), then uninstalls and checks that the program and the PATH entry are removed. Only when `python scripts/release.py assets` sees every file are the tag and the GitHub Release created (with the wheel and sdist). If one platform fails to build or run, that version is not released; fix it and push again, and `release.yml` re-runs by itself.
 
 Trial build on your machine (creates the installer for the operating system you are using in `dist/installers/`):
 

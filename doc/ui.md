@@ -16,10 +16,10 @@ The first time, without `--workspace`, DLNet creates `./dlnet-workspace`. From t
 - **A running design** shows a progress bar (rung i of n), the candidates, elapsed time, the time left of a wall-clock budget and the best of the last three rungs, read from the job log. Only that area is redrawn on each poll (every 10 s, slower while nothing changes, stopped when the run ends).
 - **A failed, lost or cancelled run** shows a card with the reason (last log line), the last 15 log lines, "Log" and "Start again with these settings"; the Runs list shows the reason in one line.
 - **A finished run** opens with **Why #1** (from `dlnet_explain`, fetched once): the gap of ranks 2 and 3 to #1 against the noise, whether they are in the same indistinguishable group, parameter / FLOPs order and the verdict. The leaderboard header names the metric and its direction (higher is better), has a FLOPs column, tags `≈ #1` for designs within the noise of rank 1, marks classical and paper rows with a tag and says "single run, no noise estimate" when a design was trained once.
-- **Compare**: tick 2-4 designs in a run's leaderboard or in Designs > Models and press **Compare (n)**: a dialog (`dlnet_compare`) shows rank, family, validation with noise, test, parameters, FLOPs, epochs, runs and trained weights side by side; ★ marks the best of a row and "≈ best" a gap within the noise. The checkbox does not open the row.
-- An empty workspace shows a three-step checklist (add data, start a design, read the results) on Start; the AI / MCP counters are on Connect.
-- **Polish**: column headers of the leaderboard explain Params / FLOPs / Val / Test / "vs top-1" (Holm) in a tooltip that also opens on keyboard focus; Runs and Models show 200 rows and a "Show more" button; a skeleton shows while a page loads; chart colours follow the theme. Pages poll only while something runs (Start, Lab, Jobs and Connect slow down when idle; the navigation badge uses one `/api/state` request, every 5 s while a job runs and every 20 s otherwise). On a phone, tables stack as cards and the navigation fits one row.
-- **Check for updates** (Connect > System): the button calls `POST /api/update/check` only when pressed; the server runs `dlnet update --check --json` and shows installed / latest / how DLNet was installed / the command to run. Builds without an `update` command answer "not available in this build".
+- **Compare**: tick 2-4 designs in a run's leaderboard or in Results > Models and press **Compare (n)**: a dialog (`dlnet_compare`) shows rank, family, validation with noise, test, parameters, FLOPs, epochs, runs and trained weights side by side; ★ marks the best of a row and "≈ best" a gap within the noise. The checkbox does not open the row.
+- An empty workspace shows a three-step checklist (add data, start a design, read the results) on Home; the AI / MCP counters are in Settings.
+- **Polish**: column headers of the leaderboard explain Params / FLOPs / Val / Test / "vs top-1" (Holm) in a tooltip that also opens on keyboard focus; Runs and Models show 200 rows and a "Show more" button; a skeleton shows while a page loads; chart colours follow the theme. Pages poll only while something runs (Lab, Jobs and AI & MCP slow down when idle; the navigation badge uses one `/api/state` request, every 5 s while a job runs and every 20 s otherwise). On a phone, tables stack as cards and the navigation fits one row.
+- **Check for updates** (Settings > System): the button calls `POST /api/update/check` only when pressed; the server runs `dlnet update --check --json` and shows installed / latest / how DLNet was installed / the command to run. Builds without an `update` command answer "not available in this build".
 
 ## Workspace
 
@@ -36,27 +36,31 @@ A run started in a terminal (`dlnet design ... --out runs/name`) inside the work
 
 ## Screens
 
-The dashboard follows the agent workflow, in five sections. The left navigation lists them, the tabs under the header list the pages of the current section, and the **New design** button in the header is always there. A green dot next to Connect means the MCP server is running; the number next to Lab is the number of running jobs. The workspace folder is in the header (click it to change it).
+The dashboard has a top bar: **Home | Projects | Editor | Toolbox | Examples | Results** on the left, and on the right the **Chat** toggle, the **Jobs** indicator (a badge with the running count) and the **Settings** gear (a green dot means the MCP server is running). The tabs under the bar list the pages of the current section. One primary action per screen; the advanced options sit under "More options". Keyboard: `Alt+1`..`Alt+6` open the six sections, `Alt+S` Settings, `Alt+J` the Jobs popover, `Alt+C` the Chat dock, `Esc` closes either.
 
 | Section | Pages (hash) | What it is for |
 |---|---|---|
-| **Start** | Overview `#/start`, New design `#/start/new`, Workspace `#/start/workspace` | where the work begins |
-| **Designs** | Runs `#/designs`, Run detail `#/designs/run/<name>`, Models `#/designs/models`, Model detail `#/designs/model/<run>/<package>` | what DLNet designed |
-| **Lab** | Trials `#/lab`, Jobs `#/lab/jobs`, Commands `#/lab/commands/<command>` | training, sweeps, Google Colab, logs, every CLI command |
-| **Files** | `#/files` | the workspace folder |
-| **Connect** | AI & MCP `#/connect`, System `#/connect/system` | agents, MCP server, this computer |
+| **Home** | Home `#/home`, More options (the full design form) `#/home/new` | drop data, pick target and budget, press Design; the latest runs |
+| **Projects** | `#/projects` (coming), Files `#/projects/files` | project folders (placeholder), the workspace files |
+| **Editor** | `#/editor` (coming) | VS Code Server in the page (placeholder) |
+| **Toolbox** | `#/toolbox` (coming), Trials `#/toolbox/trials`, Jobs `#/toolbox/jobs`, Commands `#/toolbox/commands/<command>` | training, sweeps, Google Colab, logs, every CLI command |
+| **Examples** | `#/examples` (coming) | the example gallery (placeholder) |
+| **Results** | Runs `#/results`, Run detail `#/results/run/<name>`, Models `#/results/models`, Model detail `#/results/model/<run>/<package>` | what DLNet designed |
+| **Settings** | General `#/settings`, AI & MCP `#/settings/ai`, System `#/settings/system`, Workspace `#/settings/workspace` | theme, workspace, agents and the MCP server, this computer |
 
-Hashes of the older nine-page layout (`#/overview`, `#/runs`, `#/run/<name>`, `#/models`, `#/model/...`, `#/jobs`, `#/commands`, `#/ai`, `#/system`, `#/new`, `#/workspace`) redirect to the pages above, so old links keep working. A hash that matches no page shows a "Page not found" page with links back.
+The **Editor** page embeds an optional local VS Code Server (`dlnet ide`, loopback only, exact `frame-src` CSP, token kept in the workspace). The pages marked "coming" (Projects, Toolbox, Examples) are real pages that say what is coming and link to the page that does the job today. The **Chat dock** opens on the right of every page; it is empty until the chat package fills it. The **Jobs popover** lists the running jobs first, then the latest ones, and links to the full list.
 
-### Start
+Hashes of every earlier layout redirect to the pages above, so old links keep working: the five sections of v2.2-v2.8 (`#/start`, `#/start/new`, `#/start/workspace`, `#/designs`, `#/designs/run/<name>`, `#/designs/models`, `#/designs/model/...`, `#/lab`, `#/lab/jobs`, `#/lab/commands`, `#/files`, `#/connect`, `#/connect/system`) and the nine-page layout before (`#/overview`, `#/runs`, `#/run/<name>`, `#/models`, `#/model/...`, `#/jobs`, `#/commands`, `#/ai`, `#/system`, `#/new`, `#/workspace`). A hash that matches no page shows a "not found" page with links to Home, Results and Toolbox.
 
-1. **Overview**: six KPI cards, each with a status pill (text plus an icon, never colour alone): runs, designed networks, running jobs, failed jobs, the MCP server and the active AI clients; the active jobs, the latest results, the three AI clients and their most recent tool calls. It refreshes itself every few seconds. Empty areas say what to do next (New design, Add data, Connect an AI).
+### Home and Settings
+
+1. **Home** (replaces the old Overview): a drop zone (or "Choose data..."), the target column of a CSV (guessed, you can change it), the budget presets and **Design**; "More options" opens the full form below. Examples are a placeholder card until the Examples page exists; "Continue" lists the latest runs. The older Overview, kept here for reference, showed six KPI cards, each with a status pill (text plus an icon, never colour alone): runs, designed networks, running jobs, failed jobs, the MCP server and the active AI clients; the active jobs, the latest results, the three AI clients and their most recent tool calls. It refreshes itself every few seconds. Empty areas say what to do next (New design, Add data, Connect an AI).
 2. **New design**: choose the input (or import from the machine) and the ground truth (a hyperspectral image needs a `.mat` label file; DLNet guesses the file with `gt` in its name), the output name (set automatically if left empty), the budget, the number of baselines, and the papers to compare. The **Advanced options** section has every remaining option of `dlnet design`, read from the CLI; whichever option you set, the dashboard runs the CLI command with exactly that option. **Estimate first** runs `dlnet plan` (below).
 3. **Workspace**: the current folder, the recent ones, a folder picker and "create a workspace".
 
-### Designs
+### Results
 
-4. **Runs**: every folder in `runs/` with top-1, val (± deviation), test, time and status; there is a search box. Open one to see details (breadcrumb: Designs › Runs › name):
+4. **Runs**: every folder in `runs/` with top-1, val (± deviation), test, time and status; there is a search box. Open one to see details (breadcrumb: Results › name; the verdict banner and the ranking come first, then the tabs Diagram, Curves, Confusion, Report and Code of the top-1; Curves and Confusion say they are not stored in a design package yet and link to Trials):
    - the Top-K table, the best classical baseline and each paper (last column: Δ test against top-1 together with the Holm-corrected p-value);
    - the block diagram of top-1, the main files, download the whole run as a `.zip`;
    - the command that was run, the LaTeX table, the log;
@@ -66,17 +70,17 @@ Hashes of the older nine-page layout (`#/overview`, `#/runs`, `#/run/<name>`, `#
    - **Full training…** and **Predict…**: choose data in the workspace (or import from the machine) and run `dlnet_train` / `dlnet_predict` as a job;
    - **Pure PyTorch** (`dlnet standalone`), download `.zip`, open folder.
 
-### Lab
+### Toolbox
 
-6. **Trials** (`#/lab`): every real training of the designed networks (each one is a folder `trials/<id>/`, also readable with `dlnet trials` and the MCP tool `dlnet_trials`...). The list is filterable by status and updates live; the detail of one training has loss / validation curves per epoch, a table of the hyperparameters used compared with the designed ones that were found, the analysis report, and the buttons **Stop, Resume** (from a checkpoint), **Clone, Use weights** (copied into the package for prediction), **Delete**. **New training…** picks the network, data, target column and epochs / seed / lr / wd / batch / device / numeric precision; tick two or more runs and then **Compare** to overlay the curves and place the hyperparameters side by side. The same page holds the **Google Colab** card (login, compute units, sessions, thresholds) and the **Sweeps** card (hyperparameter grids over local and Colab backends).
+6. **Trials** (`#/toolbox/trials`): every real training of the designed networks (each one is a folder `trials/<id>/`, also readable with `dlnet trials` and the MCP tool `dlnet_trials`...). The list is filterable by status and updates live; the detail of one training has loss / validation curves per epoch, a table of the hyperparameters used compared with the designed ones that were found, the analysis report, and the buttons **Stop, Resume** (from a checkpoint), **Clone, Use weights** (copied into the package for prediction), **Delete**. **New training…** picks the network, data, target column and epochs / seed / lr / wd / batch / device / numeric precision; tick two or more runs and then **Compare** to overlay the curves and place the hyperparameters side by side. The same page holds the **Google Colab** card (login, compute units, sessions, thresholds) and the **Sweeps** card (hyperparameter grids over local and Colab backends).
 7. **Jobs and logs**: every job of the workspace, including jobs started by AI through the MCP server or by another DLNet process, labeled with the source (dashboard, AI client, other process). Filter by running / failed / source. The log of a running job scrolls live (scroll up to stop following), download the log, see the command, **Stop** the job. A job started by AI is stopped through the very MCP server that ran it; a job from another process must be stopped in that process. A screen reader is told when the selected job changes state (a polite live region), not on every log line.
-8. **Commands**: every CLI command (`design`, `plan`, `paper`, `notebook`, `standalone`, `latex`, `unfold`, `gan`, `selfcheck`, `zoo`) as a form with each option, **taken directly from the CLI's argument parser** (`dlnet/cli_schema.py`): add an option to the CLI and the form has it immediately, with no interface change (`tests/test_dashboard.py` checks this for every command). A command runs only if it is valid according to the CLI's own parser; it runs as a job in the workspace and opens the log page. Three commands have no form: `ui` (the dashboard itself), `serve` (managed by the Connect page), `run-script` (runs any Python file; training and prediction are on the Models page).
+8. **Commands**: every CLI command (`design`, `plan`, `paper`, `notebook`, `standalone`, `latex`, `unfold`, `gan`, `selfcheck`, `zoo`) as a form with each option, **taken directly from the CLI's argument parser** (`dlnet/cli_schema.py`): add an option to the CLI and the form has it immediately, with no interface change (`tests/test_dashboard.py` checks this for every command). A command runs only if it is valid according to the CLI's own parser; it runs as a job in the workspace and opens the log page. Three commands have no form: `ui` (the dashboard itself), `serve` (managed by Settings > AI & MCP), `run-script` (runs any Python file; training and prediction are on the Models page).
 
-### Files
+### Projects
 
 9. **Files**: the workspace file tree, drag and drop to upload (data into `data/`, `.yaml` into `papers/`), or **Import from this computer…**: browse any folder on the machine and copy files into the workspace (large data does not need to go through the browser). Click a file to see what DLNet recognizes it as (image, hyperspectral image, table...), its size, the number of classes; text files show their content. An empty workspace offers the import button.
 
-### Connect
+### Settings
 
 10. **AI & MCP** (below): the registration commands, the MCP server, the AI clients, sessions and recent tool calls.
 11. **System**: DLNet and PyTorch versions, device (CPU / CUDA / MPS), number of threads, the catalog of 221 zoo modules with search and filtering by input kind, and the **Self-check** button (`dlnet selfcheck`).
@@ -91,7 +95,7 @@ The DLNet skills (`dlnet skills`, the MCP tool `dlnet_skills`) have no page of t
 - Problems are explained, not dumped: an expired session token shows a banner with **Reload** (the server was restarted), a stopped server shows a banner with **Retry**, and a server error shows a short message with a **Technical details** disclosure. Every empty list says what to do next.
 - Under 640px wide, tables collapse to stacked cards (each value carries its column name), the navigation scrolls sideways, and the header keeps the **New design** button.
 
-## AI & MCP page (Connect): registering DLNet and managing the MCP server and clients
+## AI & MCP page (Settings > AI & MCP): registering DLNet and managing the MCP server and clients
 
 **Register DLNet in an agent toolbox.** The top card lists the exact commands, each with a Copy button; paste one into the agent's MCP configuration:
 

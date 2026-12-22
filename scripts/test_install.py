@@ -4,12 +4,12 @@
 
 Checks, on a CI runner of each OS (installers.yml, after the build):
   1. SHA256SUMS-<os>-<arch>.txt matches every file it lists.
-  2. The installer runs unattended: Windows `setup.exe /VERYSILENT /CURRENTUSER`, macOS
+  2. The installer runs unattended: Windows `setup.exe /VERYSILENT /CURRENTUSER`,
      `sudo installer -pkg`, Linux `sudo apt-get install ./x.deb`.
   3. `dlnet` is found on the PATH a new terminal would get (on Windows: the user's PATH in the
      registry, written by the installer), `dlnet --version` prints the version of the file name,
      `dlnet selfcheck` passes in an empty folder, `dlnet serve` answers /healthz.
-  4. Uninstall: Windows `unins000.exe /VERYSILENT`, macOS the documented commands, Linux
+  4. Uninstall: Windows `unins000.exe /VERYSILENT`, Linux
      `apt-get remove`; afterwards the program folder and the `dlnet` command are gone and the
      installer's PATH entry is removed.
 Exits non-zero with the failed step on stderr.
@@ -158,25 +158,6 @@ def windows() -> None:
     print("[install] Windows: uninstall removed the program and its PATH entry")
 
 
-# ----------------------------------------------------------------------------- macOS
-
-
-def macos() -> None:
-    pkg = find("*-macos-*.pkg")
-    version = version_of(pkg)
-    run(["sudo", "installer", "-pkg", pkg, "-target", "/"], timeout=900)
-    link = Path("/usr/local/bin/dlnet")
-    assert link.exists() and Path("/Library/DLNet/dlnet").exists(), "dlnet not installed"
-    dlnet = shutil.which("dlnet", path="/usr/local/bin:/usr/bin:/bin")
-    assert dlnet == str(link), f"`dlnet` on PATH is {dlnet}"
-    use(link, version)
-    # the uninstall commands of doc/install.md
-    run(["sudo", "rm", "-rf", "/Library/DLNet", "/usr/local/bin/dlnet"])
-    run(["sudo", "pkgutil", "--forget", "io.github.dlnet"])
-    assert not link.exists() and not Path("/Library/DLNet").exists()
-    print("[install] macOS: uninstall removed the program and the command")
-
-
 # ----------------------------------------------------------------------------- Linux
 
 
@@ -236,7 +217,7 @@ echo RPM-OK
 
 def main() -> int:
     check_sums()
-    {"win32": windows, "darwin": macos}.get(sys.platform, linux)()
+    (windows if sys.platform == "win32" else linux)()
     if sys.platform.startswith("linux"):
         fedora_rpm()
     print("[install] OK")

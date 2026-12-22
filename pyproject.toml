@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dlnet"
-version = "2.8.1"
+version = "2.9.0"
 description = "Framework that designs deep learning networks from data and packages PyTorch baselines"
 requires-python = ">=3.10"
 dependencies = []
@@ -12,15 +12,19 @@ dependencies = []
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.5", "pyyaml", "coverage>=7.10", "mypy>=1.10", "types-PyYAML"]
 design = ["numpy", "pandas", "scipy", "scikit-learn", "threadpoolctl", "torch", "pyyaml"]
+notebook = ["jupyterlab", "nbclient", "nbformat", "jupytext"]
 
 [project.scripts]
 dlnet = "dlnet.cli:main"
+
+[project.entry-points."dlnet.toolboxes"]
+hsi = "dlnet.toolbox.hsi:register_hsi"
 
 [tool.setuptools.packages.find]
 include = ["dlnet*"]
 
 [tool.setuptools.package-data]
-dlnet = ["data/*.jsonl", "ui/*.html", "ui/*.js", "ui/js/*.js", "ui/js/pages/*.js", "ui/*.css", "ui/*.svg", "ui/i18n/*.json", "skills/*/SKILL.md"]
+dlnet = ["data/*.jsonl", "ui/*.html", "ui/*.js", "ui/js/*.js", "ui/js/pages/*.js", "ui/*.css", "ui/*.svg", "ui/i18n/*.json", "skills/*/SKILL.md", "examples_pkg/index.json", "examples_pkg/*/*/example.py", "examples_pkg/*/*/README.md", "examples_pkg/*/*/expected.json"]
 
 [tool.ruff]
 line-length = 100

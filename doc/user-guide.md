@@ -6,9 +6,9 @@ Every option is in [cli.md](cli.md).
 
 ## 1. Installation
 
-**No Python needed:** each release has installers for Windows x64, macOS Apple silicon, Linux x64 and (since v1.6) Linux ARM64 such as Raspberry Pi 4/5, AWS Graviton. After installing, type `dlnet` in place of `python -m dlnet`; the scripts of an output package run with `dlnet run-script train.py ...`. See [install.md](install.md). Install from source as below when you need an NVIDIA GPU or want to modify DLNet.
+**No Python needed:** each release has Windows x64, Fedora (.rpm) and Ubuntu (.deb) installers and the npm launcher (macOS, ARM64 and portable builds: use npm, pip or the container; no new installers since v2.9.0). After installing, type `dlnet` in place of `python -m dlnet`; the scripts of an output package run with `dlnet run-script train.py ...`. See [install.md](install.md). Install from source as below when you need an NVIDIA GPU or want to modify DLNet.
 
-Python 3.10–3.13 is required (CI tests 3.10, 3.11, 3.12 on Linux, macOS, Windows).
+Python 3.10–3.13 is required (CI tests 3.10, 3.11, 3.12 on Linux and Windows).
 
 ```bash
 python -m venv .venv
@@ -474,6 +474,22 @@ python -m dlnet ui                                                # optional web
 python -m dlnet chat --message "profile data/train.csv"           # chat with your Claude Code / Codex / agy over DLNet's tools
 python -m dlnet plan --data d.npz --budget 10m --papers papers/   # estimate a design run before running it
 python -m dlnet latex runs/my-run                                 # rewrite results.tex (LaTeX table) of a run
+python -m dlnet plot list                                         # list SVG comparison & diagnostic plots
+python -m dlnet plot show ranking_bars --run runs/my-run --out rank.svg
+```
+
+### Plotting and comparison (`dlnet plot`)
+
+`dlnet.toolbox.plot` provides SVG-first, stdlib-only figures with a colour-blind-safe palette, light/dark CSS variables, no inline JavaScript, exact plotted numbers via `.data()`, and data-generated captions via `.caption`:
+
+- **Design comparison (Group 1):** `ranking_bars`, `paired_difference` (using `dlnet.stats` paired t-test + Holm correction and noise band), `verdict_strip`, `cd_diagram` (Friedman/Nemenyi per Demsar 2006 with caveat), `seed_variance`, `pareto_front`, `learning_curves`, `budget_vs_score`.
+- **Classification diagnostics (Group 2):** `confusion_matrix`, `per_class_metrics`, `oa_aa_kappa`, `roc_curve`, `pr_curve`, `calibration_curve` (reliability diagram + ECE).
+
+Render run-level figures from any finished `dlnet design` folder:
+
+```bash
+dlnet plot list [--json]
+dlnet plot show paired_difference --run runs/my-run --out paired.svg
 ```
 
 **Web interface** (v1.7, optional): `dlnet ui` opens a page at `http://127.0.0.1:8766` with six screens (workspace, runs, files, new run with an estimate, result details with a LaTeX table, AI/MCP), light and dark. Every action shows the corresponding CLI command. See [ui.md](ui.md).
@@ -513,7 +529,7 @@ Below `full` the agent's own file tools get the limits the DLNet tools already h
 **Limits.** An answer may take up to 30 minutes (`DLNET_CHAT_TIMEOUT` seconds to change it). One message at a time per chat. The agent CLI must be on the same machine as `dlnet chat`; the official container image does not include them.
 ### DLNet skills for AI agents
 
-A skill is a short Markdown playbook (`SKILL.md`, with `name`, `description`, `triggers` and `tools` in its header) that tells an agent how to use DLNet well. Nine ship with the package: `dlnet-quickstart`, `dlnet-design-workflow`, `dlnet-pick-data-and-plugin`, `dlnet-read-results-honestly`, `dlnet-compose-architecture`, `dlnet-train-export-predict`, `dlnet-hsi-super-resolution`, `dlnet-troubleshoot`, `dlnet-research-study`.
+A skill is a short Markdown playbook (`SKILL.md`, with `name`, `description`, `triggers` and `tools` in its header) that tells an agent how to use DLNet well. Ten ship with the package: `dlnet-quickstart`, `dlnet-design-workflow`, `dlnet-pick-data-and-plugin`, `dlnet-read-results-honestly`, `dlnet-compose-architecture`, `dlnet-train-export-predict`, `dlnet-hsi-super-resolution`, `dlnet-troubleshoot`, `dlnet-research-study`, `dlnet-toolbox`.
 
 ```bash
 dlnet skills list [--json]                    # names and descriptions
@@ -529,6 +545,51 @@ An agent connected over MCP needs no install: the tool `dlnet_skills` lists and 
 ### Models, usage limits and continuing a chat session
 
 The chat of `dlnet ui` / `dlnet chat` (v2.7.0) picks a model from a live list per agent. The list comes from the provider API (when its key is in the environment), from the agent CLI, from `models.json` in the chat config folder or from a built-in list, and every entry says which (`live`, `cli`, `config`, `offline`); an offline list means the live sources did not answer and the page says why. Usage windows (5-hour, 7-day: percent used and when they reset) come from each agent's own interface; a number an agent does not report is shown as unknown, never 0% (Claude's appear after the first turn in DLNet; your Claude settings are not changed). **Continue in...** opens a new session on another agent or model with the goal, pinned files, the latest leaderboard and the last 6 turns as its first prompt. Details: [ui.md](ui.md#chat-models-usage-limits-and-handoff).
+
+### Domain toolboxes (`dlnet toolbox`)
+
+`dlnet/toolbox/` provides plain NumPy/SciPy classical domain functions (data I/O, visualization, preprocessing, transforms, matching, unmixing, detection, clustering), kept separate from the trainable neural modules in `dlnet/zoo/`. Third-party or user packages can register additional toolboxes through the `dlnet.toolboxes` Python entry point group.
+
+```bash
+dlnet toolbox list [--domain hsi] [--json]   # list registered functions
+dlnet toolbox search anomaly [--json]        # search by keyword across names, summaries and docs
+dlnet toolbox doc hsi.fcls [--json]          # show signature, reference paper and usage example
+```
+
+Group 2 adds target detection (`hsi.cem`, `hsi.matched_filter`, `hsi.ace`), `hsi.sam_classify`, PPI endmembers (`hsi.ppi`), `hsi.band_selection` (variance, or mutual information with labels computed on training pixels only), `hsi.mnf_denoise`, Brovey and PCA pansharpening, and `hsi.slic` superpixels; each docstring names its paper. An AI agent over MCP uses the read-only tool `dlnet_toolbox` (`action` `list`, `search` or `describe`) and the skill `dlnet-toolbox`; the tool only describes, the function is called from Python (`from dlnet.toolbox.hsi import ace`).
+
+The generated reference table of all registered functions is in [toolbox.md](toolbox.md).
+
+### Projects, Git, GitHub, worktrees and versions
+
+DLNet manages project repositories using your own `git` and `gh` executables (no tokens are ever stored by DLNet).
+
+```bash
+dlnet project new ~/dlnet-projects/demo      # creates dlnet.project.yaml, AGENTS.md, .gitignore, main + dev
+dlnet project check --repo .                 # secrets, >100 MB files, misplaced data, LFS hints, .gitignore
+dlnet git status|diff|log|commit|push|pull   # backup commit before pull; push refused when behind
+dlnet git branch|stash|resolve               # per-hunk conflict resolution (mine/theirs/both/both-reversed)
+dlnet worktree add exp1 --branch exp-one     # creates git-ignored <repo>/.dlnet/worktree/exp1
+dlnet github auth|repo|visibility|issue|pr|release
+dlnet version create|restore|release v1.0    # restore creates a new commit, preserving history
+```
+
+Safety rules: `dlnet github repo --op create` defaults to public (pass `--private` for private); visibility changes require `--confirm`; `--force` push requires `--confirm-force force-push:<branch>`; deleting a remote repository requires `--confirm-delete <owner/repo>`; and `dlnet project check` blocks the first push on errors unless `--override-reason` is provided.
+
+### Example notebooks (`dlnet example`)
+
+Curated examples live under `examples/<field>/<topic>/` (`example.py` in jupytext percent format as source of truth, generated `example.ipynb`, `README.md`, and `expected.json` metric ranges) and are packaged into `dlnet/examples_pkg/` without large data files. Each notebook follows the same eight-step order: Load and visualize, Profile and honest split, Standard baselines, Design a new network with DLNet, Load the designed model as a baseline row, Benchmark (multi-seed verdict via `dlnet.stats`), Results (generated from `results.json`), and References.
+
+```bash
+dlnet example list [--json]
+dlnet example show tabular/sample_classification
+dlnet example open tabular/sample_classification --to ~/dlnet-projects/sample_classification
+dlnet example data tabular/sample_classification --to ~/dlnet-projects/sample_classification/data
+dlnet example check ~/dlnet-projects/sample_classification
+dlnet example run ~/dlnet-projects/sample_classification   # requires pip install 'dlnet[notebook]'
+```
+
+`dlnet example open` copies the example outside the DLNet repository and workspace into your own project folder and writes `AGENTS.md`, `.agents/memory.md`, `.gitignore`, `.gitattributes` (Git LFS rules for large datasets), and `dlnet.project.yaml` (no tokens or absolute paths). `--git` runs `git init` (first commit on `main`, then work on `dev`; an existing repository is left alone) and `--github create` makes a repository named after the folder through your own `gh` (public by default, `--private` on request; `--github owner/name` only links `origin`). Neither pushes: use `dlnet project check` and then `dlnet git push`. A failing `git` or `gh` is reported with the error id `E-GITOPS`. `dlnet example check` verifies step order, bootstrap cell, verdict cell, English-only text, notebook output size, and split leakage via `dlnet.leakage`.
 
 ## 12. Troubleshooting
 

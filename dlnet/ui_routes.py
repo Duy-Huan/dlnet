@@ -64,6 +64,7 @@ _GET_ROUTES = {
         "tools": [{"name": t["name"], "title": t.get("title")} for t in mcp_tools.TOOLS]
     },
     "/api/mcp": _api_mcp,
+    "/api/ide": lambda app, q, body: app.ide_status(),
 }  # fmt: skip
 
 
@@ -86,6 +87,8 @@ _POST_ROUTES = {
     "/api/mcp/start": lambda app, q, body: app.mcp.start(app.ws.root, save_mcp_settings(body)),
     "/api/mcp/stop": _api_mcp_stop,
     "/api/mcp/test": lambda app, q, body: app.mcp.test(),
+    "/api/ide/start": lambda app, q, body: app.ide_start(body),
+    "/api/ide/stop": lambda app, q, body: app.ide_stop(),
 }  # fmt: skip
 
 

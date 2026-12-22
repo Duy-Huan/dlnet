@@ -134,9 +134,12 @@ class Handler(BaseHTTPRequestHandler):
         if rel in ("", "index.html"):
             html = (STATIC / "index.html").read_text(encoding="utf-8")
             html = html.replace("__TOKEN__", self.app.token).replace("__VERSION__", __version__)
-            return self._send(200, html.encode(), "text/html; charset=utf-8",
-                              {"Content-Security-Policy": "default-src 'self'; img-src 'self' data:; "
-                               "style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'"})  # fmt: skip
+            return self._send(
+                200,
+                html.encode(),
+                "text/html; charset=utf-8",
+                {"Content-Security-Policy": self.app.csp()},
+            )
         f = (STATIC / rel).resolve()
         if STATIC not in f.parents or not f.is_file():
             return self._send(404, {"error": "not found"})
@@ -218,7 +221,7 @@ class Handler(BaseHTTPRequestHandler):
             f = self.app.ws.path(rel, must_exist=True)
         except service.ServiceError as e:
             return self._send(404, {"error": str(e)})
-        if not f.is_file():
+        if not f.is_file() or self.app.ws.private(f):
             return self._send(404, {"error": "not a file"})
         ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
         if f.suffix in (".py", ".md", ".yaml", ".yml", ".tex", ".log", ".csv", ".txt", ".json"):
@@ -325,6 +328,8 @@ def run(args) -> int:
     except KeyboardInterrupt:
         print("[ui] stopping", file=sys.stderr)
     finally:
+        if srv.app._ide_started:
+            srv.app.ide_stop()
         srv.app.mcp.stop()
         srv.app.svc.close()
         srv.server_close()

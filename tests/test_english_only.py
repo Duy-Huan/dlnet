@@ -19,7 +19,8 @@ SKIP = (
     "examples/",
     "tests/test_english_only.py",
     "tests/test_ui.py",
-)  # these two hold the pattern itself
+    "dlnet/notebook/check.py",
+)  # these hold the pattern itself (check.py: `dlnet example check` reuses it)
 
 
 # Unaccented Vietnamese ("khong tim thay"): whole-word markers that are not English words or identifiers.

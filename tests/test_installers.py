@@ -17,17 +17,11 @@ from dlnet import cli
 
 def test_every_release_lists_installers_for_every_platform(tmp_path):
     names = release.asset_names("1.6.0")
-    assert set(names) == {
-        ("windows", "x64"),
-        ("macos", "arm64"),
-        ("linux", "x64"),
-        ("linux", "arm64"),
-    }
+    assert set(names) == {("windows", "x64"), ("linux", "x64")}  # no macOS, no arm64 (v2.9.0)
     flat = [n for d in names.values() for n in d.values()]
-    assert "DLNet-1.6.0-windows-x64-setup.exe" in flat and "DLNet-1.6.0-macos-arm64.pkg" in flat
-    assert "DLNet-1.6.0-linux-x64.rpm" in flat and "DLNet-1.6.0-linux-arm64.rpm" in flat
-    assert "DLNet-1.6.0-linux-x64.deb" in flat and all(n.startswith("DLNet-1.6.0-") for n in flat)
-    assert len(release.missing_assets(tmp_path, "1.6.0")) == 14  # 10 files + 4 checksum lists
+    assert sorted(flat) == ["DLNet-1.6.0-linux-x64.deb", "DLNet-1.6.0-linux-x64.rpm",
+                            "DLNet-1.6.0-windows-x64-setup.exe"]  # fmt: skip
+    assert len(release.missing_assets(tmp_path, "1.6.0")) == 5  # 3 files + 2 checksum lists
     for n in flat + [f"SHA256SUMS-{o}-{a}.txt" for o, a in release.PLATFORMS]:
         (tmp_path / n).write_text("x")
     assert release.missing_assets(tmp_path, "1.6.0") == []
@@ -35,8 +29,8 @@ def test_every_release_lists_installers_for_every_platform(tmp_path):
     assert release.missing_assets(tmp_path, "1.6.0") == ["DLNet-1.6.0-linux-x64.deb"]
     assert release.main(["assets", str(tmp_path)]) == 1
     (tmp_path / "DLNet-1.6.0-linux-x64.deb").write_text("x")
-    (tmp_path / "DLNet-1.6.0-linux-arm64.rpm").unlink()  # the Fedora package is required too
-    assert release.missing_assets(tmp_path, "1.6.0") == ["DLNet-1.6.0-linux-arm64.rpm"]
+    (tmp_path / "DLNet-1.6.0-linux-x64.rpm").unlink()  # the Fedora package is required too
+    assert release.missing_assets(tmp_path, "1.6.0") == ["DLNet-1.6.0-linux-x64.rpm"]
 
 
 def test_assets_command_fails_without_the_rpm_and_passes_with_it(tmp_path):
@@ -48,8 +42,7 @@ def test_assets_command_fails_without_the_rpm_and_passes_with_it(tmp_path):
     for o, a in release.PLATFORMS:
         (tmp_path / f"SHA256SUMS-{o}-{a}.txt").write_text("x")
     assert release.main(["assets", str(tmp_path)]) == 1  # no rpm yet
-    for a in ("x64", "arm64"):
-        (tmp_path / f"DLNet-{v}-linux-{a}.rpm").write_text("x")
+    (tmp_path / f"DLNet-{v}-linux-x64.rpm").write_text("x")
     assert release.main(["assets", str(tmp_path)]) == 0
 
 

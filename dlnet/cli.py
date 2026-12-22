@@ -393,6 +393,15 @@ def build_parser() -> argparse.ArgumentParser:
     from .chat import cli as chat_cli
 
     chat_cli.add_parser(sub)
+    from .toolbox import cli as toolbox_cli
+
+    toolbox_cli.add_parser(sub)
+    from .gitops import cli as gitops_cli
+
+    gitops_cli.add_parsers(sub)
+    from .toolbox.plot import cli as plot_cli
+
+    plot_cli.add_parser(sub)
     from . import colab_cli, env_cli, selfmanage_cli, start, sweep_cli, trials_cli
 
     trials_cli.add_parser(sub)
@@ -401,11 +410,13 @@ def build_parser() -> argparse.ArgumentParser:
     selfmanage_cli.add_parser(sub)
     start.add_parser(sub)
     colab_cli.add_parser(sub)
-    from . import explore, plugins_cli, skills_cli, ui_server
+    from . import example_cli, explore, ide, plugins_cli, skills_cli, ui_server
 
     plugins_cli.add_parser(sub)
     skills_cli.add_parser(sub)
+    example_cli.add_parser(sub)
     explore.add_parser(sub)
+    ide.add_parser(sub)
     ui_server.add_parser(sub)
     zp = sub.add_parser("zoo", help="list every module of the zoo with kinds, tags and sources")
     zp.add_argument("--json", action="store_true", help="print the modules as JSON")
@@ -600,6 +611,14 @@ def _dispatch_rest(args) -> int:
         from . import skills_cli
 
         return skills_cli.run(args)
+    if args.cmd == "example":
+        from . import example_cli
+
+        return example_cli.run(args)
+    if args.cmd == "ide":
+        from . import ide
+
+        return ide.run(args)
     if args.cmd == "ui":
         return ui_server.run(args)
     if args.cmd == "mcp":
@@ -614,6 +633,18 @@ def _dispatch_rest(args) -> int:
         from .chat import cli as chat_cli
 
         return chat_cli.run(args)
+    if args.cmd == "toolbox":
+        from .toolbox import cli as toolbox_cli
+
+        return toolbox_cli.run(args)
+    if args.cmd in ("project", "git", "worktree", "github", "version"):
+        from .gitops import cli as gitops_cli
+
+        return gitops_cli.run(args)
+    if args.cmd == "plot":
+        from .toolbox.plot import cli as plot_cli
+
+        return plot_cli.run(args)
     if args.cmd == "trials":
         return trials_cli.run(args)
     if args.cmd == "sweep":

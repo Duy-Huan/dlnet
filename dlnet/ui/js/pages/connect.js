@@ -30,8 +30,8 @@ export async function viewConnect(main) {
     put(sessionsBox, a && a.sessions.length ? table([{ label: t("ai.col.client") }, { label: t("ai.col.protocol") }, { label: t("ai.col.since") }, { label: t("ai.col.seen") }],
       a.sessions.map((s) => h("tr", {}, h("td", { class: "mono u-font-size-12px" }, s.client), h("td", { class: "mono u-font-size-12px" }, s.version),
         h("td", { class: "muted" }, ago(s.created)), h("td", { class: "muted" }, ago(s.seen)))), 520)
-      : h("p", { class: "hint" }, st.data.running ? t("ai.no_sessions") : t("overview.mcp_off")));
-    put(callsBox, a && a.calls.length ? callsTable(a.calls.slice(0, 30)) : h("p", { class: "hint" }, st.data.running ? t("ai.no_calls") : t("overview.mcp_off")));
+      : h("p", { class: "hint" }, st.data.running ? t("ai.no_sessions") : t("ai.mcp_off")));
+    put(callsBox, a && a.calls.length ? callsTable(a.calls.slice(0, 30)) : h("p", { class: "hint" }, st.data.running ? t("ai.no_calls") : t("ai.mcp_off")));
     const stick = logPre.scrollTop + logPre.clientHeight >= logPre.scrollHeight - 8;
     logPre.textContent = (st.data.log || []).slice(-60).join("\n") || t("ai.no_activity");
     if (stick) logPre.scrollTop = logPre.scrollHeight;
@@ -152,5 +152,5 @@ export async function viewConnect(main) {
     h("section", {}, h("details", {}, h("summary", { class: "hint" }, t("ai.abilities", { n: tools.length })),
       h("ul", { class: "plain u-margin-top-10px" }, tools.map((x) => h("li", {}, h("span", { class: "mono u-font-size-12px" }, x.name), " — ", t("tool." + x.name)))))));
   await refresh();
-  everyWhenBusy(3000, () => { if (S.view === "connect") return refresh().catch(() => {}); }, () => !!(st.data && st.data.running));
+  everyWhenBusy(3000, () => { if (S.view === "settings/ai") return refresh().catch(() => {}); }, () => !!(st.data && st.data.running));
 }

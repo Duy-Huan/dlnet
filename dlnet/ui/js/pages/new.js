@@ -1,7 +1,7 @@
 import { api, tool } from "../api.js";
 import { copy, head, importFromComputer, kv, table, toast } from "../components.js";
 import { DATA_EXT, S, bytes, duration, ext, fmt, h, oneLine, put, reload, t } from "../core.js";
-import { BASIC, cliLine, commands, csvColumns, csvSample, guessTarget, guessWhy, optionForm, parseCommand } from "../forms.js";
+import { BASIC, autoRunName, cliLine, commands, csvColumns, csvSample, guessTarget, guessWhy, optionForm, parseCommand } from "../forms.js";
 
 export const BUDGET_RE = /^\d+(s|m|h|ep)$/;
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
@@ -29,8 +29,8 @@ export async function viewNew(main, _rest, params) {
   const ui = { detecting: false, detectFailed: false, starting: false };
   if (!dataFiles.length) {
     put(main, head(t("new.title"), t("new.lead")), h("div", { class: "empty" }, t("new.no_data"), " ",
-      h("a", { href: "#/files" }, t("new.go_files")), " ",
-      h("button", { type: "button", class: "primary", onclick: () => importFromComputer((p) => { location.hash = "#/start/new?data=" + encodeURIComponent(p); reload(); }) }, t("files.import"))));
+      h("a", { href: "#/projects/files" }, t("new.go_files")), " ",
+      h("button", { type: "button", class: "primary", onclick: () => importFromComputer((p) => { location.hash = "#/home/new?data=" + encodeURIComponent(p); reload(); }) }, t("files.import"))));
     return;
   }
   const design = (await commands()).find((c) => c.name === "design");
@@ -81,12 +81,7 @@ export async function viewNew(main, _rest, params) {
     if (st.papers.size) { v.papers = [...st.papers]; if (st.recipe) v.paper_recipe = true; }
     return v;
   }
-  function autoName() {
-    const base = (st ? st.data : "").split("/").pop().replace(/\.[^.]+$/, "").replace(/[^\w.-]/g, "_");
-    const d = new Date();
-    const p = (n) => String(n).padStart(2, "0");
-    return base + "-" + p(d.getMonth() + 1) + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes());
-  }
+  function autoName() { return autoRunName(st ? st.data : ""); }
   function problems() { return validate({ budget: st.budget, topk: st.topk, name: st.name }, existing); }
   function update() {
     cmdPre.textContent = cliLine("design", design.options, values());
@@ -203,7 +198,7 @@ export async function viewNew(main, _rest, params) {
     try {
       let job = await tool("dlnet_plan", toolArgs());
       while (job.ok === null || job.ok === undefined) {
-        if (S.view !== "start/new" || mine !== estimating) return;
+        if (S.view !== "home/new" || mine !== estimating) return;
         put(planBox, h("p", { class: "hint" }, t("new.estimating"), " ", h("span", { class: "mono" }, ((job.log_tail || []).slice(-1)[0] || "").slice(0, 90))));
         await new Promise((res) => setTimeout(res, 2000));
         job = await tool("dlnet_job", { job_id: job.job_id, log_lines: 2 });
@@ -223,13 +218,13 @@ export async function viewNew(main, _rest, params) {
       if (useCli()) {
         const res = await api("POST", "/api/command", { command: "design", values: v });
         toast(t("new.started"));
-        location.hash = "#/lab/jobs?id=" + encodeURIComponent(res.job_id);
+        location.hash = "#/toolbox/jobs?id=" + encodeURIComponent(res.job_id);
         return;
       }
       const job = await tool("dlnet_design", { ...toolArgs(), name: v.out.split("/").pop() });
       toast(t("new.started"));
       // the run folder does not exist while the job starts: show the job, which links to the run when it is there
-      location.hash = job.job_id ? "#/lab/jobs?id=" + encodeURIComponent(job.job_id) : "#/designs";
+      location.hash = job.job_id ? "#/toolbox/jobs?id=" + encodeURIComponent(job.job_id) : "#/results";
     } catch (e) {
       // stays on the page until the next try: a toast is gone in 3 seconds
       put(startError, h("strong", {}, t("new.start_failed")), " ", e.message);
@@ -243,7 +238,7 @@ export async function viewNew(main, _rest, params) {
       h("div", { class: "row gap-bottom" },
         h("select", { class: "grow-1", "aria-label": t("new.input"), onchange: (e) => { st.data = e.target.value; st.gt = ""; nameInput.placeholder = autoName(); update(); detect(); } },
           dataFiles.map((f) => h("option", { value: f.path, selected: f.path === st.data ? "selected" : null }, f.path + "  (" + bytes(f.bytes) + ")"))),
-        h("button", { type: "button", onclick: () => importFromComputer((p) => { location.hash = "#/start/new?data=" + encodeURIComponent(p); reload(); }) }, t("files.import"))),
+        h("button", { type: "button", onclick: () => importFromComputer((p) => { location.hash = "#/home/new?data=" + encodeURIComponent(p); reload(); }) }, t("files.import"))),
       info, targetWrap, taskWrap, gtWrap),
     h("div", { class: "card gap-top" }, h("h2", {}, t("new.output")),
       h("div", { class: "row" }, h("span", { class: "mono muted" }, "runs/"), nameInput), errName,

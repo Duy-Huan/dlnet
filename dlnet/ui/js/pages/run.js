@@ -57,7 +57,7 @@ function optionOf(argv, flag) {
 }
 
 /** Start again with the settings of this run: the command is the source of truth. */
-const restartHref = (name) => "#/start/new?from=" + encodeURIComponent(name);
+const restartHref = (name) => "#/home/new?from=" + encodeURIComponent(name);
 
 function failedCard(run, log, name) {
   const lines = (log || []).filter((x) => x.trim()).slice(-15);
@@ -66,7 +66,7 @@ function failedCard(run, log, name) {
     h("p", {}, run.reason ? t("run.failed.reason", { r: run.reason }) : t("run.failed.no_reason")),
     lines.length ? h("pre", { class: "code" }, lines.join("\n")) : null,
     h("div", { class: "row" },
-      run.job_id ? h("a", { class: "btn", href: "#/lab/jobs?id=" + encodeURIComponent(run.job_id) }, t("run.open_log")) : null,
+      run.job_id ? h("a", { class: "btn", href: "#/toolbox/jobs?id=" + encodeURIComponent(run.job_id) }, t("run.open_log")) : null,
       run.command ? h("a", { class: "btn primary", href: restartHref(name) }, t("run.failed.again")) : null));
 }
 
@@ -111,7 +111,7 @@ async function loadExplain(name, b, run, box) {
 function boardTable(b, name, run) {
   const top = b.top_k[0];
   const pick = picker();
-  const link = (r) => "#/designs/model/" + encodeURIComponent(name + "/" + r.name);
+  const link = (r) => "#/results/model/" + encodeURIComponent(name + "/" + r.name);
   const pkgOf = (r) => (run.path || "runs/" + name) + "/" + r.name;
   const noiseOf = (r) => (r.val_noise ?? r.val_std);
   const rows = b.top_k.map((r) => {
@@ -150,45 +150,84 @@ function boardTable(b, name, run) {
       b.papers_failed.map((f) => f.card.split("/").pop() + ": " + f.error).join("; ")) : null);
 }
 
+/** The tabs under the ranking: the top-1 design as a diagram, its curves, its confusion matrix, its report and its code.
+ * Curves and the confusion matrix are not recorded in a design package yet: those tabs say so and point at Trials. */
+function topTabs(design, pkg, svg) {
+  const panel = h("div", { class: "card", role: "tabpanel", tabindex: "0" });
+  const text = async (file) => {
+    put(panel, h("p", { class: "hint" }, t("common.loading")));
+    try {
+      const r = await tool("dlnet_read_file", { path: pkg + "/" + file, limit: 60000 });
+      put(panel, h("div", { class: "row u-justify-content-space-between-margin-bottom-8px" }, h("span", { class: "mono" }, file),
+        h("button", { type: "button", class: "chip", onclick: () => copy(r.text) }, t("common.copy"))),
+        h("pre", { class: "code u-max-height-60vh-overflow-auto" }, r.text + (r.more ? "\n…" : "")));
+    } catch (e) { put(panel, h("p", { class: "hint" }, t("run.tab.missing", { file }))); }
+  };
+  const later = (msg) => () => put(panel, h("p", { class: "hint" }, msg), h("a", { class: "btn", href: "#/toolbox/trials" }, t("nav.trials")));
+  const TABS = [
+    ["diagram", t("run.tab.diagram"), () => put(panel, svg ? h("div", { class: "diagram" }, h("img", { src: fileUrl(svg.path), alt: t("run.diagram_alt", { name: design }) }))
+      : h("div", { class: "empty" }, t("run.no_diagram")))],
+    ["curves", t("run.tab.curves"), later(t("run.tab.curves_later"))],
+    ["confusion", t("run.tab.confusion"), later(t("run.tab.confusion_later"))],
+    ["report", t("run.tab.report"), () => text("report.md")],
+    ["code", t("run.tab.code"), () => text("model.py")],
+  ];
+  const bar = h("div", { class: "tabs", role: "tablist", "aria-label": t("run.tab.label", { name: design }) });
+  const select = (i, focus) => {
+    [...bar.children].forEach((b, j) => { b.classList.toggle("on", i === j); b.setAttribute("aria-selected", i === j ? "true" : "false"); b.tabIndex = i === j ? 0 : -1; });
+    if (focus) bar.children[i].focus();
+    TABS[i][2]();
+  };
+  TABS.forEach(([key, label], i) => bar.append(h("button", { type: "button", role: "tab", id: "tab-" + key, "aria-selected": "false", onclick: () => select(i) }, label)));
+  bar.addEventListener("keydown", (e) => {
+    const cur = [...bar.children].findIndex((b) => b.getAttribute("aria-selected") === "true");
+    const to = { ArrowRight: (cur + 1) % TABS.length, ArrowLeft: (cur + TABS.length - 1) % TABS.length, Home: 0, End: TABS.length - 1 }[e.key];
+    if (to !== undefined) { e.preventDefault(); select(to, true); }
+  });
+  const box = h("section", {}, h("h2", {}, design), bar, panel);
+  select(0);
+  return box;
+}
+
 export async function viewRun(main, name) {
   let prev = null;     // the detail of the last full render
   let live = null;     // the progress area of a running design: the only part a poll rewrites
-  const mine = () => S.view === "designs/run";
+  const mine = () => S.view === "results/run";
   function render(d) {
     const b = d.board;
     const run = d.run || {};
     const kids = [];
     const actions = [
+      h("a", { class: "btn", href: "#/editor" }, t("run.open_editor")),
       h("button", { type: "button", onclick: act(() => api("POST", "/api/reveal", { path: run.path || "runs/" + name })) }, t("common.reveal")),
-      run.job_id ? h("a", { class: "btn", href: "#/lab/jobs?id=" + encodeURIComponent(run.job_id) }, t("run.open_log")) : null,
+      run.job_id ? h("a", { class: "btn", href: "#/toolbox/jobs?id=" + encodeURIComponent(run.job_id) }, t("run.open_log")) : null,
       busy(run.status) ? h("button", { type: "button", class: "danger", onclick: act(async () => { await api("POST", "/api/job/cancel", { id: run.job_id }); toast(t("run.cancelled")); poll1(); }) }, t("run.cancel"))
         : h("button", { type: "button", class: "danger", onclick: act(async () => {
           if (!confirm(t("run.trash_confirm", { name }))) return;
           const r = await api("POST", "/api/run/trash", { name });
           toast(t("run.trashed", { path: r.moved_to }));
-          location.hash = "#/designs";
+          location.hash = "#/results";
         }) }, t("run.trash")),
     ].filter(Boolean);
     if (b) {
       const top = b.top_k[0];
       const whyBox = h("div");
-      kids.push(whyBox, boardTable(b, name, run));
+      const v = b.verdict || {};
+      kids.push(h("div", { class: "verdict" + (v.beats_reference ? "" : " warn"), role: "note" }, h("strong", {}, t("run.verdict") + " "),
+        v.beats_reference ? t("run.beats") : t("run.not_beats")), boardTable(b, name, run));
       loadExplain(name, b, run, whyBox).catch(() => {});
-      actions.unshift(h("a", { class: "btn primary", href: "#/designs/model/" + encodeURIComponent(name + "/" + top.name) }, t("run.use_best")));
+      actions.unshift(h("a", { class: "btn primary", href: "#/results/model/" + encodeURIComponent(name + "/" + top.name) }, t("run.use_best")));
       const files = (d.files || []).filter((f) => f.type === "file");
       const svg = files.find((f) => f.path.endsWith("/architecture.svg") && f.path.includes("/" + top.name + "/"));
-      kids.push(h("section", { class: "split" },
-        h("div", { class: "grow" }, h("h2", {}, top.name),
-          svg ? h("div", { class: "diagram" }, h("img", { src: fileUrl(svg.path), alt: t("run.diagram_alt", { name: top.name }) }))
-            : h("div", { class: "empty" }, t("run.no_diagram"))),
-        h("div", { class: "side" }, h("h2", {}, t("run.files")), h("div", { class: "list" },
-          files.filter((f) => /\/(leaderboard\.md|results\.tex|baselines\.ipynb)$/.test(f.path) || /\/top\d+_[^/]+\/(model\.py|report\.md|train\.py)$/.test(f.path))
-            .slice(0, 14).map((f) => h("a", { class: "item", href: fileUrl(f.path), target: "_blank", rel: "noopener" },
-              h("span", { class: "mono", title: f.path }, f.path.split("/").slice(2).join("/")), h("span", { class: "meta" }, bytes(f.bytes))))),
-          h("button", { type: "button", class: "gap-top", onclick: act(async () => {
-            const z = await tool("dlnet_archive", { path: run.path || "runs/" + name });
-            location.href = fileUrl(z.path || z.zip, true);
-          }) }, t("run.download_zip")))));
+      const pkg = (run.path || "runs/" + name) + "/" + top.name;
+      kids.push(topTabs(top.name, pkg, svg), h("section", {}, h("h2", {}, t("run.files")), h("div", { class: "list" },
+        files.filter((f) => /\/(leaderboard\.md|results\.tex|baselines\.ipynb)$/.test(f.path) || /\/top\d+_[^/]+\/(model\.py|report\.md|train\.py)$/.test(f.path))
+          .slice(0, 14).map((f) => h("a", { class: "item", href: fileUrl(f.path), target: "_blank", rel: "noopener" },
+            h("span", { class: "mono", title: f.path }, f.path.split("/").slice(2).join("/")), h("span", { class: "meta" }, bytes(f.bytes))))),
+        h("button", { type: "button", class: "gap-top", onclick: act(async () => {
+          const z = await tool("dlnet_archive", { path: run.path || "runs/" + name });
+          location.href = fileUrl(z.path || z.zip, true);
+        }) }, t("run.download_zip"))), whyBox);
     } else if (busy(run.status)) {
       live = h("section", { class: "card", "aria-live": "off" }, progressArea(run, d.log));
       kids.push(live);
@@ -209,7 +248,7 @@ export async function viewRun(main, name) {
         h("pre", { class: "code" }, d.latex))));
     }
     const sub = b ? [b.task, t("run.metric", { m: b.metric }), (b.budget || {}).budget ? t("run.budget", { b: b.budget.budget }) : null].filter(Boolean).join(" · ") : null;
-    put(main, crumbs({ label: t("nav.designs"), href: "#/designs" }, { label: t("nav.runs"), href: "#/designs" }, { label: name }),
+    put(main, crumbs({ label: t("nav.results"), href: "#/results" }, { label: name }),
       head(name, sub, ...actions), ...kids);
     prev = d;
   }

@@ -16,7 +16,7 @@ export async function viewCommands(main, rest) {
     head(t("cmd.title"), t("cmd.lead")),
     h("div", { class: "split" },
       h("nav", { class: "side" }, h("div", { class: "list card u-padding-6px" }, cmds.map((c) => c.options
-        ? h("a", { class: "item" + (c === current ? " on" : ""), href: "#/lab/commands/" + c.name }, h("span", { class: "two" }, h("span", { class: "mono" }, "dlnet " + c.name), h("span", { class: "meta u-white-space-normal" }, c.help)))
+        ? h("a", { class: "item" + (c === current ? " on" : ""), href: "#/toolbox/commands/" + c.name }, h("span", { class: "two" }, h("span", { class: "mono" }, "dlnet " + c.name), h("span", { class: "meta u-white-space-normal" }, c.help)))
         : h("div", { class: "item u-opacity-7" }, h("span", { class: "two" }, h("span", { class: "mono" }, "dlnet " + c.name), h("span", { class: "meta u-white-space-normal" }, t("cmd.managed", { where: t("cmd.where." + c.name) }))))))),
       h("div", { class: "grow card" },
         h("h3", { class: "mono" }, "dlnet " + current.name), h("p", { class: "hint u-margin-0-0-16px" }, current.help),
@@ -27,7 +27,7 @@ export async function viewCommands(main, rest) {
           h("button", { type: "button", class: "primary", onclick: act(async () => {
             const r = await api("POST", "/api/command", { command: current.name, values });
             toast(t("cmd.started"));
-            location.hash = "#/lab/jobs?id=" + encodeURIComponent(r.job_id);
+            location.hash = "#/toolbox/jobs?id=" + encodeURIComponent(r.job_id);
           }) }, t("cmd.run")),
           h("button", { type: "button", onclick: () => copy(oneLine(pre.textContent)) }, t("new.copy_command")),
           h("button", { type: "button", onclick: () => pickPath("file", store("import_dir") || "").then((p) => { if (p) copy(p); }) }, t("cmd.copy_path"))),

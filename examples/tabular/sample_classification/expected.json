@@ -1,0 +1,15 @@
+{
+  "field": "tabular",
+  "topic": "sample_classification",
+  "title": "Tabular Sample Classification",
+  "version": "1.0",
+  "task": "classification",
+  "plugin": "tabular",
+  "sample_plugin": "tabular",
+  "data_source": "dlnet.samples (synthetic, 240 rows)",
+  "runtime_cpu": "<15s",
+  "status": "ready",
+  "metrics": {
+    "accuracy": [0.55, 1.0]
+  }
+}

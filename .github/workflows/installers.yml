@@ -1,6 +1,6 @@
 name: Installers
 
-# Builds the installable DLNet program on Windows, macOS and Linux (scripts/build_installer.py:
+# Builds the installable DLNet program on Windows and Linux (x64) (scripts/build_installer.py:
 # PyInstaller, smoke test of the frozen program, then the OS installer), installs that installer
 # and uses and uninstalls it (scripts/test_install.py), and uploads them as the
 # artifact `installers-<os>` (Linux also builds and dnf-tests the Fedora .rpm in a container). Called by release.yml
@@ -31,9 +31,7 @@ jobs:
       matrix:
         include:
           - {os: windows-latest, name: windows}
-          - {os: macos-latest, name: macos}  # Apple silicon (arm64)
           - {os: ubuntu-22.04, name: linux}  # an older glibc: the program runs on more distributions
-          - {os: ubuntu-22.04-arm, name: linux-arm64}  # Raspberry Pi 4/5 (64-bit OS), AWS Graviton, Jetson CPU
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     steps:
@@ -47,9 +45,7 @@ jobs:
         shell: bash
         run: |
           python -m pip install --upgrade pip
-          if [ "$RUNNER_OS" != "macOS" ]; then
-            pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
-          fi
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install ".[design]" "pyinstaller==6.22.0"
       - name: Inno Setup
         if: runner.os == 'Windows'
