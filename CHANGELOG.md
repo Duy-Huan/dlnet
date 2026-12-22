@@ -6,6 +6,9 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Added
+- **Examples page of the dashboard** (`dlnet/ui_examples.py`, `dlnet/example_runall.py`, `ui/js/pages/examples.js`, `#/examples`): replaces the placeholder with a gallery of the packaged examples grouped by field (card: title, task, data, CPU runtime), tabs Built-in and My examples, an Open dialog (folder, git init, GitHub none / create / link, public or private named in the dialog) that calls the existing `dlnet.notebook` open flow, **Run all** (one job, live offset log, same log as Toolbox > Jobs), per-example Run, a results view with the benchmark table (designed network vs baselines, Holm p, verdict) and **Open in Editor** (`#/editor?folder=...`). New routes: `GET /api/examples`, `/api/examples/show`, `/api/examples/results`, `POST /api/examples/open`, `/api/examples/run`, `/api/examples/run_all`; only folders opened from the dashboard can be run or read.
+
 ## [2.9.0] - 2026-12-17
 
 

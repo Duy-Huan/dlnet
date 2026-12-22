@@ -1,4 +1,4 @@
-/* The sections that are not built yet (Projects, Editor, Toolbox, Examples) are real pages: they say what is
+/* The sections that are not built yet (Projects, Toolbox) are real pages: they say what is
  * coming and link to the page that does the job today, so every top-bar entry leads somewhere useful. */
 
 import { ctaLink, head } from "../components.js";
@@ -9,7 +9,6 @@ const TODAY = {
   projects: () => [[t("nav.files"), "#/projects/files"], [t("ws.title"), "#/settings/workspace"]],
   editor: () => [[t("nav.files"), "#/projects/files"], [t("nav.commands"), "#/toolbox/commands"]],
   toolbox: () => [[t("nav.trials"), "#/toolbox/trials"], [t("nav.jobs"), "#/toolbox/jobs"], [t("nav.commands"), "#/toolbox/commands"]],
-  examples: () => [[t("nav.home"), "#/home"], [t("nav.files"), "#/projects/files"]],
 };
 
 /** A page factory: viewComing("editor") is the view of #/editor. The texts are coming.<section>.title|lead|soon. */

@@ -8,6 +8,7 @@ import urllib.request
 from pathlib import Path
 
 from . import __version__, cli_schema, mcp_tools
+from . import ui_examples
 from .ui_app import browse, reveal
 from .ui_state import load_state, mcp_settings, save_mcp_settings
 
@@ -65,6 +66,9 @@ _GET_ROUTES = {
     },
     "/api/mcp": _api_mcp,
     "/api/ide": lambda app, q, body: app.ide_status(),
+    "/api/examples": lambda app, q, body: ui_examples.gallery(app),
+    "/api/examples/show": lambda app, q, body: ui_examples.show(app, q),
+    "/api/examples/results": lambda app, q, body: ui_examples.results(app, q),
 }  # fmt: skip
 
 
@@ -89,6 +93,9 @@ _POST_ROUTES = {
     "/api/mcp/test": lambda app, q, body: app.mcp.test(),
     "/api/ide/start": lambda app, q, body: app.ide_start(body),
     "/api/ide/stop": lambda app, q, body: app.ide_stop(),
+    "/api/examples/open": lambda app, q, body: ui_examples.open_example(app, body),
+    "/api/examples/run": lambda app, q, body: ui_examples.run(app, body),
+    "/api/examples/run_all": lambda app, q, body: ui_examples.run_all(app, body),
 }  # fmt: skip
 
 
