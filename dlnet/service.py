@@ -105,6 +105,7 @@ class Workspace:
         ("jobs", "dashboard.json"),
         ("jobs", "ide.json"),
         ("jobs", "ide.token"),
+        ("mlflow.json",),
         ("chats", "*", "meta.json"),
     )
 
@@ -487,7 +488,12 @@ class Jobs:
         try:
             try:
                 log = open(self.log_path(j), "ab")  # noqa: SIM115 - closed by `with log` below
+                from . import mlflow_cli  # here: mlflow_cli itself imports this module
+
                 env = {
+                    **mlflow_cli.env(
+                        self.ws.root
+                    ),  # the MLflow server of this workspace (dlnet mlflow set)
                     **os.environ,
                     **envsetup.child_env(),
                     **(self.env or {}),

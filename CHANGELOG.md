@@ -6,6 +6,9 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Added
+- **MLflow tracking** (v2.10.0, package `mlflow-track`, `dlnet mlflow set|status|off|sync`, MCP tool `dlnet_mlflow`): every training run can be recorded on your own MLflow server (for example a mini PC on your LAN) with no `mlflow` package. `dlnet/mlflow_log.py` (standard library only, MLflow REST `/api/2.0/mlflow/...`) is copied next to `core.py` into every exported package and imported optionally by it; `MLFLOW_TRACKING_URI`, `MLFLOW_EXPERIMENT_NAME`, `MLFLOW_TRACKING_TOKEN` or `MLFLOW_TRACKING_USERNAME`/`MLFLOW_TRACKING_PASSWORD` switch it on. Per epoch `log-batch` with `step=epoch`; params from `config.yaml`, tags (`dlnet.trial_id`, `dlnet.package`, git sha, parent run); final `val_*`/`test_*`; artifacts `config.yaml`, `report.md`, `metrics.jsonl` (weights only with `DLNET_MLFLOW_MODEL=1`). Tracking never stops training: 3 s timeout, the first failure prints one warning and turns MLflow off for the run; `<trial>/mlflow.json` keeps the run id and last epoch so a resumed run repeats no step. `dlnet mlflow set` stores `<workspace>/mlflow.json` (mode 0600, not readable through the file tools); trials, sweeps, the dashboard and `dlnet design` (a parent run plus one child run per Top-K entry) get the settings, a Colab trial is recorded from this machine after it finishes, and `dlnet mlflow sync` backfills or completes runs (safe to repeat). The trial page shows "Open in MLflow". New error ids `E-MLFLOW-UNREACHABLE` and `E-MLFLOW-AUTH`. A package exported before 2.10.0 trains as before; a trial of it gets the current `core.py` and `mlflow_log.py`.
+
 ## [2.9.0] - 2026-12-17
 
 

@@ -2073,6 +2073,105 @@
   "positional": true,
   "what": "option client of `dlnet mcp`"
  },
+ "cli:mlflow": {
+  "group": "cli",
+  "what": "command `dlnet mlflow`"
+ },
+ "cli:mlflow:--experiment": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --experiment of `dlnet mlflow`"
+ },
+ "cli:mlflow:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet mlflow`"
+ },
+ "cli:mlflow:--no-model": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-model of `dlnet mlflow`"
+ },
+ "cli:mlflow:--password": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --password of `dlnet mlflow`"
+ },
+ "cli:mlflow:--token": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --token of `dlnet mlflow`"
+ },
+ "cli:mlflow:--uri": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --uri of `dlnet mlflow`"
+ },
+ "cli:mlflow:--username": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --username of `dlnet mlflow`"
+ },
+ "cli:mlflow:--workspace": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --workspace of `dlnet mlflow`"
+ },
+ "cli:mlflow:action": {
+  "choices": [
+   "set",
+   "status",
+   "off",
+   "sync"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet mlflow`"
+ },
+ "cli:mlflow:ids": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option ids of `dlnet mlflow`"
+ },
  "cli:notebook": {
   "group": "cli",
   "what": "command `dlnet notebook`"
@@ -4808,6 +4907,16 @@
   ],
   "what": "MCP tool dlnet_leaderboard"
  },
+ "mcp:tool:dlnet_mlflow": {
+  "args": [
+   "action",
+   "trials"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [],
+  "what": "MCP tool dlnet_mlflow"
+ },
  "mcp:tool:dlnet_package": {
   "args": [
    "package"
@@ -5497,6 +5606,10 @@
  "ui:form:latex": {
   "group": "ui",
   "what": "dashboard form `latex`"
+ },
+ "ui:form:mlflow": {
+  "group": "ui",
+  "what": "dashboard form `mlflow`"
  },
  "ui:form:notebook": {
   "group": "ui",

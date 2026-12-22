@@ -849,6 +849,13 @@ def _design(args, n_threads, result: dict) -> int:
         "beats_reference": bool(v["beats_reference"]), "warnings": extras["warnings"],
         "artifacts": artifacts,
     })  # fmt: skip
+    from . import mlflow_cli
+
+    rec = mlflow_cli.record_design(
+        args.out
+    )  # a parent run + one child per Top-K entry, when MLflow is set
+    if rec:
+        log(f"[mlflow] recorded the design: {rec['url']}")
     return 0
 
 

@@ -289,6 +289,23 @@ list or render SVG comparison and diagnostic plots from an existing run
 | `--out` |  |  | show: output .svg file path (omit to print SVG to stdout) |
 | `--json` |  |  | print JSON metadata instead of plain text |
 
+## `dlnet mlflow`
+
+record training runs on your own MLflow server (set | status | off | sync; no mlflow package needed)
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `action` | yes |  | what to do (one of: set, status, off, sync) |
+| `ids` |  |  | sync: trial ids (default: every finished trial) |
+| `--workspace` |  | `.` | the workspace folder (default: $DLNET_WORKSPACE, else the current folder) |
+| `--json` |  |  | print JSON (for scripts and AI) |
+| `--uri` |  |  | set: the server address, e.g. http://minipc.lan:5000 |
+| `--experiment` |  |  | set: the MLflow experiment runs go to (created when missing; default dlnet) |
+| `--token` |  |  | set: bearer token of the server |
+| `--username` |  |  | set: user name (basic authentication) |
+| `--password` |  |  | set: password (basic authentication) |
+| `--model`, `--no-model` |  |  | set: also upload the weights (model.pt) of each run (--no-model: do not) |
+
 ## `dlnet trials`
 
 real trainings of designed networks: start, follow, compare, report (trials/<id>/ of the workspace; also in the dashboard and as MCP tools)

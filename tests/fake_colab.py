@@ -112,7 +112,10 @@ def main(argv):
         script = (
             Path(argv[argv.index("-f") + 1]).read_text().replace("/content", str(ST / "content"))
         )
-        p = subprocess.run([sys.executable, "-c", script], check=False)
+        remote_env = {
+            k: v for k, v in os.environ.items() if not k.startswith("MLFLOW_")
+        }  # a Google machine has none
+        p = subprocess.run([sys.executable, "-c", script], check=False, env=remote_env)
         sys.exit(p.returncode)
     else:
         print(f"unknown command {cmd}")

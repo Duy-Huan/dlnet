@@ -69,6 +69,7 @@ Error reporting: every error a person can hit carries an id from `dlnet/errors.p
 | `dlnet/proxies.py`, `hparams.py`, `profile.py` | Zero-cost proxies; lr / batch / weight decay; intrinsic dimension |
 | `dlnet/export.py`, `reference.py` | Output package, leaderboard, conclusion rules; classical baselines |
 | `dlnet/clock.py`, `threads.py`, `jsonsafe.py` | Budget clock and per-stage reporting; thread limits; standard JSON output (`NaN` → `null`) |
+| `dlnet/mlflow_log.py`, `mlflow_cli.py` | MLflow tracking over REST with the standard library: `mlflow_log.py` is copied into every exported package next to `core.py` (never stops training: 3 s timeout, one warning, then off); `mlflow_cli.py` holds `<workspace>/mlflow.json`, `sync` and the design record |
 | `dlnet/trials*.py`, `sweep*.py`, `report.py`, `envsetup.py`, `env_cli.py`, `colab*.py` | Training Lab: resumable trials, sweeps, reports, GPU scan and torch selection, Google Colab as a remote backend ([lab.md](lab.md)) |
 | `dlnet/selfmanage.py`, `selfmanage_cli.py`, `manifest.py` | `dlnet update` / `dlnet uninstall`; hash manifest that stops a modified exported package from running |
 | `dlnet/tensor.py`, `tensor_lora.py` | Tensor tools: unfoldings and CP / Tucker / TT decompositions with rank selection; tensor-factorised LoRA layers (`lora`, `tt`, `tr`, `kronecker`) |
