@@ -56,7 +56,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import cli_util, jsonsafe, mcp_server, mcp_tools, service
+from . import cli_util, jsonsafe, mcp_server, mcp_tools, ports, service
 from .service import ServiceError
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1", "[::1]")
@@ -70,7 +70,7 @@ AUTH_WINDOW = 60.0  # ... lock that address out (429) until the oldest one ages 
 
 
 class Config:
-    def __init__(self, host="127.0.0.1", port=8765, token=None, allow_origins=(), allow_hosts=(),
+    def __init__(self, host="127.0.0.1", port=ports.MCP, token=None, allow_origins=(), allow_hosts=(),
                  max_upload=8 * 1024**3, stateless=False, quiet=False):  # fmt: skip
         self.host, self.port, self.token = host, port, token
         self.allow_origins = {o.rstrip("/").lower() for o in allow_origins}
@@ -735,7 +735,7 @@ def add_options(p, workspace_default=None):
     p.add_argument(
         "--host", default="127.0.0.1", help="address to listen on (default: this machine only)"
     )
-    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--port", type=int, default=ports.MCP)
     p.add_argument(
         "--workspace",
         default=workspace_default,
@@ -784,6 +784,9 @@ def add_options(p, workspace_default=None):
 
 
 def run(args) -> int:
+    if msg := ports.busy_message(args.port, "dlnet serve"):
+        print(f"[serve] {msg}", file=sys.stderr)
+        return 2
     token = read_token(args)
     if getattr(args, "token", None):
         print("[serve] warning: --token puts the token in this process's command line, where every user "

@@ -6,6 +6,11 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Changed
+- **New default ports (`ports-8780`)**: the dashboard (`dlnet ui`) listens on `127.0.0.1:8780` (was 8766) and the MCP server (`dlnet serve`) on `127.0.0.1:8781` (was 8765, which LeafGit uses). Both are constants in `dlnet/ports.py`; the container files, Quadlet unit, compose file, health checks and docs follow. A saved MCP port equal to 8765 becomes 8781 with one notice line; a port you chose is kept. `dlnet mcp register <client>` moves only the `dlnet` entry of an HTTP client configuration that points to `127.0.0.1:8765` (token kept) and never touches other entries.
+- `dlnet ui`, `dlnet serve` and `dlnet doctor` check the port before binding and name the program that holds it (`port 8780 is in use by leafgit (pid 123)`); DLNet never falls back to another port by itself.
+- Release-notes hint: the dashboard moved from 8766 to 8780 and the MCP server from 8765 to 8781; bookmarks, `-p` mappings and client URLs that name the old ports need the new ones.
+
 ## [2.9.0] - 2026-12-17
 
 

@@ -572,7 +572,7 @@ def test_running_servers_matches_dlnet_processes_only(home, monkeypatch):
     monkeypatch.undo()  # the `home` fixture's stub of running_servers
     monkeypatch.setenv("DLNET_UI_STATE", str(home / "ui.json"))
     (home / "ui.json").write_text(json.dumps({"mcp": {"port": 9001}}))
-    pids = {9001: 111, 8766: 222}
+    pids = {9001: 111, 8780: 222}
     monkeypatch.setattr(selfmanage, "listener_pid", lambda p: pids.get(p))
     monkeypatch.setattr(
         selfmanage, "cmdline", lambda pid: "python -m dlnet serve" if pid == 111 else "nginx"

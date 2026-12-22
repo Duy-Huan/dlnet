@@ -21,7 +21,7 @@ Only MCP protocol bytes are written to stdout; every diagnostic goes to stderr. 
 | `--workspace DIR` | Workspace directory (default: `$DLNET_WORKSPACE`, else the current directory). Mounted at `/workspace` in a container. |
 | `--image IMAGE` | Container image (default `ghcr.io/duy-huan/dlnet:<package version>`). |
 | `--engine podman\|docker` | Force a container engine and skip the `dlnet` on `PATH`. |
-| `--url URL [--token T]` | Do not start anything: bridge stdio to a DLNet MCP server that is already running (Streamable HTTP, e.g. `http://127.0.0.1:8765/mcp`). The token defaults to `$DLNET_TOKEN`. |
+| `--url URL [--token T]` | Do not start anything: bridge stdio to a DLNet MCP server that is already running (Streamable HTTP, e.g. `http://127.0.0.1:8781/mcp`). The token defaults to `$DLNET_TOKEN`. |
 
 ## Register it with an agent
 

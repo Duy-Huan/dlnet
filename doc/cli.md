@@ -102,7 +102,7 @@ run DLNet as a remote MCP server (Streamable HTTP) for Claude Code, Codex, Antig
 | Option | Required | Default | Meaning |
 |---|---|---|---|
 | `--host` |  | `127.0.0.1` | address to listen on (default: this machine only) |
-| `--port` |  | `8765` |  |
+| `--port` |  | `8781` |  |
 | `--workspace` |  |  | folder for data/, runs/ and jobs/ (default: $DLNET_WORKSPACE, else ./dlnet-workspace) |
 | `--token` |  |  | bearer token the clients must send (or DLNET_TOKEN, or --token-file) |
 | `--token-file` |  |  | file holding the bearer token |
@@ -133,7 +133,7 @@ MCP server over stdio (`dlnet mcp --stdio`: no port, no token) and registration 
 | `--url` |  |  | register: the URL of a running `dlnet serve` (with --token / DLNET_TOKEN) instead of the stdio command |
 | `--json` |  |  | list: machine-readable output |
 | `--host` |  | `127.0.0.1` | address to listen on (default: this machine only) |
-| `--port` |  | `8765` |  |
+| `--port` |  | `8781` |  |
 | `--workspace` |  |  | folder for data/, runs/ and jobs/ (default: $DLNET_WORKSPACE, else ./dlnet-workspace) |
 | `--token` |  |  | bearer token the clients must send (or DLNET_TOKEN, or --token-file) |
 | `--token-file` |  |  | file holding the bearer token |
@@ -482,9 +482,9 @@ optional web interface on this machine (the CLI stays the main tool)
 | Option | Required | Default | Meaning |
 |---|---|---|---|
 | `--workspace` |  |  | folder with data/, runs/, papers/ (default: the last one used, else ./dlnet-workspace) |
-| `--port` |  | `8766` |  |
+| `--port` |  | `8780` |  |
 | `--no-browser` |  |  | do not open the browser |
-| `--bind` |  | `127.0.0.1` | address to listen on (default 127.0.0.1; 0.0.0.0 inside a container, published on the host with -p 127.0.0.1:8766:8766). Requests must still name 127.0.0.1 / localhost and carry the page's token |
+| `--bind` |  | `127.0.0.1` | address to listen on (default 127.0.0.1; 0.0.0.0 inside a container, published on the host with -p 127.0.0.1:8780:8780). Requests must still name 127.0.0.1 / localhost and carry the page's token |
 
 ## `dlnet zoo`
 

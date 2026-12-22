@@ -31,8 +31,10 @@ import os
 import re
 import shutil
 import sys
+import urllib.parse
 from pathlib import Path
 
+from . import ports
 from .service import ServiceError
 
 try:
@@ -309,6 +311,22 @@ def _register(client: str, remote: dict | None, local: dict | None) -> dict:
 def connect(client: str, url: str, token: str | None) -> dict:
     """Write (or replace) the remote (HTTP) DLNet entry of one client."""
     return _register(client, {"url": url, "token": token}, None)
+
+
+def migrate_port(client: str) -> dict | None:
+    """v2.10.0: an HTTP `dlnet` entry that points to this machine's port 8765 (LeafGit's port) is
+    rewritten to 8781, token kept. Other entries of the file, other ports and other hosts are not
+    touched. Returns the new registration, or None when there was nothing to move."""
+    e = entry(client)
+    if not e or not e.get("url") or "command" in e:
+        return None
+    u = urllib.parse.urlsplit(e["url"])
+    if u.hostname not in ("127.0.0.1", "localhost", "::1") or u.port != ports.LEGACY_MCP:
+        return None
+    host = f"[{u.hostname}]" if ":" in u.hostname else u.hostname
+    url = urllib.parse.urlunsplit(u._replace(netloc=f"{host}:{ports.MCP}"))
+    auth = e.get("auth") or ""
+    return connect(client, url, auth.removeprefix("Bearer ") or None)
 
 
 def connect_stdio(client: str, command: str, args: list[str], env: dict | None = None) -> dict:

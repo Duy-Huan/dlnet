@@ -10,15 +10,14 @@ from __future__ import annotations
 
 import contextlib
 import shutil
-import socket
 import ssl
 import sys
 import urllib.error
 from pathlib import Path
 
-from . import __version__
+from . import __version__, ports
 
-PORTS = {"dashboard": 8766, "mcp": 8765}  # `dlnet ui` and `dlnet serve` defaults
+PORTS = {"dashboard": ports.DASHBOARD, "mcp": ports.MCP}  # `dlnet ui` and `dlnet serve` defaults
 MIN_FREE_MB, WARN_FREE_MB = (
     200,
     2000,
@@ -123,19 +122,11 @@ def check_disk() -> list[dict]:
 
 
 def check_ports() -> list[dict]:
-    from . import selfmanage
-
-    busy = []
-    for name, port in PORTS.items():
-        with contextlib.closing(socket.socket()) as s:
-            try:
-                s.bind(("127.0.0.1", port))
-            except OSError:
-                pid = selfmanage.listener_pid(port)
-                busy.append(f"{name} port {port}" + (f" (pid {pid})" if pid else ""))
+    busy = [f"{name} port {port} ({ports.holder(port)})"
+            for name, port in PORTS.items() if ports.in_use(port)]  # fmt: skip
     if busy:
         return [check("ports", "ports", "warn", "in use: " + ", ".join(busy),
-                      "stop that program, or start DLNet with another port (--port)")]  # fmt: skip
+                      "stop that program, or start DLNet with another port (--port); DLNet never picks one itself")]  # fmt: skip
     return [
         check("ports", "ports", "ok", ", ".join(f"{n} {p}" for n, p in PORTS.items()) + " are free")
     ]

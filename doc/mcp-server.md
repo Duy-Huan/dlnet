@@ -12,14 +12,14 @@ python -m dlnet serve --workspace ~/dlnet-workspace
 
 # to allow other machines in: a token is required
 export DLNET_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
-python -m dlnet serve --host 0.0.0.0 --port 8765 --workspace /data/dlnet-workspace
+python -m dlnet serve --host 0.0.0.0 --port 8781 --workspace /data/dlnet-workspace
 ```
 
-The server prints the MCP address (`http://<host>:8765/mcp`) and a sample connect command. `dlnet mcp` without `--stdio` or an action (`register`, `unregister`, `list`) is another name for `dlnet serve`.
+The server prints the MCP address (`http://<host>:8781/mcp`) and a sample connect command. `dlnet mcp` without `--stdio` or an action (`register`, `unregister`, `list`) is another name for `dlnet serve`.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--host`, `--port` | `127.0.0.1`, `8765` | listening address. A non-loopback address **requires** a token, otherwise the server refuses to start |
+| `--host`, `--port` | `127.0.0.1`, `8781` | listening address. A non-loopback address **requires** a token, otherwise the server refuses to start |
 | `--workspace` | `$DLNET_WORKSPACE`, else `dlnet-workspace` | working directory: `data/` (data, paper cards), `runs/` (results), `jobs/` (state and logs) |
 | `--token`, `--token-file`, `DLNET_TOKEN`, `--generate-token` | none | the bearer token clients must send |
 | `--max-jobs` | 1 | number of jobs running at once (others are queued). Raise it when the machine has several GPUs / CPUs |
@@ -49,7 +49,7 @@ codex mcp add dlnet -- dlnet mcp --stdio                     # Codex CLI, by han
 podman run -i --rm -v dlnet-ws:/workspace:Z ghcr.io/duy-huan/dlnet mcp --stdio --workspace /workspace   # in the container
 ```
 
-`register` writes the user-level file of the client (a copy of the file is kept as `<file>.dlnet-backup`; nothing else in it changes) with the full path of the `dlnet` program (clients often have a short `PATH`) and an absolute workspace (`--workspace`, else `DLNET_WORKSPACE`, else `~/dlnet-workspace`). Add `--url http://host:8765/mcp` (and `--token` / `DLNET_TOKEN`) to register a running `dlnet serve` instead. Restart the client afterwards.
+`register` writes the user-level file of the client (a copy of the file is kept as `<file>.dlnet-backup`; nothing else in it changes) with the full path of the `dlnet` program (clients often have a short `PATH`) and an absolute workspace (`--workspace`, else `DLNET_WORKSPACE`, else `~/dlnet-workspace`). Add `--url http://host:8781/mcp` (and `--token` / `DLNET_TOKEN`) to register a running `dlnet serve` instead. Restart the client afterwards.
 
 | Client | File | Entry |
 |---|---|---|
@@ -65,6 +65,8 @@ JSON files must be plain JSON (VS Code's `mcp.json` may not contain comments whe
 
 ### 2.2 Streamable HTTP
 
+Since v2.10.0 the server listens on `127.0.0.1:8781` (the dashboard on 8780); 8765 and 8766 are no longer used because LeafGit holds 8765. A busy port is reported with the program that holds it, and DLNet never picks another port itself: give `--port`. A saved MCP port of 8765 becomes 8781 with one notice line, and `dlnet mcp register <client>` rewrites only the `dlnet` entry of an HTTP client configuration that points to `127.0.0.1:8765` (the token is kept); other entries stay as they are.
+
 The easiest way: open the **AI** page of the dashboard (`dlnet ui`) and click **Connect** on the client's card; DLNet writes the `dlnet` entry into that client's configuration (with a backup) and shows the connection state. To do it by hand, follow the sections below. Antigravity 2.0: `~/.gemini/config/mcp_config.json`, entry `mcpServers.dlnet = {"serverUrl": ..., "headers": {"Authorization": "Bearer ..."}}` (older versions: `~/.gemini/antigravity/mcp_config.json`).
 
 Replace the URL and token with your own. For a loopback-only server without a token, drop the header part.
@@ -72,34 +74,34 @@ Replace the URL and token with your own. For a loopback-only server without a to
 **Claude Code**
 
 ```bash
-claude mcp add --transport http dlnet http://127.0.0.1:8765/mcp --header "Authorization: Bearer $DLNET_TOKEN"
+claude mcp add --transport http dlnet http://127.0.0.1:8781/mcp --header "Authorization: Bearer $DLNET_TOKEN"
 ```
 
 or `.mcp.json` at the project root (environment variables are substituted when read):
 
 ```json
-{"mcpServers": {"dlnet": {"type": "http", "url": "http://127.0.0.1:8765/mcp",
+{"mcpServers": {"dlnet": {"type": "http", "url": "http://127.0.0.1:8781/mcp",
                           "headers": {"Authorization": "Bearer ${DLNET_TOKEN}"}}}}
 ```
 
 **Codex CLI**
 
 ```bash
-codex mcp add dlnet --url http://127.0.0.1:8765/mcp --bearer-token-env-var DLNET_TOKEN
+codex mcp add dlnet --url http://127.0.0.1:8781/mcp --bearer-token-env-var DLNET_TOKEN
 ```
 
 or `~/.codex/config.toml`:
 
 ```toml
 [mcp_servers.dlnet]
-url = "http://127.0.0.1:8765/mcp"
+url = "http://127.0.0.1:8781/mcp"
 bearer_token_env_var = "DLNET_TOKEN"
 ```
 
 **Google Antigravity** (Agent panel → MCP Servers → Manage MCP Servers → View raw config, the file `mcp_config.json`):
 
 ```json
-{"mcpServers": {"dlnet": {"serverUrl": "http://127.0.0.1:8765/mcp",
+{"mcpServers": {"dlnet": {"serverUrl": "http://127.0.0.1:8781/mcp",
                           "headers": {"Authorization": "Bearer <token>"}}}}
 ```
 
@@ -123,7 +125,7 @@ VS Code (`.vscode/mcp.json`, the key is `servers`):
 {"servers": {"dlnet": {"type": "stdio", "command": "npx", "args": ["-y", "@winxkin/dlnet"]}}}
 ```
 
-Bridge to an HTTP server that is already running (for clients that only support stdio): `{"command": "npx", "args": ["-y", "@winxkin/dlnet", "--url", "http://127.0.0.1:8765/mcp", "--token", "<token>"]}`. When registered with Podman, the workspace is mounted at `/workspace` in the container; the first run pulls the image, so it can be slow.
+Bridge to an HTTP server that is already running (for clients that only support stdio): `{"command": "npx", "args": ["-y", "@winxkin/dlnet", "--url", "http://127.0.0.1:8781/mcp", "--token", "<token>"]}`. When registered with Podman, the workspace is mounted at `/workspace` in the container; the first run pulls the image, so it can be slow.
 
 **Other clients**: any client that supports the "Streamable HTTP" transport works; the endpoint is `/mcp`, authenticated with the header `Authorization: Bearer <token>`.
 
@@ -186,8 +188,8 @@ Cancelling a call (the client cancels or closes the connection) only stops the *
 `dlnet_write_file` writes at most 5 MB per call, but a larger file can be sent in pieces over MCP alone: the first call has `offset` 0, each next call has `offset` = the `next_offset` returned (or `append: true`); a piece out of order is refused, so the file is never silently corrupted (limit 2 GB, only under `data/`). Over plain HTTP, with the same token, it is one request:
 
 ```bash
-curl -H "Authorization: Bearer $DLNET_TOKEN" -T train.npz http://host:8765/files/data/train.npz        # upload
-curl -H "Authorization: Bearer $DLNET_TOKEN" -O http://host:8765/files/runs/exp1/top1_cnn.zip          # download
+curl -H "Authorization: Bearer $DLNET_TOKEN" -T train.npz http://host:8781/files/data/train.npz        # upload
+curl -H "Authorization: Bearer $DLNET_TOKEN" -O http://host:8781/files/runs/exp1/top1_cnn.zip          # download
 ```
 
 `GET /healthz` (no token needed) returns `{"status": "ok", "version": ...}` for monitoring.
