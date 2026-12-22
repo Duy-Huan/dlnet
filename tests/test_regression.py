@@ -3275,3 +3275,102 @@ def test_hsi_block_split_shrinks_the_block_so_every_class_reaches_train(tmp_path
     # no leakage: the block size recorded rebuilds the identical split (config.yaml)
     d2 = hsi_data.build(cube, gt, split="block", seed=0, patch=5, pca=6, block=d["info"]["block"])
     assert np.array_equal(d["y_raw"]["tr"], d2["y_raw"]["tr"])
+
+
+# ============================== 2.9.0 BUG-016: a rejected POST/PUT must not poison keep-alive
+def _keepalive_after_reject(port, first, second, headers_first):
+    """Send `first` (method, path, body) and then `second` (method, path, headers) on ONE socket."""
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    method, path, body = first
+    c.request(method, path, body, {"Host": f"127.0.0.1:{port}", **headers_first})
+    r1 = c.getresponse()
+    r1.read()
+    sock_before = c.sock
+    m2, p2, h2 = second
+    c.request(m2, p2, headers={"Host": f"127.0.0.1:{port}", **h2})
+    r2 = c.getresponse()
+    r2.read()
+    c.close()
+    return r1.status, r2.status, sock_before
+
+
+def test_ui_rejected_posts_and_puts_do_not_corrupt_the_next_request_on_the_connection(
+    tmp_path, monkeypatch
+):
+    import threading
+
+    from dlnet import ui_server
+
+    monkeypatch.setenv("DLNET_UI_STATE", str(tmp_path / "state.json"))
+    srv = ui_server.make_server(tmp_path / "ws", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port, tok = srv.server_address[1], {"X-DLNet-Token": srv.app.token}
+    body = b'{"depth":4,"limit":1000}'
+    cases = [
+        (("POST", "/api/files", body), {"X-DLNet-Token": "stale"}, 401),  # restarted server
+        (("POST", "/api/files", body), {"Origin": "http://evil.example", **tok}, 403),
+        (("POST", "/api/files", body), {"Host": "evil.example:1", **tok}, 403),
+        (("PUT", "/files/other/x.bin", b"x" * 5000), tok, 400),
+        (("POST", "/api/files", b"not json"), tok, 400),
+    ]
+    try:
+        for first, hdr, want in cases:
+            s1, s2, _ = _keepalive_after_reject(
+                port, first, ("GET", "/api/state", tok), hdr
+            )
+            assert (s1, s2) == (want, 200), (first[:2], hdr, s1, s2)
+        # a body over the size limit is not read: the answer says the connection closes
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        c.request("POST", "/api/files", b"{", {"Host": f"127.0.0.1:{port}",
+                  "Content-Length": "2100000", **tok})  # fmt: skip
+        r = c.getresponse()
+        r.read()
+        assert r.status == 400 and r.getheader("Connection") == "close"
+        c.close()
+    finally:
+        srv.shutdown()
+        srv.app.svc.close()
+        srv.server_close()
+
+
+def test_mcp_http_rejected_posts_and_puts_do_not_corrupt_the_next_request(tmp_path):
+    httpd, svc = _http_server(tmp_path, token="right-token")
+    port = httpd.server_address[1]
+    good = {"Authorization": "Bearer right-token", "Content-Type": "application/json"}
+    body = b'{"jsonrpc":"2.0","id":1,"method":"ping"}'
+    cases = [
+        (("POST", "/mcp", body), {**good, "Authorization": "Bearer stale"}, 401),
+        (("POST", "/mcp", body), {**good, "Origin": "https://evil.example"}, 403),
+        (("POST", "/mcp", body), {**good, "Content-Type": "text/plain"}, 415),
+        (("POST", "/elsewhere", body), good, 404),
+        (("PUT", "/nowhere", b"x" * 3000), good, 404),
+        (("PUT", "/files/data/x.bin", b"x" * 3000), {"Authorization": "Bearer stale"}, 401),
+    ]
+    try:
+        for first, hdr, want in cases:
+            s1, s2, _ = _keepalive_after_reject(port, first, ("GET", "/healthz", {}), hdr)
+            assert (s1, s2) == (want, 200), (first[:2], hdr, s1, s2)
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        svc.close()
+
+
+def test_settle_unread_body_drains_small_bodies_and_closes_for_the_rest():
+    import io
+    import types
+
+    from dlnet import netutil
+
+    def handler(headers, body=b""):
+        return types.SimpleNamespace(
+            headers=headers, rfile=io.BytesIO(body), close_connection=False
+        )
+
+    h = handler({"Content-Length": "5"}, b"hello" + b"NEXT")
+    assert netutil.settle_unread_body(h) is False and h.rfile.read() == b"NEXT"
+    assert netutil.settle_unread_body(handler({})) is False  # no body at all
+    for hdr in ({"Content-Length": str(netutil.DRAIN_LIMIT + 1)}, {"Content-Length": "x"},
+                {"Transfer-Encoding": "chunked"}):  # fmt: skip
+        h = handler(hdr)
+        assert netutil.settle_unread_body(h) is True and h.close_connection
