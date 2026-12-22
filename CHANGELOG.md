@@ -6,6 +6,9 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Fixed
+- **QA scenarios that went stale with the 2.9.0 product** (package `qa-scenarios-291`, found by the QA matrix run on the installed 2.9.0): `START-skills` no longer hard-codes the number of skills, it compares what `dlnet skills install` / `uninstall` report with `dlnet skills list`, so it follows the packaged list (ten now, eleven in 2.10.0). `UI-drive-mouse` and `UI-drive-keyboard` (`qa/matrix/support/ui_drive.py`) walk the new shell (Home | Projects | Editor | Toolbox | Examples | Results, the Chat toggle, the Jobs popover and the Settings gear) instead of the five old sections, with the same coverage intent. `CHAT-drive-*` now look for the Chat dock instead of a Chat section; the 2.9.0 dock is a placeholder without a message composer, so they stay PENDING until the chat package fills it. `tests/test_qa_matrix.py` fails when the drives drift from the router and the top bar again.
+
 ## [2.9.0] - 2026-12-17
 
 

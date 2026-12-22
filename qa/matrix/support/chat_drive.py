@@ -1,12 +1,18 @@
-"""CHAT_DRIVE: the Chat page of v2.7.0, driven like a person against fake agent CLIs.
+"""CHAT_DRIVE: the Chat of v2.7.0, driven like a person against fake agent CLIs.
+
+Since v2.9.0 the Chat is the dock that the Chat toggle of the top bar opens on the right of every
+page (`dlnet/ui/js/chat_dock.js`), not a section of the navigation. The drive opens the dock and
+works inside it. In 2.9.0 the dock is only a placeholder ("No conversation yet"): the conversation
+arrives with the chat package, so the scenario cannot run yet and stays PENDING until a message
+composer exists in the dock.
 
     chat_drive.py mouse      new session, model picker, send, streamed reply, usage panel,
                              Continue in... (handoff), Undo of the edit - by clicking
     chat_drive.py keyboard   the same flow with Tab / Enter / Esc and the `/` menu only
 
-Written before the feature (upgrade/v2.7.0.md): the matrix marks it `pending`. While the dashboard
-has no Chat section this prints `CHAT FEATURE MISSING: ...` and exits 1, which the runner reports as
-PENDING. Once the page exists the checks below are the acceptance test; adjust the accessible names
+Written before the feature (upgrade/v2.7.0.md): the matrix marks it `pending`. While the dock has
+no message composer this prints `CHAT FEATURE MISSING: ...` and exits 1, which the runner reports as
+PENDING. Once the dock holds a conversation the checks below are the acceptance test; adjust the accessible names
 (CHAT_NAMES) to the final UI strings, nothing else. `fake_agent.py` provides claude, codex and agy
 on PATH, so no network or login is used.
 """
@@ -22,7 +28,7 @@ import ui_drive as ud
 
 # accessible names the Chat page is expected to expose (regex, case-insensitive)
 CHAT_NAMES = {
-    "nav": r"^chat$",
+    "nav": r"^chat$",  # the toggle button of the top bar (#chat-toggle)
     "new": r"new (chat|session)",
     "model": r"model",
     "composer": r"(message|prompt|ask)",
@@ -37,12 +43,25 @@ def find(pg, key, role="button"):
     return pg.get_by_role(role, name=re.compile(CHAT_NAMES[key], re.IGNORECASE))
 
 
+def toggle(pg):
+    return pg.get_by_role("button", name=re.compile(CHAT_NAMES["nav"], re.IGNORECASE))
+
+
 def has_chat(d) -> str:
-    """'' when the Chat section exists, else why not."""
+    """'' when the Chat dock can hold a conversation, else why not."""
     d.go("#/home")
-    nav = d.page.get_by_role("link", name=re.compile(CHAT_NAMES["nav"], re.IGNORECASE))
-    if nav.count() == 0:
-        return "no Chat section in the navigation"
+    btn = toggle(d.page)
+    if btn.count() == 0:
+        return "no Chat toggle in the top bar"
+    btn.first.click()
+    d.settle(0.5)
+    box = d.page.locator("#chat-dock").get_by_role(
+        "textbox", name=re.compile(CHAT_NAMES["composer"], re.IGNORECASE)
+    )
+    if box.count() == 0:
+        return (
+            "the Chat dock opens but has no message composer (a placeholder until the chat package)"
+        )
     return ""
 
 
@@ -62,8 +81,9 @@ def flow(d, rep, keyboard: bool, tag: str):
         d.settle(0.8)
         return True
 
-    act(pg.get_by_role("link", name=re.compile(CHAT_NAMES["nav"], re.IGNORECASE)), "open Chat")
-    rep.check(f"[{tag}] Chat renders under one h1", pg.locator("h1").count() == 1, "")
+    if pg.get_attribute("#chat-toggle", "aria-expanded") != "true":
+        act(toggle(pg), "open the Chat dock")
+    rep.check(f"[{tag}] the Chat dock is titled", pg.locator("#chat-dock-title").count() == 1, "")
     act(find(pg, "new"), "new session")
     picker = find(pg, "model", "combobox")
     act(picker if picker.count() else find(pg, "model"), "model picker")

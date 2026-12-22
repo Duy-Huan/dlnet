@@ -4,10 +4,15 @@ Chromium), by mouse and by keyboard only. Needs the `browser-drive` need (see ru
     ui_drive.py mouse      every page by clicking the navigation, a real design started in the form
     ui_drive.py keyboard   the same pages with Tab / Shift+Tab / Enter / Esc only
 
+The shell it drives (v2.9.0, doc/ui.md, dlnet/ui/js/router.js): a top bar with Home | Projects |
+Editor | Toolbox | Examples | Results, and on the right the Chat toggle (dock), the Jobs popover and
+the Settings gear; the tabs under the bar list the pages of the current section.
+
 Per page it checks: renders text under one <h1>, no console error / page error / failed request,
 every control has an accessible name, English only. Keyboard: the first Tab stop is the skip link
 and it works, every stop shows a visible focus indicator, there is no keyboard trap, every section
-can be reached and opened with Enter, Esc closes a dialog and gives the focus back.
+and the Chat / Jobs / Settings controls can be reached and opened with Enter, Esc closes the Chat
+dock, the Jobs popover and a dialog and gives the focus back.
 Screenshots (and a focus-ring screenshot per keyboard stop of the main pages) go to $QA_ART/ui/.
 """
 
@@ -29,6 +34,7 @@ SECTIONS = [  # (nav label, hash): the six sections of the top bar
     ("Examples", "#/examples"),
     ("Results", "#/results"),
 ]
+MODAL = "[role=dialog][aria-modal=true]"  # a real dialog; the Jobs popover is a non-modal dialog
 PAGES = [  # every page the router knows without a parameter, with the user-facing name
     *SECTIONS,
     ("New design (More options)", "#/home/new"),
@@ -76,7 +82,14 @@ class Page:
             ),
         )
         pg.on("pageerror", lambda e: self.problems.append(f"page error: {e}"))
-        pg.on("requestfailed", lambda r: self.problems.append(f"request failed: {r.url}"))
+        pg.on(
+            "requestfailed",
+            lambda r: (  # a poll cut by the page leaving is not a failure
+                None
+                if "ERR_ABORTED" in (r.failure or "")
+                else self.problems.append(f"request failed: {r.url}")
+            ),
+        )
         pg.on(
             "response",
             lambda r: (
@@ -130,6 +143,13 @@ def audit_page(d, label, h, rep, tag):
     return text
 
 
+def to_top(pg):
+    """Put the keyboard position at the very top of the page: the skip link has the focus, so the
+    next Tab goes to the brand link. (A blur alone keeps the position of the last focused element,
+    usually <main> after a page change, and Tab would only walk what follows it.)"""
+    pg.evaluate("window.scrollTo(0, 0); document.getElementById('skip').focus()")
+
+
 def focus_by_label(pg, pattern, tries=120):
     """Tab until the focused control's accessible name matches `pattern`; True when found."""
     for _ in range(tries):
@@ -147,7 +167,7 @@ def design_in_ui(d, rep, tag, keyboard):
     d.go("#/home/new")
     time.sleep(1.5)
     if keyboard:
-        pg.evaluate("document.activeElement && document.activeElement.blur()")
+        to_top(pg)
         f = focus_by_label(pg, r"^Input$")
         rep.check(f"[{tag}] Tab reaches the Input selector", f is not None, "")
         f = focus_by_label(pg, r"^Target column")
@@ -222,8 +242,8 @@ def design_in_ui(d, rep, tag, keyboard):
     )
     d.shot(f"{tag}-results-list")
     if keyboard:
-        pg.evaluate("document.activeElement && document.activeElement.blur()")
-        f = focus_by_label(pg, "ui-" + tag, tries=40)
+        to_top(pg)
+        f = focus_by_label(pg, "ui-" + tag, tries=80)
         rep.check(f"[{tag}] Tab reaches the run link", f is not None, "")
         if f:
             pg.keyboard.press("Enter")
@@ -253,6 +273,124 @@ def design_in_ui(d, rep, tag, keyboard):
     d.shot(f"{tag}-settings")
     probs = d.take_problems()
     rep.check(f"[{tag}] no console / network error in the journey", not probs, probs[:3])
+
+
+def chrome_tools(d, rep, keyboard):
+    """The right side of the top bar: Chat dock, Jobs popover, Settings gear."""
+    pg = d.page
+    tag = "keyboard" if keyboard else "mouse"
+    d.take_problems()
+    d.go("#/home")
+
+    def open_tool(sel, name):
+        """Open a toggle by click, or by Tab + Enter; True when it reports aria-expanded=true."""
+        if keyboard:
+            to_top(pg)
+            found = None
+            for _ in range(40):
+                pg.keyboard.press("Tab")
+                f = pg.evaluate(FOCUS_JS) or {}
+                if f.get("id") == sel.lstrip("#"):
+                    found = f
+                    break
+            rep.check(f"[{tag}] Tab reaches the {name} button", found is not None, "")
+            if found is None:
+                return False
+            rep.check(
+                f"[{tag}] the {name} button has a name and a focus ring",
+                bool(found["name"]) and found["ring"],
+                found,
+            )
+            pg.keyboard.press("Enter")
+        else:
+            pg.click(sel)
+        time.sleep(0.8)
+        return pg.get_attribute(sel, "aria-expanded") == "true"
+
+    # Chat dock: opens on the right, Close / Esc shuts it and the focus goes back to the toggle
+    opened = open_tool("#chat-toggle", "Chat")
+    rep.check(f"[{tag}] the Chat button opens the dock", opened and pg.is_visible("#chat-dock"), "")
+    rep.check(
+        f"[{tag}] the Chat dock is labelled and has content",
+        bool(pg.inner_text("#chat-dock-title").strip()) and len(pg.inner_text("#chat-dock")) > 20,
+        pg.inner_text("#chat-dock")[:80],
+    )
+    d.shot(f"{tag}-chat-dock-open")
+    if keyboard:
+        pg.keyboard.press("Escape")
+    else:
+        pg.click("#chat-close")
+    time.sleep(0.5)
+    rep.check(f"[{tag}] the Chat dock closes", not pg.is_visible("#chat-dock"), "")
+    rep.check(
+        f"[{tag}] closing the Chat dock gives the focus back to its button",
+        pg.evaluate("document.activeElement.id") == "chat-toggle",
+        pg.evaluate("document.activeElement.id"),
+    )
+    # Jobs popover: lists jobs, links to all of them, Esc / outside click closes it
+    opened = open_tool("#jobs-toggle", "Jobs")
+    rep.check(
+        f"[{tag}] the Jobs button opens the popover", opened and pg.is_visible("#jobs-pop"), ""
+    )
+    pop = pg.inner_text("#jobs-pop") if pg.is_visible("#jobs-pop") else ""
+    rep.check(
+        f"[{tag}] the Jobs popover is titled and links to all jobs",
+        "Jobs" in pop and "All jobs" in pop,
+        pop[:80],
+    )
+    d.shot(f"{tag}-jobs-popover")
+    if keyboard:
+        pg.keyboard.press("Escape")
+        time.sleep(0.4)
+        back = pg.evaluate("document.activeElement.id")
+        rep.check(
+            f"[{tag}] Esc closes the Jobs popover and returns the focus to its button",
+            not pg.is_visible("#jobs-pop") and back == "jobs-toggle",
+            back,
+        )
+    else:
+        pg.click("#jobs-toggle")
+        time.sleep(0.4)
+        pg.click("#jobs-toggle")
+        time.sleep(0.6)
+        pg.mouse.click(5, 600)
+        time.sleep(0.4)
+        rep.check(
+            f"[{tag}] a click outside closes the Jobs popover", not pg.is_visible("#jobs-pop"), ""
+        )
+        pg.click("#jobs-toggle")
+        time.sleep(0.6)
+        pg.click("#jobs-pop a[href='#/toolbox/jobs']")
+        d.settle(0.8)
+        rep.check(
+            f"[{tag}] All jobs opens the Jobs page",
+            pg.evaluate("location.hash").startswith("#/toolbox/jobs"),
+            pg.evaluate("location.hash"),
+        )
+    # Settings gear
+    d.go("#/home")
+    if keyboard:
+        to_top(pg)
+        f = focus_by_label(pg, r"^Settings", tries=40)
+        rep.check(f"[{tag}] Tab reaches the Settings gear", f is not None, "")
+        if f:
+            pg.keyboard.press("Enter")
+    else:
+        pg.click("#settings-link")
+    d.settle(0.8)
+    rep.check(
+        f"[{tag}] the Settings gear opens Settings",
+        pg.evaluate("location.hash").startswith("#/settings"),
+        pg.evaluate("location.hash"),
+    )
+    cur = pg.evaluate("(document.querySelector('#settings-link[aria-current]') || {}).id || ''")
+    rep.check(
+        f"[{tag}] the Settings gear is marked as the current page", cur == "settings-link", cur
+    )
+    probs = d.take_problems()
+    rep.check(
+        f"[{tag}] no console / page / network error from the top-bar tools", not probs, probs[:3]
+    )
 
 
 SERVER = {}
@@ -293,11 +431,21 @@ def offline_retry(d, rep):
     time.sleep(2)
     left = "x"
     for _ in range(10):
-        d.settle(1)
+        try:
+            d.settle(1)
+        except Exception as e:  # noqa: BLE001  # the page stays empty: say what it shows instead of crashing
+            d.shot("mouse-offline-stuck")
+            left = "page stayed empty: " + pg.evaluate("document.body.innerText").strip()[:200]
+            print(left, "|", str(e)[:80], "| url:", pg.url)
+            print("ui.log tail:", Path(os.environ["DLNET_WORKSPACE"], "ui.log").read_text()[-400:])
+            continue
         left = pg.evaluate("(document.getElementById('banner')||{}).innerText || ''").strip()
         if not left:
             break
-    print("token after reload:", pg.evaluate(tok)[:6], "hash:", pg.evaluate("location.hash"))
+    try:
+        print("token after reload:", pg.evaluate(tok)[:6], "hash:", pg.evaluate("location.hash"))
+    except Exception:  # noqa: BLE001  # an error document has no token: the check below reports it
+        print("no page token after reload, url:", pg.url)
     d.shot("mouse-offline-after-retry")
     rep.check(
         "after the server is back the page recovers (Retry / Reload)",
@@ -310,7 +458,7 @@ def offline_retry(d, rep):
 def run_mouse(d, rep, base, data_csv):
     for label, h in PAGES:
         audit_page(d, label, h, rep, "mouse")
-    # navigating by clicking the six sections
+    # navigating by clicking the six sections of the top bar
     d.go("#/home")
     for label, h in SECTIONS:
         d.page.click(f"#main-nav a[href='{h}']")
@@ -351,6 +499,7 @@ def run_mouse(d, rep, base, data_csv):
     )
     d.shot("mouse-theme-toggled")
     d.page.click("#view button.choice:has-text('Auto')")
+    chrome_tools(d, rep, keyboard=False)
     design_in_ui(d, rep, "mouse", keyboard=False)
     offline_retry(d, rep)
 
@@ -358,7 +507,9 @@ def run_mouse(d, rep, base, data_csv):
 def run_keyboard(d, rep, base, data_csv):
     pg = d.page
     d.go("#/home")
-    pg.evaluate("document.activeElement && document.activeElement.blur()")
+    pg.evaluate(
+        "document.activeElement && document.activeElement.blur()"
+    )  # a fresh load: Tab starts at the top
     pg.keyboard.press("Tab")
     f = pg.evaluate(FOCUS_JS) or {}
     rep.check("the first Tab stop is the skip link", f.get("id") == "skip", f)
@@ -379,7 +530,7 @@ def run_keyboard(d, rep, base, data_csv):
     for label, h in PAGES:
         d.take_problems()
         d.go(h)
-        pg.evaluate("document.activeElement && document.activeElement.blur(); window.scrollTo(0,0)")
+        to_top(pg)
         seen, bad, stops = [], [], 0
         for i in range(120):
             pg.keyboard.press("Tab")
@@ -415,10 +566,10 @@ def run_keyboard(d, rep, base, data_csv):
         probs = d.take_problems()
         rep.check(f"{label}: no console / network error while tabbing", not probs, probs[:3])
 
-    # the six sections by keyboard
+    # the six sections of the top bar by keyboard
     d.go("#/home")
     for label, h in SECTIONS[1:]:
-        pg.evaluate("document.activeElement && document.activeElement.blur()")
+        to_top(pg)
         reached = False
         for _ in range(40):
             pg.keyboard.press("Tab")
@@ -451,7 +602,7 @@ def run_keyboard(d, rep, base, data_csv):
     if opener:
         pg.keyboard.press("Enter")
         time.sleep(0.8)
-        dialog = pg.locator("[role=dialog]").count()
+        dialog = pg.locator(MODAL).count()
         rep.check(f"Enter on '{opener['name']}' opens a dialog", dialog == 1, dialog)
         if dialog:
             d.shot("keyboard-dialog-open")
@@ -459,12 +610,12 @@ def run_keyboard(d, rep, base, data_csv):
             for _ in range(25):
                 pg.keyboard.press("Tab")
                 inside = inside and pg.evaluate(
-                    "document.querySelector('[role=dialog]').contains(document.activeElement)"
+                    "document.querySelector('[role=dialog][aria-modal=true]').contains(document.activeElement)"
                 )
             rep.check("Tab stays inside the dialog", inside, "")
             pg.keyboard.press("Escape")
             time.sleep(0.5)
-            rep.check("Esc closes the dialog", pg.locator("[role=dialog]").count() == 0, "")
+            rep.check("Esc closes the dialog", pg.locator(MODAL).count() == 0, "")
             back = pg.evaluate(FOCUS_JS) or {}
             rep.check(
                 "the focus goes back to the button that opened it",
@@ -477,6 +628,7 @@ def run_keyboard(d, rep, base, data_csv):
             False,
             "no such button reached by Tab",
         )
+    chrome_tools(d, rep, keyboard=True)
     design_in_ui(d, rep, "keyboard", keyboard=True)
 
 
@@ -528,9 +680,9 @@ def main() -> int:
                 d.browser.close()
     finally:
         lib.stop(SERVER["p"])
-    rep.check(
-        "no traceback in the server log", lib.TRACE not in Path(f"{ws}/ui.log").read_text(), ""
-    )
+    log = Path(f"{ws}/ui.log").read_text()
+    at = log.find(lib.TRACE)
+    rep.check("no traceback in the server log", at < 0, log[max(at - 300, 0) : at + 700])
     return rep.done()
 
 

@@ -1904,7 +1904,7 @@
    "needs": [
     "browser-drive"
    ],
-   "pending": "v2.7.0 Chat page (upgrade/v2.7.0.md) is not built yet",
+   "pending": "v2.7.0 Chat (upgrade/v2.7.0.md) is not built yet: the Chat dock of 2.9.0 is a placeholder",
    "reason": "",
    "steps": "/opt/qa-pw/bin/python \"$SUPPORT/chat_drive.py\" keyboard",
    "support": [
@@ -1915,7 +1915,7 @@
    ],
    "tier": "automated",
    "timeout": 1500,
-   "title": "Chat page by keyboard against fake claude / codex / agy CLIs on PATH: the same flow with Tab / Enter / Esc / the `/` menu only, focus names and no trap"
+   "title": "Chat dock by keyboard against fake claude / codex / agy CLIs on PATH: the same flow with Tab / Enter / Esc / the `/` menu only, focus names and no trap"
   },
   {
    "axes": {},
@@ -1933,7 +1933,7 @@
    "needs": [
     "browser-drive"
    ],
-   "pending": "v2.7.0 Chat page (upgrade/v2.7.0.md) is not built yet",
+   "pending": "v2.7.0 Chat (upgrade/v2.7.0.md) is not built yet: the Chat dock of 2.9.0 is a placeholder",
    "reason": "",
    "steps": "/opt/qa-pw/bin/python \"$SUPPORT/chat_drive.py\" mouse",
    "support": [
@@ -1944,7 +1944,7 @@
    ],
    "tier": "automated",
    "timeout": 1500,
-   "title": "Chat page by mouse against fake claude / codex / agy CLIs on PATH: new session, model picker, send, streamed reply, usage panel, Continue in..., Undo"
+   "title": "Chat dock by mouse against fake claude / codex / agy CLIs on PATH: new session, model picker, send, streamed reply, usage panel, Continue in..., Undo"
   },
   {
    "axes": {},
@@ -16207,8 +16207,8 @@
    "expect": [
     "stdout contains: dlnet-design-workflow",
     "stdout contains: name: dlnet-quickstart",
-    "stdout contains: installed 9 skills",
-    "stdout contains: removed 9 skills",
+    "stdout contains: SKILLS-INSTALLED-ALL",
+    "stdout contains: SKILLS-REMOVED-ALL",
     "stdout contains: mine",
     "stdout not contains: Traceback"
    ],
@@ -16220,7 +16220,7 @@
    "needs": [],
    "pending": "",
    "reason": "",
-   "steps": "dlnet skills list; dlnet skills show dlnet-quickstart | head -n 3; mkdir -p \"$SCRATCH/sk/mine\"; dlnet skills install claude --dest \"$SCRATCH/sk\"; ls \"$SCRATCH/sk\"; dlnet skills uninstall claude --dest \"$SCRATCH/sk\"; ls \"$SCRATCH/sk\"",
+   "steps": "N=$(dlnet skills list | wc -l); echo \"packaged skills: $N\"; dlnet skills list; dlnet skills show dlnet-quickstart | head -n 3; mkdir -p \"$SCRATCH/sk/mine\"; out=$(dlnet skills install claude --dest \"$SCRATCH/sk\"); echo \"$out\"; case \"$out\" in \"installed $N skills\"*) echo SKILLS-INSTALLED-ALL;; esac; ls \"$SCRATCH/sk\"; out=$(dlnet skills uninstall claude --dest \"$SCRATCH/sk\"); echo \"$out\"; case \"$out\" in \"removed $N skills\"*) echo SKILLS-REMOVED-ALL;; esac; ls \"$SCRATCH/sk\"",
    "support": [],
    "tier": "automated",
    "timeout": 300,
@@ -16544,7 +16544,7 @@
    ],
    "tier": "automated",
    "timeout": 1800,
-   "title": "dashboard driven by mouse in a real browser: five sections, every page, New design to a finished run, Results, Trials, Settings, theme, offline banner and Retry; screenshots"
+   "title": "dashboard driven by mouse in a real browser: the six sections, Settings, the Chat toggle and the Jobs popover, every page, New design to a finished run, Results, Trials, Settings, theme, offline banner and Retry; screenshots"
   },
   {
    "axes": {},

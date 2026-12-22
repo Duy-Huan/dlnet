@@ -6,6 +6,7 @@ matrix, when an automated scenario asserts nothing, or when a committed generate
 """
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -337,3 +338,66 @@ def test_upgrade_plan_needs_both_packages_and_two_versions(tmp_path):
     old = tmp_path / "DLNet-2.5.0-linux-x64.rpm"
     old.write_bytes(b"x")
     assert rm.plan_upgrade(None, "2.6.0", None, old) == ("2.5.0", "2.6.0")
+
+
+# ------------------------------------------------------------------ the browser drives follow the shell
+
+
+def _support(name):
+    import importlib
+
+    sup = str(MATRIX / "support")
+    if sup not in sys.path:
+        sys.path.insert(0, sup)
+    return importlib.import_module(name)
+
+
+def test_start_skills_follows_the_packaged_skill_list(matrix):
+    sc = next(s for s in matrix["scenarios"] if s["id"] == "START-skills")
+    blob = " ".join(sc["expect"]) + sc["steps"]
+    assert not re.search(r"(installed|removed) \d+ skills", blob), "a hard-coded skill count"
+    assert "dlnet skills list" in sc["steps"] and "wc -l" in sc["steps"]
+    assert sc["expect"].count("stdout contains: SKILLS-INSTALLED-ALL") == 1
+    assert sc["expect"].count("stdout contains: SKILLS-REMOVED-ALL") == 1
+
+
+def test_drive_sections_are_the_nav_of_the_shell():
+    ud = _support("ui_drive")
+    html = (ROOT / "dlnet" / "ui" / "index.html").read_text(encoding="utf-8")
+    nav = re.findall(r'data-nav="(\w+)" href="(#/\w+)"', html)
+    top = [(k, h) for k, h in nav if k != "settings"]
+    assert [h for _, h in ud.SECTIONS] == [h for _, h in top]
+    assert "settings-link" in html and "chat-toggle" in html and "jobs-toggle" in html
+    for old in ("#/start", "#/designs", "#/lab", "#/files", "#/connect"):
+        assert old not in [h for _, h in ud.PAGES]
+
+
+def test_drive_pages_are_routes_of_the_router():
+    ud = _support("ui_drive")
+    router = (ROOT / "dlnet" / "ui" / "js" / "router.js").read_text(encoding="utf-8")
+    keys = set(re.findall(r'^  "([a-z/]+)": \{ view:', router, re.MULTILINE))
+    for _, h in ud.PAGES:
+        assert h.removeprefix("#/") in keys, h
+
+
+def test_drives_use_the_chrome_controls_of_the_shell():
+    src = (MATRIX / "support" / "ui_drive.py").read_text(encoding="utf-8")
+    for needle in ("#chat-toggle", "#jobs-toggle", "#settings-link", "def chrome_tools"):
+        assert needle in src, needle
+    for stale in ("five sections", "#main-nav a[href='#/start", "Designs"):
+        assert stale not in src, stale
+
+
+def test_chat_drive_runs_against_the_dock_and_stays_pending_on_a_placeholder():
+    cd = _support("chat_drive")
+    src = (MATRIX / "support" / "chat_drive.py").read_text(encoding="utf-8")
+    assert "#chat-toggle" in src and "no Chat section in the navigation" not in src
+    dock = (ROOT / "dlnet" / "ui" / "js" / "chat_dock.js").read_text(encoding="utf-8")
+    placeholder = "chat-body" in dock and "chat.empty" in dock
+    sc = {s["id"]: s for s in json.loads(gen.MATRIX_JSON.read_text(encoding="utf-8"))["scenarios"]}
+    for mode in ("mouse", "keyboard"):
+        pending = sc[f"CHAT-drive-{mode}"].get("pending", "")
+        assert bool(pending) == placeholder
+        if pending:
+            assert "dock" in pending and "2.9.0" in pending
+    assert cd.CHAT_NAMES["nav"] == r"^chat$"
