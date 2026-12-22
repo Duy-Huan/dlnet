@@ -184,16 +184,50 @@ class PatchStore:
         return self.cube[ys[:, :, None], xs[:, None, :]].permute(0, 3, 1, 2).contiguous()
 
 
+def _block_sizes(split, block, patch):
+    """Block sizes to try: the requested one, then smaller ones (a quarter less each time, never
+    below patch + 2: a smaller block has no pixel whose patch stays inside it). A coarse block
+    grid of a small scene can put all of one class into the validation/test blocks; smaller
+    blocks spread the classes over the splits. Whole blocks still go to one split and patches that
+    touch another split are dropped, so the split stays leak-free at every size."""
+    sizes = [block]
+    while split == "block" and max(sizes[-1] * 3 // 4, patch + 2) < sizes[-1]:
+        sizes.append(max(sizes[-1] * 3 // 4, patch + 2))
+    return sizes
+
+
 def build(cube, gt, split="pixel", seed=0, patch=9, pca=30, frac=None, block=16) -> dict:
     """Split, fit the spectral stem on TRAIN pixels only, and return the data dict for Trainer."""
     frac = tuple(frac) if frac else DEFAULT_FRAC[split]
-    rows, cols, labels, sid, keep, info = make_split(gt, split, seed, frac, patch, block)
+    best = None
+    for b in _block_sizes(split, block, patch):
+        cand = make_split(gt, split, seed, frac, patch, b)
+        sid_k = cand[3][cand[4]]
+        n_cls = len(np.unique(cand[2][cand[4]][sid_k == 0]))
+        usable = all(np.any(sid_k == i) for i in (0, 1, 2))
+        if best is None or (usable, n_cls) > best[0]:  # earlier (larger) blocks win ties
+            best = ((usable, n_cls), b, cand)
+        if usable and n_cls == len(cand[5]["classes"]):
+            break  # every class is in train
+    assert best is not None  # _block_sizes always yields at least the requested size
+    _, block, (rows, cols, labels, sid, keep, info) = best  # the block size actually used
     r, c, y, s = rows[keep], cols[keep], labels[keep], sid[keep]
     tr = s == 0
     sizes = {n: int((s == i).sum()) for n, i in (("train", 0), ("val", 1), ("test", 2))}
     if min(sizes.values()) == 0:
         raise ValueError(
             f"a split is empty ({sizes}); use a smaller --block-size / --patch or larger --frac"
+        )
+
+    seen = np.unique(y[tr])
+    if len(seen) < 2:  # no classifier (nor a reference) can be fitted on one class
+        K = len(info["classes"])
+        miss = [info["classes"][k] for k in range(K) if k not in set(seen.tolist())]
+        raise ValueError(
+            f"the {split} split leaves only {len(seen)} class in the training set "
+            f"({int(tr.sum())} training pixels; classes missing from train: {miss}). "
+            "Use a smaller --block-size or --patch (patches that touch another split are dropped), "
+            "a larger --frac, or more labelled pixels"
         )
 
     spec = cube[r[tr], c[tr]].astype(np.float64)

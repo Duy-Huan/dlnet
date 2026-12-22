@@ -114,7 +114,7 @@ Results: `dlnet_out/leaderboard.md` and `dlnet_out/top1_*/ ...` (every package i
 ## Notes on HSI evaluation
 - `--split auto` (the default): `block` when `--patch` > 1, else `pixel`.
 - `--split pixel`: few-shot split by pixel, but the train/test patches overlap so OA is usually inflated; with `--patch` > 1 the leaderboard marks the split as leaky and declares no win.
-- `--split block`: split by non-overlapping blocks, dropping pixels whose patch touches another split's region. The numbers are more honest.
+- `--split block`: split by non-overlapping blocks, dropping pixels whose patch touches another split's region. The numbers are more honest. If the requested block puts some classes only in validation/test (small scenes), smaller blocks are tried (never below patch + 2) so every class is in train; if fewer than two classes can reach train, the run stops with `E-DATA-UNUSABLE` and says what to change. The block size used is stored in `config.yaml`.
 - The ranking is only an estimate from a small budget; ranks in the same `group` may swap after full training.
 
 ## Development

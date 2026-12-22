@@ -656,6 +656,10 @@ def _extras_md(extras) -> list:
         md.append(f"\n## Budget: {bu['budget']} ({unit})\n")
         md.append(f"Wall clock {bu['wall_seconds']} s, {bu['epochs_trained']} epochs trained, "
                   f"overrun {bu['overrun_pct']}%.\n")  # fmt: skip
+        thr = bu.get("threads")
+        if thr:
+            md.append(f"Threads: {thr} (torch, BLAS, OpenMP); results depend on it, "
+                      f"add `--threads {thr}` to repeat this run.\n")  # fmt: skip
         md.append("| stage | seconds | epochs |\n|---|---|---|")
         md += [f"| {d['stage']} | {d['seconds']} | {d['epochs']:.0f} |" for d in bu["stages"]]
     return md
