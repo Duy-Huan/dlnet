@@ -12,9 +12,10 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 ROOT = Path(SPECPATH).parent  # noqa: F821 (defined by PyInstaller)
 
 hidden = collect_submodules("dlnet") + collect_submodules("sklearn") + [
-    "scipy.special._cdflib", "pandas", "yaml", "threadpoolctl",
+    "scipy.special._cdflib", "pandas", "yaml", "threadpoolctl", "certifi",
 ]
 datas = collect_data_files("dlnet", include_py_files=True, excludes=["**/__pycache__/**"])
+datas += collect_data_files("certifi")  # CA bundle for HTTPS when the system has none
 
 a = Analysis(  # noqa: F821
     [str(ROOT / "packaging" / "entry.py")],

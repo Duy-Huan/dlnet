@@ -9,7 +9,7 @@ from typing import ClassVar
 import numpy as np
 
 from .. import hsi_data, threads, zoo
-from ..cli_util import CliError
+from ..cli_util import EXIT_DATA, CliError, log
 from ..core import compute_metrics
 from ..profile import capacity_hint, intrinsic_dim_report, rounded, twonn_intrinsic_dim
 from ..zoo import families
@@ -176,16 +176,19 @@ class HSIPlugin(DomainPlugin):
             raise CliError("--patch must be odd", error_id="E-OPTION-VALUE")
         cube, gt = hsi_data.load(args.data, args.gt, args.cube_key, args.gt_key)
         frac = tuple(float(x) for x in args.frac.split(",")) if args.frac else None
-        d = hsi_data.build(
-            cube,
-            gt,
-            split=self.split_mode(args),
-            seed=args.seed,
-            patch=args.patch,
-            pca=args.pca,
-            frac=frac,
-            block=args.block_size,
-        )
+        try:
+            d = hsi_data.build(
+                cube,
+                gt,
+                split=self.split_mode(args),
+                seed=args.seed,
+                patch=args.patch,
+                pca=args.pca,
+                frac=frac,
+                block=args.block_size,
+            )
+        except ValueError as e:  # a split that cannot be used: a message, not a traceback
+            raise CliError(f"hsi: {e}", EXIT_DATA, error_id="E-DATA-UNUSABLE") from None
         d["info"]["multilinear_rank_99"] = hsi_data.multilinear_rank(cube)
         d["info"]["multilinear_rank_levels"] = {
             str(e): hsi_data.multilinear_rank(cube, energy=e) for e in (0.9, 0.95, 0.99)
@@ -310,7 +313,11 @@ class HSIPlugin(DomainPlugin):
             for name, models in fits.items():
                 t0, best = time.time(), None
                 for m in models:
-                    m.fit(F["tr"], data["y_raw"]["tr"])
+                    try:
+                        m.fit(F["tr"], data["y_raw"]["tr"])
+                    except ValueError as e:  # e.g. one class in train: skip, say why
+                        log(f"[reference] {name} skipped: {e}")
+                        break
                     res = {"name": name, "seconds": round(time.time() - t0, 1)}
                     for sp in ("va", "te"):
                         pred = np.asarray(m.predict(F[sp]))
@@ -319,7 +326,16 @@ class HSIPlugin(DomainPlugin):
                         )
                     if best is None or res["va"]["score"] > best["va"]["score"]:
                         best = res
-                out.append(best)
+                if best is not None:
+                    out.append(best)
+        if not out:
+            raise CliError(
+                "hsi: no reference baseline could be fitted on the training split (it has "
+                f"{len(set(data['y_raw']['tr'].tolist()))} class); use a smaller --block-size or "
+                "--patch, a larger --frac, or more labelled pixels",
+                EXIT_DATA,
+                error_id="E-DATA-UNUSABLE",
+            )
         out.sort(key=lambda r: -r["va"]["score"])
         return out
 

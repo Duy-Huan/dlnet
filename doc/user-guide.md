@@ -266,7 +266,7 @@ Candidates are built one at a time when their turn comes (since v1.0.2), so memo
 2. **Classical baselines** and the **verdict** (`beats_reference`): "yes" only when top-1 beats the best baseline on validation by more than the noise **and** beats every baseline on test by more than the sampling error of the test set, **and** the split has no leakage (an HSI `--split pixel` with patches does) **and** the top-1 has at least two runs (with one run the +/- is only the validation sampling error, so the leaderboard says "Indicative, single seed" and declares no win; a larger `--budget` gives the best models 3 seeds). "No" means you should consider the classical baseline first.
 3. **Objective and Pareto front**.
 4. **Zero-cost proxies**: correlation with real training results (for reference only).
-5. **Budget**: seconds and epochs per stage (load, reference, generate, proxies, seed_selection, search, evolution, hparams, export), number of threads, percentage over budget.
+5. **Budget**: seconds and epochs per stage (load, reference, generate, proxies, seed_selection, search, evolution, hparams, export), number of threads (a `Threads: N` line; add `--threads N` to repeat a run), percentage over budget.
 
 Result integrity (what the warnings mean):
 - **Failed runs.** If a seed or split run of a model raised an error (for example out of memory) or diverged, it is not counted: `runs` shows fewer runs, `failed_runs` in `leaderboard.json` lists them, and a warning appears. When the Top-K models have different numbers of runs, the verdict lists `seed_counts` and `unequal_seeds`.
