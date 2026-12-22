@@ -155,7 +155,7 @@ def ui_scenarios(inv: dict) -> list[dict]:
         ),
         sc(
             "UI-drive-mouse",
-            "dashboard driven by mouse in a real browser: five sections, every page, New design to a finished run, Results, Trials, Settings, theme, offline banner and Retry; screenshots",
+            "dashboard driven by mouse in a real browser: the six sections, Settings, the Chat toggle and the Jobs popover, every page, New design to a finished run, Results, Trials, Settings, theme, offline banner and Retry; screenshots",
             "UI",
             covers=pages + states,
             needs=["browser-drive"],
@@ -301,11 +301,14 @@ def start_scenarios() -> list[dict]:
     out.append(sc(
         "START-skills", "`dlnet skills` lists, shows, installs into a client folder and uninstalls without touching others",
         "START", covers=["cli:skills:--dest", "cli:skills:--json"], timeout=300,
-        steps='dlnet skills list; dlnet skills show dlnet-quickstart | head -n 3; '
-              'mkdir -p "$SCRATCH/sk/mine"; dlnet skills install claude --dest "$SCRATCH/sk"; '
-              'ls "$SCRATCH/sk"; dlnet skills uninstall claude --dest "$SCRATCH/sk"; ls "$SCRATCH/sk"',
+        steps='N=$(dlnet skills list | wc -l); echo "packaged skills: $N"; dlnet skills list; '
+              'dlnet skills show dlnet-quickstart | head -n 3; '
+              'mkdir -p "$SCRATCH/sk/mine"; out=$(dlnet skills install claude --dest "$SCRATCH/sk"); echo "$out"; '
+              'case "$out" in "installed $N skills"*) echo SKILLS-INSTALLED-ALL;; esac; '
+              'ls "$SCRATCH/sk"; out=$(dlnet skills uninstall claude --dest "$SCRATCH/sk"); echo "$out"; '
+              'case "$out" in "removed $N skills"*) echo SKILLS-REMOVED-ALL;; esac; ls "$SCRATCH/sk"',
         expect=["stdout contains: dlnet-design-workflow", "stdout contains: name: dlnet-quickstart",
-                "stdout contains: installed 9 skills", "stdout contains: removed 9 skills",
+                "stdout contains: SKILLS-INSTALLED-ALL", "stdout contains: SKILLS-REMOVED-ALL",
                 "stdout contains: mine", "stdout not contains: Traceback"],
     ))  # fmt: skip
     return out
@@ -347,7 +350,7 @@ def research2_scenarios() -> list[dict]:
 
 
 def chat_scenarios() -> list[dict]:
-    """The Chat page of v2.7.0 (upgrade/v2.7.0.md), written before the feature.
+    """The Chat of v2.7.0 (the dock, since 2.9.0) (upgrade/v2.7.0.md), written before the feature.
 
     `pending` makes the runner report PENDING while the page is missing (the driver prints
     `CHAT FEATURE MISSING`), a FAIL if it crashes, and UNEXPECTED PASS once it works. They cover no
@@ -368,12 +371,12 @@ def chat_scenarios() -> list[dict]:
         out.append(
             sc(
                 f"CHAT-drive-{mode}",
-                f"Chat page by {mode} against fake claude / codex / agy CLIs on PATH: {what}",
+                f"Chat dock by {mode} against fake claude / codex / agy CLIs on PATH: {what}",
                 "CHAT",
                 needs=["browser-drive"],
                 support=["lib.py", "ui_drive.py", "chat_drive.py", "fake_agent.py"],
                 timeout=1500,
-                pending="v2.7.0 Chat page (upgrade/v2.7.0.md) is not built yet",
+                pending="v2.7.0 Chat (upgrade/v2.7.0.md) is not built yet: the Chat dock of 2.9.0 is a placeholder",
                 steps=f'/opt/qa-pw/bin/python "$SUPPORT/chat_drive.py" {mode}',
                 expect=["exit 0", f"stdout matches: CHAT_DRIVE_{mode.upper()} DONE ok=\\d+ bad=0"],
             )

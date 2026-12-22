@@ -285,10 +285,12 @@ def make_data(kind: str, directory: str) -> dict:
         np.savez(out["path"], X=X, y=y)
         out["plugin"] = "image_segmentation"
     elif kind == "hsi":
-        h = w = 24
-        gt = np.zeros((h, w), dtype=np.int64)
-        gt[: h // 2, : w // 2], gt[: h // 2, w // 2 :] = 1, 2
-        gt[h // 2 :, : w // 2], gt[h // 2 :, w // 2 :] = 3, 4
+        # 48x48 = 3x3 blocks of the default block size 16. The four classes run in diagonal stripes
+        # two pixels wide, so the interior of every block (what a patch of 9 keeps inside it) holds
+        # all four classes and the default block split puts every class in train, val and test.
+        h = w = 48
+        rr, cc = np.mgrid[0:h, 0:w]
+        gt = ((rr // 2 + cc // 2) % 4 + 1).astype(np.int64)
         base = np.cumsum(rng.normal(size=(4, 10)), axis=1)
         cube = base[gt - 1] + rng.normal(scale=0.8, size=(h, w, 10))
         np.savez(out["path"], cube=cube.astype(np.float32), gt=gt)
