@@ -3130,3 +3130,25 @@ def test_update_without_a_release_asset_for_this_install_says_so(monkeypatch, ki
     monkeypatch.setattr(selfmanage, "platform_tag", lambda: plat)
     with pytest.raises(selfmanage.SelfManageError, match="no release asset for this .*npm"):
         selfmanage.update(yes=True)
+
+
+@pytest.mark.regression
+def test_ui_static_files_fetched_by_release_smoke_tests_exist():
+    """v2.9.0 release blocked: scripts/build_installer.py smoke-tested js/pages/start.js, which the
+    new dashboard shell removed (home.js replaced it). Every static file a smoke script fetches
+    must exist under dlnet/ui, so a UI rename cannot break the installers again."""
+    import ast
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    checked = 0
+    for script in ("scripts/build_installer.py", "scripts/test_container.py"):
+        tree = ast.parse((root / script).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.For) and isinstance(node.iter, ast.Tuple):
+                names = [e.value for e in node.iter.elts if isinstance(e, ast.Constant)]
+                if "js/main.js" in names:
+                    for name in names:
+                        assert (root / "dlnet" / "ui" / name).is_file(), f"{script}: {name}"
+                        checked += 1
+    assert checked >= 8
