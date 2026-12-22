@@ -401,3 +401,26 @@ def test_chat_drive_runs_against_the_dock_and_stays_pending_on_a_placeholder():
         if pending:
             assert "dock" in pending and "2.9.0" in pending
     assert cd.CHAT_NAMES["nav"] == r"^chat$"
+
+
+def test_qa_hsi_scene_survives_the_default_block_split(tmp_path):
+    """DD-hsi and PW-017..021 run the HSI defaults (patch 9, block split, block 16): the scene must
+    keep every class in train, val and test after the patch margin, at the first block size."""
+    import numpy as np
+
+    from dlnet import hsi_data
+
+    lib = _support("lib")
+    out = lib.make_data("hsi", str(tmp_path))
+    z = np.load(out["path"])
+    gt = z["gt"]
+    assert z["cube"].shape[:2] == gt.shape and gt.min() == 1  # every pixel is labelled
+    for seed in (0, 1, 2):
+        split = hsi_data.make_split(gt, "block", seed, hsi_data.DEFAULT_FRAC["block"], 9, 16)
+        _rows, _cols, labels, sid, keep, info = split
+        k = len(info["classes"])
+        assert k == 4
+        for part in (0, 1, 2):
+            got = np.unique(labels[keep & (sid == part)])
+            assert len(got) == k, (seed, part, got.tolist())
+    assert gt.size <= 64 * 64, "keep the scene small: the rows run it many times"
