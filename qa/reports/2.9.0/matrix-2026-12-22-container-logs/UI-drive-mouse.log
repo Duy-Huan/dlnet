@@ -1,0 +1,182 @@
+OK dlnet ui starts
+OK [mouse] Home renders
+OK [mouse] Home has one h1
+OK [mouse] Home: every control has a name
+OK [mouse] Home: English only
+OK [mouse] Home: screenshot
+OK [mouse] Home: no console / page / network error
+OK [mouse] Projects renders
+OK [mouse] Projects has one h1
+OK [mouse] Projects: every control has a name
+OK [mouse] Projects: English only
+OK [mouse] Projects: screenshot
+OK [mouse] Projects: no console / page / network error
+OK [mouse] Editor renders
+OK [mouse] Editor has one h1
+OK [mouse] Editor: every control has a name
+OK [mouse] Editor: English only
+OK [mouse] Editor: screenshot
+OK [mouse] Editor: no console / page / network error
+OK [mouse] Toolbox renders
+OK [mouse] Toolbox has one h1
+OK [mouse] Toolbox: every control has a name
+OK [mouse] Toolbox: English only
+OK [mouse] Toolbox: screenshot
+OK [mouse] Toolbox: no console / page / network error
+OK [mouse] Examples renders
+OK [mouse] Examples has one h1
+OK [mouse] Examples: every control has a name
+OK [mouse] Examples: English only
+OK [mouse] Examples: screenshot
+OK [mouse] Examples: no console / page / network error
+OK [mouse] Results renders
+OK [mouse] Results has one h1
+OK [mouse] Results: every control has a name
+OK [mouse] Results: English only
+OK [mouse] Results: screenshot
+OK [mouse] Results: no console / page / network error
+OK [mouse] New design (More options) renders
+OK [mouse] New design (More options) has one h1
+OK [mouse] New design (More options): every control has a name
+OK [mouse] New design (More options): English only
+OK [mouse] New design (More options): screenshot
+OK [mouse] New design (More options): no console / page / network error
+OK [mouse] Files renders
+OK [mouse] Files has one h1
+OK [mouse] Files: every control has a name
+OK [mouse] Files: English only
+OK [mouse] Files: screenshot
+OK [mouse] Files: no console / page / network error
+OK [mouse] Trials renders
+OK [mouse] Trials has one h1
+OK [mouse] Trials: every control has a name
+OK [mouse] Trials: English only
+OK [mouse] Trials: screenshot
+OK [mouse] Trials: no console / page / network error
+OK [mouse] Jobs renders
+OK [mouse] Jobs has one h1
+OK [mouse] Jobs: every control has a name
+OK [mouse] Jobs: English only
+OK [mouse] Jobs: screenshot
+OK [mouse] Jobs: no console / page / network error
+OK [mouse] Commands renders
+OK [mouse] Commands has one h1
+OK [mouse] Commands: every control has a name
+OK [mouse] Commands: English only
+OK [mouse] Commands: screenshot
+OK [mouse] Commands: no console / page / network error
+OK [mouse] Models renders
+OK [mouse] Models has one h1
+OK [mouse] Models: every control has a name
+OK [mouse] Models: English only
+OK [mouse] Models: screenshot
+OK [mouse] Models: no console / page / network error
+OK [mouse] Settings renders
+OK [mouse] Settings has one h1
+OK [mouse] Settings: every control has a name
+OK [mouse] Settings: English only
+OK [mouse] Settings: screenshot
+OK [mouse] Settings: no console / page / network error
+OK [mouse] AI connect renders
+OK [mouse] AI connect has one h1
+OK [mouse] AI connect: every control has a name
+OK [mouse] AI connect: English only
+OK [mouse] AI connect: screenshot
+OK [mouse] AI connect: no console / page / network error
+OK [mouse] Settings / System renders
+OK [mouse] Settings / System has one h1
+OK [mouse] Settings / System: every control has a name
+OK [mouse] Settings / System: English only
+OK [mouse] Settings / System: screenshot
+OK [mouse] Settings / System: no console / page / network error
+OK [mouse] Workspace renders
+OK [mouse] Workspace has one h1
+OK [mouse] Workspace: every control has a name
+OK [mouse] Workspace: English only
+OK [mouse] Workspace: screenshot
+OK [mouse] Workspace: no console / page / network error
+OK click Home opens #/home
+OK the Home link is marked as the current page
+OK click Projects opens #/projects
+OK the Projects link is marked as the current page
+OK click Editor opens #/editor
+OK the Editor link is marked as the current page
+OK click Toolbox opens #/toolbox
+OK the Toolbox link is marked as the current page
+OK click Examples opens #/examples
+OK the Examples link is marked as the current page
+OK click Results opens #/results
+OK the Results link is marked as the current page
+OK an unknown page is explained
+OK an unknown run is explained
+OK the theme buttons in Settings change the theme
+OK [mouse] right after Run the page is not an error view
+OK [mouse] the design started in the browser finishes
+OK [mouse] the Jobs page shows it as finished
+OK [mouse] Results lists the new run once the job is over
+OK [mouse] the run page shows a leaderboard
+OK [mouse] Trials page opens after a design
+OK [mouse] Settings / System shows the installation checks
+OK [mouse] no console / network error in the journey
+OK a stopped server is reported on the open page
+token before reload: wPG92q
+Traceback (most recent call last):
+  File "/tmp/dlnet-qa-support/ui_drive.py", line 538, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/tmp/dlnet-qa-support/ui_drive.py", line 526, in main
+    (run_mouse if mode == "mouse" else run_keyboard)(d, rep, base, data["path"])
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/dlnet-qa-support/ui_drive.py", line 355, in run_mouse
+    offline_retry(d, rep)
+    ~~~~~~~~~~~~~^^^^^^^^
+  File "/tmp/dlnet-qa-support/ui_drive.py", line 296, in offline_retry
+    d.settle(1)
+    ~~~~~~~~^^^
+  File "/tmp/dlnet-qa-support/ui_drive.py", line 93, in settle
+    self.page.wait_for_function(
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        "document.querySelector('main') && document.querySelector('main').innerText.trim().length > 0",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        timeout=15000,
+        ^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/qa-pw/lib/python3.15/site-packages/playwright/sync_api/_generated.py", line 21502, in wait_for_function
+    self._sync(
+    ~~~~~~~~~~^
+        self._impl_obj.wait_for_function(
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<4 lines>...
+        )
+        ^
+    )
+    ^
+  File "/opt/qa-pw/lib/python3.15/site-packages/playwright/_impl/_sync_base.py", line 125, in _sync
+    return task.result()
+           ~~~~~~~~~~~^^
+  File "/opt/qa-pw/lib/python3.15/site-packages/playwright/_impl/page.py", line 1611, in wait_for_function
+    return await self._main_frame.wait_for_function(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        expression=expression, arg=arg, timeout=timeout, polling=polling
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/opt/qa-pw/lib/python3.15/site-packages/playwright/_impl/frame.py", line 1197, in wait_for_function
+    result = await self._channel.waitForFunction(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<8 lines>...
+    )
+    ^
+  File "/opt/qa-pw/lib/python3.15/site-packages/playwright/_impl/channel_owner.py", line 410, in _mapped
+    return mapper(await awaitable)
+                  ^^^^^^^^^^^^^^^
+  File "/opt/qa-pw/lib/python3.15/site-packages/playwright/_impl/channel_owner.py", line 394, in finish
+    raise e from None
+  File "/opt/qa-pw/lib/python3.15/site-packages/playwright/_impl/channel_owner.py", line 353, in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/qa-pw/lib/python3.15/site-packages/playwright/_impl/utils/zones.py", line 58, in run_async
+    return await func()
+           ^^^^^^^^^^^^
+playwright._impl._errors.TimeoutError: Page.wait_for_function: Timeout 15000ms exceeded.

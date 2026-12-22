@@ -1,0 +1,34 @@
+result: ok=False rc=1
+ast):
+  File "entry.py", line 10, in <module>
+  File "dlnet/cli.py", line 500, in main
+  File "dlnet/cli.py", line 572, in _main
+  File "dlnet/cli.py", line 668, in _dispatch_rest
+  File "dlnet/design_run.py", line 191, in design
+  File "dlnet/design_run.py", line 824, in _design
+  File "dlnet/design_run.py", line 320, in _reference
+  File "dlnet/plugins/hsi.py", line 313, in reference
+  File "sklearn/base.py", line 1403, in wrapper
+  File "sklearn/svm/_base.py", line 221, in fit
+  File "sklearn/svm/_base.py", line 786, in _validate_targets
+ValueError: The number of classes has to be greater than one; got 1 class
+[PYI-13903:ERROR] Failed to execute script 'entry' due to unhandled exception!
+
+ROW FAIL Fail: cli design [none]: a traceback reached the user:
+rs are optimistic
+[reference] classical baselines on the same split(s)
+Traceback (most recent call last):
+  File "entry.py", line 10, in <module>
+  File "dlnet/cli.py", line 500, in main
+  File "dlnet/cli.py", line 572, in _main
+  File "dlnet/cli.py", line 668, in _dispatch_rest
+  File "dlnet/design_run.py", line 191, in design
+  File "dlnet/design_run.py", line 824, in _design
+  File "dlnet/design_run.py", line 320, in _reference
+  File "dlnet/plugins/hsi.py", line 313, in reference
+  File "sklearn/base.py", line 1403, in wrapper
+  File "sklearn/svm/_base.py", line 221, in fit
+  File "sklearn/svm/_base.py", line 786, in _validate_targets
+ValueError: The number of classes has to be greater than one; got 1 class
+[PYI-13903:ERROR] Failed to execute script 'entry' due to unhandled exception!
+

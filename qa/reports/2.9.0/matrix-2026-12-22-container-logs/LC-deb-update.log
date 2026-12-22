@@ -1,0 +1,9 @@
+OK deb installs
+OK dlnet is on PATH
+OK dlnet --version is 2.9.0
+BAD update --check reaches the release feed (exit 2): dlnet update: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1011)>
+BAD no TLS error or traceback: dlnet update: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1011)>
+BAD update without --yes prints a plan: dlnet update: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1011)>
+OK the plan changed nothing
+BAD the plan names the channel: dlnet update: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1011)>
+LIFECYCLE DONE ok=4 bad=4
