@@ -56,7 +56,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import cli_util, jsonsafe, mcp_server, mcp_tools, service
+from . import cli_util, jsonsafe, mcp_server, mcp_tools, netutil, service
 from .service import ServiceError
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1", "[::1]")
@@ -192,6 +192,7 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "dlnet-mcp"
     sys_version = ""
     timeout = SOCKET_TIMEOUT  # socket timeout of every connection (StreamRequestHandler.setup)
+    body_unread = False  # a POST/PUT body not read yet: an early answer must settle it (BUG-016)
 
     # set by make_server on the server object
     @property
@@ -216,7 +217,13 @@ class Handler(BaseHTTPRequestHandler):
             if isinstance(body, bytes)
             else jsonsafe.dumps(body, default=str).encode()
         )
+        close = False
+        if self.body_unread:
+            self.body_unread = False
+            close = netutil.settle_unread_body(self)
         self.send_response(code)
+        if close:
+            self.send_header("Connection", "close")
         if raw or code not in (202, 204):
             self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(raw)))
@@ -292,7 +299,9 @@ class Handler(BaseHTTPRequestHandler):
             self._fail(413, f"body of {n:,} bytes is over the limit of {limit:,}")
             self.close_connection = True
             return None
-        return self.rfile.read(n)
+        raw = self.rfile.read(n)
+        self.body_unread = False
+        return raw
 
     def _route(self) -> tuple[str, str]:
         path = urllib.parse.urlsplit(self.path).path
@@ -356,6 +365,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._fail(404, "unknown session")
 
     def do_PUT(self):
+        self.body_unread = True
         kind, rest = self._route()
         if kind != "files":
             self._fail(
@@ -365,6 +375,7 @@ class Handler(BaseHTTPRequestHandler):
             self._upload(rest)
 
     def do_POST(self):
+        self.body_unread = True
         kind, _ = self._route()
         if kind != "mcp":
             self._fail(404, "POST goes to /mcp")
@@ -602,6 +613,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(chunk)
 
     def _upload(self, rel: str):
+        self.body_unread = False  # every refusal below closes the connection itself; no draining
         ws = self.proto.svc.ws
         try:
             full = ws.path(rel)

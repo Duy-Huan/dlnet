@@ -154,3 +154,5 @@ Training recipe (`core.RECIPE`, `--recipe`): `modern` adds image augmentation (`
 - `# pragma: no cover - <reason>` is only for lines CI cannot run: those that need a CUDA GPU (2 lines in `dlnet/core.py`) or run only on Windows (2 lines in `dlnet/service.py`).
 - Regression tests (`pytest -m regression`): `tests/test_regression.py`, `test_regression_v18.py`, `test_regression_v19.py`. Each test fails on the code before the corresponding bug fix.
 - Tests for refusal branches and fallback branches: `tests/test_cov_*.py`.
+
+HTTP servers (`ui_server.py`, `mcp_http.py`): an answer sent before the POST/PUT body was read goes through `netutil.settle_unread_body` (body up to 1 MiB read and dropped, else `Connection: close`), so a rejected request never corrupts the next one on a keep-alive connection.
