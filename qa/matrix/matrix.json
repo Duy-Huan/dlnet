@@ -2283,6 +2283,45 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:example",
+    "cli:example:--git",
+    "cli:example:--github",
+    "cli:example:--json",
+    "cli:example:--name",
+    "cli:example:--out",
+    "cli:example:--private",
+    "cli:example:--public",
+    "cli:example:--timeout",
+    "cli:example:--to",
+    "cli:example:action",
+    "cli:example:target"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_example DONE ok=12 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-example",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" example",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet example`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:gan",
     "cli:gan:--amp",
     "cli:gan:--budget",
@@ -2318,6 +2357,133 @@
    "tier": "automated",
    "timeout": 240,
    "title": "`dlnet gan`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:git",
+    "cli:git:--all",
+    "cli:git:--base",
+    "cli:git:--branch",
+    "cli:git:--choice",
+    "cli:git:--complete",
+    "cli:git:--confirm-force",
+    "cli:git:--force",
+    "cli:git:--hunk",
+    "cli:git:--json",
+    "cli:git:--limit",
+    "cli:git:--message",
+    "cli:git:--name",
+    "cli:git:--no-backup",
+    "cli:git:--op",
+    "cli:git:--override-reason",
+    "cli:git:--path",
+    "cli:git:--remote",
+    "cli:git:--repo",
+    "cli:git:--rev",
+    "cli:git:--staged",
+    "cli:git:--stash",
+    "cli:git:action",
+    "cli:git:targets"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_git DONE ok=24 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-git",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" git",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet git`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:github",
+    "cli:github:--confirm",
+    "cli:github:--confirm-delete",
+    "cli:github:--description",
+    "cli:github:--json",
+    "cli:github:--limit",
+    "cli:github:--notes",
+    "cli:github:--op",
+    "cli:github:--private",
+    "cli:github:--push",
+    "cli:github:--repo",
+    "cli:github:--set",
+    "cli:github:--state",
+    "cli:github:--title",
+    "cli:github:action",
+    "cli:github:target"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_github DONE ok=16 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-github",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" github",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet github`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:ide",
+    "cli:ide:--bind",
+    "cli:ide:--folder",
+    "cli:ide:--json",
+    "cli:ide:--port",
+    "cli:ide:action"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_ide DONE ok=6 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-ide",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" ide",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet ide`: help, every subcommand and option is accepted"
   },
   {
    "axes": {},
@@ -2614,6 +2780,39 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:plot",
+    "cli:plot:--json",
+    "cli:plot:--out",
+    "cli:plot:--run",
+    "cli:plot:action",
+    "cli:plot:name"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_plot DONE ok=6 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-plot",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" plot",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet plot`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:plugins",
     "cli:plugins:--json"
    ],
@@ -2638,6 +2837,43 @@
    "tier": "automated",
    "timeout": 240,
    "title": "`dlnet plugins`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:project",
+    "cli:project:--default-branch",
+    "cli:project:--json",
+    "cli:project:--name",
+    "cli:project:--no-git",
+    "cli:project:--repo",
+    "cli:project:--set",
+    "cli:project:--work-branch",
+    "cli:project:action",
+    "cli:project:target"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_project DONE ok=10 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-project",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" project",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet project`: help, every subcommand and option is accepted"
   },
   {
    "axes": {},
@@ -3137,6 +3373,77 @@
    "tier": "automated",
    "timeout": 240,
    "title": "`dlnet update`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:version",
+    "cli:version:--json",
+    "cli:version:--message",
+    "cli:version:--no-backup",
+    "cli:version:--no-push",
+    "cli:version:--repo",
+    "cli:version:--title",
+    "cli:version:action",
+    "cli:version:tag"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_version DONE ok=9 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-version",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" version",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet version`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:worktree",
+    "cli:worktree:--base",
+    "cli:worktree:--branch",
+    "cli:worktree:--force",
+    "cli:worktree:--json",
+    "cli:worktree:--repo",
+    "cli:worktree:action",
+    "cli:worktree:name"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_worktree DONE ok=8 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-worktree",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" worktree",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet worktree`: help, every subcommand and option is accepted"
   },
   {
    "axes": {},
@@ -7051,6 +7358,7 @@
     "mcp:tool:dlnet_design",
     "mcp:tool:dlnet_doctor",
     "mcp:tool:dlnet_env",
+    "mcp:tool:dlnet_example",
     "mcp:tool:dlnet_explain",
     "mcp:tool:dlnet_export",
     "mcp:tool:dlnet_fetch",
@@ -7067,6 +7375,7 @@
     "mcp:tool:dlnet_read_file",
     "mcp:tool:dlnet_skills",
     "mcp:tool:dlnet_sweep",
+    "mcp:tool:dlnet_toolbox",
     "mcp:tool:dlnet_train",
     "mcp:tool:dlnet_trial",
     "mcp:tool:dlnet_trial_compare",
@@ -16707,6 +17016,9 @@
     "ui:api:/api/command",
     "ui:api:/api/commands",
     "ui:api:/api/doctor",
+    "ui:api:/api/ide",
+    "ui:api:/api/ide/start",
+    "ui:api:/api/ide/stop",
     "ui:api:/api/import",
     "ui:api:/api/job/cancel",
     "ui:api:/api/job/log",
@@ -16741,6 +17053,7 @@
     "ui:asset:js/pages/coming.js",
     "ui:asset:js/pages/commands.js",
     "ui:asset:js/pages/connect.js",
+    "ui:asset:js/pages/editor.js",
     "ui:asset:js/pages/files.js",
     "ui:asset:js/pages/home.js",
     "ui:asset:js/pages/jobs.js",
@@ -16763,13 +17076,19 @@
     "ui:form:design",
     "ui:form:doctor",
     "ui:form:env",
+    "ui:form:example",
     "ui:form:gan",
+    "ui:form:git",
+    "ui:form:github",
+    "ui:form:ide",
     "ui:form:info",
     "ui:form:latex",
     "ui:form:notebook",
     "ui:form:paper",
     "ui:form:plan",
+    "ui:form:plot",
     "ui:form:plugins",
+    "ui:form:project",
     "ui:form:quickstart",
     "ui:form:selfcheck",
     "ui:form:skills",
@@ -16781,6 +17100,8 @@
     "ui:form:unfold",
     "ui:form:uninstall",
     "ui:form:update",
+    "ui:form:version",
+    "ui:form:worktree",
     "ui:form:zoo",
     "ui:page:editor",
     "ui:page:examples",

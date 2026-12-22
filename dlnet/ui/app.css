@@ -406,3 +406,6 @@ ol.mini { padding-left: 0; }
 .more-rows { margin-top: var(--sp-2); text-align: center; }
 span.term { cursor: help; border-bottom: 1px dotted var(--muted); }
 dfn.term { font-style: normal; border-bottom: 1px dotted var(--muted); cursor: help; }
+.ide-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.ide-frame { display: block; width: 100%; height: 74vh; min-height: 480px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.ide-guide ul { margin: var(--sp-2) 0 0; padding-left: 1.25rem; display: grid; gap: var(--sp-2); }

@@ -154,6 +154,8 @@ Every path is **relative to the workspace** (`data/iris.csv`, `runs/exp1/top1_cn
 | `dlnet_export` | save the trained network of a package as `model.onnx` (needs `onnx`, `onnxscript`), `model.ts` (TorchScript) or `model.pt2` (`torch.export`), using a few rows of data as the example input; a job |
 | `dlnet_paper` | check / build a package from a paper card |
 | `dlnet_skills` | the DLNet skills (how to use these tools well): the list with descriptions, triggers and tools, or one skill by `name`; read-only. The same files are the resources `dlnet://skills/<name>` (after the run resources in `resources/list`); install them into a client with `dlnet skills install` |
+| `dlnet_toolbox` | the classical domain functions of `dlnet.toolbox` (`list`, `search`, `describe`; optional `domain`): name, summary, paper citation, signature, docstring and example; read-only, it never runs a function |
+| `dlnet_example` | example notebooks (`list`, `show`, `copy`, `import`, `check`, `run`, `status`, `results`, `register`): inspect built-in and workspace examples, copy one into the workspace, import `.m`/`.mlx`/`.py`/`.ipynb` or pasted text, lint structure and split leakage, execute as a background job, collect `results.json` against `expected.json` ranges, and register checked workspace examples |
 | `dlnet_archive`, `dlnet_delete_run` | compress a run or a package into a zip for download; delete a run folder (refused while one of its jobs is running) |
 
 Every tool has an `outputSchema` (the fields clients can rely on) and returns `structuredContent` next to the text.

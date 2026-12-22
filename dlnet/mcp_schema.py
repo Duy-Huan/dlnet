@@ -142,6 +142,20 @@ OUTPUTS = {
     "dlnet_export": out({**JOB, "format": S, "path": S, "bytes": {"type": ["integer", "null"]}}),
     "dlnet_delete_run": out({"deleted": S, "files": I, "bytes": I}, ["deleted"]),
     "dlnet_skills": out({"skills": {**A, "items": O}, "skill": O, "text": S}),
+    "dlnet_toolbox": out({"functions": {**A, "items": O}, "total": I, "function": O, "text": S}),
+    "dlnet_example": out(
+        {
+            "examples": {**A, "items": O},
+            "example": O,
+            "example_id": S,
+            "path": S,
+            "ok": {"type": ["boolean", "null"]},
+            "errors": {**A, "items": S},
+            "job_id": S,
+            "status": S,
+            "registered": B,
+        }
+    ),
 }
 
 
@@ -368,6 +382,36 @@ TOOLS = [
          "troubleshooting, reproducible studies). Without `name`: the list with descriptions, triggers and the "
          "tools each one uses. With `name`: the whole skill. Also served as the resources dlnet://skills/<name>.",
          {"name": {**S, "description": "skill name, e.g. dlnet-design-workflow (default: list them all)"}}),
+    tool("dlnet_toolbox", "Domain toolbox functions: list, search, describe",
+         "Read-only index of the classical NumPy/SciPy functions in the DLNet toolboxes (for example the "
+         "hyperspectral `hsi.*` functions: target detection, unmixing, band selection, denoising, "
+         "pansharpening, superpixels). `action`: list (optionally one `domain`), search (`query` matches names, "
+         "summaries, docstrings and citations) or describe (`name`, full or unique short name: signature, "
+         "paper citation, docstring and an example). It does not run a function; call it from Python with "
+         "`from dlnet.toolbox.hsi import ...`.",
+         {"action": {**S, "enum": ["list", "search", "describe"], "default": "list"},
+          "domain": {**S, "description": "list, search: only this domain, e.g. hsi"},
+          "query": {**S, "description": "search: keyword text"},
+          "name": {**S, "description": "describe: function name, e.g. hsi.sam or sam"}}),
+    tool("dlnet_example", "Example notebooks: list, show, copy, import, check, run, status, results, register",
+         "Work with DLNet example notebooks (percent-cell `example.py` + `example.ipynb`). "
+         "`action`: list (built-in and workspace examples), show (metadata + README + script), "
+         "copy (built-in example into workspace), import (read `.m`/`.mlx`/`.py`/`.ipynb` or inline text), "
+         "check (structure lint, English-only, output size, split leakage), run (execute via nbclient as a job), "
+         "status (poll run job), results (validate results.json against expected.json ranges), "
+         "register (add a checked workspace example to My examples).",
+         {"action": {**S, "enum": ["list", "show", "copy", "import", "check", "run", "status", "results", "register"],
+                     "default": "list"},
+          "example": {**S, "description": "show/copy: built-in example id <field>/<topic>"},
+          "slug": {**S, "description": "copy: relative destination folder inside workspace"},
+          "path": {**S, "description": "check/run/results/register: relative folder path inside workspace"},
+          "source": {**S, "description": "import: relative path to .m/.mlx/.py/.ipynb inside workspace"},
+          "text": {**S, "description": "import: inline source code or text"},
+          "field": {**S, "description": "register: domain field name (default tabular)"},
+          "topic": {**S, "description": "register: topic slug (default folder name)"},
+          "job_id": {**S, "description": "status: job id returned by run"},
+          "timeout": {**I, "default": 600, "description": "run: per-cell timeout in seconds"},
+          "wait": {**WAIT, "default": 45}}, [], RW),
     tool("dlnet_delete_run", "Delete a run",
          "Delete a run folder of runs/ (its packages, leaderboard, trial copies stay with their trials). "
          "Refused while a job of the run is queued or running. Irreversible: archive it first to keep it.",
@@ -388,7 +432,8 @@ design ranked where it did) -> dlnet_read_file (report.md, model.py; also MCP re
 dlnet_train -> dlnet_predict / dlnet_export (ONNX, TorchScript) on a package; dlnet_archive to \
 download, dlnet_delete_run to clean up. dlnet_skills lists and reads the DLNet skills (how to use \
 these tools well: reading a verdict honestly, picking a plugin, troubleshooting): read the one that \
-fits before you start a task. A file over 5 MB is written in pieces with dlnet_write_file \
+fits before you start a task. dlnet_toolbox lists, searches and describes the classical domain functions \
+(HSI detectors, unmixing, band selection ...) with their paper citations. A file over 5 MB is written in pieces with dlnet_write_file \
 (`offset`). Report numbers exactly as the tools return them (validation mean ± std and the single \
 test evaluation); do not invent results."""
 

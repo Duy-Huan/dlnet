@@ -1,0 +1,23 @@
+# Podman Quadlet (optional): VS Code Server (openvscode-server, MIT) on the DLNet workspace.
+# Off by default: install this unit only if you want the browser IDE alongside dlnet.container.
+#   rootless:  cp dlnet-ide.container ~/.config/containers/systemd/ && systemctl --user daemon-reload
+#              systemctl --user start dlnet-ide
+# Published on 127.0.0.1:3000 only (never exposed on the network). Create a 0600 token file at
+# jobs/ide.token inside the dlnet-work volume (or run `dlnet ide start`) before connecting.
+[Unit]
+Description=DLNet optional VS Code Server (openvscode-server, loopback only)
+After=network-online.target dlnet.service
+
+[Container]
+Image=gitpod/openvscode-server:latest
+ContainerName=dlnet-ide
+PublishPort=127.0.0.1:3000:3000
+Volume=dlnet-work.volume:/home/workspace:Z
+Exec=--host 0.0.0.0 --port 3000 --connection-token-file /home/workspace/jobs/ide.token --default-folder /home/workspace
+NoNewPrivileges=true
+
+[Service]
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
