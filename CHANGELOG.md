@@ -6,6 +6,11 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Fixed
+- **HSI `plan` / `design` no longer end in a traceback on a small scene** (QA matrix 2.9.0 `DD-hsi`, `PW-017..021`): a block split of a small cube could put every training pixel in one class (the 4 blocks of a 24 x 24 scene, patches dropped at the block edges), and the reference SVM then raised `ValueError: The number of classes has to be greater than one`. The split now tries smaller blocks (down to patch + 2; whole blocks still go to one split and patches that touch another split are still dropped, so no leakage) until every class is in train, records the block size used in `config.yaml`, and, when even that leaves fewer than two classes in train, stops with `E-DATA-UNUSABLE` naming the missing classes and what to do (smaller `--block-size` or `--patch`, larger `--frac`, more labelled pixels). A reference model that cannot be fitted is skipped with a `[reference] ... skipped` line, and a data error (not a traceback) is raised if none can.
+- **`dlnet update` works from the Ubuntu `.deb`** (`LC-deb-update`, BUG-001 family): a minimal Ubuntu has no `ca-certificates`, so the frozen program found no CA store and failed `CERTIFICATE_VERIFY_FAILED`. The lookup is now `SSL_CERT_FILE`, the system bundles (Fedora, Debian/Ubuntu, ...), then the `certifi` bundle shipped inside the frozen program; the `.deb` also recommends `ca-certificates`.
+- **The Budget section of `leaderboard.md` records the thread count** (`RES2-*`): it now reads `Threads: N (torch, BLAS, OpenMP); results depend on it, add --threads N to repeat this run.`, as `doc/user-guide.md` already said.
+
 ## [2.9.0] - 2026-12-17
 
 

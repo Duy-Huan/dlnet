@@ -321,8 +321,8 @@ def test_hsi_pca_stem_is_fit_on_train_pixels_only(cube_gt):
 def test_hsi_block_split_with_empty_part_raises_clear_error(cube_gt):
     """Was: block larger than the image put everything in train; evaluate() then crashed."""
     cube, gt = cube_gt
-    with pytest.raises(ValueError, match="empty"):
-        hsi_data.build(cube, gt, split="block", seed=0, patch=5, pca=8, block=200)
+    with pytest.raises(ValueError, match="empty"):  # every pixel's 31 x 31 patch crosses a block
+        hsi_data.build(cube, gt, split="block", seed=0, patch=31, pca=8, block=200)
 
 
 # ================================================================================= CLI / router
@@ -3152,3 +3152,126 @@ def test_ui_static_files_fetched_by_release_smoke_tests_exist():
                         assert (root / "dlnet" / "ui" / name).is_file(), f"{script}: {name}"
                         checked += 1
     assert checked >= 8
+
+
+def test_budget_section_records_the_thread_count():
+    """2.9.0 (RES2-*): the leaderboard's Budget section did not name the thread count."""
+    bu = {"budget": "60ep", "mode": "work", "threads": 3, "wall_seconds": 1.0,
+          "epochs_trained": 5.0, "overrun_pct": -1.0, "stages": []}  # fmt: skip
+    md = "\n".join(export._extras_md({"budget": bu}))
+    assert "Threads: 3" in md and "--threads" in md
+    assert "Threads" not in "\n".join(export._extras_md({"budget": {**bu, "threads": 0}}))
+
+
+@pytest.mark.regression
+def test_tls_context_falls_back_to_the_bundled_certifi_when_the_system_has_no_ca_store(
+    monkeypatch, tmp_path
+):
+    """2.9.0 LC-deb-update: a minimal Ubuntu has no ca-certificates; `dlnet update` failed
+    CERTIFICATE_VERIFY_FAILED. Lookup order: SSL_CERT_FILE, system paths, then certifi."""
+    import sys
+    import types
+
+    from dlnet import netutil
+
+    bundled = tmp_path / "cacert.pem"
+    bundled.write_text("x")
+    system = tmp_path / "system.crt"
+    system.write_text("x")
+    monkeypatch.setitem(sys.modules, "certifi", types.SimpleNamespace(where=lambda: str(bundled)))
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    fake = _FakeTLS()
+    monkeypatch.setattr(netutil.ssl, "create_default_context", lambda: fake)
+    monkeypatch.setattr(netutil, "CA_BUNDLES", (str(tmp_path / "missing"),))
+    netutil.tls_context()
+    assert fake.loaded == [str(bundled)]  # nothing on the system: certifi
+    fake.loaded.clear()
+    monkeypatch.setattr(netutil, "CA_BUNDLES", (str(system),))
+    netutil.tls_context()
+    assert fake.loaded == [str(system)]  # a system bundle wins over certifi
+    monkeypatch.setitem(sys.modules, "certifi", None)  # import fails
+    assert netutil.certifi_bundle() is None
+
+
+def test_deb_and_frozen_bundle_carry_a_ca_store():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    assert "ca-certificates" in (root / "packaging" / "linux" / "control").read_text()
+    assert 'collect_data_files("certifi")' in (root / "packaging" / "dlnet.spec").read_text()
+
+
+# ============================================ 2.9.0 DD-hsi / PW-017..021: one class in train
+def _qa_hsi_scene(tmp_path):
+    """The QA matrix scene: 24 x 24, four 12 x 12 quadrants (classes 1..4), 10 bands."""
+    rng = np.random.default_rng(0)
+    gt = np.zeros((24, 24), dtype=np.int64)
+    gt[:12, :12], gt[:12, 12:], gt[12:, :12], gt[12:, 12:] = 1, 2, 3, 4
+    cube = rng.normal(size=(24, 24, 10)).astype(np.float32)
+    np.savez(tmp_path / "qa.npz", cube=cube, gt=gt)
+    return cube, gt, tmp_path / "qa.npz"
+
+
+def test_hsi_block_split_that_leaves_one_class_in_train_is_refused_with_the_classes(tmp_path):
+    """Was: a block split with patch 9 left class 0 alone in train; the reference SVM crashed."""
+    cube, gt, _ = _qa_hsi_scene(tmp_path)
+    with pytest.raises(ValueError, match=r"only 1 class.*missing.*--block-size.*--patch.*--frac"):
+        hsi_data.build(cube, gt, split="block", seed=0, patch=9, pca=8, block=16)
+
+
+def test_hsi_prepare_turns_a_refused_split_into_a_data_error_not_a_traceback(tmp_path):
+    _, _, path = _qa_hsi_scene(tmp_path)
+    with pytest.raises(SystemExit) as e:
+        plugins.get_plugin("hsi").prepare(_hsi_args(path, "--patch", "9", "--pca", "8"))
+    assert e.value.error_id == "E-DATA-UNUSABLE" and "--block-size" in str(e.value)
+
+
+def test_hsi_plan_and_design_on_the_qa_scene_end_in_a_message_not_a_traceback(tmp_path, capsys):
+    _, _, path = _qa_hsi_scene(tmp_path)
+    for cmd in ("plan", "design"):
+        argv = [cmd, "--data", str(path), "--plugin", "hsi", "--budget", "20s",
+                "--out", str(tmp_path / cmd), "--threads", "1"]  # fmt: skip
+        try:
+            code = cli.main(argv)
+        except SystemExit as e:
+            code = e.code
+        err = capsys.readouterr().err
+        assert code not in (0, None) and "Traceback" not in err and "--block-size" in err
+
+
+def test_hsi_reference_skips_a_model_that_cannot_be_fitted_and_says_why(
+    tmp_path, capsys, monkeypatch
+):
+    cube, gt, _ = _qa_hsi_scene(tmp_path)
+    d = hsi_data.build(cube, gt, split="pixel", seed=0, patch=5, pca=8)
+    plugin = plugins.get_plugin("hsi")
+    assert len(plugin.reference(d)) == 4  # healthy data: four baselines
+    d["y_raw"]["tr"] = np.zeros_like(d["y_raw"]["tr"])  # a train split with one class
+    names = [r["name"] for r in plugin.reference(d)]  # the SVMs cannot be fitted: skipped
+    assert names and not any(n.startswith("svm") for n in names)
+    err = capsys.readouterr().err
+    assert "svm_rbf_spectral skipped" in err and "Traceback" not in err
+
+    from sklearn.ensemble import RandomForestClassifier
+
+    def refuse(self, X, y):
+        raise ValueError("cannot fit")
+
+    monkeypatch.setattr(RandomForestClassifier, "fit", refuse)
+    with pytest.raises(SystemExit) as e:  # nothing could be fitted: a clear data error
+        plugin.reference(d)
+    assert e.value.error_id == "E-DATA-UNUSABLE" and "no reference baseline" in str(e.value)
+
+
+def test_hsi_block_split_shrinks_the_block_so_every_class_reaches_train(tmp_path):
+    """Four 16 x 16 quadrants and block 16: one train block = one class. Smaller blocks keep all."""
+    rng = np.random.default_rng(0)
+    gt = np.zeros((32, 32), dtype=np.int64)
+    gt[:16, :16], gt[:16, 16:], gt[16:, :16], gt[16:, 16:] = 1, 2, 3, 4
+    cube = rng.normal(size=(32, 32, 8)).astype(np.float32)
+    d = hsi_data.build(cube, gt, split="block", seed=0, patch=5, pca=6, block=16)
+    assert d["info"]["classes_missing_train"] == [] and d["info"]["block"] < 16
+    assert min(len(d["y" + k]) for k in ("tr", "va", "te")) > 0
+    # no leakage: the block size recorded rebuilds the identical split (config.yaml)
+    d2 = hsi_data.build(cube, gt, split="block", seed=0, patch=5, pca=6, block=d["info"]["block"])
+    assert np.array_equal(d["y_raw"]["tr"], d2["y_raw"]["tr"])
