@@ -145,5 +145,3 @@ def results(app: Any, q: dict) -> dict[str, Any]:
     bench = bench if isinstance(bench, dict) else None
     rows = list((bench or {}).get("comparisons") or [])
     return {**res, "benchmark": bench, "rows": rows, "path": str(folder), "name": folder.name}
-
-

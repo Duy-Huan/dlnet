@@ -7,13 +7,14 @@ import sys
 from pathlib import Path
 
 import pytest
+import test_ui
 
 from dlnet import example_runall, ui_examples
 from dlnet.gitops import GhError, GitError
 from dlnet.service import ServiceError
 
-from test_ui import _req, ui  # noqa: F401  (the `ui` fixture)
-
+ui = test_ui.ui  # the dashboard server fixture of test_ui.py
+_req = test_ui._req
 
 
 def _tok(srv):
@@ -53,7 +54,9 @@ def test_gallery_lists_builtin_examples_with_fields(ui):
 
 def test_show_returns_readme_and_unknown_is_404(ui):
     srv, port = ui
-    st, body = _req(port, "GET", "/api/examples/show?id=tabular/sample_classification", None, _tok(srv))
+    st, body = _req(
+        port, "GET", "/api/examples/show?id=tabular/sample_classification", None, _tok(srv)
+    )
     assert st == 200 and body["example"]["id"] == "tabular/sample_classification" and body["readme"]
     st, body = _req(port, "GET", "/api/examples/show?id=nope/none", None, _tok(srv))
     assert st == 400 and body["error_id"] == "E-NOT-FOUND"
@@ -94,10 +97,16 @@ def test_open_reopen_same_folder_replaces_entry(ui, tmp_path):
 
 def test_open_refuses_bad_input(ui, tmp_path):
     srv, port = ui
-    assert _req(port, "POST", "/api/examples/open", {"dest": str(tmp_path / "a")}, _tok(srv))[0] == 400
-    st, b = _req(port, "POST", "/api/examples/open", {"id": "tabular/sample_classification"}, _tok(srv))
+    assert (
+        _req(port, "POST", "/api/examples/open", {"dest": str(tmp_path / "a")}, _tok(srv))[0] == 400
+    )
+    st, b = _req(
+        port, "POST", "/api/examples/open", {"id": "tabular/sample_classification"}, _tok(srv)
+    )
     assert st == 400 and b["error_id"] == "E-ARGS-INVALID"
-    st, b = _req(port, "POST", "/api/examples/open", {"id": "x/y", "dest": str(tmp_path / "a")}, _tok(srv))
+    st, b = _req(
+        port, "POST", "/api/examples/open", {"id": "x/y", "dest": str(tmp_path / "a")}, _tok(srv)
+    )
     assert st == 400 and b["error_id"] == "E-NOT-FOUND"
     # inside the dashboard workspace
     st, b = _open(srv, port, srv.app.ws.root / "inside")
@@ -113,7 +122,11 @@ def test_open_with_git_and_github_goes_through_gitops(ui, tmp_path, monkeypatch)
     calls = []
     from dlnet.notebook import gitops_bridge
 
-    monkeypatch.setattr(gitops_bridge, "init_project_repo", lambda d: calls.append(("git", d.name)) or {"initialized": True})
+    monkeypatch.setattr(
+        gitops_bridge,
+        "init_project_repo",
+        lambda d: calls.append(("git", d.name)) or {"initialized": True},
+    )
     monkeypatch.setattr(
         gitops_bridge, "setup_github",
         lambda d, target, visibility="public": calls.append(("gh", target, visibility)) or {"name": target},
@@ -153,7 +166,13 @@ def test_run_starts_a_job_in_the_folder_and_results_show_the_table(ui, tmp_path)
     st, body = _req(port, "GET", "/api/examples/results?path=" + str(dest), None, _tok(srv))
     assert st == 200 and body["ok"] is True
     assert body["rows"] == [
-        {"baseline": "logreg", "baseline_mean": 0.8, "diff": 0.1, "p_adj": 0.01, "verdict": "better"}
+        {
+            "baseline": "logreg",
+            "baseline_mean": 0.8,
+            "diff": 0.1,
+            "p_adj": 0.01,
+            "verdict": "better",
+        }
     ]
     assert body["benchmark"]["metric"] == "accuracy" and body["summary"] == "ok"
     mine = _req(port, "GET", "/api/examples", None, _tok(srv))[1]["mine"]

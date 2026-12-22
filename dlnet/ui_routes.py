@@ -7,8 +7,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import __version__, cli_schema, mcp_tools
-from . import ui_examples
+from . import __version__, cli_schema, mcp_tools, ui_examples
 from .ui_app import browse, reveal
 from .ui_state import load_state, mcp_settings, save_mcp_settings
 
