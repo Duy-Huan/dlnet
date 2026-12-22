@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import Any
 
 COLUMNS = ("ID", "hypothesis", "config", "commit", "data", "result", "mlflow", "status")
-STATUSES = ("planned", "running", "done", "failed", "abandoned")
+# `merged` and `rejected` are written by the experiment merge and close of v2.11.0.
+STATUSES = ("planned", "running", "done", "failed", "abandoned", "merged", "rejected")
 EMPTY = "-"
 ID_RE = re.compile(r"^E(\d{3,})$")
 HEADER = "| " + " | ".join(COLUMNS) + " |"

@@ -70,6 +70,8 @@ def _row(
             out["errors"].append(
                 {"kind": "config_not_committed", "id": exp_id, "path": cfg, "state": state}
             )
+    if row["status"] not in explog.STATUSES:
+        out["errors"].append({"kind": "log_bad_status", "id": exp_id, "status": row["status"]})
     if row["status"] in NOT_RUN:
         return
     commit = row["commit"]

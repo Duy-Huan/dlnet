@@ -58,6 +58,15 @@ def test_log_roundtrip_keeps_text_and_escapes_pipes(tmp_path):
     assert row["status"] == "done" and explog.read_rows(log)[0]["result"] == "acc=1"
 
 
+def test_merged_and_rejected_are_reserved_statuses(tmp_path):
+    assert {"merged", "rejected"} <= set(explog.STATUSES)
+    log = tmp_path / "LOG.md"
+    explog.new_log(log)
+    explog.append_row(log, {"ID": "E001"})
+    for status in ("merged", "rejected"):
+        assert explog.update_row(log, "E001", status=status)["status"] == status
+
+
 def test_next_id_pads_and_continues():
     assert explog.next_id([]) == "E001"
     assert explog.next_id([{"ID": "E009"}, {"ID": "bad"}, {"ID": "E002"}]) == "E010"
@@ -416,6 +425,19 @@ def test_check_clean_run_passes_and_dirty_or_unknown_commits_fail(proj):
     assert kinds(check.check_all(proj)).count("run_commit_unknown") == 1
 
 
+def test_check_accepts_merged_and_rejected_and_refuses_unknown_status(proj):
+    experiments.new_experiment(proj, "h")
+    commit_all(proj)
+    finish(proj)
+    for status in ("merged", "rejected"):
+        explog.update_row(proj / runinfo.LOG, "E001", status=status)
+        assert check.check_all(proj)["ok"]
+    log = proj / runinfo.LOG
+    log.write_text(log.read_text().replace("rejected", "great"))
+    rep = check.check_all(proj)
+    assert kinds(rep) == ["log_bad_status"] and rep["errors"][0]["status"] == "great"
+
+
 def test_check_planned_and_abandoned_rows_need_no_commit(proj):
     experiments.new_experiment(proj, "h")
     experiments.new_experiment(proj, "g")
@@ -618,9 +640,15 @@ def test_cli_new_research_text_and_template_flag(tmp_path, capsys, monkeypatch):
     code, out = run_cli(capsys, "new", "alpha", "--template", "research")
     assert code == 0 and "created research project alpha" in out and "pip install -e ." in out
     assert (tmp_path / "alpha" / "experiments" / "LOG.md").is_file()
-    code, out = run_cli(capsys, "new", "beta", "--template", "repo", "--no-git")
+    code, out = run_cli(capsys, "new", "gamma")  # research is the default template
+    assert code == 0 and "created research project gamma" in out
+    code, out = run_cli(capsys, "new", "beta", "--template", "bare", "--no-git")
     assert code == 0 and "created project beta" in out and "(branch none)" in out
     assert not (tmp_path / "beta" / "experiments").exists()
+    # --dest, --git and --github never pick the template: bare stays bare
+    code, out = run_cli(capsys, "new", "delta", "--template", "bare", "--dest", "x", "--git")
+    assert code == 0 and "created project delta" in out
+    assert not (tmp_path / "delta" / "experiments").exists()
 
 
 def test_cli_project_usage_errors(tmp_path, capsys):

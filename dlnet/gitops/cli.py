@@ -42,15 +42,16 @@ def add_parsers(sub: Any) -> None:
     pp.add_argument(
         "target",
         nargs="?",
-        help="new: project name (research) or folder (repo); open: folder; "
+        help="new: project name (research) or folder (bare); open: folder; "
         "promote: lab folder; exp: `new`",
     )
     pp.add_argument("hypothesis", nargs="?", help='exp new: the hypothesis, quoted ("...")')
     pp.add_argument(
         "--template",
-        choices=["research", "repo"],
-        help="new: research = the long-running layout (implied by --dest, --git, --github); "
-        "repo = dlnet.project.yaml, AGENTS.md and git branches only (default)",
+        choices=["research", "bare"],
+        default="research",
+        help="new: research = the long-running layout (default); "
+        "bare = dlnet.project.yaml, AGENTS.md and git branches only",
     )
     pp.add_argument("--dest", help="new (research): parent folder of the project (default: .)")
     pp.add_argument("--git", action="store_true", help="new (research): git init, first commit")
@@ -64,7 +65,7 @@ def add_parsers(sub: Any) -> None:
         default="public",
         help="new --github create: repository visibility",
     )
-    pp.add_argument("--name", help="new (repo): project name (default: folder name)")
+    pp.add_argument("--name", help="new (bare): project name (default: folder name)")
     pp.add_argument("--no-git", action="store_true", help="new: skip git init")
     pp.add_argument("--default-branch", default="main", help="new: initial default branch")
     pp.add_argument("--work-branch", default="dev", help="new: working branch created after init")
@@ -197,7 +198,7 @@ def _need(val: str | None, what: str) -> str:
 
 def _run_project(args: Any) -> int:
     act = args.action
-    if act == "new" and (args.template == "research" or args.dest or args.git or args.github):
+    if act == "new" and args.template == "research":
         res = template.create_project(
             _need(args.target, "project name"),
             args.dest,

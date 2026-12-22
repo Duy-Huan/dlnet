@@ -3168,7 +3168,7 @@
  "cli:project:--template": {
   "choices": [
    "research",
-   "repo"
+   "bare"
   ],
   "flag": false,
   "group": "cli",

@@ -565,7 +565,7 @@ The generated reference table of all registered functions is in [toolbox.md](too
 DLNet manages project repositories using your own `git` and `gh` executables (no tokens are ever stored by DLNet).
 
 ```bash
-dlnet project new ~/dlnet-projects/demo      # creates dlnet.project.yaml, AGENTS.md, .gitignore, main + dev
+dlnet project new demo --template bare       # only dlnet.project.yaml, AGENTS.md, .gitignore, main + dev (the default template is the research layout, see below)
 dlnet project check --repo .                 # secrets, >100 MB files, misplaced data, LFS hints, .gitignore
 dlnet git status|diff|log|commit|push|pull   # backup commit before pull; push refused when behind
 dlnet git branch|stash|resolve               # per-hunk conflict resolution (mine/theirs/both/both-reversed)
@@ -593,9 +593,9 @@ dlnet chat --project ~/research/thesis               # the agent runs in the pro
 
 Layout: `pyproject.toml`, `src/<pkg>/` (`data.py`, `models/`, `losses.py`, `metrics.py`, `training.py`, `lib/`), `configs/base.yaml` and `configs/exp/E0NN.yaml`, `data/README.md` and `data/manifest.json` (sha256 per file; the data itself is git-ignored), `splits/splits.json`, `notebooks/`, `scripts/` (`train.py`, `eval.py`, `make_figures.py`), `tests/`, `experiments/LOG.md`, `runs/` (git-ignored), `paper/figures` and `paper/tables`, `requirements.lock`, `AGENTS.md` with a `CLAUDE.md` link, `.agents/memory.md`, `.gitignore` and `.gitattributes`. `lib/` holds the log, manifest and run helpers copied from DLNet (standard library plus PyYAML): after `pip install -e .` the project and its tests run with `python -I` and without DLNet.
 
-`experiments/LOG.md` is one markdown table with the columns `ID`, `hypothesis`, `config`, `commit`, `data`, `result`, `mlflow`, `status` (`planned`, `running`, `done`, `failed`, `abandoned`); tools read it, so keep the columns. `scripts/train.py` refuses a tree with uncommitted changes (`--allow-dirty` makes a scratch run and the log marks the commit `+dirty`). `python -m <pkg>.lib.manifest update|verify|digest` hashes `data/`.
+`experiments/LOG.md` is one markdown table with the columns `ID`, `hypothesis`, `config`, `commit`, `data`, `result`, `mlflow`, `status` (see the statuses below); tools read it, so keep the columns. `scripts/train.py` refuses a tree with uncommitted changes (`--allow-dirty` makes a scratch run and the log marks the commit `+dirty`). `python -m <pkg>.lib.manifest update|verify|digest` hashes `data/`.
 
-`dlnet project check` adds to the secret, size and `.gitignore` checks: the config of every logged experiment is committed and unchanged, data hashes match `data/manifest.json`, the splits file has a seed (and a matching hash for stored indices) and is committed unchanged, `requirements.lock` exists, and no finished run came from a dirty tree or an unknown commit. `dlnet project promote LAB_DIR` is safe to repeat. A plain `dlnet project new FOLDER` (no `--dest`, `--git` or `--github`; or `--template repo`) still creates the small repository without the layout.
+`dlnet project check` adds to the secret, size and `.gitignore` checks: the config of every logged experiment is committed and unchanged, data hashes match `data/manifest.json`, the splits file has a seed (and a matching hash for stored indices) and is committed unchanged, `requirements.lock` exists, and no finished run came from a dirty tree or an unknown commit. `dlnet project promote LAB_DIR` is safe to repeat. `research` is the default template; `--template bare` creates the small repository without the layout, and `--dest`, `--git` and `--github` never change the template. Log statuses are `planned`, `running`, `done`, `failed`, `abandoned`, plus `merged` and `rejected`, which the experiment merge and close of a later release write; `project check` refuses any other status.
 
 ### Example notebooks (`dlnet example`)
 

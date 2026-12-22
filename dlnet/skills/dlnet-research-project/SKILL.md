@@ -10,7 +10,7 @@ Goal: every number in a paper traces to one commit, one config and one version o
 
 ## Start
 
-1. `dlnet project new NAME --dest PARENT --git` writes the layout (`pip install -e .` in the folder, then `python -m pytest -q`). `--github create` also makes the GitHub repository with your own `gh` (nothing is pushed). A plain `dlnet project new FOLDER` still makes the small repository without the layout.
+1. `dlnet project new NAME --dest PARENT --git` writes the layout (`pip install -e .` in the folder, then `python -m pytest -q`). `--github create` also makes the GitHub repository with your own `gh` (nothing is pushed). `--template bare` makes the small repository without the layout (only `dlnet.project.yaml`, `AGENTS.md`, git branches).
 2. Read the project's `AGENTS.md`: it is the rulebook of that project. `dlnet chat --project DIR` runs the agent CLI inside the project so it reads it.
 3. Put the data in `data/`, write its origin in `data/README.md`, then hash it with `python -m <package>.lib.manifest update` and commit `data/manifest.json`. Raw data is never committed.
 4. Fix the split once in `splits/splits.json` (a seed and fractions, or stored indices with their hash). A new split is a decision of its own and a commit of its own.
