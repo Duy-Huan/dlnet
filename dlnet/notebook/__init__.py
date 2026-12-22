@@ -8,7 +8,9 @@ from __future__ import annotations
 from pathlib import Path  # kept for callers/tests inspecting `notebook.Path`
 
 from .baselines import (
+    DATA,
     PLUGINS_ARRAYS,
+    SHOW,
     SUPPORT,
     cells,
     refresh_support,
@@ -56,10 +58,12 @@ from .template import (
 __all__ = [
     "ALLOWED_FIELDS",
     "BOOTSTRAP_MARKER",
+    "DATA",
     "MAX_OUTPUT_BYTES",
     "NAME_RE",
     "PLUGINS_ARRAYS",
     "REQUIRED_STEPS",
+    "SHOW",
     "SUPPORT",
     "Cell",
     "ExampleEntry",

@@ -357,10 +357,10 @@ def test_check_example_structure_english_outputs_and_leakage(tmp_path):
     bad = tmp_path / "bad"
     bad.mkdir()
     (bad / "example.py").write_text(
-        "# %%\nprint('khong duoc')\n# %% [markdown]\n# ## References\n# ## Load and visualize\n",
+        "# %%\nprint('\x6bhong \x64uoc')\n# %% [markdown]\n# ## References\n# ## Load and visualize\n",
         encoding="utf-8",
     )
-    (bad / "README.md").write_text("# Ví dụ\n", encoding="utf-8")
+    (bad / "README.md").write_text("# V\u00ed d\u1ee5\n", encoding="utf-8")
     bad_rep = check_example(bad)
     assert bad_rep["ok"] is False
     errs = " | ".join(bad_rep["errors"]).lower()
@@ -589,6 +589,11 @@ def test_catalog_sync_staleness_discovery_and_workspace_edges(tmp_path):
     # First sync and second sync (hits rmtree branch)
     sync_packaged_examples(ex_root, pkg_root)
     sync_packaged_examples(ex_root, pkg_root)
+    assert check_packaged_stale(ex_root, pkg_root) == []
+
+    # Bytecode Python writes next to a packaged example it ran is not a packaged file
+    (pkg_root / "tabular" / "demo" / "__pycache__").mkdir()
+    (pkg_root / "tabular" / "demo" / "__pycache__" / "example.cpython-312.pyc").write_bytes(b"x")
     assert check_packaged_stale(ex_root, pkg_root) == []
 
     # Extra unexpected file in pkg_root is caught

@@ -163,7 +163,7 @@ def check_packaged_stale(
 
     if dst.is_dir():
         for p in sorted(dst.rglob("*")):
-            if p.is_file() and p not in expected_files:
+            if p.is_file() and p not in expected_files and "__pycache__" not in p.parts:
                 diffs.append(f"unexpected packaged file: {p.relative_to(dst).as_posix()}")
     return diffs
 

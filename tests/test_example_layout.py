@@ -49,7 +49,7 @@ def test_examples_index_and_packaged_tree_are_up_to_date():
     # Verify packaged tree contains ONLY example.py, README.md, expected.json + index.json
     assert (PKG_EXAMPLES / "index.json").is_file()
     for p in PKG_EXAMPLES.rglob("*"):
-        if p.is_file() and p.name != "index.json":
+        if p.is_file() and p.name != "index.json" and "__pycache__" not in p.parts:
             assert p.name in {"example.py", "README.md", "expected.json"}, f"unexpected file: {p}"
 
 

@@ -390,14 +390,15 @@ def test_every_redirect_lands_on_a_route_that_exists():
 def test_placeholder_pages_say_what_is_coming_and_link_today_pages():
     d = _dicts()["en"]
     coming = _modules()["pages/coming.js"]
-    for section in ("projects", "editor", "toolbox", "examples"):
+    for section in ("projects", "toolbox", "examples"):
         assert f"{section}: () =>" in coming
         for part in ("title", "lead", "soon"):
             assert d[f"coming.{section}.{part}"].strip()
     assert "ctaLink(" in coming  # real links, focusable
     router = _modules()["router.js"]
-    for section in ("projects", "editor", "toolbox", "examples"):
+    for section in ("projects", "toolbox", "examples"):
         assert f'viewComing("{section}")' in router
+    assert '"editor": { view: viewEditor,' in router  # the Editor is real: dlnet ide
 
 
 def test_settings_holds_connect_system_theme_and_workspace():

@@ -73,7 +73,8 @@ def in_podman(argv) -> int:
         git.is_file()
     ):  # a git worktree: .git points at a directory outside the checkout; mount that too
         common = Path(git.read_text().split("gitdir:", 1)[1].strip()).parent.parent
-        mounts += ["-v", f"{common}:{common}:Z"]
+        # `:z` (shared label): sibling worktrees run their gates at the same time on this directory
+        mounts += ["-v", f"{common}:{common}:z"]
     run_cmd = [
         "podman",
         "run",

@@ -3075,3 +3075,38 @@ def test_podman_builds_clear_stale_registry_credentials_and_have_a_mirror():
     build = [i for i, s in enumerate(steps) if "podman build" in str(s.get("run", ""))]
     assert prep and build and prep[0] < build[0]
     assert "mirror.gcr.io" in steps[prep[0]]["run"] and "auth.json" in steps[prep[0]]["run"]
+
+
+def test_ci_local_podman_shares_the_git_common_dir_label_between_parallel_gates(
+    tmp_path, monkeypatch
+):
+    """Two worktrees running `ci_local.py --podman` at once both mount the shared git directory. With
+    `:Z` each container relabelled it with its own private SELinux label, so the other one lost access
+    mid-run ("PermissionError: [Errno 13] Permission denied: '/src'", unit and e2e steps killed). The
+    shared directory now uses `:z` (shared label); the worktree itself stays private with `:Z`."""
+    import importlib.util
+    import subprocess as sp
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location(
+        "ci_local_mounts", Path(__file__).resolve().parent.parent / "scripts" / "ci_local.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    common = tmp_path / "repo" / ".git"
+    (common / "worktrees" / "wt").mkdir(parents=True)
+    wt = tmp_path / "wt"
+    wt.mkdir()
+    (wt / ".git").write_text(f"gitdir: {common / 'worktrees' / 'wt'}\n")
+    monkeypatch.setattr(mod, "ROOT", wt)
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        return sp.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    assert mod.in_podman(["--podman", "--quick"]) == 0
+    run_cmd = calls[-1]
+    assert f"{wt}:/src:Z" in run_cmd
+    assert f"{common}:{common}:z" in run_cmd and f"{common}:{common}:Z" not in run_cmd
