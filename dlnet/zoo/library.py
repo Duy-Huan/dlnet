@@ -1,4 +1,4 @@
-"""The library plan and its progress report (upgrade/v2.10.0.md, `doc/library-catalog.md`).
+"""The library plan and its progress report (upgrade/v2.12.0.md, `doc/library-catalog.md`).
 
 `PLAN` is the hand-kept source table: one row per candidate source or idea, with the repo (or the
 paper), its licence, the module axis it adds and a status: `ported` (the ops exist), `planned` or
@@ -392,7 +392,7 @@ PLAN: list[dict[str, Any]] = [
     _row(
         OTHER,
         "Audio blocks (torchaudio, SpeechBrain), video, point sets, forecasting (tsai, neuralforecast), KAN, neural ODE",
-        "paper: see upgrade/v2.10.0.md",
+        "paper: see upgrade/v2.12.0.md",
         "to check",
         "domain blocks",
         "planned",
@@ -468,7 +468,7 @@ def library_md() -> str:
         "",
         (
             f"{m['ops']} ops in the registry. This page is the plan and the progress report of the "
-            "module library (upgrade/v2.10.0.md); the per-op table (source, licence, kinds, domains) "
+            "module library (upgrade/v2.12.0.md); the per-op table (source, licence, kinds, domains) "
             "is [zoo.md](zoo.md), the sources and cross-checks are in "
             "[THIRD_PARTY.md](../THIRD_PARTY.md). Rows and statuses come from "
             "`dlnet/zoo/library.py` (`PLAN`), the numbers from the registry."
