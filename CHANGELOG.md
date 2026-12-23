@@ -6,6 +6,8 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-23
+
 ### Added
 - **Toolbox function browser** (`dlnet/ui_toolbox.py`, `dlnet/ui/js/pages/toolbox.js`, package `toolbox-ui`): the Toolbox placeholder is now a tree by domain (hsi, plot) with search and a detail pane (summary, signature, citation, docstring, example, "Copy as code") and, for plot functions, a live preview drawn from sample data and sanitised before it is shown. New read-only routes `/api/toolbox`, `/api/toolbox/fn`, `/api/toolbox/preview`, `/api/toolbox/run_plot`. Results gets a **Ranking** tab (`ranking_bars`) and the **Confusion** tab draws `confusion_matrix` when the run holds `confusion.json`. Trials, Jobs and Commands stay as tabs.
 - **Examples page of the dashboard** (`dlnet/ui_examples.py`, `dlnet/example_runall.py`, `ui/js/pages/examples.js`, `#/examples`): replaces the placeholder with a gallery of the packaged examples grouped by field (card: title, task, data, CPU runtime), tabs Built-in and My examples, an Open dialog (folder, git init, GitHub none / create / link, public or private named in the dialog) that calls the existing `dlnet.notebook` open flow, **Run all** (one job, live offset log, same log as Toolbox > Jobs), per-example Run, a results view with the benchmark table (designed network vs baselines, Holm p, verdict) and **Open in Editor** (`#/editor?folder=...`). New routes: `GET /api/examples`, `/api/examples/show`, `/api/examples/results`, `POST /api/examples/open`, `/api/examples/run`, `/api/examples/run_all`; only folders opened from the dashboard can be run or read.
