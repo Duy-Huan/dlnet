@@ -483,7 +483,7 @@ built-in example notebooks: list, show, open into your own folder, fetch data, c
 | `--github` |  |  | open: create or link a GitHub repository (`create` or `<owner>/<name>`) via dlnet.gitops |
 | `--public` |  |  | open --github: public repo (default) |
 | `--private` |  |  | open --github: private repo |
-| `--jupyter` |  |  | open: after opening, start `jupyter lab` with the lab folder as its root (needs dlnet[notebook]) |
+| `--jupyter` |  |  | open: after opening, start `jupyter lab` with the lab folder as its root (needs `pip install jupyterlab`) |
 | `--no-browser` |  |  | open --jupyter: do not open a browser tab |
 | `--port` |  |  | open --jupyter: port of the Jupyter server |
 | `--ip` |  |  | open --jupyter: address to bind (default 127.0.0.1; any other address is exposed to the network) |

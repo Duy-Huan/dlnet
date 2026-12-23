@@ -3829,3 +3829,57 @@ def test_opened_registry_is_replaced_atomically(ui, tmp_path, monkeypatch):
     _ui_post(srv, port, "/api/examples/open",
              {"id": "tabular/sample_classification", "dest": str(tmp_path / "b")})  # fmt: skip
     assert reg.read_text() == before  # the old list is intact
+
+
+def test_bug_021_no_install_hint_names_the_dlnet_package_of_an_index():
+    """`dlnet` is not on PyPI (releases are on GitHub and npm): `pip install "dlnet[notebook]"` fails
+    today, and would install a stranger's package the day somebody registers the name."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    texts = [
+        p
+        for p in [*root.glob("dlnet/**/*"), *root.glob("doc/*.md"), root / "README.md"]
+        if p.suffix in (".py", ".md", ".json", ".js") and p.is_file()
+    ]  # fmt: skip
+    # allowed: `pip install "dlnet[design] @ <wheel url>"`, a local path or a wheel file
+    bad = re.compile(r"""pip install (?:-\S+ )*[\\'"]*dlnet(?:\[\w+\])?(?!\s*@|[\w/\[-])""")
+    hits = [f"{p.relative_to(root)}: {m.group(0)}" for p in texts for m in bad.finditer(p.read_text(encoding="utf-8"))]  # fmt: skip
+    assert len(texts) > 200 and hits == []
+    assert bad.search('pip install "dlnet[notebook]"') and bad.search("pip install -U dlnet")
+    assert not bad.search('pip install "dlnet[design] @ https://x/y.whl"')
+    assert not bad.search("pip install dlnet-2.10.0-py3-none-any.whl")
+
+
+def test_bug_021_the_installed_program_does_not_advise_pip_for_notebook_packages(monkeypatch):
+    import sys
+
+    from dlnet.notebook import sync
+
+    with pytest.raises(sync.MissingNotebookExtra, match="pip install no_such_pkg_a no_such_pkg_b$"):
+        sync.require_notebook_extra("no_such_pkg_a", "no_such_pkg_b")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    with pytest.raises(sync.MissingNotebookExtra) as e:
+        sync.require_notebook_extra("no_such_pkg_a")
+    assert "pip install" not in str(e.value) and "dlnet run-script example.py" in str(e.value)
+
+
+def test_ux_006_project_check_outside_git_says_what_to_do(tmp_path, capsys):
+    """`dlnet project new NAME` without --git, then `project check`, printed git's raw
+    'fatal: not a git repository (or any of the parent directories): .git'."""
+    from dlnet.gitops import GitError
+    from dlnet.gitops.repo import repo_root
+
+    assert cli.main(["project", "new", "thesis", "--dest", str(tmp_path)]) == 0
+    assert "git init" in capsys.readouterr().out  # `project check` and `exp` need a repository
+    folder = tmp_path / "thesis"
+    with pytest.raises(cli.CliError, match=r"thesis is not a git repository.*git init") as e:
+        cli.main(["project", "check", "--repo", str(folder)])
+    assert e.value.error_id == "E-GITOPS" and "fatal" not in str(e.value)
+    assert cli.main(["project", "new", "with-git", "--dest", str(tmp_path), "--git"]) == 0
+    assert "git init" not in capsys.readouterr().out
+    # a repository git refuses for another reason keeps git's own message
+    (folder / ".git").mkdir()
+    with pytest.raises(GitError) as raw:
+        repo_root(folder)
+    assert "git init" not in str(raw.value)

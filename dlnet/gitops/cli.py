@@ -210,7 +210,9 @@ def _run_project(args: Any) -> int:
             args,
             res,
             f"created research project {res['name']} at {res['path']} (package {res['package']})\n"
-            f'next: cd {res["path"]} && pip install -e . && dlnet project exp new "..."',
+            f"next: cd {res['path']} && "
+            + ("" if res["git"] else 'git init -b main && git add -A && git commit -m "start" && ')
+            + 'pip install -e . && dlnet project exp new "..."',
         )
         return 0
     if act == "promote":
