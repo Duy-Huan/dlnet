@@ -737,6 +737,10 @@ def train_full(
                 s["history"],
                 s["epoch"],
             )
+            if (
+                "rng" in s
+            ):  # the batch order and the dropout of the next epochs go on where they stopped
+                _set_rng(tr, s["rng"])
             truncate_metrics(track, start)  # the epochs after the checkpoint are about to be redone
     every = max(1, int(os.environ.get("DLNET_CKPT_EVERY") or 5))
     for e in range(start, epochs):
@@ -754,7 +758,8 @@ def train_full(
             )
             if (e + 1) % every == 0 or e + 1 == epochs:
                 state = {"model": model.state_dict(), "opt": tr.opt.state_dict(), "sched": sched.state_dict(),
-                         "best": best, "best_state": best_state, "history": tr.history, "epoch": e + 1}  # fmt: skip
+                         "best": best, "best_state": best_state, "history": tr.history, "epoch": e + 1,
+                         "rng": _get_rng(tr)}  # fmt: skip
                 torch.save(state, track / "last.pt.tmp")
                 os.replace(track / "last.pt.tmp", track / "last.pt")
     if best_state is None:  # no epoch had a finite validation score (NaN never beats -inf)
@@ -763,6 +768,21 @@ def train_full(
         )
     model.load_state_dict(best_state)
     return tr, best
+
+
+def _get_rng(tr) -> dict:
+    """The random state a resumed run needs to repeat the run that was not stopped (BUG-029)."""
+    rng = {"gen": tr.gen.get_state(), "torch": torch.get_rng_state()}
+    if tr.device.type == "cuda":  # pragma: no cover - needs a CUDA GPU (CI has none)
+        rng["cuda"] = torch.cuda.get_rng_state(tr.device)
+    return rng
+
+
+def _set_rng(tr, rng: dict) -> None:
+    tr.gen.set_state(rng["gen"])
+    torch.set_rng_state(rng["torch"])
+    if "cuda" in rng and tr.device.type == "cuda":  # pragma: no cover - needs a CUDA GPU
+        torch.cuda.set_rng_state(rng["cuda"], tr.device)
 
 
 def track_dir():

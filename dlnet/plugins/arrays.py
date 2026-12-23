@@ -26,6 +26,7 @@ import argparse
 import json
 from pathlib import Path
 
+import torch
 import array_data
 import core
 from model import build_model, count_params
@@ -45,6 +46,7 @@ ap.add_argument("--batch", type=int, default=cfg["arch"]["batch"], help="batch s
 a = ap.parse_args()
 
 data = array_data.build_reconstruction(array_data.load_x(a.data, a.x_key), seed=cfg["split_seed"])
+torch.manual_seed(a.seed)  # BEFORE the weights are made, as the search does: --seed repeats
 model = build_model(cfg["arch"], data["in_dim"], data["out_dim"])
 print(f"params={count_params(model):,} epochs={a.epochs}")
 tr, best_val = core.train_full(
@@ -79,6 +81,7 @@ import argparse
 import json
 from pathlib import Path
 
+import torch
 import array_data
 import core
 from model import build_model, count_params
@@ -102,6 +105,7 @@ a = ap.parse_args()
 X, y = array_data.load(a.data, a.x_key, a.y_key)
 groups = array_data.load_groups(a.data, a.group_key)
 data = array_data.build_any(X, y, cfg["data"]["kind"], cfg["task"], seed=cfg["split_seed"], groups=groups)
+torch.manual_seed(a.seed)  # BEFORE the weights are made, as the search does: --seed repeats
 model = build_model(cfg["arch"], data["in_dim"], data["out_dim"])
 print(f"params={count_params(model):,} epochs={a.epochs}")
 tr, best_val = core.train_full(

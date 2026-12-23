@@ -26,6 +26,7 @@ import argparse
 import json
 from pathlib import Path
 
+import torch
 import array_data
 import core
 from model import build_model, count_params
@@ -48,6 +49,7 @@ a = ap.parse_args()
 
 series = array_data.load_x(a.data, a.x_key)
 data = array_data.build_forecast(series, a.lookback, a.horizon, seed=cfg["split_seed"])
+torch.manual_seed(a.seed)  # BEFORE the weights are made, as the search does: --seed repeats
 model = build_model(cfg["arch"], data["in_dim"], data["out_dim"])
 print(f"params={count_params(model):,} epochs={a.epochs}")
 tr, best_val = core.train_full(

@@ -671,6 +671,8 @@ def _final_retrain(run: _Run, chosen: list, per_model_epochs: int, recipe: int) 
     `per_model_epochs` (at most `recipe`) and record validation and test as `final_train`. The
     search numbers, the order and the groups are not touched, and the test split picks nothing:
     it is read once after the training, to report. A model that cannot gain epochs is skipped."""
+    import torch
+
     from . import core
 
     epochs = min(recipe, per_model_epochs)
@@ -679,6 +681,9 @@ def _final_retrain(run: _Run, chosen: list, per_model_epochs: int, recipe: int) 
             continue
         cfg = r["cfg"]
         try:
+            torch.manual_seed(
+                0
+            )  # the weights are made from seed 0, as `train.py --seed 0` makes them
             model = run.plugin.build_model(cfg, run.data["in_dim"], run.data["out_dim"])
             tr, _ = core.train_full(
                 model, run.data, cfg["lr"], cfg["wd"], cfg["batch"], epochs, seed=0

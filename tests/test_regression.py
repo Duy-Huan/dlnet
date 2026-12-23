@@ -4429,3 +4429,116 @@ def test_bug_028_env_setup_in_the_installed_program_builds_the_environment_and_h
     assert seen == [(str(tmp_path / "gpu/bin/python"),
                      [str(tmp_path / "gpu/bin/python"), "-m", "dlnet", "design", "--data", "x.csv"])]  # fmt: skip
     assert __version__ in (tmp_path / "gpu" / gpuenv.MARKER).read_text()
+
+
+# ----------------------------------------------------------------------------- BUG-029
+
+
+def _bug_029_train(pkg, *a, cwd):
+    import subprocess
+
+    r = subprocess.run([sys.executable, str(pkg / "train.py"), *a], cwd=cwd, capture_output=True,
+                       text=True, timeout=300, check=False)  # fmt: skip
+    assert r.returncode == 0, r.stderr[-1500:]
+    return torch.load(pkg / "model.pt", map_location="cpu", weights_only=True)
+
+
+def test_bug_029_exported_train_py_repeats_with_the_same_seed(tmp_path, tabular_csv):
+    """The network was built before any seed was set: `train.py --seed 0` twice gave different
+    weights (SSRN on Indian Pines, 60 epochs: test 0.4792 and 0.4974)."""
+    out = tmp_path / "o"
+    argv = ["design", "--data", str(tabular_csv), "--target", "y", "--out", str(out), "--budget",
+            "2ep", "--topk", "1", "--per-family", "1", "--zoo", "2", "--evolve", "0",
+            "--no-proxies", "--threads", "1", "--no-builtin-meta"]  # fmt: skip
+    assert cli.main(argv) == 0
+    pkg = next(out.glob("top1_*"))
+    run = ["--data", str(tabular_csv), "--target", "y", "--epochs", "2"]
+    first = _bug_029_train(pkg, *run, "--seed", "0", cwd=tmp_path)
+    again = _bug_029_train(pkg, *run, "--seed", "0", cwd=tmp_path)
+    other = _bug_029_train(pkg, *run, "--seed", "1", cwd=tmp_path)
+    assert first.keys() == again.keys()
+    assert all(torch.equal(first[k], again[k]) for k in first), "same seed, different weights"
+    assert any(not torch.equal(first[k], other[k]) for k in first), "another seed, same weights"
+
+
+def test_bug_029_train_py_makes_the_same_start_weights_as_the_search(tmp_path, tabular_csv):
+    """The order is the one of search._new_trainer: seed, then build, then Trainer(seed): the weights
+    of `train.py --seed S` start from the weights the search gave that seed."""
+    import re as _re
+
+    from dlnet import plugins
+    from dlnet.zoo import families
+
+    tpl = plugins.get_plugin("tabular").train_template
+    assert tpl.index("torch.manual_seed(a.seed)") < tpl.index("model = build_model(")
+    cfg = families.complete(
+        {"family": "mlp", "width": 8, "depth": 1, "dropout": 0.0}, "tabular", (5,), 2
+    )
+    cfg.update(lr=1e-3, wd=1e-4, batch=32)
+    X = np.random.default_rng(0).normal(size=(80, 5)).astype("float32")
+    data = core.prepare(X, (X[:, 0] > 0).astype(int), "classification", seed=0)
+    searched = search._new_trainer(cfg, data, 3, families.tabular_model).model.state_dict()
+    torch.manual_seed(3)  # what the template does
+    trained = families.tabular_model(cfg, 5, 2)
+    assert all(torch.equal(searched[k], v) for k, v in trained.state_dict().items())
+    assert _re.search(r"torch\.manual_seed\(a\.seed\)", tpl)
+
+
+def test_bug_029_no_template_builds_a_model_before_it_sets_the_seed():
+    from dlnet import gan_run, plugins, unfold_run
+
+    checked = 0
+    templates = {name: p.train_template for name, p in
+                 ((n, plugins.get_plugin(n)) for n in plugins._registry()) if p.train_template}  # fmt: skip
+    templates["gan"], templates["unfold"] = gan_run.TRAIN_PY, unfold_run.TRAIN_PY
+    for name, tpl in templates.items():
+        builds = [m.start() for m in re.finditer(r"\bbuild_model\(|\bU\.LISTA\(", tpl)]
+        assert builds, name
+        seeds = [m.start() for m in re.finditer(r"torch\.manual_seed\(a\.seed\)", tpl)]
+        assert seeds and seeds[0] < builds[0], f"{name}: the model is built before the seed is set"
+        assert "import torch" in tpl[: seeds[0]], name
+        checked += 1
+    assert checked >= 8  # tabular, arrays, hsi, hsi_sr, forecasting, anomaly, gan, unfold ...
+
+
+def test_bug_029_a_trial_stopped_and_resumed_gives_the_same_final_weights(tmp_path, monkeypatch):
+    """No test covered this: the checkpoint did not hold the batch generator or the dropout state, so
+    a resumed run drew other batches than the run that was not stopped."""
+    from dlnet.zoo import families
+
+    X = np.random.default_rng(0).normal(size=(120, 5)).astype("float32")
+    data = core.prepare(X, (X[:, 0] > 0).astype(int), "classification", seed=0)
+    cfg = families.complete(
+        {"family": "mlp", "width": 8, "depth": 2, "dropout": 0.3}, "tabular", (5,), 2
+    )
+
+    def run(folder, resume=False, stop_after=None):
+        monkeypatch.setenv("DLNET_TRACK", str(folder))
+        monkeypatch.setenv("DLNET_CKPT_EVERY", "1")
+        monkeypatch.setenv("DLNET_RESUME", "1" if resume else "0")
+        torch.manual_seed(5)
+        model = families.tabular_model(cfg, 5, 2)
+        if stop_after:
+            real, calls = core.Trainer.fit, []
+
+            def fit(self, *a, **k):
+                if len(calls) == stop_after:
+                    raise KeyboardInterrupt  # the process is stopped
+                calls.append(1)
+                return real(self, *a, **k)
+
+            monkeypatch.setattr(core.Trainer, "fit", fit)
+            with pytest.raises(KeyboardInterrupt):
+                core.train_full(model, data, 3e-3, 1e-4, 32, 6, seed=5)
+            monkeypatch.setattr(core.Trainer, "fit", real)
+            return None
+        tr, _ = core.train_full(model, data, 3e-3, 1e-4, 32, 6, seed=5)
+        return model.state_dict(), [h["train_loss"] for h in tr.history]
+
+    whole, whole_loss = run(tmp_path / "whole")
+    run(tmp_path / "cut", stop_after=3)
+    resumed, resumed_loss = run(tmp_path / "cut", resume=True)
+    # the best-validation weights can come from before the stop: the losses of the epochs after it
+    # (other batches, other dropout masks if the random state is not restored) tell the truth
+    assert whole_loss == resumed_loss
+    assert all(torch.equal(whole[k], resumed[k]) for k in whole)

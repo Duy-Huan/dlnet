@@ -572,9 +572,21 @@ def test_exported_package_trains_and_predicts_standalone(name, dataset, tmp_path
 
     r = run("-m", "pytest", "-q", "-p", "no:cacheprovider", "tests")
     assert r.returncode == 0, r.stdout[-800:]
-    r = run("train.py", "--data", str(path), "--epochs", "1", *TRAIN_EXTRA.get(name, []))
-    assert r.returncode == 0, r.stderr[-800:]
-    assert (pkg / "model.pt").exists()
+
+    def trained(seed):
+        r = run("train.py", "--data", str(path), "--epochs", "1", "--seed", str(seed),
+                *TRAIN_EXTRA.get(name, []))  # fmt: skip
+        assert r.returncode == 0, r.stderr[-800:]
+        assert (pkg / "model.pt").exists()
+        return torch.load(pkg / "model.pt", map_location="cpu", weights_only=True)
+
+    first, again, other = trained(0), trained(0), trained(1)
+    # BUG-029: the network was built before the seed was set, so --seed did not repeat
+    assert first.keys() == again.keys()
+    assert all(torch.equal(first[k], again[k]) for k in first), f"{name}: same seed, other weights"
+    assert any(not torch.equal(first[k], other[k]) for k in first), (
+        f"{name}: another seed, same weights"
+    )
     new = tmp_path / "new.npy"
     if name in NEW_INPUT:  # inputs of a different shape than the training file
         np.save(new, NEW_INPUT[name])
