@@ -565,3 +565,91 @@ def test_qa_hsi_block_split_scene_keeps_every_class_in_every_part(tmp_path):
             assert len(np.unique(labels[keep & (sid == part)])) == 5, (seed, part)
     argv = lib.design_argv(out, "o")
     assert "--plugin" not in argv and argv[argv.index("-d") + 1] == out["path"]
+
+
+# ------------------------------------------------------------------ 2.10.1: faults of the harness itself
+
+
+def test_cli_probe_gives_a_boolean_pair_option_no_value(inventory):
+    """`mlflow --no-model` was probed as `mlflow --no-model 1,2 --help`: `1,2` became its action."""
+    probe = _support("cli_probe")
+    key = "cli:mlflow:--no-model"
+    assert probe.argv_for(key, inventory[key], inventory) == ["mlflow", "--no-model", "--help"]
+    assert probe.argv_for("cli:mlflow:--uri", inventory["cli:mlflow:--uri"], inventory)[-2:] == [
+        "x",
+        "--help",
+    ]
+
+
+def test_support_scripts_start_python_helpers_through_the_installed_program(monkeypatch):
+    """`sys.executable` is `dlnet` in the installed program: a helper (fake_mlflow.py) must go through
+    `run-script`, or the row cannot start its fake server."""
+    lib = _support("lib")
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    assert lib.script_argv("/x/fake.py", "--port", 5) == [
+        sys.executable,
+        "/x/fake.py",
+        "--port",
+        "5",
+    ]
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert lib.script_argv("/x/fake.py", "--port", 5) == [
+        sys.executable,
+        "run-script",
+        "/x/fake.py",
+        "--port",
+        "5",
+    ]
+    for name in ("row_extra.py", "journey.py"):
+        text = (MATRIX / "support" / name).read_text(encoding="utf-8")
+        assert not re.search(r"\[sys\.executable, str\(.*fake_mlflow", text), name
+
+
+def test_rows_that_run_git_get_it_and_one_row_checks_the_message_without_it(matrix):
+    by_id = {s["id"]: s for s in matrix["scenarios"]}
+    for sid in ("EO-ui-git-commit", "EO-ui-worktree-add", "EO-ui-project-new", "EO-ui-project-check",
+                "EO-cli-git-commit", "J-J2-cli", "J-J2-ui", "J-J8-cli", "J-J8-ui"):  # fmt: skip
+        assert "tool:git" in by_id[sid]["needs"], sid
+    assert "tool:python3" in by_id["J-J2-cli"]["needs"]
+    one = by_id["EO-cli-git-missing"]  # the BUG-026 message, in an image where git is not installed
+    assert (
+        one["isolated"]
+        and "install_weak_deps=False" in one["steps"]
+        and "tool:git" not in one["needs"]
+    )
+    assert "E-GIT-MISSING" in one["steps"] and one["expect"][-1].endswith("bad=0")
+
+
+def test_j7_is_started_by_a_system_python_because_it_removes_the_program(matrix):
+    for s in matrix["scenarios"]:
+        if s["id"].startswith("J-J7-"):
+            assert s["isolated"] and s["image"] == "fedora" and "pkg:rpm" in s["needs"]
+            assert (
+                "dnf install -y -q python3 python3-numpy python3-scipy python3-pandas" in s["steps"]
+            )
+            assert (
+                'python3 "$SUPPORT/journey.py" J7' in s["steps"] and "run-script" not in s["steps"]
+            )
+
+
+def test_probe_need_installs_a_missing_tool_once():
+    class T:
+        sudo, name = "", "container"
+        lock = __import__("threading").RLock()
+
+        def __init__(self, rc=0):
+            self.rc, self.cmds = rc, []
+
+        def exec(self, script, timeout):
+            self.cmds.append(script)
+            return self.rc, "no mirror"
+
+    t, cache = T(), {}
+    assert (
+        rm.probe_need(t, "tool:git", cache, {}) == ""
+        and rm.probe_need(t, "tool:git", cache, {}) == ""
+    )
+    assert (
+        len(t.cmds) == 1 and "command -v git" in t.cmds[0] and "dnf install -y -q git" in t.cmds[0]
+    )
+    assert "git cannot be installed: no mirror" == rm.probe_need(T(1), "tool:git", {}, {})

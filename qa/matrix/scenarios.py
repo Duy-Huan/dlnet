@@ -427,17 +427,29 @@ def journey_scenarios(spec: dict) -> list[dict]:
                 kw["tier"] = "agent"
             if jid == "J6":
                 needs.append("upgrade")
+            if jid in (
+                "J2",
+                "J8",
+            ):  # `git init`, `dlnet git commit`, `git clone`: git is part of the story
+                needs.append("tool:git")
+            if jid == "J2":  # the vendored lib is run with a system `python3 -I`, without DLNet
+                needs.append("tool:python3")
             if jid == "J7":
                 kw.update(isolated=True, image="fedora")
                 needs.append("pkg:rpm")
             if jid == "J11":
                 kw["serial"] = True
+            # J7 installs the rpm itself, removes it, and installs it again: it cannot be run by the
+            # program it removes, so a system python3 runs it (the image has no dlnet yet)
+            steps = (f'dlnet run-script "$SUPPORT/journey.py" {jid} {e}' if jid != "J7" else
+                     "dnf install -y -q python3 python3-numpy python3-scipy python3-pandas >/dev/null"
+                     f' && python3 "$SUPPORT/journey.py" {jid} {e}')  # fmt: skip
             support = ["lib.py", "journey.py", *(["fake_mlflow.py"] if jid == "J9" else []),
                        *(["port_holder.py"] if jid == "J11" else [])]  # fmt: skip
             out.append(sc(
                 f"J-{jid}-{e}", f"journey {jid} via {e}: {jt.TITLES[jid]}", "J",
                 covers=jt.COVERS[jid], needs=needs, support=support, timeout=jt.TIMEOUT[jid],
-                steps=f'dlnet run-script "$SUPPORT/journey.py" {jid} {e}',
+                steps=steps,
                 expect=["exit 0", f"stdout matches: JOURNEY_{jid}_{e.upper().replace('-', '_')} DONE ok=\\d+ bad=0"],
                 **kw,
             ))  # fmt: skip
@@ -471,17 +483,46 @@ def _row_covers(row: dict, spec: dict) -> list[str]:
     return cov
 
 
+GIT_OPERATIONS = ("git-commit", "worktree-add", "project-new", "project-check")  # they run `git`
+
+
 def row_scenario(sid: str, title: str, row: dict, spec: dict, group: str) -> dict:
     a = {k: row[k] for k in spec["axes"]}
     args = " ".join(f"--{k} {v}" for k, v in a.items() if k != "environment")
     isolated = "ports" in row.get("note", "")
     return sc(
         sid, title, group, axes=a, covers=_row_covers(row, spec),
+        needs=["tool:git"] if row["operation"] in GIT_OPERATIONS else [],
         support=["lib.py", "row.py"], isolated=isolated,
         timeout=900 if row["operation"] in ("sweep", "trial") else 420,
         steps=f'dlnet run-script "$SUPPORT/row.py" {args} --env {row["environment"]}',
         expect=["exit 0", "stdout matches: ROW (PASS|SKIP)"],
     )  # fmt: skip
+
+
+def git_missing_scenarios() -> list[dict]:
+    """BUG-026: on a machine without git the commands that need it say so (and how to install it),
+    not "file not found: git". The rpm only RECOMMENDS git, so it is installed without weak
+    dependencies in a fresh container; every row that is about git has `tool:git` instead."""
+    steps = r"""dnf install -y -q --setopt=install_weak_deps=False "$PKG_DIR"/*.rpm >/dev/null || exit 1
+command -v git >/dev/null && { echo "BAD git is in the clean image"; exit 1; }
+bad=0
+for argv in "git status --repo $SCRATCH" "project check --repo $SCRATCH" "worktree list --repo $SCRATCH" "project new p --dest $SCRATCH --git"; do
+  out=$(dlnet $argv 2>&1); rc=$?
+  if [ $rc -ne 0 ] && echo "$out" | grep -q "git is not installed" && echo "$out" | grep -q "E-GIT-MISSING" \
+     && echo "$out" | grep -q "dnf install git" && ! echo "$out" | grep -qi "file not found"; then
+    echo "OK dlnet $argv"
+  else
+    echo "BAD dlnet $argv: rc=$rc $out"; bad=$((bad+1))
+  fi
+done
+echo "GIT_MISSING DONE bad=$bad"
+test $bad -eq 0"""
+    return [sc(
+        "EO-cli-git-missing", "cli: git commands on a machine without git name the missing program (BUG-026)", "EO",
+        covers=["cli:git", "cli:worktree", "cli:project"], isolated=True, image="fedora", needs=["pkg:rpm"],
+        steps=steps, expect=["exit 0", "stdout matches: GIT_MISSING DONE bad=0"], timeout=600,
+    )]  # fmt: skip
 
 
 def all_scenarios(spec: dict, rows: list[dict]) -> list[dict]:
@@ -499,6 +540,7 @@ def all_scenarios(spec: dict, rows: list[dict]) -> list[dict]:
     out += chat_scenarios()
     out += upgrade_scenarios()
     out += journey_scenarios(spec)
+    out += git_missing_scenarios()
     ax = spec["axes"]
 
     # exhaustive: entry x operation (every supported combination)

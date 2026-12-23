@@ -5686,7 +5686,9 @@
    "id": "EO-cli-git-commit",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -5698,6 +5700,35 @@
    "tier": "automated",
    "timeout": 420,
    "title": "cli runs git-commit on a clean install"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:git",
+    "cli:project",
+    "cli:worktree"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: GIT_MISSING DONE bad=0"
+   ],
+   "group": "EO",
+   "human_steps": "",
+   "id": "EO-cli-git-missing",
+   "image": "fedora",
+   "isolated": true,
+   "needs": [
+    "pkg:rpm"
+   ],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dnf install -y -q --setopt=install_weak_deps=False \"$PKG_DIR\"/*.rpm >/dev/null || exit 1\ncommand -v git >/dev/null && { echo \"BAD git is in the clean image\"; exit 1; }\nbad=0\nfor argv in \"git status --repo $SCRATCH\" \"project check --repo $SCRATCH\" \"worktree list --repo $SCRATCH\" \"project new p --dest $SCRATCH --git\"; do\n  out=$(dlnet $argv 2>&1); rc=$?\n  if [ $rc -ne 0 ] && echo \"$out\" | grep -q \"git is not installed\" && echo \"$out\" | grep -q \"E-GIT-MISSING\" \\\n     && echo \"$out\" | grep -q \"dnf install git\" && ! echo \"$out\" | grep -qi \"file not found\"; then\n    echo \"OK dlnet $argv\"\n  else\n    echo \"BAD dlnet $argv: rc=$rc $out\"; bad=$((bad+1))\n  fi\ndone\necho \"GIT_MISSING DONE bad=$bad\"\ntest $bad -eq 0",
+   "support": [],
+   "tier": "automated",
+   "timeout": 600,
+   "title": "cli: git commands on a machine without git name the missing program (BUG-026)"
   },
   {
    "axes": {
@@ -5974,7 +6005,9 @@
    "id": "EO-cli-project-check",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -6010,7 +6043,9 @@
    "id": "EO-cli-project-new",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -6298,7 +6333,9 @@
    "id": "EO-cli-worktree-add",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -7625,7 +7662,9 @@
    "id": "EO-ui-git-commit",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -7877,7 +7916,9 @@
    "id": "EO-ui-project-check",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -7913,7 +7954,9 @@
    "id": "EO-ui-project-new",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -8165,7 +8208,9 @@
    "id": "EO-ui-worktree-add",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -8425,7 +8470,10 @@
    "id": "J-J2-cli",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git",
+    "tool:python3"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -8458,7 +8506,10 @@
    "id": "J-J2-ui",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git",
+    "tool:python3"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -8862,7 +8913,7 @@
    "pending": "",
    "reason": "",
    "serial": false,
-   "steps": "dlnet run-script \"$SUPPORT/journey.py\" J7 cli",
+   "steps": "dnf install -y -q python3 python3-numpy python3-scipy python3-pandas >/dev/null && python3 \"$SUPPORT/journey.py\" J7 cli",
    "support": [
     "journey.py",
     "lib.py"
@@ -8894,7 +8945,7 @@
    "pending": "",
    "reason": "",
    "serial": false,
-   "steps": "dlnet run-script \"$SUPPORT/journey.py\" J7 mcp-http",
+   "steps": "dnf install -y -q python3 python3-numpy python3-scipy python3-pandas >/dev/null && python3 \"$SUPPORT/journey.py\" J7 mcp-http",
    "support": [
     "journey.py",
     "lib.py"
@@ -8926,7 +8977,7 @@
    "pending": "",
    "reason": "",
    "serial": false,
-   "steps": "dlnet run-script \"$SUPPORT/journey.py\" J7 mcp-stdio",
+   "steps": "dnf install -y -q python3 python3-numpy python3-scipy python3-pandas >/dev/null && python3 \"$SUPPORT/journey.py\" J7 mcp-stdio",
    "support": [
     "journey.py",
     "lib.py"
@@ -8958,7 +9009,7 @@
    "pending": "",
    "reason": "",
    "serial": false,
-   "steps": "dlnet run-script \"$SUPPORT/journey.py\" J7 ui",
+   "steps": "dnf install -y -q python3 python3-numpy python3-scipy python3-pandas >/dev/null && python3 \"$SUPPORT/journey.py\" J7 ui",
    "support": [
     "journey.py",
     "lib.py"
@@ -8984,7 +9035,9 @@
    "id": "J-J8-cli",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -9037,7 +9090,9 @@
    "id": "J-J8-ui",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -13751,7 +13806,9 @@
    "id": "PW-072",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -13787,7 +13844,9 @@
    "id": "PW-073",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -17283,7 +17342,9 @@
    "id": "PW-169",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -17391,7 +17452,9 @@
    "id": "PW-172",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -18166,7 +18229,9 @@
    "id": "PW-193",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -18238,7 +18303,9 @@
    "id": "PW-195",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -18562,7 +18629,9 @@
    "id": "PW-204",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -18706,7 +18775,9 @@
    "id": "PW-208",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -19430,7 +19501,9 @@
    "id": "PW-228",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -19466,7 +19539,9 @@
    "id": "PW-229",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -19574,7 +19649,9 @@
    "id": "PW-232",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -19610,7 +19687,9 @@
    "id": "PW-233",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -19682,7 +19761,9 @@
    "id": "PW-235",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -19718,7 +19799,9 @@
    "id": "PW-236",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -19754,7 +19837,9 @@
    "id": "PW-237",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -19790,7 +19875,9 @@
    "id": "PW-238",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -19826,7 +19913,9 @@
    "id": "PW-239",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -19862,7 +19951,9 @@
    "id": "PW-240",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -22010,7 +22101,9 @@
    "id": "PW-299",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -22694,7 +22787,9 @@
    "id": "PW-318",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -22730,7 +22825,9 @@
    "id": "PW-319",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -22766,7 +22863,9 @@
    "id": "PW-320",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -22802,7 +22901,9 @@
    "id": "PW-321",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -22838,7 +22939,9 @@
    "id": "PW-322",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -22874,7 +22977,9 @@
    "id": "PW-323",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -23487,7 +23592,9 @@
    "id": "PW-340",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -23523,7 +23630,9 @@
    "id": "PW-341",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -23559,7 +23668,9 @@
    "id": "PW-342",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -23595,7 +23706,9 @@
    "id": "PW-343",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -23631,7 +23744,9 @@
    "id": "PW-344",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,

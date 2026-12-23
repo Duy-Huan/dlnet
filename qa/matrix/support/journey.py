@@ -570,7 +570,12 @@ def j2_no_dlnet(c):
         "[importlib.import_module(n) for n in names]\n"
         "print('NO-DLNET-OK', len(names))\n"
     )
-    rc, out = c.sh([sys.executable, "-I", "-c", code])
+    python = c.lib.system_python()
+    if python is None:
+        c.check("a system python3 is installed (the vendored lib is run without DLNet)", False,
+                "install python3 in the target: this step must not run through the bundle")  # fmt: skip
+        return
+    rc, out = c.sh([python, "-I", "-c", code])
     c.check(
         "the vendored lib runs with python -I and without DLNet",
         rc == 0 and "NO-DLNET-OK" in out,
@@ -873,7 +878,7 @@ J8 = Journey("project/git: project new -> commit -> experiment worktree -> proje
 def j9_server(c):
     c.mlflow_state = c.scratch / "mlflow-state.json"
     c.mlflow_port = c.lib.free_port()
-    c.mlflow = c.spawn([sys.executable, str(HERE / "fake_mlflow.py"), "--port", str(c.mlflow_port), "--state", str(c.mlflow_state)],
+    c.mlflow = c.spawn(c.lib.script_argv(HERE / "fake_mlflow.py", "--port", c.mlflow_port, "--state", c.mlflow_state),
                        "mlflow.log")  # fmt: skip
     c.check(
         "the scripted MLflow server is up",
@@ -923,7 +928,7 @@ def j9_outage(c):
     c.lib.stop(c.mlflow)  # the server goes away mid-run
     c.check("training finishes although the server is gone", wait_trial(c, tid) == "succeeded")
     c.check("the trial recorded all 6 epochs locally", epochs_done(c, tid) >= 6)
-    c.mlflow = c.spawn([sys.executable, str(HERE / "fake_mlflow.py"), "--port", str(c.mlflow_port), "--state", str(c.mlflow_state)], "mlflow2.log")  # fmt: skip
+    c.mlflow = c.spawn(c.lib.script_argv(HERE / "fake_mlflow.py", "--port", c.mlflow_port, "--state", c.mlflow_state), "mlflow2.log")  # fmt: skip
     c.check("the server is back", c.lib.wait_http(f"http://127.0.0.1:{c.mlflow_port}/_qa/state"))
     if c.entry in ("cli", "ui"):
         ok, text = c.command(
@@ -953,7 +958,8 @@ J9 = Journey("MLflow: set -> trials record -> server lost mid-run -> sync comple
 def holder(c, port: int):
     import port_holder
 
-    p = subprocess.Popen([port_holder.NAME, str(HERE / "port_holder.py"), str(port)], executable=sys.executable,
+    argv = c.lib.script_argv(HERE / "port_holder.py", port)
+    p = subprocess.Popen([port_holder.NAME, *argv[1:]], executable=argv[0],
                          stdout=subprocess.PIPE, text=True, start_new_session=True)  # fmt: skip
     c.procs.append(p)
     c.check(f"a stand-in for LeafGit holds {port}", p.stdout.readline().startswith("holding"))
