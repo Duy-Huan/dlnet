@@ -136,4 +136,29 @@ With hundreds of modules the space is far larger than one successive-halving bra
 
 **Measurement and decision** (`scripts/bench_search_scale.py`, stored in `examples/search_scale/`; leave-one-dataset-out replay of searches on the real learning curves of 100 zoo architectures trained on each of the five HSI datasets of `examples/hsi/`, block split, 16 epochs, CPU; equal budget in epochs; 10 seeds; verdicts by the rule of `skills/evaluate-honestly`):
 
-@RESULTS@
+| strategy | budget (epochs) | mean gain vs default | wins / losses (of 5) | beats the default |
+|---|---|---|---|---|
+| bananas | 60 | +0.0099 | 2 / 0 | no |
+| bananas_online | 60 | +0.0000 | 0 / 0 | no |
+| bohb | 60 | +0.0000 | 0 / 0 | no |
+| lc | 60 | -0.0015 | 0 / 0 | no |
+| qd | 60 | +0.0002 | 0 / 0 | no |
+| all | 60 | +0.0078 | 1 / 0 | no |
+| bananas | 120 | +0.0070 | 0 / 0 | no |
+| bananas_online | 120 | -0.0021 | 0 / 0 | no |
+| bohb | 120 | +0.0000 | 0 / 0 | no |
+| lc | 120 | -0.0058 | 0 / 0 | no |
+| qd | 120 | -0.0035 | 0 / 0 | no |
+| all | 120 | +0.0022 | 0 / 0 | no |
+| bananas | 240 | +0.0044 | 0 / 0 | no |
+| bananas_online | 240 | +0.0041 | 0 / 0 | no |
+| bohb | 240 | +0.0000 | 0 / 0 | no |
+| lc | 240 | -0.0005 | 0 / 0 | no |
+| qd | 240 | +0.0005 | 0 / 0 | no |
+| all | 240 | +0.0026 | 0 / 0 | no |
+
+Verdict rule (`skills/evaluate-honestly`): a dataset counts as a win or a loss only when the mean paired gain over the 10 seeds exceeds both the standard deviation of the paired gain and the binomial noise; anything smaller is "no conclusion". A strategy replaces the default only if it has no loss and wins on more than half of the datasets at every budget.
+
+**Decision: the default search is unchanged; every flag stays opt-in.** No strategy beats the default at all three budgets. `bananas` is the only one with a conclusive result (2 wins, 0 losses of 5 at 60 epochs, mostly indian_pines), and it is not conclusive at 120 and 240 epochs. `bohb` equals the default (it needs `dim + 1` observations in a replay that rarely has them). `lc` is slightly negative: a curve model trained on the other datasets ranks worse than the raw validation score at the same epoch (Spearman 0.14-0.65 against 0.31-0.70). `qd` and `all` are within noise. This is a negative result and is kept as such.
+
+Limits of the measurement: it replays searches on stored curves of one training seed (it is not an end-to-end `design` run), the stage-2 multi-seed step is not simulated, and the pools skip candidates that crashed or took more than 90 s to train. The tables are in `examples/search_scale/`; `results.json` holds the per-dataset numbers.

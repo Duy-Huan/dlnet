@@ -59,8 +59,23 @@ def build_table(name: str, out: Path, threads: int = 2) -> dict:
     first = plugin.generate_zoo(data, prof, POOL * 3 // 5, 0, True, 16)
     kids = space.offspring(first, POOL - len(first), 1, prof["max_params"], plugin.zoo_train)
     cands = first + kids
-    rows, t0 = [], time.time()
+    out.mkdir(parents=True, exist_ok=True)
+    part = out / f"{name}.partial.json"  # a crash (out of memory, a torch abort) loses nothing
+    state = json.loads(part.read_text()) if part.exists() else {"rows": [], "bad": [], "now": None}
+    if state["now"] is not None:  # the process that wrote this died on that candidate: skip it
+        state["bad"].append(state["now"])
+        print(f"[{name}] candidate {state['now'] + 1} killed the previous process; skipped", flush=True)
+    rows, t0 = state["rows"], time.time()
+    done = {r["id"] for r in rows} | set(state["bad"])
+
+    def save(now):
+        state["now"] = now
+        part.write_text(json.dumps(state))
+
     for i, c in enumerate(cands):
+        if i in done:
+            continue
+        save(i)
         try:
             torch.manual_seed(0)
             zc = proxies.score(plugin.build_model(c, data["in_dim"], data["out_dim"]), data)
@@ -73,9 +88,13 @@ def build_table(name: str, out: Path, threads: int = 2) -> dict:
                     break
         except (FloatingPointError, RuntimeError, ValueError) as e:  # a diverged candidate
             print(f"[{name}] {i + 1}: {c['family'][:30]} dropped ({type(e).__name__})", flush=True)
+            state["bad"].append(i)
+            save(None)
             continue
         if len(va) < EPOCHS:
             print(f"[{name}] {i + 1}: {c['family'][:30]} dropped (over 90 s)", flush=True)
+            state["bad"].append(i)
+            save(None)
             continue
         rows.append(
             {
@@ -93,8 +112,12 @@ def build_table(name: str, out: Path, threads: int = 2) -> dict:
                 "test": float(tr.evaluate("te")["score"]),
             }
         )
-        print(f"[{name}] {i + 1}/{len(cands)} {c['family'][:30]} val={va[-1]:.3f} "
-              f"({time.time() - t0:.0f}s)", flush=True)  # fmt: skip
+        save(None)
+        print(
+            f"[{name}] {i + 1}/{len(cands)} {c['family'][:30]} val={va[-1]:.3f} "
+            f"({time.time() - t0:.0f}s)",
+            flush=True,
+        )
     table = {
         "dataset": name,
         "epochs": EPOCHS,
@@ -103,8 +126,8 @@ def build_table(name: str, out: Path, threads: int = 2) -> dict:
         "split": "block, patch 7, pca 15, seed 0",
         "candidates": rows,
     }
-    out.mkdir(parents=True, exist_ok=True)
     (out / f"{name}.json").write_text(json.dumps(table))
+    part.unlink()
     return table
 
 
@@ -137,7 +160,7 @@ class Table:
 
 def load_tables(directory: Path) -> list[Table]:
     return [Table(json.loads(p.read_text())) for p in sorted(Path(directory).glob("*.json"))
-            if not p.name.startswith(("results", "search_report"))]  # fmt: skip
+            if not p.name.startswith(("results", "search_report")) and ".partial" not in p.name]  # fmt: skip
 
 
 def rungs_for(E: int) -> tuple[int, ...]:
