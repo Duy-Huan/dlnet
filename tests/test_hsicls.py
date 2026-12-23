@@ -19,7 +19,8 @@ from dlnet import core, hsi_data, zoo
 from dlnet.zoo import core as zcore
 from dlnet.zoo import cost, families
 from dlnet.zoo import ops_hsicls as hc
-from dlnet.zoo.ops_seq import MAMBA_MAX_LEN, selective_scan
+from dlnet.zoo.ops_seq import MAMBA_MAX_LEN, SCAN_FLOPS_PER_STATE, selective_scan
+from dlnet.zoo.ops_v21 import MAMBA3_FLOPS_PER_STATE
 
 
 def build(spec, kind, dims):
@@ -77,18 +78,71 @@ def test_ss2d_scans_four_paths_and_the_path_order_matters():
     assert not torch.allclose(m(x2)[0, 0, 0], y0[0, 0, 0])  # reversed scans carry it back to (0, 0)
 
 
-def test_ss2d_k_group_and_cost_counts_the_scan():
-    m, _, _ = build(
-        {"op": "vss_block", "d_state": 16, "ssm_ratio": 2.0, "mlp_ratio": 4.0}, "map", (8, 9, 9)
-    )
-    inner = m.op
-    assert inner.scan_flops == hc.SCAN_FLOPS_PER_STATE * 4 * 16 * 81 * 16
-    full = cost.model_cost(m, (8, 9, 9), kind="map")["flops"]
-    inner.scan_flops = 0
-    assert (
-        full - cost.model_cost(m, (8, 9, 9), kind="map")["flops"]
-        == hc.SCAN_FLOPS_PER_STATE * 4 * 16 * 81 * 16
-    )
+def _scan_work(net, kind, dims):
+    """(recorded scan flops, the same work computed from the length each Mamba mixer saw)."""
+    from dlnet.zoo.ops_seq import Mamba, scan_flops_recorded
+    from dlnet.zoo.ops_seq2 import MambaVisionMixer
+    from dlnet.zoo.ops_v21 import Mamba3
+
+    want = []
+
+    def mamba(m, args, _out):  # d_inner channels, d_state states, one step per token
+        want.append(SCAN_FLOPS_PER_STATE * m.d_inner * m.d_state * args[0].shape[1])
+
+    def vision(m, args, _out):  # the scan runs on half of the inner channels
+        want.append(SCAN_FLOPS_PER_STATE * (m.d_inner // 2) * m.d_state * args[0].shape[1])
+
+    def mamba3(m, args, _out):
+        want.append(MAMBA3_FLOPS_PER_STATE * m.di * m.ds * args[0].shape[1])
+
+    hooks = [
+        m.register_forward_hook(h)
+        for m in net.modules()
+        for cls, h in ((Mamba, mamba), (MambaVisionMixer, vision), (Mamba3, mamba3))
+        if isinstance(m, cls)
+    ]
+    with torch.no_grad(), scan_flops_recorded() as log:
+        net.eval()(zcore.probe(kind, dims, 1, "cpu"))
+    for h in hooks:
+        h.remove()
+    return sum(log), sum(want)
+
+
+def test_every_scan_reports_its_recurrence_work_with_the_formula_for_its_lengths():
+    """3 per (channel, state, step) for selective_scan users, 7 per (head, p, n, step) for Mamba-3."""
+    per = SCAN_FLOPS_PER_STATE
+    for spec, kind, dims in [
+        ({"op": "mamba_block", "d_state": 16, "d_conv": 4, "expand": 2}, "seq", (20, 16)),
+        ({"op": "mambavision_block", "mlp_ratio": 4}, "seq", (20, 32)),
+        ({"op": "mambahsi_block", "token_num": 4, "group_num": 4}, "map", (16, 5, 5)),
+        ({"op": "mambahsi_plus_block", "token_num": 4, "group_num": 2}, "map", (16, 5, 5)),
+        ({"op": "fahm", "size": "tiny", "groups": 2}, "map", (8, 7, 7)),
+        ({"op": "mamba3_block", "d_state": 16, "headdim": 16}, "seq", (12, 32)),
+    ]:
+        net, _, _ = build(spec, kind, dims)
+        got, want = _scan_work(net, kind, dims)
+        assert got == want > 0, spec["op"]
+    # the new blocks, with the closed forms of their own shapes
+    net, _, _ = build({"op": "vss_block", "d_state": 16, "ssm_ratio": 2.0, "mlp_ratio": 4.0}, "map", (8, 9, 9))
+    assert _scan_work(net, "map", (8, 9, 9))[0] == per * 4 * 16 * 16 * 81  # 4 paths, 16 channels, 81 steps
+    net, _, _ = build({"op": "vim_block", "d_state": 8, "d_conv": 4, "expand": 1, "divide_out": 1}, "seq", (30, 16))
+    assert _scan_work(net, "seq", (30, 16))[0] == 2 * per * 16 * 8 * 30  # two directions
+    # Mamba-2's SSD is einsum-based: the FLOP counter already sees it, nothing is added
+    net, _, _ = build({"op": "mamba2_block", "d_state": 16, "d_conv": 4, "expand": 2, "headdim": 16, "chunk": 16}, "seq", (20, 16))
+    assert _scan_work(net, "seq", (20, 16)) == (0, 0)
+
+
+def test_the_cost_model_adds_the_scan_work_to_the_counted_flops():
+    spec = {"op": "mamba_block", "d_state": 16, "d_conv": 4, "expand": 2}
+    net, _, _ = build(spec, "seq", (20, 16))
+    total = cost.model_cost(net, (20, 16), kind="seq")["flops"]
+    from torch.utils.flop_counter import FlopCounterMode
+
+    with torch.no_grad(), FlopCounterMode(display=False) as fc:
+        net.eval()(zcore.probe("seq", (20, 16), 1, "cpu"))
+    assert total - int(fc.get_total_flops()) == SCAN_FLOPS_PER_STATE * 32 * 16 * 20
+    outside = cost.model_cost(net, (20, 16), kind="seq")["flops"]  # the recorder is not left switched on
+    assert outside == total
 
 
 def test_vss_block_refuses_a_scan_longer_than_the_limit_with_a_clear_message():
@@ -144,7 +198,7 @@ def test_vim_divide_out_halves_the_sum_of_the_two_directions():
 def test_vim_block_is_a_residual_block_with_scan_cost_and_a_length_limit():
     spec = {"op": "vim_block", "d_state": 8, "d_conv": 4, "expand": 1, "divide_out": 1}
     m, _, dims = build(spec, "seq", (30, 16))
-    assert dims == (30, 16) and m.mixer.scan_flops == 2 * hc.SCAN_FLOPS_PER_STATE * 16 * 30 * 8
+    assert dims == (30, 16)
     m.mixer.out_proj.weight.data.zero_()
     x = torch.randn(2, 30, 16)
     assert torch.equal(m(x), x)  # x + 0
@@ -238,7 +292,7 @@ def test_cv_squared_and_the_switch_loss_closed_forms():
     n = 4
     uniform = torch.full((8, n), 1 / n)
     chosen = torch.arange(8).remainder(n).view(8, 1)
-    assert hc.switch_balance(uniform, chosen).item() == pytest.approx(1.0)  # the minimum
+    assert hc.switch_balance(uniform, chosen).item() == pytest.approx(1.0)  # balance
     onehot = torch.zeros(8, n)
     onehot[:, 0] = 1
     assert hc.switch_balance(onehot, torch.zeros(8, 1, dtype=torch.long)).item() == pytest.approx(
@@ -247,6 +301,14 @@ def test_cv_squared_and_the_switch_loss_closed_forms():
     two = torch.full((8, n), 1 / n)  # k = 2: shares sum to 1 over the 2 * T assignments
     both = torch.stack([torch.arange(8).remainder(n), (torch.arange(8) + 1).remainder(n)], 1)
     assert hc.switch_balance(two, both).item() == pytest.approx(1.0)
+
+
+def test_switch_loss_is_not_bounded_below_by_one():
+    """Review counterexample: f and P can disagree, so 1 is the value for balance, not the minimum."""
+    probs = torch.tensor([[0.51, 0.49], [0.51, 0.49], [0.0, 1.0]])
+    chosen = probs.argmax(1, keepdim=True)  # experts 0, 0, 1: f = (2/3, 1/3), P = (0.34, 0.66)
+    assert hc.switch_balance(probs, chosen).item() == pytest.approx(0.8933, abs=1e-3)
+    assert "not a lower bound" in hc.switch_balance.__doc__
 
 
 def test_noisy_load_matches_the_normal_cdf_of_the_paper():
@@ -406,3 +468,95 @@ def test_the_ops_are_found_by_the_grammar():
         for kind, dims in (("map", (12, 9, 9)), ("seq", (12, 16))):
             sampled |= set(zcore.leaf_ops(space.sample(kind, dims, rng))) & names
     assert names <= sampled
+
+
+# --------------------------------------------------------------------------- the loss reaches the router
+
+
+def _first_step_router_grad(core_mod, model, data, aux_weight, amp, seed=0):
+    """Gradient of the router weights at the first optimiser step of Trainer.fit, for one aux_weight."""
+    gates = []
+    for m in model.modules():
+        if hasattr(m, "aux_weight"):
+            m.aux_weight = aux_weight
+            gates.append(m.gate.weight)
+    torch.manual_seed(seed)
+    tr = core_mod.Trainer(model, data, lr=1e-3, wd=0.0, batch=16, seed=seed, amp=amp, device="cpu")
+    seen = []
+    tr.opt.register_step_pre_hook(
+        lambda opt, args, kwargs: seen.append([g.grad.detach().float().clone() for g in gates])
+    )
+    torch.manual_seed(seed)
+    tr.fit(1)
+    return seen[0]
+
+
+@pytest.fixture(scope="module")
+def moe_data():
+    cube, gt = synth_cube(h=24, w=24, bands=12)
+    return hsi_data.build(cube, gt, split="pixel", patch=5, pca=8)
+
+
+@pytest.mark.parametrize("amp", ["off", "bf16"])
+@pytest.mark.parametrize("routing", ["switch", "shazeer"])
+def test_the_balancing_loss_changes_the_router_gradient_in_trainer_fit(moe_data, amp, routing):
+    cfg = families.complete(
+        {"family": "spectral_moe", "width": 16, "depth": 1, "dropout": 0.0, "routing": routing,
+         "top_k": 2, "experts": 4},
+        "hsi", (8, 5, 5), moe_data["out_dim"],
+    )  # fmt: skip
+    torch.manual_seed(0)
+    model = zoo.build_model(cfg)
+    state = {k: v.clone() for k, v in model.state_dict().items()}
+    without = _first_step_router_grad(core, model, moe_data, 0.0, amp)
+    model.load_state_dict(state)
+    with_aux = _first_step_router_grad(core, model, moe_data, 5.0, amp)
+    assert all(torch.isfinite(g).all() for g in with_aux)
+    assert any(not torch.allclose(a, b) for a, b in zip(without, with_aux, strict=True))
+
+
+def test_the_balancing_loss_reaches_the_router_in_an_exported_package(moe_data, tmp_path):
+    """The package carries its own copy of core.py and a standalone model.py: no dlnet import."""
+    import json
+    import shutil
+    import subprocess
+    import sys
+
+    from test_zoo import _cfg
+
+    from dlnet import standalone
+
+    cfg = _cfg(families.hsi({"family": "spectral_moe", "width": 16, "depth": 1, "dropout": 0.0}, (8, 5, 5)), "map", (8, 5, 5))
+    (tmp_path / "model.py").write_text(standalone.source(cfg, moe_data["out_dim"]))
+    root = core.__file__.rsplit("/", 1)[0]
+    for name in ("core.py", "mlflow_log.py", "hsi_data.py"):
+        shutil.copy(f"{root}/{name}", tmp_path / name)
+    cube, gt = synth_cube(h=24, w=24, bands=12)
+    np.savez(tmp_path / "x.npz", cube=cube, gt=gt)
+    code = """
+import json, sys, torch, core, hsi_data, model
+cube, gt = hsi_data.load('x.npz')
+data = hsi_data.build(cube, gt, split='pixel', patch=5, pca=8)
+out = {}
+for aux in (0.0, 5.0):
+    torch.manual_seed(0)
+    net = model.build_model()
+    gates = [m.gate.weight for m in net.modules() if hasattr(m, 'aux_weight')]
+    for m in net.modules():
+        if hasattr(m, 'aux_weight'):
+            m.aux_weight = aux
+    tr = core.Trainer(net, data, lr=1e-3, wd=0.0, batch=16, seed=0, amp='bf16', device='cpu')
+    seen = []
+    tr.opt.register_step_pre_hook(lambda o, a, k: seen.append([g.grad.float().tolist() for g in gates]))
+    torch.manual_seed(0)
+    tr.fit(1)
+    out[str(aux)] = seen[0]
+    out['balance_loss_method'] = hasattr(net, 'balance_loss')
+assert not any(k == 'dlnet' or k.startswith('dlnet.') for k in sys.modules)
+print(json.dumps(out))
+"""
+    r = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert r.returncode == 0, r.stderr[-800:]
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert out["balance_loss_method"] is True
+    assert out["0.0"] != out["5.0"]  # the exported trainer adds the balancing loss

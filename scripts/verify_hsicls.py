@@ -100,7 +100,7 @@ def check_vmamba(root):
             hidden_dim=c, ssm_d_state=n, ssm_ratio=ratio, mlp_ratio=mlp, forward_type="v0"
         ).eval()
         perturb(ref)
-        mine = hc.VSSBlock(c, h, w, n, ratio, mlp).eval()
+        mine = hc.VSSBlock(c, n, ratio, mlp).eval()
         copy(ref, mine, [(r"^mlp\.fc1", "mlp.0"), (r"^mlp\.fc2", "mlp.2")])
         x = torch.randn(2, h, w, c)
         y = mine(x.permute(0, 3, 1, 2)).permute(0, 2, 3, 1)
@@ -187,7 +187,7 @@ def check_vim(root):
             fused_add_norm=False,
         ).eval()
         perturb(ref)
-        mine = hc.VimBlock(d, length, n, k, e, div).eval()
+        mine = hc.VimBlock(d, n, k, e, div).eval()
         sd = {}
         for key, v in ref.state_dict().items():
             key = re.sub(r"^mixer\.(conv1d|x_proj|dt_proj|A_log|D)(\.|$)", r"mixer.fwd.\1\2", key)

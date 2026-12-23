@@ -11,6 +11,7 @@ Sources (see THIRD_PARTY.md):
 
 from __future__ import annotations
 
+import contextlib
 import math
 
 import torch
@@ -20,6 +21,29 @@ from .core import op
 from .ops_basic import CONV
 
 MAMBA_MAX_LEN = 256
+SCAN_FLOPS_PER_STATE = 3  # exp, decay multiply and add of the recurrence, per (channel, state, step)
+_scan_log: list[int] | None = None
+
+
+@contextlib.contextmanager
+def scan_flops_recorded():
+    """Collect the recurrence work (per sample) of every scan run inside the block.
+
+    `torch.utils.flop_counter` sees the contractions of a scan (outer products, the readout) but not
+    the elementwise exp / multiply / add of the recurrence, which dominate; every scan (the selective
+    scan of Mamba, MambaVision, MambaHSI, FAHM, SS2D, Vim, and Mamba-3's recurrence) reports them with
+    `note_scan_flops` and `cost.model_cost` adds the sum."""
+    global _scan_log
+    previous, _scan_log = _scan_log, []
+    try:
+        yield _scan_log
+    finally:
+        _scan_log = previous
+
+
+def note_scan_flops(per_sample: int) -> None:
+    if _scan_log is not None:
+        _scan_log.append(int(per_sample))
 
 
 class SelfAttention(nn.Module):
@@ -159,6 +183,7 @@ def selective_scan(u, delta, A, B, C, D):
     scan directions of VMamba's SS2D). h_t = exp(delta A) h_{t-1} + delta B u, y_t = C h_t;
     output y + D u.
     """
+    note_scan_flops(SCAN_FLOPS_PER_STATE * u.shape[1] * A.shape[1] * u.shape[2])
     dA = torch.exp(torch.einsum("bdl,dn->bdln", delta, A))
     grouped = B.dim() == 4
     if grouped:

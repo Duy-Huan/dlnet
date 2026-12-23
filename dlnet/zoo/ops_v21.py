@@ -36,6 +36,7 @@ from torch.nn import functional as F
 
 from .core import op
 from .ops_next import RMSNorm, SwiGLU
+from .ops_seq import note_scan_flops
 from .ops_seq2 import ShortConvolution, l2_norm
 
 DECAY_FLOOR = -0.6065306597126334  # RWKV-7: log decay in [-exp(-0.5), 0]
@@ -387,6 +388,9 @@ def _pair_rotate(t, cos, sin):
     return torch.stack([t0 * cos - t1 * sin, t0 * sin + t1 * cos], -1).view_as(t)
 
 
+MAMBA3_FLOPS_PER_STATE = 7  # elementwise multiplies and adds of the state update, per (head, p, n, step)
+
+
 def mamba3_recurrence(q, k, v, adt, dt, trap, q_bias, k_bias, angles, d_skip, z):
     """mamba3_siso_step_ref: trapezoidal update of S (headdim x state) with the previous and the
     current rotated key / value. q, k (B, L, H, N); v, z (B, L, H, P); adt, dt, trap (B, H, L);
@@ -394,6 +398,7 @@ def mamba3_recurrence(q, k, v, adt, dt, trap, q_bias, k_bias, angles, d_skip, z)
     two_pi = 2 * math.pi
     angles = torch.tanh(angles) * math.pi
     b, n, h, p = v.shape
+    note_scan_flops(MAMBA3_FLOPS_PER_STATE * h * p * q.shape[-1] * n)
     s = v.new_zeros(b, h, p, q.shape[-1], dtype=torch.float32)
     ang = v.new_zeros(b, h, angles.shape[-1], dtype=torch.float32)
     k_prev, v_prev = torch.zeros_like(k[:, 0]), torch.zeros_like(v[:, 0])

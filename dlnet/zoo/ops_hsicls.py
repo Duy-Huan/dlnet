@@ -30,8 +30,8 @@ is written from the paper and only RUN (never copied) by that script; the MoE ha
 PyTorch code and is checked against closed forms of its formulas (tests/test_hsicls.py).
 
 Cost: the scans are sequential Python loops (length H*W for SS2D, the token count for Vim): a block
-refuses sequences longer than `MAMBA_MAX_LEN` and reports its scan work in `scan_flops`, which
-`cost.model_cost` adds to the matrix-multiply FLOPs (the FLOP counter does not see a recurrence);
+refuses sequences longer than `MAMBA_MAX_LEN` and reports its scan work to `cost.model_cost`
+(`ops_seq.note_scan_flops`: the FLOP counter does not see the recurrence);
 `Trainer.probe_epoch_seconds` measures the real time per epoch for budgeted searches.
 """
 
@@ -45,8 +45,6 @@ from torch.nn import functional as F
 
 from .core import op
 from .ops_seq import MAMBA_MAX_LEN, RMSNorm, selective_scan
-
-SCAN_FLOPS_PER_STATE = 6  # per (channel, state, step): decay exp*mul, input mul, update, readout
 
 
 def _check_scan_len(length: int, what: str) -> None:
@@ -99,7 +97,6 @@ class SS2D(nn.Module):
         self.Ds = nn.Parameter(torch.ones(k * d))
         self.out_norm = nn.LayerNorm(d)
         self.out_proj = nn.Linear(d, d_model, bias=False)
-        self.scan_flops = 0  # set by the builder, which knows the number of positions
 
     def forward(self, x):
         b, h, w, _ = x.shape
@@ -127,10 +124,9 @@ class SS2D(nn.Module):
 class VSSBlock(nn.Module):
     """VMamba VSSBlock on a (b, c, h, w) map: x + SS2D(LN x), then x + MLP(LN x) (GELU, ratio)."""
 
-    def __init__(self, c, h, w, d_state, ssm_ratio, mlp_ratio):
+    def __init__(self, c, d_state, ssm_ratio, mlp_ratio):
         super().__init__()
         self.norm, self.op = nn.LayerNorm(c), SS2D(c, d_state, ssm_ratio)
-        self.op.scan_flops = SCAN_FLOPS_PER_STATE * SS2D.K * self.op.d_inner * h * w * d_state
         self.mlp_branch = mlp_ratio > 0
         if self.mlp_branch:
             self.norm2 = nn.LayerNorm(c)
@@ -153,7 +149,7 @@ def _vss(dims, kind, d_state, ssm_ratio, mlp_ratio):
     _check_scan_len(h * w, "vss_block")
     if int(ssm_ratio * c) < 1:
         raise ValueError("ssm_ratio * channels must be at least 1")
-    return VSSBlock(c, h, w, d_state, ssm_ratio, mlp_ratio)
+    return VSSBlock(c, d_state, ssm_ratio, mlp_ratio)
 
 
 # ----------------------------------------------------------------------------- Vision Mamba
@@ -200,7 +196,6 @@ class VimMixer(nn.Module):
         self.fwd = _Direction(self.d_inner, d_state, d_conv, rank)
         self.bwd = _Direction(self.d_inner, d_state, d_conv, rank)
         self.out_proj = nn.Linear(self.d_inner, d, bias=False)
-        self.scan_flops = 0
 
     def forward(self, h):  # (b, l, d)
         x, z = self.in_proj(h).transpose(1, 2).chunk(2, 1)
@@ -212,10 +207,9 @@ class VimMixer(nn.Module):
 class VimBlock(nn.Module):
     """x + VimMixer(RMSNorm x): the residual stream of Vim's Block without the fused add-norm."""
 
-    def __init__(self, d, length, d_state, d_conv, expand, divide_out):
+    def __init__(self, d, d_state, d_conv, expand, divide_out):
         super().__init__()
         self.norm, self.mixer = RMSNorm(d), VimMixer(d, d_state, d_conv, expand, divide_out)
-        self.mixer.scan_flops = 2 * SCAN_FLOPS_PER_STATE * self.mixer.d_inner * length * d_state
 
     def forward(self, x):
         return x + self.mixer(self.norm(x))
@@ -225,7 +219,7 @@ class VimBlock(nn.Module):
     tags={"block"}, source="hustvl/Vim mamba_simple.Mamba (bimamba_type v2, if_divide_out) + Block (pre-RMSNorm, residual); selective scan = selective_scan_ref form, no CUDA kernel")  # fmt: skip
 def _vim(dims, kind, d_state, d_conv, expand, divide_out):
     _check_scan_len(dims[0], "vim_block")
-    return VimBlock(dims[1], dims[0], d_state, d_conv, expand, bool(divide_out))
+    return VimBlock(dims[1], d_state, d_conv, expand, bool(divide_out))
 
 
 # ----------------------------------------------------------------------------- SpectralFormer
@@ -350,7 +344,11 @@ def switch_balance(probs: torch.Tensor, chosen: torch.Tensor) -> torch.Tensor:
 
     probs (T, N): softmax router; chosen (T, k): routed experts. f_i is the share of the T * k
     assignments sent to expert i (the fraction of tokens for k = 1), P_i the mean router probability.
-    The minimum, 1, is reached by a uniform router.
+    A uniform router with uniform assignments gives 1, a collapsed one (every token to one expert
+    with probability 1) gives N. 1 is the value for balance, not a lower bound: when f and P
+    disagree (an expert that receives few tokens carries a high mean probability) the product
+    can fall below 1, e.g. N = 2, tokens p = (.51, .49), (.51, .49), (0, 1) give f = (2/3, 1/3),
+    P = (.34, .66) and 0.893.
     """
     n = probs.shape[1]
     f = F.one_hot(chosen, n).float().sum(1).mean(0) / chosen.shape[1]
@@ -438,7 +436,8 @@ class MoEFFN(nn.Module):
         for e, expert in enumerate(self.experts):
             g, ti = full[..., e].topk(cap, 1)  # the cap tokens this expert weighs most, per sample
             ti = ti.unsqueeze(-1).expand(-1, -1, d)
-            out = out.scatter_add(1, ti, expert(h.gather(1, ti)) * g.unsqueeze(-1))
+            y = expert(h.gather(1, ti)) * g.unsqueeze(-1)  # under autocast the experts answer in bf16
+            out = out.scatter_add(1, ti, y.to(out.dtype))
         return x + out
 
 
