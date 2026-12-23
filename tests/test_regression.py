@@ -4169,6 +4169,8 @@ def test_bug_025_every_use_of_sys_executable_is_in_service_or_on_the_list():
         "dlnet/example_cli.py": "guarded: not used when frozen",
         "dlnet/mcp_clients.py": "guarded: the frozen program is registered as itself",
         "dlnet/chat/usage.py": "guarded: the frozen program runs the script through run-script",
+        "dlnet/gpuenv.py": "the frozen program names itself as launcher; the rest is `not frozen`",
+        "dlnet/handover.py": "the frozen program names itself as launcher of the environment",
     }
     root = P(__file__).resolve().parent.parent / "dlnet"
     users = {
@@ -4427,7 +4429,7 @@ def test_bug_028_env_setup_in_the_installed_program_builds_the_environment_and_h
     monkeypatch.setattr(handover.os, "execve", lambda path, argv, env: seen.append((path, argv)))
     handover.maybe(["design", "--data", "x.csv"])
     assert seen == [(str(tmp_path / "gpu/bin/python"),
-                     [str(tmp_path / "gpu/bin/python"), "-m", "dlnet", "design", "--data", "x.csv"])]  # fmt: skip
+                     [str(tmp_path / "gpu/bin/python"), "-P", "-m", "dlnet", "design", "--data", "x.csv"])]  # fmt: skip
     assert __version__ in (tmp_path / "gpu" / gpuenv.MARKER).read_text()
 
 

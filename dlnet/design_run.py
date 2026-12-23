@@ -135,7 +135,7 @@ def _warnings(data, chosen, failed) -> list[str]:
         # an exception is a bug or a limit of the machine, not a bad score: name it (BUG-024)
         errors = [f for f in failed if f.get("error") and not f["error"].startswith("non-finite")]
         if errors:
-            fams = list(dict.fromkeys(str(f["candidate"]).split(" (")[0] for f in errors))
+            fams = list(dict.fromkeys(str(f.get("candidate") or f.get("family") or "?").split(" (")[0] for f in errors))
             msg += (
                 f" {len(errors)} of them raised an error, in {', '.join(fams[:8])}"
                 f"{' and more' if len(fams) > 8 else ''}; the first error: {errors[0]['error']}"
