@@ -4235,17 +4235,56 @@ def test_bug_026_a_missing_cwd_is_still_a_missing_file_not_a_missing_git(tmp_pat
     from dlnet.gitops import repo
 
     with pytest.raises(FileNotFoundError):
-        repo.run_git(tmp_path / "gone", ["status"])
+        repo.run_git(tmp_path / "gone", ["status"])  # git is on PATH here
 
 
-def test_bug_026_any_other_git_call_that_misses_git_gets_the_same_message(monkeypatch):
+def test_bug_026_windows_gives_no_filename_so_the_path_decides(no_git, tmp_path, monkeypatch):
+    """On Windows the FileNotFoundError of subprocess has filename None."""
+    import subprocess
+
+    from dlnet.gitops import repo
+
+    def run(*a, **k):
+        raise FileNotFoundError(2, "The system cannot find the file specified")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(repo.GitNotInstalled):
+        repo.run_git(tmp_path, ["status"])
+    monkeypatch.setattr(repo.shutil, "which", lambda name, path=None: "/usr/bin/git")
+    with pytest.raises(FileNotFoundError):  # git exists: the error is about something else
+        repo.run_git(tmp_path, ["status"])
+
+
+@pytest.mark.parametrize("filename", [None, "git"])
+def test_bug_026_any_other_git_call_that_misses_git_gets_the_same_message(
+    filename, no_git, monkeypatch
+):
     def boom(argv=None):
-        raise FileNotFoundError(2, "No such file or directory", "git")
+        raise FileNotFoundError(2, "No such file or directory", filename)
 
     monkeypatch.setattr(cli, "_main", boom)
     with pytest.raises(cli.CliError) as e:
         cli.main(["version"])
     assert e.value.error_id == "E-GIT-MISSING" and "git is not installed" in str(e.value)
+
+
+def test_bug_026_a_missing_data_file_is_not_blamed_on_git(monkeypatch):
+    def boom(argv=None):
+        raise FileNotFoundError(2, "No such file or directory", "data.csv")
+
+    monkeypatch.setattr(cli, "_main", boom)
+    with pytest.raises(cli.CliError) as e:
+        cli.main(["version"])
+    assert e.value.error_id == "E-FILE-MISSING"
+    monkeypatch.setattr(
+        cli, "_git_on_path", lambda: True
+    )  # git is there: filename None is no git issue
+    monkeypatch.setattr(
+        cli, "_main", lambda argv=None: (_ for _ in ()).throw(FileNotFoundError(2, "x"))
+    )
+    with pytest.raises(cli.CliError) as e2:
+        cli.main(["version"])
+    assert e2.value.error_id == "E-FILE-MISSING"
 
 
 def test_bug_026_the_dashboard_shows_the_same_message(no_git, tmp_path):
@@ -4291,3 +4330,64 @@ def test_bug_027_exported_tests_pass_from_another_folder(tmp_path, tabular_csv):
     from dlnet import manifest
 
     assert manifest.problems(pkg) == []  # the package is still intact (tests/ is not sealed)
+
+
+def test_bug_025_statusline_command_is_quoted_for_the_shell_of_the_platform(
+    frozen_program, tmp_path, monkeypatch
+):
+    import shlex
+
+    from dlnet.chat import usage
+
+    cfg = tmp_path / "my cfg"  # a space: it must stay one word
+    cmd = json.loads(usage.claude_statusline_settings(cfg))["statusLine"]["command"]
+    assert shlex.split(cmd) == [
+        "/opt/dlnet/dlnet",
+        "run-script",
+        str(cfg / "status" / "claude_statusline.py"),
+    ]
+    monkeypatch.setattr(os, "name", "nt")
+    win = json.loads(usage.claude_statusline_settings(cfg))["statusLine"]["command"]
+    assert win.startswith('/opt/dlnet/dlnet run-script "') and win.endswith('.py"')
+
+
+def test_bug_023_setup_keeps_a_gpu_torch_that_works_unless_a_wheel_is_asked(monkeypatch, tmp_path):
+    """2.15.0+cu132 on a driver that could run cu134 must not download several GB again."""
+    from dlnet import envsetup
+
+    monkeypatch.setenv("DLNET_ENV_DIR", str(tmp_path / "env"))
+    monkeypatch.setattr(envsetup, "torch_version", lambda: "2.15.0")
+    monkeypatch.setattr(envsetup, "scan_mps", lambda: False)
+    calls = []
+    good = {"version": "2.15.0+cu132", "cuda_build": "13.2", "hip_build": None, "available": True,
+            "devices": ["RTX 3060"], "mps": False}  # fmt: skip
+    old = {**good, "version": "2.14.1+cu130", "cuda_build": "13.0"}
+    cpu = {**good, "version": "2.15.0+cpu", "cuda_build": None, "available": False, "devices": []}
+    state = {"probe": good}
+
+    def fake(cmd, timeout=30, env=None):
+        calls.append(cmd)
+        if cmd[0] == "nvidia-smi":
+            if len(cmd) > 1:
+                return 0, "0, NVIDIA GeForce RTX 3060, 12288, 620.85.02\n"
+            return 0, "| NVIDIA-SMI 620.85  CUDA UMD Version: 13.5 |"
+        if cmd[0] == "rocminfo":
+            return 127, ""
+        if "pip" in cmd:
+            if "--dry-run" not in cmd:
+                state["probe"] = good  # the install worked
+            return 0, "ok"
+        if "import json,torch" in cmd[2]:
+            return 0, json.dumps(state["probe"])
+        return 0, "1.0"
+
+    monkeypatch.setattr(envsetup, "_run", fake)
+    out = envsetup.setup(log=lambda m: None)
+    assert "already uses this device" in out["skipped"] and not out["installed"]
+    assert not any("pip" in c and "--dry-run" not in c for c in calls)
+    state["probe"] = cpu  # a CPU torch is replaced
+    assert envsetup.setup(check=False, log=lambda m: None)["installed"]
+    state["probe"] = old  # a torch older than the row offers is replaced
+    assert envsetup.setup(check=False, log=lambda m: None)["installed"]
+    state["probe"] = good  # an explicit --wheel replaces it
+    assert envsetup.setup(wheel="cu134", check=False, log=lambda m: None)["installed"]

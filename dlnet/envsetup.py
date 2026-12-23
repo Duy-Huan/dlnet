@@ -266,6 +266,25 @@ def pip_cmd(pl: dict, target: Path, dry_run: bool = False) -> list[str]:
     return cmd
 
 
+def _version_tuple(v: str | None) -> tuple[int, ...]:
+    return tuple(int(x) for x in re.findall(r"\d+", (v or "").split("+")[0])[:3])
+
+
+def _already_good(pl: dict, probe: dict, explicit: bool) -> bool:
+    """Nothing to install: torch is the planned build, or (without an explicit --wheel) any GPU build
+    that sees the device and is not older than the planned torch (2.15.0+cu132 on a driver that
+    could run cu134 stays: it would be several GB for nothing)."""
+    if current_build(probe) == pl["wheel"] and (not pl["gpu_wheel"] or probe.get("available")):
+        return True
+    return bool(
+        not explicit
+        and pl["gpu_wheel"]
+        and probe.get("available")
+        and current_build(probe) not in (None, "cpu")
+        and _version_tuple(probe.get("version")) >= _version_tuple(pl["torch"])
+    )
+
+
 def setup(wheel: str = "auto", index_url: str | None = None, dry_run: bool = False, auto: bool = False,
           check: bool = True, log=print) -> dict:  # fmt: skip
     """Install the torch that fits this machine into the env folder. `dry_run` only prints the plan;
@@ -288,7 +307,7 @@ def setup(wheel: str = "auto", index_url: str | None = None, dry_run: bool = Fal
         return out
     probe = probe_torch()
     out["before"] = probe
-    if current_build(probe) == pl["wheel"] and (not pl["gpu_wheel"] or probe.get("available")):
+    if _already_good(pl, probe, explicit=wheel != "auto"):
         return {**out, "skipped": f"torch {probe.get('version')} already uses this device"}  # fmt: skip
     if check:
         code, text = _run(pip_cmd(pl, env_dir(), dry_run=True), timeout=300)

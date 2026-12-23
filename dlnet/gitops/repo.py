@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import platform
 import re
+import shutil
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
@@ -104,8 +105,9 @@ def run_git(
             text=True,
             check=False,
         )
-    except FileNotFoundError as e:
-        if e.filename != "git":  # a folder that is not there is not a missing git
+    except FileNotFoundError:
+        # on Windows the error has no filename: ask the PATH the child had
+        if shutil.which("git", path=env.get("PATH")) is not None:  # a missing folder, not git
             raise
         raise GitNotInstalled(cmd) from None
     if check and res.returncode != 0:

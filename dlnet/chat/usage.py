@@ -18,6 +18,7 @@ import contextlib
 import json
 import os
 import queue
+import shlex
 import shutil
 import subprocess
 import sys
@@ -588,7 +589,8 @@ def claude_statusline_settings(config_dir: Path) -> str:
     script.chmod(0o700)
     command = str(script)
     if frozen:
-        command = subprocess.list2cmdline([sys.executable, "run-script", command])
+        argv = [sys.executable, "run-script", command]  # a shell runs it
+        command = subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
     return json.dumps({"statusLine": {"type": "command", "command": command}})
 
 
