@@ -1,0 +1,36 @@
+NOTE dataset breast-cancer: 569 samples, plugin tabular, budget 60s
+OK the design finishes
+OK no traceback anywhere in the run
+OK wall clock stays within 1.35 x the budget (plus start-up)
+NOTE wall clock 61s for a 60s budget
+OK the leaderboard lists the requested Top-3
+OK classical reference baselines are listed
+OK the leaderboard has a Verdict section
+OK the verdict names the best reference and the noise
+OK the verdict states win / no win in words
+NOTE verdict: does not clearly beat logistic_regression (val margin -0.01475, noise 0.01428, test margin -0.0087)
+NOTE top1 top1_zoo_tt_linear: val 0.9764 +/- 0.01428, test {'accuracy': 0.98261, 'balanced_accuracy': 0.98143, 'kappa': 0.96286, 'score': 0.98261}, params 19202
+OK every warning tells the researcher what to do (budget, flag or action)
+BAD the Budget section records the thread count of the run (the user guide says it does; the result depends on it): : 60s (seconds)
+
+Wall clock 59.3 s, 2457.3 epochs trained, overrun -1.2%.
+
+| stage | seconds | epochs |
+|---|---|---|
+| load | 0.72 | 0 |
+| reference | 0.53 | 0 |
+| generate | 3.49 | 0 |
+| proxies | 1
+OK results.tex and the training notebook are written
+OK a top1 package is exported
+OK the package's own tests pass (run without pytest, which the bundle lacks)
+OK train.py trains the package on the data
+NOTE train.py 6 epochs: 3s
+OK predict.py writes predictions
+OK predictions are better than the trivial guess
+NOTE predictions: accuracy 0.981 vs the majority class 0.627
+OK the two epoch-budget designs finish
+OK same seed, -b 200ep: the leaderboard repeats exactly
+OK another seed: the top-1 score stays within 3 x the reported noise
+NOTE seed 1 vs seed 2 (200ep): top1 top1_tide_mlp 0.9705 vs top1_tide_mlp 0.9381 (noise 0.01592)
+RES2_BREAST_CANCER DONE ok=18 bad=1

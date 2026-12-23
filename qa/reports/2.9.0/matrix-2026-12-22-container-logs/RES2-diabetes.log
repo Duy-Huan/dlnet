@@ -1,0 +1,37 @@
+NOTE dataset diabetes: 442 samples, plugin tabular, budget 60s
+OK the design finishes
+OK no traceback anywhere in the run
+OK wall clock stays within 1.35 x the budget (plus start-up)
+NOTE wall clock 36s for a 60s budget
+OK the leaderboard lists the requested Top-3
+OK classical reference baselines are listed
+OK the leaderboard has a Verdict section
+OK the verdict names the best reference and the noise
+OK the verdict states win / no win in words
+NOTE verdict: does not clearly beat ridge (val margin 1.75099, noise 4.1676, test margin -0.29819)
+NOTE top1 top1_zoo_glu_tt_linear: val -55.28945 +/- 4.1676, test {'rmse': 56.53207, 'r2': 0.41123, 'score': -56.53207}, params 2049
+OK every warning tells the researcher what to do (budget, flag or action)
+NOTE warning: the target holds 214 distinct whole numbers and was read as regression; if it is a classification target, run again with --task classification
+BAD the Budget section records the thread count of the run (the user guide says it does; the result depends on it): : 60s (seconds)
+
+Wall clock 33.8 s, 3337.1 epochs trained, overrun -43.6%.
+
+| stage | seconds | epochs |
+|---|---|---|
+| load | 1.03 | 0 |
+| reference | 0.61 | 0 |
+| generate | 3.14 | 0 |
+| proxies | 
+OK results.tex and the training notebook are written
+OK a top1 package is exported
+OK the package's own tests pass (run without pytest, which the bundle lacks)
+OK train.py trains the package on the data
+NOTE train.py 6 epochs: 5s
+OK predict.py writes predictions
+OK predictions are better than the trivial guess
+NOTE predictions: rmse 57.28 vs the constant guess 77.01
+OK the two epoch-budget designs finish
+OK same seed, -b 200ep: the leaderboard repeats exactly
+OK another seed: the top-1 score stays within 3 x the reported noise
+NOTE seed 1 vs seed 2 (200ep): top1 top1_lowrank_mlp -56.8689 vs top1_tt_resmlp -52.0491 (noise 4.28666)
+RES2_DIABETES DONE ok=18 bad=1

@@ -25,8 +25,8 @@ Tiers: `automated` run by `run_matrix.py` on a real install; `agent` need a logg
 
 | ID | Tier | Title | Covers |
 |---|---|---|---|
-| CHAT-drive-keyboard | automated | Chat page by keyboard against fake claude / codex / agy CLIs on PATH: the same flow with Tab / Enter / Esc / the `/` menu only, focus names and no trap |  |
-| CHAT-drive-mouse | automated | Chat page by mouse against fake claude / codex / agy CLIs on PATH: new session, model picker, send, streamed reply, usage panel, Continue in..., Undo |  |
+| CHAT-drive-keyboard | automated | Chat dock by keyboard against fake claude / codex / agy CLIs on PATH: the same flow with Tab / Enter / Esc / the `/` menu only, focus names and no trap |  |
+| CHAT-drive-mouse | automated | Chat dock by mouse against fake claude / codex / agy CLIs on PATH: new session, model picker, send, streamed reply, usage panel, Continue in..., Undo |  |
 
 ### CLI (39)
 
@@ -522,7 +522,7 @@ Tiers: `automated` run by `run_matrix.py` on a real install; `agent` need a logg
 |---|---|---|---|
 | UI-browser | automated | dashboard in headless Chromium: every page at 360, 768 and 1280 px, no console errors, screenshots | ui:page:editor, ui:page:examples, ui:page:home (+34) |
 | UI-drive-keyboard | automated | dashboard by keyboard only: skip link, focus ring and name on every Tab stop, no trap, sections by Enter, dialog Esc and focus return, a design started and read with the keyboard | ui:page:editor, ui:page:examples, ui:state:error.expired (+4) |
-| UI-drive-mouse | automated | dashboard driven by mouse in a real browser: five sections, every page, New design to a finished run, Results, Trials, Settings, theme, offline banner and Retry; screenshots | ui:page:editor, ui:page:examples, ui:page:home (+34) |
+| UI-drive-mouse | automated | dashboard driven by mouse in a real browser: the six sections, Settings, the Chat toggle and the Jobs popover, every page, New design to a finished run, Results, Trials, Settings, theme, offline banner and Retry; screenshots | ui:page:editor, ui:page:examples, ui:page:home (+34) |
 | UI-expiry | human | the page token expires while the page is open | ui:state:error.expired |
 | UI-http | automated | dashboard over HTTP: pages, assets, every endpoint, every form, tokens and Host checks | ui:api:/api/browse, ui:api:/api/clients, ui:api:/api/clients/connect (+127) |
 
@@ -536,8 +536,8 @@ Tiers: `automated` run by `run_matrix.py` on a real install; `agent` need a logg
 
 Written before the feature exists. They run, must fail cleanly and are reported PENDING; the runner flags UNEXPECTED PASS when the mark should be removed.
 
-- **CHAT-drive-keyboard** v2.7.0 Chat page (upgrade/v2.7.0.md) is not built yet
-- **CHAT-drive-mouse** v2.7.0 Chat page (upgrade/v2.7.0.md) is not built yet
+- **CHAT-drive-keyboard** v2.7.0 Chat (upgrade/v2.7.0.md) is not built yet: the Chat dock of 2.9.0 is a placeholder
+- **CHAT-drive-mouse** v2.7.0 Chat (upgrade/v2.7.0.md) is not built yet: the Chat dock of 2.9.0 is a placeholder
 
 ## Not automated (human tier)
 

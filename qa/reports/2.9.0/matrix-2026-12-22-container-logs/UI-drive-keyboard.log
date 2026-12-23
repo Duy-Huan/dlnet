@@ -1,0 +1,99 @@
+OK dlnet ui starts
+OK the first Tab stop is the skip link
+OK the skip link is visible and has a focus ring
+OK Enter on the skip link moves the focus into the page content
+OK Home: Tab reaches 8 stops, each with a name, a visible ring, on screen
+OK Home: no keyboard trap (the Tab cycle ends)
+OK Home: Shift+Tab moves the focus backwards
+OK Home: no console / network error while tabbing
+BAD Projects: Tab reaches 2 stops, each with a name, a visible ring, on screen: []
+OK Projects: no keyboard trap (the Tab cycle ends)
+OK Projects: Shift+Tab moves the focus backwards
+OK Projects: no console / network error while tabbing
+BAD Editor: Tab reaches 0 stops, each with a name, a visible ring, on screen: []
+OK Editor: no keyboard trap (the Tab cycle ends)
+OK Editor: Shift+Tab moves the focus backwards
+OK Editor: no console / network error while tabbing
+OK Toolbox: Tab reaches 3 stops, each with a name, a visible ring, on screen
+OK Toolbox: no keyboard trap (the Tab cycle ends)
+OK Toolbox: Shift+Tab moves the focus backwards
+OK Toolbox: no console / network error while tabbing
+BAD Examples: Tab reaches 2 stops, each with a name, a visible ring, on screen: []
+OK Examples: no keyboard trap (the Tab cycle ends)
+OK Examples: Shift+Tab moves the focus backwards
+OK Examples: no console / network error while tabbing
+OK Results: Tab reaches 4 stops, each with a name, a visible ring, on screen
+OK Results: no keyboard trap (the Tab cycle ends)
+OK Results: Shift+Tab moves the focus backwards
+OK Results: no console / network error while tabbing
+OK New design (More options): Tab reaches 15 stops, each with a name, a visible ring, on screen
+OK New design (More options): no keyboard trap (the Tab cycle ends)
+OK New design (More options): Shift+Tab moves the focus backwards
+OK New design (More options): no console / network error while tabbing
+OK Files: Tab reaches 5 stops, each with a name, a visible ring, on screen
+OK Files: no keyboard trap (the Tab cycle ends)
+OK Files: Shift+Tab moves the focus backwards
+OK Files: no console / network error while tabbing
+OK Trials: Tab reaches 8 stops, each with a name, a visible ring, on screen
+OK Trials: no keyboard trap (the Tab cycle ends)
+OK Trials: Shift+Tab moves the focus backwards
+OK Trials: no console / network error while tabbing
+OK Jobs: Tab reaches 7 stops, each with a name, a visible ring, on screen
+OK Jobs: no keyboard trap (the Tab cycle ends)
+OK Jobs: Shift+Tab moves the focus backwards
+OK Jobs: no console / network error while tabbing
+OK Commands: Tab reaches 39 stops, each with a name, a visible ring, on screen
+OK Commands: no keyboard trap (the Tab cycle ends)
+OK Commands: Shift+Tab moves the focus backwards
+OK Commands: no console / network error while tabbing
+OK Models: Tab reaches 5 stops, each with a name, a visible ring, on screen
+OK Models: no keyboard trap (the Tab cycle ends)
+OK Models: Shift+Tab moves the focus backwards
+OK Models: no console / network error while tabbing
+OK Settings: Tab reaches 6 stops, each with a name, a visible ring, on screen
+OK Settings: no keyboard trap (the Tab cycle ends)
+OK Settings: Shift+Tab moves the focus backwards
+OK Settings: no console / network error while tabbing
+OK AI connect: Tab reaches 7 stops, each with a name, a visible ring, on screen
+OK AI connect: no keyboard trap (the Tab cycle ends)
+OK AI connect: Shift+Tab moves the focus backwards
+OK AI connect: no console / network error while tabbing
+OK Settings / System: Tab reaches 5 stops, each with a name, a visible ring, on screen
+OK Settings / System: no keyboard trap (the Tab cycle ends)
+OK Settings / System: Shift+Tab moves the focus backwards
+OK Settings / System: no console / network error while tabbing
+OK Workspace: Tab reaches 5 stops, each with a name, a visible ring, on screen
+OK Workspace: no keyboard trap (the Tab cycle ends)
+OK Workspace: Shift+Tab moves the focus backwards
+OK Workspace: no console / network error while tabbing
+OK Tab reaches the Projects link
+OK Enter on the Projects link opens it
+OK Tab reaches the Editor link
+OK Enter on the Editor link opens it
+OK Tab reaches the Toolbox link
+OK Enter on the Toolbox link opens it
+OK Tab reaches the Examples link
+OK Enter on the Examples link opens it
+OK Tab reaches the Results link
+OK Enter on the Results link opens it
+BAD Enter on 'Choose another folder…' opens a dialog: 2
+BAD Tab stays inside the dialog: 
+BAD Esc closes the dialog: 
+OK the focus goes back to the button that opened it
+OK [keyboard] Tab reaches the Input selector
+OK [keyboard] Tab reaches Target column
+OK [keyboard] Tab reaches Output
+OK [keyboard] Tab reaches Other budget
+OK [keyboard] a budget typed on the keyboard is accepted whole
+OK [keyboard] Tab reaches the Run button
+OK [keyboard] right after Run the page is not an error view
+OK [keyboard] the design started in the browser finishes
+OK [keyboard] the Jobs page shows it as finished
+OK [keyboard] Results lists the new run once the job is over
+OK [keyboard] Tab reaches the run link
+OK [keyboard] the run page shows a leaderboard
+OK [keyboard] Trials page opens after a design
+OK [keyboard] Settings / System shows the installation checks
+OK [keyboard] no console / network error in the journey
+BAD no traceback in the server log: 
+UI_DRIVE_KEYBOARD DONE ok=91 bad=7

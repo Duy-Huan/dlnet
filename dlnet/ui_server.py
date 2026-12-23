@@ -34,7 +34,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import __version__, cli_util, envsetup, errors, service
+from . import __version__, cli_util, envsetup, errors, netutil, service
 from .ui_app import (  # noqa: F401 - the dashboard moved to ui_* modules; names kept for callers
     IMPORTABLE,
     JOB_ID,
@@ -70,6 +70,7 @@ STATIC = Path(__file__).resolve().parent / "ui"
 class Handler(BaseHTTPRequestHandler):
     server_version = f"dlnet-ui/{__version__}"
     protocol_version = "HTTP/1.1"
+    body_unread = False  # a POST/PUT body not read yet: an early answer must settle it (BUG-016)
 
     @property
     def app(self) -> App:
@@ -81,7 +82,13 @@ class Handler(BaseHTTPRequestHandler):
     def _send(self, code: int, body=b"", ctype="application/json", headers=None) -> None:
         if not isinstance(body, bytes):
             body = json.dumps(body, default=str).encode()
+        close = False
+        if self.body_unread:
+            self.body_unread = False
+            close = netutil.settle_unread_body(self)
         self.send_response(code)
+        if close:
+            self.send_header("Connection", "close")
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -123,6 +130,7 @@ class Handler(BaseHTTPRequestHandler):
         if n > 2_000_000:
             raise service.ServiceError("request too large", error_id="E-LIMIT")
         raw = self.rfile.read(n) if n else b"{}"
+        self.body_unread = False
         body = json.loads(raw or b"{}")
         if not isinstance(body, dict):
             raise service.ServiceError("the body must be a JSON object", error_id="E-ARGS-INVALID")
@@ -167,6 +175,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         url = urllib.parse.urlsplit(self.path)
+        self.body_unread = True
         if not self._guard():
             return None
         try:
@@ -177,6 +186,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         url = urllib.parse.urlsplit(self.path)
+        self.body_unread = True
         if not self._guard():
             return None
         rel = (
@@ -205,6 +215,7 @@ class Handler(BaseHTTPRequestHandler):
                         raise service.ServiceError("upload cut short", error_id="E-LIMIT")
                     f.write(chunk)
                     left -= len(chunk)
+            self.body_unread = False
             tmp.replace(dest)
         except service.ServiceError as e:
             return self._send(400, {"error": str(e)})

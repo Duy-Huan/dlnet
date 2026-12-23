@@ -1,0 +1,27 @@
+dlnet-compose-architecture       Write your own network as a zoo spec (ArchSpec) - browse the module catalogue by tensor kind, validate with dlnet_check_spec, and enter it in a design run so it is compared under the same protocol.
+dlnet-design-workflow            The order of DLNet tool calls for a design run - profile, plan, design, poll the job, read the leaderboard, compare and explain - with the options that matter and what to tell the user.
+dlnet-hsi-super-resolution       Hyperspectral image super-resolution with the hsi_sr plugin - data layout, scale and degradation options, the four architecture lines (CNN, transformer, tensor and hybrid, fusion) and the honest caveats, including that fusion data is not built yet.
+dlnet-pick-data-and-plugin       Which data plugin reads which file, what arrays and columns each one needs, how it splits (so no leakage), and the options that go with it.
+dlnet-quickstart                 First contact with DLNet - what it does, the commands to run first, and the shortest path from a dataset to a ranked Top-K of PyTorch baselines.
+dlnet-read-results-honestly      How to read a DLNet leaderboard without overclaiming - verdict, noise, indistinguishable groups, test versus validation, leakage warnings and the 2.6.0 known limitations (UX-003 hyperspectral pixel split, UX-005 single-run noise).
+dlnet-research-study             Run a reproducible comparison study with DLNet - epoch budgets, fixed seeds, repeated splits, paper cards as baselines under one protocol, and what to record and report.
+dlnet-toolbox                    Find and use the classical NumPy/SciPy domain functions of DLNet (hyperspectral detectors, unmixing, band selection, denoising, pansharpening, superpixels) with their paper citations, before or next to a neural design.
+dlnet-train-export-predict       After a design run - train a chosen baseline in full, track it as a trial, sweep hyperparameters, predict on new data and export to ONNX, TorchScript or torch.export.
+dlnet-troubleshoot               When something fails - run dlnet doctor, read the error id (E-...) and its next step, and fix the usual causes - data, target, budget, device, packages, jobs, paths, server, Colab.
+---
+name: dlnet-quickstart
+description: First contact with DLNet - what it does, the commands to run first, and the shortest path from a dataset to a ranked Top-K of PyTorch baselines.
+installed 10 skills into /tmp/dlnet-qa.OUZWiE/sk
+dlnet-compose-architecture
+dlnet-design-workflow
+dlnet-hsi-super-resolution
+dlnet-pick-data-and-plugin
+dlnet-quickstart
+dlnet-read-results-honestly
+dlnet-research-study
+dlnet-toolbox
+dlnet-train-export-predict
+dlnet-troubleshoot
+mine
+removed 10 skills from /tmp/dlnet-qa.OUZWiE/sk
+mine

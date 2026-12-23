@@ -44,13 +44,48 @@ CA_BUNDLES = (
 )
 
 
+DRAIN_LIMIT = 1 << 20  # an unread request body up to this size is read and dropped
+
+
+def settle_unread_body(handler) -> bool:
+    """Call before answering a POST/PUT whose body was not read (an early 401/403/400/404/413).
+
+    On a keep-alive connection the unread body bytes would be parsed as the next request line (a
+    raw 501 page in the browser, BUG-016). A body of at most DRAIN_LIMIT bytes is read and dropped;
+    anything else (bigger, chunked, bad Content-Length) makes the connection close after the
+    answer. Returns True when the answer must carry `Connection: close`."""
+    if handler.headers.get("Transfer-Encoding"):
+        handler.close_connection = True
+        return True
+    try:
+        n = int(handler.headers.get("Content-Length") or 0)
+    except ValueError:
+        n = -1
+    if 0 <= n <= DRAIN_LIMIT:
+        handler.rfile.read(n)
+        return False
+    handler.close_connection = True
+    return True
+
+
+def certifi_bundle() -> str | None:
+    """The CA bundle shipped inside the frozen program (certifi), or None when it is absent."""
+    try:
+        import certifi
+    except ImportError:
+        return None
+    return certifi.where()
+
+
 def tls_context() -> ssl.SSLContext:
-    """The default TLS context plus the first CA bundle that exists (SSL_CERT_FILE first).
+    """The default TLS context plus the first CA bundle that exists: SSL_CERT_FILE, then the system
+    paths (Fedora, Debian/Ubuntu ...), then the bundled certifi (a minimal Ubuntu has no
+    ca-certificates package).
 
     An unreadable or invalid file is skipped: a missing CA store must not be hidden, but a bad
     candidate must not stop the other ones either."""
     ctx = ssl.create_default_context()
-    for path in (os.environ.get("SSL_CERT_FILE"), *CA_BUNDLES):
+    for path in (os.environ.get("SSL_CERT_FILE"), *CA_BUNDLES, certifi_bundle()):
         if path and os.path.isfile(path):
             try:
                 ctx.load_verify_locations(path)

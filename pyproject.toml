@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dlnet"
-version = "2.9.0"
+version = "2.9.1"
 description = "Framework that designs deep learning networks from data and packages PyTorch baselines"
 requires-python = ">=3.10"
 dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.5", "pyyaml", "coverage>=7.10", "mypy>=1.10", "types-PyYAML"]
-design = ["numpy", "pandas", "scipy", "scikit-learn", "threadpoolctl", "torch", "pyyaml"]
+design = ["numpy", "pandas", "scipy", "scikit-learn", "threadpoolctl", "torch", "pyyaml", "certifi"]
 notebook = ["jupyterlab", "nbclient", "nbformat", "jupytext"]
 
 [project.scripts]
