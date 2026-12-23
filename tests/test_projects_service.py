@@ -217,6 +217,9 @@ def test_graph_lanes_linear_branch_and_merge():
     # an octopus-style second parent that already has a lane joins it instead of opening another
     rows = ps.graph_lanes([_c("m", "a", "b"), _c("b", "a"), _c("a")])
     assert rows[1]["col"] == 1
+    # a new tip reuses a lane freed by a root commit instead of widening the graph: a(r), r, z
+    rows = ps.graph_lanes([_c("a", "r"), _c("r"), _c("z")])
+    assert [r["col"] for r in rows] == [0, 0, 0] and rows[2]["lanes"] == 1 and rows[2]["into"] == []
 
 
 def test_git_state_has_graph_versions_stash_and_the_uncommitted_row(proj):
