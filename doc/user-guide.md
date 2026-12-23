@@ -558,7 +558,7 @@ dlnet toolbox doc hsi.fcls [--json]          # show signature, reference paper a
 
 Group 2 adds target detection (`hsi.cem`, `hsi.matched_filter`, `hsi.ace`), `hsi.sam_classify`, PPI endmembers (`hsi.ppi`), `hsi.band_selection` (variance, or mutual information with labels computed on training pixels only), `hsi.mnf_denoise`, Brovey and PCA pansharpening, and `hsi.slic` superpixels; each docstring names its paper. An AI agent over MCP uses the read-only tool `dlnet_toolbox` (`action` `list`, `search` or `describe`) and the skill `dlnet-toolbox`; the tool only describes, the function is called from Python (`from dlnet.toolbox.hsi import ace`).
 
-The generated reference table of all registered functions is in [toolbox.md](toolbox.md).
+The generated reference table of all registered functions is in [toolbox.md](toolbox.md). The dashboard **Toolbox > Functions** page (`dlnet ui`, `#/toolbox`) browses the same functions and the plot functions: tree by domain, search, signature, citation, example with **Copy as code**, and a live preview of every plot drawn from sample data ([ui.md](ui.md#toolbox)).
 
 ### Vendoring DLNet code into a project (`dlnet vendor`, experimental)
 
@@ -625,6 +625,8 @@ dlnet example check ~/dlnet-projects/sample_classification
 dlnet example run ~/dlnet-projects/sample_classification   # requires pip install 'dlnet[notebook]'
 dlnet example open tabular/sample_classification --to ~/labs/sc --jupyter --no-browser --port 8890
 ```
+
+In the dashboard the **Examples** page does the same (gallery by field, an Open dialog for folder, git and GitHub, Run / Run all, benchmark tables, Open in Editor) and shows the `--jupyter` command line as text to copy; it never starts Jupyter itself ([ui.md](ui.md#examples)).
 
 `dlnet example open` copies the example outside the DLNet repository and workspace into your own project folder and writes `AGENTS.md`, `.agents/memory.md`, `.gitignore`, `.gitattributes` (Git LFS rules for large datasets), and `dlnet.project.yaml` (no tokens or absolute paths). `--git` runs `git init` (first commit on `main`, then work on `dev`; an existing repository is left alone) and `--github create` makes a repository named after the folder through your own `gh` (public by default, `--private` on request; `--github owner/name` only links `origin`). Neither pushes: use `dlnet project check` and then `dlnet git push`. A failing `git` or `gh` is reported with the error id `E-GITOPS`. `--jupyter` then starts `jupyter lab` with the lab folder as its root (`--ServerApp.root_dir`, working directory = the lab folder) and returns when you stop it (Ctrl-C); it binds `127.0.0.1` unless you pass `--ip` (any non-loopback address prints a one-line warning, because the server is then reachable from the network), and `--no-browser` and `--port N` are passed through. DLNet uses `jupyter` from `PATH`, else `python -m jupyterlab` of the current interpreter; if neither exists it stops with `E-JUPYTER-MISSING` before copying anything and names `pip install "dlnet[notebook]"`. The dashboard form for `example open` shows the same options. The MCP tool `dlnet_example` has no `open` action (it has `copy`) and never starts Jupyter: a server process must not spawn an interactive server. `dlnet example check` verifies step order, bootstrap cell, verdict cell, English-only text, notebook output size, and split leakage via `dlnet.leakage`.
 

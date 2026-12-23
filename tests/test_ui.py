@@ -35,7 +35,7 @@ DYNAMIC = (
     "new.err.",
     "new.target_why.",
     "new.task.",
-    "coming.",
+    "toolbox.domain.",
 )
 
 
@@ -315,7 +315,7 @@ def test_modules_import_only_files_that_exist_and_names_they_export():
 
 def test_one_file_per_page_and_no_inline_app():
     pages = {k for k in _modules() if k.startswith("pages/")}
-    assert {"pages/home.js", "pages/coming.js", "pages/settings.js", "pages/runs.js", "pages/run.js", "pages/models.js", "pages/model.js",
+    assert {"pages/home.js", "pages/toolbox.js", "pages/examples.js", "pages/settings.js", "pages/runs.js", "pages/run.js", "pages/models.js", "pages/model.js",
             "pages/lab.js", "pages/jobs.js", "pages/files.js", "pages/connect.js",
             "pages/system.js", "pages/new.js", "pages/workspace.js"} <= pages  # fmt: skip
     assert not (UI / "app.js").exists()
@@ -388,19 +388,15 @@ def test_every_redirect_lands_on_a_route_that_exists():
     assert not set(redirects) & routes  # an old key never shadows a live route
 
 
-def test_placeholder_pages_say_what_is_coming_and_link_today_pages():
-    d = _dicts()["en"]
-    coming = _modules()["pages/coming.js"]
-    for section in ("toolbox", "examples"):
-        assert f"{section}: () =>" in coming
-        for part in ("title", "lead", "soon"):
-            assert d[f"coming.{section}.{part}"].strip()
-    assert "ctaLink(" in coming  # real links, focusable
+def test_toolbox_and_examples_are_real_pages_and_no_placeholder_is_left():
     router = _modules()["router.js"]
-    for section in ("toolbox", "examples"):
-        assert f'viewComing("{section}")' in router
+    assert '"toolbox": { view: viewToolbox,' in router
+    assert '"examples": { view: viewExamples,' in router
     assert '"editor": { view: viewEditor,' in router  # the Editor is real: dlnet ide
     assert '"projects": { view: viewProjects,' in router  # Projects is real (v2.10.0)
+    assert "viewComing" not in router and "pages/coming.js" not in _modules()
+    en = _dicts()["en"]
+    assert not [k for k in en if k.startswith("coming.")]
 
 
 def test_settings_holds_connect_system_theme_and_workspace():
