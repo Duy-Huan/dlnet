@@ -529,7 +529,7 @@ Below `full` the agent's own file tools get the limits the DLNet tools already h
 **Limits.** An answer may take up to 30 minutes (`DLNET_CHAT_TIMEOUT` seconds to change it). One message at a time per chat. The agent CLI must be on the same machine as `dlnet chat`; the official container image does not include them.
 ### DLNet skills for AI agents
 
-A skill is a short Markdown playbook (`SKILL.md`, with `name`, `description`, `triggers` and `tools` in its header) that tells an agent how to use DLNet well. Ten ship with the package: `dlnet-quickstart`, `dlnet-design-workflow`, `dlnet-pick-data-and-plugin`, `dlnet-read-results-honestly`, `dlnet-compose-architecture`, `dlnet-train-export-predict`, `dlnet-hsi-super-resolution`, `dlnet-troubleshoot`, `dlnet-research-study`, `dlnet-toolbox`.
+A skill is a short Markdown playbook (`SKILL.md`, with `name`, `description`, `triggers` and `tools` in its header) that tells an agent how to use DLNet well. Eleven ship with the package: `dlnet-quickstart`, `dlnet-design-workflow`, `dlnet-pick-data-and-plugin`, `dlnet-read-results-honestly`, `dlnet-compose-architecture`, `dlnet-train-export-predict`, `dlnet-hsi-super-resolution`, `dlnet-troubleshoot`, `dlnet-research-study`, `dlnet-toolbox`, `dlnet-research-project`.
 
 ```bash
 dlnet skills list [--json]                    # names and descriptions
@@ -580,7 +580,7 @@ Notebooks start with the cells from `dlnet.vendor.bootstrap_cells(["hsi"])` (put
 DLNet manages project repositories using your own `git` and `gh` executables (no tokens are ever stored by DLNet).
 
 ```bash
-dlnet project new ~/dlnet-projects/demo      # creates dlnet.project.yaml, AGENTS.md, .gitignore, main + dev
+dlnet project new demo --template bare       # only dlnet.project.yaml, AGENTS.md, .gitignore, main + dev (the default template is the research layout, see below)
 dlnet project check --repo .                 # secrets, >100 MB files, misplaced data, LFS hints, .gitignore
 dlnet git status|diff|log|commit|push|pull   # backup commit before pull; push refused when behind
 dlnet git branch|stash|resolve               # per-hunk conflict resolution (mine/theirs/both/both-reversed)
@@ -590,6 +590,27 @@ dlnet version create|restore|release v1.0    # restore creates a new commit, pre
 ```
 
 Safety rules: `dlnet github repo --op create` defaults to public (pass `--private` for private); visibility changes require `--confirm`; `--force` push requires `--confirm-force force-push:<branch>`; deleting a remote repository requires `--confirm-delete <owner/repo>`; and `dlnet project check` blocks the first push on errors unless `--override-reason` is provided.
+
+### Research project (`dlnet project new ... --git`)
+
+A PhD project runs for months; a single `example.py` loses the link between a reported number and its commit, config and data. The research template keeps that link.
+
+```bash
+dlnet project new thesis --dest ~/research --git     # the layout below; --github create|owner/name adds a GitHub repo (never pushed)
+cd ~/research/thesis && pip install -e . && python -m pytest -q
+dlnet project exp new "Wider layers help on the small split"   # E001: configs/exp/E001.yaml + a planned row in experiments/LOG.md
+git add -A && git commit -m "E001: config"           # the config is committed before training
+python scripts/train.py E001 && python scripts/eval.py E001     # train on train, look at test once
+dlnet project check --repo .                         # the rules below
+dlnet project promote ~/dlnet-projects/my_lab --repo .          # a lab becomes notebooks/my_lab and an experiment ID
+dlnet chat --project ~/research/thesis               # the agent runs in the project and reads its AGENTS.md
+```
+
+Layout: `pyproject.toml`, `src/<pkg>/` (`data.py`, `models/`, `losses.py`, `metrics.py`, `training.py`, `lib/`), `configs/base.yaml` and `configs/exp/E0NN.yaml`, `data/README.md` and `data/manifest.json` (sha256 per file; the data itself is git-ignored), `splits/splits.json`, `notebooks/`, `scripts/` (`train.py`, `eval.py`, `make_figures.py`), `tests/`, `experiments/LOG.md`, `runs/` (git-ignored), `paper/figures` and `paper/tables`, `requirements.lock`, `AGENTS.md` with a `CLAUDE.md` link, `.agents/memory.md`, `.gitignore` and `.gitattributes`. `lib/` holds the log, manifest and run helpers copied from DLNet (standard library plus PyYAML): after `pip install -e .` the project and its tests run with `python -I` and without DLNet.
+
+`experiments/LOG.md` is one markdown table with the columns `ID`, `hypothesis`, `config`, `commit`, `data`, `result`, `mlflow`, `status` (see the statuses below); tools read it, so keep the columns. `scripts/train.py` refuses a tree with uncommitted changes (`--allow-dirty` makes a scratch run and the log marks the commit `+dirty`). `python -m <pkg>.lib.manifest update|verify|digest` hashes `data/`.
+
+`dlnet project check` adds to the secret, size and `.gitignore` checks: the config of every logged experiment is committed and unchanged, data hashes match `data/manifest.json`, the splits file has a seed (and a matching hash for stored indices) and is committed unchanged, `requirements.lock` exists, and no finished run came from a dirty tree or an unknown commit. `dlnet project promote LAB_DIR` is safe to repeat. `research` is the default template; `--template bare` creates the small repository without the layout, and `--dest`, `--git` and `--github` never change the template. Log statuses are `planned`, `running`, `done`, `failed`, `abandoned`, plus `merged` and `rejected`, which the experiment merge and close of a later release write; `project check` refuses any other status.
 
 ### Example notebooks (`dlnet example`)
 

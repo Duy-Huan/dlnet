@@ -144,6 +144,15 @@
   "positional": false,
   "what": "option --permission of `dlnet chat`"
  },
+ "cli:chat:--project": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --project of `dlnet chat`"
+ },
  "cli:chat:--provider": {
   "choices": [
    "claude",
@@ -3072,6 +3081,33 @@
   "positional": false,
   "what": "option --default-branch of `dlnet project`"
  },
+ "cli:project:--dest": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --dest of `dlnet project`"
+ },
+ "cli:project:--git": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --git of `dlnet project`"
+ },
+ "cli:project:--github": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --github of `dlnet project`"
+ },
  "cli:project:--json": {
   "choices": null,
   "flag": true,
@@ -3117,6 +3153,30 @@
   "positional": false,
   "what": "option --set of `dlnet project`"
  },
+ "cli:project:--template": {
+  "choices": [
+   "research",
+   "bare"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --template of `dlnet project`"
+ },
+ "cli:project:--visibility": {
+  "choices": [
+   "public",
+   "private"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --visibility of `dlnet project`"
+ },
  "cli:project:--work-branch": {
   "choices": null,
   "flag": false,
@@ -3132,7 +3192,9 @@
    "open",
    "list",
    "check",
-   "config"
+   "config",
+   "promote",
+   "exp"
   ],
   "flag": false,
   "group": "cli",
@@ -3140,6 +3202,15 @@
   "pos": 0,
   "positional": true,
   "what": "option action of `dlnet project`"
+ },
+ "cli:project:hypothesis": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 2,
+  "positional": true,
+  "what": "option hypothesis of `dlnet project`"
  },
  "cli:project:target": {
   "choices": null,

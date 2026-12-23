@@ -35,7 +35,10 @@ def test_cli_project_and_git_and_worktree_flow(tmp_path: Path, monkeypatch, caps
     proj = tmp_path / "demo"
 
     # project new / open / list / config / check
-    assert cli.main(["project", "new", str(proj), "--name", "demo", "--json"]) == 0
+    assert (
+        cli.main(["project", "new", str(proj), "--template", "bare", "--name", "demo", "--json"])
+        == 0
+    )
     out = json.loads(capsys.readouterr().out)
     assert out["name"] == "demo" and out["branch"] == "dev"
 
@@ -134,7 +137,9 @@ def test_cli_push_pull_resolve_version_and_github(tmp_path: Path, fake_bins, cap
     _git(bare, "init", "--bare", "-b", "main")
 
     proj = tmp_path / "proj"
-    assert cli.main(["project", "new", str(proj), "--work-branch", "main"]) == 0
+    assert (
+        cli.main(["project", "new", str(proj), "--template", "bare", "--work-branch", "main"]) == 0
+    )
     capsys.readouterr()
     _git(proj, "remote", "add", "origin", str(bare))
 
