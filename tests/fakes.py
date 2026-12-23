@@ -1,6 +1,6 @@
 """Fakes for the programs and services outside DLNet (v2.9.0 item 7).
 
-`FakeBins`: executables named like the real tools (podman, docker, dnf, gh, claude, codex, agy) on
+`FakeBins`: executables named like the real tools (podman, docker, dnf, gh, claude, codex, agy, jupyter) on
 PATH. Each call is recorded (arguments and standard input) and answers as scripted. `FakeHttp`:
 a local HTTP service with scripted routes. The fixtures are in conftest.py; the guard there
 makes any real binary of these names unreachable for every test.
@@ -17,7 +17,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-EXTERNAL = ("podman", "docker", "dnf", "gh", "claude", "codex", "agy")
+EXTERNAL = ("podman", "docker", "dnf", "gh", "claude", "codex", "agy", "jupyter")
 
 _STUB = """#!{python}
 import json, os, select, sys
@@ -27,7 +27,7 @@ data = ""
 if not sys.stdin.isatty() and select.select([sys.stdin], [], [], 0.3)[0]:
     data = sys.stdin.read()
 with open(os.path.join(d, name + ".calls"), "a") as f:
-    f.write(json.dumps({{"args": sys.argv[1:], "stdin": data}}) + "\\n")
+    f.write(json.dumps({{"args": sys.argv[1:], "stdin": data, "cwd": os.getcwd()}}) + "\\n")
 rules = []
 if os.path.exists(os.path.join(d, name + ".rules")):
     rules = json.load(open(os.path.join(d, name + ".rules")))
@@ -68,6 +68,9 @@ class FakeBins:
 
     def calls(self, name) -> list[list[str]]:
         return [c["args"] for c in self._log(name)]
+
+    def cwds(self, name) -> list[str]:
+        return [c["cwd"] for c in self._log(name)]
 
     def stdin(self, name) -> list[str]:
         return [c["stdin"] for c in self._log(name)]

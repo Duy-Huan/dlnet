@@ -2287,9 +2287,13 @@
     "cli:example",
     "cli:example:--git",
     "cli:example:--github",
+    "cli:example:--ip",
     "cli:example:--json",
+    "cli:example:--jupyter",
     "cli:example:--name",
+    "cli:example:--no-browser",
     "cli:example:--out",
+    "cli:example:--port",
     "cli:example:--private",
     "cli:example:--public",
     "cli:example:--timeout",
@@ -2299,7 +2303,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_example DONE ok=12 bad=0"
+    "stdout contains: CLI_example DONE ok=16 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",

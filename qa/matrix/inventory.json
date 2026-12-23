@@ -1169,6 +1169,15 @@
   "positional": false,
   "what": "option --github of `dlnet example`"
  },
+ "cli:example:--ip": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --ip of `dlnet example`"
+ },
  "cli:example:--json": {
   "choices": null,
   "flag": true,
@@ -1177,6 +1186,15 @@
   "pos": null,
   "positional": false,
   "what": "option --json of `dlnet example`"
+ },
+ "cli:example:--jupyter": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --jupyter of `dlnet example`"
  },
  "cli:example:--name": {
   "choices": null,
@@ -1187,6 +1205,15 @@
   "positional": false,
   "what": "option --name of `dlnet example`"
  },
+ "cli:example:--no-browser": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-browser of `dlnet example`"
+ },
  "cli:example:--out": {
   "choices": null,
   "flag": false,
@@ -1195,6 +1222,15 @@
   "pos": null,
   "positional": false,
   "what": "option --out of `dlnet example`"
+ },
+ "cli:example:--port": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --port of `dlnet example`"
  },
  "cli:example:--private": {
   "choices": null,
