@@ -989,3 +989,37 @@ def test_guard_hint_for_a_remote_less_push_of_a_non_protected_branch(proj, monke
     monkeypatch.setenv(guard.AGENT_ENV, "1")
     with pytest.raises(GitError, match="remote 'origin' is not configured"):
         gcommit.push(proj)  # dev is not protected: the push goes on to the normal checks
+
+
+def test_chat_exp_claim_failure_is_a_chat_error(proj, tmp_path, monkeypatch, capsys):
+    exp.start(proj, "one")
+
+    def gone(*a, **k):
+        raise exp.ExpError("the experiment vanished")
+
+    monkeypatch.setattr(exp, "claim_agent", gone)
+    code = chat(tmp_path / "ws", "--message", "x", "--exp", "E001", "--project", str(proj))
+    assert code == 2 and "the experiment vanished" in capsys.readouterr().err
+
+
+def test_mlflow_exp_tags_without_a_git_commit(tmp_path):
+    env = {"DLNET_EXP": "E003", "DLNET_EXP_BRANCH": "dlnet/exp/E003-x"}
+    assert mlflow_log.exp_tags(env, tmp_path) == {
+        "dlnet.exp": "E003",
+        "dlnet.branch": "dlnet/exp/E003-x",
+    }
+
+
+def test_new_experiment_rejects_a_bad_id(proj):
+    with pytest.raises(ValueError, match="bad experiment ID '7'"):
+        experiments.new_experiment(proj, "x", exp_id="7")
+
+
+def test_processes_that_cannot_be_inspected_are_skipped(monkeypatch):
+    from dlnet.exp import agents
+
+    def denied(path):
+        raise PermissionError(path)
+
+    monkeypatch.setattr(os, "readlink", denied)
+    assert agents.scan_processes() == []
