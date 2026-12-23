@@ -72,6 +72,7 @@ export async function viewLab(main, _rest, params) {
       table([{ label: "" }, { label: t("lab.hp.used"), r: 1 }, { label: t("lab.hp.searched"), r: 1 }], rowsHp),
       h("p", { class: "hint" }, t("lab.package") + ": ", h("a", { href: "#/results/model/" + encodeURIComponent(x.package) }, x.package), " · " + t("lab.data") + ": ", h("span", { class: "mono" }, x.data), " · " + t("lab.backend") + ": " + (x.host || x.backend) + (x.colab_units !== null && x.colab_units !== undefined ? " · " + t("colab.units_used", { n: x.colab_units }) : "") + " · " + t("lab.files") + ": " + x.files.join(", ")),
       x.job_id ? h("p", {}, h("a", { href: "#/toolbox/jobs?id=" + encodeURIComponent(x.job_id) }, t("lab.open_job"))) : null,
+      /^https?:\/\//.test(x.mlflow_url || "") ? h("p", {}, h("a", { href: x.mlflow_url, target: "_blank", rel: "noopener noreferrer" }, t("lab.open_mlflow"))) : null,
       st.report ? h("details", { open: true }, h("summary", { class: "hint" }, t("lab.report")), h("pre", { class: "code u-white-space-pre-wrap" }, st.report)) : null].filter(Boolean));
   }
   async function drawCompare() {

@@ -142,6 +142,7 @@ Every path is **relative to the workspace** (`data/iris.csv`, `runs/exp1/top1_cn
 | `dlnet_fetch` | download a public https URL into `data/` (only when `--allow-fetch` is on; internal addresses are rejected) |
 | `dlnet_trials`, `dlnet_trial`, `dlnet_trial_curve`, `dlnet_trial_report`, `dlnet_trial_compare`, `dlnet_trial_control` | real training runs (trials): list, detail, curve, report, compare, stop / resume / clone / use weights; see [lab.md](lab.md) |
 | `dlnet_env`, `dlnet_colab_usage` | the machine's GPU and PyTorch build; Google Colab compute units, sessions and warnings |
+| `dlnet_mlflow` | `status` (is MLflow set, does the server answer; no secrets) and `sync` (record finished trials not yet on the user's MLflow server, safe to repeat); errors `E-MLFLOW-UNREACHABLE`, `E-MLFLOW-AUTH` |
 | `dlnet_sweep` | hyperparameter sweep of the Top-K (plan, start, show, rank, cancel, promote), running local + Colab in parallel |
 | `dlnet_profile` | load data: plugin, profile, data card |
 | `dlnet_candidates` | the seed pool DLNet will search, with the spec of each candidate |

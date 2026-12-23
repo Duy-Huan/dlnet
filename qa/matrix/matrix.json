@@ -2601,6 +2601,44 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:mlflow",
+    "cli:mlflow:--experiment",
+    "cli:mlflow:--json",
+    "cli:mlflow:--no-model",
+    "cli:mlflow:--password",
+    "cli:mlflow:--token",
+    "cli:mlflow:--uri",
+    "cli:mlflow:--username",
+    "cli:mlflow:--workspace",
+    "cli:mlflow:action",
+    "cli:mlflow:ids"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_mlflow DONE ok=11 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-mlflow",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" mlflow",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet mlflow`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:notebook",
     "cli:notebook:--cube-key",
     "cli:notebook:--data",
@@ -6968,6 +7006,7 @@
     "mcp:tool:dlnet_job",
     "mcp:tool:dlnet_jobs",
     "mcp:tool:dlnet_leaderboard",
+    "mcp:tool:dlnet_mlflow",
     "mcp:tool:dlnet_package",
     "mcp:tool:dlnet_paper",
     "mcp:tool:dlnet_plan",
@@ -16718,6 +16757,7 @@
     "ui:form:ide",
     "ui:form:info",
     "ui:form:latex",
+    "ui:form:mlflow",
     "ui:form:notebook",
     "ui:form:paper",
     "ui:form:plan",

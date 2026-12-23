@@ -627,6 +627,26 @@ dlnet example run ~/dlnet-projects/sample_classification   # requires pip instal
 
 `dlnet example open` copies the example outside the DLNet repository and workspace into your own project folder and writes `AGENTS.md`, `.agents/memory.md`, `.gitignore`, `.gitattributes` (Git LFS rules for large datasets), and `dlnet.project.yaml` (no tokens or absolute paths). `--git` runs `git init` (first commit on `main`, then work on `dev`; an existing repository is left alone) and `--github create` makes a repository named after the folder through your own `gh` (public by default, `--private` on request; `--github owner/name` only links `origin`). Neither pushes: use `dlnet project check` and then `dlnet git push`. A failing `git` or `gh` is reported with the error id `E-GITOPS`. `dlnet example check` verifies step order, bootstrap cell, verdict cell, English-only text, notebook output size, and split leakage via `dlnet.leakage`.
 
+### Record runs to MLflow
+
+If you keep an [MLflow](https://mlflow.org) server (for example on a mini PC on your LAN), DLNet records every training run there: per-epoch curves, hyperparameters, the final validation and test scores and the run files. DLNet needs no `mlflow` package: it talks to the server's REST API with the standard library.
+
+```bash
+# once per workspace, e.g. a server started on the mini PC with: mlflow server --host 0.0.0.0 --serve-artifacts
+dlnet mlflow set --uri http://minipc.lan:5000 --experiment my-phd     # [--token T | --username U --password P]
+dlnet mlflow status                                                    # settings and "the server answers"
+dlnet trials train ...                                                 # now appears on http://minipc.lan:5000
+dlnet design --data data.csv --target y --out runs/a                   # a parent run + one child per Top-K entry
+dlnet mlflow sync                                                      # record finished trials that were missed
+dlnet mlflow off                                                       # stop recording (settings are kept)
+```
+
+- **What is recorded.** Per epoch (`step` = epoch): `train_loss`, `val`, `lr`, `seconds`, `gpu_mem_mb`. Params come from the package's `config.yaml`. Tags: `dlnet.trial_id`, `dlnet.package`, the git commit and, for design children, `mlflow.parentRunId`. At the end `val_*` and `test_*` scores, `params`, the run is set to FINISHED, and the artifacts `config.yaml`, `report.md` and `metrics.jsonl` are uploaded (the server needs the artifact proxy, `--serve-artifacts`). The weights (`model.pt`) are uploaded only with `dlnet mlflow set --model` (or `DLNET_MLFLOW_MODEL=1`).
+- **Training never depends on the server.** Each request has a 3 s timeout; the first failure prints one warning and turns MLflow off for that run. `metrics.jsonl` stays the source of truth, and `dlnet mlflow sync [TRIAL_ID ...]` records what is missing (it also completes a run that stopped halfway, and marks failed trials FAILED). Running it twice records nothing twice. A resumed trial continues in the same MLflow run without repeating epochs.
+- **Settings.** `dlnet mlflow set` writes `<workspace>/mlflow.json` (mode 0600; the file tools refuse to read it). Trials, sweeps, the dashboard and `dlnet design` pass it to the programs they start as `MLFLOW_TRACKING_URI`, `MLFLOW_EXPERIMENT_NAME`, `MLFLOW_TRACKING_TOKEN` (or `MLFLOW_TRACKING_USERNAME`/`MLFLOW_TRACKING_PASSWORD`); a variable you set yourself wins. A package you run by hand (`python train.py`) records when those variables are set in your shell.
+- **Colab.** A Google machine cannot reach a LAN server, so a Colab trial is recorded from this computer after it is downloaded.
+- **Errors.** `E-MLFLOW-UNREACHABLE` (no answer in 3 s, or a server error) and `E-MLFLOW-AUTH` (token or password refused) come with the next step. The trial page of the dashboard has an "Open in MLflow" link; the MCP tool `dlnet_mlflow` (`status`, `sync`) does the same for an agent.
+
 ## 12. Troubleshooting
 
 | Symptom | Fix |
