@@ -3829,3 +3829,109 @@ def test_opened_registry_is_replaced_atomically(ui, tmp_path, monkeypatch):
     _ui_post(srv, port, "/api/examples/open",
              {"id": "tabular/sample_classification", "dest": str(tmp_path / "b")})  # fmt: skip
     assert reg.read_text() == before  # the old list is intact
+
+
+def _ci_local_gate(tmp_path, monkeypatch, run_effect=None):
+    """ci_local.py loaded with ROOT = a temp worktree; `run_effect(cmd)` runs in place of a real
+    `podman run` (the other podman calls go to the `fake_bins` stub)."""
+    import importlib.util
+    import subprocess as sp
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location(
+        "ci_local_gate", Path(__file__).resolve().parent.parent / "scripts" / "ci_local.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    wt = tmp_path / "wt"
+    wt.mkdir()
+    monkeypatch.setattr(mod, "ROOT", wt)
+    real = sp.run
+
+    def fake_run(cmd, **kw):
+        if run_effect and cmd[:2] == ["podman", "run"]:
+            return run_effect(cmd)
+        return real(cmd, **kw)
+
+    monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    return mod
+
+
+def test_ci_local_podman_container_is_named_init_and_labelled(tmp_path, monkeypatch, fake_bins):
+    """2.11.0: the gate container ran as an unnamed Python PID 1 (ignores SIGTERM) and could not be
+    found again. It now has `--init`, a name and a label derived from the worktree path."""
+    mod = _ci_local_gate(tmp_path, monkeypatch)
+    assert mod.in_podman(["--podman", "--quick"]) == 0
+    run = next(c for c in fake_bins.calls("podman") if c[0] == "run")
+    assert "--init" in run and "--rm" in run
+    assert run[run.index("--name") + 1] == mod.gate_name()
+    assert run[run.index("--label") + 1] == f"dlnet.gate={mod.ROOT}"
+    assert not any(c[0] == "stop" for c in fake_bins.calls("podman"))  # a normal end stops nothing
+
+
+def test_ci_local_podman_refuses_a_second_gate_on_the_same_worktree(
+    tmp_path, monkeypatch, fake_bins, capsys
+):
+    """2.11.0: a second `--podman` gate relabelled the tree with `:Z` and the first one died with
+    PermissionError on /src. It is now refused at once: container, start time, how to stop it,
+    and how to clean up an orphan of a SIGKILLed ci_local.py. No build, no run."""
+    mod = _ci_local_gate(tmp_path, monkeypatch)
+    name = mod.gate_name()
+    fake_bins.script("podman", stdout=f"{name}\t2026-12-23 10:00:00 +0000 UTC\n", args=["ps"])
+    assert mod.in_podman(["--podman", "--quick"]) == 2
+    err = capsys.readouterr().err
+    assert name in err and "2026-12-23 10:00:00" in err
+    assert f"podman stop {name}" in err and f"podman rm -f {name}" in err
+    assert [c[0] for c in fake_bins.calls("podman")] == ["ps"]
+
+
+def test_ci_local_podman_refusal_without_a_start_time_still_names_the_container(
+    tmp_path, monkeypatch, fake_bins, capsys
+):
+    mod = _ci_local_gate(tmp_path, monkeypatch)
+    fake_bins.script("podman", stdout=f"{mod.gate_name()}\n", args=["ps"])
+    assert mod.in_podman(["--podman"]) == 2
+    assert "unknown time" in capsys.readouterr().err
+
+
+def test_ci_local_podman_gate_names_differ_per_worktree(tmp_path, monkeypatch, fake_bins):
+    mod = _ci_local_gate(tmp_path, monkeypatch)
+    first = mod.gate_name()
+    monkeypatch.setattr(mod, "ROOT", tmp_path / "other")
+    assert mod.gate_name() != first and mod.gate_name().startswith("dlnet-gate-")
+
+
+def test_ci_local_podman_stops_the_container_on_sigterm_and_exceptions(
+    tmp_path, monkeypatch, fake_bins
+):
+    """2.11.0: SIGTERM, Ctrl-C or an exception in ci_local.py left the container running as an
+    orphan. They now run `podman stop <name>`; the SIGTERM handler is put back afterwards."""
+    import os
+    import signal
+
+    def term(cmd):
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    mod = _ci_local_gate(tmp_path, monkeypatch, term)
+    before = signal.getsignal(signal.SIGTERM)
+    with pytest.raises(SystemExit) as exc:
+        mod.in_podman(["--podman", "--quick"])
+    assert exc.value.code == 128 + signal.SIGTERM
+    stops = [c for c in fake_bins.calls("podman") if c[0] == "stop"]
+    assert stops == [["stop", "-t", "10", mod.gate_name()]]
+    assert signal.getsignal(signal.SIGTERM) is before
+
+    def boom(cmd):
+        raise KeyboardInterrupt
+
+    (tmp_path / "b").mkdir()
+    mod = _ci_local_gate(tmp_path / "b", monkeypatch, boom)
+    with pytest.raises(KeyboardInterrupt):
+        mod.in_podman(["--podman"])
+    assert len([c for c in fake_bins.calls("podman") if c[0] == "stop"]) == 2
+
+
+def test_ci_local_podman_full_and_coverage_are_one_container(tmp_path, monkeypatch, fake_bins):
+    mod = _ci_local_gate(tmp_path, monkeypatch)
+    assert mod.in_podman(["--podman", "--full", "--coverage"]) == 0
+    assert [c[0] for c in fake_bins.calls("podman")].count("run") == 1

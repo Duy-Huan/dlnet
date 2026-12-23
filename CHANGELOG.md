@@ -6,6 +6,9 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Fixed
+- **`ci_local.py --podman` no longer leaves orphan containers or lets two gates share a worktree** (package `gate-guard`): the gate container now runs with `--init`, is named `dlnet-gate-<hash of the worktree path>` and labelled `dlnet.gate=<path>`, and is stopped (`podman stop`) when the script ends on Ctrl-C, SIGTERM or an exception. A second `--podman` run on a worktree whose gate container is still running exits 2 at once, naming the container, its start time, `podman stop <name>` and, for the orphan of a SIGKILLed `ci_local.py`, `podman rm -f <name>`. Finished containers never block (`--rm`); `--podman --full --coverage` is still one container. Regression tests in `tests/test_regression.py`.
+
 ## [2.10.0] - 2026-12-23
 
 ### Added
