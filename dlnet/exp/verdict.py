@@ -8,7 +8,12 @@ the identity but the code path is the one of the leaderboard). "better" needs th
 reject at 0.05 AND a mean difference larger than the seed noise (the larger standard deviation of
 the two sides), the rule of the acceptance section of that skill. "worse" is the mirror image.
 Everything else is "tie": it never passes by itself (`--accept tie --reason`). Fewer than
-`MIN_SEEDS` seeds on a side, or fewer than `MIN_SEEDS` seeds both sides share, is "too_few_seeds".
+`MIN_SEEDS` seeds on a side is "too_few_seeds"; two sides that do not have exactly the same seeds
+are "seeds_differ" (no mean, difference or p is reported for runs the test did not use). No run
+disappears silently: a run without the metric, with a non-finite value, without an integer seed,
+a seed twice, a `run.json` that cannot be read or a run that did not finish is a problem that
+`run_problems` names (step 5 of the gate fails). The direction of the metric comes from the
+words of its name (`HIGHER`, `LOWER`), and a name in neither list or in both is refused.
 
 What this does NOT do: it cannot see the sampling noise of the validation set itself (the split is
 fixed, so seeds only vary the model), and it cannot know how many ideas were tried before this
@@ -31,7 +36,19 @@ from .errors import ExpError
 
 MIN_SEEDS = 3
 ALPHA = 0.05
-LOWER_IS_BETTER = ("loss", "error", "err", "rmse", "mae", "mse", "nll", "perplexity", "wer", "cer")
+# whole words of a metric name (split at anything that is not a letter or a digit); a name with
+# words from only one list has a direction, any other name is refused: a wrong guess turns a loss
+# into a win
+HIGHER = frozenset({
+    "acc", "accuracy", "oa", "aa", "kappa", "f1", "fscore", "auc", "auroc", "ap", "map", "iou",
+    "miou", "dice", "psnr", "ssim", "r2", "precision", "recall", "mcc", "top1", "top5", "bleu",
+    "rouge", "sensitivity", "specificity",
+})  # fmt: skip
+LOWER = frozenset({
+    "loss", "error", "err", "rmse", "mae", "mse", "mape", "nll", "sam", "ergas", "fid", "lpips",
+    "ece", "perplexity", "ppl", "wer", "cer", "rmsd", "epe",
+})  # fmt: skip
+VALIDATION_RE = re.compile(r"^(val|validation)([_.\-]|$)")
 GOOD = ("merged", "done")  # statuses of a log row that can serve as a baseline
 ARCHIVE_REL = "runs/archive"
 
@@ -40,39 +57,68 @@ def _mean(values: list[float]) -> float:
     return float(np.mean(values))
 
 
+def mode_words(mode: str) -> str:
+    """`higher is better` for `max`, `lower is better` for `min`."""
+    return "higher is better" if mode == "max" else "lower is better"
+
+
 def metric_mode(metric: str, mode: str | None = None, config: str | None = None) -> str:
-    """`max` or `min`: the explicit mode, else the project's `metric_mode`, else by the name."""
+    """`max` or `min`: the explicit mode, else the project's `metric_mode`, else by the WORDS of
+    the name (`val_sam` is an angle, lower is better; `val_cancer_auc` is higher). A name with no
+    known word, or words of both kinds, is refused: nothing is guessed."""
     chosen = (mode or config or "").strip().lower()
     if chosen:
         if chosen not in ("max", "min"):
             raise ExpError(f"bad metric mode {chosen!r}: use max or min")
         return chosen
-    low = metric.lower()
-    return "min" if any(word in low for word in LOWER_IS_BETTER) else "max"
+    words = {w for w in re.split(r"[^a-z0-9]+", metric.lower()) if w}
+    high, low = sorted(words & HIGHER), sorted(words & LOWER)
+    if high and not low:
+        return "max"
+    if low and not high:
+        return "min"
+    why = (
+        f"it has words of both kinds ({', '.join(high)} and {', '.join(low)})"
+        if high and low
+        else "none of its words says which way is better"
+    )
+    raise ExpError(
+        f"cannot tell whether higher or lower is better for {metric!r}: {why}. Say it: "
+        "--mode max|min or metric_mode in dlnet.project.yaml"
+    )
+
+
+def is_validation(name: str) -> bool:
+    """True for `val_acc`, `val.acc`, `val-acc`, `validation_acc` (and `val`)."""
+    return bool(VALIDATION_RE.match(name.lower()))
 
 
 def pick_metric(
     root: Path, runs: list[dict[str, Any]], metric: str | None = None, mode: str | None = None
 ) -> tuple[str, str]:
     """`(metric, mode)` that decide: `--metric`, else `metric` of `dlnet.project.yaml`, else the
-    first `val_*` key every run has. A `test_*` metric is refused: test never selects."""
+    first `val_*` key every run has. Only a validation metric decides (`is_validation`): `test_*`,
+    `train_*`, `OA` and `oa_test` are refused; they are reported, never used."""
     cfg = gitproject.read_config(root)
     name = (metric or str(cfg.get("metric") or "")).strip()
     if not name:
-        keys = [set(r["metrics"]) for r in runs if r["status"] == "done"]
-        common = sorted(
-            k for k in (set.intersection(*keys) if keys else set()) if k.startswith("val")
-        )
-        if not common:
+        seen: dict[str, int] = {}
+        for run in runs:
+            if run["status"] == "done":
+                for key in run["metrics"]:
+                    if is_validation(key):
+                        seen[key] = seen.get(key, 0) + 1
+        if not seen:
             raise ExpError(
-                "no validation metric to decide on: the runs have no val_* metric in common; "
+                "no validation metric to decide on: the runs have no val_* metric; "
                 "name one with --metric val_acc (or `metric:` in dlnet.project.yaml)"
             )
-        name = common[0]
-    if name.lower().startswith("test"):
+        # the one most runs have: a run that lacks it is named by step 5, not skipped
+        name = min(seen, key=lambda k: (-seen[k], k))
+    if not is_validation(name):
         raise ExpError(
-            f"{name!r} is a test metric: the test split is reported, never used to decide; "
-            "choose a validation metric (val_*)"
+            f"{name!r} is not a validation metric (val_*): the test split is reported, never used "
+            "to decide, and neither is a training number; choose a val_* metric"
         )
     return name, metric_mode(name, mode, str(cfg.get("metric_mode") or ""))
 
@@ -83,8 +129,8 @@ def archive_dir(root: Path | str, exp_id: str) -> Path:
 
 
 def runs_of(root: Path, exp_id: str) -> list[dict[str, Any]]:
-    """The runs of a finished experiment on main: `runs/<ID>` of the project, else its archive,
-    else the worktree of that experiment when it still exists."""
+    """The runs of a finished experiment on main: `runs/<ID>` of the project, else its archive
+    `runs/archive/<ID>` (what `merge` and `close` leave); empty when neither has a `run.json`."""
     for folder in (root / "runs" / exp_id, archive_dir(root, exp_id)):
         found = lifecycle.read_runs(folder, root)
         if found:
@@ -92,33 +138,58 @@ def runs_of(root: Path, exp_id: str) -> list[dict[str, Any]]:
     return []
 
 
-def _values(runs: list[dict[str, Any]], metric: str) -> tuple[dict[int, float], list[str]]:
-    """`{seed: value}` of the finished runs that have the metric, and the problems found."""
+def _number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _values(runs: list[dict[str, Any]], metric: str) -> dict[int, float]:
+    """`{seed: value}` of the finished runs that have a finite metric and an integer seed (the
+    first run of a seed wins; `group_problems` names every run left out and why)."""
     out: dict[int, float] = {}
-    problems: list[str] = []
     for run in runs:
-        value = run["metrics"].get(metric)
-        if (
-            run["status"] != "done"
-            or not isinstance(value, (int, float))
-            or isinstance(value, bool)
-        ):
+        value, seed = run["metrics"].get(metric), run["seed"]
+        if run["status"] != "done" or not _number(value) or not math.isfinite(float(value)):
             continue
-        if not math.isfinite(float(value)):
-            problems.append(f"{run['path']}: {metric} is {value}")
-        elif not isinstance(run["seed"], int) or isinstance(run["seed"], bool):
-            problems.append(f"{run['path']}: no integer seed")
-        elif run["seed"] in out:
-            problems.append(f"{run['path']}: seed {run['seed']} appears twice")
+        if _number(seed) and isinstance(seed, int) and seed not in out:
+            out[seed] = float(value)
+    return out
+
+
+def group_problems(
+    runs: list[dict[str, Any]], metric: str, prefix: str = ""
+) -> list[dict[str, str]]:
+    """Every run that cannot be counted, named with the reason: unreadable, not finished, no
+    metric, a non-finite metric, no integer seed, a seed that appeared before."""
+    out: list[dict[str, str]] = []
+    first: dict[int, str] = {}
+    for run in runs:
+
+        def bad(text: str, run: dict[str, Any] = run) -> None:
+            out.append({"run": run["path"], "problem": prefix + text})
+
+        if run["status"] == "unreadable":
+            bad(f"run.json cannot be parsed ({run.get('error', '?')}): fix or remove it")
+        elif run["status"] != "done":
+            bad(f"status is {run['status'] or 'empty'!r}, not 'done': finish or remove the run")
         else:
-            out[run["seed"]] = float(value)
-    return out, problems
+            value, seed = run["metrics"].get(metric), run["seed"]
+            if not _number(value):
+                bad(f"has no {metric}: a finished run must record it")
+            elif not math.isfinite(float(value)):
+                bad(f"{metric} is {value}: a diverged run is a result, not a gap to skip")
+            elif not isinstance(seed, int) or isinstance(seed, bool):
+                bad("no integer seed")
+            elif seed in first:
+                bad(f"seed {seed} appears twice (also {first[seed]}): one run per seed")
+            else:
+                first[seed] = run["path"]
+    return out
 
 
 def score(root: Path, row: dict[str, str], metric: str) -> float | None:
     """What ranks a finished experiment on main: the mean of the metric over its runs, else the
     number in its log row (`val_acc=0.9100; ...`), else None."""
-    values, _ = _values(runs_of(root, row["ID"]), metric)
+    values = _values(runs_of(root, row["ID"]), metric)
     if values:
         return _mean(list(values.values()))
     for part in row["result"].split(";"):
@@ -185,13 +256,19 @@ def run_problems(
     *,
     exp_id: str,
     is_ancestor: Any,
+    metric: str,
+    stale: Any = None,
+    on_main: Any = None,
 ) -> list[dict[str, str]]:
     """What is wrong with the runs behind a verdict: `[{"run", "problem"}]` (empty = fine).
 
-    Every experiment run must be finished, trained from a clean commit that `is_ancestor(sha)` says
-    is on the experiment branch, made in this experiment, and agree with the baseline's runs on the
-    data version, the split and the number of epochs (the baseline's own runs must agree among
-    themselves and be clean)."""
+    Every run on both sides must be countable (`group_problems`: no run disappears silently).
+    Every experiment run must be trained from a clean commit that `is_ancestor(sha)` says is on
+    the experiment branch, made in this experiment, from the code that is merged (`stale(sha)` is
+    `(file, short_sha)` of the first change of the experiment's own to code after that run, or
+    None) and agree with the baseline's runs on the data version, the split and the number of
+    epochs. The baseline's own runs must agree among themselves, be clean and be on main
+    (`on_main(sha)`)."""
     out: list[dict[str, str]] = []
 
     def bad(run: dict[str, Any], text: str) -> None:
@@ -199,22 +276,25 @@ def run_problems(
 
     if not runs:
         out.append({"run": "", "problem": f"{exp_id} has no runs: train it first (runs/{exp_id}/)"})
+    out.extend(group_problems(runs, metric))
+    out.extend(group_problems(baseline, metric, "baseline run: "))
     for run in runs:
-        if run["status"] != "done":
-            bad(
-                run, f"status is {run['status'] or 'empty'!r}, not 'done': finish or remove the run"
-            )
+        if run["status"] == "unreadable":
+            continue
         if run["dirty"] or str(run["commit"]).endswith("+dirty"):
             bad(run, "trained from a dirty tree: commit first, then train again")
         elif not run["commit"] or not is_ancestor(run["commit"]):
             bad(
                 run, f"commit {str(run['commit'])[:12] or '(none)'} is not on the experiment branch"
             )
+        elif stale is not None and (hit := stale(run["commit"])):
+            bad(run, f"trained before {hit[0]} changed in {hit[1]}: train again")
         if run["exp"] != exp_id:
             bad(run, f"made in {run['exp'] or 'no experiment worktree'}, not in {exp_id}")
     for label, group in (("experiment", runs), ("baseline", baseline)):
         for key, name in (("data", "data version"), ("epochs", "epochs"),
                           ("split_sha256", "split")):  # fmt: skip
+            group = [r for r in group if r["status"] != "unreadable"]
             have = {run[key] for run in group if run[key] not in ("", None)}
             if any(run[key] in ("", None) for run in group):
                 missing = next(r for r in group if r[key] in ("", None))
@@ -222,8 +302,12 @@ def run_problems(
             if len(have) > 1:
                 out.append({"run": "", "problem": f"the {label} runs disagree on the {name}"})
     for run in baseline:
+        if run["status"] == "unreadable":
+            continue
         if run["dirty"] or str(run["commit"]).endswith("+dirty"):
             bad(run, "baseline run trained from a dirty tree")
+        elif on_main is not None and not on_main(run["commit"]):
+            bad(run, f"baseline run commit {str(run['commit'])[:12] or '(none)'} is not on main")
     for key, name in (("data", "data version"), ("epochs", "epochs"), ("split_sha256", "split")):
         mine = {r[key] for r in runs if r[key] not in ("", None)}
         theirs = {r[key] for r in baseline if r[key] not in ("", None)}
@@ -235,32 +319,54 @@ def run_problems(
 
 
 def decide(
-    runs: list[dict[str, Any]], baseline: list[dict[str, Any]], metric: str, mode: str
+    runs: list[dict[str, Any]],
+    baseline: list[dict[str, Any]],
+    metric: str,
+    mode: str,
+    names: tuple[str, str] = ("the experiment", "the baseline"),
 ) -> dict[str, Any]:
-    """The verdict. Keys: `verdict` (`better`, `tie`, `worse`, `too_few_seeds`), `words` (what
-    `stats.verdict` said), `metric`, `mode`, `n` (paired seeds), `seeds`, `exp_seeds`,
-    `baseline_seeds`, `mean_exp`, `mean_baseline`, `delta` (exp - baseline, in the metric's own
-    units), `p`, `p_adj`, `noise`, `reason` and `test` (`{key: {exp, baseline}}`, reported only)."""
-    mine, p1 = _values(runs, metric)
-    theirs, p2 = _values(baseline, metric)
+    """The verdict. Keys: `verdict` (`better`, `tie`, `worse`, `too_few_seeds`, `seeds_differ`),
+    `words` (what `stats.verdict` said), `metric`, `mode`, `n` (paired seeds), `seeds`,
+    `exp_seeds`, `baseline_seeds`, `mean_exp`, `mean_baseline`, `delta` (exp - baseline, in the
+    metric's own units; None unless both sides have the same seeds), `p`, `p_adj`, `noise`,
+    `reason` and `test` (`{key: {exp, baseline}}`, reported only). The mean, the difference and
+    the verdict always describe the same runs: exactly the seeds both sides have."""
+    mine = _values(runs, metric)
+    theirs = _values(baseline, metric)
     shared = sorted(mine.keys() & theirs.keys())
     out: dict[str, Any] = {
         "verdict": "too_few_seeds", "words": "-", "metric": metric, "mode": mode,
         "n": len(shared), "seeds": shared, "exp_seeds": sorted(mine),
-        "baseline_seeds": sorted(theirs), "mean_exp": _mean(list(mine.values())) if mine else None,
-        "mean_baseline": _mean(list(theirs.values())) if theirs else None, "delta": None,
-        "p": None, "p_adj": None, "noise": None, "reason": "",
-        "test": _test_numbers(runs, baseline), "problems": [*p1, *p2],
+        "baseline_seeds": sorted(theirs), "mean_exp": None, "mean_baseline": None,
+        "delta": None, "p": None, "p_adj": None, "noise": None, "reason": "",
+        "test": _test_numbers(runs, baseline),
     }  # fmt: skip
-    if out["mean_exp"] is not None and out["mean_baseline"] is not None:
-        out["delta"] = out["mean_exp"] - out["mean_baseline"]
-    if len(mine) < MIN_SEEDS or len(theirs) < MIN_SEEDS or len(shared) < MIN_SEEDS:
+    if len(mine) < MIN_SEEDS or len(theirs) < MIN_SEEDS:
         out["reason"] = (
-            f"at least {MIN_SEEDS} seeds on each side and {MIN_SEEDS} in common are needed "
+            f"at least {MIN_SEEDS} seeds on each side are needed "
             f"(experiment {sorted(mine)}, baseline {sorted(theirs)}): train the missing seeds, the "
             "baseline's seeds included"
         )
         return out
+    if mine.keys() != theirs.keys():
+        out["verdict"] = "seeds_differ"
+        lacks = [
+            f"the baseline {names[1]} lacks seeds {sorted(mine.keys() - theirs.keys())}"
+            if mine.keys() - theirs.keys()
+            else "",
+            f"the experiment {names[0]} lacks seeds {sorted(theirs.keys() - mine.keys())}"
+            if theirs.keys() - mine.keys()
+            else "",
+        ]
+        out["reason"] = (
+            "both sides must have the same seeds: "
+            + "; ".join(x for x in lacks if x)
+            + ": train them, or remove the extra runs"
+        )
+        return out
+    out["mean_exp"] = _mean([mine[s] for s in shared])
+    out["mean_baseline"] = _mean([theirs[s] for s in shared])
+    out["delta"] = out["mean_exp"] - out["mean_baseline"]
     sign = 1.0 if mode == "max" else -1.0
     a = [sign * mine[s] for s in shared]
     b = [sign * theirs[s] for s in shared]
@@ -302,11 +408,17 @@ def _test_numbers(runs: list[dict[str, Any]], baseline: list[dict[str, Any]]) ->
     return out
 
 
-def result_text(v: dict[str, Any], baseline_id: str, validations: int) -> str:
+def result_text(v: dict[str, Any], baseline: dict[str, Any], validations: int) -> str:
     """The `result` cell of the merged row: numbers, baseline, test, how often it was validated."""
+    baseline_id = baseline["id"]
     parts = [f"{v['metric']}={v['mean_exp']:.4f} vs {baseline_id} {v['mean_baseline']:.4f}"
              f" (delta {v['delta']:+.4f}, n={v['n']}"
              + (f", p={v['p_adj']:.3g}" if v["p_adj"] is not None else "") + ")"]  # fmt: skip
+    if baseline["best_id"] != baseline_id:
+        parts.append(
+            f"chosen baseline {baseline_id}, best on main {baseline['best_id']} "
+            f"{baseline['best_score']:.4f}"
+        )
     for key, side in v["test"].items():
         if side["exp"] is not None:
             parts.append(f"{key}={side['exp']:.4f}")

@@ -209,7 +209,14 @@ def read_runs(folder: Path, relative_to: Path) -> list[dict[str, Any]]:
     for file in sorted(folder.rglob("run.json")) if folder.is_dir() else []:
         try:
             info = json.loads(file.read_text(encoding="utf-8"))
-        except ValueError:
+            if not isinstance(info, dict):
+                raise TypeError("not a JSON object")
+        except (ValueError, TypeError) as exc:  # a run that cannot be read is listed, never skipped
+            out.append({
+                "path": file.relative_to(relative_to).as_posix(), "id": folder.name, "commit": "",
+                "dirty": False, "seed": None, "status": "unreadable", "metrics": {}, "exp": "",
+                "branch": "", "data": "", "epochs": None, "split_sha256": "", "error": str(exc),
+            })  # fmt: skip
             continue
         out.append({
             "path": file.relative_to(relative_to).as_posix(), "id": info.get("id", folder.name),

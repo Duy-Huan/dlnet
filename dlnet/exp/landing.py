@@ -8,14 +8,13 @@ was at. The LOG row of the experiment is part of that commit, so there is no sec
 be missing. What survives a failure is only additive: the archived copy of the runs.
 
 Runs live in the worktree and are ignored by git, so removing the worktree would delete them. Both
-commands therefore COPY `runs/<ID>` to `<project>/runs/archive/<ID>` (hard links where the file
-system allows, so a checkpoint is not stored twice) before anything is removed; the baseline lookup
-of later experiments reads that folder. `close --discard-runs` skips the copy on purpose.
+commands therefore COPY `runs/<ID>` to `<project>/runs/archive/<ID>` (plain copies, never hard
+links: training that goes on in the worktree must not change the archive) before anything is
+removed; the baseline lookup of later experiments reads that folder. `close --discard-runs` skips the copy on purpose.
 """
 
 from __future__ import annotations
 
-import os
 import shutil
 import time
 from pathlib import Path
@@ -33,13 +32,6 @@ from .paths import ARCHIVE_PREFIX, project_root
 LOCK_TIMEOUT = 600.0
 
 
-def _link_or_copy(src: str, dst: str) -> None:
-    try:
-        os.link(src, dst)
-    except OSError:
-        shutil.copy2(src, dst)
-
-
 def archive_runs(root: Path, wt: Path, exp_id: str) -> tuple[Path | None, bool]:
     """Copy `runs/<ID>` of the worktree to `<project>/runs/archive/<ID>`; `(folder, created)`,
     `(None, False)` when there is nothing to keep. Existing files are never overwritten."""
@@ -54,7 +46,7 @@ def archive_runs(root: Path, wt: Path, exp_id: str) -> tuple[Path | None, bool]:
             dest.mkdir(parents=True, exist_ok=True)
         elif not dest.exists():
             dest.parent.mkdir(parents=True, exist_ok=True)
-            _link_or_copy(str(path), str(dest))
+            shutil.copy2(path, dest)
     return target, created
 
 
@@ -64,10 +56,44 @@ def _agent_gate(action: str, via_agent: bool, level: str | None) -> None:
         raise ExpError(denied)
 
 
+def _repair_checkout(root: Path, exp_id: str, target: str, tip: str, head: str) -> str | None:
+    """The merge moved `target` and the process died before its checkout followed (the index still
+    holds the OLD tree, so `git status` would show the inverse of the merge as staged work).
+    Bring the checkout to `tip` when it holds the old tree and no edit; return its path when it
+    was repaired, None when there is nothing to repair; `ExpError` saying what to do otherwise."""
+    folder = mergetree.checkout_of(root, target)
+    if folder is None:
+        return None
+    new_tree = mergetree.git(root, "rev-parse", f"{tip}^{{tree}}")
+    if mergetree.git(folder, "write-tree") == new_tree:
+        return None
+    lines = mergetree.git(root, "rev-list", "--first-parent", "--parents", tip).splitlines()
+    old = next((p[1] for p in map(str.split, lines) if len(p) == 3 and p[2] == head), "")
+    edited = (
+        mergetree.git(folder, "diff", "--name-only")
+        or mergetree.git(folder, "ls-files", "--others", "--exclude-standard")
+    )  # fmt: skip
+    if (
+        old
+        and not edited
+        and mergetree.git(folder, "write-tree")
+        == mergetree.git(root, "rev-parse", f"{old}^{{tree}}")
+    ):
+        mergetree.sync_checkout(folder, old, tip)
+        return str(folder)
+    raise ExpError(
+        f"{target} already holds the merge of {exp_id}, but its checkout {folder} still shows the "
+        "files from before it, and it has changes of its own, so nothing was touched: commit or "
+        f"stash your changes there, run `git reset --hard {target}` in that folder to follow "
+        f"{target}, then run `dlnet exp merge {exp_id}` again to finish the bookkeeping"
+    )
+
+
 def _recovered(
     root: Path, exp_id: str, entry: dict[str, Any], target: str
 ) -> dict[str, Any] | None:
-    """A merge that moved `main` but died before the registry knew: finish the bookkeeping."""
+    """A merge that moved `main` but died before its checkout or the registry caught up: repair
+    the checkout (when that is safe) and finish the bookkeeping."""
     tip = mergetree.rev(root, f"refs/heads/{target}")
     head = mergetree.rev(root, f"refs/heads/{entry['branch']}")
     if not (tip and head and mergetree.is_ancestor(root, head, tip)):
@@ -77,12 +103,14 @@ def _recovered(
     row = next((r for r in rows if r["ID"] == exp_id), None)
     if row is None or row["status"] != "merged":
         return None
+    repaired = _repair_checkout(root, exp_id, target, tip, head)
 
     def change(items: registry.Entries) -> None:
         items[exp_id].update(state="merged", merged_sha=tip, merged_at=_now())
 
     registry.update(root, change)
-    return {"id": exp_id, "ok": True, "merged": True, "already": True, "sha": tip, "steps": []}
+    return {"id": exp_id, "ok": True, "merged": True, "already": True, "sha": tip, "steps": [],
+            "checkout_repaired": repaired}  # fmt: skip
 
 
 def _now() -> str:

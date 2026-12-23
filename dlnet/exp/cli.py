@@ -64,18 +64,20 @@ def add_parser(sub: Any) -> Any:
     )
     p.add_argument(
         "--accept",
-        choices=("tie",),
-        help="validate, merge: let a tie pass (needs "
-        "--reason); a worse result or too few seeds never passes",
+        choices=("tie", "below-best"),
+        action="append",
+        help="validate, merge: let a tie, or a result that beats the chosen baseline but not the "
+        "best on main, pass (repeatable; needs --reason); a worse result or too few seeds "
+        "never passes",
     )
     p.add_argument(
         "--reason",
-        help="validate, merge: why a tie is accepted; close: why the experiment is rejected",
+        help="validate, merge: why a tie or below-best result is accepted; close: why the experiment is rejected",
     )
     p.add_argument("--tag", action="store_true", help="merge: tag the merge commit exp/<ID>")
     p.add_argument(
         "--python",
-        help="validate, merge: the python that runs the project's pytest (default: this one)",
+        help="validate, merge: the python that runs the project's pytest (default: test_python of dlnet.project.yaml, the project's .venv, then the python that runs dlnet)",
     )
     p.add_argument(
         "--test-timeout",

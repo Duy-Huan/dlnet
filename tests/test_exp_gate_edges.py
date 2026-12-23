@@ -189,12 +189,14 @@ def test_a_repository_without_an_identity_still_commits(gp, monkeypatch, tmp_pat
 
 
 def test_run_problems_for_no_runs_and_result_text_without_a_test_number():
-    probs = verdict.run_problems([], [], exp_id="E9", is_ancestor=lambda sha: True)
+    probs = verdict.run_problems(
+        [], [], exp_id="E9", is_ancestor=lambda sha: True, metric="val_acc"
+    )
     assert probs == [{"run": "", "problem": "E9 has no runs: train it first (runs/E9/)"}]
     v = {"metric": "val_acc", "mean_exp": 0.9, "mean_baseline": 0.8, "delta": 0.1, "n": 3,
          "p_adj": None, "test": {"test_acc": {"exp": None, "baseline": 0.7}}}  # fmt: skip
     assert (
-        verdict.result_text(v, "E1", 2)
+        verdict.result_text(v, {"id": "E1", "best_id": "E1", "best_score": 0.8}, 2)
         == "val_acc=0.9000 vs E1 0.8000 (delta +0.1000, n=3); validated 2x"
     )
 

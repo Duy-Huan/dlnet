@@ -313,10 +313,10 @@ experiment worktrees: start one (worktree + branch + agent), list, status, updat
 | `--baseline` |  |  | validate, merge: baseline experiment (default: from the log, else the best result on main) |
 | `--metric` |  |  | validate, merge: the validation metric that decides (default: `metric` of dlnet.project.yaml, else the first val_* of the runs) |
 | `--mode` |  |  | validate, merge: higher or lower is better (default: by the metric's name) (one of: max, min) |
-| `--accept` |  |  | validate, merge: let a tie pass (needs --reason); a worse result or too few seeds never passes (one of: tie) |
-| `--reason` |  |  | validate, merge: why a tie is accepted; close: why the experiment is rejected |
+| `--accept` |  |  | validate, merge: let a tie, or a result that beats the chosen baseline but not the best on main, pass (repeatable; needs --reason); a worse result or too few seeds never passes (one of: tie, below-best) |
+| `--reason` |  |  | validate, merge: why a tie or below-best result is accepted; close: why the experiment is rejected |
 | `--tag` |  |  | merge: tag the merge commit exp/<ID> |
-| `--python` |  |  | validate, merge: the python that runs the project's pytest (default: this one) |
+| `--python` |  |  | validate, merge: the python that runs the project's pytest (default: test_python of dlnet.project.yaml, the project's .venv, then the python that runs dlnet) |
 | `--test-timeout` |  | `3600.0` | validate, merge: seconds the project's tests may take (default: 3600) |
 | `--lock-timeout` |  | `600.0` | merge, close: seconds to wait for another change to main (default: 600) |
 | `--delete-branch` |  |  | close: delete the branch instead of keeping it as dlnet/archive/<ID> |

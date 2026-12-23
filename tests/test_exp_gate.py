@@ -94,7 +94,7 @@ def test_a_tie_is_blocked_then_accepted_with_a_reason(gp):
         exp.validate(gp, exp_id, exp.Options(accept="tie"))
     with pytest.raises(exp.ExpError, match="goes with --accept tie"):
         exp.validate(gp, exp_id, exp.Options(reason="x"))
-    with pytest.raises(exp.ExpError, match="only a tie"):
+    with pytest.raises(exp.ExpError, match="cannot accept 'worse'"):
         exp.validate(gp, exp_id, exp.Options(accept="worse", reason="x"))
     before = git(gp, "rev-parse", "main")
     refused = exp.merge(gp, exp_id)
@@ -229,10 +229,10 @@ def test_main_moved_by_someone_else_while_the_gate_ran_is_not_overwritten(gp, mo
     exp_id, _ = make_exp(gp)
     real = exp.gate._pytest
 
-    def moves_main(tmp, opts):
+    def moves_main(root, tmp, opts):
         new = git(gp, "commit-tree", "main^{tree}", "-p", "main", "-m", "outside")
         git(gp, "update-ref", "refs/heads/main", new)
-        return real(tmp, opts)
+        return real(root, tmp, opts)
 
     monkeypatch.setattr(exp.gate, "_pytest", moves_main)
     with pytest.raises(exp.ExpError, match="moved while the gate ran"):
@@ -444,8 +444,7 @@ def test_step_5_a_baseline_run_from_a_dirty_tree_and_duplicate_seeds(gp):
     twin = wt / "runs" / exp_id / "twin"
     twin.mkdir()
     (twin / "run.json").write_text((wt / "runs" / exp_id / "seed-1" / "run.json").read_text())
-    report = exp.validate(gp, exp_id)
-    assert any("appears twice" in p for p in report["verdict"]["problems"])
+    assert "appears twice" in step(exp.validate(gp, exp_id), "runs")["message"]
 
 
 def test_verdict_the_baseline_from_the_log_and_from_the_flag(gp):
@@ -604,7 +603,7 @@ def test_a_crash_in_the_middle_of_the_gate_changes_nothing_and_frees_the_lock(gp
     exp_id, _ = make_exp(gp)
     before = git(gp, "rev-parse", "main")
 
-    def crash(tmp, opts):
+    def crash(root, tmp, opts):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(exp.gate, "_pytest", crash)
@@ -643,7 +642,9 @@ def test_two_merges_at_the_same_time_are_serialized_by_the_lock(gp):
 
     def run(exp_id):
         try:
-            results[exp_id] = exp.merge(gp, exp_id)["merged"]
+            # whichever lands second beats E001 but not the one that landed first
+            both = exp.Options(accept=("below-best",), reason="parallel experiments")
+            results[exp_id] = exp.merge(gp, exp_id, both)["merged"]
         except exp.ExpError as exc:  # pragma: no cover - the test fails below
             results[exp_id] = exc
 
@@ -652,7 +653,7 @@ def test_two_merges_at_the_same_time_are_serialized_by_the_lock(gp):
         t.start()
     for t in threads:
         t.join(180)
-    assert results == {a: True, b: True}
+    assert results == {a: True, b: True}, results
     merges = git(gp, "log", "--merges", "--format=%s", "main").splitlines()
     assert len(merges) == 2 and all(m.startswith("exp(E00") for m in merges)
     rows = {r["ID"]: r["status"] for r in exp.log_rows(gp, "main")}
@@ -957,13 +958,14 @@ def test_decide_pairs_seeds_and_needs_three_in_common():
     mine = [run_dict(s, v) for s, v in ((1, 0.95), (2, 0.96), (3, 0.94))]
     base = [run_dict(s, v) for s, v in ((4, 0.90), (5, 0.91), (6, 0.89))]
     out = verdict.decide(mine, base, "val_acc", "max")
-    assert out["verdict"] == "too_few_seeds" and out["n"] == 0 and "in common" in out["reason"]
+    assert out["verdict"] == "seeds_differ" and out["n"] == 0 and "same seeds" in out["reason"]
+    assert out["mean_exp"] is None and out["delta"] is None
     base = [run_dict(s, v) for s, v in ((1, 0.90), (2, 0.91), (3, 0.89))]
     assert verdict.decide(mine, base, "val_acc", "max")["verdict"] in ("tie", "better")
     assert verdict.decide(mine, [], "val_acc", "max")["delta"] is None
     nan = [run_dict(1, float("nan")), run_dict(2, 0.9, seed=None)]
     out = verdict.decide(nan, base, "val_acc", "max")
-    assert len(out["problems"]) == 2 and out["verdict"] == "too_few_seeds"
+    assert out["verdict"] == "too_few_seeds"
     ties = [run_dict(s, v) for s, v in ((1, 0.90), (2, 0.91), (3, 0.89))]
     assert verdict.decide(ties, base, "val_acc", "max")["reason"] == (
         "the paired test cannot be computed (identical differences)"

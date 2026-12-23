@@ -22,6 +22,8 @@ Steps 2 and 3 are skipped when step 1 fails (a merge result that cannot land is 
 from __future__ import annotations
 
 import os
+import re
+import shutil
 import subprocess
 import sys
 import time
@@ -31,6 +33,7 @@ from typing import Any
 
 from ..cli_util import child_env
 from ..gitops import guard, repo
+from ..gitops import project as gitproject
 from ..project import check as research_check
 from ..project import explog, manifest
 from ..project.runinfo import LOG
@@ -47,6 +50,11 @@ STEPS = (
     ("runs", "Runs behind the verdict"),
 )
 PYTEST_TIMEOUT = 3600.0
+IS_WINDOWS = os.name == "nt"
+ACCEPTABLE = ("tie", "below-best")
+# what may change after the runs without making them stale: notes, tests, outputs
+EXEMPT = ("experiments", "doc", "docs", "tests", "paper", ".agents", "runs")
+METRIC_FILE = re.compile(r"metric|eval|split|score")
 TAIL = 15
 
 
@@ -57,19 +65,34 @@ class Options:
     baseline: str | None = None
     metric: str | None = None
     mode: str | None = None
-    accept: str | None = None
+    accept: Any = ()  # a tuple of ACCEPTABLE words; a single word or None is accepted too
     reason: str | None = None
     tag: bool = False
     python: str | None = None
     test_timeout: float = PYTEST_TIMEOUT
 
+    def __post_init__(self) -> None:
+        if not self.accept:
+            self.accept = ()
+        elif isinstance(self.accept, str):
+            self.accept = (self.accept,)
+        else:
+            self.accept = tuple(self.accept)
+
     def check(self) -> None:
-        if self.accept not in (None, "tie"):
-            raise ExpError(f"cannot accept {self.accept!r}: only a tie can be accepted")
+        for what in self.accept:
+            if what not in ACCEPTABLE:
+                raise ExpError(
+                    f"cannot accept {what!r}: only {' and '.join(repr(a) for a in ACCEPTABLE)} "
+                    "can be accepted"
+                )
         if self.accept and not (self.reason or "").strip():
-            raise ExpError('accepting a tie needs the reason: --accept tie --reason "..."')
+            raise ExpError(
+                f"accepting {' and '.join(self.accept)} needs the reason: "
+                f'--accept {self.accept[0]} --reason "..."'
+            )
         if self.reason and not self.accept:
-            raise ExpError("--reason goes with --accept tie")
+            raise ExpError("--reason goes with --accept tie (or below-best)")
 
 
 def report_shape() -> dict[str, Any]:
@@ -79,7 +102,8 @@ def report_shape() -> dict[str, Any]:
     `{n, name, title, status, message, fix, details}`; `details` depends on the step (`tree`:
     `conflicts`, `problems`; `tests`: `command`, `returncode`, `tail`; `project_check`: `errors`,
     `warnings`; `runs`: `problems`; `verdict`: the verdict dict). `verdict` is the dict of
-    `verdict.decide` (or None), `baseline` says which one and how it was chosen, `validations` how
+    `verdict.decide` (or None; its `verdict` is `better`, `tie`, `worse`, `too_few_seeds` or
+    `seeds_differ`; `mode` says which way is better: `max` = higher), `baseline` says which one and how it was chosen, `validations` how
     often this experiment reached a verdict, `notes` the caveats to show next to the numbers,
     `message` the merge commit message `merge` would use (None when there is no verdict)."""
     return {
@@ -89,8 +113,8 @@ def report_shape() -> dict[str, Any]:
                      "best_score": 0.9},
         "verdict": {"verdict": "better", "words": "better", "n": 3, "seeds": [1, 2, 3],
                     "mean_exp": 0.92, "mean_baseline": 0.9, "delta": 0.02, "p": 0.01,
-                    "p_adj": 0.01, "noise": 0.005, "reason": "", "test": {}, "problems": []},
-        "validations": 1, "accepted": None, "reason": None, "tag": None, "notes": ["..."],
+                    "p_adj": 0.01, "noise": 0.005, "reason": "", "test": {}},
+        "validations": 1, "accepted": ["tie"], "reason": None, "tag": None, "notes": ["..."],
         "message": "exp(E012): ... | val_acc 0.9200 vs E007 0.9000 | mlflow:-",
         "steps": [{"n": 1, "name": "tree", "title": "...", "status": "ok", "message": "",
                    "fix": "", "details": {}}],
@@ -178,8 +202,35 @@ def _tree_problems(
 # ------------------------------------------------------------------------------------ steps 2, 3
 
 
-def _pytest(tmp: Path, opts: Options) -> dict[str, Any]:
-    cmd = [opts.python or sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+def project_python(root: Path, opts: Options) -> tuple[list[str], str]:
+    """`(argv, source)` of the python that runs the PROJECT's tests: `--python`, `test_python` of
+    `dlnet.project.yaml`, the project's `.venv`, the python that runs dlnet (unless this is an
+    installed program, where it is `dlnet` itself), then `python3` or `python` on the PATH."""
+    if opts.python:
+        return [opts.python], "--python"
+    configured = str(gitproject.read_config(root).get("test_python") or "").strip()
+    if configured:
+        return [configured], "test_python in dlnet.project.yaml"
+    sub = ("Scripts", "python.exe") if IS_WINDOWS else ("bin", "python")
+    venv = root.joinpath(".venv", *sub)
+    if venv.exists():
+        return [str(venv)], "the project's .venv"
+    if not getattr(sys, "frozen", False):
+        return [sys.executable], "the python that runs dlnet"
+    for name in ("python3", "python"):
+        found = shutil.which(name)
+        if found:
+            return [found], f"{name} on PATH"
+    raise ExpError("no python to run the project's tests")
+
+
+def _pytest(root: Path, tmp: Path, opts: Options) -> dict[str, Any]:
+    try:
+        python, source = project_python(root, opts)
+    except ExpError as exc:
+        return {"returncode": None, "tail": [str(exc)], "timeout": False, "command": [],
+                "python_source": "", "no_python": True}  # fmt: skip
+    cmd = [*python, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
     env = child_env()
     for key in ("PYTEST_ADDOPTS", "DLNET_EXP", "DLNET_EXP_BRANCH", "DLNET_EXP_ROOT"):
         env.pop(key, None)
@@ -187,15 +238,20 @@ def _pytest(tmp: Path, opts: Options) -> dict[str, Any]:
     # the merged sources first: an editable install of the project must not shadow them
     parts = [str(tmp / "src"), str(tmp), env.get("PYTHONPATH", "")]
     env["PYTHONPATH"] = os.pathsep.join(p for p in parts if p)
+    out: dict[str, Any] = {"returncode": None, "tail": [], "timeout": False, "command": cmd,
+                           "python_source": source, "no_python": False}  # fmt: skip
     try:
         res = subprocess.run(cmd, cwd=str(tmp), env=env, capture_output=True, text=True,
                              timeout=opts.test_timeout, check=False)  # fmt: skip
     except subprocess.TimeoutExpired:
-        return {"returncode": None, "tail": [], "timeout": True, "command": cmd}
+        out["timeout"] = True
+        return out
     except OSError as exc:
-        return {"returncode": None, "tail": [str(exc)], "timeout": False, "command": cmd}
-    tail = (res.stdout + res.stderr).strip().splitlines()[-TAIL:]
-    return {"returncode": res.returncode, "tail": tail, "timeout": False, "command": cmd}
+        out["tail"] = [str(exc)]
+        return out
+    out.update(returncode=res.returncode,
+               tail=(res.stdout + res.stderr).strip().splitlines()[-TAIL:])  # fmt: skip
+    return out
 
 
 def _tests_step(res: dict[str, Any], timeout: float) -> dict[str, Any]:
@@ -205,9 +261,19 @@ def _tests_step(res: dict[str, Any], timeout: float) -> dict[str, Any]:
     if res["timeout"]:
         return _step(2, "failed", f"the tests did not finish in {timeout:.0f} s",
                      "make them faster, or raise --test-timeout", **res)  # fmt: skip
+    if res["no_python"]:
+        return _step(2, "failed", " ".join(res["tail"]),
+                     "create the project's environment (.venv with pytest in the project folder), "
+                     "or name a python with --python or test_python in dlnet.project.yaml",
+                     **res)  # fmt: skip
     if code is None:
         return _step(2, "failed", "pytest could not be started: " + " ".join(res["tail"]),
-                     "install pytest in the python that runs the gate (--python)", **res)  # fmt: skip
+                     "install pytest in the python the gate uses (--python)", **res)  # fmt: skip
+    if any("No module named pytest" in line for line in res["tail"]):
+        python = res["command"][0]
+        return _step(2, "failed", f"pytest is not installed in {python} ({res['python_source']})",
+                     f"{python} -m pip install pytest (or point --python / test_python at the "
+                     "project's environment)", **res)  # fmt: skip
     if code == 5:
         return _step(2, "failed", "the project has no tests: a gate cannot pass without them",
                      "add tests to tests/ (the template has examples)", **res)  # fmt: skip
@@ -279,7 +345,8 @@ def _verdict_part(
     """Steps 4 and 5 (they need no merge): `{v, baseline, metric, mode, runs_problems, error}`."""
     exp_id = entry["id"]
     out: dict[str, Any] = {"v": None, "baseline": None, "metric": opts.metric, "mode": opts.mode,
-                           "problems": [], "error": "", "row": None, "base_runs": [], "n_runs": 0}  # fmt: skip
+                           "problems": [], "error": "", "row": None, "base_runs": [], "n_runs": 0,
+                           "code_notes": []}  # fmt: skip
     wt = root / entry["path"]
     if not wt.is_dir() or head is None:
         out["error"] = "the experiment's worktree or branch is missing"
@@ -300,12 +367,94 @@ def _verdict_part(
         return out
     base_runs = verdict.runs_of(root, base["id"])
     out.update(baseline=base, base_runs=base_runs)
+    tip = mergetree.rev(root, f"refs/heads/{target}") or ""
     out["problems"] = verdict.run_problems(
-        runs, base_runs, exp_id=exp_id,
+        runs, base_runs, exp_id=exp_id, metric=metric,
         is_ancestor=lambda sha: mergetree.is_ancestor(root, sha, head),
+        stale=lambda sha: _stale(root, sha, head, tip),
+        on_main=lambda sha: bool(sha) and mergetree.is_ancestor(root, sha, tip),
     )  # fmt: skip
-    out["v"] = verdict.decide(runs, base_runs, metric, mode)
+    out["v"] = verdict.decide(runs, base_runs, metric, mode, names=(exp_id, base["id"]))
+    out["code_notes"] = _code_notes(root, runs, head, tip)
     return out
+
+
+def _exempt(path: str) -> bool:
+    """True for what may change after the runs: documents, tests, notes and outputs."""
+    return path.split("/", 1)[0] in EXEMPT or path.endswith(".md")
+
+
+def _stale(root: Path, sha: str, head: str, tip: str) -> tuple[str, str] | None:
+    """`(file, short_sha)` of the first change to code, made by the experiment's OWN commits (not
+    the ones that came from main) after the run's commit `sha`, or None. A conflict resolution of
+    an update is the experiment's own change (`-c`)."""
+    out = mergetree.git(root, "log", "-c", "--name-only", "--format=@%H", "--reverse",
+                        f"{sha}..{head}", f"^{tip}")  # fmt: skip
+    commit = ""
+    for line in out.splitlines():
+        if line.startswith("@"):
+            commit = line[1:]
+        elif line and not _exempt(line):
+            return line, mergetree.git(root, "rev-parse", "--short", commit)
+    return None
+
+
+def _code_notes(root: Path, runs: list[dict[str, Any]], head: str, tip: str) -> list[str]:
+    """Caveats for the merge message: code that main changed since the runs, tests that the
+    experiment deleted or changed, files that may define the metric."""
+    notes: list[str] = []
+    changed: set[str] = set()
+    shas = {
+        r["commit"]
+        for r in runs
+        if r["commit"] and tip and mergetree.is_ancestor(root, r["commit"], head)
+    }
+    for sha in sorted(shas):
+        ours = set(mergetree.git(root, "rev-list", f"{sha}..{head}").split())
+        theirs = set(mergetree.git(root, "rev-list", f"{sha}..{tip}").split())
+        if ours & theirs:
+            files = mergetree.git(root, "log", "--no-walk", "--name-only", "--format=",
+                                  *sorted(ours & theirs))  # fmt: skip
+            changed.update(f for f in files.splitlines() if f and not _exempt(f))
+    if changed:
+        notes.append(
+            f"main changed {', '.join(sorted(changed))} since the runs (merged in by `exp "
+            "update`): the numbers were measured without those changes"
+        )
+    base = mergetree.git(root, "merge-base", tip, head) if tip else ""
+    listing = (
+        mergetree.git(root, "diff", "--name-status", base, head, "--", "tests") if base else ""
+    )
+    tests = [
+        f"{'deleted' if line[0] == 'D' else 'changed'} {line.partition(chr(9))[2]}"
+        for line in listing.splitlines()
+        if line[:1] in ("D", "M")
+    ]
+    if tests:
+        notes.append(
+            f"the experiment {', '.join(tests)}: the tests that pass on the merge may be weaker "
+            "than the ones on main"
+        )
+    names = mergetree.git(root, "diff", "--name-only", base, head).splitlines() if base else []
+    metric_files = [
+        f for f in names if not _exempt(f) and METRIC_FILE.search(f.rsplit("/", 1)[-1].lower())
+    ]
+    if metric_files:
+        notes.append(
+            f"{', '.join(metric_files)} changed: it may change what the metric means, so the numbers "
+            "may not be comparable with the baseline's"
+        )
+    return notes
+
+
+def _below_best(part: dict[str, Any]) -> bool:
+    """True when the baseline was chosen below the best on main and the experiment does not
+    beat that best result either."""
+    v, base = part["v"], part["baseline"]
+    if base["id"] == base["best_id"] or v["mean_exp"] is None:
+        return False
+    sign = 1.0 if v["mode"] == "max" else -1.0
+    return bool(sign * (v["mean_exp"] - base["best_score"]) <= 0)
 
 
 def _verdict_step(part: dict[str, Any], opts: Options) -> dict[str, Any]:
@@ -313,19 +462,32 @@ def _verdict_step(part: dict[str, Any], opts: Options) -> dict[str, Any]:
     if v is None:
         return _step(4, "failed", part["error"] or "no verdict", "fix this, then validate again")
     kind = v["verdict"]
-    if kind == "too_few_seeds":
-        return _step(4, "failed", f"too few seeds: {v['reason']}", "train the missing seeds", **v)
-    shown = (f"{v['metric']} {v['mean_exp']:.4f} vs {part['baseline']['id']} "
+    if kind in ("too_few_seeds", "seeds_differ"):
+        fix = (
+            "train the missing seeds"
+            if kind == "too_few_seeds"
+            else "train the seeds that are missing"
+        )
+        return _step(4, "failed", f"{kind.replace('_', ' ')}: {v['reason']}", fix, **v)
+    base = part["baseline"]
+    shown = (f"{v['metric']} {v['mean_exp']:.4f} vs {base['id']} "
              f"{v['mean_baseline']:.4f} (delta {v['delta']:+.4f}, n={v['n']}"
-             + (f", p={v['p_adj']:.3g}" if v["p_adj"] is not None else "") + ")")  # fmt: skip
-    if kind == "better":
-        return _step(4, "ok", f"better: {shown}", **v)
-    if kind == "tie" and opts.accept == "tie":
-        return _step(4, "ok", f"tie accepted ({opts.reason}): {shown}", **v)
-    if kind == "tie":
+             + (f", p={v['p_adj']:.3g}" if v["p_adj"] is not None else "")
+             + f"; {verdict.mode_words(v['mode'])})")  # fmt: skip
+    if kind == "tie" and "tie" not in opts.accept:
         return _step(4, "failed", f"tie, {v['reason']}: {shown}",
                      'a tie is not a result; accept it on purpose: --accept tie --reason "..."',
                      **v)  # fmt: skip
+    if kind in ("better", "tie"):
+        if _below_best(part) and "below-best" not in opts.accept:
+            return _step(4, "failed", f"{kind} than the chosen baseline {base['id']} but not the "
+                         f"best result on main ({base['best_id']} {base['best_score']:.4f}): {shown}",
+                         "compare with the best one, or accept it on purpose: "
+                         '--accept below-best --reason "..."', **v)  # fmt: skip
+        if kind == "tie":
+            return _step(4, "ok", f"tie accepted ({opts.reason}): {shown}", **v)
+        extra = f" (below-best accepted: {opts.reason})" if _below_best(part) else ""
+        return _step(4, "ok", f"better{extra}: {shown}", **v)
     return _step(4, "failed", f"worse: {shown}", "a worse experiment does not merge: "
                  "`dlnet exp close` records it", **v)  # fmt: skip
 
@@ -340,7 +502,7 @@ def _runs_step(part: dict[str, Any], exp_id: str) -> dict[str, Any]:
                      "fix step 4 first", problems=[])  # fmt: skip
     problems = part["problems"]
     if problems:
-        text = "; ".join(f"{p['run'] or 'runs'}: {p['problem']}" for p in problems[:5])
+        text = "; ".join(f"{p['run'] or 'runs'}: {p['problem']}" for p in problems[:8])
         return _step(5, "failed", f"{len(problems)} problem(s): {text}",
                      "train again from a clean commit with the same data, split and epochs as the "
                      "baseline", problems=problems)  # fmt: skip
@@ -352,7 +514,7 @@ def _runs_step(part: dict[str, Any], exp_id: str) -> dict[str, Any]:
 
 
 def _notes(part: dict[str, Any], count: int) -> list[str]:
-    notes: list[str] = []
+    notes: list[str] = list(part["code_notes"])
     base, v = part["baseline"], part["v"]
     if base and base["source"] == "best_on_main":
         notes.append(
@@ -389,6 +551,8 @@ def _message(
         numbers = f"{part['metric'] or 'metric'} n/a vs n/a"
     else:
         numbers = f"{v['metric']} {v['mean_exp']:.4f} vs {base['id']} {v['mean_baseline']:.4f}"
+        if base["best_id"] != base["id"]:
+            numbers += f" (best on main {base['best_id']} {base['best_score']:.4f})"
     subject = f"exp({entry['id']}): {entry['hypothesis']} | {numbers} | mlflow:{link}"
     body = [f"validated {count}x"]
     if v is not None:
@@ -398,8 +562,9 @@ def _message(
         )
     if base is not None:
         body.append(f"baseline {base['id']} ({base['source']})")
-    if opts.accept:
-        body.append(f"tie accepted: {opts.reason}")
+    for what in opts.accept:
+        body.append(f"{what} accepted: {opts.reason}")
+    body.extend(part["code_notes"])
     return subject + "\n\n" + "\n".join(body) + "\n"
 
 
@@ -410,7 +575,7 @@ def _landing_fields(
     v, base = part["v"], part["baseline"]
     result = "not validated"
     if v is not None and base is not None and v["delta"] is not None:
-        result = verdict.result_text(v, base["id"], count)
+        result = verdict.result_text(v, base, count)
     data = next((r["data"] for r in lifecycle.read_runs(wt / "runs" / exp_id, wt) if r["data"]), "")
     return {"commit": head[:12], "status": "merged", "result": result,
             "data": data[:12] or row.get("data", "-")}  # fmt: skip
@@ -432,6 +597,8 @@ def run_gate(
     part = _verdict_part(root, entry, target, head, opts)
     count = int(entry.get("validations", 0))
     v = part["v"]
+    if head is not None and part["row"] is None and wt.is_dir():
+        problems.append(f"no row {exp_id} in {LOG} on its branch: `dlnet exp new` writes it")
     if v is not None and v["verdict"] in ("better", "tie", "worse"):
         count = _record_validation(root, exp_id, v) if record else count + 1
     steps = [_skipped(i, "not run") for i in range(1, 6)]
@@ -460,7 +627,7 @@ def run_gate(
     if steps[0]["status"] == "ok" and ctx["commit"]:
         base_sha = mergetree.git(root, "merge-base", tip, head)
         with mergetree.scratch_checkout(root, ctx["commit"], f"gate-{exp_id}") as tmp:
-            steps[1] = _tests_step(_pytest(tmp, opts), opts.test_timeout)
+            steps[1] = _tests_step(_pytest(root, tmp, opts), opts.test_timeout)
             steps[2] = _check_step(root, tmp, wt, base_sha, head)
     else:
         why = "step 1 failed: there is no merge result to test"
@@ -472,7 +639,7 @@ def run_gate(
     report = {
         "id": exp_id, "ok": ok, "branch": entry["branch"], "target": target, "head": head,
         "target_tip": tip, "metric": part["metric"], "mode": part["mode"], "baseline": base,
-        "verdict": v, "validations": count, "accepted": opts.accept, "reason": opts.reason,
+        "verdict": v, "validations": count, "accepted": list(opts.accept), "reason": opts.reason,
         "tag": f"exp/{exp_id}" if opts.tag else None, "notes": _notes(part, count),
         "message": message if v is not None else None, "steps": steps,
     }  # fmt: skip

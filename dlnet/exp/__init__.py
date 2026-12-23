@@ -33,7 +33,7 @@ For the merge gate
 
 Merge gate (package exp-merge-gate; `dlnet exp validate|merge|close`)
     validate(path, exp_id, options=None) -> report   changes nothing; `Options(baseline, metric,
-                              mode, accept="tie", reason, tag, python, test_timeout)`; the shape
+                              mode, accept=("tie","below-best"), reason, tag, python, test_timeout)`; the shape
                               of the report is `gate.report_shape()`; `gate.render(report)` text
     merge(path, exp_id, options=None, lock_timeout=600) -> report + merged, sha, archived_runs
     close(path, exp_id, reason, delete_branch=, discard_runs=, discard_uncommitted=) -> result

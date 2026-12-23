@@ -556,7 +556,9 @@ def test_runs_lists_every_run_with_commit_and_seed(proj):
     assert [(r["seed"], r["commit"], r["path"]) for r in rows] == [
         (1, "abc", "runs/E001/run.json"),
         (2, "abc", "runs/E001/seed-2/run.json"),
+        (None, "", "runs/E001/seed-3/run.json"),  # unreadable: listed, never skipped
     ]
+    assert rows[2]["status"] == "unreadable" and "error" in rows[2]
     assert rows[0]["metrics"] == {"val_acc": 0.5} and rows[0]["dirty"] is False
     assert exp.status(proj, "E001")["runs"] == rows
 

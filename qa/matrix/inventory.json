@@ -1308,7 +1308,8 @@
  },
  "cli:exp:--accept": {
   "choices": [
-   "tie"
+   "tie",
+   "below-best"
   ],
   "flag": false,
   "group": "cli",
