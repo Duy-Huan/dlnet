@@ -79,6 +79,7 @@ MODULE_DOMAINS = {
     "ops_hsisr_fusion": "super-resolution",
     "ops_hsisr_cst": "super-resolution",
     "ops_deepinv": "restoration",
+    "ops_diffusion": "diffusion",
     "ops_tensorly": "tensor networks",
     "ops_fla": "sequence",
     "ops_tabm": "tabular",

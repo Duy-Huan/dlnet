@@ -22,6 +22,7 @@ Importing this package registers every op. Layout:
   ops_hsisr_cst          HSI super-resolution, CST line: cross-window + spectral attention (CST, MIT)
   ops_hsisr_fusion       HSI super-resolution, fusion line: LR-HSI + HR-MSI blocks on a packed two-input state
   ops_pyg                PyTorch Geometric layers on a dense adjacency: ChebConv, TAGConv, ARMAConv, TransformerConv, LEConv...
+  ops_diffusion          diffusion blocks: time embedding, adaLN-Zero, DiT block, DDPM / SR3 residual block and U-Net
   ops_inn                invertible affine-coupling block (CDDFuse detail encoder, from the paper)
   ops_hsisr_hybrid       HSI super-resolution, hybrid line: unrolled proximal gradient with a learned prox
   ops_next     2023-2025 drop-ins: gated/diff attention, DyT, 2-D RoPE, WTConv, UIB, MQA, LSNet, StarNet, EfficientViT, MSCA
@@ -38,6 +39,7 @@ from . import (  # noqa: F401  (registers the ops)
     ops_basic,
     ops_cnn,
     ops_deepinv,
+    ops_diffusion,
     ops_domain,
     ops_fla,
     ops_freq,

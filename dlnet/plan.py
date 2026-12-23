@@ -31,22 +31,27 @@ import numpy as np
 SAMPLE = 8  # candidates timed
 
 
-def _probe(cfg, data, build_fn) -> float | None:
+def _probe(cfg, data, build_fn) -> tuple[float, float] | None:
+    """(seconds of one training epoch, seconds of one evaluation on validation): the second is 0
+    for a network scored by one forward pass and large for a diffusion model, which is scored by
+    sampling (steps x forward passes, `Trainer.eval_cost`)."""
     from . import search
 
     try:
         tr = search._new_trainer(cfg, data, 0, build_fn)
-        return float(tr.probe_epoch_seconds())
+        return float(tr.probe_epoch_seconds()), float(tr.eval_cost())
     except Exception:  # noqa: BLE001 - an untimed candidate is reported, not fatal
         return None
 
 
-def estimate_rungs(n_cands, sec_per_epoch, search_seconds, rungs, topk, eta=3) -> list[dict]:
-    """Candidates trained to each rung when every rung gets an equal share of the search time."""
+def estimate_rungs(n_cands, sec_per_epoch, search_seconds, rungs, topk, eta=3,
+                   eval_seconds=0.0) -> list[dict]:  # fmt: skip
+    """Candidates trained to each rung when every rung gets an equal share of the search time.
+    `eval_seconds`: one evaluation (the score the rung ranks by), paid once per candidate and rung."""
     out, alive = [], n_cands
     share, prev = search_seconds / len(rungs), 0
     for r, ep in enumerate(rungs):
-        step = (ep - prev) * sec_per_epoch
+        step = (ep - prev) * sec_per_epoch + eval_seconds
         fit = int(share // step) if step > 0 else alive
         trained = min(alive, fit)
         out.append({"rung": r + 1, "epochs": ep, "candidates": trained})
@@ -96,7 +101,7 @@ def _papers(cards, plugin, data, build_fn, runs, epochs, recipe, recipe_cap):
                     "batch": 64,
                 }
                 row["params"] = zoo.count_params(zoo.build_model(arch))
-                sec = _probe(arch, data, build_fn)
+                sec = (_probe(arch, data, build_fn) or (None,))[0]
                 row["sec_per_epoch"] = sec
                 ep_recipe = 0
                 if recipe and card.get("training"):
@@ -149,8 +154,9 @@ def make(args) -> dict:
         for i in np.unique(np.linspace(0, len(order) - 1, min(SAMPLE, len(order))).round())
     ]
     timed = [(c, _probe(c, data, plugin.build_model)) for c in pick]
-    secs = [s for _, s in timed if s]
+    secs = [s[0] for _, s in timed if s and s[0]]
     sec_epoch = float(np.median(secs)) if secs else None
+    sec_eval = float(np.mean([s[1] for _, s in timed if s and s[0]] or [0.0]))  # the pool's average
     rungs = parse_rungs(args.rungs) if args.scheduler != "hyperband" else (4, 12, 36)
     runs = 3  # finalists and paper networks: search.run_search(seeds=3)
     plan = {
@@ -178,6 +184,7 @@ def make(args) -> dict:
             "failed": sum(s is None for _, s in timed),
             "sec_per_epoch_median": sec_epoch,
             "sec_per_epoch_range": [min(secs), max(secs)] if secs else None,
+            "sec_per_evaluation_mean": sec_eval,
         },
         "reference": sorted(ref, key=lambda r: -r["val"]),
         "warnings": [],
@@ -185,10 +192,12 @@ def make(args) -> dict:
     if sec_epoch:
         if mode == "work":
             search_epochs = 0.8 * budget
-            plan["rungs"] = estimate_rungs(len(cands), 1.0, search_epochs, rungs, args.topk)
+            plan["rungs"] = estimate_rungs(len(cands), 1.0, search_epochs, rungs, args.topk,
+                                           eval_seconds=sec_eval / sec_epoch)  # in epochs
             plan["seconds_design"] = budget * sec_epoch
         else:
-            plan["rungs"] = estimate_rungs(len(cands), sec_epoch, 0.8 * budget, rungs, args.topk)
+            plan["rungs"] = estimate_rungs(len(cands), sec_epoch, 0.8 * budget, rungs, args.topk,
+                                           eval_seconds=sec_eval)  # fmt: skip
             plan["seconds_design"] = budget
         last = plan["rungs"][-1]
         if plan["rungs"][0]["candidates"] < 2 * args.topk:
@@ -243,6 +252,8 @@ def text(p: dict) -> str:
         out.append(
             f"  one epoch: {t['sec_per_epoch_median']:.2f} s median ({lo:.2f}-{hi:.2f} s over {t['timed']} timed)"
         )
+    if t.get("sec_per_evaluation_mean"):  # a diffusion model is scored by sampling
+        out.append(f"  one evaluation (sampling the validation split): {t['sec_per_evaluation_mean']:.2f} s on average over the candidates")
     for r in p.get("rungs", []):
         out.append(
             f"  rung {r['rung']} ({r['epochs']} epochs): about {r['candidates']} candidate(s)"

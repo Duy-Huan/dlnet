@@ -12,13 +12,13 @@ import torch
 
 from . import clock, jsonsafe
 from .cli_util import EXIT_NO_CANDIDATE, CliError
-from .core import Trainer
+from .core import make_trainer
 
 
 def _new_trainer(cfg, data, seed, build_fn):
     torch.manual_seed(seed)  # the seed must control the weight init too, not only the batch order
     m = build_fn(cfg, data["in_dim"], data["out_dim"])
-    return Trainer(m, data, lr=cfg["lr"], wd=cfg["wd"], batch=cfg["batch"], seed=seed)
+    return make_trainer(cfg, m, data, seed)
 
 
 class Pace:
@@ -42,8 +42,13 @@ class Pace:
                 self.per_flop.append(sec / cfg["flops"])
 
     def cost(self, cfg, epochs, tr=None) -> float:
+        """Predicted cost of `epochs` more epochs and the evaluation after them (a diffusion model
+        is scored by sampling: steps x forward over the split, `Trainer.eval_cost`)."""
         if epochs <= 0:
             return 0.0
+        return self._train_cost(cfg, epochs, tr) + (tr.eval_cost() if tr is not None else 0.0)
+
+    def _train_cost(self, cfg, epochs, tr) -> float:
         if clock.mode() == "work":
             return float(epochs)
         if tr is not None and tr.epochs_done:
@@ -591,6 +596,7 @@ def equalize(results, folds, build_fn, deadline, cache=None, log=print):
             continue
         per_epoch = 1.0 if clock.mode() == "work" else tr.seconds / tr.epochs_done
         cost = per_epoch * ((target - r["epochs"]) + (r["n_seeds"] - 1) * target)
+        cost += r["n_seeds"] * 2 * tr.eval_cost()  # scoring on validation and test, per run
         if not clock.fits(cost, deadline):
             continue
         try:
@@ -609,7 +615,7 @@ def equalize(results, folds, build_fn, deadline, cache=None, log=print):
         failed: list = []
         vals, tests, secs, n_splits = eval_runs(
             r["cfg"], folds, build_fn, target, r["n_seeds"], deadline, first=tr, cache=cache,
-            run_cost=per_epoch * target, failed=failed,
+            run_cost=per_epoch * target + 2 * tr.eval_cost(), failed=failed,
         )  # fmt: skip
         if vals:
             r.update(summarize(vals, tests), epochs=target, n_splits=n_splits,
@@ -631,12 +637,12 @@ def more_runs(results, folds, build_fn, deadline, runs=3, top=6, cache=None, log
         if r["n_seeds"] >= runs or tr is None or not tr.epochs_done:
             continue
         per_epoch = 1.0 if clock.mode() == "work" else tr.seconds / tr.epochs_done
-        if not clock.fits(per_epoch * r["epochs"], deadline):
+        if not clock.fits(per_epoch * r["epochs"] + 2 * tr.eval_cost(), deadline):
             continue
         failed: list = []
         vals, tests, secs, n_splits = eval_runs(
             r["cfg"], folds, build_fn, r["epochs"], runs, deadline, first=tr, cache=cache,
-            run_cost=per_epoch * r["epochs"], failed=failed,
+            run_cost=per_epoch * r["epochs"] + 2 * tr.eval_cost(), failed=failed,
         )  # fmt: skip
         if len(vals) > r["n_seeds"]:
             r.update(summarize(vals, tests), n_splits=n_splits, train_seconds=round(secs, 1),
@@ -647,6 +653,81 @@ def more_runs(results, folds, build_fn, deadline, runs=3, top=6, cache=None, log
                 f"[runs] {r['cfg']['family']}: {r['n_seeds']} runs, val={r['val_mean']:.4f} +/- {r['val_std']:.4f}"
             )
     return results
+
+
+COMPARE_KEYS = ("psnr", "sam", "ssim", "ergas")
+
+
+def _stat(rows, key) -> dict:
+    v = [float(r[key]) for r in rows]
+    return {"mean": float(np.mean(v)), "std": float(np.std(v)), "runs": v}
+
+
+def compare_diffusion(results, trace, folds, build_fn, deadline, runs=3, cache=None, log=print):
+    """Conditional diffusion against the best non-diffusion model of the SAME run (skill
+    evaluate-honestly): same data split(s), same epochs, same seeds (run i = seed i), both scored on
+    the held-out split with their own predictions (the diffusion model on DDIM samples, never on the
+    one-step noise loss). Win only beyond the larger of the seed spread and the sampling noise of
+    the split, on validation and on test, with at least 3 runs each; otherwise "no difference" or
+    "baseline better". The numbers are reported whichever way they go. Returns None when the run
+    had no diffusion candidates at all, else a dict with `status`."""
+    pool = [(r["cfg"], r["epochs"], r["val_mean"]) for r in results if r["cfg"].get("diffusion")]
+    if not pool and not any(c.get("diffusion") for c, _ in trace.get("rung1", [])):
+        return None
+    base = max((r for r in results if not r["cfg"].get("diffusion")),
+               key=lambda r: (r["epochs"], r["val_mean"]), default=None)  # fmt: skip
+    if base is None:
+        return {"status": "skipped", "reason": "every finalist is a diffusion model: no baseline"}
+    if pool:
+        dcfg = max(pool, key=lambda p: (p[1], p[2]))[0]
+    else:  # trained in rung 1 only: the best of those
+        dcfg = max((cv for cv in trace["rung1"] if cv[0].get("diffusion")), key=lambda cv: cv[1])[0]
+    epochs = base["epochs"]
+    probe = _new_trainer(dcfg, folds[0], 0, build_fn)
+    run_cost = Pace().cost(dcfg, epochs, probe) + probe.eval_cost("te")  # val + test scoring
+    if not clock.fits(run_cost, deadline):
+        return {"status": "skipped", "reason": "budget: one diffusion run of "
+                f"{epochs} epochs does not fit the time left", "epochs": epochs}  # fmt: skip
+    out = {"status": "compared", "epochs": epochs, "steps": int(dcfg["diffusion"]["steps"])}
+    scored = {}
+    for name, cfg in (("diffusion", dcfg), ("baseline", base["cfg"])):
+        failed: list = []
+        vals, tests, secs, _ = eval_runs(cfg, folds, build_fn, epochs, runs, deadline, cache=cache,
+                                         run_cost=run_cost if name == "diffusion" else 0.0,
+                                         failed=failed)  # fmt: skip
+        if not vals:
+            return {**out, "status": "skipped", "reason": f"{name}: no run finished ({failed})"}
+        scored[name] = (vals, tests)
+        out[name] = {"family": cfg["family"], "params": cfg.get("params"), "runs": len(vals),
+                     "seconds": round(secs, 1), "val": _stat([{"s": v} for v in vals], "s"),
+                     "test": {k: _stat(tests, k) for k in COMPARE_KEYS}}  # fmt: skip
+    (vd, td), (vb, tb) = scored["diffusion"], scored["baseline"]
+    n = min(len(vd), len(vb))
+    n_val, n_test = len(folds[0]["yva"]), len(folds[0]["yte"])
+    d_val, d_test = out["diffusion"]["val"], out["diffusion"]["test"]["psnr"]
+    b_val, b_test = out["baseline"]["val"], out["baseline"]["test"]["psnr"]
+    nv = max(d_val["std"], b_val["std"], sampling_noise(b_val["mean"], "psnr", n_val))
+    nt = max(d_test["std"], b_test["std"], sampling_noise(b_test["mean"], "psnr", n_test))
+    dv, dt = d_val["mean"] - b_val["mean"], d_test["mean"] - b_test["mean"]
+    from . import stats
+
+    out.update(runs=n, psnr_val_diff=round(dv, 4), psnr_test_diff=round(dt, 4),
+               noise_val=round(nv, 4), noise_test=round(nt, 4),
+               sam_test_diff=round(out["diffusion"]["test"]["sam"]["mean"] - out["baseline"]["test"]["sam"]["mean"], 4),
+               paired_test_psnr=stats.paired([t["psnr"] for t in td[:n]], [t["psnr"] for t in tb[:n]]))  # fmt: skip
+    if n < 3:
+        verdict = "indicative only: fewer than 3 runs"
+    elif dv > nv and dt > nt:
+        verdict = "diffusion better"
+    elif dv < -nv and dt < -nt:
+        verdict = "baseline better"
+    else:
+        verdict = "no difference beyond the noise"
+    out["verdict"] = verdict
+    log(f"[diffusion] {out['diffusion']['family']} vs {out['baseline']['family']} at {epochs} epochs, "
+        f"{n} runs: test PSNR {d_test['mean']:.3f} vs {b_test['mean']:.3f} dB (diff {dt:+.3f}, noise {nt:.3f}) "
+        f"-> {verdict}")  # fmt: skip
+    return out
 
 
 def assign_groups(results, ordered=False):

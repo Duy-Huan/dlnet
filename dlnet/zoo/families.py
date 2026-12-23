@@ -206,6 +206,32 @@ def hsi_sr(cfg, dims):
     )
 
 
+# ------------------------------------------------- diffusion super-resolution (v2.13.0)
+
+HSI_DIFFUSION = ("sr3_unet", "ddpm_resnet", "dit_sr", "adaln_net")
+
+
+def hsi_diffusion(cfg, dims):
+    """Noise-prediction networks of a conditional diffusion model (dlnet/diffusion.py). The input is
+    the packed `[y_t | upsampled cube | gamma]` at the high-resolution size, the output the noise
+    estimate (the dense head turns the features into `bands` channels)."""
+    f, w, d = cfg["family"], cfg["width"], cfg["depth"]
+    e = cfg.get("emb", 2 * w)
+    te = N("diff_time_embed", width=w, emb=e, cond=1)
+    if f == "sr3_unet":  # SR3 (Saharia et al. 2021): the DDPM U-Net, skips rescaled by 1/sqrt(2)
+        return S(te, N("diff_unet", emb=e, levels=cfg.get("levels", 2), blocks=d, groups=8, attn=1))
+    if f == "ddpm_resnet":  # DDPM residual blocks at one resolution (no down-sampling)
+        return S(te, *[N("diff_resblock", emb=e, groups=8, dropout=0.0) for _ in range(2 * d)])
+    if f == "dit_sr":  # DiT (Peebles & Xie 2023): patch tokens, adaLN-Zero blocks
+        p = cfg.get("patch", 2)
+        return S(te, N("dit_patchify", emb=e, patch=p),
+                 *[N("dit_block", emb=e, heads=cfg.get("heads", 2), mlp_ratio=4.0) for _ in range(2 * d)],
+                 N("dit_final", emb=e, patch=p))  # fmt: skip
+    if f == "adaln_net":  # adaLN-Zero conditioned convolutional / pointwise residual branches
+        return S(te, *[N("diff_adaln_zero", emb=e, inner=i) for _ in range(d) for i in ("conv", "mlp")])
+    raise ValueError(f"unknown diffusion family {f!r}")
+
+
 # ---------------------------------------------------------------- graphs and ids
 
 
@@ -341,6 +367,7 @@ DOMAINS = {
     "reconstruction": (RECONSTRUCTION, reconstruction, "map", "dense"),
     "hsi_sr": (HSI_SR, hsi_sr, "map", "sr"),
     "hsi_fusion": (HSI_FUSION, hsi_fusion, "map", "fuse"),
+    "hsi_diffusion": (HSI_DIFFUSION, hsi_diffusion, "map", "dense"),
 }
 
 

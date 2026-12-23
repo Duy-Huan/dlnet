@@ -166,19 +166,50 @@ def _hsi_patches(meta, path, keys):
 # ---------------------------------------------------------------------------- output
 
 
+def diffusion_steps(meta, steps=None) -> int:
+    """DDIM steps a diffusion package samples with: `steps`, else the number it was designed with."""
+    import diffusion
+
+    return int(steps or diffusion.settings(meta["diffusion"])["steps"])
+
+
+def sample_tiles(model, meta, X, device="cpu", seed=0, steps=None, batch=16):
+    """Super-resolved tiles of a diffusion package: DDIM sampling (dlnet/diffusion.py) conditioned
+    on the bicubic-upsampled low-resolution tiles. The sampler has its own generator: the same
+    weights, input, `steps` and `seed` give the same cube, whichever device runs them."""
+    import diffusion
+
+    cfg = diffusion.settings(meta["diffusion"])
+    sched = diffusion.Schedule.from_config(cfg)
+    gen = torch.Generator().manual_seed(int(seed))
+    scale, outs = int(meta["preprocess"]["scale"]), []
+    for i in range(0, len(X), batch):
+        idx = torch.arange(i, min(i + batch, len(X)))
+        xb = (X[idx] if hasattr(X, "map_shape") else X[i : i + batch]).to(device)
+        cond = 2 * diffusion.upsample_condition(xb.float(), scale) - 1
+        x = diffusion.ddim_sample(model, cond, sched, diffusion_steps(meta, steps), gen, cfg["eta"])
+        outs.append(((x.clamp(-1, 1) + 1) / 2).float().cpu())
+    return torch.cat(outs)
+
+
 @torch.no_grad()
-def predict(model, meta, X, batch=1024, device="cpu"):
+def predict(model, meta, X, batch=1024, device="cpu", seed=0, steps=None):
     """Model input -> predictions in the units of the training labels.
+
+    `seed` and `steps` are for diffusion packages (the DDIM sampler's generator and step count).
 
     classification: original class labels; regression: original target units; segmentation: a mask
     of original class values; reconstruction: images in the original intensity scale (N, C, H, W);
     hsi: a class map (H, W); hsi_sr: the super-resolved cube (H * scale, W * scale, bands)."""
     outs = []
-    for i in range(0, len(X), batch):
-        idx = torch.arange(i, min(i + batch, len(X)))
-        xb = X[idx] if hasattr(X, "map_shape") else X[i : i + batch]
-        outs.append(model(xb.to(device)).float().cpu())
-    out = torch.cat(outs)
+    if meta.get("diffusion"):
+        out = sample_tiles(model, meta, X, device, seed, steps)
+    else:
+        for i in range(0, len(X), batch):
+            idx = torch.arange(i, min(i + batch, len(X)))
+            xb = X[idx] if hasattr(X, "map_shape") else X[i : i + batch]
+            outs.append(model(xb.to(device)).float().cpu())
+        out = torch.cat(outs)
     task = meta["task"]
     if task == "super_resolution":  # the super-resolved cube (H * scale, W * scale, bands)
         return X.stitch(out)
@@ -198,8 +229,9 @@ def predict(model, meta, X, batch=1024, device="cpu"):
     return pred.reshape(X.map_shape) if hasattr(X, "map_shape") else pred
 
 
-def predict_file(model, meta, cfg, path, device="cpu", msi=None):
-    return predict(model, meta, prepare_input(meta, cfg, path, msi), device=device)
+def predict_file(model, meta, cfg, path, device="cpu", msi=None, seed=0, steps=None):
+    return predict(model, meta, prepare_input(meta, cfg, path, msi), device=device, seed=seed,
+                   steps=steps)  # fmt: skip
 
 
 # ---------------------------------------------------------------------------- export
