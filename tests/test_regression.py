@@ -4826,3 +4826,53 @@ def test_bug_031_a_failed_update_check_says_why():
     argv = [sys.executable, "-c", "import sys; print('dlnet update: no network', file=sys.stderr); sys.exit(2)"]  # fmt: skip
     r = app.update_check(lambda _: ui_app._run_update_check(argv))
     assert r == {"available": False, "message": "dlnet update: no network"}
+
+
+@pytest.mark.regression
+def test_a_network_that_stores_a_loss_can_be_copied_after_a_training_step():
+    """The stored KL loss is a tensor of the autograd graph: copy.deepcopy (EMA, the gradient-noise
+    estimate) and torch.save of the network refused it after a training forward."""
+    import copy
+    import io
+
+    from dlnet.zoo.core import OPS
+
+    net = OPS["vae_bottleneck"].build((4, 6, 6), "map", latent=2).train()
+    x = torch.randn(3, 4, 6, 6)
+    net(x).sum().backward()
+    twin = copy.deepcopy(net)
+    assert net.last_kl is not None and twin.last_kl is None
+    torch.save(net, io.BytesIO())
+    assert torch.equal(net.eval()(x), twin.eval()(x))
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("task", ["multilabel", "regression", "classification"])
+def test_bug_032_an_ensemble_trains_on_several_targets(task):
+    """TabM gives (B, k, out) in training: with a two-column target (multi-output regression,
+    multilabel) `members` did not see the ensemble, so every TabM network raised and was dropped."""
+    from dlnet.zoo import families
+
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(160, 5)).astype("float32")
+    raw = np.stack([X[:, 0] + X[:, 1], X[:, 2] - X[:, 0], X[:, 3]], 1)
+    y = {"multilabel": (raw > 0).astype(int), "regression": raw, "classification": (raw[:, 0] > 0).astype(int)}[task]  # fmt: skip
+    data = core.prepare(X, y, task, seed=0)
+    for fam in ("tabm", "tabm_plr", "tabm_mini", "tabm_packed"):
+        cfg = families.complete(
+            {"family": fam, "width": 32, "depth": 1, "dropout": 0.0},
+            "tabular",
+            (5,),
+            data["out_dim"],
+        )
+        torch.manual_seed(0)
+        tr = core.Trainer(families.tabular_model(cfg, 5, data["out_dim"]), data, lr=1e-2, batch=32)
+        xb, yb = torch.as_tensor(data["Xtr"][:8]), torch.as_tensor(data["ytr"][:8])
+        out, target = core.members(tr.model.train(), tr.model.train()(xb), yb)
+        k = tr.model.ensemble_k
+        assert k > 1 and len(out) == len(target) == 8 * k and torch.equal(target[:k], yb[:1].expand(k, *yb.shape[1:]))  # fmt: skip
+        tr.fit(1)
+        first = tr.last_train_loss
+        tr.fit(14)
+        assert tr.last_train_loss < first, fam
+        tr.evaluate("va")
