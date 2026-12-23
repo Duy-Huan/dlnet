@@ -1,7 +1,8 @@
 """The toolbox tool of the MCP server. Mixin of `mcp_tools.Service`.
 
 `dlnet_toolbox` is read-only: it lists, searches and describes the registered domain toolbox
-functions (`dlnet.toolbox`, for example `hsi.sam`). It never runs a function and needs no workspace.
+functions (`dlnet.toolbox`, for example `hsi.sam`) and the neural blocks of the zoo (domain `nn`, for
+example `nn.se`; describing one builds a small instance to report its size). It never runs a function and needs no workspace.
 """
 
 from __future__ import annotations
@@ -45,5 +46,5 @@ class ToolboxTools:
                 entry = toolbox.get(a["name"])
             except KeyError as exc:
                 raise ServiceError(str(exc.args[0]), error_id="E-NOT-FOUND") from None
-            return {"function": entry.to_dict(), "text": toolbox.describe(entry.name)}
+            return {"function": entry.to_dict(full=True), "text": toolbox.describe(entry.name)}
         return {"functions": [_brief(e) for e in entries], "total": len(entries)}

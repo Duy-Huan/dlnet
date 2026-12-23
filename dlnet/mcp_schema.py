@@ -404,12 +404,14 @@ TOOLS = [
     tool("dlnet_toolbox", "Domain toolbox functions: list, search, describe",
          "Read-only index of the classical NumPy/SciPy functions in the DLNet toolboxes (for example the "
          "hyperspectral `hsi.*` functions: target detection, unmixing, band selection, denoising, "
-         "pansharpening, superpixels). `action`: list (optionally one `domain`), search (`query` matches names, "
+         "pansharpening, superpixels) and, as domain `nn`, every neural block of the module zoo (`nn.<op>`: "
+         "kinds in and out, parameters with defaults, source paper or repository with its licence, "
+         "cross-check status, size of a small instance and a runnable example). `action`: list (optionally one `domain`), search (`query` matches names, "
          "summaries, docstrings and citations) or describe (`name`, full or unique short name: signature, "
          "paper citation, docstring and an example). It does not run a function; call it from Python with "
-         "`from dlnet.toolbox.hsi import ...`.",
+         "`from dlnet.toolbox.hsi import ...`; copy an `nn` block into a project with `dlnet vendor add nn.<op>`.",
          {"action": {**S, "enum": ["list", "search", "describe"], "default": "list"},
-          "domain": {**S, "description": "list, search: only this domain, e.g. hsi"},
+          "domain": {**S, "description": "list, search: only this domain, e.g. hsi or nn"},
           "query": {**S, "description": "search: keyword text"},
           "name": {**S, "description": "describe: function name, e.g. hsi.sam or sam"}}),
     tool("dlnet_example", "Example notebooks: list, show, copy, import, check, run, status, results, register",

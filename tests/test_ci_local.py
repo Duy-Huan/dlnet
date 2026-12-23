@@ -108,6 +108,7 @@ def test_podman_runs_the_coverage_gate_in_the_dev_image(ci_local, fake_bins, mon
     monkeypatch.setattr(ci_local.subprocess, "run", fake_run)
     assert ci_local.main(["--full", "--podman", "--coverage"]) == 0
     assert [c[:2] for c in calls] == [
+        ["podman", "ps"],
         ["podman", "build"],
         ["podman", "run"],
     ]  # one run, one container
@@ -125,7 +126,7 @@ def test_podman_build_failure_stops_before_any_run(ci_local, fake_bins, monkeypa
 
     monkeypatch.setattr(ci_local.subprocess, "run", fake_run)
     assert ci_local.main(["--podman", "--coverage"]) == 1
-    assert len(calls) == 1 and calls[0][:2] == ["podman", "build"]
+    assert [c[:2] for c in calls] == [["podman", "ps"], ["podman", "build"]]
 
 
 def test_the_merge_rule_is_written_down():

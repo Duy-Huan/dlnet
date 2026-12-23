@@ -214,12 +214,12 @@ CATALOG: dict[str, Entry] = {
         "`dlnet exp update E012` restores a worktree folder that was deleted by hand.",
     ),
     "E-NOTEBOOK-EXTRA": Entry(
-        "This notebook sync or execution step needs the optional `dlnet[notebook]` packages.",
-        "Install them with `pip install 'dlnet[notebook]'` (jupyterlab, nbclient, nbformat, jupytext).",
+        "This notebook sync or execution step needs optional notebook packages (nbclient, nbformat, jupytext).",
+        "Install them with `pip install nbclient nbformat jupytext`; the installed program (setup.exe, rpm, deb) cannot load them: use `dlnet run-script example.py` or the dashboard's Examples page.",
     ),
     "E-JUPYTER-MISSING": Entry(
         "`dlnet example open --jupyter` needs JupyterLab and it was not found on PATH or in this Python.",
-        'Install it with `pip install "dlnet[notebook]"` and run the command again.',
+        "Install it with `pip install jupyterlab` (or `pipx install jupyterlab`) so that `jupyter` is on PATH, and run the command again.",
     ),
 }
 

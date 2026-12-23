@@ -228,7 +228,7 @@ def check_smoke() -> dict:
                      "run `dlnet quickstart` and read the error")  # fmt: skip
     except Exception as e:  # noqa: BLE001 - a check reports, it never crashes doctor
         return check("smoke", "smoke design", "fail", f"{type(e).__name__}: {e}",
-                     "reinstall: pip install -U dlnet")  # fmt: skip
+                     "reinstall DLNet: https://github.com/Duy-Huan/dlnet/releases")  # fmt: skip
 
 
 def run_checks(smoke: bool = False, offline: bool = False) -> list[dict]:

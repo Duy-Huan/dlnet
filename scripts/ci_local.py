@@ -19,6 +19,8 @@ default gates otherwise; `git push --no-verify` skips it and should be said out 
 
 from __future__ import annotations
 
+import hashlib
+import signal
 import subprocess
 import sys
 import time
@@ -74,8 +76,42 @@ def run(gates) -> int:
     return 1 if failed else 0
 
 
+def gate_name() -> str:
+    """The container name of this worktree's gate: one name per worktree path."""
+    return "dlnet-gate-" + hashlib.sha1(str(ROOT).encode()).hexdigest()[:12]
+
+
+def running_gate(name: str) -> str | None:
+    """`name<TAB>start time` of a live gate container of this worktree, or None."""
+    fmt = "{{.Names}}\t{{.CreatedAt}}"
+    ps = ["podman", "ps", "--filter", f"name=^{name}$", "--format", fmt]
+    r = subprocess.run(ps, cwd=ROOT, capture_output=True, text=True, check=False)
+    lines = (r.stdout or "").strip().splitlines()
+    return lines[0] if lines else None
+
+
+def refusal(name: str, found: str) -> str:
+    started = found.split("\t", 1)[1] if "\t" in found else "unknown time"
+    return (
+        f"[ci-local] REFUSED: a gate container already runs on {ROOT}\n"
+        f"  container: {name}, started {started}\n"
+        "  a second one would relabel the tree (:Z) and kill the first with PermissionError.\n"
+        f"  stop it:  podman stop {name}\n"
+        f"  orphan of a killed (SIGKILL) ci_local.py:  podman rm -f {name}"
+    )
+
+
 def in_podman(argv) -> int:
-    """Build the dev image and run these same gates in it, with the worktree bind-mounted."""
+    """Build the dev image and run these same gates in it, with the worktree bind-mounted.
+
+    The container is named after the worktree, runs with `--init` (PID 1 forwards SIGTERM) and is
+    stopped when this script ends on SIGINT, SIGTERM or an exception. A second run on the same
+    worktree is refused while the first container lives."""
+    name = gate_name()
+    found = running_gate(name)
+    if found:
+        print(refusal(name, found), file=sys.stderr, flush=True)
+        return 2
     inner = [a for a in argv if a != "--podman"]
     build = ["podman", "build", "-q", "-t", "dlnet-dev", "-f", "Containerfile.dev", "."]
     if subprocess.run(build, cwd=ROOT, check=False).returncode:
@@ -92,13 +128,29 @@ def in_podman(argv) -> int:
         "podman",
         "run",
         "--rm",
+        "--init",
+        "--name",
+        name,
+        "--label",
+        f"dlnet.gate={ROOT}",
         *mounts,
         "dlnet-dev",
         "python",
         "scripts/ci_local.py",
         *inner,
     ]
-    return subprocess.run(run_cmd, cwd=ROOT, check=False).returncode
+
+    def on_term(signum, frame):
+        raise SystemExit(128 + signum)
+
+    old = signal.signal(signal.SIGTERM, on_term)
+    try:
+        return subprocess.run(run_cmd, cwd=ROOT, check=False).returncode
+    except BaseException:  # Ctrl-C, SIGTERM (SystemExit), any error: never leave the container
+        subprocess.run(["podman", "stop", "-t", "10", name], cwd=ROOT, check=False)
+        raise
+    finally:
+        signal.signal(signal.SIGTERM, old)
 
 
 def main(argv) -> int:
