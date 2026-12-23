@@ -6,6 +6,9 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Added
+- **`dlnet vendor`: copy the DLNet code a project uses into its own `lib/`** (package `vendor-core`, `dlnet/vendor/`, experimental): `dlnet vendor add hsi.pca se model <run>/<design>` follows the AST closure of a toolbox function, zoo block or exported standalone `model.py` (same approach as `dlnet/standalone.py`), copies only the definitions it needs into `lib/`, rewrites the imports to relative ones and refuses (instead of importing silently) anything that would still need `dlnet` at run time, so a clean `git clone` runs with only numpy/torch. Writes `lib/MANIFEST.json` (DLNet version, origin module, LF-normalised sha256 and paper reference per file), `lib/LICENSES/README.md` (DLNet is UNLICENSED: vendoring is marked experimental) and a minimal `requirements.txt`. `vendor sync` vendors what scripts and notebooks use, `vendor check` detects hand edits, stale or missing files, a `dlnet` import and an incomplete closure (also `vendor.check(project) -> list[Problem]` for `dlnet project check`), `vendor update` shows the diff and refuses to overwrite hand-edited files without `--force`. `vendor.bootstrap_cells()` / `bootstrap_percent()` generate the notebook bootstrap cells (`sys.path`, `from lib import ...`, `lib.env_check()`).
+
 ## [2.9.1] - 2026-12-22
 
 ### Fixed

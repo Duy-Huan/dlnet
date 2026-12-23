@@ -76,6 +76,8 @@ Optional (does all the steps above in one command, finds Python 3.10–3.13 by i
 
 **Optional local VS Code Server (`dlnet ide`)**: `dlnet ide start|stop|status|url --folder DIR` launches an externally installed `openvscode-server` or `code-server` on `127.0.0.1` with a mode-`0600` per-workspace connection token (or prints Remote-SSH / Dev Containers guidance when neither is installed). The dashboard embeds it on the **Editor** page (`#/editor`) with an exact loopback `frame-src` CSP; containers also ship an opt-in `ide` profile in `compose.yaml` and Quadlet unit `packaging/container/dlnet-ide.container`. See [doc/ui.md](doc/ui.md).
 
+**Vendor the code a project uses** (`dlnet vendor add|sync|check|update`, experimental): copies the toolbox functions, zoo blocks and exported `model.py` files a project uses into its own `lib/` (only the definitions they need, imports rewritten to relative ones, nothing under `lib/` imports `dlnet`), with a `lib/MANIFEST.json` (origin, sha256, paper reference), a licence note (DLNet is UNLICENSED) and a minimal `requirements.txt`, so a clean `git clone` of the project runs with only numpy/torch. See [doc/user-guide.md](doc/user-guide.md).
+
 ## Quick try
 ```bash
 pip install -e ".[design]"

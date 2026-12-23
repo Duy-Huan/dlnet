@@ -4227,6 +4227,60 @@
   "positional": false,
   "what": "option --yes of `dlnet update`"
  },
+ "cli:vendor": {
+  "group": "cli",
+  "what": "command `dlnet vendor`"
+ },
+ "cli:vendor:--force": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --force of `dlnet vendor`"
+ },
+ "cli:vendor:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet vendor`"
+ },
+ "cli:vendor:--project": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --project of `dlnet vendor`"
+ },
+ "cli:vendor:action": {
+  "choices": [
+   "add",
+   "sync",
+   "check",
+   "update"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet vendor`"
+ },
+ "cli:vendor:names": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option names of `dlnet vendor`"
+ },
  "cli:version": {
   "group": "cli",
   "what": "command `dlnet version`"
@@ -5544,6 +5598,10 @@
  "ui:form:update": {
   "group": "ui",
   "what": "dashboard form `update`"
+ },
+ "ui:form:vendor": {
+  "group": "ui",
+  "what": "dashboard form `vendor`"
  },
  "ui:form:version": {
   "group": "ui",

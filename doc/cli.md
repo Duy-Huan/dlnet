@@ -180,6 +180,18 @@ domain function toolboxes (HSI, ...): list, show docs, or search functions
 | `--domain` |  |  | list, search: filter by toolbox domain (e.g. hsi) |
 | `--json` |  |  | print output as JSON |
 
+## `dlnet vendor`
+
+copy the DLNet code a project uses into its lib/ (experimental, DLNet is UNLICENSED)
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `action` | yes |  | add targets, vendor what scripts use, verify lib/, or refresh it from this DLNet (one of: add, sync, check, update) |
+| `names` |  |  | add: toolbox function (hsi.pca), zoo block (se) or 'model <run>/<design>' |
+| `--project` |  | `.` | project directory that holds lib/ (default: .) |
+| `--force` |  |  | add, update: overwrite hand-edited files |
+| `--json` |  |  | print output as JSON |
+
 ## `dlnet project`
 
 create, open, list, check, or configure DLNet project repositories
