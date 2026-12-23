@@ -166,7 +166,8 @@ class HSISuperResolutionPlugin(DomainPlugin):
         parser.add_argument("--degrade", default="bicubic", choices=hsi_sr_data.DEGRADATIONS,
                             help="[hsi_sr] how the low-resolution input is simulated")  # fmt: skip
         parser.add_argument("--diffusion-steps", type=int, default=0,
-                            help="[hsi_sr] add conditional diffusion (SR3-style) candidates scored on DDIM samples "
+                            help="[hsi_sr] add conditional diffusion candidates (SR3 conditioning and noise schedule, "
+                                 "x0-residual prediction) scored on DDIM samples "
                                  "of this many steps (0 = none). Sampling the validation split costs steps x a "
                                  "forward pass per tile, every time a candidate is scored")  # fmt: skip
         parser.add_argument("--msi-bands", type=int, default=4,

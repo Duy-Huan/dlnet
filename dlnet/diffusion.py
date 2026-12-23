@@ -283,6 +283,22 @@ class EMA:
                     p.copy_(values[k].to(p.device))
 
 
+def start_at_condition(model: nn.Module, diffusion: dict | None = None) -> None:
+    """Make a FRESH model's output start near 0, so that with `prediction: x0_res` the first
+    sample is the bicubic cube. Scales the head by HEAD_START (not to exactly 0: DiT's final layer
+    and the U-Net blocks already start at zero, and two zero layers in a row pass no gradient to
+    each other, the model would not move). Call it only where a model is made for training, never
+    on trained weights (`make_trainer(..., fresh=True)`, `train_full`, the search)."""
+    if settings(diffusion)["prediction"] != "x0_res":
+        return
+    head = getattr(model, "head", None)
+    for p in head.parameters() if head is not None else ():
+        with torch.no_grad():
+            p.mul_(HEAD_START)
+            if p.dim() == 1:
+                p.zero_()
+
+
 class DiffusionTrainer(_core.Trainer):
     """`core.Trainer` for a conditional diffusion model of a super-resolution split.
 
@@ -297,16 +313,7 @@ class DiffusionTrainer(_core.Trainer):
             raise ValueError("diffusion supports the super-resolution task only")
         self.dcfg = settings(diffusion)
         self.sched = Schedule.from_config(self.dcfg)
-        if self.dcfg["prediction"] == "x0_res":  # start near the condition: the output starts ~ 0
-            # Not exactly 0: DiT's final layer and the U-Net's blocks already start at zero, and
-            # two zero layers in a row pass no gradient to each other (the model would not move).
-            head = getattr(model, "head", None)
-            for p in head.parameters() if head is not None else ():
-                with torch.no_grad():
-                    p.mul_(HEAD_START)
-                    if p.dim() == 1:
-                        p.zero_()
-        self.ema = EMA(model, self.dcfg["ema"])  # after the zero start: same weights
+        self.ema = EMA(model, self.dcfg["ema"])
         self.scale = int(data["scale"])
         self.last_eval_seconds = 0.0
         if self.dcfg["loss"] == "l2":

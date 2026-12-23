@@ -450,7 +450,13 @@ def _psnr(a, b):
 def test_the_network_starts_at_the_condition():
     """x0_res with a zero-start head: step 0 is the bicubic cube (clipped), not noise."""
     data = tiny_data()
-    tr = diffusion.DiffusionTrainer(tiny_model(data), data, diffusion={"steps": 3}, batch=4)
+    tr = core.make_trainer(
+        {"lr": 1e-3, "wd": 0.0, "batch": 4, "diffusion": {"steps": 3}},
+        tiny_model(data),
+        data,
+        0,
+        fresh=True,
+    )
     assert all(float(v.abs().max()) < 0.05 for v in tr.model.head.parameters())  # scaled down
     assert all(torch.equal(tr.ema.shadow[k], v) for k, v in tr.model.named_parameters())
     X = tr.split("Xva")
@@ -490,9 +496,10 @@ def test_a_short_run_on_a_smooth_cube_stays_near_bicubic_and_the_package_scores_
 
     monkeypatch.setitem(sys.modules, "diffusion", diffusion)  # the exported package's flat import
     data = tiny_data()
-    tr = diffusion.DiffusionTrainer(
-        tiny_model(data, "ddpm_resnet", 16), data, diffusion={"steps": 4}, batch=4, lr=1e-3, seed=0
-    )
+    tr = core.make_trainer(
+        {"lr": 1e-3, "wd": 0.0, "batch": 4, "diffusion": {"steps": 4}},
+        tiny_model(data, "ddpm_resnet", 16), data, 0, fresh=True,
+    )  # fmt: skip
     tr.fit(150)
     got = tr.evaluate("te")
     bicubic = diffusion.upsample_condition(torch.as_tensor(data["Xte"]).float(), 2).numpy()
@@ -528,3 +535,22 @@ def test_the_start_is_not_a_dead_zero_every_layer_gets_a_gradient_at_step_0(fami
     tr._batch_loss(xb, yb).backward()
     live = [n for n, p in tr.model.body.named_parameters() if p.grad is not None and p.grad.any()]
     assert live, "no gradient reaches the body: two zero-start layers in a row"
+
+
+def test_a_trainer_around_a_trained_model_leaves_it_alone():
+    """The notebook's evaluate_saved builds a trainer on trained weights: the constructor must not
+    touch them (the zero start belongs to a FRESH model only) and the score is the same."""
+    data = tiny_data()
+    cfg = {"lr": 1e-3, "wd": 0.0, "batch": 4, "diffusion": {"steps": 2}}
+    tr = core.make_trainer(cfg, tiny_model(data), data, 0, fresh=True)
+    tr.fit(3)
+    tr.restore(tr.snapshot())  # what a package keeps: the averaged weights are the model's
+    before = tr.evaluate("te")
+    weights = {k: v.clone() for k, v in tr.model.state_dict().items()}
+    again = core.make_trainer(cfg, tr.model, data, 0)  # not fresh
+    assert all(torch.equal(weights[k], v) for k, v in again.model.state_dict().items())
+    assert again.evaluate("te") == before
+    diffusion.start_at_condition(tr.model, {"prediction": "eps"})  # nothing to do for eps
+    assert all(torch.equal(weights[k], v) for k, v in tr.model.state_dict().items())
+    bare = torch.nn.Conv2d(2, 2, 1)  # a model without a head
+    diffusion.start_at_condition(bare, {})

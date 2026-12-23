@@ -713,14 +713,18 @@ class Trainer:
         return compute_metrics(d["y_raw"][split], pred, d["task"], d["primary"], d.get("scale", 1))
 
 
-def make_trainer(cfg: dict, model, data, seed=0, **kw) -> Trainer:
+def make_trainer(cfg: dict, model, data, seed=0, fresh=False, **kw) -> Trainer:
     """The trainer of a candidate config: a diffusion trainer when `cfg["diffusion"]` is set
-    (`dlnet/diffusion.py`), else the plain one. `cfg` holds lr, wd and batch."""
+    (`dlnet/diffusion.py`), else the plain one. `cfg` holds lr, wd and batch. `fresh`: the model
+    was just built for training (its output head starts near zero for a diffusion model); never
+    set it on a trained model, as `evaluate_saved` of the notebook does not."""
     if cfg.get("diffusion"):
         try:
             from . import diffusion
         except ImportError:  # an exported package: diffusion.py sits next to this file
             import diffusion
+        if fresh:
+            diffusion.start_at_condition(model, cfg["diffusion"])
         return diffusion.DiffusionTrainer(
             model, data, diffusion=cfg["diffusion"], lr=cfg["lr"], wd=cfg["wd"], batch=cfg["batch"],
             seed=seed, **kw,
@@ -747,7 +751,7 @@ def train_full(
     with SR3's noise-prediction loss and scores it on DDIM samples; evaluation is sparse)."""
     tr = make_trainer(
         {"lr": lr, "wd": wd, "batch": batch, "diffusion": diffusion}, model, data, seed,
-        device=device, amp=amp, recipe=recipe, optimizer=optimizer,
+        fresh=True, device=device, amp=amp, recipe=recipe, optimizer=optimizer,
     )  # fmt: skip
     warm = max(1, epochs // 20)
 

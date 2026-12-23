@@ -705,7 +705,14 @@ def _final_retrain(run: _Run, chosen: list, per_model_epochs: int, recipe: int) 
             )  # the weights are made from seed 0, as `train.py --seed 0` makes them
             model = run.plugin.build_model(cfg, run.data["in_dim"], run.data["out_dim"])
             tr, _ = core.train_full(
-                model, run.data, cfg["lr"], cfg["wd"], cfg["batch"], epochs, seed=0
+                model,
+                run.data,
+                cfg["lr"],
+                cfg["wd"],
+                cfg["batch"],
+                epochs,
+                seed=0,
+                diffusion=cfg.get("diffusion"),
             )
             val, test = tr.evaluate("va")["score"], tr.evaluate("te")
         except Exception as e:  # noqa: BLE001 - a failed retrain leaves the search result as it is

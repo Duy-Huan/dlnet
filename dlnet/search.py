@@ -18,7 +18,7 @@ from .core import make_trainer
 def _new_trainer(cfg, data, seed, build_fn):
     torch.manual_seed(seed)  # the seed must control the weight init too, not only the batch order
     m = build_fn(cfg, data["in_dim"], data["out_dim"])
-    return make_trainer(cfg, m, data, seed)
+    return make_trainer(cfg, m, data, seed, fresh=True)
 
 
 class Pace:

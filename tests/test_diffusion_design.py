@@ -456,3 +456,58 @@ def test_an_exported_diffusion_package_stands_alone_and_repeats_with_the_seed(tm
     assert (
         run("predict.py", "--data", str(tmp_path / "lr.npy"), "--export", "m.pt2").returncode != 0
     )
+
+
+# ------------------------------------------- every caller that trains or scores a design's Top-K
+
+
+@pytest.fixture
+def diffusion_only(monkeypatch):
+    """The plugin proposes one diffusion family only, so the Top-K is a diffusion package."""
+    real = HSISuperResolutionPlugin.generate
+
+    def generate(self, prof, *a, **k):
+        return [c for c in real(self, prof, *a, **k) if c["family"] == "ddpm_resnet"][:1]
+
+    monkeypatch.setattr(HSISuperResolutionPlugin, "generate", generate)
+
+
+def _design_argv(tmp_path, *extra):
+    np.savez(tmp_path / "scene.npz", hr=scene(32, 32, 4))
+    return ["design", "--data", str(tmp_path / "scene.npz"), "--plugin", "hsi_sr", "--scale", "2",
+            "--sr-patch", "16", "--diffusion-steps", "2", "--budget", "8ep", "--rungs", "1,2",
+            "--topk", "1", "--zoo", "0", "--evolve", "0", "--no-proxies", "--seed", "0",
+            "--out", str(tmp_path / "o"), *extra]  # fmt: skip
+
+
+def test_finalize_retrains_a_diffusion_topk_with_its_diffusion_block(
+    tmp_path, diffusion_only, capsys
+):
+    """`--final-share` used to retrain it as a plain regression network ("retrain failed")."""
+    assert cli.main(_design_argv(tmp_path, "--final-share", "0.4")) == 0
+    cap = capsys.readouterr()
+    out = cap.out + cap.err
+    assert "retrain failed" not in out and "[final]" in out, out[-1500:]
+    top = json.loads((tmp_path / "o" / "leaderboard.json").read_text())["top_k"][0]
+    assert top["final_train"]["epochs"] > 0 and "psnr" in top["final_train"]["test"]
+
+
+def test_the_generated_notebook_trains_and_reloads_a_diffusion_package(tmp_path, diffusion_only):
+    """Its cells run on a design that contains a diffusion package: train(), then evaluate_saved()
+    on the trained weights (a plain Trainer cannot score a diffusion model)."""
+    from dlnet import notebook
+
+    assert cli.main(_design_argv(tmp_path)) == 0
+    out = tmp_path / "o"
+    assert '"hsi_sr_data", "diffusion")' in notebook.baselines.HELPERS  # one package at a time
+    code = notebook.script(out / "baselines.ipynb").replace("EPOCHS = None", "EPOCHS = 2")
+    run = tmp_path / "run.py"
+    run.write_text(
+        "try:\n    import matplotlib\n    matplotlib.use('Agg')\nexcept ImportError:\n    pass\n"
+        + code
+    )
+    env = {**os.environ, "DLNET_NO_INSTALL": "1", "OMP_NUM_THREADS": "2"}
+    r = subprocess.run([sys.executable, str(run)], cwd=out, capture_output=True, text=True,
+                       env=env, check=False)  # fmt: skip
+    assert r.returncode == 0, r.stderr[-2500:]
+    assert "test {" in r.stdout and "psnr" in r.stdout, r.stdout[-1500:]
