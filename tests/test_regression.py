@@ -4608,3 +4608,45 @@ def test_bug_029_a_checkpoint_of_an_older_version_without_rng_still_resumes(tmp_
     monkeypatch.setenv("DLNET_RESUME", "1")
     tr, _ = core.train_full(families.tabular_model(cfg, 5, 2), data, 3e-3, 1e-4, 32, 4, seed=1)
     assert len(tr.history) == 4
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    ("latest", "status", "kind", "newer", "command"),
+    [
+        ("9.9.9", "newer", "rpm", True, "dlnet update --yes"),
+        ("9.9.9", "newer", "pip", True, "dlnet update"),  # pip owns it: DLNet prints the command
+        ("0.0.1", "ahead", "rpm", False, ""),
+    ],
+)
+def test_bug_031_dashboard_update_check_reads_what_the_cli_prints(
+    monkeypatch, capsys, tmp_path, latest, status, kind, newer, command
+):
+    """The answer of the REAL `dlnet update --check --json` (indented JSON, exit code 1 when an
+    update exists), not a made-up one, goes through the dashboard's reader."""
+    from dlnet import cli, selfmanage, ui_app
+
+    inst = selfmanage._make(kind, "/opt/dlnet", "test")
+    monkeypatch.setattr(selfmanage, "detect_install", lambda via=None: inst)
+    monkeypatch.setattr(selfmanage, "latest_release", lambda k: {"version": latest, "assets": {}})
+
+    def run(argv):
+        code = cli.main(argv[argv.index("update") :])
+        return code, capsys.readouterr().out
+
+    app = ui_app.App.__new__(ui_app.App)
+    code, out = run(["update", "--check", "--json"])
+    assert code == (1 if newer else 0) and json.loads(out)["status"] == status
+    r = app.update_check(run)
+    assert r == {"available": True, "current": selfmanage.current_version(kind), "latest": latest,
+                 "kind": kind, "newer": newer, "command": command}  # fmt: skip
+
+
+@pytest.mark.regression
+def test_bug_031_a_failed_update_check_says_why():
+    from dlnet import ui_app
+
+    app = ui_app.App.__new__(ui_app.App)
+    argv = [sys.executable, "-c", "import sys; print('dlnet update: no network', file=sys.stderr); sys.exit(2)"]  # fmt: skip
+    r = app.update_check(lambda _: ui_app._run_update_check(argv))
+    assert r == {"available": False, "message": "dlnet update: no network"}

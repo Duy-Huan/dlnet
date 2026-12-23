@@ -119,26 +119,31 @@ class App:
     def update_check(self, runner=None) -> dict:
         """`dlnet update --check --json`, run only when the user presses the button (never on page load).
 
-        Answers {available, current, latest, kind, newer, command} or {available: False, message}
-        when this build has no `update` command (or its answer is not the agreed JSON shape)."""
+        Answers {available, current, latest, kind, newer, command}, or {available: False, message}
+        with the reason. The command prints indented JSON and ends with 0 (nothing to do) or 1 (an
+        update exists); every other exit code is a failed check (BUG-031)."""
         run = runner or _run_update_check
         try:
             code, out = run([*service.python(), "update", "--check", "--json"])
         except (OSError, subprocess.SubprocessError) as e:
             return {"available": False, "message": f"could not run the check: {e}"}
         try:
-            data = json.loads(out.strip().splitlines()[-1]) if code == 0 and out.strip() else None
+            data = json.loads(out)
         except ValueError:
             data = None
-        if not isinstance(data, dict) or "current" not in data:
-            return {"available": False, "message": "not available in this build"}
+        if code not in (0, 1) or not isinstance(data, dict) or "status" not in data:
+            why = out.strip().splitlines()[-1:] or ["the check gave no answer"]
+            return {"available": False, "message": why[0]}
+        newer = data["status"] == "newer"
+        # DLNet applies the update itself, or (pip, pipx, uv, container ...) prints the command to run
+        command = "dlnet update --yes" if data["install"]["can_self_update"] else "dlnet update"
         return {
             "available": True,
-            "current": str(data.get("current") or "?"),
-            "latest": str(data.get("latest") or "?"),
-            "kind": str(data.get("kind") or "unknown"),
-            "newer": bool(data.get("newer")),
-            "command": str(data.get("command") or ""),
+            "current": data["current"],
+            "latest": data["latest"],
+            "kind": data["install"]["kind"],
+            "newer": newer,
+            "command": command if newer else "",
         }
 
     def job_log(self, job_id: str, offset: int = 0) -> dict:
@@ -347,7 +352,7 @@ LOG_CHUNK = 256 * 1024
 
 def _run_update_check(argv: list[str]) -> tuple[int, str]:
     r = subprocess.run(argv, capture_output=True, text=True, timeout=60, check=False)
-    return r.returncode, r.stdout
+    return r.returncode, r.stdout if r.stdout.strip() else r.stderr
 
 
 def reveal(path: Path) -> None:

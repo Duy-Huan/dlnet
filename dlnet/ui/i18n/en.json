@@ -942,7 +942,7 @@
  "update.latest": "Latest",
  "update.newer": "A newer version is available. Run this command:",
  "update.title": "Updates",
- "update.unavailable": "Update check is not available in this build.",
+ "update.unavailable": "The update check failed: {message}",
  "update.uptodate": "You are up to date.",
  "verdict.better": "better than the top-1",
  "verdict.same": "no significant difference",
