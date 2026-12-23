@@ -4878,3 +4878,94 @@ def test_bug_032_an_ensemble_trains_on_several_targets(task):
         tr.fit(14)
         assert tr.last_train_loss < first, fam
         tr.evaluate("va")
+
+
+def _bug_033_project(tmp_path, monkeypatch):
+    """A new project as the user guide makes it: a baseline on main, trained with its own script."""
+    import subprocess
+
+    from dlnet.project import template
+
+    monkeypatch.setenv("DLNET_PROJECTS_FILE", str(tmp_path / "registry.json"))
+    root = Path(template.create_project("lab", tmp_path, git=True)["path"])
+
+    def sh(*cmd, cwd=root):
+        # what `pip install -e .` in the project folder does: the MAIN checkout is on the path
+        env = {**os.environ, "PYTHONPATH": str(root / "src"), "OMP_NUM_THREADS": "1"}
+        res = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False, env=env)
+        assert res.returncode == 0, res.stdout + res.stderr
+        return res.stdout
+
+    sh("git", "checkout", "-q", "main")
+    return root, sh
+
+
+@pytest.mark.regression
+def test_bug_033_the_script_of_a_project_trains_the_seeds_the_merge_gate_needs(
+    tmp_path, monkeypatch
+):
+    """`scripts/train.py E001` made one run and had no --seed, but `dlnet exp validate` needs three
+    seeds on both sides: with the project's own script no experiment could ever be merged."""
+    from dlnet.exp import gate, lifecycle
+    from dlnet.project import experiments
+
+    root, sh = _bug_033_project(tmp_path, monkeypatch)
+    base = root / "configs/base.yaml"  # real data, as every project has them in the end
+    base.write_text(base.read_text().replace("source: synthetic", "source: file"))
+    y = np.random.RandomState(0).randint(0, 3, 600)
+    X = np.random.RandomState(1).normal(size=(600, 8)) + y[:, None]
+    np.savez(root / "data/dataset.npz", X=X.astype("float32"), y=y.astype("int64"))
+    sh(sys.executable, "-m", "lab.lib.manifest", "update")
+    exp = experiments.new_experiment(root, "baseline")
+    (root / exp["config"]).write_text("id: E001\nhypothesis: baseline\ntrain:\n  lr: 0.00001\n  epochs: 2\n")  # fmt: skip
+    sh("git", "add", "-A"), sh("git", "commit", "-qm", "E001")
+    out = sh(sys.executable, "scripts/train.py", "E001")
+    assert "(3 seeds)" in out and " +- " in out
+    sh("git", "commit", "-qam", "log")
+    first = json.loads((root / "runs/E001/seed-1/run.json").read_text())["metrics"]
+    sh(sys.executable, "scripts/train.py", "E001", "--seeds", "1", "--device", "cpu")
+    assert json.loads((root / "runs/E001/seed-1/run.json").read_text())["metrics"] == first
+    sh("git", "checkout", "-q", "experiments/LOG.md")
+
+    wt = Path(lifecycle.start(root, "a learning rate that learns")["abs_path"])
+    cfg = wt / "configs/exp/E002.yaml"
+    cfg.write_text(cfg.read_text() + "\ntrain:\n  lr: 0.01\n  epochs: 2\n")
+    sh("git", "commit", "-qam", "lr", cwd=wt)
+    sh(sys.executable, "scripts/train.py", "E002", cwd=wt)
+    sh("git", "commit", "-qam", "log", cwd=wt)
+    rep = gate.validate(root, "E002")
+    assert rep["ok"], rep["message"]
+    assert rep["verdict"]["verdict"] == "better" and rep["verdict"]["n"] == 3
+
+
+@pytest.mark.regression
+def test_bug_034_an_experiment_worktree_trains_its_own_code(tmp_path, monkeypatch):
+    """An editable install points at the main checkout, so `scripts/train.py` in an experiment
+    worktree trained main's code and recorded the experiment's commit."""
+    from dlnet.exp import lifecycle
+
+    root, sh = _bug_033_project(tmp_path, monkeypatch)
+    wt = Path(lifecycle.start(root, "other code")["abs_path"])
+    src = wt / "src/lab/training.py"
+    src.write_text(
+        src.read_text().replace('metrics={"val_acc": val_acc}', 'metrics={"val_acc": 0.123}')
+    )
+    sh("git", "commit", "-qam", "code", cwd=wt)
+    sh(sys.executable, "scripts/train.py", "E001", "--seeds", "1", cwd=wt)
+    assert json.loads((wt / "runs/E001/seed-1/run.json").read_text())["metrics"] == {
+        "val_acc": 0.123
+    }
+    # any other way to start it that would run main's code is refused, with what to do
+    code = f"from lab.training import train; train({str(wt)!r}, 'E001')"
+    with pytest.raises(AssertionError, match="not from .*scripts/train.py"):
+        sh(sys.executable, "-c", code)
+    sh(
+        sys.executable,
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_models.py",
+        cwd=wt,
+    )

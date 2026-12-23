@@ -288,7 +288,9 @@ def _tests_step(res: dict[str, Any], timeout: float) -> dict[str, Any]:
     if code == 5:
         return _step(2, "failed", "the project has no tests: a gate cannot pass without them",
                      "add tests to tests/ (the template has examples)", **res)  # fmt: skip
-    return _step(2, "failed", f"pytest failed on the merged result (exit {code})",
+    named = [line for line in res["tail"] if line.startswith(("FAILED ", "ERROR "))]
+    return _step(2, "failed", f"pytest failed on the merged result (exit {code})"
+                 + "".join(f"; {line}" for line in named[:3]),
                  "fix the tests (or the conflict between this branch and main), commit, validate again",
                  **res)  # fmt: skip
 

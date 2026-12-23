@@ -622,7 +622,8 @@ dlnet project new thesis --dest ~/research --git     # the layout below; --githu
 cd ~/research/thesis && pip install -e . && python -m pytest -q
 dlnet project exp new "Wider layers help on the small split"   # E001: configs/exp/E001.yaml + a planned row in experiments/LOG.md
 git add -A && git commit -m "E001: config"           # the config is committed before training
-python scripts/train.py E001 && python scripts/eval.py E001     # train on train, look at test once
+python scripts/train.py E001                         # one training per seed of `seeds` (1, 2, 3), on the GPU when there is one
+python scripts/eval.py E001                          # the test split: look at it once, at the end
 dlnet project check --repo .                         # the rules below
 dlnet project promote ~/dlnet-projects/my_lab --repo .          # a lab becomes notebooks/my_lab and an experiment ID
 dlnet chat --project ~/research/thesis               # the agent runs in the project and reads its AGENTS.md
@@ -631,6 +632,10 @@ dlnet chat --project ~/research/thesis               # the agent runs in the pro
 Layout: `pyproject.toml`, `src/<pkg>/` (`data.py`, `models/`, `losses.py`, `metrics.py`, `training.py`, `lib/`), `configs/base.yaml` and `configs/exp/E0NN.yaml`, `data/README.md` and `data/manifest.json` (sha256 per file; the data itself is git-ignored), `splits/splits.json`, `notebooks/`, `scripts/` (`train.py`, `eval.py`, `make_figures.py`), `tests/`, `experiments/LOG.md`, `runs/` (git-ignored), `paper/figures` and `paper/tables`, `requirements.lock`, `AGENTS.md` with a `CLAUDE.md` link, `.agents/memory.md`, `.gitignore` and `.gitattributes`. `lib/` holds the log, manifest and run helpers copied from DLNet (standard library plus PyYAML): after `pip install -e .` the project and its tests run with `python -I` and without DLNet.
 
 `experiments/LOG.md` is one markdown table with the columns `ID`, `hypothesis`, `config`, `commit`, `data`, `result`, `mlflow`, `status` (see the statuses below); tools read it, so keep the columns. `scripts/train.py` refuses a tree with uncommitted changes (`--allow-dirty` makes a scratch run and the log marks the commit `+dirty`). `python -m <pkg>.lib.manifest update|verify|digest` hashes `data/`.
+
+**Seeds and the GPU.** `configs/base.yaml` has `seeds: [1, 2, 3]`: `train.py` trains each one into `runs/E001/seed-N/` (`run.json`, `metrics.jsonl`, `model.pt`) and prints the mean and the standard deviation; the log row holds the mean over the seeds and `seeds=3`. `--seeds 4 5` trains others, `--device cpu|cuda` (or `train.device`) chooses the device (`auto`: the GPU when torch can use one). Compare experiments on the same seeds: `dlnet exp validate` needs at least three, the same on both sides.
+
+**A project made with DLNet 2.10** has one run per experiment and no `--seeds`: its experiments cannot pass the merge gate, and in an experiment worktree its `scripts/train.py` runs the code of the main checkout when the project was installed with `pip install -e .`. Make a new project with 2.11 next to it and copy `scripts/`, `src/<pkg>/cli.py`, `training.py`, `figures.py` and `lib/` over yours (keep your changes in `training.py`: the parts that matter are `runinfo.check_code`, `runinfo.run_dir` and `folder=run_dir`), put `seeds: [1, 2, 3]` and `data.seed: 1234` into `configs/base.yaml`, `pythonpath = ["src"]` into `[tool.pytest.ini_options]`, and train the baselines again.
 
 `dlnet project check` adds to the secret, size and `.gitignore` checks: the config of every logged experiment is committed and unchanged, data hashes match `data/manifest.json`, the splits file has a seed (and a matching hash for stored indices) and is committed unchanged, `requirements.lock` exists, and no finished run came from a dirty tree or an unknown commit. `dlnet project promote LAB_DIR` is safe to repeat. `research` is the default template; `--template bare` creates the small repository without the layout, and `--dest`, `--git` and `--github` never change the template. Log statuses are `planned`, `running`, `done`, `failed`, `abandoned`, plus `merged` and `rejected`, which the experiment merge and close of a later release write; `project check` refuses any other status.
 
@@ -645,6 +650,7 @@ dlnet exp start E007                       # start a row that `dlnet project exp
 dlnet exp list                             # id, state, folder ok/MISSING, ahead/behind main, dirty, running
 dlnet exp status E001                      # branch, base sha, agent, runs, what runs there (--json for tools)
 dlnet chat --exp E001 --message "train it and tell me val_acc"   # the agent runs in .dlnet/worktrees/E001
+cd .dlnet/worktrees/E001 && python scripts/train.py E001 && cd -   # or train it yourself: the code of that folder, seeds 1 2 3; `scripts/eval.py E001` there, before the merge, adds the test number to the report
 dlnet exp update E001                      # merge main into the experiment (experiments/LOG.md by row)
 dlnet exp validate E001                    # the merge gate, every step reported, changes nothing
 dlnet exp merge E001 --tag                 # the same gate under the main lock, then --no-ff into main
@@ -659,7 +665,7 @@ dlnet exp close E001 --reason "no gain"    # record it as rejected on main, remo
 
 **Agent.** `dlnet chat --exp E001` runs the agent CLI in the worktree with the experiment's `--agent` and `--model` as defaults, `MLFLOW_EXPERIMENT_NAME` set, and `DLNET_EXP` in its environment. There is one writing agent per worktree: a second session on the same experiment gets the `ask` (read-only) level and a note. `protect_main` (on by default; `dlnet project config --set protect_main=false` turns it off) keeps an agent from writing on `main`: in an agent session `dlnet git commit|push|pull|resolve|version|branch delete|stash apply` are refused on `main` or a detached HEAD at `main`, and `dlnet chat --project .` on a project checked out on `main` accepts only `--permission ask`. A person at a terminal is never blocked. Experiment branches (`dlnet/exp/*`, `dlnet/archive/*`) are never pushed: `dlnet git push` refuses them; GitHub gets `main` and tags only.
 
-**Runs.** A run made in an experiment worktree writes `exp`, `branch`, `commit` and `seed` into `runs/<ID>/run.json` and the tags `dlnet.exp`, `dlnet.branch`, `dlnet.commit` into its MLflow run. Worktrees made by `dlnet worktree add` (`.dlnet/worktree/<name>`) are listed by `dlnet exp list` apart, below the experiments, and are never treated as experiments. Merging and closing are the next section. The Python API is `dlnet.exp` (see its docstring).
+**Runs.** A run made in an experiment worktree writes `exp`, `branch`, `commit` and `seed` into `runs/<ID>/seed-N/run.json` and the tags `dlnet.exp`, `dlnet.branch`, `dlnet.commit` into its MLflow run. Worktrees made by `dlnet worktree add` (`.dlnet/worktree/<name>`) are listed by `dlnet exp list` apart, below the experiments, and are never treated as experiments. Merging and closing are the next section. The Python API is `dlnet.exp` (see its docstring).
 
 #### The merge gate: `dlnet exp validate|merge|close`
 

@@ -112,9 +112,10 @@ def check_research(repo: Path | str) -> dict[str, Any]:
             out["warnings"].append(
                 {"kind": "config_without_row", "path": f"configs/exp/{cfg.name}"}
             )
-    for info in sorted((root / "runs").glob("E*/run.json")):
+    for info in sorted((root / "runs").glob("E*/**/run.json")):
         if json.loads(info.read_text(encoding="utf-8")).get("dirty"):
-            out["errors"].append({"kind": "run_dirty", "id": info.parent.name, "path": str(info)})
+            exp_id = info.relative_to(root / "runs").parts[0]
+            out["errors"].append({"kind": "run_dirty", "id": exp_id, "path": str(info)})
     return {**out, "ok": not out["errors"], "experiments": len(rows)}
 
 
