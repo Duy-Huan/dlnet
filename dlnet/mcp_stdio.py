@@ -24,7 +24,7 @@ import sys
 import threading
 import time
 
-from . import jsonsafe, mcp_server, mcp_tools
+from . import cli_util, jsonsafe, mcp_server, mcp_tools
 
 MAX_LINE = 64 * 1024 * 1024  # one JSON-RPC message
 EOF_GRACE = (
@@ -132,9 +132,10 @@ def run(args) -> int:
     sys.stdout = sys.stderr
     print(f"[mcp] stdio server ready, workspace: {svc.ws.root}", file=sys.stderr)
     try:
-        serve(mcp_server.Protocol(svc), inp, out)
-    except KeyboardInterrupt:  # pragma: no cover - a terminal user pressing Ctrl-C
-        pass
+        with cli_util.sigterm_as_interrupt():  # SIGTERM stops the jobs like Ctrl-C does (BUG-015)
+            serve(mcp_server.Protocol(svc), inp, out)
+    except KeyboardInterrupt:
+        print("[mcp] stopping", file=sys.stderr)
     finally:
         svc.close()
     return 0

@@ -175,6 +175,18 @@ def _apply_cost_model(plugin, data, cands, args):
     return kept
 
 
+def thread_request(args, dev) -> tuple[int, bool]:
+    """(`--threads` to resolve, pinned). An epoch budget promises the same leaderboard on every
+    run, but the arithmetic order of multithreaded CPU kernels follows the thread count, which
+    auto mode takes from the machine's load. So auto threads become 1 with an epoch budget on a CPU
+    device (UX-001). An explicit `--threads N` is honoured; a time budget keeps the idle-CPU
+    default; a GPU is not pinned (its arithmetic is not deterministic anyway)."""
+    n = args.threads
+    if n == 0 and dev.type == "cpu" and parse_budget_mode(args.budget)[1] == "work":
+        return 1, True
+    return n, False
+
+
 def design(args) -> int:
     from . import core, threads
     from .cli_util import apply_device, logs_to_stderr
@@ -186,8 +198,10 @@ def design(args) -> int:
         try:
             log(f"[device] {dev}" + (f" ({torch_name(dev)})" if dev.type == "cuda" else "")
                 + f", precision {'float32' if amp is None else str(amp).split('.')[-1]} (--device, --amp)")  # fmt: skip
-            with threads.limit(threads.resolve(args.threads)) as n:
-                log(f"[threads] {n} (of {threads.available_cpus()} CPUs; --threads to change)")
+            want, pinned = thread_request(args, dev)
+            with threads.limit(threads.resolve(want)) as n:
+                log(f"[threads] {n} (of {threads.available_cpus()} CPUs; --threads to change)"
+                    + (": an epoch budget on a CPU pins auto threads to 1 so the run repeats exactly" if pinned else ""))  # fmt: skip
                 rc = _design(args, n, result)
         finally:
             core.RECIPE = saved_recipe

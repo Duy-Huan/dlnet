@@ -412,7 +412,9 @@ def _report_of(i, r, cfg, arch, hp, data, model_note) -> str:
         f"Use: `python train.py --data ...` writes model.pt and preprocess.json; then "
         f"`python predict.py --data new_file` predicts in the original label units "
         f"(`--export model.pt2` saves a deployable graph). Training recipe: {core_recipe()} "
-        f"{core_recipe_detail()}.\n"
+        f"{core_recipe_detail()}.\n\n"
+        f"Tests: `pip install pytest torch pyyaml` once (an installed DLNet does not bundle pytest), "
+        f"then `python -m pytest tests` in this folder.\n"
     )
 
 
@@ -599,6 +601,14 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
             f"top1 beats the best reference ({v['best_reference']}): val margin {v['val_margin']} "
             f"(> noise {v['val_noise']}) and test margin {v['test_margin']} (> noise {v['test_noise']})."
         )
+    elif v["val_margin"] < -v["val_noise"]:  # worse beyond the noise: say so, not just "no win"
+        md.append(
+            f"**top1 is worse than the best reference ({v['best_reference']}), not just "
+            f"inconclusive.** Val {v['top1_val']} vs {v['best_reference_val']} (margin "
+            f"{v['val_margin']}, beyond the noise {v['val_noise']}); test margin "
+            f"{v['test_margin']} vs noise {v['test_noise']}. Use the reference baseline; this "
+            "search did not find a deep model that matches it (a larger `--budget` may)."
+        )
     else:
         md.append(
             f"**No significant win over the best reference ({v['best_reference']}).** "
@@ -606,12 +616,44 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
             f"vs noise {v['test_noise']}. "
             "Consider the reference baseline first; the deep-learning candidates below are still valid to try."
         )
+    md += _chance_md(v, data)
     if not rows[0].get("trained_to_full_budget", True):
         md.append(f"\ntop1 was {full_budget_note(rows[0]['epochs'], rows[0]['hyperparameters']['epochs'], rows[0].get('final_train', {}).get('epochs'))}; "
                   "this verdict compares the short-run scores.")  # fmt: skip
     md += _final_md(task, rows)
     md += _extras_md(extras)
     return md
+
+
+def chance_score(data) -> tuple[str, float] | None:
+    """(name, score) of a classifier that ignores the input, in the primary metric of the run:
+    the majority-class share of the validation labels for accuracy, 1 / classes for balanced
+    accuracy. None for other metrics and for multi-output labels."""
+    import numpy as np
+
+    primary = data.get("primary")
+    if primary not in ("accuracy", "balanced_accuracy"):
+        return None
+    y = np.asarray(data.get("yva"))
+    if y.ndim != 1 or y.size == 0:
+        return None
+    counts = np.unique(y, return_counts=True)[1]
+    if primary == "accuracy":
+        return "majority-class", float(max(counts)) / y.size
+    return "chance", 1.0 / len(counts)
+
+
+def _chance_md(v, data) -> list:
+    """Flag a top1 whose validation score is not above what ignoring the input gives (UX-002)."""
+    base = chance_score(data)
+    if base is None or v["top1_val"] > base[1] + v["val_noise"]:
+        return []
+    text = (
+        "\n**top1 is not better than always predicting the same answer:** its val "
+        f"{v['top1_val']} is at or within the noise ({v['val_noise']}) of the {base[0]} score "
+        f"{round(base[1], 5)}. Treat the exported packages as untrained."
+    )
+    return [text]
 
 
 def _final_md(task, rows) -> list:

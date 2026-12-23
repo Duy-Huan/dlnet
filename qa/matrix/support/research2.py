@@ -258,21 +258,8 @@ def journey(name: str) -> int:
     rc1, o1 = design(data, a, seed=1, budget=eb)
     rc2, o2 = design(data, c, seed=1, budget=eb)
     rep.check("the two epoch-budget designs finish", rc1 == 0 and rc2 == 0, (o1 + o2)[-400:])
-    same = digest(a) == digest(c)
-    t1_ok = None
-    if not same:  # is there a documented way? one thread makes the arithmetic order fixed
-        t1, t2 = w / "rep_t1", w / "rep_t2"
-        r1, _ = design(data, t1, seed=1, budget=eb, extra=["--threads", "1"])
-        r2, _ = design(data, t2, seed=1, budget=eb, extra=["--threads", "1"])
-        t1_ok = r1 == 0 and r2 == 0 and digest(t1) == digest(t2)
-        rep.check("same seed with --threads 1: the leaderboard repeats exactly", t1_ok, diff_top1(t1, t2))  # fmt: skip
-    if same or t1_ok:  # the documented route (doc/user-guide.md, Budget) is --threads 1
-        if not same:
-            print(f"NOTE same seed, -b {eb}, default threads: top-1 differs ({diff_top1(a, c)}); documented, bit-identical results need --threads 1")  # fmt: skip
-    else:
-        rep.check(f"same seed, -b {eb}: the leaderboard repeats exactly", False, "top-1 differs: " + diff_top1(a, c))  # fmt: skip
-    if same:
-        rep.check(f"same seed, -b {eb}: the leaderboard repeats exactly", True, "")
+    same = digest(a) == digest(c)  # the DEFAULT command: an epoch budget pins auto threads (UX-001)
+    rep.check(f"same seed, -b {eb}: the leaderboard repeats exactly", same, "top-1 differs: " + diff_top1(a, c))  # fmt: skip
     d3 = w / "rep_c"
     rc3, o3 = design(data, d3, seed=2, budget=eb)
     ta, tc = (board(a).get("top_k") or [{}])[0], (board(d3).get("top_k") or [{}])[0]
