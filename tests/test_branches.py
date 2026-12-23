@@ -789,7 +789,7 @@ def test_breeding_without_an_advisor_answer_keeps_only_the_tournament_children(m
     run = types.SimpleNamespace(
         args=args, plugin=types.SimpleNamespace(zoo_train=None), data={"out_dim": 2},
         prof={"max_params": 10}, zinp=(1, 2, 3), rank=lambda pop: list(range(len(pop))),
-        adv_cmd="advisor", card=None, adv_log=[],
+        adv_cmd="advisor", card=None, adv_log=[], dse=None,
     )  # fmt: skip
     kids, parents = design_run._breed(run, [({"a": 1}, 0.5), ({"a": 2}, 0.4)], set(), 1)
     assert kids == [{"id": "kid"}] and run.adv_log == [] and parents == [{"a": 1}, {"a": 2}]

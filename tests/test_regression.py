@@ -4859,9 +4859,10 @@ def test_v2_14_defaults_are_unchanged_dse_is_off_and_the_search_is_the_same(tmp_
         assert cli.main([*base, *extra, "--out", str(out)]) == 0
         assert not (out / "search_report.json").exists()
         boards.append(json.loads((out / "leaderboard.json").read_text()))
-    key = lambda b: [(t["family"], t["val_mean"]) for t in b["top_k"]]
+    key = lambda b: [(t["name"], t["val_mean"]) for t in b["top_k"]]
     assert key(boards[0]) == key(boards[1])
     assert "dse" not in boards[0] and "library" in boards[0]["search_coverage"]
+
 
 def test_a_network_that_stores_a_loss_can_be_copied_after_a_training_step():
     """The stored KL loss is a tensor of the autograd graph: copy.deepcopy (EMA, the gradient-noise
