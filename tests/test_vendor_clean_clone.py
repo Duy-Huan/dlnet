@@ -100,10 +100,17 @@ def test_clean_clone_runs_with_python_isolated_and_no_dlnet(tmp_path: Path):
     # sitecustomize-free wrapper that strips any path containing dlnet before importing.
     env = child_env()
     env.pop("PYTHONPATH", None)
-    # Drop every sys.path entry that holds a dlnet package, then run the script in the clone.
+    # Drop every sys.path entry that holds a dlnet package, and the import finders of an
+    # editable install (`pip install -e .` puts a finder on sys.meta_path that `-I` keeps and
+    # that ignores sys.path), then run the script in the clone.
     filter_cmd = (
         "import os, sys, runpy; "
         "sys.path[:] = [p for p in sys.path if not os.path.isdir(os.path.join(p, 'dlnet'))]; "
+        "sys.meta_path[:] = [f for f in sys.meta_path "
+        "if not getattr(f, '__module__', '').startswith('__editable__')]; "
+        "sys.path_hooks[:] = [h for h in sys.path_hooks "
+        "if not getattr(h, '__module__', '').startswith('__editable__')]; "
+        "sys.path_importer_cache.clear(); "
         f"runpy.run_path({str(clone_dir / 'run_check.py')!r}, run_name='__main__')"
     )
     r = subprocess.run(
