@@ -17,6 +17,8 @@ from dlnet import ui_app, ui_server
 UI = Path(__file__).resolve().parent.parent / "dlnet" / "ui"
 # keys built at run time in ui/js/**: "<prefix>" + value; every key with the prefix counts as used
 DYNAMIC = (
+    "exp.state.",
+    "exp.step.",
     "kind.",
     "status.",
     "theme.",
@@ -324,7 +326,7 @@ def test_one_file_per_page_and_no_inline_app():
 
 
 SECTIONS = ["home", "projects", "editor", "toolbox", "examples", "results"]
-NEW_ROUTES = ("home", "home/new", "projects", "projects/new", "projects/git", "projects/worktrees",
+NEW_ROUTES = ("home", "home/new", "projects", "projects/new", "projects/git", "projects/experiments", "projects/worktrees",
               "projects/github", "projects/health", "projects/files", "editor", "toolbox", "toolbox/trials",
               "toolbox/jobs", "toolbox/commands", "examples", "results", "results/run", "results/models",
               "results/model", "settings", "settings/ai", "settings/system", "settings/workspace")  # fmt: skip

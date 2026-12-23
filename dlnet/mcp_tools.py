@@ -27,6 +27,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 from . import service, trials
+from .gitops import guard
 from .mcp_schema import (  # noqa: F401 - the declarative half lives in mcp_schema; names kept for callers
     BUDGET,
     DIAGRAM_LIMIT,
@@ -39,6 +40,7 @@ from .mcp_schema import (  # noqa: F401 - the declarative half lives in mcp_sche
     prompt_text,
 )
 from .mcp_tools_example import ExampleTools
+from .mcp_tools_exp import ExpTools
 from .mcp_tools_explore import ExploreTools
 from .mcp_tools_files import FileTools, _open  # noqa: F401 - _open: tests patch it on mcp_tools_files
 from .mcp_tools_lab import LabTools
@@ -54,7 +56,7 @@ from .netutil import (  # noqa: F401 - the SSRF-safe opener lives in netutil; na
 from .service import ServiceError
 
 
-class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ToolboxTools):
+class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTools, ToolboxTools):
     """Workspace + jobs + the tool handlers. One instance per server."""
 
     def __init__(self, workspace=None, sandbox: bool = True, max_jobs: int = 1, default_wait: float = 45.0,
@@ -131,7 +133,9 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, Toolb
 
     # ------------------------------------------------------------------ dispatch
 
-    def call(self, name: str, a: dict, progress=None, cancelled=None) -> dict:
+    def call(
+        self, name: str, a: dict, progress=None, cancelled=None, caller: str | None = None
+    ) -> dict:
         fn = (
             getattr(self, "tool_" + name.removeprefix("dlnet_"), None)
             if name.startswith("dlnet_")
@@ -152,7 +156,8 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, Toolb
         if missing:
             raise ServiceError(f"missing required argument(s) {missing}", error_id="E-ARGS-INVALID")
         self._progress, self._cancelled = progress, cancelled
-        return fn(a, progress or (lambda *_: None), cancelled or (lambda: False))
+        with guard.acting_as(caller):  # who calls, not this process's environment, decides
+            return fn(a, progress or (lambda *_: None), cancelled or (lambda: False))
 
     # ------------------------------------------------------------------ small tools
 
@@ -280,6 +285,10 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, Toolb
     def _result(self, job, log_lines: int = 20) -> dict:
         d = self.jobs.describe(job, log_lines)
         d["ok"] = job.status == "succeeded" if job.status in service.FINAL else None
+        if job.kind.startswith("exp-") and job.status in service.FINAL:
+            from . import exp_service
+
+            d["report"] = exp_service.report_of(job)  # a gate that said no still has a report
         if job.status not in service.FINAL:
             d["next"] = (
                 f"still {job.status}: call dlnet_job with job_id {job.id!r} (wait up to your tool timeout)"

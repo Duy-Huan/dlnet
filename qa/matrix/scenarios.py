@@ -413,7 +413,7 @@ def journey_scenarios(spec: dict) -> list[dict]:
 
     J5 needs a signed-in AI CLI (tier `agent`: NOT RUN without `--agent`, and NOT RUN again when the
     target has no signed-in CLI, never a failure). J7 installs and removes the package itself, so it
-    runs in a fresh container. J6 needs the update path. J11 listens on the default ports 8780 / 8781
+    runs in a fresh container. J6 needs the update path. J10 starts experiments of its own project; J11 listens on the default ports 8780 / 8781
     and so runs alone (`serial`). Real GitHub is the human-tier `J-J8-github`.
     """
     import journey_titles as jt

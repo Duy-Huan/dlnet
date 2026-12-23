@@ -14,7 +14,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import envsetup, netutil, service
+from . import envsetup, exp_service, netutil, service
 from .mcp_schema import INSTRUCTIONS, RESOURCE_FILES
 from .service import ServiceError
 
@@ -84,6 +84,7 @@ class FileTools:
         if len(data) > service.WRITE_LIMIT:
             raise ServiceError(f"{len(data):,} bytes is over the {service.WRITE_LIMIT:,} byte limit of this tool; "
                                "send it in pieces (`offset`, `append`) or upload it over HTTP (PUT /files/data/<name>)", error_id="E-LIMIT")  # fmt: skip
+        exp_service.check_file_write(self.ws.path(a["path"]))  # protect_main, by the caller
         if a.get("offset") is not None or a.get("append"):
             return self.ws.write_chunk(a["path"], data, None if a.get("offset") is None else int(a["offset"]),
                                        bool(a.get("append")), bool(a.get("overwrite")))  # fmt: skip

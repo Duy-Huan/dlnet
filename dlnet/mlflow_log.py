@@ -24,6 +24,7 @@ import http.client
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import time
@@ -213,6 +214,29 @@ def git_sha(folder: Path) -> str | None:
     return sha if r.returncode == 0 and len(sha) >= 7 else None
 
 
+def exp_tags(env, folder) -> dict:
+    """`dlnet.exp`, `dlnet.branch`, `dlnet.commit` for a run made in an experiment worktree
+    (`dlnet/exp/E012-...`): from DLNET_EXP and DLNET_EXP_BRANCH when the agent was pinned, else from
+    the git branch of `folder`. Empty for any other run."""
+    exp, branch = env.get("DLNET_EXP") or "", env.get("DLNET_EXP_BRANCH") or ""
+    if not branch:
+        try:
+            r = subprocess.run(["git", "symbolic-ref", "--short", "-q", "HEAD"], cwd=folder,
+                               capture_output=True, text=True, timeout=2, check=False)  # fmt: skip
+        except (OSError, subprocess.SubprocessError):
+            return {}
+        branch = r.stdout.strip() if r.returncode == 0 else ""
+    found = re.match(r"^dlnet/exp/(E\d{3,})-", branch)
+    exp = exp or (found.group(1) if found else "")
+    if not exp:
+        return {}
+    tags = {"dlnet.exp": exp, "dlnet.branch": branch}
+    sha = git_sha(Path(folder))
+    if sha:
+        tags["dlnet.commit"] = sha
+    return tags
+
+
 # ------------------------------------------------------------------------------ one tracked run
 
 _TRACKERS: dict = {}
@@ -275,6 +299,7 @@ class Tracker:
             tags["mlflow.source.git.commit"] = sha
         if env.get("MLFLOW_PARENT_RUN_ID"):
             tags["mlflow.parentRunId"] = env["MLFLOW_PARENT_RUN_ID"]
+        tags.update(exp_tags(env, Path.cwd()))
         tags.update(self.tags)
         try:
             exp = experiment_id(self.cfg, self.cfg["experiment"])

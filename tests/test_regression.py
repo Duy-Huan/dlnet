@@ -3834,6 +3834,75 @@ def test_opened_registry_is_replaced_atomically(ui, tmp_path, monkeypatch):
     assert reg.read_text() == before  # the old list is intact
 
 
+# ----------------------------------------------------------------------------- doctor ports (v2.11.0)
+def test_doctor_reports_a_port_held_by_dlnet_itself_as_running(monkeypatch):
+    """`dlnet doctor` warned "in use: dashboard port 8780 (dlnet (pid 130)) ... stop that program"
+    while DLNet's own dashboard ran: advice to kill DLNet. Only another program is a warning."""
+    import socket
+
+    from dlnet import doctor, selfmanage
+
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    s.listen()
+    busy = s.getsockname()[1]
+    try:
+        monkeypatch.setattr(doctor, "PORTS", {"dashboard": busy})
+        monkeypatch.setattr(selfmanage, "listener_pid", lambda p: 130)
+        monkeypatch.setattr(selfmanage, "cmdline", lambda p: "/usr/bin/python3 -m dlnet ui")
+        (c,) = doctor.check_ports()
+        assert c["status"] == "ok" and "running" in c["detail"] and not c["fix"]
+        monkeypatch.setattr(selfmanage, "cmdline", lambda p: "/usr/bin/dlnet ui")
+        assert doctor.check_ports()[0]["status"] == "ok"
+        monkeypatch.setattr(selfmanage, "cmdline", lambda p: "/usr/bin/nginx -g daemon")
+        (c,) = doctor.check_ports()
+        assert c["status"] == "warn" and "nginx" in c["detail"] and "stop that program" in c["fix"]
+        monkeypatch.setattr(selfmanage, "cmdline", lambda p: "nginx")
+        monkeypatch.setattr(selfmanage, "listener_pid", lambda p: os.getpid())
+        assert doctor.check_ports()[0]["status"] == "ok"  # the dashboard asking about itself
+        monkeypatch.setattr(doctor, "PORTS", {"dashboard": busy, "mcp": 1})
+        (c,) = doctor.check_ports()
+        assert c["status"] == "ok" and "running" in c["detail"] and "free: mcp 1" in c["detail"]
+        monkeypatch.setattr(selfmanage, "listener_pid", lambda p: 7)
+        monkeypatch.setattr(doctor, "PORTS", {"dashboard": busy, "mcp": busy})
+        (c,) = doctor.check_ports()
+        assert c["status"] == "warn" and "running" not in c["detail"]
+    finally:
+        s.close()
+
+
+def test_doctor_says_whether_leafgit_is_installed_and_that_the_ports_do_not_clash(monkeypatch):
+    import socket
+
+    from dlnet import doctor, ports, selfmanage
+
+    monkeypatch.setattr(
+        doctor.shutil, "which", lambda t: "/usr/bin/leafgit" if t == "leafgit" else None
+    )
+    (c,) = doctor.check_leafgit()
+    assert c["status"] == "ok" and "installed (/usr/bin/leafgit)" in c["detail"]
+    assert "8765" in c["detail"] and "no conflict" in c["detail"]
+    monkeypatch.setattr(doctor.shutil, "which", lambda t: None)
+    assert "not installed" in doctor.check_leafgit()[0]["detail"]
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    s.listen()
+    monkeypatch.setattr(ports, "LEAFGIT", s.getsockname()[1])
+    try:
+        monkeypatch.setattr(selfmanage, "listener_pid", lambda p: 5)
+        monkeypatch.setattr(selfmanage, "cmdline", lambda p: "/usr/bin/python -m leafgit serve")
+        (c,) = doctor.check_leafgit()
+        assert c["status"] == "ok" and "running" in c["detail"]
+        monkeypatch.setattr(selfmanage, "cmdline", lambda p: "/usr/bin/nginx")
+        (c,) = doctor.check_leafgit()
+        assert c["status"] == "warn" and "nginx" in c["detail"]
+        monkeypatch.setattr(doctor, "PORTS", {"mcp": s.getsockname()[1]})
+        (c,) = doctor.check_leafgit()
+        assert c["status"] == "warn" and "mcp" in c["detail"]
+    finally:
+        s.close()
+
+
 def test_bug_021_no_install_hint_names_the_dlnet_package_of_an_index():
     """`dlnet` is not on PyPI (releases are on GitHub and npm): `pip install "dlnet[notebook]"` fails
     today, and would install a stranger's package the day somebody registers the name."""
@@ -4275,6 +4344,7 @@ def test_bug_025_every_use_of_sys_executable_is_in_service_or_on_the_list():
         "dlnet/example_cli.py": "guarded: not used when frozen",
         "dlnet/mcp_clients.py": "guarded: the frozen program is registered as itself",
         "dlnet/chat/usage.py": "guarded: the frozen program runs the script through run-script",
+        "dlnet/exp/gate.py": "guarded: with the frozen program the project's tests run in a Python on PATH",
         "dlnet/gpuenv.py": "the frozen program names itself as launcher; the rest is `not frozen`",
         "dlnet/handover.py": "the frozen program names itself as launcher of the environment",
     }

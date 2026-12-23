@@ -20,13 +20,21 @@ def log_path(root: Path | str) -> Path:
     return path
 
 
-def new_experiment(root: Path | str, hypothesis: str, *, lab: str | None = None) -> dict[str, Any]:
-    """Create `configs/exp/E0NN.yaml` and a `planned` row; nothing is trained or committed."""
+def new_experiment(
+    root: Path | str, hypothesis: str, *, lab: str | None = None, exp_id: str | None = None
+) -> dict[str, Any]:
+    """Create `configs/exp/E0NN.yaml` and a `planned` row; nothing is trained or committed.
+
+    `exp_id` (`E012`) names the experiment instead of the next free number; `dlnet exp start` uses it
+    because the ID is chosen before the worktree exists."""
     text = " ".join(hypothesis.split())
     if not text:
         raise ValueError("the hypothesis is empty: say what you expect and why")
     log = log_path(root)
-    exp_id = explog.next_id(explog.read_rows(log))
+    if exp_id is None:
+        exp_id = explog.next_id(explog.read_rows(log))
+    elif not explog.ID_RE.match(exp_id):
+        raise ValueError(f"bad experiment ID {exp_id!r}; expected E001, E002, ...")
     rel = f"{CONFIG_DIR}/{exp_id}.yaml"
     config = Path(root) / rel
     if config.exists():

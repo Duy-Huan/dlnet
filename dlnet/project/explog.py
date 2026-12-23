@@ -32,6 +32,19 @@ class LogError(ValueError):
     """The log is missing its table, a row is malformed, or an update names something unknown."""
 
 
+class LogConflict(LogError):
+    """`merge_text`: both sides changed the same row (or the text around the table) differently.
+
+    `ids` lists the experiment IDs in conflict (`""` stands for the text around the table)."""
+
+    def __init__(self, ids: list[str]) -> None:
+        super().__init__(
+            "both sides changed the same log row(s): "
+            + ", ".join(i or "<text outside the table>" for i in ids)
+        )
+        self.ids = ids
+
+
 def _escape(value: Any) -> str:
     text = " ".join(str(value).split())
     return text.replace("|", "\\|") or EMPTY
@@ -122,3 +135,56 @@ def update_row(path: Path | str, exp_id: str, **fields: str) -> dict[str, str]:
             write_rows(path, rows)
             return row
     raise LogError(f"experiment {exp_id} is not in the log")
+
+
+def _by_id(rows: list[dict[str, str]]) -> dict[str, dict[str, str]]:
+    out = {r["ID"]: r for r in rows}
+    if len(out) != len(rows):
+        raise LogError("an experiment ID appears twice in the log")
+    return out
+
+
+_CONFLICT = object()
+
+
+def _three_way(base: Any, ours: Any, theirs: Any) -> Any:
+    """The side that changed (either, when both agree); `_CONFLICT` when both changed it apart."""
+    if ours == theirs or theirs == base:
+        return ours
+    return theirs if ours == base else _CONFLICT
+
+
+def merge_text(base: str | None, ours: str, theirs: str) -> str:
+    """Three-way merge of two versions of the log by row: the union by ID.
+
+    A row added or changed on one side only is taken; the same change on both sides is taken once;
+    a row changed (or deleted) on one side and left alone on the other follows the change; the same
+    ID changed differently on both sides raises `LogConflict` with the IDs, and nothing is merged.
+    The text around the table follows the same rule. Rows keep the order of `base`; new rows come
+    after them, by ID, so merging in either direction gives the same text. `base` None is a log
+    that did not exist before (both sides created it)."""
+    b_head, b_rows, b_tail = split(base) if base is not None else ([], [], [])
+    o_head, o_rows, o_tail = split(ours)
+    t_head, t_rows, t_tail = split(theirs)
+    b, o, t = _by_id(b_rows), _by_id(o_rows), _by_id(t_rows)
+    conflicts: list[str] = []
+    head = _three_way(b_head, o_head, t_head)
+    tail = _three_way(b_tail, o_tail, t_tail)
+    if head is _CONFLICT or tail is _CONFLICT:
+        conflicts.append("")
+    merged: dict[str, dict[str, str] | None] = {}
+    for exp_id in [*b, *sorted((o.keys() | t.keys()) - b.keys(), key=_id_key)]:
+        row = _three_way(b.get(exp_id), o.get(exp_id), t.get(exp_id))
+        if row is _CONFLICT:
+            conflicts.append(exp_id)
+        else:
+            merged[exp_id] = row
+    if conflicts:
+        raise LogConflict(conflicts)
+    body = [HEADER, SEPARATOR, *(render_row(r) for r in merged.values() if r is not None)]
+    return "\n".join([*head, *body, *tail]) + "\n"
+
+
+def _id_key(exp_id: str) -> tuple[int, str]:
+    match = ID_RE.match(exp_id)
+    return (int(match.group(1)) if match else 0, exp_id)

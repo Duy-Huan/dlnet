@@ -147,6 +147,9 @@ OUTPUTS = {
         ["statements"],
     ),
     "dlnet_export": out({**JOB, "format": S, "path": S, "bytes": {"type": ["integer", "null"]}}),
+    "dlnet_experiment": out(
+        {"action": S, "experiments": {**A, "items": O}, "approval": O, "report": O}
+    ),
     "dlnet_delete_run": out({"deleted": S, "files": I, "bytes": I}, ["deleted"]),
     "dlnet_skills": out({"skills": {**A, "items": O}, "skill": O, "text": S}),
     "dlnet_toolbox": out({"functions": {**A, "items": O}, "total": I, "function": O, "text": S}),
@@ -430,6 +433,39 @@ TOOLS = [
           "job_id": {**S, "description": "status: job id returned by run"},
           "timeout": {**I, "default": 600, "description": "run: per-cell timeout in seconds"},
           "wait": {**WAIT, "default": 45}}, [], RW),
+    tool("dlnet_experiment", "Experiment worktrees: start, update, validate, merge, close",
+         "The experiment cycle of a research project (one git worktree, one branch and one agent per "
+         "experiment). `action`: list (the table: state, runs, best metric with seeds, provisional "
+         "verdict), status (one experiment), start (worktree + branch + log row; give `hypothesis`), "
+         "update (merge main into the experiment; conflicts are listed, never resolved), validate "
+         "(the merge gate: tree and a dry run against main, the project's tests, project check, the "
+         "multi-seed verdict, the runs; changes nothing; long: a job, poll with dlnet_job), merge "
+         "(validate again and land the experiment on main), close (record it rejected, remove the "
+         "worktree; needs `reason`). A tie or a result below the best on main passes only with "
+         "`accept` (tie, below-best) and a `reason`. `merge` and `close` change main: they are "
+         "refused unless the caller has permission `full`; any other caller gets a request the user "
+         "must allow in the dashboard (Projects page), then calls again with the same arguments. "
+         "Experiment branches are never pushed.",
+         {"action": {**S, "enum": ["list", "status", "start", "update", "validate", "merge", "close"],
+                     "default": "list"},
+          "project": {**S, "description": "registered project: its name or folder (default: the only one)"},
+          "id": {**S, "description": "experiment ID, e.g. E012 (start: optional, the next free one)"},
+          "hypothesis": {**S, "description": "start: what the experiment tests"},
+          "base": {**S, "description": "start: branch to start from (default: main)"},
+          "agent": {**S, "enum": ["claude", "codex", "agy"], "description": "start: the agent CLI of this experiment"},
+          "model": {**S, "description": "start: the model the agent asks for"},
+          "baseline": {**S, "description": "validate, merge: baseline experiment (default: from the log, else the best on main)"},
+          "metric": {**S, "description": "validate, merge: validation metric that decides (a val_* name)"},
+          "mode": {**S, "enum": ["max", "min"], "description": "validate, merge: which way is better"},
+          "accept": {**A, "items": {**S, "enum": ["tie", "below-best"]},
+                     "description": "validate, merge: results that may pass on purpose (needs `reason`)"},
+          "reason": {**S, "description": "validate, merge: why a tie or below-best is accepted; close: why it is rejected"},
+          "tag": {**B, "default": False, "description": "merge: tag the merge commit exp/<ID>"},
+          "delete_branch": {**B, "default": False, "description": "close: delete the branch instead of keeping dlnet/archive/<ID>"},
+          "discard_runs": {**B, "default": False, "description": "close: do not copy the runs to runs/archive/<ID>"},
+          "discard_uncommitted": {**B, "default": False, "description": "close: remove the worktree although it has uncommitted changes"},
+          "wait": {**WAIT, "default": 45}}, [],
+         {**RW, "destructiveHint": True}),
     tool("dlnet_delete_run", "Delete a run",
          "Delete a run folder of runs/ (its packages, leaderboard, trial copies stay with their trials). "
          "Refused while a job of the run is queued or running. Irreversible: archive it first to keep it.",
@@ -448,7 +484,8 @@ train, evaluate; long: it returns a job_id when it does not finish within `wait`
 `offset` follows the log) -> dlnet_leaderboard -> dlnet_compare / dlnet_explain (side by side; why a \
 design ranked where it did) -> dlnet_read_file (report.md, model.py; also MCP resources) -> \
 dlnet_train -> dlnet_predict / dlnet_export (ONNX, TorchScript) on a package; dlnet_archive to \
-download, dlnet_delete_run to clean up. dlnet_skills lists and reads the DLNet skills (how to use \
+download, dlnet_delete_run to clean up. dlnet_experiment runs the experiment cycle of a research project \
+(start a worktree, update, validate, merge, close); merge and close change main and need the user's allowance. dlnet_skills lists and reads the DLNet skills (how to use \
 these tools well: reading a verdict honestly, picking a plugin, troubleshooting): read the one that \
 fits before you start a task. dlnet_toolbox lists, searches and describes the classical domain functions \
 (HSI detectors, unmixing, band selection ...) with their paper citations. A file over 5 MB is written in pieces with dlnet_write_file \

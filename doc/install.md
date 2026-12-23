@@ -208,7 +208,7 @@ The workspace is the volume, so datasets and results stay between sessions. See 
 The image's default command is `dlnet ui --workspace /workspace --no-browser`: **the dashboard and the MCP server run together in the container**, and the MCP server starts by itself when the dashboard opens (it can be turned off on the AI page). You only need to publish two ports:
 
 ```bash
-podman run -d --name dlnet -p 127.0.0.1:8780:8780 -p 127.0.0.1:8781:8781 -v ./work:/workspace:Z --userns=keep-id:uid=1000,gid=1000 dlnet
+podman run -d --init --name dlnet -p 127.0.0.1:8780:8780 -p 127.0.0.1:8781:8781 -v ./work:/workspace:Z --userns=keep-id:uid=1000,gid=1000 dlnet
 ```
 
 The program runs as the non-root user `dlnet` (uid 1000); `--userns=keep-id:uid=1000,gid=1000` makes that user your own on the host, so the files in `work/` are yours. Open `http://127.0.0.1:8780/`; the **AI** page shows the MCP server address (`http://127.0.0.1:8781/mcp`), the token, the log, and the commands to register it with Claude Code / Codex / Antigravity running on your machine. View the log with `podman logs dlnet`, stop it with `podman stop dlnet`.
@@ -235,7 +235,7 @@ Properties inside the container:
 - the external port defaults to the same as the internal one. If you change the external port, tell the container: `-p 127.0.0.1:9000:8780 -e DLNET_UI_PUBLIC_PORT=9000` and `-p 127.0.0.1:9001:8781 -e DLNET_MCP_PUBLIC_PORT=9001`; the dashboard uses them to display the right address and accept the right Host. The dashboard only answers to the Host `127.0.0.1` / `localhost`; to use it from another machine, open an SSH tunnel to that port, do not publish it to the network;
 - inside the image, the dashboard and the MCP server listen on 0.0.0.0 so the forwarded port can reach them; always write `127.0.0.1:` before the published port. The MCP server always has a token;
 - the dashboard cannot edit the configuration files of Claude / Codex / Antigravity because they are on the host machine. The client card shows a command to copy and run on the host (for example `claude mcp add --transport http dlnet http://127.0.0.1:8781/mcp --header "Authorization: Bearer <token>"`); the status (connected / ready) is still taken from the server's real activity;
-- to run only the MCP server, without the dashboard: `podman run --rm -p 127.0.0.1:8781:8781 -v ./work:/workspace:Z -e DLNET_TOKEN=<token> dlnet serve --host 0.0.0.0 --workspace /workspace`.
+- to run only the MCP server, without the dashboard: `podman run --rm --init -p 127.0.0.1:8781:8781 -v ./work:/workspace:Z -e DLNET_TOKEN=<token> dlnet serve --host 0.0.0.0 --workspace /workspace`.
 
 ### 5. Update to a new version
 

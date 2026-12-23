@@ -270,7 +270,7 @@ class FakeService:
         self.cancel_then_fail = cancel_then_fail
         self.proto = None
 
-    def call(self, name, args, progress, cancelled):
+    def call(self, name, args, progress, cancelled, caller=None):
         progress(1, total=4, message="step")
         if self.cancel_then_fail:
             self.proto.cancel(None, 9)

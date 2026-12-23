@@ -443,7 +443,7 @@ NEW_FAILURES = (
     "gh-missing", "gh-not-signed-in", "git-conflict", "vendor-hand-edited", "ide-missing",
     "jupyter-missing", "port-busy", "low-memory",
 )  # fmt: skip
-JOURNEYS = ("J1", "J2", "J3", "J4", "J5", "J6", "J7", "J8", "J9", "J11")
+JOURNEYS = ("J1", "J2", "J3", "J4", "J5", "J6", "J7", "J8", "J9", "J10", "J11")
 
 
 def test_new_axis_values_exist(spec):

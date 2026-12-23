@@ -1,7 +1,7 @@
 # DLNet in a container (Podman or Docker), CPU. The official image: the dashboard AND the MCP server.
 #
 #   podman build -t dlnet -f Containerfile .
-#   podman run -d --name dlnet -p 127.0.0.1:8780:8780 -p 127.0.0.1:8781:8781 \
+#   podman run -d --init --name dlnet -p 127.0.0.1:8780:8780 -p 127.0.0.1:8781:8781 \
 #       -v dlnet-work:/workspace:Z dlnet           # dashboard http://127.0.0.1:8780/, MCP http://127.0.0.1:8781/mcp
 #   podman run --rm -v ./work:/workspace:Z dlnet design --data data.csv --target y --budget 10m --out runs/a
 #

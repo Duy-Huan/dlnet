@@ -8,11 +8,14 @@ port is reported with the program that holds it and the user picks another with 
 from __future__ import annotations
 
 import contextlib
+import os
 import socket
 
 DASHBOARD = 8780
 MCP = 8781
+ALIASES = {"leafgit": ("leafgit", "lgit")}  # the names LeafGit's program goes by
 LEGACY_DASHBOARD = 8766  # before v2.10.0
+LEAFGIT = 8765  # LeafGit's default port (its own setting wins; DLNet never uses it)
 LEGACY_MCP = 8765  # before v2.10.0; LeafGit's port, so DLNet no longer uses it
 
 
@@ -36,6 +39,28 @@ def holder(port: int) -> str:
     if name.startswith("python") and "-m" in argv[:-1]:
         name = argv[argv.index("-m") + 1]
     return f"{name} (pid {pid})" if name else f"pid {pid}"
+
+
+def _name_of(port: int) -> tuple[str, int | None]:
+    from . import selfmanage
+
+    pid = selfmanage.listener_pid(port)
+    if pid is None:
+        return "", None
+    argv = selfmanage.cmdline(pid).split()
+    name = argv[0].replace("\\", "/").rsplit("/", 1)[-1] if argv else ""
+    if name.startswith("python") and "-m" in argv[:-1]:
+        name = argv[argv.index("-m") + 1]
+    return name, pid
+
+
+def held_by(port: int, program: str) -> bool:
+    """Whether `program` (`dlnet`, `leafgit`) is the one that listens on `port`. DLNet's own
+    process (the dashboard asking about its own port) counts as `dlnet`."""
+    name, pid = _name_of(port)
+    if program == "dlnet" and pid == os.getpid():
+        return True
+    return name.lower().removesuffix(".exe") in ALIASES.get(program, (program,))
 
 
 def busy_message(port: int, what: str, flag: str = "--port") -> str | None:

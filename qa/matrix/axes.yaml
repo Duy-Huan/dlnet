@@ -90,6 +90,7 @@ journeys:
   J7: [cli, mcp-stdio, mcp-http, ui]
   J8: [cli, ui]
   J9: [cli, mcp-stdio, mcp-http, ui]
+  J10: [cli, mcp-stdio, mcp-http, ui]
   J11: [cli, mcp-http, ui]
 
 exhaustive:

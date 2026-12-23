@@ -198,7 +198,7 @@ def test_stray_prints_and_children_cannot_corrupt_stdout(tmp_path):
     script = (
         "import os, sys\n"
         "from dlnet import cli, mcp_tools\n"
-        "def call(self, name, a, progress=None, cancelled=None):\n"
+        "def call(self, name, a, progress=None, cancelled=None, caller=None):\n"
         "    print('NOISE')\n"
         '    os.system("echo CHILD; cat >/dev/null")\n'
         "    return {'ok': True}\n"

@@ -1,4 +1,4 @@
-"""Titles, covered flows and timeouts of the journeys J1..J9, J11 (what `scenarios.py` needs; the steps
+"""Titles, covered flows and timeouts of the journeys J1..J11 (what `scenarios.py` needs; the steps
 themselves are in `support/journey.py`, which runs inside the installed product and so cannot be imported
 by the generator without torch-free care)."""
 
@@ -12,6 +12,7 @@ TITLES = {
     "J7": "uninstall, reinstall, the workspace stays intact",
     "J8": "project and git: project new, commit, experiment worktree, project check",
     "J9": "MLflow: mlflow set, trials record epochs, params and artifacts; server lost mid-run, mlflow sync completes it",
+    "J10": "experiment cycle: start two experiments, validate (a tie is blocked), merge the better one into main, close the tie",
     "J11": "next to LeafGit: something on 8765, dlnet ui on 8780, dlnet serve on 8781, doctor clean, a busy port names its holder",
 }
 COVERS = {
@@ -30,6 +31,7 @@ COVERS = {
     "J7": ["lifecycle:uninstall", "lifecycle:reinstall", "cli:uninstall"],
     "J8": ["cli:project", "cli:git", "cli:worktree"],
     "J9": ["cli:mlflow", "mcp:tool:dlnet_mlflow", "cli:mlflow:--uri", "cli:trials"],
+    "J10": ["cli:exp", "mcp:tool:dlnet_experiment"],
     "J11": ["cli:ui", "cli:serve", "cli:doctor", "cli:ui:--port", "cli:serve:--port"],
 }
 TIMEOUT = {
@@ -42,5 +44,6 @@ TIMEOUT = {
     "J7": 1800,
     "J8": 600,
     "J9": 1500,
+    "J10": 1800,
     "J11": 600,
 }

@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from . import guard
 from .repo import branches as repo_branches
 from .repo import changed_files, current_branch, repo_root, run_git
 
@@ -49,6 +50,7 @@ def switch_branch(
 def delete_branch(repo: Path | str, name: str) -> dict[str, Any]:
     """Delete a merged branch (`git branch -d`; never force-deletes unmerged work)."""
     root = repo_root(repo)
+    guard.check_agent_write(root, "delete a branch")
     run_git(root, ["branch", "-d", name])
     return {"deleted": name}
 
@@ -106,6 +108,7 @@ def stash_apply(
 ) -> dict[str, Any]:
     """Apply (or pop) a stash entry."""
     root = repo_root(repo)
+    guard.check_agent_write(root, "apply a stash")
     verb = "pop" if pop else "apply"
     out = run_git(root, ["stash", verb, ref]).stdout.strip()
     return {"ref": ref, "popped": pop, "output": out}
