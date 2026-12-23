@@ -7,9 +7,10 @@ import json
 import os
 import secrets
 import socket
+import sys
 from pathlib import Path
 
-from . import service
+from . import ports, service
 
 UPLOAD_LIMIT = 8 * 1024**3
 
@@ -60,7 +61,7 @@ def save_state(st: dict) -> None:
     tmp.replace(f)
 
 
-MCP_DEFAULTS = {"port": 8765, "lan": False, "max_jobs": 1, "max_budget": "12h", "allow_fetch": False,
+MCP_DEFAULTS = {"port": ports.MCP, "lan": False, "max_jobs": 1, "max_budget": "12h", "allow_fetch": False,
                 "autostart": False}  # fmt: skip
 
 
@@ -76,6 +77,12 @@ def mcp_settings() -> dict:
         **mcp_defaults(),
         **{k: v for k, v in (st.get("mcp") or {}).items() if k in (*MCP_DEFAULTS, "token")},
     }
+    if cfg["port"] == ports.LEGACY_MCP:  # v2.10.0: 8765 is LeafGit's; a chosen other port is kept
+        cfg["port"] = ports.MCP
+        st["mcp"] = cfg
+        save_state(st)
+        print(f"[dlnet] MCP port {ports.LEGACY_MCP} -> {ports.MCP} (8765 belongs to LeafGit); "
+              "re-register HTTP clients with `dlnet mcp register <client>`", file=sys.stderr)  # fmt: skip
     if os.environ.get("DLNET_TOKEN") and cfg.get("token") != os.environ["DLNET_TOKEN"]:
         cfg["token"] = os.environ[
             "DLNET_TOKEN"

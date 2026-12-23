@@ -2,7 +2,7 @@
 #   rootless:  cp dlnet.container ~/.config/containers/systemd/ && systemctl --user daemon-reload
 #              systemctl --user start dlnet        (loginctl enable-linger $USER to keep it after logout)
 #   rootful:   cp dlnet.container /etc/containers/systemd/ && systemctl daemon-reload && systemctl start dlnet
-# Dashboard http://127.0.0.1:8766/ , MCP http://127.0.0.1:8765/mcp . Needs Podman 4.4 or newer.
+# Dashboard http://127.0.0.1:8780/ , MCP http://127.0.0.1:8781/mcp . Needs Podman 4.4 or newer.
 [Unit]
 Description=DLNet dashboard and MCP server
 After=network-online.target
@@ -10,14 +10,14 @@ After=network-online.target
 [Container]
 Image=ghcr.io/duy-huan/dlnet:latest
 ContainerName=dlnet
-PublishPort=127.0.0.1:8766:8766
-PublishPort=127.0.0.1:8765:8765
+PublishPort=127.0.0.1:8780:8780
+PublishPort=127.0.0.1:8781:8781
 Volume=dlnet-work.volume:/workspace:Z
 # the Google Colab login (Lab page) lives in its own volume
 Volume=dlnet-colab.volume:/colab:Z
 AutoUpdate=registry
 # liveness: the MCP server's /healthz (no token needed; the dashboard starts it with the container)
-HealthCmd=python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8765/healthz', timeout=5)"
+HealthCmd=python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8781/healthz', timeout=5)"
 HealthInterval=30s
 HealthTimeout=10s
 HealthRetries=3

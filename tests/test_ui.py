@@ -552,6 +552,9 @@ def test_ui_command_starts_and_stops(tmp_path, monkeypatch, capsys):
         s.listen()
         busy = s.getsockname()[1]
         assert cli.main(["ui", "--port", str(busy), "--no-browser"]) == 2
+    assert "is in use by" in capsys.readouterr().err
+    # an address this machine does not have: the bind itself fails
+    assert cli.main(["ui", "--bind", "203.0.113.9", "--port", "0", "--no-browser"]) == 2
     assert "cannot listen" in capsys.readouterr().err
     assert ui_server.load_state()["recent"][0] == str((tmp_path / "w").resolve())
 

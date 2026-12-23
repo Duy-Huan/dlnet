@@ -27,13 +27,13 @@ def test_image_runs_the_dashboard_and_mcp_server_by_default():
     cf = (ROOT / "Containerfile").read_text()
     assert 'CMD ["ui", "--workspace", "/workspace", "--no-browser"]' in cf
     assert "DLNET_CONTAINER=1" in cf and "DLNET_UI_STATE=/workspace/" in cf
-    assert "EXPOSE 8766 8765" in cf
+    assert "EXPOSE 8780 8781" in cf
 
 
 def test_compose_and_quadlet_publish_both_ports_on_loopback_only():
     for f in ("compose.yaml", "packaging/container/dlnet.container"):
         text = (ROOT / f).read_text()
-        assert "127.0.0.1:8766:8766" in text and "127.0.0.1:8765:8765" in text, f
+        assert "127.0.0.1:8780:8780" in text and "127.0.0.1:8781:8781" in text, f
         assert "/workspace" in text and "ghcr.io/duy-huan/dlnet" in text, f
     assert (ROOT / "packaging/container/dlnet-work.volume").exists()
     assert (ROOT / "packaging/container/dlnet-colab.volume").exists()
@@ -91,9 +91,9 @@ def test_image_runs_as_a_non_root_user_with_no_world_writable_dirs():
     )
 
 
-def test_healthchecks_probe_the_mcp_healthz_on_8765():
+def test_healthchecks_probe_the_mcp_healthz_on_8781():
     """security-2: compose probed the dashboard page with a token-less GET; Quadlet had no check."""
     compose = (ROOT / "compose.yaml").read_text()
-    assert "http://127.0.0.1:8765/healthz" in compose and "8766/'" not in compose
+    assert "http://127.0.0.1:8781/healthz" in compose and "8780/'" not in compose
     quadlet = (ROOT / "packaging/container/dlnet.container").read_text()
-    assert re.search(r"^HealthCmd=.*http://127\.0\.0\.1:8765/healthz", quadlet, re.MULTILINE)
+    assert re.search(r"^HealthCmd=.*http://127\.0\.0\.1:8781/healthz", quadlet, re.MULTILINE)

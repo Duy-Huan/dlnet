@@ -34,7 +34,7 @@ Install one of:
   - DLNet:  https://github.com/Duy-Huan/DLNet/releases   (installer for Windows, macOS, Linux)
   - Podman: https://podman.io/docs/installation
   - Docker: https://docs.docker.com/get-docker/
-Or point at a server that is already running: dlnet-mcp --url http://127.0.0.1:8765/mcp --token <token>
+Or point at a server that is already running: dlnet-mcp --url http://127.0.0.1:8781/mcp --token <token>
 `;
 
 class UsageError extends Error {}

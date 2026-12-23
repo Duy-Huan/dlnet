@@ -3,7 +3,7 @@
 The dashboard lets you use DLNet **through the interface alone**: pick a folder, import data, run every CLI command from a form, follow the log live, see every network you have designed, and manage the MCP server and AI clients (Claude Code, Codex, Antigravity). It reads and writes the same working directory as the CLI, so runs started in a terminal or by an AI show up here too. Every action shows the equivalent CLI command.
 
 ```bash
-dlnet ui                                    # opens http://127.0.0.1:8766 in the browser
+dlnet ui                                    # opens http://127.0.0.1:8780 in the browser
 dlnet ui --workspace ~/research/hsi-paper   # open a specific workspace
 dlnet ui --port 9000 --no-browser
 ```
@@ -111,7 +111,7 @@ The DLNet skills (`dlnet skills`, the MCP tool `dlnet_skills`) have no page of t
 | Stdio through npx | `npx -y @winxkin/dlnet` | launcher package `@winxkin/dlnet` on npm; if npx cannot start it use the next line |
 | Stdio through the CLI | `dlnet mcp --stdio` | the agent starts DLNet itself and talks over stdin/stdout; needs `dlnet` on its PATH |
 | HTTP | the server URL plus `Authorization: Bearer <token>` | the token is hidden on screen until you press Show; Copy always copies the real one |
-| Podman | `podman run --rm -p 127.0.0.1:8765:8765 -v ./work:/workspace:Z -e DLNET_TOKEN=<token> dlnet serve --host 0.0.0.0 --workspace /workspace` | only the MCP server, in a container |
+| Podman | `podman run --rm -p 127.0.0.1:8781:8781 -v ./work:/workspace:Z -e DLNET_TOKEN=<token> dlnet serve --host 0.0.0.0 --workspace /workspace` | only the MCP server, in a container |
 
 The stdio entries are the transport of the native stdio feature and the npm launcher; the dashboard only shows the commands.
 
