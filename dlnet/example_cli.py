@@ -4,6 +4,7 @@ dlnet example list [--json]
 dlnet example show <field>/<topic> [--json]
 dlnet example open <field>/<topic> --to <dir> [--name N] [--git]
                                    [--github create|<owner>/<name>] [--private|--public] [--json]
+                                   [--jupyter [--no-browser] [--port N] [--ip 127.0.0.1]]
 dlnet example data <field>/<topic> [--to <dir>] [--json]
 dlnet example check <path> [--json]
 dlnet example run <path> [--out <ipynb>] [--timeout N] [--json]
@@ -11,8 +12,12 @@ dlnet example run <path> [--out <ipynb>] [--timeout N] [--json]
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -48,9 +53,56 @@ def add_parser(sub: Any) -> None:
     vis = p.add_mutually_exclusive_group()
     vis.add_argument("--public", action="store_true", help="open --github: public repo (default)")
     vis.add_argument("--private", action="store_true", help="open --github: private repo")
+    p.add_argument(
+        "--jupyter",
+        action="store_true",
+        help="open: after opening, start `jupyter lab` with the lab folder as its root (needs dlnet[notebook])",
+    )
+    p.add_argument(
+        "--no-browser", action="store_true", help="open --jupyter: do not open a browser tab"
+    )
+    p.add_argument("--port", type=int, help="open --jupyter: port of the Jupyter server")
+    p.add_argument(
+        "--ip",
+        help="open --jupyter: address to bind (default 127.0.0.1; any other address is exposed to the network)",
+    )
     p.add_argument("--out", help="run: path to write the executed .ipynb")
     p.add_argument("--timeout", type=int, default=600, help="run: per-cell timeout in seconds")
     p.add_argument("--json", action="store_true", help="print JSON output")
+
+
+_LOOPBACK = ("127.0.0.1", "localhost", "::1")
+
+
+def _jupyter_command() -> list[str]:
+    """`jupyter lab` from PATH, else `python -m jupyterlab` of this interpreter, else E-JUPYTER-MISSING."""
+    exe = shutil.which("jupyter")
+    if exe:
+        return [exe, "lab"]
+    if importlib.util.find_spec("jupyterlab") is not None:
+        return [sys.executable, "-m", "jupyterlab"]
+    raise CliError(
+        'jupyter lab is not installed; run: pip install "dlnet[notebook]"',
+        error_id="E-JUPYTER-MISSING",
+    )
+
+
+def _launch_jupyter(args: Any, cmd: list[str], root: Path) -> int:
+    ip = args.ip or "127.0.0.1"
+    cmd = [*cmd, f"--ServerApp.root_dir={root}", f"--ip={ip}"]
+    if args.port is not None:
+        cmd.append(f"--port={args.port}")
+    if args.no_browser:
+        cmd.append("--no-browser")
+    if ip not in _LOOPBACK:
+        print(
+            f"warning: Jupyter binds {ip}, which other machines on the network can reach",
+            file=sys.stderr,
+        )
+    try:
+        return int(subprocess.call(cmd, cwd=str(root)))
+    except KeyboardInterrupt:
+        return 130
 
 
 def _need(args: Any, what: str) -> str:
@@ -84,6 +136,9 @@ def _cmd_show(args: Any) -> int:
 
 def _cmd_open(args: Any) -> int:
     target = _need(args, "<field>/<topic>")
+    if not args.jupyter and (args.no_browser or args.port is not None or args.ip):
+        raise CliError("--no-browser, --port and --ip need --jupyter", error_id="E-ARGS-INVALID")
+    jupyter_cmd = _jupyter_command() if args.jupyter else None  # fail before copying anything
     visibility = "private" if args.private else "public"
     ws = os.environ.get("DLNET_WORKSPACE")
     try:
@@ -107,7 +162,9 @@ def _cmd_open(args: Any) -> int:
     if args.json:
         print(json.dumps(res, indent=2))
     else:
-        print(f"opened {res['example_id']} -> {res['dest']}")
+        print(f"opened {res['example_id']} -> {res['dest']}", flush=True)
+    if jupyter_cmd:
+        return _launch_jupyter(args, jupyter_cmd, Path(res["dest"]))
     return 0
 
 

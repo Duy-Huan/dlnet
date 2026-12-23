@@ -19,6 +19,15 @@ class Entry:
 
 
 CATALOG: dict[str, Entry] = {
+    "E-MLFLOW-UNREACHABLE": Entry(
+        "The MLflow server did not answer within 3 seconds, or answered with an error.",
+        "Check the address with `dlnet mlflow status`; training is not affected, and "
+        "`dlnet mlflow sync` records the runs once the server is back.",
+    ),
+    "E-MLFLOW-AUTH": Entry(
+        "The MLflow server refused the token or the user name and password.",
+        "Set them again with `dlnet mlflow set --token ...` (or --username and --password).",
+    ),
     "E-PLUGIN-UNKNOWN": Entry(
         "The --plugin name is not one of the installed data plugins.",
         "Use --plugin auto, or one of the names listed in the message.",
@@ -194,6 +203,10 @@ CATALOG: dict[str, Entry] = {
     "E-NOTEBOOK-EXTRA": Entry(
         "This notebook sync or execution step needs the optional `dlnet[notebook]` packages.",
         "Install them with `pip install 'dlnet[notebook]'` (jupyterlab, nbclient, nbformat, jupytext).",
+    ),
+    "E-JUPYTER-MISSING": Entry(
+        "`dlnet example open --jupyter` needs JupyterLab and it was not found on PATH or in this Python.",
+        'Install it with `pip install "dlnet[notebook]"` and run the command again.',
     ),
 }
 

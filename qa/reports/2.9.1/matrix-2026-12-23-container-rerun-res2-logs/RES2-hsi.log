@@ -1,0 +1,35 @@
+NOTE dataset hsi: 2304 samples, plugin hsi, budget 180s
+OK the design finishes
+OK no traceback anywhere in the run
+OK wall clock stays within 1.35 x the budget (plus start-up)
+NOTE wall clock 170s for a 180s budget
+OK the leaderboard lists the requested Top-3
+OK classical reference baselines are listed
+OK the leaderboard has a Verdict section
+BAD the verdict names the best reference and the noise: 
+
+**Inconclusive: the test numbers are optimistic.** The extra splits of this data type re-split all rows, so some test rows were used to select the architecture and epochs; no win over the reference is declared from them. Run with --cv-splits 1 for an honest test.
+
+top1 was ranked at 30 epochs, not
+BAD the verdict states win / no win in words: 
+
+**Inconclusive: the test numbers are optimistic.** The extra splits of this data type re-split all rows, so some test rows were used to select the architecture and epochs; no win over the reference is declared from them. Run with --cv-splits 1 for an honest test.
+
+top1 was ranked at 30 epochs, not
+NOTE verdict: does not clearly beat svm_rbf_spectral (val margin -0.01042, noise 0.22869, test margin -0.04453)
+NOTE top1 top1_zoo_ghost_bottleneck: val 0.82292 +/- 0.22869, test {'accuracy': 0.8101, 'balanced_accuracy': 0.74067, 'kappa': 0.75924, 'score': 0.8101}, params 13774
+BAD every warning tells the researcher what to do (budget, flag or action): ['With a block split (--split block) validation and test are different spatial blocks, so the validation ranking may not transfer to test (different areas can differ in class mix and spectra); read the test margin with that in mind.', 'Optimistic test numbers: the extra splits of this data type re-split all rows, so some test rows were used to select the architecture and epochs. The beats-reference verdict does not use them (needs a single split).']
+NOTE warning: With a block split (--split block) validation and test are different spatial blocks, so the validation ranking may not transfer to test (different areas can differ in class mix and spectra); read the test margin with that in mind.
+NOTE warning: Optimistic test numbers: the extra splits of this data type re-split all rows, so some test rows were used to select the architecture and epochs. The beats-reference verdict does not use them (needs a single split).
+OK the Budget section records the thread count of the run (the user guide says it does; the result depends on it)
+OK results.tex and the training notebook are written
+OK a top1 package is exported
+OK the package's own tests pass (run without pytest, which the bundle lacks)
+OK train.py trains the package on the data
+NOTE train.py 6 epochs: 2s
+OK predict.py writes predictions
+OK the two epoch-budget designs finish
+OK same seed, -b 200ep: the leaderboard repeats exactly
+OK another seed: the top-1 score stays within 3 x the reported noise
+NOTE seed 1 vs seed 2 (200ep): top1 top1_cnn1d 0.8016 vs top1_zoo_dw_sep 1.0000 (noise 0.21677)
+RES2_HSI DONE ok=15 bad=3

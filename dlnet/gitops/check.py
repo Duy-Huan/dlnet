@@ -42,6 +42,9 @@ REQUIRED_GITIGNORE = (
     ".env",
 )
 
+# `data/*` (with `!data/README.md` exceptions) protects the data folder as well as `data/` does.
+_EQUIVALENT_IGNORES = {"data/": ("data/", "data/*")}
+
 SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("github_token", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b")),
     ("github_pat", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{22,}\b")),
@@ -92,7 +95,11 @@ def _missing_gitignore(root: Path) -> list[str]:
         if gi.is_file()
         else set()
     )
-    return [entry for entry in REQUIRED_GITIGNORE if entry not in existing]
+    return [
+        entry
+        for entry in REQUIRED_GITIGNORE
+        if not any(alt in existing for alt in _EQUIVALENT_IGNORES.get(entry, (entry,)))
+    ]
 
 
 def check_project(

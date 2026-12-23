@@ -171,7 +171,7 @@ def log_graph(
 ) -> list[dict[str, Any]]:
     """Return structured commit graph entries with parents, branches, and tags."""
     fmt = "%H%x1f%h%x1f%P%x1f%an%x1f%aI%x1f%s%x1f%D"
-    args = ["log", f"-n{limit}", f"--format={fmt}", "--decorate=short"]
+    args = ["log", f"-n{limit}", f"--format={fmt}", "--decorate=short", "--topo-order"]
     if all_refs:
         args.append("--all")
     res = run_git(repo, args, check=False)

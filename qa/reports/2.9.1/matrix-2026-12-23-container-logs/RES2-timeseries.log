@@ -1,0 +1,34 @@
+NOTE dataset timeseries: 600 samples, plugin timeseries, budget 120s
+OK the design finishes
+OK no traceback anywhere in the run
+OK wall clock stays within 1.35 x the budget (plus start-up)
+NOTE wall clock 178s for a 120s budget
+OK the leaderboard lists the requested Top-3
+OK classical reference baselines are listed
+OK the leaderboard has a Verdict section
+OK the verdict names the best reference and the noise
+OK the verdict states win / no win in words
+OK a claimed win is larger than the noise on validation and positive on test
+NOTE verdict: beats random_forest (val margin 0.38655, noise 0.00912, test margin 0.40984)
+NOTE top1 top1_itransformer: val 1.0 +/- 0.00912, test {'accuracy': 1.0, 'balanced_accuracy': 1.0, 'kappa': 1.0, 'score': 1.0}, params 10787
+OK every warning tells the researcher what to do (budget, flag or action)
+NOTE warning: Only 14 of 132 candidates could be trained within the budget; raise --budget, or lower --zoo / --per-family, or use --seeds N.
+OK the Budget section records the thread count of the run (the user guide says it does; the result depends on it)
+OK results.tex and the training notebook are written
+OK a top1 package is exported
+OK the package's own tests pass (run without pytest, which the bundle lacks)
+OK train.py trains the package on the data
+NOTE train.py 6 epochs: 6s
+OK predict.py writes predictions
+BAD the two epoch-budget designs finish: 0ep, hparams 0.0s/0ep, export 0.0s/0ep
+[notebook] /tmp/dlnet-qa.exYDwZ/research2/timeseries/rep_a/baselines.ipynb and architecture.svg in 2 package(s)
+[latex] /tmp/dlnet-qa.exYDwZ/research2/timeseries/rep_a/results.tex
+[done] 192 epochs, 80s  -> /tmp/dlnet-qa.exYDwZ/research2/timeseries/rep_a/leaderboard.md
+[verdict] beats_reference=True val_margin=0.38655 test_margin=0.40984
+
+[timeout after 800s]
+BAD same seed, -b 200ep: the leaderboard repeats exactly: top-1 differs: top1_itransformer val 1.0 test {'accuracy': 1.0, 'balanced_accuracy': 1.0, 'kappa': 1.0, 'score': 1.0} vs None val None test None
+OK same seed with --threads 1: the leaderboard repeats exactly
+OK another seed: the top-1 score stays within 3 x the reported noise
+NOTE seed 1 vs seed 2 (200ep): top1 top1_itransformer 1.0000 vs top1_itransformer 1.0000 (noise 0.00912)
+RES2_TIMESERIES DONE ok=18 bad=2

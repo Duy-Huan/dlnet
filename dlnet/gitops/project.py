@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -119,8 +120,14 @@ def new_project(
     default_branch: str = "main",
     work_branch: str = "dev",
     registry: Path | str | None = None,
+    agent_memory: bool = True,
+    lfs: bool = True,
+    extra_files: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Create a new DLNet project folder with standard config, agent notes, and git branches."""
+    """Create a new DLNet project folder with standard config, agent notes, and git branches.
+
+    `agent_memory=False` skips `AGENTS.md` and `.agents/`; `lfs=False` skips `.gitattributes`;
+    `extra_files` (relative path -> text) are written before the first commit (templates)."""
     pdir = Path(path).resolve()
     pdir.mkdir(parents=True, exist_ok=True)
     proj_name = (name or pdir.name).strip()
@@ -131,12 +138,16 @@ def new_project(
         "work_branch": work_branch,
     }
     (pdir / CONFIG_FILE).write_text(_dump_yaml(cfg), encoding="utf-8")
-    (pdir / "AGENTS.md").write_text(_DEFAULT_AGENTS_MD, encoding="utf-8")
-    agents_dir = pdir / ".agents"
-    agents_dir.mkdir(exist_ok=True)
-    (agents_dir / "README.md").write_text("Project memory for AI agents.\n", encoding="utf-8")
+    if agent_memory:
+        (pdir / "AGENTS.md").write_text(_DEFAULT_AGENTS_MD, encoding="utf-8")
+        agents_dir = pdir / ".agents"
+        agents_dir.mkdir(exist_ok=True)
+        (agents_dir / "README.md").write_text("Project memory for AI agents.\n", encoding="utf-8")
     (pdir / ".gitignore").write_text("\n".join(REQUIRED_GITIGNORE) + "\n", encoding="utf-8")
-    (pdir / ".gitattributes").write_text(_DEFAULT_GITATTRIBUTES, encoding="utf-8")
+    if lfs:
+        (pdir / ".gitattributes").write_text(_DEFAULT_GITATTRIBUTES, encoding="utf-8")
+    for rel, text in (extra_files or {}).items():
+        (pdir / rel).write_text(text, encoding="utf-8")
 
     branch_now = ""
     if git_init:

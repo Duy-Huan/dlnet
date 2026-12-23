@@ -135,6 +135,15 @@ def _train_on_session(
     if code == 0:
         for f in ("model.pt", "preprocess.json"):
             _download(name, "/content/trial/package/" + f, d / "package" / f)
+    from . import mlflow_cli
+
+    line = mlflow_cli.sync_quietly(
+        ws_root, d, t.get("name") or d.name, None if code == 0 else "FAILED"
+    )
+    if (
+        line
+    ):  # the Colab machine cannot reach your MLflow server: the results are recorded from here
+        say(line)
     return code
 
 
