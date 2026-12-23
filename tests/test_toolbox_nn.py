@@ -262,8 +262,16 @@ def test_crosscheck_never_claims_more_than_the_text_says():
     assert {"se", "basic_block", "cst_block", "tabm", "mamba_block", "dncnn_block"} <= yes
     # written from a paper, or only named under "Not ported": never cross-checked
     assert not ({"inn_coupling_block", "gcn", "gat", "cross_net", "plr_embed"} & yes)
-    assert rec["gla_block"]["status"] == "not cross-checked"
-    assert "does not name this op" in rec["gla_block"]["evidence"]
+    assert {
+        "gla_block",
+        "cheb_conv",
+        "agnn_conv",
+        "rebased_block",
+    } <= yes  # named in their paragraphs
+    assert (
+        rec["hgrn2_block"]["status"] == "not cross-checked"
+    )  # checked against our own recurrence only
+    assert "does not name this op" in rec["hgrn2_block"]["evidence"]
     assert rec["gcn"]["evidence"] == crosscheck.NONE_RECORDED
 
 
