@@ -112,11 +112,11 @@ def test_sync_missing_extra_raises_clear_error(tmp_path, monkeypatch):
     _block_imports(monkeypatch, {"jupytext", "nbformat"})
     p = tmp_path / "example.py"
     p.write_text("# %%\nprint(1)\n", encoding="utf-8")
-    with pytest.raises(MissingNotebookExtra, match="dlnet\\[notebook\\]"):
+    with pytest.raises(MissingNotebookExtra, match="pip install (jupytext|nbclient)"):
         py_to_ipynb(p)
     nb = tmp_path / "example.ipynb"
     nb.write_text("{}", encoding="utf-8")
-    with pytest.raises(MissingNotebookExtra, match="dlnet\\[notebook\\]"):
+    with pytest.raises(MissingNotebookExtra, match="pip install (jupytext|nbclient)"):
         ipynb_to_py(nb)
 
 
@@ -243,7 +243,7 @@ def test_runner_missing_extra_and_fake_execution(tmp_path, monkeypatch):
     )
 
     _block_imports(monkeypatch, {"nbclient", "nbformat"})
-    with pytest.raises(MissingNotebookExtra, match="dlnet\\[notebook\\]"):
+    with pytest.raises(MissingNotebookExtra, match="pip install (jupytext|nbclient)"):
         run_notebook(nb_path)
 
     _fake_nb_modules(monkeypatch, fail_execute=False)

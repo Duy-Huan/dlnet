@@ -254,7 +254,7 @@
  "examples.in_range": "(expected {lo} to {hi})",
  "examples.jupyter_cmd": "Command line that opens this example and starts Jupyter Lab",
  "examples.jupyter_copy": "Copy command",
- "examples.jupyter_hint": "The dashboard never starts Jupyter. Run this in a terminal to open the example and start Jupyter Lab in the new folder (needs: pip install \"dlnet[notebook]\").",
+ "examples.jupyter_hint": "The dashboard never starts Jupyter. Run this in a terminal to open the example and start Jupyter Lab in the new folder (needs: pip install jupyterlab).",
  "examples.jupyter_title": "Prefer Jupyter Lab? Copy the command line",
  "examples.lead": "Ready-made problems to start from. Open one as your own project in a folder outside DLNet.",
  "examples.log": "Run log",

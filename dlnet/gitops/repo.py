@@ -55,8 +55,20 @@ def run_git(
 
 def repo_root(path: Path | str) -> Path:
     """Return the resolved top-level directory of the git repository containing `path`."""
-    out = run_git(path, ["rev-parse", "--show-toplevel"]).stdout.strip()
-    return Path(out).resolve()
+    res = run_git(path, ["rev-parse", "--show-toplevel"], check=False)
+    if res.returncode == 0:
+        return Path(res.stdout.strip()).resolve()
+    folder = Path(path).resolve()
+    if not any((d / ".git").exists() for d in (folder, *folder.parents)):
+        raise GitError(
+            f"{folder} is not a git repository, and this command needs one; make it one with "
+            '`git init -b main && git add -A && git commit -m "start"` in that folder',
+            returncode=res.returncode,
+            stderr=res.stderr,
+        )
+    raise GitError(
+        (res.stderr or res.stdout).strip(), returncode=res.returncode, stderr=res.stderr
+    )  # a repository git refuses (ownership, a damaged .git): its own words say why
 
 
 def is_repo(path: Path | str) -> bool:

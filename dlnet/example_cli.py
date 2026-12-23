@@ -56,7 +56,7 @@ def add_parser(sub: Any) -> None:
     p.add_argument(
         "--jupyter",
         action="store_true",
-        help="open: after opening, start `jupyter lab` with the lab folder as its root (needs dlnet[notebook])",
+        help="open: after opening, start `jupyter lab` with the lab folder as its root (needs `pip install jupyterlab`)",
     )
     p.add_argument(
         "--no-browser", action="store_true", help="open --jupyter: do not open a browser tab"
@@ -82,7 +82,7 @@ def _jupyter_command() -> list[str]:
     if importlib.util.find_spec("jupyterlab") is not None:
         return [sys.executable, "-m", "jupyterlab"]
     raise CliError(
-        'jupyter lab is not installed; run: pip install "dlnet[notebook]"',
+        "jupyter lab is not installed; run: pip install jupyterlab",
         error_id="E-JUPYTER-MISSING",
     )
 

@@ -1,6 +1,6 @@
 """Percent-script (`example.py`) <-> Jupyter notebook (`example.ipynb`) sync.
 
-`jupytext` and `nbformat` belong to the optional `notebook` extra (`pip install 'dlnet[notebook]'`).
+`jupytext` and `nbformat` belong to the optional `notebook` extra (`pip install nbclient nbformat jupytext`).
 Parsing percent cells and building an nbformat-v4 dictionary work in pure Python so linting and
 static generation never require the extra; `py_to_ipynb` and `ipynb_to_py` require it and raise a
 clear `MissingNotebookExtra` error when absent.
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,16 @@ class Cell:
     source: str
 
 
+def _install_hint(missing: list[str]) -> str:
+    """How to get the packages. DLNet is not on PyPI, so no hint may name a `dlnet` package there."""
+    if getattr(sys, "frozen", False):
+        return (
+            "The installed DLNet program cannot load extra packages: run the lab without a notebook, "
+            "with `dlnet run-script example.py` in its folder or Run on the dashboard's Examples page"
+        )
+    return "Install it with: pip install " + " ".join(missing)
+
+
 def require_notebook_extra(*names: str) -> tuple[Any, ...]:
     """Import each optional notebook dependency or raise a clear install error."""
     loaded = []
@@ -40,7 +51,7 @@ def require_notebook_extra(*names: str) -> tuple[Any, ...]:
         joined = ", ".join(missing)
         raise MissingNotebookExtra(
             f"Optional dependency ({joined}) is required for notebook sync/execution. "
-            "Install it with: pip install 'dlnet[notebook]'"
+            + _install_hint(missing)
         )
     return tuple(loaded)
 
