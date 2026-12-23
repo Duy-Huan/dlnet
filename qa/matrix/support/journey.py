@@ -960,13 +960,14 @@ J9 = Journey("MLflow: set -> trials record -> server lost mid-run -> sync comple
 # ------------------------------------------------------------------ J10 the experiment cycle
 
 # stands in for the project's own scripts/train.py: the same call and run record, standard library
-# only (the clean machine has no torch), the scores come from values.json of the checkout
+# only (the clean machine has no torch), the scores come from values-<ID>.json of the checkout (one file
+# per experiment: two that change the same file conflict, as they should)
 J10_TRAIN = """import json, subprocess, sys
 from pathlib import Path
 
 exp_id = sys.argv[1]
 git = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True).stdout.strip()
-for seed, value in json.loads(Path("values.json").read_text()).items():
+for seed, value in json.loads(Path("values-" + exp_id + ".json").read_text()).items():
     folder = Path("runs") / exp_id / ("seed-" + seed)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "run.json").write_text(json.dumps({
@@ -1082,7 +1083,7 @@ def j10_start(c):
         ("E003", {1: 0.905, 2: 0.90, 3: 0.895}),
     ):
         wt = c.proj / ".dlnet" / "worktrees" / exp_id
-        (wt / "values.json").write_text(json.dumps(values))
+        (wt / f"values-{exp_id}.json").write_text(json.dumps(values))
         res = j10_exp(c, "train", exp_id)
         c.check(
             f"{exp_id} does not train from an uncommitted tree",
