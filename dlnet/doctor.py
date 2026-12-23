@@ -74,6 +74,11 @@ def check_device() -> list[dict]:
         except Exception:  # noqa: BLE001 - a check reports, it never crashes doctor
             cuda_ok = False
     if has_gpu and not cuda_ok and getattr(sys, "frozen", False):
+        from . import gpuenv
+
+        if gpuenv.state()["state"] == "ready":  # the program runs there: `gpu environment` says how
+            return [check("device", "device", "ok", f"{sc['kind']} (commands run in the GPU environment, "
+                          "see `gpu environment`)")]  # fmt: skip
         return [
             check("device", "device", "ok", f"{sc['kind']} (the bundled program runs on the CPU)")
         ]
@@ -86,9 +91,10 @@ def check_device() -> list[dict]:
 def check_gpu_env() -> list[dict]:
     """The installed program's GPU environment (`dlnet env setup`, dlnet/gpuenv.py): no GPU; a GPU
     and no environment; the environment is ready; or it is for another version of DLNet."""
-    if not getattr(sys, "frozen", False):
-        return []
     from . import envsetup, gpuenv
+
+    if not envsetup.installed_program():
+        return []
 
     sc = envsetup.scan()
     if sc["kind"] not in ("cuda", "rocm"):

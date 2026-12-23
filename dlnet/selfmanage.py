@@ -208,6 +208,13 @@ def detect_install(via: str | None = None) -> Install:
         return _make("container", "/", "DLNET_CONTAINER=1")
     if _frozen():
         return _frozen_kind(Path(sys.executable).resolve())
+    from . import gpuenv
+
+    handed_over = (
+        gpuenv.launcher()
+    )  # a server inside the GPU environment: the program is the rpm/deb/exe
+    if handed_over:
+        return _frozen_kind(Path(handed_over))
     return _source_kind()
 
 
@@ -245,7 +252,9 @@ def release_for_version(version: str) -> dict:
     """{"version", "source", "assets"} of the GitHub release v<version> (the wheel of THIS program)."""
     d = netutil.get_json(GITHUB_BY_TAG.format(tag=f"v{version}"))
     assets = {a["name"]: a["browser_download_url"] for a in d.get("assets", []) if a.get("name")}
-    return {"version": version, "source": "github", "assets": assets}
+    digests = {a["name"]: a["digest"].split(":", 1)[1].lower() for a in d.get("assets", [])
+               if a.get("name") and str(a.get("digest") or "").startswith("sha256:")}  # fmt: skip
+    return {"version": version, "source": "github", "assets": assets, "digests": digests}
 
 
 def current_version(kind: str) -> str:
@@ -266,6 +275,13 @@ def asset_for(kind: str, version: str, osn: str, arch: str) -> str | None:
 
 def wheel_url(assets: dict) -> str | None:
     return next((u for n, u in assets.items() if n.endswith(".whl")), None)
+
+
+def wheel_digest(release: dict) -> str | None:
+    """The sha256 GitHub reports for the wheel of a release (`digests` of release_for_version)."""
+    name = next((n for n in release["assets"] if n.endswith(".whl")), None)
+    digest = (release.get("digests") or {}).get(name or "")
+    return digest if digest and re.fullmatch(r"[0-9a-f]{64}", digest) else None
 
 
 def parse_sums(text: str) -> dict:

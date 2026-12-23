@@ -112,6 +112,12 @@ def program(client: str) -> str | None:
     return None
 
 
+def _launcher() -> str | None:
+    from . import gpuenv
+
+    return gpuenv.launcher()
+
+
 def stdio_command(workspace: str | None = None) -> tuple[str, list[str]]:
     """The command a client runs to start the stdio server: `dlnet` when it is on PATH (clients
     often have a short PATH, so its full path), else this interpreter with `-m dlnet`."""
@@ -120,6 +126,8 @@ def stdio_command(workspace: str | None = None) -> tuple[str, list[str]]:
         command, args = found, []
     elif getattr(sys, "frozen", False):  # the installed program is `dlnet`: there is no `-m`
         command, args = sys.executable, []
+    elif handed_over := _launcher():  # in the GPU environment: the installed program
+        command, args = handed_over, []
     else:
         command, args = sys.executable, ["-m", "dlnet"]
     args = [*args, "mcp", "--stdio"]

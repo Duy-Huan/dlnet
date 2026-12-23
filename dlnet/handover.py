@@ -22,6 +22,7 @@ from pathlib import Path
 BUNDLED_COMMANDS = ("env", "update", "uninstall", "doctor", "version", "completion", "run-script")
 BUNDLED_FLAGS = ("--version", "-V", "-h", "--help")
 MARKER = "dlnet-gpu.json"  # gpuenv.MARKER (literal: this module must stay light)
+LAUNCHER_ENV = "DLNET_LAUNCHER"  # gpuenv.LAUNCHER_ENV: the installed program that handed over
 
 
 def _say(msg: str) -> None:
@@ -59,8 +60,14 @@ def _child_env() -> dict:
     from .cli_util import child_env
 
     env = child_env()
-    for key in [k for k in env if k.startswith("_PYI_")] + ["PYTHONHOME", "_MEIPASS2"]:
-        env.pop(key, None)  # variables of the bundle's bootloader mean nothing to a plain Python
+    for key in [k for k in env if k.startswith("_PYI_")] + [
+        "PYTHONHOME",
+        "_MEIPASS2",
+        "PYTHONPATH",
+    ]:
+        env.pop(key, None)  # the bootloader's variables mean nothing to a plain Python, and a
+        # PYTHONPATH of the user would put foreign code before the environment's own packages
+    env[LAUNCHER_ENV] = str(Path(sys.executable).resolve())  # who handed over (gpuenv.launcher)
     return env
 
 
@@ -111,7 +118,9 @@ def maybe(argv: list[str] | None = None) -> None:
         _say(f"the interpreter {python} of the GPU environment is missing: running the bundled CPU "
              "program (`dlnet env setup` makes it again)")  # fmt: skip
         return
-    full = [str(python), "-m", "dlnet", *argv]
+    # -P: `-m` would put the current folder first on sys.path, which the frozen program never did (a
+    # user's folder with a `dlnet/` package or a `random.py` would run instead of DLNet / the stdlib)
+    full = [str(python), "-P", "-m", "dlnet", *argv]
     env = _child_env()
     if os.name == "nt":  # pragma: no cover - windows
         _run_windows(full, env)

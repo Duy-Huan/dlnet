@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from dlnet import __version__, doctor, envsetup, gpuenv, handover, selfmanage
+from dlnet import __version__, doctor, envsetup, gpuenv, handover, selfmanage, service
 
 SMI_LIST = "0, NVIDIA GeForce RTX 3060, 12288, 620.85.02\n"
 SMI_TEXT = "| NVIDIA-SMI 620.85.02  Driver Version: 620.85.02  CUDA UMD Version: 13.5 |"
@@ -132,7 +132,7 @@ def test_wheel_url_override_and_the_wheel_of_the_github_release(machine, monkeyp
                            {"name": "dlnet.whl", "browser_download_url": "https://x/dlnet.whl"}]}  # fmt: skip
 
     monkeypatch.setattr(selfmanage.netutil, "get_json", release)
-    assert gpuenv.wheel_spec() == "dlnet[design] @ https://x/dlnet.whl"
+    assert gpuenv.wheel_spec() == "dlnet[design] @ https://x/dlnet.whl"  # no digest reported
     assert asked == [f"https://api.github.com/repos/{selfmanage.REPO}/releases/tags/v{__version__}"]
     monkeypatch.setattr(selfmanage.netutil, "get_json", lambda url: {"assets": []})
     with pytest.raises(envsetup.EnvError, match="DLNET_WHEEL"):
@@ -418,7 +418,7 @@ def test_the_frozen_program_runs_the_command_in_the_gpu_environment(ready, tmp_p
         handover.maybe(["design", "--data", "x.csv", "--json"])
     ((path, argv, env),) = ready
     vpy = str(tmp_path / "gpu" / "bin" / "python")
-    assert path == vpy and argv == [vpy, "-m", "dlnet", "design", "--data", "x.csv", "--json"]
+    assert path == vpy and argv == [vpy, "-P", "-m", "dlnet", "design", "--data", "x.csv", "--json"]
     assert env["LD_LIBRARY_PATH"] == "/usr/lib/mine"  # the bundle's own libraries do not leak
     assert "_PYI_ARCHIVE_FILE" not in env
     assert capsys.readouterr().out == ""
@@ -428,7 +428,7 @@ def test_the_arguments_default_to_sys_argv(ready, monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "argv", ["dlnet", "serve", "--stdio"])
     with pytest.raises(SystemExit):
         handover.maybe()
-    assert ready[0][1][2:] == ["dlnet", "serve", "--stdio"]
+    assert ready[0][1][3:] == ["dlnet", "serve", "--stdio"]
 
 
 @pytest.mark.parametrize(
@@ -593,6 +593,9 @@ def test_doctor_reports_the_real_state(machine, tmp_path, monkeypatch):
 def test_doctor_device_check_leaves_the_gpu_to_the_gpu_environment_check(machine):
     (c,) = doctor.check_device()
     assert c["status"] == "ok" and "bundled program runs on the CPU" in c["detail"]
+    _setup()  # once the environment is ready, the line must not say the CPU runs the commands
+    (c,) = doctor.check_device()
+    assert c["status"] == "ok" and "CPU" not in c["detail"] and "GPU environment" in c["detail"]
 
 
 def test_env_status_uses_the_environments_interpreter_never_dash_c_of_the_frozen_program(
@@ -646,6 +649,155 @@ def test_update_tells_to_run_env_setup(capsys, monkeypatch):
     args = types.SimpleNamespace(via=None, yes=True, json=False, check=False)
     selfmanage_cli.run_update(args)
     assert "dlnet env setup" in capsys.readouterr().out
+
+
+# ----------------------------------------------------------------------------- review of BUG-028
+
+
+def test_the_environment_is_started_without_the_current_folder_on_sys_path(tmp_path):
+    """`python -m dlnet` puts the current folder first on sys.path; the frozen program never did. A
+    project folder with a `dlnet/` package or a `random.py` must not run instead of DLNet."""
+    trap = tmp_path / "project"
+    (trap / "dlnet").mkdir(parents=True)
+    (trap / "dlnet" / "__init__.py").write_text("raise SystemExit('the project dlnet ran')\n")
+    (trap / "random.py").write_text("raise SystemExit('the project random ran')\n")
+    root = str(Path(__file__).resolve().parent.parent)
+    env = dict(os.environ, PYTHONPATH=root)
+    bad = subprocess.run([sys.executable, "-m", "dlnet", "--version"], check=False, cwd=trap, env=env,
+                         capture_output=True, text=True)  # fmt: skip
+    assert bad.returncode != 0 and "project" in bad.stderr + bad.stdout  # without -P: the trap
+    for cmd in (
+        [sys.executable, "-P", "-m", "dlnet", "--version"],
+        [*service.python(), "--version"],
+    ):
+        good = subprocess.run(cmd, check=False, cwd=trap, env=env, capture_output=True, text=True)
+        assert good.returncode == 0 and __version__ in good.stdout, (cmd, good.stderr)
+    assert "-P" in service.python()
+
+
+def test_the_child_environment_drops_pythonpath_and_names_the_launcher(
+    ready, monkeypatch, tmp_path
+):
+    monkeypatch.setenv("PYTHONPATH", "/somewhere/else")
+    with pytest.raises(SystemExit):
+        handover.maybe(["design"])
+    env = ready[0][2]
+    assert "PYTHONPATH" not in env
+    assert env[handover.LAUNCHER_ENV] == str(Path(sys.executable).resolve())
+
+
+@pytest.fixture
+def handed(machine, tmp_path, monkeypatch):
+    """A process the installed program handed over: not frozen, running in the environment, with the
+    program's path in DLNET_LAUNCHER and in the marker. `rpm` answers for `rpm -qf`."""
+    prog = tmp_path / "opt" / "dlnet" / "dlnet"
+    prog.parent.mkdir(parents=True)
+    prog.write_text("#!fake\n")
+    monkeypatch.setattr(sys, "executable", str(prog))
+    _setup()
+    monkeypatch.delattr(sys, "frozen")
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "gpu"))
+    monkeypatch.setenv(gpuenv.LAUNCHER_ENV, str(prog.resolve()))
+    monkeypatch.setattr(selfmanage, "run_cmd", lambda cmd: (0, ""))
+    monkeypatch.setattr(selfmanage, "_frozen_kind", lambda exe: selfmanage._make(
+        "rpm", exe.parent, f"asked for {exe}"))  # fmt: skip
+    return prog.resolve()
+
+
+def test_a_handed_over_process_knows_the_program_that_started_it(handed, tmp_path, monkeypatch):
+    assert gpuenv.launcher() == str(handed)
+    assert json.loads((tmp_path / "gpu" / gpuenv.MARKER).read_text())["launcher"] == str(handed)
+    assert service.python() == [str(handed)]
+    monkeypatch.setattr(gpuenv.shutil, "which", lambda name, path=None: None)
+    from dlnet import mcp_clients
+
+    assert mcp_clients.stdio_command()[0] == str(handed) and mcp_clients.stdio_command()[1][:2] == [
+        "mcp",
+        "--stdio",
+    ]
+
+
+def test_the_launcher_is_not_taken_from_just_any_environment_variable(
+    handed, tmp_path, monkeypatch
+):
+    other = tmp_path / "evil"
+    other.write_text("#!evil\n")
+    monkeypatch.setenv(gpuenv.LAUNCHER_ENV, str(other))  # not the program the marker names
+    assert gpuenv.launcher() is None and service.python()[:2] != [str(other)]
+    monkeypatch.setenv(gpuenv.LAUNCHER_ENV, str(handed))
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))  # not running in the GPU environment
+    assert gpuenv.launcher() is None
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "gpu"))
+    monkeypatch.delenv(gpuenv.LAUNCHER_ENV)
+    assert gpuenv.launcher() is None  # a plain venv install of DLNet
+    monkeypatch.setenv(gpuenv.LAUNCHER_ENV, str(handed))
+    (tmp_path / "gpu" / gpuenv.MARKER).chmod(0o666)  # a marker everybody can write
+    assert gpuenv.launcher() is None
+    (tmp_path / "gpu" / gpuenv.MARKER).chmod(0o644)
+    assert gpuenv.launcher() == str(handed)
+    handed.unlink()  # the program is gone
+    assert gpuenv.launcher() is None
+    (tmp_path / "gpu" / gpuenv.MARKER).unlink()
+    assert gpuenv.launcher() is None
+    monkeypatch.setattr(sys, "frozen", True, raising=False)  # the program itself has no launcher
+    assert gpuenv.launcher() is None
+
+
+def test_update_and_uninstall_from_a_handed_over_server_act_on_the_installed_program(handed):
+    inst = selfmanage.detect_install()
+    assert inst.kind == "rpm" and str(handed) in inst.how
+    assert inst.update_cmd[0][:3] == ["sudo", "dnf", "upgrade"]  # not `pip install -U` in the venv
+    assert inst.remove_cmd[0][:3] == ["sudo", "dnf", "remove"]
+    assert not any("pip" in part for cmd in inst.update_cmd + inst.remove_cmd for part in cmd)
+    assert doctor.check_install()[0]["detail"].startswith("rpm (")
+
+
+def test_doctor_and_env_from_a_handed_over_server_describe_the_installed_program(handed, tmp_path):
+    (c,) = doctor.check_gpu_env()  # the dashboard's doctor runs in this process
+    assert c["status"] == "ok" and "ready" in c["detail"] and str(tmp_path / "gpu") in c["detail"]
+    assert envsetup.scan()["env_dir"] == str(tmp_path / "gpu")  # not ~/.dlnet/env
+    st = envsetup.status()
+    assert st["env_dir"] == str(tmp_path / "gpu") and st["gpu_env"]["state"] == "ready"
+    with pytest.raises(envsetup.EnvError, match="inside the GPU environment.*terminal"):
+        envsetup.setup(log=lambda m: None)  # the running environment is not rebuilt from inside
+
+
+def test_the_handed_over_process_hands_over_nothing_again(handed, monkeypatch):
+    called = []
+    monkeypatch.setattr(handover.os, "execve", lambda *a: called.append(a))
+    handover.maybe(["design"])  # not frozen: the check is the first line and costs nothing
+    assert called == []
+    # the commands that stay in the program are started as the program: they stay there
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    for cmd in ("update", "uninstall", "doctor", "env"):
+        handover.maybe([cmd, "--json"])
+    assert called == []
+
+
+def test_wheel_spec_carries_the_digest_github_reports(machine, monkeypatch):
+    monkeypatch.delenv("DLNET_WHEEL")
+    digest = "ab" * 32
+    assets = [{"name": "dlnet.whl", "browser_download_url": "https://x/dlnet.whl",
+               "digest": f"sha256:{digest.upper()}"},
+              {"name": "DLNet.rpm", "browser_download_url": "https://x/r", "digest": "sha1:zz"}]  # fmt: skip
+    monkeypatch.setattr(selfmanage.netutil, "get_json", lambda url: {"assets": assets})
+    assert gpuenv.wheel_spec() == f"dlnet[design] @ https://x/dlnet.whl#sha256={digest}"
+    assets[0]["digest"] = "sha256:not-a-digest"  # a malformed digest is not passed to pip
+    assert gpuenv.wheel_spec() == "dlnet[design] @ https://x/dlnet.whl"
+    del assets[0]["digest"]
+    assert gpuenv.wheel_spec() == "dlnet[design] @ https://x/dlnet.whl"
+
+
+def test_after_env_setup_the_text_says_a_running_server_must_be_started_again(machine):
+    _, lines = _setup()
+    assert "must be started again" in lines[-1]
+
+
+def test_env_status_names_the_gpu_environments_folder_not_the_torch_target(machine, tmp_path):
+    from dlnet import env_cli
+
+    assert envsetup.scan()["env_dir"] == str(tmp_path / "gpu")
+    assert f"env folder: {tmp_path / 'gpu'}" in env_cli._text("scan", envsetup.scan())
 
 
 _ = stat

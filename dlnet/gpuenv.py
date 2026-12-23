@@ -23,6 +23,7 @@ import json
 import os
 import shutil
 import stat
+import sys
 import time
 from pathlib import Path
 
@@ -34,6 +35,7 @@ PYTHONS = tuple(f"python3.{m}" for m in range(15, 10, -1))  # tried after `pytho
 MIN_MINOR, MAX_MINOR = 11, 15
 NEED_GB = {"gpu": 6.0, "cpu": 2.0}
 WHEEL_ENV = "DLNET_WHEEL"
+LAUNCHER_ENV = "DLNET_LAUNCHER"  # set by handover.py for the process it starts in the environment
 STEPS = ("venv", "torch", "dlnet", "verify")
 
 
@@ -72,6 +74,29 @@ def trusted(path: Path) -> str | None:
     if not stat.S_ISLNK(st.st_mode) and st.st_mode & stat.S_IWOTH:
         return "is writable by everybody"
     return None
+
+
+def launcher() -> str | None:
+    """The installed program (rpm/deb/exe) that handed THIS process over to the GPU environment, or
+    None when this is not such a process.
+
+    A server that was handed over (`dlnet ui`, `serve`, `mcp`) lives in the environment, where DLNet
+    looks like a pip install in a venv: `update`, `uninstall`, `doctor` and `env` must still act on
+    and describe the installed program. The answer is trusted only when the process really runs in
+    the GPU environment (`sys.prefix` is its folder), the marker there is the user's own and names
+    the same program as `DLNET_LAUNCHER`: a variable from outside cannot redirect to another program."""
+    given = os.environ.get(LAUNCHER_ENV)
+    if not given or getattr(sys, "frozen", False):
+        return None
+    d = env_dir()
+    try:
+        inside = Path(sys.prefix).resolve() == d.resolve()
+    except OSError:  # pragma: no cover - a path that cannot be resolved
+        return None
+    marker = read_marker(d)
+    if not inside or marker is None or trusted(d / MARKER) or marker.get("launcher") != given:
+        return None
+    return given if Path(given).is_file() else None
 
 
 # ----------------------------------------------------------------------------- the system Python
@@ -133,7 +158,9 @@ def wheel_spec() -> str:
 
     found: str | None
     try:
-        found = selfmanage.wheel_url(selfmanage.release_for_version(__version__)["assets"])
+        rel = selfmanage.release_for_version(__version__)
+        found = selfmanage.wheel_url(rel["assets"])
+        digest = selfmanage.wheel_digest(rel)
         why = ""
     except (OSError, selfmanage.SelfManageError) as e:
         found, why = None, f": {e}"
@@ -142,7 +169,8 @@ def wheel_spec() -> str:
             f"cannot find the wheel of DLNet {__version__} on GitHub{why}. Download it, or set "
             f"{WHEEL_ENV}=<path or URL of dlnet-{__version__}-py3-none-any.whl>, and run `dlnet env setup` again"
         )
-    return f"dlnet[design] @ {found}"
+    # `#sha256=` makes pip check the wheel it downloads against the digest GitHub reports
+    return f"dlnet[design] @ {found}" + (f"#sha256={digest}" if digest else "")
 
 
 # ----------------------------------------------------------------------------- setup
@@ -287,11 +315,13 @@ def setup(wheel: str = "auto", index_url: str | None = None, dry_run: bool = Fal
     marker.write_text(json.dumps({
         "dlnet": __version__, "torch": after.get("version"), "torch_wanted": pl["torch"],
         "wheel": pl["wheel"], "python": " ".join(py), "time": time.time(),
+        "launcher": str(Path(sys.executable).resolve()),
         "gpus": [g["name"] for g in sc["gpus"]],
     }, indent=1), encoding="utf-8")  # fmt: skip
     (d / PARTIAL).unlink(missing_ok=True)
     log(f"[env] ready: torch {after.get('version')} on {', '.join(after.get('devices') or ['cpu'])} in {d}; "
-        "dlnet now runs there (DLNET_BUNDLED=1 runs the bundled CPU program)")  # fmt: skip
+        "dlnet now runs there (DLNET_BUNDLED=1 runs the bundled CPU program). A dashboard or MCP "
+        "server that is already running must be started again to use the GPU")  # fmt: skip
     return out
 
 

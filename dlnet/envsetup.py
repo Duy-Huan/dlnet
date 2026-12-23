@@ -146,13 +146,32 @@ def torch_version() -> str | None:
     return None
 
 
+def installed_program() -> bool:
+    """True in the installed program (rpm/deb/exe) and in a server it handed over to its GPU
+    environment (`gpuenv.launcher`): there the environment is `~/.dlnet/gpu`, not `env_dir()`."""
+    if getattr(sys, "frozen", False):
+        return True
+    from . import gpuenv
+
+    return gpuenv.launcher() is not None
+
+
 def scan() -> dict:
     nv, rc = scan_nvidia(), scan_rocm()
     kind = "cuda" if nv["gpus"] else "rocm" if rc["gpus"] else "mps" if scan_mps() else "cpu"
     return {"os": platform.system(), "arch": platform.machine(), "python": platform.python_version(),
             "kind": kind, "gpus": nv["gpus"] or rc["gpus"], "cuda_max": nv["cuda_max"],
             "nvidia_error": nv["error"], "mps": scan_mps(), "torch": torch_version(),
-            "env_dir": str(env_dir())}  # fmt: skip
+            "env_dir": str(_where())}  # fmt: skip
+
+
+def _where() -> Path:
+    """The folder `env setup` fills: the GPU environment of the installed program, else `env_dir()`."""
+    if installed_program():
+        from . import gpuenv
+
+        return gpuenv.env_dir()
+    return env_dir()
 
 
 @contextlib.contextmanager
@@ -311,6 +330,12 @@ def setup(wheel: str = "auto", index_url: str | None = None, dry_run: bool = Fal
         from . import gpuenv
 
         return gpuenv.setup(wheel, index_url, dry_run, auto, check, log)
+    if (
+        installed_program()
+    ):  # a server inside the environment cannot rebuild the folder it runs from
+        raise EnvError("this process runs inside the GPU environment: run `dlnet env setup` in a "
+                       "terminal (the installed program makes the environment), then start the "
+                       "dashboard or MCP server again")  # fmt: skip
     sc = scan()
     pl = plan(sc, wheel, index_url)
     out: dict = {"scan": sc, "plan": pl, "installed": False, "dry_run": dry_run}
@@ -373,7 +398,7 @@ def status() -> dict:
         marker = json.loads((env_dir() / MARKER).read_text(encoding="utf-8"))
     extra: dict = {}
     python = None
-    if getattr(sys, "frozen", False):  # the GPU environment of the installed program, if any
+    if installed_program():  # the GPU environment of the installed program, if any
         from . import gpuenv
 
         extra["gpu_env"] = gpuenv.state()
@@ -381,7 +406,7 @@ def status() -> dict:
         python = gpuenv.ready_python()
     probe = probe_torch(python=python)
     return {"scan": sc, "plan": pl, "marker": marker, "torch": probe, "build": current_build(probe),
-            "ready": satisfied(pl, probe), "env_dir": str(env_dir()), **extra}  # fmt: skip
+            "ready": satisfied(pl, probe), "env_dir": str(_where()), **extra}  # fmt: skip
 
 
 def pick_gpu(busy: list[str | None], count: int) -> str | None:
