@@ -19,7 +19,7 @@ The first time, without `--workspace`, DLNet creates `./dlnet-workspace`. From t
 - **Compare**: tick 2-4 designs in a run's leaderboard or in Results > Models and press **Compare (n)**: a dialog (`dlnet_compare`) shows rank, family, validation with noise, test, parameters, FLOPs, epochs, runs and trained weights side by side; ★ marks the best of a row and "≈ best" a gap within the noise. The checkbox does not open the row.
 - An empty workspace shows a three-step checklist (add data, start a design, read the results) on Home; the AI / MCP counters are in Settings.
 - **Polish**: column headers of the leaderboard explain Params / FLOPs / Val / Test / "vs top-1" (Holm) in a tooltip that also opens on keyboard focus; Runs and Models show 200 rows and a "Show more" button; a skeleton shows while a page loads; chart colours follow the theme. Pages poll only while something runs (Lab, Jobs and AI & MCP slow down when idle; the navigation badge uses one `/api/state` request, every 5 s while a job runs and every 20 s otherwise). On a phone, tables stack as cards and the navigation fits one row.
-- **Check for updates** (Settings > System): the button calls `POST /api/update/check` only when pressed; the server runs `dlnet update --check --json` and shows installed / latest / how DLNet was installed / the command to run. Builds without an `update` command answer "not available in this build".
+- **Check for updates** (Settings > System): the button calls `POST /api/update/check` only when pressed; the server runs `dlnet update --check --json` and shows installed / latest / how DLNet was installed, and when an update exists the command to run (`dlnet update --yes`; `dlnet update` where pip, pipx, uv or a container owns the install: it prints that tool's command). A failed check (no network, no matching release) shows the reason.
 
 ## Workspace
 
@@ -41,7 +41,7 @@ The dashboard has a top bar: **Home | Projects | Editor | Toolbox | Examples | R
 | Section | Pages (hash) | What it is for |
 |---|---|---|
 | **Home** | Home `#/home`, More options (the full design form) `#/home/new` | drop data, pick target and budget, press Design; the latest runs |
-| **Projects** | `#/projects`, New `#/projects/new`, Git & Sync `#/projects/git`, Worktrees `#/projects/worktrees`, GitHub `#/projects/github`, Health `#/projects/health`, Files `#/projects/files` | project repositories, git, GitHub, the workspace files |
+| **Projects** | `#/projects`, New `#/projects/new`, Git & Sync `#/projects/git`, Experiments `#/projects/experiments`, Worktrees `#/projects/worktrees`, GitHub `#/projects/github`, Health `#/projects/health`, Files `#/projects/files` | project repositories, git, GitHub, the workspace files |
 | **Editor** | `#/editor` | VS Code Server in the page (`dlnet ide`) |
 | **Toolbox** | Functions `#/toolbox`, Trials `#/toolbox/trials`, Jobs `#/toolbox/jobs`, Commands `#/toolbox/commands/<command>` | training, sweeps, Google Colab, logs, every CLI command |
 | **Examples** | `#/examples`, `#/examples?tab=mine`, results `#/examples?results=<folder>` | the example gallery, your opened examples, Run all, benchmark tables |
@@ -91,6 +91,7 @@ Projects are ordinary git repositories on this machine, registered in `~/.dlnet/
 - **Projects** (`#/projects`): name, path, branch, changed files, GitHub link, sync state (up to date, commits to push, behind, diverged); **New project** and **Open folder**.
 - **New project** (`#/projects/new`): name and parent folder, empty or template, git init (first commit on `main`, work on `dev`), agent memory (`AGENTS.md`, `.agents/`), Git LFS patterns, GitHub none / public / private. If GitHub fails the local project is kept and the error is shown.
 - **Git & Sync** (`#/projects/git`): the commit graph (lanes, merges, tags, HEAD, a dashed row for uncommitted changes; click a commit for its files and diff), changes with checkboxes (**Commit**, **Commit and push**, **Push (n)**, **Pull**), branch switcher (uncommitted work is stashed on request), the live diff of a file with **Revert hunk** / **Revert file**, conflict choices per hunk while a merge is open, versions (tags; going back makes a new commit) and stash.
+- **Experiments**: the table of the project's experiments (state, agent, runs, best metric with the number of seeds, the provisional verdict in the words of `dlnet exp status`, MLflow link when configured) and its buttons. **Validate** runs the merge gate as a job (the project's tests run inside: the page shows the log, **Cancel the job** stops it) and then lists every step with its reason and fix. **Merge** is enabled only after a passing validation of this very commit and this very main; its dialog shows the merge commit message and, for a tie or a result below the best on main, which accept is needed and why (never pre-ticked, the reason is required). **Update from main** lists conflicts with their files and says what to do (nothing is resolved for you). **Close** needs a reason and says what happens to the runs (`runs/archive/<ID>`), the branch (`dlnet/archive/<ID>`) and the log row. Requests of agents that were refused `merge` or `close` wait above the table with **Allow** / **Deny**.
 - **Worktrees**, **GitHub** (issues, pull requests and releases are read-only; needs your own `gh` sign-in) and **Health** (`dlnet project check`: secrets, large files, misplaced data, LFS hints, `.gitignore` gaps).
 
 9. **Files**: the workspace file tree, drag and drop to upload (data into `data/`, `.yaml` into `papers/`), or **Import from this computer…**: browse any folder on the machine and copy files into the workspace (large data does not need to go through the browser). Click a file to see what DLNet recognizes it as (image, hyperspectral image, table...), its size, the number of classes; text files show their content. An empty workspace offers the import button.
@@ -119,7 +120,7 @@ The DLNet skills (`dlnet skills`, the MCP tool `dlnet_skills`) have no page of t
 | Stdio through npx | `npx -y @winxkin/dlnet` | launcher package `@winxkin/dlnet` on npm; if npx cannot start it use the next line |
 | Stdio through the CLI | `dlnet mcp --stdio` | the agent starts DLNet itself and talks over stdin/stdout; needs `dlnet` on its PATH |
 | HTTP | the server URL plus `Authorization: Bearer <token>` | the token is hidden on screen until you press Show; Copy always copies the real one |
-| Podman | `podman run --rm -p 127.0.0.1:8781:8781 -v ./work:/workspace:Z -e DLNET_TOKEN=<token> dlnet serve --host 0.0.0.0 --workspace /workspace` | only the MCP server, in a container |
+| Podman | `podman run --rm --init -p 127.0.0.1:8781:8781 -v ./work:/workspace:Z -e DLNET_TOKEN=<token> dlnet serve --host 0.0.0.0 --workspace /workspace` | only the MCP server, in a container |
 
 The stdio entries are the transport of the native stdio feature and the npm launcher; the dashboard only shows the commands.
 

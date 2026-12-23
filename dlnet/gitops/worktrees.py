@@ -43,6 +43,12 @@ def _parse_porcelain(text: str) -> list[dict[str, Any]]:
     return entries
 
 
+def primary_worktree(repo: Path | str) -> Path:
+    """The first worktree of the repository (the one with `.git` inside), whatever `repo` is."""
+    raw = run_git(repo, ["worktree", "list", "--porcelain"]).stdout
+    return Path(_parse_porcelain(raw)[0]["path"])
+
+
 def _latest_dirty_mtime(wt_path: Path, files: list[dict[str, str]]) -> float:
     mtimes = [
         (wt_path / f["path"]).stat().st_mtime for f in files if (wt_path / f["path"]).exists()

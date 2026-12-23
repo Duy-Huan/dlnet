@@ -108,6 +108,21 @@ def spawn(argv, env=None, cwd=None, log=None):
     )
 
 
+def script_argv(path, *args) -> list[str]:
+    """argv that runs a Python script with THIS interpreter. In the installed program
+    `sys.executable` is `dlnet` itself (a frozen bundle), which runs a script as `dlnet run-script`."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "run-script", str(path), *map(str, args)]
+    return [sys.executable, str(path), *map(str, args)]
+
+
+def system_python() -> str | None:
+    """A real Python 3 of the machine (not the bundle), for steps that must run without DLNet."""
+    import shutil
+
+    return shutil.which("python3")
+
+
 def stop(proc, sig=signal.SIGTERM, wait=15):
     """Signal the whole process group of `proc` and wait for it; returns its exit code."""
     if proc.poll() is None:

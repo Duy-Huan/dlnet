@@ -17,6 +17,8 @@ from dlnet import ui_app, ui_server
 UI = Path(__file__).resolve().parent.parent / "dlnet" / "ui"
 # keys built at run time in ui/js/**: "<prefix>" + value; every key with the prefix counts as used
 DYNAMIC = (
+    "exp.state.",
+    "exp.step.",
     "kind.",
     "status.",
     "theme.",
@@ -324,7 +326,7 @@ def test_one_file_per_page_and_no_inline_app():
 
 
 SECTIONS = ["home", "projects", "editor", "toolbox", "examples", "results"]
-NEW_ROUTES = ("home", "home/new", "projects", "projects/new", "projects/git", "projects/worktrees",
+NEW_ROUTES = ("home", "home/new", "projects", "projects/new", "projects/git", "projects/experiments", "projects/worktrees",
               "projects/github", "projects/health", "projects/files", "editor", "toolbox", "toolbox/trials",
               "toolbox/jobs", "toolbox/commands", "examples", "results", "results/run", "results/models",
               "results/model", "settings", "settings/ai", "settings/system", "settings/workspace")  # fmt: skip
@@ -611,25 +613,28 @@ def test_every_command_has_a_renderable_form_or_a_where_hint():
             assert isinstance(cli_schema.argv(c["name"], {}), list)
 
 
-def test_update_check_reads_the_agreed_json_and_degrades(ui):
+def test_update_check_runs_the_command_and_degrades(ui):
+    """What the command really prints is in test_regression.py (test_bug_031_*)."""
     srv, _ = ui
     app = srv.app
-    ok = '{"current": "1.0.0", "latest": "1.1.0", "kind": "pip", "newer": true, "command": "pip install -U dlnet"}'
-    r = app.update_check(lambda argv: (0, "noise\n" + ok + "\n"))
-    assert r == {"available": True, "current": "1.0.0", "latest": "1.1.0", "kind": "pip",
-                 "newer": True, "command": "pip install -U dlnet"}  # fmt: skip
     seen = []
-    app.update_check(lambda argv: seen.append(argv) or (0, ok))
+    assert app.update_check(lambda argv: seen.append(argv) or (2, ""))["available"] is False
     assert seen[0][-3:] == ["update", "--check", "--json"]
-    for bad in [(2, ""), (0, ""), (0, "not json"), (0, "[1]"), (0, '{"x": 1}')]:
+    for bad in [
+        (2, ""),
+        (0, ""),
+        (0, "not json"),
+        (0, "[1]"),
+        (0, '{"x": 1}'),
+        (2, '{"status": 1}'),
+    ]:
         r = app.update_check(lambda argv, bad=bad: bad)
-        assert r["available"] is False and "not available" in r["message"]
+        assert r["available"] is False and r["message"]
 
     def boom(argv):
         raise OSError("no python")
 
-    assert app.update_check(boom)["available"] is False
-    assert app.update_check(lambda argv: (0, '{"current": "1"}'))["latest"] == "?"
+    assert "no python" in app.update_check(boom)["message"]
 
 
 def test_update_check_endpoint_only_answers_a_post(ui, monkeypatch):

@@ -21,8 +21,33 @@ from __future__ import annotations
 import argparse
 import contextlib
 import os
+import platform
 import re
 import sys
+from pathlib import Path
+
+OS_RELEASE = Path("/etc/os-release")
+
+
+def os_family() -> str:
+    """windows | macos | fedora (dnf) | debian (apt) | other: what package advice to give."""
+    system = platform.system()
+    if system == "Windows":
+        return "windows"
+    if system == "Darwin":
+        return "macos"
+    try:
+        text = OS_RELEASE.read_text(encoding="utf-8").lower()
+    except OSError:
+        text = ""
+    ids = {
+        w
+        for line in re.findall(r"^id(?:_like)?=\"?([^\n\"]*)", text, re.MULTILINE)
+        for w in line.split()
+    }
+    if ids & {"fedora", "rhel", "centos"}:
+        return "fedora"
+    return "debian" if ids & {"debian", "ubuntu"} else "other"
 
 
 def child_env() -> dict:

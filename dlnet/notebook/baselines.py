@@ -85,7 +85,7 @@ for mod, pip_name in needed.items():
         __import__(mod)
     except ImportError:
         missing.append(pip_name)
-if missing and os.environ.get("DLNET_NO_INSTALL") != "1":
+if missing and os.environ.get("DLNET_NO_INSTALL") != "1" and not getattr(sys, "frozen", False):
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", *missing], check=False)
 
 import numpy as np

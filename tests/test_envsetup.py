@@ -10,13 +10,13 @@ import pytest
 from dlnet import env_cli, envsetup, mcp_tools, trials, ui_server
 
 SMI_LIST = "0, NVIDIA RTX 4090, 24564, 570.86\n1, NVIDIA RTX 4090, 24564, 570.86\n"
-SMI_TEXT = "| NVIDIA-SMI 570.86   Driver Version: 570.86   CUDA Version: 12.8 |"
+SMI_TEXT = "| NVIDIA-SMI 570.86   Driver Version: 570.86   CUDA Version: 13.5 |"
 
 
 class Fake:
     """Stands for nvidia-smi, rocminfo, pip and the python that probes torch."""
 
-    def __init__(self, smi=True, cuda="12.8", rocm=False, probe=None, pip=0, dry=0, matmul="1.0"):
+    def __init__(self, smi=True, cuda="13.5", rocm=False, probe=None, pip=0, dry=0, matmul="1.0"):
         self.smi, self.cuda, self.rocm, self.pip, self.dry, self.matmul = (
             smi,
             cuda,
@@ -36,7 +36,7 @@ class Fake:
                 return 127, ""
             if len(cmd) > 1:
                 return 0, SMI_LIST
-            return 0, SMI_TEXT.replace("12.8", self.cuda)
+            return 0, SMI_TEXT.replace("13.5", self.cuda)
         if cmd[0] == "rocminfo":
             return (0, "Name: gfx1100\nName: gfx1100\n") if self.rocm else (127, "")
         if "pip" in cmd:
@@ -103,7 +103,7 @@ def test_env_dir_activate_and_child_env(tmp_path, monkeypatch):
 def test_scan_finds_nvidia_rocm_mps_or_nothing(home, monkeypatch):
     _fake(monkeypatch)
     sc = envsetup.scan()
-    assert sc["kind"] == "cuda" and len(sc["gpus"]) == 2 and sc["cuda_max"] == 12.8
+    assert sc["kind"] == "cuda" and len(sc["gpus"]) == 2 and sc["cuda_max"] == 13.5
     assert sc["gpus"][0] == {
         "index": 0,
         "name": "NVIDIA RTX 4090",
@@ -146,11 +146,11 @@ def test_scan_mps_and_torch_version(monkeypatch):
 
 
 def test_plan_picks_the_wheel_for_the_driver(home, monkeypatch):
-    _fake(monkeypatch, cuda="12.8")
+    _fake(monkeypatch, cuda="13.5")
     p = envsetup.plan()
     assert (
-        p["wheel"] == "cu128"
-        and p["index"].endswith("/whl/cu128")
+        p["wheel"] == "cu134"
+        and p["index"].endswith("/whl/cu134")
         and p["gpu_wheel"]
         and p["torch"] == "2.15.0"
     )
@@ -158,9 +158,9 @@ def test_plan_picks_the_wheel_for_the_driver(home, monkeypatch):
     assert envsetup.plan()["wheel"] == "cu126"
     _fake(monkeypatch, cuda="11.8")
     old = envsetup.plan()
-    assert old["wheel"] == "cpu" and "update the driver" in old["reason"] and not old["gpu_wheel"]
+    assert old["wheel"] == "cpu" and "CUDA 12.6 or newer" in old["reason"] and not old["gpu_wheel"]
     _fake(monkeypatch, smi=False, rocm=True)
-    assert envsetup.plan()["wheel"] == "rocm6.4"
+    assert envsetup.plan()["wheel"] == "rocm7.2"
     _fake(monkeypatch, smi=False)
     assert envsetup.plan()["reason"] == "no GPU found"
     monkeypatch.setattr(envsetup, "scan_mps", lambda: True)
@@ -177,12 +177,12 @@ def test_plan_picks_the_wheel_for_the_driver(home, monkeypatch):
 
 
 def test_probe_and_build_names(home, monkeypatch):
-    _fake(monkeypatch, probe={"version": "2.15.0+cu128", "cuda_build": "12.8", "hip_build": None, "available": True,
+    _fake(monkeypatch, probe={"version": "2.15.0+cu134", "cuda_build": "13.4", "hip_build": None, "available": True,
                               "devices": ["RTX"], "mps": False})  # fmt: skip
     pr = envsetup.probe_torch()
-    assert envsetup.current_build(pr) == "cu128" and envsetup.satisfied({"gpu_wheel": True}, pr)
+    assert envsetup.current_build(pr) == "cu134" and envsetup.satisfied({"gpu_wheel": True}, pr)
     assert envsetup.satisfied({"gpu_wheel": False}, {"available": False})
-    assert envsetup.current_build({"hip_build": "6.4.43482"}) == "rocm6.4"
+    assert envsetup.current_build({"hip_build": "7.2.43482"}) == "rocm7.2"
     assert envsetup.current_build({}) == "cpu"
     home.mkdir()
     (home / envsetup.MARKER).write_text("{}")
@@ -196,7 +196,7 @@ def test_probe_and_build_names(home, monkeypatch):
 
 
 def test_pip_command(home):
-    pl = {"torch": "2.15.0", "index": "https://x/whl/cu128"}
+    pl = {"torch": "2.15.0", "index": "https://x/whl/cu134"}
     cmd = envsetup.pip_cmd(pl, home, dry_run=True)
     assert (
         "torch==2.15.0" in cmd and "--dry-run" in cmd and "--index-url" in cmd and str(home) in cmd
@@ -217,8 +217,12 @@ def test_setup_dry_run_skip_and_refusals(home, monkeypatch):
     cpu = _fake(monkeypatch, smi=False)
     assert "no GPU wheel" in envsetup.setup(auto=True, log=lambda m: None)["skipped"] and cpu
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    with pytest.raises(envsetup.EnvError, match="no pip"):
-        envsetup.setup(log=lambda m: None)
+    from dlnet import gpuenv
+
+    routed = []
+    monkeypatch.setattr(gpuenv, "setup", lambda *a: routed.append(a) or {"installed": False})
+    assert envsetup.setup("cu134", None, True, False, False, log=print) == {"installed": False}
+    assert routed == [("cu134", None, True, False, False, print)]  # the installed program: a venv
     monkeypatch.delattr(sys, "frozen")
     monkeypatch.setattr(envsetup, "torch_version", lambda: None)
     with pytest.raises(envsetup.EnvError, match="not installed"):
@@ -226,11 +230,11 @@ def test_setup_dry_run_skip_and_refusals(home, monkeypatch):
 
 
 def test_setup_installs_verifies_and_reports(home, monkeypatch):
-    on_gpu = {"version": "2.15.0+cu128", "cuda_build": "12.8", "hip_build": None, "available": True,
+    on_gpu = {"version": "2.15.0+cu134", "cuda_build": "13.4", "hip_build": None, "available": True,
               "devices": ["RTX 4090"], "mps": False}  # fmt: skip
     _fake(monkeypatch, probe=on_gpu)
     out = envsetup.setup(log=lambda m: None)  # torch already uses the GPU
-    assert out["skipped"].startswith("torch 2.15.0+cu128") and not out["installed"]
+    assert out["skipped"].startswith("torch 2.15.0+cu134") and not out["installed"]
 
 
 def test_setup_failure_modes(home, monkeypatch):
@@ -257,8 +261,8 @@ def test_setup_failure_modes(home, monkeypatch):
 def test_setup_success_on_gpu_and_matmul_check(home, monkeypatch):
     state = {"n": 0}
     gpu = {
-        "version": "2.15.0+cu128",
-        "cuda_build": "12.8",
+        "version": "2.15.0+cu134",
+        "cuda_build": "13.4",
         "hip_build": None,
         "available": True,
         "devices": ["RTX"],
@@ -277,11 +281,11 @@ def test_setup_success_on_gpu_and_matmul_check(home, monkeypatch):
     out = envsetup.setup(log=lambda m: None)
     assert out["installed"] and out["verified"] is True and out["after"]["available"]
     marker = json.loads((home / envsetup.MARKER).read_text())
-    assert marker["wheel"] == "cu128" and marker["gpus"] == ["NVIDIA RTX 4090", "NVIDIA RTX 4090"]
+    assert marker["wheel"] == "cu134" and marker["gpus"] == ["NVIDIA RTX 4090", "NVIDIA RTX 4090"]
     f.matmul = "nan"
     assert envsetup._matmul(home) is False
     st = envsetup.status()
-    assert st["marker"]["wheel"] == "cu128" and st["ready"] and st["build"] == "cu128"
+    assert st["marker"]["wheel"] == "cu134" and st["ready"] and st["build"] == "cu134"
 
 
 def test_status_without_a_marker(home, monkeypatch):
@@ -312,8 +316,8 @@ def test_env_cli_every_action(home, monkeypatch, capsys):
         _cli("scan") == 0
         and "gpu 0: NVIDIA RTX 4090, 24564 MB, driver 570.86" in capsys.readouterr().out
     )
-    assert "CUDA up to 12.8" in envsetup_text(capsys, "scan")
-    assert _cli("plan") == 0 and "wheel cu128" in capsys.readouterr().out
+    assert "CUDA up to 13.5" in envsetup_text(capsys, "scan")
+    assert _cli("plan") == 0 and "wheel cu134" in capsys.readouterr().out
     assert (
         _cli("plan", "--wheel", "cpu", "--json") == 0
         and json.loads(capsys.readouterr().out)["wheel"] == "cpu"
@@ -327,7 +331,7 @@ def test_env_cli_every_action(home, monkeypatch, capsys):
     assert _cli("status") == 0 and "ready:" in capsys.readouterr().out
     assert (
         _cli("status", "--json") == 0
-        and json.loads(capsys.readouterr().out)["plan"]["wheel"] == "cu128"
+        and json.loads(capsys.readouterr().out)["plan"]["wheel"] == "cu134"
     )
     _fake(monkeypatch, smi=False)
     assert _cli("setup", "--auto") == 0 and "nothing to do" in capsys.readouterr().out
@@ -365,8 +369,8 @@ def test_mcp_tools_report_the_machine(home, monkeypatch, tmp_path):
     svc = mcp_tools.Service(tmp_path / "ws", default_wait=30)
     try:
         assert svc.call("dlnet_env", {"action": "scan"})["kind"] == "cuda"
-        assert svc.call("dlnet_env", {"action": "plan"})["wheel"] == "cu128"
-        assert svc.call("dlnet_env", {})["plan"]["wheel"] == "cu128"
+        assert svc.call("dlnet_env", {"action": "plan"})["wheel"] == "cu134"
+        assert svc.call("dlnet_env", {})["plan"]["wheel"] == "cu134"
         assert len(svc.call("dlnet_info", {})["gpus"]) == 2
     finally:
         svc.close()

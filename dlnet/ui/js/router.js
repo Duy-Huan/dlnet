@@ -10,6 +10,7 @@ import { viewCommands } from "./pages/commands.js";
 import { viewConnect } from "./pages/connect.js";
 import { viewFiles } from "./pages/files.js";
 import { viewHome } from "./pages/home.js";
+import { viewExperiments } from "./pages/project_exp.js";
 import { viewProjectGit } from "./pages/project_git.js";
 import { viewProjectNew } from "./pages/project_new.js";
 import { viewGithub, viewHealth, viewWorktrees } from "./pages/project_more.js";
@@ -34,6 +35,7 @@ export const ROUTES = {
   "projects": { view: viewProjects, nav: "projects", title: () => t("nav.projects") },
   "projects/new": { view: viewProjectNew, nav: "projects", title: () => t("pnew.title"), sub: "projects" },
   "projects/git": { view: viewProjectGit, nav: "projects", title: () => t("projects.tab_git") },
+  "projects/experiments": { view: viewExperiments, nav: "projects", title: () => t("projects.tab_experiments") },
   "projects/worktrees": { view: viewWorktrees, nav: "projects", title: () => t("projects.tab_worktrees") },
   "projects/github": { view: viewGithub, nav: "projects", title: () => t("projects.tab_github") },
   "projects/health": { view: viewHealth, nav: "projects", title: () => t("projects.tab_health") },
@@ -58,6 +60,7 @@ export const ROUTES = {
 const SECTION_TABS = {
   home: (key) => (key === "home/new" ? [{ key: "home", href: "#/home", label: t("nav.home") }, { key: "home/new", href: "#/home/new", label: t("new.title") }] : []),
   projects: () => [{ key: "projects", href: "#/projects", label: t("nav.projects") }, { key: "projects/git", href: "#/projects/git", label: t("projects.tab_git") },
+    { key: "projects/experiments", href: "#/projects/experiments", label: t("projects.tab_experiments") },
     { key: "projects/worktrees", href: "#/projects/worktrees", label: t("projects.tab_worktrees") }, { key: "projects/github", href: "#/projects/github", label: t("projects.tab_github") },
     { key: "projects/health", href: "#/projects/health", label: t("projects.tab_health") }, { key: "projects/files", href: "#/projects/files", label: t("nav.files") }],
   toolbox: () => [{ key: "toolbox", href: "#/toolbox", label: t("nav.functions") }, { key: "toolbox/trials", href: "#/toolbox/trials", label: t("nav.trials") },

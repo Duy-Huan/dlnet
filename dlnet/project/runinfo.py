@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,17 @@ def git_state(root: Path | str) -> dict[str, Any]:
     changed = [ln[3:].rsplit(" -> ", 1)[-1] for ln in status.splitlines() if ln]
     dirty = any(not p.startswith(outputs) for p in changed)
     return {"git": True, "commit": head.strip(), "dirty": dirty}
+
+
+_EXP_BRANCH = re.compile(r"^dlnet/exp/(E\d{3,})-")
+
+
+def run_context(root: Path | str) -> dict[str, str]:
+    """`{exp, branch}` of the checkout at `root`: the branch (empty on a detached HEAD or outside
+    git) and, in an experiment worktree (`dlnet/exp/E012-...`), its ID."""
+    branch = (_git(Path(root), "symbolic-ref", "--short", "-q", "HEAD") or "").strip()
+    found = _EXP_BRANCH.match(branch)
+    return {"exp": found.group(1) if found else "", "branch": branch}
 
 
 def deep_merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
@@ -86,6 +98,15 @@ def _commit_cell(state: dict[str, Any]) -> str:
     return (state["commit"][:12] or "none") + ("+dirty" if state["dirty"] else "")
 
 
+def split_digest(root: Path | str, cfg: dict[str, Any]) -> str:
+    """sha256 of the split file the config names (`data.splits`), `""` when there is none."""
+    name = (cfg.get("data") or {}).get("splits") if isinstance(cfg.get("data"), dict) else None
+    path = Path(root) / str(name) if name else None
+    if path is None or not path.is_file():
+        return ""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def finish_run(
     root: Path | str,
     exp_id: str,
@@ -103,6 +124,12 @@ def finish_run(
         "id": exp_id,
         "commit": state["commit"],
         "dirty": state["dirty"],
+        **run_context(root),
+        "seed": cfg.get("seed"),
+        "epochs": (cfg.get("train") or {}).get("epochs")
+        if isinstance(cfg.get("train"), dict)
+        else None,
+        "split_sha256": split_digest(root, cfg),
         "config_sha256": config_digest(cfg),
         "data": data,
         "metrics": metrics,

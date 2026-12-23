@@ -73,10 +73,57 @@ def check_device() -> list[dict]:
             cuda_ok = bool(torch.cuda.is_available())
         except Exception:  # noqa: BLE001 - a check reports, it never crashes doctor
             cuda_ok = False
+    if has_gpu and not cuda_ok and getattr(sys, "frozen", False):
+        from . import gpuenv
+
+        if gpuenv.state()["state"] == "ready":  # the program runs there: `gpu environment` says how
+            return [check("device", "device", "ok", f"{sc['kind']} (commands run in the GPU environment, "
+                          "see `gpu environment`)")]  # fmt: skip
+        return [
+            check("device", "device", "ok", f"{sc['kind']} (the bundled program runs on the CPU)")
+        ]
     if has_gpu and not cuda_ok:
         return [check("device", "device", "warn", f"a {sc['kind']} GPU is present but torch cannot use it",
                       "run `dlnet env setup` to install the matching torch build")]  # fmt: skip
     return [check("device", "device", "ok", sc["kind"] + (" (GPU usable)" if cuda_ok else ""))]
+
+
+def check_gpu_env() -> list[dict]:
+    """The installed program's GPU environment (`dlnet env setup`, dlnet/gpuenv.py): no GPU; a GPU
+    and no environment; the environment is ready; or it is for another version of DLNet."""
+    from . import envsetup, gpuenv
+
+    if not envsetup.installed_program():
+        return []
+
+    sc = envsetup.scan()
+    if sc["kind"] not in ("cuda", "rocm"):
+        return [
+            check(
+                "gpu_env", "gpu environment", "ok", "no GPU found: the bundled CPU program is used"
+            )
+        ]
+    st = gpuenv.state()
+    gpu = sc["gpus"][0]["name"]
+    if st["state"] == "none":
+        return [check("gpu_env", "gpu environment", "warn", f"a GPU ({gpu}) was found, but there is no GPU "
+                      "environment: DLNet runs on the CPU",
+                      "run `dlnet env setup` (about 6 GB of disk) to train on the GPU")]  # fmt: skip
+    if st["state"] == "broken":
+        return [check("gpu_env", "gpu environment", "warn", f"the GPU environment {st['dir']} cannot be used "
+                      "(interpreter missing, or owned by another user or writable by everybody)",
+                      "run `dlnet env setup` to make it again")]  # fmt: skip
+    if st["state"] == "stale":
+        return [check("gpu_env", "gpu environment", "warn", f"the GPU environment is for dlnet "
+                      f"{st['marker'].get('dlnet')}, this is dlnet {__version__}: DLNet runs on the CPU",
+                      "run `dlnet env setup` to update it")]  # fmt: skip
+    probe = envsetup.probe_torch(python=st["python"])
+    if not probe.get("available"):
+        return [check("gpu_env", "gpu environment", "warn", f"the GPU environment has torch "
+                      f"{probe.get('version')} but it cannot use the GPU ({probe.get('error') or 'not available'})",
+                      "check the driver, then run `dlnet env setup`")]  # fmt: skip
+    return [check("gpu_env", "gpu environment", "ok", f"ready: torch {probe['version']} on "
+                  f"{', '.join(probe.get('devices') or [])} ({st['dir']})")]  # fmt: skip
 
 
 def _workspace() -> Path:
@@ -122,14 +169,42 @@ def check_disk() -> list[dict]:
 
 
 def check_ports() -> list[dict]:
-    busy = [f"{name} port {port} ({ports.holder(port)})"
-            for name, port in PORTS.items() if ports.in_use(port)]  # fmt: skip
+    """A port held by DLNet itself is running, not a problem; only another program is a warning."""
+    running = [f"{name} port {port} (running)" for name, port in PORTS.items()
+               if ports.in_use(port) and ports.held_by(port, "dlnet")]  # fmt: skip
+    busy = [f"{name} port {port} ({ports.holder(port)})" for name, port in PORTS.items()
+            if ports.in_use(port) and not ports.held_by(port, "dlnet")]  # fmt: skip
+    free = [f"{n} {p}" for n, p in PORTS.items() if not ports.in_use(p)]
     if busy:
-        return [check("ports", "ports", "warn", "in use: " + ", ".join(busy),
+        detail = (
+            "in use: " + ", ".join(busy) + (f"; running: {', '.join(running)}" if running else "")
+        )
+        return [check("ports", "ports", "warn", detail,
                       "stop that program, or start DLNet with another port (--port); DLNet never picks one itself")]  # fmt: skip
-    return [
-        check("ports", "ports", "ok", ", ".join(f"{n} {p}" for n, p in PORTS.items()) + " are free")
-    ]
+    if running:
+        return [check("ports", "ports", "ok", ", ".join(running)
+                      + (f"; free: {', '.join(free)}" if free else ""))]  # fmt: skip
+    return [check("ports", "ports", "ok", ", ".join(free) + " are free")]
+
+
+def check_leafgit() -> list[dict]:
+    """LeafGit next to DLNet: installed or not, its port (8765) and whether it conflicts."""
+    found = shutil.which("leafgit") or shutil.which("lgit")
+    port = ports.LEAFGIT
+    clash = sorted(n for n, p in PORTS.items() if p == port)
+    if clash:
+        return [check("leafgit", "leafgit", "warn", f"DLNet's {', '.join(clash)} port is {port}, LeafGit's port",
+                      "start DLNet with another port (--port)")]  # fmt: skip
+    where = f"installed ({found})" if found else "not installed (optional)"
+    if not ports.in_use(port):
+        return [check("leafgit", "leafgit", "ok", f"{where}; port {port} is free, DLNet uses "
+                      f"{PORTS['dashboard']} and {PORTS['mcp']}: no conflict")]  # fmt: skip
+    if ports.held_by(port, "leafgit"):
+        return [check("leafgit", "leafgit", "ok", f"{where}; running on port {port}, DLNet uses "
+                      f"{PORTS['dashboard']} and {PORTS['mcp']}: no conflict")]  # fmt: skip
+    return [check("leafgit", "leafgit", "warn", f"{where}; port {port} is held by {ports.holder(port)}, "
+                  "not LeafGit",
+                  "stop that program or start LeafGit on another port")]  # fmt: skip
 
 
 def check_ca_store() -> list[dict]:
@@ -206,8 +281,8 @@ def check_smoke() -> dict:
 def run_checks(smoke: bool = False, offline: bool = False) -> list[dict]:
     """All checks in display order. `smoke` adds a 5 second design run; `offline` skips the
     release-server lookup."""
-    groups = [check_python, check_install, check_torch, check_device, check_workspace, check_disk,
-              check_ports, check_ca_store]  # fmt: skip
+    groups = [check_python, check_install, check_torch, check_device, check_gpu_env, check_workspace,
+              check_disk, check_ports, check_leafgit, check_ca_store]  # fmt: skip
     if not offline:
         groups.append(check_update)
     groups += [check_colab, check_agents]

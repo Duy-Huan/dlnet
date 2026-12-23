@@ -23,6 +23,9 @@ pytest.importorskip("sklearn")
 pytest.importorskip("pandas")
 pytest.importorskip("scipy")
 
+import sys
+from pathlib import Path
+
 import numpy as np
 
 from dlnet import cli, core, export, hparams, hsi_data, plugins, search
@@ -3831,6 +3834,75 @@ def test_opened_registry_is_replaced_atomically(ui, tmp_path, monkeypatch):
     assert reg.read_text() == before  # the old list is intact
 
 
+# ----------------------------------------------------------------------------- doctor ports (v2.11.0)
+def test_doctor_reports_a_port_held_by_dlnet_itself_as_running(monkeypatch):
+    """`dlnet doctor` warned "in use: dashboard port 8780 (dlnet (pid 130)) ... stop that program"
+    while DLNet's own dashboard ran: advice to kill DLNet. Only another program is a warning."""
+    import socket
+
+    from dlnet import doctor, selfmanage
+
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    s.listen()
+    busy = s.getsockname()[1]
+    try:
+        monkeypatch.setattr(doctor, "PORTS", {"dashboard": busy})
+        monkeypatch.setattr(selfmanage, "listener_pid", lambda p: 130)
+        monkeypatch.setattr(selfmanage, "cmdline", lambda p: "/usr/bin/python3 -m dlnet ui")
+        (c,) = doctor.check_ports()
+        assert c["status"] == "ok" and "running" in c["detail"] and not c["fix"]
+        monkeypatch.setattr(selfmanage, "cmdline", lambda p: "/usr/bin/dlnet ui")
+        assert doctor.check_ports()[0]["status"] == "ok"
+        monkeypatch.setattr(selfmanage, "cmdline", lambda p: "/usr/bin/nginx -g daemon")
+        (c,) = doctor.check_ports()
+        assert c["status"] == "warn" and "nginx" in c["detail"] and "stop that program" in c["fix"]
+        monkeypatch.setattr(selfmanage, "cmdline", lambda p: "nginx")
+        monkeypatch.setattr(selfmanage, "listener_pid", lambda p: os.getpid())
+        assert doctor.check_ports()[0]["status"] == "ok"  # the dashboard asking about itself
+        monkeypatch.setattr(doctor, "PORTS", {"dashboard": busy, "mcp": 1})
+        (c,) = doctor.check_ports()
+        assert c["status"] == "ok" and "running" in c["detail"] and "free: mcp 1" in c["detail"]
+        monkeypatch.setattr(selfmanage, "listener_pid", lambda p: 7)
+        monkeypatch.setattr(doctor, "PORTS", {"dashboard": busy, "mcp": busy})
+        (c,) = doctor.check_ports()
+        assert c["status"] == "warn" and "running" not in c["detail"]
+    finally:
+        s.close()
+
+
+def test_doctor_says_whether_leafgit_is_installed_and_that_the_ports_do_not_clash(monkeypatch):
+    import socket
+
+    from dlnet import doctor, ports, selfmanage
+
+    monkeypatch.setattr(
+        doctor.shutil, "which", lambda t: "/usr/bin/leafgit" if t == "leafgit" else None
+    )
+    (c,) = doctor.check_leafgit()
+    assert c["status"] == "ok" and "installed (/usr/bin/leafgit)" in c["detail"]
+    assert "8765" in c["detail"] and "no conflict" in c["detail"]
+    monkeypatch.setattr(doctor.shutil, "which", lambda t: None)
+    assert "not installed" in doctor.check_leafgit()[0]["detail"]
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    s.listen()
+    monkeypatch.setattr(ports, "LEAFGIT", s.getsockname()[1])
+    try:
+        monkeypatch.setattr(selfmanage, "listener_pid", lambda p: 5)
+        monkeypatch.setattr(selfmanage, "cmdline", lambda p: "/usr/bin/python -m leafgit serve")
+        (c,) = doctor.check_leafgit()
+        assert c["status"] == "ok" and "running" in c["detail"]
+        monkeypatch.setattr(selfmanage, "cmdline", lambda p: "/usr/bin/nginx")
+        (c,) = doctor.check_leafgit()
+        assert c["status"] == "warn" and "nginx" in c["detail"]
+        monkeypatch.setattr(doctor, "PORTS", {"mcp": s.getsockname()[1]})
+        (c,) = doctor.check_leafgit()
+        assert c["status"] == "warn" and "mcp" in c["detail"]
+    finally:
+        s.close()
+
+
 def test_bug_021_no_install_hint_names_the_dlnet_package_of_an_index():
     """`dlnet` is not on PyPI (releases are on GitHub and npm): `pip install "dlnet[notebook]"` fails
     today, and would install a stranger's package the day somebody registers the name."""
@@ -3989,3 +4061,768 @@ def test_ci_local_podman_full_and_coverage_are_one_container(tmp_path, monkeypat
     mod = _ci_local_gate(tmp_path, monkeypatch)
     assert mod.in_podman(["--podman", "--full", "--coverage"]) == 0
     assert [c[0] for c in fake_bins.calls("podman")].count("run") == 1
+
+
+def _bug_024_models():
+    """Every HSI family of the plugin and every 'map' preset, as the search builds them."""
+    from dlnet.zoo import core as zcore
+    from dlnet.zoo import families, presets
+
+    dims, n_cls = (8, 9, 9), 5
+    for fam in families.HSI:
+        cfg = {"family": fam, "patch": 9, "width": 16, "depth": 1, "dropout": 0.0}
+        cfg.update(size="tiny")
+        try:
+            families.complete(cfg, "hsi", dims, n_cls)
+        except (RuntimeError, ValueError):
+            continue
+        yield f"family:{fam}", zcore.build_model(cfg)
+    for name, spec in presets.presets("map", dims, "cls", 8).items():
+        cfg = {"family": "preset", "spec": spec, "head": "cls", "out_dim": n_cls}
+        cfg["input"] = {"kind": "map", "dims": list(dims)}
+        try:
+            yield f"preset:{name}", zcore.build_model(cfg)
+        except (RuntimeError, ValueError):
+            continue
+
+
+def test_bug_024_channels_last_keeps_5d_weights_and_every_hsi_network_runs():
+    """On CUDA `model.to(memory_format=channels_last)` raised 'required rank 4 tensor' for any
+    network with a Conv3d: SSRN, SSFTT, HybridSN, CNN3D, FNO2d, FAHM were all dropped."""
+    import torch
+
+    seen, conv3d = 0, 0
+    for name, model in _bug_024_models():
+        has5 = any(p.dim() == 5 for p in model.parameters())
+        if has5:
+            with pytest.raises(RuntimeError, match="rank 4"):
+                model.to(memory_format=torch.channels_last)  # the old call
+        core.to_channels_last(model)
+        for m in model.modules():
+            if isinstance(m, torch.nn.Conv2d):
+                assert m.weight.is_contiguous(memory_format=torch.channels_last) or (
+                    m.weight.shape[2] == m.weight.shape[3] == 1
+                ), name
+        x = torch.randn(3, 8, 9, 9).contiguous(memory_format=torch.channels_last)
+        model.train()
+        out = model(x)
+        out.float().sum().backward()
+        assert out.shape[0] == 3, name
+        seen += 1
+        conv3d += has5
+    assert seen >= 30 and conv3d >= 4
+
+
+def test_bug_024_trainer_uses_the_function_and_the_warning_names_the_errors():
+    from dlnet import design_run
+
+    failed = [
+        {"candidate": "ssrn (family)", "error": "RuntimeError: required rank 4 tensor"},
+        {"candidate": "ssftt (family)", "error": "RuntimeError: required rank 4 tensor"},
+        {"candidate": "cnn1d (family)", "error": "non-finite validation score (nan)"},
+    ]
+    data = {"warnings": []}
+    chosen = [{"n_seeds": 2, "epochs": 20, "cfg": {"family": "x"}}]
+    w = " ".join(design_run._warnings(data, chosen, failed))
+    assert "3 candidate(s) failed or diverged" in w
+    assert "ssrn" in w and "ssftt" in w and "required rank 4 tensor" in w
+    assert "cnn1d" not in w  # divergence is not an exception
+    only_div = " ".join(design_run._warnings(data, chosen, failed[2:]))
+    assert "first error" not in only_div
+
+
+def test_bug_024_warning_lists_at_most_eight_families():
+    from dlnet import design_run
+
+    failed = [{"candidate": f"fam{i} (family)", "error": "ValueError: boom"} for i in range(10)]
+    chosen = [{"n_seeds": 2, "epochs": 20, "cfg": {"family": "x"}}]
+    w = " ".join(design_run._warnings({}, chosen, failed))
+    assert (
+        "fam7" in w and "fam8" not in w and "and more" in w and "the first error: ValueError" in w
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("| NVIDIA-SMI 570.86   Driver Version: 570.86   CUDA Version: 12.8 |", 12.8),
+        ("| NVIDIA-SMI 620.85   Driver Version: 620.85   CUDA UMD Version: 13.5 |", 13.5),
+        ("NVIDIA-SMI version  : 620.85\nCUDA UMD version    : 13.5\n", 13.5),
+        ("Driver Version                            : 620.85\nCUDA Version                              : 13.5 [Deprecated: use UMD]\n", 13.5),
+        ("cuda umd VERSION : 13.2", 13.2),
+        ("nothing here", None),
+    ],
+)  # fmt: skip
+def test_bug_022_the_cuda_version_of_the_driver_is_read_in_every_form(text, want):
+    from dlnet import envsetup
+
+    assert envsetup.parse_cuda_version(text) == want
+
+
+def test_bug_022_scan_falls_back_to_version_and_query_outputs_and_never_says_older(monkeypatch):
+    from dlnet import envsetup
+
+    def fake(cmd, timeout=30, env=None):
+        if cmd[0] != "nvidia-smi":
+            return 127, ""
+        if len(cmd) > 1 and cmd[1].startswith("--query"):
+            return 0, "0, NVIDIA GeForce RTX 3060, 12288, 620.85.02\n"
+        if cmd[1:] == ["--version"]:
+            return 0, "NVIDIA-SMI version  : 620.85.02\nCUDA UMD version    : 13.5\n"
+        return 0, "| NVIDIA-SMI 620.85.02  Driver Version: 620.85.02  CUDA Whatever: ? |"
+
+    monkeypatch.setattr(envsetup, "_run", fake)
+    assert envsetup.scan_nvidia()["cuda_max"] == 13.5
+
+    def unknown(cmd, timeout=30, env=None):
+        return fake(cmd) if cmd[-1].startswith("--format") else (0, "garbage")
+
+    monkeypatch.setattr(envsetup, "_run", unknown)
+    monkeypatch.setattr(envsetup, "scan_mps", lambda: False)
+    monkeypatch.setattr(envsetup, "torch_version", lambda: "2.15.0")
+    p = envsetup.plan()
+    assert p["wheel"] == "cpu" and "could not read the CUDA version" in p["reason"]
+    assert "older than" not in p["reason"]
+
+
+def _bug_023_scan(cuda, kind="cuda"):
+    return {"kind": kind, "gpus": [{"name": "g", "driver": "620.85"}], "cuda_max": cuda,
+            "torch": "2.15.0", "env_dir": "/e"}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("cuda", "tag", "torch"),
+    [(13.5, "cu134", "2.15.0"), (13.4, "cu134", "2.15.0"), (13.3, "cu132", "2.15.0"),
+     (13.2, "cu132", "2.15.0"), (13.1, "cu130", "2.14.1"), (13.0, "cu130", "2.14.1"),
+     (12.9, "cu126", "2.14.1"), (12.6, "cu126", "2.14.1")],
+)  # fmt: skip
+def test_bug_023_the_first_row_of_the_table_the_driver_can_run(cuda, tag, torch):
+    from dlnet import envsetup
+
+    p = envsetup.plan(_bug_023_scan(cuda))
+    assert (p["wheel"], p["torch"], p["gpu_wheel"]) == (tag, torch, True)
+    assert p["index"].endswith(f"/whl/{tag}")
+    if torch != "2.15.0":
+        assert (
+            "torch 2.14.1, the newest build for this driver; DLNet is tested with 2.15.0"
+            in p["reason"]
+        )
+    else:
+        assert "tested with" not in p["reason"]
+
+
+def test_bug_023_rocm_old_driver_and_wheel_option():
+    from dlnet import envsetup
+
+    r = envsetup.plan(_bug_023_scan(None, "rocm"))
+    assert (
+        r["wheel"] == "rocm7.2" and r["torch"] == "2.14.1" and "tested with 2.15.0" in r["reason"]
+    )
+    old = envsetup.plan(_bug_023_scan(12.4))
+    assert old["wheel"] == "cpu" and "CUDA 12.6 or newer" in old["reason"]
+    for tag in ("cu134", "cu132", "cu130", "cu126", "rocm7.2", "cpu"):
+        assert tag in envsetup.WHEELS
+        assert envsetup.plan(_bug_023_scan(None, "cpu"), wheel=tag)["wheel"] == tag
+    forced = envsetup.plan(_bug_023_scan(None, "cpu"), wheel="cu130")
+    assert forced["torch"] == "2.14.1" and "--wheel" in forced["reason"]
+    with pytest.raises(envsetup.EnvError, match=r"unknown wheel 'cu128'.*cu134.*cu126.*rocm7\.2"):
+        envsetup.plan(_bug_023_scan(None, "cpu"), wheel="cu128")
+
+
+def test_bug_023_the_table_starts_with_the_torch_pin_of_requirements_txt():
+    """A torch bump in requirements.txt must bump the first row of the table too."""
+    from pathlib import Path
+
+    from dlnet import envsetup
+
+    reqs = (Path(__file__).resolve().parent.parent / "requirements.txt").read_text()
+    pin = re.search(r"^torch==([\d.]+)", reqs, re.MULTILINE).group(1)
+    assert envsetup.WHEEL_TABLE[0][2] == pin == envsetup.DLNET_TORCH
+    needs = [row[0] for row in envsetup.WHEEL_TABLE]
+    assert needs == sorted(needs, reverse=True)  # "the first row the driver can run" is the newest
+
+
+@pytest.fixture
+def frozen_program(monkeypatch):
+    """The installed program: sys.frozen is set and sys.executable is `dlnet` itself."""
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", "/opt/dlnet/dlnet")
+
+
+def test_bug_025_mcp_example_run_starts_the_frozen_program_not_dash_m(
+    frozen_program, tmp_path, monkeypatch
+):
+    from dlnet import mcp_tools
+
+    seen = []
+
+    class Jobs:
+        def submit(self, kind, cmd, **kw):
+            seen.append(cmd)
+            return "job"
+
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=1)
+    try:
+        (tmp_path / "ws" / "ex").mkdir(parents=True)
+        svc._jobs = Jobs()
+        monkeypatch.setattr(svc, "_wait", lambda *a, **k: {"state": "done"})
+        svc._example_run({"path": "ex", "timeout": 5}, None, None)
+    finally:
+        svc._jobs = None  # the fake has no shutdown
+        svc.close()
+    assert seen[0][:3] == ["/opt/dlnet/dlnet", "example", "run"] and "-m" not in seen[0]
+
+
+def test_bug_025_stdio_command_of_the_frozen_program_has_no_dash_m(frozen_program, monkeypatch):
+    from dlnet import mcp_clients
+
+    monkeypatch.setattr(mcp_clients.shutil, "which", lambda name: None)
+    assert mcp_clients.stdio_command("/w") == (
+        "/opt/dlnet/dlnet",
+        ["mcp", "--stdio", "--workspace", "/w"],
+    )
+
+
+def test_bug_025_statusline_of_the_frozen_program_runs_through_run_script(frozen_program, tmp_path):
+    cfg = tmp_path / "cfg"
+    cmd = json.loads(usage_claude_statusline(cfg))["statusLine"]["command"]
+    assert cmd.startswith("/opt/dlnet/dlnet run-script ")
+    script = (cfg / "status" / "claude_statusline.py").read_text(encoding="utf-8")
+    assert not script.startswith("#!/opt/dlnet/dlnet")
+
+
+def usage_claude_statusline(cfg):
+    from dlnet.chat import usage
+
+    return usage.claude_statusline_settings(cfg)
+
+
+def test_bug_025_env_probe_never_runs_dash_c_through_the_frozen_program(
+    frozen_program, monkeypatch
+):
+    from dlnet import envsetup
+
+    calls = []
+
+    def fake(cmd, timeout=30, env=None):
+        calls.append(cmd)
+        if cmd[1] == "run-script":
+            body = Path(cmd[2]).read_text(encoding="utf-8")
+            assert "import json,torch" in body or "torch.randn" in body
+            return 0, '{"version": "2.15.0+cpu", "available": false}' if "json" in body else "1.0"
+        return 2, "usage: dlnet [-h] ..."  # what `dlnet -c` printed
+
+    monkeypatch.setattr(envsetup, "_run", fake)
+    assert envsetup.probe_torch()["version"] == "2.15.0+cpu"
+    assert envsetup._matmul(Path("/x")) is True
+    assert all("-c" not in c for c in calls) and all(c[1] == "run-script" for c in calls)
+    assert not Path(calls[0][2]).exists()  # the temporary script is removed
+
+
+def test_bug_025_jupyter_of_the_frozen_program_is_not_started_with_dash_m(
+    frozen_program, monkeypatch
+):
+    from dlnet import example_cli
+
+    monkeypatch.setattr(example_cli.shutil, "which", lambda name: None)
+    monkeypatch.setattr(example_cli.importlib.util, "find_spec", lambda name: object())
+    with pytest.raises(cli.CliError) as e:
+        example_cli._jupyter_command()
+    assert e.value.error_id == "E-JUPYTER-MISSING"
+
+
+def test_bug_025_every_use_of_sys_executable_is_in_service_or_on_the_list():
+    """The installed program's sys.executable is `dlnet` itself: a new use must be justified."""
+    from pathlib import Path as P
+
+    allowed = {
+        "dlnet/service.py": "the one place that knows how to start DLNet again (service.python)",
+        "dlnet/selfmanage.py": "pip commands only for non-frozen installs; the frozen kind is detected from it",
+        "dlnet/envsetup.py": "_python_cmd handles the frozen program (run-script); pip only when not frozen",
+        "dlnet/colab_runner.py": "code that runs on Colab, not in the installed program",
+        "dlnet/notebook/baselines.py": "a cell of the notebook, guarded for the frozen program",
+        "dlnet/example_cli.py": "guarded: not used when frozen",
+        "dlnet/mcp_clients.py": "guarded: the frozen program is registered as itself",
+        "dlnet/chat/usage.py": "guarded: the frozen program runs the script through run-script",
+        "dlnet/exp/gate.py": "guarded: with the frozen program the project's tests run in a Python on PATH",
+        "dlnet/gpuenv.py": "the frozen program names itself as launcher; the rest is `not frozen`",
+        "dlnet/handover.py": "the frozen program names itself as launcher of the environment",
+    }
+    root = P(__file__).resolve().parent.parent / "dlnet"
+    users = {
+        str(f.relative_to(root.parent))
+        for f in root.rglob("*.py")
+        if "sys.executable" in f.read_text(encoding="utf-8")
+    }
+    assert users <= set(allowed), f"unlisted use of sys.executable: {sorted(users - set(allowed))}"
+    for name in users - {"dlnet/service.py", "dlnet/selfmanage.py", "dlnet/colab_runner.py"}:
+        assert "frozen" in (root.parent / name).read_text(encoding="utf-8"), name
+
+
+@pytest.fixture
+def no_git(tmp_path, monkeypatch):
+    """A machine without git: PATH is an empty folder."""
+    empty = tmp_path / "empty-bin"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    return empty
+
+
+@pytest.mark.parametrize(
+    ("system", "osr", "want"),
+    [
+        ("Linux", "ID=fedora\n", "sudo dnf install git"),
+        ("Linux", 'ID="rhel"\nID_LIKE="fedora"\n', "sudo dnf install git"),
+        ("Linux", "ID=ubuntu\nID_LIKE=debian\n", "sudo apt install git"),
+        ("Linux", "ID=arch\n", "package manager"),
+        ("Windows", "", "winget install --id Git.Git -e"),
+        ("Darwin", "", "xcode-select --install"),
+    ],
+)
+def test_bug_026_the_message_says_how_to_install_git_on_this_platform(
+    system, osr, want, tmp_path, monkeypatch
+):
+    from dlnet import cli_util
+    from dlnet.gitops import repo
+
+    f = tmp_path / "os-release"
+    f.write_text(osr, encoding="utf-8")
+    monkeypatch.setattr(cli_util, "OS_RELEASE", f)
+    monkeypatch.setattr(cli_util.platform, "system", lambda: system)
+    assert want in repo.git_install_hint()
+
+
+def test_bug_026_a_git_command_without_git_says_git_is_not_installed(no_git, tmp_path, capsys):
+    from dlnet.gitops import repo
+
+    with pytest.raises(repo.GitNotInstalled) as e:
+        repo.run_git(tmp_path, ["status"])
+    assert "git is not installed" in str(e.value)
+    for argv in (
+        ["git", "commit", "-m", "x", "--repo", str(tmp_path)],
+        ["worktree", "add", "x", "--repo", str(tmp_path)],
+        ["project", "new", "p", "--dest", str(tmp_path), "--git"],
+        ["project", "check", "--repo", str(tmp_path)],
+    ):
+        with pytest.raises(cli.CliError) as c:
+            cli.main(argv)
+        assert c.value.error_id == "E-GIT-MISSING", argv
+        assert "git is not installed" in str(c.value) and "file not found" not in str(c.value)
+
+
+def test_bug_026_a_missing_cwd_is_still_a_missing_file_not_a_missing_git(tmp_path):
+    from dlnet.gitops import repo
+
+    with pytest.raises(FileNotFoundError):
+        repo.run_git(tmp_path / "gone", ["status"])  # git is on PATH here
+
+
+def test_bug_026_windows_gives_no_filename_so_the_path_decides(no_git, tmp_path, monkeypatch):
+    """On Windows the FileNotFoundError of subprocess has filename None."""
+    import subprocess
+
+    from dlnet.gitops import repo
+
+    def run(*a, **k):
+        raise FileNotFoundError(2, "The system cannot find the file specified")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(repo.GitNotInstalled):
+        repo.run_git(tmp_path, ["status"])
+    monkeypatch.setattr(repo.shutil, "which", lambda name, path=None: "/usr/bin/git")
+    with pytest.raises(FileNotFoundError):  # git exists: the error is about something else
+        repo.run_git(tmp_path, ["status"])
+
+
+@pytest.mark.parametrize("filename", [None, "git"])
+def test_bug_026_any_other_git_call_that_misses_git_gets_the_same_message(
+    filename, no_git, monkeypatch
+):
+    def boom(argv=None):
+        raise FileNotFoundError(2, "No such file or directory", filename)
+
+    monkeypatch.setattr(cli, "_main", boom)
+    with pytest.raises(cli.CliError) as e:
+        cli.main(["version"])
+    assert e.value.error_id == "E-GIT-MISSING" and "git is not installed" in str(e.value)
+
+
+def test_bug_026_a_missing_data_file_is_not_blamed_on_git(monkeypatch):
+    def boom(argv=None):
+        raise FileNotFoundError(2, "No such file or directory", "data.csv")
+
+    monkeypatch.setattr(cli, "_main", boom)
+    with pytest.raises(cli.CliError) as e:
+        cli.main(["version"])
+    assert e.value.error_id == "E-FILE-MISSING"
+    monkeypatch.setattr(
+        cli, "_git_on_path", lambda: True
+    )  # git is there: filename None is no git issue
+    monkeypatch.setattr(
+        cli, "_main", lambda argv=None: (_ for _ in ()).throw(FileNotFoundError(2, "x"))
+    )
+    with pytest.raises(cli.CliError) as e2:
+        cli.main(["version"])
+    assert e2.value.error_id == "E-FILE-MISSING"
+
+
+def test_bug_026_the_dashboard_shows_the_same_message(no_git, tmp_path):
+    from dlnet import projects_service
+    from dlnet.gitops import repo
+    from dlnet.service import ServiceError
+
+    @projects_service.guard
+    def fn():
+        repo.run_git(tmp_path, ["status"])
+
+    with pytest.raises(ServiceError) as e:
+        fn()
+    assert e.value.error_id == "E-GIT-MISSING" and "git is not installed" in str(e.value)
+
+
+def test_bug_026_the_packages_recommend_git():
+    root = Path(__file__).resolve().parent.parent / "packaging" / "linux"
+    assert re.search(r"^Recommends:.*\bgit\b", (root / "control").read_text(), re.MULTILINE)
+    assert re.search(r"^Recommends:\s*git\b", (root / "dlnet.spec.in").read_text(), re.MULTILINE)
+
+
+def test_bug_027_exported_tests_pass_from_another_folder(tmp_path, tabular_csv):
+    """`python -m pytest <pkg>/tests -q` from another folder failed with
+    `ModuleNotFoundError: No module named 'model'` although the guide says every command of a
+    package runs from any folder. train.py and predict.py already did (test_package_inference)."""
+    import subprocess
+
+    out = tmp_path / "o"
+    argv = ["design", "--data", str(tabular_csv), "--target", "y", "--out", str(out), "--budget",
+            "2ep", "--topk", "1", "--per-family", "1", "--zoo", "2", "--evolve", "0",
+            "--no-proxies", "--threads", "1", "--no-builtin-meta"]  # fmt: skip
+    assert cli.main(argv) == 0
+    pkg = next(out.glob("top1_*"))
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    res = subprocess.run(
+        [sys.executable, "-m", "pytest", str(pkg / "tests"), "-q", "-p", "no:cacheprovider"],
+        cwd=elsewhere, capture_output=True, text=True, timeout=300, check=False,
+    )  # fmt: skip
+    assert res.returncode == 0, res.stdout[-1500:] + res.stderr[-1500:]
+    assert "ModuleNotFoundError" not in res.stdout
+    from dlnet import manifest
+
+    assert manifest.problems(pkg) == []  # the package is still intact (tests/ is not sealed)
+
+
+def test_bug_025_statusline_command_is_quoted_for_the_shell_of_the_platform(
+    frozen_program, tmp_path, monkeypatch
+):
+    import shlex
+
+    from dlnet.chat import usage
+
+    cfg = tmp_path / "my cfg"  # a space: it must stay one word
+    cmd = json.loads(usage.claude_statusline_settings(cfg))["statusLine"]["command"]
+    assert shlex.split(cmd) == [
+        "/opt/dlnet/dlnet",
+        "run-script",
+        str(cfg / "status" / "claude_statusline.py"),
+    ]
+    monkeypatch.setattr(os, "name", "nt")
+    win = json.loads(usage.claude_statusline_settings(cfg))["statusLine"]["command"]
+    assert win.startswith('/opt/dlnet/dlnet run-script "') and win.endswith('.py"')
+
+
+def test_bug_023_setup_keeps_a_gpu_torch_that_works_unless_a_wheel_is_asked(monkeypatch, tmp_path):
+    """2.15.0+cu132 on a driver that could run cu134 must not download several GB again."""
+    from dlnet import envsetup
+
+    monkeypatch.setenv("DLNET_ENV_DIR", str(tmp_path / "env"))
+    monkeypatch.setattr(envsetup, "torch_version", lambda: "2.15.0")
+    monkeypatch.setattr(envsetup, "scan_mps", lambda: False)
+    calls = []
+    good = {"version": "2.15.0+cu132", "cuda_build": "13.2", "hip_build": None, "available": True,
+            "devices": ["RTX 3060"], "mps": False}  # fmt: skip
+    old = {**good, "version": "2.14.1+cu130", "cuda_build": "13.0"}
+    cpu = {**good, "version": "2.15.0+cpu", "cuda_build": None, "available": False, "devices": []}
+    state = {"probe": good}
+
+    def fake(cmd, timeout=30, env=None):
+        calls.append(cmd)
+        if cmd[0] == "nvidia-smi":
+            if len(cmd) > 1:
+                return 0, "0, NVIDIA GeForce RTX 3060, 12288, 620.85.02\n"
+            return 0, "| NVIDIA-SMI 620.85  CUDA UMD Version: 13.5 |"
+        if cmd[0] == "rocminfo":
+            return 127, ""
+        if "pip" in cmd:
+            if "--dry-run" not in cmd:
+                state["probe"] = good  # the install worked
+            return 0, "ok"
+        if "import json,torch" in cmd[2]:
+            return 0, json.dumps(state["probe"])
+        return 0, "1.0"
+
+    monkeypatch.setattr(envsetup, "_run", fake)
+    out = envsetup.setup(log=lambda m: None)
+    assert "already uses this device" in out["skipped"] and not out["installed"]
+    assert not any("pip" in c and "--dry-run" not in c for c in calls)
+    state["probe"] = cpu  # a CPU torch is replaced
+    assert envsetup.setup(check=False, log=lambda m: None)["installed"]
+    state["probe"] = old  # a torch older than the row offers is replaced
+    assert envsetup.setup(check=False, log=lambda m: None)["installed"]
+    state["probe"] = good  # an explicit --wheel replaces it
+    assert envsetup.setup(wheel="cu134", check=False, log=lambda m: None)["installed"]
+
+
+def test_bug_028_env_setup_in_the_installed_program_builds_the_environment_and_hands_over(
+    tmp_path, monkeypatch
+):
+    """`dlnet doctor` advised `dlnet env setup`, which always refused in the rpm/deb/exe
+    ("the packaged program has no pip")."""
+    import test_gpuenv as g
+
+    from dlnet import __version__, doctor, envsetup, gpuenv, handover
+
+    monkeypatch.setenv("DLNET_GPU_ENV", str(tmp_path / "gpu"))
+    monkeypatch.setenv("DLNET_ENV_DIR", str(tmp_path / "env"))
+    wheel = tmp_path / "dlnet.whl"
+    wheel.write_text("w")
+    monkeypatch.setenv("DLNET_WHEEL", str(wheel))
+    monkeypatch.delenv("DLNET_BUNDLED", raising=False)
+    monkeypatch.setattr(envsetup, "torch_version", lambda: "2.15.0")
+    monkeypatch.setattr(envsetup, "scan_mps", lambda: False)
+    m = g.FakeMachine(tmp_path)
+    monkeypatch.setattr(envsetup, "_run", m)
+    monkeypatch.setattr(gpuenv.shutil, "which", m.which)
+    monkeypatch.setattr(gpuenv, "_free_gb", lambda d: 50.0)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", "/opt/dlnet/dlnet")
+    (advice,) = doctor.check_gpu_env()
+    assert advice["status"] == "warn" and "dlnet env setup" in advice["fix"]
+    out = envsetup.setup(log=lambda msg: None)  # used to raise EnvError("... has no pip ...")
+    assert out["installed"] and (tmp_path / "gpu" / gpuenv.MARKER).exists()
+    (ok,) = doctor.check_gpu_env()
+    assert ok["status"] == "ok" and "torch 2.15.0+cu134" in ok["detail"]
+    seen = []
+    monkeypatch.setattr(handover.os, "execve", lambda path, argv, env: seen.append((path, argv)))
+    handover.maybe(["design", "--data", "x.csv"])
+    assert seen == [(str(tmp_path / "gpu/bin/python"),
+                     [str(tmp_path / "gpu/bin/python"), "-P", "-m", "dlnet", "design", "--data", "x.csv"])]  # fmt: skip
+    assert __version__ in (tmp_path / "gpu" / gpuenv.MARKER).read_text()
+
+
+# ----------------------------------------------------------------------------- BUG-029
+
+
+def _bug_029_train(pkg, *a, cwd):
+    import subprocess
+
+    env = {**os.environ, "OMP_NUM_THREADS": "1"}  # bit for bit on the CPU needs one thread
+    r = subprocess.run([sys.executable, str(pkg / "train.py"), *a], cwd=cwd, capture_output=True,
+                       text=True, timeout=300, check=False, env=env)  # fmt: skip
+    assert r.returncode == 0, r.stderr[-1500:]
+    return torch.load(pkg / "model.pt", map_location="cpu", weights_only=True)
+
+
+def test_bug_029_exported_train_py_repeats_with_the_same_seed(tmp_path, tabular_csv):
+    """The network was built before any seed was set: `train.py --seed 0` twice gave different
+    weights (SSRN on Indian Pines, 60 epochs: test 0.4792 and 0.4974)."""
+    out = tmp_path / "o"
+    argv = ["design", "--data", str(tabular_csv), "--target", "y", "--out", str(out), "--budget",
+            "2ep", "--topk", "1", "--per-family", "1", "--zoo", "2", "--evolve", "0",
+            "--no-proxies", "--threads", "1", "--no-builtin-meta"]  # fmt: skip
+    assert cli.main(argv) == 0
+    pkg = next(out.glob("top1_*"))
+    run = ["--data", str(tabular_csv), "--target", "y", "--epochs", "2"]
+    first = _bug_029_train(pkg, *run, "--seed", "0", cwd=tmp_path)
+    again = _bug_029_train(pkg, *run, "--seed", "0", cwd=tmp_path)
+    other = _bug_029_train(pkg, *run, "--seed", "1", cwd=tmp_path)
+    assert first.keys() == again.keys()
+    assert all(torch.equal(first[k], again[k]) for k in first), "same seed, different weights"
+    assert any(not torch.equal(first[k], other[k]) for k in first), "another seed, same weights"
+
+
+def test_bug_029_train_py_makes_the_same_start_weights_as_the_search(tmp_path, tabular_csv):
+    """The order is the one of search._new_trainer: seed, then build, then Trainer(seed): the weights
+    of `train.py --seed S` start from the weights the search gave that seed."""
+    import re as _re
+
+    from dlnet import plugins
+    from dlnet.zoo import families
+
+    tpl = plugins.get_plugin("tabular").train_template
+    assert tpl.index("torch.manual_seed(a.seed)") < tpl.index("model = build_model(")
+    cfg = families.complete(
+        {"family": "mlp", "width": 8, "depth": 1, "dropout": 0.0}, "tabular", (5,), 2
+    )
+    cfg.update(lr=1e-3, wd=1e-4, batch=32)
+    X = np.random.default_rng(0).normal(size=(80, 5)).astype("float32")
+    data = core.prepare(X, (X[:, 0] > 0).astype(int), "classification", seed=0)
+    searched = search._new_trainer(cfg, data, 3, families.tabular_model).model.state_dict()
+    torch.manual_seed(3)  # what the template does
+    trained = families.tabular_model(cfg, 5, 2)
+    assert all(torch.equal(searched[k], v) for k, v in trained.state_dict().items())
+    assert _re.search(r"torch\.manual_seed\(a\.seed\)", tpl)
+
+
+def test_bug_029_no_template_builds_a_model_before_it_sets_the_seed():
+    from dlnet import gan_run, plugins, unfold_run
+
+    checked = 0
+    templates = {name: p.train_template for name, p in
+                 ((n, plugins.get_plugin(n)) for n in plugins._registry()) if p.train_template}  # fmt: skip
+    templates["gan"], templates["unfold"] = gan_run.TRAIN_PY, unfold_run.TRAIN_PY
+    for name, tpl in templates.items():
+        builds = [m.start() for m in re.finditer(r"\bbuild_model\(|\bU\.LISTA\(", tpl)]
+        assert builds, name
+        seeds = [m.start() for m in re.finditer(r"torch\.manual_seed\(a\.seed\)", tpl)]
+        assert seeds and seeds[0] < builds[0], f"{name}: the model is built before the seed is set"
+        assert "import torch" in tpl[: seeds[0]], name
+        checked += 1
+    assert checked >= 8  # tabular, arrays, hsi, hsi_sr, forecasting, anomaly, gan, unfold ...
+
+
+def test_bug_029_a_trial_stopped_and_resumed_gives_the_same_final_weights(tmp_path, monkeypatch):
+    """No test covered this: the checkpoint did not hold the batch generator or the dropout state, so
+    a resumed run drew other batches than the run that was not stopped."""
+    from dlnet.zoo import families
+
+    X = np.random.default_rng(0).normal(size=(120, 5)).astype("float32")
+    data = core.prepare(X, (X[:, 0] > 0).astype(int), "classification", seed=0)
+    cfg = families.complete(
+        {"family": "mlp", "width": 8, "depth": 2, "dropout": 0.3}, "tabular", (5,), 2
+    )
+
+    def run(folder, resume=False, stop_after=None):
+        monkeypatch.setenv("DLNET_TRACK", str(folder))
+        monkeypatch.setenv("DLNET_CKPT_EVERY", "1")
+        monkeypatch.setenv("DLNET_RESUME", "1" if resume else "0")
+        torch.manual_seed(5)
+        model = families.tabular_model(cfg, 5, 2)
+        if stop_after:
+            real, calls = core.Trainer.fit, []
+
+            def fit(self, *a, **k):
+                if len(calls) == stop_after:
+                    raise KeyboardInterrupt  # the process is stopped
+                calls.append(1)
+                return real(self, *a, **k)
+
+            monkeypatch.setattr(core.Trainer, "fit", fit)
+            with pytest.raises(KeyboardInterrupt):
+                core.train_full(model, data, 3e-3, 1e-4, 32, 6, seed=5)
+            monkeypatch.setattr(core.Trainer, "fit", real)
+            return None
+        tr, _ = core.train_full(model, data, 3e-3, 1e-4, 32, 6, seed=5)
+        return model.state_dict(), [h["train_loss"] for h in tr.history]
+
+    whole, whole_loss = run(tmp_path / "whole")
+    run(tmp_path / "cut", stop_after=3)
+    resumed, resumed_loss = run(tmp_path / "cut", resume=True)
+    # the best-validation weights can come from before the stop: the losses of the epochs after it
+    # (other batches, other dropout masks if the random state is not restored) tell the truth
+    assert whole_loss == resumed_loss
+    assert all(torch.equal(whole[k], resumed[k]) for k in whole)
+
+
+# ----------------------------------------------------------------------------- BUG-030
+
+
+@pytest.mark.regression
+def test_bug_030_a_repository_without_a_commit_has_a_branch_and_can_take_the_first_commit(tmp_path):
+    import subprocess
+
+    from dlnet.gitops import repo
+
+    subprocess.run(["git", "init", "-q", "-b", "trunk", str(tmp_path)], check=True)
+    (tmp_path / "a.txt").write_text("x\n", encoding="utf-8")
+    assert repo.current_branch(tmp_path) == "trunk"  # `rev-parse --abbrev-ref HEAD` fails here
+    st = repo.status(tmp_path)
+    assert st["branch"] == "trunk" and st["detached"] is False
+    ident = {
+        "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org",
+        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.org",
+    }  # fmt: skip
+    for k, v in ident.items():
+        os.environ[k] = v
+    try:
+        subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
+        subprocess.run(["git", "-C", str(tmp_path), "commit", "-qm", "first"], check=True)
+    finally:
+        for k in ident:
+            os.environ.pop(k, None)
+    assert repo.current_branch(tmp_path) == "trunk"
+    subprocess.run(["git", "-C", str(tmp_path), "checkout", "-q", "--detach"], check=True)
+    assert repo.current_branch(tmp_path) == "HEAD"
+
+
+@pytest.mark.regression
+def test_bug_029_a_checkpoint_of_an_older_version_without_rng_still_resumes(tmp_path, monkeypatch):
+    from dlnet.zoo import families
+
+    X = np.random.default_rng(0).normal(size=(120, 5)).astype("float32")
+    data = core.prepare(X, (X[:, 0] > 0).astype(int), "classification", seed=0)
+    cfg = families.complete(
+        {"family": "mlp", "width": 8, "depth": 2, "dropout": 0.3}, "tabular", (5,), 2
+    )
+    monkeypatch.setenv("DLNET_TRACK", str(tmp_path))
+    monkeypatch.setenv("DLNET_CKPT_EVERY", "1")
+    monkeypatch.setenv("DLNET_RESUME", "0")
+    real, calls = core.Trainer.fit, []
+
+    def fit(self, *a, **k):
+        if len(calls) == 2:
+            raise KeyboardInterrupt
+        calls.append(1)
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(core.Trainer, "fit", fit)
+    with pytest.raises(KeyboardInterrupt):
+        core.train_full(families.tabular_model(cfg, 5, 2), data, 3e-3, 1e-4, 32, 4, seed=1)
+    monkeypatch.setattr(core.Trainer, "fit", real)
+    ck = torch.load(tmp_path / "last.pt", map_location="cpu", weights_only=True)
+    ck.pop("rng")  # what 2.10.0 wrote
+    torch.save(ck, tmp_path / "last.pt")
+    monkeypatch.setenv("DLNET_RESUME", "1")
+    tr, _ = core.train_full(families.tabular_model(cfg, 5, 2), data, 3e-3, 1e-4, 32, 4, seed=1)
+    assert len(tr.history) == 4
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    ("latest", "status", "kind", "newer", "command"),
+    [
+        ("9.9.9", "newer", "rpm", True, "dlnet update --yes"),
+        ("9.9.9", "newer", "pip", True, "dlnet update"),  # pip owns it: DLNet prints the command
+        ("0.0.1", "ahead", "rpm", False, ""),
+    ],
+)
+def test_bug_031_dashboard_update_check_reads_what_the_cli_prints(
+    monkeypatch, capsys, tmp_path, latest, status, kind, newer, command
+):
+    """The answer of the REAL `dlnet update --check --json` (indented JSON, exit code 1 when an
+    update exists), not a made-up one, goes through the dashboard's reader."""
+    from dlnet import cli, selfmanage, ui_app
+
+    inst = selfmanage._make(kind, "/opt/dlnet", "test")
+    monkeypatch.setattr(selfmanage, "detect_install", lambda via=None: inst)
+    monkeypatch.setattr(selfmanage, "latest_release", lambda k: {"version": latest, "assets": {}})
+
+    def run(argv):
+        code = cli.main(argv[argv.index("update") :])
+        return code, capsys.readouterr().out
+
+    app = ui_app.App.__new__(ui_app.App)
+    code, out = run(["update", "--check", "--json"])
+    assert code == (1 if newer else 0) and json.loads(out)["status"] == status
+    r = app.update_check(run)
+    assert r == {"available": True, "current": selfmanage.current_version(kind), "latest": latest,
+                 "kind": kind, "newer": newer, "command": command}  # fmt: skip
+
+
+@pytest.mark.regression
+def test_bug_031_a_failed_update_check_says_why():
+    from dlnet import ui_app
+
+    app = ui_app.App.__new__(ui_app.App)
+    argv = [sys.executable, "-c", "import sys; print('dlnet update: no network', file=sys.stderr); sys.exit(2)"]  # fmt: skip
+    r = app.update_check(lambda _: ui_app._run_update_check(argv))
+    assert r == {"available": False, "message": "dlnet update: no network"}

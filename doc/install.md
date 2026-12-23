@@ -208,7 +208,7 @@ The workspace is the volume, so datasets and results stay between sessions. See 
 The image's default command is `dlnet ui --workspace /workspace --no-browser`: **the dashboard and the MCP server run together in the container**, and the MCP server starts by itself when the dashboard opens (it can be turned off on the AI page). You only need to publish two ports:
 
 ```bash
-podman run -d --name dlnet -p 127.0.0.1:8780:8780 -p 127.0.0.1:8781:8781 -v ./work:/workspace:Z --userns=keep-id:uid=1000,gid=1000 dlnet
+podman run -d --init --name dlnet -p 127.0.0.1:8780:8780 -p 127.0.0.1:8781:8781 -v ./work:/workspace:Z --userns=keep-id:uid=1000,gid=1000 dlnet
 ```
 
 The program runs as the non-root user `dlnet` (uid 1000); `--userns=keep-id:uid=1000,gid=1000` makes that user your own on the host, so the files in `work/` are yours. Open `http://127.0.0.1:8780/`; the **AI** page shows the MCP server address (`http://127.0.0.1:8781/mcp`), the token, the log, and the commands to register it with Claude Code / Codex / Antigravity running on your machine. View the log with `podman logs dlnet`, stop it with `podman stop dlnet`.
@@ -235,7 +235,7 @@ Properties inside the container:
 - the external port defaults to the same as the internal one. If you change the external port, tell the container: `-p 127.0.0.1:9000:8780 -e DLNET_UI_PUBLIC_PORT=9000` and `-p 127.0.0.1:9001:8781 -e DLNET_MCP_PUBLIC_PORT=9001`; the dashboard uses them to display the right address and accept the right Host. The dashboard only answers to the Host `127.0.0.1` / `localhost`; to use it from another machine, open an SSH tunnel to that port, do not publish it to the network;
 - inside the image, the dashboard and the MCP server listen on 0.0.0.0 so the forwarded port can reach them; always write `127.0.0.1:` before the published port. The MCP server always has a token;
 - the dashboard cannot edit the configuration files of Claude / Codex / Antigravity because they are on the host machine. The client card shows a command to copy and run on the host (for example `claude mcp add --transport http dlnet http://127.0.0.1:8781/mcp --header "Authorization: Bearer <token>"`); the status (connected / ready) is still taken from the server's real activity;
-- to run only the MCP server, without the dashboard: `podman run --rm -p 127.0.0.1:8781:8781 -v ./work:/workspace:Z -e DLNET_TOKEN=<token> dlnet serve --host 0.0.0.0 --workspace /workspace`.
+- to run only the MCP server, without the dashboard: `podman run --rm --init -p 127.0.0.1:8781:8781 -v ./work:/workspace:Z -e DLNET_TOKEN=<token> dlnet serve --host 0.0.0.0 --workspace /workspace`.
 
 ### 5. Update to a new version
 
@@ -276,12 +276,14 @@ The last command deletes old images that no longer have a name. Data in `work/` 
 
 Add `--engine docker` to use Docker. The CI job `container` runs this script with Podman on every commit.
 
+The Linux packages `Recommends: git` (the `dlnet git`, `worktree` and `project` commands run your own `git`); without it those commands say "git is not installed" with the install command for your system (error id `E-GIT-MISSING`).
+
 ## GPU in a container (v2.3)
 
 The image stays small (PyTorch CPU). When run with a GPU, DLNet takes care of the rest:
 
 1. Scan the host: `nvidia-smi` (GPU name, memory, driver, the highest CUDA version the driver can run), ROCm, Apple MPS: `dlnet env scan`.
-2. Choose the torch build: CUDA ≥ 12.8 → `cu128`, ≥ 12.6 → `cu126`, ROCm → `rocm6.4`, otherwise CPU (if the driver is too old it says clearly that the driver needs updating): `dlnet env plan`.
+2. Choose the torch build from one table (`envsetup.WHEEL_TABLE`), taking the first row the driver can run: CUDA ≥ 13.4 → `cu134` (torch 2.15.0), ≥ 13.2 → `cu132` (2.15.0), ≥ 13.0 → `cu130` (2.14.1), ≥ 12.6 → `cu126` (2.14.1), ROCm → `rocm7.2` (2.14.1; no ROCm index has 2.15.0 yet). When the row has an older torch than DLNet pins, the reason says so ("torch 2.14.1, the newest build for this driver; DLNet is tested with 2.15.0"). A driver older than CUDA 12.6 gets the CPU wheel and the message says which CUDA version the driver needs; a CUDA version that nvidia-smi does not print ("CUDA Version", "CUDA UMD Version", `--version`, `-q`) is reported as "could not read the CUDA version", never as "older". `--wheel TAG` takes any tag of the table. `python scripts/verify_torch_wheels.py` asks the real PyTorch index whether every row exists: `dlnet env plan`.
 3. Check that the index has the torch version DLNet uses, install into the separate folder `DLNET_ENV_DIR` (in the container: `/workspace/.env`, inside the volume so it is installed only once), then run a matrix multiplication on the GPU as a test: `dlnet env setup`. `--dry-run` only prints the plan.
 
 On the first start with a GPU, the dashboard runs `dlnet env setup --auto` by itself as a job (see it on the Jobs page; set `DLNET_AUTO_ENV=0` to turn it off, then press the button on the System page when you want it). Every DLNet process and every training puts that folder at the front of `sys.path` / `PYTHONPATH`, so the image is not modified; deleting `/workspace/.env` returns to CPU. With several GPUs, each new trial takes the GPU with the fewest trainings (`cuda:N`).
@@ -290,12 +292,16 @@ Run with a GPU: Podman (needs `nvidia-ctk cdi generate` once) `podman run --devi
 
 ## NVIDIA GPU
 
+**Installed program (rpm, deb, exe), since 2.10.1.** The installer carries torch CPU. Run `dlnet env setup` once: it makes a real virtual environment in `~/.dlnet/gpu` (`DLNET_GPU_ENV` changes the folder) with a system Python 3.11 to 3.15 (`python3`, then `python3.15` down to `python3.11`; `py -3` on Windows; Ubuntu needs `python3-venv`, Fedora `python3`), installs the torch of the table above, then DLNet itself with the same version as the running program (the wheel of its GitHub release; `DLNET_WHEEL=<path or URL>` for an offline machine), the `design` extra and pytest, runs a matrix product on the GPU and writes `dlnet-gpu.json` (dlnet version, torch, wheel tag, python). `dlnet env setup --dry-run` prints the commands and the disk needed (about 6 GB for CUDA) and the free space is checked first. A failed step says which step it was and removes nothing you made; run `dlnet env setup` again to continue.
+
+From then on every command except `env`, `update`, `uninstall`, `doctor`, `version`/`--version`, `completion` and `run-script` is run in that environment (`os.execve` on Linux, a child process with the same exit code on Windows); the check is one small file read. `DLNET_BUNDLED=1` keeps the bundled CPU program. After `dlnet update` the versions differ: the bundled program runs and one stderr line says to run `dlnet env setup` (it reinstalls only DLNet). A broken marker, a missing interpreter, or a marker/interpreter that another user owns or that everybody can write gives one stderr line and the bundled program runs. `dlnet doctor` shows the state (no GPU; GPU but no environment; ready with torch version and device; environment of another version) and `dlnet uninstall --purge-env` removes the environment. In a pip install or the container nothing changes. The environment is started with `python -P -m dlnet` (the current folder is never searched for modules). A dashboard or MCP server that is already running keeps the program it started with: start it again after `env setup` to use the GPU. From inside such a server, `update`, `uninstall`, `doctor` and `env` still act on the installed program (`DLNET_LAUNCHER`, checked against the marker). The wheel is installed with the sha256 digest that GitHub reports.
+
 The installers use PyTorch **CPU** (the CUDA build weighs several GB, exceeding the GitHub Releases file limit). A machine with an NVIDIA GPU should install DLNet with pip in a Python environment, with PyTorch CUDA:
 
 ```bash
 ./scripts/setup_env.sh --gpu                          # Linux / macOS (from source)
 powershell -ExecutionPolicy Bypass -File scripts\setup_env.ps1 -Gpu   # Windows
-# or: pip install torch (CUDA build per pytorch.org) then pip install "dlnet[design] @ <wheel in the Release>"
+# or: pip install torch (CUDA build per pytorch.org, tag from `dlnet env plan`: cu134 / cu132 / cu130 / cu126) then pip install "dlnet[design] @ <wheel in the Release>"
 ```
 
 ## Release process (for developers)

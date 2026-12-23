@@ -465,6 +465,21 @@ def members(model, out, y):
     return out, y
 
 
+def to_channels_last(model: nn.Module) -> nn.Module:
+    """NHWC for the 4-D weights of the 2-D convolutions only (BUG-024).
+
+    `model.to(memory_format=torch.channels_last)` raises "required rank 4 tensor" as soon as a
+    weight has another rank (Conv3d: 5-D), so every 3-D network was dropped on CUDA. Other 4-D
+    tensors are left alone too: the (h, w, c, 2) complex weight of the Fourier ops needs a last
+    dimension of stride 1 for `view_as_complex`."""
+    for m in model.modules():
+        if isinstance(m, nn.modules.conv._ConvNd) and m.weight.dim() == 4:
+            m._apply(
+                lambda t: t.contiguous(memory_format=torch.channels_last) if t.dim() == 4 else t
+            )
+    return model
+
+
 class Trainer:
     """Resumable trainer (needed for successive halving)."""
 
@@ -489,7 +504,7 @@ class Trainer:
         self.channels_last = self.device.type == "cuda" and data["Xtr"][[0]].dim() == 4
         model.to(self.device)
         if self.channels_last:  # pragma: no cover - needs a CUDA GPU (CI has none)
-            model.to(memory_format=torch.channels_last)
+            to_channels_last(model)
         self.model, self.data, self.batch = model, data, batch
         # AdamW is DLNet's recipe; sgd / adam exist to train a paper baseline as its authors did
         if optimizer == "sgd":
@@ -727,6 +742,10 @@ def train_full(
                 s["history"],
                 s["epoch"],
             )
+            if (
+                "rng" in s
+            ):  # the batch order and the dropout of the next epochs go on where they stopped
+                _set_rng(tr, s["rng"])
             truncate_metrics(track, start)  # the epochs after the checkpoint are about to be redone
     every = max(1, int(os.environ.get("DLNET_CKPT_EVERY") or 5))
     for e in range(start, epochs):
@@ -744,7 +763,8 @@ def train_full(
             )
             if (e + 1) % every == 0 or e + 1 == epochs:
                 state = {"model": model.state_dict(), "opt": tr.opt.state_dict(), "sched": sched.state_dict(),
-                         "best": best, "best_state": best_state, "history": tr.history, "epoch": e + 1}  # fmt: skip
+                         "best": best, "best_state": best_state, "history": tr.history, "epoch": e + 1,
+                         "rng": _get_rng(tr)}  # fmt: skip
                 torch.save(state, track / "last.pt.tmp")
                 os.replace(track / "last.pt.tmp", track / "last.pt")
     if best_state is None:  # no epoch had a finite validation score (NaN never beats -inf)
@@ -753,6 +773,21 @@ def train_full(
         )
     model.load_state_dict(best_state)
     return tr, best
+
+
+def _get_rng(tr) -> dict:
+    """The random state a resumed run needs to repeat the run that was not stopped (BUG-029)."""
+    rng = {"gen": tr.gen.get_state(), "torch": torch.get_rng_state()}
+    if tr.device.type == "cuda":  # pragma: no cover - needs a CUDA GPU (CI has none)
+        rng["cuda"] = torch.cuda.get_rng_state(tr.device)
+    return rng
+
+
+def _set_rng(tr, rng: dict) -> None:
+    tr.gen.set_state(rng["gen"])
+    torch.set_rng_state(rng["torch"])
+    if "cuda" in rng and tr.device.type == "cuda":  # pragma: no cover - needs a CUDA GPU
+        torch.cuda.set_rng_state(rng["cuda"], tr.device)
 
 
 def track_dir():

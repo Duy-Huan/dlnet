@@ -32,6 +32,7 @@ from . import __version__, cli_util, mcp_clients, netutil, ports
 
 REPO = "Duy-Huan/DLNet"
 GITHUB_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
+GITHUB_BY_TAG = f"https://api.github.com/repos/{REPO}/releases/tags/{{tag}}"
 NPM_LATEST = "https://registry.npmjs.org/@winxkin%2Fdlnet/latest"
 IMAGE = "ghcr.io/duy-huan/dlnet:latest"
 KINDS = ("deb", "rpm", "pkg", "windows-setup", "portable", "pip", "pipx", "uv", "source",
@@ -207,6 +208,13 @@ def detect_install(via: str | None = None) -> Install:
         return _make("container", "/", "DLNET_CONTAINER=1")
     if _frozen():
         return _frozen_kind(Path(sys.executable).resolve())
+    from . import gpuenv
+
+    handed_over = (
+        gpuenv.launcher()
+    )  # a server inside the GPU environment: the program is the rpm/deb/exe
+    if handed_over:
+        return _frozen_kind(Path(handed_over))
     return _source_kind()
 
 
@@ -240,6 +248,15 @@ def latest_release(kind: str) -> dict:
     return {"version": tag.lstrip("v"), "source": "github", "assets": assets}
 
 
+def release_for_version(version: str) -> dict:
+    """{"version", "source", "assets"} of the GitHub release v<version> (the wheel of THIS program)."""
+    d = netutil.get_json(GITHUB_BY_TAG.format(tag=f"v{version}"))
+    assets = {a["name"]: a["browser_download_url"] for a in d.get("assets", []) if a.get("name")}
+    digests = {a["name"]: a["digest"].split(":", 1)[1].lower() for a in d.get("assets", [])
+               if a.get("name") and str(a.get("digest") or "").startswith("sha256:")}  # fmt: skip
+    return {"version": version, "source": "github", "assets": assets, "digests": digests}
+
+
 def current_version(kind: str) -> str:
     return (os.environ.get("DLNET_NPM_VERSION") if kind == "npm" else None) or __version__
 
@@ -258,6 +275,13 @@ def asset_for(kind: str, version: str, osn: str, arch: str) -> str | None:
 
 def wheel_url(assets: dict) -> str | None:
     return next((u for n, u in assets.items() if n.endswith(".whl")), None)
+
+
+def wheel_digest(release: dict) -> str | None:
+    """The sha256 GitHub reports for the wheel of a release (`digests` of release_for_version)."""
+    name = next((n for n in release["assets"] if n.endswith(".whl")), None)
+    digest = (release.get("digests") or {}).get(name or "")
+    return digest if digest and re.fullmatch(r"[0-9a-f]{64}", digest) else None
 
 
 def parse_sums(text: str) -> dict:
@@ -524,8 +548,31 @@ def _plan_client_entries(steps: _Steps) -> None:
                       lambda c=c: mcp_clients.disconnect(c))  # fmt: skip
 
 
+def _plan_gpu_env(steps: _Steps, purge_env: bool) -> None:
+    """The virtual environment of `dlnet env setup` in the installed program (dlnet/gpuenv.py):
+    offered for removal with --purge-env, and only when DLNet made it (it has its marker)."""
+    from . import gpuenv
+
+    d = gpuenv.env_dir()
+    if not d.exists():
+        return
+    if not purge_env:
+        steps.note(
+            "keep-gpu-env",
+            str(d),
+            note="the GPU environment (several GB) stays; --purge-env removes it",
+        )
+    elif not gpuenv._ours(d):
+        steps.note("refuse-gpu-env", str(d),
+                   error=f"no {gpuenv.MARKER} in it: not made by DLNet, left alone")  # fmt: skip
+    else:
+        steps.run("delete-gpu-env", str(d), lambda: shutil.rmtree(d))
+
+
 def _plan_env(steps: _Steps, purge_env: bool) -> None:
     from . import envsetup
+
+    _plan_gpu_env(steps, purge_env)
 
     env = envsetup.env_dir()
     if not env.exists():

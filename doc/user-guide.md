@@ -21,7 +21,7 @@ python -m dlnet selfcheck            # about 20 seconds; prints "selfcheck OK"
 
 The scripts `scripts/setup_env.sh` / `setup_env.ps1` do all the steps above.
 
-Machine with an NVIDIA GPU: install the CUDA build of torch following the instructions at pytorch.org (for example `--index-url https://download.pytorch.org/whl/cu128`), and check with `python -c "import torch; print(torch.cuda.is_available())"`. DLNet uses the GPU automatically when torch sees it (section 7).
+Machine with an NVIDIA GPU: install the CUDA build of torch following the instructions at pytorch.org (for example `--index-url https://download.pytorch.org/whl/cu134`; `dlnet env plan` tells you which tag your driver can run), and check with `python -c "import torch; print(torch.cuda.is_available())"`. DLNet uses the GPU automatically when torch sees it (section 7).
 
 ## 2. First run
 
@@ -249,7 +249,7 @@ python -m dlnet design --data new.npz --meta-store meta_image.jsonl
 | `--cv-splits 3` | ranks the finalists on 3 data splits (more stable, slower) |
 | `--no-cache` | does not reuse trainings already finished in `--out` |
 
-**GPU.** On a GPU, each data array is copied to the GPU once (if it takes less than half of the free GPU memory, otherwise it is copied batch by batch), images use the `channels_last` layout, and training uses mixed precision. The auxiliary steps (data card, zero-cost proxies, surrogate, classical baselines) still run on CPU. A seconds budget on GPU lets more candidates through; an epoch budget gives the same number of epochs but the numeric results may differ slightly from CPU (GPU computation is not deterministic). The device and precision are recorded in the `budget` block of the leaderboard.
+**GPU.** On a GPU, each data array is copied to the GPU once (if it takes less than half of the free GPU memory, otherwise it is copied batch by batch), images use the `channels_last` layout (only the weights of 2-D convolutions are converted, so networks with a 3-D convolution work too), and training uses mixed precision. The auxiliary steps (data card, zero-cost proxies, surrogate, classical baselines) still run on CPU. A seconds budget on GPU lets more candidates through; an epoch budget gives the same number of epochs but the numeric results may differ slightly from CPU (GPU computation is not deterministic). The device and precision are recorded in the `budget` block of the leaderboard.
 
 **How the budget is split (since v0.21).** Each successive halving rung (4, 12, 30 epochs) gets an equal share, so with a moderate budget fewer candidates are tried but the finalists are trained more deeply. Evolution skips itself when the budget is not enough (`[evolve] skipped`). The rest is used to re-run the best finalists (to measure real noise), and only then to estimate hyperparameters (`--hparams auto`: only for finalists with ≥ 2 runs; `on`: always; `off`: disabled).
 
@@ -279,7 +279,7 @@ Result integrity (what the warnings mean):
 
 ## 9. Retraining a baseline
 
-Each `top<i>_*` is a self-contained package: it needs torch and numpy; a tabular package also needs pandas, an HSI package needs scipy (when reading `.mat`). The commands run from any folder.
+Each `top<i>_*` is a self-contained package: it needs torch and numpy; a tabular package also needs pandas, an HSI package needs scipy (when reading `.mat`). `python train.py --seed N` repeats: the same seed, data and epochs give the same weights on one machine with one torch version (packages exported before 2.10.1 do not; export again). This holds on a CUDA GPU, and on the CPU with one thread: `OMP_NUM_THREADS=1 python train.py ...`. With several CPU threads, a few percent of the runs of some networks (FFT blocks) end in other last bits, which a long training can turn into another score; report means over seeds. The commands run from any folder (`python train.py`, `python predict.py`, and `python -m pytest <package>/tests`, whose `conftest.py` puts the package on `sys.path`).
 
 ```bash
 python dlnet_out/top1_resnet/train.py --data images.npz --epochs 100 --seed 0   # uses the GPU automatically if present
@@ -605,7 +605,7 @@ DLNet manages project repositories using your own `git` and `gh` executables (no
 dlnet project new demo --template bare       # only dlnet.project.yaml, AGENTS.md, .gitignore, main + dev (the default template is the research layout, see below)
 dlnet project check --repo .                 # secrets, >100 MB files, misplaced data, LFS hints, .gitignore
 dlnet git status|diff|log|commit|push|pull   # backup commit before pull; push refused when behind
-dlnet git branch|stash|resolve               # per-hunk conflict resolution (mine/theirs/both/both-reversed); `dlnet git commit` refuses while a merge has conflicts (finish with `resolve --complete`)
+dlnet git branch|stash|resolve               # per-hunk conflict resolution (mine/theirs/both/both-reversed); `dlnet git commit` refuses while a merge has conflicts (finish with `resolve --complete`) (it works in a new repository before its first commit)
 dlnet worktree add exp1 --branch exp-one     # creates git-ignored <repo>/.dlnet/worktree/exp1
 dlnet github auth|repo|visibility|issue|pr|release
 dlnet version create|restore|release v1.0    # restore creates a new commit, preserving history
@@ -633,6 +633,101 @@ Layout: `pyproject.toml`, `src/<pkg>/` (`data.py`, `models/`, `losses.py`, `metr
 `experiments/LOG.md` is one markdown table with the columns `ID`, `hypothesis`, `config`, `commit`, `data`, `result`, `mlflow`, `status` (see the statuses below); tools read it, so keep the columns. `scripts/train.py` refuses a tree with uncommitted changes (`--allow-dirty` makes a scratch run and the log marks the commit `+dirty`). `python -m <pkg>.lib.manifest update|verify|digest` hashes `data/`.
 
 `dlnet project check` adds to the secret, size and `.gitignore` checks: the config of every logged experiment is committed and unchanged, data hashes match `data/manifest.json`, the splits file has a seed (and a matching hash for stored indices) and is committed unchanged, `requirements.lock` exists, and no finished run came from a dirty tree or an unknown commit. `dlnet project promote LAB_DIR` is safe to repeat. `research` is the default template; `--template bare` creates the small repository without the layout, and `--dest`, `--git` and `--github` never change the template. Log statuses are `planned`, `running`, `done`, `failed`, `abandoned`, plus `merged` and `rejected`, which the experiment merge and close of a later release write; `project check` refuses any other status.
+
+### Experiments: one worktree and one agent each (`dlnet exp`)
+
+An experiment is a git worktree of the project with its own branch, so an agent can try an idea without touching `main`. It needs a research project in a git repository with `main` committed.
+
+```bash
+cd ~/research/thesis
+dlnet exp start "Wider layers help on the small split" --agent claude --model sonnet   # E001 (E012 "..." picks the ID)
+dlnet exp start E007                       # start a row that `dlnet project exp new` planned and you committed
+dlnet exp list                             # id, state, folder ok/MISSING, ahead/behind main, dirty, running
+dlnet exp status E001                      # branch, base sha, agent, runs, what runs there (--json for tools)
+dlnet chat --exp E001 --message "train it and tell me val_acc"   # the agent runs in .dlnet/worktrees/E001
+dlnet exp update E001                      # merge main into the experiment (experiments/LOG.md by row)
+dlnet exp validate E001                    # the merge gate, every step reported, changes nothing
+dlnet exp merge E001 --tag                 # the same gate under the main lock, then --no-ff into main
+dlnet exp close E001 --reason "no gain"    # record it as rejected on main, remove the worktree
+```
+
+`start` creates the worktree `.dlnet/worktrees/E001` on branch `dlnet/exp/E001-wider-layers-help-on-the-small-split` (from `--from`, default the `default_branch` of `dlnet.project.yaml`, `main`), writes the log row and `configs/exp/E001.yaml` with the same code as `dlnet project exp new`, commits both, and records the experiment in `.dlnet/registry/worktrees.json` (id, branch, base sha, agent, model, state, MLflow experiment `<project>/E001`). `.dlnet/` is listed in `<git-common-dir>/info/exclude`, so `git status` is clean on main. Starting is refused when the base branch has uncommitted changes (the experiment would not contain what you see), when the ID already has a worktree, branch or log row, or when the folder is not a git research project. Two `start` at the same time are safe: each gets its own ID.
+
+**Data.** The project ignores the contents of `data/`, so a worktree starts without data. `start` and `update` link every file under the project's `data/` into the worktree's `data/` (symbolic links, git-ignored like the data), so training and `dlnet project check` (the manifest hashes) work in the worktree and nothing is copied; `runs/` stays in the worktree. On Windows enable symbolic links (developer mode).
+
+**Update.** `dlnet exp update E001` runs `git merge --no-ff` of the base branch into the experiment. If the worktree folder was deleted by hand, it is restored first (the branch is the source of truth). Conflicts are listed and left in the worktree for you to decide (`dlnet git resolve --repo .dlnet/worktrees/E001`, then `--complete`); nothing is resolved silently, and the command exits 1. It refuses a dirty tree, a detached HEAD and a worktree where an agent or a process (for example a training) runs.
+
+**Agent.** `dlnet chat --exp E001` runs the agent CLI in the worktree with the experiment's `--agent` and `--model` as defaults, `MLFLOW_EXPERIMENT_NAME` set, and `DLNET_EXP` in its environment. There is one writing agent per worktree: a second session on the same experiment gets the `ask` (read-only) level and a note. `protect_main` (on by default; `dlnet project config --set protect_main=false` turns it off) keeps an agent from writing on `main`: in an agent session `dlnet git commit|push|pull|resolve|version|branch delete|stash apply` are refused on `main` or a detached HEAD at `main`, and `dlnet chat --project .` on a project checked out on `main` accepts only `--permission ask`. A person at a terminal is never blocked. Experiment branches (`dlnet/exp/*`, `dlnet/archive/*`) are never pushed: `dlnet git push` refuses them; GitHub gets `main` and tags only.
+
+**Runs.** A run made in an experiment worktree writes `exp`, `branch`, `commit` and `seed` into `runs/<ID>/run.json` and the tags `dlnet.exp`, `dlnet.branch`, `dlnet.commit` into its MLflow run. Worktrees made by `dlnet worktree add` (`.dlnet/worktree/<name>`) are listed by `dlnet exp list` apart, below the experiments, and are never treated as experiments. Merging and closing are the next section. The Python API is `dlnet.exp` (see its docstring).
+
+#### The merge gate: `dlnet exp validate|merge|close`
+
+An experiment reaches `main` only when it passes; a failed one leaves its numbers in the log. `validate` runs every step and changes nothing (it only counts a look, below); `merge` runs the same steps while holding the main lock (`.dlnet/locks/main.lock`, one change to `main` at a time; a second merge waits, then gives up naming the holder) and lands the experiment only if all pass. Exit code 0 means every step is `ok`.
+
+| step | what it checks | when it fails |
+|---|---|---|
+| 1 tree | the experiment tree is clean, its branch has its row in `experiments/LOG.md`, no merge is open there, nothing runs there (the agent session that runs the command does not count), the checkout of `main` (if any) is clean, and a merge into the CURRENT `main` has no conflict (`git merge-tree`, no checkout) | uncommitted changes, a running training, a conflict (the files are named: `dlnet exp update E001`) |
+| 2 tests | the project's own `python -m pytest` in a scratch checkout of the merge commit (`.dlnet/tmp/`, gone afterwards): the merged result, not the branch | a failing test, no tests at all, a timeout (`--test-timeout`), pytest missing in the project's python (the message names it and the `pip install`) |
+| 3 project_check | `dlnet project check` on that merged result; the data match `data/manifest.json`; no real file in the experiment's `data/` (it holds symbolic links to main's files, so a script that writes to `data/` changes the data of every other experiment: caught as a hash mismatch); the experiment does not touch `data/manifest.json` or `splits/` | any error of the check, a changed manifest or split |
+| 4 verdict | E001 against the baseline, on the validation metric, at least 3 seeds on each side, through `dlnet.stats` | `tie` (unless accepted), `worse`, too few seeds |
+| 5 runs | every run behind the verdict, on both sides, is countable (finished, a finite number for the metric, an integer seed, one run per seed, a `run.json` that parses: a run is never skipped silently, the message names it); the experiment's runs were trained from a clean commit on the branch, made in this experiment, from the code that is merged, with the same data version, split and epochs as the baseline's runs, and the baseline's runs come from commits of `main` | a dirty or foreign commit, a bad run, code changed after the runs (`trained before src/x.py changed in <sha>: train again`), a run that does not record its data, split or epochs |
+
+Steps 2 and 3 are `skipped` when step 1 fails (a merge that cannot land is not worth testing); the report says why for every `failed` and `skipped` step and what to do. `--json` prints the report: `{id, ok, steps: [{n, name, title, status: ok|failed|skipped, message, fix, details}], verdict, baseline, metric, mode, validations, notes, message, accepted: [..], reason, tag, branch, head, target, target_tip}`. `verdict.verdict` is `better`, `tie`, `worse`, `too_few_seeds` or `seeds_differ`.
+
+**The verdict.** The baseline is, in this order, `--baseline E007`, the one the hypothesis in the log names (`baseline: E007` anywhere in the text), or the best result on `main` (the mean over its runs of the metric, among the `done` and `merged` rows). The metric is `--metric`, else `metric` in `dlnet.project.yaml`, else the `val_*` that most runs have; only a validation metric decides (`val_`, `val.`, `val-`, `validation_`): `test_*`, `train_*`, `OA` and `oa_test` are refused (test is reported next to it, never decides). The direction is `--mode max|min`, else `metric_mode` in `dlnet.project.yaml`, else read from the WORDS of the name (`val_cancer_auc` is higher, `val_sam`, `val_loss`, `val_rmse` are lower; the lists are `HIGHER` and `LOWER` in `dlnet/exp/verdict.py`); a name with no known word, or with words of both kinds, is refused with "say --mode max|min or metric_mode", never guessed, and every report line says "higher is better" or "lower is better". Runs are paired by seed (`runs/E001/seed-N/run.json`) and both sides must have exactly the same seeds: otherwise the verdict is `seeds_differ`, no mean or difference is printed, and the message names the seeds to train (extra seeds on one side are never averaged in). They are compared with `dlnet.stats.paired` + Holm, the test `design` uses. `better` needs the test to reject at 0.05 and a mean difference larger than the seed noise (the larger standard deviation of the two sides). `worse` is the mirror image. Everything else is a `tie`: `--accept tie --reason "..."` lets it through, and the reason goes in the merge commit; `worse`, fewer than 3 seeds and `seeds_differ` never pass. When the baseline was chosen (`--baseline`, or `baseline:` in the log) and is not the best result on `main`, an experiment that beats it but not the best one needs `--accept below-best --reason "..."` too (`--accept` can be given twice); the merge subject then reads `E001 0.9000 (best on main E003 0.9300)` and the row says `chosen baseline E001, best on main E003 0.9300`. A constant gain with no variance cannot be tested and is a tie; a constant loss is `worse`.
+
+**Same code.** The code that is merged must be the code that was measured: when the experiment's OWN commits changed anything outside `experiments/`, `doc/`, `docs/`, `tests/`, `paper/`, `.agents/`, `runs/` and `*.md` after a run, step 5 fails for that run (`trained before <file> changed in <sha>: train again`); a changed `configs/exp/E001.yaml` counts. Three seeds from three versions of the code do not pass. When only `main`'s commits changed code since the runs (after `exp update`), the gate passes and says so in `notes` and in the merge commit. Also noted, never failing: tests the experiment deleted or changed, and files whose name looks like `metric`, `eval`, `split` or `score` ("may change what the metric means").
+
+**The python that runs the tests.** `--python`, else `test_python` in `dlnet.project.yaml`, else the project's own `.venv`, else the python that runs dlnet, and, when dlnet is an installed program (rpm, deb, setup.exe: `sys.executable` is `dlnet` itself), `python3` or `python` on the PATH; step 2 shows the command and where the python came from, and says so when there is none or pytest is missing in it.
+
+**Runs are never removed to make a verdict pass.** Deleting a run after the numbers are known is cherry-picking: the messages say "train them on the baseline", never "remove the extra runs". A run that crashed may be deleted only with its reason noted in the log (`experiments/LOG.md`).
+
+**What the gate cannot see.** `run.json` is a file on disk that whoever trains can edit: the gate checks that the runs are consistent and clean, not that they are honest. An experiment that changes the evaluation code (the metric, the split reading, the data loader) changes the meaning of its own metric; the notes point at such files, a person must read the diff. A test that was weakened to pass is listed, not judged.
+
+**What the verdict cannot tell you** (every report says so in `notes`). The choice of baseline matters: the default, the best result on `main`, was itself picked for being the best, so its score is optimistic and the comparison is conservative; a baseline you pick that is not the best one makes a win easier and the claim is only "better than that baseline". Validating the same experiment again is another look: more seeds added after a tie, or another metric after a miss, inflate the result and the p-values do not account for earlier looks. DLNet therefore counts them (`validations` in the report, kept in the registry, never in git) and the merged log row says `validated 3x`; quote the count with the number. The verdict is on the validation metric over the seeds of one fixed split: it cannot see the sampling noise of the validation set, nor how many ideas were tried before this one.
+
+**Merge.** `--no-ff` with the message `exp(E001): <hypothesis> | <metric> <value> vs <baseline> <value> | mlflow:<link>` (the link is the `mlflow` cell of the row, `-` when empty). The log row of the experiment is part of that commit: status `merged`, `commit` the experiment's last commit, `data`, and `result` (`val_acc=0.9503 vs E001 0.9000 (delta +0.0503, n=3, p=0.0004); test_acc=0.91; validated 1x`). `--tag` adds the tag `exp/E001` on it (tags `exp/*` are never pushed). `main` moves in one compare-and-swap `git update-ref`: if anything after the commit fails (the checkout of `main`, the registry), `main` is put back to exactly what it was, and nobody else's change to `main` is ever overwritten. It works when `main` is checked out in the project folder (that checkout is updated, and the merge refuses when it has uncommitted changes) and when it is not (nothing is checked out). The worktree is not removed after a merge; the runs are copied to `runs/archive/E001` (see below).
+
+**The log.** Every experiment appends its row to `experiments/LOG.md`, so two experiments in parallel would conflict on every merge. `exp merge` and `exp update` merge that one file by row (union by ID): rows added or changed on one side are kept, rows with different IDs on both sides come out in ID order, and the same ID changed on both sides stays a conflict (`exp update` leaves it in the worktree for `dlnet git resolve`; `exp merge` refuses). No other file is resolved automatically.
+
+**A merge that was killed.** `main` moves in one step and its checkout follows; if the process dies between the two, the checkout still holds the OLD files, so `git status` there shows the inverse of the merge as staged work: do NOT commit or stash it (that would write a commit that reverts the experiment). The next `dlnet exp merge E001` sees that `main` already holds the merge and brings the checkout to it with a two-way `read-tree`, which keeps your edits to files the merge does not touch (`checkout_repaired` in the result) and finishes the bookkeeping. When an edit collides with the merge (or the index is neither the old nor the new tree) it changes nothing and prints the commands that are safe: `git diff <old> --binary > my-edits.patch`, `git reset --hard main`, `git apply -3 my-edits.patch`, then the merge command again.
+
+**Close.** `dlnet exp close E001 --reason "..."` records the experiment as `rejected` on `main` with the reason and the numbers (the mean of every metric over the finished runs, the count of validations). It is ONE commit on `main` built without a checkout: the log row and the experiment's config file (`project check` wants a committed config for every logged row), no code, data or split. Then the worktree is removed and the branch is kept as `dlnet/archive/E001` (`--delete-branch` removes it: its commits then live only until git collects them). Closing is refused, with nothing changed, while an agent or a trial runs there, while the worktree has uncommitted work (it names the files; `--discard-uncommitted` throws them away on purpose), while a merge is open, and when `main` is checked out and dirty. A merged experiment can be closed too, to clean up (no log change, no reason needed). Safe to repeat after a failure half way.
+
+**Runs.** They are ignored by git, so removing the worktree would delete them. Both `merge` and `close` first copy `runs/E001` to `runs/archive/E001` of the project (plain copies, never hard links, so training that goes on in the worktree cannot change the archive; never overwriting a file); later experiments find a merged baseline's runs there. `close --discard-runs` skips the copy when you really want them gone. Runs must record `epochs` and `split_sha256` next to `data` for step 5: `scripts/train.py` of the project template does since 2.11.0; older runs are trained again.
+
+**Agents.** An agent session (`DLNET_AGENT_SESSION=1`) cannot switch the rule off: `dlnet project config --set protect_main=...` and `default_branch=...` are refused (the same through the dashboard and MCP, which pass `via_agent`). `exp merge` and `exp close` write on `main`, so an agent may run them only at the permission level `full` that the user chose for the session (`dlnet chat --permission full`; the runner puts it in `DLNET_AGENT_PERMISSION`, an unknown level counts as the lowest); `validate` only reads and is open to every level. `dlnet git push` takes a plain branch name only: a refspec (`HEAD:main`, `+branch`, `a:b`, `refs/tags/...`) is refused, so the push rules cannot be walked around, and the tags `exp/*` are never pushed.
+
+
+**From an AI agent and from the browser.** The MCP tool `dlnet_experiment` (`list`, `status`, `start`, `update`, `validate`, `merge`, `close`) and the **Experiments** tab of the Projects page call the same code as `dlnet exp`; neither has a rule of its own. `merge` and `close` change `main`: an agent may run them only with permission `full`; over HTTP (`dlnet serve`) the server cannot know the agent's level, so the call is refused with a request that you allow in the dashboard (**Allow** on the Experiments tab) and the agent then repeats the same call once. An agent cannot choose the `python` that runs the project's tests (`test_python` of `dlnet.project.yaml` or the project's `.venv`; the report names the one used); a `validate` an agent asked for runs as that agent, and a `merge` you allowed runs only if the branch and `main` are still at the commits you saw (`dlnet exp merge --expect-head SHA --expect-target SHA`). `validate` and `merge` run the project's tests, so they are jobs with a log and a Cancel button (`dlnet exp validate E012 --progress --report FILE` is what the job runs).
+
+### DLNet + leafgit in one toolbox
+
+DLNet and leafgit (the paper repository: LaTeX, Overleaf sync) install next to each other and do not share a port:
+
+| Program | Dashboard / IDE | MCP |
+|---|---|---|
+| DLNet | `dlnet ui`: 8780 | `dlnet serve`: 8781 (HTTP), `dlnet mcp --stdio` (no port) |
+| leafgit | `leafgit ui`: 8765 (`--port`) | `leafgit mcp` (stdio, no port) |
+
+`dlnet doctor` says whether leafgit is installed, which port it uses and that there is no conflict; a port held by DLNet itself is shown as running, and only a different program on a DLNet or leafgit port is a warning.
+
+Register both servers over stdio (no token, no port), once per client:
+
+```bash
+# Claude Code
+dlnet mcp register claude          # or: claude mcp add dlnet -- dlnet mcp --stdio
+claude mcp add leafgit -- leafgit mcp
+# Codex
+dlnet mcp register codex           # or: codex mcp add dlnet -- dlnet mcp --stdio
+codex mcp add leafgit -- leafgit mcp
+# Gemini / Google Antigravity (agy)
+dlnet mcp register antigravity     # or: agy mcp add ...   (see `agy mcp add --help`)
+agy mcp add --help                 # add `leafgit mcp` the same way
+```
+
+From a merged experiment to the paper: the experiment lands on `main` of the research project with its numbers in `experiments/LOG.md`; make the table with `dlnet latex runs/<run>` (or the run's `results.tex`), copy or `\input` it into the paper repository's `tables/`, and let leafgit commit and sync that repository (`leafgit push`). The merge commit message `exp(E012): ... | metric value vs baseline | mlflow:<link>` is the sentence to cite; state how many validations the experiment had (the merged row says `validated 3x`).
 
 ### Example notebooks (`dlnet example`)
 

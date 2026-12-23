@@ -10,6 +10,13 @@ from .cli_util import EXIT_FAIL, CliError
 
 HERE = Path(__file__).parent
 
+TESTS_CONFTEST = """\"\"\"Puts the package folder on sys.path, so `python -m pytest <package>/tests` runs from any folder.\"\"\"
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+"""
+
 PREDICT_PY = '''"""Predict with this baseline after `python train.py` (which writes model.pt, preprocess.json).
 
     python predict.py --data new_file [--msi msi_file] [--out predictions.npy|.csv] [--export model.pt2|model.onnx]
@@ -459,6 +466,7 @@ def _write_package(out, i, r, plugin, data, seed, epochs_recipe) -> dict:
     (d / "train.py").write_text(plugin.train_template)
     (d / "predict.py").write_text(PREDICT_PY)
     (d / "tests" / "test_model.py").write_text(plugin.test_template)
+    (d / "tests" / "conftest.py").write_text(TESTS_CONFTEST)
     (d / "report.md").write_text(_report_of(i, r, cfg, arch, hp, data, model_note))
     manifest.seal(d)  # train.py / model.py / ... are verified against this before they run
     return _leaderboard_row(i, d, r, cfg, hp)

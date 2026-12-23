@@ -388,6 +388,7 @@ def test_doctor_all_ok_json(capsys, monkeypatch, tmp_path):
         "output folder",
         "disk space",
         "ports",
+        "leafgit",
         "ca store",
         "update",
         "colab",
