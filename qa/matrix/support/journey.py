@@ -28,6 +28,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# a clean image has no git identity: `git commit` of the journeys needs one
+GIT_IDENTITY = {"GIT_AUTHOR_NAME": "qa", "GIT_AUTHOR_EMAIL": "qa@example.org",
+                "GIT_COMMITTER_NAME": "qa", "GIT_COMMITTER_EMAIL": "qa@example.org"}  # fmt: skip
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
@@ -103,7 +106,9 @@ class Ctx:
         self.scratch = Path(os.environ["SCRATCH"])
         self.ws = self.scratch / "ws"
         self.ws.mkdir(parents=True, exist_ok=True)
-        self.env = dict(os.environ, DLNET_WORKSPACE=str(self.ws), PYTHONUNBUFFERED="1")
+        self.env = dict(
+            os.environ, DLNET_WORKSPACE=str(self.ws), PYTHONUNBUFFERED="1", **GIT_IDENTITY
+        )
         self.ok = self.bad = 0
         self.procs: list[subprocess.Popen] = []
         self.server = None  # the ui / serve process of a ui / mcp-http entry
@@ -958,7 +963,13 @@ J9 = Journey("MLflow: set -> trials record -> server lost mid-run -> sync comple
 def holder(c, port: int):
     import port_holder
 
-    argv = c.lib.script_argv(HERE / "port_holder.py", port)
+    # a real Python holds the port: the frozen program would read the stand-in's name as its command
+    py = c.lib.system_python()
+    argv = (
+        [py, str(HERE / "port_holder.py"), str(port)]
+        if py
+        else c.lib.script_argv(HERE / "port_holder.py", port)
+    )
     p = subprocess.Popen([port_holder.NAME, *argv[1:]], executable=argv[0],
                          stdout=subprocess.PIPE, text=True, start_new_session=True)  # fmt: skip
     c.procs.append(p)

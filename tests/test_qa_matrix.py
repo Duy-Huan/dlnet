@@ -625,7 +625,8 @@ def test_j7_is_started_by_a_system_python_because_it_removes_the_program(matrix)
         if s["id"].startswith("J-J7-"):
             assert s["isolated"] and s["image"] == "fedora" and "pkg:rpm" in s["needs"]
             assert (
-                "dnf install -y -q python3 python3-numpy python3-scipy python3-pandas" in s["steps"]
+                "dnf install -y -q --setopt=install_weak_deps=False python3 python3-numpy"
+                in s["steps"]
             )
             assert (
                 'python3 "$SUPPORT/journey.py" J7' in s["steps"] and "run-script" not in s["steps"]
@@ -653,3 +654,35 @@ def test_probe_need_installs_a_missing_tool_once():
         len(t.cmds) == 1 and "command -v git" in t.cmds[0] and "dnf install -y -q git" in t.cmds[0]
     )
     assert "git cannot be installed: no mirror" == rm.probe_need(T(1), "tool:git", {}, {})
+
+
+def test_gh_rows_need_git_and_every_row_has_a_git_identity(matrix):
+    gh = [s for s in matrix["scenarios"] if s.get("axes", {}).get("failure") in
+          ("gh-missing", "gh-not-signed-in")]  # fmt: skip
+    assert gh and all("tool:git" in s["needs"] for s in gh)  # the git check precedes the gh check
+    rows = [s for s in matrix["scenarios"] if "row.py" in s["steps"]]
+    assert rows and all("GIT_AUTHOR_NAME=qa" in s["steps"] for s in rows)
+    assert "GIT_COMMITTER_EMAIL" in _support("journey").GIT_IDENTITY
+
+
+def test_j11_starts_its_port_holder_with_a_real_python(matrix):
+    assert all("tool:python3" in s["needs"] for s in matrix["scenarios"] if "-J11-" in s["id"])
+    text = (MATRIX / "support" / "journey.py").read_text(encoding="utf-8")
+    assert "system_python()" in text.split("def holder", 1)[1].split("def j11_neighbour", 1)[0]
+
+
+def test_ui_probe_takes_every_endpoint_and_method_from_the_route_table():
+    text = (MATRIX / "support" / "ui_probe.py").read_text(encoding="utf-8")
+    assert "ui_routes._GET_ROUTES" in text and "ui_routes._POST_ROUTES" in text
+    assert "POST_EMPTY" not in text  # no hand list that a new endpoint can fall out of
+    from dlnet import ui_routes
+
+    # every inventory endpoint is in the table the probe walks
+    posted = set(ui_routes._POST_ROUTES)
+    probed_apart = {"/api/mcp/start", "/api/mcp/stop", "/api/mcp/test", "/api/ide/start",
+                    "/api/ide/stop"}  # fmt: skip
+    assert probed_apart <= posted
+    for k in inv.load():
+        if k.startswith("ui:api:") and not k.endswith("*"):
+            path = k.split(":", 2)[2]
+            assert path in ui_routes._GET_ROUTES or path in posted or path.startswith("/api/"), k

@@ -13,9 +13,16 @@ import lib
 
 HERE = Path(os.path.abspath(__file__)).parent
 INV = json.loads((HERE / "inventory.json").read_text())
-# POST endpoints called with an empty body: they must answer with a clean 4xx / 200 JSON, never 5xx
-POST_EMPTY = ["/api/job/cancel", "/api/command", "/api/import", "/api/clients/connect", "/api/run/trash",
-              "/api/workspace", "/api/reveal", "/api/mcp/settings", "/api/update/check"]  # fmt: skip
+# the arguments every GET endpoint may read (a missing one is a clean 4xx, never a 5xx)
+GET_ARGS = "?id=none&path=.&name=none&file=none&rev=none&run=none&domain=&q="
+# POST endpoints that start or stop a server: probed once each, in order, further down
+SERVER_LIFE = {
+    "/api/mcp/start",
+    "/api/mcp/stop",
+    "/api/mcp/test",
+    "/api/ide/start",
+    "/api/ide/stop",
+}
 NON_ENGLISH = re.compile(
     "[\u00c0-\u024f\u1e00-\u1eff]"
 )  # Latin letters with diacritics (Vietnamese etc.)
@@ -53,38 +60,29 @@ def main() -> int:
             # a page is a hash route of the one HTML document: the router served to the browser names it
             route = k.split(":", 2)[2]
             rep.check(k, f'"{route}": {{ view:' in router, f"route {route} is not in /js/router.js")
-        gets = [k.split(":", 2)[2] for k in INV if k.startswith("ui:api:") and not k.endswith("*")]
-        for path in sorted(gets):
-            if (
-                path in POST_EMPTY
-                or path
-                in (
-                    "/api/mcp/start",
-                    "/api/mcp/stop",
-                    "/api/mcp/test",
-                    "/api/ide/start",
-                    "/api/ide/stop",
-                    "/api/job/log",
-                    "/api/browse",
-                )
-                or path.startswith("/api/tool")
-            ):
-                continue
-            st, text = lib.http("GET", base + path, headers=H)
-            ok = st == 200 and _json(text) is not None
+        # every endpoint comes from the route table of the dashboard, with the method it answers to:
+        # a new endpoint cannot fall out of this probe (it used to be a hand list)
+        from dlnet import ui_routes
+
+        for path in sorted(ui_routes._GET_ROUTES):
+            st, text = lib.http("GET", base + path + GET_ARGS, headers=H)
+            ok = (st == 200 or 400 <= st < 500) and _json(text) is not None
             rep.check(f"ui:api:{path}", ok, f"GET {path} -> {st} {text[:120]}")
             st2, _ = lib.http("GET", base + path)
             rep.check(f"{path} without the token is refused", st2 == 401, st2)
-        for path in ("/api/job/log", "/api/browse"):
-            st, text = lib.http("GET", f"{base}{path}?id=none&path=.", headers=H)
-            rep.check(f"ui:api:{path}", st < 500 and _json(text) is not None, f"{st} {text[:120]}")
-        for path in POST_EMPTY:
+        for path in sorted(ui_routes._POST_ROUTES):
+            if path in SERVER_LIFE:
+                continue  # started and stopped below, in order
             st, text = lib.http("POST", base + path, {}, H)
             rep.check(
                 f"ui:api:{path}",
                 st < 500 and _json(text) is not None and lib.TRACE not in text,
-                f"{st} {text[:160]}",
+                f"POST {path} -> {st} {text[:160]}",
             )
+            st2, _ = lib.http("POST", base + path, {})
+            rep.check(f"{path} without the token is refused", st2 == 401, st2)
+            st3, _ = lib.http("GET", base + path, headers=H)
+            rep.check(f"{path} is POST only", st3 == 404, st3)
         st, text = lib.http("POST", base + "/api/tool/dlnet_info", {}, H)
         rep.check(
             "ui:api:/api/tool/*",

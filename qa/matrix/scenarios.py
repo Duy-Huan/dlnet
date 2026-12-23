@@ -439,10 +439,11 @@ def journey_scenarios(spec: dict) -> list[dict]:
                 needs.append("pkg:rpm")
             if jid == "J11":
                 kw["serial"] = True
+                needs.append("tool:python3")  # a real Python holds the stand-in's port
             # J7 installs the rpm itself, removes it, and installs it again: it cannot be run by the
             # program it removes, so a system python3 runs it (the image has no dlnet yet)
             steps = (f'dlnet run-script "$SUPPORT/journey.py" {jid} {e}' if jid != "J7" else
-                     "dnf install -y -q python3 python3-numpy python3-scipy python3-pandas >/dev/null"
+                     "dnf install -y -q --setopt=install_weak_deps=False python3 python3-numpy python3-scipy python3-pandas >/dev/null"
                      f' && python3 "$SUPPORT/journey.py" {jid} {e}')  # fmt: skip
             support = ["lib.py", "journey.py", *(["fake_mlflow.py"] if jid == "J9" else []),
                        *(["port_holder.py"] if jid == "J11" else [])]  # fmt: skip
@@ -483,6 +484,11 @@ def _row_covers(row: dict, spec: dict) -> list[str]:
     return cov
 
 
+# a row about gh meets the git check first (a missing git is named before a missing gh)
+GH_FAILURES = ("gh-missing", "gh-not-signed-in")
+# a clean image has no git identity; `git commit` of the rows needs one
+GIT_IDENTITY_SH = ("export GIT_AUTHOR_NAME=qa GIT_AUTHOR_EMAIL=qa@example.org "
+                   "GIT_COMMITTER_NAME=qa GIT_COMMITTER_EMAIL=qa@example.org; ")  # fmt: skip
 GIT_OPERATIONS = ("git-commit", "worktree-add", "project-new", "project-check")  # they run `git`
 
 
@@ -492,10 +498,11 @@ def row_scenario(sid: str, title: str, row: dict, spec: dict, group: str) -> dic
     isolated = "ports" in row.get("note", "")
     return sc(
         sid, title, group, axes=a, covers=_row_covers(row, spec),
-        needs=["tool:git"] if row["operation"] in GIT_OPERATIONS else [],
+        needs=["tool:git"] if row["operation"] in GIT_OPERATIONS or row["failure"] in GH_FAILURES
+        else [],
         support=["lib.py", "row.py"], isolated=isolated,
         timeout=900 if row["operation"] in ("sweep", "trial") else 420,
-        steps=f'dlnet run-script "$SUPPORT/row.py" {args} --env {row["environment"]}',
+        steps=f'{GIT_IDENTITY_SH}dlnet run-script "$SUPPORT/row.py" {args} --env {row["environment"]}',
         expect=["exit 0", "stdout matches: ROW (PASS|SKIP)"],
     )  # fmt: skip
 
