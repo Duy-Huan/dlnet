@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from ..toolbox import crosscheck
 from . import catalog, reach
 from .core import OPS
 
@@ -485,6 +486,27 @@ def problems(plan: list[dict[str, Any]]) -> list[str]:
     return found
 
 
+# Ops that compute the same thing under two names (found by the v2.12.0 audit, which compared them
+# number by number in `tests/test_library_catalog.py`). No name is removed: a spec saved by an
+# earlier version may use either, so the decision is "kept both" and the general form is named.
+DUPLICATES: list[dict[str, Any]] = [
+    {"ops": ["maxpool", "pooling"], "same": "pooling(mode=max)", "keep": "maxpool",
+     "decision": "kept both: `maxpool` is the card form (k, s, pad, ceil), `pooling` is the general form"},
+    {"ops": ["avgpool", "pooling"], "same": "pooling(mode=avg)", "keep": "avgpool",
+     "decision": "kept both, as above"},
+    {"ops": ["pool", "pooling"], "same": "pooling with s = k", "keep": "pool",
+     "decision": "kept both: `pool` is the search op (tag adapt), `pooling` the primitive"},
+    {"ops": ["gap", "adaptive_pool", "flatten"], "same": "adaptive_pool(size=1) then flatten",
+     "keep": "gap", "decision": "kept both: `gap` is the search op, `adaptive_pool` the primitive"},
+    {"ops": ["up_bilinear", "upsample"], "same": "upsample(mode=bilinear / linear / trilinear)",
+     "keep": "up_bilinear", "decision": "kept both: `up_bilinear` picks the mode from the kind"},
+    {"ops": ["flatten", "flatten_axes"], "same": "flatten_axes(start=1, end=-1)", "keep": "flatten",
+     "decision": "kept both: `flatten` is the search op (out kind `vec`), `flatten_axes` the primitive"},
+    {"ops": ["linear_act", "linear", "activation"], "same": "linear then activation",
+     "keep": "linear_act", "decision": "kept both: one search op against two primitives"},
+]  # fmt: skip
+
+
 def metrics() -> dict[str, Any]:
     """Library-level numbers from the registry: ops per domain and kind, reach, licences."""
     rows = catalog.entries()
@@ -497,7 +519,11 @@ def metrics() -> dict[str, Any]:
             per_kind[k] = per_kind.get(k, 0) + 1
     unrecorded = sum(1 for e in rows if e["licence"] in (None, catalog.UNRECORDED_LICENCE))
     unreachable = len(reach.unreachable_ops())
+    status: dict[str, int] = {}
+    for rec in crosscheck.load().values():
+        status[rec["status"]] = status.get(rec["status"], 0) + 1
     return {
+        "crosscheck": dict(sorted(status.items())),
         "ops": len(rows),
         "per_domain": dict(sorted(per_domain.items())),
         "per_kind": dict(sorted(per_kind.items())),
@@ -508,11 +534,16 @@ def metrics() -> dict[str, Any]:
     }
 
 
+def _plan_rows() -> dict[str, str]:
+    return {o: r["axis"] for r in PLAN if r["status"] == "ported" for o in r["ops"]}
+
+
 def library_md() -> str:
     """The body of doc/library-catalog.md."""
     from .. import __version__
 
     m = metrics()
+    rows = catalog.entries()
     out = [
         f"# Library catalog (DLNet {__version__})",
         "",
@@ -532,6 +563,8 @@ def library_md() -> str:
             "`dlnet/zoo/reach.py`)"
         ),
         f"- licence recorded: {m['with_licence']}; not recorded yet: {m['unrecorded_licence']}",
+        '- status of the ops against their original (`THIRD_PARTY.md`, "Audit results" and "Torch '
+        'wrappers"): ' + ", ".join(f"{n} {k}" for k, n in m["crosscheck"].items()),
         "",
         "| domain | ops |",
         "|---|---|",
@@ -557,6 +590,21 @@ def library_md() -> str:
             what = ", ".join(f"`{o}`" for o in r["ops"]) if r["status"] == "ported" else r["reason"]
             out.append(f"| {r['candidate']} | {r['repo']} | {r['licence']} | {r['axis']} | "
                        f"{r['status']} | {what} | {r['commit'] or '-'} |")  # fmt: skip
+    out += ["", "## Every op", "",
+            ("`status` is the cross-check status (`cross-checked` has a number in THIRD_PARTY.md; "
+            "`wraps torch` is compared with the torch call; `read against the paper` names the "
+            "equations; `compared, no number recorded` and `not cross-checked` are what is still open). "
+            "`axis` is the module axis of the library row that added the op, `-` for the older ops."),
+            "", "| op | source | licence | status | axis |", "|---|---|---|---|---|"]  # fmt: skip
+    rows_by_op = _plan_rows()
+    for e in rows:
+        st = crosscheck.status_of(e["op"])["status"]
+        axis = rows_by_op.get(e["op"], "-")
+        out.append(f"| `{e['op']}` | {e['source'][:90].replace('|', '/')} | {e['licence']} | {st} | {axis} |")  # fmt: skip
+    out += ["", "## Ops that compute the same thing", "",
+            "| ops | same as | decision |", "|---|---|---|"]  # fmt: skip
+    out += [f"| {', '.join(f'`{o}`' for o in d['ops'])} | {d['same']} | {d['decision']} |"
+            for d in DUPLICATES]  # fmt: skip
     counts = {s: sum(1 for r in PLAN if r["status"] == s) for s in STATUSES}
     out += ["", "## Progress", "",
             ", ".join(f"{n} {s}" for s, n in counts.items()) + " rows."]  # fmt: skip

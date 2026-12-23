@@ -333,10 +333,14 @@ def _caf(dims, kind, depth, heads, mlp_dim, dropout, caf):
 
 
 def cv_squared(x: torch.Tensor, eps: float = 1e-10) -> torch.Tensor:
-    """Squared coefficient of variation (Shazeer et al. 2017, eq. 6), 0 for one element."""
+    """Squared coefficient of variation (Shazeer et al. 2017, eq. 7 and 11), 0 for one element.
+
+    As the reference `cv_squared` of tensor2tensor: the POPULATION variance (divided by N, not by
+    N - 1) over mean^2 + eps (BUG-040: the unbiased variance made the losses N / (N - 1) too large).
+    """
     if x.numel() <= 1:
         return x.new_zeros(())
-    return x.float().var(unbiased=True) / (x.float().mean() ** 2 + eps)
+    return x.float().var(unbiased=False) / (x.float().mean() ** 2 + eps)
 
 
 def switch_balance(probs: torch.Tensor, chosen: torch.Tensor) -> torch.Tensor:

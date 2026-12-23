@@ -1,0 +1,97 @@
+{
+ "afno": {
+  "cases": 3,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "afno_block": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "caf_encoder": {
+  "cases": 3,
+  "max_diff": 1.67e-06,
+  "passed": true
+ },
+ "edsr_block": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "fahm": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "fca": {
+  "cases": 3,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "ffc_block": {
+  "cases": 3,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "gfnet_block": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "global_filter": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "gse_embed": {
+  "cases": 4,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "mambahsi_block": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "mambahsi_plus_block": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "rcab": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "spectral_msab": {
+  "cases": 3,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "ssb": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "ssftt": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "swinir_rstb": {
+  "cases": 3,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "vim_block": {
+  "cases": 2,
+  "max_diff": 1.19e-07,
+  "passed": true
+ },
+ "vss_block": {
+  "cases": 6,
+  "max_diff": 4.77e-07,
+  "passed": true
+ }
+}

@@ -5,29 +5,29 @@
   "status": "not cross-checked"
  },
  "activation": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn activation modules (ReLU ... GLU); output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "adaptive_pool": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.functional.adaptive_avg/max_pool1d/2d/3d; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "afno": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "NVlabs/AFNO-transformer `941e924`, afno/afno2d.py AFNO2D; eval output, random weights (`scripts/verify_freq.py`, 3 cases); largest difference 0",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
+  "status": "cross-checked"
  },
  "afno_block": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "NVlabs/AFNO-transformer `941e924`, classification/afnonet.py Block (mixing afno); eval output and input gradient, random weights (`scripts/verify_audit.py`, 2 cases); largest difference 0",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
+  "status": "cross-checked"
  },
  "agnn_conv": {
-  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency). (no largest difference is recorded)",
   "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "appnp": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -35,9 +35,9 @@
   "status": "not cross-checked"
  },
  "arma_conv": {
-  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency). (no largest difference is recorded)",
   "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "as_kind": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -60,19 +60,19 @@
   "status": "not cross-checked"
  },
  "avgpool": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.functional.avg_pool1d/2d; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "basic_block": {
-  "evidence": "compared with torchvision resnet",
+  "evidence": "compared with torchvision resnet (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "batch_norm": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.BatchNorm1d/2d/3d; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "bilinear_fields": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -85,24 +85,24 @@
   "status": "not cross-checked"
  },
  "bottleneck": {
-  "evidence": "compared with torchvision resnet",
+  "evidence": "compared with torchvision resnet (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "caf_encoder": {
-  "evidence": "same weights in, same output out, eval mode, float32, tolerance 1e-5 relative. - `vss_block`: VMamba `VSSBlock` ×3 and `SS2D` ×3 (9x9, 5x7, 4x4; d_state 8/16; ssm_ratio 1/2; mlp_ratio 0/2/4): ≤ 4.8e-7. The official `selective_scan_fn` runs its own pure-PyTorch `selective_scan_torch` (no CUDA extension here);",
-  "section": "v2.12.0: HSI classification blocks (`dlnet/zoo/ops_hsicls.py`, `scripts/verify_hsicls.py`, job `verify-hsicls`)",
+  "evidence": "danfenghong/IEEE_TGRS_SpectralFormer `fd08eb5`, vit_pytorch.py Transformer(mode CAF); eval output, random weights (`scripts/verify_hsicls.py`, 3 cases); largest difference 1.7e-06",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
   "status": "cross-checked"
  },
  "cast": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps Tensor.to(dtype); output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "cbam": {
-  "evidence": "compared with timm 1.0.31",
+  "evidence": "compared with timm 1.0.31 (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "center_spectrum": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -110,19 +110,19 @@
   "status": "not cross-checked"
  },
  "channel_shuffle": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.functional.channel_shuffle; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "cheb_conv": {
-  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency). (no largest difference is recorded)",
   "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "chunk_part": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.chunk; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "cin": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -130,9 +130,9 @@
   "status": "not cross-checked"
  },
  "clamp": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.clamp; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "cls_token": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -140,29 +140,29 @@
   "status": "not cross-checked"
  },
  "col2im": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.functional.fold; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "conv": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.Conv1d/2d/3d; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "conv1d_resid": {
-  "evidence": "compared with cortex `Conv1dResidBlock`",
+  "evidence": "compared with cortex `Conv1dResidBlock` (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "conv_bn_act": {
-  "evidence": "compared with torchvision",
+  "evidence": "compared with torchvision (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "conv_t": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.ConvTranspose1d/2d; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "convmixer_block": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -170,19 +170,19 @@
   "status": "not cross-checked"
  },
  "convnext_block": {
-  "evidence": "compared with torchvision",
+  "evidence": "compared with torchvision (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "coord_attn": {
-  "evidence": "compared with timm 1.0.31",
+  "evidence": "compared with timm 1.0.31 (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "cp_conv": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "Lebedev et al. 2015 (arXiv:1412.6553); eq. 4 (CP decomposition of the kernel) and the four-step convolution eq. 6-9",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
+  "status": "read against the paper"
  },
  "cross_net": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -200,9 +200,9 @@
   "status": "cross-checked"
  },
  "cumsum": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.cumsum; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "dcnv3": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -230,9 +230,9 @@
   "status": "cross-checked"
  },
  "dropout": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.Dropout (identity in eval mode); output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "drunet_body": {
   "evidence": "`scripts/verify_deepinv.py` (original modules run unchanged, weights copied by name). Result (local, original modules unchanged, CPU float32): DnCNN (none / batch / instance norm) and DRUNet (nb 1 and 2) match bit for bit (max abs difference 0.00e+00, 5 configurations at 32 x 32); the CI job `verify-deepinv` repeats it.",
@@ -240,9 +240,9 @@
   "status": "cross-checked"
  },
  "dw_sep": {
-  "evidence": "compared with timm 1.0.31",
+  "evidence": "compared with timm 1.0.31 (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "dyt": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -250,14 +250,14 @@
   "status": "not cross-checked"
  },
  "eca": {
-  "evidence": "compared with timm 1.0.31",
+  "evidence": "compared with timm 1.0.31 (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "edsr_block": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "sanghyun-son/EDSR-PyTorch `8dba558`, src/model/common.py ResBlock; eval output and input gradient, random weights (`scripts/verify_audit.py`, 2 cases); largest difference 0",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
+  "status": "cross-checked"
  },
  "efficientvit_block": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -275,24 +275,24 @@
   "status": "not cross-checked"
  },
  "embedding": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.Embedding; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "expand": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps Tensor.expand; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "fahm": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "zhangxc0105/FAHM `6a3049e`, model/fahm.py FAHM + rope_spectral.RotaryEmbedding; eval output, random weights (`scripts/verify_hsi.py`, 2 cases); largest difference 0",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
+  "status": "cross-checked"
  },
  "fca": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "cfzd/FcaNet `aa5fb63`, model/layer.py MultiSpectralAttentionLayer; eval output, random weights (`scripts/verify_freq.py`, 3 cases); largest difference 0",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
+  "status": "cross-checked"
  },
  "feature_tokens": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -300,9 +300,9 @@
   "status": "not cross-checked"
  },
  "ffc_block": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "pkumivision/FFC `39dcc99`, model_zoo/ffc_resnet.py BasicBlock + ffc.py; eval output, random weights and BatchNorm statistics (`scripts/verify_freq.py`, 3 cases); largest difference 0",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
+  "status": "cross-checked"
  },
  "ffn": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -310,14 +310,14 @@
   "status": "not cross-checked"
  },
  "fft": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.fft.rfft/fft/ifft/rfft2/irfft; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "fill": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.full; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "finalmlp": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -325,24 +325,24 @@
   "status": "not cross-checked"
  },
  "fire": {
-  "evidence": "compared with torchvision",
+  "evidence": "compared with torchvision (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "flatten": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.flatten; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "flatten_axes": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.flatten; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "flip": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.flip; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "fm_interaction": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -355,9 +355,9 @@
   "status": "not cross-checked"
  },
  "fno_block": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "Li et al. 2021 FNO (arXiv:2010.08895), as above; eq. 2 and 4: act(K v + W v) with K the Fourier layer and W a 1x1 convolution; the activation is GELU as in the authors' FNO2d",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
+  "status": "read against the paper"
  },
  "focal_block": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -390,9 +390,9 @@
   "status": "not cross-checked"
  },
  "fused_mbconv": {
-  "evidence": "compared with torchvision",
+  "evidence": "compared with torchvision (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "fusion_out": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -400,9 +400,9 @@
   "status": "not cross-checked"
  },
  "gap": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps mean / amax over the spatial axes; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "gat": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -425,9 +425,9 @@
   "status": "not cross-checked"
  },
  "gated_graph_conv": {
-  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency). (no largest difference is recorded)",
   "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "gatv2": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -435,9 +435,9 @@
   "status": "not cross-checked"
  },
  "gc_block": {
-  "evidence": "compared with timm 1.0.31",
+  "evidence": "compared with timm 1.0.31 (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "gcn": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -455,14 +455,14 @@
   "status": "not cross-checked"
  },
  "gfnet_block": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "raoyongming/GFNet `2de48b6`, gfnet.py Block; eval output, random weights (`scripts/verify_freq.py`, 2 cases); largest difference 0",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
+  "status": "cross-checked"
  },
  "ghost_bottleneck": {
-  "evidence": "compared with timm 1.0.31",
+  "evidence": "compared with timm 1.0.31 (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "gin": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -470,19 +470,19 @@
   "status": "not cross-checked"
  },
  "gla_block": {
-  "evidence": "`scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences, the cores of `gla_block`, `retention_block`, `linear_attn_block`, ...",
+  "evidence": "`scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences, the cores of `gla_block`, `retention_block`, `linear_attn_block`, ... (no largest difference is recorded)",
   "section": "v2.10.0: linear-time token mixers (`dlnet/zoo/ops_fla.py`)",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "global_filter": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "raoyongming/GFNet `2de48b6`, gfnet.py GlobalFilter (inside Block); eval output of the Block that holds it (`scripts/verify_freq.py`, 2 cases); largest difference 0",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
+  "status": "cross-checked"
  },
  "glu": {
-  "evidence": "compared with `torch.nn.functional.glu`",
+  "evidence": "compared with `torch.nn.functional.glu` (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "gmf": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -500,9 +500,9 @@
   "status": "not cross-checked"
  },
  "graph_conv": {
-  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency). (no largest difference is recorded)",
   "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "graph_lin": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -525,23 +525,23 @@
   "status": "not cross-checked"
  },
  "grn": {
-  "evidence": "compared with timm 1.0.31",
+  "evidence": "compared with timm 1.0.31 (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "group_norm": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.GroupNorm; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "gsa_block": {
-  "evidence": "`scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences, the cores of `gla_block`, `retention_block`, `linear_attn_block`, ...",
+  "evidence": "`scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences, the cores of `gla_block`, `retention_block`, `linear_attn_block`, ... (no largest difference is recorded)",
   "section": "v2.10.0: linear-time token mixers (`dlnet/zoo/ops_fla.py`)",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "gse_embed": {
-  "evidence": "same weights in, same output out, eval mode, float32, tolerance 1e-5 relative. - `vss_block`: VMamba `VSSBlock` ×3 and `SS2D` ×3 (9x9, 5x7, 4x4; d_state 8/16; ssm_ratio 1/2; mlp_ratio 0/2/4): ≤ 4.8e-7. The official `selective_scan_fn` runs its own pure-PyTorch `selective_scan_torch` (no CUDA extension here);",
-  "section": "v2.12.0: HSI classification blocks (`dlnet/zoo/ops_hsicls.py`, `scripts/verify_hsicls.py`, job `verify-hsicls`)",
+  "evidence": "danfenghong/IEEE_TGRS_SpectralFormer `fd08eb5`, demo.py gain_neighborhood_band; output of the group-wise band gathering (`scripts/verify_hsicls.py`, 4 cases); largest difference 0",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
   "status": "cross-checked"
  },
  "hgrn2_block": {
@@ -550,14 +550,14 @@
   "status": "not cross-checked"
  },
  "im2col": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.functional.unfold; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "inception": {
-  "evidence": "compared with torchvision 0.29.2",
+  "evidence": "compared with torchvision 0.29.2 (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "inception_next_block": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -565,9 +565,9 @@
   "status": "not cross-checked"
  },
  "index_axis": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps Tensor.index_select; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "inn_coupling_block": {
   "evidence": "none against an original (there is none to run: written from the paper). The claim is limited to what the paper states: `tests/test_ops_inn.py` checks eq. 4 literally on one layer and the exact inverse for random weights (to float rounding, 3 widths and depths).",
@@ -575,9 +575,9 @@
   "status": "not cross-checked"
  },
  "instance_norm": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.InstanceNorm1d/2d/3d; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "isab": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -600,14 +600,14 @@
   "status": "not cross-checked"
  },
  "layer_norm": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.LayerNorm; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "le_conv": {
-  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency). (no largest difference is recorded)",
   "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "lenet_stage": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -615,24 +615,24 @@
   "status": "not cross-checked"
  },
  "linear": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.Linear; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "linear_act": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.Linear + activation; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "linear_attn_block": {
-  "evidence": "`scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences, the cores of `gla_block`, `retention_block`, `linear_attn_block`, ...",
+  "evidence": "`scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences, the cores of `gla_block`, `retention_block`, `linear_attn_block`, ... (no largest difference is recorded)",
   "section": "v2.10.0: linear-time token mixers (`dlnet/zoo/ops_fla.py`)",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "local_response_norm": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.LocalResponseNorm; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "lowrank_linear": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -645,9 +645,9 @@
   "status": "not cross-checked"
  },
  "mamba2_block": {
-  "evidence": "compared with `mamba_ssm.modules.mamba2_simple.Mamba2Simple`, the non-fused path; the Triton kernel is replaced by the repo's own minimal SSD",
+  "evidence": "compared with `mamba_ssm.modules.mamba2_simple.Mamba2Simple`, the non-fused path; the Triton kernel is replaced by the repo's own minimal SSD (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "mamba3_block": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -655,19 +655,19 @@
   "status": "not cross-checked"
  },
  "mamba_block": {
-  "evidence": "compared with `mamba_ssm.modules.mamba_simple.Mamba`, the slow path",
+  "evidence": "compared with `mamba_ssm.modules.mamba_simple.Mamba`, the slow path (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "mambahsi_block": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "li-yapeng/MambaHSI `a705284`, model/MambaHSI.py BothMamba; eval output, random weights; mamba_ssm.Mamba replaced by the zoo's Mamba (equal to mamba_ssm's reference path) (`scripts/verify_hsi.py`, 2 cases); largest difference 0",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
+  "status": "cross-checked"
  },
  "mambahsi_plus_block": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "RockAilab/MambaHSI_Plus `5ef6282`, model/MambaHSI_Plus.py BothMamba; eval output, random weights; Mamba as above (`scripts/verify_hsi.py`, 2 cases); largest difference 0",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
+  "status": "cross-checked"
  },
  "mambavision_block": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -675,19 +675,19 @@
   "status": "not cross-checked"
  },
  "maxpool": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.functional.max_pool2d/3d; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "mbconv": {
-  "evidence": "compared with torchvision",
+  "evidence": "compared with torchvision (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "mixer_block": {
-  "evidence": "compared with timm 1.0.31",
+  "evidence": "compared with timm 1.0.31 (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "mla_block": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -720,9 +720,9 @@
   "status": "not cross-checked"
  },
  "moe_ffn": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "Shazeer et al. 2017 (arXiv:1701.06538); Fedus et al. 2021 (arXiv:2101.03961); tensorflow/tensor2tensor `utils/expert_utils.py` read, not run (TensorFlow); gating eq. 3-5, importance eq. 6-7, load eq. 8-11 (appendix A) and Switch loss eq. 4-6; `cv_squared` and `_prob_in_top_k` of tensor2tensor read line by line: BUG-040 (unbiased variance), the rest equal; deliberate: GELU experts, one `aux_weight` for both losses, capacity drops the weakest tokens (docstring)",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
+  "status": "read against the paper"
  },
  "msca": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -750,14 +750,14 @@
   "status": "not cross-checked"
  },
  "normalize": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.functional.normalize; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "pad": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.functional.pad; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "pair_dots": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -765,9 +765,9 @@
   "status": "not cross-checked"
  },
  "patch_merge": {
-  "evidence": "compared with torchvision",
+  "evidence": "compared with torchvision (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "patch_merge_pad": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -775,9 +775,9 @@
   "status": "not cross-checked"
  },
  "patchify": {
-  "evidence": "compared with timm 1.0.31",
+  "evidence": "compared with timm 1.0.31 (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "patchtst": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -790,14 +790,14 @@
   "status": "not cross-checked"
  },
  "permute": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.permute; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "pixel_shuffle": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.functional.pixel_shuffle / pixel_unshuffle; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "plr_embed": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -820,19 +820,19 @@
   "status": "not cross-checked"
  },
  "pool_flatten": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps adaptive_avg_pool2d + torch.flatten; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "poolformer_block": {
-  "evidence": "compared with timm 1.0.31",
+  "evidence": "compared with timm 1.0.31 (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "pooling": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.functional.max/avg/lp_pool; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "pos": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -840,14 +840,14 @@
   "status": "not cross-checked"
  },
  "preact_block": {
-  "evidence": "compared with timm 1.0.31",
+  "evidence": "compared with timm 1.0.31 (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "prelu": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.PReLU; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "pvt_block": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -855,9 +855,9 @@
   "status": "not cross-checked"
  },
  "rcab": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "yulunzhang/RCAN `f722e5d`, RCAN_TrainCode/code/model/rcan.py RCAB + CALayer; eval output and input gradient, random weights (`scripts/verify_audit.py`, 2 cases); largest difference 0",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
+  "status": "cross-checked"
  },
  "realmlp": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -865,14 +865,14 @@
   "status": "not cross-checked"
  },
  "rebased_block": {
-  "evidence": "`scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences, the cores of `gla_block`, `retention_block`, `linear_attn_block`, ...",
+  "evidence": "`scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences, the cores of `gla_block`, `retention_block`, `linear_attn_block`, ... (no largest difference is recorded)",
   "section": "v2.10.0: linear-time token mixers (`dlnet/zoo/ops_fla.py`)",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "recurrent": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.LSTM / GRU / RNN; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "reduce": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -880,44 +880,44 @@
   "status": "not cross-checked"
  },
  "regnet_block": {
-  "evidence": "compared with torchvision",
+  "evidence": "compared with torchvision (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "repeat_interleave": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.repeat_interleave; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "repvgg_block": {
-  "evidence": "compared with timm 1.0.31",
+  "evidence": "compared with timm 1.0.31 (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "res2net_block": {
-  "evidence": "compared with timm 1.0.31",
+  "evidence": "compared with timm 1.0.31 (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "res_gated_graph_conv": {
-  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency). (no largest difference is recorded)",
   "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "reshape": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps Tensor.reshape; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "retention_block": {
-  "evidence": "`scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences, the cores of `gla_block`, `retention_block`, `linear_attn_block`, ...",
+  "evidence": "`scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences, the cores of `gla_block`, `retention_block`, `linear_attn_block`, ... (no largest difference is recorded)",
   "section": "v2.10.0: linear-time token mixers (`dlnet/zoo/ops_fla.py`)",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "rms_norm": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.RMSNorm; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "rnn": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -925,9 +925,9 @@
   "status": "not cross-checked"
  },
  "roll": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.roll; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "rope_vit_block": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -950,9 +950,9 @@
   "status": "not cross-checked"
  },
  "scalar": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps Tensor arithmetic with a constant; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "scan2d_block": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -960,9 +960,9 @@
   "status": "not cross-checked"
  },
  "scse": {
-  "evidence": "compared with smp",
+  "evidence": "compared with smp (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "sdta_block": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -970,19 +970,19 @@
   "status": "not cross-checked"
  },
  "se": {
-  "evidence": "compared with torchvision",
+  "evidence": "compared with torchvision (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "segres_block": {
-  "evidence": "compared with MONAI 1.6.1",
+  "evidence": "compared with MONAI 1.6.1 (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "select": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.select; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "self_attn": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -1015,9 +1015,9 @@
   "status": "not cross-checked"
  },
  "shuffle_unit": {
-  "evidence": "compared with torchvision",
+  "evidence": "compared with torchvision (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "simam": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -1025,19 +1025,19 @@
   "status": "not cross-checked"
  },
  "sk_conv": {
-  "evidence": "compared with timm 1.0.31",
+  "evidence": "compared with timm 1.0.31 (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "slice": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps Tensor slicing; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "spectral_conv": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "Li et al. 2021 FNO (arXiv:2010.08895); the original `fourier_2d.py` is no longer in zongyi-li/fourier_neural_operator (the repository now holds neuraloperator); eq. 4-5: F^-1(R . F v), R truncated to the lowest modes, one weight tensor per corner of the rfft layout; closed forms in tests/test_freq.py",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
+  "status": "read against the paper"
  },
  "spectral_gf": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -1045,9 +1045,9 @@
   "status": "not cross-checked"
  },
  "spectral_msab": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "caiyuanhao1998/MST-plus-plus `fd96df0`, predict_code/architecture/MST_Plus_Plus.py MSAB; eval output, random weights (`scripts/verify_hsisr.py`, 3 cases); largest difference 0",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
+  "status": "cross-checked"
  },
  "spectral_rfft": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -1060,19 +1060,19 @@
   "status": "not cross-checked"
  },
  "split_attn": {
-  "evidence": "compared with timm 1.0.31",
+  "evidence": "compared with timm 1.0.31 (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "split_part": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.split; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "squeeze": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.squeeze; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "sr3d": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -1080,34 +1080,34 @@
   "status": "not cross-checked"
  },
  "sr_pg_stage": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "Zhang and Ghanem, ISTA-Net (arXiv:1706.07929); eq. 7 (gradient step with a learned step size); deliberate: the proximal step is a learned residual convolution, not eq. 11 (learned transform + soft threshold)",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
+  "status": "read against the paper"
  },
  "sr_unfold_init": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "Zhang and Ghanem, ISTA-Net (arXiv:1706.07929); eq. 7 needs x(0): the paper starts from Phi^T y (compressive sensing), the op from the bicubic upsampling of the low-resolution cube (deliberate, super-resolution)",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
+  "status": "read against the paper"
  },
  "sr_unfold_out": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "Zhang and Ghanem, ISTA-Net (arXiv:1706.07929); read-out of the packed state of eq. 7 (layout only, no formula of the paper)",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
+  "status": "read against the paper"
  },
  "ssb": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "junjun-jiang/SSPSR `6200c7c`, SSPSR.py SSB (common.py ResBlock, ResAttentionBlock, CALayer); eval output and input gradient, random weights (`scripts/verify_audit.py`, 2 cases); largest difference 0",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
+  "status": "cross-checked"
  },
  "ssftt": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "zgr6010/HSI_SSFTT `994f5d7`, cls_SSFTT_IP/SSFTTnet.py; eval output, random weights, without the last linear layer (`scripts/verify_hsi.py`, 2 cases); largest difference 0",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
+  "status": "cross-checked"
  },
  "ssg_conv": {
-  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency). (no largest difference is recorded)",
   "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "star_block": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -1115,9 +1115,9 @@
   "status": "not cross-checked"
  },
  "swinir_rstb": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "JingyunLiang/SwinIR `6545850`, models/network_swinir.py RSTB; eval output, random weights (`scripts/verify_hsisr.py`, 3 cases); largest difference 0",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
+  "status": "cross-checked"
  },
  "tabm": {
   "evidence": "`scripts/verify_modern.py` (`check_tabm`, CI job `verify-modern`) builds the original `tabm.TabM` for both arch types (k 8 / 4, width 64 / 32, depth 3 / 2), copies weights in definition order and compares the outputs in eval mode: bit for bit (max abs difference 0.00e+00, 4 configurations).",
@@ -1135,9 +1135,9 @@
   "status": "cross-checked"
  },
  "tag_conv": {
-  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency). (no largest difference is recorded)",
   "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "tcl": {
   "evidence": "the section records a cross-check but does not name this op: `scripts/verify_tensorly.py` (the original `tt_conv`, `TCL` and `TRL` run unchanged, weights copied). Result (local, CPU float32): `tt_conv` matches bit for bit (2 configurations); `TCL` max abs difference 1.9e-05 and `TRL` (CP, Tucker, TT) 1.1e-05 at most, float rounding of a different contraction order;",
@@ -1185,14 +1185,14 @@
   "status": "not cross-checked"
  },
  "transformer_block": {
-  "evidence": "compared with cortex `TransformerBlock`",
+  "evidence": "compared with cortex `TransformerBlock` (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "transformer_conv": {
-  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency). (no largest difference is recorded)",
   "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "transition": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -1200,9 +1200,9 @@
   "status": "not cross-checked"
  },
  "transpose": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.transpose; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "tsmixer_block": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -1230,34 +1230,34 @@
   "status": "not cross-checked"
  },
  "unary": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.exp/abs/neg/sin/cos/sqrt/log/rsqrt; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "unet_res_block": {
-  "evidence": "compared with MONAI 1.6.1",
+  "evidence": "compared with MONAI 1.6.1 (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "unflatten": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.unflatten; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "unfold_axis": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps Tensor.unfold; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "unsqueeze": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.unsqueeze; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "up_bilinear": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.functional.interpolate (linear, bilinear, trilinear); output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "up_deconv": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -1265,9 +1265,9 @@
   "status": "not cross-checked"
  },
  "upsample": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "wraps torch.nn.functional.interpolate; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "vae_bottleneck": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -1285,8 +1285,8 @@
   "status": "not cross-checked"
  },
  "vim_block": {
-  "evidence": "same weights in, same output out, eval mode, float32, tolerance 1e-5 relative. - `vss_block`: VMamba `VSSBlock` ×3 and `SS2D` ×3 (9x9, 5x7, 4x4; d_state 8/16; ssm_ratio 1/2; mlp_ratio 0/2/4): ≤ 4.8e-7. The official `selective_scan_fn` runs its own pure-PyTorch `selective_scan_torch` (no CUDA extension here);",
-  "section": "v2.12.0: HSI classification blocks (`dlnet/zoo/ops_hsicls.py`, `scripts/verify_hsicls.py`, job `verify-hsicls`)",
+  "evidence": "hustvl/Vim `dd0358a`, mamba_simple.py Mamba(bimamba_type v2) + Block; eval output; the fused kernel replaced by the repository's reference composition (`scripts/verify_hsicls.py`, 2 cases); largest difference 1.2e-07",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
   "status": "cross-checked"
  },
  "vol_to_map": {
@@ -1295,8 +1295,8 @@
   "status": "not cross-checked"
  },
  "vss_block": {
-  "evidence": "same weights in, same output out, eval mode, float32, tolerance 1e-5 relative. - `vss_block`: VMamba `VSSBlock` ×3 and `SS2D` ×3 (9x9, 5x7, 4x4; d_state 8/16; ssm_ratio 1/2; mlp_ratio 0/2/4): ≤ 4.8e-7. The official `selective_scan_fn` runs its own pure-PyTorch `selective_scan_torch` (no CUDA extension here);",
-  "section": "v2.12.0: HSI classification blocks (`dlnet/zoo/ops_hsicls.py`, `scripts/verify_hsicls.py`, job `verify-hsicls`)",
+  "evidence": "MzeroMiko/VMamba `2ed52ea`, vmamba.py SS2D (v0) + VSSBlock; eval output, random weights; selective scan = the repository's own selective_scan_torch (`scripts/verify_hsicls.py`, 6 cases); largest difference 4.8e-07",
+  "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
   "status": "cross-checked"
  },
  "window_attention": {
@@ -1305,9 +1305,9 @@
   "status": "not cross-checked"
  },
  "window_attn": {
-  "evidence": "compared with torchvision 0.29.2",
+  "evidence": "compared with torchvision 0.29.2 (no largest difference is recorded)",
   "section": "Verification",
-  "status": "cross-checked"
+  "status": "compared, no number recorded"
  },
  "wtconv": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",

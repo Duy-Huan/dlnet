@@ -385,6 +385,102 @@ Rewritten following the structure described in the paper and the authors' public
 
 Differences from the original: every family shares the `srN` head (conv 3x3 → pixel shuffle → add the bicubic image), replacing each paper's own upsampler; the original SRCNN takes an image already upscaled bicubically, here it runs on the low-resolution image and upscales in the head.
 
+## Torch wrappers (ops that are not published blocks)
+
+An op that only calls one torch layer or one torch function (an activation, a convolution, a reshape, an FFT ...) is not a published block: there is no original code to compare it with beyond torch itself. Its status is `wraps torch`, never `cross-checked`. `tests/test_torch_wrappers.py` builds each op and an independently written torch call with the same weights (`load_state_dict(strict=True)`: the parameter names and shapes are compared too) and requires equal outputs (absolute difference <= 1e-6; `0` for the exact data movement ops) and equal gradients of the input. Licence of every row: PyTorch, BSD-3-Clause.
+
+| Op | Torch call it wraps |
+|---|---|
+| `activation` | torch.nn activation modules (ReLU ... GLU) |
+| `prelu` | torch.nn.PReLU |
+| `batch_norm` | torch.nn.BatchNorm1d/2d/3d |
+| `layer_norm` | torch.nn.LayerNorm |
+| `group_norm` | torch.nn.GroupNorm |
+| `instance_norm` | torch.nn.InstanceNorm1d/2d/3d |
+| `rms_norm` | torch.nn.RMSNorm |
+| `local_response_norm` | torch.nn.LocalResponseNorm |
+| `conv` | torch.nn.Conv1d/2d/3d |
+| `conv_t` | torch.nn.ConvTranspose1d/2d |
+| `linear` | torch.nn.Linear |
+| `embedding` | torch.nn.Embedding |
+| `recurrent` | torch.nn.LSTM / GRU / RNN |
+| `adaptive_pool` | torch.nn.functional.adaptive_avg/max_pool1d/2d/3d |
+| `pooling` | torch.nn.functional.max/avg/lp_pool |
+| `maxpool` | torch.nn.functional.max_pool2d/3d |
+| `avgpool` | torch.nn.functional.avg_pool1d/2d |
+| `upsample` | torch.nn.functional.interpolate |
+| `up_bilinear` | torch.nn.functional.interpolate (linear, bilinear, trilinear) |
+| `pixel_shuffle` | torch.nn.functional.pixel_shuffle / pixel_unshuffle |
+| `channel_shuffle` | torch.nn.functional.channel_shuffle |
+| `pad` | torch.nn.functional.pad |
+| `reshape` | Tensor.reshape |
+| `expand` | Tensor.expand |
+| `flatten_axes` | torch.flatten |
+| `unflatten` | torch.unflatten |
+| `permute` | torch.permute |
+| `transpose` | torch.transpose |
+| `squeeze` | torch.squeeze |
+| `unsqueeze` | torch.unsqueeze |
+| `select` | torch.select |
+| `slice` | Tensor slicing |
+| `chunk_part` | torch.chunk |
+| `split_part` | torch.split |
+| `index_axis` | Tensor.index_select |
+| `repeat_interleave` | torch.repeat_interleave |
+| `flip` | torch.flip |
+| `roll` | torch.roll |
+| `cumsum` | torch.cumsum |
+| `normalize` | torch.nn.functional.normalize |
+| `clamp` | torch.clamp |
+| `unfold_axis` | Tensor.unfold |
+| `im2col` | torch.nn.functional.unfold |
+| `col2im` | torch.nn.functional.fold |
+| `dropout` | torch.nn.Dropout (identity in eval mode) |
+| `fill` | torch.full |
+| `cast` | Tensor.to(dtype) |
+| `fft` | torch.fft.rfft/fft/ifft/rfft2/irfft |
+| `unary` | torch.exp/abs/neg/sin/cos/sqrt/log/rsqrt |
+| `scalar` | Tensor arithmetic with a constant |
+| `gap` | mean / amax over the spatial axes |
+| `flatten` | torch.flatten |
+| `pool_flatten` | adaptive_avg_pool2d + torch.flatten |
+| `linear_act` | torch.nn.Linear + activation |
+
+## Audit results (v2.12.0, `scripts/verify_audit.py`)
+
+One row per op that was compared with its original (or read against the paper). **Status** is `cross-checked` only with a number in the last column: the largest absolute difference of the eval output (and of the input gradient where the script says so) between the original class, run unchanged from a clone at the commit named, and the zoo op carrying the same weights. `read against the paper` names the equations that were read next to the code; it is not a numerical check. Everything not in this table keeps the status the older sections of this file give it. Clones live outside the project (`refcode/` of the workspace); a repository without a licence file was read and run, never copied. The rows between the markers are generated: `python scripts/verify_audit.py --refcode <dir> --write-third-party --json qa/reports/2.12.0/lib-audit/verify_audit.json`.
+
+| Op | Status | Original (commit) | Licence of the original | What was compared | Largest difference |
+|---|---|---|---|---|---|
+<!-- audit:begin -->
+| `moe_ffn` | read against the paper | Shazeer et al. 2017 (arXiv:1701.06538); Fedus et al. 2021 (arXiv:2101.03961); tensorflow/tensor2tensor `utils/expert_utils.py` read, not run (TensorFlow) | not applicable (paper) | gating eq. 3-5, importance eq. 6-7, load eq. 8-11 (appendix A) and Switch loss eq. 4-6; `cv_squared` and `_prob_in_top_k` of tensor2tensor read line by line: BUG-040 (unbiased variance), the rest equal; deliberate: GELU experts, one `aux_weight` for both losses, capacity drops the weakest tokens (docstring) | - |
+| `spectral_conv` | read against the paper | Li et al. 2021 FNO (arXiv:2010.08895); the original `fourier_2d.py` is no longer in zongyi-li/fourier_neural_operator (the repository now holds neuraloperator) | not applicable (paper) | eq. 4-5: F^-1(R . F v), R truncated to the lowest modes, one weight tensor per corner of the rfft layout; closed forms in tests/test_freq.py | - |
+| `fno_block` | read against the paper | Li et al. 2021 FNO (arXiv:2010.08895), as above | not applicable (paper) | eq. 2 and 4: act(K v + W v) with K the Fourier layer and W a 1x1 convolution; the activation is GELU as in the authors' FNO2d | - |
+| `sr_pg_stage` | read against the paper | Zhang and Ghanem, ISTA-Net (arXiv:1706.07929) | not applicable (paper) | eq. 7 (gradient step with a learned step size); deliberate: the proximal step is a learned residual convolution, not eq. 11 (learned transform + soft threshold) | - |
+| `sr_unfold_init` | read against the paper | Zhang and Ghanem, ISTA-Net (arXiv:1706.07929) | not applicable (paper) | eq. 7 needs x(0): the paper starts from Phi^T y (compressive sensing), the op from the bicubic upsampling of the low-resolution cube (deliberate, super-resolution) | - |
+| `sr_unfold_out` | read against the paper | Zhang and Ghanem, ISTA-Net (arXiv:1706.07929) | not applicable (paper) | read-out of the packed state of eq. 7 (layout only, no formula of the paper) | - |
+| `cp_conv` | read against the paper | Lebedev et al. 2015 (arXiv:1412.6553) | not applicable (paper) | eq. 4 (CP decomposition of the kernel) and the four-step convolution eq. 6-9 | - |
+| `gfnet_block` | cross-checked | raoyongming/GFNet `2de48b6`, gfnet.py Block | MIT | eval output, random weights (`scripts/verify_freq.py`, 2 cases) | 0 |
+| `global_filter` | cross-checked | raoyongming/GFNet `2de48b6`, gfnet.py GlobalFilter (inside Block) | MIT | eval output of the Block that holds it (`scripts/verify_freq.py`, 2 cases) | 0 |
+| `afno` | cross-checked | NVlabs/AFNO-transformer `941e924`, afno/afno2d.py AFNO2D | CC-BY-NC-SA-4.0 | eval output, random weights (`scripts/verify_freq.py`, 3 cases) | 0 |
+| `ffc_block` | cross-checked | pkumivision/FFC `39dcc99`, model_zoo/ffc_resnet.py BasicBlock + ffc.py | Apache-2.0 | eval output, random weights and BatchNorm statistics (`scripts/verify_freq.py`, 3 cases) | 0 |
+| `fca` | cross-checked | cfzd/FcaNet `aa5fb63`, model/layer.py MultiSpectralAttentionLayer | MIT | eval output, random weights (`scripts/verify_freq.py`, 3 cases) | 0 |
+| `mambahsi_block` | cross-checked | li-yapeng/MambaHSI `a705284`, model/MambaHSI.py BothMamba | none (no licence file) | eval output, random weights; mamba_ssm.Mamba replaced by the zoo's Mamba (equal to mamba_ssm's reference path) (`scripts/verify_hsi.py`, 2 cases) | 0 |
+| `mambahsi_plus_block` | cross-checked | RockAilab/MambaHSI_Plus `5ef6282`, model/MambaHSI_Plus.py BothMamba | none (no licence file) | eval output, random weights; Mamba as above (`scripts/verify_hsi.py`, 2 cases) | 0 |
+| `ssftt` | cross-checked | zgr6010/HSI_SSFTT `994f5d7`, cls_SSFTT_IP/SSFTTnet.py | none (no licence file) | eval output, random weights, without the last linear layer (`scripts/verify_hsi.py`, 2 cases) | 0 |
+| `fahm` | cross-checked | zhangxc0105/FAHM `6a3049e`, model/fahm.py FAHM + rope_spectral.RotaryEmbedding | none (no licence file) | eval output, random weights (`scripts/verify_hsi.py`, 2 cases) | 0 |
+| `vss_block` | cross-checked | MzeroMiko/VMamba `2ed52ea`, vmamba.py SS2D (v0) + VSSBlock | MIT | eval output, random weights; selective scan = the repository's own selective_scan_torch (`scripts/verify_hsicls.py`, 6 cases) | 4.8e-07 |
+| `vim_block` | cross-checked | hustvl/Vim `dd0358a`, mamba_simple.py Mamba(bimamba_type v2) + Block | Apache-2.0 | eval output; the fused kernel replaced by the repository's reference composition (`scripts/verify_hsicls.py`, 2 cases) | 1.2e-07 |
+| `caf_encoder` | cross-checked | danfenghong/IEEE_TGRS_SpectralFormer `fd08eb5`, vit_pytorch.py Transformer(mode CAF) | none (no licence file) | eval output, random weights (`scripts/verify_hsicls.py`, 3 cases) | 1.7e-06 |
+| `gse_embed` | cross-checked | danfenghong/IEEE_TGRS_SpectralFormer `fd08eb5`, demo.py gain_neighborhood_band | none (no licence file) | output of the group-wise band gathering (`scripts/verify_hsicls.py`, 4 cases) | 0 |
+| `spectral_msab` | cross-checked | caiyuanhao1998/MST-plus-plus `fd96df0`, predict_code/architecture/MST_Plus_Plus.py MSAB | MIT | eval output, random weights (`scripts/verify_hsisr.py`, 3 cases) | 0 |
+| `afno_block` | cross-checked | NVlabs/AFNO-transformer `941e924`, classification/afnonet.py Block (mixing afno) | CC-BY-NC-SA-4.0 | eval output and input gradient, random weights (`scripts/verify_audit.py`, 2 cases) | 0 |
+| `edsr_block` | cross-checked | sanghyun-son/EDSR-PyTorch `8dba558`, src/model/common.py ResBlock | MIT | eval output and input gradient, random weights (`scripts/verify_audit.py`, 2 cases) | 0 |
+| `rcab` | cross-checked | yulunzhang/RCAN `f722e5d`, RCAN_TrainCode/code/model/rcan.py RCAB + CALayer | none (no licence file) | eval output and input gradient, random weights (`scripts/verify_audit.py`, 2 cases) | 0 |
+| `ssb` | cross-checked | junjun-jiang/SSPSR `6200c7c`, SSPSR.py SSB (common.py ResBlock, ResAttentionBlock, CALayer) | none (no licence file) | eval output and input gradient, random weights (`scripts/verify_audit.py`, 2 cases) | 0 |
+| `swinir_rstb` | cross-checked | JingyunLiang/SwinIR `6545850`, models/network_swinir.py RSTB | Apache-2.0 | eval output, random weights (`scripts/verify_hsisr.py`, 3 cases) | 0 |
+<!-- audit:end -->
+
 ## Not ported and why
 
 | Source | Class / part not present | Reason |

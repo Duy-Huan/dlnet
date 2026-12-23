@@ -43,21 +43,31 @@ LICENCES: dict[str, str] = {
     "torch": PYTORCH,
 }
 
-# Repos the ops are ported from whose licence is not yet recorded in THIRD_PARTY.md.
-UNRECORDED = frozenset(
-    {
-        "Adamdad/kat", "BGU-CS-VIL/WTConv", "NVlabs/AFNO-transformer", "NVlabs/GatedDeltaNet",
-        "NVlabs/MambaVision", "NX-AI/xlstm", "RockAilab/MambaHSI_Plus", "Visual-Attention-Network/SegNeXt",
-        "ZjjConan/SimAM", "cfzd/FcaNet", "cornell-zhang/Polynormer", "dholzmueller/pytabkit",
-        "filipradenovic/cnnimageretrieval-pytorch",
-        "jameslahm/lsnet", "jiachenzhu/DyT", "juho-lee/set_transformer", "kwuking/TimeMixer",
-        "li-yapeng/MambaHSI", "ma-xu/Rewrite-the-Stars", "microsoft/unilm", "mit-han-lab/efficientvit",
-        "naver-ai/rope-vit", "pkumivision/FFC", "qiuzh20/gated_attention", "qitianwu/SGFormer",
-        "rampasek/GraphGPS", "raoyongming/GFNet", "reczoo/FuxiCTR", "salmon1802/FCN",
-        "sanghyun-son/EDSR-PyTorch", "junjun-jiang/SSPSR", "thuml/Time-Series-Library", "thuml/TimeXer",
-        "yulunzhang/RCAN", "zgr6010/HSI_SSFTT", "zhangxc0105/FAHM",
-    }
-)  # fmt: skip
+# Licences read from the repositories on 2026-12-24 (GitHub licence API and the licence file itself);
+# a repository without any licence file is "none": its code is read and run for the cross-check,
+# never copied (each op is written from the paper and the structure of the original).
+NONE = "none (no licence file in the repository)"
+NVIDIA_NC = "NVIDIA Source Code License-NC (non-commercial)"
+LICENCES.update({
+    "Adamdad/kat": "MIT", "BGU-CS-VIL/WTConv": "MIT", "NVlabs/AFNO-transformer": "CC-BY-NC-SA-4.0",
+    "NVlabs/GatedDeltaNet": NVIDIA_NC, "NVlabs/MambaVision": NVIDIA_NC, "NX-AI/xlstm": "Apache-2.0",
+    "Visual-Attention-Network/SegNeXt": "Apache-2.0", "cfzd/FcaNet": "MIT",
+    "cornell-zhang/Polynormer": "BSD-3-Clause", "dholzmueller/pytabkit": "Apache-2.0",
+    "filipradenovic/cnnimageretrieval-pytorch": "MIT", "jiachenzhu/DyT": "MIT",
+    "juho-lee/set_transformer": "MIT", "kwuking/TimeMixer": "Apache-2.0",
+    "ma-xu/Rewrite-the-Stars": "Apache-2.0", "microsoft/unilm": "MIT",
+    "mit-han-lab/efficientvit": "Apache-2.0", "naver-ai/rope-vit": "Apache-2.0",
+    "pkumivision/FFC": "Apache-2.0", "qiuzh20/gated_attention": "MIT", "qitianwu/SGFormer": "MIT",
+    "rampasek/GraphGPS": "MIT", "raoyongming/GFNet": "MIT", "reczoo/FuxiCTR": "Apache-2.0",
+    "sanghyun-son/EDSR-PyTorch": "MIT", "thuml/Time-Series-Library": "MIT",
+    "RockAilab/MambaHSI_Plus": NONE, "ZjjConan/SimAM": NONE, "jameslahm/lsnet": NONE,
+    "li-yapeng/MambaHSI": NONE, "salmon1802/FCN": NONE, "junjun-jiang/SSPSR": NONE,
+    "thuml/TimeXer": NONE, "yulunzhang/RCAN": NONE, "zgr6010/HSI_SSFTT": NONE,
+    "zhangxc0105/FAHM": NONE,
+    "zongyi-li/fourier_neural_operator": "MIT",
+})  # fmt: skip
+# Repos whose licence is not recorded: none any more. The set stays so that a new gap is visible.
+UNRECORDED: frozenset[str] = frozenset()
 UNRECORDED_LICENCE = "not recorded yet"
 
 # Registry kind -> the domains it serves; modules add finer domains below.

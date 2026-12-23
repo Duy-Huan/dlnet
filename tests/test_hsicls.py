@@ -301,8 +301,8 @@ def test_caf_encoder_errors_are_clear():
 def test_cv_squared_and_the_switch_loss_closed_forms():
     assert hc.cv_squared(torch.ones(4)) == 0
     assert hc.cv_squared(torch.ones(1)) == 0
-    x = torch.tensor([1.0, 3.0])  # mean 2, unbiased variance 2
-    assert hc.cv_squared(x).item() == pytest.approx(2 / 4, rel=1e-6)
+    x = torch.tensor([1.0, 3.0])  # mean 2, population variance 1
+    assert hc.cv_squared(x).item() == pytest.approx(1 / 4, rel=1e-6)  # population variance
     n = 4
     uniform = torch.full((8, n), 1 / n)
     chosen = torch.arange(8).remainder(n).view(8, 1)

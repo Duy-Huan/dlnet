@@ -5097,3 +5097,22 @@ def test_bug_039_every_dashboard_shows_the_request_of_an_agent(tmp_path, monkeyp
         assert exp_service.pending(root) == []
     finally:
         chat.close()
+
+
+@pytest.mark.regression
+def test_bug_040_cv_squared_is_the_population_variance_of_the_reference_code():
+    """`moe_ffn` (shazeer routing) took the squared coefficient of variation with the unbiased
+    variance (divided by N - 1); the reference of Shazeer et al. (tensor2tensor `cv_squared`)
+    divides by N, so the importance and load losses were (N / (N - 1)) times too large (14% with 8
+    experts). The expected numbers are the reference formula written out: sum((x - mean)^2) / N
+    over (mean^2 + 1e-10)."""
+    from dlnet.zoo import ops_hsicls as hc
+
+    def reference(x):  # tensor2tensor/utils/expert_utils.py cv_squared, in plain python
+        n = len(x)
+        mean = sum(x) / n
+        return (sum((v - mean) ** 2 for v in x) / n) / (mean**2 + 1e-10)
+
+    for x in ([1.0, 3.0], [0.0, 2.0, 4.0, 6.0], [5.0, 1.0, 1.0, 1.0, 2.0, 0.5, 0.5, 3.0]):
+        assert hc.cv_squared(torch.tensor(x)).item() == pytest.approx(reference(x), rel=1e-5)
+    assert hc.cv_squared(torch.tensor([1.0, 3.0])).item() == pytest.approx(0.25, rel=1e-6)
