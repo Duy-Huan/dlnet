@@ -432,6 +432,8 @@ def journey_scenarios(spec: dict) -> list[dict]:
                 "J8",
             ):  # `git init`, `dlnet git commit`, `git clone`: git is part of the story
                 needs.append("tool:git")
+            if jid == "J10":  # git worktrees, and the merge gate runs the project's own pytest
+                needs += ["tool:git", "tool:pytest"]
             if jid == "J2":  # the vendored lib is run with a system `python3 -I`, without DLNet
                 needs.append("tool:python3")
             if jid == "J7":

@@ -8427,7 +8427,10 @@
    "id": "J-J10-cli",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git",
+    "tool:pytest"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -8456,7 +8459,10 @@
    "id": "J-J10-mcp-http",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git",
+    "tool:pytest"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -8485,7 +8491,10 @@
    "id": "J-J10-mcp-stdio",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git",
+    "tool:pytest"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
@@ -8514,7 +8523,10 @@
    "id": "J-J10-ui",
    "image": "",
    "isolated": false,
-   "needs": [],
+   "needs": [
+    "tool:git",
+    "tool:pytest"
+   ],
    "pending": "",
    "reason": "",
    "serial": false,
