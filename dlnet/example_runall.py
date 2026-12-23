@@ -9,9 +9,10 @@ failed. Started by `dlnet.ui_examples`; no network, no notebook extra needed.
 from __future__ import annotations
 
 import subprocess
-import sys
 import time
 from pathlib import Path
+
+from .service import package_python
 
 
 def main(paths: list[str]) -> int:
@@ -24,7 +25,7 @@ def main(paths: list[str]) -> int:
             failed += 1
             continue
         t0 = time.monotonic()
-        code = subprocess.run([sys.executable, "example.py"], cwd=folder, check=False).returncode
+        code = subprocess.run([*package_python(), "example.py"], cwd=folder, check=False).returncode
         status = "OK" if code == 0 else f"FAILED (exit {code})"
         failed += code != 0
         print(f"== {folder}: {status} in {time.monotonic() - t0:.1f}s", flush=True)

@@ -3489,3 +3489,55 @@ def test_toolbox_sanitiser_drops_elements_outside_the_svg_namespace():
            '<h:img src="http://evil/x.png"/><rect width="1" height="1"/></svg>')  # fmt: skip
     out = ui_toolbox.sanitize_svg(svg)
     assert "evil" not in out and "img" not in out and "<rect" in out
+
+
+def test_examples_run_run_all_and_runall_use_the_frozen_program_not_python(
+    ui, tmp_path, monkeypatch
+):
+    """Installed rpm/deb/setup.exe: sys.executable is the dlnet program, so `dlnet example.py` or
+    `dlnet -c ...` would fail; the scripts go through its `run-script` command."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from dlnet import example_runall
+
+    srv, port = ui
+    ok = _ui_post(srv, port, "/api/examples/open",
+                  {"id": "tabular/sample_classification", "dest": str(tmp_path / "f")})  # fmt: skip
+    assert ok[0] == 200
+    folder = str((tmp_path / "f").resolve())
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", "/opt/dlnet/dlnet")
+    seen = []
+    monkeypatch.setattr(srv.app.svc.jobs, "submit",
+                        lambda kind, argv, **kw: seen.append(argv) or type("J", (), {"id": "j1"})())  # fmt: skip
+    assert _ui_post(srv, port, "/api/examples/run", {"path": folder})[0] == 200
+    assert _ui_post(srv, port, "/api/examples/run_all", {})[0] == 200
+    assert seen[0] == ["/opt/dlnet/dlnet", "run-script", "example.py"]
+    script = Path(seen[1][2])
+    assert seen[1][:2] == ["/opt/dlnet/dlnet", "run-script"] and seen[1][3:] == [folder]
+    assert "-c" not in seen[1] and "example_runall" in script.read_text()
+    calls = []
+    monkeypatch.setattr(subprocess, "run",
+                        lambda argv, **kw: calls.append(argv) or type("R", (), {"returncode": 0})())  # fmt: skip
+    assert example_runall.main([folder]) == 0
+    assert calls == [["/opt/dlnet/dlnet", "run-script", "example.py"]]
+
+
+def test_opened_registry_is_replaced_atomically(ui, tmp_path, monkeypatch):
+    import os
+
+    srv, port = ui
+    reg = srv.app.ws.root / "examples" / "opened.json"
+    assert _ui_post(srv, port, "/api/examples/open",
+                    {"id": "tabular/sample_classification", "dest": str(tmp_path / "a")})[0] == 200  # fmt: skip
+    before = reg.read_text()
+
+    def boom(src, dst):
+        raise OSError("crash between write and replace")
+
+    monkeypatch.setattr(os, "replace", boom)
+    _ui_post(srv, port, "/api/examples/open",
+             {"id": "tabular/sample_classification", "dest": str(tmp_path / "b")})  # fmt: skip
+    assert reg.read_text() == before  # the old list is intact

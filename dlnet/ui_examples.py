@@ -12,15 +12,15 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import re
-import sys
 import time
 from pathlib import Path
 from typing import Any
 
 from .gitops import GhError, GitError
 from .notebook import catalog, open_project, runner
-from .service import NAME, ServiceError
+from .service import NAME, ServiceError, package_python
 
 _OWNER_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 
@@ -114,7 +114,7 @@ def _remember(app: Any, res: dict[str, Any]) -> None:
                  "opened": time.time()})  # fmt: skip
     reg = _registry(app)
     reg.parent.mkdir(parents=True, exist_ok=True)
-    reg.write_text(json.dumps({"opened": rows}, indent=2) + "\n", encoding="utf-8")
+    _atomic_write(reg, json.dumps({"opened": rows}, indent=2) + "\n")
 
 
 def resolve_folder(app: Any, path: str) -> Path:
@@ -129,9 +129,28 @@ def resolve_folder(app: Any, path: str) -> Path:
 def run(app: Any, body: dict) -> dict[str, Any]:
     """`POST /api/examples/run`: `python example.py` in the folder, as a job (log in Toolbox > Jobs)."""
     folder = resolve_folder(app, _need(body, "path"))
-    job = app.svc.jobs.submit("example", [sys.executable, "example.py"], cwd=folder,
+    job = app.svc.jobs.submit("example", [*package_python(), "example.py"], cwd=folder,
                               title=f"example run {folder.name}")  # fmt: skip
     return {"job_id": job.id}
+
+
+_RUNNER = "import sys\nfrom dlnet.example_runall import main\nsys.exit(main(sys.argv[1:]))\n"
+
+
+def _runner_script(app: Any) -> Path:
+    """The entry point of Run all as a file: the frozen program has no `python -c`, but its
+    `run-script` command runs a file (see `service.package_python`)."""
+    path = app.ws.root / "examples" / "run_all.py"
+    if not path.is_file() or path.read_text(encoding="utf-8") != _RUNNER:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _atomic_write(path, _RUNNER)
+    return path
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def run_all(app: Any, body: dict) -> dict[str, Any]:
@@ -139,8 +158,8 @@ def run_all(app: Any, body: dict) -> dict[str, Any]:
     folders = [r["dest"] for r in _mine(app) if (Path(r["dest"]) / "example.py").is_file()]
     if not folders:
         raise ServiceError("no opened example to run: open one first", error_id="E-ARGS-INVALID")
-    code = "import sys; from dlnet.example_runall import main; sys.exit(main(sys.argv[1:]))"
-    job = app.svc.jobs.submit("example", [sys.executable, "-c", code, *folders], cwd=app.ws.root,
+    job = app.svc.jobs.submit("example", [*package_python(), str(_runner_script(app)), *folders],
+                              cwd=app.ws.root,
                               title=f"run all examples ({len(folders)})")  # fmt: skip
     return {"job_id": job.id, "count": len(folders)}
 

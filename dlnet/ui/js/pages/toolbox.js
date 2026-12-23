@@ -89,7 +89,7 @@ export async function viewToolbox(main, rest, params) {
     const mine = ++seq;
     const cat = await api("GET", "/api/toolbox" + (query ? "?q=" + encodeURIComponent(query) : ""));
     if (mine !== seq) return;  // a newer keystroke is already on its way
-    put(count, t(cat.total === 1 ? "toolbox.count_one" : "toolbox.count", { n: cat.total }));
+    put(count, cat.total === 1 ? t("toolbox.count_one") : t("toolbox.count", { n: cat.total }));
     if (!cat.functions.length) put(side, h("p", { class: "hint tree-none" }, t("toolbox.none")));
     else put(side, tree(cat, current, open, (name) => {
       if (name) { current = name; history.replaceState(null, "", "#/toolbox?fn=" + encodeURIComponent(name)); showDetail(name); }
