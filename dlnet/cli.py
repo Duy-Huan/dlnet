@@ -10,10 +10,11 @@ and a code); `main()` prints the message once to stderr. Progress lines go to st
 from __future__ import annotations
 
 import argparse
+import errno
 import sys
 
 from . import __version__
-from .cli_util import BUDGET_HELP, EXIT_USAGE, CliError, log
+from .cli_util import BUDGET_HELP, EXIT_FAIL, EXIT_USAGE, CliError, log
 from .design_run import (  # noqa: F401 - the pipeline moved to design_run; names kept for callers
     _apply_cost_model,
     _budget_report,
@@ -498,6 +499,9 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+DISK_ERRNOS = {errno.ENOSPC, errno.EDQUOT, errno.EROFS, errno.EACCES, errno.EPERM}
+
+
 def main(argv=None) -> int:
     try:
         try:
@@ -516,6 +520,18 @@ def main(argv=None) -> int:
         except FileNotFoundError as e:  # a path given on the command line that is not there
             name = e.filename or str(e)
             raise CliError(f"file not found: {name}", EXIT_USAGE, error_id="E-FILE-MISSING") from e
+        except OSError as e:  # a full, read-only or not-yours disk anywhere in the run (BUG-018)
+            if e.errno not in DISK_ERRNOS:
+                raise
+            where = f" ({e.filename})" if e.filename else ""
+            verb = (
+                "cannot write"
+                if e.errno in (errno.ENOSPC, errno.EDQUOT, errno.EROFS)
+                else "no permission for"
+            )
+            raise CliError(
+                f"{verb}{where}: {e.strerror or e}", EXIT_FAIL, error_id="E-DISK-WRITE"
+            ) from e
     except CliError as e:  # the message AND the exit code (dlnet/cli_util.py): printed once
         print(f"dlnet: error: {e.message}", file=sys.stderr)
         if e.error_id:

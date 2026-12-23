@@ -149,9 +149,11 @@ class Target:
 class ContainerTarget(Target):
     name = "container"
 
-    def __init__(self, image: str = IMAGES["fedora"], keep: bool = False) -> None:
+    def __init__(
+        self, image: str = IMAGES["fedora"], keep: bool = False, run_args: tuple | list = ()
+    ) -> None:
         super().__init__()
-        self.image, self.keep = image, keep
+        self.image, self.keep, self.run_args = image, keep, list(run_args)
         self.cname = f"dlnet-qm-{int(time.time() * 1000) % 10**9}"
 
     def start(self, pkgs, install_rpm=True):
@@ -162,7 +164,17 @@ class ContainerTarget(Target):
                 shutil.copy2(p, self.pkgdir / p.name)
             mounts = ["-v", f"{self.pkgdir}:{PKG_IN}:ro,Z"]
         rc, out = podman(
-            ["run", "-d", "--name", self.cname, *mounts, self.image, "sleep", "infinity"]
+            [
+                "run",
+                "-d",
+                "--name",
+                self.cname,
+                *self.run_args,
+                *mounts,
+                self.image,
+                "sleep",
+                "infinity",
+            ]
         )
         if rc:
             raise RuntimeError(f"cannot start the container: {out}")

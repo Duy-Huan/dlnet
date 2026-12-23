@@ -268,6 +268,7 @@ class Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    request_queue_size = 128  # the stdlib default of 5 resets a burst of clients (BUG-017)
 
 
 def make_server(workspace, port: int = ports.DASHBOARD, bind: str = "127.0.0.1") -> Server:
