@@ -32,7 +32,7 @@ from typing import Any
 from ..cli_util import child_env
 from ..gitops import guard, repo
 from ..project import check as research_check
-from ..project import manifest
+from ..project import explog, manifest
 from ..project.runinfo import LOG
 from . import lifecycle, mergetree, registry, verdict
 from .agents import _ancestors, running_in
@@ -97,7 +97,9 @@ def report_shape() -> dict[str, Any]:
     }  # fmt: skip
 
 
-def _step(index: int, status: str, message: str = "", fix: str = "", **details: Any) -> dict[str, Any]:
+def _step(
+    index: int, status: str, message: str = "", fix: str = "", **details: Any
+) -> dict[str, Any]:
     name, title = STEPS[index - 1]
     return {"n": index, "name": name, "title": title, "status": status, "message": message,
             "fix": fix, "details": details}  # fmt: skip
@@ -134,7 +136,9 @@ def _tree_problems(
     if head is None:
         problems.append(f"the branch {entry['branch']} is gone")
     if not wt.is_dir():
-        problems.append(f"the worktree folder {wt} is missing: `dlnet exp update {exp_id}` restores it")
+        problems.append(
+            f"the worktree folder {wt} is missing: `dlnet exp update {exp_id}` restores it"
+        )
     elif head is not None:
         st = repo.status(wt)
         if st["detached"]:
@@ -160,7 +164,9 @@ def _tree_problems(
         problems.append(f"the tag exp/{exp_id} exists already")
     if tip and head:
         if mergetree.git(root, "rev-list", "--count", f"{tip}..{head}") == "0":
-            problems.append(f"nothing to merge: {entry['branch']} has no commit that {target} lacks")
+            problems.append(
+                f"nothing to merge: {entry['branch']} has no commit that {target} lacks"
+            )
         merge = mergetree.merge_tree(root, tip, head)
         found["merge"] = merge
         for path in merge["conflicts"]:
@@ -228,9 +234,7 @@ def _data_problems(root: Path, wt: Path) -> list[str]:
     return out
 
 
-def _check_step(
-    root: Path, tmp: Path, wt: Path, merge_base: str, head: str
-) -> dict[str, Any]:
+def _check_step(root: Path, tmp: Path, wt: Path, merge_base: str, head: str) -> dict[str, Any]:
     rep = research_check.check_all(tmp)
     errors = [f"{e['kind']}: {e.get('path') or e.get('id') or ''}".strip() for e in rep["errors"]]
     problems = list(errors)
@@ -284,14 +288,14 @@ def _verdict_part(
     out["n_runs"] = len(runs)
     text = mergetree.blob_text(root, head, LOG)
     try:
-        rows = verdict.explog.split(text or "")[1] if text else []
+        rows = explog.split(text or "")[1] if text else []
         out["row"] = next((r for r in rows if r["ID"] == exp_id), None)
         metric, mode = verdict.pick_metric(root, runs, opts.metric, opts.mode)
         out.update(metric=metric, mode=mode)
         main_rows = lifecycle.log_rows(root, target)
         base = verdict.choose_baseline(root, main_rows, exp_id, entry["hypothesis"], metric, mode,
                                        opts.baseline)  # fmt: skip
-    except (ExpError, verdict.explog.LogError) as exc:
+    except (ExpError, explog.LogError) as exc:
         out["error"] = str(exc)
         return out
     base_runs = verdict.runs_of(root, base["id"])
@@ -376,7 +380,9 @@ def _notes(part: dict[str, Any], count: int) -> list[str]:
     return notes
 
 
-def _message(entry: dict[str, Any], part: dict[str, Any], count: int, opts: Options, row: Any) -> str:
+def _message(
+    entry: dict[str, Any], part: dict[str, Any], count: int, opts: Options, row: Any
+) -> str:
     v, base = part["v"], part["baseline"]
     link = (row or {}).get("mlflow", "-") or "-"
     if v is None or base is None or v["mean_exp"] is None or v["mean_baseline"] is None:
@@ -405,9 +411,7 @@ def _landing_fields(
     result = "not validated"
     if v is not None and base is not None and v["delta"] is not None:
         result = verdict.result_text(v, base["id"], count)
-    data = next(
-        (r["data"] for r in lifecycle.read_runs(wt / "runs" / exp_id, wt) if r["data"]), ""
-    )
+    data = next((r["data"] for r in lifecycle.read_runs(wt / "runs" / exp_id, wt) if r["data"]), "")
     return {"commit": head[:12], "status": "merged", "result": result,
             "data": data[:12] or row.get("data", "-")}  # fmt: skip
 
@@ -430,7 +434,7 @@ def run_gate(
     v = part["v"]
     if v is not None and v["verdict"] in ("better", "tie", "worse"):
         count = _record_validation(root, exp_id, v) if record else count + 1
-    steps = [None] * 5
+    steps = [_skipped(i, "not run") for i in range(1, 6)]
     ctx: dict[str, Any] = {"commit": None, "tree": None, "target_tip": tip, "head": head,
                            "part": part, "count": count, "row": None, "target": target}  # fmt: skip
     merge = found["merge"]
@@ -489,7 +493,8 @@ def render(report: dict[str, Any]) -> str:
     failed = [s for s in report["steps"] if s["status"] == "failed"]
     head = f"{report['id']}: " + (
         f"every step passes: `dlnet exp merge {report['id']}` lands it on {report['target']}"
-        if report["ok"] else f"{len(failed)} of {len(report['steps'])} steps failed, nothing merges"
+        if report["ok"]
+        else f"{len(failed)} of {len(report['steps'])} steps failed, nothing merges"
     )
     lines = [head]
     for s in report["steps"]:

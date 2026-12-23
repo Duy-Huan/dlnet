@@ -47,29 +47,63 @@ def add_parser(sub: Any) -> Any:
         "--agent", choices=lifecycle.AGENTS, help="start: the agent CLI of this experiment"
     )
     p.add_argument("--model", help="start: the model the agent asks for")
-    p.add_argument("--baseline", help="validate, merge: baseline experiment (default: from the "
-                   "log, else the best result on main)")
-    p.add_argument("--metric", help="validate, merge: the validation metric that decides "
-                   "(default: `metric` of dlnet.project.yaml, else the first val_* of the runs)")
-    p.add_argument("--mode", choices=("max", "min"), help="validate, merge: higher or lower is "
-                   "better (default: by the metric's name)")
-    p.add_argument("--accept", choices=("tie",), help="validate, merge: let a tie pass (needs "
-                   "--reason); a worse result or too few seeds never passes")
-    p.add_argument("--reason", help="validate, merge: why a tie is accepted; close: why the "
-                   "experiment is rejected")
+    p.add_argument(
+        "--baseline",
+        help="validate, merge: baseline experiment (default: from the "
+        "log, else the best result on main)",
+    )
+    p.add_argument(
+        "--metric",
+        help="validate, merge: the validation metric that decides "
+        "(default: `metric` of dlnet.project.yaml, else the first val_* of the runs)",
+    )
+    p.add_argument(
+        "--mode",
+        choices=("max", "min"),
+        help="validate, merge: higher or lower is better (default: by the metric's name)",
+    )
+    p.add_argument(
+        "--accept",
+        choices=("tie",),
+        help="validate, merge: let a tie pass (needs "
+        "--reason); a worse result or too few seeds never passes",
+    )
+    p.add_argument(
+        "--reason",
+        help="validate, merge: why a tie is accepted; close: why the experiment is rejected",
+    )
     p.add_argument("--tag", action="store_true", help="merge: tag the merge commit exp/<ID>")
-    p.add_argument("--python", help="validate, merge: the python that runs the project's pytest "
-                   "(default: this one)")
-    p.add_argument("--test-timeout", type=float, default=gate.PYTEST_TIMEOUT,
-                   help="validate, merge: seconds the project's tests may take (default: 3600)")
-    p.add_argument("--lock-timeout", type=float, default=landing.LOCK_TIMEOUT,
-                   help="merge, close: seconds to wait for another change to main (default: 600)")
-    p.add_argument("--delete-branch", action="store_true", help="close: delete the branch instead "
-                   "of keeping it as dlnet/archive/<ID>")
-    p.add_argument("--discard-runs", action="store_true", help="close: do not copy the runs to "
-                   "runs/archive/<ID> before the worktree is removed")
-    p.add_argument("--discard-uncommitted", action="store_true", help="close: remove the "
-                   "worktree although it has uncommitted changes")
+    p.add_argument(
+        "--python",
+        help="validate, merge: the python that runs the project's pytest (default: this one)",
+    )
+    p.add_argument(
+        "--test-timeout",
+        type=float,
+        default=gate.PYTEST_TIMEOUT,
+        help="validate, merge: seconds the project's tests may take (default: 3600)",
+    )
+    p.add_argument(
+        "--lock-timeout",
+        type=float,
+        default=landing.LOCK_TIMEOUT,
+        help="merge, close: seconds to wait for another change to main (default: 600)",
+    )
+    p.add_argument(
+        "--delete-branch",
+        action="store_true",
+        help="close: delete the branch instead of keeping it as dlnet/archive/<ID>",
+    )
+    p.add_argument(
+        "--discard-runs",
+        action="store_true",
+        help="close: do not copy the runs to runs/archive/<ID> before the worktree is removed",
+    )
+    p.add_argument(
+        "--discard-uncommitted",
+        action="store_true",
+        help="close: remove the worktree although it has uncommitted changes",
+    )
     p.add_argument("--json", action="store_true", help="print JSON output")
     return p
 

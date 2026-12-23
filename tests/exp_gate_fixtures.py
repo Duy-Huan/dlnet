@@ -15,10 +15,7 @@ BASE = {1: 0.90, 2: 0.91, 3: 0.89}
 BETTER = {1: 0.951, 2: 0.959, 3: 0.941}
 TIE = {1: 0.905, 2: 0.90, 3: 0.895}
 WORSE = {1: 0.80, 2: 0.82, 3: 0.78}
-TEST_OK = (
-    "from pathlib import Path\n\n\ndef test_marker():\n"
-    "    assert not Path('FAIL').exists()\n"
-)
+TEST_OK = "from pathlib import Path\n\n\ndef test_marker():\n    assert not Path('FAIL').exists()\n"
 
 
 def git(root: Path, *args: str) -> str:

@@ -126,7 +126,9 @@ def finish_run(
         "dirty": state["dirty"],
         **run_context(root),
         "seed": cfg.get("seed"),
-        "epochs": (cfg.get("train") or {}).get("epochs") if isinstance(cfg.get("train"), dict) else None,
+        "epochs": (cfg.get("train") or {}).get("epochs")
+        if isinstance(cfg.get("train"), dict)
+        else None,
         "split_sha256": split_digest(root, cfg),
         "config_sha256": config_digest(cfg),
         "data": data,

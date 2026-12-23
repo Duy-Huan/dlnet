@@ -5,11 +5,10 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 from pathlib import Path
 
 import pytest
-from exp_gate_fixtures import git, make_exp, make_project, write_runs
+from exp_gate_fixtures import git, make_exp, make_project
 
 from dlnet import cli, exp
 from dlnet.exp import landing, mergetree, verdict
@@ -35,7 +34,7 @@ def step(report, name):
 
 
 def test_a_missing_target_branch_and_a_missing_experiment_branch(gp):
-    exp_id, wt = make_exp(gp)
+    exp_id, _wt = make_exp(gp)
     gproject.update_config(gp, {"default_branch": "ghost"})
     msg = step(exp.validate(gp, exp_id), "tree")["message"]
     assert "the branch 'ghost' does not exist" in msg
@@ -61,9 +60,11 @@ def test_the_runs_are_hard_linked_or_copied(gp, monkeypatch):
     exp_id, wt = make_exp(gp)
     monkeypatch.setattr(os, "link", lambda *a: (_ for _ in ()).throw(OSError("cross-device")))
     folder, created = landing.archive_runs(gp, wt, exp_id)
-    assert created and (folder / "seed-1" / "run.json").read_text() == (
-        wt / "runs" / exp_id / "seed-1" / "run.json"
-    ).read_text()
+    assert (
+        created
+        and (folder / "seed-1" / "run.json").read_text()
+        == (wt / "runs" / exp_id / "seed-1" / "run.json").read_text()
+    )
     again, created = landing.archive_runs(gp, wt, exp_id)
     assert again == folder and not created
     assert landing.archive_runs(gp, wt, "E999") == (None, False)
@@ -134,7 +135,7 @@ def test_close_without_a_config_file_and_with_a_missing_main(gp):
 
 
 def test_update_leaves_a_modify_delete_conflict_of_the_log_alone(gp):
-    exp_id, wt = make_exp(gp)
+    exp_id, _wt = make_exp(gp)
     git(gp, "checkout", "-q", "main")
     git(gp, "rm", "-q", "experiments/LOG.md")
     git(gp, "commit", "-qm", "main drops the log")
@@ -156,7 +157,7 @@ def test_git_failures_are_exp_errors(gp):
 
 
 def test_the_log_on_one_side_only_or_malformed_is_a_conflict_with_a_note(gp):
-    exp_id, wt = make_exp(gp)
+    _exp_id, wt = make_exp(gp)
     main, head = git(gp, "rev-parse", "main"), git(wt, "rev-parse", "HEAD")
     git(gp, "checkout", "-q", "main")
     git(gp, "rm", "-q", "experiments/LOG.md")
@@ -192,7 +193,10 @@ def test_run_problems_for_no_runs_and_result_text_without_a_test_number():
     assert probs == [{"run": "", "problem": "E9 has no runs: train it first (runs/E9/)"}]
     v = {"metric": "val_acc", "mean_exp": 0.9, "mean_baseline": 0.8, "delta": 0.1, "n": 3,
          "p_adj": None, "test": {"test_acc": {"exp": None, "baseline": 0.7}}}  # fmt: skip
-    assert verdict.result_text(v, "E1", 2) == "val_acc=0.9000 vs E1 0.8000 (delta +0.1000, n=3); validated 2x"
+    assert (
+        verdict.result_text(v, "E1", 2)
+        == "val_acc=0.9000 vs E1 0.8000 (delta +0.1000, n=3); validated 2x"
+    )
 
 
 # ------------------------------------------------------------------------------------ CLI

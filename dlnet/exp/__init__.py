@@ -55,6 +55,8 @@ from ..gitops.guard import check_agent_write, protected_reason
 from . import registry
 from .agents import agent_env, claim_agent, release_agent, running_in
 from .errors import ExpError
+from .gate import Options, render, report_shape, validate
+from .landing import close, merge
 from .lifecycle import (
     AGENTS,
     get,
@@ -66,8 +68,6 @@ from .lifecycle import (
     update,
 )
 from .lifecycle import status_of as status
-from .gate import Options, render, report_shape, validate
-from .landing import close, merge
 from .locks import main_lock
 from .paths import project_root
 from .protect import protect_main, set_protect_main

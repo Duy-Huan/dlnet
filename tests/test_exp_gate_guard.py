@@ -16,9 +16,8 @@ from dlnet.chat import runner
 from dlnet.chat.store import ChatStore
 from dlnet.cli_util import CliError
 from dlnet.gitops import commit as gcommit
-from dlnet.gitops import guard
+from dlnet.gitops import guard, versions
 from dlnet.gitops import project as gproject
-from dlnet.gitops import versions
 from dlnet.gitops.github import GhError
 from dlnet.gitops.repo import GitError
 from dlnet.project import explog
@@ -87,7 +86,7 @@ def test_an_agent_below_full_cannot_merge_or_close(gp, monkeypatch, level):
 
 def test_an_agent_at_full_may_merge_and_close(gp, monkeypatch):
     a, _ = make_exp(gp)
-    b, wt = make_exp(gp, "other", values={1: 0.5, 2: 0.51, 3: 0.49})
+    b, _wt = make_exp(gp, "other", values={1: 0.5, 2: 0.51, 3: 0.49})
     monkeypatch.setenv(guard.AGENT_ENV, "1")
     monkeypatch.setenv(guard.LEVEL_ENV, "full")
     assert exp.merge(gp, a)["merged"]
@@ -110,7 +109,9 @@ def test_the_chat_runner_names_the_permission_level_to_the_agent(gp, tmp_path, m
 
 
 def ls_remote(remote: Path) -> str:
-    res = subprocess.run(["git", "ls-remote", str(remote)], capture_output=True, text=True, cwd=remote)
+    res = subprocess.run(
+        ["git", "ls-remote", str(remote)], check=False, capture_output=True, text=True, cwd=remote
+    )
     assert res.returncode == 0, res.stderr
     return res.stdout
 
@@ -132,7 +133,7 @@ def remote_of(gp: Path, tmp_path: Path) -> Path:
 )  # fmt: skip
 def test_a_refspec_never_gets_around_the_push_rules(gp, tmp_path, ref):
     remote_of(gp, tmp_path)
-    exp_id, _ = make_exp(gp)
+    _exp_id, _ = make_exp(gp)
     git(gp, "tag", "exp/E002")
     with pytest.raises(GitError, match="plain branch name|not a local branch"):
         gcommit.push(gp, branch=ref, check_first_push=False)

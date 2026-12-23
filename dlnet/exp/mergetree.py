@@ -76,7 +76,9 @@ def tree_with(root: Path, tree: str, files: dict[str, str]) -> str:
         _with_index(root, index, "read-tree", tree)
         for path, content in files.items():
             blob = git_hash(root, content)
-            _with_index(root, index, "update-index", "--add", "--cacheinfo", f"100644,{blob},{path}")
+            _with_index(
+                root, index, "update-index", "--add", "--cacheinfo", f"100644,{blob},{path}"
+            )
         return _with_index(root, index, "write-tree")
     finally:
         index.unlink(missing_ok=True)

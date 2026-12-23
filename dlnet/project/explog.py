@@ -39,7 +39,8 @@ class LogConflict(LogError):
 
     def __init__(self, ids: list[str]) -> None:
         super().__init__(
-            "both sides changed the same log row(s): " + ", ".join(i or "<text outside the table>" for i in ids)
+            "both sides changed the same log row(s): "
+            + ", ".join(i or "<text outside the table>" for i in ids)
         )
         self.ids = ids
 

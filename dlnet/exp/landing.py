@@ -64,7 +64,9 @@ def _agent_gate(action: str, via_agent: bool, level: str | None) -> None:
         raise ExpError(denied)
 
 
-def _recovered(root: Path, exp_id: str, entry: dict[str, Any], target: str) -> dict[str, Any] | None:
+def _recovered(
+    root: Path, exp_id: str, entry: dict[str, Any], target: str
+) -> dict[str, Any] | None:
     """A merge that moved `main` but died before the registry knew: finish the bookkeeping."""
     tip = mergetree.rev(root, f"refs/heads/{target}")
     head = mergetree.rev(root, f"refs/heads/{entry['branch']}")
@@ -153,7 +155,11 @@ def _numbers(runs: list[dict[str, Any]]) -> str:
     keys = sorted({k for r in done for k, v in r["metrics"].items() if isinstance(v, (int, float))})
     parts = []
     for key in keys:
-        vals = [float(r["metrics"][key]) for r in done if isinstance(r["metrics"].get(key), (int, float))]
+        vals = [
+            float(r["metrics"][key])
+            for r in done
+            if isinstance(r["metrics"].get(key), (int, float))
+        ]
         parts.append(f"{key}={sum(vals) / len(vals):.4f}")
     return "; ".join(parts) + f" (n={len(done)} runs)"
 

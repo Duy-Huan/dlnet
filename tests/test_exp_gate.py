@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 import pytest
-from exp_gate_fixtures import BASE, TIE, WORSE, git, make_exp, make_project, write_runs
+from exp_gate_fixtures import TIE, WORSE, git, make_exp, make_project, write_runs
 
 from dlnet import exp
 from dlnet.gitops import guard
@@ -42,7 +42,9 @@ def test_a_better_experiment_passes_every_step_and_validate_changes_nothing(gp):
     assert report["verdict"]["verdict"] == "better" and report["verdict"]["n"] == 3
     assert report["baseline"]["id"] == "E001" and report["baseline"]["source"] == "best_on_main"
     assert report["metric"] == "val_acc" and report["validations"] == 1
-    assert report["message"].startswith("exp(E002): wider is better | val_acc 0.9503 vs E001 0.9000")
+    assert report["message"].startswith(
+        "exp(E002): wider is better | val_acc 0.9503 vs E001 0.9000"
+    )
     assert git(gp, "rev-parse", "main") == before and git(gp, "status", "--porcelain") == ""
     assert git(wt, "status", "--porcelain") == ""
     assert "gate-" not in git(gp, "worktree", "list")
@@ -99,7 +101,9 @@ def test_a_tie_is_blocked_then_accepted_with_a_reason(gp):
     assert refused["merged"] is False and git(gp, "rev-parse", "main") == before
     ok = exp.merge(gp, exp_id, exp.Options(accept="tie", reason="simpler model, same accuracy"))
     assert ok["merged"]
-    assert "tie accepted: simpler model, same accuracy" in git(gp, "log", "-1", "--format=%B", "main")
+    assert "tie accepted: simpler model, same accuracy" in git(
+        gp, "log", "-1", "--format=%B", "main"
+    )
     assert "validated 3x" in {r["ID"]: r for r in exp.log_rows(gp, "main")}["E002"]["result"]
 
 
@@ -110,7 +114,9 @@ def test_worse_and_too_few_seeds_never_pass(gp):
     few, _ = make_exp(gp, "few seeds", values={1: 0.95, 2: 0.96})
     report = exp.validate(gp, few, exp.Options(accept="tie", reason="why not"))
     assert report["verdict"]["verdict"] == "too_few_seeds" and not report["ok"]
-    assert "at least 3 seeds" in [s for s in report["steps"] if s["name"] == "verdict"][0]["message"]
+    assert (
+        "at least 3 seeds" in next(s for s in report["steps"] if s["name"] == "verdict")["message"]
+    )
     assert exp.registry.get(gp, few).get("validations", 0) == 0  # not a statistical look
     assert exp.registry.get(gp, worse)["validations"] == 1
     assert json.dumps(report)  # the report is plain JSON
@@ -150,7 +156,9 @@ def test_the_agent_session_that_runs_the_merge_is_not_counted_as_running(gp, mon
     import os
 
     exp_id, _ = make_exp(gp)
-    exp.claim_agent(gp, exp_id, session="s1", pid=os.getpid())  # this process: an ancestor of itself
+    exp.claim_agent(
+        gp, exp_id, session="s1", pid=os.getpid()
+    )  # this process: an ancestor of itself
     assert exp.validate(gp, exp_id)["ok"]
     import subprocess
     import sys
@@ -191,7 +199,7 @@ def test_step_1_detached_head_open_merge_missing_folder_and_state(gp, tmp_path):
 
 
 def test_step_1_conflict_with_the_current_main_is_named(gp):
-    exp_id, wt = make_exp(gp)
+    exp_id, _wt = make_exp(gp)
     git(gp, "checkout", "-q", "main")
     (gp / "e002.txt").write_text("main wrote it first")
     git(gp, "add", "-A")
@@ -240,7 +248,10 @@ def test_a_checked_out_main_is_updated_and_a_dirty_one_refuses(gp):
     git(gp, "add", "mine.txt")
     before = git(gp, "rev-parse", "main")
     res = exp.merge(gp, exp_id)
-    assert res["merged"] is False and "uncommitted changes or an open merge" in step(res, "tree")["message"]
+    assert (
+        res["merged"] is False
+        and "uncommitted changes or an open merge" in step(res, "tree")["message"]
+    )
     assert git(gp, "rev-parse", "main") == before
     git(gp, "reset", "-q", "--hard")
     (gp / "mine.txt").unlink(missing_ok=True)
@@ -294,7 +305,9 @@ def test_step_2_no_tests_means_no_pass(gp):
 
 def test_step_2_timeout_and_a_missing_python(gp):
     exp_id, wt = make_exp(gp)
-    (wt / "tests" / "test_slow.py").write_text("import time\n\n\ndef test_s():\n    time.sleep(30)\n")
+    (wt / "tests" / "test_slow.py").write_text(
+        "import time\n\n\ndef test_s():\n    time.sleep(30)\n"
+    )
     git(wt, "add", "-A")
     git(wt, "commit", "-qm", "slow")
     write_runs(wt, exp_id, {1: 0.951, 2: 0.959, 3: 0.941}, branch="b")
@@ -325,7 +338,10 @@ def test_step_3_a_real_data_file_a_foreign_link_and_a_changed_manifest(gp, tmp_p
     elsewhere = tmp_path / "elsewhere.csv"
     elsewhere.write_text("x,y\n1,2\n")
     os.symlink(elsewhere, wt / "data" / "d.csv")
-    assert "points outside the project's data/" in step(exp.validate(gp, exp_id), "project_check")["message"]
+    assert (
+        "points outside the project's data/"
+        in step(exp.validate(gp, exp_id), "project_check")["message"]
+    )
     (wt / "data" / "d.csv").unlink()
     os.symlink((gp / "data" / "d.csv").resolve(), wt / "data" / "d.csv")
     (wt / "data" / "notes").mkdir()
@@ -353,7 +369,7 @@ def test_step_3_the_project_check_errors_are_listed(gp):
 
 
 def test_step_5_a_run_from_a_dirty_commit_blocks(gp):
-    exp_id, wt = make_exp(gp, dirty=True)
+    exp_id, _wt = make_exp(gp, dirty=True)
     five = step(exp.validate(gp, exp_id), "runs")
     assert five["status"] == "failed" and "trained from a dirty tree" in five["message"]
     assert len(five["details"]["problems"]) == 3
@@ -363,7 +379,9 @@ def test_step_5_a_run_from_a_dirty_commit_blocks(gp):
 def test_step_5_commit_not_on_the_branch_foreign_experiment_and_unfinished_run(gp):
     exp_id, wt = make_exp(gp)
     other = git(gp, "rev-parse", "main")
-    write_runs(wt, exp_id, {1: 0.951}, commit=other[:-1] + ("0" if other[-1] != "0" else "1"), branch="b")
+    write_runs(
+        wt, exp_id, {1: 0.951}, commit=other[:-1] + ("0" if other[-1] != "0" else "1"), branch="b"
+    )
     write_runs(wt, exp_id, {2: 0.959}, exp_name="E999", branch="b")
     write_runs(wt, exp_id, {3: 0.941}, status="running", branch="b")
     five = step(exp.validate(gp, exp_id), "runs")
@@ -373,7 +391,7 @@ def test_step_5_commit_not_on_the_branch_foreign_experiment_and_unfinished_run(g
 
 
 def test_step_5_data_split_and_epochs_must_match_the_baseline(gp):
-    exp_id, wt = make_exp(gp, data="f" * 64, epochs=9, split="e" * 64)
+    exp_id, _wt = make_exp(gp, data="f" * 64, epochs=9, split="e" * 64)
     five = step(exp.validate(gp, exp_id), "runs")
     text = " ".join(p["problem"] for p in five["details"]["problems"])
     for what in ("data version", "epochs", "split"):
@@ -393,7 +411,9 @@ def test_step_5_runs_that_do_not_record_what_they_ran_on(gp):
         info = json.loads(file.read_text())
         info["epochs"] = epochs
         file.write_text(json.dumps(info))
-    text = " ".join(p["problem"] for p in step(exp.validate(gp, exp_id), "runs")["details"]["problems"])
+    text = " ".join(
+        p["problem"] for p in step(exp.validate(gp, exp_id), "runs")["details"]["problems"]
+    )
     assert "does not record its data version" in text and "runs disagree on the epochs" in text
 
 
@@ -412,10 +432,15 @@ def test_step_5_a_baseline_run_from_a_dirty_tree_and_duplicate_seeds(gp):
     info = json.loads(run.read_text())
     info["dirty"] = True
     run.write_text(json.dumps(info))
-    assert "baseline run trained from a dirty tree" in step(exp.validate(gp, exp_id), "runs")["message"]
+    assert (
+        "baseline run trained from a dirty tree"
+        in step(exp.validate(gp, exp_id), "runs")["message"]
+    )
     info["dirty"] = False
     run.write_text(json.dumps(info))
-    write_runs(wt, exp_id, {1: 0.99}, branch="b")  # a second run with seed 1 in seed-1/... same file
+    write_runs(
+        wt, exp_id, {1: 0.99}, branch="b"
+    )  # a second run with seed 1 in seed-1/... same file
     twin = wt / "runs" / exp_id / "twin"
     twin.mkdir()
     (twin / "run.json").write_text((wt / "runs" / exp_id / "seed-1" / "run.json").read_text())
@@ -439,8 +464,10 @@ def test_verdict_the_baseline_from_the_log_and_from_the_flag(gp):
     report = exp.validate(gp, exp_id)
     assert report["baseline"]["id"] == "E001" and report["baseline"]["source"] == "declared"
     assert report["baseline"]["best_id"] == "E003"
-    assert any("not the best result on main" in n or "does not" in n or "best result on main is E003" in n
-               for n in report["notes"])
+    assert any(
+        "not the best result on main" in n or "does not" in n or "best result on main is E003" in n
+        for n in report["notes"]
+    )
     explicit = exp.validate(gp, exp_id, exp.Options(baseline="E003"))
     assert explicit["baseline"]["source"] == "explicit"
     assert explicit["verdict"]["verdict"] == "better"
@@ -470,7 +497,10 @@ def test_test_metrics_never_decide(gp):
     four = step(exp.validate(gp, exp_id, exp.Options(metric="test_acc")), "verdict")
     assert four["status"] == "failed" and "never used to decide" in four["message"]
     report = exp.validate(gp, exp_id)
-    assert report["verdict"]["test"]["test_acc"] == {"exp": pytest.approx(0.9), "baseline": pytest.approx(0.9)}
+    assert report["verdict"]["test"]["test_acc"] == {
+        "exp": pytest.approx(0.9),
+        "baseline": pytest.approx(0.9),
+    }
 
 
 def test_a_metric_where_lower_is_better_and_the_project_setting(gp):
@@ -478,13 +508,15 @@ def test_a_metric_where_lower_is_better_and_the_project_setting(gp):
     for tree in (gp / "runs" / "E001", wt / "runs" / exp_id):
         for file in tree.rglob("run.json"):
             info = json.loads(file.read_text())
-            base = tree.name == "E001"
             info["metrics"] = {"val_loss": 1 - info["metrics"]["val_acc"]}
             file.write_text(json.dumps(info))
     report = exp.validate(gp, exp_id, exp.Options(metric="val_loss"))
     assert report["mode"] == "min" and report["verdict"]["verdict"] == "better"
     # the main log only has val_acc rows: val_loss comes from the runs of E001
-    assert exp.validate(gp, exp_id, exp.Options(metric="val_loss", mode="max"))["verdict"]["verdict"] == "worse"
+    assert (
+        exp.validate(gp, exp_id, exp.Options(metric="val_loss", mode="max"))["verdict"]["verdict"]
+        == "worse"
+    )
     bad = step(exp.validate(gp, exp_id, exp.Options(metric="val_loss", mode="sideways")), "verdict")
     assert "bad metric mode" in bad["message"]
     from dlnet.gitops import project as gproject
@@ -508,7 +540,7 @@ def test_a_baseline_with_too_few_runs_is_named(gp):
 def test_the_runs_of_a_merged_baseline_are_found_in_the_archive(gp):
     first, _ = make_exp(gp)
     assert exp.merge(gp, first)["merged"]
-    second, wt = make_exp(gp, "next (baseline: E002)", values={1: 0.99, 2: 0.98, 3: 0.97})
+    second, _wt = make_exp(gp, "next (baseline: E002)", values={1: 0.99, 2: 0.98, 3: 0.97})
     report = exp.validate(gp, second)
     assert report["baseline"]["id"] == "E002" and report["verdict"]["n"] == 3
     assert report["baseline"]["best_id"] == "E002"
@@ -586,7 +618,9 @@ def test_a_crash_in_the_middle_of_the_gate_changes_nothing_and_frees_the_lock(gp
     assert exp.merge(gp, exp_id)["merged"]
 
 
-def test_a_merge_that_landed_but_never_reached_the_registry_is_finished_by_the_next_call(gp, monkeypatch):
+def test_a_merge_that_landed_but_never_reached_the_registry_is_finished_by_the_next_call(
+    gp, monkeypatch
+):
     exp_id, _ = make_exp(gp)
     monkeypatch.setattr(exp.mergetree, "put_back", lambda *a: None)  # a kill cannot roll back
     fail_when_state_becomes_merged(monkeypatch, exp_id)
@@ -610,7 +644,7 @@ def test_two_merges_at_the_same_time_are_serialized_by_the_lock(gp):
     def run(exp_id):
         try:
             results[exp_id] = exp.merge(gp, exp_id)["merged"]
-        except Exception as exc:  # pragma: no cover - the test fails below
+        except exp.ExpError as exc:  # pragma: no cover - the test fails below
             results[exp_id] = exc
 
     threads = [threading.Thread(target=run, args=(i,)) for i in (a, b)]
@@ -627,14 +661,16 @@ def test_two_merges_at_the_same_time_are_serialized_by_the_lock(gp):
 
 def test_a_merge_waits_for_the_lock_and_gives_up_with_the_holder(gp):
     exp_id, _ = make_exp(gp)
-    with exp.main_lock(gp, "merge E999"):
-        with pytest.raises(exp.ExpError, match=r"main is busy.*merge E999"):
-            exp.merge(gp, exp_id, lock_timeout=0.2)
+    with (
+        exp.main_lock(gp, "merge E999"),
+        pytest.raises(exp.ExpError, match=r"main is busy.*merge E999"),
+    ):
+        exp.merge(gp, exp_id, lock_timeout=0.2)
     assert git(gp, "log", "--merges", "main").strip() == ""
 
 
 def test_parallel_experiments_merge_one_after_the_other_without_a_log_conflict(gp):
-    a, wt_a = make_exp(gp, "first (baseline: E001)")
+    a, _wt_a = make_exp(gp, "first (baseline: E001)")
     b, wt_b = make_exp(gp, "second (baseline: E001)", values={1: 0.955, 2: 0.957, 3: 0.945})
     assert exp.merge(gp, a)["merged"]
     # E003 was started before E002 landed: its log differs from main's in a neighbouring line
@@ -704,27 +740,38 @@ def test_close_records_a_rejected_experiment_on_main_and_keeps_the_branch_and_ru
     assert res["state"] == "rejected" and res["logged"] and res["worktree_removed"]
     assert res["branch"] == "dlnet/archive/E002" and res["runs"] == 3
     assert not wt.exists() and "E002" not in git(gp, "worktree", "list")
-    assert git(gp, "rev-parse", "dlnet/archive/E002") and not git(gp, "branch", "--list", entry["branch"])
+    assert git(gp, "rev-parse", "dlnet/archive/E002") and not git(
+        gp, "branch", "--list", entry["branch"]
+    )
     assert (gp / "runs" / "archive" / "E002" / "seed-2" / "run.json").is_file()
     (row,) = [r for r in exp.log_rows(gp, "main") if r["ID"] == "E002"]
-    assert row["status"] == "rejected" and row["commit"] == git(gp, "rev-parse", "dlnet/archive/E002")[:12]
-    assert "val_acc=0.8000" in row["result"] and "rejected: no gain over the baseline" in row["result"]
+    assert (
+        row["status"] == "rejected"
+        and row["commit"] == git(gp, "rev-parse", "dlnet/archive/E002")[:12]
+    )
+    assert (
+        "val_acc=0.8000" in row["result"] and "rejected: no gain over the baseline" in row["result"]
+    )
     assert "validated 1x" in row["result"] and "n=3 runs" in row["result"]
     assert git(gp, "rev-parse", "main") != before
     assert git(gp, "diff", "--name-only", before, "main").splitlines() == [
-        "configs/exp/E002.yaml", "experiments/LOG.md"
+        "configs/exp/E002.yaml",
+        "experiments/LOG.md",
     ]
     assert "log-only commit" in git(gp, "log", "-1", "--format=%B", "main")
     assert exp.registry.get(gp, exp_id)["state"] == "rejected"
     git(gp, "checkout", "-q", "main")
     assert check.check_all(gp)["ok"]
-    assert "gone" in exp.list_experiments(gp)[0]["state"] or exp.list_experiments(gp)[0]["exists"] is False
+    assert (
+        "gone" in exp.list_experiments(gp)[0]["state"]
+        or exp.list_experiments(gp)[0]["exists"] is False
+    )
     again = exp.close(gp, exp_id, "no gain over the baseline")  # safe to repeat
     assert again["logged"] is False and again["state"] == "rejected"
 
 
 def test_close_delete_branch_and_discard_runs_are_explicit(gp):
-    exp_id, wt = make_exp(gp)
+    exp_id, _wt = make_exp(gp)
     res = exp.close(gp, exp_id, "dead end", delete_branch=True, discard_runs=True)
     assert res["branch"] is None and res["archived_runs"] is None
     assert git(gp, "branch", "--list", "dlnet/*") == "" and not (gp / "runs" / "archive").exists()
@@ -740,7 +787,9 @@ def test_close_needs_a_reason_and_refuses_what_would_lose_work(gp):
     with pytest.raises(exp.ExpError, match="needs a reason"):
         exp.close(gp, exp_id, "  ")
     (wt / "notes.txt").write_text("unsaved idea")
-    with pytest.raises(exp.ExpError, match=r"uncommitted work in .*E002.*notes\.txt.*--discard-uncommitted"):
+    with pytest.raises(
+        exp.ExpError, match=r"uncommitted work in .*E002.*notes\.txt.*--discard-uncommitted"
+    ):
         exp.close(gp, exp_id, "no")
     assert wt.exists() and "E002" not in {r["ID"]: 1 for r in exp.log_rows(gp, "main")}
     proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=wt)
@@ -776,7 +825,9 @@ def test_close_updates_a_checked_out_main(gp):
     git(gp, "checkout", "-q", "main")
     assert exp.close(gp, exp_id, "no")["logged"]
     assert "rejected" in (gp / "experiments" / "LOG.md").read_text()
-    assert (gp / "configs" / "exp" / "E002.yaml").is_file() and git(gp, "status", "--porcelain") == ""
+    assert (gp / "configs" / "exp" / "E002.yaml").is_file() and git(
+        gp, "status", "--porcelain"
+    ) == ""
 
 
 def test_close_after_a_merge_only_cleans_up(gp):
@@ -849,9 +900,15 @@ def test_cli_merge_and_close_and_their_refusals(gp, capsys):
     text = run_cli(capsys, "exp", "merge", good, "--repo", str(gp), "--tag").out
     assert "E002: merged into main as " in text
     res = json.loads(run_cli(capsys, "exp", "merge", good, "--repo", str(gp), "--json", code=1).out)
-    assert res["merged"] is False and "only an active experiment is merged" in res["steps"][0]["message"]
+    assert (
+        res["merged"] is False
+        and "only an active experiment is merged" in res["steps"][0]["message"]
+    )
     text = run_cli(capsys, "exp", "close", bad, "--repo", str(gp), "--reason", "worse").out
-    assert "E003: rejected (log commit on main)" in text and "branch kept as dlnet/archive/E003" in text
+    assert (
+        "E003: rejected (log commit on main)" in text
+        and "branch kept as dlnet/archive/E003" in text
+    )
     assert "runs copied to" in text
     with pytest.raises(CliError, match="needs the experiment ID"):
         run_cli(capsys, "exp", "close", "--repo", str(gp))
@@ -869,7 +926,10 @@ def test_the_merge_says_when_it_only_finished_the_bookkeeping(gp, capsys, monkey
     with pytest.raises(OSError):
         exp.merge(gp, exp_id)
     monkeypatch.undo()
-    assert "bookkeeping of an earlier merge" in run_cli(capsys, "exp", "merge", exp_id, "--repo", str(gp)).out
+    assert (
+        "bookkeeping of an earlier merge"
+        in run_cli(capsys, "exp", "merge", exp_id, "--repo", str(gp)).out
+    )
 
 
 def test_report_shape_is_what_a_report_looks_like(gp):
@@ -918,7 +978,9 @@ def test_a_constant_gain_is_not_proof_but_a_constant_loss_is_a_loss():
     down = [run_dict(s, v - 0.05) for s, v in ((1, 0.90), (2, 0.91), (3, 0.89))]
     assert verdict.decide(up, base, "val_acc", "max")["verdict"] == "tie"
     assert verdict.decide(down, base, "val_acc", "max")["verdict"] == "worse"
-    assert verdict.decide(down, base, "val_acc", "min")["verdict"] == "tie"  # lower is better: a gain
+    assert (
+        verdict.decide(down, base, "val_acc", "min")["verdict"] == "tie"
+    )  # lower is better: a gain
 
 
 def test_a_gain_inside_the_seed_noise_is_a_tie():
@@ -927,7 +989,11 @@ def test_a_gain_inside_the_seed_noise_is_a_tie():
     base = [run_dict(s, v) for s, v in ((1, 0.50), (2, 0.90), (3, 0.70))]
     mine = [run_dict(s, v) for s, v in ((1, 0.51), (2, 0.915), (3, 0.711))]
     out = verdict.decide(mine, base, "val_acc", "max")
-    assert out["verdict"] == "tie" and out["words"] == "better" and "within the seed noise" in out["reason"]
+    assert (
+        out["verdict"] == "tie"
+        and out["words"] == "better"
+        and "within the seed noise" in out["reason"]
+    )
 
 
 def test_pick_metric_defaults(gp):
