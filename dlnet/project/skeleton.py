@@ -26,6 +26,7 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--strict-markers"
+pythonpath = ["src"]  # the code of this checkout, also in an experiment worktree
 """
 
 INIT = '''"""__NAME__."""
@@ -56,8 +57,8 @@ def synthetic(n: int, features: int, classes: int, seed: int) -> tuple[np.ndarra
 def load_arrays(root: Path | str, cfg: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
     """`X, y` from `data/<file>` (`data.source: file`) or the synthetic stand-in."""
     d = cfg["data"]
-    if d.get("source", "synthetic") == "synthetic":
-        return synthetic(d["n"], d["features"], d["classes"], cfg["seed"])
+    if d.get("source", "synthetic") == "synthetic":  # the same rows for every training seed
+        return synthetic(d["n"], d["features"], d["classes"], d["seed"])
     path = Path(root) / d["dir"] / d["file"]
     with np.load(path) as z:
         return z["X"].astype("float32"), z["y"].astype("int64")
@@ -187,35 +188,53 @@ def _seed(seed: int) -> None:
     torch.manual_seed(seed)
 
 
-def _prepare(root: Path, cfg: dict[str, Any]):  # type: ignore[no-untyped-def]
+def _device(name: str) -> torch.device:
+    """`auto` is the GPU when torch can use one, else the CPU."""
+    if name == "auto":
+        name = "cuda" if torch.cuda.is_available() else "cpu"
+    return torch.device(name)
+
+
+def _prepare(root: Path, cfg: dict[str, Any], device: torch.device):  # type: ignore[no-untyped-def]
     x, y = load_arrays(root, cfg)
     idx = split_indices(len(y), read_splits(root, cfg))
     mean = x[idx["train"]].mean(axis=0)
     std = x[idx["train"]].std(axis=0) + 1e-6  # statistics of the training rows only
-    xt = torch.from_numpy((x - mean) / std)
-    yt = torch.from_numpy(y)
+    xt = torch.from_numpy((x - mean) / std).to(device)
+    yt = torch.from_numpy(y).to(device)
     return xt, yt, idx
 
 
-def train(root: Path | str, exp_id: str, *, allow_dirty: bool = False) -> dict[str, Any]:
-    """Train `exp_id` on the train split, score `val_acc` per epoch, record the run in the log."""
+def train(
+    root: Path | str,
+    exp_id: str,
+    *,
+    seed: int | None = None,
+    device: str | None = None,
+    allow_dirty: bool = False,
+) -> dict[str, Any]:
+    """Train `exp_id` with one seed (default: the first of `seeds`) on the train split, score
+    `val_acc` per epoch, write `runs/<ID>/seed-<N>/` and the log row (the mean over the seeds)."""
     root = Path(root)
+    runinfo.check_code(root)
     cfg = runinfo.load_config(root, exp_id)
+    cfg["seed"] = runinfo.seeds_of(cfg)[0] if seed is None else seed
     state = runinfo.git_state(root)
     if state["dirty"] and not allow_dirty:
         raise RuntimeError(
             "the working tree has uncommitted changes (or this is not a git repository): "
             "commit first, or pass --allow-dirty for a scratch run that the log marks +dirty"
         )
-    _seed(int(cfg["seed"]))
-    xt, yt, idx = _prepare(root, cfg)
     t = cfg["train"]
-    model = build_model(cfg, xt.shape[1], int(yt.max()) + 1)
+    dev = _device(device or t.get("device", "auto"))
+    xt, yt, idx = _prepare(root, cfg, dev)
+    _seed(cfg["seed"])  # directly before the network is built: it sets the first weights
+    model = build_model(cfg, xt.shape[1], int(yt.max()) + 1).to(dev)
     loss_fn = build_loss(t["loss"])
     opt = torch.optim.Adam(model.parameters(), lr=float(t["lr"]))
     tr = torch.from_numpy(idx["train"])
     va = torch.from_numpy(idx["val"])
-    run_dir = root / "runs" / exp_id
+    run_dir = runinfo.run_dir(root, exp_id, cfg["seed"])
     run_dir.mkdir(parents=True, exist_ok=True)
     runinfo.explog.update_row(root / runinfo.LOG, exp_id, status="running")
     val_acc = 0.0
@@ -238,26 +257,35 @@ def train(root: Path | str, exp_id: str, *, allow_dirty: bool = False) -> dict[s
             log.write(json.dumps(row) + "\\n")
     torch.save({"state": model.state_dict(), "in_dim": xt.shape[1], "out_dim": int(yt.max()) + 1},
                run_dir / "model.pt")
-    return runinfo.finish_run(root, exp_id, cfg=cfg, state=state, metrics={"val_acc": val_acc})
+    return runinfo.finish_run(
+        root, exp_id, cfg=cfg, state=state, metrics={"val_acc": val_acc}, folder=run_dir
+    )
 
 
-def evaluate(root: Path | str, exp_id: str) -> dict[str, Any]:
-    """Score the trained model of `exp_id` on the test split (look at it once, at the end)."""
+def evaluate(
+    root: Path | str, exp_id: str, *, seed: int | None = None, device: str | None = None
+) -> dict[str, Any]:
+    """Score the model of one seed on the test split (look at it once, at the end)."""
     root = Path(root)
+    runinfo.check_code(root)
     cfg = runinfo.load_config(root, exp_id)
-    ckpt = root / "runs" / exp_id / "model.pt"
+    cfg["seed"] = runinfo.seeds_of(cfg)[0] if seed is None else seed
+    run_dir = runinfo.run_dir(root, exp_id, cfg["seed"])
+    ckpt = run_dir / "model.pt"
     if not ckpt.is_file():
-        raise FileNotFoundError(f"{exp_id} has no trained model: run scripts/train.py {exp_id}")
-    _seed(int(cfg["seed"]))
-    xt, yt, idx = _prepare(root, cfg)
-    saved = torch.load(ckpt, weights_only=True)
-    model = build_model(cfg, saved["in_dim"], saved["out_dim"])
+        raise FileNotFoundError(
+            f"{exp_id} has no trained model for seed {cfg['seed']}: run scripts/train.py {exp_id}"
+        )
+    dev = _device(device or cfg["train"].get("device", "auto"))
+    xt, yt, idx = _prepare(root, cfg, dev)
+    saved = torch.load(ckpt, map_location=dev, weights_only=True)
+    model = build_model(cfg, saved["in_dim"], saved["out_dim"]).to(dev)
     model.load_state_dict(saved["state"])
     model.eval()
     te = torch.from_numpy(idx["test"])
     with torch.no_grad():
         test_acc = accuracy(model(xt[te]), yt[te])
-    return runinfo.add_metrics(root, exp_id, {"test_acc": test_acc})
+    return runinfo.add_metrics(root, exp_id, {"test_acc": test_acc}, folder=run_dir)
 '''
 
 FIGURES = '''"""Figures and tables for the paper, rebuilt from `runs/` and `experiments/LOG.md`."""
@@ -273,19 +301,24 @@ _COLORS = ("#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7", "#56B4E9")
 
 
 def learning_curves(root: Path | str) -> Path:
-    """`paper/figures/learning_curves.svg`: validation accuracy per epoch of every run."""
+    """`paper/figures/learning_curves.svg`: validation accuracy per epoch, one line per seed and one
+    colour per experiment."""
     root = Path(root)
-    curves: dict[str, list[float]] = {}
-    for path in sorted((root / "runs").glob("E*/metrics.jsonl")):
+    curves: dict[str, list[list[float]]] = {}
+    for path in sorted((root / "runs").glob("E*/**/metrics.jsonl")):
         lines = [json.loads(ln) for ln in path.read_text(encoding="utf-8").splitlines() if ln]
-        curves[path.parent.name] = [float(r["val_acc"]) for r in lines]
+        name = path.relative_to(root / "runs").parts[0]
+        curves.setdefault(name, []).append([float(r["val_acc"]) for r in lines])
     w, h, pad = 480, 300, 40
     body = []
-    for i, (name, ys) in enumerate(curves.items()):
+    for i, (name, seeds) in enumerate(curves.items()):
         color = _COLORS[i % len(_COLORS)]
-        step = (w - 2 * pad) / max(len(ys) - 1, 1)
-        pts = " ".join(f"{pad + k * step:.1f},{h - pad - y * (h - 2 * pad):.1f}" for k, y in enumerate(ys))
-        body.append(f'<polyline fill="none" stroke="{color}" stroke-width="2" points="{pts}"/>')
+        for ys in seeds:
+            step = (w - 2 * pad) / max(len(ys) - 1, 1)
+            pts = " ".join(
+                f"{pad + k * step:.1f},{h - pad - y * (h - 2 * pad):.1f}" for k, y in enumerate(ys)
+            )
+            body.append(f'<polyline fill="none" stroke="{color}" stroke-width="2" points="{pts}"/>')
         body.append(f'<text x="{w - pad}" y="{pad + 14 * i}" fill="{color}" font-size="11" '
                     f'text-anchor="end">{name}</text>')
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" '
@@ -315,35 +348,65 @@ CLI = '''"""Entry points of `scripts/train.py`, `scripts/eval.py` and `scripts/m
 from __future__ import annotations
 
 import argparse
+import statistics
 from pathlib import Path
+from typing import Any
 
 
 def _root(args: argparse.Namespace) -> Path:
     return Path(args.root).resolve()
 
 
+def _parser(prog: str, text: str) -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog=prog, description=text)
+    ap.add_argument("exp_id", help="experiment ID, for example E001")
+    ap.add_argument("--root", default=".", help="project folder (default: .)")
+    ap.add_argument("--seeds", type=int, nargs="+", metavar="N",
+                    help="seeds (default: `seeds` of the config; compare experiments on the same ones)")
+    ap.add_argument("--device", help="auto (default: `train.device` of the config), cuda or cpu")
+    return ap
+
+
+def _seeds(args: argparse.Namespace) -> list[int]:
+    from .lib import runinfo
+
+    cfg = runinfo.load_config(_root(args), args.exp_id)
+    return runinfo.seeds_of({"seeds": args.seeds} if args.seeds else cfg)
+
+
+def _summary(exp_id: str, runs: list[dict[str, Any]]) -> str:
+    """`E001: val_acc 0.9100 +- 0.0100 (3 seeds)`: mean and standard deviation over the seeds."""
+    parts = []
+    for name in runs[0]["metrics"]:
+        values = [float(r["metrics"][name]) for r in runs]
+        spread = f" +- {statistics.stdev(values):.4f}" if len(values) > 1 else ""
+        parts.append(f"{name} {statistics.fmean(values):.4f}{spread}")
+    return f"{exp_id}: {', '.join(parts)} ({len(runs)} seed{'s' if len(runs) > 1 else ''})"
+
+
 def train_main(argv: list[str] | None = None) -> int:
     from .training import train
 
-    ap = argparse.ArgumentParser(prog="train.py", description="Train one experiment.")
-    ap.add_argument("exp_id", help="experiment ID, for example E001")
-    ap.add_argument("--root", default=".", help="project folder (default: .)")
+    ap = _parser("train.py", "Train one experiment, once per seed.")
     ap.add_argument("--allow-dirty", action="store_true", help="scratch run; the log marks it")
     args = ap.parse_args(argv)
-    info = train(_root(args), args.exp_id, allow_dirty=args.allow_dirty)
-    print(f"{args.exp_id}: {info['metrics']} (commit {info['commit'][:12] or 'none'})")
+    runs = []
+    for seed in _seeds(args):
+        info = train(_root(args), args.exp_id, seed=seed, device=args.device,
+                     allow_dirty=args.allow_dirty)
+        runs.append(info)
+        print(f"{args.exp_id} seed {seed}: {info['metrics']} (commit {info['commit'][:12] or 'none'})",
+              flush=True)
+    print(_summary(args.exp_id, runs))
     return 0
 
 
 def eval_main(argv: list[str] | None = None) -> int:
     from .training import evaluate
 
-    ap = argparse.ArgumentParser(prog="eval.py", description="Score an experiment on test.")
-    ap.add_argument("exp_id", help="experiment ID, for example E001")
-    ap.add_argument("--root", default=".", help="project folder (default: .)")
-    args = ap.parse_args(argv)
-    info = evaluate(_root(args), args.exp_id)
-    print(f"{args.exp_id}: {info['metrics']}")
+    args = _parser("eval.py", "Score the trained seeds of an experiment on test.").parse_args(argv)
+    runs = [evaluate(_root(args), args.exp_id, seed=s, device=args.device) for s in _seeds(args)]
+    print(_summary(args.exp_id, runs))
     return 0
 
 
@@ -360,19 +423,26 @@ def figures_main(argv: list[str] | None = None) -> int:
 
 SCRIPT = '''"""__DOC__"""
 
-from __PKG__.cli import __FUNC__
+import sys
+from pathlib import Path
+
+# the code of THIS checkout: in an experiment worktree an editable install still points at main
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+from __PKG__.cli import __FUNC__  # noqa: E402
 
 if __name__ == "__main__":
     raise SystemExit(__FUNC__())
 '''
 
 BASE_YAML = """# Defaults of every experiment. configs/exp/E0NN.yaml overrides keys of this file (deep merge).
-seed: 1234
+seeds: [1, 2, 3]      # one training per seed; compare experiments on the same seeds, at least 3
 data:
   source: synthetic   # set to "file" once data/<file> is listed in data/manifest.json
   dir: data
   file: dataset.npz   # arrays X (n, features) and y (n,)
   splits: splits/splits.json
+  seed: 1234          # of the synthetic rows
   n: 600
   features: 8
   classes: 3
@@ -381,6 +451,7 @@ model:
   hidden: 32
   depth: 2
 train:
+  device: auto        # the GPU when torch can use one, else the CPU
   loss: cross_entropy
   epochs: 5
   batch_size: 32
@@ -423,7 +494,8 @@ A long-running research project made with DLNet (`dlnet project new`). Read this
 - `data/` (ignored except `README.md`, `manifest.json`), `splits/` (fixed), `runs/` (ignored).
 - `experiments/LOG.md`: one markdown table, columns ID, hypothesis, config, commit, data, result,
   mlflow, status. Keep it machine-readable.
-- `scripts/train.py E0NN`, `scripts/eval.py E0NN`, `scripts/make_figures.py`; `tests/`; `paper/`.
+- `scripts/train.py E0NN` (every seed of `seeds` in the config, each in `runs/E0NN/seed-N/`),
+  `scripts/eval.py E0NN`, `scripts/make_figures.py`; `tests/`; `paper/`.
 
 ## Rules
 
@@ -431,6 +503,8 @@ A long-running research project made with DLNet (`dlnet project new`). Read this
   config before training; train from a clean commit (`--allow-dirty` only for scratch runs).
 - Never change `splits/` or `data/manifest.json` inside an experiment; a new split is a new
   decision and a commit of its own. Statistics come from the training rows only.
+- Compare experiments on the same seeds, at least 3: `dlnet exp validate` needs them.
+- In an experiment worktree start `python scripts/train.py` of that folder: it runs that code.
 - Look at the test split once, with `scripts/eval.py`, after the model is fixed.
 - A number in the paper must trace to a log row: ID, commit, data hash.
 - Run `dlnet project check` and `python -m pytest -q` before committing.
@@ -560,16 +634,28 @@ from __PKG__.lib import explog, runinfo
 ROOT = Path(__file__).resolve().parent.parent
 
 
+# its own small synthetic data: this test must pass when the project reads real files, too
+SMOKE = """id: E001
+hypothesis: "smoke"
+seeds: [1, 2]
+data: {source: synthetic, seed: 1, n: 200, features: 8, classes: 3, splits: splits/smoke.json}
+train: {epochs: 2}
+"""
+
+
 @pytest.fixture
 def scratch(tmp_path):
     for rel in ("configs", "splits"):
         shutil.copytree(ROOT / rel, tmp_path / rel)
+    (tmp_path / "splits" / "smoke.json").write_text(
+        '{"seed": 1, "fractions": {"train": 0.7, "val": 0.15, "test": 0.15}, "indices": null}\\n'
+    )
     (tmp_path / "data").mkdir()
     (tmp_path / "data" / "manifest.json").write_text('{"version": 1, "files": {}}\\n')
     (tmp_path / "experiments").mkdir()
     explog.new_log(tmp_path / "experiments" / "LOG.md")
     cfg = tmp_path / "configs" / "exp" / "E001.yaml"
-    cfg.write_text('id: E001\\nhypothesis: "smoke"\\ntrain:\\n  epochs: 2\\n', encoding="utf-8")
+    cfg.write_text(SMOKE, encoding="utf-8")
     explog.append_row(
         tmp_path / "experiments" / "LOG.md",
         {"ID": "E001", "hypothesis": "smoke", "config": "configs/exp/E001.yaml", "status": "planned"},
@@ -588,6 +674,8 @@ def test_train_eval_and_figures(scratch):
     row = explog.read_rows(scratch / "experiments" / "LOG.md")[0]
     assert row["status"] == "done" and row["commit"].endswith("+dirty")
     assert "val_acc=" in row["result"] and "test_acc=" in row["result"]
+    assert row["result"].endswith("seeds=2")
+    assert (scratch / "runs" / "E001" / "seed-2" / "run.json").is_file()
     assert runinfo.git_state(scratch)["dirty"] is True
     assert figures_main(["--root", str(scratch)]) == 0
     assert (scratch / "paper" / "figures" / "learning_curves.svg").is_file()

@@ -288,6 +288,7 @@ def test_step_2_runs_the_tests_on_the_merged_result_not_on_the_branch(gp):
     git(gp, "checkout", "-q", "dev")
     two = step(exp.validate(gp, exp_id), "tests")
     assert two["status"] == "failed" and "pytest failed on the merged result" in two["message"]
+    assert "; FAILED tests/" in two["message"]  # the test is named, not only counted
     assert any("a.txt" in line or "test_a" in line for line in two["details"]["tail"])
     assert steps(exp.validate(gp, exp_id))["tree"] == "ok"
     before = git(gp, "rev-parse", "main")

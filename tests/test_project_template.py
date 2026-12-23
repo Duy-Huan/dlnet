@@ -207,7 +207,7 @@ def test_config_loading_merges_and_validates(proj):
     assert cfg["model"] == {"name": "mlp", "hidden": 64, "depth": 2} and cfg["train"]["epochs"] == 2
     assert cfg["train"]["lr"] == 0.001 and cfg["id"] == "E001"
     (proj / exp["config"]).write_text("")  # an empty experiment file is the base config
-    assert runinfo.load_config(proj, "E001")["seed"] == 1234
+    assert runinfo.load_config(proj, "E001")["seeds"] == [1, 2, 3]
     with pytest.raises(ValueError, match="bad experiment ID"):
         runinfo.load_config(proj, "x")
     with pytest.raises(FileNotFoundError, match="no config for E009"):
@@ -237,6 +237,45 @@ def test_finish_run_and_add_metrics(proj):
     assert (row["commit"], row["result"], row["status"]) == ("none+dirty", "-", "failed")
     with pytest.raises(FileNotFoundError):
         runinfo.add_metrics(proj, "E007", {"x": 1})
+
+
+def test_the_log_row_is_the_mean_over_the_seeds_of_one_commit(proj):
+    exp = experiments.new_experiment(proj, "baseline")["id"]
+
+    def run(seed, value, commit="a" * 40, status="done", **more):
+        return runinfo.finish_run(
+            proj, exp, cfg={"seed": seed}, state={"git": True, "commit": commit, "dirty": False},
+            metrics={"val_acc": value, **more}, status=status, folder=runinfo.run_dir(proj, exp, seed))  # fmt: skip
+
+    def result():
+        return explog.read_rows(proj / runinfo.LOG)[0]["result"]
+
+    run(9, 0.1, commit="b" * 40)  # trained from an older commit: not part of the mean
+    run(8, 0.2, status="failed")
+    run(1, 0.5, note="first")
+    assert result() == "val_acc=0.5000; note=first"
+    run(2, 0.7, note="second")
+    assert result() == "val_acc=0.6000; seeds=2"  # a text is not averaged
+    runinfo.add_metrics(proj, exp, {"test_acc": 0.4}, folder=runinfo.run_dir(proj, exp, 1))
+    assert result() == "val_acc=0.6000; seeds=2"  # test_acc: only when every seed has it
+    runinfo.add_metrics(proj, exp, {"test_acc": 0.2}, folder=runinfo.run_dir(proj, exp, 2))
+    assert result() == "val_acc=0.6000; test_acc=0.3000; seeds=2"
+    assert (proj / "runs" / exp / "seed-2" / "run.json").is_file()
+
+
+def test_seeds_of_a_config():
+    assert runinfo.seeds_of({"seeds": [1, 2, 3], "seed": 9}) == [1, 2, 3]
+    assert runinfo.seeds_of({"seed": 7}) == [7] and runinfo.seeds_of({}) == [0]
+    with pytest.raises(ValueError, match="listed twice"):
+        runinfo.seeds_of({"seeds": [1, 1]})
+
+
+def test_a_dirty_run_of_one_seed_is_found_by_the_check(proj):
+    folder = proj / "runs" / "E001" / "seed-2"
+    folder.mkdir(parents=True)
+    (folder / "run.json").write_text('{"dirty": true}')
+    found = [e for e in check.check_research(proj)["errors"] if e["kind"] == "run_dirty"]
+    assert [e["id"] for e in found] == ["E001"]
 
 
 # ------------------------------------------------------------------------------ the template

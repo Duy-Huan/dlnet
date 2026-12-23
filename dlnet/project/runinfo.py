@@ -1,4 +1,6 @@
-"""What a run records: git state, merged config, `runs/<ID>/run.json` and its row in the log.
+"""What a run records: git state, merged config, its `run.json` and the experiment's row in the log.
+
+One run is one seed: `runs/<ID>/seed-<N>/run.json`. The log row holds the mean over the seeds.
 
 Standard library plus PyYAML (imported when a config is read); copied into generated projects as
 `lib/runinfo.py`. A run from a dirty tree is allowed only on request and is marked `+dirty`.
@@ -43,6 +45,21 @@ def git_state(root: Path | str) -> dict[str, Any]:
     return {"git": True, "commit": head.strip(), "dirty": dirty}
 
 
+def check_code(root: Path | str) -> None:
+    """Refuse to record a run of `root` when Python imported the package from another checkout: an
+    editable install points at the main checkout, so in an experiment worktree the run would measure
+    main's code under the experiment's commit."""
+    root, here = Path(root).resolve(), Path(__file__).resolve()  # .../src/<package>/lib/runinfo.py
+    package = here.parent.parent
+    own = root / "src" / package.name
+    if own.is_dir() and own != package:
+        raise RuntimeError(
+            f"this Python imports {package.name} from {package}, not from {own}: the run would not "
+            "measure the code of this checkout. Start it with `python scripts/train.py` of this "
+            f"folder, or put {own.parent} first on PYTHONPATH"
+        )
+
+
 _EXP_BRANCH = re.compile(r"^dlnet/exp/(E\d{3,})-")
 
 
@@ -82,6 +99,20 @@ def load_config(root: Path | str, exp_id: str) -> dict[str, Any]:
     return cfg
 
 
+def seeds_of(cfg: dict[str, Any]) -> list[int]:
+    """The seeds an experiment is trained with: `seeds` of the config, else its one `seed`."""
+    seeds = [int(s) for s in (cfg.get("seeds") or [cfg.get("seed", 0)])]
+    if len(set(seeds)) != len(seeds):
+        raise ValueError(f"a seed is listed twice: {seeds}")
+    return seeds
+
+
+def run_dir(root: Path | str, exp_id: str, seed: int | None = None) -> Path:
+    """`runs/<ID>/seed-<seed>`, or `runs/<ID>` for a run without a seed folder."""
+    base = Path(root) / "runs" / exp_id
+    return base if seed is None else base / f"seed-{seed}"
+
+
 def config_digest(cfg: dict[str, Any]) -> str:
     """sha256 of the merged config, key order ignored."""
     text = json.dumps(cfg, sort_keys=True, default=str)
@@ -92,6 +123,22 @@ def format_result(metrics: dict[str, Any]) -> str:
     """`name=value; name=value` for the `result` cell (`-` when empty)."""
     parts = [f"{k}={v:.4f}" if isinstance(v, float) else f"{k}={v}" for k, v in metrics.items()]
     return "; ".join(parts) or explog.EMPTY
+
+
+def _over_seeds(root: Path, info: dict[str, Any]) -> dict[str, Any]:
+    """The metrics of the log row: of this run, or the mean over the finished runs of the experiment
+    from the same commit, with their number as `seeds`."""
+    files = sorted((root / "runs" / info["id"]).rglob("run.json"))
+    runs = [json.loads(f.read_text(encoding="utf-8")) for f in files]
+    same = [
+        r["metrics"]
+        for r in runs
+        if r.get("status") == "done" and r.get("commit") == info["commit"]
+    ]
+    if len(same) < 2:
+        return dict(info["metrics"])
+    shared = [k for k in info["metrics"] if all(isinstance(m.get(k), (int, float)) for m in same)]
+    return {**{k: sum(m[k] for m in same) / len(same) for k in shared}, "seeds": len(same)}
 
 
 def _commit_cell(state: dict[str, Any]) -> str:
@@ -116,8 +163,10 @@ def finish_run(
     metrics: dict[str, Any],
     status: str = "done",
     mlflow: str = explog.EMPTY,
+    folder: Path | None = None,
 ) -> dict[str, Any]:
-    """Write `runs/<exp_id>/run.json` and fill the log row (commit, data, result, status)."""
+    """Write `run.json` in `folder` (`run_dir(...)`; default `runs/<exp_id>`) and fill the log row:
+    commit, data, status, and the result over the seeds trained so far."""
     root = Path(root)
     data = manifest.digest(root)
     info = {
@@ -135,29 +184,31 @@ def finish_run(
         "metrics": metrics,
         "status": status,
     }
-    run_dir = root / "runs" / exp_id
-    run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / "run.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
+    folder = folder or run_dir(root, exp_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "run.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
     explog.update_row(
         root / LOG,
         exp_id,
         commit=_commit_cell(state),
         data=data[:12],
-        result=format_result(metrics),
+        result=format_result(_over_seeds(root, info)),
         mlflow=mlflow,
         status=status,
     )
     return info
 
 
-def add_metrics(root: Path | str, exp_id: str, metrics: dict[str, Any]) -> dict[str, Any]:
-    """Merge `metrics` (for example `test_acc` from `eval.py`) into the run and its log row."""
+def add_metrics(
+    root: Path | str, exp_id: str, metrics: dict[str, Any], *, folder: Path | None = None
+) -> dict[str, Any]:
+    """Merge `metrics` (for example `test_acc` from `eval.py`) into the run and the log row."""
     root = Path(root)
-    path = root / "runs" / exp_id / "run.json"
+    path = (folder or run_dir(root, exp_id)) / "run.json"
     if not path.is_file():
         raise FileNotFoundError(f"{exp_id} has no run yet: {path}")
     info = json.loads(path.read_text(encoding="utf-8"))
     info["metrics"] = {**info["metrics"], **metrics}
     path.write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
-    explog.update_row(root / LOG, exp_id, result=format_result(info["metrics"]))
+    explog.update_row(root / LOG, exp_id, result=format_result(_over_seeds(root, info)))
     return info

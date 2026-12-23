@@ -152,7 +152,8 @@ def _start(args: Any) -> int:
         args,
         res,
         f"{res['id']}: worktree {res['abs_path']} (branch {res['branch']})\n"
-        f"next: dlnet chat --exp {res['id']} --project {args.repo}   (the agent works in that folder)",
+        f"next: dlnet chat --exp {res['id']} --project {args.repo}   (the agent works in that folder)\n"
+        f"  or: cd {res['abs_path']} && python scripts/train.py {res['id']}   (after your change is committed)",
     )
     return 0
 
