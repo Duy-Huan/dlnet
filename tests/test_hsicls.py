@@ -618,4 +618,6 @@ def test_the_diagram_draws_a_moe_with_few_experts_and_a_topk_gate():
 
     body = {"op": "linear_act", "out": 8, "act": "relu"}
     spec = {"op": "moe", "experts": [body, body], "mode": "topk", "k": 2}
-    assert "gate (topk, top-2)" in diagram.svg({"spec": spec, "input": {"kind": "vec", "dims": [8]}})
+    assert "gate (topk, top-2)" in diagram.svg(
+        {"spec": spec, "input": {"kind": "vec", "dims": [8]}}
+    )
