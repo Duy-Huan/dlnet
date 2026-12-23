@@ -8,8 +8,9 @@ more toolboxes through the ``dlnet.toolboxes`` Python entry point group.
 from __future__ import annotations
 
 import inspect
+import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib import metadata
 from typing import Any, TypeVar
 
@@ -29,6 +30,10 @@ class ToolboxEntry:
     example: str = ""
     citation: str = ""
     topic: str = ""
+    # entries generated from another registry (the nn domain): cheap JSON-able facts, and the
+    # costly ones (a built instance, parameter count, FLOPs, the runnable example), computed on use
+    meta: dict[str, Any] = field(default_factory=dict, compare=False)
+    lazy: Callable[[], dict[str, Any]] | None = field(default=None, compare=False)
 
     @property
     def signature(self) -> str:
@@ -40,9 +45,13 @@ class ToolboxEntry:
         """Cleaned docstring of the underlying function."""
         return inspect.getdoc(self.fn) or ""
 
-    def to_dict(self) -> dict[str, str]:
-        """Serialize entry metadata as plain strings for JSON output."""
-        return {
+    def details(self) -> dict[str, Any]:
+        """The costly facts of a generated entry (empty for a hand-registered function)."""
+        return self.lazy() if self.lazy is not None else {}
+
+    def to_dict(self, *, full: bool = False) -> dict[str, Any]:
+        """Serialize entry metadata for JSON output; `full` adds `details()` (builds the block)."""
+        out: dict[str, Any] = {
             "name": self.name,
             "domain": self.domain,
             "summary": self.summary,
@@ -51,7 +60,11 @@ class ToolboxEntry:
             "citation": self.citation,
             "topic": self.topic,
             "doc": self.doc,
+            **self.meta,
         }
+        if full:
+            out.update(self.details())
+        return out
 
 
 class Registry:
@@ -88,6 +101,10 @@ class Registry:
 
         return decorator
 
+    def add(self, entry: ToolboxEntry) -> None:
+        """Add a ready-made entry (used by generated domains such as nn)."""
+        self._entries[entry.name] = entry
+
     def list_entries(self, domain: str | None = None) -> list[ToolboxEntry]:
         """Return registered entries sorted by ``(domain, name)``."""
         items = list(self._entries.values())
@@ -115,7 +132,8 @@ class Registry:
         for entry in self.list_entries(domain=domain):
             haystack = (
                 f"{entry.name}\n{entry.domain}\n{entry.summary}\n"
-                f"{entry.doc}\n{entry.example}\n{entry.citation}"
+                f"{entry.doc}\n{entry.example}\n{entry.citation}\n"
+                f"{json.dumps(entry.meta, default=str)}"
             ).lower()
             if needle in haystack:
                 out.append(entry)
@@ -124,6 +142,10 @@ class Registry:
     def describe(self, name: str) -> str:
         """Format human-readable reference documentation for one function."""
         entry = self.get(name)
+        if entry.lazy is not None:
+            from .nn import describe_entry
+
+            return describe_entry(entry)
         lines = [
             entry.signature,
             f"Domain: {entry.domain}",
@@ -169,7 +191,9 @@ class Registry:
                 "Inspect from the CLI with `dlnet toolbox list`, `dlnet toolbox search <text>`, "
                 "and `dlnet toolbox doc <name>`. "
                 f"External packages can register toolboxes via the `{ENTRY_POINT_GROUP}` "
-                "Python entry point group."
+                "Python entry point group. The `nn` domain (every neural block of the module zoo, "
+                "generated from its registry: `dlnet toolbox list --domain nn`) is listed in "
+                "[zoo.md](zoo.md), not here."
             ),
             "",
         ]

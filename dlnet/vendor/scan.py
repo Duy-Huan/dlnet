@@ -20,7 +20,7 @@ def known_packages() -> set[str]:
     """Package names `lib/` can have: the toolbox domains, the zoo and the models."""
     from .. import toolbox
 
-    return {e.domain for e in toolbox.list_entries()} | {"zoo", "models"}
+    return {*toolbox.domains(), "zoo", "models"}  # `nn` included, without importing torch
 
 
 def _notebook_code(path: Path) -> list[str]:

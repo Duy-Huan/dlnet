@@ -1,0 +1,1302 @@
+{
+ "act": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "activation": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "adaptive_pool": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "afno": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "afno_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "agnn_conv": {
+  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_pyg.py` builds the PyG layer, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
+  "status": "not cross-checked"
+ },
+ "appnp": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "arma_conv": {
+  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_pyg.py` builds the PyG layer, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
+  "status": "not cross-checked"
+ },
+ "as_kind": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "attn_pool": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "attn_seq": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "autoint_attn": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "avgpool": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "basic_block": {
+  "evidence": "compared with torchvision resnet",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "batch_norm": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "bilinear_fields": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "blur_pool": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "bottleneck": {
+  "evidence": "compared with torchvision resnet",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "cast": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "cbam": {
+  "evidence": "compared with timm 1.0.31",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "center_spectrum": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "channel_shuffle": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "cheb_conv": {
+  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_pyg.py` builds the PyG layer, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
+  "status": "not cross-checked"
+ },
+ "chunk_part": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "cin": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "clamp": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "cls_token": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "col2im": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "conv": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "conv1d_resid": {
+  "evidence": "compared with cortex `Conv1dResidBlock`",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "conv_bn_act": {
+  "evidence": "compared with torchvision",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "conv_t": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "convmixer_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "convnext_block": {
+  "evidence": "compared with torchvision",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "coord_attn": {
+  "evidence": "compared with timm 1.0.31",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "cp_conv": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "cross_net": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "cst_block": {
+  "evidence": "`scripts/verify_cst.py` (the original `CSMA` and `Cstage` run unchanged, timm's `DropPath` stubbed, weights copied by name with `strict=True`). Result (local, CPU float32, batch 1): `CSMA` matches bit for bit (max abs difference 0.00e+00, 4 configurations: 2 widths, plain and shifted windows); `Cstage` 9.5e-07;",
+  "section": "v2.10.0: HSI super-resolution, CST line (`dlnet/zoo/ops_hsisr_cst.py`)",
+  "status": "cross-checked"
+ },
+ "cst_stage": {
+  "evidence": "`scripts/verify_cst.py` (the original `CSMA` and `Cstage` run unchanged, timm's `DropPath` stubbed, weights copied by name with `strict=True`). Result (local, CPU float32, batch 1): `CSMA` matches bit for bit (max abs difference 0.00e+00, 4 configurations: 2 widths, plain and shifted windows); `Cstage` 9.5e-07;",
+  "section": "v2.10.0: HSI super-resolution, CST line (`dlnet/zoo/ops_hsisr_cst.py`)",
+  "status": "cross-checked"
+ },
+ "cumsum": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "dcnv3": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "dense_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "diff_attn_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "dlinear": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "dncnn_block": {
+  "evidence": "`scripts/verify_deepinv.py` (original modules run unchanged, weights copied by name). Result (local, original modules unchanged, CPU float32): DnCNN (none / batch / instance norm) and DRUNet (nb 1 and 2) match bit for bit (max abs difference 0.00e+00, 5 configurations at 32 x 32); the CI job `verify-deepinv` repeats it.",
+  "section": "v2.10.0: inverse-problem denoisers (`dlnet/zoo/ops_deepinv.py`)",
+  "status": "cross-checked"
+ },
+ "dropout": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "drunet_body": {
+  "evidence": "`scripts/verify_deepinv.py` (original modules run unchanged, weights copied by name). Result (local, original modules unchanged, CPU float32): DnCNN (none / batch / instance norm) and DRUNet (nb 1 and 2) match bit for bit (max abs difference 0.00e+00, 5 configurations at 32 x 32); the CI job `verify-deepinv` repeats it.",
+  "section": "v2.10.0: inverse-problem denoisers (`dlnet/zoo/ops_deepinv.py`)",
+  "status": "cross-checked"
+ },
+ "dw_sep": {
+  "evidence": "compared with timm 1.0.31",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "dyt": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "eca": {
+  "evidence": "compared with timm 1.0.31",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "edsr_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "efficientvit_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "embed_fields": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "embed_tokens": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "embedding": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "expand": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "fahm": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "fca": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "feature_tokens": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "ffc_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "ffn": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "fft": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "fill": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "finalmlp": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "fire": {
+  "evidence": "compared with torchvision",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "flatten": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "flatten_axes": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "flip": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "fm_interaction": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "fnet_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "fno_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "focal_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "fox_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "fuse_concat": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "fuse_cross_attn": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "fuse_gated": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "fuse_inject": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "fused_mbconv": {
+  "evidence": "compared with torchvision",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "fusion_out": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "gap": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "gat": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "gated_attn_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "gated_cnn_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "gated_deltanet_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "gated_graph_conv": {
+  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_pyg.py` builds the PyG layer, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
+  "status": "not cross-checked"
+ },
+ "gatv2": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "gc_block": {
+  "evidence": "compared with timm 1.0.31",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "gcn": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "gcnii": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "gem": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "gfnet_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "ghost_bottleneck": {
+  "evidence": "compared with timm 1.0.31",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "gin": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "gla_block": {
+  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences.",
+  "section": "v2.10.0: linear-time token mixers (`dlnet/zoo/ops_fla.py`)",
+  "status": "not cross-checked"
+ },
+ "global_filter": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "glu": {
+  "evidence": "compared with `torch.nn.functional.glu`",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "gmf": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "gps_layer": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "gr_kan": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "graph_conv": {
+  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_pyg.py` builds the PyG layer, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
+  "status": "not cross-checked"
+ },
+ "graph_lin": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "graph_readout": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "grid_graph_avg": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "grid_spectral_conv": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "grn": {
+  "evidence": "compared with timm 1.0.31",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "group_norm": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "gsa_block": {
+  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences.",
+  "section": "v2.10.0: linear-time token mixers (`dlnet/zoo/ops_fla.py`)",
+  "status": "not cross-checked"
+ },
+ "hgrn2_block": {
+  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences.",
+  "section": "v2.10.0: linear-time token mixers (`dlnet/zoo/ops_fla.py`)",
+  "status": "not cross-checked"
+ },
+ "im2col": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "inception": {
+  "evidence": "compared with torchvision 0.29.2",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "inception_next_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "index_axis": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "inn_coupling_block": {
+  "evidence": "none against an original (there is none to run: written from the paper). The claim is limited to what the paper states: `tests/test_ops_inn.py` checks eq. 4 literally on one layer and the exact inverse for random weights (to float rounding, 3 widths and depths).",
+  "section": "v2.10.0: invertible coupling block, written from the CDDFuse paper (`dlnet/zoo/ops_inn.py`)",
+  "status": "not cross-checked"
+ },
+ "instance_norm": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "isab": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "itransformer": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "kat_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "kda_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "layer_norm": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "le_conv": {
+  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_pyg.py` builds the PyG layer, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
+  "status": "not cross-checked"
+ },
+ "lenet_stage": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "linear": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "linear_act": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "linear_attn_block": {
+  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences.",
+  "section": "v2.10.0: linear-time token mixers (`dlnet/zoo/ops_fla.py`)",
+  "status": "not cross-checked"
+ },
+ "local_response_norm": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "lowrank_linear": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "lsnet_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "mamba2_block": {
+  "evidence": "compared with `mamba_ssm.modules.mamba2_simple.Mamba2Simple`, the non-fused path; the Triton kernel is replaced by the repo's own minimal SSD",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "mamba3_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "mamba_block": {
+  "evidence": "compared with `mamba_ssm.modules.mamba_simple.Mamba`, the slow path",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "mambahsi_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "mambahsi_plus_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "mambavision_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "maxpool": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "mbconv": {
+  "evidence": "compared with torchvision",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "mixer_block": {
+  "evidence": "compared with timm 1.0.31",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "mla_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "mlp": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "mlstm_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "mobile_mqa": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "mobilevit_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "mobilevitv2_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "msca": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "msca_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "nin_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "non_local": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "norm": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "normalize": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "pad": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "pair_dots": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "patch_merge": {
+  "evidence": "compared with torchvision",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "patch_merge_pad": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "patchify": {
+  "evidence": "compared with timm 1.0.31",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "patchtst": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "pconv_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "permute": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "pixel_shuffle": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "plr_embed": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "pma": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "polynormer": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "pool": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "pool_flatten": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "poolformer_block": {
+  "evidence": "compared with timm 1.0.31",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "pooling": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "pos": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "preact_block": {
+  "evidence": "compared with timm 1.0.31",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "prelu": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "pvt_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "rcab": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "realmlp": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "rebased_block": {
+  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences.",
+  "section": "v2.10.0: linear-time token mixers (`dlnet/zoo/ops_fla.py`)",
+  "status": "not cross-checked"
+ },
+ "recurrent": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "reduce": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "regnet_block": {
+  "evidence": "compared with torchvision",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "repeat_interleave": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "repvgg_block": {
+  "evidence": "compared with timm 1.0.31",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "res2net_block": {
+  "evidence": "compared with timm 1.0.31",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "res_gated_graph_conv": {
+  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_pyg.py` builds the PyG layer, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
+  "status": "not cross-checked"
+ },
+ "reshape": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "retention_block": {
+  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences.",
+  "section": "v2.10.0: linear-time token mixers (`dlnet/zoo/ops_fla.py`)",
+  "status": "not cross-checked"
+ },
+ "rms_norm": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "rnn": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "roll": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "rope_vit_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "rwkv7_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "rwse": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "sage": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "scalar": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "scan2d_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "scse": {
+  "evidence": "compared with smp",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "sdta_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "se": {
+  "evidence": "compared with torchvision",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "segres_block": {
+  "evidence": "compared with MONAI 1.6.1",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "select": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "self_attn": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "senet_fields": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "seq_pool": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "seq_to_ser": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "sgc": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "sgformer": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "shuffle_unit": {
+  "evidence": "compared with torchvision",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "simam": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "sk_conv": {
+  "evidence": "compared with timm 1.0.31",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "slice": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "spectral_conv": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "spectral_gf": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "spectral_msab": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "spectral_rfft": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "spectral_subspace": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "split_attn": {
+  "evidence": "compared with timm 1.0.31",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "split_part": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "squeeze": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "sr3d": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "sr_pg_stage": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "sr_unfold_init": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "sr_unfold_out": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "ssb": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "ssftt": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "ssg_conv": {
+  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_pyg.py` builds the PyG layer, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
+  "status": "not cross-checked"
+ },
+ "star_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "swinir_rstb": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "tabm": {
+  "evidence": "`scripts/verify_modern.py` (`check_tabm`, CI job `verify-modern`) builds the original `tabm.TabM` for both arch types (k 8 / 4, width 64 / 32, depth 3 / 2), copies weights in definition order and compares the outputs in eval mode: bit for bit (max abs difference 0.00e+00, 4 configurations).",
+  "section": "v2.10.0: TabM architecture variants (`dlnet/zoo/ops_tabm.py`)",
+  "status": "cross-checked"
+ },
+ "tabm_mini": {
+  "evidence": "`scripts/verify_modern.py` (`check_tabm`, CI job `verify-modern`) builds the original `tabm.TabM` for both arch types (k 8 / 4, width 64 / 32, depth 3 / 2), copies weights in definition order and compares the outputs in eval mode: bit for bit (max abs difference 0.00e+00, 4 configurations).",
+  "section": "v2.10.0: TabM architecture variants (`dlnet/zoo/ops_tabm.py`)",
+  "status": "cross-checked"
+ },
+ "tabm_packed": {
+  "evidence": "`scripts/verify_modern.py` (`check_tabm`, CI job `verify-modern`) builds the original `tabm.TabM` for both arch types (k 8 / 4, width 64 / 32, depth 3 / 2), copies weights in definition order and compares the outputs in eval mode: bit for bit (max abs difference 0.00e+00, 4 configurations).",
+  "section": "v2.10.0: TabM architecture variants (`dlnet/zoo/ops_tabm.py`)",
+  "status": "cross-checked"
+ },
+ "tag_conv": {
+  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_pyg.py` builds the PyG layer, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
+  "status": "not cross-checked"
+ },
+ "tcl": {
+  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_tensorly.py` (the original `tt_conv`, `TCL` and `TRL` run unchanged, weights copied). Result (local, CPU float32): `tt_conv` matches bit for bit (2 configurations); `TCL` max abs difference 1.9e-05 and `TRL` (CP, Tucker, TT) 1.1e-05 at most, float rounding of a different contraction order;",
+  "section": "v2.10.0: tensor-network layers (`dlnet/zoo/ops_tensorly.py`)",
+  "status": "not cross-checked"
+ },
+ "tensor_regression": {
+  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_tensorly.py` (the original `tt_conv`, `TCL` and `TRL` run unchanged, weights copied). Result (local, CPU float32): `tt_conv` matches bit for bit (2 configurations); `TCL` max abs difference 1.9e-05 and `TRL` (CP, Tucker, TT) 1.1e-05 at most, float rounding of a different contraction order;",
+  "section": "v2.10.0: tensor-network layers (`dlnet/zoo/ops_tensorly.py`)",
+  "status": "not cross-checked"
+ },
+ "textcnn": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "tide_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "timemixer": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "timexer": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "to_vol": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "tokens": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "tr_linear": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "transformer_block": {
+  "evidence": "compared with cortex `TransformerBlock`",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "transformer_conv": {
+  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_pyg.py` builds the PyG layer, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
+  "status": "not cross-checked"
+ },
+ "transition": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "transpose": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "tsmixer_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "tt_conv": {
+  "evidence": "`scripts/verify_tensorly.py` (the original `tt_conv`, `TCL` and `TRL` run unchanged, weights copied). Result (local, CPU float32): `tt_conv` matches bit for bit (2 configurations); `TCL` max abs difference 1.9e-05 and `TRL` (CP, Tucker, TT) 1.1e-05 at most, float rounding of a different contraction order;",
+  "section": "v2.10.0: tensor-network layers (`dlnet/zoo/ops_tensorly.py`)",
+  "status": "cross-checked"
+ },
+ "tt_linear": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "tucker_conv": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "uib": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "unary": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "unet_res_block": {
+  "evidence": "compared with MONAI 1.6.1",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "unflatten": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "unfold_axis": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "unsqueeze": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "up_bilinear": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "up_deconv": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "upsample": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "vae_bottleneck": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "vec_to_map": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "vgg_stage": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "vol_to_map": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "window_attention": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "window_attn": {
+  "evidence": "compared with torchvision 0.29.2",
+  "section": "Verification",
+  "status": "cross-checked"
+ },
+ "wtconv": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "wtconvnext_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "wukong": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ }
+}

@@ -6,7 +6,7 @@ tools: dlnet_toolbox, dlnet_profile, dlnet_skills
 ---
 # DLNet toolbox
 
-`dlnet.toolbox` is a registry of plain NumPy/SciPy functions for a data domain (today: `hsi`). They are classical algorithms with a paper citation, not trainable networks (those are the zoo, see `dlnet-compose-architecture`). Use them to look at a cube, build a baseline to beat, or prepare inputs for a design.
+`dlnet.toolbox` is a registry of plain NumPy/SciPy functions for a data domain (today: `hsi`). They are classical algorithms with a paper citation, not trainable networks. The trainable blocks of the zoo are in the same registry as the domain `nn` (`nn.se`, `nn.mamba_block`, ...: kinds, parameters, source with its licence, cross-check status, size of a small instance, a runnable example); to assemble them into a design see `dlnet-compose-architecture`, to copy one into a project as plain PyTorch run `dlnet vendor add nn.<op>` (`nn.avgpool`, `nn.conv` and `nn.maxpool` cannot be copied). Use them to look at a cube, build a baseline to beat, or prepare inputs for a design.
 
 ## Find the function (read-only, no workspace needed)
 
