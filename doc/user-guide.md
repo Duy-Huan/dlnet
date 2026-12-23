@@ -21,7 +21,7 @@ python -m dlnet selfcheck            # about 20 seconds; prints "selfcheck OK"
 
 The scripts `scripts/setup_env.sh` / `setup_env.ps1` do all the steps above.
 
-Machine with an NVIDIA GPU: install the CUDA build of torch following the instructions at pytorch.org (for example `--index-url https://download.pytorch.org/whl/cu128`), and check with `python -c "import torch; print(torch.cuda.is_available())"`. DLNet uses the GPU automatically when torch sees it (section 7).
+Machine with an NVIDIA GPU: install the CUDA build of torch following the instructions at pytorch.org (for example `--index-url https://download.pytorch.org/whl/cu134`; `dlnet env plan` tells you which tag your driver can run), and check with `python -c "import torch; print(torch.cuda.is_available())"`. DLNet uses the GPU automatically when torch sees it (section 7).
 
 ## 2. First run
 
@@ -248,7 +248,7 @@ python -m dlnet design --data new.npz --meta-store meta_image.jsonl
 | `--cv-splits 3` | ranks the finalists on 3 data splits (more stable, slower) |
 | `--no-cache` | does not reuse trainings already finished in `--out` |
 
-**GPU.** On a GPU, each data array is copied to the GPU once (if it takes less than half of the free GPU memory, otherwise it is copied batch by batch), images use the `channels_last` layout, and training uses mixed precision. The auxiliary steps (data card, zero-cost proxies, surrogate, classical baselines) still run on CPU. A seconds budget on GPU lets more candidates through; an epoch budget gives the same number of epochs but the numeric results may differ slightly from CPU (GPU computation is not deterministic). The device and precision are recorded in the `budget` block of the leaderboard.
+**GPU.** On a GPU, each data array is copied to the GPU once (if it takes less than half of the free GPU memory, otherwise it is copied batch by batch), images use the `channels_last` layout (only the weights of 2-D convolutions are converted, so networks with a 3-D convolution work too), and training uses mixed precision. The auxiliary steps (data card, zero-cost proxies, surrogate, classical baselines) still run on CPU. A seconds budget on GPU lets more candidates through; an epoch budget gives the same number of epochs but the numeric results may differ slightly from CPU (GPU computation is not deterministic). The device and precision are recorded in the `budget` block of the leaderboard.
 
 **How the budget is split (since v0.21).** Each successive halving rung (4, 12, 30 epochs) gets an equal share, so with a moderate budget fewer candidates are tried but the finalists are trained more deeply. Evolution skips itself when the budget is not enough (`[evolve] skipped`). The rest is used to re-run the best finalists (to measure real noise), and only then to estimate hyperparameters (`--hparams auto`: only for finalists with ≥ 2 runs; `on`: always; `off`: disabled).
 
@@ -278,7 +278,7 @@ Result integrity (what the warnings mean):
 
 ## 9. Retraining a baseline
 
-Each `top<i>_*` is a self-contained package: it needs torch and numpy; a tabular package also needs pandas, an HSI package needs scipy (when reading `.mat`). The commands run from any folder.
+Each `top<i>_*` is a self-contained package: it needs torch and numpy; a tabular package also needs pandas, an HSI package needs scipy (when reading `.mat`). `python train.py --seed N` repeats: the same seed, data and epochs give the same weights on one machine with one torch version (packages exported before 2.10.1 do not; export again). This holds on a CUDA GPU, and on the CPU with one thread: `OMP_NUM_THREADS=1 python train.py ...`. With several CPU threads, a few percent of the runs of some networks (FFT blocks) end in other last bits, which a long training can turn into another score; report means over seeds. The commands run from any folder (`python train.py`, `python predict.py`, and `python -m pytest <package>/tests`, whose `conftest.py` puts the package on `sys.path`).
 
 ```bash
 python dlnet_out/top1_resnet/train.py --data images.npz --epochs 100 --seed 0   # uses the GPU automatically if present
@@ -583,7 +583,7 @@ DLNet manages project repositories using your own `git` and `gh` executables (no
 dlnet project new demo --template bare       # only dlnet.project.yaml, AGENTS.md, .gitignore, main + dev (the default template is the research layout, see below)
 dlnet project check --repo .                 # secrets, >100 MB files, misplaced data, LFS hints, .gitignore
 dlnet git status|diff|log|commit|push|pull   # backup commit before pull; push refused when behind
-dlnet git branch|stash|resolve               # per-hunk conflict resolution (mine/theirs/both/both-reversed); `dlnet git commit` refuses while a merge has conflicts (finish with `resolve --complete`)
+dlnet git branch|stash|resolve               # per-hunk conflict resolution (mine/theirs/both/both-reversed); `dlnet git commit` refuses while a merge has conflicts (finish with `resolve --complete`) (it works in a new repository before its first commit)
 dlnet worktree add exp1 --branch exp-one     # creates git-ignored <repo>/.dlnet/worktree/exp1
 dlnet github auth|repo|visibility|issue|pr|release
 dlnet version create|restore|release v1.0    # restore creates a new commit, preserving history

@@ -529,3 +529,29 @@ def test_run_update_chain_probe_bad_lines_fail_the_row():
     _, out = rs.run_update_chain(FakeTarget(), ["2.9.0", "2.9.1", "2.10.0"], "dnf", 60)
     st, why = rs.judge({"steps_failed_max": 0}, *rs.parse_markers(out), 0)
     assert st == "FAIL" and any("sweeps list" in w for w in why)
+
+
+# ------------------------------------------------------------------ S1 counting (recorded from the real tools)
+
+
+def test_s1_reads_the_jobs_the_real_tool_lists_and_the_start_order_from_the_job_records(tmp_path):
+    import sys as _sys
+    import time
+
+    from dlnet import service
+
+    ws = service.Workspace(tmp_path / "ws")
+    jobs = service.Jobs(ws)
+    made = [jobs.submit("demo", [_sys.executable, "-c", "pass"]) for _ in range(3)]
+    assert all(j.done.wait(30) for j in made)
+    ids = [j.id for j in made]
+    reply = json.dumps({"jobs": jobs.listing(500)})  # what `dlnet_jobs` returns (see mcp_tools.py)
+    assert rows.listed_job_ids(reply) == set(ids)  # the row once read `id`: every job was "lost"
+    times = rows.start_times(ws.root / "jobs", ids)
+    assert all(t > 0 for t in times) and times == sorted(times)
+    assert rows.order_violations(ids, times) == 0
+    assert rows.order_violations(ids, times[::-1]) == 0 or max(times) - min(times) <= 1.0
+    now = time.time()
+    assert rows.order_violations(["a", "b"], [now + 5, now]) == 1
+    assert rows.start_times(ws.root / "jobs", ["missing"]) == [0.0]
+    assert rows.listed_job_ids("not json") == set()

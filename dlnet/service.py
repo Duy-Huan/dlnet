@@ -660,7 +660,15 @@ def python() -> list[str]:
     """How to start DLNet again as a subprocess: `python -m dlnet`, or the frozen program itself."""
     if getattr(sys, "frozen", False):
         return [sys.executable]
-    return [sys.executable, "-m", "dlnet"]
+    from . import gpuenv
+
+    handed_over = gpuenv.launcher()  # inside the GPU environment: the installed program decides
+    if (
+        handed_over
+    ):  # (it stays itself for `update`, `uninstall`, `doctor`, `env`, else hands over again)
+        return [handed_over]
+    # -P: no current folder on sys.path (a project folder with a `dlnet/` or `random.py` in it)
+    return [sys.executable, *(["-P"] if sys.version_info >= (3, 11) else []), "-m", "dlnet"]
 
 
 def package_python() -> list[str]:

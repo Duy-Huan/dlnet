@@ -293,6 +293,15 @@ def probe_need(t: Target, need: str, cache: dict, ctx: dict) -> str:
                 2400,
             )
             why = "" if rc == 0 else f"playwright cannot be installed: {out[-200:].strip()}"
+        elif need in (
+            "tool:git",
+            "tool:python3",
+        ):  # the clean image may lack it (the rpm only recommends git)
+            tool = need[5:]
+            rc, out = t.exec(
+                f"command -v {tool} >/dev/null || {t.sudo} dnf install -y -q {tool} >/dev/null", 900
+            )
+            why = "" if rc == 0 else f"{tool} cannot be installed: {out[-200:].strip()}"
         elif need == "upgrade":
             why = "" if ctx.get("upgrade_from") else "run with --upgrade-from X"
         elif need.startswith("pkg:"):

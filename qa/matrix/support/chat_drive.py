@@ -146,7 +146,7 @@ def main() -> int:
         return 77
     fake_bin = f"{os.environ['SCRATCH']}/fake-bin"
     subprocess.run(
-        [sys.executable, str(Path(__file__).with_name("fake_agent.py")), "install", fake_bin],
+        lib.script_argv(Path(__file__).with_name("fake_agent.py"), "install", fake_bin),
         check=True,
     )
     os.environ["PATH"] = f"{fake_bin}:{os.environ['PATH']}"

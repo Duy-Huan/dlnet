@@ -131,9 +131,20 @@ def _warnings(data, chosen, failed) -> list[str]:
         out.append("The Top-K models have different numbers of runs "
                    f"({sorted({r['n_seeds'] for r in chosen})}): compare their means with care.")  # fmt: skip
     if failed:
-        out.append(
-            f"{len(failed)} candidate(s) failed or diverged and were dropped (failed_candidates)."
-        )
+        msg = f"{len(failed)} candidate(s) failed or diverged and were dropped (failed_candidates)."
+        # an exception is a bug or a limit of the machine, not a bad score: name it (BUG-024)
+        errors = [f for f in failed if f.get("error") and not f["error"].startswith("non-finite")]
+        if errors:
+            fams = list(
+                dict.fromkeys(
+                    str(f.get("candidate") or f.get("family") or "?").split(" (")[0] for f in errors
+                )
+            )
+            msg += (
+                f" {len(errors)} of them raised an error, in {', '.join(fams[:8])}"
+                f"{' and more' if len(fams) > 8 else ''}; the first error: {errors[0]['error']}"
+            )
+        out.append(msg)
     return out
 
 
@@ -664,6 +675,8 @@ def _final_retrain(run: _Run, chosen: list, per_model_epochs: int, recipe: int) 
     `per_model_epochs` (at most `recipe`) and record validation and test as `final_train`. The
     search numbers, the order and the groups are not touched, and the test split picks nothing:
     it is read once after the training, to report. A model that cannot gain epochs is skipped."""
+    import torch
+
     from . import core
 
     epochs = min(recipe, per_model_epochs)
@@ -672,6 +685,9 @@ def _final_retrain(run: _Run, chosen: list, per_model_epochs: int, recipe: int) 
             continue
         cfg = r["cfg"]
         try:
+            torch.manual_seed(
+                0
+            )  # the weights are made from seed 0, as `train.py --seed 0` makes them
             model = run.plugin.build_model(cfg, run.data["in_dim"], run.data["out_dim"])
             tr, _ = core.train_full(
                 model, run.data, cfg["lr"], cfg["wd"], cfg["batch"], epochs, seed=0

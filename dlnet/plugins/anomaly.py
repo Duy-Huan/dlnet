@@ -24,6 +24,7 @@ import argparse
 import json
 from pathlib import Path
 
+import torch
 import array_data
 import core
 from model import build_model, count_params
@@ -46,6 +47,7 @@ a = ap.parse_args()
 data = array_data.build_anomaly(
     array_data.load_x(a.data, a.x_key), array_data.load_x(a.data, a.y_key), seed=cfg["split_seed"]
 )
+torch.manual_seed(a.seed)  # BEFORE the weights are made, as the search does: --seed repeats
 model = build_model(cfg["arch"], data["in_dim"], data["out_dim"])
 print(f"params={count_params(model):,} epochs={a.epochs}")
 tr, best_val = core.train_full(

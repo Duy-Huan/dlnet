@@ -28,7 +28,7 @@ A package exported before v2.3 has a `train.py` that does not accept `--lr/--wd/
 
 ## GPU and self-installing PyTorch
 
-`dlnet env scan|plan|setup|status [--dry-run] [--auto]` (MCP tool `dlnet_env`, the GPU card on the System page). DLNet scans `nvidia-smi` (GPU, memory, driver, highest CUDA), ROCm and Apple MPS, picks a `cu128` / `cu126` / `rocm6.4` / `cpu` wheel, checks that the index has the right torch version, then installs into `DLNET_ENV_DIR` (container: `/workspace/.env`, in the volume so it survives a restart; outside a container: `~/.dlnet/env`) and runs a matrix multiplication as a smoke test. Every process and every trial uses that directory first.
+`dlnet env scan|plan|setup|status [--dry-run] [--auto]` (MCP tool `dlnet_env`, the GPU card on the System page). DLNet scans `nvidia-smi` (GPU, memory, driver, highest CUDA), ROCm and Apple MPS, picks a `cu134` / `cu132` / `cu130` / `cu126` / `rocm7.2` / `cpu` wheel (one table, `envsetup.WHEEL_TABLE`; the first row the driver runs; `cu130` and `cu126` carry torch 2.14.1, which the plan says), checks that the index has the right torch version, then installs into `DLNET_ENV_DIR` (container: `/workspace/.env`, in the volume so it survives a restart; outside a container: `~/.dlnet/env`) and runs a matrix multiplication as a smoke test. Every process and every trial uses that directory first.
 
 Container: a small image (CPU torch); when a GPU is detected, the first start runs `env setup --auto` by itself (`DLNET_AUTO_ENV=0` to turn it off). Give the container the GPU with `devices: nvidia.com/gpu=all` (Podman CDI, after `nvidia-ctk cdi generate`) or `gpus: all` (Docker); see `compose.yaml` and the Quadlet. With several GPUs: a new trial picks the least busy GPU.
 

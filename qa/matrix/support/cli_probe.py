@@ -27,7 +27,9 @@ def argv_for(item_id: str, meta: dict, inv: dict) -> list[str]:
         before = sorted((m["pos"], m) for k, m in inv.items()
                         if k.startswith(f"cli:{parts[1]}:") and m.get("positional") and m["pos"] <= meta["pos"])  # fmt: skip
         return [*path, *[sample(m) for _, m in before], "--help"]
-    if meta.get("flag"):
+    if meta.get("flag") or (name.startswith("--no-") and not meta.get("choices")):
+        # `--no-X` is a switch, also when the inventory saw it as the second name of a
+        # BooleanOptionalAction (`--model | --no-model`): given a value, `1,2` was read as the action
         return [*path, name, "--help"]
     val = (meta.get("choices") or [SAMPLE.get(meta.get("kind"), "x")])[0]
     return [*path, name, val, "--help"]

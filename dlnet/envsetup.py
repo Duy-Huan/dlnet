@@ -2,7 +2,7 @@
 
 The container image carries a small CPU PyTorch. On a machine with a GPU, `setup` looks at what the
 host really has (nvidia-smi: GPU names, memory, driver, the highest CUDA the driver runs; ROCm;
-Apple MPS), picks the matching wheel index (cpu | cu126 | cu128 | rocm), checks that the index has the
+Apple MPS), picks the matching wheel index (cpu | cu126 | cu130 | cu132 | cu134 | rocm7.2, see WHEEL_TABLE), checks that the index has the
 version DLNet runs, installs it into a folder of its own (`DLNET_ENV_DIR`, in the container
 `/workspace/.env`, a volume, so it survives a restart) and runs a matrix product on the device to
 prove it works. Every DLNet process, and every training it starts, puts that folder first on
@@ -21,6 +21,7 @@ import platform
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from importlib import metadata
 from pathlib import Path
@@ -29,10 +30,22 @@ from . import cli_util
 
 MARKER = "dlnet-env.json"
 PYTORCH_INDEX = "https://download.pytorch.org/whl/"
-# CUDA wheel tags, newest first: (the CUDA version a driver must support, the tag)
-CUDA_TAGS = ((12.8, "cu128"), (12.6, "cu126"))
-ROCM_TAG = "rocm6.4"
-WHEELS = ("auto", "cpu", "cu128", "cu126", "rocm6.4")
+# The one table of GPU wheels, newest first: (the CUDA version the driver must run, the wheel tag,
+# the torch version of that build). Checked against download.pytorch.org by
+# scripts/verify_torch_wheels.py; tests fail when its first row is not the torch pin of
+# requirements.txt, so a torch bump cannot leave it behind (BUG-023). The first row the driver
+# can run is chosen; a row may carry an older torch than DLNet pins.
+WHEEL_TABLE = (
+    (13.4, "cu134", "2.15.0"),
+    (13.2, "cu132", "2.15.0"),
+    (13.0, "cu130", "2.14.1"),
+    (12.6, "cu126", "2.14.1"),
+)
+ROCM_TAG, ROCM_TORCH = "rocm7.2", "2.14.1"  # no ROCm index has the pin yet; the newest is chosen
+DLNET_TORCH = WHEEL_TABLE[0][2]  # the torch DLNet is tested with (requirements.txt)
+MIN_CUDA = WHEEL_TABLE[-1][0]
+WHEELS = ("auto", "cpu", *(row[1] for row in WHEEL_TABLE), ROCM_TAG)
+_CUDA_RE = re.compile(r"CUDA\s+(?:UMD\s+)?Version\s*:\s*(\d+\.\d+)", re.IGNORECASE)
 
 
 class EnvError(Exception):
@@ -101,9 +114,19 @@ def scan_nvidia() -> dict:
             gpus.append({"index": int(parts[0]), "name": parts[1],
                          "memory_mb": int(float(parts[2])) if re.match(r"^[\d.]+$", parts[2]) else None,
                          "driver": parts[3]})  # fmt: skip
-    _, text = _run(["nvidia-smi"])
-    m = re.search(r"CUDA Version:\s*(\d+\.\d+)", text)
-    return {"gpus": gpus, "cuda_max": float(m.group(1)) if m else None, "error": None}
+    cuda = None
+    for extra in ([], ["--version"], ["-q"]):  # header (old and new wording), --version, -q
+        cuda = parse_cuda_version(_run(["nvidia-smi", *extra])[1])
+        if cuda is not None:
+            break
+    return {"gpus": gpus, "cuda_max": cuda, "error": None}
+
+
+def parse_cuda_version(text: str) -> float | None:
+    """The CUDA version a driver runs from any nvidia-smi output: `CUDA Version: 12.8`, the newer
+    `CUDA UMD Version: 13.5` / `CUDA UMD version    : 13.5`, in any case (BUG-022)."""
+    m = _CUDA_RE.search(text)
+    return float(m.group(1)) if m else None
 
 
 def scan_rocm() -> dict:
@@ -123,16 +146,65 @@ def torch_version() -> str | None:
     return None
 
 
+def installed_program() -> bool:
+    """True in the installed program (rpm/deb/exe) and in a server it handed over to its GPU
+    environment (`gpuenv.launcher`): there the environment is `~/.dlnet/gpu`, not `env_dir()`."""
+    if getattr(sys, "frozen", False):
+        return True
+    from . import gpuenv
+
+    return gpuenv.launcher() is not None
+
+
 def scan() -> dict:
     nv, rc = scan_nvidia(), scan_rocm()
     kind = "cuda" if nv["gpus"] else "rocm" if rc["gpus"] else "mps" if scan_mps() else "cpu"
     return {"os": platform.system(), "arch": platform.machine(), "python": platform.python_version(),
             "kind": kind, "gpus": nv["gpus"] or rc["gpus"], "cuda_max": nv["cuda_max"],
             "nvidia_error": nv["error"], "mps": scan_mps(), "torch": torch_version(),
-            "env_dir": str(env_dir())}  # fmt: skip
+            "env_dir": str(_where())}  # fmt: skip
 
 
-def probe_torch(extra_path: Path | None = None) -> dict:
+def _where() -> Path:
+    """The folder `env setup` fills: the GPU environment of the installed program, else `env_dir()`."""
+    if installed_program():
+        from . import gpuenv
+
+        return gpuenv.env_dir()
+    return env_dir()
+
+
+@contextlib.contextmanager
+def _python_c(code: str, python: str | None = None):
+    """The command that runs `code` in a Python. The installed program has no separate Python
+    (`sys.executable` is `dlnet` itself: `dlnet -c` is a usage error, BUG-025), so there the code
+    goes to a temporary file that `run-script` runs with the bundled interpreter. `python` is a real
+    interpreter (the GPU environment's): `-c` works there."""
+    if python:
+        yield [python, "-c", code]
+        return
+    if not getattr(sys, "frozen", False):
+        yield [sys.executable, "-c", code]
+        return
+    with tempfile.TemporaryDirectory(prefix="dlnet-env-") as tmp:
+        script = Path(tmp) / "probe.py"
+        script.write_text(code + "\n", encoding="utf-8")
+        yield [sys.executable, "run-script", str(script)]
+
+
+def fresh_env() -> dict:
+    """The environment of a program started for the GPU environment: no bundle or Python variables."""
+    env = cli_util.child_env()
+    for key in [k for k in env if k.startswith("_PYI_")] + [
+        "PYTHONPATH",
+        "PYTHONHOME",
+        "_MEIPASS2",
+    ]:
+        env.pop(key, None)
+    return env
+
+
+def probe_torch(extra_path: Path | None = None, python: str | None = None) -> dict:
     """What a fresh Python with the env folder first really gets from torch: version, CUDA build, device."""
     code = ("import json,torch;d=torch.cuda.is_available();"
             "print(json.dumps({'version':torch.__version__,'cuda_build':torch.version.cuda,'hip_build':getattr(torch.version,'hip',None),"
@@ -140,11 +212,14 @@ def probe_torch(extra_path: Path | None = None) -> dict:
             "'mps':bool(getattr(torch.backends,'mps',None) and torch.backends.mps.is_available())}))")  # fmt: skip
     env = dict(os.environ)
     d = extra_path or env_dir()
-    if (d / MARKER).exists() or extra_path:
+    if python:  # the GPU environment's own interpreter: it needs nothing from this process
+        env = fresh_env()
+    elif (d / MARKER).exists() or extra_path:
         env["PYTHONPATH"] = str(d) + (
             os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
         )
-    c, out = _run([sys.executable, "-c", code], timeout=180, env=env)
+    with _python_c(code, python) as cmd:
+        c, out = _run(cmd, timeout=180, env=env)
     if c != 0:
         return {"error": out.strip()[-300:] or "torch could not be imported"}
     try:
@@ -161,26 +236,38 @@ def plan(sc: dict | None = None, wheel: str = "auto", index_url: str | None = No
     sc = sc or scan()
     pin = sc.get("torch") or torch_version()
     if wheel not in WHEELS:
-        raise EnvError(f"unknown wheel {wheel!r}: one of {', '.join(WHEELS)}")
+        raise EnvError(f"unknown wheel {wheel!r}: the valid ones are {', '.join(WHEELS)}")
     reason = None
     if wheel == "auto":
         if sc["kind"] == "cuda":
             cm = sc.get("cuda_max")
-            pick = next((tag for need, tag in CUDA_TAGS if cm is not None and cm >= need), None)
-            if pick:
-                wheel, reason = pick, f"NVIDIA driver runs CUDA {cm}: wheel {pick}"
+            row = next((r for r in WHEEL_TABLE if cm is not None and cm >= r[0]), None)
+            if row:
+                wheel, pin = row[1], row[2]
+                reason = f"NVIDIA driver runs CUDA {cm}: wheel {wheel}"
+            elif cm is None:
+                wheel = "cpu"
+                reason = ("could not read the CUDA version of the NVIDIA driver (nvidia-smi); CPU "
+                          "wheel for now, choose a build with --wheel")  # fmt: skip
             else:
                 wheel = "cpu"
-                reason = (f"NVIDIA driver {sc['gpus'][0].get('driver')} runs CUDA {cm}, older than "
-                          f"{CUDA_TAGS[-1][0]}: update the driver to use the GPU; CPU wheel for now")  # fmt: skip
+                reason = (f"NVIDIA driver {sc['gpus'][0].get('driver')} runs CUDA {cm}: a GPU build needs "
+                          f"a driver that runs CUDA {MIN_CUDA} or newer (update the driver); CPU wheel for now")  # fmt: skip
         elif sc["kind"] == "rocm":
-            wheel, reason = ROCM_TAG, "AMD ROCm GPU found"
+            wheel, pin, reason = ROCM_TAG, ROCM_TORCH, "AMD ROCm GPU found"
         elif sc["kind"] == "mps":
             wheel, reason = "cpu", "Apple silicon: the default wheel includes MPS"
         else:
             wheel, reason = "cpu", "no GPU found"
     else:
         reason = "chosen with --wheel"
+        pin = next(
+            (r[2] for r in WHEEL_TABLE if r[1] == wheel), ROCM_TORCH if wheel == ROCM_TAG else pin
+        )
+    if pin != DLNET_TORCH and wheel != "cpu":
+        reason += (
+            f" (torch {pin}, the newest build for this driver; DLNet is tested with {DLNET_TORCH})"
+        )
     # macOS wheels (with MPS) come from PyPI, not from the CPU index
     index = index_url or (None if sc["kind"] == "mps" and wheel == "cpu" else PYTORCH_INDEX + wheel)
     return {"wheel": wheel, "index": index, "torch": pin, "reason": reason, "kind": sc["kind"],
@@ -216,20 +303,45 @@ def pip_cmd(pl: dict, target: Path, dry_run: bool = False) -> list[str]:
     return cmd
 
 
+def _version_tuple(v: str | None) -> tuple[int, ...]:
+    return tuple(int(x) for x in re.findall(r"\d+", (v or "").split("+")[0])[:3])
+
+
+def _already_good(pl: dict, probe: dict, explicit: bool) -> bool:
+    """Nothing to install: torch is the planned build, or (without an explicit --wheel) any GPU build
+    that sees the device and is not older than the planned torch (2.15.0+cu132 on a driver that
+    could run cu134 stays: it would be several GB for nothing)."""
+    if current_build(probe) == pl["wheel"] and (not pl["gpu_wheel"] or probe.get("available")):
+        return True
+    return bool(
+        not explicit
+        and pl["gpu_wheel"]
+        and probe.get("available")
+        and current_build(probe) not in (None, "cpu")
+        and _version_tuple(probe.get("version")) >= _version_tuple(pl["torch"])
+    )
+
+
 def setup(wheel: str = "auto", index_url: str | None = None, dry_run: bool = False, auto: bool = False,
           check: bool = True, log=print) -> dict:  # fmt: skip
     """Install the torch that fits this machine into the env folder. `dry_run` only prints the plan;
     `auto` does nothing (and says why) unless there is a GPU and torch does not already use it."""
+    if getattr(sys, "frozen", False):  # the installed program: a virtual environment (BUG-028)
+        from . import gpuenv
+
+        return gpuenv.setup(wheel, index_url, dry_run, auto, check, log)
+    if (
+        installed_program()
+    ):  # a server inside the environment cannot rebuild the folder it runs from
+        raise EnvError("this process runs inside the GPU environment: run `dlnet env setup` in a "
+                       "terminal (the installed program makes the environment), then start the "
+                       "dashboard or MCP server again")  # fmt: skip
     sc = scan()
     pl = plan(sc, wheel, index_url)
     out: dict = {"scan": sc, "plan": pl, "installed": False, "dry_run": dry_run}
     log(f"[env] {sc['kind']}: {pl['reason']}")
     if auto and not pl["gpu_wheel"]:
         return {**out, "skipped": "no GPU wheel is needed here"}
-    if getattr(sys, "frozen", False):
-        raise EnvError(
-            "the packaged program has no pip: use the container, or install DLNet with pip"
-        )
     if not pl["torch"]:
         raise EnvError("torch is not installed: install DLNet's requirements first")
     if dry_run:
@@ -238,7 +350,7 @@ def setup(wheel: str = "auto", index_url: str | None = None, dry_run: bool = Fal
         return out
     probe = probe_torch()
     out["before"] = probe
-    if current_build(probe) == pl["wheel"] and (not pl["gpu_wheel"] or probe.get("available")):
+    if _already_good(pl, probe, explicit=wheel != "auto"):
         return {**out, "skipped": f"torch {probe.get('version')} already uses this device"}  # fmt: skip
     if check:
         code, text = _run(pip_cmd(pl, env_dir(), dry_run=True), timeout=300)
@@ -269,10 +381,11 @@ def setup(wheel: str = "auto", index_url: str | None = None, dry_run: bool = Fal
     return out
 
 
-def _matmul(target: Path) -> bool:
+def _matmul(target: Path, python: str | None = None) -> bool:
     code = "import torch;a=torch.randn(256,256,device='cuda');print(float((a@a).sum().isfinite()))"
-    env = dict(os.environ, PYTHONPATH=str(target))
-    c, out = _run([sys.executable, "-c", code], timeout=180, env=env)
+    env = fresh_env() if python else dict(os.environ, PYTHONPATH=str(target))
+    with _python_c(code, python) as cmd:
+        c, out = _run(cmd, timeout=180, env=env)
     return c == 0 and out.strip().endswith("1.0")
 
 
@@ -283,9 +396,17 @@ def status() -> dict:
     marker = None
     with contextlib.suppress(OSError, ValueError):
         marker = json.loads((env_dir() / MARKER).read_text(encoding="utf-8"))
-    probe = probe_torch()
+    extra: dict = {}
+    python = None
+    if installed_program():  # the GPU environment of the installed program, if any
+        from . import gpuenv
+
+        extra["gpu_env"] = gpuenv.state()
+        marker = extra["gpu_env"]["marker"]
+        python = gpuenv.ready_python()
+    probe = probe_torch(python=python)
     return {"scan": sc, "plan": pl, "marker": marker, "torch": probe, "build": current_build(probe),
-            "ready": satisfied(pl, probe), "env_dir": str(env_dir())}  # fmt: skip
+            "ready": satisfied(pl, probe), "env_dir": str(_where()), **extra}  # fmt: skip
 
 
 def pick_gpu(busy: list[str | None], count: int) -> str | None:

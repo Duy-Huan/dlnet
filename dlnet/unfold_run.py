@@ -13,6 +13,7 @@ from pathlib import Path
 
 from . import cli_util, jsonsafe, manifest
 from .cli_util import EXIT_DATA, CliError
+from .export import TESTS_CONFTEST
 
 HERE = Path(__file__).parent
 
@@ -159,6 +160,7 @@ def _run(args) -> int:
         (d / "config.yaml").write_text(jsonsafe.dumps(cfg, indent=2))
         (d / "train.py").write_text(TRAIN_PY)
         (d / "tests" / "test_model.py").write_text(TEST_PY)
+        (d / "tests" / "conftest.py").write_text(TESTS_CONFTEST)
         manifest.seal(d)
     for r in rows:
         del r["_state"]
