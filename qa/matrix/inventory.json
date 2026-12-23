@@ -1306,6 +1306,17 @@
   "group": "cli",
   "what": "command `dlnet exp`"
  },
+ "cli:exp:--accept": {
+  "choices": [
+   "tie"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --accept of `dlnet exp`"
+ },
  "cli:exp:--agent": {
   "choices": [
    "claude",
@@ -1318,6 +1329,42 @@
   "pos": null,
   "positional": false,
   "what": "option --agent of `dlnet exp`"
+ },
+ "cli:exp:--baseline": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --baseline of `dlnet exp`"
+ },
+ "cli:exp:--delete-branch": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --delete-branch of `dlnet exp`"
+ },
+ "cli:exp:--discard-runs": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --discard-runs of `dlnet exp`"
+ },
+ "cli:exp:--discard-uncommitted": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --discard-uncommitted of `dlnet exp`"
  },
  "cli:exp:--from": {
   "choices": null,
@@ -1337,6 +1384,36 @@
   "positional": false,
   "what": "option --json of `dlnet exp`"
  },
+ "cli:exp:--lock-timeout": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --lock-timeout of `dlnet exp`"
+ },
+ "cli:exp:--metric": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --metric of `dlnet exp`"
+ },
+ "cli:exp:--mode": {
+  "choices": [
+   "max",
+   "min"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --mode of `dlnet exp`"
+ },
  "cli:exp:--model": {
   "choices": null,
   "flag": false,
@@ -1345,6 +1422,24 @@
   "pos": null,
   "positional": false,
   "what": "option --model of `dlnet exp`"
+ },
+ "cli:exp:--python": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --python of `dlnet exp`"
+ },
+ "cli:exp:--reason": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --reason of `dlnet exp`"
  },
  "cli:exp:--repo": {
   "choices": null,
@@ -1355,12 +1450,33 @@
   "positional": false,
   "what": "option --repo of `dlnet exp`"
  },
+ "cli:exp:--tag": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --tag of `dlnet exp`"
+ },
+ "cli:exp:--test-timeout": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --test-timeout of `dlnet exp`"
+ },
  "cli:exp:action": {
   "choices": [
    "start",
    "list",
    "status",
-   "update"
+   "update",
+   "validate",
+   "merge",
+   "close"
   ],
   "flag": false,
   "group": "cli",

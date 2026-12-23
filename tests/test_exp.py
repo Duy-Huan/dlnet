@@ -645,7 +645,9 @@ def test_protect_main_covers_a_detached_head_at_main_and_can_be_off(proj, monkey
     (proj / "a.txt").write_text("a")
     with pytest.raises(GitError, match="detached HEAD at main"):
         gcommit.commit(proj, "x", all_files=True)
+    monkeypatch.delenv(guard.AGENT_ENV)  # only a person turns the rule off
     exp.set_protect_main(proj, False)
+    monkeypatch.setenv(guard.AGENT_ENV, "1")
     assert gcommit.commit(proj, "x", all_files=True)["message"] == "x"
 
 

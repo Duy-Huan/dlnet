@@ -31,6 +31,14 @@ For the merge gate
                               it is not empty
     registry.update(path, fn) change entries (`state`: active, merged, rejected) under the lock
 
+Merge gate (package exp-merge-gate; `dlnet exp validate|merge|close`)
+    validate(path, exp_id, options=None) -> report   changes nothing; `Options(baseline, metric,
+                              mode, accept="tie", reason, tag, python, test_timeout)`; the shape
+                              of the report is `gate.report_shape()`; `gate.render(report)` text
+    merge(path, exp_id, options=None, lock_timeout=600) -> report + merged, sha, archived_runs
+    close(path, exp_id, reason, delete_branch=, discard_runs=, discard_uncommitted=) -> result
+    merge and close write on main: an agent session needs permission `full` (`ExpError` otherwise)
+
 For agents (chat, MCP)
     claim_agent / release_agent   one writer per worktree; a second session gets role "reader"
     agent_env(path, exp_id)       the environment of a pinned agent session
@@ -58,6 +66,8 @@ from .lifecycle import (
     update,
 )
 from .lifecycle import status_of as status
+from .gate import Options, render, report_shape, validate
+from .landing import close, merge
 from .locks import main_lock
 from .paths import project_root
 from .protect import protect_main, set_protect_main
@@ -65,23 +75,29 @@ from .protect import protect_main, set_protect_main
 __all__ = [
     "AGENTS",
     "ExpError",
+    "Options",
     "agent_env",
     "check_agent_write",
     "claim_agent",
+    "close",
     "get",
     "list_experiments",
     "log_rows",
     "main_lock",
+    "merge",
     "other_worktrees",
     "project_root",
     "protect_main",
     "protected_reason",
     "registry",
     "release_agent",
+    "render",
+    "report_shape",
     "running_in",
     "runs",
     "set_protect_main",
     "start",
     "status",
     "update",
+    "validate",
 ]

@@ -81,9 +81,11 @@ def push(
     target = branch or current_branch(root)
     if target == "HEAD":
         raise GitError("cannot push from a detached HEAD; pass a branch name")
+    target = guard.plain_branch(root, target, must_exist=False)
     refusal = guard.push_refusal(target)
     if refusal:
         raise GitError(refusal)
+    guard.plain_branch(root, target)
     guard.check_agent_push(root, target)
     if remote not in remotes(root):
         raise GitError(f"remote {remote!r} is not configured")
@@ -115,7 +117,7 @@ def push(
         args.append("--force-with-lease")
     if set_upstream or not up:
         args.append("-u")
-    args += [remote, target]
+    args += [remote, f"refs/heads/{target}:refs/heads/{target}"]
     res = run_git(root, args)
     return {
         "remote": remote,

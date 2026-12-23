@@ -203,28 +203,34 @@ def get(path: Path | str, exp_id: str) -> dict[str, Any]:
     return {**entry, "abs_path": str((root / entry["path"]).resolve())}
 
 
-def _runs(wt: Path, exp_id: str) -> list[dict[str, Any]]:
+def read_runs(folder: Path, relative_to: Path) -> list[dict[str, Any]]:
+    """Every `run.json` under `folder` as a run record (paths relative to `relative_to`)."""
     out: list[dict[str, Any]] = []
-    base = wt / "runs" / exp_id
-    for file in sorted(base.rglob("run.json")) if base.is_dir() else []:
+    for file in sorted(folder.rglob("run.json")) if folder.is_dir() else []:
         try:
             info = json.loads(file.read_text(encoding="utf-8"))
         except ValueError:
             continue
         out.append({
-            "path": file.relative_to(wt).as_posix(), "id": info.get("id", exp_id),
+            "path": file.relative_to(relative_to).as_posix(), "id": info.get("id", folder.name),
             "commit": info.get("commit", ""), "dirty": bool(info.get("dirty", False)),
             "seed": info.get("seed"), "status": info.get("status", ""),
             "metrics": info.get("metrics", {}), "exp": info.get("exp", ""),
-            "branch": info.get("branch", ""),
+            "branch": info.get("branch", ""), "data": info.get("data", ""),
+            "epochs": info.get("epochs"), "split_sha256": info.get("split_sha256", ""),
         })  # fmt: skip
     return out
 
 
+def _runs(wt: Path, exp_id: str) -> list[dict[str, Any]]:
+    return read_runs(wt / "runs" / exp_id, wt)
+
+
 def runs(path: Path | str, exp_id: str) -> list[dict[str, Any]]:
     """Every run of the experiment (`runs/<ID>/run.json` and `runs/<ID>/**/run.json` in its
-    worktree): `path, id, commit, dirty, seed, status, metrics, exp, branch`, sorted by path.
-    The merge gate checks `commit` (clean, on the branch) and `seed` of each run."""
+    worktree): `path, id, commit, dirty, seed, status, metrics, exp, branch, data, epochs,
+    split_sha256`, sorted by path. The merge gate checks `commit` (clean, on the branch), `seed`,
+    and `data`, `epochs`, `split_sha256` against the baseline's runs."""
     root = project_root(path)
     return _runs((root / registry.require(root, exp_id)["path"]), exp_id)
 
@@ -300,13 +306,32 @@ def _restore(root: Path, entry: dict[str, Any]) -> None:
     _git(root, "worktree", "add", str(wt), entry["branch"])
 
 
+def _union_log(wt: Path) -> bool:
+    """Resolve a conflict in `experiments/LOG.md` by row (union by ID) and stage it; False when
+    both sides changed the same row, in which case the conflict stays for the user. No other file
+    is ever resolved here."""
+    stages = [run_git(wt, ["show", f":{n}:{LOG}"], check=False) for n in (1, 2, 3)]
+    if stages[1].returncode or stages[2].returncode:
+        return False
+    base = stages[0].stdout if stages[0].returncode == 0 else None
+    try:
+        text = explog.merge_text(base, stages[1].stdout, stages[2].stdout)
+    except explog.LogError:
+        return False
+    (wt / LOG).write_text(text, encoding="utf-8")
+    _git(wt, "add", "--", LOG)
+    return True
+
+
 def update(path: Path | str, exp_id: str) -> dict[str, Any]:
     """Merge the base branch into the experiment (`git merge --no-ff`), after restoring a worktree
     whose folder was deleted by hand.
 
-    Returns `{id, ok, merged, restored, conflicts, merging, path, synced_sha}`. A conflict is never
-    resolved: `ok` is False, `conflicts` lists the files and the merge stays open in the worktree
-    for `dlnet git resolve --repo <path>`. `ExpError` when the tree has uncommitted changes, HEAD
+    Returns `{id, ok, merged, restored, conflicts, merging, path, synced_sha, log_union}`. The one
+    file resolved for you is `experiments/LOG.md`, by row (union by ID, `explog.merge_text`;
+    `log_union` says it was needed) when the two sides changed different IDs. Any other conflict,
+    and the same ID changed on both sides, is never resolved: `ok` is False, `conflicts` lists the
+    files and the merge stays open in the worktree for `dlnet git resolve --repo <path>`. `ExpError` when the tree has uncommitted changes, HEAD
     is detached, a merge is already open, the base branch is gone or something runs in the worktree."""
     root = project_root(path)
     entry = registry.require(root, exp_id)
@@ -335,11 +360,19 @@ def update(path: Path | str, exp_id: str) -> dict[str, Any]:
     link_data(root, wt)
     res = run_git(wt, ["merge", "--no-ff", "--no-edit", entry["base"]], check=False)
     after = status(wt)
-    out = {"id": exp_id, "ok": res.returncode == 0, "merged": False, "restored": restored,
+    union = False
+    if res.returncode != 0 and LOG in after["conflicts"]:
+        union = _union_log(wt)
+        after = status(wt)
+        if union and after["merging"] and not after["conflicts"]:
+            res = run_git(wt, ["commit", "--no-edit"], check=False)
+            after = status(wt)
+    ok = res.returncode == 0
+    out = {"id": exp_id, "ok": ok, "merged": False, "restored": restored,
            "conflicts": after["conflicts"], "merging": after["merging"], "path": str(wt),
-           "synced_sha": ""}  # fmt: skip
-    if res.returncode == 0:
-        out["merged"] = "Already up to date" not in res.stdout
+           "synced_sha": "", "log_union": union}  # fmt: skip
+    if ok:
+        out["merged"] = union or "Already up to date" not in res.stdout
         out["synced_sha"] = tip
         registry.update(root, lambda e: e[exp_id].__setitem__("synced_sha", tip))
     elif not after["merging"]:

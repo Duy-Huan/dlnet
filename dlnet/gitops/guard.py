@@ -5,9 +5,14 @@ writes (commit, pull, push, resolve, version, branch delete, stash apply) calls 
 first: in an agent session on `main` (or on a detached HEAD at the tip of `main`) it refuses, so
 the rule does not depend on what the model was told. A person at a terminal is never refused. The
 chat backend (`runner.start_turn`) uses `protected_reason` to keep an agent that runs in a project
-checked out on `main` at the read-only level. Turn it off with `dlnet project config --set
-protect_main=false` (in `dlnet.project.yaml`). `push_refusal` is the other rule: experiment
-branches (`dlnet/exp/*`, `dlnet/archive/*`) are never pushed, by anyone.
+checked out on `main` at the read-only level. A person turns it off with `dlnet project config --set
+protect_main=false` (in `dlnet.project.yaml`); an agent session cannot (`check_agent_config`).
+`push_refusal` is the other rule: experiment branches (`dlnet/exp/*`, `dlnet/archive/*`) and the
+tags `exp/*` are never pushed, by anyone; `plain_branch` keeps a refspec from getting around that.
+
+Writes on `main` that only the user may allow (`exp merge`, `exp close`) call `agent_denied`: in an
+agent session they need the permission level `full`, which the chat runner puts in
+`DLNET_AGENT_PERMISSION`; a session without that variable counts as the lowest level.
 """
 
 from __future__ import annotations
@@ -19,6 +24,9 @@ from . import project
 from .repo import GitError, current_branch, run_git
 
 AGENT_ENV = "DLNET_AGENT_SESSION"
+LEVEL_ENV = "DLNET_AGENT_PERMISSION"
+PROTECTED_KEYS = ("protect_main", "default_branch")  # an agent may not change these settings
+EXPERIMENT_TAG_PREFIX = "exp/"
 SETTING = "protect_main"
 DEFAULT_BRANCH = "main"
 EXPERIMENT_PREFIXES = ("dlnet/exp/", "dlnet/archive/")
@@ -102,3 +110,68 @@ def push_refusal(branch: str) -> str | None:
             "with `dlnet exp merge`, and push main"
         )
     return None
+
+
+def tag_refusal(tag: str) -> str | None:
+    """The message for a tag that must never be pushed (`exp/E012` marks a merge), else None."""
+    if tag.startswith(EXPERIMENT_TAG_PREFIX):
+        return f"experiment tags stay local ({tag}): push main and the release tags only"
+    return None
+
+
+def plain_branch(repo: Path | str, name: str, *, must_exist: bool = True) -> str:
+    """`name` when it is the plain name of a local branch; `GitError` for anything else.
+
+    A refspec (`HEAD:main`, `a:b`, `+dlnet/exp/E012-x`, `refs/tags/exp/E012`, `:main` to delete) would
+    push something other than what the push rules checked, so only a bare branch name that exists
+    in `refs/heads` passes (`must_exist=False` checks the spelling only)."""
+    bad = (
+        not name
+        or name.startswith(("+", "-", "refs/"))
+        or run_git(repo, ["check-ref-format", f"refs/heads/{name}"], check=False).returncode != 0
+        or name.endswith("/")
+    )
+    if bad:
+        raise GitError(
+            f"{name!r} is not a plain branch name: a refspec (a:b, +branch, a tag, refs/...) is "
+            "never pushed; give the name of a local branch"
+        )
+    missing = run_git(repo, ["rev-parse", "--verify", "-q", f"refs/heads/{name}"], check=False)
+    if must_exist and missing.returncode:
+        raise GitError(f"{name!r} is not a local branch: only a branch is pushed here")
+    return name
+
+
+def agent_level() -> str:
+    """The permission level of this agent session (`ask` ... `full`); empty outside a session or
+    when the runner did not say."""
+    return os.environ.get(LEVEL_ENV, "").strip().lower()
+
+
+def agent_denied(action: str, *, via_agent: bool = False, level: str | None = None) -> str | None:
+    """Why an agent session may not `action` (a write on `main` that needs the user's permission
+    `full`), else None. A person at a terminal is never denied.
+
+    The MCP server and the dashboard run in their own process, not in the agent's: a handler that
+    knows its caller is an agent passes `via_agent=True` and the caller's permission `level`."""
+    seen = (level if level is not None else agent_level()).strip().lower()
+    if not (via_agent or in_agent_session()) or seen == "full":
+        return None
+    level = seen or "unknown"
+    return (
+        f"an agent cannot {action} at permission level {level!r}: it changes main, so the user must "
+        "allow it for this session (`dlnet chat --permission full`) or run it themselves"
+    )
+
+
+def check_agent_config(updates: dict[str, object], *, via_agent: bool = False) -> None:
+    """Refuse, in an agent session (or for a handler that serves an agent: `via_agent=True`), a
+    change of a setting that switches the rules off."""
+    if not (via_agent or in_agent_session()):
+        return
+    hit = sorted(k for k in updates if str(k).strip() in PROTECTED_KEYS)
+    if hit:
+        raise GitError(
+            f"an agent cannot change {', '.join(hit)} in dlnet.project.yaml: those settings keep "
+            "agents off main. Ask the user to run `dlnet project config --set ...` themselves"
+        )

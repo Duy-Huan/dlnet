@@ -3359,18 +3359,30 @@
    "cleanup": "",
    "covers": [
     "cli:exp",
+    "cli:exp:--accept",
     "cli:exp:--agent",
+    "cli:exp:--baseline",
+    "cli:exp:--delete-branch",
+    "cli:exp:--discard-runs",
+    "cli:exp:--discard-uncommitted",
     "cli:exp:--from",
     "cli:exp:--json",
+    "cli:exp:--lock-timeout",
+    "cli:exp:--metric",
+    "cli:exp:--mode",
     "cli:exp:--model",
+    "cli:exp:--python",
+    "cli:exp:--reason",
     "cli:exp:--repo",
+    "cli:exp:--tag",
+    "cli:exp:--test-timeout",
     "cli:exp:action",
     "cli:exp:exp_id",
     "cli:exp:hypothesis"
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_exp DONE ok=9 bad=0"
+    "stdout contains: CLI_exp DONE ok=21 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",

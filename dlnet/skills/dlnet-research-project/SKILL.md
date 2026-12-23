@@ -23,6 +23,10 @@ Goal: every number in a paper traces to one commit, one config and one version o
 - `scripts/eval.py E0NN` scores the test split. Look at it once, after the model is fixed. Choosing between experiments uses validation only.
 - Keep `LOG.md` a single table with the columns ID, hypothesis, config, commit, data, result, mlflow, status. Tools read it; do not reorder or split it.
 
+## Experiments that reach main (`dlnet exp`)
+
+One experiment, one worktree and one agent: `dlnet exp start "hypothesis"`, then train inside `.dlnet/worktrees/E0NN` (at least 3 seeds, the baseline's seeds, from a committed tree: `runs/E0NN/seed-N/run.json`). `dlnet exp validate E0NN` runs the merge gate and changes nothing: tree and conflicts, the project's tests on the merged result, `project check`, the verdict against the baseline, the runs. Read each step's `fix`. Only `better` beyond the seed noise passes; `tie` needs `--accept tie --reason "..."` (say why a tie is worth keeping), `worse` and fewer than 3 seeds never pass. Do not add seeds, change the metric or the baseline after a miss until you can say why: every validation of the same experiment is another look, the count is recorded (`validated 3x` in the log row) and belongs next to the number. Quote the baseline too: "better than E007", not "better than the project's best", unless E007 is the best on main. `dlnet exp merge E0NN` lands it on main with the log row `merged`; `dlnet exp close E0NN --reason "..."` records a failed one as `rejected` with its numbers and keeps its runs in `runs/archive/E0NN`. An agent may call `validate` at any level but `merge` and `close` write on main: only the user's permission `full` allows them, and an agent never changes `protect_main`.
+
 ## Labs become experiments
 
 `dlnet project promote LAB_DIR` copies a lab (from `dlnet example open`, or `dlnet_example`) into `notebooks/` and gives it an experiment ID. Running it again changes nothing except the files that changed in the lab.

@@ -68,7 +68,10 @@ def release_version(
     chk = run_git(root, ["rev-parse", "--verify", f"refs/tags/{tag}"], check=False)
     if chk.returncode != 0:
         raise GitError(f"version tag {tag!r} does not exist")
+    refusal = guard.tag_refusal(tag)
+    if push_tag and refusal:
+        raise GitError(refusal)
     if push_tag:
-        run_git(root, ["push", remote, tag])
+        run_git(root, ["push", remote, f"refs/tags/{tag}:refs/tags/{tag}"])
     rel = github.create_release(root, tag, title=title or tag, notes=notes)
     return {"tag": tag, "pushed_tag": push_tag, "release": rel}

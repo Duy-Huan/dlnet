@@ -711,6 +711,7 @@ class Turn:
         env.pop("DLNET_TOKEN", None)  # the CLI has no business with the server's token
         env.update(self._extra_env)
         env[guard.AGENT_ENV] = "1"  # gitops refuses writes on main in this process (protect_main)
+        env[guard.LEVEL_ENV] = permissions.normalize(self._permission)  # `exp merge` needs `full`
         env.update(wiring.env)
         return env
 

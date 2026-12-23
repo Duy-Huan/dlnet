@@ -98,6 +98,15 @@ def _commit_cell(state: dict[str, Any]) -> str:
     return (state["commit"][:12] or "none") + ("+dirty" if state["dirty"] else "")
 
 
+def split_digest(root: Path | str, cfg: dict[str, Any]) -> str:
+    """sha256 of the split file the config names (`data.splits`), `""` when there is none."""
+    name = (cfg.get("data") or {}).get("splits") if isinstance(cfg.get("data"), dict) else None
+    path = Path(root) / str(name) if name else None
+    if path is None or not path.is_file():
+        return ""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def finish_run(
     root: Path | str,
     exp_id: str,
@@ -117,6 +126,8 @@ def finish_run(
         "dirty": state["dirty"],
         **run_context(root),
         "seed": cfg.get("seed"),
+        "epochs": (cfg.get("train") or {}).get("epochs") if isinstance(cfg.get("train"), dict) else None,
+        "split_sha256": split_digest(root, cfg),
         "config_sha256": config_digest(cfg),
         "data": data,
         "metrics": metrics,

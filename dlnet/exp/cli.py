@@ -1,10 +1,15 @@
-"""`dlnet exp start|list|status|update`: the command line of `dlnet.exp` (registered in `dlnet/cli.py`).
+"""`dlnet exp start|list|status|update|validate|merge|close`: the command line of `dlnet.exp`.
 
     dlnet exp start [E012] "hypothesis" [--from main] [--agent claude|codex|agy] [--model M]
     dlnet exp list | status E012 | update E012      (--json on all of them)
+    dlnet exp validate E012 [--baseline E007] [--metric val_acc] [--accept tie --reason "..."]
+    dlnet exp merge E012 [same options] [--tag]
+    dlnet exp close E012 --reason "..." [--delete-branch] [--discard-runs] [--discard-uncommitted]
 
 `start` reuses `dlnet project exp new` for the log row and the config; `update` merges the base
-branch into the experiment and lists conflicts instead of resolving them.
+branch into the experiment (the log by row) and lists conflicts instead of resolving them;
+`validate` runs the merge gate and changes nothing; `merge` runs it under the main lock and lands
+the experiment only when every step passes; `close` records a rejected experiment on main.
 """
 
 from __future__ import annotations
@@ -14,24 +19,24 @@ from typing import Any
 
 from ..cli_util import EXIT_FAIL, CliError
 from ..project import explog
-from . import lifecycle
+from . import gate, landing, lifecycle
 from .errors import ExpError
 
-ACTIONS = ("start", "list", "status", "update")
+ACTIONS = ("start", "list", "status", "update", "validate", "merge", "close")
 
 
 def add_parser(sub: Any) -> Any:
     p = sub.add_parser(
         "exp",
         help="experiment worktrees: start one (worktree + branch + agent), list, status, update "
-        "from main",
+        "from main, validate, merge into main (the gate), close",
     )
     p.add_argument("action", choices=ACTIONS, help="exp action")
     p.add_argument(
         "exp_id",
         nargs="?",
         help="start: the experiment ID (E012; default: the next free one) or the hypothesis; "
-        "status, update: the ID",
+        "status, update, validate, merge, close: the ID",
     )
     p.add_argument("hypothesis", nargs="?", help='start: the hypothesis, quoted ("...")')
     p.add_argument("--repo", default=".", help="project folder (default: .)")
@@ -42,6 +47,29 @@ def add_parser(sub: Any) -> Any:
         "--agent", choices=lifecycle.AGENTS, help="start: the agent CLI of this experiment"
     )
     p.add_argument("--model", help="start: the model the agent asks for")
+    p.add_argument("--baseline", help="validate, merge: baseline experiment (default: from the "
+                   "log, else the best result on main)")
+    p.add_argument("--metric", help="validate, merge: the validation metric that decides "
+                   "(default: `metric` of dlnet.project.yaml, else the first val_* of the runs)")
+    p.add_argument("--mode", choices=("max", "min"), help="validate, merge: higher or lower is "
+                   "better (default: by the metric's name)")
+    p.add_argument("--accept", choices=("tie",), help="validate, merge: let a tie pass (needs "
+                   "--reason); a worse result or too few seeds never passes")
+    p.add_argument("--reason", help="validate, merge: why a tie is accepted; close: why the "
+                   "experiment is rejected")
+    p.add_argument("--tag", action="store_true", help="merge: tag the merge commit exp/<ID>")
+    p.add_argument("--python", help="validate, merge: the python that runs the project's pytest "
+                   "(default: this one)")
+    p.add_argument("--test-timeout", type=float, default=gate.PYTEST_TIMEOUT,
+                   help="validate, merge: seconds the project's tests may take (default: 3600)")
+    p.add_argument("--lock-timeout", type=float, default=landing.LOCK_TIMEOUT,
+                   help="merge, close: seconds to wait for another change to main (default: 600)")
+    p.add_argument("--delete-branch", action="store_true", help="close: delete the branch instead "
+                   "of keeping it as dlnet/archive/<ID>")
+    p.add_argument("--discard-runs", action="store_true", help="close: do not copy the runs to "
+                   "runs/archive/<ID> before the worktree is removed")
+    p.add_argument("--discard-uncommitted", action="store_true", help="close: remove the "
+                   "worktree although it has uncommitted changes")
     p.add_argument("--json", action="store_true", help="print JSON output")
     return p
 
@@ -75,7 +103,7 @@ def _start(args: Any) -> int:
 
 
 def _row_text(r: dict[str, Any]) -> str:
-    folder = "ok" if r["exists"] else "MISSING"
+    folder = "ok" if r["exists"] else ("gone" if r["state"] != "active" else "MISSING")
     dirty = " dirty" if r["dirty"] else ""
     running = " running:" + str(r["running"]) if r["running"] else ""
     return (
@@ -128,9 +156,49 @@ def _update(args: Any) -> int:
     return 0 if res["ok"] else EXIT_FAIL
 
 
+def _options(args: Any) -> gate.Options:
+    return gate.Options(
+        baseline=args.baseline, metric=args.metric, mode=args.mode, accept=args.accept,
+        reason=args.reason, tag=args.tag, python=args.python, test_timeout=args.test_timeout,
+    )  # fmt: skip
+
+
+def _validate(args: Any) -> int:
+    report = gate.validate(args.repo, _need_id(args), _options(args))
+    _emit(args, report, gate.render(report))
+    return 0 if report["ok"] else EXIT_FAIL
+
+
+def _merge(args: Any) -> int:
+    res = landing.merge(args.repo, _need_id(args), _options(args), lock_timeout=args.lock_timeout)
+    if res["merged"]:
+        text = f"{res['id']}: merged into {res.get('target', 'main')} as {str(res['sha'])[:12]}"
+        text += " (the bookkeeping of an earlier merge was finished)" if res.get("already") else ""
+    else:
+        text = gate.render(res) + f"\nnothing was merged; {res.get('target', 'main')} is unchanged"
+    _emit(args, res, text)
+    return 0 if res["merged"] else EXIT_FAIL
+
+
+def _close(args: Any) -> int:
+    res = landing.close(
+        args.repo, _need_id(args), args.reason or "", delete_branch=args.delete_branch,
+        discard_runs=args.discard_runs, discard_uncommitted=args.discard_uncommitted,
+        lock_timeout=args.lock_timeout,
+    )  # fmt: skip
+    lines = [f"{res['id']}: {res['state']}" + (" (log commit on main)" if res["logged"] else "")]
+    if res["archived_runs"]:
+        lines.append(f"runs copied to {res['archived_runs']}")
+    if res["branch"]:
+        lines.append(f"branch kept as {res['branch']}")
+    _emit(args, res, "\n".join(lines))
+    return 0
+
+
 def run(args: Any) -> int:
     """Dispatch `dlnet exp ...`."""
-    actions = {"start": _start, "list": _list, "status": _status, "update": _update}
+    actions = {"start": _start, "list": _list, "status": _status, "update": _update,
+               "validate": _validate, "merge": _merge, "close": _close}  # fmt: skip
     try:
         return actions[args.action](args)
     except ExpError as exc:
