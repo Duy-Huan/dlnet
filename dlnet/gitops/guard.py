@@ -17,7 +17,10 @@ agent session they need the permission level `full`, which the chat runner puts 
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import os
+from collections.abc import Iterator
 from pathlib import Path
 
 from . import project
@@ -76,8 +79,26 @@ def protected_reason(repo: Path | str) -> str | None:
     return None
 
 
+# The caller of one call: the MCP server serves an agent without being in its session, so the
+# environment of the server process says nothing about who is calling. `acting_as` marks the calls
+# of one request instead (a contextvar: it follows the thread that runs the tool, nothing else).
+_CALLER: contextvars.ContextVar[str | None] = contextvars.ContextVar("dlnet_caller", default=None)
+
+
+@contextlib.contextmanager
+def acting_as(level: str | None) -> Iterator[None]:
+    """Everything run inside is a call of an agent with permission `level` (`None`: not an agent
+    call; a person, whatever the environment of this process says is left alone). The level is
+    what the transport can prove ("" when it cannot: the lowest)."""
+    token = _CALLER.set(level)
+    try:
+        yield
+    finally:
+        _CALLER.reset(token)
+
+
 def in_agent_session() -> bool:
-    return os.environ.get(AGENT_ENV) == "1"
+    return _CALLER.get() is not None or os.environ.get(AGENT_ENV) == "1"
 
 
 def check_agent_write(repo: Path | str, action: str) -> None:
@@ -144,7 +165,13 @@ def plain_branch(repo: Path | str, name: str, *, must_exist: bool = True) -> str
 
 def agent_level() -> str:
     """The permission level of this agent session (`ask` ... `full`); empty outside a session or
-    when the runner did not say."""
+    when the runner did not say. A call made `acting_as` an agent has the level it was given."""
+    level = _CALLER.get()
+    return (os.environ.get(LEVEL_ENV, "") if level is None else level).strip().lower()
+
+
+def agent_level_env() -> str:
+    """The level in the environment of this process (the chat runner sets it), whoever calls."""
     return os.environ.get(LEVEL_ENV, "").strip().lower()
 
 

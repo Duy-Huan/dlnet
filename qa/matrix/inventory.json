@@ -1424,6 +1424,15 @@
   "positional": false,
   "what": "option --model of `dlnet exp`"
  },
+ "cli:exp:--progress": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --progress of `dlnet exp`"
+ },
  "cli:exp:--python": {
   "choices": null,
   "flag": false,
@@ -1450,6 +1459,15 @@
   "pos": null,
   "positional": false,
   "what": "option --repo of `dlnet exp`"
+ },
+ "cli:exp:--report": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --report of `dlnet exp`"
  },
  "cli:exp:--tag": {
   "choices": null,
@@ -5166,6 +5184,32 @@
   "required": [],
   "what": "MCP tool dlnet_example"
  },
+ "mcp:tool:dlnet_experiment": {
+  "args": [
+   "accept",
+   "action",
+   "agent",
+   "base",
+   "baseline",
+   "delete_branch",
+   "discard_runs",
+   "discard_uncommitted",
+   "hypothesis",
+   "id",
+   "metric",
+   "mode",
+   "model",
+   "project",
+   "python",
+   "reason",
+   "tag",
+   "wait"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [],
+  "what": "MCP tool dlnet_experiment"
+ },
  "mcp:tool:dlnet_explain": {
   "args": [
    "package"
@@ -5794,6 +5838,38 @@
   "group": "ui",
   "what": "dashboard endpoint /api/projects/diff"
  },
+ "ui:api:/api/projects/exp": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/exp"
+ },
+ "ui:api:/api/projects/exp/approval": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/exp/approval"
+ },
+ "ui:api:/api/projects/exp/close": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/exp/close"
+ },
+ "ui:api:/api/projects/exp/job": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/exp/job"
+ },
+ "ui:api:/api/projects/exp/run": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/exp/run"
+ },
+ "ui:api:/api/projects/exp/start": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/exp/start"
+ },
+ "ui:api:/api/projects/exp/status": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/exp/status"
+ },
+ "ui:api:/api/projects/exp/update": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/exp/update"
+ },
  "ui:api:/api/projects/git": {
   "group": "ui",
   "what": "dashboard endpoint /api/projects/git"
@@ -5997,6 +6073,10 @@
  "ui:asset:js/pages/project_common.js": {
   "group": "ui",
   "what": "dashboard script js/pages/project_common.js loads"
+ },
+ "ui:asset:js/pages/project_exp.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/project_exp.js loads"
  },
  "ui:asset:js/pages/project_git.js": {
   "group": "ui",
@@ -6209,6 +6289,10 @@
  "ui:page:projects": {
   "group": "ui",
   "what": "dashboard page #/projects"
+ },
+ "ui:page:projects/experiments": {
+  "group": "ui",
+  "what": "dashboard page #/projects/experiments"
  },
  "ui:page:projects/files": {
   "group": "ui",

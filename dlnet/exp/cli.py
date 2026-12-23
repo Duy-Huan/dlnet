@@ -15,11 +15,12 @@ the experiment only when every step passes; `close` records a rejected experimen
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 from ..cli_util import EXIT_FAIL, CliError
 from ..project import explog
-from . import gate, landing, lifecycle
+from . import gate, landing, lifecycle, summary
 from .errors import ExpError
 
 ACTIONS = ("start", "list", "status", "update", "validate", "merge", "close")
@@ -106,6 +107,15 @@ def add_parser(sub: Any) -> Any:
         action="store_true",
         help="close: remove the worktree although it has uncommitted changes",
     )
+    p.add_argument(
+        "--report",
+        help="validate, merge: also write the report as JSON to this file (the dashboard reads it)",
+    )
+    p.add_argument(
+        "--progress",
+        action="store_true",
+        help="validate, merge: print a line when each gate step starts (what a job log shows)",
+    )
     p.add_argument("--json", action="store_true", help="print JSON output")
     return p
 
@@ -159,6 +169,7 @@ def _list(args: Any) -> int:
 
 def _status(args: Any) -> int:
     st = lifecycle.status_of(args.repo, _need_id(args))
+    st["provisional"] = summary.provisional(args.repo, st["id"])
     lines = [
         f"{st['id']}: {st['hypothesis']}",
         f"branch {st['branch']}  base {st['base']} ({st['base_sha'][:7]})  state {st['state']}",
@@ -170,6 +181,7 @@ def _status(args: Any) -> int:
         + (", detached HEAD" if st["detached"] else "")
         + (f", merge in progress: {', '.join(st['conflicts'])}" if st["merging"] else ""),
         f"runs {len(st['runs'])}; running now {len(st['running'])}",
+        f"verdict {st['provisional']['text']}",
     ]
     _emit(args, st, "\n".join(lines))
     return 0
@@ -196,17 +208,29 @@ def _options(args: Any) -> gate.Options:
     return gate.Options(
         baseline=args.baseline, metric=args.metric, mode=args.mode, accept=args.accept,
         reason=args.reason, tag=args.tag, python=args.python, test_timeout=args.test_timeout,
+        progress=_progress if args.progress else None,
     )  # fmt: skip
+
+
+def _progress(line: str) -> None:
+    print(line, flush=True)
+
+
+def _write_report(args: Any, report: dict[str, Any]) -> None:
+    if args.report:
+        Path(args.report).write_text(json.dumps(report, indent=2), encoding="utf-8")
 
 
 def _validate(args: Any) -> int:
     report = gate.validate(args.repo, _need_id(args), _options(args))
+    _write_report(args, report)
     _emit(args, report, gate.render(report))
     return 0 if report["ok"] else EXIT_FAIL
 
 
 def _merge(args: Any) -> int:
     res = landing.merge(args.repo, _need_id(args), _options(args), lock_timeout=args.lock_timeout)
+    _write_report(args, res)
     if res["merged"]:
         text = f"{res['id']}: merged into {res.get('target', 'main')} as {str(res['sha'])[:12]}"
         text += " (the bookkeeping of an earlier merge was finished)" if res.get("already") else ""

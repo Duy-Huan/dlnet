@@ -676,6 +676,35 @@ Steps 2 and 3 are `skipped` when step 1 fails (a merge that cannot land is not w
 **Agents.** An agent session (`DLNET_AGENT_SESSION=1`) cannot switch the rule off: `dlnet project config --set protect_main=...` and `default_branch=...` are refused (the same through the dashboard and MCP, which pass `via_agent`). `exp merge` and `exp close` write on `main`, so an agent may run them only at the permission level `full` that the user chose for the session (`dlnet chat --permission full`; the runner puts it in `DLNET_AGENT_PERMISSION`, an unknown level counts as the lowest); `validate` only reads and is open to every level. `dlnet git push` takes a plain branch name only: a refspec (`HEAD:main`, `+branch`, `a:b`, `refs/tags/...`) is refused, so the push rules cannot be walked around, and the tags `exp/*` are never pushed.
 
 
+**From an AI agent and from the browser.** The MCP tool `dlnet_experiment` (`list`, `status`, `start`, `update`, `validate`, `merge`, `close`) and the **Experiments** tab of the Projects page call the same code as `dlnet exp`; neither has a rule of its own. `merge` and `close` change `main`: an agent may run them only with permission `full`; over HTTP (`dlnet serve`) the server cannot know the agent's level, so the call is refused with a request that you allow in the dashboard (**Allow** on the Experiments tab) and the agent then repeats the same call once. `validate` and `merge` run the project's tests, so they are jobs with a log and a Cancel button (`dlnet exp validate E012 --progress --report FILE` is what the job runs).
+
+### DLNet + leafgit in one toolbox
+
+DLNet and leafgit (the paper repository: LaTeX, Overleaf sync) install next to each other and do not share a port:
+
+| Program | Dashboard / IDE | MCP |
+|---|---|---|
+| DLNet | `dlnet ui`: 8780 | `dlnet serve`: 8781 (HTTP), `dlnet mcp --stdio` (no port) |
+| leafgit | `leafgit ui`: 8765 (`--port`) | `leafgit mcp` (stdio, no port) |
+
+`dlnet doctor` says whether leafgit is installed, which port it uses and that there is no conflict; a port held by DLNet itself is shown as running, and only a different program on a DLNet or leafgit port is a warning.
+
+Register both servers over stdio (no token, no port), once per client:
+
+```bash
+# Claude Code
+dlnet mcp register claude          # or: claude mcp add dlnet -- dlnet mcp --stdio
+claude mcp add leafgit -- leafgit mcp
+# Codex
+dlnet mcp register codex           # or: codex mcp add dlnet -- dlnet mcp --stdio
+codex mcp add leafgit -- leafgit mcp
+# Gemini / Google Antigravity (agy)
+dlnet mcp register antigravity     # or: agy mcp add ...   (see `agy mcp add --help`)
+agy mcp add --help                 # add `leafgit mcp` the same way
+```
+
+From a merged experiment to the paper: the experiment lands on `main` of the research project with its numbers in `experiments/LOG.md`; make the table with `dlnet latex runs/<run>` (or the run's `results.tex`), copy or `\input` it into the paper repository's `tables/`, and let leafgit commit and sync that repository (`leafgit push`). The merge commit message `exp(E012): ... | metric value vs baseline | mlflow:<link>` is the sentence to cite; state how many validations the experiment had (the merged row says `validated 3x`).
+
 ### Example notebooks (`dlnet example`)
 
 Curated examples live under `examples/<field>/<topic>/` (`example.py` in jupytext percent format as source of truth, generated `example.ipynb`, `README.md`, and `expected.json` metric ranges) and are packaged into `dlnet/examples_pkg/` without large data files. Each notebook follows the same eight-step order: Load and visualize, Profile and honest split, Standard baselines, Design a new network with DLNet, Load the designed model as a baseline row, Benchmark (multi-seed verdict via `dlnet.stats`), Results (generated from `results.json`), and References.

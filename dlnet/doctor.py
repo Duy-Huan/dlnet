@@ -122,14 +122,42 @@ def check_disk() -> list[dict]:
 
 
 def check_ports() -> list[dict]:
-    busy = [f"{name} port {port} ({ports.holder(port)})"
-            for name, port in PORTS.items() if ports.in_use(port)]  # fmt: skip
+    """A port held by DLNet itself is running, not a problem; only another program is a warning."""
+    running = [f"{name} port {port} (running)" for name, port in PORTS.items()
+               if ports.in_use(port) and ports.held_by(port, "dlnet")]  # fmt: skip
+    busy = [f"{name} port {port} ({ports.holder(port)})" for name, port in PORTS.items()
+            if ports.in_use(port) and not ports.held_by(port, "dlnet")]  # fmt: skip
+    free = [f"{n} {p}" for n, p in PORTS.items() if not ports.in_use(p)]
     if busy:
-        return [check("ports", "ports", "warn", "in use: " + ", ".join(busy),
+        detail = (
+            "in use: " + ", ".join(busy) + (f"; running: {', '.join(running)}" if running else "")
+        )
+        return [check("ports", "ports", "warn", detail,
                       "stop that program, or start DLNet with another port (--port); DLNet never picks one itself")]  # fmt: skip
-    return [
-        check("ports", "ports", "ok", ", ".join(f"{n} {p}" for n, p in PORTS.items()) + " are free")
-    ]
+    if running:
+        return [check("ports", "ports", "ok", ", ".join(running)
+                      + (f"; free: {', '.join(free)}" if free else ""))]  # fmt: skip
+    return [check("ports", "ports", "ok", ", ".join(free) + " are free")]
+
+
+def check_leafgit() -> list[dict]:
+    """LeafGit next to DLNet: installed or not, its port (8765) and whether it conflicts."""
+    found = shutil.which("leafgit") or shutil.which("lgit")
+    port = ports.LEAFGIT
+    clash = sorted(n for n, p in PORTS.items() if p == port)
+    if clash:
+        return [check("leafgit", "leafgit", "warn", f"DLNet's {', '.join(clash)} port is {port}, LeafGit's port",
+                      "start DLNet with another port (--port)")]  # fmt: skip
+    where = f"installed ({found})" if found else "not installed (optional)"
+    if not ports.in_use(port):
+        return [check("leafgit", "leafgit", "ok", f"{where}; port {port} is free, DLNet uses "
+                      f"{PORTS['dashboard']} and {PORTS['mcp']}: no conflict")]  # fmt: skip
+    if ports.held_by(port, "leafgit"):
+        return [check("leafgit", "leafgit", "ok", f"{where}; running on port {port}, DLNet uses "
+                      f"{PORTS['dashboard']} and {PORTS['mcp']}: no conflict")]  # fmt: skip
+    return [check("leafgit", "leafgit", "warn", f"{where}; port {port} is held by {ports.holder(port)}, "
+                  "not LeafGit",
+                  "stop that program or start LeafGit on another port")]  # fmt: skip
 
 
 def check_ca_store() -> list[dict]:
@@ -207,7 +235,7 @@ def run_checks(smoke: bool = False, offline: bool = False) -> list[dict]:
     """All checks in display order. `smoke` adds a 5 second design run; `offline` skips the
     release-server lookup."""
     groups = [check_python, check_install, check_torch, check_device, check_workspace, check_disk,
-              check_ports, check_ca_store]  # fmt: skip
+              check_ports, check_leafgit, check_ca_store]  # fmt: skip
     if not offline:
         groups.append(check_update)
     groups += [check_colab, check_agents]

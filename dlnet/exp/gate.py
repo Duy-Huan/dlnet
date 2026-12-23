@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -70,6 +71,7 @@ class Options:
     tag: bool = False
     python: str | None = None
     test_timeout: float = PYTEST_TIMEOUT
+    progress: Callable[[str], None] | None = None  # told when each step starts (a job's log)
 
     def __post_init__(self) -> None:
         if not self.accept:
@@ -104,7 +106,8 @@ def report_shape() -> dict[str, Any]:
     `warnings`; `runs`: `problems`; `verdict`: the verdict dict). `verdict` is the dict of
     `verdict.decide` (or None; its `verdict` is `better`, `tie`, `worse`, `too_few_seeds` or
     `seeds_differ`; `mode` says which way is better: `max` = higher), `baseline` says which one and how it was chosen, `validations` how
-    often this experiment reached a verdict, `notes` the caveats to show next to the numbers,
+    often this experiment reached a verdict, `needs` what a merge must accept on purpose
+    (`[{accept: tie|below-best, why}]`, empty when nothing), `notes` the caveats to show next to the numbers,
     `message` the merge commit message `merge` would use (None when there is no verdict)."""
     return {
         "id": "E012", "ok": False, "branch": "dlnet/exp/E012-x", "target": "main",
@@ -114,6 +117,7 @@ def report_shape() -> dict[str, Any]:
         "verdict": {"verdict": "better", "words": "better", "n": 3, "seeds": [1, 2, 3],
                     "mean_exp": 0.92, "mean_baseline": 0.9, "delta": 0.02, "p": 0.01,
                     "p_adj": 0.01, "noise": 0.005, "reason": "", "test": {}},
+        "needs": [{"accept": "tie", "why": "tie, ...: val_acc 0.9 vs E007 0.9 (...)"}],
         "validations": 1, "accepted": ["tie"], "reason": None, "tag": None, "notes": ["..."],
         "message": "exp(E012): ... | val_acc 0.9200 vs E007 0.9000 | mlflow:-",
         "steps": [{"n": 1, "name": "tree", "title": "...", "status": "ok", "message": "",
@@ -127,6 +131,11 @@ def _step(
     name, title = STEPS[index - 1]
     return {"n": index, "name": name, "title": title, "status": status, "message": message,
             "fix": fix, "details": details}  # fmt: skip
+
+
+def _say(opts: Options, index: int) -> None:
+    if opts.progress is not None:
+        opts.progress(f"step {index}/{len(STEPS)}: {STEPS[index - 1][1]} ...")
 
 
 def _skipped(index: int, why: str) -> dict[str, Any]:
@@ -602,6 +611,7 @@ def run_gate(
     if v is not None and v["verdict"] in ("better", "tie", "worse"):
         count = _record_validation(root, exp_id, v) if record else count + 1
     steps = [_skipped(i, "not run") for i in range(1, 6)]
+    _say(opts, 1)
     ctx: dict[str, Any] = {"commit": None, "tree": None, "target_tip": tip, "head": head,
                            "part": part, "count": count, "row": None, "target": target}  # fmt: skip
     merge = found["merge"]
@@ -626,13 +636,17 @@ def run_gate(
         ctx["commit"] = mergetree.commit_of(root, final, [tip, head], message)
     if steps[0]["status"] == "ok" and ctx["commit"]:
         base_sha = mergetree.git(root, "merge-base", tip, head)
+        _say(opts, 2)
         with mergetree.scratch_checkout(root, ctx["commit"], f"gate-{exp_id}") as tmp:
             steps[1] = _tests_step(_pytest(root, tmp, opts), opts.test_timeout)
+            _say(opts, 3)
             steps[2] = _check_step(root, tmp, wt, base_sha, head)
     else:
         why = "step 1 failed: there is no merge result to test"
         steps[1], steps[2] = _skipped(2, why), _skipped(3, why)
+    _say(opts, 4)
     steps[3] = _verdict_step(part, opts) if (wt.is_dir() and head) else _skipped(4, "no worktree")
+    _say(opts, 5)
     steps[4] = _runs_step(part, exp_id) if (wt.is_dir() and head) else _skipped(5, "no worktree")
     ok = all(s["status"] == "ok" for s in steps)
     base = part["baseline"]
@@ -643,7 +657,56 @@ def run_gate(
         "tag": f"exp/{exp_id}" if opts.tag else None, "notes": _notes(part, count),
         "message": message if v is not None else None, "steps": steps,
     }  # fmt: skip
+    report["needs"] = needs(report)
+    if record:
+        _record_last(root, exp_id, report)
     return report, ctx
+
+
+def _record_last(root: Path, exp_id: str, report: dict[str, Any]) -> None:
+    """Remember what the last validation saw: `merge_ready` compares it with the present."""
+    v = report["verdict"]
+    seen = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "head": report["head"],
+            "target_tip": report["target_tip"], "ok": report["ok"],
+            "accepted": report["accepted"], "reason": report["reason"],
+            "verdict": v["verdict"] if v else None, "needs": report["needs"],
+            "failed": [x["name"] for x in report["steps"] if x["status"] == "failed"],
+            "message": report["message"]}  # fmt: skip
+    registry.update(root, lambda items: items[exp_id].update(last_validate=seen))
+
+
+def needs(report: dict[str, Any]) -> list[dict[str, str]]:
+    """What a merge must accept on purpose, in the words of the report: `[{accept, why}]` (empty
+    when nothing is needed). `tie` for a tie, `below-best` for a result that is better than the
+    chosen baseline but not than the best on main. Not offered for a verdict that cannot pass."""
+    v, base = report.get("verdict"), report.get("baseline")
+    step = report["steps"][3]
+    if v is None or base is None or v["verdict"] not in ("better", "tie"):
+        return []
+    found: list[dict[str, str]] = []
+    if v["verdict"] == "tie" and "tie" not in report["accepted"]:
+        found.append({"accept": "tie", "why": step["message"]})
+    if _below_best({"v": v, "baseline": base}) and "below-best" not in report["accepted"]:
+        found.append({"accept": "below-best", "why": step["message"]})
+    return found
+
+
+def merge_ready(entry: dict[str, Any], head: str, target_tip: str) -> str:
+    """ "" when the last validation passed on this very commit and this very main, else why not.
+
+    A validation whose only failed step is the verdict, for a result that may pass on purpose
+    (`needs`: a tie, below-best), counts: the merge asks for the accept and the reason."""
+    seen = entry.get("last_validate")
+    if not seen:
+        return "validate first: nothing was validated yet"
+    if seen["head"] != head:
+        return "the experiment changed since it was validated: validate again"
+    if seen["target_tip"] != target_tip:
+        return "main moved since the experiment was validated: validate again"
+    only_needs = bool(seen["needs"]) and seen["failed"] == ["verdict"]
+    if not seen["ok"] and not only_needs:
+        return "the last validation did not pass: fix it and validate again"
+    return ""
 
 
 def validate(path: Path | str, exp_id: str, options: Options | None = None) -> dict[str, Any]:

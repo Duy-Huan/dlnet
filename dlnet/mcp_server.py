@@ -33,6 +33,7 @@ import threading
 
 from . import jsonsafe, mcp_tools
 from .errors import next_step
+from .gitops import guard
 from .mcp_tools import TOOLS  # noqa: F401  (re-exported: the tool list of the service)
 from .service import ServiceError
 
@@ -77,12 +78,28 @@ def error(mid, code: int, message: str) -> dict:
 
 
 class Protocol:
-    """JSON-RPC messages of MCP -> calls on a `mcp_tools.Service`. Transport-independent."""
+    """JSON-RPC messages of MCP -> calls on a `mcp_tools.Service`. Transport-independent.
 
-    def __init__(self, svc: mcp_tools.Service):
+    `via` says who calls: `"http"` or `"stdio"` mark every call as an agent's (the server cannot
+    know better; the caller, not the server's own environment, decides what it may change in a
+    project: `guard.acting_as`), `None` (tests, in-process use) leaves it to the environment."""
+
+    def __init__(self, svc: mcp_tools.Service, via: str | None = None):
         self.svc = svc
+        self.via = via
         self.lock = threading.Lock()
         self.cancelled: dict = {}  # (scope, request id) -> threading.Event of an in-flight call
+
+    def caller_level(self) -> str | None:
+        """The permission level of the caller of a tool call, or None when it is not an agent.
+
+        HTTP: a bearer token is all the server sees, so the level is "" (the lowest): `merge` and
+        `close` need the user's confirmation in the dashboard. stdio: the process was started by
+        the agent's client; the chat runner puts the level of the turn in its environment, a client
+        registered by hand has none."""
+        if self.via is None:
+            return None
+        return "" if self.via == "http" else guard.agent_level_env()
 
     def negotiate(self, requested) -> str:
         return requested if requested in LEGACY else PROTOCOL
@@ -212,7 +229,9 @@ class Protocol:
             notify({"jsonrpc": "2.0", "method": "notifications/progress", "params": p})
 
         try:
-            out = self.svc.call(name, params.get("arguments") or {}, progress, ev.is_set)
+            out = self.svc.call(
+                name, params.get("arguments") or {}, progress, ev.is_set, caller=self.caller_level()
+            )
             if ev.is_set():  # cancelled by the client: no response (MCP cancellation)
                 return None
             text = jsonsafe.dumps(out, default=str)

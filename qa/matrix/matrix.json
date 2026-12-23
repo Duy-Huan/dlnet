@@ -100,6 +100,12 @@
    "mcp-http",
    "ui"
   ],
+  "J10": [
+   "cli",
+   "mcp-stdio",
+   "mcp-http",
+   "ui"
+  ],
   "J11": [
    "cli",
    "mcp-http",
@@ -3371,9 +3377,11 @@
     "cli:exp:--metric",
     "cli:exp:--mode",
     "cli:exp:--model",
+    "cli:exp:--progress",
     "cli:exp:--python",
     "cli:exp:--reason",
     "cli:exp:--repo",
+    "cli:exp:--report",
     "cli:exp:--tag",
     "cli:exp:--test-timeout",
     "cli:exp:action",
@@ -3382,7 +3390,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_exp DONE ok=21 bad=0"
+    "stdout contains: CLI_exp DONE ok=23 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -8360,6 +8368,122 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:exp",
+    "mcp:tool:dlnet_experiment"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: JOURNEY_J10_CLI DONE ok=\\d+ bad=0"
+   ],
+   "group": "J",
+   "human_steps": "",
+   "id": "J-J10-cli",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/journey.py\" J10 cli",
+   "support": [
+    "journey.py",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "journey J10 via cli: experiment cycle: start two experiments, validate (a tie is blocked), merge the better one into main, close the tie"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:exp",
+    "mcp:tool:dlnet_experiment"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: JOURNEY_J10_MCP_HTTP DONE ok=\\d+ bad=0"
+   ],
+   "group": "J",
+   "human_steps": "",
+   "id": "J-J10-mcp-http",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/journey.py\" J10 mcp-http",
+   "support": [
+    "journey.py",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "journey J10 via mcp-http: experiment cycle: start two experiments, validate (a tie is blocked), merge the better one into main, close the tie"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:exp",
+    "mcp:tool:dlnet_experiment"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: JOURNEY_J10_MCP_STDIO DONE ok=\\d+ bad=0"
+   ],
+   "group": "J",
+   "human_steps": "",
+   "id": "J-J10-mcp-stdio",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/journey.py\" J10 mcp-stdio",
+   "support": [
+    "journey.py",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "journey J10 via mcp-stdio: experiment cycle: start two experiments, validate (a tie is blocked), merge the better one into main, close the tie"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:exp",
+    "mcp:tool:dlnet_experiment"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: JOURNEY_J10_UI DONE ok=\\d+ bad=0"
+   ],
+   "group": "J",
+   "human_steps": "",
+   "id": "J-J10-ui",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/journey.py\" J10 ui",
+   "support": [
+    "journey.py",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "journey J10 via ui: experiment cycle: start two experiments, validate (a tie is blocked), merge the better one into main, close the tie"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:doctor",
     "cli:serve",
     "cli:serve:--port",
@@ -10645,6 +10769,7 @@
     "mcp:tool:dlnet_doctor",
     "mcp:tool:dlnet_env",
     "mcp:tool:dlnet_example",
+    "mcp:tool:dlnet_experiment",
     "mcp:tool:dlnet_explain",
     "mcp:tool:dlnet_export",
     "mcp:tool:dlnet_fetch",
@@ -24656,6 +24781,7 @@
     "ui:page:home",
     "ui:page:home/new",
     "ui:page:projects",
+    "ui:page:projects/experiments",
     "ui:page:projects/files",
     "ui:page:projects/git",
     "ui:page:projects/github",
@@ -24763,6 +24889,7 @@
     "ui:page:home",
     "ui:page:home/new",
     "ui:page:projects",
+    "ui:page:projects/experiments",
     "ui:page:projects/files",
     "ui:page:projects/git",
     "ui:page:projects/github",
@@ -24883,6 +25010,14 @@
     "ui:api:/api/projects/commit",
     "ui:api:/api/projects/conflicts",
     "ui:api:/api/projects/diff",
+    "ui:api:/api/projects/exp",
+    "ui:api:/api/projects/exp/approval",
+    "ui:api:/api/projects/exp/close",
+    "ui:api:/api/projects/exp/job",
+    "ui:api:/api/projects/exp/run",
+    "ui:api:/api/projects/exp/start",
+    "ui:api:/api/projects/exp/status",
+    "ui:api:/api/projects/exp/update",
     "ui:api:/api/projects/git",
     "ui:api:/api/projects/github",
     "ui:api:/api/projects/health",
@@ -24934,6 +25069,7 @@
     "ui:asset:js/pages/models.js",
     "ui:asset:js/pages/new.js",
     "ui:asset:js/pages/project_common.js",
+    "ui:asset:js/pages/project_exp.js",
     "ui:asset:js/pages/project_git.js",
     "ui:asset:js/pages/project_more.js",
     "ui:asset:js/pages/project_new.js",
@@ -24987,6 +25123,7 @@
     "ui:page:home",
     "ui:page:home/new",
     "ui:page:projects",
+    "ui:page:projects/experiments",
     "ui:page:projects/files",
     "ui:page:projects/git",
     "ui:page:projects/github",

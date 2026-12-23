@@ -200,6 +200,12 @@ CATALOG: dict[str, Entry] = {
         "A git, GitHub, worktree, version, or project operation failed or was refused by a safety check.",
         "Read the message above; run `dlnet git status`, `dlnet project check`, or `dlnet github auth` to inspect the state.",
     ),
+    "E-CONFIRM": Entry(
+        "An agent asked for something that changes main (`merge` or `close` of an experiment) and "
+        "the user has not allowed that call yet. A request was written for the dashboard.",
+        "Ask the user to allow the request on the Projects page of the dashboard (`dlnet ui`), then "
+        "repeat the same call once; or run the chat turn at permission `full`.",
+    ),
     "E-EXP": Entry(
         "An experiment worktree operation (`dlnet exp ...`) was refused or failed: the project is not a "
         "git research project, the base branch has uncommitted changes, the ID is taken, the worktree "

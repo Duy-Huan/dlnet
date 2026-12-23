@@ -6,8 +6,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import Any
 
-from . import __version__, cli_schema, mcp_tools, ui_examples, ui_toolbox
+from . import __version__, cli_schema, exp_service, mcp_tools, ui_examples, ui_toolbox
 from . import projects_service as ps
 from .ui_app import browse, reveal
 from .ui_state import load_state, mcp_settings, save_mcp_settings
@@ -130,6 +131,42 @@ _PROJECT_POST = {
     "/api/projects/version": lambda app, q, body: ps.version(body),
     "/api/projects/worktree": lambda app, q, body: ps.worktree(body),
     "/api/projects/visibility": lambda app, q, body: ps.visibility(body),
+}  # fmt: skip
+
+
+def _exp_path(q: dict, body: dict) -> Any:
+    return ps.project_path(q.get("path") or body.get("path"))
+
+
+def _exp_job(app, q, body):
+    """validate / merge: a job of the workspace (log, cancel); merge only after a passing validate
+    of this commit and this main. The dashboard is the user: nobody else is asked."""
+    action = str(body.get("action") or "")
+    path = _exp_path(q, body)
+    if action == "merge":
+        exp_service.check_merge_ready(path, exp_service.need_id(body))
+    job = exp_service.submit(app.svc.jobs, path, action, body)
+    return exp_service.job_view(job)
+
+
+def _exp_approve(app, q, body):
+    return exp_service.decide(app.ws.root, str(body.get("id") or ""), body.get("allow") is True)
+
+
+_PROJECT_GET |= {
+    "/api/projects/exp": lambda app, q, body: exp_service.table(_exp_path(q, body), app.ws.root),
+    "/api/projects/exp/status": lambda app, q, body: exp_service.status(
+        _exp_path(q, body), q.get("id", "")),
+    "/api/projects/exp/job": lambda app, q, body: exp_service.job_view(
+        app.svc.jobs.get(q.get("job", ""))),
+}  # fmt: skip
+_PROJECT_POST |= {
+    "/api/projects/exp/start": lambda app, q, body: exp_service.start(_exp_path(q, body), body),
+    "/api/projects/exp/update": lambda app, q, body: exp_service.update(
+        _exp_path(q, body), exp_service.need_id(body)),
+    "/api/projects/exp/run": _exp_job,
+    "/api/projects/exp/close": lambda app, q, body: exp_service.close(_exp_path(q, body), body),
+    "/api/projects/exp/approval": _exp_approve,
 }  # fmt: skip
 _GET_ROUTES |= _PROJECT_GET
 _POST_ROUTES |= _PROJECT_POST

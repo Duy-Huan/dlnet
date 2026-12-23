@@ -10,6 +10,11 @@ Same four levels as LeafGit's chat, mapped onto DLNet's MCP tool annotations (`m
     full          every DLNet tool, `destructiveHint` ones included (cancel, delete a run), and the
                   agent's own tools without limit (no permission prompts at all)
 
+`dlnet_experiment` carries `destructiveHint` because two of its actions (`merge`, `close`) change
+`main`, but its other actions (list, status, start, update, validate) are ordinary work in an
+experiment worktree: it is offered from `approve_safe` on, and the handler itself refuses `merge`
+and `close` below `full` (`mcp_tools_exp`), so the level is enforced where the action happens.
+
 A headless turn cannot answer a prompt, so "not allowed" means "refused with a message the agent
 sees", never a question nobody can answer. An unknown level is `ask` (it never widens access).
 """
@@ -47,6 +52,9 @@ def _annotations() -> dict[str, dict[str, Any]]:
     return {t["name"]: t.get("annotations") or {} for t in mcp_schema.TOOLS}
 
 
+ACTION_GUARDED: tuple[str, ...] = ("dlnet_experiment",)  # destructive only in some actions
+
+
 def tool_class(name: str) -> str:
     """`read` (readOnlyHint), `write` (changes the workspace, destroys nothing) or `destructive`.
 
@@ -55,6 +63,8 @@ def tool_class(name: str) -> str:
     ann = _annotations().get(name)
     if ann is None:
         return "destructive"
+    if name in ACTION_GUARDED:
+        return "write"
     if ann.get("readOnlyHint") is True:
         return "read"
     if ann.get("destructiveHint") is False:

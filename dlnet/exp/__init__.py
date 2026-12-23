@@ -55,7 +55,7 @@ from ..gitops.guard import check_agent_write, protected_reason
 from . import registry
 from .agents import agent_env, claim_agent, release_agent, running_in
 from .errors import ExpError
-from .gate import Options, render, report_shape, validate
+from .gate import Options, merge_ready, needs, render, report_shape, validate
 from .landing import close, merge
 from .lifecycle import (
     AGENTS,
@@ -71,6 +71,7 @@ from .lifecycle import status_of as status
 from .locks import main_lock
 from .paths import project_root
 from .protect import protect_main, set_protect_main
+from .summary import provisional, rows
 
 __all__ = [
     "AGENTS",
@@ -85,14 +86,18 @@ __all__ = [
     "log_rows",
     "main_lock",
     "merge",
+    "merge_ready",
+    "needs",
     "other_worktrees",
     "project_root",
     "protect_main",
     "protected_reason",
+    "provisional",
     "registry",
     "release_agent",
     "render",
     "report_shape",
+    "rows",
     "running_in",
     "runs",
     "set_protect_main",
