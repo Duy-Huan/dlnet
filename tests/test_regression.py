@@ -3642,3 +3642,27 @@ def test_fix292_e_a_different_seed_gives_a_different_block_layout(hsi_npz):
 
     assert split_of(1) == split_of(1)
     assert split_of(1) != split_of(2)
+
+
+def test_ux_002_the_original_story_single_seed_far_below_the_reference():
+    """UX-002 as reported: 25ep, ONE run, val 0.18122 +/- 0.08113 against random_forest at
+    0.96901 (margin -0.78779). The single-seed text said only "the margins do not exceed the noise"
+    and hid that top1 is far below. It keeps its caveat, declares no win, and now says so. The
+    optimistic and leaky texts get the same sentence."""
+    top, refs = _top(0.18122, 0.08113, 0.18931), [_ref("random_forest", 0.96901, 0.98098)]
+    for kw in ({"seed_counts": [1, 1]}, {"test_optimistic": True}, {"leaky_split": True}):
+        v = export.verdict(top, refs, 1000, "classification", **kw)
+        data = {"primary": "accuracy", "yva": np.asarray([0, 1])}
+        md = "\n".join(export._leaderboard_md("classification", data, [_row()], [], v, {}))
+        text = md.split("## Verdict")[-1].split("\n## ")[0]
+        assert v["beats_reference"] is False and v["val_margin"] < -v["val_noise"]
+        assert "below the reference by more than the noise estimate" in text, kw
+        assert "0.96901" in text
+    v = export.verdict(top, refs, 1000, "classification", seed_counts=[1, 1])
+    md = "\n".join(export._leaderboard_md("classification", data, [_row()], [], v, {}))
+    assert "Indicative, single seed" in md and "No win is declared" in md
+    # a single seed inside the noise does not get the sentence
+    v = export.verdict(_top(0.84, 0.02, 0.85), [_ref("rf", 0.85, 0.86)], 500, "classification",
+                       seed_counts=[1, 1])  # fmt: skip
+    md = "\n".join(export._leaderboard_md("classification", data, [_row()], [], v, {}))
+    assert "below the reference" not in md

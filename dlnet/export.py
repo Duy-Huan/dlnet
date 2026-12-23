@@ -570,18 +570,21 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
     md.append("\n## Verdict\n")
     close = (f"How close it was: best reference {v['best_reference']}, val margin {v['val_margin']} vs "
              f"noise {v['val_noise']}; test margin {v['test_margin']} vs noise {v['test_noise']}.")  # fmt: skip
+    below = (f" top1 is below the reference by more than the noise estimate (val {v['top1_val']} vs "
+             f"{v['best_reference_val']}).") if v["val_margin"] < -v["val_noise"] else ""  # fmt: skip
     if v["test_optimistic"]:
         md.append(
             "**Inconclusive: the test numbers are optimistic.** The extra splits of this data type "
             "re-split all rows, so some test rows were used to select the architecture and epochs; "
             "no win over the reference is declared from them. Run with --cv-splits 1 for an honest test. "
             + close
+            + below
         )
     elif v["leaky_split"]:
         md.append(
             "**Not reliable: leaky split.** Validation and test samples overlap the patches of "
             "training samples, so every score is optimistic and no win over the reference is "
-            "declared. Re-run with `--split block`. " + close
+            "declared. Re-run with `--split block`. " + close + below
         )
     elif v["single_seed"]:
         md.append(
@@ -595,6 +598,7 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
                 else "the margins do not exceed the noise (no win over "
             )
             + f"{v['best_reference']}). No win is declared; a larger `--budget` lets the best models run on 3 seeds, which decides it."
+            + below
         )
     elif v["beats_reference"]:
         md.append(
