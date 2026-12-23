@@ -388,7 +388,9 @@ def _pair_rotate(t, cos, sin):
     return torch.stack([t0 * cos - t1 * sin, t0 * sin + t1 * cos], -1).view_as(t)
 
 
-MAMBA3_FLOPS_PER_STATE = 7  # elementwise multiplies and adds of the state update, per (head, p, n, step)
+MAMBA3_FLOPS_PER_STATE = (
+    7  # elementwise multiplies and adds of the state update, per (head, p, n, step)
+)
 
 
 def mamba3_recurrence(q, k, v, adt, dt, trap, q_bias, k_bias, angles, d_skip, z):

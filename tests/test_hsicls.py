@@ -123,12 +123,24 @@ def test_every_scan_reports_its_recurrence_work_with_the_formula_for_its_lengths
         got, want = _scan_work(net, kind, dims)
         assert got == want > 0, spec["op"]
     # the new blocks, with the closed forms of their own shapes
-    net, _, _ = build({"op": "vss_block", "d_state": 16, "ssm_ratio": 2.0, "mlp_ratio": 4.0}, "map", (8, 9, 9))
-    assert _scan_work(net, "map", (8, 9, 9))[0] == per * 4 * 16 * 16 * 81  # 4 paths, 16 channels, 81 steps
-    net, _, _ = build({"op": "vim_block", "d_state": 8, "d_conv": 4, "expand": 1, "divide_out": 1}, "seq", (30, 16))
+    net, _, _ = build(
+        {"op": "vss_block", "d_state": 16, "ssm_ratio": 2.0, "mlp_ratio": 4.0}, "map", (8, 9, 9)
+    )
+    assert (
+        _scan_work(net, "map", (8, 9, 9))[0] == per * 4 * 16 * 16 * 81
+    )  # 4 paths, 16 channels, 81 steps
+    net, _, _ = build(
+        {"op": "vim_block", "d_state": 8, "d_conv": 4, "expand": 1, "divide_out": 1},
+        "seq",
+        (30, 16),
+    )
     assert _scan_work(net, "seq", (30, 16))[0] == 2 * per * 16 * 8 * 30  # two directions
     # Mamba-2's SSD is einsum-based: the FLOP counter already sees it, nothing is added
-    net, _, _ = build({"op": "mamba2_block", "d_state": 16, "d_conv": 4, "expand": 2, "headdim": 16, "chunk": 16}, "seq", (20, 16))
+    net, _, _ = build(
+        {"op": "mamba2_block", "d_state": 16, "d_conv": 4, "expand": 2, "headdim": 16, "chunk": 16},
+        "seq",
+        (20, 16),
+    )
     assert _scan_work(net, "seq", (20, 16)) == (0, 0)
 
 
@@ -141,7 +153,9 @@ def test_the_cost_model_adds_the_scan_work_to_the_counted_flops():
     with torch.no_grad(), FlopCounterMode(display=False) as fc:
         net.eval()(zcore.probe("seq", (20, 16), 1, "cpu"))
     assert total - int(fc.get_total_flops()) == SCAN_FLOPS_PER_STATE * 32 * 16 * 20
-    outside = cost.model_cost(net, (20, 16), kind="seq")["flops"]  # the recorder is not left switched on
+    outside = cost.model_cost(net, (20, 16), kind="seq")[
+        "flops"
+    ]  # the recorder is not left switched on
     assert outside == total
 
 
@@ -526,7 +540,13 @@ def test_the_balancing_loss_reaches_the_router_in_an_exported_package(moe_data, 
 
     from dlnet import standalone
 
-    cfg = _cfg(families.hsi({"family": "spectral_moe", "width": 16, "depth": 1, "dropout": 0.0}, (8, 5, 5)), "map", (8, 5, 5))
+    cfg = _cfg(
+        families.hsi(
+            {"family": "spectral_moe", "width": 16, "depth": 1, "dropout": 0.0}, (8, 5, 5)
+        ),
+        "map",
+        (8, 5, 5),
+    )
     (tmp_path / "model.py").write_text(standalone.source(cfg, moe_data["out_dim"]))
     root = core.__file__.rsplit("/", 1)[0]
     for name in ("core.py", "mlflow_log.py", "hsi_data.py"):
@@ -555,7 +575,9 @@ for aux in (0.0, 5.0):
 assert not any(k == 'dlnet' or k.startswith('dlnet.') for k in sys.modules)
 print(json.dumps(out))
 """
-    r = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True, check=False)
+    r = subprocess.run(
+        [sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True, check=False
+    )
     assert r.returncode == 0, r.stderr[-800:]
     out = json.loads(r.stdout.strip().splitlines()[-1])
     assert out["balance_loss_method"] is True
@@ -567,13 +589,17 @@ def test_slow_scan_families_get_few_configurations_in_a_search():
 
     prof = {"patch": 9, "n_features": 30, "n_classes": 16, "max_params": 10**9}
     cands = HSIPlugin().generate(prof, 8, 0)
-    count = lambda fam: sum(c["family"] == fam for c in cands)  # noqa: E731
+    count = lambda fam: sum(c["family"] == fam for c in cands)
     for fam, cap in SLOW_FAMILIES.items():
         assert 0 < count(fam) <= cap
-    assert count("spectralformer") > SLOW_FAMILIES["vim_hsi"]  # the cheap new families keep the full sample
+    assert (
+        count("spectralformer") > SLOW_FAMILIES["vim_hsi"]
+    )  # the cheap new families keep the full sample
     assert count("cnn2d") == 8
 
 
 def test_the_new_families_come_after_the_old_ones_so_old_draws_keep_their_order():
     hsi = list(families.DOMAINS["hsi"][0])
-    assert hsi.index("composed") < min(hsi.index(f) for f in ("vmamba", "vim_hsi", "spectralformer", "spectral_moe"))
+    assert hsi.index("composed") < min(
+        hsi.index(f) for f in ("vmamba", "vim_hsi", "spectralformer", "spectral_moe")
+    )

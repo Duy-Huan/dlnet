@@ -145,3 +145,16 @@ What already existed and was reused or left alone: `selective_scan` (extended to
 
 No new family beats `resnet2d`, and none gets within the noise of it. The band-token families (`spectralformer`, `vim_hsi`, `spectral_moe`, `spec_transformer`) are far below the convolutional ones at 20 epochs; whether that is under-training or the lack of a spatial inductive bias was not tested. The comparison does not isolate the MoE: `spectral_moe` differs from `spec_transformer` in its embedding and feed-forward layer together, and no dense-FFN control with the same embedding was run, so nothing here shows that the experts help. Not measured: more epochs, other cubes (only Indian Pines was run), block splits, larger widths, the grammar's own composition of these ops (the search may still pick them). The numbers are on CPU with a pixel split, which inflates OA.
 
+**Does the default search get worse?** `dlnet design` on Indian Pines (`--plugin hsi -b 5m --seed S --topk 3`, defaults otherwise: 3 block splits, `--zoo 12`, `--per-family 8`), on `dlnet` (the branch before this package) and on this branch, seeds 0 and 1, one container with 2 CPUs on a machine shared with other jobs (load average 10-28), time per family counted around `Pace.cost` (the probe: one timed training step) and `search._train_step` (`qa/reports/2.12.0/design_runs/`):
+
+| Run | candidates | finished (trained) | seconds on the 4 new families (of 300) | top-1 test OA (by validation) |
+|---|---|---|---|---|
+| `dlnet`, seed 0 | 188 | 13 | - | 0.489 |
+| branch before the cap below, seed 0 | 220 | 20 | 3.6 | 0.421 |
+| branch final, seed 0 | 208 | 6 | 0 | 0.415 |
+| `dlnet`, seed 1 | 188 | 6 | - | 0.497 |
+| branch before the cap, seed 1 | 220 | 7 | 0 | 0.491 |
+| branch final, seed 1 | 208 | 8 | 0 | 0.497 |
+
+What this shows and does not show: the branch never tries fewer candidates (208-220 against 188: the new families add 20 after the cap), and the new families took 0 to 1.2% of the budget, because a five-minute search is spent on the first families of the prior order (convolutional ones) and the new ones are probed late or not at all; no new family reached the top three. The number of candidates that finish varies from 6 to 26 between runs of the **same** tree, because the machine load changed during the runs, and the seed-0 top-1 test OA is 7 points lower on the branch (0.415-0.421 against 0.489) with the new families not involved: the zoo's random architectures are drawn from the registry's block lists, so adding ops changes those draws, and with two seeds and this load noise a 7-point difference of one run cannot be separated from that. Two runs per tree do not prove that the default search is unchanged. Protective measures taken: the new families are listed after `composed` (the random draws of every earlier family keep their order, `tests/test_hsicls.py`), and `vmamba` and `vim_hsi`, the two that are 30-60 times slower per step, get at most 2 sampled configurations each (`SLOW_FAMILIES` in `dlnet/plugins/hsi.py`; the other new families keep the full sample); the existing check that a run is only started when it is predicted to end before its deadline (`search.Pace`) applies to them as to every family. Not measured: longer budgets (30 minutes or more, where the probes of slow families would matter more), other cubes, more than two seeds.
+

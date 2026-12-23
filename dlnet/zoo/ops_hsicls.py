@@ -436,7 +436,9 @@ class MoEFFN(nn.Module):
         for e, expert in enumerate(self.experts):
             g, ti = full[..., e].topk(cap, 1)  # the cap tokens this expert weighs most, per sample
             ti = ti.unsqueeze(-1).expand(-1, -1, d)
-            y = expert(h.gather(1, ti)) * g.unsqueeze(-1)  # under autocast the experts answer in bf16
+            y = expert(h.gather(1, ti)) * g.unsqueeze(
+                -1
+            )  # under autocast the experts answer in bf16
             out = out.scatter_add(1, ti, y.to(out.dtype))
         return x + out
 

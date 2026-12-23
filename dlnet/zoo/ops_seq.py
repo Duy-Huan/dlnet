@@ -21,7 +21,9 @@ from .core import op
 from .ops_basic import CONV
 
 MAMBA_MAX_LEN = 256
-SCAN_FLOPS_PER_STATE = 3  # exp, decay multiply and add of the recurrence, per (channel, state, step)
+SCAN_FLOPS_PER_STATE = (
+    3  # exp, decay multiply and add of the recurrence, per (channel, state, step)
+)
 _scan_log: list[int] | None = None
 
 
