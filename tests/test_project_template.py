@@ -200,6 +200,16 @@ def test_git_state_in_a_subfolder_and_without_git_binary(proj, monkeypatch):
     assert runinfo.git_state(proj)["git"] is False
 
 
+def test_a_run_refuses_the_package_of_another_checkout(tmp_path):
+    package = Path(runinfo.__file__).resolve().parent.parent  # what Python imported here
+    runinfo.check_code(tmp_path)  # a checkout without a copy of the package: nothing to compare
+    own = tmp_path / "src" / package.name
+    own.mkdir(parents=True)
+    with pytest.raises(RuntimeError, match="would not measure the code of this checkout") as info:
+        runinfo.check_code(tmp_path)
+    assert str(package) in str(info.value) and str(own) in str(info.value)
+
+
 def test_config_loading_merges_and_validates(proj):
     exp = experiments.new_experiment(proj, "wider net")
     (proj / exp["config"]).write_text("id: E001\nmodel:\n  hidden: 64\ntrain:\n  epochs: 2\n")
