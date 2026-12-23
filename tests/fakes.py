@@ -13,6 +13,7 @@ import os
 import shlex
 import sys
 import threading
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -108,9 +109,7 @@ class FakeHttp:
                 n = int(self.headers.get("Content-Length") or 0)
                 body = self.rfile.read(n) if n else b""
                 fake.requests.append((self.command, self.path, body, dict(self.headers)))
-                status, payload = fake.routes.get(
-                    (self.command, self.path), (404, {"error": "no route"})
-                )
+                status, payload = fake.answer(self.command, self.path, body, dict(self.headers))
                 raw = json.dumps(payload).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
@@ -127,9 +126,79 @@ class FakeHttp:
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
+    def answer(self, method, path, body, headers):
+        """(status, JSON payload) of one request; subclasses script a whole service here."""
+        return self.routes.get((method, path), (404, {"error": "no route"}))
+
     def route(self, method, path, payload, status=200):
         self.routes[(method, path)] = (status, payload)
 
     def close(self):
-        self.server.shutdown()
-        self.server.server_close()
+        if self.server is not None:
+            self.server.shutdown()
+            self.server.server_close()
+            self.server = None
+
+
+class FakeMlflow(FakeHttp):
+    """A scripted MLflow tracking server (REST /api/2.0/mlflow/...): experiments, runs, metrics, params,
+    tags, artifacts (the artifact proxy). `auth` is the exact Authorization header it demands (else 401);
+    `fail` is a status every request answers (a server in trouble); `stop()` makes it unreachable."""
+
+    def __init__(self, auth: str | None = None):
+        self.experiments: dict = {}
+        self.runs: dict = {}
+        self.artifacts: dict = {}
+        self.auth, self.fail = auth, None
+        super().__init__()
+
+    def answer(self, method, path, body, headers):
+        if self.auth and headers.get("Authorization") != self.auth:
+            return 401, {"error_code": "UNAUTHENTICATED"}
+        if self.fail:
+            return self.fail, {"error_code": "INTERNAL_ERROR"}
+        route, _, query = path.partition("?")
+        if route.startswith("/api/2.0/mlflow-artifacts/artifacts/"):
+            self.artifacts[route.split("/artifacts/", 1)[1]] = body
+            return 200, {}
+        data = json.loads(body) if body else {}
+        name = route.removeprefix("/api/2.0/mlflow/")
+        if name == "experiments/get-by-name":
+            wanted = urllib.parse.parse_qs(query)["experiment_name"][0]
+            if wanted not in self.experiments:
+                return 404, {"error_code": "RESOURCE_DOES_NOT_EXIST"}
+            return 200, {"experiment": {"experiment_id": self.experiments[wanted], "name": wanted}}
+        if name == "experiments/search":
+            return 200, {
+                "experiments": [
+                    {"experiment_id": i, "name": n} for n, i in self.experiments.items()
+                ]
+            }
+        if name == "experiments/create":
+            self.experiments[data["name"]] = str(len(self.experiments) + 1)
+            return 200, {"experiment_id": self.experiments[data["name"]]}
+        if name == "runs/create":
+            rid = f"run{len(self.runs) + 1:03d}"
+            self.runs[rid] = {"experiment": data["experiment_id"], "status": "RUNNING", "name": data.get("run_name"),
+                              "metrics": [], "params": {}, "tags": {t["key"]: t["value"] for t in data["tags"]}}  # fmt: skip
+            return 200, {"run": {"info": {"run_id": rid, "experiment_id": data["experiment_id"]}}}
+        run = self.runs.get(data.get("run_id"))
+        if run is None:
+            return 404, {"error_code": "RESOURCE_DOES_NOT_EXIST"}
+        if name == "runs/log-batch":
+            run["metrics"] += data["metrics"]
+            run["params"].update({p["key"]: p["value"] for p in data["params"]})
+            run["tags"].update({t["key"]: t["value"] for t in data["tags"]})
+            return 200, {}
+        if name == "runs/update":
+            run["status"] = data["status"]
+            return 200, {"run_info": {"status": data["status"]}}
+        return 404, {"error_code": "ENDPOINT_NOT_FOUND"}
+
+    def metric(self, run_id, key):
+        """[(step, value)] of one metric of a run, in the order they arrived."""
+        return [(m["step"], m["value"]) for m in self.runs[run_id]["metrics"] if m["key"] == key]
+
+    def stop(self):
+        """The server goes away: the next request is refused."""
+        self.close()

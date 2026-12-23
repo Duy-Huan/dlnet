@@ -335,3 +335,23 @@ def test_a_slow_turn_is_followed_until_it_ends(ws, tmp_path, monkeypatch, capsys
     install(tmp_path, monkeypatch, "claude", {"fixture": "claude_tool_turn.jsonl", "sleep": 0.7})
     assert chat(ws, "--message", "Call dlnet_info") == 0
     assert capsys.readouterr().out.strip() == "9.9.9"
+
+
+def test_project_option_runs_the_agent_in_the_project_folder(ws, tmp_path, monkeypatch, capsys):
+    project = tmp_path / "thesis"
+    project.mkdir()
+    log = install(tmp_path, monkeypatch, "claude", {"fixture": "claude_tool_turn.jsonl"})
+    assert chat(ws, "--message", "hello", "--project", str(project)) == 0
+    assert calls(log)[0]["cwd"] == str(project.resolve())
+    # the DLNet tools still point at the workspace, not at the project
+    assert str(ws.resolve()) in "".join(calls(log)[0]["config"])
+    assert chat(ws, "--message", "again") == 0  # without --project: the workspace as before
+    assert calls(log)[1]["cwd"] == str(ws.resolve())
+
+
+def test_project_option_must_be_a_folder(ws, tmp_path, monkeypatch, capsys):
+    install(tmp_path, monkeypatch, "claude", {"fixture": "claude_tool_turn.jsonl"})
+    assert chat(ws, "--message", "x", "--project", str(tmp_path / "missing")) == 2
+    assert "project folder not found" in capsys.readouterr().err
+    assert cli.build_parser().parse_args(["chat", "--project", "p"]).project == "p"
+    assert cli.build_parser().parse_args(["chat"]).project is None

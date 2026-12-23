@@ -620,6 +620,7 @@ class Turn:
         preamble: str,
         attachments: list[str],
         timeout: int,
+        cwd: Path | None = None,
     ) -> None:
         self.id = uuid.uuid4().hex[:12]
         self.uid = uid
@@ -630,6 +631,7 @@ class Turn:
         self._permission, self._effort = permission, effort
         self._preamble, self._attachments = preamble, attachments
         self._timeout = timeout
+        self._cwd = cwd  # the agent's folder: a project, or None for the workspace
         self._cancel, self._expired = threading.Event(), threading.Event()
         self._started, self._finished = threading.Event(), threading.Event()
         self._lock = threading.Lock()
@@ -741,8 +743,9 @@ class Turn:
 
     def _execute(self, out: _Outcome) -> None:
         store, name = self._store, self._provider
-        cwd = store.root.parent
-        wiring = mcp_wiring.prepare(name, cwd, self._permission)
+        workspace = store.root.parent
+        cwd = self._cwd or workspace
+        wiring = mcp_wiring.prepare(name, workspace, self._permission)
         try:
             if wiring.note:
                 self._emit({"type": "notice", "message": wiring.note})
@@ -853,6 +856,7 @@ def start_turn(
     attachments: list[str] | tuple[str, ...] = (),
     preamble: str = "",
     timeout: int | None = None,
+    cwd: Path | str | None = None,
 ) -> Turn:
     """Send `text` to the chat's agent and return at once; read the answer with
     `store.read_events(uid, turn.events_from)`.
@@ -860,11 +864,16 @@ def start_turn(
     `provider`, `model`, `permission` and `effort`, when given, are saved in the session first.
     `preamble` (skills, a handoff summary) goes to the agent before the text and is not stored as
     part of the message. `attachments` are paths returned by `ChatStore.save_attachment`.
+    `cwd`, when given, is the folder the agent CLI runs in (a research project, so it reads that
+    project's `AGENTS.md`); DLNet's tools still work on the workspace. It must be an existing folder.
     Raises `ChatError` for an empty or terminal-only message or a bad attachment, `ChatNotFound` for
     an unknown chat and `ChatBusy` when the chat is already answering.
     """
     text = check_message(text)
     store.get(uid)
+    folder = Path(cwd).expanduser().resolve() if cwd is not None else None
+    if folder is not None and not folder.is_dir():
+        raise ChatError(f"project folder not found: {folder}")
     for rel in attachments:
         store.attachment_path(uid, rel)
     chosen = {"provider": provider, "model": model, "permission": permission, "effort": effort}
@@ -876,7 +885,7 @@ def start_turn(
             store, uid, text,
             provider=session.provider, model=session.model, permission=session.permission,
             effort=session.effort, preamble=preamble, attachments=list(attachments),
-            timeout=timeout or default_timeout(),
+            timeout=timeout or default_timeout(), cwd=folder,
         )  # fmt: skip
         turn.begin()
     turn.start()

@@ -19,6 +19,15 @@ class Entry:
 
 
 CATALOG: dict[str, Entry] = {
+    "E-MLFLOW-UNREACHABLE": Entry(
+        "The MLflow server did not answer within 3 seconds, or answered with an error.",
+        "Check the address with `dlnet mlflow status`; training is not affected, and "
+        "`dlnet mlflow sync` records the runs once the server is back.",
+    ),
+    "E-MLFLOW-AUTH": Entry(
+        "The MLflow server refused the token or the user name and password.",
+        "Set them again with `dlnet mlflow set --token ...` (or --username and --password).",
+    ),
     "E-PLUGIN-UNKNOWN": Entry(
         "The --plugin name is not one of the installed data plugins.",
         "Use --plugin auto, or one of the names listed in the message.",

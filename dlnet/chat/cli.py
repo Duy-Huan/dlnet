@@ -64,6 +64,11 @@ def add_parser(sub: Any) -> Any:
         "accept_edits = + file edits | full = everything, nothing is asked",
     )
     p.add_argument("--effort", choices=EFFORTS, help="reasoning effort of the agent")
+    p.add_argument(
+        "--project",
+        help="run the agent in this project folder (it reads the project's AGENTS.md); "
+        "DLNet's tools keep using --workspace",
+    )
     p.add_argument("--list", action="store_true", help="list the chats and stop")
     p.add_argument("--json", action="store_true", help="print JSON (one document per message)")
     p.add_argument(
@@ -158,7 +163,9 @@ def _send(
     """One message in an existing chat, shown as `--json` says; 0 when the answer came."""
     provider = settings.get("provider") or store.get(uid).provider
     preamble = skills.context_for(text, provider)  # the DLNet skills that fit the message, if any
-    turn = runner.start_turn(store, uid, text, timeout=args.timeout, preamble=preamble, **settings)
+    turn = runner.start_turn(
+        store, uid, text, timeout=args.timeout, preamble=preamble, cwd=args.project, **settings
+    )
     events = _follow(store, turn, args.json)
     doc = _document(store, turn, events)
     if args.json:

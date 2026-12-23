@@ -306,6 +306,9 @@ def _write_model_files(d, i, cfg, plugin, data) -> str:
     model.py is the network itself as plain PyTorch source (dlnet/standalone.py), checked against
     the searched model. Only if that is not possible: the spec interpreter + a copy of the zoo."""
     shutil.copy(HERE / "core.py", d / "core.py")
+    shutil.copy(
+        HERE / "mlflow_log.py", d / "mlflow_log.py"
+    )  # core.py imports it when MLflow is switched on
     shutil.copy(HERE / "inference.py", d / "inference.py")
     for name, src in plugin.extra_files.items():
         shutil.copy(src, d / name)

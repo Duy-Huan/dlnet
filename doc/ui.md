@@ -3,7 +3,7 @@
 The dashboard lets you use DLNet **through the interface alone**: pick a folder, import data, run every CLI command from a form, follow the log live, see every network you have designed, and manage the MCP server and AI clients (Claude Code, Codex, Antigravity). It reads and writes the same working directory as the CLI, so runs started in a terminal or by an AI show up here too. Every action shows the equivalent CLI command.
 
 ```bash
-dlnet ui                                    # opens http://127.0.0.1:8766 in the browser
+dlnet ui                                    # opens http://127.0.0.1:8780 in the browser
 dlnet ui --workspace ~/research/hsi-paper   # open a specific workspace
 dlnet ui --port 9000 --no-browser
 ```
@@ -41,14 +41,14 @@ The dashboard has a top bar: **Home | Projects | Editor | Toolbox | Examples | R
 | Section | Pages (hash) | What it is for |
 |---|---|---|
 | **Home** | Home `#/home`, More options (the full design form) `#/home/new` | drop data, pick target and budget, press Design; the latest runs |
-| **Projects** | `#/projects` (coming), Files `#/projects/files` | project folders (placeholder), the workspace files |
+| **Projects** | `#/projects`, New `#/projects/new`, Git & Sync `#/projects/git`, Worktrees `#/projects/worktrees`, GitHub `#/projects/github`, Health `#/projects/health`, Files `#/projects/files` | project repositories, git, GitHub, the workspace files |
 | **Editor** | `#/editor` (coming) | VS Code Server in the page (placeholder) |
 | **Toolbox** | `#/toolbox` (coming), Trials `#/toolbox/trials`, Jobs `#/toolbox/jobs`, Commands `#/toolbox/commands/<command>` | training, sweeps, Google Colab, logs, every CLI command |
 | **Examples** | `#/examples` (coming) | the example gallery (placeholder) |
 | **Results** | Runs `#/results`, Run detail `#/results/run/<name>`, Models `#/results/models`, Model detail `#/results/model/<run>/<package>` | what DLNet designed |
 | **Settings** | General `#/settings`, AI & MCP `#/settings/ai`, System `#/settings/system`, Workspace `#/settings/workspace` | theme, workspace, agents and the MCP server, this computer |
 
-The **Editor** page embeds an optional local VS Code Server (`dlnet ide`, loopback only, exact `frame-src` CSP, token kept in the workspace). The pages marked "coming" (Projects, Toolbox, Examples) are real pages that say what is coming and link to the page that does the job today. The **Chat dock** opens on the right of every page; it is empty until the chat package fills it. The **Jobs popover** lists the running jobs first, then the latest ones, and links to the full list.
+The **Editor** page embeds an optional local VS Code Server (`dlnet ide`, loopback only, exact `frame-src` CSP, token kept in the workspace). The pages marked "coming" (Toolbox, Examples) are real pages that say what is coming and link to the page that does the job today. The **Chat dock** opens on the right of every page; it is empty until the chat package fills it. The **Jobs popover** lists the running jobs first, then the latest ones, and links to the full list.
 
 Hashes of every earlier layout redirect to the pages above, so old links keep working: the five sections of v2.2-v2.8 (`#/start`, `#/start/new`, `#/start/workspace`, `#/designs`, `#/designs/run/<name>`, `#/designs/models`, `#/designs/model/...`, `#/lab`, `#/lab/jobs`, `#/lab/commands`, `#/files`, `#/connect`, `#/connect/system`) and the nine-page layout before (`#/overview`, `#/runs`, `#/run/<name>`, `#/models`, `#/model/...`, `#/jobs`, `#/commands`, `#/ai`, `#/system`, `#/new`, `#/workspace`). A hash that matches no page shows a "not found" page with links to Home, Results and Toolbox.
 
@@ -78,6 +78,13 @@ Hashes of every earlier layout redirect to the pages above, so old links keep wo
 
 ### Projects
 
+Projects are ordinary git repositories on this machine, registered in `~/.dlnet/projects.json` (`dlnet project open` / **Open folder**, or the wizard). The pages work on the *current project* (`?p=<path>`, else the last one used) and call `/api/projects/*`, which only serve registered projects. The same safety rules as the CLI apply (`dlnet/gitops`): there is **no force push and no delete of a remote repository or branch** in the dashboard; a push that is behind is refused; the first push is blocked by the project check unless a reason is given; reverting changes, dropping a stash and deleting a (merged) branch ask for confirmation; removing a worktree with changes needs its name typed; creating a GitHub repository and making one public or private need the visibility typed back, and the dialog names it.
+
+- **Projects** (`#/projects`): name, path, branch, changed files, GitHub link, sync state (up to date, commits to push, behind, diverged); **New project** and **Open folder**.
+- **New project** (`#/projects/new`): name and parent folder, empty or template, git init (first commit on `main`, work on `dev`), agent memory (`AGENTS.md`, `.agents/`), Git LFS patterns, GitHub none / public / private. If GitHub fails the local project is kept and the error is shown.
+- **Git & Sync** (`#/projects/git`): the commit graph (lanes, merges, tags, HEAD, a dashed row for uncommitted changes; click a commit for its files and diff), changes with checkboxes (**Commit**, **Commit and push**, **Push (n)**, **Pull**), branch switcher (uncommitted work is stashed on request), the live diff of a file with **Revert hunk** / **Revert file**, conflict choices per hunk while a merge is open, versions (tags; going back makes a new commit) and stash.
+- **Worktrees**, **GitHub** (issues, pull requests and releases are read-only; needs your own `gh` sign-in) and **Health** (`dlnet project check`: secrets, large files, misplaced data, LFS hints, `.gitignore` gaps).
+
 9. **Files**: the workspace file tree, drag and drop to upload (data into `data/`, `.yaml` into `papers/`), or **Import from this computer…**: browse any folder on the machine and copy files into the workspace (large data does not need to go through the browser). Click a file to see what DLNet recognizes it as (image, hyperspectral image, table...), its size, the number of classes; text files show their content. An empty workspace offers the import button.
 
 ### Settings
@@ -104,7 +111,7 @@ The DLNet skills (`dlnet skills`, the MCP tool `dlnet_skills`) have no page of t
 | Stdio through npx | `npx -y @winxkin/dlnet` | launcher package `@winxkin/dlnet` on npm; if npx cannot start it use the next line |
 | Stdio through the CLI | `dlnet mcp --stdio` | the agent starts DLNet itself and talks over stdin/stdout; needs `dlnet` on its PATH |
 | HTTP | the server URL plus `Authorization: Bearer <token>` | the token is hidden on screen until you press Show; Copy always copies the real one |
-| Podman | `podman run --rm -p 127.0.0.1:8765:8765 -v ./work:/workspace:Z -e DLNET_TOKEN=<token> dlnet serve --host 0.0.0.0 --workspace /workspace` | only the MCP server, in a container |
+| Podman | `podman run --rm -p 127.0.0.1:8781:8781 -v ./work:/workspace:Z -e DLNET_TOKEN=<token> dlnet serve --host 0.0.0.0 --workspace /workspace` | only the MCP server, in a container |
 
 The stdio entries are the transport of the native stdio feature and the npm launcher; the dashboard only shows the commands.
 

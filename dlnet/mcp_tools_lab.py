@@ -61,6 +61,13 @@ class LabTools:
             )
         return out
 
+    def tool_mlflow(self, a, progress, cancelled):
+        from . import mlflow_cli
+
+        if a.get("action", "status") == "sync":
+            return mlflow_cli.sync(self.ws.root, [str(i) for i in a.get("trials") or []])
+        return mlflow_cli.status(self.ws.root)
+
     def tool_env(self, a, progress, cancelled):
         act = a.get("action", "status")
         if act == "scan":

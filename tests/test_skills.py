@@ -35,6 +35,7 @@ EXPECTED = {
     "dlnet-troubleshoot",
     "dlnet-research-study",
     "dlnet-toolbox",
+    "dlnet-research-project",
 }
 SIZE_LIMIT = 7000  # characters of one skill: a model reads it whole
 
@@ -71,7 +72,7 @@ def write_skill(
 # ---------------------------------------------------------------------------------- shipped files
 
 
-def test_the_nine_skills_are_shipped():
+def test_the_skills_are_shipped():
     assert {s.name for s in skills.load_all()} == EXPECTED
 
 
@@ -315,7 +316,7 @@ def test_install_copies_marks_and_is_repeatable(tmp_path, capsys):
     dest = tmp_path / "skills"
     assert run_cli("install", "claude", "--dest", str(dest)) == 0
     out = capsys.readouterr().out
-    assert str(dest) in out and "10 skills" in out
+    assert str(dest) in out and "11 skills" in out
     for n in EXPECTED:
         f = dest / n / "SKILL.md"
         assert f.read_text(encoding="utf-8") == skills.get(n).text
@@ -366,7 +367,7 @@ def test_uninstall_removes_only_what_install_made(tmp_path, capsys):
     capsys.readouterr()
     assert run_cli("uninstall", "claude", "--dest", str(dest)) == 0
     out = capsys.readouterr().out
-    assert "9 skills" in out and "dlnet-troubleshoot" in out
+    assert "10 skills" in out and "dlnet-troubleshoot" in out
     assert (dest / "other" / "SKILL.md").read_text() == "keep"
     assert (dest / "dlnet-troubleshoot").is_dir() and not (dest / "dlnet-quickstart").exists()
     assert run_cli("uninstall", "claude", "--dest", str(tmp_path / "empty")) == 0

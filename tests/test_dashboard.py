@@ -107,8 +107,8 @@ def test_register_update_and_remove_keep_the_rest_of_the_file(home, client):
     else:
         f.write_text(json.dumps({"theme": "dark", "mcpServers": {"other": {"url": "http://o"}}}))
     assert mcp_clients.entry(client) is None
-    r = mcp_clients.connect(client, "http://127.0.0.1:8765/mcp", "tok")
-    assert r["entry"] == {"url": "http://127.0.0.1:8765/mcp", "auth": "Bearer tok"}
+    r = mcp_clients.connect(client, "http://127.0.0.1:8781/mcp", "tok")
+    assert r["entry"] == {"url": "http://127.0.0.1:8781/mcp", "auth": "Bearer tok"}
     backup = f.with_name(f.name + ".dlnet-backup")
     assert backup.exists() and "other" in backup.read_text()
     mcp_clients.connect(client, "http://127.0.0.1:9000/mcp", "tok2")  # replaces, does not duplicate
@@ -191,7 +191,7 @@ def test_client_states(home, monkeypatch):
     monkeypatch.setattr(
         mcp_clients.shutil, "which", lambda p: "/bin/" + p if p == "codex" else None
     )
-    srv = {"running": True, "url": "http://127.0.0.1:8765/mcp", "token": "tok"}
+    srv = {"running": True, "url": "http://127.0.0.1:8781/mcp", "token": "tok"}
     state = lambda seen, s=srv, now=1000.0: {
         r["client"]: r for r in mcp_clients.status(s, seen, now)
     }
@@ -396,7 +396,7 @@ def test_state_file_is_private_and_mcp_settings_persist(ui, tmp_path):
     srv, port = ui
     cfg = ui_server.mcp_settings()
     assert (
-        cfg["token"] and cfg["port"] == 8765 and ui_server.mcp_settings()["token"] == cfg["token"]
+        cfg["token"] and cfg["port"] == 8781 and ui_server.mcp_settings()["token"] == cfg["token"]
     )  # kept
     assert (ui_server.state_file().stat().st_mode & 0o777) == 0o600
     st, r = _req(
@@ -766,35 +766,35 @@ def test_container_settings_token_and_public_ports(ui, container, monkeypatch):
     with pytest.raises(ServiceError, match="DLNET_TOKEN"):
         ui_server.save_mcp_settings({"rotate_token": True})
     monkeypatch.delenv("DLNET_TOKEN")
-    assert ui_server.public_port(8765) == 8765
+    assert ui_server.public_port(8781) == 8781
     monkeypatch.setenv("DLNET_MCP_PUBLIC_PORT", "9001")
-    assert ui_server.public_port(8765) == 9001
+    assert ui_server.public_port(8781) == 9001
     monkeypatch.setenv("DLNET_MCP_PUBLIC_PORT", "x")
-    assert ui_server.public_port(8765) == 8765
+    assert ui_server.public_port(8781) == 8781
     m = ui_server.McpProcess()
-    m.cfg = {"port": 8765}
+    m.cfg = {"port": 8781}
     monkeypatch.setenv("DLNET_MCP_PUBLIC_PORT", "9001")
     st = m.status()
     assert (
         st["url"] == "http://127.0.0.1:9001/mcp"
-        and st["local_url"].endswith(":8765/mcp")
+        and st["local_url"].endswith(":8781/mcp")
         and st["container"]
     )
 
 
 def test_ui_answers_on_its_published_port_too(ui, container, monkeypatch):
     srv, port = ui
-    monkeypatch.setenv("DLNET_UI_PUBLIC_PORT", "18766")
+    monkeypatch.setenv("DLNET_UI_PUBLIC_PORT", "18780")
     assert (
-        _req(port, "GET", "/api/state", headers={**_tok(srv), "Host": "127.0.0.1:18766"})[0] == 200
+        _req(port, "GET", "/api/state", headers={**_tok(srv), "Host": "127.0.0.1:18780"})[0] == 200
     )
-    assert _req(port, "GET", "/", headers={"Host": "localhost:18766"})[0] == 200
+    assert _req(port, "GET", "/", headers={"Host": "localhost:18780"})[0] == 200
     assert (
         _req(
             port,
             "GET",
             "/api/state",
-            headers={**_tok(srv), "Host": "127.0.0.1:18766", "Origin": "http://localhost:18766"},
+            headers={**_tok(srv), "Host": "127.0.0.1:18780", "Origin": "http://localhost:18780"},
         )[0]
         == 200
     )
@@ -828,7 +828,7 @@ def test_container_mode_listens_wide_and_leaves_client_files_alone(
         lambda *a, **k: type("R", (), {"read": lambda s: b"{}"})(),
     )
     m = ui_server.McpProcess()
-    with socket.socket() as sk:  # a free port: another test's server may still hold 8765
+    with socket.socket() as sk:  # a free port: another test's server may still hold 8781
         sk.bind(("127.0.0.1", 0))
         free = sk.getsockname()[1]
     out = m.start(srv.app.ws.root, {"port": free, "lan": False})
