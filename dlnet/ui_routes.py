@@ -7,7 +7,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import __version__, cli_schema, mcp_tools
+from . import __version__, cli_schema, mcp_tools, ui_examples, ui_toolbox
+from . import projects_service as ps
 from .ui_app import browse, reveal
 from .ui_state import load_state, mcp_settings, save_mcp_settings
 
@@ -65,6 +66,15 @@ _GET_ROUTES = {
     },
     "/api/mcp": _api_mcp,
     "/api/ide": lambda app, q, body: app.ide_status(),
+    "/api/examples": lambda app, q, body: ui_examples.gallery(app),
+    "/api/examples/show": lambda app, q, body: ui_examples.show(app, q),
+    "/api/examples/results": lambda app, q, body: ui_examples.results(app, q),
+    "/api/toolbox": lambda app, q, body: ui_toolbox.catalog(q.get("domain", ""), q.get("q", "")),
+    "/api/toolbox/fn": lambda app, q, body: ui_toolbox.detail(q.get("name", "")),
+    "/api/toolbox/preview": lambda app, q, body: ui_toolbox.preview(q.get("name", "")),
+    "/api/toolbox/run_plot": lambda app, q, body: ui_toolbox.run_plot(
+        app.ws.root, q.get("run", ""), q.get("name", "")
+    ),
 }  # fmt: skip
 
 
@@ -89,7 +99,40 @@ _POST_ROUTES = {
     "/api/mcp/test": lambda app, q, body: app.mcp.test(),
     "/api/ide/start": lambda app, q, body: app.ide_start(body),
     "/api/ide/stop": lambda app, q, body: app.ide_stop(),
+    "/api/examples/open": lambda app, q, body: ui_examples.open_example(app, body),
+    "/api/examples/run": lambda app, q, body: ui_examples.run(app, body),
+    "/api/examples/run_all": lambda app, q, body: ui_examples.run_all(app, body),
 }  # fmt: skip
+
+
+# The Projects pages (dlnet/projects_service.py). Mutating routes are POST only; there is no route
+# for a force push or for deleting a remote repository or branch.
+_PROJECT_GET = {
+    "/api/projects": lambda app, q, body: ps.list_projects(),
+    "/api/projects/git": lambda app, q, body: ps.git_state(q.get("path"), int(q.get("limit") or 40)),
+    "/api/projects/diff": lambda app, q, body: ps.diff_of(q.get("path"), q.get("file"), q.get("rev")),
+    "/api/projects/worktrees": lambda app, q, body: ps.worktrees(q.get("path")),
+    "/api/projects/conflicts": lambda app, q, body: ps.conflicts(q.get("path")),
+    "/api/projects/github": lambda app, q, body: ps.github(q.get("path")),
+    "/api/projects/health": lambda app, q, body: ps.health(q.get("path")),
+}  # fmt: skip
+
+_PROJECT_POST = {
+    "/api/projects/new": lambda app, q, body: ps.new_project(body),
+    "/api/projects/open": lambda app, q, body: ps.open_project(body),
+    "/api/projects/commit": lambda app, q, body: ps.commit(body),
+    "/api/projects/push": lambda app, q, body: ps.push(body),
+    "/api/projects/pull": lambda app, q, body: ps.pull(body),
+    "/api/projects/revert": lambda app, q, body: ps.revert(body),
+    "/api/projects/resolve": lambda app, q, body: ps.resolve(body),
+    "/api/projects/branch": lambda app, q, body: ps.branch(body),
+    "/api/projects/stash": lambda app, q, body: ps.stash(body),
+    "/api/projects/version": lambda app, q, body: ps.version(body),
+    "/api/projects/worktree": lambda app, q, body: ps.worktree(body),
+    "/api/projects/visibility": lambda app, q, body: ps.visibility(body),
+}  # fmt: skip
+_GET_ROUTES |= _PROJECT_GET
+_POST_ROUTES |= _PROJECT_POST
 
 
 def _dispatch_api(app, method: str, path: str, q: dict, body: dict) -> dict | None:

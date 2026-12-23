@@ -34,15 +34,15 @@ Dashboard layout for owner review: [ui-layout-proposal.md](ui-layout-proposal.md
 | [v2.7.8](v2.7.8.md) | One capability list for CLI, MCP, dashboard and API, plus the public API facade | approved | - | v2.7.0 | - |
 | [v2.7.9](v2.7.9.md) | Package layout: design, data, lab, interfaces as subpackages | approved | - | v2.7.8 | - |
 | [v2.7.10](v2.7.10.md) | Toolbox plots: comparison, diagnostics and HSI figures | done | - | v2.7.5, v2.7.8 | 2.9.0 |
-| [v2.7.11](v2.7.11.md) | Vendored lib/: projects that run after a clean clone | approved | - | v2.7.2, v2.7.4, v2.7.5 | - |
+| [v2.7.11](v2.7.11.md) | Vendored lib/: projects that run after a clean clone | in-progress | vendor-core | v2.7.2, v2.7.4, v2.7.5 | 2.10.0 (CLI only) |
 | [v2.7.12](v2.7.12.md) | Labs: manifest, reproducibility record, cross-branch comparison, report and data pointers | approved | - | v2.7.2, v2.7.4, v2.7.11 | - |
 | [v2.7.13](v2.7.13.md) | Projects, second phase: commit graph, pull requests and issues | proposed | - | v2.7.4 | - |
 | [v2.7.14](v2.7.14.md) | AI center: the chat opens from any page with the context to help with merges, diffs and code | approved | - | v2.7.0, v2.7.4 | - |
 | [v2.7.15](v2.7.15.md) | Chat relay and quota failover: sessions hand work to each other, and a session moves to another provider when its quota runs out | approved | - | v2.7.0 | - |
 | [v2.8.0](v2.8.0.md) | More domain plugins: DLNet as a general tool | approved | - | v2.5.0 | - |
 | [v2.9.0](v2.9.0.md) | Dev, test and QA process hardening (learned from leafgit's process) | approved | - | v2.5.0 | - |
-| [v2.10.0](v2.10.0.md) | Research project: long-running project layout, MLflow tracking, Jupyter launcher, new ports | approved | - | v2.7.11 | - |
-| [v2.11.0](v2.11.0.md) | Experiment worktrees: one agent per experiment, merge into main only when it passes | approved | - | v2.10.0 | - |
+| [v2.10.0](v2.10.0.md) | Research project: long-running project layout, MLflow tracking, Jupyter launcher, new ports | in-progress | - | v2.7.11 | 2.10.0 |
+| [v2.11.0](v2.11.0.md) | Experiment worktrees: one agent per experiment, merge into main only when it passes | in-progress | exp-worktree | v2.10.0 | - |
 | [v2.12.0](v2.12.0.md) | Module library expansion: the source of design breakthroughs | in-progress | - | v2.5.0 | - |
 | [v2.13.0](v2.13.0.md) | Diffusion blocks and diffusion restoration for HSI | approved | - | v2.12.0 | - |
 | [v2.14.0](v2.14.0.md) | Search at library scale: predictor-guided design space exploration | approved | - | v2.12.0 | - |

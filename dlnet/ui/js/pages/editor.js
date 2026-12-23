@@ -2,8 +2,17 @@ import { api } from "../api.js";
 import { head, toast } from "../components.js";
 import { h, put, reload, statusEl, t } from "../core.js";
 
-export async function viewEditor(main) {
+/** The server URL opened on `folder` (the folder an example was opened into), or as it is. */
+function onFolder(url, folder) {
+  if (!folder) return url;
+  const u = new URL(url);
+  u.searchParams.set("folder", folder);
+  return u.toString();
+}
+
+export async function viewEditor(main, rest, params = {}) {
   const st = await api("GET", "/api/ide");
+  if (st.url) st.url = onFolder(st.url, params.folder);
 
   const statusLine = h("div", { class: "ide-bar card" });
   const info = h("div", { class: "row" },

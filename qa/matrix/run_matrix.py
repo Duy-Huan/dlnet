@@ -51,6 +51,7 @@ IMAGES = {
     "node": "docker.io/library/node:22-slim",
 }
 SKIP = 77
+NOT_RUN_RC = 78  # a step says "this cannot run here" (the agent journey without a signed-in AI CLI)
 EXPECT = re.compile(
     r"^(exit \d+|stdout (not )?contains: .*|stdout matches: .*|file \S+ (contains: .*|absent|exists))$"
 )
@@ -149,9 +150,11 @@ class Target:
 class ContainerTarget(Target):
     name = "container"
 
-    def __init__(self, image: str = IMAGES["fedora"], keep: bool = False) -> None:
+    def __init__(
+        self, image: str = IMAGES["fedora"], keep: bool = False, run_args: tuple | list = ()
+    ) -> None:
         super().__init__()
-        self.image, self.keep = image, keep
+        self.image, self.keep, self.run_args = image, keep, list(run_args)
         self.cname = f"dlnet-qm-{int(time.time() * 1000) % 10**9}"
 
     def start(self, pkgs, install_rpm=True):
@@ -162,7 +165,17 @@ class ContainerTarget(Target):
                 shutil.copy2(p, self.pkgdir / p.name)
             mounts = ["-v", f"{self.pkgdir}:{PKG_IN}:ro,Z"]
         rc, out = podman(
-            ["run", "-d", "--name", self.cname, *mounts, self.image, "sleep", "infinity"]
+            [
+                "run",
+                "-d",
+                "--name",
+                self.cname,
+                *self.run_args,
+                *mounts,
+                self.image,
+                "sleep",
+                "infinity",
+            ]
         )
         if rc:
             raise RuntimeError(f"cannot start the container: {out}")
@@ -330,6 +343,20 @@ def apply_pending(sc: dict, rc: int, out: str, problems: list[str]) -> Outcome |
     )  # fmt: skip
 
 
+def apply_not_run(sc: dict, rc: int, out: str) -> Outcome | None:
+    """Exit 78 of a scenario step is NOT RUN (never a failure): the precondition is the user's to meet."""
+    if rc != NOT_RUN_RC:
+        return None
+    return Outcome(
+        sc, "NOT RUN", rs.tail(out, 2).replace("\n", " ") or "precondition missing", log=out
+    )
+
+
+def split_serial(scs: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(parallel, serial): scenarios that use fixed ports (8780 / 8781) run one at a time, after the rest."""
+    return [s for s in scs if not s.get("serial")], [s for s in scs if s.get("serial")]
+
+
 def plan_upgrade(
     old: str | None, new: str | None, new_rpm: Path | None, old_rpm: Path | None
 ) -> tuple[str | None, str | None]:
@@ -395,6 +422,9 @@ def run_scenario(sc: dict, t: Target, ctx: dict, cache: dict, art_dir: Path) -> 
         try:
             t0 = time.time()
             rc, out = host.exec(pre + sc["steps"], sc["timeout"])
+            not_run = apply_not_run(sc, rc, out)
+            if not_run:
+                return not_run
             if rc == SKIP:
                 return Outcome(
                     sc,
@@ -638,8 +668,10 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  {sc['id']} -> {r.status} {r.reason[:160]}", flush=True)
                 return r
 
+            par, ser = split_serial(chosen)
             with cf.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-                results = list(pool.map(one, chosen))
+                results = list(pool.map(one, par))
+            results += [one(sc) for sc in ser]  # fixed ports: alone, after the parallel pool
             for k, cmd in {"Fedora": "cat /etc/fedora-release || cat /etc/os-release | head -2",
                            "dlnet": "dlnet --version"}.items():  # fmt: skip
                 env[k] = (t.exec(cmd, 60)[1].strip().splitlines() or ["?"])[0]

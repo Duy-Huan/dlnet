@@ -10,6 +10,7 @@ import copy
 import json
 import math
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -23,6 +24,15 @@ except ImportError:  # inside an exported package there is no budget
 
     def _spend(_epochs):
         return None
+
+
+try:  # MLflow tracking (dlnet/mlflow_log.py, copied next to this file in an exported package)
+    from . import mlflow_log as _mlflow
+except ImportError:  # an exported package
+    try:
+        import mlflow_log as _mlflow
+    except ImportError:  # a package exported before MLflow tracking existed
+        _mlflow = None
 
 
 # --------------------------------------------------------------------------- data
@@ -761,8 +771,23 @@ def _json_safe(x):
 
 def track_row(folder, row) -> None:
     """Append one line to <folder>/metrics.jsonl (one JSON object, flushed, so a viewer can follow it)."""
+    safe = _json_safe(row)
     with open(Path(folder) / "metrics.jsonl", "a", encoding="utf-8") as f:
-        f.write(json.dumps(_json_safe(row)) + "\n")
+        f.write(json.dumps(safe) + "\n")
+    _mlflow_call(folder, "row", safe)
+
+
+def _mlflow_call(folder, method: str, *args) -> None:
+    """Hand a row to the MLflow tracker when MLFLOW_TRACKING_URI is set. Tracking never stops training:
+    whatever goes wrong here is one warning, and nothing else."""
+    if _mlflow is None or not os.environ.get("MLFLOW_TRACKING_URI"):
+        return
+    try:
+        tracker = _mlflow.tracker(folder, resume=os.environ.get("DLNET_RESUME") == "1")
+        if tracker is not None:
+            getattr(tracker, method)(*args)
+    except Exception as e:  # noqa: BLE001 - see above
+        print(f"warning: MLflow tracking failed: {e}", file=sys.stderr)
 
 
 def truncate_metrics(folder, epoch: int) -> None:
@@ -792,8 +817,8 @@ def report_final(tr) -> None:
     print("test:", test)
     track = track_dir()
     if track is not None:
-        track_row(track, {"final": True, "val": val, "test": test})
         params = sum(p.numel() for p in tr.model.parameters())
+        track_row(track, {"final": True, "val": val, "test": test, "params": params})
         (track / "result.json").write_text(
             json.dumps(_json_safe({"val": val, "test": test, "params": params}))
         )
@@ -826,3 +851,6 @@ def save_artifacts(model, data, out_dir=".") -> None:
             "y_mean": data.get("y_mean"), "y_std": data.get("y_std"),
             "shape": data.get("shape"), "preprocess": data.get("preprocess")}  # fmt: skip
     (out / "preprocess.json").write_text(json.dumps(_plain(meta), indent=1))
+    track = track_dir()
+    if track is not None:
+        _mlflow_call(track, "model")  # weights go to MLflow only with DLNET_MLFLOW_MODEL=1

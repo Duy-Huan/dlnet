@@ -13,6 +13,7 @@ DLNet takes a dataset (tabular, image, time series, HSI, arrays...) and returns 
 - **Language: English everywhere** (code, comments, docs, commit messages, CHANGELOG, tests, UI strings). The dashboard is English only: the single string table is `dlnet/ui/i18n/en.json`. `tests/test_english_only.py` fails if any tracked text file (outside `ref/`, `papers/`, `examples/`) contains Vietnamese diacritics.
 - **Develop in containers with Podman** (not a host venv, not Docker). See "Podman workflow" below.
 - **Work flow (Orca):** every upgrade feature gets its own child worktree and its own agent, created from the integration worktree with `orca worktree create --name <feature> --parent-worktree active --agent claude --prompt "<brief>" --json` (never plain `git worktree`, never a shared checkout; one feature per worktree, no two agents in one worktree). The child works on its branch, runs the gates in Podman (`python scripts/ci_local.py --podman`), commits, then reports `merge_ready` to the parent with `orca orchestration send --type merge_ready`. The parent merges child branches into `dev` (resolving conflicts; docs/CHANGELOG/`doc/` updates belong to the feature's own commit), deletes the merged worktree, then tells the agent that owns `main` to run the GitHub release (the main agent runs `promote.yml` by hand with `workflow_dispatch`: it runs CI, opens and merges `dev -> main`, then calls `release.yml`, which tags and publishes; a push to `dev` only runs CI). Never push to `main`. Tags `vX.Y.Z` are created only by `release.yml`; never create, move or re-push one. In-process helper subagents (the Agent tool) are for read-only research only, not for changing the repo.
+- **Merge rule:** a branch reports `merge_ready` only when both `python scripts/ci_local.py --podman --full` and `python scripts/ci_local.py --podman --coverage` are green (`--coverage` is the CI `coverage` job: whole suite under coverage, combine, report with the 100% floor). Never start a second container on the same worktree while a gate runs.
 - Every user-visible change adds a line under `## [Unreleased]` in `CHANGELOG.md` in the same commit, and updates `README.md` plus at least one hand-written page in `doc/` (`user-guide.md`, `architecture.md`, `algorithms.md`). `doc/cli.md` and `doc/zoo.md` are generated: run `python scripts/gen_docs.py`, never edit by hand. `python scripts/release.py docs` and `tests/test_docs.py` check this.
 - **Test first, then code** (`skills/test-first`): write the failing test before the production code, for features, fixes and refactors alike; then prove coverage of the change (lines and branches at the 100% floor).
 - Tests never reach a real `podman`, `docker`, `dnf`, `gh`, `claude`, `codex` or `agy`: a guard in `tests/conftest.py` makes them "not installed"; use the `fake_bins` fixture (scripted answers, recorded calls) or `fake_http` (local scripted HTTP service), see `tests/fakes.py`.
@@ -44,6 +45,7 @@ Inside that shell (or with a host venv + `pip install -r requirements-dev.txt`):
 python scripts/ci_local.py --quick           # seconds: ruff check, ruff format --check, mypy, shellcheck, release/docs checks, hygiene tests
 python scripts/ci_local.py                   # default: quick + regression suite (~3 min), run before every push
 python scripts/ci_local.py --full            # all CI gates on Linux incl. e2e (10+ min)
+python scripts/ci_local.py --coverage        # the CI coverage job: unit + regression + e2e under coverage, floor 100%
 python scripts/ci_local.py --install         # git pre-push hook running the gates
 python -m pytest -q -m "not e2e"             # unit + regression
 python -m pytest -q -m regression            # regression only
@@ -63,7 +65,7 @@ The repo ships `Containerfile` (the product image: python:3.12-slim, torch CPU, 
 ```bash
 podman build -t dlnet -f Containerfile .
 podman run --rm -v ./work:/workspace:Z dlnet design --data data.csv --target y --budget 10m --out runs/a
-podman compose up -d                          # dashboard :8766 + MCP :8765, loopback only
+podman compose up -d                          # dashboard :8780 + MCP :8781, loopback only
 python scripts/test_container.py --engine podman
 ```
 

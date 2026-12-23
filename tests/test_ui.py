@@ -35,7 +35,7 @@ DYNAMIC = (
     "new.err.",
     "new.target_why.",
     "new.task.",
-    "coming.",
+    "toolbox.domain.",
 )
 
 
@@ -315,7 +315,7 @@ def test_modules_import_only_files_that_exist_and_names_they_export():
 
 def test_one_file_per_page_and_no_inline_app():
     pages = {k for k in _modules() if k.startswith("pages/")}
-    assert {"pages/home.js", "pages/coming.js", "pages/settings.js", "pages/runs.js", "pages/run.js", "pages/models.js", "pages/model.js",
+    assert {"pages/home.js", "pages/toolbox.js", "pages/examples.js", "pages/settings.js", "pages/runs.js", "pages/run.js", "pages/models.js", "pages/model.js",
             "pages/lab.js", "pages/jobs.js", "pages/files.js", "pages/connect.js",
             "pages/system.js", "pages/new.js", "pages/workspace.js"} <= pages  # fmt: skip
     assert not (UI / "app.js").exists()
@@ -324,7 +324,8 @@ def test_one_file_per_page_and_no_inline_app():
 
 
 SECTIONS = ["home", "projects", "editor", "toolbox", "examples", "results"]
-NEW_ROUTES = ("home", "home/new", "projects", "projects/files", "editor", "toolbox", "toolbox/trials",
+NEW_ROUTES = ("home", "home/new", "projects", "projects/new", "projects/git", "projects/worktrees",
+              "projects/github", "projects/health", "projects/files", "editor", "toolbox", "toolbox/trials",
               "toolbox/jobs", "toolbox/commands", "examples", "results", "results/run", "results/models",
               "results/model", "settings", "settings/ai", "settings/system", "settings/workspace")  # fmt: skip
 OLD_TO_NEW = {"start": "home", "start/new": "home/new", "start/workspace": "settings/workspace",
@@ -387,18 +388,15 @@ def test_every_redirect_lands_on_a_route_that_exists():
     assert not set(redirects) & routes  # an old key never shadows a live route
 
 
-def test_placeholder_pages_say_what_is_coming_and_link_today_pages():
-    d = _dicts()["en"]
-    coming = _modules()["pages/coming.js"]
-    for section in ("projects", "toolbox", "examples"):
-        assert f"{section}: () =>" in coming
-        for part in ("title", "lead", "soon"):
-            assert d[f"coming.{section}.{part}"].strip()
-    assert "ctaLink(" in coming  # real links, focusable
+def test_toolbox_and_examples_are_real_pages_and_no_placeholder_is_left():
     router = _modules()["router.js"]
-    for section in ("projects", "toolbox", "examples"):
-        assert f'viewComing("{section}")' in router
+    assert '"toolbox": { view: viewToolbox,' in router
+    assert '"examples": { view: viewExamples,' in router
     assert '"editor": { view: viewEditor,' in router  # the Editor is real: dlnet ide
+    assert '"projects": { view: viewProjects,' in router  # Projects is real (v2.10.0)
+    assert "viewComing" not in router and "pages/coming.js" not in _modules()
+    en = _dicts()["en"]
+    assert not [k for k in en if k.startswith("coming.")]
 
 
 def test_settings_holds_connect_system_theme_and_workspace():
@@ -550,6 +548,9 @@ def test_ui_command_starts_and_stops(tmp_path, monkeypatch, capsys):
         s.listen()
         busy = s.getsockname()[1]
         assert cli.main(["ui", "--port", str(busy), "--no-browser"]) == 2
+    assert "is in use by" in capsys.readouterr().err
+    # an address this machine does not have: the bind itself fails
+    assert cli.main(["ui", "--bind", "203.0.113.9", "--port", "0", "--no-browser"]) == 2
     assert "cannot listen" in capsys.readouterr().err
     assert ui_server.load_state()["recent"][0] == str((tmp_path / "w").resolve())
 

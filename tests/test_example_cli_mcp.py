@@ -326,3 +326,130 @@ def test_mcp_dlnet_example_schema_and_all_actions(tmp_path, monkeypatch):
         assert cp_part["files"] == ["example.py"]
     finally:
         svc.close()
+
+
+# ----------------------------------------------------------------------------- open --jupyter
+def _open_jupyter(capsys, dest, *extra):
+    return _run_cli(
+        capsys,
+        "example",
+        "open",
+        "tabular/sample_classification",
+        "--to",
+        str(dest),
+        "--jupyter",
+        *extra,
+    )
+
+
+def test_example_open_jupyter_starts_lab_in_the_lab_folder(tmp_path, capsys, fake_bins):
+    dest = tmp_path / "lab"
+    rc, out, err = _open_jupyter(capsys, dest, "--no-browser", "--port", "8899")
+    assert rc == 0 and "opened" in out
+    (argv,) = fake_bins.calls("jupyter")
+    assert argv[0] == "lab"
+    assert f"--ServerApp.root_dir={dest.resolve()}" in argv
+    assert "--ip=127.0.0.1" in argv and "--port=8899" in argv and "--no-browser" in argv
+    assert fake_bins.cwds("jupyter") == [str(dest.resolve())]
+    assert "warning" not in err.lower()
+
+
+def test_example_open_jupyter_defaults_are_loopback_and_browser(tmp_path, capsys, fake_bins):
+    _open_jupyter(capsys, tmp_path / "lab")
+    (argv,) = fake_bins.calls("jupyter")
+    assert "--ip=127.0.0.1" in argv
+    assert not any(a.startswith("--port") or a == "--no-browser" for a in argv)
+
+
+def test_example_open_jupyter_non_loopback_ip_warns(tmp_path, capsys, fake_bins):
+    rc, _, err = _open_jupyter(capsys, tmp_path / "lab", "--ip", "0.0.0.0")
+    assert rc == 0 and "--ip=0.0.0.0" in fake_bins.calls("jupyter")[0]
+    assert "warning" in err.lower() and "0.0.0.0" in err
+    _open_jupyter(capsys, tmp_path / "lab2", "--ip", "localhost")
+    assert "--ip=localhost" in fake_bins.calls("jupyter")[1]
+
+
+def test_example_open_jupyter_exit_code_is_passed_on(tmp_path, capsys, fake_bins):
+    fake_bins.script("jupyter", code=3)
+    rc, _, _ = _open_jupyter(capsys, tmp_path / "lab")
+    assert rc == 3
+
+
+def test_example_open_jupyter_json_prints_result_first(tmp_path, capsys, fake_bins):
+    rc, out, _ = _open_jupyter(capsys, tmp_path / "lab", "--json")
+    assert rc == 0 and json.loads(out)["example_id"] == "tabular/sample_classification"
+
+
+def test_example_open_jupyter_missing_names_the_extra(tmp_path, capsys, monkeypatch):
+    import importlib.util
+
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: None)
+    with pytest.raises(CliError) as e:
+        cli.main(
+            [
+                "example",
+                "open",
+                "tabular/sample_classification",
+                "--to",
+                str(tmp_path / "l"),
+                "--jupyter",
+            ]
+        )
+    assert e.value.error_id == "E-JUPYTER-MISSING"
+    assert "pip install jupyterlab" in str(e.value)
+
+
+def test_example_open_jupyter_falls_back_to_python_module(tmp_path, capsys, monkeypatch):
+    import importlib.util
+    import subprocess
+
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: object())
+    seen = {}
+
+    def fake_call(cmd, cwd=None):
+        seen["cmd"], seen["cwd"] = cmd, cwd
+        return 0
+
+    monkeypatch.setattr(subprocess, "call", fake_call)
+    rc, _, _ = _open_jupyter(capsys, tmp_path / "lab")
+    assert rc == 0 and seen["cmd"][1:3] == ["-m", "jupyterlab"]
+    assert seen["cwd"] == str((tmp_path / "lab").resolve())
+
+
+def test_example_open_jupyter_ctrl_c_is_clean(tmp_path, capsys, monkeypatch, fake_bins):
+    import subprocess
+
+    def boom(cmd, cwd=None):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(subprocess, "call", boom)
+    rc, _, _ = _open_jupyter(capsys, tmp_path / "lab")
+    assert rc == 130
+
+
+def test_example_jupyter_flags_need_jupyter(tmp_path, capsys):
+    with pytest.raises(CliError) as e:
+        cli.main(
+            [
+                "example",
+                "open",
+                "tabular/sample_classification",
+                "--to",
+                str(tmp_path / "l"),
+                "--no-browser",
+            ]
+        )
+    assert e.value.error_id == "E-ARGS-INVALID"
+
+
+def test_mcp_example_tool_has_no_open_action(tmp_path, monkeypatch):
+    """A server process must not spawn an interactive server: MCP has `copy`, not `open --jupyter`."""
+    from dlnet import mcp_tools
+    from dlnet.mcp_tools import ServiceError
+
+    svc = mcp_tools.Service(workspace=tmp_path / "ws")
+    with pytest.raises(ServiceError) as e:
+        svc.call("dlnet_example", {"action": "open", "example": "tabular/sample_classification"})
+    assert e.value.error_id == "E-ARGS-INVALID"

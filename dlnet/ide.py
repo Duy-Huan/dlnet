@@ -22,7 +22,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
-from . import cli_util, service
+from . import cli_util, ports, service
 
 SERVERS: tuple[str, ...] = ("openvscode-server", "code-server")
 LOOPBACK: str = "127.0.0.1"
@@ -292,6 +292,8 @@ def start(
             error_id="E-SERVER-STATE",
         )
     chosen_port = _pick_port(port)
+    if port and (busy := ports.busy_message(port, "dlnet ide", "--port")):
+        raise IdeError(busy, error_id="E-SERVER-STATE")
     tok_file = token_path(root)
     _write_private(tok_file, secrets.token_urlsafe(24))
     argv, extra_env = _build_argv(found["kind"], found["binary"], chosen_port, root, tok_file)

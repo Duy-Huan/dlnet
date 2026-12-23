@@ -10,10 +10,11 @@ and a code); `main()` prints the message once to stderr. Progress lines go to st
 from __future__ import annotations
 
 import argparse
+import errno
 import sys
 
 from . import __version__
-from .cli_util import BUDGET_HELP, EXIT_USAGE, CliError, log
+from .cli_util import BUDGET_HELP, EXIT_FAIL, EXIT_USAGE, CliError, log
 from .design_run import (  # noqa: F401 - the pipeline moved to design_run; names kept for callers
     _apply_cost_model,
     _budget_report,
@@ -223,7 +224,7 @@ def _budget_options(d) -> None:
     add_device_options(g)
     g.add_argument(
         "--threads", type=int, default=0,
-        help="CPU threads for torch, BLAS and OpenMP (0 = auto: free CPUs; fix it for identical reruns)",
+        help="CPU threads for torch, BLAS and OpenMP (0 = auto: free CPUs, or 1 with an epoch budget such as 400ep on a CPU so reruns are identical; set a number to override)",
     )  # fmt: skip
     g.add_argument(
         "--max-flops", help="drop candidates above this many forward FLOPs per sample, e.g. 50M"
@@ -396,14 +397,18 @@ def build_parser() -> argparse.ArgumentParser:
     from .toolbox import cli as toolbox_cli
 
     toolbox_cli.add_parser(sub)
+    from .vendor import cli as vendor_cli
+
+    vendor_cli.add_parser(sub)
     from .gitops import cli as gitops_cli
 
     gitops_cli.add_parsers(sub)
     from .toolbox.plot import cli as plot_cli
 
     plot_cli.add_parser(sub)
-    from . import colab_cli, env_cli, selfmanage_cli, start, sweep_cli, trials_cli
+    from . import colab_cli, env_cli, mlflow_cli, selfmanage_cli, start, sweep_cli, trials_cli
 
+    mlflow_cli.add_parser(sub)
     trials_cli.add_parser(sub)
     sweep_cli.add_parser(sub)
     env_cli.add_parser(sub)
@@ -494,6 +499,9 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+DISK_ERRNOS = {errno.ENOSPC, errno.EDQUOT, errno.EROFS, errno.EACCES, errno.EPERM}
+
+
 def main(argv=None) -> int:
     try:
         try:
@@ -512,6 +520,18 @@ def main(argv=None) -> int:
         except FileNotFoundError as e:  # a path given on the command line that is not there
             name = e.filename or str(e)
             raise CliError(f"file not found: {name}", EXIT_USAGE, error_id="E-FILE-MISSING") from e
+        except OSError as e:  # a full, read-only or not-yours disk anywhere in the run (BUG-018)
+            if e.errno not in DISK_ERRNOS:
+                raise
+            where = f" ({e.filename})" if e.filename else ""
+            verb = (
+                "cannot write"
+                if e.errno in (errno.ENOSPC, errno.EDQUOT, errno.EROFS)
+                else "no permission for"
+            )
+            raise CliError(
+                f"{verb}{where}: {e.strerror or e}", EXIT_FAIL, error_id="E-DISK-WRITE"
+            ) from e
     except CliError as e:  # the message AND the exit code (dlnet/cli_util.py): printed once
         print(f"dlnet: error: {e.message}", file=sys.stderr)
         if e.error_id:
@@ -637,6 +657,10 @@ def _dispatch_rest(args) -> int:
         from .toolbox import cli as toolbox_cli
 
         return toolbox_cli.run(args)
+    if args.cmd == "vendor":
+        from .vendor import cli as vendor_cli
+
+        return vendor_cli.run(args)
     if args.cmd in ("project", "git", "worktree", "github", "version"):
         from .gitops import cli as gitops_cli
 
@@ -661,6 +685,10 @@ def _dispatch_rest(args) -> int:
         return selfmanage_cli.run(args)
     if args.cmd == "colab":
         return colab_cli.run(args)
+    if args.cmd == "mlflow":
+        from . import mlflow_cli
+
+        return mlflow_cli.run(args)
     if args.cmd == "unfold":
         return unfold_run.run(args)
     if args.cmd == "gan":

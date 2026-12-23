@@ -28,7 +28,7 @@ import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import __version__, cli_util, mcp_clients, netutil
+from . import __version__, cli_util, mcp_clients, netutil, ports
 
 REPO = "Duy-Huan/DLNet"
 GITHUB_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
@@ -323,9 +323,11 @@ def running_servers() -> list[dict]:
     """DLNet servers on this machine: the dashboard port and the MCP port (from the state file)."""
     from . import ui_server
 
-    ports = sorted({int((ui_server.load_state().get("mcp") or {}).get("port") or 8765), 8766})
+    found = sorted(
+        {int((ui_server.load_state().get("mcp") or {}).get("port") or ports.MCP), ports.DASHBOARD}
+    )
     out = []
-    for port in ports:
+    for port in found:
         pid = listener_pid(port)
         if pid and pid != os.getpid() and "dlnet" in cmdline(pid).lower():
             out.append({"port": port, "pid": pid})

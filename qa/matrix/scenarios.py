@@ -16,6 +16,7 @@ import inventory
 DEFAULTS = {
     "axes": {}, "covers": [], "needs": [], "timeout": 300, "steps": "", "expect": [], "cleanup": "",
     "support": [], "reason": "", "human_steps": "", "isolated": False, "image": "", "tier": "automated", "pending": "",
+    "serial": False,
 }  # fmt: skip
 
 # what an operation touches, per entry point (inventory ids)
@@ -23,11 +24,18 @@ OP_CLI = {
     "design": ["cli:design"], "plan": ["cli:plan"], "trial": ["cli:trials"], "sweep": ["cli:sweep"],
     "report": ["cli:trials"], "paper-check": ["cli:paper"], "notebook": ["cli:notebook"],
     "standalone": ["cli:standalone"],
+    "example-open": ["cli:example"], "example-check": ["cli:example"], "example-run": ["cli:example"],
+    "toolbox-doc": ["cli:toolbox"], "plot": ["cli:plot"], "vendor-add": ["cli:vendor"],
+    "vendor-check": ["cli:vendor"], "project-new": ["cli:project"], "project-check": ["cli:project"],
+    "git-commit": ["cli:git"], "worktree-add": ["cli:worktree"], "ide-start": ["cli:ide"],
+    "mlflow-set": ["cli:mlflow"], "mlflow-status": ["cli:mlflow"],
 }  # fmt: skip
 OP_TOOL = {
     "design": "dlnet_design", "plan": "dlnet_plan", "check-spec": "dlnet_check_spec",
     "explain": "dlnet_explain", "trial": "dlnet_train", "sweep": "dlnet_sweep",
     "report": "dlnet_trial_report", "paper-check": "dlnet_paper", "export": "dlnet_export",
+    "example-open": "dlnet_example", "example-check": "dlnet_example", "example-run": "dlnet_example",
+    "toolbox-doc": "dlnet_toolbox", "mlflow-status": "dlnet_mlflow",
 }  # fmt: skip
 GROUPED = {
     "audio": ["plugin:audio", "plugin:grouped"],
@@ -38,7 +46,7 @@ GROUPED = {
     "pointset": ["plugin:pointset", "plugin:grouped"],
     "video": ["plugin:video", "plugin:grouped"],
 }
-PLUGIN_EXTRA = {"image": ["plugin:arrays"], "timeseries": ["plugin:arrays"], "segmentation": ["plugin:arrays"],
+PLUGIN_EXTRA = {"hsi-block-split": ["plugin:arrays"], "image": ["plugin:arrays"], "timeseries": ["plugin:arrays"], "segmentation": ["plugin:arrays"],
                 "graph": ["plugin:arrays"], "recsys": ["plugin:arrays"], "reconstruction": ["plugin:arrays"]}  # fmt: skip
 HUMAN_CHANNEL = {
     "npm": ("Node 18+: `npm install -g winxkin-dlnet-X.tgz`; with DLNet on PATH `@winxkin/dlnet` starts the stdio server (send an initialize line); "
@@ -400,6 +408,51 @@ def upgrade_scenarios() -> list[dict]:
     ]
 
 
+def journey_scenarios(spec: dict) -> list[dict]:
+    """J-<journey>-<entry>: every journey through every entry it can be driven by (axes.yaml `journeys`).
+
+    J5 needs a signed-in AI CLI (tier `agent`: NOT RUN without `--agent`, and NOT RUN again when the
+    target has no signed-in CLI, never a failure). J7 installs and removes the package itself, so it
+    runs in a fresh container. J6 needs the update path. J11 listens on the default ports 8780 / 8781
+    and so runs alone (`serial`). Real GitHub is the human-tier `J-J8-github`.
+    """
+    import journey_titles as jt
+
+    out = []
+    for jid, entries in spec["journeys"].items():
+        for e in entries:
+            kw: dict = {}
+            needs: list[str] = []
+            if jid == "J5":
+                kw["tier"] = "agent"
+            if jid == "J6":
+                needs.append("upgrade")
+            if jid == "J7":
+                kw.update(isolated=True, image="fedora")
+                needs.append("pkg:rpm")
+            if jid == "J11":
+                kw["serial"] = True
+            support = ["lib.py", "journey.py", *(["fake_mlflow.py"] if jid == "J9" else []),
+                       *(["port_holder.py"] if jid == "J11" else [])]  # fmt: skip
+            out.append(sc(
+                f"J-{jid}-{e}", f"journey {jid} via {e}: {jt.TITLES[jid]}", "J",
+                covers=jt.COVERS[jid], needs=needs, support=support, timeout=jt.TIMEOUT[jid],
+                steps=f'dlnet run-script "$SUPPORT/journey.py" {jid} {e}',
+                expect=["exit 0", f"stdout matches: JOURNEY_{jid}_{e.upper().replace('-', '_')} DONE ok=\\d+ bad=0"],
+                **kw,
+            ))  # fmt: skip
+    out.append(sc(
+        "J-J8-github", "journey J8 on a real GitHub account: project new --github create, push, branch protection, delete", "J",
+        tier="human", covers=["cli:github", "cli:project:--github"],
+        reason="needs a signed-in `gh` and creates and deletes a repository on the owner's account",
+        human_steps="`gh auth login`; `dlnet project new qa-gh --dest /tmp --git --github create --visibility private`; "
+                    "`dlnet git commit --repo /tmp/qa-gh -m x --all` then `dlnet git push --repo /tmp/qa-gh`; "
+                    "`dlnet project check --repo /tmp/qa-gh`; delete the repository with `dlnet github repo --op delete "
+                    "--confirm-delete` and check it is gone.",
+    ))  # fmt: skip
+    return out
+
+
 # ------------------------------------------------------------------ rows
 
 
@@ -445,6 +498,7 @@ def all_scenarios(spec: dict, rows: list[dict]) -> list[dict]:
     out += research2_scenarios()
     out += chat_scenarios()
     out += upgrade_scenarios()
+    out += journey_scenarios(spec)
     ax = spec["axes"]
 
     # exhaustive: entry x operation (every supported combination)

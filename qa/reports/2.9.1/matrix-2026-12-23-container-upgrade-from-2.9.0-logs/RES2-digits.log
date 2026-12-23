@@ -1,0 +1,30 @@
+NOTE dataset digits: 1797 samples, plugin image_classification, budget 150s
+OK the design finishes
+OK no traceback anywhere in the run
+OK wall clock stays within 1.35 x the budget (plus start-up)
+NOTE wall clock 149s for a 150s budget
+OK the leaderboard lists the requested Top-3
+OK classical reference baselines are listed
+OK the leaderboard has a Verdict section
+OK the verdict names the best reference and the noise
+OK the verdict states win / no win in words
+OK a claimed win is larger than the noise on validation and positive on test
+NOTE verdict: beats random_forest (val margin 0.0216, noise 0.00528, test margin 0.01178)
+NOTE top1 top1_vgg: val 0.99061 +/- 0.00528, test {'accuracy': 0.99275, 'balanced_accuracy': 0.99262, 'kappa': 0.99195, 'score': 0.99275}, params 103466
+OK every warning tells the researcher what to do (budget, flag or action)
+NOTE warning: Some models were trained only once: their +/- is the sampling error of the validation set, not run-to-run noise. A larger --budget repeats the finalists.
+NOTE warning: The Top-K models have different numbers of runs ([1, 3]): compare their means with care.
+NOTE warning: Only 11 of 124 candidates could be trained within the budget; raise --budget, or lower --zoo / --per-family, or use --seeds N.
+OK the Budget section records the thread count of the run (the user guide says it does; the result depends on it)
+OK results.tex and the training notebook are written
+OK a top1 package is exported
+OK the package's own tests pass (run without pytest, which the bundle lacks)
+OK train.py trains the package on the data
+NOTE train.py 6 epochs: 6s
+OK predict.py writes predictions
+OK the two epoch-budget designs finish
+BAD same seed, -b 400ep: the leaderboard repeats exactly: top-1 differs: top1_zoo_se val 0.99249 test {'accuracy': 0.99547, 'balanced_accuracy': 0.9954, 'kappa': 0.99497, 'score': 0.99547} vs top1_zoo_se val 0.99249 test {'accuracy': 0.99728, 'balanced_accuracy': 0.99722, 'kappa': 0.99698, 'score': 0.99728}
+OK same seed with --threads 1: the leaderboard repeats exactly
+OK another seed: the top-1 score stays within 3 x the reported noise
+NOTE seed 1 vs seed 2 (400ep): top1 top1_zoo_se 0.9925 vs top1_zoo_focal_block 0.9916 (noise 0.00528)
+RES2_DIGITS DONE ok=19 bad=1

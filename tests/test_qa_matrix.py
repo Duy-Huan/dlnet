@@ -272,6 +272,11 @@ def test_research_journey_script_knows_the_same_datasets():
     finally:
         sys.path.remove(str(path))
     assert set(mod.SETS) == {"digits", "wine", "breast-cancer", "diabetes", "hsi", "timeseries"}
+    import re
+
+    for text in ("No win is declared.", "**Inconclusive: x**", "**Not reliable: leaky split.**",
+                 "top1 beats the best", "No significant win"):  # fmt: skip
+        assert re.search(mod.VERDICT_WORDING, text, re.IGNORECASE), text
 
 
 # ------------------------------------------------------------------ pending features (Chat, v2.7.0)
@@ -424,3 +429,139 @@ def test_qa_hsi_scene_survives_the_default_block_split(tmp_path):
             got = np.unique(labels[keep & (sid == part)])
             assert len(got) == k, (seed, part, got.tolist())
     assert gt.size <= 64 * 64, "keep the scene small: the rows run it many times"
+
+
+# ------------------------------------------------------------------ v2.10.0: toolbox / git / MLflow / ports
+
+
+NEW_OPS = (
+    "example-open", "example-check", "example-run", "toolbox-doc", "plot", "vendor-add",
+    "vendor-check", "project-new", "project-check", "git-commit", "worktree-add", "ide-start",
+    "mlflow-set", "mlflow-status",
+)  # fmt: skip
+NEW_FAILURES = (
+    "gh-missing", "gh-not-signed-in", "git-conflict", "vendor-hand-edited", "ide-missing",
+    "jupyter-missing", "port-busy", "low-memory",
+)  # fmt: skip
+JOURNEYS = ("J1", "J2", "J3", "J4", "J5", "J6", "J7", "J8", "J9", "J11")
+
+
+def test_new_axis_values_exist(spec):
+    ax = spec["axes"]
+    assert set(NEW_OPS) <= set(ax["operation"])
+    assert set(NEW_FAILURES) <= set(ax["failure"])
+    assert "hsi-block-split" in ax["data"]
+    assert spec["data_plugin"]["hsi-block-split"] == "hsi"
+
+
+def test_new_operations_name_the_commands_that_exist_on_dlnet(inventory):
+    """No operation is marked pending: each one maps to a command of the parser (inventory)."""
+    row_extra = _support("row_extra")
+    assert set(row_extra.OPS) == set(NEW_OPS)
+    for op, info in row_extra.OPS.items():
+        assert f"cli:{info['command']}" in inventory, op
+        assert info["command"] in {i.split(":")[1] for i in inventory if i.startswith("cli:")}
+
+
+def test_every_failure_has_a_verdict_and_every_operation_gets_each_failure_it_allows(spec, matrix):
+    """(d) each operation has every failure branch `requires` allows, as a pairwise row."""
+    row = _support("row")
+    assert set(spec["axes"]["failure"]) == set(row.MUST_FAIL)
+    pairs = {(r["operation"], r["failure"]) for r in matrix["rows"]}
+    for op in spec["axes"]["operation"]:
+        for fail in spec["axes"]["failure"]:
+            if gen.allowed(spec, "operation", op, "failure", fail):
+                assert (op, fail) in pairs, f"{op} x {fail} has no row"
+    for fail in NEW_FAILURES:
+        ops = {o for o, f in pairs if f == fail}
+        assert ops, f"failure {fail} is in no row"
+
+
+def test_each_new_failure_is_allowed_only_where_it_means_something(spec):
+    ok = lambda op, f: gen.allowed(spec, "operation", op, "failure", f)
+    assert ok("project-new", "gh-missing") and not ok("design", "gh-missing")
+    assert ok("vendor-check", "vendor-hand-edited") and not ok("vendor-add", "vendor-hand-edited")
+    assert ok("ide-start", "ide-missing") and ok("ide-start", "port-busy")
+    assert ok("example-run", "jupyter-missing") and ok("design", "low-memory")
+    assert ok("git-commit", "git-conflict") and not ok("trial", "git-conflict")
+
+
+# ------------------------------------------------------------------ journeys x entries (exhaustive)
+
+
+def test_journeys_are_the_planned_set_and_entries_come_from_the_steps(spec):
+    journey = _support("journey")
+    assert tuple(spec["journeys"]) == JOURNEYS
+    assert tuple(journey.JOURNEYS) == JOURNEYS
+    for jid, entries in spec["journeys"].items():
+        assert entries == journey.valid_entries(jid), jid
+        assert entries, jid
+
+
+def test_journey_by_entry_is_exhaustive(spec, matrix):
+    ids = {s["id"]: s for s in matrix["scenarios"]}
+    for jid, entries in spec["journeys"].items():
+        for e in spec["axes"]["entry"]:
+            assert (f"J-{jid}-{e}" in ids) == (e in entries), (jid, e)
+    assert {s["group"] for s in ids.values() if s["id"].startswith("J-")} == {"J"}
+
+
+def test_journey_scenarios_are_runnable_and_tiered(matrix):
+    by_id = {s["id"]: s for s in matrix["scenarios"]}
+    j5 = [s for k, s in by_id.items() if k.startswith("J-J5-")]
+    assert j5 and all(s["tier"] == "agent" for s in j5)
+    assert by_id["J-J8-github"]["tier"] == "human"  # real GitHub only by hand
+    for k, s in by_id.items():
+        if k.startswith("J-") and s["tier"] != "human":
+            assert "journey.py" in s["steps"] and "journey.py" in s["support"]
+            assert any(e.startswith("stdout matches: JOURNEY_") for e in s["expect"]), k
+    assert by_id["J-J11-cli"]["serial"] is True  # they use the default ports 8780 / 8781
+    assert by_id["J-J9-cli"]["support"].count("fake_mlflow.py") == 1
+
+
+def test_dry_run_lists_every_journey_by_entry(spec, tmp_path, capsys):
+    rc = rm.main(["--dry-run", "--group", "J", "--report-dir", str(tmp_path), "--version", "9.9.9"])
+    assert rc == 0
+    report = next(tmp_path.glob("matrix-*-container.md")).read_text(encoding="utf-8")
+    for jid, entries in spec["journeys"].items():
+        for e in entries:
+            assert f"J-{jid}-{e}" in report, (jid, e)
+    assert "J-J8-github" in report and "human tier" in report
+
+
+def test_serial_scenarios_run_after_the_parallel_ones(matrix):
+    scs = [s for s in matrix["scenarios"] if s["id"] in ("J-J11-cli", "CLI-design", "J-J11-ui")]
+    par, ser = rm.split_serial(scs)
+    assert {s["id"] for s in ser} == {"J-J11-cli", "J-J11-ui"}
+    assert [s["id"] for s in par] == ["CLI-design"]
+
+
+def test_a_journey_that_needs_a_signed_in_cli_is_not_run_not_failed():
+    sc = {"id": "J-J5-mcp-stdio", "tier": "agent", "needs": [], "isolated": False}
+    out = rm.apply_not_run(sc, rm.NOT_RUN_RC, "no signed-in agent CLI")
+    assert out.status == "NOT RUN" and "signed-in" in out.reason
+    assert rm.apply_not_run(sc, 0, "") is None and rm.apply_not_run(sc, 1, "boom") is None
+
+
+# ------------------------------------------------------------------ hsi-block-split
+
+
+def test_qa_hsi_block_split_scene_keeps_every_class_in_every_part(tmp_path):
+    import numpy as np
+
+    from dlnet import hsi_data
+
+    lib = _support("lib")
+    out = lib.make_data("hsi-block-split", str(tmp_path))
+    z = np.load(out["path"])
+    gt = z["gt"]
+    assert out["plugin"] == "hsi" and gt.shape == (64, 64) and z["cube"].shape[:2] == gt.shape
+    for seed in (0, 1, 2):
+        _r, _c, labels, sid, keep, info = hsi_data.make_split(
+            gt, "block", seed, hsi_data.DEFAULT_FRAC["block"], 9, 16
+        )
+        assert len(info["classes"]) == 5
+        for part in (0, 1, 2):
+            assert len(np.unique(labels[keep & (sid == part)])) == 5, (seed, part)
+    argv = lib.design_argv(out, "o")
+    assert "--plugin" not in argv and argv[argv.index("-d") + 1] == out["path"]

@@ -115,6 +115,13 @@ OUTPUTS = {
     "dlnet_train": out({**JOB, "trial": S, "package": S, "val": O, "test": O, "params": I}),
     "dlnet_env": out(),
     "dlnet_colab_usage": out(),
+    "dlnet_mlflow": out(
+        {
+            "enabled": B,
+            "uri": {"type": ["string", "null"]},
+            "reachable": {"type": ["boolean", "null"]},
+        }
+    ),
     "dlnet_trials": out({"trials": {**A, "items": O}, "count": I}, ["trials"]),
     "dlnet_trial": out({"id": S, "status": S}),
     "dlnet_trial_curve": out({"rows": {**A, "items": O}}),
@@ -297,6 +304,15 @@ TOOLS = [
          "alerts against the user's thresholds and the balance history. Read this before starting a trial "
          "or sweep with backend colab; `estimate_hours` and `estimate_trials` add the expected cost of a batch.",
          {"refresh": {**B, "default": False}, "estimate_trials": I, "estimate_hours": {"type": "number"}}),
+    tool("dlnet_mlflow", "Record training runs on the user's MLflow server",
+         "`action` status (default): whether runs are recorded on an MLflow server (address, experiment, how "
+         "the user signs in, never the secrets) and whether the server answers. `action` sync: record the "
+         "finished trials that are not recorded yet (or not closed) on that server, optionally only the "
+         "given `trials`; safe to repeat. The server is set by the user with `dlnet mlflow set`; trials, "
+         "sweeps and `dlnet design` then record themselves. Errors: E-MLFLOW-UNREACHABLE, E-MLFLOW-AUTH.",
+         {"action": {**S, "enum": ["status", "sync"], "default": "status"},
+          "trials": {**A, "items": S, "description": "sync: trial ids (default: every finished trial)"}},
+         annotations={**RW, "idempotentHint": True, "openWorldHint": True}),
     tool("dlnet_trials", "List training trials",
          "The trials (real trainings of designed networks) of this workspace, newest first: id, status, network, "
          "data, hyperparameters, epochs done, best validation score, final scores, time. Filter by status "

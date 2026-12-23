@@ -13,7 +13,7 @@ Measurement conventions:
 |---|---|---|---|
 | R1 | Is there data leakage? | Read the `prepare` code of every plugin: normalization, PCA, imputation, HSI block splitting fit only on train; also check with an experiment, e.g. change the test labels and val must not change | No fit step uses val/test |
 | R2 | Is the "beats the baseline" verdict rule correct? | Read `export.verdict`; build edge cases (wins on val but loses on test, difference within noise) | "Win" only when better by more than noise on val **and** better on test |
-| R3 | Does the same command give the same result? | Run twice with `--budget Nep --threads 1` | Identical leaderboard |
+| R3 | Does the same command give the same result? | Run twice with `--budget Nep --seed S` (default threads: an epoch budget pins them to 1 on a CPU) | Identical leaderboard |
 | R4 | Is the ranking stable across seeds? | Same data, `--seed 0/1/2`: compare top-1 and the top-3 set | Top-1 is in the top-3 of the other seeds in ≥ 2/3 of cases; record Kendall tau |
 | R5 | Does val predict test? | Spearman(val_mean, test) over all finalists; test rank of the val top-1 | Spearman ≥ 0.5; the val top-1 is in the test top-3 |
 | R6 | Does the short-budget ranking hold under full training? | Retrain the top-K with `train.py` (e.g. 30–60 epochs), compare the order with the leaderboard | Spearman ≥ 0.5; top-1 still in the top-2 |

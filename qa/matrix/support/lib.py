@@ -295,6 +295,17 @@ def make_data(kind: str, directory: str) -> dict:
         cube = base[gt - 1] + rng.normal(scale=0.8, size=(h, w, 10))
         np.savez(out["path"], cube=cube.astype(np.float32), gt=gt)
         out["plugin"] = "hsi"
+    elif kind == "hsi-block-split":
+        # 64x64 = 4x4 blocks of the default block size 16; five classes in diagonal stripes two pixels
+        # wide, so the interior of every block (what a patch of 9 keeps) holds all five classes and
+        # whichever blocks the split sends to train, val and test, every class is in every part
+        h = w = 64
+        rr, cc = np.mgrid[0:h, 0:w]
+        gt = ((rr // 2 + cc // 2) % 5 + 1).astype(np.int64)
+        base = np.cumsum(rng.normal(size=(5, 10)), axis=1)
+        cube = base[gt - 1] + rng.normal(scale=0.8, size=(h, w, 10))
+        np.savez(out["path"], cube=cube.astype(np.float32), gt=gt)
+        out["plugin"] = "hsi"
     elif kind == "hsi-sr":
         yy, xx = np.mgrid[0:64, 0:64] / 64
         pats = np.stack(

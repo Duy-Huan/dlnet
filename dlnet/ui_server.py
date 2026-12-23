@@ -1,7 +1,7 @@
 """`dlnet ui`: the DLNet dashboard, on this machine only. Everything the CLI does, with buttons.
 
-    dlnet ui                                   # opens http://127.0.0.1:8766 in the browser
-    dlnet ui --workspace ~/research/hsi-paper --port 8766 --no-browser
+    dlnet ui                                   # opens http://127.0.0.1:8780 in the browser
+    dlnet ui --workspace ~/research/hsi-paper --port 8780 --no-browser
 
 Screens (doc/ui.md): overview, runs and run detail, models (every designed network), jobs and
 their live logs, data (files, upload, import from any folder of this computer), new run (with
@@ -34,7 +34,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import __version__, cli_util, envsetup, errors, netutil, service
+from . import __version__, cli_util, envsetup, errors, netutil, ports, service
 from .ui_app import (  # noqa: F401 - the dashboard moved to ui_* modules; names kept for callers
     IMPORTABLE,
     JOB_ID,
@@ -268,9 +268,10 @@ class Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    request_queue_size = 128  # the stdlib default of 5 resets a burst of clients (BUG-017)
 
 
-def make_server(workspace, port: int = 8766, bind: str = "127.0.0.1") -> Server:
+def make_server(workspace, port: int = ports.DASHBOARD, bind: str = "127.0.0.1") -> Server:
     srv = Server((bind, port), Handler)
     srv.app = App(Path(workspace), srv.server_address[1])  # type: ignore[attr-defined]
     return srv
@@ -282,11 +283,11 @@ def add_parser(sub):
     )
     p.add_argument("--workspace", help="folder with data/, runs/, papers/ (default: the last one used, "
                    "else ./dlnet-workspace)")  # fmt: skip
-    p.add_argument("--port", type=int, default=8766)
+    p.add_argument("--port", type=int, default=ports.DASHBOARD)
     p.add_argument("--no-browser", action="store_true", help="do not open the browser")
     p.add_argument("--bind", default=os.environ.get("DLNET_UI_BIND", "127.0.0.1"),
                    help="address to listen on (default 127.0.0.1; 0.0.0.0 inside a container, published "
-                   "on the host with -p 127.0.0.1:8766:8766). Requests must still name 127.0.0.1 / "
+                   "on the host with -p 127.0.0.1:8780:8780). Requests must still name 127.0.0.1 / "
                    "localhost and carry the page's token")  # fmt: skip
     return p
 
@@ -307,6 +308,9 @@ def auto_env(app: App) -> str | None:
 def run(args) -> int:
     recent = load_state().get("recent") or []
     ws = args.workspace or next((p for p in recent if Path(p).is_dir()), None) or "dlnet-workspace"
+    if msg := ports.busy_message(args.port, "dlnet ui"):
+        print(f"[ui] {msg}", file=sys.stderr)
+        return 2
     try:
         srv = make_server(ws, args.port, getattr(args, "bind", "127.0.0.1"))
     except OSError as e:

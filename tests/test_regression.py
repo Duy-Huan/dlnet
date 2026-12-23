@@ -9,6 +9,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -3372,3 +3373,513 @@ def test_settle_unread_body_drains_small_bodies_and_closes_for_the_rest():
                 {"Transfer-Encoding": "chunked"}):  # fmt: skip
         h = handler(hdr)
         assert netutil.settle_unread_body(h) is True and h.close_connection
+
+
+# ------------------------------------------------- fix-292: verdict wording and actionable warnings (QA 2.9.1)
+
+_ACTION = re.compile(
+    r"raise|lower|use|set|check|pass|increase|reduce|add|run again|if it is|try|with care",
+    re.IGNORECASE,
+)
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("flag", ["test_optimistic", "leaky_split"])
+def test_fix292_a_no_win_verdict_still_shows_how_close_it_was(flag):
+    """Inconclusive / not reliable keep "no win declared" but name the best reference and the noise."""
+    top, refs = _top(0.97, 0.005, 0.97), [_ref("rf", 0.80, 0.80)]
+    v = export.verdict(top, refs, 500, "classification", **{flag: True})
+    assert v["beats_reference"] is False
+    md = "\n".join(
+        export._leaderboard_md("classification", {"primary": "accuracy"}, [_row()], [], v, {})
+    )
+    section = md.split("## Verdict")[-1].split("\n## ")[0]
+    assert "rf" in section and "noise" in section
+    assert f"val margin {v['val_margin']} vs noise {v['val_noise']}" in section
+    assert f"test margin {v['test_margin']} vs noise {v['test_noise']}" in section
+    assert "beats the best reference" not in section
+
+
+@pytest.mark.regression
+def test_fix292_b_the_block_split_warning_says_what_to_do(hsi_npz, tmp_path):
+    block = _tiny_design(
+        hsi_npz, tmp_path / "b292", "--split", "block", "--block-size", "3", "--patch", "1"
+    )
+    w = next(x for x in block["warnings"] if "block split" in x)
+    assert "--seed" in w and _ACTION.search(w)
+
+
+@pytest.mark.regression
+def test_fix292_b_the_optimistic_test_warning_says_what_to_do(tabular_csv, tmp_path, monkeypatch):
+    from dlnet import design_run
+
+    real = design_run._build_folds
+    monkeypatch.setattr(design_run, "_build_folds", lambda *a: (real(*a)[0], True))
+    out = tmp_path / "o292"
+    rc = cli.main(["design", "--data", str(tabular_csv), "--target", "y", "--budget", "200ep",
+                   "--topk", "1", "--zoo", "2", "--per-family", "1", "--evolve", "0",
+                   "--cv-splits", "2", "--no-proxies", "--threads", "1",
+                   "--out", str(out)])  # fmt: skip
+    assert rc == 0
+    warns = json.loads((out / "leaderboard.json").read_text())["warnings"]
+    w = next(x for x in warns if x.startswith("Optimistic test numbers"))
+    assert "--cv-splits 1" in w and _ACTION.search(w)
+
+
+def test_bug_017_both_servers_queue_enough_connections_for_a_burst():
+    """qa-stress S3: 32 clients connecting at once got `Connection reset by peer` (7 to 11 of 200
+    calls) because ThreadingHTTPServer listens with a backlog of 5."""
+    from dlnet import mcp_http, ui_server
+
+    for cls in (mcp_http.Server, ui_server.Server):
+        assert cls.request_queue_size >= mcp_http.MAX_CONNECTIONS, cls
+
+
+@pytest.mark.parametrize("err", ["ENOSPC", "EDQUOT", "EROFS", "EACCES", "EPERM"])
+def test_bug_018_a_disk_or_permission_error_outside_the_export_is_one_line(err, capsys):
+    """qa-stress S6: a full disk during the search (the run cache) or a read-only workspace ended in
+    a Python traceback; it is `E-DISK-WRITE` with the path, like the export (BUG-007)."""
+    import errno
+
+    from dlnet.cli_util import CliError
+
+    def boom(argv=None):
+        raise OSError(
+            getattr(errno, err), os.strerror(getattr(errno, err)), "/ws/runs/x/cache.json"
+        )
+
+    from unittest import mock
+
+    with mock.patch.object(cli, "_main", boom), pytest.raises(CliError) as e:
+        cli.main(["doctor"])
+    assert e.value.error_id == "E-DISK-WRITE" and e.value.code == 1
+    assert "/ws/runs/x/cache.json" in e.value.message
+    # a permission error can come from a read too: it is not called a write failure
+    verb = "no permission for" if err in ("EACCES", "EPERM") else "cannot write"
+    assert e.value.message.startswith(verb)
+    assert "Traceback" not in capsys.readouterr().err
+
+
+def test_bug_018_other_os_errors_are_not_swallowed():
+    import errno
+    from unittest import mock
+
+    def boom(argv=None):
+        raise OSError(errno.ECONNRESET, "Connection reset by peer")
+
+    with mock.patch.object(cli, "_main", boom), pytest.raises(OSError):
+        cli.main(["doctor"])
+
+
+def test_bug_018_a_full_disk_during_the_search_is_one_line(tmp_path, monkeypatch):
+    import errno
+
+    from dlnet.cli_util import CliError
+
+    csv = _tab_csv(tmp_path / "d.csv")
+
+    def full(self, key, value):
+        raise OSError(errno.ENOSPC, "No space left on device", str(tmp_path / "o" / "cache"))
+
+    monkeypatch.setattr(search.RunCache, "put", full)
+    with pytest.raises(CliError) as e:
+        cli.main(["design", "-d", str(csv), "-t", "y", "--budget", "30ep", "--topk", "1", "--per-family", "1",
+                  "--zoo", "1", "--evolve", "0", "-o", str(tmp_path / "o")])  # fmt: skip
+    assert e.value.error_id == "E-DISK-WRITE" and "No space" in e.value.message
+
+
+@pytest.mark.regression
+def test_bug_019_git_commit_refuses_in_an_unresolved_merge(tmp_path):
+    """Was: `git commit --all` in a conflicted merge committed the conflict markers, exit 0."""
+    import subprocess
+
+    from dlnet.gitops import GitError, commit
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def git(*a, check=True):
+        return subprocess.run(
+            ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@e.invalid", *a],
+            capture_output=True, text=True, check=check,
+        )  # fmt: skip
+
+    git("init", "-q", "-b", "main")
+    (repo / "notes.txt").write_text("base\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "base")
+    git("checkout", "-q", "-b", "other")
+    (repo / "notes.txt").write_text("other\n")
+    git("commit", "-q", "-am", "other")
+    git("checkout", "-q", "main")
+    (repo / "notes.txt").write_text("main\n")
+    git("commit", "-q", "-am", "main")
+    git("merge", "other", check=False)
+    before = git("rev-parse", "HEAD").stdout
+    with pytest.raises(GitError, match=r"notes\.txt.*dlnet git resolve"):
+        commit.commit(repo, "x", all_files=True)
+    assert git("rev-parse", "HEAD").stdout == before
+
+
+@pytest.mark.regression
+def test_bug_020_ide_start_names_the_holder_of_a_busy_port(tmp_path, fake_bins, monkeypatch):
+    """Was: a busy --port waited 10 s and said code-server did not listen."""
+    import socket
+
+    from dlnet import ide
+
+    stub = tmp_path / "bin"
+    stub.mkdir()
+    marker = tmp_path / "started"
+    (stub / "code-server").write_text(f"#!/bin/sh\ntouch {marker}\nexec sleep 30\n")
+    (stub / "code-server").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{stub}{os.pathsep}{os.environ.get('PATH', '')}")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen(1)
+        port = s.getsockname()[1]
+        with pytest.raises(ide.IdeError, match="in use by") as ei:
+            ide.start(tmp_path, port=port)
+    assert ei.value.error_id == "E-SERVER-STATE"
+    assert not marker.exists()
+
+
+# ------------------------------------------------- fix-debt: QA 2.5.0 findings that never reached a release
+
+
+def test_bug_015_sigterm_stops_the_stdio_server_through_its_shutdown_path(tmp_path):
+    """BUG-015: SIGTERM killed `dlnet mcp --stdio` on the spot (exit -15, no `svc.close()`), so the
+    design job it had started kept running. It now ends like Ctrl-C: jobs are stopped, exit 0."""
+    import signal
+    import subprocess
+    import sys
+
+    p = subprocess.Popen(
+        [sys.executable, "-m", "dlnet", "mcp", "--stdio", "--workspace", str(tmp_path / "ws")],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )  # fmt: skip
+    p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}) + "\n")
+    p.stdin.flush()
+    assert json.loads(p.stdout.readline())["id"] == 1  # the server is up and serving
+    os.kill(p.pid, signal.SIGTERM)
+    err = p.stderr.read()
+    assert p.wait(timeout=30) == 0
+    assert "[mcp] stopping" in err
+
+
+def test_bug_001_update_names_a_missing_ca_store_instead_of_the_raw_ssl_error(monkeypatch, capsys):
+    """BUG-001 (the bare-image part; netutil.tls_context already finds a bundled CA file): on a
+    system with no CA store at all `dlnet update` printed urllib's raw CERTIFICATE_VERIFY_FAILED.
+    It now says what is missing and how to fix it; other network failures keep their message."""
+    import ssl
+    import urllib.error
+
+    from dlnet import selfmanage
+
+    def tls(*a, **k):
+        raise urllib.error.URLError(ssl.SSLCertVerificationError("certificate verify failed"))
+
+    monkeypatch.setattr(selfmanage, "check", tls)
+    assert cli.main(["update", "--check"]) == 2
+    err = capsys.readouterr().err
+    assert "CA certificates" in err and "SSL_CERT_FILE" in err and "dlnet doctor" in err
+
+    def offline(*a, **k):
+        raise urllib.error.URLError("name resolution failed")
+
+    monkeypatch.setattr(selfmanage, "check", offline)
+    assert cli.main(["update", "--check"]) == 2
+    err = capsys.readouterr().err
+    assert "name resolution failed" in err and "SSL_CERT_FILE" not in err
+
+
+def test_ux_001_an_epoch_budget_on_cpu_pins_auto_threads_to_one(monkeypatch):
+    """UX-001: `-b 400ep` promises the same leaderboard, but --threads 0 follows the machine load,
+    and the thread count changes the order of floating-point sums: two identical commands gave
+    top-1 0.98779 and 0.99249. An epoch budget on a CPU device resolves auto threads to 1; an
+    explicit --threads is honoured; a time budget keeps the idle-CPU default; a GPU is not pinned
+    (its arithmetic is not deterministic anyway, so pinning would only cost speed)."""
+    import argparse
+
+    import torch
+
+    from dlnet import design_run
+
+    cpu, cuda = torch.device("cpu"), torch.device("cuda")
+
+    def pick(budget, n, dev=cpu):
+        return design_run.thread_request(argparse.Namespace(budget=budget, threads=n), dev)
+
+    assert pick("400ep", 0) == (1, True)
+    assert pick("400ep", 4) == (4, False)  # the user chose
+    assert pick("10m", 0) == (0, False)  # time budget: auto as before (resolved later)
+    assert pick("400ep", 0, cuda) == (0, False)  # GPU: not pinned
+    assert pick("400ep", 0, torch.device("mps")) == (0, False)
+
+
+def test_ux_001_the_design_log_says_why_it_pinned_one_thread(tabular_csv, tmp_path, capsys):
+    argv = ["design", "--data", str(tabular_csv), "--target", "y", "--topk", "1", "--zoo", "1",
+            "--per-family", "1", "--evolve", "0", "--no-proxies", "--device", "cpu",
+            "--out", str(tmp_path / "o")]  # fmt: skip
+    assert cli.main([*argv, "--budget", "20ep"]) == 0
+    line = next(x for x in capsys.readouterr().err.splitlines() if x.startswith("[threads]"))
+    assert line.startswith("[threads] 1 ") and "epoch budget" in line and "repeats exactly" in line
+    assert (
+        cli.main([*argv, "--budget", "20ep", "--threads", "2", "--out", str(tmp_path / "p")]) == 0
+    )
+    line = next(x for x in capsys.readouterr().err.splitlines() if x.startswith("[threads]"))
+    assert line.startswith("[threads] 2 ") and "epoch budget" not in line
+
+
+def _verdict_text(top, refs, n_val=500, y_val=None, primary="accuracy"):
+    v = export.verdict(top, refs, n_val, "classification", primary)
+    data = {"primary": primary, "yva": np.asarray(y_val if y_val is not None else [0, 1])}
+    md = "\n".join(export._leaderboard_md("classification", data, [_row()], [], v, {}))
+    return v, md.split("## Verdict")[-1].split("\n## ")[0]
+
+
+def test_ux_002_a_top1_far_below_the_reference_is_called_worse_not_just_no_win():
+    """UX-002: val 0.18 against a reference at 0.97 read "No significant win ... still valid to
+    try". When the margin is negative beyond the noise the verdict now says top1 is worse than the
+    reference, with the numbers. The rule (beats_reference) and the JSON fields are unchanged."""
+    top, refs = _top(0.18, 0.08, 0.19), [_ref("random_forest", 0.97, 0.98)]
+    v, text = _verdict_text(top, refs)
+    assert v["beats_reference"] is False and v["val_margin"] < -v["val_noise"]
+    assert "worse than the best reference (random_forest)" in text
+    assert str(v["val_margin"]) in text and str(v["val_noise"]) in text
+    assert "still valid to try" not in text
+    assert set(v) == {"beats_reference", "single_seed", "indicative_win", "leaky_split",
+                      "test_optimistic", "seed_counts", "unequal_seeds", "val_margin", "val_noise",
+                      "test_margin", "test_noise", "top1_val", "best_reference",
+                      "best_reference_val"}  # fmt: skip
+
+    # a margin inside the noise keeps the old wording
+    v, text = _verdict_text(_top(0.84, 0.02, 0.85), [_ref("rf", 0.85, 0.86)])
+    assert "No significant win" in text and "worse than" not in text
+
+
+def test_ux_002_a_top1_at_the_majority_class_score_is_flagged():
+    y = [0] * 80 + [1] * 20  # the majority class holds 0.80 of the validation labels
+    top, refs = _top(0.80, 0.03, 0.8), [_ref("rf", 0.95, 0.95)]
+    _, text = _verdict_text(top, refs, y_val=y)
+    assert "majority-class score 0.8" in text and "not better than always predicting" in text
+    _, text = _verdict_text(_top(0.9, 0.03, 0.9), [_ref("rf", 0.95, 0.95)], y_val=y)
+    assert "majority-class" not in text
+    # balanced accuracy: chance is 1 / classes
+    _, text = _verdict_text(_top(0.5, 0.03, 0.5), [_ref("rf", 0.9, 0.9)], y_val=y,
+                            primary="balanced_accuracy")  # fmt: skip
+    assert "chance score 0.5" in text
+    # no chance score for other metrics or for multi-output labels: no flag, no crash
+    _, text = _verdict_text(_top(-1.0, 0.1, -1.0), [_ref("rf", -0.5, -0.5)], primary="neg_rmse")
+    assert "chance" not in text and "majority" not in text
+    _, text = _verdict_text(top, refs, y_val=np.zeros((4, 2), dtype=int))
+    assert "majority" not in text
+
+
+def test_ux_004_the_package_report_says_how_to_run_its_tests(tabular_csv, tmp_path):
+    out = tmp_path / "o"
+    _tiny_design(tabular_csv, out, "--target", "y")
+    report = next(out.glob("top1_*/report.md")).read_text()
+    assert "pip install pytest" in report and "pytest tests" in report
+
+
+def test_fix292_e_a_different_seed_gives_a_different_block_layout(hsi_npz):
+    """The block-split warning tells the user to repeat the design with another --seed. Checked
+    end to end through the plugin (args.seed -> hsi_data.build -> make_split): the train / val /
+    test pixels differ between seeds, and the same seed repeats exactly."""
+    plugin = plugins.get_plugin("hsi")
+    parser = cli.build_parser()
+
+    def split_of(seed):
+        a = parser.parse_args(["design", "--data", str(hsi_npz), "--split", "block",
+                               "--block-size", "3", "--patch", "1", "--seed", str(seed)])  # fmt: skip
+        d = plugin.prepare(a)
+        return [d["Xnp"][k].tobytes() for k in ("tr", "va", "te")]  # which pixels went where
+
+    assert split_of(1) == split_of(1)
+    assert split_of(1) != split_of(2)
+
+
+def test_ux_002_the_original_story_single_seed_far_below_the_reference():
+    """UX-002 as reported: 25ep, ONE run, val 0.18122 +/- 0.08113 against random_forest at
+    0.96901 (margin -0.78779). The single-seed text said only "the margins do not exceed the noise"
+    and hid that top1 is far below. It keeps its caveat, declares no win, and now says so. The
+    optimistic and leaky texts get the same sentence."""
+    top, refs = _top(0.18122, 0.08113, 0.18931), [_ref("random_forest", 0.96901, 0.98098)]
+    for kw in ({"seed_counts": [1, 1]}, {"test_optimistic": True}, {"leaky_split": True}):
+        v = export.verdict(top, refs, 1000, "classification", **kw)
+        data = {"primary": "accuracy", "yva": np.asarray([0, 1])}
+        md = "\n".join(export._leaderboard_md("classification", data, [_row()], [], v, {}))
+        text = md.split("## Verdict")[-1].split("\n## ")[0]
+        assert v["beats_reference"] is False and v["val_margin"] < -v["val_noise"]
+        assert "below the reference by more than the noise estimate" in text, kw
+        assert "0.96901" in text
+    v = export.verdict(top, refs, 1000, "classification", seed_counts=[1, 1])
+    md = "\n".join(export._leaderboard_md("classification", data, [_row()], [], v, {}))
+    assert "Indicative, single seed" in md and "No win is declared" in md
+    # a single seed inside the noise does not get the sentence
+    v = export.verdict(_top(0.84, 0.02, 0.85), [_ref("rf", 0.85, 0.86)], 500, "classification",
+                       seed_counts=[1, 1])  # fmt: skip
+    md = "\n".join(export._leaderboard_md("classification", data, [_row()], [], v, {}))
+    assert "below the reference" not in md
+
+
+# ---- merge of the Examples and Toolbox pages (2.10): review findings ----------------------------
+import test_ui as _test_ui
+
+_ui_fixture = _test_ui.ui  # the dashboard server fixture of test_ui.py
+ui = _ui_fixture
+
+
+def _ui_post(srv, port, path, body):
+    return _test_ui._req(port, "POST", path, body, {"X-DLNet-Token": srv.app.token})
+
+
+def test_examples_open_refuses_a_name_that_would_break_the_project_files(ui, tmp_path):
+    srv, port = ui
+    ok = {"id": "tabular/sample_classification", "dest": str(tmp_path / "a")}
+    st, b = _ui_post(srv, port, "/api/examples/open", {**ok, "name": "x\nevil: 1"})
+    assert st == 400 and b["error_id"] == "E-ARGS-INVALID"
+    assert not (tmp_path / "a").exists()
+
+
+def test_examples_open_refuses_a_relative_destination(ui):
+    srv, port = ui
+    st, b = _ui_post(srv, port, "/api/examples/open",
+                     {"id": "tabular/sample_classification", "dest": "relative/dir"})  # fmt: skip
+    assert st == 400 and b["error_id"] == "E-ARGS-INVALID"
+
+
+def test_examples_open_refuses_a_github_target_that_looks_like_an_option(ui, tmp_path):
+    srv, port = ui
+    st, b = _ui_post(srv, port, "/api/examples/open", {"id": "tabular/sample_classification",
+                     "dest": str(tmp_path / "a"), "github": "-x/y"})  # fmt: skip
+    assert st == 400 and b["error_id"] == "E-ARGS-INVALID"
+
+
+def test_examples_registry_naming_an_unknown_example_does_not_break_the_gallery(ui, tmp_path):
+    import json
+
+    srv, port = ui
+    (tmp_path / "gone").mkdir()
+    reg = srv.app.ws.root / "examples" / "opened.json"
+    reg.parent.mkdir(parents=True, exist_ok=True)
+    reg.write_text(json.dumps({"opened": [{"example_id": "no/such", "name": "n",
+                   "dest": str(tmp_path / "gone"), "opened": 1}]}), encoding="utf-8")  # fmt: skip
+    st, body = _test_ui._req(port, "GET", "/api/examples", None, {"X-DLNet-Token": srv.app.token})
+    assert st == 200 and body["mine"] == []
+
+
+def test_toolbox_sanitiser_drops_elements_outside_the_svg_namespace():
+    from dlnet import ui_toolbox
+
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" xmlns:h="http://www.w3.org/1999/xhtml">'
+           '<h:img src="http://evil/x.png"/><rect width="1" height="1"/></svg>')  # fmt: skip
+    out = ui_toolbox.sanitize_svg(svg)
+    assert "evil" not in out and "img" not in out and "<rect" in out
+
+
+def test_examples_run_run_all_and_runall_use_the_frozen_program_not_python(
+    ui, tmp_path, monkeypatch
+):
+    """Installed rpm/deb/setup.exe: sys.executable is the dlnet program, so `dlnet example.py` or
+    `dlnet -c ...` would fail; the scripts go through its `run-script` command."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from dlnet import example_runall
+
+    srv, port = ui
+    ok = _ui_post(srv, port, "/api/examples/open",
+                  {"id": "tabular/sample_classification", "dest": str(tmp_path / "f")})  # fmt: skip
+    assert ok[0] == 200
+    folder = str((tmp_path / "f").resolve())
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", "/opt/dlnet/dlnet")
+    seen = []
+    monkeypatch.setattr(srv.app.svc.jobs, "submit",
+                        lambda kind, argv, **kw: seen.append(argv) or type("J", (), {"id": "j1"})())  # fmt: skip
+    assert _ui_post(srv, port, "/api/examples/run", {"path": folder})[0] == 200
+    assert _ui_post(srv, port, "/api/examples/run_all", {})[0] == 200
+    assert seen[0] == ["/opt/dlnet/dlnet", "run-script", "example.py"]
+    script = Path(seen[1][2])
+    assert seen[1][:2] == ["/opt/dlnet/dlnet", "run-script"] and seen[1][3:] == [folder]
+    assert "-c" not in seen[1] and "example_runall" in script.read_text()
+    calls = []
+    monkeypatch.setattr(subprocess, "run",
+                        lambda argv, **kw: calls.append(argv) or type("R", (), {"returncode": 0})())  # fmt: skip
+    assert example_runall.main([folder]) == 0
+    assert calls == [["/opt/dlnet/dlnet", "run-script", "example.py"]]
+
+
+def test_opened_registry_is_replaced_atomically(ui, tmp_path, monkeypatch):
+    import os
+
+    srv, port = ui
+    reg = srv.app.ws.root / "examples" / "opened.json"
+    assert _ui_post(srv, port, "/api/examples/open",
+                    {"id": "tabular/sample_classification", "dest": str(tmp_path / "a")})[0] == 200  # fmt: skip
+    before = reg.read_text()
+
+    def boom(src, dst):
+        raise OSError("crash between write and replace")
+
+    monkeypatch.setattr(os, "replace", boom)
+    _ui_post(srv, port, "/api/examples/open",
+             {"id": "tabular/sample_classification", "dest": str(tmp_path / "b")})  # fmt: skip
+    assert reg.read_text() == before  # the old list is intact
+
+
+def test_bug_021_no_install_hint_names_the_dlnet_package_of_an_index():
+    """`dlnet` is not on PyPI (releases are on GitHub and npm): `pip install "dlnet[notebook]"` fails
+    today, and would install a stranger's package the day somebody registers the name."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    texts = [
+        p
+        for p in [*root.glob("dlnet/**/*"), *root.glob("doc/*.md"), root / "README.md"]
+        if p.suffix in (".py", ".md", ".json", ".js") and p.is_file()
+    ]  # fmt: skip
+    # allowed: `pip install "dlnet[design] @ <wheel url>"`, a local path or a wheel file
+    bad = re.compile(r"""pip install (?:-\S+ )*[\\'"]*dlnet(?:\[\w+\])?(?!\s*@|[\w/\[-])""")
+    hits = [f"{p.relative_to(root)}: {m.group(0)}" for p in texts for m in bad.finditer(p.read_text(encoding="utf-8"))]  # fmt: skip
+    assert len(texts) > 200 and hits == []
+    assert bad.search('pip install "dlnet[notebook]"') and bad.search("pip install -U dlnet")
+    assert not bad.search('pip install "dlnet[design] @ https://x/y.whl"')
+    assert not bad.search("pip install dlnet-2.10.0-py3-none-any.whl")
+
+
+def test_bug_021_the_installed_program_does_not_advise_pip_for_notebook_packages(monkeypatch):
+    import sys
+
+    from dlnet.notebook import sync
+
+    with pytest.raises(sync.MissingNotebookExtra, match="pip install no_such_pkg_a no_such_pkg_b$"):
+        sync.require_notebook_extra("no_such_pkg_a", "no_such_pkg_b")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    with pytest.raises(sync.MissingNotebookExtra) as e:
+        sync.require_notebook_extra("no_such_pkg_a")
+    assert "pip install" not in str(e.value) and "dlnet run-script example.py" in str(e.value)
+
+
+def test_ux_006_project_check_outside_git_says_what_to_do(tmp_path, capsys):
+    """`dlnet project new NAME` without --git, then `project check`, printed git's raw
+    'fatal: not a git repository (or any of the parent directories): .git'."""
+    from dlnet.gitops import GitError
+    from dlnet.gitops.repo import repo_root
+
+    assert cli.main(["project", "new", "thesis", "--dest", str(tmp_path)]) == 0
+    assert "git init" in capsys.readouterr().out  # `project check` and `exp` need a repository
+    folder = tmp_path / "thesis"
+    with pytest.raises(cli.CliError, match=r"thesis is not a git repository.*git init") as e:
+        cli.main(["project", "check", "--repo", str(folder)])
+    assert e.value.error_id == "E-GITOPS" and "fatal" not in str(e.value)
+    assert cli.main(["project", "new", "with-git", "--dest", str(tmp_path), "--git"]) == 0
+    assert "git init" not in capsys.readouterr().out
+    # a repository git refuses for another reason keeps git's own message
+    (folder / ".git").mkdir()
+    with pytest.raises(GitError) as raw:
+        repo_root(folder)
+    assert "git init" not in str(raw.value)

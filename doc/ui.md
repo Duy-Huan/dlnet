@@ -3,7 +3,7 @@
 The dashboard lets you use DLNet **through the interface alone**: pick a folder, import data, run every CLI command from a form, follow the log live, see every network you have designed, and manage the MCP server and AI clients (Claude Code, Codex, Antigravity). It reads and writes the same working directory as the CLI, so runs started in a terminal or by an AI show up here too. Every action shows the equivalent CLI command.
 
 ```bash
-dlnet ui                                    # opens http://127.0.0.1:8766 in the browser
+dlnet ui                                    # opens http://127.0.0.1:8780 in the browser
 dlnet ui --workspace ~/research/hsi-paper   # open a specific workspace
 dlnet ui --port 9000 --no-browser
 ```
@@ -41,14 +41,14 @@ The dashboard has a top bar: **Home | Projects | Editor | Toolbox | Examples | R
 | Section | Pages (hash) | What it is for |
 |---|---|---|
 | **Home** | Home `#/home`, More options (the full design form) `#/home/new` | drop data, pick target and budget, press Design; the latest runs |
-| **Projects** | `#/projects` (coming), Files `#/projects/files` | project folders (placeholder), the workspace files |
-| **Editor** | `#/editor` (coming) | VS Code Server in the page (placeholder) |
-| **Toolbox** | `#/toolbox` (coming), Trials `#/toolbox/trials`, Jobs `#/toolbox/jobs`, Commands `#/toolbox/commands/<command>` | training, sweeps, Google Colab, logs, every CLI command |
-| **Examples** | `#/examples` (coming) | the example gallery (placeholder) |
+| **Projects** | `#/projects`, New `#/projects/new`, Git & Sync `#/projects/git`, Worktrees `#/projects/worktrees`, GitHub `#/projects/github`, Health `#/projects/health`, Files `#/projects/files` | project repositories, git, GitHub, the workspace files |
+| **Editor** | `#/editor` | VS Code Server in the page (`dlnet ide`) |
+| **Toolbox** | Functions `#/toolbox`, Trials `#/toolbox/trials`, Jobs `#/toolbox/jobs`, Commands `#/toolbox/commands/<command>` | training, sweeps, Google Colab, logs, every CLI command |
+| **Examples** | `#/examples`, `#/examples?tab=mine`, results `#/examples?results=<folder>` | the example gallery, your opened examples, Run all, benchmark tables |
 | **Results** | Runs `#/results`, Run detail `#/results/run/<name>`, Models `#/results/models`, Model detail `#/results/model/<run>/<package>` | what DLNet designed |
 | **Settings** | General `#/settings`, AI & MCP `#/settings/ai`, System `#/settings/system`, Workspace `#/settings/workspace` | theme, workspace, agents and the MCP server, this computer |
 
-The **Editor** page embeds an optional local VS Code Server (`dlnet ide`, loopback only, exact `frame-src` CSP, token kept in the workspace). The pages marked "coming" (Projects, Toolbox, Examples) are real pages that say what is coming and link to the page that does the job today. The **Chat dock** opens on the right of every page; it is empty until the chat package fills it. The **Jobs popover** lists the running jobs first, then the latest ones, and links to the full list.
+The **Editor** page embeds an optional local VS Code Server (`dlnet ide`, loopback only, exact `frame-src` CSP, token kept in the workspace). The **Chat dock** opens on the right of every page; it is empty until the chat package fills it. The **Jobs popover** lists the running jobs first, then the latest ones, and links to the full list.
 
 Hashes of every earlier layout redirect to the pages above, so old links keep working: the five sections of v2.2-v2.8 (`#/start`, `#/start/new`, `#/start/workspace`, `#/designs`, `#/designs/run/<name>`, `#/designs/models`, `#/designs/model/...`, `#/lab`, `#/lab/jobs`, `#/lab/commands`, `#/files`, `#/connect`, `#/connect/system`) and the nine-page layout before (`#/overview`, `#/runs`, `#/run/<name>`, `#/models`, `#/model/...`, `#/jobs`, `#/commands`, `#/ai`, `#/system`, `#/new`, `#/workspace`). A hash that matches no page shows a "not found" page with links to Home, Results and Toolbox.
 
@@ -72,11 +72,26 @@ Hashes of every earlier layout redirect to the pages above, so old links keep wo
 
 ### Toolbox
 
+5a. **Functions** (`#/toolbox`, `#/toolbox?fn=plot.roc_curve`): a browser of the domain functions (`dlnet.toolbox`, domain `hsi`) and the plot functions (`dlnet.toolbox.plot`, domain `plot`, shown as `plot.<name>`). A keyboard-reachable tree by domain (Up/Down move, Right/Left open and close a domain, Enter picks), a search box (names, summaries, docstrings, examples, citations) and a detail pane with the summary, signature, citation, docstring and example. **Copy as code** puts the example on the clipboard; for a plot it is a runnable snippet with its sample data. A plot also has a live preview: the real plot function draws its sample data, the server sanitises the SVG (no script, style, foreign content, event handler or external reference) and the page parses it as XML and inserts the nodes, never as HTML; colours follow the light/dark theme. Read-only routes: `GET /api/toolbox` (`?domain=`, `?q=`), `/api/toolbox/fn?name=`, `/api/toolbox/preview?name=`, `/api/toolbox/run_plot?run=&name=`. The Results tabs reuse the same plot functions: **Ranking** (`ranking_bars` from the leaderboard) and **Confusion** (`confusion_matrix`, drawn when the run folder holds a `confusion.json` with `y_true`, `y_pred` and optional `labels`; otherwise the old hint).
+
 6. **Trials** (`#/toolbox/trials`): every real training of the designed networks (each one is a folder `trials/<id>/`, also readable with `dlnet trials` and the MCP tool `dlnet_trials`...). The list is filterable by status and updates live; the detail of one training has loss / validation curves per epoch, a table of the hyperparameters used compared with the designed ones that were found, the analysis report, and the buttons **Stop, Resume** (from a checkpoint), **Clone, Use weights** (copied into the package for prediction), **Delete**. **New training…** picks the network, data, target column and epochs / seed / lr / wd / batch / device / numeric precision; tick two or more runs and then **Compare** to overlay the curves and place the hyperparameters side by side. The same page holds the **Google Colab** card (login, compute units, sessions, thresholds) and the **Sweeps** card (hyperparameter grids over local and Colab backends).
 7. **Jobs and logs**: every job of the workspace, including jobs started by AI through the MCP server or by another DLNet process, labeled with the source (dashboard, AI client, other process). Filter by running / failed / source. The log of a running job scrolls live (scroll up to stop following), download the log, see the command, **Stop** the job. A job started by AI is stopped through the very MCP server that ran it; a job from another process must be stopped in that process. A screen reader is told when the selected job changes state (a polite live region), not on every log line.
 8. **Commands**: every CLI command (`design`, `plan`, `paper`, `notebook`, `standalone`, `latex`, `unfold`, `gan`, `selfcheck`, `zoo`) as a form with each option, **taken directly from the CLI's argument parser** (`dlnet/cli_schema.py`): add an option to the CLI and the form has it immediately, with no interface change (`tests/test_dashboard.py` checks this for every command). A command runs only if it is valid according to the CLI's own parser; it runs as a job in the workspace and opens the log page. Three commands have no form: `ui` (the dashboard itself), `serve` (managed by Settings > AI & MCP), `run-script` (runs any Python file; training and prediction are on the Models page).
 
+### Examples
+
+**Built-in** lists the packaged examples (`dlnet example list`) grouped by field; a card shows the title, the task, the data and the CPU run time, with **Open** and **Details** (the README). **Open** asks for a folder outside DLNet and the dashboard workspace, a project name, whether to `git init` (branch `dev`), and GitHub: none, create a repository named after the folder, or link `owner/name`. The dialog names the visibility in a sentence (public is the default, private on request); nothing is pushed. The folder must be an absolute path (or start with `~`) and the name only letters, digits, `.`, `_` and `-`; the server refuses anything else with `E-ARGS-INVALID`. A collapsed block, **Prefer Jupyter Lab? Copy the command line**, shows the same open as one `dlnet example open <id> --to <folder> ... --jupyter` line to copy into a terminal: it is only text, the dashboard never starts Jupyter (no route or job for it; `pip install jupyterlab` is needed on your side). Opening calls the same flow as `dlnet example open`, then offers **Open in Editor** (`#/editor?folder=<folder>`; the Editor page opens that folder in VS Code Server).
+
+**My examples** lists the folders opened here (kept in `<workspace>/examples/opened.json`, paths only) and the examples registered in the workspace. **Run** executes `python example.py` in the folder as a job; **Run all** runs every folder in one job (`dlnet.example_runall`). The page follows the job log by byte offset (the same `/api/job/log` as Toolbox > Jobs) and links to it. **Results** renders `results.json`: metric, seeds, designed mean ± deviation, and one row per baseline (mean, difference, Holm-corrected p, verdict), plus the checks against `expected.json`. Only folders in My examples can be run or read through the API.
+
 ### Projects
+
+Projects are ordinary git repositories on this machine, registered in `~/.dlnet/projects.json` (`dlnet project open` / **Open folder**, or the wizard). The pages work on the *current project* (`?p=<path>`, else the last one used) and call `/api/projects/*`, which only serve registered projects. The same safety rules as the CLI apply (`dlnet/gitops`): there is **no force push and no delete of a remote repository or branch** in the dashboard; a push that is behind is refused; the first push is blocked by the project check unless a reason is given; reverting changes, dropping a stash and deleting a (merged) branch ask for confirmation; removing a worktree with changes needs its name typed; creating a GitHub repository and making one public or private need the visibility typed back, and the dialog names it.
+
+- **Projects** (`#/projects`): name, path, branch, changed files, GitHub link, sync state (up to date, commits to push, behind, diverged); **New project** and **Open folder**.
+- **New project** (`#/projects/new`): name and parent folder, empty or template, git init (first commit on `main`, work on `dev`), agent memory (`AGENTS.md`, `.agents/`), Git LFS patterns, GitHub none / public / private. If GitHub fails the local project is kept and the error is shown.
+- **Git & Sync** (`#/projects/git`): the commit graph (lanes, merges, tags, HEAD, a dashed row for uncommitted changes; click a commit for its files and diff), changes with checkboxes (**Commit**, **Commit and push**, **Push (n)**, **Pull**), branch switcher (uncommitted work is stashed on request), the live diff of a file with **Revert hunk** / **Revert file**, conflict choices per hunk while a merge is open, versions (tags; going back makes a new commit) and stash.
+- **Worktrees**, **GitHub** (issues, pull requests and releases are read-only; needs your own `gh` sign-in) and **Health** (`dlnet project check`: secrets, large files, misplaced data, LFS hints, `.gitignore` gaps).
 
 9. **Files**: the workspace file tree, drag and drop to upload (data into `data/`, `.yaml` into `papers/`), or **Import from this computer…**: browse any folder on the machine and copy files into the workspace (large data does not need to go through the browser). Click a file to see what DLNet recognizes it as (image, hyperspectral image, table...), its size, the number of classes; text files show their content. An empty workspace offers the import button.
 
@@ -104,7 +119,7 @@ The DLNet skills (`dlnet skills`, the MCP tool `dlnet_skills`) have no page of t
 | Stdio through npx | `npx -y @winxkin/dlnet` | launcher package `@winxkin/dlnet` on npm; if npx cannot start it use the next line |
 | Stdio through the CLI | `dlnet mcp --stdio` | the agent starts DLNet itself and talks over stdin/stdout; needs `dlnet` on its PATH |
 | HTTP | the server URL plus `Authorization: Bearer <token>` | the token is hidden on screen until you press Show; Copy always copies the real one |
-| Podman | `podman run --rm -p 127.0.0.1:8765:8765 -v ./work:/workspace:Z -e DLNET_TOKEN=<token> dlnet serve --host 0.0.0.0 --workspace /workspace` | only the MCP server, in a container |
+| Podman | `podman run --rm -p 127.0.0.1:8781:8781 -v ./work:/workspace:Z -e DLNET_TOKEN=<token> dlnet serve --host 0.0.0.0 --workspace /workspace` | only the MCP server, in a container |
 
 The stdio entries are the transport of the native stdio feature and the npm launcher; the dashboard only shows the commands.
 
