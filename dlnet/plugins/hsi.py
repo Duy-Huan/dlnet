@@ -117,6 +117,10 @@ SPACE = {
     "composed": {"width": [32, 64], "depth": [1, 2], "dropout": [0.0, 0.2, 0.4]},
 }
 TRAIN = {"lr": [1e-3, 3e-3], "wd": [1e-4, 1e-3], "batch": [32, 64]}
+# Sequential-scan families train 30-60x slower per step than a convolutional one on CPU
+# (doc/algorithms.md section 8, and they lost to resnet2d there): a search samples at most this many
+# configurations of each, so probing and training them cannot take a large share of a short budget.
+SLOW_FAMILIES = {"vmamba": 2, "vim_hsi": 2}
 
 
 class HSIPlugin(DomainPlugin):
@@ -256,8 +260,9 @@ class HSIPlugin(DomainPlugin):
         rng = np.random.default_rng(seed)
         cands, seen = [], set()
         for fam in families.HSI:
+            limit = min(n_per_family, SLOW_FAMILIES.get(fam, n_per_family))
             for _ in range(n_per_family * 6):
-                if sum(c["family"] == fam for c in cands) >= n_per_family:
+                if sum(c["family"] == fam for c in cands) >= limit:
                     break
                 cfg = {"family": fam, "patch": prof["patch"]}
                 for k, v in {**SPACE[fam], **TRAIN}.items():

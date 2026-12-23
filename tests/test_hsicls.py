@@ -560,3 +560,20 @@ print(json.dumps(out))
     out = json.loads(r.stdout.strip().splitlines()[-1])
     assert out["balance_loss_method"] is True
     assert out["0.0"] != out["5.0"]  # the exported trainer adds the balancing loss
+
+
+def test_slow_scan_families_get_few_configurations_in_a_search():
+    from dlnet.plugins.hsi import SLOW_FAMILIES, HSIPlugin
+
+    prof = {"patch": 9, "n_features": 30, "n_classes": 16, "max_params": 10**9}
+    cands = HSIPlugin().generate(prof, 8, 0)
+    count = lambda fam: sum(c["family"] == fam for c in cands)  # noqa: E731
+    for fam, cap in SLOW_FAMILIES.items():
+        assert 0 < count(fam) <= cap
+    assert count("spectralformer") > SLOW_FAMILIES["vim_hsi"]  # the cheap new families keep the full sample
+    assert count("cnn2d") == 8
+
+
+def test_the_new_families_come_after_the_old_ones_so_old_draws_keep_their_order():
+    hsi = list(families.DOMAINS["hsi"][0])
+    assert hsi.index("composed") < min(hsi.index(f) for f in ("vmamba", "vim_hsi", "spectralformer", "spectral_moe"))
