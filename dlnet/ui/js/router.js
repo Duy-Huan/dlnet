@@ -10,6 +10,10 @@ import { viewCommands } from "./pages/commands.js";
 import { viewConnect } from "./pages/connect.js";
 import { viewFiles } from "./pages/files.js";
 import { viewHome } from "./pages/home.js";
+import { viewProjectGit } from "./pages/project_git.js";
+import { viewProjectNew } from "./pages/project_new.js";
+import { viewGithub, viewHealth, viewWorktrees } from "./pages/project_more.js";
+import { viewProjects } from "./pages/projects.js";
 import { viewJobs } from "./pages/jobs.js";
 import { viewLab } from "./pages/lab.js";
 import { viewModel } from "./pages/model.js";
@@ -26,7 +30,12 @@ import { viewWorkspace } from "./pages/workspace.js";
 export const ROUTES = {
   "home": { view: viewHome, nav: "home", title: () => t("nav.home") },
   "home/new": { view: viewNew, nav: "home", title: () => t("new.title"), narrow: true },
-  "projects": { view: viewComing("projects"), nav: "projects", title: () => t("nav.projects") },
+  "projects": { view: viewProjects, nav: "projects", title: () => t("nav.projects") },
+  "projects/new": { view: viewProjectNew, nav: "projects", title: () => t("pnew.title"), sub: "projects" },
+  "projects/git": { view: viewProjectGit, nav: "projects", title: () => t("projects.tab_git") },
+  "projects/worktrees": { view: viewWorktrees, nav: "projects", title: () => t("projects.tab_worktrees") },
+  "projects/github": { view: viewGithub, nav: "projects", title: () => t("projects.tab_github") },
+  "projects/health": { view: viewHealth, nav: "projects", title: () => t("projects.tab_health") },
   "projects/files": { view: viewFiles, nav: "projects", title: () => t("nav.files") },
   "editor": { view: viewEditor, nav: "editor", title: () => t("nav.editor") },
   "toolbox": { view: viewComing("toolbox"), nav: "toolbox", title: () => t("nav.toolbox") },
@@ -47,7 +56,9 @@ export const ROUTES = {
 /* the pages of each section, shown as tabs under the top bar (a section with one page shows none) */
 const SECTION_TABS = {
   home: (key) => (key === "home/new" ? [{ key: "home", href: "#/home", label: t("nav.home") }, { key: "home/new", href: "#/home/new", label: t("new.title") }] : []),
-  projects: () => [{ key: "projects", href: "#/projects", label: t("nav.projects") }, { key: "projects/files", href: "#/projects/files", label: t("nav.files") }],
+  projects: () => [{ key: "projects", href: "#/projects", label: t("nav.projects") }, { key: "projects/git", href: "#/projects/git", label: t("projects.tab_git") },
+    { key: "projects/worktrees", href: "#/projects/worktrees", label: t("projects.tab_worktrees") }, { key: "projects/github", href: "#/projects/github", label: t("projects.tab_github") },
+    { key: "projects/health", href: "#/projects/health", label: t("projects.tab_health") }, { key: "projects/files", href: "#/projects/files", label: t("nav.files") }],
   toolbox: () => [{ key: "toolbox", href: "#/toolbox", label: t("nav.toolbox") }, { key: "toolbox/trials", href: "#/toolbox/trials", label: t("nav.trials") },
     { key: "toolbox/jobs", href: "#/toolbox/jobs", label: t("nav.jobs") }, { key: "toolbox/commands", href: "#/toolbox/commands", label: t("nav.commands") }],
   results: () => [{ key: "results", href: "#/results", label: t("nav.runs") }, { key: "results/models", href: "#/results/models", label: t("nav.models") }],

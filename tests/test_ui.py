@@ -324,7 +324,8 @@ def test_one_file_per_page_and_no_inline_app():
 
 
 SECTIONS = ["home", "projects", "editor", "toolbox", "examples", "results"]
-NEW_ROUTES = ("home", "home/new", "projects", "projects/files", "editor", "toolbox", "toolbox/trials",
+NEW_ROUTES = ("home", "home/new", "projects", "projects/new", "projects/git", "projects/worktrees",
+              "projects/github", "projects/health", "projects/files", "editor", "toolbox", "toolbox/trials",
               "toolbox/jobs", "toolbox/commands", "examples", "results", "results/run", "results/models",
               "results/model", "settings", "settings/ai", "settings/system", "settings/workspace")  # fmt: skip
 OLD_TO_NEW = {"start": "home", "start/new": "home/new", "start/workspace": "settings/workspace",
@@ -390,15 +391,16 @@ def test_every_redirect_lands_on_a_route_that_exists():
 def test_placeholder_pages_say_what_is_coming_and_link_today_pages():
     d = _dicts()["en"]
     coming = _modules()["pages/coming.js"]
-    for section in ("projects", "toolbox", "examples"):
+    for section in ("toolbox", "examples"):
         assert f"{section}: () =>" in coming
         for part in ("title", "lead", "soon"):
             assert d[f"coming.{section}.{part}"].strip()
     assert "ctaLink(" in coming  # real links, focusable
     router = _modules()["router.js"]
-    for section in ("projects", "toolbox", "examples"):
+    for section in ("toolbox", "examples"):
         assert f'viewComing("{section}")' in router
     assert '"editor": { view: viewEditor,' in router  # the Editor is real: dlnet ide
+    assert '"projects": { view: viewProjects,' in router  # Projects is real (v2.10.0)
 
 
 def test_settings_holds_connect_system_theme_and_workspace():
@@ -550,6 +552,9 @@ def test_ui_command_starts_and_stops(tmp_path, monkeypatch, capsys):
         s.listen()
         busy = s.getsockname()[1]
         assert cli.main(["ui", "--port", str(busy), "--no-browser"]) == 2
+    assert "is in use by" in capsys.readouterr().err
+    # an address this machine does not have: the bind itself fails
+    assert cli.main(["ui", "--bind", "203.0.113.9", "--port", "0", "--no-browser"]) == 2
     assert "cannot listen" in capsys.readouterr().err
     assert ui_server.load_state()["recent"][0] == str((tmp_path / "w").resolve())
 

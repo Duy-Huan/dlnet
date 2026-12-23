@@ -93,7 +93,7 @@ export async function viewConnect(main) {
       h("div", { class: "row u-align-items-flex-start" }, h("pre", { class: "code u-flex-1-1-420px" }, shown(cmd)),
         h("button", { type: "button", "aria-label": t("connect.copy_cmd", { what: title }), onclick: () => copy(cmd) }, t("common.copy"))),
       note ? h("p", { class: "hint" }, note) : null);
-    const podman = "podman run --rm -p 127.0.0.1:8765:8765 -v ./work:/workspace:Z -e DLNET_TOKEN=" + token + " dlnet serve --host 0.0.0.0 --workspace /workspace";
+    const podman = "podman run --rm -p 127.0.0.1:8781:8781 -v ./work:/workspace:Z -e DLNET_TOKEN=" + token + " dlnet serve --host 0.0.0.0 --workspace /workspace";
     put(toolboxBox, h("h2", {}, t("connect.toolbox")), h("p", { class: "hint u-margin-4px-0-14px" }, t("connect.toolbox_hint")),
       row(t("connect.stdio_npx"), "npx -y @winxkin/dlnet", t("connect.stdio_npx_note")),
       row(t("connect.stdio_cli"), "dlnet mcp --stdio", t("connect.stdio_cli_note")),

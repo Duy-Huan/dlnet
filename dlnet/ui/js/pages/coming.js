@@ -1,4 +1,4 @@
-/* The sections that are not built yet (Projects, Toolbox, Examples) are real pages: they say what is
+/* The sections that are not built yet (Toolbox, Examples) are real pages: they say what is
  * coming and link to the page that does the job today, so every top-bar entry leads somewhere useful. */
 
 import { ctaLink, head } from "../components.js";
@@ -6,7 +6,6 @@ import { h, put, t } from "../core.js";
 
 /* section -> the pages that cover it today (label, href) */
 const TODAY = {
-  projects: () => [[t("nav.files"), "#/projects/files"], [t("ws.title"), "#/settings/workspace"]],
   toolbox: () => [[t("nav.trials"), "#/toolbox/trials"], [t("nav.jobs"), "#/toolbox/jobs"], [t("nav.commands"), "#/toolbox/commands"]],
   examples: () => [[t("nav.home"), "#/home"], [t("nav.files"), "#/projects/files"]],
 };

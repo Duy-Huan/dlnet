@@ -175,7 +175,7 @@ def main() -> int:
         port = free_port()
         name = f"dlnet-serve-{port}"
         run([*eng, "run", "-d", "--rm", "--name", name, *user, "-v", mount, "-e", "DLNET_TOKEN=t0k",
-             "-p", f"127.0.0.1:{port}:8765", a.image, "serve", "--host", "0.0.0.0", "--workspace", "/workspace"])  # fmt: skip
+             "-p", f"127.0.0.1:{port}:8781", a.image, "serve", "--host", "0.0.0.0", "--workspace", "/workspace"])  # fmt: skip
         try:
             h = json.loads(wait_http(f"http://127.0.0.1:{port}/healthz"))
             assert h["version"] == __version__, h
@@ -213,8 +213,8 @@ def main() -> int:
         ui_port, mcp_port = free_port(), free_port()
         name = f"dlnet-all-{ui_port}"
         start = [*eng, "run", "-d", "--rm", "--name", name, *user, "-v", mount,
-                 "-e", f"DLNET_MCP_PUBLIC_PORT={mcp_port}", "-e", f"DLNET_UI_PUBLIC_PORT={ui_port}", "-p", f"127.0.0.1:{ui_port}:8766",
-                 "-p", f"127.0.0.1:{mcp_port}:8765", a.image]  # fmt: skip
+                 "-e", f"DLNET_MCP_PUBLIC_PORT={mcp_port}", "-e", f"DLNET_UI_PUBLIC_PORT={ui_port}", "-p", f"127.0.0.1:{ui_port}:8780",
+                 "-p", f"127.0.0.1:{mcp_port}:8781", a.image]  # fmt: skip
         tokens = []
         for round_ in range(2):  # the second round is a restart on the same volume
             run(start)

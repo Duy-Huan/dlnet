@@ -1,8 +1,8 @@
 # DLNet in a container (Podman or Docker), CPU. The official image: the dashboard AND the MCP server.
 #
 #   podman build -t dlnet -f Containerfile .
-#   podman run -d --name dlnet -p 127.0.0.1:8766:8766 -p 127.0.0.1:8765:8765 \
-#       -v dlnet-work:/workspace:Z dlnet           # dashboard http://127.0.0.1:8766/, MCP http://127.0.0.1:8765/mcp
+#   podman run -d --name dlnet -p 127.0.0.1:8780:8780 -p 127.0.0.1:8781:8781 \
+#       -v dlnet-work:/workspace:Z dlnet           # dashboard http://127.0.0.1:8780/, MCP http://127.0.0.1:8781/mcp
 #   podman run --rm -v ./work:/workspace:Z dlnet design --data data.csv --target y --budget 10m --out runs/a
 #
 # With no command the image runs `dlnet ui`, which starts the MCP server (`dlnet serve`) inside the
@@ -68,9 +68,9 @@ USER 1000:1000
 
 WORKDIR /workspace
 VOLUME ["/workspace", "/colab"]
-# 8766: dlnet ui, 8765: dlnet serve
-EXPOSE 8766 8765
+# 8780: dlnet ui, 8781: dlnet serve
+EXPOSE 8780 8781
 
 ENTRYPOINT ["dlnet"]
-# the dashboard on 8766 (it starts the MCP server on 8765); any command after the image name replaces this
+# the dashboard on 8780 (it starts the MCP server on 8781); any command after the image name replaces this
 CMD ["ui", "--workspace", "/workspace", "--no-browser"]

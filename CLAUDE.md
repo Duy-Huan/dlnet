@@ -63,7 +63,7 @@ The repo ships `Containerfile` (the product image: python:3.12-slim, torch CPU, 
 ```bash
 podman build -t dlnet -f Containerfile .
 podman run --rm -v ./work:/workspace:Z dlnet design --data data.csv --target y --budget 10m --out runs/a
-podman compose up -d                          # dashboard :8766 + MCP :8765, loopback only
+podman compose up -d                          # dashboard :8780 + MCP :8781, loopback only
 python scripts/test_container.py --engine podman
 ```
 
