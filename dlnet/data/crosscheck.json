@@ -25,9 +25,9 @@
   "status": "not cross-checked"
  },
  "agnn_conv": {
-  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_pyg.py` builds the PyG layer, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
   "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
-  "status": "not cross-checked"
+  "status": "cross-checked"
  },
  "appnp": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -35,9 +35,9 @@
   "status": "not cross-checked"
  },
  "arma_conv": {
-  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_pyg.py` builds the PyG layer, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
   "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
-  "status": "not cross-checked"
+  "status": "cross-checked"
  },
  "as_kind": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -110,9 +110,9 @@
   "status": "not cross-checked"
  },
  "cheb_conv": {
-  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_pyg.py` builds the PyG layer, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
   "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
-  "status": "not cross-checked"
+  "status": "cross-checked"
  },
  "chunk_part": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -420,9 +420,9 @@
   "status": "not cross-checked"
  },
  "gated_graph_conv": {
-  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_pyg.py` builds the PyG layer, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
   "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
-  "status": "not cross-checked"
+  "status": "cross-checked"
  },
  "gatv2": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -465,9 +465,9 @@
   "status": "not cross-checked"
  },
  "gla_block": {
-  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences.",
+  "evidence": "`scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences, the cores of `gla_block`, `retention_block`, `linear_attn_block`, ...",
   "section": "v2.10.0: linear-time token mixers (`dlnet/zoo/ops_fla.py`)",
-  "status": "not cross-checked"
+  "status": "cross-checked"
  },
  "global_filter": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -495,9 +495,9 @@
   "status": "not cross-checked"
  },
  "graph_conv": {
-  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_pyg.py` builds the PyG layer, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
   "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
-  "status": "not cross-checked"
+  "status": "cross-checked"
  },
  "graph_lin": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -530,12 +530,12 @@
   "status": "not cross-checked"
  },
  "gsa_block": {
-  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences.",
+  "evidence": "`scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences, the cores of `gla_block`, `retention_block`, `linear_attn_block`, ...",
   "section": "v2.10.0: linear-time token mixers (`dlnet/zoo/ops_fla.py`)",
-  "status": "not cross-checked"
+  "status": "cross-checked"
  },
  "hgrn2_block": {
-  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences.",
+  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences, the cores of `gla_block`, `retention_block`, `linear_attn_block`, ...",
   "section": "v2.10.0: linear-time token mixers (`dlnet/zoo/ops_fla.py`)",
   "status": "not cross-checked"
  },
@@ -595,9 +595,9 @@
   "status": "not cross-checked"
  },
  "le_conv": {
-  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_pyg.py` builds the PyG layer, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
   "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
-  "status": "not cross-checked"
+  "status": "cross-checked"
  },
  "lenet_stage": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -615,9 +615,9 @@
   "status": "not cross-checked"
  },
  "linear_attn_block": {
-  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences.",
+  "evidence": "`scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences, the cores of `gla_block`, `retention_block`, `linear_attn_block`, ...",
   "section": "v2.10.0: linear-time token mixers (`dlnet/zoo/ops_fla.py`)",
-  "status": "not cross-checked"
+  "status": "cross-checked"
  },
  "local_response_norm": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -850,9 +850,9 @@
   "status": "not cross-checked"
  },
  "rebased_block": {
-  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences.",
+  "evidence": "`scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences, the cores of `gla_block`, `retention_block`, `linear_attn_block`, ...",
   "section": "v2.10.0: linear-time token mixers (`dlnet/zoo/ops_fla.py`)",
-  "status": "not cross-checked"
+  "status": "cross-checked"
  },
  "recurrent": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -885,9 +885,9 @@
   "status": "cross-checked"
  },
  "res_gated_graph_conv": {
-  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_pyg.py` builds the PyG layer, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
   "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
-  "status": "not cross-checked"
+  "status": "cross-checked"
  },
  "reshape": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -895,9 +895,9 @@
   "status": "not cross-checked"
  },
  "retention_block": {
-  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences.",
+  "evidence": "`scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences, the cores of `gla_block`, `retention_block`, `linear_attn_block`, ...",
   "section": "v2.10.0: linear-time token mixers (`dlnet/zoo/ops_fla.py`)",
-  "status": "not cross-checked"
+  "status": "cross-checked"
  },
  "rms_norm": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -1090,9 +1090,9 @@
   "status": "not cross-checked"
  },
  "ssg_conv": {
-  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_pyg.py` builds the PyG layer, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
   "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
-  "status": "not cross-checked"
+  "status": "cross-checked"
  },
  "star_block": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -1120,9 +1120,9 @@
   "status": "cross-checked"
  },
  "tag_conv": {
-  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_pyg.py` builds the PyG layer, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
   "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
-  "status": "not cross-checked"
+  "status": "cross-checked"
  },
  "tcl": {
   "evidence": "the section records a cross-check but does not name this op: `scripts/verify_tensorly.py` (the original `tt_conv`, `TCL` and `TRL` run unchanged, weights copied). Result (local, CPU float32): `tt_conv` matches bit for bit (2 configurations); `TCL` max abs difference 1.9e-05 and `TRL` (CP, Tucker, TT) 1.1e-05 at most, float rounding of a different contraction order;",
@@ -1175,9 +1175,9 @@
   "status": "cross-checked"
  },
  "transformer_conv": {
-  "evidence": "the section records a cross-check but does not name this op: `scripts/verify_pyg.py` builds the PyG layer, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
+  "evidence": "`scripts/verify_pyg.py` builds the PyG layers behind `cheb_conv`, `tag_conv`, `arma_conv`, `graph_conv`, `le_conv`, `res_gated_graph_conv`, `transformer_conv`, `gated_graph_conv`, `ssg_conv` and `agnn_conv`, perturbs its weights, copies them by name and compares both on random symmetric graphs with edge weights and an isolated node (PyG on the edge list, DLNet on the dense adjacency).",
   "section": "v2.10.0: graph layers from PyTorch Geometric (`dlnet/zoo/ops_pyg.py`)",
-  "status": "not cross-checked"
+  "status": "cross-checked"
  },
  "transition": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
