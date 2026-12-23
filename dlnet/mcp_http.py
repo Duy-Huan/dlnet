@@ -664,6 +664,9 @@ class Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    request_queue_size = (
+        MAX_CONNECTIONS  # the stdlib default of 5 resets a burst of clients (BUG-017)
+    )
     max_connections = MAX_CONNECTIONS
 
     def __init__(self, *a, **kw):

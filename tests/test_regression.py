@@ -3372,3 +3372,62 @@ def test_settle_unread_body_drains_small_bodies_and_closes_for_the_rest():
                 {"Transfer-Encoding": "chunked"}):  # fmt: skip
         h = handler(hdr)
         assert netutil.settle_unread_body(h) is True and h.close_connection
+
+
+def test_bug_017_both_servers_queue_enough_connections_for_a_burst():
+    """qa-stress S3: 32 clients connecting at once got `Connection reset by peer` (7 to 11 of 200
+    calls) because ThreadingHTTPServer listens with a backlog of 5."""
+    from dlnet import mcp_http, ui_server
+
+    for cls in (mcp_http.Server, ui_server.Server):
+        assert cls.request_queue_size >= mcp_http.MAX_CONNECTIONS, cls
+
+
+@pytest.mark.parametrize("err", ["ENOSPC", "EDQUOT", "EROFS", "EACCES", "EPERM"])
+def test_bug_018_a_disk_or_permission_error_outside_the_export_is_one_line(err, capsys):
+    """qa-stress S6: a full disk during the search (the run cache) or a read-only workspace ended in
+    a Python traceback; it is `E-DISK-WRITE` with the path, like the export (BUG-007)."""
+    import errno
+
+    from dlnet.cli_util import CliError
+
+    def boom(argv=None):
+        raise OSError(
+            getattr(errno, err), os.strerror(getattr(errno, err)), "/ws/runs/x/cache.json"
+        )
+
+    from unittest import mock
+
+    with mock.patch.object(cli, "_main", boom), pytest.raises(CliError) as e:
+        cli.main(["doctor"])
+    assert e.value.error_id == "E-DISK-WRITE" and e.value.code == 1
+    assert "/ws/runs/x/cache.json" in e.value.message
+    assert "Traceback" not in capsys.readouterr().err
+
+
+def test_bug_018_other_os_errors_are_not_swallowed():
+    import errno
+    from unittest import mock
+
+    def boom(argv=None):
+        raise OSError(errno.ECONNRESET, "Connection reset by peer")
+
+    with mock.patch.object(cli, "_main", boom), pytest.raises(OSError):
+        cli.main(["doctor"])
+
+
+def test_bug_018_a_full_disk_during_the_search_is_one_line(tmp_path, monkeypatch):
+    import errno
+
+    from dlnet.cli_util import CliError
+
+    csv = _tab_csv(tmp_path / "d.csv")
+
+    def full(self, key, value):
+        raise OSError(errno.ENOSPC, "No space left on device", str(tmp_path / "o" / "cache"))
+
+    monkeypatch.setattr(search.RunCache, "put", full)
+    with pytest.raises(CliError) as e:
+        cli.main(["design", "-d", str(csv), "-t", "y", "--budget", "30ep", "--topk", "1", "--per-family", "1",
+                  "--zoo", "1", "--evolve", "0", "-o", str(tmp_path / "o")])  # fmt: skip
+    assert e.value.error_id == "E-DISK-WRITE" and "No space" in e.value.message
