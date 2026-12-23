@@ -29,6 +29,9 @@ class VAEBottleneck(nn.Module):
         )
         self.last_kl = None
 
+    def __getstate__(self):  # a copy goes without the loss: it belongs to one forward pass
+        return {**self.__dict__, "last_kl": None}
+
     def forward(self, x):
         mu, logvar = self.mu(x), self.logvar(x).clamp(-10, 10)
         if not self.training:
