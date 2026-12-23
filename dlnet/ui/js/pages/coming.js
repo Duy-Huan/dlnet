@@ -7,7 +7,6 @@ import { h, put, t } from "../core.js";
 /* section -> the pages that cover it today (label, href) */
 const TODAY = {
   toolbox: () => [[t("nav.trials"), "#/toolbox/trials"], [t("nav.jobs"), "#/toolbox/jobs"], [t("nav.commands"), "#/toolbox/commands"]],
-  examples: () => [[t("nav.home"), "#/home"], [t("nav.files"), "#/projects/files"]],
 };
 
 /** A page factory: viewComing("toolbox") is the view of #/toolbox. The texts are coming.<section>.title|lead|soon. */

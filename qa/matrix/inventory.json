@@ -5479,6 +5479,30 @@
   "group": "ui",
   "what": "dashboard endpoint /api/doctor"
  },
+ "ui:api:/api/examples": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/examples"
+ },
+ "ui:api:/api/examples/open": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/examples/open"
+ },
+ "ui:api:/api/examples/results": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/examples/results"
+ },
+ "ui:api:/api/examples/run": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/examples/run"
+ },
+ "ui:api:/api/examples/run_all": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/examples/run_all"
+ },
+ "ui:api:/api/examples/show": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/examples/show"
+ },
  "ui:api:/api/ide": {
   "group": "ui",
   "what": "dashboard endpoint /api/ide"
@@ -5706,6 +5730,10 @@
  "ui:asset:js/pages/editor.js": {
   "group": "ui",
   "what": "dashboard script js/pages/editor.js loads"
+ },
+ "ui:asset:js/pages/examples.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/examples.js loads"
  },
  "ui:asset:js/pages/files.js": {
   "group": "ui",

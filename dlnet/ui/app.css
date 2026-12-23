@@ -167,6 +167,10 @@ td .sub { display: block; font-size: 12px; color: var(--muted); }
 .s-failed, .s-lost, .s-stale { color: var(--bad); }
 .s-cancelled { color: var(--warn); }
 .s-active { color: var(--ok); }
+.ex-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.ex-card { display: flex; flex-direction: column; gap: 10px; }
+.ex-card h3 { margin: 0; }
+.ex-card .hint { margin: 0; flex: 1; }
 .tag { display: inline-block; padding: 1px 8px; border-radius: 10px; background: var(--sunken); color: var(--muted); font-size: 12px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; min-width: 0; }
 .card h2 { margin-bottom: 10px; }

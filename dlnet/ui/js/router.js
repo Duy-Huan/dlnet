@@ -6,6 +6,7 @@ import { ctaLink, head, subnav } from "./components.js";
 import { S, VERSION, clearTimers, h, put, t } from "./core.js";
 import { viewComing } from "./pages/coming.js";
 import { viewEditor } from "./pages/editor.js";
+import { viewExamples } from "./pages/examples.js";
 import { viewCommands } from "./pages/commands.js";
 import { viewConnect } from "./pages/connect.js";
 import { viewFiles } from "./pages/files.js";
@@ -42,7 +43,7 @@ export const ROUTES = {
   "toolbox/trials": { view: viewLab, nav: "toolbox", title: () => t("nav.trials") },
   "toolbox/jobs": { view: viewJobs, nav: "toolbox", title: () => t("nav.jobs") },
   "toolbox/commands": { view: viewCommands, nav: "toolbox", title: () => t("nav.commands"), rest: true },
-  "examples": { view: viewComing("examples"), nav: "examples", title: () => t("nav.examples") },
+  "examples": { view: viewExamples, nav: "examples", title: () => t("nav.examples") },
   "results": { view: viewRuns, nav: "results", title: () => t("nav.results") },
   "results/run": { view: viewRun, nav: "results", title: () => t("nav.run"), rest: true, need: true, sub: "results" },
   "results/models": { view: viewModels, nav: "results", title: () => t("nav.models") },
