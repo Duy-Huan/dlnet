@@ -150,11 +150,11 @@ def _exp_job(app, q, body):
 
 
 def _exp_approve(app, q, body):
-    return exp_service.decide(app.ws.root, str(body.get("id") or ""), body.get("allow") is True)
+    return exp_service.decide(str(body.get("id") or ""), body.get("allow") is True)
 
 
 _PROJECT_GET |= {
-    "/api/projects/exp": lambda app, q, body: exp_service.table(_exp_path(q, body), app.ws.root),
+    "/api/projects/exp": lambda app, q, body: exp_service.table(_exp_path(q, body)),
     "/api/projects/exp/status": lambda app, q, body: exp_service.status(
         _exp_path(q, body), q.get("id", "")),
     "/api/projects/exp/job": lambda app, q, body: exp_service.job_view(

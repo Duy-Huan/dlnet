@@ -119,6 +119,18 @@ def check_research(repo: Path | str) -> dict[str, Any]:
     return {**out, "ok": not out["errors"], "experiments": len(rows)}
 
 
+def render(rep: dict[str, Any]) -> str:
+    """The report in words: a summary line, then one line per error and warning (what, where)."""
+    counts = f"{len(rep['errors'])} errors, {len(rep['warnings'])} warnings"
+    lines = [f"project check: {'OK' if rep['ok'] else 'FAILED'} ({counts})"]
+    for word, items in (("error", rep["errors"]), ("warning", rep["warnings"])):
+        for item in items:
+            where = [str(item[k]) for k in ("id", "path") if item.get(k)]
+            rest = [f"{k} {v}" for k, v in item.items() if k not in ("kind", "id", "path")]
+            lines.append(f"  {word}: {item['kind']}: {', '.join([*where, *rest])}")
+    return "\n".join(lines)
+
+
 def check_all(repo: Path | str) -> dict[str, Any]:
     """The generic project check and the research rules, merged into one report."""
     rep = base_check.check_project(repo)

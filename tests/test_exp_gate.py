@@ -249,8 +249,7 @@ def test_a_checked_out_main_is_updated_and_a_dirty_one_refuses(gp):
     before = git(gp, "rev-parse", "main")
     res = exp.merge(gp, exp_id)
     assert (
-        res["merged"] is False
-        and "uncommitted changes or an open merge" in step(res, "tree")["message"]
+        res["merged"] is False and "uncommitted changes (mine.txt)" in step(res, "tree")["message"]
     )
     assert git(gp, "rev-parse", "main") == before
     git(gp, "reset", "-q", "--hard")

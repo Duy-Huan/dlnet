@@ -3369,6 +3369,7 @@
     "cli:exp:--agent",
     "cli:exp:--baseline",
     "cli:exp:--delete-branch",
+    "cli:exp:--device",
     "cli:exp:--discard-runs",
     "cli:exp:--discard-uncommitted",
     "cli:exp:--expect-head",
@@ -3384,6 +3385,7 @@
     "cli:exp:--reason",
     "cli:exp:--repo",
     "cli:exp:--report",
+    "cli:exp:--seeds",
     "cli:exp:--tag",
     "cli:exp:--test-timeout",
     "cli:exp:action",
@@ -3392,7 +3394,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_exp DONE ok=25 bad=0"
+    "stdout contains: CLI_exp DONE ok=27 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",

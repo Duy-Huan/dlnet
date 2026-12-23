@@ -959,6 +959,24 @@ J9 = Journey("MLflow: set -> trials record -> server lost mid-run -> sync comple
 
 # ------------------------------------------------------------------ J10 the experiment cycle
 
+# stands in for the project's own scripts/train.py: the same call and run record, standard library
+# only (the clean machine has no torch), the scores come from values.json of the checkout
+J10_TRAIN = """import json, subprocess, sys
+from pathlib import Path
+
+exp_id = sys.argv[1]
+git = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True).stdout.strip()
+for seed, value in json.loads(Path("values.json").read_text()).items():
+    folder = Path("runs") / exp_id / ("seed-" + seed)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "run.json").write_text(json.dumps({
+        "id": exp_id, "commit": git("rev-parse", "HEAD"), "dirty": False, "seed": int(seed),
+        "status": "done", "exp": exp_id, "branch": git("rev-parse", "--abbrev-ref", "HEAD"),
+        "data": "@DATA@", "epochs": 5, "split_sha256": "@SPLIT@",
+        "metrics": {"val_acc": value, "test_acc": 0.9}}))
+    print(exp_id, "seed", seed, value)
+"""
+
 
 def j10_project(c):
     """A research project with tests, data and a baseline E001 on main (three seeds), as the user's
@@ -981,6 +999,10 @@ def j10_project(c):
     (c.proj / "data").mkdir(exist_ok=True)
     (c.proj / "data" / "d.csv").write_text("x,y\n1,2\n")
     manifest.write(c.proj)
+    c.split_sha = hashlib.sha256((c.proj / "splits" / "splits.json").read_bytes()).hexdigest()
+    (c.proj / "scripts" / "train.py").write_text(
+        J10_TRAIN.replace("@DATA@", manifest.digest(c.proj)).replace("@SPLIT@", c.split_sha)
+    )
     (c.proj / "configs" / "exp").mkdir(parents=True, exist_ok=True)
     (c.proj / "configs" / "exp" / "E001.yaml").write_text('id: E001\nhypothesis: "baseline"\n')
     git("add", "-A")
@@ -991,7 +1013,6 @@ def j10_project(c):
         "data": manifest.digest(c.proj)[:12], "result": "val_acc=0.9000", "mlflow": "-", "status": "done"})  # fmt: skip
     git("add", "-A")
     git("-c", "user.name=qa", "-c", "user.email=qa@example.com", "commit", "-q", "-m", "log")
-    c.split_sha = hashlib.sha256((c.proj / "splits" / "splits.json").read_bytes()).hexdigest()
     j10_runs(c, c.proj, "E001", {1: 0.90, 2: 0.91, 3: 0.89}, sha, "main", "")
     git("checkout", "-q", "dev")
     git("merge", "-q", "--ff-only", "main")
@@ -1026,6 +1047,8 @@ def j10_exp(c, action, exp_id=None, **kw):
             argv += ["--accept", word]
         if action == "start":
             argv.insert(2, kw["hypothesis"])
+        if action == "commit":
+            argv.insert(3, kw["message"])
         if action in ("validate", "merge"):
             argv.append("--json")
         return c.sh([c.lib.DLNET, *argv], 900)
@@ -1039,8 +1062,8 @@ def j10_exp(c, action, exp_id=None, **kw):
     ):
         from dlnet import exp_service
 
-        for item in exp_service.pending(c.proj, c.ws):
-            exp_service.decide(c.ws, item["id"], True)
+        for item in exp_service.pending(c.proj):
+            exp_service.decide(item["id"], True)
         ok, text = c.tool("dlnet_experiment", args, 900)
     return ok, text
 
@@ -1059,26 +1082,20 @@ def j10_start(c):
         ("E003", {1: 0.905, 2: 0.90, 3: 0.895}),
     ):
         wt = c.proj / ".dlnet" / "worktrees" / exp_id
-        (wt / f"{exp_id.lower()}.txt").write_text("change")
-        c.sh(["git", "-C", str(wt), "add", "-A"])
-        c.sh(
-            [
-                "git",
-                "-C",
-                str(wt),
-                "-c",
-                "user.name=qa",
-                "-c",
-                "user.email=qa@example.com",
-                "commit",
-                "-q",
-                "-m",
-                "work",
-            ]
-        )
-        _rc, sha = c.sh(["git", "-C", str(wt), "rev-parse", "HEAD"])
-        j10_runs(c, wt, exp_id, values, sha.strip(), f"dlnet/exp/{exp_id}", None)
-    c.check("an agent trained three seeds in each worktree", True)
+        (wt / "values.json").write_text(json.dumps(values))
+        res = j10_exp(c, "train", exp_id)
+        c.check(
+            f"{exp_id} does not train from an uncommitted tree",
+            not j10_ok(c, res) and "uncommitted" in res[1], res[1][-300:],
+        )  # fmt: skip
+        res = j10_exp(c, "commit", exp_id, message="the change under test")
+        c.check(f"{exp_id} is committed on its branch", j10_ok(c, res), res[1][-300:])
+        res = j10_exp(c, "train", exp_id)
+        runs = sorted(p.name for p in (wt / "runs" / exp_id).glob("seed-*"))
+        c.check(
+            f"{exp_id} trains three seeds in its worktree",
+            j10_ok(c, res) and runs == ["seed-1", "seed-2", "seed-3"], res[1][-400:],
+        )  # fmt: skip
 
 
 def j10_validate(c):
@@ -1117,7 +1134,7 @@ def j10_close(c):
 
 J10 = Journey("experiment cycle: start two experiments, validate (a tie is blocked), merge the better one, close the tie", [
     setup("a project with a baseline on main", j10_project),
-    act("start two experiments and train in their worktrees", fn=j10_start, entries=ENTRIES),
+    act("start two experiments, commit and train in their worktrees", fn=j10_start, entries=ENTRIES),
     act("validate: the tie is blocked, the better one passes", fn=j10_validate, entries=ENTRIES),
     act("merge the better one into main", fn=j10_merge, entries=ENTRIES),
     act("update and close the tie", fn=j10_close, entries=ENTRIES),
