@@ -5116,3 +5116,27 @@ def test_bug_040_cv_squared_is_the_population_variance_of_the_reference_code():
     for x in ([1.0, 3.0], [0.0, 2.0, 4.0, 6.0], [5.0, 1.0, 1.0, 1.0, 2.0, 0.5, 0.5, 3.0]):
         assert hc.cv_squared(torch.tensor(x)).item() == pytest.approx(reference(x), rel=1e-5)
     assert hc.cv_squared(torch.tensor([1.0, 3.0])).item() == pytest.approx(0.25, rel=1e-6)
+
+
+@pytest.mark.regression
+def test_bug_041_gcn_adds_its_bias_after_the_propagation():
+    """`gcn` computed A_hat (H W + b): the bias went through the propagation, so node i got
+    b * (row sum of A_hat) and nodes of different degree got different biases. Kipf and Welling
+    (eq. 2, no bias) and the reference code (the bias is added after the product, as in PyG's
+    GCNConv) compute A_hat H W + b."""
+    from dlnet.zoo import core
+
+    n, f, o = 6, 3, 4
+    layer = core.OPS["gcn"].build((n, f + n), "graph", out=o, act="identity").eval()
+    with torch.no_grad():
+        layer.lin.bias.copy_(torch.tensor([0.5, -1.0, 2.0, 0.25]))
+    a = torch.zeros(n, n)
+    for i, j in ((0, 1), (1, 2), (2, 3), (3, 4), (1, 4), (4, 5)):  # nodes of degree 1, 3 and 2
+        a[i, j] = a[j, i] = 1.0
+    h = torch.randn(1, n, f)
+    got = layer(torch.cat([h, a.expand(1, n, n)], -1))[0, :, :o]
+    hat = a + torch.eye(n)
+    d = hat.sum(-1).pow(-0.5)
+    hat = d[:, None] * hat * d[None, :]
+    expected = hat @ (h[0] @ layer.lin.weight.t()) + layer.lin.bias
+    torch.testing.assert_close(got, expected, rtol=1e-5, atol=1e-5)

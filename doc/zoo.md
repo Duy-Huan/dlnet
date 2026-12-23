@@ -86,19 +86,19 @@
 | `fused_mbconv` | ser,map,vol | same | block,down | time series, image, volume | BSD-3-Clause | pytorch/vision efficientnet.FusedMBConv |
 | `fusion_out` | map | same | fusion | image, super-resolution | original (written from the paper or by DLNet) | Read-out of the HSI part of the packed fusion state, written from the module's own convention |
 | `gap` | ser,map,vol | vec | adapt | time series, image, volume | BSD-3-Clause (PyTorch) | torch.nn |
-| `gat` | graph | same | block | graph | original (written from the paper or by DLNet) | GAT (Velickovic et al., arXiv:1710.10903), from memory; dense attention |
+| `gat` | graph | same | block | graph | original (written from the paper or by DLNet) | GAT (Velickovic et al., arXiv:1710.10903), written from the paper; dense attention; compared with PyG GATConv |
 | `gated_attn_block` | seq | same | block | sequence | MIT | qiuzh20/gated_attention modeling_qwen3.py Qwen3Attention/DecoderLayer (Qiu et al., NeurIPS 2025) |
 | `gated_cnn_block` | map | same | block,conv,gated | image | original (written from the paper or by DLNet) | MambaOut (arXiv:2405.07992); timm mambaout.GatedConvBlock (Apache-2.0) |
 | `gated_deltanet_block` | seq | same | block | sequence | NVIDIA Source Code License-NC (non-commercial) | NVlabs/GatedDeltaNet lit_gpt/gated_delta_net.py GatedDeltaNet (Yang et al., ICLR 2025), recurrent reference |
 | `gated_graph_conv` | graph | same | block | graph | MIT | torch_geometric GatedGraphConv 2.6.1 (pyg-team/pytorch_geometric, MIT), dense adjacency |
 | `gatv2` | graph | same | block | graph | MIT | torch_geometric GATv2Conv 2.6.1 (Brody et al., ICLR 2022), dense adjacency |
 | `gc_block` | map | same | attn | image | Apache-2.0 | huggingface/pytorch-image-models layers.GlobalContext (GCNet) |
-| `gcn` | graph | same | block | graph | original (written from the paper or by DLNet) | GCN (Kipf & Welling, arXiv:1609.02907), from memory |
+| `gcn` | graph | same | block | graph | original (written from the paper or by DLNet) | GCN (Kipf & Welling, arXiv:1609.02907), written from the paper; compared with PyG GCNConv |
 | `gcnii` | graph | same | block | graph | MIT | torch_geometric GCN2Conv 2.6.1 + examples/gcn2_cora.py (Chen et al., ICML 2020), dense adjacency |
 | `gem` | map | vec | adapt | image | MIT | filipradenovic/cnnimageretrieval-pytorch cirtorch/layers/pooling.py GeM (Radenovic et al., TPAMI 2018) |
 | `gfnet_block` | ser,map,vol,seq | same | block | time series, image, volume, sequence, frequency | MIT | raoyongming/GFNet gfnet.py Block (LayerNorm, GlobalFilter, LayerNorm, Mlp, residual) |
 | `ghost_bottleneck` | ser,map,vol | same | block,down | time series, image, volume | Apache-2.0 | huggingface/pytorch-image-models models.ghostnet.GhostBottleneck |
-| `gin` | graph | same | block | graph | original (written from the paper or by DLNet) | GIN (Xu et al., arXiv:1810.00826), from memory |
+| `gin` | graph | same | block | graph | original (written from the paper or by DLNet) | GIN (Xu et al., arXiv:1810.00826), written from the paper; compared with PyG GINConv |
 | `gla_block` | seq | same | block | sequence | MIT | fla-org/flash-linear-attention e84f389 fla/layers/gla.py GatedLinearAttention (Yang et al., ICML 2024), recurrent reference naive_recurrent_gla |
 | `global_filter` | ser,map,vol,seq | same | attn | time series, image, volume, sequence, frequency | MIT | raoyongming/GFNet gfnet.py GlobalFilter (Rao et al., arXiv:2107.00645), n-D |
 | `glu` | vec,seq | same | block | tabular, sequence | original (written from the paper or by DLNet) | Gated linear unit (Dauphin et al., arXiv:1612.08083), from memory |
@@ -194,7 +194,7 @@
 | `rope_vit_block` | map | same | block | image | Apache-2.0 | naver-ai/rope-vit models/vit_rope.py RoPEAttention + RoPE-Mixed / axial (Heo et al., ECCV 2024) |
 | `rwkv7_block` | seq | same | block | sequence | MIT | fla-org/flash-linear-attention 0.6.0 fla/layers/rwkv7.py RWKV7Attention + RWKV7FeedForward (RWKV-7, 2025) |
 | `rwse` | graph | same | stem | graph | MIT | rampasek/GraphGPS posenc_stats.get_rw_landing_probs (random-walk structural encoding) |
-| `sage` | graph | same | block | graph | original (written from the paper or by DLNet) | GraphSAGE mean aggregator (arXiv:1706.02216), from memory |
+| `sage` | graph | same | block | graph | original (written from the paper or by DLNet) | GraphSAGE mean aggregator (arXiv:1706.02216), written from the paper; compared with PyG SAGEConv |
 | `scalar` | vec,seq,map,ser,vol,graph,ids,nd | same | primitive | tabular, sequence, image, time series, volume, graph, recsys, generic, paper cards | original (written from the paper or by DLNet) | Tensor arithmetic with a constant |
 | `scan2d_block` | map | same | block | image | original (written from the paper or by DLNet) | DLNet: bidirectional scan of a v2.1 mixer over pixels (as Vision Mamba, ICML 2024; Vision-LSTM, ICLR 2025) |
 | `scse` | map | same | attn | image | MIT | qubvel-org/segmentation_models_pytorch base.modules.SCSEModule (Roy et al., arXiv:1803.02579) |

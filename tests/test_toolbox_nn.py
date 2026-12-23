@@ -267,7 +267,7 @@ def test_crosscheck_never_claims_more_than_the_text_says():
     yes = {k for k, v in rec.items() if v["status"] in ("cross-checked", crosscheck.COMPARED)}
     assert {"se", "basic_block", "cst_block", "tabm", "mamba_block", "dncnn_block"} <= yes
     # written from a paper, or only named under "Not ported": never cross-checked
-    assert not ({"inn_coupling_block", "gcn", "gat", "cross_net", "plr_embed"} & yes)
+    assert not ({"inn_coupling_block", "cross_net", "tr_linear"} & yes)
     assert {
         "gla_block",
         "cheb_conv",
@@ -278,7 +278,8 @@ def test_crosscheck_never_claims_more_than_the_text_says():
         rec["hgrn2_block"]["status"] == "not cross-checked"
     )  # checked against our own recurrence only
     assert "does not name this op" in rec["hgrn2_block"]["evidence"]
-    assert rec["gcn"]["evidence"] == crosscheck.NONE_RECORDED
+    assert rec["tr_linear"]["evidence"] == crosscheck.NONE_RECORDED
+    assert rec["gcn"]["status"] == "cross-checked"  # since the audit: against PyG GCNConv
 
 
 MINI = (

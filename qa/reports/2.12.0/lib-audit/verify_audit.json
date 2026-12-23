@@ -9,13 +9,148 @@
   "max_diff": 0.0,
   "passed": true
  },
+ "agnn_conv": {
+  "cases": 2,
+  "max_diff": 1.19e-07,
+  "passed": true
+ },
+ "appnp": {
+  "cases": 2,
+  "max_diff": 5.96e-08,
+  "passed": true
+ },
+ "arma_conv": {
+  "cases": 3,
+  "max_diff": 1.19e-07,
+  "passed": true
+ },
+ "attn_pool": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "autoint_attn": {
+  "cases": 3,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "basic_block": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "bilinear_fields": {
+  "cases": 6,
+  "max_diff": 1.43e-06,
+  "passed": true
+ },
+ "blur_pool": {
+  "cases": 3,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "bottleneck": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
  "caf_encoder": {
   "cases": 3,
   "max_diff": 1.67e-06,
   "passed": true
  },
+ "cbam": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "cheb_conv": {
+  "cases": 3,
+  "max_diff": 4.77e-07,
+  "passed": true
+ },
+ "cin": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "conv1d_resid": {
+  "cases": 2,
+  "max_diff": 4.77e-07,
+  "passed": true
+ },
+ "conv_bn_act": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "convnext_block": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "coord_attn": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "cst_block": {
+  "cases": 4,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "cst_stage": {
+  "cases": 1,
+  "max_diff": 9.54e-07,
+  "passed": true
+ },
+ "dcnv3": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "diff_attn_block": {
+  "cases": 4,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "dlinear": {
+  "cases": 3,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "dncnn_block": {
+  "cases": 3,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "drunet_body": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "dw_sep": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "dyt": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "eca": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
  "edsr_block": {
   "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "efficientvit_block": {
+  "cases": 3,
   "max_diff": 0.0,
   "passed": true
  },
@@ -34,7 +169,92 @@
   "max_diff": 0.0,
   "passed": true
  },
+ "finalmlp": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "fire": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "focal_block": {
+  "cases": 3,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "fused_mbconv": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "gat": {
+  "cases": 3,
+  "max_diff": 5.960464477539063e-08,
+  "passed": true
+ },
+ "gated_attn_block": {
+  "cases": 3,
+  "max_diff": 4.77e-07,
+  "passed": true
+ },
+ "gated_cnn_block": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "gated_deltanet_block": {
+  "cases": 2,
+  "max_diff": 2.38e-07,
+  "passed": true
+ },
+ "gated_graph_conv": {
+  "cases": 2,
+  "max_diff": 7.45e-08,
+  "passed": true
+ },
+ "gatv2": {
+  "cases": 3,
+  "max_diff": 3.58e-07,
+  "passed": true
+ },
+ "gc_block": {
+  "cases": 1,
+  "max_diff": 8.82e-06,
+  "passed": true
+ },
+ "gcn": {
+  "cases": 3,
+  "max_diff": 1.1920928955078125e-07,
+  "passed": true
+ },
+ "gcnii": {
+  "cases": 2,
+  "max_diff": 5.96e-08,
+  "passed": true
+ },
+ "gem": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
  "gfnet_block": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "ghost_bottleneck": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "gin": {
+  "cases": 3,
+  "max_diff": 1.1920928955078125e-07,
+  "passed": true
+ },
+ "gla_block": {
   "cases": 2,
   "max_diff": 0.0,
   "passed": true
@@ -44,9 +264,79 @@
   "max_diff": 0.0,
   "passed": true
  },
+ "gps_layer": {
+  "cases": 2,
+  "max_diff": 8.34e-07,
+  "passed": true
+ },
+ "gr_kan": {
+  "cases": 2,
+  "max_diff": 7.15e-07,
+  "passed": true
+ },
+ "graph_conv": {
+  "cases": 2,
+  "max_diff": 1.19e-07,
+  "passed": true
+ },
+ "grn": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "gsa_block": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
  "gse_embed": {
   "cases": 4,
   "max_diff": 0.0,
+  "passed": true
+ },
+ "inception": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "inception_next_block": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "isab": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "itransformer": {
+  "cases": 2,
+  "max_diff": 4.77e-07,
+  "passed": true
+ },
+ "le_conv": {
+  "cases": 2,
+  "max_diff": 4.77e-07,
+  "passed": true
+ },
+ "linear_attn_block": {
+  "cases": 4,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "lsnet_block": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "mamba2_block": {
+  "cases": 3,
+  "max_diff": 2.38e-07,
+  "passed": true
+ },
+ "mamba_block": {
+  "cases": 3,
+  "max_diff": 1.19e-07,
   "passed": true
  },
  "mambahsi_block": {
@@ -59,13 +349,218 @@
   "max_diff": 0.0,
   "passed": true
  },
+ "mambavision_block": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "mbconv": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "mixer_block": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "mlstm_block": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "mobile_mqa": {
+  "cases": 2,
+  "max_diff": 4.77e-07,
+  "passed": true
+ },
+ "mobilevit_block": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "mobilevitv2_block": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "msca": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "msca_block": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "non_local": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "patch_merge": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "patchify": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "patchtst": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "pconv_block": {
+  "cases": 3,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "plr_embed": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "pma": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "polynormer": {
+  "cases": 2,
+  "max_diff": 2.68e-07,
+  "passed": true
+ },
+ "poolformer_block": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "preact_block": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "pvt_block": {
+  "cases": 3,
+  "max_diff": 0.0,
+  "passed": true
+ },
  "rcab": {
   "cases": 2,
   "max_diff": 0.0,
   "passed": true
  },
+ "realmlp": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "rebased_block": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "regnet_block": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "repvgg_block": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "res2net_block": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "res_gated_graph_conv": {
+  "cases": 2,
+  "max_diff": 1.19e-07,
+  "passed": true
+ },
+ "retention_block": {
+  "cases": 2,
+  "max_diff": 3.4e-06,
+  "passed": true
+ },
+ "rope_vit_block": {
+  "cases": 4,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "rwse": {
+  "cases": 1,
+  "max_diff": 2.98e-08,
+  "passed": true
+ },
+ "sage": {
+  "cases": 3,
+  "max_diff": 1.1920928955078125e-07,
+  "passed": true
+ },
+ "scse": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "sdta_block": {
+  "cases": 3,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "se": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "segres_block": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "senet_fields": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "sgc": {
+  "cases": 2,
+  "max_diff": 5.96e-08,
+  "passed": true
+ },
+ "sgformer": {
+  "cases": 2,
+  "max_diff": 1.19e-07,
+  "passed": true
+ },
+ "shuffle_unit": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "simam": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "sk_conv": {
+  "cases": 1,
+  "max_diff": 0.0,
+  "passed": true
+ },
  "spectral_msab": {
   "cases": 3,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "split_attn": {
+  "cases": 2,
   "max_diff": 0.0,
   "passed": true
  },
@@ -79,8 +574,93 @@
   "max_diff": 0.0,
   "passed": true
  },
+ "ssg_conv": {
+  "cases": 3,
+  "max_diff": 1.19e-07,
+  "passed": true
+ },
+ "star_block": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
  "swinir_rstb": {
   "cases": 3,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "tabm": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "tabm_mini": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "tabm_packed": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "tag_conv": {
+  "cases": 3,
+  "max_diff": 4.77e-07,
+  "passed": true
+ },
+ "tcl": {
+  "cases": 2,
+  "max_diff": 1.53e-05,
+  "passed": true
+ },
+ "tensor_regression": {
+  "cases": 3,
+  "max_diff": 5.72e-06,
+  "passed": true
+ },
+ "tide_block": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "timemixer": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "timexer": {
+  "cases": 2,
+  "max_diff": 7.15e-07,
+  "passed": true
+ },
+ "transformer_block": {
+  "cases": 3,
+  "max_diff": 2.38e-07,
+  "passed": true
+ },
+ "transformer_conv": {
+  "cases": 4,
+  "max_diff": 5.96e-08,
+  "passed": true
+ },
+ "tsmixer_block": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "tt_conv": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "uib": {
+  "cases": 4,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "unet_res_block": {
+  "cases": 2,
   "max_diff": 0.0,
   "passed": true
  },
@@ -92,6 +672,21 @@
  "vss_block": {
   "cases": 6,
   "max_diff": 4.77e-07,
+  "passed": true
+ },
+ "window_attn": {
+  "cases": 2,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "wtconv": {
+  "cases": 3,
+  "max_diff": 0.0,
+  "passed": true
+ },
+ "wukong": {
+  "cases": 2,
+  "max_diff": 0.0,
   "passed": true
  }
 }
