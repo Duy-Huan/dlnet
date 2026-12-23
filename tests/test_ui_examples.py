@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -235,6 +236,17 @@ def test_run_all_is_one_job_over_every_runnable_folder(ui, tmp_path):
     log = (srv.app.ws.root / "jobs" / f"{res['job_id']}.log").read_text()
     assert "2/2 examples passed" in log
     assert all((d / "results.json").is_file() for d in folders)
+
+
+def test_run_all_script_is_kept_when_current_and_replaced_when_stale(ui):
+    app = ui[0].app
+    path = ui_examples._runner_script(app)
+    os.utime(path, (1, 1))
+    assert ui_examples._runner_script(app) == path
+    # a second Run all does not rewrite the file a running job may be reading
+    assert path.stat().st_mtime == 1
+    path.write_text("from an older version\n", encoding="utf-8")
+    assert ui_examples._runner_script(app).read_text(encoding="utf-8") == ui_examples._RUNNER
 
 
 def test_runall_main_reports_failures_and_missing_scripts(tmp_path, capsys):
