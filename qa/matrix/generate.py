@@ -218,6 +218,7 @@ def build(spec: dict | None = None) -> dict:
             "unreachable_pairs": [list(p) for p in unreachable],
         },
         "rows": rows,
+        "journeys": spec.get("journeys", {}),
         "scenarios": scs,
     }
 
@@ -250,6 +251,12 @@ def render_md(matrix: dict, inventory: dict) -> str:
             f"- Pairwise: {p['rows']} rows cover {p['valid_pairs']} valid pairs of "
             f"{len(matrix['axes'])} axes ({p['uncovered_pairs']} uncovered, "
             f"{len(p['unreachable_pairs'])} unreachable)."
+        ),
+        (
+            f"- Journeys: {len(matrix['journeys'])} ("
+            + ", ".join(matrix["journeys"])
+            + ") through "
+            f"{sum(len(v) for v in matrix['journeys'].values())} journey x entry scenarios (`J-<journey>-<entry>`)."
         ),
         f"- Scenarios: {len(scs)} ({', '.join(f'{v} {k}' for k, v in sorted(tiers.items()))}).",
         "",

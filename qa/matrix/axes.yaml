@@ -11,9 +11,9 @@
 axes:
   environment: [container, toolbox]
   entry: [cli, mcp-stdio, mcp-http, ui]
-  operation: [design, plan, check-spec, explain, trial, sweep, report, paper-check, notebook, standalone, export]
-  data: [tab-binary, tab-multiclass, tab-regression, tab-missing, tab-categorical, tab-idcol, tab-tiny, tab-large, tab-dup-columns, image, timeseries, segmentation, hsi, hsi-sr, graph, recsys, reconstruction, gan]
-  failure: [none, missing-file, unreadable-file, bad-json, empty-dataset, nan-data, wrong-target, out-of-disk, port-busy, no-network, sigterm-resume, sigkill-resume, two-jobs, cancel-midrun, ctrl-c, readonly-workspace]
+  operation: [design, plan, check-spec, explain, trial, sweep, report, paper-check, notebook, standalone, export, example-open, example-check, example-run, toolbox-doc, plot, vendor-add, vendor-check, project-new, project-check, git-commit, worktree-add, ide-start, mlflow-set, mlflow-status]
+  data: [tab-binary, tab-multiclass, tab-regression, tab-missing, tab-categorical, tab-idcol, tab-tiny, tab-large, tab-dup-columns, image, timeseries, segmentation, hsi, hsi-block-split, hsi-sr, graph, recsys, reconstruction, gan]
+  failure: [none, missing-file, unreadable-file, bad-json, empty-dataset, nan-data, wrong-target, out-of-disk, port-busy, gh-missing, gh-not-signed-in, git-conflict, vendor-hand-edited, ide-missing, jupyter-missing, low-memory, no-network, sigterm-resume, sigkill-resume, two-jobs, cancel-midrun, ctrl-c, readonly-workspace]
   pathstyle: [absolute, relative, spaces, non-ascii, other-cwd, home-unset, xdg-config]
 
 requires:
@@ -28,9 +28,26 @@ requires:
     notebook: {entry: [cli], data: [tab-binary, tab-multiclass, tab-regression]}
     standalone: {entry: [cli], data: [tab-binary, tab-multiclass, tab-regression, image, timeseries]}
     export: {entry: [mcp-stdio, mcp-http, ui], data: [tab-binary, tab-multiclass, tab-regression, image, timeseries]}
+    # v2.10.0 operations: the data axis only names a table to train on (tab-binary); an entry is listed
+    # only where the dashboard or an MCP tool really offers the operation (MCP has no git/vendor/project/ide tool)
+    example-open: {data: [tab-binary]}
+    example-check: {data: [tab-binary]}
+    example-run: {data: [tab-binary]}
+    toolbox-doc: {data: [tab-binary]}
+    plot: {entry: [cli, ui], data: [tab-binary]}
+    vendor-add: {entry: [cli, ui], data: [tab-binary]}
+    vendor-check: {entry: [cli, ui], data: [tab-binary]}
+    project-new: {entry: [cli, ui], data: [tab-binary]}
+    project-check: {entry: [cli, ui], data: [tab-binary]}
+    git-commit: {entry: [cli, ui], data: [tab-binary]}
+    worktree-add: {entry: [cli, ui], data: [tab-binary]}
+    ide-start: {entry: [cli, ui], data: [tab-binary]}
+    mlflow-set: {entry: [cli, ui], data: [tab-binary]}
+    mlflow-status: {data: [tab-binary]}
   data:
     gan: {entry: [cli], operation: [design]}
     hsi: {operation: [design, plan]}
+    hsi-block-split: {operation: [design, plan]}
     hsi-sr: {operation: [design, plan]}
     graph: {operation: [design, plan]}
     recsys: {operation: [design, plan]}
@@ -44,7 +61,14 @@ requires:
     nan-data: {operation: [design, plan, trial], data: [tab-binary, tab-multiclass, tab-regression, tab-categorical, image, timeseries]}
     wrong-target: {operation: [design, plan, trial], data: [tab-binary, tab-multiclass, tab-regression, tab-categorical]}
     out-of-disk: {operation: [design, trial], data: [tab-binary, tab-multiclass, tab-regression]}
-    port-busy: {entry: [mcp-http, ui], operation: [design, plan, check-spec, explain], data: [tab-binary, tab-regression]}
+    port-busy: {entry: [mcp-http, ui], operation: [design, plan, check-spec, explain, ide-start], data: [tab-binary, tab-regression]}
+    gh-missing: {entry: [cli, ui], operation: [project-new, example-open], data: [tab-binary]}
+    gh-not-signed-in: {entry: [cli, ui], operation: [project-new, example-open], data: [tab-binary]}
+    git-conflict: {entry: [cli, ui], operation: [git-commit, worktree-add], data: [tab-binary]}
+    vendor-hand-edited: {entry: [cli, ui], operation: [vendor-check], data: [tab-binary]}
+    ide-missing: {entry: [cli, ui], operation: [ide-start], data: [tab-binary]}
+    jupyter-missing: {operation: [example-run], data: [tab-binary]}
+    low-memory: {operation: [design, trial, example-run], data: [tab-binary, tab-regression]}
     no-network: {operation: [design, plan, trial], data: [tab-binary, tab-multiclass, tab-regression, image, timeseries, tab-tiny]}
     sigterm-resume: {operation: [design, trial, sweep], data: [tab-binary, tab-multiclass, tab-regression, image]}
     sigkill-resume: {operation: [design, trial, sweep], data: [tab-binary, tab-multiclass, tab-regression, image]}
@@ -52,6 +76,21 @@ requires:
     cancel-midrun: {entry: [mcp-stdio, mcp-http, ui], operation: [design, trial, sweep], data: [tab-binary, tab-regression, image]}
     ctrl-c: {entry: [cli], operation: [design, trial], data: [tab-binary, tab-regression, image]}
     readonly-workspace: {environment: [toolbox], operation: [design, trial, notebook, export], data: [tab-binary, tab-regression]}
+
+# the user journeys (qa/matrix/support/journey.py), each run through every entry it can be driven by:
+# the list is the entries for which every `act` step has a form (command, dashboard or MCP tool);
+# tests/test_qa_matrix.py compares it with what journey.py computes
+journeys:
+  J1: [cli, mcp-stdio, mcp-http, ui]
+  J2: [cli, ui]
+  J3: [cli, mcp-stdio, mcp-http, ui]
+  J4: [cli, ui]
+  J5: [mcp-stdio, mcp-http]
+  J6: [cli, mcp-stdio, mcp-http, ui]
+  J7: [cli, mcp-stdio, mcp-http, ui]
+  J8: [cli, ui]
+  J9: [cli, mcp-stdio, mcp-http, ui]
+  J11: [cli, mcp-http, ui]
 
 exhaustive:
   # a name, then the axes that are crossed completely
@@ -88,6 +127,7 @@ data_plugin:
   timeseries: timeseries
   segmentation: image_segmentation
   hsi: hsi
+  hsi-block-split: hsi
   hsi-sr: hsi_sr
   graph: graph
   recsys: recsys

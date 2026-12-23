@@ -489,6 +489,7 @@ Honest conclusion: Top-K is trained 2.5 times deeper so the ranking is closer to
 4. The short-lived worktree branch is deleted after the merge.
 5. Nobody pushes to `main` directly.
 6. **Orca flow:** each upgrade feature gets its own child worktree with its own agent (`orca worktree create --name <feature> --parent-worktree active --agent claude --prompt ...`); one feature per worktree and no two agents in one worktree. The child runs the gates in Podman (`python scripts/ci_local.py --podman`), commits, and mails `merge_ready` to the integration agent (`orca orchestration send --type merge_ready`). The integration agent merges the child branches into `dev`, removes the merged worktrees and tells the agent on `main` to release. In-process helper subagents are for read-only research only.
+7. **Merge rule:** a branch reports `merge_ready` only when `python scripts/ci_local.py --podman --full` and `python scripts/ci_local.py --podman --coverage` are both green; `--coverage` runs exactly the commands of the CI `coverage` job (`coverage run -m pytest -q -p no:cacheprovider`, `coverage combine`, `coverage report` with `fail_under = 100`, lines and branches). No second container runs on the same worktree while a gate runs (a parallel container relabels the bind mount and kills the first).
 
 ### 11.1 Full flow
 

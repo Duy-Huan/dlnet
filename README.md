@@ -125,7 +125,7 @@ Results: `dlnet_out/leaderboard.md` and `dlnet_out/top1_*/ ...` (every package i
 - The ranking is only an estimate from a small budget; ranks in the same `group` may swap after full training.
 
 ## Development
-Before pushing: `python scripts/ci_local.py` runs the CI gates on your machine (`--quick` a few seconds, `--full` all tests). Install the hook once: `python scripts/ci_local.py --install`, after which every `git push` is checked first.
+Before pushing: `python scripts/ci_local.py` runs the CI gates on your machine (`--quick` a few seconds, `--full` all tests, `--coverage` the CI coverage job with its 100 % floor). Install the hook once: `python scripts/ci_local.py --install`, after which every `git push` is checked first.
 
 Testing: **100 % coverage** (since v1.9.0; the CI job `coverage` fails below 100 %). Every fixed bug has a regression test (`pytest -m regression`). A few lines that only run with a CUDA GPU or on Windows are marked `# pragma: no cover` with a reason.
 

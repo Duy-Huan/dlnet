@@ -21,7 +21,7 @@ Detailed procedure for the coordinating agent: skill [`skills/quality-audit`](..
 
 Install and agent-integration scenarios (group I of the checklist) live in [`scenarios/`](scenarios/README.md) and are run by `python qa/run_scenarios.py`.
 
-The QA matrix ([`matrix/`](matrix/README.md)) covers every user flow of the installed product, with a test that proves it, and is run by `python qa/matrix/run_matrix.py`; its reports are `qa/reports/<version>/matrix-<date>-<target>.md` (summary: `matrix-RESULTS.md`; browser screenshots: `ui-screenshots/`; researcher-journey evidence: `research2/`), bug write-ups `qa/reports/<version>/bugs/BUG-NNN.md`. Scenarios for features not built yet are marked `pending` (reported PENDING, see `matrix/README.md`); `--upgrade-from` runs the update path.
+The QA matrix ([`matrix/`](matrix/README.md)) covers every user flow of the installed product, with a test that proves it, and is run by `python qa/matrix/run_matrix.py`; its reports are `qa/reports/<version>/matrix-<date>-<target>.md` (summary: `matrix-RESULTS.md`; browser screenshots: `ui-screenshots/`; researcher-journey evidence: `research2/`), bug write-ups `qa/reports/<version>/bugs/BUG-NNN.md`. The user journeys `J1`..`J9`, `J11` (first use, HSI lab, long train and resume, sweep and LaTeX, agent over MCP, update, uninstall and reinstall, project and git, MLflow, next to LeafGit) run through every entry point that can drive them (`J-<journey>-<entry>`; `python qa/matrix/run_matrix.py --dry-run --group J` lists them). Scenarios for features not built yet are marked `pending` (reported PENDING, see `matrix/README.md`); `--upgrade-from` runs the update path.
 
 ## Report template for each agent
 

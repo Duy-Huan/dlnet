@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 import lib
+import row_extra
 from net_cards import CARD
 
 MUST_FAIL = {  # failure -> True: the product must refuse | False: must succeed | None: either, gracefully
@@ -28,11 +29,14 @@ MUST_FAIL = {  # failure -> True: the product must refuse | False: must succeed 
     "nan-data": None, "wrong-target": True, "out-of-disk": True, "port-busy": False, "no-network": False,
     "sigterm-resume": False, "sigkill-resume": False, "two-jobs": False, "cancel-midrun": False,
     "ctrl-c": False, "readonly-workspace": True,
+    # v2.10.0: a missing / signed-out gh, a hand-edited vendored file, no IDE server and no jupyter must be
+    # refused with a message that names the cause; a git conflict and low memory may be refused or survived
+    "gh-missing": True, "gh-not-signed-in": True, "git-conflict": None, "vendor-hand-edited": True,
+    "ide-missing": True, "jupyter-missing": True, "low-memory": None,
 }  # fmt: skip
 
 
-class Skip(Exception):
-    pass
+Skip = row_extra.Skip  # one class, so row_extra can raise it for the `except Skip` of main()
 
 
 class Res:
@@ -67,6 +71,7 @@ class Ctx:
             for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy"):
                 self.env[k] = "http://127.0.0.1:9"
         self.limit = a.failure == "out-of-disk"
+        self.limit_mem = False  # set by row_extra.prepare for the low-memory failure
         self.data = lib.make_data(a.data, str(self.ws / "data"))
         self.rel_data = os.path.relpath(self.data["path"], self.ws)
         self.stdio = self.httpd = self.uid = None
@@ -80,6 +85,8 @@ class Ctx:
         """The command, under `ulimit -f` for the out-of-disk failure (writes beyond 8 KB fail)."""
         if self.limit:
             return ["bash", "-c", 'ulimit -f 8; exec "$@"', "x", *argv]
+        if self.limit_mem:
+            return ["bash", "-c", f'ulimit -v {row_extra.memory_limit_kb()}; exec "$@"', "x", *argv]
         return argv
 
 
@@ -179,7 +186,7 @@ def tool_entry(ctx):
         argv = [lib.DLNET, "serve", "--workspace", str(ctx.ws), "--token", tok, "--max-jobs", "1"]
         if busy:
             r = cli(ctx, [*argv, "--port", str(ctx.busy_port)], timeout=30)
-            judge_refusal(ctx, "the port is busy", r)
+            judge_busy(ctx, r)
             busy.close()
         ctx.httpd = lib.spawn(
             ctx.wrap([*argv, "--port", str(ctx.port)]),
@@ -232,7 +239,7 @@ def tool_entry(ctx):
     argv = [lib.DLNET, "ui", "--no-browser", "--workspace", str(ctx.ws)]
     if busy:
         r = cli(ctx, [*argv, "--port", str(ctx.busy_port)], timeout=30)
-        judge_refusal(ctx, "the port is busy", r)
+        judge_busy(ctx, r)
         busy.close()
     ctx.httpd = lib.spawn(
         ctx.wrap([*argv, "--port", str(ctx.port)]),
@@ -259,7 +266,51 @@ def tool_entry(ctx):
             return Res(False, f"HTTP {st}: {text[:300]}", None, text)
         return Res(st == 200 and r.get("ok") is True, json.dumps(r.get("result", r)), None, r)
 
+    def command(name, values, timeout=300):
+        """A CLI command through the dashboard (/api/command): a job, followed to its end, its log is the text."""
+        st, text = lib.http(
+            "POST",
+            f"{base}/api/command",
+            {"command": name, "values": values},
+            {"X-DLNet-Token": tok},
+            timeout,
+        )
+        try:
+            body = json.loads(text)
+        except ValueError:
+            return Res(False, f"HTTP {st}: {text[:300]}", None, text)
+        jid = (body.get("result") or body).get("job_id")
+        if st != 200 or not jid:
+            return Res(False, json.dumps(body)[:500], None, body)
+        end = time.time() + timeout
+        while time.time() < end:
+            _, raw = lib.http(
+                "GET", f"{base}/api/job/log?id={jid}", None, {"X-DLNet-Token": tok}, 30
+            )
+            try:
+                got = json.loads(raw)
+            except ValueError:
+                got = {}
+            job = (got.get("result") or got).get("job") or {}
+            if job.get("status") in ("succeeded", "failed", "cancelled", "lost", "interrupted"):
+                return Res(
+                    job["status"] == "succeeded",
+                    (got.get("result") or got).get("text", ""),
+                    None,
+                    got,
+                )
+            time.sleep(1)
+        return Res(False, "[timeout] the job did not finish", 124)
+
+    call.command = command
     return call
+
+
+def judge_busy(ctx, r: Res):
+    """A busy port is refused, and the message names who holds it (`port N is in use by <program> (pid P)`)."""
+    judge_refusal(ctx, "the port is busy", r)
+    if "in use by" not in r.text:
+        raise Fail(f"the busy port was refused without naming the holder: {r.text[-300:]}")
 
 
 def judge_refusal(ctx, what, r: Res):
@@ -322,6 +373,12 @@ def job_result(call, res: Res, timeout=300) -> Res:
 def run_op(ctx: Ctx, call) -> Res:
     a, d = ctx.a, ctx.data
     op = a.operation
+    if op in row_extra.OPS:
+        r = row_extra.run(ctx, call, cli, Res)
+        more = row_extra.judge_extra(ctx, r)
+        if more:
+            raise Fail(more)
+        return r
     tgt = d["target"]
     if a.entry == "cli":
         data = ctx.p(d["path"])
@@ -674,6 +731,8 @@ def main() -> int:
         ):
             ensure_run(ctx)  # the run they work on is made from clean data, before the failure
         perturb(ctx)
+        if a.operation in row_extra.OPS:
+            row_extra.prepare(ctx)
         if a.failure in ("sigterm-resume", "sigkill-resume"):
             msg = kill_flow(
                 ctx, signal.SIGTERM if a.failure == "sigterm-resume" else signal.SIGKILL
@@ -696,6 +755,7 @@ def main() -> int:
         print(f"ROW FAIL {type(e).__name__}: {e}")
         return 1
     finally:
+        row_extra.cleanup(ctx) if a.operation in row_extra.OPS else None
         for proc in (ctx.httpd,):
             if proc is not None:
                 lib.stop(proc)
