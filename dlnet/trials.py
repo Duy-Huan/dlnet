@@ -218,9 +218,13 @@ class Trials:
         d.mkdir(parents=True)
         shutil.copytree(pkg, d / "package", ignore=IGNORE)
         core = d / "package" / "core.py"
-        if core.exists() and "DLNET_TRACK" not in core.read_text(encoding="utf-8"):
-            # a package exported before tracking existed: its core.py is replaced by the current one (a superset)
+        if core.exists() and not all(
+            w in core.read_text(encoding="utf-8") for w in ("DLNET_TRACK", "mlflow_log")
+        ):
+            # a package exported before tracking (or MLflow tracking) existed: its core.py is replaced by the
+            # current one (a superset) and mlflow_log.py is put next to it
             shutil.copy2(Path(__file__).with_name("core.py"), core)
+            shutil.copy2(Path(__file__).with_name("mlflow_log.py"), core.with_name("mlflow_log.py"))
         manifest.seal(
             d / "package"
         )  # the source was verified above; the copy is checked at every launch
@@ -293,7 +297,11 @@ class Trials:
             t.update(job_id=job.id, status="queued", error=None, finished=None)
             self._save(d, t)
             return
-        env = {"DLNET_TRACK": str(d)}
+        env = {
+            "DLNET_TRACK": str(d),
+            "DLNET_TRIAL_ID": t["id"],
+            "DLNET_PACKAGE": t.get("name") or "",
+        }
         if resume:
             env["DLNET_RESUME"] = "1"
         job = self.jobs.submit("train", self._argv(d, t), cwd=d / "package", out=d, title=f"trial {t['id']}",
@@ -372,7 +380,9 @@ class Trials:
 
             cost = colab.cost_between(self.ws.root / "lab" / "colab_usage.jsonl", run["started"],
                                       run.get("finished") or time.time())  # fmt: skip
+        ml = _read(d / "mlflow.json") or {}
         return {**t, **summarize(d), "folder": self.ws.rel(d), "colab_run": run or None, "colab_units": cost,
+                "mlflow_url": ml.get("url"),
                 "files": sorted(f.name for f in d.iterdir() if f.is_file()),
                 "weights": (d / "package" / "model.pt").exists()}  # fmt: skip
 

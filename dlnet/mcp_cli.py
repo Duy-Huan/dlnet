@@ -17,7 +17,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import mcp_clients, mcp_http
+from . import mcp_clients, mcp_http, ports
 from .service import ServiceError
 
 ACTIONS = ("register", "unregister", "list")
@@ -105,6 +105,11 @@ def _manage(args) -> int:
     if args.url:
         r = mcp_clients.connect(args.client, args.url, mcp_http.read_token(args))
         how = f"remote server {args.url}"
+    elif moved := mcp_clients.migrate_port(args.client):
+        print(f"{mcp_clients.TITLES[args.client]}: the DLNet entry moved from port "
+              f"{ports.LEGACY_MCP} to {ports.MCP} in {moved['file']}; other entries are unchanged")  # fmt: skip
+        print("Restart the client to load it.")
+        return 0
     else:
         command, cmd_args = mcp_clients.stdio_command(_workspace(args))
         r = mcp_clients.connect_stdio(args.client, command, cmd_args)

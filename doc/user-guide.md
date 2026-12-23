@@ -492,7 +492,7 @@ dlnet plot list [--json]
 dlnet plot show paired_difference --run runs/my-run --out paired.svg
 ```
 
-**Web interface** (v1.7, optional): `dlnet ui` opens a page at `http://127.0.0.1:8766` with six screens (workspace, runs, files, new run with an estimate, result details with a LaTeX table, AI/MCP), light and dark. Every action shows the corresponding CLI command. See [ui.md](ui.md).
+**Web interface** (v1.7, optional): `dlnet ui` opens a page at `http://127.0.0.1:8780` (the MCP server uses 8781; if a port is busy DLNet names the program that holds it and does not pick another, so pass `--port`) with six screens (workspace, runs, files, new run with an estimate, result details with a LaTeX table, AI/MCP), light and dark. Every action shows the corresponding CLI command. See [ui.md](ui.md).
 
 - `dlnet update [--check] [--yes]`: update DLNet the way it was installed (GitHub release package or npm); prints the plan unless `--yes`; `--check` exits 0 / 1 / 2 (current / newer exists / lookup failed).
 - `dlnet uninstall [--yes] [--purge-env] [--purge-workspace PATH]`: remove DLNet's user-level traces (servers, MCP client entries, state), then the package. Plan only without `--yes`; your workspace is kept. See [install.md](install.md#uninstalling).
@@ -529,7 +529,7 @@ Below `full` the agent's own file tools get the limits the DLNet tools already h
 **Limits.** An answer may take up to 30 minutes (`DLNET_CHAT_TIMEOUT` seconds to change it). One message at a time per chat. The agent CLI must be on the same machine as `dlnet chat`; the official container image does not include them.
 ### DLNet skills for AI agents
 
-A skill is a short Markdown playbook (`SKILL.md`, with `name`, `description`, `triggers` and `tools` in its header) that tells an agent how to use DLNet well. Ten ship with the package: `dlnet-quickstart`, `dlnet-design-workflow`, `dlnet-pick-data-and-plugin`, `dlnet-read-results-honestly`, `dlnet-compose-architecture`, `dlnet-train-export-predict`, `dlnet-hsi-super-resolution`, `dlnet-troubleshoot`, `dlnet-research-study`, `dlnet-toolbox`.
+A skill is a short Markdown playbook (`SKILL.md`, with `name`, `description`, `triggers` and `tools` in its header) that tells an agent how to use DLNet well. Eleven ship with the package: `dlnet-quickstart`, `dlnet-design-workflow`, `dlnet-pick-data-and-plugin`, `dlnet-read-results-honestly`, `dlnet-compose-architecture`, `dlnet-train-export-predict`, `dlnet-hsi-super-resolution`, `dlnet-troubleshoot`, `dlnet-research-study`, `dlnet-toolbox`, `dlnet-research-project`.
 
 ```bash
 dlnet skills list [--json]                    # names and descriptions
@@ -560,12 +560,27 @@ Group 2 adds target detection (`hsi.cem`, `hsi.matched_filter`, `hsi.ace`), `hsi
 
 The generated reference table of all registered functions is in [toolbox.md](toolbox.md).
 
+### Vendoring DLNet code into a project (`dlnet vendor`, experimental)
+
+A project that should run from a clean `git clone` without DLNet installed keeps the DLNet code it uses in its own `lib/`:
+
+```bash
+dlnet vendor add hsi.pca se                 # a toolbox function and a zoo block
+dlnet vendor add model runs/exp1/top1_net   # an exported standalone model.py (it must not import dlnet)
+dlnet vendor sync                           # vendor what scripts and notebooks use (lib.* or dlnet.toolbox)
+dlnet vendor check [--json]                 # exit 1 on an error: hand edit, missing file, dlnet import, ...
+dlnet vendor update [--force]               # re-copy from the installed DLNet, print the diff, commit nothing
+```
+
+Only the definitions a target needs are copied (the closure is computed on the AST, as in `dlnet/standalone.py`); a file is byte-identical to its source apart from a header (origin module, DLNet version, reference), the import lines (rewritten to relative imports) and the removed `@op(...)` registration. If anything would still need `dlnet` at run time, `vendor add` fails instead of importing it. `lib/MANIFEST.json` records the DLNet version and, per file, the origin module, the LF-normalised sha256 and the paper reference; `requirements.txt` lists only the packages the vendored files import (`numpy`, `torch`, `scipy`, ...). **DLNet is UNLICENSED**, so vendoring is experimental: read `lib/LICENSES/README.md` before you share a project that contains `lib/`.
+
+Notebooks start with the cells from `dlnet.vendor.bootstrap_cells(["hsi"])` (put the project root on `sys.path`, `from lib import hsi`, `lib.env_check()` which lists the missing packages and the `pip install` line); `bootstrap_percent()` gives the same as a `# %%` script. `dlnet.vendor.check(project)` returns the problems as `Problem` records for other tools.
 ### Projects, Git, GitHub, worktrees and versions
 
 DLNet manages project repositories using your own `git` and `gh` executables (no tokens are ever stored by DLNet).
 
 ```bash
-dlnet project new ~/dlnet-projects/demo      # creates dlnet.project.yaml, AGENTS.md, .gitignore, main + dev
+dlnet project new demo --template bare       # only dlnet.project.yaml, AGENTS.md, .gitignore, main + dev (the default template is the research layout, see below)
 dlnet project check --repo .                 # secrets, >100 MB files, misplaced data, LFS hints, .gitignore
 dlnet git status|diff|log|commit|push|pull   # backup commit before pull; push refused when behind
 dlnet git branch|stash|resolve               # per-hunk conflict resolution (mine/theirs/both/both-reversed)
@@ -575,6 +590,27 @@ dlnet version create|restore|release v1.0    # restore creates a new commit, pre
 ```
 
 Safety rules: `dlnet github repo --op create` defaults to public (pass `--private` for private); visibility changes require `--confirm`; `--force` push requires `--confirm-force force-push:<branch>`; deleting a remote repository requires `--confirm-delete <owner/repo>`; and `dlnet project check` blocks the first push on errors unless `--override-reason` is provided.
+
+### Research project (`dlnet project new ... --git`)
+
+A PhD project runs for months; a single `example.py` loses the link between a reported number and its commit, config and data. The research template keeps that link.
+
+```bash
+dlnet project new thesis --dest ~/research --git     # the layout below; --github create|owner/name adds a GitHub repo (never pushed)
+cd ~/research/thesis && pip install -e . && python -m pytest -q
+dlnet project exp new "Wider layers help on the small split"   # E001: configs/exp/E001.yaml + a planned row in experiments/LOG.md
+git add -A && git commit -m "E001: config"           # the config is committed before training
+python scripts/train.py E001 && python scripts/eval.py E001     # train on train, look at test once
+dlnet project check --repo .                         # the rules below
+dlnet project promote ~/dlnet-projects/my_lab --repo .          # a lab becomes notebooks/my_lab and an experiment ID
+dlnet chat --project ~/research/thesis               # the agent runs in the project and reads its AGENTS.md
+```
+
+Layout: `pyproject.toml`, `src/<pkg>/` (`data.py`, `models/`, `losses.py`, `metrics.py`, `training.py`, `lib/`), `configs/base.yaml` and `configs/exp/E0NN.yaml`, `data/README.md` and `data/manifest.json` (sha256 per file; the data itself is git-ignored), `splits/splits.json`, `notebooks/`, `scripts/` (`train.py`, `eval.py`, `make_figures.py`), `tests/`, `experiments/LOG.md`, `runs/` (git-ignored), `paper/figures` and `paper/tables`, `requirements.lock`, `AGENTS.md` with a `CLAUDE.md` link, `.agents/memory.md`, `.gitignore` and `.gitattributes`. `lib/` holds the log, manifest and run helpers copied from DLNet (standard library plus PyYAML): after `pip install -e .` the project and its tests run with `python -I` and without DLNet.
+
+`experiments/LOG.md` is one markdown table with the columns `ID`, `hypothesis`, `config`, `commit`, `data`, `result`, `mlflow`, `status` (see the statuses below); tools read it, so keep the columns. `scripts/train.py` refuses a tree with uncommitted changes (`--allow-dirty` makes a scratch run and the log marks the commit `+dirty`). `python -m <pkg>.lib.manifest update|verify|digest` hashes `data/`.
+
+`dlnet project check` adds to the secret, size and `.gitignore` checks: the config of every logged experiment is committed and unchanged, data hashes match `data/manifest.json`, the splits file has a seed (and a matching hash for stored indices) and is committed unchanged, `requirements.lock` exists, and no finished run came from a dirty tree or an unknown commit. `dlnet project promote LAB_DIR` is safe to repeat. `research` is the default template; `--template bare` creates the small repository without the layout, and `--dest`, `--git` and `--github` never change the template. Log statuses are `planned`, `running`, `done`, `failed`, `abandoned`, plus `merged` and `rejected`, which the experiment merge and close of a later release write; `project check` refuses any other status.
 
 ### Example notebooks (`dlnet example`)
 
@@ -590,6 +626,26 @@ dlnet example run ~/dlnet-projects/sample_classification   # requires pip instal
 ```
 
 `dlnet example open` copies the example outside the DLNet repository and workspace into your own project folder and writes `AGENTS.md`, `.agents/memory.md`, `.gitignore`, `.gitattributes` (Git LFS rules for large datasets), and `dlnet.project.yaml` (no tokens or absolute paths). `--git` runs `git init` (first commit on `main`, then work on `dev`; an existing repository is left alone) and `--github create` makes a repository named after the folder through your own `gh` (public by default, `--private` on request; `--github owner/name` only links `origin`). Neither pushes: use `dlnet project check` and then `dlnet git push`. A failing `git` or `gh` is reported with the error id `E-GITOPS`. `dlnet example check` verifies step order, bootstrap cell, verdict cell, English-only text, notebook output size, and split leakage via `dlnet.leakage`.
+
+### Record runs to MLflow
+
+If you keep an [MLflow](https://mlflow.org) server (for example on a mini PC on your LAN), DLNet records every training run there: per-epoch curves, hyperparameters, the final validation and test scores and the run files. DLNet needs no `mlflow` package: it talks to the server's REST API with the standard library.
+
+```bash
+# once per workspace, e.g. a server started on the mini PC with: mlflow server --host 0.0.0.0 --serve-artifacts
+dlnet mlflow set --uri http://minipc.lan:5000 --experiment my-phd     # [--token T | --username U --password P]
+dlnet mlflow status                                                    # settings and "the server answers"
+dlnet trials train ...                                                 # now appears on http://minipc.lan:5000
+dlnet design --data data.csv --target y --out runs/a                   # a parent run + one child per Top-K entry
+dlnet mlflow sync                                                      # record finished trials that were missed
+dlnet mlflow off                                                       # stop recording (settings are kept)
+```
+
+- **What is recorded.** Per epoch (`step` = epoch): `train_loss`, `val`, `lr`, `seconds`, `gpu_mem_mb`. Params come from the package's `config.yaml`. Tags: `dlnet.trial_id`, `dlnet.package`, the git commit and, for design children, `mlflow.parentRunId`. At the end `val_*` and `test_*` scores, `params`, the run is set to FINISHED, and the artifacts `config.yaml`, `report.md` and `metrics.jsonl` are uploaded (the server needs the artifact proxy, `--serve-artifacts`). The weights (`model.pt`) are uploaded only with `dlnet mlflow set --model` (or `DLNET_MLFLOW_MODEL=1`).
+- **Training never depends on the server.** Each request has a 3 s timeout; the first failure prints one warning and turns MLflow off for that run. `metrics.jsonl` stays the source of truth, and `dlnet mlflow sync [TRIAL_ID ...]` records what is missing (it also completes a run that stopped halfway, and marks failed trials FAILED). Running it twice records nothing twice. A resumed trial continues in the same MLflow run without repeating epochs.
+- **Settings.** `dlnet mlflow set` writes `<workspace>/mlflow.json` (mode 0600; the file tools refuse to read it). Trials, sweeps, the dashboard and `dlnet design` pass it to the programs they start as `MLFLOW_TRACKING_URI`, `MLFLOW_EXPERIMENT_NAME`, `MLFLOW_TRACKING_TOKEN` (or `MLFLOW_TRACKING_USERNAME`/`MLFLOW_TRACKING_PASSWORD`); a variable you set yourself wins. A package you run by hand (`python train.py`) records when those variables are set in your shell.
+- **Colab.** A Google machine cannot reach a LAN server, so a Colab trial is recorded from this computer after it is downloaded.
+- **Errors.** `E-MLFLOW-UNREACHABLE` (no answer in 3 s, or a server error) and `E-MLFLOW-AUTH` (token or password refused) come with the next step. The trial page of the dashboard has an "Open in MLflow" link; the MCP tool `dlnet_mlflow` (`status`, `sync`) does the same for an agent.
 
 ## 12. Troubleshooting
 

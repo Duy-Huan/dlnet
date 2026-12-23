@@ -112,6 +112,16 @@ def fake_bins(tmp_path, monkeypatch):
 
 
 @pytest.fixture
+def fake_mlflow():
+    """A scripted MLflow tracking server: `.url`, `.runs`, `.experiments`, `.artifacts`, `.metric(run, key)`."""
+    from fakes import FakeMlflow
+
+    server = FakeMlflow()
+    yield server
+    server.close()
+
+
+@pytest.fixture
 def fake_http():
     """A local HTTP service: `.route(method, path, payload, status=200)`, `.url`, `.requests`."""
     from fakes import FakeHttp

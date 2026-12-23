@@ -144,6 +144,15 @@
   "positional": false,
   "what": "option --permission of `dlnet chat`"
  },
+ "cli:chat:--project": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --project of `dlnet chat`"
+ },
  "cli:chat:--provider": {
   "choices": [
    "claude",
@@ -2061,6 +2070,105 @@
   "positional": true,
   "what": "option client of `dlnet mcp`"
  },
+ "cli:mlflow": {
+  "group": "cli",
+  "what": "command `dlnet mlflow`"
+ },
+ "cli:mlflow:--experiment": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --experiment of `dlnet mlflow`"
+ },
+ "cli:mlflow:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet mlflow`"
+ },
+ "cli:mlflow:--no-model": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-model of `dlnet mlflow`"
+ },
+ "cli:mlflow:--password": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --password of `dlnet mlflow`"
+ },
+ "cli:mlflow:--token": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --token of `dlnet mlflow`"
+ },
+ "cli:mlflow:--uri": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --uri of `dlnet mlflow`"
+ },
+ "cli:mlflow:--username": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --username of `dlnet mlflow`"
+ },
+ "cli:mlflow:--workspace": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --workspace of `dlnet mlflow`"
+ },
+ "cli:mlflow:action": {
+  "choices": [
+   "set",
+   "status",
+   "off",
+   "sync"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet mlflow`"
+ },
+ "cli:mlflow:ids": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option ids of `dlnet mlflow`"
+ },
  "cli:notebook": {
   "group": "cli",
   "what": "command `dlnet notebook`"
@@ -3072,6 +3180,33 @@
   "positional": false,
   "what": "option --default-branch of `dlnet project`"
  },
+ "cli:project:--dest": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --dest of `dlnet project`"
+ },
+ "cli:project:--git": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --git of `dlnet project`"
+ },
+ "cli:project:--github": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --github of `dlnet project`"
+ },
  "cli:project:--json": {
   "choices": null,
   "flag": true,
@@ -3117,6 +3252,30 @@
   "positional": false,
   "what": "option --set of `dlnet project`"
  },
+ "cli:project:--template": {
+  "choices": [
+   "research",
+   "bare"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --template of `dlnet project`"
+ },
+ "cli:project:--visibility": {
+  "choices": [
+   "public",
+   "private"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --visibility of `dlnet project`"
+ },
  "cli:project:--work-branch": {
   "choices": null,
   "flag": false,
@@ -3132,7 +3291,9 @@
    "open",
    "list",
    "check",
-   "config"
+   "config",
+   "promote",
+   "exp"
   ],
   "flag": false,
   "group": "cli",
@@ -3140,6 +3301,15 @@
   "pos": 0,
   "positional": true,
   "what": "option action of `dlnet project`"
+ },
+ "cli:project:hypothesis": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 2,
+  "positional": true,
+  "what": "option hypothesis of `dlnet project`"
  },
  "cli:project:target": {
   "choices": null,
@@ -4227,6 +4397,60 @@
   "positional": false,
   "what": "option --yes of `dlnet update`"
  },
+ "cli:vendor": {
+  "group": "cli",
+  "what": "command `dlnet vendor`"
+ },
+ "cli:vendor:--force": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --force of `dlnet vendor`"
+ },
+ "cli:vendor:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet vendor`"
+ },
+ "cli:vendor:--project": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --project of `dlnet vendor`"
+ },
+ "cli:vendor:action": {
+  "choices": [
+   "add",
+   "sync",
+   "check",
+   "update"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet vendor`"
+ },
+ "cli:vendor:names": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option names of `dlnet vendor`"
+ },
  "cli:version": {
   "group": "cli",
   "what": "command `dlnet version`"
@@ -4787,6 +5011,16 @@
   ],
   "what": "MCP tool dlnet_leaderboard"
  },
+ "mcp:tool:dlnet_mlflow": {
+  "args": [
+   "action",
+   "trials"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [],
+  "what": "MCP tool dlnet_mlflow"
+ },
  "mcp:tool:dlnet_package": {
   "args": [
    "package"
@@ -5269,6 +5503,82 @@
   "group": "ui",
   "what": "dashboard endpoint /api/overview"
  },
+ "ui:api:/api/projects": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects"
+ },
+ "ui:api:/api/projects/branch": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/branch"
+ },
+ "ui:api:/api/projects/commit": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/commit"
+ },
+ "ui:api:/api/projects/conflicts": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/conflicts"
+ },
+ "ui:api:/api/projects/diff": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/diff"
+ },
+ "ui:api:/api/projects/git": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/git"
+ },
+ "ui:api:/api/projects/github": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/github"
+ },
+ "ui:api:/api/projects/health": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/health"
+ },
+ "ui:api:/api/projects/new": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/new"
+ },
+ "ui:api:/api/projects/open": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/open"
+ },
+ "ui:api:/api/projects/pull": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/pull"
+ },
+ "ui:api:/api/projects/push": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/push"
+ },
+ "ui:api:/api/projects/resolve": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/resolve"
+ },
+ "ui:api:/api/projects/revert": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/revert"
+ },
+ "ui:api:/api/projects/stash": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/stash"
+ },
+ "ui:api:/api/projects/version": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/version"
+ },
+ "ui:api:/api/projects/visibility": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/visibility"
+ },
+ "ui:api:/api/projects/worktree": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/worktree"
+ },
+ "ui:api:/api/projects/worktrees": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/worktrees"
+ },
  "ui:api:/api/reveal": {
   "group": "ui",
   "what": "dashboard endpoint /api/reveal"
@@ -5397,6 +5707,26 @@
   "group": "ui",
   "what": "dashboard script js/pages/new.js loads"
  },
+ "ui:asset:js/pages/project_common.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/project_common.js loads"
+ },
+ "ui:asset:js/pages/project_git.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/project_git.js loads"
+ },
+ "ui:asset:js/pages/project_more.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/project_more.js loads"
+ },
+ "ui:asset:js/pages/project_new.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/project_new.js loads"
+ },
+ "ui:asset:js/pages/projects.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/projects.js loads"
+ },
  "ui:asset:js/pages/run.js": {
   "group": "ui",
   "what": "dashboard script js/pages/run.js loads"
@@ -5477,6 +5807,10 @@
   "group": "ui",
   "what": "dashboard form `latex`"
  },
+ "ui:form:mlflow": {
+  "group": "ui",
+  "what": "dashboard form `mlflow`"
+ },
  "ui:form:notebook": {
   "group": "ui",
   "what": "dashboard form `notebook`"
@@ -5545,6 +5879,10 @@
   "group": "ui",
   "what": "dashboard form `update`"
  },
+ "ui:form:vendor": {
+  "group": "ui",
+  "what": "dashboard form `vendor`"
+ },
  "ui:form:version": {
   "group": "ui",
   "what": "dashboard form `version`"
@@ -5580,6 +5918,26 @@
  "ui:page:projects/files": {
   "group": "ui",
   "what": "dashboard page #/projects/files"
+ },
+ "ui:page:projects/git": {
+  "group": "ui",
+  "what": "dashboard page #/projects/git"
+ },
+ "ui:page:projects/github": {
+  "group": "ui",
+  "what": "dashboard page #/projects/github"
+ },
+ "ui:page:projects/health": {
+  "group": "ui",
+  "what": "dashboard page #/projects/health"
+ },
+ "ui:page:projects/new": {
+  "group": "ui",
+  "what": "dashboard page #/projects/new"
+ },
+ "ui:page:projects/worktrees": {
+  "group": "ui",
+  "what": "dashboard page #/projects/worktrees"
  },
  "ui:page:results": {
   "group": "ui",

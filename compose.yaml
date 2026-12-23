@@ -1,6 +1,6 @@
 # DLNet dashboard + MCP server in one container.
 #   podman compose up -d        (or: podman-compose up -d, docker compose up -d)
-#   dashboard  http://127.0.0.1:8766/      MCP server  http://127.0.0.1:8765/mcp
+#   dashboard  http://127.0.0.1:8780/      MCP server  http://127.0.0.1:8781/mcp
 # The image is the official one from the GitHub Container Registry; to use your own build, run
 # `podman build -t dlnet -f Containerfile .` and set DLNET_IMAGE=localhost/dlnet.
 # Ports are published on this computer's loopback only. DLNET_TOKEN (optional) sets the MCP token;
@@ -11,8 +11,8 @@ services:
     container_name: dlnet
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8766:8766"
-      - "127.0.0.1:8765:8765"
+      - "127.0.0.1:8780:8780"
+      - "127.0.0.1:8781:8781"
     volumes:
       - ${DLNET_WORKSPACE:-dlnet-work}:/workspace:Z
       # the Google Colab login (Lab page), apart from the workspace so a shared workspace never carries it
@@ -27,7 +27,7 @@ services:
     #   Docker (NVIDIA Container Toolkit):
     # gpus: all
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8765/healthz', timeout=5)"]
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8781/healthz', timeout=5)"]
       interval: 30s
       timeout: 10s
       retries: 3

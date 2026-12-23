@@ -12,7 +12,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import __version__, service
+from . import __version__, ports, service
 from .ui_state import in_container, lan_address, mcp_settings, public_port
 
 
@@ -30,7 +30,7 @@ class McpProcess:
 
     def status(self) -> dict:
         lan = bool(self.cfg.get("lan"))
-        port = self.cfg.get("port", 8765)
+        port = self.cfg.get("port", ports.MCP)
         host = (lan_address() or "0.0.0.0") if lan else "127.0.0.1"
         shown = public_port(port) if in_container() else port  # the port the host reaches it on
         if in_container():
@@ -89,14 +89,15 @@ class McpProcess:
 
     def start(self, workspace: Path, cfg: dict) -> dict:
         self.stop()
-        port = int(cfg.get("port") or 8765)
+        port = int(cfg.get("port") or ports.MCP)
         for _ in range(40):  # a server stopped a moment ago may still hold the port
             if self._port_free(port):
                 break
             time.sleep(0.25)
         else:
             raise service.ServiceError(
-                f"port {port} is used by another program: pick another port",
+                ports.busy_message(port, "the dashboard", "a port in the AI settings")
+                or f"port {port} is used by another program: pick another port",
                 error_id="E-SERVER-STATE",
             )
         token = cfg.get("token") or mcp_settings()["token"]
