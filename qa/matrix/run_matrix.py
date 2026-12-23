@@ -302,6 +302,13 @@ def probe_need(t: Target, need: str, cache: dict, ctx: dict) -> str:
                 f"command -v {tool} >/dev/null || {t.sudo} dnf install -y -q {tool} >/dev/null", 900
             )
             why = "" if rc == 0 else f"{tool} cannot be installed: {out[-200:].strip()}"
+        elif need == "tool:pytest":  # the system Python's: the installed program has none
+            rc, out = t.exec(
+                f"python3 -m pytest --version >/dev/null 2>&1 || "
+                f"{t.sudo} dnf install -y -q python3-pytest >/dev/null",
+                900,
+            )
+            why = "" if rc == 0 else f"pytest cannot be installed: {out[-200:].strip()}"
         elif need == "upgrade":
             why = "" if ctx.get("upgrade_from") else "run with --upgrade-from X"
         elif need.startswith("pkg:"):
