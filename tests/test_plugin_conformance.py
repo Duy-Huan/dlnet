@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import subprocess
 import sys
 
@@ -565,9 +566,12 @@ def test_exported_package_trains_and_predicts_standalone(name, dataset, tmp_path
     cfg = json.loads((pkg / "config.yaml").read_text())
     assert cfg["plugin"] == _base(name)
 
+    # one CPU thread: with several, about 4 % of the runs of an FFT network end in other last bits
+    env = {**os.environ, "OMP_NUM_THREADS": "1"}
+
     def run(*a):
         return subprocess.run(
-            [sys.executable, *a], cwd=pkg, capture_output=True, text=True, check=False
+            [sys.executable, *a], cwd=pkg, capture_output=True, text=True, check=False, env=env
         )
 
     r = run("-m", "pytest", "-q", "-p", "no:cacheprovider", "tests")

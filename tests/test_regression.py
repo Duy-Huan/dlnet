@@ -4439,8 +4439,9 @@ def test_bug_028_env_setup_in_the_installed_program_builds_the_environment_and_h
 def _bug_029_train(pkg, *a, cwd):
     import subprocess
 
+    env = {**os.environ, "OMP_NUM_THREADS": "1"}  # bit for bit on the CPU needs one thread
     r = subprocess.run([sys.executable, str(pkg / "train.py"), *a], cwd=cwd, capture_output=True,
-                       text=True, timeout=300, check=False)  # fmt: skip
+                       text=True, timeout=300, check=False, env=env)  # fmt: skip
     assert r.returncode == 0, r.stderr[-1500:]
     return torch.load(pkg / "model.pt", map_location="cpu", weights_only=True)
 

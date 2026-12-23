@@ -278,7 +278,7 @@ Result integrity (what the warnings mean):
 
 ## 9. Retraining a baseline
 
-Each `top<i>_*` is a self-contained package: it needs torch and numpy; a tabular package also needs pandas, an HSI package needs scipy (when reading `.mat`). `python train.py --seed N` repeats: the same seed, data and epochs give the same weights on one machine with one torch version (packages exported before 2.10.1 do not; export again). The commands run from any folder (`python train.py`, `python predict.py`, and `python -m pytest <package>/tests`, whose `conftest.py` puts the package on `sys.path`).
+Each `top<i>_*` is a self-contained package: it needs torch and numpy; a tabular package also needs pandas, an HSI package needs scipy (when reading `.mat`). `python train.py --seed N` repeats: the same seed, data and epochs give the same weights on one machine with one torch version (packages exported before 2.10.1 do not; export again). This holds on a CUDA GPU, and on the CPU with one thread: `OMP_NUM_THREADS=1 python train.py ...`. With several CPU threads, a few percent of the runs of some networks (FFT blocks) end in other last bits, which a long training can turn into another score; report means over seeds. The commands run from any folder (`python train.py`, `python predict.py`, and `python -m pytest <package>/tests`, whose `conftest.py` puts the package on `sys.path`).
 
 ```bash
 python dlnet_out/top1_resnet/train.py --data images.npz --epochs 100 --seed 0   # uses the GPU automatically if present
