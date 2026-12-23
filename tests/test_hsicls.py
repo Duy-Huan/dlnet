@@ -603,3 +603,19 @@ def test_the_new_families_come_after_the_old_ones_so_old_draws_keep_their_order(
     assert hsi.index("composed") < min(
         hsi.index(f) for f in ("vmamba", "vim_hsi", "spectralformer", "spectral_moe")
     )
+
+
+# ---- branches that random zoo samples used to reach (the registry grew, the draws moved)
+
+
+def test_kat_block_rejects_a_width_its_heads_or_groups_do_not_divide():
+    with pytest.raises(ValueError, match="KAT"):
+        zcore.check({"op": "kat_block", "heads": 3, "ratio": 2, "groups": 4}, "seq", (8, 16))
+
+
+def test_the_diagram_draws_a_moe_with_few_experts_and_a_topk_gate():
+    from dlnet import diagram
+
+    body = {"op": "linear_act", "out": 8, "act": "relu"}
+    spec = {"op": "moe", "experts": [body, body], "mode": "topk", "k": 2}
+    assert "gate (topk, top-2)" in diagram.svg({"spec": spec, "input": {"kind": "vec", "dims": [8]}})
