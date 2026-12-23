@@ -4829,19 +4829,21 @@ def test_bug_031_a_failed_update_check_says_why():
 
 
 @pytest.mark.regression
-def test_a_network_that_stores_a_loss_can_be_copied_after_a_training_step():
-    """The stored KL loss is a tensor of the autograd graph: copy.deepcopy (EMA, the gradient-noise
+@pytest.mark.parametrize("op, dims, kind, attr", [
+    ("vae_bottleneck", (4, 6, 6), "map", "last_kl"), ("moe_ffn", (6, 8), "seq", "aux_loss")])  # fmt: skip
+def test_a_network_that_stores_a_loss_can_be_copied_after_a_training_step(op, dims, kind, attr):
+    """The stored KL or balancing loss is a tensor of the autograd graph: copy.deepcopy (EMA, the gradient-noise
     estimate) and torch.save of the network refused it after a training forward."""
     import copy
     import io
 
     from dlnet.zoo.core import OPS
 
-    net = OPS["vae_bottleneck"].build((4, 6, 6), "map", latent=2).train()
-    x = torch.randn(3, 4, 6, 6)
+    net = OPS[op].build(dims, kind, **OPS[op].defaults).train()
+    x = torch.randn(3, *dims)
     net(x).sum().backward()
     twin = copy.deepcopy(net)
-    assert net.last_kl is not None and twin.last_kl is None
+    assert getattr(net, attr) is not None and getattr(twin, attr) is None
     torch.save(net, io.BytesIO())
     assert torch.equal(net.eval()(x), twin.eval()(x))
 

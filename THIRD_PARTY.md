@@ -156,10 +156,12 @@ Differences from the original (deliberate, recorded in each class's docstring):
 
 ### v2.12.0: HSI classification blocks (`dlnet/zoo/ops_hsicls.py`, `scripts/verify_hsicls.py`, job `verify-hsicls`)
 
-`vss_block`, `vim_block`, `gse_embed`, `caf_encoder`, `moe_ffn`; same weights in, same output out, eval mode, float32, tolerance 1e-5 relative:
-- VMamba `VSSBlock` ×3 and `SS2D` ×3 (9x9, 5x7, 4x4; d_state 8/16; ssm_ratio 1/2; mlp_ratio 0/2/4): ≤ 4.8e-7. The official `selective_scan_fn` runs its own pure-PyTorch `selective_scan_torch` (no CUDA extension here); DLNet's scan is the `selective_scan_ref` form (grouped B/C of `selective_scan_ref` "B G N L"), so the check also ties the two scans together.
-- Vim `Block` with `Mamba(bimamba_type="v2")` ×2 (d_conv 3/4, expand 1/2, divide_out both ways): ≤ 1.2e-7. The fused CUDA `mamba_inner_fn_no_out_proj` is replaced by the repository's own reference pieces (conv + SiLU, x_proj, dt_proj, `selective_scan_ref` with the z gate), transcribed from `mamba_inner_ref`: this is checked against the reference path, **not against the kernel**. Block's RMSNorm is DLNet's.
-- SpectralFormer `Transformer` CAF ×3 and ViT mode ×1: ≤ 1.7e-6; group-wise spectral embedding token layout ×4 (`gain_neighborhood_band` cut out of `demo.py` by `ast`: the file trains at import): bit-for-bit identical (identity projection).
+Cross-check: same weights in, same output out, eval mode, float32, tolerance 1e-5 relative.
+- `vss_block`: VMamba `VSSBlock` ×3 and `SS2D` ×3 (9x9, 5x7, 4x4; d_state 8/16; ssm_ratio 1/2; mlp_ratio 0/2/4): ≤ 4.8e-7. The official `selective_scan_fn` runs its own pure-PyTorch `selective_scan_torch` (no CUDA extension here); DLNet's scan is the `selective_scan_ref` form (grouped B/C of `selective_scan_ref` "B G N L"), so the check also ties the two scans together.
+- `vim_block`: Vim `Block` with `Mamba(bimamba_type="v2")` ×2 (d_conv 3/4, expand 1/2, divide_out both ways): ≤ 1.2e-7. The fused CUDA `mamba_inner_fn_no_out_proj` is replaced by the repository's own reference pieces (conv + SiLU, x_proj, dt_proj, `selective_scan_ref` with the z gate), transcribed from `mamba_inner_ref`: this is checked against the reference path, **not against the kernel**. Block's RMSNorm is DLNet's.
+- `caf_encoder`: SpectralFormer `Transformer` CAF ×3 and ViT mode ×1: ≤ 1.7e-6.
+- `gse_embed`: SpectralFormer group-wise spectral embedding token layout ×4 (`gain_neighborhood_band` cut out of `demo.py` by `ast`: the file trains at import): bit-for-bit identical (identity projection).
+
 - `moe_ffn`: **not cross-checked** against official code (TensorFlow only). Closed forms are tested in `tests/test_hsicls.py`: `switch_balance` (1 for a uniform router, N for a collapsed one), `cv_squared`, the normal-CDF load estimate of Shazeer appendix A, equality with the dense weighted sum of the routed experts.
 
 Differences from the original, deliberate:

@@ -403,6 +403,9 @@ class MoEFFN(nn.Module):
         )
         self.aux_loss = None
 
+    def __getstate__(self):  # a copy goes without the loss: it belongs to one forward pass
+        return {**self.__dict__, "aux_loss": None}
+
     def route(self, flat):
         """(gates (T, k), experts (T, k), aux loss or None) for tokens (T, d)."""
         clean = self.gate(flat)

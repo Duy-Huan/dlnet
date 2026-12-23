@@ -90,9 +90,9 @@
   "status": "cross-checked"
  },
  "caf_encoder": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "same weights in, same output out, eval mode, float32, tolerance 1e-5 relative. - `vss_block`: VMamba `VSSBlock` ×3 and `SS2D` ×3 (9x9, 5x7, 4x4; d_state 8/16; ssm_ratio 1/2; mlp_ratio 0/2/4): ≤ 4.8e-7. The official `selective_scan_fn` runs its own pure-PyTorch `selective_scan_torch` (no CUDA extension here);",
+  "section": "v2.12.0: HSI classification blocks (`dlnet/zoo/ops_hsicls.py`, `scripts/verify_hsicls.py`, job `verify-hsicls`)",
+  "status": "cross-checked"
  },
  "cast": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -540,9 +540,9 @@
   "status": "cross-checked"
  },
  "gse_embed": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "same weights in, same output out, eval mode, float32, tolerance 1e-5 relative. - `vss_block`: VMamba `VSSBlock` ×3 and `SS2D` ×3 (9x9, 5x7, 4x4; d_state 8/16; ssm_ratio 1/2; mlp_ratio 0/2/4): ≤ 4.8e-7. The official `selective_scan_fn` runs its own pure-PyTorch `selective_scan_torch` (no CUDA extension here);",
+  "section": "v2.12.0: HSI classification blocks (`dlnet/zoo/ops_hsicls.py`, `scripts/verify_hsicls.py`, job `verify-hsicls`)",
+  "status": "cross-checked"
  },
  "hgrn2_block": {
   "evidence": "the section records a cross-check but does not name this op: `scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences, the cores of `gla_block`, `retention_block`, `linear_attn_block`, ...",
@@ -1285,9 +1285,9 @@
   "status": "not cross-checked"
  },
  "vim_block": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "same weights in, same output out, eval mode, float32, tolerance 1e-5 relative. - `vss_block`: VMamba `VSSBlock` ×3 and `SS2D` ×3 (9x9, 5x7, 4x4; d_state 8/16; ssm_ratio 1/2; mlp_ratio 0/2/4): ≤ 4.8e-7. The official `selective_scan_fn` runs its own pure-PyTorch `selective_scan_torch` (no CUDA extension here);",
+  "section": "v2.12.0: HSI classification blocks (`dlnet/zoo/ops_hsicls.py`, `scripts/verify_hsicls.py`, job `verify-hsicls`)",
+  "status": "cross-checked"
  },
  "vol_to_map": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
@@ -1295,9 +1295,9 @@
   "status": "not cross-checked"
  },
  "vss_block": {
-  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
-  "section": "",
-  "status": "not cross-checked"
+  "evidence": "same weights in, same output out, eval mode, float32, tolerance 1e-5 relative. - `vss_block`: VMamba `VSSBlock` ×3 and `SS2D` ×3 (9x9, 5x7, 4x4; d_state 8/16; ssm_ratio 1/2; mlp_ratio 0/2/4): ≤ 4.8e-7. The official `selective_scan_fn` runs its own pure-PyTorch `selective_scan_torch` (no CUDA extension here);",
+  "section": "v2.12.0: HSI classification blocks (`dlnet/zoo/ops_hsicls.py`, `scripts/verify_hsicls.py`, job `verify-hsicls`)",
+  "status": "cross-checked"
  },
  "window_attention": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
