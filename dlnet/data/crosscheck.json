@@ -480,9 +480,9 @@
   "status": "cross-checked"
  },
  "glu": {
-  "evidence": "compared with `torch.nn.functional.glu` (no largest difference is recorded)",
-  "section": "Verification",
-  "status": "compared, no number recorded"
+  "evidence": "wraps torch.nn.Linear + torch.nn.functional.glu; output and gradients equal to the torch call (tests/test_torch_wrappers.py)",
+  "section": "Torch wrappers (ops that are not published blocks)",
+  "status": "wraps torch"
  },
  "gmf": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",

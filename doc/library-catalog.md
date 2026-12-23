@@ -7,7 +7,7 @@
 
 - ops: 265; reachable by the grammar, a preset or a family: 99.2% (2 outside the grammar, listed in `dlnet/zoo/reach.py`)
 - licence recorded: 265; not recorded yet: 0
-- status of the ops against their original (`THIRD_PARTY.md`, "Audit results" and "Torch wrappers"): 1 compared, no number recorded, 138 cross-checked, 65 not cross-checked, 7 read against the paper, 54 wraps torch
+- status of the ops against their original (`THIRD_PARTY.md`, "Audit results" and "Torch wrappers"): 138 cross-checked, 65 not cross-checked, 7 read against the paper, 55 wraps torch
 
 | domain | ops |
 |---|---|
@@ -225,7 +225,7 @@ An op can serve several domains and kinds, so the columns do not add up to the n
 | `gin` | GIN (Xu et al., arXiv:1810.00826), written from the paper; compared with PyG GINConv | original (written from the paper or by DLNet) | cross-checked | - |
 | `gla_block` | fla-org/flash-linear-attention e84f389 fla/layers/gla.py GatedLinearAttention (Yang et al. | MIT | cross-checked | linear-time token mixing |
 | `global_filter` | raoyongming/GFNet gfnet.py GlobalFilter (Rao et al., arXiv:2107.00645), n-D | MIT | cross-checked | - |
-| `glu` | Gated linear unit (Dauphin et al., arXiv:1612.08083), from memory | original (written from the paper or by DLNet) | compared, no number recorded | - |
+| `glu` | Gated linear unit (Dauphin et al., arXiv:1612.08083), from memory | original (written from the paper or by DLNet) | wraps torch | - |
 | `gmf` | Generalised matrix factorisation (He et al., arXiv:1708.05031; ylongqi/openrec gmf.py): pr | original (written from the paper or by DLNet) | not cross-checked | - |
 | `gps_layer` | rampasek/GraphGPS graphgps/layer/gps_layer.py GPSLayer (local GIN + global attention, Batc | MIT | cross-checked | - |
 | `gr_kan` | Adamdad/kat katransformer.py KAN + rational_kat_cu KAT_Group (GR-KAN, Yang & Wang, ICLR 20 | MIT | cross-checked | - |

@@ -1,4 +1,4 @@
-# ruff: noqa: ISC004, E501
+# ruff: noqa: ISC004
 """The library audit (upgrade/v2.12.0.md, package `lib-audit`): one run that compares the zoo ops with
 their ORIGINAL code and records the largest difference per op.
 
@@ -764,7 +764,7 @@ def x_gnn(refcode: Path):
             _perturb(m)
             return m
 
-        def nodes(m):
+        def nodes(m, x=x):
             return m(x)[0, :, :o]
 
         # GCN: Kipf and Welling eq. 2 with the bias of the reference code added AFTER the propagation

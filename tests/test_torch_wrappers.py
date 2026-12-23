@@ -696,6 +696,17 @@ CASES["linear_act"] = [
     ("gelu", SQ, {"out": 7, "act": "gelu"}, lambda x, m: _lin_act(x, m, F.gelu)),
     ("relu", VEC, {"out": 3, "act": "relu"}, lambda x, m: _lin_act(x, m, F.relu)),
 ]
+CASES["glu"] = [
+    ("seq", SQ, {"out": 6}, lambda x, m: _glu(x, m)),
+    ("vec", VEC, {"out": 4}, lambda x, m: _glu(x, m)),
+]
+
+
+def _glu(x, m):
+    lin = nn.Linear(x.shape[-1], m.f.out_features)
+    lin.load_state_dict(m.f.state_dict(), strict=True)
+    REF_LAYERS.append(lin)
+    return F.glu(lin(x), dim=-1)
 
 
 def _lin_act(x, m, act):

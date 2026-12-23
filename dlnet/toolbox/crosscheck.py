@@ -111,7 +111,9 @@ def _audit_record(title: str, cells: list[str]) -> dict[str, str]:
         }
     if status == PAPER:
         if re.search(
-            r"(eq\.|equation|section|sec\.|\u00a7|algorithm|table|fig)\s*[\d(]", compared, re.IGNORECASE
+            r"(eq\.|equation|section|sec\.|\u00a7|algorithm|table|fig)\s*[\d(]",
+            compared,
+            re.IGNORECASE,
         ):
             return {"status": status, "evidence": evidence, "section": title}
         return {

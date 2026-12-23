@@ -445,6 +445,7 @@ An op that only calls one torch layer or one torch function (an activation, a co
 | `flatten` | torch.flatten |
 | `pool_flatten` | adaptive_avg_pool2d + torch.flatten |
 | `linear_act` | torch.nn.Linear + activation |
+| `glu` | torch.nn.Linear + torch.nn.functional.glu |
 
 ## Audit results (v2.12.0, `scripts/verify_audit.py`)
 
@@ -640,7 +641,7 @@ Two checks, both needing a temporary install of the original repo (not a depende
 
 What this check **found and fixed**: (a) MobileNetV3 places SE on the expanded channels; (b) cortex's transformer block has no bias and its skip branch adds the MLP to the **block's input**, not to `x + attention` as in the standard transformer: the zoo keeps the standard version as the default and has the option `cortex_skip=1` to reproduce it exactly; (c) cortex's per-channel LayerNorm computes the variance as `E[x²]-E[x]²` clamped at eps, so `conv1d_resid` uses exactly that formula instead of `nn.LayerNorm`.
 
-3. **Image libraries** (`scripts/verify_vision_libs.py`, needs `timm==1.0.31`, `segmentation-models-pytorch==0.6.0`, `monai==1.6.1`, `torchvision==0.29.2` installed temporarily): random weights (including BatchNorm statistics) copied from the original block. **39/39 match**, largest difference 8.8e-6 (`gc_block`, softmax rounding error), the rest 0:
+3. **Image libraries** (`scripts/verify_vision_libs.py`, needs `timm==1.0.31`, `segmentation-models-pytorch==0.6.0`, `monai==1.6.1`, `torchvision==0.29.2` installed temporarily): random weights (including BatchNorm statistics) copied from the original block. **38/38 match** (a 39th row, `glu`, is now under "Torch wrappers"), largest difference 8.8e-6 (`gc_block`, softmax rounding error), the rest 0:
 
 | DLNet block | Original block |
 |---|---|
@@ -649,7 +650,6 @@ What this check **found and fixed**: (a) MobileNetV3 places SE on the expanded c
 | `inception`, `window_attn` (shift 0 and 2) | torchvision 0.29.2 |
 | `segres_block`, `unet_res_block` (2-D with stride, 3-D) | MONAI 1.6.1 |
 | `scse` | smp |
-| `glu` | `torch.nn.functional.glu` |
 | `repvgg_block.fuse()` | itself before fusing (difference 6.7e-6) |
 
 What the M14 check **found and fixed**: the old CBAM had a bias in the MLP and no BatchNorm after the 7x7 conv; the old ECA had no automatic kernel; the old Inception split channels arbitrarily and used 5x5 (torchvision uses 3x3); the old window attention had no relative position bias and no mask for shifted windows; the old MLP-Mixer computed the hidden width of the token branch from the number of tokens (timm uses the number of channels) and had a different LayerNorm eps; the old U-Net, FPN, ASPP decoders were reduced versions written from memory (now the smp versions). The parameter counts of the segmentation families therefore changed relative to v0.12.
