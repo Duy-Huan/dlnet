@@ -39,7 +39,7 @@ from ..project import check as research_check
 from ..project import explog, manifest
 from ..project.runinfo import LOG
 from . import lifecycle, mergetree, registry, verdict
-from .agents import _ancestors, running_in
+from .agents import blocking, describe
 from .errors import ExpError
 from .paths import project_root
 
@@ -147,12 +147,6 @@ def _skipped(index: int, why: str) -> dict[str, Any]:
 # ------------------------------------------------------------------------------------ step 1
 
 
-def _running(root: Path, exp_id: str) -> list[dict[str, Any]]:
-    """What runs in the worktree, except the agent session this very command belongs to."""
-    mine = _ancestors()
-    return [b for b in running_in(root, exp_id) if not (b["kind"] == "agent" and b["pid"] in mine)]
-
-
 def _tree_problems(
     root: Path, entry: dict[str, Any], target: str, opts: Options
 ) -> tuple[list[str], dict[str, Any]]:
@@ -183,17 +177,18 @@ def _tree_problems(
         if st["changed"]:
             files = ", ".join(f["path"] for f in st["changed"][:5])
             problems.append(f"the experiment has uncommitted changes ({files}): commit them first")
-        busy = _running(root, exp_id)
+        busy = blocking(root, exp_id)
         if busy:
-            what = ", ".join(f"{b['kind']} pid {b.get('pid')}" for b in busy)
-            problems.append(f"something runs in the worktree ({what}): stop it first")
+            problems.append(f"something runs in the worktree ({describe(busy)}): stop it first")
     checkout = mergetree.checkout_of(root, target) if tip else None
     if checkout is not None:
         st = repo.status(checkout)
         if st["changed"] or st["merging"]:
+            what = ", ".join(f["path"] for f in st["changed"][:5]) or "an open merge"
             problems.append(
-                f"{target} is checked out in {checkout} with uncommitted changes or an open "
-                "merge: commit or discard them first (the merge must not touch your edits)"
+                f"{target} is checked out in {checkout} with uncommitted changes ({what}): commit "
+                f"or discard them there first (`git -C {checkout} status`; the merge must not "
+                "touch your edits)"
             )
     if opts.tag and mergetree.rev(root, f"refs/tags/exp/{exp_id}"):
         problems.append(f"the tag exp/{exp_id} exists already")
@@ -288,7 +283,9 @@ def _tests_step(res: dict[str, Any], timeout: float) -> dict[str, Any]:
     if code == 5:
         return _step(2, "failed", "the project has no tests: a gate cannot pass without them",
                      "add tests to tests/ (the template has examples)", **res)  # fmt: skip
-    return _step(2, "failed", f"pytest failed on the merged result (exit {code})",
+    named = [line for line in res["tail"] if line.startswith(("FAILED ", "ERROR "))]
+    return _step(2, "failed", f"pytest failed on the merged result (exit {code})"
+                 + "".join(f"; {line}" for line in named[:3]),
                  "fix the tests (or the conflict between this branch and main), commit, validate again",
                  **res)  # fmt: skip
 
@@ -486,9 +483,13 @@ def _verdict_step(part: dict[str, Any], opts: Options) -> dict[str, Any]:
              + (f", p={v['p_adj']:.3g}" if v["p_adj"] is not None else "")
              + f"; {verdict.mode_words(v['mode'])})")  # fmt: skip
     if kind == "tie" and "tie" not in opts.accept:
-        return _step(4, "failed", f"tie, {v['reason']}: {shown}",
-                     'a tie is not a result; accept it on purpose: --accept tie --reason "..."',
-                     **v)  # fmt: skip
+        rule = (f"to pass: p < {verdict.ALPHA} (paired t-test over the seeds, Holm-adjusted) and a "
+                f"difference above the seed noise {v['noise']:.4f} (the larger standard deviation "
+                "of the two sides)")  # fmt: skip
+        return _step(4, "failed", f"tie, {v['reason']}: {shown}; {rule}",
+                     "a tie is not a result, and few seeds hide a real gain: fix a larger number of "
+                     "seeds for BOTH sides before you look again, or accept the tie on purpose: "
+                     '--accept tie --reason "..."', **v)  # fmt: skip
     if kind in ("better", "tie"):
         if _below_best(part) and "below-best" not in opts.accept:
             return _step(4, "failed", f"{kind} than the chosen baseline {base['id']} but not the "

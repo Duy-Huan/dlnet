@@ -130,7 +130,7 @@ def test_list_start_status_update_work_for_any_caller(wire, gp):
 
 
 def test_merge_over_the_wire_is_refused_then_allowed_by_the_user_once(wire, gp, monkeypatch):
-    conn, svc = wire
+    conn, _svc = wire
     if conn.name == "http":  # the server process's own environment must not decide
         monkeypatch.setenv(guard.LEVEL_ENV, "full")
     exp_id, _ = make_exp(gp)
@@ -139,34 +139,34 @@ def test_merge_over_the_wire_is_refused_then_allowed_by_the_user_once(wire, gp, 
     err, text = conn.call("dlnet_experiment", args)
     assert err and "cannot merge an experiment" in text and "dashboard" in text
     assert _main_tip(gp) == tip
-    waiting = exp_service.pending(gp, svc.ws.root)
+    waiting = exp_service.pending(gp)
     assert [w["action"] for w in waiting] == ["merge"]
     err, _again = conn.call("dlnet_experiment", args)  # asking again is the same request
-    assert err and len(exp_service.pending(gp, svc.ws.root)) == 1
+    assert err and len(exp_service.pending(gp)) == 1
     # a different call (accept tie) is not what the user allowed
-    exp_service.decide(svc.ws.root, waiting[0]["id"], True)
+    exp_service.decide(waiting[0]["id"], True)
     err, text = conn.call("dlnet_experiment", {**args, "accept": ["tie"], "reason": "x"})
     assert err and _main_tip(gp) == tip
     err, out = conn.call("dlnet_experiment", args)  # the allowed call goes through
     assert not err and out["report"]["merged"] is True, out
     assert _main_tip(gp) != tip
-    assert [w["args"]["accept"] for w in exp_service.pending(gp, svc.ws.root)] == [["tie"]]
+    assert [w["args"]["accept"] for w in exp_service.pending(gp)] == [["tie"]]
     err, text = conn.call("dlnet_experiment", args)  # an approval is used once
     assert err
 
 
 def test_a_denied_request_stays_denied_and_close_works_the_same_way(wire, gp):
-    conn, svc = wire
+    conn, _svc = wire
     exp_id, _ = make_exp(gp, "worse idea")
     err, text = conn.call("dlnet_experiment", {"action": "close", "id": exp_id, "reason": "no"})
     assert err and "cannot close an experiment" in text
-    (item,) = exp_service.pending(gp, svc.ws.root)
-    exp_service.decide(svc.ws.root, item["id"], False)
+    (item,) = exp_service.pending(gp)
+    exp_service.decide(item["id"], False)
     assert exp.get(gp, exp_id)["state"] == "active"
     err, text = conn.call("dlnet_experiment", {"action": "close", "id": exp_id, "reason": "no"})
     assert err
-    (item,) = exp_service.pending(gp, svc.ws.root)
-    exp_service.decide(svc.ws.root, item["id"], True)
+    (item,) = exp_service.pending(gp)
+    exp_service.decide(item["id"], True)
     err, out = conn.call("dlnet_experiment", {"action": "close", "id": exp_id, "reason": "no"})
     assert not err and out["state"] == "rejected"
     assert exp.get(gp, exp_id)["state"] == "rejected"
@@ -281,8 +281,8 @@ def test_an_approved_close_over_stdio_works_inside_a_chat_session(gp, tmp_path, 
         args = {"action": "close", "id": exp_id, "reason": "no"}
         err, text = conn.call("dlnet_experiment", args)
         assert err and "dashboard" in text
-        (item,) = exp_service.pending(gp, svc.ws.root)
-        exp_service.decide(svc.ws.root, item["id"], True)
+        (item,) = exp_service.pending(gp)
+        exp_service.decide(item["id"], True)
         err, out = conn.call("dlnet_experiment", args)
         assert not err and out["state"] == "rejected", out
     finally:
@@ -385,8 +385,8 @@ def test_an_approved_merge_over_http_carries_the_approved_head_and_main(gp, tmp_
     try:
         args = {"action": "merge", "id": exp_id}
         assert conn.call("dlnet_experiment", args)[0]
-        (item,) = exp_service.pending(gp, svc.ws.root)
-        exp_service.decide(svc.ws.root, item["id"], True)
+        (item,) = exp_service.pending(gp)
+        exp_service.decide(item["id"], True)
         head, tip = git(wt, "rev-parse", "HEAD"), _main_tip(gp)
         err, out = conn.call("dlnet_experiment", args)
         assert not err and out["report"]["merged"] is True
@@ -405,15 +405,15 @@ def test_a_branch_that_moves_after_the_approval_needs_a_new_approval(gp, tmp_pat
     try:
         args = {"action": "merge", "id": exp_id}
         assert conn.call("dlnet_experiment", args)[0]
-        (item,) = exp_service.pending(gp, svc.ws.root)
-        exp_service.decide(svc.ws.root, item["id"], True)
+        (item,) = exp_service.pending(gp)
+        exp_service.decide(item["id"], True)
         (wt / "more.txt").write_text("a change the user did not see")
         git(wt, "add", "-A")
         git(wt, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "more")
         tip = _main_tip(gp)
         err, text = conn.call("dlnet_experiment", args)
         assert err and "dashboard" in text and _main_tip(gp) == tip
-        assert len(exp_service.pending(gp, svc.ws.root)) == 1  # a new request, for what changed
+        assert len(exp_service.pending(gp)) == 1  # a new request, for what changed
     finally:
         conn.close()
         svc.close()

@@ -265,24 +265,24 @@ def test_report_of_a_job_without_a_report(tmp_path):
 
 def test_approvals_expire_and_belong_to_one_call(gp, tmp_path, monkeypatch):
     exp_id, _ = make_exp(gp)
-    ws = tmp_path / "ws"
+    tmp_path / "ws"
     args = {"reason": "x"}
-    first = exp_service.request_approval(ws, gp, exp_id, "close", args)
-    assert exp_service.request_approval(ws, gp, exp_id, "close", args)["id"] == first["id"]
-    assert exp_service.consume(ws, gp, exp_id, "close", args) is None  # not allowed yet
+    first = exp_service.request_approval(gp, exp_id, "close", args)
+    assert exp_service.request_approval(gp, exp_id, "close", args)["id"] == first["id"]
+    assert exp_service.consume(gp, exp_id, "close", args) is None  # not allowed yet
     with pytest.raises(ServiceError, match="gone"):
-        exp_service.decide(ws, "nope", True)
-    exp_service.decide(ws, first["id"], True)
-    assert exp_service.consume(ws, gp, exp_id, "close", {"reason": "y"}) is None
-    assert exp_service.consume(ws, gp, "E099", "close", args) is None
-    assert exp_service.consume(ws, gp, exp_id, "close", args)["exp"] == exp_id
-    again = exp_service.request_approval(ws, gp, exp_id, "close", args)
-    exp_service.decide(ws, again["id"], True)
+        exp_service.decide("nope", True)
+    exp_service.decide(first["id"], True)
+    assert exp_service.consume(gp, exp_id, "close", {"reason": "y"}) is None
+    assert exp_service.consume(gp, "E099", "close", args) is None
+    assert exp_service.consume(gp, exp_id, "close", args)["exp"] == exp_id
+    again = exp_service.request_approval(gp, exp_id, "close", args)
+    exp_service.decide(again["id"], True)
     monkeypatch.setattr(exp_service, "APPROVAL_TTL", -1.0)
-    exp_service.decide(ws, again["id"], True)  # expired at once
-    assert exp_service.consume(ws, gp, exp_id, "close", args) is None
+    exp_service.decide(again["id"], True)  # expired at once
+    assert exp_service.consume(gp, exp_id, "close", args) is None
     with pytest.raises(ServiceError):
-        exp_service.request_approval(ws, gp, "E099", "close", args)
+        exp_service.request_approval(gp, "E099", "close", args)
 
 
 # ---------------------------------------------------------------------------- dashboard routes
@@ -364,9 +364,9 @@ def test_a_tie_asks_for_the_accept_and_the_reason_on_merge(ui, gp):
 
 
 def test_the_page_decides_a_request_of_an_agent(ui, gp):
-    srv, _ = ui
+    _srv, _ = ui
     exp_id, _ = make_exp(gp, "agent asks")
-    exp_service.request_approval(srv.app.ws.root, gp, exp_id, "close", {"reason": "r"})
+    exp_service.request_approval(gp, exp_id, "close", {"reason": "r"})
     table = call(ui, "GET", "/api/projects/exp?path=" + str(gp))[1]
     (ask,) = table["approvals"]
     assert ask["action"] == "close" and ask["exp"] == exp_id

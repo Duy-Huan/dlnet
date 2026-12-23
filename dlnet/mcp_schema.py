@@ -435,12 +435,14 @@ TOOLS = [
           "job_id": {**S, "description": "status: job id returned by run"},
           "timeout": {**I, "default": 600, "description": "run: per-cell timeout in seconds"},
           "wait": {**WAIT, "default": 45}}, [], RW),
-    tool("dlnet_experiment", "Experiment worktrees: start, update, validate, merge, close",
+    tool("dlnet_experiment", "Experiment worktrees: start, commit, train, validate, merge, close",
          "The experiment cycle of a research project (one git worktree, one branch and one agent per "
          "experiment). `action`: list (the table: state, runs, best metric with seeds, provisional "
          "verdict), status (one experiment), start (worktree + branch + log row; give `hypothesis`), "
-         "update (merge main into the experiment; conflicts are listed, never resolved), validate "
-         "(the merge gate: tree and a dry run against main, the project's tests, project check, the "
+         "update (merge main into the experiment; conflicts are listed, never resolved), commit "
+         "(every change in the worktree, on the experiment's branch; needs `message`), train (the "
+         "project's scripts/train.py, one run per seed, from a committed tree; long: a job, poll with "
+         "dlnet_job; then commit the log row it wrote), validate (the merge gate: tree and a dry run against main, the project's tests, project check, the "
          "multi-seed verdict, the runs; changes nothing; long: a job, poll with dlnet_job), merge "
          "(validate again and land the experiment on main), close (record it rejected, remove the "
          "worktree; needs `reason`). A tie or a result below the best on main passes only with "
@@ -448,11 +450,15 @@ TOOLS = [
          "refused unless the caller has permission `full`; any other caller gets a request the user "
          "must allow in the dashboard (Projects page), then calls again with the same arguments. "
          "Experiment branches are never pushed.",
-         {"action": {**S, "enum": ["list", "status", "start", "update", "validate", "merge", "close"],
+         {"action": {**S, "enum": ["list", "status", "start", "update", "commit", "train",
+                                         "validate", "merge", "close"],
                      "default": "list"},
           "project": {**S, "description": "registered project: its name or folder (default: the only one)"},
           "id": {**S, "description": "experiment ID, e.g. E012 (start: optional, the next free one)"},
           "hypothesis": {**S, "description": "start: what the experiment tests"},
+          "message": {**S, "description": "commit: what changed and why"},
+          "seeds": {**S, "description": "train: seeds, 1,2,3 (default: `seeds` of the config)"},
+          "device": {**S, "description": "train: auto | cpu | cuda | cuda:1 (default: `train.device` of the config)"},
           "base": {**S, "description": "start: branch to start from (default: main)"},
           "agent": {**S, "enum": ["claude", "codex", "agy"], "description": "start: the agent CLI of this experiment"},
           "model": {**S, "description": "start: the model the agent asks for"},

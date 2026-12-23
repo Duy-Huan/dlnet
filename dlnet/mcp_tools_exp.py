@@ -1,6 +1,6 @@
 """The `dlnet_experiment` MCP tool handler. Mixin of `mcp_tools.Service`.
 
-Actions: `list`, `status`, `start`, `update`, `validate`, `merge`, `close`. The rules (the gate, the
+Actions: `list`, `status`, `start`, `update`, `commit`, `train`, `validate`, `merge`, `close`. The rules (the gate, the
 verdict, `protect_main`) are `dlnet.exp`; the project, the jobs and the approvals are
 `dlnet.exp_service`. What this file decides is who may change `main`:
 
@@ -35,7 +35,7 @@ class ExpTools:
         action = str(a.get("action") or "list")
         path = exp_service.resolve_project(a.get("project"))
         if action == "list":
-            return {"action": action, **exp_service.table(path, self.ws.root)}
+            return {"action": action, **exp_service.table(path)}
         if action == "start":
             return {"action": action, **exp_service.start(path, a)}
         exp_id = str(a.get("id") or "").strip()
@@ -47,7 +47,9 @@ class ExpTools:
             return {"action": action, **exp_service.status(path, exp_id)}
         if action == "update":
             return {"action": action, **exp_service.update(path, exp_id)}
-        if action == "validate":
+        if action == "commit":
+            return {"action": action, **exp_service.commit(path, a)}
+        if action in ("train", "validate"):
             return self._exp_job(path, action, a, progress, cancelled)
         if action == "merge":
             approved = self._authorize(path, exp_id, "merge", _picked(a, _MERGE_ARGS))
@@ -71,14 +73,15 @@ class ExpTools:
         why = guard.agent_denied(f"{action} an experiment")
         if why is None:
             return None
-        approved = exp_service.consume(self.ws.root, path, exp_id, action, args)
+        approved = exp_service.consume(path, exp_id, action, args)
         if approved:
             return approved
-        request = exp_service.request_approval(self.ws.root, path, exp_id, action, args)
+        request = exp_service.request_approval(path, exp_id, action, args)
         raise ServiceError(
             f"{why}. A request ({request['id']}) was sent to the user: they allow or deny it on the "
             "Projects page of the dashboard (`dlnet ui`, experiments table); after they allow it, "
-            "call again with exactly the same arguments, once",
+            f"call again with exactly the same arguments, once. Or they run `dlnet exp {action} "
+            f"{exp_id}` in the project themselves",
             error_id="E-CONFIRM",
         )
 

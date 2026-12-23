@@ -19,6 +19,9 @@ Lifecycle
     list_experiments(path) -> [view]       other_worktrees(path) -> the older `dlnet worktree add`
     status(path, exp_id) -> view           get(path, exp_id) -> entry
     update(path, exp_id) -> {ok, merged, restored, conflicts, merging, path, synced_sha}
+    commit(path, exp_id, message) -> {id, branch, sha, message, files}   every change, on its branch
+    train(path, exp_id, seeds=, device=) -> {id, ok, returncode, command, python_source, runs, next}
+                              the project's `scripts/train.py E012` in the worktree; waits for it
 
 For the merge gate
     status(...)["base_sha"], ["merge_base"], ["base_tip"], ["ahead"], ["behind"], ["dirty"]
@@ -72,6 +75,7 @@ from .locks import main_lock
 from .paths import project_root
 from .protect import protect_main, set_protect_main
 from .summary import provisional, rows
+from .work import commit, ready_to_train, train
 
 __all__ = [
     "AGENTS",
@@ -81,6 +85,7 @@ __all__ = [
     "check_agent_write",
     "claim_agent",
     "close",
+    "commit",
     "get",
     "list_experiments",
     "log_rows",
@@ -93,6 +98,7 @@ __all__ = [
     "protect_main",
     "protected_reason",
     "provisional",
+    "ready_to_train",
     "registry",
     "release_agent",
     "render",
@@ -103,6 +109,7 @@ __all__ = [
     "set_protect_main",
     "start",
     "status",
+    "train",
     "update",
     "validate",
 ]

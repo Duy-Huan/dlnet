@@ -11,9 +11,11 @@ Same four levels as LeafGit's chat, mapped onto DLNet's MCP tool annotations (`m
                   agent's own tools without limit (no permission prompts at all)
 
 `dlnet_experiment` carries `destructiveHint` because two of its actions (`merge`, `close`) change
-`main`, but its other actions (list, status, start, update, validate) are ordinary work in an
-experiment worktree: it is offered from `approve_safe` on, and the handler itself refuses `merge`
-and `close` below `full` (`mcp_tools_exp`), so the level is enforced where the action happens.
+`main`, but its other actions (list, status, start, update, commit, train, validate) are ordinary
+work in an experiment worktree: it is offered from `approve_safe` on, and the handler itself refuses
+`merge` and `close` below `full` (`mcp_tools_exp`), so the level is enforced where the action
+happens. `train` and `validate` run the project's own code: an agent that may edit it
+(`accept_edits`) can therefore run what it wrote, as the user, in that experiment.
 
 A headless turn cannot answer a prompt, so "not allowed" means "refused with a message the agent
 sees", never a question nobody can answer. An unknown level is `ask` (it never widens access).

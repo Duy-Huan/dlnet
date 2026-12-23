@@ -14,7 +14,7 @@ from ..gitops.repo import GitError, changed_files, run_git, status
 from ..project import experiments, explog
 from ..project.runinfo import LOG
 from . import registry
-from .agents import running_in, scan_processes
+from .agents import blocking, describe, running_in, scan_processes
 from .data import link_data
 from .errors import ExpError
 from .paths import (
@@ -357,10 +357,9 @@ def update(path: Path | str, exp_id: str) -> dict[str, Any]:
         )
     if not st["clean"]:
         raise ExpError(f"{exp_id} has uncommitted changes: commit them first")
-    busy = running_in(root, exp_id)
+    busy = blocking(root, exp_id)
     if busy:
-        what = ", ".join(f"{b['kind']} pid {b.get('pid')}" for b in busy)
-        raise ExpError(f"something runs in {wt} ({what}): stop it, then update")
+        raise ExpError(f"something runs in {wt} ({describe(busy)}): stop it, then update")
     tip = _branch_sha(root, entry["base"])
     if tip is None:
         raise ExpError(f"base {entry['base']!r} is not a branch of this repository any more")

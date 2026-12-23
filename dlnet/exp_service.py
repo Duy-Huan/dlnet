@@ -6,12 +6,13 @@ is written here. What it adds is what a second process needs:
 
 - `resolve_project`: a registered project (by path or name) and nothing else;
 - the table of a project (`table`) and the JSON of each action;
-- `submit`: a long step (`validate`, `merge`: the project's pytest runs inside) as a job of the
+- `submit`: a long step (`train`; `validate`, `merge`: the project's pytest runs inside) as a job of the
   workspace, with a log, a cancel button and the report in a file the job writes;
 - approvals: the user's "allow this call" for a `merge` or `close` that an agent asked for. The
   agent's call over HTTP carries no permission level, so it is refused and a request is written
-  into the workspace; the dashboard shows it, the user allows or denies it, and the agent's next
-  identical call goes through once. An approval is for one project, experiment, action and exact
+  next to the user's project registry (not into a workspace: the agent's and the dashboard's are
+  often two folders, and no client of either can write there); every dashboard of the user shows
+  it, the user allows or denies it, and the agent's next identical call goes through once. An approval is for one project, experiment, action and exact
   arguments, for the commit and the main it was asked about, and it expires (`APPROVAL_TTL`).
 """
 
@@ -32,9 +33,9 @@ from .service import ServiceError
 
 APPROVAL_TTL = 600.0  # seconds an allowed call stays valid
 PENDING_TTL = 3600.0  # seconds a request waits for the user
-APPROVALS_FILE = Path("jobs") / "exp-approvals.state"  # `jobs/` is write-protected for clients
+APPROVALS_FILE = "exp-approvals.state"  # next to the project registry (`~/.dlnet/`)
 GUARDED = ("merge", "close")  # actions that change main
-LONG = ("validate", "merge")  # actions that run the project's tests: jobs
+LONG = ("train", "validate", "merge")  # actions that run the project's code: jobs
 
 
 def _fail(exc: Exception) -> ServiceError:
@@ -84,7 +85,7 @@ def need_id(body: dict[str, Any]) -> str:
 # ----------------------------------------------------------------------------------- reading
 
 
-def table(path: Path | str, ws_root: Path | str | None = None) -> dict[str, Any]:
+def table(path: Path | str) -> dict[str, Any]:
     """What the experiments table shows: one row per experiment (`exp.rows`), the older
     worktrees, `protect_main`, and the approvals waiting for the user."""
     root = Path(path)
@@ -92,7 +93,7 @@ def table(path: Path | str, ws_root: Path | str | None = None) -> dict[str, Any]
         return {"project": str(root), "protect_main": exp.protect_main(root),
                 "target": guard.default_branch(root), "experiments": exp.rows(root),
                 "other_worktrees": exp.other_worktrees(root),
-                "approvals": pending(root, ws_root)}  # fmt: skip
+                "approvals": pending(root)}  # fmt: skip
     except (exp.ExpError, repo.GitError) as e:
         raise _fail(e) from None
 
@@ -134,22 +135,38 @@ def update(path: Path | str, exp_id: str) -> dict[str, Any]:
     return res
 
 
+def commit(path: Path | str, body: dict[str, Any]) -> dict[str, Any]:
+    """Commit every change of the experiment's worktree on its branch."""
+    try:
+        return exp.commit(path, need_id(body), str(body.get("message") or ""))
+    except (exp.ExpError, repo.GitError) as e:
+        raise _fail(e) from None
+
+
 # ----------------------------------------------------------------------------------- jobs
+
+
+def check_train(path: Path | str, body: dict[str, Any]) -> None:
+    """What `exp train` would refuse at once is refused in the call, not in a job's log."""
+    try:
+        exp.ready_to_train(path, need_id(body), seeds=body.get("seeds") or None)
+    except (exp.ExpError, repo.GitError) as e:
+        raise _fail(e) from None
 
 
 def submit(
     jobs: service.Jobs, path: Path | str, action: str, body: dict[str, Any], *,
     agent_level: str | None = None, allowed: bool = False,
 ) -> service.Job:  # fmt: skip
-    """Queue `dlnet exp <action>` for `validate` or `merge` as a job (log: one line per gate step,
-    the project's pytest output stays in the report; cancel kills it). The job writes its report to
-    a file named in `extra["report"]`.
+    """Queue `dlnet exp <action>` for `train`, `validate` or `merge` as a job (log: the output of
+    the training, or one line per gate step, the project's pytest output stays in the report; cancel
+    kills it). The job writes its report to a file named in `extra["report"]`.
 
     Who the job runs as: a `merge` that a person asked for (`agent_level` None), or that the user
     allowed (`allowed`), runs as a person (the agent session variables are removed: the decision
     was made). Everything else an agent asks for keeps the agent session and the caller's level
-    (`agent_level`, "" when unknown): `validate` runs the project's pytest, which an agent writes,
-    so a `conftest.py` there must not be able to act as a person. A person's `validate` is
+    (`agent_level`, "" when unknown): `train` and `validate` run the project's own code, which an
+    agent writes, so a `conftest.py` there must not be able to act as a person. A person's `validate` is
     theirs."""
     if action not in LONG:
         raise ServiceError(f"{action} is not a long step", error_id="E-ARGS-INVALID")
@@ -162,6 +179,12 @@ def submit(
     report = jobs.ws.root / "jobs" / f"exp-{secrets.token_hex(4)}.report"
     argv = [*service.python(), "exp", action, exp_id, "--repo", str(path), "--progress",
             "--report", str(report)]  # fmt: skip
+    if action == "train":
+        check_train(path, body)
+        opts = exp.Options()  # the options of the gate say nothing about a training
+        for flag in ("seeds", "device"):
+            if body.get(flag):
+                argv += [f"--{flag}", str(body[flag])]
     for flag, value in (("--baseline", opts.baseline), ("--metric", opts.metric),
                         ("--mode", opts.mode), ("--reason", opts.reason),
                         ("--python", opts.python)):  # fmt: skip
@@ -177,7 +200,8 @@ def submit(
     ):
         if value:
             argv += [flag, str(value)]
-    argv.append("--json")
+    if action != "train":  # a training's log is its own output; the result is in the report
+        argv.append("--json")
     as_agent = agent_level is not None and not (action == "merge" and allowed)
     env = {
         guard.AGENT_ENV: "1" if as_agent else "",
@@ -248,8 +272,8 @@ def close(path: Path | str, body: dict[str, Any], *, level: str | None = None) -
 # ----------------------------------------------------------------------------------- approvals
 
 
-def _file(ws_root: Path | str) -> Path:
-    return Path(ws_root) / APPROVALS_FILE
+def _file() -> Path:
+    return project.registry_path().parent / APPROVALS_FILE
 
 
 def _load(path: Path) -> list[dict[str, Any]]:
@@ -261,10 +285,11 @@ def _load(path: Path) -> list[dict[str, Any]]:
 
 
 @contextlib.contextmanager
-def _changing(ws_root: Path | str) -> Any:
+def _changing() -> Any:
     """Read, let the caller change, and write the approvals under a lock (two processes: the
     dashboard and the MCP server)."""
-    path = _file(ws_root)
+    path = _file()
+    path.parent.mkdir(parents=True, exist_ok=True)
     with locks.file_lock(path.with_suffix(".lock"), what="the approvals"):
         items = _load(path)
         now = time.time()
@@ -299,14 +324,14 @@ def _same(item: dict[str, Any], subject: dict[str, Any]) -> bool:
 
 
 def request_approval(
-    ws_root: Path | str, project_path: Path | str, exp_id: str, action: str, args: dict[str, Any]
+    project_path: Path | str, exp_id: str, action: str, args: dict[str, Any]
 ) -> dict[str, Any]:
     """Ask the user to allow this call (once; the same call asked again is the same request)."""
     try:
         subject = _subject(project_path, exp_id, action, args)
     except (exp.ExpError, repo.GitError) as e:
         raise _fail(e) from None
-    with _changing(ws_root) as items:
+    with _changing() as items:
         for item in items:
             if _same(item, subject) and item.get("status") in ("pending", "allowed"):
                 return dict(item)
@@ -315,18 +340,15 @@ def request_approval(
         return dict(item)
 
 
-def pending(project_path: Path | str, ws_root: Path | str | None = None) -> list[dict[str, Any]]:
-    """Requests of agents waiting for the user, for the dashboard (the workspace is
-    `DLNET_WORKSPACE` when `ws_root` is not given)."""
-    root = ws_root or os.environ.get("DLNET_WORKSPACE") or "dlnet-workspace"
-    path = _file(root)
+def pending(project_path: Path | str) -> list[dict[str, Any]]:
+    """Requests of agents waiting for the user, for the dashboard."""
     here = str(Path(project_path).resolve())
-    return [i for i in _load(path) if i.get("status") == "pending" and i.get("project") == here]
+    return [i for i in _load(_file()) if i.get("status") == "pending" and i.get("project") == here]
 
 
-def decide(ws_root: Path | str, approval_id: str, allow: bool) -> dict[str, Any]:
+def decide(approval_id: str, allow: bool) -> dict[str, Any]:
     """The user's answer: allowed (valid for `APPROVAL_TTL` seconds) or denied (removed)."""
-    with _changing(ws_root) as items:
+    with _changing() as items:
         item = next((i for i in items if i.get("id") == approval_id), None)
         if item is None:
             raise ServiceError("that request is gone (it expired or was answered)",
@@ -339,7 +361,7 @@ def decide(ws_root: Path | str, approval_id: str, allow: bool) -> dict[str, Any]
 
 
 def consume(
-    ws_root: Path | str, project_path: Path | str, exp_id: str, action: str, args: dict[str, Any]
+    project_path: Path | str, exp_id: str, action: str, args: dict[str, Any]
 ) -> dict[str, Any] | None:
     """The allowed approval of exactly this call on exactly this state, once (it is removed), else
     None. Its `head` and `target_tip` are what the user saw: the merge job must find them again."""
@@ -347,7 +369,7 @@ def consume(
         subject = _subject(project_path, exp_id, action, args)
     except (exp.ExpError, repo.GitError):
         return None
-    with _changing(ws_root) as items:
+    with _changing() as items:
         for item in items:
             if item.get("status") == "allowed" and _same(item, subject):
                 items.remove(item)

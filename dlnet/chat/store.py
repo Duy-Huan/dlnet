@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from ..service import own_folder
 from . import permissions
 
 PROVIDERS: tuple[str, ...] = ("claude", "codex", "agy")
@@ -127,6 +128,7 @@ class ChatStore:
 
     def _write_meta(self, session: Session) -> None:
         folder = self._dir(session.uid)
+        own_folder(self.root)
         (folder / "attachments").mkdir(parents=True, exist_ok=True, mode=0o700)
         tmp = folder / f"meta.json.{os.getpid()}.{threading.get_ident()}.tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
