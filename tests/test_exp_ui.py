@@ -383,3 +383,74 @@ def test_check_file_write_walks_up_to_an_existing_folder(gp):
         exp_service.check_file_write(gp / "new" / "deep" / "f.txt")
     exp_service.check_file_write(gp / "x.txt")  # not an agent: nothing to check
     git(gp, "checkout", "-q", "dev")
+
+
+# ---------------------------------------------------------------------------- the last branches
+
+
+def test_an_unreadable_run_file_is_listed_not_skipped(gp):
+    from dlnet.exp import lifecycle
+
+    exp_id, wt = make_exp(gp)
+    (wt / "runs" / exp_id / "seed-9").mkdir()
+    (wt / "runs" / exp_id / "seed-9" / "run.json").write_text("[1]")
+    bad = [r for r in lifecycle.runs(gp, exp_id) if r["status"] == "unreadable"]
+    assert bad and "not a JSON object" in bad[0]["error"]
+
+
+def test_best_falls_back_to_a_run_without_a_verdict_and_a_log_link_is_used(gp):
+    from exp_gate_fixtures import write_runs
+
+    exp_id = exp.start(gp, "two seeds")["id"]
+    wt = Path(exp.get(gp, exp_id)["abs_path"])
+    write_runs(wt, exp_id, {1: 0.9, 2: 0.92}, branch=exp.get(gp, exp_id)["branch"])
+    row = next(r for r in exp.rows(gp) if r["id"] == exp_id)
+    assert row["best"]["metric"] == "val_acc" and row["best"]["seeds"] == [1, 2]
+    link = summary._mlflow({"mlflow_experiment": "dlnet"}, {"mlflow": "https://mlflow.test/#/1"})
+    assert link == {"url": "https://mlflow.test/#/1", "name": "dlnet"}
+    assert summary._mlflow({"mlflow_experiment": "dlnet"}, None) is None
+
+
+def test_run_gate_can_look_without_recording(gp):
+    exp_id, _ = make_exp(gp)
+    report, _ctx = gate.run_gate(gp, exp_id, exp.Options(), record=False)
+    assert report["ok"] is True
+    assert "last_validate" not in exp.get(gp, exp_id)
+
+
+def test_submit_passes_every_option_and_the_tag(gp, tmp_path):
+    from dlnet import service
+
+    ws = service.Workspace(tmp_path / "ws2")
+    jobs = service.Jobs(ws)
+    try:
+        job = exp_service.submit(
+            jobs, gp, "merge",
+            {"id": "E002", "accept": ["tie"], "reason": "r", "tag": True, "baseline": "E001",
+             "metric": "val_acc", "mode": "max", "python": "python3"},
+            allowed=True,
+        )  # fmt: skip
+        argv = job.argv
+        assert "--tag" in argv and argv[argv.index("--accept") + 1] == "tie"
+        assert argv[argv.index("--baseline") + 1] == "E001" and "--python" in argv
+        jobs.cancel(job.id)
+    finally:
+        jobs.shutdown()
+
+
+def test_an_unknown_action_is_an_error(tmp_path, gp):
+    from dlnet import mcp_tools
+
+    svc = mcp_tools.Service(tmp_path / "ws")
+    try:
+        with pytest.raises(ServiceError, match="unknown action"):
+            svc.call("dlnet_experiment", {"action": "bogus", "id": "E001"})
+    finally:
+        svc.close()
+
+
+def test_held_by_with_no_listener_is_false(monkeypatch):
+    from dlnet import ports, selfmanage
+
+    monkeypatch.setattr(selfmanage, "listener_pid", lambda p: None)
+    assert ports.held_by(9, "dlnet") is False and ports.held_by(9, "leafgit") is False
