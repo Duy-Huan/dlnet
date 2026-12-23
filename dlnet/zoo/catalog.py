@@ -26,6 +26,8 @@ LICENCES: dict[str, str] = {
     "pytorch/vision": "BSD-3-Clause",
     "torchvision": "BSD-3-Clause",
     "state-spaces/mamba": "Apache-2.0",
+    "MzeroMiko/VMamba": "MIT",
+    "hustvl/Vim": "Apache-2.0",
     "huggingface/pytorch-image-models": "Apache-2.0",
     "timm": "Apache-2.0",
     "qubvel-org/segmentation_models_pytorch": "MIT",
@@ -71,6 +73,7 @@ KIND_DOMAINS = {
 }
 MODULE_DOMAINS = {
     "ops_hsi": "hsi",
+    "ops_hsicls": "hsi",
     "ops_text": "text",
     "ops_sr": "super-resolution",
     "ops_hsisr_transformer": "super-resolution",

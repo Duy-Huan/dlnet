@@ -108,6 +108,11 @@ SPACE = {
     "mambahsi_plus": {"width": [32, 64], "depth": [2, 3], "dropout": [0.0, 0.2]},
     "ssftt": {"width": [64], "depth": [1], "dropout": [0.0, 0.1]},
     "fahm": {"width": [64], "depth": [1], "dropout": [0.0, 0.1], "size": ["small", "tiny", "base"]},
+    # v2.12.0: HSI classification blocks (dlnet/zoo/ops_hsicls.py)
+    "vmamba": {"width": [32, 64], "depth": [2, 3], "dropout": [0.0, 0.2]},
+    "vim_hsi": {"width": [32, 64], "depth": [1, 2, 3], "dropout": [0.0, 0.2]},
+    "spectralformer": {"width": [64, 32], "depth": [3, 5], "dropout": [0.1, 0.0]},
+    "spectral_moe": {"width": [32, 64], "depth": [1, 2], "dropout": [0.0, 0.1]},
     # block choice comes from the grammar (hsi_lib.sample_composed), sizes from here
     "composed": {"width": [32, 64], "depth": [1, 2], "dropout": [0.0, 0.2, 0.4]},
 }

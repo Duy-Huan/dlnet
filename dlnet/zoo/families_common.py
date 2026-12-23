@@ -91,6 +91,10 @@ HSI = (
     "mambahsi_plus",
     "ssftt",
     "fahm",
+    "vmamba",
+    "vim_hsi",
+    "spectralformer",
+    "spectral_moe",
     "composed",
 )
 HSI_PRESETS = {

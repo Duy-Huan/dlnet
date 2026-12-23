@@ -5,8 +5,9 @@ costed before any training:
 
   flops     forward matrix-multiply and convolution FLOPs of ONE sample, counted by
             torch.utils.flop_counter.FlopCounterMode (2 x multiply-accumulates). Elementwise
-            operations, normalisation, activations and Mamba's sequential scan recurrence are
-            NOT counted, so this under-estimates models dominated by them.
+            operations, normalisation and activations are NOT counted, so this under-estimates
+            models dominated by them. A recurrence is not a matrix multiply either: modules with a
+            sequential scan (SS2D, Vim) state their scan work in `scan_flops`, which is added.
   act_mb    bytes (MB) of the outputs of all leaf modules for one sample, float32. A proxy for what
             autograd keeps for the backward pass; fused kernels and in-place ops make real use
             lower, modules that reuse tensors make it higher.
@@ -57,10 +58,11 @@ def model_cost(model: nn.Module, dims, batch: int = 64, kind: str = "vec") -> di
             h.remove()
         model.train(was)
     n = sum(q.numel() for q in model.parameters())
+    scan = sum(int(getattr(m, "scan_flops", 0)) for m in model.modules())
     act_bytes = 4 * act[0]
     return {
         "params": n,
-        "flops": int(fc.get_total_flops()),
+        "flops": int(fc.get_total_flops()) + scan,
         "act_mb": act_bytes / 1e6,
         "vram_mb": (16 * n + 2 * batch * act_bytes) / 1e6,
     }

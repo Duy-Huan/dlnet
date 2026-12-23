@@ -125,6 +125,10 @@ Each block is rewritten in plain torch following the official code (commit pinne
 | CTR | salmon1802/FCN `8eaa864` (DCNv3) | `ExponentialCrossNetwork`, `LinearCrossNetwork`, `MultiHeadFeatureEmbedding` | `dcnv3`, family `dcnv3` |
 | KAN | Adamdad/kat `d254de7` + rational_kat_cu `181bae8` (ICLR 2025) | `KAN`, `KAT_Group` | `gr_kan`, `kat_block`, image family `kat` |
 | Image | NVlabs/MambaVision `7860a50` (CVPR 2025) | `MambaVisionMixer`, `Block` | `mambavision_block`, image family `mambavision` |
+| HSI classification | MzeroMiko/VMamba `2ed52ea` (NeurIPS 2024, MIT) | `SS2D` (`SS2Dv0`, forward_type `v0`), `VSSBlock`, `mamba_init` | `vss_block`, family `vmamba` |
+| HSI classification | hustvl/Vim `dd0358a` (ICML 2024, Apache-2.0) | `mamba_simple.Mamba` (`bimamba_type="v2"`, `if_divide_out`), `Block` | `vim_block`, family `vim_hsi` |
+| HSI classification | danfenghong/IEEE_TGRS_SpectralFormer `fd08eb5` (TGRS 2022, **no licence file: written from the paper, run but not copied**) | `Transformer(mode="CAF")`, `gain_neighborhood_band` | `gse_embed`, `caf_encoder`, family `spectralformer` |
+| HSI classification | paper: Shazeer et al. 2017 (arXiv:1701.06538), Fedus et al. 2021 (arXiv:2101.03961); official code is TensorFlow (tensor2tensor, mesh-tensorflow), not run | noisy top-k gating, importance and load losses; Switch router, capacity and loss `N * sum f_i P_i` | `moe_ffn`, family `spectral_moe` |
 
 Differences from the original (deliberate, recorded in each class's docstring):
 - CUDA/Triton kernels are replaced by the reference form that the repo itself provides. Specifically: LSNet's SKA is rewritten with unfold; Gated DeltaNet uses `recurrent_gated_delta_rule_ref`; mLSTM uses `parallel_stabilized_simple`; Mamba uses a sequential scan.
@@ -149,6 +153,22 @@ Differences from the original (deliberate, recorded in each class's docstring):
 - `verify-hsi` **8/8**, bit-for-bit identical: MambaHSI ×2, MambaHSI+ ×2, SSFTT ×2, FAHM ×2.
 - `verify-domain` **19/19**: RealMLP ×2, TimeMixer ×2, RWSE, GPSLayer ×2, FinalMLP ×2, WuKong ×2, DCNv3 ×2 bit-for-bit identical; TimeXer ×2 ≤ 8.3e-7; Polynormer ≤ 3.6e-7; SGFormer ≤ 1.2e-7.
 - `verify-seq2` **9/9** (run 12): Gated DeltaNet: the recurrence bit-for-bit identical, layer ×2 ≤ 2.4e-7; mLSTM ×2 bit-for-bit identical; GR-KAN ×2 ≤ 7.2e-7 (input x ≥ 0, because the repo's torch path uses a signed power in the denominator while the Triton kernel uses |x|, and DLNet follows the kernel); MambaVision mixer ×2 bit-for-bit identical (dt's bias added twice as in the original).
+
+### v2.12.0: HSI classification blocks (`dlnet/zoo/ops_hsicls.py`, `scripts/verify_hsicls.py`, job `verify-hsicls`)
+
+`vss_block`, `vim_block`, `gse_embed`, `caf_encoder`, `moe_ffn`; same weights in, same output out, eval mode, float32, tolerance 1e-5 relative:
+- VMamba `VSSBlock` ×3 and `SS2D` ×3 (9x9, 5x7, 4x4; d_state 8/16; ssm_ratio 1/2; mlp_ratio 0/2/4): ≤ 4.8e-7. The official `selective_scan_fn` runs its own pure-PyTorch `selective_scan_torch` (no CUDA extension here); DLNet's scan is the `selective_scan_ref` form (grouped B/C of `selective_scan_ref` "B G N L"), so the check also ties the two scans together.
+- Vim `Block` with `Mamba(bimamba_type="v2")` ×2 (d_conv 3/4, expand 1/2, divide_out both ways): ≤ 1.2e-7. The fused CUDA `mamba_inner_fn_no_out_proj` is replaced by the repository's own reference pieces (conv + SiLU, x_proj, dt_proj, `selective_scan_ref` with the z gate), transcribed from `mamba_inner_ref`: this is checked against the reference path, **not against the kernel**. Block's RMSNorm is DLNet's.
+- SpectralFormer `Transformer` CAF ×3 and ViT mode ×1: ≤ 1.7e-6; group-wise spectral embedding token layout ×4 (`gain_neighborhood_band` cut out of `demo.py` by `ast`: the file trains at import): bit-for-bit identical (identity projection).
+- `moe_ffn`: **not cross-checked** against official code (TensorFlow only). Closed forms are tested in `tests/test_hsicls.py`: `switch_balance` (1 for a uniform router, N for a collapsed one), `cv_squared`, the normal-CDF load estimate of Shazeer appendix A, equality with the dense weighted sum of the routed experts.
+
+Differences from the original, deliberate:
+- No CUDA or Triton kernel: VMamba's `csm_triton` cross-scan/merge is written with `transpose`/`flip` (same maths, checked above); VMamba's `v2`/`v3`/`m0` forward types (the fused `selective_scan_cuda_oflex`/`core` kernels, channel-first layouts) are not ported, only the `v0` path that has a pure-PyTorch reference.
+- VMamba is ported without `VSSM` (patch embedding, patch merging, `DropPath`): DLNet's grammar supplies the stem, pooling and head. Dropout of SS2D (`ssm_drop_rate`) and the `gmlp`/`post_norm` options are not ported.
+- Vim is ported as the block only: the model-level class/middle cls token, rotary embedding and `final_pool_type` are the grammar's (`cls_token`, `pos`, `seq_pool`); the fused add-norm is the plain residual `x + mixer(norm(x))` (same function).
+- SpectralFormer: the official ViT head, positional embedding and class token are the zoo's `cls_token`, `pos` and `seq_pool`; the official code uses `dim_head = 16` fixed, here `heads` divides the width. The block order of the group embedding for `patch = 1` and `band_patch > 3` differs in the official file (a permutation of the same neighbours); DLNet always orders the blocks -1, -2, ..., 0, +1, ....
+- `moe_ffn`: per-sample capacity, tokens beyond it are dropped by the weakest gate (Switch drops by position); noisy-gating `W_noise` and `W_g` start at zero as in the paper; the softplus noise scale has no floor. Not cross-checked.
+- The sequential scans are slow on CPU: lengths above 256 (SS2D: H*W, Vim: tokens) are refused with a clear message, and `scan_flops` makes `cost.model_cost` count the recurrence.
 
 **Not ported**: OverLoCK (CVPR 2025) needs the NATTEN kernel and an architecture of three sub-networks passing context to each other, which does not fit the sequential grammar; xLSTM-Mixer needs sLSTM (not ported, mLSTM is); TabR/ModernNCA need kNN retrieval over the train set in every batch (a different training loop); pretrained models (the proxy blocks weights).
 

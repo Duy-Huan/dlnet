@@ -35,6 +35,7 @@ SEQUENCE = "efficient sequence layers"
 TABULAR = "tabular"
 HSI = "hsi super-resolution and fusion"
 GRAPH = "graph neural networks"
+HSI_CLS = "hsi classification"
 OTHER = "other domains (to research)"
 
 PLAN: list[dict[str, Any]] = [
@@ -337,6 +338,55 @@ PLAN: list[dict[str, Any]] = [
         "planned",
         reason="cloned at 5b6fcc54e5cd, no licence file, so paper-only; the paper could not be read here (the CVF server refused the fetch): needs an author- or arXiv-hosted copy or its text",
         commit="5b6fcc54e5cd",
+    ),
+    _row(
+        HSI_CLS,
+        "VMamba: SS2D cross-scan selective scan and the VSS block (NeurIPS 2024, arXiv:2401.10166)",
+        "MzeroMiko/VMamba",
+        "MIT",
+        "spatial mixing of a map by a four-path state-space scan",
+        "ported",
+        ["vss_block"],
+        commit="2ed52ead062a",
+    ),
+    _row(
+        HSI_CLS,
+        "VMamba Triton cross-scan/merge and the fused oflex/core selective-scan kernels (forward types v2, v3, m0)",
+        "MzeroMiko/VMamba",
+        "MIT",
+        "fused kernels",
+        "rejected",
+        reason="CUDA/Triton only; the same cross-scan is written with transpose and flip in vss_block and checked against the repository's v0 path (scripts/verify_hsicls.py)",
+        commit="2ed52ead062a",
+    ),
+    _row(
+        HSI_CLS,
+        "Vision Mamba: bidirectional Mamba block (ICML 2024, arXiv:2401.09417)",
+        "hustvl/Vim",
+        "Apache-2.0",
+        "non-causal sequence mixing by a bidirectional state-space model",
+        "ported",
+        ["vim_block"],
+        commit="dd0358a",
+    ),
+    _row(
+        HSI_CLS,
+        "SpectralFormer: group-wise spectral embedding and cross-layer adaptive fusion (TGRS 2022, arXiv:2107.02988)",
+        "danfenghong/IEEE_TGRS_SpectralFormer",
+        NO_LICENCE,
+        "spectral locality in the token; a learned skip across blocks",
+        "ported",
+        ["gse_embed", "caf_encoder"],
+        commit="fd08eb5",
+    ),
+    _row(
+        HSI_CLS,
+        "Sparse mixture-of-experts feed-forward layer: noisy top-k gating with importance and load losses (Shazeer 2017), Switch router and loss N * sum f_i P_i (Fedus 2021)",
+        "paper: Shazeer et al. 2017 (arXiv:1701.06538), Fedus et al. 2021 (arXiv:2101.03961)",
+        "not applicable",
+        "per-token conditional computation with a balancing loss that reaches the trainer (ZooNet.balance_loss)",
+        "ported",
+        ["moe_ffn"],
     ),
     _row(
         GRAPH,

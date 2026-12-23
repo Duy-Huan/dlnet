@@ -154,18 +154,26 @@ class RMSNorm(nn.Module):
 def selective_scan(u, delta, A, B, C, D):
     """Sequential selective scan (mamba selective_scan_ref, input-dependent B and C, no gate here).
 
-    u, delta: (b, d, l); A: (d, n); B, C: (b, n, l); D: (d). h_t = exp(delta A) h_{t-1} + delta B u,
-    y_t = C h_t; output y + D u.
+    u, delta: (b, d, l); A: (d, n); B, C: (b, n, l) shared by all channels, or (b, g, n, l) with the
+    d channels split into g equal groups (selective_scan_ref's "B G N L" form, used by the four
+    scan directions of VMamba's SS2D). h_t = exp(delta A) h_{t-1} + delta B u, y_t = C h_t;
+    output y + D u.
     """
     dA = torch.exp(torch.einsum("bdl,dn->bdln", delta, A))
-    dBu = torch.einsum("bdl,bnl,bdl->bdln", delta, B, u)
+    grouped = B.dim() == 4
+    if grouped:
+        rep = u.shape[1] // B.shape[1]
+        B, C = B.repeat_interleave(rep, 1), C.repeat_interleave(rep, 1)  # (b, d, n, l)
+        dBu = torch.einsum("bdl,bdnl,bdl->bdln", delta, B, u)
+    else:
+        dBu = torch.einsum("bdl,bnl,bdl->bdln", delta, B, u)
     x = u.new_zeros(u.shape[0], A.shape[0], A.shape[1])
     ys = []
     # unbind, not dA[:, :, i]: the backward of each index op allocates a zero tensor as large as dA,
     # O(L^2) memory traffic (FAHM training step 13.8 s -> see tests/test_regression.py)
-    for a_i, bu_i, c_i in zip(dA.unbind(2), dBu.unbind(2), C.unbind(2)):
+    for a_i, bu_i, c_i in zip(dA.unbind(2), dBu.unbind(2), C.unbind(-1)):
         x = a_i * x + bu_i
-        ys.append(torch.einsum("bdn,bn->bd", x, c_i))
+        ys.append(torch.einsum("bdn,bdn->bd" if grouped else "bdn,bn->bd", x, c_i))
     return torch.stack(ys, 2) + u * D[None, :, None]
 
 

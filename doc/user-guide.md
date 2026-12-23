@@ -139,6 +139,7 @@ python -m dlnet design --data cube.mat --gt gt.mat --split block --patch 9 --pca
 | Data | New families | Notes |
 |---|---|---|
 | Hyperspectral images | `mambahsi`, `mambahsi_plus`, `ssftt`, `fahm` | Mamba / Transformer for HSI; the Mamba families run slowly on CPU (sequential scan) |
+| Hyperspectral images (v2.12.0) | `vmamba`, `vim_hsi`, `spectralformer`, `spectral_moe` | VMamba SS2D cross-scan, Vision Mamba over the band sequence, SpectralFormer (group-wise embedding + cross-layer fusion), band-token transformer with a sparse mixture-of-experts feed-forward layer whose balancing loss is added to the training loss. The scans are sequential: at most 256 positions (H*W, or bands) per block, slow on CPU; ops `vss_block`, `vim_block`, `gse_embed`, `caf_encoder`, `moe_ffn` are also drawn by the grammar |
 | Tabular | `realmlp` | RealMLP-TD (NeurIPS 2024) |
 | Time series | `timemixer`, `timexer`, `xlstm`, `gated_deltanet` | `xlstm` / `gated_deltanet` can mix information across channels |
 | Images | `mambavision`, `kat` | hybrid Mamba–attention; ViT with GR-KAN |
