@@ -168,9 +168,15 @@ def group_problems(
             out.append({"run": run["path"], "problem": prefix + text})
 
         if run["status"] == "unreadable":
-            bad(f"run.json cannot be parsed ({run.get('error', '?')}): fix or remove it")
+            bad(
+                f"run.json cannot be parsed ({run.get('error', '?')}): fix it, or delete it with "
+                "the reason noted in the log"
+            )
         elif run["status"] != "done":
-            bad(f"status is {run['status'] or 'empty'!r}, not 'done': finish or remove the run")
+            bad(
+                f"status is {run['status'] or 'empty'!r}, not 'done': finish it (a crashed run may "
+                "be deleted only with its reason noted in the log)"
+            )
         else:
             value, seed = run["metrics"].get(metric), run["seed"]
             if not _number(value):
@@ -361,7 +367,7 @@ def decide(
         out["reason"] = (
             "both sides must have the same seeds: "
             + "; ".join(x for x in lacks if x)
-            + ": train them, or remove the extra runs"
+            + ": train them on the baseline (runs are never removed once the numbers are known)"
         )
         return out
     out["mean_exp"] = _mean([mine[s] for s in shared])

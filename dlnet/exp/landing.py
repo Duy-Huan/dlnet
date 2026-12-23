@@ -59,33 +59,39 @@ def _agent_gate(action: str, via_agent: bool, level: str | None) -> None:
 def _repair_checkout(root: Path, exp_id: str, target: str, tip: str, head: str) -> str | None:
     """The merge moved `target` and the process died before its checkout followed (the index still
     holds the OLD tree, so `git status` would show the inverse of the merge as staged work).
-    Bring the checkout to `tip` when it holds the old tree and no edit; return its path when it
-    was repaired, None when there is nothing to repair; `ExpError` saying what to do otherwise."""
+    Bring the checkout to `tip` when it holds the old tree (edits that do not collide stay);
+    return its path when it was repaired, None when there is nothing to repair; `ExpError` saying
+    what to do otherwise (never "commit" or "stash": that would write the inverse of the merge)."""
     folder = mergetree.checkout_of(root, target)
     if folder is None:
         return None
-    new_tree = mergetree.git(root, "rev-parse", f"{tip}^{{tree}}")
-    if mergetree.git(folder, "write-tree") == new_tree:
-        return None
     lines = mergetree.git(root, "rev-list", "--first-parent", "--parents", tip).splitlines()
-    old = next((p[1] for p in map(str.split, lines) if len(p) == 3 and p[2] == head), "")
-    edited = (
-        mergetree.git(folder, "diff", "--name-only")
-        or mergetree.git(folder, "ls-files", "--others", "--exclude-standard")
-    )  # fmt: skip
-    if (
-        old
-        and not edited
-        and mergetree.git(folder, "write-tree")
-        == mergetree.git(root, "rev-parse", f"{old}^{{tree}}")
-    ):
-        mergetree.sync_checkout(folder, old, tip)
-        return str(folder)
+    old = next((p[1] for p in map(str.split, lines) if len(p) == 3 and p[2] == head), f"{tip}^1")
+    # stuck = the index still differs from `tip` in the files the merge changed (a checkout that
+    # was repaired, or that is the user's own state, has the merged files and is left alone)
+    touched = mergetree.git(root, "diff", "--name-only", old, tip).splitlines()
+    stuck = bool(mergetree.git(folder, "diff", "--cached", "--name-only", tip, "--", *touched))
+    if not stuck:
+        return None
+    # the index holds the old tree: the two-way read-tree keeps edits to files the merge does not
+    # touch and refuses, before it writes anything, when an edit collides with it
+    if mergetree.git(folder, "write-tree") == mergetree.git(root, "rev-parse", f"{old}^{{tree}}"):
+        try:
+            mergetree.sync_checkout(folder, old, tip)
+        except ExpError:
+            pass
+        else:
+            return str(folder)
     raise ExpError(
         f"{target} already holds the merge of {exp_id}, but its checkout {folder} still shows the "
-        "files from before it, and it has changes of its own, so nothing was touched: commit or "
-        f"stash your changes there, run `git reset --hard {target}` in that folder to follow "
-        f"{target}, then run `dlnet exp merge {exp_id}` again to finish the bookkeeping"
+        "files from before it and your edits there collide with the merge, so nothing was "
+        "touched. Do NOT commit or stash there: a commit would write the inverse of the merge. "
+        "Save only your edits (copy aside any untracked file that collides), then follow the "
+        "merge and run the merge command again:\n"
+        f"  git -C {folder} diff {old} --binary > {folder}/my-edits.patch\n"
+        f"  git -C {folder} reset --hard {target}\n"
+        f"  git -C {folder} apply -3 {folder}/my-edits.patch\n"
+        f"  dlnet exp merge {exp_id}"
     )
 
 

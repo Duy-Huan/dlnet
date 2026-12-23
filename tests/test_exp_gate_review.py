@@ -430,20 +430,65 @@ def test_a_merge_killed_between_moving_main_and_its_checkout_is_repaired(gp):
     assert len(git(gp, "log", "--merges", "--oneline", "main").splitlines()) == 1
 
 
-def test_a_killed_merge_with_edits_in_the_checkout_says_what_to_do(gp):
+def test_edits_to_files_the_merge_does_not_touch_survive_the_repair(gp):
     exp_id, _ = make_exp(gp)
     git(gp, "checkout", "-q", "main")
     kill_a_merge(gp, exp_id)
-    (gp / "README.md").write_text("my edit made after the kill")
+    (gp / "a.txt").write_text("my edit made after the kill")
+    (gp / "scratch.txt").write_text("my untracked file")
+    res = exp.merge(gp, exp_id)
+    assert res["already"] and res["checkout_repaired"] == str(gp)
+    assert (gp / "a.txt").read_text() == "my edit made after the kill"
+    assert (gp / "scratch.txt").read_text() == "my untracked file"
+    assert (gp / "e002.txt").read_text() == "change"
+    assert git(gp, "status", "--porcelain").replace("\n", "|") == "M a.txt|?? scratch.txt"
+
+
+def test_an_edit_that_collides_with_the_merge_gets_commands_that_work_when_followed(gp):
+    exp_id, _ = make_exp(gp)
+    git(gp, "checkout", "-q", "main")
+    kill_a_merge(gp, exp_id)
+    (gp / "a.txt").write_text("my edit made after the kill")
+    (gp / "e002.txt").write_text("mine, in the way of the merge")
     with pytest.raises(exp.ExpError) as err:
         exp.merge(gp, exp_id)
     text = str(err.value)
     assert "main already holds the merge of E002" in text and str(gp) in text
-    assert "commit or stash" in text and "dlnet exp merge E002" in text
-    assert (gp / "README.md").read_text() == "my edit made after the kill"
-    (gp / "README.md").unlink()
-    git(gp, "reset", "-q", "--hard", "HEAD")  # the user chooses: the checkout follows main
+    assert "Do NOT commit" in text and "dlnet exp merge E002" in text
+    assert (gp / "e002.txt").read_text() == "mine, in the way of the merge"  # nothing was touched
+    assert (gp / "a.txt").read_text() == "my edit made after the kill"
+    os.rename(gp / "e002.txt", gp.parent / "e002.mine")  # "copy aside any untracked file"
+    for line in text.splitlines():
+        if line.startswith("  git -C"):
+            subprocess.run(line.strip(), shell=True, check=True, capture_output=True)
     assert exp.merge(gp, exp_id)["already"]
+    assert (gp / "e002.txt").read_text() == "change"  # the merge is there
+    assert (gp / "a.txt").read_text() == "my edit made after the kill"  # and so is the edit
+    assert git(gp, "log", "-1", "--format=%s", "main").startswith("exp(E002)")
+    assert len(git(gp, "log", "--merges", "--oneline", "main").splitlines()) == 1
+
+
+def test_a_checkout_that_is_neither_the_old_nor_the_new_tree_is_not_touched(gp):
+    exp_id, _ = make_exp(gp)
+    git(gp, "checkout", "-q", "main")
+    kill_a_merge(gp, exp_id)
+    (gp / "a.txt").write_text("staged by hand")
+    git(gp, "add", "a.txt")  # the index is now neither the old tree nor the new one
+    with pytest.raises(exp.ExpError, match="Do NOT commit"):
+        exp.merge(gp, exp_id)
+    assert (gp / "a.txt").read_text() == "staged by hand" and not (gp / "e002.txt").exists()
+
+
+def test_no_message_tells_anyone_to_remove_runs_after_the_numbers_are_known(gp):
+    exp_id, wt = make_exp(gp)
+    write_runs(wt, exp_id, {4: 0.95}, branch="b")
+    edit_run(wt / "runs" / exp_id / "seed-4" / "run.json", status="failed")
+    five = step(exp.validate(gp, exp_id), "runs")["message"]
+    assert "deleted only with its reason noted in the log" in five
+    assert "remove the" not in five
+    baseline_seeds(gp, {4: 0.9, 5: 0.9})
+    four = step(exp.validate(gp, exp_id), "verdict")["message"]
+    assert "train them on the baseline" in four and "or remove" not in four
 
 
 def test_a_killed_merge_without_a_checkout_of_main_needs_no_repair(gp):
