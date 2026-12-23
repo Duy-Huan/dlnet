@@ -724,3 +724,28 @@ def test_package_managers_are_not_asked_to_confirm_twice():
     assert a(["sudo", "dnf", "remove", "-y", "dlnet"]) == ["sudo", "dnf", "remove", "-y", "dlnet"]
     assert a(["sudo", "dnf"]) == ["sudo", "dnf"] and a([]) == []
     assert a(["sudo", "rm", "-rf", "/x"]) == ["sudo", "rm", "-rf", "/x"]
+
+
+def test_bug_010_is_not_reproducible_on_the_current_code(home, monkeypatch, capsys):
+    """The QA 2.5.0 report (RPM built before commit 06b498a) quotes "cannot run sudo apt remove -y
+    dlnet" for a root uninstall in a container with no `sudo`. End to end on the current code, with
+    the real run_visible and a machine that has no sudo: root runs `apt remove -y dlnet` itself
+    and never mentions sudo. (test_bug_010_* in test_regression.py covers the pieces.)"""
+    import os
+    import subprocess
+
+    as_kind(monkeypatch, "deb")
+    monkeypatch.setattr(os, "geteuid", lambda: 0, raising=False)
+    monkeypatch.setattr(selfmanage, "run_visible", REAL_RUN_VISIBLE)
+    ran = []
+
+    def fake_run(cmd, **kw):
+        if cmd[0] == "sudo":
+            raise FileNotFoundError(2, "No such file or directory", "sudo")
+        ran.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    out = selfmanage.uninstall(yes=True)
+    assert ran == [["apt", "remove", "-y", "dlnet"]] and out["package"]["done"]
+    assert "sudo" not in capsys.readouterr().err

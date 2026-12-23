@@ -9,6 +9,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -3374,6 +3375,57 @@ def test_settle_unread_body_drains_small_bodies_and_closes_for_the_rest():
         assert netutil.settle_unread_body(h) is True and h.close_connection
 
 
+# ------------------------------------------------- fix-292: verdict wording and actionable warnings (QA 2.9.1)
+
+_ACTION = re.compile(
+    r"raise|lower|use|set|check|pass|increase|reduce|add|run again|if it is|try|with care",
+    re.IGNORECASE,
+)
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("flag", ["test_optimistic", "leaky_split"])
+def test_fix292_a_no_win_verdict_still_shows_how_close_it_was(flag):
+    """Inconclusive / not reliable keep "no win declared" but name the best reference and the noise."""
+    top, refs = _top(0.97, 0.005, 0.97), [_ref("rf", 0.80, 0.80)]
+    v = export.verdict(top, refs, 500, "classification", **{flag: True})
+    assert v["beats_reference"] is False
+    md = "\n".join(
+        export._leaderboard_md("classification", {"primary": "accuracy"}, [_row()], [], v, {})
+    )
+    section = md.split("## Verdict")[-1].split("\n## ")[0]
+    assert "rf" in section and "noise" in section
+    assert f"val margin {v['val_margin']} vs noise {v['val_noise']}" in section
+    assert f"test margin {v['test_margin']} vs noise {v['test_noise']}" in section
+    assert "beats the best reference" not in section
+
+
+@pytest.mark.regression
+def test_fix292_b_the_block_split_warning_says_what_to_do(hsi_npz, tmp_path):
+    block = _tiny_design(
+        hsi_npz, tmp_path / "b292", "--split", "block", "--block-size", "3", "--patch", "1"
+    )
+    w = next(x for x in block["warnings"] if "block split" in x)
+    assert "--seed" in w and _ACTION.search(w)
+
+
+@pytest.mark.regression
+def test_fix292_b_the_optimistic_test_warning_says_what_to_do(tabular_csv, tmp_path, monkeypatch):
+    from dlnet import design_run
+
+    real = design_run._build_folds
+    monkeypatch.setattr(design_run, "_build_folds", lambda *a: (real(*a)[0], True))
+    out = tmp_path / "o292"
+    rc = cli.main(["design", "--data", str(tabular_csv), "--target", "y", "--budget", "200ep",
+                   "--topk", "1", "--zoo", "2", "--per-family", "1", "--evolve", "0",
+                   "--cv-splits", "2", "--no-proxies", "--threads", "1",
+                   "--out", str(out)])  # fmt: skip
+    assert rc == 0
+    warns = json.loads((out / "leaderboard.json").read_text())["warnings"]
+    w = next(x for x in warns if x.startswith("Optimistic test numbers"))
+    assert "--cv-splits 1" in w and _ACTION.search(w)
+
+
 def test_bug_017_both_servers_queue_enough_connections_for_a_burst():
     """qa-stress S3: 32 clients connecting at once got `Connection reset by peer` (7 to 11 of 200
     calls) because ThreadingHTTPServer listens with a backlog of 5."""
@@ -3490,3 +3542,183 @@ def test_bug_020_ide_start_names_the_holder_of_a_busy_port(tmp_path, fake_bins, 
             ide.start(tmp_path, port=port)
     assert ei.value.error_id == "E-SERVER-STATE"
     assert not marker.exists()
+
+
+# ------------------------------------------------- fix-debt: QA 2.5.0 findings that never reached a release
+
+
+def test_bug_015_sigterm_stops_the_stdio_server_through_its_shutdown_path(tmp_path):
+    """BUG-015: SIGTERM killed `dlnet mcp --stdio` on the spot (exit -15, no `svc.close()`), so the
+    design job it had started kept running. It now ends like Ctrl-C: jobs are stopped, exit 0."""
+    import signal
+    import subprocess
+    import sys
+
+    p = subprocess.Popen(
+        [sys.executable, "-m", "dlnet", "mcp", "--stdio", "--workspace", str(tmp_path / "ws")],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )  # fmt: skip
+    p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}) + "\n")
+    p.stdin.flush()
+    assert json.loads(p.stdout.readline())["id"] == 1  # the server is up and serving
+    os.kill(p.pid, signal.SIGTERM)
+    err = p.stderr.read()
+    assert p.wait(timeout=30) == 0
+    assert "[mcp] stopping" in err
+
+
+def test_bug_001_update_names_a_missing_ca_store_instead_of_the_raw_ssl_error(monkeypatch, capsys):
+    """BUG-001 (the bare-image part; netutil.tls_context already finds a bundled CA file): on a
+    system with no CA store at all `dlnet update` printed urllib's raw CERTIFICATE_VERIFY_FAILED.
+    It now says what is missing and how to fix it; other network failures keep their message."""
+    import ssl
+    import urllib.error
+
+    from dlnet import selfmanage
+
+    def tls(*a, **k):
+        raise urllib.error.URLError(ssl.SSLCertVerificationError("certificate verify failed"))
+
+    monkeypatch.setattr(selfmanage, "check", tls)
+    assert cli.main(["update", "--check"]) == 2
+    err = capsys.readouterr().err
+    assert "CA certificates" in err and "SSL_CERT_FILE" in err and "dlnet doctor" in err
+
+    def offline(*a, **k):
+        raise urllib.error.URLError("name resolution failed")
+
+    monkeypatch.setattr(selfmanage, "check", offline)
+    assert cli.main(["update", "--check"]) == 2
+    err = capsys.readouterr().err
+    assert "name resolution failed" in err and "SSL_CERT_FILE" not in err
+
+
+def test_ux_001_an_epoch_budget_on_cpu_pins_auto_threads_to_one(monkeypatch):
+    """UX-001: `-b 400ep` promises the same leaderboard, but --threads 0 follows the machine load,
+    and the thread count changes the order of floating-point sums: two identical commands gave
+    top-1 0.98779 and 0.99249. An epoch budget on a CPU device resolves auto threads to 1; an
+    explicit --threads is honoured; a time budget keeps the idle-CPU default; a GPU is not pinned
+    (its arithmetic is not deterministic anyway, so pinning would only cost speed)."""
+    import argparse
+
+    import torch
+
+    from dlnet import design_run
+
+    cpu, cuda = torch.device("cpu"), torch.device("cuda")
+
+    def pick(budget, n, dev=cpu):
+        return design_run.thread_request(argparse.Namespace(budget=budget, threads=n), dev)
+
+    assert pick("400ep", 0) == (1, True)
+    assert pick("400ep", 4) == (4, False)  # the user chose
+    assert pick("10m", 0) == (0, False)  # time budget: auto as before (resolved later)
+    assert pick("400ep", 0, cuda) == (0, False)  # GPU: not pinned
+    assert pick("400ep", 0, torch.device("mps")) == (0, False)
+
+
+def test_ux_001_the_design_log_says_why_it_pinned_one_thread(tabular_csv, tmp_path, capsys):
+    argv = ["design", "--data", str(tabular_csv), "--target", "y", "--topk", "1", "--zoo", "1",
+            "--per-family", "1", "--evolve", "0", "--no-proxies", "--device", "cpu",
+            "--out", str(tmp_path / "o")]  # fmt: skip
+    assert cli.main([*argv, "--budget", "20ep"]) == 0
+    line = next(x for x in capsys.readouterr().err.splitlines() if x.startswith("[threads]"))
+    assert line.startswith("[threads] 1 ") and "epoch budget" in line and "repeats exactly" in line
+    assert (
+        cli.main([*argv, "--budget", "20ep", "--threads", "2", "--out", str(tmp_path / "p")]) == 0
+    )
+    line = next(x for x in capsys.readouterr().err.splitlines() if x.startswith("[threads]"))
+    assert line.startswith("[threads] 2 ") and "epoch budget" not in line
+
+
+def _verdict_text(top, refs, n_val=500, y_val=None, primary="accuracy"):
+    v = export.verdict(top, refs, n_val, "classification", primary)
+    data = {"primary": primary, "yva": np.asarray(y_val if y_val is not None else [0, 1])}
+    md = "\n".join(export._leaderboard_md("classification", data, [_row()], [], v, {}))
+    return v, md.split("## Verdict")[-1].split("\n## ")[0]
+
+
+def test_ux_002_a_top1_far_below_the_reference_is_called_worse_not_just_no_win():
+    """UX-002: val 0.18 against a reference at 0.97 read "No significant win ... still valid to
+    try". When the margin is negative beyond the noise the verdict now says top1 is worse than the
+    reference, with the numbers. The rule (beats_reference) and the JSON fields are unchanged."""
+    top, refs = _top(0.18, 0.08, 0.19), [_ref("random_forest", 0.97, 0.98)]
+    v, text = _verdict_text(top, refs)
+    assert v["beats_reference"] is False and v["val_margin"] < -v["val_noise"]
+    assert "worse than the best reference (random_forest)" in text
+    assert str(v["val_margin"]) in text and str(v["val_noise"]) in text
+    assert "still valid to try" not in text
+    assert set(v) == {"beats_reference", "single_seed", "indicative_win", "leaky_split",
+                      "test_optimistic", "seed_counts", "unequal_seeds", "val_margin", "val_noise",
+                      "test_margin", "test_noise", "top1_val", "best_reference",
+                      "best_reference_val"}  # fmt: skip
+
+    # a margin inside the noise keeps the old wording
+    v, text = _verdict_text(_top(0.84, 0.02, 0.85), [_ref("rf", 0.85, 0.86)])
+    assert "No significant win" in text and "worse than" not in text
+
+
+def test_ux_002_a_top1_at_the_majority_class_score_is_flagged():
+    y = [0] * 80 + [1] * 20  # the majority class holds 0.80 of the validation labels
+    top, refs = _top(0.80, 0.03, 0.8), [_ref("rf", 0.95, 0.95)]
+    _, text = _verdict_text(top, refs, y_val=y)
+    assert "majority-class score 0.8" in text and "not better than always predicting" in text
+    _, text = _verdict_text(_top(0.9, 0.03, 0.9), [_ref("rf", 0.95, 0.95)], y_val=y)
+    assert "majority-class" not in text
+    # balanced accuracy: chance is 1 / classes
+    _, text = _verdict_text(_top(0.5, 0.03, 0.5), [_ref("rf", 0.9, 0.9)], y_val=y,
+                            primary="balanced_accuracy")  # fmt: skip
+    assert "chance score 0.5" in text
+    # no chance score for other metrics or for multi-output labels: no flag, no crash
+    _, text = _verdict_text(_top(-1.0, 0.1, -1.0), [_ref("rf", -0.5, -0.5)], primary="neg_rmse")
+    assert "chance" not in text and "majority" not in text
+    _, text = _verdict_text(top, refs, y_val=np.zeros((4, 2), dtype=int))
+    assert "majority" not in text
+
+
+def test_ux_004_the_package_report_says_how_to_run_its_tests(tabular_csv, tmp_path):
+    out = tmp_path / "o"
+    _tiny_design(tabular_csv, out, "--target", "y")
+    report = next(out.glob("top1_*/report.md")).read_text()
+    assert "pip install pytest" in report and "pytest tests" in report
+
+
+def test_fix292_e_a_different_seed_gives_a_different_block_layout(hsi_npz):
+    """The block-split warning tells the user to repeat the design with another --seed. Checked
+    end to end through the plugin (args.seed -> hsi_data.build -> make_split): the train / val /
+    test pixels differ between seeds, and the same seed repeats exactly."""
+    plugin = plugins.get_plugin("hsi")
+    parser = cli.build_parser()
+
+    def split_of(seed):
+        a = parser.parse_args(["design", "--data", str(hsi_npz), "--split", "block",
+                               "--block-size", "3", "--patch", "1", "--seed", str(seed)])  # fmt: skip
+        d = plugin.prepare(a)
+        return [d["Xnp"][k].tobytes() for k in ("tr", "va", "te")]  # which pixels went where
+
+    assert split_of(1) == split_of(1)
+    assert split_of(1) != split_of(2)
+
+
+def test_ux_002_the_original_story_single_seed_far_below_the_reference():
+    """UX-002 as reported: 25ep, ONE run, val 0.18122 +/- 0.08113 against random_forest at
+    0.96901 (margin -0.78779). The single-seed text said only "the margins do not exceed the noise"
+    and hid that top1 is far below. It keeps its caveat, declares no win, and now says so. The
+    optimistic and leaky texts get the same sentence."""
+    top, refs = _top(0.18122, 0.08113, 0.18931), [_ref("random_forest", 0.96901, 0.98098)]
+    for kw in ({"seed_counts": [1, 1]}, {"test_optimistic": True}, {"leaky_split": True}):
+        v = export.verdict(top, refs, 1000, "classification", **kw)
+        data = {"primary": "accuracy", "yva": np.asarray([0, 1])}
+        md = "\n".join(export._leaderboard_md("classification", data, [_row()], [], v, {}))
+        text = md.split("## Verdict")[-1].split("\n## ")[0]
+        assert v["beats_reference"] is False and v["val_margin"] < -v["val_noise"]
+        assert "below the reference by more than the noise estimate" in text, kw
+        assert "0.96901" in text
+    v = export.verdict(top, refs, 1000, "classification", seed_counts=[1, 1])
+    md = "\n".join(export._leaderboard_md("classification", data, [_row()], [], v, {}))
+    assert "Indicative, single seed" in md and "No win is declared" in md
+    # a single seed inside the noise does not get the sentence
+    v = export.verdict(_top(0.84, 0.02, 0.85), [_ref("rf", 0.85, 0.86)], 500, "classification",
+                       seed_counts=[1, 1])  # fmt: skip
+    md = "\n".join(export._leaderboard_md("classification", data, [_row()], [], v, {}))
+    assert "below the reference" not in md
