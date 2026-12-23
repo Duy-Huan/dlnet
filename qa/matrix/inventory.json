@@ -5323,6 +5323,82 @@
   "group": "ui",
   "what": "dashboard endpoint /api/overview"
  },
+ "ui:api:/api/projects": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects"
+ },
+ "ui:api:/api/projects/branch": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/branch"
+ },
+ "ui:api:/api/projects/commit": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/commit"
+ },
+ "ui:api:/api/projects/conflicts": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/conflicts"
+ },
+ "ui:api:/api/projects/diff": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/diff"
+ },
+ "ui:api:/api/projects/git": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/git"
+ },
+ "ui:api:/api/projects/github": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/github"
+ },
+ "ui:api:/api/projects/health": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/health"
+ },
+ "ui:api:/api/projects/new": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/new"
+ },
+ "ui:api:/api/projects/open": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/open"
+ },
+ "ui:api:/api/projects/pull": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/pull"
+ },
+ "ui:api:/api/projects/push": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/push"
+ },
+ "ui:api:/api/projects/resolve": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/resolve"
+ },
+ "ui:api:/api/projects/revert": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/revert"
+ },
+ "ui:api:/api/projects/stash": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/stash"
+ },
+ "ui:api:/api/projects/version": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/version"
+ },
+ "ui:api:/api/projects/visibility": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/visibility"
+ },
+ "ui:api:/api/projects/worktree": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/worktree"
+ },
+ "ui:api:/api/projects/worktrees": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/projects/worktrees"
+ },
  "ui:api:/api/reveal": {
   "group": "ui",
   "what": "dashboard endpoint /api/reveal"
@@ -5450,6 +5526,26 @@
  "ui:asset:js/pages/new.js": {
   "group": "ui",
   "what": "dashboard script js/pages/new.js loads"
+ },
+ "ui:asset:js/pages/project_common.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/project_common.js loads"
+ },
+ "ui:asset:js/pages/project_git.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/project_git.js loads"
+ },
+ "ui:asset:js/pages/project_more.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/project_more.js loads"
+ },
+ "ui:asset:js/pages/project_new.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/project_new.js loads"
+ },
+ "ui:asset:js/pages/projects.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/projects.js loads"
  },
  "ui:asset:js/pages/run.js": {
   "group": "ui",
@@ -5638,6 +5734,26 @@
  "ui:page:projects/files": {
   "group": "ui",
   "what": "dashboard page #/projects/files"
+ },
+ "ui:page:projects/git": {
+  "group": "ui",
+  "what": "dashboard page #/projects/git"
+ },
+ "ui:page:projects/github": {
+  "group": "ui",
+  "what": "dashboard page #/projects/github"
+ },
+ "ui:page:projects/health": {
+  "group": "ui",
+  "what": "dashboard page #/projects/health"
+ },
+ "ui:page:projects/new": {
+  "group": "ui",
+  "what": "dashboard page #/projects/new"
+ },
+ "ui:page:projects/worktrees": {
+  "group": "ui",
+  "what": "dashboard page #/projects/worktrees"
  },
  "ui:page:results": {
   "group": "ui",
