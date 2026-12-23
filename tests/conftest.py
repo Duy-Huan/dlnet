@@ -77,7 +77,7 @@ _EXTRA_FAKE_DIRS: set = set()  # other stand-in folders (the chat tests' fake ag
 
 @pytest.fixture(autouse=True)
 def _no_real_external_binary(monkeypatch):
-    """podman, docker, dnf, gh, claude, codex and agy of the machine are never started by a test:
+    """podman, docker, dnf, gh, claude, codex, agy and jupyter of the machine are never started by a test:
     a call that does not resolve to a `fake_bins` stub fails as if the program were not installed
     (the same as on a CI runner). Tests that need the answer of such a program use `fake_bins`."""
     import subprocess
@@ -99,7 +99,7 @@ def _no_real_external_binary(monkeypatch):
 
 @pytest.fixture
 def fake_bins(tmp_path, monkeypatch):
-    """Stubs named podman, docker, dnf, gh, claude, codex and agy first on PATH: `.script(name,
+    """Stubs named podman, docker, dnf, gh, claude, codex, agy and jupyter first on PATH: `.script(name,
     stdout=, stderr=, code=, args=)` sets the answer, `.calls(name)` and `.stdin(name)` read back."""
     from fakes import FakeBins
 
