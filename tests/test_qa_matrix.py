@@ -686,3 +686,9 @@ def test_ui_probe_takes_every_endpoint_and_method_from_the_route_table():
         if k.startswith("ui:api:") and not k.endswith("*"):
             path = k.split(":", 2)[2]
             assert path in ui_routes._GET_ROUTES or path in posted or path.startswith("/api/"), k
+
+
+def test_j2_installs_numpy_for_the_system_python_that_runs_the_vendored_library(matrix):
+    for s in matrix["scenarios"]:
+        if s["id"].startswith("J-J2-"):
+            assert "python3 python3-numpy" in s["steps"] and "journey.py" in s["steps"]

@@ -442,7 +442,10 @@ def journey_scenarios(spec: dict) -> list[dict]:
                 needs.append("tool:python3")  # a real Python holds the stand-in's port
             # J7 installs the rpm itself, removes it, and installs it again: it cannot be run by the
             # program it removes, so a system python3 runs it (the image has no dlnet yet)
-            steps = (f'dlnet run-script "$SUPPORT/journey.py" {jid} {e}' if jid != "J7" else
+            # J2 runs the vendored library with a system `python3 -I`: it needs numpy there
+            steps = (f'dlnet run-script "$SUPPORT/journey.py" {jid} {e}' if jid not in ("J7", "J2") else
+                     f'dnf install -y -q --setopt=install_weak_deps=False python3 python3-numpy >/dev/null; '
+                     f'dlnet run-script "$SUPPORT/journey.py" {jid} {e}' if jid == "J2" else
                      "dnf install -y -q --setopt=install_weak_deps=False python3 python3-numpy python3-scipy python3-pandas >/dev/null"
                      f' && python3 "$SUPPORT/journey.py" {jid} {e}')  # fmt: skip
             support = ["lib.py", "journey.py", *(["fake_mlflow.py"] if jid == "J9" else []),

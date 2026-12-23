@@ -82,7 +82,8 @@ def main() -> int:
             st2, _ = lib.http("POST", base + path, {})
             rep.check(f"{path} without the token is refused", st2 == 401, st2)
             st3, _ = lib.http("GET", base + path, headers=H)
-            rep.check(f"{path} is POST only", st3 == 404, st3)
+            # 404, or a clean 400 where the path falls under a GET prefix (`/api/run/<name>`): never data
+            rep.check(f"{path} is POST only", st3 in (400, 404), st3)
         st, text = lib.http("POST", base + "/api/tool/dlnet_info", {}, H)
         rep.check(
             "ui:api:/api/tool/*",

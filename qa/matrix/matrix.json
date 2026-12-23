@@ -8483,7 +8483,7 @@
    "pending": "",
    "reason": "",
    "serial": false,
-   "steps": "dlnet run-script \"$SUPPORT/journey.py\" J2 cli",
+   "steps": "dnf install -y -q --setopt=install_weak_deps=False python3 python3-numpy >/dev/null; dlnet run-script \"$SUPPORT/journey.py\" J2 cli",
    "support": [
     "journey.py",
     "lib.py"
@@ -8519,7 +8519,7 @@
    "pending": "",
    "reason": "",
    "serial": false,
-   "steps": "dlnet run-script \"$SUPPORT/journey.py\" J2 ui",
+   "steps": "dnf install -y -q --setopt=install_weak_deps=False python3 python3-numpy >/dev/null; dlnet run-script \"$SUPPORT/journey.py\" J2 ui",
    "support": [
     "journey.py",
     "lib.py"
