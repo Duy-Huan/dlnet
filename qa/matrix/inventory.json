@@ -94,6 +94,15 @@
   "positional": false,
   "what": "option --effort of `dlnet chat`"
  },
+ "cli:chat:--exp": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --exp of `dlnet chat`"
+ },
  "cli:chat:--json": {
   "choices": null,
   "flag": true,
@@ -1292,6 +1301,91 @@
   "pos": 1,
   "positional": true,
   "what": "option target of `dlnet example`"
+ },
+ "cli:exp": {
+  "group": "cli",
+  "what": "command `dlnet exp`"
+ },
+ "cli:exp:--agent": {
+  "choices": [
+   "claude",
+   "codex",
+   "agy"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --agent of `dlnet exp`"
+ },
+ "cli:exp:--from": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --from of `dlnet exp`"
+ },
+ "cli:exp:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet exp`"
+ },
+ "cli:exp:--model": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --model of `dlnet exp`"
+ },
+ "cli:exp:--repo": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --repo of `dlnet exp`"
+ },
+ "cli:exp:action": {
+  "choices": [
+   "start",
+   "list",
+   "status",
+   "update"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet exp`"
+ },
+ "cli:exp:exp_id": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option exp_id of `dlnet exp`"
+ },
+ "cli:exp:hypothesis": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 2,
+  "positional": true,
+  "what": "option hypothesis of `dlnet exp`"
  },
  "cli:gan": {
   "group": "cli",
@@ -5818,6 +5912,10 @@
  "ui:form:example": {
   "group": "ui",
   "what": "dashboard form `example`"
+ },
+ "ui:form:exp": {
+  "group": "ui",
+  "what": "dashboard form `exp`"
  },
  "ui:form:gan": {
   "group": "ui",

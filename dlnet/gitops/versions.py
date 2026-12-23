@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from . import github
+from . import github, guard
 from .commit import backup_commit
 from .repo import GitError, repo_root, run_git
 
@@ -25,6 +25,7 @@ def list_versions(repo: Path | str) -> list[dict[str, Any]]:
 def create_version(repo: Path | str, tag: str, message: str = "") -> dict[str, Any]:
     """Create an annotated git tag at HEAD."""
     root = repo_root(repo)
+    guard.check_agent_write(root, "tag")
     name = tag.strip()
     if not name:
         raise GitError("version tag name must not be empty")
@@ -40,6 +41,7 @@ def create_version(repo: Path | str, tag: str, message: str = "") -> dict[str, A
 def restore_version(repo: Path | str, tag: str, *, backup: bool = True) -> dict[str, Any]:
     """Restore tracked files from `tag` as a NEW commit on the current branch (history preserved)."""
     root = repo_root(repo)
+    guard.check_agent_write(root, "restore a version")
     chk = run_git(root, ["rev-parse", "--verify", f"refs/tags/{tag}"], check=False)
     if chk.returncode != 0:
         raise GitError(f"version tag {tag!r} does not exist")
@@ -62,6 +64,7 @@ def release_version(
 ) -> dict[str, Any]:
     """Optionally push `tag` to `remote` and create a GitHub release via `gh`."""
     root = repo_root(repo)
+    guard.check_agent_write(root, "release")
     chk = run_git(root, ["rev-parse", "--verify", f"refs/tags/{tag}"], check=False)
     if chk.returncode != 0:
         raise GitError(f"version tag {tag!r} does not exist")

@@ -165,6 +165,7 @@ chat with Claude Code, Codex or agy; the agent calls DLNet's MCP tools (one mess
 | `--permission` |  |  | ask = read-only DLNet tools (default) \| approve_safe = + tools that start work \| accept_edits = + file edits \| full = everything, nothing is asked (one of: ask, approve_safe, accept_edits, full) |
 | `--effort` |  |  | reasoning effort of the agent (one of: low, medium, high, xhigh, max) |
 | `--project` |  |  | run the agent in this project folder (it reads the project's AGENTS.md); DLNet's tools keep using --workspace |
+| `--exp` |  |  | pin the agent to the worktree of this experiment (E012; --project names the project, default .): its agent and model are the defaults; one writing agent per worktree, a second session is read-only |
 | `--list` |  |  | list the chats and stop |
 | `--json` |  |  | print JSON (one document per message) |
 | `--timeout` |  |  | seconds one answer may take (default 1800) |
@@ -294,6 +295,21 @@ version tags: create, restore as a new commit, or publish a GitHub release
 | `--no-backup` |  |  | restore: skip safety backup commit |
 | `--no-push` |  |  | release: do not push tag before release |
 | `--repo` |  | `.` | project or git repository folder (default: .) |
+| `--json` |  |  | print JSON output |
+
+## `dlnet exp`
+
+experiment worktrees: start one (worktree + branch + agent), list, status, update from main
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `action` | yes |  | exp action (one of: start, list, status, update) |
+| `exp_id` |  |  | start: the experiment ID (E012; default: the next free one) or the hypothesis; status, update: the ID |
+| `hypothesis` |  |  | start: the hypothesis, quoted ("...") |
+| `--repo` |  | `.` | project folder (default: .) |
+| `--from` |  |  | start: the branch to start from (default: the project's main) |
+| `--agent` |  |  | start: the agent CLI of this experiment (one of: claude, codex, agy) |
+| `--model` |  |  | start: the model the agent asks for |
 | `--json` |  |  | print JSON output |
 
 ## `dlnet plot`

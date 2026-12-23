@@ -75,6 +75,13 @@ def git_dir(repo: Path | str) -> Path:
     return p.resolve() if p.is_absolute() else (Path(repo) / p).resolve()
 
 
+def common_git_dir(repo: Path | str) -> Path:
+    """The `.git` directory shared by every worktree of the repository (`info/exclude` lives here)."""
+    out = run_git(repo, ["rev-parse", "--git-common-dir"]).stdout.strip()
+    p = Path(out)
+    return p.resolve() if p.is_absolute() else (Path(repo) / p).resolve()
+
+
 def current_branch(repo: Path | str) -> str:
     """Current branch name, or `'HEAD'` when detached."""
     return run_git(repo, ["rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from . import check as project_check
+from . import guard
 from .repo import (
     GitError,
     ahead_behind,
@@ -23,6 +24,7 @@ from .repo import (
 def backup_commit(repo: Path | str, label: str = "backup") -> dict[str, Any] | None:
     """If the working tree has uncommitted changes, commit them as a safety backup."""
     root = repo_root(repo)
+    guard.check_agent_write(root, "commit")
     if not changed_files(root):
         return None
     msg = f"dlnet: backup before {label}"
@@ -41,6 +43,7 @@ def commit(
 ) -> dict[str, Any]:
     """Stage selected files (or all files, or use already-staged files) and commit."""
     root = repo_root(repo)
+    guard.check_agent_write(root, "commit")
     msg = message.strip()
     if not msg:
         raise GitError("commit message must not be empty")
@@ -78,6 +81,10 @@ def push(
     target = branch or current_branch(root)
     if target == "HEAD":
         raise GitError("cannot push from a detached HEAD; pass a branch name")
+    refusal = guard.push_refusal(target)
+    if refusal:
+        raise GitError(refusal)
+    guard.check_agent_push(root, target)
     if remote not in remotes(root):
         raise GitError(f"remote {remote!r} is not configured")
 
@@ -129,6 +136,7 @@ def pull(
 ) -> dict[str, Any]:
     """Fetch from `remote` and merge into the current branch, backing up dirty work first."""
     root = repo_root(repo)
+    guard.check_agent_write(root, "pull")
     target = branch or current_branch(root)
     bak = backup_commit(root, "pull") if backup else None
     run_git(root, ["fetch", remote])

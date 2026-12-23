@@ -3006,6 +3006,7 @@
    "covers": [
     "cli:chat",
     "cli:chat:--effort",
+    "cli:chat:--exp",
     "cli:chat:--json",
     "cli:chat:--list",
     "cli:chat:--message",
@@ -3019,7 +3020,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_chat DONE ok=12 bad=0"
+    "stdout contains: CLI_chat DONE ok=13 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -3352,6 +3353,43 @@
    "tier": "automated",
    "timeout": 240,
    "title": "`dlnet example`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:exp",
+    "cli:exp:--agent",
+    "cli:exp:--from",
+    "cli:exp:--json",
+    "cli:exp:--model",
+    "cli:exp:--repo",
+    "cli:exp:action",
+    "cli:exp:exp_id",
+    "cli:exp:hypothesis"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_exp DONE ok=9 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-exp",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" exp",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet exp`: help, every subcommand and option is accepted"
   },
   {
    "axes": {},
@@ -24892,6 +24930,7 @@
     "ui:form:doctor",
     "ui:form:env",
     "ui:form:example",
+    "ui:form:exp",
     "ui:form:gan",
     "ui:form:git",
     "ui:form:github",

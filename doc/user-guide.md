@@ -612,6 +612,30 @@ Layout: `pyproject.toml`, `src/<pkg>/` (`data.py`, `models/`, `losses.py`, `metr
 
 `dlnet project check` adds to the secret, size and `.gitignore` checks: the config of every logged experiment is committed and unchanged, data hashes match `data/manifest.json`, the splits file has a seed (and a matching hash for stored indices) and is committed unchanged, `requirements.lock` exists, and no finished run came from a dirty tree or an unknown commit. `dlnet project promote LAB_DIR` is safe to repeat. `research` is the default template; `--template bare` creates the small repository without the layout, and `--dest`, `--git` and `--github` never change the template. Log statuses are `planned`, `running`, `done`, `failed`, `abandoned`, plus `merged` and `rejected`, which the experiment merge and close of a later release write; `project check` refuses any other status.
 
+### Experiments: one worktree and one agent each (`dlnet exp`)
+
+An experiment is a git worktree of the project with its own branch, so an agent can try an idea without touching `main`. It needs a research project in a git repository with `main` committed.
+
+```bash
+cd ~/research/thesis
+dlnet exp start "Wider layers help on the small split" --agent claude --model sonnet   # E001 (E012 "..." picks the ID)
+dlnet exp start E007                       # start a row that `dlnet project exp new` planned and you committed
+dlnet exp list                             # id, state, folder ok/MISSING, ahead/behind main, dirty, running
+dlnet exp status E001                      # branch, base sha, agent, runs, what runs there (--json for tools)
+dlnet chat --exp E001 --message "train it and tell me val_acc"   # the agent runs in .dlnet/worktrees/E001
+dlnet exp update E001                      # merge main into the experiment
+```
+
+`start` creates the worktree `.dlnet/worktrees/E001` on branch `dlnet/exp/E001-wider-layers-help-on-the-small-split` (from `--from`, default the `default_branch` of `dlnet.project.yaml`, `main`), writes the log row and `configs/exp/E001.yaml` with the same code as `dlnet project exp new`, commits both, and records the experiment in `.dlnet/registry/worktrees.json` (id, branch, base sha, agent, model, state, MLflow experiment `<project>/E001`). `.dlnet/` is listed in `<git-common-dir>/info/exclude`, so `git status` is clean on main. Starting is refused when the base branch has uncommitted changes (the experiment would not contain what you see), when the ID already has a worktree, branch or log row, or when the folder is not a git research project. Two `start` at the same time are safe: each gets its own ID.
+
+**Data.** The project ignores the contents of `data/`, so a worktree starts without data. `start` and `update` link every file under the project's `data/` into the worktree's `data/` (symbolic links, git-ignored like the data), so training and `dlnet project check` (the manifest hashes) work in the worktree and nothing is copied; `runs/` stays in the worktree. On Windows enable symbolic links (developer mode).
+
+**Update.** `dlnet exp update E001` runs `git merge --no-ff` of the base branch into the experiment. If the worktree folder was deleted by hand, it is restored first (the branch is the source of truth). Conflicts are listed and left in the worktree for you to decide (`dlnet git resolve --repo .dlnet/worktrees/E001`, then `--complete`); nothing is resolved silently, and the command exits 1. It refuses a dirty tree, a detached HEAD and a worktree where an agent or a process (for example a training) runs.
+
+**Agent.** `dlnet chat --exp E001` runs the agent CLI in the worktree with the experiment's `--agent` and `--model` as defaults, `MLFLOW_EXPERIMENT_NAME` set, and `DLNET_EXP` in its environment. There is one writing agent per worktree: a second session on the same experiment gets the `ask` (read-only) level and a note. `protect_main` (on by default; `dlnet project config --set protect_main=false` turns it off) keeps an agent from writing on `main`: in an agent session `dlnet git commit|push|pull|resolve|version|branch delete|stash apply` are refused on `main` or a detached HEAD at `main`, and `dlnet chat --project .` on a project checked out on `main` accepts only `--permission ask`. A person at a terminal is never blocked. Experiment branches (`dlnet/exp/*`, `dlnet/archive/*`) are never pushed: `dlnet git push` refuses them; GitHub gets `main` and tags only.
+
+**Runs.** A run made in an experiment worktree writes `exp`, `branch`, `commit` and `seed` into `runs/<ID>/run.json` and the tags `dlnet.exp`, `dlnet.branch`, `dlnet.commit` into its MLflow run. Worktrees made by `dlnet worktree add` (`.dlnet/worktree/<name>`) are listed by `dlnet exp list` apart, below the experiments, and are never treated as experiments. Merging an experiment into `main` and closing it are the next release's `dlnet exp validate|merge|close`; the log statuses `merged` and `rejected` are written by those. The Python API is `dlnet.exp` (see its docstring).
+
 ### Example notebooks (`dlnet example`)
 
 Curated examples live under `examples/<field>/<topic>/` (`example.py` in jupytext percent format as source of truth, generated `example.ipynb`, `README.md`, and `expected.json` metric ranges) and are packaged into `dlnet/examples_pkg/` without large data files. Each notebook follows the same eight-step order: Load and visualize, Profile and honest split, Standard baselines, Design a new network with DLNet, Load the designed model as a baseline row, Benchmark (multi-seed verdict via `dlnet.stats`), Results (generated from `results.json`), and References.

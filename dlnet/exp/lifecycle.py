@@ -1,0 +1,347 @@
+"""start, list, status and update of experiment worktrees (see `dlnet/exp/__init__.py`)."""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+from pathlib import Path
+from typing import Any
+
+from ..gitops import guard, worktrees
+from ..gitops import project as gitproject
+from ..gitops.repo import GitError, changed_files, run_git, status
+from ..project import experiments, explog
+from ..project.runinfo import LOG
+from . import registry
+from .agents import running_in, scan_processes
+from .data import link_data
+from .errors import ExpError
+from .paths import (
+    ARCHIVE_PREFIX,
+    BRANCH_PREFIX,
+    WORKTREES_REL,
+    branch_name,
+    check_id,
+    ensure_excluded,
+    project_root,
+    worktree_path,
+)
+
+AGENTS = ("claude", "codex", "agy")
+LEGACY_REL = Path(".dlnet") / "worktree"
+
+
+def _git(root: Path, *args: str, check: bool = True) -> str:
+    try:
+        return run_git(root, list(args), check=check).stdout.strip()
+    except GitError as exc:
+        raise ExpError(str(exc)) from None
+
+
+def _branch_sha(root: Path, branch: str) -> str | None:
+    res = run_git(
+        root, ["rev-parse", "--verify", "-q", f"refs/heads/{branch}^{{commit}}"], check=False
+    )
+    return res.stdout.strip() if res.returncode == 0 else None
+
+
+def _log_text(root: Path, ref: str) -> str | None:
+    res = run_git(root, ["show", f"{ref}:{LOG}"], check=False)
+    return res.stdout if res.returncode == 0 else None
+
+
+def log_rows(path: Path | str, ref: str | None = None) -> list[dict[str, str]]:
+    """The rows of `experiments/LOG.md` as committed at `ref` (default: the project's default
+    branch), read from git without a checkout. The merge gate reads its baseline here."""
+    root = project_root(path)
+    ref = ref or guard.default_branch(root)
+    text = _log_text(root, ref)
+    if text is None:
+        raise ExpError(f"no experiment log at {ref!r}: {LOG} is not committed there")
+    try:
+        return explog.split(text)[1]
+    except explog.LogError as exc:
+        raise ExpError(f"{LOG} at {ref!r}: {exc}") from None
+
+
+def _taken_ids(
+    root: Path, rows: list[dict[str, str]], items: registry.Entries
+) -> list[dict[str, str]]:
+    """Rows for `explog.next_id`: the log plus every ID a registry entry or a branch already uses."""
+    ids = {r["ID"] for r in rows} | set(items)
+    refs = _git(root, "for-each-ref", "--format=%(refname:short)", f"refs/heads/{BRANCH_PREFIX}",
+                f"refs/heads/{ARCHIVE_PREFIX}")  # fmt: skip
+    for ref in refs.splitlines():
+        found = ref.removeprefix(BRANCH_PREFIX).removeprefix(ARCHIVE_PREFIX).split("-")[0]
+        if explog.ID_RE.match(found):
+            ids.add(found)
+    return [{"ID": i} for i in ids]
+
+
+def _id_in_use(root: Path, exp_id: str, items: registry.Entries) -> bool:
+    if exp_id in items or worktree_path(root, exp_id).exists():
+        return True
+    patterns = (f"refs/heads/{BRANCH_PREFIX}{exp_id}-*", f"refs/heads/{ARCHIVE_PREFIX}{exp_id}")
+    return bool(_git(root, "for-each-ref", "--format=%(refname)", *patterns))
+
+
+def _check_base_clean(root: Path, base: str) -> None:
+    """Refuse when the base branch is checked out somewhere with uncommitted changes."""
+    for wt in worktrees.list_worktrees(root):
+        if wt["branch"] == base and wt["dirty"]:
+            files = ", ".join(f["path"] for f in changed_files(wt["path"])[:5])
+            raise ExpError(
+                f"{base} has uncommitted changes ({files}) in {wt['path']}: commit or stash "
+                "them first, so the experiment starts from what you see"
+            )
+
+
+def _plan(
+    root: Path, exp_id: str | None, hypothesis: str | None, base: str, items: registry.Entries
+) -> tuple[str, str, bool]:
+    """`(id, hypothesis, adopt)`: the ID and text to use, and whether the log row already exists."""
+    text = " ".join((hypothesis or "").split())
+    if hypothesis is not None and not text:
+        raise ExpError("the hypothesis is empty: say what you expect and why")
+    rows = explog.split(_log_text(root, base) or "")[1] if _log_text(root, base) else []
+    if exp_id is None:
+        if not text:
+            raise ExpError('an experiment needs a hypothesis: dlnet exp start "what you expect"')
+        return explog.next_id(_taken_ids(root, rows, items)), text, False
+    check_id(exp_id)
+    if _id_in_use(root, exp_id, items):
+        raise ExpError(
+            f"{exp_id} already exists (a worktree, branch or registry entry): pick another ID"
+        )
+    row = next((r for r in rows if r["ID"] == exp_id), None)
+    if row is None:
+        if not text:
+            raise ExpError(
+                f'{exp_id} is not in the log and needs a hypothesis: dlnet exp start {exp_id} "..."'
+            )
+        return exp_id, text, False
+    if text:
+        raise ExpError(f"{exp_id} is already in the log: omit the hypothesis to start that row")
+    if row["status"] != "planned":
+        raise ExpError(
+            f"{exp_id} is not planned (status {row['status']}): only a planned row can start"
+        )
+    return exp_id, row["hypothesis"], True
+
+
+def _project_name(root: Path) -> str:
+    return str(gitproject.read_config(root).get("name") or root.name)
+
+
+def start(
+    path: Path | str,
+    hypothesis: str | None = None,
+    exp_id: str | None = None,
+    *,
+    base: str | None = None,
+    agent: str | None = None,
+    model: str | None = None,
+) -> dict[str, Any]:
+    """Create the worktree of an experiment and return its registry entry (plus `abs_path`).
+
+    Creates the LOG row and `configs/exp/<ID>.yaml` (through `project.experiments.new_experiment`)
+    and commits them as the first commit of branch `dlnet/exp/<ID>-<slug>`, a `git worktree` at
+    `.dlnet/worktrees/<ID>`, links the project's data and registers everything. `exp_id` None takes
+    the next free number; a given ID with no hypothesis starts that `planned` row of the log.
+    `base` is the branch to start from (default: the project's default branch). `ExpError` when the
+    project is not a git research project, the base is dirty, the ID is taken or the agent unknown.
+    Safe to call from several processes at once."""
+    if agent is not None and agent not in AGENTS:
+        raise ExpError(f"unknown agent {agent!r}: one of {', '.join(AGENTS)}")
+    root = project_root(path)
+    base = base or guard.default_branch(root)
+    base_sha = _branch_sha(root, base)
+    if base_sha is None:
+        raise ExpError(f"base {base!r} is not a branch of this repository: use --from <branch>")
+    if _log_text(root, base) is None:
+        raise ExpError(
+            f"not a research project: {LOG} is not committed on {base!r} (dlnet project new)"
+        )
+    ensure_excluded(root)
+    with registry.locked(root):
+        items = registry.entries(root)
+        _check_base_clean(root, base)
+        exp_id, text, adopt = _plan(root, exp_id, hypothesis, base, items)
+        branch = branch_name(exp_id, text)
+        wt = worktree_path(root, exp_id)
+        wt.parent.mkdir(parents=True, exist_ok=True)
+        _git(root, "worktree", "add", "-b", branch, str(wt), base_sha)
+        try:
+            link_data(root, wt)
+            if not adopt:
+                experiments.new_experiment(wt, text, exp_id=exp_id)
+                _git(wt, "add", "--", LOG, f"configs/exp/{exp_id}.yaml")
+                _git(wt, "commit", "-q", "-m", f"exp({exp_id}): plan: {text}")
+            entry = {
+                "id": exp_id, "hypothesis": text, "branch": branch,
+                "path": f"{WORKTREES_REL}/{exp_id}", "base": base, "base_sha": base_sha,
+                "agent": agent or "", "model": model or "", "state": "active",
+                "mlflow_experiment": f"{_project_name(root)}/{exp_id}",
+                "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "agents": [],
+            }  # fmt: skip
+            registry.update(root, lambda e: e.__setitem__(exp_id, entry), hold=False)
+        except BaseException:
+            run_git(root, ["worktree", "remove", "--force", str(wt)], check=False)
+            run_git(root, ["branch", "-D", branch], check=False)
+            raise
+    return {**entry, "abs_path": str(wt.resolve())}
+
+
+# ------------------------------------------------------------------------------------ reading
+
+
+def get(path: Path | str, exp_id: str) -> dict[str, Any]:
+    """The registry entry of `exp_id` plus `abs_path`; `ExpError` when there is none."""
+    root = project_root(path)
+    entry = registry.require(root, exp_id)
+    return {**entry, "abs_path": str((root / entry["path"]).resolve())}
+
+
+def _runs(wt: Path, exp_id: str) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    base = wt / "runs" / exp_id
+    for file in sorted(base.rglob("run.json")) if base.is_dir() else []:
+        try:
+            info = json.loads(file.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        out.append({
+            "path": file.relative_to(wt).as_posix(), "id": info.get("id", exp_id),
+            "commit": info.get("commit", ""), "dirty": bool(info.get("dirty", False)),
+            "seed": info.get("seed"), "status": info.get("status", ""),
+            "metrics": info.get("metrics", {}), "exp": info.get("exp", ""),
+            "branch": info.get("branch", ""),
+        })  # fmt: skip
+    return out
+
+
+def runs(path: Path | str, exp_id: str) -> list[dict[str, Any]]:
+    """Every run of the experiment (`runs/<ID>/run.json` and `runs/<ID>/**/run.json` in its
+    worktree): `path, id, commit, dirty, seed, status, metrics, exp, branch`, sorted by path.
+    The merge gate checks `commit` (clean, on the branch) and `seed` of each run."""
+    root = project_root(path)
+    return _runs((root / registry.require(root, exp_id)["path"]), exp_id)
+
+
+def _view(root: Path, entry: dict[str, Any], procs: list[dict[str, Any]]) -> dict[str, Any]:
+    wt = root / entry["path"]
+    view: dict[str, Any] = {**entry, "abs_path": str(wt.resolve()), "exists": wt.is_dir()}
+    view.update(head="", detached=False, dirty=False, changed=0, merging=False, conflicts=[])
+    tip = _branch_sha(root, entry["base"]) or ""
+    view.update(base_tip=tip, ahead=0, behind=0, merge_base="")
+    view["running"] = running_in(root, entry["id"], procs=procs)
+    if not view["exists"]:
+        return view
+    st = status(wt)
+    view.update(
+        head=_git(wt, "rev-parse", "HEAD"), detached=st["detached"], dirty=not st["clean"],
+        changed=len(st["changed"]), merging=st["merging"], conflicts=st["conflicts"],
+    )  # fmt: skip
+    if tip:
+        counts = _git(wt, "rev-list", "--left-right", "--count", f"HEAD...{tip}").split()
+        view.update(ahead=int(counts[0]), behind=int(counts[1]))
+        view["merge_base"] = _git(wt, "merge-base", "HEAD", tip, check=False)
+    return view
+
+
+def status_of(path: Path | str, exp_id: str) -> dict[str, Any]:
+    """Everything about one experiment: the registry entry, `abs_path`, `exists`, `head`,
+    `detached`, `dirty`, `changed`, `merging`, `conflicts`, `base_tip` (where the base branch is
+    now), `ahead`/`behind` it, `merge_base`, `running` (see `running_in`), `log` (its row on the
+    experiment's branch) and `runs`."""
+    root = project_root(path)
+    view = _view(root, registry.require(root, exp_id), scan_processes())
+    wt = Path(view["abs_path"])
+    view["log"] = None
+    if view["exists"]:
+        try:
+            view["log"] = next((r for r in explog.read_rows(wt / LOG) if r["ID"] == exp_id), None)
+        except (OSError, ValueError):
+            view["log"] = None
+    view["runs"] = _runs(wt, exp_id) if view["exists"] else []
+    return view
+
+
+def list_experiments(path: Path | str) -> list[dict[str, Any]]:
+    """Every registered experiment, as in `status` without `log` and `runs`; `running` is the
+    number of things running there. Sorted by ID."""
+    root = project_root(path)
+    procs = scan_processes()
+    rows = []
+    for exp_id, entry in sorted(registry.entries(root).items()):
+        view = _view(root, entry, procs)
+        view["running"] = len(view["running"])
+        rows.append(view)
+    return rows
+
+
+def other_worktrees(path: Path | str) -> list[dict[str, Any]]:
+    """The worktrees of `dlnet worktree add` (`.dlnet/worktree/<name>`, singular): listed, never
+    experiments."""
+    root = project_root(path)
+    legacy = str((root / LEGACY_REL).resolve())
+    return [w for w in worktrees.list_worktrees(root) if w["path"].startswith(legacy + os.sep)]
+
+
+# ------------------------------------------------------------------------------------ update
+
+
+def _restore(root: Path, entry: dict[str, Any]) -> None:
+    wt = root / entry["path"]
+    if _branch_sha(root, entry["branch"]) is None:
+        raise ExpError(f"branch {entry['branch']} is gone: the experiment cannot be restored")
+    _git(root, "worktree", "prune")
+    _git(root, "worktree", "add", str(wt), entry["branch"])
+
+
+def update(path: Path | str, exp_id: str) -> dict[str, Any]:
+    """Merge the base branch into the experiment (`git merge --no-ff`), after restoring a worktree
+    whose folder was deleted by hand.
+
+    Returns `{id, ok, merged, restored, conflicts, merging, path, synced_sha}`. A conflict is never
+    resolved: `ok` is False, `conflicts` lists the files and the merge stays open in the worktree
+    for `dlnet git resolve --repo <path>`. `ExpError` when the tree has uncommitted changes, HEAD
+    is detached, a merge is already open, the base branch is gone or something runs in the worktree."""
+    root = project_root(path)
+    entry = registry.require(root, exp_id)
+    wt = root / entry["path"]
+    restored = not wt.is_dir()
+    if restored:
+        _restore(root, entry)
+    st = status(wt)
+    if st["merging"]:
+        raise ExpError(
+            f"{exp_id} has a merge in progress: finish it (dlnet git resolve --repo {wt}) first"
+        )
+    if st["detached"]:
+        raise ExpError(
+            f"{exp_id} is on a detached HEAD: `git checkout {entry['branch']}` in {wt} first"
+        )
+    if not st["clean"]:
+        raise ExpError(f"{exp_id} has uncommitted changes: commit them first")
+    busy = running_in(root, exp_id)
+    if busy:
+        what = ", ".join(f"{b['kind']} pid {b.get('pid')}" for b in busy)
+        raise ExpError(f"something runs in {wt} ({what}): stop it, then update")
+    tip = _branch_sha(root, entry["base"])
+    if tip is None:
+        raise ExpError(f"base {entry['base']!r} is not a branch of this repository any more")
+    link_data(root, wt)
+    res = run_git(wt, ["merge", "--no-ff", "--no-edit", entry["base"]], check=False)
+    after = status(wt)
+    out = {"id": exp_id, "ok": res.returncode == 0, "merged": False, "restored": restored,
+           "conflicts": after["conflicts"], "merging": after["merging"], "path": str(wt),
+           "synced_sha": ""}  # fmt: skip
+    if res.returncode == 0:
+        out["merged"] = "Already up to date" not in res.stdout
+        out["synced_sha"] = tip
+        registry.update(root, lambda e: e[exp_id].__setitem__("synced_sha", tip))
+    elif not after["merging"]:
+        raise ExpError((res.stderr or res.stdout).strip() or "git merge failed")
+    return out

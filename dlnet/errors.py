@@ -200,6 +200,13 @@ CATALOG: dict[str, Entry] = {
         "A git, GitHub, worktree, version, or project operation failed or was refused by a safety check.",
         "Read the message above; run `dlnet git status`, `dlnet project check`, or `dlnet github auth` to inspect the state.",
     ),
+    "E-EXP": Entry(
+        "An experiment worktree operation (`dlnet exp ...`) was refused or failed: the project is not a "
+        "git research project, the base branch has uncommitted changes, the ID is taken, the worktree "
+        "or branch is missing, something runs in the worktree, or a registry or lock file is busy.",
+        "Read the message above; `dlnet exp list` and `dlnet exp status E012` show the state, "
+        "`dlnet exp update E012` restores a worktree folder that was deleted by hand.",
+    ),
     "E-NOTEBOOK-EXTRA": Entry(
         "This notebook sync or execution step needs the optional `dlnet[notebook]` packages.",
         "Install them with `pip install 'dlnet[notebook]'` (jupyterlab, nbclient, nbformat, jupytext).",
