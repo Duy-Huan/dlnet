@@ -238,11 +238,11 @@ python -m dlnet design --data new.npz --meta-store meta_image.jsonl
 | Option | Meaning |
 |---|---|
 | `--budget 10m` | total time (`90s`, `10m`, `2h`, `1h30m`; a bare `300` means seconds; `400ep` = training epochs); must be above 0, and the run echoes `[budget] 10m = 600s`; there is always at least one result even if time runs out early. The result depends on machine speed |
-| `--budget 400ep` | **epoch-based** budget: every epoch of any candidate counts 1; non-training steps (profile, baselines, proxies) do not count. The same command gives the same leaderboard on a fast or a slow machine: use it when you need reproducible results, to compare two configurations, or to run in CI |
+| `--budget 400ep` | **epoch-based** budget: every epoch of any candidate counts 1; non-training steps (profile, baselines, proxies) do not count. The same command gives the same leaderboard on a fast or a slow machine: use it when you need reproducible results, to compare two configurations, or to run in CI. The same command always trains the same candidates for the same epochs; with `--threads` left at auto, an epoch budget on a CPU runs on **1 thread** (the log says so), so two runs with the same `--seed` give the same leaderboard to the last digit; set `--threads N` to trade that for speed (several threads sum floats in a varying order, so the last bits, and sometimes a test score by a sample or two, differ between runs). On a GPU nothing is pinned: GPU arithmetic is not deterministic anyway |
 | `--device auto` | training device: `auto` (CUDA GPU if present, then Apple MPS, then CPU), `cpu`, `cuda`, `cuda:1`, `mps`. Choosing `cuda` without a GPU fails immediately, before spending any budget |
 | `--amp auto` | mixed precision: `auto` = bfloat16 on supported GPUs (fp16 with loss scaling on old GPUs), float32 on CPU/MPS; `off` turns it off; `bf16`/`fp16` force it (slower than float32 on CPU, only for trying) |
 | `--recipe modern` | training recipe: `modern` (default) = augmentation for images (shift up to 1/8 of the side; horizontal flip for color images and segmentation) and label smoothing 0.1; `plain` = none (as in DLNet ≤ 0.21) |
-| `--threads 4` | number of CPU threads for torch, BLAS, OpenMP. Default `0` = the number of idle CPUs at start. **Running several commands at once** on one machine: set the total `--threads` ≤ the number of CPUs (for example 4 commands on an 8-CPU machine: `--threads 2`); letting every command use all CPUs can make a baseline hang for a very long time. For two runs identical bit for bit: fix `--threads` |
+| `--threads 4` | number of CPU threads for torch, BLAS, OpenMP. Default `0` = the number of idle CPUs at start, except with an epoch budget (`--budget 400ep`) on a CPU, where auto means 1 thread so the run repeats exactly. **Running several commands at once** on one machine: set the total `--threads` ≤ the number of CPUs (for example 4 commands on an 8-CPU machine: `--threads 2`); letting every command use all CPUs can make a baseline hang for a very long time. For two runs identical bit for bit on CPU: `--budget Nep --seed S` (add `--threads N` only if you accept small last-digit differences) |
 | `--max-params 500k`, `--max-flops 50M`, `--max-vram 4000` | drops candidates over the limit before training (VRAM is an estimate, not yet checked against a GPU) |
 | `--zoo 12`, `--evolve 1`, `--evolve-pop 8` | number of architectures from the zoo, number of evolution generations, number of children per generation |
 | `--per-family 8` | number of random configurations per model family |
@@ -264,7 +264,7 @@ Candidates are built one at a time when their turn comes (since v1.0.2), so memo
    - **The ranking only compares models with the same number of epochs**: a model with more epochs comes first; before ranking, DLNet tries to train the models with fewer epochs further to the same level if budget remains.
    - **± noise** is the deviation across runs, but never smaller than the sampling error of the validation set (for example accuracy: √(p(1−p)/n)). With `runs` = 1 this is the only noise estimate, so there is no "± 0" any more.
    - Roles: `best-small` is only assigned when smaller than top-1; `most-stable` only when every model ran ≥ 2 times; `most-different` is a family different from top-1.
-2. **Classical baselines** and the **verdict** (`beats_reference`): "yes" only when top-1 beats the best baseline on validation by more than the noise **and** beats every baseline on test by more than the sampling error of the test set, **and** the split has no leakage (an HSI `--split pixel` with patches does) **and** the top-1 has at least two runs (with one run the +/- is only the validation sampling error, so the leaderboard says "Indicative, single seed" and declares no win; a larger `--budget` gives the best models 3 seeds). "No" means you should consider the classical baseline first.
+2. **Classical baselines** and the **verdict** (`beats_reference`): "yes" only when top-1 beats the best baseline on validation by more than the noise **and** beats every baseline on test by more than the sampling error of the test set, **and** the split has no leakage (an HSI `--split pixel` with patches does) **and** the top-1 has at least two runs (with one run the +/- is only the validation sampling error, so the leaderboard says "Indicative, single seed" and declares no win; a larger `--budget` gives the best models 3 seeds). "No" means you should consider the classical baseline first. When top-1 is worse than the best baseline by more than the noise, the verdict says "worse than the best reference" with both numbers; when its validation score is at or within the noise of the majority-class share (accuracy) or 1 / classes (balanced accuracy), it adds that top-1 is no better than always predicting the same answer. These sentences only describe the result: the rule above and the `leaderboard.json` fields are unchanged.
 3. **Objective and Pareto front**.
 4. **Zero-cost proxies**: correlation with real training results (for reference only).
 5. **Budget**: seconds and epochs per stage (load, reference, generate, proxies, seed_selection, search, evolution, hparams, export), number of threads (a `Threads: N` line; add `--threads N` to repeat a run), percentage over budget.
@@ -284,7 +284,7 @@ Each `top<i>_*` is a self-contained package: it needs torch and numpy; a tabular
 ```bash
 python dlnet_out/top1_resnet/train.py --data images.npz --epochs 100 --seed 0   # uses the GPU automatically if present
 python dlnet_out/top1_resnet/train.py --data images.npz --device cpu --amp off  # force CPU, float32
-python -m pytest dlnet_out/top1_resnet/tests -q
+python -m pytest dlnet_out/top1_resnet/tests -q   # needs pytest: `pip install pytest` (the installed DLNet does not bundle it)
 ```
 
 ### Training notebook (Jupyter / Google Colab) and block diagram
@@ -559,7 +559,7 @@ dlnet toolbox doc hsi.fcls [--json]          # show signature, reference paper a
 
 Group 2 adds target detection (`hsi.cem`, `hsi.matched_filter`, `hsi.ace`), `hsi.sam_classify`, PPI endmembers (`hsi.ppi`), `hsi.band_selection` (variance, or mutual information with labels computed on training pixels only), `hsi.mnf_denoise`, Brovey and PCA pansharpening, and `hsi.slic` superpixels; each docstring names its paper. An AI agent over MCP uses the read-only tool `dlnet_toolbox` (`action` `list`, `search` or `describe`) and the skill `dlnet-toolbox`; the tool only describes, the function is called from Python (`from dlnet.toolbox.hsi import ace`).
 
-The generated reference table of all registered functions is in [toolbox.md](toolbox.md).
+The generated reference table of all registered functions is in [toolbox.md](toolbox.md). The dashboard **Toolbox > Functions** page (`dlnet ui`, `#/toolbox`) browses the same functions and the plot functions: tree by domain, search, signature, citation, example with **Copy as code**, and a live preview of every plot drawn from sample data ([ui.md](ui.md#toolbox)).
 
 ### Vendoring DLNet code into a project (`dlnet vendor`, experimental)
 
@@ -584,7 +584,7 @@ DLNet manages project repositories using your own `git` and `gh` executables (no
 dlnet project new demo --template bare       # only dlnet.project.yaml, AGENTS.md, .gitignore, main + dev (the default template is the research layout, see below)
 dlnet project check --repo .                 # secrets, >100 MB files, misplaced data, LFS hints, .gitignore
 dlnet git status|diff|log|commit|push|pull   # backup commit before pull; push refused when behind
-dlnet git branch|stash|resolve               # per-hunk conflict resolution (mine/theirs/both/both-reversed)
+dlnet git branch|stash|resolve               # per-hunk conflict resolution (mine/theirs/both/both-reversed); `dlnet git commit` refuses while a merge has conflicts (finish with `resolve --complete`)
 dlnet worktree add exp1 --branch exp-one     # creates git-ignored <repo>/.dlnet/worktree/exp1
 dlnet github auth|repo|visibility|issue|pr|release
 dlnet version create|restore|release v1.0    # restore creates a new commit, preserving history
@@ -626,6 +626,8 @@ dlnet example check ~/dlnet-projects/sample_classification
 dlnet example run ~/dlnet-projects/sample_classification   # requires pip install 'dlnet[notebook]'
 dlnet example open tabular/sample_classification --to ~/labs/sc --jupyter --no-browser --port 8890
 ```
+
+In the dashboard the **Examples** page does the same (gallery by field, an Open dialog for folder, git and GitHub, Run / Run all, benchmark tables, Open in Editor) and shows the `--jupyter` command line as text to copy; it never starts Jupyter itself ([ui.md](ui.md#examples)).
 
 `dlnet example open` copies the example outside the DLNet repository and workspace into your own project folder and writes `AGENTS.md`, `.agents/memory.md`, `.gitignore`, `.gitattributes` (Git LFS rules for large datasets), and `dlnet.project.yaml` (no tokens or absolute paths). `--git` runs `git init` (first commit on `main`, then work on `dev`; an existing repository is left alone) and `--github create` makes a repository named after the folder through your own `gh` (public by default, `--private` on request; `--github owner/name` only links `origin`). Neither pushes: use `dlnet project check` and then `dlnet git push`. A failing `git` or `gh` is reported with the error id `E-GITOPS`. `--jupyter` then starts `jupyter lab` with the lab folder as its root (`--ServerApp.root_dir`, working directory = the lab folder) and returns when you stop it (Ctrl-C); it binds `127.0.0.1` unless you pass `--ip` (any non-loopback address prints a one-line warning, because the server is then reachable from the network), and `--no-browser` and `--port N` are passed through. DLNet uses `jupyter` from `PATH`, else `python -m jupyterlab` of the current interpreter; if neither exists it stops with `E-JUPYTER-MISSING` before copying anything and names `pip install "dlnet[notebook]"`. The dashboard form for `example open` shows the same options. The MCP tool `dlnet_example` has no `open` action (it has `copy`) and never starts Jupyter: a server process must not spawn an interactive server. `dlnet example check` verifies step order, bootstrap cell, verdict cell, English-only text, notebook output size, and split leakage via `dlnet.leakage`.
 

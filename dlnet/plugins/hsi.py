@@ -212,7 +212,8 @@ class HSIPlugin(DomainPlugin):
             d["warnings"].append(
                 "With a block split (--split block) validation and test are different spatial blocks, so the validation "
                 "ranking may not transfer to test (different areas can differ in class mix and "
-                "spectra); read the test margin with that in mind."
+                "spectra). Check it: repeat the design with another --seed (a different block layout) and trust "
+                "the test margin only if the top-1 stays the same."
             )
         for w in d["warnings"]:
             print(f"[warning] {w}")

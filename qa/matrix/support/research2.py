@@ -165,7 +165,7 @@ def journey(name: str) -> int:
         section[:300],
     )
     win = bool(v.get("beats_reference"))
-    wording = re.search(r"beats|does not|no significant|within", section, re.IGNORECASE)
+    wording = re.search(VERDICT_WORDING, section, re.IGNORECASE)
     rep.check("the verdict states win / no win in words", wording is not None, section[:300])
     if win:
         rep.check(
@@ -258,13 +258,8 @@ def journey(name: str) -> int:
     rc1, o1 = design(data, a, seed=1, budget=eb)
     rc2, o2 = design(data, c, seed=1, budget=eb)
     rep.check("the two epoch-budget designs finish", rc1 == 0 and rc2 == 0, (o1 + o2)[-400:])
-    same = digest(a) == digest(c)
+    same = digest(a) == digest(c)  # the DEFAULT command: an epoch budget pins auto threads (UX-001)
     rep.check(f"same seed, -b {eb}: the leaderboard repeats exactly", same, "top-1 differs: " + diff_top1(a, c))  # fmt: skip
-    if not same:  # is there a documented way? one thread makes the arithmetic order fixed
-        t1, t2 = w / "rep_t1", w / "rep_t2"
-        r1, _ = design(data, t1, seed=1, budget=eb, extra=["--threads", "1"])
-        r2, _ = design(data, t2, seed=1, budget=eb, extra=["--threads", "1"])
-        rep.check("same seed with --threads 1: the leaderboard repeats exactly", r1 == 0 and r2 == 0 and digest(t1) == digest(t2), diff_top1(t1, t2))  # fmt: skip
     d3 = w / "rep_c"
     rc3, o3 = design(data, d3, seed=2, budget=eb)
     ta, tc = (board(a).get("top_k") or [{}])[0], (board(d3).get("top_k") or [{}])[0]
@@ -276,6 +271,9 @@ def journey(name: str) -> int:
     else:
         rep.check("a second seed finishes", False, o3[-300:])
     return rep.done()
+
+
+VERDICT_WORDING = r"beats|does not|no significant|within|no win|inconclusive|not reliable"
 
 
 def diff_top1(a, b) -> str:
