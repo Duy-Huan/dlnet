@@ -123,6 +123,25 @@ def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S%z")
 
 
+def _expected(root: Path, entry: dict[str, Any], target: str, opts: Options) -> None:
+    """Refuse when the branch or `main` is not where the user allowed the merge (`expect_*`)."""
+    if opts.expect_head:
+        head = mergetree.rev(root, f"refs/heads/{entry['branch']}") or ""
+        if head != opts.expect_head:
+            raise ExpError(
+                f"the branch of {entry['id']} moved since the merge was allowed "
+                f"({opts.expect_head[:12]} -> {head[:12] or 'gone'}): ask again, so the user sees "
+                "what changed"
+            )
+    if opts.expect_target:
+        tip = mergetree.rev(root, f"refs/heads/{target}") or ""
+        if tip != opts.expect_target:
+            raise ExpError(
+                f"{target} moved since the merge was allowed ({opts.expect_target[:12]} -> "
+                f"{tip[:12] or 'gone'}): ask again, so the user sees what changed"
+            )
+
+
 def merge(
     path: Path | str,
     exp_id: str,
@@ -147,6 +166,7 @@ def merge(
     entry = registry.require(root, exp_id)
     target = guard.default_branch(root)
     with main_lock(root, f"merge {exp_id}", timeout=lock_timeout):
+        _expected(root, entry, target, opts)
         done = _recovered(root, exp_id, entry, target) if entry["state"] == "active" else None
         if done is not None:
             return done

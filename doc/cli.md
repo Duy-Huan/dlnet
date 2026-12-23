@@ -322,6 +322,8 @@ experiment worktrees: start one (worktree + branch + agent), list, status, updat
 | `--delete-branch` |  |  | close: delete the branch instead of keeping it as dlnet/archive/<ID> |
 | `--discard-runs` |  |  | close: do not copy the runs to runs/archive/<ID> before the worktree is removed |
 | `--discard-uncommitted` |  |  | close: remove the worktree although it has uncommitted changes |
+| `--expect-head` |  |  | merge: refuse unless the experiment's branch is still at this commit (what the user allowed) |
+| `--expect-target` |  |  | merge: refuse unless main is still at this commit (what the user allowed) |
 | `--report` |  |  | validate, merge: also write the report as JSON to this file (the dashboard reads it) |
 | `--progress` |  |  | validate, merge: print a line when each gate step starts (what a job log shows) |
 | `--json` |  |  | print JSON output |

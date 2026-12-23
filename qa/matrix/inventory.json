@@ -1367,6 +1367,24 @@
   "positional": false,
   "what": "option --discard-uncommitted of `dlnet exp`"
  },
+ "cli:exp:--expect-head": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --expect-head of `dlnet exp`"
+ },
+ "cli:exp:--expect-target": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --expect-target of `dlnet exp`"
+ },
  "cli:exp:--from": {
   "choices": null,
   "flag": false,
@@ -5200,7 +5218,6 @@
    "mode",
    "model",
    "project",
-   "python",
    "reason",
    "tag",
    "wait"

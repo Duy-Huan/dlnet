@@ -3371,6 +3371,8 @@
     "cli:exp:--delete-branch",
     "cli:exp:--discard-runs",
     "cli:exp:--discard-uncommitted",
+    "cli:exp:--expect-head",
+    "cli:exp:--expect-target",
     "cli:exp:--from",
     "cli:exp:--json",
     "cli:exp:--lock-timeout",
@@ -3390,7 +3392,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_exp DONE ok=23 bad=0"
+    "stdout contains: CLI_exp DONE ok=25 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",

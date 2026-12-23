@@ -269,18 +269,18 @@ def test_approvals_expire_and_belong_to_one_call(gp, tmp_path, monkeypatch):
     args = {"reason": "x"}
     first = exp_service.request_approval(ws, gp, exp_id, "close", args)
     assert exp_service.request_approval(ws, gp, exp_id, "close", args)["id"] == first["id"]
-    assert exp_service.consume(ws, gp, exp_id, "close", args) is False  # not allowed yet
+    assert exp_service.consume(ws, gp, exp_id, "close", args) is None  # not allowed yet
     with pytest.raises(ServiceError, match="gone"):
         exp_service.decide(ws, "nope", True)
     exp_service.decide(ws, first["id"], True)
-    assert exp_service.consume(ws, gp, exp_id, "close", {"reason": "y"}) is False
-    assert exp_service.consume(ws, gp, "E099", "close", args) is False
-    assert exp_service.consume(ws, gp, exp_id, "close", args) is True
+    assert exp_service.consume(ws, gp, exp_id, "close", {"reason": "y"}) is None
+    assert exp_service.consume(ws, gp, "E099", "close", args) is None
+    assert exp_service.consume(ws, gp, exp_id, "close", args)["exp"] == exp_id
     again = exp_service.request_approval(ws, gp, exp_id, "close", args)
     exp_service.decide(ws, again["id"], True)
     monkeypatch.setattr(exp_service, "APPROVAL_TTL", -1.0)
     exp_service.decide(ws, again["id"], True)  # expired at once
-    assert exp_service.consume(ws, gp, exp_id, "close", args) is False
+    assert exp_service.consume(ws, gp, exp_id, "close", args) is None
     with pytest.raises(ServiceError):
         exp_service.request_approval(ws, gp, "E099", "close", args)
 

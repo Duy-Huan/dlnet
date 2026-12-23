@@ -69,7 +69,8 @@ def options(body: dict[str, Any]) -> exp.Options:
         baseline=body.get("baseline") or None, metric=body.get("metric") or None,
         mode=body.get("mode") or None, accept=[accept] if isinstance(accept, str) else accept,
         reason=body.get("reason") or None, tag=bool(body.get("tag")),
-        python=body.get("python") or None,
+        python=body.get("python") or None, expect_head=body.get("expect_head") or None,
+        expect_target=body.get("expect_target") or None,
     )  # fmt: skip
 
 
@@ -138,12 +139,18 @@ def update(path: Path | str, exp_id: str) -> dict[str, Any]:
 
 def submit(
     jobs: service.Jobs, path: Path | str, action: str, body: dict[str, Any], *,
-    allowed: bool = False,
+    agent_level: str | None = None, allowed: bool = False,
 ) -> service.Job:  # fmt: skip
     """Queue `dlnet exp <action>` for `validate` or `merge` as a job (log: one line per gate step,
     the project's pytest output stays in the report; cancel kills it). The job writes its report to
-    a file named in `extra["report"]`. The caller has already decided who may do this: a job runs
-    as a person (the agent session variables are removed)."""
+    a file named in `extra["report"]`.
+
+    Who the job runs as: a `merge` that a person asked for (`agent_level` None), or that the user
+    allowed (`allowed`), runs as a person (the agent session variables are removed: the decision
+    was made). Everything else an agent asks for keeps the agent session and the caller's level
+    (`agent_level`, "" when unknown): `validate` runs the project's pytest, which an agent writes,
+    so a `conftest.py` there must not be able to act as a person. A person's `validate` is
+    theirs."""
     if action not in LONG:
         raise ServiceError(f"{action} is not a long step", error_id="E-ARGS-INVALID")
     exp_id = need_id(body)
@@ -164,8 +171,18 @@ def submit(
         argv += ["--accept", word]
     if opts.tag:
         argv.append("--tag")
+    for flag, value in (
+        ("--expect-head", opts.expect_head),
+        ("--expect-target", opts.expect_target),
+    ):
+        if value:
+            argv += [flag, str(value)]
     argv.append("--json")
-    env = {guard.AGENT_ENV: "", guard.LEVEL_ENV: ""}
+    as_agent = agent_level is not None and not (action == "merge" and allowed)
+    env = {
+        guard.AGENT_ENV: "1" if as_agent else "",
+        guard.LEVEL_ENV: (agent_level or "") if as_agent else "",
+    }
     return jobs.submit(
         f"exp-{action}",
         argv,
@@ -211,7 +228,9 @@ def check_merge_ready(path: Path | str, exp_id: str) -> None:
         raise ServiceError(row["merge_ready"], error_id="E-EXP")
 
 
-def close(path: Path | str, body: dict[str, Any]) -> dict[str, Any]:
+def close(path: Path | str, body: dict[str, Any], *, level: str | None = None) -> dict[str, Any]:
+    """Close an experiment. `level` is the permission the caller has been given for this call (an
+    agent the user allowed passes "full"; a person passes nothing)."""
     reason = str(body.get("reason") or "").strip()
     if not reason:
         raise ServiceError("closing an experiment needs the reason", error_id="E-ARGS-INVALID")
@@ -220,6 +239,7 @@ def close(path: Path | str, body: dict[str, Any]) -> dict[str, Any]:
             path, need_id(body), reason, delete_branch=bool(body.get("delete_branch")),
             discard_runs=bool(body.get("discard_runs")),
             discard_uncommitted=bool(body.get("discard_uncommitted")),
+            via_agent=level is not None, level=level,
         )  # fmt: skip
     except (exp.ExpError, repo.GitError) as e:
         raise _fail(e) from None
@@ -320,18 +340,19 @@ def decide(ws_root: Path | str, approval_id: str, allow: bool) -> dict[str, Any]
 
 def consume(
     ws_root: Path | str, project_path: Path | str, exp_id: str, action: str, args: dict[str, Any]
-) -> bool:
-    """True once for an allowed approval of exactly this call on exactly this state."""
+) -> dict[str, Any] | None:
+    """The allowed approval of exactly this call on exactly this state, once (it is removed), else
+    None. Its `head` and `target_tip` are what the user saw: the merge job must find them again."""
     try:
         subject = _subject(project_path, exp_id, action, args)
     except (exp.ExpError, repo.GitError):
-        return False
+        return None
     with _changing(ws_root) as items:
         for item in items:
             if item.get("status") == "allowed" and _same(item, subject):
                 items.remove(item)
-                return True
-    return False
+                return dict(item)
+    return None
 
 
 # ----------------------------------------------------------------------------------- files

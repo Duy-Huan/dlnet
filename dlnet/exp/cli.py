@@ -108,6 +108,15 @@ def add_parser(sub: Any) -> Any:
         help="close: remove the worktree although it has uncommitted changes",
     )
     p.add_argument(
+        "--expect-head",
+        help="merge: refuse unless the experiment's branch is still at this commit "
+        "(what the user allowed)",
+    )
+    p.add_argument(
+        "--expect-target",
+        help="merge: refuse unless main is still at this commit (what the user allowed)",
+    )
+    p.add_argument(
         "--report",
         help="validate, merge: also write the report as JSON to this file (the dashboard reads it)",
     )
@@ -209,6 +218,7 @@ def _options(args: Any) -> gate.Options:
         baseline=args.baseline, metric=args.metric, mode=args.mode, accept=args.accept,
         reason=args.reason, tag=args.tag, python=args.python, test_timeout=args.test_timeout,
         progress=_progress if args.progress else None,
+        expect_head=args.expect_head, expect_target=args.expect_target,
     )  # fmt: skip
 
 

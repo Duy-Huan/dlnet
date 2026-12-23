@@ -20,7 +20,7 @@ from .gitops import guard
 from .service import ServiceError
 
 # what a call is approved for: these arguments, exactly
-_MERGE_ARGS = ("baseline", "metric", "mode", "accept", "reason", "tag", "python")
+_MERGE_ARGS = ("baseline", "metric", "mode", "accept", "reason", "tag")
 _CLOSE_ARGS = ("reason", "delete_branch", "discard_runs", "discard_uncommitted")
 
 
@@ -48,24 +48,32 @@ class ExpTools:
         if action == "update":
             return {"action": action, **exp_service.update(path, exp_id)}
         if action == "validate":
-            return self._exp_job(path, action, a, progress, cancelled, allowed=False)
+            return self._exp_job(path, action, a, progress, cancelled)
         if action == "merge":
-            allowed = self._authorize(path, exp_id, "merge", _picked(a, _MERGE_ARGS))
-            return self._exp_job(path, action, a, progress, cancelled, allowed=allowed)
+            approved = self._authorize(path, exp_id, "merge", _picked(a, _MERGE_ARGS))
+            body = {**a}
+            if approved:  # what the user saw is what must still be there when the job starts
+                body.update(expect_head=approved["head"], expect_target=approved["target_tip"])
+            return self._exp_job(path, action, body, progress, cancelled, allowed=bool(approved))
         if action == "close":
             self._authorize(path, exp_id, "close", _picked(a, _CLOSE_ARGS))
-            with guard.acting_as(None):  # the user allowed this call: it runs as them
-                return {"action": action, **exp_service.close(path, {**a, "id": exp_id})}
+            # allowed (level `full`, or the user's Allow): carried explicitly, whatever the
+            # environment of this process says about an agent session
+            return {"action": action, **exp_service.close(path, {**a, "id": exp_id}, level="full")}
         raise ServiceError(f"unknown action {action!r}", error_id="E-ARGS-INVALID")
 
-    def _authorize(self, path: Any, exp_id: str, action: str, args: dict[str, Any]) -> bool:
-        """Let the call through when the caller is a person, has `full`, or the user allowed this
-        very call; otherwise write the request and refuse. Returns True when it was approved."""
+    def _authorize(
+        self, path: Any, exp_id: str, action: str, args: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Let the call through when the caller is a person or has `full` (returns None), or when
+        the user allowed this very call (returns that approval); otherwise write the request and
+        refuse."""
         why = guard.agent_denied(f"{action} an experiment")
         if why is None:
-            return True
-        if exp_service.consume(self.ws.root, path, exp_id, action, args):
-            return True
+            return None
+        approved = exp_service.consume(self.ws.root, path, exp_id, action, args)
+        if approved:
+            return approved
         request = exp_service.request_approval(self.ws.root, path, exp_id, action, args)
         raise ServiceError(
             f"{why}. A request ({request['id']}) was sent to the user: they allow or deny it on the "
@@ -75,8 +83,10 @@ class ExpTools:
         )
 
     def _exp_job(self, path: Any, action: str, a: dict[str, Any], progress: Any, cancelled: Any,
-                 *, allowed: bool) -> dict[str, Any]:  # fmt: skip
-        job = exp_service.submit(self.jobs, path, action, {**a, "id": a["id"]}, allowed=allowed)
+                 *, allowed: bool = False) -> dict[str, Any]:  # fmt: skip
+        level = guard.agent_level() if guard.in_agent_session() else None
+        job = exp_service.submit(self.jobs, path, action, {**a, "id": a["id"]},
+                                 agent_level=level, allowed=allowed)  # fmt: skip
         out: dict[str, Any] = self._wait(job, a, progress, cancelled)
         return {"action": action, **out}
 

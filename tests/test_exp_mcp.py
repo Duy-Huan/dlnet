@@ -264,3 +264,156 @@ def test_every_gitops_writer_decides_by_the_caller(gp):
                 call()
     assert guard.in_agent_session() is False
     gcommit.commit(gp, "a person commits", all_files=True)
+
+
+# ---------------------------------------------------------------- review of c44aa92
+
+
+def test_an_approved_close_over_stdio_works_inside_a_chat_session(gp, tmp_path, monkeypatch):
+    """A stdio server started by `dlnet chat` inherits DLNET_AGENT_SESSION=1: the approval the
+    user gave must carry over explicitly, not by pretending there is no agent."""
+    monkeypatch.setenv(guard.AGENT_ENV, "1")
+    monkeypatch.setenv(guard.LEVEL_ENV, "accept_edits")
+    exp_id, _ = make_exp(gp, "worse idea")
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=60)
+    conn = Stdio(svc)
+    try:
+        args = {"action": "close", "id": exp_id, "reason": "no"}
+        err, text = conn.call("dlnet_experiment", args)
+        assert err and "dashboard" in text
+        (item,) = exp_service.pending(gp, svc.ws.root)
+        exp_service.decide(svc.ws.root, item["id"], True)
+        err, out = conn.call("dlnet_experiment", args)
+        assert not err and out["state"] == "rejected", out
+    finally:
+        conn.close()
+        svc.close()
+
+
+class _Jobs:
+    """A stand-in for `service.Jobs` that records what a job would run with."""
+
+    def __init__(self, root):
+        self.ws = type("W", (), {"root": root})()
+        self.seen = []
+
+    def submit(self, kind, argv, cwd=None, out=None, title=None, extra=None, env=None):
+        self.seen.append({"kind": kind, "argv": argv, "env": env})
+        return type("J", (), {"id": "job-x", "extra": extra, "argv": argv, "env": env})()
+
+
+def test_a_validate_asked_by_an_agent_keeps_the_agent_session_variables(gp, tmp_path):
+    jobs = _Jobs(tmp_path)
+    exp_service.submit(jobs, gp, "validate", {"id": "E002"}, agent_level="accept_edits")
+    assert jobs.seen[-1]["env"] == {guard.AGENT_ENV: "1", guard.LEVEL_ENV: "accept_edits"}
+    exp_service.submit(jobs, gp, "validate", {"id": "E002"}, agent_level="")
+    assert jobs.seen[-1]["env"] == {guard.AGENT_ENV: "1", guard.LEVEL_ENV: ""}
+    # a merge a person asked for, or the user allowed, runs as a person
+    exp_service.submit(jobs, gp, "merge", {"id": "E002"})
+    assert jobs.seen[-1]["env"] == {guard.AGENT_ENV: "", guard.LEVEL_ENV: ""}
+    exp_service.submit(jobs, gp, "merge", {"id": "E002"}, agent_level="ask", allowed=True)
+    assert jobs.seen[-1]["env"] == {guard.AGENT_ENV: "", guard.LEVEL_ENV: ""}
+    exp_service.submit(jobs, gp, "validate", {"id": "E002"})  # a person's validate
+    assert jobs.seen[-1]["env"] == {guard.AGENT_ENV: "", guard.LEVEL_ENV: ""}
+
+
+def test_the_mcp_validate_job_carries_the_callers_level(gp, tmp_path, monkeypatch):
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=0)
+    captured = []
+    monkeypatch.setattr(
+        exp_service, "submit", lambda jobs, path, action, body, **kw: captured.append(kw) or 1 / 0
+    )
+    try:
+        for level in ("", "approve_safe"):
+            with pytest.raises(ZeroDivisionError):
+                svc.call("dlnet_experiment", {"action": "validate", "id": "E001"}, caller=level)
+        with pytest.raises(ZeroDivisionError):
+            svc.call("dlnet_experiment", {"action": "validate", "id": "E001"})  # a person
+    finally:
+        svc.close()
+    assert [c["agent_level"] for c in captured] == ["", "approve_safe", None]
+
+
+def test_an_agent_cannot_choose_the_python_that_runs_the_projects_tests(gp, tmp_path):
+    tool = next(t for t in mcp_tools.TOOLS if t["name"] == "dlnet_experiment")
+    assert "python" not in tool["inputSchema"]["properties"]
+    svc = mcp_tools.Service(tmp_path / "ws")
+    try:
+        with pytest.raises(Exception, match="unknown argument"):
+            svc.call("dlnet_experiment", {"action": "validate", "id": "E001", "python": "x"})
+    finally:
+        svc.close()
+
+
+def test_the_gate_report_names_the_python_for_an_agent_caller(gp):
+    exp_id, _ = make_exp(gp)
+    with guard.acting_as(""):
+        agent = exp.validate(gp, exp_id)
+    person = exp.validate(gp, exp_id)
+    assert "tests ran with" in agent["steps"][1]["message"]
+    assert "the python that runs dlnet" in agent["steps"][1]["message"]
+    assert "tests ran with" not in person["steps"][1]["message"]
+
+
+def test_a_merge_refuses_when_the_branch_or_main_moved_since_the_approval(gp):
+    exp_id, wt = make_exp(gp)
+    head = git(wt, "rev-parse", "HEAD")
+    tip = git(gp, "rev-parse", "main")
+    with pytest.raises(exp.ExpError, match="branch of E002 moved"):
+        exp.merge(gp, exp_id, exp.Options(expect_head="0" * 40, expect_target=tip))
+    with pytest.raises(exp.ExpError, match="main moved"):
+        exp.merge(gp, exp_id, exp.Options(expect_head=head, expect_target="0" * 40))
+    assert git(gp, "rev-parse", "main") == tip
+    res = exp.merge(gp, exp_id, exp.Options(expect_head=head, expect_target=tip))
+    assert res["merged"] is True
+
+
+def test_the_approved_head_and_main_go_to_the_job(gp, tmp_path):
+    jobs = _Jobs(tmp_path)
+    exp_service.submit(
+        jobs, gp, "merge", {"id": "E002", "expect_head": "aaa", "expect_target": "bbb"}
+    )
+    argv = jobs.seen[-1]["argv"]
+    assert argv[argv.index("--expect-head") + 1] == "aaa"
+    assert argv[argv.index("--expect-target") + 1] == "bbb"
+
+
+def test_an_approved_merge_over_http_carries_the_approved_head_and_main(gp, tmp_path):
+    exp_id, wt = make_exp(gp)
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=120)
+    conn = Http(svc)
+    try:
+        args = {"action": "merge", "id": exp_id}
+        assert conn.call("dlnet_experiment", args)[0]
+        (item,) = exp_service.pending(gp, svc.ws.root)
+        exp_service.decide(svc.ws.root, item["id"], True)
+        head, tip = git(wt, "rev-parse", "HEAD"), _main_tip(gp)
+        err, out = conn.call("dlnet_experiment", args)
+        assert not err and out["report"]["merged"] is True
+        (job,) = [j for j in svc.jobs.jobs.values() if j.kind == "exp-merge"]
+        assert job.argv[job.argv.index("--expect-head") + 1] == head
+        assert job.argv[job.argv.index("--expect-target") + 1] == tip
+    finally:
+        conn.close()
+        svc.close()
+
+
+def test_a_branch_that_moves_after_the_approval_needs_a_new_approval(gp, tmp_path):
+    exp_id, wt = make_exp(gp)
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=120)
+    conn = Http(svc)
+    try:
+        args = {"action": "merge", "id": exp_id}
+        assert conn.call("dlnet_experiment", args)[0]
+        (item,) = exp_service.pending(gp, svc.ws.root)
+        exp_service.decide(svc.ws.root, item["id"], True)
+        (wt / "more.txt").write_text("a change the user did not see")
+        git(wt, "add", "-A")
+        git(wt, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "more")
+        tip = _main_tip(gp)
+        err, text = conn.call("dlnet_experiment", args)
+        assert err and "dashboard" in text and _main_tip(gp) == tip
+        assert len(exp_service.pending(gp, svc.ws.root)) == 1  # a new request, for what changed
+    finally:
+        conn.close()
+        svc.close()

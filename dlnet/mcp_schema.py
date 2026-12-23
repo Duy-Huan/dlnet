@@ -461,7 +461,6 @@ TOOLS = [
                      "description": "validate, merge: results that may pass on purpose (needs `reason`)"},
           "reason": {**S, "description": "validate, merge: why a tie or below-best is accepted; close: why it is rejected"},
           "tag": {**B, "default": False, "description": "merge: tag the merge commit exp/<ID>"},
-          "python": {**S, "description": "validate, merge: python that runs the project's tests"},
           "delete_branch": {**B, "default": False, "description": "close: delete the branch instead of keeping dlnet/archive/<ID>"},
           "discard_runs": {**B, "default": False, "description": "close: do not copy the runs to runs/archive/<ID>"},
           "discard_uncommitted": {**B, "default": False, "description": "close: remove the worktree although it has uncommitted changes"},

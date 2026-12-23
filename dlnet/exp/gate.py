@@ -72,6 +72,8 @@ class Options:
     python: str | None = None
     test_timeout: float = PYTEST_TIMEOUT
     progress: Callable[[str], None] | None = None  # told when each step starts (a job's log)
+    expect_head: str | None = None  # merge only if the experiment is still at this commit
+    expect_target: str | None = None  # ... and main is still at this one (what the user allowed)
 
     def __post_init__(self) -> None:
         if not self.accept:
@@ -638,7 +640,12 @@ def run_gate(
         base_sha = mergetree.git(root, "merge-base", tip, head)
         _say(opts, 2)
         with mergetree.scratch_checkout(root, ctx["commit"], f"gate-{exp_id}") as tmp:
-            steps[1] = _tests_step(_pytest(root, tmp, opts), opts.test_timeout)
+            tests = _pytest(root, tmp, opts)
+            steps[1] = _tests_step(tests, opts.test_timeout)
+            if guard.in_agent_session() and tests["python_source"]:
+                steps[1]["message"] += (
+                    f" [tests ran with {tests['command'][0]} ({tests['python_source']})]"
+                )
             _say(opts, 3)
             steps[2] = _check_step(root, tmp, wt, base_sha, head)
     else:
