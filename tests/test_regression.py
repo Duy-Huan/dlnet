@@ -4826,3 +4826,39 @@ def test_bug_031_a_failed_update_check_says_why():
     argv = [sys.executable, "-c", "import sys; print('dlnet update: no network', file=sys.stderr); sys.exit(2)"]  # fmt: skip
     r = app.update_check(lambda _: ui_app._run_update_check(argv))
     assert r == {"available": False, "message": "dlnet update: no network"}
+
+
+@pytest.mark.regression
+def test_v2_14_defaults_are_unchanged_dse_is_off_and_the_search_is_the_same(tmp_path):
+    """v2.14.0 acceptance: the default search changes only if the stored comparison favours it
+    (examples/search_scale/results.md). With no --dse the options, the signatures, the files and
+    the ranking are those of v2.13: no search_report.json, no predictor, no motif library."""
+    import inspect
+
+    import numpy as np
+    import pandas as pd
+
+    from dlnet import cli, search
+
+    args = cli.build_parser().parse_args(["design", "--data", "x.csv"])
+    assert args.dse == ""
+    assert inspect.signature(search.run_search).parameters["promote"].default is None
+    for name in ("order", "observe"):
+        assert inspect.signature(search.run_hyperband).parameters[name].default is None
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(200, 4))
+    csv = tmp_path / "d.csv"
+    pd.DataFrame({**{f"x{i}": X[:, i] for i in range(4)}, "y": (X[:, 0] > 0).astype(int)}).to_csv(
+        csv, index=False
+    )
+    base = ["design", "--data", str(csv), "--target", "y", "--budget", "80ep", "--topk", "2",
+            "--zoo", "6", "--per-family", "1", "--evolve", "0", "--seed", "2"]  # fmt: skip
+    boards = []
+    for k, extra in enumerate(([], ["--dse", "off"])):
+        out = tmp_path / f"o{k}"
+        assert cli.main([*base, *extra, "--out", str(out)]) == 0
+        assert not (out / "search_report.json").exists()
+        boards.append(json.loads((out / "leaderboard.json").read_text()))
+    key = lambda b: [(t["family"], t["val_mean"]) for t in b["top_k"]]
+    assert key(boards[0]) == key(boards[1])
+    assert "dse" not in boards[0] and "library" in boards[0]["search_coverage"]

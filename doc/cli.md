@@ -651,6 +651,7 @@ propose Top-K deep learning baselines for a dataset
 | `--scheduler` |  | `sh` | sh: one successive-halving bracket (4/12/30 epochs) \| hyperband: Li et al. 2018 (one of: sh, hyperband) |
 | `--rung-score` |  | `val` | how successive halving ranks a rung before the cut: val (validation score), tse (training speed estimate, Ru et al. 2021), val+tse (Borda of both); see doc/algorithms.md (one of: val, tse, val+tse) |
 | `--rungs` |  | `4,12,30` | epochs at the end of each successive-halving rung, e.g. 1,4,12,30 (a 1-epoch screening rung, best with --rung-score tse); scheduler sh only |
+| `--dse` |  | `` | design space exploration at library scale (off by default; doc/algorithms.md, 'Search at library scale'): all, or a comma list of predictor (BANANAS ensemble orders the pool and the evolution children), bohb (model-based Hyperband), lc (learning-curve promotion), qd (quality-diversity selection), motifs (stage/block patterns as mutation units); with --meta-store the predictor learns from the runs on other datasets; writes search_report.json |
 | `--seeds` |  | `0` | keep only this many seed architectures (data-aware ranking); 0 = keep all, ranked |
 | `--seed-proxies` |  |  | let the zero-cost proxy vote (synflow, naswot, snip) rank the seeds too |
 | `--seed-order` |  | `data` | random = control arm that keeps --seeds candidates at random (for measuring the selector) (one of: data, random) |
@@ -731,6 +732,7 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--scheduler` |  | `sh` | sh: one successive-halving bracket (4/12/30 epochs) \| hyperband: Li et al. 2018 (one of: sh, hyperband) |
 | `--rung-score` |  | `val` | how successive halving ranks a rung before the cut: val (validation score), tse (training speed estimate, Ru et al. 2021), val+tse (Borda of both); see doc/algorithms.md (one of: val, tse, val+tse) |
 | `--rungs` |  | `4,12,30` | epochs at the end of each successive-halving rung, e.g. 1,4,12,30 (a 1-epoch screening rung, best with --rung-score tse); scheduler sh only |
+| `--dse` |  | `` | design space exploration at library scale (off by default; doc/algorithms.md, 'Search at library scale'): all, or a comma list of predictor (BANANAS ensemble orders the pool and the evolution children), bohb (model-based Hyperband), lc (learning-curve promotion), qd (quality-diversity selection), motifs (stage/block patterns as mutation units); with --meta-store the predictor learns from the runs on other datasets; writes search_report.json |
 | `--seeds` |  | `0` | keep only this many seed architectures (data-aware ranking); 0 = keep all, ranked |
 | `--seed-proxies` |  |  | let the zero-cost proxy vote (synflow, naswot, snip) rank the seeds too |
 | `--seed-order` |  | `data` | random = control arm that keeps --seeds candidates at random (for measuring the selector) (one of: data, random) |

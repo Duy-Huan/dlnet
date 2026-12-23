@@ -485,6 +485,15 @@
   "positional": false,
   "what": "option --device of `dlnet design`"
  },
+ "cli:design:--dse": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --dse of `dlnet design`"
+ },
  "cli:design:--evolve": {
   "choices": null,
   "flag": false,
@@ -2828,6 +2837,15 @@
   "positional": false,
   "what": "option --device of `dlnet plan`"
  },
+ "cli:plan:--dse": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --dse of `dlnet plan`"
+ },
  "cli:plan:--evolve": {
   "choices": null,
   "flag": false,
@@ -5128,6 +5146,7 @@
    "data",
    "degrade",
    "device",
+   "dse",
    "evolve",
    "extra_specs",
    "goal",
@@ -5366,6 +5385,7 @@
    "data",
    "degrade",
    "device",
+   "dse",
    "evolve",
    "extra_specs",
    "goal",

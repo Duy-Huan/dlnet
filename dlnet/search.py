@@ -365,9 +365,12 @@ def _finalists(by_rung, topk) -> list:
 
 def run_search(
     data, cands, deadline, topk, build_fn, rungs=(4, 12, 30), eta=3, seeds=3, log=print, folds=None,
-    cache=None, trace=None, rank=None, rung_score="val",
+    cache=None, trace=None, rank=None, rung_score="val", promote=None,
 ):  # fmt: skip
     """`folds`: optional list of data dicts (repeated splits, folds[0] is `data`) for stage 2.
+
+    `promote`: optional (finished, rung index, epochs) -> the same candidates, best first; it
+    replaces `_ranked` before a cut (--dse lc / qd, dlnet/dse.py). None = the present search.
 
     `rung_score`: how the candidates of a rung are ranked before the cut ("val", "tse",
     "val+tse"; see `_ranked`). The finalists are always compared on validation (stage 2).
@@ -398,8 +401,14 @@ def run_search(
             break
         if r == 0 and trace is not None:
             trace["rung1"], trace["rung1_epochs"] = [(a["cfg"], a["val0"]) for a in finished], ep
+        if trace is not None:  # what every rung measured: the results store and the search report
+            trace.setdefault("by_rung", []).append(
+                (ep, [(a["cfg"], a["val0"], list(a["tr"].epoch_losses[:ep])) for a in finished])
+            )
         # Only candidates that completed THIS rung compete: never rank different epoch counts.
         alive = _ranked(finished, rank, rung_score)
+        if promote is not None and r < len(rungs) - 1:
+            alive = promote(alive, r, ep)
         by_rung.append((ep, alive))
         keep = max(math.ceil(len(alive) / eta), min(len(alive), topk * 2))
         if r < len(rungs) - 1:
@@ -463,7 +472,7 @@ def hyperband_brackets(R: int, eta: int = 3, unit: int = 4) -> list[list[tuple[i
 
 
 def _bracket_rungs(alive, rungs, unit, deadline, done, first_rung, pace, failures, rank,
-                   rung_score, log) -> list:  # fmt: skip
+                   rung_score, log, observe=None) -> list:  # fmt: skip
     """Run one Hyperband bracket's rungs (train, rank, keep the best of the next rung's size).
 
     `first_rung` collects (cfg, val) after `unit` epochs; `done` is only read: a budget that is
@@ -481,6 +490,8 @@ def _bracket_rungs(alive, rungs, unit, deadline, done, first_rung, pace, failure
             if _train_step(a, left, failures, log):
                 pace.record(a["tr"], a["cfg"])
                 finished.append(a)
+                if observe is not None:
+                    observe(a["cfg"], ep, a["val0"])
         if not finished:
             break
         if ep == unit:
@@ -493,7 +504,7 @@ def _bracket_rungs(alive, rungs, unit, deadline, done, first_rung, pace, failure
 
 def run_hyperband(
     data, cands, deadline, topk, build_fn, R=36, eta=3, unit=4, seeds=3, log=print, folds=None,
-    cache=None, trace=None, rank=None, rung_score="val",
+    cache=None, trace=None, rank=None, rung_score="val", order=None, observe=None,
 ):  # fmt: skip
     """Hyperband over a FIXED, ordered candidate pool, then the multi-seed stage of `run_search`.
 
@@ -503,6 +514,10 @@ def run_hyperband(
     Only configurations that reached the full resource R compete in the final ranking (the same
     number of epochs). `trace["rung1"]` holds (cfg, val) of the configurations of the most
     aggressive bracket after `unit` epochs (the signal proxies and meta-learning are compared with).
+
+    `order(pool)` (optional) reorders the unused candidates before each bracket takes its share
+    and `observe(cfg, epochs, val)` sees every finished training step: the model-based Hyperband
+    of `--dse bohb` (BOHB, Falkner et al. 2018). Both None = the present search.
     """
     folds = folds or [data]
     if not cands:
@@ -517,6 +532,8 @@ def run_hyperband(
         for b, rungs in enumerate(brackets):
             if not pool or (clock.now() >= deadline and done):  # >=: a work budget ends exactly
                 break
+            if order is not None:
+                pool = order(pool)
             take, pool = pool[: rungs[0][0]], pool[rungs[0][0] :]
             alive = [{"cfg": c, "tr": None} for c in take]
             alive = [a for a in alive if _open(a, data, build_fn, failures, log)]
@@ -532,6 +549,7 @@ def run_hyperband(
                 rank,
                 rung_score,
                 log,
+                observe,
             )
             alive = [
                 a for a in alive if "val0" in a

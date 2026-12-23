@@ -264,6 +264,9 @@ class _Run:
     trace: dict = field(default_factory=dict)
     results: list = field(default_factory=list)
     evolution: list = field(default_factory=list)
+    dse: Any = None  # dse_run.Explorer when --dse is on
+    dse_report: dict = field(default_factory=dict)
+    sampled: list = field(default_factory=list)  # every candidate the search proposed
 
 
 def _check_size_limits(args) -> None:
@@ -532,13 +535,21 @@ def _search_and_evolve(run: _Run) -> None:
     t_search = clock.now()
     gens = args.evolve if any(c.get("spec") for c in cands) else 0
     gen0_deadline = t_search + (0.55 if gens else 1.0) * (search_deadline - t_search)
+    ex = run.dse = _explorer(run)
+    run.sampled = list(cands)
     if args.scheduler == "hyperband":
         runner, extra = search.run_hyperband, {}
+        if ex:
+            ex.set_rungs((4, 12, 36))
+            extra["order"], extra["observe"] = ex.hyperband_hooks()
     else:
         runner, extra = search.run_search, {"rungs": parse_rungs(args.rungs)}
+        if ex:
+            ex.set_rungs(extra["rungs"])
+            extra["promote"] = ex.promoter()
     run.results = runner(
-        data, cands, gen0_deadline, args.topk, plugin.build_model, folds=folds,
-        cache=cache, trace=trace, rank=rank, rung_score=args.rung_score, **extra,
+        data, ex.order_pool(cands) if ex else cands, gen0_deadline, args.topk, plugin.build_model,
+        folds=folds, cache=cache, trace=trace, rank=rank, rung_score=args.rung_score, **extra,
     )  # fmt: skip
     seen = {zoo.signature(c["spec"]) for c in cands if c.get("spec")}
     # aging evolution (Real et al. 2019): population = the last P evaluated models, oldest first
@@ -556,9 +567,12 @@ def _search_and_evolve(run: _Run) -> None:
             log(f"[evolve] skipped: the remaining search budget cannot train {args.evolve_pop} "
                   "children to 12 epochs (raise --budget or lower --evolve-pop)")  # fmt: skip
             break
+        if ex:
+            ex.sync(population)
         kids, parents = _breed(run, population, seen, g)
         if not kids:
             break
+        run.sampled += kids
         seen |= {zoo.signature(k["spec"]) for k in kids}
         gen_deadline = clock.now() + (search_deadline - clock.now()) / (gens - g + 1)
         sub = {}
@@ -577,12 +591,34 @@ def _search_and_evolve(run: _Run) -> None:
             rank=rank,
             rung_score=args.rung_score,
             rungs=parse_rungs(args.rungs),
+            promote=ex.promoter() if ex else None,
         )
         run.results = run.results + res
         trace.setdefault("failed", []).extend(sub.get("failed", []))
+        trace.setdefault("by_rung", []).extend(sub.get("by_rung", []))
         population = (population + sub.get("rung1", []))[-pop_size:]  # the oldest die
         best = max((v for _, v in sub.get("rung1", [])), default=None)
         run.evolution.append({"generation": g, "children": len(kids), "best_rung1_val": best})
+
+
+def _explorer(run: _Run):
+    """The `--dse` explorer, or None. Past runs come from --meta-store, minus this dataset."""
+    from pathlib import Path
+
+    from . import dse, dse_run, meta
+
+    args = run.args
+    try:
+        flags = dse.parse_flags(args.dse)
+    except ValueError as e:
+        raise CliError(str(e), EXIT_USAGE, error_id="E-OPTION-VALUE") from None
+    if not flags:
+        return None
+    recs = meta.load(args.meta_store) if args.meta_store else []
+    ex = dse_run.Explorer(args, Path(args.data).name, recs, log=log)
+    log(f"[dse] on: {', '.join(sorted(flags))}; store: {len(ex.guide.store)} observations from "
+        f"other datasets")  # fmt: skip
+    return ex
 
 
 def _breed(run: _Run, population: list, seen: set, g: int):
@@ -594,19 +630,20 @@ def _breed(run: _Run, population: list, seen: set, g: int):
     from .zoo import space
 
     args, plugin, data, prof, zinp = run.args, run.plugin, run.data, run.prof, run.zinp
+    ex = run.dse
     S = args.tournament or max(2, len(population) // 4)
     pos = {i: p for p, i in enumerate(run.rank(population))}  # tournament fitness = objective rank
+    fit = [(c, -pos[i]) for i, (c, _) in enumerate(population)]
+    n_gen = ex.n_generate(args.evolve_pop) if ex else args.evolve_pop
     kids = space.aging_children(
-        [(c, -pos[i]) for i, (c, _) in enumerate(population)],
-        args.evolve_pop,
-        S,
-        args.seed + g,
-        prof["max_params"],
-        plugin.zoo_train,
-        seen,
-    )
+        ex.parents(fit) if ex else fit, n_gen, S, args.seed + g, prof["max_params"], plugin.zoo_train, seen,
+    )  # fmt: skip
+    if ex:
+        kids += ex.motif_kids([c for c, _ in fit[-max(S, 2):]], n_gen, args.seed + g,
+                              prof["max_params"], plugin.zoo_train, seen)  # fmt: skip
     parents = sorted(population, key=lambda cv: -cv[1])[:3]
     parents = [p for p, _ in parents]
+    n_adv = 0
     if run.adv_cmd and zinp:  # the advisor sees the results so far and may propose children
         res_tab = [{"id": f"c{i}", "val": round(v, 4)} for i, (_, v) in enumerate(population)]
         a2 = advisor.advise(
@@ -617,11 +654,14 @@ def _breed(run: _Run, population: list, seen: set, g: int):
         )  # fmt: skip
         if a2:
             kids += a2["proposals"]
+            n_adv = len(a2["proposals"])
             run.adv_log.append({"generation": g, "rationale": a2["rationale"],
                                 "proposals": len(a2["proposals"])})  # fmt: skip
     kids = _apply_cost_model(
         plugin, data, kids, args
     )  # children are costed and filtered like the rest
+    if ex:
+        kids = ex.choose(kids, args.evolve_pop + n_adv, g)
     return kids, parents
 
 
@@ -719,8 +759,12 @@ def _report_extras(run: _Run, chosen: list, entries: list) -> dict:
                                   "so some test rows were used to select the architecture and epochs. "
                                   "The beats-reference verdict does not use them (needs a single split). "
                                   "Run with --cv-splits 1 for an honest test.")  # fmt: skip
+    from . import dse
+
     extras["search_coverage"] = {"candidates": len(cands), "trained": n_trained,
-                                 "top_k_requested": args.topk, "top_k_exported": len(chosen)}  # fmt: skip
+                                 "top_k_requested": args.topk, "top_k_exported": len(chosen),
+                                 "library": dse.coverage(run.sampled or cands,
+                                                         run.zinp[0] if run.zinp else None)}  # fmt: skip
     if n_trained < max(3, len(cands) // 4):
         extras["warnings"].append(f"Only {n_trained} of {len(cands)} candidates could be trained within the budget; "
                                   "raise --budget, or lower --zoo / --per-family, or use --seeds N.")  # fmt: skip
@@ -764,11 +808,23 @@ def _report_extras(run: _Run, chosen: list, entries: list) -> dict:
         }  # fmt: skip
     extras["seed_selection"] = {**run.seed_report, "data_card": run.card, "context": args.context or "",
                                 "goal": run.goal, "portfolio": run.port, "scheduler": args.scheduler}  # fmt: skip
+    if run.dse:
+        run.dse.budget(trace)
+        rep = run.dse.report_json({"pool": len(cands), "sampled": len(run.sampled),
+                                   "top1": chosen[0]["cfg"].get("origin", "family")})  # fmt: skip
+        run.dse_report = rep
+        extras["dse"] = {
+            "flags": rep["flags"],
+            "notes": rep["notes"],
+            "report": "search_report.json",
+        }
     if args.meta_store:
         rec = meta.make_record(
             run.plugin.name, run.prof, trace.get("rung1", []), Path(args.data).name,
             card=run.card if len(run.card) > 1 else None, epochs=trace.get("rung1_epochs"),
         )  # fmt: skip
+        if rec and run.dse:
+            rec["dse"] = run.dse.observations(trace)
         if rec:
             meta.append(args.meta_store, rec)
             log(f"[meta] stored this run in {args.meta_store}")
@@ -867,6 +923,8 @@ def _design(args, n_threads, result: dict) -> int:
         _final_retrain(run, chosen, _per_model_epochs(run, chosen), export.RECIPE_EPOCHS)
     extras = _report_extras(run, chosen, entries)
     v, artifacts = _export_and_extras(run, chosen, extras)
+    if run.dse:  # after the export: it refuses a folder that is not empty
+        (Path(args.out) / "search_report.json").write_text(json.dumps(run.dse_report, indent=1))
     spent = f"{clock.now() - run.t0:.0f} epochs, " if run.clock_mode == "work" else ""
     log(f"[done] {spent}{time.time() - run.t_wall:.0f}s  -> {args.out}/leaderboard.md")
     log(

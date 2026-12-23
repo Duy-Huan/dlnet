@@ -427,7 +427,7 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
                  "target": "--target", "plugin": "--plugin", "device": "--device", "threads": "--threads",
                  "zoo": "--zoo", "evolve": "--evolve", "per_family": "--per-family", "seed": "--seed",
                  "cv_splits": "--cv-splits", "max_params": "--max-params", "rung_score": "--rung-score",
-                 "rungs": "--rungs", "task": "--task", "x_key": "--x-key",
+                 "rungs": "--rungs", "dse": "--dse", "task": "--task", "x_key": "--x-key",
                  "y_key": "--y-key", "cube_key": "--cube-key", "gt_key": "--gt-key", "patch": "--patch",
                  "pca": "--pca", "split": "--split", "scale": "--scale", "sr_patch": "--sr-patch",
                  "degrade": "--degrade"}  # fmt: skip

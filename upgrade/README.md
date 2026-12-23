@@ -45,7 +45,7 @@ Dashboard layout for owner review: [ui-layout-proposal.md](ui-layout-proposal.md
 | [v2.11.0](v2.11.0.md) | Experiment worktrees: one agent per experiment, merge into main only when it passes | in-progress | exp-worktree | v2.10.0 | - |
 | [v2.12.0](v2.12.0.md) | Module library expansion: the source of design breakthroughs | in-progress | - | v2.5.0 | - |
 | [v2.13.0](v2.13.0.md) | Diffusion blocks and diffusion restoration for HSI | approved | - | v2.12.0 | - |
-| [v2.14.0](v2.14.0.md) | Search at library scale: predictor-guided design space exploration | approved | - | v2.12.0 | - |
+| [v2.14.0](v2.14.0.md) | Search at library scale: predictor-guided design space exploration | in-progress | dse-predictor | v2.12.0 | - |
 | [v2.15.0](v2.15.0.md) | Design studies: ablation, statistics and design insights | approved | - | v2.9.0 | - |
 | [v2.16.0](v2.16.0.md) | Novelty check and design cartography | approved | - | v2.12.0 | - |
 | [v2.17.0](v2.17.0.md) | Reproducible research pack | approved | - | v2.15.0 | - |

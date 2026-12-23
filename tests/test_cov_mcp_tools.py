@@ -114,6 +114,17 @@ def test_design_arguments(svc):
     )
 
 
+def test_design_tool_passes_the_dse_parts(svc):
+    (svc.ws.root / "data" / "x.csv").write_text("a,y\n1,0\n")
+    argv = svc._design_argv({"data": "data/x.csv", "target": "y", "dse": "predictor,qd"}, "design",
+                            svc.ws.root / "runs" / "r")  # fmt: skip
+    assert argv[argv.index("--dse") + 1] == "predictor,qd"
+    off = svc._design_argv(
+        {"data": "data/x.csv", "target": "y"}, "design", svc.ws.root / "runs" / "r"
+    )
+    assert "--dse" not in off
+
+
 def test_plan_tool_runs_a_plan(svc, tabular_csv):
     import shutil
 

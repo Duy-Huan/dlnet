@@ -460,6 +460,27 @@ python -m dlnet design --data b.npz --meta-store runs.jsonl   # uses the experie
 
 Each run appends a line to `runs.jsonl`. From 3 runs of the same plugin onward, the most similar datasets vote on the order of model families and DLNet builds a **portfolio** (a set of complementary families, the algorithm of Auto-sklearn 2.0). This is the most effective way to make seed selection gradually better on your own data.
 
+### Search at library scale (`--dse`)
+
+With a large module library the default search (one successive-halving bracket, one round of mutation) covers a small part of the space. `--dse` adds learned parts to it; it is **off by default**, and the default search stays as it is unless the stored comparison in `examples/search_scale/results.md` says otherwise (it does not so far; see `doc/algorithms.md` section 8).
+
+```bash
+python -m dlnet design --data a.npz --meta-store runs.jsonl --dse all      # all parts
+python -m dlnet design --data b.npz --meta-store runs.jsonl --dse predictor,qd
+python -m dlnet design --data c.npz --scheduler hyperband --dse bohb      # model-based Hyperband
+```
+
+- `predictor`: an ensemble of small networks over the path encoding of the architectures, trained on the runs of **other** datasets in `--meta-store` and on this run's own measurements, orders the pool and chooses which evolution children to train (6 times as many are proposed as trained).
+- `bohb`: with `--scheduler hyperband`, the next bracket takes the candidates whose density ratio l(x)/g(x) is highest (BOHB).
+- `lc`: at each rung the candidates that are trained longer are chosen by a model of the final score built from their learning curve (needs stored curves).
+- `qd`: promotion and evolution parents are spread over cells (family, size, cost), so the search does not collapse onto one family.
+- `motifs`: stages and blocks of the best candidates are reused as units of mutation and crossover.
+
+The predictor never sees the dataset it is designing (it is dropped from the store by name), never a test score, and never the validation score of the candidate it predicts. With fewer than 10 stored observations a part does nothing and says so (`[dse] ... fallback` in the log, `notes` in `search_report.json`); the same seed and budget in epochs give the same proposals. The first run on a new `--meta-store` therefore behaves like the default search and fills the store; later runs on other datasets use it.
+
+Output: `search_report.json` next to `leaderboard.json` (proposals with predicted and measured scores, epochs per fidelity, motif library, archive). `leaderboard.json` always has `search_coverage.library` (share of the registered ops, tags and kinds that the search sampled and the ops never sampled). In the dashboard the option appears on the design form (Search group) like every CLI option; for an AI agent the MCP tool `dlnet_design` takes `dse`.
+
+
 ## 11. Other commands
 
 ```bash

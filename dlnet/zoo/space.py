@@ -487,6 +487,41 @@ def offspring(parents, n, seed, max_params, train=None, exclude=()):
     return out
 
 
+def motif_children(parents, n, seed, max_params, library, train=None, exclude=()):
+    """`n` children made of motifs (dlnet/zoo/motifs.py): a motif of the library replaces or is
+    inserted into a parent (mutation), or a stage of a second parent is swapped in (crossover,
+    probability 0.3 with two parents). Every child is checked like any other candidate."""
+    from . import motifs
+
+    rng = np.random.default_rng(seed)
+    if not parents or not library.items:
+        return []
+    p0 = parents[0]
+    kind, dims, out_dim, head = (
+        p0["input"]["kind"], tuple(p0["input"]["dims"]), p0["out_dim"], p0.get("head", "cls"),
+    )  # fmt: skip
+    train = train or {k: [p0[k]] for k in ("lr", "wd", "batch") if k in p0}
+    seen = set(exclude) | {core.signature(p["spec"]) for p in parents}
+    out, tries = [], 0
+    while len(out) < n and tries < 60 * n:
+        tries += 1
+        a = _pick(rng, parents)
+        if len(parents) > 1 and rng.random() < 0.3:
+            res = motifs.crossover(a["spec"], _pick(rng, parents)["spec"], rng)
+            res = (res, "motif_crossover") if res else None
+        else:
+            res = motifs.mutate(a["spec"], library, rng)
+        if not res or core.signature(res[0]) in seen:
+            continue
+        c = _candidate(res[0], kind, dims, out_dim, head, train, rng, max_params,
+                       f"{res[1]}<-{a['family']}")  # fmt: skip
+        if c:
+            c.update({k: a[k] for k in ("lr", "wd", "batch") if k in a})
+            seen.add(core.signature(res[0]))
+            out.append(c)
+    return out
+
+
 def tournament(population, S: int, rng):
     """Parent selection of aging evolution (Real et al., AAAI 2019, arXiv:1802.01548, Algorithm 1):
     S members drawn uniformly WITH replacement; the one with the highest validation score wins."""

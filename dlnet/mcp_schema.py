@@ -182,6 +182,8 @@ DESIGN_ARGS = {**DATA_ARGS,
           "rung_score": {**S, "enum": ["val", "tse", "val+tse"], "description": "how successive halving ranks "
                          "a rung: validation, training speed estimate, or both"},
           "rungs": {**S, "description": "epochs at the end of each rung, e.g. 1,4,12,30"},
+          "dse": {**S, "description": "design space exploration at library scale (off by default): all, or a "
+                  "comma list of predictor, bohb, lc, qd, motifs; writes search_report.json"},
           "per_family": I, "seed": I, "cv_splits": I, "max_params": I,
           "device": {**S, "description": "auto | cpu | cuda | cuda:1 | mps"}, "threads": I,
           "papers": {**A, "items": S, "description": "paper cards (.yaml) or folders of cards in the workspace"},

@@ -267,6 +267,14 @@ def _search_options(d) -> None:
         "rung, best with --rung-score tse); scheduler sh only",
     )  # fmt: skip
     g.add_argument(
+        "--dse", default="", metavar="PARTS",
+        help="design space exploration at library scale (off by default; doc/algorithms.md, 'Search at "
+        "library scale'): all, or a comma list of predictor (BANANAS ensemble orders the pool and the "
+        "evolution children), bohb (model-based Hyperband), lc (learning-curve promotion), qd "
+        "(quality-diversity selection), motifs (stage/block patterns as mutation units); with "
+        "--meta-store the predictor learns from the runs on other datasets; writes search_report.json",
+    )  # fmt: skip
+    g.add_argument(
         "--seeds", type=int, default=0,
         help="keep only this many seed architectures (data-aware ranking); 0 = keep all, ranked",
     )  # fmt: skip

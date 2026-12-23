@@ -14,6 +14,15 @@ The tool is for internal use, so **licenses are not considered** when taking mod
 | [qubvel-org/segmentation_models_pytorch](https://github.com/qubvel-org/segmentation_models_pytorch) (segmentation decoders) | PyPI `segmentation-models-pytorch==0.6.0` | MIT |
 | [Project-MONAI/MONAI](https://github.com/Project-MONAI/MONAI) (2-D/3-D medical imaging) | PyPI `monai==1.6.1` | Apache-2.0 |
 
+## Algorithms read for v2.14.0 (design space exploration; code under `ref/optimazeDL/official_code/`, not copied into `dlnet/`)
+
+| Source | Commit read | License | Used for |
+|---|---|---|---|
+| [naszilla/bananas](https://github.com/naszilla/bananas) (BANANAS, arXiv:1910.11858) | `e2c12ade9e290e309e206fc3c8f97a373a136a81` | Apache-2.0 | `acquisition_functions.py` `its` (independent Thompson sampling, eq. 5.5) and `meta_neural_net.py` (dense predictor, Adam lr 0.01, 200 epochs, batch 32): `dlnet/dse.py` |
+| [automl/HpBandSter](https://github.com/automl/HpBandSter) (BOHB, arXiv:1807.01774) | `0ec0ce23448ae7f27c0868b35a7086bc6d0fba2a` | BSD-3-Clause | `config_generators/bohb.py` (top 15 %, random fraction 1/3, min points = dim + 1, bandwidth floor 1e-3, the l / g criterion): `dlnet/dse.py` |
+| [statsmodels/statsmodels](https://github.com/statsmodels/statsmodels) | `d8aa0ff5633500cb978a57bd9c8104dab4741c0a` | BSD-3-Clause | the product kernel of `KDEMultivariate` (`gpke`, Gaussian and Aitchison-Aitken kernels, the normal-reference bandwidth) that HpBandSter uses; re-written in numpy because statsmodels is not a dependency |
+| Domhan, Springenberg, Hutter, IJCAI 2015 (paper only, `ref/optimazeDL/hp_learning-curve-extrapolation-domhan_ijcai2015.pdf`) | - | - | the pow3 learning curve (Table 1); one least-squares fit instead of their MCMC ensemble |
+
 ## Ported into the zoo
 
 | Source | Original class | Op in the zoo |
