@@ -109,7 +109,7 @@ def test_settings_fill_the_defaults_and_refuse_nonsense():
     assert (
         diffusion.settings(None)["steps"] == 20 and diffusion.settings({"steps": 5})["eta"] == 0.0
     )
-    for bad in ({"steps": 0}, {"steps": 1001}, {"loss": "l3"}):
+    for bad in ({"steps": 0}, {"steps": 1001}, {"loss": "l3"}, {"prediction": "v"}):
         with pytest.raises(ValueError):
             diffusion.settings(bad)
 
@@ -150,10 +150,54 @@ def _oracle(x0):
 
 
 @pytest.mark.parametrize("steps", [1, 4, 20, 1000])
-def test_ddim_with_the_exact_noise_estimate_recovers_the_data(sched, steps):
+@pytest.mark.parametrize("clip", [False, True])
+def test_ddim_with_the_exact_noise_estimate_recovers_the_data(sched, steps, clip):
     x0 = torch.rand(2, 3, 6, 6) * 2 - 1
-    out = diffusion.ddim_sample(_oracle(x0), x0, sched, steps, torch.Generator().manual_seed(1))
+    out = diffusion.ddim_sample(
+        _oracle(x0), x0, sched, steps, torch.Generator().manual_seed(1), prediction="eps", clip=clip
+    )
     assert float((out - x0).abs().max()) < (5e-3 if steps == 1 else 1e-4)
+
+
+@pytest.mark.parametrize("prediction", ["x0", "x0_res", "eps"])
+def test_every_parameterisation_recovers_the_data_from_its_exact_output(sched, prediction):
+    x0, cond = torch.rand(2, 3, 6, 6) * 2 - 1, torch.rand(2, 3, 6, 6) * 2 - 1
+
+    def model(packed):
+        xt, g = packed[:, :3], packed[:, -1, 0, 0].reshape(-1, 1, 1, 1)
+        eps = (xt - g.sqrt() * x0) / (1 - g).sqrt()
+        return {"eps": eps, "x0": x0, "x0_res": x0 - cond}[prediction]
+
+    out = diffusion.ddim_sample(
+        model, cond, sched, 10, torch.Generator().manual_seed(1), prediction=prediction
+    )
+    assert float((out - x0).abs().max()) < 1e-4
+
+
+def test_the_training_target_and_the_conversion_are_inverse_of_each_other():
+    x0, cond, noise = torch.randn(3, 2, 4, 4), torch.randn(3, 2, 4, 4), torch.randn(3, 2, 4, 4)
+    g = 0.3
+    xt = math.sqrt(g) * x0 + math.sqrt(1 - g) * noise
+    for prediction in diffusion.PREDICTIONS:
+        out = diffusion.target_of(x0, noise, cond, prediction)
+        assert torch.allclose(diffusion.x0_of(out, xt, cond, g, prediction), x0, atol=1e-5)
+
+
+def test_the_sampler_output_stays_in_range_for_a_network_that_returns_nonsense(sched):
+    cond = torch.rand(2, 3, 6, 6) * 2 - 1
+    for prediction in diffusion.PREDICTIONS:
+        out = diffusion.ddim_sample(
+            lambda p: 50 * torch.randn_like(p[:, :3]), cond, sched, 4,
+            torch.Generator().manual_seed(0), prediction=prediction,
+        )  # fmt: skip
+        assert float(out.abs().max()) <= 1.0 + 1e-5  # rounding of sqrt(g) x0 / sqrt(g)
+    with pytest.raises(ValueError, match="prediction"):
+        diffusion.ddim_sample(lambda p: p[:, :3], cond, sched, 2, None, prediction="v")
+
+
+def test_sampler_args_follow_the_config():
+    assert diffusion.sampler_args(None) == {"eta": 0.0, "prediction": "x0_res", "clip": True}
+    assert diffusion.sampler_args({"prediction": "eps", "clip": 0})["clip"] is False
 
 
 def test_ddim_step_matches_eq_12_and_the_ddpm_posterior_at_eta_1(sched):
@@ -250,12 +294,14 @@ def test_the_trainer_refuses_fusion():
         diffusion.DiffusionTrainer(tiny_model(data), data, diffusion={})
 
 
-def test_the_loss_is_sr3_noise_prediction_with_l1_or_l2():
+def test_the_loss_is_sr3_noise_prediction_with_l1_or_l2():  # prediction="eps" is SR3 as published
     data = tiny_data()
     model = tiny_model(data)
     losses = {}
     for kind in ("l1", "l2"):
-        tr = diffusion.DiffusionTrainer(model, data, diffusion={"loss": kind}, batch=4, seed=3)
+        tr = diffusion.DiffusionTrainer(
+            model, data, diffusion={"loss": kind, "prediction": "eps"}, batch=4, seed=3
+        )
         idx = torch.arange(2)  # the two training tiles
         xb, yb = tr.batch_of(tr.split("Xtr"), idx), tr.batch_of(tr.split("ytr"), idx)
         losses[kind] = float(tr._batch_loss(xb, yb).detach())
@@ -288,13 +334,18 @@ def test_training_is_repeatable_and_ema_is_updated():
 
 def test_evaluate_is_the_metrics_of_ddim_samples_and_repeats():
     data = tiny_data()
-    tr = diffusion.DiffusionTrainer(tiny_model(data), data, diffusion={"steps": 2}, batch=4, seed=0)
+    tr = diffusion.DiffusionTrainer(
+        tiny_model(data), data, diffusion={"steps": 2, "prediction": "x0"}, batch=4, seed=0
+    )  # x0 keeps the random head, so the sample depends on the noise it starts from
     first = tr.evaluate("va")
     again = tr.evaluate("va")
     assert first == again and set(first) >= {"psnr", "sam", "ssim", "ergas", "score"}
     assert first["score"] == first["psnr"] and tr.last_eval_seconds > 0
     tr2 = diffusion.DiffusionTrainer(
-        tiny_model(data), data, diffusion={"steps": 2, "sample_seed": 5}, batch=4
+        tiny_model(data),
+        data,
+        diffusion={"steps": 2, "sample_seed": 5, "prediction": "x0"},
+        batch=4,
     )
     assert tr2.evaluate("va") != first  # another sampler seed: other noise, other cube
 
@@ -387,3 +438,93 @@ def test_save_artifacts_keeps_the_diffusion_block_for_predict(tmp_path):
     assert "diffusion" not in json.loads((tmp_path / "preprocess.json").read_text())
     core.save_artifacts(model, data, tmp_path, diffusion={"steps": 7})
     assert json.loads((tmp_path / "preprocess.json").read_text())["diffusion"] == {"steps": 7}
+
+
+# ------------------------------------------------- what the parameterisation does on a cube
+
+
+def _psnr(a, b):
+    return float(core.compute_metrics(a, b, "super_resolution", "psnr", 2)["psnr"])
+
+
+def test_the_network_starts_at_the_condition():
+    """x0_res with a zero-start head: step 0 is the bicubic cube (clipped), not noise."""
+    data = tiny_data()
+    tr = diffusion.DiffusionTrainer(tiny_model(data), data, diffusion={"steps": 3}, batch=4)
+    assert all(float(v.abs().max()) < 0.05 for v in tr.model.head.parameters())  # scaled down
+    assert all(torch.equal(tr.ema.shadow[k], v) for k, v in tr.model.named_parameters())
+    X = tr.split("Xva")
+    cond = 2 * diffusion.upsample_condition(X.float(), 2) - 1
+    out = diffusion.ddim_sample(
+        tr.model.eval(), cond, tr.sched, 3, torch.Generator().manual_seed(0), prediction="x0_res"
+    )
+    assert float((out - cond.clamp(-1, 1)).abs().max()) < 0.05  # bicubic quality at step 0
+    eps_tr = diffusion.DiffusionTrainer(
+        tiny_model(data), data, diffusion={"prediction": "eps"}, batch=4
+    )
+    assert any(float(p.abs().sum()) > 0 for p in eps_tr.model.head.parameters())  # not touched
+
+
+def test_training_loss_goes_down_with_more_bands_than_width():
+    yy, xx = np.mgrid[0:32, 0:32] / 32  # a texture the bicubic condition misses, spectrally rank 2
+    pattern = np.stack([np.sin(40 * xx) * np.cos(37 * yy), np.sin(25 * xx + 30 * yy)], -1)
+    mix = np.random.default_rng(0).random((2, 12)) + 0.2
+    cube = ((pattern @ mix) * 0.2 + 0.5).astype(np.float32)
+    data = hsi_sr_data.build(cube[None], scale=2, patch=16, seed=0)
+    tr = diffusion.DiffusionTrainer(
+        tiny_model(data, "adaln_net", width=8), data, diffusion={}, batch=4, lr=2e-3, seed=0
+    )
+    tr.fit(120)
+    first, last = tr.epoch_losses[0], float(np.mean(tr.epoch_losses[-5:]))
+    assert last < 0.7 * first
+
+
+def test_a_short_run_on_a_smooth_cube_stays_near_bicubic_and_the_package_scores_the_same(
+    monkeypatch,
+):
+    """The sample of a briefly trained network is within a few dB of bicubic (not at 5 dB), and
+    the exported-package path (inference.sample_tiles) scores exactly what the search measured."""
+    import sys
+
+    from dlnet import inference
+
+    monkeypatch.setitem(sys.modules, "diffusion", diffusion)  # the exported package's flat import
+    data = tiny_data()
+    tr = diffusion.DiffusionTrainer(
+        tiny_model(data, "ddpm_resnet", 16), data, diffusion={"steps": 4}, batch=4, lr=1e-3, seed=0
+    )
+    tr.fit(150)
+    got = tr.evaluate("te")
+    bicubic = diffusion.upsample_condition(torch.as_tensor(data["Xte"]).float(), 2).numpy()
+    base = _psnr(data["y_raw"]["te"], bicubic)
+    assert got["psnr"] > base - 4.0, (got["psnr"], base)
+    with tr.ema.applied(tr.model):
+        tiles = inference.sample_tiles(
+            tr.model.eval(), {"diffusion": tr.dcfg, "preprocess": {"scale": 2}}, data["Xte"],
+            seed=int(tr.dcfg["sample_seed"]),
+        )  # fmt: skip
+    again = core.compute_metrics(
+        data["y_raw"]["te"], tiles.numpy(), data["task"], data["primary"], 2
+    )
+    assert again == got
+
+
+def test_the_probe_forward_times_a_warm_forward(monkeypatch):
+    data = tiny_data()
+    tr = diffusion.DiffusionTrainer(tiny_model(data), data, diffusion={}, batch=4)
+    calls = []
+    real = tr.model.forward
+    monkeypatch.setattr(tr.model, "forward", lambda x: (calls.append(1), real(x))[1])
+    assert tr._probe_forward() > 0 and len(calls) == 2  # one warm-up, one timed
+
+
+@pytest.mark.parametrize("family", ["dit_sr", "sr3_unet", "ddpm_resnet", "adaln_net"])
+def test_the_start_is_not_a_dead_zero_every_layer_gets_a_gradient_at_step_0(family):
+    """Zero-start layers in a row (DiT's final layer, the head) must not freeze the model."""
+    data = tiny_data()
+    tr = diffusion.DiffusionTrainer(tiny_model(data, family, 16), data, diffusion={}, batch=4)
+    idx = torch.arange(2)
+    xb, yb = tr.batch_of(tr.split("Xtr"), idx), tr.batch_of(tr.split("ytr"), idx)
+    tr._batch_loss(xb, yb).backward()
+    live = [n for n, p in tr.model.body.named_parameters() if p.grad is not None and p.grad.any()]
+    assert live, "no gradient reaches the body: two zero-start layers in a row"

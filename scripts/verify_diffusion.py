@@ -107,7 +107,14 @@ def ddim(repo: str) -> bool:
                 )  # the same stream: x_T first, then the noise of every step
                 with torch.no_grad():
                     out = diffusion.ddim_sample(
-                        lambda p: net(p[:, :3]), torch.zeros(2, 3, 6, 6), sched, steps, g, eta
+                        lambda p: net(p[:, :3]),
+                        torch.zeros(2, 3, 6, 6),
+                        sched,
+                        steps,
+                        g,
+                        eta,
+                        prediction="eps",
+                        clip=False,
                     )
                 ok &= report(
                     f"DDIM {steps:>2} steps, eta {eta:g} vs ermongroup/ddim", ref, out, 1e-5

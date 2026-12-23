@@ -103,7 +103,7 @@ if json.load(open(Path(__file__).parent.parent / "config.yaml"))["arch"].get("di
 
         def draw(seed):
             g = torch.Generator().manual_seed(seed)
-            return diffusion.ddim_sample(m, cond, sched, 2, g)
+            return diffusion.ddim_sample(m, cond, sched, 2, g, **diffusion.sampler_args(s))
 
         assert draw(1).shape == (2, bands, h, w)
         assert torch.equal(draw(1), draw(1))

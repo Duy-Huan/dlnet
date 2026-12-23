@@ -67,9 +67,20 @@ DEFAULTS = {
     "steps": 20,  # DDIM sampling steps
     "eta": 0.0,  # 0: deterministic DDIM
     "loss": "l1",  # SR3 eq. 6, p = 1
+    # What the network outputs. "eps": the noise (DDPM / SR3 as published). "x0": the clean cube
+    # (x-prediction: Salimans & Ho 2022, arXiv:2202.00512 sec. 4; Li & He 2025, arXiv:2511.13720).
+    # "x0_res": the clean cube minus the upsampled condition, i.e. the network output is added to
+    # the condition (the residual of SRDiff, Li et al. 2021, arXiv:2104.14951, but only added to
+    # the network output: SRDiff diffuses the residual itself, here the diffusion state stays the
+    # cube). The default: noise prediction needs `bands` outputs of full rank per pixel and, with
+    # no clipping, the first DDIM step multiplies its error by 1 / sqrt(gamma_T) (about 100).
+    "prediction": "x0_res",
+    "clip": True,  # clip the predicted x0 to [-1, 1] at every sampling step (DDPM, SR3 samplers)
     "ema": 0.999,
     "sample_seed": 0,
 }
+PREDICTIONS = ("x0_res", "x0", "eps")
+HEAD_START = 1e-2  # scale of the output head at the start of x0_res training
 EVAL_BATCH = 16  # validation tiles sampled together
 
 
@@ -80,6 +91,10 @@ def settings(d: dict | None) -> dict:
         raise ValueError(f"diffusion steps must be in [1, {out['timesteps']}], got {out['steps']}")
     if out["loss"] not in ("l1", "l2"):
         raise ValueError(f"diffusion loss must be l1 or l2, got {out['loss']!r}")
+    if out["prediction"] not in PREDICTIONS:
+        raise ValueError(
+            f"diffusion prediction must be one of {PREDICTIONS}, got {out['prediction']!r}"
+        )
     return out
 
 
@@ -171,19 +186,56 @@ def ddim_step(x, eps, g: float, g_next: float, eta: float = 0.0, noise=None):
     return out if noise is None else out + sigma * noise
 
 
+def target_of(x0, noise, cond, prediction: str):
+    """What the network is trained to output (the L1 / L2 loss target) for `prediction`."""
+    if prediction == "eps":
+        return noise
+    return x0 - cond if prediction == "x0_res" else x0
+
+
+def x0_of(out, x, cond, g: float, prediction: str):
+    """The clean cube a network output stands for, at noise level gamma = g. The one place that
+    converts: training targets (`target_of`), validation, the exported package and `predict.py`
+    all go through the sampler that calls it. eps: x0 = (x - sqrt(1 - g) eps) / sqrt(g)."""
+    if prediction == "eps":
+        return (x - math.sqrt(1.0 - g) * out) / math.sqrt(g)
+    return out + cond if prediction == "x0_res" else out
+
+
+def sampler_args(cfg: dict) -> dict:
+    """The sampler keywords of a diffusion block of a config (`ddim_sample(..., **sampler_args)`)."""
+    s = settings(cfg)
+    return {"eta": s["eta"], "prediction": s["prediction"], "clip": bool(s["clip"])}
+
+
 @torch.no_grad()
-def ddim_sample(model, cond, sched: Schedule, steps: int, generator, eta: float = 0.0):
+def ddim_sample(
+    model, cond, sched: Schedule, steps: int, generator, eta: float = 0.0,
+    prediction: str = "x0_res", clip: bool = True,
+):  # fmt: skip
     """Deterministic DDIM sampling (eta = 0) of y_0 given the upsampled condition `cond` in [-1, 1].
 
-    `model(packed)` returns the noise estimate. The sampler draws y_T and (for eta > 0) the
-    per-step noise from `generator` (a CPU generator): same generator state, same cube."""
+    `model(packed)` returns what `prediction` says. With `clip` the predicted x0 is clipped to
+    [-1, 1] and eps is recomputed from it before the DDIM step (the DDPM and SR3 samplers clip x0
+    in the same way). `prediction="eps", clip=False` is the plain DDIM of ermongroup/ddim
+    (`generalized_steps`), which scripts/verify_diffusion.py compares with. The sampler draws y_T
+    and (for eta > 0) the per-step noise from `generator` (a CPU generator)."""
+    if prediction not in PREDICTIONS:
+        raise ValueError(f"prediction must be one of {PREDICTIONS}, got {prediction!r}")
     seq = tau(sched.T, steps)
     n, dev = cond.shape[0], cond.device
     x = torch.randn(cond.shape, generator=generator).to(dev, cond.dtype)
     for i, j in zip(reversed(seq), reversed([-1, *seq[:-1]]), strict=True):
         g = float(sched.gammas[i])
         g_next = float(sched.gammas[j]) if j >= 0 else 1.0  # step -1 is the data: gamma = 1
-        eps = model(pack(x, cond, torch.full((n,), g))).float()
+        out = model(pack(x, cond, torch.full((n,), g))).float()
+        if prediction == "eps" and not clip:
+            eps = out
+        else:
+            x0 = x0_of(out, x, cond, g, prediction)
+            if clip:
+                x0 = x0.clamp(-1.0, 1.0)
+            eps = (x - math.sqrt(g) * x0) / math.sqrt(1.0 - g)
         noise = torch.randn(x.shape, generator=generator).to(dev, x.dtype) if eta else None
         x = ddim_step(x, eps, g, g_next, eta, noise)
     return x
@@ -245,7 +297,16 @@ class DiffusionTrainer(_core.Trainer):
             raise ValueError("diffusion supports the super-resolution task only")
         self.dcfg = settings(diffusion)
         self.sched = Schedule.from_config(self.dcfg)
-        self.ema = EMA(model, self.dcfg["ema"])
+        if self.dcfg["prediction"] == "x0_res":  # start near the condition: the output starts ~ 0
+            # Not exactly 0: DiT's final layer and the U-Net's blocks already start at zero, and
+            # two zero layers in a row pass no gradient to each other (the model would not move).
+            head = getattr(model, "head", None)
+            for p in head.parameters() if head is not None else ():
+                with torch.no_grad():
+                    p.mul_(HEAD_START)
+                    if p.dim() == 1:
+                        p.zero_()
+        self.ema = EMA(model, self.dcfg["ema"])  # after the zero start: same weights
         self.scale = int(data["scale"])
         self.last_eval_seconds = 0.0
         if self.dcfg["loss"] == "l2":
@@ -265,7 +326,7 @@ class DiffusionTrainer(_core.Trainer):
         g = gamma.to(x0.device).reshape(-1, 1, 1, 1)
         xt = g.sqrt() * x0 + (1.0 - g).sqrt() * noise
         out = self.model(pack(xt, cond, gamma))
-        return self.loss_fn(out.float(), noise)
+        return self.loss_fn(out.float(), target_of(x0, noise, cond, self.dcfg["prediction"]))
 
     def _after_step(self):
         self.ema.update(self.model)
@@ -306,10 +367,18 @@ class DiffusionTrainer(_core.Trainer):
         cond = upsample_condition(self.batch_of(X, idx).float(), self.scale)
         packed = pack(cond, cond, torch.full((len(idx),), 0.5))
         self.model.eval()
-        t0 = time.time()
         with torch.no_grad(), self._autocast():
+            self.model(packed)  # warm-up (kernel selection, allocator)
+            self._sync()
+            t0 = time.time()
             self.model(packed)
+            self._sync()
         return time.time() - t0
+
+    def _sync(self) -> None:
+        """Wait for the GPU: without it the clock only times the kernel launches."""
+        if self.device.type == "cuda":  # pragma: no cover - needs a CUDA GPU (CI has none)
+            torch.cuda.synchronize(self.device)
 
     @torch.no_grad()
     def evaluate(self, split: str) -> dict:
@@ -329,7 +398,9 @@ class DiffusionTrainer(_core.Trainer):
                     - 1
                 )
                 with self._autocast():
-                    x = ddim_sample(self.model, cond, self.sched, self.steps, gen, self.dcfg["eta"])
+                    x = ddim_sample(
+                        self.model, cond, self.sched, self.steps, gen, **sampler_args(self.dcfg)
+                    )
                 outs.append(((x.clamp(-1, 1) + 1) / 2).float().cpu())
         self.last_eval_seconds = time.time() - t0
         if _mode() == "work":

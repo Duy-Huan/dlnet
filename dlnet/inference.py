@@ -187,7 +187,9 @@ def sample_tiles(model, meta, X, device="cpu", seed=0, steps=None, batch=16):
         idx = torch.arange(i, min(i + batch, len(X)))
         xb = (X[idx] if hasattr(X, "map_shape") else X[i : i + batch]).to(device)
         cond = 2 * diffusion.upsample_condition(xb.float(), scale) - 1
-        x = diffusion.ddim_sample(model, cond, sched, diffusion_steps(meta, steps), gen, cfg["eta"])
+        x = diffusion.ddim_sample(
+            model, cond, sched, diffusion_steps(meta, steps), gen, **diffusion.sampler_args(cfg)
+        )
         outs.append(((x.clamp(-1, 1) + 1) / 2).float().cpu())
     return torch.cat(outs)
 
