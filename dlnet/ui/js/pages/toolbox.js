@@ -11,12 +11,12 @@ const domainLabel = (d) => S.dict["toolbox.domain." + d] || d;
 
 /** The tree: one expandable item per domain, its functions below. Roving tabindex, arrow keys move,
  * Right/Left open and close a domain, Enter or Space picks. */
-function tree(cat, current, open, pick) {
+function tree(cat, current, open, pick, searching) {
   const root = h("ul", { class: "tree", role: "tree", "aria-label": t("toolbox.tree") });
   for (const dom of cat.domains) {
     const funcs = cat.functions.filter((f) => f.domain === dom.name);
     if (!funcs.length) continue;
-    const isOpen = open.has(dom.name);
+    const isOpen = searching || open.has(dom.name);  // a search shows every domain that has a match
     const group = h("ul", { role: "group", hidden: isOpen ? null : true });
     for (const f of funcs) {
       group.append(h("li", { role: "none" }, h("button", {
@@ -53,12 +53,38 @@ function tree(cat, current, open, pick) {
   return root;
 }
 
+/** What the nn domain adds: kinds, parameters, source with licence, cross-check, size and the vendor command. */
+function nnFacts(f) {
+  const cc = f.crosscheck || {};
+  const inst = f.instance || {};
+  const rows = [
+    [t("toolbox.nn.kinds"), f.kinds_in.join(", ") + " \u2192 " + f.kind_out],
+    [t("toolbox.nn.licence"), String(f.licence)],
+    [t("toolbox.nn.crosscheck"), cc.status + (cc.evidence ? " (" + cc.evidence + ")" : "")],
+    [t("toolbox.nn.instance"), (inst.kind || "") + " " + JSON.stringify(inst.dims) + " \u2192 " + JSON.stringify(inst.out_dims)
+      + "; " + f.n_params.toLocaleString("en-US") + " " + t("toolbox.nn.params") + "; "
+      + (f.flops === null ? t("toolbox.nn.flops_none") : f.flops.toLocaleString("en-US") + " FLOPs")],
+  ];
+  const params = f.parameters.length
+    ? f.parameters.map((p) => p.name + " = " + JSON.stringify(p.default) + "   " + JSON.stringify(p.choices)).join("\n")
+    : t("toolbox.nn.no_params");
+  const out = [h("h3", {}, t("toolbox.nn.facts")), h("dl", { class: "facts" }, ...rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])),
+    h("h3", {}, t("toolbox.nn.parameters")), h("pre", { class: "code" }, params)];
+  out.push(f.vendorable
+    ? h("div", { class: "row" }, h("code", {}, "dlnet vendor add " + f.name),
+      h("button", { type: "button", onclick: () => copy("dlnet vendor add " + f.name) }, t("toolbox.nn.copy_vendor")),
+      h("button", { type: "button", onclick: () => copy(f.vendor_example) }, t("toolbox.nn.copy_vendored")))
+    : h("p", { class: "hint" }, t("toolbox.nn.not_vendorable", { why: f.vendor_error })));
+  return out;
+}
+
 async function detailPane(name) {
   const f = (await api("GET", "/api/toolbox/fn?name=" + encodeURIComponent(name))).function;
   const kids = [h("h2", { class: "mono" }, f.name), h("p", {}, f.summary),
     h("h3", {}, t("toolbox.signature")), h("pre", { class: "code" }, f.signature)];
   if (f.citation) kids.push(h("h3", {}, t("toolbox.citation")), h("p", { class: "hint" }, f.citation));
   if (f.doc) kids.push(h("h3", {}, t("toolbox.description")), h("pre", { class: "code" }, f.doc));
+  if (f.domain === "nn") kids.push(...nnFacts(f));
   kids.push(h("h3", {}, t("toolbox.example")),
     f.example ? h("pre", { class: "code" }, f.example) : h("p", { class: "hint" }, t("toolbox.no_example")),
     h("div", { class: "row" }, h("button", { type: "button", class: "primary", disabled: f.example ? null : true, onclick: () => copy(f.example) }, t("toolbox.copy_code")),
@@ -94,7 +120,7 @@ export async function viewToolbox(main, rest, params) {
     else put(side, tree(cat, current, open, (name) => {
       if (name) { current = name; history.replaceState(null, "", "#/toolbox?fn=" + encodeURIComponent(name)); showDetail(name); }
       load(true);
-    }));
+    }, !!query));
     if (refocus) {
       const el = side.querySelector(".on") || side.querySelector('[tabindex="0"]');
       if (el) el.focus();

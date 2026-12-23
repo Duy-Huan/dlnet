@@ -90,7 +90,11 @@ def test_catalog_lists_hsi_and_plot_domains(ui):
 def test_catalog_filters_by_domain_and_search(ui):
     st, r = _get(ui, "/api/toolbox?domain=plot")
     assert st == 200 and {f["domain"] for f in r["functions"]} == {"plot"}
-    assert [d["name"] for d in r["domains"]] == ["hsi", "plot"]  # counts stay for the whole tree
+    assert [d["name"] for d in r["domains"]] == [
+        "hsi",
+        "nn",
+        "plot",
+    ]  # counts stay for the whole tree
     st, r = _get(ui, "/api/toolbox?q=confusion")
     assert [f["name"] for f in r["functions"]] == ["plot.confusion_matrix"]
     st, r = _get(ui, "/api/toolbox?q=" + toolbox.list_entries("hsi")[0].name.split(".")[-1])

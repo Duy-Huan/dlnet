@@ -397,7 +397,7 @@ def test_example_open_jupyter_missing_names_the_extra(tmp_path, capsys, monkeypa
             ]
         )
     assert e.value.error_id == "E-JUPYTER-MISSING"
-    assert 'pip install "dlnet[notebook]"' in str(e.value)
+    assert "pip install jupyterlab" in str(e.value)
 
 
 def test_example_open_jupyter_falls_back_to_python_module(tmp_path, capsys, monkeypatch):
