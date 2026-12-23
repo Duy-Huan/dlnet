@@ -224,7 +224,7 @@ def _budget_options(d) -> None:
     add_device_options(g)
     g.add_argument(
         "--threads", type=int, default=0,
-        help="CPU threads for torch, BLAS and OpenMP (0 = auto: free CPUs; fix it for identical reruns)",
+        help="CPU threads for torch, BLAS and OpenMP (0 = auto: free CPUs, or 1 with an epoch budget such as 400ep on a CPU so reruns are identical; set a number to override)",
     )  # fmt: skip
     g.add_argument(
         "--max-flops", help="drop candidates above this many forward FLOPs per sample, e.g. 50M"

@@ -47,6 +47,13 @@ def commit(
     msg = message.strip()
     if not msg:
         raise GitError("commit message must not be empty")
+    if conflicts := status(root)["conflicts"]:
+        raise GitError(
+            "cannot commit in an unresolved merge; conflicted file(s): "
+            + ", ".join(conflicts)
+            + "; fix them with `dlnet git resolve`, then finish the merge with "
+            "`dlnet git resolve --complete`"
+        )
     if files:
         run_git(root, ["add", "--", *files])
     elif all_files:

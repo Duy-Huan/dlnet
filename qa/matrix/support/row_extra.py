@@ -362,6 +362,12 @@ def _ide(ctx, call, cli, Res):
         return Res(
             False, "the busy port was refused without a readable message: " + r.text[-300:], r.rc
         )
+    if "in use by" not in r.text:
+        return Res(
+            False,
+            "the refusal does not name the holder of the port (BUG-020): " + r.text[-300:],
+            r.rc,
+        )
     return Res(True, "refused: " + r.text.strip()[-300:], 0)
 
 
@@ -373,15 +379,11 @@ def judge_extra(ctx, res) -> str | None:
         word = "not installed" if f == "gh-missing" else "log"
         if "gh" not in low or word not in low:
             return f"the refusal does not say what is wrong with gh ({word!r}): {res.text[-300:]}"
-    if f == "git-conflict" and res.ok and ctx.a.operation == "git-commit":
-        shown = subprocess.run(
-            ["git", "-C", str(ctx.proj), "show", "HEAD:notes.txt"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if "<<<<<<<" in shown.stdout:
-            return "git commit exited 0 in an unresolved merge and committed notes.txt WITH conflict markers (BUG-019)"
+    if f == "git-conflict" and ctx.a.operation == "git-commit":
+        if res.ok:
+            return "git commit exited 0 in an unresolved merge (BUG-019): it must be refused"
+        if "notes.txt" not in res.text or "resolve" not in low:
+            return f"the refusal does not name the conflicted file and `dlnet git resolve`: {res.text[-300:]}"
     if (
         f == "vendor-hand-edited"
         and not res.ok

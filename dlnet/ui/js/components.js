@@ -210,3 +210,14 @@ export function callsTable(calls) {
       h("td", { class: "mono u-font-size-12px" }, c.tool), h("td", { class: "r num" }, fmt(c.seconds, 2)),
       h("td", { class: c.ok ? "good" : "bad" }, c.ok ? "✓ " + t("ai.ok") : "✕ " + t("ai.error")))), 560);
 }
+
+/** A figure the server drew and sanitised (/api/toolbox/*): parsed as XML and imported, never assigned
+ * as HTML, so nothing in it can run. The colours come from the --dlnet-* variables of `.plot-preview`. */
+export function plotFigure(svg, caption) {
+  const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+  const root = doc.documentElement;
+  const ok = root && root.localName === "svg" && !doc.querySelector("parsererror");
+  return h("figure", { class: "plot-figure" },
+    h("div", { class: "plot-preview" }, ok ? document.importNode(root, true) : h("p", { class: "hint" }, t("toolbox.preview_failed"))),
+    caption ? h("figcaption", { class: "hint" }, caption) : null);
+}

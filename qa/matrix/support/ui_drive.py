@@ -8,6 +8,11 @@ The shell it drives (v2.9.0, doc/ui.md, dlnet/ui/js/router.js): a top bar with H
 Editor | Toolbox | Examples | Results, and on the right the Chat toggle (dock), the Jobs popover and
 the Settings gear; the tabs under the bar list the pages of the current section.
 
+Toolbox and Examples (v2.10) have their own walk (`toolbox_page`, `examples_page`): the function tree,
+the search filter, a plot function with its live SVG preview, the Open dialog with the `--jupyter`
+command line shown as text (never started), an example opened into a folder outside the workspace,
+My examples and the link to the Editor page; by click and by keyboard only.
+
 Per page it checks: renders text under one <h1>, no console error / page error / failed request,
 every control has an accessible name, English only. Keyboard: the first Tab stop is the skip link
 and it works, every stop shows a visible focus indicator, there is no keyboard trap, every section
@@ -24,6 +29,9 @@ from pathlib import Path
 
 import lib
 
+OUT_DIR = Path(
+    os.environ.get("DLNET_WORKSPACE", ".")
+).parent  # outside the workspace: examples go here
 SHELL = "/usr/lib64/chromium-browser/headless_shell"
 NON_ENGLISH = re.compile("[\u00c0-\u024f\u1e00-\u1eff]")
 SECTIONS = [  # (nav label, hash): the six sections of the top bar
@@ -455,6 +463,157 @@ def offline_retry(d, rep):
     d.take_problems()
 
 
+def tab_to(pg, pred, tries=80):
+    """Tab until the focused control satisfies `pred(focus_info)`; returns the info or None."""
+    for _ in range(tries):
+        pg.keyboard.press("Tab")
+        f = pg.evaluate(FOCUS_JS) or {}
+        if pred(f):
+            return f
+    return None
+
+
+def toolbox_page(d, rep, keyboard):
+    """Toolbox > Functions: the tree, the search filter, a function with its detail, a plot with its
+    live preview (an inline SVG that holds no script), by click or by keyboard only."""
+    pg, tag = d.page, "keyboard" if keyboard else "mouse"
+    d.take_problems()
+    d.go("#/toolbox")
+    n_all = pg.locator("#view [role=treeitem]").count()
+    rep.check(f"[{tag}] Toolbox lists functions in a tree", n_all > 5, n_all)
+    rep.check(f"[{tag}] Toolbox says how many functions there are",
+              re.search(r"\d+ functions", d.text()) is not None, d.text()[:80])  # fmt: skip
+    if keyboard:
+        to_top(pg)
+        rep.check(f"[{tag}] Tab reaches the search box",
+                  tab_to(pg, lambda f: f.get("id") == "toolbox-q") is not None, "")  # fmt: skip
+        pg.keyboard.type("roc_curve")
+    else:
+        pg.fill("#toolbox-q", "roc_curve")
+    time.sleep(0.8)
+    n_roc = pg.locator("#view [role=treeitem][data-fn]").count()
+    rep.check(f"[{tag}] the search filters the tree", 0 < n_roc < n_all, f"{n_roc} of {n_all}")
+    d.shot(f"{tag}-toolbox-filtered")
+    if keyboard:
+        pg.keyboard.press("Tab")  # one Tab enters the tree (roving tabindex); the arrows walk it
+        found = None
+        for _ in range(10):
+            cur = pg.evaluate(FOCUS_JS) or {}
+            if "roc_curve" in cur.get("name", ""):
+                found = cur
+                break
+            pg.keyboard.press("ArrowDown")
+        rep.check(f"[{tag}] the keyboard reaches the roc_curve item", found is not None, "")
+        pg.keyboard.press("Enter")
+    else:
+        pg.click("#view [role=treeitem][data-fn='plot.roc_curve']")
+    time.sleep(1.5)
+    body = d.text()
+    rep.check(f"[{tag}] a function shows signature, example and Copy as code",
+              all(w in body for w in ("Signature", "Example", "Copy as code")), body[:120])  # fmt: skip
+    rep.check(f"[{tag}] the hash names the function",
+              "fn=plot.roc_curve" in pg.evaluate("location.hash"), pg.evaluate("location.hash"))  # fmt: skip
+    svg = pg.locator("#view .plot-preview svg").count()
+    rep.check(f"[{tag}] a plot function shows its preview (an inline SVG)", svg == 1, svg)
+    risky = pg.evaluate(
+        "document.querySelectorAll('#view .plot-preview script, #view .plot-preview foreignObject,"
+        " #view .plot-preview [onload], #view .plot-preview [onclick]').length"
+    )
+    rep.check(f"[{tag}] the preview holds no script, foreignObject or handler", risky == 0, risky)
+    d.shot(f"{tag}-toolbox-plot-preview")
+    if keyboard:
+        rep.check(f"[{tag}] Tab reaches Copy as code",
+                  tab_to(pg, lambda f: f.get("name") == "Copy as code") is not None, "")  # fmt: skip
+        pg.keyboard.press("Enter")
+    else:
+        pg.click("#view button:has-text('Copy as code')")
+    time.sleep(0.4)
+    rep.check(f"[{tag}] Copy as code answers with a toast",
+              pg.evaluate("document.getElementById('toast').textContent").strip() != "", "")  # fmt: skip
+    probs = d.take_problems()
+    rep.check(f"[{tag}] Toolbox: no console / page / network error", not probs, probs[:3])
+
+
+def examples_page(d, rep, keyboard, out_dir):
+    """Examples: the gallery, the Open dialog with the Jupyter command shown as text, opening an
+    example into a folder, My examples, and the link to the Editor page."""
+    pg, tag = d.page, "keyboard" if keyboard else "mouse"
+    dest = str(Path(out_dir) / f"example-{tag}-{os.getpid()}")  # a new folder on every run
+    d.take_problems()
+    d.go("#/examples")
+    cards = pg.locator("#view article.ex-card").count()
+    rep.check(f"[{tag}] Examples shows a gallery of cards", cards >= 1, cards)
+    if keyboard:
+        to_top(pg)
+        rep.check(f"[{tag}] Tab reaches Open on a card",
+                  tab_to(pg, lambda f: f.get("name") == "Open") is not None, "")  # fmt: skip
+        pg.keyboard.press("Enter")
+    else:
+        pg.click("#view article.ex-card button:has-text('Open')")
+    time.sleep(0.6)
+    rep.check(f"[{tag}] Open shows the dialog", pg.locator(MODAL).count() == 1, "")
+    if keyboard:
+        rep.check(f"[{tag}] Tab reaches the folder field",
+                  tab_to(pg, lambda f: f.get("id") == "ex-dest") is not None, "")  # fmt: skip
+        pg.keyboard.type(dest)
+    else:
+        pg.fill("#ex-dest", dest)
+    cmd = pg.evaluate("document.getElementById('ex-cmd').textContent")
+    rep.check(f"[{tag}] the dialog shows the --jupyter command line as text",
+              cmd.startswith("dlnet example open ") and cmd.endswith("--jupyter") and dest in cmd, cmd)  # fmt: skip
+    d.shot(f"{tag}-examples-open-dialog")
+    if keyboard:
+        rep.check(f"[{tag}] Tab reaches Open example",
+                  tab_to(pg, lambda f: f.get("name") == "Open example") is not None, "")  # fmt: skip
+        pg.keyboard.press("Enter")
+    else:
+        pg.click(f"{MODAL} button:has-text('Open example')")
+    t0, waited = time.time(), "ok"
+    try:  # the notice appears when the copy is done
+        pg.wait_for_function(
+            "() => document.getElementById('view').innerText.toLowerCase().includes('example opened')",
+            timeout=15000,
+        )
+    except Exception as exc:  # noqa: BLE001 - reported below, with the page text
+        waited = f"{type(exc).__name__}: {str(exc)[:160]}"
+    print(
+        f"examples: notice wait {waited} after {time.time() - t0:.1f}s, hash {pg.evaluate('location.hash')}"
+    )
+    rep.check(
+        f"[{tag}] the example is copied into the folder",
+        (Path(dest) / "example.py").is_file(),
+        dest,
+    )
+    view = pg.evaluate("document.getElementById('view').innerText").lower()
+    rep.check(
+        f"[{tag}] the page says the example was opened",
+        "example opened" in view,
+        view[:300].replace("\n", " | "),
+    )
+    d.shot(f"{tag}-examples-opened")
+    link = pg.locator("#view a:has-text('Open in Editor')").first
+    href = link.get_attribute("href") or ""
+    rep.check(f"[{tag}] Open in Editor points at the Editor page with the folder",
+              href.startswith("#/editor?folder="), href)  # fmt: skip
+    mine_rows = pg.locator("#view table tbody tr").count()
+    rep.check(
+        f"[{tag}] My examples lists the opened folder",
+        mine_rows >= 1 and dest in d.text(),
+        mine_rows,
+    )
+    if keyboard:
+        rep.check(f"[{tag}] Tab reaches Open in Editor",
+                  tab_to(pg, lambda f: f.get("name") == "Open in Editor") is not None, "")  # fmt: skip
+        pg.keyboard.press("Enter")
+    else:
+        link.click()
+    d.settle(0.8)
+    rep.check(f"[{tag}] Open in Editor opens the Editor page",
+              pg.evaluate("location.hash").startswith("#/editor"), pg.evaluate("location.hash"))  # fmt: skip
+    probs = d.take_problems()
+    rep.check(f"[{tag}] Examples: no console / page / network error", not probs, probs[:3])
+
+
 def run_mouse(d, rep, base, data_csv):
     for label, h in PAGES:
         audit_page(d, label, h, rep, "mouse")
@@ -500,6 +659,8 @@ def run_mouse(d, rep, base, data_csv):
     d.shot("mouse-theme-toggled")
     d.page.click("#view button.choice:has-text('Auto')")
     chrome_tools(d, rep, keyboard=False)
+    toolbox_page(d, rep, keyboard=False)
+    examples_page(d, rep, False, OUT_DIR)
     design_in_ui(d, rep, "mouse", keyboard=False)
     offline_retry(d, rep)
 
@@ -629,6 +790,8 @@ def run_keyboard(d, rep, base, data_csv):
             "no such button reached by Tab",
         )
     chrome_tools(d, rep, keyboard=True)
+    toolbox_page(d, rep, keyboard=True)
+    examples_page(d, rep, True, OUT_DIR)
     design_in_ui(d, rep, "keyboard", keyboard=True)
 
 

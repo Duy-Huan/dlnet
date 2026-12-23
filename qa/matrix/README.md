@@ -52,7 +52,7 @@ The version under test is `--version Y` (downloaded) or `--rpm PATH` named `DLNe
 
 ## Findings from the v2.10.0 extension
 
-Running the new rows and journeys for real in the dev image found two product bugs, written to `qa/reports/2.10.0/bugs/`: BUG-017 (`git commit --all` in an unresolved merge commits conflict markers; the row `git-conflict x git-commit` fails until it is fixed) and BUG-018 (`ide start --port <busy>` waits and does not name the holder). `example-run` is SKIPPED where `nbclient` is not installed, and `ide-start` where there is no code-server; both say so in the report.
+Running the new rows and journeys for real in the dev image found two product bugs, written to `qa/reports/2.10.0/bugs/`: BUG-019 (`git commit --all` in an unresolved merge commits conflict markers; the row `git-conflict x git-commit` now requires the refusal) and BUG-020 (`ide start --port <busy>` waits and does not name the holder; the row `ui ide-start [port-busy]` now requires `in use by`). `example-run` is SKIPPED where `nbclient` is not installed, and `ide-start` where there is no code-server; both say so in the report.
 
 ## Pending features
 

@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import json
 import shlex
+import ssl
 import sys
 
-from . import selfmanage
+from . import doctor, selfmanage
 
 
 def add_parser(sub):
@@ -53,6 +54,15 @@ def _code(out: dict, yes: bool) -> int:
     return 0 if out["status"] != "newer" or out["applied"] or not yes or not out["commands"] else 1
 
 
+def _tls_hint(e: Exception) -> str:
+    """A certificate failure said in plain words ("" for any other error)."""
+    reason = getattr(e, "reason", e)
+    if not isinstance(reason, ssl.SSLError):
+        return ""
+    return (f"the TLS certificate of the release server could not be verified ({reason}). "
+            f"{doctor.CA_FIX}; `dlnet doctor` shows whether a CA store was found")  # fmt: skip
+
+
 def run_update(args) -> int:
     try:
         if args.check:
@@ -68,7 +78,7 @@ def run_update(args) -> int:
             return code
         out = selfmanage.update(args.via, args.yes, log=lambda m: print(m, file=sys.stderr))
     except (selfmanage.SelfManageError, OSError, ValueError, KeyError) as e:
-        print(f"dlnet update: {e}", file=sys.stderr)
+        print(f"dlnet update: {_tls_hint(e) or e}", file=sys.stderr)
         return 2
     out.pop("release", None)
     if args.json:

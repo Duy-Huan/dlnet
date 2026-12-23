@@ -7,7 +7,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import __version__, cli_schema, mcp_tools
+from . import __version__, cli_schema, mcp_tools, ui_examples, ui_toolbox
 from . import projects_service as ps
 from .ui_app import browse, reveal
 from .ui_state import load_state, mcp_settings, save_mcp_settings
@@ -66,6 +66,15 @@ _GET_ROUTES = {
     },
     "/api/mcp": _api_mcp,
     "/api/ide": lambda app, q, body: app.ide_status(),
+    "/api/examples": lambda app, q, body: ui_examples.gallery(app),
+    "/api/examples/show": lambda app, q, body: ui_examples.show(app, q),
+    "/api/examples/results": lambda app, q, body: ui_examples.results(app, q),
+    "/api/toolbox": lambda app, q, body: ui_toolbox.catalog(q.get("domain", ""), q.get("q", "")),
+    "/api/toolbox/fn": lambda app, q, body: ui_toolbox.detail(q.get("name", "")),
+    "/api/toolbox/preview": lambda app, q, body: ui_toolbox.preview(q.get("name", "")),
+    "/api/toolbox/run_plot": lambda app, q, body: ui_toolbox.run_plot(
+        app.ws.root, q.get("run", ""), q.get("name", "")
+    ),
 }  # fmt: skip
 
 
@@ -90,6 +99,9 @@ _POST_ROUTES = {
     "/api/mcp/test": lambda app, q, body: app.mcp.test(),
     "/api/ide/start": lambda app, q, body: app.ide_start(body),
     "/api/ide/stop": lambda app, q, body: app.ide_stop(),
+    "/api/examples/open": lambda app, q, body: ui_examples.open_example(app, body),
+    "/api/examples/run": lambda app, q, body: ui_examples.run(app, body),
+    "/api/examples/run_all": lambda app, q, body: ui_examples.run_all(app, body),
 }  # fmt: skip
 
 

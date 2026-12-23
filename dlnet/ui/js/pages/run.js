@@ -1,5 +1,5 @@
 import { api, fileUrl, tool } from "../api.js";
-import { act, clickRow, copy, crumbs, head, rowLink, table, toast } from "../components.js";
+import { act, clickRow, copy, crumbs, head, plotFigure, rowLink, table, toast } from "../components.js";
 import { picker } from "../compare.js";
 import { S, busy, bytes, commandText, count, duration, fmt, h, oneLine, poll, put, statusText, t } from "../core.js";
 import { verdictText } from "./runs.js";
@@ -151,8 +151,9 @@ function boardTable(b, name, run) {
 }
 
 /** The tabs under the ranking: the top-1 design as a diagram, its curves, its confusion matrix, its report and its code.
- * Curves and the confusion matrix are not recorded in a design package yet: those tabs say so and point at Trials. */
-function topTabs(design, pkg, svg) {
+ * Ranking and Confusion reuse the plot functions of dlnet.toolbox.plot (/api/toolbox/run_plot). A design package does not
+ * record curves, and a confusion matrix only when the run holds a confusion.json: those tabs say so and point at Trials. */
+function topTabs(run, design, pkg, svg) {
   const panel = h("div", { class: "card", role: "tabpanel", tabindex: "0" });
   const text = async (file) => {
     put(panel, h("p", { class: "hint" }, t("common.loading")));
@@ -164,11 +165,19 @@ function topTabs(design, pkg, svg) {
     } catch (e) { put(panel, h("p", { class: "hint" }, t("run.tab.missing", { file }))); }
   };
   const later = (msg) => () => put(panel, h("p", { class: "hint" }, msg), h("a", { class: "btn", href: "#/toolbox/trials" }, t("nav.trials")));
+  const chart = (name, otherwise) => async () => {
+    put(panel, h("p", { class: "hint" }, t("common.loading")));
+    try {
+      const r = await api("GET", "/api/toolbox/run_plot?run=" + encodeURIComponent(run) + "&name=" + name);
+      if (r.svg) put(panel, plotFigure(r.svg, r.caption)); else otherwise();
+    } catch (e) { put(panel, h("p", { class: "hint" }, t("run.tab.ranking_failed", { why: e.message }))); }
+  };
   const TABS = [
     ["diagram", t("run.tab.diagram"), () => put(panel, svg ? h("div", { class: "diagram" }, h("img", { src: fileUrl(svg.path), alt: t("run.diagram_alt", { name: design }) }))
       : h("div", { class: "empty" }, t("run.no_diagram")))],
+    ["ranking", t("run.tab.ranking"), chart("ranking_bars", () => {})],
     ["curves", t("run.tab.curves"), later(t("run.tab.curves_later"))],
-    ["confusion", t("run.tab.confusion"), later(t("run.tab.confusion_later"))],
+    ["confusion", t("run.tab.confusion"), chart("confusion_matrix", later(t("run.tab.confusion_later")))],
     ["report", t("run.tab.report"), () => text("report.md")],
     ["code", t("run.tab.code"), () => text("model.py")],
   ];
@@ -220,7 +229,7 @@ export async function viewRun(main, name) {
       const files = (d.files || []).filter((f) => f.type === "file");
       const svg = files.find((f) => f.path.endsWith("/architecture.svg") && f.path.includes("/" + top.name + "/"));
       const pkg = (run.path || "runs/" + name) + "/" + top.name;
-      kids.push(topTabs(top.name, pkg, svg), h("section", {}, h("h2", {}, t("run.files")), h("div", { class: "list" },
+      kids.push(topTabs(name, top.name, pkg, svg), h("section", {}, h("h2", {}, t("run.files")), h("div", { class: "list" },
         files.filter((f) => /\/(leaderboard\.md|results\.tex|baselines\.ipynb)$/.test(f.path) || /\/top\d+_[^/]+\/(model\.py|report\.md|train\.py)$/.test(f.path))
           .slice(0, 14).map((f) => h("a", { class: "item", href: fileUrl(f.path), target: "_blank", rel: "noopener" },
             h("span", { class: "mono", title: f.path }, f.path.split("/").slice(2).join("/")), h("span", { class: "meta" }, bytes(f.bytes))))),
