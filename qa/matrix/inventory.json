@@ -5663,6 +5663,22 @@
   "group": "ui",
   "what": "dashboard endpoint family /api/tool/*"
  },
+ "ui:api:/api/toolbox": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/toolbox"
+ },
+ "ui:api:/api/toolbox/fn": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/toolbox/fn"
+ },
+ "ui:api:/api/toolbox/preview": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/toolbox/preview"
+ },
+ "ui:api:/api/toolbox/run_plot": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/toolbox/run_plot"
+ },
  "ui:api:/api/tools": {
   "group": "ui",
   "what": "dashboard endpoint /api/tools"
@@ -5714,10 +5730,6 @@
  "ui:asset:js/main.js": {
   "group": "ui",
   "what": "dashboard script js/main.js loads"
- },
- "ui:asset:js/pages/coming.js": {
-  "group": "ui",
-  "what": "dashboard script js/pages/coming.js loads"
  },
  "ui:asset:js/pages/commands.js": {
   "group": "ui",
@@ -5806,6 +5818,10 @@
  "ui:asset:js/pages/system.js": {
   "group": "ui",
   "what": "dashboard script js/pages/system.js loads"
+ },
+ "ui:asset:js/pages/toolbox.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/toolbox.js loads"
  },
  "ui:asset:js/pages/workspace.js": {
   "group": "ui",

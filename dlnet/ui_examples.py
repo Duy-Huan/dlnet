@@ -20,9 +20,9 @@ from typing import Any
 
 from .gitops import GhError, GitError
 from .notebook import catalog, open_project, runner
-from .service import ServiceError
+from .service import NAME, ServiceError
 
-_OWNER_NAME = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_OWNER_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 
 
 def _registry(app: Any) -> Path:
@@ -42,7 +42,10 @@ def _mine(app: Any) -> list[dict[str, Any]]:
     out = []
     for r in _opened(app):
         folder = Path(r["dest"])
-        meta = catalog.get_example(r["example_id"]).summary()
+        try:
+            meta = catalog.get_example(r["example_id"]).summary()
+        except KeyError:  # the registry names an example this DLNet does not ship
+            continue
         out.append({**meta, "name": r["name"], "dest": r["dest"], "source": "opened",
                     "opened": r["opened"], "has_results": (folder / "results.json").is_file()})  # fmt: skip
     for e in catalog._load_workspace_entries(app.ws.root):
@@ -75,6 +78,12 @@ def _need(src: dict, key: str) -> str:
 def open_example(app: Any, body: dict) -> dict[str, Any]:
     """`POST /api/examples/open`: copy the example into `dest` (outside DLNet and the workspace)."""
     ex_id, dest = _need(body, "id"), _need(body, "dest")
+    if not dest.startswith("~") and not Path(dest).is_absolute():
+        raise ServiceError("dest must be an absolute path", error_id="E-ARGS-INVALID")
+    name = str(body.get("name") or "").strip() or None
+    if name is not None and not NAME.match(name):
+        raise ServiceError("name: letters, digits, '.', '_' or '-' only (up to 100)",
+                           error_id="E-ARGS-INVALID")  # fmt: skip
     visibility = str(body.get("visibility") or "public")
     github = str(body.get("github") or "none")
     if visibility not in ("public", "private"):
@@ -83,7 +92,7 @@ def open_example(app: Any, body: dict) -> dict[str, Any]:
         raise ServiceError("GitHub must be none, create or owner/name", error_id="E-ARGS-INVALID")
     try:
         res = open_project.open_example(
-            ex_id, dest, name=str(body.get("name") or "").strip() or None,
+            ex_id, dest, name=name,
             git=bool(body.get("git")), github=None if github == "none" else github,
             visibility=visibility, workspace_root=app.ws.root,
         )  # fmt: skip

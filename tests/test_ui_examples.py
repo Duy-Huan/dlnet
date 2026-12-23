@@ -311,7 +311,7 @@ def test_examples_page_is_routed_and_replaces_the_placeholder():
     assert '"examples": { view: viewExamples,' in router
     assert 'from "./pages/examples.js"' in router
     en = json.loads((UI / "i18n" / "en.json").read_text(encoding="utf-8"))
-    assert not [k for k in en if k.startswith("coming.examples")]
+    assert not [k for k in en if k.startswith("coming.")]
 
 
 def test_examples_page_uses_every_route_and_the_open_dialog_options():
@@ -334,3 +334,12 @@ def test_editor_page_opens_the_folder_of_an_example():
 def test_examples_css_has_the_gallery_grid():
     css = (UI / "app.css").read_text(encoding="utf-8")
     assert ".ex-grid {" in css and ".ex-card {" in css
+
+
+def test_open_dialog_shows_the_jupyter_command_as_text_and_the_server_never_starts_jupyter():
+    js = _page()
+    assert '"--jupyter"' in js and "examples.jupyter_hint" in js and "copy(cmd.textContent)" in js
+    en = json.loads((UI / "i18n" / "en.json").read_text(encoding="utf-8"))
+    assert "never starts Jupyter" in en["examples.jupyter_hint"]
+    server = Path(ui_examples.__file__).read_text(encoding="utf-8").lower()
+    assert "jupyter" not in server  # no route, no job, no subprocess for it

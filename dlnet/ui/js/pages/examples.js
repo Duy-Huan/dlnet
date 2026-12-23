@@ -3,7 +3,7 @@
  * table of a finished run. Everything goes through /api/examples/*; the run is an ordinary job. */
 
 import { api } from "../api.js";
-import { act, dialog, empty, head, kv, pickPath, table, toast } from "../components.js";
+import { act, copy, dialog, empty, head, kv, pickPath, table, toast } from "../components.js";
 import { fmt, h, poll, put, statusEl, statusText, t } from "../core.js";
 
 const TABS = ["builtin", "mine"];
@@ -41,6 +41,21 @@ function openDialog(e, done) {
   const visBox = h("fieldset", { class: "field", hidden: true }, h("legend", {}, t("examples.visibility")),
     h("label", { class: "check" }, pub, t("examples.vis.public")), h("label", { class: "check" }, priv, t("examples.vis.private")));
   const say = h("p", { class: "hint", "aria-live": "polite" });
+  /* The same open as one command line with --jupyter, for the user to copy and run in a terminal. The dashboard
+   * never starts Jupyter itself. */
+  const cmd = h("pre", { class: "code", id: "ex-cmd", tabindex: "0", "aria-label": t("examples.jupyter_cmd") });
+  const quote = (v) => "'" + v.replace(/'/g, "'\\''") + "'";
+  const showCmd = () => {
+    const parts = ["dlnet", "example", "open", e.id, "--to", dest.value.trim() ? quote(dest.value.trim()) : "<folder>"];
+    if (name.value.trim() && name.value.trim() !== e.topic) parts.push("--name", quote(name.value.trim()));
+    if (gh.value === "create") parts.push("--github", "create", priv.checked ? "--private" : "--public");
+    else if (gh.value === "link" && repo.value.trim()) parts.push("--github", quote(repo.value.trim()), priv.checked ? "--private" : "--public");
+    else if (git.checked) parts.push("--git");
+    parts.push("--jupyter");
+    cmd.textContent = parts.join(" ");
+  };
+  const jupyter = h("details", {}, h("summary", {}, t("examples.jupyter_title")), h("p", { class: "hint" }, t("examples.jupyter_hint")), cmd,
+    h("button", { type: "button", onclick: () => copy(cmd.textContent) }, t("examples.jupyter_copy")));
   const err = h("p", { class: "field-error", role: "alert" });
   const sync = () => {
     const on = gh.value !== "none";
@@ -52,8 +67,10 @@ function openDialog(e, done) {
     put(say, on ? (gh.value === "create" ? t("examples.say_create", { visibility: word }) : t("examples.say_link", { visibility: word }))
       : git.checked ? t("examples.say_git") : t("examples.say_copy"));
   };
-  for (const el of [gh, git, pub, priv]) el.addEventListener("change", sync);
+  for (const el of [gh, git, pub, priv]) el.addEventListener("change", () => { sync(); showCmd(); });
+  for (const el of [dest, name, repo]) el.addEventListener("input", showCmd);
   sync();
+  showCmd();
   const go = h("button", { type: "button", class: "primary", onclick: async () => {
     err.textContent = "";
     go.disabled = true;
@@ -70,7 +87,7 @@ function openDialog(e, done) {
       h("div", { class: "row" }, dest, h("button", { type: "button", onclick: async () => { const p = await pickPath("folder"); if (p) dest.value = p; } }, t("examples.browse")))),
     h("label", { class: "field", for: "ex-name" }, h("span", {}, t("examples.name")), name),
     h("label", { class: "check", for: "ex-git" }, git, t("examples.git")),
-    h("label", { class: "field", for: "ex-github" }, h("span", {}, t("examples.github")), gh), repo, visBox, say, err,
+    h("label", { class: "field", for: "ex-github" }, h("span", {}, t("examples.github")), gh), repo, visBox, say, jupyter, err,
     h("div", { class: "row u-margin-top-14px-justify-content-flex-end" }, h("button", { type: "button", onclick: () => close() }, t("common.cancel")), go));
 }
 
@@ -80,8 +97,7 @@ function openedNote(res) {
     h("p", { class: "mono" }, res.dest),
     res.git ? h("p", { class: "hint" }, t("examples.opened_git", { branch: res.git.branch || "main" })) : null,
     res.github ? h("p", { class: "hint" }, t("examples.opened_github", { name: res.github.name || res.github.url || "" })) : null,
-    h("div", { class: "row" }, h("a", { class: "btn primary", href: editorHref(res.dest) }, t("examples.open_editor")),
-      h("a", { class: "btn", href: "#/examples?tab=mine" }, t("examples.tab.mine"))));
+    h("div", { class: "row" }, h("a", { class: "btn primary", href: editorHref(res.dest) }, t("examples.open_editor"))));
 }
 
 function builtin(main, data, notice) {

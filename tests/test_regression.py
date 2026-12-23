@@ -3434,3 +3434,58 @@ def test_bug_018_a_full_disk_during_the_search_is_one_line(tmp_path, monkeypatch
         cli.main(["design", "-d", str(csv), "-t", "y", "--budget", "30ep", "--topk", "1", "--per-family", "1",
                   "--zoo", "1", "--evolve", "0", "-o", str(tmp_path / "o")])  # fmt: skip
     assert e.value.error_id == "E-DISK-WRITE" and "No space" in e.value.message
+
+
+# ---- merge of the Examples and Toolbox pages (2.10): review findings ----------------------------
+import test_ui as _test_ui  # noqa: E402
+
+_ui_fixture = _test_ui.ui  # the dashboard server fixture of test_ui.py
+ui = _ui_fixture
+
+
+def _ui_post(srv, port, path, body):
+    return _test_ui._req(port, "POST", path, body, {"X-DLNet-Token": srv.app.token})
+
+
+def test_examples_open_refuses_a_name_that_would_break_the_project_files(ui, tmp_path):
+    srv, port = ui
+    ok = {"id": "tabular/sample_classification", "dest": str(tmp_path / "a")}
+    st, b = _ui_post(srv, port, "/api/examples/open", {**ok, "name": "x\nevil: 1"})
+    assert st == 400 and b["error_id"] == "E-ARGS-INVALID"
+    assert not (tmp_path / "a").exists()
+
+
+def test_examples_open_refuses_a_relative_destination(ui):
+    srv, port = ui
+    st, b = _ui_post(srv, port, "/api/examples/open",
+                     {"id": "tabular/sample_classification", "dest": "relative/dir"})  # fmt: skip
+    assert st == 400 and b["error_id"] == "E-ARGS-INVALID"
+
+
+def test_examples_open_refuses_a_github_target_that_looks_like_an_option(ui, tmp_path):
+    srv, port = ui
+    st, b = _ui_post(srv, port, "/api/examples/open", {"id": "tabular/sample_classification",
+                     "dest": str(tmp_path / "a"), "github": "-x/y"})  # fmt: skip
+    assert st == 400 and b["error_id"] == "E-ARGS-INVALID"
+
+
+def test_examples_registry_naming_an_unknown_example_does_not_break_the_gallery(ui, tmp_path):
+    import json
+
+    srv, port = ui
+    (tmp_path / "gone").mkdir()
+    reg = srv.app.ws.root / "examples" / "opened.json"
+    reg.parent.mkdir(parents=True, exist_ok=True)
+    reg.write_text(json.dumps({"opened": [{"example_id": "no/such", "name": "n",
+                   "dest": str(tmp_path / "gone"), "opened": 1}]}), encoding="utf-8")  # fmt: skip
+    st, body = _test_ui._req(port, "GET", "/api/examples", None, {"X-DLNet-Token": srv.app.token})
+    assert st == 200 and body["mine"] == []
+
+
+def test_toolbox_sanitiser_drops_elements_outside_the_svg_namespace():
+    from dlnet import ui_toolbox
+
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" xmlns:h="http://www.w3.org/1999/xhtml">'
+           '<h:img src="http://evil/x.png"/><rect width="1" height="1"/></svg>')  # fmt: skip
+    out = ui_toolbox.sanitize_svg(svg)
+    assert "evil" not in out and "img" not in out and "<rect" in out
