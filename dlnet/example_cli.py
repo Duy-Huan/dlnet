@@ -23,6 +23,7 @@ from typing import Any
 
 from .cli_util import CliError
 from .gitops import GhError, GitError
+from .gitops.repo import as_cli_error
 from .notebook import catalog, check, data_fetch, open_project, runner, sync
 
 
@@ -158,7 +159,7 @@ def _cmd_open(args: Any) -> int:
     except ValueError as exc:
         raise CliError(str(exc), error_id="E-PATH-REFUSED") from None
     except (GitError, GhError) as exc:
-        raise CliError(str(exc), error_id="E-GITOPS") from None
+        raise as_cli_error(exc) from None
     if args.json:
         print(json.dumps(res, indent=2))
     else:

@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .gitops import GhError, GitError
+from .gitops.repo import as_service_error
 from .notebook import catalog, open_project, runner
 from .service import NAME, ServiceError, package_python
 
@@ -103,7 +104,7 @@ def open_example(app: Any, body: dict) -> dict[str, Any]:
     except ValueError as exc:
         raise ServiceError(str(exc), error_id="E-PATH-REFUSED") from None
     except (GitError, GhError) as exc:
-        raise ServiceError(str(exc), error_id="E-GITOPS") from None
+        raise as_service_error(exc) from None
     _remember(app, res)
     return res
 

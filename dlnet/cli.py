@@ -519,6 +519,10 @@ def main(argv=None) -> int:
             raise CliError(e.code, EXIT_USAGE, error_id="E-INPUT-INVALID") from e
         except FileNotFoundError as e:  # a path given on the command line that is not there
             name = e.filename or str(e)
+            if name == "git":  # a git command on a machine without git (BUG-026)
+                from .gitops import repo
+
+                raise repo.as_cli_error(repo.GitNotInstalled()) from e
             raise CliError(f"file not found: {name}", EXIT_USAGE, error_id="E-FILE-MISSING") from e
         except OSError as e:  # a full, read-only or not-yours disk anywhere in the run (BUG-018)
             if e.errno not in DISK_ERRNOS:

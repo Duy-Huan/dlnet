@@ -276,6 +276,8 @@ The last command deletes old images that no longer have a name. Data in `work/` 
 
 Add `--engine docker` to use Docker. The CI job `container` runs this script with Podman on every commit.
 
+The Linux packages `Recommends: git` (the `dlnet git`, `worktree` and `project` commands run your own `git`); without it those commands say "git is not installed" with the install command for your system (error id `E-GIT-MISSING`).
+
 ## GPU in a container (v2.3)
 
 The image stays small (PyTorch CPU). When run with a GPU, DLNet takes care of the rest:

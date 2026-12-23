@@ -2,12 +2,36 @@
 
 from __future__ import annotations
 
+import platform
+import re
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 from ..cli_util import child_env
+
+OS_RELEASE = Path("/etc/os-release")
+
+
+def git_install_hint() -> str:
+    """How to install git on this machine (the package manager of the distribution)."""
+    system = platform.system()
+    if system == "Windows":
+        return "winget install --id Git.Git -e"
+    if system == "Darwin":
+        return "xcode-select --install"
+    try:
+        text = OS_RELEASE.read_text(encoding="utf-8").lower()
+    except OSError:
+        text = ""
+    ids = set(re.findall(r"^id(?:_like)?=\"?([^\n\"]*)", text, re.MULTILINE))
+    ids = {w for line in ids for w in line.split()}
+    if ids & {"fedora", "rhel", "centos"}:
+        return "sudo dnf install git"
+    if ids & {"debian", "ubuntu"}:
+        return "sudo apt install git"
+    return "install the git package with your package manager"
 
 
 class GitError(RuntimeError):
@@ -27,6 +51,38 @@ class GitError(RuntimeError):
         self.stderr = stderr
 
 
+class GitNotInstalled(GitError):
+    """`git` is not on this machine (BUG-026): the message says how to install it."""
+
+    def __init__(self, cmd: Sequence[str] = ()) -> None:
+        super().__init__(git_missing_message(), cmd=cmd, returncode=127)
+
+
+def git_missing_message() -> str:
+    return (
+        "git is not installed, and this command needs it. Install it (" + git_install_hint() + ") "
+        "and run the command again."
+    )
+
+
+def as_cli_error(exc: Exception) -> Any:
+    """The `CliError` of a gitops failure: its own id when git is missing, else E-GITOPS."""
+    from ..cli_util import CliError
+
+    if isinstance(exc, GitNotInstalled):
+        return CliError(str(exc), error_id="E-GIT-MISSING")
+    return CliError(str(exc), error_id="E-GITOPS")
+
+
+def as_service_error(exc: Exception) -> Any:
+    """The `ServiceError` (dashboard, MCP) of a gitops failure, same ids as the command line."""
+    from ..service import ServiceError
+
+    if isinstance(exc, GitNotInstalled):
+        return ServiceError(str(exc), error_id="E-GIT-MISSING")
+    return ServiceError(str(exc), error_id="E-GITOPS")
+
+
 def run_git(
     repo: Path | str,
     args: Sequence[str],
@@ -38,15 +94,20 @@ def run_git(
     env = child_env()
     env["GIT_TERMINAL_PROMPT"] = "0"
     cmd = ["git", *args]
-    res = subprocess.run(
-        cmd,
-        cwd=str(repo),
-        env=env,
-        input=input_text,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        res = subprocess.run(
+            cmd,
+            cwd=str(repo),
+            env=env,
+            input=input_text,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError as e:
+        if e.filename != "git":  # a folder that is not there is not a missing git
+            raise
+        raise GitNotInstalled(cmd) from None
     if check and res.returncode != 0:
         msg = (res.stderr or res.stdout).strip() or f"git {' '.join(args)} failed"
         raise GitError(msg, cmd=cmd, returncode=res.returncode, stderr=res.stderr)

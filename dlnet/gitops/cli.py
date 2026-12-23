@@ -508,4 +508,4 @@ def run(args: Any) -> int:
             return _run_github(args)
         return _run_version(args)
     except (repo.GitError, github.GhError, ValueError, IndexError) as exc:
-        raise CliError(str(exc), error_id="E-GITOPS") from None
+        raise repo.as_cli_error(exc) from None

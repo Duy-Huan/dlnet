@@ -8,6 +8,7 @@ Summary:        DLNet: Top-K PyTorch deep-learning baselines for a dataset, and 
 License:        LicenseRef-Unspecified
 URL:            https://github.com/Duy-Huan/DLNet
 AutoReqProv:    no
+Recommends:     git
 
 %global debug_package %{nil}
 %global __os_install_post %{nil}

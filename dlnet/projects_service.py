@@ -62,7 +62,7 @@ def guard(fn: Callable[..., Any]) -> Callable[..., Any]:
         try:
             return fn(*a, **k)
         except (repo.GitError, ggh.GhError) as e:
-            raise ServiceError(str(e), error_id="E-GITOPS") from None
+            raise repo.as_service_error(e) from None
 
     return wrapper
 

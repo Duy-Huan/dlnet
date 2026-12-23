@@ -4179,3 +4179,90 @@ def test_bug_025_every_use_of_sys_executable_is_in_service_or_on_the_list():
     assert users <= set(allowed), f"unlisted use of sys.executable: {sorted(users - set(allowed))}"
     for name in users - {"dlnet/service.py", "dlnet/selfmanage.py", "dlnet/colab_runner.py"}:
         assert "frozen" in (root.parent / name).read_text(encoding="utf-8"), name
+
+
+@pytest.fixture
+def no_git(tmp_path, monkeypatch):
+    """A machine without git: PATH is an empty folder."""
+    empty = tmp_path / "empty-bin"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    return empty
+
+
+@pytest.mark.parametrize(
+    ("system", "osr", "want"),
+    [
+        ("Linux", "ID=fedora\n", "sudo dnf install git"),
+        ("Linux", 'ID="rhel"\nID_LIKE="fedora"\n', "sudo dnf install git"),
+        ("Linux", "ID=ubuntu\nID_LIKE=debian\n", "sudo apt install git"),
+        ("Linux", "ID=arch\n", "package manager"),
+        ("Windows", "", "winget install --id Git.Git -e"),
+        ("Darwin", "", "xcode-select --install"),
+    ],
+)
+def test_bug_026_the_message_says_how_to_install_git_on_this_platform(
+    system, osr, want, tmp_path, monkeypatch
+):
+    from dlnet.gitops import repo
+
+    f = tmp_path / "os-release"
+    f.write_text(osr, encoding="utf-8")
+    monkeypatch.setattr(repo, "OS_RELEASE", f)
+    monkeypatch.setattr(repo.platform, "system", lambda: system)
+    assert want in repo.git_install_hint()
+
+
+def test_bug_026_a_git_command_without_git_says_git_is_not_installed(no_git, tmp_path, capsys):
+    from dlnet.gitops import repo
+
+    with pytest.raises(repo.GitNotInstalled) as e:
+        repo.run_git(tmp_path, ["status"])
+    assert "git is not installed" in str(e.value)
+    for argv in (
+        ["git", "commit", "-m", "x", "--repo", str(tmp_path)],
+        ["worktree", "add", "x", "--repo", str(tmp_path)],
+        ["project", "new", "p", "--dest", str(tmp_path), "--git"],
+        ["project", "check", "--repo", str(tmp_path)],
+    ):
+        with pytest.raises(cli.CliError) as c:
+            cli.main(argv)
+        assert c.value.error_id == "E-GIT-MISSING", argv
+        assert "git is not installed" in str(c.value) and "file not found" not in str(c.value)
+
+
+def test_bug_026_a_missing_cwd_is_still_a_missing_file_not_a_missing_git(tmp_path):
+    from dlnet.gitops import repo
+
+    with pytest.raises(FileNotFoundError):
+        repo.run_git(tmp_path / "gone", ["status"])
+
+
+def test_bug_026_any_other_git_call_that_misses_git_gets_the_same_message(monkeypatch):
+    def boom(argv=None):
+        raise FileNotFoundError(2, "No such file or directory", "git")
+
+    monkeypatch.setattr(cli, "_main", boom)
+    with pytest.raises(cli.CliError) as e:
+        cli.main(["version"])
+    assert e.value.error_id == "E-GIT-MISSING" and "git is not installed" in str(e.value)
+
+
+def test_bug_026_the_dashboard_shows_the_same_message(no_git, tmp_path):
+    from dlnet import projects_service
+    from dlnet.gitops import repo
+    from dlnet.service import ServiceError
+
+    @projects_service.guard
+    def fn():
+        repo.run_git(tmp_path, ["status"])
+
+    with pytest.raises(ServiceError) as e:
+        fn()
+    assert e.value.error_id == "E-GIT-MISSING" and "git is not installed" in str(e.value)
+
+
+def test_bug_026_the_packages_recommend_git():
+    root = Path(__file__).resolve().parent.parent / "packaging" / "linux"
+    assert re.search(r"^Recommends:.*\bgit\b", (root / "control").read_text(), re.MULTILINE)
+    assert re.search(r"^Recommends:\s*git\b", (root / "dlnet.spec.in").read_text(), re.MULTILINE)
