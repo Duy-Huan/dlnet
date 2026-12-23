@@ -6,6 +6,14 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Fixed
+- **The "no win" verdicts show how close it was** (package `fix-292`, QA matrix 2.9.1 `RES2-hsi`): the `## Verdict` text for "Inconclusive: the test numbers are optimistic" and "Not reliable: leaky split" still declares no win (rules unchanged) and now adds the best reference, the val margin vs noise and the test margin vs noise, like the other branches.
+- **Two warnings now say what to do**: the HSI block-split warning (repeat the design with another `--seed` and trust the test margin only if the top-1 stays) and `Optimistic test numbers ...` (`--cv-splits 1` for an honest test).
+- **QA `RES2-*`**: the verdict-wording check also accepts "no win", "inconclusive" and "not reliable"; the same-seed repeat check is a NOTE when the documented `--threads 1` route repeats exactly. Finding (`RES2-digits`: same val 0.99249, different test): not a bug. Test is scored from the best-validation epoch; with several threads torch sums floats in a varying order, the weights differ in the last bits, validation accuracy (a count) stays equal and a test score moves by a sample or two.
+
+### Changed
+- `doc/user-guide.md` (Budget table): bit-identical CPU results need `--threads 1` with an epoch budget and a seed.
+
 ## [2.9.1] - 2026-12-22
 
 ### Fixed

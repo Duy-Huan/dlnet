@@ -272,6 +272,11 @@ def test_research_journey_script_knows_the_same_datasets():
     finally:
         sys.path.remove(str(path))
     assert set(mod.SETS) == {"digits", "wine", "breast-cancer", "diabetes", "hsi", "timeseries"}
+    import re
+
+    for text in ("No win is declared.", "**Inconclusive: x**", "**Not reliable: leaky split.**",
+                 "top1 beats the best", "No significant win"):  # fmt: skip
+        assert re.search(mod.VERDICT_WORDING, text, re.IGNORECASE), text
 
 
 # ------------------------------------------------------------------ pending features (Chat, v2.7.0)

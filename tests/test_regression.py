@@ -9,6 +9,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -3372,3 +3373,54 @@ def test_settle_unread_body_drains_small_bodies_and_closes_for_the_rest():
                 {"Transfer-Encoding": "chunked"}):  # fmt: skip
         h = handler(hdr)
         assert netutil.settle_unread_body(h) is True and h.close_connection
+
+
+# ------------------------------------------------- fix-292: verdict wording and actionable warnings (QA 2.9.1)
+
+_ACTION = re.compile(
+    r"raise|lower|use|set|check|pass|increase|reduce|add|run again|if it is|try|with care",
+    re.IGNORECASE,
+)
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("flag", ["test_optimistic", "leaky_split"])
+def test_fix292_a_no_win_verdict_still_shows_how_close_it_was(flag):
+    """Inconclusive / not reliable keep "no win declared" but name the best reference and the noise."""
+    top, refs = _top(0.97, 0.005, 0.97), [_ref("rf", 0.80, 0.80)]
+    v = export.verdict(top, refs, 500, "classification", **{flag: True})
+    assert v["beats_reference"] is False
+    md = "\n".join(
+        export._leaderboard_md("classification", {"primary": "accuracy"}, [_row()], [], v, {})
+    )
+    section = md.split("## Verdict")[-1].split("\n## ")[0]
+    assert "rf" in section and "noise" in section
+    assert f"val margin {v['val_margin']} vs noise {v['val_noise']}" in section
+    assert f"test margin {v['test_margin']} vs noise {v['test_noise']}" in section
+    assert "beats the best reference" not in section
+
+
+@pytest.mark.regression
+def test_fix292_b_the_block_split_warning_says_what_to_do(hsi_npz, tmp_path):
+    block = _tiny_design(
+        hsi_npz, tmp_path / "b292", "--split", "block", "--block-size", "3", "--patch", "1"
+    )
+    w = next(x for x in block["warnings"] if "block split" in x)
+    assert "--seed" in w and _ACTION.search(w)
+
+
+@pytest.mark.regression
+def test_fix292_b_the_optimistic_test_warning_says_what_to_do(tabular_csv, tmp_path, monkeypatch):
+    from dlnet import design_run
+
+    real = design_run._build_folds
+    monkeypatch.setattr(design_run, "_build_folds", lambda *a: (real(*a)[0], True))
+    out = tmp_path / "o292"
+    rc = cli.main(["design", "--data", str(tabular_csv), "--target", "y", "--budget", "200ep",
+                   "--topk", "1", "--zoo", "2", "--per-family", "1", "--evolve", "0",
+                   "--cv-splits", "2", "--no-proxies", "--threads", "1",
+                   "--out", str(out)])  # fmt: skip
+    assert rc == 0
+    warns = json.loads((out / "leaderboard.json").read_text())["warnings"]
+    w = next(x for x in warns if x.startswith("Optimistic test numbers"))
+    assert "--cv-splits 1" in w and _ACTION.search(w)

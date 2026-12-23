@@ -687,7 +687,8 @@ def _report_extras(run: _Run, chosen: list, entries: list) -> dict:
     if run.test_optimistic and len(folds) > 1:
         extras["warnings"].append("Optimistic test numbers: the extra splits of this data type re-split all rows, "
                                   "so some test rows were used to select the architecture and epochs. "
-                                  "The beats-reference verdict does not use them (needs a single split).")  # fmt: skip
+                                  "The beats-reference verdict does not use them (needs a single split). "
+                                  "Run with --cv-splits 1 for an honest test.")  # fmt: skip
     extras["search_coverage"] = {"candidates": len(cands), "trained": n_trained,
                                  "top_k_requested": args.topk, "top_k_exported": len(chosen)}  # fmt: skip
     if n_trained < max(3, len(cands) // 4):

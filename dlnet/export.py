@@ -563,17 +563,20 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
         ts = _short(r["test"], task)
         md.append(f"| {r['name']} | {r['val']} | {ts} |")
     md.append("\n## Verdict\n")
+    close = (f"How close it was: best reference {v['best_reference']}, val margin {v['val_margin']} vs "
+             f"noise {v['val_noise']}; test margin {v['test_margin']} vs noise {v['test_noise']}.")  # fmt: skip
     if v["test_optimistic"]:
         md.append(
             "**Inconclusive: the test numbers are optimistic.** The extra splits of this data type "
             "re-split all rows, so some test rows were used to select the architecture and epochs; "
-            "no win over the reference is declared from them. Run with --cv-splits 1 for an honest test."
+            "no win over the reference is declared from them. Run with --cv-splits 1 for an honest test. "
+            + close
         )
     elif v["leaky_split"]:
         md.append(
             "**Not reliable: leaky split.** Validation and test samples overlap the patches of "
             "training samples, so every score is optimistic and no win over the reference is "
-            "declared. Re-run with `--split block`."
+            "declared. Re-run with `--split block`. " + close
         )
     elif v["single_seed"]:
         md.append(
