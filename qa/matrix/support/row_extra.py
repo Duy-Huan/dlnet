@@ -13,7 +13,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import lib
@@ -183,7 +182,7 @@ def prepare(ctx) -> None:
         ctx.env["PATH"] = str(stub) + os.pathsep + ctx.env["PATH"]
     if a.operation.startswith("mlflow"):
         ctx.mlflow = subprocess.Popen(
-            [sys.executable, str(Path(__file__).with_name("fake_mlflow.py")), "--port", str(lib.free_port())],
+            lib.script_argv(Path(__file__).with_name("fake_mlflow.py"), "--port", lib.free_port()),
             stdout=subprocess.PIPE, text=True, start_new_session=True,
         )  # fmt: skip
         ctx.mlflow_url = f"http://127.0.0.1:{ctx.mlflow.stdout.readline().split()[1]}"

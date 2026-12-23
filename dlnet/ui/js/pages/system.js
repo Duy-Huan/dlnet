@@ -10,7 +10,7 @@ function updateCard() {
     put(out, h("p", { class: "hint" }, t("update.checking")));
     try {
       const r = await api("POST", "/api/update/check", {});
-      if (!r.available) { put(out, h("p", { class: "hint" }, t("update.unavailable"))); return; }
+      if (!r.available) { put(out, h("p", { class: "hint" }, t("update.unavailable", { message: r.message }))); return; }
       put(out, h("div", { class: "grid3 sunken" }, kv(t("update.current"), r.current), kv(t("update.latest"), r.latest), kv(t("update.kind"), r.kind)),
         h("p", { class: r.newer ? "warn" : "good" }, r.newer ? t("update.newer") : t("update.uptodate")),
         r.newer && r.command ? h("div", { class: "row top" }, h("pre", { class: "code grow-1" }, r.command),

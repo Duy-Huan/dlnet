@@ -1122,9 +1122,11 @@
   "choices": [
    "auto",
    "cpu",
-   "cu128",
+   "cu134",
+   "cu132",
+   "cu130",
    "cu126",
-   "rocm6.4"
+   "rocm7.2"
   ],
   "flag": false,
   "group": "cli",

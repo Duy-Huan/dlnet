@@ -31,6 +31,7 @@ import argparse
 import json
 from pathlib import Path
 
+import torch
 import core
 import hsi_sr_data
 from model import build_model, count_params
@@ -54,6 +55,7 @@ data = hsi_sr_data.build(hsi_sr_data.load(a.data, a.cube_key), scale=dc["scale"]
                          seed=cfg["split_seed"], degradation=dc["degradation"],
                          **{k: dc[k] for k in ("task", "msi_bands", "response") if k in dc})
 print("data:", data["info"])
+torch.manual_seed(a.seed)  # BEFORE the weights are made, as the search does: --seed repeats
 model = build_model(cfg["arch"], data["in_dim"], data["out_dim"])
 print(f"params={count_params(model):,} epochs={a.epochs}")
 tr, best_val = core.train_full(

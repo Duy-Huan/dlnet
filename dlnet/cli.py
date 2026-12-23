@@ -502,6 +502,14 @@ def build_parser() -> argparse.ArgumentParser:
 DISK_ERRNOS = {errno.ENOSPC, errno.EDQUOT, errno.EROFS, errno.EACCES, errno.EPERM}
 
 
+def _git_on_path() -> bool:
+    import shutil
+
+    from .cli_util import child_env
+
+    return shutil.which("git", path=child_env().get("PATH")) is not None
+
+
 def main(argv=None) -> int:
     try:
         try:
@@ -519,6 +527,10 @@ def main(argv=None) -> int:
             raise CliError(e.code, EXIT_USAGE, error_id="E-INPUT-INVALID") from e
         except FileNotFoundError as e:  # a path given on the command line that is not there
             name = e.filename or str(e)
+            if e.filename in (None, "git") and not _git_on_path():  # BUG-026
+                from .gitops import repo
+
+                raise repo.as_cli_error(repo.GitNotInstalled()) from e
             raise CliError(f"file not found: {name}", EXIT_USAGE, error_id="E-FILE-MISSING") from e
         except OSError as e:  # a full, read-only or not-yours disk anywhere in the run (BUG-018)
             if e.errno not in DISK_ERRNOS:

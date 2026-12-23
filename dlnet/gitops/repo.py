@@ -2,12 +2,23 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from ..cli_util import child_env
+from ..cli_util import child_env, os_family
+
+
+def git_install_hint() -> str:
+    """How to install git on this machine (the package manager of the distribution)."""
+    return {
+        "windows": "winget install --id Git.Git -e",
+        "macos": "xcode-select --install",
+        "fedora": "sudo dnf install git",
+        "debian": "sudo apt install git",
+    }.get(os_family(), "install the git package with your package manager")
 
 
 class GitError(RuntimeError):
@@ -27,6 +38,38 @@ class GitError(RuntimeError):
         self.stderr = stderr
 
 
+class GitNotInstalled(GitError):
+    """`git` is not on this machine (BUG-026): the message says how to install it."""
+
+    def __init__(self, cmd: Sequence[str] = ()) -> None:
+        super().__init__(git_missing_message(), cmd=cmd, returncode=127)
+
+
+def git_missing_message() -> str:
+    return (
+        "git is not installed, and this command needs it. Install it (" + git_install_hint() + ") "
+        "and run the command again."
+    )
+
+
+def as_cli_error(exc: Exception) -> Any:
+    """The `CliError` of a gitops failure: its own id when git is missing, else E-GITOPS."""
+    from ..cli_util import CliError
+
+    if isinstance(exc, GitNotInstalled):
+        return CliError(str(exc), error_id="E-GIT-MISSING")
+    return CliError(str(exc), error_id="E-GITOPS")
+
+
+def as_service_error(exc: Exception) -> Any:
+    """The `ServiceError` (dashboard, MCP) of a gitops failure, same ids as the command line."""
+    from ..service import ServiceError
+
+    if isinstance(exc, GitNotInstalled):
+        return ServiceError(str(exc), error_id="E-GIT-MISSING")
+    return ServiceError(str(exc), error_id="E-GITOPS")
+
+
 def run_git(
     repo: Path | str,
     args: Sequence[str],
@@ -38,15 +81,21 @@ def run_git(
     env = child_env()
     env["GIT_TERMINAL_PROMPT"] = "0"
     cmd = ["git", *args]
-    res = subprocess.run(
-        cmd,
-        cwd=str(repo),
-        env=env,
-        input=input_text,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        res = subprocess.run(
+            cmd,
+            cwd=str(repo),
+            env=env,
+            input=input_text,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        # on Windows the error has no filename: ask the PATH the child had
+        if shutil.which("git", path=env.get("PATH")) is not None:  # a missing folder, not git
+            raise
+        raise GitNotInstalled(cmd) from None
     if check and res.returncode != 0:
         msg = (res.stderr or res.stdout).strip() or f"git {' '.join(args)} failed"
         raise GitError(msg, cmd=cmd, returncode=res.returncode, stderr=res.stderr)
@@ -88,7 +137,11 @@ def git_dir(repo: Path | str) -> Path:
 
 
 def current_branch(repo: Path | str) -> str:
-    """Current branch name, or `'HEAD'` when detached."""
+    """Current branch name, or `'HEAD'` when detached. A repository without a commit yet has a
+    branch too (`rev-parse --abbrev-ref HEAD` fails there), so `symbolic-ref` is asked first."""
+    res = run_git(repo, ["symbolic-ref", "--short", "-q", "HEAD"], check=False)
+    if res.returncode == 0 and res.stdout.strip():
+        return res.stdout.strip()
     return run_git(repo, ["rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
 
 

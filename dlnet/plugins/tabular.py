@@ -18,6 +18,7 @@ import argparse
 import json
 from pathlib import Path
 
+import torch
 import core
 from model import build_model, count_params
 
@@ -38,6 +39,7 @@ a = ap.parse_args()
 X, y, cols = core.load_csv(a.data, a.target)
 data = core.prepare(X, y, cfg["task"], seed=cfg["split_seed"])
 data["preprocess"].update(columns=cols, target=a.target)
+torch.manual_seed(a.seed)  # BEFORE the weights are made, as the search does: --seed repeats
 model = build_model(cfg["arch"], data["in_dim"], data["out_dim"])
 print(f"params={count_params(model):,} epochs={a.epochs}")
 tr, best_val = core.train_full(

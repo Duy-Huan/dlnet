@@ -611,25 +611,28 @@ def test_every_command_has_a_renderable_form_or_a_where_hint():
             assert isinstance(cli_schema.argv(c["name"], {}), list)
 
 
-def test_update_check_reads_the_agreed_json_and_degrades(ui):
+def test_update_check_runs_the_command_and_degrades(ui):
+    """What the command really prints is in test_regression.py (test_bug_031_*)."""
     srv, _ = ui
     app = srv.app
-    ok = '{"current": "1.0.0", "latest": "1.1.0", "kind": "pip", "newer": true, "command": "pip install -U dlnet"}'
-    r = app.update_check(lambda argv: (0, "noise\n" + ok + "\n"))
-    assert r == {"available": True, "current": "1.0.0", "latest": "1.1.0", "kind": "pip",
-                 "newer": True, "command": "pip install -U dlnet"}  # fmt: skip
     seen = []
-    app.update_check(lambda argv: seen.append(argv) or (0, ok))
+    assert app.update_check(lambda argv: seen.append(argv) or (2, ""))["available"] is False
     assert seen[0][-3:] == ["update", "--check", "--json"]
-    for bad in [(2, ""), (0, ""), (0, "not json"), (0, "[1]"), (0, '{"x": 1}')]:
+    for bad in [
+        (2, ""),
+        (0, ""),
+        (0, "not json"),
+        (0, "[1]"),
+        (0, '{"x": 1}'),
+        (2, '{"status": 1}'),
+    ]:
         r = app.update_check(lambda argv, bad=bad: bad)
-        assert r["available"] is False and "not available" in r["message"]
+        assert r["available"] is False and r["message"]
 
     def boom(argv):
         raise OSError("no python")
 
-    assert app.update_check(boom)["available"] is False
-    assert app.update_check(lambda argv: (0, '{"current": "1"}'))["latest"] == "?"
+    assert "no python" in app.update_check(boom)["message"]
 
 
 def test_update_check_endpoint_only_answers_a_post(ui, monkeypatch):

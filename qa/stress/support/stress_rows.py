@@ -155,6 +155,34 @@ def job_obj(reply_text: str) -> dict:
     return obj if isinstance(obj, dict) else {}
 
 
+def listed_job_ids(reply_text: str) -> set[str]:
+    """The ids in the reply of `dlnet_jobs`: each job is named `job_id` (not `id`)."""
+    jobs = (lib.json_in(reply_text) or {}).get("jobs", [])
+    return {j["job_id"] for j in jobs if isinstance(j, dict) and j.get("job_id")}
+
+
+def start_times(jobs_dir, ids) -> list[float]:
+    """When each job started, read from the record the server writes (`jobs/<id>.json`): the reply
+    of `dlnet_job` does not carry a start time. 0 for a job that has no record or never started."""
+    out = []
+    for i in ids:
+        try:
+            out.append(
+                float(json.loads((Path(jobs_dir) / f"{i}.json").read_text())["started"] or 0)
+            )
+        except (OSError, ValueError, KeyError, TypeError):
+            out.append(0.0)
+    return out
+
+
+def order_violations(submitted, started) -> int:
+    """Pairs submitted in one order that started in the other (more than a second apart)."""
+    return sum(
+        1 for a in range(len(started)) for b in range(a + 1, len(started))
+        if started[a] and started[b] and started[a] > started[b] + 1.0
+    )  # fmt: skip
+
+
 class Mcp:
     """A minimal MCP HTTP client (one session per token)."""
 
@@ -294,9 +322,7 @@ def s1() -> int:
         stop.set()
         th.join(10)
         _, t = c.tool("dlnet_jobs", {"limit": 500})
-        listed = {
-            j.get("id") for j in (lib.json_in(t) or {}).get("jobs", []) if isinstance(j, dict)
-        }
+        listed = listed_job_ids(t)
         lost = sum(
             1
             for j in submitted
@@ -306,11 +332,7 @@ def s1() -> int:
         failed = sum(
             1 for j in submitted if states.get(j, {}).get("status") in ("failed", "cancelled")
         )
-        started = [states.get(j, {}).get("started") or 0 for j in submitted]
-        order = sum(
-            1 for a in range(len(started)) for b in range(a + 1, len(started))
-            if started[a] and started[b] and started[a] > started[b] + 1.0
-        )  # fmt: skip
+        order = order_violations(submitted, start_times(ws() / "jobs", submitted))
         corrupt = 0
         for f in ws().rglob("metrics.jsonl"):
             ok, why = check_metrics_text(lib.slurp(f))
