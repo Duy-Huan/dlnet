@@ -1360,6 +1360,15 @@
   "positional": false,
   "what": "option --delete-branch of `dlnet exp`"
  },
+ "cli:exp:--device": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --device of `dlnet exp`"
+ },
  "cli:exp:--discard-runs": {
   "choices": null,
   "flag": true,
@@ -1498,6 +1507,15 @@
   "positional": false,
   "what": "option --report of `dlnet exp`"
  },
+ "cli:exp:--seeds": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --seeds of `dlnet exp`"
+ },
  "cli:exp:--tag": {
   "choices": null,
   "flag": true,
@@ -1522,6 +1540,8 @@
    "list",
    "status",
    "update",
+   "commit",
+   "train",
    "validate",
    "merge",
    "close"
@@ -5230,15 +5250,18 @@
    "base",
    "baseline",
    "delete_branch",
+   "device",
    "discard_runs",
    "discard_uncommitted",
    "hypothesis",
    "id",
+   "message",
    "metric",
    "mode",
    "model",
    "project",
    "reason",
+   "seeds",
    "tag",
    "wait"
   ],

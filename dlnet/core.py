@@ -458,9 +458,10 @@ def loss_for(task: str, label_smoothing: float = 0.0) -> nn.Module:
 def members(model, out, y):
     """(output, target) for the loss. An ensemble model (TabM) returns (B, k, out) in training:
     every member gets its own loss, averaged (Gorishniy et al. 2025, sec. 3), not the loss of the
-    averaged prediction."""
+    averaged prediction. In evaluation the output is (B, out) already, and `y` may have one or two
+    dimensions (several targets, multilabel: BUG-032), so only the output tells the two apart."""
     k = getattr(model, "ensemble_k", 0)
-    if k and out.dim() == y.dim() + 2:
+    if k and out.dim() == 3:
         return out.flatten(0, 1), y.repeat_interleave(k, dim=0)
     return out, y
 

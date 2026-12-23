@@ -654,6 +654,8 @@ def test_probe_need_installs_a_missing_tool_once():
         len(t.cmds) == 1 and "command -v git" in t.cmds[0] and "dnf install -y -q git" in t.cmds[0]
     )
     assert "git cannot be installed: no mirror" == rm.probe_need(T(1), "tool:git", {}, {})
+    assert rm.probe_need(t, "tool:pytest", cache, {}) == "" and "python3-pytest" in t.cmds[-1]
+    assert "pytest cannot be installed: no mirror" == rm.probe_need(T(1), "tool:pytest", {}, {})
 
 
 def test_gh_rows_need_git_and_every_row_has_a_git_identity(matrix):
@@ -663,6 +665,11 @@ def test_gh_rows_need_git_and_every_row_has_a_git_identity(matrix):
     rows = [s for s in matrix["scenarios"] if "row.py" in s["steps"]]
     assert rows and all("GIT_AUTHOR_NAME=qa" in s["steps"] for s in rows)
     assert "GIT_COMMITTER_EMAIL" in _support("journey").GIT_IDENTITY
+
+
+def test_j10_gets_git_and_a_system_pytest_for_the_merge_gate(matrix):
+    rows = [s for s in matrix["scenarios"] if s["id"].startswith("J-J10-")]
+    assert len(rows) == 4 and all({"tool:git", "tool:pytest"} <= set(s["needs"]) for s in rows)
 
 
 def test_j11_starts_its_port_holder_with_a_real_python(matrix):

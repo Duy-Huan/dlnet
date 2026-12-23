@@ -88,12 +88,25 @@ def attachment(name: str) -> str:
     return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{urllib.parse.quote(name)}"
 
 
+def own_folder(folder: Path) -> Path:
+    """Create a folder that only DLNet writes (`jobs/`, `chats/`). A new one ignores itself in git
+    (`.gitignore` with `*`, as a virtual environment does): a workspace may be a git project, whose
+    `main` must not look changed because of a chat or a job. A folder that exists is left alone."""
+    try:
+        folder.mkdir(parents=True)
+    except FileExistsError:
+        return folder
+    (folder / ".gitignore").write_text("*\n", encoding="utf-8")
+    return folder
+
+
 class Workspace:
     def __init__(self, root, sandbox: bool = True):
         self.root = Path(root).expanduser().resolve()
         self.sandbox = sandbox
-        for d in ("data", "runs", "jobs"):
+        for d in ("data", "runs"):
             (self.root / d).mkdir(parents=True, exist_ok=True)
+        own_folder(self.root / "jobs")
 
     # folders the service writes itself: a client may not put files there. runs/ holds exported
     # packages whose train.py / predict.py the service executes, so a client able to write there

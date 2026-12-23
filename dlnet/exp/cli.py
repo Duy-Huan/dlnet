@@ -1,13 +1,15 @@
-"""`dlnet exp start|list|status|update|validate|merge|close`: the command line of `dlnet.exp`.
+"""`dlnet exp start|list|status|update|commit|train|validate|merge|close`: the command line of `dlnet.exp`.
 
     dlnet exp start [E012] "hypothesis" [--from main] [--agent claude|codex|agy] [--model M]
     dlnet exp list | status E012 | update E012      (--json on all of them)
+    dlnet exp commit E012 "what changed"     dlnet exp train E012 [--seeds 1,2,3] [--device auto]
     dlnet exp validate E012 [--baseline E007] [--metric val_acc] [--accept tie --reason "..."]
     dlnet exp merge E012 [same options] [--tag]
     dlnet exp close E012 --reason "..." [--delete-branch] [--discard-runs] [--discard-uncommitted]
 
 `start` reuses `dlnet project exp new` for the log row and the config; `update` merges the base
 branch into the experiment (the log by row) and lists conflicts instead of resolving them;
+`commit` and `train` do in the worktree what you would type there (for an agent without a shell);
 `validate` runs the merge gate and changes nothing; `merge` runs it under the main lock and lands
 the experiment only when every step passes; `close` records a rejected experiment on main.
 """
@@ -20,26 +22,32 @@ from typing import Any
 
 from ..cli_util import EXIT_FAIL, CliError
 from ..project import explog
-from . import gate, landing, lifecycle, summary
+from . import gate, landing, lifecycle, summary, work
 from .errors import ExpError
 
-ACTIONS = ("start", "list", "status", "update", "validate", "merge", "close")
+ACTIONS = (
+    "start", "list", "status", "update", "commit", "train", "validate", "merge", "close",
+)  # fmt: skip
 
 
 def add_parser(sub: Any) -> Any:
     p = sub.add_parser(
         "exp",
         help="experiment worktrees: start one (worktree + branch + agent), list, status, update "
-        "from main, validate, merge into main (the gate), close",
+        "from main, commit, train, validate, merge into main (the gate), close",
     )
     p.add_argument("action", choices=ACTIONS, help="exp action")
     p.add_argument(
         "exp_id",
         nargs="?",
         help="start: the experiment ID (E012; default: the next free one) or the hypothesis; "
-        "status, update, validate, merge, close: the ID",
+        "every other action: the ID",
     )
-    p.add_argument("hypothesis", nargs="?", help='start: the hypothesis, quoted ("...")')
+    p.add_argument(
+        "hypothesis",
+        nargs="?",
+        help='start: the hypothesis, quoted ("..."); commit: the message, quoted',
+    )
     p.add_argument("--repo", default=".", help="project folder (default: .)")
     p.add_argument(
         "--from", dest="base", help="start: the branch to start from (default: the project's main)"
@@ -74,6 +82,10 @@ def add_parser(sub: Any) -> Any:
     p.add_argument(
         "--reason",
         help="validate, merge: why a tie or below-best result is accepted; close: why the experiment is rejected",
+    )
+    p.add_argument("--seeds", help="train: seeds, 1,2,3 (default: `seeds` of the config)")
+    p.add_argument(
+        "--device", help="train: auto | cpu | cuda | cuda:1 (default: `train.device` of the config)"
     )
     p.add_argument("--tag", action="store_true", help="merge: tag the merge commit exp/<ID>")
     p.add_argument(
@@ -118,7 +130,7 @@ def add_parser(sub: Any) -> Any:
     )
     p.add_argument(
         "--report",
-        help="validate, merge: also write the report as JSON to this file (the dashboard reads it)",
+        help="train, validate, merge: also write the report as JSON to this file (the dashboard reads it)",
     )
     p.add_argument(
         "--progress",
@@ -152,7 +164,9 @@ def _start(args: Any) -> int:
         args,
         res,
         f"{res['id']}: worktree {res['abs_path']} (branch {res['branch']})\n"
-        f"next: dlnet chat --exp {res['id']} --project {args.repo}   (the agent works in that folder)",
+        f"next: dlnet chat --exp {res['id']} --project {args.repo} --permission accept_edits   "
+        "(the agent works in that folder: it edits, commits, trains and validates there)\n"
+        f"  or: cd {res['abs_path']} && python scripts/train.py {res['id']}   (after your change is committed)",
     )
     return 0
 
@@ -213,6 +227,22 @@ def _update(args: Any) -> int:
     return 0 if res["ok"] else EXIT_FAIL
 
 
+def _commit(args: Any) -> int:
+    res = work.commit(args.repo, _need_id(args), args.hypothesis or "")
+    count = f"{len(res['files'])} file{'s' if len(res['files']) != 1 else ''}"
+    _emit(args, res, f"{res['id']}: {res['sha'][:12]} on {res['branch']} ({count})")
+    return 0
+
+
+def _train(args: Any) -> int:
+    res = work.train(
+        args.repo, _need_id(args), seeds=args.seeds, device=args.device, to_stderr=args.json
+    )
+    _write_report(args, res)
+    _emit(args, res, f"next: {res['next']}")
+    return 0 if res["ok"] else EXIT_FAIL
+
+
 def _options(args: Any) -> gate.Options:
     return gate.Options(
         baseline=args.baseline, metric=args.metric, mode=args.mode, accept=args.accept,
@@ -268,7 +298,7 @@ def _close(args: Any) -> int:
 def run(args: Any) -> int:
     """Dispatch `dlnet exp ...`."""
     actions = {"start": _start, "list": _list, "status": _status, "update": _update,
-               "validate": _validate, "merge": _merge, "close": _close}  # fmt: skip
+               "commit": _commit, "train": _train, "validate": _validate, "merge": _merge, "close": _close}  # fmt: skip
     try:
         return actions[args.action](args)
     except ExpError as exc:

@@ -42,7 +42,7 @@ Tiers: `automated` run by `run_matrix.py` on a real install; `agent` need a logg
 | CLI-doctor | automated | `dlnet doctor`: help, every subcommand and option is accepted | cli:doctor, cli:doctor:--json, cli:doctor:--no-smoke (+1) |
 | CLI-env | automated | `dlnet env`: help, every subcommand and option is accepted | cli:env, cli:env:--auto, cli:env:--dry-run (+5) |
 | CLI-example | automated | `dlnet example`: help, every subcommand and option is accepted | cli:example, cli:example:--git, cli:example:--github (+13) |
-| CLI-exp | automated | `dlnet exp`: help, every subcommand and option is accepted | cli:exp, cli:exp:--accept, cli:exp:--agent (+22) |
+| CLI-exp | automated | `dlnet exp`: help, every subcommand and option is accepted | cli:exp, cli:exp:--accept, cli:exp:--agent (+24) |
 | CLI-gan | automated | `dlnet gan`: help, every subcommand and option is accepted | cli:gan, cli:gan:--amp, cli:gan:--budget (+10) |
 | CLI-git | automated | `dlnet git`: help, every subcommand and option is accepted | cli:git, cli:git:--all, cli:git:--base (+21) |
 | CLI-github | automated | `dlnet github`: help, every subcommand and option is accepted | cli:github, cli:github:--confirm, cli:github:--confirm-delete (+13) |

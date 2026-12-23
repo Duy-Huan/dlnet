@@ -205,6 +205,13 @@ def _claim(args: Any, uid: str, settings: dict[str, Any]) -> tuple[dict[str, Any
             flush=True,
         )
         settings["permission"] = "ask"
+    elif settings.get("permission", permissions.DEFAULT) == "ask":
+        print(
+            f"note: the permission `ask` only reads {args.exp}; `--permission accept_edits` lets the "
+            "agent edit, commit, train and validate there (never merge)",
+            file=sys.stderr,
+            flush=True,
+        )
     return settings, env
 
 

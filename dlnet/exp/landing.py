@@ -24,8 +24,9 @@ from ..gitops import guard, repo
 from ..project import explog
 from ..project.runinfo import LOG
 from . import lifecycle, mergetree, registry, verdict
+from .agents import blocking, describe
 from .errors import ExpError
-from .gate import Options, _running, run_gate
+from .gate import Options, run_gate
 from .locks import main_lock
 from .paths import ARCHIVE_PREFIX, project_root
 
@@ -221,10 +222,12 @@ def _numbers(runs: list[dict[str, Any]]) -> str:
 def _refusals(root: Path, entry: dict[str, Any], discard_uncommitted: bool) -> None:
     exp_id = entry["id"]
     wt = root / entry["path"]
-    busy = _running(root, exp_id)
+    busy = blocking(root, exp_id, idle=True)
     if busy:
-        what = ", ".join(f"{b['kind']} pid {b.get('pid')}" for b in busy)
-        raise ExpError(f"something runs in {wt} ({what}): stop it before closing {exp_id}")
+        raise ExpError(
+            f"something runs in {wt} ({describe(busy)}): stop it before closing {exp_id}, the "
+            "folder is removed"
+        )
     if not wt.is_dir():
         return
     st = repo.status(wt)
