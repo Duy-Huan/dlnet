@@ -253,8 +253,7 @@ def _run_project(args: Any) -> int:
         return 0
     if act == "check":
         rep = research_check.check_all(args.repo)
-        summary = f"project check: {'OK' if rep['ok'] else 'FAILED'} ({len(rep['errors'])} errors, {len(rep['warnings'])} warnings)"
-        _emit(args, rep, summary)
+        _emit(args, rep, research_check.render(rep))
         return 0 if rep["ok"] else EXIT_FAIL
     # config
     if args.set:

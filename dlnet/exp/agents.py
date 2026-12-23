@@ -4,13 +4,17 @@ One writing agent per worktree: `claim_agent` gives the first live session the r
 every other one `reader` (the chat then forces the read-only level). A claim lives as long as its
 process (`pid`); `release_agent` removes it when the turn ends. `running_in` is the check "does
 something run in this worktree": live claims plus every process whose working directory is inside
-the worktree (read from `/proc`, so Linux only; idle shells are ignored). `exp close` and `exp
-update` refuse while it is not empty.
+the worktree (read from `/proc`, so Linux only; idle shells are ignored). `blocking` is what of that
+stops an action: `exp train`, `update`, `validate` and `merge` wait for a training or a script, not
+for a program that only sits in the folder (`is_idle`: an agent CLI, its MCP servers, an editor),
+because the agent that asks for the action over HTTP is such a program; `exp close` waits for those
+too, the folder goes away. What this command itself belongs to never blocks it.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -18,7 +22,14 @@ from typing import Any
 from . import registry
 from .paths import project_root
 
+IDLE = frozenset({
+    "claude", "codex", "agy", "code", "code-server", "cursor", "vi", "vim", "nvim", "nano", "emacs",
+    "less", "man",
+})  # fmt: skip
+IDLE_DLNET = frozenset({"chat", "mcp", "serve", "ui"})  # `dlnet <word>`: a session or a server
+_MCP_WORD = re.compile(r"(^|[/@_.-])mcp($|[/@_.-])")  # `lgit mcp`, `npx -y @scope/some-mcp-server`
 SHELLS = frozenset({"bash", "zsh", "fish", "sh", "dash", "ksh", "tcsh", "csh", "login", "tmux"})
+COMMAND_MAX = 80  # characters of a command line in a message
 
 
 def _alive(pid: int) -> bool:
@@ -84,6 +95,42 @@ def running_in(
         if proc["cwd"] == folder or proc["cwd"].startswith(folder + os.sep):
             out.append({"kind": "process", "pid": proc["pid"], "command": proc["command"]})
     return out
+
+
+def is_idle(command: str) -> bool:
+    """True when `command` is a program that only sits in a folder: an agent CLI, an MCP server, an
+    editor, a DLNet chat or server. Read from the words up to the first script or long option, so
+    an argument of a training script never counts."""
+    previous = ""
+    for word in command.split():
+        name = word.rsplit("/", 1)[-1]
+        if word.startswith("--"):
+            return False
+        if name in IDLE or _MCP_WORD.search(word) or (previous == "dlnet" and name in IDLE_DLNET):
+            return True
+        if name.endswith(".py"):
+            return False
+        previous = name
+    return False
+
+
+def blocking(path: Path | str, exp_id: str, *, idle: bool = False) -> list[dict[str, Any]]:
+    """What of `running_in` stops an action on the experiment: not the agent session this very
+    command belongs to and, unless `idle`, not a program that only sits in the folder."""
+    mine = _ancestors()
+    return [b for b in running_in(path, exp_id)
+            if not (b["pid"] in mine if b["kind"] == "agent"
+                    else not idle and is_idle(b["command"]))]  # fmt: skip
+
+
+def describe(busy: list[dict[str, Any]]) -> str:
+    """`process pid 71: python scripts/train.py E002, agent pid 80` for a message."""
+    out = []
+    for b in busy:
+        command = str(b.get("command", ""))
+        short = command if len(command) <= COMMAND_MAX else command[: COMMAND_MAX - 3] + "..."
+        out.append(f"{b['kind']} pid {b['pid']}" + (f": {short}" if short else ""))
+    return ", ".join(out)
 
 
 def claim_agent(

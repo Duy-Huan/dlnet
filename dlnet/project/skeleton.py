@@ -395,8 +395,8 @@ def train_main(argv: list[str] | None = None) -> int:
         info = train(_root(args), args.exp_id, seed=seed, device=args.device,
                      allow_dirty=args.allow_dirty)
         runs.append(info)
-        print(f"{args.exp_id} seed {seed}: {info['metrics']} (commit {info['commit'][:12] or 'none'})",
-              flush=True)
+        mark = (info["commit"][:12] or "none") + ("+dirty" if info["dirty"] else "")
+        print(f"{args.exp_id} seed {seed}: {info['metrics']} (commit {mark})", flush=True)
     print(_summary(args.exp_id, runs))
     return 0
 
@@ -507,7 +507,11 @@ A long-running research project made with DLNet (`dlnet project new`). Read this
 - In an experiment worktree start `python scripts/train.py` of that folder: it runs that code.
 - Look at the test split once, with `scripts/eval.py`, after the model is fixed.
 - A number in the paper must trace to a log row: ID, commit, data hash.
-- Run `dlnet project check` and `python -m pytest -q` before committing.
+- The order of an experiment: edit and commit (config and code), `dlnet project check` and
+  `python -m pytest -q`, train every seed, commit the log row the training wrote,
+  `dlnet exp validate E0NN`. Only a result better than the seed noise merges into main.
+- Fix the number of seeds before you see a result: with 3 only a large, steady gain passes; use 5
+  or more when a training is short (`seeds` in `configs/base.yaml`, the baseline too).
 - Project memory lives in `.agents/memory.md`: add decisions and dead ends there.
 """
 

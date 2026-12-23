@@ -4967,3 +4967,131 @@ def test_bug_034_an_experiment_worktree_trains_its_own_code(tmp_path, monkeypatc
         "tests/test_models.py",
         cwd=wt,
     )
+
+
+# ---------------------------------------------------------------- BUG-035..038: a real agent in 2.11
+
+
+@pytest.mark.regression
+def test_bug_035_a_chat_agent_can_commit_and_train_its_experiment(tmp_path, monkeypatch):
+    """Below the permission `full` an agent of `dlnet chat --exp` has no shell, and no DLNet tool
+    committed or trained: the line `exp start` prints led to an agent that could only talk."""
+    from dlnet import mcp_schema
+    from dlnet.chat import permissions
+    from dlnet.exp import lifecycle, work
+
+    root, _ = _bug_033_project(tmp_path, monkeypatch)
+    wt = Path(lifecycle.start(root, "a learning rate that learns")["abs_path"])
+    cfg = wt / "configs/exp/E001.yaml"
+    cfg.write_text(cfg.read_text() + "\ntrain:\n  epochs: 1\n")
+    work.commit(root, "E001", "one epoch")
+    out = work.train(root, "E001", device="cpu")
+    assert out["ok"] and [r["seed"] for r in out["runs"]] == [1, 2, 3]
+    assert not any(r["dirty"] for r in out["runs"])
+    tool = next(t for t in mcp_schema.TOOLS if t["name"] == "dlnet_experiment")
+    assert {"commit", "train"} <= set(tool["inputSchema"]["properties"]["action"]["enum"])
+    assert "dlnet_experiment" in permissions.tools_for("accept_edits")
+
+
+@pytest.mark.regression
+def test_bug_036_dlnets_own_folders_do_not_dirty_a_git_project(tmp_path):
+    """`dlnet chat` in a project left `chats/` untracked there, so main was "dirty" and the merge
+    gate refused every experiment."""
+    import subprocess
+
+    from dlnet import service
+    from dlnet.chat.store import ChatStore
+
+    sh = lambda *a: subprocess.run(a, cwd=tmp_path, capture_output=True, text=True, check=True)
+    sh("git", "init", "-q")
+    service.Workspace(tmp_path)
+    (tmp_path / "jobs" / "x.log").write_text("log")
+    ChatStore(tmp_path).create(provider="claude")
+    assert sh("git", "status", "--short", "-uall").stdout == ""
+    # a folder that was there before is the user's: nothing is hidden in it
+    other = tmp_path / "other"
+    (other / "jobs").mkdir(parents=True)
+    service.Workspace(other)
+    assert not (other / "jobs" / ".gitignore").exists()
+
+
+@pytest.mark.regression
+def test_bug_037_an_agent_waiting_in_the_worktree_does_not_block_its_own_gate(
+    tmp_path, monkeypatch
+):
+    """The agent that asks over HTTP (or a person on the dashboard while the agent's window is
+    open) got "something runs in the worktree (process pid N)": the agent itself. `update` even
+    refused the session that called it."""
+    import subprocess
+
+    from exp_gate_fixtures import make_exp, make_project
+
+    from dlnet import exp
+
+    root = make_project(tmp_path)
+    exp_id, wt = make_exp(root)
+    # the guard of conftest.py never starts a program named `claude`: another one that only sits
+    # there (test_exp_work.py::test_programs_that_only_sit_in_the_folder has the names)
+    fake = tmp_path / "nvim"
+    fake.symlink_to(sys.executable)
+    agent = subprocess.Popen([str(fake), "-c", "import time; time.sleep(60)"], cwd=wt)
+    try:
+        assert exp.validate(root, exp_id)["ok"]
+        exp.claim_agent(root, exp_id, session="mine")  # this process: `dlnet chat --exp`
+        assert exp.update(root, exp_id)["ok"]
+    finally:
+        agent.kill()
+        agent.wait()
+
+
+@pytest.mark.regression
+def test_bug_038_a_refusal_names_the_file_and_the_program(tmp_path):
+    """The gate said "process pid 147401" and "main has uncommitted changes", `dlnet project check`
+    "FAILED (1 errors)": nothing to act on."""
+    import subprocess
+
+    from exp_gate_fixtures import git, make_exp, make_project
+
+    from dlnet import exp
+
+    root = make_project(tmp_path)
+    git(root, "checkout", "-q", "main")
+    exp_id, wt = make_exp(root)
+    (root / "a.txt").write_text("edited on main")
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=wt)
+    try:
+        message = exp.validate(root, exp_id)["steps"][0]["message"]
+    finally:
+        proc.kill()
+        proc.wait()
+    assert "(a.txt)" in message and f"pid {proc.pid}: " in message and "time.sleep" in message
+
+
+@pytest.mark.regression
+def test_bug_039_every_dashboard_shows_the_request_of_an_agent(tmp_path, monkeypatch):
+    """`dlnet chat` works in the current folder, `dlnet ui` in `./dlnet-workspace`: the request of
+    an agent was written into the workspace of the one and looked up in the other, so the Allow
+    button never appeared and no agent could merge."""
+    from exp_gate_fixtures import make_exp, make_project
+
+    from dlnet import exp_service, mcp_tools, service, ui_routes
+    from dlnet.gitops import project
+
+    monkeypatch.setenv("DLNET_PROJECTS_FILE", str(tmp_path / "home" / "projects.json"))
+    root = make_project(tmp_path)
+    project.open_project(root)
+    exp_id, _ = make_exp(root)
+    call = {"action": "merge", "id": exp_id, "wait": 120}
+    chat = mcp_tools.Service(root)  # the chat's workspace is the project folder
+    try:
+        with pytest.raises(service.ServiceError, match=f"dlnet exp merge {exp_id}"):
+            chat.call("dlnet_experiment", call, caller="accept_edits")
+        get = ui_routes._PROJECT_GET["/api/projects/exp"]  # a dashboard with its own workspace
+        (item,) = get(None, {"path": str(root)}, {})["approvals"]
+        allow = ui_routes._PROJECT_POST["/api/projects/exp/approval"]
+        allow(None, {}, {"id": item["id"], "allow": True})
+        out = chat.call("dlnet_experiment", call, caller="accept_edits")
+        assert out["status"] == "succeeded" and out["report"]["merged"]
+        assert exp_service.pending(root) == []
+    finally:
+        chat.close()
