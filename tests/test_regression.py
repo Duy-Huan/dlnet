@@ -4575,3 +4575,35 @@ def test_bug_030_a_repository_without_a_commit_has_a_branch_and_can_take_the_fir
     assert repo.current_branch(tmp_path) == "trunk"
     subprocess.run(["git", "-C", str(tmp_path), "checkout", "-q", "--detach"], check=True)
     assert repo.current_branch(tmp_path) == "HEAD"
+
+
+@pytest.mark.regression
+def test_bug_029_a_checkpoint_of_an_older_version_without_rng_still_resumes(tmp_path, monkeypatch):
+    from dlnet.zoo import families
+
+    X = np.random.default_rng(0).normal(size=(120, 5)).astype("float32")
+    data = core.prepare(X, (X[:, 0] > 0).astype(int), "classification", seed=0)
+    cfg = families.complete(
+        {"family": "mlp", "width": 8, "depth": 2, "dropout": 0.3}, "tabular", (5,), 2
+    )
+    monkeypatch.setenv("DLNET_TRACK", str(tmp_path))
+    monkeypatch.setenv("DLNET_CKPT_EVERY", "1")
+    monkeypatch.setenv("DLNET_RESUME", "0")
+    real, calls = core.Trainer.fit, []
+
+    def fit(self, *a, **k):
+        if len(calls) == 2:
+            raise KeyboardInterrupt
+        calls.append(1)
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(core.Trainer, "fit", fit)
+    with pytest.raises(KeyboardInterrupt):
+        core.train_full(families.tabular_model(cfg, 5, 2), data, 3e-3, 1e-4, 32, 4, seed=1)
+    monkeypatch.setattr(core.Trainer, "fit", real)
+    ck = torch.load(tmp_path / "last.pt", map_location="cpu", weights_only=True)
+    ck.pop("rng")  # what 2.10.0 wrote
+    torch.save(ck, tmp_path / "last.pt")
+    monkeypatch.setenv("DLNET_RESUME", "1")
+    tr, _ = core.train_full(families.tabular_model(cfg, 5, 2), data, 3e-3, 1e-4, 32, 4, seed=1)
+    assert len(tr.history) == 4

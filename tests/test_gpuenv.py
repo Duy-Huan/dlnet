@@ -800,4 +800,19 @@ def test_env_status_names_the_gpu_environments_folder_not_the_torch_target(machi
     assert f"env folder: {tmp_path / 'gpu'}" in env_cli._text("scan", envsetup.scan())
 
 
+def test_a_second_setup_with_nothing_new_runs_no_pip(machine):
+    _setup()
+    machine.calls[:] = []
+    out, _ = _setup()
+    assert out["installed"] and not any("pip" in c for c in machine.calls)  # every step is done
+
+
+def test_os_family_without_an_os_release_file_is_other(tmp_path, monkeypatch):
+    from dlnet import cli_util
+
+    monkeypatch.setattr(cli_util.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(cli_util, "OS_RELEASE", tmp_path / "missing")
+    assert cli_util.os_family() == "other"
+
+
 _ = stat
