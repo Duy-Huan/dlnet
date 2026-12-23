@@ -4266,3 +4266,28 @@ def test_bug_026_the_packages_recommend_git():
     root = Path(__file__).resolve().parent.parent / "packaging" / "linux"
     assert re.search(r"^Recommends:.*\bgit\b", (root / "control").read_text(), re.MULTILINE)
     assert re.search(r"^Recommends:\s*git\b", (root / "dlnet.spec.in").read_text(), re.MULTILINE)
+
+
+def test_bug_027_exported_tests_pass_from_another_folder(tmp_path, tabular_csv):
+    """`python -m pytest <pkg>/tests -q` from another folder failed with
+    `ModuleNotFoundError: No module named 'model'` although the guide says every command of a
+    package runs from any folder. train.py and predict.py already did (test_package_inference)."""
+    import subprocess
+
+    out = tmp_path / "o"
+    argv = ["design", "--data", str(tabular_csv), "--target", "y", "--out", str(out), "--budget",
+            "2ep", "--topk", "1", "--per-family", "1", "--zoo", "2", "--evolve", "0",
+            "--no-proxies", "--threads", "1", "--no-builtin-meta"]  # fmt: skip
+    assert cli.main(argv) == 0
+    pkg = next(out.glob("top1_*"))
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    res = subprocess.run(
+        [sys.executable, "-m", "pytest", str(pkg / "tests"), "-q", "-p", "no:cacheprovider"],
+        cwd=elsewhere, capture_output=True, text=True, timeout=300, check=False,
+    )  # fmt: skip
+    assert res.returncode == 0, res.stdout[-1500:] + res.stderr[-1500:]
+    assert "ModuleNotFoundError" not in res.stdout
+    from dlnet import manifest
+
+    assert manifest.problems(pkg) == []  # the package is still intact (tests/ is not sealed)

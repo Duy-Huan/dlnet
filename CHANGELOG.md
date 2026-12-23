@@ -7,6 +7,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 ## [Unreleased]
 
 ### Fixed
+- **The tests of an exported package run from any folder (BUG-027)**: every package has a `tests/conftest.py` that puts the package folder on `sys.path`, so `python -m pytest <package>/tests -q` no longer fails with `No module named 'model'`.
 - **A machine without git says so (BUG-026)**: `dlnet git commit`, `worktree add`, `project new --git`, `project check` and the dashboard print "git is not installed, and this command needs it. Install it (sudo dnf install git ...)" with the error id `E-GIT-MISSING`, instead of "file not found: git". The `.rpm` and `.deb` now `Recommends: git`.
 - **The installed program no longer starts itself as a Python (BUG-025)**: MCP `example run` (it always failed), the MCP client entry made when `dlnet` is not on PATH, the Claude status line helper, `dlnet env status` (it printed an argparse usage text as the torch of "a fresh Python") and the Jupyter start use `service.python()`, `run-script` or the program itself. A test sweeps `dlnet/**/*.py`: every use of `sys.executable` is in `service.py` or on a short list with a reason.
 - **`dlnet env` reads the CUDA version of the new nvidia-smi (BUG-022)**: `CUDA UMD Version: 13.5` (header), `CUDA UMD version : 13.5` (`--version`) and `CUDA Version : 13.5` (`-q`) are accepted in any case; an unreadable version says "could not read the CUDA version" instead of "older than 12.6".
