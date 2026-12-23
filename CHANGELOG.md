@@ -6,6 +6,9 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Fixed
+- **CUDA: networks with a 3-D convolution can be built (BUG-024)**: `Trainer` converted the whole model to `channels_last`, which torch refuses for a 5-D weight, so SSRN, SSFTT, HybridSN, CNN3D, FNO2d and FAHM were dropped on a GPU. `core.to_channels_last` converts only the 4-D weights of 2-D convolutions. The leaderboard warning now names the families that raised an error and the first error.
+
 ## [2.10.0] - 2026-12-23
 
 ### Added

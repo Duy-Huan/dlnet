@@ -131,9 +131,16 @@ def _warnings(data, chosen, failed) -> list[str]:
         out.append("The Top-K models have different numbers of runs "
                    f"({sorted({r['n_seeds'] for r in chosen})}): compare their means with care.")  # fmt: skip
     if failed:
-        out.append(
-            f"{len(failed)} candidate(s) failed or diverged and were dropped (failed_candidates)."
-        )
+        msg = f"{len(failed)} candidate(s) failed or diverged and were dropped (failed_candidates)."
+        # an exception is a bug or a limit of the machine, not a bad score: name it (BUG-024)
+        errors = [f for f in failed if f.get("error") and not f["error"].startswith("non-finite")]
+        if errors:
+            fams = list(dict.fromkeys(str(f["candidate"]).split(" (")[0] for f in errors))
+            msg += (
+                f" {len(errors)} of them raised an error, in {', '.join(fams[:8])}"
+                f"{' and more' if len(fams) > 8 else ''}; the first error: {errors[0]['error']}"
+            )
+        out.append(msg)
     return out
 
 

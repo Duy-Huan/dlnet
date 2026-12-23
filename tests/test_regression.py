@@ -3883,3 +3883,82 @@ def test_ux_006_project_check_outside_git_says_what_to_do(tmp_path, capsys):
     with pytest.raises(GitError) as raw:
         repo_root(folder)
     assert "git init" not in str(raw.value)
+
+
+def _bug_024_models():
+    """Every HSI family of the plugin and every 'map' preset, as the search builds them."""
+    from dlnet.zoo import core as zcore
+    from dlnet.zoo import families, presets
+
+    dims, n_cls = (8, 9, 9), 5
+    for fam in families.HSI:
+        cfg = {"family": fam, "patch": 9, "width": 16, "depth": 1, "dropout": 0.0}
+        cfg.update(size="tiny")
+        try:
+            families.complete(cfg, "hsi", dims, n_cls)
+        except (RuntimeError, ValueError):
+            continue
+        yield f"family:{fam}", zcore.build_model(cfg)
+    for name, spec in presets.presets("map", dims, "cls", 8).items():
+        cfg = {"family": "preset", "spec": spec, "head": "cls", "out_dim": n_cls}
+        cfg["input"] = {"kind": "map", "dims": list(dims)}
+        try:
+            yield f"preset:{name}", zcore.build_model(cfg)
+        except (RuntimeError, ValueError):
+            continue
+
+
+def test_bug_024_channels_last_keeps_5d_weights_and_every_hsi_network_runs():
+    """On CUDA `model.to(memory_format=channels_last)` raised 'required rank 4 tensor' for any
+    network with a Conv3d: SSRN, SSFTT, HybridSN, CNN3D, FNO2d, FAHM were all dropped."""
+    import torch
+
+    seen, conv3d = 0, 0
+    for name, model in _bug_024_models():
+        has5 = any(p.dim() == 5 for p in model.parameters())
+        if has5:
+            with pytest.raises(RuntimeError, match="rank 4"):
+                model.to(memory_format=torch.channels_last)  # the old call
+        core.to_channels_last(model)
+        for m in model.modules():
+            if isinstance(m, torch.nn.Conv2d):
+                assert m.weight.is_contiguous(memory_format=torch.channels_last) or (
+                    m.weight.shape[2] == m.weight.shape[3] == 1
+                ), name
+        x = torch.randn(3, 8, 9, 9).contiguous(memory_format=torch.channels_last)
+        model.train()
+        out = model(x)
+        out.float().sum().backward()
+        assert out.shape[0] == 3, name
+        seen += 1
+        conv3d += has5
+    assert seen >= 30 and conv3d >= 4
+
+
+def test_bug_024_trainer_uses_the_function_and_the_warning_names_the_errors():
+    from dlnet import design_run
+
+    failed = [
+        {"candidate": "ssrn (family)", "error": "RuntimeError: required rank 4 tensor"},
+        {"candidate": "ssftt (family)", "error": "RuntimeError: required rank 4 tensor"},
+        {"candidate": "cnn1d (family)", "error": "non-finite validation score (nan)"},
+    ]
+    data = {"warnings": []}
+    chosen = [{"n_seeds": 2, "epochs": 20, "cfg": {"family": "x"}}]
+    w = " ".join(design_run._warnings(data, chosen, failed))
+    assert "3 candidate(s) failed or diverged" in w
+    assert "ssrn" in w and "ssftt" in w and "required rank 4 tensor" in w
+    assert "cnn1d" not in w  # divergence is not an exception
+    only_div = " ".join(design_run._warnings(data, chosen, failed[2:]))
+    assert "first error" not in only_div
+
+
+def test_bug_024_warning_lists_at_most_eight_families():
+    from dlnet import design_run
+
+    failed = [{"candidate": f"fam{i} (family)", "error": "ValueError: boom"} for i in range(10)]
+    chosen = [{"n_seeds": 2, "epochs": 20, "cfg": {"family": "x"}}]
+    w = " ".join(design_run._warnings({}, chosen, failed))
+    assert (
+        "fam7" in w and "fam8" not in w and "and more" in w and "the first error: ValueError" in w
+    )

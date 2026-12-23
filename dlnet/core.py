@@ -465,6 +465,21 @@ def members(model, out, y):
     return out, y
 
 
+def to_channels_last(model: nn.Module) -> nn.Module:
+    """NHWC for the 4-D weights of the 2-D convolutions only (BUG-024).
+
+    `model.to(memory_format=torch.channels_last)` raises "required rank 4 tensor" as soon as a
+    weight has another rank (Conv3d: 5-D), so every 3-D network was dropped on CUDA. Other 4-D
+    tensors are left alone too: the (h, w, c, 2) complex weight of the Fourier ops needs a last
+    dimension of stride 1 for `view_as_complex`."""
+    for m in model.modules():
+        if isinstance(m, nn.modules.conv._ConvNd) and m.weight.dim() == 4:
+            m._apply(
+                lambda t: t.contiguous(memory_format=torch.channels_last) if t.dim() == 4 else t
+            )
+    return model
+
+
 class Trainer:
     """Resumable trainer (needed for successive halving)."""
 
@@ -489,7 +504,7 @@ class Trainer:
         self.channels_last = self.device.type == "cuda" and data["Xtr"][[0]].dim() == 4
         model.to(self.device)
         if self.channels_last:  # pragma: no cover - needs a CUDA GPU (CI has none)
-            model.to(memory_format=torch.channels_last)
+            to_channels_last(model)
         self.model, self.data, self.batch = model, data, batch
         # AdamW is DLNet's recipe; sgd / adam exist to train a paper baseline as its authors did
         if optimizer == "sgd":
