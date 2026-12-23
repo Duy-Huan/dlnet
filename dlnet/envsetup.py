@@ -156,10 +156,14 @@ def scan() -> dict:
 
 
 @contextlib.contextmanager
-def _python_c(code: str):
+def _python_c(code: str, python: str | None = None):
     """The command that runs `code` in a Python. The installed program has no separate Python
     (`sys.executable` is `dlnet` itself: `dlnet -c` is a usage error, BUG-025), so there the code
-    goes to a temporary file that `run-script` runs with the bundled interpreter."""
+    goes to a temporary file that `run-script` runs with the bundled interpreter. `python` is a real
+    interpreter (the GPU environment's): `-c` works there."""
+    if python:
+        yield [python, "-c", code]
+        return
     if not getattr(sys, "frozen", False):
         yield [sys.executable, "-c", code]
         return
@@ -169,7 +173,19 @@ def _python_c(code: str):
         yield [sys.executable, "run-script", str(script)]
 
 
-def probe_torch(extra_path: Path | None = None) -> dict:
+def fresh_env() -> dict:
+    """The environment of a program started for the GPU environment: no bundle or Python variables."""
+    env = cli_util.child_env()
+    for key in [k for k in env if k.startswith("_PYI_")] + [
+        "PYTHONPATH",
+        "PYTHONHOME",
+        "_MEIPASS2",
+    ]:
+        env.pop(key, None)
+    return env
+
+
+def probe_torch(extra_path: Path | None = None, python: str | None = None) -> dict:
     """What a fresh Python with the env folder first really gets from torch: version, CUDA build, device."""
     code = ("import json,torch;d=torch.cuda.is_available();"
             "print(json.dumps({'version':torch.__version__,'cuda_build':torch.version.cuda,'hip_build':getattr(torch.version,'hip',None),"
@@ -177,11 +193,13 @@ def probe_torch(extra_path: Path | None = None) -> dict:
             "'mps':bool(getattr(torch.backends,'mps',None) and torch.backends.mps.is_available())}))")  # fmt: skip
     env = dict(os.environ)
     d = extra_path or env_dir()
-    if (d / MARKER).exists() or extra_path:
+    if python:  # the GPU environment's own interpreter: it needs nothing from this process
+        env = fresh_env()
+    elif (d / MARKER).exists() or extra_path:
         env["PYTHONPATH"] = str(d) + (
             os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
         )
-    with _python_c(code) as cmd:
+    with _python_c(code, python) as cmd:
         c, out = _run(cmd, timeout=180, env=env)
     if c != 0:
         return {"error": out.strip()[-300:] or "torch could not be imported"}
@@ -289,16 +307,16 @@ def setup(wheel: str = "auto", index_url: str | None = None, dry_run: bool = Fal
           check: bool = True, log=print) -> dict:  # fmt: skip
     """Install the torch that fits this machine into the env folder. `dry_run` only prints the plan;
     `auto` does nothing (and says why) unless there is a GPU and torch does not already use it."""
+    if getattr(sys, "frozen", False):  # the installed program: a virtual environment (BUG-028)
+        from . import gpuenv
+
+        return gpuenv.setup(wheel, index_url, dry_run, auto, check, log)
     sc = scan()
     pl = plan(sc, wheel, index_url)
     out: dict = {"scan": sc, "plan": pl, "installed": False, "dry_run": dry_run}
     log(f"[env] {sc['kind']}: {pl['reason']}")
     if auto and not pl["gpu_wheel"]:
         return {**out, "skipped": "no GPU wheel is needed here"}
-    if getattr(sys, "frozen", False):
-        raise EnvError(
-            "the packaged program has no pip: use the container, or install DLNet with pip"
-        )
     if not pl["torch"]:
         raise EnvError("torch is not installed: install DLNet's requirements first")
     if dry_run:
@@ -338,10 +356,10 @@ def setup(wheel: str = "auto", index_url: str | None = None, dry_run: bool = Fal
     return out
 
 
-def _matmul(target: Path) -> bool:
+def _matmul(target: Path, python: str | None = None) -> bool:
     code = "import torch;a=torch.randn(256,256,device='cuda');print(float((a@a).sum().isfinite()))"
-    env = dict(os.environ, PYTHONPATH=str(target))
-    with _python_c(code) as cmd:
+    env = fresh_env() if python else dict(os.environ, PYTHONPATH=str(target))
+    with _python_c(code, python) as cmd:
         c, out = _run(cmd, timeout=180, env=env)
     return c == 0 and out.strip().endswith("1.0")
 
@@ -353,9 +371,17 @@ def status() -> dict:
     marker = None
     with contextlib.suppress(OSError, ValueError):
         marker = json.loads((env_dir() / MARKER).read_text(encoding="utf-8"))
-    probe = probe_torch()
+    extra: dict = {}
+    python = None
+    if getattr(sys, "frozen", False):  # the GPU environment of the installed program, if any
+        from . import gpuenv
+
+        extra["gpu_env"] = gpuenv.state()
+        marker = extra["gpu_env"]["marker"]
+        python = gpuenv.ready_python()
+    probe = probe_torch(python=python)
     return {"scan": sc, "plan": pl, "marker": marker, "torch": probe, "build": current_build(probe),
-            "ready": satisfied(pl, probe), "env_dir": str(env_dir())}  # fmt: skip
+            "ready": satisfied(pl, probe), "env_dir": str(env_dir()), **extra}  # fmt: skip
 
 
 def pick_gpu(busy: list[str | None], count: int) -> str | None:

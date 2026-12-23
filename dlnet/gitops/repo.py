@@ -2,37 +2,23 @@
 
 from __future__ import annotations
 
-import platform
-import re
 import shutil
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from ..cli_util import child_env
-
-OS_RELEASE = Path("/etc/os-release")
+from ..cli_util import child_env, os_family
 
 
 def git_install_hint() -> str:
     """How to install git on this machine (the package manager of the distribution)."""
-    system = platform.system()
-    if system == "Windows":
-        return "winget install --id Git.Git -e"
-    if system == "Darwin":
-        return "xcode-select --install"
-    try:
-        text = OS_RELEASE.read_text(encoding="utf-8").lower()
-    except OSError:
-        text = ""
-    ids = set(re.findall(r"^id(?:_like)?=\"?([^\n\"]*)", text, re.MULTILINE))
-    ids = {w for line in ids for w in line.split()}
-    if ids & {"fedora", "rhel", "centos"}:
-        return "sudo dnf install git"
-    if ids & {"debian", "ubuntu"}:
-        return "sudo apt install git"
-    return "install the git package with your package manager"
+    return {
+        "windows": "winget install --id Git.Git -e",
+        "macos": "xcode-select --install",
+        "fedora": "sudo dnf install git",
+        "debian": "sudo apt install git",
+    }.get(os_family(), "install the git package with your package manager")
 
 
 class GitError(RuntimeError):

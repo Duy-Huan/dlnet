@@ -32,6 +32,7 @@ from . import __version__, cli_util, mcp_clients, netutil, ports
 
 REPO = "Duy-Huan/DLNet"
 GITHUB_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
+GITHUB_BY_TAG = f"https://api.github.com/repos/{REPO}/releases/tags/{{tag}}"
 NPM_LATEST = "https://registry.npmjs.org/@winxkin%2Fdlnet/latest"
 IMAGE = "ghcr.io/duy-huan/dlnet:latest"
 KINDS = ("deb", "rpm", "pkg", "windows-setup", "portable", "pip", "pipx", "uv", "source",
@@ -238,6 +239,13 @@ def latest_release(kind: str) -> dict:
         raise SelfManageError(f"GitHub's latest release {tag!r} is not a stable release")
     assets = {a["name"]: a["browser_download_url"] for a in d.get("assets", []) if a.get("name")}
     return {"version": tag.lstrip("v"), "source": "github", "assets": assets}
+
+
+def release_for_version(version: str) -> dict:
+    """{"version", "source", "assets"} of the GitHub release v<version> (the wheel of THIS program)."""
+    d = netutil.get_json(GITHUB_BY_TAG.format(tag=f"v{version}"))
+    assets = {a["name"]: a["browser_download_url"] for a in d.get("assets", []) if a.get("name")}
+    return {"version": version, "source": "github", "assets": assets}
 
 
 def current_version(kind: str) -> str:
@@ -524,8 +532,31 @@ def _plan_client_entries(steps: _Steps) -> None:
                       lambda c=c: mcp_clients.disconnect(c))  # fmt: skip
 
 
+def _plan_gpu_env(steps: _Steps, purge_env: bool) -> None:
+    """The virtual environment of `dlnet env setup` in the installed program (dlnet/gpuenv.py):
+    offered for removal with --purge-env, and only when DLNet made it (it has its marker)."""
+    from . import gpuenv
+
+    d = gpuenv.env_dir()
+    if not d.exists():
+        return
+    if not purge_env:
+        steps.note(
+            "keep-gpu-env",
+            str(d),
+            note="the GPU environment (several GB) stays; --purge-env removes it",
+        )
+    elif not gpuenv._ours(d):
+        steps.note("refuse-gpu-env", str(d),
+                   error=f"no {gpuenv.MARKER} in it: not made by DLNet, left alone")  # fmt: skip
+    else:
+        steps.run("delete-gpu-env", str(d), lambda: shutil.rmtree(d))
+
+
 def _plan_env(steps: _Steps, purge_env: bool) -> None:
     from . import envsetup
+
+    _plan_gpu_env(steps, purge_env)
 
     env = envsetup.env_dir()
     if not env.exists():

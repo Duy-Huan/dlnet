@@ -4204,12 +4204,13 @@ def no_git(tmp_path, monkeypatch):
 def test_bug_026_the_message_says_how_to_install_git_on_this_platform(
     system, osr, want, tmp_path, monkeypatch
 ):
+    from dlnet import cli_util
     from dlnet.gitops import repo
 
     f = tmp_path / "os-release"
     f.write_text(osr, encoding="utf-8")
-    monkeypatch.setattr(repo, "OS_RELEASE", f)
-    monkeypatch.setattr(repo.platform, "system", lambda: system)
+    monkeypatch.setattr(cli_util, "OS_RELEASE", f)
+    monkeypatch.setattr(cli_util.platform, "system", lambda: system)
     assert want in repo.git_install_hint()
 
 
@@ -4391,3 +4392,40 @@ def test_bug_023_setup_keeps_a_gpu_torch_that_works_unless_a_wheel_is_asked(monk
     assert envsetup.setup(check=False, log=lambda m: None)["installed"]
     state["probe"] = good  # an explicit --wheel replaces it
     assert envsetup.setup(wheel="cu134", check=False, log=lambda m: None)["installed"]
+
+
+def test_bug_028_env_setup_in_the_installed_program_builds_the_environment_and_hands_over(
+    tmp_path, monkeypatch
+):
+    """`dlnet doctor` advised `dlnet env setup`, which always refused in the rpm/deb/exe
+    ("the packaged program has no pip")."""
+    import test_gpuenv as g
+
+    from dlnet import __version__, doctor, envsetup, gpuenv, handover
+
+    monkeypatch.setenv("DLNET_GPU_ENV", str(tmp_path / "gpu"))
+    monkeypatch.setenv("DLNET_ENV_DIR", str(tmp_path / "env"))
+    wheel = tmp_path / "dlnet.whl"
+    wheel.write_text("w")
+    monkeypatch.setenv("DLNET_WHEEL", str(wheel))
+    monkeypatch.delenv("DLNET_BUNDLED", raising=False)
+    monkeypatch.setattr(envsetup, "torch_version", lambda: "2.15.0")
+    monkeypatch.setattr(envsetup, "scan_mps", lambda: False)
+    m = g.FakeMachine(tmp_path)
+    monkeypatch.setattr(envsetup, "_run", m)
+    monkeypatch.setattr(gpuenv.shutil, "which", m.which)
+    monkeypatch.setattr(gpuenv, "_free_gb", lambda d: 50.0)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", "/opt/dlnet/dlnet")
+    (advice,) = doctor.check_gpu_env()
+    assert advice["status"] == "warn" and "dlnet env setup" in advice["fix"]
+    out = envsetup.setup(log=lambda msg: None)  # used to raise EnvError("... has no pip ...")
+    assert out["installed"] and (tmp_path / "gpu" / gpuenv.MARKER).exists()
+    (ok,) = doctor.check_gpu_env()
+    assert ok["status"] == "ok" and "torch 2.15.0+cu134" in ok["detail"]
+    seen = []
+    monkeypatch.setattr(handover.os, "execve", lambda path, argv, env: seen.append((path, argv)))
+    handover.maybe(["design", "--data", "x.csv"])
+    assert seen == [(str(tmp_path / "gpu/bin/python"),
+                     [str(tmp_path / "gpu/bin/python"), "-m", "dlnet", "design", "--data", "x.csv"])]  # fmt: skip
+    assert __version__ in (tmp_path / "gpu" / gpuenv.MARKER).read_text()

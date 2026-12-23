@@ -97,7 +97,8 @@ def run_update(args) -> int:
         print(out["hint"])
     if out["applied"]:
         print(
-            "updated. If you use a GPU, `dlnet env status` shows whether the torch build still fits."
+            "updated. If you use a GPU, run `dlnet env setup` to update the GPU environment to this version "
+            "(until then the bundled CPU program runs); `dlnet env status` shows what torch is used."
         )
     elif not args.yes:
         print("nothing was changed; add --yes to apply" + ("" if out["install"]["can_self_update"] else " (this install kind prints the command only: run it yourself)"))  # fmt: skip

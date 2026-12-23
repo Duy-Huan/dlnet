@@ -292,6 +292,10 @@ Run with a GPU: Podman (needs `nvidia-ctk cdi generate` once) `podman run --devi
 
 ## NVIDIA GPU
 
+**Installed program (rpm, deb, exe), since 2.10.1.** The installer carries torch CPU. Run `dlnet env setup` once: it makes a real virtual environment in `~/.dlnet/gpu` (`DLNET_GPU_ENV` changes the folder) with a system Python 3.11 to 3.15 (`python3`, then `python3.15` down to `python3.11`; `py -3` on Windows; Ubuntu needs `python3-venv`, Fedora `python3`), installs the torch of the table above, then DLNet itself with the same version as the running program (the wheel of its GitHub release; `DLNET_WHEEL=<path or URL>` for an offline machine), the `design` extra and pytest, runs a matrix product on the GPU and writes `dlnet-gpu.json` (dlnet version, torch, wheel tag, python). `dlnet env setup --dry-run` prints the commands and the disk needed (about 6 GB for CUDA) and the free space is checked first. A failed step says which step it was and removes nothing you made; run `dlnet env setup` again to continue.
+
+From then on every command except `env`, `update`, `uninstall`, `doctor`, `version`/`--version`, `completion` and `run-script` is run in that environment (`os.execve` on Linux, a child process with the same exit code on Windows); the check is one small file read. `DLNET_BUNDLED=1` keeps the bundled CPU program. After `dlnet update` the versions differ: the bundled program runs and one stderr line says to run `dlnet env setup` (it reinstalls only DLNet). A broken marker, a missing interpreter, or a marker/interpreter that another user owns or that everybody can write gives one stderr line and the bundled program runs. `dlnet doctor` shows the state (no GPU; GPU but no environment; ready with torch version and device; environment of another version) and `dlnet uninstall --purge-env` removes the environment. In a pip install or the container nothing changes.
+
 The installers use PyTorch **CPU** (the CUDA build weighs several GB, exceeding the GitHub Releases file limit). A machine with an NVIDIA GPU should install DLNet with pip in a Python environment, with PyTorch CUDA:
 
 ```bash

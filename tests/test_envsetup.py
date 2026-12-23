@@ -217,8 +217,12 @@ def test_setup_dry_run_skip_and_refusals(home, monkeypatch):
     cpu = _fake(monkeypatch, smi=False)
     assert "no GPU wheel" in envsetup.setup(auto=True, log=lambda m: None)["skipped"] and cpu
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    with pytest.raises(envsetup.EnvError, match="no pip"):
-        envsetup.setup(log=lambda m: None)
+    from dlnet import gpuenv
+
+    routed = []
+    monkeypatch.setattr(gpuenv, "setup", lambda *a: routed.append(a) or {"installed": False})
+    assert envsetup.setup("cu134", None, True, False, False, log=print) == {"installed": False}
+    assert routed == [("cu134", None, True, False, False, print)]  # the installed program: a venv
     monkeypatch.delattr(sys, "frozen")
     monkeypatch.setattr(envsetup, "torch_version", lambda: None)
     with pytest.raises(envsetup.EnvError, match="not installed"):
