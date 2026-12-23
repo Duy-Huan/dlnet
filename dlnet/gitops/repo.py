@@ -137,7 +137,11 @@ def git_dir(repo: Path | str) -> Path:
 
 
 def current_branch(repo: Path | str) -> str:
-    """Current branch name, or `'HEAD'` when detached."""
+    """Current branch name, or `'HEAD'` when detached. A repository without a commit yet has a
+    branch too (`rev-parse --abbrev-ref HEAD` fails there), so `symbolic-ref` is asked first."""
+    res = run_git(repo, ["symbolic-ref", "--short", "-q", "HEAD"], check=False)
+    if res.returncode == 0 and res.stdout.strip():
+        return res.stdout.strip()
     return run_git(repo, ["rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
 
 

@@ -4542,3 +4542,34 @@ def test_bug_029_a_trial_stopped_and_resumed_gives_the_same_final_weights(tmp_pa
     # (other batches, other dropout masks if the random state is not restored) tell the truth
     assert whole_loss == resumed_loss
     assert all(torch.equal(whole[k], resumed[k]) for k in whole)
+
+
+# ----------------------------------------------------------------------------- BUG-030
+
+
+@pytest.mark.regression
+def test_bug_030_a_repository_without_a_commit_has_a_branch_and_can_take_the_first_commit(tmp_path):
+    import subprocess
+
+    from dlnet.gitops import repo
+
+    subprocess.run(["git", "init", "-q", "-b", "trunk", str(tmp_path)], check=True)
+    (tmp_path / "a.txt").write_text("x\n", encoding="utf-8")
+    assert repo.current_branch(tmp_path) == "trunk"  # `rev-parse --abbrev-ref HEAD` fails here
+    st = repo.status(tmp_path)
+    assert st["branch"] == "trunk" and st["detached"] is False
+    ident = {
+        "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org",
+        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.org",
+    }  # fmt: skip
+    for k, v in ident.items():
+        os.environ[k] = v
+    try:
+        subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
+        subprocess.run(["git", "-C", str(tmp_path), "commit", "-qm", "first"], check=True)
+    finally:
+        for k in ident:
+            os.environ.pop(k, None)
+    assert repo.current_branch(tmp_path) == "trunk"
+    subprocess.run(["git", "-C", str(tmp_path), "checkout", "-q", "--detach"], check=True)
+    assert repo.current_branch(tmp_path) == "HEAD"
