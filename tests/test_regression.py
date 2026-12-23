@@ -3437,7 +3437,7 @@ def test_bug_018_a_full_disk_during_the_search_is_one_line(tmp_path, monkeypatch
 
 
 # ---- merge of the Examples and Toolbox pages (2.10): review findings ----------------------------
-import test_ui as _test_ui  # noqa: E402
+import test_ui as _test_ui
 
 _ui_fixture = _test_ui.ui  # the dashboard server fixture of test_ui.py
 ui = _ui_fixture

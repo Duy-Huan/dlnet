@@ -29,7 +29,9 @@ from pathlib import Path
 
 import lib
 
-OUT_DIR = Path(os.environ.get("DLNET_WORKSPACE", ".")).parent  # outside the workspace: examples go here
+OUT_DIR = Path(
+    os.environ.get("DLNET_WORKSPACE", ".")
+).parent  # outside the workspace: examples go here
 SHELL = "/usr/lib64/chromium-browser/headless_shell"
 NON_ENGLISH = re.compile("[\u00c0-\u024f\u1e00-\u1eff]")
 SECTIONS = [  # (nav label, hash): the six sections of the top bar
@@ -569,21 +571,36 @@ def examples_page(d, rep, keyboard, out_dir):
     t0, waited = time.time(), "ok"
     try:  # the notice appears when the copy is done
         pg.wait_for_function(
-            "() => document.getElementById('view').innerText.toLowerCase().includes('example opened')", timeout=15000
+            "() => document.getElementById('view').innerText.toLowerCase().includes('example opened')",
+            timeout=15000,
         )
     except Exception as exc:  # noqa: BLE001 - reported below, with the page text
         waited = f"{type(exc).__name__}: {str(exc)[:160]}"
-    print(f"examples: notice wait {waited} after {time.time() - t0:.1f}s, hash {pg.evaluate('location.hash')}")
-    rep.check(f"[{tag}] the example is copied into the folder", (Path(dest) / "example.py").is_file(), dest)
+    print(
+        f"examples: notice wait {waited} after {time.time() - t0:.1f}s, hash {pg.evaluate('location.hash')}"
+    )
+    rep.check(
+        f"[{tag}] the example is copied into the folder",
+        (Path(dest) / "example.py").is_file(),
+        dest,
+    )
     view = pg.evaluate("document.getElementById('view').innerText").lower()
-    rep.check(f"[{tag}] the page says the example was opened", "example opened" in view, view[:300].replace("\n", " | "))
+    rep.check(
+        f"[{tag}] the page says the example was opened",
+        "example opened" in view,
+        view[:300].replace("\n", " | "),
+    )
     d.shot(f"{tag}-examples-opened")
     link = pg.locator("#view a:has-text('Open in Editor')").first
     href = link.get_attribute("href") or ""
     rep.check(f"[{tag}] Open in Editor points at the Editor page with the folder",
               href.startswith("#/editor?folder="), href)  # fmt: skip
     mine_rows = pg.locator("#view table tbody tr").count()
-    rep.check(f"[{tag}] My examples lists the opened folder", mine_rows >= 1 and dest in d.text(), mine_rows)
+    rep.check(
+        f"[{tag}] My examples lists the opened folder",
+        mine_rows >= 1 and dest in d.text(),
+        mine_rows,
+    )
     if keyboard:
         rep.check(f"[{tag}] Tab reaches Open in Editor",
                   tab_to(pg, lambda f: f.get("name") == "Open in Editor") is not None, "")  # fmt: skip
