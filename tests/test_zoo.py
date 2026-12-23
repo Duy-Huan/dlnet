@@ -37,8 +37,17 @@ PROBE_OVERRIDE = {
     ("cst_block", "map"): (32, 16, 16),
     ("cst_stage", "map"): (32, 16, 16),
     # diffusion ops read a packed state: features + the 64-channel embedding of diff_time_embed
-    **{(n, "map"): (80, 16, 16) for n in ("diff_resblock", "diff_unet", "dit_block", "dit_patchify",
-                                           "dit_final", "diff_adaln_zero")},
+    **{
+        (n, "map"): (80, 16, 16)
+        for n in (
+            "diff_resblock",
+            "diff_unet",
+            "dit_block",
+            "dit_patchify",
+            "dit_final",
+            "diff_adaln_zero",
+        )
+    },
     ("diff_time_embed", "map"): (9, 16, 16),  # [y_t | condition | gamma]: 2 * bands + 1
 }
 

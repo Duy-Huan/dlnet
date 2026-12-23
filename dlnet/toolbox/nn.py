@@ -62,7 +62,11 @@ HINTS: dict[str, tuple[str, tuple[int, ...], dict[str, Any]]] = {
     "dit_block": ("map", (80, 16, 16), {}),
     "dit_final": ("map", (80, 16, 16), {}),
     "dit_patchify": ("map", (80, 16, 16), {}),
-    "diff_time_embed": ("map", (9, 16, 16), {}),  # [y_t | condition | gamma]: 2 * bands + 1 channels
+    "diff_time_embed": (
+        "map",
+        (9, 16, 16),
+        {},
+    ),  # [y_t | condition | gamma]: 2 * bands + 1 channels
 }
 
 
