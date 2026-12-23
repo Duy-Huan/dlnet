@@ -6,9 +6,9 @@ Actions: `list`, `show`, `copy`, `import`, `check`, `run`, `status`, `results`, 
 from __future__ import annotations
 
 import shutil
-import sys
 from typing import Any
 
+from . import service
 from .notebook import catalog, check, runner
 from .service import ServiceError
 
@@ -96,9 +96,7 @@ class ExampleTools:
         folder = self.ws.path(self._need_str(a, "path"), must_exist=True)
         timeout = int(a.get("timeout", 600))
         cmd = [
-            sys.executable,
-            "-m",
-            "dlnet",
+            *service.python(),
             "example",
             "run",
             str(folder),

@@ -116,7 +116,12 @@ def stdio_command(workspace: str | None = None) -> tuple[str, list[str]]:
     """The command a client runs to start the stdio server: `dlnet` when it is on PATH (clients
     often have a short PATH, so its full path), else this interpreter with `-m dlnet`."""
     found = shutil.which("dlnet")
-    command, args = (found, []) if found else (sys.executable, ["-m", "dlnet"])
+    if found:
+        command, args = found, []
+    elif getattr(sys, "frozen", False):  # the installed program is `dlnet`: there is no `-m`
+        command, args = sys.executable, []
+    else:
+        command, args = sys.executable, ["-m", "dlnet"]
     args = [*args, "mcp", "--stdio"]
     if workspace:
         args += ["--workspace", str(workspace)]

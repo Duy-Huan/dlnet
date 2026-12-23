@@ -578,14 +578,18 @@ def claude_statusline_settings(config_dir: Path) -> str:
     """
     status_dir = config_dir / "status"
     script = status_dir / "claude_statusline.py"
+    frozen = bool(getattr(sys, "frozen", False))
+    # the installed program is `dlnet`, not a Python: it runs the script through `run-script`
+    python = "/usr/bin/env python3" if frozen else sys.executable
     _atomic_write(
         script,
-        _STATUSLINE_SCRIPT.format(
-            python=sys.executable, out_path=str(claude_usage_path(config_dir))
-        ),
+        _STATUSLINE_SCRIPT.format(python=python, out_path=str(claude_usage_path(config_dir))),
     )
     script.chmod(0o700)
-    return json.dumps({"statusLine": {"type": "command", "command": str(script)}})
+    command = str(script)
+    if frozen:
+        command = subprocess.list2cmdline([sys.executable, "run-script", command])
+    return json.dumps({"statusLine": {"type": "command", "command": command}})
 
 
 def record_claude_usage(

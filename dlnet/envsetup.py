@@ -21,6 +21,7 @@ import platform
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from importlib import metadata
 from pathlib import Path
@@ -154,6 +155,20 @@ def scan() -> dict:
             "env_dir": str(env_dir())}  # fmt: skip
 
 
+@contextlib.contextmanager
+def _python_c(code: str):
+    """The command that runs `code` in a Python. The installed program has no separate Python
+    (`sys.executable` is `dlnet` itself: `dlnet -c` is a usage error, BUG-025), so there the code
+    goes to a temporary file that `run-script` runs with the bundled interpreter."""
+    if not getattr(sys, "frozen", False):
+        yield [sys.executable, "-c", code]
+        return
+    with tempfile.TemporaryDirectory(prefix="dlnet-env-") as tmp:
+        script = Path(tmp) / "probe.py"
+        script.write_text(code + "\n", encoding="utf-8")
+        yield [sys.executable, "run-script", str(script)]
+
+
 def probe_torch(extra_path: Path | None = None) -> dict:
     """What a fresh Python with the env folder first really gets from torch: version, CUDA build, device."""
     code = ("import json,torch;d=torch.cuda.is_available();"
@@ -166,7 +181,8 @@ def probe_torch(extra_path: Path | None = None) -> dict:
         env["PYTHONPATH"] = str(d) + (
             os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
         )
-    c, out = _run([sys.executable, "-c", code], timeout=180, env=env)
+    with _python_c(code) as cmd:
+        c, out = _run(cmd, timeout=180, env=env)
     if c != 0:
         return {"error": out.strip()[-300:] or "torch could not be imported"}
     try:
@@ -306,7 +322,8 @@ def setup(wheel: str = "auto", index_url: str | None = None, dry_run: bool = Fal
 def _matmul(target: Path) -> bool:
     code = "import torch;a=torch.randn(256,256,device='cuda');print(float((a@a).sum().isfinite()))"
     env = dict(os.environ, PYTHONPATH=str(target))
-    c, out = _run([sys.executable, "-c", code], timeout=180, env=env)
+    with _python_c(code) as cmd:
+        c, out = _run(cmd, timeout=180, env=env)
     return c == 0 and out.strip().endswith("1.0")
 
 

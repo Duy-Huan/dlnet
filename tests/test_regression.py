@@ -23,6 +23,9 @@ pytest.importorskip("sklearn")
 pytest.importorskip("pandas")
 pytest.importorskip("scipy")
 
+import sys
+from pathlib import Path
+
 import numpy as np
 
 from dlnet import cli, core, export, hparams, hsi_data, plugins, search
@@ -4062,3 +4065,117 @@ def test_bug_023_the_table_starts_with_the_torch_pin_of_requirements_txt():
     assert envsetup.WHEEL_TABLE[0][2] == pin == envsetup.DLNET_TORCH
     needs = [row[0] for row in envsetup.WHEEL_TABLE]
     assert needs == sorted(needs, reverse=True)  # "the first row the driver can run" is the newest
+
+
+@pytest.fixture
+def frozen_program(monkeypatch):
+    """The installed program: sys.frozen is set and sys.executable is `dlnet` itself."""
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", "/opt/dlnet/dlnet")
+
+
+def test_bug_025_mcp_example_run_starts_the_frozen_program_not_dash_m(
+    frozen_program, tmp_path, monkeypatch
+):
+    from dlnet import mcp_tools
+
+    seen = []
+
+    class Jobs:
+        def submit(self, kind, cmd, **kw):
+            seen.append(cmd)
+            return "job"
+
+    svc = mcp_tools.Service(tmp_path / "ws", default_wait=1)
+    try:
+        (tmp_path / "ws" / "ex").mkdir(parents=True)
+        svc._jobs = Jobs()
+        monkeypatch.setattr(svc, "_wait", lambda *a, **k: {"state": "done"})
+        svc._example_run({"path": "ex", "timeout": 5}, None, None)
+    finally:
+        svc._jobs = None  # the fake has no shutdown
+        svc.close()
+    assert seen[0][:3] == ["/opt/dlnet/dlnet", "example", "run"] and "-m" not in seen[0]
+
+
+def test_bug_025_stdio_command_of_the_frozen_program_has_no_dash_m(frozen_program, monkeypatch):
+    from dlnet import mcp_clients
+
+    monkeypatch.setattr(mcp_clients.shutil, "which", lambda name: None)
+    assert mcp_clients.stdio_command("/w") == (
+        "/opt/dlnet/dlnet",
+        ["mcp", "--stdio", "--workspace", "/w"],
+    )
+
+
+def test_bug_025_statusline_of_the_frozen_program_runs_through_run_script(frozen_program, tmp_path):
+    cfg = tmp_path / "cfg"
+    cmd = json.loads(usage_claude_statusline(cfg))["statusLine"]["command"]
+    assert cmd.startswith("/opt/dlnet/dlnet run-script ")
+    script = (cfg / "status" / "claude_statusline.py").read_text(encoding="utf-8")
+    assert not script.startswith("#!/opt/dlnet/dlnet")
+
+
+def usage_claude_statusline(cfg):
+    from dlnet.chat import usage
+
+    return usage.claude_statusline_settings(cfg)
+
+
+def test_bug_025_env_probe_never_runs_dash_c_through_the_frozen_program(
+    frozen_program, monkeypatch
+):
+    from dlnet import envsetup
+
+    calls = []
+
+    def fake(cmd, timeout=30, env=None):
+        calls.append(cmd)
+        if cmd[1] == "run-script":
+            body = Path(cmd[2]).read_text(encoding="utf-8")
+            assert "import json,torch" in body or "torch.randn" in body
+            return 0, '{"version": "2.15.0+cpu", "available": false}' if "json" in body else "1.0"
+        return 2, "usage: dlnet [-h] ..."  # what `dlnet -c` printed
+
+    monkeypatch.setattr(envsetup, "_run", fake)
+    assert envsetup.probe_torch()["version"] == "2.15.0+cpu"
+    assert envsetup._matmul(Path("/x")) is True
+    assert all("-c" not in c for c in calls) and all(c[1] == "run-script" for c in calls)
+    assert not Path(calls[0][2]).exists()  # the temporary script is removed
+
+
+def test_bug_025_jupyter_of_the_frozen_program_is_not_started_with_dash_m(
+    frozen_program, monkeypatch
+):
+    from dlnet import example_cli
+
+    monkeypatch.setattr(example_cli.shutil, "which", lambda name: None)
+    monkeypatch.setattr(example_cli.importlib.util, "find_spec", lambda name: object())
+    with pytest.raises(cli.CliError) as e:
+        example_cli._jupyter_command()
+    assert e.value.error_id == "E-JUPYTER-MISSING"
+
+
+def test_bug_025_every_use_of_sys_executable_is_in_service_or_on_the_list():
+    """The installed program's sys.executable is `dlnet` itself: a new use must be justified."""
+    from pathlib import Path as P
+
+    allowed = {
+        "dlnet/service.py": "the one place that knows how to start DLNet again (service.python)",
+        "dlnet/selfmanage.py": "pip commands only for non-frozen installs; the frozen kind is detected from it",
+        "dlnet/envsetup.py": "_python_cmd handles the frozen program (run-script); pip only when not frozen",
+        "dlnet/colab_runner.py": "code that runs on Colab, not in the installed program",
+        "dlnet/notebook/baselines.py": "a cell of the notebook, guarded for the frozen program",
+        "dlnet/example_cli.py": "guarded: not used when frozen",
+        "dlnet/mcp_clients.py": "guarded: the frozen program is registered as itself",
+        "dlnet/chat/usage.py": "guarded: the frozen program runs the script through run-script",
+    }
+    root = P(__file__).resolve().parent.parent / "dlnet"
+    users = {
+        str(f.relative_to(root.parent))
+        for f in root.rglob("*.py")
+        if "sys.executable" in f.read_text(encoding="utf-8")
+    }
+    assert users <= set(allowed), f"unlisted use of sys.executable: {sorted(users - set(allowed))}"
+    for name in users - {"dlnet/service.py", "dlnet/selfmanage.py", "dlnet/colab_runner.py"}:
+        assert "frozen" in (root.parent / name).read_text(encoding="utf-8"), name

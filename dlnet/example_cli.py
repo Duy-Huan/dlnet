@@ -79,7 +79,7 @@ def _jupyter_command() -> list[str]:
     exe = shutil.which("jupyter")
     if exe:
         return [exe, "lab"]
-    if importlib.util.find_spec("jupyterlab") is not None:
+    if not getattr(sys, "frozen", False) and importlib.util.find_spec("jupyterlab") is not None:
         return [sys.executable, "-m", "jupyterlab"]
     raise CliError(
         "jupyter lab is not installed; run: pip install jupyterlab",
