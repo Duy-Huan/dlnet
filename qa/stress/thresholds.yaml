@@ -1,0 +1,74 @@
+# Stress thresholds (qa/stress/run_stress.py). One section per scenario.
+# A key ending in _max / _min is a pass/fail limit on the metric of the same name (without the
+# suffix) that the row reports; every other key is a parameter handed to the row.
+# Format: `Sn:` then indented `key: value` (int, float, true/false, text). No PyYAML needed.
+
+S1:  # 8 designs + 8 trials in parallel, MCP HTTP + dashboard
+  designs: 8
+  trials: 8
+  max_jobs: 3
+  design_budget: 10s
+  trial_epochs: 3
+  timeout_s: 3600
+  lost_jobs_max: 0
+  failed_jobs_max: 0
+  order_violations_max: 0
+  corrupt_metrics_max: 0
+  dashboard_errors_max: 0
+  tracebacks_max: 0
+
+S2:  # dashboard, 3 tabs polling (long)
+  duration_s: 7200
+  tabs: 3
+  poll_interval_s: 1.0
+  rss_growth_pct_max: 10
+  api_p95_ms_max: 300
+  errors_max: 0
+
+S3:  # 200 concurrent read-only MCP calls, some with a wrong token
+  calls: 200
+  workers: 32
+  wrong_token_every: 4
+  five_xx_max: 0
+  wrong_accepted_max: 0
+  right_rejected_max: 0
+  transport_errors_max: 0
+
+S4:  # large data under a memory limit
+  memory: 8g
+  tabular_rows: 1000000
+  hsi_shape: 512x512x200
+  budget: 60s
+  timeout_s: 3000
+  tracebacks_max: 0
+  unclear_failures_max: 0
+
+S5:  # random SIGKILL on a trial, resume each time
+  kills: 20
+  epochs: 40
+  max_kill_delay_s: 4.0
+  timeout_s: 3000
+  seed: 5
+  kills_done_min: 20
+  lost_for_good_max: 0
+  inconsistent_max: 0
+  tracebacks_max: 0
+
+S6:  # disk full and read-only workspace
+  disk_mb: 48
+  budget: 20s
+  old_data_damaged_max: 0
+  tracebacks_max: 0
+  unclear_failures_max: 0
+
+S7:  # update chain N-2 -> N-1 -> N
+  steps_failed_max: 0
+  tracebacks_max: 0
+
+S8:  # long design budget on HSI (long)
+  budget_s: 7200
+  sample_interval_s: 60
+  rss_growth_pct_max: 25
+  checkpoint_gap_s_max: 900
+  verdict_violations_max: 0
+  tracebacks_max: 0

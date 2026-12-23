@@ -5,9 +5,14 @@
     python scripts/ci_local.py --full     # everything CI runs on Linux: all tests incl. e2e (10+ min)
     python scripts/ci_local.py --install  # git pre-push hook: every `git push` runs the gates first
     python scripts/ci_local.py --podman   # run the chosen gates inside the Podman dev image (Containerfile.dev)
+    python scripts/ci_local.py --coverage # the CI `coverage` job: whole suite under coverage, combine, report (floor 100%)
+    python scripts/ci_local.py --full --coverage --podman   # the merge gate: both, in the dev image
 
-Same commands as .github/workflows/ci.yml (jobs lint, regression, test, e2e). Not reproduced
-locally: the macOS / Windows env-setup jobs and the coverage floor. The hook (scripts/hooks/pre-push)
+Same commands as .github/workflows/ci.yml (jobs lint, regression, test, e2e, coverage). Not
+reproduced locally: the macOS / Windows env-setup jobs. `--coverage` alone runs only the coverage job
+(about 20 minutes); after `--full` or `--quick` it is appended to that run. A branch reports
+`merge_ready` only when `--full` and `--coverage` are both green, and no second container may run on
+the same worktree while a gate runs. The hook (scripts/hooks/pre-push)
 runs --quick when the push only changes example data/results (examples/*/*/input|output|qc), the
 default gates otherwise; `git push --no-verify` skips it and should be said out loud when used.
 """
@@ -45,6 +50,14 @@ FULL = [
     ("unit + regression tests", [*PYTEST, "-m", "not e2e"]),
     ("e2e", [*PYTEST, "-m", "e2e"]),
 ]
+# the `coverage` job of ci.yml (tests/test_ci_local.py compares them); `erase` first so that
+# `.coverage.*` files of an earlier run are not combined into this one
+COVERAGE = [
+    ("coverage erase", [PY, "-m", "coverage", "erase"]),
+    ("coverage run (unit + regression + e2e)", [PY, "-m", "coverage", "run", "-m", "pytest", "-q", "-p", "no:cacheprovider"]),
+    ("coverage combine", [PY, "-m", "coverage", "combine"]),
+    ("coverage report", [PY, "-m", "coverage", "report"]),
+]  # fmt: skip
 
 
 def run(gates) -> int:
@@ -95,7 +108,10 @@ def main(argv) -> int:
         subprocess.run(["git", "config", "core.hooksPath", "scripts/hooks"], cwd=ROOT, check=True)
         print("pre-push hook installed (git config core.hooksPath scripts/hooks)")
         return 0
-    return run(QUICK if "--quick" in argv else FULL if "--full" in argv else DEFAULT)
+    chosen = QUICK if "--quick" in argv else FULL if "--full" in argv else DEFAULT
+    if "--coverage" in argv:
+        chosen = COVERAGE if not {"--quick", "--full"} & set(argv) else [*chosen, *COVERAGE]
+    return run(chosen)
 
 
 if __name__ == "__main__":
