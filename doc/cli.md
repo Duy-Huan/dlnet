@@ -172,13 +172,13 @@ chat with Claude Code, Codex or agy; the agent calls DLNet's MCP tools (one mess
 
 ## `dlnet toolbox`
 
-domain function toolboxes (HSI, ...): list, show docs, or search functions
+domain function toolboxes (HSI, neural blocks `nn`, ...): list, show docs, or search
 
 | Option | Required | Default | Meaning |
 |---|---|---|---|
 | `action` | yes |  | list registered functions, show documentation for one, or search by keyword (one of: list, doc, search) |
-| `target` |  |  | doc: function name (e.g. hsi.sam); search: keyword text |
-| `--domain` |  |  | list, search: filter by toolbox domain (e.g. hsi) |
+| `target` |  |  | doc: function name (e.g. hsi.sam, nn.se); search: keyword text |
+| `--domain` |  |  | list, search: filter by toolbox domain (e.g. hsi, nn) |
 | `--json` |  |  | print output as JSON |
 
 ## `dlnet vendor`
@@ -188,7 +188,7 @@ copy the DLNet code a project uses into its lib/ (experimental, DLNet is UNLICEN
 | Option | Required | Default | Meaning |
 |---|---|---|---|
 | `action` | yes |  | add targets, vendor what scripts use, verify lib/, or refresh it from this DLNet (one of: add, sync, check, update) |
-| `names` |  |  | add: toolbox function (hsi.pca), zoo block (se) or 'model <run>/<design>' |
+| `names` |  |  | add: toolbox function (hsi.pca), neural block (nn.se) or 'model <run>/<design>' |
 | `--project` |  | `.` | project directory that holds lib/ (default: .) |
 | `--force` |  |  | add, update: overwrite hand-edited files |
 | `--json` |  |  | print output as JSON |
