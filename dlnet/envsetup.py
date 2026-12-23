@@ -2,7 +2,7 @@
 
 The container image carries a small CPU PyTorch. On a machine with a GPU, `setup` looks at what the
 host really has (nvidia-smi: GPU names, memory, driver, the highest CUDA the driver runs; ROCm;
-Apple MPS), picks the matching wheel index (cpu | cu126 | cu128 | rocm), checks that the index has the
+Apple MPS), picks the matching wheel index (cpu | cu126 | cu130 | cu132 | cu134 | rocm7.2, see WHEEL_TABLE), checks that the index has the
 version DLNet runs, installs it into a folder of its own (`DLNET_ENV_DIR`, in the container
 `/workspace/.env`, a volume, so it survives a restart) and runs a matrix product on the device to
 prove it works. Every DLNet process, and every training it starts, puts that folder first on
@@ -29,10 +29,22 @@ from . import cli_util
 
 MARKER = "dlnet-env.json"
 PYTORCH_INDEX = "https://download.pytorch.org/whl/"
-# CUDA wheel tags, newest first: (the CUDA version a driver must support, the tag)
-CUDA_TAGS = ((12.8, "cu128"), (12.6, "cu126"))
-ROCM_TAG = "rocm6.4"
-WHEELS = ("auto", "cpu", "cu128", "cu126", "rocm6.4")
+# The one table of GPU wheels, newest first: (the CUDA version the driver must run, the wheel tag,
+# the torch version of that build). Checked against download.pytorch.org by
+# scripts/verify_torch_wheels.py; tests fail when its first row is not the torch pin of
+# requirements.txt, so a torch bump cannot leave it behind (BUG-023). The first row the driver
+# can run is chosen; a row may carry an older torch than DLNet pins.
+WHEEL_TABLE = (
+    (13.4, "cu134", "2.15.0"),
+    (13.2, "cu132", "2.15.0"),
+    (13.0, "cu130", "2.14.1"),
+    (12.6, "cu126", "2.14.1"),
+)
+ROCM_TAG, ROCM_TORCH = "rocm7.2", "2.14.1"  # no ROCm index has the pin yet; the newest is chosen
+DLNET_TORCH = WHEEL_TABLE[0][2]  # the torch DLNet is tested with (requirements.txt)
+MIN_CUDA = WHEEL_TABLE[-1][0]
+WHEELS = ("auto", "cpu", *(row[1] for row in WHEEL_TABLE), ROCM_TAG)
+_CUDA_RE = re.compile(r"CUDA\s+(?:UMD\s+)?Version\s*:\s*(\d+\.\d+)", re.IGNORECASE)
 
 
 class EnvError(Exception):
@@ -101,9 +113,19 @@ def scan_nvidia() -> dict:
             gpus.append({"index": int(parts[0]), "name": parts[1],
                          "memory_mb": int(float(parts[2])) if re.match(r"^[\d.]+$", parts[2]) else None,
                          "driver": parts[3]})  # fmt: skip
-    _, text = _run(["nvidia-smi"])
-    m = re.search(r"CUDA Version:\s*(\d+\.\d+)", text)
-    return {"gpus": gpus, "cuda_max": float(m.group(1)) if m else None, "error": None}
+    cuda = None
+    for extra in ([], ["--version"], ["-q"]):  # header (old and new wording), --version, -q
+        cuda = parse_cuda_version(_run(["nvidia-smi", *extra])[1])
+        if cuda is not None:
+            break
+    return {"gpus": gpus, "cuda_max": cuda, "error": None}
+
+
+def parse_cuda_version(text: str) -> float | None:
+    """The CUDA version a driver runs from any nvidia-smi output: `CUDA Version: 12.8`, the newer
+    `CUDA UMD Version: 13.5` / `CUDA UMD version    : 13.5`, in any case (BUG-022)."""
+    m = _CUDA_RE.search(text)
+    return float(m.group(1)) if m else None
 
 
 def scan_rocm() -> dict:
@@ -161,26 +183,38 @@ def plan(sc: dict | None = None, wheel: str = "auto", index_url: str | None = No
     sc = sc or scan()
     pin = sc.get("torch") or torch_version()
     if wheel not in WHEELS:
-        raise EnvError(f"unknown wheel {wheel!r}: one of {', '.join(WHEELS)}")
+        raise EnvError(f"unknown wheel {wheel!r}: the valid ones are {', '.join(WHEELS)}")
     reason = None
     if wheel == "auto":
         if sc["kind"] == "cuda":
             cm = sc.get("cuda_max")
-            pick = next((tag for need, tag in CUDA_TAGS if cm is not None and cm >= need), None)
-            if pick:
-                wheel, reason = pick, f"NVIDIA driver runs CUDA {cm}: wheel {pick}"
+            row = next((r for r in WHEEL_TABLE if cm is not None and cm >= r[0]), None)
+            if row:
+                wheel, pin = row[1], row[2]
+                reason = f"NVIDIA driver runs CUDA {cm}: wheel {wheel}"
+            elif cm is None:
+                wheel = "cpu"
+                reason = ("could not read the CUDA version of the NVIDIA driver (nvidia-smi); CPU "
+                          "wheel for now, choose a build with --wheel")  # fmt: skip
             else:
                 wheel = "cpu"
-                reason = (f"NVIDIA driver {sc['gpus'][0].get('driver')} runs CUDA {cm}, older than "
-                          f"{CUDA_TAGS[-1][0]}: update the driver to use the GPU; CPU wheel for now")  # fmt: skip
+                reason = (f"NVIDIA driver {sc['gpus'][0].get('driver')} runs CUDA {cm}: a GPU build needs "
+                          f"a driver that runs CUDA {MIN_CUDA} or newer (update the driver); CPU wheel for now")  # fmt: skip
         elif sc["kind"] == "rocm":
-            wheel, reason = ROCM_TAG, "AMD ROCm GPU found"
+            wheel, pin, reason = ROCM_TAG, ROCM_TORCH, "AMD ROCm GPU found"
         elif sc["kind"] == "mps":
             wheel, reason = "cpu", "Apple silicon: the default wheel includes MPS"
         else:
             wheel, reason = "cpu", "no GPU found"
     else:
         reason = "chosen with --wheel"
+        pin = next(
+            (r[2] for r in WHEEL_TABLE if r[1] == wheel), ROCM_TORCH if wheel == ROCM_TAG else pin
+        )
+    if pin != DLNET_TORCH and wheel != "cpu":
+        reason += (
+            f" (torch {pin}, the newest build for this driver; DLNet is tested with {DLNET_TORCH})"
+        )
     # macOS wheels (with MPS) come from PyPI, not from the CPU index
     index = index_url or (None if sc["kind"] == "mps" and wheel == "cpu" else PYTORCH_INDEX + wheel)
     return {"wheel": wheel, "index": index, "torch": pin, "reason": reason, "kind": sc["kind"],

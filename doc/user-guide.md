@@ -21,7 +21,7 @@ python -m dlnet selfcheck            # about 20 seconds; prints "selfcheck OK"
 
 The scripts `scripts/setup_env.sh` / `setup_env.ps1` do all the steps above.
 
-Machine with an NVIDIA GPU: install the CUDA build of torch following the instructions at pytorch.org (for example `--index-url https://download.pytorch.org/whl/cu128`), and check with `python -c "import torch; print(torch.cuda.is_available())"`. DLNet uses the GPU automatically when torch sees it (section 7).
+Machine with an NVIDIA GPU: install the CUDA build of torch following the instructions at pytorch.org (for example `--index-url https://download.pytorch.org/whl/cu134`; `dlnet env plan` tells you which tag your driver can run), and check with `python -c "import torch; print(torch.cuda.is_available())"`. DLNet uses the GPU automatically when torch sees it (section 7).
 
 ## 2. First run
 

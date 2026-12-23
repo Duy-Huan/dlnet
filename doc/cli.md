@@ -389,7 +389,7 @@ scan this machine's GPU and install the PyTorch build that fits it (into DLNET_E
 |---|---|---|---|
 | `action` | yes |  | scan \| plan \| setup \| status (one of: scan, plan, setup, status) |
 | `--json` |  |  | print JSON (for scripts and AI) |
-| `--wheel` |  | `auto` | setup/plan: the torch build (default: by the GPU found) (one of: auto, cpu, cu128, cu126, rocm6.4) |
+| `--wheel` |  | `auto` | setup/plan: the torch build, one row of the table in envsetup.WHEEL_TABLE (default: by the GPU found; the driver must run the row's CUDA) (one of: auto, cpu, cu134, cu132, cu130, cu126, rocm7.2) |
 | `--index-url` |  |  | setup/plan: another wheel index than download.pytorch.org |
 | `--dry-run` |  |  | setup: only print what would be installed |
 | `--auto` |  |  | setup: do nothing unless a GPU is found and torch does not use it yet (container start) |

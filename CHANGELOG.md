@@ -7,6 +7,8 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 ## [Unreleased]
 
 ### Fixed
+- **`dlnet env` reads the CUDA version of the new nvidia-smi (BUG-022)**: `CUDA UMD Version: 13.5` (header), `CUDA UMD version : 13.5` (`--version`) and `CUDA Version : 13.5` (`-q`) are accepted in any case; an unreadable version says "could not read the CUDA version" instead of "older than 12.6".
+- **GPU wheel tags that exist (BUG-023)**: one table in `envsetup.py` (cu134 and cu132 with torch 2.15.0, cu130 and cu126 with 2.14.1, rocm7.2 with 2.14.1; the first row the driver can run; the reason says when the torch is older than the 2.15.0 DLNet is tested with). `--wheel` takes any tag of the table. A test ties the first row to the torch pin of `requirements.txt`; `scripts/verify_torch_wheels.py` asks the real PyTorch index whether every row exists.
 - **CUDA: networks with a 3-D convolution can be built (BUG-024)**: `Trainer` converted the whole model to `channels_last`, which torch refuses for a 5-D weight, so SSRN, SSFTT, HybridSN, CNN3D, FNO2d and FAHM were dropped on a GPU. `core.to_channels_last` converts only the 4-D weights of 2-D convolutions. The leaderboard warning now names the families that raised an error and the first error.
 
 ## [2.10.0] - 2026-12-23

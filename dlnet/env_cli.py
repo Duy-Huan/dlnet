@@ -2,7 +2,7 @@
 
     dlnet env scan [--json]        what the machine has (GPUs, driver, highest CUDA, torch)
     dlnet env plan [--json]        the wheel `setup` would install, and why
-    dlnet env setup [--dry-run] [--wheel auto|cpu|cu126|cu128|rocm6.4] [--auto]
+    dlnet env setup [--dry-run] [--wheel auto|cpu|cu126|cu130|cu132|cu134|rocm7.2] [--auto]
     dlnet env status [--json]      what torch a fresh Python gets, and whether it uses the GPU
 
 One flat command (an action and its options), so the dashboard's Commands page draws its form.
@@ -23,7 +23,7 @@ def add_parser(sub):
                        "(into DLNET_ENV_DIR; in the container /workspace/.env)")  # fmt: skip
     p.add_argument("action", choices=ACTIONS, help="scan | plan | setup | status")
     p.add_argument("--json", action="store_true", help="print JSON (for scripts and AI)")
-    p.add_argument("--wheel", default="auto", choices=envsetup.WHEELS, help="setup/plan: the torch build (default: by the GPU found)")  # fmt: skip
+    p.add_argument("--wheel", default="auto", choices=envsetup.WHEELS, help="setup/plan: the torch build, one row of the table in envsetup.WHEEL_TABLE (default: by the GPU found; the driver must run the row's CUDA)")  # fmt: skip
     p.add_argument("--index-url", help="setup/plan: another wheel index than download.pytorch.org")
     p.add_argument(
         "--dry-run", action="store_true", help="setup: only print what would be installed"

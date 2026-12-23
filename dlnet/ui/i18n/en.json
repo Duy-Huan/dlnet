@@ -846,7 +846,7 @@
  "system.col.tags": "Tags",
  "system.device": "Device",
  "system.env_dry": "Show what would be installed",
- "system.env_note": "The build goes into its own folder (DLNET_ENV_DIR; in the container, the volume), so it survives a restart and deleting the folder goes back to CPU. A CUDA build is several GB. In a container, start it with the GPU: podman run --device nvidia.com/gpu=all.",
+ "system.env_note": "The build goes into its own folder (DLNET_ENV_DIR; in the container, the volume), so it survives a restart and deleting the folder goes back to CPU. The wheel is the newest of cu134, cu132, cu130, cu126 or rocm7.2 that the driver can run (the plan says when its torch is older than the 2.15.0 DLNet is tested with). A CUDA build is several GB. In a container, start it with the GPU: podman run --device nvidia.com/gpu=all.",
  "system.env_ready": "Ready",
  "system.env_scan": "Scan again",
  "system.env_setup": "Install the matching PyTorch",

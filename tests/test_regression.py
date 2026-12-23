@@ -3962,3 +3962,103 @@ def test_bug_024_warning_lists_at_most_eight_families():
     assert (
         "fam7" in w and "fam8" not in w and "and more" in w and "the first error: ValueError" in w
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("| NVIDIA-SMI 570.86   Driver Version: 570.86   CUDA Version: 12.8 |", 12.8),
+        ("| NVIDIA-SMI 620.85   Driver Version: 620.85   CUDA UMD Version: 13.5 |", 13.5),
+        ("NVIDIA-SMI version  : 620.85\nCUDA UMD version    : 13.5\n", 13.5),
+        ("Driver Version                            : 620.85\nCUDA Version                              : 13.5 [Deprecated: use UMD]\n", 13.5),
+        ("cuda umd VERSION : 13.2", 13.2),
+        ("nothing here", None),
+    ],
+)  # fmt: skip
+def test_bug_022_the_cuda_version_of_the_driver_is_read_in_every_form(text, want):
+    from dlnet import envsetup
+
+    assert envsetup.parse_cuda_version(text) == want
+
+
+def test_bug_022_scan_falls_back_to_version_and_query_outputs_and_never_says_older(monkeypatch):
+    from dlnet import envsetup
+
+    def fake(cmd, timeout=30, env=None):
+        if cmd[0] != "nvidia-smi":
+            return 127, ""
+        if len(cmd) > 1 and cmd[1].startswith("--query"):
+            return 0, "0, NVIDIA GeForce RTX 3060, 12288, 620.85.02\n"
+        if cmd[1:] == ["--version"]:
+            return 0, "NVIDIA-SMI version  : 620.85.02\nCUDA UMD version    : 13.5\n"
+        return 0, "| NVIDIA-SMI 620.85.02  Driver Version: 620.85.02  CUDA Whatever: ? |"
+
+    monkeypatch.setattr(envsetup, "_run", fake)
+    assert envsetup.scan_nvidia()["cuda_max"] == 13.5
+
+    def unknown(cmd, timeout=30, env=None):
+        return fake(cmd) if cmd[-1].startswith("--format") else (0, "garbage")
+
+    monkeypatch.setattr(envsetup, "_run", unknown)
+    monkeypatch.setattr(envsetup, "scan_mps", lambda: False)
+    monkeypatch.setattr(envsetup, "torch_version", lambda: "2.15.0")
+    p = envsetup.plan()
+    assert p["wheel"] == "cpu" and "could not read the CUDA version" in p["reason"]
+    assert "older than" not in p["reason"]
+
+
+def _bug_023_scan(cuda, kind="cuda"):
+    return {"kind": kind, "gpus": [{"name": "g", "driver": "620.85"}], "cuda_max": cuda,
+            "torch": "2.15.0", "env_dir": "/e"}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("cuda", "tag", "torch"),
+    [(13.5, "cu134", "2.15.0"), (13.4, "cu134", "2.15.0"), (13.3, "cu132", "2.15.0"),
+     (13.2, "cu132", "2.15.0"), (13.1, "cu130", "2.14.1"), (13.0, "cu130", "2.14.1"),
+     (12.9, "cu126", "2.14.1"), (12.6, "cu126", "2.14.1")],
+)  # fmt: skip
+def test_bug_023_the_first_row_of_the_table_the_driver_can_run(cuda, tag, torch):
+    from dlnet import envsetup
+
+    p = envsetup.plan(_bug_023_scan(cuda))
+    assert (p["wheel"], p["torch"], p["gpu_wheel"]) == (tag, torch, True)
+    assert p["index"].endswith(f"/whl/{tag}")
+    if torch != "2.15.0":
+        assert (
+            "torch 2.14.1, the newest build for this driver; DLNet is tested with 2.15.0"
+            in p["reason"]
+        )
+    else:
+        assert "tested with" not in p["reason"]
+
+
+def test_bug_023_rocm_old_driver_and_wheel_option():
+    from dlnet import envsetup
+
+    r = envsetup.plan(_bug_023_scan(None, "rocm"))
+    assert (
+        r["wheel"] == "rocm7.2" and r["torch"] == "2.14.1" and "tested with 2.15.0" in r["reason"]
+    )
+    old = envsetup.plan(_bug_023_scan(12.4))
+    assert old["wheel"] == "cpu" and "CUDA 12.6 or newer" in old["reason"]
+    for tag in ("cu134", "cu132", "cu130", "cu126", "rocm7.2", "cpu"):
+        assert tag in envsetup.WHEELS
+        assert envsetup.plan(_bug_023_scan(None, "cpu"), wheel=tag)["wheel"] == tag
+    forced = envsetup.plan(_bug_023_scan(None, "cpu"), wheel="cu130")
+    assert forced["torch"] == "2.14.1" and "--wheel" in forced["reason"]
+    with pytest.raises(envsetup.EnvError, match=r"unknown wheel 'cu128'.*cu134.*cu126.*rocm7\.2"):
+        envsetup.plan(_bug_023_scan(None, "cpu"), wheel="cu128")
+
+
+def test_bug_023_the_table_starts_with_the_torch_pin_of_requirements_txt():
+    """A torch bump in requirements.txt must bump the first row of the table too."""
+    from pathlib import Path
+
+    from dlnet import envsetup
+
+    reqs = (Path(__file__).resolve().parent.parent / "requirements.txt").read_text()
+    pin = re.search(r"^torch==([\d.]+)", reqs, re.MULTILINE).group(1)
+    assert envsetup.WHEEL_TABLE[0][2] == pin == envsetup.DLNET_TORCH
+    needs = [row[0] for row in envsetup.WHEEL_TABLE]
+    assert needs == sorted(needs, reverse=True)  # "the first row the driver can run" is the newest
