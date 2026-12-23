@@ -89,6 +89,11 @@
   "section": "Verification",
   "status": "cross-checked"
  },
+ "caf_encoder": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
  "cast": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
   "section": "",
@@ -534,6 +539,11 @@
   "section": "v2.10.0: linear-time token mixers (`dlnet/zoo/ops_fla.py`)",
   "status": "cross-checked"
  },
+ "gse_embed": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
  "hgrn2_block": {
   "evidence": "the section records a cross-check but does not name this op: `scripts/verify_fla.py` runs the originals' reference functions (`naive_recurrent_gla`, `naive_retention`, `naive_recurrent_linear_attn`, `naive_recurrent_gsa`, `naive_parallel_rebased`, loaded by path, Triton not imported) against DLNet's recurrences, the cores of `gla_block`, `retention_block`, `linear_attn_block`, ...",
   "section": "v2.10.0: linear-time token mixers (`dlnet/zoo/ops_fla.py`)",
@@ -705,6 +715,11 @@
   "status": "not cross-checked"
  },
  "mobilevitv2_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "moe_ffn": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
   "section": "",
   "status": "not cross-checked"
@@ -1269,7 +1284,17 @@
   "section": "",
   "status": "not cross-checked"
  },
+ "vim_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
  "vol_to_map": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "vss_block": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
   "section": "",
   "status": "not cross-checked"
