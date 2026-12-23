@@ -422,3 +422,21 @@ What the M14 check **found and fixed**: the old CBAM had a bias in the MLP and n
 ## Old families converted into recipes (M12)
 
 `library.py`, `array_lib.py`, `hsi_lib.py` and `blocks.py` were removed; every family is now a recipe generating a zoo spec (`dlnet/zoo/families.py`). The recipes' parameter counts versus the old version with the same configuration (width 16, depth 2): **22/33 families exactly equal**; the rest differ by ≤ 10% because of known differences (`ft_transformer`, `vit`, `ts_transformer`, `spec_transformer`: the zoo's transformer layer has no bias in LayerNorm/attention following cortex, −5% to −7%; `moe_mlp` +10%: each expert no longer has its own head but one shared head reads the mixture; `tcn` −0.9%; `fcn` +0.8%; `convnext2d` +0.3%; `densenet`, `hybridsn` ≈ 0%). The equal numbers are pinned in `tests/test_cost.py::test_family_param_counts_match_the_earlier_libraries`.
+
+## v2.13.0: diffusion blocks (package `diffusion-sr`)
+
+| Source | Commit | Licence | Use |
+|---|---|---|---|
+| ermongroup/ddim (DDIM, Song et al. 2021) | `e8df66cf02e457719930748b5c26e37e3126dfdd` | MIT | `generalized_steps` and `EMAHelper` are the numerical reference of `dlnet/diffusion.py`; formulas (eq. 12, eq. 16) written from the paper and compared, not copied |
+| hojonathanho/diffusion (DDPM, Ho et al. 2020) | `1e0dceb3b3495bbe19116a5e1b3596cd0706c543` | none in the repository | read only for the schedule, the posterior and the residual/attention block layout; **no code copied** |
+| SR3 (Saharia et al., arXiv 2104.07636) | paper only | n/a | conditional training, gamma sampling (sec. 2.4), L1 loss; written from the paper |
+| facebookresearch/DiT (Peebles and Xie, 2023) | `ed81ce2229091fd4ecc9a223645f95cf379d582b` | CC-BY-NC 4.0 | **no code copied**; `dit_block`, `dit_final`, `dit_patchify` are written from the paper and compared at run time with a temporary clone |
+
+Cross-check (`scripts/verify_diffusion.py`, CI job `verify-diffusion` in `verify-modern.yml`; tolerance stated by the script: 1e-9 for closed forms in float64, 1e-5 relative to max|reference| for the sampler in float32). Results:
+
+- Beta schedule, gamma, `q_sample`: difference 0. Posterior mean 3e-14, variance 3e-18.
+- DDIM sampler (`dlnet.diffusion.ddim_sample`) against `generalized_steps` of ermongroup/ddim with the same model and noise: 1, 10, 20 and 50 steps, eta 0 and 1, largest difference 4.8e-7 to 3.4e-4 (within the tolerance). The sub-sequence `tau` equals the official `range(0, T, T // S)` when S divides T.
+- EMA (`diffusion.EMA`, decay only) against `EMAHelper`: difference 0.
+- `dit_block` (hidden 32 and 48, `diff_adaln_zero` weights named as in DiT), `dit_final` with unpatchify and the 2-D sin-cos position embedding (`dit_patchify`) against the DiT code, weights copied: 0.0, 2.4e-7 and 0.0.
+
+**Not cross-checked** (no runnable licensed original, or only the paper): the sinusoidal time embedding (`diff_time_embed`) against the TensorFlow code, `diff_resblock`, `diff_unet` and their attention against the unlicensed DDPM TensorFlow code, the SR3 gamma sampling and loss, the EMA warm-up ramp `min(mu, (1+n)/(10+n))`, and everything on a CUDA GPU.

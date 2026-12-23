@@ -9,8 +9,8 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from dlnet import core, diffusion, hsi_sr_data
-from dlnet.zoo import families
 from dlnet.zoo import build_model as zoo_build
+from dlnet.zoo import families
 
 T = 1000
 
@@ -106,7 +106,9 @@ def test_sample_gamma_follows_the_piecewise_uniform_of_sr3(sched):
 
 
 def test_settings_fill_the_defaults_and_refuse_nonsense():
-    assert diffusion.settings(None)["steps"] == 20 and diffusion.settings({"steps": 5})["eta"] == 0.0
+    assert (
+        diffusion.settings(None)["steps"] == 20 and diffusion.settings({"steps": 5})["eta"] == 0.0
+    )
     for bad in ({"steps": 0}, {"steps": 1001}, {"loss": "l3"}):
         with pytest.raises(ValueError):
             diffusion.settings(bad)
@@ -163,7 +165,9 @@ def test_ddim_step_matches_eq_12_and_the_ddpm_posterior_at_eta_1(sched):
         mean = diffusion.ddim_step(x, eps, g, gp, eta=1.0)  # noise-free part
         pm, pv, _ = sched.q_posterior(x0, x, torch.tensor([t]))
         assert abs(float(mean) - float(pm)) < 1e-6
-        sigma = float(diffusion.ddim_step(x, eps, g, gp, 1.0, torch.ones(1, 1, 1, 1).double()) - mean)
+        sigma = float(
+            diffusion.ddim_step(x, eps, g, gp, 1.0, torch.ones(1, 1, 1, 1).double()) - mean
+        )
         assert abs(sigma**2 - float(pv)) < 1e-9
     assert torch.equal(
         diffusion.ddim_step(x, eps, g, 1.0, 1.0, torch.ones(1, 1, 1, 1).double()),
@@ -180,7 +184,9 @@ def test_the_sampler_repeats_with_its_generator_and_differs_with_another(sched):
             torch.nn.init.normal_(m.weight, std=0.1)
 
     def draw(seed, eta=0.0):
-        return diffusion.ddim_sample(model, cond, sched, 3, torch.Generator().manual_seed(seed), eta)
+        return diffusion.ddim_sample(
+            model, cond, sched, 3, torch.Generator().manual_seed(seed), eta
+        )
 
     assert torch.equal(draw(1), draw(1)) and not torch.equal(draw(1), draw(2))
     assert torch.equal(draw(1, 1.0), draw(1, 1.0)) and not torch.equal(draw(1, 1.0), draw(1, 0.0))
@@ -268,8 +274,14 @@ def test_training_is_repeatable_and_ema_is_updated():
         return tr
 
     a, b, c = run(0), run(0), run(1)
-    assert all(torch.equal(x, y) for x, y in zip(a.model.state_dict().values(), b.model.state_dict().values()))
-    assert any(not torch.equal(x, y) for x, y in zip(a.model.state_dict().values(), c.model.state_dict().values()))
+    assert all(
+        torch.equal(x, y)
+        for x, y in zip(a.model.state_dict().values(), b.model.state_dict().values())
+    )
+    assert any(
+        not torch.equal(x, y)
+        for x, y in zip(a.model.state_dict().values(), c.model.state_dict().values())
+    )
     assert a.ema.n == b.ema.n == 2  # two training tiles: one batch per epoch, two epochs
     assert any(not torch.equal(a.ema.shadow[k], v) for k, v in a.model.named_parameters())
 
@@ -281,7 +293,9 @@ def test_evaluate_is_the_metrics_of_ddim_samples_and_repeats():
     again = tr.evaluate("va")
     assert first == again and set(first) >= {"psnr", "sam", "ssim", "ergas", "score"}
     assert first["score"] == first["psnr"] and tr.last_eval_seconds > 0
-    tr2 = diffusion.DiffusionTrainer(tiny_model(data), data, diffusion={"steps": 2, "sample_seed": 5}, batch=4)
+    tr2 = diffusion.DiffusionTrainer(
+        tiny_model(data), data, diffusion={"steps": 2, "sample_seed": 5}, batch=4
+    )
     assert tr2.evaluate("va") != first  # another sampler seed: other noise, other cube
 
 
@@ -295,7 +309,9 @@ def test_eval_is_sparse_and_the_best_checkpoint_is_the_averaged_weights():
     assert all(torch.equal(snap[k], tr.ema.shadow[k]) for k in tr.ema.shadow)
     tr.fit(1)
     tr.restore(snap)  # the model AND the average now hold the snapshot
-    assert all(torch.equal(dict(tr.model.named_parameters())[k], v) for k, v in tr.ema.shadow.items())
+    assert all(
+        torch.equal(dict(tr.model.named_parameters())[k], v) for k, v in tr.ema.shadow.items()
+    )
     assert all(torch.equal(tr.ema.shadow[k], snap[k]) for k in tr.ema.shadow)
 
 

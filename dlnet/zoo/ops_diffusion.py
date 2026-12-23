@@ -33,6 +33,7 @@ Cost model: attention (scaled dot product) and the group norms are not counted a
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import torch
 import torch.nn.functional as F
@@ -44,11 +45,17 @@ DIFF = {"diffusion"}
 GAMMA_SCALE = 1000.0  # gamma in (0, 1) is embedded as 1000 gamma, the range DDPM's t has (T = 1000)
 
 
+def _zero(t: Any) -> None:
+    nn.init.zeros_(t)
+
+
 def sinusoidal(t: torch.Tensor, dim: int) -> torch.Tensor:
     """Transformer sinusoidal embedding of a (B,) tensor, DDPM's `get_timestep_embedding`:
     [sin(t f_i), cos(t f_i)] with f_i = exp(-i log(10000) / (dim/2 - 1)); `dim` even."""
     half = dim // 2
-    f = torch.exp(torch.arange(half, dtype=torch.float32, device=t.device) * -(math.log(10000.0) / (half - 1)))
+    f = torch.exp(
+        torch.arange(half, dtype=torch.float32, device=t.device) * -(math.log(10000.0) / (half - 1))
+    )
     a = t.float()[:, None] * f[None, :]
     return torch.cat([a.sin(), a.cos()], dim=1)
 
@@ -131,8 +138,8 @@ class ResCore(nn.Module):
         self.norm2 = nn.GroupNorm(_groups(c_out, groups), c_out)
         self.drop = nn.Dropout(dropout)
         self.conv2 = nn.Conv2d(c_out, c_out, 3, padding=1)
-        nn.init.zeros_(self.conv2.weight)
-        nn.init.zeros_(self.conv2.bias)
+        _zero(self.conv2.weight)
+        _zero(self.conv2.bias)
         self.skip = nn.Conv2d(c_in, c_out, 1) if c_in != c_out else nn.Identity()
 
     def forward(self, h, e):
@@ -150,8 +157,8 @@ class AttnCore(nn.Module):
         self.norm = nn.GroupNorm(_groups(c, groups), c)
         self.qkv = nn.Conv2d(c, 3 * c, 1)
         self.proj = nn.Conv2d(c, c, 1)
-        nn.init.zeros_(self.proj.weight)
-        nn.init.zeros_(self.proj.bias)
+        _zero(self.proj.weight)
+        _zero(self.proj.bias)
 
     def forward(self, h):
         b, c, hh, ww = h.shape
@@ -297,8 +304,8 @@ class DiTCore(nn.Module):
         self.norm2 = nn.LayerNorm(c, elementwise_affine=False, eps=1e-6)
         self.mlp = _Mlp(c, int(c * mlp_ratio))
         self.adaLN_modulation = nn.Sequential(nn.SiLU(), nn.Linear(emb, 6 * c))
-        nn.init.zeros_(self.adaLN_modulation[1].weight)
-        nn.init.zeros_(self.adaLN_modulation[1].bias)
+        _zero(self.adaLN_modulation[1].weight)
+        _zero(self.adaLN_modulation[1].bias)
 
     def forward(self, x, e):
         sa, ca, ga, sm, cm, gm = self.adaLN_modulation(e).chunk(6, dim=1)
@@ -341,7 +348,9 @@ def sincos_2d(c: int, h: int, w: int) -> torch.Tensor:
     ry, cx = rows[:, None] * f[None, :], cols[:, None] * f[None, :]  # (h, q), (w, q)
     ey = torch.cat([ry.sin(), ry.cos()], dim=1)  # (h, c/2)
     ex = torch.cat([cx.sin(), cx.cos()], dim=1)  # (w, c/2)
-    grid = torch.cat([ex[None, :, :].expand(h, w, c // 2), ey[:, None, :].expand(h, w, c // 2)], dim=2)
+    grid = torch.cat(
+        [ex[None, :, :].expand(h, w, c // 2), ey[:, None, :].expand(h, w, c // 2)], dim=2
+    )
     return grid.permute(2, 0, 1)[None].float()
 
 
@@ -350,7 +359,9 @@ class Patchify(nn.Module):
         super().__init__()
         self.emb = emb
         self.proj = nn.Conv2d(c, c, patch, stride=patch)
-        self.register_buffer("pos", sincos_2d(c, size[0] // patch, size[1] // patch), persistent=False)
+        self.register_buffer(
+            "pos", sincos_2d(c, size[0] // patch, size[1] // patch), persistent=False
+        )
 
     def forward(self, x):
         h, e = _split(x, self.emb)
@@ -379,8 +390,8 @@ class Unpatchify(nn.Module):
         self.linear = nn.Linear(c, patch * patch * c)
         self.adaLN_modulation = nn.Sequential(nn.SiLU(), nn.Linear(emb, 2 * c))
         for m in (self.linear, self.adaLN_modulation[1]):
-            nn.init.zeros_(m.weight)
-            nn.init.zeros_(m.bias)
+            _zero(m.weight)
+            _zero(m.bias)
 
     def forward(self, x):
         h, e = _split(x, self.emb)
@@ -408,10 +419,12 @@ class AdaLNZero(nn.Module):
         self.emb, self.inner = emb, inner
         self.norm = nn.LayerNorm(c, elementwise_affine=False, eps=1e-6)
         self.modulation = nn.Sequential(nn.SiLU(), nn.Linear(emb, 3 * c))
-        nn.init.zeros_(self.modulation[1].weight)
-        nn.init.zeros_(self.modulation[1].bias)
+        _zero(self.modulation[1].weight)
+        _zero(self.modulation[1].bias)
         if inner == "conv":
-            self.f = nn.Sequential(nn.Conv2d(c, c, 3, padding=1), nn.GELU(), nn.Conv2d(c, c, 3, padding=1))
+            self.f = nn.Sequential(
+                nn.Conv2d(c, c, 3, padding=1), nn.GELU(), nn.Conv2d(c, c, 3, padding=1)
+            )
         else:
             self.f = nn.Sequential(nn.Conv2d(c, 2 * c, 1), nn.GELU(), nn.Conv2d(2 * c, c, 1))
 

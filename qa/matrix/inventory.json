@@ -485,6 +485,15 @@
   "positional": false,
   "what": "option --device of `dlnet design`"
  },
+ "cli:design:--diffusion-steps": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --diffusion-steps of `dlnet design`"
+ },
  "cli:design:--evolve": {
   "choices": null,
   "flag": false,
@@ -2827,6 +2836,15 @@
   "pos": null,
   "positional": false,
   "what": "option --device of `dlnet plan`"
+ },
+ "cli:plan:--diffusion-steps": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --diffusion-steps of `dlnet plan`"
  },
  "cli:plan:--evolve": {
   "choices": null,

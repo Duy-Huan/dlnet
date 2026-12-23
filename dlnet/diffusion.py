@@ -50,7 +50,7 @@ try:  # inside the dlnet package
     from .clock import mode as _mode
     from .clock import spend as _spend
 except ImportError:  # inside an exported package there is no budget
-    import core as _core
+    import core as _core  # type: ignore[no-redef]
 
     def _spend(n: float) -> None:
         return None
@@ -124,9 +124,10 @@ class Schedule:
 
     def q_sample(self, x0, t, noise):
         """y_t = sqrt(gamma_t) y_0 + sqrt(1 - gamma_t) eps at the integer step t (DDPM eq. 4)."""
-        return self._at(np.sqrt(self.gammas), t, x0) * x0 + self._at(
-            np.sqrt(1.0 - self.gammas), t, x0
-        ) * noise
+        return (
+            self._at(np.sqrt(self.gammas), t, x0) * x0
+            + self._at(np.sqrt(1.0 - self.gammas), t, x0) * noise
+        )
 
     def q_posterior(self, x0, xt, t):
         """Mean, variance and clipped log-variance of q(y_{t-1} | y_t, y_0)."""
@@ -193,7 +194,9 @@ class EMA:
 
     def __init__(self, model: nn.Module, decay: float):
         self.decay, self.n = float(decay), 0
-        self.shadow = {k: p.detach().clone() for k, p in model.named_parameters() if p.requires_grad}
+        self.shadow = {
+            k: p.detach().clone() for k, p in model.named_parameters() if p.requires_grad
+        }
 
     def update(self, model: nn.Module) -> None:
         self.n += 1
@@ -290,7 +293,9 @@ class DiffusionTrainer(_core.Trainer):
         """Seconds (or work units) of one evaluation: `steps` forward passes over the split."""
         n = len(self.data["X" + split])
         if _mode() == "work":
-            return self.steps * n / (3.0 * max(len(self.data["Xtr"]), 1))  # a forward is ~1/3 of a step
+            return (
+                self.steps * n / (3.0 * max(len(self.data["Xtr"]), 1))
+            )  # a forward is ~1/3 of a step
         if not self.last_eval_seconds:
             self.last_eval_seconds = self._probe_forward() * self.steps * math.ceil(n / EVAL_BATCH)
         return self.last_eval_seconds
@@ -315,9 +320,14 @@ class DiffusionTrainer(_core.Trainer):
         with self.ema.applied(self.model):
             self.model.eval()
             for i in range(0, len(X), EVAL_BATCH):
-                cond = 2 * upsample_condition(
-                    self.batch_of(X, torch.arange(i, min(i + EVAL_BATCH, len(X)))).float(), self.scale
-                ) - 1
+                cond = (
+                    2
+                    * upsample_condition(
+                        self.batch_of(X, torch.arange(i, min(i + EVAL_BATCH, len(X)))).float(),
+                        self.scale,
+                    )
+                    - 1
+                )
                 with self._autocast():
                     x = ddim_sample(self.model, cond, self.sched, self.steps, gen, self.dcfg["eta"])
                 outs.append(((x.clamp(-1, 1) + 1) / 2).float().cpu())

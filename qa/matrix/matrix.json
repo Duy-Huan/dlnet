@@ -3137,6 +3137,7 @@
     "cli:design:--data",
     "cli:design:--degrade",
     "cli:design:--device",
+    "cli:design:--diffusion-steps",
     "cli:design:--evolve",
     "cli:design:--evolve-pop",
     "cli:design:--evolve-population",
@@ -3197,7 +3198,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_design DONE ok=74 bad=0"
+    "stdout contains: CLI_design DONE ok=75 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -3215,7 +3216,7 @@
     "lib.py"
    ],
    "tier": "automated",
-   "timeout": 342,
+   "timeout": 345,
    "title": "`dlnet design`: help, every subcommand and option is accepted"
   },
   {
@@ -3838,6 +3839,7 @@
     "cli:plan:--data",
     "cli:plan:--degrade",
     "cli:plan:--device",
+    "cli:plan:--diffusion-steps",
     "cli:plan:--evolve",
     "cli:plan:--evolve-pop",
     "cli:plan:--evolve-population",
@@ -3899,7 +3901,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_plan DONE ok=75 bad=0"
+    "stdout contains: CLI_plan DONE ok=76 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -3917,7 +3919,7 @@
     "lib.py"
    ],
    "tier": "automated",
-   "timeout": 345,
+   "timeout": 348,
    "title": "`dlnet plan`: help, every subcommand and option is accepted"
   },
   {

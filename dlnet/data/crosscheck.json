@@ -209,7 +209,42 @@
   "section": "",
   "status": "not cross-checked"
  },
+ "diff_adaln_zero": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
  "diff_attn_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "diff_resblock": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "diff_time_embed": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "diff_unet": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "dit_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "dit_final": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "dit_patchify": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
   "section": "",
   "status": "not cross-checked"

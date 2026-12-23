@@ -30,6 +30,7 @@ import importlib.abc
 import importlib.util
 import sys
 import types
+from typing import ClassVar
 
 import numpy as np
 import torch
@@ -44,15 +45,30 @@ def schedule_and_posterior() -> bool:
     ok = True
     s = diffusion.Schedule.from_config({})
     b = np.linspace(1e-4, 0.02, 1000, dtype=np.float64)  # DDPM sec. 4
-    ok &= report("betas (linear 1e-4 .. 0.02, T = 1000)", torch.tensor(b), torch.tensor(s.betas), 1e-12)
-    ok &= report("gamma = cumprod(1 - beta)", torch.tensor(np.cumprod(1 - b)), torch.tensor(s.gammas), 1e-12)
+    ok &= report(
+        "betas (linear 1e-4 .. 0.02, T = 1000)", torch.tensor(b), torch.tensor(s.betas), 1e-12
+    )
+    ok &= report(
+        "gamma = cumprod(1 - beta)", torch.tensor(np.cumprod(1 - b)), torch.tensor(s.gammas), 1e-12
+    )
     g = torch.Generator().manual_seed(0)
-    x0, xt = torch.randn(4, 3, 5, 5, generator=g).double(), torch.randn(4, 3, 5, 5, generator=g).double()
+    x0, xt = (
+        torch.randn(4, 3, 5, 5, generator=g).double(),
+        torch.randn(4, 3, 5, 5, generator=g).double(),
+    )
     noise = torch.randn(4, 3, 5, 5, generator=g).double()
     t = torch.tensor([1, 50, 500, 999])
     gam = torch.tensor(np.cumprod(1 - b))[t].reshape(-1, 1, 1, 1)
-    ok &= report("q_sample (eq. 4)", gam.sqrt() * x0 + (1 - gam).sqrt() * noise, s.q_sample(x0, t, noise), 1e-12)
-    a, bt, gp = (torch.tensor(v)[t].reshape(-1, 1, 1, 1) for v in (1 - b, b, np.append(1.0, np.cumprod(1 - b)[:-1])))
+    ok &= report(
+        "q_sample (eq. 4)",
+        gam.sqrt() * x0 + (1 - gam).sqrt() * noise,
+        s.q_sample(x0, t, noise),
+        1e-12,
+    )
+    a, bt, gp = (
+        torch.tensor(v)[t].reshape(-1, 1, 1, 1)
+        for v in (1 - b, b, np.append(1.0, np.cumprod(1 - b)[:-1]))
+    )
     prec = a / bt + 1.0 / (1.0 - gp)  # product of two Gaussians: precision and mean
     mean = (a.sqrt() * xt / bt + gp.sqrt() * x0 / (1.0 - gp)) / prec
     m, v, _ = s.q_posterior(x0, xt, t)
@@ -64,7 +80,9 @@ def schedule_and_posterior() -> bool:
 def ddim(repo: str) -> bool:
     sys.path.insert(0, repo)
     real_to = torch.Tensor.to
-    torch.Tensor.to = lambda self, *a, **k: real_to(self, *[("cpu" if x == "cuda" else x) for x in a], **k)
+    torch.Tensor.to = lambda self, *a, **k: real_to(
+        self, *[("cpu" if x == "cuda" else x) for x in a], **k
+    )
     try:
         from functions.denoising import generalized_steps
     finally:
@@ -72,18 +90,28 @@ def ddim(repo: str) -> bool:
     sched = diffusion.Schedule.from_config({})
     betas = torch.from_numpy(sched.betas).float()
     torch.manual_seed(1)
-    net = nn.Sequential(nn.Conv2d(3, 8, 3, padding=1), nn.Tanh(), nn.Conv2d(8, 3, 3, padding=1)).eval()
+    net = nn.Sequential(
+        nn.Conv2d(3, 8, 3, padding=1), nn.Tanh(), nn.Conv2d(8, 3, 3, padding=1)
+    ).eval()
     ok = True
     try:
         for steps in (1, 10, 20, 50):
             for eta in (0.0, 1.0):
                 torch.manual_seed(7)
                 x_T = torch.randn(2, 3, 6, 6)
-                ref = generalized_steps(x_T.clone(), diffusion.tau(1000, steps), lambda x, t: net(x), betas, eta=eta)[0][-1]
-                g = torch.Generator().manual_seed(7)  # the same stream: x_T first, then the noise of every step
+                ref = generalized_steps(
+                    x_T.clone(), diffusion.tau(1000, steps), lambda x, t: net(x), betas, eta=eta
+                )[0][-1]
+                g = torch.Generator().manual_seed(
+                    7
+                )  # the same stream: x_T first, then the noise of every step
                 with torch.no_grad():
-                    out = diffusion.ddim_sample(lambda p: net(p[:, :3]), torch.zeros(2, 3, 6, 6), sched, steps, g, eta)
-                ok &= report(f"DDIM {steps:>2} steps, eta {eta:g} vs ermongroup/ddim", ref, out, 1e-5)
+                    out = diffusion.ddim_sample(
+                        lambda p: net(p[:, :3]), torch.zeros(2, 3, 6, 6), sched, steps, g, eta
+                    )
+                ok &= report(
+                    f"DDIM {steps:>2} steps, eta {eta:g} vs ermongroup/ddim", ref, out, 1e-5
+                )
     finally:
         torch.Tensor.to = real_to
     # the official sequence `range(0, T, T // S)` is ours when S divides T
@@ -93,14 +121,19 @@ def ddim(repo: str) -> bool:
 
     lin = nn.Linear(4, 3)
     off, mine = EMAHelper(mu=0.999), diffusion.EMA(lin, 0.999)
-    mine.n = 10**6  # the ramp min(mu, (1 + n) / (10 + n)) is over: the plain EMA of the official helper
+    mine.n = (
+        10**6
+    )  # the ramp min(mu, (1 + n) / (10 + n)) is over: the plain EMA of the official helper
     off.register(lin)
     for _ in range(5):
         with torch.no_grad():
             lin.weight.add_(torch.randn_like(lin.weight))
         off.update(lin)
         mine.update(lin)
-    return bool(ok & report("EMA vs EMAHelper (mu = 0.999)", off.shadow["weight"], mine.shadow["weight"], 1e-6))
+    return bool(
+        ok
+        & report("EMA vs EMAHelper (mu = 0.999)", off.shadow["weight"], mine.shadow["weight"], 1e-6)
+    )
 
 
 class _Dummy(type):
@@ -115,7 +148,7 @@ class _Dummy(type):
 class _Anything(types.ModuleType):
     """A module whose every attribute is a dummy class (stands in for torchvision's)."""
 
-    __path__: list = []
+    __path__: ClassVar[list] = []
 
     def __getattr__(self, name):
         if name.startswith("__"):
@@ -140,7 +173,9 @@ def dit(repo: str) -> bool:
     sys.path.insert(0, repo)
     try:
         import torchvision  # noqa: F401
-    except ImportError:  # timm imports torchvision at start-up; its Attention and Mlp use none of it
+    except (
+        ImportError
+    ):  # timm imports torchvision at start-up; its Attention and Mlp use none of it
         sys.meta_path.insert(0, _TorchvisionStub())
     ref = load(f"{repo}/models.py", "dit_models")
     ok = True
@@ -154,7 +189,9 @@ def dit(repo: str) -> bool:
         b.load_state_dict(a.state_dict(), strict=True)  # same names, same shapes
         x, e = torch.randn(2, 16, c), torch.randn(2, c)
         with torch.no_grad():
-            ok &= report(f"DiT block, hidden {c}, {heads} heads, mlp x{ratio:g}", a(x, e), b(x, e), 1e-5)
+            ok &= report(
+                f"DiT block, hidden {c}, {heads} heads, mlp x{ratio:g}", a(x, e), b(x, e), 1e-5
+            )
     c, p = 24, 2
     fa = ref.FinalLayer(c, p, c).eval()
     fb = D.Unpatchify(c, c, p).eval()
@@ -168,7 +205,9 @@ def dit(repo: str) -> bool:
         fb.linear.bias.copy_(fa.linear.bias[perm])
         x, e = torch.randn(2, c, 3, 3), torch.randn(2, c)
         tok = fa(x.flatten(2).transpose(1, 2), e)  # (2, 9, p * p * c)
-        want = tok.reshape(2, 3, 3, p, p, c).permute(0, 5, 1, 3, 2, 4).reshape(2, c, 3 * p, 3 * p)  # DiT unpatchify
+        want = (
+            tok.reshape(2, 3, 3, p, p, c).permute(0, 5, 1, 3, 2, 4).reshape(2, c, 3 * p, 3 * p)
+        )  # DiT unpatchify
         got = fb(D._join(x, e))
         ok &= report("DiT final layer + unpatchify", want, got, 1e-5)
     pos = ref.get_2d_sincos_pos_embed(24, 4)  # (16, 24)

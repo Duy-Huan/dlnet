@@ -737,7 +737,9 @@ def _diffusion_md(dc: dict) -> list:
     md.append("| model | params | PSNR dB | SAM deg | SSIM | ERGAS |\n|---|---|---|---|---|---|")
     for name, m in (("diffusion " + d["family"], d), ("baseline " + b["family"], b)):
         t = m["test"]
-        cells = [f"{t[k]['mean']:.3f} +/- {t[k]['std']:.3f}" for k in ("psnr", "sam", "ssim", "ergas")]
+        cells = [
+            f"{t[k]['mean']:.3f} +/- {t[k]['std']:.3f}" for k in ("psnr", "sam", "ssim", "ergas")
+        ]
         md.append(f"| {name} | {m['params']:,} | " + " | ".join(cells) + " |")
     md.append(
         f"\nPSNR difference (diffusion - baseline): validation {dc['psnr_val_diff']:+.3f} dB (noise "

@@ -192,8 +192,9 @@ def make(args) -> dict:
     if sec_epoch:
         if mode == "work":
             search_epochs = 0.8 * budget
-            plan["rungs"] = estimate_rungs(len(cands), 1.0, search_epochs, rungs, args.topk,
-                                           eval_seconds=sec_eval / sec_epoch)  # in epochs
+            plan["rungs"] = estimate_rungs(
+                len(cands), 1.0, search_epochs, rungs, args.topk, eval_seconds=sec_eval / sec_epoch
+            )  # in epochs
             plan["seconds_design"] = budget * sec_epoch
         else:
             plan["rungs"] = estimate_rungs(len(cands), sec_epoch, 0.8 * budget, rungs, args.topk,
@@ -253,7 +254,9 @@ def text(p: dict) -> str:
             f"  one epoch: {t['sec_per_epoch_median']:.2f} s median ({lo:.2f}-{hi:.2f} s over {t['timed']} timed)"
         )
     if t.get("sec_per_evaluation_mean"):  # a diffusion model is scored by sampling
-        out.append(f"  one evaluation (sampling the validation split): {t['sec_per_evaluation_mean']:.2f} s on average over the candidates")
+        out.append(
+            f"  one evaluation (sampling the validation split): {t['sec_per_evaluation_mean']:.2f} s on average over the candidates"
+        )
     for r in p.get("rungs", []):
         out.append(
             f"  rung {r['rung']} ({r['epochs']} epochs): about {r['candidates']} candidate(s)"

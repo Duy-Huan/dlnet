@@ -55,6 +55,14 @@ HINTS: dict[str, tuple[str, tuple[int, ...], dict[str, Any]]] = {
     "squeeze": ("nd", (1, 8, 8), {"axis": 1}),  # axis 1 (batch is axis 0) must have size 1
     "window_attention": ("nd", (14, 14, 24), {}),  # channels-last (H, W, C), 7 x 7 windows, 3 heads
     "gmf": ("seq", (2, 16), {}),  # exactly two fields (user, item)
+    # the diffusion ops read a packed state: features + the 64-channel embedding of diff_time_embed
+    "diff_adaln_zero": ("map", (80, 16, 16), {}),
+    "diff_resblock": ("map", (80, 16, 16), {}),
+    "diff_unet": ("map", (80, 16, 16), {}),
+    "dit_block": ("map", (80, 16, 16), {}),
+    "dit_final": ("map", (80, 16, 16), {}),
+    "dit_patchify": ("map", (80, 16, 16), {}),
+    "diff_time_embed": ("map", (9, 16, 16), {}),  # [y_t | condition | gamma]: 2 * bands + 1 channels
 }
 
 

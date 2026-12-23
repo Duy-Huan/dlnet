@@ -61,6 +61,17 @@ An external AI CLI ranks candidates and proposes specs; the answer is treated as
 
 `dlnet/explore.py` turns a run's `profile.json` (its `problem_spec` block, intrinsic dimension, sizes) into ordered hypotheses: which families of the plugin to try first, the profile field each reason cites, catalog modules of the plugin's domain whose tag matches (`tensor` for low rank, `efficient` for few samples, `attn` for many), and a falsifier that uses the validation sampling noise. The rules are priors: few training samples (< 2000) favour compact families and disfavour attention, many (>= 50000) favour attention, an intrinsic dimension below 25% of the features favours the low-rank families. The meta-recommender's vote (`--meta-store`, at least 3 records of the plugin) is averaged in by rank position. One slot is always reserved for a family the rules did not favour. Limits: the rule prior has not been measured against the baselines (agent.md 16.5 found a hand-written prior did not predict ranking), `dlnet design` does not use the advice yet, and no agent is involved; every reply is checked by `explore.check` (only family and catalog names pass).
 
+## 3d. Conditional diffusion for HSI super-resolution (v2.13.0)
+
+`dlnet/diffusion.py` (copied into exported packages). Formulas follow the papers and are checked by `scripts/verify_diffusion.py`.
+
+- **Schedule**: linear beta 1e-4 to 0.02, T = 1000, gamma_t = prod(1 - beta) (DDPM, Ho et al. 2020).
+- **Training (SR3, Saharia et al. 2021)**: the network sees the packed input `[y_t | upsampled LR cube | gamma]`, with data scaled to [-1, 1]; t is uniform, gamma is drawn uniformly between gamma_t and gamma_(t-1) (sec. 2.4) and the network is conditioned on gamma; it predicts the noise with an L1 loss. Weights are tracked with an EMA (decay 0.999 with warm-up ramp).
+- **Sampling (DDIM, Song et al. 2021)**: eq. 12 with sigma from eq. 16 (eta 0 is deterministic), on the sub-sequence tau_i = floor(i T / S). Validation and test use the EMA weights and a fixed sampling seed, so two runs with the same `--seed` agree. The validation PSNR is therefore a sampled result, evaluated about five times per run.
+- **Blocks**: `diff_unet` (DDPM/SR3 U-Net with time-conditioned residual blocks and attention), `dit_block` (adaLN-Zero, Peebles and Xie 2023), written from the papers (DiT is CC-BY-NC, no code copied).
+- **Cost**: one validation pass costs `steps x forward`. `dlnet plan` counts it (`sec_per_evaluation_mean`), `--max-flops` applies to `steps x forward`, and the search stops at 60% of the budget so the comparison with the non-diffusion baseline (same epochs, split, at least 3 seeds) fits. The verdict uses max(seed standard deviation, sampling noise) as the threshold.
+- **Limits**: the hyperparameter stage does not tune diffusion models; the comparison can and does say "baseline better" when the training budget is small (a smooth synthetic cube trained for a few hundred steps scores far below bicubic). Restoration without downsampling (`--scale 1`) is not implemented.
+
 ## 4. Zero-cost proxies (measure only, do not drop)
 
 | Proxy | Source | Checked against |

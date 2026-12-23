@@ -159,19 +159,25 @@ def _apply_cost_model(plugin, data, cands, args):
     kept, dropped = [], 0
     for c in cands:
         try:
-            dims = c["input"]["dims"] if c.get("diffusion") else inp[1]  # diffusion: the packed input
+            dims = (
+                c["input"]["dims"] if c.get("diffusion") else inp[1]
+            )  # diffusion: the packed input
             c.update(
-                cost.estimate(plugin.build_model, c, data["in_dim"], data["out_dim"], dims, kind=inp[0])
+                cost.estimate(
+                    plugin.build_model, c, data["in_dim"], data["out_dim"], dims, kind=inp[0]
+                )
             )
-            if c.get("diffusion"):  # one cube = `steps` forward passes: that is what the limit means
+            if c.get(
+                "diffusion"
+            ):  # one cube = `steps` forward passes: that is what the limit means
                 c["flops_sampling"] = c["flops"] * int(c["diffusion"]["steps"])
         except (RuntimeError, ValueError, TypeError) as e:  # a candidate we cannot cost still runs
             log(f"[cost] {c['family']}: not costed ({str(e)[:60]})")
             kept.append(c)
             continue
-        if cost.within({**c, "flops": c.get("flops_sampling", c.get("flops"))}, max_flops, max_vram) and (
-            not args.max_params or c.get("params", 0) <= cost.parse_size(args.max_params)
-        ):
+        if cost.within(
+            {**c, "flops": c.get("flops_sampling", c.get("flops"))}, max_flops, max_vram
+        ) and (not args.max_params or c.get("params", 0) <= cost.parse_size(args.max_params)):
             kept.append(c)
         else:
             dropped += 1
@@ -302,7 +308,9 @@ def _start(run: _Run) -> None:
     run.deadline = run.t0 + searchable
     # the last 20% goes to hyperparameter estimation; a diffusion design also needs the head-to-head
     # with the best non-diffusion model (several runs of a slow model), so the search ends at 60%
-    run.search_deadline = run.t0 + (0.6 if getattr(args, "diffusion_steps", 0) else 0.8) * searchable
+    run.search_deadline = (
+        run.t0 + (0.6 if getattr(args, "diffusion_steps", 0) else 0.8) * searchable
+    )
     export.check_out_dir(args.out)  # fail before spending the budget, not after
     run.cache = None if args.no_cache else search.RunCache(Path(args.out) / export.CACHE_NAME)
     run.plugin = (

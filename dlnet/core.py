@@ -786,7 +786,9 @@ def train_full(
         t0 = time.perf_counter()
         lr = tr.opt.param_groups[0]["lr"]
         tr.fit(1, scheduler=sched)
-        due = getattr(tr, "eval_due", None)  # a diffusion model is scored on samples: not every epoch
+        due = getattr(
+            tr, "eval_due", None
+        )  # a diffusion model is scored on samples: not every epoch
         v = tr.evaluate("va")["score"] if due is None or due(e + 1, epochs) else None
         tr.history.append({"epoch": e + 1, "train_loss": tr.last_train_loss, "val": v, "lr": lr})
         if v is not None and v > best:

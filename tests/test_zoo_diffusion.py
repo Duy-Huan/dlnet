@@ -62,7 +62,9 @@ def test_time_embed_reads_gamma_from_the_last_channel_and_the_condition_from_the
     assert not torch.allclose(op(other)[:, 8:], y[:, 8:])
     other = x.clone()
     other[:, :3] += 1.0  # y_t enters the features only
-    assert torch.allclose(op(other)[:, 8:], y[:, 8:]) and not torch.allclose(op(other)[:, :8], y[:, :8])
+    assert torch.allclose(op(other)[:, 8:], y[:, 8:]) and not torch.allclose(
+        op(other)[:, :8], y[:, :8]
+    )
     nocond = OPS["diff_time_embed"].build(dims, "map", width=8, emb=16, cond=0).eval()
     assert nocond.c_proj is None
     other = x.clone()
@@ -70,11 +72,14 @@ def test_time_embed_reads_gamma_from_the_last_channel_and_the_condition_from_the
     assert torch.allclose(nocond(other)[:, 8:], nocond(x)[:, 8:])
 
 
-@pytest.mark.parametrize("dims,kw,match", [
-    ((6, 8, 8), {"emb": 16}, "odd number of channels"),
-    ((1, 8, 8), {"emb": 16}, "odd number of channels"),
-    ((7, 8, 8), {"emb": 3}, "even and >= 4"),
-])
+@pytest.mark.parametrize(
+    "dims,kw,match",
+    [
+        ((6, 8, 8), {"emb": 16}, "odd number of channels"),
+        ((1, 8, 8), {"emb": 16}, "odd number of channels"),
+        ((7, 8, 8), {"emb": 3}, "even and >= 4"),
+    ],
+)
 def test_time_embed_refusals(dims, kw, match):
     with pytest.raises(ValueError, match=match):
         OPS["diff_time_embed"].build(dims, "map", width=8, cond=1, **kw)
@@ -93,10 +98,16 @@ def test_blocks_keep_the_state_shape_and_the_embedding_and_backpropagate(name):
     assert all(p.grad is not None for p in m.parameters() if p.requires_grad) or name == "diff_unet"
 
 
-@pytest.mark.parametrize("name,kw", [
-    ("diff_resblock", {}), ("dit_block", {}), ("diff_adaln_zero", {"inner": "conv"}),
-    ("diff_adaln_zero", {"inner": "mlp"}), ("diff_unet", {}),
-])
+@pytest.mark.parametrize(
+    "name,kw",
+    [
+        ("diff_resblock", {}),
+        ("dit_block", {}),
+        ("diff_adaln_zero", {"inner": "conv"}),
+        ("diff_adaln_zero", {"inner": "mlp"}),
+        ("diff_unet", {}),
+    ],
+)
 def test_zero_initialised_blocks_start_as_the_identity(name, kw):
     """DiT adaLN-Zero (sec. 3.2) and the zero-start output convolutions of DDPM: the block is the identity at init."""
     x, _, _ = state()
@@ -130,7 +141,7 @@ def test_dit_block_modulation_is_adaln_zero_six_vectors_and_the_gates_gate():
     # set only the attention gate: the output must differ from the input by gate * attention
     with torch.no_grad():
         core.adaLN_modulation[1].bias[2 * C : 3 * C] = 1.0  # gate_msa
-    x, f, e = state()
+    x, f, _e = state()
     t = f.flatten(2).transpose(1, 2)
     expect = t + core.attn(core.norm1(t))  # shift = scale = 0, gate = 1, the MLP gate still 0
     got = m(x)[:, :C].flatten(2).transpose(1, 2)
@@ -157,7 +168,9 @@ def test_sincos_embedding_is_fixed_bounded_and_distinct_per_position():
     assert p.shape == (1, 8, 4, 6) and float(p.abs().max()) <= 1.0
     flat = p[0].flatten(1).T
     assert len({tuple(r.tolist()) for r in flat}) == 24  # every position has its own code
-    assert torch.equal(p[0, :4, 0, :], p[0, :4, 3, :])  # the first half encodes the column only (DiT order)
+    assert torch.equal(
+        p[0, :4, 0, :], p[0, :4, 3, :]
+    )  # the first half encodes the column only (DiT order)
     assert torch.equal(p[0, 4:, :, 0], p[0, 4:, :, 2])  # the second half the row only
     with pytest.raises(ValueError, match="divisible by 4"):
         D.sincos_2d(6, 2, 2)
@@ -168,7 +181,9 @@ def test_unet_has_one_skip_per_block_and_level_transition_and_halves_the_grid():
     for levels, blocks in ((1, 1), (2, 1), (3, 2)):
         m = D.UNet(8, E, levels, blocks, 4, True)
         assert len(m.res_down) == levels * blocks
-        assert len(m.res_up) == levels * (blocks + 1)  # DDPM: one more block per level on the way up
+        assert len(m.res_up) == levels * (
+            blocks + 1
+        )  # DDPM: one more block per level on the way up
         assert len(m.down) == len(m.up) == levels - 1
         x, _, _ = state(h=8, w=8)
         assert m(x).shape == x.shape
@@ -192,17 +207,20 @@ def test_group_count_is_the_largest_divisor():
     assert D._groups(8, 8) == 4  # never one channel per group: that cancels the time embedding
 
 
-@pytest.mark.parametrize("name,dims,kw,match", [
-    ("diff_resblock", (E + 4, 8, 8), {"dropout": 1.0}, "dropout"),
-    ("diff_resblock", (E, 8, 8), {}, "more than emb"),
-    ("diff_unet", (C + E, 6, 6), {"levels": 3}, "cannot be halved"),
-    ("diff_unet", (C + E, 8, 8), {"blocks": 0}, "cannot be halved"),
-    ("dit_block", (C + E, 8, 8), {"heads": 3}, "heads"),
-    ("dit_patchify", (C + E, 8, 8), {"patch": 3}, "patches"),
-    ("dit_patchify", (6 + E, 8, 8), {"patch": 2}, "divisible by 4"),
-    ("diff_adaln_zero", (C + E, 8, 8), {"inner": "fft"}, "conv or mlp"),
-    ("diff_resblock", (C + 3, 8, 8), {"emb": 3}, "even emb"),
-])
+@pytest.mark.parametrize(
+    "name,dims,kw,match",
+    [
+        ("diff_resblock", (E + 4, 8, 8), {"dropout": 1.0}, "dropout"),
+        ("diff_resblock", (E, 8, 8), {}, "more than emb"),
+        ("diff_unet", (C + E, 6, 6), {"levels": 3}, "cannot be halved"),
+        ("diff_unet", (C + E, 8, 8), {"blocks": 0}, "cannot be halved"),
+        ("dit_block", (C + E, 8, 8), {"heads": 3}, "heads"),
+        ("dit_patchify", (C + E, 8, 8), {"patch": 3}, "patches"),
+        ("dit_patchify", (6 + E, 8, 8), {"patch": 2}, "divisible by 4"),
+        ("diff_adaln_zero", (C + E, 8, 8), {"inner": "fft"}, "conv or mlp"),
+        ("diff_resblock", (C + 3, 8, 8), {"emb": 3}, "even emb"),
+    ],
+)
 def test_refusals(name, dims, kw, match):
     p = {k: v[0] for k, v in OPS[name].space.items()}
     p.update({"emb": E, **kw})
@@ -222,7 +240,9 @@ def test_every_diffusion_family_builds_forwards_and_checks_statically():
     with pytest.raises(ValueError, match="unknown diffusion family"):
         families.hsi_diffusion({"family": "x", "width": 16, "depth": 1}, (9, 16, 16))
     with pytest.raises(ValueError, match="unknown hsi_diffusion family"):
-        families.complete({"family": "srcnn", "width": 8, "depth": 1}, "hsi_diffusion", (9, 16, 16), 4)
+        families.complete(
+            {"family": "srcnn", "width": 8, "depth": 1}, "hsi_diffusion", (9, 16, 16), 4
+        )
 
 
 def test_every_diffusion_op_is_registered_documented_and_tagged_out_of_the_free_grammar():

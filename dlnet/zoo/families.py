@@ -228,7 +228,9 @@ def hsi_diffusion(cfg, dims):
                  *[N("dit_block", emb=e, heads=cfg.get("heads", 2), mlp_ratio=4.0) for _ in range(2 * d)],
                  N("dit_final", emb=e, patch=p))  # fmt: skip
     if f == "adaln_net":  # adaLN-Zero conditioned convolutional / pointwise residual branches
-        return S(te, *[N("diff_adaln_zero", emb=e, inner=i) for _ in range(d) for i in ("conv", "mlp")])
+        return S(
+            te, *[N("diff_adaln_zero", emb=e, inner=i) for _ in range(d) for i in ("conv", "mlp")]
+        )
     raise ValueError(f"unknown diffusion family {f!r}")
 
 

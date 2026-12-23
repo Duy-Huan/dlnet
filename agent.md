@@ -758,7 +758,7 @@ class DomainPlugin:
 | `graph` | `.npz` with `X` (G,N,F), `A` (G,N,N), `y` (G): whole-graph classification | **available:** `gcn_net`, `gat_net`, `sage_net`, `gin_net`, `graph_mlp`; classical baselines on graph statistics (density, degree, triangles, clustering coefficient, Laplacian spectrum) | M13 |
 | `recsys` | `.npz` with integer `ids` (N,F) and `y` (score or click) | **available:** `mf` (GMF), `ncf`, `fm`, `dlrm`; one-hot baselines | M13 |
 | `image_reconstruction` | `.npz` with `X` images, no labels | **available:** `conv_ae`, `vae` (2–8 channel code); PCA baselines with 0/8/32 components | M13 |
-| `hsi_sr` | high-resolution hyperspectral cube (`.npz` with `hr`, `.mat` / `.npy` with `--plugin hsi_sr`) | **available (v2.0):** `srcnn`, `vdsr`, `edsr`, `rcan`, `sspsr`, `fcnn3d` + zoo; nearest / bilinear / bicubic interpolation baselines | v2.0 |
+| `hsi_sr` | high-resolution hyperspectral cube (`.npz` with `hr`, `.mat` / `.npy` with `--plugin hsi_sr`) | **available (v2.0):** `srcnn`, `vdsr`, `edsr`, `rcan`, `sspsr`, `fcnn3d` + zoo; conditional diffusion with `--diffusion-steps` (v2.13.0, `dlnet/diffusion.py`); nearest / bilinear / bicubic interpolation baselines | v2.0 |
 | `image_segmentation` | images + masks, `.npz` with `X` (N,H,W[,C]) and `y` (N,H,W) | **available:** `fcn`, `unet`, `deconvnet` × encoder `vgg`/`resnet`/`densenet`/`mobilenetv2`; mIoU metric | M10 (v0.9.0) |
 | `timeseries` | time series, `.npz` with `X` (N,T[,C]) and `y` | **available:** `tcn`, `gru`, `ts_transformer` | M9 (v0.8.0) |
 | `signal`/other | signals, multidimensional tensors | per domain | later |
