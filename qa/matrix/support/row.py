@@ -173,7 +173,9 @@ def tool_entry(ctx):
 
         return call
     busy = None
-    if a.failure == "port-busy":
+    if (
+        a.failure == "port-busy" and a.operation != "ide-start"
+    ):  # ide-start holds its own port (row_extra)
         import socket
 
         busy = socket.socket()

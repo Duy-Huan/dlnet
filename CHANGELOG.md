@@ -7,6 +7,8 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 ## [Unreleased]
 
 ### Fixed
+- **`dlnet git commit` refuses in an unresolved merge** (BUG-019): with conflicted files it stops with `E-GITOPS`, lists them and points to `dlnet git resolve` / `--complete`, instead of committing the conflict markers (CLI, dashboard and MCP share the check).
+- **`dlnet ide start --port N` names the holder of a busy port at once** (BUG-020): `port N is in use by <program> (pid P)`, code-server is never started, no 10 s wait.
 - **A burst of clients no longer gets `Connection reset by peer`** (BUG-017, found by the v2.10.0 stress row S3): `dlnet serve` and `dlnet ui` listened with the stdlib backlog of 5, so 32 clients connecting at once lost 7 to 11 of 200 calls; the queue now holds 128 connections, the same number the MCP server accepts at once.
 - **A full disk, a read-only workspace or a quota stop a run with one line, not a traceback** (BUG-018, row S6): an `ENOSPC`, `EDQUOT`, `EROFS`, `EACCES` or `EPERM` error anywhere in a CLI run (the search cache, the output folder, a trial) is reported as `E-DISK-WRITE` with the path and exit code 1; before, only the final export did this. Other `OSError`s are unchanged.
 

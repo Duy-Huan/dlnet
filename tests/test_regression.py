@@ -3434,3 +3434,59 @@ def test_bug_018_a_full_disk_during_the_search_is_one_line(tmp_path, monkeypatch
         cli.main(["design", "-d", str(csv), "-t", "y", "--budget", "30ep", "--topk", "1", "--per-family", "1",
                   "--zoo", "1", "--evolve", "0", "-o", str(tmp_path / "o")])  # fmt: skip
     assert e.value.error_id == "E-DISK-WRITE" and "No space" in e.value.message
+
+
+@pytest.mark.regression
+def test_bug_019_git_commit_refuses_in_an_unresolved_merge(tmp_path):
+    """Was: `git commit --all` in a conflicted merge committed the conflict markers, exit 0."""
+    import subprocess
+
+    from dlnet.gitops import GitError, commit
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def git(*a, check=True):
+        return subprocess.run(
+            ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@e.invalid", *a],
+            capture_output=True, text=True, check=check,
+        )  # fmt: skip
+
+    git("init", "-q", "-b", "main")
+    (repo / "notes.txt").write_text("base\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "base")
+    git("checkout", "-q", "-b", "other")
+    (repo / "notes.txt").write_text("other\n")
+    git("commit", "-q", "-am", "other")
+    git("checkout", "-q", "main")
+    (repo / "notes.txt").write_text("main\n")
+    git("commit", "-q", "-am", "main")
+    git("merge", "other", check=False)
+    before = git("rev-parse", "HEAD").stdout
+    with pytest.raises(GitError, match=r"notes\.txt.*dlnet git resolve"):
+        commit.commit(repo, "x", all_files=True)
+    assert git("rev-parse", "HEAD").stdout == before
+
+
+@pytest.mark.regression
+def test_bug_020_ide_start_names_the_holder_of_a_busy_port(tmp_path, fake_bins, monkeypatch):
+    """Was: a busy --port waited 10 s and said code-server did not listen."""
+    import socket
+
+    from dlnet import ide
+
+    stub = tmp_path / "bin"
+    stub.mkdir()
+    marker = tmp_path / "started"
+    (stub / "code-server").write_text(f"#!/bin/sh\ntouch {marker}\nexec sleep 30\n")
+    (stub / "code-server").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{stub}{os.pathsep}{os.environ.get('PATH', '')}")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen(1)
+        port = s.getsockname()[1]
+        with pytest.raises(ide.IdeError, match="in use by") as ei:
+            ide.start(tmp_path, port=port)
+    assert ei.value.error_id == "E-SERVER-STATE"
+    assert not marker.exists()

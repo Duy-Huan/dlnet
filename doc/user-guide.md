@@ -583,7 +583,7 @@ DLNet manages project repositories using your own `git` and `gh` executables (no
 dlnet project new demo --template bare       # only dlnet.project.yaml, AGENTS.md, .gitignore, main + dev (the default template is the research layout, see below)
 dlnet project check --repo .                 # secrets, >100 MB files, misplaced data, LFS hints, .gitignore
 dlnet git status|diff|log|commit|push|pull   # backup commit before pull; push refused when behind
-dlnet git branch|stash|resolve               # per-hunk conflict resolution (mine/theirs/both/both-reversed)
+dlnet git branch|stash|resolve               # per-hunk conflict resolution (mine/theirs/both/both-reversed); `dlnet git commit` refuses while a merge has conflicts (finish with `resolve --complete`)
 dlnet worktree add exp1 --branch exp-one     # creates git-ignored <repo>/.dlnet/worktree/exp1
 dlnet github auth|repo|visibility|issue|pr|release
 dlnet version create|restore|release v1.0    # restore creates a new commit, preserving history
