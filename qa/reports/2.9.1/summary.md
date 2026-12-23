@@ -23,12 +23,21 @@ All 16 failures of 2.9.0 are fixed (HSI split/reference, deb CA bundle, thread c
 | Row | Check | Cause | Kind |
 |---|---|---|---|
 | RES2-digits | the verdict states win / no win in words | the single-seed verdict says "No win is declared"; the QA regex only knows "beats / does not / no significant / within" | stale check |
-| RES2-digits | same seed, `-b 400ep`: the leaderboard repeats exactly | top1 val is identical (0.99249) but its test score differs (0.99547 vs 0.99366); with `--threads 1` both runs repeat exactly. The user guide promises a repeatable leaderboard for an epoch budget without naming `--threads 1` | reproducibility gap, under investigation |
+| RES2-digits | same seed, `-b 400ep`: the leaderboard repeats exactly | auto `--threads` follows the machine load and changes the order of floating-point sums: top1 test 0.99547 vs 0.99366; with `--threads 1` both runs repeat exactly. Known since the 2.5.0 round as [UX-001](../2.5.0/bugs/UX-001.md) | product bug (the guide promises a repeatable leaderboard) |
 | RES2-hsi | the verdict names the best reference and the noise; win / no win in words | the "Inconclusive: the test numbers are optimistic" verdict names neither the best reference nor the margins | product (report wording) |
 | RES2-hsi | every warning tells the researcher what to do | the block-split warning and the "Optimistic test numbers" warning give no action | product (report wording) |
 
-The verdict decisions themselves are correct (no win is claimed in any of these runs); only the wording and the test-score repeatability are affected. All four go into 2.10.0 (package `fix-292`).
+## Known bugs the matrix does not show (added 2026-12-23)
+
+A review of unmerged branches found that fixes made on 2026-12-16 on the branch `refactor-interfaces` never reached `dlnet`:
+
+- [BUG-015](../2.5.0/bugs/BUG-015.md): SIGTERM to `dlnet mcp --stdio` kills the server without its shutdown path (exit -15) and the `dlnet design` job it started keeps running. Reproduced on dev `b20bbe5`: the design process is still running 25 s after the server is gone. `mcp_stdio.py` is unchanged since 2.9.1. No matrix row fails on it today.
+- [UX-001](../2.5.0/bugs/UX-001.md) (the row above) and [UX-002](../2.5.0/bugs/UX-002.md): a top1 significantly worse than the reference is reported as "No significant win".
+
+The Toolbox and Examples pages of the dashboard are placeholders in 2.9.0 and 2.9.1; both were finished on 2026-12-22 (`toolbox-ui-2`, `examples-ui-2`) and not merged.
+
+All of this goes into 2.10.0 (packages `fix-292`, `fix-debt`, `ui-pages`).
 
 ## Verdict
 
-2.9.1 is **usable for PhD work** (no crash, no wrong verdict, update path from 2.9.0 works) but **not yet marked stable**: the same-seed test-score difference must be explained or fixed and the report wording completed. 2.10.0 carries the fixes; it is installed with `dlnet update`, the matrix and the new stress tier are run on it before a version is marked stable.
+2.9.1 is **not marked stable**. No crash and no wrong win claim was found, and updating from 2.9.0 works, so it can be used with two workarounds: pass `--threads 1` when a result must be repeatable, and check for a leftover `dlnet design` process after an MCP client was killed. 2.10.0 carries the fixes; it is installed with `dlnet update`, and the matrix and the new stress tier run on it before a version is marked stable.
