@@ -859,6 +859,17 @@ def test_chat_exp_second_agent_is_read_only(proj, tmp_path, monkeypatch, capsys)
     assert "Edit" not in ",".join(call["argv"])
 
 
+def test_chat_exp_says_that_the_default_permission_only_reads(proj, tmp_path, monkeypatch, capsys):
+    log = install(tmp_path, monkeypatch, "claude", {"fixture": "claude_tool_turn.jsonl"})
+    exp.start(proj, "one")
+    ws = tmp_path / "ws"
+    assert chat(ws, "--message", "hello", "--exp", "E001", "--project", str(proj)) == 0
+    err = capsys.readouterr().err
+    assert "the permission `ask` only reads E001" in err and "--permission accept_edits" in err
+    (call,) = calls(log)
+    assert "Edit" not in ",".join(call["argv"])
+
+
 def test_chat_exp_errors(proj, tmp_path, capsys):
     ws = tmp_path / "ws"
     assert chat(ws, "--message", "x", "--exp", "E404", "--project", str(proj)) == 2

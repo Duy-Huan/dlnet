@@ -116,6 +116,45 @@ def hsi(cfg, dims):
         return S(N("ssftt", tokens=4, dim=64, heads=8, depth=1))
     if f == "fahm":  # FAHM (2025): frequency-domain embedding + RoPE + Mamba, 3 stages
         return S(N("fahm", size=cfg.get("size", "small"), groups=2))
+    if (
+        f == "vmamba"
+    ):  # VMamba (arXiv:2401.10166): conv stem, VSS blocks (SS2D cross-scan), 2x2 pooling between
+        body, side = [], patch
+        for i in range(d):
+            body.append(
+                N(
+                    "vss_block",
+                    d_state=cfg.get("d_state", 16),
+                    ssm_ratio=2.0,
+                    mlp_ratio=cfg.get("mlp_ratio", 4.0),
+                )
+            )
+            if i < d - 1 and side >= 4:
+                body.append(N("pool", mode="avg", k=2, s=2))
+                side //= 2
+        return S(cba(w), *body, N("gap", mode="avg"))
+    if (
+        f == "vim_hsi"
+    ):  # Vision Mamba (arXiv:2401.09417) over the band sequence: group tokens, bidirectional scan
+        return S(N("gse_embed", dim=w, group=cfg.get("group", 3)), N("pos", mode="learned"),
+                 rep(d, N("vim_block", d_state=16, d_conv=4, expand=2, divide_out=1)),
+                 N("seq_pool", mode="mean"), N("norm", norm="layer"))  # fmt: skip
+    if (
+        f == "spectralformer"
+    ):  # SpectralFormer (TGRS 2022): group-wise spectral embedding + cross-layer fusion
+        return S(N("gse_embed", dim=w, group=cfg.get("group", 3)), N("cls_token"), N("pos", mode="learned"),
+                 N("caf_encoder", depth=d, heads=4, mlp_dim=cfg.get("mlp_dim", 8), dropout=p, caf=cfg.get("caf", 1)),
+                 N("seq_pool", mode="cls"), N("norm", norm="layer"))  # fmt: skip
+    if (
+        f == "spectral_moe"
+    ):  # band-token transformer whose feed-forward layers are sparse mixtures of experts
+        if w % 4:
+            raise ValueError("spectral_moe width must be divisible by the 4 heads")
+        moe = N("moe_ffn", experts=cfg.get("experts", 4), k=cfg.get("top_k", 2), mlp_ratio=2,
+                routing=cfg.get("routing", "switch"), aux_weight=cfg.get("aux_weight", 0.01), capacity=1.25)  # fmt: skip
+        return S(N("gse_embed", dim=w, group=1), N("cls_token"), N("pos", mode="learned"),
+                 rep(d, S(N("attn_seq", heads=4, dropout=p, causal=0), moe)),
+                 N("seq_pool", mode="cls"), N("norm", norm="layer"))  # fmt: skip
     if f == "spec_fft2d":  # each pixel's spectrum -> its Fourier coefficients, then a ResNet
         return S(N("spectral_rfft"), _spatial("res", w, d, patch))
     if f == "fourier_ss":  # spectral-axis Fourier filter, then spatial GFNet blocks

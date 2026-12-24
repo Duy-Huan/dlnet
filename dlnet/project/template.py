@@ -42,6 +42,8 @@ def lock_text() -> str:
 
 def _lib_source(module: str) -> str:
     path = Path(__file__).with_name(f"{module}.py")
+    if module == "mlflow_log":  # the same file every exported package gets
+        path = Path(__file__).parent.with_name("mlflow_log.py")
     return path.read_text(encoding="utf-8")
 
 

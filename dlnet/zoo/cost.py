@@ -5,8 +5,13 @@ costed before any training:
 
   flops     forward matrix-multiply and convolution FLOPs of ONE sample, counted by
             torch.utils.flop_counter.FlopCounterMode (2 x multiply-accumulates). Elementwise
-            operations, normalisation, activations and Mamba's sequential scan recurrence are
-            NOT counted, so this under-estimates models dominated by them.
+            operations, normalisation and activations are NOT counted, so this under-estimates
+            models dominated by them. The elementwise work of a sequential scan is the exception,
+            because it dominates the model: `selective_scan` (Mamba, MambaVision, MambaHSI, FAHM,
+            VMamba SS2D, Vision Mamba) and Mamba-3's recurrence report it (`ops_seq.note_scan_flops`,
+            3 per channel, state and step; 7 per head, p, n and step for Mamba-3) and it is added.
+            Mamba-2's SSD is einsum-based, so the counter sees it: nothing is added for it. The
+            other recurrences (xLSTM, Gated DeltaNet, RWKV-7, Kimi) are still under-counted.
   act_mb    bytes (MB) of the outputs of all leaf modules for one sample, float32. A proxy for what
             autograd keeps for the backward pass; fused kernels and in-place ops make real use
             lower, modules that reuse tensors make it higher.
@@ -25,6 +30,7 @@ from torch import nn
 from torch.utils.flop_counter import FlopCounterMode
 
 from .core import probe
+from .ops_seq import scan_flops_recorded
 
 
 def _first_tensor(o):
@@ -50,7 +56,7 @@ def model_cost(model: nn.Module, dims, batch: int = 64, kind: str = "vec") -> di
 
     hooks = [m.register_forward_hook(hook) for m in model.modules() if not list(m.children())]
     try:
-        with torch.no_grad(), FlopCounterMode(display=False) as fc:
+        with torch.no_grad(), FlopCounterMode(display=False) as fc, scan_flops_recorded() as scan:
             model(probe(kind, dims, 1, dev))
     finally:
         for h in hooks:
@@ -60,7 +66,7 @@ def model_cost(model: nn.Module, dims, batch: int = 64, kind: str = "vec") -> di
     act_bytes = 4 * act[0]
     return {
         "params": n,
-        "flops": int(fc.get_total_flops()),
+        "flops": int(fc.get_total_flops()) + sum(scan),
         "act_mb": act_bytes / 1e6,
         "vram_mb": (16 * n + 2 * batch * act_bytes) / 1e6,
     }

@@ -11,6 +11,7 @@ Importing this package registers every op. Layout:
   ops_text     token embedding (shared table + positions) for the text plugin
   ops_seq2     Gated DeltaNet, mLSTM, GR-KAN / KAT, MambaVision (reference implementations)
   ops_hsi      HSI networks: MambaHSI, MambaHSI+, SSFTT, FAHM
+  ops_hsicls   HSI classification blocks: VMamba SS2D/VSS, Vision Mamba, SpectralFormer GSE/CAF, MoE FFN
   ops_v21      2024-2026 mixers: RWKV-7, Kimi Delta Attention, Forgetting Transformer, MLA, Mamba-3, 2-D scan
   ops_sr       super-resolution blocks: EDSR, RCAN (RCAB), SSPSR (SSB), 3D-FCNN
   ops_hsisr_transformer  HSI super-resolution, transformer line: SwinIR RSTB, MST++ spectral attention
@@ -45,6 +46,7 @@ from . import (  # noqa: F401  (registers the ops)
     ops_graph,
     ops_graph2,
     ops_hsi,
+    ops_hsicls,
     ops_hsisr_cst,
     ops_hsisr_fusion,
     ops_hsisr_hybrid,

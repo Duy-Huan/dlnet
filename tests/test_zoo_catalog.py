@@ -39,7 +39,8 @@ def test_catalog_has_one_entry_per_op_with_known_kinds_and_licence():
         ("torchvision ShiftedWindowAttention", "BSD-3-Clause"),
         ("DLNet HSI: the spectrum of the centre pixel", catalog.ORIGINAL),
         ("GCN (Kipf & Welling, arXiv:1609.02907), from memory", catalog.ORIGINAL),
-        ("thuml/TimeXer forecast_multi", catalog.UNRECORDED_LICENCE),
+        ("thuml/TimeXer forecast_multi", catalog.NONE),
+        ("NVlabs/AFNO-transformer afno/afno2d.py", "CC-BY-NC-SA-4.0"),
     ],
 )
 def test_licence_follows_the_repo_a_source_starts_with(source, licence):
@@ -166,3 +167,15 @@ def test_an_op_that_cannot_chain_fails_the_gate(monkeypatch):
     bad.build = refuses
     monkeypatch.setitem(OPS, "planted_op", bad)
     assert _ok({"op": "planted_op"}, "vec", (16,)) is None
+
+
+def test_every_op_has_a_recorded_licence_none_is_not_recorded_yet():
+    # the 50 ops of repositories whose licence was not recorded (v2.12.0 audit) now have one; a
+    # repository without a licence file says "none", which is a fact, not a gap
+    gaps = {
+        n: o.source
+        for n, o in OPS.items()
+        if catalog.licence_of(o.source) in (None, catalog.UNRECORDED_LICENCE)
+    }
+    assert gaps == {}
+    assert catalog.UNRECORDED == frozenset()

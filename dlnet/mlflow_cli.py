@@ -74,6 +74,25 @@ def effective(root) -> dict:
     return {**env(root), **given}
 
 
+def for_project(project) -> dict:
+    """The variables a training of a research project gets: `dlnet mlflow set` run in the project
+    folder counts first (also when it was switched off there), then the workspace of this process."""
+    own = (Path(project) / FILE).is_file()
+    return effective(project if own else workspace_default())
+
+
+def _keep_out_of_git(root) -> None:
+    """A workspace that is a git checkout (a project folder) never shows the settings to git: they may
+    hold a token, and an untracked file would stop a training that wants a clean tree."""
+    from .exp.paths import ensure_excluded
+    from .gitops.repo import GitError
+
+    try:
+        ensure_excluded(root, FILE)
+    except GitError:  # not a repository, or no git here
+        pass
+
+
 def configure(root, values: dict) -> dict:
     """`dlnet mlflow set`: merge the given fields into the settings and switch recording on."""
     s = load(root)
@@ -93,6 +112,7 @@ def configure(root, values: dict) -> dict:
         )
     s.update(uri=uri, enabled=True)
     save(root, s)
+    _keep_out_of_git(root)
     return s
 
 
