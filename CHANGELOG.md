@@ -10,6 +10,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - **`dlnet exp check E012`** (and `check` in the MCP tool `dlnet_experiment`): what can be known before a training, i.e. the first three steps of the merge gate (clean tree and conflict dry run, the project's tests and `dlnet project check` on the merged result). No verdict, not counted as a validation, does not open the merge.
 
 ### Fixed
+- **`dlnet update` works when only GitHub's API does not answer (BUG-054)**: `api.github.com` can be blocked and answers 60 calls per hour and address, which a campus network shares. The newest version is then read from the release page on github.com; the package is verified against SHA256SUMS as before, and a certificate that cannot be verified is never worked around. When nothing answers, the message says what happened and what to do instead of `<urlopen error timed out>`, and a download that stops says that nothing was installed.
 - **An AI agent without a shell can follow the project's own rules (BUG-053)**: `AGENTS.md` asks for `dlnet project check` and pytest before a training, but an agent of `dlnet chat --exp` at `accept_edits` had no way to run them, so it trained first. `AGENTS.md` of a new project now names `dlnet exp check` and the matching MCP actions; for a project made earlier, copy the line "The order of an experiment" from a new one.
 
 ## [2.15.0] - 2026-12-24

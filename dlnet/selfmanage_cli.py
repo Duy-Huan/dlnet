@@ -63,6 +63,16 @@ def _tls_hint(e: Exception) -> str:
             f"{doctor.CA_FIX}; `dlnet doctor` shows whether a CA store was found")  # fmt: skip
 
 
+def _network_hint(e: Exception) -> str:
+    """A release server that does not answer, with what to do ("" for any other error)."""
+    why = selfmanage.reason_of(e)
+    if not why:
+        return ""
+    return (f"the release server cannot be reached ({why}); this version keeps working. What to do: check "
+            "the network (proxies are not used), then run the command again; or download the package "
+            f"on another computer from {selfmanage.GITHUB_PAGE} and install it")  # fmt: skip
+
+
 def run_update(args) -> int:
     try:
         if args.check:
@@ -78,7 +88,7 @@ def run_update(args) -> int:
             return code
         out = selfmanage.update(args.via, args.yes, log=lambda m: print(m, file=sys.stderr))
     except (selfmanage.SelfManageError, OSError, ValueError, KeyError) as e:
-        print(f"dlnet update: {_tls_hint(e) or e}", file=sys.stderr)
+        print(f"dlnet update: {_tls_hint(e) or _network_hint(e) or e}", file=sys.stderr)
         return 2
     out.pop("release", None)
     if args.json:

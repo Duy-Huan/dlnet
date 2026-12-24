@@ -5570,3 +5570,27 @@ def test_bug_053_an_agent_without_a_shell_can_do_what_the_project_rules_ask_befo
     assert "check" in tool["inputSchema"]["properties"]["action"]["enum"]
     rules = " ".join(skeleton.AGENTS.split())
     assert "`dlnet exp check E0NN`" in rules and "action `check`" in rules
+
+
+def test_bug_054_update_without_the_github_api(monkeypatch, capsys):
+    """`api.github.com` timed out (and answers only 60 calls per hour and address, shared by a whole
+    campus network): `dlnet update` ended with `<urlopen error timed out>` and nothing to do, while
+    the release page and its files could be reached."""
+    import urllib.error
+
+    from dlnet import cli, netutil, selfmanage
+
+    def down(url, timeout=15):
+        raise urllib.error.URLError("timed out")
+
+    tag = f"https://github.com/{selfmanage.REPO}/releases/tag/v99.0.0"
+    monkeypatch.setattr(selfmanage, "detect_install", lambda via=None: selfmanage._make("rpm", "/opt/dlnet", "t"))  # fmt: skip
+    monkeypatch.setattr(netutil, "get_json", down)
+    monkeypatch.setattr(netutil, "final_url", lambda url, timeout=15: tag)
+    assert cli.main(["update", "--check"]) == 1
+    assert "latest 99.0.0: an update exists" in capsys.readouterr().out
+    monkeypatch.setattr(netutil, "final_url", down)
+    assert cli.main(["update", "--check"]) == 2
+    err = capsys.readouterr().err
+    assert "urlopen" not in err and "timed out" in err
+    assert "check the network" in err and "releases/latest" in err  # what to do next
