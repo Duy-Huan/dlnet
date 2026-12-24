@@ -422,7 +422,7 @@ jobs:
           git clone -q https://github.com/facebookresearch/DiT /tmp/DiT && git -C /tmp/DiT checkout -q ed81ce2
       - name: Install DLNet (CPU torch) and timm
         run: |
-          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install -e . numpy timm
       - name: Compare outputs
         run: python scripts/verify_diffusion.py --ddim /tmp/ddim --dit /tmp/DiT
