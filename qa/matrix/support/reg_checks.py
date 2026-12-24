@@ -1,6 +1,6 @@
 """REG_BUG_<nnn>: the bug, as a black-box check on the INSTALLED product (what a user types).
 
-    reg_checks.py 033 | 035 | 038 | 046 | 047 | 049 | 051 | 053 | 055
+    reg_checks.py 033 | 035 | 038 | 046 | 047 | 049 | 051 | 053 | 055 | 057
 
 Each check is the shortest thing a person does that showed the bug. It must be RED on the release
 that had the bug and GREEN on the release that fixed it: the table in `qa/regression.md` says which
@@ -214,6 +214,39 @@ def b055():
     return rep.done()
 
 
+def b057():
+    """BUG-057: the FLOP counter failed on a view of a parameter (`attn_pool`), so a design ended with a
+    traceback after the search. Black box: the toolbox counts the FLOPs of the op, and a design with a
+    fixed seed on a sequence dataset ends with exit 0. (The design cannot be forced to contain
+    `attn_pool` from the command line; the toolbox row is the exact one.)"""
+    import json
+
+    rep, w, env = setup("057")
+    rc, out = lib.sh([D, "toolbox", "doc", "nn.attn_pool", "--json"], env=env, timeout=300)
+    try:
+        doc = json.loads(out[out.index("{") :])
+    except ValueError:
+        doc = {}
+    rep.check(
+        "the toolbox counts the FLOPs of attn_pool",
+        rc == 0 and isinstance(doc.get("flops"), int) and doc["flops"] > 0,
+        f"flops={doc.get('flops')!r} {out[-200:]}",
+    )
+    data = lib.make_data("timeseries", str(w / "data"))
+    argv = lib.design_argv(data, str(w / "out"), budget="40s", seed=0) + [
+        "--zoo",
+        "40",
+        "--no-zoo-presets",
+    ]
+    rc, out = lib.sh(argv, env=env, timeout=900)
+    rep.check(
+        "design with a fixed seed ends with exit 0 and no traceback",
+        rc == 0 and "Traceback" not in out,
+        out[-400:],
+    )
+    return rep.done()
+
+
 CHECKS = {
     "033": b033,
     "035": b035,
@@ -224,6 +257,7 @@ CHECKS = {
     "051": b051,
     "053": b053,
     "055": b055,
+    "057": b057,
 }
 
 if __name__ == "__main__":

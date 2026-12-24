@@ -25083,6 +25083,35 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:design",
+    "cli:toolbox"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: REG_BUG_057 DONE ok=\\d+ bad=0"
+   ],
+   "group": "RB",
+   "human_steps": "",
+   "id": "RB-BUG-057",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 057",
+   "support": [
+    "lib.py",
+    "reg_checks.py"
+   ],
+   "tier": "automated",
+   "timeout": 1200,
+   "title": "BUG-057: the toolbox counts attn_pool and a design with a fixed seed ends with exit 0"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:design:--topk",
     "plugin:tabular"
    ],

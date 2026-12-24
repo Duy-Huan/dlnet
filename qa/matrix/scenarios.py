@@ -346,6 +346,7 @@ def regression_scenarios() -> list[dict]:
         "049": ("the design progress goes to stderr, not to a log file's stdout", ["cli:design"], 700),
         "051": ("a trial killed before its first epoch is resumed", ["cli:trials"], 1500),
         "053": ("`dlnet exp check` runs the project's checks before a training", ["cli:exp"], 900),
+        "057": ("the toolbox counts attn_pool and a design with a fixed seed ends with exit 0", ["cli:toolbox", "cli:design"], 1200),
         "055": ("the dashboard killed during a trial leaves a trial that can be resumed (no init)", ["cli:trials", "cli:ui"], 7200),
     }  # fmt: skip
     out = []

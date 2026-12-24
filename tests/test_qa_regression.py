@@ -4,6 +4,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "qa"), str(ROOT / "qa" / "matrix" / "support")]
 
@@ -34,7 +36,7 @@ def test_a_bug_without_an_entry_a_bad_row_and_a_short_reason_are_found():
 def test_the_new_checks_are_scenarios_with_a_script_and_a_proof_slot():
     sc = {s["id"]: s for s in json.loads((ROOT / "qa/matrix/matrix.json").read_text())["scenarios"]}
     new = {b: v for b, (k, v) in spec.SPEC.items() if k == "new"}
-    assert len(new) >= 9
+    assert len(new) >= 10 and "BUG-057" in new
     src = (ROOT / "qa/matrix/support/reg_checks.py").read_text()
     for bug, sid in new.items():
         n = bug.removeprefix("BUG-")
@@ -55,6 +57,10 @@ def test_the_proof_merges_into_a_json_and_names_red_and_green():
     assert p == {"BUG-049": {"2.12.0": "RED", "2.15.0": "GREEN"}, "BUG-051": {"2.15.0": "skipped"}}
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="milestone 2b: qa/regression_proof.json is written by qa/regression_prove.py on the release rpms; remove this mark with it",
+)
 def test_at_least_five_checks_were_proved_red_on_a_release_and_green_on_another():
     proof = json.loads((ROOT / "qa" / "regression_proof.json").read_text())
     both = [b for b, v in proof.items() if "RED" in v.values() and "GREEN" in v.values()]

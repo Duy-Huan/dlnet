@@ -67,8 +67,10 @@ def judge(device: tuple[bool, str], card: str | None = None) -> tuple[str, str]:
         return "skip", "no GPU card is visible here (nvidia-smi lists none)"
     return (
         "fail",
-        (f"nvidia-smi shows {card}, but `dlnet env status` reports no device: the GPU environment "
-        "is missing, broken or not used by the product"),
+        (
+            f"nvidia-smi shows {card}, but `dlnet env status` reports no device: the GPU environment "
+            "is missing, broken or not used by the product"
+        ),
     )
 
 
