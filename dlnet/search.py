@@ -520,7 +520,7 @@ def run_hyperband(
     number of epochs). `trace["rung1"]` holds (cfg, val) of the configurations of the most
     aggressive bracket after `unit` epochs (the signal proxies and meta-learning are compared with).
 
-    `order(pool)` (optional) reorders the unused candidates before each bracket takes its share
+    `order(pool, n)` (optional) reorders the unused candidates before a bracket takes its first n
     and `observe(cfg, epochs, val)` sees every finished training step: the model-based Hyperband
     of `--dse bohb` (BOHB, Falkner et al. 2018). Both None = the present search.
     """
@@ -538,7 +538,7 @@ def run_hyperband(
             if not pool or (clock.now() >= deadline and done):  # >=: a work budget ends exactly
                 break
             if order is not None:
-                pool = order(pool)
+                pool = order(pool, rungs[0][0])
             take, pool = pool[: rungs[0][0]], pool[rungs[0][0] :]
             alive = [{"cfg": c, "tr": None} for c in take]
             alive = [a for a in alive if _open(a, data, build_fn, failures, log)]

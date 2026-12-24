@@ -121,7 +121,8 @@ class Explorer:
         def have() -> int:
             return max((len(r) for r in self._hb.values()), default=0)
 
-        def order(pool):
+        def order(pool, take):
+            slots = min(take, len(pool))  # only what the bracket trains is a proposal
             for ep in sorted(self._hb, reverse=True):  # the largest budget with enough points
                 rows = self._hb[ep]
                 model = dse.BohbModel.fit(
@@ -131,11 +132,11 @@ class Explorer:
                     X = np.array([dse.bohb_vector(c)[0] for c in pool])
                     picks: list = []
                     idx = dse.bohb_order(model, X, rng, picks=picks)
-                    self.report.guided("bohb", len(pool), sum(picks), have(), need)
+                    self.report.guided("bohb", slots, sum(picks[:slots]), have(), need)
                     self.log(f"[dse] bohb: bracket pool ordered by l/g (model at {ep} epochs, "
                              f"{len(rows)} points)")  # fmt: skip
                     return [pool[int(i)] for i in idx]
-            self.report.guided("bohb", len(pool), 0, have(), need)
+            self.report.guided("bohb", slots, 0, have(), need)
             return pool
 
         return order, observe

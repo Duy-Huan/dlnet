@@ -156,10 +156,10 @@ def test_hyperband_hooks_fall_back_then_order_by_the_density_ratio():
     e = ex_("bohb", log=logs.append)
     order, observe = e.hyperband_hooks()
     p = pool(8)
-    assert order(p) is p and e.report.guidance["bohb"] == {"slots": 8, "guided": 0, "have": 0,
-                                                            "need": 36}  # fmt: skip
+    assert order(p, 6) is p and e.report.guidance["bohb"] == {"slots": 6, "guided": 0, "have": 0,
+                                                               "need": 36}  # fmt: skip
     assert e.report_json({})["notes"][-1] == (
-        "bohb: 0 of 8 proposals were guided: 0 observations, 36 needed; "
+        "bohb: 0 of 6 proposals were guided: 0 observations, 36 needed; "
         "the bracket order is the present one"
     )
     rng = np.random.default_rng(0)
@@ -168,15 +168,16 @@ def test_hyperband_hooks_fall_back_then_order_by_the_density_ratio():
             S(N("w")), params=int(10 ** (2 + 3 * rng.random())), lr=10 ** (-4 + 2 * rng.random())
         )
         observe(c, 4, 0.9 if c["params"] > 10**3.5 else 0.2)
-    got = order(p)
+    got = order(p, 5)
     assert sorted(map(id, got)) == sorted(map(id, p))
     for _ in range(3):  # a larger budget with too few points: the model of the smaller one is used
         observe(cfg(S(N("w")), params=500), 12, 0.5)
-    assert sorted(map(id, order(p))) == sorted(map(id, p))
+    assert sorted(map(id, order(p, 20))) == sorted(map(id, p))
     assert any("bohb: bracket pool ordered" in x for x in logs)
     g = e.report.guidance["bohb"]
-    assert g["slots"] == 8 * 3 and 0 < g["guided"] < g["slots"] and g["have"] == 40
-    assert e.report_json({})["notes"][-1].startswith(f"bohb: {g['guided']} of 24 proposals")
+    # what the bracket takes is counted (6 + 5 + all 8), not the whole pool that was ordered
+    assert g["slots"] == 6 + 5 + 8 and 0 < g["guided"] < g["slots"] and g["have"] == 40
+    assert e.report_json({})["notes"][-1].startswith(f"bohb: {g['guided']} of 19 proposals")
     assert not e.report_json({})["notes"][-1].endswith("present one")
 
 
