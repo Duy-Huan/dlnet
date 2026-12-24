@@ -551,6 +551,7 @@ def _cli(root, *argv):
     return study_cli.run(args)
 
 
+@pytest.mark.e2e
 def test_cli_plan_ablate_show_export_list(ws, capsys):  # noqa: F811
     root, pkg = ws
     assert _cli(root, "plan", pkg, "--seeds", "3", "--max-variants", "2") == 0
