@@ -145,6 +145,22 @@ What already existed and was reused or left alone: `selective_scan` (extended to
 
 No new family beats `resnet2d`, and none gets within the noise of it. The band-token families (`spectralformer`, `vim_hsi`, `spectral_moe`, `spec_transformer`) are far below the convolutional ones at 20 epochs; whether that is under-training or the lack of a spatial inductive bias was not tested. The comparison does not isolate the MoE: `spectral_moe` differs from `spec_transformer` in its embedding and feed-forward layer together, and no dense-FFN control with the same embedding was run, so nothing here shows that the experts help. Not measured: more epochs, other cubes (only Indian Pines was run), block splits, larger widths, the grammar's own composition of these ops (the search may still pick them). The numbers are on CPU with a pixel split, which inflates OA.
 
+**The same question with a block split, on three scenes and a GPU.** The table above uses a pixel split, whose test pixels lie next to training pixels: its OA of 0.98 says little about new ground. So the families were trained again with DLNet's block split on Indian Pines, KSC and Botswana (PCA 30, patch 9, 50 epochs, seeds 0, 1, 2; a seed fixes the split and the first weights, so every family sees the same three splits; RTX 3060; `scripts/bench_hsicls.py --split block`, `qa/reports/2.12.0/bench_hsicls_block_gpu/`). Test OA, mean +- std over the seeds; the last but one column is the paired difference to `resnet2d` over the 9 scene and seed pairs and how many of them the family wins:
+
+| Family | Indian Pines | KSC | Botswana | against `resnet2d` | s per epoch (Indian Pines, GPU shared with other jobs) |
+|---|---|---|---|---|---|
+| `resnet2d` | 0.497 +- 0.025 | 0.555 +- 0.153 | 0.381 +- 0.097 | reference | 0.07 |
+| `ssrn` | 0.492 +- 0.030 | 0.561 +- 0.107 | 0.340 +- 0.019 | -0.013 +- 0.060, 3/9 | 0.16 |
+| `ssftt` | 0.450 +- 0.054 | 0.524 +- 0.057 | 0.379 +- 0.024 | -0.027 +- 0.147, 3/9 | 0.09 |
+| `mambahsi` | 0.402 +- 0.069 | 0.541 +- 0.108 | 0.388 +- 0.060 | -0.034 +- 0.190, 2/9 | 0.71 |
+| `cnn2d` | 0.448 +- 0.048 | 0.409 +- 0.138 | 0.379 +- 0.029 | -0.066 +- 0.124, 2/9 | 0.04 |
+| `vmamba` (new) | 0.491 +- 0.014 | 0.253 +- 0.132 | 0.382 +- 0.056 | -0.102 +- 0.221, 2/9 | 1.65 |
+| `spectralformer` (new) | 0.306 +- 0.083 | 0.411 +- 0.182 | 0.283 +- 0.056 | -0.144 +- 0.084, 0/9 | 0.15 |
+| `vim_hsi` (new) | 0.210 +- 0.138 | 0.393 +- 0.026 | 0.124 +- 0.070 | -0.236 +- 0.144, 1/9 | 0.76 |
+| `spectral_moe` (new) | 0.168 +- 0.076 | 0.278 +- 0.027 | 0.135 +- 0.063 | -0.284 +- 0.130, 0/9 | 0.19 |
+
+What it says: no family beats `resnet2d`. `ssrn`, `ssftt`, `mambahsi`, `cnn2d` and `vmamba` cannot be told from it (the difference is smaller than its own spread), and `vmamba` takes 15 to 25 times as long per epoch and collapses on KSC. `spectralformer`, `vim_hsi` and `spectral_moe` are clearly worse. They do learn: in a check run on Indian Pines `vim_hsi` and `spectral_moe` reached 100% on the 761 training pixels, so with this few labels they memorise. What it does not say: anything about more labels, larger patches, pretraining, or tuned hyperparameters (every family ran once with the same recipe). The spread between splits (up to 0.15 of OA) is larger than most differences between families: compare your own network on several block splits before you believe a gain.
+
 **Does the default search get worse?** `dlnet design` on Indian Pines (`--plugin hsi -b 5m --seed S --topk 3`, defaults otherwise: 3 block splits, `--zoo 12`, `--per-family 8`), on `dlnet` (the branch before this package) and on this branch, seeds 0 and 1, one container with 2 CPUs on a machine shared with other jobs (load average 10-28), time per family counted around `Pace.cost` (the probe: one timed training step) and `search._train_step` (`qa/reports/2.12.0/design_runs/`):
 
 | Run | candidates | finished (trained) | seconds on the 4 new families (of 300) | top-1 test OA (by validation) |

@@ -122,6 +122,20 @@ def test_the_page_lists_every_row_every_domain_and_the_metrics():
     assert f"{len(OPS)} ops" in md
 
 
+def test_every_track_says_what_was_measured_in_a_design():
+    """The page must not let a reader take "ported" for "helps": each track has its counts and the
+    comparison with the existing families, or says that there is none."""
+    tracks = list(dict.fromkeys(r["track"] for r in library.PLAN))
+    assert list(library.EVIDENCE) == tracks
+    page = library.library_md()
+    for track in tracks:
+        rows = [r for r in library.PLAN if r["track"] == track]
+        ops = sum(len(r["ops"]) for r in rows if r["status"] == "ported")
+        rejected = sum(1 for r in rows if r["status"] == "rejected")
+        assert f"| {track} | {ops} | {rejected} | {library.EVIDENCE[track]} |" in page
+        assert "|" not in library.EVIDENCE[track]
+
+
 def test_the_generated_page_is_current():
     path = ROOT / "doc" / "library-catalog.md"
     assert path.exists(), "run python scripts/gen_docs.py"

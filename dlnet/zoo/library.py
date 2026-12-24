@@ -534,6 +534,36 @@ def metrics() -> dict[str, Any]:
     }
 
 
+# Does a track help a design? Only what was measured, against the families DLNet had, with the place
+# of the full table. "not measured" is an answer; a row without a number is not evidence.
+EVIDENCE: dict[str, str] = {
+    "inverse problems and unrolling": (
+        "learned ISTA beats ISTA and FISTA with the same number of steps by 3 to 6 dB on one synthetic "
+        "sparse problem (agent.md, M8); the ported denoisers and stages: not measured in a design"
+    ),
+    "tensor networks": (
+        "fewer parameters at the same accuracy: a TT or TR ResMLP keeps the accuracy of the dense one on "
+        "digits (0.977 and 0.976 against 0.976) with 81% fewer parameters (agent.md, M7); the ported convolution, "
+        "contraction and regression layers: not measured"
+    ),
+    "efficient sequence layers": (
+        "no gain: xLSTM and Gated DeltaNet are on par with the TCN on two synthetic series and much slower "
+        "(agent.md 9.9)"
+    ),
+    "tabular": (
+        "TabM and RealMLP against MLP and ResMLP on three small tables: inside the seed noise, except PLR "
+        "embeddings on wine (1.000 against 0.957, 3 seeds; agent.md 9.7 and 9.9)"
+    ),
+    "hsi super-resolution and fusion": "not measured block by block",
+    "hsi classification": (
+        "no gain: 9 families on Indian Pines, KSC and Botswana, block split, 3 seeds; no new family beats "
+        "resnet2d, three are clearly worse (doc/algorithms.md section 8)"
+    ),
+    "graph neural networks": "not measured on real data",
+    "other domains (to research)": "nothing ported yet",
+}
+
+
 def _plan_rows() -> dict[str, str]:
     return {o: r["axis"] for r in PLAN if r["status"] == "ported" for o in r["ops"]}
 
@@ -578,7 +608,20 @@ def library_md() -> str:
         "",
         "## Sources and status by track",
     ]
-    for track in dict.fromkeys(r["track"] for r in PLAN):
+    out += [
+        "",
+        "Does a track help a design? What was measured against the families DLNet had, in one table:",
+        "",
+        "| track | ops added | candidates rejected | measured in a design |",
+        "|---|---|---|---|",
+    ]
+    tracks = list(dict.fromkeys(r["track"] for r in PLAN))
+    for track in tracks:
+        mine = [r for r in PLAN if r["track"] == track]
+        ops = sum(len(r["ops"]) for r in mine if r["status"] == "ported")
+        rejected = sum(1 for r in mine if r["status"] == "rejected")
+        out.append(f"| {track} | {ops} | {rejected} | {EVIDENCE[track]} |")
+    for track in tracks:
         out += [
             "",
             f"### {track}",

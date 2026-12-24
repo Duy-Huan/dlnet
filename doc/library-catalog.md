@@ -42,6 +42,19 @@ An op can serve several domains and kinds, so the columns do not add up to the n
 
 ## Sources and status by track
 
+Does a track help a design? What was measured against the families DLNet had, in one table:
+
+| track | ops added | candidates rejected | measured in a design |
+|---|---|---|---|
+| inverse problems and unrolling | 5 | 0 | learned ISTA beats ISTA and FISTA with the same number of steps by 3 to 6 dB on one synthetic sparse problem (agent.md, M8); the ported denoisers and stages: not measured in a design |
+| tensor networks | 5 | 0 | fewer parameters at the same accuracy: a TT or TR ResMLP keeps the accuracy of the dense one on digits (0.977 and 0.976 against 0.976) with 81% fewer parameters (agent.md, M7); the ported convolution, contraction and regression layers: not measured |
+| efficient sequence layers | 6 | 5 | no gain: xLSTM and Gated DeltaNet are on par with the TCN on two synthetic series and much slower (agent.md 9.9) |
+| tabular | 3 | 1 | TabM and RealMLP against MLP and ResMLP on three small tables: inside the seed noise, except PLR embeddings on wine (1.000 against 0.957, 3 seeds; agent.md 9.7 and 9.9) |
+| hsi super-resolution and fusion | 10 | 5 | not measured block by block |
+| hsi classification | 5 | 1 | no gain: 9 families on Indian Pines, KSC and Botswana, block split, 3 seeds; no new family beats resnet2d, three are clearly worse (doc/algorithms.md section 8) |
+| graph neural networks | 10 | 2 | not measured on real data |
+| other domains (to research) | 0 | 0 | nothing ported yet |
+
 ### inverse problems and unrolling
 
 | candidate | source | licence | axis | status | ops / reason | commit |
