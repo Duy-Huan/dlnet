@@ -5530,3 +5530,24 @@ def test_bug_051_a_trial_is_saved_after_its_first_epoch_and_every_five_minutes(
     monkeypatch.setattr(core, "CKPT_SECONDS", 0.0)  # every epoch takes longer than the limit
     core.train_full(build_model(cfg, 4, 2), data, 3e-3, 1e-4, 32, 4)
     assert saved == [1, 2, 3, 4]
+
+
+def test_bug_052_a_weak_validation_part_does_not_make_a_trained_network_untrained():
+    """An HSI block split had 148 validation pixels of a class mix unlike the test blocks: val 0.306
+    against a majority share of 0.324, but test 0.479 against 0.24. The leaderboard told the user to
+    treat the packages as untrained. The sentence now weighs the test score as well."""
+    val, test = [0] * 33 + [1] * 34 + [2] * 33, [0] * 240 + [1] * 380 + [2] * 380
+    top, refs = _top(0.306, 0.093, 0.479), [_ref("svm", 0.338, 0.463)]
+    v = export.verdict(top, refs, 100, "classification", n_test=1000)
+
+    def text(test_score):
+        data = {"primary": "accuracy", "yva": np.asarray(val), "yte": np.asarray(test)}
+        row = {**_row(), "test": {**_row()["test"], "score": test_score}}
+        return "\n".join(export._leaderboard_md("classification", data, [row], [], v, {}))
+
+    md = text(0.479)
+    assert "untrained" not in md and "always predicting" not in md
+    assert "test score 0.479 is above the majority-class score 0.38" in md
+    assert "--cv-splits" in md and "within the noise (0.093) of the majority-class score 0.34" in md
+    md = text(0.381)  # no better on test either
+    assert "not better than always predicting the same answer" in md and "untrained" in md

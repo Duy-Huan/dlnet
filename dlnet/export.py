@@ -665,7 +665,7 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
             f"vs noise {v['test_noise']}. "
             "Consider the reference baseline first; the deep-learning candidates below are still valid to try."
         )
-    md += _chance_md(v, data)
+    md += _chance_md(v, data, rows[0]["test"]["score"])
     if not rows[0].get("trained_to_full_budget", True):
         md.append(f"\ntop1 was {full_budget_note(rows[0]['epochs'], rows[0]['hyperparameters']['epochs'], rows[0].get('final_train', {}).get('epochs'))}; "
                   "this verdict compares the short-run scores.")  # fmt: skip
@@ -674,16 +674,17 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
     return md
 
 
-def chance_score(data) -> tuple[str, float] | None:
+def chance_score(data, labels: str = "yva") -> tuple[str, float] | None:
     """(name, score) of a classifier that ignores the input, in the primary metric of the run:
-    the majority-class share of the validation labels for accuracy, 1 / classes for balanced
-    accuracy. None for other metrics and for multi-output labels."""
+    the majority-class share of the validation labels (`labels="yte"`: of the test labels) for
+    accuracy, 1 / classes for balanced accuracy. None for other metrics and for multi-output
+    labels."""
     import numpy as np
 
     primary = data.get("primary")
     if primary not in ("accuracy", "balanced_accuracy"):
         return None
-    y = np.asarray(data.get("yva"))
+    y = np.asarray(data.get(labels))
     if y.ndim != 1 or y.size == 0:
         return None
     counts = np.unique(y, return_counts=True)[1]
@@ -692,17 +693,31 @@ def chance_score(data) -> tuple[str, float] | None:
     return "chance", 1.0 / len(counts)
 
 
-def _chance_md(v, data) -> list:
-    """Flag a top1 whose validation score is not above what ignoring the input gives (UX-002)."""
-    base = chance_score(data)
+def _chance_md(v, data, top1_test: float) -> list:
+    """Flag a top1 whose validation score is not above what ignoring the input gives (UX-002). When
+    its test score is above that, the network did learn and the validation part is what is weak: a
+    few blocks of an image, with other classes than the test blocks (BUG-052)."""
+    base, test = chance_score(data), chance_score(data, "yte")
     if base is None or v["top1_val"] > base[1] + v["val_noise"]:
         return []
-    text = (
-        "\n**top1 is not better than always predicting the same answer:** its val "
-        f"{v['top1_val']} is at or within the noise ({v['val_noise']}) of the {base[0]} score "
-        f"{round(base[1], 5)}. Treat the exported packages as untrained."
+    on_val = (
+        f"its val {v['top1_val']} is at or within the noise ({v['val_noise']}) of the {base[0]} "
+        f"score {round(base[1], 5)}"
     )
-    return [text]
+    if test and top1_test > test[1] + v["test_noise"]:
+        text = (
+            f"**The validation part says little about top1:** {on_val}, but its test score "
+            f"{top1_test} is above the {test[0]} score {round(test[1], 5)} of the test part. The "
+            "network learned; the ranking, which uses validation only, is weak evidence here. "
+            "Repeat with another --seed (another validation part) or rank on more splits "
+            "(--cv-splits)."
+        )
+    else:
+        text = (
+            f"**top1 is not better than always predicting the same answer:** {on_val}. Treat the "
+            "exported packages as untrained."
+        )
+    return ["\n" + text]
 
 
 def _final_md(task, rows) -> list:
