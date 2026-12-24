@@ -9,7 +9,15 @@ Targets (the package and every temp directory are removed afterwards, also after
   container  a throwaway Fedora container (`podman run`), the release rpm installed with dnf.
   toolbox    the Toolbx container `ai-agents` through `podman exec ... bash -lc`; each scenario gets
              a throwaway HOME / workspace under /tmp, the user's real ~/.config and workspace are
-             never touched, and the rpm is removed at the end.
+             never touched, and the rpm is removed at the end. REFUSES to start when DLNet is
+             already installed there (it would remove the owner's program): use `installed`.
+  installed  the DLNet that is ALREADY in the Toolbx container (`--container`, default
+             `ai-agents`). Never installs, removes, downgrades or reinstalls a package; every row
+             has its own HOME, workspace, registry, config folders and free ports under /tmp;
+             rows that must install or remove something (LC-*, UPG-*, J7) and rows that need the
+             default ports (J11) run in fresh containers instead. A before/after check of the
+             owner's files and package version fails the run on any difference
+             (`qa/guard.py`).
 
 Scenarios marked `isolated` (install / update / uninstall of a channel) run in their own fresh
 container of the scenario's image; the toolbox skips them (stated in the report).
@@ -24,6 +32,9 @@ from __future__ import annotations
 import argparse
 import concurrent.futures as cf
 import datetime
+import json
+import os
+import random
 import re
 import shlex
 import shutil
@@ -32,12 +43,14 @@ import tempfile
 import threading
 import time
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "qa"))
+import guard
+import results as qres
 import run_scenarios as rs
 
 MATRIX_JSON = HERE / "matrix.json"
@@ -64,6 +77,7 @@ class Outcome:
     reason: str = ""
     tail: str = ""
     log: str = ""
+    seconds: float = 0.0
 
 
 # ------------------------------------------------------------------ expected lines
@@ -93,9 +107,18 @@ def load_matrix() -> dict:
 
 
 def select_scenarios(
-    scs: list[dict], target: str, group: str | None, ids: list[str] | None
+    scs: list[dict],
+    target: str,
+    group: str | None,
+    ids: list[str] | None,
+    sample: int | None = None,
+    seed: int = 0,
 ) -> list[dict]:
-    """The scenarios this target runs. Pairwise rows belong to the environment they name."""
+    """The scenarios this target runs. Pairwise rows belong to the environment they name; the
+    installed product takes both environments (it is a real non-root user's machine).
+
+    `sample` keeps that many pairwise (PW) rows, chosen with `random.Random(seed)`: the same seed
+    gives the same rows, and the seed goes into the report."""
     if ids:
         unknown = set(ids) - {s["id"] for s in scs}
         if unknown:
@@ -103,13 +126,17 @@ def select_scenarios(
     out = []
     groups = {g.strip().upper() for g in group.split(",")} if group else None
     for s in scs:
-        if s["group"] == "PW" and s["axes"].get("environment") != target:
+        if s["group"] == "PW" and target != "installed" and s["axes"].get("environment") != target:
             continue
         if ids and s["id"] not in ids:
             continue
         if groups and s["group"] not in groups:
             continue
         out.append(s)
+    if sample is not None:
+        pw = [s for s in out if s["group"] == "PW"]
+        keep = {s["id"] for s in random.Random(seed).sample(pw, min(sample, len(pw)))}
+        out = [s for s in out if s["group"] != "PW" or s["id"] in keep]
     return out
 
 
@@ -129,9 +156,14 @@ class Target:
     name = ""
     sudo = ""
     nonroot = False
+    support_in = SUPPORT_IN  # where the probes are uploaded inside the target
+    guarded = False  # True: scripts are audited and a shell guard is put in front (`installed`)
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
+
+    def audit(self, body: str) -> None:
+        """Refuse a script before it is sent (only the installed target does)."""
 
     def exec(self, script: str, timeout: int) -> tuple[int, str]:
         raise NotImplementedError
@@ -216,6 +248,13 @@ class ToolboxTarget(Target):
         self.container, self.rpm_in, self.installed = container, "/tmp/dlnet-qa.rpm", False
 
     def start(self, pkgs, install_rpm=True):
+        rc, out = self.exec("rpm -q dlnet --qf '%{VERSION}' 2>/dev/null || command -v dlnet", 60)
+        if rc == 0 and out.strip():
+            raise RuntimeError(
+                f"DLNet is already installed in {self.container} ({out.strip().splitlines()[-1]}): "
+                "the toolbox target installs a package and removes it at the end, which would "
+                "uninstall the owner's own program. Use --target installed to test what is there."
+            )
         rpm = pkgs.get("rpm")
         if rpm and install_rpm:
             rc, out = podman(["cp", str(rpm), f"{self.container}:{self.rpm_in}"], 300)
@@ -243,12 +282,67 @@ class ToolboxTarget(Target):
         self.exec(f"rm -rf {SUPPORT_IN} /tmp/dlnet-qa.* /tmp/dlnet-qm-art", 120)
 
 
+class InstalledTarget(Target):
+    """The DLNet that is already installed in a container (the owner's Toolbx). It never installs,
+    removes, downgrades or reinstalls a package, never uses sudo, never kills by pattern, and every
+    script it sends is audited first (`guard.audit_script`) and runs behind shell guards."""
+
+    name = "installed"
+    sudo = ""
+    nonroot = True
+    guarded = True
+    BODY = "\n#QA-BODY\n"  # in front: the runner's own prelude (trusted); after: audited
+
+    def __init__(self, container: str = "ai-agents", run_id: str | None = None) -> None:
+        super().__init__()
+        self.container = container
+        self.run_id = run_id or f"{os.getpid()}-{int(time.time())}"
+        self.base = f"/tmp/dlnet-qa-run-{self.run_id}"
+        self.support_in = f"{self.base}/support"
+
+    def audit(self, body: str) -> None:
+        guard.check_script(body)
+
+    def exec(self, script, timeout):
+        if self.BODY in script:
+            _head, body = script.split(self.BODY, 1)
+            guard.check_script(body)
+        else:
+            guard.check_script(script)
+        return rs.sh(["podman", "exec", self.container, "bash", "-lc", script], timeout)
+
+    def start(self, pkgs, install_rpm=True):
+        rc, out = rs.sh(["podman", "exec", self.container, "bash", "-lc", "command -v dlnet"], 60)
+        if rc:
+            raise RuntimeError(
+                f"DLNet is not installed in {self.container}: nothing to test (this target never "
+                f"installs). Output: {out.strip()[-200:]}"
+            )
+        rc, out = self.exec(f"mkdir -p {self.base}", 60)
+        if rc:
+            raise RuntimeError(f"cannot create the scratch folder {self.base}: {out[-200:]}")
+
+    def upload(self, src, dest):
+        if not dest.startswith("/tmp/dlnet-qa"):
+            raise RuntimeError(f"refusing to copy outside the scratch folder: {dest}")
+        rc, out = podman(["cp", str(src), f"{self.container}:{dest}"], 300)
+        if rc:
+            raise RuntimeError(f"cannot copy {src}: {out}")
+
+    def download(self, src, dest):
+        podman(["cp", f"{self.container}:{src}", str(dest)], 300)
+
+    def stop(self):
+        # only what this run created, by exact name
+        self.exec(f"rm -rf {self.base}; rmdir /tmp/dlnet-qm-art 2>/dev/null; true", 120)
+
+
 # ------------------------------------------------------------------ running
 
 
 def prelude(t: Target, scratch: str, real_home: str, extra: dict[str, str]) -> str:
     env = {
-        "SCRATCH": scratch, "REAL_HOME": real_home, "SUPPORT": SUPPORT_IN, "SUDO": t.sudo,
+        "SCRATCH": scratch, "REAL_HOME": real_home, "SUPPORT": getattr(t, "support_in", SUPPORT_IN), "SUDO": t.sudo,
         "QA_TARGET": t.name, "QA_NONROOT": "1" if t.nonroot else "", "PKG_DIR": PKG_IN,
         "QA_ART": f"/tmp/dlnet-qm-art/{Path(scratch).name}", **extra,
     }  # fmt: skip
@@ -260,6 +354,20 @@ def prelude(t: Target, scratch: str, real_home: str, extra: dict[str, str]) -> s
         'export HOME="$SCRATCH/home" DLNET_WORKSPACE="$SCRATCH/ws"',
         'mkdir -p "$HOME" "$DLNET_WORKSPACE" "$QA_ART"; cd "$SCRATCH"',
     ]
+    if getattr(t, "guarded", False):
+        # the owner's own settings must not leak in or out: every DLNet, MLflow, GitHub, AI-agent
+        # and XDG variable is dropped, the agent config folders and the byte-code cache go to the
+        # scratch folder, and the commands that change packages or kill by pattern are refused
+        lines += [
+            (
+                "for v in $(compgen -e); do case $v in DLNET_*|MLFLOW_*|GH_*|GITHUB_*|CLAUDE*|CODEX*|"
+                "ANTHROPIC_*|OPENAI_*|GEMINI_*|HF_*|WANDB_*|XDG_*) unset $v;; esac; done"
+            ),
+            'export DLNET_WORKSPACE="$SCRATCH/ws" CLAUDE_CONFIG_DIR="$HOME/.claude"',
+            'export CODEX_HOME="$HOME/.codex" PYTHONDONTWRITEBYTECODE=1',
+            guard.SHELL_GUARDS,
+        ]
+        return "\n".join(lines) + InstalledTarget.BODY
     return "\n".join(lines) + "\n"
 
 
@@ -269,7 +377,9 @@ def probe_need(t: Target, need: str, cache: dict, ctx: dict) -> str:
         if need in cache:
             return cache[need]
         why = ""
-        if need == "network":
+        if getattr(t, "guarded", False) and need != "network":
+            why = look_for(t, need, ctx)
+        elif need == "network":
             rc, _ = t.exec("timeout 8 bash -c '</dev/tcp/github.com/443'", 30)
             why = "" if rc == 0 else "no network from the target (github.com:443)"
         elif need == "browser":
@@ -323,6 +433,35 @@ def probe_need(t: Target, need: str, cache: dict, ctx: dict) -> str:
             why = f"unknown need {need!r}"
         cache[need] = why
         return why
+
+
+LOOK = {  # what the installed target checks for instead of installing it
+    "tool:git": "command -v git", "tool:python3": "command -v python3",
+    "tool:pytest": "python3 -m pytest --version",
+    "browser": "command -v chromium-browser || command -v chromium || test -x /usr/lib64/chromium-browser/headless_shell",
+    "browser-drive": "test -x /opt/qa-pw/bin/python && command -v chromium-browser",
+}  # fmt: skip
+
+
+def look_for(t: Target, need: str, ctx: dict) -> str:
+    """The installed product: a missing tool is a SKIP with the reason, never an install."""
+    if need in LOOK:
+        rc, _ = t.exec(LOOK[need] + " >/dev/null 2>&1", 60)
+        return (
+            ""
+            if rc == 0
+            else f"{need} is not in the installed environment (the QA never installs a package there)"
+        )
+    if need.startswith("pkg:"):
+        have = need[4:] in ctx["pkgs"]
+        return (
+            ""
+            if have
+            else f"no {need[4:]} package given (--rpm / --version), needed by rows that run in a fresh container"
+        )
+    if need == "upgrade":
+        return "an update path run needs a fresh container (--target container --upgrade-from X)"
+    return f"unknown need {need!r}"
 
 
 MISSING = re.compile(r"FEATURE MISSING:? ?(.*)")
@@ -405,7 +544,51 @@ def plan_upgrade(
     return old, new
 
 
+# A row that talks to the network (an update, a download, a package install) and fails is only a
+# product failure when the network was there. The probe is plain bash, outside DLNet.
+NET_ROW = re.compile(
+    r"dlnet update|api\.github|github\.com|releases/download|npm (view|install)|dnf install -y /|--update-via"
+)
+NET_HOSTS = ("api.github.com", "github.com")
+FEDORA_MIRROR = "mirrors.fedoraproject.org"
+
+
+def net_probe(host: Target, hosts: tuple[str, ...]) -> list[str]:
+    """The hosts that are NOT reachable on 443 from where the row ran, right now."""
+    down = []
+    for h in hosts:
+        rc, _ = host.exec(f"timeout 8 bash -c '</dev/tcp/{h}/443'", 30)
+        if rc != 0:
+            down.append(h)
+    return down
+
+
+def env_check(host: Target, sc: dict, out: Outcome) -> Outcome:
+    """FAIL -> BLOCKED when the row needs the network and a probe outside DLNet shows it is gone."""
+    if out.status != "FAIL" or not (
+        "network" in sc["needs"] or NET_ROW.search(sc["steps"]) or sc["isolated"]
+    ):
+        return out
+    hosts = NET_HOSTS + ((FEDORA_MIRROR,) if sc["isolated"] else ())
+    down = net_probe(host, hosts)
+    if not down:
+        return out
+    out.status = "BLOCKED"
+    out.reason = (
+        f"environment: {', '.join(down)}:443 not reachable (probe outside DLNet, "
+        f"{datetime.datetime.now(datetime.timezone.utc):%H:%M:%SZ}); the row failed with: {out.reason}"
+    )
+    return out
+
+
 def run_scenario(sc: dict, t: Target, ctx: dict, cache: dict, art_dir: Path) -> Outcome:
+    t0 = time.time()
+    out = _run_scenario(sc, t, ctx, cache, art_dir)
+    out.seconds = round(time.time() - t0, 1)
+    return out
+
+
+def _run_scenario(sc: dict, t: Target, ctx: dict, cache: dict, art_dir: Path) -> Outcome:
     if sc["tier"] == "human":
         return Outcome(sc, "NOT RUN", "human tier: " + sc["reason"])
     if sc["tier"] == "agent" and not ctx.get("agent"):
@@ -414,22 +597,37 @@ def run_scenario(sc: dict, t: Target, ctx: dict, cache: dict, art_dir: Path) -> 
         why = probe_need(t, need, cache, ctx)
         if why:
             return Outcome(sc, "SKIPPED", why)
-    if sc["isolated"] and t.name != "container":
+    if sc["isolated"] and t.name == "toolbox":
         return Outcome(
             sc,
             "SKIPPED",
             "isolated install scenarios run in fresh containers only (use --target container)",
         )
+    # on the installed product, rows that install or remove something and rows that need the
+    # default ports (the owner may have a dashboard there) go to a fresh container by themselves
+    isolate = sc["isolated"] or (getattr(t, "guarded", False) and sc.get("serial"))
+    if isolate and not ctx["pkgs"].get("rpm"):
+        return Outcome(
+            sc, "SKIPPED",
+            "runs in a fresh container, which needs the release package: give --rpm or --version",
+        )  # fmt: skip
     host = t
     fresh: ContainerTarget | None = None
-    if sc["isolated"]:
+    if isolate:
         fresh = ContainerTarget(IMAGES.get(sc["image"] or "fedora", IMAGES["fedora"]))
         host = fresh
     try:
         if fresh:
-            fresh.start(ctx["pkgs"], install_rpm=False)
+            fresh.start(ctx["pkgs"], install_rpm=not sc["isolated"])
             fresh.upload(SUPPORT_DIR, SUPPORT_IN)
             fresh.upload(HERE / "inventory.json", f"{SUPPORT_IN}/inventory.json")
+        try:
+            getattr(host, "audit", lambda body: None)(sc["steps"] + "\n" + sc["cleanup"])
+        except guard.GuardViolation as e:
+            return Outcome(
+                sc, "SKIPPED",
+                f"would change the machine, which the installed target never does: {e}",
+            )  # fmt: skip
         rc, out = host.exec("mktemp -d /tmp/dlnet-qa.XXXXXX", 60)
         scratch = out.strip().splitlines()[-1] if rc == 0 and out.strip() else ""
         if not scratch.startswith("/tmp/dlnet-qa."):
@@ -468,7 +666,9 @@ def run_scenario(sc: dict, t: Target, ctx: dict, cache: dict, art_dir: Path) -> 
                 return Outcome(sc, "SKIPPED", why.group(1) if why else "row skipped", log=out)
             if not problems:
                 return Outcome(sc, "PASS", f"{time.time() - t0:.0f}s", rs.tail(out, 3), out)
-            return Outcome(sc, "FAIL", "; ".join(problems), rs.tail(out, 25), out)
+            return env_check(
+                host, sc, Outcome(sc, "FAIL", "; ".join(problems), rs.tail(out, 25), out)
+            )
         finally:
             _collect(host, f"/tmp/dlnet-qm-art/{Path(scratch).name}", art_dir / sc["id"])
             if sc["cleanup"]:
@@ -549,7 +749,7 @@ def render_report(
 ) -> str:
     counts = {
         s: sum(r.status == s for r in results)
-        for s in ("PASS", "FAIL", "SKIPPED", "NOT RUN", "PENDING", "UNEXPECTED PASS")
+        for s in ("PASS", "FAIL", "BLOCKED", "SKIPPED", "NOT RUN", "PENDING", "UNEXPECTED PASS")
     }
     lines = [
         f"# QA matrix run - DLNet {version} on {target}", "", f"Date: {date}  ",
@@ -582,6 +782,45 @@ def render_report(
     return "\n".join(lines) + "\n"
 
 
+# ------------------------------------------------------------------ rows, before / after
+
+
+def to_row(o: Outcome, stage: str) -> dict:
+    """An Outcome as a `results.json` row (PENDING = SKIPPED with the reason, a surprise = FAIL)."""
+    state = {"PENDING": qres.SKIPPED, "UNEXPECTED PASS": qres.FAIL}.get(o.status, o.status)
+    reason = ("pending feature: " if o.status == "PENDING" else "") + o.reason
+    return asdict(
+        qres.Row(o.scenario["id"], state, o.seconds, reason.replace("\n", " ")[:300], stage)
+    )
+
+
+def take_snapshot(t: Target) -> dict[str, str]:
+    rc, out = t.exec(guard.snapshot_script(), 300)
+    if rc not in (0, 1):  # find exits 1 on a vanished file: that is a difference, not an error
+        raise RuntimeError(f"cannot take the before/after snapshot (exit {rc}): {out[-300:]}")
+    return guard.parse_snapshot(out)
+
+
+def installed_version(t: Target) -> str:
+    rc, out = t.exec("rpm -q dlnet --qf '%{VERSION}' 2>/dev/null", 60)
+    return out.strip().splitlines()[-1] if rc == 0 and out.strip() else ""
+
+
+def snapshot_outcome(before: dict, after: dict, ignore: tuple[str, ...]) -> Outcome:
+    """The run's own check that it left the owner's machine as it found it."""
+    sc = {"id": "GUARD-owner-files", "group": "GUARD", "tier": "automated",
+          "title": "the owner's package and files are unchanged after the run"}  # fmt: skip
+    diffs = guard.compare(before, after, ignore)
+    if not diffs:
+        return Outcome(
+            sc, "PASS", f"{len(before)} entries unchanged (rpm {before.get('#rpm', '?')})"
+        )
+    shown = "; ".join(diffs[:8]) + (f"; ... {len(diffs) - 8} more" if len(diffs) > 8 else "")
+    return Outcome(
+        sc, "FAIL", f"the run changed the owner's machine: {shown}", shown, "\n".join(diffs)
+    )
+
+
 # ------------------------------------------------------------------ main
 
 
@@ -599,7 +838,17 @@ def main(argv: list[str] | None = None) -> int:
         "--upgrade-from-rpm", type=Path, help="local rpm of the old release (offline upgrade run)"
     )
     ap.add_argument("--update-via", choices=["dnf", "dlnet"], default="dnf")
-    ap.add_argument("--target", choices=["container", "toolbox"], default="container")
+    ap.add_argument("--target", choices=["container", "toolbox", "installed"], default="container")
+    ap.add_argument(
+        "--container", default="ai-agents", help="installed / toolbox target: the container name"
+    )
+    ap.add_argument("--sample", type=int, help="run only N pairwise (PW) rows, chosen with --seed")
+    ap.add_argument("--seed", type=int, default=0, help="seed of --sample (printed in the report)")
+    ap.add_argument(
+        "--ignore", action="append", default=[],
+        help="installed target: a path under the owner's HOME that changes by itself (repeatable; listed in the report)",
+    )  # fmt: skip
+    ap.add_argument("--results-json", type=Path, help="also write the rows as JSON (qa/results.py)")
     ap.add_argument("--group", help="comma-separated groups, e.g. CLI,MCP,PW")
     ap.add_argument("--select", help="comma-separated scenario ids")
     ap.add_argument("--jobs", type=int, default=2)
@@ -611,7 +860,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         chosen = select_scenarios(load_matrix()["scenarios"], args.target, args.group,
-                                  [i.strip() for i in args.select.split(",")] if args.select else None)  # fmt: skip
+                                  [i.strip() for i in args.select.split(",")] if args.select else None,
+                                  args.sample, args.seed)  # fmt: skip
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -643,13 +893,17 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         tmp = Path(tempfile.mkdtemp(prefix="dlnet-qm-dl-", dir=mount_tmp()))
         t: Target = (
-            ContainerTarget(keep=args.keep) if args.target == "container" else ToolboxTarget()
+            ContainerTarget(keep=args.keep)
+            if args.target == "container"
+            else InstalledTarget(args.container)
+            if args.target == "installed"
+            else ToolboxTarget(args.container)
         )
         try:
             pkgs = download_assets(args.version, tmp) if args.version else {}
             if args.rpm:
                 pkgs["rpm"] = args.rpm
-            if "rpm" not in pkgs or not pkgs["rpm"].is_file():
+            if args.target != "installed" and ("rpm" not in pkgs or not pkgs["rpm"].is_file()):
                 print("error: give --rpm PATH or --version X.Y.Z", file=sys.stderr)
                 return 2
             ctx: dict = {
@@ -659,8 +913,9 @@ def main(argv: list[str] | None = None) -> int:
                 "upgrade_from": args.upgrade_from,
             }
             t.start(pkgs, install_rpm=not args.upgrade_from)
-            t.upload(SUPPORT_DIR, SUPPORT_IN)
-            t.upload(HERE / "inventory.json", f"{SUPPORT_IN}/inventory.json")
+            sup = getattr(t, "support_in", SUPPORT_IN)
+            t.upload(SUPPORT_DIR, sup)
+            t.upload(HERE / "inventory.json", f"{sup}/inventory.json")
             if args.upgrade_from:
                 (tmp / "old").mkdir()
                 if args.upgrade_from_rpm:
@@ -673,6 +928,12 @@ def main(argv: list[str] | None = None) -> int:
                 prepare_upgrade(t, ctx, old_rpm, pkgs["rpm"], args.update_via)
             _, rh = t.exec('printf %s "$HOME"', 60)
             ctx["real_home"] = rh.strip()
+            if getattr(t, "guarded", False):
+                before = take_snapshot(t)
+                if args.target == "installed" and not (args.version or args.rpm):
+                    version = installed_version(t) or version
+                    report_dir = args.report_dir or ROOT / "qa" / "reports" / version
+                    art_dir = report_dir / f"artifacts-{args.target}"
             cache: dict[str, str] = {}
             lock = threading.Lock()
 
@@ -688,6 +949,19 @@ def main(argv: list[str] | None = None) -> int:
             with cf.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
                 results = list(pool.map(one, par))
             results += [one(sc) for sc in ser]  # fixed ports: alone, after the parallel pool
+            for i, r in enumerate(results):  # BLOCKED rows get one more try at the end of the run
+                if r.status == "BLOCKED":
+                    print(
+                        f"[{r.scenario['id']}] run again: it was blocked by the environment",
+                        flush=True,
+                    )
+                    again = one(r.scenario)
+                    if again.status == "BLOCKED":
+                        again.reason = "still blocked at the end of the run: " + again.reason
+                    results[i] = again
+            if getattr(t, "guarded", False):
+                results.append(snapshot_outcome(before, take_snapshot(t), tuple(args.ignore)))
+                env["ignored paths"] = ", ".join(args.ignore) or "none"
             for k, cmd in {"Fedora": "cat /etc/fedora-release || cat /etc/os-release | head -2",
                            "dlnet": "dlnet --version"}.items():  # fmt: skip
                 env[k] = (t.exec(cmd, 60)[1].strip().splitlines() or ["?"])[0]
@@ -702,7 +976,15 @@ def main(argv: list[str] | None = None) -> int:
 
     report_dir.mkdir(parents=True, exist_ok=True)
     out = report_dir / f"matrix-{date}-{args.target}.md"
+    if args.sample is not None:
+        env["PW sample"] = f"{args.sample} rows, seed {args.seed}"
     out.write_text(render_report(results, env, version, args.target, date), encoding="utf-8")
+    if args.results_json:
+        args.results_json.parent.mkdir(parents=True, exist_ok=True)
+        args.results_json.write_text(
+            json.dumps({"rows": [to_row(r, "matrix") for r in results]}, indent=1) + "\n",
+            encoding="utf-8",
+        )
     logs = report_dir / f"matrix-{date}-{args.target}-logs"
     for r in results:
         if r.status == "FAIL" and r.log:

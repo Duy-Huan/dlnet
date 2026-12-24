@@ -573,3 +573,32 @@ def test_s1_reads_the_jobs_the_real_tool_lists_and_the_start_order_from_the_job_
     assert rows.order_violations(["a", "b"], [now + 5, now]) == 1
     assert rows.start_times(ws.root / "jobs", ["missing"]) == [0.0]
     assert rows.listed_job_ids("not json") == set()
+
+
+def test_results_json_carries_the_measurements(tmp_path):
+    out = tmp_path / "rows.json"
+    assert (
+        rs.main(
+            [
+                "--dry-run",
+                "--select",
+                "S1,S4",
+                "--report-dir",
+                str(tmp_path),
+                "--results-json",
+                str(out),
+            ]
+        )
+        == 0
+    )
+    rows = json.loads(out.read_text())["rows"]
+    assert [r["id"] for r in rows] == ["S1", "S4"] and {r["stage"] for r in rows} == {"stress"}
+    o = rs.Outcome(rs.BY_ID["S3"], "PASS", "12s", {"p95_ms": 3.5}, seconds=12.0)
+    assert rs.to_row(o) == {
+        "id": "S3",
+        "state": "PASS",
+        "stage": "stress",
+        "seconds": 12.0,
+        "reason": "12s",
+        "metrics": {"p95_ms": 3.5},
+    }

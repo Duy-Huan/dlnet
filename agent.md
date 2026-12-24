@@ -557,6 +557,7 @@ Procedure for the agent that owns `main` (merge and release):
 3. Watch `release.yml`: `plan`, `gate` (skipped after promote), `installers`, `release`, `image`, `npm`. Any red job means no release: report it, fix on `dev` through a worktree, release the next patch.
 4. Verify the Release: every asset of 11.2, `SHA256SUMS-*`, the notes equal the CHANGELOG section, the ghcr image `:<version>` exists, npm published or skipped (`NPM_TOKEN`).
 5. Report tag, asset list, image and npm status to the integration agent and the user.
+6. QA of the released version on the installed product: `python qa/release_qa.py` (skill `release-qa`, `qa/PROCESS.md`). It runs `dlnet update` in the owner's Toolbx first, tests what is installed there without installing, removing or writing outside a scratch folder, and writes `qa/reports/<version>/results.json` and a `summary.md` whose *stable* / *not stable* verdict follows one fixed rule (`qa/results.py`).
 
 ## 12. Time savings & Evaluation protocol
 
@@ -850,6 +851,7 @@ The distilled procedures live in `skills/` (index: `skills/README.md`).
 3. If no skill matches: do the work, then add a new skill (a folder `skills/<name>/SKILL.md` with `name`, `description`, `triggers`) and a line in `skills/README.md`.
 4. A wrong or outdated skill: fix the skill in the same commit as the change that caused the drift.
 5. In the report to the user, state which skills were used.
+6. After a release, QA of the installed product follows skill `release-qa` (`qa/PROCESS.md`, `python qa/release_qa.py`).
 
 ## 16. Standard algorithms and hyperparameter estimation
 

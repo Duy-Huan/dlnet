@@ -7,6 +7,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 ## [Unreleased]
 
 ### Added
+- **Release QA of the installed product** (package `release-qa`, milestone 1; `qa/` is not shipped): `python qa/release_qa.py --level quick|standard|full [--resume]` runs `dlnet update`, the checklist matrix, the QA matrix, regression, stress, GPU and (with `--agent`) a real AI agent against the DLNet installed in the Toolbx, in stages with a log each, and writes `qa/reports/<version>/results.json`, `summary.md` (verdict *stable* / *not stable* from one fixed rule in `qa/results.py`) and `checklist.md`. New `run_matrix.py --target installed` never installs, removes or writes outside a scratch folder (`qa/guard.py`, proven by `tests/test_qa_installed.py`); the old `--target toolbox` refuses to start when DLNet is installed. New result state BLOCKED (the network is gone, proved by a probe; run again at the end). `qa/PROCESS.md`, skill `release-qa`, `qa/checklist.md`.
 - **`dlnet exp check E012`** (and `check` in the MCP tool `dlnet_experiment`): what can be known before a training, i.e. the first three steps of the merge gate (clean tree and conflict dry run, the project's tests and `dlnet project check` on the merged result). No verdict, not counted as a validation, does not open the merge.
 
 ### Fixed

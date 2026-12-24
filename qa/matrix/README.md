@@ -16,6 +16,10 @@ REAL installed product (the release rpm in a clean Fedora container and in the T
 | `matrix.md`, `matrix.json` | Generated. Do not edit. |
 | `../../tests/test_qa_matrix.py` | The proof: fails when a flow is in no scenario, a scenario names something gone, a valid pair is uncovered, an automated scenario asserts nothing, or a generated file is stale. Needs no podman. |
 
+## The installed target
+
+`--target installed --container ai-agents` tests the DLNet that is already in the Toolbx and never installs, removes, downgrades or reinstalls a package (`tests/test_qa_installed.py` records every command and fails on one). The old `--target toolbox` refuses to start when DLNet is installed (it would remove the owner's program). Rows that install or remove (LC-*, UPG-*, J7) and rows that need the default ports (J11) run in fresh containers by themselves (they need `--rpm` or `--version`; otherwise they are SKIPPED with that reason). A before/after check of `rpm -q`, `~/.dlnet`, `~/.config`, `~/.claude*`, `~/.codex` is the row `GUARD-owner-files`. A failed network row whose probe (plain bash, outside DLNet) shows the network is gone is BLOCKED and runs again at the end. `--sample N --seed S` runs N seeded pairwise rows; `--results-json` writes the rows for `qa/release_qa.py`.
+
 ## What is covered, and how
 
 - **Flows in the inventory: 100%.** A scenario `covers` the ids it exercises; the test fails if an id is in no scenario or a scenario names an id that no longer exists.

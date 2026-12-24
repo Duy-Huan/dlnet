@@ -79,6 +79,7 @@ class Outcome:
     metrics: dict = field(default_factory=dict)
     tail: str = ""
     log: str = ""
+    seconds: float = 0.0
 
 
 # ------------------------------------------------------------------ thresholds
@@ -303,7 +304,7 @@ def finish_row(
     (art_dir / sc.id).mkdir(parents=True, exist_ok=True)
     t.download("/tmp/dlnet-stress-art/.", art_dir / sc.id)
     reason = f"{time.time() - t0:.0f}s" if status == "PASS" else "; ".join(why)
-    return Outcome(sc, status, reason, metrics, rsc.tail(out, 25), out)
+    return Outcome(sc, status, reason, metrics, rsc.tail(out, 25), out, round(time.time() - t0, 1))
 
 
 def run_update_chain(t, versions: list[str], update_via: str, timeout: int) -> tuple[int, str]:
@@ -410,6 +411,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--keep", action="store_true", help="keep the containers")
     ap.add_argument("--report-dir", type=Path, help="default: qa/reports/<version>")
     ap.add_argument("--dry-run", action="store_true", help="list the rows and limits; no podman")
+    ap.add_argument("--results-json", type=Path, help="also write the rows as JSON (qa/results.py)")
     args = ap.parse_args(argv)
 
     try:
@@ -479,8 +481,21 @@ def main(argv: list[str] | None = None) -> int:
         if r.status == "FAIL" and r.log:
             logs.mkdir(exist_ok=True)
             (logs / f"{r.scenario.id}.log").write_text(r.log, encoding="utf-8")
+    if args.results_json:
+        args.results_json.parent.mkdir(parents=True, exist_ok=True)
+        args.results_json.write_text(
+            json.dumps({"rows": [to_row(r) for r in results]}, indent=1) + "\n", encoding="utf-8"
+        )
     print(f"report: {out}")
     return 1 if any(r.status == "FAIL" for r in results) else 0
+
+
+def to_row(o: Outcome) -> dict:
+    """An Outcome as a `results.json` row; the measured values travel along as `metrics`."""
+    return {
+        "id": o.scenario.id, "state": o.status, "stage": "stress",
+        "seconds": o.seconds, "reason": o.reason.replace("\n", " ")[:300], "metrics": o.metrics,
+    }  # fmt: skip
 
 
 def versions_of(rpms: list[Path], fallback: str) -> list[str]:
