@@ -44,7 +44,7 @@ import tempfile
 import threading
 import time
 import urllib.request
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -79,6 +79,7 @@ class Outcome:
     tail: str = ""
     log: str = ""
     seconds: float = 0.0
+    metrics: dict = field(default_factory=dict)
 
 
 # ------------------------------------------------------------------ expected lines
@@ -360,6 +361,15 @@ class InstalledTarget(Target):
 
 
 # ------------------------------------------------------------------ running
+
+
+def login_dirs(t: Target) -> dict[str, str]:
+    """The folders the owner's LOGIN shell names for the Claude and Codex logins (CLAUDE_CONFIG_DIR,
+    CODEX_HOME), under names of our own: the guarded prelude drops CLAUDE*/CODEX*. Only read later."""
+    _, out = t.exec('printf "%s\\n%s" "${CLAUDE_CONFIG_DIR:-}" "${CODEX_HOME:-}"', 60)
+    parts = (out.strip("\n").split("\n") + ["", ""])[:2]
+    names = ("QA_CLAUDE_DIR", "QA_CODEX_DIR")
+    return {k: v.strip() for k, v in zip(names, parts) if v.strip()}
 
 
 def prelude(t: Target, scratch: str, real_home: str, extra: dict[str, str]) -> str:
@@ -648,12 +658,16 @@ def _run_scenario(sc: dict, t: Target, ctx: dict, cache: dict, art_dir: Path) ->
         return Outcome(sc, "NOT RUN", "human tier: " + sc["reason"])
     if sc["tier"] == "agent" and not ctx.get("agent"):
         return Outcome(sc, "NOT RUN", "agent tier: pass --agent (needs logged-in CLIs)")
-    if ctx.get("absent") and sc["group"] == "CLI":
-        cmd = sc["id"].removeprefix("CLI-")
-        if f"cli:{cmd}" in ctx["absent"]:
+    if ctx.get("absent"):
+        gone = [
+            c
+            for c in sc["covers"]
+            if c.startswith(("cli:", "ui:form:", "mcp:tool:")) and is_absent(c, ctx["absent"])
+        ]
+        if gone:
             return Outcome(
                 sc, "SKIPPED",
-                f"`dlnet {cmd}` is not in the installed version (the QA tools are newer)",
+                f"not in the installed version (the QA tools are newer): {', '.join(sorted({g.split(':')[1] if g.startswith('cli:') else g for g in gone}))}",
             )  # fmt: skip
     for need in sc["needs"]:
         why = probe_need(t, need, cache, ctx)
@@ -854,7 +868,9 @@ def to_row(o: Outcome, stage: str) -> dict:
     state = {"PENDING": qres.SKIPPED, "UNEXPECTED PASS": qres.FAIL}.get(o.status, o.status)
     reason = ("pending feature: " if o.status == "PENDING" else "") + o.reason
     return asdict(
-        qres.Row(o.scenario["id"], state, o.seconds, reason.replace("\n", " ")[:300], stage)
+        qres.Row(
+            o.scenario["id"], state, o.seconds, reason.replace("\n", " ")[:300], stage, o.metrics
+        )
     )
 
 
@@ -870,18 +886,30 @@ def installed_version(t: Target) -> str:
     return out.strip().splitlines()[-1] if rc == 0 and out.strip() else ""
 
 
-def snapshot_outcome(before: dict, after: dict, ignore: tuple[str, ...]) -> Outcome:
+def snapshot_outcome(
+    before: dict, after: dict, ignore: tuple[str, ...], watched: tuple[str, ...] = ()
+) -> Outcome:
     """The run's own check that it left the owner's machine as it found it."""
     sc = {"id": "GUARD-owner-files", "group": "GUARD", "tier": "automated",
           "title": "the owner's package and files are unchanged after the run"}  # fmt: skip
-    diffs = guard.compare(before, after, ignore)
+    diffs, other = guard.compare_split(before, after, ignore, watched)
+    metrics = guard.other_metrics(other) if other else {}
+    note = f"; {len(other)} changed by other programs (listed, not counted)" if other else ""
     if not diffs:
         return Outcome(
-            sc, "PASS", f"{len(before)} entries unchanged (rpm {before.get('#rpm', '?')})"
+            sc,
+            "PASS",
+            f"{len(before)} entries unchanged (rpm {before.get('#rpm', '?')}){note}",
+            metrics=metrics,
         )
     shown = "; ".join(diffs[:8]) + (f"; ... {len(diffs) - 8} more" if len(diffs) > 8 else "")
     return Outcome(
-        sc, "FAIL", f"the run changed the owner's machine: {shown}", shown, "\n".join(diffs)
+        sc,
+        "FAIL",
+        f"the run changed the owner's machine: {shown}{note}",
+        shown,
+        "\n".join(diffs),
+        metrics=metrics,
     )
 
 
@@ -1011,6 +1039,7 @@ def main(argv: list[str] | None = None) -> int:
             _, rh = t.exec('printf %s "$HOME"', 60)
             ctx["real_home"] = rh.strip()
             if getattr(t, "guarded", False):
+                ctx["env"].update(login_dirs(t))
                 before = take_snapshot(t)
                 if args.target == "installed" and not (args.version or args.rpm):
                     version = installed_version(t) or version
@@ -1042,7 +1071,23 @@ def main(argv: list[str] | None = None) -> int:
                         again.reason = "still blocked at the end of the run: " + again.reason
                     results[i] = again
             if getattr(t, "guarded", False):
-                results.append(snapshot_outcome(before, take_snapshot(t), tuple(args.ignore)))
+                results.append(
+                    snapshot_outcome(
+                        before,
+                        take_snapshot(t),
+                        tuple(args.ignore),
+                        tuple(
+                            guard.home_relative(
+                                [
+                                    v
+                                    for k, v in ctx["env"].items()
+                                    if k.startswith("QA_") and k.endswith("_DIR")
+                                ],
+                                ctx["real_home"],
+                            )
+                        ),
+                    )
+                )
                 env["ignored paths"] = ", ".join(args.ignore) or "none"
             for k, cmd in {"Fedora": "cat /etc/fedora-release || cat /etc/os-release | head -2",
                            "dlnet": "dlnet --version"}.items():  # fmt: skip

@@ -68,7 +68,7 @@ def test_parse_thresholds_rejects_malformed_text(text, why):
 
 def test_committed_thresholds_cover_every_scenario():
     th = rs.load_thresholds(rs.THRESHOLDS)
-    assert set(th) == {s.id for s in rs.SCENARIOS} == {f"S{i}" for i in range(1, 9)}
+    assert set(th) == {s.id for s in rs.SCENARIOS} == {f"S{i}" for i in range(1, 16)}
     for sid, section in th.items():
         params, limits = rs.split_limits(section)
         assert limits, f"{sid} has no pass/fail limit"
@@ -90,7 +90,7 @@ def test_every_parameter_a_row_reads_is_in_the_thresholds():
                 if isinstance(n, ast.Subscript) and getattr(n.value, "id", "") == "P"
             }  # fmt: skip
             assert seen[sid] - injected <= set(th[sid]), sid
-    assert seen["S8"] >= {"hsi_shape", "budget_s"} and len(seen) == 7  # all but S7
+    assert seen["S8"] >= {"hsi_shape", "budget_s"} and len(seen) == 14  # all but S7
 
 
 def test_split_limits_separates_parameters_from_limits():
@@ -106,14 +106,16 @@ def test_ports_are_the_2_10_defaults():
 # ------------------------------------------------------------------ selection
 
 
-def test_scenarios_are_s1_to_s8_and_s2_s8_are_long():
-    assert [s.id for s in rs.SCENARIOS] == [f"S{i}" for i in range(1, 9)]
+def test_scenarios_are_s1_to_s15_with_long_soak_and_gpu_rows():
+    assert [s.id for s in rs.SCENARIOS] == [f"S{i}" for i in range(1, 16)]
     assert {s.id for s in rs.SCENARIOS if s.long} == {"S2", "S8"}
+    assert {s.id for s in rs.SCENARIOS if s.soak} == {"S15"}
+    assert {s.id for s in rs.SCENARIOS if s.gpu} == {"S10"}
 
 
 def test_select_default_skips_nothing_but_marks_long_rows():
     chosen = rs.select_scenarios(None)
-    assert [s.id for s in chosen] == [f"S{i}" for i in range(1, 9)]
+    assert [s.id for s in chosen] == [f"S{i}" for i in range(1, 16)]
 
 
 def test_select_by_id_keeps_the_scenario_order():
@@ -121,8 +123,8 @@ def test_select_by_id_keeps_the_scenario_order():
 
 
 def test_select_unknown_id_is_an_error():
-    with pytest.raises(ValueError, match="unknown scenario id.*S9"):
-        rs.select_scenarios("S1,S9")
+    with pytest.raises(ValueError, match="unknown scenario id.*S99"):
+        rs.select_scenarios("S1,S99")
 
 
 # ------------------------------------------------------------------ markers and verdict
@@ -236,22 +238,22 @@ def test_render_report_has_a_table_thresholds_metrics_and_failure_tails():
 # ------------------------------------------------------------------ main (dry run and fake target)
 
 
-def test_dry_run_lists_s1_to_s8_with_their_thresholds(tmp_path, capsys):
+def test_dry_run_lists_s1_to_s15_with_their_thresholds(tmp_path, capsys):
     rc = rs.main(["--dry-run", "--version", "2.10.0", "--report-dir", str(tmp_path)])
     out = capsys.readouterr().out
     assert rc == 0
-    for i in range(1, 9):
+    for i in range(1, 16):
         assert f"S{i} " in out
     assert "five_xx_max" in out and "long" in out
     report = (tmp_path / "stress.md").read_text(encoding="utf-8")
-    assert report.count("| S") == 8
+    assert report.count("| S") == 15
     assert "DRY RUN" in report
 
 
 def test_dry_run_select_and_bad_select(tmp_path, capsys):
     assert rs.main(["--dry-run", "--select", "S1,S4", "--report-dir", str(tmp_path)]) == 0
     assert "S3 " not in capsys.readouterr().out
-    assert rs.main(["--dry-run", "--select", "S9", "--report-dir", str(tmp_path)]) == 2
+    assert rs.main(["--dry-run", "--select", "S99", "--report-dir", str(tmp_path)]) == 2
     assert "unknown scenario" in capsys.readouterr().err
 
 
@@ -617,3 +619,126 @@ def test_results_json_carries_the_measurements(tmp_path):
         "reason": "12s",
         "metrics": {"p95_ms": 3.5},
     }
+
+
+def test_an_unfinished_row_says_where_it_stopped():
+    out = "METRIC a=1\nfilling the disk\nOSError: [Errno 28] No space left on device\n"
+    status, why = rs.judge({}, {"a": 1}, [], False, 1, out)
+    assert status == "FAIL"
+    text = " ".join(why)
+    assert (
+        "did not finish" in text
+        and "No space left on device" in text
+        and "filling the disk" in text
+    )
+    assert rs.judge({}, {}, [], True, 0, out)[0] == "PASS"  # a finished row needs no tail
+
+
+# ------------------------------------------------------------------ the rows of milestone 2
+
+
+def rows_module():
+    sys.path.insert(0, str(ROOT / "qa" / "matrix" / "support"))
+    sys.path.insert(0, str(STRESS / "support"))
+    import stress_rows
+
+    return stress_rows
+
+
+def test_every_new_row_has_thresholds_and_a_function():
+    th = rs.load_thresholds(rs.THRESHOLDS)
+    rows = rows_module()
+    for n in range(9, 16):
+        assert f"S{n}" in th and f"S{n}" in rows.ROWS and f"S{n}" in rs.BY_ID
+        _, limits = rs.split_limits(th[f"S{n}"])
+        assert limits, f"S{n} has no limit"
+
+
+def test_soak_gpu_and_long_rows_need_their_flag(tmp_path):
+    out = tmp_path / "r.json"
+    assert (
+        rs.main(
+            [
+                "--dry-run",
+                "--select",
+                "S10,S15",
+                "--report-dir",
+                str(tmp_path),
+                "--results-json",
+                str(out),
+            ]
+        )
+        == 0
+    )
+    assert {r["id"] for r in json.loads(out.read_text())["rows"]} == {"S10", "S15"}
+    assert rs.container_args("S10", {}, None)[:2] == ["--device", "nvidia.com/gpu=all"]
+    assert rs.container_args("S9", {}, None) == []
+    assert rs.effective_params("S15", {"duration_s": 21600}, 90, None)["duration_s"] == 90
+
+
+def test_a_row_that_cannot_run_here_says_skip():
+    assert (
+        rs.skip_reason("noise\nSKIP no CUDA device is visible\nS10 DONE ok=0 bad=0")
+        == "no CUDA device is visible"
+    )
+    assert rs.skip_reason("S10 DONE ok=1 bad=0") == ""
+
+
+def test_duration_problems_find_negative_and_absurd_times():
+    rows = rows_module()
+    ok = {"status": "succeeded", "elapsed_s": 12.5, "epochs": [{"seconds": 1.0}], "id": "t"}
+    assert rows.duration_problems(ok) == []
+    bad = {"elapsed_s": -3600, "epochs": [{"seconds": 1.0}, {"duration": 9e9}], "created": 1e12}
+    got = rows.duration_problems(bad)
+    assert (
+        "elapsed_s=-3600" in got and any("epochs[1].duration" in g for g in got) and len(got) == 2
+    )
+
+
+def test_cut_file_and_judge_command(tmp_path):
+    rows = rows_module()
+    f = tmp_path / "a.json"
+    f.write_text('{"a": 1234567890}')
+    assert rows.cut_file(f, "half") == 17 and len(f.read_bytes()) == 8
+    rows.cut_file(f, "empty")
+    assert f.read_bytes() == b""
+    assert rows.judge_command(0, "") == "" and rows.judge_command(2, "error: bad file") == ""
+    assert rows.judge_command(2, "  ") == "it failed silently"
+    assert (
+        rows.judge_command(1, "Traceback (most recent call last):")
+        == "a traceback reached the user"
+    )
+    assert rows.judge_command(124, "x") == "it hung"
+
+
+def test_the_flaky_server_misbehaves_in_its_three_ways():
+    import socket
+
+    rows = rows_module()
+    got = {}
+    for mode in ("refuse", "stall", "cut"):
+        srv = rows.FlakyServer(mode)
+        srv.start()
+        c = socket.create_connection(("127.0.0.1", srv.port), timeout=3)
+        c.settimeout(1.5)
+        try:
+            got[mode] = c.recv(100)
+        except TimeoutError:
+            got[mode] = "stalled"
+        c.close()
+        srv.close()
+    assert (
+        got["refuse"] == b""
+        and got["stall"] == "stalled"
+        and got["cut"].startswith(b"HTTP/1.1 200")
+    )
+
+
+def test_an_unfinished_row_without_skip_is_still_a_fail():
+    assert rs.judge({}, {}, [], False, 0, "no marker here")[0] == "FAIL"
+
+
+def test_two_digit_rows_finish_with_their_done_line():
+    assert rs.parse_markers("S11 DONE ok=3 bad=0")[2] is True
+    assert rs.parse_markers("S1 DONE ok=3 bad=0")[2] is True
+    assert rs.parse_markers("S1 DONEx")[2] is False

@@ -64,7 +64,11 @@ def main() -> int:
     for name, argv in AGENTS:
         if os.environ.get("QA_AGENT_FAKE"):
             return run(name) if works(name, argv) else NOT_RUN
-        with agent_creds.scoped(name, real, scratch, need) as (ok, why):
+        source = (
+            os.environ.get({"claude": "QA_CLAUDE_DIR", "codex": "QA_CODEX_DIR"}.get(name, ""), "")
+            or None
+        )
+        with agent_creds.scoped(name, real, scratch, need, source=source) as (ok, why):
             if not ok:
                 reasons.append(f"{name}: {why}")
             elif works(name, argv):

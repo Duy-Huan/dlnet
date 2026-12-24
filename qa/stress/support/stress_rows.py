@@ -1,4 +1,4 @@
-"""The stress rows S1..S8, run INSIDE the container on the bundled Python of the installed product:
+"""The stress rows S1..S15, run INSIDE the container on the bundled Python of the installed product:
 
     dlnet run-script stress_rows.py S3
 
@@ -109,6 +109,44 @@ def check_verdict(v: dict) -> list[str]:
 
 
 # ------------------------------------------------------------------ plumbing
+
+
+def duration_problems(obj, path: str = "", limit_s: float = 3 * 86400) -> list[str]:
+    """Every number under a key that names a time span must be >= 0 and below `limit_s` (a clock
+    jump must not leave a negative or absurd elapsed time in a state file)."""
+    bad: list[str] = []
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            here = f"{path}.{k}" if path else str(k)
+            span = re.search(r"(elapsed|duration|seconds|_s$|_sec)", str(k), re.IGNORECASE)
+            if span and isinstance(v, (int, float)) and not isinstance(v, bool):
+                if v < 0 or v > limit_s:
+                    bad.append(f"{here}={v}")
+            else:
+                bad += duration_problems(v, here, limit_s)
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj[:200]):
+            bad += duration_problems(v, f"{path}[{i}]", limit_s)
+    return bad
+
+
+def cut_file(path: Path, how: str) -> int:
+    """Damage a state file like a crash would: `half` keeps the first half of its bytes, `empty` none."""
+    data = path.read_bytes()
+    path.write_bytes(data[: len(data) // 2] if how == "half" else b"")
+    return len(data)
+
+
+def judge_command(rc: int, out: str) -> str:
+    """ "" when a command that met damaged state behaved: it either worked or refused in words,
+    and neither hung nor showed a traceback."""
+    if rc == 124 or "[timeout" in out:
+        return "it hung"
+    if lib.TRACE in out:
+        return "a traceback reached the user"
+    if rc != 0 and not out.strip():
+        return "it failed silently"
+    return ""
 
 
 def params() -> dict:
@@ -802,7 +840,546 @@ def s8() -> int:
     return finish("S8", rep)
 
 
-ROWS = {f"S{i}": globals()[f"s{i}"] for i in (1, 2, 3, 4, 5, 6, 8)}
+# ------------------------------------------------------------------ S9: a workspace with 1000 trials and 200 runs
+
+
+def train_one(rep, pk: Path, data: dict, epochs: int = 1) -> str | None:
+    rc, o = lib.sh([D, "trials", "train", "--workspace", str(ws()), "--package", str(pk), "--data", data["path"],
+                    "--target", "y", "--epochs", str(epochs), "--json"], timeout=600)  # fmt: skip
+    body = lib.json_in(o) or {}
+    tid = body.get("id") or (body.get("trial") or {}).get("id")
+    rep.check("one real trial to copy", rc == 0 and tid, o[-300:])
+    return tid
+
+
+def timed(fn):
+    t0 = time.time()
+    out = fn()
+    return round(time.time() - t0, 2), out
+
+
+def s9() -> int:
+    P, rep = params(), lib.Report("S9")
+    data, pk = base_design(rep)
+    if pk is None:
+        return finish("S9", rep)
+    tid = train_one(rep, pk, data)
+    src = next((d for d in trial_dirs() if d.name == tid), None)
+    if not src:
+        return finish("S9", rep)
+    for n in range(int(P["trials"]) - 1):  # copies of a real trial, each under its own id
+        new = f"{tid}-x{n:04d}"
+        dst = src.parent / new
+        shutil.copytree(src, dst)
+        for f in dst.rglob("*"):
+            if f.is_file() and f.suffix in (".json", ".jsonl", ".yaml", ".txt", ".log"):
+                f.write_text(f.read_text(errors="replace").replace(tid, new))
+    for n in range(int(P["runs"]) - 1):
+        shutil.copytree(ws() / "runs" / "base", ws() / "runs" / f"base-x{n:03d}")
+    listed_s, (_rc, out) = timed(lambda: lib.sh([D, "trials", "list", "--workspace", str(ws()), "--json", "--limit", "5000"], timeout=300))  # fmt: skip
+    obj = lib.json_in(out)
+    obj = obj.get("trials", []) if isinstance(obj, dict) else (obj or [])
+    metric("trials_listed", len(obj))
+    metric("trials_list_s", listed_s)
+    port = P["dashboard_port"]
+    p, up, tok = ui(port, str(ws() / "ui.log"))
+    mcp_p, mcp_up = serve(["--token", TOKEN], P["mcp_port"], str(ws() / "serve.log"))
+    errors = 0
+    try:
+        rep.check(
+            "the dashboard starts on the big workspace",
+            up and tok,
+            lib.slurp(ws() / "ui.log")[-300:],
+        )
+        hdr = {"X-DLNet-Token": tok}
+        for name, path in (
+            ("api_runs_s", "/api/runs"),
+            ("api_state_s", "/api/state"),
+            ("api_overview_s", "/api/overview"),
+        ):
+            secs, (st, _body) = timed(lambda path=path: lib.http("GET", f"http://127.0.0.1:{port}{path}", headers=hdr, timeout=120))  # fmt: skip
+            errors += st != 200
+            metric(name, secs)
+        if mcp_up:
+            m = Mcp(P["mcp_port"], TOKEN)
+            m.open()
+            for name, tool, args in (
+                ("mcp_trials_s", "dlnet_trials", {"limit": 50}),
+                ("mcp_jobs_s", "dlnet_jobs", {}),
+            ):
+                secs, (st, text) = timed(lambda tool=tool, args=args: m.tool(tool, args, 120))
+                errors += st != 200 or not text
+                metric(name, secs)
+        else:
+            errors += 1
+        metric("ui_rss_mb", round(tree_rss_kb(p.pid) / 1024, 1))
+    finally:
+        lib.stop(p)
+        lib.stop(mcp_p)
+    metric("errors", errors)
+    metric("tracebacks", count_tracebacks(ws() / "ui.log", ws() / "serve.log"))
+    return finish("S9", rep)
+
+
+# ------------------------------------------------------------------ S10: the GPU memory is taken by another process
+
+
+HOLDER = (
+    "import sys, time, torch\n"
+    "free, total = torch.cuda.mem_get_info()\n"
+    "keep = int(float(sys.argv[1]) * 2**20)\n"
+    "x = torch.empty(max(free - keep, 0), dtype=torch.uint8, device='cuda')\n"
+    "print('HOLDING', free // 2**20, 'MiB free before', flush=True)\n"
+    "time.sleep(10**6)\n"
+)
+
+
+def s10() -> int:
+    P, rep = params(), lib.Report("S10")
+    probe = lib.sh([lib.system_python() or sys.executable, "-c",
+                    "import torch;print(torch.cuda.is_available())"], timeout=120)  # fmt: skip
+    if "True" not in probe[1]:
+        print(
+            "SKIP no CUDA device is visible in the container (run with --gpu on a machine with a GPU environment)"
+        )
+        return finish("S10", rep)
+    py = lib.system_python() or sys.executable
+    holder = lib.spawn([py, "-c", HOLDER, str(P["leave_mb"])], log=str(ws() / "holder.log"))
+    time.sleep(20)
+    hang, unclear, tb = 0, 0, 0
+    try:
+        data = lib.make_data("tab-binary", str(ws() / "data"))
+        rc, o = lib.sh([*lib.design_argv(data, str(ws() / "runs" / "full"), budget="20s"), "--device", "cuda"], timeout=int(P["timeout_s"]))  # fmt: skip
+        hang += rc == 124
+        tb += lib.TRACE in o
+        unclear += rc != 0 and not re.search(r"memory|CUDA|GPU|device", o, re.IGNORECASE)
+        rep.check(
+            "design on a full GPU ends in words or in a leaderboard",
+            rc == 124 or judge_command(rc, o) == "",
+            o[-300:],
+        )
+        for pk in sorted((ws() / "runs" / "full").glob("top*"))[:1]:
+            rc, o = lib.sh([D, "trials", "train", "--workspace", str(ws()), "--package", str(pk), "--data", data["path"],
+                            "--target", "y", "--epochs", "2", "--device", "cuda", "--json"], timeout=int(P["timeout_s"]))  # fmt: skip
+            hang += rc == 124
+            tb += lib.TRACE in o
+            unclear += rc != 0 and not re.search(r"memory|CUDA|GPU|device", o, re.IGNORECASE)
+    finally:
+        lib.stop(holder, signal.SIGKILL, wait=15)
+    time.sleep(5)
+    rc, o = lib.sh(lib.design_argv(data, str(ws() / "runs" / "after"), budget="15s"), timeout=600)
+    rep.check("after the other process left, a design works again", rc == 0, o[-300:])
+    metric("hangs", hang)
+    metric("tracebacks", tb)
+    metric("unclear_failures", unclear)
+    metric("recovered", int(rc == 0))
+    return finish("S10", rep)
+
+
+# ------------------------------------------------------------------ S11: concurrent merges in one project
+
+
+def s11() -> int:
+    P, rep = params(), lib.Report("S11")
+    env = {**os.environ, "HOME": str(ws() / "home")}
+    (ws() / "home").mkdir(exist_ok=True)
+    for k, v in (("user.email", "qa@example.invalid"), ("user.name", "QA")):
+        lib.sh(["git", "config", "--global", k, v], env=env)
+    proj = ws() / "project"
+    rc, o = lib.sh([D, "project", "new", str(proj), "--git"], env=env, timeout=300)
+    rep.check("project new --git", rc == 0, o[-300:])
+    ids = []
+    for n in range(int(P["experiments"])):
+        rc, o = lib.sh([D, "exp", "start", f"idea {n}", "--repo", str(proj)], env=env, timeout=300)
+        m = re.search(r"^(E\d+):", o, re.MULTILINE)
+        rep.check(f"exp start {n}", rc == 0 and m, o[-200:])
+        if m:
+            ids.append(m.group(1))
+    head = lib.sh(["git", "-C", str(proj), "rev-parse", "HEAD"], env=env)[1].strip()
+    t0, procs = time.time(), []
+    for rnd in range(int(P["rounds"])):  # every experiment is merged by several processes at once
+        for i in ids:
+            procs.append((i, lib.spawn([D, "exp", "merge", i, "--repo", str(proj), "--lock-timeout", "60"], env=env,
+                                       log=str(ws() / f"merge-{i}-{rnd}.log"))))  # fmt: skip
+    hung = silent = tb = 0
+    for i, pr in procs:
+        try:
+            pr.wait(timeout=P["timeout_s"])
+        except subprocess.TimeoutExpired:
+            hung += 1
+            lib.stop(pr, signal.SIGKILL, wait=15)
+    for f in ws().glob("merge-*.log"):
+        text = lib.slurp(f)
+        tb += lib.TRACE in text
+        silent += not text.strip()
+    fsck = lib.sh(["git", "-C", str(proj), "fsck", "--no-dangling"], env=env, timeout=300)
+    after = lib.sh(["git", "-C", str(proj), "rev-parse", "HEAD"], env=env)[1].strip()
+    locks = list(
+        proj.glob(".git/**/*.lock")
+    )  # git's own (index.lock): a crash leaves one; DLNet's flock files stay by design
+    rc, o = lib.sh([D, "exp", "list", "--repo", str(proj), "--json"], env=env, timeout=120)
+    metric("merges_started", len(procs))
+    metric("seconds", round(time.time() - t0, 1))
+    metric("hung", hung)
+    metric("silent", silent)
+    metric("tracebacks", tb)
+    metric("repo_corrupt", int(fsck[0] != 0))
+    metric(
+        "main_moved", int(after != head)
+    )  # every merge here is refused by the gates: main must not move
+    metric("git_locks_left", len(locks))
+    metric("exp_list_broken", int(rc != 0 or lib.TRACE in o))
+    return finish("S11", rep)
+
+
+# ------------------------------------------------------------------ S12: truncated state files
+
+
+def state_files() -> list[Path]:
+    home = Path(os.environ.get("HOME", "/root"))
+    cands = [home / ".dlnet" / "projects.json", home / ".dlnet" / "ui.json"]
+    for pat in (
+        "runs/*/leaderboard.json",
+        "runs/*/profile.json",
+        "trials/**/trial.json",
+        "trials/**/metrics.jsonl",
+        "jobs/*.json",
+        "*.json",
+    ):
+        cands += sorted(ws().glob(pat))[:2]
+    seen, out = set(), []
+    for c in cands:
+        if c.is_file() and c.stat().st_size > 8 and c not in seen:
+            seen.add(c)
+            out.append(c)
+    return out
+
+
+def s12() -> int:
+    P, rep = params(), lib.Report("S12")
+    data, pk = base_design(rep)
+    if pk is None:
+        return finish("S12", rep)
+    train_one(rep, pk, data)
+    port = P["dashboard_port"]
+    p, _up, _tok = ui(port, str(ws() / "ui.log"))  # writes ~/.dlnet/ui.json and the job registry
+    lib.stop(p)
+    cmds = [[D, "info", "--json"], [D, "trials", "list", "--workspace", str(ws()), "--json"],
+            [D, "doctor", "--json", "--offline", "--no-smoke"], [D, "zoo", "--json"],
+            [D, "plot", "list", "--workspace", str(ws())]]  # fmt: skip
+    damaged = hung = silent = tb = not_recovered = 0
+    for f in state_files():
+        for how in ("half", "empty"):
+            original = f.read_bytes()
+            cut_file(f, how)
+            damaged += 1
+            for argv in cmds:
+                rc, o = lib.sh(argv, timeout=P["command_timeout_s"])
+                why = judge_command(rc, o)
+                if why:
+                    lib.say(f"BAD {argv[1]} with {f.name} {how}: {why}: {o.strip()[-200:]}")
+                    hung += why == "it hung"
+                    silent += why == "it failed silently"
+                    tb += why.startswith("a traceback")
+            q, up2, tok2 = ui(
+                port, str(ws() / "ui-damaged.log")
+            )  # the dashboard starts on damaged state
+            if up2:
+                st, _ = lib.http(
+                    "GET",
+                    f"http://127.0.0.1:{port}/api/state",
+                    headers={"X-DLNet-Token": tok2},
+                    timeout=60,
+                )
+                if st >= 500:
+                    lib.say(f"BAD dashboard answered {st} with {f.name} {how}")
+                    silent += 1
+            else:
+                lib.say(
+                    f"BAD the dashboard did not start with {f.name} {how}: {lib.slurp(ws() / 'ui-damaged.log')[-200:]}"
+                )
+                silent += 1
+            lib.stop(q)
+            tb += count_tracebacks(ws() / "ui-damaged.log")
+            f.write_bytes(original)
+            rc, o = lib.sh([D, "trials", "list", "--workspace", str(ws()), "--json"], timeout=120)
+            not_recovered += rc != 0 or lib.TRACE in o
+    metric("files_damaged", damaged)
+    metric("hung", hung)
+    metric("silent", silent)
+    metric("tracebacks", tb)
+    metric("not_recovered", not_recovered)
+    return finish("S12", rep)
+
+
+# ------------------------------------------------------------------ S13: the network goes away
+
+
+class FlakyServer(threading.Thread):
+    """A TCP server on 127.0.0.1 that misbehaves like a network that is lost: `refuse` closes at once,
+    `stall` accepts and never answers, `cut` sends the start of an answer and closes."""
+
+    def __init__(self, mode: str):
+        super().__init__(daemon=True)
+        import socket
+
+        self.mode = mode
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(32)
+        self.port = self.sock.getsockname()[1]
+        self.held: list = []
+        self.stop_flag = False
+
+    def run(self):
+        while not self.stop_flag:
+            try:
+                c, _ = self.sock.accept()
+            except OSError:
+                return
+            if self.mode == "stall":
+                self.held.append(c)
+            elif self.mode == "cut":
+                with contextlib.suppress(OSError):
+                    c.sendall(
+                        b'HTTP/1.1 200 OK\r\nContent-Length: 100000\r\nContent-Type: application/json\r\n\r\n{"data": ['
+                    )
+                    time.sleep(0.2)
+                c.close()
+            else:
+                c.close()
+
+    def close(self):
+        self.stop_flag = True
+        self.sock.close()
+        for c in self.held:
+            with contextlib.suppress(OSError):
+                c.close()
+
+
+def s13() -> int:
+    P, rep = params(), lib.Report("S13")
+    hang = silent = tb = changed = half_env = blocked = 0
+    version = lib.sh([D, "--version"])[1].strip()
+    base_env = {
+        **os.environ,
+        "DLNET_ENV_DIR": str(ws() / "env"),
+        "PIP_RETRIES": "0",
+        "PIP_DEFAULT_TIMEOUT": "5",
+    }
+    for mode in ("refuse", "stall", "cut"):
+        srv = FlakyServer(mode)
+        srv.start()
+        proxy = f"http://127.0.0.1:{srv.port}"
+        env = {
+            **base_env,
+            "HTTPS_PROXY": proxy,
+            "HTTP_PROXY": proxy,
+            "https_proxy": proxy,
+            "http_proxy": proxy,
+        }
+        try:
+            for name, argv, limit in (
+                ("update --check", [D, "update", "--check"], P["update_timeout_s"]),
+                ("update --yes", [D, "update", "--yes"], P["update_timeout_s"]),
+                (
+                    "env setup",
+                    [
+                        D,
+                        "env",
+                        "setup",
+                        "--wheel",
+                        "cpu",
+                        "--index-url",
+                        f"http://127.0.0.1:{srv.port}/simple",
+                    ],
+                    P["update_timeout_s"],
+                ),
+                (
+                    "mlflow set + status",
+                    [
+                        D,
+                        "mlflow",
+                        "status",
+                        "--workspace",
+                        str(ws()),
+                        "--uri",
+                        f"http://127.0.0.1:{srv.port}",
+                    ],
+                    P["update_timeout_s"],
+                ),
+            ):
+                rc, o = lib.sh(argv, env=env, timeout=limit)
+                why = judge_command(rc, o)
+                if why:
+                    lib.say(f"BAD {name} [{mode}]: {why}: {o.strip()[-200:]}")
+                    hang += why == "it hung"
+                    silent += why == "it failed silently"
+                    tb += why.startswith("a traceback")
+                if lib.sh([D, "--version"])[1].strip() != version:
+                    changed += 1
+            if (ws() / "env").exists() and not (ws() / "env" / "bin").exists():
+                half_env += 1  # a folder that is neither absent nor a finished environment
+            # tracking that loses its server must never stop the training
+            data, pk = base_design(rep, f"net-{mode}")
+            if pk is not None:
+                lib.sh(
+                    [D, "mlflow", "set", f"http://127.0.0.1:{srv.port}", "--workspace", str(ws())],
+                    env=env,
+                    timeout=60,
+                )
+                rc, o = lib.sh([D, "trials", "train", "--workspace", str(ws()), "--package", str(pk), "--data", data["path"],
+                                "--target", "y", "--epochs", "2", "--json"], env=env, timeout=P["train_timeout_s"])  # fmt: skip
+                if rc != 0:
+                    blocked += 1
+                    lib.say(f"BAD training with a lost MLflow server [{mode}]: {o.strip()[-300:]}")
+                tb += lib.TRACE in o
+                lib.sh([D, "mlflow", "off", "--workspace", str(ws())], env=env, timeout=60)
+        finally:
+            srv.close()
+    metric("hung", hang)
+    metric("silent", silent)
+    metric("tracebacks", tb)
+    metric("version_changed", changed)
+    metric("half_env", half_env)
+    metric("training_blocked", blocked)
+    return finish("S13", rep)
+
+
+# ------------------------------------------------------------------ S14: the clock jumps
+
+
+def s14() -> int:
+    P, rep = params(), lib.Report("S14")
+    rc, o = lib.sh(
+        ["env", "-u", "LD_LIBRARY_PATH", "dnf", "install", "-y", "libfaketime"], timeout=600
+    )  # the bundle's libraries would break dnf
+    lib_so = (
+        next(iter(Path("/usr/lib64/faketime").glob("libfaketime.so.1")), None) if rc == 0 else None
+    )
+    if lib_so is None:
+        print(f"SKIP libfaketime cannot be installed in the container: {o.strip()[-150:]}")
+        return finish("S14", rep)
+    data, pk = base_design(rep)
+    if pk is None:
+        return finish("S14", rep)
+    clock = ws() / "faketime"
+    clock.write_text("+0")
+    env = {**os.environ, "LD_PRELOAD": str(lib_so), "FAKETIME_TIMESTAMP_FILE": str(clock),
+           "FAKETIME_NO_CACHE": "1", "FAKETIME_DONT_RESET": "1"}  # fmt: skip
+    log = ws() / "trial.log"
+    proc = lib.spawn([D, "trials", "train", "--workspace", str(ws()), "--package", str(pk), "--data", data["path"],
+                      "--target", "y", "--epochs", str(P["epochs"]), "--json"], env=env, log=str(log))  # fmt: skip
+    for offset in P["jumps"].split(
+        ","
+    ):  # e.g. "+86400,-7200,+0": forward a day, back two hours, home
+        time.sleep(P["step_s"])
+        clock.write_text(offset.strip())
+        lib.say(f"clock {offset}")
+    try:
+        proc.wait(timeout=P["timeout_s"])
+    except subprocess.TimeoutExpired:
+        lib.stop(proc, signal.SIGKILL, wait=15)
+    finished = int(proc.returncode == 0)
+    bad = []
+    for d in trial_dirs():
+        for f in (d / "trial.json",):
+            bad += [f"{d.name}: {x}" for x in duration_problems(lib.read_json(f) or {})]
+    for f in sorted(ws().glob("jobs/*.json")):
+        bad += [f"{f.name}: {x}" for x in duration_problems(lib.read_json(f) or {})]
+    for line in bad[:10]:
+        lib.say(f"BAD {line}")
+    status = [trial_status(d) for d in trial_dirs()]
+    metric("finished", finished)
+    metric("bad_durations", len(bad))
+    metric("trials_succeeded", status.count("succeeded"))
+    metric("tracebacks", count_tracebacks(log))
+    return finish("S14", rep)
+
+
+# ------------------------------------------------------------------ S15: six hours of MCP calls (soak)
+
+
+def fd_count(pid: int) -> int:
+    try:
+        return len(os.listdir(f"/proc/{pid}/fd"))
+    except OSError:
+        return 0
+
+
+def s15() -> int:
+    P, rep = params(), lib.Report("S15")
+    data, _pk = base_design(rep)
+    p, up = serve(["--token", TOKEN, "--max-jobs", "1"], P["mcp_port"], str(ws() / "serve.log"))
+    try:
+        if not rep.check("the MCP server starts", up, lib.slurp(ws() / "serve.log")[-300:]):
+            return finish("S15", rep)
+        lat: list[float] = []
+        errs, jobs_failed, stop = [0], [0], threading.Event()
+        lk = threading.Lock()
+        tools = [
+            ("dlnet_info", {}),
+            ("dlnet_jobs", {}),
+            ("dlnet_trials", {"limit": 20}),
+            ("dlnet_zoo", {}),
+        ]
+
+        def worker(n: int):
+            m = Mcp(P["mcp_port"], TOKEN)
+            m.open()
+            i = n
+            while not stop.is_set():
+                name, args = tools[i % len(tools)]
+                t0 = time.time()
+                st, text = m.tool(name, args, 60)
+                with lk:
+                    lat.append((time.time() - t0) * 1000)
+                    errs[0] += st != 200 or not text
+                i += 1
+                stop.wait(P["interval_s"])
+
+        def designer():
+            m = Mcp(P["mcp_port"], TOKEN)
+            m.open()
+            k = 0
+            while not stop.wait(P["design_every_s"]):
+                k += 1
+                st, text = m.tool("dlnet_design", {"data": os.path.relpath(data["path"], ws()), "target": "y",
+                                                   "budget": "8s", "topk": 1, "name": f"soak-{k}", "wait": 120}, 240)  # fmt: skip
+                bad = st != 200 or '"failed"' in text or lib.TRACE in text
+                with lk:
+                    jobs_failed[0] += bad
+
+        threads = [
+            threading.Thread(target=worker, args=(n,), daemon=True)
+            for n in range(int(P["workers"]))
+        ]
+        threads.append(threading.Thread(target=designer, daemon=True))
+        for t in threads:
+            t.start()
+        rss, fds, end = [], [], time.time() + P["duration_s"]
+        warm = time.time() + min(300, P["duration_s"] * 0.1)
+        while time.time() < end:
+            time.sleep(min(30, max(1.0, P["duration_s"] / 60)))
+            if time.time() > warm:
+                rss.append(tree_rss_kb(p.pid))
+                fds.append(fd_count(p.pid))
+        stop.set()
+        for t in threads:
+            t.join(30)
+        metric("rss_growth_pct", round(rss_growth_pct(rss), 2))
+        metric("fd_growth", (fds[-1] - fds[0]) if len(fds) > 1 else 0)
+        metric("api_p95_ms", round(percentile(lat, 95), 1))
+        metric("errors", errs[0])
+        metric("designs_failed", jobs_failed[0])
+        metric("requests", len(lat))
+        metric("tracebacks", count_tracebacks(ws() / "serve.log"))
+    finally:
+        lib.stop(p)
+    return finish("S15", rep)
+
+
+ROWS = {f"S{i}": globals()[f"s{i}"] for i in (1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15)}
 
 
 def main(argv: list[str]) -> int:

@@ -63,12 +63,12 @@ LEVELS: dict[str, dict] = {
         "gpu": ("design",), "minutes": 25,
     },
     "standard": {
-        "groups": "CLI,START,MCP,CLIENT,OPS,EO,DD,RES,RES2,NET,UI,J,UPG,LC", "sample": 60,
-        "stress": "S1,S3,S4,S5,S6,S7", "long": False, "gpu": ("design", "resume", "study"),
+        "groups": "CLI,START,MCP,CLIENT,OPS,EO,DD,RES,RES2,NET,UI,J,UPG,LC,FLOW,RB", "sample": 60,
+        "stress": "S1,S3,S4,S5,S6,S7,S9,S11,S12,S13", "long": False, "gpu": ("design", "resume", "study"),
         "minutes": 90,
     },
     "full": {
-        "groups": "", "sample": 0, "stress": "S1,S2,S3,S4,S5,S6,S7,S8", "long": True,
+        "groups": "", "sample": 0, "stress": "S1,S2,S3,S4,S5,S6,S7,S8,S9,S10,S11,S12,S13,S14", "long": True,
         "gpu": ("design", "resume", "study"), "minutes": 300,
     },
 }  # fmt: skip
@@ -237,14 +237,30 @@ def snapshot(box: Box) -> dict[str, str]:
     return guard.parse_snapshot(out)
 
 
+def watched_extra(ctx: Ctx) -> tuple[str, ...]:
+    """The owner's own login folders (CLAUDE_CONFIG_DIR, CODEX_HOME) when they lie in the home."""
+    rc, out = ctx.box.sh(
+        'printf "%s\\n%s\\n%s" "$HOME" "${CLAUDE_CONFIG_DIR:-}" "${CODEX_HOME:-}"', 60
+    )
+    if rc != 0:  # the box answered badly: only the fixed paths are watched
+        return ()
+    home, *dirs = (out.split("\n") + ["", ""])[:3]
+    return tuple(guard.home_relative(dirs, home.strip()))
+
+
 def guarded(ctx: Ctx, name: str, fn) -> StageResult:
-    """Run a stage between two snapshots of the owner's package and files; a difference is a FAIL."""
+    """Run a stage between two snapshots of the owner's package and files. A change in a path that
+    DLNet or a row can write (or that has `dlnet` in its name) is a FAIL; a change by another
+    program of the owner is only listed in the report."""
     before = snapshot(ctx.box)
     res = fn(ctx)
-    diffs = guard.compare(before, snapshot(ctx.box), tuple(ctx.ignore))
+    diffs, other = guard.compare_split(
+        before, snapshot(ctx.box), tuple(ctx.ignore), watched_extra(ctx)
+    )
+    note = f"; {len(other)} changed by other programs (listed, not counted)" if other else ""
     row = qres.Row(f"GUARD-{name}", qres.PASS if not diffs else qres.FAIL, 0.0,
-                   f"{len(before)} entries unchanged" if not diffs else "the stage changed the owner's machine: " + "; ".join(diffs[:8]),
-                   name)  # fmt: skip
+                   (f"{len(before)} entries unchanged" if not diffs else "the stage changed the owner's machine: " + "; ".join(diffs[:8])) + note,
+                   name, guard.other_metrics(other) if other else {})  # fmt: skip
     res.rows.append(row)
     if diffs:
         res.state = qres.FAIL
@@ -252,12 +268,15 @@ def guarded(ctx: Ctx, name: str, fn) -> StageResult:
     return res
 
 
-def find_noise(box: Box, interval: int = 30) -> tuple[list[str], list[str]]:
+NOISE_SECONDS = 30
+
+
+def find_noise(box: Box, interval: int | None = None) -> tuple[list[str], list[str]]:
     """Two snapshots `interval` seconds apart with no QA running. A path that moved is noise (a
     running AI CLI writes its history): its folder (or the file) becomes an ignore. A path of
     DLNet's own state or a workspace is never ignored: it means a DLNet process of the owner works."""
     first = snapshot(box)
-    time.sleep(interval)
+    time.sleep(NOISE_SECONDS if interval is None else interval)
     second = snapshot(box)
     noisy: set[str] = set()
     protected: list[str] = []
@@ -358,7 +377,9 @@ def stage_update(ctx: Ctx) -> StageResult:
         ),
     )
     ctx.say(out4)
-    diffs = guard.compare(before, snapshot(ctx.box), tuple(ctx.ignore))
+    diffs, _other = guard.compare_split(
+        before, snapshot(ctx.box), tuple(ctx.ignore), watched_extra(ctx)
+    )
     rows.append(qres.Row("UPDATE-doctor", qres.PASS if rc4 == 0 and not diffs else qres.FAIL, time.time() - t0,
                          ("all good" if rc4 == 0 else f"exit {rc4}: {out4.strip()[-200:]}") + (f"; changed: {'; '.join(diffs[:5])}" if diffs else ""), "update"))  # fmt: skip
     if rc4 or diffs:
@@ -366,15 +387,23 @@ def stage_update(ctx: Ctx) -> StageResult:
     return StageResult(state, reason, rows)
 
 
-def stage_checklist(ctx: Ctx) -> StageResult:
+def check_noise(ctx: Ctx) -> str:
+    """Before the first stage: which paths change by themselves. Returns a refusal text ("" = fine).
+    A resumed run keeps the noise it found (it is in the state file)."""
+    if "noise" in ctx.state.data["run"]:
+        return ""
     noisy, protected = find_noise(ctx.box)
     if protected:
-        return StageResult(
-            qres.BLOCKED,
+        return (
             f"refused: {', '.join(protected[:4])} changes while no QA runs: a DLNet process of yours "
-            "is working (a dashboard, a training or an agent). Stop it, then run with --resume.",
+            "is working (a dashboard, a training or an agent). Stop it, then run with --resume."
         )
     ctx.state.data["run"]["noise"] = noisy
+    ctx.state.save()
+    return ""
+
+
+def stage_checklist(ctx: Ctx) -> StageResult:
     bad = checklist_gen.problems()
     gaps = checklist_gen.gaps()
     fresh = (
@@ -465,7 +494,7 @@ def run_scenario_dicts(
         rctx = {
             "pkgs": {"rpm": ctx.rpm} if ctx.rpm else {},
             "agent": ctx.args.agent,
-            "env": dict(env or {}),
+            "env": {**rm.login_dirs(t), **(env or {})},
             "upgrade_from": None,
             "real_home": rh.strip(),
         }
@@ -534,6 +563,11 @@ def stage_stress(ctx: Ctx) -> StageResult:
            "--select", p["stress"], "--report-dir", str(ctx.work / "stress"), "--results-json", str(rows_json)]  # fmt: skip
     if p["long"]:
         cmd += ["--long"]
+        if ctx.box.sh('test -d "$HOME/.dlnet/gpu"', 30)[0] == 0:
+            cmd += ["--gpu"]  # S10 needs the owner's GPU in a throwaway container
+        if ctx.args.soak:
+            cmd[cmd.index("--select") + 1] += ",S15"
+            cmd += ["--soak"]
     rc, out = ctx.child(cmd, 12 * 3600)
     rows = read_rows(rows_json, "stress")
     if not rows:
@@ -566,7 +600,9 @@ def stage_gpu(ctx: Ctx) -> StageResult:
         )
     rows = run_scenario_dicts(ctx, "gpu", gpu_scenarios(ctx.plan["gpu"]), {})
     if rows and all(r.state == qres.SKIPPED for r in rows):
-        return StageResult(qres.SKIPPED, "no CUDA device is visible to the installed product", rows)
+        return StageResult(
+            qres.SKIPPED, "no GPU card is visible here (nvidia-smi lists none)", rows
+        )
     return StageResult(
         qres.stage_state(rows),
         f"{sum(r.state == qres.PASS for r in rows)}/{len(rows)} GPU rows passed",
@@ -680,6 +716,24 @@ def not_tested(rows: list[dict], most: int = 8) -> list[str]:
     return out
 
 
+def other_changes(rows: list[dict]) -> list[str]:
+    """The paths other programs of the owner changed during the run (never counted in the verdict)."""
+    count, paths = 0, []
+    for r in rows:
+        m = r.get("metrics") or {}
+        if m.get("other_changes"):
+            count = max(count, m["other_changes"])
+            paths += [p for p in m.get("other_paths", []) if p not in paths]
+    if not count:
+        return []
+    return [
+        "## Changed by other programs during the run", "",
+        (f"{count} paths changed outside DLNet's own and the AI clients' files (the owner used the "
+         f"desktop while the run went on). They do not touch the verdict. The first {len(paths[: guard.OTHER_SHOWN])}:"), "",
+        *[f"- `{p}`" for p in paths[: guard.OTHER_SHOWN]], "",
+    ]  # fmt: skip
+
+
 def render_summary(doc: dict, ctx_level: str, plan: dict, noise=(), ignored=()) -> str:
     v = doc["verdict"]
     run = doc["run"]
@@ -719,6 +773,7 @@ def render_summary(doc: dict, ctx_level: str, plan: dict, noise=(), ignored=()) 
         ]
         lines.append("")
     lines += not_tested(doc["rows"])
+    lines += other_changes(doc["rows"])
     if noise or ignored:
         lines += [
             "## Paths that change by themselves", "",
@@ -795,6 +850,9 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "--user",
         help="the container user to run as (default: you, when the container has that user)",
+    )
+    ap.add_argument(
+        "--soak", action="store_true", help="also the six-hour MCP soak row (S15; full level only)"
     )
     ap.add_argument("--no-update", action="store_true", help="skip the update stage")
     ap.add_argument("--agent", action="store_true", help="run the agent stage (costs the AI quota)")
@@ -893,6 +951,10 @@ def main(argv: list[str] | None = None, box: Box | None = None) -> int:
             st = state.data["stages"].get(name, {})
             return st.get("state") == qres.BLOCKED and st.get("reason", "").startswith("refused")
 
+        why = check_noise(ctx)
+        if why:
+            print("stopped: " + why, file=sys.stderr)
+            return EXIT_REFUSED
         body = ["update", *STAGE_FUNCS]
         for name in body:
             if (

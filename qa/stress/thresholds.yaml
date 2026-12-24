@@ -74,3 +74,78 @@ S8:  # long design budget on HSI (long)
   checkpoint_gap_s_max: 900
   verdict_violations_max: 0
   tracebacks_max: 0
+
+S9:  # 1000 trials and 200 runs in one workspace: lists and the dashboard stay usable
+  trials: 1000
+  runs: 200
+  trials_listed_min: 1000
+  trials_list_s_max: 30
+  api_runs_s_max: 15
+  api_state_s_max: 15
+  api_overview_s_max: 15
+  mcp_trials_s_max: 15
+  mcp_jobs_s_max: 15
+  ui_rss_mb_max: 1500
+  errors_max: 0
+  tracebacks_max: 0
+
+S10:  # GPU memory taken by another process (needs --gpu and a CUDA device; SKIPPED without)
+  leave_mb: 150
+  timeout_s: 600
+  hangs_max: 0
+  tracebacks_max: 0
+  unclear_failures_max: 0
+  recovered_min: 1
+
+S11:  # concurrent merges in one project (refused by the gates: the merge lock, not a merge)
+  experiments: 3
+  rounds: 2
+  timeout_s: 300
+  hung_max: 0
+  silent_max: 0
+  tracebacks_max: 0
+  repo_corrupt_max: 0
+  main_moved_max: 0
+  git_locks_left_max: 0
+  exp_list_broken_max: 0
+
+S12:  # every state file cut to half and to nothing, one at a time
+  dashboard_port: 8780
+  command_timeout_s: 120
+  files_damaged_min: 8
+  hung_max: 0
+  silent_max: 0
+  tracebacks_max: 0
+  not_recovered_max: 0
+
+S13:  # the network goes away during update, env setup and MLflow tracking
+  update_timeout_s: 180
+  train_timeout_s: 900
+  hung_max: 0
+  silent_max: 0
+  tracebacks_max: 0
+  version_changed_max: 0
+  half_env_max: 0
+  training_blocked_max: 0
+
+S14:  # the clock jumps forward and back while a trial trains (libfaketime)
+  epochs: 40
+  jumps: "+86400,-7200,+0"
+  step_s: 4
+  timeout_s: 1200
+  finished_min: 1
+  bad_durations_max: 0
+  trials_succeeded_min: 1
+  tracebacks_max: 0
+
+S15:  # six hours of MCP calls with a design every 30 minutes (soak, only with --soak)
+  duration_s: 21600
+  workers: 4
+  interval_s: 2.0
+  design_every_s: 1800
+  rss_growth_pct_max: 15
+  fd_growth_max: 20
+  api_p95_ms_max: 1500
+  errors_max: 0
+  designs_failed_max: 0
+  tracebacks_max: 0

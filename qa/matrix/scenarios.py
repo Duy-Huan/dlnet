@@ -196,6 +196,19 @@ def ui_scenarios(inv: dict) -> list[dict]:
 
 
 def client_scenarios(inv: dict) -> list[dict]:
+    return [*client_rows(inv), *client_extra()]
+
+
+def client_extra() -> list[dict]:
+    return [
+        sc("CLIENT-claude-config-dir", "BUG-056: register claude with CLAUDE_CONFIG_DIR set writes the file the client reads",
+           "CLIENT", covers=["client:claude", "cli:mcp:action"], support=["lib.py", "client_probe.py"], timeout=300,
+           steps='dlnet run-script "$SUPPORT/client_probe.py" claude-config-dir',
+           expect=["exit 0", "stdout matches: CLIENT_CLAUDE_CONFIG_DIR DONE ok=\\d+ bad=0"])
+    ]  # fmt: skip
+
+
+def client_rows(inv: dict) -> list[dict]:
     return [
         sc(f"CLIENT-{c.split(':')[1]}", f"register / list / unregister the {c.split(':')[1]} client in a throwaway HOME",
            "CLIENT", covers=[c, "cli:mcp:action", "cli:mcp:client"], support=["lib.py", "client_probe.py"], timeout=180,
@@ -320,6 +333,46 @@ def start_scenarios() -> list[dict]:
                 "stdout contains: mine", "stdout not contains: Traceback"],
     ))  # fmt: skip
     return out
+
+
+def regression_scenarios() -> list[dict]:
+    """RB-BUG-nnn: the black-box check of a bug on the installed product (qa/regression.md)."""
+    spec = {
+        "033": ("the project template's train script takes seeds", ["cli:project"], 300),
+        "035": ("`dlnet exp` offers commit and train", ["cli:exp"], 120),
+        "038": ("`project check` names the error and the file", ["cli:project"], 300),
+        "046": ("`mlflow set <address>` uses the address and shows no traceback", ["cli:mlflow"], 120),
+        "047": ("`exp train --seeds 1,2,3` starts a training", ["cli:exp"], 1500),
+        "049": ("the design progress goes to stderr, not to a log file's stdout", ["cli:design"], 700),
+        "051": ("a trial killed before its first epoch is resumed", ["cli:trials"], 1500),
+        "053": ("`dlnet exp check` runs the project's checks before a training", ["cli:exp"], 900),
+        "055": ("the dashboard killed during a trial leaves a trial that can be resumed (no init)", ["cli:trials", "cli:ui"], 7200),
+    }  # fmt: skip
+    out = []
+    for n, (title, covers, to) in spec.items():
+        extra = {"isolated": True, "image": "fedora", "needs": ["pkg:rpm"]} if n == "055" else {}
+        out.append(
+            sc(f"RB-BUG-{n}", f"BUG-{n}: {title}", "RB", covers=covers,
+               support=["lib.py", "reg_checks.py", *(["journey.py"] if n == "055" else [])], timeout=to,
+               steps=f'dlnet run-script "$SUPPORT/reg_checks.py" {n}',
+               expect=["exit 0", f"stdout matches: REG_BUG_{n} DONE ok=\\d+ bad=0"], **extra)
+        )  # fmt: skip
+    return out
+
+
+def pack_journeys() -> list[dict]:
+    """J12 / J13: the research pack of the installed product by what a researcher types."""
+    both = ["cli:design", "cli:novelty", "cli:benchmark", "cli:pack"]
+    return [
+        sc("J12-research-pack", "design, novelty, benchmark of an own network in two files, pack --zip, pack verify",
+           "J", covers=both, support=["lib.py", "research_pack.py"], timeout=3600,
+           steps='dlnet run-script "$SUPPORT/research_pack.py" j12',
+           expect=["exit 0", "stdout matches: J12 DONE ok=\\d+ bad=0"]),
+        sc("J13-pack-one-byte", "the same pack with one changed byte fails pack verify and names the file",
+           "J", covers=both, support=["lib.py", "research_pack.py"], timeout=3600,
+           steps='dlnet run-script "$SUPPORT/research_pack.py" j13',
+           expect=["exit 0", "stdout matches: J13 DONE ok=\\d+ bad=0"]),
+    ]  # fmt: skip
 
 
 def research2_scenarios() -> list[dict]:
@@ -537,6 +590,37 @@ test $bad -eq 0"""
     )]  # fmt: skip
 
 
+def flow_scenarios() -> list[dict]:
+    """FLOW-Fnn: generated sessions of 4-7 operations across entries, some with a seeded fault."""
+    import json
+    import shlex
+
+    import flows
+
+    out = []
+    for f in flows.generate():
+        steps = " -> ".join(f"{s['op']}[{s['entry']}]" for s in f["steps"])
+        fault = (
+            f"; fault {f['fault']['kind']} after step {f['fault']['after'] + 1}"
+            if f["fault"]
+            else ""
+        )
+        spec = shlex.quote(json.dumps(f, sort_keys=True, separators=(",", ":")))
+        cov = sorted(
+            {
+                OP_CLI[s["op"]][0] if s["entry"] == "cli" else f"mcp:tool:{OP_TOOL[s['op']]}"
+                for s in f["steps"]
+            }
+        )
+        out.append(
+            sc(f"FLOW-{f['id']}", f"flow {steps}{fault}", "FLOW", covers=cov,
+               support=["lib.py", "row.py", "row_extra.py", "flow_run.py"], timeout=1800,
+               steps=f'dlnet run-script "$SUPPORT/flow_run.py" {spec}',
+               expect=["exit 0", "stdout matches: FLOW DONE ok=\\d+ bad=0"])
+        )  # fmt: skip
+    return out
+
+
 def all_scenarios(spec: dict, rows: list[dict]) -> list[dict]:
     inv = inventory.load()
     out: list[dict] = []
@@ -553,6 +637,9 @@ def all_scenarios(spec: dict, rows: list[dict]) -> list[dict]:
     out += upgrade_scenarios()
     out += journey_scenarios(spec)
     out += git_missing_scenarios()
+    out += flow_scenarios()
+    out += pack_journeys()
+    out += regression_scenarios()
     ax = spec["axes"]
 
     # exhaustive: entry x operation (every supported combination)

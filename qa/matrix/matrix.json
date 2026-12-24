@@ -4933,6 +4933,35 @@
    "cleanup": "",
    "covers": [
     "cli:mcp:action",
+    "client:claude"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: CLIENT_CLAUDE_CONFIG_DIR DONE ok=\\d+ bad=0"
+   ],
+   "group": "CLIENT",
+   "human_steps": "",
+   "id": "CLIENT-claude-config-dir",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/client_probe.py\" claude-config-dir",
+   "support": [
+    "client_probe.py",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 300,
+   "title": "BUG-056: register claude with CLAUDE_CONFIG_DIR set writes the file the client reads"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:mcp:action",
     "cli:mcp:client",
     "client:claude-desktop"
    ],
@@ -8478,6 +8507,575 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:trials",
+    "mcp:tool:dlnet_check_spec",
+    "mcp:tool:dlnet_plan",
+    "mcp:tool:dlnet_sweep"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: FLOW DONE ok=\\d+ bad=0"
+   ],
+   "group": "FLOW",
+   "human_steps": "",
+   "id": "FLOW-F01",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/flow_run.py\" '{\"fault\":null,\"id\":\"F01\",\"steps\":[{\"entry\":\"mcp-stdio\",\"op\":\"sweep\"},{\"entry\":\"cli\",\"op\":\"trial\"},{\"entry\":\"mcp-stdio\",\"op\":\"plan\"},{\"entry\":\"mcp-stdio\",\"op\":\"check-spec\"}]}'",
+   "support": [
+    "flow_run.py",
+    "lib.py",
+    "row.py",
+    "row_extra.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "flow sweep[mcp-stdio] -> trial[cli] -> plan[mcp-stdio] -> check-spec[mcp-stdio]"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:design",
+    "mcp:tool:dlnet_check_spec",
+    "mcp:tool:dlnet_export",
+    "mcp:tool:dlnet_train"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: FLOW DONE ok=\\d+ bad=0"
+   ],
+   "group": "FLOW",
+   "human_steps": "",
+   "id": "FLOW-F02",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/flow_run.py\" '{\"fault\":null,\"id\":\"F02\",\"steps\":[{\"entry\":\"mcp-stdio\",\"op\":\"check-spec\"},{\"entry\":\"mcp-stdio\",\"op\":\"check-spec\"},{\"entry\":\"mcp-stdio\",\"op\":\"export\"},{\"entry\":\"cli\",\"op\":\"design\"},{\"entry\":\"mcp-stdio\",\"op\":\"trial\"}]}'",
+   "support": [
+    "flow_run.py",
+    "lib.py",
+    "row.py",
+    "row_extra.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "flow check-spec[mcp-stdio] -> check-spec[mcp-stdio] -> export[mcp-stdio] -> design[cli] -> trial[mcp-stdio]"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:plan",
+    "cli:trials",
+    "mcp:tool:dlnet_export",
+    "mcp:tool:dlnet_sweep",
+    "mcp:tool:dlnet_trial_report"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: FLOW DONE ok=\\d+ bad=0"
+   ],
+   "group": "FLOW",
+   "human_steps": "",
+   "id": "FLOW-F03",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/flow_run.py\" '{\"fault\":{\"after\":2,\"kind\":\"truncate-leaderboard\"},\"id\":\"F03\",\"steps\":[{\"entry\":\"cli\",\"op\":\"plan\"},{\"entry\":\"mcp-stdio\",\"op\":\"report\"},{\"entry\":\"mcp-stdio\",\"op\":\"export\"},{\"entry\":\"cli\",\"op\":\"trial\"},{\"entry\":\"mcp-stdio\",\"op\":\"sweep\"},{\"entry\":\"cli\",\"op\":\"plan\"}]}'",
+   "support": [
+    "flow_run.py",
+    "lib.py",
+    "row.py",
+    "row_extra.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "flow plan[cli] -> report[mcp-stdio] -> export[mcp-stdio] -> trial[cli] -> sweep[mcp-stdio] -> plan[cli]; fault truncate-leaderboard after step 3"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:plan",
+    "cli:trials",
+    "mcp:tool:dlnet_design",
+    "mcp:tool:dlnet_explain",
+    "mcp:tool:dlnet_sweep",
+    "mcp:tool:dlnet_train"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: FLOW DONE ok=\\d+ bad=0"
+   ],
+   "group": "FLOW",
+   "human_steps": "",
+   "id": "FLOW-F04",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/flow_run.py\" '{\"fault\":null,\"id\":\"F04\",\"steps\":[{\"entry\":\"cli\",\"op\":\"report\"},{\"entry\":\"mcp-stdio\",\"op\":\"design\"},{\"entry\":\"mcp-stdio\",\"op\":\"sweep\"},{\"entry\":\"mcp-stdio\",\"op\":\"explain\"},{\"entry\":\"cli\",\"op\":\"plan\"},{\"entry\":\"mcp-stdio\",\"op\":\"trial\"},{\"entry\":\"mcp-stdio\",\"op\":\"trial\"}]}'",
+   "support": [
+    "flow_run.py",
+    "lib.py",
+    "row.py",
+    "row_extra.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "flow report[cli] -> design[mcp-stdio] -> sweep[mcp-stdio] -> explain[mcp-stdio] -> plan[cli] -> trial[mcp-stdio] -> trial[mcp-stdio]"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:sweep",
+    "mcp:tool:dlnet_explain",
+    "mcp:tool:dlnet_export",
+    "mcp:tool:dlnet_plan"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: FLOW DONE ok=\\d+ bad=0"
+   ],
+   "group": "FLOW",
+   "human_steps": "",
+   "id": "FLOW-F05",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/flow_run.py\" '{\"fault\":null,\"id\":\"F05\",\"steps\":[{\"entry\":\"mcp-stdio\",\"op\":\"explain\"},{\"entry\":\"cli\",\"op\":\"sweep\"},{\"entry\":\"cli\",\"op\":\"sweep\"},{\"entry\":\"mcp-stdio\",\"op\":\"export\"},{\"entry\":\"mcp-stdio\",\"op\":\"plan\"}]}'",
+   "support": [
+    "flow_run.py",
+    "lib.py",
+    "row.py",
+    "row_extra.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "flow explain[mcp-stdio] -> sweep[cli] -> sweep[cli] -> export[mcp-stdio] -> plan[mcp-stdio]"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:trials",
+    "mcp:tool:dlnet_explain",
+    "mcp:tool:dlnet_trial_report"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: FLOW DONE ok=\\d+ bad=0"
+   ],
+   "group": "FLOW",
+   "human_steps": "",
+   "id": "FLOW-F06",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/flow_run.py\" '{\"fault\":{\"after\":0,\"kind\":\"truncate-config\"},\"id\":\"F06\",\"steps\":[{\"entry\":\"mcp-stdio\",\"op\":\"explain\"},{\"entry\":\"cli\",\"op\":\"report\"},{\"entry\":\"cli\",\"op\":\"trial\"},{\"entry\":\"mcp-stdio\",\"op\":\"report\"}]}'",
+   "support": [
+    "flow_run.py",
+    "lib.py",
+    "row.py",
+    "row_extra.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "flow explain[mcp-stdio] -> report[cli] -> trial[cli] -> report[mcp-stdio]; fault truncate-config after step 1"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "mcp:tool:dlnet_design",
+    "mcp:tool:dlnet_explain",
+    "mcp:tool:dlnet_export",
+    "mcp:tool:dlnet_train"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: FLOW DONE ok=\\d+ bad=0"
+   ],
+   "group": "FLOW",
+   "human_steps": "",
+   "id": "FLOW-F07",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/flow_run.py\" '{\"fault\":null,\"id\":\"F07\",\"steps\":[{\"entry\":\"mcp-stdio\",\"op\":\"design\"},{\"entry\":\"mcp-stdio\",\"op\":\"explain\"},{\"entry\":\"mcp-stdio\",\"op\":\"export\"},{\"entry\":\"mcp-stdio\",\"op\":\"explain\"},{\"entry\":\"mcp-stdio\",\"op\":\"trial\"},{\"entry\":\"mcp-stdio\",\"op\":\"export\"},{\"entry\":\"mcp-stdio\",\"op\":\"explain\"}]}'",
+   "support": [
+    "flow_run.py",
+    "lib.py",
+    "row.py",
+    "row_extra.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "flow design[mcp-stdio] -> explain[mcp-stdio] -> export[mcp-stdio] -> explain[mcp-stdio] -> trial[mcp-stdio] -> export[mcp-stdio] -> explain[mcp-stdio]"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:design",
+    "cli:sweep",
+    "mcp:tool:dlnet_sweep",
+    "mcp:tool:dlnet_trial_report"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: FLOW DONE ok=\\d+ bad=0"
+   ],
+   "group": "FLOW",
+   "human_steps": "",
+   "id": "FLOW-F08",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/flow_run.py\" '{\"fault\":null,\"id\":\"F08\",\"steps\":[{\"entry\":\"cli\",\"op\":\"sweep\"},{\"entry\":\"mcp-stdio\",\"op\":\"report\"},{\"entry\":\"mcp-stdio\",\"op\":\"sweep\"},{\"entry\":\"cli\",\"op\":\"design\"}]}'",
+   "support": [
+    "flow_run.py",
+    "lib.py",
+    "row.py",
+    "row_extra.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "flow sweep[cli] -> report[mcp-stdio] -> sweep[mcp-stdio] -> design[cli]"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:plan",
+    "cli:trials",
+    "mcp:tool:dlnet_design",
+    "mcp:tool:dlnet_export",
+    "mcp:tool:dlnet_plan"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: FLOW DONE ok=\\d+ bad=0"
+   ],
+   "group": "FLOW",
+   "human_steps": "",
+   "id": "FLOW-F09",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/flow_run.py\" '{\"fault\":{\"after\":2,\"kind\":\"truncate-trial\"},\"id\":\"F09\",\"steps\":[{\"entry\":\"cli\",\"op\":\"trial\"},{\"entry\":\"mcp-stdio\",\"op\":\"design\"},{\"entry\":\"cli\",\"op\":\"plan\"},{\"entry\":\"mcp-stdio\",\"op\":\"plan\"},{\"entry\":\"mcp-stdio\",\"op\":\"plan\"},{\"entry\":\"cli\",\"op\":\"plan\"},{\"entry\":\"mcp-stdio\",\"op\":\"export\"}]}'",
+   "support": [
+    "flow_run.py",
+    "lib.py",
+    "row.py",
+    "row_extra.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "flow trial[cli] -> design[mcp-stdio] -> plan[cli] -> plan[mcp-stdio] -> plan[mcp-stdio] -> plan[cli] -> export[mcp-stdio]; fault truncate-trial after step 3"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:design",
+    "cli:trials",
+    "mcp:tool:dlnet_check_spec",
+    "mcp:tool:dlnet_export",
+    "mcp:tool:dlnet_plan"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: FLOW DONE ok=\\d+ bad=0"
+   ],
+   "group": "FLOW",
+   "human_steps": "",
+   "id": "FLOW-F10",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/flow_run.py\" '{\"fault\":null,\"id\":\"F10\",\"steps\":[{\"entry\":\"mcp-stdio\",\"op\":\"export\"},{\"entry\":\"mcp-stdio\",\"op\":\"export\"},{\"entry\":\"cli\",\"op\":\"report\"},{\"entry\":\"mcp-stdio\",\"op\":\"plan\"},{\"entry\":\"cli\",\"op\":\"design\"},{\"entry\":\"mcp-stdio\",\"op\":\"check-spec\"}]}'",
+   "support": [
+    "flow_run.py",
+    "lib.py",
+    "row.py",
+    "row_extra.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "flow export[mcp-stdio] -> export[mcp-stdio] -> report[cli] -> plan[mcp-stdio] -> design[cli] -> check-spec[mcp-stdio]"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "mcp:tool:dlnet_check_spec",
+    "mcp:tool:dlnet_export",
+    "mcp:tool:dlnet_sweep"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: FLOW DONE ok=\\d+ bad=0"
+   ],
+   "group": "FLOW",
+   "human_steps": "",
+   "id": "FLOW-F11",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/flow_run.py\" '{\"fault\":null,\"id\":\"F11\",\"steps\":[{\"entry\":\"mcp-stdio\",\"op\":\"export\"},{\"entry\":\"mcp-stdio\",\"op\":\"check-spec\"},{\"entry\":\"mcp-stdio\",\"op\":\"sweep\"},{\"entry\":\"mcp-stdio\",\"op\":\"check-spec\"}]}'",
+   "support": [
+    "flow_run.py",
+    "lib.py",
+    "row.py",
+    "row_extra.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "flow export[mcp-stdio] -> check-spec[mcp-stdio] -> sweep[mcp-stdio] -> check-spec[mcp-stdio]"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:design",
+    "cli:plan",
+    "mcp:tool:dlnet_check_spec",
+    "mcp:tool:dlnet_explain",
+    "mcp:tool:dlnet_trial_report"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: FLOW DONE ok=\\d+ bad=0"
+   ],
+   "group": "FLOW",
+   "human_steps": "",
+   "id": "FLOW-F12",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/flow_run.py\" '{\"fault\":{\"after\":1,\"kind\":\"delete-run\"},\"id\":\"F12\",\"steps\":[{\"entry\":\"mcp-stdio\",\"op\":\"report\"},{\"entry\":\"mcp-stdio\",\"op\":\"check-spec\"},{\"entry\":\"cli\",\"op\":\"plan\"},{\"entry\":\"mcp-stdio\",\"op\":\"explain\"},{\"entry\":\"cli\",\"op\":\"design\"},{\"entry\":\"mcp-stdio\",\"op\":\"report\"},{\"entry\":\"mcp-stdio\",\"op\":\"explain\"}]}'",
+   "support": [
+    "flow_run.py",
+    "lib.py",
+    "row.py",
+    "row_extra.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "flow report[mcp-stdio] -> check-spec[mcp-stdio] -> plan[cli] -> explain[mcp-stdio] -> design[cli] -> report[mcp-stdio] -> explain[mcp-stdio]; fault delete-run after step 2"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:design",
+    "cli:sweep",
+    "mcp:tool:dlnet_check_spec",
+    "mcp:tool:dlnet_explain",
+    "mcp:tool:dlnet_export",
+    "mcp:tool:dlnet_train"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: FLOW DONE ok=\\d+ bad=0"
+   ],
+   "group": "FLOW",
+   "human_steps": "",
+   "id": "FLOW-F13",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/flow_run.py\" '{\"fault\":null,\"id\":\"F13\",\"steps\":[{\"entry\":\"mcp-stdio\",\"op\":\"trial\"},{\"entry\":\"mcp-stdio\",\"op\":\"explain\"},{\"entry\":\"mcp-stdio\",\"op\":\"check-spec\"},{\"entry\":\"cli\",\"op\":\"design\"},{\"entry\":\"mcp-stdio\",\"op\":\"export\"},{\"entry\":\"cli\",\"op\":\"sweep\"}]}'",
+   "support": [
+    "flow_run.py",
+    "lib.py",
+    "row.py",
+    "row_extra.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "flow trial[mcp-stdio] -> explain[mcp-stdio] -> check-spec[mcp-stdio] -> design[cli] -> export[mcp-stdio] -> sweep[cli]"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:trials",
+    "mcp:tool:dlnet_check_spec",
+    "mcp:tool:dlnet_trial_report"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: FLOW DONE ok=\\d+ bad=0"
+   ],
+   "group": "FLOW",
+   "human_steps": "",
+   "id": "FLOW-F14",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/flow_run.py\" '{\"fault\":null,\"id\":\"F14\",\"steps\":[{\"entry\":\"cli\",\"op\":\"trial\"},{\"entry\":\"mcp-stdio\",\"op\":\"check-spec\"},{\"entry\":\"mcp-stdio\",\"op\":\"report\"},{\"entry\":\"cli\",\"op\":\"report\"},{\"entry\":\"mcp-stdio\",\"op\":\"report\"},{\"entry\":\"cli\",\"op\":\"report\"},{\"entry\":\"cli\",\"op\":\"report\"}]}'",
+   "support": [
+    "flow_run.py",
+    "lib.py",
+    "row.py",
+    "row_extra.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "flow trial[cli] -> check-spec[mcp-stdio] -> report[mcp-stdio] -> report[cli] -> report[mcp-stdio] -> report[cli] -> report[cli]"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:design",
+    "cli:plan",
+    "cli:sweep",
+    "mcp:tool:dlnet_export",
+    "mcp:tool:dlnet_plan",
+    "mcp:tool:dlnet_sweep"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: FLOW DONE ok=\\d+ bad=0"
+   ],
+   "group": "FLOW",
+   "human_steps": "",
+   "id": "FLOW-F15",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/flow_run.py\" '{\"fault\":{\"after\":3,\"kind\":\"truncate-leaderboard\"},\"id\":\"F15\",\"steps\":[{\"entry\":\"cli\",\"op\":\"plan\"},{\"entry\":\"mcp-stdio\",\"op\":\"sweep\"},{\"entry\":\"mcp-stdio\",\"op\":\"export\"},{\"entry\":\"cli\",\"op\":\"design\"},{\"entry\":\"mcp-stdio\",\"op\":\"plan\"},{\"entry\":\"cli\",\"op\":\"sweep\"}]}'",
+   "support": [
+    "flow_run.py",
+    "lib.py",
+    "row.py",
+    "row_extra.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "flow plan[cli] -> sweep[mcp-stdio] -> export[mcp-stdio] -> design[cli] -> plan[mcp-stdio] -> sweep[cli]; fault truncate-leaderboard after step 4"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:design",
+    "cli:trials",
+    "mcp:tool:dlnet_check_spec",
+    "mcp:tool:dlnet_explain",
+    "mcp:tool:dlnet_trial_report"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: FLOW DONE ok=\\d+ bad=0"
+   ],
+   "group": "FLOW",
+   "human_steps": "",
+   "id": "FLOW-F16",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/flow_run.py\" '{\"fault\":null,\"id\":\"F16\",\"steps\":[{\"entry\":\"mcp-stdio\",\"op\":\"check-spec\"},{\"entry\":\"cli\",\"op\":\"trial\"},{\"entry\":\"mcp-stdio\",\"op\":\"report\"},{\"entry\":\"cli\",\"op\":\"design\"},{\"entry\":\"mcp-stdio\",\"op\":\"explain\"},{\"entry\":\"mcp-stdio\",\"op\":\"explain\"},{\"entry\":\"mcp-stdio\",\"op\":\"explain\"}]}'",
+   "support": [
+    "flow_run.py",
+    "lib.py",
+    "row.py",
+    "row_extra.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "flow check-spec[mcp-stdio] -> trial[cli] -> report[mcp-stdio] -> design[cli] -> explain[mcp-stdio] -> explain[mcp-stdio] -> explain[mcp-stdio]"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:trials",
+    "mcp:tool:dlnet_check_spec",
+    "mcp:tool:dlnet_explain",
+    "mcp:tool:dlnet_export"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: FLOW DONE ok=\\d+ bad=0"
+   ],
+   "group": "FLOW",
+   "human_steps": "",
+   "id": "FLOW-F17",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/flow_run.py\" '{\"fault\":null,\"id\":\"F17\",\"steps\":[{\"entry\":\"mcp-stdio\",\"op\":\"check-spec\"},{\"entry\":\"mcp-stdio\",\"op\":\"explain\"},{\"entry\":\"cli\",\"op\":\"report\"},{\"entry\":\"mcp-stdio\",\"op\":\"export\"},{\"entry\":\"mcp-stdio\",\"op\":\"export\"},{\"entry\":\"cli\",\"op\":\"trial\"}]}'",
+   "support": [
+    "flow_run.py",
+    "lib.py",
+    "row.py",
+    "row_extra.py"
+   ],
+   "tier": "automated",
+   "timeout": 1800,
+   "title": "flow check-spec[mcp-stdio] -> explain[mcp-stdio] -> report[cli] -> export[mcp-stdio] -> export[mcp-stdio] -> trial[cli]"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:design",
     "cli:doctor",
     "lifecycle:first-run",
@@ -9617,6 +10215,68 @@
    "tier": "automated",
    "timeout": 1500,
    "title": "journey J9 via ui: MLflow: mlflow set, trials record epochs, params and artifacts; server lost mid-run, mlflow sync completes it"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:benchmark",
+    "cli:design",
+    "cli:novelty",
+    "cli:pack"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: J12 DONE ok=\\d+ bad=0"
+   ],
+   "group": "J",
+   "human_steps": "",
+   "id": "J12-research-pack",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/research_pack.py\" j12",
+   "support": [
+    "lib.py",
+    "research_pack.py"
+   ],
+   "tier": "automated",
+   "timeout": 3600,
+   "title": "design, novelty, benchmark of an own network in two files, pack --zip, pack verify"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:benchmark",
+    "cli:design",
+    "cli:novelty",
+    "cli:pack"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: J13 DONE ok=\\d+ bad=0"
+   ],
+   "group": "J",
+   "human_steps": "",
+   "id": "J13-pack-one-byte",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/research_pack.py\" j13",
+   "support": [
+    "lib.py",
+    "research_pack.py"
+   ],
+   "tier": "automated",
+   "timeout": 3600,
+   "title": "the same pack with one changed byte fails pack verify and names the file"
   },
   {
    "axes": {},
@@ -24162,6 +24822,262 @@
    "tier": "automated",
    "timeout": 420,
    "title": "cli worktree-add on tab-binary, failure none, path xdg-config"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:project"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: REG_BUG_033 DONE ok=\\d+ bad=0"
+   ],
+   "group": "RB",
+   "human_steps": "",
+   "id": "RB-BUG-033",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 033",
+   "support": [
+    "lib.py",
+    "reg_checks.py"
+   ],
+   "tier": "automated",
+   "timeout": 300,
+   "title": "BUG-033: the project template's train script takes seeds"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:exp"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: REG_BUG_035 DONE ok=\\d+ bad=0"
+   ],
+   "group": "RB",
+   "human_steps": "",
+   "id": "RB-BUG-035",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 035",
+   "support": [
+    "lib.py",
+    "reg_checks.py"
+   ],
+   "tier": "automated",
+   "timeout": 120,
+   "title": "BUG-035: `dlnet exp` offers commit and train"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:project"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: REG_BUG_038 DONE ok=\\d+ bad=0"
+   ],
+   "group": "RB",
+   "human_steps": "",
+   "id": "RB-BUG-038",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 038",
+   "support": [
+    "lib.py",
+    "reg_checks.py"
+   ],
+   "tier": "automated",
+   "timeout": 300,
+   "title": "BUG-038: `project check` names the error and the file"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:mlflow"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: REG_BUG_046 DONE ok=\\d+ bad=0"
+   ],
+   "group": "RB",
+   "human_steps": "",
+   "id": "RB-BUG-046",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 046",
+   "support": [
+    "lib.py",
+    "reg_checks.py"
+   ],
+   "tier": "automated",
+   "timeout": 120,
+   "title": "BUG-046: `mlflow set <address>` uses the address and shows no traceback"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:exp"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: REG_BUG_047 DONE ok=\\d+ bad=0"
+   ],
+   "group": "RB",
+   "human_steps": "",
+   "id": "RB-BUG-047",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 047",
+   "support": [
+    "lib.py",
+    "reg_checks.py"
+   ],
+   "tier": "automated",
+   "timeout": 1500,
+   "title": "BUG-047: `exp train --seeds 1,2,3` starts a training"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:design"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: REG_BUG_049 DONE ok=\\d+ bad=0"
+   ],
+   "group": "RB",
+   "human_steps": "",
+   "id": "RB-BUG-049",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 049",
+   "support": [
+    "lib.py",
+    "reg_checks.py"
+   ],
+   "tier": "automated",
+   "timeout": 700,
+   "title": "BUG-049: the design progress goes to stderr, not to a log file's stdout"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:trials"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: REG_BUG_051 DONE ok=\\d+ bad=0"
+   ],
+   "group": "RB",
+   "human_steps": "",
+   "id": "RB-BUG-051",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 051",
+   "support": [
+    "lib.py",
+    "reg_checks.py"
+   ],
+   "tier": "automated",
+   "timeout": 1500,
+   "title": "BUG-051: a trial killed before its first epoch is resumed"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:exp"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: REG_BUG_053 DONE ok=\\d+ bad=0"
+   ],
+   "group": "RB",
+   "human_steps": "",
+   "id": "RB-BUG-053",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 053",
+   "support": [
+    "lib.py",
+    "reg_checks.py"
+   ],
+   "tier": "automated",
+   "timeout": 900,
+   "title": "BUG-053: `dlnet exp check` runs the project's checks before a training"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:trials",
+    "cli:ui"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: REG_BUG_055 DONE ok=\\d+ bad=0"
+   ],
+   "group": "RB",
+   "human_steps": "",
+   "id": "RB-BUG-055",
+   "image": "fedora",
+   "isolated": true,
+   "needs": [
+    "pkg:rpm"
+   ],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 055",
+   "support": [
+    "journey.py",
+    "lib.py",
+    "reg_checks.py"
+   ],
+   "tier": "automated",
+   "timeout": 7200,
+   "title": "BUG-055: the dashboard killed during a trial leaves a trial that can be resumed (no init)"
   },
   {
    "axes": {},

@@ -8,6 +8,7 @@ import argparse
 import json
 import re
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
@@ -218,6 +219,11 @@ class Scripted:
         return 0, ""
 
 
+@pytest.fixture(autouse=True)
+def no_noise_wait(monkeypatch):
+    monkeypatch.setattr(rq, "NOISE_SECONDS", 0)
+
+
 def args_of(**kw):
     ns = argparse.Namespace(
         level="quick",
@@ -226,6 +232,7 @@ def args_of(**kw):
         container="ai-agents",
         no_update=False,
         agent=False,
+        soak=False,
         jobs=2,
         rpm=None,
         ignore=[],
@@ -1085,3 +1092,110 @@ def test_a_feature_the_product_lacks_is_skipped_with_the_reason(tmp_path, monkey
     assert (
         rows[0].state == qres.SKIPPED and "not available in the installed product" in rows[0].reason
     )
+
+
+def test_changes_by_other_programs_are_listed_and_do_not_fail_the_stage(tmp_path):
+    class Desktop(Scripted):
+        n = 0
+
+        def __call__(self, cmd, timeout=600, inp=None):
+            if "find " in cmd[-1]:
+                self.n += 1
+                lines = "".join(f".config/fcitx5/f{i:02d}\tf\t1\t{self.n}.0\n" for i in range(25))
+                return 0, "#rpm 2.15.0-1\n" + lines
+            return super().__call__(cmd, timeout, inp)
+
+    ctx = rq.Ctx(
+        args_of(), rq.Box("x", Desktop()), tmp_path, rq.State(tmp_path / "s4.json"),
+        rq.LEVELS["quick"],
+    )  # fmt: skip
+    res = rq.guarded(ctx, "stress", lambda c: rq.StageResult(qres.PASS, "ok"))
+    row = res.rows[-1]
+    assert res.state == qres.PASS and row.state == qres.PASS
+    assert row.metrics["other_changes"] == 25 and len(row.metrics["other_paths"]) == 20
+    doc = {
+        "verdict": {"state": "x", "missing": []},
+        "run": {"product_version": "1", "product_build": "", "previous_version": None,
+                "started": "a", "finished": "b", "qa_commit": "c", "seed": None,
+                "host": {"os": "o", "kernel": "k", "cpus": 1, "memory_gb": 1, "gpu": "g"}},
+        "stages": [],
+        "rows": [asdict(row)],
+    }  # fmt: skip
+    text = rq.render_summary(doc, "quick", {})
+    assert "## Changed by other programs during the run" in text
+    assert "25 paths" in text and ".config/fcitx5/f00" in text and ".config/fcitx5/f24" not in text
+
+
+# ------------------------------------------------------------------ the GPU stage asks the product
+
+
+@pytest.fixture
+def gs(monkeypatch):
+    monkeypatch.setenv("SUPPORT", str(ROOT / "qa" / "matrix" / "support"))
+    monkeypatch.syspath_prepend(str(ROOT / "qa" / "matrix" / "support"))
+    import gpu_stage
+
+    return gpu_stage
+
+
+STATUS_OK = json.dumps(
+    {"ready": True, "torch": {"available": True, "devices": ["NVIDIA GeForce RTX 3060"]}}
+)
+
+
+def test_the_device_is_what_dlnet_env_status_says_not_the_bundled_torch(gs):
+    seen = []
+
+    def run(argv, timeout=0):
+        seen.append(argv[1:])
+        return 0, STATUS_OK
+
+    assert gs.product_device(run) == (True, "NVIDIA GeForce RTX 3060")
+    assert seen == [["env", "status", "--json"]]
+    no = json.dumps({"ready": False, "torch": {"available": False, "devices": []}})
+    assert gs.product_device(lambda a, timeout=0: (0, no)) == (False, "")
+    assert gs.product_device(lambda a, timeout=0: (1, "boom")) == (False, "")
+    assert gs.product_device(lambda a, timeout=0: (0, "not json")) == (False, "")
+    mixed = "log line\n" + STATUS_OK  # progress lines before the JSON do not matter
+    assert gs.product_device(lambda a, timeout=0: (0, mixed))[0] is True
+
+
+def test_a_card_the_product_does_not_use_is_a_fail_and_no_card_is_a_skip(gs):
+    assert gs.judge((True, "NVIDIA GeForce RTX 3060")) == ("run", "NVIDIA GeForce RTX 3060")
+    kind, why = gs.judge(("", False), card="NVIDIA GeForce RTX 3060")
+    assert kind == "fail" and "nvidia-smi shows NVIDIA GeForce RTX 3060" in why
+    assert "reports no device" in why
+    kind, why = gs.judge(("", False), card="")
+    assert kind == "skip" and "no GPU card" in why
+
+
+def test_the_card_comes_from_nvidia_smi(gs):
+    assert gs.card_name(lambda a, timeout=0: (0, "NVIDIA GeForce RTX 3060\n")) == (
+        "NVIDIA GeForce RTX 3060"
+    )
+    assert gs.card_name(lambda a, timeout=0: (127, "")) == ""
+    assert gs.card_name(lambda a, timeout=0: (0, "\n")) == ""
+
+
+def test_main_fails_when_the_machine_has_a_card_the_product_ignores(gs, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["gpu_stage.py", "design"])
+    monkeypatch.setattr(gs, "product_device", lambda run=None: (False, ""))
+    monkeypatch.setattr(gs, "card_name", lambda run=None: "NVIDIA GeForce RTX 3060")
+    assert gs.main() == 1
+    assert "BAD the product sees the GPU the machine has" in capsys.readouterr().out
+    monkeypatch.setattr(gs, "card_name", lambda run=None: "")
+    assert gs.main() == 0
+    out = capsys.readouterr().out
+    assert "ROW SKIP no GPU card" in out and "GPU DONE" in out
+
+
+def test_the_design_device_is_read_from_the_env_block_of_the_leaderboard(gs):
+    board = {"budget": {"env": {"device": "cuda", "gpu": "NVIDIA GeForce RTX 3060"}}}
+    assert gs.board_device(board) == ("cuda", "NVIDIA GeForce RTX 3060")
+    assert gs.board_device({"env": {"device": "cpu", "gpu": None}}) == ("cpu", "")
+    # the word cuda somewhere else is not the device
+    assert gs.board_device({"note": "cuda was not available"}) == ("", "")
+    assert gs.board_device({"budget": {"device": "cuda"}}) == (
+        "cuda",
+        "",
+    )  # products before the env block

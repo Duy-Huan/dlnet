@@ -56,6 +56,8 @@ class Scenario:
     id: str
     title: str
     long: bool = False
+    soak: bool = False  # hours of load: only with --soak
+    gpu: bool = False  # needs a GPU in the container: only with --gpu
 
 
 SCENARIOS = [
@@ -67,6 +69,13 @@ SCENARIOS = [
     Scenario("S6", "disk full and read-only workspace mid-run"),
     Scenario("S7", "update chain N-2 -> N-1 -> N with the workspace usable after each step"),
     Scenario("S8", "long design budget on HSI: checkpoints, memory, verdict", long=True),
+    Scenario("S9", "1000 trials and 200 runs in one workspace: lists, dashboard, MCP"),
+    Scenario("S10", "GPU memory taken by another process", gpu=True),
+    Scenario("S11", "concurrent merges in one project: the lock, no corruption"),
+    Scenario("S12", "every state file truncated, one at a time"),
+    Scenario("S13", "the network goes away during update, env setup and MLflow tracking"),
+    Scenario("S14", "the clock jumps forward and back during a trial"),
+    Scenario("S15", "six hours of MCP calls with a design every 30 minutes", soak=True),
 ]
 BY_ID = {s.id: s for s in SCENARIOS}
 
@@ -147,6 +156,8 @@ def effective_params(sid: str, section: dict, duration: int | None, memory: str 
             params["duration_s"] = duration
         if sid == "S8":
             params["budget_s"] = duration
+        if sid == "S15":
+            params["duration_s"] = duration
     if memory and sid == "S4":
         params["memory"] = memory
     return params
@@ -182,17 +193,27 @@ def parse_markers(out: str) -> tuple[dict[str, float | str], list[str], bool]:
             metrics[m.group(1)] = v if isinstance(v, (int, float)) else str(v)
         elif line.startswith("BAD "):
             bad.append(line[4:])
-        elif re.fullmatch(r"S\d DONE .*", line):
+        elif re.fullmatch(r"S\d+ DONE .*", line):
             done = True
     return metrics, bad, done
 
 
+def skip_reason(out: str) -> str:
+    """A row that cannot run here says so with a line `SKIP <why>`: SKIPPED with that reason."""
+    m = re.search(r"^SKIP (.+)$", out, re.MULTILINE)
+    return m.group(1).strip() if m else ""
+
+
 def judge(
-    limits: dict, metrics: dict, bad: list[str], done: bool, rc: int
+    limits: dict, metrics: dict, bad: list[str], done: bool, rc: int, out: str = ""
 ) -> tuple[str, list[str]]:
     why: list[str] = []
     if not done:
-        why.append("the row did not finish (no `DONE` line)")
+        tail = " | ".join(ln.strip() for ln in out.strip().splitlines()[-5:] if ln.strip())
+        why.append(
+            "the row did not finish (no `DONE` line)"
+            + (f"; last output: {tail[-600:]}" if tail else "")
+        )
     if rc not in (0, 1):  # exit 1 is a row with BAD lines, anything else is a crash or timeout
         why.append(f"exit code {rc}")
     for key, limit in limits.items():
@@ -241,6 +262,8 @@ def container_args(sid: str, params: dict, memory: str | None) -> list[str]:
     mem = memory or (params.get("memory") if sid == "S4" else None)
     if mem:
         args += ["--memory", str(mem)]
+    if sid == "S10":
+        args += ["--device", "nvidia.com/gpu=all", "--security-opt", "label=disable"]
     if sid == "S6":
         args += ["--tmpfs", f"/stress-small:rw,mode=1777,size={params['disk_mb']}m"]
     return args
@@ -273,7 +296,7 @@ def run_row(
         for i, rpm in enumerate(chain):
             t.upload(rpm, f"/tmp/dlnet-chain-{i}.rpm")
         timeout = int(float(params.get("timeout_s", 3600))) + 600
-        if sc.id in ("S2", "S8"):
+        if sc.id in ("S2", "S8", "S15"):
             timeout = int(float(params.get("duration_s", params.get("budget_s", 7200)))) + 1800
         if sc.id == "S7":
             versions = params["chain"]
@@ -300,7 +323,12 @@ def finish_row(
     sc: Scenario, limits: dict, rc: int, out: str, t0: float, art_dir: Path, t
 ) -> Outcome:
     metrics, bad, done = parse_markers(out)
-    status, why = judge(limits, metrics, bad, done, rc)
+    skip = skip_reason(out)
+    if skip:
+        return Outcome(
+            sc, "SKIPPED", skip, metrics, rsc.tail(out, 10), out, round(time.time() - t0, 1)
+        )
+    status, why = judge(limits, metrics, bad, done, rc, out)
     (art_dir / sc.id).mkdir(parents=True, exist_ok=True)
     t.download("/tmp/dlnet-stress-art/.", art_dir / sc.id)
     reason = f"{time.time() - t0:.0f}s" if status == "PASS" else "; ".join(why)
@@ -404,7 +432,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--target", choices=["container"], default="container")
     ap.add_argument("--select", help="comma-separated rows, e.g. S1,S4")
     ap.add_argument("--long", action="store_true", help="also run the long rows (S2, S8)")
-    ap.add_argument("--duration", type=int, help="seconds: shortens S2 and the S8 budget")
+    ap.add_argument("--soak", action="store_true", help="also run the soak row (S15, six hours)")
+    ap.add_argument("--gpu", action="store_true", help="also run the rows that need a GPU (S10)")
+    ap.add_argument("--duration", type=int, help="seconds: shortens S2, S15 and the S8 budget")
     ap.add_argument("--memory", help="memory limit of the containers (S4 default: thresholds.yaml)")
     ap.add_argument("--update-via", choices=["dnf", "dlnet"], default="dnf",
                     help="S7: how the last step updates (dlnet = `dlnet update --yes`)")  # fmt: skip
@@ -453,6 +483,16 @@ def main(argv: list[str] | None = None) -> int:
             for sc in chosen:
                 if sc.long and not args.long:
                     results.append(Outcome(sc, "SKIPPED", "long row: pass --long to run it"))
+                    continue
+                if sc.soak and not args.soak:
+                    results.append(
+                        Outcome(sc, "SKIPPED", "soak row (hours): pass --soak to run it")
+                    )
+                    continue
+                if sc.gpu and not args.gpu:
+                    results.append(
+                        Outcome(sc, "SKIPPED", "needs a GPU in the container: pass --gpu")
+                    )
                     continue
                 print(f"[{sc.id}] {sc.title}", flush=True)
                 chain: list[Path] = []

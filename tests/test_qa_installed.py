@@ -171,15 +171,15 @@ def test_snapshot_detects_every_kind_of_difference(tmp_path):
 
 
 def test_snapshot_outcome_is_a_fail_on_any_difference():
-    same = {"#rpm": "2.15.0-1", "x": "f 1 1.0"}
+    same = {"#rpm": "2.15.0-1", ".dlnet/x": "f 1 1.0"}
     assert rm.snapshot_outcome(same, dict(same), ()).status == "PASS"
-    o = rm.snapshot_outcome(same, {**same, "x": "f 2 1.0"}, ())
+    o = rm.snapshot_outcome(same, {**same, ".dlnet/x": "f 2 1.0"}, ())
     assert (
         o.status == "FAIL"
         and "changed the owner's machine" in o.reason
         and o.scenario["id"] == "GUARD-owner-files"
     )
-    many = {f"p{i}": "f 1 1" for i in range(12)}
+    many = {f".dlnet/p{i}": "f 1 1" for i in range(12)}
     assert "more" in rm.snapshot_outcome({}, many, ()).reason
 
 
@@ -739,3 +739,103 @@ def test_snapshot_failure_and_sample_note(monkeypatch, tmp_path):
         ]
     )
     assert "PW sample: 1 rows, seed 3" in next(tmp_path.glob("matrix-*-installed.md")).read_text()
+
+
+# ------------------------------------------------------------------ watched paths and other programs
+
+
+def snap(**paths):
+    return {k.replace("__", "/").replace("_dot_", "."): v for k, v in paths.items()}
+
+
+def test_a_desktop_program_changing_its_own_files_is_not_a_fail():
+    before = {"#rpm": "2.15.0-1", ".config/fcitx5/conf": "f 1 1.0"}
+    after = {
+        "#rpm": "2.15.0-1",
+        ".config/fcitx5/conf": "f 2 2.0",
+        ".config/mozilla/firefox/p/prefs.js": "f 9 9.0",
+    }
+    failing, other = guard.compare_split(before, after)
+    assert failing == []
+    assert [o.split(": ")[1].split(" ")[0] for o in other] == [
+        ".config/fcitx5/conf",
+        ".config/mozilla/firefox/p/prefs.js",
+    ]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".dlnet/state.json",
+        ".config/dlnet/x",
+        ".cache/dlnet/y",
+        ".local/share/dlnet/z",
+        ".local/bin/dlnet",
+        ".local/share/applications/dlnet.desktop",
+        ".local/share/icons/hicolor/dlnet.png",
+        ".bashrc",
+        ".zshrc",
+        ".profile",
+        ".gitconfig",
+        ".config/git/config",
+        ".claude.json",
+        ".claude/settings.json",
+        ".codex/config.toml",
+        ".gemini/settings.json",
+        ".cursor/mcp.json",
+        ".config/Code/User/mcp.json",
+        ".config/Claude/claude_desktop_config.json",
+        "dlnet-workspace/runs/a",
+        "dlnet-projects/p/data",
+    ],
+)
+def test_a_path_dlnet_can_write_is_watched(path):
+    failing, other = guard.compare_split({}, {path: "f 1 1.0"})
+    assert len(failing) == 1 and other == [], path
+
+
+def test_any_new_changed_or_removed_path_with_dlnet_in_the_name_fails():
+    for key in (".config/other/DLNet-cache", "Downloads/dlnet-2.15.0.rpm"):
+        assert guard.compare_split({}, {key: "f 1 1"})[0]
+        assert guard.compare_split({key: "f 1 1"}, {key: "f 2 1"})[0]
+        assert guard.compare_split({key: "f 1 1"}, {})[0]
+
+
+def test_the_login_folder_of_the_owner_is_watched_too():
+    key = ".claude-work/settings.json"
+    assert guard.compare_split({}, {key: "f 1 1"})[0] == []
+    assert guard.compare_split({}, {key: "f 1 1"}, watched=(".claude-work",))[0]
+    assert guard.home_relative(["/home/o/.claude-work", "/elsewhere/x", ""], "/home/o") == [
+        ".claude-work"
+    ]
+
+
+def test_the_package_state_and_ignore_rules_still_apply():
+    assert guard.compare_split({"#rpm": "1"}, {"#rpm": "2"})[0]
+    assert guard.compare_split({}, {".config/a/b": "f"}, ignore=(".config/a",)) == ([], [])
+    assert guard.compare_split({"#absent .bashrc": "absent"}, {})[0]
+
+
+def test_the_snapshot_covers_everything_a_row_can_write():
+    script = guard.snapshot_script()
+    for p in (
+        ".bashrc",
+        ".gitconfig",
+        ".local/bin",
+        ".local/share/applications",
+        ".local/share/icons",
+        ".cursor",
+    ):
+        assert p in script, p
+
+
+def test_snapshot_outcome_lists_the_other_changes_without_failing():
+    other = {f".config/fcitx5/f{i}": "f 1 1" for i in range(30)}
+    o = rm.snapshot_outcome({"#rpm": "1"}, {"#rpm": "1", **other}, ())
+    assert o.status == "PASS"
+    assert o.metrics["other_changes"] == 30 and len(o.metrics["other_paths"]) == 20
+    assert "30 changed by other programs" in o.reason
+    row = rm.to_row(o, "matrix")
+    assert row["metrics"]["other_changes"] == 30
+    bad = rm.snapshot_outcome({}, {".dlnet/x": "f 1 1", **other}, ())
+    assert bad.status == "FAIL" and ".dlnet/x" in bad.reason and "fcitx5" not in bad.reason

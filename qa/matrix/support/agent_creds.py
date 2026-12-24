@@ -39,13 +39,18 @@ def _strip(cli: str, doc: dict) -> tuple[dict, float | None]:
     return {**doc, "tokens": tokens}, _jwt_exp(str(tokens.get("access_token", "")))
 
 
-def prepare(cli: str, real_home, scratch_home, need_seconds: float, now: float | None = None):
-    """Copy the login. Returns (ok, why); `why` never contains any part of a secret."""
+def prepare(
+    cli: str, real_home, scratch_home, need_seconds: float, now: float | None = None, source=None
+):
+    """Copy the login. Returns (ok, why); `why` never contains any part of a secret.
+
+    `source`: the folder that holds the login (the login shell's CLAUDE_CONFIG_DIR / CODEX_HOME);
+    default `<real_home>/.claude` or `.codex`. It is only read."""
     if cli not in FILES:
         return False, f"{cli} has no login that can be copied safely"
     now = time.time() if now is None else now
     folder, name = FILES[cli]
-    src = Path(real_home) / folder / name
+    src = (Path(source) if source else Path(real_home) / folder) / name
     if not src.is_file():
         return False, f"no login found for {cli}"
     try:
@@ -73,8 +78,10 @@ def remove(cli: str, scratch_home) -> None:
 
 
 @contextlib.contextmanager
-def scoped(cli: str, real_home, scratch_home, need_seconds: float, now: float | None = None):
+def scoped(
+    cli: str, real_home, scratch_home, need_seconds: float, now: float | None = None, source=None
+):
     try:
-        yield prepare(cli, real_home, scratch_home, need_seconds, now)
+        yield prepare(cli, real_home, scratch_home, need_seconds, now, source)
     finally:
         remove(cli, scratch_home)
