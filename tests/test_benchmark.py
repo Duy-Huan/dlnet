@@ -537,6 +537,10 @@ def test_the_closing_row_has_the_accuracy_of_every_class_for_classification_only
     reg = _trainer(torch.nn.Linear(6, 1), task="regression")
     reg.evaluate("va")
     assert core.per_class_recall(reg, "va") is None
+    bare = type("Bare", (), {})()  # a trainer of another kind: no data, no prediction kept
+    assert core.per_class_recall(bare, "va") is None
+    silent = _trainer(net)
+    assert core.per_class_recall(silent, "va") is None
     dense = _trainer(net)
     dense.data["y_raw"]["va"] = np.zeros(
         (4, 3, 3), dtype=int

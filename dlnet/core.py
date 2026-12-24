@@ -929,11 +929,13 @@ def preflight(tr, model) -> None:
 
 def per_class_recall(tr, split: str) -> dict | None:
     """Accuracy of every class on a split of a classification task (one label per sample), from the
-    last `tr.evaluate(split)`; None for any other task."""
-    y = tr.data["y_raw"][split]
-    if tr.data["task"] != "classification" or getattr(y, "ndim", 0) != 1:
+    last `tr.evaluate(split)`; None for any other task or a trainer that keeps no prediction."""
+    data, pred = getattr(tr, "data", None), getattr(tr, "last_pred", None)
+    if data is None or pred is None or data["task"] != "classification":
+        return None  # another kind of task, or a trainer whose evaluate() keeps no prediction
+    y = data["y_raw"][split]
+    if getattr(y, "ndim", 0) != 1:
         return None
-    pred = tr.last_pred
     return {str(c): float(np.mean(pred[y == c] == c)) for c in np.unique(y)}
 
 
