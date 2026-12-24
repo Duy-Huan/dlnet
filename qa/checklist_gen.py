@@ -545,6 +545,124 @@ ROWS: list[Row] = [
             "mcp:resume": "no MCP tool uninstalls",
         },
     ),
+    Row(
+        "novelty",
+        "Is this network known already (`dlnet novelty`)",
+        fixed_entry={"cli:works": ("CLI-novelty",)},
+        human={
+            "cli:wrong": H(
+                "Run `dlnet novelty <package>` with a folder that is not a package.",
+                "One English line names the input and what to give; exit code is not 0; nothing is written.",
+            ),
+            "cli:resume": H(
+                "Run `dlnet novelty <package>`, press Ctrl-C while it works, run it again.",
+                "The second run finishes with the same answer as an uninterrupted run.",
+            ),
+            "ui:works": H(
+                "Open the form of `dlnet novelty` in the dashboard and run it.",
+                "The answer lists the nearest known designs and what was not seen, as the CLI does",
+            ),
+            "mcp:works": H(
+                "Ask the connected AI agent to call `dlnet_novelty` on the same input.",
+                "The answer lists the nearest known designs and what was not seen, as the CLI does",
+            ),
+            "mcp:wrong": H(
+                "Call `dlnet_novelty` with a folder that is not a package.",
+                "The tool answers with an error that names the input and what to give; the server keeps running.",
+            ),
+        },
+        why={
+            "mcp:resume": "it is one quick call: there is nothing to resume",
+            "ui:resume": "it is one quick call: there is nothing to resume",
+        },
+    ),
+    Row(
+        "pack",
+        "Research pack a reviewer can check (`dlnet pack`)",
+        fixed_entry={"cli:works": ("CLI-pack",)},
+        human={
+            "cli:wrong": H(
+                "Run `dlnet pack <run>` with a run folder that does not exist.",
+                "One English line names the input and what to give; exit code is not 0; nothing is written.",
+            ),
+            "cli:resume": H(
+                "Run `dlnet pack <run>`, press Ctrl-C while it works, run it again.",
+                "The second run finishes with the same answer as an uninterrupted run.",
+            ),
+            "ui:works": H(
+                "Open the form of `dlnet pack` in the dashboard and run it.",
+                "The pack folder is written and `dlnet pack --check` says it is complete",
+            ),
+            "mcp:works": H(
+                "Ask the connected AI agent to call `dlnet_pack` on the same input.",
+                "The pack folder is written and `dlnet pack --check` says it is complete",
+            ),
+            "mcp:wrong": H(
+                "Call `dlnet_pack` with a run folder that does not exist.",
+                "The tool answers with an error that names the input and what to give; the server keeps running.",
+            ),
+        },
+        why={
+            "mcp:resume": "a quick call: run it again",
+            "ui:resume": "a quick call: run it again",
+        },
+    ),
+    Row(
+        "benchmark",
+        "Your own network against the baselines (`dlnet benchmark`)",
+        fixed_entry={"cli:works": ("CLI-benchmark",)},
+        human={
+            "cli:wrong": H(
+                "Run `dlnet benchmark <run> --model <file>` with a model file that does not define a network.",
+                "One English line names the input and what to give; exit code is not 0; nothing is written.",
+            ),
+            "cli:resume": H(
+                "Run `dlnet benchmark <run> --model <file>`, press Ctrl-C while it works, run it again.",
+                "The second run finishes with the same answer as an uninterrupted run.",
+            ),
+            "ui:works": H(
+                "Open the form of `dlnet benchmark` in the dashboard and run it.",
+                "One table ranks your network among the baselines of the run, same epochs",
+            ),
+            "mcp:works": H(
+                "Ask the connected AI agent to call `dlnet_benchmark` on the same input.",
+                "One table ranks your network among the baselines of the run, same epochs",
+            ),
+            "mcp:wrong": H(
+                "Call `dlnet_benchmark` with a model file that does not define a network.",
+                "The tool answers with an error that names the input and what to give; the server keeps running.",
+            ),
+        },
+        why={
+            "mcp:resume": "the training can be resumed with `dlnet trials resume`; the table is rebuilt from it",
+            "ui:resume": "the training can be resumed with `dlnet trials resume`; the table is rebuilt from it",
+        },
+    ),
+    Row(
+        "exp-check",
+        "Check an experiment before merging (`dlnet exp check`)",
+        fixed_entry={"cli:works": ("CLI-exp",)},
+        human={
+            "cli:wrong": H(
+                "Run `dlnet exp check <id>` with an experiment id that does not exist.",
+                "One English line names the input and what to give; exit code is not 0; nothing is written.",
+            ),
+            "cli:resume": H(
+                "Run `dlnet exp check <id>`, press Ctrl-C while it works, run it again.",
+                "The second run finishes with the same answer as an uninterrupted run.",
+            ),
+            "ui:works": H(
+                "Open the form of `dlnet exp` in the dashboard and run it.",
+                "The check lists what passes and what blocks the merge, as the CLI does",
+            ),
+        },
+        why={
+            "mcp:works": "no MCP tool for this command; the CLI cell is the proof",
+            "mcp:wrong": "no MCP tool for this command",
+            "mcp:resume": "it is one quick check: run it again",
+            "ui:resume": "it is one quick check: run it again",
+        },
+    ),
 ]
 
 

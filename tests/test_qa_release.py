@@ -195,7 +195,7 @@ def test_host_facts_have_no_person_or_machine():
         and f["memory_gb"] == 16.0
         and f["gpu"] == "NVIDIA GeForce RTX 3060"
     )
-    assert set(f) == {"os", "kernel", "cpus", "memory_gb", "gpu"}
+    assert set(f) == {"os", "kernel", "cpus", "memory_gb", "gpu", "account"}
     assert qres.host_facts("", None, 0, "")["gpu"] == "none"
 
 
@@ -608,9 +608,7 @@ def test_agent_stage_only_with_the_flag(tmp_path, monkeypatch):
     )
     assert rq.stage_agent(ctx).state == qres.PASS
     s = rq.agent_scenario()
-    assert (
-        guard.audit_script(s["steps"]) == [] and "REAL_HOME/.claude/.credentials.json" in s["steps"]
-    )
+    assert guard.audit_script(s["steps"]) == [] and "agent_exp.py" in s["steps"]
 
 
 def test_regression_stage_runs_the_reg_scenarios_through_the_matrix_engine(tmp_path, monkeypatch):
@@ -722,7 +720,9 @@ def test_a_full_run_writes_results_summary_and_checklist(run_env, monkeypatch):
     assert "Verdict: not stable" in text and "release-qa:" in text and "| matrix | PASS |" in text
     assert "alice" not in text and "mybox" not in (out / "results.json").read_text()
     assert (out / "checklist.md").read_text().startswith("# QA checklist - DLNet 2.15.0")
-    assert all(s["log"] == f"stages/{s['name']}.log" for s in doc["stages"])  # no path of this machine
+    assert all(
+        s["log"] == f"stages/{s['name']}.log" for s in doc["stages"]
+    )  # no path of this machine
     assert (
         sorted(p.name for p in (out / "stages").iterdir())
         == sorted(f"{n}.log" for n in qres.STAGES if n != "update") + []
@@ -749,9 +749,7 @@ def test_resume_skips_the_stages_that_finished_and_reruns_the_blocked(run_env, m
 
     monkeypatch.setitem(rq.STAGE_FUNCS, "gpu", boom)
     work = str(tmp_path / "w")
-    assert (
-        rq.main(["--work", work], box=box) == rq.EXIT_REFUSED
-    )  # BLOCKED -> 3 (FAIL 1 does not win over it: max)
+    assert rq.main(["--work", work], box=box) == 1  # a FAIL wins over the BLOCKED stage
     st = json.loads((tmp_path / "w" / "state.json").read_text())
     assert (
         st["stages"]["gpu"]["state"] == "FAIL"

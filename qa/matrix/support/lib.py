@@ -55,6 +55,24 @@ def sh(argv, env=None, timeout=300, cwd=None, inp=None):
     return r.returncode, (r.stdout or "") + (r.stderr or "")
 
 
+def container_id(pid="self") -> str | None:
+    """The `libpod-<64 hex>` id in /proc/<pid>/cgroup, or None (private cgroup namespace, gone)."""
+    import re
+
+    try:
+        text = Path(f"/proc/{pid}/cgroup").read_text()
+    except OSError:
+        return None
+    m = re.search(r"libpod-([0-9a-f]{64})", text)
+    return m.group(1) if m else None
+
+
+def in_my_container(pid) -> bool:
+    """False only for a process proven to belong to ANOTHER container (Toolbx shares host pids)."""
+    mine, theirs = container_id("self"), container_id(pid)
+    return mine is None or theirs is None or mine == theirs
+
+
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))

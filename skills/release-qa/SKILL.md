@@ -5,7 +5,7 @@ triggers: release QA, installed, toolbox, stable, results.json, verdict, dlnet u
 ---
 # Release QA on the installed product
 
-Read `qa/PROCESS.md` (one page) first. Run: `python qa/release_qa.py --level quick|standard|full [--resume] [--agent]`.
+Read `qa/PROCESS.md` (one page) first. Run: `python qa/release_qa.py --level quick|standard|full [--resume] [--agent]`. It runs as your own user in the container (`--user NAME`; uid 0 is refused unless `--user root`), and exit 1 = a FAIL, 3 = refused or BLOCKED.
 
 1. A new version is out: run `--level quick` (it does `dlnet update` first). Before announcing it: `standard`. Before the word *stable*: `full --agent` (the GPU stage needs the owner's GPU environment; the agent stage spends AI quota, so ask).
 2. Never run the old `run_matrix.py --target toolbox` against the owner's container: it refuses when DLNet is installed. Never use `pkill`; stop only a PID you started. Rows that install or remove something run in fresh containers by themselves.

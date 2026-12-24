@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures as cf
 import datetime
+import getpass
 import json
 import os
 import random
@@ -293,9 +294,16 @@ class InstalledTarget(Target):
     guarded = True
     BODY = "\n#QA-BODY\n"  # in front: the runner's own prelude (trusted); after: audited
 
-    def __init__(self, container: str = "ai-agents", run_id: str | None = None) -> None:
+    def __init__(
+        self,
+        container: str = "ai-agents",
+        run_id: str | None = None,
+        account: guard.Account | None = None,
+    ) -> None:
         super().__init__()
         self.container = container
+        self.account = account
+        self.nonroot = account.non_root if account is not None else True
         self.run_id = run_id or f"{os.getpid()}-{int(time.time())}"
         self.base = f"/tmp/dlnet-qa-run-{self.run_id}"
         self.support_in = f"{self.base}/support"
@@ -309,10 +317,10 @@ class InstalledTarget(Target):
             guard.check_script(body)
         else:
             guard.check_script(script)
-        return rs.sh(["podman", "exec", self.container, "bash", "-lc", script], timeout)
+        return rs.sh(guard.exec_argv(self.container, self.account, script), timeout)
 
     def start(self, pkgs, install_rpm=True):
-        rc, out = rs.sh(["podman", "exec", self.container, "bash", "-lc", "command -v dlnet"], 60)
+        rc, out = rs.sh(guard.exec_argv(self.container, self.account, "command -v dlnet"), 60)
         if rc:
             raise RuntimeError(
                 f"DLNet is not installed in {self.container}: nothing to test (this target never "
@@ -323,9 +331,23 @@ class InstalledTarget(Target):
             raise RuntimeError(f"cannot create the scratch folder {self.base}: {out[-200:]}")
 
     def upload(self, src, dest):
+        """`podman cp` makes root-owned files. A folder the user made holds them, flat and without
+        caches, so the user can delete every one of them again."""
         if not dest.startswith("/tmp/dlnet-qa"):
             raise RuntimeError(f"refusing to copy outside the scratch folder: {dest}")
-        rc, out = podman(["cp", str(src), f"{self.container}:{dest}"], 300)
+        src = Path(src)
+        staging = Path(tempfile.mkdtemp(prefix="dlnet-qa-upload.", dir=mount_tmp()))
+        try:
+            if src.is_dir():
+                self.exec(f"mkdir -p {dest}", 60)
+                for f in src.iterdir():
+                    if f.is_file():
+                        shutil.copy2(f, staging / f.name)
+                rc, out = podman(["cp", f"{staging}/.", f"{self.container}:{dest}"], 300)
+            else:
+                rc, out = podman(["cp", str(src), f"{self.container}:{dest}"], 300)
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
         if rc:
             raise RuntimeError(f"cannot copy {src}: {out}")
 
@@ -364,7 +386,7 @@ def prelude(t: Target, scratch: str, real_home: str, extra: dict[str, str]) -> s
                 "ANTHROPIC_*|OPENAI_*|GEMINI_*|HF_*|WANDB_*|XDG_*) unset $v;; esac; done"
             ),
             'export DLNET_WORKSPACE="$SCRATCH/ws" CLAUDE_CONFIG_DIR="$HOME/.claude"',
-            'export CODEX_HOME="$HOME/.codex" PYTHONDONTWRITEBYTECODE=1',
+            'export CODEX_HOME="$HOME/.codex" PYTHONDONTWRITEBYTECODE=1 TORCHINDUCTOR_CACHE_DIR="$SCRATCH/torchinductor"',
             guard.SHELL_GUARDS,
         ]
         return "\n".join(lines) + InstalledTarget.BODY
@@ -462,6 +484,39 @@ def look_for(t: Target, need: str, ctx: dict) -> str:
     if need == "upgrade":
         return "an update path run needs a fresh container (--target container --upgrade-from X)"
     return f"unknown need {need!r}"
+
+
+def detect_absent(t: Target, sup: str) -> set[str]:
+    """Inventory keys and scenario prefixes the INSTALLED version does not have (it may be older
+    than the QA tools): `cli:<cmd>`, `ui:form:<cmd>`, `mcp:tool:<name>`. Empty when unknown."""
+    rc, out = t.exec(f'dlnet run-script "{sup}/capabilities.py"', 300)
+    m = re.search(r"CAPABILITIES (\{.*\})", out)
+    if rc or not m:
+        return set()
+    have = json.loads(m.group(1))
+    inv = json.loads((HERE / "inventory.json").read_text(encoding="utf-8"))
+    absent: set[str] = set()
+    for key in inv:
+        parts = key.split(":")
+        if parts[0] == "cli" and parts[1] not in ("dlnet",) and parts[1] not in have["commands"]:
+            absent.add(f"cli:{parts[1]}")
+        elif parts[0] == "ui" and parts[1] == "form" and parts[2] not in have["commands"]:
+            absent.add(f"ui:form:{parts[2]}")
+        elif key.startswith("mcp:tool:") and parts[2] not in have["tools"]:
+            absent.add(key)
+    return absent
+
+
+def is_absent(key: str, absent: set[str]) -> bool:
+    return any(key == a or key.startswith(a + ":") for a in absent)
+
+
+def filtered_inventory(absent: set[str], dest: Path) -> Path:
+    inv = json.loads((HERE / "inventory.json").read_text(encoding="utf-8"))
+    dest.write_text(
+        json.dumps({k: v for k, v in inv.items() if not is_absent(k, absent)}), encoding="utf-8"
+    )
+    return dest
 
 
 MISSING = re.compile(r"FEATURE MISSING:? ?(.*)")
@@ -593,6 +648,13 @@ def _run_scenario(sc: dict, t: Target, ctx: dict, cache: dict, art_dir: Path) ->
         return Outcome(sc, "NOT RUN", "human tier: " + sc["reason"])
     if sc["tier"] == "agent" and not ctx.get("agent"):
         return Outcome(sc, "NOT RUN", "agent tier: pass --agent (needs logged-in CLIs)")
+    if ctx.get("absent") and sc["group"] == "CLI":
+        cmd = sc["id"].removeprefix("CLI-")
+        if f"cli:{cmd}" in ctx["absent"]:
+            return Outcome(
+                sc, "SKIPPED",
+                f"`dlnet {cmd}` is not in the installed version (the QA tools are newer)",
+            )  # fmt: skip
     for need in sc["needs"]:
         why = probe_need(t, need, cache, ctx)
         if why:
@@ -620,7 +682,9 @@ def _run_scenario(sc: dict, t: Target, ctx: dict, cache: dict, art_dir: Path) ->
         if fresh:
             fresh.start(ctx["pkgs"], install_rpm=not sc["isolated"])
             fresh.upload(SUPPORT_DIR, SUPPORT_IN)
-            fresh.upload(HERE / "inventory.json", f"{SUPPORT_IN}/inventory.json")
+            fresh.upload(
+                ctx.get("inventory", HERE / "inventory.json"), f"{SUPPORT_IN}/inventory.json"
+            )
         try:
             getattr(host, "audit", lambda body: None)(sc["steps"] + "\n" + sc["cleanup"])
         except guard.GuardViolation as e:
@@ -842,6 +906,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--container", default="ai-agents", help="installed / toolbox target: the container name"
     )
+    ap.add_argument("--user", help="installed target: the container user to run as (default: you)")
     ap.add_argument("--sample", type=int, help="run only N pairwise (PW) rows, chosen with --seed")
     ap.add_argument("--seed", type=int, default=0, help="seed of --sample (printed in the report)")
     ap.add_argument(
@@ -891,11 +956,21 @@ def main(argv: list[str] | None = None) -> int:
         if not shutil.which("podman"):
             print("error: podman is not installed", file=sys.stderr)
             return 2
+        account = None
+        if args.target == "installed":
+            try:
+                account = guard.resolve_account(
+                    lambda cmd, timeout=600: rs.sh(cmd, timeout),
+                    args.container, args.user, getpass.getuser(),
+                )  # fmt: skip
+            except guard.AccountError as e:
+                print(f"error: {e}", file=sys.stderr)
+                return 2
         tmp = Path(tempfile.mkdtemp(prefix="dlnet-qm-dl-", dir=mount_tmp()))
         t: Target = (
             ContainerTarget(keep=args.keep)
             if args.target == "container"
-            else InstalledTarget(args.container)
+            else InstalledTarget(args.container, account=account)
             if args.target == "installed"
             else ToolboxTarget(args.container)
         )
@@ -915,7 +990,14 @@ def main(argv: list[str] | None = None) -> int:
             t.start(pkgs, install_rpm=not args.upgrade_from)
             sup = getattr(t, "support_in", SUPPORT_IN)
             t.upload(SUPPORT_DIR, sup)
-            t.upload(HERE / "inventory.json", f"{sup}/inventory.json")
+            inv_path = HERE / "inventory.json"
+            if getattr(t, "guarded", False):
+                ctx["absent"] = detect_absent(t, sup)
+                inv_path = filtered_inventory(ctx["absent"], tmp / "inventory.json")
+                ctx["inventory"] = inv_path
+                if ctx["absent"]:
+                    env["not in the installed version"] = ", ".join(sorted(ctx["absent"]))
+            t.upload(inv_path, f"{sup}/inventory.json")
             if args.upgrade_from:
                 (tmp / "old").mkdir()
                 if args.upgrade_from_rpm:

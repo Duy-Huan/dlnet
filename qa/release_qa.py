@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import getpass
 import json
 import os
 import re
@@ -93,17 +94,25 @@ class Box:
     """The container that holds the owner's DLNet. Everything goes through `podman exec`; a script is
     audited first (no package change, no sudo, no kill by pattern, no write outside the scratch folder)."""
 
-    def __init__(self, name: str, run=rs.sh):
-        self.name, self.run = name, run
+    def __init__(self, name: str, run=None, account: guard.Account | None = None):
+        self.name, self._run, self.account = name, run, account
+
+    @property
+    def run(self):
+        return self._run or rs.sh  # looked up late, so a test can replace rs.sh
+
+    def argv(self, script: str) -> list[str]:
+        """Every exec runs as the owner (not the root of `podman exec`), in their home."""
+        return guard.exec_argv(self.name, self.account, script)
 
     def sh(self, script: str, timeout: int = 300) -> tuple[int, str]:
         guard.check_script(script)
-        return self.run(["podman", "exec", self.name, "bash", "-lc", script], timeout)
+        return self.run(self.argv(script), timeout)
 
     def owner_cmd(self, key: str, timeout: int, env: str = "") -> tuple[int, str]:
         """One of UPDATE_COMMANDS, nothing else: the update stage's only way to change the install."""
         cmd = UPDATE_COMMANDS[key]  # KeyError = a command nobody allowed
-        return self.run(["podman", "exec", self.name, "bash", "-lc", f"{env}{cmd}"], timeout)
+        return self.run(self.argv(f"{env}{cmd}"), timeout)
 
 
 # ------------------------------------------------------------------ state
@@ -162,6 +171,12 @@ class Ctx:
     version: str = ""
     rpm: Path | None = None
     log_file: Path | None = None
+
+    @property
+    def ignore(self) -> list[str]:
+        """`--ignore` plus the paths found to change by themselves (kept in the state, so a resumed
+        run has them too)."""
+        return [*self.args.ignore, *self.state.data["run"].get("noise", [])]
 
     def say(self, text: str) -> None:
         print(text, flush=True)
@@ -226,7 +241,7 @@ def guarded(ctx: Ctx, name: str, fn) -> StageResult:
     """Run a stage between two snapshots of the owner's package and files; a difference is a FAIL."""
     before = snapshot(ctx.box)
     res = fn(ctx)
-    diffs = guard.compare(before, snapshot(ctx.box), tuple(ctx.args.ignore))
+    diffs = guard.compare(before, snapshot(ctx.box), tuple(ctx.ignore))
     row = qres.Row(f"GUARD-{name}", qres.PASS if not diffs else qres.FAIL, 0.0,
                    f"{len(before)} entries unchanged" if not diffs else "the stage changed the owner's machine: " + "; ".join(diffs[:8]),
                    name)  # fmt: skip
@@ -235,6 +250,25 @@ def guarded(ctx: Ctx, name: str, fn) -> StageResult:
         res.state = qres.FAIL
         res.reason = (res.reason + "; " if res.reason else "") + row.reason
     return res
+
+
+def find_noise(box: Box, interval: int = 30) -> tuple[list[str], list[str]]:
+    """Two snapshots `interval` seconds apart with no QA running. A path that moved is noise (a
+    running AI CLI writes its history): its folder (or the file) becomes an ignore. A path of
+    DLNet's own state or a workspace is never ignored: it means a DLNet process of the owner works."""
+    first = snapshot(box)
+    time.sleep(interval)
+    second = snapshot(box)
+    noisy: set[str] = set()
+    protected: list[str] = []
+    for key in sorted(set(first) | set(second)):
+        if key.startswith("#") or first.get(key) == second.get(key):
+            continue
+        if any(key == q or key.startswith(q + "/") for q in guard.PROTECTED):
+            protected.append(key)
+        else:
+            noisy.add(key.rsplit("/", 1)[0] if "/" in key else key)
+    return sorted(noisy), protected
 
 
 # ------------------------------------------------------------------ net probe (outside DLNet)
@@ -324,7 +358,7 @@ def stage_update(ctx: Ctx) -> StageResult:
         ),
     )
     ctx.say(out4)
-    diffs = guard.compare(before, snapshot(ctx.box), tuple(ctx.args.ignore))
+    diffs = guard.compare(before, snapshot(ctx.box), tuple(ctx.ignore))
     rows.append(qres.Row("UPDATE-doctor", qres.PASS if rc4 == 0 and not diffs else qres.FAIL, time.time() - t0,
                          ("all good" if rc4 == 0 else f"exit {rc4}: {out4.strip()[-200:]}") + (f"; changed: {'; '.join(diffs[:5])}" if diffs else ""), "update"))  # fmt: skip
     if rc4 or diffs:
@@ -333,6 +367,14 @@ def stage_update(ctx: Ctx) -> StageResult:
 
 
 def stage_checklist(ctx: Ctx) -> StageResult:
+    noisy, protected = find_noise(ctx.box)
+    if protected:
+        return StageResult(
+            qres.BLOCKED,
+            f"refused: {', '.join(protected[:4])} changes while no QA runs: a DLNet process of yours "
+            "is working (a dashboard, a training or an agent). Stop it, then run with --resume.",
+        )
+    ctx.state.data["run"]["noise"] = noisy
     bad = checklist_gen.problems()
     gaps = checklist_gen.gaps()
     fresh = (
@@ -358,8 +400,10 @@ def matrix_cmd(ctx: Ctx, rows_json: Path) -> list[str]:
         cmd += ["--sample", str(p["sample"])]
     if ctx.rpm:
         cmd += ["--rpm", str(ctx.rpm)]
-    for ig in ctx.args.ignore:
+    for ig in ctx.ignore:
         cmd += ["--ignore", ig]
+    if ctx.box.account is not None:
+        cmd += ["--user", ctx.box.account.name]
     if ctx.args.agent:
         cmd += ["--agent"]
     return cmd
@@ -411,7 +455,7 @@ def run_scenario_dicts(
 ) -> list[qres.Row]:
     """Run scenario dicts on the installed product with the matrix runner's own engine (scratch
     HOME, audit, shell guards, BLOCKED probe), in this process."""
-    t = rm.InstalledTarget(ctx.box.name)
+    t = rm.InstalledTarget(ctx.box.name, account=ctx.box.account)
     rows: list[qres.Row] = []
     try:
         t.start({})
@@ -532,9 +576,9 @@ def stage_gpu(ctx: Ctx) -> StageResult:
 
 def agent_scenario() -> dict:
     return {"id": "AGENT-exp", "group": "AGENT", "tier": "automated", "title": "a real AI agent runs one experiment", "needs": [],
-            "isolated": False, "serial": False, "image": None, "timeout": 3000, "pending": None, "reason": "", "human_steps": "", "cleanup": "",
-            "steps": ('mkdir -p "$HOME/.claude"; cp "$REAL_HOME/.claude/.credentials.json" "$HOME/.claude/" 2>/dev/null\n'
-                      'dlnet run-script "$SUPPORT/agent_exp.py"'), "expect": ["exit 0", "stdout contains: AGENT DONE"]}  # fmt: skip
+            "isolated": False, "serial": False, "image": None, "timeout": 3000, "pending": None, "reason": "", "human_steps": "",
+            "cleanup": 'rm -f "$HOME/.claude/.credentials.json" "$HOME/.codex/auth.json"',
+            "steps": 'dlnet run-script "$SUPPORT/agent_exp.py"', "expect": ["exit 0", "stdout contains: AGENT DONE"]}  # fmt: skip
 
 
 def stage_agent(ctx: Ctx) -> StageResult:
@@ -566,6 +610,7 @@ def host_info(box: Box) -> dict:
         int(cpus.strip()) if cpus.strip().isdigit() else None,
         int(kb.group(1)) if kb else 0,
         gpu,
+        non_root=box.account is None or box.account.non_root,
     )
 
 
@@ -609,7 +654,33 @@ def installed_build(box: Box) -> str:
     return out.strip() if rc == 0 else ""
 
 
-def render_summary(doc: dict, ctx_level: str, plan: dict) -> str:
+def not_tested(rows: list[dict], most: int = 8) -> list[str]:
+    """The rows that did not run, grouped by reason, so a gap is never a surprise."""
+    out = ["## Not tested", ""]
+    for state, head in (
+        (qres.SKIPPED, "SKIPPED"),
+        (qres.NOT_RUN, "NOT RUN (needs a person, the human tier, or a flag)"),
+    ):
+        groups: dict[str, list[str]] = {}
+        for r in rows:
+            if r["state"] == state:
+                groups.setdefault(r["reason"] or "no reason given", []).append(r["id"])
+        if not groups:
+            if state == qres.SKIPPED:
+                out += ["Nothing was skipped.", ""]
+            continue
+        out += [f"**{head}**", ""]
+        for reason, ids in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+            more = f", and {len(ids) - most} more" if len(ids) > most else ""
+            n = len(ids)
+            out.append(
+                f"- {reason} ({n} row{'s' if n != 1 else ''}): {', '.join(ids[:most])}{more}"
+            )
+        out.append("")
+    return out
+
+
+def render_summary(doc: dict, ctx_level: str, plan: dict, noise=(), ignored=()) -> str:
     v = doc["verdict"]
     run = doc["run"]
     lines = [
@@ -647,6 +718,14 @@ def render_summary(doc: dict, ctx_level: str, plan: dict) -> str:
             f"| {r['id']} | {r['state']} | {r['reason'].replace('|', '/')[:240]} |" for r in bad
         ]
         lines.append("")
+    lines += not_tested(doc["rows"])
+    if noise or ignored:
+        lines += [
+            "## Paths that change by themselves", "",
+            ("Each path below changes by itself while no QA runs (or you named it with `--ignore`), "
+             "so the guards ignore it. DLNet's own folders are never listed here."), "",
+            *[f"- `{p}`" for p in [*ignored, *noise]], "",
+        ]  # fmt: skip
     lines += [
         "Files: `results.json` (every row), `checklist.md` (the checklist matrix filled from this run; human cells stay open), `stages/` (one log per stage).",
         "",
@@ -669,7 +748,18 @@ def stage_report(ctx: Ctx, started: str) -> StageResult:
         if not summary.is_file() or "release-qa:" in summary.read_text(encoding="utf-8")[:80]
         else out / "summary-release-qa.md"
     )
-    target.write_text(scrub(render_summary(doc, ctx.args.level, ctx.plan)), encoding="utf-8")
+    target.write_text(
+        scrub(
+            render_summary(
+                doc,
+                ctx.args.level,
+                ctx.plan,
+                ctx.state.data["run"].get("noise", []),
+                ctx.args.ignore,
+            )
+        ),
+        encoding="utf-8",
+    )
     logs = out / "stages"
     logs.mkdir(exist_ok=True)
     for f in (ctx.work / "logs").glob("*.log"):
@@ -702,6 +792,10 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "--container", default="ai-agents", help="the Toolbx container with the installed DLNet"
     )
+    ap.add_argument(
+        "--user",
+        help="the container user to run as (default: you, when the container has that user)",
+    )
     ap.add_argument("--no-update", action="store_true", help="skip the update stage")
     ap.add_argument("--agent", action="store_true", help="run the agent stage (costs the AI quota)")
     ap.add_argument(
@@ -733,7 +827,6 @@ def parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None, box: Box | None = None) -> int:
     args = parser().parse_args(argv)
     work = args.work or CACHE / re.sub(r"[^\w.-]", "_", args.container)
-    box = box or Box(args.container)
     lock = guard.ContainerLock(args.container)
     if not lock.acquire():
         print(
@@ -742,6 +835,19 @@ def main(argv: list[str] | None = None, box: Box | None = None) -> int:
         )
         return EXIT_REFUSED
     try:
+        if box is None:
+            if not shutil.which("podman"):
+                print("error: podman is not installed", file=sys.stderr)
+                return 2
+            try:
+                account = guard.resolve_account(
+                    lambda cmd, timeout=600: rs.sh(cmd, timeout),
+                    args.container, args.user, getpass.getuser(),
+                )  # fmt: skip
+            except guard.AccountError as e:
+                print(f"error: {e}", file=sys.stderr)
+                return 2
+            box = Box(args.container, account=account)
         state = State(work / "state.json")
         unfinished = bool(state.data["stages"]) and state.stage_state("report") != qres.PASS
         if unfinished and not (args.resume or args.restart):
@@ -754,9 +860,6 @@ def main(argv: list[str] | None = None, box: Box | None = None) -> int:
             shutil.rmtree(work, ignore_errors=True)
             state = State(work / "state.json")
         (work / "logs").mkdir(parents=True, exist_ok=True)
-        if not shutil.which("podman") and box.run is rs.sh:
-            print("error: podman is not installed", file=sys.stderr)
-            return 2
         plan = LEVELS[args.level]
         ctx = Ctx(args, box, work, state, plan)
         started = state.data["run"].setdefault(
@@ -788,11 +891,7 @@ def main(argv: list[str] | None = None, box: Box | None = None) -> int:
 
         def refused(name: str) -> bool:
             st = state.data["stages"].get(name, {})
-            return (
-                name == "update"
-                and st.get("state") == qres.BLOCKED
-                and "refused" in st.get("reason", "")
-            )
+            return st.get("state") == qres.BLOCKED and st.get("reason", "").startswith("refused")
 
         body = ["update", *STAGE_FUNCS]
         for name in body:
@@ -813,9 +912,9 @@ def main(argv: list[str] | None = None, box: Box | None = None) -> int:
                 run_stage(name, " (again: it was blocked by the environment)")
         run_stage("report")
         states = [state.stage_state(n) for n in body]
-        return max(
-            1 if st == qres.FAIL else EXIT_REFUSED if st == qres.BLOCKED else 0 for st in states
-        )
+        if qres.FAIL in states:  # a FAIL is never hidden by a BLOCKED
+            return 1
+        return EXIT_REFUSED if qres.BLOCKED in states else 0
     finally:
         lock.release()
 

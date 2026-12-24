@@ -83,7 +83,8 @@ class Scrubber:
         (re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+"), "<email>"),
         (re.compile(r"\b(gh[pousr]_|github_pat_|sk-|xox[bp]-)[A-Za-z0-9_-]{10,}"), "<token>"),
         (re.compile(r"(?i)\b(bearer|token)[ =:]+[A-Za-z0-9._~+/-]{16,}"), r"\1 <token>"),
-        (re.compile(r"\b(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}(?:\.\d{1,3}){1,2}\b"), "<lan-address>"),
+        # a private IPv4 address has FOUR octets; "10.2.1" is a version number
+        (re.compile(r"(?<![\d.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}(?![\d]|\.\d)"), "<lan-address>"),
         (re.compile(r"/(?:var/)?home/[^/\s\"'`:]+"), "<home>"),
         (re.compile(r"/Users/[^/\s\"'`:]+"), "<home>"),
     )  # fmt: skip
@@ -96,8 +97,10 @@ class Scrubber:
     def __call__(self, text: str) -> str:
         for pat, rep in self.PATTERNS:  # shapes first (an e-mail address, a home path) ...
             text = pat.sub(rep, text)
-        for term in self.terms:  # ... then the literal names
-            text = text.replace(term, "<private>")
+        for (
+            term
+        ) in self.terms:  # ... then the literal names, as whole words only ("win" is not "window")
+            text = re.sub(rf"(?<![A-Za-z0-9_]){re.escape(term)}(?![A-Za-z0-9_])", "<private>", text)
         return text
 
     @classmethod
@@ -123,7 +126,11 @@ def private_hits(text: str, *private: str) -> list[str]:
 
 
 def host_facts(
-    os_release: str = "", cpus: int | None = None, mem_kb: int = 0, gpu: str = ""
+    os_release: str = "",
+    cpus: int | None = None,
+    mem_kb: int = 0,
+    gpu: str = "",
+    non_root: bool = True,
 ) -> dict:
     """OS name and version, kernel release, CPU count, memory and GPU model; nothing that names a
     person or a machine. `os_release` is the text of /etc/os-release of the machine that is tested."""
@@ -136,6 +143,7 @@ def host_facts(
         "cpus": cpus if cpus is not None else (os.cpu_count() or 0),
         "memory_gb": round(mem_kb / 1048576, 1) if mem_kb else 0,
         "gpu": gpu.strip() or "none",
+        "account": "non-root" if non_root else "root",  # never the name
     }
 
 
@@ -166,7 +174,7 @@ def validate(doc: dict) -> list[str]:
     for key in Run.__dataclass_fields__:
         if key not in doc["run"]:
             bad.append(f"run.{key} missing")
-    for host_key in ("os", "kernel", "cpus", "memory_gb", "gpu"):
+    for host_key in ("os", "kernel", "cpus", "memory_gb", "gpu", "account"):
         if host_key not in doc["run"].get("host", {}):
             bad.append(f"run.host.{host_key} missing")
     for kind, items, fields in (

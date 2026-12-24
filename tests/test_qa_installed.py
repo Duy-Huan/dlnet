@@ -245,7 +245,15 @@ class Recorder:
         return 0, "ok\n"
 
     def exec_scripts(self, container):
-        return [c[-1] for c in self.calls if c[:3] == ["podman", "exec", container]]
+        return [c[-1] for c in self.calls if c[1] == "exec" and container in c]
+
+
+@pytest.fixture(autouse=True)
+def the_owner_account(monkeypatch):
+    """The container has a normal user (the real one is looked up with `id -u`)."""
+    monkeypatch.setattr(
+        guard, "resolve_account", lambda *a, **k: guard.Account("alice", 1000, "/home/alice")
+    )
 
 
 def make_sc(**kw):
@@ -315,7 +323,7 @@ def test_installed_target_runs_rows_in_a_scratch_folder_and_never_touches_the_pa
         assert o.status == "SKIPPED", body
     t.stop()
     assert_owner_untouched(rec)
-    prelude = rec.exec_scripts(OWNER)[3]
+    prelude = next(x for x in rec.exec_scripts(OWNER) if "QA GUARD" in x)
     assert (
         'export HOME="$SCRATCH/home"' in prelude
         and "QA GUARD" in prelude

@@ -57,6 +57,59 @@ class GuardViolation(RuntimeError):
     """A script that the installed-target runner refuses to send."""
 
 
+class AccountError(RuntimeError):
+    """The user the QA would run as cannot be used (missing in the container, or root)."""
+
+
+@dataclass
+class Account:
+    """The owner inside the container. `podman exec` runs as root there; the QA must not."""
+
+    name: str
+    uid: int
+    home: str
+
+    @property
+    def non_root(self) -> bool:
+        return self.uid != 0
+
+
+def resolve_account(run, container: str, requested: str | None, host_user: str) -> Account:
+    """The user of the container to run as: `requested` (--user), else the user who runs the script
+    when `id -u` works for that name in the container. uid 0 only when `--user root` was given."""
+    name = requested or host_user
+    rc, out = run(exec_argv(container, Account(name, 1, ""), "id -u", home=False), 60)
+    if rc != 0 or not out.strip().isdigit():
+        raise AccountError(
+            f"the container {container} has no user '{name}' (id -u failed): "
+            "run as that user's name with --user NAME"
+        )
+    uid = int(out.strip())
+    if uid == 0 and requested != "root":
+        raise AccountError(
+            f"'{name}' is uid 0 in {container}: the QA refuses to run as root there unless you "
+            "pass --user root"
+        )
+    rc, out = run(
+        exec_argv(
+            container, Account(name, uid, ""), 'getent passwd "$(id -un)" | cut -d: -f6', home=False
+        ),
+        60,
+    )
+    home = out.strip().splitlines()[-1] if rc == 0 and out.strip() else f"/home/{name}"
+    return Account(name, uid, home)
+
+
+def exec_argv(container: str, account: Account | None, script: str, home: bool = True) -> list[str]:
+    """`podman exec` as the owner, in their home, for one bash script (every exec goes through here)."""
+    flags: list[str] = []
+    if account is not None:
+        flags = ["--user", account.name]
+        if home and account.home:
+            flags += ["--workdir", account.home, "--env", f"HOME={account.home}"]
+    return ["podman", "exec", *flags, container, "bash", "-lc", script]
+
+
 @dataclass
 class Finding:
     rule: str
@@ -156,6 +209,16 @@ WATCH = (
     "dlnet-workspace", "dlnet-projects", ".local/share/dlnet", ".cache/dlnet",
 )  # fmt: skip
 PACKAGE_FILES = ("/usr/bin/dlnet", "/opt/dlnet")
+# never treated as "changes by itself": a change here while no QA runs means a DLNet process of the
+# owner is writing, and the guard can then prove nothing
+PROTECTED = (
+    ".dlnet",
+    ".config/dlnet",
+    "dlnet-workspace",
+    "dlnet-projects",
+    ".local/share/dlnet",
+    ".cache/dlnet",
+)
 
 SNAPSHOT_SCRIPT = r"""
 cd "$HOME" 2>/dev/null || exit 3
@@ -208,12 +271,24 @@ def compare(
 
 
 def owner_script() -> str:
-    """Lists the DLNet processes (without ps: only /proc): `pid<TAB>subcommand<TAB>argv0`."""
+    """Lists the DLNet processes of THIS container (without ps: only /proc): `pid<TAB>subcommand<TAB>argv0`.
+
+    A Toolbx container shares the process ids of the host, so a `dlnet ui` of another container (a QA
+    stress container) is visible here. /proc/<pid>/cgroup holds `libpod-<64 hex>`: a process whose id
+    differs from the one in /proc/self/cgroup is not ours. With no id (a private cgroup namespace)
+    nothing can be told apart and nothing is skipped. `QA_PROC` replaces /proc (for the tests).
+    """
     return r"""
+P=${QA_PROC:-/proc}
 me=$$
-for d in /proc/[0-9]*; do
-  pid=${d#/proc/}; [ "$pid" = "$me" ] && continue
+mine=$(grep -o 'libpod-[0-9a-f]\{64\}' "$P/self/cgroup" 2>/dev/null | head -1)
+for d in "$P"/[0-9]*; do
+  pid=${d#"$P"/}; [ "$pid" = "$me" ] && continue
   [ -r "$d/cmdline" ] || continue
+  if [ -n "$mine" ]; then
+    theirs=$(grep -o 'libpod-[0-9a-f]\{64\}' "$d/cgroup" 2>/dev/null | head -1)
+    [ "$theirs" = "$mine" ] || continue
+  fi
   mapfile -d '' -t a < "$d/cmdline" 2>/dev/null || continue
   [ "${#a[@]}" -gt 0 ] || continue
   exe=$(readlink "$d/exe" 2>/dev/null)

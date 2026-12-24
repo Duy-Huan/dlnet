@@ -8,7 +8,8 @@ as its message. The scripted journeys passed while a real agent could not commit
 (BUG-035..039 of 2.11.0); read the transcript in the artifacts: every refusal the agent met and every
 workaround it invented is a finding.
 
-The AI CLI's login is copied into the scratch HOME by the caller (`$HOME/.claude/.credentials.json`).
+The AI CLI's login is copied into the scratch HOME by `agent_creds` (no refresh token, mode 0600,
+only if it outlives the stage, removed afterwards even on failure; nothing of it is printed).
 `QA_AGENT_FAKE=1` puts the fake CLIs of `fake_agent.py` on PATH instead (test of the plumbing only).
 """
 
@@ -21,6 +22,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.environ.get("SUPPORT", str(Path(__file__).parent)))
+import agent_creds
 import lib
 
 R = lib.Report("AGENT")
@@ -36,37 +38,44 @@ TASK = (
 )
 
 
-def signed_in_cli() -> str | None:
+AGENTS = (("claude", ["-p", "Reply with the single word OK"]),
+          ("codex", ["exec", "Reply with the single word OK"]),
+          ("agy", ["-p", "Reply with the single word OK"]))  # fmt: skip
+
+
+def works(name: str, argv: list[str]) -> bool:
     import shutil
 
-    for name, argv in (("claude", ["-p", "Reply with the single word OK"]),
-                       ("codex", ["exec", "Reply with the single word OK"]),
-                       ("agy", ["-p", "Reply with the single word OK"])):  # fmt: skip
-        if shutil.which(name) is None:
-            continue
-        rc, out = lib.sh([name, *argv], timeout=90)
-        if rc == 0 and "ok" in out.lower():
-            return name
-    return None
+    if shutil.which(name) is None:
+        return False
+    rc, out = lib.sh([name, *argv], timeout=90)
+    return rc == 0 and "ok" in out.lower()
 
 
 def main() -> int:
     if os.environ.get("QA_AGENT_FAKE"):
         bindir = WS / "fakebin"
-        rc, out = lib.sh(
-            [
-                lib.DLNET,
-                "run-script",
-                str(Path(os.environ["SUPPORT"]) / "fake_agent.py"),
-                "install",
-                str(bindir),
-            ]
-        )
+        lib.sh([lib.DLNET, "run-script", str(Path(os.environ["SUPPORT"]) / "fake_agent.py"),
+                "install", str(bindir)])  # fmt: skip
         os.environ["PATH"] = f"{bindir}:{os.environ['PATH']}"
-    cli = signed_in_cli()
-    if cli is None:
-        print("NOT RUN: no signed-in AI CLI (claude, codex or agy) in the container")
-        return NOT_RUN
+    need = int(os.environ.get("QA_AGENT_TIMEOUT", "1500")) + 600
+    real, scratch = Path(os.environ.get("REAL_HOME", "/nonexistent")), Path.home()
+    reasons = []
+    for name, argv in AGENTS:
+        if os.environ.get("QA_AGENT_FAKE"):
+            return run(name) if works(name, argv) else NOT_RUN
+        with agent_creds.scoped(name, real, scratch, need) as (ok, why):
+            if not ok:
+                reasons.append(f"{name}: {why}")
+            elif works(name, argv):
+                return run(name)
+            else:
+                reasons.append(f"{name}: the login did not answer")
+    print("NOT RUN: no usable AI CLI login (" + "; ".join(reasons) + ")")
+    return NOT_RUN
+
+
+def run(cli: str) -> int:
     lib.sh(["git", "config", "--global", "user.email", "qa@example.invalid"])
     lib.sh(["git", "config", "--global", "user.name", "QA"])
     data = lib.make_data("tab-binary", str(WS / "data"))

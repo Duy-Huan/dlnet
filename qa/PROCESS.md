@@ -16,22 +16,27 @@ python qa/release_qa.py --resume               # a stopped run continues where i
 | `--level quick\|standard\|full` | what runs (below) |
 | `--resume` / `--restart` | continue the stopped run / forget it and start again; without one of them an unfinished run is refused |
 | `--container NAME` | the Toolbx container (default `ai-agents`) |
+| `--user NAME` | the container user to run as. Default: the user who runs the script, when the container has that user. `podman exec` runs as root in a Toolbx container, so every exec passes `--user` and `--workdir`; uid 0 is refused (exit 2) unless you pass `--user root`. The report says only "non-root" |
 | `--no-update` | skip stage 1 (test what is there) |
 | `--agent` | also the agent stage: a real AI agent runs one experiment; it spends the owner's quota |
 | `--jobs N` | parallel matrix rows (default: cores // 4, so at most half the cores; all child runners run under `nice`) |
-| `--ignore PATH` | a path under HOME that changes by itself (an app of yours); it is listed in the report |
+| `--ignore PATH` | a path under HOME that changes by itself (an app of yours); it is listed in the report. Paths found by the noise check below are added automatically |
 | `--rpm PATH` | the release rpm of the installed version for the rows that run in fresh containers (else cached or downloaded) |
 
 Stages, in this order, each with its own result (PASS, FAIL, SKIPPED, BLOCKED, NOT RUN) and log (`stages/<name>.log` in the report folder):
 
 1. **update**: refuses, with names, while a DLNet process of yours (training, dashboard, MCP server) runs in the container. Then `dlnet update --check`, `dlnet update --yes` when a newer release exists, `dlnet env setup` when `~/.dlnet/gpu` exists, `dlnet doctor`. This is the only stage that changes your install, and only through these commands. Nothing newer: it goes on with what is there.
-2. **checklist**: `qa/checklist_gen.py` spec is whole, `qa/checklist.md` is current, the number of gaps did not grow.
+2. **checklist**: first the noise check: two snapshots of your files 30 s apart with no QA running. A path that moves (an AI CLI writing its history) is reported as "changes by itself" in `summary.md` and ignored like `--ignore`; a change in `~/.dlnet`, `~/.config/dlnet` or a workspace is never ignored: the run stops with "a DLNet process of yours is working" (stop it, `--resume`). Then the checklist spec is whole, `qa/checklist.md` is current, the number of gaps did not grow.
 3. **matrix**: `qa/matrix/run_matrix.py --target installed`.
 4. **regression**: `qa/scenarios/REG-*` on the installed product (the bug-by-bug black-box checks come with milestone 2, `qa/regression.md`).
 5. **stress**: `qa/stress/run_stress.py` rows in fresh containers with the same release package.
 6. **gpu**: design, kill + resume and study on the real GPU; `~/.dlnet/gpu` is linked read-only into the scratch HOME. SKIPPED when there is no GPU environment.
 7. **agent**: `--agent` only.
 8. **report**: `qa/reports/<version>/results.json`, `summary.md`, `checklist.md`, `stages/`.
+
+Exit code: 0 all stages passed or were skipped on purpose; 1 a stage FAILed (a FAIL wins over BLOCKED); 3 refused or BLOCKED by the environment; 2 usage or account error. `summary.md` has a "Not tested" section: the SKIPPED rows grouped by reason, and the NOT RUN rows.
+
+The agent stage copies the AI CLI login into the scratch HOME without its refresh token, only when the access token outlives the stage, with mode 0600, and deletes it afterwards even on failure; it is never printed or logged. A login that is too short is NOT RUN ("start `claude` once, then --resume").
 
 ## What it never does to your machine
 
