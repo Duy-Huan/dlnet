@@ -49,7 +49,8 @@ def _json_strings(path: Path) -> list[str]:
         return []
 
 
-def _git_email() -> list[str]:
+def _git_identity() -> list[tuple[str, str]]:
+    """`(value, placeholder)` of the git `user.email` (`<email>`) and `user.name` (`<name>`)."""
     try:
         run = subprocess.run(
             ["git", "config", "--get-regexp", r"^user\.(email|name)$"],
@@ -59,7 +60,12 @@ def _git_email() -> list[str]:
         )
     except OSError:
         return []
-    return [line.split(" ", 1)[1].strip() for line in run.stdout.splitlines() if " " in line]
+    found = []
+    for line in run.stdout.splitlines():
+        key, _, value = line.partition(" ")
+        if value.strip():
+            found.append((value.strip(), "<email>" if key == "user.email" else "<name>"))
+    return found
 
 
 def _pattern(value: str) -> re.Pattern[str]:
@@ -73,6 +79,7 @@ class Private:
 
     def __init__(self) -> None:
         self.pairs: list[tuple[str, str]] = []
+        self.public: list[str] = []  # text DLNet itself writes (its URL): never taken out
 
     def add(self, value: str | None, placeholder: str) -> None:
         text = (value or "").strip()
@@ -111,31 +118,38 @@ class Private:
             if root is not None:
                 for value in _json_strings(Path(root) / "mlflow.json"):
                     me.add(value, "<mlflow>")
-        for value in _git_email():
-            me.add(value, "<email>")
+        for value, holder in _git_identity():
+            me.add(value, holder)
         me.add(os.environ.get("EMAIL"), "<email>")
         return me
 
     def clean(self, text: str, suffix: str = ".txt") -> str:
         """`text` with every known value, URL credentials, MLflow pages and (outside Python
         sources) e-mail addresses replaced."""
+        for i, keep in enumerate(self.public):  # the library's own public text is set aside
+            text = text.replace(keep, f"\x00{i}\x00")
         for value, placeholder in self.pairs:
             text = _pattern(value).sub(placeholder, text)
+        for i, keep in enumerate(self.public):
+            text = text.replace(f"\x00{i}\x00", keep)
         text = USERINFO.sub(lambda m: m.group("scheme"), text)
         text = MLFLOW_PAGE.sub("<mlflow>", text)
         return text if suffix == ".py" else EMAIL.sub("<email>", text)
 
-    def leaks(self, folder: Path) -> list[str]:
-        """The files of `folder` that still hold a known value (any file, text or not)."""
+    def leaks(self, folder: Path, skip: tuple[str, ...] = ()) -> list[str]:
+        """The files of `folder` that still hold a known value (any file, text or not), except the
+        `skip` files (the library's own public text) and the public strings."""
         found = []
         text_needles = [(_pattern(v), what) for v, what in self.pairs]
         raw_needles = [(v.encode("utf-8"), what) for v, what in self.pairs if len(v) >= BINARY]
         for path in sorted(Path(folder).rglob("*")):
-            if not path.is_file():
+            if not path.is_file() or path.relative_to(folder).as_posix() in skip:
                 continue
             data = path.read_bytes()
             if path.suffix.lower() in TEXT:
                 text = data.decode("utf-8", errors="replace")
+                for keep in self.public:
+                    text = text.replace(keep, "")
                 hit = next((w for n, w in text_needles if n.search(text)), None)
             else:
                 hit = next((w for n, w in raw_needles if n in data), None)

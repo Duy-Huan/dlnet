@@ -46,6 +46,10 @@ from .pack_private import Private
 from .service import ServiceError
 
 TOOLS = ("manifest.py", "pack_verify.py")
+DLNET_URL = "https://github.com/Duy-Huan/DLNet"  # public text DLNet writes: never taken out
+# written from the library's own data (catalog, THIRD_PARTY.md): the name of an author in them is
+# public, even when it is also the git user.name of this machine
+LIBRARY_FILES = ("CITATION.bib", "MODULES.md", "modules.json")
 SKIP_NAMES = {"__pycache__", ".git", ".ipynb_checkpoints"}
 SKIP_SUFFIX = {".pyc", ".tmp", ".part"}
 SKIP_FILES = {"last.pt"}  # the checkpoint of an interrupted run: optimizer state, not a result
@@ -360,7 +364,7 @@ def bibtex(rows: list[dict]) -> str:
         (
             f"@software{{dlnet,\n  title = {{DLNet: design deep learning baselines from data}},\n"
             f"  author = {{{{DLNet contributors}}}},\n  version = {{{__version__}}},\n  year = {{{year}}},\n"
-            "  url = {https://github.com/Duy-Huan/DLNet}\n}\n"
+            "  url = {" + DLNET_URL + "}\n}\n"
         )
     ]
     by_source: dict[str, dict] = {}
@@ -443,7 +447,7 @@ def split_of(pkg: Path, flags: list[str], paths: dict[str, Path]) -> dict | None
         work, out = Path(tmp) / "pkg", Path(tmp) / "split.json"
         shutil.copytree(pkg, work)
         run = subprocess.run(
-            [sys.executable, "train.py", *pack_verify.fill_flags(flags, paths, "cpu")],
+            [*pack_verify.python_cmd(), "train.py", *pack_verify.fill_flags(flags, paths, "cpu")],
             cwd=work,
             env=pack_verify.child_env({"DLNET_PACK": f"splits:{out}"}),
             capture_output=True,
@@ -861,7 +865,8 @@ def reproduce_md(pack: dict, notice: str) -> str:
         lines += [f"> **{notice}**", ""]
     lines += [
         (
-            f"This folder is a research pack ({kind}) made by DLNet {pack['dlnet']}. Everything a "
+            f"This folder is a research pack ({kind}) made by DLNet {pack['dlnet']} ({DLNET_URL}). "
+            "Everything a "
             "reviewer needs is in it. You do not need DLNet or an account to check the numbers; "
             "you need Python, PyTorch and the data file(s) below."
         ),
@@ -941,7 +946,8 @@ def reproduce_md(pack: dict, notice: str) -> str:
             "",
             (
                 "A design run is checked by running the search again (`dlnet design`, needs "
-                f"`pip install dlnet=={pack['dlnet']}`), because its numbers come from the search. "
+                f"DLNet {pack['dlnet']}, the release of that number at {DLNET_URL}), because its "
+                "numbers come from the search. "
                 "The exported networks in `run/top*/` are standalone: `python train.py -h` in one of them."
             ),
             "",
@@ -1035,6 +1041,7 @@ def build(
     try:
         folders = [ws_root, project] + ([what] if isinstance(what, Path) else [])
         private = Private.collect(folders, ws_root)
+        private.public = [DLNET_URL]
         say(f"packing {kind} {what.name if isinstance(what, Path) else what}")
         if kind == "run":
             part = build_run(what, work, private, given, with_data, ws_root)  # type: ignore[arg-type]
@@ -1098,13 +1105,14 @@ def _finish(work: Path, kind: str, part: dict, private: Private, ws_root: Path) 
     for path in sorted(
         work.rglob("*")
     ):  # what DLNet wrote itself is cleaned too (a --context text)
-        if path.is_file() and path.relative_to(work).parts[0] != "tools":
+        rel = path.relative_to(work)
+        if path.is_file() and rel.parts[0] != "tools" and rel.as_posix() not in LIBRARY_FILES:
             private.copy(path, path)  # (a file that is not text is left as it is)
     for pkg in work.rglob(
         "MANIFEST.sha256.json"
     ):  # text was cleaned: the packages are sealed again
         manifest.seal(pkg.parent)
-    leaks = private.leaks(work)
+    leaks = private.leaks(work, skip=LIBRARY_FILES)
     if leaks:
         raise _bad(
             "private text was left in " + ", ".join(leaks[:5]) + ": the pack was not written "

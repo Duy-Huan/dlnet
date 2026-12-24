@@ -946,7 +946,9 @@ def report_final(tr) -> None:
     track = track_dir()
     if track is not None:
         params = sum(p.numel() for p in tr.model.parameters())
-        env = env_info(tr.device)  # what a research pack needs to pick the tolerance of a number
+        env = env_info(
+            getattr(tr, "device", "cpu")
+        )  # what a research pack needs to pick the tolerance of a number
         track_row(track, {"final": True, "val": val, "test": test, "params": params, "env": env})
         (track / "result.json").write_text(
             json.dumps(_json_safe({"val": val, "test": test, "params": params, "env": env}))

@@ -206,6 +206,17 @@ def child_env(extra: dict | None = None) -> dict:
     return env
 
 
+def python_cmd() -> list[str]:
+    """Python for the scripts of a package or a project (`train.py`): the installed DLNet (frozen)
+    has no separate python and runs them with `run-script`."""
+    return [sys.executable, "run-script"] if getattr(sys, "frozen", False) else [sys.executable]
+
+
+def dlnet_cmd() -> list[str]:
+    """DLNet as a subprocess: `python -m dlnet`, or the installed program itself (frozen)."""
+    return [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-m", "dlnet"]
+
+
 def fill(args: list[str], paths: Mapping[str, Path | str]) -> list[str]:
     """`args` with `{data}`, `{gt}` and `{out}` replaced by the files (also inside `--data={data}`)."""
     out = []
@@ -236,7 +247,7 @@ def run_package(pack: Path, unit: dict, flags: list[str], scratch: Path, mode: s
         shutil.copy2(pack / unit["preprocess"], pkg / "preprocess.json")
         extra["DLNET_PACK"] = f"eval:{pkg / 'model.pt'}"
     proc = subprocess.run(
-        [sys.executable, "train.py", *flags],
+        [*python_cmd(), "train.py", *flags],
         cwd=pkg,
         env=child_env(extra),
         capture_output=True,
@@ -320,7 +331,7 @@ def check_split(pack: dict, folder: Path, paths: dict, scratch: Path, device: st
     shutil.copytree(folder / sp["package"], work)
     out = scratch / "split.json"
     proc = subprocess.run(
-        [sys.executable, "train.py", *fill_flags(sp["flags"], paths, device)],
+        [*python_cmd(), "train.py", *fill_flags(sp["flags"], paths, device)],
         cwd=work,
         env=child_env({"DLNET_PACK": f"splits:{out}"}),
         capture_output=True,
@@ -423,7 +434,7 @@ def check_project(
     steps += [["scripts/eval.py", proj["exp"]]] if tested else []
     for step in steps:
         say(f"  {mode}: python {' '.join(step)} --seeds {' '.join(seeds)}")
-        cmd = [sys.executable, *step, "--seeds", *seeds, "--device", device]
+        cmd = [*python_cmd(), *step, "--seeds", *seeds, "--device", device]
         proc = subprocess.run(
             cmd, cwd=work, env=child_env(), capture_output=True, text=True, check=False
         )
@@ -483,14 +494,14 @@ def check_replay(pack: dict, paths: dict, scratch: Path, device: str, say) -> li
                 "design",
                 SKIP,
                 f"needs DLNet {pack['dlnet']} "
-                f"(pip install dlnet=={pack['dlnet']}): the search itself is not standalone",
+                f"(the release of that number): the search itself is not standalone",
             )
         ]
     out_dir = scratch / "replay"
     argv = fill(rep["argv"], {**paths, "out": out_dir})
     say(f"  retrain: dlnet design (budget {rep['budget']})")
     proc = subprocess.run(
-        [sys.executable, "-m", "dlnet", *argv, "--device", device],
+        [*dlnet_cmd(), *argv, "--device", device],
         env=child_env(),
         capture_output=True,
         text=True,
@@ -532,6 +543,8 @@ def check_replay(pack: dict, paths: dict, scratch: Path, device: str, say) -> li
 
 
 def _no_dlnet() -> bool:
+    if getattr(sys, "frozen", False):  # the installed program is DLNet
+        return False
     proc = subprocess.run([sys.executable, "-c", "import dlnet"], capture_output=True, check=False)
     return proc.returncode != 0
 

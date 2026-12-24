@@ -215,8 +215,12 @@ def build(
                  "patch": patch, "scale": int(scale), "degradation": degradation,
                  "n_train": len(parts[0]), "n_val": len(parts[1]), "n_test": len(parts[2])},
     }  # fmt: skip
-    d["split"] = {"unit": "cube" if by_cube else "tile", "train": order[0], "val": order[1],
-                  "test": order[2]}  # what `dlnet pack` stores: the row numbers of every part
+    d["split"] = {
+        "unit": "cube" if by_cube else "tile",
+        "train": order[0],
+        "val": order[1],
+        "test": order[2],
+    }  # what `dlnet pack` stores: the row numbers of every part
     if fusion:
         d["preprocess"].update(fusion=True, msi_bands=int(msi_bands), response=resp.tolist())
         d["info"]["msi_bands"] = int(msi_bands)

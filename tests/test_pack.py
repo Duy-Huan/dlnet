@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import stat
+import sys
 import zipfile
 from pathlib import Path
 
@@ -560,3 +561,14 @@ def test_train_full_scores_stored_weights_without_training(tmp_path, monkeypatch
     with pytest.raises(SystemExit) as stop:
         core.train_full(fresh, data, 0.01, 0.0, 16, 3, seed=0, device="cpu", amp="off")
     assert stop.value.code == 0 and (tmp_path / "sp.json").is_file()
+
+
+def test_the_installed_program_runs_scripts_with_run_script_and_is_itself_dlnet(monkeypatch):
+    """The frozen program's sys.executable is `dlnet`: it has no separate python (BUG-025)."""
+    exe = sys.executable
+    assert pack_verify.python_cmd() == [exe]
+    assert pack_verify.dlnet_cmd() == [exe, "-m", "dlnet"]
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert pack_verify.python_cmd() == [exe, "run-script"]
+    assert pack_verify.dlnet_cmd() == [exe]
+    assert pack_verify._no_dlnet() is False

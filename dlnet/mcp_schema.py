@@ -130,7 +130,9 @@ OUTPUTS = {
     "dlnet_trial_control": out(),
     "dlnet_sweep": out(),
     "dlnet_study": out({"id": S, "status": S, "analysis": O}),
-    "dlnet_pack": out({**JOB, "pack": S, "kind": S, "files": I, "report": O, "ok": {"type": ["boolean", "null"]}}),
+    "dlnet_pack": out(
+        {**JOB, "pack": S, "kind": S, "files": I, "report": O, "ok": {"type": ["boolean", "null"]}}
+    ),
     "dlnet_predict": out({**JOB, "predictions": S, "bytes": {"type": ["integer", "null"]}}),
     "dlnet_paper": out({**JOB, "output": S}),
     "dlnet_archive": out({"path": S, "bytes": I}, ["path"]),

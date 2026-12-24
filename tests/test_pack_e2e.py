@@ -1079,10 +1079,14 @@ def test_the_private_values_of_a_machine_include_lists_in_state_files_and_git_id
     state = tmp_path / "ui.json"
     state.write_text(json.dumps({"tokens": ["tok-aaaaaaaa", {"x": "tok-bbbbbbbb"}], "n": 3}))
     monkeypatch.setenv("DLNET_UI_STATE", str(state))
-    monkeypatch.setattr(pack_private, "_git_email", lambda: ["someone@lab.example"])
+    monkeypatch.setattr(
+        pack_private,
+        "_git_identity",
+        lambda: [("someone@lab.example", "<email>"), ("Some One", "<name>")],
+    )
     me = pack_private.Private.collect([tmp_path])  # no workspace
-    cleaned = me.clean("tok-aaaaaaaa tok-bbbbbbbb someone@lab.example")
-    assert cleaned == "<token> <token> <email>"
+    cleaned = me.clean("tok-aaaaaaaa tok-bbbbbbbb someone@lab.example by Some One")
+    assert cleaned == "<token> <token> <email> by <name>"
 
 
 def test_a_machine_without_git_or_a_state_file_that_is_not_json_has_nothing_to_add(
@@ -1094,6 +1098,31 @@ def test_a_machine_without_git_or_a_state_file_that_is_not_json_has_nothing_to_a
         raise OSError("no git")
 
     monkeypatch.setattr(pack_private.subprocess, "run", no_git)
-    assert pack_private._git_email() == []
+    assert pack_private._git_identity() == []
     (tmp_path / "bad.json").write_text("{not json")
     assert pack_private._json_strings(tmp_path / "bad.json") == []
+
+
+# the owner of the DLNet URL; an author named in MODULES.md
+@pytest.mark.parametrize("who", ["Duy-Huan", "rasbt"])
+def test_a_git_name_equal_to_a_public_name_leaves_the_library_text_alone_but_not_a_log(
+    world, tmp_path, monkeypatch, who
+):
+    """The owner of DLNet's own URL, or an author named in MODULES.md, is the user of this machine:
+    the citation and the module list are the library's public text and are written as they are;
+    the same name in a note copied from the machine is taken out (as `<name>`)."""
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".gitconfig").write_text(f"[user]\n\tname = {who}\n\temail = me@lab.example\n")
+    monkeypatch.setenv("HOME", str(home))
+    for k in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "EMAIL", "USER", "LOGNAME"):
+        monkeypatch.delenv(k, raising=False)
+    src = copy_pack(world["root"] / "runs" / "r", tmp_path / "r")
+    (src / "notes.md").write_text(f"written by {who}, me@lab.example\n")
+    out = tmp_path / "pk"
+    assert run("pack", src, "--workspace", world["root"], "--out", out, "--data", world["csv"]) == 0
+    assert "https://github.com/Duy-Huan/DLNet" in (out / "CITATION.bib").read_text()
+    assert "https://github.com/Duy-Huan/DLNet" in (out / "REPRODUCE.md").read_text()
+    assert "rasbt/deeplearning-models MLP" in (out / "MODULES.md").read_text()
+    assert "rasbt/deeplearning-models MLP" in (out / "modules.json").read_text()
+    assert (out / "run" / "notes.md").read_text() == "written by <name>, <email>\n"
