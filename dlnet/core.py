@@ -714,6 +714,7 @@ class Trainer:
             pred = ((out - X.float().cpu()) ** 2).flatten(1).mean(1).numpy()
         else:
             pred = out.argmax(1).numpy()
+        self.last_pred = pred  # `report_final` derives the per-class accuracies from it
         return compute_metrics(d["y_raw"][split], pred, d["task"], d["primary"], d.get("scale", 1))
 
 
@@ -771,6 +772,8 @@ def train_full(
         tr.restore(torch.load(arg, map_location="cpu", weights_only=True))
         tr.history = []
         return tr, None
+    if os.environ.get("DLNET_PREFLIGHT") == "1":  # `dlnet benchmark`: check only, train nothing
+        preflight(tr, model)
     warm = max(1, epochs // 20)
 
     def factor(e):  # e = epochs finished
@@ -937,19 +940,55 @@ def truncate_metrics(folder, epoch: int) -> None:
     os.replace(tmp, f)
 
 
+def preflight(tr, model) -> None:
+    """`DLNET_PREFLIGHT=1`: one forward and backward pass on a real batch of the training split,
+    then exit without training. A network that carries `dlnet_preflight` (the wrapper of a user's
+    network, dlnet/benchmark_wrapper.py) does the checks and says what to change; any other
+    network just has to survive the pass. The last stdout line is `DLNET_PREFLIGHT {json}`."""
+    check = getattr(model, "dlnet_preflight", None)
+    if check is None:
+        n = min(tr.batch, len(tr.data["Xtr"]))
+        xb, yb = (
+            tr.batch_of(tr.split("Xtr"), torch.arange(n)),
+            tr.batch_of(tr.split("ytr"), torch.arange(n)),
+        )
+        tr.model.train()
+        tr._batch_loss(xb, yb).backward()
+        res = {"ok": True, "batch_shape": list(xb.shape), "warnings": []}
+    else:
+        res = check(tr)
+    print("DLNET_PREFLIGHT " + json.dumps(res), flush=True)
+    raise SystemExit(0 if res["ok"] else 3)
+
+
+def per_class_recall(tr, split: str) -> dict | None:
+    """Accuracy of every class on a split of a classification task (one label per sample), from the
+    last `tr.evaluate(split)`; None for any other task or a trainer that keeps no prediction."""
+    data, pred = getattr(tr, "data", None), getattr(tr, "last_pred", None)
+    if data is None or pred is None or data["task"] != "classification":
+        return None  # another kind of task, or a trainer whose evaluate() keeps no prediction
+    y = data["y_raw"][split]
+    if getattr(y, "ndim", 0) != 1:
+        return None
+    return {str(c): float(np.mean(pred[y == c] == c)) for c in np.unique(y)}
+
+
 def report_final(tr) -> None:
     """The last lines of train.py: print the validation and test scores (as always) and, when the run
     is tracked, record them as the closing row of metrics.jsonl."""
-    val, test = tr.evaluate("va"), tr.evaluate("te")
+    val = tr.evaluate("va")
+    per_class = {"val": per_class_recall(tr, "va")}
+    test = tr.evaluate("te")
+    per_class["test"] = per_class_recall(tr, "te")
     print("val :", val)
     print("test:", test)
     track = track_dir()
     if track is not None:
         params = sum(p.numel() for p in tr.model.parameters())
-        env = env_info(
-            getattr(tr, "device", "cpu")
-        )  # what a research pack needs to pick the tolerance of a number
-        track_row(track, {"final": True, "val": val, "test": test, "params": params, "env": env})
+        # the environment: what a research pack needs to pick the tolerance of a number
+        env = env_info(getattr(tr, "device", "cpu"))
+        track_row(track, {"final": True, "val": val, "test": test, "params": params, "env": env,
+                          "per_class": per_class})  # fmt: skip
         (track / "result.json").write_text(
             json.dumps(_json_safe({"val": val, "test": test, "params": params, "env": env}))
         )

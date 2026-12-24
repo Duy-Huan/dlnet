@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import envsetup, manifest, service, trials
+from . import benchmark, envsetup, manifest, service, trials
 from .service import ServiceError
 
 
@@ -244,6 +244,54 @@ class LabTools:
                                title=f"pack {'verify ' if verify else ''}{self.ws.rel(folder)}",
                                extra={"pack": self.ws.rel(folder), "verify": verify})  # fmt: skip
         return self._wait(job, a, progress, cancelled)
+
+    def tool_benchmark(self, a, progress, cancelled):
+        from . import benchmark_model, benchmark_stats
+
+        act, bs = a.get("action", "list"), self.benchmarks
+        if act == "list":
+            return {"benchmarks": bs.listing()}
+        if act == "template":
+            if not a.get("kind"):
+                raise ServiceError(
+                    "template needs `kind` (tabular, image, series or hsi)",
+                    error_id="E-ARGS-INVALID",
+                )
+            head = "".join(f"# {x}".rstrip() + "\n" for x in benchmark_model.INTERFACE.splitlines())
+            return {"file": head + "\n" + benchmark_model.template(a["kind"])}
+        if act in ("check", "start"):
+            models = a.get("model") or []
+            if not models:
+                raise ServiceError(f"{act} needs `model` (FILE.py:Name)", error_id="E-ARGS-INVALID")
+            for m in (
+                models
+            ):  # your file runs with the rights of this server: a client must not have written it
+                path = self.ws.path(m.rpartition(":")[0], must_exist=True)
+                # the files it imports from its folder run too
+                used = list(benchmark.bm.local_files(path).values()) if self.ws.sandbox else []
+                for u in used:
+                    if not self.ws.write_protected(u):
+                        raise ServiceError(
+                            f"{self.ws.rel(u)}: this server runs your network's files, so they must be in "
+                            "models/ (a folder a client cannot write): put them there yourself, then name "
+                            "the file as models/FILE.py:Name",
+                            error_id="E-PATH-REFUSED")  # fmt: skip
+            if not a.get("against") or not a.get("data"):
+                raise ServiceError(f"{act} needs `against` and `data`", error_id="E-ARGS-INVALID")
+            hp = {k: a[k] for k in benchmark.HP_KEYS if a.get(k) not in (None, "")}
+            self._check_hp_epochs(hp)
+            if act == "check":
+                return {"checks": bs.check(models, a["against"], a["data"], hp, a.get("model_arg"))}
+            grid = a.get("lr_grid") or benchmark.LR_GRID
+            return bs.start(models, a["against"], a["data"], hp, int(a.get("seeds", benchmark.DEFAULT_SEEDS)),
+                            a.get("model_arg"), a.get("lr"), a.get("tune", True) is not False, grid, a.get("name"))  # fmt: skip
+        if not a.get("benchmark"):
+            raise ServiceError(f"{act} needs `benchmark`", error_id="E-ARGS-INVALID")
+        name = a["benchmark"]
+        if act == "show":
+            g = bs.get(name)
+            return {**g, "markdown": benchmark_stats.markdown(g, g["analysis"])}
+        return {"export": lambda: bs.export(name), "cancel": lambda: bs.cancel(name)}[act]()
 
     @staticmethod
     def _rank_of(g: dict) -> dict:

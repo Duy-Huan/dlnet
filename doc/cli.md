@@ -479,6 +479,39 @@ write one folder (and zip) with everything behind a result, that a reviewer can 
 | `--report` |  |  | verify: also write the report as JSON to FILE |
 | `--json` |  |  | print JSON (for scripts and AI) |
 
+## `dlnet benchmark`
+
+your own network (a plain PyTorch file) against the baselines of a run: same split, epochs and seeds, paired statistics, a table for the paper (benchmarks/<name>/ of the workspace; also in the dashboard and as an MCP tool)
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `action` |  | `run` | run (default) = train and compare, resumable; check = the preflight only; show \| export \| cancel NAME; list (one of: run, check, show, export, cancel, list) |
+| `name` |  |  | show \| export \| cancel: the benchmark name |
+| `--workspace` |  | `.` | the workspace folder (default: $DLNET_WORKSPACE, else the current folder) |
+| `--json` |  |  | print JSON (for scripts and AI) |
+| `--template` |  |  | print a working network file for this data kind (and the interface it follows), then stop (one of: tabular, image, hsi, series) |
+| `--model` |  |  | your network: a class or function in a plain PyTorch file, called Name(in_dim, out_dim); repeat for several (the first is the one the others are compared with) |
+| `--model-arg` |  |  | an argument your class or function declares, e.g. width=64 |
+| `--against` |  |  | the baselines: a run folder of `dlnet design` (its packages and classical references) or a package; repeat for several; they must share one data recipe |
+| `--data` |  |  | the data file of the workspace (the one the baselines were designed on) |
+| `--target` |  |  | target column of a CSV |
+| `--x-key` |  |  | inputs of a .npz |
+| `--y-key` |  |  | targets of a .npz |
+| `--cube-key` |  |  | variable of the cube in a .mat |
+| `--gt-key` |  |  | variable of the ground truth |
+| `--gt` |  |  | ground-truth file of a hyperspectral cube |
+| `--epochs` |  |  | epochs of EVERY network (default: the recipe of the first baseline) |
+| `--device` |  |  | auto \| cpu \| cuda \| cuda:1 \| mps |
+| `--amp` |  |  | precision (one of: auto, off, bf16, fp16) |
+| `--seeds` |  | `5` | seeds per network (default 5, at least 3) |
+| `--lr` |  |  | fix the learning rate of YOUR network (no search for it); the baselines are still searched and the report says so |
+| `--lr-grid` |  | `0.0003,0.001,0.003` | learning rates every network is tried at (validation only, on a tuning seed), comma separated |
+| `--no-tune` |  |  | no learning-rate search: each baseline keeps the rate of its design, yours the rate of the first baseline (or --lr) |
+| `--wd` |  |  | weight decay of every network (default: each baseline its own, yours the first baseline's) |
+| `--batch` |  |  | batch size of every network |
+| `--jobs` |  | `1` | trainings at the same time |
+| `--run-name` |  |  | benchmark name (default: made from the settings, so the same command goes on) |
+
 ## `dlnet env`
 
 scan this machine's GPU and install the PyTorch build that fits it (into DLNET_ENV_DIR; in the container /workspace/.env)
