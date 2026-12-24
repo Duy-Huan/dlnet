@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import time
 from pathlib import Path
 
 import numpy as np
@@ -24,19 +23,19 @@ def _new_trainer(cfg, data, seed, build_fn):
 
 class Heartbeat:
     """At most one progress line a minute for a loop that says nothing until it ends: the first
-    rung of a two-hour search trains for a quarter of an hour (BUG-049)."""
-
-    EVERY = 60.0  # seconds
+    rung of a two-hour search trains for a quarter of an hour (BUG-049). The minute is shared with
+    the line that the training itself writes (`clock.report_to`)."""
 
     def __init__(self, log, what: str, total: int) -> None:
         self.log, self.what, self.total = log, what, total
-        self.done, self.best, self.last = 0, -math.inf, time.monotonic()
+        self.done, self.best = 0, -math.inf
+        clock.said()
 
     def tick(self, val: float) -> None:
         """One more candidate has the validation score `val`."""
         self.done, self.best = self.done + 1, max(self.best, val)
-        if time.monotonic() - self.last >= self.EVERY:
-            self.last = time.monotonic()
+        if clock.due():
+            clock.said()
             self.log(f"{self.what}: {self.done}/{self.total} trained; best val={self.best:.4f}")
 
 

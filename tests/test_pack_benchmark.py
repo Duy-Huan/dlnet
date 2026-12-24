@@ -130,6 +130,10 @@ def test_the_checker_inside_the_pack_runs_without_dlnet_and_says_the_table_needs
     moved = copy_pack(bm["pack"], tmp_path / "else" / "pack")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "DLNET", "MLFLOW"))}
     env.update(HOME=str(tmp_path / "home"), USERPROFILE=str(tmp_path / "home"))
+    # a machine without DLNet, also where it is installed (CI): the first `dlnet` found is this one
+    (tmp_path / "without").mkdir()
+    (tmp_path / "without" / "dlnet.py").write_text("raise ImportError('not on this machine')\n")
+    env["PYTHONPATH"] = str(tmp_path / "without")
     p = subprocess.run([sys.executable, "-I", "reproduce.py", "--quick", "--data", str(bm["csv"])],
                        cwd=moved, env=env, capture_output=True, text=True, timeout=900, check=False)  # fmt: skip
     assert p.returncode == 3, p.stdout + p.stderr
@@ -231,8 +235,11 @@ def test_a_path_inside_the_users_code_is_reported_and_never_edited(
     err = capsys.readouterr().err
     assert "your network's files hold private text" in err and "blocks.py" in err
     doc = json.loads((out / "pack.json").read_text())
-    (found,) = [f for f in doc["benchmark"]["user_code"]["private"] if f["file"] == "blocks.py"]
-    assert found["kind"] in ("<home>", "<folder>")
+    # one line per kind: where the temporary folder names the user (CI) that is a second kind
+    kinds = {
+        f["kind"] for f in doc["benchmark"]["user_code"]["private"] if f["file"] == "blocks.py"
+    }
+    assert kinds & {"<home>", "<folder>"}, kinds
     assert "home-of-the-author" in (out / "packages" / "original" / "blocks.py").read_text()
     assert "never edited" in (out / "REPRODUCE.md").read_text()
     # everything else of the pack is clean

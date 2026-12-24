@@ -219,51 +219,209 @@ ENV = {"device": "cpu", "threads": 1, "torch": "2.9", "cuda": None, "gpu": None}
 
 
 def test_exact_needs_the_same_kind_of_machine():
-    assert pack_verify.rule_of(ENV, ENV) == "exact"
-    assert pack_verify.rule_of(ENV, {**ENV, "threads": 4}) == "spread"
-    assert pack_verify.rule_of({**ENV, "threads": 4}, {**ENV, "threads": 4}) == "spread"
-    assert pack_verify.rule_of(ENV, {**ENV, "torch": "2.10"}) == "spread"
-    assert pack_verify.rule_of(ENV, {**ENV, "device": "cuda"}) == "spread"
-    assert pack_verify.rule_of(ENV, {**ENV, "cuda": "12.1"}) == "spread"
-    assert pack_verify.rule_of(None, ENV) == "spread" and pack_verify.rule_of(ENV, {}) == "spread"
+    exact = pack_verify.same_machine
+    assert exact(ENV, ENV)
+    assert not exact(ENV, {**ENV, "threads": 4})
+    assert not exact({**ENV, "threads": 4}, {**ENV, "threads": 4})
+    assert not exact(ENV, {**ENV, "torch": "2.10"})
+    assert not exact(ENV, {**ENV, "device": "cuda"})
+    assert not exact(ENV, {**ENV, "cuda": "12.1"})
+    assert not exact(None, ENV) and not exact(ENV, {})
     gpu = {"device": "cuda", "threads": 8, "torch": "2.9", "cuda": "12.1", "gpu": "RTX 3060"}
-    assert pack_verify.rule_of(gpu, gpu) == "exact"  # one GPU: the thread count does not matter
-    assert pack_verify.rule_of(gpu, {**gpu, "gpu": "RTX 4090"}) == "spread"
-    assert pack_verify.rule_of({**gpu, "gpu": None}, {**gpu, "gpu": None}) == "spread"
+    assert exact(gpu, gpu)  # one GPU: the thread count does not matter
+    assert not exact(gpu, {**gpu, "gpu": "RTX 4090"})
+    assert not exact({**gpu, "gpu": None}, {**gpu, "gpu": None})
+    # training does not repeat bit for bit on a GPU, on one CPU thread it does
+    assert not exact(gpu, gpu, training=True) and exact(ENV, ENV, training=True)
 
 
-def test_exact_is_bit_for_bit_and_spread_is_the_standard_deviation():
-    one = [("a", 0.5, 0.5, None)]
-    assert pack_verify.judge(one, "exact")[0] == "pass"
-    st, text = pack_verify.judge([("a", 0.5, 0.5000001, 1.0)], "exact")
+def test_judge_is_bit_for_bit_or_within_the_allowed_difference():
+    assert pack_verify.judge([("a", 0.5, 0.5, None)])[0] == "pass"
+    st, text = pack_verify.judge([("a", 0.5, 0.5000001, None)])
     assert st == "fail" and "stored 0.5, now 0.5000001" in text and "allowed" not in text
-    assert pack_verify.judge([("a", 0.5, 0.52, 0.03)], "spread")[0] == "pass"
-    st, text = pack_verify.judge([("a", 0.5, 0.54, 0.03)], "spread")
-    assert st == "fail" and "allowed +-0.03" in text
-    st, text = pack_verify.judge([("a", 0.5, 0.5, None)], "spread")
-    assert st == "unchecked" and "one seed" in text  # no spread: never "passed"
-    # a failure is reported even when another number could not be checked
-    assert pack_verify.judge([("a", 0.5, 0.9, 0.01), ("b", 1.0, 1.0, None)], "spread")[0] == "fail"
+    assert pack_verify.judge([("a", 0.5, 0.52, 0.03)]) == ("pass", "1 number(s)")
+    st, text = pack_verify.judge([("a", 0.5, 0.54, 0.03), ("b", 1.0, 1.0, None)])
+    assert st == "fail" and "allowed +-0.03" in text and "b:" not in text
+
+
+def test_what_rounding_on_another_machine_may_change():
+    """`close`: the same weights on another kind of machine. Measured on Indian Pines (3806 test, 148
+    validation pixels), CUDA with bfloat16 against a CPU: test accuracy up to 0.0021, validation
+    accuracy up to 0.0068 (one pixel), kappa up to 0.0075."""
+    allowed = pack_verify.rounding
+    stored = {"test.accuracy": 0.45, "test.score": 0.45, "test.kappa": 0.35, "val.accuracy": 0.23,
+              "test.balanced_accuracy": 0.32}  # fmt: skip
+    rows = {"val": 148, "test": 3806}
+    assert allowed("test.accuracy", stored, rows) == allowed("test.score", stored, rows) == 0.005
+    assert allowed("val.accuracy", stored, rows) == pytest.approx(2 / 148, rel=1e-2)
+    assert allowed("val.accuracy", stored, rows) > 36 / 148 - 34 / 148  # never less than two rows
+    assert allowed("test.kappa", stored, rows) == 0.02  # an average over classes moves more
+    assert allowed("test.balanced_accuracy", stored, None) == 0.02  # the split is not stored
+    # a segmentation: a row is an image with many labels, so one row says nothing about the share
+    seg = {"val.accuracy": 0.9, "val.miou": 0.8, "val.score": 0.8}
+    assert allowed("val.accuracy", seg, {"val": 10}) == 0.005
+    assert allowed("val.score", seg, {"val": 10}) == 0.02
+    # the score is judged as the number it repeats
+    assert allowed("score", {"score": 0.3, "accuracy": 0.4, "balanced_accuracy": 0.3}, None) == 0.02
+    # a number with a unit: 1 % of itself, so an error of 0.001 is not judged with 0.005
+    size = {"test.rmse": 0.001, "test.score": -0.001, "test.r2": 0.9}
+    assert allowed("test.rmse", size, None) == allowed("test.score", size, None) == 0.00001
+    assert allowed("test.r2", size, None) == 0.005
+    assert allowed("metrics.test_acc", {"metrics.test_acc": 0.9}, None) == 0.005
+
+
+def _unit(seed, stored, group="g", env=ENV):
+    return {"group": group, "label": f"{group} seed {seed}", "stored": stored, "env": env}
+
+
+def _got(env=ENV, **kw):
+    return {**kw, "env": env}
+
+
+OTHER = {**ENV, "torch": "2.10"}
+
+
+def test_two_seeds_that_agree_by_chance_do_not_fail_the_third_one():
+    """The first real pack: seeds 1 and 2 had almost the same balanced accuracy, so the old rule (the
+    standard deviation of the other seeds) allowed 0.0003 and called one changed pixel a failure."""
+    units = [
+        _unit(i, {"test": {"balanced_accuracy": v}})
+        for i, v in enumerate((0.324357, 0.32361, 0.32319))
+    ]
+    got = [_got(OTHER, test={"balanced_accuracy": v}) for v in (0.323937, 0.324, 0.32329)]
+    lines = pack_verify.compare_units(units, got, "re-evaluate", None)
+    assert [(c["status"], c["rule"]) for c in lines] == [("pass", "close")] * 3
+
+
+def test_the_same_weights_must_give_the_same_score_however_far_the_seeds_are_apart():
+    """The other side of the old rule: seeds 0.2 apart let a score forged by 0.09 pass."""
+    units = [_unit(i, {"test": {"accuracy": v}}) for i, v in enumerate((0.3, 0.5, 0.7))]
+    got = [_got(OTHER, test={"accuracy": v}) for v in (0.3, 0.41, 0.7)]
+    lines = pack_verify.compare_units(units, got, "re-evaluate", None)
+    assert [c["status"] for c in lines] == ["pass", "fail", "pass"]
+    assert "test.accuracy: stored 0.5, now 0.41, allowed +-0.005" in lines[1]["detail"]
+    one = pack_verify.compare_units(units[:1], got[:1], "re-evaluate", None)
+    assert one[0]["status"] == "pass"  # one seed is enough here: the rule needs no spread
+
+
+def test_the_t_distribution_is_the_one_of_scipy():
+    stats = pytest.importorskip("scipy.stats")
+    for t, dof in ((0.0, 4), (0.5, 2), (2.776, 4), (4.604, 4), (12.0, 8), (3.0, 1), (40.0, 18)):
+        want = 2 * stats.t.sf(t, dof)
+        assert pack_verify.t_two_sided(t, dof) == pytest.approx(want, rel=1e-6), (t, dof)
+
+
+def test_training_again_on_another_machine_is_judged_by_the_mean_over_the_seeds():
+    """Two trainings on different machines are two draws: seed by seed they differ by more than one
+    standard deviation about every second time, so only the mean over the seeds is judged."""
+    a, b = (0.44, 0.47, 0.50), (0.49, 0.45, 0.46)
+    units = [_unit(i, {"test": {"score": v}, "val": {"score": 0.5}}) for i, v in enumerate(a)]
+    got = [_got(OTHER, test={"score": v}, val={"score": 0.5}) for v in b]
+    [line] = pack_verify.compare_units(units, got, "retrain", None)
+    assert line["status"] == "pass" and line["rule"] == "mean" and line["subject"] == "g, 3 seeds"
+    assert "test.score mean 0.4700 stored, 0.4667 now (p = 0.8" in line["detail"]
+    worse = [_got(OTHER, test={"score": v - 0.3}, val={"score": 0.5}) for v in b]
+    [line] = pack_verify.compare_units(units, worse, "retrain", None)
+    assert line["status"] == "fail" and "test.score" in line["detail"]
+    assert "val.score" not in line["detail"]
+
+
+def test_a_mean_without_any_spread_is_still_judged():
+    units = [_unit(i, {"test": {"accuracy": 1.0}}) for i in range(3)]
+    near = [_got(OTHER, test={"accuracy": 0.9999}) for _ in units]  # less than rounding
+    far = [_got(OTHER, test={"accuracy": 0.9}) for _ in units]
+    assert pack_verify.compare_units(units, near, "retrain", None)[0]["status"] == "pass"
+    [line] = pack_verify.compare_units(units, far, "retrain", None)
+    assert line["status"] == "fail" and "p = 0" in line["detail"]
+
+
+def test_training_again_on_the_same_gpu_is_not_asked_to_be_bit_for_bit():
+    """`scripts/verify_gpu_repeat.py`: 57 of 337 (block, kind) pairs of the library, a plain 1-d
+    convolution among them, end with other weights when they are trained twice with one seed on one
+    RTX 3060. Scoring stored weights was the same bit for bit for all of them."""
+    gpu = {"device": "cuda", "threads": 8, "torch": "2.9", "cuda": "12.1", "gpu": "RTX 3060"}
+    units = [_unit(i, {"test": {"accuracy": v}}, env=gpu) for i, v in enumerate((0.44, 0.47, 0.5))]
+    got = [_got(gpu, test={"accuracy": v}) for v in (0.44, 0.48, 0.47)]
+    [line] = pack_verify.compare_units(units, got, "retrain", None)
+    assert (line["status"], line["rule"]) == ("pass", "mean")
+    lines = pack_verify.compare_units(units, got, "re-evaluate", None)
+    assert [(c["status"], c["rule"]) for c in lines] == [
+        ("pass", "exact"), ("fail", "exact"), ("fail", "exact")]  # fmt: skip
+    # when it does repeat, the report says so, and one seed is enough
+    for n in (1, 3):
+        same = [_got(gpu, test=u["stored"]["test"]) for u in units[:n]]
+        [line] = pack_verify.compare_units(units[:n], same, "retrain", None)
+        assert line["status"] == "pass" and "every seed equal bit for bit" in line["detail"]
+
+
+def test_a_number_that_a_training_did_not_report_is_a_failure():
+    """`min(1.0, nan)` is 1.0, so a missing number had p = 1 and passed."""
+    nan = float("nan")
+    runs = [({"val": 0.5, "test": 0.4}, {"val": 0.5, "test": nan}),
+            ({"val": 0.6, "test": 0.5}, {"val": 0.6, "test": 0.5})]  # fmt: skip
+    status, text = pack_verify.judge_means(runs, 2)
+    assert status == "fail" and text == "test: not reported for every seed"
+    assert pack_verify.judge_means(runs[:1], 2) == ("fail", "test: not reported for every seed")
+
+
+def test_one_seed_trained_on_another_machine_cannot_be_judged():
+    [line] = pack_verify.compare_units(
+        [_unit(0, {"test": {"score": 0.5}})], [_got(OTHER, test={"score": 0.1})], "retrain", None
+    )
+    assert line["status"] == "unchecked" and "one seed" in line["detail"]
+
+
+def test_exact_runs_and_broken_runs_keep_their_own_line():
+    s = {"test": {"score": 0.5}}
+    units = [_unit(0, s), _unit(1, s), _unit(2, s), _unit(3, s), _unit(0, s, "h")]
+    got = [_got(test={"score": 0.5}), {"error": "train.py exited 1: boom"},
+           _got(OTHER, val={"score": 1}), _got(OTHER, test={"score": 0.52}),
+           _got(test={"score": 0.51})]  # fmt: skip
+    lines = pack_verify.compare_units(units, got, "retrain", None)
+    said = {c["subject"]: (c["status"], c["rule"]) for c in lines}
+    assert said == {"g seed 0": ("pass", "exact"), "g seed 1": ("fail", ""),
+                    "g seed 2": ("fail", ""), "g, 1 seed": ("unchecked", "mean"),
+                    "h seed 0": ("fail", "exact")}  # fmt: skip
+    assert "did not report test.score" in next(
+        c["detail"] for c in lines if c["subject"] == "g seed 2"
+    )
+    assert all(c["check"] == "retrain" for c in lines)
+
+
+def _replay(names, runs, env=ENV):
+    rows = [{"name": n, "val_mean": sum(r) / len(r), "test": {"score": r[0]},
+             "runs": {"val": list(r), "test": list(r)}} for n, r in zip(names, runs, strict=True)]  # fmt: skip
+    return {"top_k": rows, "budget": {"env": env}}
+
+
+def test_a_design_run_again_on_another_machine(tmp_path):
+    first = _replay(("top1_a", "top2_b"), ((0.80, 0.84, 0.82), (0.7,)))
+    rep = {"env": ENV, "stored": [{"name": r["name"], "numbers": pack_verify.candidate_numbers(r)}
+                                  for r in first["top_k"]]}  # fmt: skip
+    lines = pack_verify.compare_replay(rep, first)
+    assert [(c["status"], c["rule"]) for c in lines] == [("pass", "exact")] * 2
+    again = _replay(("top1_a", "top2_b"), ((0.81, 0.83, 0.84), (0.9,)), OTHER)
+    lines = pack_verify.compare_replay(rep, again)
+    assert [(c["status"], c["rule"]) for c in lines] == [("pass", "mean"), ("unchecked", "mean")]
+    far = _replay(("top1_a", "top2_b"), ((0.31, 0.33, 0.34), (0.9,)), OTHER)
+    assert pack_verify.compare_replay(rep, far)[0]["status"] == "fail"
+    # another Top-K: a failure on the same kind of machine, and nothing to judge on another one
+    other = _replay(("top2_b", "top1_a"), ((0.7,), (0.8, 0.84, 0.82)))
+    [line] = pack_verify.compare_replay(rep, other)
+    assert line["status"] == "fail" and "the Top-K is" in line["detail"]
+    other["budget"]["env"] = OTHER
+    [line] = pack_verify.compare_replay(rep, other)
+    assert line["status"] == "unchecked" and "another kind of machine" in line["detail"]
+    # a design made again with fewer seeds
+    short = _replay(("top1_a", "top2_b"), ((0.80, 0.84), (0.7,)), OTHER)
+    line = pack_verify.compare_replay(rep, short)[0]
+    assert line["status"] == "fail" and "not reported for every seed" in line["detail"]
 
 
 def test_flatten_keeps_finite_numbers_by_dotted_name():
     got = pack_verify.flatten({"val": {"score": 0.5, "n": 3, "bad": float("nan"), "flag": True,
                                        "name": "x"}, "t": 1.5})  # fmt: skip
     assert got == {"val.score": 0.5, "val.n": 3.0, "t": 1.5}
-
-
-def test_the_tolerance_of_a_unit_comes_from_the_other_seeds_of_its_group():
-    units = [{"group": "g", "stored": {"val": {"score": s}}} for s in (0.8, 0.9, 1.0)]
-    units.append({"group": "h", "stored": {"val": {"score": 0.5}}})
-    # three seeds: the number judged is not part of its own tolerance (a forged outlier would widen it)
-    assert pack_verify.group_spreads(units, units[0]) == {"val.score": pytest.approx(0.1 / 2**0.5)}
-    assert pack_verify.group_spreads(units, units[3]) == {"val.score": None}  # one seed: no spread
-    pair = [{"group": "p", "stored": {"val": {"score": s}}} for s in (0.8, 0.9)]
-    assert pack_verify.group_spreads(pair, pair[0]) == {
-        "val.score": pytest.approx(0.1 / 2**0.5)
-    }  # two: both
-    forged = [{"group": "f", "stored": {"val": {"score": s}}} for s in (0.80, 0.82, 1.0)]
-    assert pack_verify.group_spreads(forged, forged[2])["val.score"] < 0.02
 
 
 def test_the_text_says_how_long_retraining_takes():
@@ -292,10 +450,10 @@ def test_the_report_has_a_verdict_and_an_exit_code():
     assert not bad["ok"] and pack_verify.exit_code(bad) == 1
     assert pack_verify.format_report(bad).splitlines()[-1].startswith("FAILED")
     inc = pack_verify._report("p", "study", [c("data", "d.csv", "skip", "not given"),
-                                             c("a", "b", "unchecked", "one seed", "spread")])  # fmt: skip
+                                             c("a", "b", "unchecked", "one seed", "mean")])  # fmt: skip
     assert pack_verify.exit_code(inc) == 3
     text = pack_verify.format_report(inc)
-    assert "INCOMPLETE" in text and "????" in text and "[spread]" in text
+    assert "INCOMPLETE" in text and "????" in text and "[mean]" in text
 
 
 def test_a_folder_that_is_not_a_pack_is_named(tmp_path):
@@ -346,7 +504,7 @@ def test_the_copy_inside_a_pack_needs_nothing_of_dlnet(tmp_path):
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         assert mod.manifest.__file__ == str(tools / "manifest.py")  # the copy next to it
-        assert mod.rule_of(ENV, ENV) == "exact"
+        assert mod.same_machine(ENV, ENV)
     finally:
         sys.path.remove(str(tools))
         sys.modules.pop("manifest", None)

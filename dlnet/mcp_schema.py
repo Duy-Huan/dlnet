@@ -431,7 +431,8 @@ TOOLS = [
          "file fails and is named; the data given must have the stored hash; the stored weights must give the "
          "stored scores; training again on the stored seeds must give the stored numbers (not with quick). "
          "Bit for bit on the CPU with one thread and on one GPU with the same torch build; anywhere else the "
-         "tolerance is the spread over the stored seeds, and the report says which rule judged each number. "
+         "stored weights must agree within rounding and the retrained networks by their mean over the seeds; the "
+         "report says which rule judged each number. "
          "No token, home folder, user name, MLflow address or e-mail is put in a pack. Both actions run as a "
          "background job; the pack folder is under packs/.",
          {"action": {**S, "enum": ["build", "verify"], "default": "build"},

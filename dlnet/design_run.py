@@ -321,6 +321,7 @@ def _start(run: _Run) -> None:
     run.budget, run.clock_mode = parse_budget_mode(args.budget)
     log(f"[budget] {describe_budget(args.budget)}")
     run.t0 = clock.start(run.clock_mode)
+    clock.report_to(log, run.budget)
     clock.stage("load")
     share = getattr(args, "final_share", 0.0)
     if not 0.0 <= share <= 0.5:

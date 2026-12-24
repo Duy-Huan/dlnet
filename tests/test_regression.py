@@ -521,9 +521,9 @@ def test_mean_reference_averages_over_splits():
 
 
 def test_cli_block_split_uses_three_splits_by_default(tmp_path, hsi_npz):
-    out = tmp_path / "o"
+    out = tmp_path / "o"  # a budget in epochs: with one in seconds a busy machine reached one split
     argv = ["design", "--data", str(hsi_npz), "--split", "block", "--block-size", "8", "--patch",
-            "3", "--pca", "8", "--frac", "0.4,0.2,0.4", "--budget", "40s", "--topk", "1",
+            "3", "--pca", "8", "--frac", "0.4,0.2,0.4", "--budget", "150ep", "--topk", "1",
             "--per-family", "1", "--zoo", "0", "--evolve", "0", "--out", str(out)]  # fmt: skip
     assert cli.main(argv) == 0
     board = json.loads((out / "leaderboard.json").read_text())
@@ -5475,10 +5475,10 @@ def test_bug_049_the_search_reports_its_progress_while_it_runs(tmp_path):
 
 
 def test_bug_049_a_long_rung_says_how_far_it_is(monkeypatch):
-    from dlnet import search
+    from dlnet import clock, search
 
     t = [0.0]
-    monkeypatch.setattr(search.time, "monotonic", lambda: t[0])
+    monkeypatch.setattr(clock.time, "monotonic", lambda: t[0])
     lines: list[str] = []
     beat = search.Heartbeat(lines.append, "[search] rung 1 (4 ep)", 3)
     beat.tick(0.5)  # right after the start: quiet
@@ -5835,3 +5835,59 @@ def test_bug_057_one_candidate_that_cannot_be_costed_does_not_end_the_design(
     kept = design_run._apply_cost_model(plugin, {"in_dim": 6, "out_dim": 2}, cands, args)
     assert [c["family"] for c in kept] == ["odd", "plain"] and "flops" not in kept[0]
     assert "odd: not costed" in "".join(capsys.readouterr())
+
+
+def test_bug_058_one_slow_network_or_the_hparams_stage_is_not_silent(monkeypatch):
+    """BUG-058: progress lines came only when a network was finished, and the parameter estimation
+    had none: a 2 h design on hyperspectral data said nothing for 26 minutes (stress row S8)."""
+    from dlnet import clock, search
+
+    t = [0.0]
+    monkeypatch.setattr(clock.time, "monotonic", lambda: t[0])
+    lines: list[str] = []
+    clock.start("time")
+    clock.report_to(lines.append, 7200)
+    clock.stage("hparams")
+    t[0] = 59
+    clock.spend(1)  # called by the trainer after every epoch
+    assert lines == []
+    t[0] = 61
+    clock.spend(1)
+    t[0] = 100
+    clock.spend(1)  # less than a minute after the last line
+    assert lines == ["[progress] hparams: 2 epochs trained so far, 1 of 120 min"]
+    beat = search.Heartbeat(lines.append, "[search] rung 1 (4 ep)", 3)  # its loop said something
+    t[0] = 150
+    clock.spend(1)
+    beat.tick(0.5)
+    assert len(lines) == 1
+    t[0] = 161
+    beat.tick(0.75)  # a line of the search is a sign of life too: no second one right after it
+    clock.spend(1)
+    assert lines[1:] == ["[search] rung 1 (4 ep): 2/3 trained; best val=0.7500"]
+    lines.clear()
+    clock.start("work")
+    t[0] = 1000
+    clock.spend(5)  # a new clock reports to nobody until it is told to
+    clock.report_to(lines.append, 400)
+    t[0] = 1300
+    clock.spend(5)
+    assert lines == ["[progress] start: 10 of 400 epochs, 19 min"]
+
+
+def test_bug_058_a_design_reports_from_its_training_loop(
+    tabular_csv, tmp_path, monkeypatch, capsys
+):
+    from dlnet import cli, clock
+
+    monkeypatch.setattr(clock, "EVERY", 0.0)  # every epoch is "a minute later"
+    rc = cli.main(
+        ["design", "--data", str(tabular_csv), "--target", "y", "--budget", "40ep", "--topk", "1",
+         "--zoo", "0", "--per-family", "1", "--evolve", "0", "--no-proxies", "--hparams", "off",
+         "--out", str(tmp_path / "out")]
+    )  # fmt: skip
+    out, err = capsys.readouterr()
+    assert rc == 0 and re.search(
+        r"^\[progress\] search: \d+ of 40 epochs, 0 min$", err, re.MULTILINE
+    ), err
+    assert "[progress]" not in out  # stdout carries the result only

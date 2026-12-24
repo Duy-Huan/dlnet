@@ -13,14 +13,24 @@ the lock file: the exported packages and project scripts it starts need torch, n
   re-evaluate  the stored weights give the stored validation and test scores.
   retrain      training again on the stored seeds gives the stored scores (not with `--quick`).
 
-A number is compared by ONE of two rules, and the report names the rule of every number:
+A number is compared by ONE of three rules, and the report names the rule of every line:
 
-  exact   bit for bit. Holds on the CPU with one thread and on one GPU, with the same torch build
-          (device kind, torch version, CUDA version and GPU name all equal to the run that made the
-          number, read from the `env` stored with it).
-  spread  anywhere else: the new number may differ from the stored one by at most the standard
-          deviation (n - 1) of the stored numbers of the same group over their seeds. With one seed
-          there is no spread: the number is `unchecked`, not passed.
+  exact   bit for bit, with the same torch build (device kind, torch and CUDA version equal to the
+          run that made the number, read from the `env` stored with it): on the CPU with one thread,
+          and for the stored weights also on the same GPU model. Training on a GPU is not repeated
+          bit for bit (`scripts/verify_gpu_repeat.py` measures it), so it is never judged by `exact`.
+  close   re-evaluation on any other machine: the weights are the same, so only the rounding of the
+          arithmetic differs, and it can change the few predictions that were nearly undecided.
+          Allowed is half a percentage point of a share (accuracy, F1, R2, ...), at least two
+          predictions of the split; four times that for an average over classes (balanced accuracy,
+          kappa, IoU), which one prediction of a small class moves more; 1 % of a number with a unit
+          (RMSE, PSNR). It does not depend on how far the seeds are apart.
+  mean    training again on a GPU or on any other machine: rounding grows during training, so a seed
+          gives another network, as another seed would. The mean over the seeds of a network is compared
+          with the stored mean (two-sample t test, equal variances, two-sided, level 0.01 divided by
+          the number of numbers judged); a difference below the `close` tolerance is never a failure.
+          With one seed there is nothing to test with: `unchecked`, not passed, unless every number
+          is equal bit for bit.
 
 A tolerance is never widened to make a check pass. Exit code: 0 everything that ran passed and
 everything was run (`--quick` and `unchecked` numbers are said in the report), 1 a check failed,
@@ -33,7 +43,9 @@ import argparse
 import json
 import math
 import os
+import re
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -78,18 +90,17 @@ def read_pack(folder: Path) -> dict:
 # ------------------------------------------------------------------ rules
 
 
-def rule_of(stored: dict | None, now: dict | None) -> str:
-    """`exact` when the number was made on the same kind of machine as the one that repeats it
-    (see the module text), else `spread`."""
+def same_machine(stored: dict | None, now: dict | None, training: bool = False) -> bool:
+    """True when the number was made on the same kind of machine as the one that repeats it, so it
+    must be the same bit for bit (rule `exact`, see the module text). `training`: the number comes
+    from training again, which a GPU does not repeat bit for bit."""
     if not stored or not now:
-        return "spread"
-    keys = ("device", "torch", "cuda")
-    if any(stored.get(k) != now.get(k) for k in keys):
-        return "spread"
+        return False
+    if any(stored.get(k) != now.get(k) for k in ("device", "torch", "cuda")):
+        return False
     if now.get("device") == "cpu":
-        return "exact" if stored.get("threads") == 1 and now.get("threads") == 1 else "spread"
-    gpu = stored.get("gpu")
-    return "exact" if gpu and gpu == now.get("gpu") else "spread"
+        return stored.get("threads") == 1 and now.get("threads") == 1
+    return not training and bool(stored.get("gpu")) and stored["gpu"] == now.get("gpu")
 
 
 def spread_of(values: list[float]) -> float | None:
@@ -100,26 +111,94 @@ def spread_of(values: list[float]) -> float | None:
     return math.sqrt(sum((v - mean) ** 2 for v in values) / (len(values) - 1))
 
 
-def judge(pairs: list[tuple[str, float, float, float | None]], rule: str) -> tuple[str, str]:
-    """`(status, text)` of numbers `(name, stored, got, spread)` under `rule`. `exact`: equal.
-    `spread`: within the spread; no spread (one seed) leaves the number `unchecked`."""
-    bad, unknown = [], []
-    for name, want, got, spread in pairs:
-        if rule == "exact":
-            ok = got == want
-        elif spread is None:
-            unknown.append(name)
+ROUNDING = 0.005  # `close`: half a percentage point of a share of the rows
+CLASSWISE = 4.0  # times ROUNDING for an average over classes
+SIZE = 0.01  # `close`: the relative difference of a number with a unit
+ALPHA = 0.01  # `mean`: the level of all t tests of one verification together
+_CLASSWISE = re.compile(r"balanced|kappa|macro|iou|dice")
+_SHARE = re.compile(r"acc|f1|auroc|auc|precision|recall|^r2$|ssim")
+
+
+def _kind(name: str, stored: Mapping[str, float]) -> str:
+    """`share`, `classwise` (an average over classes) or `size` (a number with a unit). A `score`
+    is of the kind of the number it repeats."""
+    head, _, last = name.rpartition(".")
+    if last == "score":
+        for other, value in stored.items():
+            h, _, tail = other.rpartition(".")
+            if h == head and tail != "score" and abs(value) == abs(stored[name]):
+                return _kind(other, stored)
+    if _CLASSWISE.search(last):
+        return "classwise"
+    return "share" if _SHARE.search(last) else "size"
+
+
+def rounding(name: str, stored: Mapping[str, float], rows: Mapping[str, int] | None) -> float:
+    """What the `close` rule allows for the number `name` of `stored`; `rows`: the rows of the
+    validation and the test split, when the pack stores them."""
+    kind = _kind(name, stored)
+    if kind == "size":
+        return SIZE * abs(stored[name])
+    n = (rows or {}).get(name.partition(".")[0])
+    if any(k.endswith("miou") for k in stored):  # a label per pixel: a row is a whole image
+        n = None
+    share = max(ROUNDING, 2.001 / n if n else 0.0)  # two rows, not a rounding error less
+    return share * (CLASSWISE if kind == "classwise" else 1.0)
+
+
+def judge(pairs: list[tuple[str, float, float, float | None]]) -> tuple[str, str]:
+    """`(status, text)` of numbers `(name, stored, got, allowed)`; `allowed` None: bit for bit."""
+    bad = []
+    for name, want, got, allowed in pairs:
+        if got == want or (allowed is not None and abs(got - want) <= allowed):
             continue
-        else:
-            ok = abs(got - want) <= spread
-        if not ok:
-            tol = "" if rule == "exact" else f", allowed +-{spread:.6g}"
-            bad.append(f"{name}: stored {want!r}, now {got!r}{tol}")
+        tol = "" if allowed is None else f", allowed +-{allowed:.6g}"
+        bad.append(f"{name}: stored {want!r}, now {got!r}{tol}")
+    return (FAIL, "; ".join(bad)) if bad else (PASS, f"{len(pairs)} number(s)")
+
+
+def t_two_sided(t: float, dof: int) -> float:
+    """P(|T| >= t) of Student's t distribution. With x = atan(t / sqrt(dof)) it is the integral of
+    cos^(dof-1) from x to pi/2, normalised; Simpson's rule on a smooth function."""
+    lo, hi, n = math.atan(t / math.sqrt(dof)), math.pi / 2, 2000
+    h = (hi - lo) / n
+    total = sum(
+        (1 if i in (0, n) else 4 if i % 2 else 2) * math.cos(lo + i * h) ** (dof - 1)
+        for i in range(n + 1)
+    )
+    scale = 2 * math.gamma((dof + 1) / 2) / (math.sqrt(math.pi) * math.gamma(dof / 2))
+    return min(1.0, scale * total * h / 3)
+
+
+def judge_means(
+    runs: list[tuple[dict[str, float], dict[str, float]]], tests: int, rows=None
+) -> tuple[str, str]:
+    """`(status, text)` of the seeds of one network, trained again where it cannot repeat bit for
+    bit: `runs` holds (stored numbers, new numbers) per seed, `tests` is the number of t tests of the
+    verification."""
+    n = len(runs)
+    lost = [k for k in runs[0][0] if any(math.isnan(new[k]) for _, new in runs)]
+    if lost:
+        return FAIL, f"{', '.join(lost)}: not reported for every seed"
+    if all(old == new for old, new in runs):
+        return PASS, f"{len(runs[0][0])} number(s), every seed equal bit for bit"
+    if n < 2:
+        return UNCHECKED, "one seed, so no mean to compare on a GPU or another kind of machine"
+    bad, said = [], []
+    means = {k: sum(r[0][k] for r in runs) / n for k in runs[0][0]}
+    for name, want in means.items():
+        a, b = [r[0][name] for r in runs], [r[1][name] for r in runs]
+        got = sum(b) / n
+        se = math.sqrt((statistics.variance(a) + statistics.variance(b)) / n)
+        diff = abs(got - want)
+        p = t_two_sided(diff / se, 2 * n - 2) if se else float(diff == 0)
+        text = f"{name} mean {want:.4f} stored, {got:.4f} now (p = {p:.2g})"
+        said.append((not name.endswith("test.score"), p, text))
+        if p < ALPHA / tests and diff > rounding(name, means, rows):
+            bad.append(text)
     if bad:
         return FAIL, "; ".join(bad)
-    if unknown:
-        return UNCHECKED, f"one seed, so no spread to compare with: {', '.join(unknown)}"
-    return PASS, f"{len(pairs)} number(s)"
+    return PASS, f"{len(said)} number(s); {min(said)[2]}"
 
 
 def flatten(doc: dict, prefix: str = "") -> dict[str, float]:
@@ -263,28 +342,39 @@ def run_package(pack: Path, unit: dict, flags: list[str], scratch: Path, mode: s
     return doc
 
 
-def group_spreads(units: list[dict], unit: dict) -> dict[str, float | None]:
-    """Spread of each stored number of `unit`'s group over the seeds of the group. With three seeds
-    or more the number being judged is left out of its own tolerance: a forged outlier would
-    otherwise widen the spread that has to catch it."""
-    group = [u for u in units if u["group"] == unit["group"]]
-    others = [u for u in group if u["stored"] is not unit["stored"]]
-    same = [flatten(u["stored"]) for u in (others if len(group) >= 3 else group)]
-    return {k: spread_of([s[k] for s in same if k in s]) for k in flatten(unit["stored"])}
-
-
-def compare_unit(units: list[dict], unit: dict, got: dict) -> dict:
-    """The check line of one unit: its stored numbers against `got` (a `result.json`)."""
-    if "error" in got:
-        return _check("run", unit["label"], FAIL, got["error"])
-    stored, now = flatten(unit["stored"]), flatten({k: got[k] for k in unit["stored"] if k in got})
-    rule = rule_of(unit.get("env"), got.get("env"))
-    spreads = group_spreads(units, unit)
-    missing = [k for k in stored if k not in now]
-    if missing:
-        return _check("run", unit["label"], FAIL, f"the run did not report {missing[0]}", rule)
-    status, text = judge([(k, stored[k], now[k], spreads[k]) for k in stored], rule)
-    return _check("run", unit["label"], status, text, rule)
+def compare_units(units: list[dict], got: list[dict], check: str, rows=None) -> list[dict]:
+    """The check lines of units whose runs gave `got` (one `result.json` each, or `{"error"}`).
+    `check` is `re-evaluate` or `retrain`. A run that must repeat has its own line (`exact`);
+    elsewhere a re-evaluation has its own line (`close`) and the retrained seeds of a network share
+    one (`mean`)."""
+    out: list[dict] = []
+    groups: dict[str, list[tuple[dict, dict]]] = {}
+    names: dict[str, str] = {}
+    for unit, run in zip(units, got, strict=True):
+        if "error" in run:
+            out.append(_check(check, unit["label"], FAIL, run["error"]))
+            continue
+        stored = flatten(unit["stored"])
+        now = flatten({k: run[k] for k in unit["stored"] if k in run})
+        missing = [k for k in stored if k not in now]
+        if missing:
+            detail = f"the run did not report {missing[0]}"
+            out.append(_check(check, unit["label"], FAIL, detail))
+            continue
+        exact = same_machine(unit.get("env"), run.get("env"), training=check == "retrain")
+        if not exact and check == "retrain":
+            groups.setdefault(unit["group"], []).append((stored, now))
+            names.setdefault(unit["group"], unit["label"].rpartition(" seed ")[0])
+            continue
+        allowed = {k: None if exact else rounding(k, stored, rows) for k in stored}
+        status, text = judge([(k, stored[k], now[k], allowed[k]) for k in stored])
+        out.append(_check(check, unit["label"], status, text, "exact" if exact else "close"))
+    tests = sum(len(runs[0][0]) for runs in groups.values())
+    for group, runs in groups.items():
+        status, text = judge_means(runs, tests, rows)
+        subject = f"{names[group]}, {len(runs)} seed{'s' if len(runs) > 1 else ''}"
+        out.append(_check(check, subject, status, text, "mean"))
+    return out
 
 
 def seconds_text(seconds: float) -> str:
@@ -363,7 +453,7 @@ def check_units(
     pack: dict, folder: Path, paths: dict, scratch: Path, device: str, mode: str, say
 ) -> list[dict]:
     """`eval`: stored weights give the stored scores. `train`: training again does."""
-    out = []
+    out, units, got = [], [], []
     for i, unit in enumerate(pack["units"], 1):
         if mode == "eval" and not unit.get("weights"):
             out.append(
@@ -377,11 +467,21 @@ def check_units(
             )
             continue
         say(f"  {mode} {i}/{len(pack['units'])}: {unit['label']}")
-        got = run_package(folder, unit, fill_flags(unit["flags"], paths, device), scratch, mode)
-        line = compare_unit(pack["units"], unit, got)
-        line["check"] = "re-evaluate" if mode == "eval" else "retrain"
-        out.append(line)
-    return out
+        units.append(unit)
+        got.append(
+            run_package(folder, unit, fill_flags(unit["flags"], paths, device), scratch, mode)
+        )
+    check = "re-evaluate" if mode == "eval" else "retrain"
+    return out + compare_units(units, got, check, split_rows(pack, folder))
+
+
+def split_rows(pack: dict, folder: Path) -> dict[str, int] | None:
+    """The number of validation and test rows, when the pack stores the split."""
+    sp = pack.get("splits")
+    if not sp or sp.get("indices") is None:
+        return None
+    ind = json.loads((folder / sp["file"]).read_text(encoding="utf-8"))["indices"]
+    return {k: len(ind[k]) for k in ("val", "test") if ind.get(k)}
 
 
 def lr_best(scores: dict) -> float | None:
@@ -638,17 +738,13 @@ def check_project(
         }
         for r in proj["seeds"]
     ]
-    out = []
+    got = []
     for run, unit in zip(proj["seeds"], units, strict=True):
         info = work / "runs" / proj["exp"] / f"seed-{run['seed']}" / "run.json"
-        got = json.loads(info.read_text(encoding="utf-8"))
-        line = compare_unit(
-            units,
-            {**unit, "label": f"{proj['exp']} seed {run['seed']}", "env": run.get("env")},
-            {"metrics": got["metrics"], "env": now},
-        )
-        out.append({**line, "check": check})
-    return out
+        unit |= {"label": f"{proj['exp']} seed {run['seed']}", "env": run.get("env")}
+        metrics = json.loads(info.read_text(encoding="utf-8"))["metrics"]
+        got.append({"metrics": metrics, "env": now})
+    return compare_units(units, got, check)
 
 
 def candidate_numbers(row: dict) -> dict[str, float]:
@@ -699,26 +795,34 @@ def check_replay(pack: dict, paths: dict, scratch: Path, device: str, say) -> li
                 f"dlnet design exited {proc.returncode}: " + " | ".join(tail),
             )
         ]
-    got = json.loads(board.read_text(encoding="utf-8"))
-    rule = rule_of(rep.get("env"), (got.get("budget") or {}).get("env"))
+    return compare_replay(rep, json.loads(board.read_text(encoding="utf-8")))
+
+
+def compare_replay(rep: dict, got: dict) -> list[dict]:
+    """The check lines of a design run again: `got` is its `leaderboard.json`."""
+    exact = same_machine(rep.get("env"), (got.get("budget") or {}).get("env"), training=True)
     names, now_names = [r["name"] for r in rep["stored"]], [r["name"] for r in got["top_k"]]
     if names != now_names:
-        return [
-            _check(
-                "retrain",
-                "design",
-                FAIL,
-                f"the Top-K is {now_names}, the pack stores {names}",
-                rule,
-            )
-        ]
+        text = f"the Top-K is {now_names}, the pack stores {names}"
+        if exact:
+            return [_check("retrain", "design", FAIL, text, "exact")]
+        text += ": on a GPU or another kind of machine close candidates can change places, so not judged"
+        return [_check("retrain", "design", UNCHECKED, text)]
     out = []
     for stored, row in zip(rep["stored"], got["top_k"], strict=True):
-        now = candidate_numbers(row)
-        pairs = [
-            (k, v, now.get(k, math.nan), stored["spread"][k]) for k, v in stored["numbers"].items()
-        ]
-        status, text = judge(pairs, rule)
+        old, now = stored["numbers"], candidate_numbers(row)
+        if exact:
+            status, text = judge([(k, v, now.get(k, math.nan), None) for k, v in old.items()])
+        else:
+            runs = [
+                (
+                    {s: old[f"runs.{s}.{i}"] for s in ("val", "test")},
+                    {s: now.get(f"runs.{s}.{i}", math.nan) for s in ("val", "test")},
+                )
+                for i in range(sum(k.startswith("runs.val.") for k in old))
+            ]
+            status, text = judge_means(runs, 2 * len(names))
+        rule = "exact" if exact else "mean"
         out.append(_check("retrain", f"design {stored['name']}", status, text, rule))
     return out
 

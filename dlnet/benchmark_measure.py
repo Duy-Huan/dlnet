@@ -19,7 +19,7 @@ def measure(here: Path) -> dict:
 
     cfg = json.loads((here / "config.yaml").read_text(encoding="utf-8"))
     net = build_model(cfg["arch"], cfg["in_dim"], cfg["out_dim"]).eval()
-    out = {"params": sum(p.numel() for p in net.parameters()), "flops": None, "shape": None}
+    out: dict = {"params": sum(p.numel() for p in net.parameters()), "flops": None, "shape": None}
     dims = (cfg["arch"].get("input") or {}).get("dims")
     if dims:
         out["shape"] = [1, *dims]
