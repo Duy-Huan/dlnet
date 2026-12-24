@@ -43,7 +43,7 @@ def test_design_finishes_when_the_advisor_cli_is_not_installed(table, tmp_path, 
     out = tmp_path / "o"
     assert _design(table, out, "--advisor", "claude") == 0  # no `claude` on this machine
     _finished(out)
-    assert "[advisor] skipped" in capsys.readouterr().out
+    assert "[advisor] skipped" in capsys.readouterr().err
 
 
 def test_design_finishes_when_the_advisor_cli_fails(table, tmp_path, capsys, fake_bins):
@@ -51,7 +51,7 @@ def test_design_finishes_when_the_advisor_cli_fails(table, tmp_path, capsys, fak
     out = tmp_path / "o"
     assert _design(table, out, "--advisor", "claude") == 0
     _finished(out)
-    assert fake_bins.calls("claude") and "[advisor] skipped" in capsys.readouterr().out
+    assert fake_bins.calls("claude") and "[advisor] skipped" in capsys.readouterr().err
 
 
 def test_design_finishes_when_the_advisor_answers_nonsense(table, tmp_path, fake_bins, capsys):
