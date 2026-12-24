@@ -3834,6 +3834,75 @@ def test_opened_registry_is_replaced_atomically(ui, tmp_path, monkeypatch):
     assert reg.read_text() == before  # the old list is intact
 
 
+# ----------------------------------------------------------------------------- doctor ports (v2.11.0)
+def test_doctor_reports_a_port_held_by_dlnet_itself_as_running(monkeypatch):
+    """`dlnet doctor` warned "in use: dashboard port 8780 (dlnet (pid 130)) ... stop that program"
+    while DLNet's own dashboard ran: advice to kill DLNet. Only another program is a warning."""
+    import socket
+
+    from dlnet import doctor, selfmanage
+
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    s.listen()
+    busy = s.getsockname()[1]
+    try:
+        monkeypatch.setattr(doctor, "PORTS", {"dashboard": busy})
+        monkeypatch.setattr(selfmanage, "listener_pid", lambda p: 130)
+        monkeypatch.setattr(selfmanage, "cmdline", lambda p: "/usr/bin/python3 -m dlnet ui")
+        (c,) = doctor.check_ports()
+        assert c["status"] == "ok" and "running" in c["detail"] and not c["fix"]
+        monkeypatch.setattr(selfmanage, "cmdline", lambda p: "/usr/bin/dlnet ui")
+        assert doctor.check_ports()[0]["status"] == "ok"
+        monkeypatch.setattr(selfmanage, "cmdline", lambda p: "/usr/bin/nginx -g daemon")
+        (c,) = doctor.check_ports()
+        assert c["status"] == "warn" and "nginx" in c["detail"] and "stop that program" in c["fix"]
+        monkeypatch.setattr(selfmanage, "cmdline", lambda p: "nginx")
+        monkeypatch.setattr(selfmanage, "listener_pid", lambda p: os.getpid())
+        assert doctor.check_ports()[0]["status"] == "ok"  # the dashboard asking about itself
+        monkeypatch.setattr(doctor, "PORTS", {"dashboard": busy, "mcp": 1})
+        (c,) = doctor.check_ports()
+        assert c["status"] == "ok" and "running" in c["detail"] and "free: mcp 1" in c["detail"]
+        monkeypatch.setattr(selfmanage, "listener_pid", lambda p: 7)
+        monkeypatch.setattr(doctor, "PORTS", {"dashboard": busy, "mcp": busy})
+        (c,) = doctor.check_ports()
+        assert c["status"] == "warn" and "running" not in c["detail"]
+    finally:
+        s.close()
+
+
+def test_doctor_says_whether_leafgit_is_installed_and_that_the_ports_do_not_clash(monkeypatch):
+    import socket
+
+    from dlnet import doctor, ports, selfmanage
+
+    monkeypatch.setattr(
+        doctor.shutil, "which", lambda t: "/usr/bin/leafgit" if t == "leafgit" else None
+    )
+    (c,) = doctor.check_leafgit()
+    assert c["status"] == "ok" and "installed (/usr/bin/leafgit)" in c["detail"]
+    assert "8765" in c["detail"] and "no conflict" in c["detail"]
+    monkeypatch.setattr(doctor.shutil, "which", lambda t: None)
+    assert "not installed" in doctor.check_leafgit()[0]["detail"]
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    s.listen()
+    monkeypatch.setattr(ports, "LEAFGIT", s.getsockname()[1])
+    try:
+        monkeypatch.setattr(selfmanage, "listener_pid", lambda p: 5)
+        monkeypatch.setattr(selfmanage, "cmdline", lambda p: "/usr/bin/python -m leafgit serve")
+        (c,) = doctor.check_leafgit()
+        assert c["status"] == "ok" and "running" in c["detail"]
+        monkeypatch.setattr(selfmanage, "cmdline", lambda p: "/usr/bin/nginx")
+        (c,) = doctor.check_leafgit()
+        assert c["status"] == "warn" and "nginx" in c["detail"]
+        monkeypatch.setattr(doctor, "PORTS", {"mcp": s.getsockname()[1]})
+        (c,) = doctor.check_leafgit()
+        assert c["status"] == "warn" and "mcp" in c["detail"]
+    finally:
+        s.close()
+
+
 def test_bug_021_no_install_hint_names_the_dlnet_package_of_an_index():
     """`dlnet` is not on PyPI (releases are on GitHub and npm): `pip install "dlnet[notebook]"` fails
     today, and would install a stranger's package the day somebody registers the name."""
@@ -3886,6 +3955,112 @@ def test_ux_006_project_check_outside_git_says_what_to_do(tmp_path, capsys):
     with pytest.raises(GitError) as raw:
         repo_root(folder)
     assert "git init" not in str(raw.value)
+
+
+def _ci_local_gate(tmp_path, monkeypatch, run_effect=None):
+    """ci_local.py loaded with ROOT = a temp worktree; `run_effect(cmd)` runs in place of a real
+    `podman run` (the other podman calls go to the `fake_bins` stub)."""
+    import importlib.util
+    import subprocess as sp
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location(
+        "ci_local_gate", Path(__file__).resolve().parent.parent / "scripts" / "ci_local.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    wt = tmp_path / "wt"
+    wt.mkdir()
+    monkeypatch.setattr(mod, "ROOT", wt)
+    real = sp.run
+
+    def fake_run(cmd, **kw):
+        if run_effect and cmd[:2] == ["podman", "run"]:
+            return run_effect(cmd)
+        return real(cmd, **kw)
+
+    monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    return mod
+
+
+def test_ci_local_podman_container_is_named_init_and_labelled(tmp_path, monkeypatch, fake_bins):
+    """2.11.0: the gate container ran as an unnamed Python PID 1 (ignores SIGTERM) and could not be
+    found again. It now has `--init`, a name and a label derived from the worktree path."""
+    mod = _ci_local_gate(tmp_path, monkeypatch)
+    assert mod.in_podman(["--podman", "--quick"]) == 0
+    run = next(c for c in fake_bins.calls("podman") if c[0] == "run")
+    assert "--init" in run and "--rm" in run
+    assert run[run.index("--name") + 1] == mod.gate_name()
+    assert run[run.index("--label") + 1] == f"dlnet.gate={mod.ROOT}"
+    assert not any(c[0] == "stop" for c in fake_bins.calls("podman"))  # a normal end stops nothing
+
+
+def test_ci_local_podman_refuses_a_second_gate_on_the_same_worktree(
+    tmp_path, monkeypatch, fake_bins, capsys
+):
+    """2.11.0: a second `--podman` gate relabelled the tree with `:Z` and the first one died with
+    PermissionError on /src. It is now refused at once: container, start time, how to stop it,
+    and how to clean up an orphan of a SIGKILLed ci_local.py. No build, no run."""
+    mod = _ci_local_gate(tmp_path, monkeypatch)
+    name = mod.gate_name()
+    fake_bins.script("podman", stdout=f"{name}\t2026-12-23 10:00:00 +0000 UTC\n", args=["ps"])
+    assert mod.in_podman(["--podman", "--quick"]) == 2
+    err = capsys.readouterr().err
+    assert name in err and "2026-12-23 10:00:00" in err
+    assert f"podman stop {name}" in err and f"podman rm -f {name}" in err
+    assert [c[0] for c in fake_bins.calls("podman")] == ["ps"]
+
+
+def test_ci_local_podman_refusal_without_a_start_time_still_names_the_container(
+    tmp_path, monkeypatch, fake_bins, capsys
+):
+    mod = _ci_local_gate(tmp_path, monkeypatch)
+    fake_bins.script("podman", stdout=f"{mod.gate_name()}\n", args=["ps"])
+    assert mod.in_podman(["--podman"]) == 2
+    assert "unknown time" in capsys.readouterr().err
+
+
+def test_ci_local_podman_gate_names_differ_per_worktree(tmp_path, monkeypatch, fake_bins):
+    mod = _ci_local_gate(tmp_path, monkeypatch)
+    first = mod.gate_name()
+    monkeypatch.setattr(mod, "ROOT", tmp_path / "other")
+    assert mod.gate_name() != first and mod.gate_name().startswith("dlnet-gate-")
+
+
+def test_ci_local_podman_stops_the_container_on_sigterm_and_exceptions(
+    tmp_path, monkeypatch, fake_bins
+):
+    """2.11.0: SIGTERM, Ctrl-C or an exception in ci_local.py left the container running as an
+    orphan. They now run `podman stop <name>`; the SIGTERM handler is put back afterwards."""
+    import os
+    import signal
+
+    def term(cmd):
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    mod = _ci_local_gate(tmp_path, monkeypatch, term)
+    before = signal.getsignal(signal.SIGTERM)
+    with pytest.raises(SystemExit) as exc:
+        mod.in_podman(["--podman", "--quick"])
+    assert exc.value.code == 128 + signal.SIGTERM
+    stops = [c for c in fake_bins.calls("podman") if c[0] == "stop"]
+    assert stops == [["stop", "-t", "10", mod.gate_name()]]
+    assert signal.getsignal(signal.SIGTERM) is before
+
+    def boom(cmd):
+        raise KeyboardInterrupt
+
+    (tmp_path / "b").mkdir()
+    mod = _ci_local_gate(tmp_path / "b", monkeypatch, boom)
+    with pytest.raises(KeyboardInterrupt):
+        mod.in_podman(["--podman"])
+    assert len([c for c in fake_bins.calls("podman") if c[0] == "stop"]) == 2
+
+
+def test_ci_local_podman_full_and_coverage_are_one_container(tmp_path, monkeypatch, fake_bins):
+    mod = _ci_local_gate(tmp_path, monkeypatch)
+    assert mod.in_podman(["--podman", "--full", "--coverage"]) == 0
+    assert [c[0] for c in fake_bins.calls("podman")].count("run") == 1
 
 
 def _bug_024_models():
@@ -4169,6 +4344,7 @@ def test_bug_025_every_use_of_sys_executable_is_in_service_or_on_the_list():
         "dlnet/example_cli.py": "guarded: not used when frozen",
         "dlnet/mcp_clients.py": "guarded: the frozen program is registered as itself",
         "dlnet/chat/usage.py": "guarded: the frozen program runs the script through run-script",
+        "dlnet/exp/gate.py": "guarded: with the frozen program the project's tests run in a Python on PATH",
         "dlnet/gpuenv.py": "the frozen program names itself as launcher; the rest is `not frozen`",
         "dlnet/handover.py": "the frozen program names itself as launcher of the environment",
     }
@@ -4650,3 +4826,272 @@ def test_bug_031_a_failed_update_check_says_why():
     argv = [sys.executable, "-c", "import sys; print('dlnet update: no network', file=sys.stderr); sys.exit(2)"]  # fmt: skip
     r = app.update_check(lambda _: ui_app._run_update_check(argv))
     assert r == {"available": False, "message": "dlnet update: no network"}
+
+
+@pytest.mark.regression
+def test_a_network_that_stores_a_loss_can_be_copied_after_a_training_step():
+    """The stored KL loss is a tensor of the autograd graph: copy.deepcopy (EMA, the gradient-noise
+    estimate) and torch.save of the network refused it after a training forward."""
+    import copy
+    import io
+
+    from dlnet.zoo.core import OPS
+
+    net = OPS["vae_bottleneck"].build((4, 6, 6), "map", latent=2).train()
+    x = torch.randn(3, 4, 6, 6)
+    net(x).sum().backward()
+    twin = copy.deepcopy(net)
+    assert net.last_kl is not None and twin.last_kl is None
+    torch.save(net, io.BytesIO())
+    assert torch.equal(net.eval()(x), twin.eval()(x))
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("task", ["multilabel", "regression", "classification"])
+def test_bug_032_an_ensemble_trains_on_several_targets(task):
+    """TabM gives (B, k, out) in training: with a two-column target (multi-output regression,
+    multilabel) `members` did not see the ensemble, so every TabM network raised and was dropped."""
+    from dlnet.zoo import families
+
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(160, 5)).astype("float32")
+    raw = np.stack([X[:, 0] + X[:, 1], X[:, 2] - X[:, 0], X[:, 3]], 1)
+    y = {"multilabel": (raw > 0).astype(int), "regression": raw, "classification": (raw[:, 0] > 0).astype(int)}[task]  # fmt: skip
+    data = core.prepare(X, y, task, seed=0)
+    for fam in ("tabm", "tabm_plr", "tabm_mini", "tabm_packed"):
+        cfg = families.complete(
+            {"family": fam, "width": 32, "depth": 1, "dropout": 0.0},
+            "tabular",
+            (5,),
+            data["out_dim"],
+        )
+        torch.manual_seed(0)
+        tr = core.Trainer(families.tabular_model(cfg, 5, data["out_dim"]), data, lr=1e-2, batch=32)
+        xb, yb = torch.as_tensor(data["Xtr"][:8]), torch.as_tensor(data["ytr"][:8])
+        out, target = core.members(tr.model.train(), tr.model.train()(xb), yb)
+        k = tr.model.ensemble_k
+        assert k > 1 and len(out) == len(target) == 8 * k and torch.equal(target[:k], yb[:1].expand(k, *yb.shape[1:]))  # fmt: skip
+        tr.fit(1)
+        first = tr.last_train_loss
+        tr.fit(14)
+        assert tr.last_train_loss < first, fam
+        tr.evaluate("va")
+
+
+def _bug_033_project(tmp_path, monkeypatch):
+    """A new project as the user guide makes it: a baseline on main, trained with its own script."""
+    import subprocess
+
+    from dlnet.project import template
+
+    monkeypatch.setenv("DLNET_PROJECTS_FILE", str(tmp_path / "registry.json"))
+    root = Path(template.create_project("lab", tmp_path, git=True)["path"])
+
+    def sh(*cmd, cwd=root):
+        # what `pip install -e .` in the project folder does: the MAIN checkout is on the path
+        env = {**os.environ, "PYTHONPATH": str(root / "src"), "OMP_NUM_THREADS": "1"}
+        res = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False, env=env)
+        assert res.returncode == 0, res.stdout + res.stderr
+        return res.stdout
+
+    sh("git", "checkout", "-q", "main")
+    return root, sh
+
+
+@pytest.mark.regression
+def test_bug_033_the_script_of_a_project_trains_the_seeds_the_merge_gate_needs(
+    tmp_path, monkeypatch
+):
+    """`scripts/train.py E001` made one run and had no --seed, but `dlnet exp validate` needs three
+    seeds on both sides: with the project's own script no experiment could ever be merged."""
+    from dlnet.exp import gate, lifecycle
+    from dlnet.project import experiments
+
+    root, sh = _bug_033_project(tmp_path, monkeypatch)
+    base = root / "configs/base.yaml"  # real data, as every project has them in the end
+    base.write_text(base.read_text().replace("source: synthetic", "source: file"))
+    y = np.random.RandomState(0).randint(0, 3, 600)
+    X = np.random.RandomState(1).normal(size=(600, 8)) + y[:, None]
+    np.savez(root / "data/dataset.npz", X=X.astype("float32"), y=y.astype("int64"))
+    sh(sys.executable, "-m", "lab.lib.manifest", "update")
+    exp = experiments.new_experiment(root, "baseline")
+    (root / exp["config"]).write_text("id: E001\nhypothesis: baseline\ntrain:\n  lr: 0.00001\n  epochs: 2\n")  # fmt: skip
+    sh("git", "add", "-A"), sh("git", "commit", "-qm", "E001")
+    out = sh(sys.executable, "scripts/train.py", "E001")
+    assert "(3 seeds)" in out and " +- " in out
+    sh("git", "commit", "-qam", "log")
+    first = json.loads((root / "runs/E001/seed-1/run.json").read_text())["metrics"]
+    sh(sys.executable, "scripts/train.py", "E001", "--seeds", "1", "--device", "cpu")
+    assert json.loads((root / "runs/E001/seed-1/run.json").read_text())["metrics"] == first
+    sh("git", "checkout", "-q", "experiments/LOG.md")
+
+    wt = Path(lifecycle.start(root, "a learning rate that learns")["abs_path"])
+    cfg = wt / "configs/exp/E002.yaml"
+    cfg.write_text(cfg.read_text() + "\ntrain:\n  lr: 0.01\n  epochs: 2\n")
+    sh("git", "commit", "-qam", "lr", cwd=wt)
+    sh(sys.executable, "scripts/train.py", "E002", cwd=wt)
+    sh("git", "commit", "-qam", "log", cwd=wt)
+    rep = gate.validate(root, "E002")
+    assert rep["ok"], rep["message"]
+    assert rep["verdict"]["verdict"] == "better" and rep["verdict"]["n"] == 3
+
+
+@pytest.mark.regression
+def test_bug_034_an_experiment_worktree_trains_its_own_code(tmp_path, monkeypatch):
+    """An editable install points at the main checkout, so `scripts/train.py` in an experiment
+    worktree trained main's code and recorded the experiment's commit."""
+    from dlnet.exp import lifecycle
+
+    root, sh = _bug_033_project(tmp_path, monkeypatch)
+    wt = Path(lifecycle.start(root, "other code")["abs_path"])
+    src = wt / "src/lab/training.py"
+    src.write_text(
+        src.read_text().replace('metrics={"val_acc": val_acc}', 'metrics={"val_acc": 0.123}')
+    )
+    sh("git", "commit", "-qam", "code", cwd=wt)
+    sh(sys.executable, "scripts/train.py", "E001", "--seeds", "1", cwd=wt)
+    assert json.loads((wt / "runs/E001/seed-1/run.json").read_text())["metrics"] == {
+        "val_acc": 0.123
+    }
+    # any other way to start it that would run main's code is refused, with what to do
+    code = f"from lab.training import train; train({str(wt)!r}, 'E001')"
+    with pytest.raises(AssertionError, match="not from .*scripts/train.py"):
+        sh(sys.executable, "-c", code)
+    sh(
+        sys.executable,
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "tests/test_models.py",
+        cwd=wt,
+    )
+
+
+# ---------------------------------------------------------------- BUG-035..038: a real agent in 2.11
+
+
+@pytest.mark.regression
+def test_bug_035_a_chat_agent_can_commit_and_train_its_experiment(tmp_path, monkeypatch):
+    """Below the permission `full` an agent of `dlnet chat --exp` has no shell, and no DLNet tool
+    committed or trained: the line `exp start` prints led to an agent that could only talk."""
+    from dlnet import mcp_schema
+    from dlnet.chat import permissions
+    from dlnet.exp import lifecycle, work
+
+    root, _ = _bug_033_project(tmp_path, monkeypatch)
+    wt = Path(lifecycle.start(root, "a learning rate that learns")["abs_path"])
+    cfg = wt / "configs/exp/E001.yaml"
+    cfg.write_text(cfg.read_text() + "\ntrain:\n  epochs: 1\n")
+    work.commit(root, "E001", "one epoch")
+    out = work.train(root, "E001", device="cpu")
+    assert out["ok"] and [r["seed"] for r in out["runs"]] == [1, 2, 3]
+    assert not any(r["dirty"] for r in out["runs"])
+    tool = next(t for t in mcp_schema.TOOLS if t["name"] == "dlnet_experiment")
+    assert {"commit", "train"} <= set(tool["inputSchema"]["properties"]["action"]["enum"])
+    assert "dlnet_experiment" in permissions.tools_for("accept_edits")
+
+
+@pytest.mark.regression
+def test_bug_036_dlnets_own_folders_do_not_dirty_a_git_project(tmp_path):
+    """`dlnet chat` in a project left `chats/` untracked there, so main was "dirty" and the merge
+    gate refused every experiment."""
+    import subprocess
+
+    from dlnet import service
+    from dlnet.chat.store import ChatStore
+
+    sh = lambda *a: subprocess.run(a, cwd=tmp_path, capture_output=True, text=True, check=True)
+    sh("git", "init", "-q")
+    service.Workspace(tmp_path)
+    (tmp_path / "jobs" / "x.log").write_text("log")
+    ChatStore(tmp_path).create(provider="claude")
+    assert sh("git", "status", "--short", "-uall").stdout == ""
+    # a folder that was there before is the user's: nothing is hidden in it
+    other = tmp_path / "other"
+    (other / "jobs").mkdir(parents=True)
+    service.Workspace(other)
+    assert not (other / "jobs" / ".gitignore").exists()
+
+
+@pytest.mark.regression
+def test_bug_037_an_agent_waiting_in_the_worktree_does_not_block_its_own_gate(
+    tmp_path, monkeypatch
+):
+    """The agent that asks over HTTP (or a person on the dashboard while the agent's window is
+    open) got "something runs in the worktree (process pid N)": the agent itself. `update` even
+    refused the session that called it."""
+    import subprocess
+
+    from exp_gate_fixtures import make_exp, make_project
+
+    from dlnet import exp
+
+    root = make_project(tmp_path)
+    exp_id, wt = make_exp(root)
+    # the guard of conftest.py never starts a program named `claude`: another one that only sits
+    # there (test_exp_work.py::test_programs_that_only_sit_in_the_folder has the names)
+    fake = tmp_path / "nvim"
+    fake.symlink_to(sys.executable)
+    agent = subprocess.Popen([str(fake), "-c", "import time; time.sleep(60)"], cwd=wt)
+    try:
+        assert exp.validate(root, exp_id)["ok"]
+        exp.claim_agent(root, exp_id, session="mine")  # this process: `dlnet chat --exp`
+        assert exp.update(root, exp_id)["ok"]
+    finally:
+        agent.kill()
+        agent.wait()
+
+
+@pytest.mark.regression
+def test_bug_038_a_refusal_names_the_file_and_the_program(tmp_path):
+    """The gate said "process pid 147401" and "main has uncommitted changes", `dlnet project check`
+    "FAILED (1 errors)": nothing to act on."""
+    import subprocess
+
+    from exp_gate_fixtures import git, make_exp, make_project
+
+    from dlnet import exp
+
+    root = make_project(tmp_path)
+    git(root, "checkout", "-q", "main")
+    exp_id, wt = make_exp(root)
+    (root / "a.txt").write_text("edited on main")
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=wt)
+    try:
+        message = exp.validate(root, exp_id)["steps"][0]["message"]
+    finally:
+        proc.kill()
+        proc.wait()
+    assert "(a.txt)" in message and f"pid {proc.pid}: " in message and "time.sleep" in message
+
+
+@pytest.mark.regression
+def test_bug_039_every_dashboard_shows_the_request_of_an_agent(tmp_path, monkeypatch):
+    """`dlnet chat` works in the current folder, `dlnet ui` in `./dlnet-workspace`: the request of
+    an agent was written into the workspace of the one and looked up in the other, so the Allow
+    button never appeared and no agent could merge."""
+    from exp_gate_fixtures import make_exp, make_project
+
+    from dlnet import exp_service, mcp_tools, service, ui_routes
+    from dlnet.gitops import project
+
+    monkeypatch.setenv("DLNET_PROJECTS_FILE", str(tmp_path / "home" / "projects.json"))
+    root = make_project(tmp_path)
+    project.open_project(root)
+    exp_id, _ = make_exp(root)
+    call = {"action": "merge", "id": exp_id, "wait": 120}
+    chat = mcp_tools.Service(root)  # the chat's workspace is the project folder
+    try:
+        with pytest.raises(service.ServiceError, match=f"dlnet exp merge {exp_id}"):
+            chat.call("dlnet_experiment", call, caller="accept_edits")
+        get = ui_routes._PROJECT_GET["/api/projects/exp"]  # a dashboard with its own workspace
+        (item,) = get(None, {"path": str(root)}, {})["approvals"]
+        allow = ui_routes._PROJECT_POST["/api/projects/exp/approval"]
+        allow(None, {}, {"id": item["id"], "allow": True})
+        out = chat.call("dlnet_experiment", call, caller="accept_edits")
+        assert out["status"] == "succeeded" and out["report"]["merged"]
+        assert exp_service.pending(root) == []
+    finally:
+        chat.close()

@@ -1,7 +1,7 @@
 """The Toolbox page of the dashboard: read-only data behind `/api/toolbox/*`.
 
-One tree with two domains: the registered domain functions (`dlnet.toolbox`, for example `hsi.sam`)
-and the plot functions (`dlnet.toolbox.plot`, shown as `plot.<name>`). A plot has a live preview
+One tree: the registered domain functions (`dlnet.toolbox`, for example `hsi.sam`), the neural blocks
+of the zoo (domain `nn`, generated from the zoo registry, for example `nn.se`) and the plot functions (`dlnet.toolbox.plot`, shown as `plot.<name>`). A plot has a live preview
 drawn from the small sample data below; the figure is the real output of the plot function, passed
 through `sanitize_svg` before it reaches the page. Nothing here runs a registered function or writes a file.
 """
@@ -272,7 +272,7 @@ def detail(name: str) -> dict[str, Any]:
         entry = toolbox.get(name)
     except KeyError as e:
         raise ServiceError(str(e.args[0]), error_id="E-NOT-FOUND") from None
-    return {"function": {**entry.to_dict(), "preview": False}}
+    return {"function": {**entry.to_dict(full=entry.domain == toolbox.NN_DOMAIN), "preview": False}}
 
 
 def _plot_or_error(name: str) -> str:

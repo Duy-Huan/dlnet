@@ -1,4 +1,4 @@
-"""User journeys J1..J9, J11 of the QA matrix, each driven through one entry point (v2.10.0).
+"""User journeys J1..J11 of the QA matrix, each driven through one entry point (v2.10.0).
 
     journey.py J3 ui              # run journey J3 through the dashboard, against the installed product
     journey.py J3 ui --dry-run    # print the plan (no product, no files): what the tests check
@@ -957,10 +957,195 @@ J9 = Journey("MLflow: set -> trials record -> server lost mid-run -> sync comple
 ])  # fmt: skip
 
 
+# ------------------------------------------------------------------ J10 the experiment cycle
+
+# stands in for the project's own scripts/train.py: the same call and run record, standard library
+# only (the clean machine has no torch), the scores come from values-<ID>.json of the checkout (one file
+# per experiment: two that change the same file conflict, as they should)
+J10_TRAIN = """import json, subprocess, sys
+from pathlib import Path
+
+exp_id = sys.argv[1]
+git = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True).stdout.strip()
+for seed, value in json.loads(Path("values-" + exp_id + ".json").read_text()).items():
+    folder = Path("runs") / exp_id / ("seed-" + seed)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "run.json").write_text(json.dumps({
+        "id": exp_id, "commit": git("rev-parse", "HEAD"), "dirty": False, "seed": int(seed),
+        "status": "done", "exp": exp_id, "branch": git("rev-parse", "--abbrev-ref", "HEAD"),
+        "data": "@DATA@", "epochs": 5, "split_sha256": "@SPLIT@",
+        "metrics": {"val_acc": value, "test_acc": 0.9}}))
+    print(exp_id, "seed", seed, value)
+"""
+
+
+def j10_project(c):
+    """A research project with tests, data and a baseline E001 on main (three seeds), as the user's
+    own tools leave it; registered so the dashboard and the MCP tool can see it."""
+    import hashlib
+
+    from dlnet.gitops import project as gproject
+    from dlnet.project import explog, manifest, template
+
+    def git(*a, cwd=None):
+        rc, out = c.sh(["git", *a], cwd=str(cwd or c.proj))
+        c.check("git " + a[0], rc == 0, out)
+        return out.strip()
+
+    c.proj = Path(template.create_project("lab", c.ws / "projects", git=True)["path"])
+    git("checkout", "-q", "main")
+    git("rm", "-q", "-r", "tests")
+    (c.proj / "tests").mkdir()
+    (c.proj / "tests" / "test_ok.py").write_text("def test_ok():\n    assert True\n")
+    (c.proj / "data").mkdir(exist_ok=True)
+    (c.proj / "data" / "d.csv").write_text("x,y\n1,2\n")
+    manifest.write(c.proj)
+    c.split_sha = hashlib.sha256((c.proj / "splits" / "splits.json").read_bytes()).hexdigest()
+    (c.proj / "scripts" / "train.py").write_text(
+        J10_TRAIN.replace("@DATA@", manifest.digest(c.proj)).replace("@SPLIT@", c.split_sha)
+    )
+    (c.proj / "configs" / "exp").mkdir(parents=True, exist_ok=True)
+    (c.proj / "configs" / "exp" / "E001.yaml").write_text('id: E001\nhypothesis: "baseline"\n')
+    git("add", "-A")
+    git("-c", "user.name=qa", "-c", "user.email=qa@example.com", "commit", "-q", "-m", "base")
+    sha = git("rev-parse", "HEAD")
+    explog.append_row(c.proj / "experiments" / "LOG.md", {
+        "ID": "E001", "hypothesis": "baseline mlp", "config": "configs/exp/E001.yaml", "commit": sha[:12],
+        "data": manifest.digest(c.proj)[:12], "result": "val_acc=0.9000", "mlflow": "-", "status": "done"})  # fmt: skip
+    git("add", "-A")
+    git("-c", "user.name=qa", "-c", "user.email=qa@example.com", "commit", "-q", "-m", "log")
+    j10_runs(c, c.proj, "E001", {1: 0.90, 2: 0.91, 3: 0.89}, sha, "main", "")
+    git("checkout", "-q", "dev")
+    git("merge", "-q", "--ff-only", "main")
+    gproject.open_project(c.proj)
+    c.check("a project with a baseline on main", True)
+
+
+def j10_runs(c, root, exp_id, values, commit, branch, exp_name=None):
+    from dlnet.project import manifest
+
+    for seed, val in values.items():
+        d = Path(root) / "runs" / exp_id / f"seed-{seed}"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "run.json").write_text(json.dumps({
+            "id": exp_id, "commit": commit, "dirty": False, "seed": seed, "status": "done",
+            "exp": exp_id if exp_name is None else exp_name, "branch": branch,
+            "data": manifest.digest(c.proj), "epochs": 5, "split_sha256": c.split_sha,
+            "metrics": {"val_acc": val, "test_acc": 0.9}}))  # fmt: skip
+
+
+def j10_exp(c, action, exp_id=None, **kw):
+    """One action of the cycle through this entry: `dlnet exp` (cli), the tool `dlnet_experiment`
+    (dashboard /api/tool, MCP stdio, MCP http). An agent over MCP is refused `merge` and `close`
+    until the user allows the request in the dashboard: that answer is `exp_service.decide`, the
+    function the dashboard's Allow button calls."""
+    if c.entry == "cli":
+        argv = ["exp", action, *([exp_id] if exp_id else []), "--repo", str(c.proj)]
+        for key, flag in (("hypothesis", None), ("reason", "--reason")):
+            if kw.get(key) and flag:
+                argv += [flag, kw[key]]
+        for word in kw.get("accept", []):
+            argv += ["--accept", word]
+        if action == "start":
+            argv.insert(2, kw["hypothesis"])
+        if action == "commit":
+            argv.insert(3, kw["message"])
+        if action in ("validate", "merge"):
+            argv.append("--json")
+        return c.sh([c.lib.DLNET, *argv], 900)
+    args = {"action": action, "project": str(c.proj), **({"id": exp_id} if exp_id else {}), **kw}
+    ok, text = c.tool("dlnet_experiment", args, 900)
+    if (
+        not ok
+        and c.entry.startswith("mcp")
+        and action in ("merge", "close")
+        and "dashboard" in text
+    ):
+        from dlnet import exp_service
+
+        for item in exp_service.pending(c.proj):
+            exp_service.decide(item["id"], True)
+        ok, text = c.tool("dlnet_experiment", args, 900)
+    return ok, text
+
+
+def j10_ok(c, res):
+    return (res[0] == 0) if c.entry == "cli" else bool(res[0])
+
+
+def j10_start(c):
+    res = j10_exp(c, "start", hypothesis="wider is better")
+    c.check("exp start makes a worktree", j10_ok(c, res) and "E002" in res[1], res[1][-300:])
+    res = j10_exp(c, "start", hypothesis="a tie")
+    c.check("a second experiment", j10_ok(c, res) and "E003" in res[1], res[1][-300:])
+    for exp_id, values in (
+        ("E002", {1: 0.951, 2: 0.959, 3: 0.941}),
+        ("E003", {1: 0.905, 2: 0.90, 3: 0.895}),
+    ):
+        wt = c.proj / ".dlnet" / "worktrees" / exp_id
+        (wt / f"values-{exp_id}.json").write_text(json.dumps(values))
+        res = j10_exp(c, "train", exp_id)
+        c.check(
+            f"{exp_id} does not train from an uncommitted tree",
+            not j10_ok(c, res) and "uncommitted" in res[1], res[1][-300:],
+        )  # fmt: skip
+        res = j10_exp(c, "commit", exp_id, message="the change under test")
+        c.check(f"{exp_id} is committed on its branch", j10_ok(c, res), res[1][-300:])
+        res = j10_exp(c, "train", exp_id)
+        runs = sorted(p.name for p in (wt / "runs" / exp_id).glob("seed-*"))
+        c.check(
+            f"{exp_id} trains three seeds in its worktree",
+            j10_ok(c, res) and runs == ["seed-1", "seed-2", "seed-3"], res[1][-400:],
+        )  # fmt: skip
+
+
+def j10_validate(c):
+    res = j10_exp(c, "validate", "E003")
+    c.check("a tie is blocked by validate", not j10_ok(c, res) and "tie" in res[1], res[1][-400:])
+    res = j10_exp(c, "validate", "E002")
+    c.check("a better result passes every step", j10_ok(c, res), res[1][-400:])
+
+
+def j10_merge(c):
+    _rc, before = c.sh(["git", "-C", str(c.proj), "rev-parse", "main"])
+    res = j10_exp(c, "merge", "E002")
+    c.check("merge lands the experiment on main", j10_ok(c, res), res[1][-400:])
+    _rc, after = c.sh(["git", "-C", str(c.proj), "rev-parse", "main"])
+    c.check("main moved", before.strip() != after.strip())
+    _rc, log = c.sh(["git", "-C", str(c.proj), "show", "main:experiments/LOG.md"])
+    c.check(
+        "the log row of E002 is merged",
+        any(r.startswith("| E002") and "merged" in r for r in log.splitlines()),
+        log[-400:],
+    )
+
+
+def j10_close(c):
+    res = j10_exp(c, "update", "E003")
+    c.check("update from main", j10_ok(c, res), res[1][-300:])
+    res = j10_exp(c, "close", "E003", reason="a tie is not a result")
+    c.check("close records it rejected", j10_ok(c, res), res[1][-300:])
+    _rc, log = c.sh(["git", "-C", str(c.proj), "show", "main:experiments/LOG.md"])
+    c.check(
+        "the log row of E003 is rejected",
+        any(r.startswith("| E003") and "rejected" in r for r in log.splitlines()),
+        log[-400:],
+    )
+
+
+J10 = Journey("experiment cycle: start two experiments, validate (a tie is blocked), merge the better one, close the tie", [
+    setup("a project with a baseline on main", j10_project),
+    act("start two experiments, commit and train in their worktrees", fn=j10_start, entries=ENTRIES),
+    act("validate: the tie is blocked, the better one passes", fn=j10_validate, entries=ENTRIES),
+    act("merge the better one into main", fn=j10_merge, entries=ENTRIES),
+    act("update and close the tie", fn=j10_close, entries=ENTRIES),
+])  # fmt: skip
+
+
 # ------------------------------------------------------------------ J11 next to LeafGit
 
 
-def holder(c, port: int):
+def holder(c, port: int, name: str | None = None):
     import port_holder
 
     # a real Python holds the port: the frozen program would read the stand-in's name as its command
@@ -970,7 +1155,7 @@ def holder(c, port: int):
         if py
         else c.lib.script_argv(HERE / "port_holder.py", port)
     )
-    p = subprocess.Popen([port_holder.NAME, *argv[1:]], executable=argv[0],
+    p = subprocess.Popen([name or port_holder.NAME, *argv[1:]], executable=argv[0],
                          stdout=subprocess.PIPE, text=True, start_new_session=True)  # fmt: skip
     c.procs.append(p)
     c.check(f"a stand-in for LeafGit holds {port}", p.stdout.readline().startswith("holding"))
@@ -978,7 +1163,7 @@ def holder(c, port: int):
 
 
 def j11_neighbour(c):
-    holder(c, LEAFGIT)
+    holder(c, LEAFGIT, "leafgit")
 
 
 def j11_start(c):
@@ -1028,6 +1213,21 @@ def j11_start(c):
     ports = [k for k in body.get("checks", []) if k.get("id") == "ports"]
     # now dlnet's own listeners are on 8780 / 8781, so doctor may call them busy; the neighbour on 8765 is never blamed
     c.check("doctor answered", rc == 0 and bool(ports), json.dumps(body)[:300])
+    # v2.11.0: a port held by DLNet itself is "running", never a warning that says to stop it
+    c.check(
+        "doctor reports DLNet's own dashboard and MCP ports as running, not as a problem",
+        ports[0].get("status") == "ok" and ports[0].get("detail", "").count("running") == 2,
+        json.dumps(ports),
+    )
+    leaf = [k for k in body.get("checks", []) if k.get("id") == "leafgit"]
+    c.check(
+        "doctor sees leafgit on 8765 and says there is no conflict",
+        bool(leaf)
+        and leaf[0].get("status") == "ok"
+        and "running on port 8765" in leaf[0].get("detail", "")
+        and "no conflict" in leaf[0].get("detail", ""),
+        json.dumps(leaf),
+    )
     c.check(
         "doctor does not blame the neighbour on 8765",
         str(LEAFGIT) not in json.dumps(ports),
@@ -1068,7 +1268,8 @@ J11 = Journey("next to LeafGit: something on 8765, dlnet ui on 8780, dlnet serve
 ])  # fmt: skip
 
 JOURNEYS: dict[str, Journey] = {
-    "J1": J1, "J2": J2, "J3": J3, "J4": J4, "J5": J5, "J6": J6, "J7": J7, "J8": J8, "J9": J9, "J11": J11,
+    "J1": J1, "J2": J2, "J3": J3, "J4": J4, "J5": J5, "J6": J6, "J7": J7, "J8": J8, "J9": J9,
+    "J10": J10, "J11": J11,
 }  # fmt: skip
 
 

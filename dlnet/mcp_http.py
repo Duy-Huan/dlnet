@@ -712,7 +712,7 @@ def make_server(svc: mcp_tools.Service, cfg: Config, certfile=None, keyfile=None
 
         cls = type("Server6", (Server,), {"address_family": socket.AF_INET6})
     httpd = cls((cfg.host, cfg.port), Handler)
-    httpd.cfg, httpd.proto, httpd.sessions = cfg, mcp_server.Protocol(svc), Sessions()
+    httpd.cfg, httpd.proto, httpd.sessions = cfg, mcp_server.Protocol(svc, via="http"), Sessions()
     httpd.activity = Activity()
     scheme = "http"
     if certfile:

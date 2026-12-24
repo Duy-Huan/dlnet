@@ -112,10 +112,23 @@ def check_research(repo: Path | str) -> dict[str, Any]:
             out["warnings"].append(
                 {"kind": "config_without_row", "path": f"configs/exp/{cfg.name}"}
             )
-    for info in sorted((root / "runs").glob("E*/run.json")):
+    for info in sorted((root / "runs").glob("E*/**/run.json")):
         if json.loads(info.read_text(encoding="utf-8")).get("dirty"):
-            out["errors"].append({"kind": "run_dirty", "id": info.parent.name, "path": str(info)})
+            exp_id = info.relative_to(root / "runs").parts[0]
+            out["errors"].append({"kind": "run_dirty", "id": exp_id, "path": str(info)})
     return {**out, "ok": not out["errors"], "experiments": len(rows)}
+
+
+def render(rep: dict[str, Any]) -> str:
+    """The report in words: a summary line, then one line per error and warning (what, where)."""
+    counts = f"{len(rep['errors'])} errors, {len(rep['warnings'])} warnings"
+    lines = [f"project check: {'OK' if rep['ok'] else 'FAILED'} ({counts})"]
+    for word, items in (("error", rep["errors"]), ("warning", rep["warnings"])):
+        for item in items:
+            where = [str(item[k]) for k in ("id", "path") if item.get(k)]
+            rest = [f"{k} {v}" for k, v in item.items() if k not in ("kind", "id", "path")]
+            lines.append(f"  {word}: {item['kind']}: {', '.join([*where, *rest])}")
+    return "\n".join(lines)
 
 
 def check_all(repo: Path | str) -> dict[str, Any]:

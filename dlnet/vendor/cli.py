@@ -1,6 +1,6 @@
 """`dlnet vendor`: copy the DLNet code a project uses into its `lib/` (experimental).
 
-dlnet vendor add NAME... [--project DIR] [--force] [--json]     NAME: hsi.pca | se | model <run>/<design>
+dlnet vendor add NAME... [--project DIR] [--force] [--json]     NAME: hsi.pca | nn.se | se | model <run>/<design>
 dlnet vendor sync [--project DIR] [--json]
 dlnet vendor check [--project DIR] [--json]                     exit 1 when a problem is an error
 dlnet vendor update [--project DIR] [--force] [--json]          shows the diff, commits nothing
@@ -28,7 +28,7 @@ def add_parser(sub) -> None:
     p.add_argument(
         "names",
         nargs="*",
-        help="add: toolbox function (hsi.pca), zoo block (se) or 'model <run>/<design>'",
+        help="add: toolbox function (hsi.pca), neural block (nn.se) or 'model <run>/<design>'",
     )
     p.add_argument("--project", default=".", help="project directory that holds lib/ (default: .)")
     p.add_argument("--force", action="store_true", help="add, update: overwrite hand-edited files")

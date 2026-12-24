@@ -92,8 +92,15 @@ def read_config(path: Path | str) -> dict[str, Any]:
     return _parse_yaml(cfg_path.read_text(encoding="utf-8"))
 
 
-def update_config(path: Path | str, updates: dict[str, Any]) -> dict[str, Any]:
-    """Merge `updates` into `dlnet.project.yaml` and write it back."""
+def update_config(
+    path: Path | str, updates: dict[str, Any], *, via_agent: bool = False
+) -> dict[str, Any]:
+    """Merge `updates` into `dlnet.project.yaml` and write it back (an agent session, or a handler
+    that serves one with `via_agent=True`, may not touch `protect_main` or `default_branch`:
+    `guard.check_agent_config`)."""
+    from . import guard
+
+    guard.check_agent_config(updates, via_agent=via_agent)
     pdir = Path(path)
     if not pdir.is_dir():
         raise GitError(f"project directory does not exist: {pdir}")

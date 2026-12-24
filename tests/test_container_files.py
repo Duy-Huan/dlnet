@@ -97,3 +97,14 @@ def test_healthchecks_probe_the_mcp_healthz_on_8781():
     assert "http://127.0.0.1:8781/healthz" in compose and "8780/'" not in compose
     quadlet = (ROOT / "packaging/container/dlnet.container").read_text()
     assert re.search(r"^HealthCmd=.*http://127\.0\.0\.1:8781/healthz", quadlet, re.MULTILINE)
+
+
+def test_long_running_servers_run_under_an_init_process():
+    """dlnet is pid 1 in the product container and git leaves detached maintenance children
+    (`git maintenance`, gc): without an init process nobody reaps them (they hung a coverage gate)."""
+    assert "init: true" in (ROOT / "compose.yaml").read_text()
+    assert "RunInit=true" in (ROOT / "packaging/container/dlnet.container").read_text()
+    for name in ("README.md", "doc/install.md", "Containerfile"):
+        for line in (ROOT / name).read_text().splitlines():
+            if "run -d" in line and "dlnet" in line:
+                assert "--init" in line, f"{name}: {line.strip()}"

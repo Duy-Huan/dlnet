@@ -17,3 +17,12 @@ triggers: zoo, module, op, grammar, mutation, crossover, evolve, architecture se
 7. **Running a search**: `python -m dlnet design ... --zoo 12 --evolve 2 --evolve-pop 8`; `--no-zoo-presets` to take only random samples; `python -m dlnet zoo` lists the modules. Compare the zoo with the old families using `python scripts/bench_zoo.py`, then record the numbers in `agent.md` §13.6.
 8. Update `CHANGELOG.md` then follow the `release` skill.
 9. **Cost model**: `python -m dlnet design ... --max-flops 50M --max-vram 4000`; `dlnet/zoo/cost.py` measures on the `meta` device. A new op with computation that is not a matrix/convolution (scans, heavy elementwise) will be under-counted in FLOPs: note this in the op's docstring.
+
+## The toolbox view of the zoo (`nn.<op>`)
+
+Every op you register is also a toolbox entry (`dlnet toolbox doc nn.<op>`, the dashboard Toolbox page, `dlnet vendor add nn.<op>`), generated from `core.OPS` by `dlnet/toolbox/nn.py`: you add nothing by hand. What the entry shows comes from your registration, so write it well:
+
+- the summary is the first line of the builder's docstring (else the `source` string): write the docstring, name the paper axis;
+- the licence comes from `catalog.LICENCES` / `UNRECORDED`; the cross-check status from `THIRD_PARTY.md` (`dlnet/toolbox/crosscheck.py`): put a "Cross-check:" paragraph that names the op or the original class in the section of the port, or the op in a Verification table, and run `python scripts/gen_docs.py` (it rewrites `dlnet/data/crosscheck.json`); a block without such a line is shown as "not cross-checked", which must stay true;
+- the example needs an input shape the op accepts: the generic shapes in `toolbox/nn.py CANDIDATES` cover most ops; if `tests/test_toolbox_nn.py` fails with "no default instance found", add one line to `HINTS` (kind, shape, arguments) for the op, never skip the test;
+- the op must be extractable by `dlnet vendor add nn.<op>`: no `import dlnet...` or relative import inside a function body, no definition inside an `if`/`try` at module level (`avgpool`, `conv`, `maxpool` are the three known exceptions, listed in `tests/test_toolbox_nn.py REFUSED`; the test fails if another op joins them).

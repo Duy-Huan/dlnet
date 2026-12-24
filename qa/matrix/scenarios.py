@@ -413,7 +413,7 @@ def journey_scenarios(spec: dict) -> list[dict]:
 
     J5 needs a signed-in AI CLI (tier `agent`: NOT RUN without `--agent`, and NOT RUN again when the
     target has no signed-in CLI, never a failure). J7 installs and removes the package itself, so it
-    runs in a fresh container. J6 needs the update path. J11 listens on the default ports 8780 / 8781
+    runs in a fresh container. J6 needs the update path. J10 starts experiments of its own project; J11 listens on the default ports 8780 / 8781
     and so runs alone (`serial`). Real GitHub is the human-tier `J-J8-github`.
     """
     import journey_titles as jt
@@ -432,6 +432,8 @@ def journey_scenarios(spec: dict) -> list[dict]:
                 "J8",
             ):  # `git init`, `dlnet git commit`, `git clone`: git is part of the story
                 needs.append("tool:git")
+            if jid == "J10":  # git worktrees, and the merge gate runs the project's own pytest
+                needs += ["tool:git", "tool:pytest"]
             if jid == "J2":  # the vendored lib is run with a system `python3 -I`, without DLNet
                 needs.append("tool:python3")
             if jid == "J7":

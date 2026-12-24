@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import cli_util
+from ..gitops import guard
 from . import mcp_wiring, permissions
 from .store import EFFORTS, ChatError, ChatStore, normalize_provider
 
@@ -621,6 +622,7 @@ class Turn:
         attachments: list[str],
         timeout: int,
         cwd: Path | None = None,
+        env: dict[str, str] | None = None,
     ) -> None:
         self.id = uuid.uuid4().hex[:12]
         self.uid = uid
@@ -632,6 +634,7 @@ class Turn:
         self._preamble, self._attachments = preamble, attachments
         self._timeout = timeout
         self._cwd = cwd  # the agent's folder: a project, or None for the workspace
+        self._extra_env = dict(env or {})  # for example the experiment an agent is pinned to
         self._cancel, self._expired = threading.Event(), threading.Event()
         self._started, self._finished = threading.Event(), threading.Event()
         self._lock = threading.Lock()
@@ -706,6 +709,9 @@ class Turn:
     def _env(self, wiring: mcp_wiring.Wiring) -> dict[str, str]:
         env = {k: str(v) for k, v in cli_util.child_env().items()}
         env.pop("DLNET_TOKEN", None)  # the CLI has no business with the server's token
+        env.update(self._extra_env)
+        env[guard.AGENT_ENV] = "1"  # gitops refuses writes on main in this process (protect_main)
+        env[guard.LEVEL_ENV] = permissions.normalize(self._permission)  # `exp merge` needs `full`
         env.update(wiring.env)
         return env
 
@@ -857,6 +863,7 @@ def start_turn(
     preamble: str = "",
     timeout: int | None = None,
     cwd: Path | str | None = None,
+    env: dict[str, str] | None = None,
 ) -> Turn:
     """Send `text` to the chat's agent and return at once; read the answer with
     `store.read_events(uid, turn.events_from)`.
@@ -866,14 +873,25 @@ def start_turn(
     part of the message. `attachments` are paths returned by `ChatStore.save_attachment`.
     `cwd`, when given, is the folder the agent CLI runs in (a research project, so it reads that
     project's `AGENTS.md`); DLNet's tools still work on the workspace. It must be an existing folder.
+    With `protect_main` on (the default), a project checked out on `main` only allows the `ask` level:
+    a write level raises `ChatError` (work in an experiment worktree). `env` adds variables to the
+    agent's environment (`dlnet.exp.agent_env`).
     Raises `ChatError` for an empty or terminal-only message or a bad attachment, `ChatNotFound` for
     an unknown chat and `ChatBusy` when the chat is already answering.
     """
     text = check_message(text)
-    store.get(uid)
+    stored = store.get(uid)
     folder = Path(cwd).expanduser().resolve() if cwd is not None else None
     if folder is not None and not folder.is_dir():
         raise ChatError(f"project folder not found: {folder}")
+    level = permissions.normalize(permission if permission is not None else stored.permission)
+    reason = guard.protected_reason(folder) if folder is not None and level != "ask" else None
+    if reason:
+        raise ChatError(
+            f"{reason}, so an agent may only read there (permission {level!r} refused). Start an "
+            "experiment worktree (`dlnet exp start`, then `dlnet chat --exp E001`), use "
+            "--permission ask, or turn protect_main off in dlnet.project.yaml"
+        )
     for rel in attachments:
         store.attachment_path(uid, rel)
     chosen = {"provider": provider, "model": model, "permission": permission, "effort": effort}
@@ -885,7 +903,7 @@ def start_turn(
             store, uid, text,
             provider=session.provider, model=session.model, permission=session.permission,
             effort=session.effort, preamble=preamble, attachments=list(attachments),
-            timeout=timeout or default_timeout(), cwd=folder,
+            timeout=timeout or default_timeout(), cwd=folder, env=env,
         )  # fmt: skip
         turn.begin()
     turn.start()

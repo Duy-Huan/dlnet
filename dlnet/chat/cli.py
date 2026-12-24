@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 from typing import Any, TextIO
 
-from .. import cli_util, skills
+from .. import cli_util, exp, skills
 from . import permissions, runner
 from .store import (
     EFFORTS,
@@ -68,6 +68,12 @@ def add_parser(sub: Any) -> Any:
         "--project",
         help="run the agent in this project folder (it reads the project's AGENTS.md); "
         "DLNet's tools keep using --workspace",
+    )
+    p.add_argument(
+        "--exp",
+        help="pin the agent to the worktree of this experiment (E012; --project names the "
+        "project, default .): its agent and model are the defaults; one writing agent per "
+        "worktree, a second session is read-only",
     )
     p.add_argument("--list", action="store_true", help="list the chats and stop")
     p.add_argument("--json", action="store_true", help="print JSON (one document per message)")
@@ -163,16 +169,65 @@ def _send(
     """One message in an existing chat, shown as `--json` says; 0 when the answer came."""
     provider = settings.get("provider") or store.get(uid).provider
     preamble = skills.context_for(text, provider)  # the DLNet skills that fit the message, if any
-    turn = runner.start_turn(
-        store, uid, text, timeout=args.timeout, preamble=preamble, cwd=args.project, **settings
-    )
-    events = _follow(store, turn, args.json)
+    pinned = getattr(args, "exp", None)
+    env: dict[str, str] | None = None
+    if pinned:
+        settings, env = _claim(args, uid, dict(settings))
+    try:
+        turn = runner.start_turn(
+            store, uid, text, timeout=args.timeout, preamble=preamble, cwd=args.project, env=env,
+            **settings,
+        )  # fmt: skip
+        events = _follow(store, turn, args.json)
+    finally:
+        if pinned:
+            exp.release_agent(args.project, pinned, uid)
     doc = _document(store, turn, events)
     if args.json:
         print(json.dumps(doc, indent=indent, ensure_ascii=False), flush=True)
     elif doc["status"] == "cancelled":
         print("cancelled.", file=sys.stderr)
     return 0 if doc["status"] == "done" else 1
+
+
+def _claim(args: Any, uid: str, settings: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+    """The turn's settings and environment for a chat pinned to an experiment: the claim of the
+    worktree decides whether this session writes (as asked) or only reads."""
+    try:
+        claim = exp.claim_agent(args.project, args.exp, session=uid)
+        env = exp.agent_env(args.project, args.exp)
+    except exp.ExpError as exc:
+        raise ChatError(str(exc)) from None
+    if claim["role"] == "reader":
+        print(
+            f"note: another agent writes in {args.exp}: this session is read-only",
+            file=sys.stderr,
+            flush=True,
+        )
+        settings["permission"] = "ask"
+    elif settings.get("permission", permissions.DEFAULT) == "ask":
+        print(
+            f"note: the permission `ask` only reads {args.exp}; `--permission accept_edits` lets the "
+            "agent edit, commit, train and validate there (never merge)",
+            file=sys.stderr,
+            flush=True,
+        )
+    return settings, env
+
+
+def _pin(args: Any) -> None:
+    """`--exp E012`: run in that experiment's worktree, with its agent and model as defaults."""
+    try:
+        info = exp.get(args.project or ".", args.exp)
+    except exp.ExpError as exc:
+        raise ChatError(str(exc)) from None
+    if not Path(info["abs_path"]).is_dir():
+        raise ChatError(
+            f"the worktree folder is missing ({info['abs_path']}): `dlnet exp update {args.exp}` restores it"
+        )
+    args.project = info["abs_path"]
+    args.provider = args.provider or info.get("agent") or None
+    args.model = args.model or info.get("model") or None
 
 
 def _resolve(store: ChatStore, ident: str) -> Session:
@@ -303,6 +358,8 @@ def run(args: Any) -> int:
     root.mkdir(parents=True, exist_ok=True)
     store = ChatStore(root)
     try:
+        if args.exp:
+            _pin(args)
         if args.list:
             sessions = store.list()
             if args.json:

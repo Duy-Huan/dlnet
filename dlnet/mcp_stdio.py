@@ -133,7 +133,7 @@ def run(args) -> int:
     print(f"[mcp] stdio server ready, workspace: {svc.ws.root}", file=sys.stderr)
     try:
         with cli_util.sigterm_as_interrupt():  # SIGTERM stops the jobs like Ctrl-C does (BUG-015)
-            serve(mcp_server.Protocol(svc), inp, out)
+            serve(mcp_server.Protocol(svc, via="stdio"), inp, out)
     except KeyboardInterrupt:
         print("[mcp] stopping", file=sys.stderr)
     finally:

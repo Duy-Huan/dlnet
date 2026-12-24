@@ -15,5 +15,8 @@ Full details: `agent.md` §11.2. Work only on `dev`; do not create branches, do 
 4. `python scripts/release.py check && ruff check . && ruff format --check . && python3 -m pytest -q -m "not e2e"`.
 5. `git push origin dev` (see the `git-dev-main` skill). The push only runs CI. The agent that owns `main` then runs `promote.yml` by hand (`gh workflow run promote.yml --ref dev`): it merges into `main`, and `release.yml` creates the tag and Release.
 6. Check Actions and the Releases page: the tag `vX.Y.Z` exists, the notes are correct. If not checked, say it has not been checked.
+6b. npm: `npm view @winxkin/dlnet version` gives X.Y.Z (the npm job skips silently without its token).
+6c. A version is called *stable* only after the QA matrix and the stress rows on the installed product and a run on a real GPU: `dlnet env setup`, `python scripts/verify_gpu.py --zoo 6` (every family of every plugin trains; CI has no GPU) and one `dlnet design` on hyperspectral data. Write the result to `qa/reports/X.Y.Z/summary.md`.
+6d. When a release touches `dlnet exp`, `dlnet chat`, the project template or the MCP tools, let a real AI agent run one experiment on real data before the word *stable*: `dlnet project new`, `dlnet exp start ... --agent claude`, then only the command `exp start` prints. The scripted journeys J1-J11 passed while a real agent could not commit, train or merge (BUG-035 to BUG-039 of 2.11.0). Read its transcript: every refusal it met, and every workaround it invented, is a finding.
 7. Auto-merge is delayed (PR still open): after the PR merges, run the `Release` workflow by hand.
 8. A faulty release: do not delete or re-push the tag; ship the next patch.

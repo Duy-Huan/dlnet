@@ -42,6 +42,7 @@ class TargetSpec:
     lib_subpkg: str  # "hsi", "zoo", "plot", "models", ...
     reference: str = ""
     model_path: Path | None = None
+    licence: str = ""  # licence of the source a zoo block was ported from (kept in the header)
 
     @property
     def canonical(self) -> str:
@@ -115,12 +116,16 @@ def resolve_target(name: str, project_dir: Path | None = None) -> TargetSpec:
             return _resolve_model(text[len(prefix) :].strip(), project_dir)
     from .. import toolbox
 
+    if text.startswith(toolbox.NN_PREFIX):
+        return _resolve_nn(text)
     try:
         entry = toolbox.get(text)
     except KeyError as exc:
         if str(exc.args[0]).startswith("ambiguous"):
             raise VendorError(str(exc.args[0])) from None
     else:
+        if entry.domain == toolbox.NN_DOMAIN:  # a bare zoo block name: the older `lib.zoo` form
+            return _resolve_zoo(text)
         fn = entry.fn
         module, symbol = fn.__module__, fn.__name__
         if module.split(".")[0] != "dlnet":
@@ -129,24 +134,51 @@ def resolve_target(name: str, project_dir: Path | None = None) -> TargetSpec:
         return TargetSpec(
             "toolbox", entry.name, module, symbol, public, entry.domain, entry.citation
         )
+    return _resolve_zoo(text)
+
+
+def _zoo_spec(block: str, canonical: str, package: str) -> TargetSpec:
+    from ..zoo import catalog
     from ..zoo import core as zoo_core
 
-    block = text.removeprefix("zoo.")
-    opdef = zoo_core.OPS.get(block)
-    if opdef is None:
-        raise VendorError(
-            f"unknown vendor target {text!r}: use a toolbox function (dlnet toolbox list), "
-            "a zoo block (dlnet zoo) or 'model <run>/<design>'"
-        )
+    opdef = zoo_core.OPS[block]
+    licence = catalog.licence_of(opdef.source) or ""
+    reference = f"{opdef.source} (licence of the source: {licence})" if licence else opdef.source
     return TargetSpec(
         "zoo",
-        f"zoo.{block}",
+        canonical,
         opdef.build.__module__,
         opdef.build.__name__,
         block,
-        "zoo",
-        opdef.source,
+        package,
+        reference,
+        licence=licence,
     )
+
+
+def _resolve_zoo(text: str) -> TargetSpec:
+    from ..zoo import core as zoo_core
+
+    block = text.removeprefix("zoo.")
+    if block not in zoo_core.OPS:
+        raise VendorError(
+            f"unknown vendor target {text!r}: use a toolbox function (dlnet toolbox list), "
+            "a zoo block (dlnet toolbox list --domain nn) or 'model <run>/<design>'"
+        )
+    return _zoo_spec(block, f"zoo.{block}", "zoo")
+
+
+def _resolve_nn(text: str) -> TargetSpec:
+    """`nn.<op>`: a zoo op under the toolbox name; `from lib.nn import <op>` in the project."""
+    from ..zoo import core as zoo_core
+
+    block = text.removeprefix("nn.")
+    if block not in zoo_core.OPS:
+        raise VendorError(
+            f"unknown vendor target {text!r}: there is no zoo op {block!r} "
+            "(dlnet toolbox list --domain nn)"
+        )
+    return _zoo_spec(block, f"nn.{block}", "nn")
 
 
 # --------------------------------------------------------------------------- source scanning

@@ -148,6 +148,18 @@ def render_plot_docs() -> str:
     return "\n".join(lines) + "\n"
 
 
+def crosscheck_json() -> str:
+    """dlnet/data/crosscheck.json: the cross-check status of every op, read from THIRD_PARTY.md."""
+    from dlnet import zoo  # noqa: F401  (registers the ops)
+    from dlnet.toolbox import crosscheck
+    from dlnet.zoo.core import OPS
+
+    return crosscheck.dumps(
+        crosscheck.parse((ROOT / "THIRD_PARTY.md").read_text(encoding="utf-8"), OPS)
+    )
+
+
+DATA_FILES = {"dlnet/data/crosscheck.json": crosscheck_json}
 FILES = {"cli.md": cli_md, "zoo.md": zoo_md, "plugins.md": plugins_md,
          "library-catalog.md": library_md, "toolbox.md": toolbox_md}  # fmt: skip
 
@@ -166,10 +178,18 @@ def main() -> int:
         else:
             path.parent.mkdir(exist_ok=True)
             path.write_text(text)
+    for rel, fn in DATA_FILES.items():
+        path = ROOT / rel
+        text = fn()
+        if a.check:
+            if not path.exists() or path.read_text(encoding="utf-8") != text:
+                stale.append(rel)
+        else:
+            path.write_text(text, encoding="utf-8")
     if stale:
-        print(f"doc/ is out of date: {stale}; run python scripts/gen_docs.py")
+        print(f"generated files are out of date: {stale}; run python scripts/gen_docs.py")
         return 1
-    print("doc/ generated files: ok" if a.check else f"wrote {list(FILES)}")
+    print("doc/ generated files: ok" if a.check else f"wrote {[*FILES, *DATA_FILES]}")
     return 0
 
 

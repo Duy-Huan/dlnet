@@ -472,3 +472,7 @@ fieldset.field legend { font-size: 12px; font-weight: 500; padding: 0; margin-bo
 .plot-preview .muted { fill: var(--dlnet-muted); font-size: 10px; }
 .plot-preview .grid { stroke: var(--dlnet-grid); stroke-width: 1; }
 .plot-preview .axis { stroke: var(--dlnet-axis); stroke-width: 1.2; }
+/* experiments: the gate steps and the log of a long step */
+ol.gate { margin: 0; padding: 0; list-style: none; }
+ol.gate li { padding: 8px 0; border-top: 1px solid var(--line); }
+ol.gate .hint { margin-top: 2px; }

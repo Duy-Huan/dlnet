@@ -453,7 +453,7 @@ def test_progress_without_a_message_has_no_message_field():
     from dlnet import mcp_server
 
     class Svc:
-        def call(self, name, args, progress, cancelled):
+        def call(self, name, args, progress, cancelled, caller=None):
             progress(1)  # no total, no message
             return {"ok": True}
 

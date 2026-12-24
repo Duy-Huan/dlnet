@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from . import guard
 from .repo import GitError, git_dir, repo_root, run_git
 
 CHOICES = ("mine", "theirs", "both", "both-reversed")
@@ -123,6 +124,7 @@ def resolve_hunk(
 ) -> dict[str, Any]:
     """Resolve a single conflict hunk. Stages `rel_path` only when 0 hunks remain; never commits."""
     root = repo_root(repo)
+    guard.check_agent_write(root, "resolve conflicts")
     full = _resolve_repo_file(root, rel_path)
     text = full.read_text(encoding="utf-8", errors="replace")
     updated = apply_hunk_choices(text, {hunk_index: choice})
@@ -140,6 +142,7 @@ def resolve_file(repo: Path | str, rel_path: str, choice: str) -> dict[str, Any]
     if choice not in CHOICES:
         raise ValueError(f"invalid conflict choice {choice!r}; expected one of {CHOICES}")
     root = repo_root(repo)
+    guard.check_agent_write(root, "resolve conflicts")
     full = _resolve_repo_file(root, rel_path)
     text = full.read_text(encoding="utf-8", errors="replace")
     hunks = parse_hunks(text)
@@ -158,6 +161,7 @@ def resolve_file(repo: Path | str, rel_path: str, choice: str) -> dict[str, Any]
 def complete_merge(repo: Path | str, message: str | None = None) -> dict[str, Any]:
     """Commit an in-progress merge once every conflicted file has been resolved and staged."""
     root = repo_root(repo)
+    guard.check_agent_write(root, "commit a merge")
     if not (git_dir(root) / "MERGE_HEAD").exists():
         raise GitError("no merge is in progress")
     unresolved = list_conflicts(root)
