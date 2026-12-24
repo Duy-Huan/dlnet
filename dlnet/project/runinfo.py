@@ -198,10 +198,12 @@ def finish_run(
     status: str = "done",
     mlflow: str = "",
     folder: Path | None = None,
+    env: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Write `run.json` in `folder` (`run_dir(...)`; default `runs/<exp_id>`) and fill the log row:
     commit, data, status, and the result over the seeds trained so far. `mlflow` is the page of the
-    run; the log row links the MLflow experiment, where every seed is."""
+    run; the log row links the MLflow experiment, where every seed is. `env` (device, threads,
+    torch build, seconds) is what `dlnet pack` needs to pick the tolerance of a number."""
     root = Path(root)
     data = manifest.digest(root)
     info = {
@@ -219,6 +221,7 @@ def finish_run(
         "metrics": metrics,
         "mlflow": mlflow,
         "status": status,
+        "env": env or {},
     }
     folder = folder or run_dir(root, exp_id)
     folder.mkdir(parents=True, exist_ok=True)

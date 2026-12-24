@@ -22,6 +22,24 @@ from .cli_util import (
     parse_budget_mode,
 )
 
+REPLAY_SKIP = frozenset({"cmd", "out", "json", "func"})
+REPLAY_FILES = ("data", "gt", "meta_store", "extra_specs", "msi_response")
+
+
+def replay_of(args) -> dict:
+    """The settings of this run as plain JSON (`leaderboard.json` -> `replay`): what `dlnet pack`
+    needs to run the same design again. Files are named by their file name only (no folders of
+    this machine); `out` and `--json` are not part of a design."""
+    import os
+
+    values = {k: v for k, v in vars(args).items() if k not in REPLAY_SKIP}
+    for k in REPLAY_FILES:
+        if isinstance(values.get(k), str) and values[k]:
+            values[k] = os.path.basename(values[k])
+    if values.get("papers"):
+        values["papers"] = [os.path.basename(p) for p in values["papers"]]
+    return values
+
 
 def parse_budget(s: str) -> float:
     """Seconds for 90s / 5m / 2h / 1h30m / 300; for 400ep a number of training epochs (dlnet/clock.py)."""
@@ -63,7 +81,8 @@ def _budget_report(text, mode, budget, wall, threads) -> dict:
     from . import core
 
     rep = {"budget": text, "mode": mode, "threads": threads, "device": core.DEVICE, "amp": core.AMP, "wall_seconds": round(wall, 1),
-           "epochs_trained": round(clock.epochs(), 1), "stages": stages}  # fmt: skip
+           "epochs_trained": round(clock.epochs(), 1), "stages": stages,
+           "env": core.env_info(core.pick_device(core.DEVICE), threads)}  # fmt: skip
     spent = wall if mode == "time" else clock.epochs()
     rep["overrun_pct"] = round(100 * (spent - budget) / budget, 1) if budget else 0.0
     shown = ", ".join(f"{d['stage']} {d['seconds']:.1f}s/{d['epochs']:.0f}ep" for d in stages)
@@ -858,6 +877,9 @@ def _report_extras(run: _Run, chosen: list, entries: list) -> dict:
         if rec and run.dse:
             rec["dse"] = run.dse.observations(trace)
         if rec:
+            from .novelty import run_id as novelty_run_id
+
+            rec["run"] = novelty_run_id(args.out)  # `dlnet novelty`: a run is not its own neighbour
             meta.append(args.meta_store, rec)
             log(f"[meta] stored this run in {args.meta_store}")
     pairs = [(run.zc[id(c)], val) for c, val in trace.get("rung1", []) if id(c) in run.zc]
@@ -873,10 +895,30 @@ def _report_extras(run: _Run, chosen: list, entries: list) -> dict:
     from . import clock
 
     clock.stage("export")
+    extras["replay"] = replay_of(args)
+    extras["replay_info"] = {
+        "cache_loaded": run.cache.loaded if run.cache else 0
+    }  # of an earlier run
     extras["budget"] = _budget_report(
         args.budget, run.clock_mode, run.budget, time.time() - run.t_wall, run.n_threads
     )
     return extras
+
+
+def _novelty_blocks(run: _Run, chosen: list) -> list:
+    """Is each design known already? Compared after the search (the budget is spent), against the
+    library, the paper cards, the meta store and the earlier runs of the workspace."""
+    from pathlib import Path
+
+    from . import novelty
+
+    papers = next((p for p in (getattr(run.args, "papers", None) or []) if Path(p).is_dir()), None)
+    blocks, info = novelty.blocks_for_run(
+        run.args.out, chosen, getattr(run.args, "meta_store", None), papers
+    )
+    log(f"[novelty] index of known designs: {info['seconds']:.1f} s "
+        f"(rebuilt: {', '.join(info['rebuilt']) or 'nothing'}); after the search, outside the budget")  # fmt: skip
+    return blocks
 
 
 def _export_and_extras(run: _Run, chosen: list, extras: dict) -> tuple[dict, dict]:
@@ -888,6 +930,7 @@ def _export_and_extras(run: _Run, chosen: list, extras: dict) -> tuple[dict, dic
 
     args, plugin, data = run.args, run.plugin, run.data
     artifacts = {"notebook": None, "latex": None}
+    blocks = _novelty_blocks(run, chosen)
     v = export.export(
         args.out,
         plugin,
@@ -898,6 +941,7 @@ def _export_and_extras(run: _Run, chosen: list, extras: dict) -> tuple[dict, dic
         args.seed,
         extras=extras,
         test_optimistic=run.test_optimistic and len(run.folds) > 1,
+        novelty=blocks,
     )
     try:  # notebook + block diagrams: a convenience, must never fail a finished run
         from . import notebook

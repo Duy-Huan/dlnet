@@ -476,3 +476,12 @@ fieldset.field legend { font-size: 12px; font-weight: 500; padding: 0; margin-bo
 ol.gate { margin: 0; padding: 0; list-style: none; }
 ol.gate li { padding: 8px 0; border-top: 1px solid var(--line); }
 ol.gate .hint { margin-top: 2px; }
+
+/* v2.16.0: the map of the explored design space on the Results page */
+.map-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; list-style: none; padding: 0; margin: 8px 0; }
+.map-cell { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; background: var(--surface); min-width: 0; }
+.map-cell.map-off { border-style: dashed; background: var(--sunken); color: var(--muted); }
+.map-name { display: block; overflow-wrap: anywhere; }
+.map-count { display: block; font-size: var(--fs-sm); color: var(--muted); }
+.map-bar { display: block; width: 100%; height: 4px; margin-top: 6px; accent-color: var(--accent); }
+.map-cell.map-off .map-bar { accent-color: var(--line-strong); }

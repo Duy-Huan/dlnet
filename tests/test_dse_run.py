@@ -316,7 +316,9 @@ def test_design_with_dse_writes_a_report_and_is_repeatable(tmp_path, scheduler):
     board = json.loads((outs[0] / "leaderboard.json").read_text())
     assert board["dse"]["report"] == "search_report.json"
     lib = board["search_coverage"]["library"]
-    assert set(lib) == {"ops", "tags", "kinds"} and lib["ops"]["registered"] >= 0
+    assert (
+        set(lib) == {"ops", "tags", "kinds", "by_tag", "by_kind"} and lib["ops"]["registered"] >= 0
+    )
     # without --dse: no report file, the coverage is still reported
     plain = tmp_path / "plain"
     assert main([*base, "--out", str(plain)]) == 0

@@ -150,6 +150,37 @@ function boardTable(b, name, run) {
       b.papers_failed.map((f) => f.card.split("/").pop() + ": " + f.error).join("; ")) : null);
 }
 
+/** The map of the explored design space: which tags and tensor kinds of the library the search sampled
+ * and which stayed empty, from `search_coverage.library` of leaderboard.json (v2.16.0). A cell is a tag
+ * (or a kind) with the number of registered ops that accept the input and how many some candidate used. */
+function mapGrid(title, cells) {
+  const names = Object.keys(cells).sort();
+  const empty = names.filter((n) => !cells[n].sampled);
+  return h("div", {}, h("h3", { class: "sub-h" }, title),
+    h("ul", { class: "map-grid" }, names.map((n) => {
+      const c = cells[n];
+      return h("li", { class: "map-cell" + (c.sampled ? "" : " map-off") },
+        h("span", { class: "map-name mono" }, n),
+        h("span", { class: "map-count" }, c.sampled ? t("run.map.cell", { s: c.sampled, r: c.registered }) : t("run.map.empty", { r: c.registered })),
+        h("progress", { class: "map-bar", max: Math.max(c.registered, 1), value: c.sampled, "aria-label": n + ": " + c.sampled + " / " + c.registered }));
+    })),
+    h("p", { class: "hint" }, empty.length ? t("run.map.empty_list", { n: empty.length, of: names.length, list: empty.join(", ") }) : t("run.map.none_empty")));
+}
+
+export function spaceMap(b) {
+  const lib = (b.search_coverage || {}).library;
+  if (!lib || !lib.ops || !lib.ops.registered) return null;
+  const o = lib.ops;
+  const kids = [h("h2", {}, t("run.map.title")),
+    h("p", {}, t("run.map.lead", { s: o.sampled, r: o.registered, p: Math.round(100 * o.share) }))];
+  if (lib.by_tag && lib.by_kind) kids.push(mapGrid(t("run.map.tags"), lib.by_tag), mapGrid(t("run.map.kinds"), lib.by_kind));
+  else kids.push(h("p", { class: "hint" }, t("run.map.old")));
+  if ((o.missing || []).length) kids.push(h("details", { class: "more flush" }, h("summary", {}, t("run.map.missing", { n: o.missing.length })),
+    h("p", { class: "mono small" }, o.missing.join(", "))));
+  kids.push(h("p", { class: "hint" }, t("run.map.note")));
+  return h("section", { class: "space-map" }, kids);
+}
+
 /** The tabs under the ranking: the top-1 design as a diagram, its curves, its confusion matrix, its report and its code.
  * Ranking and Confusion reuse the plot functions of dlnet.toolbox.plot (/api/toolbox/run_plot). A design package does not
  * record curves, and a confusion matrix only when the run holds a confusion.json: those tabs say so and point at Trials. */
@@ -229,7 +260,7 @@ export async function viewRun(main, name) {
       const files = (d.files || []).filter((f) => f.type === "file");
       const svg = files.find((f) => f.path.endsWith("/architecture.svg") && f.path.includes("/" + top.name + "/"));
       const pkg = (run.path || "runs/" + name) + "/" + top.name;
-      kids.push(topTabs(name, top.name, pkg, svg), h("section", {}, h("h2", {}, t("run.files")), h("div", { class: "list" },
+      kids.push(spaceMap(b), topTabs(name, top.name, pkg, svg), h("section", {}, h("h2", {}, t("run.files")), h("div", { class: "list" },
         files.filter((f) => /\/(leaderboard\.md|results\.tex|baselines\.ipynb)$/.test(f.path) || /\/top\d+_[^/]+\/(model\.py|report\.md|train\.py)$/.test(f.path))
           .slice(0, 14).map((f) => h("a", { class: "item", href: fileUrl(f.path), target: "_blank", rel: "noopener" },
             h("span", { class: "mono", title: f.path }, f.path.split("/").slice(2).join("/")), h("span", { class: "meta" }, bytes(f.bytes))))),

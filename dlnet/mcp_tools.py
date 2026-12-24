@@ -75,6 +75,7 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
         self._trials = None
         self._sweeps = None
         self._studies = None
+        self._benchmarks = None
         self._colab = None
         self._lock = threading.Lock()  # workspace / jobs creation
         self._torch = threading.Lock()  # one in-process torch tool at a time
@@ -135,6 +136,16 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
             if self._studies is None:
                 self._studies = Studies(tr)
             return self._studies
+
+    @property
+    def benchmarks(self):
+        from .benchmark import Benchmarks
+
+        tr = self.trials
+        with self._lock:
+            if self._benchmarks is None:
+                self._benchmarks = Benchmarks(tr)
+            return self._benchmarks
 
     def close(self) -> None:
         if self._colab is not None:
@@ -336,6 +347,18 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
                     **self._link(p)}  # fmt: skip
         if job.kind == "paper":
             return {"output": log[-6000:], "run": job.out}
+        if job.kind == "pack":
+            folder = ws.path(job.extra["pack"])
+            if job.extra["verify"]:
+                report = json.loads(folder.with_name(folder.name + ".verify.json").read_text())
+                return {"pack": job.extra["pack"], "report": report, "ok": report["ok"]}
+            doc = json.loads((folder / "pack.json").read_text())
+            return {
+                "pack": job.extra["pack"],
+                "kind": doc["kind"],
+                "files": sum(1 for p in folder.rglob("*") if p.is_file()),
+                **self._link(folder.with_name(folder.name + ".zip")),
+            }
         return {}
 
     def _train_result(self, job) -> dict:
