@@ -4,8 +4,6 @@ import json
 import sys
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "qa"), str(ROOT / "qa" / "matrix" / "support")]
 
@@ -57,10 +55,6 @@ def test_the_proof_merges_into_a_json_and_names_red_and_green():
     assert p == {"BUG-049": {"2.12.0": "RED", "2.15.0": "GREEN"}, "BUG-051": {"2.15.0": "skipped"}}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="milestone 2b: qa/regression_proof.json is written by qa/regression_prove.py on the release rpms; remove this mark with it",
-)
 def test_at_least_five_checks_were_proved_red_on_a_release_and_green_on_another():
     proof = json.loads((ROOT / "qa" / "regression_proof.json").read_text())
     both = [b for b, v in proof.items() if "RED" in v.values() and "GREEN" in v.values()]
