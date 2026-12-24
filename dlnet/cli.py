@@ -432,6 +432,9 @@ def build_parser() -> argparse.ArgumentParser:
     trials_cli.add_parser(sub)
     sweep_cli.add_parser(sub)
     study_cli.add_parser(sub)
+    from . import pack_cli
+
+    pack_cli.add_parser(sub)
     env_cli.add_parser(sub)
     selfmanage_cli.add_parser(sub)
     start.add_parser(sub)
@@ -720,6 +723,10 @@ def _dispatch_rest(args) -> int:
         from . import study_cli
 
         return study_cli.run(args)
+    if args.cmd == "pack":
+        from . import pack_cli
+
+        return pack_cli.run(args)
     if args.cmd == "env":
         return env_cli.run(args)
     if args.cmd == "start":

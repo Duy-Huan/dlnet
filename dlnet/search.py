@@ -245,6 +245,7 @@ class RunCache:
             self.d = json.loads(self.path.read_text())
         except (OSError, ValueError):
             self.d = {}
+        self.loaded = len(self.d)  # entries of an earlier run of this folder (`dlnet pack` asks)
 
     @staticmethod
     def key(cfg, data, seed, epochs) -> str:

@@ -447,6 +447,24 @@ take a design apart: ablation with paired statistics, and the motifs of the best
 | `--min-runs` |  | `5` | motifs: fewer runs of a data kind than this say 'too few runs' and rank nothing |
 | `--top` |  | `15` | motifs: motifs listed per data kind |
 
+## `dlnet pack`
+
+write one folder (and zip) with everything behind a result, that a reviewer can check with one command: `dlnet pack verify DIR` (also in the dashboard and as an MCP tool)
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `targets` | yes |  | a run folder of `dlnet design`, a study (name or folder), an experiment id (E012); or `verify DIR` (or a .zip) to check a pack |
+| `-o`, `--out` |  |  | the new folder of the pack (a .zip next to it with --zip) |
+| `--zip` |  |  | also write OUT.zip (no links, names that open on Windows) |
+| `--with-data` |  |  | put the data files in the pack (default: only their hashes, shape and how to load them) |
+| `--data` |  |  | pack: where a data file is, when it is not where the run read it; verify: the reviewer's data file or folder (repeat for several) |
+| `--workspace` |  | `.` | the workspace folder (default: $DLNET_WORKSPACE, else the current folder) |
+| `--project` |  | `.` | an experiment id: a folder of its research project (default: .) |
+| `--quick` |  |  | verify: hashes, data, split and re-evaluation only, no retraining |
+| `--device` |  | `cpu` | verify: cpu (default; repeatable bit for bit) \| cuda |
+| `--report` |  |  | verify: also write the report as JSON to FILE |
+| `--json` |  |  | print JSON (for scripts and AI) |
+
 ## `dlnet env`
 
 scan this machine's GPU and install the PyTorch build that fits it (into DLNET_ENV_DIR; in the container /workspace/.env)

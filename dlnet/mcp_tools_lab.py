@@ -193,6 +193,58 @@ class LabTools:
             return {**g, "markdown": study_stats.markdown(g["study"], g["analysis"])}
         return {"export": lambda: st.export(name), "cancel": lambda: st.cancel(name)}[act]()
 
+    def _packs_path(self, text, must_exist: bool = False) -> Path:
+        """A folder under `packs/` of the workspace: where packs are written and the only place a
+        pack is run from (a client cannot write there, so it cannot plant code to be checked)."""
+        folder = self.ws.path(text, must_exist=must_exist)
+        if (self.ws.root / "packs") not in folder.parents:
+            raise ServiceError(
+                f"{self.ws.rel(folder)}: a pack lives in a folder under packs/",
+                error_id="E-PATH-REFUSED",
+            )
+        return folder
+
+    def tool_pack(self, a, progress, cancelled):
+        verify = a.get("action", "build") == "verify"
+        if verify and not a.get("pack"):
+            raise ServiceError("verify needs `pack`", error_id="E-ARGS-INVALID")
+        if not verify and not a.get("target"):
+            raise ServiceError("build needs `target`", error_id="E-ARGS-INVALID")
+        if verify:
+            folder = self._packs_path(a["pack"], must_exist=True)
+            argv = [
+                *service.python(),
+                "pack",
+                "verify",
+                str(folder),
+                "--device",
+                a.get("device") or "cpu",
+                "--report",
+                str(folder.with_name(folder.name + ".verify.json")),
+            ]
+            argv += ["--quick"] if a.get("quick") else []
+        else:
+            name = Path(a["target"]).name
+            folder = self._packs_path(a.get("out") or f"packs/{name}")
+            argv = [
+                *service.python(),
+                "pack",
+                a["target"],
+                "--out",
+                str(folder),
+                "--workspace",
+                str(self.ws.root),
+                "--project",
+                str(self.ws.path(a.get("project") or ".")),
+            ]
+            argv += ["--zip"] * bool(a.get("zip")) + ["--with-data"] * bool(a.get("with_data"))
+        for d in a.get("data") or []:
+            argv += ["--data", str(self.ws.path(d, must_exist=True))]
+        job = self.jobs.submit("pack", argv, cwd=self.ws.root, out=folder,
+                               title=f"pack {'verify ' if verify else ''}{self.ws.rel(folder)}",
+                               extra={"pack": self.ws.rel(folder), "verify": verify})  # fmt: skip
+        return self._wait(job, a, progress, cancelled)
+
     @staticmethod
     def _rank_of(g: dict) -> dict:
         return {"ranking": g["ranking"], "unranked": g["unranked"]}

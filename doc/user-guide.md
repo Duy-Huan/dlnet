@@ -800,6 +800,28 @@ dlnet study motifs runs                         # which ops, pairs and skips rec
 - **Motifs.** `dlnet study motifs [run folders]` reads the top-K of the stored runs (`leaderboard.json` + each package's spec) and lists, per kind of data (`plugin/input kind`), the ops, op pairs (`a -> b`) and skip patterns (`res(op)`) that recur, counted once per run with a Wilson 95% interval. With fewer than `--min-runs` (5) runs of a kind it says `too few runs` and ranks nothing. Only winners are stored, so a motif that recurs is not shown to help.
 - **MCP and dashboard.** The MCP tool `dlnet_study` has the same actions (plan, start, show, export, cancel, list, motifs); the dashboard Commands page has the form of `dlnet study` because it is drawn from the CLI parser.
 
+### Hand over a pack: `dlnet pack`
+
+A reviewer or a committee should be able to check every number with one command, without asking you anything.
+
+```bash
+dlnet pack runs/a --out packs/a --zip              # a design run (leaderboard.json)
+dlnet pack ab-top1_resmlp-1a2b3c4d --out packs/s   # a study of the workspace; E012 --project . for an experiment
+dlnet pack verify packs/a --data data.csv          # the reviewer: hashes, stored weights, training again
+dlnet pack verify packs/a.zip --data data.csv --quick   # without training again
+python reproduce.py --data data.csv                # the same, inside the pack, with Python and torch only
+```
+
+- **What is inside.** `pack.json` (data hashes, units, stored scores), `MANIFEST.sha256.json` (the sha256 of every file), `protocol/` (protocol, split indices, data card), `units/` and `packages/` (the exported packages and their trained weights), `results/`, `study/` or `run/` or `project/`, `environment/` (lock of Python, torch, CUDA, DLNet and every installed package, the git commit), `CITATION.bib`, `MODULES.md` (each module used with source and licence; a non-commercial or missing upstream licence is said at the top), `REPRODUCE.md` and `tools/` (the checker, standard library only). The `novelty` block of the leaderboard is copied when there is one.
+- **Raw data.** Not copied unless `--with-data`. The pack stores the sha256, the size, the shape and how to load the file; `verify` first checks that your file is the same (`--data` once per file; a file named like the stored one in the current folder is found by itself).
+- **What `verify` checks.** (a) every hash: a changed result, split or package fails and is named; (b) the stored weights give the stored test scores (not for a design run, which keeps no weights); (c) training again on the stored seeds gives the stored numbers, and a design run is run again with its stored command line. It says first how long (c) takes, from the seconds the runs recorded (without the start-up of each process). `--quick` skips (c).
+- **The rule of each number** is in the report: `exact` when the device kind, the torch version and the CUDA version are the same and the run is on CPU with one thread or on the same GPU model; then the numbers must be equal. Otherwise `spread`: the difference may be at most the standard deviation over the *other* seeds of the same group stored in the pack (with fewer than three seeds, over all of them); a group with one seed has no spread, so the number is `unchecked`. A tolerance is never widened to make a check pass.
+- **Exit codes.** 0 all checks passed (a check that does not apply, such as retraining under `--quick`, is `n/a`), 1 a check failed, 2 usage or a pack that is not one, 3 INCOMPLETE: something was skipped or unchecked (the data was not given, the search cannot be repeated, one seed).
+- **Private text.** Tokens, MLflow addresses, e-mail addresses and the home, folder, user and host names known to DLNet are replaced by `<token>`, `<mlflow>`, `<email>`, `<home>`, `<folder>`, `<user>`, `<host>` in every text file, and the pack is refused if one is left. A user name shorter than 5 characters is only taken out inside paths.
+- **Windows.** Names with `:` `<` `>` `|` `?` `*`, trailing dots or spaces, reserved names, paths over 200 characters and names that differ only in case are refused; the zip has no links and fixed dates; `verify` refuses a zip with a member that leaves its folder.
+- **What the pack cannot guarantee.** Bit-identical numbers on other hardware, another torch build or another thread count (the report says `spread` then, a weaker statement). A design run is repeated only when it ran on an epoch budget (not a time budget), without the AI advisor or a meta store, and not on top of the cache of an earlier run; otherwise the check is `skip` and the verdict INCOMPLETE. A trial or a study run with the default thread count has no `exact` rule on CPU. Packages exported before 2.17.0 cannot be re-evaluated. A pack does not prove that the data is what you say it is, or that the split is honest: it proves that the numbers come from these files. The installed packages are listed, not installed; `requirements.lock.txt` is the list to install. Source code of an experiment comes from the branch in the registry; uncommitted changes are not in the pack.
+- **MCP and dashboard.** The tool `dlnet_pack` (action build or verify, as jobs; folders only under `packs/`) and the form of `dlnet pack` on the Commands page.
+
 ### Record runs to MLflow
 
 If you keep an [MLflow](https://mlflow.org) server (for example on a mini PC on your LAN), DLNet records every training run there: per-epoch curves, hyperparameters, the final validation and test scores and the run files. DLNet needs no `mlflow` package: it talks to the server's REST API with the standard library.

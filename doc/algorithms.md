@@ -283,3 +283,11 @@ An ablation compares a variant of a design with the design itself, on the same s
 **Motifs** (`study_motifs.py`): per data kind, with R runs, the motif m is in r_m of them (counted once per run: the top-K of one run are relatives). Interval: Wilson score (Wilson 1927) of r_m / R at 95%, lower end used to order. With R < `--min-runs` nothing is ranked. Only winners are stored, so there is no base rate: a motif in every winner may be in every candidate. `rank_with` / `rank_without` (mean relative rank of the designs with and without the motif) are descriptive.
 
 **Not cross-checked against a reference implementation:** the Hedges factor and the Wilson interval are written from the formulas (checked by hand in `tests/test_study_ablate.py` and `tests/test_study_motifs.py`), not against a statistics package.
+
+## 11. Research pack (`dlnet pack`, `dlnet/pack*.py`, v2.17.0)
+
+No new estimator: the pack stores what the other stages produced and re-runs them. Two rules are its own.
+
+- **Which comparison.** A number is compared `exact` (equal) only if the run that made it and the run that checks it have the same device kind, torch version and CUDA version and are both CPU with one thread, or both on the same GPU model. Otherwise it is compared by the spread: |new - stored| <= s, where s is the sample standard deviation (n - 1) of the same number over the other seeds of its group stored in the pack. With fewer than three seeds in a group all of them are used; the number judged is left out of its own tolerance when there are three or more, so a forged outlier cannot widen the tolerance that must catch it. One seed gives no spread and the number is `unchecked`.
+- **What is repeated.** A design is repeated from its stored command line with one thread and the stored seed; only a budget in epochs repeats exactly. A trained package is re-evaluated by loading its weights (and the averaged diffusion weights) and scoring the stored test split.
+

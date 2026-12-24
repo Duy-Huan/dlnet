@@ -384,8 +384,9 @@ def test_train_result_comes_from_result_json(svc):
 def test_report_final_writes_result_json(tmp_path, monkeypatch):
     import torch
 
-    class Tr:
+    class Tr:  # like the real Trainer: a model and the device it runs on
         model = torch.nn.Linear(3, 2)
+        device = torch.device("cpu")
 
         def evaluate(self, split):
             return {"score": float("nan") if split == "va" else 0.5}
@@ -393,7 +394,10 @@ def test_report_final_writes_result_json(tmp_path, monkeypatch):
     monkeypatch.setenv("DLNET_TRACK", str(tmp_path))
     core.report_final(Tr())
     res = json.loads((tmp_path / "result.json").read_text())
+    env = res.pop("env")  # what `dlnet pack` reads to choose the tolerance of a number
     assert res == {"val": {"score": None}, "test": {"score": 0.5}, "params": 8}
+    assert env["device"] == "cpu" and env["threads"] == torch.get_num_threads()
+    assert env["torch"] == torch.__version__ and env["gpu"] is None
     assert trials.read_metrics(tmp_path)["final"]["test"] == {"score": 0.5}
 
 

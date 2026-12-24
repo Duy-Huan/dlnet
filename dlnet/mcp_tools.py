@@ -336,6 +336,14 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
                     **self._link(p)}  # fmt: skip
         if job.kind == "paper":
             return {"output": log[-6000:], "run": job.out}
+        if job.kind == "pack":
+            folder = ws.path(job.extra["pack"])
+            if job.extra["verify"]:
+                report = json.loads(folder.with_name(folder.name + ".verify.json").read_text())
+                return {"pack": job.extra["pack"], "report": report, "ok": report["ok"]}
+            doc = json.loads((folder / "pack.json").read_text())
+            return {"pack": job.extra["pack"], "kind": doc["kind"], "files": sum(
+                1 for p in folder.rglob("*") if p.is_file()), **self._link(folder.with_name(folder.name + ".zip"))}
         return {}
 
     def _train_result(self, job) -> dict:

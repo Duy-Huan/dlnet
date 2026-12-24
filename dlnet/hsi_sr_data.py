@@ -190,13 +190,12 @@ def build(
         )
     by_cube = len(cubes) >= SPLIT_BY_CUBE
     if by_cube:
-        parts = [
-            np.concatenate([tiles(cubes[i], patch) for i in idx])
-            for idx in _split(len(cubes), seed)
-        ]
+        order = list(_split(len(cubes), seed))
+        parts = [np.concatenate([tiles(cubes[i], patch) for i in idx]) for idx in order]
     else:
         allt = np.concatenate([tiles(c, patch) for c in cubes])
-        parts = [allt[idx] for idx in _split(len(allt), seed)]
+        order = list(_split(len(allt), seed))
+        parts = [allt[idx] for idx in order]
     if min(len(p) for p in parts) == 0:
         raise ValueError(f"too few tiles ({sum(len(p) for p in parts)}) of {patch} pixels for a 60/20/20 "
                          "split: use a smaller --sr-patch or a larger cube")  # fmt: skip
@@ -216,6 +215,8 @@ def build(
                  "patch": patch, "scale": int(scale), "degradation": degradation,
                  "n_train": len(parts[0]), "n_val": len(parts[1]), "n_test": len(parts[2])},
     }  # fmt: skip
+    d["split"] = {"unit": "cube" if by_cube else "tile", "train": order[0], "val": order[1],
+                  "test": order[2]}  # what `dlnet pack` stores: the row numbers of every part
     if fusion:
         d["preprocess"].update(fusion=True, msi_bands=int(msi_bands), response=resp.tolist())
         d["info"]["msi_bands"] = int(msi_bands)

@@ -169,6 +169,7 @@ from __future__ import annotations
 
 import json
 import random
+import time
 from pathlib import Path
 from typing import Any
 
@@ -238,7 +239,7 @@ def train(
     run_dir.mkdir(parents=True, exist_ok=True)
     runinfo.write_config(run_dir, cfg)
     runinfo.explog.update_row(root / runinfo.LOG, exp_id, status="running")
-    val_acc = 0.0
+    val_acc, began = 0.0, time.perf_counter()
     # with MLFLOW_TRACKING_URI set the same rows go to that server; without it `track` does nothing
     with (
         mlflow_log.project_run(run_dir, **runinfo.mlflow_run(root, cfg, state)) as track,
@@ -268,6 +269,8 @@ def train(
     return runinfo.finish_run(
         root, exp_id, cfg=cfg, state=state, metrics={"val_acc": val_acc}, folder=run_dir,
         mlflow=track.url,
+        env={"device": dev.type, "threads": torch.get_num_threads(), "torch": torch.__version__,
+             "cuda": torch.version.cuda, "seconds": round(time.perf_counter() - began, 3)},
     )
 
 

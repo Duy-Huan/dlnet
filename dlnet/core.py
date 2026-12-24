@@ -274,6 +274,7 @@ def prepare(X, y, task: str, seed: int = 0) -> dict:
         d["X" + k] = torch.from_numpy(Xs[i])
         d["y" + k] = torch.from_numpy(yt[i])
     d["Xnp"] = {k: Xs[i] for k, i in zip(("tr", "va", "te"), (tr, va, te))}
+    d["split"] = {"unit": "row", "train": tr, "val": va, "test": te}
     balance = (
         np.bincount(y[tr]).min() / np.bincount(y[tr]).max() if task == "classification" else 1.0
     )
@@ -754,11 +755,22 @@ def train_full(
 ):
     """Full recipe: linear warm-up (5 % of the epochs, at least 1) then cosine decay, keep the
     best-validation checkpoint. `diffusion`: the diffusion block of the config (trains the model
-    with SR3's noise-prediction loss and scores it on DDIM samples; evaluation is sparse)."""
+    with SR3's noise-prediction loss and scores it on DDIM samples; evaluation is sparse).
+
+    `DLNET_PACK` (set by `dlnet pack`, see `pack_mode`): `splits:<file>` writes the split and stops,
+    `eval:<model.pt>` scores the stored weights instead of training."""
+    mode, arg = pack_mode()
+    if mode == "splits":
+        dump_split(data, arg)
+        raise SystemExit(0)
     tr = make_trainer(
         {"lr": lr, "wd": wd, "batch": batch, "diffusion": diffusion}, model, data, seed,
         fresh=True, device=device, amp=amp, recipe=recipe, optimizer=optimizer,
     )  # fmt: skip
+    if mode == "eval":  # the weights of a pack: no training, report_final scores them
+        tr.restore(torch.load(arg, map_location="cpu", weights_only=True))
+        tr.history = []
+        return tr, None
     warm = max(1, epochs // 20)
 
     def factor(e):  # e = epochs finished
@@ -825,6 +837,30 @@ def train_full(
         )
     tr.restore(best_state)
     return tr, best
+
+
+def env_info(device, threads=None) -> dict:
+    """What decides whether a number repeats bit for bit: the device kind, the CPU threads in use,
+    the torch build and, on a GPU, its name. Written next to the scores of a run (`dlnet pack`)."""
+    dev = torch.device(device)
+    return {"device": dev.type, "threads": threads or torch.get_num_threads(),
+            "torch": torch.__version__, "cuda": torch.version.cuda,
+            "gpu": torch.cuda.get_device_name(dev) if dev.type == "cuda" else None}  # fmt: skip
+
+
+def pack_mode() -> tuple[str, str]:
+    """`(mode, argument)` of the environment variable `DLNET_PACK`: `splits:<file>` or
+    `eval:<weights>`; `("", "")` for a normal run."""
+    mode, _, arg = os.environ.get("DLNET_PACK", "").partition(":")
+    return (mode, arg) if mode in ("splits", "eval") and arg else ("", "")
+
+
+def dump_split(data, path) -> None:
+    """Write the split of `data` (the row numbers of train, val and test) as JSON to `path`:
+    `{unit, train, val, test}`, or `{unit: null}` for a data kind that does not keep them."""
+    split = data.get("split")
+    doc = {"unit": None} if split is None else {k: _plain(v) for k, v in split.items()}
+    Path(path).write_text(json.dumps(doc), encoding="utf-8")
 
 
 def _get_rng(tr) -> dict:
@@ -910,9 +946,10 @@ def report_final(tr) -> None:
     track = track_dir()
     if track is not None:
         params = sum(p.numel() for p in tr.model.parameters())
-        track_row(track, {"final": True, "val": val, "test": test, "params": params})
+        env = env_info(tr.device)  # what a research pack needs to pick the tolerance of a number
+        track_row(track, {"final": True, "val": val, "test": test, "params": params, "env": env})
         (track / "result.json").write_text(
-            json.dumps(_json_safe({"val": val, "test": test, "params": params}))
+            json.dumps(_json_safe({"val": val, "test": test, "params": params, "env": env}))
         )
 
 

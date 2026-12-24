@@ -2568,6 +2568,109 @@
   "positional": true,
   "what": "option out of `dlnet notebook`"
  },
+ "cli:pack": {
+  "group": "cli",
+  "what": "command `dlnet pack`"
+ },
+ "cli:pack:--data": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --data of `dlnet pack`"
+ },
+ "cli:pack:--device": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --device of `dlnet pack`"
+ },
+ "cli:pack:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet pack`"
+ },
+ "cli:pack:--out": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --out of `dlnet pack`"
+ },
+ "cli:pack:--project": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --project of `dlnet pack`"
+ },
+ "cli:pack:--quick": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --quick of `dlnet pack`"
+ },
+ "cli:pack:--report": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --report of `dlnet pack`"
+ },
+ "cli:pack:--with-data": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --with-data of `dlnet pack`"
+ },
+ "cli:pack:--workspace": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --workspace of `dlnet pack`"
+ },
+ "cli:pack:--zip": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --zip of `dlnet pack`"
+ },
+ "cli:pack:targets": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option targets of `dlnet pack`"
+ },
  "cli:paper": {
   "group": "cli",
   "what": "command `dlnet paper`"
@@ -5633,6 +5736,25 @@
   "required": [],
   "what": "MCP tool dlnet_mlflow"
  },
+ "mcp:tool:dlnet_pack": {
+  "args": [
+   "action",
+   "data",
+   "device",
+   "out",
+   "pack",
+   "project",
+   "quick",
+   "target",
+   "wait",
+   "with_data",
+   "zip"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [],
+  "what": "MCP tool dlnet_pack"
+ },
  "mcp:tool:dlnet_package": {
   "args": [
    "package"
@@ -6535,6 +6657,10 @@
  "ui:form:notebook": {
   "group": "ui",
   "what": "dashboard form `notebook`"
+ },
+ "ui:form:pack": {
+  "group": "ui",
+  "what": "dashboard form `pack`"
  },
  "ui:form:paper": {
   "group": "ui",
