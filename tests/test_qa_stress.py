@@ -588,3 +588,32 @@ def test_filling_the_disk_ends_quietly_when_only_a_part_of_the_last_block_fits(t
     finally:
         resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
     assert (tmp_path / "filler.bin").stat().st_size == size
+
+
+def test_results_json_carries_the_measurements(tmp_path):
+    out = tmp_path / "rows.json"
+    assert (
+        rs.main(
+            [
+                "--dry-run",
+                "--select",
+                "S1,S4",
+                "--report-dir",
+                str(tmp_path),
+                "--results-json",
+                str(out),
+            ]
+        )
+        == 0
+    )
+    rows = json.loads(out.read_text())["rows"]
+    assert [r["id"] for r in rows] == ["S1", "S4"] and {r["stage"] for r in rows} == {"stress"}
+    o = rs.Outcome(rs.BY_ID["S3"], "PASS", "12s", {"p95_ms": 3.5}, seconds=12.0)
+    assert rs.to_row(o) == {
+        "id": "S3",
+        "state": "PASS",
+        "stage": "stress",
+        "seconds": 12.0,
+        "reason": "12s",
+        "metrics": {"p95_ms": 3.5},
+    }

@@ -517,7 +517,7 @@ def procs(match="dlnet"):
     """PIDs of running processes whose command line mentions `match` (this script excluded)."""
     out = []
     for pid in os.listdir("/proc"):
-        if pid.isdigit() and int(pid) != os.getpid():
+        if pid.isdigit() and int(pid) != os.getpid() and lib.in_my_container(int(pid)):
             try:
                 cmd = (
                     Path(f"/proc/{pid}/cmdline")

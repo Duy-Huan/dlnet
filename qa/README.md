@@ -19,6 +19,8 @@ In Claude Code, in the repo directory:
 
 Detailed procedure for the coordinating agent: skill [`skills/quality-audit`](../skills/quality-audit/SKILL.md).
 
+**After a release** the whole QA of the installed product is one command, `python qa/release_qa.py --level quick|standard|full` ([`PROCESS.md`](PROCESS.md), skill `release-qa`): `dlnet update` in the Toolbx, the checklist matrix ([`checklist.md`](checklist.md)), the matrix (`--target installed`), regression, stress, GPU and a real agent, then `qa/reports/<version>/results.json` and a `summary.md` with the *stable* verdict ([`results.py`](results.py)). [`guard.py`](guard.py) keeps it from changing the owner's machine.
+
 Install and agent-integration scenarios (group I of the checklist) live in [`scenarios/`](scenarios/README.md) and are run by `python qa/run_scenarios.py`.
 
 The QA matrix ([`matrix/`](matrix/README.md)) covers every user flow of the installed product, with a test that proves it, and is run by `python qa/matrix/run_matrix.py`; its reports are `qa/reports/<version>/matrix-<date>-<target>.md` (summary: `matrix-RESULTS.md`; browser screenshots: `ui-screenshots/`; researcher-journey evidence: `research2/`), bug write-ups `qa/reports/<version>/bugs/BUG-NNN.md`. The user journeys `J1`..`J9`, `J11` (first use, HSI lab, long train and resume, sweep and LaTeX, agent over MCP, update, uninstall and reinstall, project and git, MLflow, next to LeafGit) run through every entry point that can drive them (`J-<journey>-<entry>`; `python qa/matrix/run_matrix.py --dry-run --group J` lists them). Scenarios for features not built yet are marked `pending` (reported PENDING, see `matrix/README.md`); `--upgrade-from` runs the update path.
