@@ -436,3 +436,30 @@ def test_every_preset_has_a_form_and_the_same_form_twice():
                     assert nf.tree(c).size() >= 1
                     n += 1
     assert n > 50
+
+
+def test_graph_param_and_static_nodes_are_renamed_with_their_references():
+    def g(p, s, y):
+        return N("graph", nodes=[
+            {"id": p, "op": "param", "shape": [1, 4]},
+            {"id": s, "op": "static", "from": p, "tensors": [], "program": [{"op": "item", "in": [0], "index": [0]}]},
+            {"id": y, "op": "mul", "from": ["input", s]},
+        ])  # fmt: skip
+
+    assert_rewrite(g("p", "s", "y"), g("n0", "n1", "n2"), "vec", (4,))
+    c = nf.canonical(g("a", "b", "c"))
+    assert c["nodes"][1]["from"] == ["n0"] and c["nodes"][2]["from"] == ["input", "n1"]
+    # a static node with no `from` is a constant: `from` is an empty list in the form
+    const = nf.canonical(
+        N("graph", nodes=[{"id": "k", "op": "static", "tensors": [], "program": []}])
+    )
+    assert const["nodes"][0]["from"] == []
+
+
+def test_a_graph_share_and_out_are_renamed():
+    spec = N("graph", nodes=[
+        {"id": "a", "op": "linear_act", "out": 8, "act": "gelu"},
+        {"id": "b", "op": "linear_act", "out": 8, "act": "gelu", "share": "a"},
+    ], out="a")  # fmt: skip
+    c = nf.canonical(spec)
+    assert c["nodes"][1]["share"] == "n0" and c["out"] == "n0"

@@ -99,8 +99,6 @@ def _rest(node: dict, drop: tuple) -> dict:
 def _canon(node):
     if isinstance(node, list):
         return _flat([_canon(n) for n in node])
-    if not isinstance(node, dict):
-        return copy.deepcopy(node)
     op = node.get("op")
     if op == "seq":
         return _flat([_canon(n) for n in node.get("body", [])])
@@ -178,11 +176,8 @@ def _graph(node: dict) -> dict:
         how = body.get("op")
         item = body if how in MERGES or how in ("param", "static") else _canon(body)
         item = {**item, "id": nid}
-        if how == "static":  # reads param / static nodes only; no `from` means a constant
-            if n.get("from"):
-                item["from"] = _refs(n["from"], ids)
-        elif how != "param":
-            item["from"] = _refs(n.get("from", prev), ids)
+        if how != "param":  # a static node reads param / static nodes only: no `from`, a constant
+            item["from"] = _refs(n.get("from", None if how == "static" else prev), ids)
         if n.get("share") is not None:
             item["share"] = ids.get(str(n["share"]), str(n["share"]))
         out.append(dict(sorted(item.items())))
@@ -224,8 +219,6 @@ def _label(c: dict) -> str:
 
 def tree(c, path: str = "") -> Tree:
     """The ordered tree of a canonical form."""
-    if not isinstance(c, dict):
-        return Tree(str(c), _dump(c), [], path)
     op = str(c.get("op"))
     keys = CHILD_KEYS.get(op, ())
     params = {k: v for k, v in c.items() if k not in keys and k != "op"}
@@ -253,8 +246,6 @@ def tree(c, path: str = "") -> Tree:
 def _leaves(c) -> list[str]:
     from .zoo.core import _MERGE_NAMES
 
-    if not isinstance(c, dict):
-        return []
     op = str(c.get("op"))
     if op == "graph":
         out: list[str] = []
@@ -431,6 +422,5 @@ def param_changes(a: Tree, b: Tree) -> list[tuple]:
         if z.A[x].label == z.B[y].label and z.A[x].full != z.B[y].full:
             diff = {k: (pa.get(k), pb.get(k)) for k in sorted(set(pa) | set(pb))
                     if pa.get(k) != pb.get(k)}  # fmt: skip
-            if diff:
-                out.append((z.A[x].label, z.A[x].path, diff))
+            out.append((z.A[x].label, z.A[x].path, diff))
     return out

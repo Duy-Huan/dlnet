@@ -530,3 +530,36 @@ def test_the_distances_are_reported_apart_and_no_score_is_made_up(ws):
     assert not any("score" in k for k in n) and "score" not in json.dumps(d["novelty"]).replace(
         "seed_score", ""
     )
+
+
+def test_no_card_folder_and_a_run_outside_the_workspace(tmp_path):
+    ws = make_ws(tmp_path, runs=(), cards=False)
+    i = novelty.get_index(ws, papers=tmp_path / "no_such_folder", write=False)
+    assert i.sections["paper"]["info"]["files"] == 0
+    assert any(
+        x.startswith("paper cards: no folder")
+        for x in novelty.check(preset("resnet"), i)["not_checked"]
+    )
+    outside = tmp_path / "elsewhere" / "ksc"
+    shutil.copytree(
+        EXAMPLES / "ksc" / "output", outside, ignore=shutil.ignore_patterns("reference")
+    )
+    res = novelty.check_target(ws, outside, rank=1)
+    assert res["run"] == outside.resolve().as_posix()
+    assert len(res["designs"][0]["novelty"]["same_run"]) == 2
+
+
+def test_a_stored_design_without_a_spec_is_left_out_of_the_index(tmp_path):
+    ws = make_ws(tmp_path, runs=("ksc",), cards=False)
+    cfg = ws / "runs" / "ksc" / "top1_mambahsi" / "config.yaml"
+    data = json.loads(cfg.read_text())
+    data["arch"]["spec"] = None
+    cfg.write_text(json.dumps(data))
+    assert novelty.get_index(ws, write=False).sections["run"]["info"]["entries"] == 2
+
+
+def test_the_sentence_with_unseen_ops_only():
+    assert (
+        novelty.statement(["a", "b"], [], None, 4, 3)
+        == "Not seen in the checked sources: 2 of 4 ops (`a`, `b`)."
+    )
