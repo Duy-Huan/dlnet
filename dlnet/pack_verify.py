@@ -384,6 +384,187 @@ def check_units(
     return out
 
 
+def lr_best(scores: dict) -> float | None:
+    """The learning rate the search of a benchmark keeps: the best validation score, the smaller
+    rate on a tie (the rule of `Benchmarks._settle`)."""
+    ok = {float(k): v for k, v in scores.items() if v is not None}
+    return max(ok, key=lambda k: (ok[k], -k)) if ok else None
+
+
+def _view_scores(view: dict) -> tuple[float | None, float | None]:
+    """Validation and test score of a stored trial view, read as `Studies._runs` reads them."""
+    final = view.get("final") or {}
+    val = (final.get("val") or {}).get("score", view.get("best_val"))
+    return val, (final.get("test") or {}).get("score")
+
+
+REL_TOL = 1e-9  # the table's numbers: another scipy or numpy may differ in the 12th digit or so
+STRICT = ("verdict", "words", "name", "id", "kind")  # what the table says and about which network
+
+
+def _leaves(node, path=()):
+    if isinstance(node, dict):
+        for k, v in node.items():
+            yield from _leaves(v, (*path, k))
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            yield from _leaves(v, (*path, i))
+    else:
+        yield path, node
+
+
+def _network_of(stored: dict, path: tuple) -> str:
+    """The name of the network a path of the stored table is about (its row), or `-`."""
+    node, name = stored, "-"
+    for step in path:
+        try:
+            node = node[step]
+        except (KeyError, IndexError, TypeError):  # pragma: no cover - a path of `_leaves`
+            break
+        if isinstance(node, dict) and isinstance(node.get("name"), str):
+            name = node["name"]
+    return name
+
+
+def _is_number(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def compare_tables(stored: dict, again: dict, same_version: bool) -> list[str]:
+    """Differences between the stored `benchmark.json` and the one built again: numbers must be
+    equal within a relative `REL_TOL`; the verdict, its words and the network meant must be equal;
+    any other text (a headline, a note) and the fields one side lacks count only when the DLNet
+    version is the one that wrote the pack."""
+    a, b = dict(_leaves(stored)), dict(_leaves(again))
+    out: list[str] = []
+    words_only = True
+    for path in sorted(set(a) | set(b), key=str):
+        dotted = ".".join(f"[{p}]" if isinstance(p, int) else str(p) for p in path).replace(
+            ".[", "["
+        )
+        who = _network_of(stored, path[:-1])
+        if path not in a or path not in b:
+            if same_version:
+                where = "stored" if path in a else "rebuilt"
+                out.append(f"{who}: {dotted} exists only in the {where} table")
+                words_only = False
+            continue
+        x, y = a[path], b[path]
+        if _is_number(x) or _is_number(y):
+            same = (
+                _is_number(x)
+                and _is_number(y)
+                and (
+                    x == y
+                    or (math.isnan(x) and math.isnan(y))
+                    or (
+                        math.isfinite(x)
+                        and math.isfinite(y)
+                        and abs(x - y) <= REL_TOL * max(abs(x), abs(y))
+                    )
+                )
+            )
+            if not same:
+                out.append(
+                    f"{who}: {dotted} is {x!r}, rebuilt {y!r} (allowed relative {REL_TOL:g})"
+                )
+                words_only = False
+        elif x != y:
+            if path[-1] in STRICT:
+                out.append(f"{who}: {dotted} says {x!r}, rebuilt {y!r}")
+            elif same_version:
+                out.append(f"{who}: {dotted} is {x!r}, rebuilt {y!r}")
+                words_only = False
+    if out and words_only and not same_version:
+        out.append(
+            "only the words differ and the DLNet versions differ: another version may word the "
+            "verdict differently"
+        )
+    return out
+
+
+def rebuilt_table(pack: dict, folder: Path) -> tuple[dict, dict, list[str], bool]:
+    """`(stored, rebuilt, text files that differ, same version)`: the table DLNet builds again from
+    the stored state and per-seed scores (`Benchmarks.export`: `benchmark_stats`, `study_stats`)
+    against the stored `benchmark.json`, `.md` and `.tex`."""
+    from types import SimpleNamespace
+
+    import dlnet
+    from dlnet import benchmark  # needs DLNet: the statistics are not copied into the pack
+
+    info = pack["benchmark"]
+    with tempfile.TemporaryDirectory(prefix="dlnet-table-") as tmp:
+        root = Path(tmp)
+        again = root / benchmark.DIR / info["name"]
+        again.mkdir(parents=True)
+        shutil.copy2(folder / "benchmark" / "state.json", again / "state.json")
+        views = info["views"]
+        ws = SimpleNamespace(root=root, rel=lambda path: str(Path(path).relative_to(root)))
+        shim = SimpleNamespace(ws=ws, get=lambda tid: dict(views[tid]))
+        benchmark.Benchmarks(shim).export(info["name"])
+        stored = json.loads((folder / "benchmark" / "benchmark.json").read_text(encoding="utf-8"))
+        built = json.loads((again / "benchmark.json").read_text(encoding="utf-8"))
+        text = [
+            f"benchmark/{n}"
+            for n in ("benchmark.md", "benchmark.tex")
+            if (again / n).read_bytes() != (folder / "benchmark" / n).read_bytes()
+        ]
+        return stored, built, text, pack["dlnet"] == dlnet.__version__
+
+
+def check_benchmark(pack: dict, folder: Path) -> list[dict]:
+    """What a benchmark pack adds: the rate each network uses is the best of its stored search, the
+    scores the table was built from are the stored scores, the classical references are stored
+    numbers, and the table (numbers and words) is rebuilt with DLNet's own functions."""
+    info, out = pack["benchmark"], []
+    for net, st in info["lr_stage"].items():
+        best = lr_best(st["scores"])
+        scores = ", ".join(f"{k}: {v}" for k, v in st["scores"].items())
+        if best == st["chosen"]:
+            detail = (
+                f"{st['chosen']:g} is the best of the stored search (seed {st['seed']}: {scores})"
+            )
+            out.append(_check("lr stage", net, PASS, detail))
+        else:
+            detail = f"{st['chosen']} is not the best of the stored search ({scores})"
+            out.append(_check("lr stage", net, FAIL, detail))
+    for ref in info["references"]:
+        out.append(_check("references", ref["name"], NA, "stored number of the design run, not "
+                          "repeated here (its hash is checked); everything else is repeated"))  # fmt: skip
+    bad = []
+    for unit in pack["units"]:
+        val, test = _view_scores(info["views"][unit["trial"]])
+        stored = unit["stored"]
+        if (val, test) != (stored["val"].get("score"), stored["test"].get("score")):
+            bad.append(unit["label"])
+    if bad:
+        out.append(_check("table", ", ".join(bad), FAIL, "the stored score of this run differs from "
+                          "the one the table was built from"))  # fmt: skip
+    if _no_dlnet():
+        out.append(_check("table", "benchmark.json", SKIP, f"needs DLNet {pack['dlnet']} to rebuild "
+                          "the table with its own functions (the statistics are not copied here)"))  # fmt: skip
+        return out
+    stored, built, text, same = rebuilt_table(pack, folder)
+    problems = compare_tables(stored, built, same)
+    if same:
+        problems += [f"{f}: is not what DLNet builds again (byte for byte)" for f in text]
+    if problems:
+        out.append(_check("table", "benchmark.json", FAIL, "; ".join(problems)))
+        return out
+    said = f"numbers equal within a relative {REL_TOL:g}, the words of every verdict equal"
+    if same:
+        out.append(_check("table", "benchmark.json", PASS, f"{said}; benchmark.md and benchmark.tex "
+                          "equal byte for byte"))  # fmt: skip
+        return out
+    import dlnet
+
+    out.append(_check("table", "benchmark.json", PASS, said))
+    out.append(_check("table", "benchmark.md, benchmark.tex", NA, f"written by DLNet {pack['dlnet']}, "
+                      f"this is {dlnet.__version__}: not compared byte for byte (the numbers of "
+                      "benchmark.json were)"))  # fmt: skip
+    return out
+
+
 def probe_env(device: str) -> dict:
     """The `env` of a run made here: device kind, threads, torch and CUDA build, GPU name (a
     child process with the same environment as a re-run)."""
@@ -571,6 +752,8 @@ def verify(folder, data=(), quick: bool = False, device: str = "cpu", say=None) 
     n = len(json.loads((folder / manifest.NAME).read_text())["sha256"])
     checks.append(_check("hashes", f"{n} files", PASS, "every file is the one that was packed"))
     pack = read_pack(folder)
+    if pack["kind"] == "benchmark":
+        checks += check_benchmark(pack, folder)
     given = [Path(p).resolve() for p in data]
     paths, data_checks = find_data(pack, folder, given)
     checks += data_checks

@@ -467,7 +467,7 @@ write one folder (and zip) with everything behind a result, that a reviewer can 
 
 | Option | Required | Default | Meaning |
 |---|---|---|---|
-| `targets` | yes |  | a run folder of `dlnet design`, a study (name or folder), an experiment id (E012); or `verify DIR` (or a .zip) to check a pack |
+| `targets` | yes |  | a run folder of `dlnet design`, a study or a benchmark (name or folder), an experiment id (E012); or `verify DIR` (or a .zip) to check a pack |
 | `-o`, `--out` |  |  | the new folder of the pack (a .zip next to it with --zip) |
 | `--zip` |  |  | also write OUT.zip (no links, names that open on Windows) |
 | `--with-data` |  |  | put the data files in the pack (default: only their hashes, shape and how to load them) |

@@ -1,6 +1,6 @@
 """`dlnet pack`: a folder (and zip) a reviewer can check with one command (v2.17.0).
 
-    dlnet pack runs/ip --out pack/ip --zip       a design run, a study name, or an experiment id (E012)
+    dlnet pack runs/ip --out pack/ip --zip       a design run, a study or benchmark name, or an experiment id (E012)
     dlnet pack verify pack/ip --data cube.mat    check: hashes, data, split, re-evaluation, retraining
     dlnet pack verify pack/ip.zip --quick        the zip works too; --quick skips retraining
 
@@ -23,7 +23,7 @@ def add_parser(sub):
     p = sub.add_parser("pack", help="write one folder (and zip) with everything behind a result, that a "
                        "reviewer can check with one command: `dlnet pack verify DIR` (also in the dashboard and as an MCP tool)")  # fmt: skip
     p.add_argument("targets", nargs="+", metavar="target",
-                   help="a run folder of `dlnet design`, a study (name or folder), an experiment id (E012); "
+                   help="a run folder of `dlnet design`, a study or a benchmark (name or folder), an experiment id (E012); "
                    "or `verify DIR` (or a .zip) to check a pack")  # fmt: skip
     p.add_argument("-o", "--out", help="the new folder of the pack (a .zip next to it with --zip)")
     p.add_argument(

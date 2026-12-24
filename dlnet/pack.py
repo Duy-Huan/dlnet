@@ -50,6 +50,11 @@ DLNET_URL = "https://github.com/Duy-Huan/DLNet"  # public text DLNet writes: nev
 # written from the library's own data (catalog, THIRD_PARTY.md): the name of an author in them is
 # public, even when it is also the git user.name of this machine
 LIBRARY_FILES = ("CITATION.bib", "MODULES.md", "modules.json")
+USER_CODE_LICENCE = "not known to DLNet"
+USER_CODE_NOTICE = (
+    "NOTE: the pack holds your network's files as they were trained; their licence is not known "
+    "to DLNet (none was invented): add one before you share the pack"
+)
 SKIP_NAMES = {"__pycache__", ".git", ".ipynb_checkpoints"}
 SKIP_SUFFIX = {".pyc", ".tmp", ".part"}
 SKIP_FILES = {"last.pt"}  # the checkpoint of an interrupted run: optimizer state, not a result
@@ -142,9 +147,15 @@ def safe_extract(archive: Path, dest: Path) -> Path:
 # ------------------------------------------------------------------ copying
 
 
-def copy_tree(src: Path, dst: Path, private: Private, skip_dirs: tuple[str, ...] = ()) -> int:
-    """Copy `src` to `dst` (text cleaned by `private`); no links, caches or checkpoints.
-    Returns the number of files."""
+def copy_tree(
+    src: Path,
+    dst: Path,
+    private: Private,
+    skip_dirs: tuple[str, ...] = (),
+    verbatim: frozenset[str] = frozenset(),
+) -> int:
+    """Copy `src` to `dst` (text cleaned by `private`, except the `verbatim` files: the user's own
+    code is never edited); no links, caches or checkpoints. Returns the number of files."""
     count = 0
     for path in sorted(src.rglob("*")):
         rel = path.relative_to(src)
@@ -157,7 +168,11 @@ def copy_tree(src: Path, dst: Path, private: Private, skip_dirs: tuple[str, ...]
             or any(rel.parts[: len(d.split("/"))] == tuple(d.split("/")) for d in skip_dirs)
         ):
             continue
-        private.copy(path, dst / rel)
+        if rel.as_posix() in verbatim:
+            (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, dst / rel)
+        else:
+            private.copy(path, dst / rel)
         count += 1
     return count
 
@@ -619,24 +634,56 @@ def _replay(board: dict, values: dict) -> dict:
 
 
 def build_study(
-    study: Path, out: Path, private: Private, given: list[Path], with_data: bool, ws_root: Path
+    study: Path,
+    out: Path,
+    private: Private,
+    given: list[Path],
+    with_data: bool,
+    ws_root: Path,
+    kind: str = "study",
 ) -> dict:
-    """A study (`dlnet study`): its folder, one package per variant, the weights of every trial."""
+    """A study (`dlnet study`) or a benchmark (`dlnet benchmark`, which runs on the same scheduler):
+    its folder, one package per variant (net), the weights of every trial."""
+    from . import trials as trials_mod
 
-    state, doc = _read(study / "state.json"), _read(study / "study.json")
+    bench = kind == "benchmark"
+    state = _read(study / "state.json")
+    doc = _read(study / ("benchmark.json" if bench else "study.json"))
     if not isinstance(state, dict) or doc is None:
         raise _bad(
-            f"{study.name} is not a finished study: it has no state.json and study.json "
-            "(run `dlnet study ablate` again to finish it, or `dlnet study export`)"
+            f"{study.name} is not a finished {kind}: it has no state.json and "
+            + (
+                f"benchmark.json (run `dlnet benchmark export {study.name}`)"
+                if bench
+                else "study.json (run `dlnet study ablate` again to finish it, or `dlnet study export`)"
+            )
         )
-    copy_tree(study, out / "study", private, skip_dirs=("variants",))
+    if bench and state.get("status") not in ("done", "failed"):
+        raise _bad(f"benchmark {study.name} is not finished (status {state.get('status')!r})")
+    copy_tree(study, out / kind, private, skip_dirs=("nets",) if bench else ("variants",))
     units: list[dict] = []
     packages: dict[str, Path] = {}
     names: dict[str, str] = {}
+    views: dict[str, dict] = {}
+    verbatim: set[str] = set()
+    user_code: dict[str, dict] = {}
     bases: list[Path] = [Path.cwd(), ws_root, ws_root / "data"]
     for item in (i for i in state["items"] if i.get("trial")):
         tdir = ws_root / "trials" / item["trial"]
         trial, result = _read(tdir / "trial.json"), _read(tdir / "result.json")
+        if bench:
+            if not trial:
+                raise _bad(
+                    f"the trial {item['trial']} of benchmark {study.name} is not in the workspace"
+                )
+            done = trials_mod.summarize(tdir)
+            views[item["trial"]] = {
+                "status": trial.get("status"), "error": trial.get("error"), "final": done["final"],
+                "best_val": done["best_val"], "seconds": done["seconds"],
+                "epochs_done": done["epochs_done"],
+            }  # fmt: skip
+            if item.get("phase") != "eval":
+                continue
         if not trial or not result or trial.get("status") != "succeeded":
             continue
         names["data"] = Path(trial["data"]).name
@@ -646,9 +693,13 @@ def build_study(
         variant = item["variant"]
         if variant not in packages:  # the package that trained: its files, without the weights
             packages[variant] = out / "packages" / variant
-            copy_tree(tdir / "package", packages[variant], private)
+            mine = _user_files(tdir / "package") if bench else {}
+            copy_tree(tdir / "package", packages[variant], private, verbatim=frozenset(mine))
             for name in (*WEIGHTS, "predictions.npy"):
                 (packages[variant] / name).unlink(missing_ok=True)
+            if mine:
+                verbatim |= {f"packages/{variant}/{rel}" for rel in mine}
+                user_code[variant] = {"files": mine, "digest": _user_digest(tdir / "package")}
         pkg = packages[variant]
         uid = f"u{len(units) + 1:04d}"
         held = (tdir / "package" / "model.pt").is_file() and supports(pkg)
@@ -659,25 +710,24 @@ def build_study(
                 tdir / "package" / "preprocess.json", out / "units" / uid / "preprocess.json"
             )
         hp = {k: v for k, v in trial["hparams"].items() if k != "device"}
-        units.append({"id": uid, "group": variant, "seed": hp.get("seed"),
-                      "label": f"{variant} seed {hp.get('seed')}", "package": f"packages/{variant}",
-                      "flags": [*package_flags(pkg, hp), *_hp_flags(hp)],
-                      "weights": f"units/{uid}/model.pt" if held else None,
-                      "preprocess": f"units/{uid}/preprocess.json" if held else None,
-                      "stored": {"val": result["val"], "test": result["test"]},
-                      "env": result.get("env"), "seconds": _seconds(tdir)})  # fmt: skip
+        unit = {"id": uid, "group": variant, "seed": hp.get("seed"),
+                "label": f"{variant} seed {hp.get('seed')}", "package": f"packages/{variant}",
+                "flags": [*package_flags(pkg, hp), *_hp_flags(hp)],
+                "weights": f"units/{uid}/model.pt" if held else None,
+                "preprocess": f"units/{uid}/preprocess.json" if held else None,
+                "stored": {"val": result["val"], "test": result["test"]},
+                "env": result.get("env"), "seconds": _seconds(tdir)}  # fmt: skip
+        if bench:
+            unit.update(trial=item["trial"], lr=item.get("lr"))
+        units.append(unit)
     if not units:
         raise _bad(f"{study.name} has no finished trial to pack", "E-ARGS-INVALID")
     found = find_files(names, given, bases)
     data = data_entries(found, out, with_data)
     first = out / units[0]["package"]
     protocol = _protocol(first, {"task": None, "metric": None}, {})
-    protocol.update(
-        study={
-            k: state.get(k)
-            for k in ("id", "kind", "seeds", "epochs", "ranked_epochs", "hparams", "package")
-        }
-    )
+    keys = ("id", "kind", "seeds", "epochs", "ranked_epochs", "hparams", "package")
+    protocol.update(**{kind: {k: state.get(k) for k in keys}})
     splits = write_splits(
         out,
         units[0]["package"],
@@ -688,9 +738,68 @@ def build_study(
     _write(
         out / "results" / "summary.json", {"groups": _stats(units), "analysis": doc.get("analysis")}
     )
-    return {"name": study.name, "data": data, "splits": splits, "units": units, "replay": None,
+    part: dict[str, Any] = {"name": study.name, "data": data, "splits": splits, "units": units, "replay": None,
             "packages": sorted(packages.values()), "protocol": protocol,
             "source_folders": [study], "git_from": study}  # fmt: skip
+    if bench:
+        part.update(benchmark=_benchmark_record(state, views, user_code, out, private))
+        part["verbatim"] = sorted(verbatim)
+        part["warnings"] = _code_warnings(part["benchmark"]["user_code"])
+    return part
+
+
+def _user_files(pkg: Path) -> dict[str, str]:
+    """`{path in the package: sha256}` of the user's network files of a benchmark package (the
+    sha256 the benchmark stored when it trained them; the main file is `user_model.py`)."""
+    user = ((_read(pkg / "config.yaml") or {}).get("arch") or {}).get("user") or {}
+    main = user.get("file")
+    return {
+        ("user_model.py" if rel == main else rel): sha
+        for rel, sha in (user.get("files") or {}).items()
+    }
+
+
+def _user_digest(pkg: Path) -> str | None:
+    user = ((_read(pkg / "config.yaml") or {}).get("arch") or {}).get("user") or {}
+    return user.get("sha256")
+
+
+def _benchmark_record(
+    state: dict, views: dict, user_code: dict, out: Path, private: Private
+) -> dict:
+    """What a reader and the checks need of a benchmark besides its units: the views of every
+    trial (as `Benchmarks` reads them), the learning-rate stage, the classical references and
+    the user's files (found private text is reported, never removed)."""
+    stage = {}
+    for n in state["nets"]:
+        if n.get("tune"):
+            seeds = {
+                it["seed"]
+                for it in state["items"]
+                if it["variant"] == n["id"] and it["phase"] == "tune"
+            }
+            stage[n["id"]] = {"grid": state["grid"], "seed": min(seeds), "scores": n["tune"],
+                              "chosen": n["lr"], "how": n.get("lr_how")}  # fmt: skip
+    refs = [{"id": n["id"], "name": n["name"], "val": n["val"], "test": n.get("test")}
+            for n in state["nets"] if n["kind"] == "reference"]  # fmt: skip
+    found = []
+    for net, code in user_code.items():
+        for rel in code["files"]:
+            text = (out / "packages" / net / rel).read_text(encoding="utf-8", errors="replace")
+            found += [{"net": net, "file": rel, "kind": k} for k in private.found_in(text)]
+    return {"name": state["id"], "state": "benchmark/state.json", "views": views,
+            "lr_stage": stage, "lr_stage_repeated": False, "references": refs,
+            "user_code": {"licence": USER_CODE_LICENCE, "nets": user_code, "private": found}}  # fmt: skip
+
+
+def _code_warnings(code: dict) -> list[str]:
+    """One line per user file that holds private text: it stays as it is, the reader is told."""
+    return [
+        f"your network's files hold private text ({f['kind']} in {f['net']}/{f['file']}): "
+        "code is never edited, so it stays in the pack; edit the file and run the benchmark again, "
+        "or remove it from the pack by hand and seal it again"
+        for f in code["private"]
+    ]
 
 
 def _hp_flags(hp: dict) -> list[str]:
@@ -965,6 +1074,8 @@ def reproduce_md(pack: dict, notice: str) -> str:
                 f"- `cd project && python scripts/train.py {pack['project']['exp']} --allow-dirty` "
                 f"and `python scripts/eval.py {pack['project']['exp']}`."
             )
+    if kind == "benchmark":
+        lines += _benchmark_lines(pack)
     lines += [
         "",
         "## What the pack cannot guarantee",
@@ -992,11 +1103,51 @@ def reproduce_md(pack: dict, notice: str) -> str:
     return "\n".join(lines)
 
 
+def _benchmark_lines(pack: dict) -> list[str]:
+    """What is checked and what is not in the pack of a benchmark."""
+    info = pack["benchmark"]
+    private = info["user_code"]["private"]
+    lines = [
+        "",
+        "## The benchmark",
+        "",
+        (
+            "- **table**: `benchmark/benchmark.json`, `.md` and `.tex` are rebuilt from the stored "
+            "per-seed scores with the same functions DLNet used (`benchmark_stats`, `study_stats`) "
+            "and must be equal: the numbers and the words. This step needs DLNet "
+            f"{pack['dlnet']}; without it the check is SKIP and the pack INCOMPLETE."
+        ),
+        (
+            "- **lr stage**: every network was trained at each learning rate on one tuning seed "
+            "(validation only); the scores are stored. The stage is not repeated: verify checks that "
+            "the rate each network uses is the best of its stored scores, then repeats the "
+            "evaluation seeds at that rate."
+        ),
+        (
+            "- **references**: the classical baselines come from the design run and are stored "
+            "numbers, not repeated here (their hash is checked)."
+        ),
+        (
+            f"- **your network**: {len(info['user_code']['nets'])} package(s) hold your network's files "
+            "as they were trained (`packages/<net>/user_model.py` and the files it imports); "
+            "their licence is not known to DLNet and none was invented. Your code is never edited "
+            "by the pack: "
+            + (
+                "private text was found in it and is listed in `pack.json` (`benchmark.user_code.private`)."
+                if private
+                else "no private text was found in it."
+            )
+        ),
+    ]
+    return lines
+
+
 # ------------------------------------------------------------------ build
 
 
 def resolve(target: str, ws_root: Path, project: Path) -> tuple[str, Path | str]:
-    """`(kind, folder or id)` of what to pack: a run folder, a study (folder or name), an experiment id."""
+    """`(kind, folder or id)` of what to pack: a run folder, a study or a benchmark (folder or
+    name), an experiment id."""
     here = Path(target).expanduser()
     for base in (Path.cwd(), ws_root):
         folder = here if here.is_absolute() else base / here
@@ -1004,9 +1155,14 @@ def resolve(target: str, ws_root: Path, project: Path) -> tuple[str, Path | str]
             return "run", folder.resolve()
         if (folder / "state.json").is_file() and (folder / "study.json").is_file():
             return "study", folder.resolve()
+        if (folder / "state.json").is_file() and (folder / "benchmark.json").is_file():
+            return "benchmark", folder.resolve()
     named = ws_root / "studies" / target
     if (named / "state.json").is_file():
         return "study", named.resolve()
+    named = ws_root / "benchmarks" / target
+    if (named / "state.json").is_file():
+        return "benchmark", named.resolve()
     if re.fullmatch(r"E\d{3,}", target):
         return "experiment", target
     raise _bad(
@@ -1045,8 +1201,10 @@ def build(
         say(f"packing {kind} {what.name if isinstance(what, Path) else what}")
         if kind == "run":
             part = build_run(what, work, private, given, with_data, ws_root)  # type: ignore[arg-type]
-        elif kind == "study":
-            part = build_study(what, work, private, given, with_data, ws_root)  # type: ignore[arg-type]
+        elif kind in ("study", "benchmark"):
+            part = build_study(what, work, private, given, with_data, ws_root, kind)  # type: ignore[arg-type]
+            for warning in part.get("warnings", []):
+                say(warning)
         else:
             part = build_experiment(str(what), work, private, given, with_data, project)
         _finish(work, kind, part, private, ws_root)
@@ -1069,6 +1227,8 @@ def _finish(work: Path, kind: str, part: dict, private: Private, ws_root: Path) 
 
     rows = modules_used(part["packages"])
     notice = licence_notice(rows)
+    if part.get("benchmark"):  # the user's own code: its licence is not ours to say
+        notice = f"{notice}; {USER_CODE_NOTICE}" if notice else USER_CODE_NOTICE
     part["notice"] = notice
     env = environment()
     env["git"] = git_info(part["git_from"])
@@ -1084,6 +1244,8 @@ def _finish(work: Path, kind: str, part: dict, private: Private, ws_root: Path) 
             "environment": {k: env[k] for k in ("python", "platform", "machine", "torch")},
             "data": part["data"], "splits": part["splits"], "units": part["units"],
             "replay": part["replay"], "project": part.get("project"), "licences": notice}  # fmt: skip
+    if part.get("benchmark"):
+        pack["benchmark"] = part["benchmark"]
     _write(work / "protocol" / "protocol.json", part["protocol"])
     _write(work / "pack.json", pack)
     (work / "REPRODUCE.md").write_text(
@@ -1102,17 +1264,18 @@ def _finish(work: Path, kind: str, part: dict, private: Private, ws_root: Path) 
         'if __name__ == "__main__":\n    raise SystemExit(pack_verify.main(root=HERE))\n',
         encoding="utf-8",
     )
+    untouched = (*LIBRARY_FILES, *part.get("verbatim", ()))  # public text; the user's own code
     for path in sorted(
         work.rglob("*")
     ):  # what DLNet wrote itself is cleaned too (a --context text)
         rel = path.relative_to(work)
-        if path.is_file() and rel.parts[0] != "tools" and rel.as_posix() not in LIBRARY_FILES:
+        if path.is_file() and rel.parts[0] != "tools" and rel.as_posix() not in untouched:
             private.copy(path, path)  # (a file that is not text is left as it is)
     for pkg in work.rglob(
         "MANIFEST.sha256.json"
     ):  # text was cleaned: the packages are sealed again
         manifest.seal(pkg.parent)
-    leaks = private.leaks(work, skip=LIBRARY_FILES)
+    leaks = private.leaks(work, skip=untouched)
     if leaks:
         raise _bad(
             "private text was left in " + ", ".join(leaks[:5]) + ": the pack was not written "

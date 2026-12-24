@@ -136,6 +136,16 @@ class Private:
         text = MLFLOW_PAGE.sub("<mlflow>", text)
         return text if suffix == ".py" else EMAIL.sub("<email>", text)
 
+    def found_in(self, text: str) -> list[str]:
+        """The kinds of private text in `text` (placeholders: `<home>`, `<email>`...), each once;
+        nothing is changed."""
+        for keep in self.public:
+            text = text.replace(keep, "")
+        kinds = [what for v, what in self.pairs if _pattern(v).search(text)]
+        if EMAIL.search(text):
+            kinds.append("<email>")
+        return list(dict.fromkeys(kinds))
+
     def leaks(self, folder: Path, skip: tuple[str, ...] = ()) -> list[str]:
         """The files of `folder` that still hold a known value (any file, text or not), except the
         `skip` files (the library's own public text) and the public strings."""

@@ -424,7 +424,7 @@ TOOLS = [
     tool("dlnet_pack", "Write or check a research pack",
          "Hand a committee or a reviewer everything behind a result in one folder (and zip) that they can check "
          "with one command. `action` build: pack the run folder of dlnet_design, a study of dlnet_study (its "
-         "name) or an experiment id (E012 of the project folder): manifest with the sha256 of every file, data "
+         "name), a benchmark of dlnet_benchmark (its name; your network's files are packed as they were trained) or an experiment id (E012 of the project folder): manifest with the sha256 of every file, data "
          "hashes (no raw data unless with_data), split indices, seeds, recipes, packages, stored weights, results "
          "with the statistics, environment lock, BibTeX and the modules used with source and licence (a "
          "non-commercial or missing licence is said at the top), and REPRODUCE.md. `action` verify: a changed "
@@ -435,7 +435,7 @@ TOOLS = [
          "No token, home folder, user name, MLflow address or e-mail is put in a pack. Both actions run as a "
          "background job; the pack folder is under packs/.",
          {"action": {**S, "enum": ["build", "verify"], "default": "build"},
-          "target": {**S, "description": "build: a run folder, a study name or an experiment id"},
+          "target": {**S, "description": "build: a run folder, a study or benchmark name, or an experiment id"},
           "out": {**S, "description": "build: the new folder, under packs/ (default packs/<name>)"},
           "pack": {**S, "description": "verify: the pack folder under packs/"},
           "zip": {**B, "description": "build: also write <out>.zip"},
