@@ -5,12 +5,14 @@
 import { api, tool } from "../api.js";
 import { clickRow, ctaLink, empty, rowLink, table, toast, uploadFiles } from "../components.js";
 import { DATA_EXT, ext, ago, fmt, h, put, statusEl, t } from "../core.js";
+import { firstRunCard } from "./first_run.js";
 import { autoRunName, csvColumns, guessTarget } from "../forms.js";
 
 const BUDGETS = ["5m", "10m", "1h", "400ep"];
 const RECENT = 5;
 
-export async function viewHome(main) {
+export async function viewHome(main, rest, params) {
+  const first = await firstRunCard(params || {});
   const files = (await tool("dlnet_files", { depth: 4, limit: 1000 })).entries.filter((e) => e.type === "file" && !e.path.startsWith("runs/") && DATA_EXT.includes(ext(e.path)));
   const st = { data: files[0] ? files[0].path : "", target: "", cols: [], budget: "10m", busy: false };
   const errBox = h("div", { class: "alert bad", role: "alert", hidden: true });
@@ -78,6 +80,7 @@ export async function viewHome(main) {
   }
   const recent = h("div");
   put(main, h("div", { class: "home" },
+    first,
     h("h1", {}, t("home.title")), h("p", { class: "lead" }, t("home.lead")),
     drop,
     h("div", { class: "design-row" }, dataField, targetField, h("label", { class: "field" }, h("span", {}, t("home.budget")), budgetSel), h("span", { class: "spacer" }),

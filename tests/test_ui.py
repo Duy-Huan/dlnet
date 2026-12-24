@@ -689,3 +689,20 @@ def test_icons_are_not_duplicated():
     body = src.split("export const ICONS = {")[1].split("\n};")[0]
     shapes = Counter(re.sub(r"^\s*\w+:", "", ln) for ln in body.splitlines() if ln.strip())
     assert max(shapes.values()) == 1
+
+
+def test_first_run_card_is_wired_to_the_start_endpoints_and_is_accessible():
+    card = _modules()["pages/first_run.js"]
+    for ep in (
+        "/api/start",
+        "/api/start/checks",
+        "/api/start/samples",
+        "/api/start/profile",
+        "/api/start/run",
+    ):
+        assert f'"{ep}"' in card, ep
+    assert "firstRunCard" in _modules()["pages/home.js"]  # the card is on Home
+    assert "reopenFirstRun" in _modules()["pages/system.js"]  # System shows it again
+    assert 'role: "status"' in card and "aria-live" in card and 'role: "alert"' in card
+    assert "firstrun.state.todo" in card and "results.focus()" in card  # state as text; focus moves
+    assert 'type: "button"' in card and "onclick" in card

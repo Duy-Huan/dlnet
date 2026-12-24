@@ -7,6 +7,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 ## [Unreleased]
 
 ### Added
+- **First run in the dashboard, without a terminal**: on an empty workspace Home shows a "First run" card with the three steps of `dlnet start`, each with its state as text (to do, running, done, failed): the checks of `dlnet doctor` (a failed check shows its fix, a warning does not block), the data (a built-in sample of any plugin, or a file of the workspace) with its profile and what it means, and the run with the proposed budget as an ordinary job (live log on the Jobs page), then the Results page of that run. The card goes away when a run exists, can be closed (remembered) and comes back from System, "show the First run card". New endpoints `/api/start`, `/api/start/checks`, `/api/start/samples`, `/api/start/profile`, `/api/start/run` call the functions of `dlnet/start.py` (now split into `health`, `proposal`, `sample_catalog`, `resolve_data`, `design_argv`), so the command and the page share one proposal, one sample list and one set of messages. Two new catalogue ids: `E-SAMPLE-UNKNOWN`, `E-CHECKS-FAILED`. `dlnet start` also prints what the plugin does with the data ("it means: ...").
 - **`dlnet exp check E012`** (and `check` in the MCP tool `dlnet_experiment`): what can be known before a training, i.e. the first three steps of the merge gate (clean tree and conflict dry run, the project's tests and `dlnet project check` on the merged result). No verdict, not counted as a validation, does not open the merge.
 
 ### Fixed

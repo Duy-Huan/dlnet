@@ -217,6 +217,16 @@ CATALOG: dict[str, Entry] = {
         "Read the message above; `dlnet exp list` and `dlnet exp status E012` show the state, "
         "`dlnet exp update E012` restores a worktree folder that was deleted by hand.",
     ),
+    "E-SAMPLE-UNKNOWN": Entry(
+        "The built-in sample name is not one the first run offers.",
+        "Pick a sample from the list of the First run card (or `dlnet start --sample <name>`; "
+        "`dlnet start --help` lists them).",
+    ),
+    "E-CHECKS-FAILED": Entry(
+        "A health check of this computer failed, so the first run would not work.",
+        "Read the fix next to each failed check on the First run card (the same as `dlnet doctor`), "
+        "apply it and press Check again; warnings do not block.",
+    ),
     "E-NOTEBOOK-EXTRA": Entry(
         "This notebook sync or execution step needs optional notebook packages (nbclient, nbformat, jupytext).",
         "Install them with `pip install nbclient nbformat jupytext`; the installed program (setup.exe, rpm, deb) cannot load them: use `dlnet run-script example.py` or the dashboard's Examples page.",

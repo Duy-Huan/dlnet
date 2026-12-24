@@ -115,7 +115,8 @@ def sample_catalog() -> list[dict]:
 
     with tempfile.TemporaryDirectory(prefix="dlnet-samples-") as tmp:
         return [
-            {"plugin": n, "what": samples.make(n, Path(tmp) / n).what} for n in sorted(samples.SAMPLES)
+            {"plugin": n, "what": samples.make(n, Path(tmp) / n).what}
+            for n in sorted(samples.SAMPLES)
         ]
 
 

@@ -6289,6 +6289,26 @@
   "group": "ui",
   "what": "dashboard endpoint /api/runs"
  },
+ "ui:api:/api/start": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/start"
+ },
+ "ui:api:/api/start/checks": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/start/checks"
+ },
+ "ui:api:/api/start/profile": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/start/profile"
+ },
+ "ui:api:/api/start/run": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/start/run"
+ },
+ "ui:api:/api/start/samples": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/start/samples"
+ },
  "ui:api:/api/state": {
   "group": "ui",
   "what": "dashboard endpoint /api/state"
@@ -6384,6 +6404,10 @@
  "ui:asset:js/pages/files.js": {
   "group": "ui",
   "what": "dashboard script js/pages/files.js loads"
+ },
+ "ui:asset:js/pages/first_run.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/first_run.js loads"
  },
  "ui:asset:js/pages/home.js": {
   "group": "ui",

@@ -665,8 +665,56 @@ def run_mouse(d, rep, base, data_csv):
     offline_retry(d, rep)
 
 
+def first_run_keyboard(d, rep):
+    """The First run card of an empty workspace, by keyboard only: the three steps with their state as
+    text, the sample's profile, the run as a job, and the focus on "Open the results" when it ends."""
+    pg = d.page
+    d.go("#/home")
+    card = pg.locator("#first-run")
+    rep.check("an empty workspace shows the First run card", card.count() == 1, d.text()[:120])
+    steps = pg.locator("#first-run .firstrun-state").all_inner_texts()
+    rep.check(
+        "every step states its state as text",
+        len(steps) == 3 and all(re.search(r"to do|running|done|failed", x) for x in steps),
+        steps,
+    )
+    d.shot("keyboard-first-run")
+    to_top(pg)
+    f = focus_by_label(pg, r"^Show the profile$")
+    rep.check("the profile button is reachable by Tab and is a button", bool(f), f)
+    pg.keyboard.press("Enter")
+    pg.wait_for_selector("#first-run dl", timeout=30000)
+    rep.check(
+        "the profile says what the data is and means",
+        re.search(r"Plugin.*tabular.*What it means", d.text(), re.IGNORECASE) is not None,
+        d.text()[:300],
+    )
+    run = pg.locator("#fr-run")
+    rep.check("Run is enabled once the checks passed and a profile is shown", run.is_enabled(), "")
+    run.focus()
+    pg.keyboard.press("Enter")
+    pg.wait_for_selector("#fr-job:not([hidden])", timeout=30000)
+    pg.wait_for_selector("#fr-results:not([hidden])", timeout=600000)
+    rep.check(
+        "when the run ends the focus is on Open the results",
+        pg.evaluate("document.activeElement.id") == "fr-results",
+        pg.evaluate("document.activeElement.outerHTML.slice(0,80)"),
+    )
+    pg.keyboard.press("Enter")
+    time.sleep(1.5)
+    rep.check(
+        "Open the results opens the Results page of that run",
+        "#/results/run/" in pg.evaluate("location.hash"),
+        pg.evaluate("location.hash"),
+    )
+    d.go("#/home")
+    rep.check("the card is gone once a run exists", pg.locator("#first-run").count() == 0, "")
+    d.take_problems()
+
+
 def run_keyboard(d, rep, base, data_csv):
     pg = d.page
+    first_run_keyboard(d, rep)
     d.go("#/home")
     pg.evaluate(
         "document.activeElement && document.activeElement.blur()"
