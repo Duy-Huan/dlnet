@@ -692,6 +692,7 @@ propose Top-K deep learning baselines for a dataset
 | `--scale` |  | `2` | [hsi_sr] upsampling factor (2, 3, 4, ...) |
 | `--sr-patch` |  | `32` | [hsi_sr] side of a high-resolution tile (a multiple of --scale) |
 | `--degrade` |  | `bicubic` | [hsi_sr] how the low-resolution input is simulated (one of: bicubic, gauss) |
+| `--diffusion-steps` |  | `0` | [hsi_sr] add conditional diffusion candidates (SR3 conditioning and noise schedule, x0-residual prediction) scored on DDIM samples of this many steps (0 = none). Sampling the validation split costs steps x a forward pass per tile, every time a candidate is scored |
 | `--msi-bands` |  | `4` | [hsi_sr --task fusion] channels of the simulated multispectral image |
 | `--msi-response` |  |  | [hsi_sr --task fusion] spectral response (msi channels x bands) as .npy/.npz/.mat; default: orthonormal contiguous band groups |
 | `--x-key` |  |  | [image/timeseries] array name of the inputs (X) |
@@ -773,6 +774,7 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--scale` |  | `2` | [hsi_sr] upsampling factor (2, 3, 4, ...) |
 | `--sr-patch` |  | `32` | [hsi_sr] side of a high-resolution tile (a multiple of --scale) |
 | `--degrade` |  | `bicubic` | [hsi_sr] how the low-resolution input is simulated (one of: bicubic, gauss) |
+| `--diffusion-steps` |  | `0` | [hsi_sr] add conditional diffusion candidates (SR3 conditioning and noise schedule, x0-residual prediction) scored on DDIM samples of this many steps (0 = none). Sampling the validation split costs steps x a forward pass per tile, every time a candidate is scored |
 | `--msi-bands` |  | `4` | [hsi_sr --task fusion] channels of the simulated multispectral image |
 | `--msi-response` |  |  | [hsi_sr --task fusion] spectral response (msi channels x bands) as .npy/.npz/.mat; default: orthonormal contiguous band groups |
 | `--x-key` |  |  | [image/timeseries] array name of the inputs (X) |

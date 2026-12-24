@@ -236,6 +236,9 @@ def refine(results, data, build_fn, deadline, epochs_recipe=100, log=print, fold
             "val_searched": r["val_mean"],
             "val_estimated": None,
         }
+        if cfg.get("diffusion"):  # the range test and the noise scale need a one-step loss
+            r["hparams"]["skipped"] = "diffusion"
+            continue
         if mode == "off" or (mode == "auto" and r["n_seeds"] < 2):
             r["hparams"]["skipped"] = "off" if mode == "off" else "single run"
             continue

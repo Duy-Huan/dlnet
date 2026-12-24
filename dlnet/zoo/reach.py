@@ -34,7 +34,7 @@ PRESET_INPUTS: dict[str, list[tuple[int, ...]]] = {
 FAMILY_INPUTS: dict[str, tuple[int, ...]] = {
     "tabular": (16,), "image": (3, 32, 32), "segmentation": (3, 32, 32), "timeseries": (3, 64),
     "hsi": (30, 9, 9), "graph": (8, 12), "recsys": (5, 7), "reconstruction": (1, 16, 16),
-    "hsi_sr": (8, 16, 16), "hsi_fusion": (12, 16, 16),
+    "hsi_sr": (8, 16, 16), "hsi_fusion": (12, 16, 16), "hsi_diffusion": (17, 16, 16),
 }  # fmt: skip
 FAMILY_CONFIG = {
     "width": 16, "depth": 2, "dropout": 0.0, "msi": 4, "rank": 4, "scale": 2, "spatial": "conv",

@@ -159,18 +159,25 @@ def _apply_cost_model(plugin, data, cands, args):
     kept, dropped = [], 0
     for c in cands:
         try:
+            dims = (
+                c["input"]["dims"] if c.get("diffusion") else inp[1]
+            )  # diffusion: the packed input
             c.update(
                 cost.estimate(
-                    plugin.build_model, c, data["in_dim"], data["out_dim"], inp[1], kind=inp[0]
+                    plugin.build_model, c, data["in_dim"], data["out_dim"], dims, kind=inp[0]
                 )
             )
+            if c.get(
+                "diffusion"
+            ):  # one cube = `steps` forward passes: that is what the limit means
+                c["flops_sampling"] = c["flops"] * int(c["diffusion"]["steps"])
         except (RuntimeError, ValueError, TypeError) as e:  # a candidate we cannot cost still runs
             log(f"[cost] {c['family']}: not costed ({str(e)[:60]})")
             kept.append(c)
             continue
-        if cost.within(c, max_flops, max_vram) and (
-            not args.max_params or c.get("params", 0) <= cost.parse_size(args.max_params)
-        ):
+        if cost.within(
+            {**c, "flops": c.get("flops_sampling", c.get("flops"))}, max_flops, max_vram
+        ) and (not args.max_params or c.get("params", 0) <= cost.parse_size(args.max_params)):
             kept.append(c)
         else:
             dropped += 1
@@ -267,6 +274,7 @@ class _Run:
     dse: Any = None  # dse_run.Explorer when --dse is on
     dse_report: dict = field(default_factory=dict)
     sampled: list = field(default_factory=list)  # every candidate the search proposed
+    diffusion: dict | None = None  # the head-to-head of search.compare_diffusion
 
 
 def _check_size_limits(args) -> None:
@@ -301,9 +309,11 @@ def _start(run: _Run) -> None:
         )
     searchable = run.budget * (1.0 - share)  # the rest is kept for the final retrain
     run.deadline = run.t0 + searchable
+    # the last 20% goes to hyperparameter estimation; a diffusion design also needs the head-to-head
+    # with the best non-diffusion model (several runs of a slow model), so the search ends at 60%
     run.search_deadline = (
-        run.t0 + 0.8 * searchable
-    )  # the last 20% goes to hyperparameter estimation
+        run.t0 + (0.6 if getattr(args, "diffusion_steps", 0) else 0.8) * searchable
+    )
     export.check_out_dir(args.out)  # fail before spending the budget, not after
     run.cache = None if args.no_cache else search.RunCache(Path(args.out) / export.CACHE_NAME)
     run.plugin = (
@@ -689,6 +699,11 @@ def _refine_finalists(run: _Run) -> list:
     results = search.more_runs(
         results, folds, plugin.build_model, run.deadline, top=2 * args.topk, cache=cache
     )
+    if any(c.get("diffusion") for c in run.cands):  # before hparams: the comparison is the claim
+        clock.stage("diffusion")
+        run.diffusion = search.compare_diffusion(
+            results, trace, folds, plugin.build_model, run.deadline, cache=cache, log=log
+        )
     clock.stage("hparams")
     log("[hparams] estimating lr / batch size / weight decay for the finalists")
     results = hparams.refine(
@@ -730,7 +745,14 @@ def _final_retrain(run: _Run, chosen: list, per_model_epochs: int, recipe: int) 
             )  # the weights are made from seed 0, as `train.py --seed 0` makes them
             model = run.plugin.build_model(cfg, run.data["in_dim"], run.data["out_dim"])
             tr, _ = core.train_full(
-                model, run.data, cfg["lr"], cfg["wd"], cfg["batch"], epochs, seed=0
+                model,
+                run.data,
+                cfg["lr"],
+                cfg["wd"],
+                cfg["batch"],
+                epochs,
+                seed=0,
+                diffusion=cfg.get("diffusion"),
             )
             val, test = tr.evaluate("va")["score"], tr.evaluate("te")
         except Exception as e:  # noqa: BLE001 - a failed retrain leaves the search result as it is
@@ -795,6 +817,8 @@ def _report_extras(run: _Run, chosen: list, entries: list) -> dict:
             "top_origins": [c["cfg"].get("origin", "legacy family") for c in chosen],
             "ops_registered": len(zoo.OPS),
         }
+    if run.diffusion:
+        extras["diffusion"] = run.diffusion
     if run.meta_rec:
         extras["meta_recommendation"] = run.meta_rec
     if adv_cmd:  # reported even when a call failed, so the user sees what the advisor did

@@ -101,7 +101,7 @@ HELPERS = """
 # imported at a time. `use(pkg)` returns its modules.
 import importlib, json, time, types
 
-SHARED = ("model", "core", "inference", "array_data", "hsi_data", "hsi_sr_data")
+SHARED = ("model", "core", "inference", "array_data", "hsi_data", "hsi_sr_data", "diffusion")
 _ACTIVE = []
 
 def use(pkg):
@@ -273,10 +273,11 @@ def train(name, epochs=None, seed=0):
     print(f"{name}: {n:,} parameters, {epochs} epochs, lr {arch['lr']}, wd {arch['wd']}, batch {arch['batch']}")
     t0 = time.time()
     tr, best_val = p.core.train_full(model, data, arch["lr"], arch["wd"], arch["batch"], epochs,
-                                     seed=seed, device=DEVICE, recipe=recipe.get("name"))
+                                     seed=seed, device=DEVICE, recipe=recipe.get("name"),
+                                     diffusion=arch.get("diffusion"))
     secs = time.time() - t0
     val, test = tr.evaluate("va"), tr.evaluate("te")
-    p.core.save_artifacts(model.cpu(), data, p.dir)  # model.pt + preprocess.json next to model.py
+    p.core.save_artifacts(model.cpu(), data, p.dir, diffusion=arch.get("diffusion"))  # model.pt + preprocess.json next to model.py
     RESULTS[name] = {"params": n, "epochs": epochs, "seconds": round(secs, 1), "val": val, "test": test,
                      "history": getattr(tr, "history", [])}
     print(f"  {secs:.0f}s | val {val} | test {test}")
@@ -335,7 +336,7 @@ def evaluate_saved(name):
         print(f"{name}: no model.pt yet (train it in section 3)"); return None
     model, meta, cfg = p.inference.load(p.dir, "cpu")
     a = cfg["arch"]
-    test = p.core.Trainer(model, data, lr=a["lr"], wd=a["wd"], batch=a["batch"]).evaluate("te")
+    test = p.core.make_trainer(a, model, data).evaluate("te")  # a trained model: not fresh
     print(f"{name}: test {test}")
     return p, model.cpu().eval(), meta, cfg
 
@@ -365,7 +366,9 @@ s, band = cfg["data"]["scale"], data["out_dim"] // 2
 fusion = cfg["data"].get("task") == "fusion"  # the input is the packed [upsampled HSI | MSI]
 lr = data["Xlr"]["te"] if fusion else data["Xte"]
 with torch.no_grad():
-    sr = model(data["Xte"][:1])[0, band].numpy()
+    # a diffusion package is sampled (DDIM, its own seed), not run once
+    tile = data["Xte"][:1]
+    sr = (p.inference.sample_tiles(model, meta, tile) if meta.get("diffusion") else model(tile))[0, band].numpy()
 bic = p.hsi_sr_data.upsample(lr[:1], s, "bicubic")[0, band].numpy()
 if plt is not None:
     fig, ax = plt.subplots(1, 4, figsize=(14, 4))
