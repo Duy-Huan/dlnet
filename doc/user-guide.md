@@ -761,7 +761,7 @@ If you keep an [MLflow](https://mlflow.org) server (for example on a mini PC on 
 
 ```bash
 # once per workspace, e.g. a server started on the mini PC with: mlflow server --host 0.0.0.0 --serve-artifacts
-dlnet mlflow set --uri http://minipc.lan:5000 --experiment my-phd     # [--token T | --username U --password P]
+dlnet mlflow set http://minipc.lan:5000 --experiment my-phd           # [--token T | --username U --password P]
 dlnet mlflow status                                                    # settings and "the server answers"
 dlnet trials train ...                                                 # now appears on http://minipc.lan:5000
 dlnet design --data data.csv --target y --out runs/a                   # a parent run + one child per Top-K entry

@@ -24,7 +24,7 @@ from .errors import ExpError
 from .paths import project_root
 
 SCRIPT = "scripts/train.py"
-SEEDS_RE = re.compile(r"\d+(,\d+)*")
+SEEDS_RE = re.compile(r"\d+(\s*,\s*\d+)*")
 
 
 def _worktree(root: Path, exp_id: str) -> Path:
@@ -108,9 +108,10 @@ def train(
     root = project_root(path)
     python, source = _python(root)
     argv = [*python, SCRIPT, exp_id]
-    for flag, value in (("--seeds", seeds), ("--device", device)):
-        if value:
-            argv += [flag, value]
+    if seeds:  # one argument per seed: `--seeds 1 2 3` is what the script reads (BUG-047)
+        argv += ["--seeds", *(s.strip() for s in seeds.split(","))]
+    if device:
+        argv += ["--device", device]
     env = {**child_env(), **mlflow_cli.for_project(root), **agent_env(root, exp_id)}
     sys.stdout.flush()
     try:
