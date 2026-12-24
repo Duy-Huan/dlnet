@@ -843,3 +843,15 @@ def test_the_reason_of_a_network_error_is_in_words_and_of_other_errors_empty():
     assert selfmanage.reason_of(http) == "HTTP 503 Service Unavailable"
     assert selfmanage.reason_of(urllib.error.URLError(ssl.SSLCertVerificationError("bad"))) == ""
     assert selfmanage.reason_of(OSError(28, "No space left on device")) == ""
+
+
+def test_an_update_that_fails_for_another_reason_keeps_its_own_text(monkeypatch, capsys):
+    """A full disk is not a network problem: no advice about the network."""
+
+    def full(*a, **k):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(selfmanage, "update", full)
+    assert cli.main(["update", "--yes"]) == 2
+    err = capsys.readouterr().err
+    assert "No space left on device" in err and "check the network" not in err

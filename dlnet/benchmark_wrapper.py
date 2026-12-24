@@ -145,7 +145,7 @@ def build_model(arch=None, in_dim=None, out_dim=None, input_shape=None) -> nn.Mo
     if not any(True for _ in net.parameters()):
         raise UserError(
             f"{_callable()} has no parameters to train: build layers (nn.Linear, nn.Conv2d, ...) or "
-            "nn.Parameter tensors in __init__"
+            "nn.Parameter tensors in __init__; layers kept in a plain Python list are not seen (use nn.ModuleList)"
         )
     net.dlnet_preflight = lambda tr: preflight(net, tr)  # type: ignore[assignment]
     return net
@@ -213,7 +213,8 @@ def preflight(net: nn.Module, tr) -> dict:
     if not got:
         return _fail(
             "no gradient reaches the parameters: the output does not depend on them. Look for "
-            ".detach(), .item(), numpy, argmax, or torch.no_grad() inside forward()", batch_shape=shape)  # fmt: skip
+            ".detach(), .item(), numpy, argmax, or torch.no_grad() inside forward(), and for layers kept "
+            "in a plain Python list (use nn.ModuleList)", batch_shape=shape)  # fmt: skip
     warnings = []
     if len(got) < len(params):
         warnings.append(

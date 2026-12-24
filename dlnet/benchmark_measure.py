@@ -29,5 +29,5 @@ def measure(here: Path) -> dict:
     return out
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # pragma: no cover - runs inside a package (tested in a subprocess)
     print("DLNET_MEASURE " + json.dumps(measure(Path(__file__).resolve().parent)))

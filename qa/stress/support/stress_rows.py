@@ -11,6 +11,7 @@ The shared helpers (spawn, http, make_data, Report) come from qa/matrix/support/
 from __future__ import annotations
 
 import concurrent.futures as cf
+import contextlib
 import hashlib
 import json
 import os
@@ -648,13 +649,15 @@ def damaged(before: dict[str, str], root: Path) -> int:
 
 
 def fill_disk(path: Path) -> None:
-    with open(path, "wb") as f:
-        try:
+    """Write until nothing fits. Unbuffered: a file object keeps the block that did not fit and
+    writes it again when it is closed, which raises a second time."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o644)
+    try:
+        with contextlib.suppress(OSError):
             while True:
-                f.write(b"\0" * 65536)
-                f.flush()
-        except OSError:
-            pass
+                os.write(fd, b"\0" * 65536)
+    finally:
+        os.close(fd)
 
 
 def as_user(name: str):

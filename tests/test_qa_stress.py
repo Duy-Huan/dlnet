@@ -573,3 +573,18 @@ def test_s1_reads_the_jobs_the_real_tool_lists_and_the_start_order_from_the_job_
     assert rows.order_violations(["a", "b"], [now + 5, now]) == 1
     assert rows.start_times(ws.root / "jobs", ["missing"]) == [0.0]
     assert rows.listed_job_ids("not json") == set()
+
+
+def test_filling_the_disk_ends_quietly_when_only_a_part_of_the_last_block_fits(tmp_path):
+    """S6 stopped before it tried DLNet: the file object kept the part of the block that did not
+    fit and wrote it again when it was closed, which raised a second time (QA of 2.15.0)."""
+    import resource
+
+    size = 2 * 65536 - 4096  # what is left of the last block goes into the buffer of a file object
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (size, hard))
+    try:
+        rows.fill_disk(tmp_path / "filler.bin")
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+    assert (tmp_path / "filler.bin").stat().st_size == size
