@@ -7,8 +7,8 @@ the file changes; the first time DLNet edits a file it keeps a copy next to it
 (`<file>.dlnet-backup`). Two forms of entry: a remote one (Streamable HTTP: `url` and a token) and
 a local one (stdio: `command` and `args`, no port and no token: `dlnet mcp --stdio`).
 
-    Claude Code     ~/.claude.json                    mcpServers.dlnet = {type: http|stdio, ...}
-                    (user scope, what `claude mcp add --scope user` writes)
+    Claude Code     $CLAUDE_CONFIG_DIR/.claude.json   mcpServers.dlnet = {type: http|stdio, ...}
+                    (default ~/.claude.json; user scope, what `claude mcp add --scope user` writes)
     Codex CLI       $CODEX_HOME/config.toml           [mcp_servers.dlnet] url, http_headers | command, args
                     (default ~/.codex; keys of codex-rs/config/src/mcp_types.rs)
     Antigravity     ~/.gemini/config/mcp_config.json  mcpServers.dlnet = {serverUrl, headers | command, args}
@@ -76,7 +76,8 @@ ACTIVE_SECONDS = 15 * 60
 def config_path(client: str) -> Path:
     home = Path.home()
     if client == "claude":
-        return home / ".claude.json"
+        # with CLAUDE_CONFIG_DIR set Claude Code reads this file there, not in the home folder
+        return Path(os.environ.get("CLAUDE_CONFIG_DIR") or home) / ".claude.json"
     if client == "codex":
         return Path(os.environ.get("CODEX_HOME") or home / ".codex") / "config.toml"
     if client == "antigravity":

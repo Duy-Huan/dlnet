@@ -5708,3 +5708,130 @@ def test_pack_a_git_name_equal_to_a_public_name_does_not_change_the_library_text
     (tmp_path / "a.md").write_text("see https://github.com/Duy-Huan/DLNet")
     (tmp_path / "log.md").write_text("by Duy-Huan")
     assert me.leaks(tmp_path, skip=("CITATION.bib",)) == ["log.md (<name>)"]
+
+
+@pytest.mark.regression
+def test_bug_056_mcp_register_writes_the_file_claude_code_reads(tmp_path, monkeypatch):
+    """BUG-056: with CLAUDE_CONFIG_DIR set, Claude Code reads `$CLAUDE_CONFIG_DIR/.claude.json`.
+    `dlnet mcp register claude` wrote `~/.claude.json`, said "registered", and Claude Code showed
+    no server."""
+    from dlnet import mcp_clients
+
+    home, cfg = tmp_path / "home", tmp_path / "cfg"
+    home.mkdir()
+    monkeypatch.setattr(mcp_clients.Path, "home", classmethod(lambda c: home))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(cfg))
+    done = mcp_clients.connect_stdio("claude", "/usr/bin/dlnet", ["mcp", "--stdio"])
+    f = cfg / ".claude.json"
+    assert done["file"] == str(f) and not (home / ".claude.json").exists()
+    assert json.loads(f.read_text())["mcpServers"]["dlnet"]["command"] == "/usr/bin/dlnet"
+    assert mcp_clients.disconnect("claude")["file"] == str(f)
+    assert json.loads(f.read_text())["mcpServers"] == {}
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "")  # set but empty: the default, as for CODEX_HOME
+    assert mcp_clients.config_path("claude") == home / ".claude.json"
+
+
+@pytest.mark.regression
+def test_bug_056_no_test_and_no_qa_shell_sees_the_real_claude_config_dir():
+    """The fix makes DLNet honour the variable, so everything that only changes HOME has to drop it:
+    otherwise a test or a QA row would write the owner's real Claude Code configuration."""
+    import importlib.util
+    from pathlib import Path
+
+    assert "CLAUDE_CONFIG_DIR" not in os.environ
+    qa = Path(__file__).resolve().parents[1] / "qa"
+    spec = importlib.util.spec_from_file_location("qa_run_scenarios_056", qa / "run_scenarios.py")
+    rs = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = rs
+    try:
+        spec.loader.exec_module(rs)
+        assert "unset CLAUDE_CONFIG_DIR" in rs.prelude("", "/tmp/s", "/home/u")
+    finally:
+        del sys.modules[spec.name]
+    text = (qa / "matrix" / "run_matrix.py").read_text()
+    assert '"unset CLAUDE_CONFIG_DIR ' in text.split("export HOME=", 1)[0]
+
+
+class _TokenIntoALayer:
+    """A learned token expanded over the batch and handed straight to a layer (timm attention
+    pooling, a class token in front of a projection): the layer gets a VIEW of a parameter."""
+
+    SOURCE = """
+import torch
+from torch import nn
+
+
+class Net(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.token = nn.Parameter(torch.zeros(1, 6))
+        self.scale = nn.Parameter(torch.ones(1), requires_grad=False)
+        self.q, self.out = nn.Linear(6, 4), nn.Linear(4, 2)
+
+    def forward(self, x):
+        return self.out(self.q(self.token.expand(len(x), -1)) * self.scale)
+
+
+def build_model(*a):
+    return Net()
+"""
+
+
+@pytest.mark.regression
+def test_bug_057_a_view_of_a_parameter_does_not_stop_the_cost_model(tmp_path, monkeypatch):
+    """BUG-057: torch's FLOP counter raises AssertionError ("Expected gradient function to be set")
+    without gradients when a layer gets a view of a parameter. A design with `attn_pool` among its
+    candidates ended there, after the search, without a result."""
+    pytest.importorskip("torch")
+    import importlib
+
+    from dlnet.zoo import cost
+
+    (tmp_path / "token_net_057.py").write_text(_TokenIntoALayer.SOURCE)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    net = importlib.import_module("token_net_057").Net()
+    c = cost.model_cost(net, (6,))
+    assert c["flops"] == 2 * (6 * 4 + 4 * 2) and c["params"] == 6 + 1 + 28 + 10
+    # the network is used after the measurement: what was trained still is, what was frozen too
+    assert {n for n, p in net.named_parameters() if not p.requires_grad} == {"scale"}
+
+
+@pytest.mark.regression
+def test_bug_057_the_benchmark_measures_such_a_network_too(tmp_path, monkeypatch):
+    pytest.importorskip("torch")
+    from dlnet import benchmark_measure
+
+    (tmp_path / "model.py").write_text(_TokenIntoALayer.SOURCE)
+    (tmp_path / "config.yaml").write_text(
+        json.dumps({"in_dim": 6, "out_dim": 2, "arch": {"input": {"dims": [6]}}})
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.delitem(sys.modules, "model", raising=False)
+    res = benchmark_measure.measure(tmp_path)
+    monkeypatch.delitem(sys.modules, "model", raising=False)
+    assert res == {"params": 45, "flops": 2 * (6 * 4 + 4 * 2), "shape": [1, 6]}
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("error", [AssertionError, KeyError, RuntimeError])
+def test_bug_057_one_candidate_that_cannot_be_costed_does_not_end_the_design(
+    error, monkeypatch, capsys
+):
+    pytest.importorskip("torch")
+    from types import SimpleNamespace
+
+    from dlnet import design_run
+    from dlnet.zoo import cost
+
+    def estimate(build, c, *a, **k):
+        if c["family"] == "odd":
+            raise error("Expected gradient function to be set")
+        return {"params": 1, "flops": 10, "act_mb": 0.0, "vram_mb": 0.0}
+
+    monkeypatch.setattr(cost, "estimate", estimate)
+    plugin = SimpleNamespace(zoo_input=lambda data: ("vec", (6,)), build_model=None)
+    args = SimpleNamespace(max_flops=None, max_vram=None, max_params=None)
+    cands = [{"family": "odd"}, {"family": "plain"}]
+    kept = design_run._apply_cost_model(plugin, {"in_dim": 6, "out_dim": 2}, cands, args)
+    assert [c["family"] for c in kept] == ["odd", "plain"] and "flops" not in kept[0]
+    assert "odd: not costed" in "".join(capsys.readouterr())

@@ -23,6 +23,8 @@ def measure(here: Path) -> dict:
     dims = (cfg["arch"].get("input") or {}).get("dims")
     if dims:
         out["shape"] = [1, *dims]
+        # the counter raises on a view of a parameter that goes into a layer (a learned token)
+        net.requires_grad_(False)
         with torch.no_grad(), FlopCounterMode(display=False) as fc:
             net(torch.zeros(*out["shape"]))
         out["flops"] = int(fc.get_total_flops())

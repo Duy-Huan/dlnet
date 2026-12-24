@@ -71,11 +71,13 @@ def _accept_unsealed_packages(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _client_configs_follow_the_patched_home(monkeypatch):
-    """`mcp_clients.config_path` prefers XDG_CONFIG_HOME / APPDATA over `Path.home()`. A CI runner
-    sets XDG_CONFIG_HOME, so a test that only patches the home folder wrote the real VS Code /
-    Claude Desktop file of the machine. No test may see these variables."""
+    """`mcp_clients.config_path` prefers XDG_CONFIG_HOME / APPDATA / CLAUDE_CONFIG_DIR over
+    `Path.home()`. A CI runner sets XDG_CONFIG_HOME, so a test that only patches the home folder
+    wrote the real VS Code / Claude Desktop file of the machine (and would write the real Claude
+    Code file where CLAUDE_CONFIG_DIR is set). No test may see these variables."""
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.delenv("APPDATA", raising=False)
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
 
 
 # ----------------------------------------------------------------------------- fakes (v2.9.0 item 7)

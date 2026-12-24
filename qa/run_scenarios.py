@@ -294,6 +294,7 @@ def prelude(sudo: str, scratch: str, real_home: str) -> str:
         f"SUDO={shlex.quote(sudo)}\n"
         'export HOME="$SCRATCH/home" CODEX_HOME="$SCRATCH/home/.codex" '
         'DLNET_WORKSPACE="$SCRATCH/ws"\n'
+        "unset CLAUDE_CONFIG_DIR\n"  # else `dlnet mcp register claude` writes the owner's file
         'mkdir -p "$HOME" "$CODEX_HOME" "$DLNET_WORKSPACE"\ncd "$SCRATCH"\n'
     )
 

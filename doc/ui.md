@@ -145,7 +145,7 @@ The **Connect** button writes the `dlnet` entry into the client's own configurat
 
 | Client | File | Entry |
 |---|---|---|
-| Claude Code | `~/.claude.json` (user scope) | `mcpServers.dlnet = {type: "http", url, headers}` |
+| Claude Code | `$CLAUDE_CONFIG_DIR/.claude.json` (default `~/.claude.json`; user scope) | `mcpServers.dlnet = {type: "http", url, headers}` |
 | Codex CLI | `$CODEX_HOME/config.toml` (default `~/.codex`) | `[mcp_servers.dlnet]` with `url` and `http_headers` |
 | Antigravity | `~/.gemini/config/mcp_config.json` (older versions: `~/.gemini/antigravity/mcp_config.json`) | `mcpServers.dlnet = {serverUrl, headers}` |
 
