@@ -173,6 +173,9 @@ def test_moe_and_parallel_branches_and_repeats():
     rep = [v for v in vs if v["change"] == "shrink" and v["op"] == "rep"]
     assert len(rep) == 1 and "3 -> 2" in rep[0]["text"]
     # a mixture given as a list of experts: the first expert stands in
+    gone = [v for v in vs if v["path"].startswith("body.2.branches")]
+    assert gone and all(v["status"] == "not_possible" and "par needs" in v["reason"] for v in gone
+                        if v["change"] == "remove")  # fmt: skip
     lst = seq(N("linear_act", out=16, act="gelu"),
               {"op": "moe", "experts": [N("linear_act", out=16, act="gelu"),
                                         N("linear_act", out=16, act="relu")],
@@ -767,6 +770,8 @@ def test_the_driver_thread_says_why_it_stopped(st, monkeypatch):
         state["status"] == "failed"
         and "the study driver stopped: RuntimeError: disk on fire" in state["error"]
     )
+    s._stop(name, "cancelled", "late")  # a study that already ended keeps its words
+    assert json.loads((root / "studies" / name / "state.json").read_text())["status"] == "failed"
     # a driver that is still alive is not started twice
     stop = threading.Event()
     alive = threading.Thread(target=stop.wait, daemon=True)
@@ -844,8 +849,9 @@ def test_the_latex_table_is_safe_text_and_the_notes_say_when_the_epochs_differ()
     runs = {
         "original": _runs(ORIG),
         "v01": _runs([x - 0.05 + e for x, e in zip(ORIG, (0.004, -0.004, 0.002, -0.002, 0.0))]),
+        "v02": _runs([x + 0.05 + e for x, e in zip(ORIG, (0.004, -0.004, 0.002, -0.002, 0.0))]),
     }
-    res = ss.analyze([v], runs, {}, seeds=list(range(5)))
+    res = ss.analyze([v, _variant(2, "x")], runs, {}, seeds=list(range(5)))
     study_meta = {"package": "runs/a_b", "data": "d", "epochs": 5, "metric": "m", "ranked_epochs": 30,
                   "params": 1500, "flops": 2.5e6}  # fmt: skip
     tex = ss.latex_table(study_meta, res)
@@ -857,3 +863,32 @@ def test_the_latex_table_is_safe_text_and_the_notes_say_when_the_epochs_differ()
     )
     longer = {**study_meta, "epochs": 100}
     assert "ranked on a short recipe (30 epochs)" in ss.markdown(longer, res)
+
+
+def test_the_original_that_fails_cancels_what_is_still_running(st):
+    s, pkg, root = st
+    name = s.start(
+        pkg,
+        "data/t.csv",
+        {**HP, "epochs": 300},
+        seeds=3,
+        max_variants=1,
+        name="t-settle",
+        driver=False,
+    )["id"]
+    d = root / "studies" / name
+    state = json.loads((d / "state.json").read_text())
+    first = state["items"][0]
+    assert first["variant"] == "original" and first["trial"]
+    first["error"] = "planted failure"
+    (d / "state.json").write_text(json.dumps(state))
+    out = s.advance(name)
+    assert out["status"] == "failed" and "planted failure" in out["error"]
+    assert s.trials.get(first["trial"])["status"] == "cancelled"
+
+
+def test_cli_only_picks_the_ops_to_train(ws, capsys):  # noqa: F811
+    root, pkg = ws
+    assert _cli(root, "plan", pkg, "--only", "norm,act", "--seeds", "3") == 0
+    out = capsys.readouterr().out
+    assert "is not in --only norm,act" in out

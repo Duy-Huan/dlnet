@@ -148,10 +148,7 @@ def _removal(spec, path):
         return None, NO_REMOVE[key]
     items = list(node_at(spec, path[:-2])[key])
     if len(items) < 2:
-        return (
-            None,
-            f"it is the only module of its {'sequence' if key == 'body' else 'branch list'}",
-        )
+        return None, "it is the only module of its sequence"  # a `par` always has two branches
     del items[path[-1]]
     return with_node(spec, (*path[:-2], key), items), ""
 

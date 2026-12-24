@@ -253,8 +253,8 @@ def latex_table(study: dict, res: dict, label: str = "tab:ablation") -> str:
         r"\midrule",
     ]
     for r in res["ranking"]:
-        delta = _minus(latex.pm(r["diff"], r["sd_diff"])) if r["diff"] is not None else "--"
-        if delta != "--" and r["diff"] >= 0:
+        delta = _minus(latex.pm(r["diff"], r["sd_diff"]))
+        if r["diff"] >= 0:
             delta = "$+$" + delta
         g = "--" if r["g"] is None else _minus(f"{r['g']:.2f}")
         p_adj = "--" if r["p_adj"] is None else f"{r['p_adj']:.3g}"

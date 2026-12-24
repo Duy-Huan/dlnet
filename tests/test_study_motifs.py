@@ -81,6 +81,7 @@ def test_few_runs_say_so_and_rank_nothing(tmp_path):
     kind = res["kinds"]["image_classification/map"]
     assert kind["status"] == "too few runs" and kind["motifs"] == [] and kind["runs"] == 3
     assert "too few runs" in sm.markdown(res) and "at least 5" in sm.markdown(res)
+    assert "too few runs (3)" in sm.latex_table(res)
     ok = sm.analyze(sm.scan([tmp_path]), min_runs=3)
     assert ok["kinds"]["image_classification/map"]["status"] == "ok"
     with pytest.raises(ValueError, match="at least 2"):
@@ -150,3 +151,10 @@ def test_the_motif_arrow_is_a_latex_arrow(tmp_path):
     planted(tmp_path)
     tex = sm.latex_table(sm.analyze(sm.scan([tmp_path])))
     assert r"se $\to$ basic\_block" in tex and "->" not in tex
+
+
+def test_a_path_that_is_not_a_folder_holds_no_run(tmp_path):
+    (tmp_path / "file.txt").write_text("x")
+    res = sm.analyze(sm.scan([tmp_path / "file.txt"]))
+    assert res["kinds"] == {} and res["skipped"] == []
+    assert "Motifs" in sm.markdown(res)
