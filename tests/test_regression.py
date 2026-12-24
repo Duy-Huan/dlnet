@@ -1707,6 +1707,11 @@ def test_restart_stops_an_orphaned_job_process_and_delete_run_sees_other_servers
     orphan = subprocess.Popen(["sleep", "60"], **kw)
     other = subprocess.Popen(["sleep", "61"], **kw)
     try:
+        # Popen returns when the kernel closes its pipe, a moment before /proc/<pid>/cmdline has the new
+        # program: on a loaded machine the orphan was read too early and not recognised
+        for p in (orphan, other):
+            while not Path(f"/proc/{p.pid}/cmdline").read_bytes().startswith(b"sleep"):
+                time.sleep(0.01)
 
         def rec(jid, pid, argv, **extra):
             (ws / "jobs" / f"{jid}.json").write_text(json.dumps({
@@ -4829,19 +4834,21 @@ def test_bug_031_a_failed_update_check_says_why():
 
 
 @pytest.mark.regression
-def test_a_network_that_stores_a_loss_can_be_copied_after_a_training_step():
-    """The stored KL loss is a tensor of the autograd graph: copy.deepcopy (EMA, the gradient-noise
+@pytest.mark.parametrize("op, dims, kind, attr", [
+    ("vae_bottleneck", (4, 6, 6), "map", "last_kl"), ("moe_ffn", (6, 8), "seq", "aux_loss")])  # fmt: skip
+def test_a_network_that_stores_a_loss_can_be_copied_after_a_training_step(op, dims, kind, attr):
+    """The stored KL or balancing loss is a tensor of the autograd graph: copy.deepcopy (EMA, the gradient-noise
     estimate) and torch.save of the network refused it after a training forward."""
     import copy
     import io
 
     from dlnet.zoo.core import OPS
 
-    net = OPS["vae_bottleneck"].build((4, 6, 6), "map", latent=2).train()
-    x = torch.randn(3, 4, 6, 6)
+    net = OPS[op].build(dims, kind, **OPS[op].defaults).train()
+    x = torch.randn(3, *dims)
     net(x).sum().backward()
     twin = copy.deepcopy(net)
-    assert net.last_kl is not None and twin.last_kl is None
+    assert getattr(net, attr) is not None and getattr(twin, attr) is None
     torch.save(net, io.BytesIO())
     assert torch.equal(net.eval()(x), twin.eval()(x))
 
@@ -5095,3 +5102,263 @@ def test_bug_039_every_dashboard_shows_the_request_of_an_agent(tmp_path, monkeyp
         assert exp_service.pending(root) == []
     finally:
         chat.close()
+
+
+@pytest.mark.regression
+def test_bug_040_cv_squared_is_the_population_variance_of_the_reference_code():
+    """`moe_ffn` (shazeer routing) took the squared coefficient of variation with the unbiased
+    variance (divided by N - 1); the reference of Shazeer et al. (tensor2tensor `cv_squared`)
+    divides by N, so the importance and load losses were (N / (N - 1)) times too large (14% with 8
+    experts). The expected numbers are the reference formula written out: sum((x - mean)^2) / N
+    over (mean^2 + 1e-10)."""
+    from dlnet.zoo import ops_hsicls as hc
+
+    def reference(x):  # tensor2tensor/utils/expert_utils.py cv_squared, in plain python
+        n = len(x)
+        mean = sum(x) / n
+        return (sum((v - mean) ** 2 for v in x) / n) / (mean**2 + 1e-10)
+
+    for x in ([1.0, 3.0], [0.0, 2.0, 4.0, 6.0], [5.0, 1.0, 1.0, 1.0, 2.0, 0.5, 0.5, 3.0]):
+        assert hc.cv_squared(torch.tensor(x)).item() == pytest.approx(reference(x), rel=1e-5)
+    assert hc.cv_squared(torch.tensor([1.0, 3.0])).item() == pytest.approx(0.25, rel=1e-6)
+
+
+@pytest.mark.regression
+def test_bug_041_gcn_adds_its_bias_after_the_propagation():
+    """`gcn` computed A_hat (H W + b): the bias went through the propagation, so node i got
+    b * (row sum of A_hat) and nodes of different degree got different biases. Kipf and Welling
+    (eq. 2, no bias) and the reference code (the bias is added after the product, as in PyG's
+    GCNConv) compute A_hat H W + b."""
+    from dlnet.zoo import core
+
+    n, f, o = 6, 3, 4
+    layer = core.OPS["gcn"].build((n, f + n), "graph", out=o, act="identity").eval()
+    with torch.no_grad():
+        layer.lin.bias.copy_(torch.tensor([0.5, -1.0, 2.0, 0.25]))
+    a = torch.zeros(n, n)
+    for i, j in ((0, 1), (1, 2), (2, 3), (3, 4), (1, 4), (4, 5)):  # nodes of degree 1, 3 and 2
+        a[i, j] = a[j, i] = 1.0
+    h = torch.randn(1, n, f)
+    got = layer(torch.cat([h, a.expand(1, n, n)], -1))[0, :, :o]
+    hat = a + torch.eye(n)
+    d = hat.sum(-1).pow(-0.5)
+    hat = d[:, None] * hat * d[None, :]
+    expected = hat @ (h[0] @ layer.lin.weight.t()) + layer.lin.bias
+    torch.testing.assert_close(got, expected, rtol=1e-5, atol=1e-5)
+
+
+# ------------------------------------------------------- BUG-042, 043: a real MLflow server in 2.12
+
+
+def _bug_042_env(monkeypatch, server):
+    from dlnet import mlflow_log
+
+    for name in [k for k in os.environ if k.startswith(("MLFLOW_", "DLNET_EXP"))]:
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", server.url)
+    mlflow_log._TRACKERS.clear()
+
+
+@pytest.mark.regression
+def test_bug_042_a_training_run_is_recorded_on_a_server_that_checks_names(
+    tmp_path, monkeypatch, fake_mlflow
+):
+    """An exported package writes `config.yaml` as JSON text; the parameters were read line by line as
+    YAML, so their names kept the quotes (`"lr"`). A real MLflow server refuses such a name with HTTP
+    400: every training run stayed RUNNING with no parameter, no metric and no score. The fake server
+    of the tests took any name, so nothing was red."""
+    from dlnet import mlflow_log
+
+    _bug_042_env(monkeypatch, fake_mlflow)
+    (tmp_path / "config.yaml").write_text(
+        json.dumps(
+            {"plugin": "tabular", "cfg": {"lr": 0.01, "widths": [8, 8], "ok": True}}, indent=2
+        )
+    )
+    t = mlflow_log.tracker(tmp_path, package=tmp_path)
+    t.row({"epoch": 1, "train_loss": 1.0, "val": 0.5})
+    t.row({"final": True, "val": {"score": 0.5}, "test": {"acc@1": 0.4}})
+    (run,) = fake_mlflow.runs.values()
+    assert run["status"] == "FINISHED"
+    assert run["params"] == {"plugin": "tabular", "cfg.lr": "0.01", "cfg.ok": "true"}
+    assert fake_mlflow.metric("run001", "val") == [(1, 0.5)]
+    assert fake_mlflow.metric("run001", "test_acc_1") == [(1, 0.4)]
+
+
+@pytest.mark.regression
+def test_bug_042_refused_parameters_do_not_cost_the_metrics(
+    tmp_path, monkeypatch, fake_mlflow, capsys
+):
+    """The run id was saved only after the parameters were accepted: a refused batch switched the
+    tracking off and left an empty run that `dlnet mlflow sync` did not know, so it made a second."""
+    from dlnet import mlflow_log
+
+    _bug_042_env(monkeypatch, fake_mlflow)
+    monkeypatch.setattr(mlflow_log, "config_params", lambda path: {'"lr"': "0.01"})
+    (tmp_path / "metrics.jsonl").write_text('{"epoch": 1, "val": 0.5}\n{"epoch": 2, "val": 0.6}\n')
+    t = mlflow_log.tracker(tmp_path, package=tmp_path)
+    t.row({"epoch": 1, "val": 0.5})
+    assert fake_mlflow.metric("run001", "val") == [(1, 0.5)]
+    said = capsys.readouterr().err
+    assert "Names may only contain" in said and said.count("warning") == 1  # the server's own words
+    from dlnet import mlflow_cli
+
+    got = mlflow_cli.sync_folder(mlflow_log.settings(), tmp_path, "pkg")
+    assert got["run_id"] == "run001" and list(fake_mlflow.runs) == ["run001"]
+    assert fake_mlflow.metric("run001", "val") == [(1, 0.5), (2, 0.6)]
+
+
+@pytest.mark.regression
+def test_bug_043_an_experiment_is_recorded_on_mlflow_and_linked_in_its_log_and_merge(
+    tmp_path, monkeypatch, fake_mlflow
+):
+    """The training script of a research project never talked to MLflow: the `mlflow` column of the log
+    and the link of the merge message were always `-`, whatever `dlnet mlflow set` said."""
+    from dlnet import mlflow_cli
+    from dlnet.exp import gate, lifecycle, work
+    from dlnet.project import explog
+
+    root, _sh = _bug_033_project(tmp_path, monkeypatch)
+    _bug_042_env(monkeypatch, fake_mlflow)
+    monkeypatch.delenv("MLFLOW_TRACKING_URI")
+    monkeypatch.setenv("DLNET_WORKSPACE", str(tmp_path / "ws"))
+    mlflow_cli.configure(tmp_path / "ws", {"uri": fake_mlflow.url, "experiment": "phd"})
+    monkeypatch.setattr(work.gate, "project_python", lambda *a: ([sys.executable], "test"))
+    wt = Path(lifecycle.start(root, "a wider net")["abs_path"])
+    cfg = wt / "configs/exp/E001.yaml"
+    cfg.write_text(cfg.read_text() + "\nseeds: [1, 2]\ntrain:\n  epochs: 2\n")
+    work.commit(root, "E001", "config")
+    assert work.train(root, "E001")["ok"]
+    assert list(fake_mlflow.experiments) == ["lab/E001"]
+    assert [r["name"] for r in fake_mlflow.runs.values()] == ["E001-seed-1", "E001-seed-2"]
+    for rid, run in fake_mlflow.runs.items():
+        assert run["status"] == "FINISHED" and run["params"]["train.epochs"] == "2"
+        assert [s for s, _ in fake_mlflow.metric(rid, "val_acc")] == [1, 2]
+        assert run["tags"]["dlnet.exp"] == "E001" and run["tags"]["dlnet.commit"]
+        assert run["tags"]["dlnet.branch"].startswith("dlnet/exp/E001-")
+    link = f"{fake_mlflow.url}/#/experiments/1"
+    assert explog.read_rows(wt / "experiments/LOG.md")[0]["mlflow"] == link
+    info = json.loads((wt / "runs/E001/seed-2/run.json").read_text())
+    assert info["mlflow"] == f"{link}/runs/run002"
+    work.commit(root, "E001", "result")
+    row = explog.read_rows(wt / "experiments/LOG.md")[0]
+    part = {"v": None, "baseline": None, "metric": "val_acc", "code_notes": []}
+    subject = gate._message({"id": "E001", "hypothesis": "wider"}, part, 1, gate.Options(), row)
+    assert subject.splitlines()[0].endswith(f"| mlflow:{link}")
+
+
+@pytest.mark.regression
+def test_bug_044_a_cancelled_run_that_is_resumed_ends_as_finished_on_mlflow(
+    tmp_path, monkeypatch, fake_mlflow
+):
+    """`dlnet mlflow sync` closes the run of a cancelled trial as KILLED. When the trial was resumed
+    afterwards its last scores were never sent and the run stayed KILLED: a closed run was final."""
+    from dlnet import mlflow_log
+
+    _bug_042_env(monkeypatch, fake_mlflow)
+
+    def tracker():  # each one is a new process
+        return mlflow_log.Tracker(tmp_path, mlflow_log.settings(), True, tmp_path)
+
+    t = tracker()
+    t.end("KILLED")  # nothing was recorded yet: nothing to close
+    assert not fake_mlflow.runs
+    t.row({"epoch": 1, "val": 0.1})
+    t.end("KILLED")
+    t.end("FAILED")  # it is closed already
+    assert fake_mlflow.runs["run001"]["status"] == "KILLED"
+    t = tracker()
+    t.row({"epoch": 2, "val": 0.2})
+    assert t.state["finished"] is False
+    t.end("KILLED")  # cancelled again, after its last epoch
+    t = tracker()
+    t.final({"final": True, "val": {"score": 0.5}})
+    assert fake_mlflow.runs["run001"]["status"] == "FINISHED" and list(fake_mlflow.runs) == [
+        "run001"
+    ]
+    assert fake_mlflow.metric("run001", "val_score") == [(2, 0.5)]
+
+
+@pytest.mark.regression
+def test_bug_045_walk_and_mutate_accept_every_op_of_the_registry():
+    """`moe_ffn` (v2.12.0) has the integer parameter `experts`; `space.children` read it as the
+    list of experts of the `moe` combinator and `walk` died with "argument of type 'int' is not
+    iterable" on any spec that held one, so a search that sampled it stopped at the first mutation.
+    No op may have a parameter that the walk takes for a sub-network."""
+    from dlnet.zoo import OPS, space
+
+    rng = np.random.default_rng(0)
+    for name, op in OPS.items():
+        leaf = {"op": name, **{k: v[-1] for k, v in op.space.items()}}
+        assert [n["op"] for _, n in space.walk({"op": "seq", "body": [leaf]})] == ["seq", name]
+    spec = {"op": "seq", "body": [{"op": "moe_ffn", "experts": 4, "k": 2}, {"op": "glu"}]}
+    assert space.mutate(spec, "seq", (6, 8), rng) is not None
+    moe = {"op": "moe", "experts": {"n": 2, "body": {"op": "glu"}}}
+    assert [n["op"] for _, n in space.walk(moe)] == ["moe", "glu"]
+
+
+@pytest.mark.regression
+def test_bug_046_mlflow_set_takes_the_address_as_it_is_typed(tmp_path, fake_mlflow, capsys):
+    """`dlnet mlflow set http://host:5000` ignored the address, because only `--uri` was read, and
+    ended with a Python traceback that says the address must start with http://."""
+    from dlnet import cli, mlflow_cli
+    from dlnet.cli_util import CliError
+
+    ws = ["--workspace", str(tmp_path)]
+    assert cli.main(["mlflow", "set", fake_mlflow.url, *ws]) == 0
+    assert mlflow_cli.load(tmp_path)["uri"] == fake_mlflow.url
+    assert cli.main(["mlflow", "set", fake_mlflow.url, "--uri", fake_mlflow.url, *ws]) == 0
+    capsys.readouterr()
+    for bad, said in (
+        (["http://a:5000", "--uri", "http://b:5000"], "one server address"),
+        (["http://a:5000", "http://b:5000"], "one server address"),
+        (["minipc:5000"], "must start with http"),
+    ):
+        with pytest.raises(CliError) as e:
+            cli.main(["mlflow", "set", *bad, *ws])
+        assert (e.value.code, e.value.error_id) == (2, "E-OPTION-VALUE")
+        err = capsys.readouterr().err
+        assert said in err and "Traceback" not in err
+    assert mlflow_cli.load(tmp_path)["uri"] == fake_mlflow.url  # a refused address changes nothing
+
+
+@pytest.mark.regression
+def test_bug_046_a_service_error_is_one_line_on_the_command_line(monkeypatch, capsys):
+    """Any problem of the shared service layer that no command turned into a message of its own
+    was a traceback; other ValueErrors are bugs and keep theirs."""
+    from dlnet import cli, service
+    from dlnet.cli_util import CliError
+
+    def fails(error):
+        def run(argv=None):
+            raise error
+
+        return run
+
+    monkeypatch.setattr(cli, "_main", fails(service.ServiceError("no such job")))
+    with pytest.raises(CliError) as e:
+        cli.main(["jobs"])
+    assert (e.value.code, e.value.error_id) == (2, None)
+    assert capsys.readouterr().err == "dlnet: error: no such job\n"
+    monkeypatch.setattr(cli, "_main", fails(ValueError("a bug")))
+    with pytest.raises(ValueError, match="a bug") as e:
+        cli.main(["jobs"])
+    assert not isinstance(e.value, CliError)
+
+
+@pytest.mark.regression
+def test_bug_047_exp_train_passes_the_seeds_as_the_project_script_reads_them(tmp_path, monkeypatch):
+    """`dlnet exp train E001 --seeds 1,2` (and `seeds` of the MCP tool `dlnet_experiment`) handed
+    `1,2` in one piece to `scripts/train.py`, which reads whole numbers: no training could start with
+    seeds of its own. Here the script is the real one of `dlnet project new`."""
+    from dlnet.exp import lifecycle, work
+
+    root, _sh = _bug_033_project(tmp_path, monkeypatch)
+    monkeypatch.setattr(work.gate, "project_python", lambda *a: ([sys.executable], "test"))
+    wt = Path(lifecycle.start(root, "a wider net")["abs_path"])
+    cfg = wt / "configs/exp/E001.yaml"
+    cfg.write_text(cfg.read_text() + "\ntrain:\n  epochs: 1\n")
+    work.commit(root, "E001", "config")
+    out = work.train(root, "E001", seeds="4, 5", device="cpu")
+    assert out["ok"], out["next"]
+    assert sorted(r["seed"] for r in out["runs"]) == [4, 5]

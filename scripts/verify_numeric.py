@@ -12,12 +12,21 @@ from __future__ import annotations
 
 import argparse
 import sys
+import types
 from unittest.mock import MagicMock
 
 import torch
 from torch import nn
 
 from dlnet.zoo.core import _build
+
+
+def _stub():
+    """A stand-in module; `__version__` is there because newer mamba_ssm parses triton's."""
+    m = MagicMock()
+    m.__version__ = "3.0.0"
+    m.Config = lambda *a, **kw: types.SimpleNamespace(**kw)  # triton.Config(..., num_warps=n)
+    return m
 
 
 def import_with_stubs(fn, tries=40):
@@ -27,10 +36,10 @@ def import_with_stubs(fn, tries=40):
             return fn()
         except ModuleNotFoundError as e:
             name = e.name or ""
-            sys.modules[name] = MagicMock()
+            sys.modules[name] = _stub()
             parts = name.split(".")
             for i in range(1, len(parts)):
-                sys.modules.setdefault(".".join(parts[:i]), MagicMock())
+                sys.modules.setdefault(".".join(parts[:i]), _stub())
     raise RuntimeError("too many missing modules")
 
 

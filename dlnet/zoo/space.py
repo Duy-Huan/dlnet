@@ -191,8 +191,8 @@ def children(node):
         return [(i, c) for i, c in enumerate(node)]
     out = []
     for key in ("body", "branches", "experts", "stages"):
-        if key in node:
-            v = node[key]
+        v = node.get(key)
+        if isinstance(v, (list, dict)):  # `moe_ffn` has an integer parameter named `experts`
             if isinstance(v, dict) and key == "experts":
                 out.append((key, v["body"]))  # shorthand {"n", "body"}: expose the body
             else:

@@ -239,6 +239,16 @@ class ZooNet(nn.Module):
         kls = [m.last_kl for m in self.modules() if getattr(m, "last_kl", None) is not None]
         return sum(kls) if kls else None
 
+    def balance_loss(self):
+        """Sum of the (already weighted) balancing losses that mixture-of-experts layers stored in the
+        last training forward pass (None if there are none): the trainer adds it to the loss."""
+        aux = [
+            m.aux_loss
+            for m in self.modules()
+            if isinstance(getattr(m, "aux_loss", None), torch.Tensor)
+        ]
+        return sum(aux) if aux else None
+
     def forward(self, x):
         z = self.body(x)
         if self.head.mode in ("sr", "fuse"):

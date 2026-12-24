@@ -66,6 +66,7 @@ S7:  # update chain N-2 -> N-1 -> N
   tracebacks_max: 0
 
 S8:  # long design budget on HSI (long)
+  hsi_shape: 145x145x200  # the size of Indian Pines
   budget_s: 7200
   sample_interval_s: 60
   rss_growth_pct_max: 25

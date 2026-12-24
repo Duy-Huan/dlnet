@@ -125,6 +125,10 @@ Each block is rewritten in plain torch following the official code (commit pinne
 | CTR | salmon1802/FCN `8eaa864` (DCNv3) | `ExponentialCrossNetwork`, `LinearCrossNetwork`, `MultiHeadFeatureEmbedding` | `dcnv3`, family `dcnv3` |
 | KAN | Adamdad/kat `d254de7` + rational_kat_cu `181bae8` (ICLR 2025) | `KAN`, `KAT_Group` | `gr_kan`, `kat_block`, image family `kat` |
 | Image | NVlabs/MambaVision `7860a50` (CVPR 2025) | `MambaVisionMixer`, `Block` | `mambavision_block`, image family `mambavision` |
+| HSI classification | MzeroMiko/VMamba `2ed52ea` (NeurIPS 2024, MIT) | `SS2D` (`SS2Dv0`, forward_type `v0`), `VSSBlock`, `mamba_init` | `vss_block`, family `vmamba` |
+| HSI classification | hustvl/Vim `dd0358a` (ICML 2024, Apache-2.0) | `mamba_simple.Mamba` (`bimamba_type="v2"`, `if_divide_out`), `Block` | `vim_block`, family `vim_hsi` |
+| HSI classification | danfenghong/IEEE_TGRS_SpectralFormer `fd08eb5` (TGRS 2022, **no licence file: written from the paper, run but not copied**) | `Transformer(mode="CAF")`, `gain_neighborhood_band` | `gse_embed`, `caf_encoder`, family `spectralformer` |
+| HSI classification | paper: Shazeer et al. 2017 (arXiv:1701.06538), Fedus et al. 2021 (arXiv:2101.03961); official code is TensorFlow (tensor2tensor, mesh-tensorflow), not run | noisy top-k gating, importance and load losses; Switch router, capacity and loss `N * sum f_i P_i` | `moe_ffn`, family `spectral_moe` |
 
 Differences from the original (deliberate, recorded in each class's docstring):
 - CUDA/Triton kernels are replaced by the reference form that the repo itself provides. Specifically: LSNet's SKA is rewritten with unfold; Gated DeltaNet uses `recurrent_gated_delta_rule_ref`; mLSTM uses `parallel_stabilized_simple`; Mamba uses a sequential scan.
@@ -149,6 +153,24 @@ Differences from the original (deliberate, recorded in each class's docstring):
 - `verify-hsi` **8/8**, bit-for-bit identical: MambaHSI ×2, MambaHSI+ ×2, SSFTT ×2, FAHM ×2.
 - `verify-domain` **19/19**: RealMLP ×2, TimeMixer ×2, RWSE, GPSLayer ×2, FinalMLP ×2, WuKong ×2, DCNv3 ×2 bit-for-bit identical; TimeXer ×2 ≤ 8.3e-7; Polynormer ≤ 3.6e-7; SGFormer ≤ 1.2e-7.
 - `verify-seq2` **9/9** (run 12): Gated DeltaNet: the recurrence bit-for-bit identical, layer ×2 ≤ 2.4e-7; mLSTM ×2 bit-for-bit identical; GR-KAN ×2 ≤ 7.2e-7 (input x ≥ 0, because the repo's torch path uses a signed power in the denominator while the Triton kernel uses |x|, and DLNet follows the kernel); MambaVision mixer ×2 bit-for-bit identical (dt's bias added twice as in the original).
+
+### v2.12.0: HSI classification blocks (`dlnet/zoo/ops_hsicls.py`, `scripts/verify_hsicls.py`, job `verify-hsicls`)
+
+Cross-check: same weights in, same output out, eval mode, float32, tolerance 1e-5 relative.
+- `vss_block`: VMamba `VSSBlock` ×3 and `SS2D` ×3 (9x9, 5x7, 4x4; d_state 8/16; ssm_ratio 1/2; mlp_ratio 0/2/4): ≤ 4.8e-7. The official `selective_scan_fn` runs its own pure-PyTorch `selective_scan_torch` (no CUDA extension here); DLNet's scan is the `selective_scan_ref` form (grouped B/C of `selective_scan_ref` "B G N L"), so the check also ties the two scans together.
+- `vim_block`: Vim `Block` with `Mamba(bimamba_type="v2")` ×2 (d_conv 3/4, expand 1/2, divide_out both ways): ≤ 1.2e-7. The fused CUDA `mamba_inner_fn_no_out_proj` is replaced by the repository's own reference pieces (conv + SiLU, x_proj, dt_proj, `selective_scan_ref` with the z gate), transcribed from `mamba_inner_ref`: this is checked against the reference path, **not against the kernel**. Block's RMSNorm is DLNet's.
+- `caf_encoder`: SpectralFormer `Transformer` CAF ×3 and ViT mode ×1: ≤ 1.7e-6.
+- `gse_embed`: SpectralFormer group-wise spectral embedding token layout ×4 (`gain_neighborhood_band` cut out of `demo.py` by `ast`: the file trains at import): bit-for-bit identical (identity projection).
+
+- `moe_ffn`: **not cross-checked** against official code (TensorFlow only). Closed forms are tested in `tests/test_hsicls.py`: `switch_balance` (1 for a uniform router, N for a collapsed one), `cv_squared`, the normal-CDF load estimate of Shazeer appendix A, equality with the dense weighted sum of the routed experts.
+
+Differences from the original, deliberate:
+- No CUDA or Triton kernel: VMamba's `csm_triton` cross-scan/merge is written with `transpose`/`flip` (same maths, checked above); VMamba's `v2`/`v3`/`m0` forward types (the fused `selective_scan_cuda_oflex`/`core` kernels, channel-first layouts) are not ported, only the `v0` path that has a pure-PyTorch reference.
+- VMamba is ported without `VSSM` (patch embedding, patch merging, `DropPath`): DLNet's grammar supplies the stem, pooling and head. Dropout of SS2D (`ssm_drop_rate`) and the `gmlp`/`post_norm` options are not ported.
+- Vim is ported as the block only: the model-level class/middle cls token, rotary embedding and `final_pool_type` are the grammar's (`cls_token`, `pos`, `seq_pool`); the fused add-norm is the plain residual `x + mixer(norm(x))` (same function).
+- SpectralFormer: the official ViT head, positional embedding and class token are the zoo's `cls_token`, `pos` and `seq_pool`; the official code uses `dim_head = 16` fixed, here `heads` divides the width. The block order of the group embedding for `patch = 1` and `band_patch > 3` differs in the official file (a permutation of the same neighbours); DLNet always orders the blocks -1, -2, ..., 0, +1, ....
+- `moe_ffn`: per-sample capacity, tokens beyond it are dropped by the weakest gate (Switch drops by position); noisy-gating `W_noise` and `W_g` start at zero as in the paper; the softplus noise scale has no floor. Not cross-checked.
+- The sequential scans are slow on CPU: lengths above 256 (SS2D: H*W, Vim: tokens) are refused with a clear message, and every scan reports its recurrence work (3 per channel, state and step, which the FLOP counter does not see) to `cost.model_cost` through `ops_seq.note_scan_flops`: this includes the existing `mamba_block`, `mambavision_block`, `mambahsi_block`, `mambahsi_plus_block`, `fahm` (their FLOPs rise accordingly) and `mamba3_block` (7 per head, p, n and step); `mamba2_block` is einsum-based, so the counter already sees it.
 
 **Not ported**: OverLoCK (CVPR 2025) needs the NATTEN kernel and an architecture of three sub-networks passing context to each other, which does not fit the sequential grammar; xLSTM-Mixer needs sLSTM (not ported, mLSTM is); TabR/ModernNCA need kNN retrieval over the train set in every batch (a different training loop); pretrained models (the proxy blocks weights).
 
@@ -363,6 +385,222 @@ Rewritten following the structure described in the paper and the authors' public
 
 Differences from the original: every family shares the `srN` head (conv 3x3 → pixel shuffle → add the bicubic image), replacing each paper's own upsampler; the original SRCNN takes an image already upscaled bicubically, here it runs on the low-resolution image and upscales in the head.
 
+## Torch wrappers (ops that are not published blocks)
+
+An op that only calls one torch layer or one torch function (an activation, a convolution, a reshape, an FFT ...) is not a published block: there is no original code to compare it with beyond torch itself. Its status is `wraps torch`, never `cross-checked`. `tests/test_torch_wrappers.py` builds each op and an independently written torch call with the same weights (`load_state_dict(strict=True)`: the parameter names and shapes are compared too) and requires equal outputs (absolute difference <= 1e-6; `0` for the exact data movement ops) and equal gradients of the input. Licence of every row: PyTorch, BSD-3-Clause.
+
+| Op | Torch call it wraps |
+|---|---|
+| `activation` | torch.nn activation modules (ReLU ... GLU) |
+| `prelu` | torch.nn.PReLU |
+| `batch_norm` | torch.nn.BatchNorm1d/2d/3d |
+| `layer_norm` | torch.nn.LayerNorm |
+| `group_norm` | torch.nn.GroupNorm |
+| `instance_norm` | torch.nn.InstanceNorm1d/2d/3d |
+| `rms_norm` | torch.nn.RMSNorm |
+| `local_response_norm` | torch.nn.LocalResponseNorm |
+| `conv` | torch.nn.Conv1d/2d/3d |
+| `conv_t` | torch.nn.ConvTranspose1d/2d |
+| `linear` | torch.nn.Linear |
+| `embedding` | torch.nn.Embedding |
+| `recurrent` | torch.nn.LSTM / GRU / RNN |
+| `adaptive_pool` | torch.nn.functional.adaptive_avg/max_pool1d/2d/3d |
+| `pooling` | torch.nn.functional.max/avg/lp_pool |
+| `maxpool` | torch.nn.functional.max_pool2d/3d |
+| `avgpool` | torch.nn.functional.avg_pool1d/2d |
+| `upsample` | torch.nn.functional.interpolate |
+| `up_bilinear` | torch.nn.functional.interpolate (linear, bilinear, trilinear) |
+| `pixel_shuffle` | torch.nn.functional.pixel_shuffle / pixel_unshuffle |
+| `channel_shuffle` | torch.nn.functional.channel_shuffle |
+| `pad` | torch.nn.functional.pad |
+| `reshape` | Tensor.reshape |
+| `expand` | Tensor.expand |
+| `flatten_axes` | torch.flatten |
+| `unflatten` | torch.unflatten |
+| `permute` | torch.permute |
+| `transpose` | torch.transpose |
+| `squeeze` | torch.squeeze |
+| `unsqueeze` | torch.unsqueeze |
+| `select` | torch.select |
+| `slice` | Tensor slicing |
+| `chunk_part` | torch.chunk |
+| `split_part` | torch.split |
+| `index_axis` | Tensor.index_select |
+| `repeat_interleave` | torch.repeat_interleave |
+| `flip` | torch.flip |
+| `roll` | torch.roll |
+| `cumsum` | torch.cumsum |
+| `normalize` | torch.nn.functional.normalize |
+| `clamp` | torch.clamp |
+| `unfold_axis` | Tensor.unfold |
+| `im2col` | torch.nn.functional.unfold |
+| `col2im` | torch.nn.functional.fold |
+| `dropout` | torch.nn.Dropout (identity in eval mode) |
+| `fill` | torch.full |
+| `cast` | Tensor.to(dtype) |
+| `fft` | torch.fft.rfft/fft/ifft/rfft2/irfft |
+| `unary` | torch.exp/abs/neg/sin/cos/sqrt/log/rsqrt |
+| `scalar` | Tensor arithmetic with a constant |
+| `gap` | mean / amax over the spatial axes |
+| `flatten` | torch.flatten |
+| `pool_flatten` | adaptive_avg_pool2d + torch.flatten |
+| `linear_act` | torch.nn.Linear + activation |
+| `glu` | torch.nn.Linear + torch.nn.functional.glu |
+
+## Audit results (v2.12.0, `scripts/verify_audit.py`)
+
+One row per op that was compared with its original (or read against the paper). **Status** is `cross-checked` only with a number in the last column: the largest absolute difference of the eval output (and of the input gradient where the script says so) between the original class, run unchanged from a clone at the commit named, and the zoo op carrying the same weights. `read against the paper` names the equations that were read next to the code; it is not a numerical check. Everything not in this table keeps the status the older sections of this file give it. Clones live outside the project (`refcode/` of the workspace); a repository without a licence file was read and run, never copied. The rows between the markers are generated: `python scripts/verify_audit.py --refcode <dir> --write-third-party --json qa/reports/2.12.0/lib-audit/verify_audit.json`.
+
+| Op | Status | Original (commit) | Licence of the original | What was compared | Largest difference |
+|---|---|---|---|---|---|
+<!-- audit:begin -->
+| `afno` | cross-checked | NVlabs/AFNO-transformer `941e924`, afno/afno2d.py AFNO2D | CC-BY-NC-SA-4.0 | eval output, random weights (`scripts/verify_freq.py`, 3 cases) | 0 |
+| `afno_block` | cross-checked | NVlabs/AFNO-transformer `941e924`, classification/afnonet.py Block (mixing afno) | CC-BY-NC-SA-4.0 | eval output and input gradient, random weights (`scripts/verify_audit.py`, 2 cases) | 0 |
+| `agnn_conv` | cross-checked | pyg-team/pytorch_geometric 2.6.1, AGNNConv | MIT | eval output on random symmetric graphs (PyG edge list against the dense adjacency) (`scripts/verify_pyg.py`, 2 cases) | 1.2e-07 |
+| `appnp` | cross-checked | pyg-team/pytorch_geometric 2.6.1, APPNP | MIT | eval output on random symmetric graphs (PyG edge list against the dense adjacency) (`scripts/verify_more.py`, 2 cases) | 6.0e-08 |
+| `arma_conv` | cross-checked | pyg-team/pytorch_geometric 2.6.1, ARMAConv | MIT | eval output on random symmetric graphs (PyG edge list against the dense adjacency) (`scripts/verify_pyg.py`, 3 cases) | 1.2e-07 |
+| `attn_pool` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, layers.AttentionPoolLatent | Apache-2.0 | eval output, random weights (`scripts/verify_more.py`, 2 cases) | 0 |
+| `autoint_attn` | cross-checked | reczoo/FuxiCTR `183da1c`, model_zoo/AutoInt MultiHeadSelfAttention | Apache-2.0 | eval output, random weights (`scripts/verify_more.py`, 3 cases) | 0 |
+| `basic_block` | cross-checked | pytorch/vision (torchvision) 0.29.2, models/resnet.py BasicBlock | BSD-3-Clause | eval output, random weights (`scripts/verify_numeric.py`, 1 cases) | 0 |
+| `bilinear_fields` | cross-checked | reczoo/FuxiCTR `183da1c`, layers/interactions BilinearInteractionV2 | Apache-2.0 | eval output, random weights (`scripts/verify_more.py`, 6 cases) | 1.4e-06 |
+| `blur_pool` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, layers.BlurPool2d | Apache-2.0 | eval output, random weights (`scripts/verify_more.py`, 3 cases) | 0 |
+| `bottleneck` | cross-checked | pytorch/vision (torchvision) 0.29.2, models/resnet.py Bottleneck (ResNeXt) | BSD-3-Clause | eval output, random weights (`scripts/verify_numeric.py`, 1 cases) | 0 |
+| `caf_encoder` | cross-checked | danfenghong/IEEE_TGRS_SpectralFormer `fd08eb5`, vit_pytorch.py Transformer(mode CAF) | none (no licence file) | eval output, random weights (`scripts/verify_hsicls.py`, 3 cases) | 1.7e-06 |
+| `cbam` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, layers.CbamModule | Apache-2.0 | eval output, random weights (`scripts/verify_vision.py`, 1 cases) | 0 |
+| `cheb_conv` | cross-checked | pyg-team/pytorch_geometric 2.6.1, ChebConv | MIT | eval output on random symmetric graphs (PyG edge list against the dense adjacency) (`scripts/verify_pyg.py`, 3 cases) | 4.8e-07 |
+| `cin` | cross-checked | reczoo/FuxiCTR `183da1c`, layers/interactions CompressedInteractionNet | Apache-2.0 | eval output, random weights (`scripts/verify_more.py`, 2 cases) | 0 |
+| `conv1d_resid` | cross-checked | prescient-design/cortex `d4f6bb7`, Conv1dResidBlock | Apache-2.0 | eval output, random weights (`scripts/verify_numeric.py`, 2 cases) | 4.8e-07 |
+| `conv_bn_act` | cross-checked | pytorch/vision (torchvision) 0.29.2, ops/misc.py Conv2dNormActivation | BSD-3-Clause | eval output, random weights (`scripts/verify_numeric.py`, 1 cases) | 0 |
+| `convnext_block` | cross-checked | pytorch/vision (torchvision) 0.29.2, models/convnext.py CNBlock | BSD-3-Clause | eval output, random weights (`scripts/verify_numeric.py`, 1 cases) | 0 |
+| `coord_attn` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, layers.coord_attn.CoordAttn | Apache-2.0 | eval output, random weights (`scripts/verify_vision.py`, 1 cases) | 0 |
+| `cp_conv` | read against the paper | Lebedev et al. 2015 (arXiv:1412.6553) | not applicable (paper) | eq. 4 (CP decomposition of the kernel) and the four-step convolution eq. 6-9 | - |
+| `cst_block` | cross-checked | Tomchenshi/CST `23974f8`, network/CST.py CSMA + csa.py CSA | MIT | the original run unchanged, weights copied, eval output (`scripts/verify_cst.py`, 4 cases) | 0 |
+| `cst_stage` | cross-checked | Tomchenshi/CST `23974f8`, network/CST.py Cstage | MIT | the original run unchanged, weights copied, eval output (`scripts/verify_cst.py`, 1 cases) | 9.5e-07 |
+| `dcnv3` | cross-checked | salmon1802/FCN `8eaa864`, src/FCNv1.py ExponentialCrossNetwork + LinearCrossNetwork | none (no licence file) | eval output, random weights (`scripts/verify_domain.py`, 2 cases) | 0 |
+| `diff_attn_block` | cross-checked | microsoft/unilm `31c5b90`, Diff-Transformer/multihead_diffattn.py MultiheadDiffAttn | MIT | eval output, random weights (`scripts/verify_next.py`, 4 cases) | 0 |
+| `dlinear` | cross-checked | thuml/Time-Series-Library `4e938a1`, models/DLinear.py | MIT | eval output, random weights (`scripts/verify_more.py`, 3 cases) | 0 |
+| `dncnn_block` | cross-checked | deepinv/deepinv `4379445`, models/dncnn.py DnCNN | BSD-3-Clause | the original run unchanged, weights copied, eval output (`scripts/verify_deepinv.py`, 3 cases) | 0 |
+| `drunet_body` | cross-checked | deepinv/deepinv `4379445`, models/drunet.py DRUNet | BSD-3-Clause | the original run unchanged, weights copied, eval output (`scripts/verify_deepinv.py`, 2 cases) | 0 |
+| `dw_sep` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, layers.DepthwiseSeparableConv | Apache-2.0 | eval output, random weights (`scripts/verify_vision.py`, 1 cases) | 0 |
+| `dyt` | cross-checked | jiachenzhu/DyT `aab5dde`, dynamic_tanh.py DynamicTanh | MIT | eval output, random weights (`scripts/verify_next.py`, 2 cases) | 0 |
+| `eca` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, layers.EcaModule | Apache-2.0 | eval output, random weights (`scripts/verify_vision.py`, 2 cases) | 0 |
+| `edsr_block` | cross-checked | sanghyun-son/EDSR-PyTorch `8dba558`, src/model/common.py ResBlock | MIT | eval output and input gradient, random weights (`scripts/verify_audit.py`, 2 cases) | 0 |
+| `efficientvit_block` | cross-checked | mit-han-lab/efficientvit `de7d773`, models/nn/ops.py EfficientViTBlock + LiteMLA | Apache-2.0 | eval output, random weights (`scripts/verify_next.py`, 3 cases) | 0 |
+| `fahm` | cross-checked | zhangxc0105/FAHM `6a3049e`, model/fahm.py FAHM + rope_spectral.RotaryEmbedding | none (no licence file) | eval output, random weights (`scripts/verify_hsi.py`, 2 cases) | 0 |
+| `fca` | cross-checked | cfzd/FcaNet `aa5fb63`, model/layer.py MultiSpectralAttentionLayer | MIT | eval output, random weights (`scripts/verify_freq.py`, 3 cases) | 0 |
+| `ffc_block` | cross-checked | pkumivision/FFC `39dcc99`, model_zoo/ffc_resnet.py BasicBlock + ffc.py | Apache-2.0 | eval output, random weights and BatchNorm statistics (`scripts/verify_freq.py`, 3 cases) | 0 |
+| `finalmlp` | cross-checked | reczoo/FuxiCTR `183da1c`, model_zoo/FinalMLP | Apache-2.0 | eval output, random weights (`scripts/verify_domain.py`, 2 cases) | 0 |
+| `fire` | cross-checked | pytorch/vision (torchvision) 0.29.2, models/squeezenet.py Fire | BSD-3-Clause | eval output, random weights (`scripts/verify_numeric.py`, 1 cases) | 0 |
+| `fno_block` | read against the paper | Li et al. 2021 FNO (arXiv:2010.08895), as above | not applicable (paper) | eq. 2 and 4: act(K v + W v) with K the Fourier layer and W a 1x1 convolution; the activation is GELU as in the authors' FNO2d | - |
+| `focal_block` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, models.focalnet FocalNetBlock | Apache-2.0 | eval output, random weights (`scripts/verify_more.py`, 3 cases) | 0 |
+| `fused_mbconv` | cross-checked | pytorch/vision (torchvision) 0.29.2, models/efficientnet.py FusedMBConv | BSD-3-Clause | eval output, random weights (`scripts/verify_numeric.py`, 1 cases) | 0 |
+| `gat` | cross-checked | pyg-team/pytorch_geometric 2.6.1, nn/conv/gat_conv.py GATConv | MIT | eval output on random symmetric graphs; weights mapped by hand (bias and activation placement stated) (`scripts/verify_audit.py`, 3 cases) | 6.0e-08 |
+| `gated_attn_block` | cross-checked | qiuzh20/gated_attention `f4c2a5f`, modeling_qwen3.py Qwen3Attention/DecoderLayer | MIT | eval output, random weights (`scripts/verify_next.py`, 3 cases) | 4.8e-07 |
+| `gated_cnn_block` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, models.mambaout GatedConvBlock | Apache-2.0 | eval output, random weights (`scripts/verify_v18.py`, 2 cases) | 0 |
+| `gated_deltanet_block` | cross-checked | NVlabs/GatedDeltaNet `b53d6d3`, lit_gpt/gated_delta_net.py GatedDeltaNet | NVIDIA Source Code License-NC | eval output, random weights; the CUDA kernel replaced by the repository's reference rule (`scripts/verify_seq2.py`, 2 cases) | 2.4e-07 |
+| `gated_graph_conv` | cross-checked | pyg-team/pytorch_geometric 2.6.1, GatedGraphConv | MIT | eval output on random symmetric graphs (PyG edge list against the dense adjacency) (`scripts/verify_pyg.py`, 2 cases) | 7.4e-08 |
+| `gatv2` | cross-checked | pyg-team/pytorch_geometric 2.6.1, GATv2Conv | MIT | eval output on random symmetric graphs (PyG edge list against the dense adjacency) (`scripts/verify_more.py`, 3 cases) | 3.6e-07 |
+| `gc_block` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, layers.GlobalContext | Apache-2.0 | eval output, random weights (`scripts/verify_vision.py`, 1 cases) | 8.8e-06 |
+| `gcn` | cross-checked | pyg-team/pytorch_geometric 2.6.1, nn/conv/gcn_conv.py GCNConv | MIT | eval output on random symmetric graphs; weights mapped by hand (bias and activation placement stated) (`scripts/verify_audit.py`, 3 cases) | 1.2e-07 |
+| `gcnii` | cross-checked | pyg-team/pytorch_geometric 2.6.1, GCN2Conv | MIT | eval output on random symmetric graphs (PyG edge list against the dense adjacency) (`scripts/verify_more.py`, 2 cases) | 6.0e-08 |
+| `gem` | cross-checked | filipradenovic/cnnimageretrieval-pytorch `1e66a41`, cirtorch/layers/pooling.py GeM | MIT | eval output, random weights (`scripts/verify_more.py`, 2 cases) | 0 |
+| `gfnet_block` | cross-checked | raoyongming/GFNet `2de48b6`, gfnet.py Block | MIT | eval output, random weights (`scripts/verify_freq.py`, 2 cases) | 0 |
+| `ghost_bottleneck` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, models.ghostnet GhostBottleneck | Apache-2.0 | eval output, random weights (`scripts/verify_vision.py`, 2 cases) | 0 |
+| `gin` | cross-checked | pyg-team/pytorch_geometric 2.6.1, nn/conv/gin_conv.py GINConv | MIT | eval output on random symmetric graphs; weights mapped by hand (bias and activation placement stated) (`scripts/verify_audit.py`, 3 cases) | 1.2e-07 |
+| `gla_block` | cross-checked | fla-org/flash-linear-attention `e84f389`, fla/ops/gla/naive.py | MIT | the recurrence rule of the layer only (the repository's naive reference); projections, norms and the block wrapper are the zoo's own and are not compared (`scripts/verify_fla.py`, 2 cases) | 0 |
+| `global_filter` | cross-checked | raoyongming/GFNet `2de48b6`, gfnet.py GlobalFilter (inside Block) | MIT | eval output, random weights (`scripts/verify_freq.py`, 2 cases) | 0 |
+| `gps_layer` | cross-checked | rampasek/GraphGPS `2801570`, graphgps/layer/gps_layer.py GPSLayer | MIT | eval output, random weights (`scripts/verify_domain.py`, 2 cases) | 8.3e-07 |
+| `gr_kan` | cross-checked | Adamdad/kat `d254de7`, katransformer.py KAN | MIT | eval output, random weights; Rational_CUDA replaced by the repository's torch reference (`scripts/verify_seq2.py`, 2 cases) | 7.2e-07 |
+| `graph_conv` | cross-checked | pyg-team/pytorch_geometric 2.6.1, GraphConv | MIT | eval output on random symmetric graphs (PyG edge list against the dense adjacency) (`scripts/verify_pyg.py`, 2 cases) | 1.2e-07 |
+| `grn` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, layers.GlobalResponseNorm | Apache-2.0 | eval output, random weights (`scripts/verify_vision.py`, 1 cases) | 0 |
+| `gsa_block` | cross-checked | fla-org/flash-linear-attention `e84f389`, fla/ops/gsa/naive.py | MIT | the recurrence rule of the layer only (the repository's naive reference); projections, norms and the block wrapper are the zoo's own and are not compared (`scripts/verify_fla.py`, 2 cases) | 0 |
+| `gse_embed` | cross-checked | danfenghong/IEEE_TGRS_SpectralFormer `fd08eb5`, demo.py gain_neighborhood_band | none (no licence file) | eval output, random weights (`scripts/verify_hsicls.py`, 4 cases) | 0 |
+| `inception` | cross-checked | pytorch/vision (torchvision) 0.29.2, models/googlenet.py Inception | BSD-3-Clause | eval output, random weights (`scripts/verify_vision.py`, 1 cases) | 0 |
+| `inception_next_block` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, models.inception_next MetaNeXtBlock | Apache-2.0 | eval output, random weights (`scripts/verify_more.py`, 2 cases) | 0 |
+| `isab` | cross-checked | juho-lee/set_transformer `73432c6`, modules.py ISAB | MIT | eval output, random weights (`scripts/verify_more.py`, 2 cases) | 0 |
+| `itransformer` | cross-checked | thuml/iTransformer `c2426e6`, model/iTransformer.py | MIT | eval output, random weights (`scripts/verify_modern.py`, 2 cases) | 4.8e-07 |
+| `le_conv` | cross-checked | pyg-team/pytorch_geometric 2.6.1, LEConv | MIT | eval output on random symmetric graphs (PyG edge list against the dense adjacency) (`scripts/verify_pyg.py`, 2 cases) | 4.8e-07 |
+| `linear_attn_block` | cross-checked | fla-org/flash-linear-attention `e84f389`, fla/ops/linear_attn/naive.py | MIT | the recurrence rule of the layer only (the repository's naive reference); projections, norms and the block wrapper are the zoo's own and are not compared (`scripts/verify_fla.py`, 4 cases) | 0 |
+| `lsnet_block` | cross-checked | jameslahm/lsnet `cbe737c`, model/lsnet.py Block, LSConv, LKP, SKA | none (no licence file) | eval output, random weights (`scripts/verify_next.py`, 2 cases) | 0 |
+| `mamba2_block` | cross-checked | state-spaces/mamba v2.2.6.post3 `10b5d63`, mamba_ssm/modules/mamba2_simple.py Mamba2Simple + ssd_minimal | Apache-2.0 | eval output, random weights; the slow path (no CUDA kernel) (`scripts/verify_numeric.py`, 3 cases) | 2.4e-07 |
+| `mamba_block` | cross-checked | state-spaces/mamba v2.2.6.post3 `10b5d63`, mamba_ssm/modules/mamba_simple.py Mamba + selective_scan_ref | Apache-2.0 | eval output, random weights; the slow path (no CUDA kernel) (`scripts/verify_numeric.py`, 3 cases) | 1.2e-07 |
+| `mambahsi_block` | cross-checked | li-yapeng/MambaHSI `a705284`, model/MambaHSI.py BothMamba | none (no licence file) | eval output, random weights; mamba_ssm.Mamba replaced by the zoo's Mamba (equal to mamba_ssm's reference path) (`scripts/verify_hsi.py`, 2 cases) | 0 |
+| `mambahsi_plus_block` | cross-checked | RockAilab/MambaHSI_Plus `5ef6282`, model/MambaHSI_Plus.py BothMamba | none (no licence file) | eval output, random weights; Mamba as above (`scripts/verify_hsi.py`, 2 cases) | 0 |
+| `mambavision_block` | cross-checked | NVlabs/MambaVision `7860a50`, mambavision/models/mamba_vision.py Block + MambaVisionMixer | NVIDIA Source Code License-NC | eval output, random weights; the scan = selective_scan_ref semantics (`scripts/verify_seq2.py`, 2 cases) | 0 |
+| `mbconv` | cross-checked | pytorch/vision (torchvision) 0.29.2, models/efficientnet.py MBConv, mobilenetv3.py InvertedResidual | BSD-3-Clause | eval output, random weights (`scripts/verify_numeric.py`, 2 cases) | 0 |
+| `mixer_block` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, models.mlp_mixer MixerBlock | Apache-2.0 | eval output, random weights (`scripts/verify_vision.py`, 1 cases) | 0 |
+| `mlstm_block` | cross-checked | NX-AI/xlstm `ab22ead`, blocks/mlstm mLSTMBlock (parallel stabilised backend) | Apache-2.0 | eval output, random weights (`scripts/verify_seq2.py`, 2 cases) | 0 |
+| `mobile_mqa` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, MobileAttention + MultiQueryAttention2d | Apache-2.0 | eval output, random weights (`scripts/verify_next.py`, 2 cases) | 4.8e-07 |
+| `mobilevit_block` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, models.mobilevit MobileVitBlock | Apache-2.0 | eval output, random weights (`scripts/verify_v18.py`, 2 cases) | 0 |
+| `mobilevitv2_block` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, models.mobilevit MobileVitV2Block | Apache-2.0 | eval output, random weights (`scripts/verify_v18.py`, 2 cases) | 0 |
+| `moe_ffn` | read against the paper | Shazeer et al. 2017 (arXiv:1701.06538); Fedus et al. 2021 (arXiv:2101.03961); tensorflow/tensor2tensor `utils/expert_utils.py` read, not run (TensorFlow) | not applicable (paper) | gating eq. 3-5, importance eq. 6-7, load eq. 8-11 (appendix A) and Switch loss eq. 4-6; `cv_squared` and `_prob_in_top_k` of tensor2tensor read line by line: BUG-040 (unbiased variance), the rest equal; deliberate: GELU experts, one `aux_weight` for both losses, capacity drops the weakest tokens (docstring) | - |
+| `msca` | cross-checked | Visual-Attention-Network/SegNeXt `c87bcae`, mmseg/models/backbones/mscan.py SpatialAttention (inside Block) | Apache-2.0 | eval output, random weights (`scripts/verify_next.py`, 2 cases) | 0 |
+| `msca_block` | cross-checked | Visual-Attention-Network/SegNeXt `c87bcae`, mmseg/models/backbones/mscan.py Block | Apache-2.0 | eval output, random weights (`scripts/verify_next.py`, 2 cases) | 0 |
+| `non_local` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, layers.NonLocalAttn | Apache-2.0 | eval output, random weights (`scripts/verify_more.py`, 2 cases) | 0 |
+| `patch_merge` | cross-checked | pytorch/vision (torchvision) 0.29.2, models/swin_transformer.py PatchMerging | BSD-3-Clause | eval output, random weights (`scripts/verify_numeric.py`, 1 cases) | 0 |
+| `patchify` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, layers.PatchEmbed | Apache-2.0 | eval output, random weights (`scripts/verify_vision.py`, 1 cases) | 0 |
+| `patchtst` | cross-checked | yuqinie98/PatchTST `204c21e`, PatchTST_supervised layers | Apache-2.0 | eval output, random weights (`scripts/verify_modern.py`, 2 cases) | 0 |
+| `pconv_block` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, models.fasternet MLPBlock | Apache-2.0 | eval output, random weights (`scripts/verify_v18.py`, 3 cases) | 0 |
+| `plr_embed` | cross-checked | yandex-research/rtdl-num-embeddings (PyPI rtdl_num_embeddings) 0.0.12, PLR(lite) embeddings | MIT | eval output, random weights (`scripts/verify_modern.py`, 1 cases) | 0 |
+| `pma` | cross-checked | juho-lee/set_transformer `73432c6`, modules.py PMA | MIT | eval output, random weights (`scripts/verify_more.py`, 2 cases) | 0 |
+| `polynormer` | cross-checked | cornell-zhang/Polynormer `fc8c276`, model.py | BSD-3-Clause | eval output, random weights (`scripts/verify_domain.py`, 2 cases) | 2.7e-07 |
+| `poolformer_block` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, models.metaformer (PoolFormer v1 block) | Apache-2.0 | eval output, random weights (`scripts/verify_vision.py`, 1 cases) | 0 |
+| `preact_block` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, models.resnetv2 PreActBasic | Apache-2.0 | eval output, random weights (`scripts/verify_vision.py`, 1 cases) | 0 |
+| `pvt_block` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, models.pvt_v2 Block | Apache-2.0 | eval output, random weights (`scripts/verify_more.py`, 3 cases) | 0 |
+| `rcab` | cross-checked | yulunzhang/RCAN `f722e5d`, RCAN_TrainCode/code/model/rcan.py RCAB + CALayer | none (no licence file) | eval output and input gradient, random weights (`scripts/verify_audit.py`, 2 cases) | 0 |
+| `realmlp` | cross-checked | dholzmueller/pytabkit `d232eec`, RealMLP-TD PBLD + NTK blocks | Apache-2.0 | eval output, random weights (`scripts/verify_domain.py`, 2 cases) | 0 |
+| `rebased_block` | cross-checked | fla-org/flash-linear-attention `e84f389`, fla/ops/rebased/naive.py | MIT | the recurrence rule of the layer only (the repository's naive reference); projections, norms and the block wrapper are the zoo's own and are not compared (`scripts/verify_fla.py`, 2 cases) | 0 |
+| `regnet_block` | cross-checked | pytorch/vision (torchvision) 0.29.2, models/regnet.py ResBottleneckBlock | BSD-3-Clause | eval output, random weights (`scripts/verify_numeric.py`, 1 cases) | 0 |
+| `repvgg_block` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, models.byobnet RepVggBlock | Apache-2.0 | eval output, random weights (`scripts/verify_vision.py`, 2 cases) | 0 |
+| `res2net_block` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, models.res2net Bottle2neck | Apache-2.0 | eval output, random weights (`scripts/verify_vision.py`, 2 cases) | 0 |
+| `res_gated_graph_conv` | cross-checked | pyg-team/pytorch_geometric 2.6.1, ResGatedGraphConv | MIT | eval output on random symmetric graphs (PyG edge list against the dense adjacency) (`scripts/verify_pyg.py`, 2 cases) | 1.2e-07 |
+| `retention_block` | cross-checked | fla-org/flash-linear-attention `e84f389`, fla/ops/retention/naive.py | MIT | the recurrence rule of the layer only (the repository's naive reference); projections, norms and the block wrapper are the zoo's own and are not compared (`scripts/verify_fla.py`, 2 cases) | 3.4e-06 |
+| `rope_vit_block` | cross-checked | naver-ai/rope-vit `48d8df5`, models/vit_rope.py RoPEAttention | Apache-2.0 | eval output, random weights (`scripts/verify_next.py`, 4 cases) | 0 |
+| `rwse` | cross-checked | rampasek/GraphGPS `2801570`, graphgps/transform/posenc_stats.py get_rw_landing_probs | MIT | eval output, random weights (`scripts/verify_domain.py`, 1 cases) | 3.0e-08 |
+| `sage` | cross-checked | pyg-team/pytorch_geometric 2.6.1, nn/conv/sage_conv.py SAGEConv (mean) | MIT | eval output on random symmetric graphs; weights mapped by hand (bias and activation placement stated) (`scripts/verify_audit.py`, 3 cases) | 1.2e-07 |
+| `scse` | cross-checked | qubvel-org/segmentation_models_pytorch 0.6.0, base.modules.SCSEModule | MIT | eval output, random weights (`scripts/verify_vision.py`, 1 cases) | 0 |
+| `sdta_block` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, models.edgenext SplitTransposeBlock | Apache-2.0 | eval output, random weights (`scripts/verify_v18.py`, 3 cases) | 0 |
+| `se` | cross-checked | pytorch/vision (torchvision) 0.29.2, ops/misc.py SqueezeExcitation | BSD-3-Clause | eval output, random weights (`scripts/verify_numeric.py`, 1 cases) | 0 |
+| `segres_block` | cross-checked | Project-MONAI/MONAI 1.6.1, networks.blocks.segresnet_block.ResBlock | Apache-2.0 | eval output, random weights (`scripts/verify_vision.py`, 1 cases) | 0 |
+| `senet_fields` | cross-checked | reczoo/FuxiCTR `183da1c`, layers/attentions SqueezeExcitation | Apache-2.0 | eval output, random weights (`scripts/verify_more.py`, 2 cases) | 0 |
+| `sgc` | cross-checked | pyg-team/pytorch_geometric 2.6.1, SGConv | MIT | eval output on random symmetric graphs (PyG edge list against the dense adjacency) (`scripts/verify_more.py`, 2 cases) | 6.0e-08 |
+| `sgformer` | cross-checked | qitianwu/SGFormer `87d36a9`, medium/ours.py SGFormer + GCN | MIT | eval output, random weights (`scripts/verify_domain.py`, 2 cases) | 1.2e-07 |
+| `shuffle_unit` | cross-checked | pytorch/vision (torchvision) 0.29.2, models/shufflenetv2.py InvertedResidual | BSD-3-Clause | eval output, random weights (`scripts/verify_numeric.py`, 1 cases) | 0 |
+| `simam` | cross-checked | ZjjConan/SimAM `ae98f43`, networks/attentions/simam_module.py | none (no licence file) | eval output, random weights (`scripts/verify_more.py`, 2 cases) | 0 |
+| `sk_conv` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, layers.SelectiveKernel | Apache-2.0 | eval output, random weights (`scripts/verify_vision.py`, 1 cases) | 0 |
+| `spectral_conv` | read against the paper | Li et al. 2021 FNO (arXiv:2010.08895); the original `fourier_2d.py` is no longer in zongyi-li/fourier_neural_operator (the repository now holds neuraloperator) | not applicable (paper) | eq. 4-5: F^-1(R . F v), R truncated to the lowest modes, one weight tensor per corner of the rfft layout; closed forms in tests/test_freq.py | - |
+| `spectral_msab` | cross-checked | caiyuanhao1998/MST-plus-plus `fd96df0`, predict_code/architecture/MST_Plus_Plus.py MSAB | MIT | eval output, random weights (`scripts/verify_hsisr.py`, 3 cases) | 0 |
+| `split_attn` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, layers.SplitAttn | Apache-2.0 | eval output, random weights (`scripts/verify_vision.py`, 2 cases) | 0 |
+| `sr_pg_stage` | read against the paper | Zhang and Ghanem, ISTA-Net (arXiv:1706.07929) | not applicable (paper) | eq. 7 (gradient step with a learned step size); deliberate: the proximal step is a learned residual convolution, not eq. 11 (learned transform + soft threshold) | - |
+| `sr_unfold_init` | read against the paper | Zhang and Ghanem, ISTA-Net (arXiv:1706.07929) | not applicable (paper) | eq. 7 needs x(0): the paper starts from Phi^T y (compressive sensing), the op from the bicubic upsampling of the low-resolution cube (deliberate, super-resolution) | - |
+| `sr_unfold_out` | read against the paper | Zhang and Ghanem, ISTA-Net (arXiv:1706.07929) | not applicable (paper) | read-out of the packed state of eq. 7 (layout only, no formula of the paper) | - |
+| `ssb` | cross-checked | junjun-jiang/SSPSR `6200c7c`, SSPSR.py SSB (common.py ResBlock, ResAttentionBlock, CALayer) | none (no licence file) | eval output and input gradient, random weights (`scripts/verify_audit.py`, 2 cases) | 0 |
+| `ssftt` | cross-checked | zgr6010/HSI_SSFTT `994f5d7`, cls_SSFTT_IP/SSFTTnet.py | none (no licence file) | eval output, random weights, without the last linear layer (`scripts/verify_hsi.py`, 2 cases) | 0 |
+| `ssg_conv` | cross-checked | pyg-team/pytorch_geometric 2.6.1, SSGConv | MIT | eval output on random symmetric graphs (PyG edge list against the dense adjacency) (`scripts/verify_pyg.py`, 3 cases) | 1.2e-07 |
+| `star_block` | cross-checked | ma-xu/Rewrite-the-Stars `c999eb5`, imagenet/starnet.py Block | Apache-2.0 | eval output, random weights (`scripts/verify_next.py`, 2 cases) | 0 |
+| `swinir_rstb` | cross-checked | JingyunLiang/SwinIR `6545850`, models/network_swinir.py RSTB | Apache-2.0 | eval output, random weights (`scripts/verify_hsisr.py`, 3 cases) | 0 |
+| `tabm` | cross-checked | yandex-research/tabm (PyPI tabm) 0.0.3, tabm.TabM | Apache-2.0 | eval output, random weights (`scripts/verify_modern.py`, 2 cases) | 0 |
+| `tabm_mini` | cross-checked | yandex-research/tabm (PyPI tabm) 0.0.3, tabm.TabM (mini ensemble) | Apache-2.0 | eval output, random weights (`scripts/verify_modern.py`, 2 cases) | 0 |
+| `tabm_packed` | cross-checked | yandex-research/tabm (PyPI tabm) 0.0.3, tabm.TabM (packed ensemble) | Apache-2.0 | eval output, random weights (`scripts/verify_modern.py`, 2 cases) | 0 |
+| `tag_conv` | cross-checked | pyg-team/pytorch_geometric 2.6.1, TAGConv | MIT | eval output on random symmetric graphs (PyG edge list against the dense adjacency) (`scripts/verify_pyg.py`, 3 cases) | 4.8e-07 |
+| `tcl` | cross-checked | tensorly/tensorly-torch `25c915d`, factorized_layers/tensor_contraction_layers.py TCL | BSD-3-Clause | the original run unchanged, weights copied, eval output (`scripts/verify_tensorly.py`, 2 cases) | 1.5e-05 |
+| `tensor_regression` | cross-checked | tensorly/tensorly-torch `25c915d`, factorized_layers/tensor_regression_layers.py TRL | BSD-3-Clause | the original run unchanged, weights copied, eval output (`scripts/verify_tensorly.py`, 3 cases) | 5.7e-06 |
+| `tide_block` | cross-checked | thuml/Time-Series-Library `4e938a1`, models/TiDE.py ResBlock | MIT | eval output, random weights (`scripts/verify_more.py`, 2 cases) | 0 |
+| `timemixer` | cross-checked | kwuking/TimeMixer `e246105`, models/TimeMixer.py | Apache-2.0 | eval output, random weights (`scripts/verify_domain.py`, 2 cases) | 0 |
+| `timexer` | cross-checked | thuml/TimeXer `7601190`, models/TimeXer.py | none (no licence file) | eval output, random weights (`scripts/verify_domain.py`, 2 cases) | 7.2e-07 |
+| `transformer_block` | cross-checked | prescient-design/cortex `d4f6bb7`, TransformerBlock | Apache-2.0 | eval output, random weights (`scripts/verify_numeric.py`, 3 cases) | 2.4e-07 |
+| `transformer_conv` | cross-checked | pyg-team/pytorch_geometric 2.6.1, TransformerConv | MIT | eval output on random symmetric graphs (PyG edge list against the dense adjacency) (`scripts/verify_pyg.py`, 4 cases) | 6.0e-08 |
+| `tsmixer_block` | cross-checked | thuml/Time-Series-Library `4e938a1`, models/TSMixer.py ResBlock | MIT | eval output, random weights (`scripts/verify_more.py`, 2 cases) | 0 |
+| `tt_conv` | cross-checked | tensorly/tensorly-torch `25c915d`, functional/convolution.py tt_conv | BSD-3-Clause | the original run unchanged, weights copied, eval output (`scripts/verify_tensorly.py`, 2 cases) | 0 |
+| `uib` | cross-checked | huggingface/pytorch-image-models (timm) 1.0.31, _efficientnet_blocks.UniversalInvertedResidual | Apache-2.0 | eval output, random weights (`scripts/verify_next.py`, 4 cases) | 0 |
+| `unet_res_block` | cross-checked | Project-MONAI/MONAI 1.6.1, networks.blocks.dynunet_block.UnetResBlock | Apache-2.0 | eval output, random weights (`scripts/verify_vision.py`, 2 cases) | 0 |
+| `vim_block` | cross-checked | hustvl/Vim `dd0358a`, mamba_simple.py Mamba(bimamba_type v2) + Block | Apache-2.0 | eval output; the fused kernel replaced by the repository's reference composition (`scripts/verify_hsicls.py`, 2 cases) | 1.2e-07 |
+| `vss_block` | cross-checked | MzeroMiko/VMamba `2ed52ea`, vmamba.py SS2D (v0) + VSSBlock | MIT | eval output, random weights; selective scan = the repository's own selective_scan_torch (`scripts/verify_hsicls.py`, 6 cases) | 4.8e-07 |
+| `window_attn` | cross-checked | pytorch/vision (torchvision) 0.29.2, models/swin_transformer.py ShiftedWindowAttention | BSD-3-Clause | eval output, random weights (`scripts/verify_vision.py`, 2 cases) | 0 |
+| `wtconv` | cross-checked | BGU-CS-VIL/WTConv `4a84da2`, wtconv/wtconv2d.py WTConv2d | MIT | eval output, random weights (`scripts/verify_next.py`, 3 cases) | 0 |
+| `wukong` | cross-checked | reczoo/FuxiCTR `183da1c`, model_zoo/WuKong | Apache-2.0 | eval output, random weights (`scripts/verify_domain.py`, 2 cases) | 0 |
+<!-- audit:end -->
+
 ## Not ported and why
 
 | Source | Class / part not present | Reason |
@@ -403,7 +641,7 @@ Two checks, both needing a temporary install of the original repo (not a depende
 
 What this check **found and fixed**: (a) MobileNetV3 places SE on the expanded channels; (b) cortex's transformer block has no bias and its skip branch adds the MLP to the **block's input**, not to `x + attention` as in the standard transformer: the zoo keeps the standard version as the default and has the option `cortex_skip=1` to reproduce it exactly; (c) cortex's per-channel LayerNorm computes the variance as `E[x²]-E[x]²` clamped at eps, so `conv1d_resid` uses exactly that formula instead of `nn.LayerNorm`.
 
-3. **Image libraries** (`scripts/verify_vision_libs.py`, needs `timm==1.0.31`, `segmentation-models-pytorch==0.6.0`, `monai==1.6.1`, `torchvision==0.29.2` installed temporarily): random weights (including BatchNorm statistics) copied from the original block. **39/39 match**, largest difference 8.8e-6 (`gc_block`, softmax rounding error), the rest 0:
+3. **Image libraries** (`scripts/verify_vision_libs.py`, needs `timm==1.0.31`, `segmentation-models-pytorch==0.6.0`, `monai==1.6.1`, `torchvision==0.29.2` installed temporarily): random weights (including BatchNorm statistics) copied from the original block. **38/38 match** (a 39th row, `glu`, is now under "Torch wrappers"), largest difference 8.8e-6 (`gc_block`, softmax rounding error), the rest 0:
 
 | DLNet block | Original block |
 |---|---|
@@ -412,7 +650,6 @@ What this check **found and fixed**: (a) MobileNetV3 places SE on the expanded c
 | `inception`, `window_attn` (shift 0 and 2) | torchvision 0.29.2 |
 | `segres_block`, `unet_res_block` (2-D with stride, 3-D) | MONAI 1.6.1 |
 | `scse` | smp |
-| `glu` | `torch.nn.functional.glu` |
 | `repvgg_block.fuse()` | itself before fusing (difference 6.7e-6) |
 
 What the M14 check **found and fixed**: the old CBAM had a bias in the MLP and no BatchNorm after the 7x7 conv; the old ECA had no automatic kernel; the old Inception split channels arbitrarily and used 5x5 (torchvision uses 3x3); the old window attention had no relative position bias and no mask for shifted windows; the old MLP-Mixer computed the hidden width of the token branch from the number of tokens (timm uses the number of channels) and had a different LayerNorm eps; the old U-Net, FPN, ASPP decoders were reduced versions written from memory (now the smp versions). The parameter counts of the segmentation families therefore changed relative to v0.12.

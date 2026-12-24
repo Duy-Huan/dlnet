@@ -1,0 +1,558 @@
+[
+ {
+  "tree": "base",
+  "seed": 0,
+  "candidates": 188,
+  "trained": 13,
+  "wall": 288.5,
+  "stages": {
+   "load": 3,
+   "reference": 8,
+   "generate": 18,
+   "proxies": 31,
+   "seed_selection": 0,
+   "search": 103,
+   "evolution": 86,
+   "equalize": 39,
+   "runs": 1,
+   "hparams": 0,
+   "export": 0
+  },
+  "top_k": [
+   [
+    "top1_zoo_nin_block_spectral_rfft",
+    0.48892,
+    30
+   ],
+   [
+    "top2_zoo_gfnet_block_spectral_gf",
+    0.46978,
+    30
+   ],
+   [
+    "top3_cnn2d",
+    0.41461,
+    30
+   ]
+  ],
+  "attribution": {
+   "per_family": {
+    "afno2d": {
+     "probe": 0.1,
+     "train": 11.9,
+     "probes": 1,
+     "trains": 3
+    },
+    "cnn1d": {
+     "probe": 0.0,
+     "train": 1.1,
+     "probes": 1,
+     "trains": 1
+    },
+    "cnn2d": {
+     "probe": 0.1,
+     "train": 12.6,
+     "probes": 1,
+     "trains": 3
+    },
+    "cnn3d": {
+     "probe": 0.0,
+     "train": 4.1,
+     "probes": 1,
+     "trains": 1
+    },
+    "convnext2d": {
+     "probe": 0.0,
+     "train": 2.4,
+     "probes": 1,
+     "trains": 1
+    },
+    "dwsep2d": {
+     "probe": 0.0,
+     "train": 3.5,
+     "probes": 1,
+     "trains": 1
+    },
+    "fcanet2d": {
+     "probe": 0.1,
+     "train": 1.4,
+     "probes": 1,
+     "trains": 1
+    },
+    "ffc2d": {
+     "probe": 0.1,
+     "train": 0.0,
+     "probes": 1,
+     "trains": 0
+    },
+    "fourier_ss": {
+     "probe": 0.0,
+     "train": 23.8,
+     "probes": 1,
+     "trains": 3
+    },
+    "gfnet2d": {
+     "probe": 0.1,
+     "train": 2.0,
+     "probes": 1,
+     "trains": 1
+    },
+    "resnet2d": {
+     "probe": 0.1,
+     "train": 2.1,
+     "probes": 1,
+     "trains": 1
+    },
+    "spec_fft2d": {
+     "probe": 0.0,
+     "train": 12.7,
+     "probes": 1,
+     "trains": 3
+    },
+    "ssrn": {
+     "probe": 0.1,
+     "train": 13.6,
+     "probes": 1,
+     "trains": 2
+    },
+    "tucker_cnn2d": {
+     "probe": 0.0,
+     "train": 1.6,
+     "probes": 1,
+     "trains": 1
+    },
+    "zoo_convnext_block_preact_block": {
+     "probe": 0.2,
+     "train": 0.0,
+     "probes": 1,
+     "trains": 0
+    },
+    "zoo_dw_sep_moe": {
+     "probe": 0.1,
+     "train": 16.4,
+     "probes": 1,
+     "trains": 2
+    },
+    "zoo_gated_cnn_block_spectral_rfft": {
+     "probe": 0.1,
+     "train": 6.1,
+     "probes": 1,
+     "trains": 1
+    },
+    "zoo_gfnet_block_eca_spectral_gf": {
+     "probe": 0.0,
+     "train": 5.4,
+     "probes": 1,
+     "trains": 1
+    },
+    "zoo_gfnet_block_spectral_gf": {
+     "probe": 0.0,
+     "train": 27.6,
+     "probes": 1,
+     "trains": 3
+    },
+    "zoo_moe_spectral_rfft": {
+     "probe": 0.0,
+     "train": 3.1,
+     "probes": 1,
+     "trains": 1
+    },
+    "zoo_nin_block_spectral_rfft": {
+     "probe": 0.0,
+     "train": 7.4,
+     "probes": 1,
+     "trains": 2
+    }
+   },
+   "new_families_seconds": 0,
+   "all_seconds": 160.0
+  }
+ },
+ {
+  "tree": "branch",
+  "seed": 0,
+  "candidates": 220,
+  "trained": 20,
+  "wall": 301.1,
+  "stages": {
+   "load": 3,
+   "reference": 8,
+   "generate": 22,
+   "proxies": 32,
+   "seed_selection": 0,
+   "search": 99,
+   "evolution": 83,
+   "equalize": 10,
+   "runs": 45,
+   "hparams": 0,
+   "export": 0
+  },
+  "top_k": [
+   [
+    "top1_zoo_basic_block",
+    0.4214,
+    30
+   ],
+   [
+    "top2_zoo_preact_block",
+    0.42432,
+    30
+   ],
+   [
+    "top3_zoo_basic_block_eca",
+    0.41934,
+    30
+   ]
+  ],
+  "attribution": {
+   "per_family": {
+    "afno2d": {
+     "probe": 0.0,
+     "train": 0.8,
+     "probes": 1,
+     "trains": 1
+    },
+    "cnn1d": {
+     "probe": 0.0,
+     "train": 0.2,
+     "probes": 1,
+     "trains": 1
+    },
+    "cnn2d": {
+     "probe": 0.0,
+     "train": 2.8,
+     "probes": 1,
+     "trains": 2
+    },
+    "cnn3d": {
+     "probe": 0.0,
+     "train": 2.4,
+     "probes": 1,
+     "trains": 1
+    },
+    "composed": {
+     "probe": 0.0,
+     "train": 7.0,
+     "probes": 1,
+     "trains": 3
+    },
+    "convnext2d": {
+     "probe": 0.0,
+     "train": 1.8,
+     "probes": 1,
+     "trains": 1
+    },
+    "dwsep2d": {
+     "probe": 0.0,
+     "train": 2.2,
+     "probes": 1,
+     "trains": 1
+    },
+    "fahm": {
+     "probe": 0.6,
+     "train": 0.0,
+     "probes": 1,
+     "trains": 0
+    },
+    "fcanet2d": {
+     "probe": 0.0,
+     "train": 0.7,
+     "probes": 1,
+     "trains": 1
+    },
+    "ffc2d": {
+     "probe": 0.1,
+     "train": 31.4,
+     "probes": 1,
+     "trains": 3
+    },
+    "fourier_ss": {
+     "probe": 0.0,
+     "train": 14.9,
+     "probes": 1,
+     "trains": 3
+    },
+    "gfnet2d": {
+     "probe": 0.0,
+     "train": 0.9,
+     "probes": 1,
+     "trains": 1
+    },
+    "mambahsi": {
+     "probe": 0.2,
+     "train": 0.0,
+     "probes": 1,
+     "trains": 0
+    },
+    "resnet2d": {
+     "probe": 0.0,
+     "train": 0.8,
+     "probes": 1,
+     "trains": 1
+    },
+    "spec_fft2d": {
+     "probe": 0.0,
+     "train": 4.0,
+     "probes": 1,
+     "trains": 2
+    },
+    "spectralformer": {
+     "probe": 0.0,
+     "train": 2.6,
+     "probes": 1,
+     "trains": 1
+    },
+    "ssrn": {
+     "probe": 0.1,
+     "train": 2.7,
+     "probes": 1,
+     "trains": 1
+    },
+    "tucker_cnn2d": {
+     "probe": 0.0,
+     "train": 0.9,
+     "probes": 1,
+     "trains": 1
+    },
+    "vim_hsi": {
+     "probe": 0.2,
+     "train": 0.0,
+     "probes": 1,
+     "trains": 0
+    },
+    "vmamba": {
+     "probe": 0.8,
+     "train": 0.0,
+     "probes": 1,
+     "trains": 0
+    },
+    "zoo_basic_block": {
+     "probe": 0.1,
+     "train": 11.7,
+     "probes": 2,
+     "trains": 5
+    },
+    "zoo_basic_block_eca": {
+     "probe": 0.1,
+     "train": 7.5,
+     "probes": 2,
+     "trains": 4
+    },
+    "zoo_convnext_block": {
+     "probe": 0.0,
+     "train": 0.0,
+     "probes": 1,
+     "trains": 0
+    },
+    "zoo_ffc_block_moe": {
+     "probe": 0.1,
+     "train": 5.8,
+     "probes": 1,
+     "trains": 1
+    },
+    "zoo_nin_block_pool_flatten": {
+     "probe": 0.0,
+     "train": 1.1,
+     "probes": 1,
+     "trains": 1
+    },
+    "zoo_pool_flatten_spectral_rfft": {
+     "probe": 0.0,
+     "train": 4.9,
+     "probes": 1,
+     "trains": 3
+    },
+    "zoo_preact_block": {
+     "probe": 0.1,
+     "train": 36.3,
+     "probes": 3,
+     "trains": 9
+    },
+    "zoo_preact_block_scse": {
+     "probe": 0.0,
+     "train": 8.3,
+     "probes": 1,
+     "trains": 3
+    },
+    "zoo_regnet_block": {
+     "probe": 0.0,
+     "train": 0.0,
+     "probes": 1,
+     "trains": 0
+    },
+    "zoo_unet_res_block": {
+     "probe": 0.0,
+     "train": 0.8,
+     "probes": 1,
+     "trains": 1
+    }
+   },
+   "new_families_seconds": 3.6,
+   "all_seconds": 155.2
+  }
+ },
+ {
+  "tree": "base",
+  "seed": 1,
+  "candidates": 188,
+  "trained": 6,
+  "wall": 301.5,
+  "stages": {
+   "load": 4,
+   "reference": 7,
+   "generate": 19,
+   "proxies": 30,
+   "seed_selection": 0,
+   "search": 102,
+   "evolution": 0,
+   "equalize": 120,
+   "runs": 18,
+   "hparams": 0,
+   "export": 0
+  },
+  "top_k": [
+   [
+    "top1_dwsep2d",
+    0.49687,
+    30
+   ],
+   [
+    "top2_resnet2d",
+    0.3997,
+    30
+   ],
+   [
+    "top3_cnn1d",
+    0.33829,
+    30
+   ]
+  ],
+  "attribution": {
+   "per_family": {
+    "cnn1d": {
+     "probe": 0.0,
+     "train": 20.5,
+     "probes": 1,
+     "trains": 3
+    },
+    "cnn2d": {
+     "probe": 0.0,
+     "train": 4.0,
+     "probes": 1,
+     "trains": 1
+    },
+    "cnn3d": {
+     "probe": 0.1,
+     "train": 10.9,
+     "probes": 1,
+     "trains": 1
+    },
+    "dwsep2d": {
+     "probe": 0.1,
+     "train": 11.5,
+     "probes": 1,
+     "trains": 1
+    },
+    "resnet2d": {
+     "probe": 0.0,
+     "train": 24.1,
+     "probes": 1,
+     "trains": 2
+    },
+    "tucker_cnn2d": {
+     "probe": 0.0,
+     "train": 2.3,
+     "probes": 1,
+     "trains": 1
+    }
+   },
+   "new_families_seconds": 0,
+   "all_seconds": 73.6
+  }
+ },
+ {
+  "tree": "branch",
+  "seed": 1,
+  "candidates": 220,
+  "trained": 7,
+  "wall": 302.7,
+  "stages": {
+   "load": 4,
+   "reference": 7,
+   "generate": 18,
+   "proxies": 30,
+   "seed_selection": 0,
+   "search": 100,
+   "evolution": 0,
+   "equalize": 44,
+   "runs": 100,
+   "hparams": 0,
+   "export": 0
+  },
+  "top_k": [
+   [
+    "top1_dwsep2d",
+    0.49124,
+    30
+   ],
+   [
+    "top2_convnext2d",
+    0.4881,
+    30
+   ],
+   [
+    "top3_resnet2d",
+    0.42972,
+    30
+   ]
+  ],
+  "attribution": {
+   "per_family": {
+    "cnn1d": {
+     "probe": 0.0,
+     "train": 4.1,
+     "probes": 1,
+     "trains": 2
+    },
+    "cnn2d": {
+     "probe": 0.0,
+     "train": 2.0,
+     "probes": 1,
+     "trains": 1
+    },
+    "cnn3d": {
+     "probe": 0.1,
+     "train": 12.8,
+     "probes": 1,
+     "trains": 1
+    },
+    "convnext2d": {
+     "probe": 0.0,
+     "train": 10.8,
+     "probes": 1,
+     "trains": 2
+    },
+    "dwsep2d": {
+     "probe": 0.1,
+     "train": 31.8,
+     "probes": 1,
+     "trains": 3
+    },
+    "resnet2d": {
+     "probe": 0.0,
+     "train": 29.9,
+     "probes": 1,
+     "trains": 3
+    },
+    "tucker_cnn2d": {
+     "probe": 0.0,
+     "train": 4.2,
+     "probes": 1,
+     "trains": 2
+    }
+   },
+   "new_families_seconds": 0,
+   "all_seconds": 95.8
+  }
+ }
+]

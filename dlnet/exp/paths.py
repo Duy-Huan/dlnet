@@ -78,11 +78,12 @@ def is_experiment_branch(branch: str) -> bool:
     return bool(_BRANCH_RE.match(branch or "")) or (branch or "").startswith(ARCHIVE_PREFIX)
 
 
-def ensure_excluded(root: Path | str) -> None:
-    """List `.dlnet/` in `<git-common-dir>/info/exclude`, so `git status` stays clean everywhere."""
+def ensure_excluded(root: Path | str, line: str = EXCLUDE_LINE) -> None:
+    """List `line` (`.dlnet/`) in `<git-common-dir>/info/exclude`, so `git status` stays clean
+    everywhere."""
     exclude = repo.common_git_dir(root) / "info" / "exclude"
     text = exclude.read_text(encoding="utf-8") if exclude.is_file() else ""
-    if EXCLUDE_LINE not in (ln.strip() for ln in text.splitlines()):
+    if line not in (ln.strip() for ln in text.splitlines()):
         exclude.parent.mkdir(parents=True, exist_ok=True)
         sep = "" if (not text or text.endswith("\n")) else "\n"
-        exclude.write_text(f"{text}{sep}{EXCLUDE_LINE}\n", encoding="utf-8")
+        exclude.write_text(f"{text}{sep}{line}\n", encoding="utf-8")

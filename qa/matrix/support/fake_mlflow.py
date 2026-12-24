@@ -13,6 +13,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import posixpath
+import re
 import signal
 import sys
 import threading
@@ -21,6 +23,32 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 API = "/api/2.0/mlflow/"
 ART = "/api/2.0/mlflow-artifacts/artifacts/"
+NAME = re.compile(r"[/\w.\- :]+")
+
+
+def refused(data: dict, params: dict) -> str | None:
+    """Why a real server (checked against MLflow 3.19) answers this `runs/log-batch` with HTTP 400 and
+    INVALID_PARAMETER_VALUE, or None when it takes it; `params` are the ones the run already has."""
+    for field, what in (("metrics", "name"), ("params", "key"), ("tags", "key")):
+        for i, item in enumerate(data.get(field, [])):
+            key = item["key"]
+            bad = f"Invalid value {json.dumps(key)} for parameter '{field}[{i}].{what}' supplied: Names may "
+            if not NAME.fullmatch(key):
+                return bad + ("only contain alphanumerics, underscores (_), dashes (-), periods (.), "
+                              "spaces ( ), colon(:) and slashes (/).")  # fmt: skip
+            if posixpath.normpath(key) != key or key == "." or key.startswith(("..", "/")):
+                return (
+                    bad
+                    + "be treated as files in certain cases, and must not resolve to other names"
+                )
+    new = data.get("params", [])
+    if len(new) > 100:
+        return f"A batch logging request can contain at most 100 params. Got {len(new)} params."
+    if len({p["key"] for p in new}) < len(new):
+        return "Duplicate parameter keys have been submitted"
+    if any(params.get(p["key"], p["value"]) != p["value"] for p in new):
+        return "Changing param values is not allowed."
+    return None
 
 
 class State:
@@ -74,6 +102,9 @@ class State:
         if run is None:
             return 404, {"error_code": "RESOURCE_DOES_NOT_EXIST"}
         if name == "runs/log-batch":
+            why = refused(data, run["params"])
+            if why:
+                return 400, {"error_code": "INVALID_PARAMETER_VALUE", "message": why}
             run["metrics"] += data.get("metrics", [])
             run["params"].update({p["key"]: p["value"] for p in data.get("params", [])})
             run["tags"].update({t["key"]: t["value"] for t in data.get("tags", [])})

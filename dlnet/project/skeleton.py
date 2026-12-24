@@ -176,7 +176,7 @@ import numpy as np
 import torch
 
 from .data import load_arrays, read_splits, split_indices
-from .lib import runinfo
+from .lib import mlflow_log, runinfo
 from .losses import build_loss
 from .metrics import accuracy
 from .models import build_model
@@ -236,9 +236,14 @@ def train(
     va = torch.from_numpy(idx["val"])
     run_dir = runinfo.run_dir(root, exp_id, cfg["seed"])
     run_dir.mkdir(parents=True, exist_ok=True)
+    runinfo.write_config(run_dir, cfg)
     runinfo.explog.update_row(root / runinfo.LOG, exp_id, status="running")
     val_acc = 0.0
-    with open(run_dir / "metrics.jsonl", "w", encoding="utf-8") as log:
+    # with MLFLOW_TRACKING_URI set the same rows go to that server; without it `track` does nothing
+    with (
+        mlflow_log.project_run(run_dir, **runinfo.mlflow_run(root, cfg, state)) as track,
+        open(run_dir / "metrics.jsonl", "w", encoding="utf-8") as log,
+    ):
         for epoch in range(1, int(t["epochs"]) + 1):
             model.train()
             order = tr[torch.randperm(len(tr))]
@@ -255,10 +260,14 @@ def train(
                 val_acc = accuracy(model(xt[va]), yt[va])
             row = {"epoch": epoch, "train_loss": total / len(tr), "val_acc": val_acc}
             log.write(json.dumps(row) + "\\n")
+            log.flush()
+            track.row(row)
     torch.save({"state": model.state_dict(), "in_dim": xt.shape[1], "out_dim": int(yt.max()) + 1},
                run_dir / "model.pt")
+    track.model()  # uploads the weights only with DLNET_MLFLOW_MODEL=1
     return runinfo.finish_run(
-        root, exp_id, cfg=cfg, state=state, metrics={"val_acc": val_acc}, folder=run_dir
+        root, exp_id, cfg=cfg, state=state, metrics={"val_acc": val_acc}, folder=run_dir,
+        mlflow=track.url,
     )
 
 
@@ -285,6 +294,7 @@ def evaluate(
     te = torch.from_numpy(idx["test"])
     with torch.no_grad():
         test_acc = accuracy(model(xt[te]), yt[te])
+    mlflow_log.add_scores(run_dir, {"test_acc": test_acc})
     return runinfo.add_metrics(root, exp_id, {"test_acc": test_acc}, folder=run_dir)
 '''
 
@@ -489,7 +499,7 @@ A long-running research project made with DLNet (`dlnet project new`). Read this
 ## Layout
 
 - `src/__PKG__/`: code. `data.py`, `models/`, `losses.py`, `metrics.py`, `training.py`; `lib/` holds
-  the log, manifest and run helpers copied from DLNet (stdlib + PyYAML; do not edit by hand).
+  the log, manifest, run and MLflow helpers copied from DLNet (stdlib + PyYAML; do not edit by hand).
 - `configs/base.yaml` and `configs/exp/E0NN.yaml`: one config file per experiment ID.
 - `data/` (ignored except `README.md`, `manifest.json`), `splits/` (fixed), `runs/` (ignored).
 - `experiments/LOG.md`: one markdown table, columns ID, hypothesis, config, commit, data, result,
@@ -505,6 +515,8 @@ A long-running research project made with DLNet (`dlnet project new`). Read this
   decision and a commit of its own. Statistics come from the training rows only.
 - Compare experiments on the same seeds, at least 3: `dlnet exp validate` needs them.
 - In an experiment worktree start `python scripts/train.py` of that folder: it runs that code.
+- With `MLFLOW_TRACKING_URI` set (`dlnet exp train` sets it after `dlnet mlflow set`) every seed is
+  recorded on that server and the `mlflow` cell of the log links it; without it nothing changes.
 - Look at the test split once, with `scripts/eval.py`, after the model is fixed.
 - A number in the paper must trace to a log row: ID, commit, data hash.
 - The order of an experiment: edit and commit (config and code), `dlnet project check` and
@@ -648,7 +660,8 @@ train: {epochs: 2}
 
 
 @pytest.fixture
-def scratch(tmp_path):
+def scratch(tmp_path, monkeypatch):
+    monkeypatch.delenv("MLFLOW_TRACKING_URI", raising=False)  # a test is not a run to record
     for rel in ("configs", "splits"):
         shutil.copytree(ROOT / rel, tmp_path / rel)
     (tmp_path / "splits" / "smoke.json").write_text(

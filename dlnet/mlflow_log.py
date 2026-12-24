@@ -2,6 +2,7 @@
 
 This file is copied verbatim into every exported package next to `core.py`, which imports it
 optionally: a package without it, or a run without MLFLOW_TRACKING_URI, trains exactly as before.
+A research project (`dlnet project new`) has it in `lib/` and calls `project_run` and `add_scores`.
 
 Switched on by the environment (what `dlnet mlflow set` writes for the jobs it starts):
 
@@ -20,6 +21,7 @@ so a resumed run goes on in the same MLflow run without repeating a step.
 from __future__ import annotations
 
 import base64
+import functools
 import http.client
 import json
 import math
@@ -36,9 +38,11 @@ from pathlib import Path
 TIMEOUT = 3.0
 API = "/api/2.0/mlflow/"
 ARTIFACTS = "/api/2.0/mlflow-artifacts/artifacts/"
-EPOCH_KEYS = ("train_loss", "val", "lr", "seconds", "gpu_mem_mb")
 FILES = ("config.yaml", "report.md", "metrics.jsonl")
+STATE = "mlflow.json"
+OFF: dict = {"uri": "", "experiment": "", "headers": {}}
 MAX_PARAMS = 100
+MAX_NAME = 250
 
 
 class MlflowError(Exception):
@@ -90,7 +94,7 @@ def request(cfg, method, path, body=None, raw=None, timeout=TIMEOUT) -> dict:
                 "auth", f"{cfg['uri']} refused the credentials (HTTP {e.code})"
             ) from None
         raise MlflowError(
-            "server", f"{cfg['uri']} answered HTTP {e.code} to {method} {path}"
+            "server", f"{cfg['uri']} answered HTTP {e.code} to {method} {path}{_said(e)}"
         ) from None
     except (OSError, ValueError, http.client.HTTPException) as e:
         raise MlflowError("unreachable", f"{cfg['uri']} did not answer: {e}") from None
@@ -98,6 +102,15 @@ def request(cfg, method, path, body=None, raw=None, timeout=TIMEOUT) -> dict:
         return json.loads(text) if text.strip() else {}
     except ValueError:
         raise MlflowError("server", f"{cfg['uri']} sent a reply that is not JSON") from None
+
+
+def _said(e: urllib.error.HTTPError) -> str:
+    """`: <the server's own explanation>` of a refusal, `""` when it gave none."""
+    try:
+        text = str(json.loads(e.read())["message"])
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+        return ""
+    return ": " + " ".join(text.split())[:300]
 
 
 def experiment_id(cfg, name: str) -> str:
@@ -153,10 +166,17 @@ def run_url(uri: str, exp_id: str, run_id: str) -> str:
     return f"{uri}/#/experiments/{exp_id}/runs/{run_id}"
 
 
+def clean_name(name) -> str:
+    """`name` as a server accepts it for a parameter or a metric (HTTP 400 otherwise): letters, digits
+    and `_ - . : /` or a space, no empty, `.` or `..` part between slashes, at most 250 characters."""
+    text = re.sub(r"[^\w\-. :/]", "_", str(name))[:MAX_NAME]
+    return "/".join(x for x in text.split("/") if x not in ("", ".", "..")) or "_"
+
+
 def metric_list(prefix: str, scores, step: int) -> list[dict]:
     """[{key, value, timestamp, step}] of the finite numbers in a dict, keys named `<prefix>_<key>` (or `<key>`)."""
     ts = _ms()
-    return [{"key": f"{prefix}_{k}" if prefix else k, "value": float(v), "timestamp": ts, "step": step}
+    return [{"key": clean_name(f"{prefix}_{k}" if prefix else k), "value": float(v), "timestamp": ts, "step": step}
             for k, v in (scores or {}).items() if _number(v)]  # fmt: skip
 
 
@@ -172,13 +192,34 @@ def _number(v) -> bool:
 
 
 def config_params(path: Path) -> dict:
-    """`key: value` pairs of a config.yaml as flat params ("a.b" for a nested key). Lists are skipped."""
-    out: dict = {}
+    """`key: value` pairs of a config.yaml as flat params ("a.b" for a nested key). Lists are skipped.
+    The file is JSON text (what DLNet writes) or plain YAML (what a person may turn it into)."""
     if not path.exists():
-        return out
+        return {}
+    text = path.read_text(encoding="utf-8")
+    try:
+        cfg = json.loads(text)
+    except ValueError:
+        cfg = None
+    pairs = _flat(cfg) if isinstance(cfg, dict) else _yaml_pairs(text)
+    return {clean_name(k): v[:250] for k, v in list(pairs.items())[:MAX_PARAMS]}
+
+
+def _flat(cfg: dict, prefix: str = "") -> dict:
+    out: dict = {}
+    for k, v in cfg.items():
+        if isinstance(v, dict):
+            out.update(_flat(v, f"{prefix}{k}."))
+        elif not isinstance(v, list):
+            out[f"{prefix}{k}"] = v if isinstance(v, str) else json.dumps(v)
+    return out
+
+
+def _yaml_pairs(source: str) -> dict:
+    out: dict = {}
     stack: list = []
     skip = None  # indent of the key whose list is being skipped
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in source.splitlines():
         text = line.strip()
         indent = len(line) - len(line.lstrip())
         if not text or text.startswith("#"):
@@ -198,8 +239,8 @@ def config_params(path: Path) -> dict:
         if not value:
             stack.append((indent, key.strip()))
         else:
-            out[".".join([*(s[1] for s in stack), key.strip()])] = value[:250]
-    return dict(list(out.items())[:MAX_PARAMS])
+            out[".".join([*(s[1] for s in stack), key.strip()])] = value
+    return out
 
 
 def git_sha(folder: Path) -> str | None:
@@ -256,121 +297,182 @@ def tracker(folder, resume: bool = False, package=None, env=None, tags=None):
     return _TRACKERS[key]
 
 
+def project_run(folder, name: str, experiment: str, tags: dict) -> Tracker:
+    """The run of one seed of a research project, `with project_run(...) as run: run.row(...)`: closed
+    as FINISHED at the end, FAILED after an exception, KILLED after Ctrl-C. Always a new run: training
+    starts again from the first epoch. Without a server it does nothing. `experiment` is where it goes
+    unless MLFLOW_EXPERIMENT_NAME names another."""
+    folder = Path(folder)
+    (folder / STATE).unlink(missing_ok=True)  # it names the run of the model that is replaced now
+    cfg = settings({"MLFLOW_EXPERIMENT_NAME": experiment, **os.environ})
+    run = Tracker(folder, cfg or OFF, False, folder, {"dlnet.trial_id": name, **tags})
+    run.off = cfg is None
+    run.later = f"the training goes on; its numbers stay in {folder / 'metrics.jsonl'}"
+    return run
+
+
+def add_scores(folder, scores: dict) -> None:
+    """Scores found after the training (`test_acc`), added to the MLflow run of `folder` if it has one."""
+    folder = Path(folder)
+    cfg = settings()
+    if cfg is not None:
+        run = Tracker(folder, cfg, True, folder)
+        run.later = f"the scores stay in {folder / 'run.json'}"
+        run.scores(scores)
+
+
+def _guarded(method):
+    """Tracking never stops training: whatever goes wrong is one warning and switches it off."""
+
+    @functools.wraps(method)
+    def call(self, *args) -> None:
+        if self.off:
+            return
+        try:
+            method(self, *args)
+        except MlflowError as e:
+            self._fail(e)
+        except (
+            OSError,
+            LookupError,
+            TypeError,
+            ValueError,
+        ) as e:  # an answer of another shape, a full disk
+            self._fail(MlflowError("server", f"{self.cfg['uri']}: {type(e).__name__}: {e}"))
+
+    return call
+
+
 class Tracker:
     def __init__(
         self, folder: Path, cfg: dict, resume: bool, package: Path, tags: dict | None = None
     ):
         self.folder, self.cfg, self.package, self.tags = folder, cfg, package, tags or {}
+        self.later = "the run goes on; `dlnet mlflow sync` records it later"
         self.off = False
         self.error: MlflowError | None = None
         self.state: dict = {}
         if resume:
             try:
-                self.state = json.loads((folder / "mlflow.json").read_text(encoding="utf-8"))
+                self.state = json.loads((folder / STATE).read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 self.state = {}
         if self.state.get("uri") != cfg["uri"]:
             self.state = {}
 
+    @property
+    def url(self) -> str:
+        """The page of the run on the server, `""` when there is none."""
+        return str(self.state.get("url") or "")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, value, trace) -> None:
+        if kind is None:
+            self.final({})
+        else:
+            self.end("KILLED" if issubclass(kind, KeyboardInterrupt) else "FAILED")
+
     # -- plumbing
     def _save(self) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
-        tmp = self.folder / f"mlflow.json.{os.getpid()}.tmp"
+        tmp = self.folder / f"{STATE}.{os.getpid()}.tmp"
         tmp.write_text(json.dumps(self.state), encoding="utf-8")
-        os.replace(tmp, self.folder / "mlflow.json")
+        os.replace(tmp, self.folder / STATE)
 
     def _fail(self, e: MlflowError) -> None:
         self.off, self.error = True, e
-        hint = (" (check the token or user name in `dlnet mlflow set`)" if e.kind == "auth"
-                else " (the run goes on; `dlnet mlflow sync` records it later)")  # fmt: skip
+        hint = ("check the token or user name in `dlnet mlflow set`" if e.kind == "auth"
+                else self.later)  # fmt: skip
         print(
-            f"warning: MLflow tracking is off for this run: {e}{hint}", file=sys.stderr, flush=True
+            f"warning: MLflow tracking is off for this run: {e} ({hint})",
+            file=sys.stderr,
+            flush=True,
         )
 
-    def _run(self) -> str | None:
-        """The id of the run, created on first use; None when it cannot be created."""
-        if self.state.get("run_id"):
-            return self.state["run_id"]
-        env = os.environ
-        tags = {"dlnet.trial_id": env.get("DLNET_TRIAL_ID") or self.folder.name,
-                "dlnet.package": env.get("DLNET_PACKAGE") or self.package.name}  # fmt: skip
-        sha = git_sha(self.package)
-        if sha:
-            tags["mlflow.source.git.commit"] = sha
-        if env.get("MLFLOW_PARENT_RUN_ID"):
-            tags["mlflow.parentRunId"] = env["MLFLOW_PARENT_RUN_ID"]
-        tags.update(exp_tags(env, Path.cwd()))
-        tags.update(self.tags)
-        try:
+    def _run(self) -> str:
+        """The id of the run, created on first use, with the parameters of config.yaml."""
+        if not self.state.get("run_id"):
+            env = os.environ
+            tags = {"dlnet.trial_id": env.get("DLNET_TRIAL_ID") or self.folder.name,
+                    "dlnet.package": env.get("DLNET_PACKAGE") or self.package.name}  # fmt: skip
+            sha = git_sha(self.package)
+            if sha:
+                tags["mlflow.source.git.commit"] = sha
+            if env.get("MLFLOW_PARENT_RUN_ID"):
+                tags["mlflow.parentRunId"] = env["MLFLOW_PARENT_RUN_ID"]
+            tags.update(exp_tags(env, Path.cwd()))
+            tags.update(self.tags)
             exp = experiment_id(self.cfg, self.cfg["experiment"])
-            info = create_run(self.cfg, exp, tags["dlnet.trial_id"], tags)
-            params = [
-                {"key": k, "value": v}
-                for k, v in config_params(self.package / "config.yaml").items()
-            ]
-            if params:
-                log_batch(self.cfg, info["run_id"], params=params)
+            run = create_run(self.cfg, exp, tags["dlnet.trial_id"], tags)["run_id"]
+            self.state = {"uri": self.cfg["uri"], "experiment_id": exp, "run_id": run, "last_step": 0,
+                          "url": run_url(self.cfg["uri"], exp, run), "finished": False}  # fmt: skip
+            self._save()  # before anything else can fail: `sync` and a resumed run go on in this run
+        if not self.state.get("params"):
+            self._params(self.state["run_id"])
+            self.state["params"] = True
+            self._save()
+        return self.state["run_id"]
+
+    def _params(self, run: str) -> None:
+        params = config_params(self.package / "config.yaml")
+        if not params:
+            return
+        try:
+            log_batch(self.cfg, run, params=[{"key": k, "value": v} for k, v in params.items()])
         except MlflowError as e:
-            self._fail(e)
-            return None
-        self.state = {"uri": self.cfg["uri"], "experiment_id": exp, "run_id": info["run_id"], "last_step": 0,
-                      "url": run_url(self.cfg["uri"], exp, info["run_id"]), "finished": False}  # fmt: skip
-        self._save()
-        return info["run_id"]
+            if e.kind != "server":
+                raise
+            print(f"warning: MLflow did not take the parameters of this run: {e}", file=sys.stderr, flush=True)  # fmt: skip
 
     # -- what core.py calls
+    @_guarded
     def row(self, row: dict) -> None:
         """One line of metrics.jsonl: an epoch row, or the closing row ({"final": true, ...})."""
         if row.get("final"):
             return self.final(row)
         step = int(row.get("epoch") or 0)
-        if self.off or step <= self.state.get("last_step", 0):
+        if step <= self.state.get("last_step", 0):
             return
         run = self._run()
-        if run is None:
-            return
-        metrics = metric_list("", {k: row.get(k) for k in EPOCH_KEYS}, step)
-        try:
-            log_batch(self.cfg, run, metrics=metrics)
-        except MlflowError as e:
-            self._fail(e)
-            return
-        self.state["last_step"] = step
+        metrics = metric_list("", {k: v for k, v in row.items() if k != "epoch"}, step)
+        log_batch(self.cfg, run, metrics=metrics)
+        self.state.update(last_step=step, finished=False)  # a run closed as KILLED may be resumed
         self._save()
 
+    @_guarded
     def final(self, row: dict) -> None:
         """The closing row: val_* and test_* scores, the files, and the run is set to FINISHED."""
-        if self.off or self.state.get("finished"):
+        if self.state.get("finished") and self.state.get("status", "FINISHED") == "FINISHED":
             return
         run = self._run()
-        if run is None:
-            return
         step = self.state.get("last_step", 0)
         metrics = metric_list("val", row.get("val"), step) + metric_list(
             "test", row.get("test"), step
         )
         metrics += metric_list("", {"params": row.get("params")}, step)
-        try:
-            log_batch(self.cfg, run, metrics=metrics)
-            for path, name in self.files():
-                upload(self.cfg, self.state["experiment_id"], run, path, name)
-            finish_run(self.cfg, run)
-        except MlflowError as e:
-            self._fail(e)
-            return
-        self.state["finished"] = True
-        self._save()
+        log_batch(self.cfg, run, metrics=metrics)
+        for path, name in self.files():
+            upload(self.cfg, self.state["experiment_id"], run, path, name)
+        self._close("FINISHED")
 
+    @_guarded
+    def scores(self, scores: dict) -> None:
+        """Metrics for a run that exists already, also after it was closed."""
+        if self.state.get("run_id"):
+            step = self.state.get("last_step", 0)
+            log_batch(self.cfg, self.state["run_id"], metrics=metric_list("", scores, step))
+
+    @_guarded
     def end(self, status: str) -> None:
         """Close a run whose training never wrote a closing row (FAILED or KILLED)."""
-        if self.off or self.state.get("finished") or not self.state.get("run_id"):
-            return
-        try:
-            finish_run(self.cfg, self.state["run_id"], status)
-        except MlflowError as e:
-            self._fail(e)
-            return
-        self.state["finished"] = True
+        if self.state.get("run_id") and not self.state.get("finished"):
+            self._close(status)
+
+    def _close(self, status: str) -> None:
+        finish_run(self.cfg, self.state["run_id"], status)
+        self.state.update(finished=True, status=status)
         self._save()
 
     def files(self) -> list:
@@ -384,13 +486,10 @@ class Tracker:
                     break
         return found
 
+    @_guarded
     def model(self) -> None:
         """Upload the weights (model.pt) when DLNET_MLFLOW_MODEL=1; core.save_artifacts calls it."""
         weights = self.package / "model.pt"
-        if self.off or os.environ.get("DLNET_MLFLOW_MODEL") != "1" or not self.state.get("run_id") \
-                or not weights.is_file():  # fmt: skip
-            return
-        try:
+        if os.environ.get("DLNET_MLFLOW_MODEL") == "1" and self.state.get("run_id") \
+                and weights.is_file():  # fmt: skip
             upload(self.cfg, self.state["experiment_id"], self.state["run_id"], weights)
-        except MlflowError as e:
-            self._fail(e)

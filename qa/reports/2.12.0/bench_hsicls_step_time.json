@@ -1,0 +1,153 @@
+{
+ "args": {
+  "data": null,
+  "gt": null,
+  "time_only": true,
+  "bands": [
+   30,
+   100,
+   200,
+   300
+  ],
+  "batch": 64,
+  "reps": 5,
+  "pca": 30,
+  "patch": 9,
+  "split": "pixel",
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "epochs": 20,
+  "entries": [
+   "resnet2d",
+   "vmamba:width=32",
+   "vim_hsi",
+   "spectralformer:depth=3",
+   "spectral_moe"
+  ],
+  "out": "/scr/time.json"
+ },
+ "rows": [
+  {
+   "label": "resnet2d",
+   "bands": 30,
+   "params": 166416,
+   "step_seconds": 0.104
+  },
+  {
+   "label": "resnet2d",
+   "bands": 100,
+   "params": 206736,
+   "step_seconds": 0.193
+  },
+  {
+   "label": "resnet2d",
+   "bands": 200,
+   "params": 264336,
+   "step_seconds": 0.19
+  },
+  {
+   "label": "resnet2d",
+   "bands": 300,
+   "params": 321936,
+   "step_seconds": 0.198
+  },
+  {
+   "label": "vmamba:width=32",
+   "bands": 30,
+   "params": 67664,
+   "step_seconds": 6.921
+  },
+  {
+   "label": "vmamba:width=32",
+   "bands": 100,
+   "params": 87824,
+   "step_seconds": 3.874
+  },
+  {
+   "label": "vmamba:width=32",
+   "bands": 200,
+   "params": 116624,
+   "step_seconds": 6.7
+  },
+  {
+   "label": "vmamba:width=32",
+   "bands": 300,
+   "params": 145424,
+   "step_seconds": 6.178
+  },
+  {
+   "label": "vim_hsi",
+   "bands": 30,
+   "params": 100240,
+   "step_seconds": 1.798
+  },
+  {
+   "label": "vim_hsi",
+   "bands": 100,
+   "params": 104720,
+   "step_seconds": 4.723
+  },
+  {
+   "label": "vim_hsi",
+   "bands": 200,
+   "params": 111120,
+   "step_seconds": 8.992
+  },
+  {
+   "label": "vim_hsi",
+   "bands": 300,
+   "error": "vim_block: the selective scan is sequential, length 300 > 256 (reduce the patch size or th"
+  },
+  {
+   "label": "spectralformer:depth=3",
+   "bands": 30,
+   "params": 74185,
+   "step_seconds": 0.098
+  },
+  {
+   "label": "spectralformer:depth=3",
+   "bands": 100,
+   "params": 97215,
+   "step_seconds": 0.398
+  },
+  {
+   "label": "spectralformer:depth=3",
+   "bands": 200,
+   "params": 164115,
+   "step_seconds": 1.105
+  },
+  {
+   "label": "spectralformer:depth=3",
+   "bands": 300,
+   "params": 271015,
+   "step_seconds": 1.101
+  },
+  {
+   "label": "spectral_moe",
+   "bands": 30,
+   "params": 174864,
+   "step_seconds": 0.107
+  },
+  {
+   "label": "spectral_moe",
+   "bands": 100,
+   "params": 179344,
+   "step_seconds": 0.403
+  },
+  {
+   "label": "spectral_moe",
+   "bands": 200,
+   "params": 185744,
+   "step_seconds": 1.104
+  },
+  {
+   "label": "spectral_moe",
+   "bands": 300,
+   "params": 192144,
+   "step_seconds": 2.197
+  }
+ ]
+}

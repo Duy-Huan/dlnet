@@ -1,0 +1,191 @@
+=== base seed 0 17:19:51
+[gate-slot] got slot 1 17:19:51
+[device] cpu, precision float32 (--device, --amp)
+[threads] 5 (of 16 CPUs; --threads to change)
+[budget] 5m = 300s
+[plugin] hsi  data=/data/Indian_pines_corrected.mat
+[warning] With a block split (--split block) validation and test are different spatial blocks, so the validation ranking may not transfer to test (different areas can differ in class mix and spectra). Check it: repeat the design with another --seed (a different block layout) and trust the test margin only if the top-1 stays the same.
+[load] task=classification features=30 classes=16 seed=0
+[profile] {'primary_metric': 'accuracy (OA); also AA, Kappa', 'cube_shape': [145, 145, 200], 'n_classes': 16, 'n_train': 761, 'n_val': 148, 'n_test': 3806, 'n_features': 30, 'patch': 9, 'split': 'block', 'frac': [0.25, 0.1, 0.65], 'dropped_by_margin': 5534, 'pca_energy_kept': 0.9834, 'multilinear_rank_99': [103, 92, 25], 'multilinear_rank_levels': {'0.9': [25, 23, 2], '0.95': [46, 40, 6], '0.99': [103, 92, 25]}, 'intrinsic_dim': 9.35, 'scaling_exponent_hat': 0.428, 'intrinsic_dim_estimators': {'twonn': {'mean': 9.305, 'std': 0.284}, 'mle': {'mean': 8.762, 'std': 0.142}, 'value': 9.033, 'rel_disagreement': 0.06, 'stable': True}, 'capacity_hint': {'min_width': 32, 'scaling_exponent': 0.443, 'used_for_pruning': False}, 'classes_missing_train': [0, 3, 8], 'classes_missing_test': [6, 8], 'max_params': 380500, 'problem_spec': {'independent_unit': 'labelled pixel (--split pixel) or spatial block (--split block)', 'size': {'n_train': 761, 'n_val': 148, 'n_test': 3806}, 'structure': {'modality': 'hsi', 'shape': [30]}, 'noise_estimate': {'val_sampling_noise': 0.0411, 'basis': 'binomial standard error of one validation score, worst case p = 0.5', 'n_val': 148}}}
+[warning] With a block split (--split block) validation and test are different spatial blocks, so the validation ranking may not transfer to test (different areas can differ in class mix and spectra). Check it: repeat the design with another --seed (a different block layout) and trust the test margin only if the top-1 stays the same.
+[warning] With a block split (--split block) validation and test are different spatial blocks, so the validation ranking may not transfer to test (different areas can differ in class mix and spectra). Check it: repeat the design with another --seed (a different block layout) and trust the test margin only if the top-1 stays the same.
+[cv] ranking finalists on 3 different splits
+[cv] warning: this data type has no shared test set across splits; test numbers are optimistic
+[reference] classical baselines on the same split(s)
+[reference] svm_rbf_spectral_spatial   val=0.2720
+[reference] random_forest_spectral     val=0.2694
+[reference] svm_rbf_spectral           val=0.2590
+[reference] random_forest_spectral_spatial val=0.2472
+[zoo] 12 architectures from the module zoo (preset, random)
+[cost] 188 candidates; FLOPs/sample min 29,200 median 7,456,832 max 53,411,328
+[generate] 188 valid candidates from families ['afno2d', 'cnn1d', 'cnn2d', 'cnn3d', 'composed', 'convnext2d', 'dwsep2d', 'fahm', 'fcanet2d', 'ffc2d', 'fno2d', 'fourier_ss', 'gfnet2d', 'hybridsn', 'mambahsi', 'mambahsi_plus', 'resnet2d', 'spec_fft2d', 'spec_transformer', 'ssftt', 'ssrn', 'tucker_cnn2d', 'zoo_basic_block', 'zoo_basic_block_eca', 'zoo_basic_block_lsnet_block_mbconv', 'zoo_bottleneck_repvgg_block_sk_conv', 'zoo_convnext_block', 'zoo_dw_sep_ffc_block_ghost_bottleneck', 'zoo_dw_sep_non_local_split_attn', 'zoo_fox_block_mamba2_block_patchify', 'zoo_patchify_retention_block', 'zoo_preact_block', 'zoo_regnet_block', 'zoo_unet_res_block']
+[search] 188 candidates, rungs=(4, 12, 30)
+[seeds] -1 global_attention: 761 training images: global attention needs much data
+[seeds] 188/188 candidates, rankers ['prior']; first: ['cnn1d', 'cnn1d', 'cnn1d', 'cnn1d', 'cnn1d']
+[search] rung 1 (4 ep): kept 6; best val=0.3919
+[search] rung 2 (12 ep): kept 5; best val=0.3378
+[search] rung 3 (30 ep): kept 4; best val=0.2770
+[cost] 8 candidates; FLOPs/sample min 1,363,904 median 7,797,760 max 11,945,216
+[evolve] generation 1: 8 children of ['fourier_ss', 'cnn2d', 'spec_fft2d']
+[search] 8 candidates, rungs=(4, 12, 30)
+[search] rung 1 (4 ep): kept 6; best val=0.4257
+[search] rung 2 (12 ep): kept 3; best val=0.3581
+[search] rung 3 (30 ep): kept 1; best val=0.2838
+[equalize] zoo_nin_block_spectral_rfft: trained on to 30 epochs, val=0.3778
+[hparams] estimating lr / batch size / weight decay for the finalists
+[warning] With a block split (--split block) validation and test are different spatial blocks, so the validation ranking may not transfer to test (different areas can differ in class mix and spectra). Check it: repeat the design with another --seed (a different block layout) and trust the test margin only if the top-1 stays the same.
+[warning] Some models were trained only once: their +/- is the sampling error of the validation set, not run-to-run noise. A larger --budget repeats the finalists.
+[warning] The Top-K models have different numbers of runs ([1, 2]): compare their means with care.
+[warning] Optimistic test numbers: the extra splits of this data type re-split all rows, so some test rows were used to select the architecture and epochs. The beats-reference verdict does not use them (needs a single split). Run with --cv-splits 1 for an honest test.
+[warning] Only 13 of 188 candidates could be trained within the budget; raise --budget, or lower --zoo / --per-family, or use --seeds N.
+[proxies] Spearman with rung-1 validation (n=13): {'naswot': 0.25, 'synflow': 0.25, 'grad_norm': 0.179, 'snip': 0.286, 'zico': 0.607, 'params': 0.413, 'seed_prior': None}
+[budget] load 3.2s/0ep, reference 8.2s/0ep, generate 17.6s/0ep, proxies 30.5s/0ep, seed_selection 0.0s/0ep, search 102.8s/164ep, evolution 85.9s/78ep, equalize 39.3s/48ep, runs 0.9s/0ep, hparams 0.0s/0ep, export 0.0s/0ep
+[notebook] /scr/out_base_s0/baselines.ipynb and architecture.svg in 3 package(s)
+[latex] /scr/out_base_s0/results.tex
+[done] 289s  -> /scr/out_base_s0/leaderboard.md
+[verdict] beats_reference=False val_margin=0.1058 test_margin=0.06578
+ATTRIBUTION {"per_family": {"afno2d": {"probe": 0.1, "train": 11.9, "probes": 1, "trains": 3}, "cnn1d": {"probe": 0.0, "train": 1.1, "probes": 1, "trains": 1}, "cnn2d": {"probe": 0.1, "train": 12.6, "probes": 1, "trains": 3}, "cnn3d": {"probe": 0.0, "train": 4.1, "probes": 1, "trains": 1}, "convnext2d": {"probe": 0.0, "train": 2.4, "probes": 1, "trains": 1}, "dwsep2d": {"probe": 0.0, "train": 3.5, "probes": 1, "trains": 1}, "fcanet2d": {"probe": 0.1, "train": 1.4, "probes": 1, "trains": 1}, "ffc2d": {"probe": 0.1, "train": 0.0, "probes": 1, "trains": 0}, "fourier_ss": {"probe": 0.0, "train": 23.8, "probes": 1, "trains": 3}, "gfnet2d": {"probe": 0.1, "train": 2.0, "probes": 1, "trains": 1}, "resnet2d": {"probe": 0.1, "train": 2.1, "probes": 1, "trains": 1}, "spec_fft2d": {"probe": 0.0, "train": 12.7, "probes": 1, "trains": 3}, "ssrn": {"probe": 0.1, "train": 13.6, "probes": 1, "trains": 2}, "tucker_cnn2d": {"probe": 0.0, "train": 1.6, "probes": 1, "trains": 1}, "zoo_convnext_block_preact_block": {"probe": 0.2, "train": 0.0, "probes": 1, "trains": 0}, "zoo_dw_sep_moe": {"probe": 0.1, "train": 16.4, "probes": 1, "trains": 2}, "zoo_gated_cnn_block_spectral_rfft": {"probe": 0.1, "train": 6.1, "probes": 1, "trains": 1}, "zoo_gfnet_block_eca_spectral_gf": {"probe": 0.0, "train": 5.4, "probes": 1, "trains": 1}, "zoo_gfnet_block_spectral_gf": {"probe": 0.0, "train": 27.6, "probes": 1, "trains": 3}, "zoo_moe_spectral_rfft": {"probe": 0.0, "train": 3.1, "probes": 1, "trains": 1}, "zoo_nin_block_spectral_rfft": {"probe": 0.0, "train": 7.4, "probes": 1, "trains": 2}}, "new_families_seconds": 0, "all_seconds": 160.0}
+[gate-slot] done rc=0 17:24:43
+=== branch seed 0 17:24:43
+[gate-slot] got slot 1 17:24:43
+[device] cpu, precision float32 (--device, --amp)
+[threads] 3 (of 16 CPUs; --threads to change)
+[budget] 5m = 300s
+[plugin] hsi  data=/data/Indian_pines_corrected.mat
+[warning] With a block split (--split block) validation and test are different spatial blocks, so the validation ranking may not transfer to test (different areas can differ in class mix and spectra). Check it: repeat the design with another --seed (a different block layout) and trust the test margin only if the top-1 stays the same.
+[load] task=classification features=30 classes=16 seed=0
+[profile] {'primary_metric': 'accuracy (OA); also AA, Kappa', 'cube_shape': [145, 145, 200], 'n_classes': 16, 'n_train': 761, 'n_val': 148, 'n_test': 3806, 'n_features': 30, 'patch': 9, 'split': 'block', 'frac': [0.25, 0.1, 0.65], 'dropped_by_margin': 5534, 'pca_energy_kept': 0.9834, 'multilinear_rank_99': [103, 92, 25], 'multilinear_rank_levels': {'0.9': [25, 23, 2], '0.95': [46, 40, 6], '0.99': [103, 92, 25]}, 'intrinsic_dim': 9.35, 'scaling_exponent_hat': 0.428, 'intrinsic_dim_estimators': {'twonn': {'mean': 9.305, 'std': 0.284}, 'mle': {'mean': 8.762, 'std': 0.142}, 'value': 9.033, 'rel_disagreement': 0.06, 'stable': True}, 'capacity_hint': {'min_width': 32, 'scaling_exponent': 0.443, 'used_for_pruning': False}, 'classes_missing_train': [0, 3, 8], 'classes_missing_test': [6, 8], 'max_params': 380500, 'problem_spec': {'independent_unit': 'labelled pixel (--split pixel) or spatial block (--split block)', 'size': {'n_train': 761, 'n_val': 148, 'n_test': 3806}, 'structure': {'modality': 'hsi', 'shape': [30]}, 'noise_estimate': {'val_sampling_noise': 0.0411, 'basis': 'binomial standard error of one validation score, worst case p = 0.5', 'n_val': 148}}}
+[warning] With a block split (--split block) validation and test are different spatial blocks, so the validation ranking may not transfer to test (different areas can differ in class mix and spectra). Check it: repeat the design with another --seed (a different block layout) and trust the test margin only if the top-1 stays the same.
+[warning] With a block split (--split block) validation and test are different spatial blocks, so the validation ranking may not transfer to test (different areas can differ in class mix and spectra). Check it: repeat the design with another --seed (a different block layout) and trust the test margin only if the top-1 stays the same.
+[cv] ranking finalists on 3 different splits
+[cv] warning: this data type has no shared test set across splits; test numbers are optimistic
+[reference] classical baselines on the same split(s)
+[reference] svm_rbf_spectral_spatial   val=0.2720
+[reference] random_forest_spectral     val=0.2694
+[reference] svm_rbf_spectral           val=0.2590
+[reference] random_forest_spectral_spatial val=0.2472
+[zoo] 12 architectures from the module zoo (preset, random)
+[cost] 220 candidates; FLOPs/sample min 82,624 median 7,456,832 max 53,411,328
+[generate] 220 valid candidates from families ['afno2d', 'cnn1d', 'cnn2d', 'cnn3d', 'composed', 'convnext2d', 'dwsep2d', 'fahm', 'fcanet2d', 'ffc2d', 'fno2d', 'fourier_ss', 'gfnet2d', 'hybridsn', 'mambahsi', 'mambahsi_plus', 'resnet2d', 'spec_fft2d', 'spec_transformer', 'spectral_moe', 'spectralformer', 'ssftt', 'ssrn', 'tucker_cnn2d', 'vim_hsi', 'vmamba', 'zoo_basic_block', 'zoo_basic_block_eca', 'zoo_basic_block_ghost_bottleneck_inception_next_block', 'zoo_bottleneck_dw_sep_mobilevitv2_block', 'zoo_convnext_block', 'zoo_convnext_block_fused_mbconv_ghost_bottleneck', 'zoo_dw_sep_fused_mbconv_mbconv', 'zoo_ghost_bottleneck_mobilevitv2_block_split_attn', 'zoo_mbconv_res2net_block', 'zoo_preact_block', 'zoo_regnet_block', 'zoo_unet_res_block']
+[seeds] -1 global_attention: 761 training images: global attention needs much data
+[seeds] 220/220 candidates, rankers ['prior']; first: ['cnn1d', 'cnn1d', 'cnn1d', 'cnn1d', 'cnn1d']
+[search] 220 candidates, rungs=(4, 12, 30)
+[search] rung 1 (4 ep): kept 7; best val=0.4257
+[search] rung 2 (12 ep): kept 6; best val=0.4662
+[search] rung 3 (30 ep): kept 4; best val=0.2703
+[cost] 8 candidates; FLOPs/sample min 3,536,768 median 7,474,176 max 15,612,032
+[evolve] generation 1: 8 children of ['zoo_preact_block', 'zoo_basic_block', 'fourier_ss']
+[search] 8 candidates, rungs=(4, 12, 30)
+[search] rung 1 (4 ep): kept 6; best val=0.4459
+[search] rung 2 (12 ep): kept 6; best val=0.4392
+[search] rung 3 (30 ep): kept 6; best val=0.4865
+[equalize] cnn2d: trained on to 30 epochs, val=0.3108
+[equalize] zoo_basic_block: trained on to 30 epochs, val=0.3041
+[hparams] estimating lr / batch size / weight decay for the finalists
+[warning] With a block split (--split block) validation and test are different spatial blocks, so the validation ranking may not transfer to test (different areas can differ in class mix and spectra). Check it: repeat the design with another --seed (a different block layout) and trust the test margin only if the top-1 stays the same.
+[warning] Some models were trained only once: their +/- is the sampling error of the validation set, not run-to-run noise. A larger --budget repeats the finalists.
+[warning] The Top-K models have different numbers of runs ([1, 2, 3]): compare their means with care.
+[warning] Optimistic test numbers: the extra splits of this data type re-split all rows, so some test rows were used to select the architecture and epochs. The beats-reference verdict does not use them (needs a single split). Run with --cv-splits 1 for an honest test.
+[warning] Only 20 of 220 candidates could be trained within the budget; raise --budget, or lower --zoo / --per-family, or use --seeds N.
+[proxies] Spearman with rung-1 validation (n=20): {'naswot': 0.166, 'synflow': 0.236, 'grad_norm': 0.143, 'snip': 0.363, 'zico': 0.297, 'params': 0.519, 'seed_prior': None}
+[budget] load 2.5s/0ep, reference 8.2s/0ep, generate 22.0s/0ep, proxies 32.1s/0ep, seed_selection 0.0s/0ep, search 98.6s/208ep, evolution 83.0s/218ep, equalize 9.7s/36ep, runs 44.9s/120ep, hparams 0.0s/0ep, export 0.0s/0ep
+[notebook] /scr/out_branch_s0/baselines.ipynb and architecture.svg in 3 package(s)
+[latex] /scr/out_branch_s0/results.tex
+[done] 301s  -> /scr/out_branch_s0/leaderboard.md
+[verdict] beats_reference=False val_margin=0.13682 test_margin=-0.00174
+ATTRIBUTION {"per_family": {"afno2d": {"probe": 0.0, "train": 0.8, "probes": 1, "trains": 1}, "cnn1d": {"probe": 0.0, "train": 0.2, "probes": 1, "trains": 1}, "cnn2d": {"probe": 0.0, "train": 2.8, "probes": 1, "trains": 2}, "cnn3d": {"probe": 0.0, "train": 2.4, "probes": 1, "trains": 1}, "composed": {"probe": 0.0, "train": 7.0, "probes": 1, "trains": 3}, "convnext2d": {"probe": 0.0, "train": 1.8, "probes": 1, "trains": 1}, "dwsep2d": {"probe": 0.0, "train": 2.2, "probes": 1, "trains": 1}, "fahm": {"probe": 0.6, "train": 0.0, "probes": 1, "trains": 0}, "fcanet2d": {"probe": 0.0, "train": 0.7, "probes": 1, "trains": 1}, "ffc2d": {"probe": 0.1, "train": 31.4, "probes": 1, "trains": 3}, "fourier_ss": {"probe": 0.0, "train": 14.9, "probes": 1, "trains": 3}, "gfnet2d": {"probe": 0.0, "train": 0.9, "probes": 1, "trains": 1}, "mambahsi": {"probe": 0.2, "train": 0.0, "probes": 1, "trains": 0}, "resnet2d": {"probe": 0.0, "train": 0.8, "probes": 1, "trains": 1}, "spec_fft2d": {"probe": 0.0, "train": 4.0, "probes": 1, "trains": 2}, "spectralformer": {"probe": 0.0, "train": 2.6, "probes": 1, "trains": 1}, "ssrn": {"probe": 0.1, "train": 2.7, "probes": 1, "trains": 1}, "tucker_cnn2d": {"probe": 0.0, "train": 0.9, "probes": 1, "trains": 1}, "vim_hsi": {"probe": 0.2, "train": 0.0, "probes": 1, "trains": 0}, "vmamba": {"probe": 0.8, "train": 0.0, "probes": 1, "trains": 0}, "zoo_basic_block": {"probe": 0.1, "train": 11.7, "probes": 2, "trains": 5}, "zoo_basic_block_eca": {"probe": 0.1, "train": 7.5, "probes": 2, "trains": 4}, "zoo_convnext_block": {"probe": 0.0, "train": 0.0, "probes": 1, "trains": 0}, "zoo_ffc_block_moe": {"probe": 0.1, "train": 5.8, "probes": 1, "trains": 1}, "zoo_nin_block_pool_flatten": {"probe": 0.0, "train": 1.1, "probes": 1, "trains": 1}, "zoo_pool_flatten_spectral_rfft": {"probe": 0.0, "train": 4.9, "probes": 1, "trains": 3}, "zoo_preact_block": {"probe": 0.1, "train": 36.3, "probes": 3, "trains": 9}, "zoo_preact_block_scse": {"probe": 0.0, "train": 8.3, "probes": 1, "trains": 3}, "zoo_regnet_block": {"probe": 0.0, "train": 0.0, "probes": 1, "trains": 0}, "zoo_unet_res_block": {"probe": 0.0, "train": 0.8, "probes": 1, "trains": 1}}, "new_families_seconds": 3.6, "all_seconds": 155.2}
+[gate-slot] done rc=0 17:29:47
+=== base seed 1 17:29:47
+[gate-slot] got slot 1 17:29:47
+[device] cpu, precision float32 (--device, --amp)
+[threads] 7 (of 16 CPUs; --threads to change)
+[budget] 5m = 300s
+[plugin] hsi  data=/data/Indian_pines_corrected.mat
+[warning] With a block split (--split block) validation and test are different spatial blocks, so the validation ranking may not transfer to test (different areas can differ in class mix and spectra). Check it: repeat the design with another --seed (a different block layout) and trust the test margin only if the top-1 stays the same.
+[load] task=classification features=30 classes=16 seed=1
+[profile] {'primary_metric': 'accuracy (OA); also AA, Kappa', 'cube_shape': [145, 145, 200], 'n_classes': 16, 'n_train': 1160, 'n_val': 306, 'n_test': 3993, 'n_features': 30, 'patch': 9, 'split': 'block', 'frac': [0.25, 0.1, 0.65], 'dropped_by_margin': 4790, 'pca_energy_kept': 0.9882, 'multilinear_rank_99': [103, 92, 25], 'multilinear_rank_levels': {'0.9': [25, 23, 2], '0.95': [46, 40, 6], '0.99': [103, 92, 25]}, 'intrinsic_dim': 8.72, 'scaling_exponent_hat': 0.459, 'intrinsic_dim_estimators': {'twonn': {'mean': 8.677, 'std': 0.111}, 'mle': {'mean': 6.92, 'std': 0.094}, 'value': 7.798, 'rel_disagreement': 0.225, 'stable': True}, 'capacity_hint': {'min_width': 16, 'scaling_exponent': 0.513, 'used_for_pruning': False}, 'classes_missing_train': [1, 6, 8, 9], 'classes_missing_test': [0, 6, 12, 15], 'max_params': 580000, 'problem_spec': {'independent_unit': 'labelled pixel (--split pixel) or spatial block (--split block)', 'size': {'n_train': 1160, 'n_val': 306, 'n_test': 3993}, 'structure': {'modality': 'hsi', 'shape': [30]}, 'noise_estimate': {'val_sampling_noise': 0.02858, 'basis': 'binomial standard error of one validation score, worst case p = 0.5', 'n_val': 306}}}
+[warning] With a block split (--split block) validation and test are different spatial blocks, so the validation ranking may not transfer to test (different areas can differ in class mix and spectra). Check it: repeat the design with another --seed (a different block layout) and trust the test margin only if the top-1 stays the same.
+[warning] With a block split (--split block) validation and test are different spatial blocks, so the validation ranking may not transfer to test (different areas can differ in class mix and spectra). Check it: repeat the design with another --seed (a different block layout) and trust the test margin only if the top-1 stays the same.
+[cv] ranking finalists on 3 different splits
+[cv] warning: this data type has no shared test set across splits; test numbers are optimistic
+[reference] classical baselines on the same split(s)
+[reference] random_forest_spectral     val=0.3614
+[reference] svm_rbf_spectral           val=0.3298
+[reference] svm_rbf_spectral_spatial   val=0.3049
+[reference] random_forest_spectral_spatial val=0.2856
+[zoo] 12 architectures from the module zoo (preset, random)
+[cost] 188 candidates; FLOPs/sample min 82,624 median 7,456,832 max 80,280,576
+[generate] 188 valid candidates from families ['afno2d', 'cnn1d', 'cnn2d', 'cnn3d', 'composed', 'convnext2d', 'dwsep2d', 'fahm', 'fcanet2d', 'ffc2d', 'fno2d', 'fourier_ss', 'gfnet2d', 'hybridsn', 'mambahsi', 'mambahsi_plus', 'resnet2d', 'spec_fft2d', 'spec_transformer', 'ssftt', 'ssrn', 'tucker_cnn2d', 'zoo_basic_block_gc_block', 'zoo_basic_block_se', 'zoo_dense_block_basic_block_bottleneck', 'zoo_dense_block_transition', 'zoo_ghost_bottleneck', 'zoo_glu_mamba_block_patchify', 'zoo_gr_kan_patchify_pos', 'zoo_kat_block_linear_attn_block_patchify', 'zoo_mamba3_block_mambavision_block_mlstm_block', 'zoo_repvgg_block_pconv_block_regnet_block', 'zoo_unet_res_block', 'zoo_vgg_stage']
+[seeds] -1 global_attention: 1160 training images: global attention needs much data
+[seeds] 188/188 candidates, rankers ['prior']; first: ['cnn1d', 'cnn1d', 'cnn1d', 'cnn1d', 'cnn1d']
+[search] 188 candidates, rungs=(4, 12, 30)
+[search] rung 1 (4 ep): kept 6; best val=0.5131
+[search] rung 2 (12 ep): kept 2; best val=0.5131
+[search] rung 3 (30 ep): kept 1; best val=0.1830
+[evolve] skipped: the remaining search budget cannot train 8 children to 12 epochs (raise --budget or lower --evolve-pop)
+[equalize] resnet2d: trained on to 30 epochs, val=0.4183
+[equalize] dwsep2d: trained on to 30 epochs, val=0.5229
+[equalize] tucker_cnn2d: trained on to 30 epochs, val=0.1405
+[equalize] cnn2d: trained on to 30 epochs, val=0.1503
+[hparams] estimating lr / batch size / weight decay for the finalists
+[warning] With a block split (--split block) validation and test are different spatial blocks, so the validation ranking may not transfer to test (different areas can differ in class mix and spectra). Check it: repeat the design with another --seed (a different block layout) and trust the test margin only if the top-1 stays the same.
+[warning] Some models were trained only once: their +/- is the sampling error of the validation set, not run-to-run noise. A larger --budget repeats the finalists.
+[warning] The Top-K models have different numbers of runs ([1, 2]): compare their means with care.
+[warning] Optimistic test numbers: the extra splits of this data type re-split all rows, so some test rows were used to select the architecture and epochs. The beats-reference verdict does not use them (needs a single split). Run with --cv-splits 1 for an honest test.
+[warning] Only 6 of 188 candidates could be trained within the budget; raise --budget, or lower --zoo / --per-family, or use --seeds N.
+[proxies] Spearman with rung-1 validation (n=6): {'naswot': -0.412, 'synflow': 0.294, 'grad_norm': -0.177, 'snip': 0.206, 'zico': 0.765, 'params': 0.265, 'seed_prior': None}
+[budget] load 4.2s/0ep, reference 6.8s/0ep, generate 19.1s/0ep, proxies 30.5s/0ep, seed_selection 0.0s/0ep, search 102.4s/88ep, evolution 0.0s/0ep, equalize 120.5s/96ep, runs 18.2s/4ep, hparams 0.0s/0ep, export 0.0s/0ep
+[notebook] /scr/out_base_s1/baselines.ipynb and architecture.svg in 3 package(s)
+[latex] /scr/out_base_s1/results.tex
+[done] 302s  -> /scr/out_base_s1/leaderboard.md
+[verdict] beats_reference=False val_margin=0.16151 test_margin=0.07175
+ATTRIBUTION {"per_family": {"cnn1d": {"probe": 0.0, "train": 20.5, "probes": 1, "trains": 3}, "cnn2d": {"probe": 0.0, "train": 4.0, "probes": 1, "trains": 1}, "cnn3d": {"probe": 0.1, "train": 10.9, "probes": 1, "trains": 1}, "dwsep2d": {"probe": 0.1, "train": 11.5, "probes": 1, "trains": 1}, "resnet2d": {"probe": 0.0, "train": 24.1, "probes": 1, "trains": 2}, "tucker_cnn2d": {"probe": 0.0, "train": 2.3, "probes": 1, "trains": 1}}, "new_families_seconds": 0, "all_seconds": 73.6}
+[gate-slot] done rc=0 17:34:52
+=== branch seed 1 17:34:52
+[gate-slot] got slot 1 17:34:52
+[device] cpu, precision float32 (--device, --amp)
+[threads] 5 (of 16 CPUs; --threads to change)
+[budget] 5m = 300s
+[plugin] hsi  data=/data/Indian_pines_corrected.mat
+[warning] With a block split (--split block) validation and test are different spatial blocks, so the validation ranking may not transfer to test (different areas can differ in class mix and spectra). Check it: repeat the design with another --seed (a different block layout) and trust the test margin only if the top-1 stays the same.
+[load] task=classification features=30 classes=16 seed=1
+[profile] {'primary_metric': 'accuracy (OA); also AA, Kappa', 'cube_shape': [145, 145, 200], 'n_classes': 16, 'n_train': 1160, 'n_val': 306, 'n_test': 3993, 'n_features': 30, 'patch': 9, 'split': 'block', 'frac': [0.25, 0.1, 0.65], 'dropped_by_margin': 4790, 'pca_energy_kept': 0.9882, 'multilinear_rank_99': [103, 92, 25], 'multilinear_rank_levels': {'0.9': [25, 23, 2], '0.95': [46, 40, 6], '0.99': [103, 92, 25]}, 'intrinsic_dim': 8.72, 'scaling_exponent_hat': 0.459, 'intrinsic_dim_estimators': {'twonn': {'mean': 8.677, 'std': 0.111}, 'mle': {'mean': 6.92, 'std': 0.094}, 'value': 7.798, 'rel_disagreement': 0.225, 'stable': True}, 'capacity_hint': {'min_width': 16, 'scaling_exponent': 0.513, 'used_for_pruning': False}, 'classes_missing_train': [1, 6, 8, 9], 'classes_missing_test': [0, 6, 12, 15], 'max_params': 580000, 'problem_spec': {'independent_unit': 'labelled pixel (--split pixel) or spatial block (--split block)', 'size': {'n_train': 1160, 'n_val': 306, 'n_test': 3993}, 'structure': {'modality': 'hsi', 'shape': [30]}, 'noise_estimate': {'val_sampling_noise': 0.02858, 'basis': 'binomial standard error of one validation score, worst case p = 0.5', 'n_val': 306}}}
+[warning] With a block split (--split block) validation and test are different spatial blocks, so the validation ranking may not transfer to test (different areas can differ in class mix and spectra). Check it: repeat the design with another --seed (a different block layout) and trust the test margin only if the top-1 stays the same.
+[warning] With a block split (--split block) validation and test are different spatial blocks, so the validation ranking may not transfer to test (different areas can differ in class mix and spectra). Check it: repeat the design with another --seed (a different block layout) and trust the test margin only if the top-1 stays the same.
+[cv] ranking finalists on 3 different splits
+[cv] warning: this data type has no shared test set across splits; test numbers are optimistic
+[reference] classical baselines on the same split(s)
+[reference] random_forest_spectral     val=0.3614
+[reference] svm_rbf_spectral           val=0.3298
+[reference] svm_rbf_spectral_spatial   val=0.3049
+[reference] random_forest_spectral_spatial val=0.2856
+[zoo] 12 architectures from the module zoo (preset, random)
+[cost] zoo_inception_next_block_mambahsi_block_preact_block: not costed (Expected more than 1 value per channel when training, got in)
+[cost] 220 candidates; FLOPs/sample min 82,624 median 7,456,832 max 80,280,576
+[generate] 220 valid candidates from families ['afno2d', 'cnn1d', 'cnn2d', 'cnn3d', 'composed', 'convnext2d', 'dwsep2d', 'fahm', 'fcanet2d', 'ffc2d', 'fno2d', 'fourier_ss', 'gfnet2d', 'hybridsn', 'mambahsi', 'mambahsi_plus', 'resnet2d', 'spec_fft2d', 'spec_transformer', 'spectral_moe', 'spectralformer', 'ssftt', 'ssrn', 'tucker_cnn2d', 'vim_hsi', 'vmamba', 'zoo_basic_block_gc_block', 'zoo_basic_block_inn_coupling_block_mambahsi_block', 'zoo_basic_block_se', 'zoo_dense_block_transition', 'zoo_ffn_mamba2_block_patchify', 'zoo_ghost_bottleneck', 'zoo_inception_next_block_mambahsi_block_preact_block', 'zoo_kda_block_linear_attn_block_patchify', 'zoo_repvgg_block_dw_sep_rope_vit_block', 'zoo_self_attn_unet_res_block', 'zoo_unet_res_block', 'zoo_vgg_stage']
+[seeds] -1 global_attention: 1160 training images: global attention needs much data
+[seeds] 220/220 candidates, rankers ['prior']; first: ['cnn1d', 'cnn1d', 'cnn1d', 'cnn1d', 'cnn1d']
+[search] 220 candidates, rungs=(4, 12, 30)
+[search] rung 1 (4 ep): kept 6; best val=0.5131
+[search] rung 2 (12 ep): kept 5; best val=0.5327
+[search] rung 3 (30 ep): kept 2; best val=0.5229
+[evolve] skipped: the remaining search budget cannot train 8 children to 12 epochs (raise --budget or lower --evolve-pop)
+[equalize] convnext2d: trained on to 30 epochs, val=0.4379
+[equalize] cnn1d: trained on to 30 epochs, val=0.2255
+[equalize] tucker_cnn2d: trained on to 30 epochs, val=0.1340
+[equalize] cnn2d: trained on to 30 epochs, val=0.1471
+[hparams] estimating lr / batch size / weight decay for the finalists
+[warning] With a block split (--split block) validation and test are different spatial blocks, so the validation ranking may not transfer to test (different areas can differ in class mix and spectra). Check it: repeat the design with another --seed (a different block layout) and trust the test margin only if the top-1 stays the same.
+[warning] Some models were trained only once: their +/- is the sampling error of the validation set, not run-to-run noise. A larger --budget repeats the finalists.
+[warning] The Top-K models have different numbers of runs ([1, 2, 3]): compare their means with care.
+[warning] Optimistic test numbers: the extra splits of this data type re-split all rows, so some test rows were used to select the architecture and epochs. The beats-reference verdict does not use them (needs a single split). Run with --cv-splits 1 for an honest test.
+[warning] Only 7 of 220 candidates could be trained within the budget; raise --budget, or lower --zoo / --per-family, or use --seeds N.
+[proxies] Spearman with rung-1 validation (n=7): {'naswot': -0.288, 'synflow': 0.072, 'grad_norm': -0.324, 'snip': -0.036, 'zico': 0.757, 'params': 0.252, 'seed_prior': None}
+[budget] load 3.9s/0ep, reference 6.5s/0ep, generate 17.6s/0ep, proxies 30.2s/0ep, seed_selection 0.0s/0ep, search 99.8s/104ep, evolution 0.1s/0ep, equalize 44.1s/80ep, runs 100.5s/120ep, hparams 0.0s/0ep, export 0.0s/0ep
+[notebook] /scr/out_branch_s1/baselines.ipynb and architecture.svg in 3 package(s)
+[latex] /scr/out_branch_s1/results.tex
+[done] 303s  -> /scr/out_branch_s1/leaderboard.md
+[verdict] beats_reference=False val_margin=0.13878 test_margin=0.06613
+ATTRIBUTION {"per_family": {"cnn1d": {"probe": 0.0, "train": 4.1, "probes": 1, "trains": 2}, "cnn2d": {"probe": 0.0, "train": 2.0, "probes": 1, "trains": 1}, "cnn3d": {"probe": 0.1, "train": 12.8, "probes": 1, "trains": 1}, "convnext2d": {"probe": 0.0, "train": 10.8, "probes": 1, "trains": 2}, "dwsep2d": {"probe": 0.1, "train": 31.8, "probes": 1, "trains": 3}, "resnet2d": {"probe": 0.0, "train": 29.9, "probes": 1, "trains": 3}, "tucker_cnn2d": {"probe": 0.0, "train": 4.2, "probes": 1, "trains": 2}}, "new_families_seconds": 0, "all_seconds": 95.8}
+[gate-slot] done rc=0 17:39:57
+ALLDONE

@@ -1,6 +1,6 @@
 """`dlnet mlflow`: record training runs on your own MLflow server (needs no `mlflow` package).
 
-    dlnet mlflow set --uri http://minipc.lan:5000 [--experiment NAME] [--token T | --username U --password P]
+    dlnet mlflow set http://minipc.lan:5000 [--experiment NAME] [--token T | --username U --password P]
                      [--model | --no-model]      remember the server for this workspace (mode 0600)
     dlnet mlflow status [--json]                  the settings and whether the server answers
     dlnet mlflow off                              stop recording (the settings stay)
@@ -74,6 +74,25 @@ def effective(root) -> dict:
     return {**env(root), **given}
 
 
+def for_project(project) -> dict:
+    """The variables a training of a research project gets: `dlnet mlflow set` run in the project
+    folder counts first (also when it was switched off there), then the workspace of this process."""
+    own = (Path(project) / FILE).is_file()
+    return effective(project if own else workspace_default())
+
+
+def _keep_out_of_git(root) -> None:
+    """A workspace that is a git checkout (a project folder) never shows the settings to git: they may
+    hold a token, and an untracked file would stop a training that wants a clean tree."""
+    from .exp.paths import ensure_excluded
+    from .gitops.repo import GitError
+
+    try:
+        ensure_excluded(root, FILE)
+    except GitError:  # not a repository, or no git here
+        pass
+
+
 def configure(root, values: dict) -> dict:
     """`dlnet mlflow set`: merge the given fields into the settings and switch recording on."""
     s = load(root)
@@ -88,11 +107,12 @@ def configure(root, values: dict) -> dict:
     uri = str(s.get("uri") or "").strip().rstrip("/")
     if not uri.startswith(("http://", "https://")):
         raise ServiceError(
-            "the MLflow address must start with http:// or https:// (--uri)",
+            "the MLflow address must start with http:// or https://, e.g. dlnet mlflow set http://minipc.lan:5000",
             error_id="E-OPTION-VALUE",
         )
     s.update(uri=uri, enabled=True)
     save(root, s)
+    _keep_out_of_git(root)
     return s
 
 
@@ -260,10 +280,11 @@ def add_parser(sub):
     p = sub.add_parser("mlflow", help="record training runs on your own MLflow server (set | status | off | sync; "
                        "no mlflow package needed)")  # fmt: skip
     p.add_argument("action", choices=ACTIONS, help="what to do")
-    p.add_argument("ids", nargs="*", help="sync: trial ids (default: every finished trial)")
+    p.add_argument("ids", nargs="*", metavar="ADDRESS_OR_TRIAL",
+                   help="set: the server address, e.g. http://minipc.lan:5000; sync: trial ids (default: every finished trial)")  # fmt: skip
     p.add_argument("--workspace", default=workspace_default(), help=WORKSPACE_HELP)
     p.add_argument("--json", action="store_true", help="print JSON (for scripts and AI)")
-    p.add_argument("--uri", help="set: the server address, e.g. http://minipc.lan:5000")
+    p.add_argument("--uri", help="set: the server address, the same as writing it after `set`")
     p.add_argument(
         "--experiment",
         help="set: the MLflow experiment runs go to (created when missing; default dlnet)",
@@ -278,8 +299,8 @@ def add_parser(sub):
 
 def text(s: dict) -> str:
     if not s["uri"]:
-        return "MLflow: not set (dlnet mlflow set --uri http://host:5000)"
-    state = "on" if s["enabled"] else "off (dlnet mlflow set --uri ... turns it on)"
+        return "MLflow: not set (dlnet mlflow set http://host:5000)"
+    state = "on" if s["enabled"] else "off (dlnet mlflow set turns it on)"
     lines = [f"MLflow {state}: {s['uri']}, experiment {s['experiment'] or 'dlnet'}"
              + (f", sign-in by {s['auth']}" if s["auth"] else "") + (", weights uploaded" if s["model"] else "")]  # fmt: skip
     if s.get("reachable") is True:
@@ -293,7 +314,13 @@ def run(args) -> int:
     root = Path(args.workspace).expanduser().resolve()
     act = args.action
     if act == "set":
-        configure(root, {"uri": args.uri, "experiment": args.experiment, "token": args.token,
+        given = {*args.ids, *([args.uri] if args.uri else [])}
+        if len(given) > 1:
+            raise ServiceError(
+                f"give one server address, not {len(given)}: {', '.join(sorted(given))}",
+                error_id="E-OPTION-VALUE",
+            )
+        configure(root, {"uri": next(iter(given), None), "experiment": args.experiment, "token": args.token,
                          "username": args.username, "password": args.password, "model": args.model})  # fmt: skip
         out = status(root)
     elif act == "off":
