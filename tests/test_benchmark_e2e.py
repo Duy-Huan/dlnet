@@ -104,3 +104,30 @@ def test_the_template_of_a_kind_benchmarks_against_a_real_design(
     n = len(list((ws / "trials").glob("tr-*")))
     q = _dlnet(ws, *cmd)  # the same command: nothing is trained again
     assert q.returncode == 0 and len(list((ws / "trials").glob("tr-*"))) == n
+
+
+def test_a_network_in_two_files_goes_through_the_real_cli(tmp_path, tabular_csv):
+    ws = tmp_path / "ws"
+    (ws / "data").mkdir(parents=True)
+    (ws / "data" / "d.csv").write_text(tabular_csv.read_text())
+    d = _dlnet(ws, "design", "--data", "data/d.csv", "--target", "y", "--budget", "60s", "--topk", "1",
+               "--out", "runs/r")  # fmt: skip
+    assert d.returncode == 0, d.stdout + d.stderr
+    body = _dlnet(ws, "benchmark", "--template", "tabular").stdout
+    (ws / "blocks.py").write_text(body)  # the class lives in a helper file
+    (ws / "mymodel.py").write_text("from blocks import Net\n")
+    cmd = ["benchmark", "--model", "mymodel.py:Net", "--against", "runs/r", "--data", "data/d.csv", "--target", "y",
+           "--epochs", "2", "--seeds", "3", "--lr-grid", "0.003", "--device", "cpu", "--amp", "off", "--jobs", "3",
+           "--run-name", "two", "--json"]  # fmt: skip
+    p = _dlnet(ws, *cmd)
+    assert p.returncode == 0, p.stdout + p.stderr
+    shown = json.loads(p.stdout)
+    assert sorted(shown["nets"][0]["user"]["files"]) == ["blocks.py", "mymodel.py"]
+    assert (ws / "benchmarks" / "two" / "nets" / "original" / "blocks.py").is_file()
+    (ws / "blocks.py").write_text(body + "\n# edited\n")
+    q = _dlnet(ws, *cmd)
+    assert (
+        q.returncode != 0
+        and "blocks.py (changed)" in q.stdout + q.stderr
+        and "--run-name" in q.stdout + q.stderr
+    )

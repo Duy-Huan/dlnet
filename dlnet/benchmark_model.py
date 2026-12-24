@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -46,6 +47,10 @@ Your file is plain PyTorch. No base class, no `import dlnet`.
                        hsi       (batch, bands, patch, patch) in_dim = bands (after PCA)
                      Return ONE tensor of raw scores: (batch, out_dim). No softmax at the end:
                      training applies cross-entropy to the scores itself. Regression: out_dim is 1.
+    Several files   `import blocks` / `from layers.attn import X` next to your file (also a package with
+                     relative imports) are found with ast and copied with it; their sha256 decides
+                     "your file changed". A local module named like core, model, train or a standard
+                     library module, or an import that leaves the folder, is refused with what to rename.
 """
 
 _TEMPLATES = {
@@ -199,18 +204,132 @@ def make_baseline_package(src: Path, dst: Path) -> None:
     manifest.seal(dst)
 
 
-def make_package(src: Path, dst: Path, file: Path, name: str, args: dict, label: str) -> dict:
-    """The package of the user's network: the data recipe of `src`, the model of `file:name`."""
+OTHER_PACKAGES = frozenset(
+    {"torch", "torchvision", "torchaudio", "numpy", "scipy", "sklearn", "pandas", "einops"}
+)
+
+
+def reserved_names(pkg: Path) -> set[str]:
+    """Top-level module names a local file of yours must not take: the files of the package it joins
+    (core, model, train, ...), the names this benchmark adds, the standard library and torch."""
+    own = {p.stem for p in pkg.glob("*.py")} | {p.name for p in pkg.iterdir() if p.is_dir()}
+    return (
+        own
+        | {"user_model", "model", "bench_measure"}
+        | OTHER_PACKAGES
+        | set(sys.stdlib_module_names)
+    )
+
+
+def digest(files: dict[str, Path]) -> str:
+    """One sha256 over the names and contents of every file of a network (what 'your file changed' means)."""
+    h = hashlib.sha256()
+    for rel in sorted(files):
+        h.update(f"{rel}:{sha256(files[rel])}\n".encode())
+    return h.hexdigest()
+
+
+def _refuse(text: str) -> ServiceError:
+    return ServiceError(text, error_id="E-NETWORK-REFUSED")
+
+
+def _module_file(base: Path, parts: list[str]) -> Path | None:
+    """The file `base/a/b/c.py` or `base/a/b/c/__init__.py` of the module a.b.c, if it exists."""
+    target = base.joinpath(*parts)
+    for cand in (target.with_name(target.name + ".py"), target / "__init__.py"):
+        if cand.is_file():
+            return cand
+    return None
+
+
+def local_files(file: Path, reserved: set[str] | None = None) -> dict[str, Path]:
+    """`{path relative to the folder of the model file: file}` of the model file and of every file next
+    to it that it imports, found with `ast` (nothing is imported or run here), recursively: `import
+    blocks`, `from layers.attn import X`, and relative imports inside such a package. Everything else
+    (torch, einops, an installed package) is left alone. Refused with what to change: a local module
+    named like a file of the package or of the standard library, an import that leaves the folder, a
+    relative import in the model file itself."""
+    root = file.parent.resolve()
+    found: dict[str, Path] = {}
+    todo = [file.resolve()]
+
+    def inside(path: Path) -> str:
+        real = path.resolve()
+        if root != real and root not in real.parents:
+            raise _refuse(f"{path} is outside the folder of {file.name} ({root}): a network is copied "
+                          "with the files next to it only. Move that code into the folder, or install it as a package")  # fmt: skip
+        return real.relative_to(root).as_posix()
+
+    def add(path: Path | None, importer: Path) -> None:
+        if path is None:
+            return
+        rel = inside(path)
+        top = rel.split("/")[0].removesuffix(".py")
+        if reserved and top in reserved and path.resolve() != file.resolve():
+            raise _refuse(f"{rel} (imported by {importer.name}) has the name of a module that DLNet or "
+                          f"Python already uses ({top}): rename it, e.g. to my_{top}")  # fmt: skip
+        if rel in found:
+            return
+        found[rel] = path.resolve()
+        todo.append(path.resolve())
+        parent = path.resolve().parent
+        while parent != root and root in parent.parents:  # the __init__.py of the packages above it
+            init = parent / "__init__.py"
+            if init.is_file():
+                add(init, importer)
+            parent = parent.parent
+
+    found[file.name] = file.resolve()
+    while todo:
+        cur = todo.pop()
+        try:
+            tree = ast.parse(cur.read_text(encoding="utf-8"), str(cur))
+        except SyntaxError as e:
+            raise _refuse(f"{cur.name} has a syntax error at line {e.lineno}: {e.msg}") from e
+        for node in ast.walk(tree):
+            names: list[tuple[Path, list[str]]] = []
+            if isinstance(node, ast.Import):
+                names = [(root, a.name.split(".")) for a in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                if node.level:
+                    if cur == file.resolve():
+                        raise _refuse(f"{file.name} line {node.lineno}: a relative import in the model file "
+                                      "itself cannot work (it is loaded as one file): write `from blocks import X`")  # fmt: skip
+                    base = cur.parent
+                    for _ in range(node.level - 1):
+                        base = base.parent
+                    inside(base)
+                else:
+                    base = root
+                mod = node.module.split(".") if node.module else []
+                names = [(base, mod)] + [
+                    (base, [*mod, a.name]) for a in node.names if a.name != "*"
+                ]
+            for base, parts in names:
+                if parts:
+                    add(_module_file(base, parts), cur)
+    return found
+
+
+def make_package(src: Path, dst: Path, file: Path, name: str, args: dict, label: str,
+                 files: dict[str, Path] | None = None) -> dict:  # fmt: skip
+    """The package of the user's network: the data recipe of `src`, the model of `file:name` and the
+    files next to it that it imports (`files`, from `local_files`)."""
+    files = files or local_files(file, reserved_names(src))
     shutil.copytree(src, dst, ignore=SKIP)
     _refresh_support(dst)
-    shutil.copy2(file, dst / "user_model.py")
     shutil.copy2(HERE / "benchmark_wrapper.py", dst / "model.py")
+    for rel, path in files.items():
+        target = dst / ("user_model.py" if rel == file.name else rel)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, target)
     cfg = json.loads((dst / "config.yaml").read_text(encoding="utf-8"))
     user = {
         "file": file.name,
         "callable": name,
         "args": args,
-        "sha256": sha256(file),
+        "sha256": digest(files),
+        "files": {rel: sha256(path) for rel, path in sorted(files.items())},
         "label": label,
     }
     arch = {

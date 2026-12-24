@@ -63,10 +63,18 @@ def _load():
     spec = importlib.util.spec_from_file_location("user_model", HERE / "user_model.py")
     mod = importlib.util.module_from_spec(spec)
     sys.modules["user_model"] = mod
+    if str(HERE) not in sys.path:  # the files next to your network are copied beside it
+        sys.path.insert(0, str(HERE))
     try:
         spec.loader.exec_module(mod)
     except SyntaxError as e:
         raise UserError(f"{_name()} has a syntax error at line {e.lineno}: {e.msg}") from e
+    except ModuleNotFoundError as e:
+        raise UserError(
+            f"importing {_name()} needs the module {e.name!r}, which is not a file next to your "
+            f"network and is not installed in the training environment{_where(e)}\n  put its file "
+            "in the folder of your network, or install the package"
+        ) from e
     except Exception as e:
         raise UserError(
             f"importing {_name()} raised {type(e).__name__}: {e}{_where(e)}\n  fix it, or move the "

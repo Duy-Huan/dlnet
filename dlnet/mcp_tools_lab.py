@@ -215,11 +215,15 @@ class LabTools:
                 models
             ):  # your file runs with the rights of this server: a client must not have written it
                 path = self.ws.path(m.rpartition(":")[0], must_exist=True)
-                if self.ws.sandbox and not self.ws.write_protected(path):
-                    raise ServiceError(
-                        f"{self.ws.rel(path)}: this server runs your network's file, so it must be in models/ "
-                        "(a folder a client cannot write): put the file there yourself, then name it models/FILE.py:Name",
-                        error_id="E-PATH-REFUSED")  # fmt: skip
+                # the files it imports from its folder run too
+                used = list(benchmark.bm.local_files(path).values()) if self.ws.sandbox else []
+                for u in used:
+                    if not self.ws.write_protected(u):
+                        raise ServiceError(
+                            f"{self.ws.rel(u)}: this server runs your network's files, so they must be in "
+                            "models/ (a folder a client cannot write): put them there yourself, then name "
+                            "the file as models/FILE.py:Name",
+                            error_id="E-PATH-REFUSED")  # fmt: skip
             if not a.get("against") or not a.get("data"):
                 raise ServiceError(f"{act} needs `against` and `data`", error_id="E-ARGS-INVALID")
             hp = {k: a[k] for k in benchmark.HP_KEYS if a.get(k) not in (None, "")}

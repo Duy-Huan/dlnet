@@ -15,7 +15,7 @@ import torch
 from dlnet import benchmark_model as bm
 from dlnet import benchmark_stats as bs
 from dlnet import benchmark_wrapper as bw
-from dlnet import core
+from dlnet import cli, core
 from dlnet.service import ServiceError
 
 # ---------------------------------------------------------------------------------- the references
@@ -601,3 +601,121 @@ def test_a_difference_that_is_the_same_on_every_seed_is_said_with_the_sign_of_yo
     assert by["b1"]["verdict"] == "constant difference" and by["b1"]["delta"] == pytest.approx(0.05)
     assert "constant difference of +0.0500 (yours minus resnet) on every seed" in by["b1"]["words"]
     assert by["b2"]["verdict"] == "identical scores"
+
+
+# ---- a network in more than one file ------------------------------------------------------------
+
+
+def _tree(root, files):
+    for rel, text in files.items():
+        f = root / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text)
+    return root / "net.py"
+
+
+def test_the_files_next_to_your_network_are_found_without_importing_them(tmp_path):
+    net = _tree(tmp_path, {
+        "net.py": "import torch\nimport blocks\nimport loose.thing\nfrom layers.attn import Attn\nfrom layers import util\n",
+        "loose/thing.py": "",
+        "blocks.py": "import einops\nfrom torch import nn\n",
+        "layers/__init__.py": "from .attn import Attn\n",
+        "layers/attn.py": "from . import util\nfrom .. import blocks\nraise SystemExit('never run')\n",
+        "layers/util.py": "X = 1\n",
+        "unused.py": "",
+    })  # fmt: skip
+    got = bm.local_files(net, {"core", "model"})
+    assert sorted(got) == [
+        "blocks.py",
+        "layers/__init__.py",
+        "layers/attn.py",
+        "layers/util.py",
+        "loose/thing.py",
+        "net.py",
+    ]
+    assert got["net.py"] == net.resolve()
+    one = bm.digest(got)
+    (tmp_path / "layers" / "util.py").write_text("X = 2\n")
+    assert bm.digest(bm.local_files(net)) != one  # a helper that changes changes the sha
+
+
+def test_a_local_module_named_like_a_file_of_the_package_or_the_stdlib_is_refused(tmp_path):
+    for name in ("core", "json"):
+        net = _tree(tmp_path, {"net.py": f"import {name}\n", f"{name}.py": ""})
+        with pytest.raises(ServiceError, match=f"already uses \\({name}\\).*rename it") as e:
+            bm.local_files(net, {"core", "json"})
+        assert e.value.error_id == "E-NETWORK-REFUSED"
+
+
+def test_an_import_that_leaves_the_folder_is_refused(tmp_path):
+    (tmp_path / "up.py").write_text("")
+    net = _tree(tmp_path / "sub", {"net.py": "from .. import up\n"})
+    with pytest.raises(ServiceError, match="relative import in the model file itself"):
+        bm.local_files(net)
+    net = _tree(
+        tmp_path / "sub", {"net.py": "import pkg\n", "pkg/__init__.py": "from ... import up\n"}
+    )
+    with pytest.raises(ServiceError, match="outside the folder of net.py"):
+        bm.local_files(net)
+    (tmp_path / "sub" / "link.py").symlink_to(tmp_path / "up.py")
+    net = _tree(tmp_path / "sub", {"net.py": "import link\n"})
+    with pytest.raises(ServiceError, match="outside the folder of net.py"):
+        bm.local_files(net)
+
+
+def test_a_helper_with_a_syntax_error_is_refused_naming_the_file(tmp_path):
+    net = _tree(tmp_path, {"net.py": "import blocks\n", "blocks.py": "def (:\n"})
+    with pytest.raises(ServiceError, match=r"blocks.py has a syntax error at line 1"):
+        bm.local_files(net)
+
+
+def test_the_package_gets_every_file_and_the_sha_of_each(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "config.yaml").write_text(json.dumps({"arch": {"spec": 1}}))
+    (src / "core.py").write_text("")
+    net = _tree(
+        tmp_path / "w", {"net.py": "import layers\n", "layers/__init__.py": "", "layers/a.py": ""}
+    )
+    dst = tmp_path / "dst"
+    user = bm.make_package(src, dst, net, "Net", {}, "net.py:Net")
+    assert (dst / "user_model.py").read_text() == "import layers\n" and (
+        dst / "layers" / "__init__.py"
+    ).exists()
+    assert sorted(user["files"]) == ["layers/__init__.py", "net.py"] and user[
+        "sha256"
+    ] == bm.digest(bm.local_files(net))
+
+
+def test_a_module_that_is_not_a_file_and_not_installed_says_so(package):
+    bw = package("import not_installed_anywhere\nclass Net: pass\n")
+    with pytest.raises(
+        bw.UserError,
+        match="not_installed_anywhere.*not a file next to your network and is not installed",
+    ):
+        bw.build_model({}, 6, 2)
+
+
+def test_a_helper_next_to_the_network_imports_in_the_training_process(package, tmp_path):
+    bw = package("from helper_xyz import make\nNet = make\n")
+    (bw.HERE / "helper_xyz.py").write_text(
+        "from torch import nn\ndef make(in_dim, out_dim):\n    return nn.Linear(in_dim, out_dim)\n"
+    )
+    try:
+        assert bw.build_model({}, 6, 2).in_features == 6
+    finally:
+        sys.modules.pop("helper_xyz", None)
+
+
+def test_every_option_named_in_a_message_of_the_benchmark_exists_in_the_parser():
+    import re
+    from pathlib import Path
+
+    parser = cli.build_parser()
+    sub = next(
+        a for a in parser._actions if getattr(a, "choices", None) and "benchmark" in a.choices
+    )
+    known = {o for a in sub.choices["benchmark"]._actions for o in a.option_strings}
+    text = "".join(p.read_text() for p in Path(bm.__file__).parent.glob("benchmark*.py"))
+    named = set(re.findall(r"(?<![\w-])(--[a-z][a-z-]+)", text))
+    assert named - known == set(), named - known

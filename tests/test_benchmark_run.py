@@ -96,7 +96,9 @@ def test_a_benchmark_trains_every_network_and_writes_the_table(bench):
     folder = root / "trials" / t["id"] / "package"
     cfg = json.loads((folder / "config.yaml").read_text())
     assert (folder / "user_model.py").read_text() == NET
-    assert cfg["arch"]["user"]["sha256"] == benchmark_model.sha256(root / "mymodel.py")
+    assert cfg["arch"]["user"]["files"] == {
+        "mymodel.py": benchmark_model.sha256(root / "mymodel.py")
+    }
     assert (root / "trials" / t["id"] / "metrics.jsonl").exists()
     # the same command goes on from the saved benchmark: nothing is trained again
     n = len(list((root / "trials").glob("tr-*")))
@@ -114,7 +116,8 @@ def test_a_changed_file_is_reported_and_never_mixed_with_the_old_results(bench):
         _start(b, name="chg", seeds=4)
     (root / "mymodel.py").write_text(old + "\n# one more comment\n")
     with pytest.raises(
-        ServiceError, match=r"mymodel.py changed since this benchmark started.*never mixed"
+        ServiceError,
+        match=r"mymodel.py \(changed\).*changed since this benchmark started.*never mixed.*--run-name",
     ) as e:
         _start(b, name="chg")
     assert e.value.error_id == "E-EXISTS"
@@ -637,3 +640,45 @@ def test_the_cli_exits_1_and_says_why_when_your_network_does_not_train(ws, capsy
             "--device", "cpu", "--amp", "off", "--lr-grid", "0.001", "--run-name", "cli-fail", "--jobs", "2"]  # fmt: skip
     assert _cli(root, *argv) == 1
     assert "your network did not train" in capsys.readouterr().err
+
+
+def test_a_changed_helper_file_is_named_and_a_two_file_network_trains(bench):
+    b, root, _pkg = bench
+    (root / "mymodel.py").write_text("from body import Net\n")
+    (root / "body.py").write_text(NET)
+    g = _start(b, name="two", driver=False)
+    assert sorted(g["nets"][0]["user"]["files"]) == ["body.py", "mymodel.py"]
+    (root / "body.py").write_text(NET + "\n# edited\n")
+    with pytest.raises(ServiceError, match=r"body.py \(changed\).*--run-name") as e:
+        _start(b, name="two")
+    assert e.value.error_id == "E-EXISTS"
+    (root / "body.py").unlink()
+    (root / "other.py").write_text("")
+    (root / "mymodel.py").write_text("from other import Net\n")
+    with pytest.raises(ServiceError, match=r"other.py \(new\).*body.py \(removed\)"):
+        _start(b, name="two")
+    b.cancel("two")
+
+
+def test_a_sandboxed_server_wants_every_file_of_your_network_in_models(ws, monkeypatch):  # noqa: F811
+    from dlnet import mcp_tools
+
+    root, _pkg = ws
+    (root / "models").mkdir(exist_ok=True)
+    (root / "models" / "two.py").write_text("from helper_two import Net\n")
+    (root / "models" / "helper_two.py").write_text(NET)
+    svc = mcp_tools.Service(root)
+    try:
+        base = {"action": "check", "model": ["models/two.py:Net"], "against": ["runs/r"], "data": "data/t.csv",
+                "target": "y", "epochs": 2}  # fmt: skip
+        assert svc.call("dlnet_benchmark", base)["checks"][0]["ok"]
+        real = svc.ws.write_protected
+        monkeypatch.setattr(
+            svc.ws, "write_protected", lambda p: p.name != "helper_two.py" and real(p)
+        )
+        with pytest.raises(
+            ServiceError, match=r"models/helper_two.py: .*files, so they must be in models/"
+        ):
+            svc.call("dlnet_benchmark", base)
+    finally:
+        svc.close()

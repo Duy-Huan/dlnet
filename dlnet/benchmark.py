@@ -127,7 +127,8 @@ class Benchmarks(study.Studies):
         with tempfile.TemporaryDirectory(prefix="dlnet-bench-check-") as tmp:
             for i, (f, n) in enumerate(files):
                 pkg = Path(tmp) / f"m{i}"
-                bm.make_package(pkgs[0][0], pkg, f, n, args[n], f"{f.name}:{n}")
+                fmap = bm.local_files(f, bm.reserved_names(pkgs[0][0]))
+                bm.make_package(pkgs[0][0], pkg, f, n, args[n], f"{f.name}:{n}", fmap)
                 out.append(
                     {"model": f"{f.name}:{n}", **bm.preflight(pkg, data_path, self._absolute(hp))}
                 )
@@ -168,7 +169,8 @@ class Benchmarks(study.Studies):
                 "classical": [c["name"] for c in classical], "data": data_rel, "hp": hp, "seeds": seeds,
                 "lr": lr, "tune": bool(tune), "grid": grid}  # fmt: skip
         key_nosha = hashlib.sha1(json.dumps(spec, sort_keys=True, default=str).encode()).hexdigest()
-        shas = [bm.sha256(f) for f, _ in files]
+        fmaps = [bm.local_files(f, bm.reserved_names(_ref_pkg)) for f, _ in files]
+        shas = [bm.digest(m) for m in fmaps]
         key = hashlib.sha1((key_nosha + "".join(shas)).encode()).hexdigest()
         name = (
             name or f"bm-{re.sub(r'[^A-Za-z0-9._-]', '_', files[0][0].stem)[:40]}-{key_nosha[:8]}"
@@ -182,26 +184,35 @@ class Benchmarks(study.Studies):
         with self.lock:
             old = _read(d / "state.json")
             if old is not None:
-                self._resume(d, old, key, name, files, shas)
+                self._resume(d, old, key, name, fmaps)
             else:
-                self._create(d, name, key, key_nosha, files, shas, args, pkgs, classical, data_path, data_rel, hp,
+                self._create(d, name, key, key_nosha, files, fmaps, args, pkgs, classical, data_path, data_rel, hp,
                              seeds, lr, tune, grid, slots)  # fmt: skip
         if driver:
             self._drive(name)
         return self.get(name)
 
-    def _resume(self, d: Path, old: dict, key: str, name: str, files, shas) -> None:
+    def _resume(self, d: Path, old: dict, key: str, name: str, fmaps: list[dict]) -> None:
         if old["key"] != key:
-            changed = [f.name for (f, _), sha, net in zip(files, shas, [n for n in old["nets"] if n["kind"] == "yours"], strict=False)
-                       if net.get("sha256") != sha]  # fmt: skip
+            changed: list[str] = []
+            for fmap, net in zip(
+                fmaps, [n for n in old["nets"] if n["kind"] == "yours"], strict=False
+            ):
+                before = (net.get("user") or {}).get("files") or {}
+                now = {rel: bm.sha256(p) for rel, p in fmap.items()}
+                changed += [
+                    f"{rel} (changed)" for rel in now if rel in before and before[rel] != now[rel]
+                ]
+                changed += [f"{rel} (new)" for rel in now if rel not in before]
+                changed += [f"{rel} (removed)" for rel in before if rel not in now]
             why = (
-                f"{', '.join(changed)} changed since this benchmark started (its results are those of the "
-                "old file)"
+                f"{', '.join(changed)}: your network's files changed since this benchmark started (its "
+                "results are those of the old files)"
                 if changed
                 else "it was made with other settings"
             )
-            raise _bad(f"benchmark {name!r}: {why}. Old and new results are never mixed: choose another --name "
-                       "(or remove the folder benchmarks/" + name + ") to benchmark the new version", "E-EXISTS")  # fmt: skip
+            raise _bad(f"benchmark {name!r}: {why}. Old and new results are never mixed: choose another --run-name "
+                       "(MCP: `name`) or remove the folder benchmarks/" + name + " to benchmark the new version", "E-EXISTS")  # fmt: skip
         if old["status"] in ("failed", "cancelled"):
             for it in old["items"]:  # asked again on purpose: try what did not finish
                 if it["error"] or (it["trial"] and old["status"] == "cancelled"):
@@ -209,7 +220,7 @@ class Benchmarks(study.Studies):
             old.update(status="running", error=None, finished=None)
             _write(d / "state.json", old)
 
-    def _create(self, d, name, key, key_nosha, files, shas, args, pkgs, classical, data_path, data_rel, hp, seeds, lr,
+    def _create(self, d, name, key, key_nosha, files, fmaps, args, pkgs, classical, data_path, data_rel, hp, seeds, lr,
                 tune, grid, slots):  # fmt: skip
         shutil.rmtree(
             d, ignore_errors=True
@@ -221,9 +232,9 @@ class Benchmarks(study.Studies):
             for i, (f, n) in enumerate(files):
                 nid = "original" if i == 0 else f"m{i + 1}"
                 pkg = d / "nets" / nid
-                user = bm.make_package(ref_pkg, pkg, f, n, args[n], f"{f.name}:{n}")
+                user = bm.make_package(ref_pkg, pkg, f, n, args[n], f"{f.name}:{n}", fmaps[i])
                 nets.append({"id": nid, "kind": "yours", "name": f"{f.name}:{n}", "package": self.ws.rel(pkg),
-                             "sha256": shas[i], "args": args[n], "lr": lr, "lr_how": "fixed (--lr)" if lr else None,
+                             "sha256": user["sha256"], "args": args[n], "lr": lr, "lr_how": "fixed (--lr)" if lr else None,
                              "wd": hp.get("wd", arch.get("wd")), "batch": hp.get("batch", arch.get("batch")),
                              "user": user})  # fmt: skip
             for i, (src, cfg) in enumerate(pkgs, 1):
