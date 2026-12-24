@@ -835,5 +835,5 @@ dlnet mlflow off                                                       # stop re
 | Verdict "does not beat the baseline" | that is a real result: the classical baseline is good enough for this data, or the budget is too short |
 | `every candidate failed to train` | see `failed_candidates`/the log: usually an lr that is too large, data containing `inf`, or a faulty spec in `--extra-specs` |
 | A run takes much longer than the budget, especially when running several commands at once | see the Budget section in `leaderboard.md`; set `--threads` so the total number of threads ≤ the number of CPUs |
-| A training was stopped (power cut, reboot, killed) | `dlnet trials list`, then `dlnet trials resume TRIAL`: it goes on from `last.pt`, written after the first epoch and then every 5 epochs or 5 minutes; a trial stopped before its first epoch ended starts again |
+| A training was stopped (power cut, reboot, killed) | `dlnet trials list`, then `dlnet trials resume TRIAL`: it goes on from `last.pt`, written after the first epoch and then every 5 epochs or 5 minutes; a trial stopped before its first epoch ended starts again. A trial whose dashboard or server was killed is shown as `lost` and can be resumed too |
 | Out of GPU memory | set `--max-vram`, lower `--zoo-width` |

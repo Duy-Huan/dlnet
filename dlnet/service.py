@@ -43,6 +43,17 @@ FILE_LIMIT = 2 * 1024**3  # bytes of one file built from chunks
 FINAL = ("succeeded", "failed", "cancelled", "lost")
 
 
+def _ended(pid: int) -> bool:
+    """Whether the process has ended and only its entry is left (a zombie: nobody waited for it). Its
+    id still answers signal 0. This lasts for ever where process 1 collects no orphans: a container
+    started without an init (`podman run` without `--init`)."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+    except OSError:  # no /proc (macOS), or it went away just now
+        return False
+    return stat.rpartition(")")[2].split()[:1] in (["Z"], ["X"])
+
+
 def pid_alive(pid) -> bool:
     """Whether a process with this id runs (without touching it)."""
     if not isinstance(pid, int) or pid <= 0:
@@ -62,9 +73,9 @@ def pid_alive(pid) -> bool:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    except PermissionError:  # alive, owned by another user
-        return True
-    return True
+    except PermissionError:  # owned by another user
+        pass
+    return not _ended(pid)
 
 
 class ServiceError(ValueError):
@@ -422,20 +433,9 @@ class Jobs:
         self.max_jobs = max(1, int(max_jobs))
         for f in sorted(self.dir.glob("*.json")):
             with contextlib.suppress(ValueError, KeyError, OSError):
-                j = Job(**json.loads(f.read_text()))
-                if j.status not in FINAL and j.owner != os.getpid() and pid_alive(j.owner):
-                    continue  # running in another server
-                if j.status not in FINAL:
-                    j.status, j.error = (
-                        "lost",
-                        "the server stopped while this job was queued or running",
-                    )
-                    if self._stop_orphan(j):
-                        j.error += "; its process was still running and has been stopped"
-                    j.finished = j.finished or time.time()
-                    j.done.set()
-                    self._save(j)
-                self.jobs[j.id] = j
+                j = self._load(f, starting=True)
+                if j.status in FINAL:  # else it runs in another server
+                    self.jobs[j.id] = j
         self.workers = [threading.Thread(target=self._work, args=(self.queue,), daemon=True, name=f"dlnet-job-{i}")
                         for i in range(self.max_jobs)]  # fmt: skip
         # a remote training uses almost no local CPU: it does not take a local slot (the number of Colab
@@ -444,6 +444,36 @@ class Jobs:
                          for i in range(REMOTE_SLOTS)]  # fmt: skip
         for w in self.workers:
             w.start()
+
+    def _load(self, f: Path, starting: bool = False) -> Job:
+        """The job of a state file. An unfinished one whose server is gone will never be ended by
+        anybody: it is `lost` from now on. (`starting`: this server owns no job yet, so one that
+        carries its process id belongs to an earlier process with the same id.)"""
+
+        j = Job(**json.loads(f.read_text()))
+        earlier = starting and j.owner == os.getpid()
+        if j.status in FINAL or (pid_alive(j.owner) and not earlier):
+            return j
+        j = Job(**json.loads(f.read_text()))  # its server may have written the end just before
+        if j.status not in FINAL:
+            j.status, j.error = "lost", "the server stopped while this job was queued or running"
+            if self._stop_orphan(j):
+                j.error += "; its process was still running and has been stopped"
+            j.finished = j.finished or time.time()
+            j.done.set()
+            self._save(j)
+        return j
+
+    def state_of(self, job_id: str) -> dict | None:
+        """The state of a job, also of one that runs in another server on this workspace (which may
+        have ended after this one started)."""
+        j = self.jobs.get(job_id)
+        if j is None:
+            try:
+                j = self._load(self.dir / f"{job_id}.json")
+            except (ValueError, KeyError, OSError, TypeError):
+                return None
+        return j.state()
 
     @staticmethod
     def _stop_orphan(j: Job) -> bool:

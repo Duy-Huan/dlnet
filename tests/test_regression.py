@@ -5594,3 +5594,86 @@ def test_bug_054_update_without_the_github_api(monkeypatch, capsys):
     err = capsys.readouterr().err
     assert "urlopen" not in err and "timed out" in err
     assert "check the network" in err and "releases/latest" in err  # what to do next
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="needs /proc")
+def test_bug_055_a_job_of_a_dead_process_nobody_waited_for_is_lost_not_running(tmp_path):
+    """In a container without an init (`podman run` without `--init`) a killed dashboard leaves its
+    job process as a zombie: ended, but its id still answers signal 0. The job and its trial stayed
+    `running` for ever and `dlnet trials resume` refused ("stop it before resuming")."""
+    import subprocess
+    import time
+
+    from dlnet import service
+    from dlnet.exp import agents
+
+    owner = subprocess.Popen([sys.executable, "-c", "pass"])  # not waited for: a zombie
+    try:
+        deadline = time.time() + 30
+        while ") Z " not in Path(f"/proc/{owner.pid}/stat").read_text() and time.time() < deadline:
+            time.sleep(0.02)
+        assert not service.pid_alive(owner.pid)
+        assert agents.pid_alive is service.pid_alive  # one rule for jobs and for agent claims
+        ws = service.Workspace(tmp_path / "w")
+        (ws.root / "jobs").mkdir(exist_ok=True)
+        state = {"id": "job-0101010101-000001", "kind": "train", "title": "t", "status": "running",
+                 "argv": ["x"], "created": 1.0, "owner": owner.pid}  # fmt: skip
+        (ws.root / "jobs" / f"{state['id']}.json").write_text(json.dumps(state))
+        jobs = service.Jobs(ws)
+        assert jobs.jobs[state["id"]].status == "lost"
+        jobs.shutdown()
+    finally:
+        owner.wait()
+
+
+def test_bug_055_a_trial_is_lost_when_the_server_that_ran_it_ends_later(tmp_path):
+    """The dashboard was started again while the job's process was still ending: it left the job to
+    that process and never looked again, so the trial was `running` until the next start."""
+    import subprocess
+
+    from dlnet import service, trials
+
+    owner = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+    ws = service.Workspace(tmp_path / "w")
+    (ws.root / "jobs").mkdir(exist_ok=True)
+    state = {"id": "job-0101010101-000001", "kind": "train", "title": "t", "status": "running",
+             "argv": ["x"], "created": 1.0, "owner": owner.pid}  # fmt: skip
+    f = ws.root / "jobs" / f"{state['id']}.json"
+    f.write_text(json.dumps(state))
+    jobs = service.Jobs(ws)
+    try:
+        tr = trials.Trials(ws, jobs)
+        assert tr._job(state["id"])["status"] == "running"  # the other server is at work
+        assert tr._job("job-0101010101-00000f") is None  # no such job
+        owner.kill()
+        owner.wait()
+        assert tr._job(state["id"])["status"] == "lost"
+        assert json.loads(f.read_text())["status"] == "lost"
+    finally:
+        owner.kill()
+        owner.wait()
+        jobs.shutdown()
+
+
+def test_bug_055_a_job_that_ended_while_we_looked_is_not_called_lost(tmp_path, monkeypatch):
+    """Its server writes the end of the job and exits: between our reading of the file (`running`)
+    and our look at the process. The result must not be replaced by `lost`."""
+    from dlnet import service
+
+    ws = service.Workspace(tmp_path / "w")
+    jobs = service.Jobs(ws)
+    state = {"id": "job-0101010101-000001", "kind": "train", "title": "t", "status": "running",
+             "argv": ["x"], "created": 1.0, "owner": 12345}  # fmt: skip
+    f = ws.root / "jobs" / f"{state['id']}.json"
+    f.write_text(json.dumps(state))
+
+    def ends_now(pid):
+        f.write_text(json.dumps({**state, "status": "succeeded", "finished": 2.0}))
+        return False
+
+    monkeypatch.setattr(service, "pid_alive", ends_now)
+    try:
+        assert jobs.state_of(state["id"])["status"] == "succeeded"
+        assert json.loads(f.read_text())["status"] == "succeeded"
+    finally:
+        jobs.shutdown()
