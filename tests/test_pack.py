@@ -322,7 +322,13 @@ def test_the_copy_inside_a_pack_needs_nothing_of_dlnet(tmp_path):
     import sys
 
     imported = set()
-    for node in ast.walk(ast.parse(Path(pack_verify.__file__).read_text())):
+    tree = ast.parse(Path(pack_verify.__file__).read_text())
+    inside = {  # a lazy import in a function (the table of a benchmark needs DLNet) is not a need
+        id(n) for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) for n in ast.walk(f)
+    }
+    for node in ast.walk(tree):
+        if id(node) in inside:
+            continue
         if isinstance(node, ast.Import):
             imported |= {a.name.split(".")[0] for a in node.names}
         elif isinstance(node, ast.ImportFrom) and not node.level:
@@ -572,3 +578,22 @@ def test_the_installed_program_runs_scripts_with_run_script_and_is_itself_dlnet(
     assert pack_verify.python_cmd() == [exe, "run-script"]
     assert pack_verify.dlnet_cmd() == [exe]
     assert pack_verify._no_dlnet() is False
+
+
+def test_found_in_names_the_kind_of_private_text_without_changing_it():
+    me = pack_private.Private()
+    me.add("alexandra", "<user>")
+    me.public = ["https://github.com/alexandra/DLNet"]
+    assert me.found_in("by alexandra, write to a@b.example, alexandra again") == [
+        "<user>",
+        "<email>",
+    ]
+    assert me.found_in("https://github.com/alexandra/DLNet only") == []
+
+
+def test_a_git_config_line_without_a_value_is_skipped(monkeypatch):
+    class Done:
+        stdout = "user.name \nuser.email me@lab.example\n"
+
+    monkeypatch.setattr(pack_private.subprocess, "run", lambda *a, **k: Done())
+    assert pack_private._git_identity() == [("me@lab.example", "<email>")]

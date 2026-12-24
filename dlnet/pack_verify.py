@@ -384,6 +384,86 @@ def check_units(
     return out
 
 
+def lr_best(scores: dict) -> float | None:
+    """The learning rate the search of a benchmark keeps: the best validation score, the smaller
+    rate on a tie (the rule of `Benchmarks._settle`)."""
+    ok = {float(k): v for k, v in scores.items() if v is not None}
+    return max(ok, key=lambda k: (ok[k], -k)) if ok else None
+
+
+def _view_scores(view: dict) -> tuple[float | None, float | None]:
+    """Validation and test score of a stored trial view, read as `Studies._runs` reads them."""
+    final = view.get("final") or {}
+    val = (final.get("val") or {}).get("score", view.get("best_val"))
+    return val, (final.get("test") or {}).get("score")
+
+
+def rebuilt_table(pack: dict, folder: Path) -> list[str]:
+    """The files of the stored table that differ from the table DLNet builds again from the stored
+    state and per-seed scores (`Benchmarks.export`: `benchmark_stats` and `study_stats`)."""
+    from types import SimpleNamespace
+
+    from dlnet import benchmark  # needs DLNet: the statistics are not copied into the pack
+
+    info = pack["benchmark"]
+    with tempfile.TemporaryDirectory(prefix="dlnet-table-") as tmp:
+        root = Path(tmp)
+        again = root / benchmark.DIR / info["name"]
+        again.mkdir(parents=True)
+        shutil.copy2(folder / "benchmark" / "state.json", again / "state.json")
+        views = info["views"]
+        ws = SimpleNamespace(root=root, rel=lambda path: str(Path(path).relative_to(root)))
+        shim = SimpleNamespace(ws=ws, get=lambda tid: dict(views[tid]))
+        benchmark.Benchmarks(shim).export(info["name"])
+        return [
+            f"benchmark/{n}"
+            for n in ("benchmark.json", "benchmark.md", "benchmark.tex")
+            if (again / n).read_bytes() != (folder / "benchmark" / n).read_bytes()
+        ]
+
+
+def check_benchmark(pack: dict, folder: Path) -> list[dict]:
+    """What a benchmark pack adds: the rate each network uses is the best of its stored search, the
+    scores the table was built from are the stored scores, the classical references are stored
+    numbers, and the table (numbers and words) is rebuilt with DLNet's own functions."""
+    info, out = pack["benchmark"], []
+    for net, st in info["lr_stage"].items():
+        best = lr_best(st["scores"])
+        scores = ", ".join(f"{k}: {v}" for k, v in st["scores"].items())
+        if best == st["chosen"]:
+            detail = (
+                f"{st['chosen']:g} is the best of the stored search (seed {st['seed']}: {scores})"
+            )
+            out.append(_check("lr stage", net, PASS, detail))
+        else:
+            detail = f"{st['chosen']} is not the best of the stored search ({scores})"
+            out.append(_check("lr stage", net, FAIL, detail))
+    for ref in info["references"]:
+        out.append(_check("references", ref["name"], NA, "stored number of the design run, not "
+                          "repeated here (its hash is checked); everything else is repeated"))  # fmt: skip
+    bad = []
+    for unit in pack["units"]:
+        val, test = _view_scores(info["views"][unit["trial"]])
+        stored = unit["stored"]
+        if (val, test) != (stored["val"].get("score"), stored["test"].get("score")):
+            bad.append(unit["label"])
+    if bad:
+        out.append(_check("table", ", ".join(bad), FAIL, "the stored score of this run differs from "
+                          "the one the table was built from"))  # fmt: skip
+    if _no_dlnet():
+        out.append(_check("table", "benchmark.json", SKIP, f"needs DLNet {pack['dlnet']} to rebuild "
+                          "the table with its own functions (the statistics are not copied here)"))  # fmt: skip
+        return out
+    differ = rebuilt_table(pack, folder)
+    if differ:
+        out.append(_check("table", ", ".join(differ), FAIL, "is not what DLNet builds again from the "
+                          "stored scores (numbers and words)"))  # fmt: skip
+    else:
+        out.append(_check("table", "benchmark", PASS, "benchmark.json, benchmark.md and benchmark.tex "
+                          "are rebuilt from the stored per-seed scores and are equal"))  # fmt: skip
+    return out
+
+
 def probe_env(device: str) -> dict:
     """The `env` of a run made here: device kind, threads, torch and CUDA build, GPU name (a
     child process with the same environment as a re-run)."""
@@ -571,6 +651,8 @@ def verify(folder, data=(), quick: bool = False, device: str = "cpu", say=None) 
     n = len(json.loads((folder / manifest.NAME).read_text())["sha256"])
     checks.append(_check("hashes", f"{n} files", PASS, "every file is the one that was packed"))
     pack = read_pack(folder)
+    if pack["kind"] == "benchmark":
+        checks += check_benchmark(pack, folder)
     given = [Path(p).resolve() for p in data]
     paths, data_checks = find_data(pack, folder, given)
     checks += data_checks
