@@ -74,6 +74,7 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
         self._jobs: service.Jobs | None = None
         self._trials = None
         self._sweeps = None
+        self._studies = None
         self._colab = None
         self._lock = threading.Lock()  # workspace / jobs creation
         self._torch = threading.Lock()  # one in-process torch tool at a time
@@ -124,6 +125,16 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
             if self._sweeps is None:
                 self._sweeps = Sweeps(tr)
             return self._sweeps
+
+    @property
+    def studies(self):
+        from .study import Studies
+
+        tr = self.trials
+        with self._lock:
+            if self._studies is None:
+                self._studies = Studies(tr)
+            return self._studies
 
     def close(self) -> None:
         if self._colab is not None:

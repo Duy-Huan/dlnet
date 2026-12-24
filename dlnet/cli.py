@@ -417,11 +417,21 @@ def build_parser() -> argparse.ArgumentParser:
     from .toolbox.plot import cli as plot_cli
 
     plot_cli.add_parser(sub)
-    from . import colab_cli, env_cli, mlflow_cli, selfmanage_cli, start, sweep_cli, trials_cli
+    from . import (
+        colab_cli,
+        env_cli,
+        mlflow_cli,
+        selfmanage_cli,
+        start,
+        study_cli,
+        sweep_cli,
+        trials_cli,
+    )
 
     mlflow_cli.add_parser(sub)
     trials_cli.add_parser(sub)
     sweep_cli.add_parser(sub)
+    study_cli.add_parser(sub)
     env_cli.add_parser(sub)
     selfmanage_cli.add_parser(sub)
     start.add_parser(sub)
@@ -706,6 +716,10 @@ def _dispatch_rest(args) -> int:
         return trials_cli.run(args)
     if args.cmd == "sweep":
         return sweep_cli.run(args)
+    if args.cmd == "study":
+        from . import study_cli
+
+        return study_cli.run(args)
     if args.cmd == "env":
         return env_cli.run(args)
     if args.cmd == "start":

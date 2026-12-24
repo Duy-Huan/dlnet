@@ -415,6 +415,38 @@ hyperparameter sweep of designed networks over this machine and Google Colab, ra
 | `--local-slots` |  | `1` | run: trainings at the same time on this machine |
 | `--promote-best` |  |  | run: when done, write the best configuration into its package |
 
+## `dlnet study`
+
+take a design apart: ablation with paired statistics, and the motifs of the best designs (studies/<name>/ of the workspace; also in the dashboard and as an MCP tool)
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `action` | yes |  | plan = list the variants, train nothing; ablate = train and compare (resumable); motifs = recurring ops of the stored runs; show \| export \| cancel a study; list (one of: plan, ablate, motifs, show, export, cancel, list) |
+| `targets` |  |  | plan / ablate: a package or a run folder of `dlnet design` (its top package); motifs: run folders (default: runs/); show \| export \| cancel: the study name |
+| `--workspace` |  | `.` | the workspace folder (default: $DLNET_WORKSPACE, else the current folder) |
+| `--json` |  |  | print JSON (for scripts and AI) |
+| `--data` |  |  | ablate: the data file of the workspace |
+| `--target` |  |  | ablate: target column of a CSV |
+| `--x-key` |  |  | ablate: inputs of a .npz |
+| `--y-key` |  |  | ablate: targets of a .npz |
+| `--cube-key` |  |  | ablate: variable of the cube in a .mat |
+| `--gt-key` |  |  | ablate: variable of the ground truth |
+| `--gt` |  |  | ablate: ground-truth file of a hyperspectral cube |
+| `--epochs` |  |  | epochs of EVERY network (default: the recipe of the package) |
+| `--device` |  |  | auto \| cpu \| cuda \| cuda:1 \| mps |
+| `--amp` |  |  | precision (one of: auto, off, bf16, fp16) |
+| `--lr` |  |  | learning rate of every network (default: the searched one) |
+| `--wd` |  |  | weight decay of every network |
+| `--batch` |  |  | batch size of every network |
+| `--seeds` |  | `5` | seeds per network, seed i on the split of the design (default 5, at least 3) |
+| `--max-variants` |  | `24` | train at most this many variants; the others are listed as 'not run' |
+| `--only` |  |  | train only variants of these ops, comma separated (e.g. se,attn_seq) |
+| `--rank` |  | `1` | a run folder: which package of its top-K (default 1) |
+| `--name` |  |  | study name (default: made from the package and the settings, so the same command goes on) |
+| `--jobs` |  | `1` | trainings at the same time |
+| `--min-runs` |  | `5` | motifs: fewer runs of a data kind than this say 'too few runs' and rank nothing |
+| `--top` |  | `15` | motifs: motifs listed per data kind |
+
 ## `dlnet env`
 
 scan this machine's GPU and install the PyTorch build that fits it (into DLNET_ENV_DIR; in the container /workspace/.env)
