@@ -449,39 +449,52 @@ def population(
     return out
 
 
+INHERITED = ("lr", "wd", "batch", "scale", "diffusion")  # what a child takes over from its parent
+
+
+def _frame(c):
+    """What a child shares with its parent beside the spec: `(kind, dims, out_dim, head)` and the
+    diffusion settings. Two candidates of one run can differ (a diffusion network reads the packed
+    high-resolution input), and only networks with the same frame can be crossed."""
+    i = c["input"]
+    return (i["kind"], tuple(i["dims"]), c["out_dim"], c.get("head", "cls")), c.get("diffusion")
+
+
+def _mate(parents, a, rng):
+    """A second parent for `a`: one with the same frame (`a` itself is one of them)."""
+    return _pick(rng, [p for p in parents if _frame(p) == _frame(a)])
+
+
+def _child(res, a, train, rng, max_params):
+    """The candidate of `res = (spec, how)`, a child of `a`, or None when it is not valid."""
+    kind, dims, out_dim, head = _frame(a)[0]
+    c = _candidate(res[0], kind, dims, out_dim, head, train, rng, max_params,
+                   f"{res[1]}<-{a['family']}")  # fmt: skip
+    if c:
+        c.update({k: a[k] for k in INHERITED if k in a})
+    return c
+
+
 def offspring(parents, n, seed, max_params, train=None, exclude=()):
     """`n` children of `parents` (candidate dicts): mutation, and crossover when two parents exist."""
     rng = np.random.default_rng(seed)
     if not parents:
         return []
-    p0 = parents[0]
-    kind, dims, out_dim, head = (
-        p0["input"]["kind"],
-        tuple(p0["input"]["dims"]),
-        p0["out_dim"],
-        p0.get("head", "cls"),
-    )
-    train = train or {k: [p0[k]] for k in ("lr", "wd", "batch") if k in p0}
+    train = train or {k: [parents[0][k]] for k in ("lr", "wd", "batch") if k in parents[0]}
     seen = set(exclude) | {core.signature(p["spec"]) for p in parents}
     out, tries = [], 0
     while len(out) < n and tries < 60 * n:
         tries += 1
         a = _pick(rng, parents)
         if len(parents) > 1 and rng.random() < 0.3:
-            b = _pick(rng, parents)
-            spec, how = crossover(a["spec"], b["spec"], rng), "crossover"
-            res = (spec, how) if spec else None
+            spec = crossover(a["spec"], _mate(parents, a, rng)["spec"], rng)
+            res = (spec, "crossover") if spec else None
         else:
-            res = mutate(a["spec"], kind, dims, rng)
+            res = mutate(a["spec"], *_frame(a)[0][:2], rng)
         if not res or core.signature(res[0]) in seen:
             continue
-        c = _candidate(
-            res[0], kind, dims, out_dim, head, train, rng, max_params, f"{res[1]}<-{a['family']}"
-        )
+        c = _child(res, a, train, rng, max_params)
         if c:
-            c.update(
-                {k: a[k] for k in ("lr", "wd", "batch") if k in a}
-            )  # children keep the parent's recipe
             seen.add(core.signature(res[0]))
             out.append(c)
     return out
@@ -496,27 +509,21 @@ def motif_children(parents, n, seed, max_params, library, train=None, exclude=()
     rng = np.random.default_rng(seed)
     if not parents or not library.items:
         return []
-    p0 = parents[0]
-    kind, dims, out_dim, head = (
-        p0["input"]["kind"], tuple(p0["input"]["dims"]), p0["out_dim"], p0.get("head", "cls"),
-    )  # fmt: skip
-    train = train or {k: [p0[k]] for k in ("lr", "wd", "batch") if k in p0}
+    train = train or {k: [parents[0][k]] for k in ("lr", "wd", "batch") if k in parents[0]}
     seen = set(exclude) | {core.signature(p["spec"]) for p in parents}
     out, tries = [], 0
     while len(out) < n and tries < 60 * n:
         tries += 1
         a = _pick(rng, parents)
         if len(parents) > 1 and rng.random() < 0.3:
-            res = motifs.crossover(a["spec"], _pick(rng, parents)["spec"], rng)
+            res = motifs.crossover(a["spec"], _mate(parents, a, rng)["spec"], rng)
             res = (res, "motif_crossover") if res else None
         else:
             res = motifs.mutate(a["spec"], library, rng)
         if not res or core.signature(res[0]) in seen:
             continue
-        c = _candidate(res[0], kind, dims, out_dim, head, train, rng, max_params,
-                       f"{res[1]}<-{a['family']}")  # fmt: skip
+        c = _child(res, a, train, rng, max_params)
         if c:
-            c.update({k: a[k] for k in ("lr", "wd", "batch") if k in a})
             seen.add(core.signature(res[0]))
             out.append(c)
     return out

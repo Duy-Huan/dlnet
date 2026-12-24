@@ -511,3 +511,38 @@ def test_the_generated_notebook_trains_and_reloads_a_diffusion_package(tmp_path,
                        env=env, check=False)  # fmt: skip
     assert r.returncode == 0, r.stderr[-2500:]
     assert "test {" in r.stdout and "psnr" in r.stdout, r.stdout[-1500:]
+
+
+@pytest.mark.parametrize("how", ["offspring", "motifs"])
+def test_children_of_a_diffusion_network_stay_diffusion_networks(data, how):
+    """A child lost the keys that make its parent a diffusion network: it was fed the
+    low-resolution cube instead of the packed input and failed on its first batch, so evolution
+    did nothing for a design whose best networks were diffusion ones."""
+    from dlnet import clock
+    from dlnet.zoo import motifs, space
+
+    prof = PLUGIN.profile(data)
+    cands = [c for c in PLUGIN.generate(prof, 1, 0) if c.get("spec")]
+    dif = [c for c in cands if c.get("diffusion")]
+    parents = [
+        *dif,
+        *[c for c in cands if not c.get("diffusion")][:4],
+    ]  # a real population has both
+    assert len(parents) == len(dif) + 4
+    if how == "offspring":
+        kids = space.offspring(parents, 12, 0, prof["max_params"])
+    else:
+        lib = motifs.Library()
+        for c in parents:
+            lib.add_spec(c["spec"], 1.0)
+        kids = space.motif_children(parents, 12, 0, prof["max_params"], lib)
+    mine = [k for k in kids if k["input"]["dims"] == [9, 16, 16]]
+    rest = [k for k in kids if k["input"]["dims"] == [4, 8, 8]]
+    assert mine and rest and len(mine) + len(rest) == len(kids)
+    assert all(k["diffusion"] == {"steps": 4} and k["scale"] == 2 for k in mine)
+    assert all(k["head"] == "dense" for k in mine)
+    assert all("diffusion" not in k and k["head"] == "sr2" for k in rest)
+    trace = {}
+    search.run_search(data, kids, clock.now() + 600, 1, PLUGIN.build_model, rungs=(1,), seeds=1,
+                      trace=trace, log=lambda *_: None)  # fmt: skip
+    assert trace["failed"] == [] and len(trace["rung1"]) == len(kids)

@@ -5399,3 +5399,50 @@ def test_bug_047_exp_train_passes_the_seeds_as_the_project_script_reads_them(tmp
     out = work.train(root, "E001", seeds="4, 5", device="cpu")
     assert out["ok"], out["next"]
     assert sorted(r["seed"] for r in out["runs"]) == [4, 5]
+
+
+@pytest.mark.regression
+def test_bug_048_a_generation_that_fails_does_not_end_the_design(tmp_path, monkeypatch):
+    """When every child of an evolution generation failed to train, the whole design ended with
+    "every candidate failed to train" and exit code 4, although the search before it had trained
+    and ranked its candidates."""
+    from dlnet import cli, search
+    from dlnet.cli_util import CliError
+
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(200, 6))
+    rows = np.column_stack([x, (x[:, 0] * x[:, 1] > 0).astype(int)])
+    csv = tmp_path / "d.csv"
+    np.savetxt(csv, rows, delimiter=",", header="a,b,c,d,e,f,y", comments="", fmt="%.5f")
+    real, calls = search.run_search, []
+
+    def run_search(data, cands, *a, **k):
+        calls.append(len(cands))
+        if len(calls) == 1:
+            return real(data, cands, *a, **k)
+
+        def broken(*_):
+            raise RuntimeError("mat1 and mat2 shapes cannot be multiplied")
+
+        return real(data, cands, a[0], a[1], broken, *a[3:], **k)
+
+    monkeypatch.setattr(search, "run_search", run_search)
+    base = ["design", "--data", str(csv), "--target", "y", "--budget", "120ep", "--topk", "1",
+            "--zoo", "6", "--per-family", "1", "--evolve-pop", "2", "--no-proxies", "--seed", "1"]  # fmt: skip
+    out = tmp_path / "out"
+    assert cli.main([*base, "--evolve", "1", "--out", str(out)]) == 0
+    assert len(calls) == 2
+    board = json.loads((out / "leaderboard.json").read_text())
+    assert board["top_k"] and board["module_zoo"]["evolution"][0]["best_rung1_val"] is None
+    assert len([f for f in board["failed_candidates"] if "mat1 and mat2" in f["error"]]) == calls[1]
+
+    def refuses(*a, **k):  # any other error still ends the design
+        raise CliError("no", 4, error_id="E-NO-CANDIDATE-LIMITS") if calls else None
+
+    calls.clear()
+    monkeypatch.setattr(
+        search, "run_search",
+        lambda data, cands, *a, **k: refuses() if calls else (calls.append(1), real(data, cands, *a, **k))[1],
+    )  # fmt: skip
+    with pytest.raises(CliError, match="no"):
+        cli.main([*base, "--evolve", "1", "--out", str(tmp_path / "out2")])

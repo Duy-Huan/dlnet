@@ -589,20 +589,26 @@ def _search_and_evolve(run: _Run) -> None:
         log(
             f"[evolve] generation {g}: {len(kids)} children of {[p['family'] for p in parents[:3]]}"
         )
-        res = search.run_search(
-            data,
-            kids,
-            gen_deadline,
-            args.topk,
-            plugin.build_model,
-            folds=folds,
-            cache=cache,
-            trace=sub,
-            rank=rank,
-            rung_score=args.rung_score,
-            rungs=parse_rungs(args.rungs),
-            promote=ex.promoter() if ex else None,
-        )
+        try:
+            res = search.run_search(
+                data,
+                kids,
+                gen_deadline,
+                args.topk,
+                plugin.build_model,
+                folds=folds,
+                cache=cache,
+                trace=sub,
+                rank=rank,
+                rung_score=args.rung_score,
+                rungs=parse_rungs(args.rungs),
+                promote=ex.promoter() if ex else None,
+            )
+        except CliError as e:  # the search before this has its results: go on with them (BUG-048)
+            if e.error_id != "E-ALL-FAILED":
+                raise
+            log(f"[evolve] generation {g}: no child could be trained; going on without them")
+            res = []
         run.results = run.results + res
         trace.setdefault("failed", []).extend(sub.get("failed", []))
         trace.setdefault("by_rung", []).extend(sub.get("by_rung", []))
