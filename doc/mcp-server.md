@@ -53,7 +53,7 @@ podman run -i --rm -v dlnet-ws:/workspace:Z ghcr.io/duy-huan/dlnet mcp --stdio -
 
 | Client | File | Entry |
 |---|---|---|
-| Claude Code | `~/.claude.json` | `mcpServers.dlnet = {"type": "stdio", "command": ..., "args": [...]}` |
+| Claude Code | `$CLAUDE_CONFIG_DIR/.claude.json` (default `~/.claude.json`) | `mcpServers.dlnet = {"type": "stdio", "command": ..., "args": [...]}` |
 | Codex CLI | `$CODEX_HOME/config.toml` (`~/.codex`) | `[mcp_servers.dlnet]` `command`, `args` |
 | Google Antigravity | `~/.gemini/config/mcp_config.json` | `mcpServers.dlnet = {"command", "args"}` |
 | Cursor | `~/.cursor/mcp.json` | `mcpServers.dlnet = {"command", "args"}` |

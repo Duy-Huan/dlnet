@@ -190,8 +190,9 @@ def _apply_cost_model(plugin, data, cands, args):
                 "diffusion"
             ):  # one cube = `steps` forward passes: that is what the limit means
                 c["flops_sampling"] = c["flops"] * int(c["diffusion"]["steps"])
-        except (RuntimeError, ValueError, TypeError) as e:  # a candidate we cannot cost still runs
-            log(f"[cost] {c['family']}: not costed ({str(e)[:60]})")
+        except Exception as e:  # noqa: BLE001 - one candidate must not end the design (BUG-057)
+            # it still runs: only its cost is unknown
+            log(f"[cost] {c['family']}: not costed ({type(e).__name__}: {str(e)[:60]})")
             kept.append(c)
             continue
         if cost.within(

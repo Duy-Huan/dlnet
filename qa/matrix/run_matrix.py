@@ -380,9 +380,10 @@ def prelude(t: Target, scratch: str, real_home: str, extra: dict[str, str]) -> s
     }  # fmt: skip
     lines = [f"export {k}={shlex.quote(v)}" for k, v in env.items()]
     lines += [
-        # the toolbox exports XDG_* and CODEX_HOME that point into the REAL home: drop them,
+        # the toolbox exports XDG_*, CODEX_HOME and CLAUDE_CONFIG_DIR of the REAL home: drop them,
         # otherwise the product honours them and writes there
-        "unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_STATE_HOME XDG_DATA_HOME CODEX_HOME APPDATA",
+        "unset CLAUDE_CONFIG_DIR XDG_CONFIG_HOME XDG_CACHE_HOME XDG_STATE_HOME XDG_DATA_HOME",
+        "unset CODEX_HOME APPDATA",
         'export HOME="$SCRATCH/home" DLNET_WORKSPACE="$SCRATCH/ws"',
         'mkdir -p "$HOME" "$DLNET_WORKSPACE" "$QA_ART"; cd "$SCRATCH"',
     ]

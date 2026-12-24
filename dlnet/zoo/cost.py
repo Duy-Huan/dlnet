@@ -55,12 +55,20 @@ def model_cost(model: nn.Module, dims, batch: int = 64, kind: str = "vec") -> di
             act[0] += t.numel()
 
     hooks = [m.register_forward_hook(hook) for m in model.modules() if not list(m.children())]
+    # the counter tracks modules with autograd hooks and raises on a VIEW of a parameter that goes
+    # into a layer (a learned token: `attn_pool`), because without gradients the view has no graph
+    # node. Nothing needs a gradient here, so no parameter asks for one while it counts (BUG-057)
+    trained = [q for q in model.parameters() if q.requires_grad]
+    for q in trained:
+        q.requires_grad_(False)
     try:
         with torch.no_grad(), FlopCounterMode(display=False) as fc, scan_flops_recorded() as scan:
             model(probe(kind, dims, 1, dev))
     finally:
         for h in hooks:
             h.remove()
+        for q in trained:
+            q.requires_grad_(True)
         model.train(was)
     n = sum(q.numel() for q in model.parameters())
     act_bytes = 4 * act[0]
