@@ -5277,3 +5277,21 @@ def test_bug_044_a_cancelled_run_that_is_resumed_ends_as_finished_on_mlflow(
         "run001"
     ]
     assert fake_mlflow.metric("run001", "val_score") == [(2, 0.5)]
+
+
+@pytest.mark.regression
+def test_bug_045_walk_and_mutate_accept_every_op_of_the_registry():
+    """`moe_ffn` (v2.12.0) has the integer parameter `experts`; `space.children` read it as the
+    list of experts of the `moe` combinator and `walk` died with "argument of type 'int' is not
+    iterable" on any spec that held one, so a search that sampled it stopped at the first mutation.
+    No op may have a parameter that the walk takes for a sub-network."""
+    from dlnet.zoo import OPS, space
+
+    rng = np.random.default_rng(0)
+    for name, op in OPS.items():
+        leaf = {"op": name, **{k: v[-1] for k, v in op.space.items()}}
+        assert [n["op"] for _, n in space.walk({"op": "seq", "body": [leaf]})] == ["seq", name]
+    spec = {"op": "seq", "body": [{"op": "moe_ffn", "experts": 4, "k": 2}, {"op": "glu"}]}
+    assert space.mutate(spec, "seq", (6, 8), rng) is not None
+    moe = {"op": "moe", "experts": {"n": 2, "body": {"op": "glu"}}}
+    assert [n["op"] for _, n in space.walk(moe)] == ["moe", "glu"]
