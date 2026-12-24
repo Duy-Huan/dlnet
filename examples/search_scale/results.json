@@ -14,7 +14,8 @@
  "budgets": [
   60,
   120,
-  240
+  240,
+  360
  ],
  "tables": [
   "botswana",
@@ -34,8 +35,8 @@
   "members": 5,
   "layers": 10,
   "width": 20,
-  "epochs": 40,
-  "batch": 64
+  "epochs": 100,
+  "batch": 32
  },
  "verdicts": {
   "default|60": {
@@ -88,28 +89,32 @@
    },
    "wins": 0,
    "losses": 0,
+   "guided": 0.0,
+   "slots": 10.0,
+   "exercised": true,
+   "rung0": 0.11190367032563989,
    "mean_gain": 0.0,
    "beats_default": false
   },
   "bananas|60": {
    "per_dataset": {
     "botswana": {
-     "mean_gain": 0.005022831050228338,
+     "mean_gain": 0.006392694063926963,
      "threshold": 0.018975283541811723,
      "verdict": "no conclusion",
      "oracle_final": 0.9452054794520548,
      "pool_median_final": 0.8242009132420092,
-     "mean_final": 0.9187214611872145,
-     "mean_test": 0.5998231653404067
+     "mean_final": 0.9200913242009132,
+     "mean_test": 0.6007957559681698
     },
     "indian_pines": {
-     "mean_gain": 0.007462686567164173,
+     "mean_gain": -5.551115123125783e-18,
      "threshold": 0.029897038898563717,
      "verdict": "no conclusion",
      "oracle_final": 0.4664179104477612,
      "pool_median_final": 0.3246268656716418,
-     "mean_final": 0.4052238805970149,
-     "mean_test": 0.5467458223394899
+     "mean_final": 0.3977611940298508,
+     "mean_test": 0.5612137203166226
     },
     "ksc": {
      "mean_gain": 0.0016393442622950837,
@@ -118,16 +123,16 @@
      "oracle_final": 1.0,
      "pool_median_final": 0.5245901639344263,
      "mean_final": 1.0,
-     "mean_test": 0.739582496989161
+     "mean_test": 0.7902448815736651
     },
     "pavia_university": {
-     "mean_gain": 0.00976706170821412,
-     "threshold": 0.007990625954095406,
+     "mean_gain": 0.009031467102574553,
+     "threshold": 0.008672168748313716,
      "verdict": "win",
      "oracle_final": 0.9955046996322027,
      "pool_median_final": 0.9664895790764201,
-     "mean_final": 0.9934613812832037,
-     "mean_test": 0.9686652314316468
+     "mean_final": 0.9927257866775643,
+     "mean_test": 0.9689881593110871
     },
     "salinas": {
      "mean_gain": 0.025500910746812388,
@@ -141,7 +146,11 @@
    },
    "wins": 2,
    "losses": 0,
-   "mean_gain": 0.00987856686694282,
+   "guided": 10.0,
+   "slots": 10.0,
+   "exercised": true,
+   "rung0": 0.11190367032563989,
+   "mean_gain": 0.008512883235121796,
    "beats_default": false
   },
   "bananas_online|60": {
@@ -194,6 +203,10 @@
    },
    "wins": 0,
    "losses": 0,
+   "guided": 0.0,
+   "slots": 10.0,
+   "exercised": false,
+   "rung0": 0.11190367032563989,
    "mean_gain": 0.0,
    "beats_default": false
   },
@@ -247,6 +260,10 @@
    },
    "wins": 0,
    "losses": 0,
+   "guided": 0.0,
+   "slots": 10.0,
+   "exercised": false,
+   "rung0": 0.11190367032563989,
    "mean_gain": 0.0,
    "beats_default": false
   },
@@ -300,6 +317,10 @@
    },
    "wins": 0,
    "losses": 0,
+   "guided": 14.0,
+   "slots": 26.0,
+   "exercised": true,
+   "rung0": 0.11190367032563989,
    "mean_gain": -0.001529743676259018,
    "beats_default": false
   },
@@ -353,28 +374,32 @@
    },
    "wins": 0,
    "losses": 0,
+   "guided": 16.0,
+   "slots": 26.0,
+   "exercised": true,
+   "rung0": 0.11190367032563989,
    "mean_gain": 0.00022413197877667822,
    "beats_default": false
   },
   "all|60": {
    "per_dataset": {
     "botswana": {
-     "mean_gain": -0.002739726027397227,
+     "mean_gain": -0.0027397260273972377,
      "threshold": 0.018975283541811723,
      "verdict": "no conclusion",
      "oracle_final": 0.9452054794520548,
      "pool_median_final": 0.8242009132420092,
      "mean_final": 0.9109589041095891,
-     "mean_test": 0.5886825817860301
+     "mean_test": 0.5755968169761273
     },
     "indian_pines": {
-     "mean_gain": 0.014552238805970147,
+     "mean_gain": -5.551115123125783e-18,
      "threshold": 0.029897038898563717,
      "verdict": "no conclusion",
      "oracle_final": 0.4664179104477612,
      "pool_median_final": 0.3246268656716418,
-     "mean_final": 0.41231343283582084,
-     "mean_test": 0.5398416886543537
+     "mean_final": 0.3977611940298508,
+     "mean_test": 0.5612137203166226
     },
     "ksc": {
      "mean_gain": 0.0016393442622950837,
@@ -383,16 +408,16 @@
      "oracle_final": 1.0,
      "pool_median_final": 0.5245901639344263,
      "mean_final": 1.0,
-     "mean_test": 0.701967081493376
+     "mean_test": 0.7155760738659174
     },
     "pavia_university": {
-     "mean_gain": -4.0866366980008005e-05,
-     "threshold": 0.014463140435049242,
+     "mean_gain": 0.005190028606456865,
+     "threshold": 0.011888062914012482,
      "verdict": "no conclusion",
      "oracle_final": 0.9955046996322027,
      "pool_median_final": 0.9664895790764201,
-     "mean_final": 0.9836534532080096,
-     "mean_test": 0.9686759956942949
+     "mean_final": 0.9888843481814465,
+     "mean_test": 0.9671474703982776
     },
     "salinas": {
      "mean_gain": 0.025500910746812388,
@@ -406,7 +431,11 @@
    },
    "wins": 1,
    "losses": 0,
-   "mean_gain": 0.007782380284140076,
+   "guided": 40.0,
+   "slots": 42.0,
+   "exercised": true,
+   "rung0": 0.11190367032563989,
+   "mean_gain": 0.005918111517633419,
    "beats_default": false
   },
   "default|120": {
@@ -459,28 +488,32 @@
    },
    "wins": 0,
    "losses": 0,
+   "guided": 0.0,
+   "slots": 20.0,
+   "exercised": true,
+   "rung0": 0.22380734065127977,
    "mean_gain": 0.0,
    "beats_default": false
   },
   "bananas|120": {
    "per_dataset": {
     "botswana": {
-     "mean_gain": -0.0027397260273972824,
+     "mean_gain": -0.002283105022831078,
      "threshold": 0.0178356242211757,
      "verdict": "no conclusion",
      "oracle_final": 0.9452054794520548,
      "pool_median_final": 0.8242009132420092,
-     "mean_final": 0.921917808219178,
-     "mean_test": 0.5954907161803714
+     "mean_final": 0.9223744292237444,
+     "mean_test": 0.5941644562334217
     },
     "indian_pines": {
-     "mean_gain": 0.026492537313432825,
+     "mean_gain": 0.022761194029850735,
      "threshold": 0.03000176732790616,
      "verdict": "no conclusion",
      "oracle_final": 0.4664179104477612,
      "pool_median_final": 0.3246268656716418,
-     "mean_final": 0.43283582089552236,
-     "mean_test": 0.5424362357080035
+     "mean_final": 0.42910447761194026,
+     "mean_test": 0.5486807387862797
     },
     "ksc": {
      "mean_gain": 0.0,
@@ -489,7 +522,7 @@
      "oracle_final": 1.0,
      "pool_median_final": 0.5245901639344263,
      "mean_final": 1.0,
-     "mean_test": 0.769771176234444
+     "mean_test": 0.7955439582496988
     },
     "pavia_university": {
      "mean_gain": 0.0024111156518185515,
@@ -512,28 +545,32 @@
    },
    "wins": 0,
    "losses": 0,
-   "mean_gain": 0.0069996342035999635,
+   "guided": 20.0,
+   "slots": 20.0,
+   "exercised": true,
+   "rung0": 0.22380734065127977,
+   "mean_gain": 0.006344689747796786,
    "beats_default": false
   },
   "bananas_online|120": {
    "per_dataset": {
     "botswana": {
-     "mean_gain": -0.003652968036529691,
+     "mean_gain": -0.005936073059360725,
      "threshold": 0.0178356242211757,
      "verdict": "no conclusion",
      "oracle_final": 0.9452054794520548,
      "pool_median_final": 0.8242009132420092,
-     "mean_final": 0.9210045662100456,
-     "mean_test": 0.5746242263483643
+     "mean_final": 0.9187214611872146,
+     "mean_test": 0.5851458885941645
     },
     "indian_pines": {
-     "mean_gain": 0.005970149253731338,
+     "mean_gain": 0.016044776119402977,
      "threshold": 0.03000176732790616,
      "verdict": "no conclusion",
      "oracle_final": 0.4664179104477612,
      "pool_median_final": 0.3246268656716418,
-     "mean_final": 0.41231343283582084,
-     "mean_test": 0.5585971855760774
+     "mean_final": 0.4223880597014925,
+     "mean_test": 0.548504837291117
     },
     "ksc": {
      "mean_gain": 0.0,
@@ -542,30 +579,34 @@
      "oracle_final": 1.0,
      "pool_median_final": 0.5245901639344263,
      "mean_final": 1.0,
-     "mean_test": 0.7548775592131673
+     "mean_test": 0.7369731031714171
     },
     "pavia_university": {
-     "mean_gain": -0.0022885165508786166,
-     "threshold": 0.005869222257244087,
+     "mean_gain": -0.002165917449938681,
+     "threshold": 0.008196058690688627,
      "verdict": "no conclusion",
      "oracle_final": 0.9955046996322027,
      "pool_median_final": 0.9664895790764201,
-     "mean_final": 0.9895790764201061,
-     "mean_test": 0.970064585575888
+     "mean_final": 0.9897016755210462,
+     "mean_test": 0.9697470398277718
     },
     "salinas": {
-     "mean_gain": -0.010655737704918034,
-     "threshold": 0.01778510247213655,
+     "mean_gain": -0.008879781420765032,
+     "threshold": 0.016259728688916158,
      "verdict": "no conclusion",
      "oracle_final": 0.9462659380692168,
      "pool_median_final": 0.8977686703096539,
-     "mean_final": 0.9267759562841531,
-     "mean_test": 0.8871415695830691
+     "mean_final": 0.9285519125683062,
+     "mean_test": 0.8863804786861168
     }
    },
    "wins": 0,
    "losses": 0,
-   "mean_gain": -0.0021254146077190005,
+   "guided": 10.0,
+   "slots": 20.0,
+   "exercised": true,
+   "rung0": 0.22380734065127977,
+   "mean_gain": -0.00018739916213229222,
    "beats_default": false
   },
   "bohb|120": {
@@ -618,6 +659,10 @@
    },
    "wins": 0,
    "losses": 0,
+   "guided": 0.0,
+   "slots": 20.0,
+   "exercised": false,
+   "rung0": 0.22380734065127977,
    "mean_gain": 0.0,
    "beats_default": false
   },
@@ -671,6 +716,10 @@
    },
    "wins": 0,
    "losses": 0,
+   "guided": 27.0,
+   "slots": 50.0,
+   "exercised": true,
+   "rung0": 0.22380734065127977,
    "mean_gain": -0.005800811625198114,
    "beats_default": false
   },
@@ -724,28 +773,32 @@
    },
    "wins": 0,
    "losses": 0,
+   "guided": 30.0,
+   "slots": 50.0,
+   "exercised": true,
+   "rung0": 0.22380734065127977,
    "mean_gain": -0.003517216586568744,
    "beats_default": false
   },
   "all|120": {
    "per_dataset": {
     "botswana": {
-     "mean_gain": -0.005936073059360747,
+     "mean_gain": -0.006392694063926963,
      "threshold": 0.0178356242211757,
      "verdict": "no conclusion",
      "oracle_final": 0.9452054794520548,
      "pool_median_final": 0.8242009132420092,
-     "mean_final": 0.9187214611872145,
-     "mean_test": 0.55552608311229
+     "mean_final": 0.9182648401826483,
+     "mean_test": 0.5469496021220158
     },
     "indian_pines": {
-     "mean_gain": 0.013432835820895522,
+     "mean_gain": 0.022761194029850735,
      "threshold": 0.03000176732790616,
      "verdict": "no conclusion",
      "oracle_final": 0.4664179104477612,
      "pool_median_final": 0.3246268656716418,
-     "mean_final": 0.4197761194029851,
-     "mean_test": 0.5411609498680738
+     "mean_final": 0.42910447761194026,
+     "mean_test": 0.5486807387862797
     },
     "ksc": {
      "mean_gain": 0.0,
@@ -754,16 +807,16 @@
      "oracle_final": 1.0,
      "pool_median_final": 0.5245901639344263,
      "mean_final": 1.0,
-     "mean_test": 0.6899638699317544
+     "mean_test": 0.7297470895222802
     },
     "pavia_university": {
-     "mean_gain": -0.005516959542296684,
-     "threshold": 0.006165421322780728,
+     "mean_gain": -0.0058438904781364705,
+     "threshold": 0.006586827907462215,
      "verdict": "no conclusion",
      "oracle_final": 0.9955046996322027,
      "pool_median_final": 0.9664895790764201,
-     "mean_final": 0.9863506334286882,
-     "mean_test": 0.9637567276641551
+     "mean_final": 0.9860237024928484,
+     "mean_test": 0.9613724434876211
     },
     "salinas": {
      "mean_gain": 0.008834244080145725,
@@ -777,7 +830,11 @@
    },
    "wins": 0,
    "losses": 0,
-   "mean_gain": 0.0021628094598767633,
+   "guided": 77.0,
+   "slots": 80.0,
+   "exercised": true,
+   "rung0": 0.22380734065127977,
+   "mean_gain": 0.0038717707135866057,
    "beats_default": false
   },
   "default|240": {
@@ -830,6 +887,10 @@
    },
    "wins": 0,
    "losses": 0,
+   "guided": 0.0,
+   "slots": 40.0,
+   "exercised": true,
+   "rung0": 0.44761468130255955,
    "mean_gain": 0.0,
    "beats_default": false
   },
@@ -860,7 +921,7 @@
      "oracle_final": 1.0,
      "pool_median_final": 0.5245901639344263,
      "mean_final": 1.0,
-     "mean_test": 0.6694098755519872
+     "mean_test": 0.7470092332396627
     },
     "pavia_university": {
      "mean_gain": 0.0015937883122190467,
@@ -883,28 +944,32 @@
    },
    "wins": 0,
    "losses": 0,
+   "guided": 40.0,
+   "slots": 40.0,
+   "exercised": true,
+   "rung0": 0.44761468130255955,
    "mean_gain": 0.004423777141737205,
    "beats_default": false
   },
   "bananas_online|240": {
    "per_dataset": {
     "botswana": {
-     "mean_gain": 0.0009132420091324201,
+     "mean_gain": 0.0018264840182648512,
      "threshold": 0.017785884686662395,
      "verdict": "no conclusion",
      "oracle_final": 0.9452054794520548,
      "pool_median_final": 0.8242009132420092,
-     "mean_final": 0.9260273972602739,
-     "mean_test": 0.6111405835543767
+     "mean_final": 0.9269406392694066,
+     "mean_test": 0.6153846153846153
     },
     "indian_pines": {
-     "mean_gain": 0.01604477611940298,
-     "threshold": 0.030085114905438956,
+     "mean_gain": 0.008582089552238803,
+     "threshold": 0.031615046270946544,
      "verdict": "no conclusion",
      "oracle_final": 0.4664179104477612,
      "pool_median_final": 0.3246268656716418,
-     "mean_final": 0.4298507462686567,
-     "mean_test": 0.528759894459103
+     "mean_final": 0.42238805970149257,
+     "mean_test": 0.5376868953386104
     },
     "ksc": {
      "mean_gain": 0.0,
@@ -913,30 +978,34 @@
      "oracle_final": 1.0,
      "pool_median_final": 0.5245901639344263,
      "mean_final": 1.0,
-     "mean_test": 0.7492974708952228
+     "mean_test": 0.7545965475712565
     },
     "pavia_university": {
-     "mean_gain": -0.0006538618716795952,
-     "threshold": 0.006822494150428053,
+     "mean_gain": -0.0006947282386595699,
+     "threshold": 0.00367065015403437,
      "verdict": "no conclusion",
      "oracle_final": 0.9955046996322027,
      "pool_median_final": 0.9664895790764201,
-     "mean_final": 0.9920310584389046,
-     "mean_test": 0.9693918191603874
+     "mean_final": 0.9919901920719247,
+     "mean_test": 0.9693864370290635
     },
     "salinas": {
-     "mean_gain": 0.0039617486338797804,
-     "threshold": 0.012594182859281745,
+     "mean_gain": -0.003916211293260474,
+     "threshold": 0.011726687996630077,
      "verdict": "no conclusion",
      "oracle_final": 0.9462659380692168,
      "pool_median_final": 0.8977686703096539,
-     "mean_final": 0.945992714025501,
-     "mean_test": 0.8923156524351571
+     "mean_final": 0.9381147540983606,
+     "mean_test": 0.8986413859865807
     }
    },
    "wins": 0,
    "losses": 0,
-   "mean_gain": 0.004053180978147117,
+   "guided": 30.0,
+   "slots": 40.0,
+   "exercised": true,
+   "rung0": 0.44761468130255955,
+   "mean_gain": 0.001159526807716722,
    "beats_default": false
   },
   "bohb|240": {
@@ -989,6 +1058,10 @@
    },
    "wins": 0,
    "losses": 0,
+   "guided": 0.0,
+   "slots": 40.0,
+   "exercised": false,
+   "rung0": 0.44761468130255955,
    "mean_gain": 0.0,
    "beats_default": false
   },
@@ -1042,6 +1115,10 @@
    },
    "wins": 0,
    "losses": 0,
+   "guided": 54.0,
+   "slots": 99.0,
+   "exercised": true,
+   "rung0": 0.44761468130255955,
    "mean_gain": -0.0005152521118954744,
    "beats_default": false
   },
@@ -1095,28 +1172,32 @@
    },
    "wins": 0,
    "losses": 0,
+   "guided": 59.0,
+   "slots": 99.0,
+   "exercised": true,
+   "rung0": 0.44761468130255955,
    "mean_gain": 0.0004792687126461481,
    "beats_default": false
   },
   "all|240": {
    "per_dataset": {
     "botswana": {
-     "mean_gain": -0.011872146118721505,
+     "mean_gain": -0.010958904109589085,
      "threshold": 0.017785884686662395,
      "verdict": "no conclusion",
      "oracle_final": 0.9452054794520548,
      "pool_median_final": 0.8242009132420092,
-     "mean_final": 0.9132420091324199,
-     "mean_test": 0.5711759504862953
+     "mean_final": 0.9141552511415524,
+     "mean_test": 0.5758620689655173
     },
     "indian_pines": {
-     "mean_gain": 0.019029850746268652,
+     "mean_gain": 0.022388059701492536,
      "threshold": 0.030085114905438956,
      "verdict": "no conclusion",
      "oracle_final": 0.4664179104477612,
      "pool_median_final": 0.3246268656716418,
-     "mean_final": 0.43283582089552236,
-     "mean_test": 0.5424362357080035
+     "mean_final": 0.4361940298507463,
+     "mean_test": 0.5259234828496042
     },
     "ksc": {
      "mean_gain": 0.0,
@@ -1125,7 +1206,7 @@
      "oracle_final": 1.0,
      "pool_median_final": 0.5245901639344263,
      "mean_final": 1.0,
-     "mean_test": 0.653592934564432
+     "mean_test": 0.7293456443195503
     },
     "pavia_university": {
      "mean_gain": 0.0015937883122190467,
@@ -1148,7 +1229,410 @@
    },
    "wins": 0,
    "losses": 0,
-   "mean_gain": 0.002597293123472364,
+   "guided": 153.0,
+   "slots": 158.0,
+   "exercised": true,
+   "rung0": 0.44761468130255955,
+   "mean_gain": 0.0034515833163436247,
+   "beats_default": false
+  },
+  "default|360": {
+   "per_dataset": {
+    "botswana": {
+     "mean_gain": 0.0,
+     "threshold": 0.01773595198124104,
+     "verdict": "no conclusion",
+     "oracle_final": 0.9452054794520548,
+     "pool_median_final": 0.8242009132420092,
+     "mean_final": 0.9255707762557076,
+     "mean_test": 0.5814323607427057
+    },
+    "indian_pines": {
+     "mean_gain": 0.0,
+     "threshold": 0.030093057171899702,
+     "verdict": "no conclusion",
+     "oracle_final": 0.4664179104477612,
+     "pool_median_final": 0.3246268656716418,
+     "mean_final": 0.41455223880597014,
+     "mean_test": 0.5475813544415128
+    },
+    "ksc": {
+     "mean_gain": 0.0,
+     "threshold": 0.012739508701956025,
+     "verdict": "no conclusion",
+     "oracle_final": 1.0,
+     "pool_median_final": 0.5245901639344263,
+     "mean_final": 1.0,
+     "mean_test": 0.6608189482135689
+    },
+    "pavia_university": {
+     "mean_gain": 0.0,
+     "threshold": 0.002011410035526714,
+     "verdict": "no conclusion",
+     "oracle_final": 0.9955046996322027,
+     "pool_median_final": 0.9664895790764201,
+     "mean_final": 0.9944013077237432,
+     "mean_test": 0.9695909580193757
+    },
+    "salinas": {
+     "mean_gain": 0.0,
+     "threshold": 0.0048118853554079246,
+     "verdict": "no conclusion",
+     "oracle_final": 0.9462659380692168,
+     "pool_median_final": 0.8977686703096539,
+     "mean_final": 0.9462659380692168,
+     "mean_test": 0.9097706712955237
+    }
+   },
+   "wins": 0,
+   "losses": 0,
+   "guided": 0.0,
+   "slots": 60.0,
+   "exercised": true,
+   "rung0": 0.6714220219538393,
+   "mean_gain": 0.0,
+   "beats_default": false
+  },
+  "bananas|360": {
+   "per_dataset": {
+    "botswana": {
+     "mean_gain": 0.0009132420091324311,
+     "threshold": 0.01773595198124104,
+     "verdict": "no conclusion",
+     "oracle_final": 0.9452054794520548,
+     "pool_median_final": 0.8242009132420092,
+     "mean_final": 0.9264840182648403,
+     "mean_test": 0.613262599469496
+    },
+    "indian_pines": {
+     "mean_gain": 0.01828358208955223,
+     "threshold": 0.030093057171899702,
+     "verdict": "no conclusion",
+     "oracle_final": 0.4664179104477612,
+     "pool_median_final": 0.3246268656716418,
+     "mean_final": 0.43283582089552236,
+     "mean_test": 0.5424362357080035
+    },
+    "ksc": {
+     "mean_gain": 0.0,
+     "threshold": 0.012739508701956025,
+     "verdict": "no conclusion",
+     "oracle_final": 1.0,
+     "pool_median_final": 0.5245901639344263,
+     "mean_final": 1.0,
+     "mean_test": 0.6499397832195906
+    },
+    "pavia_university": {
+     "mean_gain": -0.0001225991009399241,
+     "threshold": 0.002011410035526714,
+     "verdict": "no conclusion",
+     "oracle_final": 0.9955046996322027,
+     "pool_median_final": 0.9664895790764201,
+     "mean_final": 0.9942787086228033,
+     "mean_test": 0.9691603875134552
+    },
+    "salinas": {
+     "mean_gain": 0.0,
+     "threshold": 0.0048118853554079246,
+     "verdict": "no conclusion",
+     "oracle_final": 0.9462659380692168,
+     "pool_median_final": 0.8977686703096539,
+     "mean_final": 0.9462659380692168,
+     "mean_test": 0.9097706712955237
+    }
+   },
+   "wins": 0,
+   "losses": 0,
+   "guided": 60.0,
+   "slots": 60.0,
+   "exercised": true,
+   "rung0": 0.6714220219538393,
+   "mean_gain": 0.0038148449995489475,
+   "beats_default": false
+  },
+  "bananas_online|360": {
+   "per_dataset": {
+    "botswana": {
+     "mean_gain": 0.0013698630136986466,
+     "threshold": 0.01773595198124104,
+     "verdict": "no conclusion",
+     "oracle_final": 0.9452054794520548,
+     "pool_median_final": 0.8242009132420092,
+     "mean_final": 0.9269406392694066,
+     "mean_test": 0.6153846153846153
+    },
+    "indian_pines": {
+     "mean_gain": 0.013805970149253726,
+     "threshold": 0.030093057171899702,
+     "verdict": "no conclusion",
+     "oracle_final": 0.4664179104477612,
+     "pool_median_final": 0.3246268656716418,
+     "mean_final": 0.42835820895522386,
+     "mean_test": 0.5219217238346526
+    },
+    "ksc": {
+     "mean_gain": 0.0,
+     "threshold": 0.012739508701956025,
+     "verdict": "no conclusion",
+     "oracle_final": 1.0,
+     "pool_median_final": 0.5245901639344263,
+     "mean_final": 1.0,
+     "mean_test": 0.665114411882778
+    },
+    "pavia_university": {
+     "mean_gain": -0.0001225991009399241,
+     "threshold": 0.002011410035526714,
+     "verdict": "no conclusion",
+     "oracle_final": 0.9955046996322027,
+     "pool_median_final": 0.9664895790764201,
+     "mean_final": 0.9942787086228033,
+     "mean_test": 0.9691603875134552
+    },
+    "salinas": {
+     "mean_gain": 0.0,
+     "threshold": 0.0048118853554079246,
+     "verdict": "no conclusion",
+     "oracle_final": 0.9462659380692168,
+     "pool_median_final": 0.8977686703096539,
+     "mean_final": 0.9462659380692168,
+     "mean_test": 0.9097706712955237
+    }
+   },
+   "wins": 0,
+   "losses": 0,
+   "guided": 50.0,
+   "slots": 60.0,
+   "exercised": true,
+   "rung0": 0.6714220219538393,
+   "mean_gain": 0.00301064681240249,
+   "beats_default": false
+  },
+  "bohb|360": {
+   "per_dataset": {
+    "botswana": {
+     "mean_gain": 0.0013698630136986466,
+     "threshold": 0.01773595198124104,
+     "verdict": "no conclusion",
+     "oracle_final": 0.9452054794520548,
+     "pool_median_final": 0.8242009132420092,
+     "mean_final": 0.9269406392694066,
+     "mean_test": 0.6153846153846153
+    },
+    "indian_pines": {
+     "mean_gain": 0.016791044776119396,
+     "threshold": 0.030093057171899702,
+     "verdict": "no conclusion",
+     "oracle_final": 0.4664179104477612,
+     "pool_median_final": 0.3246268656716418,
+     "mean_final": 0.43134328358208956,
+     "mean_test": 0.5355980650835532
+    },
+    "ksc": {
+     "mean_gain": 0.0,
+     "threshold": 0.012739508701956025,
+     "verdict": "no conclusion",
+     "oracle_final": 1.0,
+     "pool_median_final": 0.5245901639344263,
+     "mean_final": 1.0,
+     "mean_test": 0.6737053392211962
+    },
+    "pavia_university": {
+     "mean_gain": -0.000694728238659581,
+     "threshold": 0.002196923589001319,
+     "verdict": "no conclusion",
+     "oracle_final": 0.9955046996322027,
+     "pool_median_final": 0.9664895790764201,
+     "mean_final": 0.9937065794850837,
+     "mean_test": 0.9691173304628633
+    },
+    "salinas": {
+     "mean_gain": 0.0,
+     "threshold": 0.0048118853554079246,
+     "verdict": "no conclusion",
+     "oracle_final": 0.9462659380692168,
+     "pool_median_final": 0.8977686703096539,
+     "mean_final": 0.9462659380692168,
+     "mean_test": 0.9097706712955237
+    }
+   },
+   "wins": 0,
+   "losses": 0,
+   "guided": 13.1,
+   "slots": 60.0,
+   "exercised": true,
+   "rung0": 0.6714220219538393,
+   "mean_gain": 0.003493235910231692,
+   "beats_default": false
+  },
+  "lc|360": {
+   "per_dataset": {
+    "botswana": {
+     "mean_gain": -0.008675799086758007,
+     "threshold": 0.01773595198124104,
+     "verdict": "no conclusion",
+     "oracle_final": 0.9452054794520548,
+     "pool_median_final": 0.8242009132420092,
+     "mean_final": 0.9168949771689497,
+     "mean_test": 0.5632183908045977
+    },
+    "indian_pines": {
+     "mean_gain": 0.0,
+     "threshold": 0.030093057171899702,
+     "verdict": "no conclusion",
+     "oracle_final": 0.4664179104477612,
+     "pool_median_final": 0.3246268656716418,
+     "mean_final": 0.41455223880597014,
+     "mean_test": 0.5475813544415128
+    },
+    "ksc": {
+     "mean_gain": 0.0,
+     "threshold": 0.012739508701956025,
+     "verdict": "no conclusion",
+     "oracle_final": 1.0,
+     "pool_median_final": 0.5245901639344263,
+     "mean_final": 1.0,
+     "mean_test": 0.6565234845443598
+    },
+    "pavia_university": {
+     "mean_gain": 0.0,
+     "threshold": 0.002011410035526714,
+     "verdict": "no conclusion",
+     "oracle_final": 0.9955046996322027,
+     "pool_median_final": 0.9664895790764201,
+     "mean_final": 0.9944013077237432,
+     "mean_test": 0.9695909580193757
+    },
+    "salinas": {
+     "mean_gain": 0.0,
+     "threshold": 0.0048118853554079246,
+     "verdict": "no conclusion",
+     "oracle_final": 0.9462659380692168,
+     "pool_median_final": 0.8977686703096539,
+     "mean_final": 0.9462659380692168,
+     "mean_test": 0.9097706712955237
+    }
+   },
+   "wins": 0,
+   "losses": 0,
+   "guided": 80.0,
+   "slots": 147.0,
+   "exercised": true,
+   "rung0": 0.6714220219538393,
+   "mean_gain": -0.0017351598173516013,
+   "beats_default": false
+  },
+  "qd|360": {
+   "per_dataset": {
+    "botswana": {
+     "mean_gain": -0.005936073059360736,
+     "threshold": 0.01773595198124104,
+     "verdict": "no conclusion",
+     "oracle_final": 0.9452054794520548,
+     "pool_median_final": 0.8242009132420092,
+     "mean_final": 0.919634703196347,
+     "mean_test": 0.5909814323607426
+    },
+    "indian_pines": {
+     "mean_gain": 0.025000000000000015,
+     "threshold": 0.030093057171899702,
+     "verdict": "no conclusion",
+     "oracle_final": 0.4664179104477612,
+     "pool_median_final": 0.3246268656716418,
+     "mean_final": 0.43955223880597016,
+     "mean_test": 0.46706244503078265
+    },
+    "ksc": {
+     "mean_gain": 0.0,
+     "threshold": 0.012739508701956025,
+     "verdict": "no conclusion",
+     "oracle_final": 1.0,
+     "pool_median_final": 0.5245901639344263,
+     "mean_final": 1.0,
+     "mean_test": 0.6608189482135689
+    },
+    "pavia_university": {
+     "mean_gain": -0.0001225991009399241,
+     "threshold": 0.002011410035526714,
+     "verdict": "no conclusion",
+     "oracle_final": 0.9955046996322027,
+     "pool_median_final": 0.9664895790764201,
+     "mean_final": 0.9942787086228033,
+     "mean_test": 0.9691603875134552
+    },
+    "salinas": {
+     "mean_gain": 0.0,
+     "threshold": 0.0048118853554079246,
+     "verdict": "no conclusion",
+     "oracle_final": 0.9462659380692168,
+     "pool_median_final": 0.8977686703096539,
+     "mean_final": 0.9462659380692168,
+     "mean_test": 0.9097706712955237
+    }
+   },
+   "wins": 0,
+   "losses": 0,
+   "guided": 87.0,
+   "slots": 147.0,
+   "exercised": true,
+   "rung0": 0.6714220219538393,
+   "mean_gain": 0.003788265567939871,
+   "beats_default": false
+  },
+  "all|360": {
+   "per_dataset": {
+    "botswana": {
+     "mean_gain": -0.003196347031963509,
+     "threshold": 0.01773595198124104,
+     "verdict": "no conclusion",
+     "oracle_final": 0.9452054794520548,
+     "pool_median_final": 0.8242009132420092,
+     "mean_final": 0.9223744292237444,
+     "mean_test": 0.6180371352785146
+    },
+    "indian_pines": {
+     "mean_gain": 0.021641791044776114,
+     "threshold": 0.030093057171899702,
+     "verdict": "no conclusion",
+     "oracle_final": 0.4664179104477612,
+     "pool_median_final": 0.3246268656716418,
+     "mean_final": 0.4361940298507463,
+     "mean_test": 0.5259234828496042
+    },
+    "ksc": {
+     "mean_gain": 0.0,
+     "threshold": 0.012739508701956025,
+     "verdict": "no conclusion",
+     "oracle_final": 1.0,
+     "pool_median_final": 0.5245901639344263,
+     "mean_final": 1.0,
+     "mean_test": 0.6499397832195906
+    },
+    "pavia_university": {
+     "mean_gain": -0.0001225991009399241,
+     "threshold": 0.002011410035526714,
+     "verdict": "no conclusion",
+     "oracle_final": 0.9955046996322027,
+     "pool_median_final": 0.9664895790764201,
+     "mean_final": 0.9942787086228033,
+     "mean_test": 0.9691603875134552
+    },
+    "salinas": {
+     "mean_gain": 0.0,
+     "threshold": 0.0048118853554079246,
+     "verdict": "no conclusion",
+     "oracle_final": 0.9462659380692168,
+     "pool_median_final": 0.8977686703096539,
+     "mean_final": 0.9462659380692168,
+     "mean_test": 0.9097706712955237
+    }
+   },
+   "wins": 0,
+   "losses": 0,
+   "guided": 227.0,
+   "slots": 234.0,
+   "exercised": true,
+   "rung0": 0.6714220219538393,
+   "mean_gain": 0.003664568982374536,
    "beats_default": false
   }
  },
@@ -1160,5 +1644,5 @@
   "qd": false,
   "all": false
  },
- "seconds": 484
+ "seconds": 3594
 }

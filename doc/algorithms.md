@@ -128,37 +128,55 @@ With hundreds of modules the space is far larger than one successive-halving bra
 
 **No leakage.** The store is the `--meta-store` file; `dse.Guide` drops every observation of the dataset being designed (by name) when it is built, observations hold no test score (`dse.Obs` has no such field), and `Guide.predict` raises `LeakError` if a candidate is predicted while its own score at that fidelity is already known. Tests: `tests/test_dse_predictor.py`.
 
-**Too little data.** A predictor needs `MIN_OBSERVATIONS = 10` observations at the fidelity in question (BANANAS trains 10 architectures per iteration; its t0 is not given in the text, so this is not cross-checked), the BOHB model needs dim + 1 = 18 points (HpBandSter's `min_points_in_model`), the curve model needs 10 stored curves. Below that the part does nothing, and says so in the log (`[dse] ...: fallback`) and in `search_report.json` (`notes`).
+**Too little data.** A predictor needs `MIN_OBSERVATIONS = 10` observations at the fidelity in question (BANANAS trains 10 architectures per iteration; its t0 is not given in the text, so this is not cross-checked), the BOHB model needs 2 x (dim + 1) = 36 points at one budget (HpBandSter's `min_points_in_model` = dim + 1 for the good KDE and as many for the bad one; `BohbModel.needed`, tested against `BohbModel.fit`; with `--scheduler hyperband` and a normal budget one fidelity often has fewer, then the option does nothing and `search_report.json` says `bohb: 0 of N proposals were guided: 22 observations, 36 needed`), the curve model needs 10 stored curves. Below that the part does nothing, and says so in the log (`[dse] ...: fallback`) and in `search_report.json` (`notes`).
 
 **Reproducible.** The same seed and the same budget in epochs give the same proposals (seeded ensembles, ITS drawn from `numpy.random.default_rng(seed)`, one thread).
 
 **Reports.** `search_report.json` (written next to `leaderboard.json` when `--dse` is on): the flags, the notes, every proposal with its predicted score, uncertainty and (once trained) measured score, the Spearman and mean absolute error between them, the epochs spent per fidelity, the motif library and the archive. `leaderboard.json` always has `search_coverage.library`: the share of the registered ops, tags and kinds that the candidates sampled, and the ops never sampled.
 
-**Measurement and decision** (`scripts/bench_search_scale.py`, stored in `examples/search_scale/`; leave-one-dataset-out replay of searches on the real learning curves of 100 zoo architectures trained on each of the five HSI datasets of `examples/hsi/`, block split, 16 epochs, CPU; equal budget in epochs; 10 seeds; verdicts by the rule of `skills/evaluate-honestly`):
+**Measurement and decision** (`scripts/bench_search_scale.py`, stored in `examples/search_scale/`; leave-one-dataset-out replay of searches on the real learning curves of about 90 zoo architectures (98 at most; crashed or over-90-s candidates are dropped) trained on each of the five HSI datasets of `examples/hsi/`, block split, 16 epochs, CPU; equal budget in epochs; 10 seeds; verdicts by the rule of `skills/evaluate-honestly`). **The numbers belong to the shipped predictor setting**: the ensemble of `dse_run.FIT` (5 members, 10 layers, width 20, 100 epochs, batch 32; the library default of `PathEnsemble` and the official BANANAS code use 200 epochs). The run took 3594 s on 4 processes on a machine that was shared with other jobs (under the 60-minute limit).
 
-| strategy | budget (epochs) | mean gain vs default | wins / losses (of 5) | beats the default |
-|---|---|---|---|---|
-| bananas | 60 | +0.0099 | 2 / 0 | no |
-| bananas_online | 60 | +0.0000 | 0 / 0 | no |
-| bohb | 60 | +0.0000 | 0 / 0 | no |
-| lc | 60 | -0.0015 | 0 / 0 | no |
-| qd | 60 | +0.0002 | 0 / 0 | no |
-| all | 60 | +0.0078 | 1 / 0 | no |
-| bananas | 120 | +0.0070 | 0 / 0 | no |
-| bananas_online | 120 | -0.0021 | 0 / 0 | no |
-| bohb | 120 | +0.0000 | 0 / 0 | no |
-| lc | 120 | -0.0058 | 0 / 0 | no |
-| qd | 120 | -0.0035 | 0 / 0 | no |
-| all | 120 | +0.0022 | 0 / 0 | no |
-| bananas | 240 | +0.0044 | 0 / 0 | no |
-| bananas_online | 240 | +0.0041 | 0 / 0 | no |
-| bohb | 240 | +0.0000 | 0 / 0 | no |
-| lc | 240 | -0.0005 | 0 / 0 | no |
-| qd | 240 | +0.0005 | 0 / 0 | no |
-| all | 240 | +0.0026 | 0 / 0 | no |
+| strategy | budget (epochs) | mean gain vs default | wins / losses (of 5) | guided / slots per run | beats the default |
+|---|---|---|---|---|---|
+| bananas | 60 | +0.0085 | 2 / 0 | 10.0 / 10.0 | no |
+| bananas_online | 60 | +0.0000 | 0 / 0 | 0.0 / 10.0 | not exercised |
+| bohb | 60 | +0.0000 | 0 / 0 | 0.0 / 10.0 | not exercised |
+| lc | 60 | -0.0015 | 0 / 0 | 14.0 / 26.0 | no |
+| qd | 60 | +0.0002 | 0 / 0 | 16.0 / 26.0 | no |
+| all | 60 | +0.0059 | 1 / 0 | 40.0 / 42.0 | no |
+| bananas | 120 | +0.0063 | 0 / 0 | 20.0 / 20.0 | no |
+| bananas_online | 120 | -0.0002 | 0 / 0 | 10.0 / 20.0 | no |
+| bohb | 120 | +0.0000 | 0 / 0 | 0.0 / 20.0 | not exercised |
+| lc | 120 | -0.0058 | 0 / 0 | 27.0 / 50.0 | no |
+| qd | 120 | -0.0035 | 0 / 0 | 30.0 / 50.0 | no |
+| all | 120 | +0.0039 | 0 / 0 | 77.0 / 80.0 | no |
+| bananas | 240 | +0.0044 | 0 / 0 | 40.0 / 40.0 | no |
+| bananas_online | 240 | +0.0012 | 0 / 0 | 30.0 / 40.0 | no |
+| bohb | 240 | +0.0000 | 0 / 0 | 0.0 / 40.0 | not exercised |
+| lc | 240 | -0.0005 | 0 / 0 | 54.0 / 99.0 | no |
+| qd | 240 | +0.0005 | 0 / 0 | 59.0 / 99.0 | no |
+| all | 240 | +0.0035 | 0 / 0 | 153.0 / 158.0 | no |
+| bananas | 360 | +0.0038 | 0 / 0 | 60.0 / 60.0 | no |
+| bananas_online | 360 | +0.0030 | 0 / 0 | 50.0 / 60.0 | no |
+| bohb | 360 | +0.0035 | 0 / 0 | 13.1 / 60.0 | no |
+| lc | 360 | -0.0017 | 0 / 0 | 80.0 / 147.0 | no |
+| qd | 360 | +0.0038 | 0 / 0 | 87.0 / 147.0 | no |
+| all | 360 | +0.0037 | 0 / 0 | 227.0 / 234.0 | no |
+
+Pool: 90 candidates per dataset on average. Rung 0 trains, per budget: 60 epochs: 11% of the pool; 120 epochs: 22% of the pool; 240 epochs: 45% of the pool; 360 epochs: 67% of the pool. Near 100 % every strategy sees the whole pool and the comparison loses meaning.
+
+"guided / slots per run" counts, per run, how many of the proposals (rung-0 trainings) and promotions came from a model rather than from the fallback order, over the slots of the same kind (`lc` and `qd` count every finisher of every rung once per active mechanism). A row with no guided slot at all is **not exercised**: it measured the fallback, not the method, and is never written "no".
 
 Verdict rule (`skills/evaluate-honestly`): a dataset counts as a win or a loss only when the mean paired gain over the 10 seeds exceeds both the standard deviation of the paired gain and the binomial noise; anything smaller is "no conclusion". A strategy replaces the default only if it has no loss and wins on more than half of the datasets at every budget.
 
-**Decision: the default search is unchanged; every flag stays opt-in.** No strategy beats the default at all three budgets. `bananas` is the only one with a conclusive result (2 wins, 0 losses of 5 at 60 epochs, mostly indian_pines), and it is not conclusive at 120 and 240 epochs. `bohb` equals the default (it needs `dim + 1` observations in a replay that rarely has them). `lc` is slightly negative: a curve model trained on the other datasets ranks worse than the raw validation score at the same epoch (Spearman 0.14-0.65 against 0.31-0.70). `qd` and `all` are within noise. This is a negative result and is kept as such.
+**Decision: the default search is unchanged; every flag stays opt-in, and the first acceptance item of `upgrade/v2.14.0.md` is not met.** No strategy beats the default at all four budgets. What the table shows:
+
+- `bananas` is the only one with conclusive datasets (2 wins, 0 losses of 5 at 60 epochs: pavia_university and salinas), not enough for "beats" (needs 3 of 5), and nothing conclusive at 120, 240 and 360.
+- `bohb` needs 36 observations at one budget. At 60, 120 and 240 epochs rung 0 trains 10, 20 and 40 candidates, so the model exists only at the end of rung 0 (or never) and **no proposal was guided: not exercised**, not a loss. At 360 epochs rung 0 trains about 60 of about 90 candidates (67 % of the pool), 13 proposals per run are guided, and the mean gain is +0.0035 with no conclusive dataset. At that budget a comparison starts to lose meaning because most of the pool is trained anyway.
+- `bananas_online` is not exercised at 60 epochs (the 10 observations of the first batch are the whole rung); at 120 to 360 epochs it is within noise.
+- `lc` is slightly negative at every budget: a curve model trained on the other datasets ranks worse than the raw validation score at the same epoch (Spearman 0.14-0.65 against 0.31-0.70 in the earlier diagnostic).
+- `qd` and `all` are within noise.
+
+This is a negative result and is kept as such.
 
 Limits of the measurement: it replays searches on stored curves of one training seed (it is not an end-to-end `design` run), the stage-2 multi-seed step is not simulated, and the pools skip candidates that crashed or took more than 90 s to train. The tables are in `examples/search_scale/`; `results.json` holds the per-dataset numbers.

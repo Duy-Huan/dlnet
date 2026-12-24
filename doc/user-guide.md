@@ -471,7 +471,7 @@ python -m dlnet design --data c.npz --scheduler hyperband --dse bohb      # mode
 ```
 
 - `predictor`: an ensemble of small networks over the path encoding of the architectures, trained on the runs of **other** datasets in `--meta-store` and on this run's own measurements, orders the pool and chooses which evolution children to train (6 times as many are proposed as trained).
-- `bohb`: with `--scheduler hyperband`, the next bracket takes the candidates whose density ratio l(x)/g(x) is highest (BOHB).
+- `bohb`: with `--scheduler hyperband`, the next bracket takes the candidates whose density ratio l(x)/g(x) is highest (BOHB). The model needs 36 finished trainings at one budget (2 x (17 + 1)); with fewer it does nothing, and the log and `search_report.json` say how many proposals were guided (`bohb: 0 of N proposals were guided: 22 observations, 36 needed`).
 - `lc`: at each rung the candidates that are trained longer are chosen by a model of the final score built from their learning curve (needs stored curves).
 - `qd`: promotion and evolution parents are spread over cells (family, size, cost), so the search does not collapse onto one family.
 - `motifs`: stages and blocks of the best candidates are reused as units of mutation and crossover.

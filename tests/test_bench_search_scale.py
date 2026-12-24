@@ -105,7 +105,9 @@ def test_verdicts_use_paired_gains_and_the_noise_threshold(tables):
             for s in seeds:
                 base = 0.7 + 0.001 * s
                 gain = {"bananas": 0.1, "bohb": -0.1, "default": 0.0}.get(kind, 0.0)
-                runs[f"{kind}|60|{s}"] = {"final": base + gain, "test": base + gain - 0.01}
+                guided = 4 if kind in ("bananas", "bohb") else 0
+                runs[f"{kind}|60|{s}"] = {"final": base + gain, "test": base + gain - 0.01,
+                                          "slots": 10, "guided": guided, "rung0": 15}  # fmt: skip
     results = [{"dataset": t.name, "runs": runs} for t in tables]
     v = bench.verdicts(results, tables, seeds, budgets)
     assert v["bananas|60"]["wins"] == 3 and v["bananas|60"]["beats_default"]
@@ -116,6 +118,13 @@ def test_verdicts_use_paired_gains_and_the_noise_threshold(tables):
     assert dec["bananas"] and not dec["bohb"] and "default" not in dec
     md = bench.render(v, dec, tables, seeds, budgets)
     assert "| bananas | 60 |" in md and "Default changes for: bananas" in md
+    assert "| bananas | 60 | +0.1000 | 3 / 0 | 4.0 / 10.0 | yes |" in md
+    # no proposal came from a model: the row says so instead of "no"
+    assert (
+        v["qd|60"]["exercised"] is False
+        and "| qd | 60 | +0.0000 | 0 / 0 | 0.0 / 10.0 | not exercised |" in md
+    )
+    assert v["bohb|60"]["rung0"] == 0.5 and "60 epochs: 50% of the pool" in md
     none = bench.render(v, {k: False for k in dec}, tables, seeds, budgets)
     assert none.endswith("Default changes for: none")
 
@@ -148,3 +157,43 @@ def test_run_writes_results_and_reports(tmp_path, tables):
 def test_noise_is_the_binomial_standard_error(tables):
     assert bench.noise(tables[0], 0.5) == pytest.approx((0.25 / 200) ** 0.5)
     assert bench.noise(tables[0], 1.5) == pytest.approx((0.99 * 0.01 / 200) ** 0.5)
+
+
+def test_a_model_proposes_only_once_it_has_enough_observations(tables, tmp_path):
+    """BOHB needs 2 x (dim + 1) = 36 observations: a 30-candidate pool never gets a guided
+    proposal, a 90-candidate pool does after 36 trained ones; the counters tell which is which."""
+    from dlnet import dse
+
+    rungs = bench.rungs_for(E)
+    small = bench.Proposer("bohb", tables[0], tables[1:], 1, rungs[0], k=10)
+    obs, remaining = [], list(range(len(tables[0])))
+    while remaining:
+        got = small(remaining, obs)
+        obs += [(i, 0.5 + 0.01 * i) for i in got]
+        remaining = [i for i in remaining if i not in got]
+    assert len(obs) == 30 and small.guided_ids == set()
+
+    (tmp_path / "big.json").write_text(json.dumps(synthetic("big", 9, n=90)))
+    big_t = next(t for t in bench.load_tables(tmp_path) if t.name == "big")
+    dim = len(dse.bohb_vector(big_t.cfgs[0])[0])
+    big = bench.Proposer("bohb", big_t, [], 1, rungs[0], k=10)
+    obs, remaining = [], list(range(len(big_t)))
+    while remaining:
+        got = big(remaining, obs)
+        obs += [(i, 0.5 + 0.01 * i) for i in got]
+        remaining = [i for i in remaining if i not in got]
+    assert len(obs) == 90 and 0 < len(big.guided_ids) < 90 - (dse.BohbModel.needed(dim) - 10)
+
+
+def test_bohb_needs_two_times_dim_plus_one_observations_and_the_number_is_the_models(rng=None):
+    """`BohbModel.needed(dim)` is exactly where `fit` starts to return a model."""
+    from dlnet import dse
+
+    rng = np.random.default_rng(0)
+    dim = 5
+    need = dse.BohbModel.needed(dim)
+    assert need == 12
+    X, loss = rng.random((need, dim)), rng.random(need)
+    assert dse.BohbModel.fit(X[: need - 1], loss[: need - 1], "c" * dim) is None
+    assert dse.BohbModel.fit(X, loss, "c" * dim) is not None
+    assert dse.BohbModel.needed(len(dse.bohb_vector({})[0])) == 36

@@ -439,3 +439,19 @@ def test_the_model_is_fitted_once_per_data_state():
     g.observe(cfg(S(N("zz"))), 4, 0.5)  # new data: a new model
     g.predict(pool, 4)
     assert len(g._models) == 2
+
+
+def test_guidance_counts_what_a_model_proposed_and_what_the_fallback_did():
+    rng = np.random.default_rng(0)
+    X, loss = rng.random((40, 3)), rng.random(40)
+    model = dse.BohbModel.fit(X, loss, "ccc")
+    picks: list = []
+    out = dse.bohb_order(model, rng.random((12, 3)), np.random.default_rng(1), 0.0, picks)
+    assert len(out) == 12 and picks == [True] * 12
+    picks = []
+    dse.bohb_order(model, rng.random((12, 3)), np.random.default_rng(1), 1.0, picks)
+    assert picks == [False] * 12
+    rep = dse.SearchReport()
+    rep.guided("bohb", 8, 0, 20, 36)
+    rep.guided("bohb", 4, 3, 30, 36)
+    assert rep.to_json()["guidance"]["bohb"] == {"slots": 12, "guided": 3, "have": 30, "need": 36}

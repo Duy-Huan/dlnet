@@ -321,9 +321,16 @@ class BohbModel:
     n_good: int
     n_bad: int
 
+    @staticmethod
+    def needed(dim: int) -> int:
+        """Observations at one budget before `fit` returns a model: dim + 1 in the good KDE and
+        dim + 1 in the bad one (tested against `fit` itself)."""
+        return 2 * (dim + 1)
+
     @classmethod
     def fit(cls, X, loss, var_type: str, top_n_percent: int = TOP_N_PERCENT):
-        """None until there are more than dim + 1 points per KDE (min_points_in_model = dim + 1)."""
+        """None until each KDE has more than `dim` points: min_points_in_model = dim + 1 for the
+        good set (HpBandSter), and the bad set is what remains, so `needed(dim)` = 2 (dim + 1)."""
         X, loss = np.asarray(X, float), np.asarray(loss, float)
         dim = X.shape[1]
         min_pts = dim + 1
@@ -347,7 +354,7 @@ class BohbModel:
 def bohb_vector(cfg: dict) -> tuple[np.ndarray, str]:
     """BOHB's configuration vector of a candidate and its variable types: the architecture traits
     (unordered, 0/1) first, then log size, log FLOPs, log leaf count, log lr, log wd, log2 batch
-    (continuous). Dimension 17 on the present traits, so a model needs 18 observations."""
+    (continuous). Dimension 17 on the present traits, so a model needs 2 x (17 + 1) = 36 observations (`BohbModel.needed`)."""
     from .surrogate import config_vector
 
     x = config_vector(cfg)
@@ -358,9 +365,10 @@ def bohb_vector(cfg: dict) -> tuple[np.ndarray, str]:
     return np.array([*x, *rec], float), "u" * n_trait + "c" * (len(x) - n_trait + len(rec))
 
 
-def bohb_order(model, pool_X, rng, random_fraction: float = RANDOM_FRACTION) -> np.ndarray:
+def bohb_order(model, pool_X, rng, random_fraction: float = RANDOM_FRACTION, picks=None):
     """Indices of a finite pool, best first by l / g; each slot is a random pick with probability
-    `random_fraction` (HpBandSter get_config). No model: a random order (the Hyperband default)."""
+    `random_fraction` (HpBandSter get_config). No model: a random order (the Hyperband default).
+    `picks` (a list, optional) receives True for each slot taken from the model, else False."""
     n = len(pool_X)
     if model is None:
         return rng.permutation(n)
@@ -368,12 +376,12 @@ def bohb_order(model, pool_X, rng, random_fraction: float = RANDOM_FRACTION) -> 
     random_left = list(rng.permutation(n))
     taken, out = set(), []
     for _ in range(n):
-        if rng.random() < random_fraction:
-            i = next(j for j in random_left if j not in taken)
-        else:
-            i = next(j for j in guided if j not in taken)
+        random_pick = rng.random() < random_fraction
+        i = next(j for j in (random_left if random_pick else guided) if j not in taken)
         taken.add(i)
         out.append(int(i))
+        if picks is not None:
+            picks.append(not random_pick)
     return np.array(out)
 
 
@@ -601,6 +609,15 @@ class SearchReport:
     notes: list = field(default_factory=list)
     proposals: list = field(default_factory=list)
     fidelity_epochs: dict = field(default_factory=dict)
+    guidance: dict = field(default_factory=dict)
+
+    def guided(self, kind: str, slots: int, guided: int, have: int, need: int) -> None:
+        """`guided` of `slots` proposals came from the model `kind`; `have` observations at the
+        best fidelity against `need` for a model. Summed over calls, so 0 guided says so plainly."""
+        g = self.guidance.setdefault(kind, {"slots": 0, "guided": 0, "have": 0, "need": need})
+        g["slots"] += int(slots)
+        g["guided"] += int(guided)
+        g["have"] = max(g["have"], int(have))
 
     def predicted(self, cfg, fidelity, mean, std, stage="order") -> None:
         self.proposals.append({"stage": stage, "candidate": _label(cfg), "key": _key(cfg),
@@ -633,6 +650,7 @@ class SearchReport:
             "mae": mae,
             "spearman": rho,
             "budget_per_fidelity": {str(k): v for k, v in sorted(self.fidelity_epochs.items())},
+            "guidance": {k: dict(v) for k, v in self.guidance.items()},
         }
 
 
@@ -735,12 +753,16 @@ class Guide:
         """Indices of `pool`, best first by ITS draw of the ensemble; None (and a note in the
         report) when there are fewer than MIN_OBSERVATIONS observations: the caller keeps the
         present search. The first `take` (default all) are logged as proposals."""
+        have = len(self._rows(fidelity)[0])
+        n_slots = len(pool) if take is None else min(take, len(pool))
         if not self.ready(fidelity):
+            self.report.guided("predictor", n_slots, 0, have, MIN_OBSERVATIONS)
             self.report.notes.append(
                 f"predictor: fewer than {MIN_OBSERVATIONS} observations at {fidelity} epochs; "
                 "fallback to the present search order"
             )
             return None
+        self.report.guided("predictor", n_slots, n_slots, have, MIN_OBSERVATIONS)
         mean, std = self.predict(pool, fidelity)
         idx = propose(mean, std, len(pool), rng)
         for i in idx[:take]:

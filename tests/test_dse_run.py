@@ -145,7 +145,12 @@ def test_hyperband_hooks_fall_back_then_order_by_the_density_ratio():
     e = ex_("bohb", log=logs.append)
     order, observe = e.hyperband_hooks()
     p = pool(8)
-    assert order(p) is p and "bohb" in e.report.notes[0]
+    assert order(p) is p and e.report.guidance["bohb"] == {"slots": 8, "guided": 0, "have": 0,
+                                                            "need": 36}  # fmt: skip
+    assert e.report_json({})["notes"][-1] == (
+        "bohb: 0 of 8 proposals were guided: 0 observations, 36 needed; "
+        "the bracket order is the present one"
+    )
     rng = np.random.default_rng(0)
     for _ in range(40):  # many observations at 4 epochs: the density model exists
         c = cfg(
@@ -158,6 +163,10 @@ def test_hyperband_hooks_fall_back_then_order_by_the_density_ratio():
         observe(cfg(S(N("w")), params=500), 12, 0.5)
     assert sorted(map(id, order(p))) == sorted(map(id, p))
     assert any("bohb: bracket pool ordered" in x for x in logs)
+    g = e.report.guidance["bohb"]
+    assert g["slots"] == 8 * 3 and 0 < g["guided"] < g["slots"] and g["have"] == 40
+    assert e.report_json({})["notes"][-1].startswith(f"bohb: {g['guided']} of 24 proposals")
+    assert not e.report_json({})["notes"][-1].endswith("present one")
 
 
 def test_sync_feeds_the_library_the_archive_and_the_predictor():
@@ -286,6 +295,11 @@ def test_design_with_dse_writes_a_report_and_is_repeatable(tmp_path, scheduler):
     assert reps[0]["flags"] == ["bohb", "lc", "motifs", "predictor", "qd"]
     assert reps[0]["notes"] and "fallback" in " ".join(reps[0]["notes"])
     assert reps[0]["budget_per_fidelity"] if scheduler == "sh" else True
+    if scheduler == "hyperband":  # a normal budget gives too few points: the report says so
+        g = reps[0]["guidance"]["bohb"]
+        assert g["guided"] == 0 and g["have"] < g["need"] == 36
+        assert any(n.startswith(f"bohb: 0 of {g['slots']} proposals were guided: ")
+                   for n in reps[0]["notes"])  # fmt: skip
     assert reps[0]["proposals"] == reps[1]["proposals"] and reps[0]["notes"] == reps[1]["notes"]
     board = json.loads((outs[0] / "leaderboard.json").read_text())
     assert board["dse"]["report"] == "search_report.json"

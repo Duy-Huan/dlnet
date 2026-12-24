@@ -64,7 +64,10 @@ def build_table(name: str, out: Path, threads: int = 2) -> dict:
     state = json.loads(part.read_text()) if part.exists() else {"rows": [], "bad": [], "now": None}
     if state["now"] is not None:  # the process that wrote this died on that candidate: skip it
         state["bad"].append(state["now"])
-        print(f"[{name}] candidate {state['now'] + 1} killed the previous process; skipped", flush=True)
+        print(
+            f"[{name}] candidate {state['now'] + 1} killed the previous process; skipped",
+            flush=True,
+        )
     rows, t0 = state["rows"], time.time()
     done = {r["id"] for r in rows} | set(state["bad"])
 
@@ -217,6 +220,7 @@ class Proposer:
                 self.guide.report = report
         self.seen = 0
         self.rung_obs: list = []
+        self.guided_ids: set = set()  # candidates a model (not the fallback order) proposed
 
     def __call__(self, remaining, obs):
         from dlnet import dse
@@ -228,16 +232,21 @@ class Proposer:
             cfgs = [self.t.cfgs[i] for i in remaining]
             order = self.guide.order(cfgs, self.rung0, self.rng, self.k)
             if order is not None:
-                return [remaining[j] for j in order[: self.k]]
+                got = [remaining[j] for j in order[: self.k]]
+                self.guided_ids |= set(got)
+                return got
         elif self.kind == "bohb" and obs:
             pairs = [(dse.bohb_vector(self.t.cfgs[i])[0], 1.0 - v) for i, v in obs]
             vt = dse.bohb_vector(self.t.cfgs[obs[0][0]])[1]
             model = dse.BohbModel.fit(np.array([p[0] for p in pairs]), [p[1] for p in pairs], vt)
             if model is not None:
                 pool_X = np.array([dse.bohb_vector(self.t.cfgs[i])[0] for i in remaining])
-                return [remaining[j] for j in dse.bohb_order(model, pool_X, self.rng)[: self.k]]
-        first = [i for i in self.default if i in set(remaining)]
-        return first[: self.k]
+                picks: list = []
+                got = [remaining[j]
+                       for j in dse.bohb_order(model, pool_X, self.rng, picks=picks)[: self.k]]  # fmt: skip
+                self.guided_ids |= {i for i, p in zip(got, picks) if p}
+                return got
+        return [i for i in self.default if i in set(remaining)][: self.k]
 
 
 def make_promoter(kind, table, others, rungs):
@@ -247,12 +256,16 @@ def make_promoter(kind, table, others, rungs):
     if "lc" in kind:
         models = {ep: curve_model_for(others, ep) for ep in rungs[:-1]}
 
+    mechanisms = ("lc" in kind) + ("qd" in kind)
+
     def promote(finished, r, ep):
+        promote.slots += len(finished) * mechanisms  # each active mechanism ranks every finisher
         by_val = sorted(finished, key=lambda i: (-table.val[i, ep - 1], i))
         if "lc" in kind and ep in models:
             X = _group_z(_curve_X(table, finished, ep))
             pred = models[ep].predict(X)
             by_val = [finished[j] for j in np.argsort(-pred, kind="stable")]
+            promote.guided += len(finished)
         if "qd" in kind:
             arc = dse.Archive()
             rank = {i: n for n, i in enumerate(by_val)}
@@ -263,8 +276,10 @@ def make_promoter(kind, table, others, rungs):
                 key=lambda i: rank[i],
             )  # one elite per cell, best first
             by_val = elites + [i for i in by_val if i not in set(elites)]
+            promote.guided += len(finished)
         return by_val
 
+    promote.slots = promote.guided = 0
     return promote
 
 
@@ -311,8 +326,11 @@ def halving(table, proposer, promoter, B, rungs, eta=3, topk=1, report=None):
         alive = ranked[:keep] if r < len(rungs) - 1 else ranked
     ep, ranked = by_rung[-1]
     chosen = max(ranked, key=lambda i: (table.val[i, ep - 1], -i))
+    trained = {i for i, _ in obs0}
+    guided = len(trained & getattr(proposer, "guided_ids", set()))
     return {"chosen": int(chosen), "final": float(table.final[chosen]),
             "test": float(table.test[chosen]), "spent": spent, "rung0": len(obs0),
+            "proposed": guided,  # of the rung-0 trainings, those a model chose
             "regret": float(table.final.max() - table.final[chosen]), "last_rung": ep}  # fmt: skip
 
 
@@ -349,7 +367,10 @@ def run_dataset(args) -> dict:
                     else None
                 )
                 prop = Proposer(order, table, others, seed, rungs[0], rep, fit_kw=fit_kw)
+                promoter.slots = promoter.guided = 0
                 res = halving(table, prop, promoter, B, rungs, report=rep)
+                res["slots"] = res["rung0"] + promoter.slots
+                res["guided"] = res.pop("proposed") + promoter.guided
                 if rep is not None:
                     res["report"] = rep.to_json()
                 out[(kind, B, seed)] = res
@@ -387,8 +408,14 @@ def verdicts(results: list[dict], tables: list[Table], seeds, budgets) -> dict:
                                "mean_test": float(np.mean([runs[(t.name, kind, B, s)]["test"] for s in seeds]))}  # fmt: skip
             wins = sum(p["verdict"] == "win" for p in per.values())
             losses = sum(p["verdict"] == "loss" for p in per.values())
+            mine = [runs[(t.name, kind, B, s)] for t in tables for s in seeds]
+            guided = float(np.mean([m["guided"] for m in mine]))
             out[f"{kind}|{B}"] = {
                 "per_dataset": per, "wins": wins, "losses": losses,
+                "guided": guided, "slots": float(np.mean([m["slots"] for m in mine])),
+                "exercised": guided > 0 or kind == "default",
+                "rung0": float(np.mean([m["rung0"] / len(t) for t in tables
+                                        for m in [runs[(t.name, kind, B, seeds[0])]]])),
                 "mean_gain": float(np.mean([p["mean_gain"] for p in per.values()])),
                 "beats_default": kind != "default" and losses == 0 and wins * 2 > len(per),
             }  # fmt: skip
@@ -404,21 +431,32 @@ def default_decision(v: dict, budgets) -> dict:
     }
 
 
+def verdict_word(r: dict) -> str:
+    """ "not exercised" when no proposal or promotion ever came from the model: a "no" there would
+    read as a measurement of the method, and it measured only the fallback."""
+    return "yes" if r["beats_default"] else "no" if r["exercised"] else "not exercised"
+
+
 def render(v: dict, decision: dict, tables, seeds, budgets) -> str:
     lines = [
         (
             "| strategy | budget (epochs) | mean gain vs default | wins / losses (of "
-            f"{len(tables)}) | beats the default |"
+            f"{len(tables)}) | guided / slots per run | beats the default |"
         ),
-        "|---|---|---|---|---|",
+        "|---|---|---|---|---|---|",
     ]
     for key, r in v.items():
         k, B = key.split("|")
         if k != "default":
             lines.append(
                 f"| {k} | {B} | {r['mean_gain']:+.4f} | {r['wins']} / {r['losses']} | "
-                f"{'yes' if r['beats_default'] else 'no'} |"
+                f"{r['guided']:.1f} / {r['slots']:.1f} | {verdict_word(r)} |"
             )
+    pool = int(np.mean([len(t) for t in tables]))
+    lines += ["", f"Pool: {pool} candidates per dataset on average. Rung 0 trains, per budget: "
+              + "; ".join(f"{B} epochs: {v[f'default|{B}']['rung0']:.0%} of the pool"
+                          for B in budgets) + ". Near 100 % every strategy sees the whole pool "
+              "and the comparison loses meaning."]  # fmt: skip
     lines += [
         "",
         "Default changes for: " + (", ".join(k for k, ok in decision.items() if ok) or "none"),
@@ -431,7 +469,9 @@ def run(a) -> int:
 
     tables = load_tables(Path(a.table_dir))
     seeds, budgets = list(range(a.seeds)), [int(b) for b in a.budgets]
-    fit_kw = {"members": 5, "layers": 10, "width": 20, "epochs": a.fit_epochs, "batch": 64}
+    from dlnet.dse_run import FIT
+
+    fit_kw = {**FIT, **({"epochs": a.fit_epochs} if a.fit_epochs else {})}  # the shipped setting
     t0 = time.time()
     jobs = [(tables, t.name, seeds, budgets, fit_kw) for t in tables]
     if a.procs <= 1:
@@ -473,9 +513,9 @@ def main(argv=None):
     r.add_argument("--table-dir", default=str(ROOT / "examples" / "search_scale"))
     r.add_argument("--out", default=str(ROOT / "examples" / "search_scale"))
     r.add_argument("--seeds", type=int, default=10)
-    r.add_argument("--budgets", nargs="+", default=["120", "240"])
+    r.add_argument("--budgets", nargs="+", default=["60", "120", "240", "360"])
     r.add_argument("--procs", type=int, default=4)
-    r.add_argument("--fit-epochs", type=int, default=40)
+    r.add_argument("--fit-epochs", type=int, default=0, help="0 = the shipped dse_run.FIT")
     a = ap.parse_args(argv)
     if a.cmd == "run":
         return run(a)

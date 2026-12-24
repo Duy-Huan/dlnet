@@ -116,6 +116,11 @@ class Explorer:
         def observe(cfg, ep, val):
             self._hb.setdefault(int(ep), []).append((dse.bohb_vector(cfg), 1.0 - float(val)))
 
+        need = dse.BohbModel.needed(len(dse.bohb_vector({})[0]))
+
+        def have() -> int:
+            return max((len(r) for r in self._hb.values()), default=0)
+
         def order(pool):
             for ep in sorted(self._hb, reverse=True):  # the largest budget with enough points
                 rows = self._hb[ep]
@@ -124,12 +129,13 @@ class Explorer:
                 )
                 if model is not None:
                     X = np.array([dse.bohb_vector(c)[0] for c in pool])
-                    idx = dse.bohb_order(model, X, rng)
+                    picks: list = []
+                    idx = dse.bohb_order(model, X, rng, picks=picks)
+                    self.report.guided("bohb", len(pool), sum(picks), have(), need)
                     self.log(f"[dse] bohb: bracket pool ordered by l/g (model at {ep} epochs, "
                              f"{len(rows)} points)")  # fmt: skip
                     return [pool[int(i)] for i in idx]
-            self.note("bohb: fewer than dim + 1 = 18 observations at any budget; "
-                      "fallback to the present bracket order")  # fmt: skip
+            self.report.guided("bohb", len(pool), 0, have(), need)
             return pool
 
         return order, observe
@@ -203,6 +209,11 @@ class Explorer:
             prev = ep
 
     def report_json(self, extra: dict) -> dict:
+        g = self.report.guidance.get("bohb")
+        if g:
+            tail = "" if g["guided"] else "; the bracket order is the present one"
+            self.note(f"bohb: {g['guided']} of {g['slots']} proposals were guided: "
+                      f"{g['have']} observations, {g['need']} needed{tail}")  # fmt: skip
         rep = self.report.to_json()
         rep.update(extra)
         rep["motif_library"] = [{"kind": m["kind"], "score": m["score"], "count": m["count"],
