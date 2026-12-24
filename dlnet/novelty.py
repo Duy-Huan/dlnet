@@ -89,13 +89,13 @@ def _sha(*parts: bytes) -> str:
 
 def workspace_of(out) -> Path:
     """The workspace of an output folder: the parent of `runs/` when it is in one, else
-    $DLNET_WORKSPACE, else a folder of the user's cache (`~/.cache/dlnet/novelty-workspace`): a
+    $DLNET_NOVELTY_HOME, else a folder of the user's cache (`~/.cache/dlnet/novelty-workspace`): a
     design run in a project folder never leaves a `novelty/` folder in it."""
     p = Path(out).expanduser().resolve()
     if p.parent.name == "runs":
         return p.parent.parent
-    if os.environ.get("DLNET_WORKSPACE"):
-        return Path(os.environ["DLNET_WORKSPACE"]).expanduser().resolve()
+    if os.environ.get("DLNET_NOVELTY_HOME"):
+        return Path(os.environ["DLNET_NOVELTY_HOME"]).expanduser().resolve()
     cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
     return (cache / "dlnet" / "novelty-workspace").resolve()
 

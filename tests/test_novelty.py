@@ -361,9 +361,9 @@ def test_a_folder_that_is_no_design_is_an_error(ws, tmp_path):
 
 def test_workspace_of_an_output_folder(tmp_path, monkeypatch):
     assert novelty.workspace_of(tmp_path / "w" / "runs" / "a") == (tmp_path / "w").resolve()
-    monkeypatch.setenv("DLNET_WORKSPACE", str(tmp_path / "env"))
+    monkeypatch.setenv("DLNET_NOVELTY_HOME", str(tmp_path / "env"))
     assert novelty.workspace_of(tmp_path / "x") == (tmp_path / "env").resolve()
-    monkeypatch.delenv("DLNET_WORKSPACE")
+    monkeypatch.delenv("DLNET_NOVELTY_HOME")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     assert (
