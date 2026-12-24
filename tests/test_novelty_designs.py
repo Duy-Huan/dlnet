@@ -20,7 +20,9 @@ from dlnet import cli, novelty
 from dlnet.plugins.hsi_sr import HSISuperResolutionPlugin
 
 ROOT = Path(__file__).resolve().parent.parent
-BANNED = re.compile(r"\b(new|novel|first|original|originality|unique|breakthrough)\b", re.I)
+BANNED = re.compile(
+    r"\b(new|novel|first|original|originality|unique|breakthrough)\b", re.IGNORECASE
+)
 FAST = ["--budget", "150ep", "--topk", "2", "--zoo", "4", "--per-family", "1", "--evolve", "1",
         "--evolve-pop", "2", "--no-cache", "--no-builtin-meta"]  # fmt: skip
 
@@ -28,7 +30,9 @@ FAST = ["--budget", "150ep", "--topk", "2", "--zoo", "4", "--per-family", "1", "
 def scene(h=32, w=32, bands=4, seed=0):
     rng = np.random.default_rng(seed)
     yy, xx = np.mgrid[0:h, 0:w] / max(h, w)
-    pats = np.stack([np.sin(5 * xx * (k + 1) + 2 * yy) * np.cos(3 * yy * (k + 1)) for k in range(3)])
+    pats = np.stack(
+        [np.sin(5 * xx * (k + 1) + 2 * yy) * np.cos(3 * yy * (k + 1)) for k in range(3)]
+    )
     cube = np.einsum("khw,kb->hwb", pats, rng.random((3, bands))) + 0.05 * rng.random((h, w, bands))
     return (cube - cube.min()).astype(np.float32)
 
@@ -61,11 +65,15 @@ def check_run(ws: Path, out: Path, board: dict, capsys=None) -> list[dict]:
     assert len(blocks) == len(board["top_k"]) >= 1
     for r, b in zip(board["top_k"], blocks, strict=True):
         assert b["status"] == "checked" and b["nearest"], r["name"]
-        assert not any(n["name"].startswith(f"{rel}/") for n in b["nearest"]), "a run is its own neighbour"
-        assert {n["name"] for n in b["same_run"]} <= {x["name"] for x in board["top_k"]} - {r["name"]}
+        assert not any(n["name"].startswith(f"{rel}/") for n in b["nearest"]), (
+            "a run is its own neighbour"
+        )
+        assert {n["name"] for n in b["same_run"]} <= {x["name"] for x in board["top_k"]} - {
+            r["name"]
+        }
         assert b["literature"] == novelty.LITERATURE and b["reading"] == novelty.READING
         text = (out / r["name"] / "report.md").read_text()
-        section = text[text.index("## Nearest known designs"):]
+        section = text[text.index("## Nearest known designs") :]
         assert section.count(novelty.LITERATURE) == 1 and section.count(novelty.READING) == 1
         assert not BANNED.search(section) and not BANNED.search(json.dumps(b)), r["name"]
         assert {s["source"] for s in b["checked"]} >= {"preset", "family", "paper", "run"}
@@ -84,10 +92,16 @@ def check_run(ws: Path, out: Path, board: dict, capsys=None) -> list[dict]:
 def test_a_tabular_design_and_the_cli_agree(tmp_path, capsys):
     ws = tmp_path / "ws"
     out = ws / "runs" / "a"
-    board = design(["design", "--data", str(csv_file(tmp_path)), "--target", "y", *FAST, "--out", str(out)], out)
+    board = design(
+        ["design", "--data", str(csv_file(tmp_path)), "--target", "y", *FAST, "--out", str(out)],
+        out,
+    )
     blocks = check_run(ws, out, board)
     err = capsys.readouterr().err
-    assert re.search(r"\[novelty\] index of known designs: \d+\.\d s \(rebuilt: preset, family, paper, run\)", err)
+    assert re.search(
+        r"\[novelty\] index of known designs: \d+\.\d s \(rebuilt: preset, family, paper, run\)",
+        err,
+    )
     assert "outside the budget" in err
     # the text of the command
     assert cli.main(["novelty", str(out), "--workspace", str(ws), "--rank", "1"]) == 0
@@ -106,7 +120,9 @@ def test_a_second_run_sees_the_first_as_an_earlier_run_and_a_rerun_does_not_see_
                for r in board["top_k"] for n in r["novelty"]["nearest"]), "the earlier run is a source"  # fmt: skip
     again = design(["design", *data, *FAST, "--out", str(b)], b)  # the same folder again
     check_run(ws, b, again)
-    assert [r["novelty"]["nearest"] for r in again["top_k"]] == [r["novelty"]["nearest"] for r in board["top_k"]]
+    assert [r["novelty"]["nearest"] for r in again["top_k"]] == [
+        r["novelty"]["nearest"] for r in board["top_k"]
+    ]
 
 
 def test_a_design_made_with_dse_motifs(tmp_path):
@@ -124,7 +140,9 @@ def test_a_design_made_with_dse_motifs(tmp_path):
     board2 = design([*argv[:-1], str(out2)], out2)
     srcs = {s["source"]: s for s in board2["top_k"][0]["novelty"]["checked"]}
     assert srcs["meta"]["entries"] > 0
-    assert not any("meta store: none given" in x for x in board2["top_k"][0]["novelty"]["not_checked"])
+    assert not any(
+        "meta store: none given" in x for x in board2["top_k"][0]["novelty"]["not_checked"]
+    )
 
 
 @pytest.fixture
@@ -189,7 +207,8 @@ def test_a_design_from_a_paper_card_is_its_own_card(tmp_path, capsys):
     card = ws / "papers" / "toy.yaml"
     card.write_text(CARD)
     (ws / "papers" / "level_a.yaml").write_text(
-        "paper: {name: A, title: t, venue: v, url: u}\ninput: {kind: map, dims: [3, 8, 8]}\nclasses: 2\n")
+        "paper: {name: A, title: t, venue: v, url: u}\ninput: {kind: map, dims: [3, 8, 8]}\nclasses: 2\n"
+    )
     pkgs = ws / "runs" / "pkgs"
     assert cli.main(["paper", "build", str(card), "--out", str(pkgs)]) == 0
     pkg = pkgs / "paper_toy_net"
@@ -209,7 +228,10 @@ def test_a_design_run_with_papers_checks_the_cards_too(tmp_path):
     cards.mkdir(parents=True)
     shutil.copy(ROOT / "papers" / "resnet20_cifar.yaml", cards / "resnet20_cifar.yaml")
     out = ws / "runs" / "p"
-    board = design(["design", "--data", str(csv_file(tmp_path)), "--target", "y", *FAST, "--out", str(out)], out)
+    board = design(
+        ["design", "--data", str(csv_file(tmp_path)), "--target", "y", *FAST, "--out", str(out)],
+        out,
+    )
     srcs = {s["source"]: s for s in board["top_k"][0]["novelty"]["checked"]}
     assert srcs["paper"]["entries"] == 1
 
@@ -217,8 +239,15 @@ def test_a_design_run_with_papers_checks_the_cards_too(tmp_path):
 def test_a_run_that_cannot_write_the_index_still_finishes(tmp_path, monkeypatch):
     ws = tmp_path / "ws"
     out = ws / "runs" / "x"
-    monkeypatch.setattr(novelty, "get_index", lambda *a, **k: (_ for _ in ()).throw(OSError("read-only file system")))
-    board = design(["design", "--data", str(csv_file(tmp_path)), "--target", "y", *FAST, "--out", str(out)], out)
+    monkeypatch.setattr(
+        novelty,
+        "get_index",
+        lambda *a, **k: (_ for _ in ()).throw(OSError("read-only file system")),
+    )
+    board = design(
+        ["design", "--data", str(csv_file(tmp_path)), "--target", "y", *FAST, "--out", str(out)],
+        out,
+    )
     b = board["top_k"][0]["novelty"]
     assert b["status"] == "not_checked" and "read-only file system" in b["reason"]
     assert "Not checked:" in (out / board["top_k"][0]["name"] / "report.md").read_text()

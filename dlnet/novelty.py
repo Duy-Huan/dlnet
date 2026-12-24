@@ -77,7 +77,7 @@ FAMILY_NOTE = (
 
 
 def _date(mtime: float) -> str:
-    return datetime.datetime.fromtimestamp(mtime, datetime.UTC).date().isoformat()
+    return datetime.datetime.fromtimestamp(mtime, datetime.timezone.utc).date().isoformat()
 
 
 def _sha(*parts: bytes) -> str:
@@ -159,15 +159,21 @@ def _family_entries() -> tuple[list, dict]:
             try:
                 spec = recipe(cfg, inputs[domain])
             except (ValueError, KeyError) as e:
-                skipped.append({"name": f"{domain}/{family}", "reason": f"{type(e).__name__}: {e}"[:120]})
+                skipped.append(
+                    {"name": f"{domain}/{family}", "reason": f"{type(e).__name__}: {e}"[:120]}
+                )
                 continue
-            e = _entry("family", "", f"{domain}/{family}", spec)
-            seen.setdefault((e["name"], e["digest"]), {**e, "id": f"family:{e['name']}"})
+            ent = _entry("family", "", f"{domain}/{family}", spec)
+            seen.setdefault((ent["name"], ent["digest"]), {**ent, "id": f"family:{ent['name']}"})
     return list(seen.values()), {"skipped": skipped}
 
 
 def _papers_dir(ws: Path, papers) -> Path | None:
-    for p in ([Path(papers)] if papers else [ws / "papers", Path(__file__).resolve().parent.parent / "papers"]):
+    for p in (
+        [Path(papers)]
+        if papers
+        else [ws / "papers", Path(__file__).resolve().parent.parent / "papers"]
+    ):
         if p.is_dir():
             return p
     return None
@@ -202,8 +208,15 @@ def _meta_entries(ws: Path, path: Path) -> tuple[list, dict]:
         for o in r.get("dse") or []:
             cfg = o.get("cfg") or {}
             if cfg.get("spec"):
-                e = _entry("meta", "", f"{r.get('name') or r.get('plugin')}: {cfg.get('family', '?')}", cfg["spec"])
-                if r.get("run"):  # the run that stored it: left out when that run is the one checked
+                e = _entry(
+                    "meta",
+                    "",
+                    f"{r.get('name') or r.get('plugin')}: {cfg.get('family', '?')}",
+                    cfg["spec"],
+                )
+                if r.get(
+                    "run"
+                ):  # the run that stored it: left out when that run is the one checked
                     e["run"] = _rel(ws, Path(r["run"]))
                 seen.setdefault((e["digest"], e.get("run")), {**e, "id": f"meta:{e['digest']}"})
     return list(seen.values()), {}
@@ -286,7 +299,11 @@ class Index:
 
     def sources(self) -> list[dict]:
         """One row per source: `source`, `what`, `entries`, `bytes`, `date`, `skipped`, `path`."""
-        return [{"source": s, "what": WHAT[s], **self.sections[s]["info"]} for s in ORDER if s in self.sections]
+        return [
+            {"source": s, "what": WHAT[s], **self.sections[s]["info"]}
+            for s in ORDER
+            if s in self.sections
+        ]
 
     def tree(self, e: dict) -> nf.Tree:
         t = self._trees.get(e["digest"])
@@ -366,7 +383,9 @@ def where_of(e: dict) -> str:
     """Where an entry comes from: its source, and for a preset the input it was written for."""
     w = WHERE[e["source"]]
     ins = e.get("inputs")
-    return f"{w}, for {ins[0]}" + (f" and {len(ins) - 1} more" if len(ins) > 1 else "") if ins else w
+    return (
+        f"{w}, for {ins[0]}" + (f" and {len(ins) - 1} more" if len(ins) > 1 else "") if ins else w
+    )
 
 
 def _groups(entries: list[dict]) -> list[list[dict]]:
@@ -374,7 +393,7 @@ def _groups(entries: list[dict]) -> list[list[dict]]:
     by: dict[str, list[dict]] = {}
     for e in entries:
         by.setdefault(e["digest"], []).append(e)
-    rank = lambda e: (ORDER.index(e["source"]), e["name"])  # noqa: E731
+    rank = lambda e: (ORDER.index(e["source"]), e["name"])
     return sorted((sorted(g, key=rank) for g in by.values()), key=lambda g: rank(g[0]))
 
 
@@ -417,7 +436,9 @@ def _nearest(mine: _Mine, groups: list[list[dict]], tree_of, sets_of, where, k: 
 def _not_checked(idx: Index, meta_store) -> list[str]:
     out = []
     if "paper" not in idx.sections or not idx.sections["paper"]["info"]["files"]:
-        out.append("paper cards: no folder of cards found (`--papers DIR`, or `papers/` in the workspace)")
+        out.append(
+            "paper cards: no folder of cards found (`--papers DIR`, or `papers/` in the workspace)"
+        )
     if "meta" not in idx.sections:
         out.append("meta store: none given (`--meta-store FILE`)")
     elif not idx.sections["meta"]["info"]["entries"]:
@@ -435,7 +456,9 @@ def _sources(idx: Index) -> list[dict]:
             for s in idx.sources()]  # fmt: skip
 
 
-def check(spec, idx: Index, *, siblings=(), run: str | None = None, top: int = TOP, meta_store=None) -> dict:
+def check(
+    spec, idx: Index, *, siblings=(), run: str | None = None, top: int = TOP, meta_store=None
+) -> dict:
     """The novelty block of one design.
 
     `siblings`: the OTHER designs of the same run, `[{"name", "spec"}]`; `run`: the folder of that
@@ -478,15 +501,26 @@ def statement(unseen_ops: list, unseen_pairs: list, exact, n_ops: int, n_pairs: 
     claim that the design is new."""
     parts = []
     if exact is not None:
-        parts.append(f"The structure and the parameters equal `{exact['name']}` ({exact['where']}).")
+        parts.append(
+            f"The structure and the parameters equal `{exact['name']}` ({exact['where']})."
+        )
     if unseen_ops or unseen_pairs:
         bits = []
         if unseen_ops:
-            bits.append(f"{len(unseen_ops)} of {n_ops} ops (" + ", ".join(f"`{o}`" for o in unseen_ops) + ")")
+            bits.append(
+                f"{len(unseen_ops)} of {n_ops} ops ("
+                + ", ".join(f"`{o}`" for o in unseen_ops)
+                + ")"
+            )
         if unseen_pairs:
             shown = unseen_pairs[:6]
             more = f", and {len(unseen_pairs) - 6} more" if len(unseen_pairs) > 6 else ""
-            bits.append(f"{len(unseen_pairs)} of {n_pairs} op pairs (" + ", ".join(f"`{p}`" for p in shown) + more + ")")
+            bits.append(
+                f"{len(unseen_pairs)} of {n_pairs} op pairs ("
+                + ", ".join(f"`{p}`" for p in shown)
+                + more
+                + ")"
+            )
         parts.append("Not seen in the checked sources: " + " and ".join(bits) + ".")
     else:
         parts.append(ALL_SEEN)
@@ -511,11 +545,11 @@ def markdown(block: dict, level: int = 2) -> str:
         return f"{h} Nearest known designs\n\nNot checked: {block['reason']}.\n\n{block['literature']}\n"
     lines = [f"{h} Nearest known designs", "", block["statement"], ""]
     d = block["design"]
-    lines += [f"This design has {_n(d['size'], 'node')}, {_n(len(d['ops']), 'op')} and "
+    lines += [(f"This design has {_n(d['size'], 'node')}, {_n(len(d['ops']), 'op')} and "
               f"{_n(len(d['pairs']), 'op pair')}. "
               "Distances are tree edit distances on the written network: `ops` counts changes of the "
               "ops, `with parameters` also counts changed widths and sizes; the overlaps are "
-              "shared/union (Jaccard).", ""]  # fmt: skip
+              "shared/union (Jaccard)."), ""]  # fmt: skip
     if block["nearest"]:
         lines += ["| design | where | distance (ops) | distance (with parameters) | op overlap | pair overlap |",
                   "|---|---|---|---|---|---|"]  # fmt: skip
@@ -532,7 +566,12 @@ def markdown(block: dict, level: int = 2) -> str:
                   "| design | distance (ops) | distance (with parameters) |", "|---|---|---|"]  # fmt: skip
         lines += [f"| {n['name']} | {n['ted_ops']} | {n['ted_full']} |" for n in block["same_run"]]
         lines.append("")
-    lines += ["Checked sources:", "", "| source | what | entries | size (bytes) | date |", "|---|---|---|---|---|"]
+    lines += [
+        "Checked sources:",
+        "",
+        "| source | what | entries | size (bytes) | date |",
+        "|---|---|---|---|---|",
+    ]
     lines += [f"| {s['source']} | {s['what']} | {s['entries']} | {s['bytes']:,} | {s['date'] or '-'} |"
               for s in block["checked"]]  # fmt: skip
     lines.append("")
@@ -565,8 +604,8 @@ def _is_run(p: Path) -> bool:
     return (p / "leaderboard.json").exists()
 
 
-def resolve(ws: Path, target: str | Path, rank: int | None = None) -> tuple[str | None, list[dict], list[str]]:
-    """`(run key, designs, notes)` of a package or a run folder. A design: name, rank, spec.
+def resolve(ws: Path, target: str | Path, rank: int | None = None) -> tuple[str | None, list[dict]]:
+    """`(run key, designs)` of a package or a run folder. A design: name, rank, spec.
     A package inside a run is that run's design, the others are its siblings (the caller)."""
     p = Path(target).expanduser()
     p = (p if p.is_absolute() else ws / p).resolve()
@@ -576,19 +615,26 @@ def resolve(ws: Path, target: str | Path, rank: int | None = None) -> tuple[str 
             ds = [d for d in ds if d["rank"] == rank]
             if not ds:
                 raise ValueError(f"{target} has no design of rank {rank}")
-        return _rel(ws, p), ds, [d["name"] for d in read_designs(p)]
+        return _rel(ws, p), ds
     if (p / "config.yaml").exists():
         arch = json.loads((p / "config.yaml").read_text(encoding="utf-8")).get("arch") or {}
-        d = {"name": p.name, "rank": None, "spec": arch.get("spec"), "kind": (arch.get("input") or {}).get("kind")}
+        d = {
+            "name": p.name,
+            "rank": None,
+            "spec": arch.get("spec"),
+            "kind": (arch.get("input") or {}).get("kind"),
+        }
         run = p.parent if _is_run(p.parent) else None
-        return (None if run is None else _rel(ws, run)), [d], ([] if run is None else [x["name"] for x in read_designs(run)])
-    raise ValueError(f"{target} is neither a package (config.yaml) nor a run folder (leaderboard.json)")
+        return (None if run is None else _rel(ws, run)), [d]
+    raise ValueError(
+        f"{target} is neither a package (config.yaml) nor a run folder (leaderboard.json)"
+    )
 
 
 def check_target(ws, target, *, rank=None, meta_store=None, papers=None, top: int = TOP) -> dict:
     """The novelty blocks of a package or of every design of a run folder, from the index of `ws`."""
     ws = Path(ws).expanduser().resolve()
-    run, designs, names = resolve(ws, target, rank)
+    run, designs = resolve(ws, target, rank)
     idx = get_index(ws, meta_store, papers)
     sib_src = []
     if run is not None:
@@ -597,16 +643,20 @@ def check_target(ws, target, *, rank=None, meta_store=None, papers=None, top: in
     out = []
     for d in designs:
         if not d["spec"]:
-            out.append({"name": d["name"], "rank": d["rank"], "novelty": not_checked_block(NO_SPEC)})
+            out.append(
+                {"name": d["name"], "rank": d["rank"], "novelty": not_checked_block(NO_SPEC)}
+            )
             continue
         sib = [s for s in sib_src if s["name"] != d["name"]]
         out.append({"name": d["name"], "rank": d["rank"],
                     "novelty": check(d["spec"], idx, siblings=sib, run=run, top=top, meta_store=meta_store)})  # fmt: skip
     return {"target": str(target), "run": run, "designs": out, "sources": _sources(idx),
-            "rebuilt": idx.rebuilt, "_seconds": idx.seconds}  # fmt: skip
+            "_rebuilt": idx.rebuilt, "_seconds": idx.seconds}  # fmt: skip
 
 
-def blocks_for_run(out_dir, chosen: list[dict], meta_store=None, papers=None) -> tuple[list[dict], dict]:
+def blocks_for_run(
+    out_dir, chosen: list[dict], meta_store=None, papers=None
+) -> tuple[list[dict], dict]:
     """The blocks of the designs a run is about to export (rank order), and the index timing.
     Called by `export`: the run folder does not exist yet, its siblings are `chosen`."""
     ws = workspace_of(out_dir)
@@ -623,5 +673,9 @@ def blocks_for_run(out_dir, chosen: list[dict], meta_store=None, papers=None) ->
         if not s["spec"]:
             blocks.append(not_checked_block(NO_SPEC))
             continue
-        blocks.append(check(s["spec"], idx, siblings=specs[:i] + specs[i + 1:], run=run, meta_store=meta_store))
+        blocks.append(
+            check(
+                s["spec"], idx, siblings=specs[:i] + specs[i + 1 :], run=run, meta_store=meta_store
+            )
+        )
     return blocks, {"seconds": idx.seconds, "rebuilt": idx.rebuilt}

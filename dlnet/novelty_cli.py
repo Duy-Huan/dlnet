@@ -24,13 +24,20 @@ def add_parser(sub):
     p = sub.add_parser("novelty", help="is this network known already? nearest known designs, distances, ops "
                        "and op pairs not seen in the checked sources, and what was not checked "
                        "(the literature is never searched)")  # fmt: skip
-    p.add_argument("target", help="a package folder or a run folder of `dlnet design` (a run folder: every design)")
+    p.add_argument(
+        "target",
+        help="a package folder or a run folder of `dlnet design` (a run folder: every design)",
+    )
     p.add_argument("--workspace", default=workspace_default(), help=WORKSPACE_HELP)
     p.add_argument("--json", action="store_true", help="print JSON (for scripts and AI)")
     p.add_argument("--rank", type=positive_int, help="a run folder: only the design of this rank")
-    p.add_argument("--meta-store", help="a meta store (jsonl) whose stored candidates are checked too")
+    p.add_argument(
+        "--meta-store", help="a meta store (jsonl) whose stored candidates are checked too"
+    )
     p.add_argument("--papers", help="folder of paper cards (default: papers/ of the workspace)")
-    p.add_argument("--top", type=positive_int, default=novelty.TOP, help="nearest designs listed per design")
+    p.add_argument(
+        "--top", type=positive_int, default=novelty.TOP, help="nearest designs listed per design"
+    )
     return p
 
 
@@ -42,8 +49,10 @@ def run(args) -> int:
         print(f"dlnet novelty: {e}", file=sys.stderr)
         return 2
     seconds = res.pop("_seconds")
-    built = ", ".join(res["rebuilt"]) or "nothing"
-    print(f"[novelty] index of {args.workspace}: rebuilt {built} in {seconds:.1f} s", file=sys.stderr)
+    built = ", ".join(res.pop("_rebuilt")) or "nothing"
+    print(
+        f"[novelty] index of {args.workspace}: rebuilt {built} in {seconds:.1f} s", file=sys.stderr
+    )
     if args.json:
         print(json.dumps(res, indent=1, sort_keys=True, default=str))
         return 0

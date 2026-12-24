@@ -47,9 +47,12 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 from itertools import pairwise
+from typing import Any
 
-GLUE = frozenset({"act", "norm", "dropout", "tokens", "pos"})  # as in study_motifs: not a design choice
-STRUCT_DEFAULTS = {
+GLUE = frozenset(
+    {"act", "norm", "dropout", "tokens", "pos"}
+)  # as in study_motifs: not a design choice
+STRUCT_DEFAULTS: dict[str, dict] = {
     "res": {"drop_path": 0.0},
     "par": {"merge": "concat"},
     "rep": {"share": False},
@@ -113,7 +116,7 @@ def _canon(node):
 def _leaf(node: dict) -> dict:
     from .zoo.core import OPS
 
-    o = OPS.get(node.get("op"))
+    o = OPS.get(str(node.get("op")))
     out = _rest(node, ())
     if o is not None:
         out = {**copy.deepcopy(o.defaults), **out}
@@ -127,15 +130,21 @@ def _rep(node: dict) -> dict:
     if share and n == 1:
         return body  # one module called once: the body
     if share or n < 1:
-        return {**_rest(node, ("body", "n", "share")), "op": "rep", "n": n, "body": body, "share": share}
+        return {
+            **_rest(node, ("body", "n", "share")),
+            "op": "rep",
+            "n": n,
+            "body": body,
+            "share": share,
+        }
     return _flat([copy.deepcopy(body) for _ in range(n)])
 
 
 def _combinator(node: dict) -> dict:
-    op = node["op"]
+    op = str(node["op"])
     key = CHILD_KEYS[op][0]
-    out = {**STRUCT_DEFAULTS.get(op, {}), **_rest(node, (key,)), "op": op}
-    sub = node.get(key)
+    out: dict = {**STRUCT_DEFAULTS.get(op, {}), **_rest(node, (key,)), "op": op}
+    sub: Any = node.get(key)
     if op == "res":
         out["body"] = _canon(sub)
     elif op == "par":
@@ -217,7 +226,7 @@ def tree(c, path: str = "") -> Tree:
     """The ordered tree of a canonical form."""
     if not isinstance(c, dict):
         return Tree(str(c), _dump(c), [], path)
-    op = c.get("op")
+    op = str(c.get("op"))
     keys = CHILD_KEYS.get(op, ())
     params = {k: v for k, v in c.items() if k not in keys and k != "op"}
     t = Tree(_label(c), _dump({"op": op, **params}), [], path, params)
@@ -228,9 +237,7 @@ def tree(c, path: str = "") -> Tree:
             p = f"{path}.{key}" if path else key
             p = f"{p}.{i}" if isinstance(sub, list) else p
             if op == "graph":
-                kid = tree(
-                    {k: v for k, v in s.items() if k not in ("id", "from", "share")}, p
-                )
+                kid = tree({k: v for k, v in s.items() if k not in ("id", "from", "share")}, p)
                 wiring = {k: s[k] for k in ("from", "share") if k in s}
                 kid.full += _dump(wiring)
                 kid.params = {**kid.params, **wiring}
@@ -248,7 +255,7 @@ def _leaves(c) -> list[str]:
 
     if not isinstance(c, dict):
         return []
-    op = c.get("op")
+    op = str(c.get("op"))
     if op == "graph":
         out: list[str] = []
         for n in c["nodes"]:

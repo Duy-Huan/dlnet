@@ -130,8 +130,16 @@ OUTPUTS = {
     "dlnet_trial_control": out(),
     "dlnet_sweep": out(),
     "dlnet_study": out({"id": S, "status": S, "analysis": O}),
-    "dlnet_novelty": out({"target": S, "run": {"type": ["string", "null"]}, "designs": {**A, "items": O},
-                          "sources": {**A, "items": O}, "markdown": S}, ["designs", "sources"]),
+    "dlnet_novelty": out(
+        {
+            "target": S,
+            "run": {"type": ["string", "null"]},
+            "designs": {**A, "items": O},
+            "sources": {**A, "items": O},
+            "markdown": S,
+        },
+        ["designs", "sources"],
+    ),
     "dlnet_predict": out({**JOB, "predictions": S, "bytes": {"type": ["integer", "null"]}}),
     "dlnet_paper": out({**JOB, "output": S}),
     "dlnet_archive": out({"path": S, "bytes": I}, ["path"]),
@@ -399,7 +407,7 @@ TOOLS = [
          "network, kept apart: on the ops, and with the parameters; the overlap of op sets and of op pairs), what "
          "differs in words, which ops and op pairs are not seen in those sources, the list of sources that were "
          "checked with their sizes and dates, and what was not checked. The literature is never searched: the "
-         "answer says 'not seen in the checked sources', never that a design is new. A small distance is not a "
+         "answer says only 'not seen in the checked sources'. A small distance is not a "
          "copy and a large distance is not an improvement. A run is never its own neighbour: its other designs "
          "are named apart (`same_run`). Writes only the index `novelty/index.json` of the workspace; the same "
          "inputs give the same answer. Every design exported by dlnet_design already carries this block in "

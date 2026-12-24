@@ -7,6 +7,7 @@ and the outputs must agree. A rewrite without such a test does not belong in the
 
 from __future__ import annotations
 
+import functools
 import itertools
 import random
 
@@ -17,8 +18,8 @@ from dlnet import novelty_form as nf
 from dlnet.zoo import core
 from dlnet.zoo.core_blocks import Par
 
-N = lambda op, **p: {"op": op, **p}  # noqa: E731
-S = lambda *b: {"op": "seq", "body": list(b)}  # noqa: E731
+N = lambda op, **p: {"op": op, **p}
+S = lambda *b: {"op": "seq", "body": list(b)}
 
 
 def model(spec, kind, dims, out=3):
@@ -222,7 +223,10 @@ def test_form_is_json_and_deterministic():
     import json
 
     spec = S(L1, N("rep", n=2, body=L2))
-    a, b = json.dumps(nf.canonical(spec), sort_keys=True), json.dumps(nf.canonical(spec), sort_keys=True)
+    a, b = (
+        json.dumps(nf.canonical(spec), sort_keys=True),
+        json.dumps(nf.canonical(spec), sort_keys=True),
+    )
     assert a == b and nf.digest(spec) == nf.digest(S(L1, L2, L2))
 
 
@@ -236,14 +240,20 @@ def test_tree_of_a_spec():
     assert t.size() == 6  # seq, linear_act, res, its seq body, two layers
     assert nf.tree(nf.canonical(L1)).size() == 1
     # the label with parameters tells two widths apart, the op label does not
-    a, b = nf.tree(nf.canonical(N("linear_act", out=8))), nf.tree(nf.canonical(N("linear_act", out=9)))
+    a, b = (
+        nf.tree(nf.canonical(N("linear_act", out=8))),
+        nf.tree(nf.canonical(N("linear_act", out=9))),
+    )
     assert a.label == b.label and a.full != b.full
 
 
 def test_combinator_labels_carry_their_mode():
     assert nf.tree(nf.canonical(N("par", branches=[L3, L2], merge="sum"))).label == "par/sum"
     assert nf.tree(nf.canonical(N("moe", experts=[L3, L2], mode="topk", k=1))).label == "moe/topk"
-    assert nf.tree(nf.canonical(N("encdec", stages=[N("conv_bn_act")], dec="fpn"))).label == "encdec/fpn"
+    assert (
+        nf.tree(nf.canonical(N("encdec", stages=[N("conv_bn_act")], dec="fpn"))).label
+        == "encdec/fpn"
+    )
     assert nf.tree(nf.canonical(N("rep", n=2, body=L3, share=True))).label == "rep/shared"
 
 
@@ -263,12 +273,11 @@ def chain(*labels):
 
 def brute_force(a, b):
     """Edit distance of ordered trees by the textbook recursion on forests (exponential; small trees)."""
-    from functools import lru_cache
 
     def key(t):
         return (t.label, tuple(key(c) for c in t.kids))
 
-    @lru_cache(maxsize=None)
+    @functools.cache
     def forest(f1, f2):
         if not f1 and not f2:
             return 0
@@ -307,8 +316,12 @@ def test_ted_known_values():
     assert nf.ted(chain(), chain()) == 0
     # the example of Zhang and Shasha (1989), figure 1: f(d(a c(b)) e) and f(c(d(a b)) e), distance 2
     T = nf.Tree
-    t1 = T("f", "f", [T("d", "d", [T("a", "a", []), T("c", "c", [T("b", "b", [])])]), T("e", "e", [])])
-    t2 = T("f", "f", [T("c", "c", [T("d", "d", [T("a", "a", []), T("b", "b", [])])]), T("e", "e", [])])
+    t1 = T(
+        "f", "f", [T("d", "d", [T("a", "a", []), T("c", "c", [T("b", "b", [])])]), T("e", "e", [])]
+    )
+    t2 = T(
+        "f", "f", [T("c", "c", [T("d", "d", [T("a", "a", []), T("b", "b", [])])]), T("e", "e", [])]
+    )
     assert nf.ted(t1, t2) == 2
 
 
@@ -342,8 +355,6 @@ def test_lower_bound_never_exceeds_the_distance():
 
 
 # ----------------------------------------------------------------------------- edit script
-
-
 
 
 def test_edit_script_of_a_swapped_op():
@@ -384,9 +395,16 @@ def test_param_changes_of_matched_nodes():
 
 
 def test_ops_and_pairs():
-    spec = S(N("conv_bn_act", out=8), N("act"), N("se"), N("res", body=S(N("eca"), N("norm"))), N("gap"))
+    spec = S(
+        N("conv_bn_act", out=8), N("act"), N("se"), N("res", body=S(N("eca"), N("norm"))), N("gap")
+    )
     c = nf.canonical(spec)
-    assert nf.ops(c) == {"conv_bn_act", "se", "eca", "gap"}  # the glue every network has is left out
+    assert nf.ops(c) == {
+        "conv_bn_act",
+        "se",
+        "eca",
+        "gap",
+    }  # the glue every network has is left out
     assert nf.pairs(c) == {"conv_bn_act -> se", "se -> eca", "eca -> gap"}
 
 

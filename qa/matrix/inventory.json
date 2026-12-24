@@ -2568,6 +2568,73 @@
   "positional": true,
   "what": "option out of `dlnet notebook`"
  },
+ "cli:novelty": {
+  "group": "cli",
+  "what": "command `dlnet novelty`"
+ },
+ "cli:novelty:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet novelty`"
+ },
+ "cli:novelty:--meta-store": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --meta-store of `dlnet novelty`"
+ },
+ "cli:novelty:--papers": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --papers of `dlnet novelty`"
+ },
+ "cli:novelty:--rank": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --rank of `dlnet novelty`"
+ },
+ "cli:novelty:--top": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --top of `dlnet novelty`"
+ },
+ "cli:novelty:--workspace": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --workspace of `dlnet novelty`"
+ },
+ "cli:novelty:target": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option target of `dlnet novelty`"
+ },
  "cli:paper": {
   "group": "cli",
   "what": "command `dlnet paper`"
@@ -5633,6 +5700,21 @@
   "required": [],
   "what": "MCP tool dlnet_mlflow"
  },
+ "mcp:tool:dlnet_novelty": {
+  "args": [
+   "meta_store",
+   "papers",
+   "rank",
+   "target",
+   "top"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [
+   "target"
+  ],
+  "what": "MCP tool dlnet_novelty"
+ },
  "mcp:tool:dlnet_package": {
   "args": [
    "package"
@@ -6536,6 +6618,10 @@
   "group": "ui",
   "what": "dashboard form `notebook`"
  },
+ "ui:form:novelty": {
+  "group": "ui",
+  "what": "dashboard form `novelty`"
+ },
  "ui:form:paper": {
   "group": "ui",
   "what": "dashboard form `paper`"
@@ -6779,6 +6865,10 @@
  "ui:state:notfound.toolbox": {
   "group": "ui",
   "what": "dashboard state `notfound.toolbox`"
+ },
+ "ui:state:run.map.empty": {
+  "group": "ui",
+  "what": "dashboard state `run.map.empty`"
  },
  "ui:state:runs.empty": {
   "group": "ui",

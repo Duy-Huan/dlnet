@@ -13,14 +13,20 @@ from dlnet import cli_schema, mcp_schema, mcp_tools, novelty
 from dlnet.service import ServiceError
 
 ROOT = Path(__file__).resolve().parent.parent
-BANNED = re.compile(r"\b(new|novel|first|original|originality|unique|breakthrough)\b", re.I)
+BANNED = re.compile(
+    r"\b(new|novel|first|original|originality|unique|breakthrough)\b", re.IGNORECASE
+)
 
 
 @pytest.fixture
 def svc(tmp_path):
     ws = tmp_path / "ws"
     (ws / "runs").mkdir(parents=True)
-    shutil.copytree(ROOT / "examples/hsi/ksc/output", ws / "runs" / "ksc", ignore=shutil.ignore_patterns("reference"))
+    shutil.copytree(
+        ROOT / "examples/hsi/ksc/output",
+        ws / "runs" / "ksc",
+        ignore=shutil.ignore_patterns("reference"),
+    )
     (ws / "papers").mkdir()
     shutil.copy(ROOT / "papers" / "resnet20_cifar.yaml", ws / "papers")
     s = mcp_tools.Service(ws)
@@ -30,7 +36,13 @@ def svc(tmp_path):
 def test_the_tool_is_declared_with_its_schema_and_a_read_hint_that_is_honest():
     tool = next(t for t in mcp_schema.TOOLS if t["name"] == "dlnet_novelty")
     assert tool["inputSchema"]["required"] == ["target"] and not tool["annotations"]["readOnlyHint"]
-    assert set(tool["inputSchema"]["properties"]) == {"target", "rank", "meta_store", "papers", "top"}
+    assert set(tool["inputSchema"]["properties"]) == {
+        "target",
+        "rank",
+        "meta_store",
+        "papers",
+        "top",
+    }
     assert "dlnet_novelty" in mcp_schema.OUTPUTS
     assert not BANNED.search(tool["description"] + tool["title"])
     assert "not searched" in tool["description"] or "never searched" in tool["description"]
@@ -40,7 +52,9 @@ def test_the_tool_answers_for_a_run_and_a_package(svc):
     res = svc.call("dlnet_novelty", {"target": "runs/ksc", "rank": 1})
     assert [d["name"] for d in res["designs"]] == ["top1_mambahsi"] and res["run"] == "runs/ksc"
     b = res["designs"][0]["novelty"]
-    assert b["status"] == "checked" and not any(n["name"].startswith("runs/ksc/") for n in b["nearest"])
+    assert b["status"] == "checked" and not any(
+        n["name"].startswith("runs/ksc/") for n in b["nearest"]
+    )
     assert "## Nearest known designs" in res["markdown"] and novelty.LITERATURE in res["markdown"]
     assert {s["source"] for s in res["sources"]} == {"preset", "family", "paper", "run"}
     one = svc.call("dlnet_novelty", {"target": "runs/ksc/top1_mambahsi"})
@@ -67,7 +81,16 @@ def test_the_tool_refuses_what_it_cannot_do(svc, tmp_path):
 def test_the_tool_takes_a_meta_store_and_a_card_folder_of_the_workspace(svc):
     (svc.ws.root / "data").mkdir(exist_ok=True)
     (svc.ws.root / "data" / "m.jsonl").write_text("")
-    res = svc.call("dlnet_novelty", {"target": "runs/ksc", "rank": 1, "meta_store": "data/m.jsonl", "papers": "papers", "top": 1})
+    res = svc.call(
+        "dlnet_novelty",
+        {
+            "target": "runs/ksc",
+            "rank": 1,
+            "meta_store": "data/m.jsonl",
+            "papers": "papers",
+            "top": 1,
+        },
+    )
     assert len(res["designs"][0]["novelty"]["nearest"]) == 1
     assert {s["source"] for s in res["sources"]} == {"preset", "family", "paper", "meta", "run"}
 

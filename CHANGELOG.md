@@ -6,6 +6,15 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Added
+- **Novelty check: `dlnet novelty <package|run folder>`** (v2.16.0, package `novelty`, `dlnet/novelty*.py`): is this network known already? It compares a design with the zoo presets and family recipes, the paper cards (`papers/`), the stored runs of the workspace and an optional `--meta-store`, and prints the nearest designs with two tree edit distances kept apart (on the ops, and with the parameters), the overlap of op sets and of op pairs, the edit script in words, the ops and op pairs not seen in the checked sources, the list of sources with sizes and dates, and what was not checked. The literature is never searched and the text says so; it never says "new": it says "not seen in the checked sources", and that a small distance is not a copy and a large one is not an improvement. A run is never its own neighbour (the other designs of the same run are named apart). `--json`, `--rank`, `--top`, `--meta-store`, `--papers`; also the dashboard form (drawn from the parser) and the MCP tool `dlnet_novelty`.
+- **A `novelty` block in `leaderboard.json` (every row of `top_k`) and a "Nearest known designs" section in the `report.md` of every exported design**, computed after the search (outside the budget). The index lives in `<workspace>/novelty/index.json` (write-protected for the file tools), is rebuilt per source when what it reads changes (hash), and never goes into a package. Building it takes about 0.2 s on this repository (127 presets, 132 family recipes, 6 cards, 39 stored designs) and 0.0 s when nothing changed.
+- **Canonical form of a spec** (`dlnet/novelty_form.py`): nested `seq`, `rep` against written-out repeats, default parameters given or left out, the `moe` shorthand, the order of the branches of a `par` that sums or gates, and the node ids of a `graph` are normalised; each rewrite is proved by a test that builds both specs with the same weights and compares the outputs. The tree edit distance of Zhang and Shasha (1989) is written from the paper and checked against a brute-force recursion. See doc/algorithms.md section 11.
+- **The map of the explored design space on the Results page**: which tags and tensor kinds of the library the run sampled and which stayed empty (`search_coverage.library.by_tag` and `by_kind` in `leaderboard.json`; older runs show the totals only).
+
+### Fixed
+- **A `--meta-store` run no longer finds itself in the store**: the record of a run now carries the folder of the run (`run`), so the novelty check leaves it out.
+
 ## [2.15.0] - 2026-12-24
 
 ### Added

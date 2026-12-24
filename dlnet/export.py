@@ -543,8 +543,9 @@ def _export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe,
     (out / "reference" / "results.json").write_text(jsonsafe.dumps(reference, indent=2))
 
     rows = [
-        _write_package(out, i, r, plugin, data, seed, epochs_recipe,
-                       novelty[i - 1] if novelty else None)
+        _write_package(
+            out, i, r, plugin, data, seed, epochs_recipe, novelty[i - 1] if novelty else None
+        )
         for i, r in enumerate(chosen, 1)
     ]
     ref_rows = [

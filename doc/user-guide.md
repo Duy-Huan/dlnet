@@ -800,6 +800,23 @@ dlnet study motifs runs                         # which ops, pairs and skips rec
 - **Motifs.** `dlnet study motifs [run folders]` reads the top-K of the stored runs (`leaderboard.json` + each package's spec) and lists, per kind of data (`plugin/input kind`), the ops, op pairs (`a -> b`) and skip patterns (`res(op)`) that recur, counted once per run with a Wilson 95% interval. With fewer than `--min-runs` (5) runs of a kind it says `too few runs` and ranks nothing. Only winners are stored, so a motif that recurs is not shown to help.
 - **MCP and dashboard.** The MCP tool `dlnet_study` has the same actions (plan, start, show, export, cancel, list, motifs); the dashboard Commands page has the form of `dlnet study` because it is drawn from the CLI parser.
 
+### Is this network known already? (`dlnet novelty`)
+
+The committee asks whether your design is known. `dlnet novelty runs/a` (or one package) answers with evidence, from what is on your machine:
+
+```bash
+dlnet novelty runs/a                    # every design of the run; add --rank 1 for one, --json for scripts
+dlnet novelty runs/a/top1_resmlp --meta-store store.jsonl --papers papers/
+```
+
+- **What it is nearest to, how far.** The nearest designs of the library (zoo presets and family recipes), the paper cards, the earlier runs of the workspace and the meta store, with two tree edit distances kept apart (on the ops; with the parameters), the overlap of op sets and of op pairs, and what differs in words ("the neighbour has `se` where this design has `eca`"). Two specs that build the same computation written differently have distance 0.
+- **What is unseen.** The ops and op pairs of the design that occur in none of the checked sources. The text says "not seen in the checked sources", never "new".
+- **What was not checked.** The sources are listed with their sizes and dates, then what is missing (no meta store, no cards, a card that could not be read). **The literature is never searched.** A small distance does not mean the design is copied, and a large distance does not mean it is better.
+- **Not its own neighbour.** The design itself is left out; the other designs of the same run are listed apart (`same_run`) and do not count as evidence that an op is known.
+- **Every exported design carries it**: a `novelty` block in each row of `leaderboard.json` and a "Nearest known designs" section in `report.md`, made after the search (outside the budget). The index is `novelty/index.json` of the workspace (never inside a package); it is rebuilt per source when the files it reads change, about 0.2 s on this repository.
+- **The Results page** shows the map of the explored design space: which tags and tensor kinds of the library the run sampled and which stayed empty. An empty cell is a region the search did not visit, not a region that is bad.
+- **MCP and dashboard.** The MCP tool `dlnet_novelty` takes the same options; the dashboard Commands page has the form because it is drawn from the CLI parser. Method and limits: [doc/algorithms.md](algorithms.md) section 11.
+
 ### Record runs to MLflow
 
 If you keep an [MLflow](https://mlflow.org) server (for example on a mini PC on your LAN), DLNet records every training run there: per-epoch curves, hyperparameters, the final validation and test scores and the run files. DLNet needs no `mlflow` package: it talks to the server's REST API with the standard library.

@@ -16,14 +16,17 @@ from pathlib import Path
 
 import pytest
 
-from dlnet import cli, novelty, novelty_form as nf
-from dlnet.zoo import presets, reach
+from dlnet import cli, novelty
+from dlnet import novelty_form as nf
+from dlnet.zoo import presets
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "examples" / "hsi"
-N = lambda op, **p: {"op": op, **p}  # noqa: E731
-S = lambda *b: {"op": "seq", "body": list(b)}  # noqa: E731
-BANNED = re.compile(r"\b(new|novel|first|original|originality|unique|breakthrough)\b", re.I)
+N = lambda op, **p: {"op": op, **p}
+S = lambda *b: {"op": "seq", "body": list(b)}
+BANNED = re.compile(
+    r"\b(new|novel|first|original|originality|unique|breakthrough)\b", re.IGNORECASE
+)
 
 
 def make_ws(tmp_path, runs=("indian_pines", "ksc"), cards=True) -> Path:
@@ -31,7 +34,9 @@ def make_ws(tmp_path, runs=("indian_pines", "ksc"), cards=True) -> Path:
     ws = tmp_path / "ws"
     (ws / "runs").mkdir(parents=True)
     for r in runs:
-        shutil.copytree(EXAMPLES / r / "output", ws / "runs" / r, ignore=shutil.ignore_patterns("reference"))
+        shutil.copytree(
+            EXAMPLES / r / "output", ws / "runs" / r, ignore=shutil.ignore_patterns("reference")
+        )
     if cards:
         shutil.copytree(ROOT / "papers", ws / "papers")
     return ws
@@ -73,7 +78,9 @@ def test_a_family_recipe_that_does_not_fit_is_listed_not_dropped(monkeypatch):
     names, _, kind, head = families.DOMAINS["tabular"]
     monkeypatch.setitem(families.DOMAINS, "tabular", (names, broken, kind, head))
     entries, more = novelty._family_entries()
-    assert len(more["skipped"]) == len(names) and more["skipped"][0]["reason"].startswith("ValueError")
+    assert len(more["skipped"]) == len(names) and more["skipped"][0]["reason"].startswith(
+        "ValueError"
+    )
     assert not any(e["name"].startswith("tabular/") for e in entries)
 
 
@@ -91,7 +98,11 @@ def test_index_is_kept_in_the_workspace_and_rebuilt_only_when_a_source_changes(t
     card.write_text(card.read_text() + "\n# a comment\n")
     assert novelty.get_index(ws).rebuilt == ["paper"]
     # a run appears: only the runs are read again
-    shutil.copytree(EXAMPLES / "botswana" / "output", ws / "runs" / "botswana", ignore=shutil.ignore_patterns("reference"))
+    shutil.copytree(
+        EXAMPLES / "botswana" / "output",
+        ws / "runs" / "botswana",
+        ignore=shutil.ignore_patterns("reference"),
+    )
     assert novelty.get_index(ws).rebuilt == ["run"]
     assert novelty.get_index(ws).rebuilt == []
 
@@ -102,7 +113,10 @@ def test_index_is_the_same_bytes_for_the_same_inputs(tmp_path):
     novelty.get_index(b)
     ja = json.loads((a / "novelty" / "index.json").read_text())
     jb = json.loads((b / "novelty" / "index.json").read_text())
-    for sec in ("preset", "family"):  # the file dates differ between the two copies, the entries not
+    for sec in (
+        "preset",
+        "family",
+    ):  # the file dates differ between the two copies, the entries not
         assert ja["sections"][sec]["entries"] == jb["sections"][sec]["entries"]
     assert ja["sections"]["run"]["hash"] == jb["sections"]["run"]["hash"]
 
@@ -131,7 +145,8 @@ def test_a_card_that_cannot_be_read_is_listed_as_skipped(tmp_path):
     ws = make_ws(tmp_path, runs=(), cards=False)
     (ws / "papers").mkdir()
     (ws / "papers" / "level_a.yaml").write_text(
-        "paper: {name: A, title: t, venue: v, url: u}\ninput: {kind: map, dims: [3, 8, 8]}\nclasses: 2\n")
+        "paper: {name: A, title: t, venue: v, url: u}\ninput: {kind: map, dims: [3, 8, 8]}\nclasses: 2\n"
+    )
     (ws / "papers" / "broken.yaml").write_text("paper: [unclosed")
     (ws / "papers" / "x.fidelity.json").write_text("{}")  # not a card
     p = novelty.get_index(ws).sections["paper"]
@@ -142,7 +157,9 @@ def test_a_card_that_cannot_be_read_is_listed_as_skipped(tmp_path):
 def test_a_run_that_cannot_be_read_is_listed_as_skipped(tmp_path):
     ws = make_ws(tmp_path, runs=("ksc",), cards=False)
     (ws / "runs" / "bad").mkdir()
-    (ws / "runs" / "bad" / "leaderboard.json").write_text(json.dumps({"top_k": [{"name": "gone", "rank": 1}]}))
+    (ws / "runs" / "bad" / "leaderboard.json").write_text(
+        json.dumps({"top_k": [{"name": "gone", "rank": 1}]})
+    )
     info = novelty.get_index(ws).sections["run"]["info"]
     assert [s["name"] for s in info["skipped"]] == ["runs/bad"] and info["entries"] == 3
 
@@ -173,7 +190,10 @@ def test_meta_store_candidates_are_a_source(tmp_path):
 
 def test_a_copy_written_differently_is_at_distance_zero(idx):
     spec = preset("resnet")
-    twisted = S(S(spec) if spec.get("op") != "seq" else S(*spec["body"][:1]), *(spec["body"][1:] if spec.get("op") == "seq" else []))
+    twisted = S(
+        S(spec) if spec.get("op") != "seq" else S(*spec["body"][:1]),
+        *(spec["body"][1:] if spec.get("op") == "seq" else []),
+    )
     b = novelty.check(twisted, idx)
     n = b["nearest"][0]
     assert (n["ted_ops"], n["ted_full"]) == (0, 0) and b["identical_to"]
@@ -183,7 +203,11 @@ def test_a_copy_written_differently_is_at_distance_zero(idx):
 def test_a_preset_with_one_op_swapped_is_nearest_to_that_preset(idx):
     name = "resnet"
     spec = preset(name)
-    leaves = [n for _, n in __import__("dlnet.zoo.space", fromlist=["walk"]).walk(spec) if n["op"] == "basic_block"]
+    leaves = [
+        n
+        for _, n in __import__("dlnet.zoo.space", fromlist=["walk"]).walk(spec)
+        if n["op"] == "basic_block"
+    ]
     assert leaves, "the preset has a basic_block to swap"
     swapped = copy.deepcopy(spec)
     for _, n in __import__("dlnet.zoo.space", fromlist=["walk"]).walk(swapped):
@@ -202,7 +226,9 @@ def test_a_preset_with_one_op_swapped_is_nearest_to_that_preset(idx):
 
 def all_distances(idx, spec):
     mine = nf.tree(nf.canonical(spec))
-    return sorted(nf.ted(mine, idx.tree(e)) for e in {e["digest"]: e for e in idx.entries()}.values())
+    return sorted(
+        nf.ted(mine, idx.tree(e)) for e in {e["digest"]: e for e in idx.entries()}.values()
+    )
 
 
 def test_nearest_is_exact_against_every_entry(idx):
@@ -224,11 +250,18 @@ def test_nearest_is_exact_against_every_entry(idx):
 def test_unseen_op_and_pair_are_listed_and_the_sentence_says_not_seen_in_the_checked_sources(idx):
     known_ops = set().union(*(idx.sets(e)[0] for e in idx.entries()))
     known_pairs = set().union(*(idx.sets(e)[1] for e in idx.entries()))
-    a, b = next((a, b) for a, b in itertools.permutations(sorted(known_ops), 2) if f"{a} -> {b}" not in known_pairs)
+    a, b = next(
+        (a, b)
+        for a, b in itertools.permutations(sorted(known_ops), 2)
+        if f"{a} -> {b}" not in known_pairs
+    )
     spec = S(N(a), N(b), N("op_nobody_has_written"))
     out = novelty.check(spec, idx)
     assert out["unseen_ops"] == ["op_nobody_has_written"]
-    assert f"{a} -> {b}" in out["unseen_pairs"] and f"{b} -> op_nobody_has_written" in out["unseen_pairs"]
+    assert (
+        f"{a} -> {b}" in out["unseen_pairs"]
+        and f"{b} -> op_nobody_has_written" in out["unseen_pairs"]
+    )
     assert out["statement"].startswith("Not seen in the checked sources: 1 of 3 ops")
     assert f"`{a} -> {b}`" in out["statement"]
 
@@ -256,11 +289,15 @@ def test_the_same_network_in_two_sources_is_one_neighbour_with_an_also(tmp_path)
 
 def test_a_run_is_not_its_own_neighbour_and_its_siblings_are_named_apart(ws):
     res = novelty.check_target(ws, "runs/indian_pines")
-    assert [d["name"] for d in res["designs"]] == [d["name"] for d in novelty.read_designs(ws / "runs" / "indian_pines")]
+    assert [d["name"] for d in res["designs"]] == [
+        d["name"] for d in novelty.read_designs(ws / "runs" / "indian_pines")
+    ]
     for d in res["designs"]:
         b = d["novelty"]
         assert not any(n["name"].startswith("runs/indian_pines/") for n in b["nearest"])
-        assert {n["name"] for n in b["same_run"]} <= {x["name"] for x in res["designs"]} - {d["name"]}
+        assert {n["name"] for n in b["same_run"]} <= {x["name"] for x in res["designs"]} - {
+            d["name"]
+        }
         assert len(b["same_run"]) == 2 and all(n["where"] == "same run" for n in b["same_run"])
         assert d["name"] not in [n["name"] for n in b["same_run"]]
 
@@ -270,7 +307,12 @@ def test_ops_found_only_in_the_same_run_are_not_counted_as_seen(tmp_path):
     spec = S(N("op_only_in_this_run_a"), N("op_only_in_this_run_b"))
     other = S(N("op_only_in_this_run_a"), N("linear_act"))
     i = novelty.get_index(ws, write=False)
-    out = novelty.check(spec, i, siblings=[{"name": "top2", "spec": other}, {"name": "top3", "spec": None}], run="runs/x")
+    out = novelty.check(
+        spec,
+        i,
+        siblings=[{"name": "top2", "spec": other}, {"name": "top3", "spec": None}],
+        run="runs/x",
+    )
     assert out["unseen_ops"] == ["op_only_in_this_run_a", "op_only_in_this_run_b"]
     assert out["same_run"][0]["name"] == "top2" and out["same_run"][0]["ted_ops"] == 1
 
@@ -307,7 +349,9 @@ def test_a_design_without_a_zoo_spec_says_why(tmp_path):
     (pkg / "config.yaml").write_text(json.dumps({"arch": None}))
     (d,) = novelty.check_target(ws, pkg)["designs"]
     assert d["novelty"]["status"] == "not_checked" and novelty.NO_SPEC in d["novelty"]["reason"]
-    assert "Not checked: " in novelty.markdown(d["novelty"]) and novelty.LITERATURE in novelty.markdown(d["novelty"])
+    assert "Not checked: " in novelty.markdown(
+        d["novelty"]
+    ) and novelty.LITERATURE in novelty.markdown(d["novelty"])
 
 
 def test_a_folder_that_is_no_design_is_an_error(ws, tmp_path):
@@ -340,8 +384,14 @@ def test_blocks_for_run_survive_an_index_that_cannot_be_built(tmp_path, monkeypa
         raise OSError("disk is full")
 
     monkeypatch.setattr(novelty, "get_index", broken)
-    blocks, info = novelty.blocks_for_run(tmp_path / "ws" / "runs" / "a", [{"cfg": {"family": "a", "spec": preset("resnet")}}])
-    assert blocks[0]["status"] == "not_checked" and "disk is full" in blocks[0]["reason"] and info["rebuilt"] == []
+    blocks, info = novelty.blocks_for_run(
+        tmp_path / "ws" / "runs" / "a", [{"cfg": {"family": "a", "spec": preset("resnet")}}]
+    )
+    assert (
+        blocks[0]["status"] == "not_checked"
+        and "disk is full" in blocks[0]["reason"]
+        and info["rebuilt"] == []
+    )
 
 
 # ------------------------------------------------------------------------------ the CLI
@@ -363,7 +413,7 @@ def test_cli_json_is_the_same_bytes_twice(ws, capsys):
         outs.append(capsys.readouterr().out)
     assert outs[0] == outs[1]
     d = json.loads(outs[0])
-    assert set(d) == {"target", "run", "designs", "sources", "rebuilt"} and "_seconds" not in d
+    assert set(d) == {"target", "run", "designs", "sources"} and "_seconds" not in d
     assert d["designs"][0]["novelty"]["status"] == "checked"
 
 
@@ -391,7 +441,10 @@ def _strings(path: Path):
     tree = ast.parse(path.read_text(encoding="utf-8"))
     doc = set()
     for node in ast.walk(tree):
-        if isinstance(node, (ast.Module, ast.FunctionDef, ast.ClassDef)) and ast.get_docstring(node, clean=False) is not None:
+        if (
+            isinstance(node, (ast.Module, ast.FunctionDef, ast.ClassDef))
+            and ast.get_docstring(node, clean=False) is not None
+        ):
             doc.add(id(node.body[0].value))
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in doc:
@@ -426,7 +479,10 @@ def test_a_statement_names_the_exact_match_and_what_is_unseen():
     s = novelty.statement(["a"], ["a -> b"], near, 3, 2)
     assert s.startswith("The structure and the parameters equal `resnet` (library preset).")
     assert "Not seen in the checked sources: 1 of 3 ops (`a`) and 1 of 2 op pairs (`a -> b`)." in s
-    assert novelty.statement([], ["x -> y"], None, 2, 1) == "Not seen in the checked sources: 1 of 1 op pairs (`x -> y`)."
+    assert (
+        novelty.statement([], ["x -> y"], None, 2, 1)
+        == "Not seen in the checked sources: 1 of 1 op pairs (`x -> y`)."
+    )
 
 
 def test_what_differs_covers_every_kind_of_edit(idx):
@@ -434,7 +490,9 @@ def test_what_differs_covers_every_kind_of_edit(idx):
     b = novelty.check(S(N("conv_bn_act", out=12), N("eca"), N("gap"), N("op_x")), idx, top=3)
     text = novelty.markdown(b)
     assert "What differs from" in text
-    words = novelty.edit_words([("replace", "a", "b", "body.1"), ("remove", "c", None, ""), ("add", None, "d", "body.2")])
+    words = novelty.edit_words(
+        [("replace", "a", "b", "body.1"), ("remove", "c", None, ""), ("add", None, "d", "body.2")]
+    )
     assert words[0] == "the neighbour has `a` where this design has `b`, at `body.1`"
     assert words[1] == "`c` is in the neighbour only, at the top of the design of the neighbour"
     assert words[2] == "`d` is in this design only, at `body.2`"
@@ -446,7 +504,9 @@ def test_an_identical_neighbour_says_no_difference_and_a_long_script_is_cut(idx)
     assert "no difference in the ops or the parameters" in same
     long = novelty.check(S(*[N(f"zz_{i}") for i in range(30)]), idx, top=1)
     assert long["nearest"][0]["edits_total"] > novelty.EDITS_SHOWN
-    assert len(long["nearest"][0]["edits"]) == novelty.EDITS_SHOWN and "more" in novelty.markdown(long)
+    assert len(long["nearest"][0]["edits"]) == novelty.EDITS_SHOWN and "more" in novelty.markdown(
+        long
+    )
 
 
 def test_family_recipe_note_and_empty_index(tmp_path):
@@ -454,7 +514,9 @@ def test_family_recipe_note_and_empty_index(tmp_path):
     i = novelty.get_index(ws, write=False)
     assert "reference configuration" in novelty.markdown(novelty.check(preset("resnet"), i))
     i.sections.clear()
-    i.sections.update({"run": {"info": {"entries": 0, "bytes": 0, "date": None, "skipped": []}, "entries": []}})
+    i.sections.update(
+        {"run": {"info": {"entries": 0, "bytes": 0, "date": None, "skipped": []}, "entries": []}}
+    )
     out = novelty.check(preset("resnet"), i)
     assert out["nearest"] == [] and "No design in the checked sources" in novelty.markdown(out)
     assert any("workspace has no exported design" in x for x in out["not_checked"])
@@ -465,4 +527,6 @@ def test_the_distances_are_reported_apart_and_no_score_is_made_up(ws):
     (d,) = novelty.check_target(ws, "runs/ksc", rank=1)["designs"]
     n = d["novelty"]["nearest"][0]
     assert {"ted_ops", "ted_full", "ops", "pairs", "size"} <= set(n)
-    assert not any("score" in k for k in n) and "score" not in json.dumps(d["novelty"]).replace("seed_score", "")
+    assert not any("score" in k for k in n) and "score" not in json.dumps(d["novelty"]).replace(
+        "seed_score", ""
+    )

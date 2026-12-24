@@ -267,9 +267,21 @@ def test_coverage_report_counts_kinds_tags_and_ops():
     assert rep["ops"] == {"registered": 2, "sampled": 2, "share": 1.0, "missing": []}
     assert rep["tags"]["sampled"] == 2 and rep["tags"]["registered"] == 2
     assert rep["kinds"] == {"registered": 2, "sampled": 2, "share": 1.0}
+    assert rep["by_tag"] == {
+        "attn": {"registered": 1, "sampled": 1},
+        "block": {"registered": 1, "sampled": 1},
+    }
+    assert rep["by_kind"] == {
+        "map": {"registered": 1, "sampled": 1},
+        "vec": {"registered": 2, "sampled": 2},
+    }
     rep2 = dse.coverage([cfg(S(N("a")))], "vec", fake_ops)
     assert rep2["ops"]["missing"] == ["b"] and rep2["ops"]["share"] == 0.5
+    # a tag or a kind no candidate touched is a cell with 0 sampled: an empty region of the map
+    assert rep2["by_tag"]["attn"] == {"registered": 1, "sampled": 0}
+    assert rep2["by_kind"]["map"] == {"registered": 1, "sampled": 0}
     assert dse.coverage([], "vec", {})["ops"]["share"] == 0.0
+    assert dse.coverage([], "vec", {})["by_tag"] == {} == dse.coverage([], None)["by_kind"]
 
 
 # ----------------------------------------------------------------- store, leakage, report

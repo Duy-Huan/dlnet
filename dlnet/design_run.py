@@ -858,7 +858,9 @@ def _report_extras(run: _Run, chosen: list, entries: list) -> dict:
         if rec and run.dse:
             rec["dse"] = run.dse.observations(trace)
         if rec:
-            rec["run"] = str(Path(args.out).resolve())  # `dlnet novelty`: a run is not its own neighbour
+            rec["run"] = str(
+                Path(args.out).resolve()
+            )  # `dlnet novelty`: a run is not its own neighbour
             meta.append(args.meta_store, rec)
             log(f"[meta] stored this run in {args.meta_store}")
     pairs = [(run.zc[id(c)], val) for c, val in trace.get("rung1", []) if id(c) in run.zc]
@@ -888,7 +890,9 @@ def _novelty_blocks(run: _Run, chosen: list) -> list:
     from . import novelty
 
     papers = next((p for p in (getattr(run.args, "papers", None) or []) if Path(p).is_dir()), None)
-    blocks, info = novelty.blocks_for_run(run.args.out, chosen, getattr(run.args, "meta_store", None), papers)
+    blocks, info = novelty.blocks_for_run(
+        run.args.out, chosen, getattr(run.args, "meta_store", None), papers
+    )
     log(f"[novelty] index of known designs: {info['seconds']:.1f} s "
         f"(rebuilt: {', '.join(info['rebuilt']) or 'nothing'}); after the search, outside the budget")  # fmt: skip
     return blocks
