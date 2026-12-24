@@ -15,6 +15,17 @@ from dlnet.zoo.presets import N, S
 FAST = {"members": 2, "layers": 2, "width": 8, "epochs": 20, "batch": 32}
 
 
+@pytest.fixture(autouse=True)
+def _keep_torch_threads():
+    """A design run pins torch to one thread (an epoch budget on a CPU); give the setting back so
+    later tests that compare float outputs across processes see the default reduction order."""
+    import torch
+
+    n = torch.get_num_threads()
+    yield
+    torch.set_num_threads(n)
+
+
 def cfg(spec=None, family="f", params=1000, lr=1e-3, wd=1e-4, batch=32, **kw):
     c = {"family": family, "params": params, "lr": lr, "wd": wd, "batch": batch, **kw}
     if spec is not None:

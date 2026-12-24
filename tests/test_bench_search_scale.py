@@ -23,6 +23,17 @@ spec.loader.exec_module(bench)
 E = 8
 
 
+@pytest.fixture(autouse=True)
+def _keep_torch_threads():
+    """A design run pins torch to one thread (an epoch budget on a CPU); give the setting back so
+    later tests that compare float outputs across processes see the default reduction order."""
+    import torch
+
+    n = torch.get_num_threads()
+    yield
+    torch.set_num_threads(n)
+
+
 def synthetic(name, seed, n=30):
     """A table in which candidates with the op 'good' end higher, learning curves rise."""
     rng = np.random.default_rng(seed)

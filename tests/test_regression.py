@@ -4834,7 +4834,7 @@ def test_bug_031_a_failed_update_check_says_why():
 
 
 @pytest.mark.regression
-def test_v2_14_defaults_are_unchanged_dse_is_off_and_the_search_is_the_same(tmp_path):
+def test_v2_14_defaults_are_unchanged_dse_is_off_and_the_search_is_the_same(tmp_path, request):
     """v2.14.0 acceptance: the default search changes only if the stored comparison favours it
     (examples/search_scale/results.md). With no --dse the options, the signatures, the files and
     the ranking are those of v2.13: no search_report.json, no predictor, no motif library."""
@@ -4842,9 +4842,12 @@ def test_v2_14_defaults_are_unchanged_dse_is_off_and_the_search_is_the_same(tmp_
 
     import numpy as np
     import pandas as pd
+    import torch
 
     from dlnet import cli, search
 
+    threads = torch.get_num_threads()  # a design run pins one thread; give it back at the end
+    request.addfinalizer(lambda: torch.set_num_threads(threads))
     args = cli.build_parser().parse_args(["design", "--data", "x.csv"])
     assert args.dse == ""
     assert inspect.signature(search.run_search).parameters["promote"].default is None
@@ -5312,3 +5315,20 @@ def test_bug_044_a_cancelled_run_that_is_resumed_ends_as_finished_on_mlflow(
         "run001"
     ]
     assert fake_mlflow.metric("run001", "val_score") == [(2, 0.5)]
+
+
+@pytest.mark.regression
+def test_walk_and_mutate_accept_an_op_with_an_integer_experts_parameter():
+    """`moe_ffn` (v2.12.0) has the integer parameter `experts`; `space.children` read it as the
+    list of experts of the `moe` combinator and `walk` died with "argument of type 'int' is not
+    iterable" on any spec that held one, so a search that sampled it could not mutate it."""
+    import numpy as np
+
+    from dlnet.zoo import space
+
+    spec = {"op": "seq", "body": [{"op": "moe_ffn", "experts": 4, "k": 2}, {"op": "glu"}]}
+    assert [n["op"] for _, n in space.walk(spec)] == ["seq", "moe_ffn", "glu"]
+    moe = {"op": "moe", "experts": {"n": 2, "body": {"op": "glu"}}}
+    assert [n["op"] for _, n in space.walk(moe)] == ["moe", "glu"]
+    rng = np.random.default_rng(0)
+    assert space.mutate(spec, "seq", (6, 8), rng) is not None
