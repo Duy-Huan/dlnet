@@ -555,6 +555,12 @@ def main(argv=None) -> int:
             raise CliError(
                 f"{verb}{where}: {e.strerror or e}", EXIT_FAIL, error_id="E-DISK-WRITE"
             ) from e
+        except ValueError as e:  # the shared service layer says what the caller can fix (BUG-046)
+            from .service import ServiceError
+
+            if not isinstance(e, ServiceError):
+                raise
+            raise CliError(str(e), EXIT_USAGE, error_id=e.error_id) from e
     except CliError as e:  # the message AND the exit code (dlnet/cli_util.py): printed once
         print(f"dlnet: error: {e.message}", file=sys.stderr)
         if e.error_id:

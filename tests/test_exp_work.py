@@ -19,18 +19,23 @@ from dlnet.gitops import guard
 from dlnet.gitops import project as gproject
 from dlnet.project import check as research_check
 
-# stands in for the project's own script: one run per seed and the log row, as `finish_run` does
+# stands in for the project's own script: one run per seed and the log row, as `finish_run` does;
+# it reads its command line with the options of the real one (dlnet/project/skeleton.py, BUG-047)
 TRAIN = """
-import json, os, subprocess, sys
+import argparse, json, os, subprocess, sys
 from pathlib import Path
-exp_id = sys.argv[1]
-seeds = sys.argv[sys.argv.index("--seeds") + 1] if "--seeds" in sys.argv else "1,2,3"
-if "--device" in sys.argv and sys.argv[sys.argv.index("--device") + 1] == "broken":
+ap = argparse.ArgumentParser()
+ap.add_argument("exp_id")
+ap.add_argument("--seeds", type=int, nargs="+", default=[1, 2, 3])
+ap.add_argument("--device")
+args = ap.parse_args()
+exp_id = args.exp_id
+if args.device == "broken":
     print("no such device"); raise SystemExit(3)
 sha = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-for s in seeds.split(","):
+for s in args.seeds:
     d = Path("runs") / exp_id / f"seed-{s}"; d.mkdir(parents=True, exist_ok=True)
-    (d / "run.json").write_text(json.dumps({"id": exp_id, "seed": int(s), "commit": sha,
+    (d / "run.json").write_text(json.dumps({"id": exp_id, "seed": s, "commit": sha,
         "status": "done", "metrics": {"val_acc": 0.5}, "exp": os.environ.get("DLNET_EXP", "")}))
     print(f"{exp_id} seed {s} done")
 log = Path("experiments/LOG.md"); log.write_text(log.read_text().replace("| planned |", "| done |"))
@@ -133,7 +138,15 @@ def test_train_runs_the_projects_script_in_the_worktree_and_says_what_is_next(st
     assert run["exp"] == exp_id  # the runs know their experiment
     exp.commit(root, exp_id, "result")
     out = exp.train(root, exp_id, seeds="4,5", device="cpu", to_stderr=True)
-    assert out["command"][1:] == ["scripts/train.py", exp_id, "--seeds", "4,5", "--device", "cpu"]
+    assert out["command"][1:] == [
+        "scripts/train.py",
+        exp_id,
+        "--seeds",
+        "4",
+        "5",
+        "--device",
+        "cpu",
+    ]
     got = capfd.readouterr()
     assert "seed 5 done" in got.err and "seed" not in got.out
     out = exp.train(root, exp_id, device="broken")

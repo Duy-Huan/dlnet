@@ -13,16 +13,23 @@ from dlnet import cli, errors, mcp_server, mcp_tools, service
 from dlnet.cli_util import CliError
 
 PKG = Path(errors.__file__).parent
+FORWARDED = (
+    "forwarded"  # `CliError(..., error_id=e.error_id)`: the id the caught ServiceError names
+)
 
 
 def _raise_sites(name: str):
-    """(file, line, error_id keyword or None) of every `name(...)` call in the package."""
+    """(file, line, error_id keyword or None) of every `name(...)` call in the package. An id taken
+    over from a caught error is FORWARDED: `test_every_service_error_site_names_an_id` covers it."""
     for f in sorted(PKG.rglob("*.py")):
         for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
             if isinstance(n, ast.Call) and getattr(n.func, "id", None) == name:
                 kw = {k.arg: k.value for k in n.keywords}
                 v = kw.get("error_id")
-                yield f.name, n.lineno, v.value if isinstance(v, ast.Constant) else None
+                eid = v.value if isinstance(v, ast.Constant) else None
+                if isinstance(v, ast.Attribute) and v.attr == "error_id":
+                    eid = FORWARDED
+                yield f.name, n.lineno, eid
 
 
 def test_every_catalog_entry_has_a_cause_and_a_next_step():
@@ -35,7 +42,7 @@ def test_every_catalog_entry_has_a_cause_and_a_next_step():
 def test_every_cli_error_site_names_a_catalogued_id():
     sites = list(_raise_sites("CliError"))
     assert len(sites) >= 15
-    missing = [(f, ln) for f, ln, eid in sites if eid not in errors.CATALOG]
+    missing = [(f, ln) for f, ln, eid in sites if eid not in (*errors.CATALOG, FORWARDED)]
     assert not missing, f"CliError without a catalogued error_id: {missing}"
 
 

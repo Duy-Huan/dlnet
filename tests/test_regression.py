@@ -5317,18 +5317,85 @@ def test_bug_044_a_cancelled_run_that_is_resumed_ends_as_finished_on_mlflow(
     assert fake_mlflow.metric("run001", "val_score") == [(2, 0.5)]
 
 
-@pytest.mark.regression
-def test_walk_and_mutate_accept_an_op_with_an_integer_experts_parameter():
+def test_bug_045_walk_and_mutate_accept_every_op_of_the_registry():
     """`moe_ffn` (v2.12.0) has the integer parameter `experts`; `space.children` read it as the
     list of experts of the `moe` combinator and `walk` died with "argument of type 'int' is not
-    iterable" on any spec that held one, so a search that sampled it could not mutate it."""
-    import numpy as np
+    iterable" on any spec that held one, so a search that sampled it stopped at the first mutation.
+    No op may have a parameter that the walk takes for a sub-network."""
+    from dlnet.zoo import OPS, space
 
-    from dlnet.zoo import space
-
+    rng = np.random.default_rng(0)
+    for name, op in OPS.items():
+        leaf = {"op": name, **{k: v[-1] for k, v in op.space.items()}}
+        assert [n["op"] for _, n in space.walk({"op": "seq", "body": [leaf]})] == ["seq", name]
     spec = {"op": "seq", "body": [{"op": "moe_ffn", "experts": 4, "k": 2}, {"op": "glu"}]}
-    assert [n["op"] for _, n in space.walk(spec)] == ["seq", "moe_ffn", "glu"]
+    assert space.mutate(spec, "seq", (6, 8), rng) is not None
     moe = {"op": "moe", "experts": {"n": 2, "body": {"op": "glu"}}}
     assert [n["op"] for _, n in space.walk(moe)] == ["moe", "glu"]
-    rng = np.random.default_rng(0)
-    assert space.mutate(spec, "seq", (6, 8), rng) is not None
+
+
+@pytest.mark.regression
+def test_bug_046_mlflow_set_takes_the_address_as_it_is_typed(tmp_path, fake_mlflow, capsys):
+    """`dlnet mlflow set http://host:5000` ignored the address, because only `--uri` was read, and
+    ended with a Python traceback that says the address must start with http://."""
+    from dlnet import cli, mlflow_cli
+    from dlnet.cli_util import CliError
+
+    ws = ["--workspace", str(tmp_path)]
+    assert cli.main(["mlflow", "set", fake_mlflow.url, *ws]) == 0
+    assert mlflow_cli.load(tmp_path)["uri"] == fake_mlflow.url
+    assert cli.main(["mlflow", "set", fake_mlflow.url, "--uri", fake_mlflow.url, *ws]) == 0
+    capsys.readouterr()
+    for bad, said in (
+        (["http://a:5000", "--uri", "http://b:5000"], "one server address"),
+        (["http://a:5000", "http://b:5000"], "one server address"),
+        (["minipc:5000"], "must start with http"),
+    ):
+        with pytest.raises(CliError) as e:
+            cli.main(["mlflow", "set", *bad, *ws])
+        assert (e.value.code, e.value.error_id) == (2, "E-OPTION-VALUE")
+        err = capsys.readouterr().err
+        assert said in err and "Traceback" not in err
+    assert mlflow_cli.load(tmp_path)["uri"] == fake_mlflow.url  # a refused address changes nothing
+
+
+@pytest.mark.regression
+def test_bug_046_a_service_error_is_one_line_on_the_command_line(monkeypatch, capsys):
+    """Any problem of the shared service layer that no command turned into a message of its own
+    was a traceback; other ValueErrors are bugs and keep theirs."""
+    from dlnet import cli, service
+    from dlnet.cli_util import CliError
+
+    def fails(error):
+        def run(argv=None):
+            raise error
+
+        return run
+
+    monkeypatch.setattr(cli, "_main", fails(service.ServiceError("no such job")))
+    with pytest.raises(CliError) as e:
+        cli.main(["jobs"])
+    assert (e.value.code, e.value.error_id) == (2, None)
+    assert capsys.readouterr().err == "dlnet: error: no such job\n"
+    monkeypatch.setattr(cli, "_main", fails(ValueError("a bug")))
+    with pytest.raises(ValueError, match="a bug") as e:
+        cli.main(["jobs"])
+    assert not isinstance(e.value, CliError)
+
+
+@pytest.mark.regression
+def test_bug_047_exp_train_passes_the_seeds_as_the_project_script_reads_them(tmp_path, monkeypatch):
+    """`dlnet exp train E001 --seeds 1,2` (and `seeds` of the MCP tool `dlnet_experiment`) handed
+    `1,2` in one piece to `scripts/train.py`, which reads whole numbers: no training could start with
+    seeds of its own. Here the script is the real one of `dlnet project new`."""
+    from dlnet.exp import lifecycle, work
+
+    root, _sh = _bug_033_project(tmp_path, monkeypatch)
+    monkeypatch.setattr(work.gate, "project_python", lambda *a: ([sys.executable], "test"))
+    wt = Path(lifecycle.start(root, "a wider net")["abs_path"])
+    cfg = wt / "configs/exp/E001.yaml"
+    cfg.write_text(cfg.read_text() + "\ntrain:\n  epochs: 1\n")
+    work.commit(root, "E001", "config")
+    out = work.train(root, "E001", seeds="4, 5", device="cpu")
+    assert out["ok"], out["next"]
+    assert sorted(r["seed"] for r in out["runs"]) == [4, 5]
