@@ -48,7 +48,7 @@ Dashboard layout for owner review: [ui-layout-proposal.md](ui-layout-proposal.md
 | [v2.14.0](v2.14.0.md) | Search at library scale: predictor-guided design space exploration | done | - | v2.12.0 | 2.15.0 |
 | [v2.15.0](v2.15.0.md) | Design studies: ablation, statistics and design insights | done | - | v2.9.0 | 2.15.0 |
 | [v2.16.0](v2.16.0.md) | Novelty check and design cartography | in-progress | - | v2.12.0 | - |
-| [v2.17.0](v2.17.0.md) | Reproducible research pack | approved | - | v2.15.0 | - |
+| [v2.17.0](v2.17.0.md) | Reproducible research pack | in-progress | - | v2.15.0 | - |
 | [v2.18.0](v2.18.0.md) | Onboarding, doctor and a first successful run | approved | - | v2.9.0 | - |
 | [v3.0.0](v3.0.0.md) | Verifier and diagnostics | proposed | - | v2.5.0 | - |
 | [v3.1.0](v3.1.0.md) | Agent adapters, config and doctor | proposed | - | v3.0.0 | - |

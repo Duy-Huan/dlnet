@@ -140,6 +140,9 @@ OUTPUTS = {
         },
         ["designs", "sources"],
     ),
+    "dlnet_pack": out(
+        {**JOB, "pack": S, "kind": S, "files": I, "report": O, "ok": {"type": ["boolean", "null"]}}
+    ),
     "dlnet_predict": out({**JOB, "predictions": S, "bytes": {"type": ["integer", "null"]}}),
     "dlnet_paper": out({**JOB, "output": S}),
     "dlnet_archive": out({"path": S, "bytes": I}, ["path"]),
@@ -417,6 +420,30 @@ TOOLS = [
           "meta_store": {**S, "description": "a meta store (jsonl) whose stored candidates are checked too"},
           "papers": {**S, "description": "folder of paper cards (default: papers/ of the workspace)"},
           "top": {**I, "default": 3, "description": "nearest designs listed per design"}}, ["target"], RW),
+    tool("dlnet_pack", "Write or check a research pack",
+         "Hand a committee or a reviewer everything behind a result in one folder (and zip) that they can check "
+         "with one command. `action` build: pack the run folder of dlnet_design, a study of dlnet_study (its "
+         "name) or an experiment id (E012 of the project folder): manifest with the sha256 of every file, data "
+         "hashes (no raw data unless with_data), split indices, seeds, recipes, packages, stored weights, results "
+         "with the statistics, environment lock, BibTeX and the modules used with source and licence (a "
+         "non-commercial or missing licence is said at the top), and REPRODUCE.md. `action` verify: a changed "
+         "file fails and is named; the data given must have the stored hash; the stored weights must give the "
+         "stored scores; training again on the stored seeds must give the stored numbers (not with quick). "
+         "Bit for bit on the CPU with one thread and on one GPU with the same torch build; anywhere else the "
+         "tolerance is the spread over the stored seeds, and the report says which rule judged each number. "
+         "No token, home folder, user name, MLflow address or e-mail is put in a pack. Both actions run as a "
+         "background job; the pack folder is under packs/.",
+         {"action": {**S, "enum": ["build", "verify"], "default": "build"},
+          "target": {**S, "description": "build: a run folder, a study name or an experiment id"},
+          "out": {**S, "description": "build: the new folder, under packs/ (default packs/<name>)"},
+          "pack": {**S, "description": "verify: the pack folder under packs/"},
+          "zip": {**B, "description": "build: also write <out>.zip"},
+          "with_data": {**B, "description": "build: put the data files in the pack"},
+          "data": {**A, "items": S, "description": "build: where a data file is when it is not where the run "
+                   "read it; verify: the data files of the reviewer (workspace paths)"},
+          "project": {**S, "description": "build, experiment id: the folder of the research project"},
+          "quick": {**B, "description": "verify: no retraining"}, "device": {**S, "default": "cpu"},
+          "wait": {**WAIT, "default": 45}}, [], RW),
     tool("dlnet_predict", "Predict with a trained baseline",
          "Run the package's predict.py on new data (same columns / shape as the training data, labels not "
          "needed) and write the predictions (.npy, or .csv). Background job.",

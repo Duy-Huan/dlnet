@@ -286,4 +286,6 @@ def build(cube, gt, split="pixel", seed=0, patch=9, pca=30, frac=None, block=16)
         block=block,
     )
     d["info"] = info
+    flat = r * cube.shape[1] + c  # row * width + column of every kept pixel, in the cube
+    d["split"] = {"unit": "pixel", "train": flat[s == 0], "val": flat[s == 1], "test": flat[s == 2]}
     return d

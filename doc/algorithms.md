@@ -298,3 +298,10 @@ The question is "is this network known already?", answered with evidence from th
 
 **Cost.** The index is rebuilt per source when the hash of what it reads changes. On this repository (127 presets, 132 family recipes, 6 cards, 15 runs with 39 designs) a full build takes 0.2 s inside a running process and the cached index 0.0 s; `design` does it after the search, outside the budget.
 
+## 12. Research pack (`dlnet pack`, `dlnet/pack*.py`, v2.17.0)
+
+No new estimator: the pack stores what the other stages produced and re-runs them. Two rules are its own.
+
+- **Which comparison.** A number is compared `exact` (equal) only if the run that made it and the run that checks it have the same device kind, torch version and CUDA version and are both CPU with one thread, or both on the same GPU model. Otherwise it is compared by the spread: |new - stored| <= s, where s is the sample standard deviation (n - 1) of the same number over the other seeds of its group stored in the pack. With fewer than three seeds in a group all of them are used; the number judged is left out of its own tolerance when there are three or more, so a forged outlier cannot widen the tolerance that must catch it. One seed gives no spread and the number is `unchecked`.
+- **What is repeated.** A design is repeated from its stored command line with one thread and the stored seed; only a budget in epochs repeats exactly. A trained package is re-evaluated by loading its weights (and the averaged diffusion weights) and scoring the stored test split.
+

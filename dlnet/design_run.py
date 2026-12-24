@@ -22,6 +22,24 @@ from .cli_util import (
     parse_budget_mode,
 )
 
+REPLAY_SKIP = frozenset({"cmd", "out", "json", "func"})
+REPLAY_FILES = ("data", "gt", "meta_store", "extra_specs", "msi_response")
+
+
+def replay_of(args) -> dict:
+    """The settings of this run as plain JSON (`leaderboard.json` -> `replay`): what `dlnet pack`
+    needs to run the same design again. Files are named by their file name only (no folders of
+    this machine); `out` and `--json` are not part of a design."""
+    import os
+
+    values = {k: v for k, v in vars(args).items() if k not in REPLAY_SKIP}
+    for k in REPLAY_FILES:
+        if isinstance(values.get(k), str) and values[k]:
+            values[k] = os.path.basename(values[k])
+    if values.get("papers"):
+        values["papers"] = [os.path.basename(p) for p in values["papers"]]
+    return values
+
 
 def parse_budget(s: str) -> float:
     """Seconds for 90s / 5m / 2h / 1h30m / 300; for 400ep a number of training epochs (dlnet/clock.py)."""
@@ -63,7 +81,8 @@ def _budget_report(text, mode, budget, wall, threads) -> dict:
     from . import core
 
     rep = {"budget": text, "mode": mode, "threads": threads, "device": core.DEVICE, "amp": core.AMP, "wall_seconds": round(wall, 1),
-           "epochs_trained": round(clock.epochs(), 1), "stages": stages}  # fmt: skip
+           "epochs_trained": round(clock.epochs(), 1), "stages": stages,
+           "env": core.env_info(core.pick_device(core.DEVICE), threads)}  # fmt: skip
     spent = wall if mode == "time" else clock.epochs()
     rep["overrun_pct"] = round(100 * (spent - budget) / budget, 1) if budget else 0.0
     shown = ", ".join(f"{d['stage']} {d['seconds']:.1f}s/{d['epochs']:.0f}ep" for d in stages)
@@ -876,6 +895,10 @@ def _report_extras(run: _Run, chosen: list, entries: list) -> dict:
     from . import clock
 
     clock.stage("export")
+    extras["replay"] = replay_of(args)
+    extras["replay_info"] = {
+        "cache_loaded": run.cache.loaded if run.cache else 0
+    }  # of an earlier run
     extras["budget"] = _budget_report(
         args.budget, run.clock_mode, run.budget, time.time() - run.t_wall, run.n_threads
     )
