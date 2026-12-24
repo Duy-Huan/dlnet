@@ -248,6 +248,16 @@ def _set(spec, path, new):
     return spec
 
 
+def node_at(spec, path):
+    """The node of `spec` at `path` (a path as `walk` yields it)."""
+    return _get(spec, path)
+
+
+def with_node(spec, path, new):
+    """A copy of `spec` with the node at `path` replaced by `new`; `spec` itself is not changed."""
+    return _set(spec, path, new)
+
+
 def _leaves(spec):
     return [(p, n) for p, n in walk(spec) if n["op"] in OPS]
 

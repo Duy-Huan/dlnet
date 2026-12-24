@@ -24,14 +24,14 @@ def esc(text) -> str:
     return "".join(_ESC.get(c, c) for c in str(text))
 
 
-def _pm(mean, std, digits=4):
+def pm(mean, std, digits=4):
     if mean is None:
         return "--"
     s = f"{mean:.{digits}f}"
     return s if not std else s + f" $\\pm$ {std:.{digits}f}"
 
 
-def _params(n):
+def params_cell(n):
     if not n:
         return "--"
     return f"{n / 1e6:.2f}M" if n >= 1e6 else f"{n / 1e3:.1f}K"
@@ -82,12 +82,12 @@ def table(board: dict, label: str = "tab:dlnet") -> str:
         if last and r["kind"] != last:
             lines.append(r"\midrule")
         last = r["kind"]
-        test = _pm(r["test"], r["test_std"])
+        test = pm(r["test"], r["test_std"])
         if best is not None and r["test"] == best:
             test = f"\\textbf{{{test}}}"
         src = {"dlnet": "DLNet", "reference": "classical", "paper": "paper"}[r["kind"]]
-        lines.append(f"{esc(r['name'])}{r['mark']} & {src} & {_params(r['params'])} & "
-                     f"{_pm(r['val'], r['val_std'])} & {test} \\\\")  # fmt: skip
+        lines.append(f"{esc(r['name'])}{r['mark']} & {src} & {params_cell(r['params'])} & "
+                     f"{pm(r['val'], r['val_std'])} & {test} \\\\")  # fmt: skip
     caption = (
         f"Mean $\\pm$ std over {n} run(s) with the same seeds and splits for every network. "
         "Paper networks are trained with the protocol of the DLNet top-1. "

@@ -324,6 +324,35 @@ def run_problems(
     return out
 
 
+def judge(
+    diff: float | None, p: float | None, p_adj: float | None, noise: float, symmetric: bool = False
+) -> tuple[str, str]:
+    """`(verdict, reason)` of one paired comparison, a - b with `a` the side that may win: `better`,
+    `worse` or `tie` (the reason says why a tie). The one rule of this package: the merge gate
+    (`decide`) and `dlnet study` both call it.
+
+    `better` needs the paired test to reject after the Holm adjustment (`p_adj`, `stats.verdict`)
+    AND a difference larger than the seed `noise`. `worse` needs the rejection; with `symmetric`
+    it needs the margin too (a study must not call a part important because of a difference the
+    seeds alone can make), without it a loss is a loss (the gate), also when the differences are
+    constant and there is no variance to test against (`p` is None and the difference negative)."""
+    words = stats.verdict(diff, p_adj, ALPHA)
+    if words == "better" and diff > noise:
+        return "better", ""
+    if words == "worse" and (not symmetric or -diff > noise):
+        return "worse", ""
+    if not symmetric and p is None and diff is not None and diff < 0:
+        return "worse", ""
+    reason = (
+        "the difference is within the seed noise"
+        if words in ("better", "worse")
+        else "the difference cannot be told from noise"
+        if words == "no significant difference"
+        else "the paired test cannot be computed (identical differences)"
+    )
+    return "tie", reason
+
+
 def decide(
     runs: list[dict[str, Any]],
     baseline: list[dict[str, Any]],
@@ -381,19 +410,7 @@ def decide(
     words = stats.verdict(res["diff"], adj, ALPHA)
     noise = float(max(np.std(a, ddof=1), np.std(b, ddof=1)))
     out.update(words=words, p=res["p"], p_adj=adj, noise=noise)
-    if words == "better" and res["diff"] > noise:
-        out["verdict"] = "better"
-    elif words == "worse" or (res["p"] is None and res["diff"] < 0):
-        out["verdict"] = "worse"  # a constant loss has no variance to test, and is still a loss
-    else:
-        out["verdict"] = "tie"
-        out["reason"] = (
-            "the difference is within the seed noise"
-            if words == "better"
-            else "the difference cannot be told from noise"
-            if words == "no significant difference"
-            else "the paired test cannot be computed (identical differences)"
-        )
+    out["verdict"], out["reason"] = judge(res["diff"], res["p"], adj, noise)
     return out
 
 
