@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from ..service import pid_alive
 from . import registry
 from .paths import project_root
 
@@ -30,16 +31,6 @@ IDLE_DLNET = frozenset({"chat", "mcp", "serve", "ui"})  # `dlnet <word>`: a sess
 _MCP_WORD = re.compile(r"(^|[/@_.-])mcp($|[/@_.-])")  # `lgit mcp`, `npx -y @scope/some-mcp-server`
 SHELLS = frozenset({"bash", "zsh", "fish", "sh", "dash", "ksh", "tcsh", "csh", "login", "tmux"})
 COMMAND_MAX = 80  # characters of a command line in a message
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except OSError:  # pragma: no cover - the process exists but belongs to someone else
-        return True
-    return True
 
 
 def _ancestors() -> set[int]:
@@ -88,7 +79,7 @@ def running_in(
     out: list[dict[str, Any]] = [
         {"kind": "agent", "session": c["session"], "role": c["role"], "pid": c["pid"]}
         for c in entry.get("agents", [])
-        if _alive(c["pid"])
+        if pid_alive(c["pid"])
     ]
     folder = str((root / entry["path"]).resolve())
     for proc in scan_processes() if procs is None else procs:
@@ -145,7 +136,9 @@ def claim_agent(
 
     def change(items: registry.Entries) -> dict[str, Any]:
         entry = items[exp_id]
-        live = [c for c in entry.get("agents", []) if _alive(c["pid"]) and c["session"] != session]
+        live = [
+            c for c in entry.get("agents", []) if pid_alive(c["pid"]) and c["session"] != session
+        ]
         writer = any(c["role"] == "writer" for c in live)
         claim = {"session": session, "pid": mine, "role": "reader" if writer else "writer",
                  "since": time.strftime("%Y-%m-%dT%H:%M:%S%z")}  # fmt: skip

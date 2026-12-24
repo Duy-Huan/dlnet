@@ -134,20 +134,11 @@ def _reap(pid: int) -> None:
             os.waitpid(pid, os.WNOHANG)
 
 
-def _is_zombie(pid: int) -> bool:
-    try:
-        stat_text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
-    except OSError:  # pragma: no cover - non-procfs platform
-        return False
-    after = stat_text.rsplit(")", 1)[-1].split()
-    return bool(after and after[0] == "Z")
-
-
 def _alive(pid: Any) -> bool:
     if not isinstance(pid, int) or pid <= 0:
         return False
     _reap(pid)
-    return service.pid_alive(pid) and not _is_zombie(pid)
+    return service.pid_alive(pid)
 
 
 def _is_running(st: dict[str, Any] | None) -> bool:

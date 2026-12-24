@@ -521,7 +521,7 @@ dlnet plot show paired_difference --run runs/my-run --out paired.svg
 
 **Web interface** (v1.7, optional): `dlnet ui` opens a page at `http://127.0.0.1:8780` (the MCP server uses 8781; if a port is busy DLNet names the program that holds it and does not pick another, so pass `--port`) with six screens (workspace, runs, files, new run with an estimate, result details with a LaTeX table, AI/MCP), light and dark. Every action shows the corresponding CLI command. See [ui.md](ui.md).
 
-- `dlnet update [--check] [--yes]`: update DLNet the way it was installed (GitHub release package or npm); prints the plan unless `--yes`; `--check` exits 0 / 1 / 2 (current / newer exists / lookup failed).
+- `dlnet update [--check] [--yes]`: update DLNet the way it was installed (GitHub release package or npm); prints the plan unless `--yes`; `--check` exits 0 / 1 / 2 (current / newer exists / lookup failed). The newest version is asked from GitHub's API and, when that does not answer (blocked, or its 60 calls per hour and address are used up, as on a campus network), read from the release page; the package is always verified against SHA256SUMS. Without any network the message says so and the installed version keeps working.
 - `dlnet uninstall [--yes] [--purge-env] [--purge-workspace PATH]`: remove DLNet's user-level traces (servers, MCP client entries, state), then the package. Plan only without `--yes`; your workspace is kept. See [install.md](install.md#uninstalling).
 
 ### Chat with an agent (`dlnet chat`)
@@ -835,5 +835,5 @@ dlnet mlflow off                                                       # stop re
 | Verdict "does not beat the baseline" | that is a real result: the classical baseline is good enough for this data, or the budget is too short |
 | `every candidate failed to train` | see `failed_candidates`/the log: usually an lr that is too large, data containing `inf`, or a faulty spec in `--extra-specs` |
 | A run takes much longer than the budget, especially when running several commands at once | see the Budget section in `leaderboard.md`; set `--threads` so the total number of threads ≤ the number of CPUs |
-| A training was stopped (power cut, reboot, killed) | `dlnet trials list`, then `dlnet trials resume TRIAL`: it goes on from `last.pt`, written after the first epoch and then every 5 epochs or 5 minutes; a trial stopped before its first epoch ended starts again |
+| A training was stopped (power cut, reboot, killed) | `dlnet trials list`, then `dlnet trials resume TRIAL`: it goes on from `last.pt`, written after the first epoch and then every 5 epochs or 5 minutes; a trial stopped before its first epoch ended starts again. A trial whose dashboard or server was killed is shown as `lost` and can be resumed too |
 | Out of GPU memory | set `--max-vram`, lower `--zoo-width` |

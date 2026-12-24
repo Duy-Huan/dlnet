@@ -93,7 +93,7 @@ def test_update_check_without_a_network_reports_and_does_not_crash(monkeypatch, 
     def down(url, *a, **k):
         raise urllib.error.URLError("Network is unreachable")
 
-    monkeypatch.setattr(netutil, "get_json", down)
+    monkeypatch.setattr(netutil, "_open", down)
     assert cli.main(["update", "--check"]) != 0
     err = capsys.readouterr().err
     assert "Network is unreachable" in err and "Traceback" not in err

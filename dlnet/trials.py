@@ -316,8 +316,9 @@ class Trials:
     def _job(self, job_id: str | None) -> dict | None:
         if not job_id:
             return None
-        j = self.jobs.jobs.get(job_id) if self.jobs else None
-        return j.state() if j else _read(self.ws.root / "jobs" / f"{job_id}.json")
+        if self.jobs is not None:
+            return self.jobs.state_of(job_id)
+        return _read(self.ws.root / "jobs" / f"{job_id}.json")
 
     def refresh(self, d: Path, t: dict) -> dict:
         """Bring the trial's state up to date with its job (the job may run in another server)."""
