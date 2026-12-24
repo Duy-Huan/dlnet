@@ -221,8 +221,10 @@ def _meta_entries(ws: Path, path: Path) -> tuple[list, dict]:
                 if r.get(
                     "run"
                 ):  # the run that stored it: left out when that run is the one checked
-                    e["run"] = _rel(ws, Path(r["run"]))
-                seen.setdefault((e["digest"], e.get("run")), {**e, "id": f"meta:{e['digest']}"})
+                    e["meta_run"] = r["run"]
+                seen.setdefault(
+                    (e["digest"], e.get("meta_run")), {**e, "id": f"meta:{e['digest']}"}
+                )
     return list(seen.values()), {}
 
 
@@ -243,6 +245,12 @@ def read_designs(run: Path) -> list[dict]:
         out.append({"name": r["name"], "rank": int(r["rank"]), "spec": arch.get("spec"),
                     "kind": (arch.get("input") or {}).get("kind")})  # fmt: skip
     return out
+
+
+def run_id(folder: Path | str) -> str:
+    """What a meta record stores to name its run: a hash of the resolved folder, so a store shared
+    between people shows neither a user name nor the folder layout."""
+    return hashlib.sha1(Path(folder).resolve().as_posix().encode()).hexdigest()[:16]
 
 
 def _rel(ws: Path, p: Path) -> str:
@@ -461,14 +469,26 @@ def _sources(idx: Index) -> list[dict]:
 
 
 def check(
-    spec, idx: Index, *, siblings=(), run: str | None = None, top: int = TOP, meta_store=None
+    spec,
+    idx: Index,
+    *,
+    siblings=(),
+    run: str | None = None,
+    run_dir: Path | None = None,
+    top: int = TOP,
+    meta_store=None,
 ) -> dict:
     """The novelty block of one design.
 
     `siblings`: the OTHER designs of the same run, `[{"name", "spec"}]`; `run`: the folder of that
     run as the index names it (its entries are left out of the older sources)."""
     mine = _Mine(spec)
-    known = [e for e in idx.entries() if run is None or e.get("run") != run]
+    rid = run_id(run_dir) if run_dir is not None else None
+    known = [
+        e
+        for e in idx.entries()
+        if (run is None or e.get("run") != run) and (rid is None or e.get("meta_run") != rid)
+    ]
     near = _nearest(mine, _groups(known), idx.tree, idx.sets, where_of, top)
     seen_ops = set().union(*(idx.sets(e)[0] for e in known)) if known else set()
     seen_pairs = set().union(*(idx.sets(e)[1] for e in known)) if known else set()
@@ -641,6 +661,7 @@ def check_target(ws, target, *, rank=None, meta_store=None, papers=None, top: in
     run, designs = resolve(ws, target, rank)
     idx = get_index(ws, meta_store, papers)
     sib_src = []
+    folder = None
     if run is not None:
         folder = ws / run if not Path(run).is_absolute() else Path(run)
         sib_src = read_designs(folder)
@@ -653,7 +674,7 @@ def check_target(ws, target, *, rank=None, meta_store=None, papers=None, top: in
             continue
         sib = [s for s in sib_src if s["name"] != d["name"]]
         out.append({"name": d["name"], "rank": d["rank"],
-                    "novelty": check(d["spec"], idx, siblings=sib, run=run, top=top, meta_store=meta_store)})  # fmt: skip
+                    "novelty": check(d["spec"], idx, siblings=sib, run=run, run_dir=folder, top=top, meta_store=meta_store)})  # fmt: skip
     return {"target": str(target), "run": run, "designs": out, "sources": _sources(idx),
             "_rebuilt": idx.rebuilt, "_seconds": idx.seconds}  # fmt: skip
 
@@ -679,7 +700,12 @@ def blocks_for_run(
             continue
         blocks.append(
             check(
-                s["spec"], idx, siblings=specs[:i] + specs[i + 1 :], run=run, meta_store=meta_store
+                s["spec"],
+                idx,
+                siblings=specs[:i] + specs[i + 1 :],
+                run=run,
+                run_dir=Path(out_dir),
+                meta_store=meta_store,
             )
         )
     return blocks, {"seconds": idx.seconds, "rebuilt": idx.rebuilt}

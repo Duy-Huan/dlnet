@@ -858,9 +858,9 @@ def _report_extras(run: _Run, chosen: list, entries: list) -> dict:
         if rec and run.dse:
             rec["dse"] = run.dse.observations(trace)
         if rec:
-            rec["run"] = str(
-                Path(args.out).resolve()
-            )  # `dlnet novelty`: a run is not its own neighbour
+            from .novelty import run_id as novelty_run_id
+
+            rec["run"] = novelty_run_id(args.out)  # `dlnet novelty`: a run is not its own neighbour
             meta.append(args.meta_store, rec)
             log(f"[meta] stored this run in {args.meta_store}")
     pairs = [(run.zc[id(c)], val) for c, val in trace.get("rung1", []) if id(c) in run.zc]

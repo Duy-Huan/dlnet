@@ -5551,3 +5551,13 @@ def test_bug_052_a_weak_validation_part_does_not_make_a_trained_network_untraine
     assert "--cv-splits" in md and "within the noise (0.093) of the majority-class score 0.34" in md
     md = text(0.381)  # no better on test either
     assert "not better than always predicting the same answer" in md and "untrained" in md
+
+
+@pytest.mark.regression
+def test_meta_record_names_its_run_without_a_path(tmp_path):
+    """A meta store is shared between people: its `run` field is a hash, not the folder."""
+    from dlnet import novelty
+
+    out = tmp_path / "some-user" / "run"
+    rid = novelty.run_id(out)
+    assert len(rid) == 16 and "some-user" not in rid and rid == novelty.run_id(out)
