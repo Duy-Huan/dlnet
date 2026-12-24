@@ -597,3 +597,72 @@ def test_a_git_config_line_without_a_value_is_skipped(monkeypatch):
 
     monkeypatch.setattr(pack_private.subprocess, "run", lambda *a, **k: Done())
     assert pack_private._git_identity() == [("me@lab.example", "<email>")]
+
+
+# ---- the table of a benchmark: numbers within a tolerance, words exactly, text only for one version
+
+STORED = {
+    "analysis": {
+        "rows": [
+            {"name": "b1", "verdict": "worse", "words": "yours is worse than b1", "p_adj": 0.0123456789,
+             "delta": -0.5},
+            {"name": "b2", "verdict": "better", "words": "yours is better than b2", "p_adj": None,
+             "delta": 0.25},
+        ],
+        "headline": ["a sentence of 1.0"],
+    },
+    "lr_note": "the same search for every network",
+}  # fmt: skip
+
+
+def _again(**change):
+    import copy
+
+    doc = copy.deepcopy(STORED)
+    for path, value in change.items():
+        rows = doc["analysis"]["rows"]
+        row, field = path.split("__")
+        rows[int(row[1:])][field] = value
+    return doc
+
+
+def test_a_table_number_is_compared_within_a_relative_tolerance_and_named_when_it_is_not():
+    same = pack_verify.compare_tables(STORED, _again(r0__p_adj=0.0123456789 * (1 + 1e-13)), True)
+    assert same == []  # a scipy or numpy that differs in the 13th digit
+    bad = pack_verify.compare_tables(STORED, _again(r1__delta=0.2501), True)
+    assert len(bad) == 1 and "b2" in bad[0] and "delta" in bad[0] and "1e-09" in bad[0]
+    assert pack_verify.compare_tables(
+        STORED, _again(r0__p_adj=None), False
+    )  # a number that went away
+
+
+def test_the_words_of_a_verdict_and_the_network_meant_are_exact_for_every_version():
+    for other in (False, True):
+        for field, value in (
+            ("verdict", "better"),
+            ("words", "yours is better than b1"),
+            ("name", "b9"),
+        ):
+            bad = pack_verify.compare_tables(STORED, _again(**{f"r0__{field}": value}), other)
+            assert bad and "b1" in bad[0] and field in bad[0], (field, other)
+    only = pack_verify.compare_tables(
+        STORED, _again(r0__words="yours is worse than b1 by far"), False
+    )
+    assert "only the words differ" in only[-1] or "words" in only[0]
+
+
+def test_a_changed_sentence_of_the_report_is_a_failure_only_for_the_version_that_wrote_it():
+    again = _again()
+    again["analysis"]["headline"] = ["a sentence of 2.0"]
+    again["lr_note"] = "a new sentence"
+    assert pack_verify.compare_tables(STORED, again, False) == []  # another DLNet: not compared
+    same = pack_verify.compare_tables(STORED, again, True)
+    assert any("headline" in p for p in same) and any("lr_note" in p for p in same)
+
+
+def test_a_field_one_side_lacks_matters_only_for_the_same_version():
+    again = _again()
+    again["analysis"]["rows"][0]["new_field"] = 1.0
+    del again["analysis"]["rows"][1]["delta"]
+    assert pack_verify.compare_tables(STORED, again, False) == []
+    assert len(pack_verify.compare_tables(STORED, again, True)) == 2

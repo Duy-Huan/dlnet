@@ -174,7 +174,7 @@ def test_a_forged_table_number_or_word_is_named(bm, tmp_path, capsys):
     path.write_text(json.dumps(doc, indent=2))
     reseal(pk)
     code, text = verify(pk, capsys, "--quick", data=bm["csv"])
-    assert code == 1 and "FAIL  table" in text and "benchmark.json" in text, text
+    assert code == 1 and "FAIL  table" in text and "words" in text, text
 
     pk = copy_pack(bm["pack"], tmp_path / "m")
     (pk / "benchmark" / "benchmark.md").write_text("# a better table\n")
@@ -282,3 +282,67 @@ def test_a_benchmark_folder_can_be_given_as_a_path_and_a_checker_without_dlnet_s
     monkeypatch.setattr(pack_verify, "_no_dlnet", lambda: True)
     code, text = verify(out, capsys, "--quick", data=bm["csv"])
     assert code == 3 and "SKIP  table" in text and "needs DLNet" in text
+
+
+# ---- the reader of another DLNet version
+
+
+def test_a_p_value_changed_in_the_13th_digit_passes_and_a_forged_number_or_word_is_named(
+    bm, tmp_path, capsys
+):
+    def with_table(name, change):
+        pk = copy_pack(bm["pack"], tmp_path / name)
+        path = pk / "benchmark" / "benchmark.json"
+        doc = json.loads(path.read_text())
+        change(doc["analysis"])
+        path.write_text(json.dumps(doc, indent=2))
+        reseal(pk)
+        return pk
+
+    def nudge(a):
+        row = next(r for r in a["rows"] if r["p_adj"] is not None)
+        row["p_adj"] *= 1 + 1e-13
+
+    code, text = verify(with_table("a", nudge), capsys, "--quick", data=bm["csv"])
+    assert code == 0, text  # an honest difference of the 13th digit: PASS (the .md is untouched)
+
+    def forge(a):
+        row = next(r for r in a["rows"] if r["p_adj"] is not None)
+        row["p_adj"] *= 1.001
+        forged["name"] = row["name"]
+
+    forged: dict = {}
+    code, text = verify(with_table("b", forge), capsys, "--quick", data=bm["csv"])
+    assert code == 1 and "FAIL  table" in text and "p_adj" in text and forged["name"] in text, text
+
+    def word(a):
+        a["rows"][0]["verdict"] = "better" if a["rows"][0]["verdict"] != "better" else "worse"
+
+    code, text = verify(with_table("c", word), capsys, "--quick", data=bm["csv"])
+    assert code == 1 and "FAIL  table" in text and "verdict" in text, text
+
+
+def test_another_dlnet_version_does_not_fail_an_honest_pack_for_its_sentences(
+    bm, tmp_path, capsys, monkeypatch
+):
+    import dlnet
+    from dlnet import benchmark_stats
+
+    real = benchmark_stats.headline
+    monkeypatch.setattr(
+        benchmark_stats, "headline", lambda *a, **k: ["a sentence of the next version"]
+    )
+    monkeypatch.setattr(dlnet, "__version__", "9.9.9")
+    assert real is not benchmark_stats.headline
+    code, text = verify(bm["pack"], capsys, "--quick", data=bm["csv"])
+    assert code == 0, text
+    assert "PASS  table       benchmark.json:" in text and "relative 1e-09" in text
+    assert "n/a   table       benchmark.md, benchmark.tex: written by DLNet" in text
+    assert "this is 9.9.9" in text
+    monkeypatch.setattr(
+        dlnet, "__version__", json.loads((bm["pack"] / "pack.json").read_text())["dlnet"]
+    )
+    code, text = verify(
+        bm["pack"], capsys, "--quick", data=bm["csv"]
+    )  # the same version: byte for byte
+    assert code == 1 and "FAIL  table" in text and "headline" in text

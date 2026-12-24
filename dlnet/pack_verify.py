@@ -398,11 +398,98 @@ def _view_scores(view: dict) -> tuple[float | None, float | None]:
     return val, (final.get("test") or {}).get("score")
 
 
-def rebuilt_table(pack: dict, folder: Path) -> list[str]:
-    """The files of the stored table that differ from the table DLNet builds again from the stored
-    state and per-seed scores (`Benchmarks.export`: `benchmark_stats` and `study_stats`)."""
+REL_TOL = 1e-9  # the table's numbers: another scipy or numpy may differ in the 12th digit or so
+STRICT = ("verdict", "words", "name", "id", "kind")  # what the table says and about which network
+
+
+def _leaves(node, path=()):
+    if isinstance(node, dict):
+        for k, v in node.items():
+            yield from _leaves(v, (*path, k))
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            yield from _leaves(v, (*path, i))
+    else:
+        yield path, node
+
+
+def _network_of(stored: dict, path: tuple) -> str:
+    """The name of the network a path of the stored table is about (its row), or `-`."""
+    node, name = stored, "-"
+    for step in path:
+        try:
+            node = node[step]
+        except (KeyError, IndexError, TypeError):  # pragma: no cover - a path of `_leaves`
+            break
+        if isinstance(node, dict) and isinstance(node.get("name"), str):
+            name = node["name"]
+    return name
+
+
+def _is_number(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def compare_tables(stored: dict, again: dict, same_version: bool) -> list[str]:
+    """Differences between the stored `benchmark.json` and the one built again: numbers must be
+    equal within a relative `REL_TOL`; the verdict, its words and the network meant must be equal;
+    any other text (a headline, a note) and the fields one side lacks count only when the DLNet
+    version is the one that wrote the pack."""
+    a, b = dict(_leaves(stored)), dict(_leaves(again))
+    out: list[str] = []
+    words_only = True
+    for path in sorted(set(a) | set(b), key=str):
+        dotted = ".".join(f"[{p}]" if isinstance(p, int) else str(p) for p in path).replace(
+            ".[", "["
+        )
+        who = _network_of(stored, path[:-1])
+        if path not in a or path not in b:
+            if same_version:
+                where = "stored" if path in a else "rebuilt"
+                out.append(f"{who}: {dotted} exists only in the {where} table")
+                words_only = False
+            continue
+        x, y = a[path], b[path]
+        if _is_number(x) or _is_number(y):
+            same = (
+                _is_number(x)
+                and _is_number(y)
+                and (
+                    x == y
+                    or (math.isnan(x) and math.isnan(y))
+                    or (
+                        math.isfinite(x)
+                        and math.isfinite(y)
+                        and abs(x - y) <= REL_TOL * max(abs(x), abs(y))
+                    )
+                )
+            )
+            if not same:
+                out.append(
+                    f"{who}: {dotted} is {x!r}, rebuilt {y!r} (allowed relative {REL_TOL:g})"
+                )
+                words_only = False
+        elif x != y:
+            if path[-1] in STRICT:
+                out.append(f"{who}: {dotted} says {x!r}, rebuilt {y!r}")
+            elif same_version:
+                out.append(f"{who}: {dotted} is {x!r}, rebuilt {y!r}")
+                words_only = False
+    if out and words_only and not same_version:
+        out.append(
+            "only the words differ and the DLNet versions differ: another version may word the "
+            "verdict differently"
+        )
+    return out
+
+
+def rebuilt_table(pack: dict, folder: Path) -> tuple[dict, dict, list[str], bool]:
+    """`(stored, rebuilt, text files that differ, same version)`: the table DLNet builds again from
+    the stored state and per-seed scores (`Benchmarks.export`: `benchmark_stats`, `study_stats`)
+    against the stored `benchmark.json`, `.md` and `.tex`."""
     from types import SimpleNamespace
 
+    import dlnet
     from dlnet import benchmark  # needs DLNet: the statistics are not copied into the pack
 
     info = pack["benchmark"]
@@ -415,11 +502,14 @@ def rebuilt_table(pack: dict, folder: Path) -> list[str]:
         ws = SimpleNamespace(root=root, rel=lambda path: str(Path(path).relative_to(root)))
         shim = SimpleNamespace(ws=ws, get=lambda tid: dict(views[tid]))
         benchmark.Benchmarks(shim).export(info["name"])
-        return [
+        stored = json.loads((folder / "benchmark" / "benchmark.json").read_text(encoding="utf-8"))
+        built = json.loads((again / "benchmark.json").read_text(encoding="utf-8"))
+        text = [
             f"benchmark/{n}"
-            for n in ("benchmark.json", "benchmark.md", "benchmark.tex")
+            for n in ("benchmark.md", "benchmark.tex")
             if (again / n).read_bytes() != (folder / "benchmark" / n).read_bytes()
         ]
+        return stored, built, text, pack["dlnet"] == dlnet.__version__
 
 
 def check_benchmark(pack: dict, folder: Path) -> list[dict]:
@@ -454,13 +544,24 @@ def check_benchmark(pack: dict, folder: Path) -> list[dict]:
         out.append(_check("table", "benchmark.json", SKIP, f"needs DLNet {pack['dlnet']} to rebuild "
                           "the table with its own functions (the statistics are not copied here)"))  # fmt: skip
         return out
-    differ = rebuilt_table(pack, folder)
-    if differ:
-        out.append(_check("table", ", ".join(differ), FAIL, "is not what DLNet builds again from the "
-                          "stored scores (numbers and words)"))  # fmt: skip
-    else:
-        out.append(_check("table", "benchmark", PASS, "benchmark.json, benchmark.md and benchmark.tex "
-                          "are rebuilt from the stored per-seed scores and are equal"))  # fmt: skip
+    stored, built, text, same = rebuilt_table(pack, folder)
+    problems = compare_tables(stored, built, same)
+    if same:
+        problems += [f"{f}: is not what DLNet builds again (byte for byte)" for f in text]
+    if problems:
+        out.append(_check("table", "benchmark.json", FAIL, "; ".join(problems)))
+        return out
+    said = f"numbers equal within a relative {REL_TOL:g}, the words of every verdict equal"
+    if same:
+        out.append(_check("table", "benchmark.json", PASS, f"{said}; benchmark.md and benchmark.tex "
+                          "equal byte for byte"))  # fmt: skip
+        return out
+    import dlnet
+
+    out.append(_check("table", "benchmark.json", PASS, said))
+    out.append(_check("table", "benchmark.md, benchmark.tex", NA, f"written by DLNet {pack['dlnet']}, "
+                      f"this is {dlnet.__version__}: not compared byte for byte (the numbers of "
+                      "benchmark.json were)"))  # fmt: skip
     return out
 
 
