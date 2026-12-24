@@ -35,6 +35,33 @@ def _sd(xs) -> float | None:
     return float(np.std(xs, ddof=1)) if len(xs) > 1 else None
 
 
+def min_effect(seeds: int, variants: int) -> float | None:
+    """The smallest |mean difference| / sd of the differences that can pass the paired test with
+    `seeds` seeds when `variants` p-values are adjusted together (Holm): the smallest p must be
+    below alpha / variants, so t must reach the two-sided critical value of that level with
+    `seeds - 1` degrees of freedom, and the ratio is that t divided by sqrt(seeds). None without
+    variants or with fewer than 2 seeds."""
+    if variants < 1 or seeds < 2:
+        return None
+    from scipy import stats as sp
+
+    return float(sp.t.ppf(1 - gate.ALPHA / variants / 2, seeds - 1) / np.sqrt(seeds))
+
+
+def weak_words(seeds: int, variants: int) -> str:
+    """The sentence a user reads before and after training: how large a difference must be to count."""
+    d = min_effect(seeds, variants)
+    if d is None:
+        return ""
+    return (
+        f"With {seeds} seeds and {variants} variants a difference is only called lower or higher if "
+        f"its mean is at least {d:.2f} times the standard deviation of its per-seed differences "
+        "(Holm over all variants); a smaller one can only end `not distinguishable`. For a smaller "
+        "effect use more --seeds, or --only for the parts that matter, decided before any result is "
+        "seen: seeds added after a look at the results are a second look."
+    )
+
+
 def _row(v: dict) -> dict:
     keys = ("id", "change", "path", "op", "text", "plain_op", "why", "status", "reason", "params",
             "flops")  # fmt: skip
@@ -69,6 +96,13 @@ def _words(r: dict) -> str:
         return SEEDS[v] + " on validation (beyond the seed noise)"
     if v == "not distinguishable":
         return "not distinguishable from the original: " + r["reason"]
+    if v == "identical scores":
+        return "identical scores on every seed: no difference to test"
+    if v == "constant difference":
+        return (
+            f"constant difference of {_signed(r['diff'])} on every seed: no variance to test, "
+            "so no test was possible (the size of the difference is the only evidence)"
+        )
     if v == "too few seeds":
         return f"{r['n']} paired seed(s) finished, {MIN_SEEDS} are needed for a paired test"
     return f"{v}: {r['reason']}" if r["reason"] else v
@@ -96,7 +130,10 @@ def analyze(variants: list[dict], runs: dict, failed: dict, seeds: list[int]) ->
     adj = stats.holm([r["p"] for r in rows])
     for r, p_adj in zip(rows, adj, strict=True):
         r["p_adj"] = p_adj
-        if r["diff"] is not None:
+        if r["diff"] is not None and r["p"] is None:
+            same = abs(r["diff"]) <= 1e-9 * max(1.0, abs(r["val_mean"]))
+            r["verdict"] = "identical scores" if same else "constant difference"
+        elif r["diff"] is not None:
             kind, why = gate.judge(r["diff"], r["p"], p_adj, r["noise"], symmetric=True)
             r["verdict"] = {"better": "higher", "worse": "lower", "tie": "not distinguishable"}[
                 kind
@@ -180,6 +217,14 @@ def notes(study: dict, res: dict) -> list[str]:
             "these seeds. It is not evidence that the part is equal, and not evidence that it is useless."
         ),
     ]
+    out.append(
+        "`constant difference` means every seed lost (or gained) exactly the same amount, and "
+        "`identical scores` that every seed scored exactly the same as the original: there is no "
+        "variance, so no paired test and no p-value exist. The first is a measured difference of "
+        "that size on these seeds, not a tested finding; the second is no evidence of a difference."
+    )
+    if res["family"]:
+        out.append(weak_words(len(res["seeds"]), res["family"]))
     ranked = study.get("ranked_epochs")
     if ranked and ranked > study["epochs"]:
         out.append(

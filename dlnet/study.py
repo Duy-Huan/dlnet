@@ -106,7 +106,8 @@ class Studies:
             study_variants.variants(arch["spec"], arch["input"]["kind"], arch["input"]["dims"]),
             max_variants, only)  # fmt: skip
         for v in vs:
-            v["flops"] = self._cost(cfg, v["spec"])["flops"] if v["status"] == "ok" else None
+            c = self._cost(cfg, v["spec"]) if v["status"] == "ok" else {}
+            v["params"], v["flops"] = c.get("params"), c.get("flops")
         return vs
 
     def plan(self, package: str, hparams: dict | None = None, seeds: int = DEFAULT_SEEDS,
@@ -127,7 +128,8 @@ class Studies:
         return {"package": self.ws.rel(pkg), "seeds": list(range(seeds)), "epochs": self._epochs(cfg, hp),
                 "ranked_epochs": ranked, "original": {"params": base["params"], "flops": base["flops"]},
                 "variants": [{k: v for k, v in x.items() if k != "spec"} for x in vs],
-                "trials": (n_ok + 1) * seeds}  # fmt: skip
+                "trials": (n_ok + 1) * seeds, "min_effect": study_stats.min_effect(seeds, n_ok),
+                "weak": study_stats.weak_words(seeds, n_ok)}  # fmt: skip
 
     # ------------------------------------------------------------------ start / records
 

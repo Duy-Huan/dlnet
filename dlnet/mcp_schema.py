@@ -375,7 +375,7 @@ TOOLS = [
          "with counts and a Wilson interval; fewer than `min_runs` runs of a kind: 'too few runs', no ranking). "
          "The table gives per variant the mean difference to the original on the VALIDATION score, its sd over "
          "the seeds, a paired effect size, a paired t test with Holm over all variants, parameters and FLOPs; "
-         "a difference inside the noise is 'not distinguishable', never a win. An ablation shows what happens "
+         "a difference inside the noise is 'not distinguishable', never a win; a difference identical on every seed is 'constant difference' (no test possible), equal scores 'identical scores'; plan returns min_effect, the smallest |difference|/sd the seeds and variants can detect. An ablation shows what happens "
          "when the part is gone in THIS network and claims nothing more; differences between parts do not add up. "
          "The test score is reported, never used to decide.",
          {"action": {**S, "enum": ["plan", "start", "show", "export", "cancel", "list", "motifs"], "default": "list"},

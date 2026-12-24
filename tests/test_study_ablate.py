@@ -326,8 +326,8 @@ def test_a_constant_difference_has_no_variance_and_no_verdict_from_the_test():
     vs = [_variant(1, "a")]
     runs = {"original": _runs(ORIG), "v01": _runs([x - 0.05 for x in ORIG])}
     (r,) = ss.analyze(vs, runs, {}, seeds=list(range(5)))["variants"]
-    assert r["p"] is None and r["g"] is None and r["verdict"] == "not distinguishable"
-    assert "cannot be computed" in r["reason"]
+    assert r["p"] is None and r["g"] is None and r["verdict"] == "constant difference"
+    assert "cannot be computed" not in r["reason"]
 
 
 def test_the_original_row_and_the_recipe_notes():
@@ -892,3 +892,83 @@ def test_cli_only_picks_the_ops_to_train(ws, capsys):  # noqa: F811
     assert _cli(root, "plan", pkg, "--only", "norm,act", "--seeds", "3") == 0
     out = capsys.readouterr().out
     assert "is not in --only norm,act" in out
+
+
+# ---- review of ee06fe2: params from one function, constant differences, the weakest detectable effect
+
+
+def test_params_and_flops_of_every_row_come_from_the_model_the_package_builds(st):
+
+    s, pkg, _ = st
+    _, cfg = s.source(pkg)
+    base = s._cost(cfg, cfg["arch"]["spec"])
+    arch = cfg["arch"]
+    inp = arch["input"]
+    built = core.build_model(arch, cfg["in_dim"], cfg["out_dim"])
+    assert base["params"] == sum(p.numel() for p in built.parameters())
+    vs = s.variants(cfg, 24, None)
+    ok = [v for v in vs if v["status"] == "ok"]
+    assert ok
+    for v in ok:
+        m = core.build_model({**arch, "spec": v["spec"]}, cfg["in_dim"], cfg["out_dim"])
+        assert v["params"] == sum(p.numel() for p in m.parameters()), v["id"]
+        assert v["params"] > 0 and inp["kind"]
+    p = s.plan(pkg, HP, seeds=3)
+    assert {v["id"]: v["params"] for v in p["variants"] if v["status"] == "ok"} == {
+        v["id"]: v["params"] for v in ok
+    }
+    # the same modules, the same count: the original's own spec through the same function
+    assert s._cost(cfg, json.loads(json.dumps(arch["spec"])))["params"] == base["params"]
+
+
+def test_a_constant_loss_is_not_called_not_distinguishable():
+    vs = [_variant(1, "a"), _variant(2, "b")]
+    runs = {"original": _runs([1.0] * 5), "v01": _runs([0.25] * 5), "v02": _runs([1.0] * 5)}
+    res = ss.analyze(vs, runs, {}, seeds=list(range(5)))
+    a, b = res["variants"]
+    assert a["verdict"] == "constant difference" and a["p"] is None and a["p_adj"] is None
+    assert a["diff"] == pytest.approx(-0.75)
+    assert "0.75" in a["words"].replace("\u2212", "-") and "no test" in a["words"]
+    assert "not distinguishable" not in a["words"]
+    assert b["verdict"] == "identical scores" and b["diff"] == 0
+    assert "identical" in b["words"] and "every seed" in b["words"]
+    notes = " ".join(ss.notes({"metric": "val_acc", "epochs": 2}, res))
+    assert "constant difference" in notes and "identical scores" in notes
+    assert [r["id"] for r in res["ranking"]] == ["v01", "v02"]
+
+
+def _passes(ratio, n, m):
+    """Holm-adjusted p of a variant whose per-seed differences have mean/sd == ratio, among m."""
+    import numpy as np
+
+    from dlnet import stats
+
+    z = np.linspace(-1.0, 1.0, n)
+    z = (z - z.mean()) / z.std(ddof=1)
+    p = stats.paired(ratio + z, np.zeros(n))["p"]
+    return stats.holm([p] + [0.9] * (m - 1))[0] < verdict.ALPHA
+
+
+@pytest.mark.parametrize("n,m", [(5, 11), (3, 2), (5, 1), (10, 24)])
+def test_the_weakest_detectable_effect_matches_the_paired_test_and_holm(n, m):
+    d = ss.min_effect(n, m)
+    assert d > 0
+    assert _passes(d * 1.02, n, m) and not _passes(d * 0.98, n, m)
+
+
+def test_the_weakest_detectable_effect_is_said_before_and_after_training(st):
+    assert ss.min_effect(5, 0) is None and ss.min_effect(1, 3) is None
+    assert ss.weak_words(5, 0) == ""
+    w = ss.weak_words(5, 11)
+    assert "5 seeds" in w and "11 variants" in w and "--seeds" in w and "--only" in w
+    assert "second look" in w
+    s, pkg, _ = st
+    p = s.plan(pkg, HP, seeds=3, max_variants=2)
+    assert p["min_effect"] == pytest.approx(ss.min_effect(3, 2)) and "3 seeds" in p["weak"]
+
+
+def test_the_plan_text_has_no_weakness_note_without_variants():
+    p = {"package": "p", "original": {"params": 1, "flops": 2}, "variants": [], "seeds": [0, 1, 2],
+         "epochs": 1, "trials": 3, "ranked_epochs": None, "weak": ""}  # fmt: skip
+    assert "note:" not in study_cli.plan_text(p)
+    assert "note: With 3 seeds" in study_cli.plan_text({**p, "weak": "With 3 seeds"})

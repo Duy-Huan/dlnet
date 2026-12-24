@@ -97,6 +97,8 @@ def plan_text(p: dict) -> str:
     lines.append(
         f"{n_ok} variants + the original, {len(p['seeds'])} seeds, {p['epochs']} epochs each: {p['trials']} trainings"
     )
+    if p["weak"]:
+        lines.append("note: " + p["weak"])
     if p["ranked_epochs"] and p["ranked_epochs"] < p["epochs"]:
         lines.append(
             f"note: the design was ranked on {p['ranked_epochs']} epochs; every network here trains {p['epochs']}"
@@ -165,6 +167,8 @@ def run(args) -> int:
                     f"[study] {g['id']}: {len(g['items'])} trainings, folder studies/{g['id']}",
                     flush=True,
                 )
+                n_ok = sum(v["status"] == "ok" for v in g["variants"])
+                print("[study] " + study_stats.weak_words(len(g["seeds"]), n_ok), flush=True)
             try:
                 g = _follow(st, g["id"], sys.stderr if args.json else sys.stdout)
             except KeyboardInterrupt:
