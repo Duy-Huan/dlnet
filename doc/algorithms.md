@@ -283,3 +283,17 @@ An ablation compares a variant of a design with the design itself, on the same s
 **Motifs** (`study_motifs.py`): per data kind, with R runs, the motif m is in r_m of them (counted once per run: the top-K of one run are relatives). Interval: Wilson score (Wilson 1927) of r_m / R at 95%, lower end used to order. With R < `--min-runs` nothing is ranked. Only winners are stored, so there is no base rate: a motif in every winner may be in every candidate. `rank_with` / `rank_without` (mean relative rank of the designs with and without the motif) are descriptive.
 
 **Not cross-checked against a reference implementation:** the Hedges factor and the Wilson interval are written from the formulas (checked by hand in `tests/test_study_ablate.py` and `tests/test_study_motifs.py`), not against a statistics package.
+
+## 11. Benchmark of your own network (`dlnet benchmark`, `dlnet/benchmark*.py`, v2.19.0)
+
+Nothing here is a new estimator. Yours is the `original` of the study statistics (`study_stats.analyze`, section 10) and every other network (a baseline, another `--model`, a classical reference) is paired with it on the seeds both have: d_s = score_it(s) - score_yours(s) on the validation score (the table shows yours minus it), the paired t test of `dlnet/stats.py`, Holm over ALL of them together, and the words of `exp.verdict.judge` (symmetric: a loss needs the margin over the seed noise as a win does).
+
+**Learning-rate stage.** For every network and every rate g of the grid one training with the tuning seed 1000 (never an evaluation seed, same split and epochs); the rate with the best validation score is kept (ties: the smaller rate); then the seeds 0..n-1 train at that rate. This is the same procedure for yours and the baselines, so the comparison is not tuned on one side; with `--lr` it is, and the report says so. Seed 0 of the evaluation is therefore not the seed that chose the rate; a seed that chose the rate would favour the network that had more rates to choose from.
+
+**Classical references.** A reference (SVM, random forest...) is one score on the split of the design; it has no seeds. It enters as a network that scores that number on every seed, so the paired test is a one-sample t test of yours against it (the sd is the sd of your per-seed scores). A network that is worse than a reference by a difference larger than the seed noise and with Holm-adjusted p below 0.05 is `worse`, and the report names the reference first.
+
+**How large a difference must be.** With n seeds and k comparisons the smallest |mean difference| / sd of differences that can pass Holm is `study_stats.min_effect(n, k)`; with 3 seeds and 5 comparisons it is large (about 4 sd), so a small true difference is `not distinguishable`. Use more seeds, fewer baselines or decide the comparisons before the results.
+
+**FLOPs and time.** FLOPs are the matrix-multiply and convolution FLOPs of one sample in evaluation mode (`torch.utils.flop_counter`, 2 x multiply-accumulates), measured by the same script (`benchmark_measure.py`) in every package; recurrences counted by the zoo's own cost model are not included. Seconds per epoch is the training time of the trial divided by its epochs, on the machine of the trial (trials running side by side slow each other down: use `--jobs 1` for a timing table).
+
+**Not cross-checked** against a statistics package: the one-sample use of the paired test (it is the same function, with a constant on one side, tested in `tests/test_benchmark.py`).

@@ -50,6 +50,7 @@ Dashboard layout for owner review: [ui-layout-proposal.md](ui-layout-proposal.md
 | [v2.16.0](v2.16.0.md) | Novelty check and design cartography | approved | - | v2.12.0 | - |
 | [v2.17.0](v2.17.0.md) | Reproducible research pack | approved | - | v2.15.0 | - |
 | [v2.18.0](v2.18.0.md) | Onboarding, doctor and a first successful run | approved | - | v2.9.0 | - |
+| [v2.19.0](v2.19.0.md) | Own-network benchmark: `dlnet benchmark --model mymodel.py:Net` | in-progress | - | v2.15.0 | - |
 | [v3.0.0](v3.0.0.md) | Verifier and diagnostics | proposed | - | v2.5.0 | - |
 | [v3.1.0](v3.1.0.md) | Agent adapters, config and doctor | proposed | - | v3.0.0 | - |
 | [v3.2.0](v3.2.0.md) | MAP-Elites archive and memory | proposed | - | v3.0.0 | - |

@@ -110,8 +110,18 @@ class Workspace:
 
     # folders the service writes itself: a client may not put files there. runs/ holds exported
     # packages whose train.py / predict.py the service executes, so a client able to write there
-    # could run its own code as the server user.
-    WRITE_PROTECTED = ("jobs", "runs", "trials", "sweeps", "studies", "chats")
+    # could run its own code as the server user. models/ holds the networks of the user (plain PyTorch
+    # files `dlnet benchmark` runs): the user puts them there, a client cannot.
+    WRITE_PROTECTED = (
+        "jobs",
+        "runs",
+        "trials",
+        "sweeps",
+        "studies",
+        "benchmarks",
+        "models",
+        "chats",
+    )
     # files a client may not read: the dashboard state holds the MCP token, a chat's meta.json the
     # native session ids of the agent CLIs ("*" matches one folder name)
     PRIVATE = (

@@ -160,6 +160,11 @@ CATALOG: dict[str, Entry] = {
         "A job, trial or sweep is still running or queued for this item, or runs in another DLNet process.",
         "Wait for it to finish, or cancel/stop it first (`dlnet_cancel`, `dlnet trials stop`, `dlnet sweep cancel`).",
     ),
+    "E-NETWORK-REFUSED": Entry(
+        "Your network (the --model file) could not be built, or failed one forward and backward pass on a real batch of the data.",
+        "Read the message: it names the line of your file and what to change. `dlnet benchmark --template KIND` prints a file that works; "
+        "`dlnet benchmark check ...` repeats the check without training.",
+    ),
     "E-PACKAGE-INVALID": Entry(
         "The folder is not a usable exported package: no config.yaml/train.py/weights/leaderboard, a failed manifest check, or an export from an older DLNet.",
         "Point at a `top<k>_<name>` folder of a finished design run; re-run `dlnet design` if the package is old or was edited.",

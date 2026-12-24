@@ -130,6 +130,7 @@ OUTPUTS = {
     "dlnet_trial_control": out(),
     "dlnet_sweep": out(),
     "dlnet_study": out({"id": S, "status": S, "analysis": O}),
+    "dlnet_benchmark": out(),
     "dlnet_predict": out({**JOB, "predictions": S, "bytes": {"type": ["integer", "null"]}}),
     "dlnet_paper": out({**JOB, "output": S}),
     "dlnet_archive": out({"path": S, "bytes": I}, ["path"]),
@@ -390,6 +391,34 @@ TOOLS = [
           "study": {**S, "description": "show, export, cancel: the study name"},
           "runs": {**A, "items": S, "description": "motifs: run folders (default: runs/)"},
           "min_runs": {**I, "default": 5}, "top": {**I, "default": 15}}, [], RW),
+    tool("dlnet_benchmark", "Your own network against the baselines of a run, in one table",
+         "The table of a paper: your network (a plain PyTorch file, a class or function called Name(in_dim, out_dim)) "
+         "against the baselines and classical references of a run folder of dlnet_design, on the same split, "
+         "preprocessing, epochs and seeds. `action`: template (a working file for a data kind: tabular, image, series, "
+         "hsi), check (build your network and run one forward and backward pass on a real batch; each failure says what "
+         "to change), start (the whole benchmark as ordinary trials; runs in the server, poll with show; the same call "
+         "again goes on where a stopped one was, a changed file is reported and never mixed with old results), show "
+         "(progress + the table), export (benchmark.json, benchmark.md, benchmark.tex), cancel, list. The learning rate "
+         "is searched the same way for every network on the validation score (lr_grid, a tuning seed that is not an "
+         "evaluation seed); `lr` fixes yours only and the report says it is one-sided. The table gives mean and sd over "
+         "the seeds, the paired difference to yours with Holm over all baselines, the words of the one verdict rule "
+         "(better, worse, not distinguishable), parameters, FLOPs, seconds per epoch; a network that loses to a classical "
+         "reference says so first. The test score is reported, never used to decide. Your file runs with the rights of "
+         "this server: in sandbox mode it must be in models/, which a client cannot write.",
+         {"action": {**S, "enum": ["template", "check", "start", "show", "export", "cancel", "list"], "default": "list"},
+          "kind": {**S, "enum": ["tabular", "image", "series", "hsi"], "description": "template: the data kind"},
+          "model": {**A, "items": S, "description": "check, start: FILE.py:Name (in models/ in sandbox mode); the first is the one compared with"},
+          "model_arg": {**A, "items": S, "description": "key=value or Name:key=value for the arguments your class or function declares"},
+          "against": {**A, "items": S, "description": "a run folder of dlnet_design or a package folder; repeat for several"},
+          "data": S, "target": S, "x_key": S, "y_key": S, "cube_key": S, "gt_key": S, "gt": S,
+          "epochs": {**I, "description": "epochs of EVERY network (default: the recipe of the first baseline)"},
+          "seeds": {**I, "default": 5, "description": "seeds per network, at least 3"},
+          "lr": {"type": "number", "description": "start: fix the learning rate of YOUR network (the baselines are still searched)"},
+          "lr_grid": {**A, "items": {"type": "number"}, "description": "start: learning rates every network is tried at"},
+          "tune": {**B, "default": True, "description": "start: false = no search, each network keeps its recipe's rate"},
+          "wd": {"type": "number"}, "batch": I,
+          "name": {**S, "description": "start: benchmark name (default: made from the settings, so the same call goes on)"},
+          "benchmark": {**S, "description": "show, export, cancel: the benchmark name"}}, [], RW),
     tool("dlnet_predict", "Predict with a trained baseline",
          "Run the package's predict.py on new data (same columns / shape as the training data, labels not "
          "needed) and write the predictions (.npy, or .csv). Background job.",
