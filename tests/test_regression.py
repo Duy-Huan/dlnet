@@ -4352,6 +4352,7 @@ def test_bug_025_every_use_of_sys_executable_is_in_service_or_on_the_list():
         "dlnet/exp/gate.py": "guarded: with the frozen program the project's tests run in a Python on PATH",
         "dlnet/gpuenv.py": "the frozen program names itself as launcher; the rest is `not frozen`",
         "dlnet/handover.py": "the frozen program names itself as launcher of the environment",
+        "dlnet/pack_verify.py": "python_cmd/dlnet_cmd: the frozen program runs scripts with run-script",
     }
     root = P(__file__).resolve().parent.parent / "dlnet"
     users = {
@@ -5677,3 +5678,33 @@ def test_bug_055_a_job_that_ended_while_we_looked_is_not_called_lost(tmp_path, m
         assert json.loads(f.read_text())["status"] == "succeeded"
     finally:
         jobs.shutdown()
+
+
+@pytest.mark.regression
+def test_meta_record_names_its_run_without_a_path(tmp_path):
+    """A meta store is shared between people: its `run` field is a hash, not the folder."""
+    from dlnet import novelty
+
+    out = tmp_path / "some-user" / "run"
+    rid = novelty.run_id(out)
+    assert len(rid) == 16 and "some-user" not in rid and rid == novelty.run_id(out)
+
+
+@pytest.mark.regression
+def test_pack_a_git_name_equal_to_a_public_name_does_not_change_the_library_text(tmp_path):
+    """`dlnet pack` wrote `url = {https://github.com/<email>/DLNet}` when git user.name was the owner
+    of DLNet's URL: the name is private on the machine, public in the library's own text."""
+    from dlnet import pack_private
+
+    me = pack_private.Private()
+    me.add("Duy-Huan", "<name>")
+    me.public = ["https://github.com/Duy-Huan/DLNet"]
+    assert me.clean("https://github.com/Duy-Huan/DLNet by Duy-Huan") == (
+        "https://github.com/Duy-Huan/DLNet by <name>"
+    )
+    (tmp_path / "CITATION.bib").write_text(
+        "url = {https://github.com/Duy-Huan/DLNet} rasbt Duy-Huan"
+    )
+    (tmp_path / "a.md").write_text("see https://github.com/Duy-Huan/DLNet")
+    (tmp_path / "log.md").write_text("by Duy-Huan")
+    assert me.leaks(tmp_path, skip=("CITATION.bib",)) == ["log.md (<name>)"]

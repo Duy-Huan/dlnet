@@ -1,0 +1,440 @@
+"""Benchmark of the user's own network against the baselines of a run (`dlnet benchmark`, v2.19.0).
+
+    <workspace>/benchmarks/<name>/state.json     the scheduler state: the networks, what is planned, which trial is which
+    <workspace>/benchmarks/<name>/nets/<id>/     one package per network: `original` is yours (`model.py` = benchmark_wrapper.py
+                                                 and your file as `user_model.py`), `b1`... are the baselines of the run
+    <workspace>/benchmarks/<name>/benchmark.json|md|tex   the table, written when the benchmark ends and by `export`
+
+There is no second training loop and no second scheduler: every network is a package, every training
+an ordinary trial (`trials.py`, the `train.py` of the package with the ONE Trainer of `core.py`, which
+is copied into every package so that all networks train with the same code), and the scheduler is
+the one of `study.Studies` (resumable, a lost trial goes on from its checkpoint). Differences from a
+study: the first stage trains every network at each learning rate of one grid on a tuning seed that
+is not an evaluation seed (validation score only), the second stage trains `--seeds` seeds at the
+learning rate each network chose. The numbers and words are `benchmark_stats.py`.
+
+The user's file runs only in the trial process. The package keeps a copy of it and its sha256
+(config.yaml, arch.user); a resumed benchmark whose file changed since refuses to go on and says so,
+so old and new results are never mixed.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import shutil
+import tempfile
+import time
+from pathlib import Path
+
+from . import benchmark_model as bm
+from . import benchmark_stats, jsonsafe, study
+from .service import NAME, ServiceError
+from .trials import FINAL, _read, _write
+
+DIR = "benchmarks"
+MIN_SEEDS = study.MIN_SEEDS
+DEFAULT_SEEDS = 5
+TUNE_SEED = 1000  # the seed of the learning-rate search: never one of the evaluation seeds 0..n-1
+LR_GRID = (0.0003, 0.001, 0.003)
+HP_KEYS = tuple(k for k in study.HP_KEYS if k != "lr")  # the learning rate is decided per network
+METRIC = "validation score (higher is better)"
+
+
+def _bad(text: str, error_id: str = "E-ARGS-INVALID") -> ServiceError:
+    return ServiceError(text, error_id=error_id)
+
+
+class Benchmarks(study.Studies):
+    def __init__(self, trials):
+        super().__init__(trials)
+        self.dir = self.ws.root / DIR
+
+    def path(self, name: str) -> Path:
+        if not NAME.match(str(name)):
+            raise _bad(
+                f"{name!r} is not a benchmark name (letters, digits, '.', '_', '-')",
+                "E-PATH-REFUSED",
+            )
+        d = self.dir / name
+        if not (d / "state.json").exists():
+            raise _bad(f"unknown benchmark {name!r} (see `dlnet benchmark list`)", "E-NOT-FOUND")
+        return d
+
+    # ------------------------------------------------------------------ what to compare with
+
+    def baselines(self, against: list[str]) -> tuple[list[tuple[Path, dict]], list[dict]]:
+        """`([(package, config)], classical references)` of `--against`: each entry is a package
+        folder or a run folder of `dlnet design` (its exported packages and its classical references).
+        Every package must have the data recipe of the first one: the same split and preprocessing."""
+        if not against:
+            raise _bad("--against needs a run folder of `dlnet design` or a package (preset names: "
+                       "build them with `dlnet design`, then give its run folder)")  # fmt: skip
+        pkgs: list[tuple[Path, dict]] = []
+        classical: list[dict] = []
+        for a in against:
+            p = self.ws.path(a, must_exist=True)
+            board = _read(p / "leaderboard.json") if not (p / "config.yaml").exists() else None
+            if board is not None:
+                for row in board.get("top_k") or []:
+                    pkgs.append(self._package(p / row["name"]))
+                for r in board.get("reference") or []:
+                    t = (
+                        (r.get("test") or {}).get("score")
+                        if isinstance(r.get("test"), dict)
+                        else r.get("test")
+                    )
+                    if r.get("val") is not None and all(c["name"] != r["name"] for c in classical):
+                        classical.append({"name": r["name"], "val": float(r["val"]), "test": t})
+            else:
+                pkgs.append(self._package(p))
+        if not pkgs:
+            raise _bad(f"{against} holds no package (a package has config.yaml and train.py; a run folder has leaderboard.json)", "E-PACKAGE-INVALID")  # fmt: skip
+        first = pkgs[0][1]
+        for p, cfg in pkgs[1:]:
+            for k in ("plugin", "task", "data", "split_seed", "in_dim", "out_dim"):
+                if cfg.get(k) != first.get(k):
+                    raise _bad(f"{self.ws.rel(p)} was designed on another data recipe ({k}: {cfg.get(k)!r} against "
+                               f"{first.get(k)!r}): a benchmark compares networks on one split and one preprocessing",
+                               "E-PACKAGE-INVALID")  # fmt: skip
+        return pkgs, classical
+
+    def _package(self, p: Path) -> tuple[Path, dict]:
+        cfg = _read(p / "config.yaml")
+        if cfg is None or not (p / "train.py").exists():
+            raise _bad(
+                f"{self.ws.rel(p)} is not a package (config.yaml and train.py)", "E-PACKAGE-INVALID"
+            )
+        return p, cfg
+
+    # ------------------------------------------------------------------ start
+
+    def _absolute(self, hp: dict) -> dict:
+        """The data flags for a script that runs in another folder: the ground-truth file as a full path."""
+        return {**hp, "gt": str(self.ws.path(hp["gt"], must_exist=True))} if hp.get("gt") else hp
+
+    def check(self, models: list[str], against: list[str], data: str, hparams: dict | None = None,
+              model_args: list[str] | None = None) -> list[dict]:  # fmt: skip
+        """The preflight only: build each network of yours and run one forward and backward pass on a
+        real batch of `data`. Returns one result per `--model`; raises with what to change."""
+        pkgs, _ = self.baselines(against)
+        files = [bm.parse_ref(m, self.ws.root) for m in models]
+        args = bm.parse_model_args(model_args, [n for _, n in files])
+        data_path = self.ws.path(data, must_exist=True)
+        hp = {k: v for k, v in (hparams or {}).items() if k in HP_KEYS and v not in (None, "")}
+        out = []
+        with tempfile.TemporaryDirectory(prefix="dlnet-bench-check-") as tmp:
+            for i, (f, n) in enumerate(files):
+                pkg = Path(tmp) / f"m{i}"
+                fmap = bm.local_files(f, bm.reserved_names(pkgs[0][0]))
+                bm.make_package(pkgs[0][0], pkg, f, n, args[n], f"{f.name}:{n}", fmap)
+                out.append(
+                    {"model": f"{f.name}:{n}", **bm.preflight(pkg, data_path, self._absolute(hp))}
+                )
+        return out
+
+    def start(  # type: ignore[override]
+        self, models: list[str], against: list[str], data: str, hparams: dict | None = None,
+              seeds: int = DEFAULT_SEEDS, model_args: list[str] | None = None, lr: float | None = None,
+              tune: bool = True, grid=LR_GRID, name: str | None = None, slots: int = 1,
+              driver: bool = True) -> dict:  # fmt: skip
+        """Make the benchmark (or find it, when this call was made before) and start training."""
+        if seeds < MIN_SEEDS:
+            raise _bad(f"a paired test needs at least {MIN_SEEDS} seeds, not {seeds}")
+        if not models:
+            raise _bad(
+                "--model FILE.py:Name is needed (print a working file with --template tabular|image|series|hsi)"
+            )
+        pkgs, classical = self.baselines(against)
+        files = [bm.parse_ref(m, self.ws.root) for m in models]
+        args = bm.parse_model_args(model_args, [n for _, n in files])
+        data_path = self.ws.path(data, must_exist=True)
+        data_rel = self.ws.rel(data_path)
+        _ref_pkg, ref_cfg = pkgs[0]
+        hp = {k: v for k, v in (hparams or {}).items() if k in HP_KEYS and v not in (None, "")}
+        if hp.get("gt"):
+            hp["gt"] = self.ws.rel(self.ws.path(hp["gt"], must_exist=True))
+        hp["epochs"] = int(hp.get("epochs") or (ref_cfg.get("recipe") or {}).get("epochs") or 100)
+        grid = tuple(float(x) for x in grid)
+        n_nets = len(files) + len(pkgs)
+        n_trials = n_nets * seeds + (n_nets - (len(files) if lr is not None else 0)) * len(
+            grid
+        ) * bool(tune)
+        if n_trials > study.MAX_TRIALS:
+            raise _bad(f"{n_trials} trainings is more than the limit of {study.MAX_TRIALS}: use fewer --seeds, "
+                       "fewer baselines or a smaller --lr-grid", "E-LIMIT")  # fmt: skip
+        spec = {"models": [(f.name, n, args[n]) for f, n in files],
+                "against": [(self.ws.rel(p), json.dumps(c.get("arch"), sort_keys=True)) for p, c in pkgs],
+                "classical": [c["name"] for c in classical], "data": data_rel, "hp": hp, "seeds": seeds,
+                "lr": lr, "tune": bool(tune), "grid": grid}  # fmt: skip
+        key_nosha = hashlib.sha1(json.dumps(spec, sort_keys=True, default=str).encode()).hexdigest()
+        fmaps = [bm.local_files(f, bm.reserved_names(_ref_pkg)) for f, _ in files]
+        shas = [bm.digest(m) for m in fmaps]
+        key = hashlib.sha1((key_nosha + "".join(shas)).encode()).hexdigest()
+        name = (
+            name or f"bm-{re.sub(r'[^A-Za-z0-9._-]', '_', files[0][0].stem)[:40]}-{key_nosha[:8]}"
+        )
+        if not NAME.match(name):
+            raise _bad(
+                "a benchmark name is 1-100 characters of letters, digits, '.', '_' and '-'",
+                "E-PATH-REFUSED",
+            )
+        d = self.dir / name
+        with self.lock:
+            old = _read(d / "state.json")
+            if old is not None:
+                self._resume(d, old, key, name, fmaps)
+            else:
+                self._create(d, name, key, key_nosha, files, fmaps, args, pkgs, classical, data_path, data_rel, hp,
+                             seeds, lr, tune, grid, slots)  # fmt: skip
+        if driver:
+            self._drive(name)
+        return self.get(name)
+
+    def _resume(self, d: Path, old: dict, key: str, name: str, fmaps: list[dict]) -> None:
+        if old["key"] != key:
+            changed: list[str] = []
+            for fmap, net in zip(
+                fmaps, [n for n in old["nets"] if n["kind"] == "yours"], strict=False
+            ):
+                before = (net.get("user") or {}).get("files") or {}
+                now = {rel: bm.sha256(p) for rel, p in fmap.items()}
+                changed += [
+                    f"{rel} (changed)" for rel in now if rel in before and before[rel] != now[rel]
+                ]
+                changed += [f"{rel} (new)" for rel in now if rel not in before]
+                changed += [f"{rel} (removed)" for rel in before if rel not in now]
+            why = (
+                f"{', '.join(changed)}: your network's files changed since this benchmark started (its "
+                "results are those of the old files)"
+                if changed
+                else "it was made with other settings"
+            )
+            raise _bad(f"benchmark {name!r}: {why}. Old and new results are never mixed: choose another --run-name "
+                       "(MCP: `name`) or remove the folder benchmarks/" + name + " to benchmark the new version", "E-EXISTS")  # fmt: skip
+        if old["status"] in ("failed", "cancelled"):
+            for it in old["items"]:  # asked again on purpose: try what did not finish
+                if it["error"] or (it["trial"] and old["status"] == "cancelled"):
+                    it.update(error=None, attempts=0)
+            old.update(status="running", error=None, finished=None)
+            _write(d / "state.json", old)
+
+    def _create(self, d, name, key, key_nosha, files, fmaps, args, pkgs, classical, data_path, data_rel, hp, seeds, lr,
+                tune, grid, slots):  # fmt: skip
+        shutil.rmtree(
+            d, ignore_errors=True
+        )  # a folder without state.json is a build that was cut short
+        ref_pkg, ref_cfg = pkgs[0]
+        arch = ref_cfg.get("arch") or {}
+        nets: list[dict] = []
+        try:
+            for i, (f, n) in enumerate(files):
+                nid = "original" if i == 0 else f"m{i + 1}"
+                pkg = d / "nets" / nid
+                user = bm.make_package(ref_pkg, pkg, f, n, args[n], f"{f.name}:{n}", fmaps[i])
+                nets.append({"id": nid, "kind": "yours", "name": f"{f.name}:{n}", "package": self.ws.rel(pkg),
+                             "sha256": user["sha256"], "args": args[n], "lr": lr, "lr_how": "fixed (--lr)" if lr else None,
+                             "wd": hp.get("wd", arch.get("wd")), "batch": hp.get("batch", arch.get("batch")),
+                             "user": user})  # fmt: skip
+            for i, (src, cfg) in enumerate(pkgs, 1):
+                pkg = d / "nets" / f"b{i}"
+                bm.make_baseline_package(src, pkg)
+                a = cfg.get("arch") or {}
+                nets.append({"id": f"b{i}", "kind": "baseline", "name": src.name, "package": self.ws.rel(pkg),
+                             "source": self.ws.rel(src), "lr": None, "lr_how": None,
+                             "wd": hp.get("wd", a.get("wd")), "batch": hp.get("batch", a.get("batch")),
+                             "recipe_lr": a.get("lr")})  # fmt: skip
+            for n in nets:
+                if n["kind"] == "yours" and n["lr"] is None and not tune:
+                    n["lr"], n["lr_how"] = arch.get("lr"), f"recipe of {pkgs[0][0].name}"
+                if n["kind"] == "baseline" and not tune:
+                    n["lr"], n["lr_how"] = n.pop("recipe_lr"), "recipe of its design"
+                n.pop("recipe_lr", None)
+                if n["kind"] == "yours":
+                    n["preflight"] = bm.preflight(
+                        d / "nets" / n["id"], data_path, self._absolute(hp)
+                    )
+                m = bm.measure(d / "nets" / n["id"])
+                n["params"], n["flops"] = m["params"], m["flops"]
+            for i, c in enumerate(classical, 1):
+                nets.append({"id": f"r{i}", "kind": "reference", "name": c["name"], "val": c["val"],
+                             "test": c["test"], "lr": None, "lr_how": None, "wd": None, "batch": None})  # fmt: skip
+        except BaseException:
+            shutil.rmtree(d, ignore_errors=True)
+            raise
+        items = []
+        for n in nets:
+            if n["kind"] == "reference":
+                continue
+            if n["lr"] is None:
+                items += [{"variant": n["id"], "seed": TUNE_SEED, "phase": "tune", "lr": g, "trial": None,
+                           "error": None, "attempts": 0} for g in grid]  # fmt: skip
+            else:
+                items += self._eval_items(n["id"], seeds, n["lr"])
+        state = {"id": name, "kind": "benchmark", "key": key, "created": time.time(), "status": "running",
+                 "error": None, "finished": None, "plugin": ref_cfg.get("plugin"), "task": ref_cfg.get("task"),
+                 "env": self._env(ref_cfg), "package": self.ws.rel(ref_pkg), "data": data_rel, "hparams": hp, "seeds": list(range(seeds)),
+                 "slots": max(1, int(slots)), "epochs": hp["epochs"], "grid": list(grid), "tune": bool(tune),
+                 "reference": {"name": ref_pkg.name, "package": self.ws.rel(ref_pkg)}, "nets": nets, "items": items,
+                 "lr_note": self._lr_note(tune, grid, lr, nets[0]), "metric": METRIC,
+                 "ranked_epochs": None, "original": {"params": nets[0]["params"], "flops": nets[0]["flops"]}}  # fmt: skip
+        _write(d / "state.json", state)
+
+    @staticmethod
+    def _env(cfg: dict) -> dict:
+        """What a reader needs to repeat the table (agent.md 12.2): versions, the split and its recipe."""
+        import platform
+
+        import torch
+
+        from . import __version__
+
+        return {"dlnet": __version__, "torch": torch.__version__, "python": platform.python_version(),
+                "split_seed": cfg.get("split_seed"), "data_recipe": cfg.get("data")}  # fmt: skip
+
+    @staticmethod
+    def _eval_items(net: str, seeds: int, lr: float) -> list[dict]:
+        return [{"variant": net, "seed": s, "phase": "eval", "lr": lr, "trial": None, "error": None, "attempts": 0}
+                for s in range(seeds)]  # fmt: skip
+
+    @staticmethod
+    def _lr_note(tune: bool, grid, lr, yours: dict) -> str:
+        grid_txt = ", ".join(f"{g:g}" for g in grid)
+        if not tune:
+            return (f"no learning-rate search: every baseline used the rate its design searched, yours used "
+                    f"{yours['lr']:g} ({yours['lr_how']}).")  # fmt: skip
+        base = (f"the same search for every network: each was trained at {grid_txt} on seed {TUNE_SEED} (not one of "
+                f"the evaluation seeds, same split, same epochs) and kept the rate with the best validation score; "
+                "test took no part.")  # fmt: skip
+        if lr is not None:
+            return (f"ONE-SIDED: yours was fixed at {lr:g} (--lr) and not searched, while the baselines were searched "
+                    f"({grid_txt}, seed {TUNE_SEED}, validation only).")  # fmt: skip
+        return base
+
+    # ------------------------------------------------------------------ the scheduler (Studies.advance)
+
+    def _begin(self, d: Path, s: dict, it: dict, hp: dict) -> bool:
+        try:
+            net = next(n for n in s["nets"] if n["id"] == it["variant"])
+            t = self.trials.start(f"{DIR}/{s['id']}/nets/{it['variant']}", s["data"],
+                                  {**hp, "seed": it["seed"], "lr": it["lr"]},
+                                  title=f"{s['id']} - {net['name']} - {it['phase']} seed {it['seed']} lr {it['lr']:g}")  # fmt: skip
+        except ServiceError as e:
+            it["error"] = str(e)
+            return False
+        it["trial"] = t["id"]
+        return True
+
+    def _val(self, trial_id: str) -> float | None:
+        t = self.trials.get(trial_id)
+        if t["status"] != "succeeded":
+            return None
+        v = ((t.get("final") or {}).get("val") or {}).get("score", t.get("best_val"))
+        return None if v is None else float(v)
+
+    def _settle(self, s: dict) -> None:
+        """Choose the learning rates, add the evaluation trainings, fail when yours does not train,
+        finish when everything is decided."""
+        for n in s["nets"]:
+            if n["kind"] == "reference" or n["lr"] is not None or n.get("error"):
+                continue
+            tune = [it for it in s["items"] if it["variant"] == n["id"] and it["phase"] == "tune"]
+            if all(
+                it["error"] or (it["trial"] and self.trials.get(it["trial"])["status"] in FINAL)
+                for it in tune
+            ):
+                scores = {it["lr"]: self._val(it["trial"]) if it["trial"] else None for it in tune}
+                n["tune"] = {f"{k:g}": v for k, v in scores.items()}
+                ok = {k: v for k, v in scores.items() if v is not None}
+                if not ok:
+                    n["error"] = "no learning rate of the grid trained: see the logs of its trials"
+                else:
+                    best = max(ok, key=lambda k: (ok[k], -k))  # ties: the smaller rate
+                    n["lr"] = best
+                    n["lr_how"] = f"searched in {', '.join(f'{g:g}' for g in s['grid'])}"
+                    s["items"] += self._eval_items(n["id"], len(s["seeds"]), best)
+        states = {
+            id(it): (self.trials.get(it["trial"])["status"] if it["trial"] else None)
+            for it in s["items"]
+        }
+        mine = next(n["id"] for n in s["nets"] if n["kind"] == "yours")
+        bad = next(
+            (
+                it
+                for it in s["items"]
+                if it["variant"] == mine
+                and (it["error"] or states[id(it)] == "failed")
+                and it["phase"] == "eval"
+            ),
+            None,
+        )
+        if bad or next(n for n in s["nets"] if n["id"] == mine).get("error"):
+            why = (
+                bad and (bad["error"] or self.trials.get(bad["trial"])["error"])
+            ) or "see the logs of its trials"
+            for o in s["items"]:
+                if o["trial"] and states[id(o)] not in FINAL:
+                    self.trials.cancel(o["trial"])
+            s.update(status="failed", finished=time.time(),
+                     error=f"your network did not train ({why}); there is nothing to compare")  # fmt: skip
+            return
+        if all(
+            n["kind"] == "reference" or n["lr"] is not None or n.get("error") for n in s["nets"]
+        ) and all(it["error"] or states[id(it)] in FINAL for it in s["items"]):
+            s.update(status="done", finished=time.time())
+
+    # ------------------------------------------------------------------ reading
+
+    def _runs(self, s: dict):
+        """The scores of the evaluation seeds only; `decided` counts the learning-rate trainings too."""
+        runs, failed, _ = super()._runs(
+            {**s, "items": [it for it in s["items"] if it["phase"] == "eval"]}
+        )
+        decided = sum(
+            bool(it["error"] or (it["trial"] and self.trials.get(it["trial"])["status"] in FINAL))
+            for it in s["items"]
+        )
+        return runs, failed, decided
+
+    def _extras(self, s: dict) -> dict:
+        out: dict = {}
+        for it in s["items"]:
+            if it["phase"] != "eval" or not it["trial"]:
+                continue
+            t = self.trials.get(it["trial"])
+            fin = t.get("final") or {}
+            if t["status"] == "succeeded" and fin:
+                out.setdefault(it["variant"], {})[it["seed"]] = {
+                    "val": fin.get("val"), "test": fin.get("test"), "per_class": fin.get("per_class"),
+                    "sec_per_epoch": t["seconds"] / t["epochs_done"] if t.get("epochs_done") else None}  # fmt: skip
+        return out
+
+    def get(self, name: str) -> dict:
+        d = self.path(name)
+        s = (
+            self.advance(name)
+            if (_read(d / "state.json") or {}).get("status") == "running"
+            else _read(d / "state.json")
+        )
+        runs, failed, decided = self._runs(s)
+        res = benchmark_stats.analyze(s, runs, failed, self._extras(s))
+        for n in s["nets"]:
+            for row in res["table"]:
+                if row["id"] == n["id"]:
+                    row["tune"] = n.get("tune")
+        return {**s, "progress": {"decided": decided, "total": len(s["items"])}, "analysis": res}
+
+    def export(self, name: str) -> dict:
+        d = self.path(name)
+        g = self.get(name)
+        res = g["analysis"]
+        keep = ("id", "status", "error", "created", "finished", "plugin", "task", "package", "data", "hparams",
+                "seeds", "epochs", "grid", "tune", "reference", "lr_note", "env", "nets")  # fmt: skip
+        (d / "benchmark.json").write_text(jsonsafe.dumps({**{k: g[k] for k in keep}, "analysis": res}, indent=2), encoding="utf-8")  # fmt: skip
+        (d / "benchmark.md").write_text(benchmark_stats.markdown(g, res), encoding="utf-8")
+        label = f"tab:{re.sub(r'[^A-Za-z0-9]', '', name)}"
+        (d / "benchmark.tex").write_text(
+            benchmark_stats.latex_table(g, res, label), encoding="utf-8"
+        )
+        return {k: self.ws.rel(d / f"benchmark.{k}") for k in ("json", "md", "tex")}
