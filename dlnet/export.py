@@ -425,6 +425,43 @@ def _report_of(i, r, cfg, arch, hp, data, model_note) -> str:
     )
 
 
+PREDICT_DIFFUSION_PY = '''"""Super-resolve a low-resolution cube with this diffusion model (DDIM sampling) after `python train.py`.
+
+    python predict.py --data low_resolution_cube [--out sr.npy] [--seed 0] [--steps N] [--device cpu]
+
+The sampler starts from noise: --seed picks that noise (the same weights, cube, --steps and --seed
+give the same cube), --steps is the number of DDIM steps (default: the number this model was designed
+with; fewer is faster and blurrier, more is slower). Requires: torch, numpy.
+"""
+import argparse
+from pathlib import Path
+
+import numpy as np
+
+import inference
+
+HERE = Path(__file__).resolve().parent
+ap = argparse.ArgumentParser()
+ap.add_argument("--data", required=True)
+ap.add_argument("--out", default="predictions.npy", help=".npy")
+ap.add_argument("--device", default="cpu")
+ap.add_argument("--seed", type=int, default=0, help="seed of the sampler's noise")
+ap.add_argument("--steps", type=int, help="DDIM steps (default: the designed number)")
+ap.add_argument("--export", help="not available for a sampler: the network takes the noisy cube and gamma")
+a = ap.parse_args()
+if a.export:
+    raise SystemExit("--export saves one forward pass; a diffusion model is a sampler, export is not offered")
+
+model, meta, cfg = inference.load(HERE, a.device)
+n = inference.diffusion_steps(meta, a.steps)
+print(f"DDIM sampling: {n} steps, seed {a.seed}, eta {meta['diffusion'].get('eta', 0.0)}")
+X = inference.prepare_input(meta, cfg, a.data)
+pred = inference.predict(model, meta, X, device=a.device, seed=a.seed, steps=a.steps)
+np.save(a.out, pred)
+print(f"predictions {np.shape(pred)} -> {a.out} ({n} DDIM steps, seed {a.seed})")
+'''
+
+
 def _leaderboard_row(i, d, r, cfg, hp) -> dict:
     return {
         "rank": i,
@@ -464,7 +501,7 @@ def _write_package(out, i, r, plugin, data, seed, epochs_recipe) -> dict:
     config = _config_of(r, arch, hp, plugin, data, seed, epochs_recipe)
     (d / "config.yaml").write_text(jsonsafe.dumps(config, indent=2))
     (d / "train.py").write_text(plugin.train_template)
-    (d / "predict.py").write_text(PREDICT_PY)
+    (d / "predict.py").write_text(PREDICT_DIFFUSION_PY if cfg.get("diffusion") else PREDICT_PY)
     (d / "tests" / "test_model.py").write_text(plugin.test_template)
     (d / "tests" / "conftest.py").write_text(TESTS_CONFTEST)
     (d / "report.md").write_text(_report_of(i, r, cfg, arch, hp, data, model_note))
@@ -628,7 +665,7 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
             f"vs noise {v['test_noise']}. "
             "Consider the reference baseline first; the deep-learning candidates below are still valid to try."
         )
-    md += _chance_md(v, data)
+    md += _chance_md(v, data, rows[0]["test"]["score"])
     if not rows[0].get("trained_to_full_budget", True):
         md.append(f"\ntop1 was {full_budget_note(rows[0]['epochs'], rows[0]['hyperparameters']['epochs'], rows[0].get('final_train', {}).get('epochs'))}; "
                   "this verdict compares the short-run scores.")  # fmt: skip
@@ -637,16 +674,17 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
     return md
 
 
-def chance_score(data) -> tuple[str, float] | None:
+def chance_score(data, labels: str = "yva") -> tuple[str, float] | None:
     """(name, score) of a classifier that ignores the input, in the primary metric of the run:
-    the majority-class share of the validation labels for accuracy, 1 / classes for balanced
-    accuracy. None for other metrics and for multi-output labels."""
+    the majority-class share of the validation labels (`labels="yte"`: of the test labels) for
+    accuracy, 1 / classes for balanced accuracy. None for other metrics and for multi-output
+    labels."""
     import numpy as np
 
     primary = data.get("primary")
     if primary not in ("accuracy", "balanced_accuracy"):
         return None
-    y = np.asarray(data.get("yva"))
+    y = np.asarray(data.get(labels))
     if y.ndim != 1 or y.size == 0:
         return None
     counts = np.unique(y, return_counts=True)[1]
@@ -655,17 +693,31 @@ def chance_score(data) -> tuple[str, float] | None:
     return "chance", 1.0 / len(counts)
 
 
-def _chance_md(v, data) -> list:
-    """Flag a top1 whose validation score is not above what ignoring the input gives (UX-002)."""
-    base = chance_score(data)
+def _chance_md(v, data, top1_test: float) -> list:
+    """Flag a top1 whose validation score is not above what ignoring the input gives (UX-002). When
+    its test score is above that, the network did learn and the validation part is what is weak: a
+    few blocks of an image, with other classes than the test blocks (BUG-052)."""
+    base, test = chance_score(data), chance_score(data, "yte")
     if base is None or v["top1_val"] > base[1] + v["val_noise"]:
         return []
-    text = (
-        "\n**top1 is not better than always predicting the same answer:** its val "
-        f"{v['top1_val']} is at or within the noise ({v['val_noise']}) of the {base[0]} score "
-        f"{round(base[1], 5)}. Treat the exported packages as untrained."
+    on_val = (
+        f"its val {v['top1_val']} is at or within the noise ({v['val_noise']}) of the {base[0]} "
+        f"score {round(base[1], 5)}"
     )
-    return [text]
+    if test and top1_test > test[1] + v["test_noise"]:
+        text = (
+            f"**The validation part says little about top1:** {on_val}, but its test score "
+            f"{top1_test} is above the {test[0]} score {round(test[1], 5)} of the test part. The "
+            "network learned; the ranking, which uses validation only, is weak evidence here. "
+            "Repeat with another --seed (another validation part) or rank on more splits "
+            "(--cv-splits)."
+        )
+    else:
+        text = (
+            f"**top1 is not better than always predicting the same answer:** {on_val}. Treat the "
+            "exported packages as untrained."
+        )
+    return ["\n" + text]
 
 
 def _final_md(task, rows) -> list:
@@ -686,6 +738,34 @@ def _final_md(task, rows) -> list:
     return md
 
 
+def _diffusion_md(dc: dict) -> list:
+    """The head-to-head of the best diffusion model and the best non-diffusion model of the run."""
+    md = ["\n## Diffusion against the best non-diffusion model\n"]
+    if dc["status"] != "compared":
+        return md + [f"Not compared: {dc['reason']}.\n"]
+    d, b = dc["diffusion"], dc["baseline"]
+    md.append(
+        f"Both trained for {dc['epochs']} epochs on the same split, {dc['runs']} runs each (run i = seed i); "
+        f"the diffusion model is scored on DDIM samples of {dc['steps']} steps (sampling is the cost: "
+        f"{dc['steps']} forward passes per tile), never on the one-step noise loss. Test split:\n"
+    )
+    md.append("| model | params | PSNR dB | SAM deg | SSIM | ERGAS |\n|---|---|---|---|---|---|")
+    for name, m in (("diffusion " + d["family"], d), ("baseline " + b["family"], b)):
+        t = m["test"]
+        cells = [
+            f"{t[k]['mean']:.3f} +/- {t[k]['std']:.3f}" for k in ("psnr", "sam", "ssim", "ergas")
+        ]
+        md.append(f"| {name} | {m['params']:,} | " + " | ".join(cells) + " |")
+    md.append(
+        f"\nPSNR difference (diffusion - baseline): validation {dc['psnr_val_diff']:+.3f} dB (noise "
+        f"{dc['noise_val']:.3f}), test {dc['psnr_test_diff']:+.3f} dB (noise {dc['noise_test']:.3f}); SAM "
+        f"difference {dc['sam_test_diff']:+.3f} deg (lower is better). Verdict: **{dc['verdict']}**. "
+        "The noise is the larger of the seed spread and the sampling error of the split; a difference "
+        "inside it is not a result either way.\n"
+    )
+    return md
+
+
 def _extras_md(extras) -> list:
     """The optional leaderboard sections: objective, zero-cost proxies, budget."""
     md: list = []
@@ -701,6 +781,9 @@ def _extras_md(extras) -> list:
         for r in ob["pareto_front"]:
             fl = "-" if r["flops"] is None else f"{r['flops']:,}"
             md.append(f"| {r['family']} | {r['val_mean']} | {r['params']:,} | {fl} |")
+    dc = (extras or {}).get("diffusion")
+    if dc:
+        md += _diffusion_md(dc)
     zc = (extras or {}).get("zero_cost_proxies")
     if zc:
         md.append("\n## Zero-cost proxies (information only, nothing was pruned)\n")

@@ -102,6 +102,11 @@ def test_promote_clone_compare_resume_delete(tr):
     with pytest.raises(ServiceError, match="no checkpoint"):
         (t.path(b["id"]) / "last.pt").unlink()
         t.resume(b["id"])
+    # BUG-051: stopped before its first epoch ended: nothing to lose, it starts from epoch 1
+    (t.path(b["id"]) / "metrics.jsonl").write_text('{"epoch": 1, "tra')
+    r = _wait(t, t.resume(b["id"])["id"])
+    assert r["status"] == "succeeded" and r["epochs_done"] == 2
+    assert [x["epoch"] for x in trials.read_metrics(t.path(b["id"]))["rows"]] == [1, 2]
     assert t.delete(a["id"]) == {"deleted": a["id"]}
     with pytest.raises(ServiceError, match="unknown trial"):
         t.get(a["id"])

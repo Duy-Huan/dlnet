@@ -129,6 +129,7 @@ OUTPUTS = {
     "dlnet_trial_compare": out({"markdown": S}),
     "dlnet_trial_control": out(),
     "dlnet_sweep": out(),
+    "dlnet_study": out({"id": S, "status": S, "analysis": O}),
     "dlnet_predict": out({**JOB, "predictions": S, "bytes": {"type": ["integer", "null"]}}),
     "dlnet_paper": out({**JOB, "output": S}),
     "dlnet_archive": out({"path": S, "bytes": I}, ["path"]),
@@ -182,6 +183,8 @@ DESIGN_ARGS = {**DATA_ARGS,
           "rung_score": {**S, "enum": ["val", "tse", "val+tse"], "description": "how successive halving ranks "
                          "a rung: validation, training speed estimate, or both"},
           "rungs": {**S, "description": "epochs at the end of each rung, e.g. 1,4,12,30"},
+          "dse": {**S, "description": "design space exploration at library scale (off by default): all, or a "
+                  "comma list of predictor, bohb, lc, qd, motifs; writes search_report.json"},
           "per_family": I, "seed": I, "cv_splits": I, "max_params": I,
           "device": {**S, "description": "auto | cpu | cuda | cuda:1 | mps"}, "threads": I,
           "papers": {**A, "items": S, "description": "paper cards (.yaml) or folders of cards in the workspace"},
@@ -364,6 +367,29 @@ TOOLS = [
           "confirm_upload": {**B, "description": "start with backends containing colab: must be true. Without it "
                              "nothing is uploaded and the estimate is returned"},
           "promote_best": B}, [], RW),
+    tool("dlnet_study", "Take a design apart: ablation with paired statistics, and motifs of the best designs",
+         "Defend a design: which part gives the gain, and is the gain real. `action`: plan (the variants of a "
+         "package or run folder: remove a module, replace it by the plain op of the same kind and shape, shrink "
+         "it; nothing is trained), start (trains the original and every variant with the recipe, data, split and "
+         "seeds of the original, as ordinary trials; runs in the server, poll with show; the same call again goes "
+         "on where a stopped study was), show (progress + the table), export (study.json, study.md, study.tex), "
+         "cancel, list, motifs (ops, op pairs and skips that recur in the top-K of the stored runs, per data kind, "
+         "with counts and a Wilson interval; fewer than `min_runs` runs of a kind: 'too few runs', no ranking). "
+         "The table gives per variant the mean difference to the original on the VALIDATION score, its sd over "
+         "the seeds, a paired effect size, a paired t test with Holm over all variants, parameters and FLOPs; "
+         "a difference inside the noise is 'not distinguishable', never a win; a difference identical on every seed is 'constant difference' (no test possible), equal scores 'identical scores'; plan returns min_effect, the smallest |difference|/sd the seeds and variants can detect. An ablation shows what happens "
+         "when the part is gone in THIS network and claims nothing more; differences between parts do not add up. "
+         "The test score is reported, never used to decide.",
+         {"action": {**S, "enum": ["plan", "start", "show", "export", "cancel", "list", "motifs"], "default": "list"},
+          "package": {**S, "description": "plan, start: a package folder or the run folder of dlnet_design (its top package)"},
+          "data": S, "target": S, "x_key": S, "y_key": S, "epochs": {**I, "description": "epochs of EVERY network (default: the recipe of the package)"},
+          "seeds": {**I, "default": 5, "description": "seeds per network, at least 3"},
+          "max_variants": {**I, "default": 24, "description": "variants beyond this are listed as 'not run'"},
+          "only": {**A, "items": S, "description": "train only variants of these ops"}, "rank": {**I, "default": 1},
+          "name": {**S, "description": "start: study name (default: made from the settings, so the same call goes on)"},
+          "study": {**S, "description": "show, export, cancel: the study name"},
+          "runs": {**A, "items": S, "description": "motifs: run folders (default: runs/)"},
+          "min_runs": {**I, "default": 5}, "top": {**I, "default": 15}}, [], RW),
     tool("dlnet_predict", "Predict with a trained baseline",
          "Run the package's predict.py on new data (same columns / shape as the training data, labels not "
          "needed) and write the predictions (.npy, or .csv). Background job.",

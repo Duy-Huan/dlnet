@@ -140,6 +140,59 @@ class LabTools:
                 "cancel": lambda: sw.cancel(sid), "promote": lambda: sw.promote(sid),
                 "delete": lambda: sw.delete(sid)}[act]()  # fmt: skip
 
+    def tool_study(self, a, progress, cancelled):
+        from . import study_motifs, study_stats
+
+        act, st = a.get("action", "list"), self.studies
+        if act == "list":
+            return {"studies": st.listing()}
+        if act == "motifs":
+            roots = [str(self.ws.path(r, must_exist=True)) for r in a.get("runs") or []] or [
+                str(self.ws.root / "runs")
+            ]
+            res = study_motifs.analyze(
+                study_motifs.scan(roots), int(a.get("min_runs", study_motifs.MIN_RUNS))
+            )
+            folder = self.ws.root / "studies" / "motifs"
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "motifs.md").write_text(
+                study_motifs.markdown(res, int(a.get("top", 15))), encoding="utf-8"
+            )
+            (folder / "motifs.tex").write_text(
+                study_motifs.latex_table(res, int(a.get("top", 15))), encoding="utf-8"
+            )
+            return {**res, "markdown": study_motifs.markdown(res, int(a.get("top", 15)))}
+        if act in ("plan", "start"):
+            hp = {
+                k: a[k]
+                for k in ("target", "x_key", "y_key", "epochs")
+                if a.get(k) not in (None, "")
+            }
+            self._check_hp_epochs(hp)
+            if not a.get("package"):
+                raise ServiceError(f"{act} needs `package`", error_id="E-ARGS-INVALID")
+            args = (
+                a["package"],
+                hp,
+                int(a.get("seeds", 5)),
+                int(a.get("max_variants", 24)),
+                a.get("only") or None,
+            )
+            if act == "plan":
+                return st.plan(*args, rank=int(a.get("rank", 1)))
+            if not a.get("data"):
+                raise ServiceError("start needs `data`", error_id="E-ARGS-INVALID")
+            return st.start(
+                args[0], a["data"], *args[1:], name=a.get("name"), rank=int(a.get("rank", 1))
+            )
+        if not a.get("study"):
+            raise ServiceError(f"{act} needs `study`", error_id="E-ARGS-INVALID")
+        name = a["study"]
+        if act == "show":
+            g = st.get(name)
+            return {**g, "markdown": study_stats.markdown(g["study"], g["analysis"])}
+        return {"export": lambda: st.export(name), "cancel": lambda: st.cancel(name)}[act]()
+
     @staticmethod
     def _rank_of(g: dict) -> dict:
         return {"ranking": g["ranking"], "unranked": g["unranked"]}

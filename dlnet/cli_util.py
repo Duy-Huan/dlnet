@@ -122,11 +122,8 @@ def log(message: str = "") -> None:
 
 
 @contextlib.contextmanager
-def logs_to_stderr(enabled: bool = True):
+def logs_to_stderr():
     """Send everything printed to stdout by the library (core, search, ...) to stderr."""
-    if not enabled:
-        yield
-        return
     with contextlib.redirect_stdout(sys.stderr):
         yield
 

@@ -22,6 +22,9 @@ on:
       - scripts/verify_v21.py
       - dlnet/paper_import/**
       - scripts/verify_v18.py
+      - dlnet/diffusion.py
+      - dlnet/zoo/ops_diffusion.py
+      - scripts/verify_diffusion.py
       - scripts/bench_import.py
       - scripts/verify_hsi.py
       - scripts/verify_next.py
@@ -402,3 +405,24 @@ jobs:
       - name: Compare outputs
         run: python scripts/verify_cst.py --cst /tmp/CST
 
+  verify-diffusion:
+    # v2.13.0 diffusion: the DDIM sampler and the EMA against ermongroup/ddim (MIT) and the DiT block, final layer
+    # and positional embedding against facebookresearch/DiT (CC-BY-NC: run on this runner only, never copied into
+    # DLNet), both pinned and cloned, not installed
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Reference code (pinned; cloned, not installed)
+        run: |
+          git clone -q https://github.com/ermongroup/ddim /tmp/ddim && git -C /tmp/ddim checkout -q e8df66c
+          git clone -q https://github.com/facebookresearch/DiT /tmp/DiT && git -C /tmp/DiT checkout -q ed81ce2
+      - name: Install DLNet (CPU torch) and timm
+        run: |
+          pip install "torch<2.16" torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install -e . numpy timm
+      - name: Compare outputs
+        run: python scripts/verify_diffusion.py --ddim /tmp/ddim --dit /tmp/DiT

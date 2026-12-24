@@ -1,0 +1,402 @@
+"""Design studies: take a designed network apart and say, with statistics, what happens (v2.15.0).
+
+`dlnet study ablate` takes a package (or the run folder of `dlnet design`, its top-K package), makes
+one package per variant (`study_variants.py`: remove a module, replace it by the plain op of the
+same kind and shape, shrink it) and trains the original and every variant for the same number of
+epochs, with the recipe (lr, wd, batch), data, split and seeds of the original, as ordinary trials
+(`trials.py`: the training loop is `train.py` of the package, nothing new). The numbers, the verdict
+and the tables are `study_stats.py`.
+
+    <workspace>/studies/<name>/state.json      the scheduler state: what is planned, which trial is which
+    <workspace>/studies/<name>/variants/<id>/  the package of the original (`original`) and of each variant
+    <workspace>/studies/<name>/study.json|md|tex   the results, written when the study ends and by `export`
+
+A study is resumable: the name is made from the package, the data and every setting, so the same
+command finds its folder and goes on. A trial that was running when the process stopped is resumed
+from its checkpoint (`last.pt`), or trained again when it has none; a trial that finished is never
+trained twice. A variant that crashes is listed `failed`; when the ORIGINAL does not train the study
+stops at once (there is nothing to compare with). An ablation shows what happens when the part is
+gone in this network; the texts it writes claim nothing more (`study_stats.notes`).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import re
+import shutil
+import threading
+import time
+from pathlib import Path
+
+from . import jsonsafe, manifest, standalone, study_stats, study_variants
+from .service import NAME, ServiceError
+from .trials import FINAL, IGNORE, Trials, _read, _write
+from .zoo import core, cost
+
+DIR = "studies"
+MIN_SEEDS = study_stats.MIN_SEEDS
+DEFAULT_SEEDS = 5
+DEFAULT_MAX_VARIANTS = 24
+MAX_TRIALS = 400  # trainings one study may ask for (a larger one: fewer seeds or --max-variants)
+MAX_ATTEMPTS = 3  # a trial that was lost this many times is given up
+# train.py flags a study passes on to every trial (the seed is the study's own, lr / wd / batch only
+# when the caller asks: the default is the recipe the design searched, which every package carries)
+HP_KEYS = ("target", "x_key", "y_key", "cube_key", "gt_key", "gt", "epochs", "device", "amp", "lr", "wd", "batch")  # fmt: skip
+METRIC = "validation score (higher is better)"
+
+
+def _bad(text: str, error_id: str = "E-ARGS-INVALID") -> ServiceError:
+    return ServiceError(text, error_id=error_id)
+
+
+class Studies:
+    """The studies of a workspace. Like `Sweeps`, `advance()` is the whole scheduler: safe to call
+    from anywhere, any number of times, so a CLI, a server or a restarted process picks up the same
+    study."""
+
+    def __init__(self, trials: Trials):
+        self.trials, self.ws = trials, trials.ws
+        self.dir = self.ws.root / DIR
+        self.lock = threading.RLock()
+        self._drivers: dict[str, threading.Thread] = {}
+        self.poll = 2.0
+
+    # ------------------------------------------------------------------ the package and the plan
+
+    def source(self, path: str, rank: int = 1) -> tuple[Path, dict]:
+        """`(package folder, its config)` of a package, or of the package `rank` of a run folder."""
+        p = self.ws.path(path, must_exist=True)
+        if not (p / "config.yaml").exists() and (p / "leaderboard.json").exists():
+            rows = (_read(p / "leaderboard.json") or {}).get("top_k") or []
+            hit = next((r for r in rows if r.get("rank") == rank), None)
+            if hit is None:
+                raise _bad(
+                    f"{self.ws.rel(p)}/leaderboard.json has no package of rank {rank}",
+                    "E-PACKAGE-INVALID",
+                )
+            p = p / hit["name"]
+        cfg = _read(p / "config.yaml")
+        if cfg is None or not (p / "train.py").exists():
+            raise _bad(
+                f"{self.ws.rel(p)} is not a package or a run folder (a package has config.yaml and "
+                "train.py, a run folder has leaderboard.json)", "E-PACKAGE-INVALID")  # fmt: skip
+        if not (cfg.get("arch") or {}).get("spec"):
+            raise _bad(
+                f"{self.ws.rel(p)} has no zoo spec (arch.spec in config.yaml): only a network made of "
+                "zoo modules can be taken apart", "E-PACKAGE-INVALID")  # fmt: skip
+        return p, cfg
+
+    @staticmethod
+    def _epochs(cfg: dict, hparams: dict) -> int:
+        return int(hparams.get("epochs") or (cfg.get("recipe") or {}).get("epochs") or 100)
+
+    @staticmethod
+    def _cost(cfg: dict, spec) -> dict:
+        arch = {**cfg["arch"], "spec": spec}
+        inp = arch["input"]
+        return cost.estimate(
+            core.build_model, arch, cfg["in_dim"], cfg["out_dim"], inp["dims"], kind=inp["kind"]
+        )
+
+    def variants(self, cfg: dict, max_variants: int, only) -> list[dict]:
+        arch = cfg["arch"]
+        vs = study_variants.limit(
+            study_variants.variants(arch["spec"], arch["input"]["kind"], arch["input"]["dims"]),
+            max_variants, only)  # fmt: skip
+        for v in vs:
+            c = self._cost(cfg, v["spec"]) if v["status"] == "ok" else {}
+            v["params"], v["flops"] = c.get("params"), c.get("flops")
+        return vs
+
+    def plan(self, package: str, hparams: dict | None = None, seeds: int = DEFAULT_SEEDS,
+             max_variants: int = DEFAULT_MAX_VARIANTS, only=None, rank: int = 1) -> dict:  # fmt: skip
+        """What a study would do, without training: the variants (with the reason of those that do not
+        build), the seeds and the number of trials."""
+        if seeds < MIN_SEEDS:
+            raise _bad(f"a paired test needs at least {MIN_SEEDS} seeds, not {seeds}")
+        pkg, cfg = self.source(package, rank)
+        hp = dict(hparams or {})
+        vs = self.variants(cfg, max_variants, only)
+        base = self._cost(cfg, cfg["arch"]["spec"])
+        n_ok = sum(v["status"] == "ok" for v in vs)
+        if (n_ok + 1) * seeds > MAX_TRIALS:
+            raise _bad(f"{(n_ok + 1) * seeds} trainings is more than the limit of {MAX_TRIALS}: use fewer "
+                       "--seeds, a lower --max-variants, or --only", "E-LIMIT")  # fmt: skip
+        ranked = (cfg.get("search_result") or {}).get("epochs_used")
+        return {"package": self.ws.rel(pkg), "seeds": list(range(seeds)), "epochs": self._epochs(cfg, hp),
+                "ranked_epochs": ranked, "original": {"params": base["params"], "flops": base["flops"]},
+                "variants": [{k: v for k, v in x.items() if k != "spec"} for x in vs],
+                "trials": (n_ok + 1) * seeds, "min_effect": study_stats.min_effect(seeds, n_ok),
+                "weak": study_stats.weak_words(seeds, n_ok)}  # fmt: skip
+
+    # ------------------------------------------------------------------ start / records
+
+    def path(self, name: str) -> Path:
+        if not NAME.match(str(name)):
+            raise _bad(
+                f"{name!r} is not a study name (letters, digits, '.', '_', '-')", "E-PATH-REFUSED"
+            )
+        d = self.dir / name
+        if not (d / "state.json").exists():
+            raise _bad(f"unknown study {name!r} (see `dlnet study list`)", "E-NOT-FOUND")
+        return d
+
+    def _make_package(self, src: Path, dst: Path, cfg: dict, v: dict | None) -> None:
+        """A copy of the package; for a variant its spec, and `model.py` written again from it."""
+        shutil.copytree(src, dst, ignore=IGNORE)
+        if v is not None:
+            new = json.loads((dst / "config.yaml").read_text(encoding="utf-8"))
+            new["arch"].update(spec=v["spec"], flops=v["flops"],
+                               study={"variant": v["id"], "change": v["text"]})  # fmt: skip
+            new["arch"].pop("params", None)
+            (dst / "config.yaml").write_text(jsonsafe.dumps(new, indent=2), encoding="utf-8")
+            standalone.convert(dst, log=lambda *_: None)
+        manifest.seal(dst)
+
+    def start(self, package: str, data: str, hparams: dict | None = None, seeds: int = DEFAULT_SEEDS,
+              max_variants: int = DEFAULT_MAX_VARIANTS, only=None, name: str | None = None, slots: int = 1,
+              rank: int = 1, driver: bool = True) -> dict:  # fmt: skip
+        """Make the study (or find it, when this call was made before) and start training. Returns
+        the study as `get` does."""
+        plan = self.plan(package, hparams, seeds, max_variants, only, rank)
+        src, cfg = self.source(package, rank)
+        data_rel = self.ws.rel(self.ws.path(data, must_exist=True))
+        hp = {k: v for k, v in (hparams or {}).items() if k in HP_KEYS and v not in (None, "")}
+        hp["epochs"] = plan["epochs"]
+        key = hashlib.sha1(json.dumps({"spec": core.signature(cfg["arch"]["spec"]), "data": data_rel,
+                                       "hp": hp, "seeds": seeds, "max": max_variants,
+                                       "only": sorted(only or [])}, sort_keys=True).encode()).hexdigest()  # fmt: skip
+        name = name or f"ab-{re.sub(r'[^A-Za-z0-9._-]', '_', src.name)[:60]}-{key[:8]}"
+        if not NAME.match(name):
+            raise _bad(
+                "a study name is 1-100 characters of letters, digits, '.', '_' and '-'",
+                "E-PATH-REFUSED",
+            )
+        d = self.dir / name
+        with self.lock:
+            old = _read(d / "state.json")
+            if old is not None:
+                if old["key"] != key:
+                    raise _bad(f"study {name!r} was made with other settings: choose another --name, or "
+                               "leave --name out to get a study of these settings", "E-EXISTS")  # fmt: skip
+                if old["status"] in ("failed", "cancelled"):
+                    for it in old["items"]:  # asked again on purpose: try what did not finish
+                        if it["error"] or (it["trial"] and old["status"] == "cancelled"):
+                            it.update(error=None, attempts=0)
+                    old.update(status="running", error=None, finished=None)
+                    _write(d / "state.json", old)
+            else:
+                self._create(
+                    d, name, key, src, cfg, plan, data_rel, hp, seeds, max_variants, only, slots
+                )
+        if driver:
+            self._drive(name)
+        return self.get(name)
+
+    def _create(self, d, name, key, src, cfg, plan, data_rel, hp, seeds, max_variants, only, slots):
+        shutil.rmtree(
+            d, ignore_errors=True
+        )  # a folder without state.json is a build that was cut short
+        vs = self.variants(cfg, max_variants, only)
+        (d / "variants").mkdir(parents=True)
+        self._make_package(src, d / "variants" / "original", cfg, None)
+        for v in vs:
+            if v["status"] == "ok":
+                self._make_package(src, d / "variants" / v["id"], cfg, v)
+        ids = ["original", *(v["id"] for v in vs if v["status"] == "ok")]
+        items = [{"variant": i, "seed": s, "trial": None, "error": None, "attempts": 0}
+                 for s in range(seeds) for i in ids]  # fmt: skip
+        state = {"id": name, "kind": "ablate", "key": key, "created": time.time(), "status": "running",
+                 "error": None, "finished": None, "package": plan["package"], "data": data_rel,
+                 "hparams": hp, "seeds": plan["seeds"], "slots": max(1, int(slots)),
+                 "epochs": plan["epochs"], "ranked_epochs": plan["ranked_epochs"],
+                 "original": plan["original"], "max_variants": max_variants, "only": sorted(only or []),
+                 "variants": [{k: v for k, v in x.items() if k != "spec"} for x in vs], "items": items}  # fmt: skip
+        _write(d / "state.json", state)
+
+    # ------------------------------------------------------------------ the scheduler
+
+    def _drive(self, name: str) -> None:
+        with self.lock:
+            t = self._drivers.get(name)
+            if t and t.is_alive():
+                return
+
+            def loop():
+                while True:
+                    try:
+                        if self.advance(name)["status"] != "running":
+                            return
+                    except ServiceError:
+                        return
+                    except Exception as e:  # noqa: BLE001 - say why the study stopped, never die silently
+                        self._stop(
+                            name, "failed", f"the study driver stopped: {type(e).__name__}: {e}"
+                        )
+                        return
+                    time.sleep(self.poll)
+
+            self._drivers[name] = threading.Thread(target=loop, daemon=True, name=f"study-{name}")
+            self._drivers[name].start()
+
+    def _stop(self, name: str, status: str, error: str | None) -> None:
+        with self.lock, contextlib.suppress(Exception):
+            d = self.path(name)
+            s = _read(d / "state.json")
+            if s and s["status"] == "running":
+                s.update(status=status, error=error, finished=time.time())
+                _write(d / "state.json", s)
+
+    def _begin(self, d: Path, s: dict, it: dict, hp: dict) -> bool:
+        """Start the trial of one item; False when it cannot start (the item carries the error)."""
+        try:
+            t = self.trials.start(
+                f"{DIR}/{s['id']}/variants/{it['variant']}", s["data"], {**hp, "seed": it["seed"]},
+                title=f"{s['id']} - {it['variant']} - seed {it['seed']}")  # fmt: skip
+        except ServiceError as e:
+            it["error"] = str(e)
+            return False
+        it["trial"] = t["id"]
+        return True
+
+    def advance(self, name: str) -> dict:
+        """Start what can start, resume what was lost, notice what ended, finish the study."""
+        with self.lock:
+            d = self.path(name)
+            s = _read(d / "state.json")
+            if s["status"] != "running":
+                return s
+            hp = {k: v for k, v in s["hparams"].items() if k in HP_KEYS}
+            live = 0
+            for it in s["items"]:
+                if not it["trial"]:
+                    continue
+                t = self.trials.get(it["trial"])
+                if t["status"] not in FINAL:
+                    live += 1
+                elif t["status"] in ("lost", "cancelled"):
+                    it["attempts"] += 1
+                    if it["attempts"] >= MAX_ATTEMPTS:
+                        it["error"] = f"the trial was stopped {it['attempts']} times"
+                    elif (self.trials.path(it["trial"]) / "last.pt").exists():
+                        self.trials.resume(it["trial"])
+                        live += 1
+                    else:
+                        it["trial"] = None  # no checkpoint: it is trained again from the start
+            for it in s["items"]:
+                if live >= s["slots"]:
+                    break
+                if not it["trial"] and not it["error"]:
+                    live += self._begin(d, s, it, hp)
+            self._settle(s)
+            _write(d / "state.json", s)
+            if s["status"] != "running":
+                self.export(name)
+            return s
+
+    def _settle(self, s: dict) -> None:
+        """Fail the study when the original cannot train; finish it when every item is decided."""
+        states = {
+            id(it): (self.trials.get(it["trial"])["status"] if it["trial"] else None)
+            for it in s["items"]
+        }
+        for it in s["items"]:
+            if it["variant"] == "original" and (it["error"] or states[id(it)] == "failed"):
+                why = (
+                    it["error"]
+                    or self.trials.get(it["trial"])["error"]
+                    or "see the log of its trial"
+                )
+                for o in s["items"]:
+                    if o["trial"] and states[id(o)] not in FINAL:
+                        self.trials.cancel(o["trial"])
+                s.update(status="failed", finished=time.time(),
+                         error=f"the original did not train (seed {it['seed']}): {why}; there is nothing to compare with")  # fmt: skip
+                return
+        if all(it["error"] or states[id(it)] in FINAL for it in s["items"]):
+            s.update(status="done", finished=time.time())
+
+    def cancel(self, name: str) -> dict:
+        with self.lock:
+            d = self.path(name)
+            s = _read(d / "state.json")
+            if s["status"] == "running":
+                s.update(status="cancelled", finished=time.time())
+                _write(d / "state.json", s)
+                for it in s["items"]:
+                    if it["trial"] and self.trials.get(it["trial"])["status"] not in FINAL:
+                        self.trials.cancel(it["trial"])
+            return self.get(name)
+
+    # ------------------------------------------------------------------ reading
+
+    def _runs(self, s: dict) -> tuple[dict, dict, int]:
+        """`(runs, failed, finished)`: the scores of the trials that succeeded, the reasons of those
+        that did not, and how many items are decided."""
+        runs: dict = {}
+        failed: dict = {}
+        decided = 0
+        for it in s["items"]:
+            t = self.trials.get(it["trial"]) if it["trial"] else None
+            status = t["status"] if t else None
+            fin = (t or {}).get("final") or {}
+            val = (fin.get("val") or {}).get("score", (t or {}).get("best_val"))
+            if status == "succeeded" and val is not None:
+                runs.setdefault(it["variant"], {})[it["seed"]] = {
+                    "val": float(val),
+                    "test": (fin.get("test") or {}).get("score"),
+                }
+            elif status == "succeeded":
+                failed.setdefault(it["variant"], {})[it["seed"]] = (
+                    "the training ended without a validation score"
+                )
+            elif it["error"] or status == "failed":
+                msg = it["error"] or (t or {}).get("error") or "the training failed"
+                failed.setdefault(it["variant"], {})[it["seed"]] = msg
+            else:
+                continue
+            decided += 1
+        return runs, failed, decided
+
+    def get(self, name: str) -> dict:
+        d = self.path(name)
+        s = (
+            self.advance(name)
+            if (_read(d / "state.json") or {}).get("status") == "running"
+            else _read(d / "state.json")
+        )
+        runs, failed, decided = self._runs(s)
+        res = study_stats.analyze(s["variants"], runs, failed, s["seeds"])
+        for row in res["variants"]:
+            row["failed_seeds"] = failed.get(row["id"], {})
+        return {**s, "progress": {"decided": decided, "total": len(s["items"])}, "study": self._meta(s),
+                "analysis": res}  # fmt: skip
+
+    @staticmethod
+    def _meta(s: dict) -> dict:
+        return {"package": s["package"], "data": s["data"], "epochs": s["epochs"], "ranked_epochs": s["ranked_epochs"],
+                "metric": METRIC, "params": s["original"]["params"], "flops": s["original"]["flops"]}  # fmt: skip
+
+    def listing(self) -> list[dict]:
+        out = []
+        for f in sorted(self.dir.glob("*/state.json"), reverse=True):
+            s = _read(f)
+            if isinstance(s, dict) and s.get("id") == f.parent.name:
+                _, _, decided = self._runs(s)
+                out.append({"id": s["id"], "status": s["status"], "package": s["package"], "data": s["data"],
+                            "created": s["created"], "decided": decided, "total": len(s["items"])})  # fmt: skip
+        return out
+
+    def export(self, name: str) -> dict:
+        """Write study.json, study.md and study.tex into the study folder; returns their paths."""
+        d = self.path(name)
+        g = self.get(name)
+        res = g["analysis"]
+        keep = ("id", "status", "error", "created", "finished", "package", "data", "hparams", "seeds", "epochs",
+                "ranked_epochs", "original", "study")  # fmt: skip
+        (d / "study.json").write_text(jsonsafe.dumps({**{k: g[k] for k in keep}, "analysis": res}, indent=2), encoding="utf-8")  # fmt: skip
+        (d / "study.md").write_text(study_stats.markdown(g["study"], res), encoding="utf-8")
+        (d / "study.tex").write_text(study_stats.latex_table(g["study"], res, label=f"tab:{re.sub(r'[^A-Za-z0-9]', '', name)}"), encoding="utf-8")  # fmt: skip
+        return {k: self.ws.rel(d / f"study.{k}") for k in ("json", "md", "tex")}

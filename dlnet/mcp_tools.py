@@ -74,6 +74,7 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
         self._jobs: service.Jobs | None = None
         self._trials = None
         self._sweeps = None
+        self._studies = None
         self._colab = None
         self._lock = threading.Lock()  # workspace / jobs creation
         self._torch = threading.Lock()  # one in-process torch tool at a time
@@ -124,6 +125,16 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
             if self._sweeps is None:
                 self._sweeps = Sweeps(tr)
             return self._sweeps
+
+    @property
+    def studies(self):
+        from .study import Studies
+
+        tr = self.trials
+        with self._lock:
+            if self._studies is None:
+                self._studies = Studies(tr)
+            return self._studies
 
     def close(self) -> None:
         if self._colab is not None:
@@ -427,7 +438,7 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
                  "target": "--target", "plugin": "--plugin", "device": "--device", "threads": "--threads",
                  "zoo": "--zoo", "evolve": "--evolve", "per_family": "--per-family", "seed": "--seed",
                  "cv_splits": "--cv-splits", "max_params": "--max-params", "rung_score": "--rung-score",
-                 "rungs": "--rungs", "task": "--task", "x_key": "--x-key",
+                 "rungs": "--rungs", "dse": "--dse", "task": "--task", "x_key": "--x-key",
                  "y_key": "--y-key", "cube_key": "--cube-key", "gt_key": "--gt-key", "patch": "--patch",
                  "pca": "--pca", "split": "--split", "scale": "--scale", "sr_patch": "--sr-patch",
                  "degrade": "--degrade"}  # fmt: skip

@@ -14,6 +14,15 @@ The tool is for internal use, so **licenses are not considered** when taking mod
 | [qubvel-org/segmentation_models_pytorch](https://github.com/qubvel-org/segmentation_models_pytorch) (segmentation decoders) | PyPI `segmentation-models-pytorch==0.6.0` | MIT |
 | [Project-MONAI/MONAI](https://github.com/Project-MONAI/MONAI) (2-D/3-D medical imaging) | PyPI `monai==1.6.1` | Apache-2.0 |
 
+## Algorithms read for v2.14.0 (design space exploration; code under `ref/optimazeDL/official_code/`, not copied into `dlnet/`)
+
+| Source | Commit read | License | Used for |
+|---|---|---|---|
+| [naszilla/bananas](https://github.com/naszilla/bananas) (BANANAS, arXiv:1910.11858) | `e2c12ade9e290e309e206fc3c8f97a373a136a81` | Apache-2.0 | `acquisition_functions.py` `its` (independent Thompson sampling, eq. 5.5) and `meta_neural_net.py` (dense predictor, Adam lr 0.01, 200 epochs, batch 32): `dlnet/dse.py` |
+| [automl/HpBandSter](https://github.com/automl/HpBandSter) (BOHB, arXiv:1807.01774) | `0ec0ce23448ae7f27c0868b35a7086bc6d0fba2a` | BSD-3-Clause | `config_generators/bohb.py` (top 15 %, random fraction 1/3, min points = dim + 1, bandwidth floor 1e-3, the l / g criterion): `dlnet/dse.py` |
+| [statsmodels/statsmodels](https://github.com/statsmodels/statsmodels) | `d8aa0ff5633500cb978a57bd9c8104dab4741c0a` | BSD-3-Clause | the product kernel of `KDEMultivariate` (`gpke`, Gaussian and Aitchison-Aitken kernels, the normal-reference bandwidth) that HpBandSter uses; re-written in numpy because statsmodels is not a dependency |
+| Domhan, Springenberg, Hutter, IJCAI 2015 (paper only, `ref/optimazeDL/hp_learning-curve-extrapolation-domhan_ijcai2015.pdf`) | - | - | the pow3 learning curve (Table 1); one least-squares fit instead of their MCMC ensemble |
+
 ## Ported into the zoo
 
 | Source | Original class | Op in the zoo |
@@ -659,3 +668,21 @@ What the M14 check **found and fixed**: the old CBAM had a bias in the MLP and n
 ## Old families converted into recipes (M12)
 
 `library.py`, `array_lib.py`, `hsi_lib.py` and `blocks.py` were removed; every family is now a recipe generating a zoo spec (`dlnet/zoo/families.py`). The recipes' parameter counts versus the old version with the same configuration (width 16, depth 2): **22/33 families exactly equal**; the rest differ by ≤ 10% because of known differences (`ft_transformer`, `vit`, `ts_transformer`, `spec_transformer`: the zoo's transformer layer has no bias in LayerNorm/attention following cortex, −5% to −7%; `moe_mlp` +10%: each expert no longer has its own head but one shared head reads the mixture; `tcn` −0.9%; `fcn` +0.8%; `convnext2d` +0.3%; `densenet`, `hybridsn` ≈ 0%). The equal numbers are pinned in `tests/test_cost.py::test_family_param_counts_match_the_earlier_libraries`.
+
+## v2.13.0: diffusion blocks (package `diffusion-sr`)
+
+| Source | Commit | Licence | Use |
+|---|---|---|---|
+| ermongroup/ddim (DDIM, Song et al. 2021) | `e8df66cf02e457719930748b5c26e37e3126dfdd` | MIT | `generalized_steps` and `EMAHelper` are the numerical reference of `dlnet/diffusion.py`; formulas (eq. 12, eq. 16) written from the paper and compared, not copied |
+| hojonathanho/diffusion (DDPM, Ho et al. 2020) | `1e0dceb3b3495bbe19116a5e1b3596cd0706c543` | none in the repository | read only for the schedule, the posterior and the residual/attention block layout; **no code copied** |
+| SR3 (Saharia et al., arXiv 2104.07636) | paper only | n/a | conditional training, gamma sampling (sec. 2.4), L1 loss; written from the paper |
+| facebookresearch/DiT (Peebles and Xie, 2023) | `ed81ce2229091fd4ecc9a223645f95cf379d582b` | CC-BY-NC 4.0 | **no code copied**; `dit_block`, `dit_final`, `dit_patchify` are written from the paper and compared at run time with a temporary clone |
+
+Cross-check (`scripts/verify_diffusion.py`, CI job `verify-diffusion` in `verify-modern.yml`; tolerance stated by the script: 1e-9 for closed forms in float64, 1e-5 relative to max|reference| for the sampler in float32). Results:
+
+- Beta schedule, gamma, `q_sample`: difference 0. Posterior mean 3e-14, variance 3e-18.
+- DDIM sampler (`dlnet.diffusion.ddim_sample`) against `generalized_steps` of ermongroup/ddim with the same model and noise: 1, 10, 20 and 50 steps, eta 0 and 1, largest difference 4.8e-7 to 3.4e-4 (within the tolerance). The sub-sequence `tau` equals the official `range(0, T, T // S)` when S divides T.
+- EMA (`diffusion.EMA`, decay only) against `EMAHelper`: difference 0.
+- `dit_block` (hidden 32 and 48, `diff_adaln_zero` weights named as in DiT), `dit_final` with unpatchify and the 2-D sin-cos position embedding (`dit_patchify`) against the DiT code, weights copied: 0.0, 2.4e-7 and 0.0.
+
+**Not cross-checked** (no runnable licensed original, or only the paper): the sinusoidal time embedding (`diff_time_embed`) against the TensorFlow code, `diff_resblock`, `diff_unet` and their attention against the unlicensed DDPM TensorFlow code, the SR3 gamma sampling and loss, the EMA warm-up ramp `min(mu, (1+n)/(10+n))`, and everything on a CUDA GPU.

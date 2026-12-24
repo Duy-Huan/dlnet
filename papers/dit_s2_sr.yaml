@@ -1,0 +1,31 @@
+# DiT-S/2 (Peebles & Xie, "Scalable Diffusion Models with Transformers", ICCV 2023, arXiv:2212.09748) as the
+# noise-prediction network of a conditional diffusion model for hyperspectral super-resolution, written from the
+# paper (sec. 3.2, table 1: DiT-S has hidden size 384, 12 blocks, 6 heads; patch size p = 2), fidelity level C.
+# The DiT code (facebookresearch/DiT) is CC-BY-NC, so it was read for the weight names only, not copied;
+# scripts/verify_diffusion.py compares the block with it when a checkout is given.
+# Stated differences from the paper:
+#   - the input is the packed [y_t | upsampled cube | gamma] (2 x 8 + 1 channels) at the high-resolution tile
+#     (16x16), not a 32x32x4 VAE latent; the patch embedding is a strided convolution from the 384 stem channels,
+#     not from the input channels, and the timestep embedding also receives the spectral mean of the condition;
+#   - the label embedding and classifier-free guidance of DiT are not used, the learned-sigma output is not used;
+#   - the noise level gamma (SR3) replaces the integer timestep.
+paper:
+  name: DiT-S/2
+  title: Scalable Diffusion Models with Transformers
+  venue: ICCV 2023
+  url: https://arxiv.org/abs/2212.09748
+  reported: []          # DiT-S/2: 33M parameters and 6.06 Gflops at 256x256 in the paper; not comparable here
+
+input: {kind: map, dims: [17, 16, 16]}
+head: dense
+classes: 8
+
+blocks:
+  dit:
+    - {id: block, module: dit_block, args: {emb: 384, heads: 6, mlp_ratio: 4.0}}
+
+architecture:
+  - {id: time_embed, module: diff_time_embed, args: {width: 384, emb: 384, cond: 1}}
+  - {id: patchify, module: dit_patchify, args: {emb: 384, patch: 2}}
+  - {id: blocks, module: dit, repeats: 12}
+  - {id: final, module: dit_final, args: {emb: 384, patch: 2}}

@@ -3137,6 +3137,8 @@
     "cli:design:--data",
     "cli:design:--degrade",
     "cli:design:--device",
+    "cli:design:--diffusion-steps",
+    "cli:design:--dse",
     "cli:design:--evolve",
     "cli:design:--evolve-pop",
     "cli:design:--evolve-population",
@@ -3197,7 +3199,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_design DONE ok=74 bad=0"
+    "stdout contains: CLI_design DONE ok=76 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -3215,7 +3217,7 @@
     "lib.py"
    ],
    "tier": "automated",
-   "timeout": 342,
+   "timeout": 348,
    "title": "`dlnet design`: help, every subcommand and option is accepted"
   },
   {
@@ -3840,6 +3842,8 @@
     "cli:plan:--data",
     "cli:plan:--degrade",
     "cli:plan:--device",
+    "cli:plan:--diffusion-steps",
+    "cli:plan:--dse",
     "cli:plan:--evolve",
     "cli:plan:--evolve-pop",
     "cli:plan:--evolve-population",
@@ -3901,7 +3905,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_plan DONE ok=75 bad=0"
+    "stdout contains: CLI_plan DONE ok=77 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -3919,7 +3923,7 @@
     "lib.py"
    ],
    "tier": "automated",
-   "timeout": 345,
+   "timeout": 351,
    "title": "`dlnet plan`: help, every subcommand and option is accepted"
   },
   {
@@ -4266,6 +4270,60 @@
    "tier": "automated",
    "timeout": 240,
    "title": "`dlnet start`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:study",
+    "cli:study:--amp",
+    "cli:study:--batch",
+    "cli:study:--cube-key",
+    "cli:study:--data",
+    "cli:study:--device",
+    "cli:study:--epochs",
+    "cli:study:--gt",
+    "cli:study:--gt-key",
+    "cli:study:--jobs",
+    "cli:study:--json",
+    "cli:study:--lr",
+    "cli:study:--max-variants",
+    "cli:study:--min-runs",
+    "cli:study:--name",
+    "cli:study:--only",
+    "cli:study:--rank",
+    "cli:study:--seeds",
+    "cli:study:--target",
+    "cli:study:--top",
+    "cli:study:--wd",
+    "cli:study:--workspace",
+    "cli:study:--x-key",
+    "cli:study:--y-key",
+    "cli:study:action",
+    "cli:study:targets"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_study DONE ok=26 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-study",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" study",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet study`: help, every subcommand and option is accepted"
   },
   {
    "axes": {},
@@ -10863,6 +10921,7 @@
     "mcp:tool:dlnet_profile",
     "mcp:tool:dlnet_read_file",
     "mcp:tool:dlnet_skills",
+    "mcp:tool:dlnet_study",
     "mcp:tool:dlnet_sweep",
     "mcp:tool:dlnet_toolbox",
     "mcp:tool:dlnet_train",
@@ -25259,6 +25318,7 @@
     "ui:form:skills",
     "ui:form:standalone",
     "ui:form:start",
+    "ui:form:study",
     "ui:form:sweep",
     "ui:form:toolbox",
     "ui:form:trials",

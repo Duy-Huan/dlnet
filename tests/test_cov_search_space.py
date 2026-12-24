@@ -35,6 +35,9 @@ class FakeTrainer:
     def evaluate(self, split):
         return {"score": self.score}
 
+    def eval_cost(self, split="va"):
+        return 0.0
+
 
 def test_small_search_helpers():
     assert search._open({"dead": True, "cfg": {"family": "x"}}, None, None, [], quiet) is False

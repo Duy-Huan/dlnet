@@ -555,6 +555,8 @@ def s5() -> int:
     deadline = time.time() + P["timeout_s"]
 
     def start(argv):
+        nonlocal tb
+        tb += count_tracebacks(logf)  # of the process before: the next one writes the file anew
         return lib.spawn(argv, log=str(logf))
 
     proc = start(trained)
@@ -605,17 +607,25 @@ def s5() -> int:
                 timeout=max(60, int(deadline - time.time())),
             )
             tb += lib.TRACE in o
-    bad_status, inconsistent = 0, 0
+    lost, not_restarted, inconsistent = 0, 0, 0
     for d in trial_dirs():
-        st = trial_status(d)
-        ok, why = check_metrics_text(lib.slurp(d / "metrics.jsonl"))
-        bad_status += st != "succeeded"
+        st, text = trial_status(d), lib.slurp(d / "metrics.jsonl")
+        ok, why = check_metrics_text(text)
         inconsistent += not ok
         if not ok:
             lib.say(f"BAD {d.name}: {why}")
+        if st != "succeeded":
+            # killed before the first epoch ended: no training is lost, but `resume` must start it
+            # again (BUG-051; up to 2.12.0 it refused)
+            trained_some = '"epoch"' in text
+            lost += trained_some
+            not_restarted += not trained_some
+            err = (lib.read_json(d / "trial.json") or {}).get("error")
+            lib.say(f"BAD {d.name}: {st} after {text.count(chr(10))} epochs; {err}")
     metric("kills_done", kills)
     metric("restarts", restarts)
-    metric("lost_for_good", bad_status)
+    metric("lost_for_good", lost)
+    metric("not_restarted", not_restarted)
     metric("inconsistent", inconsistent)
     metric("tracebacks", tb + count_tracebacks(logf))
     return finish("S5", rep)

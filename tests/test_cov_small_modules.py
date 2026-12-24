@@ -262,7 +262,7 @@ def test_small_helpers():
         clock.start("nope")
     clock.start("time")
     assert diagram.stack([]).w == 0
-    assert latex._pm(None, None) == "--"
+    assert latex.pm(None, None) == "--"
 
 
 class FakeService:

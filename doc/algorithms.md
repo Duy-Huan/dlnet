@@ -61,6 +61,18 @@ An external AI CLI ranks candidates and proposes specs; the answer is treated as
 
 `dlnet/explore.py` turns a run's `profile.json` (its `problem_spec` block, intrinsic dimension, sizes) into ordered hypotheses: which families of the plugin to try first, the profile field each reason cites, catalog modules of the plugin's domain whose tag matches (`tensor` for low rank, `efficient` for few samples, `attn` for many), and a falsifier that uses the validation sampling noise. The rules are priors: few training samples (< 2000) favour compact families and disfavour attention, many (>= 50000) favour attention, an intrinsic dimension below 25% of the features favours the low-rank families. The meta-recommender's vote (`--meta-store`, at least 3 records of the plugin) is averaged in by rank position. One slot is always reserved for a family the rules did not favour. Limits: the rule prior has not been measured against the baselines (agent.md 16.5 found a hand-written prior did not predict ranking), `dlnet design` does not use the advice yet, and no agent is involved; every reply is checked by `explore.check` (only family and catalog names pass).
 
+## 3d. Conditional diffusion for HSI super-resolution (v2.13.0)
+
+`dlnet/diffusion.py` (copied into exported packages). Formulas follow the papers and are checked by `scripts/verify_diffusion.py`.
+
+- **Schedule**: linear beta 1e-4 to 0.02, T = 1000, gamma_t = prod(1 - beta) (DDPM, Ho et al. 2020).
+- **Training (SR3, Saharia et al. 2021)**: the network sees the packed input `[y_t | upsampled LR cube | gamma]`, with data scaled to [-1, 1]; t is uniform, gamma is drawn uniformly between gamma_t and gamma_(t-1) (sec. 2.4) and the network is conditioned on gamma; it predicts, with an L1 loss, what `prediction` says: `x0_res` (default: the clean cube minus the upsampled condition, so the network output is added to the condition; the residual idea of SRDiff, Li et al. 2021, arXiv:2104.14951 sec. 3, but SRDiff diffuses the residual itself while here the diffusion state stays the cube), `x0` (x-prediction, Salimans and Ho 2022, arXiv:2202.00512 sec. 4; Li and He 2025, arXiv:2511.13720) or `eps` (the noise, SR3 as published). The sampler converts the output to x0, clips it to [-1, 1] at every step (as the DDPM and SR3 samplers do) and recomputes eps before the DDIM step; `eps` without clipping is the plain DDIM used by the cross-check. Weights are tracked with an EMA (decay 0.999 with warm-up ramp).
+- **Why not noise prediction by default**: it needs `bands` full-rank outputs per pixel and its error is amplified by 1/sqrt(gamma) (about 100) in the first DDIM step; see the user guide for the measured gap.
+- **Sampling (DDIM, Song et al. 2021)**: eq. 12 with sigma from eq. 16 (eta 0 is deterministic), on the sub-sequence tau_i = floor(i T / S). Validation and test use the EMA weights and a fixed sampling seed, so two runs with the same `--seed` agree. The validation PSNR is therefore a sampled result, evaluated about five times per run.
+- **Blocks**: `diff_unet` (DDPM/SR3 U-Net with time-conditioned residual blocks and attention), `dit_block` (adaLN-Zero, Peebles and Xie 2023), written from the papers (DiT is CC-BY-NC, no code copied).
+- **Cost**: one validation pass costs `steps x forward`. `dlnet plan` counts it (`sec_per_evaluation_mean`), `--max-flops` applies to `steps x forward`, and the search stops at 60% of the budget so the comparison with the non-diffusion baseline (same epochs, split, at least 3 seeds) fits. The verdict uses max(seed standard deviation, sampling noise) as the threshold.
+- **Limits**: the hyperparameter stage does not tune diffusion models; the comparison can and does say "baseline better" when the training budget is small (a smooth synthetic cube trained for a few hundred steps scores far below bicubic). Restoration without downsampling (`--scale 1`) is not implemented.
+
 ## 4. Zero-cost proxies (measure only, do not drop)
 
 | Proxy | Source | Checked against |
@@ -174,3 +186,100 @@ What it says: no family beats `resnet2d`. `ssrn`, `ssftt`, `mambahsi`, `cnn2d` a
 
 What this shows and does not show: the branch never tries fewer candidates (208-220 against 188: the new families add 20 after the cap), and the new families took 0 to 1.2% of the budget, because a five-minute search is spent on the first families of the prior order (convolutional ones) and the new ones are probed late or not at all; no new family reached the top three. The number of candidates that finish varies from 6 to 26 between runs of the **same** tree, because the machine load changed during the runs, and the seed-0 top-1 test OA is 7 points lower on the branch (0.415-0.421 against 0.489) with the new families not involved: the zoo's random architectures are drawn from the registry's block lists, so adding ops changes those draws, and with two seeds and this load noise a 7-point difference of one run cannot be separated from that. Two runs per tree do not prove that the default search is unchanged. Protective measures taken: the new families are listed after `composed` (the random draws of every earlier family keep their order, `tests/test_hsicls.py`), and `vmamba` and `vim_hsi`, the two that are 30-60 times slower per step, get at most 2 sampled configurations each (`SLOW_FAMILIES` in `dlnet/plugins/hsi.py`; the other new families keep the full sample); the existing check that a run is only started when it is predicted to end before its deadline (`search.Pace`) applies to them as to every family. Not measured: longer budgets (30 minutes or more, where the probes of slow families would matter more), other cubes, more than two seeds.
 
+## 9. Search at library scale (`--dse`, v2.14.0, off by default)
+
+With hundreds of modules the space is far larger than one successive-halving bracket and one mutation round can cover, and the hand-written prior does not predict ranking (`agent.md` 16.5). `--dse` adds learned parts; **every part is off by default** and the default search is unchanged (see "Measurement and decision" below). Parts: `--dse all` or a comma list.
+
+| Part | Algorithm and source | Code | What DLNet adds or changes |
+|---|---|---|---|
+| `predictor` | BANANAS, White et al., AAAI 2021, arXiv:1910.11858: an ensemble of feed-forward networks over a path encoding, independent Thompson sampling (eq. 5.5). Official code naszilla/bananas `e2c12ade` (Apache-2.0): `acquisition_functions.py` `its`, `meta_neural_net.py` | `dse.Encoder`, `dse.PathEnsemble`, `dse.its`, `dse.propose`, `dse.Guide` | Paper: 10 layers of width 20, Adam lr 0.01, MAE, ensemble of 5; official defaults 200 epochs and batch 32 (`dse_run.FIT` uses 100 epochs). **Adaptations (not in the paper):** the path encoding of a zoo spec tree (one cell per element of the top-level sequence; a route is the tuple of op names through the cell; a residual wrapper adds the empty skip route), the vocabulary is the 128 most frequent routes (the paper truncates by length), numeric size and recipe features are appended, targets are min-max normalised per dataset and fidelity, a finite costed pool is scored instead of mutated architectures (the paper mutates the best, Algorithm 1 step ii). Orders the pool before the search (zero-shot, from the store) and chooses the evolution children (6 times as many are proposed as trained) |
+| `bohb` | BOHB, Falkner et al., ICML 2018, arXiv:1807.01774; official code automl/HpBandSter `0ec0ce23` (BSD-3): `config_generators/bohb.py` | `dse.BohbModel`, `dse.Kde`, `dse.bohb_order`, with `--scheduler hyperband` | Top 15 % versus the rest, `min_points_in_model` = dim + 1, random fraction 1/3, bandwidth floor 1e-3, the model of the largest budget with enough points. The KDE is statsmodels' product kernel (Gaussian, Aitchison-Aitken, normal-reference bandwidth 1.06 s n^(-1/(4+k)), statsmodels `d8aa0ff5`) re-written in numpy (no new dependency). **Adaptation:** a finite pool is ordered by l(x)/g(x) instead of sampling from the good KDE |
+| `lc` | Learning-curve extrapolation, Domhan et al., IJCAI 2015 (pow3 curve c - a x^-alpha, Table 1); TSE, Ru et al. 2021 | `dse.fit_pow3`, `dse.extrapolate`, `dse.curve_features`, `dse.CurveModel` | Which candidates to train longer: features of a partial run (validation score, TSE, last loss, the fall of the loss, the pow3-extrapolated final loss, log size) feed a ridge model of the final score trained on the stored curves of other datasets. One least-squares fit, not the paper's MCMC over eleven curves. Falls back to validation-score promotion without stored curves |
+| `qd` | MAP-Elites (Mouret and Clune 2015, arXiv:1504.04909; not cross-checked) | `dse.Archive`, `dse.cell_of` | One elite per cell (family from the architecture traits, size bin, FLOPs bin); promotion and evolution parents are drawn round-robin over families, so one family cannot take the whole selection |
+| `motifs` | DLNet (cell and stage search spaces in the spirit of NASNet, arXiv:1707.07012; not checked against it) | `zoo/motifs.py`, `space.motif_children` | Stem, stage and block patterns of the best candidates are a library; a motif replaces or is inserted into a parent, and stages are swapped between parents |
+
+**No leakage.** The store is the `--meta-store` file; `dse.Guide` drops every observation of the dataset being designed (by name) when it is built, observations hold no test score (`dse.Obs` has no such field), and `Guide.predict` raises `LeakError` if a candidate is predicted while its own score at that fidelity is already known. Tests: `tests/test_dse_predictor.py`.
+
+**Too little data.** A predictor needs `MIN_OBSERVATIONS = 10` observations at the fidelity in question (BANANAS trains 10 architectures per iteration; its t0 is not given in the text, so this is not cross-checked), the BOHB model needs 2 x (dim + 1) = 36 points at one budget (HpBandSter's `min_points_in_model` = dim + 1 for the good KDE and as many for the bad one; `BohbModel.needed`, tested against `BohbModel.fit`; with `--scheduler hyperband` and a normal budget one fidelity often has fewer, then the option does nothing and `search_report.json` says `bohb: 0 of N proposals were guided: 22 observations, 36 needed`), the curve model needs 10 stored curves. Below that the part does nothing, and says so in the log (`[dse] ...: fallback`) and in `search_report.json` (`notes`).
+
+**Reproducible.** The same seed and the same budget in epochs give the same proposals (seeded ensembles, ITS drawn from `numpy.random.default_rng(seed)`, one thread).
+
+**Reports.** `search_report.json` (written next to `leaderboard.json` when `--dse` is on): the flags, the notes, every proposal with its predicted score, uncertainty and (once trained) measured score, the Spearman and mean absolute error between them, the epochs spent per fidelity, the motif library and the archive. `leaderboard.json` always has `search_coverage.library`: the share of the registered ops, tags and kinds that the candidates sampled, and the ops never sampled.
+
+**Measurement and decision** (`scripts/bench_search_scale.py`, stored in `examples/search_scale/`; leave-one-dataset-out replay of searches on the real learning curves of about 90 zoo architectures (98 at most; crashed or over-90-s candidates are dropped) trained on each of the five HSI datasets of `examples/hsi/`, block split, 16 epochs, CPU; equal budget in epochs; 10 seeds; verdicts by the rule of `skills/evaluate-honestly`). **The numbers belong to the shipped predictor setting**: the ensemble of `dse_run.FIT` (5 members, 10 layers, width 20, 100 epochs, batch 32; the library default of `PathEnsemble` and the official BANANAS code use 200 epochs). The run took 3594 s on 4 processes on a machine that was shared with other jobs (under the 60-minute limit).
+
+| strategy | budget (epochs) | mean gain vs default | wins / losses (of 5) | guided / slots per run | beats the default |
+|---|---|---|---|---|---|
+| bananas | 60 | +0.0085 | 2 / 0 | 10.0 / 10.0 | no |
+| bananas_online | 60 | +0.0000 | 0 / 0 | 0.0 / 10.0 | not exercised |
+| bohb | 60 | +0.0000 | 0 / 0 | 0.0 / 10.0 | not exercised |
+| lc | 60 | -0.0015 | 0 / 0 | 14.0 / 26.0 | no |
+| qd | 60 | +0.0002 | 0 / 0 | 16.0 / 26.0 | no |
+| all | 60 | +0.0059 | 1 / 0 | 40.0 / 42.0 | no |
+| bananas | 120 | +0.0063 | 0 / 0 | 20.0 / 20.0 | no |
+| bananas_online | 120 | -0.0002 | 0 / 0 | 10.0 / 20.0 | no |
+| bohb | 120 | +0.0000 | 0 / 0 | 0.0 / 20.0 | not exercised |
+| lc | 120 | -0.0058 | 0 / 0 | 27.0 / 50.0 | no |
+| qd | 120 | -0.0035 | 0 / 0 | 30.0 / 50.0 | no |
+| all | 120 | +0.0039 | 0 / 0 | 77.0 / 80.0 | no |
+| bananas | 240 | +0.0044 | 0 / 0 | 40.0 / 40.0 | no |
+| bananas_online | 240 | +0.0012 | 0 / 0 | 30.0 / 40.0 | no |
+| bohb | 240 | +0.0000 | 0 / 0 | 0.0 / 40.0 | not exercised |
+| lc | 240 | -0.0005 | 0 / 0 | 54.0 / 99.0 | no |
+| qd | 240 | +0.0005 | 0 / 0 | 59.0 / 99.0 | no |
+| all | 240 | +0.0035 | 0 / 0 | 153.0 / 158.0 | no |
+| bananas | 360 | +0.0038 | 0 / 0 | 60.0 / 60.0 | no |
+| bananas_online | 360 | +0.0030 | 0 / 0 | 50.0 / 60.0 | no |
+| bohb | 360 | +0.0035 | 0 / 0 | 13.1 / 60.0 | no |
+| lc | 360 | -0.0017 | 0 / 0 | 80.0 / 147.0 | no |
+| qd | 360 | +0.0038 | 0 / 0 | 87.0 / 147.0 | no |
+| all | 360 | +0.0037 | 0 / 0 | 227.0 / 234.0 | no |
+
+Pool: 90 candidates per dataset on average. Rung 0 trains, per budget: 60 epochs: 11% of the pool; 120 epochs: 22% of the pool; 240 epochs: 45% of the pool; 360 epochs: 67% of the pool. Near 100 % every strategy sees the whole pool and the comparison loses meaning.
+
+"guided / slots per run" counts, per run, how many of the proposals (rung-0 trainings) and promotions came from a model rather than from the fallback order, over the slots of the same kind (`lc` and `qd` count every finisher of every rung once per active mechanism). A row with no guided slot at all is **not exercised**: it measured the fallback, not the method, and is never written "no".
+
+Verdict rule (`skills/evaluate-honestly`): a dataset counts as a win or a loss only when the mean paired gain over the 10 seeds exceeds both the standard deviation of the paired gain and the binomial noise; anything smaller is "no conclusion". A strategy replaces the default only if it has no loss and wins on more than half of the datasets at every budget.
+
+**Decision: the default search is unchanged; every flag stays opt-in, and the first acceptance item of `upgrade/v2.14.0.md` is not met.** No strategy beats the default at all four budgets. What the table shows:
+
+- `bananas` is the only one with conclusive datasets (2 wins, 0 losses of 5 at 60 epochs: pavia_university and salinas), not enough for "beats" (needs 3 of 5), and nothing conclusive at 120, 240 and 360.
+- `bohb` needs 36 observations at one budget. At 60, 120 and 240 epochs rung 0 trains 10, 20 and 40 candidates, so the model exists only at the end of rung 0 (or never) and **no proposal was guided: not exercised**, not a loss. At 360 epochs rung 0 trains about 60 of about 90 candidates (67 % of the pool), 13 proposals per run are guided, and the mean gain is +0.0035 with no conclusive dataset. At that budget a comparison starts to lose meaning because most of the pool is trained anyway.
+- `bananas_online` is not exercised at 60 epochs (the 10 observations of the first batch are the whole rung); at 120 to 360 epochs it is within noise.
+- `lc` is slightly negative at every budget: a curve model trained on the other datasets ranks worse than the raw validation score at the same epoch (Spearman 0.14-0.65 against 0.31-0.70 in the earlier diagnostic).
+- `qd` and `all` are within noise.
+
+This is a negative result and is kept as such.
+
+Limits of the measurement: it replays searches on stored curves of one training seed (it is not an end-to-end `design` run), the stage-2 multi-seed step is not simulated, and the pools skip candidates that crashed or took more than 90 s to train. The tables are in `examples/search_scale/`; `results.json` holds the per-dataset numbers.
+
+## 10. Design studies (`dlnet study`, `dlnet/study*.py`, v2.15.0)
+
+An ablation compares a variant of a design with the design itself, on the same seeds and the same split. Nothing here is a new estimator: the tests are the ones of `dlnet/stats.py`, the verdict is the rule of `dlnet/exp/verdict.py`, the training is `train.py` of the package.
+
+**Design of the comparison.** Variant v and the original are trained with seed s = 0..n-1 (n >= 3, default 5), same split, same epochs, same lr / weight decay / batch. The score is the validation score of the best-validation checkpoint (the closing row of `metrics.jsonl`; higher is better, a regression score is -RMSE); the test score is carried along and never selects, ranks or judges. For the seeds both sides finished, d_s = score_v(s) - score_orig(s).
+
+**Per variant.**
+
+| Column | Definition |
+|---|---|
+| mean diff | mean of d_s (variant minus original, in the units of the score) |
+| sd of diff | sample standard deviation of d_s (ddof 1) |
+| effect size g | d_z = mean(d) / sd(d), the paired Cohen's d (Cohen 1988), times the small-sample factor J = 1 - 3 / (4 (n - 1) - 1) (Hedges 1981); empty when sd(d) = 0 |
+| p | two-sided paired t test of d (`stats.paired`, Student 1908); empty when the differences are identical |
+| p (Holm) | Holm (1979) step-down adjustment over the p of ALL compared variants (`stats.holm`), so many variants do not make a false finding likely |
+| noise | the larger sample standard deviation of the two sides' scores over the seeds |
+
+**The words** (`exp.verdict.judge(symmetric=True)`): `lower` / `higher` than the original needs the adjusted p below 0.05 AND |mean diff| larger than the noise; anything else is `not distinguishable` (with the reason: not significant, within the noise, or no variance to test). The merge gate calls the same function and asks for the margin only to declare a win (`symmetric=False`: its loss needs only the rejection, a constant loss is a loss). An ablation asks it in both directions: a part must not be called important, or its removal harmful, because of a difference the seeds can make alone. Fewer than 3 paired seeds: `too few seeds`.
+
+**No variance.** When every seed gives the same difference the paired test has nothing to divide by and no p-value exists. A non-zero constant difference (say the original scores 1.0 and the variant 0.25 on every seed) is `constant difference`: the words give its size and say that no test was possible; it is a measured difference on these seeds, not a tested finding, and it is not called `not distinguishable`. A zero difference on every seed is `identical scores`: no difference to test, no evidence of one. The merge gate keeps its own rule (a constant loss is a loss).
+
+**The weakest detectable effect.** With n seeds and m variants Holm asks the smallest p to be below alpha/m (alpha = 0.05), so |mean difference| / sd of the per-seed differences must reach `t_crit(alpha/m, two-sided, n-1) / sqrt(n)` for any variant to be called lower or higher (5 seeds and 11 variants: 2.57; 5 seeds and 1 variant: 1.24; 3 seeds and 2 variants: 3.58). `plan`, `ablate` (before training) and the notes print it. A smaller effect almost always ends `not distinguishable` (only when other variants are already significant does Holm ask less of the next one): use more `--seeds`, or `--only` for the parts that matter, decided before any result is seen (seeds added after a look at the results are a second look).
+
+**What the numbers cannot say.** The seeds change the initialisation and the batch order; the split is fixed (it is the one of the design), so the sd does not contain the sampling noise of the validation set, nor the choice of the split. A large p after n = 5 means "not shown", never "equal" (little power). The effect of removing a part is measured in this network; effects of different parts do not add (interactions), so the table is a list of single edits, never a decomposition of the gain. The variant is trained for the same number of epochs as the original, which may be more than the design's search used (the report says so).
+
+**Variants** (`study_variants.py`): remove (the node leaves its `seq`, or its branch of a `par`), replace (a plain op of the registry with the same input kind and the same output shape: `conv_bn_act` 3x3 for attention and blocks on maps and series, `ffn` on tokens, `linear_act` for dense blocks and factorised layers, the body of a `res`, one expert of a `moe`), shrink (a width key halved down to 4, `depth` / `layers` / `rep.n` minus one). Each is checked with `zoo.core.check`; a replacement that changes the output shape is `not possible`.
+
+**Motifs** (`study_motifs.py`): per data kind, with R runs, the motif m is in r_m of them (counted once per run: the top-K of one run are relatives). Interval: Wilson score (Wilson 1927) of r_m / R at 95%, lower end used to order. With R < `--min-runs` nothing is ranked. Only winners are stored, so there is no base rate: a motif in every winner may be in every candidate. `rank_with` / `rank_without` (mean relative rank of the designs with and without the motif) are descriptive.
+
+**Not cross-checked against a reference implementation:** the Hedges factor and the Wilson interval are written from the formulas (checked by hand in `tests/test_study_ablate.py` and `tests/test_study_motifs.py`), not against a statistics package.

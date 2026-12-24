@@ -267,6 +267,14 @@ def _search_options(d) -> None:
         "rung, best with --rung-score tse); scheduler sh only",
     )  # fmt: skip
     g.add_argument(
+        "--dse", default="", metavar="PARTS",
+        help="design space exploration at library scale (off by default; doc/algorithms.md, 'Search at "
+        "library scale'): all, or a comma list of predictor (BANANAS ensemble orders the pool and the "
+        "evolution children), bohb (model-based Hyperband), lc (learning-curve promotion), qd "
+        "(quality-diversity selection), motifs (stage/block patterns as mutation units); with "
+        "--meta-store the predictor learns from the runs on other datasets; writes search_report.json",
+    )  # fmt: skip
+    g.add_argument(
         "--seeds", type=int, default=0,
         help="keep only this many seed architectures (data-aware ranking); 0 = keep all, ranked",
     )  # fmt: skip
@@ -409,11 +417,21 @@ def build_parser() -> argparse.ArgumentParser:
     from .toolbox.plot import cli as plot_cli
 
     plot_cli.add_parser(sub)
-    from . import colab_cli, env_cli, mlflow_cli, selfmanage_cli, start, sweep_cli, trials_cli
+    from . import (
+        colab_cli,
+        env_cli,
+        mlflow_cli,
+        selfmanage_cli,
+        start,
+        study_cli,
+        sweep_cli,
+        trials_cli,
+    )
 
     mlflow_cli.add_parser(sub)
     trials_cli.add_parser(sub)
     sweep_cli.add_parser(sub)
+    study_cli.add_parser(sub)
     env_cli.add_parser(sub)
     selfmanage_cli.add_parser(sub)
     start.add_parser(sub)
@@ -698,6 +716,10 @@ def _dispatch_rest(args) -> int:
         return trials_cli.run(args)
     if args.cmd == "sweep":
         return sweep_cli.run(args)
+    if args.cmd == "study":
+        from . import study_cli
+
+        return study_cli.run(args)
     if args.cmd == "env":
         return env_cli.run(args)
     if args.cmd == "start":

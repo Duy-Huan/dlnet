@@ -1,0 +1,26 @@
+# SR3 (Saharia et al., "Image Super-Resolution via Iterative Refinement", 2021, arXiv:2104.07636) noise-prediction
+# network on a hyperspectral tile, written from the papers (SR3 sec. 2.4 and appendix A; DDPM, Ho et al. 2020,
+# arXiv:2006.11239, appendix B), fidelity level C: no comparison with the authors' code (SR3 has none, the DDPM
+# code is unlicensed and TensorFlow). Stated differences from the paper:
+#   - size: the paper's models have 550M-625M parameters (channel dim 128, multipliers {1, 2, 4, 8, 8}, 3 blocks)
+#     for 64x64 -> 256x256 faces; this card is the 8-band, 16x16 tile network DLNet trains (width 32, 3 levels with
+#     multipliers {1, 2, 4}, 2 blocks), so the parameter count is not compared with the paper's;
+#   - the residual blocks are DDPM's, not BigGAN's (SR3 uses BigGAN blocks); the skips are rescaled by 1/sqrt(2) as in SR3;
+#   - the noise level gamma enters as a channel and is embedded with the Transformer sinusoidal embedding (SR3 conditions
+#     on gamma, sec. 2.4; the exact embedding is not specified in the paper).
+# Training and sampling (SR3 algorithm 1 and 2 with DDIM sampling) are not part of the card: dlnet/diffusion.py.
+paper:
+  name: SR3-U-Net
+  title: Image Super-Resolution via Iterative Refinement
+  venue: TPAMI 2022 (arXiv 2021)
+  url: https://arxiv.org/abs/2104.07636
+  reported: []          # the paper reports FID and consistency on faces and ImageNet, nothing for hyperspectral cubes
+
+# [y_t | bicubic-upsampled low-resolution cube | gamma] of an 8-band cube on a 16x16 high-resolution tile
+input: {kind: map, dims: [17, 16, 16]}
+head: dense
+classes: 8
+
+architecture:
+  - {id: time_embed, module: diff_time_embed, args: {width: 32, emb: 64, cond: 1}}
+  - {id: unet, module: diff_unet, args: {emb: 64, levels: 3, blocks: 2, groups: 8, attn: 1}}

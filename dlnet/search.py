@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import time
 from pathlib import Path
 
 import numpy as np
@@ -12,13 +13,31 @@ import torch
 
 from . import clock, jsonsafe
 from .cli_util import EXIT_NO_CANDIDATE, CliError
-from .core import Trainer
+from .core import make_trainer
 
 
 def _new_trainer(cfg, data, seed, build_fn):
     torch.manual_seed(seed)  # the seed must control the weight init too, not only the batch order
     m = build_fn(cfg, data["in_dim"], data["out_dim"])
-    return Trainer(m, data, lr=cfg["lr"], wd=cfg["wd"], batch=cfg["batch"], seed=seed)
+    return make_trainer(cfg, m, data, seed, fresh=True)
+
+
+class Heartbeat:
+    """At most one progress line a minute for a loop that says nothing until it ends: the first
+    rung of a two-hour search trains for a quarter of an hour (BUG-049)."""
+
+    EVERY = 60.0  # seconds
+
+    def __init__(self, log, what: str, total: int) -> None:
+        self.log, self.what, self.total = log, what, total
+        self.done, self.best, self.last = 0, -math.inf, time.monotonic()
+
+    def tick(self, val: float) -> None:
+        """One more candidate has the validation score `val`."""
+        self.done, self.best = self.done + 1, max(self.best, val)
+        if time.monotonic() - self.last >= self.EVERY:
+            self.last = time.monotonic()
+            self.log(f"{self.what}: {self.done}/{self.total} trained; best val={self.best:.4f}")
 
 
 class Pace:
@@ -42,8 +61,13 @@ class Pace:
                 self.per_flop.append(sec / cfg["flops"])
 
     def cost(self, cfg, epochs, tr=None) -> float:
+        """Predicted cost of `epochs` more epochs and the evaluation after them (a diffusion model
+        is scored by sampling: steps x forward over the split, `Trainer.eval_cost`)."""
         if epochs <= 0:
             return 0.0
+        return self._train_cost(cfg, epochs, tr) + (tr.eval_cost() if tr is not None else 0.0)
+
+    def _train_cost(self, cfg, epochs, tr) -> float:
         if clock.mode() == "work":
             return float(epochs)
         if tr is not None and tr.epochs_done:
@@ -326,6 +350,7 @@ def summarize(vals, tests) -> dict:
 def _train_rung(alive, r, ep, rung_deadline, pace, data, build_fn, failures, log) -> list:
     """Train every candidate that fits the rung's deadline up to `ep` epochs; return the finished."""
     finished, tried = [], set()
+    beat = Heartbeat(log, f"[search] rung {r + 1} ({ep} ep)", len(alive))
     for a in alive:
         if clock.now() > rung_deadline:
             break
@@ -340,6 +365,7 @@ def _train_rung(alive, r, ep, rung_deadline, pace, data, build_fn, failures, log
         if _train_step(a, ep - a["tr"].epochs_done, failures, log):
             pace.record(a["tr"], a["cfg"])
             finished.append(a)
+            beat.tick(a["val0"])
     # Nothing fitted rung 1: train the cheapest candidates (predicted) until one has a score,
     # so even a spent budget yields a result without starting with the slowest one.
     if r == 0 and not finished:
@@ -365,9 +391,12 @@ def _finalists(by_rung, topk) -> list:
 
 def run_search(
     data, cands, deadline, topk, build_fn, rungs=(4, 12, 30), eta=3, seeds=3, log=print, folds=None,
-    cache=None, trace=None, rank=None, rung_score="val",
+    cache=None, trace=None, rank=None, rung_score="val", promote=None,
 ):  # fmt: skip
     """`folds`: optional list of data dicts (repeated splits, folds[0] is `data`) for stage 2.
+
+    `promote`: optional (finished, rung index, epochs) -> the same candidates, best first; it
+    replaces `_ranked` before a cut (--dse lc / qd, dlnet/dse.py). None = the present search.
 
     `rung_score`: how the candidates of a rung are ranked before the cut ("val", "tse",
     "val+tse"; see `_ranked`). The finalists are always compared on validation (stage 2).
@@ -398,8 +427,14 @@ def run_search(
             break
         if r == 0 and trace is not None:
             trace["rung1"], trace["rung1_epochs"] = [(a["cfg"], a["val0"]) for a in finished], ep
+        if trace is not None:  # what every rung measured: the results store and the search report
+            trace.setdefault("by_rung", []).append(
+                (ep, [(a["cfg"], a["val0"], list(a["tr"].epoch_losses[:ep])) for a in finished])
+            )
         # Only candidates that completed THIS rung compete: never rank different epoch counts.
         alive = _ranked(finished, rank, rung_score)
+        if promote is not None and r < len(rungs) - 1:
+            alive = promote(alive, r, ep)
         by_rung.append((ep, alive))
         keep = max(math.ceil(len(alive) / eta), min(len(alive), topk * 2))
         if r < len(rungs) - 1:
@@ -408,13 +443,14 @@ def run_search(
         if clock.now() > deadline:
             log("[search] time budget reached; ranking with what is done")
             break
-    return stage2(_finalists(by_rung, topk), folds, build_fn, seeds, deadline, cache)
+    return stage2(_finalists(by_rung, topk), folds, build_fn, seeds, deadline, cache, log)
 
 
-def stage2(finalists, folds, build_fn, seeds, deadline, cache=None):
+def stage2(finalists, folds, build_fn, seeds, deadline, cache=None, log=print):
     """Finalists on several seeds (and splits); run 0 reuses the stage-1 trainer."""
     results = []
     n_runs = max(seeds, len(folds))
+    beat = Heartbeat(log, f"[search] finalists on {n_runs} runs", len(finalists))
     for a in finalists:
         cfg, ep = a["cfg"], a["tr"].epochs_done
         cost = float(ep) if clock.mode() == "work" else a["tr"].seconds
@@ -436,6 +472,7 @@ def stage2(finalists, folds, build_fn, seeds, deadline, cache=None):
                 "trainer": a["tr"],  # seed-0 trained model, used by hparams.estimate (not exported)
             }
         )
+        beat.tick(results[-1]["val_mean"])
     return assign_groups(results)
 
 
@@ -463,7 +500,7 @@ def hyperband_brackets(R: int, eta: int = 3, unit: int = 4) -> list[list[tuple[i
 
 
 def _bracket_rungs(alive, rungs, unit, deadline, done, first_rung, pace, failures, rank,
-                   rung_score, log) -> list:  # fmt: skip
+                   rung_score, log, observe=None) -> list:  # fmt: skip
     """Run one Hyperband bracket's rungs (train, rank, keep the best of the next rung's size).
 
     `first_rung` collects (cfg, val) after `unit` epochs; `done` is only read: a budget that is
@@ -472,6 +509,7 @@ def _bracket_rungs(alive, rungs, unit, deadline, done, first_rung, pace, failure
         if i and clock.now() > deadline:  # budget spent: keep what the last rung gave
             break
         finished: list = []
+        beat = Heartbeat(log, f"[hyperband] rung {i + 1} ({ep} ep)", min(len(alive), max(n_i, 1)))
         for a in alive[: max(n_i, 1)]:
             if clock.now() > deadline and (done or finished):
                 break
@@ -481,6 +519,9 @@ def _bracket_rungs(alive, rungs, unit, deadline, done, first_rung, pace, failure
             if _train_step(a, left, failures, log):
                 pace.record(a["tr"], a["cfg"])
                 finished.append(a)
+                beat.tick(a["val0"])
+                if observe is not None:
+                    observe(a["cfg"], ep, a["val0"])
         if not finished:
             break
         if ep == unit:
@@ -493,7 +534,7 @@ def _bracket_rungs(alive, rungs, unit, deadline, done, first_rung, pace, failure
 
 def run_hyperband(
     data, cands, deadline, topk, build_fn, R=36, eta=3, unit=4, seeds=3, log=print, folds=None,
-    cache=None, trace=None, rank=None, rung_score="val",
+    cache=None, trace=None, rank=None, rung_score="val", order=None, observe=None,
 ):  # fmt: skip
     """Hyperband over a FIXED, ordered candidate pool, then the multi-seed stage of `run_search`.
 
@@ -503,6 +544,10 @@ def run_hyperband(
     Only configurations that reached the full resource R compete in the final ranking (the same
     number of epochs). `trace["rung1"]` holds (cfg, val) of the configurations of the most
     aggressive bracket after `unit` epochs (the signal proxies and meta-learning are compared with).
+
+    `order(pool, n)` (optional) reorders the unused candidates before a bracket takes its first n
+    and `observe(cfg, epochs, val)` sees every finished training step: the model-based Hyperband
+    of `--dse bohb` (BOHB, Falkner et al. 2018). Both None = the present search.
     """
     folds = folds or [data]
     if not cands:
@@ -517,6 +562,8 @@ def run_hyperband(
         for b, rungs in enumerate(brackets):
             if not pool or (clock.now() >= deadline and done):  # >=: a work budget ends exactly
                 break
+            if order is not None:
+                pool = order(pool, rungs[0][0])
             take, pool = pool[: rungs[0][0]], pool[rungs[0][0] :]
             alive = [{"cfg": c, "tr": None} for c in take]
             alive = [a for a in alive if _open(a, data, build_fn, failures, log)]
@@ -532,6 +579,7 @@ def run_hyperband(
                 rank,
                 rung_score,
                 log,
+                observe,
             )
             alive = [
                 a for a in alive if "val0" in a
@@ -554,7 +602,7 @@ def run_hyperband(
     for ep in sorted({a["tr"].epochs_done for a in done}, reverse=True):
         pool_final += _ranked([a for a in done if a["tr"].epochs_done == ep], rank, rung_score)
     finalists = pool_final[: max(topk * 2, topk + 2)]
-    return stage2(finalists, folds, build_fn, seeds, deadline, cache)
+    return stage2(finalists, folds, build_fn, seeds, deadline, cache, log)
 
 
 def final_order(results, rank=None):
@@ -591,6 +639,7 @@ def equalize(results, folds, build_fn, deadline, cache=None, log=print):
             continue
         per_epoch = 1.0 if clock.mode() == "work" else tr.seconds / tr.epochs_done
         cost = per_epoch * ((target - r["epochs"]) + (r["n_seeds"] - 1) * target)
+        cost += r["n_seeds"] * 2 * tr.eval_cost()  # scoring on validation and test, per run
         if not clock.fits(cost, deadline):
             continue
         try:
@@ -609,7 +658,7 @@ def equalize(results, folds, build_fn, deadline, cache=None, log=print):
         failed: list = []
         vals, tests, secs, n_splits = eval_runs(
             r["cfg"], folds, build_fn, target, r["n_seeds"], deadline, first=tr, cache=cache,
-            run_cost=per_epoch * target, failed=failed,
+            run_cost=per_epoch * target + 2 * tr.eval_cost(), failed=failed,
         )  # fmt: skip
         if vals:
             r.update(summarize(vals, tests), epochs=target, n_splits=n_splits,
@@ -631,12 +680,12 @@ def more_runs(results, folds, build_fn, deadline, runs=3, top=6, cache=None, log
         if r["n_seeds"] >= runs or tr is None or not tr.epochs_done:
             continue
         per_epoch = 1.0 if clock.mode() == "work" else tr.seconds / tr.epochs_done
-        if not clock.fits(per_epoch * r["epochs"], deadline):
+        if not clock.fits(per_epoch * r["epochs"] + 2 * tr.eval_cost(), deadline):
             continue
         failed: list = []
         vals, tests, secs, n_splits = eval_runs(
             r["cfg"], folds, build_fn, r["epochs"], runs, deadline, first=tr, cache=cache,
-            run_cost=per_epoch * r["epochs"], failed=failed,
+            run_cost=per_epoch * r["epochs"] + 2 * tr.eval_cost(), failed=failed,
         )  # fmt: skip
         if len(vals) > r["n_seeds"]:
             r.update(summarize(vals, tests), n_splits=n_splits, train_seconds=round(secs, 1),
@@ -647,6 +696,81 @@ def more_runs(results, folds, build_fn, deadline, runs=3, top=6, cache=None, log
                 f"[runs] {r['cfg']['family']}: {r['n_seeds']} runs, val={r['val_mean']:.4f} +/- {r['val_std']:.4f}"
             )
     return results
+
+
+COMPARE_KEYS = ("psnr", "sam", "ssim", "ergas")
+
+
+def _stat(rows, key) -> dict:
+    v = [float(r[key]) for r in rows]
+    return {"mean": float(np.mean(v)), "std": float(np.std(v)), "runs": v}
+
+
+def compare_diffusion(results, trace, folds, build_fn, deadline, runs=3, cache=None, log=print):
+    """Conditional diffusion against the best non-diffusion model of the SAME run (skill
+    evaluate-honestly): same data split(s), same epochs, same seeds (run i = seed i), both scored on
+    the held-out split with their own predictions (the diffusion model on DDIM samples, never on the
+    one-step noise loss). Win only beyond the larger of the seed spread and the sampling noise of
+    the split, on validation and on test, with at least 3 runs each; otherwise "no difference" or
+    "baseline better". The numbers are reported whichever way they go. Returns None when the run
+    had no diffusion candidates at all, else a dict with `status`."""
+    pool = [(r["cfg"], r["epochs"], r["val_mean"]) for r in results if r["cfg"].get("diffusion")]
+    if not pool and not any(c.get("diffusion") for c, _ in trace.get("rung1", [])):
+        return None
+    base = max((r for r in results if not r["cfg"].get("diffusion")),
+               key=lambda r: (r["epochs"], r["val_mean"]), default=None)  # fmt: skip
+    if base is None:
+        return {"status": "skipped", "reason": "every finalist is a diffusion model: no baseline"}
+    if pool:
+        dcfg = max(pool, key=lambda p: (p[1], p[2]))[0]
+    else:  # trained in rung 1 only: the best of those
+        dcfg = max((cv for cv in trace["rung1"] if cv[0].get("diffusion")), key=lambda cv: cv[1])[0]
+    epochs = base["epochs"]
+    probe = _new_trainer(dcfg, folds[0], 0, build_fn)
+    run_cost = Pace().cost(dcfg, epochs, probe) + probe.eval_cost("te")  # val + test scoring
+    if not clock.fits(run_cost, deadline):
+        return {"status": "skipped", "reason": "budget: one diffusion run of "
+                f"{epochs} epochs does not fit the time left", "epochs": epochs}  # fmt: skip
+    out = {"status": "compared", "epochs": epochs, "steps": int(dcfg["diffusion"]["steps"])}
+    scored = {}
+    for name, cfg in (("diffusion", dcfg), ("baseline", base["cfg"])):
+        failed: list = []
+        vals, tests, secs, _ = eval_runs(cfg, folds, build_fn, epochs, runs, deadline, cache=cache,
+                                         run_cost=run_cost if name == "diffusion" else 0.0,
+                                         failed=failed)  # fmt: skip
+        if not vals:
+            return {**out, "status": "skipped", "reason": f"{name}: no run finished ({failed})"}
+        scored[name] = (vals, tests)
+        out[name] = {"family": cfg["family"], "params": cfg.get("params"), "runs": len(vals),
+                     "seconds": round(secs, 1), "val": _stat([{"s": v} for v in vals], "s"),
+                     "test": {k: _stat(tests, k) for k in COMPARE_KEYS}}  # fmt: skip
+    (vd, td), (vb, tb) = scored["diffusion"], scored["baseline"]
+    n = min(len(vd), len(vb))
+    n_val, n_test = len(folds[0]["yva"]), len(folds[0]["yte"])
+    d_val, d_test = out["diffusion"]["val"], out["diffusion"]["test"]["psnr"]
+    b_val, b_test = out["baseline"]["val"], out["baseline"]["test"]["psnr"]
+    nv = max(d_val["std"], b_val["std"], sampling_noise(b_val["mean"], "psnr", n_val))
+    nt = max(d_test["std"], b_test["std"], sampling_noise(b_test["mean"], "psnr", n_test))
+    dv, dt = d_val["mean"] - b_val["mean"], d_test["mean"] - b_test["mean"]
+    from . import stats
+
+    out.update(runs=n, psnr_val_diff=round(dv, 4), psnr_test_diff=round(dt, 4),
+               noise_val=round(nv, 4), noise_test=round(nt, 4),
+               sam_test_diff=round(out["diffusion"]["test"]["sam"]["mean"] - out["baseline"]["test"]["sam"]["mean"], 4),
+               paired_test_psnr=stats.paired([t["psnr"] for t in td[:n]], [t["psnr"] for t in tb[:n]]))  # fmt: skip
+    if n < 3:
+        verdict = "indicative only: fewer than 3 runs"
+    elif dv > nv and dt > nt:
+        verdict = "diffusion better"
+    elif dv < -nv and dt < -nt:
+        verdict = "baseline better"
+    else:
+        verdict = "no difference beyond the noise"
+    out["verdict"] = verdict
+    log(f"[diffusion] {out['diffusion']['family']} vs {out['baseline']['family']} at {epochs} epochs, "
+        f"{n} runs: test PSNR {d_test['mean']:.3f} vs {b_test['mean']:.3f} dB (diff {dt:+.3f}, noise {nt:.3f}) "
+        f"-> {verdict}")  # fmt: skip
+    return out
 
 
 def assign_groups(results, ordered=False):

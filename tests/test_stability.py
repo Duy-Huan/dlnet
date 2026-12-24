@@ -126,6 +126,9 @@ class _Tr:
     def __init__(self, seconds, epochs):
         self.seconds, self.epochs_done = seconds, epochs
 
+    def eval_cost(self, split="va"):
+        return 0.0
+
 
 def test_pace_predicts_from_the_trainer_then_from_flops():
     p = search.Pace()

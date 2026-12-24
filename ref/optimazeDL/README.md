@@ -39,7 +39,9 @@ Mã: `CalculatedContent/WeightWatcher` (Apache-2.0, file lớn nên chỉ index)
 | `hp_successive-halving-jamieson_1502.07943.pdf` | Successive halving | `dlnet/search.py` (rung 4/12/30, eta=3) | đã implement (bản đơn giản) |
 | `hp_hyperband_1603.06560.pdf` | Hyperband | `dlnet/search.py: hyperband_brackets, run_hyperband` (`--scheduler hyperband`; Algorithm 1, lệch Table 1 ghi trong docstring) | **đã implement** |
 | `hp_asha_1810.05934.pdf` | ASHA (halving bất đồng bộ) | chưa | chưa |
-| `hp_bohb_1807.01774.pdf` | BOHB (Bayes + Hyperband) | chưa | chưa |
+| `hp_bohb_1807.01774.pdf` | BOHB (Bayes + Hyperband) | `dlnet/dse.py: BohbModel, Kde, bohb_order`, `dlnet/dse_run.py` (`--dse bohb`, `--scheduler hyperband`; the KDE of HpBandSter's `bohb.py` re-written in numpy; the finite pool is ordered by l/g) | **đã implement (sau cờ, mặc định tắt)** |
+| `hp_bananas_1910.11858.pdf` | BANANAS (path encoding + ensemble + ITS) | `dlnet/dse.py: Encoder, PathEnsemble, its` (`--dse predictor`; official code `official_code/bananas`) | **đã implement (sau cờ, mặc định tắt)** |
+| `hp_learning-curve-extrapolation-domhan_ijcai2015.pdf` | extrapolation of learning curves (pow3) | `dlnet/dse.py: fit_pow3, extrapolate, curve_features` (`--dse lc`) | **đã implement (sau cờ, mặc định tắt)** |
 | `hp_optuna_1907.10902.pdf` | Optuna (TPE, pruning) | chưa | chưa |
 | `hp_pbt_1711.09846.pdf` | Population Based Training | chưa | chưa |
 | `hp_freeze-thaw-bo_1406.3896.pdf` | Freeze-thaw BO (ngoại suy learning curve) | chưa | chưa |

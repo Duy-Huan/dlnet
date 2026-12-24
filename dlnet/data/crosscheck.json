@@ -214,10 +214,45 @@
   "section": "",
   "status": "not cross-checked"
  },
+ "diff_adaln_zero": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
  "diff_attn_block": {
   "evidence": "microsoft/unilm `31c5b90`, Diff-Transformer/multihead_diffattn.py MultiheadDiffAttn; eval output, random weights (`scripts/verify_next.py`, 4 cases); largest difference 0",
   "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
   "status": "cross-checked"
+ },
+ "diff_resblock": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "diff_time_embed": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "diff_unet": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "dit_block": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "dit_final": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
+ },
+ "dit_patchify": {
+  "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
+  "section": "",
+  "status": "not cross-checked"
  },
  "dlinear": {
   "evidence": "thuml/Time-Series-Library `4e938a1`, models/DLinear.py; eval output, random weights (`scripts/verify_more.py`, 3 cases); largest difference 0",

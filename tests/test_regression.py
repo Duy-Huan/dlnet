@@ -4834,6 +4834,44 @@ def test_bug_031_a_failed_update_check_says_why():
 
 
 @pytest.mark.regression
+def test_v2_14_defaults_are_unchanged_dse_is_off_and_the_search_is_the_same(tmp_path, request):
+    """v2.14.0 acceptance: the default search changes only if the stored comparison favours it
+    (examples/search_scale/results.md). With no --dse the options, the signatures, the files and
+    the ranking are those of v2.13: no search_report.json, no predictor, no motif library."""
+    import inspect
+
+    import numpy as np
+    import pandas as pd
+    import torch
+
+    from dlnet import cli, search
+
+    threads = torch.get_num_threads()  # a design run pins one thread; give it back at the end
+    request.addfinalizer(lambda: torch.set_num_threads(threads))
+    args = cli.build_parser().parse_args(["design", "--data", "x.csv"])
+    assert args.dse == ""
+    assert inspect.signature(search.run_search).parameters["promote"].default is None
+    for name in ("order", "observe"):
+        assert inspect.signature(search.run_hyperband).parameters[name].default is None
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(200, 4))
+    csv = tmp_path / "d.csv"
+    pd.DataFrame({**{f"x{i}": X[:, i] for i in range(4)}, "y": (X[:, 0] > 0).astype(int)}).to_csv(
+        csv, index=False
+    )
+    base = ["design", "--data", str(csv), "--target", "y", "--budget", "80ep", "--topk", "2",
+            "--zoo", "6", "--per-family", "1", "--evolve", "0", "--seed", "2"]  # fmt: skip
+    boards = []
+    for k, extra in enumerate(([], ["--dse", "off"])):
+        out = tmp_path / f"o{k}"
+        assert cli.main([*base, *extra, "--out", str(out)]) == 0
+        assert not (out / "search_report.json").exists()
+        boards.append(json.loads((out / "leaderboard.json").read_text()))
+    key = lambda b: [(t["name"], t["val_mean"]) for t in b["top_k"]]
+    assert key(boards[0]) == key(boards[1])
+    assert "dse" not in boards[0] and "library" in boards[0]["search_coverage"]
+
+
 @pytest.mark.parametrize("op, dims, kind, attr", [
     ("vae_bottleneck", (4, 6, 6), "map", "last_kl"), ("moe_ffn", (6, 8), "seq", "aux_loss")])  # fmt: skip
 def test_a_network_that_stores_a_loss_can_be_copied_after_a_training_step(op, dims, kind, attr):
@@ -5279,7 +5317,6 @@ def test_bug_044_a_cancelled_run_that_is_resumed_ends_as_finished_on_mlflow(
     assert fake_mlflow.metric("run001", "val_score") == [(2, 0.5)]
 
 
-@pytest.mark.regression
 def test_bug_045_walk_and_mutate_accept_every_op_of_the_registry():
     """`moe_ffn` (v2.12.0) has the integer parameter `experts`; `space.children` read it as the
     list of experts of the `moe` combinator and `walk` died with "argument of type 'int' is not
@@ -5362,3 +5399,155 @@ def test_bug_047_exp_train_passes_the_seeds_as_the_project_script_reads_them(tmp
     out = work.train(root, "E001", seeds="4, 5", device="cpu")
     assert out["ok"], out["next"]
     assert sorted(r["seed"] for r in out["runs"]) == [4, 5]
+
+
+@pytest.mark.regression
+def test_bug_048_a_generation_that_fails_does_not_end_the_design(tmp_path, monkeypatch):
+    """When every child of an evolution generation failed to train, the whole design ended with
+    "every candidate failed to train" and exit code 4, although the search before it had trained
+    and ranked its candidates."""
+    from dlnet import cli, search
+    from dlnet.cli_util import CliError
+
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(200, 6))
+    rows = np.column_stack([x, (x[:, 0] * x[:, 1] > 0).astype(int)])
+    csv = tmp_path / "d.csv"
+    np.savetxt(csv, rows, delimiter=",", header="a,b,c,d,e,f,y", comments="", fmt="%.5f")
+    real, calls = search.run_search, []
+
+    def run_search(data, cands, *a, **k):
+        calls.append(len(cands))
+        if len(calls) == 1:
+            return real(data, cands, *a, **k)
+
+        def broken(*_):
+            raise RuntimeError("mat1 and mat2 shapes cannot be multiplied")
+
+        return real(data, cands, a[0], a[1], broken, *a[3:], **k)
+
+    monkeypatch.setattr(search, "run_search", run_search)
+    base = ["design", "--data", str(csv), "--target", "y", "--budget", "120ep", "--topk", "1",
+            "--zoo", "6", "--per-family", "1", "--evolve-pop", "2", "--no-proxies", "--seed", "1"]  # fmt: skip
+    out = tmp_path / "out"
+    assert cli.main([*base, "--evolve", "1", "--out", str(out)]) == 0
+    assert len(calls) == 2
+    board = json.loads((out / "leaderboard.json").read_text())
+    assert board["top_k"] and board["module_zoo"]["evolution"][0]["best_rung1_val"] is None
+    assert len([f for f in board["failed_candidates"] if "mat1 and mat2" in f["error"]]) == calls[1]
+
+    def refuses(*a, **k):  # any other error still ends the design
+        raise CliError("no", 4, error_id="E-NO-CANDIDATE-LIMITS") if calls else None
+
+    calls.clear()
+    monkeypatch.setattr(
+        search, "run_search",
+        lambda data, cands, *a, **k: refuses() if calls else (calls.append(1), real(data, cands, *a, **k))[1],
+    )  # fmt: skip
+    with pytest.raises(CliError, match="no"):
+        cli.main([*base, "--evolve", "1", "--out", str(tmp_path / "out2")])
+
+
+def test_bug_049_the_search_reports_its_progress_while_it_runs(tmp_path):
+    """With the log in a file (nohup, systemd, a cluster job) the `[search]` lines went to a
+    buffered stdout: they were written after `[done]`, and the first rung of a long search said
+    nothing until it ended. A 2 h design looked dead for 46 minutes."""
+    import subprocess
+
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(160, 5))
+    rows = np.column_stack([x, (x[:, 0] > 0).astype(int)])
+    csv = tmp_path / "d.csv"
+    np.savetxt(csv, rows, delimiter=",", header="a,b,c,d,e,y", comments="", fmt="%.5f")
+    log = tmp_path / "design.log"
+    with log.open("w") as f:
+        rc = subprocess.run(
+            [sys.executable, "-m", "dlnet", "design", "--data", str(csv), "--target", "y",
+             "--budget", "60ep", "--topk", "1", "--zoo", "2", "--per-family", "1", "--evolve", "0",
+             "--no-proxies", "--hparams", "off", "--out", str(tmp_path / "out")],
+            stdout=f, stderr=subprocess.STDOUT, check=False, timeout=600,
+            env={k: v for k, v in os.environ.items() if k != "PYTHONUNBUFFERED"},
+        ).returncode  # fmt: skip
+    text = log.read_text()
+    assert rc == 0, text[-2000:]
+    assert 0 < text.index("[search] rung 1") < text.index("[done]")
+
+
+def test_bug_049_a_long_rung_says_how_far_it_is(monkeypatch):
+    from dlnet import search
+
+    t = [0.0]
+    monkeypatch.setattr(search.time, "monotonic", lambda: t[0])
+    lines: list[str] = []
+    beat = search.Heartbeat(lines.append, "[search] rung 1 (4 ep)", 3)
+    beat.tick(0.5)  # right after the start: quiet
+    t[0] = 61
+    beat.tick(0.75)
+    t[0] = 100
+    beat.tick(0.9)  # less than a minute after the last line
+    assert lines == ["[search] rung 1 (4 ep): 2/3 trained; best val=0.7500"]
+
+
+def test_bug_050_leafgit_started_as_a_module_is_leafgit(monkeypatch):
+    """`dlnet doctor` said "port 8765 is held by leafgit.cli, not LeafGit; stop that program" when
+    LeafGit's launcher runs `python3 -P -m leafgit.cli ui`."""
+    from dlnet import doctor, ports, selfmanage
+
+    monkeypatch.setattr(ports, "in_use", lambda p: True)
+    monkeypatch.setattr(selfmanage, "listener_pid", lambda p: 7)
+    monkeypatch.setattr(
+        selfmanage, "cmdline", lambda pid: "/usr/bin/python3 -P -m leafgit.cli ui --port 8765"
+    )
+    assert ports.held_by(8765, "leafgit") and not ports.held_by(8765, "dlnet")
+    assert ports.holder(8765) == "leafgit (pid 7)"
+    [row] = doctor.check_leafgit()
+    assert row["status"] == "ok" and "running on port 8765" in row["detail"]
+    monkeypatch.setattr(selfmanage, "cmdline", lambda pid: "python3 -m leafgitlike.cli")
+    assert not ports.held_by(8765, "leafgit")
+
+
+def test_bug_051_a_trial_is_saved_after_its_first_epoch_and_every_five_minutes(
+    tmp_path, monkeypatch
+):
+    """The checkpoint came only every 5 epochs: a trial stopped before that could not be resumed at
+    all, and with epochs of ten minutes a power cut lost up to 50 minutes of training."""
+    X = np.random.default_rng(0).normal(size=(80, 4)).astype("float32")
+    data = core.prepare(X, (X[:, 0] > 0).astype(int), "classification", seed=0)
+    saved: list[int] = []
+    real = torch.save
+
+    def save(state, path):
+        saved.append(state["epoch"])
+        real(state, path)
+
+    monkeypatch.setattr(core.torch, "save", save)
+    monkeypatch.setenv("DLNET_TRACK", str(tmp_path / "t"))
+    monkeypatch.delenv("DLNET_CKPT_EVERY", raising=False)
+    cfg = {"family": "mlp", "width": 8, "depth": 1, "dropout": 0.0}
+    core.train_full(build_model(cfg, 4, 2), data, 3e-3, 1e-4, 32, 7)
+    assert saved == [1, 5, 7]
+    saved.clear()
+    monkeypatch.setattr(core, "CKPT_SECONDS", 0.0)  # every epoch takes longer than the limit
+    core.train_full(build_model(cfg, 4, 2), data, 3e-3, 1e-4, 32, 4)
+    assert saved == [1, 2, 3, 4]
+
+
+def test_bug_052_a_weak_validation_part_does_not_make_a_trained_network_untrained():
+    """An HSI block split had 148 validation pixels of a class mix unlike the test blocks: val 0.306
+    against a majority share of 0.324, but test 0.479 against 0.24. The leaderboard told the user to
+    treat the packages as untrained. The sentence now weighs the test score as well."""
+    val, test = [0] * 33 + [1] * 34 + [2] * 33, [0] * 240 + [1] * 380 + [2] * 380
+    top, refs = _top(0.306, 0.093, 0.479), [_ref("svm", 0.338, 0.463)]
+    v = export.verdict(top, refs, 100, "classification", n_test=1000)
+
+    def text(test_score):
+        data = {"primary": "accuracy", "yva": np.asarray(val), "yte": np.asarray(test)}
+        row = {**_row(), "test": {**_row()["test"], "score": test_score}}
+        return "\n".join(export._leaderboard_md("classification", data, [row], [], v, {}))
+
+    md = text(0.479)
+    assert "untrained" not in md and "always predicting" not in md
+    assert "test score 0.479 is above the majority-class score 0.38" in md
+    assert "--cv-splits" in md and "within the noise (0.093) of the majority-class score 0.34" in md
+    md = text(0.381)  # no better on test either
+    assert "not better than always predicting the same answer" in md and "untrained" in md

@@ -591,6 +591,35 @@ class Trainer:
             return contextlib.nullcontext()
         return torch.autocast(self.device.type, dtype=self.amp)
 
+    def _batch_loss(self, xb, yb):
+        """The training loss of one batch (inside the autocast context)."""
+        out, yl = members(self.model, self.model(xb), yb)
+        out = out.squeeze(-1) if self.data["task"] == "regression" else out
+        loss = self.loss_fn(out.float(), yl)
+        kl = getattr(self.model, "kl_loss", None)  # variational bottleneck (VAE)
+        if kl is not None and (k := kl()) is not None:
+            loss = loss + self.model.kl_weight * k
+        aux = getattr(self.model, "balance_loss", None)  # mixture-of-experts balancing loss
+        if aux is not None and (a := aux()) is not None:
+            loss = loss + a.float()
+        return loss
+
+    def _after_step(self):
+        """Called after every optimiser step (a diffusion trainer updates its EMA here)."""
+
+    def eval_cost(self, split: str = "va") -> float:
+        """Cost of one `evaluate(split)` on the budget clock, on top of the epochs: one forward
+        pass is negligible next to an epoch, a diffusion sampler is not (dlnet/diffusion.py)."""
+        return 0.0
+
+    def snapshot(self) -> dict:
+        """The weights a best-validation checkpoint keeps."""
+        return copy.deepcopy(self.model.state_dict())
+
+    def restore(self, state: dict) -> None:
+        """Load a `snapshot()` back into the model."""
+        self.model.load_state_dict(state)
+
     def probe_epoch_seconds(self) -> float:
         """Seconds one training epoch should take, from one timed forward + backward of a batch.
 
@@ -612,9 +641,7 @@ class Trainer:
         self.model.train()
         t0 = time.time()
         with self._autocast():
-            out, yl = members(self.model, self.model(self.batch_of(X, idx)), self.batch_of(y, idx))
-            out = out.squeeze(-1) if self.data["task"] == "regression" else out
-            loss = self.loss_fn(out.float(), yl)
+            loss = self._batch_loss(self.batch_of(X, idx), self.batch_of(y, idx))
         loss.backward()
         sec = (time.time() - t0) * math.ceil(len(X) / self.batch)
         self.opt.zero_grad(set_to_none=True)
@@ -639,17 +666,7 @@ class Trainer:
                     aug = self._dihedral if self.kind == "hsi_sr" else self._augment
                     xb, yb = aug(xb, yb)
                 with self._autocast():
-                    out, yl = members(self.model, self.model(xb), yb)
-                    out = out.squeeze(-1) if self.data["task"] == "regression" else out
-                    loss = self.loss_fn(out.float(), yl)
-                    kl = getattr(self.model, "kl_loss", None)  # variational bottleneck (VAE)
-                    if kl is not None and (k := kl()) is not None:
-                        loss = loss + self.model.kl_weight * k
-                    aux = getattr(
-                        self.model, "balance_loss", None
-                    )  # mixture-of-experts balancing loss
-                    if aux is not None and (a := aux()) is not None:
-                        loss = loss + a.float()
+                    loss = self._batch_loss(xb, yb)
                 steps += 1
                 bad += ~torch.isfinite(loss.detach())  # counted on the device: no sync per batch
                 total += loss.detach().float()
@@ -659,6 +676,7 @@ class Trainer:
                 nn.utils.clip_grad_norm_(self.model.parameters(), 5.0)
                 self.scaler.step(self.opt)
                 self.scaler.update()
+                self._after_step()
             # one host sync per epoch; an epoch without one finite loss means the model diverged
             if steps and self.device.type != "meta" and int(bad) == steps:
                 raise FloatingPointError(
@@ -698,6 +716,28 @@ class Trainer:
         return compute_metrics(d["y_raw"][split], pred, d["task"], d["primary"], d.get("scale", 1))
 
 
+def make_trainer(cfg: dict, model, data, seed=0, fresh=False, **kw) -> Trainer:
+    """The trainer of a candidate config: a diffusion trainer when `cfg["diffusion"]` is set
+    (`dlnet/diffusion.py`), else the plain one. `cfg` holds lr, wd and batch. `fresh`: the model
+    was just built for training (its output head starts near zero for a diffusion model); never
+    set it on a trained model, as `evaluate_saved` of the notebook does not."""
+    if cfg.get("diffusion"):
+        try:
+            from . import diffusion
+        except ImportError:  # pragma: no cover - an exported package (tested in a subprocess)
+            import diffusion
+        if fresh:
+            diffusion.start_at_condition(model, cfg["diffusion"])
+        return diffusion.DiffusionTrainer(
+            model, data, diffusion=cfg["diffusion"], lr=cfg["lr"], wd=cfg["wd"], batch=cfg["batch"],
+            seed=seed, **kw,
+        )  # fmt: skip
+    return Trainer(model, data, lr=cfg["lr"], wd=cfg["wd"], batch=cfg["batch"], seed=seed, **kw)
+
+
+CKPT_SECONDS = 300.0  # a tracked run is saved at least this often, however long its epochs are
+
+
 def train_full(
     model,
     data,
@@ -710,12 +750,14 @@ def train_full(
     amp=None,
     recipe=None,
     optimizer="adamw",
+    diffusion=None,
 ):
     """Full recipe: linear warm-up (5 % of the epochs, at least 1) then cosine decay, keep the
-    best-validation checkpoint."""
-    tr = Trainer(
-        model, data, lr=lr, wd=wd, batch=batch, seed=seed, device=device, amp=amp, recipe=recipe,
-        optimizer=optimizer,
+    best-validation checkpoint. `diffusion`: the diffusion block of the config (trains the model
+    with SR3's noise-prediction loss and scores it on DDIM samples; evaluation is sparse)."""
+    tr = make_trainer(
+        {"lr": lr, "wd": wd, "batch": batch, "diffusion": diffusion}, model, data, seed,
+        fresh=True, device=device, amp=amp, recipe=recipe, optimizer=optimizer,
     )  # fmt: skip
     warm = max(1, epochs // 20)
 
@@ -743,36 +785,45 @@ def train_full(
                 s["history"],
                 s["epoch"],
             )
+            if "ema" in s:  # the averaged weights of a diffusion model
+                tr.ema.load_state_dict(s["ema"])
             if (
                 "rng" in s
             ):  # the batch order and the dropout of the next epochs go on where they stopped
                 _set_rng(tr, s["rng"])
             truncate_metrics(track, start)  # the epochs after the checkpoint are about to be redone
-    every = max(1, int(os.environ.get("DLNET_CKPT_EVERY") or 5))
+    every, saved = max(1, int(os.environ.get("DLNET_CKPT_EVERY") or 5)), time.monotonic()
     for e in range(start, epochs):
         t0 = time.perf_counter()
         lr = tr.opt.param_groups[0]["lr"]
         tr.fit(1, scheduler=sched)
-        v = tr.evaluate("va")["score"]
+        due = getattr(
+            tr, "eval_due", None
+        )  # a diffusion model is scored on samples: not every epoch
+        v = tr.evaluate("va")["score"] if due is None or due(e + 1, epochs) else None
         tr.history.append({"epoch": e + 1, "train_loss": tr.last_train_loss, "val": v, "lr": lr})
-        if v > best:
-            best, best_state = v, copy.deepcopy(model.state_dict())
+        if v is not None and v > best:
+            best, best_state = v, tr.snapshot()
         if track is not None:
             mem = torch.cuda.max_memory_allocated() / 2**20 if tr.device.type == "cuda" else None
             track_row(
                 track, {**tr.history[-1], "seconds": time.perf_counter() - t0, "gpu_mem_mb": mem}
             )
-            if (e + 1) % every == 0 or e + 1 == epochs:
+            late = time.monotonic() - saved >= CKPT_SECONDS
+            if e == 0 or late or (e + 1) % every == 0 or e + 1 == epochs:  # BUG-051
                 state = {"model": model.state_dict(), "opt": tr.opt.state_dict(), "sched": sched.state_dict(),
                          "best": best, "best_state": best_state, "history": tr.history, "epoch": e + 1,
                          "rng": _get_rng(tr)}  # fmt: skip
+                if hasattr(tr, "ema"):
+                    state["ema"] = tr.ema.state_dict()
                 torch.save(state, track / "last.pt.tmp")
                 os.replace(track / "last.pt.tmp", track / "last.pt")
+                saved = time.monotonic()
     if best_state is None:  # no epoch had a finite validation score (NaN never beats -inf)
         raise FloatingPointError(
             f"training diverged: no finite validation score in {epochs} epoch(s)"
         )
-    model.load_state_dict(best_state)
+    tr.restore(best_state)
     return tr, best
 
 
@@ -880,7 +931,7 @@ def _plain(x):
     return x
 
 
-def save_artifacts(model, data, out_dir=".") -> None:
+def save_artifacts(model, data, out_dir=".", diffusion=None) -> None:
     """Write model.pt (weights) and preprocess.json (everything predict.py needs to turn a new
     file into model input and the output back into labels: TRAIN statistics, columns, classes)."""
     import json
@@ -891,6 +942,8 @@ def save_artifacts(model, data, out_dir=".") -> None:
     meta = {"task": data["task"], "kind": data.get("kind"), "classes": data.get("classes"),
             "y_mean": data.get("y_mean"), "y_std": data.get("y_std"),
             "shape": data.get("shape"), "preprocess": data.get("preprocess")}  # fmt: skip
+    if diffusion:  # predict.py samples with the DDIM sampler of dlnet/diffusion.py
+        meta["diffusion"] = diffusion
     (out / "preprocess.json").write_text(json.dumps(_plain(meta), indent=1))
     track = track_dir()
     if track is not None:

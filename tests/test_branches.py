@@ -120,6 +120,7 @@ def test_gan_data_adds_a_channel_to_3d_images_only(tmp_path):
 class _Trainer:
     def __init__(self, epochs_done=0, seconds=0.0, probe=None):
         self.epochs_done, self.seconds = epochs_done, seconds
+        self.eval_cost = lambda split="va": 0.0
         if probe is not None:
             self.probe_epoch_seconds = lambda: probe
 
@@ -789,7 +790,7 @@ def test_breeding_without_an_advisor_answer_keeps_only_the_tournament_children(m
     run = types.SimpleNamespace(
         args=args, plugin=types.SimpleNamespace(zoo_train=None), data={"out_dim": 2},
         prof={"max_params": 10}, zinp=(1, 2, 3), rank=lambda pop: list(range(len(pop))),
-        adv_cmd="advisor", card=None, adv_log=[],
+        adv_cmd="advisor", card=None, adv_log=[], dse=None,
     )  # fmt: skip
     kids, parents = design_run._breed(run, [({"a": 1}, 0.5), ({"a": 2}, 0.4)], set(), 1)
     assert kids == [{"id": "kid"}] and run.adv_log == [] and parents == [{"a": 1}, {"a": 2}]
@@ -869,7 +870,7 @@ def test_more_runs_that_score_nothing_leave_the_single_run_alone(monkeypatch):
     monkeypatch.setattr(search, "eval_runs", lambda *a, **k: ([], [], 0.0, 0))
     r = {
         "cfg": {"family": "mlp"}, "epochs": 1, "val_mean": 0.5, "n_seeds": 1,
-        "trainer": types.SimpleNamespace(epochs_done=1, seconds=1.0),
+        "trainer": types.SimpleNamespace(epochs_done=1, seconds=1.0, eval_cost=lambda split="va": 0.0),
     }  # fmt: skip
     out = search.more_runs([r], [], None, float("inf"), runs=2, log=lambda *_: None)
     assert out[0]["n_seeds"] == 1 and "failed_runs" not in out[0]

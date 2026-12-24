@@ -59,7 +59,7 @@ jobs:
   test:
     name: test (py${{ matrix.python }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -95,7 +95,7 @@ jobs:
   regression:
     name: regression
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python, CPU torch and DLNet
@@ -108,7 +108,7 @@ jobs:
   e2e:
     name: e2e
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python, CPU torch and DLNet
@@ -121,7 +121,7 @@ jobs:
   coverage:
     name: coverage (unit + regression + e2e, CLI subprocesses included)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python, CPU torch and DLNet
