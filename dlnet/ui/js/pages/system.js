@@ -1,5 +1,6 @@
 import { api, tool } from "../api.js";
 import { act, copy, head, kv, table, toast } from "../components.js";
+import { reopenFirstRun } from "./first_run.js";
 import { bytes, h, put, reload, statusEl, t } from "../core.js";
 
 /** "Check for updates": asks the server only when pressed (the server runs `dlnet update --check --json`). */
@@ -31,7 +32,7 @@ function doctorCard() {
   }
   load(true).catch((e) => put(box, h("p", { class: "bad" }, e.message)));
   return h("section", { class: "card" }, h("h2", {}, t("doctor.title")), h("p", { class: "hint" }, t("doctor.lead")), box,
-    h("p", { class: "hint" }, t("doctor.sample")),
+    h("p", { class: "hint" }, t("doctor.sample"), " ", h("a", { href: "#/home?firstrun=1", onclick: () => reopenFirstRun() }, t("doctor.first_run"))),
     h("button", { class: "btn", type: "button", onclick: act(() => load(false)) }, t("doctor.update_btn")));
 }
 

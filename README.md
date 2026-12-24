@@ -32,6 +32,7 @@ source .venv/bin/activate          # Windows PowerShell: .venv\Scripts\Activate.
 pip install -r requirements.txt    # add pytest/ruff: requirements-dev.txt
 pip install -e .                   # puts the `dlnet` command on your PATH
 dlnet start                        # guided first run on a built-in sample (or your --data): checks, design, Top-K
+                                   # (or `dlnet ui` on an empty workspace: the same three steps on the Home page)
 dlnet doctor                       # python, torch, device, folders, disk, ports, CA store, update server; runs a 5 second design
 dlnet quickstart                   # first run on a synthetic CSV, offline, about a minute
 ```
