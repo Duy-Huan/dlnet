@@ -17,6 +17,9 @@ what to do (`report["steps"]`):
 
 Steps 2 and 3 are skipped when step 1 fails (a merge result that cannot land is not worth testing);
 4 and 5 need the experiment's worktree. The report shape is documented in `report_shape()`.
+
+`check` runs steps 1 to 3 only: what can be known before a training. It is not a validation: it
+counts nothing and opens no merge.
 """
 
 from __future__ import annotations
@@ -50,6 +53,7 @@ STEPS = (
     ("verdict", "Verdict against the baseline"),
     ("runs", "Runs behind the verdict"),
 )
+BEFORE_TRAINING = 3  # the steps `check` runs: they need no run
 PYTEST_TIMEOUT = 3600.0
 IS_WINDOWS = os.name == "nt"
 ACCEPTABLE = ("tie", "below-best")
@@ -102,7 +106,8 @@ class Options:
 def report_shape() -> dict[str, Any]:
     """The shape of a validate report (what the dashboard and MCP tool read), as an example.
 
-    `ok` is True only when every step is `ok`. `steps` has one entry per step, in order:
+    `ok` is True only when every step is `ok`. `scope` is `validate` (five steps) or `check` (the
+    first three, before a training: no verdict). `steps` has one entry per step, in order:
     `{n, name, title, status, message, fix, details}`; `details` depends on the step (`tree`:
     `conflicts`, `problems`; `tests`: `command`, `returncode`, `tail`; `project_check`: `errors`,
     `warnings`; `runs`: `problems`; `verdict`: the verdict dict). `verdict` is the dict of
@@ -112,7 +117,7 @@ def report_shape() -> dict[str, Any]:
     (`[{accept: tie|below-best, why}]`, empty when nothing), `notes` the caveats to show next to the numbers,
     `message` the merge commit message `merge` would use (None when there is no verdict)."""
     return {
-        "id": "E012", "ok": False, "branch": "dlnet/exp/E012-x", "target": "main",
+        "id": "E012", "ok": False, "scope": "validate", "branch": "dlnet/exp/E012-x", "target": "main",
         "head": "sha", "target_tip": "sha", "metric": "val_acc", "mode": "max",
         "baseline": {"id": "E007", "source": "best_on_main", "score": 0.9, "best_id": "E007",
                      "best_score": 0.9},
@@ -135,9 +140,9 @@ def _step(
             "fix": fix, "details": details}  # fmt: skip
 
 
-def _say(opts: Options, index: int) -> None:
+def _say(opts: Options, index: int, last: int = len(STEPS)) -> None:
     if opts.progress is not None:
-        opts.progress(f"step {index}/{len(STEPS)}: {STEPS[index - 1][1]} ...")
+        opts.progress(f"step {index}/{last}: {STEPS[index - 1][1]} ...")
 
 
 def _skipped(index: int, why: str) -> dict[str, Any]:
@@ -596,11 +601,12 @@ def _landing_fields(
 
 
 def run_gate(
-    path: Path | str, exp_id: str, opts: Options, *, record: bool = True
+    path: Path | str, exp_id: str, opts: Options, *, record: bool = True, last: int = len(STEPS)
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Run the five steps; `(report, context)`. The context (`commit`, `target_tip`, `head`, `tree`,
     `message`, `row`, `part`) is what `merge` needs to land the experiment; nothing is changed
-    except the validation counter of the registry and unreferenced git objects."""
+    except the validation counter of the registry and unreferenced git objects. `last` =
+    `BEFORE_TRAINING` stops before the verdict (`check`)."""
     opts.check()
     root = project_root(path)
     entry = registry.require(root, exp_id)
@@ -615,8 +621,8 @@ def run_gate(
         problems.append(f"no row {exp_id} in {LOG} on its branch: `dlnet exp new` writes it")
     if v is not None and v["verdict"] in ("better", "tie", "worse"):
         count = _record_validation(root, exp_id, v) if record else count + 1
-    steps = [_skipped(i, "not run") for i in range(1, 6)]
-    _say(opts, 1)
+    steps = [_skipped(i, "not run") for i in range(1, last + 1)]
+    _say(opts, 1, last)
     ctx: dict[str, Any] = {"commit": None, "tree": None, "target_tip": tip, "head": head,
                            "part": part, "count": count, "row": None, "target": target}  # fmt: skip
     merge = found["merge"]
@@ -641,7 +647,7 @@ def run_gate(
         ctx["commit"] = mergetree.commit_of(root, final, [tip, head], message)
     if steps[0]["status"] == "ok" and ctx["commit"]:
         base_sha = mergetree.git(root, "merge-base", tip, head)
-        _say(opts, 2)
+        _say(opts, 2, last)
         with mergetree.scratch_checkout(root, ctx["commit"], f"gate-{exp_id}") as tmp:
             tests = _pytest(root, tmp, opts)
             steps[1] = _tests_step(tests, opts.test_timeout)
@@ -649,11 +655,17 @@ def run_gate(
                 steps[1]["message"] += (
                     f" [tests ran with {tests['command'][0]} ({tests['python_source']})]"
                 )
-            _say(opts, 3)
+            _say(opts, 3, last)
             steps[2] = _check_step(root, tmp, wt, base_sha, head)
     else:
         why = "step 1 failed: there is no merge result to test"
         steps[1], steps[2] = _skipped(2, why), _skipped(3, why)
+    if last == BEFORE_TRAINING:
+        return {
+            "id": exp_id, "ok": all(s["status"] == "ok" for s in steps), "scope": "check",
+            "branch": entry["branch"], "target": target, "head": head, "target_tip": tip,
+            "verdict": None, "needs": [], "notes": [], "message": None, "steps": steps,
+        }, ctx  # fmt: skip
     _say(opts, 4)
     steps[3] = _verdict_step(part, opts) if (wt.is_dir() and head) else _skipped(4, "no worktree")
     _say(opts, 5)
@@ -661,7 +673,7 @@ def run_gate(
     ok = all(s["status"] == "ok" for s in steps)
     base = part["baseline"]
     report = {
-        "id": exp_id, "ok": ok, "branch": entry["branch"], "target": target, "head": head,
+        "id": exp_id, "ok": ok, "scope": "validate", "branch": entry["branch"], "target": target, "head": head,
         "target_tip": tip, "metric": part["metric"], "mode": part["mode"], "baseline": base,
         "verdict": v, "validations": count, "accepted": list(opts.accept), "reason": opts.reason,
         "tag": f"exp/{exp_id}" if opts.tag else None, "notes": _notes(part, count),
@@ -727,15 +739,28 @@ def validate(path: Path | str, exp_id: str, options: Options | None = None) -> d
     return report
 
 
+def check(path: Path | str, exp_id: str, options: Options | None = None) -> dict[str, Any]:
+    """What can be known before a training: steps 1 to 3 of the gate (the tree, the project's tests
+    and the project check on the merged result). Not a validation: nothing is counted or remembered."""
+    report, _ = run_gate(path, exp_id, options or Options(), record=False, last=BEFORE_TRAINING)
+    return report
+
+
 def render(report: dict[str, Any]) -> str:
     """The report as text for a terminal."""
     marks = {"ok": "ok", "failed": "FAILED", "skipped": "skipped"}
     failed = [s for s in report["steps"] if s["status"] == "failed"]
-    head = f"{report['id']}: " + (
-        f"every step passes: `dlnet exp merge {report['id']}` lands it on {report['target']}"
-        if report["ok"]
-        else f"{len(failed)} of {len(report['steps'])} steps failed, nothing merges"
-    )
+    before = report["scope"] == "check"
+    if report["ok"]:
+        words = (
+            f"ready to train: `dlnet exp train {report['id']}`" if before else
+            f"every step passes: `dlnet exp merge {report['id']}` lands it on {report['target']}"
+        )  # fmt: skip
+    else:
+        words = f"{len(failed)} of {len(report['steps'])} steps failed" + (
+            ": fix it before training" if before else ", nothing merges"
+        )
+    head = f"{report['id']}: {words}"
     lines = [head]
     for s in report["steps"]:
         lines.append(f"  {s['n']} {s['name']:<13} {marks[s['status']]:<8} {s['message']}")

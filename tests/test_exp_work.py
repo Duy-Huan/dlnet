@@ -204,6 +204,8 @@ def test_an_agent_commits_and_trains_through_the_tool_at_its_own_level(started, 
         with pytest.raises(service.ServiceError, match="uncommitted changes"):
             call(action="train")
         assert call(action="commit", message="wider")["files"] == ["a.txt"]
+        out = call(action="check", wait=120)  # the tests and the project check, without a shell
+        assert out["status"] == "succeeded" and out["report"]["ok"] and out["action"] == "check"
         with pytest.raises(service.ServiceError, match="message"):
             call(action="commit")
         out = call(action="train", seeds="1,2", wait=120)
@@ -230,6 +232,56 @@ def test_a_training_job_keeps_the_callers_agent_session(started, tmp_path):
     exp_service.submit(Jobs(), root, "train", {"id": exp_id}, agent_level="approve_safe")
     assert seen["kind"] == "exp-train" and "--accept" not in seen["argv"]
     assert seen["env"] == {guard.AGENT_ENV: "1", guard.LEVEL_ENV: "approve_safe"}
+
+
+# ------------------------------------------------------------------------------------ check
+
+
+def test_check_runs_the_first_three_gate_steps_before_there_is_a_run(started):
+    root, exp_id, wt = started
+    (wt / "a.txt").write_text("2")
+    report = exp.check(root, exp_id)
+    assert report["ok"] is False and report["scope"] == "check"
+    assert "uncommitted" in report["steps"][0]["message"]
+    assert [s["status"] for s in report["steps"]] == ["failed", "skipped", "skipped"]
+    exp.commit(root, exp_id, "wider")
+    seen: list[str] = []
+    report = exp.check(root, exp_id, exp.Options(progress=seen.append))
+    assert report["ok"], report["steps"]
+    assert [s["name"] for s in report["steps"]] == ["tree", "tests", "project_check"]
+    assert [line.split(":")[0] for line in seen] == ["step 1/3", "step 2/3", "step 3/3"]
+    assert report["verdict"] is None and report["message"] is None and report["needs"] == []
+
+
+def test_check_is_not_a_validation_and_never_opens_the_merge(gp):
+    exp_id, wt = make_exp(gp)  # finished, with a better result
+    assert exp.check(gp, exp_id)["ok"]
+    entry = exp.get(gp, exp_id)
+    assert not entry.get("validations") and "last_validate" not in entry
+    row = next(r for r in exp.rows(gp) if r["id"] == exp_id)
+    assert "nothing was validated yet" in row["merge_ready"]
+    assert exp.validate(gp, exp_id)["scope"] == "validate"
+    (wt / "FAIL").write_text("x")
+    exp.commit(gp, exp_id, "breaks the tests")
+    seen = exp.get(gp, exp_id)["last_validate"]
+    report = exp.check(gp, exp_id)
+    assert report["ok"] is False and report["steps"][1]["status"] == "failed"
+    assert exp.get(gp, exp_id)["last_validate"] == seen  # what the last validate saw stays
+
+
+def test_the_check_command_says_what_comes_next(started, tmp_path, capsys):
+    root, exp_id, wt = started
+    file = tmp_path / "report.json"
+    argv = ["exp", "check", exp_id, "--repo", str(root), "--report", str(file)]
+    assert cli.main(argv) == 0
+    text = capsys.readouterr().out
+    assert f"{exp_id}: ready to train: `dlnet exp train {exp_id}`" in text
+    assert "3 project_check" in text and "verdict" not in text
+    assert json.loads(file.read_text())["scope"] == "check"
+    (wt / "a.txt").write_text("2")
+    assert cli.main(argv) == 1
+    text = capsys.readouterr().out
+    assert "1 of 3 steps failed: fix it before training" in text
 
 
 # ------------------------------------------------------------------------------------ who blocks

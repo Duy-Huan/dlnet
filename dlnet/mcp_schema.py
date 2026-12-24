@@ -459,12 +459,14 @@ TOOLS = [
           "job_id": {**S, "description": "status: job id returned by run"},
           "timeout": {**I, "default": 600, "description": "run: per-cell timeout in seconds"},
           "wait": {**WAIT, "default": 45}}, [], RW),
-    tool("dlnet_experiment", "Experiment worktrees: start, commit, train, validate, merge, close",
+    tool("dlnet_experiment", "Experiment worktrees: start, commit, check, train, validate, merge, close",
          "The experiment cycle of a research project (one git worktree, one branch and one agent per "
          "experiment). `action`: list (the table: state, runs, best metric with seeds, provisional "
          "verdict), status (one experiment), start (worktree + branch + log row; give `hypothesis`), "
          "update (merge main into the experiment; conflicts are listed, never resolved), commit "
-         "(every change in the worktree, on the experiment's branch; needs `message`), train (the "
+         "(every change in the worktree, on the experiment's branch; needs `message`), check (before a "
+         "training: the tree, the project's tests and `dlnet project check`; no verdict, counts as no "
+         "validation; a job), train (the "
          "project's scripts/train.py, one run per seed, from a committed tree; long: a job, poll with "
          "dlnet_job; then commit the log row it wrote), validate (the merge gate: tree and a dry run against main, the project's tests, project check, the "
          "multi-seed verdict, the runs; changes nothing; long: a job, poll with dlnet_job), merge "
@@ -474,7 +476,7 @@ TOOLS = [
          "refused unless the caller has permission `full`; any other caller gets a request the user "
          "must allow in the dashboard (Projects page), then calls again with the same arguments. "
          "Experiment branches are never pushed.",
-         {"action": {**S, "enum": ["list", "status", "start", "update", "commit", "train",
+         {"action": {**S, "enum": ["list", "status", "start", "update", "commit", "check", "train",
                                          "validate", "merge", "close"],
                      "default": "list"},
           "project": {**S, "description": "registered project: its name or folder (default: the only one)"},

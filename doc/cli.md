@@ -299,11 +299,11 @@ version tags: create, restore as a new commit, or publish a GitHub release
 
 ## `dlnet exp`
 
-experiment worktrees: start one (worktree + branch + agent), list, status, update from main, commit, train, validate, merge into main (the gate), close
+experiment worktrees: start one (worktree + branch + agent), list, status, update from main, commit, check (tests and project check before a training), train, validate, merge into main (the gate), close
 
 | Option | Required | Default | Meaning |
 |---|---|---|---|
-| `action` | yes |  | exp action (one of: start, list, status, update, commit, train, validate, merge, close) |
+| `action` | yes |  | exp action (one of: start, list, status, update, commit, check, train, validate, merge, close) |
 | `exp_id` |  |  | start: the experiment ID (E012; default: the next free one) or the hypothesis; every other action: the ID |
 | `hypothesis` |  |  | start: the hypothesis, quoted ("..."); commit: the message, quoted |
 | `--repo` |  | `.` | project folder (default: .) |
@@ -318,16 +318,16 @@ experiment worktrees: start one (worktree + branch + agent), list, status, updat
 | `--seeds` |  |  | train: seeds, 1,2,3 (default: `seeds` of the config) |
 | `--device` |  |  | train: auto \| cpu \| cuda \| cuda:1 (default: `train.device` of the config) |
 | `--tag` |  |  | merge: tag the merge commit exp/<ID> |
-| `--python` |  |  | validate, merge: the python that runs the project's pytest (default: test_python of dlnet.project.yaml, the project's .venv, then the python that runs dlnet) |
-| `--test-timeout` |  | `3600.0` | validate, merge: seconds the project's tests may take (default: 3600) |
+| `--python` |  |  | check, validate, merge: the python that runs the project's pytest (default: test_python of dlnet.project.yaml, the project's .venv, then the python that runs dlnet) |
+| `--test-timeout` |  | `3600.0` | check, validate, merge: seconds the project's tests may take (default: 3600) |
 | `--lock-timeout` |  | `600.0` | merge, close: seconds to wait for another change to main (default: 600) |
 | `--delete-branch` |  |  | close: delete the branch instead of keeping it as dlnet/archive/<ID> |
 | `--discard-runs` |  |  | close: do not copy the runs to runs/archive/<ID> before the worktree is removed |
 | `--discard-uncommitted` |  |  | close: remove the worktree although it has uncommitted changes |
 | `--expect-head` |  |  | merge: refuse unless the experiment's branch is still at this commit (what the user allowed) |
 | `--expect-target` |  |  | merge: refuse unless main is still at this commit (what the user allowed) |
-| `--report` |  |  | train, validate, merge: also write the report as JSON to this file (the dashboard reads it) |
-| `--progress` |  |  | validate, merge: print a line when each gate step starts (what a job log shows) |
+| `--report` |  |  | check, train, validate, merge: also write the report as JSON to this file (the dashboard reads it) |
+| `--progress` |  |  | check, validate, merge: print a line when each gate step starts (what a job log shows) |
 | `--json` |  |  | print JSON output |
 
 ## `dlnet plot`

@@ -5551,3 +5551,22 @@ def test_bug_052_a_weak_validation_part_does_not_make_a_trained_network_untraine
     assert "--cv-splits" in md and "within the noise (0.093) of the majority-class score 0.34" in md
     md = text(0.381)  # no better on test either
     assert "not better than always predicting the same answer" in md and "untrained" in md
+
+
+def test_bug_053_an_agent_without_a_shell_can_do_what_the_project_rules_ask_before_training(
+    tmp_path, monkeypatch
+):
+    """AGENTS.md asks for `dlnet project check` and pytest before the training. A real agent at the
+    permission `accept_edits` has no shell, so it trained first and said it could not check."""
+    from dlnet import mcp_schema
+    from dlnet.exp import gate, lifecycle
+    from dlnet.project import skeleton
+
+    root, _ = _bug_033_project(tmp_path, monkeypatch)
+    lifecycle.start(root, "a learning rate that learns")
+    report = gate.check(root, "E001")
+    assert report["ok"], report["steps"]  # the project's real tests and check, no run needed
+    tool = next(t for t in mcp_schema.TOOLS if t["name"] == "dlnet_experiment")
+    assert "check" in tool["inputSchema"]["properties"]["action"]["enum"]
+    rules = " ".join(skeleton.AGENTS.split())
+    assert "`dlnet exp check E0NN`" in rules and "action `check`" in rules

@@ -6,6 +6,12 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Added
+- **`dlnet exp check E012`** (and `check` in the MCP tool `dlnet_experiment`): what can be known before a training, i.e. the first three steps of the merge gate (clean tree and conflict dry run, the project's tests and `dlnet project check` on the merged result). No verdict, not counted as a validation, does not open the merge.
+
+### Fixed
+- **An AI agent without a shell can follow the project's own rules (BUG-053)**: `AGENTS.md` asks for `dlnet project check` and pytest before a training, but an agent of `dlnet chat --exp` at `accept_edits` had no way to run them, so it trained first. `AGENTS.md` of a new project now names `dlnet exp check` and the matching MCP actions; for a project made earlier, copy the line "The order of an experiment" from a new one.
+
 ## [2.15.0] - 2026-12-24
 
 ### Added

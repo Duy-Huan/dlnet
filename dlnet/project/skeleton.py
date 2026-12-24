@@ -519,9 +519,11 @@ A long-running research project made with DLNet (`dlnet project new`). Read this
   recorded on that server and the `mlflow` cell of the log links it; without it nothing changes.
 - Look at the test split once, with `scripts/eval.py`, after the model is fixed.
 - A number in the paper must trace to a log row: ID, commit, data hash.
-- The order of an experiment: edit and commit (config and code), `dlnet project check` and
-  `python -m pytest -q`, train every seed, commit the log row the training wrote,
-  `dlnet exp validate E0NN`. Only a result better than the seed noise merges into main.
+- The order of an experiment: edit and commit (config and code), `dlnet exp check E0NN` (the tests
+  and `dlnet project check`), train every seed, commit the log row the training wrote,
+  `dlnet exp validate E0NN`. Without a shell the MCP tool `dlnet_experiment` does each of them:
+  action `commit`, action `check`, action `train`, action `commit`, action `validate`.
+  Only a result better than the seed noise merges into main.
 - Fix the number of seeds before you see a result: with 3 only a large, steady gain passes; use 5
   or more when a training is short (`seeds` in `configs/base.yaml`, the baseline too).
 - Project memory lives in `.agents/memory.md`: add decisions and dead ends there.
