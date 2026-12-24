@@ -109,7 +109,7 @@ def run(args) -> int:
             "--out", str(out), *(SAMPLE_SEARCH if sample else [])]  # fmt: skip
     if target:
         argv += ["--target", target]
-    with logs_to_stderr(True):  # the design progress is stderr, stdout carries the steps / the JSON
+    with logs_to_stderr():  # the design progress is stderr, stdout carries the steps / the JSON
         rc = cli.main(argv)
     if rc != 0:
         return rc
