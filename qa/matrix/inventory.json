@@ -3981,6 +3981,248 @@
   "positional": false,
   "what": "option --target of `dlnet start`"
  },
+ "cli:study": {
+  "group": "cli",
+  "what": "command `dlnet study`"
+ },
+ "cli:study:--amp": {
+  "choices": [
+   "auto",
+   "off",
+   "bf16",
+   "fp16"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --amp of `dlnet study`"
+ },
+ "cli:study:--batch": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --batch of `dlnet study`"
+ },
+ "cli:study:--cube-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --cube-key of `dlnet study`"
+ },
+ "cli:study:--data": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --data of `dlnet study`"
+ },
+ "cli:study:--device": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --device of `dlnet study`"
+ },
+ "cli:study:--epochs": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --epochs of `dlnet study`"
+ },
+ "cli:study:--gt": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --gt of `dlnet study`"
+ },
+ "cli:study:--gt-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --gt-key of `dlnet study`"
+ },
+ "cli:study:--jobs": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --jobs of `dlnet study`"
+ },
+ "cli:study:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet study`"
+ },
+ "cli:study:--lr": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --lr of `dlnet study`"
+ },
+ "cli:study:--max-variants": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --max-variants of `dlnet study`"
+ },
+ "cli:study:--min-runs": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --min-runs of `dlnet study`"
+ },
+ "cli:study:--name": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --name of `dlnet study`"
+ },
+ "cli:study:--only": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --only of `dlnet study`"
+ },
+ "cli:study:--rank": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --rank of `dlnet study`"
+ },
+ "cli:study:--seeds": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --seeds of `dlnet study`"
+ },
+ "cli:study:--target": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --target of `dlnet study`"
+ },
+ "cli:study:--top": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --top of `dlnet study`"
+ },
+ "cli:study:--wd": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --wd of `dlnet study`"
+ },
+ "cli:study:--workspace": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --workspace of `dlnet study`"
+ },
+ "cli:study:--x-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --x-key of `dlnet study`"
+ },
+ "cli:study:--y-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --y-key of `dlnet study`"
+ },
+ "cli:study:action": {
+  "choices": [
+   "plan",
+   "ablate",
+   "motifs",
+   "show",
+   "export",
+   "cancel",
+   "list"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet study`"
+ },
+ "cli:study:targets": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option targets of `dlnet study`"
+ },
  "cli:sweep": {
   "group": "cli",
   "what": "command `dlnet sweep`"
@@ -5490,6 +5732,30 @@
   "required": [],
   "what": "MCP tool dlnet_skills"
  },
+ "mcp:tool:dlnet_study": {
+  "args": [
+   "action",
+   "data",
+   "epochs",
+   "max_variants",
+   "min_runs",
+   "name",
+   "only",
+   "package",
+   "rank",
+   "runs",
+   "seeds",
+   "study",
+   "target",
+   "top",
+   "x_key",
+   "y_key"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [],
+  "what": "MCP tool dlnet_study"
+ },
  "mcp:tool:dlnet_sweep": {
   "args": [
    "action",
@@ -6271,6 +6537,10 @@
  "ui:form:start": {
   "group": "ui",
   "what": "dashboard form `start`"
+ },
+ "ui:form:study": {
+  "group": "ui",
+  "what": "dashboard form `study`"
  },
  "ui:form:sweep": {
   "group": "ui",

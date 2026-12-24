@@ -44,20 +44,26 @@ def add_parser(sub):
     p.add_argument("--epochs", type=positive_int, help="epochs of EVERY network (default: the recipe of the package)")  # fmt: skip
     p.add_argument("--device", help="auto | cpu | cuda | cuda:1 | mps")
     p.add_argument("--amp", choices=["auto", "off", "bf16", "fp16"], help="precision")
-    p.add_argument("--lr", type=float, help="learning rate of every network (default: the searched one)")
+    p.add_argument(
+        "--lr", type=float, help="learning rate of every network (default: the searched one)"
+    )
     p.add_argument("--wd", type=float, help="weight decay of every network")
     p.add_argument("--batch", type=positive_int, help="batch size of every network")
     p.add_argument("--seeds", type=positive_int, default=study.DEFAULT_SEEDS,
                    help=f"seeds per network, seed i on the split of the design (default {study.DEFAULT_SEEDS}, at least {study.MIN_SEEDS})")  # fmt: skip
     p.add_argument("--max-variants", type=positive_int, default=study.DEFAULT_MAX_VARIANTS,
                    help="train at most this many variants; the others are listed as 'not run'")  # fmt: skip
-    p.add_argument("--only", help="train only variants of these ops, comma separated (e.g. se,attn_seq)")
+    p.add_argument(
+        "--only", help="train only variants of these ops, comma separated (e.g. se,attn_seq)"
+    )
     p.add_argument("--rank", type=positive_int, default=1, help="a run folder: which package of its top-K (default 1)")  # fmt: skip
     p.add_argument("--name", help="study name (default: made from the package and the settings, so the same command goes on)")  # fmt: skip
     p.add_argument("--jobs", type=positive_int, default=1, help="trainings at the same time")
     p.add_argument("--min-runs", type=positive_int, default=study_motifs.MIN_RUNS,
                    help="motifs: fewer runs of a data kind than this say 'too few runs' and rank nothing")  # fmt: skip
-    p.add_argument("--top", type=positive_int, default=15, help="motifs: motifs listed per data kind")
+    p.add_argument(
+        "--top", type=positive_int, default=15, help="motifs: motifs listed per data kind"
+    )
     return p
 
 
@@ -80,15 +86,21 @@ def _one(args, what: str) -> str:
 
 
 def plan_text(p: dict) -> str:
-    lines = [f"package {p['package']}: {p['original']['params']:,} parameters, {p['original']['flops']:,} FLOPs"]
+    lines = [
+        f"package {p['package']}: {p['original']['params']:,} parameters, {p['original']['flops']:,} FLOPs"
+    ]
     for v in p["variants"]:
         extra = f" ({v['plain_op']}: {v['why']})" if v["plain_op"] else ""
         why = f"  [{v['reason']}]" if v["reason"] else ""
         lines.append(f"  {v['id']}  {v['status']:<12} {v['text']}{extra}{why}")
     n_ok = sum(v["status"] == "ok" for v in p["variants"])
-    lines.append(f"{n_ok} variants + the original, {len(p['seeds'])} seeds, {p['epochs']} epochs each: {p['trials']} trainings")
+    lines.append(
+        f"{n_ok} variants + the original, {len(p['seeds'])} seeds, {p['epochs']} epochs each: {p['trials']} trainings"
+    )
     if p["ranked_epochs"] and p["ranked_epochs"] < p["epochs"]:
-        lines.append(f"note: the design was ranked on {p['ranked_epochs']} epochs; every network here trains {p['epochs']}")
+        lines.append(
+            f"note: the design was ranked on {p['ranked_epochs']} epochs; every network here trains {p['epochs']}"
+        )
     return "\n".join(lines)
 
 
@@ -98,7 +110,11 @@ def _follow(st: study.Studies, name: str, out) -> dict:
     while g["status"] == "running":
         d = g["progress"]["decided"]
         if d != last:
-            print(f"[study] {name}: {d}/{g['progress']['total']} trainings decided", file=out, flush=True)
+            print(
+                f"[study] {name}: {d}/{g['progress']['total']} trainings decided",
+                file=out,
+                flush=True,
+            )
             last = d
         time.sleep(st.poll)
         g = st.get(name)
@@ -130,7 +146,14 @@ def run(args) -> int:
         elif act == "motifs":
             return _motifs(args, ws)
         elif act == "plan":
-            p = st.plan(_one(args, "package"), _hparams(args), args.seeds, args.max_variants, _only(args), args.rank)
+            p = st.plan(
+                _one(args, "package"),
+                _hparams(args),
+                args.seeds,
+                args.max_variants,
+                _only(args),
+                args.rank,
+            )
             _out(args, p, plan_text(p))
         elif act == "ablate":
             if not args.data:
@@ -138,7 +161,10 @@ def run(args) -> int:
             g = st.start(_one(args, "package"), args.data, _hparams(args), args.seeds, args.max_variants,
                          _only(args), args.name, args.jobs, args.rank, driver=False)  # fmt: skip
             if not args.json:
-                print(f"[study] {g['id']}: {len(g['items'])} trainings, folder studies/{g['id']}", flush=True)
+                print(
+                    f"[study] {g['id']}: {len(g['items'])} trainings, folder studies/{g['id']}",
+                    flush=True,
+                )
             try:
                 g = _follow(st, g["id"], sys.stderr if args.json else sys.stdout)
             except KeyboardInterrupt:

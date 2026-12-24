@@ -31,11 +31,11 @@ def test_one_rule_decides_the_gate_and_the_study():
 
 # ------------------------------------------------------------------------------- the variants
 
-import dlnet.zoo  # noqa: E402,F401  (registers the ops)
-from dlnet import study_variants as sv  # noqa: E402
-from dlnet.zoo import core  # noqa: E402
+import dlnet.zoo  # noqa: F401  (registers the ops)
+from dlnet import study_variants as sv
+from dlnet.zoo import core
 
-N = lambda op, **kw: {"op": op, **kw}  # noqa: E731
+N = lambda op, **kw: {"op": op, **kw}
 
 
 def seq(*body):
@@ -160,8 +160,14 @@ def test_moe_and_parallel_branches_and_repeats():
     (moe,) = by(vs, "replace", "moe")
     assert moe["spec"]["body"][1] == N("linear_act", out=16, act="gelu") and "expert" in moe["why"]
     assert len(by(vs, "remove", "linear_act")) >= 3  # each branch of the par is a variant
-    res = sv.variants(seq(N("linear_act", out=8, act="gelu"),
-                          {"op": "res", "body": N("linear_act", out=8, act="gelu")}), "vec", (6,))
+    res = sv.variants(
+        seq(
+            N("linear_act", out=8, act="gelu"),
+            {"op": "res", "body": N("linear_act", out=8, act="gelu")},
+        ),
+        "vec",
+        (6,),
+    )
     inner = [v for v in res if v["path"] == "body.1.body"]
     assert inner and all(v["status"] == "not_possible" for v in inner if v["change"] == "remove")
     rep = [v for v in vs if v["change"] == "shrink" and v["op"] == "rep"]
@@ -213,7 +219,7 @@ def test_an_encoder_decoder_is_threaded_stage_by_stage():
 
 # --------------------------------------------------------------------------------- the numbers
 
-from dlnet import study_stats as ss  # noqa: E402
+from dlnet import study_stats as ss
 
 
 def _variant(i, op="se", change="remove", status="ok", **kw):
@@ -223,7 +229,9 @@ def _variant(i, op="se", change="remove", status="ok", **kw):
 
 
 def _runs(vals, tests=None):
-    return {s: {"val": v, "test": (tests or vals)[s] if tests else v - 0.01} for s, v in enumerate(vals)}
+    return {
+        s: {"val": v, "test": (tests or vals)[s] if tests else v - 0.01} for s, v in enumerate(vals)
+    }
 
 
 ORIG = [0.90, 0.91, 0.89, 0.92, 0.90]
@@ -252,7 +260,9 @@ def test_an_important_part_a_noise_part_and_a_better_variant_get_their_words():
     assert [r["id"] for r in res["ranking"]] == ["v01", "v02", "v03"]
     assert res["family"] == 3 and res["seeds"] == [0, 1, 2, 3, 4]
     # test scores are carried along and never decide
-    assert rows["v01"]["test_mean"] == pytest.approx(sum(runs["v01"][s]["test"] for s in range(5)) / 5)
+    assert rows["v01"]["test_mean"] == pytest.approx(
+        sum(runs["v01"][s]["test"] for s in range(5)) / 5
+    )
     assert "test_diff" in rows["v01"]
 
 
@@ -297,13 +307,15 @@ def test_variants_that_cannot_be_compared_say_why():
     rows = {r["id"]: r for r in res["variants"]}
     assert rows["v01"]["verdict"] == "too few seeds" and rows["v01"]["n"] == 2
     assert rows["v02"]["verdict"] == "failed" and "boom" in rows["v02"]["reason"]
-    assert rows["v03"]["n"] == 4 and rows["v03"]["n_failed"] == 1 and rows["v03"]["verdict"] == "lower"
+    assert (
+        rows["v03"]["n"] == 4 and rows["v03"]["n_failed"] == 1 and rows["v03"]["verdict"] == "lower"
+    )
     assert rows["v04"]["verdict"] == "not possible" and "kind" in rows["v04"]["reason"]
     assert rows["v05"]["verdict"] == "duplicate"
     assert rows["v06"]["verdict"] == "not run"
     assert rows["v07"]["verdict"] == "lower"
     # none of them is dropped, only the compared ones are ranked
-    assert len(res["variants"]) == 7 and [r["id"] for r in res["ranking"]][0] in ("v03", "v07")
+    assert len(res["variants"]) == 7 and next(r["id"] for r in res["ranking"]) in ("v03", "v07")
     assert res["family"] == 2
 
 
@@ -316,7 +328,9 @@ def test_a_constant_difference_has_no_variance_and_no_verdict_from_the_test():
 
 
 def test_the_original_row_and_the_recipe_notes():
-    res = ss.analyze([_variant(1, "a")], {"original": _runs(ORIG), "v01": _runs(ORIG)}, {}, seeds=list(range(5)))
+    res = ss.analyze(
+        [_variant(1, "a")], {"original": _runs(ORIG), "v01": _runs(ORIG)}, {}, seeds=list(range(5))
+    )
     o = res["original"]
     assert o["n"] == 5 and o["val_mean"] == pytest.approx(0.904) and o["val_sd"] > 0
     assert o["test_mean"] == pytest.approx(0.894)
@@ -324,13 +338,13 @@ def test_the_original_row_and_the_recipe_notes():
 
 # ------------------------------------------------------------------- real trainings (a designed package)
 
-import json  # noqa: E402
-import time  # noqa: E402
+import json
+import time
 
-from test_trials import ws  # noqa: E402,F401  (a workspace with one designed tabular package)
+from test_trials import ws  # noqa: F401  (a workspace with one designed tabular package)
 
-from dlnet import service, study, trials  # noqa: E402
-from dlnet.service import ServiceError  # noqa: E402
+from dlnet import service, study, trials
+from dlnet.service import ServiceError
 
 HP = {"target": "y", "epochs": 2, "device": "cpu", "amp": "off"}
 
@@ -403,10 +417,16 @@ def test_a_study_trains_the_original_and_every_variant_on_the_same_seeds(st):
     assert len(searched) == 1  # the same lr, wd and batch as the design
     # the variant package holds the variant's spec, the original package the original's
     cfg0 = json.loads((root / pkg / "config.yaml").read_text())
-    org = json.loads((root / "studies" / name / "variants" / "original" / "config.yaml").read_text())
+    org = json.loads(
+        (root / "studies" / name / "variants" / "original" / "config.yaml").read_text()
+    )
     assert org["arch"]["spec"] == cfg0["arch"]["spec"]
-    v1 = json.loads((root / "studies" / name / "variants" / ok[0]["id"] / "config.yaml").read_text())
-    assert v1["arch"]["spec"] != cfg0["arch"]["spec"] and v1["arch"]["study"]["variant"] == ok[0]["id"]
+    v1 = json.loads(
+        (root / "studies" / name / "variants" / ok[0]["id"] / "config.yaml").read_text()
+    )
+    assert (
+        v1["arch"]["spec"] != cfg0["arch"]["spec"] and v1["arch"]["study"]["variant"] == ok[0]["id"]
+    )
     # the exports exist and agree with each other
     d = root / "studies" / name
     js = json.loads((d / "study.json").read_text())
@@ -418,7 +438,10 @@ def test_a_study_trains_the_original_and_every_variant_on_the_same_seeds(st):
     again = s.start(pkg, "data/t.csv", HP, seeds=3, max_variants=2, driver=False)
     assert again["id"] == name and again["status"] == "done"
     assert len(list((root / "trials").glob("tr-*"))) == n_trials
-    assert s.start(pkg, "data/t.csv", HP, seeds=3, max_variants=2, name=name, driver=False)["id"] == name
+    assert (
+        s.start(pkg, "data/t.csv", HP, seeds=3, max_variants=2, name=name, driver=False)["id"]
+        == name
+    )
     # the same name with other settings is refused, not silently mixed
     with pytest.raises(ServiceError, match="other settings"):
         s.start(pkg, "data/t.csv", HP, seeds=4, max_variants=2, name=name, driver=False)
@@ -427,7 +450,9 @@ def test_a_study_trains_the_original_and_every_variant_on_the_same_seeds(st):
 
 def test_a_stopped_study_goes_on_where_it_was(st):
     s, pkg, root = st
-    name = s.start(pkg, "data/t.csv", HP, seeds=3, max_variants=1, name="t-stopped", driver=False)["id"]
+    name = s.start(pkg, "data/t.csv", HP, seeds=3, max_variants=1, name="t-stopped", driver=False)[
+        "id"
+    ]
     _wait_adv(s, name)
     d = root / "studies" / name
     state = json.loads((d / "state.json").read_text())
@@ -464,10 +489,14 @@ def _wait_adv(s, name, timeout=300):
 
 def test_a_crashed_variant_is_listed_as_failed_and_the_rest_is_compared(st):
     s, pkg, root = st
-    name = s.start(pkg, "data/t.csv", HP, seeds=3, max_variants=2, name="t-crash", driver=False)["id"]
+    name = s.start(pkg, "data/t.csv", HP, seeds=3, max_variants=2, name="t-crash", driver=False)[
+        "id"
+    ]
     ok = [v["id"] for v in s.get(name)["analysis"]["variants"] if v["status"] == "ok"]
     mf = root / "studies" / name / "variants" / ok[0] / "model.py"
-    mf.write_text(mf.read_text() + "\n# edited after the export\n")  # the manifest refuses to run it
+    mf.write_text(
+        mf.read_text() + "\n# edited after the export\n"
+    )  # the manifest refuses to run it
     out = _wait_adv(s, name)
     assert out["status"] == "done"
     rows = {r["id"]: r for r in s.get(name)["analysis"]["variants"]}
@@ -479,18 +508,29 @@ def test_a_crashed_variant_is_listed_as_failed_and_the_rest_is_compared(st):
 def test_when_the_original_does_not_train_the_study_stops_at_once(st):
     s, pkg, root = st
     bad = {**HP, "target": "no_such_column"}
-    name = s.start(pkg, "data/t.csv", bad, seeds=3, max_variants=1, name="t-orig", driver=False)["id"]
+    name = s.start(pkg, "data/t.csv", bad, seeds=3, max_variants=1, name="t-orig", driver=False)[
+        "id"
+    ]
     out = _wait_adv(s, name)
     assert out["status"] == "failed" and "original" in out["error"]
-    started = [i for i in json.loads((root / "studies" / name / "state.json").read_text())["items"] if i["trial"]]
+    started = [
+        i
+        for i in json.loads((root / "studies" / name / "state.json").read_text())["items"]
+        if i["trial"]
+    ]
     assert len(started) <= 2  # nothing else was started once the original had failed
     # asking again after the cause is fixed means another study (the settings changed)
-    assert s.start(pkg, "data/t.csv", HP, seeds=3, max_variants=1, name="t-orig2", driver=False)["id"] != name
+    assert (
+        s.start(pkg, "data/t.csv", HP, seeds=3, max_variants=1, name="t-orig2", driver=False)["id"]
+        != name
+    )
 
 
 def test_cancel_stops_the_trials_and_a_new_call_goes_on(st):
-    s, pkg, root = st
-    name = s.start(pkg, "data/t.csv", HP, seeds=3, max_variants=1, name="t-cancel", driver=False)["id"]
+    s, pkg, _ = st
+    name = s.start(pkg, "data/t.csv", HP, seeds=3, max_variants=1, name="t-cancel", driver=False)[
+        "id"
+    ]
     out = s.cancel(name)
     assert out["status"] == "cancelled"
     again = s.start(pkg, "data/t.csv", HP, seeds=3, max_variants=1, name="t-cancel", driver=False)
@@ -500,7 +540,7 @@ def test_cancel_stops_the_trials_and_a_new_call_goes_on(st):
 
 # ------------------------------------------------------------------------------------- the CLI
 
-from dlnet import cli, study_cli  # noqa: E402
+from dlnet import cli, study_cli
 
 
 def _cli(root, *argv):
@@ -512,9 +552,14 @@ def test_cli_plan_ablate_show_export_list(ws, capsys):  # noqa: F811
     root, pkg = ws
     assert _cli(root, "plan", pkg, "--seeds", "3", "--max-variants", "2") == 0
     out = capsys.readouterr().out
-    assert "variants + the original, 3 seeds, 100 epochs each: 9 trainings" in out and "not_run" in out
+    assert (
+        "variants + the original, 3 seeds, 100 epochs each: 9 trainings" in out and "not_run" in out
+    )
     assert "the design was ranked on" in out  # the recipe of the package is longer than the search
-    assert _cli(root, "plan", pkg, "--seeds", "3", "--max-variants", "1", "--epochs", "2", "--json") == 0
+    assert (
+        _cli(root, "plan", pkg, "--seeds", "3", "--max-variants", "1", "--epochs", "2", "--json")
+        == 0
+    )
     assert json.loads(capsys.readouterr().out)["trials"] == 6
     common = ["--data", "data/t.csv", "--target", "y", "--epochs", "2", "--device", "cpu", "--amp", "off",
               "--seeds", "3", "--max-variants", "2", "--name", "cli-study"]  # fmt: skip
@@ -540,7 +585,10 @@ def test_cli_errors_are_one_line_and_exit_2(ws, capsys):  # noqa: F811
     assert _cli(root, "ablate", pkg) == 2 and "needs --data" in capsys.readouterr().err
     assert _cli(root, "show") == 2 and "exactly one study name" in capsys.readouterr().err
     assert _cli(root, "show", "nope") == 2 and "unknown study" in capsys.readouterr().err
-    assert _cli(root, "plan", pkg, "--seeds", "2") == 2 and "at least 3 seeds" in capsys.readouterr().err
+    assert (
+        _cli(root, "plan", pkg, "--seeds", "2") == 2
+        and "at least 3 seeds" in capsys.readouterr().err
+    )
     assert _cli(root, "plan") == 2 and "exactly one package" in capsys.readouterr().err
 
 
@@ -565,10 +613,246 @@ def test_cli_a_failed_study_exits_1_and_ctrl_c_stops_it_cleanly(ws, capsys, monk
 
 
 def test_cli_motifs_reads_the_runs_of_the_workspace(ws, capsys):  # noqa: F811
-    root, pkg = ws
+    root = ws[0]
     assert _cli(root, "motifs") == 0  # runs/: one run of this workspace
     out = capsys.readouterr().out
     assert "too few runs" in out
     assert (root / "studies" / "motifs" / "motifs.md").exists()
     assert _cli(root, "motifs", "runs/r", "--min-runs", "2", "--json") == 0
     assert "kinds" in json.loads(capsys.readouterr().out)
+
+
+# ----------------------------------------------------- the acceptance test, through the real CLI
+
+
+@pytest.mark.e2e
+def test_the_needed_module_is_ranked_first_over_five_seeds(ws):  # noqa: F811
+    """XOR of two features: a linear model stays at chance, so the hidden nonlinear layer is the
+    one module the problem needs; the study of a hand-written design must rank its removal first
+    and call it lower than the original. Real CLI, real trainings, 5 seeds."""
+    import subprocess
+    import sys
+
+    import numpy as np
+    import pandas as pd
+
+    root, pkg = ws
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(300, 6))
+    df = pd.DataFrame(X, columns=[f"f{i}" for i in range(6)])
+    df["y"] = (X[:, 0] * X[:, 1] > 0).astype(int)
+    df.to_csv(root / "data" / "xor.csv", index=False)
+    wsp = service.Workspace(root)
+    jobs = service.Jobs(wsp, 1)
+    try:
+        s = study.Studies(trials.Trials(wsp, jobs))
+        src, cfg = s.source(pkg)
+        spec = seq(N("linear_act", out=32, act="gelu"), N("norm", norm="layer"),
+                   N("linear_act", out=16, act="identity"))  # fmt: skip
+        s._make_package(src, root / "runs" / "hand" / "top1_hand", cfg, {"spec": spec, "flops": 0, "id": "hand", "text": "hand"})  # fmt: skip
+    finally:
+        jobs.shutdown()
+    cmd = [sys.executable, "-m", "dlnet", "study", "ablate", "runs/hand/top1_hand", "--data", "data/xor.csv",
+           "--target", "y", "--epochs", "40", "--lr", "0.01", "--seeds", "5", "--device", "cpu", "--amp", "off",
+           "--jobs", "3", "--name", "xor", "--json"]  # fmt: skip
+    p = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=900, check=False)
+    assert p.returncode == 0, p.stdout + p.stderr
+    out = json.loads(p.stdout)
+    res = out["analysis"]
+    first = res["ranking"][0]
+    assert first["text"].startswith("remove linear_act at body.0"), [
+        r["text"] for r in res["ranking"]
+    ]
+    assert first["verdict"] == "lower" and first["diff"] < -0.1 and first["p_adj"] < 0.05
+    assert res["original"]["n"] == 5 and all(r["n"] == 5 for r in res["variants"])
+    # a variant that changes little is not called anything but "not distinguishable"
+    assert all(r["verdict"] in ("lower", "higher", "not distinguishable") for r in res["variants"])
+    assert (root / "studies" / "xor" / "study.tex").exists()
+    # the same command goes on from the saved study: nothing is trained again
+    n = len(list((root / "trials").glob("tr-*")))
+    q = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=300, check=False)
+    assert q.returncode == 0 and len(list((root / "trials").glob("tr-*"))) == n
+
+
+# --------------------------------------------------------------------------- the MCP tool, limits
+
+
+def test_the_mcp_tool_plans_starts_shows_and_refuses_what_it_cannot_do(ws):  # noqa: F811
+    import time as _t
+
+    from dlnet import mcp_tools
+
+    root, pkg = ws
+    svc = mcp_tools.Service(root)
+    try:
+        assert svc.call("dlnet_study", {})["studies"] is not None
+        plan = svc.call(
+            "dlnet_study", {"action": "plan", "package": pkg, "seeds": 3, "max_variants": 1}
+        )
+        assert plan["trials"] == 6 and plan["variants"]
+        with pytest.raises(ServiceError, match="needs `package`"):
+            svc.call("dlnet_study", {"action": "plan"})
+        with pytest.raises(ServiceError, match="start needs `data`"):
+            svc.call("dlnet_study", {"action": "start", "package": pkg})
+        with pytest.raises(ServiceError, match="needs `study`"):
+            svc.call("dlnet_study", {"action": "show"})
+        with pytest.raises(ServiceError, match="over this server's limit"):
+            svc.call("dlnet_study", {"action": "plan", "package": pkg, "epochs": 99999999})
+        with pytest.raises(ServiceError, match="more than the limit of 400"):
+            svc.call(
+                "dlnet_study", {"action": "plan", "package": pkg, "seeds": 400, "max_variants": 5}
+            )
+        g = svc.call("dlnet_study", {"action": "start", "package": pkg, "data": "data/t.csv", "target": "y",
+                                     "epochs": 2, "seeds": 3, "max_variants": 1, "name": "mcp-study"})  # fmt: skip
+        end = _t.time() + 300
+        while (
+            _t.time() < end
+            and svc.call("dlnet_study", {"action": "show", "study": g["id"]})["status"] == "running"
+        ):
+            _t.sleep(0.5)
+        shown = svc.call("dlnet_study", {"action": "show", "study": g["id"]})
+        assert shown["status"] == "done" and "do not add up" in shown["markdown"]
+        assert svc.call("dlnet_study", {"action": "export", "study": g["id"]})["tex"].endswith(
+            "study.tex"
+        )
+        assert svc.call("dlnet_study", {"action": "cancel", "study": g["id"]})["status"] == "done"
+        assert g["id"] in [x["id"] for x in svc.call("dlnet_study", {"action": "list"})["studies"]]
+        m = svc.call("dlnet_study", {"action": "motifs", "runs": ["runs/r"], "min_runs": 2})
+        assert "kinds" in m and "Motifs" in m["markdown"]
+        assert svc.call("dlnet_study", {"action": "motifs"})["min_runs"] == 5
+        # the folder holds executed code: a client may not write into it through the file tools
+        assert service.Workspace(root).write_protected(root / "studies" / "mcp-study" / "x")
+    finally:
+        svc.close()
+
+
+# ------------------------------------------------------------------- edges of the runner and the tables
+
+
+def test_a_package_without_a_zoo_spec_and_bad_names_are_refused(st):
+    import shutil
+
+    s, pkg, root = st
+    bare = root / "runs" / "r" / "bare"
+    shutil.copytree(root / pkg, bare)
+    cfg = json.loads((bare / "config.yaml").read_text())
+    del cfg["arch"]["spec"]
+    (bare / "config.yaml").write_text(json.dumps(cfg))
+    with pytest.raises(ServiceError, match="no zoo spec"):
+        s.plan("runs/r/bare")
+    with pytest.raises(ServiceError, match="not a study name"):
+        s.get("bad name")
+    with pytest.raises(ServiceError, match="1-100 characters"):
+        s.start(pkg, "data/t.csv", HP, seeds=3, name="bad name", driver=False)
+    with pytest.raises(ServiceError, match="unknown study"):
+        s.get("no-such-study")
+
+
+def test_the_driver_thread_says_why_it_stopped(st, monkeypatch):
+    import threading
+
+    s, pkg, root = st
+    name = s.start(pkg, "data/t.csv", HP, seeds=3, max_variants=1, name="t-driver", driver=False)[
+        "id"
+    ]
+
+    def boom(_name):
+        raise RuntimeError("disk on fire")
+
+    monkeypatch.setattr(s, "advance", boom)
+    s._drive(name)
+    s._drivers[name].join(30)
+    state = json.loads((root / "studies" / name / "state.json").read_text())
+    assert (
+        state["status"] == "failed"
+        and "the study driver stopped: RuntimeError: disk on fire" in state["error"]
+    )
+    # a driver that is still alive is not started twice
+    stop = threading.Event()
+    alive = threading.Thread(target=stop.wait, daemon=True)
+    alive.start()
+    s._drivers["other"] = alive
+    s._drive("other")
+    assert s._drivers["other"] is alive
+    stop.set()
+    # a study that vanished ends its driver without a word (and without touching anything)
+    monkeypatch.setattr(s, "advance", lambda n: (_ for _ in ()).throw(ServiceError("gone")))
+    s._drive("gone-study")
+    s._drivers["gone-study"].join(30)
+    assert not s._drivers["gone-study"].is_alive()
+
+
+def test_lost_too_often_and_no_score_are_failures_listed_not_dropped(st):
+    s, pkg, root = st
+    name = s.start(pkg, "data/t.csv", HP, seeds=3, max_variants=1, name="t-edge", driver=False)[
+        "id"
+    ]
+    _wait_adv(s, name)
+    assert s.advance(name)["status"] == "done"  # asked again: the state, nothing started
+    d = root / "studies" / name
+    state = json.loads((d / "state.json").read_text())
+    v = next(i["variant"] for i in state["items"] if i["variant"] != "original")
+    mine = [i for i in state["items"] if i["variant"] == v]
+    lost, empty = mine[0], mine[1]
+    tf = root / "trials" / lost["trial"] / "trial.json"
+    t = json.loads(tf.read_text())
+    t["status"] = "lost"
+    tf.write_text(json.dumps(t))
+    lost["attempts"] = study.MAX_ATTEMPTS - 1
+    (root / "trials" / empty["trial"] / "metrics.jsonl").write_text("")
+    state["status"] = "running"
+    (d / "state.json").write_text(json.dumps(state))
+    assert _wait_adv(s, name)["status"] == "done"
+    row = next(r for r in s.get(name)["analysis"]["variants"] if r["id"] == v)
+    assert row["n"] == 1 and row["n_failed"] == 2 and row["verdict"] == "too few seeds"
+    assert "stopped 3 times" in str(row["failed_seeds"])
+    assert "without a validation score" in str(row["failed_seeds"])
+    # a folder that is not a study is not listed
+    (root / "studies" / "stray").mkdir()
+    (root / "studies" / "stray" / "state.json").write_text(json.dumps({"id": "other"}))
+    assert "stray" not in [x["id"] for x in s.listing()]
+
+
+def test_numbers_are_counted_in_words_and_missing_tests_stay_missing():
+    assert [ss.count(x) for x in (None, 999, 12345, 2.5e6, 3e9)] == [
+        "-",
+        "999",
+        "12.3K",
+        "2.50M",
+        "3.00G",
+    ]
+    runs = {"original": {s: {"val": v, "test": None} for s, v in enumerate(ORIG)},
+            "v01": {s: {"val": v - 0.05 + e, "test": None} for s, (v, e) in enumerate(zip(ORIG, (0.004, -0.004, 0.002, -0.002, 0)))}}  # fmt: skip
+    (r,) = ss.analyze([_variant(1, "a")], runs, {}, seeds=list(range(5)))["variants"]
+    assert r["test_mean"] is None and r["test_diff"] is None and r["verdict"] == "lower"
+    md = ss.markdown({"package": "p", "data": "d", "epochs": 5, "metric": "m", "ranked_epochs": None},
+                     ss.analyze([_variant(1, "a")], runs, {}, seeds=list(range(5))))  # fmt: skip
+    assert "short recipe" not in md and "| 1 | v01 |" in md
+
+
+def test_a_replacement_that_changes_the_output_shape_is_not_possible():
+    spec = seq(N("patchify", dim=16, patch=2),
+               N("transformer_block", heads=2, ratio=2, out=64, dropout=0.0, causal=0, bias=0, cortex_skip=0))  # fmt: skip
+    (rep,) = [v for v in sv.variants(spec, "map", (3, 8, 8)) if v["change"] == "replace"]
+    assert rep["status"] == "not_possible" and "output shape would change" in rep["reason"]
+
+
+def test_the_latex_table_is_safe_text_and_the_notes_say_when_the_epochs_differ():
+    v = _variant(
+        1, "gfnet_block", change="shrink", text="shrink layers 3 -> 2 (wukong_x at body.3)"
+    )
+    runs = {
+        "original": _runs(ORIG),
+        "v01": _runs([x - 0.05 + e for x, e in zip(ORIG, (0.004, -0.004, 0.002, -0.002, 0.0))]),
+    }
+    res = ss.analyze([v], runs, {}, seeds=list(range(5)))
+    study_meta = {"package": "runs/a_b", "data": "d", "epochs": 5, "metric": "m", "ranked_epochs": 30,
+                  "params": 1500, "flops": 2.5e6}  # fmt: skip
+    tex = ss.latex_table(study_meta, res)
+    assert r"layers 3 $\to$ 2" in tex and "wukong\\_x" in tex and "runs/a\\_b" in tex
+    assert "$-$0.05" in tex and "->" not in tex and "1.5K" in tex and "2.50M" in tex
+    assert "only 5, so the original scores below its leaderboard value" in ss.markdown(
+        study_meta, res
+    )
+    longer = {**study_meta, "epochs": 100}
+    assert "ranked on a short recipe (30 epochs)" in ss.markdown(longer, res)

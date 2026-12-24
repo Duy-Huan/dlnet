@@ -9,7 +9,7 @@ import pytest
 
 from dlnet import study_motifs as sm
 
-N = lambda op, **kw: {"op": op, **kw}  # noqa: E731
+N = lambda op, **kw: {"op": op, **kw}
 
 
 def seq(*body):
@@ -28,7 +28,10 @@ def make_run(root, name, designs, plugin="image_classification", kind="map", dim
     for i, (spec, val) in enumerate(designs, 1):
         pkg = f"top{i}_x"
         (run / pkg).mkdir()
-        cfg = {"plugin": plugin, "arch": {"spec": spec, "input": {"kind": kind, "dims": list(dims)}}}
+        cfg = {
+            "plugin": plugin,
+            "arch": {"spec": spec, "input": {"kind": kind, "dims": list(dims)}},
+        }
         (run / pkg / "config.yaml").write_text(json.dumps(cfg))
         top.append({"rank": i, "name": pkg, "val_mean": val})
     (run / "leaderboard.json").write_text(json.dumps({"top_k": top}))
@@ -58,7 +61,9 @@ def test_the_planted_motif_is_recovered_with_counts_and_an_interval(tmp_path):
     assert pair["runs"] == 9 and pair["of"] == 10 and pair["top1"] == 9
     assert pair["share"] == pytest.approx(0.9)
     # Wilson 95% interval of 9/10: (0.5958, 0.9821)
-    assert pair["low"] == pytest.approx(0.5958, abs=1e-3) and pair["high"] == pytest.approx(0.9821, abs=1e-3)
+    assert pair["low"] == pytest.approx(0.5958, abs=1e-3) and pair["high"] == pytest.approx(
+        0.9821, abs=1e-3
+    )
     assert by["res(basic_block)"]["runs"] == 9 and by["se"]["runs"] == 9
     # the glue ops every design has are not motifs: they would drown the rest
     assert "conv_bn_act" in by and "act" not in by
@@ -89,7 +94,13 @@ def test_kinds_are_kept_apart_and_a_run_that_cannot_be_read_is_listed(tmp_path):
                  plugin="tabular", kind="vec", dims=(6,))  # fmt: skip
     (tmp_path / "broken").mkdir()
     (tmp_path / "broken" / "leaderboard.json").write_text("{not json")
-    r2 = make_run(tmp_path, "nopkg", [(seq(N("linear_act", out=8, act="gelu")), 0.9)], plugin="tabular", kind="vec")
+    r2 = make_run(
+        tmp_path,
+        "nopkg",
+        [(seq(N("linear_act", out=8, act="gelu")), 0.9)],
+        plugin="tabular",
+        kind="vec",
+    )
     (r2 / "top1_x" / "config.yaml").unlink()
     (tmp_path / "empty").mkdir()  # not a run: no leaderboard.json, not an error
     res = sm.analyze(sm.scan([tmp_path]))
@@ -107,7 +118,12 @@ def test_a_run_folder_given_directly_and_the_unit_is_the_run(tmp_path):
     found = sm.scan([one])
     assert len(found["designs"]) == 2 and {d["run"] for d in found["designs"]} == {str(one)}
     # three designs of one run count once: the run is the unit, not the design
-    make_run(tmp_path, "many", [(seq(N("se", ratio=0.25), N("basic_block", out=8, s=1, act="relu", norm="batch")), 0.9)] * 3)
+    make_run(
+        tmp_path,
+        "many",
+        [(seq(N("se", ratio=0.25), N("basic_block", out=8, s=1, act="relu", norm="batch")), 0.9)]
+        * 3,
+    )
     res = sm.analyze(sm.scan([tmp_path / "many"]), min_runs=2)
     assert res["kinds"]["image_classification/map"]["runs"] == 1
     assert res["kinds"]["image_classification/map"]["status"] == "too few runs"
@@ -120,3 +136,17 @@ def test_tables_are_written_and_escape_latex(tmp_path):
     assert "se -> basic_block" in md and "9/10" in md and "do not show" in md
     assert r"basic\_block" in tex and r"\toprule" in tex and "[0.60, 0.98]" in tex
     assert "no cause" in md or "not a cause" in md
+
+
+def test_a_mixture_given_as_shorthand_is_a_wrapped_motif():
+    spec = seq(N("linear_act", out=8, act="gelu"),
+               {"op": "moe", "experts": {"n": 3, "body": N("mlp", width=8, depth=1, act="gelu", dropout=0.0)},
+                "mode": "soft", "k": 2})  # fmt: skip
+    found = sm.motifs_of(spec)
+    assert {"moe(mlp)", "linear_act -> mlp", "mlp"} <= found
+
+
+def test_the_motif_arrow_is_a_latex_arrow(tmp_path):
+    planted(tmp_path)
+    tex = sm.latex_table(sm.analyze(sm.scan([tmp_path])))
+    assert r"se $\to$ basic\_block" in tex and "->" not in tex

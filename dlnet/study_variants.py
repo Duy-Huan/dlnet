@@ -73,15 +73,19 @@ def _leaf_plain(node, kin, din, dout):
         return (
             _conv(din[0]),
             "conv_bn_act",
-            f"attention mixes positions or channels; a 3x3 conv-BN-ReLU of the same width "
-            f"({din[0]}) keeps the shape and mixes only the neighbourhood",
+            (
+                f"attention mixes positions or channels; a 3x3 conv-BN-ReLU of the same width "
+                f"({din[0]}) keeps the shape and mixes only the neighbourhood"
+            ),
         )
     if "attn" in o.tags and kin == "seq":
         return (
             FFN,
             "ffn",
-            "attention mixes the tokens; a token-wise FFN of the same width keeps the shape "
-            "and does not mix tokens",
+            (
+                "attention mixes the tokens; a token-wise FFN of the same width keeps the shape "
+                "and does not mix tokens"
+            ),
         )
     if "tensor" in o.tags and kin in ("vec", "seq"):
         return (
@@ -94,8 +98,10 @@ def _leaf_plain(node, kin, din, dout):
         return (
             _conv(dout[0], stride),
             "conv_bn_act",
-            f"a plain 3x3 conv-BN-ReLU of the same width ({dout[0]}) and stride ({stride}) "
-            "takes the place of the block",
+            (
+                f"a plain 3x3 conv-BN-ReLU of the same width ({dout[0]}) and stride ({stride}) "
+                "takes the place of the block"
+            ),
         )
     if "block" in o.tags and kin == "vec":
         return (
@@ -142,7 +148,10 @@ def _removal(spec, path):
         return None, NO_REMOVE[key]
     items = list(node_at(spec, path[:-2])[key])
     if len(items) < 2:
-        return None, f"it is the only module of its {'sequence' if key == 'body' else 'branch list'}"
+        return (
+            None,
+            f"it is the only module of its {'sequence' if key == 'body' else 'branch list'}",
+        )
     del items[path[-1]]
     return with_node(spec, (*path[:-2], key), items), ""
 
@@ -153,7 +162,9 @@ def _shrinks(node):
     for key in SIZE_KEYS:
         v = node.get(key)
         if isinstance(v, int) and v >= 2 * FLOOR:
-            out.append(({**node, key: max(FLOOR, v // 2)}, f"shrink {key} {v} -> {max(FLOOR, v // 2)}"))
+            out.append(
+                ({**node, key: max(FLOOR, v // 2)}, f"shrink {key} {v} -> {max(FLOOR, v // 2)}")
+            )
     for key in DEPTH_KEYS + (("n",) if node["op"] == "rep" else ()):
         v = node.get(key)
         if isinstance(v, int) and v > 1:
@@ -193,7 +204,10 @@ def variants(spec, kind, dims) -> list[dict]:
             return
         sig = core.signature(new)
         if sig in seen:
-            v.update(status="duplicate", reason=f"builds the same network as {first.get(sig, 'the original')}")
+            v.update(
+                status="duplicate",
+                reason=f"builds the same network as {first.get(sig, 'the original')}",
+            )
             return
         seen.add(sig)
         first[sig] = v["id"]
@@ -213,7 +227,13 @@ def variants(spec, kind, dims) -> list[dict]:
                 f"replace {op} at {_name(path)} by {plain or 'its body'}", plain, why,
                 keep_shape=True)  # fmt: skip
         for small, text in _shrinks(node):
-            add("shrink", path, node, with_node(spec, path, small), f"{text} ({op} at {_name(path)})")
+            add(
+                "shrink",
+                path,
+                node,
+                with_node(spec, path, small),
+                f"{text} ({op} at {_name(path)})",
+            )
     return out
 
 
@@ -224,7 +244,11 @@ def limit(vs: list[dict], max_variants: int, only=None) -> list[dict]:
     for v in vs:
         if v["status"] == "ok":
             if only and v["op"] not in only:
-                v = {**v, "status": "not_run", "reason": f"{v['op']} is not in --only {','.join(only)}"}
+                v = {
+                    **v,
+                    "status": "not_run",
+                    "reason": f"{v['op']} is not in --only {','.join(only)}",
+                }
             elif kept >= max_variants:
                 v = {**v, "status": "not_run", "reason": f"over --max-variants {max_variants}"}
             else:

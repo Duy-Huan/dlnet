@@ -174,3 +174,29 @@ What it says: no family beats `resnet2d`. `ssrn`, `ssftt`, `mambahsi`, `cnn2d` a
 
 What this shows and does not show: the branch never tries fewer candidates (208-220 against 188: the new families add 20 after the cap), and the new families took 0 to 1.2% of the budget, because a five-minute search is spent on the first families of the prior order (convolutional ones) and the new ones are probed late or not at all; no new family reached the top three. The number of candidates that finish varies from 6 to 26 between runs of the **same** tree, because the machine load changed during the runs, and the seed-0 top-1 test OA is 7 points lower on the branch (0.415-0.421 against 0.489) with the new families not involved: the zoo's random architectures are drawn from the registry's block lists, so adding ops changes those draws, and with two seeds and this load noise a 7-point difference of one run cannot be separated from that. Two runs per tree do not prove that the default search is unchanged. Protective measures taken: the new families are listed after `composed` (the random draws of every earlier family keep their order, `tests/test_hsicls.py`), and `vmamba` and `vim_hsi`, the two that are 30-60 times slower per step, get at most 2 sampled configurations each (`SLOW_FAMILIES` in `dlnet/plugins/hsi.py`; the other new families keep the full sample); the existing check that a run is only started when it is predicted to end before its deadline (`search.Pace`) applies to them as to every family. Not measured: longer budgets (30 minutes or more, where the probes of slow families would matter more), other cubes, more than two seeds.
 
+## 9. v2.15.0: design studies (`dlnet study`, `dlnet/study*.py`)
+
+An ablation compares a variant of a design with the design itself, on the same seeds and the same split. Nothing here is a new estimator: the tests are the ones of `dlnet/stats.py`, the verdict is the rule of `dlnet/exp/verdict.py`, the training is `train.py` of the package.
+
+**Design of the comparison.** Variant v and the original are trained with seed s = 0..n-1 (n >= 3, default 5), same split, same epochs, same lr / weight decay / batch. The score is the validation score of the best-validation checkpoint (the closing row of `metrics.jsonl`; higher is better, a regression score is -RMSE); the test score is carried along and never selects, ranks or judges. For the seeds both sides finished, d_s = score_v(s) - score_orig(s).
+
+**Per variant.**
+
+| Column | Definition |
+|---|---|
+| mean diff | mean of d_s (variant minus original, in the units of the score) |
+| sd of diff | sample standard deviation of d_s (ddof 1) |
+| effect size g | d_z = mean(d) / sd(d), the paired Cohen's d (Cohen 1988), times the small-sample factor J = 1 - 3 / (4 (n - 1) - 1) (Hedges 1981); empty when sd(d) = 0 |
+| p | two-sided paired t test of d (`stats.paired`, Student 1908); empty when the differences are identical |
+| p (Holm) | Holm (1979) step-down adjustment over the p of ALL compared variants (`stats.holm`), so many variants do not make a false finding likely |
+| noise | the larger sample standard deviation of the two sides' scores over the seeds |
+
+**The words** (`exp.verdict.judge(symmetric=True)`): `lower` / `higher` than the original needs the adjusted p below 0.05 AND |mean diff| larger than the noise; anything else is `not distinguishable` (with the reason: not significant, within the noise, or no variance to test). The merge gate calls the same function and asks for the margin only to declare a win (`symmetric=False`: its loss needs only the rejection, a constant loss is a loss). An ablation asks it in both directions: a part must not be called important, or its removal harmful, because of a difference the seeds can make alone. Fewer than 3 paired seeds: `too few seeds`.
+
+**What the numbers cannot say.** The seeds change the initialisation and the batch order; the split is fixed (it is the one of the design), so the sd does not contain the sampling noise of the validation set, nor the choice of the split. A large p after n = 5 means "not shown", never "equal" (little power). The effect of removing a part is measured in this network; effects of different parts do not add (interactions), so the table is a list of single edits, never a decomposition of the gain. The variant is trained for the same number of epochs as the original, which may be more than the design's search used (the report says so).
+
+**Variants** (`study_variants.py`): remove (the node leaves its `seq`, or its branch of a `par`), replace (a plain op of the registry with the same input kind and the same output shape: `conv_bn_act` 3x3 for attention and blocks on maps and series, `ffn` on tokens, `linear_act` for dense blocks and factorised layers, the body of a `res`, one expert of a `moe`), shrink (a width key halved down to 4, `depth` / `layers` / `rep.n` minus one). Each is checked with `zoo.core.check`; a replacement that changes the output shape is `not possible`.
+
+**Motifs** (`study_motifs.py`): per data kind, with R runs, the motif m is in r_m of them (counted once per run: the top-K of one run are relatives). Interval: Wilson score (Wilson 1927) of r_m / R at 95%, lower end used to order. With R < `--min-runs` nothing is ranked. Only winners are stored, so there is no base rate: a motif in every winner may be in every candidate. `rank_with` / `rank_without` (mean relative rank of the designs with and without the motif) are descriptive.
+
+**Not cross-checked against a reference implementation:** the Hedges factor and the Wilson interval are written from the formulas (checked by hand in `tests/test_study_ablate.py` and `tests/test_study_motifs.py`), not against a statistics package.

@@ -17,7 +17,6 @@ why: `lower` / `higher` than the original, `not distinguishable`, or why no numb
 
 from __future__ import annotations
 
-
 import numpy as np
 
 from . import latex, stats
@@ -52,9 +51,9 @@ def _compare(row: dict, got: dict, orig: dict) -> None:
     a = np.array([got[s]["val"] for s in both])
     b = np.array([orig[s]["val"] for s in both])
     res = stats.paired(a, b)
-    sd = _sd(a - b)
+    sd = float(np.std(a - b, ddof=1))
     g = None
-    if sd is not None and sd > 1e-9 * max(1.0, abs(res["diff"])):
+    if sd > 1e-9 * max(1.0, abs(res["diff"])):
         g = res["diff"] / sd * (1 - 3 / (4 * (len(both) - 1) - 1))
     ta = [got[s]["test"] for s in both if got[s].get("test") is not None]
     tb = [orig[s]["test"] for s in both if orig[s].get("test") is not None]
@@ -99,7 +98,9 @@ def analyze(variants: list[dict], runs: dict, failed: dict, seeds: list[int]) ->
         r["p_adj"] = p_adj
         if r["diff"] is not None:
             kind, why = gate.judge(r["diff"], r["p"], p_adj, r["noise"], symmetric=True)
-            r["verdict"] = {"better": "higher", "worse": "lower", "tie": "not distinguishable"}[kind]
+            r["verdict"] = {"better": "higher", "worse": "lower", "tie": "not distinguishable"}[
+                kind
+            ]
             r["reason"] = why
         r["words"] = _words(r)
     vals = [x["val"] for x in orig.values()]
@@ -137,30 +138,51 @@ def count(n) -> str:
 
 
 def _change(r: dict) -> str:
-    return r["text"] + (f" ({r['plain_op']})" if r["plain_op"] else "")
+    return r["text"]
+
+
+def tex(text) -> str:
+    """LaTeX text of a change: escaped, with `->` as an arrow (`>` alone prints as an upside-down
+    question mark in the default font) and a leading minus as a minus sign."""
+    out = latex.esc(text).replace("->", r"$\to$")
+    return "$-$" + out[1:] if out.startswith("-") else out
 
 
 def notes(study: dict, res: dict) -> list[str]:
     """What the table does and does not say (the same sentences in Markdown and in LaTeX)."""
     n, m = len(res["seeds"]), res["family"]
     out = [
-        "Each row changes one part of this network and shows what happens in this network when "
-        "that part is gone, replaced or smaller. It does not measure what the part is worth "
-        "elsewhere. The differences of different rows do not add up: parts interact.",
-        f"The validation score decides ({study['metric']}); the test score is only reported. "
-        f"Every variant and the original are trained for {study['epochs']} epochs with the same "
-        f"recipe, split and seeds ({n} seeds: {', '.join(map(str, res['seeds']))}); a seed changes "
-        "the initialisation and the batch order, the split is fixed, so the validation sampling "
-        "noise is not in the standard deviations.",
-        f"Seed i of a variant is paired with seed i of the original (paired t test); the p-values of "
-        f"the {m} compared variants are adjusted together (Holm). `lower` / `higher` need an "
-        "adjusted p below 0.05 and a mean difference larger than the seed noise (the larger "
-        "standard deviation of the two sides). The effect size is the paired Cohen d_z with "
-        "Hedges' small-sample factor.",
-        "`not distinguishable` means the data cannot tell the variant from the original with "
-        "these seeds. It is not evidence that the part is equal, and not evidence that it is useless.",
+        (
+            "Each row changes one part of this network and shows what happens in this network when "
+            "that part is gone, replaced or smaller. It does not measure what the part is worth "
+            "elsewhere. The differences of different rows do not add up: parts interact."
+        ),
+        (
+            f"The decision metric is the {study['metric']}; the test score is only reported. "
+            f"Every variant and the original are trained for {study['epochs']} epochs with the same "
+            f"recipe, split and seeds ({n} seeds: {', '.join(map(str, res['seeds']))}); a seed changes "
+            "the initialisation and the batch order, the split is fixed, so the validation sampling "
+            "noise is not in the standard deviations."
+        ),
+        (
+            f"Seed i of a variant is paired with seed i of the original (paired t test); the p-values of "
+            f"the {m} compared variants are adjusted together (Holm). `lower` / `higher` need an "
+            "adjusted p below 0.05 and a mean difference larger than the seed noise (the larger "
+            "standard deviation of the two sides). The effect size is the paired Cohen d_z with "
+            "Hedges' small-sample factor."
+        ),
+        (
+            "`not distinguishable` means the data cannot tell the variant from the original with "
+            "these seeds. It is not evidence that the part is equal, and not evidence that it is useless."
+        ),
     ]
-    if study.get("ranked_epochs") and study["ranked_epochs"] < study["epochs"]:
+    ranked = study.get("ranked_epochs")
+    if ranked and ranked > study["epochs"]:
+        out.append(
+            f"The design was ranked on {ranked} epochs; this study trains every network for only "
+            f"{study['epochs']}, so the original scores below its leaderboard value."
+        )
+    if ranked and ranked < study["epochs"]:
         out.append(
             f"The design was ranked on a short recipe ({study['ranked_epochs']} epochs); this "
             f"study trains every network for {study['epochs']} epochs, so the original may not "
@@ -175,12 +197,16 @@ def markdown(study: dict, res: dict) -> str:
     head = [
         f"# Ablation study: {study['package']}",
         "",
-        f"Data: `{study['data']}`. Original: validation {_num(o['val_mean'])} "
-        f"(sd {_num(o['val_sd'])}, {o['n']} seeds), test {_num(o['test_mean'])}, "
-        f"{count(study.get('params'))} parameters, {count(study.get('flops'))} FLOPs.",
+        (
+            f"Data: `{study['data']}`. Original: validation {_num(o['val_mean'])} "
+            f"(sd {_num(o['val_sd'])}, {o['n']} seeds), test {_num(o['test_mean'])}, "
+            f"{count(study.get('params'))} parameters, {count(study.get('flops'))} FLOPs."
+        ),
         "",
-        "| # | variant | change | mean val | diff to original | sd of diff | effect g | p (Holm) | "
-        "verdict | params | FLOPs | test (reported) |",
+        (
+            "| # | variant | change | mean val | diff to original | sd of diff | effect g | p (Holm) | "
+            "verdict | params | FLOPs | test (reported) |"
+        ),
         "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for i, r in enumerate(res["ranking"], 1):
@@ -193,7 +219,10 @@ def markdown(study: dict, res: dict) -> str:
     if rest:
         head += ["", "## Variants without a comparison", "", "| variant | change | verdict | why |",
                  "|---|---|---|---|"]  # fmt: skip
-        head += [f"| {r['id']} | {r['text']} | {r['verdict']} | {r['reason'] or r['words']} |" for r in rest]
+        head += [
+            f"| {r['id']} | {r['text']} | {r['verdict']} | {r['reason'] or r['words']} |"
+            for r in rest
+        ]
     head += ["", "## How to read this", ""] + [f"- {t}" for t in notes(study, res)]
     why = [r for r in res["variants"] if r["plain_op"] or r["change"] == "replace"]
     if why:
@@ -213,18 +242,20 @@ def latex_table(study: dict, res: dict, label: str = "tab:ablation") -> str:
         r"\toprule",
         r"Variant & Verdict & $\Delta$ val & $g$ & $p$ (Holm) & Params & FLOPs \\",
         r"\midrule",
-        f"original & -- & {latex.pm(o['val_mean'], o['val_sd'])} & -- & -- & "
-        f"{latex.esc(count(study.get('params')))} & {latex.esc(count(study.get('flops')))} \\\\",
+        (
+            f"original & -- & {latex.pm(o['val_mean'], o['val_sd'])} & -- & -- & "
+            f"{latex.esc(count(study.get('params')))} & {latex.esc(count(study.get('flops')))} \\\\"
+        ),
         r"\midrule",
     ]
     for r in res["ranking"]:
-        delta = latex.pm(r["diff"], r["sd_diff"]) if r["diff"] is not None else "--"
+        delta = tex(latex.pm(r["diff"], r["sd_diff"])) if r["diff"] is not None else "--"
         if delta != "--" and r["diff"] >= 0:
             delta = "$+$" + delta
-        g = "--" if r["g"] is None else f"{r['g']:.2f}"
+        g = "--" if r["g"] is None else tex(f"{r['g']:.2f}")
         p_adj = "--" if r["p_adj"] is None else f"{r['p_adj']:.3g}"
         lines.append(
-            f"{latex.esc(_change(r))} & {latex.esc(r['verdict'])} & {delta} & {g} & {p_adj} & "
+            f"{tex(_change(r))} & {latex.esc(r['verdict'])} & {delta} & {g} & {p_adj} & "
             f"{latex.esc(count(r['params']))} & {latex.esc(count(r['flops']))} \\\\"
         )
     n = len(res["seeds"])
@@ -238,5 +269,3 @@ def latex_table(study: dict, res: dict, label: str = "tab:ablation") -> str:
     lines += [r"\bottomrule", r"\end{tabular}", f"\\caption{{{caption}}}", f"\\label{{{label}}}",
               r"\end{table}"]  # fmt: skip
     return "\n".join(lines) + "\n"
-
-

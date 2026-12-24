@@ -325,7 +325,7 @@ def run_problems(
 
 
 def judge(
-    diff: float | None, p: float | None, p_adj: float | None, noise: float, symmetric: bool = False
+    diff: float, p: float | None, p_adj: float | None, noise: float, symmetric: bool = False
 ) -> tuple[str, str]:
     """`(verdict, reason)` of one paired comparison, a - b with `a` the side that may win: `better`,
     `worse` or `tie` (the reason says why a tie). The one rule of this package: the merge gate
@@ -341,7 +341,7 @@ def judge(
         return "better", ""
     if words == "worse" and (not symmetric or -diff > noise):
         return "worse", ""
-    if not symmetric and p is None and diff is not None and diff < 0:
+    if not symmetric and p is None and diff < 0:
         return "worse", ""
     reason = (
         "the difference is within the seed noise"

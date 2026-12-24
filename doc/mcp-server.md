@@ -144,6 +144,7 @@ Every path is **relative to the workspace** (`data/iris.csv`, `runs/exp1/top1_cn
 | `dlnet_env`, `dlnet_colab_usage` | the machine's GPU and PyTorch build; Google Colab compute units, sessions and warnings |
 | `dlnet_mlflow` | `status` (is MLflow set, does the server answer; no secrets) and `sync` (record finished trials not yet on the user's MLflow server, safe to repeat); errors `E-MLFLOW-UNREACHABLE`, `E-MLFLOW-AUTH` |
 | `dlnet_sweep` | hyperparameter sweep of the Top-K (plan, start, show, rank, cancel, promote), running local + Colab in parallel |
+| `dlnet_study` | take a design apart (v2.15.0): ablation with paired statistics (plan, start, show, export, cancel, list) and the motifs of the best stored designs (motifs); trained as ordinary trials with the recipe, split and seeds of the original; a difference inside the noise is "not distinguishable" |
 | `dlnet_profile` | load data: plugin, profile, data card |
 | `dlnet_candidates` | the seed pool DLNet will search, with the spec of each candidate |
 | `dlnet_zoo`, `dlnet_check_spec` | module catalog, **paged** (`offset`, `limit`; `more` / `next_offset` say whether to ask again); static check of an architecture written by the AI (parameter count, shapes, SVG block diagram, left out above 100 kB) |

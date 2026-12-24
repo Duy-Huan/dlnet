@@ -25,9 +25,12 @@ from __future__ import annotations
 
 import json
 import math
+from itertools import pairwise
 from pathlib import Path
+from typing import Any
 
 from . import latex
+from .study_stats import tex
 from .zoo.core import OPS
 from .zoo.space import walk
 
@@ -53,7 +56,7 @@ def motifs_of(spec) -> set[str]:
         if node["op"] in OPS and node["op"] not in GLUE:
             leaves.append(node["op"])
     wrapped = _wrapped(spec)
-    found |= set(leaves) | {f"{a} -> {b}" for a, b in zip(leaves, leaves[1:], strict=False)} | wrapped
+    found |= set(leaves) | {f"{a} -> {b}" for a, b in pairwise(leaves)} | wrapped
     return found
 
 
@@ -84,7 +87,11 @@ def _runs_in(roots) -> list[Path]:
         if (root / "leaderboard.json").exists():
             out.append(root)
         else:
-            out += sorted(d for d in root.iterdir() if (d / "leaderboard.json").exists()) if root.is_dir() else []
+            out += (
+                sorted(d for d in root.iterdir() if (d / "leaderboard.json").exists())
+                if root.is_dir()
+                else []
+            )
     return out
 
 
@@ -122,7 +129,7 @@ def analyze(found: dict, min_runs: int = MIN_RUNS) -> dict:
     out = {}
     for kind, ds in sorted(kinds.items()):
         runs = sorted({d["run"] for d in ds})
-        row = {"runs": len(runs), "designs": len(ds), "status": "ok", "motifs": []}
+        row: dict[str, Any] = {"runs": len(runs), "designs": len(ds), "status": "ok", "motifs": []}
         if len(runs) < min_runs:
             row["status"] = "too few runs"
             out[kind] = row
@@ -159,8 +166,8 @@ def markdown(res: dict, top: int = 15) -> str:
     for kind, k in res["kinds"].items():
         lines += [f"## {kind}", ""]
         if k["status"] != "ok":
-            lines += [f"Only {k['runs']} run(s) ({k['designs']} designs): too few runs (at least "
-                      f"{res['min_runs']} are needed), so no ranking.", ""]  # fmt: skip
+            few = f"Only {k['runs']} run(s) ({k['designs']} designs): too few runs"
+            lines += [f"{few} (at least {res['min_runs']} are needed), so no ranking.", ""]
             continue
         lines += [f"{k['runs']} runs, {k['designs']} designs.", "",
                   "| motif | runs | share | 95% interval | rank 1 in | mean rank with / without |",
@@ -186,7 +193,7 @@ def latex_table(res: dict, top: int = 10) -> str:
             lines.append(f"{latex.esc(kind)} & too few runs ({k['runs']}) & -- & -- \\\\")
             continue
         for m in k["motifs"][:top]:
-            lines.append(f"{latex.esc(kind)} & {latex.esc(m['motif'])} & {m['runs']}/{m['of']} & "
+            lines.append(f"{latex.esc(kind)} & {tex(m['motif'])} & {m['runs']}/{m['of']} & "
                          f"[{m['low']:.2f}, {m['high']:.2f}] \\\\")  # fmt: skip
     cap = latex.esc(NOTE)
     lines += [r"\bottomrule", r"\end{tabular}", f"\\caption{{{cap}}}", r"\label{tab:motifs}",
