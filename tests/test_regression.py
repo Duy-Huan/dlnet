@@ -1707,6 +1707,11 @@ def test_restart_stops_an_orphaned_job_process_and_delete_run_sees_other_servers
     orphan = subprocess.Popen(["sleep", "60"], **kw)
     other = subprocess.Popen(["sleep", "61"], **kw)
     try:
+        # Popen returns when the kernel closes its pipe, a moment before /proc/<pid>/cmdline has the new
+        # program: on a loaded machine the orphan was read too early and not recognised
+        for p in (orphan, other):
+            while not Path(f"/proc/{p.pid}/cmdline").read_bytes().startswith(b"sleep"):
+                time.sleep(0.01)
 
         def rec(jid, pid, argv, **extra):
             (ws / "jobs" / f"{jid}.json").write_text(json.dumps({
