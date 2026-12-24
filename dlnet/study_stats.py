@@ -144,8 +144,12 @@ def _change(r: dict) -> str:
 def tex(text) -> str:
     """LaTeX text of a change: escaped, with `->` as an arrow (`>` alone prints as an upside-down
     question mark in the default font) and a leading minus as a minus sign."""
-    out = latex.esc(text).replace("->", r"$\to$")
-    return "$-$" + out[1:] if out.startswith("-") else out
+    return _minus(latex.esc(text).replace("->", r"$\to$"))
+
+
+def _minus(text: str) -> str:
+    """A leading minus of a number as a minus sign (a hyphen in text mode is too short)."""
+    return "$-$" + text[1:] if text.startswith("-") else text
 
 
 def notes(study: dict, res: dict) -> list[str]:
@@ -249,10 +253,10 @@ def latex_table(study: dict, res: dict, label: str = "tab:ablation") -> str:
         r"\midrule",
     ]
     for r in res["ranking"]:
-        delta = tex(latex.pm(r["diff"], r["sd_diff"])) if r["diff"] is not None else "--"
+        delta = _minus(latex.pm(r["diff"], r["sd_diff"])) if r["diff"] is not None else "--"
         if delta != "--" and r["diff"] >= 0:
             delta = "$+$" + delta
-        g = "--" if r["g"] is None else tex(f"{r['g']:.2f}")
+        g = "--" if r["g"] is None else _minus(f"{r['g']:.2f}")
         p_adj = "--" if r["p_adj"] is None else f"{r['p_adj']:.3g}"
         lines.append(
             f"{tex(_change(r))} & {latex.esc(r['verdict'])} & {delta} & {g} & {p_adj} & "

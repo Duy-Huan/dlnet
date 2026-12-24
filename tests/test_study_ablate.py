@@ -850,7 +850,8 @@ def test_the_latex_table_is_safe_text_and_the_notes_say_when_the_epochs_differ()
                   "params": 1500, "flops": 2.5e6}  # fmt: skip
     tex = ss.latex_table(study_meta, res)
     assert r"layers 3 $\to$ 2" in tex and "wukong\\_x" in tex and "runs/a\\_b" in tex
-    assert "$-$0.05" in tex and "->" not in tex and "1.5K" in tex and "2.50M" in tex
+    assert r"$-$0.05" in tex and r"$\pm$ 0.00" in tex and "textbackslash" not in tex
+    assert "->" not in tex and "1.5K" in tex and "2.50M" in tex
     assert "only 5, so the original scores below its leaderboard value" in ss.markdown(
         study_meta, res
     )
