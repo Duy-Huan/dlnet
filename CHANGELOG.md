@@ -18,6 +18,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - **A cancelled trial that is resumed ends as FINISHED on MLflow, with its scores (BUG-044)**: after `dlnet mlflow sync` had closed it as KILLED, the final scores of the resumed training were not sent.
 - **`gcn` adds its bias after the propagation (BUG-041)**: the layer computed `A_hat (H W + b)`, so the bias of a node was scaled by its degree; it is `A_hat H W + b` now, as in the reference code and PyG's `GCNConv` (checked to 1e-7). The parameter names are unchanged; an existing spec or model with a `gcn` layer computes something else (a different per-node bias), retrain it.
 - **`moe_ffn` with `routing="shazeer"` computes the importance and load losses as the reference code does (BUG-040)**: the squared coefficient of variation divides by N, not by N - 1 (tensor2tensor `cv_squared`). The losses of an existing spec are smaller by (N - 1) / N now (12% with 8 experts, half with 2), so `aux_weight` has the meaning it has in the paper; the forward pass and the `switch` routing are unchanged.
+- **A design whose search samples `moe_ffn` no longer stops at the first mutation (BUG-045)**: the integer parameter `experts` of the new op was read as a nested network. Never released; a test now walks every op of the registry.
 
 ## [2.11.0] - 2026-12-23
 
