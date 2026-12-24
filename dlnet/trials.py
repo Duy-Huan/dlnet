@@ -218,12 +218,14 @@ class Trials:
         d.mkdir(parents=True)
         shutil.copytree(pkg, d / "package", ignore=IGNORE)
         core = d / "package" / "core.py"
-        if core.exists() and not all(
-            w in core.read_text(encoding="utf-8") for w in ("DLNET_TRACK", "mlflow_log")
-        ):
-            # a package exported before tracking (or MLflow tracking) existed: its core.py is replaced by the
-            # current one (a superset) and mlflow_log.py is put next to it
-            shutil.copy2(Path(__file__).with_name("core.py"), core)
+        if core.exists():
+            if not all(
+                w in core.read_text(encoding="utf-8") for w in ("DLNET_TRACK", "mlflow_log")
+            ):
+                # a package exported before tracking (or MLflow tracking) existed: its core.py is
+                # replaced by the current one (a superset)
+                shutil.copy2(Path(__file__).with_name("core.py"), core)
+            # always the current one: the copy exported by 2.10 and 2.11 records nothing (BUG-042)
             shutil.copy2(Path(__file__).with_name("mlflow_log.py"), core.with_name("mlflow_log.py"))
         manifest.seal(
             d / "package"

@@ -273,6 +273,31 @@ def test_the_log_row_is_the_mean_over_the_seeds_of_one_commit(proj):
     assert (proj / "runs" / exp / "seed-2" / "run.json").is_file()
 
 
+def test_what_a_seed_is_called_on_mlflow(proj, tmp_path):
+    state = {"git": True, "commit": "0123456789abcdef", "dirty": True}
+    got = runinfo.mlflow_run(proj, {"id": "E003", "seed": 2}, state)
+    assert got["name"] == "E003-seed-2" and got["experiment"] == f"{proj.name}/E003"
+    assert got["tags"]["dlnet.commit"] == "0123456789ab+dirty" and got["tags"]["dlnet.seed"] == 2
+    assert runinfo.project_name(tmp_path) == tmp_path.name  # no project file
+    (tmp_path / runinfo.PROJECT_FILE).write_text("just text\n")
+    assert runinfo.project_name(tmp_path) == tmp_path.name
+
+
+def test_the_config_and_the_mlflow_page_of_a_run_are_kept(proj):
+    folder = runinfo.run_dir(proj, "E001", 1)
+    folder.mkdir(parents=True)
+    runinfo.write_config(folder, {"id": "E001", "train": {"lr": 0.01}})
+    assert json.loads((folder / "config.yaml").read_text())["train"] == {"lr": 0.01}
+    experiments.new_experiment(proj, "a")
+    page = "http://box:5000/#/experiments/7"
+    done = {"cfg": {"seed": 1}, "state": runinfo.git_state(proj), "metrics": {"val_acc": 0.5}}
+    runinfo.finish_run(proj, "E001", folder=folder, mlflow=f"{page}/runs/abc", **done)
+    assert json.loads((folder / "run.json").read_text())["mlflow"] == f"{page}/runs/abc"
+    assert explog.read_rows(proj / runinfo.LOG)[0]["mlflow"] == page  # every seed is there
+    runinfo.finish_run(proj, "E001", folder=folder, **done)
+    assert explog.read_rows(proj / runinfo.LOG)[0]["mlflow"] == "-"
+
+
 def test_seeds_of_a_config():
     assert runinfo.seeds_of({"seeds": [1, 2, 3], "seed": 9}) == [1, 2, 3]
     assert runinfo.seeds_of({"seed": 7}) == [7] and runinfo.seeds_of({}) == [0]

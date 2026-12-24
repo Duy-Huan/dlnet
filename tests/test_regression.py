@@ -5140,3 +5140,135 @@ def test_bug_041_gcn_adds_its_bias_after_the_propagation():
     hat = d[:, None] * hat * d[None, :]
     expected = hat @ (h[0] @ layer.lin.weight.t()) + layer.lin.bias
     torch.testing.assert_close(got, expected, rtol=1e-5, atol=1e-5)
+
+
+# ------------------------------------------------------- BUG-042, 043: a real MLflow server in 2.12
+
+
+def _bug_042_env(monkeypatch, server):
+    from dlnet import mlflow_log
+
+    for name in [k for k in os.environ if k.startswith(("MLFLOW_", "DLNET_EXP"))]:
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", server.url)
+    mlflow_log._TRACKERS.clear()
+
+
+@pytest.mark.regression
+def test_bug_042_a_training_run_is_recorded_on_a_server_that_checks_names(
+    tmp_path, monkeypatch, fake_mlflow
+):
+    """An exported package writes `config.yaml` as JSON text; the parameters were read line by line as
+    YAML, so their names kept the quotes (`"lr"`). A real MLflow server refuses such a name with HTTP
+    400: every training run stayed RUNNING with no parameter, no metric and no score. The fake server
+    of the tests took any name, so nothing was red."""
+    from dlnet import mlflow_log
+
+    _bug_042_env(monkeypatch, fake_mlflow)
+    (tmp_path / "config.yaml").write_text(
+        json.dumps(
+            {"plugin": "tabular", "cfg": {"lr": 0.01, "widths": [8, 8], "ok": True}}, indent=2
+        )
+    )
+    t = mlflow_log.tracker(tmp_path, package=tmp_path)
+    t.row({"epoch": 1, "train_loss": 1.0, "val": 0.5})
+    t.row({"final": True, "val": {"score": 0.5}, "test": {"acc@1": 0.4}})
+    (run,) = fake_mlflow.runs.values()
+    assert run["status"] == "FINISHED"
+    assert run["params"] == {"plugin": "tabular", "cfg.lr": "0.01", "cfg.ok": "true"}
+    assert fake_mlflow.metric("run001", "val") == [(1, 0.5)]
+    assert fake_mlflow.metric("run001", "test_acc_1") == [(1, 0.4)]
+
+
+@pytest.mark.regression
+def test_bug_042_refused_parameters_do_not_cost_the_metrics(
+    tmp_path, monkeypatch, fake_mlflow, capsys
+):
+    """The run id was saved only after the parameters were accepted: a refused batch switched the
+    tracking off and left an empty run that `dlnet mlflow sync` did not know, so it made a second."""
+    from dlnet import mlflow_log
+
+    _bug_042_env(monkeypatch, fake_mlflow)
+    monkeypatch.setattr(mlflow_log, "config_params", lambda path: {'"lr"': "0.01"})
+    (tmp_path / "metrics.jsonl").write_text('{"epoch": 1, "val": 0.5}\n{"epoch": 2, "val": 0.6}\n')
+    t = mlflow_log.tracker(tmp_path, package=tmp_path)
+    t.row({"epoch": 1, "val": 0.5})
+    assert fake_mlflow.metric("run001", "val") == [(1, 0.5)]
+    said = capsys.readouterr().err
+    assert "Names may only contain" in said and said.count("warning") == 1  # the server's own words
+    from dlnet import mlflow_cli
+
+    got = mlflow_cli.sync_folder(mlflow_log.settings(), tmp_path, "pkg")
+    assert got["run_id"] == "run001" and list(fake_mlflow.runs) == ["run001"]
+    assert fake_mlflow.metric("run001", "val") == [(1, 0.5), (2, 0.6)]
+
+
+@pytest.mark.regression
+def test_bug_043_an_experiment_is_recorded_on_mlflow_and_linked_in_its_log_and_merge(
+    tmp_path, monkeypatch, fake_mlflow
+):
+    """The training script of a research project never talked to MLflow: the `mlflow` column of the log
+    and the link of the merge message were always `-`, whatever `dlnet mlflow set` said."""
+    from dlnet import mlflow_cli
+    from dlnet.exp import gate, lifecycle, work
+    from dlnet.project import explog
+
+    root, _sh = _bug_033_project(tmp_path, monkeypatch)
+    _bug_042_env(monkeypatch, fake_mlflow)
+    monkeypatch.delenv("MLFLOW_TRACKING_URI")
+    monkeypatch.setenv("DLNET_WORKSPACE", str(tmp_path / "ws"))
+    mlflow_cli.configure(tmp_path / "ws", {"uri": fake_mlflow.url, "experiment": "phd"})
+    monkeypatch.setattr(work.gate, "project_python", lambda *a: ([sys.executable], "test"))
+    wt = Path(lifecycle.start(root, "a wider net")["abs_path"])
+    cfg = wt / "configs/exp/E001.yaml"
+    cfg.write_text(cfg.read_text() + "\nseeds: [1, 2]\ntrain:\n  epochs: 2\n")
+    work.commit(root, "E001", "config")
+    assert work.train(root, "E001")["ok"]
+    assert list(fake_mlflow.experiments) == ["lab/E001"]
+    assert [r["name"] for r in fake_mlflow.runs.values()] == ["E001-seed-1", "E001-seed-2"]
+    for rid, run in fake_mlflow.runs.items():
+        assert run["status"] == "FINISHED" and run["params"]["train.epochs"] == "2"
+        assert [s for s, _ in fake_mlflow.metric(rid, "val_acc")] == [1, 2]
+        assert run["tags"]["dlnet.exp"] == "E001" and run["tags"]["dlnet.commit"]
+        assert run["tags"]["dlnet.branch"].startswith("dlnet/exp/E001-")
+    link = f"{fake_mlflow.url}/#/experiments/1"
+    assert explog.read_rows(wt / "experiments/LOG.md")[0]["mlflow"] == link
+    info = json.loads((wt / "runs/E001/seed-2/run.json").read_text())
+    assert info["mlflow"] == f"{link}/runs/run002"
+    work.commit(root, "E001", "result")
+    row = explog.read_rows(wt / "experiments/LOG.md")[0]
+    part = {"v": None, "baseline": None, "metric": "val_acc", "code_notes": []}
+    subject = gate._message({"id": "E001", "hypothesis": "wider"}, part, 1, gate.Options(), row)
+    assert subject.splitlines()[0].endswith(f"| mlflow:{link}")
+
+
+@pytest.mark.regression
+def test_bug_044_a_cancelled_run_that_is_resumed_ends_as_finished_on_mlflow(
+    tmp_path, monkeypatch, fake_mlflow
+):
+    """`dlnet mlflow sync` closes the run of a cancelled trial as KILLED. When the trial was resumed
+    afterwards its last scores were never sent and the run stayed KILLED: a closed run was final."""
+    from dlnet import mlflow_log
+
+    _bug_042_env(monkeypatch, fake_mlflow)
+
+    def tracker():  # each one is a new process
+        return mlflow_log.Tracker(tmp_path, mlflow_log.settings(), True, tmp_path)
+
+    t = tracker()
+    t.end("KILLED")  # nothing was recorded yet: nothing to close
+    assert not fake_mlflow.runs
+    t.row({"epoch": 1, "val": 0.1})
+    t.end("KILLED")
+    t.end("FAILED")  # it is closed already
+    assert fake_mlflow.runs["run001"]["status"] == "KILLED"
+    t = tracker()
+    t.row({"epoch": 2, "val": 0.2})
+    assert t.state["finished"] is False
+    t.end("KILLED")  # cancelled again, after its last epoch
+    t = tracker()
+    t.final({"final": True, "val": {"score": 0.5}})
+    assert fake_mlflow.runs["run001"]["status"] == "FINISHED" and list(fake_mlflow.runs) == [
+        "run001"
+    ]
+    assert fake_mlflow.metric("run001", "val_score") == [(2, 0.5)]

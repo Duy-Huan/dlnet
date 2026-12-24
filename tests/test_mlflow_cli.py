@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import stat
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -93,6 +94,24 @@ def test_environment_overrides_the_file_and_off_stops_the_jobs_only(
         mlflow_cli.public(tmp_path)["switched_off"] is True
         and mlflow_cli.public(tmp_path)["uri"] == fake_mlflow.url
     )
+
+
+def test_a_project_folder_has_its_own_settings_and_git_never_sees_them(
+    tmp_path, fake_mlflow, monkeypatch
+):
+    monkeypatch.setenv("DLNET_WORKSPACE", str(tmp_path / "ws"))
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=proj, check=True)
+    assert mlflow_cli.for_project(proj) == {}
+    mlflow_cli.configure(tmp_path / "ws", {"uri": "http://workspace:5000"})  # not a git checkout
+    assert mlflow_cli.for_project(proj)["MLFLOW_TRACKING_URI"] == "http://workspace:5000"
+    mlflow_cli.configure(proj, {"uri": fake_mlflow.url, "token": "s3cret"})
+    assert mlflow_cli.for_project(proj)["MLFLOW_TRACKING_TOKEN"] == "s3cret"
+    status = ["git", "status", "--porcelain", "--untracked-files=all"]
+    assert subprocess.run(status, cwd=proj, capture_output=True, text=True, check=True).stdout == ""
+    mlflow_cli.save(proj, {**mlflow_cli.load(proj), "enabled": False})  # `dlnet mlflow off` there
+    assert mlflow_cli.for_project(proj) == {}
 
 
 def test_public_never_shows_a_secret(tmp_path, fake_mlflow):
@@ -501,6 +520,14 @@ def test_an_old_package_gets_the_current_core_and_mlflow_log(lab):
         g = t.start(pkg, "data/t.csv", {**HP, "epochs": 1})
         copy = t.path(g["id"]) / "package"
         assert "mlflow_log" in (copy / "core.py").read_text() and (copy / "mlflow_log.py").exists()
+        assert _wait(t, g["id"])["status"] == "succeeded"
+        (p / "core.py").write_bytes(saved["core.py"])  # exported by 2.10 or 2.11 (BUG-042)
+        (p / "mlflow_log.py").write_text("# records nothing on a real server\n")
+        manifest.seal(p)
+        g = t.start(pkg, "data/t.csv", {**HP, "epochs": 1})
+        copy = t.path(g["id"]) / "package"
+        assert (copy / "mlflow_log.py").read_bytes() == saved["mlflow_log.py"]
+        assert (copy / "core.py").read_bytes() == saved["core.py"]
         assert _wait(t, g["id"])["status"] == "succeeded"
     finally:
         for n, b in saved.items():

@@ -18,6 +18,7 @@ from typing import Any
 from . import explog, manifest
 
 LOG = "experiments/LOG.md"
+PROJECT_FILE = "dlnet.project.yaml"
 OUTPUTS = (LOG, "paper/")  # written by runs, so they do not make the tree "dirty"
 
 
@@ -154,6 +155,39 @@ def split_digest(root: Path | str, cfg: dict[str, Any]) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def project_name(root: Path | str) -> str:
+    """The `name` in `dlnet.project.yaml` (else of the folder): a worktree has the ID as its folder."""
+    import yaml
+
+    path = Path(root) / PROJECT_FILE
+    saved = yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else None
+    name = saved.get("name") if isinstance(saved, dict) else None
+    return str(name or Path(root).resolve().name)
+
+
+def mlflow_run(root: Path | str, cfg: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
+    """What `mlflow_log.project_run` needs to know about one seed: the run is `E012-seed-1` in the
+    MLflow experiment `<project>/E012`, with the experiment, branch, commit and seed as tags."""
+    exp_id = str(cfg["id"])
+    return {
+        "name": f"{exp_id}-seed-{cfg['seed']}",
+        "experiment": f"{project_name(root)}/{exp_id}",
+        "tags": {
+            "dlnet.package": project_name(root),
+            "dlnet.exp": exp_id,
+            "dlnet.branch": run_context(root)["branch"] or explog.EMPTY,
+            "dlnet.commit": _commit_cell(state),
+            "dlnet.seed": cfg["seed"],
+        },
+    }
+
+
+def write_config(folder: Path, cfg: dict[str, Any]) -> None:
+    """The merged config of a run as `config.yaml` (JSON text, which is YAML) next to its results."""
+    text = json.dumps(cfg, indent=2, default=str) + "\n"
+    (folder / "config.yaml").write_text(text, encoding="utf-8")
+
+
 def finish_run(
     root: Path | str,
     exp_id: str,
@@ -162,11 +196,12 @@ def finish_run(
     state: dict[str, Any],
     metrics: dict[str, Any],
     status: str = "done",
-    mlflow: str = explog.EMPTY,
+    mlflow: str = "",
     folder: Path | None = None,
 ) -> dict[str, Any]:
     """Write `run.json` in `folder` (`run_dir(...)`; default `runs/<exp_id>`) and fill the log row:
-    commit, data, status, and the result over the seeds trained so far."""
+    commit, data, status, and the result over the seeds trained so far. `mlflow` is the page of the
+    run; the log row links the MLflow experiment, where every seed is."""
     root = Path(root)
     data = manifest.digest(root)
     info = {
@@ -182,6 +217,7 @@ def finish_run(
         "config_sha256": config_digest(cfg),
         "data": data,
         "metrics": metrics,
+        "mlflow": mlflow,
         "status": status,
     }
     folder = folder or run_dir(root, exp_id)
@@ -193,7 +229,7 @@ def finish_run(
         commit=_commit_cell(state),
         data=data[:12],
         result=format_result(_over_seeds(root, info)),
-        mlflow=mlflow,
+        mlflow=mlflow.rsplit("/runs/", 1)[0] or explog.EMPTY,
         status=status,
     )
     return info

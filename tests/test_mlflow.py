@@ -167,6 +167,29 @@ def test_config_params_flatten_and_skip_lists(tmp_path):
     assert len(mlflow_log.config_params(f)) == mlflow_log.MAX_PARAMS
 
 
+def test_config_params_read_the_json_text_dlnet_writes(tmp_path):
+    f = tmp_path / "config.yaml"
+    f.write_text(json.dumps({"plugin": "hsi", "arch": {"lr": 1e-3, "act@1": None, "deep": {"x": 1}},
+                             "shape": [9, 9], "note": "n" * 300}))  # fmt: skip
+    got = mlflow_log.config_params(f)
+    assert got.pop("note") == "n" * 250
+    assert got == {"plugin": "hsi", "arch.lr": "0.001", "arch.act_1": "null", "arch.deep.x": "1"}
+    f.write_text("5")  # valid JSON, but no config
+    assert mlflow_log.config_params(f) == {}
+
+
+@pytest.mark.parametrize(
+    ("given", "name"),
+    [("val_acc", "val_acc"), ('"lr"', "_lr_"), ("acc@1", "acc_1"), ("a/b c:d-e.f", "a/b c:d-e.f"),
+     ("../x//y/.", "x/y"), ("/a", "a"), ("", "_"), ("..", "_"), ("x" * 300, "x" * 250), (3, "3")],
+)  # fmt: skip
+def test_clean_name_is_what_a_server_takes(given, name):
+    from fakes import _mlflow_rules
+
+    assert mlflow_log.clean_name(given) == name
+    assert _mlflow_rules()({"params": [{"key": name, "value": "1"}]}, {}) is None
+
+
 def test_git_sha(monkeypatch, tmp_path):
     assert mlflow_log.git_sha(tmp_path) == "abc1234"  # DLNET_GIT_SHA
     monkeypatch.delenv("DLNET_GIT_SHA")
@@ -356,6 +379,87 @@ def test_the_closing_row_of_a_run_without_a_report_uploads_what_exists(fake_mlfl
     t.final({"final": True, "val": {"score": 1}})  # no epoch row before: the run is created now
     assert sorted(fake_mlflow.artifacts) == ["1/run001/artifacts/config.yaml"]
     assert fake_mlflow.runs["run001"]["status"] == "FINISHED"
+
+
+def test_parameters_are_sent_again_when_the_server_went_away_before_them(
+    fake_mlflow, tmp_path, monkeypatch, capsys
+):
+    t = tracker_for(fake_mlflow, tmp_path)
+    real = mlflow_log.log_batch
+
+    def gone(*a, **k):
+        raise mlflow_log.MlflowError("unreachable", "no answer")
+
+    monkeypatch.setattr(mlflow_log, "log_batch", gone)
+    t.row(rows(1)[0])
+    assert t.off and "no answer" in capsys.readouterr().err
+    monkeypatch.setattr(mlflow_log, "log_batch", real)
+    again = tracker_for(fake_mlflow, tmp_path, resume=True)
+    again.row(rows(1)[0])
+    (run,) = fake_mlflow.runs.values()  # the same run, now with its parameters
+    assert run["params"]["task"] == "classification" and len(run["metrics"]) == 4
+
+
+def test_a_reply_of_another_shape_is_one_warning(fake_mlflow, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(mlflow_log, "request", lambda *a, **k: {"run": None})
+    t = tracker_for(fake_mlflow, tmp_path)
+    t.row(rows(1)[0])
+    t.row(rows(2)[1])
+    err = capsys.readouterr().err
+    assert t.off and err.count("warning") == 1 and "KeyError" in err
+
+
+# --------------------------------------------------------------------------- a research project
+
+
+def test_a_project_run_closes_itself_with_the_status_of_the_training(
+    fake_mlflow, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", fake_mlflow.url)
+
+    def one(name, error=None):
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / "mlflow.json").write_text(json.dumps({"uri": fake_mlflow.url, "run_id": "old"}))
+        with mlflow_log.project_run(folder, name, "lab/E001", {"dlnet.exp": "E001"}) as run:
+            run.row({"epoch": 1, "val_acc": 0.5})
+            if error:
+                raise error
+        return run.url
+
+    assert one("a").endswith("/#/experiments/1/runs/run001")
+    with pytest.raises(ValueError):
+        one("b", ValueError("diverged"))
+    with pytest.raises(KeyboardInterrupt):
+        one("c", KeyboardInterrupt())
+    assert [r["status"] for r in fake_mlflow.runs.values()] == ["FINISHED", "FAILED", "KILLED"]
+    assert [r["name"] for r in fake_mlflow.runs.values()] == ["a", "b", "c"]
+    assert fake_mlflow.experiments == {"lab/E001": "1"}
+    mlflow_log.add_scores(tmp_path / "a", {"test_acc": 0.4})
+    assert fake_mlflow.metric("run001", "test_acc") == [(1, 0.4)]
+    (tmp_path / "d").mkdir()
+    mlflow_log.add_scores(tmp_path / "d", {"test_acc": 0.4})  # trained without MLflow
+    assert len(fake_mlflow.runs) == 3
+
+
+def test_a_project_run_without_a_server_does_nothing(tmp_path):
+    (tmp_path / "mlflow.json").write_text("{}")  # of the run this training replaces
+    with mlflow_log.project_run(tmp_path, "E001-seed-1", "lab/E001", {}) as run:
+        run.row({"epoch": 1, "val_acc": 0.5})
+        run.model()
+    assert run.url == "" and list(tmp_path.iterdir()) == []
+    mlflow_log.add_scores(tmp_path, {"test_acc": 0.4})
+
+
+def test_a_project_run_says_where_its_numbers_stay(fake_mlflow, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", fake_mlflow.url)
+    with mlflow_log.project_run(tmp_path, "s", "lab/E001", {}) as run:
+        run.row({"epoch": 1, "val_acc": 0.5})
+        fake_mlflow.fail = 500
+        run.row({"epoch": 2, "val_acc": 0.5})
+    assert "metrics.jsonl" in capsys.readouterr().err and run.url
+    mlflow_log.add_scores(tmp_path, {"test_acc": 0.4})
+    assert "run.json" in capsys.readouterr().err
 
 
 def test_tracker_factory_is_off_without_a_server_and_cached_per_folder(fake_mlflow, tmp_path):

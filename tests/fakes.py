@@ -8,6 +8,7 @@ makes any real binary of these names unreachable for every test.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shlex
@@ -143,9 +144,19 @@ class FakeHttp:
             self.server = None
 
 
+def _mlflow_rules():
+    """`refused` of the QA stand-in: both fakes turn down what a real MLflow server turns down."""
+    path = Path(__file__).parent.parent / "qa" / "matrix" / "support" / "fake_mlflow.py"
+    spec = importlib.util.spec_from_file_location("qa_fake_mlflow", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.refused
+
+
 class FakeMlflow(FakeHttp):
     """A scripted MLflow tracking server (REST /api/2.0/mlflow/...): experiments, runs, metrics, params,
-    tags, artifacts (the artifact proxy). `auth` is the exact Authorization header it demands (else 401);
+    tags, artifacts (the artifact proxy). A name or a changed parameter a real server refuses is a 400
+    here too (BUG-042). `auth` is the exact Authorization header it demands (else 401);
     `fail` is a status every request answers (a server in trouble); `stop()` makes it unreachable."""
 
     def __init__(self, auth: str | None = None):
@@ -153,6 +164,7 @@ class FakeMlflow(FakeHttp):
         self.runs: dict = {}
         self.artifacts: dict = {}
         self.auth, self.fail = auth, None
+        self.refused = _mlflow_rules()
         super().__init__()
 
     def answer(self, method, path, body, headers):
@@ -189,6 +201,9 @@ class FakeMlflow(FakeHttp):
         if run is None:
             return 404, {"error_code": "RESOURCE_DOES_NOT_EXIST"}
         if name == "runs/log-batch":
+            why = self.refused(data, run["params"])
+            if why:
+                return 400, {"error_code": "INVALID_PARAMETER_VALUE", "message": why}
             run["metrics"] += data["metrics"]
             run["params"].update({p["key"]: p["value"] for p in data["params"]})
             run["tags"].update({t["key"]: t["value"] for t in data["tags"]})
