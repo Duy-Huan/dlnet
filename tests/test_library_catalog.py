@@ -127,3 +127,76 @@ def test_the_generated_page_is_current():
     assert path.exists(), "run python scripts/gen_docs.py"
     text = path.read_text()
     assert library.library_md() in text
+
+
+# --------------------------------------------------------- ops that compute the same thing (audit)
+
+
+def _build(op, kind, dims, **over):
+    o = OPS[op]
+    return o.build(dims, kind, **{**o.defaults, **over}).eval()
+
+
+def _same(x, a, b):
+    torch = pytest.importorskip("torch")
+    torch.testing.assert_close(a(x), b(x), rtol=0, atol=1e-6)
+
+
+@pytest.mark.parametrize("pair", range(len(library.DUPLICATES)))
+def test_each_listed_duplicate_computes_what_the_table_says(pair):
+    """Every claim of `library.DUPLICATES` is run: the two ways give the same numbers."""
+    torch = pytest.importorskip("torch")
+    d = library.DUPLICATES[pair]
+    x = torch.randn(2, 8, 12, 12)
+    m = ("map", (8, 12, 12))
+    if d["ops"][0] == "maxpool":
+        _same(
+            x,
+            _build("maxpool", *m, k=3, s=2, pad=1, ceil=True),
+            _build("pooling", *m, mode="max", k=3, s=2, pad=1, ceil=True),
+        )
+    elif d["ops"][0] == "avgpool":
+        _same(
+            x,
+            _build("avgpool", *m, k=3, s=2, pad=1, ceil=False),
+            _build("pooling", *m, mode="avg", k=3, s=2, pad=1, ceil=False),
+        )
+    elif d["ops"][0] == "pool":
+        _same(
+            x,
+            _build("pool", *m, mode="avg", k=2, s=2),
+            _build("pooling", *m, mode="avg", k=2, s=None),
+        )
+    elif d["ops"][0] == "gap":
+        g, a = _build("gap", *m, mode="avg"), _build("adaptive_pool", *m, mode="avg", size=1)
+        _same(x, g, lambda t: a(t).flatten(1))
+    elif d["ops"][0] == "up_bilinear":
+        _same(
+            x,
+            _build("up_bilinear", *m, scale=2),
+            _build("upsample", *m, scale=2, size=None, mode="bilinear", align_corners=None),
+        )
+    elif d["ops"][0] == "flatten":
+        _same(x, _build("flatten", *m), _build("flatten_axes", *m, start=1, end=-1))
+    else:
+        lin = _build("linear_act", "vec", (12,), out=7, act="relu")
+        plain, act = (
+            _build("linear", "vec", (12,), out=7, bias=True),
+            _build("activation", "vec", (7,), fn="relu"),
+        )
+        plain.load_state_dict(lin[0].state_dict())
+        _same(torch.randn(3, 12), lin, lambda t: act(plain(t)))
+
+
+def test_a_duplicate_names_registered_ops_and_a_decision():
+    for d in library.DUPLICATES:
+        assert d["decision"] and d["same"] and d["keep"] in d["ops"]
+        assert all(o in OPS for o in d["ops"])
+
+
+def test_the_page_lists_every_op_with_its_status_and_the_duplicates():
+    md = library.library_md()
+    for name in OPS:
+        assert f"| `{name}` |" in md
+    assert "## Ops that compute the same thing" in md
+    assert "wraps torch" in md

@@ -684,6 +684,8 @@ The platform's purpose is to **find new architectures for each application**, so
 
 **Sources and cross-checks** (`THIRD_PARTY.md`): rasbt/deeplearning-models, prescient-design/cortex, ylongqi/openrec, yamsgithub/modular_deep_learning (the four repos you specified), plus pytorch/vision and state-spaces/mamba. Licenses are not considered (an internal tool). `scripts/verify_zoo.py` compares 14 blocks with the original torchvision: 14/14 match in parameter count and shape (pinned in `tests/test_zoo.py::GOLDEN`). The list of unported classes and the reasons are in `THIRD_PARTY.md`.
 
+**HSI classification blocks (v2.12.0, `dlnet/zoo/ops_hsicls.py`)**: `vss_block` (VMamba SS2D cross-scan + VSS), `vim_block` (Vision Mamba bidirectional), `gse_embed` + `caf_encoder` (SpectralFormer), `moe_ffn` (per-token top-k MoE FFN; its balancing loss is collected by `ZooNet.balance_loss()` and added by `Trainer.fit`). Pure PyTorch, scans refuse > 256 positions, every scan reports its recurrence work to the cost model (`ops_seq.note_scan_flops`). Matched against the official code to <= 1.7e-6 except the MoE (no PyTorch official code: not cross-checked). On Indian Pines (20 epochs, 3 seeds) none of the new families beats `resnet2d` (0.9830): `vmamba` 0.9609, `spectralformer` 0.7961, `vim_hsi` 0.6951, `spectral_moe` 0.5447, with the balancing loss making no measurable difference; details and caveats in `doc/algorithms.md` section 8.
+
 **Measurements (`python scripts/bench_zoo.py`, 100 s budget per run, 2 seeds, 6 datasets; "old families" = `--zoo 0 --evolve 0`, "zoo" = `--zoo 14 --evolve 1 --evolve-pop 8`):**
 
 | Dataset | seed | val top-1 old families | test old families | val top-1 zoo | test zoo | Zoo winner (origin) |

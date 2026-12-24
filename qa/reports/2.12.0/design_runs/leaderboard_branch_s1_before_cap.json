@@ -1,0 +1,536 @@
+{
+  "task": "classification",
+  "metric": "accuracy",
+  "verdict": {
+    "beats_reference": false,
+    "single_seed": false,
+    "indicative_win": false,
+    "leaky_split": false,
+    "test_optimistic": true,
+    "seed_counts": [
+      3,
+      1,
+      2
+    ],
+    "unequal_seeds": true,
+    "val_margin": 0.13878,
+    "val_noise": 0.02858,
+    "test_margin": 0.06613,
+    "test_noise": 0.00791,
+    "top1_val": 0.50015,
+    "best_reference": "random_forest_spectral",
+    "best_reference_val": 0.36136
+  },
+  "top_k": [
+    {
+      "rank": 1,
+      "name": "top1_dwsep2d",
+      "roles": [
+        "top1"
+      ],
+      "group": 0,
+      "params": 72976,
+      "hyperparameters": {
+        "optimizer": "AdamW",
+        "lr": 0.003,
+        "weight_decay": 0.001,
+        "batch_size": 64,
+        "epochs": 100,
+        "lr_schedule": "cosine",
+        "grad_clip_norm": 5.0,
+        "dropout": 0.0,
+        "width": 128,
+        "depth": 2,
+        "patch": 9,
+        "source": {
+          "adopted": "searched",
+          "searched": {
+            "lr": 0.003,
+            "batch": 64,
+            "wd": 0.001
+          },
+          "estimated": null,
+          "val_searched": 0.500145075371189,
+          "val_estimated": null,
+          "methods": [
+            "LR range test (Smith 1506.01186)",
+            "gradient noise scale B_simple (McCandlish 1812.06162)",
+            "normalized weight decay (Loshchilov & Hutter 1711.05101)"
+          ]
+        }
+      },
+      "val_mean": 0.50015,
+      "val_std": 0.02285,
+      "val_noise": 0.02858,
+      "noise_source": "validation sampling",
+      "epochs": 30,
+      "trained_to_full_budget": false,
+      "origin": null,
+      "flops": 11284480,
+      "vram_mb": 80.999,
+      "n_runs": 3,
+      "n_splits": 3,
+      "test_std": 0.03632,
+      "test": {
+        "accuracy": 0.49124,
+        "balanced_accuracy": 0.46934,
+        "kappa": 0.40576,
+        "score": 0.49124
+      },
+      "runs": {
+        "val": [
+          0.52288,
+          0.46889,
+          0.50867
+        ],
+        "test": [
+          0.48635,
+          0.53797,
+          0.44941
+        ]
+      },
+      "failed_runs": []
+    },
+    {
+      "rank": 2,
+      "name": "top2_convnext2d",
+      "roles": [
+        "best-small",
+        "most-different"
+      ],
+      "group": 1,
+      "params": 29328,
+      "hyperparameters": {
+        "optimizer": "AdamW",
+        "lr": 0.003,
+        "weight_decay": 0.0001,
+        "batch_size": 32,
+        "epochs": 100,
+        "lr_schedule": "cosine",
+        "grad_clip_norm": 5.0,
+        "dropout": 0.2,
+        "width": 32,
+        "depth": 2,
+        "patch": 9,
+        "source": {
+          "adopted": "searched",
+          "searched": {
+            "lr": 0.003,
+            "batch": 32,
+            "wd": 0.0001
+          },
+          "estimated": null,
+          "val_searched": 0.43790849673202614,
+          "val_estimated": null,
+          "methods": [
+            "LR range test (Smith 1506.01186)",
+            "gradient noise scale B_simple (McCandlish 1812.06162)",
+            "normalized weight decay (Loshchilov & Hutter 1711.05101)"
+          ]
+        }
+      },
+      "val_mean": 0.43791,
+      "val_std": 0.0,
+      "val_noise": 0.02836,
+      "noise_source": "validation sampling",
+      "epochs": 30,
+      "trained_to_full_budget": false,
+      "origin": null,
+      "flops": 4562944,
+      "vram_mb": 11.778,
+      "n_runs": 1,
+      "n_splits": 1,
+      "test_std": 0.0,
+      "test": {
+        "accuracy": 0.4881,
+        "balanced_accuracy": 0.44368,
+        "kappa": 0.38519,
+        "score": 0.4881
+      },
+      "runs": {
+        "val": [
+          0.43791
+        ],
+        "test": [
+          0.4881
+        ]
+      },
+      "failed_runs": []
+    },
+    {
+      "rank": 3,
+      "name": "top3_resnet2d",
+      "roles": [],
+      "group": 1,
+      "params": 64912,
+      "hyperparameters": {
+        "optimizer": "AdamW",
+        "lr": 0.003,
+        "weight_decay": 0.0001,
+        "batch_size": 64,
+        "epochs": 100,
+        "lr_schedule": "cosine",
+        "grad_clip_norm": 5.0,
+        "dropout": 0.4,
+        "width": 32,
+        "depth": 3,
+        "patch": 9,
+        "source": {
+          "adopted": "searched",
+          "searched": {
+            "lr": 0.003,
+            "batch": 64,
+            "wd": 0.0001
+          },
+          "estimated": null,
+          "val_searched": 0.4242483660130719,
+          "val_estimated": null,
+          "methods": [
+            "LR range test (Smith 1506.01186)",
+            "gradient noise scale B_simple (McCandlish 1812.06162)",
+            "normalized weight decay (Loshchilov & Hutter 1711.05101)"
+          ]
+        }
+      },
+      "val_mean": 0.42425,
+      "val_std": 0.0398,
+      "val_noise": 0.0398,
+      "noise_source": "runs",
+      "epochs": 30,
+      "trained_to_full_budget": false,
+      "origin": null,
+      "flops": 10358656,
+      "vram_mb": 24.984,
+      "n_runs": 2,
+      "n_splits": 2,
+      "test_std": 0.0113,
+      "test": {
+        "accuracy": 0.42972,
+        "balanced_accuracy": 0.41839,
+        "kappa": 0.34802,
+        "score": 0.42972
+      },
+      "runs": {
+        "val": [
+          0.46405,
+          0.38444
+        ],
+        "test": [
+          0.44102,
+          0.41842
+        ]
+      },
+      "failed_runs": []
+    }
+  ],
+  "reference": [
+    {
+      "name": "random_forest_spectral",
+      "val": 0.36136,
+      "test": {
+        "accuracy": 0.41272,
+        "balanced_accuracy": 0.40807,
+        "kappa": 0.33371,
+        "score": 0.41272
+      }
+    },
+    {
+      "name": "svm_rbf_spectral",
+      "val": 0.32977,
+      "test": {
+        "accuracy": 0.3999,
+        "balanced_accuracy": 0.40234,
+        "kappa": 0.31642,
+        "score": 0.3999
+      }
+    },
+    {
+      "name": "svm_rbf_spectral_spatial",
+      "val": 0.30491,
+      "test": {
+        "accuracy": 0.41031,
+        "balanced_accuracy": 0.4129,
+        "kappa": 0.32771,
+        "score": 0.41031
+      }
+    },
+    {
+      "name": "random_forest_spectral_spatial",
+      "val": 0.28557,
+      "test": {
+        "accuracy": 0.42512,
+        "balanced_accuracy": 0.44017,
+        "kappa": 0.34345,
+        "score": 0.42512
+      }
+    }
+  ],
+  "warnings": [
+    "With a block split (--split block) validation and test are different spatial blocks, so the validation ranking may not transfer to test (different areas can differ in class mix and spectra). Check it: repeat the design with another --seed (a different block layout) and trust the test margin only if the top-1 stays the same.",
+    "Some models were trained only once: their +/- is the sampling error of the validation set, not run-to-run noise. A larger --budget repeats the finalists.",
+    "The Top-K models have different numbers of runs ([1, 2, 3]): compare their means with care.",
+    "Optimistic test numbers: the extra splits of this data type re-split all rows, so some test rows were used to select the architecture and epochs. The beats-reference verdict does not use them (needs a single split). Run with --cv-splits 1 for an honest test.",
+    "Only 7 of 220 candidates could be trained within the budget; raise --budget, or lower --zoo / --per-family, or use --seeds N."
+  ],
+  "search_coverage": {
+    "candidates": 220,
+    "trained": 7,
+    "top_k_requested": 3,
+    "top_k_exported": 3
+  },
+  "objective": {
+    "objective": "accuracy",
+    "cost": "params",
+    "tolerance": 0.01,
+    "target_cost": null,
+    "cost_weight": -0.07,
+    "pareto_front": [
+      {
+        "family": "convnext2d",
+        "val_mean": 0.43791,
+        "params": 29328,
+        "flops": 4562944
+      },
+      {
+        "family": "dwsep2d",
+        "val_mean": 0.50015,
+        "params": 72976,
+        "flops": 11284480
+      }
+    ]
+  },
+  "module_zoo": {
+    "initial_candidates": 12,
+    "evolution": [],
+    "top_origins": [
+      "legacy family",
+      "legacy family",
+      "legacy family"
+    ],
+    "ops_registered": 265
+  },
+  "seed_selection": {
+    "rules_fired": [
+      "-1 global_attention: 1160 training images: global attention needs much data"
+    ],
+    "rankers": [
+      "prior"
+    ],
+    "weights": {
+      "prior": 1.0,
+      "meta": 1.0,
+      "proxies": 0.0
+    },
+    "kept": 220,
+    "pool": 220,
+    "top": [
+      {
+        "family": "cnn1d",
+        "origin": "family",
+        "traits": [
+          "local_conv"
+        ],
+        "score": 150.5
+      },
+      {
+        "family": "cnn1d",
+        "origin": "family",
+        "traits": [
+          "local_conv"
+        ],
+        "score": 150.5
+      },
+      {
+        "family": "cnn1d",
+        "origin": "family",
+        "traits": [
+          "local_conv"
+        ],
+        "score": 150.5
+      },
+      {
+        "family": "cnn1d",
+        "origin": "family",
+        "traits": [
+          "local_conv"
+        ],
+        "score": 150.5
+      },
+      {
+        "family": "cnn1d",
+        "origin": "family",
+        "traits": [
+          "local_conv"
+        ],
+        "score": 150.5
+      },
+      {
+        "family": "cnn1d",
+        "origin": "family",
+        "traits": [
+          "local_conv"
+        ],
+        "score": 150.5
+      },
+      {
+        "family": "cnn1d",
+        "origin": "family",
+        "traits": [
+          "local_conv"
+        ],
+        "score": 150.5
+      },
+      {
+        "family": "cnn2d",
+        "origin": "family",
+        "traits": [
+          "local_conv",
+          "position_aware"
+        ],
+        "score": 150.5
+      },
+      {
+        "family": "cnn2d",
+        "origin": "family",
+        "traits": [
+          "local_conv",
+          "position_aware"
+        ],
+        "score": 150.5
+      },
+      {
+        "family": "cnn2d",
+        "origin": "family",
+        "traits": [
+          "local_conv",
+          "position_aware"
+        ],
+        "score": 150.5
+      }
+    ],
+    "used_for_pruning": false,
+    "data_card": {
+      "n_train": 1160
+    },
+    "context": "",
+    "goal": "accuracy",
+    "portfolio": null,
+    "scheduler": "sh"
+  },
+  "zero_cost_proxies": {
+    "target": "validation score after 4 epochs (rung 1)",
+    "proxies": {
+      "naswot": {
+        "spearman": -0.288,
+        "n": 7
+      },
+      "synflow": {
+        "spearman": 0.072,
+        "n": 7
+      },
+      "grad_norm": {
+        "spearman": -0.324,
+        "n": 7
+      },
+      "snip": {
+        "spearman": -0.036,
+        "n": 7
+      },
+      "zico": {
+        "spearman": 0.757,
+        "n": 7
+      },
+      "params": {
+        "spearman": 0.252,
+        "n": 7
+      },
+      "seed_prior": {
+        "spearman": null,
+        "n": 7
+      }
+    },
+    "better_than_param_count": [
+      "zico"
+    ],
+    "used_for_pruning": false,
+    "note": "information only: one dataset and short training are not enough evidence to prune"
+  },
+  "budget": {
+    "budget": "5m",
+    "mode": "time",
+    "threads": 5,
+    "device": "cpu",
+    "amp": "auto",
+    "wall_seconds": 302.7,
+    "epochs_trained": 304.0,
+    "stages": [
+      {
+        "stage": "load",
+        "seconds": 3.93,
+        "epochs": 0.0
+      },
+      {
+        "stage": "reference",
+        "seconds": 6.53,
+        "epochs": 0.0
+      },
+      {
+        "stage": "generate",
+        "seconds": 17.6,
+        "epochs": 0.0
+      },
+      {
+        "stage": "proxies",
+        "seconds": 30.17,
+        "epochs": 0.0
+      },
+      {
+        "stage": "seed_selection",
+        "seconds": 0.0,
+        "epochs": 0.0
+      },
+      {
+        "stage": "search",
+        "seconds": 99.82,
+        "epochs": 104.0
+      },
+      {
+        "stage": "evolution",
+        "seconds": 0.05,
+        "epochs": 0.0
+      },
+      {
+        "stage": "equalize",
+        "seconds": 44.15,
+        "epochs": 80.0
+      },
+      {
+        "stage": "runs",
+        "seconds": 100.48,
+        "epochs": 120.0
+      },
+      {
+        "stage": "hparams",
+        "seconds": 0.0,
+        "epochs": 0.0
+      },
+      {
+        "stage": "export",
+        "seconds": 0.0,
+        "epochs": 0.0
+      }
+    ],
+    "overrun_pct": 0.9
+  },
+  "notebook": {
+    "source": {
+      "data": "/data/Indian_pines_corrected.mat",
+      "gt": "/data/Indian_pines_gt.mat",
+      "target": null,
+      "cube_key": null,
+      "gt_key": null
+    },
+    "git_url": "",
+    "git_subdir": ""
+  }
+}

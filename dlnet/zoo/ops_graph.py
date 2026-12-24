@@ -52,18 +52,22 @@ class GraphLayer(nn.Module):
 
 
 class GCN(GraphLayer):
-    """H' = act(norm(A + I) H W + b) (Kipf & Welling)."""
+    """H' = act(norm(A + I) H W + b) (Kipf & Welling eq. 2; the bias is added after the propagation,
+    as in the reference code and in PyG's GCNConv; BUG-041: it used to go through it)."""
 
     def __init__(self, n, i, o, act):
         super().__init__(n)
         self.lin, self.act = nn.Linear(i, o), nn.ReLU() if act == "relu" else nn.Identity()
 
     def nodes(self, h, a):
-        return self.act(renormalize(a) @ self.lin(h))
+        return self.act(renormalize(a) @ nn.functional.linear(h, self.lin.weight) + self.lin.bias)
 
 
 class GAT(GraphLayer):
-    """Multi-head graph attention: e_ij = LeakyReLU(a_src . Wh_i + a_dst . Wh_j), softmax over neighbours and self."""
+    """Multi-head graph attention: e_ij = LeakyReLU(a_src . Wh_i + a_dst . Wh_j), softmax over neighbours and self.
+
+    Deliberate differences from GATConv: `src` scores the centre node i (PyG's `att_dst`), no bias,
+    ELU after the layer; with those mappings the outputs equal PyG's (scripts/verify_audit.py)."""
 
     def __init__(self, n, i, o, heads):
         super().__init__(n)
@@ -88,7 +92,10 @@ class GAT(GraphLayer):
 
 
 class SAGE(GraphLayer):
-    """GraphSAGE with the mean aggregator: W [h || mean of neighbours]."""
+    """GraphSAGE with the mean aggregator: W [h || mean of neighbours].
+
+    Deliberate: no L2 normalisation of the output (Algorithm 1, line 7 of the paper; PyG's default
+    `normalize=False` does the same), ReLU after the layer."""
 
     def __init__(self, n, i, o):
         super().__init__(n)
@@ -124,7 +131,7 @@ def _feat(dims):
     "graph",
     space={"out": [16, 32, 64], "act": ["relu", "identity"]},
     tags={"block"},
-    source="GCN (Kipf & Welling, arXiv:1609.02907), from memory",
+    source="GCN (Kipf & Welling, arXiv:1609.02907), written from the paper; compared with PyG GCNConv",
 )
 def _gcn(dims, kind, out, act):
     n, f = _feat(dims)
@@ -136,7 +143,7 @@ def _gcn(dims, kind, out, act):
     "graph",
     space={"out": [16, 32, 64], "heads": [1, 2, 4]},
     tags={"block"},
-    source="GAT (Velickovic et al., arXiv:1710.10903), from memory; dense attention",
+    source="GAT (Velickovic et al., arXiv:1710.10903), written from the paper; dense attention; compared with PyG GATConv",
 )
 def _gat(dims, kind, out, heads):
     n, f = _feat(dims)
@@ -148,7 +155,7 @@ def _gat(dims, kind, out, heads):
     "graph",
     space={"out": [16, 32, 64]},
     tags={"block"},
-    source="GraphSAGE mean aggregator (arXiv:1706.02216), from memory",
+    source="GraphSAGE mean aggregator (arXiv:1706.02216), written from the paper; compared with PyG SAGEConv",
 )
 def _sage(dims, kind, out):
     n, f = _feat(dims)
@@ -160,7 +167,7 @@ def _sage(dims, kind, out):
     "graph",
     space={"out": [16, 32, 64]},
     tags={"block"},
-    source="GIN (Xu et al., arXiv:1810.00826), from memory",
+    source="GIN (Xu et al., arXiv:1810.00826), written from the paper; compared with PyG GINConv",
 )
 def _gin(dims, kind, out):
     n, f = _feat(dims)

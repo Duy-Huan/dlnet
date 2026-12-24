@@ -4829,19 +4829,21 @@ def test_bug_031_a_failed_update_check_says_why():
 
 
 @pytest.mark.regression
-def test_a_network_that_stores_a_loss_can_be_copied_after_a_training_step():
-    """The stored KL loss is a tensor of the autograd graph: copy.deepcopy (EMA, the gradient-noise
+@pytest.mark.parametrize("op, dims, kind, attr", [
+    ("vae_bottleneck", (4, 6, 6), "map", "last_kl"), ("moe_ffn", (6, 8), "seq", "aux_loss")])  # fmt: skip
+def test_a_network_that_stores_a_loss_can_be_copied_after_a_training_step(op, dims, kind, attr):
+    """The stored KL or balancing loss is a tensor of the autograd graph: copy.deepcopy (EMA, the gradient-noise
     estimate) and torch.save of the network refused it after a training forward."""
     import copy
     import io
 
     from dlnet.zoo.core import OPS
 
-    net = OPS["vae_bottleneck"].build((4, 6, 6), "map", latent=2).train()
-    x = torch.randn(3, 4, 6, 6)
+    net = OPS[op].build(dims, kind, **OPS[op].defaults).train()
+    x = torch.randn(3, *dims)
     net(x).sum().backward()
     twin = copy.deepcopy(net)
-    assert net.last_kl is not None and twin.last_kl is None
+    assert getattr(net, attr) is not None and getattr(twin, attr) is None
     torch.save(net, io.BytesIO())
     assert torch.equal(net.eval()(x), twin.eval()(x))
 
@@ -5095,3 +5097,46 @@ def test_bug_039_every_dashboard_shows_the_request_of_an_agent(tmp_path, monkeyp
         assert exp_service.pending(root) == []
     finally:
         chat.close()
+
+
+@pytest.mark.regression
+def test_bug_040_cv_squared_is_the_population_variance_of_the_reference_code():
+    """`moe_ffn` (shazeer routing) took the squared coefficient of variation with the unbiased
+    variance (divided by N - 1); the reference of Shazeer et al. (tensor2tensor `cv_squared`)
+    divides by N, so the importance and load losses were (N / (N - 1)) times too large (14% with 8
+    experts). The expected numbers are the reference formula written out: sum((x - mean)^2) / N
+    over (mean^2 + 1e-10)."""
+    from dlnet.zoo import ops_hsicls as hc
+
+    def reference(x):  # tensor2tensor/utils/expert_utils.py cv_squared, in plain python
+        n = len(x)
+        mean = sum(x) / n
+        return (sum((v - mean) ** 2 for v in x) / n) / (mean**2 + 1e-10)
+
+    for x in ([1.0, 3.0], [0.0, 2.0, 4.0, 6.0], [5.0, 1.0, 1.0, 1.0, 2.0, 0.5, 0.5, 3.0]):
+        assert hc.cv_squared(torch.tensor(x)).item() == pytest.approx(reference(x), rel=1e-5)
+    assert hc.cv_squared(torch.tensor([1.0, 3.0])).item() == pytest.approx(0.25, rel=1e-6)
+
+
+@pytest.mark.regression
+def test_bug_041_gcn_adds_its_bias_after_the_propagation():
+    """`gcn` computed A_hat (H W + b): the bias went through the propagation, so node i got
+    b * (row sum of A_hat) and nodes of different degree got different biases. Kipf and Welling
+    (eq. 2, no bias) and the reference code (the bias is added after the product, as in PyG's
+    GCNConv) compute A_hat H W + b."""
+    from dlnet.zoo import core
+
+    n, f, o = 6, 3, 4
+    layer = core.OPS["gcn"].build((n, f + n), "graph", out=o, act="identity").eval()
+    with torch.no_grad():
+        layer.lin.bias.copy_(torch.tensor([0.5, -1.0, 2.0, 0.25]))
+    a = torch.zeros(n, n)
+    for i, j in ((0, 1), (1, 2), (2, 3), (3, 4), (1, 4), (4, 5)):  # nodes of degree 1, 3 and 2
+        a[i, j] = a[j, i] = 1.0
+    h = torch.randn(1, n, f)
+    got = layer(torch.cat([h, a.expand(1, n, n)], -1))[0, :, :o]
+    hat = a + torch.eye(n)
+    d = hat.sum(-1).pow(-0.5)
+    hat = d[:, None] * hat * d[None, :]
+    expected = hat @ (h[0] @ layer.lin.weight.t()) + layer.lin.bias
+    torch.testing.assert_close(got, expected, rtol=1e-5, atol=1e-5)
