@@ -447,6 +447,20 @@ take a design apart: ablation with paired statistics, and the motifs of the best
 | `--min-runs` |  | `5` | motifs: fewer runs of a data kind than this say 'too few runs' and rank nothing |
 | `--top` |  | `15` | motifs: motifs listed per data kind |
 
+## `dlnet novelty`
+
+is this network known already? nearest known designs, distances, ops and op pairs not seen in the checked sources, and what was not checked (the literature is never searched)
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `target` | yes |  | a package folder or a run folder of `dlnet design` (a run folder: every design) |
+| `--workspace` |  | `.` | the workspace folder (default: $DLNET_WORKSPACE, else the current folder) |
+| `--json` |  |  | print JSON (for scripts and AI) |
+| `--rank` |  |  | a run folder: only the design of this rank |
+| `--meta-store` |  |  | a meta store (jsonl) whose stored candidates are checked too |
+| `--papers` |  |  | folder of paper cards (default: papers/ of the workspace) |
+| `--top` |  | `3` | nearest designs listed per design |
+
 ## `dlnet env`
 
 scan this machine's GPU and install the PyTorch build that fits it (into DLNET_ENV_DIR; in the container /workspace/.env)

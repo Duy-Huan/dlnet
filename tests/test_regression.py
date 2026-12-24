@@ -5677,3 +5677,13 @@ def test_bug_055_a_job_that_ended_while_we_looked_is_not_called_lost(tmp_path, m
         assert json.loads(f.read_text())["status"] == "succeeded"
     finally:
         jobs.shutdown()
+
+
+@pytest.mark.regression
+def test_meta_record_names_its_run_without_a_path(tmp_path):
+    """A meta store is shared between people: its `run` field is a hash, not the folder."""
+    from dlnet import novelty
+
+    out = tmp_path / "some-user" / "run"
+    rid = novelty.run_id(out)
+    assert len(rid) == 16 and "some-user" not in rid and rid == novelty.run_id(out)

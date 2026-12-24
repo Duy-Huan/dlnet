@@ -115,6 +115,31 @@ class ExploreTools:
             e["verdict"] = b.get("verdict")
         return e
 
+    def tool_novelty(self, a, progress, cancelled):
+        """Is this design known already: `novelty.check_target` on a package or a run folder."""
+        from . import novelty
+
+        ws = self.ws
+        target = ws.path(a["target"], must_exist=True)
+        extra = {
+            k: str(ws.path(a[k], must_exist=True)) for k in ("meta_store", "papers") if a.get(k)
+        }
+        top = int(a.get("top", novelty.TOP))
+        if not 1 <= top <= 20:
+            raise ServiceError("top: between 1 and 20", error_id="E-ARGS-INVALID")
+        try:
+            res = novelty.check_target(ws.root, target, rank=a.get("rank"), top=top, **extra)
+        except (ValueError, OSError, KeyError, TypeError) as e:
+            raise ServiceError(f"novelty: {e}", error_id="E-PACKAGE-INVALID") from e
+        (
+            res.pop("_seconds"),
+            res.pop("_rebuilt"),
+        )  # how long the index took is not part of the answer
+        res["markdown"] = "\n".join(
+            f"# {d['name']}\n\n{novelty.markdown(d['novelty'])}" for d in res["designs"]
+        )
+        return res
+
     def tool_compare(self, a, progress, cancelled):
         pkgs = [self._package(p) for p in a.get("packages") or []]
         run = None
