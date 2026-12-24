@@ -365,7 +365,12 @@ def test_workspace_of_an_output_folder(tmp_path, monkeypatch):
     assert novelty.workspace_of(tmp_path / "x") == (tmp_path / "env").resolve()
     monkeypatch.delenv("DLNET_WORKSPACE")
     monkeypatch.chdir(tmp_path)
-    assert novelty.workspace_of("dlnet_out") == tmp_path.resolve()
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    assert (
+        novelty.workspace_of("dlnet_out")
+        == (tmp_path / "cache" / "dlnet" / "novelty-workspace").resolve()
+    )
+    assert not (tmp_path / "novelty").exists()  # nothing is written into the current folder
 
 
 def test_blocks_for_run_name_the_siblings_and_leave_the_run_out(tmp_path):
