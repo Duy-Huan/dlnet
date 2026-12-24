@@ -256,6 +256,8 @@ python -m dlnet design --data new.npz --meta-store meta_image.jsonl
 
 **How the budget is split (since v0.21).** Each successive halving rung (4, 12, 30 epochs) gets an equal share, so with a moderate budget fewer candidates are tried but the finalists are trained more deeply. Evolution skips itself when the budget is not enough (`[evolve] skipped`). The rest is used to re-run the best finalists (to measure real noise), and only then to estimate hyperparameters (`--hparams auto`: only for finalists with ≥ 2 runs; `on`: always; `off`: disabled).
 
+**Following a long run.** All progress goes to stderr, line by line: `dlnet design ... > design.log 2>&1 &` (or `nohup`, a systemd unit, a cluster job) and `tail -f design.log` show where the search is. A rung of the search that takes longer than a minute reports once a minute how many candidates are trained and the best validation score (`[search] rung 1 (4 ep): 37/188 trained; best val=0.8125`).
+
 Candidates are built one at a time when their turn comes (since v1.0.2), so memory only holds the models being trained; a candidate that cannot be built (for example attention on a very large image, out of memory) is dropped and recorded in the warnings section of the leaderboard instead of breaking the run. DLNet only starts a training when it predicts that it will finish before the deadline, so the seconds budget is kept tight; the epoch budget is never exceeded. The prediction uses the measured time per epoch; for a candidate not yet trained, since v1.0 DLNet really measures one forward+backward step and multiplies by the number of steps per epoch. Previously the prediction was by FLOPs, but FLOPs do not count the Python loops of MambaVision, KAT, xLSTM (10–100 times slower than their FLOPs suggest), so `--budget 90s` once ran for more than 12 minutes. The **Budget** section at the end of `leaderboard.md` says how many seconds and epochs each stage took.
 
 ## 8. Reading the results
@@ -813,4 +815,5 @@ dlnet mlflow off                                                       # stop re
 | Verdict "does not beat the baseline" | that is a real result: the classical baseline is good enough for this data, or the budget is too short |
 | `every candidate failed to train` | see `failed_candidates`/the log: usually an lr that is too large, data containing `inf`, or a faulty spec in `--extra-specs` |
 | A run takes much longer than the budget, especially when running several commands at once | see the Budget section in `leaderboard.md`; set `--threads` so the total number of threads ≤ the number of CPUs |
+| A training was stopped (power cut, reboot, killed) | `dlnet trials list`, then `dlnet trials resume TRIAL`: it goes on from `last.pt`, written after the first epoch and then every 5 epochs or 5 minutes; a trial stopped before its first epoch ended starts again |
 | Out of GPU memory | set `--max-vram`, lower `--zoo-width` |

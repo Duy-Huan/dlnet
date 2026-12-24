@@ -12,6 +12,9 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ### Fixed
 - **A design is no longer lost when no child of an evolution generation can be trained (BUG-048)**: it ended with "every candidate failed to train" and exit code 4 although the search before it had ranked its candidates. The generation is reported, its failures are listed in the leaderboard, and the design goes on.
+- **A long design shows its progress when the output goes to a file (BUG-049)**: the `[search]` lines were written to a buffered stdout and appeared after `[done]`, so a 2 h run under `nohup`, systemd or a cluster job looked dead for 46 minutes. All progress of `dlnet design` goes to stderr now, and a rung that takes longer than a minute reports once a minute how far it is.
+- **A stopped trial loses at most five minutes or five epochs (BUG-051)**: `last.pt` is written after the first epoch and then every 5 epochs or 5 minutes, whichever comes first (before: every 5 epochs only). `dlnet trials resume` starts a trial that was stopped before its first epoch ended instead of refusing it.
+- **`dlnet doctor` recognises LeafGit when it runs as `python -m leafgit.cli` (BUG-050)**: it warned that port 8765 was held by another program and advised to stop it.
 
 ## [2.12.0] - 2026-12-24
 

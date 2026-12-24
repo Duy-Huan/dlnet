@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import time
 from pathlib import Path
 
 import numpy as np
@@ -19,6 +20,24 @@ def _new_trainer(cfg, data, seed, build_fn):
     torch.manual_seed(seed)  # the seed must control the weight init too, not only the batch order
     m = build_fn(cfg, data["in_dim"], data["out_dim"])
     return make_trainer(cfg, m, data, seed, fresh=True)
+
+
+class Heartbeat:
+    """At most one progress line a minute for a loop that says nothing until it ends: the first
+    rung of a two-hour search trains for a quarter of an hour (BUG-049)."""
+
+    EVERY = 60.0  # seconds
+
+    def __init__(self, log, what: str, total: int) -> None:
+        self.log, self.what, self.total = log, what, total
+        self.done, self.best, self.last = 0, -math.inf, time.monotonic()
+
+    def tick(self, val: float) -> None:
+        """One more candidate has the validation score `val`."""
+        self.done, self.best = self.done + 1, max(self.best, val)
+        if time.monotonic() - self.last >= self.EVERY:
+            self.last = time.monotonic()
+            self.log(f"{self.what}: {self.done}/{self.total} trained; best val={self.best:.4f}")
 
 
 class Pace:
@@ -331,6 +350,7 @@ def summarize(vals, tests) -> dict:
 def _train_rung(alive, r, ep, rung_deadline, pace, data, build_fn, failures, log) -> list:
     """Train every candidate that fits the rung's deadline up to `ep` epochs; return the finished."""
     finished, tried = [], set()
+    beat = Heartbeat(log, f"[search] rung {r + 1} ({ep} ep)", len(alive))
     for a in alive:
         if clock.now() > rung_deadline:
             break
@@ -345,6 +365,7 @@ def _train_rung(alive, r, ep, rung_deadline, pace, data, build_fn, failures, log
         if _train_step(a, ep - a["tr"].epochs_done, failures, log):
             pace.record(a["tr"], a["cfg"])
             finished.append(a)
+            beat.tick(a["val0"])
     # Nothing fitted rung 1: train the cheapest candidates (predicted) until one has a score,
     # so even a spent budget yields a result without starting with the slowest one.
     if r == 0 and not finished:
@@ -422,13 +443,14 @@ def run_search(
         if clock.now() > deadline:
             log("[search] time budget reached; ranking with what is done")
             break
-    return stage2(_finalists(by_rung, topk), folds, build_fn, seeds, deadline, cache)
+    return stage2(_finalists(by_rung, topk), folds, build_fn, seeds, deadline, cache, log)
 
 
-def stage2(finalists, folds, build_fn, seeds, deadline, cache=None):
+def stage2(finalists, folds, build_fn, seeds, deadline, cache=None, log=print):
     """Finalists on several seeds (and splits); run 0 reuses the stage-1 trainer."""
     results = []
     n_runs = max(seeds, len(folds))
+    beat = Heartbeat(log, f"[search] finalists on {n_runs} runs", len(finalists))
     for a in finalists:
         cfg, ep = a["cfg"], a["tr"].epochs_done
         cost = float(ep) if clock.mode() == "work" else a["tr"].seconds
@@ -450,6 +472,7 @@ def stage2(finalists, folds, build_fn, seeds, deadline, cache=None):
                 "trainer": a["tr"],  # seed-0 trained model, used by hparams.estimate (not exported)
             }
         )
+        beat.tick(results[-1]["val_mean"])
     return assign_groups(results)
 
 
@@ -486,6 +509,7 @@ def _bracket_rungs(alive, rungs, unit, deadline, done, first_rung, pace, failure
         if i and clock.now() > deadline:  # budget spent: keep what the last rung gave
             break
         finished: list = []
+        beat = Heartbeat(log, f"[hyperband] rung {i + 1} ({ep} ep)", min(len(alive), max(n_i, 1)))
         for a in alive[: max(n_i, 1)]:
             if clock.now() > deadline and (done or finished):
                 break
@@ -495,6 +519,7 @@ def _bracket_rungs(alive, rungs, unit, deadline, done, first_rung, pace, failure
             if _train_step(a, left, failures, log):
                 pace.record(a["tr"], a["cfg"])
                 finished.append(a)
+                beat.tick(a["val0"])
                 if observe is not None:
                     observe(a["cfg"], ep, a["val0"])
         if not finished:
@@ -577,7 +602,7 @@ def run_hyperband(
     for ep in sorted({a["tr"].epochs_done for a in done}, reverse=True):
         pool_final += _ranked([a for a in done if a["tr"].epochs_done == ep], rank, rung_score)
     finalists = pool_final[: max(topk * 2, topk + 2)]
-    return stage2(finalists, folds, build_fn, seeds, deadline, cache)
+    return stage2(finalists, folds, build_fn, seeds, deadline, cache, log)
 
 
 def final_order(results, rank=None):

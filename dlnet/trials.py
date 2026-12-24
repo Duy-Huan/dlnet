@@ -426,7 +426,8 @@ class Trials:
         return self.get(trial_id)
 
     def resume(self, trial_id: str) -> dict:
-        """Continue an interrupted trial from its last checkpoint (last.pt)."""
+        """Continue an interrupted trial from its last checkpoint (last.pt). A trial that was stopped
+        before its first epoch ended has none and nothing to lose: it starts from epoch 1."""
         d = self.path(trial_id)
         t = self.refresh(d, _read(d / "trial.json"))
         if t["status"] not in FINAL:
@@ -438,10 +439,13 @@ class Trials:
                 "a Colab session ends with the trial: clone it to train again", error_id="E-COLAB"
             )
         if not (d / "last.pt").exists():
-            raise ServiceError(
-                f"trial {trial_id} has no checkpoint (last.pt) to resume from",
-                error_id="E-PACKAGE-INVALID",
-            )
+            if summarize(d)["epochs_done"]:
+                raise ServiceError(
+                    f"trial {trial_id} has no checkpoint (last.pt) to resume from",
+                    error_id="E-PACKAGE-INVALID",
+                )
+            # a half-written first line would swallow the next one
+            (d / "metrics.jsonl").unlink(missing_ok=True)
         self._launch(d, t, resume=True)
         return self.get(trial_id)
 

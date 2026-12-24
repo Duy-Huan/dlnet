@@ -211,7 +211,9 @@ def design(args) -> int:
 
     as_json = bool(getattr(args, "json", False))
     result: dict = {}
-    with logs_to_stderr(as_json), apply_device(args) as (dev, amp):
+    # always: the library prints its [search] lines, and a stdout that goes to a file is buffered,
+    # so they came after the end of the run (BUG-049)
+    with logs_to_stderr(), apply_device(args) as (dev, amp):
         saved_recipe, core.RECIPE = core.RECIPE, args.recipe  # every Trainer of this run
         try:
             log(f"[device] {dev}" + (f" ({torch_name(dev)})" if dev.type == "cuda" else "")

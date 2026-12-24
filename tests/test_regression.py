@@ -5446,3 +5446,87 @@ def test_bug_048_a_generation_that_fails_does_not_end_the_design(tmp_path, monke
     )  # fmt: skip
     with pytest.raises(CliError, match="no"):
         cli.main([*base, "--evolve", "1", "--out", str(tmp_path / "out2")])
+
+
+def test_bug_049_the_search_reports_its_progress_while_it_runs(tmp_path):
+    """With the log in a file (nohup, systemd, a cluster job) the `[search]` lines went to a
+    buffered stdout: they were written after `[done]`, and the first rung of a long search said
+    nothing until it ended. A 2 h design looked dead for 46 minutes."""
+    import subprocess
+
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(160, 5))
+    rows = np.column_stack([x, (x[:, 0] > 0).astype(int)])
+    csv = tmp_path / "d.csv"
+    np.savetxt(csv, rows, delimiter=",", header="a,b,c,d,e,y", comments="", fmt="%.5f")
+    log = tmp_path / "design.log"
+    with log.open("w") as f:
+        rc = subprocess.run(
+            [sys.executable, "-m", "dlnet", "design", "--data", str(csv), "--target", "y",
+             "--budget", "60ep", "--topk", "1", "--zoo", "2", "--per-family", "1", "--evolve", "0",
+             "--no-proxies", "--hparams", "off", "--out", str(tmp_path / "out")],
+            stdout=f, stderr=subprocess.STDOUT, check=False, timeout=600,
+            env={k: v for k, v in os.environ.items() if k != "PYTHONUNBUFFERED"},
+        ).returncode  # fmt: skip
+    text = log.read_text()
+    assert rc == 0, text[-2000:]
+    assert 0 < text.index("[search] rung 1") < text.index("[done]")
+
+
+def test_bug_049_a_long_rung_says_how_far_it_is(monkeypatch):
+    from dlnet import search
+
+    t = [0.0]
+    monkeypatch.setattr(search.time, "monotonic", lambda: t[0])
+    lines: list[str] = []
+    beat = search.Heartbeat(lines.append, "[search] rung 1 (4 ep)", 3)
+    beat.tick(0.5)  # right after the start: quiet
+    t[0] = 61
+    beat.tick(0.75)
+    t[0] = 100
+    beat.tick(0.9)  # less than a minute after the last line
+    assert lines == ["[search] rung 1 (4 ep): 2/3 trained; best val=0.7500"]
+
+
+def test_bug_050_leafgit_started_as_a_module_is_leafgit(monkeypatch):
+    """`dlnet doctor` said "port 8765 is held by leafgit.cli, not LeafGit; stop that program" when
+    LeafGit's launcher runs `python3 -P -m leafgit.cli ui`."""
+    from dlnet import doctor, ports, selfmanage
+
+    monkeypatch.setattr(ports, "in_use", lambda p: True)
+    monkeypatch.setattr(selfmanage, "listener_pid", lambda p: 7)
+    monkeypatch.setattr(
+        selfmanage, "cmdline", lambda pid: "/usr/bin/python3 -P -m leafgit.cli ui --port 8765"
+    )
+    assert ports.held_by(8765, "leafgit") and not ports.held_by(8765, "dlnet")
+    assert ports.holder(8765) == "leafgit (pid 7)"
+    [row] = doctor.check_leafgit()
+    assert row["status"] == "ok" and "running on port 8765" in row["detail"]
+    monkeypatch.setattr(selfmanage, "cmdline", lambda pid: "python3 -m leafgitlike.cli")
+    assert not ports.held_by(8765, "leafgit")
+
+
+def test_bug_051_a_trial_is_saved_after_its_first_epoch_and_every_five_minutes(
+    tmp_path, monkeypatch
+):
+    """The checkpoint came only every 5 epochs: a trial stopped before that could not be resumed at
+    all, and with epochs of ten minutes a power cut lost up to 50 minutes of training."""
+    X = np.random.default_rng(0).normal(size=(80, 4)).astype("float32")
+    data = core.prepare(X, (X[:, 0] > 0).astype(int), "classification", seed=0)
+    saved: list[int] = []
+    real = torch.save
+
+    def save(state, path):
+        saved.append(state["epoch"])
+        real(state, path)
+
+    monkeypatch.setattr(core.torch, "save", save)
+    monkeypatch.setenv("DLNET_TRACK", str(tmp_path / "t"))
+    monkeypatch.delenv("DLNET_CKPT_EVERY", raising=False)
+    cfg = {"family": "mlp", "width": 8, "depth": 1, "dropout": 0.0}
+    core.train_full(build_model(cfg, 4, 2), data, 3e-3, 1e-4, 32, 7)
+    assert saved == [1, 5, 7]
+    saved.clear()
+    monkeypatch.setattr(core, "CKPT_SECONDS", 0.0)  # every epoch takes longer than the limit
+    core.train_full(build_model(cfg, 4, 2), data, 3e-3, 1e-4, 32, 4)
+    assert saved == [1, 2, 3, 4]

@@ -28,20 +28,15 @@ def in_use(port: int) -> bool:
 
 def holder(port: int) -> str:
     """Who holds the port: `leafgit (pid 123)`, `pid 123`, or `another program`."""
-    from . import selfmanage
-
-    pid = selfmanage.listener_pid(port)
+    name, pid = _name_of(port)
     if pid is None:
         return "another program"
-    argv = selfmanage.cmdline(pid).split()
-    name = argv[0].replace("\\", "/").rsplit("/", 1)[-1] if argv else ""
-    # `python -m leafgit ...`: the module is the better name
-    if name.startswith("python") and "-m" in argv[:-1]:
-        name = argv[argv.index("-m") + 1]
     return f"{name} (pid {pid})" if name else f"pid {pid}"
 
 
 def _name_of(port: int) -> tuple[str, int | None]:
+    """The program that listens on `port` and its pid. For `python -m leafgit.cli ...` the package
+    (`leafgit`) is the better name than `python` or the module (BUG-050)."""
     from . import selfmanage
 
     pid = selfmanage.listener_pid(port)
@@ -50,7 +45,7 @@ def _name_of(port: int) -> tuple[str, int | None]:
     argv = selfmanage.cmdline(pid).split()
     name = argv[0].replace("\\", "/").rsplit("/", 1)[-1] if argv else ""
     if name.startswith("python") and "-m" in argv[:-1]:
-        name = argv[argv.index("-m") + 1]
+        name = argv[argv.index("-m") + 1].split(".")[0]
     return name, pid
 
 

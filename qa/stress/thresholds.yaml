@@ -50,7 +50,8 @@ S5:  # random SIGKILL on a trial, resume each time
   timeout_s: 3000
   seed: 5
   kills_done_min: 20
-  lost_for_good_max: 0
+  lost_for_good_max: 0  # trials with a finished epoch that never succeeded
+  not_restarted_max: 0  # trials killed before their first epoch that `resume` did not start again
   inconsistent_max: 0
   tracebacks_max: 0
 

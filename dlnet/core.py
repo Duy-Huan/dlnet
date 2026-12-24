@@ -735,6 +735,9 @@ def make_trainer(cfg: dict, model, data, seed=0, fresh=False, **kw) -> Trainer:
     return Trainer(model, data, lr=cfg["lr"], wd=cfg["wd"], batch=cfg["batch"], seed=seed, **kw)
 
 
+CKPT_SECONDS = 300.0  # a tracked run is saved at least this often, however long its epochs are
+
+
 def train_full(
     model,
     data,
@@ -789,7 +792,7 @@ def train_full(
             ):  # the batch order and the dropout of the next epochs go on where they stopped
                 _set_rng(tr, s["rng"])
             truncate_metrics(track, start)  # the epochs after the checkpoint are about to be redone
-    every = max(1, int(os.environ.get("DLNET_CKPT_EVERY") or 5))
+    every, saved = max(1, int(os.environ.get("DLNET_CKPT_EVERY") or 5)), time.monotonic()
     for e in range(start, epochs):
         t0 = time.perf_counter()
         lr = tr.opt.param_groups[0]["lr"]
@@ -806,7 +809,8 @@ def train_full(
             track_row(
                 track, {**tr.history[-1], "seconds": time.perf_counter() - t0, "gpu_mem_mb": mem}
             )
-            if (e + 1) % every == 0 or e + 1 == epochs:
+            late = time.monotonic() - saved >= CKPT_SECONDS
+            if e == 0 or late or (e + 1) % every == 0 or e + 1 == epochs:  # BUG-051
                 state = {"model": model.state_dict(), "opt": tr.opt.state_dict(), "sched": sched.state_dict(),
                          "best": best, "best_state": best_state, "history": tr.history, "epoch": e + 1,
                          "rng": _get_rng(tr)}  # fmt: skip
@@ -814,6 +818,7 @@ def train_full(
                     state["ema"] = tr.ema.state_dict()
                 torch.save(state, track / "last.pt.tmp")
                 os.replace(track / "last.pt.tmp", track / "last.pt")
+                saved = time.monotonic()
     if best_state is None:  # no epoch had a finite validation score (NaN never beats -inf)
         raise FloatingPointError(
             f"training diverged: no finite validation score in {epochs} epoch(s)"
