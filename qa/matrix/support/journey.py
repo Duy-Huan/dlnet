@@ -959,15 +959,22 @@ J9 = Journey("MLflow: set -> trials record -> server lost mid-run -> sync comple
 
 # ------------------------------------------------------------------ J10 the experiment cycle
 
-# stands in for the project's own scripts/train.py: the same call and run record, standard library
+# stands in for the project's own scripts/train.py: the same options (as strict: BUG-047) and run record, standard library
 # only (the clean machine has no torch), the scores come from values-<ID>.json of the checkout (one file
 # per experiment: two that change the same file conflict, as they should)
-J10_TRAIN = """import json, subprocess, sys
+J10_TRAIN = """import argparse, json, subprocess
 from pathlib import Path
 
-exp_id = sys.argv[1]
+ap = argparse.ArgumentParser()
+ap.add_argument("exp_id")
+ap.add_argument("--seeds", type=int, nargs="+")
+ap.add_argument("--device")
+args = ap.parse_args()
+exp_id = args.exp_id
 git = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True).stdout.strip()
 for seed, value in json.loads(Path("values-" + exp_id + ".json").read_text()).items():
+    if args.seeds and int(seed) not in args.seeds:
+        continue
     folder = Path("runs") / exp_id / ("seed-" + seed)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "run.json").write_text(json.dumps({
@@ -1041,8 +1048,8 @@ def j10_exp(c, action, exp_id=None, **kw):
     function the dashboard's Allow button calls."""
     if c.entry == "cli":
         argv = ["exp", action, *([exp_id] if exp_id else []), "--repo", str(c.proj)]
-        for key, flag in (("hypothesis", None), ("reason", "--reason")):
-            if kw.get(key) and flag:
+        for key, flag in (("reason", "--reason"), ("seeds", "--seeds")):
+            if kw.get(key):
                 argv += [flag, kw[key]]
         for word in kw.get("accept", []):
             argv += ["--accept", word]
@@ -1091,7 +1098,8 @@ def j10_start(c):
         )  # fmt: skip
         res = j10_exp(c, "commit", exp_id, message="the change under test")
         c.check(f"{exp_id} is committed on its branch", j10_ok(c, res), res[1][-300:])
-        res = j10_exp(c, "train", exp_id)
+        seeds = {"seeds": "1,2,3"} if exp_id == "E003" else {}  # else the seeds of the config
+        res = j10_exp(c, "train", exp_id, **seeds)
         runs = sorted(p.name for p in (wt / "runs" / exp_id).glob("seed-*"))
         c.check(
             f"{exp_id} trains three seeds in its worktree",
