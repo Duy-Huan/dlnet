@@ -1126,3 +1126,14 @@ def test_a_git_name_equal_to_a_public_name_leaves_the_library_text_alone_but_not
     assert "rasbt/deeplearning-models MLP" in (out / "MODULES.md").read_text()
     assert "rasbt/deeplearning-models MLP" in (out / "modules.json").read_text()
     assert (out / "run" / "notes.md").read_text() == "written by <name>, <email>\n"
+
+
+def test_an_empty_git_name_is_not_a_private_value(monkeypatch):
+    """`git config user.name ""`: replacing the empty string would damage every text of a pack."""
+    from types import SimpleNamespace
+
+    from dlnet import pack_private
+
+    out = "user.name \nuser.email someone@lab.example\n"
+    monkeypatch.setattr(pack_private.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=out))
+    assert pack_private._git_identity() == [("someone@lab.example", "<email>")]

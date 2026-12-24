@@ -545,6 +545,7 @@ def test_the_closing_row_has_the_accuracy_of_every_class_for_classification_only
     dense.data["y_raw"]["va"] = np.zeros(
         (4, 3, 3), dtype=int
     )  # one label per pixel: no per-class table
+    dense.last_pred = np.zeros((4, 3, 3), dtype=int)
     assert core.per_class_recall(dense, "va") is None
 
 
@@ -727,3 +728,27 @@ def test_the_files_of_a_windows_editor_are_read_like_python_reads_them(tmp_path)
     net.write_bytes(b"\xef\xbb\xbfimport blocks\n")
     (tmp_path / "blocks.py").write_bytes(b"# -*- coding: latin-1 -*-\nX = '\xdf'\n")
     assert set(bm.local_files(net)) == {"net.py", "blocks.py"}
+
+
+def test_layers_in_a_plain_list_are_named_as_the_cause(package):
+    """The usual mistake: PyTorch does not see the layers of a Python list, so nothing trains."""
+    source = """
+from torch import nn
+class Net(nn.Module):
+    def __init__(self, in_dim, out_dim):
+        super().__init__()
+        self.layers = [nn.Linear(in_dim, 8), nn.ReLU(), nn.Linear(8, out_dim)]
+    def forward(self, x):
+        for layer in self.layers:
+            x = layer(x)
+        return x
+"""
+    package(source)
+    with pytest.raises(bw.UserError, match=r"no parameters to train.*nn.ModuleList"):
+        _check(source)
+    # one layer that is seen, and unused: the loss has gradients, none of them reaches it
+    seen = source.replace("super().__init__()", "super().__init__(); self.unused = nn.Linear(1, 1)")
+    package(seen)
+    res = _check(seen)
+    assert not res["ok"] and "no gradient reaches the parameters" in res["message"]
+    assert "nn.ModuleList" in res["message"]
