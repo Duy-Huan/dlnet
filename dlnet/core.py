@@ -721,7 +721,7 @@ def make_trainer(cfg: dict, model, data, seed=0, fresh=False, **kw) -> Trainer:
     if cfg.get("diffusion"):
         try:
             from . import diffusion
-        except ImportError:  # an exported package: diffusion.py sits next to this file
+        except ImportError:  # pragma: no cover - an exported package (tested in a subprocess)
             import diffusion
         if fresh:
             diffusion.start_at_condition(model, cfg["diffusion"])

@@ -49,7 +49,7 @@ try:  # inside the dlnet package
     from . import core as _core
     from .clock import mode as _mode
     from .clock import spend as _spend
-except ImportError:  # inside an exported package there is no budget
+except ImportError:  # pragma: no cover - an exported package (tested in a subprocess)
     import core as _core  # type: ignore[no-redef]
 
     def _spend(n: float) -> None:

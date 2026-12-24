@@ -554,3 +554,26 @@ def test_a_trainer_around_a_trained_model_leaves_it_alone():
     assert all(torch.equal(weights[k], v) for k, v in tr.model.state_dict().items())
     bare = torch.nn.Conv2d(2, 2, 1)  # a model without a head
     diffusion.start_at_condition(bare, {})
+
+
+def test_a_frozen_parameter_is_left_out_of_the_average_and_the_unclipped_x0_sampler_runs(sched):
+    m = torch.nn.Sequential(torch.nn.Linear(2, 2), torch.nn.Linear(2, 2))
+    m[1].weight.requires_grad_(False)
+    before = m[1].weight.detach().clone()
+    ema = diffusion.EMA(m, 0.9)
+    assert "1.weight" not in ema.shadow and "0.weight" in ema.shadow
+    m[0].weight.data.add_(1.0)
+    ema.update(m)
+    with ema.applied(m):
+        assert torch.equal(m[1].weight, before)
+    cond = torch.rand(1, 3, 4, 4) * 2 - 1
+    out = diffusion.ddim_sample(
+        lambda p: torch.zeros_like(p[:, :3]),
+        cond,
+        sched,
+        3,
+        torch.Generator().manual_seed(0),
+        prediction="x0_res",
+        clip=False,
+    )
+    assert torch.allclose(out, cond, atol=1e-5)  # a zero residual: the sample is the condition
