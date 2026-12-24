@@ -599,6 +599,9 @@ class Trainer:
         kl = getattr(self.model, "kl_loss", None)  # variational bottleneck (VAE)
         if kl is not None and (k := kl()) is not None:
             loss = loss + self.model.kl_weight * k
+        aux = getattr(self.model, "balance_loss", None)  # mixture-of-experts balancing loss
+        if aux is not None and (a := aux()) is not None:
+            loss = loss + a.float()
         return loss
 
     def _after_step(self):

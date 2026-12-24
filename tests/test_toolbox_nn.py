@@ -73,7 +73,13 @@ def test_entry_facts_come_from_the_registry():
         assert all(p["default"] == p["choices"][0] for p in m["parameters"])
         assert m["source"] == o.source == entry.citation and entry.summary
         assert m["licence"], name  # a source without a recorded licence says so, it is never empty
-        assert m["crosscheck"]["status"] in ("cross-checked", "not cross-checked")
+        assert m["crosscheck"]["status"] in (
+            "cross-checked",
+            "compared, no number recorded",
+            "not cross-checked",
+            "wraps torch",
+            "read against the paper",
+        )
         assert m["crosscheck"]["evidence"]
         json.dumps(entry.to_dict(), default=str)
 
@@ -258,10 +264,10 @@ def test_stored_crosscheck_file_is_what_the_parser_reads_from_third_party():
 def test_crosscheck_never_claims_more_than_the_text_says():
     rec = crosscheck.load()
     assert set(rec) == set(OPS)
-    yes = {k for k, v in rec.items() if v["status"] == "cross-checked"}
+    yes = {k for k, v in rec.items() if v["status"] in ("cross-checked", crosscheck.COMPARED)}
     assert {"se", "basic_block", "cst_block", "tabm", "mamba_block", "dncnn_block"} <= yes
     # written from a paper, or only named under "Not ported": never cross-checked
-    assert not ({"inn_coupling_block", "gcn", "gat", "cross_net", "plr_embed"} & yes)
+    assert not ({"inn_coupling_block", "cross_net", "tr_linear"} & yes)
     assert {
         "gla_block",
         "cheb_conv",
@@ -272,7 +278,8 @@ def test_crosscheck_never_claims_more_than_the_text_says():
         rec["hgrn2_block"]["status"] == "not cross-checked"
     )  # checked against our own recurrence only
     assert "does not name this op" in rec["hgrn2_block"]["evidence"]
-    assert rec["gcn"]["evidence"] == crosscheck.NONE_RECORDED
+    assert rec["tr_linear"]["evidence"] == crosscheck.NONE_RECORDED
+    assert rec["gcn"]["status"] == "cross-checked"  # since the audit: against PyG GCNConv
 
 
 MINI = (
@@ -295,7 +302,7 @@ MINI = (
 | Delta | `delta` | none |
 
 Cross-check: `verify_one.py` runs the original `OrigBeta` against `beta` and `epsilon`.
-Result: bit for bit. Not ported: `zeta` (the zoo has `zeta`).
+Result: largest difference 2.0e-07. Not ported: `zeta` (the zoo has `zeta`).
 
 ### Section two
 
@@ -317,11 +324,9 @@ Cross-check: nothing named here. """
 def test_parser_on_a_small_text():
     ops = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta"]
     rec = crosscheck.parse(MINI, ops)
-    assert rec["alpha"] == {
-        "status": "cross-checked",
-        "evidence": "compared with torchvision",
-        "section": "Verification",
-    }
+    assert rec["alpha"]["status"] == crosscheck.COMPARED  # compared, but no number is recorded
+    assert rec["alpha"]["evidence"].startswith("compared with torchvision")
+    assert rec["alpha"]["section"] == "Verification"
     assert rec["beta"]["status"] == "cross-checked" and rec["beta"]["section"] == "Section one"
     assert rec["epsilon"]["status"] == "cross-checked"  # named in the paragraph itself
     assert (

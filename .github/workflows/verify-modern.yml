@@ -160,6 +160,29 @@ jobs:
       - name: Compare outputs
         run: python scripts/verify_hsi.py --root /tmp/hsi
 
+  verify-hsicls:
+    # v2.12.0 HSI classification blocks (dlnet/zoo/ops_hsicls.py): VMamba SS2D/VSS, Vision Mamba, SpectralFormer
+    # (no licence file: cloned and run here, never copied into DLNet). The MoE has no PyTorch official code.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install DLNet (CPU torch) and what the official files import
+        uses: ./.github/actions/setup-dlnet-cpu
+        with:
+          torchvision: "true"
+          packages: 'einops'
+      - name: Official code (pinned)
+        run: |
+          set -e
+          mkdir -p /tmp/hsicls && cd /tmp/hsicls
+          clone() { git clone -q "https://github.com/$1" "$2" && git -C "$2" checkout -q "$3"; }
+          clone MzeroMiko/VMamba VMamba 2ed52ea
+          clone hustvl/Vim Vim dd0358a
+          clone danfenghong/IEEE_TGRS_SpectralFormer IEEE_TGRS_SpectralFormer fd08eb5
+      - name: Compare outputs
+        run: python scripts/verify_hsicls.py --root /tmp/hsicls
+
   verify-seq2:
     # v1.0 sequence mixers and rational KAN (dlnet/zoo/ops_seq2.py)
     runs-on: ubuntu-latest

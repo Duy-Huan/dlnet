@@ -92,6 +92,11 @@ HSI = (
     "ssftt",
     "fahm",
     "composed",
+    # v2.12.0, after "composed": the random draws of every earlier family keep their order
+    "vmamba",
+    "vim_hsi",
+    "spectralformer",
+    "spectral_moe",
 )
 HSI_PRESETS = {
     "resnet2d": {"spatial": "res"}, "dwsep2d": {"spatial": "dwsep"}, "convnext2d": {"spatial": "convnext"},

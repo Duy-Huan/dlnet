@@ -4,6 +4,7 @@ None of this needs podman: the container is replaced by a scripted fake target. 
 rows (qa/stress/support/stress_rows.py) only get their pure helpers tested here.
 """
 
+import ast
 import json
 import sys
 from pathlib import Path
@@ -73,6 +74,23 @@ def test_committed_thresholds_cover_every_scenario():
         assert limits, f"{sid} has no pass/fail limit"
         assert all(k.endswith(("_max", "_min")) for k in limits)
         assert not any(k.endswith(("_max", "_min")) for k in params)
+
+
+def test_every_parameter_a_row_reads_is_in_the_thresholds():
+    """S8 read `hsi_shape`, which only S4 had: the 2 h row died in its first second (2.10.1 QA)."""
+    th = rs.load_thresholds(rs.THRESHOLDS)
+    src = (STRESS / "support" / "stress_rows.py").read_text(encoding="utf-8")
+    injected = {"dashboard_port", "mcp_port"}  # added by run_stress.py for every row
+    seen = {}
+    for fn in ast.parse(src).body:
+        sid = getattr(fn, "name", "").upper()
+        if sid in th:
+            seen[sid] = {
+                n.slice.value for n in ast.walk(fn)
+                if isinstance(n, ast.Subscript) and getattr(n.value, "id", "") == "P"
+            }  # fmt: skip
+            assert seen[sid] - injected <= set(th[sid]), sid
+    assert seen["S8"] >= {"hsi_shape", "budget_s"} and len(seen) == 7  # all but S7
 
 
 def test_split_limits_separates_parameters_from_limits():

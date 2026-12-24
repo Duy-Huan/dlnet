@@ -1,0 +1,359 @@
+{
+ "command": "scripts/bench_hsicls.py, Indian Pines PCA 30 patch 9 pixel split, 20 epochs, seeds 0 1 2, width 64 depth 2 dropout 0.2 (vmamba width 32, spectralformer depth 3), CPU, 1.5-2 cores shared with other jobs: seconds are NOT quotable",
+ "rows": [
+  {
+   "label": "resnet2d",
+   "seed": 0,
+   "params": 166416,
+   "seconds": 9.6,
+   "sec_per_epoch": 0.48,
+   "accuracy": 0.9846,
+   "balanced_accuracy": 0.9158,
+   "kappa": 0.9825
+  },
+  {
+   "label": "cnn2d",
+   "seed": 0,
+   "params": 63632,
+   "seconds": 8.2,
+   "sec_per_epoch": 0.41,
+   "accuracy": 0.9749,
+   "balanced_accuracy": 0.8828,
+   "kappa": 0.9713
+  },
+  {
+   "label": "spec_transformer",
+   "seed": 0,
+   "params": 69136,
+   "seconds": 7.8,
+   "sec_per_epoch": 0.39,
+   "accuracy": 0.4395,
+   "balanced_accuracy": 0.2063,
+   "kappa": 0.3196
+  },
+  {
+   "label": "vmamba:width=32",
+   "seed": 0,
+   "params": 67664,
+   "seconds": 775.5,
+   "sec_per_epoch": 38.78,
+   "accuracy": 0.9672,
+   "balanced_accuracy": 0.7831,
+   "kappa": 0.9626
+  },
+  {
+   "label": "vim_hsi",
+   "seed": 0,
+   "params": 100240,
+   "seconds": 367.9,
+   "sec_per_epoch": 18.39,
+   "accuracy": 0.6809,
+   "balanced_accuracy": 0.5305,
+   "kappa": 0.6311
+  },
+  {
+   "label": "spectralformer:depth=3",
+   "seed": 0,
+   "params": 74185,
+   "seconds": 31.3,
+   "sec_per_epoch": 1.56,
+   "accuracy": 0.7801,
+   "balanced_accuracy": 0.634,
+   "kappa": 0.748
+  },
+  {
+   "label": "spectral_moe",
+   "seed": 0,
+   "params": 174864,
+   "seconds": 52.9,
+   "sec_per_epoch": 2.65,
+   "accuracy": 0.5296,
+   "balanced_accuracy": 0.3933,
+   "kappa": 0.4601
+  },
+  {
+   "label": "moe_aux0",
+   "seed": 0,
+   "params": 174864,
+   "seconds": 56.8,
+   "sec_per_epoch": 2.84,
+   "accuracy": 0.5251,
+   "balanced_accuracy": 0.3851,
+   "kappa": 0.4535
+  },
+  {
+   "label": "resnet2d",
+   "seed": 1,
+   "params": 166416,
+   "seconds": 48.9,
+   "sec_per_epoch": 2.44,
+   "accuracy": 0.9834,
+   "balanced_accuracy": 0.981,
+   "kappa": 0.9811
+  },
+  {
+   "label": "cnn2d",
+   "seed": 1,
+   "params": 63632,
+   "seconds": 16.0,
+   "sec_per_epoch": 0.8,
+   "accuracy": 0.9693,
+   "balanced_accuracy": 0.9256,
+   "kappa": 0.9649
+  },
+  {
+   "label": "spec_transformer",
+   "seed": 1,
+   "params": 69136,
+   "seconds": 31.7,
+   "sec_per_epoch": 1.59,
+   "accuracy": 0.4311,
+   "balanced_accuracy": 0.2009,
+   "kappa": 0.3096
+  },
+  {
+   "label": "vmamba:width=32",
+   "seed": 1,
+   "params": 67664,
+   "seconds": 1072.0,
+   "sec_per_epoch": 53.6,
+   "accuracy": 0.9633,
+   "balanced_accuracy": 0.7827,
+   "kappa": 0.9581
+  },
+  {
+   "label": "vim_hsi",
+   "seed": 1,
+   "params": 100240,
+   "seconds": 260.4,
+   "sec_per_epoch": 13.02,
+   "accuracy": 0.6708,
+   "balanced_accuracy": 0.5385,
+   "kappa": 0.6207
+  },
+  {
+   "label": "spectralformer:depth=3",
+   "seed": 1,
+   "params": 74185,
+   "seconds": 25.5,
+   "sec_per_epoch": 1.27,
+   "accuracy": 0.8129,
+   "balanced_accuracy": 0.6545,
+   "kappa": 0.7853
+  },
+  {
+   "label": "spectral_moe",
+   "seed": 1,
+   "params": 174864,
+   "seconds": 42.3,
+   "sec_per_epoch": 2.11,
+   "accuracy": 0.5584,
+   "balanced_accuracy": 0.4019,
+   "kappa": 0.4922
+  },
+  {
+   "label": "moe_aux0",
+   "seed": 1,
+   "params": 174864,
+   "seconds": 47.0,
+   "sec_per_epoch": 2.35,
+   "accuracy": 0.5589,
+   "balanced_accuracy": 0.3967,
+   "kappa": 0.4914
+  },
+  {
+   "label": "resnet2d",
+   "seed": 2,
+   "params": 166416,
+   "seconds": 29.6,
+   "sec_per_epoch": 1.48,
+   "accuracy": 0.9811,
+   "balanced_accuracy": 0.9677,
+   "kappa": 0.9784
+  },
+  {
+   "label": "cnn2d",
+   "seed": 2,
+   "params": 63632,
+   "seconds": 11.7,
+   "sec_per_epoch": 0.58,
+   "accuracy": 0.9732,
+   "balanced_accuracy": 0.9068,
+   "kappa": 0.9694
+  },
+  {
+   "label": "spec_transformer",
+   "seed": 2,
+   "params": 69136,
+   "seconds": 20.0,
+   "sec_per_epoch": 1.0,
+   "accuracy": 0.3914,
+   "balanced_accuracy": 0.2136,
+   "kappa": 0.2675
+  },
+  {
+   "label": "vmamba:width=32",
+   "seed": 2,
+   "params": 67664,
+   "seconds": 1156.2,
+   "sec_per_epoch": 57.81,
+   "accuracy": 0.9522,
+   "balanced_accuracy": 0.7701,
+   "kappa": 0.9453
+  },
+  {
+   "label": "vim_hsi",
+   "seed": 2,
+   "params": 100240,
+   "seconds": 225.3,
+   "sec_per_epoch": 11.26,
+   "accuracy": 0.7335,
+   "balanced_accuracy": 0.5608,
+   "kappa": 0.6926
+  },
+  {
+   "label": "spectralformer:depth=3",
+   "seed": 2,
+   "params": 74185,
+   "seconds": 34.5,
+   "sec_per_epoch": 1.73,
+   "accuracy": 0.7952,
+   "balanced_accuracy": 0.6312,
+   "kappa": 0.7646
+  },
+  {
+   "label": "spectral_moe",
+   "seed": 2,
+   "params": 174864,
+   "seconds": 26.3,
+   "sec_per_epoch": 1.32,
+   "accuracy": 0.5462,
+   "balanced_accuracy": 0.3611,
+   "kappa": 0.4758
+  },
+  {
+   "label": "moe_aux0",
+   "seed": 2,
+   "params": 174864,
+   "seconds": 26.9,
+   "sec_per_epoch": 1.35,
+   "accuracy": 0.5382,
+   "balanced_accuracy": 0.3589,
+   "kappa": 0.4665
+  }
+ ],
+ "summary": {
+  "resnet2d": {
+   "oa_mean": 0.983,
+   "oa_std": 0.0015,
+   "aa_mean": 0.9548,
+   "kappa_mean": 0.9807,
+   "params": 166416,
+   "sec_per_epoch_loaded": 1.47,
+   "n": 3,
+   "oa_each": [
+    0.9846,
+    0.9834,
+    0.9811
+   ]
+  },
+  "cnn2d": {
+   "oa_mean": 0.9725,
+   "oa_std": 0.0023,
+   "aa_mean": 0.9051,
+   "kappa_mean": 0.9685,
+   "params": 63632,
+   "sec_per_epoch_loaded": 0.6,
+   "n": 3,
+   "oa_each": [
+    0.9749,
+    0.9693,
+    0.9732
+   ]
+  },
+  "spec_transformer": {
+   "oa_mean": 0.4207,
+   "oa_std": 0.021,
+   "aa_mean": 0.2069,
+   "kappa_mean": 0.2989,
+   "params": 69136,
+   "sec_per_epoch_loaded": 0.99,
+   "n": 3,
+   "oa_each": [
+    0.4395,
+    0.4311,
+    0.3914
+   ]
+  },
+  "vmamba:width=32": {
+   "oa_mean": 0.9609,
+   "oa_std": 0.0064,
+   "aa_mean": 0.7786,
+   "kappa_mean": 0.9553,
+   "params": 67664,
+   "sec_per_epoch_loaded": 50.06,
+   "n": 3,
+   "oa_each": [
+    0.9672,
+    0.9633,
+    0.9522
+   ]
+  },
+  "vim_hsi": {
+   "oa_mean": 0.6951,
+   "oa_std": 0.0275,
+   "aa_mean": 0.5433,
+   "kappa_mean": 0.6481,
+   "params": 100240,
+   "sec_per_epoch_loaded": 14.22,
+   "n": 3,
+   "oa_each": [
+    0.6809,
+    0.6708,
+    0.7335
+   ]
+  },
+  "spectralformer:depth=3": {
+   "oa_mean": 0.7961,
+   "oa_std": 0.0134,
+   "aa_mean": 0.6399,
+   "kappa_mean": 0.766,
+   "params": 74185,
+   "sec_per_epoch_loaded": 1.52,
+   "n": 3,
+   "oa_each": [
+    0.7801,
+    0.8129,
+    0.7952
+   ]
+  },
+  "spectral_moe": {
+   "oa_mean": 0.5447,
+   "oa_std": 0.0118,
+   "aa_mean": 0.3854,
+   "kappa_mean": 0.476,
+   "params": 174864,
+   "sec_per_epoch_loaded": 2.03,
+   "n": 3,
+   "oa_each": [
+    0.5296,
+    0.5584,
+    0.5462
+   ]
+  },
+  "moe_aux0": {
+   "oa_mean": 0.5407,
+   "oa_std": 0.0139,
+   "aa_mean": 0.3802,
+   "kappa_mean": 0.4705,
+   "params": 174864,
+   "sec_per_epoch_loaded": 2.18,
+   "n": 3,
+   "oa_each": [
+    0.5251,
+    0.5589,
+    0.5382
+   ]
+  }
+ }
+}

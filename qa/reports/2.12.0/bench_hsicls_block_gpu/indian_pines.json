@@ -1,0 +1,382 @@
+{
+ "args": {
+  "data": "examples/hsi/indian_pines/input/Indian_pines_corrected.mat",
+  "gt": "examples/hsi/indian_pines/input/Indian_pines_gt.mat",
+  "time_only": false,
+  "bands": [
+   30,
+   100,
+   200,
+   300
+  ],
+  "batch": 64,
+  "reps": 5,
+  "pca": 30,
+  "patch": 9,
+  "split": "block",
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "epochs": 50,
+  "entries": [
+   "resnet2d",
+   "cnn2d",
+   "ssrn",
+   "ssftt",
+   "mambahsi",
+   "vmamba:width=32",
+   "vim_hsi",
+   "spectralformer:depth=3",
+   "spectral_moe"
+  ],
+  "out": "qa/reports/2.12.0/bench_hsicls_block_gpu/indian_pines.json"
+ },
+ "rows": [
+  {
+   "label": "resnet2d",
+   "seed": 0,
+   "params": 166416,
+   "seconds": 3.2,
+   "sec_per_epoch": 0.06,
+   "accuracy": 0.4669,
+   "balanced_accuracy": 0.3995,
+   "kappa": 0.3758
+  },
+  {
+   "label": "cnn2d",
+   "seed": 0,
+   "params": 63632,
+   "seconds": 1.5,
+   "sec_per_epoch": 0.03,
+   "accuracy": 0.4167,
+   "balanced_accuracy": 0.3073,
+   "kappa": 0.3004
+  },
+  {
+   "label": "ssrn",
+   "seed": 0,
+   "params": 314064,
+   "seconds": 4.8,
+   "sec_per_epoch": 0.1,
+   "accuracy": 0.4527,
+   "balanced_accuracy": 0.3924,
+   "kappa": 0.3662
+  },
+  {
+   "label": "ssftt",
+   "seed": 0,
+   "params": 153224,
+   "seconds": 2.3,
+   "sec_per_epoch": 0.05,
+   "accuracy": 0.4635,
+   "balanced_accuracy": 0.3829,
+   "kappa": 0.3673
+  },
+  {
+   "label": "mambahsi",
+   "seed": 0,
+   "params": 75604,
+   "seconds": 18.9,
+   "sec_per_epoch": 0.38,
+   "accuracy": 0.4296,
+   "balanced_accuracy": 0.3513,
+   "kappa": 0.3259
+  },
+  {
+   "label": "vmamba:width=32",
+   "seed": 0,
+   "params": 67664,
+   "seconds": 44.3,
+   "sec_per_epoch": 0.89,
+   "accuracy": 0.5042,
+   "balanced_accuracy": 0.4183,
+   "kappa": 0.4273
+  },
+  {
+   "label": "vim_hsi",
+   "seed": 0,
+   "params": 100240,
+   "seconds": 17.9,
+   "sec_per_epoch": 0.36,
+   "accuracy": 0.1059,
+   "balanced_accuracy": 0.0532,
+   "kappa": -0.0572
+  },
+  {
+   "label": "spectralformer:depth=3",
+   "seed": 0,
+   "params": 74185,
+   "seconds": 2.6,
+   "sec_per_epoch": 0.05,
+   "accuracy": 0.3471,
+   "balanced_accuracy": 0.2565,
+   "kappa": 0.2239
+  },
+  {
+   "label": "spectral_moe",
+   "seed": 0,
+   "params": 174864,
+   "seconds": 4.0,
+   "sec_per_epoch": 0.08,
+   "accuracy": 0.1214,
+   "balanced_accuracy": 0.0662,
+   "kappa": -0.0494
+  },
+  {
+   "label": "resnet2d",
+   "seed": 1,
+   "params": 166416,
+   "seconds": 2.2,
+   "sec_per_epoch": 0.04,
+   "accuracy": 0.4964,
+   "balanced_accuracy": 0.4307,
+   "kappa": 0.3904
+  },
+  {
+   "label": "cnn2d",
+   "seed": 1,
+   "params": 63632,
+   "seconds": 1.7,
+   "sec_per_epoch": 0.03,
+   "accuracy": 0.4115,
+   "balanced_accuracy": 0.3043,
+   "kappa": 0.3063
+  },
+  {
+   "label": "ssrn",
+   "seed": 1,
+   "params": 314064,
+   "seconds": 7.8,
+   "sec_per_epoch": 0.16,
+   "accuracy": 0.5009,
+   "balanced_accuracy": 0.3304,
+   "kappa": 0.3575
+  },
+  {
+   "label": "ssftt",
+   "seed": 1,
+   "params": 153224,
+   "seconds": 3.8,
+   "sec_per_epoch": 0.08,
+   "accuracy": 0.3789,
+   "balanced_accuracy": 0.3141,
+   "kappa": 0.2714
+  },
+  {
+   "label": "mambahsi",
+   "seed": 1,
+   "params": 75604,
+   "seconds": 40.6,
+   "sec_per_epoch": 0.81,
+   "accuracy": 0.4701,
+   "balanced_accuracy": 0.4005,
+   "kappa": 0.3763
+  },
+  {
+   "label": "vmamba:width=32",
+   "seed": 1,
+   "params": 67664,
+   "seconds": 124.2,
+   "sec_per_epoch": 2.48,
+   "accuracy": 0.4711,
+   "balanced_accuracy": 0.4264,
+   "kappa": 0.3694
+  },
+  {
+   "label": "vim_hsi",
+   "seed": 1,
+   "params": 100240,
+   "seconds": 55.2,
+   "sec_per_epoch": 1.1,
+   "accuracy": 0.4045,
+   "balanced_accuracy": 0.2582,
+   "kappa": 0.2758
+  },
+  {
+   "label": "spectralformer:depth=3",
+   "seed": 1,
+   "params": 74185,
+   "seconds": 9.4,
+   "sec_per_epoch": 0.19,
+   "accuracy": 0.3812,
+   "balanced_accuracy": 0.3006,
+   "kappa": 0.28
+  },
+  {
+   "label": "spectral_moe",
+   "seed": 1,
+   "params": 174864,
+   "seconds": 12.5,
+   "sec_per_epoch": 0.25,
+   "accuracy": 0.275,
+   "balanced_accuracy": 0.166,
+   "kappa": 0.1702
+  },
+  {
+   "label": "resnet2d",
+   "seed": 2,
+   "params": 166416,
+   "seconds": 5.8,
+   "sec_per_epoch": 0.12,
+   "accuracy": 0.5272,
+   "balanced_accuracy": 0.4767,
+   "kappa": 0.4562
+  },
+  {
+   "label": "cnn2d",
+   "seed": 2,
+   "params": 63632,
+   "seconds": 3.0,
+   "sec_per_epoch": 0.06,
+   "accuracy": 0.5167,
+   "balanced_accuracy": 0.3867,
+   "kappa": 0.4386
+  },
+  {
+   "label": "ssrn",
+   "seed": 2,
+   "params": 314064,
+   "seconds": 11.7,
+   "sec_per_epoch": 0.23,
+   "accuracy": 0.5236,
+   "balanced_accuracy": 0.5218,
+   "kappa": 0.4628
+  },
+  {
+   "label": "ssftt",
+   "seed": 2,
+   "params": 153224,
+   "seconds": 7.0,
+   "sec_per_epoch": 0.14,
+   "accuracy": 0.5087,
+   "balanced_accuracy": 0.3793,
+   "kappa": 0.429
+  },
+  {
+   "label": "mambahsi",
+   "seed": 2,
+   "params": 75604,
+   "seconds": 46.3,
+   "sec_per_epoch": 0.93,
+   "accuracy": 0.3076,
+   "balanced_accuracy": 0.318,
+   "kappa": 0.2485
+  },
+  {
+   "label": "vmamba:width=32",
+   "seed": 2,
+   "params": 67664,
+   "seconds": 79.4,
+   "sec_per_epoch": 1.59,
+   "accuracy": 0.4972,
+   "balanced_accuracy": 0.393,
+   "kappa": 0.4204
+  },
+  {
+   "label": "vim_hsi",
+   "seed": 2,
+   "params": 100240,
+   "seconds": 41.6,
+   "sec_per_epoch": 0.83,
+   "accuracy": 0.1188,
+   "balanced_accuracy": 0.1412,
+   "kappa": 0.0702
+  },
+  {
+   "label": "spectralformer:depth=3",
+   "seed": 2,
+   "params": 74185,
+   "seconds": 10.2,
+   "sec_per_epoch": 0.2,
+   "accuracy": 0.1906,
+   "balanced_accuracy": 0.2355,
+   "kappa": 0.1194
+  },
+  {
+   "label": "spectral_moe",
+   "seed": 2,
+   "params": 174864,
+   "seconds": 12.7,
+   "sec_per_epoch": 0.25,
+   "accuracy": 0.1075,
+   "balanced_accuracy": 0.1294,
+   "kappa": 0.031
+  }
+ ],
+ "summary": {
+  "resnet2d": {
+   "oa_mean": 0.4968,
+   "oa_std": 0.0246,
+   "aa_mean": 0.4356,
+   "kappa_mean": 0.4075,
+   "params": 166416,
+   "sec_per_epoch": 0.07
+  },
+  "cnn2d": {
+   "oa_mean": 0.4483,
+   "oa_std": 0.0484,
+   "aa_mean": 0.3328,
+   "kappa_mean": 0.3484,
+   "params": 63632,
+   "sec_per_epoch": 0.04
+  },
+  "ssrn": {
+   "oa_mean": 0.4924,
+   "oa_std": 0.0296,
+   "aa_mean": 0.4149,
+   "kappa_mean": 0.3955,
+   "params": 314064,
+   "sec_per_epoch": 0.16
+  },
+  "ssftt": {
+   "oa_mean": 0.4504,
+   "oa_std": 0.0538,
+   "aa_mean": 0.3588,
+   "kappa_mean": 0.3559,
+   "params": 153224,
+   "sec_per_epoch": 0.09
+  },
+  "mambahsi": {
+   "oa_mean": 0.4024,
+   "oa_std": 0.0691,
+   "aa_mean": 0.3566,
+   "kappa_mean": 0.3169,
+   "params": 75604,
+   "sec_per_epoch": 0.71
+  },
+  "vmamba:width=32": {
+   "oa_mean": 0.4908,
+   "oa_std": 0.0142,
+   "aa_mean": 0.4126,
+   "kappa_mean": 0.4057,
+   "params": 67664,
+   "sec_per_epoch": 1.65
+  },
+  "vim_hsi": {
+   "oa_mean": 0.2097,
+   "oa_std": 0.1378,
+   "aa_mean": 0.1509,
+   "kappa_mean": 0.0963,
+   "params": 100240,
+   "sec_per_epoch": 0.76
+  },
+  "spectralformer:depth=3": {
+   "oa_mean": 0.3063,
+   "oa_std": 0.083,
+   "aa_mean": 0.2642,
+   "kappa_mean": 0.2078,
+   "params": 74185,
+   "sec_per_epoch": 0.15
+  },
+  "spectral_moe": {
+   "oa_mean": 0.168,
+   "oa_std": 0.0759,
+   "aa_mean": 0.1205,
+   "kappa_mean": 0.0506,
+   "params": 174864,
+   "sec_per_epoch": 0.19
+  }
+ }
+}

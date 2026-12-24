@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .. import gpuenv
+from .. import gpuenv, mlflow_cli
 from ..cli_util import child_env
 from ..gitops import guard
 from ..gitops.repo import changed_files, run_git, status
@@ -100,7 +100,8 @@ def train(
     to_stderr: bool = False,
 ) -> dict[str, Any]:  # fmt: skip
     """Run the project's `scripts/train.py <exp_id>` in the worktree and wait for it. Its output
-    goes to this process's stdout (`to_stderr`: to stderr). Returns `{id, ok, returncode, command,
+    goes to this process's stdout (`to_stderr`: to stderr). With an MLflow server set
+    (`mlflow_cli.for_project`) every seed is recorded there. Returns `{id, ok, returncode, command,
     python_source, runs, next}`. `ExpError` for what `ready_to_train` refuses, or when the python
     cannot be started."""
     wt = ready_to_train(path, exp_id, seeds=seeds)
@@ -110,7 +111,7 @@ def train(
     for flag, value in (("--seeds", seeds), ("--device", device)):
         if value:
             argv += [flag, value]
-    env = {**child_env(), **agent_env(root, exp_id)}
+    env = {**child_env(), **mlflow_cli.for_project(root), **agent_env(root, exp_id)}
     sys.stdout.flush()
     try:
         code = subprocess.run(argv, cwd=str(wt), env=env, check=False,

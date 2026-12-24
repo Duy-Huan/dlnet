@@ -238,7 +238,9 @@ def _pytest(root: Path, tmp: Path, opts: Options) -> dict[str, Any]:
                 "python_source": "", "no_python": True}  # fmt: skip
     cmd = [*python, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
     env = child_env()
-    for key in ("PYTEST_ADDOPTS", "DLNET_EXP", "DLNET_EXP_BRANCH", "DLNET_EXP_ROOT"):
+    # (a training inside a test is not a run to record on MLflow)
+    for key in ("PYTEST_ADDOPTS", "DLNET_EXP", "DLNET_EXP_BRANCH", "DLNET_EXP_ROOT",
+                "MLFLOW_TRACKING_URI"):  # fmt: skip
         env.pop(key, None)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     # the merged sources first: an editable install of the project must not shadow them
