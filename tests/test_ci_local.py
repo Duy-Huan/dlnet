@@ -13,6 +13,7 @@ import subprocess as sp
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -135,3 +136,17 @@ def test_the_merge_rule_is_written_down():
         text = (ROOT / name).read_text(encoding="utf-8")
         assert "--full" in text and "--coverage" in text, name
         assert "merge_ready" in text and "second container" in text, name
+
+
+def test_ci_checks_with_the_ruff_and_mypy_of_the_dev_image():
+    """mypy 2.5.0 came out between a green local gate (2.4.1) and the CI run of the same commit, and
+    turned it red. The CI setup installs the checkers with the pins of requirements-dev.txt."""
+    root = Path(__file__).resolve().parents[1]
+    run = yaml.safe_load((root / ".github/actions/setup-dlnet-dev/action.yml").read_text())
+    script = run["runs"]["steps"][-1]["run"]
+    pattern = re.search(r"grep -E '([^']+)' requirements-dev\.txt", script)[1]
+    pins = [
+        x for x in (root / "requirements-dev.txt").read_text().splitlines() if re.match(pattern, x)
+    ]
+    assert [p.split("==")[0] for p in pins] == ["ruff", "mypy", "types-PyYAML"]
+    assert 'pip install -e ".[dev,design]" -c "$RUNNER_TEMP/checkers.txt"' in script

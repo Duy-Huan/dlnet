@@ -613,15 +613,7 @@ def _replay(board: dict, values: dict) -> dict:
         argv = cli_schema.argv("design", form)
     stored = []
     for row in board["top_k"]:
-        runs = row.get("runs") or {}
-        numbers = pack_verify.candidate_numbers(row)
-        spread = {
-            k: pack_verify.spread_of(
-                runs.get("test" if k.startswith(("test", "runs.test")) else "val") or []
-            )
-            for k in numbers
-        }
-        stored.append({"name": row["name"], "numbers": numbers, "spread": spread})
+        stored.append({"name": row["name"], "numbers": pack_verify.candidate_numbers(row)})
     return {
         "replayable": not reasons,
         "reasons": reasons,
@@ -1033,14 +1025,25 @@ def reproduce_md(pack: dict, notice: str) -> str:
         "## 4. Which number is compared how",
         "",
         (
-            "- **exact**: bit for bit. This holds on the CPU with one thread, and on one GPU, with the "
-            "same torch build (device kind, torch version, CUDA version and GPU name equal to those "
-            "stored with the number). `reproduce.py` runs on the CPU with one thread by default."
+            "- **exact**: bit for bit, with the same torch build (device kind, torch version and CUDA "
+            "version equal to those stored with the number): on the CPU with one thread, and for the "
+            "stored weights also on the same GPU model. `reproduce.py` runs on the CPU with one "
+            "thread by default."
         ),
         (
-            "- **spread**: on any other machine the new number may differ from the stored one by at "
-            "most the standard deviation of the stored numbers of the same group over their seeds. "
-            "A number with a single seed has no spread and is reported `unchecked`, not passed."
+            "- **close**: the stored weights scored on any other machine. Only the rounding of the "
+            "arithmetic differs, which can change the few predictions that were nearly undecided. "
+            "Allowed: half a percentage point of a share (accuracy, F1, R2), at least two "
+            "predictions of the split; two points for an average over classes (balanced accuracy, kappa, IoU); "
+            "1 % of a number with a unit (RMSE, PSNR)."
+        ),
+        (
+            "- **mean**: training again on a GPU (which does not repeat a training bit for bit) or on "
+            "any other machine. Rounding grows during training, so a "
+            "seed gives another network there, as another seed would. The mean over the seeds of "
+            "each network is compared with the stored mean (two-sample t test at the level 0.01, "
+            "divided by the number of numbers judged). With one seed there is nothing to test with: "
+            "`unchecked`, not passed. A small number of seeds finds only large differences."
         ),
         "",
         (
@@ -1082,7 +1085,7 @@ def reproduce_md(pack: dict, notice: str) -> str:
         "",
         (
             "- Bit-identical numbers on a machine of another kind (other CPU thread count, other GPU "
-            "or torch build): only the spread rule applies there."
+            "or torch build): the rules `close` and `mean` apply there."
         ),
         (
             "- That the data you hold is the data of the authors beyond its hash, and that the "

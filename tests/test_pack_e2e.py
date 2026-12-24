@@ -116,7 +116,9 @@ def test_the_pack_of_a_study_holds_what_a_reviewer_needs_and_no_raw_data(world):
     assert "git" in lock and "torch==" in (pk / "environment" / "requirements.lock.txt").read_text()
     assert "@software{dlnet," in (pk / "CITATION.bib").read_text()
     repro = (pk / "REPRODUCE.md").read_text()
-    assert "python reproduce.py" in repro and "exact" in repro and "spread" in repro
+    assert (
+        "python reproduce.py" in repro and "exact" in repro and "close" in repro and "mean" in repro
+    )
     assert "What the pack cannot guarantee" in repro
     manifest_files = set(json.loads((pk / manifest.NAME).read_text())["sha256"])
     assert manifest_files == files - {manifest.NAME}  # every file is hashed, nothing else is
@@ -138,9 +140,10 @@ def test_a_study_pack_checks_out_on_this_machine_quick_and_in_full(world, capsys
     assert report_of(text).startswith("OK:") and "plan: " in out.err
     assert run("pack", "verify", world["pack"], "--data", data) == 0  # and with retraining
     text = capsys.readouterr().out
-    assert text.count("PASS  retrain") == 6
-    rules = set(re.findall(r"\[(exact|spread)\]", text))
-    assert rules and "[tolerance" not in text
+    rules = set(re.findall(r"\[(\w+)\]", text))
+    # one thread: every run is repeated bit for bit; else each network is judged by its mean
+    assert text.count("PASS  retrain") == (6 if rules == {"exact"} else 2), text
+    assert rules <= {"exact", "close", "mean"}
 
 
 def test_the_zip_is_checked_the_same_way(world, capsys):
@@ -216,7 +219,7 @@ def test_a_forged_result_with_a_new_manifest_is_caught_by_the_weights(world, tmp
     pk = copy_pack(world["pack"], tmp_path / "pk")
     doc = json.loads((pk / "pack.json").read_text())
     doc["units"][0]["stored"]["test"]["score"] += (
-        0.5  # far more than the seed spread: not the weights' score
+        0.03  # inside the spread of the seeds, but not the score of these weights
     )
     (pk / "pack.json").write_text(json.dumps(doc))
     reseal(pk)
@@ -542,7 +545,7 @@ def test_the_stored_weights_of_a_diffusion_package_give_the_stored_scores(tmp_pa
     shutil.copy2(pkg / "preprocess.json", folder / "w" / "preprocess.json")
     got = pack_verify.run_package(folder, unit, flags, tmp_path / "scratch", "eval")
     assert got["test"] == stored["test"] and got["val"] == stored["val"]
-    assert pack_verify.rule_of(stored["env"], got["env"]) == "exact"
+    assert pack_verify.same_machine(stored["env"], got["env"])
 
 
 # ------------------------------------------------------------------------------ an experiment
@@ -612,7 +615,9 @@ def test_an_experiment_that_ended_rejected_is_packed_with_its_runs_and_checked(
     assert entry["rel"] == "extra.csv" and entry["included"] is None and entry["shape"]["rows"] == 2
     assert run("pack", "verify", out, "--data", exp_world["data"]) == 0
     text = capsys.readouterr().out
-    assert text.count("PASS  re-evaluate") == 3 and text.count("PASS  retrain") == 3
+    # on more than one thread the three seeds are judged together, by their mean
+    assert text.count("PASS  re-evaluate") == 3
+    assert text.count("PASS  retrain") == (1 if "[mean]" in text else 3), text
     assert "test_acc" not in text or "number(s)" in text
     assert run("pack", "verify", tmp_path / "e1.zip", "--quick", "--data", exp_world["data"]) == 0
 
@@ -702,8 +707,7 @@ def test_a_forged_experiment_score_fails_after_a_new_manifest(exp_world, tmp_pat
     out = tmp_path / "e1"
     assert run("pack", exp_world["id"], "--project", exp_world["root"], "--out", out) == 0
     doc = json.loads((out / "pack.json").read_text())
-    # the rule here is `spread`: a forged score INSIDE the spread of the seeds is not seen (documented)
-    doc["project"]["seeds"][1]["metrics"]["test_acc"] = 5.0
+    doc["project"]["seeds"][1]["metrics"]["test_acc"] += 0.03
     (out / "pack.json").write_text(json.dumps(doc))
     reseal(out)
     assert run("pack", "verify", out, "--quick", "--data", exp_world["data"]) == 1

@@ -18,4 +18,7 @@ runs:
       shell: bash
       run: |
         pip install "torch<2.16" --index-url "$TORCH_INDEX"
-        pip install -e ".[dev,design]"
+        # the checkers have the versions of the dev image: a release of ruff or mypy must not turn a
+        # commit red that passed the same gates locally
+        grep -E '^(ruff|mypy|types-PyYAML)==' requirements-dev.txt > "$RUNNER_TEMP/checkers.txt"
+        pip install -e ".[dev,design]" -c "$RUNNER_TEMP/checkers.txt"

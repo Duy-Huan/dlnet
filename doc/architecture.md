@@ -93,7 +93,7 @@ Error reporting: every error a person can hit carries an id from `dlnet/errors.p
 | `dlnet/inference.py`, `zoo_model.py` | Templates that end up inside every exported package (`predict`, and `model.py` that rebuilds `config.yaml` with the zoo): self-contained, PyTorch only |
 | `dlnet/hsi_sr_data.py` | Data of the hyperspectral super-resolution plugin (cube -> low/high-resolution tile pairs; `--task fusion`: also a simulated MSI, packed with the upsampled cube as `[hsi | msi]`, and `FusionTiles` for prediction); `dlnet/hsi_fusion_ref.py` is the classical low-rank fusion reference |
 | `dlnet/unfold*.py`, `gan_*.py` | The `unfold` (LISTA) and `gan` (DCGAN) commands |
-| `scripts/` | Checks against the original code (`verify_*.py`), every network family on a real GPU (`verify_gpu.py`: CI has none, run it before a version is called stable), measurements (`bench_*.py`), release, docs generation |
+| `scripts/` | Checks against the original code (`verify_*.py`), every network family on a real GPU (`verify_gpu.py`: CI has none, run it before a version is called stable; `verify_gpu_repeat.py`: which blocks train to the same weights twice on a GPU), measurements (`bench_*.py`), release, docs generation |
 
 ## 3. Module zoo
 
