@@ -64,12 +64,12 @@ LEVELS: dict[str, dict] = {
     },
     "standard": {
         "groups": "CLI,START,MCP,CLIENT,OPS,EO,DD,RES,RES2,NET,UI,J,UPG,LC,FLOW,RB", "sample": 60,
-        "stress": "S1,S3,S4,S5,S6,S7,S9,S11,S12,S13", "long": False, "gpu": ("design", "resume", "study"),
+        "stress": "S1,S3,S4,S5,S6,S7,S9,S11,S12,S13", "long": False, "gpu": ("design", "resume", "study", "pack"),
         "minutes": 90,
     },
     "full": {
         "groups": "", "sample": 0, "stress": "S1,S2,S3,S4,S5,S6,S7,S8,S9,S10,S11,S12,S13,S14", "long": True,
-        "gpu": ("design", "resume", "study"), "minutes": 300,
+        "gpu": ("design", "resume", "study", "pack"), "minutes": 300,
     },
 }  # fmt: skip
 SEED = 20261224  # the PW sample of `standard`: printed in the report, so a run can be repeated

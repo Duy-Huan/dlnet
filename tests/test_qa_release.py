@@ -1199,3 +1199,48 @@ def test_the_design_device_is_read_from_the_env_block_of_the_leaderboard(gs):
         "cuda",
         "",
     )  # products before the env block
+
+
+def test_the_gpu_levels_include_the_pack_row_from_standard_up():
+    assert "pack" not in rq.LEVELS["quick"]["gpu"]
+    assert "pack" in rq.LEVELS["standard"]["gpu"] and "pack" in rq.LEVELS["full"]["gpu"]
+    (sc,) = rq.gpu_scenarios(("pack",))
+    assert sc["id"] == "GPU-pack" and 'gpu_stage.py" pack' in sc["steps"]
+
+
+def test_a_pack_made_on_the_gpu_is_verified_without_a_gpu(gs, monkeypatch, tmp_path, capsys):
+    import research_pack
+
+    made = {}
+    monkeypatch.setattr(gs, "WS", tmp_path)
+    monkeypatch.setattr(gs, "DEVICE", "cuda")
+
+    def prepare(rep, w, device="cpu"):
+        made["device"] = device
+        return tmp_path / "bm1.zip"
+
+    calls = []
+
+    def sh(argv, env=None, timeout=0, cwd=None, inp=None):
+        calls.append((argv, env))
+        return 0, "verify: rule close, 3 of 3 numbers match"
+
+    monkeypatch.setattr(research_pack, "prepare", prepare)
+    monkeypatch.setattr(gs.lib, "sh", sh)
+    gs.pack()
+    assert made["device"] == "cuda"
+    argv, env = calls[-1]
+    assert argv[1:3] == ["pack", "verify"]
+    assert env["CUDA_VISIBLE_DEVICES"] == ""
+    assert env["HOME"] != __import__("os").environ["HOME"]  # a home without the GPU environment
+    assert not (Path(env["HOME"]) / ".dlnet" / "gpu").exists()
+    assert "BAD" not in capsys.readouterr().out
+    monkeypatch.setattr(gs.lib, "sh", lambda *a, **k: (1, "does not match: spread"))
+    gs.pack()
+    out = capsys.readouterr().out
+    assert "BAD a pack made on the GPU verifies without a GPU" in out
+    monkeypatch.setattr(gs.lib, "sh", lambda *a, **k: (0, "verify ok (spread)"))
+    gs.pack()
+    assert "BAD the rule is named exact, close or mean" in capsys.readouterr().out
+    monkeypatch.setattr(research_pack, "prepare", lambda rep, w, device="cpu": None)
+    gs.pack()  # nothing to verify: the failed step is already a BAD of prepare

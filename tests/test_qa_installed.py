@@ -839,3 +839,70 @@ def test_snapshot_outcome_lists_the_other_changes_without_failing():
     assert row["metrics"]["other_changes"] == 30
     bad = rm.snapshot_outcome({}, {".dlnet/x": "f 1 1", **other}, ())
     assert bad.status == "FAIL" and ".dlnet/x" in bad.reason and "fcitx5" not in bad.reason
+
+
+# ------------------------------------------------------------------ client folders outside the home
+
+
+def take_with(home, env):
+    r = subprocess.run(
+        ["bash", "-c", guard.snapshot_script()],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "HOME": str(home), **env},
+        check=False,
+    )
+    return r.stdout, guard.parse_snapshot(r.stdout)
+
+
+def test_the_dlnet_entry_of_a_client_folder_outside_the_home_is_in_the_snapshot(tmp_path):
+    home, claude, codex = tmp_path / "h", tmp_path / "cl", tmp_path / "cx"
+    for d in (home, claude / "skills" / "dlnet", codex):
+        d.mkdir(parents=True, exist_ok=True)
+    (claude / ".claude.json").write_text(
+        json.dumps({"mcpServers": {"dlnet": {"url": "http://x", "token": "SECRET-TOKEN"}, "o": 1},
+                    "history": ["private text"]})
+    )  # fmt: skip
+    (codex / "config.toml").write_text(
+        'model = "private-model"\n[mcp_servers.dlnet]\nurl = "http://y"\nbearer = "SECRET-TOKEN"\n'
+        "[mcp_servers.other]\nurl = 'z'\n"
+    )
+    (codex / "skills").mkdir()
+    (codex / "skills" / "dlnet-x").mkdir()
+    (codex / "skills" / "mine").mkdir()
+    env = {"CLAUDE_CONFIG_DIR": str(claude), "CODEX_HOME": str(codex)}
+    text, a = take_with(home, env)
+    assert "SECRET-TOKEN" not in text and "private" not in text  # only hashes and names
+    keys = [k for k in a if k.startswith("@")]
+    assert any(k.startswith("@claude:mcpServers.dlnet") for k in keys)
+    assert any(k.startswith("@codex:mcp_servers.dlnet") for k in keys)
+    assert "@claude:skills/dlnet" in keys and "@codex:skills/dlnet-x" in keys
+    assert not any("mine" in k for k in keys) and str(tmp_path) not in text
+    # a client config that changes outside the dlnet entry is not a difference ...
+    (claude / ".claude.json").write_text(
+        json.dumps({"mcpServers": {"dlnet": {"url": "http://x", "token": "SECRET-TOKEN"}, "o": 2},
+                    "history": ["more"]})
+    )  # fmt: skip
+    assert guard.compare_split(a, take_with(home, env)[1]) == ([], [])
+    # ... the dlnet entry that changes, appears or goes is a FAIL
+    (claude / ".claude.json").write_text(
+        json.dumps({"mcpServers": {"dlnet": {"url": "http://NEW"}}})
+    )
+    failing, _ = guard.compare_split(a, take_with(home, env)[1])
+    assert len(failing) == 1 and "mcpServers.dlnet" in failing[0]
+    (claude / ".claude.json").write_text("{}")
+    assert guard.compare_split(a, take_with(home, env)[1])[0]
+    (codex / "skills" / "dlnet-new").mkdir()
+    failing, _ = guard.compare_split(a, take_with(home, env)[1])
+    assert any("skills/dlnet-new" in f for f in failing)
+
+
+def test_without_the_variables_the_home_folders_are_used_and_absent_is_said(tmp_path):
+    home = tmp_path / "h"
+    (home / ".codex").mkdir(parents=True)
+    env = {"CLAUDE_CONFIG_DIR": "", "CODEX_HOME": ""}
+    _, a = take_with(home, env)
+    assert "absent" in a["@claude:mcpServers.dlnet"]
+    (home / ".claude.json").write_text(json.dumps({"mcpServers": {"dlnet": {"url": "u"}}}))
+    _, b = take_with(home, env)
+    assert guard.compare_split(a, b)[0]

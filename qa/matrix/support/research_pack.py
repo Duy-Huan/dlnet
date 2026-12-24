@@ -44,8 +44,6 @@ FAST = [
     "--no-proxies",
     "--threads",
     "1",
-    "--device",
-    "cpu",
 ]
 
 
@@ -60,7 +58,7 @@ def table(rows=200):
     return "\n".join(lines) + "\n"
 
 
-def prepare(rep, w: Path) -> Path | None:
+def prepare(rep, w: Path, device: str = "cpu") -> Path | None:
     """Everything up to the zip; returns the zip (None when a step failed)."""
     (w / "data").mkdir(parents=True, exist_ok=True)
     (w / "data" / "t.csv").write_text(table())
@@ -73,7 +71,7 @@ def prepare(rep, w: Path) -> Path | None:
         return rep.check(name, rc == 0 and lib.TRACE not in out, f"rc={rc}: {out[-400:]}"), out
 
     ok, _ = run("design", "design", "--data", "data/t.csv", "--target", "y", "--budget", "16ep", "--topk", "2",
-                "--out", "runs/r", *FAST)  # fmt: skip
+                "--out", "runs/r", *FAST, "--device", device)  # fmt: skip
     if not ok:
         return None
     ok, out = run("novelty names the nearest known designs", "novelty", "runs/r", "--rank", "1")
@@ -82,7 +80,7 @@ def prepare(rep, w: Path) -> Path | None:
                 "--against", "runs/r", "--data", "data/t.csv", "--target", "y")  # fmt: skip
     ok, _ = run("benchmark of the own network (two files) against the baselines", "benchmark", "--model", "mymodel.py:Net",
                 "--against", "runs/r", "--data", "data/t.csv", "--target", "y", "--epochs", "2", "--seeds", "3",
-                "--lr-grid", "0.003,0.001", "--device", "cpu", "--amp", "off", "--jobs", "2", "--run-name", "bm1",
+                "--lr-grid", "0.003,0.001", "--device", device, "--amp", "off", "--jobs", "2", "--run-name", "bm1",
                 timeout=1800)  # fmt: skip
     if not ok:
         return None

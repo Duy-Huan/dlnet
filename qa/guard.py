@@ -243,6 +243,24 @@ for p in __WATCH__; do
   [ -e "$p" ] || { echo "#absent $p"; continue; }
   find "$p" -printf '%p\t%y\t%s\t%T@\n' 2>/dev/null
 done
+# The folders of the AI clients can lie outside the home. Only what DLNet writes is looked at: the
+# hash of its own entry in the client config (never any other content) and its skills folders.
+cl="${CLAUDE_CONFIG_DIR:-}"
+if [ -n "$cl" ]; then cj="$cl/.claude.json"; else cl="$HOME/.claude"; cj="$HOME/.claude.json"; fi
+cx="${CODEX_HOME:-$HOME/.codex}"
+h=$(python3 -c 'import hashlib,json,sys
+try:
+    e=json.load(open(sys.argv[1])).get("mcpServers",{}).get("dlnet")
+except Exception:
+    e=None
+print("absent" if e is None else hashlib.sha256(json.dumps(e,sort_keys=True).encode()).hexdigest())' "$cj" 2>/dev/null || echo unknown)
+printf '@claude:mcpServers.dlnet\tentry\t%s\t0\n' "$h"
+h=$(awk '/^\[/{on=($0=="[mcp_servers.dlnet]"||index($0,"[mcp_servers.dlnet.")==1)} on' "$cx/config.toml" 2>/dev/null | sha256sum | cut -d' ' -f1)
+[ "$h" = "$(printf '' | sha256sum | cut -d' ' -f1)" ] && h=absent
+printf '@codex:mcp_servers.dlnet\tentry\t%s\t0\n' "$h"
+for pair in "claude:$cl" "codex:$cx"; do
+  find "${pair#*:}/skills" -maxdepth 1 -name 'dlnet*' -printf "@${pair%%:*}:skills/%f\t%y\t%s\t%T@\n" 2>/dev/null
+done
 for p in __PKGFILES__; do
   [ -e "$p" ] && find "$p" -maxdepth 1 -printf '%p\t%y\t%s\t%T@\n' 2>/dev/null
 done

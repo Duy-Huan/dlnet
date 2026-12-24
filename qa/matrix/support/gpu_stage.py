@@ -4,6 +4,7 @@ owner's GPU environment (`~/.dlnet/gpu`) is linked read-only.
     gpu_stage.py design   a design on a hyperspectral cube on the device
     gpu_stage.py resume   a trial killed with SIGKILL after 2 epochs and resumed on the device
     gpu_stage.py study    a 2-variant study on the device
+    gpu_stage.py pack     a pack made on the device, verified without a GPU
 
 `QA_DEVICE` (default `cuda`) names the device. With `cuda` the script first asks the product
 (`dlnet env status --json`; the torch of `run-script` is the bundled CPU one and says nothing). With
@@ -218,10 +219,37 @@ def study() -> None:
     R.check("the study can be shown", rc == 0, text[-300:])
 
 
+def pack() -> None:
+    """A pack made on the device must verify in a container that has no GPU (the old rule failed on
+    correct data there). The second run has an empty HOME (no `~/.dlnet/gpu`), no visible device."""
+    import research_pack
+
+    w = WS / "gpu-pack"
+    zp = research_pack.prepare(R, w, DEVICE)
+    if zp is None:
+        return
+    home = WS / "cpu-only-home"
+    home.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "HOME": str(home), "CUDA_VISIBLE_DEVICES": "", "DLNET_WORKSPACE": str(w)}
+    rc, text = lib.sh(
+        [lib.DLNET, "pack", "verify", str(zp), "--data", "data/t.csv"],
+        env=env,
+        cwd=str(w),
+        timeout=1800,
+    )
+    R.check("a pack made on the GPU verifies without a GPU", rc == 0, text[-500:])
+    R.check(
+        "the rule is named exact, close or mean",
+        any(word in text.lower() for word in ("exact", "close", "mean"))
+        and "spread" not in text.lower(),
+        text[-300:],
+    )
+
+
 def main() -> int:
     mode = sys.argv[1] if len(sys.argv) > 1 else ""
-    if mode not in ("design", "resume", "study"):
-        print("usage: gpu_stage.py design|resume|study")
+    if mode not in ("design", "resume", "study", "pack"):
+        print("usage: gpu_stage.py design|resume|study|pack")
         return 2
     if DEVICE != "cpu":
         kind, why = judge(product_device())
@@ -232,7 +260,7 @@ def main() -> int:
         if kind == "fail":
             R.check("the product sees the GPU the machine has", False, why)
             return R.done()
-    {"design": design, "resume": resume, "study": study}[mode]()
+    {"design": design, "resume": resume, "study": study, "pack": pack}[mode]()
     return R.done()
 
 
