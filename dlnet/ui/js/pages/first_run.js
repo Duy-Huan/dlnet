@@ -59,6 +59,7 @@ export async function firstRunCard(params) {
     h("option", { value: "sample" }, t("firstrun.source_sample")), h("option", { value: "file" }, t("firstrun.source_file")));
   const sampleField = h("label", { class: "field" }, h("span", {}, t("firstrun.sample")), sampleSel);
   const fileField = h("label", { class: "field", hidden: true }, h("span", {}, t("firstrun.file")), fileSel, targetField);
+  const noFiles = h("p", { class: "hint", role: "status", hidden: true });
   const profileBox = h("div", { "aria-live": "polite" });
   const showProfile = h("button", { type: "button", id: "fr-profile", onclick: act(() => loadProfile()) }, t("firstrun.profile_btn"));
   const budget = h("input", { id: "fr-budget", type: "text", "aria-label": t("firstrun.budget"), size: 8 });
@@ -67,6 +68,7 @@ export async function firstRunCard(params) {
   function drawSource() {
     sampleField.hidden = kind.value !== "sample";
     fileField.hidden = kind.value !== "file";
+    noFiles.hidden = fileField.hidden || !!fileSel.options.length;
     m.profile = null; m.data = "todo"; put(profileBox); go.disabled = true; drawStates();
     if (kind.value === "file") onFile();
   }
@@ -90,7 +92,7 @@ export async function firstRunCard(params) {
       budget.value = p.proposal.budget;
       put(profileBox, h("dl", { class: "kv" }, h("dt", {}, t("firstrun.p_data")), h("dd", {}, p.what), h("dt", {}, t("firstrun.p_plugin")), h("dd", {}, p.plugin + " (" + p.note + ")"),
         h("dt", {}, t("firstrun.p_means")), h("dd", {}, p.meaning)), h("p", { class: "hint" }, p.sample ? t("firstrun.proposal_sample", { budget: p.proposal.budget }) : t("firstrun.proposal_own", { budget: p.proposal.budget })));
-      go.disabled = m.blocked;
+      go.disabled = m.blocked || m.run === "running";
       budget.focus();
     } catch (e) { m.data = "failed"; m.profile = null; go.disabled = true; fail(e); }
     drawStates();
@@ -103,20 +105,27 @@ export async function firstRunCard(params) {
     err.hidden = true;
     const r = await api("POST", "/api/start/run", { ...source(), budget: budget.value.trim() || undefined }).catch((e) => { fail(e); m.run = "failed"; drawStates(); return null; });
     if (!r) return;
+    watch({ id: r.job_id, run: r.run, status: "queued" });
+  }
+  /** Follow a first-run job (a new one, or the one found after a reload) until it ends. */
+  function watch(job) {
     m.run = "running"; go.disabled = true; drawStates();
-    jobLink.href = "#/toolbox/jobs?id=" + encodeURIComponent(r.job_id); jobLink.hidden = false;
-    put(live, t("firstrun.running", { run: r.run }));
-    every(2000, async () => {
-      const s = (await api("GET", "/api/start")).job;
-      if (!s || s.id !== r.job_id || s.status === "queued" || s.status === "running") return null;
+    jobLink.href = "#/toolbox/jobs?id=" + encodeURIComponent(job.id); jobLink.hidden = false;
+    put(live, t("firstrun.running", { run: job.run }));
+    const finish = (s) => {
       if (s.status === "succeeded") {
         m.run = "done"; put(live, t("firstrun.finished"));
-        results.href = "#/results/run/" + encodeURIComponent(r.run); results.hidden = false; closeFirstRun();
+        results.href = "#/results/run/" + encodeURIComponent(job.run); results.hidden = false; closeFirstRun();
         drawStates(); results.focus();
       } else {
-        m.run = "failed"; go.disabled = m.blocked; put(live, t("firstrun.failed", { reason: s.reason || s.status }));
+        m.run = "failed"; go.disabled = m.blocked || !m.profile; put(live, t("firstrun.failed", { reason: s.reason || s.status }));
         drawStates(); jobLink.focus();
       }
+    };
+    every(2000, async () => {
+      const s = (await api("GET", "/api/start")).job;
+      if (!s || s.id !== job.id || s.status === "queued" || s.status === "running") return null;
+      finish(s);
       return "stop";
     });
   }
@@ -129,7 +138,7 @@ export async function firstRunCard(params) {
       h("button", { type: "button", id: "fr-close", onclick: () => { closeFirstRun(); card.remove(); } }, t("firstrun.close"))),
     h("ol", { class: "plain" },
       step("checks", t("firstrun.step_checks"), checkBox, checkState, h("div", { class: "row" }, recheck)),
-      step("data", t("firstrun.step_data"), h("label", { class: "field" }, h("span", {}, t("firstrun.source")), kind), sampleField, fileField,
+      step("data", t("firstrun.step_data"), h("label", { class: "field" }, h("span", {}, t("firstrun.source")), kind), sampleField, fileField, noFiles,
         h("p", { class: "hint" }, t("firstrun.upload_hint") + " ", h("a", { href: "#/projects/files" }, t("firstrun.upload_link"))), h("div", { class: "row" }, showProfile), profileBox),
       step("run", t("firstrun.step_run"), h("label", { class: "field" }, h("span", {}, t("firstrun.budget")), budget),
         h("div", { class: "row" }, go, jobLink, results), live)),
@@ -139,9 +148,21 @@ export async function firstRunCard(params) {
     tool("dlnet_files", { depth: 4, limit: 1000 }).then((r) => r.entries.filter((e) => e.type === "file" && !e.path.startsWith("runs/") && DATA_EXT.includes(ext(e.path))))]);
   put(sampleSel, catalog.samples.map((s) => h("option", { value: s.plugin, selected: s.plugin === "tabular" ? "selected" : null }, s.plugin + " - " + s.what)));
   put(fileSel, files.map((f) => h("option", { value: f.path }, f.path)));
+  fileSel.disabled = !files.length;
+  if (!files.length) put(noFiles, t("firstrun.no_files"), " ", h("a", { href: "#/projects/files" }, t("firstrun.upload_link")));
   fileSel.onchange = () => { m.profile = null; go.disabled = true; put(profileBox); onFile(); };
   sampleSel.onchange = () => { m.profile = null; go.disabled = true; put(profileBox); };
   budget.value = catalog.proposal.budget;
+  const j = st.job;
+  if (j && (j.status === "queued" || j.status === "running")) watch(j);
+  else if (j && ["failed", "lost", "cancelled"].includes(j.status)) {
+    m.run = "failed"; jobLink.href = "#/toolbox/jobs?id=" + encodeURIComponent(j.id); jobLink.hidden = false;
+    put(live, t("firstrun.failed", { reason: j.reason || j.status }));
+  } else if (j && j.status === "succeeded") {
+    m.run = "done"; put(live, t("firstrun.finished")); results.href = "#/results/run/" + encodeURIComponent(j.run); results.hidden = false;
+    jobLink.href = "#/toolbox/jobs?id=" + encodeURIComponent(j.id); jobLink.hidden = false;
+  }
+  drawStates();
   loadChecks();
   return card;
 }

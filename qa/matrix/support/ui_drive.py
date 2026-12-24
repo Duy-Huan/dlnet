@@ -689,11 +689,37 @@ def first_run_keyboard(d, rep):
         re.search(r"Plugin.*tabular.*What it means", d.text(), re.IGNORECASE) is not None,
         d.text()[:300],
     )
+    pg.select_option("#fr-kind", "file")
+    rep.check(
+        "with no data file the card says so and points to the upload page",
+        pg.locator("#first-run").inner_text().count("no data file yet") >= 1
+        and pg.locator("#fr-file").is_disabled()
+        and pg.locator("#first-run a[href='#/projects/files']").count() >= 1,
+        d.text()[:200],
+    )
+    pg.select_option("#fr-kind", "sample")
+    pg.click("#fr-profile")
+    pg.wait_for_selector("#first-run dl", timeout=30000)
     run = pg.locator("#fr-run")
     rep.check("Run is enabled once the checks passed and a profile is shown", run.is_enabled(), "")
     run.focus()
     pg.keyboard.press("Enter")
     pg.wait_for_selector("#fr-job:not([hidden])", timeout=30000)
+    pg.reload()  # F5 in the middle of the run: the card finds its job again
+    d.settle()
+    pg.wait_for_selector("#fr-job:not([hidden])", timeout=30000)
+    rep.check(
+        "after a reload step 3 is running, the log link is back and Run cannot start a second run",
+        "running" in pg.locator("#fr-state-run").inner_text()
+        and pg.locator("#fr-job").is_visible(),
+        pg.locator("#fr-state-run").inner_text(),
+    )
+    pg.select_option("#fr-kind", "sample")
+    pg.click("#fr-profile")
+    pg.wait_for_selector("#first-run dl", timeout=30000)
+    rep.check(
+        "Run stays disabled while the first run is running", pg.locator("#fr-run").is_disabled(), ""
+    )
     pg.wait_for_selector("#fr-results:not([hidden])", timeout=600000)
     rep.check(
         "when the run ends the focus is on Open the results",

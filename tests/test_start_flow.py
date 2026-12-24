@@ -169,3 +169,18 @@ def test_state_of_a_running_first_run_and_of_a_finished_one(ui, monkeypatch):
     s = call(ui, "GET", "/api/start")[1]
     assert s["job"]["id"] == r2["job_id"] and s["job"]["status"] == "succeeded"
     assert s["visible"] is False  # finished: the page itself opens the results
+
+
+def test_a_second_first_run_is_refused_while_one_is_queued_or_running(ui, monkeypatch):
+    monkeypatch.setattr(start, "health", list)
+    fake_design(monkeypatch, "import time; time.sleep(30)")
+    first = call(ui, "POST", "/api/start/run", {"sample": "tabular"})[1]
+    st, r = call(ui, "POST", "/api/start/run", {"sample": "image_classification"})  # a second tab
+    assert st == 400 and r["error_id"] == "E-FIRST-RUN-BUSY" and first["job_id"] in r["error"]
+    assert r["next"] == errors.lookup("E-FIRST-RUN-BUSY").next
+    assert len(ui[0].app.svc.jobs.jobs) == 1  # no second job, no second run folder
+    call(ui, "POST", "/api/tool/dlnet_cancel", {"job_id": first["job_id"]})
+    wait_final(ui, first["job_id"])
+    again = call(ui, "POST", "/api/start/run", {"sample": "tabular"})
+    assert again[0] == 200  # an ended first run (cancelled here) does not block a new one
+    call(ui, "POST", "/api/tool/dlnet_cancel", {"job_id": again[1]["job_id"]})

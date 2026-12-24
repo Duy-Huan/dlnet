@@ -60,6 +60,11 @@ def run(app, body: dict) -> dict:
     Refused, with the fix, while a check fails; a warning never stops it."""
     from .cli_util import parse_budget_mode
 
+    busy = _latest(app)
+    if busy is not None and busy.status in _ACTIVE:  # another tab, or a reload: one at a time
+        raise service.ServiceError(
+            f"a first run is already {busy.status}: job {busy.id}", error_id="E-FIRST-RUN-BUSY"
+        )
     found = start.health()
     if start.failed_checks(found):
         names = ", ".join(c["name"] for c in start.failed_checks(found))
@@ -80,12 +85,17 @@ def run(app, body: dict) -> dict:
     return {"job_id": job.id, "run": out.name, "plugin": plugin, "proposal": plan}
 
 
+def _latest(app):
+    """The newest first-run job of this workspace (any tab, any earlier page load), or None."""
+    mine = [j for j in app.svc.jobs.jobs.values() if j.extra.get(FIRST_RUN)]
+    return max(mine, key=lambda x: x.created, default=None)
+
+
 def state(app) -> dict:
     """Whether the First run card is wanted: no run in the workspace yet, or the first run is
     still going, or failed while nothing else ranked (so its state and its fix stay in view). `job` is that first run."""
     jobs = app.svc.jobs
-    mine = [j for j in jobs.jobs.values() if j.extra.get(FIRST_RUN)]
-    j = max(mine, key=lambda x: x.created, default=None)
+    j = _latest(app)
     job = None
     if j is not None:
         job = {"id": j.id, "status": j.status, "run": Path(j.out).name if j.out else None}

@@ -706,3 +706,15 @@ def test_first_run_card_is_wired_to_the_start_endpoints_and_is_accessible():
     assert 'role: "status"' in card and "aria-live" in card and 'role: "alert"' in card
     assert "firstrun.state.todo" in card and "results.focus()" in card  # state as text; focus moves
     assert 'type: "button"' in card and "onclick" in card
+
+
+def test_first_run_card_resumes_a_job_after_a_reload_and_guides_an_empty_file_list():
+    card = _modules()["pages/first_run.js"]
+    assert "st.job" in card  # the job of /api/start is read on load
+    for status in ('"queued"', '"running"', '"failed"', '"lost"', '"cancelled"', '"succeeded"'):
+        assert status in card, status
+    assert (
+        "watch(" in card and card.count("watch(") >= 2
+    )  # one polling loop for a new and a resumed job
+    assert "firstrun.no_files" in card and "firstrun.upload_link" in card
+    assert "fileSel.disabled" in card  # no file: nothing to pick, the hint says where to upload

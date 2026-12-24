@@ -227,6 +227,11 @@ CATALOG: dict[str, Entry] = {
         "Pick a sample from the list of the First run card (or `dlnet start --sample <name>`; "
         "`dlnet start --help` lists them).",
     ),
+    "E-FIRST-RUN-BUSY": Entry(
+        "A first run of this workspace is still queued or running (started in another tab, or before "
+        "the page was reloaded).",
+        "Open the job named in the message on the Jobs page, or wait for it to end; then run again.",
+    ),
     "E-CHECKS-FAILED": Entry(
         "A health check of this computer failed, so the first run would not work.",
         "Read the fix next to each failed check on the First run card (the same as `dlnet doctor`), "
