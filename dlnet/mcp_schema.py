@@ -130,6 +130,8 @@ OUTPUTS = {
     "dlnet_trial_control": out(),
     "dlnet_sweep": out(),
     "dlnet_study": out({"id": S, "status": S, "analysis": O}),
+    "dlnet_novelty": out({"target": S, "run": {"type": ["string", "null"]}, "designs": {**A, "items": O},
+                          "sources": {**A, "items": O}, "markdown": S}, ["designs", "sources"]),
     "dlnet_predict": out({**JOB, "predictions": S, "bytes": {"type": ["integer", "null"]}}),
     "dlnet_paper": out({**JOB, "output": S}),
     "dlnet_archive": out({"path": S, "bytes": I}, ["path"]),
@@ -390,6 +392,23 @@ TOOLS = [
           "study": {**S, "description": "show, export, cancel: the study name"},
           "runs": {**A, "items": S, "description": "motifs: run folders (default: runs/)"},
           "min_runs": {**I, "default": 5}, "top": {**I, "default": 15}}, [], RW),
+    tool("dlnet_novelty", "Is this network known already? Nearest known designs, distances, what was not seen",
+         "Answer the committee's question for a package or a run folder of dlnet_design: which designs of the "
+         "library (zoo presets and family recipes), the paper cards (`papers/` of the workspace), the stored runs "
+         "of the workspace and a meta store it is nearest to, how far (two tree edit distances on the written "
+         "network, kept apart: on the ops, and with the parameters; the overlap of op sets and of op pairs), what "
+         "differs in words, which ops and op pairs are not seen in those sources, the list of sources that were "
+         "checked with their sizes and dates, and what was not checked. The literature is never searched: the "
+         "answer says 'not seen in the checked sources', never that a design is new. A small distance is not a "
+         "copy and a large distance is not an improvement. A run is never its own neighbour: its other designs "
+         "are named apart (`same_run`). Writes only the index `novelty/index.json` of the workspace; the same "
+         "inputs give the same answer. Every design exported by dlnet_design already carries this block in "
+         "leaderboard.json and report.md.",
+         {"target": {**S, "description": "a package folder or a run folder of dlnet_design (every design)"},
+          "rank": {**I, "description": "a run folder: only the design of this rank"},
+          "meta_store": {**S, "description": "a meta store (jsonl) whose stored candidates are checked too"},
+          "papers": {**S, "description": "folder of paper cards (default: papers/ of the workspace)"},
+          "top": {**I, "default": 3, "description": "nearest designs listed per design"}}, ["target"], RW),
     tool("dlnet_predict", "Predict with a trained baseline",
          "Run the package's predict.py on new data (same columns / shape as the training data, labels not "
          "needed) and write the predictions (.npy, or .csv). Background job.",

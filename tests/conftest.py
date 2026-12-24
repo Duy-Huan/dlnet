@@ -56,6 +56,14 @@ def _wall_clock_budget():
 
 
 @pytest.fixture(autouse=True)
+def _novelty_index_outside_the_checkout(monkeypatch, tmp_path_factory):
+    """`dlnet design` keeps its index of known designs in the workspace (`novelty/`): with an output
+    folder outside a `runs/` folder that is $DLNET_WORKSPACE or the current folder, which for a test
+    would be the checkout. A test that sets its own workspace overrides this."""
+    monkeypatch.setenv("DLNET_WORKSPACE", str(tmp_path_factory.mktemp("novelty_ws")))
+
+
+@pytest.fixture(autouse=True)
 def _accept_unsealed_packages(monkeypatch):
     """Tests build packages by hand (no export manifest); the manifest tests clear this variable."""
     monkeypatch.setenv("DLNET_ALLOW_UNSEALED", "1")

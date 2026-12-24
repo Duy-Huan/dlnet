@@ -421,6 +421,7 @@ def build_parser() -> argparse.ArgumentParser:
         colab_cli,
         env_cli,
         mlflow_cli,
+        novelty_cli,
         selfmanage_cli,
         start,
         study_cli,
@@ -432,6 +433,7 @@ def build_parser() -> argparse.ArgumentParser:
     trials_cli.add_parser(sub)
     sweep_cli.add_parser(sub)
     study_cli.add_parser(sub)
+    novelty_cli.add_parser(sub)
     env_cli.add_parser(sub)
     selfmanage_cli.add_parser(sub)
     start.add_parser(sub)
@@ -720,6 +722,10 @@ def _dispatch_rest(args) -> int:
         from . import study_cli
 
         return study_cli.run(args)
+    if args.cmd == "novelty":
+        from . import novelty_cli
+
+        return novelty_cli.run(args)
     if args.cmd == "env":
         return env_cli.run(args)
     if args.cmd == "start":

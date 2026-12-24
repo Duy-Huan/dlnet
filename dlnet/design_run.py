@@ -858,6 +858,7 @@ def _report_extras(run: _Run, chosen: list, entries: list) -> dict:
         if rec and run.dse:
             rec["dse"] = run.dse.observations(trace)
         if rec:
+            rec["run"] = str(Path(args.out).resolve())  # `dlnet novelty`: a run is not its own neighbour
             meta.append(args.meta_store, rec)
             log(f"[meta] stored this run in {args.meta_store}")
     pairs = [(run.zc[id(c)], val) for c, val in trace.get("rung1", []) if id(c) in run.zc]
@@ -879,6 +880,20 @@ def _report_extras(run: _Run, chosen: list, entries: list) -> dict:
     return extras
 
 
+def _novelty_blocks(run: _Run, chosen: list) -> list:
+    """Is each design known already? Compared after the search (the budget is spent), against the
+    library, the paper cards, the meta store and the earlier runs of the workspace."""
+    from pathlib import Path
+
+    from . import novelty
+
+    papers = next((p for p in (getattr(run.args, "papers", None) or []) if Path(p).is_dir()), None)
+    blocks, info = novelty.blocks_for_run(run.args.out, chosen, getattr(run.args, "meta_store", None), papers)
+    log(f"[novelty] index of known designs: {info['seconds']:.1f} s "
+        f"(rebuilt: {', '.join(info['rebuilt']) or 'nothing'}); after the search, outside the budget")  # fmt: skip
+    return blocks
+
+
 def _export_and_extras(run: _Run, chosen: list, extras: dict) -> tuple[dict, dict]:
     """Write the package, then the notebook, the paper comparison and the LaTeX table (the
     conveniences must never fail a finished run). Returns (verdict, artifacts)."""
@@ -888,6 +903,7 @@ def _export_and_extras(run: _Run, chosen: list, extras: dict) -> tuple[dict, dic
 
     args, plugin, data = run.args, run.plugin, run.data
     artifacts = {"notebook": None, "latex": None}
+    blocks = _novelty_blocks(run, chosen)
     v = export.export(
         args.out,
         plugin,
@@ -898,6 +914,7 @@ def _export_and_extras(run: _Run, chosen: list, extras: dict) -> tuple[dict, dic
         args.seed,
         extras=extras,
         test_optimistic=run.test_optimistic and len(run.folds) > 1,
+        novelty=blocks,
     )
     try:  # notebook + block diagrams: a convenience, must never fail a finished run
         from . import notebook

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import jsonsafe, manifest, standalone
 from .cli_util import EXIT_FAIL, CliError
+from .novelty import markdown as novelty_md
 
 HERE = Path(__file__).parent
 
@@ -389,7 +390,7 @@ def _budget_line(r: dict, recipe: int) -> str:
     return out
 
 
-def _report_of(i, r, cfg, arch, hp, data, model_note) -> str:
+def _report_of(i, r, cfg, arch, hp, data, model_note, nov=None) -> str:
     task = data["task"]
     caveats = ""
     if data.get("leaky_split"):
@@ -422,6 +423,7 @@ def _report_of(i, r, cfg, arch, hp, data, model_note) -> str:
         f"{core_recipe_detail()}.\n\n"
         f"Tests: `pip install pytest torch pyyaml` once (an installed DLNet does not bundle pytest), "
         f"then `python -m pytest tests` in this folder.\n"
+        + (f"\n{novelty_md(nov)}" if nov is not None else "")
     )
 
 
@@ -462,7 +464,7 @@ print(f"predictions {np.shape(pred)} -> {a.out} ({n} DDIM steps, seed {a.seed})"
 '''
 
 
-def _leaderboard_row(i, d, r, cfg, hp) -> dict:
+def _leaderboard_row(i, d, r, cfg, hp, nov=None) -> dict:
     return {
         "rank": i,
         "name": d.name,
@@ -487,10 +489,11 @@ def _leaderboard_row(i, d, r, cfg, hp) -> dict:
         "test": {k: round(x, 5) for k, x in r["test"].items()},
         "runs": {k: [round(x, 5) for x in v] for k, v in (r.get("runs") or {}).items()},
         "failed_runs": r.get("failed_runs") or [],
+        **({"novelty": nov} if nov is not None else {}),
     }
 
 
-def _write_package(out, i, r, plugin, data, seed, epochs_recipe) -> dict:
+def _write_package(out, i, r, plugin, data, seed, epochs_recipe, nov=None) -> dict:
     """One Top-K package (`top<i>_<family>/`); returns its leaderboard row."""
     cfg = r["cfg"]
     d = out / f"top{i}_{cfg['family']}"
@@ -504,18 +507,18 @@ def _write_package(out, i, r, plugin, data, seed, epochs_recipe) -> dict:
     (d / "predict.py").write_text(PREDICT_DIFFUSION_PY if cfg.get("diffusion") else PREDICT_PY)
     (d / "tests" / "test_model.py").write_text(plugin.test_template)
     (d / "tests" / "conftest.py").write_text(TESTS_CONFTEST)
-    (d / "report.md").write_text(_report_of(i, r, cfg, arch, hp, data, model_note))
+    (d / "report.md").write_text(_report_of(i, r, cfg, arch, hp, data, model_note, nov))
     manifest.seal(d)  # train.py / model.py / ... are verified against this before they run
-    return _leaderboard_row(i, d, r, cfg, hp)
+    return _leaderboard_row(i, d, r, cfg, hp, nov)
 
 
 def export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe=RECIPE_EPOCHS, extras=None,
-           test_optimistic=False):  # fmt: skip
+           test_optimistic=False, novelty=None):  # fmt: skip
     """Write the packages and the leaderboard. A disk that cannot take them (full, read-only, over
     quota) ends in one line and no temp folder; the previous output is untouched (BUG-007)."""
     try:
         return _export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe,
-                       extras, test_optimistic)  # fmt: skip
+                       extras, test_optimistic, novelty)  # fmt: skip
     except OSError as e:
         shutil.rmtree(Path(out_dir) / TMP_NAME, ignore_errors=True)
         raise CliError(
@@ -524,7 +527,7 @@ def export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe=R
 
 
 def _export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe, extras,
-            test_optimistic):  # fmt: skip
+            test_optimistic, novelty=None):  # fmt: skip
     final = Path(out_dir)
     out = _prepare_tmp_dir(final)
     task = data["task"]
@@ -540,7 +543,8 @@ def _export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe,
     (out / "reference" / "results.json").write_text(jsonsafe.dumps(reference, indent=2))
 
     rows = [
-        _write_package(out, i, r, plugin, data, seed, epochs_recipe)
+        _write_package(out, i, r, plugin, data, seed, epochs_recipe,
+                       novelty[i - 1] if novelty else None)
         for i, r in enumerate(chosen, 1)
     ]
     ref_rows = [
