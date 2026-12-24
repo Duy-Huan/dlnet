@@ -1,6 +1,6 @@
 # DLNet documentation
 
-Docs version: **2.12.0** (must match `version` in `pyproject.toml`; `python scripts/release.py check` verifies this).
+Docs version: **2.15.0** (must match `version` in `pyproject.toml`; `python scripts/release.py check` verifies this).
 
 DLNet takes a dataset (tables, images, segmentation masks, time series, hyperspectral images, graphs, user–item interactions) and returns the **Top-K PyTorch networks** that were trial-trained and honestly ranked against classical baselines, each network being a self-contained Python package (`model.py`, `train.py`, `config.yaml`, tests).
 
