@@ -107,7 +107,12 @@ def main() -> int:
     R.check("exp status answers", rc == 0, st[-300:])
     body = lib.json_in(st) or {}
     rc, count = lib.sh(
-        ["git", "rev-list", "--count", f"{body.get('base_sha', 'main')}..{body.get('branch', 'HEAD')}"],
+        [
+            "git",
+            "rev-list",
+            "--count",
+            f"{body.get('base_sha', 'main')}..{body.get('branch', 'HEAD')}",
+        ],
         cwd=str(proj),
     )
     n = int(count.strip()) if rc == 0 and count.strip().isdigit() else 0

@@ -55,11 +55,11 @@ import run_scenarios as rs
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))) / "dlnet-release-qa"
 EXIT_REFUSED = 3
 
-# What each level runs. `minutes` are MEASURED times (see qa/PROCESS.md for how and where).
+# What each level runs. `minutes`: quick is measured, standard and full are planned (qa/PROCESS.md).
 LEVELS: dict[str, dict] = {
     "quick": {
         "groups": "CLI,START,MCP,CLIENT", "sample": 0, "stress": "S3,S6", "long": False,
-        "gpu": ("design",), "minutes": 15,
+        "gpu": ("design",), "minutes": 25,
     },
     "standard": {
         "groups": "CLI,START,MCP,CLIENT,OPS,EO,DD,RES,RES2,NET,UI,J,UPG,LC", "sample": 60,
@@ -68,7 +68,7 @@ LEVELS: dict[str, dict] = {
     },
     "full": {
         "groups": "", "sample": 0, "stress": "S1,S2,S3,S4,S5,S6,S7,S8", "long": True,
-        "gpu": ("design", "resume", "study"), "minutes": 0,
+        "gpu": ("design", "resume", "study"), "minutes": 300,
     },
 }  # fmt: skip
 SEED = 20261224  # the PW sample of `standard`: printed in the report, so a run can be repeated
@@ -261,7 +261,7 @@ def stage_update(ctx: Ctx) -> StageResult:
     old = installed_version(ctx.box)
     if not old:
         return StageResult(qres.FAIL, f"DLNet is not installed in {ctx.box.name}: nothing to test")
-    ctx.state.data["run"]["previous_version"] = old
+    ctx.state.data["run"]["previous_version"] = None  # set below, only when the version changes
     ctx.version = old
     if ctx.args.no_update:
         return StageResult(qres.SKIPPED, f"--no-update: testing {old} as it is")
@@ -292,6 +292,8 @@ def stage_update(ctx: Ctx) -> StageResult:
         rc2, out2 = ctx.box.owner_cmd("apply", 1800)
         ctx.say(out2)
         ctx.version = installed_version(ctx.box) or old
+        if ctx.version != old:
+            ctx.state.data["run"]["previous_version"] = old
         ok = rc2 == 0 and ctx.version != old
         rows.append(qres.Row("UPDATE-apply", qres.PASS if ok else qres.FAIL, time.time() - t0,
                              f"{old} -> {ctx.version}" if ok else f"exit {rc2}: {out2.strip()[-200:]}", "update"))  # fmt: skip
@@ -314,10 +316,12 @@ def stage_update(ctx: Ctx) -> StageResult:
     before = snapshot(ctx.box)
     t0 = time.time()
     rc4, out4 = ctx.box.owner_cmd(
-        "doctor", 600, env=(
+        "doctor",
+        600,
+        env=(
             "d=$(mktemp -d /tmp/dlnet-qa.XXXXXX); export DLNET_WORKSPACE=$d; "
             "trap 'rm -rf \"$d\"' EXIT; "
-        )
+        ),
     )
     ctx.say(out4)
     diffs = guard.compare(before, snapshot(ctx.box), tuple(ctx.args.ignore))
@@ -592,9 +596,11 @@ def build_doc(ctx: Ctx, started: str) -> dict:
         previous_version=ctx.state.data["run"].get("previous_version"), host=host_info(ctx.box),
         seed=SEED if ctx.plan["sample"] else None,
     )  # fmt: skip
-    stages = ctx.state.stages() + [
-        qres.Stage("report", qres.PASS, 0.0, "this document", str(ctx.work / "logs" / "report.log"))
-    ]
+    stages = [*ctx.state.stages(), qres.Stage("report", qres.PASS, 0.0, "this document")]
+    for st in stages:
+        st.log = (
+            f"stages/{st.name}.log"  # relative to the report folder, never a path of this machine
+        )
     return qres.make_doc(run, stages, ctx.state.rows())
 
 

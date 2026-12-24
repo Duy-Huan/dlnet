@@ -175,6 +175,7 @@ def main() -> int:
         return 2
     if not have_device():
         print("ROW SKIP no CUDA device is visible to the installed product")
+        print("GPU DONE ok=0 bad=0 skipped")
         return 0
     {"design": design, "resume": resume, "study": study}[mode]()
     return R.done()

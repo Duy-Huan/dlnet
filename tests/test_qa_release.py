@@ -722,6 +722,7 @@ def test_a_full_run_writes_results_summary_and_checklist(run_env, monkeypatch):
     assert "Verdict: not stable" in text and "release-qa:" in text and "| matrix | PASS |" in text
     assert "alice" not in text and "mybox" not in (out / "results.json").read_text()
     assert (out / "checklist.md").read_text().startswith("# QA checklist - DLNet 2.15.0")
+    assert all(s["log"] == f"stages/{s['name']}.log" for s in doc["stages"])  # no path of this machine
     assert (
         sorted(p.name for p in (out / "stages").iterdir())
         == sorted(f"{n}.log" for n in qres.STAGES if n != "update") + []

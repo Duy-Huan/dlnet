@@ -47,11 +47,13 @@ PASS; FAIL (the product or the QA tools are wrong); SKIPPED (with the reason: a 
 
 ## Measured times
 
-| Level | Measured | Notes |
+| Level | Time | How it was obtained |
 |---|---|---|
-| quick | see `qa/reports/<version>/summary.md` of your own run | first measurement: MEASURED-QUICK |
-| standard | not measured yet | about 90 min planned |
-| full | not measured yet | stress rows S2 and S8 alone are 2 h each |
+| quick | **25 min measured** (update 14 s, matrix CLI + START + MCP + CLIENT = 73 rows 21.5 min with `--jobs 2`, regression 28 s, stress S3 + S6 2.7 min, gpu skipped: no GPU in the test container) | one real run on a throwaway Fedora container with the 2.15.0 rpm, 16 cores, load average 12-34 from other gates; with `--jobs 4` on an idle machine about 15 min is expected, not measured |
+| standard | about 90 min planned, **not measured** | the 2.12.0 matrix report adds up to 133 min of row time without the pairwise rows, 14 s per pairwise row (60 sampled rows = 14 min); divided over 4 jobs, plus stress S1 S3 S4 S5 S6 S7 and the GPU rows |
+| full | about 5 h planned, **not measured** | all 276+ pairwise rows (65 min of row time), the J and RES2 journeys, then S2 (2 h) and S8 (2 h), which run one after the other |
+
+Times grow with the load of the machine: the first real run of a version on the owner's Toolbx replaces the planned ones (edit this table with the measured seconds from `summary.md`).
 
 ## On a FAIL
 
