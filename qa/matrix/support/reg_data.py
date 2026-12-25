@@ -278,21 +278,21 @@ def b087():
     """BUG-087: letters outside the code page stopped DLNet (on Windows). On Linux the row cannot be
     red; it guards folder and file names with accents through design, train, predict and `--out`."""
     rep, w, env = setup("087")
-    folder = w / "thư mục dữ liệu"
+    folder = w / "th\u01b0 m\u1ee5c d\u1eef li\u1ec7u"
     folder.mkdir()
-    data = folder / "bảng số liệu.csv"
+    data = folder / "b\u1ea3ng s\u1ed1 li\u1ec7u.csv"
     write_table(data, ",", ".", n=120)
-    pkg, _ = design(rep, w, env, data, "y", name="kết quả")
+    pkg, _ = design(rep, w, env, data, "y", name="k\u1ebft qu\u1ea3")
     if pkg is None:
         return rep.done()
     train(rep, w, env, pkg, data, "y", epochs=4)
-    rc, text, pred = predict(w, env, pkg, data, "dự đoán.csv")
+    rc, text, pred = predict(w, env, pkg, data, "d\u1ef1 \u0111o\u00e1n.csv")
     rep.check(
         "predict.py writes a file with an accented name",
         rc == 0 and len(column(pred)) == 120,
         text[-300:],
     )
-    proj = folder / "dự án"
+    proj = folder / "d\u1ef1 \u00e1n"
     rc, text = lib.sh([D, "project", "new", str(proj), "--git"], env=env, cwd=str(w), timeout=300)
     rep.check(
         "project new in a folder with an accented name",
