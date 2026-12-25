@@ -151,7 +151,7 @@ def test_known_values_urls_and_emails_are_taken_out_and_code_is_kept(tmp_path, m
     assert "<mlflow>" in out and "<email>" in out and "win and window stay" in out
     # a Python source keeps what looks like an address: `a@b.mT` is a matrix product
     assert me.clean("y = a@b.mT", ".py") == "y = a@b.mT"
-    assert me.clean("owner alexandra@lab.example", ".py") == "owner <email>"
+    assert me.clean("x = 1  # alexandra@lab.example", ".py") == "x = 1  # <email>"
 
 
 def test_a_short_value_is_a_word_only_and_nothing_under_five_letters(monkeypatch):

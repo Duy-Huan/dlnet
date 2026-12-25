@@ -136,6 +136,11 @@ export async function viewProjectGit(main, rest, params) {
       const c = await api("GET", "/api/projects/conflicts" + query(path));
       conflictCard = h("section", { class: "card conflicts" }, h("h2", {}, t("git.conflicts")), h("p", { class: "warn" }, t("git.conflicts_lead")),
         c.files.map((f) => h("div", {}, h("h3", { class: "mono" }, f.path),
+          f.kind === "text" ? null : h("p", { class: "hint" }, t(f.kind === "whole" ? "git.whole_file" : "git.no_markers")),
+          f.kind === "text" ? null : h("div", { class: "row" }, (f.kind === "whole" ? CHOICES.slice(0, 2) : [["mine", "git.mark_resolved"]]).map(([choice, key]) => h("button", { type: "button", onclick: act(async () => {
+            await post("resolve", { path, file: f.path, choice });
+            await reload();
+          }) }, t(key)))),
           f.hunks.map((hk) => h("div", { class: "hunk" },
             h("div", { class: "two-sides" },
               h("div", {}, h("div", { class: "hint" }, t("git.side_mine", { label: hk.ours_label })), h("pre", { class: "code diff" }, hk.ours)),

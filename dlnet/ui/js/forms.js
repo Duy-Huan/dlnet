@@ -60,6 +60,36 @@ export function autoRunName(data) {
   return base + "-" + p(d.getMonth() + 1) + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes());
 }
 
+/** The budgets `--budget` takes: 90s, 5m, 1.5h, 1h30m, 300 (seconds) or 400ep (parse_budget_mode). */
+export const BUDGET_RE = /^(?:(?:\d+(?:\.\d+)?[hms])+|\d+(?:\.\d+)?(?:ep)?)$/i;
+const BUDGET_SECONDS = { s: 1, m: 60, h: 3600 };
+
+/** "1h30m" -> 5400 seconds; an epoch budget ("400ep") has no wall-clock length: null. */
+export function budgetSeconds(text) {
+  const s = String(text || "").trim().toLowerCase();
+  if (!BUDGET_RE.test(s) || s.endsWith("ep")) return null;
+  return [...s.matchAll(/(\d+(?:\.\d+)?)([hms]?)/g)].reduce((sum, m) => sum + Number(m[1]) * BUDGET_SECONDS[m[2] || "s"], 0);
+}
+
+/* The folders DLNet writes itself or keeps for code (Workspace.WRITE_PROTECTED): never offered as data. */
+export const OWN_FOLDERS = ["jobs", "runs", "trials", "sweeps", "studies", "benchmarks", "models", "chats", "novelty", "packs"];
+
+/** The files a form may offer: data/ first and asked for on its own (a workspace full of runs fills the
+ * listing before "data" comes), then the files the user put anywhere else in the workspace. */
+export async function userFiles() {
+  const ask = (folder) => tool("dlnet_files", { folder, depth: 4, limit: 1000 }).then((r) => r.entries.filter((e) => e.type === "file"));
+  const [data, all] = await Promise.all([ask("data").catch(() => []), ask(".")]);
+  const known = new Set(data.map((e) => e.path));
+  return [...data, ...all.filter((e) => !known.has(e.path) && !OWN_FOLDERS.includes(e.path.split("/")[0]))];
+}
+
+/** A path of the workspace the way the lists name it: a stored command holds absolute paths. */
+export function relPath(path, root) {
+  const full = String(path).replaceAll("\\", "/");
+  const base = String(root || "").replaceAll("\\", "/").replace(/\/$/, "") + "/";
+  return full.startsWith(base) ? full.slice(base.length) : path;
+}
+
 export const BASIC = ["data", "gt", "out", "budget", "topk", "papers", "paper_recipe"];
 
 /* the header of a CSV: the target column is chosen from it (DLNet cannot guess which one is the label) */

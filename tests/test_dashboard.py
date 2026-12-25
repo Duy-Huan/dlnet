@@ -479,7 +479,7 @@ def test_cancel_by_origin(ui, monkeypatch):
         {"job_id": "job-A", "origin": "mcp"},
         {"job_id": "job-B", "origin": "other", "owner": 4242},
     ]
-    monkeypatch.setattr(app, "jobs", lambda: rows)
+    monkeypatch.setattr(app, "jobs", lambda *_: rows)
     monkeypatch.setattr(app.mcp, "call", lambda t, a: {"status": "cancelled", "tool": t, **a})
     assert app.cancel("job-A") == {"status": "cancelled", "tool": "dlnet_cancel", "job_id": "job-A"}
     with pytest.raises(ServiceError, match="another DLNet process"):
@@ -714,7 +714,7 @@ def test_a_dead_mcp_server_is_a_clean_error_for_cancel(ui, monkeypatch):
     monkeypatch.setattr(srv.app.mcp, "running", lambda: True)
     srv.app.mcp.cfg = {"port": 1, "token": "t"}
     monkeypatch.setattr(
-        srv.app, "jobs", lambda: [{"job_id": "job-0101010101-abcdef", "origin": "mcp"}]
+        srv.app, "jobs", lambda *_: [{"job_id": "job-0101010101-abcdef", "origin": "mcp"}]
     )
     st, r = _req(port, "POST", "/api/job/cancel", {"id": "job-0101010101-abcdef"}, _tok(srv))
     assert st == 502 and "did not answer" in r["error"]

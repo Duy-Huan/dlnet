@@ -10,6 +10,7 @@ import http.client
 import json
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -29,6 +30,7 @@ from pathlib import Path
 import numpy as np
 
 from dlnet import cli, core, export, hparams, hsi_data, plugins, search
+from dlnet.cli_util import EXIT_DATA, CliError
 from dlnet.zoo.families import tabular_model as build_model
 from dlnet.zoo.ops_vec import TTLinear
 
@@ -5925,3 +5927,1389 @@ def test_bug_059_a_missing_pytest_names_the_environment_dlnet_can_make(source, h
     step = gate._tests_step(res, 60)
     assert "pytest is not installed in /usr/bin/python3" in step["message"]
     assert "pip install pytest" in step["fix"] and ("dlnet env setup" in step["fix"]) is hint
+
+
+# ------------------------------------------- BUG-060 / BUG-061: one scale for every split
+def _split_result(name, scores, splits=None, epochs=12, tests=None):
+    """A finalist whose run k scored `scores[k]` on split `splits[k]`."""
+    tests = tests or scores
+    r = {"cfg": {**_cfg(), "origin": name}, "epochs": epochs, "roles": ["top1"], "group": 0, "train_seconds": 1.0,
+         "n_splits": len(set(splits or [0])),
+         **search.summarize(scores, [{"score": t, "accuracy": t, "balanced_accuracy": t} for t in tests],
+                            splits, 3)}  # fmt: skip
+    return r
+
+
+def _references_on_three_splits():
+    """The SVM of Indian Pines: the split of the packages is much easier than the two others."""
+    return export.mean_reference(
+        [[{"name": n, "seconds": 0.1, "va": {"score": v[i], "accuracy": v[i], "balanced_accuracy": v[i]},
+           "te": {"score": v[i], "accuracy": v[i], "balanced_accuracy": v[i]}}
+          for n, v in (("svm", (0.34, 0.25, 0.22)), ("forest", (0.30, 0.31, 0.32)))]
+         for i in range(3)]
+    )  # fmt: skip
+
+
+def test_bug_060_a_reference_is_read_on_the_splits_a_model_ran_on():
+    """Was: top1 ran on split 0 only and met references averaged over splits 0, 1 and 2."""
+    refs = _references_on_three_splits()
+    assert [r["name"] for r in refs] == ["forest", "svm"]  # the mean over the three splits
+    on = export.reference_on(refs, [0])
+    assert [(r["name"], round(r["va"]["score"], 3)) for r in on] == [
+        ("svm", 0.34),
+        ("forest", 0.30),
+    ]
+    assert on[0]["te"]["score"] == pytest.approx(0.34)
+    two = {r["name"]: r["va"]["score"] for r in export.reference_on(refs, [0, 1])}
+    assert two["svm"] == pytest.approx(0.295) and two["forest"] == pytest.approx(0.305)
+    assert export.reference_on(refs, [2, 0, 1]) is refs  # every split once: the stored means
+    assert export.reference_on(refs, None) is refs  # nothing known about the runs
+    one = [{"name": "m", "seconds": 1.0, "va": {"score": 0.8}, "te": {"score": 0.6}}]
+    assert export.reference_on(one, [0, 0]) is one  # one split: nothing to choose
+
+
+def test_bug_060_the_verdict_and_the_leaderboard_use_the_splits_of_top1(tmp_path):
+    """Was: top1 with 0.345 on the easy split "beat" an SVM that scores 0.34 there."""
+    d = _tab_data(200)
+    top = _split_result("mlp", [0.345, 0.345], [0, 0])
+    export.export(tmp_path / "o", plugins.get_plugin("tabular"), d, {"task": "classification"}, [top],
+                  _references_on_three_splits(), 0)  # fmt: skip
+    board = json.loads((tmp_path / "o" / "leaderboard.json").read_text())
+    v = board["verdict"]
+    assert v["best_reference"] == "svm" and v["best_reference_val"] == pytest.approx(0.34)
+    assert v["val_margin"] == pytest.approx(0.005) and v["reference_splits"] == [0]
+    svm = next(r for r in board["reference"] if r["name"] == "svm")
+    assert svm["n_splits"] == 3 and [s["val"] for s in svm["splits"]] == [0.34, 0.25, 0.22]
+    assert svm["val"] == pytest.approx(0.27) and svm["splits"][0]["test"] == 0.34
+    md = (tmp_path / "o" / "leaderboard.md").read_text()
+    assert "mean over 3 splits" in md and "top1 ran on split 1 of 3" in md
+
+
+def test_bug_060_a_run_on_every_split_keeps_the_mean_reference(tmp_path):
+    d = _tab_data(200)
+    top = _split_result("mlp", [0.5, 0.4, 0.4], [0, 1, 2])
+    export.export(tmp_path / "o", plugins.get_plugin("tabular"), d, {"task": "classification"}, [top],
+                  _references_on_three_splits(), 0)  # fmt: skip
+    v = json.loads((tmp_path / "o" / "leaderboard.json").read_text())["verdict"]
+    assert v["best_reference"] == "forest" and "reference_splits" not in v
+    assert "top1 ran on split" not in (tmp_path / "o" / "leaderboard.md").read_text()
+
+
+def test_bug_061_models_on_different_splits_are_ranked_on_one_scale(tmp_path):
+    """Was: one run on the easy split (0.40) came before a model with 0.44 there and 0.35 on average."""
+    a = _split_result("good", [0.44, 0.32, 0.29], [0, 1, 2])
+    b = _split_result("lucky", [0.40], [0])
+    c = _split_result("mid", [0.42, 0.30], [0, 1])
+    order = search.final_order([b, c, a])
+    assert [r["cfg"]["origin"] for r in order] == ["good", "mid", "lucky"]
+    adj = {r["cfg"]["origin"]: r["val_adjusted"] for r in order}
+    # the splits differ by 0.12 and 0.15: b and c are what they would be over all three
+    assert adj["good"] == pytest.approx(0.35) and adj["mid"] == pytest.approx(0.33)
+    assert adj["lucky"] == pytest.approx(0.31)
+    search.assign_groups(order, ordered=True)
+    d = _tab_data(200)
+    search.annotate_noise(order, d)
+    for r in order:
+        r["roles"] = []
+    export.export(tmp_path / "o", plugins.get_plugin("tabular"), d, {"task": "classification"}, order,
+                  _references_on_three_splits(), 0)  # fmt: skip
+    rows = json.loads((tmp_path / "o" / "leaderboard.json").read_text())["top_k"]
+    assert [r["val_adjusted"] for r in rows] == [0.35, 0.33, 0.31]
+    assert rows[1]["runs"]["split"] == [0, 1] and rows[2]["runs"]["run"] == [0]
+    md = (tmp_path / "o" / "leaderboard.md").read_text()
+    assert "did not all run on the same splits" in md and "top3 0.31" in md
+
+
+def test_bug_061_equal_splits_or_unknown_splits_keep_the_plain_means():
+    a = _split_result("a", [0.4, 0.2], [0, 1])
+    b = _split_result("b", [0.5, 0.2], [0, 1])
+    old = {"val_adjusted": 9.0}  # of an earlier ordering
+    assert [r["cfg"]["origin"] for r in search.final_order([{**a, **old}, b])] == ["b", "a"]
+    assert not any("val_adjusted" in r for r in search.final_order([{**a, **old}, b]))
+    bare = {"cfg": {"origin": "x"}, "epochs": 12, "val_mean": 0.45}
+    assert search.same_split_scores([a, bare]) == [a["val_mean"], 0.45]
+    # no split in common and no third model that links them: the split effect cannot be known
+    lone = _split_result("c", [0.9], [2])
+    assert search.same_split_scores([a, lone]) == [a["val_mean"], 0.9]
+
+
+def test_bug_061_a_failed_run_keeps_the_numbers_of_the_others_in_place():
+    """Was: run 1 failed and run 2 was stored as run 1, so later comparisons paired other seeds."""
+    calls = []
+
+    def flaky(cfg, i, o):
+        calls.append(1)
+        if len(calls) == 2:
+            raise MemoryError("out of memory")
+        return build_model(cfg, i, o)
+
+    ran = []
+    folds = [_tab_data(seed=i) for i in range(3)]
+    vals, tests, _, n_splits = search.eval_runs(
+        _cfg(), folds, flaky, 1, 3, time.time() + 60, ran=ran
+    )
+    assert ran == [0, 2] and len(vals) == 2 and n_splits == 2
+    runs = search.summarize(vals, tests, ran, len(folds))["runs"]
+    assert runs["run"] == [0, 2] and runs["split"] == [0, 2]
+    from dlnet.paper.compare import paired_runs
+
+    top = {"run": [0, 1, 2], "test": [0.5, 0.9, 0.7]}
+    assert paired_runs({"run": [0, 2], "test": [0.6, 0.9]}, top) == pytest.approx(
+        {"n": 2, "diff": 0.15, "t": 3.0, "p": 0.2048}, abs=1e-3
+    )
+    assert paired_runs({}, {})["n"] == 0
+
+
+def test_bug_061_a_proposal_scored_on_fewer_runs_is_not_adopted(monkeypatch):
+    """Was: the budget ended after run 0 (the easy split) and its score met a mean over 3 splits."""
+    d = _tab_data()
+    res = [_split_result("mlp", [0.5, 0.2, 0.2], [0, 1, 2])]
+    monkeypatch.setattr(hparams, "estimate", lambda *a, **k: {"lr": 5e-3, "batch": 64, "wd": 2e-4})
+    monkeypatch.setattr(hparams, "_refine_cost", lambda r, d: (0.0, 0.0))
+    monkeypatch.setattr(hparams, "_estimate_epochs", lambda r, d: 0)
+    import dlnet.search
+
+    def one_run(*a, ran, **k):
+        ran.append(0)
+        return [0.9], [{"score": 0.9}], 0.0, 1
+
+    monkeypatch.setattr(dlnet.search, "eval_runs", one_run)
+    out = hparams.refine(res, d, build_model, time.time() + 60, log=lambda *_: None, folds=[d] * 3)
+    assert out[0]["hparams"]["adopted"] == "searched" and out[0]["n_seeds"] == 3
+    assert out[0]["hparams"]["skipped"] == "fewer runs"
+
+
+# --------------------------------------- BUG-060, BUG-062, BUG-063: `dlnet benchmark` / `study`
+def _bench_workspace(tmp_path, monkeypatch, **board):
+    """A workspace with one small package `runs/r/top1`, a data file, a network of the user and a
+    leaderboard; trials are records in a dict (nothing trains)."""
+    import types
+
+    from dlnet import benchmark, service
+
+    pkg = tmp_path / "runs" / "r" / "top1"
+    pkg.mkdir(parents=True)
+    (pkg / "train.py").write_text("")
+    (pkg / "config.yaml").write_text(json.dumps({"plugin": "tabular", "task": "classification", "arch": {
+        "lr": 1e-3, "wd": 0.0, "batch": 8}, "recipe": {"epochs": 2}}))  # fmt: skip
+    (tmp_path / "runs" / "r" / "leaderboard.json").write_text(
+        json.dumps({"top_k": [{"name": "top1", "n_splits": 1}], **board})
+    )
+    (tmp_path / "d.csv").write_text("a,y\n1,0\n")
+    (tmp_path / "net.py").write_text(
+        "from torch import nn\nclass Net(nn.Linear):\n    pass\n", encoding="utf-8"
+    )
+    store: dict = {}
+
+    def start(package, data, hp, title=""):
+        tid = f"tr-{len(store)}"
+        store[tid] = {"id": tid, "status": "running", "error": None, "seed": hp["seed"]}
+        return store[tid]
+
+    def cancel(tid):
+        store[tid]["status"] = "cancelled"
+
+    fake = types.SimpleNamespace(ws=service.Workspace(tmp_path), store=store, start=start, cancel=cancel,
+                                 get=lambda tid: store[tid], path=lambda tid: tmp_path / tid)  # fmt: skip
+    monkeypatch.setattr(benchmark.bm, "preflight", lambda *a, **k: {"ok": True})
+    monkeypatch.setattr(benchmark.bm, "measure", lambda pkg: {"params": 10, "flops": 20})
+    return benchmark.Benchmarks(fake), store
+
+
+def _bench(b, **kw):
+    return b.start(["net.py:Net"], ["runs/r"], "d.csv", {"target": "y"}, seeds=3, grid=(0.01,), slots=9,
+                   name="b", driver=False, **kw)  # fmt: skip
+
+
+THREE_SPLITS = {"name": "svm", "val": 0.27, "test": {"score": 0.3}, "n_splits": 3,
+                "splits": [{"val": 0.34, "test": 0.36}, {"val": 0.25, "test": 0.27}, {"val": 0.22, "test": 0.27}]}  # fmt: skip
+
+
+def _to_the_end(b, store, val):
+    """Let every trial succeed with `val` plus a small noise of its own until the benchmark ends."""
+    for _ in range(9):
+        for n, t in enumerate(store.values()):
+            if t["status"] == "running":
+                v = val + n * n * 37 % 11 / 1000
+                t.update(status="succeeded", seconds=1.0, epochs_done=2,
+                         final={"val": {"score": v}, "test": {"score": v}})  # fmt: skip
+        g = b.get("b")
+        if g["status"] != "running":
+            break
+    assert g["status"] == "done", g["error"]
+    return g
+
+
+def test_bug_060_a_benchmark_compares_a_reference_on_the_split_of_the_packages(
+    tmp_path, monkeypatch
+):
+    """Was: every network trained on one split, the SVM entered with its mean over three: a network
+    with 0.30 was "better" than an SVM that scores 0.34 on that split."""
+    b, store = _bench_workspace(tmp_path, monkeypatch, reference=[THREE_SPLITS])
+    _bench(b)
+    g = _to_the_end(b, store, 0.30)
+    svm = next(n for n in g["nets"] if n["kind"] == "reference")
+    assert (svm["val"], svm["test"]) == (0.34, 0.36)
+    row = next(r for r in g["analysis"]["rows"] if r["kind"] == "reference")
+    assert row["verdict"] == "worse" and -0.045 < row["delta"] < -0.03
+
+
+def test_bug_060_a_reference_of_an_older_run_with_several_splits_is_not_compared(
+    tmp_path, monkeypatch
+):
+    old = {k: v for k, v in THREE_SPLITS.items() if k in ("name", "val", "test")}
+    b, store = _bench_workspace(tmp_path, monkeypatch, reference=[old])
+    (tmp_path / "runs" / "r" / "reference").mkdir()
+    (tmp_path / "runs" / "r" / "reference" / "results.json").write_text(
+        json.dumps([{"name": "svm", "n_splits": 3}])
+    )
+    _bench(b)
+    g = _to_the_end(b, store, 0.30)
+    row = next(r for r in g["analysis"]["rows"] if r["kind"] == "reference")
+    assert row["verdict"] == "not compared" and row["delta"] is None and row["p"] is None
+    assert "mean over 3 splits" in row["words"] and "dlnet design" in row["words"]
+    cell = next(t for t in g["analysis"]["table"] if t["kind"] == "reference")
+    assert cell["val"] == {"mean": None, "sd": None, "n": 0} and cell["failed"] == {}
+    assert g["analysis"]["family"] == 1  # it takes no part in the Holm adjustment
+    assert any("No comparison for: svm" in h for h in g["analysis"]["headline"])
+    files = b.export("b")
+    md = (tmp_path / files["md"]).read_text(encoding="utf-8")
+    assert "svm: not compared: " in md and "Seeds that did not train" not in md
+    assert r"svm & classical reference" in (tmp_path / files["tex"]).read_text(encoding="utf-8")
+
+
+def test_bug_062_references_of_another_data_file_are_not_compared(tmp_path, monkeypatch):
+    """Was: `--data` could be another file than the one of the design; the networks were trained on
+    it and the stored score of the SVM, made on the old file, was compared without a word."""
+    from dlnet.project.manifest import file_digests
+
+    one = {"name": "svm", "val": 0.34, "test": {"score": 0.36}}
+    b, _ = _bench_workspace(tmp_path, monkeypatch, reference=[one])
+    board = tmp_path / "runs" / "r" / "leaderboard.json"
+    same = file_digests(data=tmp_path / "d.csv", gt=None)
+    assert list(same) == ["data"] and len(same["data"]) == 64
+    assert file_digests(data=tmp_path) == {}  # a folder has no digest
+
+    def reference(digests):
+        old = json.loads(board.read_text())
+        old["replay_info"] = {"data_sha256": digests}
+        board.write_text(json.dumps(old))
+        return b.baselines(["runs/r"], same)[1][0]
+
+    assert reference(same)["val"] == 0.34
+    other = reference({"data": "0" * 64, "gt": "1" * 64})
+    assert other["val"] is None and "another file" in other["error"]
+
+
+def test_bug_062_a_design_stores_the_digest_of_its_data(tabular_csv, tmp_path):
+    from dlnet.project.manifest import sha256_file
+
+    out = tmp_path / "out"
+    assert cli.main(["design", "--data", str(tabular_csv), "--target", "y", "--budget", "8ep", "--topk", "1",
+                     "--zoo", "0", "--per-family", "1", "--evolve", "0", "--no-proxies", "--hparams", "off",
+                     "--out", str(out)]) == 0  # fmt: skip
+    info = json.loads((out / "leaderboard.json").read_text())["replay_info"]
+    assert info["data_sha256"] == {"data": sha256_file(tabular_csv)}
+
+
+def test_bug_062_a_benchmark_never_mixes_the_results_of_two_data_files(tmp_path, monkeypatch):
+    """Was: the data file changed and the same command showed (or went on with) the old results."""
+    from dlnet.service import ServiceError
+
+    b, _store = _bench_workspace(tmp_path, monkeypatch)
+    _bench(b)
+    _bench(b)  # the same file: goes on
+    (tmp_path / "d.csv").write_text("a,y\n2,1\n")
+    with pytest.raises(ServiceError, match=r"d\.csv changed since .*never mixed"):
+        _bench(b)
+
+
+def test_bug_062_a_pack_is_not_made_with_a_data_file_that_changed(tmp_path):
+    """Was: the pack found the data by its name and stored the hash of the file as it is now, so a
+    pack of old results named data they were not made with."""
+    from dlnet import pack
+    from dlnet.project.manifest import sha256_file
+    from dlnet.service import ServiceError
+
+    data = tmp_path / "d.csv"
+    data.write_text("a,y\n1,0\n")
+    made_with = {"data": sha256_file(data)}
+    assert (
+        pack.data_entries({"data": data}, tmp_path / "o", False, made_with)[0]["sha256"]
+        == made_with["data"]
+    )
+    data.write_text("a,y\n2,1\n")
+    with pytest.raises(
+        ServiceError, match=r"d\.csv is not the file the results were made with"
+    ) as exc:
+        pack.data_entries({"data": data}, tmp_path / "o", False, made_with)
+    assert exc.value.error_id == "E-DATA-MISSING"
+    assert pack.data_entries(
+        {"data": data}, tmp_path / "o", False, None
+    )  # a run that stored no hash
+
+
+def test_bug_063_a_failed_benchmark_tries_again_what_did_not_train(tmp_path, monkeypatch):
+    """Was: after a passing cause (disk full, GPU taken) the same command failed at once: the failed
+    trainings and "no learning rate of the grid trained" were kept."""
+    b, store = _bench_workspace(tmp_path, monkeypatch)
+    _bench(b)
+    first = dict(store)
+    for i, t in enumerate(store.values()):  # yours fails, the baseline trains
+        t.update(status="failed", error="No space left on device")
+        if i:
+            t.update(status="succeeded", seconds=1.0, epochs_done=2, final={"val": {"score": 0.5}})
+    g = b.get("b")
+    assert g["status"] == "failed" and next(n for n in g["nets"] if n["id"] == "original")["error"]
+    for t in store.values():
+        if t["status"] == "running":
+            t["status"] = "cancelled"
+    before = set(store)
+    g = _bench(b)
+    assert g["status"] == "running" and not any(n.get("error") for n in g["nets"])
+    again = [it for it in g["items"] if it["trial"] and it["trial"] not in before]
+    assert {(it["variant"], it["phase"]) for it in again} >= {("original", "tune")}
+    kept = next(it for it in g["items"] if it["variant"] == "b1" and it["phase"] == "tune")
+    assert kept["trial"] in first  # what finished is not trained twice
+    _to_the_end(b, store, 0.6)
+
+
+def test_bug_064_the_known_network_that_is_identical_is_named_among_many_of_its_structure():
+    """Was: the nearest networks were cut to three by their structure alone, so with four known
+    networks of one structure (other widths) the identical one could be left out, and the check did
+    not say that the design exists already."""
+    from dlnet import novelty
+
+    def spec(width):
+        return [{"op": "linear", "out": width}, {"op": "act"}, {"op": "linear", "out": 2}]
+
+    entries = [novelty._entry("run", f"run:r{w}", f"r{w}/top1", spec(w), run=f"r{w}", rank=1)
+               for w in (8, 16, 32, 64, 128)]  # fmt: skip
+    info = {"entries": 5, "bytes": 0, "date": None, "skipped": [], "files": 5}
+    idx = novelty.Index({"run": {"info": info, "entries": entries}}, [], 0.0)
+    # by name r8 is the last of the five
+    out = novelty.check(spec(8), idx)
+    assert out["identical_to"] == "r8/top1" and out["nearest"][0]["name"] == "r8/top1"
+    assert len(out["nearest"]) == novelty.TOP
+    assert "equal `r8/top1`" in out["statement"]
+    assert novelty.check(spec(256), idx)["identical_to"] is None
+
+
+@pytest.mark.parametrize(
+    ("system", "line"),
+    [
+        ("linux", "dlnet design --data 'my data/a b.csv' --target 'land cover' --budget 10m"),
+        ("win32", 'dlnet design --data "my data/a b.csv" --target "land cover" --budget 10m'),
+    ],
+)
+def test_bug_065_the_commands_dlnet_start_prints_can_be_copied(monkeypatch, capsys, system, line):
+    """Was: a path or a column name with a space was printed without quotes, so the next command
+    that the first run proposes stopped at "unrecognized arguments"."""
+    from types import SimpleNamespace
+
+    from dlnet import cli_util, start
+
+    monkeypatch.setattr(cli_util.sys, "platform", system)
+    board = {"metric": "accuracy", "top_k": []}
+    start._results(SimpleNamespace(json=False, out="o"), board, Path("o/run"), Path("my data/a b.csv"),
+                   "land cover")  # fmt: skip
+    assert line in capsys.readouterr().out
+
+
+# ------------------------------------------- BUG-066: `dlnet pack` took out ordinary words
+def test_bug_066_ordinary_settings_are_not_private_text(tmp_path, monkeypatch):
+    """Was: `dlnet mlflow set URL --experiment dlnet` made every pack hold `from <mlflow> import core`,
+    and MLFLOW_TRACKING_INSECURE_TLS=false turned `"dirty": false` into `"dirty": <mlflow>`."""
+    from dlnet import mlflow_cli
+    from dlnet.pack_private import Private
+
+    monkeypatch.setenv("MLFLOW_TRACKING_INSECURE_TLS", "false")
+    monkeypatch.setenv("MLFLOW_HTTP_REQUEST_TIMEOUT", "12000")
+    monkeypatch.setenv("MLFLOW_EXPERIMENT_ID", "4711471147")
+    monkeypatch.setenv("GOOGLE_AUTH_ENABLED", "False")
+    monkeypatch.setenv("MAX_OUTPUT_TOKENS", "64000")
+    monkeypatch.setenv("MLFLOW_TRACKING_USERNAME", "huanlab")
+    mlflow_cli.configure(
+        tmp_path,
+        {"uri": "http://minipc.example:5000", "experiment": "dlnet", "token": "mlf-0123"},
+    )
+    me = Private.collect([tmp_path], tmp_path)
+    plain = '{"dirty": false, "epochs": 12000, "n": 64000, "id": 4711471147, "dlnet": "2.19.0"}'
+    assert me.clean(plain, ".json") == plain
+    assert me.clean("from dlnet import core\n", ".py") == "from dlnet import core\n"
+    text = me.clean("huanlab at http://minipc.example:5000 with mlf-0123")
+    assert text == "<mlflow> at <mlflow> with <mlflow>"
+
+
+def test_bug_066_a_user_name_that_is_also_a_name_in_the_code_leaves_the_code_alone(tmp_path):
+    """Was: for a user called "student" the pack changed `student = Net()` to `<user> = Net()`."""
+    from dlnet.pack_private import Private
+
+    me = Private()
+    me.add("student", "<user>")
+    code = "\x0cdef load_student(student):\n    return student.x  # by student\n\nHOME = '/data/student/a'\n"
+    out = me.clean(code, ".py")
+    assert out == (
+        "\x0cdef load_student(student):\n    return student.x  # by <user>\n\nHOME = '/data/<user>/a'\n"
+    )
+    compile(out, "x.py", "exec")
+    (tmp_path / "x.py").write_text(out)
+    assert me.leaks(tmp_path) == [] and me.found_in(out, ".py") == []
+    (tmp_path / "x.py").write_text(code)
+    assert me.leaks(tmp_path) == ["x.py (<user>)"] and me.found_in(code, ".py") == ["<user>"]
+    broken = "student = (\n"  # not Python after all: cleaned like any text
+    assert me.clean(broken, ".py") == "<user> = (\n"
+    assert me.clean('{"by": "student"}', ".json") == '{"by": "<user>"}'
+
+
+# ------------------------------- BUG-067: a client of the MCP server could plant code and read tokens
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".env/dlnet-env.json",  # the container: DLNet puts /workspace/.env first on its import path
+        ".env/torch/__init__.py",
+        ".git/hooks/pre-commit",
+        ".git/config",
+        "paper/.git/hooks/post-merge",
+        ".claude/settings.json",  # hooks of the agent `dlnet chat` starts in this folder
+        ".mcp.json",
+        ".dlnet/registry/worktrees.json",
+        ".dlnet/worktrees/E001/.git",
+        "Packs/x/reproduce.py",  # the same folder as packs/ on Windows and macOS
+        "RUNS/r/top1/train.py",
+    ],
+)
+def test_bug_067_a_client_cannot_write_what_runs_by_itself(tmp_path, path):
+    """Was: only the visible folders DLNet writes were closed; `.env` (torch of the container),
+    `.git` and `.claude` (hooks) could be written, so a client could run its own code."""
+    from dlnet import service
+
+    ws = service.Workspace(tmp_path)
+    with pytest.raises(service.ServiceError, match="cannot be written"):
+        ws.write(path, b"x")
+    with pytest.raises(service.ServiceError, match="cannot be written"):
+        ws.write_chunk(path, b"x")
+    assert not (tmp_path / path).exists()
+    assert service.Workspace(tmp_path, sandbox=False).write(path, b"x")["bytes"] == 1
+
+
+def test_bug_067_an_agent_still_writes_its_experiment_and_the_data(tmp_path):
+    from dlnet import service
+
+    ws = service.Workspace(tmp_path)
+    for path in ("data/a.csv", "notes.md", ".gitignore", ".agents/memory.md",
+                 ".dlnet/worktrees/E001/src/net.py", ".dlnet/worktrees/E001/.agents/memory.md"):  # fmt: skip
+        assert ws.write(path, b"x")["path"] == path
+
+
+def test_bug_067_the_folder_of_the_torch_build_is_closed_wherever_it_is(tmp_path, monkeypatch):
+    from dlnet import service
+
+    monkeypatch.setenv("DLNET_ENV_DIR", str(tmp_path / "torch-here"))
+    monkeypatch.setenv("DLNET_GPU_ENV", str(tmp_path / "gpu-here"))
+    ws = service.Workspace(tmp_path)
+    assert ws.write_protected(tmp_path / "torch-here" / "torch" / "x.py")
+    assert ws.write_protected(tmp_path / "gpu-here")
+    assert not ws.write_protected(tmp_path / "torch-here-too.csv")
+
+
+def test_bug_067_an_archive_leaves_the_private_files_out(tmp_path):
+    """Was: `dlnet_archive jobs` zipped jobs/ide.token and jobs/dashboard.json, which no client may
+    read, into a file every client may read."""
+    import zipfile
+
+    from dlnet import service
+
+    ws = service.Workspace(tmp_path)
+    (tmp_path / "jobs" / "ide.token").write_text("secret")
+    (tmp_path / "jobs" / "job-1.log").write_text("fine")
+    chat = tmp_path / "chats" / "c1"
+    chat.mkdir(parents=True)
+    (chat / "meta.json").write_text("{}")
+    (chat / "messages.jsonl").write_text("{}")
+    outside = tmp_path.parent / f"{tmp_path.name}-outside.txt"
+    outside.write_text("not in the workspace")
+    (tmp_path / "jobs" / "link.txt").symlink_to(outside)
+
+    def names(folder):
+        with zipfile.ZipFile(tmp_path / ws.archive(folder)["path"]) as z:
+            return sorted(z.namelist())
+
+    assert names("jobs") == ["jobs/.gitignore", "jobs/job-1.log"]
+    assert names("chats") == ["chats/c1/messages.jsonl"]
+    assert "jobs/ide.token" in _open_names(service, tmp_path)
+
+
+def _open_names(service, root):
+    """The archive of a server without the sandbox: every client is trusted there."""
+    import zipfile
+
+    with zipfile.ZipFile(
+        root / service.Workspace(root, sandbox=False).archive("jobs")["path"]
+    ) as z:
+        return z.namelist()
+
+
+@pytest.mark.parametrize("out", ["data/t.csv", "runs/r/top1_x/config.yaml", "preds"])
+def test_bug_067_predictions_do_not_replace_the_data(tmp_path, monkeypatch, out):
+    """Was: `dlnet_predict` with `out` = the data file replaced the data with the predictions; a name
+    that does not end in .npy or .csv was reported, but numpy wrote `<name>.npy`."""
+    from dlnet import manifest, mcp_tools, service
+
+    pkg = tmp_path / "runs" / "r" / "top1_x"
+    pkg.mkdir(parents=True)
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "t.csv").write_text("a,b\n1,2\n")
+    for name in ("config.yaml", "model.pt", "predict.py"):
+        (pkg / name).write_text("{}")
+    monkeypatch.setattr(manifest, "verify", lambda p: None)
+    svc = mcp_tools.Service(tmp_path)
+    try:
+        with pytest.raises(service.ServiceError, match="`out`"):
+            svc.call(
+                "dlnet_predict", {"package": "runs/r/top1_x", "data": "data/t.csv", "out": out}
+            )
+    finally:
+        svc.close()
+    assert (tmp_path / "data" / "t.csv").read_text() == "a,b\n1,2\n"
+
+
+def test_bug_067_predict_py_names_the_file_it_wrote():
+    """Was: `python predict.py --out preds` printed `-> preds` and wrote `preds.npy`."""
+    code = Path(export.__file__).read_text(encoding="utf-8")
+    assert (
+        code.count('a.out += "" if a.out.endswith(".npy") else ".npy"')
+        == code.count("np.save(a.out")
+        == 2
+    )
+
+
+# ------------------------------------------------ BUG-068: the dashboard showed another state than the run
+def _page(name):
+    return (Path(export.__file__).parent / "ui" / "js" / name).read_text(encoding="utf-8")
+
+
+def test_bug_068_the_progress_of_a_regression_run_moves():
+    """Was: the page read `best val=` without a sign. The score of a regression is -RMSE, so the bar
+    of every regression, forecast and reconstruction run stayed at rung 0."""
+    pattern = re.search(r"const b = /(.+)/\.exec\(line\)", _page("pages/run.js")).group(1)
+    said = Path(search.__file__).read_text(encoding="utf-8")
+    assert (
+        "[search] rung {r + 1} ({ep} ep): kept {len(alive)}; best val={alive[0]['val0']:.4f}"
+        in said
+    )
+    for best in (-0.4321, 0.95, -12.0):
+        m = re.search(pattern, f"[search] rung 2 (12 ep): kept 3; best val={best:.4f}")
+        assert m and [float(x) for x in m.groups()] == [2, 12, 3, best]
+
+
+@pytest.mark.parametrize(
+    "text", ["10m", "90s", "300", "1h30m", "1.5h", "2.5m", "400ep", "2H", "m", "10 m", "1h30", "5d", "ep", ""]
+)  # fmt: skip
+def test_bug_068_the_form_takes_the_budgets_of_the_command(text):
+    """Was: 1h30m, 1.5h and 300 were refused in the form, also after "Start again with these settings"."""
+    from dlnet import cli_util
+
+    pattern = re.search(r"export const BUDGET_RE = /(.+)/i;", _page("forms.js")).group(1)
+    try:
+        cli_util.parse_budget_mode(text)
+        good = True
+    except cli_util.CliError:
+        good = False
+    assert bool(re.search(pattern, text, re.IGNORECASE)) is good
+
+
+def test_bug_068_the_reference_row_is_the_one_of_the_verdict():
+    """Was: the page showed the best mean over all splits, the verdict compares on the splits of the
+    first model; and a reference without a score came first when the scores are negative."""
+
+    def ref(name, val, test):
+        return {"name": name, "va": {"score": val}, "te": {"score": test}}
+
+    top = {"val_mean": -0.5, "val_std": 0.0, "test": {"score": -0.6}}
+    v = export.verdict(top, [ref("ridge", -0.7, -0.9), ref("forest", -0.8, -0.7)], 100, "regression",
+                       "neg_rmse", 100)  # fmt: skip
+    assert (v["best_reference"], v["best_reference_val"], v["best_reference_test"]) == (
+        "ridge",
+        -0.7,
+        -0.9,
+    )
+    page = _page("pages/run.js")
+    assert "best_reference_val" in page and "best_reference_test" in page
+    assert "(c.val || 0) - (a.val || 0)" not in page
+
+
+def test_bug_068_the_data_lists_leave_out_what_dlnet_wrote():
+    """Was: only runs/ was left out, so a file of jobs/, packs/ or benchmarks/ was offered as data and,
+    first in the alphabet, chosen; in a big workspace the listing was full before data/ came."""
+    from dlnet.service import Workspace
+
+    own = re.search(r"export const OWN_FOLDERS = \[([^\]]+)\]", _page("forms.js")).group(1)
+    assert set(re.findall(r'"(\w+)"', own)) == set(Workspace.WRITE_PROTECTED)
+    for page in ("home", "new", "first_run"):
+        code = _page(f"pages/{page}.js")
+        assert "userFiles()" in code and 'startsWith("runs/")' not in code, page
+
+
+def test_bug_068_a_form_shows_the_file_it_will_use():
+    """Was: "Start again with these settings" filled the form with the absolute path of the old command,
+    which is in no list: the form showed the first file and ran the old one. "More options" of Home
+    kept the file that was chosen when the page opened."""
+    new, home, first = _page("pages/new.js"), _page("pages/home.js"), _page("pages/first_run.js")
+    for key in ("data", "gt", "papers"):
+        assert re.search(rf"if \(v\.{key}\).*relPath\(", new), key
+    draw = home[home.index("function drawData()") : home.index("async function take")]
+    assert "more.href" in draw
+    assert (
+        first.count("onchange = changed") == 3
+    )  # another sample, file or target: step 2 is open again
+
+
+def test_bug_068_the_design_tool_takes_the_budgets_of_the_command(tmp_path):
+    """Was: `dlnet_design` (also behind the form of the dashboard) refused 1h30m and 300, and started a
+    job that could only fail for 0m."""
+    from dlnet import mcp_tools, service
+
+    svc = mcp_tools.Service(tmp_path, max_budget="1h30m")
+    try:
+        assert svc.max_seconds == 5400 and svc.max_epochs == mcp_tools.MAX_EPOCHS
+        for good in ("1h30m", "300", "1.5h", "400ep"):
+            svc._check_budget(good)
+        with pytest.raises(service.ServiceError, match="over this server's limit"):
+            svc._check_budget("1h31m")
+        for bad in ("0m", "soon"):
+            with pytest.raises(service.ServiceError, match="bad --budget"):
+                svc._check_budget(bad)
+    finally:
+        svc.close()
+    assert mcp_tools.Service(tmp_path, max_budget="50EP").max_epochs == 50
+
+
+# ------------------------------ BUG-069: the dashboard did not know the runs of the MCP server's jobs
+def _dashboard(root):
+    from dlnet.ui_app import App
+
+    return App(root, 0)
+
+
+def _job_file(app, n, **kw):
+    """The state file of a job, as another server on this workspace writes it."""
+    job = {"id": f"job-{n:010d}-abcdef", "kind": "design", "title": "t", "status": "running", "argv": ["x"],
+           "created": float(n), "started": float(n), "owner": os.getppid(), **kw}  # fmt: skip
+    (app.ws.root / "jobs" / f"{job['id']}.json").write_text(json.dumps(job))
+    return job["id"]
+
+
+def test_bug_069_a_run_of_an_ai_agent_is_shown_as_running(tmp_path):
+    """Was: Results knew only the jobs the dashboard started itself. A design that an AI client started
+    through the MCP server was "empty" while it ran, and could be moved to the trash."""
+    from dlnet import service
+
+    app = _dashboard(tmp_path)
+    try:
+        for name in ("agent", "unfolded"):
+            (tmp_path / "runs" / name).mkdir()
+        jid = _job_file(app, 5, out="runs/agent")
+        _job_file(app, 6, out="runs/unfolded", kind="cli", status="succeeded")
+        (tmp_path / "jobs" / f"{jid}.log").write_text("[search] 9 candidates, rungs=(4, 12)\n")
+        rows = {r["name"]: r for r in app.runs()}
+        assert rows["agent"]["status"] == "running" and rows["agent"]["job_id"] == jid
+        assert "9 candidates" in rows["agent"]["progress"]
+        assert rows["unfolded"]["status"] == "succeeded"
+        assert app.run_detail("agent")["log"] == ["[search] 9 candidates, rungs=(4, 12)"]
+        with pytest.raises(service.ServiceError, match="still running"):
+            app.trash("agent")
+    finally:
+        app.svc.close()
+
+
+def test_bug_069_a_running_job_never_drops_out_of_the_list(tmp_path):
+    """Was: the newest 200 jobs were listed. A long design was missing once 200 newer jobs (the trials of
+    a sweep) had been made, and an older log was an "unknown job"."""
+    app = _dashboard(tmp_path)
+    try:
+        old = _job_file(app, 1, status="succeeded")
+        runs = _job_file(app, 2)
+        for n in range(10, 215):
+            _job_file(app, n, status="succeeded")
+        listed = [j["job_id"] for j in app.jobs()]
+        assert runs in listed and old not in listed and len(listed) == 201
+        (tmp_path / "jobs" / f"{old}.log").write_text("hello\n")
+        assert app.job_log(old)["text"] == "hello\n"
+    finally:
+        app.svc.close()
+
+
+# ----------------------------------------------------- BUG-070: a sweep refused weight decay 0
+def test_bug_070_a_sweep_can_try_no_weight_decay():
+    """Was: "wd: '0' must be above 0", although `dlnet trials start --wd 0` trains without weight decay
+    and "none" is the first value to compare with. A seed below 0 was taken and failed in every trial."""
+    from dlnet import service, sweep
+
+    assert sweep.parse_space("wd=0,0.01 seed=0,1") == {"wd": [0.0, 0.01], "seed": [0, 1]}
+    for bad, why in (("lr=0", "above 0"), ("batch=0", "above 0"), ("wd=-0.1", "0 or more"),
+                     ("seed=-1", "0 or more")):  # fmt: skip
+        with pytest.raises(service.ServiceError, match=why):
+            sweep.parse_space(bad)
+
+
+# --------------------- BUG-071: the weights of a new design were held back by the score of the old one
+def _finished_trial(root, n, package, val, weights="w"):
+    """The folder of a trial that succeeded with the best validation score `val`."""
+    tid = f"tr-261225-0000{n:02d}-abcd"
+    d = root / "trials" / tid
+    (d / "package").mkdir(parents=True)
+    (d / "package" / "model.pt").write_text(weights)
+    (d / "metrics.jsonl").write_text(json.dumps({"epoch": 1, "val": val}) + "\n")
+    (d / "trial.json").write_text(
+        json.dumps({"id": tid, "status": "succeeded", "package": package})
+    )
+    return tid
+
+
+def test_bug_071_a_design_made_again_gets_its_own_weights(tmp_path):
+    """Was: the best score promoted into a package was remembered by the package's path. A design run
+    again into the same folder (other data, other split) has new packages without weights; their
+    training "did not beat" the score of the old package, so model.pt never came."""
+    from dlnet import manifest, service, trials
+
+    t = trials.Trials(service.Workspace(tmp_path))
+    pkg = tmp_path / "runs" / "r" / "top1_x"
+    pkg.mkdir(parents=True)
+
+    def design(text):
+        (pkg / "model.py").write_text(text)
+        manifest.seal(pkg)
+
+    design("a = 1\n")
+    assert t.promote(_finished_trial(tmp_path, 1, "runs/r/top1_x", 0.9), force=False)["promoted"]
+    skipped = t.promote(_finished_trial(tmp_path, 2, "runs/r/top1_x", 0.8, "worse"), force=False)
+    assert "does not beat" in skipped["skipped"] and (pkg / "model.pt").read_text() == "w"
+    (pkg / "model.pt").unlink()  # the design again, the same network: a package without weights
+    assert t.promote(_finished_trial(tmp_path, 3, "runs/r/top1_x", 0.7, "again"), force=False)[
+        "promoted"
+    ]
+    design("a = 2\n")  # another network under the same name, weights trained by hand
+    assert t.promote(_finished_trial(tmp_path, 4, "runs/r/top1_x", 0.6, "new"), force=False)[
+        "promoted"
+    ]
+    assert (pkg / "model.pt").read_text() == "new"
+
+
+# ------------------- BUG-072: the dashboard and the MCP server both started the next trial of a sweep
+def test_bug_072_two_servers_do_not_start_the_same_trial(tmp_path):
+    """Was: the lock of a sweep, a study and a benchmark held between the threads of one process only.
+    The Lab page of the dashboard and the MCP server that runs the sweep both move it on."""
+    import threading
+
+    from dlnet import service, study, sweep
+
+    class Slow:  # the trials of one process: a start takes a moment, as copying a package does
+        def __init__(self):
+            self.ws, self.jobs = service.Workspace(tmp_path), None
+
+        def start(self, *a, **kw):
+            time.sleep(0.4)
+            made.append(1)
+            return {"id": f"tr-{len(made)}", "status": "running"}
+
+        def get(self, tid):
+            return {"id": tid, "status": "running", "best_val": None}
+
+    sid = "sw-261225-000000-abcd"
+    state = {"id": sid, "status": "running", "backends": ["local"], "local_slots": 1, "data": "data/x.csv",
+             "promote_best": False,
+             "items": [{"package": "runs/r/p", "hparams": {}, "trial": None, "error": None, "backend": None}]}  # fmt: skip
+    (tmp_path / "sweeps" / sid).mkdir(parents=True)
+    (tmp_path / "sweeps" / sid / "sweep.json").write_text(json.dumps(state))
+    (tmp_path / "studies" / "st").mkdir(parents=True)
+    state = {"id": "st", "status": "running", "slots": 1, "data": "data/x.csv", "hparams": {},
+             "items": [{"variant": "v", "seed": 0, "trial": None, "error": None, "attempts": 0}]}  # fmt: skip
+    (tmp_path / "studies" / "st" / "state.json").write_text(json.dumps(state))
+    for made, servers, name in (([], [sweep.Sweeps(Slow()) for _ in range(2)], sid),
+                                ([], [study.Studies(Slow()) for _ in range(2)], "st")):  # fmt: skip
+        threads = [threading.Thread(target=s.advance, args=(name,)) for s in servers]
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join()
+        assert len(made) == 1, name
+
+
+def test_bug_072_a_trial_of_a_server_that_is_gone_can_be_stopped(tmp_path):
+    """Was: "runs in another process: stop it there", also when that process had ended."""
+    from dlnet import service, trials
+
+    ws = service.Workspace(tmp_path)
+    tid = _finished_trial(tmp_path, 9, "runs/r/p", 0.5)
+    job = "job-0000000009-abcdef"
+    rec = {"id": tid, "status": "running", "package": "runs/r/p", "job_id": job}
+    (tmp_path / "trials" / tid / "trial.json").write_text(json.dumps(rec))
+    (tmp_path / "jobs" / f"{job}.json").write_text(json.dumps(
+        {"id": job, "kind": "train", "status": "running", "owner": 2**22 + 5, "created": 1.0}))  # fmt: skip
+    jobs = service.Jobs(ws, 1)
+    try:
+        jobs.jobs.clear()  # it was started after this server
+        (tmp_path / "jobs" / f"{job}.json").write_text(json.dumps(
+            {"id": job, "kind": "train", "status": "running", "owner": 2**22 + 5, "created": 1.0}))  # fmt: skip
+        assert trials.Trials(ws, jobs).cancel(tid)["status"] == "lost"
+    finally:
+        jobs.shutdown()
+
+
+# ------------------------------------ BUG-073: MATLAB 7.3 files and cubes with NaN had no usable message
+def _mat73(path):
+    """The first bytes of a file MATLAB writes with `save -v7.3`: scipy sees the version and refuses."""
+    head = b"MATLAB 7.3 MAT-file, Platform: GLNXA64, Created on: Mon Jan  1 00:00:00 2024 HDF5 schema 1.00 ."
+    path.write_bytes(
+        head.ljust(124) + b"\x00\x02IM" + b"\0" * 384 + b"\x89HDF\r\n\x1a\n" + b"\0" * 2000
+    )
+    return path
+
+
+def _mat_readers():
+    from dlnet import hsi_sr_data
+    from dlnet.toolbox.hsi import io
+
+    return hsi_data.read_mat, hsi_sr_data.read_mat, io.read_mat
+
+
+@pytest.mark.parametrize("which", [0, 1, 2])
+def test_bug_073_a_matlab_73_file_says_how_to_convert_it(tmp_path, monkeypatch, which):
+    """Was: a traceback that ends with "Please use HDF reader for matlab v7.3 files"."""
+    monkeypatch.setitem(sys.modules, "h5py", None)  # not installed
+    with pytest.raises(ValueError, match=r"MATLAB 7\.3.*h5py.*'-v7'"):
+        _mat_readers()[which](_mat73(tmp_path / "Houston.mat"))
+
+
+@pytest.mark.parametrize("which", [0, 1, 2])
+def test_bug_073_a_matlab_73_file_is_read_with_h5py(tmp_path, monkeypatch, which):
+    """HDF5 keeps the axes of MATLAB in the reverse order; groups and texts are no arrays."""
+    from types import SimpleNamespace
+
+    cube = np.arange(2 * 3 * 4, dtype=float).reshape(2, 3, 4)
+
+    class File(dict):
+        def __init__(self, path, mode):
+            assert mode == "r" and str(path).endswith("Houston.mat")
+            super().__init__({"cube": cube.T, "gt": np.eye(2, 3).T, "#refs#": SimpleNamespace(),
+                              "names": np.array([b"a"], dtype=object)})  # fmt: skip
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return None
+
+    monkeypatch.setitem(sys.modules, "h5py", SimpleNamespace(File=File))
+    got = _mat_readers()[which](_mat73(tmp_path / "Houston.mat"))
+    assert sorted(got) == ["cube", "gt"] and np.array_equal(got["cube"], cube)
+
+
+def test_bug_073_other_matlab_files_are_read_as_before(tmp_path):
+    from scipy.io import savemat
+
+    cube, gt = np.random.default_rng(0).random((6, 5, 4)), np.arange(30).reshape(6, 5) % 3
+    savemat(
+        tmp_path / "s.mat", {"a": cube, "b": cube + 1, "gt": gt, "other": gt + 1, "note": "text"}
+    )
+    got, labels = hsi_data.load(str(tmp_path / "s.mat"), None, "b", "gt")
+    assert np.allclose(got, cube + 1) and np.array_equal(labels, gt)
+    assert np.allclose(hsi_data.load_cube(str(tmp_path / "s.mat"), "a"), cube)
+
+
+def test_bug_073_the_three_readers_are_one():
+    """hsi_data.py, hsi_sr_data.py and the toolbox module are copied into packages and projects on their
+    own, so each has the reader."""
+    import inspect
+
+    assert len({inspect.getsource(f) for f in _mat_readers()}) == 1
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf])
+def test_bug_073_a_cube_with_nan_says_where(tmp_path, capsys, bad):
+    """Was: "Eigenvalues did not converge. Check that the file is complete and has a header row"."""
+    cube, gt = np.ones((40, 40, 6), dtype=np.float32), np.ones((40, 40), dtype=int)
+    gt[:, 20:] = 2
+    cube[3, 4, 5] = cube[3, 4, 1] = bad
+    np.savez(tmp_path / "scene.npz", cube=cube, gt=gt)
+    argv = ["design", "--data", str(tmp_path / "scene.npz"), "--plugin", "hsi", "--budget", "1s",
+            "--out", str(tmp_path / "o")]  # fmt: skip
+    with pytest.raises(CliError) as e:
+        cli.main(argv)
+    assert e.value.code == EXIT_DATA
+    err = capsys.readouterr().err
+    assert (
+        "2 values that are NaN or infinite in 1 pixel(s), the first at row 3, column 4, band 1"
+        in err
+    )
+    assert "header row" not in err and "labelled rows" not in err and "0 = unlabelled" in err
+    np.savez(tmp_path / "scene.npz", cube=cube)
+    with pytest.raises(ValueError, match="NaN or infinite"):
+        hsi_data.load_cube(str(tmp_path / "scene.npz"))
+
+
+# ------------------------------------ BUG-074: data nobody can learn from ended in a traceback
+def _bad_table(tmp_path, **columns):
+    import pandas as pd
+
+    rng = np.random.default_rng(0)
+    frame = pd.DataFrame(
+        {"a": rng.normal(size=60), "b": rng.normal(size=60), "y": np.arange(60) % 2}
+    )
+    frame = frame.assign(**columns)
+    frame.to_csv(tmp_path / "t.csv", index=False)
+    return tmp_path / "t.csv"
+
+
+def _design_says(data, tmp_path, capsys, *more) -> str:
+    argv = ["design", "--data", str(data), "--budget", "1ep", "--out", str(tmp_path / "o"), *more]
+    with pytest.raises(CliError) as e:
+        cli.main(argv)
+    assert e.value.code == EXIT_DATA
+    return capsys.readouterr().err
+
+
+def test_bug_074_a_table_with_one_class(tmp_path, capsys):
+    """Was: "This solver needs samples of at least 2 classes in the data" under a traceback."""
+    err = _design_says(_bad_table(tmp_path, y=0), tmp_path, capsys, "--target", "y")
+    assert "every sample has the same label (0)" in err
+
+
+def test_bug_074_a_target_with_infinite_values(tmp_path, capsys):
+    y = np.random.default_rng(1).normal(size=60)
+    y[7] = np.inf
+    err = _design_says(_bad_table(tmp_path, y=y), tmp_path, capsys, "--target", "y")
+    assert "the target has 1 value that is NaN or infinite, the first in sample 8" in err
+
+
+def test_bug_074_a_table_that_is_only_the_target(tmp_path, capsys):
+    """Was: "No objects to concatenate"."""
+    (tmp_path / "t.csv").write_text("y\n" + "\n".join(str(i % 2) for i in range(60)) + "\n")
+    err = _design_says(tmp_path / "t.csv", tmp_path, capsys, "--target", "y")
+    assert "has no column besides the target" in err
+
+
+@pytest.mark.parametrize("labels", ["regression", "classification"])
+def test_bug_074_arrays_with_a_missing_label(tmp_path, capsys, labels):
+    """A label that is NaN became a class of its own (classification) or a traceback (regression)."""
+    rng = np.random.default_rng(0)
+    y = rng.random(60) if labels == "regression" else rng.integers(0, 3, 60).astype(float)
+    y[4] = y[9] = np.nan
+    np.savez(tmp_path / "d.npz", X=rng.normal(size=(60, 8, 8, 3)), y=y)
+    err = _design_says(tmp_path / "d.npz", tmp_path, capsys)
+    assert "the target has 2 values that are NaN or infinite, the first in sample 5" in err
+
+
+def test_bug_074_an_archive_that_cannot_be_read(tmp_path, capsys):
+    """A download that broke off, and labels saved as Python objects."""
+    (tmp_path / "d.npz").write_bytes(b"PK\x03\x04 broken")
+    err = _design_says(tmp_path / "d.npz", tmp_path, capsys)
+    assert "is not a complete .npz file" in err and "header row" not in err
+    np.savez(
+        tmp_path / "d.npz", X=np.ones((60, 8, 8, 3)), y=np.array(["a", "b"] * 30, dtype=object)
+    )
+    err = _design_says(tmp_path / "d.npz", tmp_path, capsys)
+    assert "holds Python objects in the array(s) y" in err and "y.astype(str)" in err
+    err = _design_says(tmp_path / "d.npz", tmp_path, capsys, "--plugin", "image_classification")
+    assert "Save numbers or text instead of Python objects" in err
+    np.savez(tmp_path / "d.npz", X=np.ones((60, 8)), z=np.ones(3))
+    with pytest.raises(CliError, match=r"cannot tell the data type.* X \(60, 8\), z \(3,\)"):
+        plugins.route(str(tmp_path / "d.npz"))
+
+
+@pytest.mark.parametrize("option", ["--cube-key", "--gt-key"])
+def test_bug_074_a_key_that_is_not_in_the_scene(tmp_path, capsys, option):
+    """Was: KeyError, or IndexError when the key names an array of another shape."""
+    gt = np.ones((40, 40), dtype=int)
+    gt[:, 20:] = 2
+    np.savez(tmp_path / "s.npz", cube=np.random.default_rng(0).random((40, 40, 6)), gt=gt)
+    err = _design_says(tmp_path / "s.npz", tmp_path, capsys, "--plugin", "hsi", option, "Pavia")
+    assert "no array 'Pavia' in" in err and "it has cube (40, 40, 6), gt (40, 40)" in err
+    wrong = "gt" if option == "--cube-key" else "cube"
+    err = _design_says(tmp_path / "s.npz", tmp_path, capsys, "--plugin", "hsi", option, wrong)
+    assert f"{option} {wrong}" in err and "header row" not in err
+    if option == "--cube-key":
+        for key, message in (("Pavia", "no array 'Pavia' in"), ("gt", "--cube-key gt")):
+            with pytest.raises(ValueError, match=message):
+                hsi_data.load_cube(str(tmp_path / "s.npz"), key)
+
+
+@pytest.mark.parametrize(
+    ("value", "message"), [(0, "no labelled pixel"), (3, "only one class (3)")]
+)
+def test_bug_074_a_ground_truth_without_two_classes(tmp_path, capsys, value, message):
+    """Was: "use a smaller --block-size", which cannot help."""
+    np.savez(tmp_path / "s.npz", cube=np.random.default_rng(0).random((40, 40, 6)),
+             gt=np.full((40, 40), value))  # fmt: skip
+    err = _design_says(tmp_path / "s.npz", tmp_path, capsys, "--plugin", "hsi")
+    assert message in err and "--block-size" not in err
+
+
+# ------------------------------------ BUG-075..077: the git functions on names, bytes and choices
+NAME = "ghi ch\u00fa th\u00ed nghi\u1ec7m.txt"  # git prints it as "ghi ch\303\272 ..." with quotes
+
+
+@pytest.fixture
+def any_project(monkeypatch):
+    """The Git page serves registered projects only; here every folder is one."""
+    from dlnet import projects_service
+
+    monkeypatch.setattr(projects_service, "project_path", lambda p: Path(p).resolve())
+
+
+def _repo(folder):
+    import subprocess
+
+    folder.mkdir(parents=True)
+
+    def git(*args, ok=True):
+        return subprocess.run(["git", *args], cwd=folder, check=ok, capture_output=True).stdout
+
+    git("init", "-q", "-b", "main")
+    for key, value in (
+        ("user.name", "t"),
+        ("user.email", "t@example.org"),
+        ("core.autocrlf", "false"),
+    ):
+        git("config", key, value)
+    (folder / "README.md").write_text("start\n")
+    git("add", "-A")
+    git("commit", "-qm", "start")
+    return folder, git
+
+
+def _merging(folder, base, ours, theirs):
+    """A repository in the middle of a merge: `f` was `base` and both sides changed it (None: deleted)."""
+    root, git = _repo(folder)
+    f = root / "f"
+
+    def write(content, message):
+        f.unlink(missing_ok=True) if content is None else f.write_bytes(content)
+        git("add", "-A")
+        git("commit", "-qm", message)
+
+    write(base, "base")
+    git("switch", "-qc", "side")
+    write(theirs, "theirs")
+    git("switch", "-q", "main")
+    write(ours, "ours")
+    git("merge", "side", ok=False)
+    return root, f
+
+
+def test_bug_075_the_check_before_a_push_reads_every_file(tmp_path):
+    """A token in a file whose name has a letter outside ASCII passed the check: git quotes such a
+    name, no file has the quoted name, and a name without a file was skipped."""
+    from dlnet.gitops import check
+
+    root, _ = _repo(tmp_path / "p")
+    for name in (NAME, 'odd "name".txt', "plain.txt"):
+        (root / name).write_text("ghp_" + "a" * 40)
+    found = check.check_project(root)
+    assert sorted(e["path"] for e in found["errors"]) == sorted(
+        [NAME, 'odd "name".txt', "plain.txt"]
+    )
+    assert not found["ok"]
+
+
+def test_bug_075_the_git_page_commits_a_file_with_spaces_and_accents(
+    tmp_path, monkeypatch, any_project
+):
+    """Was: the page listed "ghi ch\\303\\272 ..." with the quotes, and git knew no such file."""
+    from dlnet import projects_service as ps
+    from dlnet.gitops import branch, repo
+
+    root, git = _repo(tmp_path / "p")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")  # a setting of the user stays
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "user.name")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "somebody")
+    names = [NAME, "sp ace.txt", "a -> b.txt"]
+    for name in names:
+        (root / name).write_text("one\n")
+    assert sorted(f["path"] for f in ps.git_state(str(root))["changed"]) == sorted(names)
+    made = ps.commit({"path": str(root), "files": names, "message": "notes"})["commit"]
+    assert sorted(made["files"]) == sorted(names) and repo.status(root)["clean"]
+    assert git("log", "-1", "--format=%an").strip() == b"somebody"
+    assert {f["path"] for f in ps.commit_files(str(root), "HEAD")["files"]} == set(names)
+    assert set(branch.compare_branches(root, "HEAD~1")["files"]) == set(names)
+    git("mv", "sp ace.txt", "new " + NAME)
+    assert repo.changed_files(root) == [
+        {"path": "new " + NAME, "index": "R", "worktree": " ", "status": "R ", "from": "sp ace.txt"}]  # fmt: skip
+
+
+def test_bug_075_outputs_with_accents_do_not_make_a_run_dirty(tmp_path):
+    """`runinfo.git_state`: a quoted path does not start with "paper/", so the run counted as made from
+    uncommitted code and the merge gate refused it."""
+    from dlnet.project import runinfo
+
+    root, git = _repo(tmp_path / "p")
+    (root / "paper").mkdir()
+    (root / "paper" / NAME).write_text("x")
+    (root / "paper" / "sp ace.txt").write_text("x")
+    assert runinfo.git_state(root)["dirty"] is False
+    (root / NAME).write_text("x")
+    assert runinfo.git_state(root)["dirty"] is True
+    git("mv", "README.md", "paper/README.md")  # a tracked file that leaves the code
+    (root / NAME).unlink()
+    assert runinfo.git_state(root)["dirty"] is True
+
+
+@pytest.mark.parametrize(
+    ("base", "ours", "theirs"),
+    [
+        (b"\0base", b"\0ours", b"\0theirs"),  # binary: git leaves ours in the folder, no markers
+        (b"base\n", b"ours\n", None),
+        (b"base\n", None, b"theirs\n"),
+        (b"caf\xe9\r\nbase\r\n", b"caf\xe9\r\nours\r\n", b"caf\xe9\r\ntheirs\r\n"),  # Latin-1, CRLF
+    ],
+)
+@pytest.mark.parametrize("choice", ["mine", "theirs"])
+def test_bug_076_a_conflict_ends_with_the_side_that_was_chosen(
+    tmp_path, any_project, base, ours, theirs, choice
+):
+    """Was: `theirs` on a binary file kept ours, a deletion could not be chosen, and a text file was
+    written back in another encoding with other line ends."""
+    from dlnet import projects_service as ps
+    from dlnet.gitops import repo, resolve
+
+    root, f = _merging(tmp_path / "p", base, ours, theirs)
+    marked = b"\0" not in base and ours is not None and theirs is not None
+    (listed,) = ps.conflicts(str(root))["files"]
+    assert listed["path"] == "f" and listed["kind"] == ("text" if marked else "whole")
+    assert bool(listed["hunks"]) is marked
+    if not marked:
+        with pytest.raises(repo.GitError, match="choose mine or theirs"):
+            resolve.resolve_file(root, "f", "both")
+    done = ps.resolve({"path": str(root), "file": "f", "choice": choice})
+    assert done["staged"] and resolve.list_conflicts(root) == []
+    want = ours if choice == "mine" else theirs
+    assert (f.read_bytes() if f.exists() else None) == want
+    resolve.complete_merge(root)
+    assert repo.status(root)["clean"] and not repo.status(root)["merging"]
+
+
+def test_bug_076_a_conflict_fixed_by_hand_is_taken_as_it_is(tmp_path, capsys, any_project):
+    from dlnet import projects_service as ps
+    from dlnet.gitops import resolve
+
+    root, f = _merging(tmp_path / "p", b"base\n", b"ours\n", b"theirs\n")
+    f.write_bytes(b"both of them\n")
+    assert ps.conflicts(str(root))["files"][0]["kind"] == "edited"
+    resolve.resolve_file(root, "f", "theirs")
+    assert f.read_bytes() == b"both of them\n" and resolve.list_conflicts(root) == []
+    root, f = _merging(tmp_path / "r", b"base\n", b"ours\n", b"theirs\n")
+    f.unlink()  # by hand: nobody needs the file
+    assert ps.conflicts(str(root))["files"][0]["hunks"] == []
+    ps.resolve({"path": str(root), "file": "f", "choice": "mine"})
+    assert not f.exists() and resolve.list_conflicts(root) == []
+    root, f = _merging(tmp_path / "q", b"\0a", b"\0b", b"\0c")
+    assert cli.main(["git", "resolve", "f", "--repo", str(root)]) == 0
+    assert "--choice mine or --choice theirs" in capsys.readouterr().out
+
+
+def test_bug_076_one_hunk_of_a_file_that_is_not_utf8(tmp_path):
+    from dlnet.gitops import resolve
+
+    middle = b"\r\n".join([b"same"] * 9)
+    sides = [b"\r\n".join([b"caf\xe9 " + s, middle, b"end " + s]) for s in (b"1", b"2", b"3")]
+    root, f = _merging(tmp_path / "p", *sides)
+    assert resolve.resolve_hunk(root, "f", 0, "theirs")["remaining_hunks"] == 1
+    assert resolve.resolve_hunk(root, "f", 0, "mine")["staged"]
+    assert f.read_bytes().rstrip() == b"\r\n".join([b"caf\xe9 3", middle, b"end 2"])
+
+
+def test_bug_077_only_the_ticked_files_are_committed(tmp_path):
+    """Was: a file that was staged before went into the commit although it was not ticked."""
+    from dlnet.gitops import commit, repo
+
+    root, git = _repo(tmp_path / "p")
+    for name in ("a", "b", "gone", "old"):
+        (root / name).write_text(name * 30)
+    commit.commit(root, "four", all_files=True)
+    for name in ("a", "b"):
+        (root / name).write_text("2")
+    git("add", "a")
+    git("mv", "old", "new")
+    (root / "gone").unlink()
+    assert commit.commit(root, "ticked", files=["b", "gone", "new"])["files"] == [
+        "b",
+        "gone",
+        "new",
+        "old",
+    ]
+    assert [(f["path"], f["status"]) for f in repo.changed_files(root)] == [("a", "M ")]
+    with pytest.raises(repo.GitError, match="nothing staged"):
+        commit.commit(root, "none", files=["b"])
+    # git commits a merge as a whole
+    root, _ = _merging(tmp_path / "q", b"base\n", b"ours\n", b"theirs\n")
+    (root / "f").write_bytes(b"done\n")
+    repo.run_git(root, ["add", "f"])
+    (root / "more").write_text("x")
+    assert commit.commit(root, "merge", files=["more"])["files"] == ["f", "more"]
+    assert repo.status(root)["clean"]
+
+
+@pytest.mark.parametrize(
+    "content", [b"%s\r\nx\r\n", b"%s\n\x0c\nx\n", b"caf\xe9 %s\nx\n", b"%s\nx"]
+)
+def test_bug_077_a_hunk_is_reverted_byte_for_byte(tmp_path, any_project, content):
+    """Was: "patch does not apply" for a file with Windows line ends or a form feed, a traceback for a
+    file that is not UTF-8. The settings of the user (`diff.external`, colours) do not matter."""
+    from dlnet import projects_service as ps
+
+    root, git = _repo(tmp_path / "p")
+    middle = b"same\n" * 12
+    (root / "f").write_bytes(content % b"one" + b"\n" + middle + b"last\n")
+    git("add", "-A")
+    git("commit", "-qm", "f")
+    for key, value in (
+        ("diff.external", "false"),
+        ("color.ui", "always"),
+        ("diff.noprefix", "true"),
+    ):
+        git("config", key, value)
+    (root / "f").write_bytes(content % b"two" + b"\n" + middle + b"Binary files differ\n")
+    shown = ps.file_diff(str(root), "f")
+    assert len(shown["hunks"]) == 2 and shown["binary"] is False
+    ps.revert({"path": str(root), "file": "f", "hunk": 0, "confirm": True})
+    assert (root / "f").read_bytes() == content % b"one" + b"\n" + middle + b"Binary files differ\n"
+
+
+def test_bug_076_every_text_of_the_dashboard_exists():
+    """The four buttons that end a conflict showed `git.choice_mine`, the name of a missing text."""
+    ui = Path(cli.__file__).parent / "ui"
+    texts = json.loads((ui / "i18n" / "en.json").read_text(encoding="utf-8"))
+    groups = {key.split(".")[0] for key in texts}
+    used = {key for f in ui.rglob("*.js")
+            for key in re.findall(r"""["'`]([a-z_]+\.[a-z0-9_]+)["'`]""", f.read_text(encoding="utf-8"))}  # fmt: skip
+    known = {key for key in used if key.split(".")[0] in groups}
+    assert len(known) > 300
+    assert known - set(texts) == {"firstrun.closed"}  # a key of localStorage, not a text
+
+
+# ------------------------------------ BUG-078: a Colab session could stay alive, results could get lost
+def _colab_trial(
+    tmp_path, monkeypatch, answer, lines=("[remote] saved: model.pt preprocess.json\n",)
+):
+    """`dlnet colab run-trial` with a scripted `colab`: `answer(args)` gives (exit code, text)."""
+    from dlnet import colab, colab_runner
+
+    d = tmp_path / "trials" / "tr-1"
+    (d / "package").mkdir(parents=True)
+    (d / "package" / "train.py").write_text("print(1)\n")
+    for folder in ("cube", "gt"):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "scene.npy").write_text(folder)
+    (d / "trial.json").write_text(json.dumps(
+        {"id": "tr-1", "data": "cube/scene.npy", "hparams": {"gt": "gt/scene.npy"}}))  # fmt: skip
+    calls = []
+
+    def run(args, timeout=60, stdin=""):
+        calls.append(args[0])
+        code, text = answer(args)
+        if args[0] == "download" and code == 0:
+            Path(args[-1]).write_text(text)
+        return code, text
+
+    class Training:
+        stdout = iter(lines)
+
+        def wait(self):
+            return 0
+
+    monkeypatch.setattr(colab, "run", run)
+    monkeypatch.setattr(colab, "popen", lambda *a, **k: Training())
+    monkeypatch.setattr(colab_runner, "RETRY_SECONDS", 0)
+    return colab_runner.main(str(d)), calls, d
+
+
+def test_bug_078_a_session_whose_creation_timed_out_is_stopped(tmp_path, monkeypatch, capsys):
+    """Was: `colab new` without an answer for 10 minutes counted as "no session", so a machine that did
+    start used compute units until somebody saw it."""
+    tried = []
+
+    def answer(args):
+        if args[0] == "new":
+            return 124, "timed out"
+        tried.append(args[0])
+        return (0, "stopped") if len(tried) == 3 else (1, "network")
+
+    code, calls, _ = _colab_trial(tmp_path, monkeypatch, answer)
+    assert code == 3 and calls == [
+        "new",
+        "stop",
+        "stop",
+        "stop",
+    ]  # a stop that fails is tried again
+    assert "session stopped" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("text", "tries", "says"),
+    [
+        ("No session named 'dlnet-tr-1'.", 1, "session stopped"),
+        ("network", 3, "could not stop the session"),
+    ],
+)
+def test_bug_078_the_end_of_a_session_is_said(tmp_path, monkeypatch, capsys, text, tries, says):
+    code, calls, _ = _colab_trial(
+        tmp_path, monkeypatch, lambda a: (124, "") if a[0] == "new" else (1, text)
+    )
+    assert code == 3 and calls.count("stop") == tries and says in capsys.readouterr().out
+
+
+def test_bug_078_a_cube_and_a_ground_truth_of_the_same_name(tmp_path, monkeypatch):
+    """Was: both went into the bundle as data/scene.npy, and the ground truth was read as the cube."""
+    import zipfile
+
+    from dlnet import colab_runner
+
+    seen = {}
+
+    def answer(args):
+        if args[0] == "upload":
+            with zipfile.ZipFile(args[-2]) as z:
+                seen.update({n: z.read(n).decode() for n in z.namelist() if n.startswith("data/")})
+        return 0, "x"
+
+    code, _, d = _colab_trial(tmp_path, monkeypatch, answer)
+    assert code == 0 and seen == {"data/scene.npy": "cube", "data/gt-scene.npy": "gt"}
+    _, argv = colab_runner.bundle(d, json.loads((d / "trial.json").read_text()), tmp_path)
+    assert argv[argv.index("--gt") + 1] == "/content/trial/data/gt-scene.npy"
+
+
+def test_bug_078_weights_that_do_not_arrive_are_not_a_success(tmp_path, monkeypatch, capsys):
+    """Was: the trial "succeeded" without its weights, and the session that had them was stopped."""
+    lost = lambda a: (1, "network") if a[0] == "download" and "model.pt" in a[-2] else (0, "x")
+    code, calls, d = _colab_trial(tmp_path, monkeypatch, lost)
+    assert code == 5 and "could not fetch model.pt" in capsys.readouterr().out
+    assert (d / "metrics.jsonl").exists() and calls[-1] == "stop"
+    # a train.py that saves no weights is no failure
+    code, _, _ = _colab_trial(
+        tmp_path / "b", monkeypatch, lost, lines=("done\n", "[remote] saved: \n")
+    )
+    assert code == 0
+
+
+def test_bug_078_the_last_metrics_stay(tmp_path, monkeypatch):
+    """Was: the download that runs every 20 s could end after the last one and put the older file back."""
+    from dlnet import colab_runner
+
+    started = threading.Event()
+
+    def slow_poller(name, d, stop):
+        started.set()
+        stop.wait(10)
+        time.sleep(0.3)
+        (d / "metrics.jsonl").write_text("old")
+
+    monkeypatch.setattr(colab_runner, "_poller", slow_poller)
+
+    def answer(args):
+        assert args[0] != "download" or started.wait(10)
+        return 0, "last"
+
+    code, _, d = _colab_trial(tmp_path, monkeypatch, answer)
+    time.sleep(0.5)
+    assert code == 0 and (d / "metrics.jsonl").read_text() == "last"

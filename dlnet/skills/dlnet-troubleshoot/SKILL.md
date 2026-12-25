@@ -17,7 +17,7 @@ tools: dlnet_doctor, dlnet_info, dlnet_job, dlnet_jobs, dlnet_cancel, dlnet_read
 | `E-DATA-MISSING`, `E-PATH-REFUSED` | check the path; paths are relative to the workspace and `jobs/`, `runs/`, `trials/`, `sweeps/` are written by DLNet only (`dlnet_files` lists it) |
 | `E-DATA-TYPE`, `E-PLUGIN-UNDETECTED`, `E-PLUGIN-UNKNOWN` | use .csv, .npz, .npy or .mat; pass `--plugin` with a name from `dlnet plugins` |
 | `E-TARGET-MISSING`, `E-TARGET-UNKNOWN`, `E-TARGET-REQUIRED` | add `--target <column>`; names are case sensitive |
-| `E-DATA-UNUSABLE`, `E-DATA-SHAPE`, `E-INPUT-INVALID` | fix the data as the message says; about 30 labelled rows are the minimum |
+| `E-DATA-UNUSABLE`, `E-DATA-SHAPE`, `E-INPUT-INVALID` | fix the data as the message says; about 30 labelled samples are the minimum |
 | `E-BUDGET-BAD`, `E-BUDGET-ZERO`, `E-BUDGET-LIMIT` | write `90s`, `5m`, `2h` or `400ep`; the server may cap it (`--max-budget`) |
 | `E-BUDGET-EXHAUSTED` (exit 5) | raise `--budget` or lower `--zoo` / `--per-family` / `--seeds` |
 | `E-NO-CANDIDATE-LIMITS`, `E-ALL-FAILED` (exit 4) | loosen `--max-params` / `--max-flops` / `--max-vram`; check scaling and the label column; read the `[search]` lines |

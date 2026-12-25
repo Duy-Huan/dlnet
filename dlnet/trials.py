@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import hashlib
 import json
 import math
 import os
@@ -30,6 +31,7 @@ from pathlib import Path
 
 from . import envsetup, manifest, service
 from .service import ServiceError, Workspace
+from .sharedlock import SharedLock
 
 FINAL = ("succeeded", "failed", "cancelled", "lost")
 BACKENDS = ("local", "colab")  # colab: dlnet/colab.py, dlnet/colab_runner.py
@@ -114,7 +116,7 @@ class Trials:
         self.dir = ws.root / "trials"
         self._locks: dict[str, threading.RLock] = {}
         self._locks_guard = threading.Lock()
-        self._promote_lock = threading.RLock()
+        self._promote_lock = SharedLock(ws.root / "jobs" / ".promote.lock", "the promoted weights")
 
     def lock(self, trial_id: str) -> threading.RLock:
         """The lock of one trial: read-modify-write of trial.json (refresh, promote) runs under it,
@@ -415,7 +417,7 @@ class Trials:
 
     def cancel(self, trial_id: str) -> dict:
         d = self.path(trial_id)
-        t = _read(d / "trial.json")
+        t = self.refresh(d, _read(d / "trial.json"))  # its server may be gone: then it is lost
         if t["status"] in FINAL:
             return self.get(trial_id)
         if self.jobs is not None and t.get("job_id") in self.jobs.jobs:
@@ -463,10 +465,19 @@ class Trials:
     def _promoted_file(self) -> Path:
         return self.ws.root / "lab" / "promoted.json"
 
+    def _made_of(self, package: str) -> str | None:
+        """The sha256 of the package's manifest (its code and its configuration): which design it is."""
+        f = self.ws.path(package) / manifest.NAME
+        return hashlib.sha256(f.read_bytes()).hexdigest() if f.exists() else None
+
     def promoted_score(self, package: str) -> float | None:
-        """Best validation score promoted into `package` so far (None: nothing recorded)."""
+        """Best validation score promoted into `package` so far (None: nothing recorded). A design that
+        ran again into the same folder made another package: the score of the old one says nothing."""
         rec = (_read(self._promoted_file(), {}) or {}).get(package)
-        return rec.get("best_val") if isinstance(rec, dict) else None
+        if not isinstance(rec, dict) or not (self.ws.path(package) / "model.pt").exists():
+            return None
+        same = "made_of" not in rec or rec["made_of"] == self._made_of(package)
+        return rec.get("best_val") if same else None
 
     def _promote(self, trial_id: str, d: Path, force: bool) -> dict:
         t = _read(d / "trial.json")
@@ -488,7 +499,8 @@ class Trials:
                 return {"promoted": None, "package": t["package"], "skipped": t["promote_skipped"]}
             self._swap(src, dst, ("model.pt", "preprocess.json"))
             rec = _read(self._promoted_file(), {}) or {}
-            rec[t["package"]] = {"trial": trial_id, "best_val": score, "time": time.time()}
+            rec[t["package"]] = {"trial": trial_id, "best_val": score, "time": time.time(),
+                                 "made_of": self._made_of(t["package"])}  # fmt: skip
             self._promoted_file().parent.mkdir(parents=True, exist_ok=True)
             _write(self._promoted_file(), rec)
         t["promoted"] = True

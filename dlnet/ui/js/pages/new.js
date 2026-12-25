@@ -1,9 +1,8 @@
 import { api, tool } from "../api.js";
 import { copy, head, importFromComputer, kv, table, toast } from "../components.js";
 import { DATA_EXT, S, bytes, duration, ext, fmt, h, oneLine, put, reload, t } from "../core.js";
-import { BASIC, autoRunName, cliLine, commands, csvColumns, csvSample, guessTarget, guessWhy, optionForm, parseCommand } from "../forms.js";
+import { BASIC, BUDGET_RE, autoRunName, cliLine, commands, csvColumns, csvSample, guessTarget, guessWhy, optionForm, parseCommand, relPath, userFiles } from "../forms.js";
 
-export const BUDGET_RE = /^\d+(s|m|h|ep)$/;
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
 /** Problems of the form fields, as message keys (null = fine). Pure, so it can be tested on its own. */
@@ -18,11 +17,9 @@ export function validate(v, existing) {
 }
 
 export async function viewNew(main, _rest, params) {
-  const r = await tool("dlnet_files", { depth: 4, limit: 1000 });
-  const files = r.entries.filter((e) => e.type === "file");
-  // data may live anywhere in the workspace (not only data/), except the results of runs
-  const dataFiles = files.filter((e) => !e.path.startsWith("runs/") && DATA_EXT.includes(ext(e.path)));
-  const cards = files.filter((e) => /\.ya?ml$/i.test(e.path) && !e.path.startsWith("runs/"));
+  const files = await userFiles();  // data may live anywhere in the workspace, not only in data/
+  const dataFiles = files.filter((e) => DATA_EXT.includes(ext(e.path)));
+  const cards = files.filter((e) => /\.ya?ml$/i.test(e.path));
   const existing = new Set(((await api("GET", "/api/runs")).runs || []).map((x) => x.name));
   const st = { data: params.data || (dataFiles[0] || {}).path || "", gt: "", name: "", budget: "10m", topk: 3,
     papers: new Set(), recipe: false, plugin: null, extra: {}, target: "", cols: [], task: "" };
@@ -39,15 +36,18 @@ export async function viewNew(main, _rest, params) {
     try {
       const old = (await api("GET", "/api/run/" + encodeURIComponent(params.from))).run || {};
       const v = parseCommand(design.options, old.command);
-      if (v.data) st.data = v.data;
-      if (v.gt) st.gt = v.gt;
+      const root = S.state.workspace;
+      if (v.data) st.data = relPath(v.data, root);
+      if (v.gt) st.gt = relPath(v.gt, root);
       if (v.target) st.target = v.target;
       if (v.budget) st.budget = v.budget;
       if (v.topk) st.topk = v.topk;
-      if (v.papers) { st.papers = new Set(v.papers); st.recipe = !!v.paper_recipe; }
+      if (v.papers) { st.papers = new Set(v.papers.map((p) => relPath(p, root))); st.recipe = !!v.paper_recipe; }
       for (const o of advanced) if (v[o.dest] !== undefined) st.extra[o.dest] = v[o.dest];
     } catch (e) { toast(e.message); }
   }
+  // a file that is in no list (deeper than the listing, or outside of the workspace) is still the one used
+  for (const path of [st.gt, st.data]) if (path && !dataFiles.some((f) => f.path === path)) dataFiles.unshift({ path });
   const info = h("div", { class: "grid3 sunken" });
   const gtWrap = h("div", { class: "field" });
   const targetWrap = h("div", { class: "field" });
@@ -107,6 +107,7 @@ export async function viewNew(main, _rest, params) {
     for (const b of [...budgets.querySelectorAll("button")]) b.remove();  // never touch `custom`: moving it drops the focus
     budgets.prepend(...PRESETS.map((p) => h("button", { type: "button", class: "choice" + (p.b === st.budget ? " on" : ""), "aria-pressed": p.b === st.budget ? "true" : "false",
       onclick: () => { st.budget = p.b; custom.value = ""; drawBudgets(); update(); } }, p.label, h("span", { class: "mono tiny" }, p.b))));
+    if (!on && !custom.value) custom.value = st.budget;  // the budget of an earlier run
     presetHint.textContent = on ? on.hint : t("new.preset.custom_hint");
   }
   function drawTarget(sample) {
@@ -237,7 +238,7 @@ export async function viewNew(main, _rest, params) {
     h("div", { class: "card" }, h("h2", {}, t("new.input")),
       h("div", { class: "row gap-bottom" },
         h("select", { class: "grow-1", "aria-label": t("new.input"), onchange: (e) => { st.data = e.target.value; st.gt = ""; nameInput.placeholder = autoName(); update(); detect(); } },
-          dataFiles.map((f) => h("option", { value: f.path, selected: f.path === st.data ? "selected" : null }, f.path + "  (" + bytes(f.bytes) + ")"))),
+          dataFiles.map((f) => h("option", { value: f.path, selected: f.path === st.data ? "selected" : null }, f.path + (f.bytes === undefined ? "" : "  (" + bytes(f.bytes) + ")")))),
         h("button", { type: "button", onclick: () => importFromComputer((p) => { location.hash = "#/home/new?data=" + encodeURIComponent(p); reload(); }) }, t("files.import"))),
       info, targetWrap, taskWrap, gtWrap),
     h("div", { class: "card gap-top" }, h("h2", {}, t("new.output")),
@@ -279,7 +280,7 @@ function renderPlan(p) {
       p.papers.map((x) => h("tr", {}, h("td", {}, x.paper || x.card.split("/").pop()),
         h("td", { class: "r num" }, x.params ? x.params.toLocaleString() : "—"), h("td", { class: "r num" }, x.code === "ok" ? duration(x.seconds) : "—"),
         h("td", { class: "u-font-size-12px" }, (x.reported || []).filter((y) => y.metric).map((y) => (y.dataset || "?") + ": " + y.metric + " " + y.value).join("; ") || "—"),
-        h("td", { class: "u-font-size-12px", class: x.code === "ok" ? "good" : "warn" }, t("plan.status." + (x.code || "fail"), x.detail || {})))))));
+        h("td", { class: "u-font-size-12px " + (x.code === "ok" ? "good" : "warn") }, t("plan.status." + (x.code || "fail"), x.detail || {})))))));
   }
   for (const w of p.warnings || []) kids.push(h("p", { class: "warn" }, t("plan.warn." + w.code, w.params || {})));
   kids.push(h("p", { class: "hint" }, t("plan.note")));

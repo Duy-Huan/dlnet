@@ -35,13 +35,35 @@ TASKS = ("super_resolution", "fusion")
 SPLIT_BY_CUBE = 5  # at least this many cubes: split whole cubes, not tiles
 
 
+def read_mat(path) -> dict[str, np.ndarray]:
+    """The arrays of a MATLAB file, by name. MATLAB 7.3 files are HDF5: they need the package h5py,
+    and store the axes in the reverse order. (Several files have this function: each is copied alone.)"""
+    from scipy.io import loadmat
+
+    try:
+        found = loadmat(path)
+        return {k: v for k, v in found.items() if k[:2] != "__" and isinstance(v, np.ndarray)}
+    except NotImplementedError:  # scipy's answer to version 7.3
+        try:
+            import h5py
+        except ImportError:
+            raise ValueError(
+                f"{path} is a MATLAB 7.3 file (HDF5), which needs the Python package h5py. Convert it: "
+                "in MATLAB `save('scene.mat', 'cube', 'gt', '-v7')` with your own names, or in a Python "
+                "that has h5py read the arrays and write them with numpy.savez"
+            ) from None
+        with h5py.File(path, "r") as f:
+            return {
+                k: np.array(v).T
+                for k, v in f.items()
+                if getattr(getattr(v, "dtype", None), "kind", "") in ("b", "i", "u", "f")
+            }
+
+
 def _arrays(path: str) -> dict[str, np.ndarray]:
     p = str(path).lower()
     if p.endswith(".mat"):
-        from scipy.io import loadmat
-
-        m = loadmat(path)
-        return {k: v for k, v in m.items() if not k.startswith("__") and isinstance(v, np.ndarray)}
+        return read_mat(path)
     if p.endswith(".npz"):
         with np.load(path) as z:
             return {k: z[k] for k in z.files}

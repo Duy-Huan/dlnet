@@ -54,21 +54,33 @@ def _suggest_budget(text: str) -> str:
 
 def prepare_data(plugin, args) -> dict:
     """plugin.prepare, with unreadable or unusable data turned into exit code 3 and a fix hint."""
+    from . import plugins
+
     try:
-        return plugin.prepare(args)
+        with plugins.readable(args.data):
+            return plugin.prepare(args)
     except (ValueError, OSError) as e:
         raise CliError(
-            f"cannot use {args.data!r}: {e}. {_data_hint(str(e))}",
+            f"cannot use {args.data!r}: {e}. {_data_hint(str(e), plugin.name)}",
             EXIT_DATA,
             error_id="E-DATA-UNUSABLE",
         ) from None
 
 
-def _data_hint(msg: str) -> str:
+def _data_hint(msg: str, plugin: str = "tabular") -> str:
+    """What to look at next, in the words of the kind of data."""
     m = msg.lower()
-    if "row" in m or "sample" in m or "too few" in m or "least" in m or "empty" in m:
+    if "object arrays" in m:
+        return "Save numbers or text instead of Python objects, e.g. y.astype(str)."
+    if plugin in ("hsi", "hsi_sr"):
+        return ("A scene is one cube (height, width, bands) and, for a classification, one ground truth "
+                "(height, width) of whole numbers, 0 = unlabelled, in .mat, .npz or .npy files.")  # fmt: skip
+    if "too few" in m or "0 sample" in m or "empty" in m:
         return ("Need at least about 30 labelled rows for a train/validation/test split; "
                 "add data or check the file is not empty.")  # fmt: skip
+    if plugin != "tabular":
+        return ("Check the arrays in the file: X and y with one row per sample "
+                "(`dlnet plugins` lists the formats).")  # fmt: skip
     return ("Check that the file is complete and has a header row, a numeric or categorical "
             "label column, and consistent rows (`dlnet doctor` checks the installation).")  # fmt: skip
 
@@ -895,12 +907,14 @@ def _report_extras(run: _Run, chosen: list, entries: list) -> dict:
     if run.cache and run.cache.hits:
         log(f"[cache] reused {run.cache.hits} finished runs from {run.cache.path}")
     from . import clock
+    from .project.manifest import file_digests
 
     clock.stage("export")
     extras["replay"] = replay_of(args)
     extras["replay_info"] = {
-        "cache_loaded": run.cache.loaded if run.cache else 0
-    }  # of an earlier run
+        "cache_loaded": run.cache.loaded if run.cache else 0,  # of an earlier run
+        "data_sha256": file_digests(data=args.data, gt=getattr(args, "gt", None)),
+    }
     extras["budget"] = _budget_report(
         args.budget, run.clock_mode, run.budget, time.time() - run.t_wall, run.n_threads
     )

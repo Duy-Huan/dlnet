@@ -25,11 +25,15 @@ import sys
 import threading
 import time
 import zipfile
+from functools import partial
 from pathlib import Path
 
 from . import colab
 
 POLL_SECONDS = 20
+RETRY_SECONDS = 10  # between the tries of a step that must not be lost: fetch the weights, stop
+SAVED = "[remote] saved:"  # the last line of the remote script names the files of train.py
+WEIGHTS = ("model.pt", "preprocess.json")
 REMOTE = """\
 import os, subprocess, sys, zipfile
 root, out = "/content/trial", "/content/trial_out"
@@ -43,6 +47,7 @@ for line in p.stdout:
 code = p.wait()
 if code:
     raise RuntimeError(f"train.py exited with code {{code}}")
+print({saved!r}, *(f for f in {weights!r} if os.path.exists(root + "/package/" + f)), flush=True)
 """
 
 
@@ -54,14 +59,17 @@ def bundle(d: Path, t: dict, ws_root: Path) -> tuple[Path, list[str]]:
     """bundle.zip with the package and the data; returns it and the remote train.py arguments."""
     z = d / "bundle.zip"
     argv = ["--data", "/content/trial/data/" + Path(t["data"]).name]
+    gt = (t.get("hparams") or {}).get("gt")
+    gt_name = Path(gt).name if gt else ""
+    if gt_name == Path(t["data"]).name:  # cube/scene.mat and gt/scene.mat share one folder there
+        gt_name = "gt-" + gt_name
     with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
         for f in sorted((d / "package").rglob("*")):
             if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc":
                 zf.write(f, "package/" + f.relative_to(d / "package").as_posix())
         zf.write(ws_root / t["data"], "data/" + Path(t["data"]).name)
-        gt = (t.get("hparams") or {}).get("gt")
         if gt:
-            zf.write(ws_root / gt, "data/" + Path(gt).name)
+            zf.write(ws_root / gt, "data/" + gt_name)
     flags = {"target": "--target", "x_key": "--x-key", "y_key": "--y-key", "cube_key": "--cube-key",
              "gt_key": "--gt-key", "epochs": "--epochs", "seed": "--seed", "amp": "--amp", "lr": "--lr",
              "wd": "--wd", "batch": "--batch"}  # fmt: skip
@@ -69,7 +77,7 @@ def bundle(d: Path, t: dict, ws_root: Path) -> tuple[Path, list[str]]:
         if k in flags:
             argv += [flags[k], str(v)]
         elif k == "gt":
-            argv += ["--gt", "/content/trial/data/" + Path(v).name]
+            argv += ["--gt", "/content/trial/data/" + gt_name]
     return z, argv  # device is the remote default (auto): the GPU of the session
 
 
@@ -81,6 +89,16 @@ def _download(name: str, remote: str, local: Path) -> bool:
         part.replace(local)
         return True
     part.unlink(missing_ok=True)
+    return False
+
+
+def _try(step, times: int = 3) -> bool:
+    """`step()` until it is true, a few times: a dropped connection must not cost the result."""
+    for n in range(times):
+        if n:
+            time.sleep(RETRY_SECONDS)
+        if step():
+            return True
     return False
 
 
@@ -101,7 +119,8 @@ def _train_on_session(
     c, out = colab.run(["new", "-s", name, *([] if gpu.lower() == "cpu" else ["--gpu", gpu])], 600)
     print(out.strip(), flush=True)
     if c != 0:
-        state["created"] = False
+        # no answer in time (124) says nothing about the machine: it may run and use units
+        state["created"] = c == 124
         say("could not create the session (Colab terms not accepted yet? no units? see above)")
         return 3
     save(stage="upload")
@@ -113,16 +132,21 @@ def _train_on_session(
     if c != 0:
         return 4
     remote = d / "remote.py"
-    remote.write_text(REMOTE.format(argv=argv), encoding="utf-8")
+    script = REMOTE.format(argv=argv, saved=SAVED, weights=WEIGHTS)
+    remote.write_text(script, encoding="utf-8")
     save(stage="train")
     say("training")
-    threading.Thread(target=_poller, args=(name, d, stop), daemon=True).start()
+    poller = threading.Thread(target=_poller, args=(name, d, stop), daemon=True)
+    poller.start()
+    saved: list[str] = []
     p = colab.popen(["exec", "-s", name, "-f", str(remote), "--timeout", "0"], stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)  # fmt: skip
     assert p.stdout is not None  # stdout=PIPE above
     try:
         for line in p.stdout:
             print(line, end="", flush=True)
+            if line.startswith(SAVED):
+                saved = line.removeprefix(SAVED).split()
         code = p.wait()
     except KeyboardInterrupt:
         p.kill()
@@ -130,11 +154,15 @@ def _train_on_session(
     stop.set()
     save(stage="fetch")
     say("fetching the results")
+    poller.join()  # its last download may still run: an older file must not replace the last one
     _download(name, "/content/trial_out/metrics.jsonl", d / "metrics.jsonl")
     _download(name, "/content/trial_out/last.pt", d / "last.pt")
     if code == 0:
-        for f in ("model.pt", "preprocess.json"):
-            _download(name, "/content/trial/package/" + f, d / "package" / f)
+        for f in saved:
+            get = partial(_download, name, "/content/trial/package/" + f, d / "package" / f)
+            if not _try(get):
+                say(f"could not fetch {f}: the scores are here, the weights are not; train again")
+                code = 5
     from . import mlflow_cli
 
     line = mlflow_cli.sync_quietly(
@@ -148,8 +176,13 @@ def _train_on_session(
 
 
 def _stop_session(name: str) -> None:
-    c, out = colab.run(["stop", "-s", name], 120)
-    say("session stopped" if c == 0 else f"could not stop the session {name}: {out.strip()[-200:]} "
+    said = [""]
+
+    def stop() -> bool:
+        c, said[0] = colab.run(["stop", "-s", name], 120)
+        return c == 0 or "No session named" in said[0]  # it is gone already
+
+    say("session stopped" if _try(stop) else f"could not stop the session {name}: {said[0].strip()[-200:]} "
         "(stop it from the Lab page or `colab stop`: it still uses compute units)")  # fmt: skip
 
 

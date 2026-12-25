@@ -26,6 +26,12 @@ CLASSICAL_NOTE = (
     "per-seed scores of your network by a one-sample test."
 )
 
+OPTIMISM_NOTE = (
+    "Validation scores are a little optimistic: a network keeps its best epoch on validation, and the design "
+    "chose the baselines on the same validation split. A classical reference has neither advantage. Look at the "
+    "test column before you claim a win."
+)
+
 
 def _mean(xs):
     return float(np.mean(xs)) if len(xs) else None
@@ -68,17 +74,17 @@ def analyze(s: dict, runs: dict, failed: dict, extras: dict) -> dict:
     seeds = [int(x) for x in s["seeds"]]
     runs = {k: dict(v) for k, v in runs.items()}
     for n in s["nets"]:  # a classical reference: its one number on every seed of yours
-        if n["kind"] == "reference":
+        if n["kind"] == "reference" and n["val"] is not None:
             runs[n["id"]] = {
                 sd: {"val": n["val"], "test": n.get("test")} for sd in runs.get(yours["id"], {})
             }
     variants = [
-        {"id": n["id"], "status": "ok", "text": n["name"],
+        {"id": n["id"], "status": "not_compared" if n["kind"] == "reference" and n.get("error") else "ok", "text": n["name"],
          "reason": n.get("error"), "params": n.get("params"), "flops": n.get("flops")}
         for n in s["nets"] if n["id"] != yours["id"]
     ]  # fmt: skip
     for v in variants:  # the reason of a network that did not train goes to the table
-        if v["reason"]:
+        if v["reason"] and v["status"] == "ok":
             failed.setdefault(v["id"], {}).setdefault(-1, v["reason"])
     res = study_stats.analyze(
         variants, {**runs, "original": runs.get(yours["id"], {})}, failed, seeds
@@ -119,7 +125,7 @@ def analyze(s: dict, runs: dict, failed: dict, extras: dict) -> dict:
             "kappa": _metric_spread(extras, n["id"], "test", "kappa"),
             "per_class": _per_class(extras, n["id"]), "seeds": sorted(rr), "failed": failed.get(n["id"], {}),
             "error": n.get("error")})  # fmt: skip
-        if n["kind"] == "reference":  # one run, no seeds: one number, no spread
+        if n["kind"] == "reference" and rr:  # one run, no seeds: one number, no spread
             table[-1]["val"], table[-1]["test"] = (
                 {**table[-1][k], "sd": None, "n": 1} for k in ("val", "test")
             )
@@ -173,6 +179,7 @@ def notes(s: dict, res: dict) -> list[str]:
         ),
         "FLOPs: matrix-multiply and convolution FLOPs of one sample in evaluation mode, counted the same way for every network.",
     ]
+    out.append(OPTIMISM_NOTE)
     if any(n["kind"] == "reference" for n in s["nets"]):
         out.append(CLASSICAL_NOTE)
     env = s.get("env")

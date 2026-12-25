@@ -74,6 +74,10 @@ def load_csv(path: str, target: str, warnings: list | None = None):
     df = df.dropna(subset=targets)  # a row without a label cannot be used
     y = df[targets[0]].to_numpy() if len(targets) == 1 else df[targets].to_numpy(np.float32)
     feats = df.drop(columns=targets)
+    if not len(feats.columns):
+        raise ValueError(
+            f"{path} has no column besides the target: there is nothing to predict from"
+        )
     text_cols = [c for c in feats.columns if not pd.api.types.is_numeric_dtype(feats[c])
                  and not pd.api.types.is_bool_dtype(feats[c])]  # fmt: skip
     for c in text_cols:
@@ -166,8 +170,20 @@ def task_note(y: np.ndarray, task: str) -> str | None:
 
 
 def encode_target(y: np.ndarray, task: str):
+    """(targets for the loss, class names or None); refuses targets nothing can be learned from."""
+    if y.dtype.kind == "f" and not np.isfinite(y).all():
+        bad = np.argwhere(~np.isfinite(y))
+        what = "1 value that is" if len(bad) == 1 else f"{len(bad)} values that are"
+        raise ValueError(
+            f"the target has {what} NaN or infinite, the first in sample {bad[0][0] + 1}: "
+            "remove those samples or give them a label"
+        )
     if task == "classification":
         classes, yi = np.unique(y, return_inverse=True)
+        if len(classes) == 1:
+            raise ValueError(
+                f"every sample has the same label ({classes[0]}); a model needs at least two classes"
+            )
         return yi.astype(np.int64), classes.tolist()
     if task == "multilabel":
         return y.astype(np.float32), list(range(y.shape[1]))

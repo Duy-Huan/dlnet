@@ -5,14 +5,11 @@ handlers are in `mcp_tools.Service`.
 
 from __future__ import annotations
 
-import re
-
 from .service import ServiceError
 
 RESOURCE_FILES = {"report.md": "text/markdown", "leaderboard.md": "text/markdown", "model.py": "text/x-python",
     "architecture.svg": "image/svg+xml"}  # fmt: skip
 DIAGRAM_LIMIT = 100_000  # characters of an SVG a tool returns
-BUDGET = re.compile(r"^(\d+(?:\.\d+)?)(s|m|h|ep)$")
 MAX_EPOCHS = 5000  # epochs one train / trial / sweep trial / epoch budget may ask for
 S, I, B, N, O, A = (
     {"type": t} for t in ("string", "integer", "boolean", "number", "object", "array")

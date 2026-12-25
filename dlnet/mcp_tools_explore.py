@@ -17,7 +17,9 @@ def _explain_neighbours(row: dict, rows: list, facts: dict, st: list) -> None:
         if abs(other["rank"] - rk) != 1:
             continue
         rel = "above" if other["rank"] < rk else "below"
-        gap = round(abs(other["val_mean"] - row["val_mean"]), 5)
+        # `val_adjusted`: the score behind the order when the models ran on different splits
+        a, b = (r.get("val_adjusted", r["val_mean"]) for r in (other, row))
+        gap = round(abs(a - b), 5)
         noise = max(row.get("val_noise") or 0, other.get("val_noise") or 0)
         same = other.get("group") == row.get("group")
         facts[f"{rel}_neighbour"] = {"name": other["name"], "val_mean": other["val_mean"], "gap": gap,

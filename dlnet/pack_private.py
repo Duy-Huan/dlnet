@@ -7,23 +7,35 @@ the places those values live (the environment, `~/.dlnet/ui.json`, the workspace
 `git config`, the folders being packed); `clean` replaces them with a placeholder in every text file
 that is copied; `leaks` looks at EVERY byte of the finished pack (binary files too) and the pack is
 refused when anything is left. Python sources are cleaned of the known values only: a general
-e-mail pattern would change code such as `a@b.mT`.
+e-mail pattern would change code such as `a@b.mT`; and only their strings and comments are, because a
+user name such as "student" can also be a name in the code (BUG-066). Settings that are ordinary words
+or short numbers (`false`, `12000`, the name of an MLflow experiment) are not private.
 """
 
 from __future__ import annotations
 
 import contextlib
 import getpass
+import io
 import json
 import os
 import re
 import socket
 import subprocess
+import tokenize
 from pathlib import Path
 
 TEXT = {".json", ".jsonl", ".md", ".txt", ".yaml", ".yml", ".ipynb", ".py", ".tex", ".bib", ".svg",
         ".csv", ".cfg", ".toml", ".lock", ".html", ".log", ".sha256", ""}  # fmt: skip
 SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|AUTH|CREDENTIAL", re.IGNORECASE)
+# the variables of MLflow that name a server or a person; the others are switches and numbers
+MLFLOW_NAME = re.compile(r"^MLFLOW_.*(URI|URL|HOST|USER|PASS|TOKEN|SECRET|LOCATION)")
+MLFLOW_KEYS = ("uri", "token", "username", "password")  # of `mlflow.json`: not `experiment`
+ORDINARY = re.compile(
+    r"true|false|none|null|yes|no|on|off|enabled?|disabled?|default|auto|basic|bearer|local|"
+    r"[+-]?\d{1,7}(\.\d*)?",
+    re.IGNORECASE,
+)
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 USERINFO = re.compile(r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*://)[^/\s@\"']+@")
 MLFLOW_PAGE = re.compile(r"https?://[^\s\"')]+/#/experiments/[^\s\"')]*")
@@ -42,10 +54,12 @@ def _strings(value) -> list[str]:
     return []
 
 
-def _json_strings(path: Path) -> list[str]:
+def _json_strings(path: Path, keys: tuple[str, ...] = ()) -> list[str]:
+    """Every string of a JSON file (`keys`: only those fields of the object); [] without the file."""
     try:
-        return _strings(json.loads(path.read_text(encoding="utf-8")))
-    except (OSError, ValueError):
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        return _strings([doc.get(k) for k in keys] if keys else doc)
+    except (OSError, ValueError, AttributeError):
         return []
 
 
@@ -68,6 +82,32 @@ def _git_identity() -> list[tuple[str, str]]:
     return found
 
 
+def _code_mask(text: str) -> bytearray:
+    """One byte per character of a Python source: 1 where the character belongs to a name of the
+    code (not to a string or a comment). All 0 for a text that is not Python."""
+    mask = bytearray(len(text))
+    starts = [0]
+    for line in text.split("\n"):
+        starts.append(starts[-1] + len(line) + 1)
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+            if tok.type == tokenize.NAME:
+                begin = starts[tok.start[0] - 1] + tok.start[1]
+                mask[begin : begin + len(tok.string)] = b"\x01" * len(tok.string)
+    except (tokenize.TokenError, SyntaxError):
+        return bytearray(len(text))
+    return mask
+
+
+def _matches(value: str, text: str, suffix: str) -> list[re.Match[str]]:
+    """Where `text` holds the private `value`; in a Python source not inside a name of the code."""
+    hits = list(_pattern(value).finditer(text))
+    if not hits or suffix != ".py" or not value.isidentifier():
+        return hits
+    mask = _code_mask(text)
+    return [m for m in hits if not mask[m.start()]]
+
+
 def _pattern(value: str) -> re.Pattern[str]:
     """`value` as it is, or as a whole word when it is short."""
     text = re.escape(value)
@@ -83,6 +123,8 @@ class Private:
 
     def add(self, value: str | None, placeholder: str) -> None:
         text = (value or "").strip()
+        if ORDINARY.fullmatch(text):
+            return
         if len(text) >= SHORTEST and all(text != v for v, _ in self.pairs):
             self.pairs.append((text, placeholder))
             self.pairs.sort(key=lambda p: -len(p[0]))
@@ -104,7 +146,7 @@ class Private:
             me.add(os.environ.get(name), "<user>")
         me.add(socket.gethostname(), "<host>")
         for name, value in os.environ.items():
-            if name.startswith("MLFLOW_") and name != "MLFLOW_EXPERIMENT_NAME":
+            if MLFLOW_NAME.search(name):
                 me.add(value, "<mlflow>")
             elif SECRET_NAME.search(name):
                 me.add(value, "<token>")
@@ -116,7 +158,7 @@ class Private:
                 me.add(value, holder)
         for root in [workspace, *folders]:
             if root is not None:
-                for value in _json_strings(Path(root) / "mlflow.json"):
+                for value in _json_strings(Path(root) / "mlflow.json", MLFLOW_KEYS):
                     me.add(value, "<mlflow>")
         for value, holder in _git_identity():
             me.add(value, holder)
@@ -129,19 +171,20 @@ class Private:
         for i, keep in enumerate(self.public):  # the library's own public text is set aside
             text = text.replace(keep, f"\x00{i}\x00")
         for value, placeholder in self.pairs:
-            text = _pattern(value).sub(placeholder, text)
+            for m in reversed(_matches(value, text, suffix)):
+                text = text[: m.start()] + placeholder + text[m.end() :]
         for i, keep in enumerate(self.public):
             text = text.replace(f"\x00{i}\x00", keep)
         text = USERINFO.sub(lambda m: m.group("scheme"), text)
         text = MLFLOW_PAGE.sub("<mlflow>", text)
         return text if suffix == ".py" else EMAIL.sub("<email>", text)
 
-    def found_in(self, text: str) -> list[str]:
+    def found_in(self, text: str, suffix: str = ".txt") -> list[str]:
         """The kinds of private text in `text` (placeholders: `<home>`, `<email>`...), each once;
         nothing is changed."""
         for keep in self.public:
             text = text.replace(keep, "")
-        kinds = [what for v, what in self.pairs if _pattern(v).search(text)]
+        kinds = [what for v, what in self.pairs if _matches(v, text, suffix)]
         if EMAIL.search(text):
             kinds.append("<email>")
         return list(dict.fromkeys(kinds))
@@ -150,7 +193,6 @@ class Private:
         """The files of `folder` that still hold a known value (any file, text or not), except the
         `skip` files (the library's own public text) and the public strings."""
         found = []
-        text_needles = [(_pattern(v), what) for v, what in self.pairs]
         raw_needles = [(v.encode("utf-8"), what) for v, what in self.pairs if len(v) >= BINARY]
         for path in sorted(Path(folder).rglob("*")):
             if not path.is_file() or path.relative_to(folder).as_posix() in skip:
@@ -160,7 +202,8 @@ class Private:
                 text = data.decode("utf-8", errors="replace")
                 for keep in self.public:
                     text = text.replace(keep, "")
-                hit = next((w for n, w in text_needles if n.search(text)), None)
+                suffix = path.suffix.lower()
+                hit = next((w for v, w in self.pairs if _matches(v, text, suffix)), None)
             else:
                 hit = next((w for n, w in raw_needles if n in data), None)
             if hit:  # the kind of value (never the value) helps whoever has to report it

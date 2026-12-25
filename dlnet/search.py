@@ -290,6 +290,7 @@ def eval_runs(
     cache=None,
     run_cost=0.0,
     failed=None,
+    ran=None,
 ):
     """Train `cfg` n_runs times: run i uses seed i on split folds[i % len(folds)].
 
@@ -300,10 +301,12 @@ def eval_runs(
     `run_cost`: predicted cost of one run on the budget clock; a run that would end after
     `deadline` is not started (cached runs are always used: they cost nothing).
     Runs that raise or end with a non-finite validation score are skipped; each is appended to
-    `failed` (a list, when given) as {"run", "error"}, so the caller can report it.
+    `failed` (a list, when given) as {"run", "error"}, so the caller can report it. `ran` (a list,
+    when given) gets the index of every run that is in the scores: a skipped run leaves a gap.
     Returns (val scores, test metric dicts, seconds, number of distinct splits used).
     """
     vals, tests, secs = [], [], 0.0
+    ran = [] if ran is None else ran
     for i in range(n_runs):
         t = first if i == 0 and first is not None else None
         fold = folds[i % len(folds)]
@@ -331,11 +334,15 @@ def eval_runs(
                 cache.put(key, hit)
         vals.append(hit["val"])
         tests.append(hit["test"])
+        ran.append(i)
         secs += hit["secs"]
-    return vals, tests, secs, min(len(vals), len(folds))
+    return vals, tests, secs, len({i % len(folds) for i in ran})
 
 
-def summarize(vals, tests) -> dict:
+def summarize(vals, tests, ran=None, n_folds: int = 1) -> dict:
+    """Mean and spread of the runs of one model; `ran` = the run indices of `eval_runs` (default:
+    0, 1, ...), `n_folds` = the number of splits (run i is seed i on split i % n_folds)."""
+    ran = list(ran or range(len(vals)))
     return {
         "n_seeds": len(vals),
         "val_mean": float(np.mean(vals)),
@@ -343,8 +350,50 @@ def summarize(vals, tests) -> dict:
         "test": {k: float(np.mean([t[k] for t in tests])) for k in tests[0]},
         "test_std": float(np.std([t["score"] for t in tests])),
         # per run (run i = seed i on split i): paired comparisons between networks (dlnet/stats.py)
-        "runs": {"val": [float(v) for v in vals], "test": [float(t["score"]) for t in tests]},
+        "runs": {
+            "run": ran,
+            "split": [i % n_folds for i in ran],
+            "val": [float(v) for v in vals],
+            "test": [float(t["score"]) for t in tests],
+        },
     }
+
+
+def splits_of(r) -> list[int] | None:
+    """The split of every run of a result (a split that was run twice is there twice); None when the
+    result does not say."""
+    return (r.get("runs") or {}).get("split")
+
+
+def same_split_scores(results) -> list[float]:
+    """One validation score per result that can be compared although the budget let some of them run
+    on fewer splits than others. A split can be much easier than another (block splits of Indian
+    Pines: 0.34, 0.25 and 0.23 for the same SVM), so a mean over split 0 only is no match for a mean
+    over splits 0, 1 and 2.
+
+    Every result on the same splits: the plain means. Otherwise the population marginal means of
+    the additive two-way model score = model + split (least squares; Searle, Speed and Milliken,
+    The American Statistician 34(4), 1980): what each model would have on average over all splits.
+    The plain means when a result does not name its splits, or when the results have no split that
+    links them (the effect of a split cannot be estimated then)."""
+    plain = [r["val_mean"] for r in results]
+    splits = [s for s in map(splits_of, results) if s is not None]
+    if len(splits) < len(results) or len({tuple(sorted(s)) for s in splits}) < 2:
+        return plain
+    names = sorted({s for ss in splits for s in ss})
+    rows, y = [], []
+    for m, r in enumerate(results):
+        for s, v in zip(splits[m], r["runs"]["val"], strict=True):
+            row = np.zeros(len(results) + len(names))
+            row[m] = row[len(results) + names.index(s)] = 1.0
+            rows.append(row)
+            y.append(v)
+    A = np.array(rows)
+    if np.linalg.matrix_rank(A) < len(results) + len(names) - 1:
+        return plain
+    beta = np.linalg.lstsq(A, np.array(y), rcond=None)[0]
+    split_mean = float(np.mean(beta[len(results) :]))
+    return [float(b) + split_mean for b in beta[: len(results)]]
 
 
 def _train_rung(alive, r, ep, rung_deadline, pace, data, build_fn, failures, log) -> list:
@@ -455,16 +504,17 @@ def stage2(finalists, folds, build_fn, seeds, deadline, cache=None, log=print):
         cfg, ep = a["cfg"], a["tr"].epochs_done
         cost = float(ep) if clock.mode() == "work" else a["tr"].seconds
         failed: list = []
+        ran: list = []
         vals, tests, secs, n_splits = eval_runs(
             cfg, folds, build_fn, ep, n_runs, deadline, first=a["tr"], cache=cache, run_cost=cost,
-            failed=failed,
+            failed=failed, ran=ran,
         )  # fmt: skip
         if not vals:  # its stage-1 run failed on test or every run diverged
             continue
         results.append(
             {
                 "cfg": cfg,
-                **summarize(vals, tests),
+                **summarize(vals, tests, ran, len(folds)),
                 "n_splits": n_splits,
                 "train_seconds": round(secs, 1),
                 "epochs": ep,
@@ -607,7 +657,9 @@ def run_hyperband(
 
 def final_order(results, rank=None):
     """Order results for the leaderboard: models trained for more epochs first, then by `rank`
-    (an objective, dlnet/objectives.py) or by validation inside each epoch group.
+    (an objective, dlnet/objectives.py) or by validation inside each epoch group, on one scale when
+    the models of the group did not all run on the same splits (`same_split_scores`; that score is
+    stored as `val_adjusted`).
 
     A model trained 4 epochs and one trained 12 cannot be compared on their scores (the principle
     of successive halving); results of the first generation and of evolution can differ in epochs
@@ -618,12 +670,23 @@ def final_order(results, rank=None):
     out = []
     for ep in sorted(by, reverse=True):
         g = by[ep]
+        scores = same_split_scores(g)
+        adjusted = scores != [r["val_mean"] for r in g]
+        for r, s in zip(g, scores, strict=True):
+            r.pop("val_adjusted", None)
+            if adjusted:
+                r["val_adjusted"] = s
         out += (
-            [g[i] for i in rank([(r["cfg"], r["val_mean"]) for r in g])]
+            [g[i] for i in rank([(r["cfg"], s) for r, s in zip(g, scores, strict=True)])]
             if rank
-            else sorted(g, key=lambda r: -r["val_mean"])
+            else sorted(g, key=_score)
         )
     return out
+
+
+def _score(r) -> float:
+    """Sort key of one epoch group, best first."""
+    return -r.get("val_adjusted", r["val_mean"])
 
 
 def equalize(results, folds, build_fn, deadline, cache=None, log=print):
@@ -656,12 +719,13 @@ def equalize(results, folds, build_fn, deadline, cache=None, log=print):
             )
             continue
         failed: list = []
+        ran: list = []
         vals, tests, secs, n_splits = eval_runs(
             r["cfg"], folds, build_fn, target, r["n_seeds"], deadline, first=tr, cache=cache,
-            run_cost=per_epoch * target + 2 * tr.eval_cost(), failed=failed,
+            run_cost=per_epoch * target + 2 * tr.eval_cost(), failed=failed, ran=ran,
         )  # fmt: skip
         if vals:
-            r.update(summarize(vals, tests), epochs=target, n_splits=n_splits,
+            r.update(summarize(vals, tests, ran, len(folds)), epochs=target, n_splits=n_splits,
                      train_seconds=round(secs, 1), failed_runs=failed)  # fmt: skip
             log(
                 f"[equalize] {r['cfg']['family']}: trained on to {target} epochs, val={r['val_mean']:.4f}"
@@ -683,12 +747,13 @@ def more_runs(results, folds, build_fn, deadline, runs=3, top=6, cache=None, log
         if not clock.fits(per_epoch * r["epochs"] + 2 * tr.eval_cost(), deadline):
             continue
         failed: list = []
+        ran: list = []
         vals, tests, secs, n_splits = eval_runs(
             r["cfg"], folds, build_fn, r["epochs"], runs, deadline, first=tr, cache=cache,
-            run_cost=per_epoch * r["epochs"] + 2 * tr.eval_cost(), failed=failed,
+            run_cost=per_epoch * r["epochs"] + 2 * tr.eval_cost(), failed=failed, ran=ran,
         )  # fmt: skip
         if len(vals) > r["n_seeds"]:
-            r.update(summarize(vals, tests), n_splits=n_splits, train_seconds=round(secs, 1),
+            r.update(summarize(vals, tests, ran, len(folds)), n_splits=n_splits, train_seconds=round(secs, 1),
                      failed_runs=failed)  # fmt: skip
         elif failed:
             r["failed_runs"] = failed
@@ -778,13 +843,13 @@ def assign_groups(results, ordered=False):
     validation scores differ by less than the larger noise (val_noise: seed/split std, or the
     validation sampling error when there is one run). `ordered=False` sorts by epochs then val."""
     if not ordered:
-        results.sort(key=lambda r: (-r["epochs"], -r["val_mean"]))
+        results[:] = final_order(results)
     g = 0
     for i, r in enumerate(results):
         if i:
             q = results[i - 1]
             noise = max(q.get("val_noise", q["val_std"]), r.get("val_noise", r["val_std"]), 1e-9)
-            if q["epochs"] != r["epochs"] or abs(q["val_mean"] - r["val_mean"]) > noise:
+            if q["epochs"] != r["epochs"] or abs(_score(q) - _score(r)) > noise:
                 g += 1
         r["group"] = g
     return results

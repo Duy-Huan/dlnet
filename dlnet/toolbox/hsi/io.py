@@ -63,6 +63,31 @@ def _parse_envi_header(text: str) -> dict[str, Any]:
     return meta
 
 
+def read_mat(path) -> dict[str, np.ndarray]:
+    """The arrays of a MATLAB file, by name. MATLAB 7.3 files are HDF5: they need the package h5py,
+    and store the axes in the reverse order. (Several files have this function: each is copied alone.)"""
+    from scipy.io import loadmat
+
+    try:
+        found = loadmat(path)
+        return {k: v for k, v in found.items() if k[:2] != "__" and isinstance(v, np.ndarray)}
+    except NotImplementedError:  # scipy's answer to version 7.3
+        try:
+            import h5py
+        except ImportError:
+            raise ValueError(
+                f"{path} is a MATLAB 7.3 file (HDF5), which needs the Python package h5py. Convert it: "
+                "in MATLAB `save('scene.mat', 'cube', 'gt', '-v7')` with your own names, or in a Python "
+                "that has h5py read the arrays and write them with numpy.savez"
+            ) from None
+        with h5py.File(path, "r") as f:
+            return {
+                k: np.array(v).T
+                for k, v in f.items()
+                if getattr(getattr(v, "dtype", None), "kind", "") in ("b", "i", "u", "f")
+            }
+
+
 def _read_header(path: Path) -> dict[str, Any]:
     suffix = path.suffix.lower()
     text = path.read_text(encoding="utf-8")
@@ -84,7 +109,7 @@ def read_cube(
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """Read a 3D ``[H, W, B]`` hyperspectral cube from ``.npy`` or ``.mat`` with optional header.
 
-    Supports NumPy ``.npy`` files and MATLAB ``.mat`` files (via ``scipy.io.loadmat``),
+    Supports NumPy ``.npy`` files and MATLAB ``.mat`` files (version 7.3 needs h5py),
     plus optional ENVI ASCII ``.hdr`` or ``.json`` sidecar metadata files.
 
     References
@@ -96,12 +121,7 @@ def read_cube(
     if suffix == ".npy":
         raw = np.load(p)
     elif suffix == ".mat":
-        from scipy.io import loadmat
-
-        mat = loadmat(p)
-        arrays = {
-            k: v for k, v in mat.items() if not k.startswith("__") and isinstance(v, np.ndarray)
-        }
+        arrays = read_mat(p)
         if key is not None:
             if key not in arrays:
                 raise ValueError(f"key {key!r} not found in {p}; available: {sorted(arrays)}")

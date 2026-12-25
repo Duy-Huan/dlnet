@@ -414,13 +414,15 @@ class _Mine:
 
     def __init__(self, spec):
         self.canon = nf.canonical(spec)
+        self.digest = nf.digest(self.canon)
         self.tree = nf.tree(self.canon)
         self.ops, self.pairs = nf.ops(self.canon), nf.pairs(self.canon)
 
 
 def _nearest(mine: _Mine, groups: list[list[dict]], tree_of, sets_of, where, k: int) -> list[dict]:
     """The `k` nearest groups by the structural distance, exact: candidates are tried in the order
-    of a lower bound and the search stops when the bound cannot beat the k-th best distance."""
+    of a lower bound and the search stops when the bound cannot beat the k-th best distance. Many
+    networks can share one structure (other widths): the identical one comes first (BUG-064)."""
     cand = sorted((nf.lower_bound(mine.tree, tree_of(g[0])), i) for i, g in enumerate(groups))
     done: list[tuple[int, int]] = []
     for lb, i in cand:
@@ -428,7 +430,8 @@ def _nearest(mine: _Mine, groups: list[list[dict]], tree_of, sets_of, where, k: 
             break
         done.append((nf.ted(mine.tree, tree_of(groups[i][0])), i))
     out = []
-    for d, i in sorted(done)[:k]:
+    order = sorted((d, groups[i][0]["digest"] != mine.digest, i) for d, i in done)
+    for d, _, i in order[:k]:
         g = groups[i]
         t = tree_of(g[0])
         ops_, pairs_ = sets_of(g[0])

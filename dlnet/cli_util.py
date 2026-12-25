@@ -23,6 +23,8 @@ import contextlib
 import os
 import platform
 import re
+import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -48,6 +50,14 @@ def os_family() -> str:
     if ids & {"fedora", "rhel", "centos"}:
         return "fedora"
     return "debian" if ids & {"debian", "ubuntu"} else "other"
+
+
+def command_line(*argv) -> str:
+    """A command as a person can copy it: quoted for the shell of this system."""
+    words = [str(a) for a in argv]
+    if sys.platform == "win32":
+        return subprocess.list2cmdline(words)
+    return shlex.join(words)
 
 
 def child_env() -> dict:

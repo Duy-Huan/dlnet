@@ -70,7 +70,7 @@ CATALOG: dict[str, Entry] = {
     ),
     "E-DATA-UNUSABLE": Entry(
         "The file was read but cannot be used for training (too few rows, no usable label).",
-        "Fix the data as the message says; about 30 labelled rows are the minimum for a split.",
+        "Fix the data as the message says; about 30 labelled samples are the minimum for a split.",
     ),
     "E-NO-CANDIDATE-LIMITS": Entry(
         "No network survived generation, or all were over the size limits.",

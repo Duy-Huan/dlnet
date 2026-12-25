@@ -14,19 +14,66 @@ DEFAULT_FRAC = {"pixel": (0.1, 0.1, 0.8), "block": (0.25, 0.1, 0.65)}
 # --------------------------------------------------------------------------- loading
 
 
+def read_mat(path) -> dict[str, np.ndarray]:
+    """The arrays of a MATLAB file, by name. MATLAB 7.3 files are HDF5: they need the package h5py,
+    and store the axes in the reverse order. (Several files have this function: each is copied alone.)"""
+    from scipy.io import loadmat
+
+    try:
+        found = loadmat(path)
+        return {k: v for k, v in found.items() if k[:2] != "__" and isinstance(v, np.ndarray)}
+    except NotImplementedError:  # scipy's answer to version 7.3
+        try:
+            import h5py
+        except ImportError:
+            raise ValueError(
+                f"{path} is a MATLAB 7.3 file (HDF5), which needs the Python package h5py. Convert it: "
+                "in MATLAB `save('scene.mat', 'cube', 'gt', '-v7')` with your own names, or in a Python "
+                "that has h5py read the arrays and write them with numpy.savez"
+            ) from None
+        with h5py.File(path, "r") as f:
+            return {
+                k: np.array(v).T
+                for k, v in f.items()
+                if getattr(getattr(v, "dtype", None), "kind", "") in ("b", "i", "u", "f")
+            }
+
+
 def _arrays(path: str) -> dict[str, np.ndarray]:
     p = str(path).lower()
     if p.endswith(".mat"):
-        from scipy.io import loadmat
-
-        m = loadmat(path)
-        return {k: v for k, v in m.items() if not k.startswith("__") and isinstance(v, np.ndarray)}
+        return read_mat(path)
     if p.endswith(".npz"):
         z = np.load(path)
         return {k: z[k] for k in z.files}
     if p.endswith(".npy"):
         return {"array": np.load(path)}
     raise ValueError(f"unsupported file type: {path} (use .mat, .npz or .npy)")
+
+
+def _named(arrs: dict, key: str, ndim: int, option: str, path) -> np.ndarray:
+    """The array that `option` names; the error shows what the file has."""
+    if key not in arrs:
+        has = ", ".join(f"{k} {v.shape}" for k, v in sorted(arrs.items()))
+        raise ValueError(f"no array {key!r} in {path} ({option}): it has {has}")
+    if arrs[key].ndim != ndim:
+        want = "a cube is (height, width, bands)" if ndim == 3 else "labels are (height, width)"
+        raise ValueError(f"{option} {key} has the shape {arrs[key].shape}: {want}")
+    return arrs[key]
+
+
+def _finite(cube: np.ndarray) -> np.ndarray:
+    """`cube` as float32; one NaN would spread over the statistics and every patch around it."""
+    cube = cube.astype(np.float32)
+    bad = ~np.isfinite(cube)
+    if bad.any():
+        r, c, b = np.argwhere(bad)[0]
+        raise ValueError(
+            f"the cube has {int(bad.sum())} values that are NaN or infinite in "
+            f"{int(bad.any(axis=2).sum())} pixel(s), the first at row {r}, column {c}, band {b} "
+            "(counted from 0): fill them in, or remove the band or the part of the scene without data"
+        )
+    return cube
 
 
 def load(
@@ -36,15 +83,15 @@ def load(
     arrs = _arrays(path)
     cubes = {k: v for k, v in arrs.items() if v.ndim == 3}
     if cube_key:
-        cube = arrs[cube_key]
+        cube = _named(arrs, cube_key, 3, "--cube-key", path)
     elif len(cubes) == 1:
         cube = next(iter(cubes.values()))
     else:
         raise ValueError(f"cannot pick the cube among {sorted(arrs)}; pass --cube-key")
-    garrs = _arrays(gt_path) if gt_path else {k: v for k, v in arrs.items() if v.ndim == 2}
+    garrs = _arrays(gt_path) if gt_path else arrs
     gts = {k: v for k, v in garrs.items() if v.ndim == 2 and v.shape == cube.shape[:2]}
     if gt_key:
-        gt = garrs[gt_key]
+        gt = _named(garrs, gt_key, 2, "--gt-key", gt_path or path)
     elif len(gts) == 1:
         gt = next(iter(gts.values()))
     else:
@@ -53,7 +100,12 @@ def load(
         )
     if gt.shape != cube.shape[:2]:
         raise ValueError(f"ground truth {gt.shape} does not match cube {cube.shape}")
-    return cube.astype(np.float32), np.rint(gt).astype(np.int64)
+    gt = np.rint(gt).astype(np.int64)
+    classes = np.unique(gt[gt > 0])
+    if len(classes) < 2:
+        what = f"only one class ({classes[0]})" if len(classes) else "no labelled pixel"
+        raise ValueError(f"the ground truth has {what}; a model needs at least two classes")
+    return _finite(cube), gt
 
 
 def load_cube(path: str, cube_key: str | None = None) -> np.ndarray:
@@ -61,10 +113,10 @@ def load_cube(path: str, cube_key: str | None = None) -> np.ndarray:
     arrs = _arrays(path)
     cubes = {k: v for k, v in arrs.items() if v.ndim == 3}
     if cube_key:
-        return arrs[cube_key].astype(np.float32)
+        return _finite(_named(arrs, cube_key, 3, "--cube-key", path))
     if len(cubes) != 1:
         raise ValueError(f"cannot pick the cube among {sorted(arrs)}; pass --cube-key")
-    return next(iter(cubes.values())).astype(np.float32)
+    return _finite(next(iter(cubes.values())))
 
 
 # --------------------------------------------------------------------------- splitting

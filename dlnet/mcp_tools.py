@@ -29,7 +29,6 @@ from pathlib import Path
 from . import service, trials
 from .gitops import guard
 from .mcp_schema import (  # noqa: F401 - the declarative half lives in mcp_schema; names kept for callers
-    BUDGET,
     DIAGRAM_LIMIT,
     INSTRUCTIONS,
     MAX_EPOCHS,
@@ -46,7 +45,7 @@ from .mcp_tools_files import FileTools, _open  # noqa: F401 - _open: tests patch
 from .mcp_tools_lab import LabTools
 from .mcp_tools_skills import SkillTools
 from .mcp_tools_toolbox import ToolboxTools
-from .mcp_util import _bound, _pm, _seconds  # noqa: F401 - names kept for callers
+from .mcp_util import _bound, _budget, _pm, _seconds  # noqa: F401 - names kept for callers
 from .netutil import (  # noqa: F401 - the SSRF-safe opener lives in netutil; names kept for callers
     _fetch_opener,
     _HttpsOnlyRedirect,
@@ -68,8 +67,8 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
         self.max_seconds = _seconds(max_budget)
         # the epoch limit: the server's own when it is given in epochs, else a fixed ceiling (an epoch
         # budget has no wall clock, so a wall-clock limit alone would not bound it)
-        m = BUDGET.match(str(max_budget).strip().lower())
-        self.max_epochs = int(float(m.group(1))) if m and m.group(2) == "ep" else MAX_EPOCHS
+        value, mode = _budget(max_budget)
+        self.max_epochs = int(value) if mode == "work" else MAX_EPOCHS
         self._ws: service.Workspace | None = None
         self._jobs: service.Jobs | None = None
         self._trials = None
@@ -395,6 +394,7 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
             "roles",
             "group",
             "val_mean",
+            "val_adjusted",
             "val_std",
             "val_noise",
             "noise_source",
@@ -422,12 +422,10 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
     def _check_budget(self, budget) -> None:
         """Refuse a design budget over this server's limit. An epoch budget has no wall clock, so it
         is capped in epochs (MAX_EPOCHS, or the server's own epoch limit)."""
-        sec = _seconds(budget)
-        if sec is None:
-            self._check_epochs(
-                int(float(BUDGET.match(str(budget).strip().lower()).group(1))), budget
-            )
-        elif self.max_seconds is not None and sec > self.max_seconds:
+        value, mode = _budget(budget)
+        if mode == "work":
+            self._check_epochs(int(value), budget)
+        elif self.max_seconds is not None and value > self.max_seconds:
             raise ServiceError(
                 f"budget {budget} is over this server's limit ({self.max_budget})",
                 error_id="E-BUDGET-LIMIT",

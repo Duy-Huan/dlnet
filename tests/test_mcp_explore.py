@@ -94,6 +94,18 @@ def test_compare_explain(svc):
     assert "above_neighbour" in e3["facts"] and "params_order" not in e3["facts"]
 
 
+def test_explain_uses_the_score_behind_the_order_when_the_splits_differ(svc):
+    """BUG-061: the second model has the higher plain mean, from the easy split only."""
+    run = make_run(svc, "r-adj")
+    board = json.loads((run / "leaderboard.json").read_text())
+    board["top_k"][1].update(val_mean=0.95, val_adjusted=0.88)
+    (run / "leaderboard.json").write_text(json.dumps(board))
+    e = svc.call("dlnet_explain", {"package": "runs/r-adj/top1_cnn"})
+    assert e["facts"]["below_neighbour"]["gap"] == 0.02
+    rows = svc.call("dlnet_leaderboard", {"run": "runs/r-adj"})["top_k"]
+    assert rows[1]["val_adjusted"] == 0.88 and "val_adjusted" not in rows[0]
+
+
 def test_explain_objective_warning_and_no_win(svc):
     make_run(
         svc,

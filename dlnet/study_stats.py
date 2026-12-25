@@ -24,7 +24,8 @@ from .exp import verdict as gate
 
 MIN_SEEDS = gate.MIN_SEEDS
 SEEDS = {"lower": "lower than the original", "higher": "higher than the original"}
-SKIPPED = {"not_possible": "not possible", "duplicate": "duplicate", "not_run": "not run"}
+SKIPPED = {"not_possible": "not possible", "duplicate": "duplicate", "not_run": "not run",
+           "not_compared": "not compared"}  # fmt: skip
 
 
 def _mean(xs) -> float:

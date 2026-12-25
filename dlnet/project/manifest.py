@@ -25,6 +25,12 @@ def sha256_file(path: Path | str) -> str:
     return h.hexdigest()
 
 
+def file_digests(**files: Path | str | None) -> dict[str, str]:
+    """`{name: sha256}` of the data files a run read; a folder, a name of a built-in data set or a
+    file that is not there has none."""
+    return {k: sha256_file(p) for k, p in files.items() if p and Path(p).is_file()}
+
+
 def scan(root: Path | str) -> dict[str, dict[str, Any]]:
     """`{relative path: {sha256, bytes}}` of every data file under `<root>/data`."""
     base = Path(root) / "data"

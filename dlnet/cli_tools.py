@@ -13,6 +13,7 @@ from .cli_util import (
     EXIT_FAIL,
     EXIT_OK,
     CliError,
+    command_line,
     log,
     workspace_default,
 )
@@ -114,8 +115,9 @@ def quickstart(args) -> int:
         return rc
     print(f"leaderboard: {run_dir / 'leaderboard.md'}")
     print("next:")
-    print(f"  dlnet plan   --data {csv} --target y --budget 10m")
-    print(f"  dlnet design --data {csv} --target y --budget 5m --out {out / 'run2'}")
+    own = ["--data", csv, "--target", "y", "--budget"]
+    print("  " + command_line("dlnet", "plan", *own, "10m"))
+    print("  " + command_line("dlnet", "design", *own, "5m", "--out", out / "run2"))
     print("  dlnet design --data YOUR.csv --target YOUR_LABEL_COLUMN")
     return EXIT_OK
 

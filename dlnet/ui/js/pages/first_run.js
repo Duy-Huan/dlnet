@@ -3,10 +3,10 @@
  * proposed budget as an ordinary job. The server (dlnet/start_flow.py) owns the logic; this file only draws it.
  * Every step shows its state as text (to do / running / done / failed), never by colour alone. */
 
-import { api, tool } from "../api.js";
+import { api } from "../api.js";
 import { act } from "../components.js";
 import { DATA_EXT, ext, every, h, put, statusEl, store, t } from "../core.js";
-import { csvColumns, guessTarget } from "../forms.js";
+import { csvColumns, guessTarget, userFiles } from "../forms.js";
 
 const CLOSED = "firstrun.closed";
 const STATE = () => ({
@@ -64,19 +64,27 @@ export async function firstRunCard(params) {
   const showProfile = h("button", { type: "button", id: "fr-profile", onclick: act(() => loadProfile()) }, t("firstrun.profile_btn"));
   const budget = h("input", { id: "fr-budget", type: "text", "aria-label": t("firstrun.budget"), size: 8 });
   const go = h("button", { type: "button", class: "primary", id: "fr-run", disabled: true, onclick: act(() => start()) }, t("firstrun.run"));
+  let seq = 0;  // a slow answer for the data chosen before must not count for the data chosen now
   const source = () => (kind.value === "file" ? { data: fileSel.value, target: targetSel.value || undefined } : { sample: sampleSel.value });
   function drawSource() {
     sampleField.hidden = kind.value !== "sample";
     fileField.hidden = kind.value !== "file";
     noFiles.hidden = fileField.hidden || !!fileSel.options.length;
-    m.profile = null; m.data = "todo"; put(profileBox); go.disabled = true; drawStates();
+    changed();
     if (kind.value === "file") onFile();
+  }
+  /** Other data: what step 2 found is about the data before, so it is open again. */
+  function changed() {
+    seq++;
+    m.profile = null; m.data = "todo"; put(profileBox); go.disabled = true; drawStates();
   }
   async function onFile() {
     targetField.hidden = true;
     if (ext(fileSel.value) !== ".csv") return;
+    const mine = seq;
     try {
       const cols = await csvColumns(fileSel.value);
+      if (mine !== seq) return;
       const g = guessTarget(cols);
       put(targetSel, cols.map((c) => h("option", { value: c, selected: c === g ? "selected" : null }, c)));
       targetField.hidden = false;
@@ -84,17 +92,19 @@ export async function firstRunCard(params) {
   }
   async function loadProfile() {
     err.hidden = true; m.data = "running"; drawStates();
+    const mine = ++seq;
     try {
       const body = source();
       if (!body.sample && !body.data) throw new Error(t("firstrun.no_file"));
       const p = await api("POST", "/api/start/profile", body);
+      if (mine !== seq) return;
       m.profile = p; m.data = "done";
       budget.value = p.proposal.budget;
       put(profileBox, h("dl", { class: "kv" }, h("dt", {}, t("firstrun.p_data")), h("dd", {}, p.what), h("dt", {}, t("firstrun.p_plugin")), h("dd", {}, p.plugin + " (" + p.note + ")"),
         h("dt", {}, t("firstrun.p_means")), h("dd", {}, p.meaning)), h("p", { class: "hint" }, p.sample ? t("firstrun.proposal_sample", { budget: p.proposal.budget }) : t("firstrun.proposal_own", { budget: p.proposal.budget })));
       go.disabled = m.blocked || m.run === "running";
       budget.focus();
-    } catch (e) { m.data = "failed"; m.profile = null; go.disabled = true; fail(e); }
+    } catch (e) { if (mine !== seq) return; m.data = "failed"; m.profile = null; go.disabled = true; fail(e); }
     drawStates();
   }
 
@@ -145,13 +155,15 @@ export async function firstRunCard(params) {
     err);
   drawStates();
   const [catalog, files] = await Promise.all([api("GET", "/api/start/samples"),
-    tool("dlnet_files", { depth: 4, limit: 1000 }).then((r) => r.entries.filter((e) => e.type === "file" && !e.path.startsWith("runs/") && DATA_EXT.includes(ext(e.path))))]);
+    userFiles().then((all) => all.filter((e) => DATA_EXT.includes(ext(e.path))))]);
   put(sampleSel, catalog.samples.map((s) => h("option", { value: s.plugin, selected: s.plugin === "tabular" ? "selected" : null }, s.plugin + " - " + s.what)));
   put(fileSel, files.map((f) => h("option", { value: f.path }, f.path)));
   fileSel.disabled = !files.length;
   if (!files.length) put(noFiles, t("firstrun.no_files"), " ", h("a", { href: "#/projects/files" }, t("firstrun.upload_link")));
-  fileSel.onchange = () => { m.profile = null; go.disabled = true; put(profileBox); onFile(); };
-  sampleSel.onchange = () => { m.profile = null; go.disabled = true; put(profileBox); };
+  fileSel.onchange = changed;
+  fileSel.addEventListener("change", onFile);
+  sampleSel.onchange = changed;
+  targetSel.onchange = changed;
   budget.value = catalog.proposal.budget;
   const j = st.job;
   if (j && (j.status === "queued" || j.status === "running")) watch(j);

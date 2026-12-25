@@ -858,7 +858,7 @@ def test_a_card_is_compared_with_the_common_protocol_only_and_copied_without_tes
     cards = tmp_path / "cards"
     cards.mkdir()
     (cards / "v.yaml").write_text(VEC)
-    rows = compare.compare([str(cards)], run, Plugin(), {"out_dim": 3}, [], [top], False, 1,
+    rows = compare.compare([str(cards)], run, Plugin(), {"out_dim": 3}, [None], [top], False, 1,
                            log=lambda *_: None)  # fmt: skip
     assert rows and "authors" not in rows[0]
     assert paper.load(cards / "v.yaml")
