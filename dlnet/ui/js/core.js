@@ -70,7 +70,9 @@ export function icon(name) {
   return svg;
 }
 
-export const fmt = (x, d = 4) => (x === null || x === undefined || Number.isNaN(x) ? "—" : Number(x).toFixed(d));
+export const fmt = (x, d = 4) => (x === null || x === undefined || Number.isNaN(x) ? "—"
+  : d > 2 && x && Math.abs(x) < 10 ** -d ? Number(x).toExponential(2) // 0.0000 says nothing
+  : Number(x).toFixed(d));
 export const isTable = (p) => [".csv", ".tsv"].includes(ext(p));
 export const ext = (p) => { const i = p.lastIndexOf("."); return i < 0 ? "" : p.slice(i).toLowerCase(); };
 export function bytes(n) {

@@ -81,7 +81,10 @@ def prepare_input(meta, cfg, path, msi=None):
     if t == "table":
         import core
 
-        X = core.load_features(path, pre["columns"], pre.get("target"))
+        try:
+            X = core.load_features(path, pre["columns"], pre.get("target"))
+        except ValueError as e:  # not a table: a binary file, an empty one, another encoding
+            raise SystemExit(str(e) if str(path) in str(e) else f"{path}: {e}") from None
         if not len(X):
             raise SystemExit(f"{path} has a header and no rows")
         med, mu, sd = (np.asarray(pre[k], dtype=np.float32) for k in ("median", "mean", "std"))

@@ -30,3 +30,13 @@ def clean(x):
 def dumps(x, **kw) -> str:
     """json.dumps that never writes NaN / Infinity (allow_nan=False after cleaning)."""
     return json.dumps(clean(x), allow_nan=False, **kw)
+
+
+def score_text(x: float) -> str:
+    """A score with four decimals, or in powers of ten when four decimals would show nothing of it."""
+    return f"{x:.3e}" if 0 < abs(x) < 1e-4 else f"{x:.4f}"
+
+
+def tidy(x: float) -> float:
+    """A score rounded for the result files: five decimals, or four digits of a small one."""
+    return float(f"{x:.4g}") if 0 < abs(x) < 1e-3 else round(x, 5)

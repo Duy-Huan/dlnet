@@ -12,6 +12,7 @@ import json
 import sys
 from pathlib import Path
 
+from . import jsonsafe
 from .cli_util import EXIT_FAIL, EXIT_OK, budget_arg, command_line, logs_to_stderr
 
 SAMPLE_BUDGET, OWN_BUDGET = "1m", "5m"
@@ -191,8 +192,8 @@ def _results(args, board: dict, out: Path, path: Path, target: str | None) -> No
     for r in board["top_k"]:
         test = r.get("test")
         test = test.get("score") if isinstance(test, dict) else test
-        _say(args, f"      rank {r['rank']}: {r['name']:<28} validation {r['val_mean']:.4f} "
-                   f"(+/- {r['val_noise']:.4f})  test {test}  {r['params']:,} parameters")  # fmt: skip
+        _say(args, f"      rank {r['rank']}: {r['name']:<28} validation {jsonsafe.score_text(r['val_mean'])} "
+                   f"(+/- {jsonsafe.score_text(r['val_noise'])})  test {test}  {r['params']:,} parameters")  # fmt: skip
     v = board.get("verdict") or {}
     if v:
         _say(args, "      verdict: " + ("beats" if v.get("beats_reference") else "does not clearly beat")

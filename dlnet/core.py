@@ -104,6 +104,14 @@ def load_csv(path: str, target: str, warnings: list | None = None):
         elif feats[c].nunique() > 50:
             warn(f"column {c!r} has {feats[c].nunique()} distinct text values: one-hot encoding adds as many "
                  "columns; drop or encode it yourself if it is an identifier or free text")  # fmt: skip
+    for c in feats.columns:
+        if (
+            feats[c].dtype.kind in "iuf"
+            and feats[c].std() < 1e-5 * abs(feats[c].mean())
+            and feats[c].nunique() > 1
+        ):
+            warn(f"column {c!r} only changes in the last digits of a large number (32-bit numbers keep about 7): "
+                 "subtract a constant from it first")  # fmt: skip
     X = pd.get_dummies(feats)
     X = X.apply(pd.to_numeric, errors="coerce").astype("float32")
     # Missing features stay NaN here; prepare() imputes with TRAIN medians (no test leakage).
@@ -207,6 +215,12 @@ def load_features(path: str, columns: list, target: str | None = None) -> np.nda
     return X
 
 
+def _whole(y: np.ndarray) -> bool:
+    """Whole numbers? Five levels of 1e-9 are not: `allclose` takes them all for 0."""
+    r = np.round(y)
+    return y.dtype.kind in "iu" or bool(np.allclose(y, r) and (r.any() or not y.any()))
+
+
 def detect_task(y: np.ndarray, labels: bool = False) -> str:
     """classification | regression, guessed from the targets.
 
@@ -221,7 +235,7 @@ def detect_task(y: np.ndarray, labels: bool = False) -> str:
         return "multilabel" if binary and np.isin(y, (0, 1)).all() else "regression"
     if y.dtype.kind in "OSUb":
         return "classification"
-    integer_like = y.dtype.kind in "iu" or np.allclose(y, np.round(y))
+    integer_like = _whole(y)
     values, counts = np.unique(y, return_counts=True)
     if integer_like and len(values) <= 20:
         return "classification"
@@ -237,12 +251,7 @@ def task_note(y: np.ndarray, task: str) -> str | None:
     if task == "multilabel" and y.shape[1] > 1 and (y.sum(axis=1) == 1).all():
         return ("every row of the target has exactly one 1 and was read as multilabel; if these are one-hot "
                 "classes, save the class numbers instead (y.argmax(1))")  # fmt: skip
-    if (
-        task == "multilabel"
-        or y.ndim == 2
-        or y.dtype.kind in "OSUb"
-        or not (y.dtype.kind in "iu" or np.allclose(y, np.round(y)))
-    ):
+    if task == "multilabel" or y.ndim == 2 or y.dtype.kind in "OSUb" or not _whole(y):
         return None
     k = len(np.unique(y))
     if k <= 20 or k > len(y) // 2:
@@ -343,10 +352,30 @@ def spread(X: np.ndarray, axis=0, keepdims: bool = False, constant: float = 1.0)
     A column that never changes there has none. Divided by the 1e-6 that guards the division, a category
     or a value that only other rows have became an input of a million, and one such row ruined the score
     of every network (BUG-095). It gets `constant`: 1 keeps the unit of the data (the rule of
-    scikit-learn's StandardScaler)."""
-    sd = X.std(axis=axis, keepdims=keepdims) + 1e-6
+    scikit-learn's StandardScaler). Rounding noise around a constant counts as no change. The 1e-6 is
+    not added to a small deviation: a column in farad or metre (1e-9) vanished behind it (BUG-096)."""
+    sd = X.std(axis=axis, keepdims=keepdims)
     still = X.max(axis=axis, keepdims=keepdims) == X.min(axis=axis, keepdims=keepdims)
+    still = still | (
+        sd <= 8 * np.finfo(sd.dtype).eps * np.abs(X.mean(axis=axis, keepdims=keepdims))
+    )
+    sd = np.where(sd < 1e-3, sd, sd + 1e-6)
     return np.where(still, np.asarray(constant, dtype=sd.dtype), sd)
+
+
+def target_note(d: dict) -> str | None:
+    """Warning for a quantity whose unit hides it: too small for the tables, or the last digits of a
+    large number."""
+    if d.get("y_std") is None:
+        return None
+    mu, sd = np.atleast_1d(d["y_mean"]), np.atleast_1d(d["y_std"])
+    if (sd < 1e-5 * np.abs(mu)).any():
+        return ("the target only changes in the last digits of a large number (the network works with 32-bit "
+                "numbers, about 7 digits): subtract a constant from it first")  # fmt: skip
+    if sd.max() < 1e-3:
+        return (f"the target changes by about {sd.max():.0e}: tables and plots show scores with 4 decimals, so "
+                "save it in a smaller unit (nF instead of F)")  # fmt: skip
+    return None
 
 
 def prepare(X, y, task: str, seed: int = 0) -> dict:
@@ -376,12 +405,12 @@ def prepare(X, y, task: str, seed: int = 0) -> dict:
     elif task == "regression":
         d["y_raw"] = {k: y[i] for k, i in zip(("tr", "va", "te"), (tr, va, te))}
         if y.ndim == 2 and y.shape[1] > 1:  # multi-output: each target standardised on its own
-            d["y_mean"], d["y_std"] = y[tr].mean(0).tolist(), (y[tr].std(0) + 1e-6).tolist()
+            d["y_mean"], d["y_std"] = y[tr].mean(0).tolist(), spread(y[tr]).tolist()
             d["out_dim"] = y.shape[1]
         else:
             y = y.reshape(len(y))
             d["y_raw"] = {k: y[i] for k, i in zip(("tr", "va", "te"), (tr, va, te))}
-            d["y_mean"], d["y_std"] = float(y[tr].mean()), float(y[tr].std() + 1e-6)
+            d["y_mean"], d["y_std"] = float(y[tr].mean()), float(spread(y[tr]))
             d["out_dim"] = 1
         yt = ((y - np.asarray(d["y_mean"])) / np.asarray(d["y_std"])).astype(np.float32)
     else:
@@ -485,7 +514,11 @@ def compute_metrics(y_true, y_pred, task: str, primary: str, scale: int = 1) -> 
     if task == "reconstruction":  # y_true is the input itself; lower MSE is better
         mse = float(np.mean((y_true - y_pred) ** 2))
         rng = float(y_true.max() - y_true.min()) or 1.0
-        return {"mse": mse, "psnr": float(10 * np.log10(rng**2 / max(mse, 1e-12))), "score": -mse}
+        return {
+            "mse": mse,
+            "psnr": float(10 * np.log10(rng**2 / max(mse, 1e-12 * rng**2))),
+            "score": -mse,
+        }
     if y_true.ndim > 1:  # dense prediction: one label per pixel, negative labels are ignored
         keep = y_true >= 0
         y_true, y_pred = y_true[keep], y_pred[keep]

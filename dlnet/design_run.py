@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import jsonsafe
 from .cli_util import (
     EXIT_BUDGET,
     EXIT_DATA,
@@ -392,7 +393,7 @@ def _reference(run: _Run) -> None:
     log("[reference] classical baselines on the same split(s)")
     run.ref = export.mean_reference([run.plugin.reference(f) for f in run.folds])
     for r in run.ref:
-        log(f"[reference] {r['name']:<26} val={r['va']['score']:.4f}")
+        log(f"[reference] {r['name']:<26} val={jsonsafe.score_text(r['va']['score'])}")
 
 
 def _generate(run: _Run) -> None:
@@ -801,9 +802,9 @@ def _final_retrain(run: _Run, chosen: list, per_model_epochs: int, recipe: int) 
                 f"[final] {cfg['family']}: retrain failed ({type(e).__name__}: {str(e)[:100]}); skipped"
             )
             continue
-        r["final_train"] = {"epochs": epochs, "val": round(val, 5),
-                            "test": {k: round(x, 5) for k, x in test.items()}}  # fmt: skip
-        log(f"[final] {cfg['family']}: {epochs} epochs, val {val:.4f}")
+        r["final_train"] = {"epochs": epochs, "val": jsonsafe.tidy(val),
+                            "test": {k: jsonsafe.tidy(x) for k, x in test.items()}}  # fmt: skip
+        log(f"[final] {cfg['family']}: {epochs} epochs, val {jsonsafe.score_text(val)}")
 
 
 def _report_extras(run: _Run, chosen: list, entries: list) -> dict:
@@ -843,13 +844,13 @@ def _report_extras(run: _Run, chosen: list, entries: list) -> dict:
         "objective": args.objective, "cost": args.cost, "tolerance": args.tolerance,
         "target_cost": args.target_cost, "cost_weight": args.cost_weight,
         "pareto_front": sorted(
-            ({"family": results[i]["cfg"]["family"], "val_mean": round(results[i]["val_mean"], 5),
+            ({"family": results[i]["cfg"]["family"], "val_mean": jsonsafe.tidy(results[i]["val_mean"]),
               "params": results[i]["cfg"].get("params"), "flops": results[i]["cfg"].get("flops")}
              for i in front), key=lambda r: r["params"] or 0),
     }  # fmt: skip
     if args.objective != "accuracy":
         log(f"[objective] {args.objective}: top-1 {chosen[0]['cfg']['family']} "
-              f"val={chosen[0]['val_mean']:.4f} params={chosen[0]['cfg'].get('params'):,}; "
+              f"val={jsonsafe.score_text(chosen[0]['val_mean'])} params={chosen[0]['cfg'].get('params'):,}; "
               f"Pareto front has {len(front)} models")  # fmt: skip
     if run.zoo_cands or run.evolution:
         extras["module_zoo"] = {

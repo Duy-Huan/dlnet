@@ -36,7 +36,9 @@ class Heartbeat:
         self.done, self.best = self.done + 1, max(self.best, val)
         if clock.due():
             clock.said()
-            self.log(f"{self.what}: {self.done}/{self.total} trained; best val={self.best:.4f}")
+            self.log(
+                f"{self.what}: {self.done}/{self.total} trained; best val={jsonsafe.score_text(self.best)}"
+            )
 
 
 class Pace:
@@ -488,7 +490,9 @@ def run_search(
         keep = max(math.ceil(len(alive) / eta), min(len(alive), topk * 2))
         if r < len(rungs) - 1:
             alive = alive[:keep]
-        log(f"[search] rung {r + 1} ({ep} ep): kept {len(alive)}; best val={alive[0]['val0']:.4f}")
+        log(
+            f"[search] rung {r + 1} ({ep} ep): kept {len(alive)}; best val={jsonsafe.score_text(alive[0]['val0'])}"
+        )
         if clock.now() > deadline:
             log("[search] time budget reached; ranking with what is done")
             break
@@ -639,7 +643,7 @@ def run_hyperband(
             full = [a for a in alive if a["tr"].epochs_done >= R]
             done += full or alive[:1]
             log(f"[hyperband] iteration {it} bracket {b + 1}: {len(take)} configs -> "
-                f"{len(full)} at {R} epochs; best val={alive[0]['val0']:.4f}")  # fmt: skip
+                f"{len(full)} at {R} epochs; best val={jsonsafe.score_text(alive[0]['val0'])}")  # fmt: skip
     if trace is not None:
         trace["rung1"], trace["rung1_epochs"] = first_rung, unit
     if not done:
@@ -728,7 +732,7 @@ def equalize(results, folds, build_fn, deadline, cache=None, log=print):
             r.update(summarize(vals, tests, ran, len(folds)), epochs=target, n_splits=n_splits,
                      train_seconds=round(secs, 1), failed_runs=failed)  # fmt: skip
             log(
-                f"[equalize] {r['cfg']['family']}: trained on to {target} epochs, val={r['val_mean']:.4f}"
+                f"[equalize] {r['cfg']['family']}: trained on to {target} epochs, val={jsonsafe.score_text(r['val_mean'])}"
             )
         else:  # trained on, but no run could be scored: the trainer is at `target`, r is not
             r["trainer"] = None
@@ -758,7 +762,7 @@ def more_runs(results, folds, build_fn, deadline, runs=3, top=6, cache=None, log
         elif failed:
             r["failed_runs"] = failed
             log(
-                f"[runs] {r['cfg']['family']}: {r['n_seeds']} runs, val={r['val_mean']:.4f} +/- {r['val_std']:.4f}"
+                f"[runs] {r['cfg']['family']}: {r['n_seeds']} runs, val={jsonsafe.score_text(r['val_mean'])} +/- {jsonsafe.score_text(r['val_std'])}"
             )
     return results
 
