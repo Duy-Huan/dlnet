@@ -131,6 +131,7 @@ SPEC: dict[str, tuple[str, object]] = {
     "BUG-055": ("new", "RB-BUG-055"),
     "BUG-056": ("rows", ["CLIENT-claude-config-dir"]),
     "BUG-057": ("new", "RB-BUG-057"),
+    "BUG-058": ("rows", ["S8"]),
 }
 
 # bugs that have no `qa/reports/<v>/bugs/BUG-NNN.md` yet (found after the last report was written)
