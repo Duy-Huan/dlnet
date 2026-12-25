@@ -31,17 +31,22 @@ def init_project_repo(dest: Path) -> dict[str, Any]:
     return {"initialized": True, "branch": "dev", "default_branch": "main"}
 
 
+def check_target(target: str, visibility: str) -> None:
+    """`target` is `create` or `owner/name`, `visibility` public or private; else `GitError`."""
+    if visibility not in ("public", "private"):
+        raise GitError(f"visibility must be 'public' or 'private', got {visibility!r}")
+    if target != "create" and not _OWNER_NAME.match(target):
+        raise GitError(f"GitHub target must be 'create' or 'owner/name', got {target!r}")
+
+
 def setup_github(dest: Path, target: str, visibility: str = "public") -> dict[str, Any]:
     """`create` makes a repository named after the folder; `owner/name` only links `origin`.
 
     Public is the default, `private` on request; neither path pushes.
     """
     dest = Path(dest)
-    if visibility not in ("public", "private"):
-        raise GitError(f"visibility must be 'public' or 'private', got {visibility!r}")
+    check_target(target, visibility)
     if target == "create":
         return github.create_repo(dest, dest.name, private=visibility == "private")
-    if not _OWNER_NAME.match(target):
-        raise GitError(f"GitHub target must be 'create' or 'owner/name', got {target!r}")
     run_git(dest, ["remote", "add", "origin", f"https://github.com/{target}.git"])
     return {"name": target, "linked": True, "remote": "origin"}

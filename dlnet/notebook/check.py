@@ -1,4 +1,5 @@
-"""Structure lint, English-only check, output-size check, and split leakage check for examples."""
+"""Structure lint, output-size check and split leakage check for examples; `find_vietnamese` serves the
+repository's own tests (the examples of DLNet are in English, those of a user in any language)."""
 
 from __future__ import annotations
 
@@ -68,7 +69,7 @@ def _load_split(example_dir: Path, data_split: dict[str, Any] | None) -> dict[st
 def check_example(
     example_dir: str | Path, *, data_split: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    """Lint an example folder: required files, bootstrap, step order, verdict, English, outputs, leakage."""
+    """Lint an example folder: required files, bootstrap, step order, verdict, outputs, leakage."""
     root = Path(example_dir)
     errors: list[str] = []
     warnings: list[str] = []
@@ -78,20 +79,12 @@ def check_example(
         if not (root / req).is_file():
             errors.append(f"missing required file: {req}")
 
-    # English-only check on all text files of the example
-    for fname in ("example.py", "README.md", "expected.json", "example.ipynb"):
-        fpath = root / fname
-        if fpath.is_file():
-            hits = find_vietnamese(fpath.read_text(encoding="utf-8"))
-            if hits:
-                errors.append(f"{fname} is not English-only (lines {hits[:5]})")
-
     if (root / "example.ipynb").is_file():
         errors.extend(_check_ipynb(root / "example.ipynb"))
 
     py_path = root / "example.py"
     if py_path.is_file():
-        py_text = py_path.read_text(encoding="utf-8")
+        py_text = py_path.read_text(encoding="utf-8", errors="replace")
         cells = parse_percent(py_text)
         code_cells = [c for c in cells if c.cell_type == "code"]
         if not code_cells or BOOTSTRAP_MARKER not in code_cells[0].source:

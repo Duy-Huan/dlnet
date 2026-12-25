@@ -68,7 +68,7 @@ class ExampleTools:
             raise ServiceError(f"unknown example {ex_id!r}", error_id="E-NOT-FOUND") from None
         rel = str(a.get("slug") or f"examples/{entry.field}/{entry.topic}")
         dst = self.ws.path(rel)
-        if dst.exists() and any(dst.iterdir()):
+        if dst.exists() and (not dst.is_dir() or any(dst.iterdir())):
             raise ServiceError(f"{rel} already exists and is not empty", error_id="E-EXISTS")
         dst.mkdir(parents=True, exist_ok=True)
         for fname in catalog.PACKAGED_FILES:

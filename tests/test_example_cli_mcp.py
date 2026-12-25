@@ -155,8 +155,11 @@ def test_cli_example_data_check_and_run(tmp_path, capsys, monkeypatch):
         "run_notebook",
         lambda *a, **k: (_ for _ in ()).throw(MissingNotebookExtra("install dlnet[notebook]")),
     )
+    alone = tmp_path / "alone" / "example.ipynb"  # no example.py next to it
+    alone.parent.mkdir()
+    alone.write_text('{"nbformat": 4, "cells": []}', encoding="utf-8")
     with pytest.raises(CliError) as e_nb:
-        cli.main(["example", "run", str(proj)])
+        cli.main(["example", "run", str(alone)])
     assert e_nb.value.error_id == "E-NOTEBOOK-EXTRA"
 
     # run: fake success and fake failure

@@ -7,13 +7,15 @@ is on the held-out test split.
 
 from __future__ import annotations
 
+import argparse
 import shutil
 import time
 from pathlib import Path
 
 from . import cli_util, jsonsafe, manifest
-from .cli_util import EXIT_DATA, CliError
+from .cli_util import EXIT_DATA, CliError, positive_int
 from .export import TESTS_CONFTEST
+from .plugins import readable
 
 HERE = Path(__file__).parent
 
@@ -32,7 +34,7 @@ cfg = json.load(open("config.yaml"))  # JSON is valid YAML
 ap = argparse.ArgumentParser()
 ap.add_argument("--data", required=True)
 ap.add_argument("--epochs", type=int, default=cfg["recipe"]["epochs"])
-ap.add_argument("--seed", type=int, default=0)
+ap.add_argument("--seed", type=int, default=cfg["recipe"].get("seed", 0))  # the one of weights.pt
 a = ap.parse_args()
 
 A, Y, X = U.load_problem(a.data)
@@ -84,8 +86,18 @@ def _run(args) -> int:
     from . import export, unfold
 
     t0 = time.time()
+    try:
+        depths = sorted({cli_util.positive_int(k) for k in args.layers.split(",")})
+    except argparse.ArgumentTypeError as e:
+        raise CliError(f"--layers {args.layers!r}: {e}", error_id="E-OPTION-VALUE") from None
+    if not args.lr > 0:
+        raise CliError(f"--lr {args.lr}: it must be greater than 0", error_id="E-OPTION-VALUE")
     export.check_out_dir(args.out)
-    A, Y, X = unfold.load_problem(args.data)
+    with readable(args.data):
+        try:
+            A, Y, X = unfold.load_problem(args.data)
+        except ValueError as e:
+            raise CliError(f"{args.data}: {e}", EXIT_DATA, error_id="E-DATA-UNUSABLE") from None
     tr, va, te = unfold.split_indices(len(Y), args.seed)
     if min(len(tr), len(va), len(te)) < 2:
         raise CliError(
@@ -93,7 +105,6 @@ def _run(args) -> int:
             EXIT_DATA,
             error_id="E-DATA-UNUSABLE",
         )
-    depths = sorted({int(k) for k in args.layers.split(",")})
     print(
         f"[unfold] A {tuple(A.shape)}  train/val/test = {len(tr)}/{len(va)}/{len(te)}  K={depths}"
     )
@@ -110,7 +121,7 @@ def _run(args) -> int:
         }  # fmt: skip
         vals: list = []
         tests: list = []
-        best_state = None
+        best_state, best_seed = None, args.seed
         for s in range(args.seeds):
             torch.manual_seed(args.seed + s)
             net = unfold.LISTA(A, K, lam=lam_i, shared=args.shared)
@@ -121,6 +132,7 @@ def _run(args) -> int:
             with torch.no_grad():
                 tests.append(unfold.nmse_db(net(Y[te]), X[te]))
             if not vals or v < min(vals):
+                best_seed = args.seed + s
                 best_state = {k: t.clone() for k, t in net.state_dict().items()}
             vals.append(v)
         (vm, vs), (tm, ts) = _stats(vals), _stats(tests)
@@ -132,7 +144,7 @@ def _run(args) -> int:
             # acceptance: better than BOTH classical solvers on test by more than the seed std
             "beats_iterative": bool(tm + ts < best_classical),
             "gain_db_vs_best_classical": round(best_classical - tm, 3),
-            "_state": best_state,
+            "seed": best_seed, "_state": best_state,
         }  # fmt: skip
         rows.append(row)
         print(
@@ -154,7 +166,8 @@ def _run(args) -> int:
             "arch": {"family": "lista_cp", "K": r["K"], "shared": args.shared,
                      "lam_init": r["baselines_same_K"]["ista"]["lam"], "lr": args.lr,
                      "batch": args.batch},
-            "recipe": {"epochs": args.epochs, "schedule": "cosine", "select": "best-val weights"},
+            "recipe": {"epochs": args.epochs, "seed": r["seed"], "schedule": "cosine",
+                       "select": "best-val weights"},
             "search_result": {k: r[k] for k in ("val_mean", "val_std", "test_mean", "test_std")},
         }  # fmt: skip
         (d / "config.yaml").write_text(jsonsafe.dumps(cfg, indent=2))
@@ -197,14 +210,14 @@ def add_parser(sub) -> None:
     )
     u.add_argument("--data", required=True, help=".npz with A (m x n), Y (N x m), X (N x n)")
     u.add_argument("--layers", default="4,8,16", help="depths K to try, comma separated")
-    u.add_argument("--epochs", type=int, default=100, help="training epochs per network")
-    u.add_argument("--seeds", type=int, default=3, help="training runs per depth (seeds)")
+    u.add_argument("--epochs", type=positive_int, default=100, help="training epochs per network")
+    u.add_argument("--seeds", type=positive_int, default=3, help="training runs per depth (seeds)")
     u.add_argument("--lr", type=float, default=1e-3, help="learning rate")
-    u.add_argument("--batch", type=int, default=128, help="batch size")
+    u.add_argument("--batch", type=positive_int, default=128, help="batch size")
     u.add_argument(
         "--shared", action="store_true", help="share W between layers (fewer parameters)"
     )
-    u.add_argument("--topk", type=int, default=3, help="number of exported networks")
+    u.add_argument("--topk", type=positive_int, default=3, help="number of exported networks")
     u.add_argument("--seed", type=int, default=0, help="random seed (split, initialisation)")
     u.add_argument("--out", default="dlnet_out", help="output folder (leaderboard + packages)")
     cli_util.add_device_options(u)

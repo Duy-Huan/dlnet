@@ -49,6 +49,7 @@ SELF_CONTAINED = {
     "inference.py",
     "unfold.py",
     "array_data.py",
+    "gan_data.py",
     "hsi_data.py",
     "hsi_sr_data.py",
 }

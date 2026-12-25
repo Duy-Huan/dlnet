@@ -525,7 +525,7 @@ TOOLS = [
          "Work with DLNet example notebooks (percent-cell `example.py` + `example.ipynb`). "
          "`action`: list (built-in and workspace examples), show (metadata + README + script), "
          "copy (built-in example into workspace), import (read `.m`/`.mlx`/`.py`/`.ipynb` or inline text), "
-         "check (structure lint, English-only, output size, split leakage), run (execute via nbclient as a job), "
+         "check (structure lint, output size, split leakage), run (example.ipynb or example.py, as a job), "
          "status (poll run job), results (validate results.json against expected.json ranges), "
          "register (add a checked workspace example to My examples).",
          {"action": {**S, "enum": ["list", "show", "copy", "import", "check", "run", "status", "results", "register"],
@@ -538,7 +538,7 @@ TOOLS = [
           "field": {**S, "description": "register: domain field name (default tabular)"},
           "topic": {**S, "description": "register: topic slug (default folder name)"},
           "job_id": {**S, "description": "status: job id returned by run"},
-          "timeout": {**I, "default": 600, "description": "run: per-cell timeout in seconds"},
+          "timeout": {**I, "default": 600, "description": "run: timeout of one notebook cell in seconds"},
           "wait": {**WAIT, "default": 45}}, [], RW),
     tool("dlnet_experiment", "Experiment worktrees: start, commit, check, train, validate, merge, close",
          "The experiment cycle of a research project (one git worktree, one branch and one agent per "

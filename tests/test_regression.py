@@ -7831,3 +7831,338 @@ def test_bug_083_a_server_that_goes_away_during_the_upload_is_tried_again_later(
     monkeypatch.setattr(mlflow_log, "upload", real)
     assert cli.main(["mlflow", "sync", "--workspace", str(tmp_path)]) == 0
     assert mlflow3.server.runs["run001"]["status"] == "FINISHED" and (d / "mlflow.json").exists()
+
+
+# ------------------------------------ BUG-084: what a chat remembers
+def test_bug_084_a_message_with_a_line_separator_is_kept(agent_chat):
+    """Text copied from a PDF or a web page often holds U+2028. The chat is stored as one JSON line
+    per message, and the reader took that character for the end of the line: the message was gone."""
+    store, uid = agent_chat
+    text = "one\u2028two\u2029three\x85four"
+    store.add_message(uid, "user", text)
+    store.add_message(uid, "assistant", "ok")
+    assert [m["content"] for m in store.messages(uid)] == [text, "ok"]
+    store.append_event(uid, {"type": "text", "text": text})
+    assert [e["text"] for e in store.read_events(uid)[0]] == [text]
+
+
+def test_bug_084_another_agent_does_not_get_the_model_of_the_first(agent_chat, thesis, tmp_path, monkeypatch):  # fmt: skip
+    """Was: `dlnet chat --session X --provider codex` ran `codex exec --model haiku`."""
+    from chat_fakes import calls, install
+
+    from dlnet import exp
+
+    store, uid = agent_chat
+    store.update(uid, provider="claude", model="haiku")
+    assert store.update(uid, provider="claude").model == "haiku"
+    assert store.update(uid, provider="codex").model == ""
+    assert store.update(uid, provider="claude", model="opus").model == "opus"
+    ws = ["--workspace", str(store.root.parent)]
+    exp.start(thesis, "an idea", agent="claude", model="sonnet")
+    log = install(tmp_path, monkeypatch, "codex", {"fixture": "codex_mcp_turn.jsonl"})
+    pinned = ["chat", "--exp", "E001", "--project", str(thesis), "--message", "x", *ws]
+    assert cli.main([*pinned, "--provider", "codex"]) == 0
+    assert "--model" not in calls(log)[0]["argv"]
+    log = install(tmp_path, monkeypatch, "claude", {"fixture": "claude_tool_turn.jsonl"})
+    for more in ([], ["--provider", "claude"]):
+        assert cli.main([*pinned, *more]) == 0
+        argv = calls(log)[-1]["argv"]
+        assert argv[argv.index("--model") + 1] == "sonnet"
+
+
+def test_bug_084_the_provider_command_of_the_loop_drops_the_model(agent_chat, tmp_path, monkeypatch, capsys):  # fmt: skip
+    from chat_fakes import calls, install
+
+    store, _ = agent_chat
+    log = install(tmp_path, monkeypatch, "codex", {"fixture": "codex_mcp_turn.jsonl"})
+    lines = iter(["/provider claude", "/provider codex", "hello", "/exit"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(lines))
+    assert cli.main(["chat", "--model", "haiku", "--workspace", str(store.root.parent)]) == 0
+    assert "--model" not in calls(log)[0]["argv"]
+
+
+def test_bug_084_a_long_answer_is_read_to_its_end(agent_chat, monkeypatch):
+    """One read of the event log is 256 KB; after the end of the turn only one more was made."""
+    from types import SimpleNamespace
+
+    from dlnet.chat import cli as chat_cli
+    from dlnet.chat import store as chat_store
+
+    store, uid = agent_chat
+    monkeypatch.setattr(chat_store, "EVENT_CHUNK", 200)
+    for n in range(20):
+        store.append_event(uid, {"type": "tool_result", "id": str(n), "output": "x" * 100})
+    store.append_event(uid, {"type": "done", "status": "done", "text": "the answer"})
+    turn = SimpleNamespace(uid=uid, id="t", status="done", events_from=0, wait=lambda s: True)
+    events = chat_cli._follow(store, turn, quiet=True)
+    assert len(events) == 21 and chat_cli._document(store, turn, events)["text"] == "the answer"
+
+
+# ------------------------------------ BUG-085: `dlnet gan` ranked networks that were never trained
+def _images(path, n=80, size=8, **more):
+    rng = np.random.default_rng(0)
+    np.savez(path, **{"X": rng.random((n, size, size, 1)).astype("float32"), **more})
+    return str(path)
+
+
+GAN = [
+    "gan",
+    "--epochs",
+    "2",
+    "--seeds",
+    "2",
+    "--candidates",
+    "2",
+    "--topk",
+    "1",
+    "--device",
+    "cpu",
+]
+
+
+def test_bug_085_a_batch_larger_than_the_training_set_still_trains():
+    """Was: 48 training images and a batch of 64 made no step at all, and the untrained generator
+    was ranked with the others."""
+    from dlnet import gan_run
+
+    cfg = {"width": 16, "gen_c": 32, "zdim": 8, "levels": 1, "batch": 64}
+    torch.manual_seed(0)
+    G, D = gan_run.build_pair(cfg, 1, 8)
+    before = {k: v.clone() for k, v in G.state_dict().items()}
+    X = torch.rand(20, 1, 8, 8)
+    out = gan_run.train_gan(G, D, X, X, 8, epochs=1, batch=64)
+    assert any(not torch.equal(v, before[k]) for k, v in out["state"].items() if "weight" in k)
+
+
+def test_bug_085_the_same_seed_gives_the_same_gan_and_train_py_repeats_it(tmp_path):
+    """Was: the first weights came from an unseeded generator, `train.py` of the package saved the
+    last epoch under the score of the best one, and its default seed was not the one of the file."""
+    import subprocess
+    import sys
+
+    data = _images(tmp_path / "x.npz")
+    boards = []
+    for name in ("a", "b"):
+        torch.rand(len(name) + len(boards))  # another state of the global generator
+        assert cli.main([*GAN, "--data", data, "--out", str(tmp_path / name)]) == 0
+        boards.append(json.loads((tmp_path / name / "leaderboard.json").read_text()))
+    assert boards[0] == boards[1]
+    assert {r["cfg"]["batch"] <= 48 for r in boards[0]["top_k"]} == {True}
+    package = next((tmp_path / "a").glob("top1_*"))
+    made = torch.load(package / "generator.pt", weights_only=True)
+    env = {**os.environ, "OMP_NUM_THREADS": str(torch.get_num_threads())}
+    ran = subprocess.run([sys.executable, "train.py", "--data", data], cwd=package, env=env,
+                         capture_output=True, text=True, check=False)  # fmt: skip
+    assert ran.returncode == 0, ran.stderr[-600:]
+    again = torch.load(package / "generator.pt", weights_only=True)
+    assert all(torch.allclose(again[k].float(), v.float(), atol=1e-4) for k, v in made.items())
+
+
+def test_bug_085_the_weights_kept_are_the_ones_of_the_best_epoch(monkeypatch):
+    from dlnet import gan_data, gan_run
+
+    cfg = {"width": 16, "gen_c": 32, "zdim": 8, "levels": 1, "batch": 16}
+    X = torch.rand(20, 1, 8, 8)
+
+    def run(scores, epochs=None):
+        torch.manual_seed(0)
+        G, D = gan_run.build_pair(cfg, 1, 8)
+        left = iter(scores)
+        monkeypatch.setattr(gan_data, "mmd2", lambda a, b: next(left))
+        out = gan_data.train_gan(G, D, X, X, 8, epochs=len(scores) if epochs is None else epochs)
+        assert all(torch.equal(v, out["state"][k]) for k, v in G.state_dict().items())
+        return out
+
+    nan = float("nan")
+    one, best = run([0.5]), run([0.5, 0.9, 0.7])
+    assert best["best_mmd"] == 0.5 and best["curve"] == [0.5, 0.9, 0.7]
+    assert all(torch.equal(v, one["state"][k]) for k, v in best["state"].items())
+    assert run([nan, 0.3])["best_mmd"] == 0.3 and run([nan])["best_mmd"] == float("inf")
+    assert run([], epochs=0)["curve"] == []
+
+
+def test_bug_085_a_budget_of_epochs_is_not_read_as_seconds(tmp_path):
+    """Was: `--budget 4ep` stopped after 4 seconds; the epochs that ran were not in the results."""
+    data = _images(tmp_path / "x.npz")
+    out = tmp_path / "o"
+    assert (
+        cli.main([*GAN, "--epochs", "9", "--budget", "12ep", "--data", data, "--out", str(out)])
+        == 0
+    )
+    board = json.loads((out / "leaderboard.json").read_text())
+    assert [r["epochs"] for r in board["top_k"]] == [3, 3]  # 12 epochs, 2 networks, 2 seeds
+    config = json.loads(next(out.glob("top1_*/config.yaml")).read_text())
+    assert config["recipe"] == {"epochs": 3, "seed": board["top_k"][0]["seed"]}
+
+
+BAD_GAN = {
+    "nan": ({"X": np.full((20, 8, 8, 1), np.nan)}, "NaN or infinite", EXIT_DATA),
+    "few": ({"X": np.zeros((4, 8, 8, 1))}, "too few images", EXIT_DATA),
+    "object": ({"X": np.array([{}, 1], dtype=object)}, "Object arrays", EXIT_DATA),
+    "flat": ({"X": np.zeros((20, 8))}, "image data must be", 2),
+    "key": ({"Z": np.zeros((20, 8, 8))}, "with the array 'X'", 2),
+}
+_A, _X = np.eye(4, 6), np.ones((20, 6))
+BAD_UNFOLD = {
+    "nan": ({"A": _A, "Y": np.full((20, 4), np.nan), "X": _X}, "'Y' has NaN", EXIT_DATA),
+    "zero": ({"A": _A * 0, "Y": np.ones((20, 4)), "X": _X}, "'A' holds only zeros", EXIT_DATA),
+    "text": ({"A": np.array([["a"]]), "Y": np.ones((20, 1)), "X": _X}, "to float", EXIT_DATA),
+    "flat": ({"A": _A, "Y": np.ones((20, 4)), "X": _X[:, 0]}, "do not fit", 2),
+}
+
+
+@pytest.mark.parametrize(("command", "case"), [
+    *(("gan", c) for c in BAD_GAN), *(("unfold", c) for c in BAD_UNFOLD),
+])  # fmt: skip
+def test_bug_085_data_that_cannot_be_used_gets_a_message(tmp_path, capsys, command, case):
+    """Was: a traceback, or, for `dlnet unfold` with one NaN, a leaderboard full of `nan`."""
+    arrays, words, code = (BAD_GAN if command == "gan" else BAD_UNFOLD)[case]
+    np.savez(tmp_path / "x.npz", **arrays)
+    with pytest.raises(CliError) as e:
+        cli.main([command, "--data", str(tmp_path / "x.npz"), "--out", str(tmp_path / "o")])
+    assert e.value.code == code and words in capsys.readouterr().err
+    assert not (tmp_path / "o").exists()
+
+
+@pytest.mark.parametrize("command", ["gan", "unfold"])
+def test_bug_085_a_file_that_is_no_npz_gets_a_message(tmp_path, capsys, command):
+    (tmp_path / "t.csv").write_text("a,b\n1,2\n")
+    (tmp_path / "t.npz").write_bytes(b"PK\x03\x04 broke off")
+    for name, words, code in (("t.csv", "array", 2), ("t.npz", "not a complete .npz", EXIT_DATA)):
+        with pytest.raises(CliError) as e:
+            cli.main([command, "--data", str(tmp_path / name), "--out", str(tmp_path / "o")])
+        assert e.value.code == code and words in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("options", "words"), [
+    (["unfold", "--layers", "4,a"], "--layers '4,a'"),
+    (["unfold", "--layers", "0"], "at least 1"),
+    (["unfold", "--lr", "-1"], "greater than 0"),
+    (["unfold", "--seeds", "0"], "at least 1"),
+    (["unfold", "--batch", "0"], "at least 1"),
+    (["gan", "--epochs", "0"], "at least 1"),
+    (["gan", "--seeds", "0"], "at least 1"),
+])  # fmt: skip
+def test_bug_085_options_out_of_range_get_a_message(tmp_path, capsys, options, words):
+    data = _images(tmp_path / "x.npz")
+    with pytest.raises(SystemExit) as e:
+        cli.main([*options, "--data", data, "--out", str(tmp_path / "o")])
+    assert e.value.code == 2 and words in capsys.readouterr().err
+
+
+def test_bug_085_the_package_of_unfold_names_the_seed_of_its_weights(tmp_path):
+    rng = np.random.default_rng(0)
+    A, X = rng.normal(size=(6, 12)) / 3, rng.normal(size=(60, 12)) * (rng.random((60, 12)) < 0.2)
+    np.savez(tmp_path / "p.npz", A=A, X=X, Y=X @ A.T)
+    out = tmp_path / "o"
+    assert cli.main(["unfold", "--data", str(tmp_path / "p.npz"), "--layers", "2", "--epochs", "2",
+                     "--seeds", "2", "--seed", "5", "--device", "cpu", "--out", str(out)]) == 0  # fmt: skip
+    row = json.loads((out / "leaderboard.json").read_text())["top_k"][0]
+    config = json.loads(next(out.glob("top1_*/config.yaml")).read_text())
+    assert config["recipe"]["seed"] == row["seed"] and row["seed"] in (5, 6)
+
+
+# ------------------------------------ BUG-086: `dlnet example run` could not run an opened example
+LAB = "tabular/sample_classification"
+
+
+@pytest.fixture
+def lab(tmp_path):
+    """An opened example whose script is short (the real one trains for 15 s)."""
+    root = tmp_path / "thesis \u0111\u1ec1 t\u00e0i"
+    assert cli.main(["example", "open", LAB, "--to", str(root)]) == 0
+    (root / "example.py").write_text(
+        "import json\nfrom pathlib import Path\nprint('hello')\n"
+        "Path('results.json').write_text(json.dumps({'metrics': {}, 'sentence': 'done'}))\n"
+    )
+    return root
+
+
+def test_bug_086_an_opened_example_runs(lab, capfd):
+    """Was: `example.ipynb` was looked for, which `open` does not copy."""
+    capfd.readouterr()
+    assert cli.main(["example", "run", str(lab), "--json"]) == 0
+    out, err = capfd.readouterr()
+    report = json.loads(out)
+    assert report["ok"] and report["script"] == str(lab / "example.py") and "hello" in err
+    assert json.loads((lab / "results.json").read_text())["sentence"] == "done"
+    (lab / "example.py").write_text("raise SystemExit(3)\n")
+    assert cli.main(["example", "run", str(lab)]) == 1
+    assert "FAILED (exit code 3)" in capfd.readouterr().out
+
+
+def test_bug_086_the_mcp_tool_runs_the_example_it_copied(tmp_path):
+    """Was: `copy`, then `run` failed each time: no notebook in the folder, no Jupyter packages in
+    the installed program. The old test had a fake job."""
+    from dlnet import mcp_tools
+
+    svc = mcp_tools.Service(workspace=tmp_path / "ws")
+    try:
+        folder = svc.call("dlnet_example", {"action": "copy", "example": LAB})["path"]
+        (svc.ws.root / folder / "example.py").write_text("print('hello from the lab')\n")
+        job = svc.call("dlnet_example", {"action": "run", "path": folder, "wait": 60})
+        assert job["ok"] and "hello from the lab" in "\n".join(job["log_tail"])
+        (svc.ws.root / "taken").write_text("")
+        with pytest.raises(mcp_tools.ServiceError, match="already exists"):
+            svc.call("dlnet_example", {"action": "copy", "example": LAB, "slug": "taken"})
+    finally:
+        svc.close()
+
+
+def test_bug_086_without_the_jupyter_packages_the_script_runs(lab, monkeypatch, capfd):
+    from dlnet.notebook import runner, sync
+
+    def missing(*a, **k):
+        raise sync.MissingNotebookExtra("no nbclient here")
+
+    monkeypatch.setattr(runner, "run_notebook", missing)
+    (lab / "example.ipynb").write_text('{"nbformat": 4, "cells": []}')
+    assert cli.main(["example", "run", str(lab)]) == 0
+    out, err = capfd.readouterr()
+    assert "example.py: OK" in out and "no nbclient here" in err
+
+
+def test_bug_086_a_folder_without_an_example_is_named(tmp_path, capsys):
+    with pytest.raises(CliError) as e:
+        cli.main(["example", "run", str(tmp_path)])
+    assert e.value.error_id == "E-FILE-MISSING" and "example.py" in capsys.readouterr().err
+
+
+def test_bug_086_the_notes_of_a_user_may_be_in_any_language(lab, capsys):
+    """`AGENTS.md` of an opened example says to run the check before each commit; a README in
+    Vietnamese (or with one French word) failed it: the rule is for the examples of DLNet itself."""
+    assert cli.main(["example", "open", LAB, "--to", str(lab.parent / "b")]) == 0
+    readme = lab.parent / "b" / "README.md"
+    readme.write_text(
+        readme.read_text() + "\nK\u1ebft qu\u1ea3 \u0111\u00e3 ki\u1ec3m tra, d\u00e9j\u00e0 vu\n"
+    )
+    assert cli.main(["example", "check", str(lab.parent / "b")]) == 0
+
+
+def test_bug_086_open_checks_everything_before_it_copies(tmp_path, capsys):
+    """Was: a wrong `--github` left a folder behind, so the corrected command was refused; a file as
+    the destination gave a traceback; a name with a colon made `dlnet.project.yaml` no YAML."""
+    import yaml
+
+    dest = tmp_path / "lab"
+    with pytest.raises(CliError) as e:
+        cli.main(["example", "open", LAB, "--to", str(dest), "--github", "my thesis"])
+    assert "'create' or 'owner/name'" in capsys.readouterr().err and not dest.exists()
+    assert e.value.error_id == "E-GITOPS"
+    name = "lu\u1eadn \u00e1n: ph\u1ea7n 1"
+    assert cli.main(["example", "open", LAB, "--to", str(dest), "--name", name]) == 0
+    text = (dest / "dlnet.project.yaml").read_text(encoding="utf-8")
+    assert yaml.safe_load(text)["name"] == name
+    (tmp_path / "file").write_text("")
+    with pytest.raises(CliError) as e:
+        cli.main(["example", "open", LAB, "--to", str(tmp_path / "file")])
+    assert e.value.error_id == "E-EXISTS"
+
+
+def test_bug_086_a_half_written_results_file_is_a_failed_check(tmp_path):
+    from dlnet.notebook import runner
+
+    for text in ('{"metrics": {"acc', "[1, 2]"):
+        (tmp_path / "results.json").write_text(text)
+        report = runner.collect_results(tmp_path)
+        assert not report["ok"] and "results.json" in report["failures"][0]

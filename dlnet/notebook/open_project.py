@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 from typing import Any
@@ -75,7 +76,7 @@ def _memory_md(project_name: str, example_id: str) -> str:
 def _project_yaml(project_name: str, example_id: str, example_version: str) -> str:
     # Strictly no tokens and no absolute paths
     return (
-        f"name: {project_name}\n"
+        f"name: {json.dumps(project_name, ensure_ascii=False)}\n"
         f"example_id: {example_id}\n"
         f"example_version: {example_version}\n"
         f"dlnet_version: {__version__}\n"
@@ -110,7 +111,9 @@ def open_example(
         raise ValueError(
             f"destination {target} must not be inside the DLNet workspace ({workspace_root})"
         )
-    if target.exists() and any(target.iterdir()):
+    if github:
+        gitops_bridge.check_target(github, visibility)  # before anything is copied
+    if target.exists() and (not target.is_dir() or any(target.iterdir())):
         raise FileExistsError(f"destination {target} already exists and is not empty")
 
     target.mkdir(parents=True, exist_ok=True)
