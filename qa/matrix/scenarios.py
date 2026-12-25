@@ -347,6 +347,15 @@ def regression_scenarios() -> list[dict]:
         "051": ("a trial killed before its first epoch is resumed", ["cli:trials"], 1500),
         "053": ("`dlnet exp check` runs the project's checks before a training", ["cli:exp"], 900),
         "057": ("the toolbox counts attn_pool and a design with a fixed seed ends with exit 0", ["cli:toolbox", "cli:design"], 1200),
+        "087": ("a folder and file names with accented letters work through design, train, predict", ["cli:design", "cli:project"], 1500),
+        "089": ("a `;` table with decimal commas and a `.tsv` design, train and predict; a wrong file gives one line", ["cli:design"], 2400),
+        "090": ("`predict.py` refuses files of the wrong kind (NaN, empty, channels, text) with one line", ["cli:design"], 3000),
+        "092": ("`dlnet notebook` on a run, then `predict.py` and `dlnet trials` still work", ["cli:notebook", "cli:trials"], 1500),
+        "093": ("an array in the layout of PyTorch gets a `transpose` warning in the output and in `dlnet_profile`", ["cli:design", "mcp:tool:dlnet_profile"], 1200),
+        "094": ("`dlnet sweep plan` refuses a missing folder and `amp=maybe`", ["cli:sweep"], 1200),
+        "096": ("a column in a small unit (times 1e-9) is still used by the networks", ["cli:design"], 1500),
+        "097": ("`dlnet run-script` shows the text of sys.exit; an unreadable table ends in one line", ["cli:run-script", "cli:design"], 1500),
+        "095": ("a rare category in validation rows: the error stays near the noise and predict.py says what it left out", ["cli:design"], 1500),
         "055": ("the dashboard killed during a trial leaves a trial that can be resumed (no init)", ["cli:trials", "cli:ui"], 7200),
     }  # fmt: skip
     out = []
@@ -354,7 +363,7 @@ def regression_scenarios() -> list[dict]:
         extra = {"isolated": True, "image": "fedora", "needs": ["pkg:rpm"]} if n == "055" else {}
         out.append(
             sc(f"RB-BUG-{n}", f"BUG-{n}: {title}", "RB", covers=covers,
-               support=["lib.py", "reg_checks.py", *(["journey.py"] if n == "055" else [])], timeout=to,
+               support=["lib.py", "reg_checks.py", "reg_data.py", *(["journey.py"] if n == "055" else [])], timeout=to,
                steps=("""dnf install -y -q "$PKG_DIR"/*.rpm >/dev/null || exit 1\n""" if n == "055" else "")
                + f'dlnet run-script "$SUPPORT/reg_checks.py" {n}',
                expect=["exit 0", f"stdout matches: REG_BUG_{n} DONE ok=\\d+ bad=0"], **extra)

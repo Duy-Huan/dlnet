@@ -24845,7 +24845,8 @@
    "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 033",
    "support": [
     "lib.py",
-    "reg_checks.py"
+    "reg_checks.py",
+    "reg_data.py"
    ],
    "tier": "automated",
    "timeout": 300,
@@ -24873,7 +24874,8 @@
    "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 035",
    "support": [
     "lib.py",
-    "reg_checks.py"
+    "reg_checks.py",
+    "reg_data.py"
    ],
    "tier": "automated",
    "timeout": 120,
@@ -24901,7 +24903,8 @@
    "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 038",
    "support": [
     "lib.py",
-    "reg_checks.py"
+    "reg_checks.py",
+    "reg_data.py"
    ],
    "tier": "automated",
    "timeout": 300,
@@ -24929,7 +24932,8 @@
    "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 046",
    "support": [
     "lib.py",
-    "reg_checks.py"
+    "reg_checks.py",
+    "reg_data.py"
    ],
    "tier": "automated",
    "timeout": 120,
@@ -24957,7 +24961,8 @@
    "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 047",
    "support": [
     "lib.py",
-    "reg_checks.py"
+    "reg_checks.py",
+    "reg_data.py"
    ],
    "tier": "automated",
    "timeout": 1500,
@@ -24985,7 +24990,8 @@
    "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 049",
    "support": [
     "lib.py",
-    "reg_checks.py"
+    "reg_checks.py",
+    "reg_data.py"
    ],
    "tier": "automated",
    "timeout": 700,
@@ -25013,7 +25019,8 @@
    "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 051",
    "support": [
     "lib.py",
-    "reg_checks.py"
+    "reg_checks.py",
+    "reg_data.py"
    ],
    "tier": "automated",
    "timeout": 1500,
@@ -25041,7 +25048,8 @@
    "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 053",
    "support": [
     "lib.py",
-    "reg_checks.py"
+    "reg_checks.py",
+    "reg_data.py"
    ],
    "tier": "automated",
    "timeout": 900,
@@ -25073,7 +25081,8 @@
    "support": [
     "journey.py",
     "lib.py",
-    "reg_checks.py"
+    "reg_checks.py",
+    "reg_data.py"
    ],
    "tier": "automated",
    "timeout": 7200,
@@ -25102,11 +25111,277 @@
    "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 057",
    "support": [
     "lib.py",
-    "reg_checks.py"
+    "reg_checks.py",
+    "reg_data.py"
    ],
    "tier": "automated",
    "timeout": 1200,
    "title": "BUG-057: the toolbox counts attn_pool and a design with a fixed seed ends with exit 0"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:design",
+    "cli:project"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: REG_BUG_087 DONE ok=\\d+ bad=0"
+   ],
+   "group": "RB",
+   "human_steps": "",
+   "id": "RB-BUG-087",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 087",
+   "support": [
+    "lib.py",
+    "reg_checks.py",
+    "reg_data.py"
+   ],
+   "tier": "automated",
+   "timeout": 1500,
+   "title": "BUG-087: a folder and file names with accented letters work through design, train, predict"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:design"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: REG_BUG_089 DONE ok=\\d+ bad=0"
+   ],
+   "group": "RB",
+   "human_steps": "",
+   "id": "RB-BUG-089",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 089",
+   "support": [
+    "lib.py",
+    "reg_checks.py",
+    "reg_data.py"
+   ],
+   "tier": "automated",
+   "timeout": 2400,
+   "title": "BUG-089: a `;` table with decimal commas and a `.tsv` design, train and predict; a wrong file gives one line"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:design"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: REG_BUG_090 DONE ok=\\d+ bad=0"
+   ],
+   "group": "RB",
+   "human_steps": "",
+   "id": "RB-BUG-090",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 090",
+   "support": [
+    "lib.py",
+    "reg_checks.py",
+    "reg_data.py"
+   ],
+   "tier": "automated",
+   "timeout": 3000,
+   "title": "BUG-090: `predict.py` refuses files of the wrong kind (NaN, empty, channels, text) with one line"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:notebook",
+    "cli:trials"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: REG_BUG_092 DONE ok=\\d+ bad=0"
+   ],
+   "group": "RB",
+   "human_steps": "",
+   "id": "RB-BUG-092",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 092",
+   "support": [
+    "lib.py",
+    "reg_checks.py",
+    "reg_data.py"
+   ],
+   "tier": "automated",
+   "timeout": 1500,
+   "title": "BUG-092: `dlnet notebook` on a run, then `predict.py` and `dlnet trials` still work"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:design",
+    "mcp:tool:dlnet_profile"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: REG_BUG_093 DONE ok=\\d+ bad=0"
+   ],
+   "group": "RB",
+   "human_steps": "",
+   "id": "RB-BUG-093",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 093",
+   "support": [
+    "lib.py",
+    "reg_checks.py",
+    "reg_data.py"
+   ],
+   "tier": "automated",
+   "timeout": 1200,
+   "title": "BUG-093: an array in the layout of PyTorch gets a `transpose` warning in the output and in `dlnet_profile`"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:sweep"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: REG_BUG_094 DONE ok=\\d+ bad=0"
+   ],
+   "group": "RB",
+   "human_steps": "",
+   "id": "RB-BUG-094",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 094",
+   "support": [
+    "lib.py",
+    "reg_checks.py",
+    "reg_data.py"
+   ],
+   "tier": "automated",
+   "timeout": 1200,
+   "title": "BUG-094: `dlnet sweep plan` refuses a missing folder and `amp=maybe`"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:design"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: REG_BUG_095 DONE ok=\\d+ bad=0"
+   ],
+   "group": "RB",
+   "human_steps": "",
+   "id": "RB-BUG-095",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 095",
+   "support": [
+    "lib.py",
+    "reg_checks.py",
+    "reg_data.py"
+   ],
+   "tier": "automated",
+   "timeout": 1500,
+   "title": "BUG-095: a rare category in validation rows: the error stays near the noise and predict.py says what it left out"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:design"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: REG_BUG_096 DONE ok=\\d+ bad=0"
+   ],
+   "group": "RB",
+   "human_steps": "",
+   "id": "RB-BUG-096",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 096",
+   "support": [
+    "lib.py",
+    "reg_checks.py",
+    "reg_data.py"
+   ],
+   "tier": "automated",
+   "timeout": 1500,
+   "title": "BUG-096: a column in a small unit (times 1e-9) is still used by the networks"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:design",
+    "cli:run-script"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout matches: REG_BUG_097 DONE ok=\\d+ bad=0"
+   ],
+   "group": "RB",
+   "human_steps": "",
+   "id": "RB-BUG-097",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 097",
+   "support": [
+    "lib.py",
+    "reg_checks.py",
+    "reg_data.py"
+   ],
+   "tier": "automated",
+   "timeout": 1500,
+   "title": "BUG-097: `dlnet run-script` shows the text of sys.exit; an unreadable table ends in one line"
   },
   {
    "axes": {},

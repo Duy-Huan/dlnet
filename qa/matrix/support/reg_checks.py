@@ -1,6 +1,6 @@
 """REG_BUG_<nnn>: the bug, as a black-box check on the INSTALLED product (what a user types).
 
-    reg_checks.py 033 | 035 | 038 | 046 | 047 | 049 | 051 | 053 | 055 | 057
+    reg_checks.py 033 | 035 | 038 | 046 | 047 | 049 | 051 | 053 | 055 | 057 | 087 | 089 | 090 | 092 | 093 | 094 | 095
 
 Each check is the shortest thing a person does that showed the bug. It must be RED on the release
 that had the bug and GREEN on the release that fixed it: the table in `qa/regression.md` says which
@@ -281,6 +281,13 @@ CHECKS = {
     "055": b055,
     "057": b057,
 }
+
+try:  # the data defects of 2.19.0 live in reg_data.py
+    import reg_data
+
+    CHECKS.update(reg_data.CHECKS)
+except ImportError:  # pragma: no cover - the file is uploaded with this one
+    pass
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in CHECKS:

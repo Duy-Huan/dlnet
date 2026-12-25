@@ -132,6 +132,129 @@ SPEC: dict[str, tuple[str, object]] = {
     "BUG-056": ("rows", ["CLIENT-claude-config-dir"]),
     "BUG-057": ("new", "RB-BUG-057"),
     "BUG-059": ("rows", ["RB-BUG-053"]),
+    "BUG-060": (
+        "reason",
+        "the SVM comparison of a benchmark needs a finished benchmark with its stored splits; the regression suite checks the numbers, a user sees no wrong output without them",
+    ),
+    "BUG-061": (
+        "reason",
+        "ranking of models on different splits is arithmetic over stored results; only the regression suite can see it",
+    ),
+    "BUG-062": (
+        "reason",
+        "needs a benchmark followed by a changed data file and a rerun with a stored fingerprint; unit test only",
+    ),
+    "BUG-063": (
+        "reason",
+        "needs a failed benchmark or study and its immediate rerun; the failure has to be made by a fault injection in the unit test",
+    ),
+    "BUG-064": (
+        "reason",
+        "needs a novelty reference database with an identical network; the regression test builds it, a black-box row would need the same fixture",
+    ),
+    "BUG-065": (
+        "reason",
+        "a printed next command that breaks at a space needs a path with a space in a printed hint; covered by the unit test of the printer",
+    ),
+    "BUG-066": (
+        "reason",
+        "the privacy filter of `dlnet pack` damages a pack only with secrets in specific files; the unit test plants them, a black-box row would plant private data in a report",
+    ),
+    "BUG-067": (
+        "reason",
+        "a client of the MCP server planting code and reading tokens is a security test with a hostile client; unit test only, never run against an installed product",
+    ),
+    "BUG-068": (
+        "reason",
+        "needs the dashboard and a run in a state the dashboard showed wrongly (job record versus run); unit test with the stored records",
+    ),
+    "BUG-069": (
+        "reason",
+        "needs MCP jobs and the dashboard of the same workspace; unit test with the job store",
+    ),
+    "BUG-070": (
+        "reason",
+        "`dlnet sweep` with weight decay 0: covered by the sweep rows of the matrix once the plan is built (see BUG-094 row)",
+    ),
+    "BUG-071": (
+        "reason",
+        "needs two designs in one run folder and the stored weights of the first; unit test with fixed scores",
+    ),
+    "BUG-072": (
+        "reason",
+        "two servers on one workspace start the same trial needs a race between two processes; unit test with the lock",
+    ),
+    "BUG-073": (
+        "reason",
+        "MATLAB 7.3 files and cubes with NaN need such a file, which the QA data makers do not write; unit test with a generated file",
+    ),
+    "BUG-074": (
+        "reason",
+        "data nobody can learn from (constant, one class) ends in a message: covered by the one-line-message rows of BUG-090; the case itself needs per-plugin files, unit test",
+    ),
+    "BUG-075": (
+        "reason",
+        "accented or spaced file names in the git functions of a project: the BUG-087 row covers the names through design and project new",
+    ),
+    "BUG-076": (
+        "reason",
+        "conflict resolution with the wrong side needs a merge conflict made by hand in a project; unit test with fixed files",
+    ),
+    "BUG-077": (
+        "reason",
+        "the Git page of the dashboard committing unticked files needs a browser drive of that page; unit test of the endpoint",
+    ),
+    "BUG-078": (
+        "reason",
+        "needs a Google Colab session; never reachable from the QA containers",
+    ),
+    "BUG-079": (
+        "reason",
+        "printed commands in a folder with spaces and accents: the BUG-087 row covers the folder names",
+    ),
+    "BUG-080": (
+        "reason",
+        "two experiments with the same ID needs two parallel `exp start` calls; unit test with the lock",
+    ),
+    "BUG-081": (
+        "reason",
+        "a piped `dlnet exp` command inside its worktree needs a worktree and a pipe; unit test",
+    ),
+    "BUG-082": (
+        "reason",
+        "a chat after its first stopped turn needs a real or scripted AI agent; unit test with the scripted agent",
+    ),
+    "BUG-083": (
+        "reason",
+        "MLflow 3 on another machine needs a real MLflow server; the fake server of the QA accepts anything",
+    ),
+    "BUG-084": (
+        "reason",
+        "chat messages lost to a line separator and a model given to the wrong agent need an agent; unit test",
+    ),
+    "BUG-085": (
+        "reason",
+        "`dlnet gan` ranking untrained networks and bad input for gan and unfold: covered by the GAN and unfold rows of the matrix; the ranking itself is a unit test",
+    ),
+    "BUG-086": (
+        "reason",
+        "`dlnet example run` of an opened example: covered by the example rows of the matrix (EX group)",
+    ),
+    "BUG-087": ("new", "RB-BUG-087"),
+    "BUG-088": (
+        "reason",
+        "two plots that no real result could feed need a result of that shape; unit test with the plot data",
+    ),
+    "BUG-089": ("new", "RB-BUG-089"),
+    "BUG-090": ("new", "RB-BUG-090"),
+    "BUG-091": (
+        "reason",
+        "names, silences and old numbers are many small messages; unit tests (the matrix rows read the messages)",
+    ),
+    "BUG-092": ("new", "RB-BUG-092"),
+    "BUG-093": ("new", "RB-BUG-093"),
+    "BUG-094": ("new", "RB-BUG-094"),
+    "BUG-095": ("new", "RB-BUG-095"),
     "BUG-058": ("rows", ["S8"]),
 }
 

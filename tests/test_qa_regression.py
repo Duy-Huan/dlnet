@@ -37,7 +37,9 @@ def test_the_new_checks_are_scenarios_with_a_script_and_a_proof_slot():
     sc = {s["id"]: s for s in json.loads((ROOT / "qa/matrix/matrix.json").read_text())["scenarios"]}
     new = {b: v for b, (k, v) in spec.SPEC.items() if k == "new"}
     assert len(new) >= 10 and "BUG-057" in new
-    src = (ROOT / "qa/matrix/support/reg_checks.py").read_text()
+    src = (ROOT / "qa/matrix/support/reg_checks.py").read_text() + (
+        ROOT / "qa/matrix/support/reg_data.py"
+    ).read_text()
     for bug, sid in new.items():
         n = bug.removeprefix("BUG-")
         assert sc[sid]["group"] == "RB" and f'reg_checks.py" {n}' in sc[sid]["steps"]
