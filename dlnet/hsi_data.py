@@ -8,6 +8,11 @@ from __future__ import annotations
 import numpy as np
 import torch
 
+try:  # inside the dlnet package
+    from . import core
+except ImportError:  # inside an exported package (core.py sits next to this file)
+    import core  # type: ignore[no-redef]
+
 DEFAULT_FRAC = {"pixel": (0.1, 0.1, 0.8), "block": (0.25, 0.1, 0.65)}
 
 
@@ -283,18 +288,20 @@ def build(cube, gt, split="pixel", seed=0, patch=9, pca=30, frac=None, block=16)
         )
 
     spec = cube[r[tr], c[tr]].astype(np.float64)
-    mean, std = spec.mean(0), spec.std(0) + 1e-6
+    mean, std = spec.mean(0), core.spread(spec)
     Z = (spec - mean) / std
     B = cube.shape[2]
     if pca and pca < B:
         _, sv, vt = np.linalg.svd(Z, full_matrices=False)
-        k = min(pca, len(sv))
+        # directions the training pixels span: with fewer pixels than components the last ones are
+        # rounding noise, and other pixels became inputs of a million there (BUG-095)
+        k = max(1, min(pca, int((sv > 1e-6 * sv[0]).sum())))
         V = vt[:k].T
-        info["pca_energy_kept"] = float(np.sum(sv[:k] ** 2) / np.sum(sv**2))
+        info["pca_energy_kept"] = float(np.sum(sv[:k] ** 2) / (np.sum(sv**2) or 1.0))
     else:
         k, V = B, np.eye(B)
         info["pca_energy_kept"] = 1.0
-    scale = (Z @ V).std(0) + 1e-6
+    scale = core.spread(Z @ V)
     cube_t = (((cube - mean) / std) @ V / scale).astype(np.float32)
 
     p = patch // 2

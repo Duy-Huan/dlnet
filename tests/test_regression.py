@@ -8890,3 +8890,122 @@ def test_bug_094_a_learning_rate_grid_holds_numbers_above_zero(grid):
 
     with pytest.raises(service.ServiceError, match="above 0"):
         benchmark_cli._grid(grid)
+
+
+# ------------------------------------------- BUG-095: columns that never change in training rows
+
+
+def _bug_095_table(tmp_path):
+    """A table whose rare category and whose other pressure are only in validation and test rows."""
+    from dlnet import core
+
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=100)
+    y = 2 * x + rng.normal(size=100) * 0.1
+    tr, va, te = core.stratified_split(y, "regression", 0)
+    kind = np.where(np.arange(100) % 2, "a", "b").astype(object)
+    pressure = np.full(100, 101325.0)
+    for part in (va, te):
+        kind[part[0]], pressure[part[1]] = "rare", 99000.0
+    path = tmp_path / "d.csv"
+    rows = [f"{a},{b},{c},{d}" for a, b, c, d in zip(x, kind, pressure, y, strict=True)]
+    path.write_text("x,kind,pressure,y\n" + "\n".join(rows) + "\n")
+    return path, tr
+
+
+def test_bug_095_a_table_column_that_never_changes_in_training_rows_is_left_out(tmp_path):
+    from dlnet import core
+
+    path, tr = _bug_095_table(tmp_path)
+    X, y, names = core.load_csv(str(path), "y")
+    d = core.prepare(X, y, "regression", 0)
+    # an input of a million before: one such row ruined the score of every network
+    assert max(float(d[k].abs().max()) for k in ("Xtr", "Xva", "Xte")) < 10
+    j = [names.index("kind_rare"), names.index("pressure")]
+    assert float(d["Xva"][:, j].abs().max()) < 1e-6
+    keep = names.index("x")  # the other columns are scaled as before
+    sd = d["preprocess"]["std"][keep]
+    assert sd == pytest.approx(X[tr][:, keep].std() + 1e-6)
+
+
+def test_bug_095_predict_says_which_columns_it_leaves_out(tmp_path, monkeypatch, capsys):
+    from dlnet import core, inference
+
+    path, _ = _bug_095_table(tmp_path)
+    X, y, names = core.load_csv(str(path), "y")
+    pre = core.prepare(X, y, "regression", 0)["preprocess"] | {"columns": names, "target": "y"}
+    monkeypatch.setitem(sys.modules, "core", core)
+    new = tmp_path / "new.csv"
+    new.write_text("x,kind,pressure\n0.5,rare,99000\n0.1,a,101325\n")
+    out = inference.prepare_input({"preprocess": pre}, {}, str(new))
+    assert float(out.abs().max()) < 10
+    said = capsys.readouterr().out
+    assert "pressure, kind_rare" in said and "never changed in the training rows" in said
+    # a package made by an older version has 1e-6 there: its training rows gave a 0 too
+    j = names.index("pressure")
+    old = pre | {
+        "std": np.where(pre["std"] == core.LEFT_OUT, np.float32(1e-6), pre["std"]).tolist()
+    }
+    assert float(inference.prepare_input({"preprocess": old}, {}, str(new))[:, j].abs().max()) == 0
+    capsys.readouterr()
+    new.write_text("x,kind,pressure\n0.5,b,101325\n")
+    inference.prepare_input({"preprocess": pre}, {}, str(new))
+    assert "never changed" not in capsys.readouterr().out
+
+
+def test_bug_095_a_channel_that_never_changes_in_training_keeps_its_unit():
+    from dlnet import array_data, core
+
+    x = np.array([[1.0, 5.0], [2.0, 5.0], [3.0, 5.0]], dtype=np.float32)
+    assert core.spread(x).tolist() == pytest.approx([0.816497 + 1e-6, 1.0])
+    assert core.spread(x, axis=0, keepdims=True).shape == (1, 2)
+    t = np.arange(400)
+    # a sensor that was stuck during the training segment
+    s = np.stack([np.sin(t / 5), np.where(t < 300, 7.0, 8.0)], axis=1).astype(np.float32)
+    d = array_data.build_forecast(s, 16, 4, 0)
+    assert max(float(d[k].abs().max()) for k in ("Xva", "Xte", "yva", "yte")) < 10
+    X = np.random.default_rng(0).normal(size=(60, 8, 8, 2)).astype(np.float32)
+    y = np.arange(60) % 2
+    va = core.stratified_split(y, "classification", 0)[1]
+    X[..., 1] = 3.0
+    X[va[0], ..., 1] = 4.0
+    d = array_data.build(X, y, "image", "classification", 0)
+    assert float(d["Xva"].abs().max()) < 10
+
+
+def test_bug_095_a_cube_with_few_training_pixels_has_no_component_of_noise():
+    from dlnet import hsi_data
+
+    rng = np.random.default_rng(0)
+    cube = rng.normal(size=(12, 12, 40)).astype(np.float32)
+    cube[..., 7] = 0.0  # a dead band
+    gt = np.zeros((12, 12), dtype=int)
+    gt[:3, :6], gt[6:9, :6] = 1, 2
+    d = hsi_data.build(cube, gt, split="pixel", patch=1, pca=30, frac=(0.5, 0.2, 0.3))
+    n = d["info"]["n_train"]
+    assert n < 30  # fewer training pixels than components: the last one was rounding noise
+    assert d["in_dim"] == n - 1
+    assert max(float(np.abs(d["Xnp"][k]).max()) for k in ("tr", "va", "te")) < 50
+    cube[gt == 0, 7] = 5.0  # the dead band is alive outside the labelled pixels
+    d = hsi_data.build(cube, gt, split="pixel", patch=3, pca=0, frac=(0.5, 0.2, 0.3))
+    assert float(d["Xte"].cube.abs().max()) < 50
+    # training pixels that are all the same have one direction: nothing
+    flat = np.ones((12, 12, 40), dtype=np.float32)
+    assert hsi_data.build(flat, gt, split="pixel", patch=1, frac=(0.5, 0.2, 0.3))["in_dim"] == 1
+
+
+def test_bug_095_the_predictors_and_the_project_template_use_the_same_rule(tmp_path):
+    from dlnet import dse, surrogate
+    from dlnet.project import skeleton
+
+    rows = [{"phi": [3.0], "candidates": [{"x": [float(i), 1.0], "val": i / 9} for i in range(9)]}]
+    s = surrogate.Surrogate(members=1, steps=2).fit(rows)
+    assert s.sd[1:].tolist() == [
+        1.0,
+        1.0,
+    ]  # one-value features: 1e-6 made any other value a million
+    cfgs = [{"family": "mlp", "lr": 0.001 * (i + 1), "wd": 0.01, "params": 100} for i in range(4)]
+    e = dse.PathEnsemble(members=1, layers=1, epochs=1).fit(cfgs, [0.1, 0.2, 0.3, 0.4])
+    assert float(e.sd.min()) > 1e-5
+    text = Path(skeleton.__file__).read_text(encoding="utf-8")
+    assert "np.ptp(rows, axis=0) == 0] = 1.0" in text

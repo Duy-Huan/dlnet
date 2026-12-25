@@ -87,7 +87,17 @@ def prepare_input(meta, cfg, path, msi=None):
         med, mu, sd = (np.asarray(pre[k], dtype=np.float32) for k in ("median", "mean", "std"))
         bad = np.isnan(X)
         X[bad] = np.take(med, np.nonzero(bad)[1])
-        return torch.from_numpy(((X - mu) / sd).astype(np.float32))
+        Z = ((X - mu) / sd).astype(np.float32)
+        # columns that never changed in the training rows: nothing was learned from them, the network
+        # saw a 0 (their divisor is core.LEFT_OUT; 1e-6 in a package made before 2.19.0)
+        still = (sd > 1e11) | (sd == np.float32(1e-6))
+        Z[:, still] = 0.0
+        if (new := still & (np.abs(X - mu) > 1e-4 * (1 + np.abs(mu))).any(axis=0)).any():
+            names = [str(pre["columns"][j]) for j in np.flatnonzero(new)[:20]]
+            print(
+                f"[note] left out, because they never changed in the training rows: {', '.join(names)}"
+            )
+        return torch.from_numpy(Z)
     if (
         t == "channels" and pre["layout"] == "forecast"
     ):  # the newest window: the forecast follows it

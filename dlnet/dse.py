@@ -211,12 +211,14 @@ class PathEnsemble:
     def fit(self, cfgs, y) -> PathEnsemble:
         import torch
 
+        from . import core
+
         y = np.asarray(y, float)
         if len(cfgs) < 2:
             raise ValueError("a predictor needs at least 2 observations")
         self.enc = Encoder(self.vocab).fit(cfgs)
         X = self.enc.encode(cfgs)
-        self.mu, self.sd = X.mean(0), X.std(0) + 1e-6
+        self.mu, self.sd = X.mean(0), core.spread(X)
         Xt = torch.tensor((X - self.mu) / self.sd, dtype=torch.float32)
         yt = torch.tensor(1.0 - y, dtype=torch.float32)
         threads = torch.get_num_threads()

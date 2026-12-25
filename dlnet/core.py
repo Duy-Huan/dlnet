@@ -332,6 +332,23 @@ def _split_two(y: np.ndarray, task: str, seed: int, w: float):
     return np.array(tr), np.array(va)
 
 
+LEFT_OUT = (
+    1e12  # the divisor of a table column that never changes in the training rows: it becomes 0
+)
+
+
+def spread(X: np.ndarray, axis=0, keepdims: bool = False, constant: float = 1.0) -> np.ndarray:
+    """Standard deviation of the TRAINING values: the divisor of a standardised input.
+
+    A column that never changes there has none. Divided by the 1e-6 that guards the division, a category
+    or a value that only other rows have became an input of a million, and one such row ruined the score
+    of every network (BUG-095). It gets `constant`: 1 keeps the unit of the data (the rule of
+    scikit-learn's StandardScaler)."""
+    sd = X.std(axis=axis, keepdims=keepdims) + 1e-6
+    still = X.max(axis=axis, keepdims=keepdims) == X.min(axis=axis, keepdims=keepdims)
+    return np.where(still, np.asarray(constant, dtype=sd.dtype), sd)
+
+
 def prepare(X, y, task: str, seed: int = 0) -> dict:
     """Split 60/20/20, standardise with train statistics, return tensors."""
     y, classes = encode_target(y, task)
@@ -346,7 +363,9 @@ def prepare(X, y, task: str, seed: int = 0) -> dict:
     med = np.where(np.isnan(med), 0.0, med)
     bad = np.isnan(X)
     X[bad] = np.take(med, np.nonzero(bad)[1])
-    mu, sd = X[tr].mean(0), X[tr].std(0) + 1e-6
+    # nothing can be learned from a column that never changes in the training rows: it is left out, as
+    # the linear models and the trees of the reference do
+    mu, sd = X[tr].mean(0), spread(X[tr], constant=LEFT_OUT)
     Xs = ((X - mu) / sd).astype(np.float32)
     d = {"task": task, "classes": classes, "in_dim": X.shape[1], "seed": seed,
          "preprocess": {"type": "table", "median": med, "mean": mu, "std": sd}}  # fmt: skip
