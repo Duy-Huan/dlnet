@@ -426,7 +426,9 @@ def test_the_table_says_worse_better_and_not_distinguishable_with_the_one_rule()
     md = bs.markdown({**_state(), "analysis": res}, res)
     assert "| mine | yours |" in md and "classical reference" in md and "not distinguishable" in md
     assert "| 0.8000 | 0.7900 |" in md and "± 0.0000" not in md
-    assert "Validation decides" in md and "Holm" in md
+    assert (
+        "Validation decides" in md and "Holm" in md and "keeps its best epoch on validation" in md
+    )
     assert "Reproduce: dlnet 2.19.0, torch 2.x, python 3.12; seeds 0..4, split seed 0" in md
 
 

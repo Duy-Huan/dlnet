@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 from . import pack, pack_verify
-from .cli_util import WORKSPACE_HELP, workspace_default
+from .cli_util import WORKSPACE_HELP, command_line, workspace_default
 from .service import ServiceError
 
 
@@ -84,6 +84,6 @@ def run(args) -> int:
             f"pack of {res['kind']} {res['name']}: {res['files']} files in {res['out']}"
             + (f"\nzip: {res['zip']}" if res["zip"] else "")
             + (f"\n{res['notice']}" if res["notice"] else "")
-            + f"\ncheck it with: dlnet pack verify {res['out']}"
+            + f"\ncheck it with: {command_line('dlnet', 'pack', 'verify', res['out'])}"
         )
     return 0

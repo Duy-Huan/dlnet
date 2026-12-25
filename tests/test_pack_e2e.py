@@ -650,6 +650,9 @@ def test_the_data_of_a_project_is_found_given_or_carried_and_missing_data_is_nam
     try:
         assert run("pack", eid, "--project", root, "--out", tmp_path / "gone") == 2
         assert "data/extra.csv was not found in the project" in capsys.readouterr().err
+        (root / "data" / "extra.csv").write_text("x,y\n9,9\n")
+        assert run("pack", eid, "--project", root, "--out", tmp_path / "other") == 2
+        assert "is not the file the results were made with" in capsys.readouterr().err
     finally:
         (tmp_path / "extra.keep").rename(root / "data" / "extra.csv")
 
@@ -961,6 +964,12 @@ def test_data_the_package_cannot_read_is_named_when_the_split_is_built(world, tm
     other.write_text("a,b\n1,2\n3,4\n")  # no column "y"
     ws = study_copy(world, tmp_path)
     out = tmp_path / "p"
+    assert run("pack", "s1", "--workspace", ws, "--out", out, "--data", other) == 2
+    assert "is not the file the results were made with" in capsys.readouterr().err
+    state = ws / "studies" / "s1" / "state.json"
+    doc = json.loads(state.read_text())
+    del doc["data_sha256"]  # a study of an earlier version: nothing to compare with
+    state.write_text(json.dumps(doc))
     assert run("pack", "s1", "--workspace", ws, "--out", out, "--data", other) == 2
     assert "could not build the split from the data" in capsys.readouterr().err
     assert not out.exists()

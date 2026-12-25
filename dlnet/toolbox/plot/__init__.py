@@ -75,13 +75,13 @@ PLOTS: dict[str, dict[str, Any]] = {
         "group": "compare",
         "fn": learning_curves,
         "from_run": True,
-        "summary": "Multi-series epoch learning curves with optional same-epoch marker.",
+        "summary": "Learning curves of training trials (--run trials/<id>, or --run trials for all).",
     },
     "budget_vs_score": {
         "group": "compare",
         "fn": budget_vs_score,
         "from_run": True,
-        "summary": "Score progression as a function of compute budget.",
+        "summary": "Score against the training time of trials (--run trials/<id>, or --run trials).",
     },
     "confusion_matrix": {
         "group": "diagnostics",

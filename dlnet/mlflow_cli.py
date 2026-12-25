@@ -182,7 +182,8 @@ def sync_folder(cfg: dict, folder: Path, name: str, bad: str | None = None) -> d
 
 
 def sync(root, ids=()) -> dict:
-    """`dlnet mlflow sync`: the finished trials of the workspace (or the given ones) into MLflow."""
+    """`dlnet mlflow sync`: the finished trials of the workspace (or the given ones) into MLflow. A
+    trial that the server refuses (its run was deleted there) is in `failed`; the others go on."""
     cfg = _server(root)
     base = Path(root) / "trials"
     unknown = [i for i in ids if not (base / i / "trial.json").exists()]
@@ -190,7 +191,9 @@ def sync(root, ids=()) -> dict:
         raise ServiceError(
             f"unknown trial {', '.join(unknown)} (see `dlnet trials list`)", error_id="E-NOT-FOUND"
         )
-    done, skipped = [], []
+    done: list[dict] = []
+    skipped: list[dict] = []
+    failed: list[dict] = []
     for d in sorted(base.glob("tr-*")):
         if ids and d.name not in ids:
             continue
@@ -207,10 +210,10 @@ def sync(root, ids=()) -> dict:
         try:
             done.append(sync_folder(cfg, d, t.get("name") or d.name, BAD_STATUS.get(t["status"])))
         except mlflow_log.MlflowError as e:
-            raise ServiceError(
-                str(e), error_id=ERRORS.get(e.kind, "E-MLFLOW-UNREACHABLE")
-            ) from None
-    return {"synced": done, "skipped": skipped, "url": cfg["uri"]}
+            if e.kind in ERRORS:
+                raise ServiceError(str(e), error_id=ERRORS[e.kind]) from None
+            failed.append({"trial": d.name, "error": str(e)})
+    return {"synced": done, "skipped": skipped, "failed": failed, "url": cfg["uri"]}
 
 
 def sync_quietly(root, folder: Path, name: str, bad: str | None = None) -> str | None:
@@ -338,9 +341,11 @@ def run(args) -> int:
                       + (", finished" if r["finished"] else "") + f"  {r['url']}")  # fmt: skip
             for r in out["skipped"]:
                 print(f"{r['trial']}: skipped ({r['reason']})")
-            if not out["synced"] and not out["skipped"]:
+            for r in out["failed"]:
+                print(f"{r['trial']}: not recorded ({r['error']})")
+            if not (out["synced"] or out["skipped"] or out["failed"]):
                 print("nothing to record: no finished trial in this workspace")
-        return 0
+        return 1 if out["failed"] else 0
     else:
         out = status(root)
     print(json.dumps(out, indent=1) if args.json else text(out))

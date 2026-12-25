@@ -45,14 +45,16 @@ def seal(pkg) -> dict:
     """Write the manifest of `pkg` (call it when the package files are complete)."""
     pkg = Path(pkg)
     files = {p.relative_to(pkg).as_posix(): _digest(p) for p in _files(pkg)}
-    (pkg / NAME).write_text(json.dumps({"version": 1, "sha256": files}, indent=2, sort_keys=True))
+    (pkg / NAME).write_text(
+        json.dumps({"version": 1, "sha256": files}, indent=2, sort_keys=True), encoding="utf-8"
+    )
     return files
 
 
 def _diff(root: Path, have: dict[str, Path]) -> list[str]:
     """Modified, missing and added files of `have` (relative name -> file) against the manifest."""
     try:
-        want = json.loads((root / NAME).read_text())["sha256"]
+        want = json.loads((root / NAME).read_text(encoding="utf-8"))["sha256"]
         assert isinstance(want, dict)
     except (OSError, ValueError, KeyError, AssertionError):
         return [f"{NAME} is missing or unreadable"]
@@ -77,7 +79,9 @@ def seal_tree(root) -> dict:
         for p in sorted(root.rglob("*"))
         if p.is_file() and p.relative_to(root).as_posix() != NAME
     }
-    (root / NAME).write_text(json.dumps({"version": 1, "sha256": files}, indent=2, sort_keys=True))
+    (root / NAME).write_text(
+        json.dumps({"version": 1, "sha256": files}, indent=2, sort_keys=True), encoding="utf-8"
+    )
     return files
 
 

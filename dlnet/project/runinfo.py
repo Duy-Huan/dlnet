@@ -25,7 +25,11 @@ OUTPUTS = (LOG, "paper/")  # written by runs, so they do not make the tree "dirt
 def _git(root: Path, *args: str) -> str | None:
     try:
         res = subprocess.run(
-            ["git", "-C", str(root), *args], capture_output=True, text=True, check=False
+            ["git", "-C", str(root), *args],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
         )
     except OSError:
         return None
@@ -36,12 +40,17 @@ def git_state(root: Path | str) -> dict[str, Any]:
     """`{git, commit, dirty}`; outside a repository (or before a first commit) `dirty` is true."""
     root = Path(root)
     head = _git(root, "rev-parse", "HEAD")
-    status = _git(root, "status", "--porcelain", "--untracked-files=all")
+    status = _git(root, "status", "--porcelain", "-z", "--untracked-files=all")
     if head is None or status is None:
         return {"git": False, "commit": "", "dirty": True}
     prefix = (_git(root, "rev-parse", "--show-prefix") or "").strip()
     outputs = tuple(prefix + o for o in OUTPUTS)
-    changed = [ln[3:].rsplit(" -> ", 1)[-1] for ln in status.splitlines() if ln]
+    entries, changed = iter(status.split("\0")), []
+    for entry in entries:
+        if entry:
+            changed.append(entry[3:])
+            if "R" in entry[:2] or "C" in entry[:2]:
+                changed.append(next(entries))  # the old name of a renamed file
     dirty = any(not p.startswith(outputs) for p in changed)
     return {"git": True, "commit": head.strip(), "dirty": dirty}
 
@@ -225,7 +234,9 @@ def finish_run(
     }
     folder = folder or run_dir(root, exp_id)
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "run.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
+    (folder / "run.json").write_text(
+        json.dumps(info, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
     explog.update_row(
         root / LOG,
         exp_id,
@@ -248,6 +259,6 @@ def add_metrics(
         raise FileNotFoundError(f"{exp_id} has no run yet: {path}")
     info = json.loads(path.read_text(encoding="utf-8"))
     info["metrics"] = {**info["metrics"], **metrics}
-    path.write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
+    path.write_text(json.dumps(info, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     explog.update_row(root / LOG, exp_id, result=format_result(_over_seeds(root, info)))
     return info

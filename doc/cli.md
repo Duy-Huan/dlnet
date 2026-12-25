@@ -607,7 +607,7 @@ built-in example notebooks: list, show, open into your own folder, fetch data, c
 | Option | Required | Default | Meaning |
 |---|---|---|---|
 | `action` | yes |  | example action to perform (one of: list, show, open, data, check, run) |
-| `target` |  |  | show/open/data: <field>/<topic>; check/run: path to an example folder or .ipynb |
+| `target` |  |  | show/open/data: <field>/<topic>; check/run: path to an example folder (run: or a .ipynb) |
 | `--to` |  |  | open/data: destination folder (outside DLNet) |
 | `--name` |  |  | open: project name (default: topic name) |
 | `--git` |  |  | open: initialize git repository via dlnet.gitops |
@@ -619,7 +619,7 @@ built-in example notebooks: list, show, open into your own folder, fetch data, c
 | `--port` |  |  | open --jupyter: port of the Jupyter server |
 | `--ip` |  |  | open --jupyter: address to bind (default 127.0.0.1; any other address is exposed to the network) |
 | `--out` |  |  | run: path to write the executed .ipynb |
-| `--timeout` |  | `600` | run: per-cell timeout in seconds |
+| `--timeout` |  | `600` | run: timeout of one notebook cell in seconds |
 | `--json` |  |  | print JSON output |
 
 ## `dlnet advise`

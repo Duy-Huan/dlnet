@@ -113,8 +113,9 @@ def test_hsi_and_tabular_plugins_refuse_bad_options(tmp_path):
     assert hsi.HSIPlugin().detect(tmp_path / "bad.npz") == 0.0
     with pytest.raises(SystemExit, match="must be odd"):
         hsi.HSIPlugin().prepare(types.SimpleNamespace(patch=4))
-    with pytest.raises(SystemExit, match="needs --target"):
-        tabular.TabularPlugin().prepare(types.SimpleNamespace(target=None))
+    (tmp_path / "t.csv").write_text("a,b\n1,2\n")
+    with pytest.raises(SystemExit, match="needs --target <column>; columns: a, b"):
+        tabular.TabularPlugin().prepare(types.SimpleNamespace(target=None, data=tmp_path / "t.csv"))
 
 
 def test_unfolding_needs_enough_samples(tmp_path):
@@ -122,7 +123,9 @@ def test_unfolding_needs_enough_samples(tmp_path):
     A = rng.normal(size=(3, 4))
     X = rng.normal(size=(4, 4))
     np.savez(tmp_path / "u.npz", A=A, Y=X @ A.T, X=X)
-    args = types.SimpleNamespace(out=str(tmp_path / "o"), data=str(tmp_path / "u.npz"), seed=0)
+    args = types.SimpleNamespace(
+        out=str(tmp_path / "o"), data=str(tmp_path / "u.npz"), seed=0, layers="2", lr=0.01
+    )
     with pytest.raises(SystemExit, match="too few samples"):
         unfold_run.run(args)
 

@@ -70,7 +70,11 @@ def run(args) -> int:
                 [
                     f"vendored: {', '.join(res['added'])}"
                     if res["added"]
-                    else f"vendor: up to date ({res['scanned_files']} files scanned)"
+                    else f"vendor: up to date ({res['scanned_files']} files scanned)",
+                    *(
+                        f"warning: not read, what it uses is not vendored: {f}"
+                        for f in res["unread"]
+                    ),
                 ],
             )
             return 0

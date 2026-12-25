@@ -63,6 +63,17 @@ def render_row(row: dict[str, str]) -> str:
     return "| " + " | ".join(_escape(row.get(c, EMPTY)) for c in COLUMNS) + " |"
 
 
+def parse_row(line: str) -> dict[str, str] | None:
+    """The row in one line of a log, or None when the line is no row of an experiment."""
+    try:
+        cells = _cells(line)
+    except LogError:
+        return None
+    if len(cells) != len(COLUMNS) or not ID_RE.match(cells[0]):
+        return None
+    return dict(zip(COLUMNS, cells, strict=True))
+
+
 def split(text: str) -> tuple[list[str], list[dict[str, str]], list[str]]:
     """`(lines before the table, rows, lines after the table)`; `LogError` when malformed."""
     lines = text.splitlines()

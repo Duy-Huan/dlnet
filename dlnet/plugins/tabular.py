@@ -92,10 +92,13 @@ class TabularPlugin(DomainPlugin):
 
     def prepare(self, args):
         if not args.target:
+            from ..cli_tools import _csv_columns, name_some
             from ..cli_util import CliError
 
+            names = name_some(_csv_columns(Path(args.data)))  # an agent sees only this message
             raise CliError(
-                "tabular data (CSV) needs --target <column>; for .npz arrays leave --plugin auto",
+                f"tabular data (CSV) needs --target <column>; columns: {names}; the last is usually "
+                "the label",
                 error_id="E-TARGET-REQUIRED",
             )
         warns = []

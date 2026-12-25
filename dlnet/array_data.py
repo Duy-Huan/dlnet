@@ -85,6 +85,27 @@ def kind_of(X: np.ndarray, y: np.ndarray | None = None) -> str | None:
     return None
 
 
+def layout_note(d: dict) -> str | None:
+    """A question when the arrays of `d` look like PyTorch's (N, C, H, W) or (N, C, T): DLNet reads
+    the last axis as the channels, so such data trains, on pixels taken for channels (BUG-093)."""
+    names = {"image": "H, W", "segmentation": "H, W", "reconstruction": "H, W",
+             "volume": "D, H, W", "video": "T, H, W", "timeseries": "T"}.get(d.get("kind", ""))  # fmt: skip
+    if names is None:
+        return None
+    ch, *size = d["shape"]  # as the network gets it: the last axis of the file comes first
+    if len(size) == 1:
+        odd = ch > size[0]
+    else:  # a square image has its two equal sizes before the channels, not after the first axis
+        odd = len(set(size)) > 1 and (size[-1] == ch or (ch > 4 and min(size) <= 4))
+    if not odd:
+        return None
+    n = len(size)
+    back = ", ".join(str(i) for i in (0, *range(2, n + 2), 1))
+    was = ", ".join(str(v) for v in (*size, ch))
+    return (f"X is (N, {was}) and is read as (N, {names}, C): {ch} channels. If the channels come first in "
+            f"your file, (N, C, {names}) as in PyTorch, save X.transpose({back})")  # fmt: skip
+
+
 def to_channels_first(X: np.ndarray, kind: str) -> np.ndarray:
     """(N, H, W[, C]) -> (N, C, H, W) or (N, T[, C]) -> (N, C, T), C-CONTIGUOUS float32.
 
@@ -130,7 +151,7 @@ def build(X: np.ndarray, y: np.ndarray, kind: str, task: str, seed: int = 0, gro
         raise ValueError(f"too few samples ({len(y)}) for a 60/20/20 split")
     axes = (0, *range(2, X.ndim))
     mu = X[tr].mean(axis=axes, keepdims=True)
-    sd = X[tr].std(axis=axes, keepdims=True) + 1e-6
+    sd = core.spread(X[tr], axes, keepdims=True)
     Xs = ((X - mu) / sd).astype(np.float32)
     d = {
         "task": task, "classes": classes, "in_dim": int(X.shape[1]), "seed": seed, "kind": kind,
@@ -185,7 +206,7 @@ def build_segmentation(X: np.ndarray, y: np.ndarray, seed: int = 0) -> dict:
     if min(len(tr), len(va), len(te)) == 0:
         raise ValueError(f"too few images ({len(X)}) for a 60/20/20 split")
     mu = X[tr].mean(axis=(0, 2, 3), keepdims=True)
-    sd = X[tr].std(axis=(0, 2, 3), keepdims=True) + 1e-6
+    sd = core.spread(X[tr], (0, 2, 3), keepdims=True)
     Xs = ((X - mu) / sd).astype(np.float32)
     d = {
         "task": "classification", "classes": classes.tolist(), "in_dim": int(X.shape[1]),
@@ -270,12 +291,12 @@ def build_graph(Xp: np.ndarray, y: np.ndarray, task: str, seed: int = 0) -> dict
         raise ValueError(f"too few graphs ({len(y)}) for a 60/20/20 split")
     mu, sd = (
         Xp[tr][..., :f].mean((0, 1)),
-        Xp[tr][..., :f].std((0, 1)) + 1e-6,
+        core.spread(Xp[tr][..., :f], (0, 1)),
     )  # node features only; adjacency untouched
     Xs = Xp.copy()
     Xs[..., :f] = (Xs[..., :f] - mu) / sd
     stats = graph_stats(Xs)
-    sm, ss = stats[tr].mean(0), stats[tr].std(0) + 1e-6
+    sm, ss = stats[tr].mean(0), core.spread(stats[tr])
     return _finish(
         {
             "kind": "graph",
@@ -417,7 +438,7 @@ def build_points(X, y, task: str, seed: int = 0, groups=None) -> dict:
         tr, va, te = split_by_groups(yt, np.asarray(groups), task, seed)
     if min(len(tr), len(va), len(te)) == 0:
         raise ValueError(f"too few sets ({len(yt)}) for a 60/20/20 split")
-    mu, sd = X[tr].mean(axis=(0, 1)), X[tr].std(axis=(0, 1)) + 1e-6
+    mu, sd = X[tr].mean(axis=(0, 1)), core.spread(X[tr], (0, 1))
     Xs = ((X - mu) / sd).astype(np.float32)
     flat = np.concatenate([Xs.mean(1), Xs.std(1), Xs.min(1), Xs.max(1)], axis=1).astype(
         np.float32
@@ -475,7 +496,7 @@ def build_reconstruction(X: np.ndarray, seed: int = 0) -> dict:
     if min(len(tr), len(va), len(te)) == 0:
         raise ValueError(f"too few images ({len(X)}) for a 60/20/20 split")
     mu = X[tr].mean(axis=(0, 2, 3), keepdims=True)
-    sd = X[tr].std(axis=(0, 2, 3), keepdims=True) + 1e-6
+    sd = core.spread(X[tr], (0, 2, 3), keepdims=True)
     Xs = ((X - mu) / sd).astype(np.float32)
     d = {
         "task": "reconstruction", "classes": None, "in_dim": int(X.shape[1]), "out_dim": int(X.shape[1]),
@@ -511,7 +532,7 @@ def build_anomaly(X: np.ndarray, anomaly: np.ndarray, seed: int = 0) -> dict:
     dropped = int(lab[tr].sum())
     tr = tr[lab[tr] == 0]
     mu = X[tr].mean(axis=(0, 2, 3), keepdims=True)
-    sd = X[tr].std(axis=(0, 2, 3), keepdims=True) + 1e-6
+    sd = core.spread(X[tr], (0, 2, 3), keepdims=True)
     Xs = ((X - mu) / sd).astype(np.float32)
     d = {
         "task": "anomaly", "classes": None, "in_dim": int(X.shape[1]), "out_dim": int(X.shape[1]),
@@ -551,7 +572,7 @@ def build_forecast(series: np.ndarray, lookback: int, horizon: int, seed: int = 
             f"series of {t} samples is too short for lookback {lookback} + horizon {horizon} "
             "in three time-ordered segments with gaps: shorten the window or give more data"
         )
-    mu, sd = s[:a].mean(0), s[:a].std(0) + 1e-6
+    mu, sd = s[:a].mean(0), core.spread(s[:a])
     z = ((s - mu) / sd).astype(np.float32)
     d = {
         "task": "regression", "classes": None, "in_dim": int(s.shape[1]), "seed": seed,

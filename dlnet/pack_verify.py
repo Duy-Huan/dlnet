@@ -331,6 +331,7 @@ def run_package(pack: Path, unit: dict, flags: list[str], scratch: Path, mode: s
         env=child_env(extra),
         capture_output=True,
         text=True,
+        errors="replace",
         check=False,
     )
     result = track / "result.json"
@@ -426,6 +427,7 @@ def check_split(pack: dict, folder: Path, paths: dict, scratch: Path, device: st
         env=child_env({"DLNET_PACK": f"splits:{out}"}),
         capture_output=True,
         text=True,
+        errors="replace",
         check=False,
     )
     if proc.returncode != 0 or not out.is_file():
@@ -680,6 +682,7 @@ def probe_env(device: str) -> dict:
         env=child_env(),
         capture_output=True,
         text=True,
+        errors="replace",
         check=False,
     )
     return json.loads(proc.stdout) if proc.returncode == 0 else {}
@@ -717,7 +720,13 @@ def check_project(
         say(f"  {mode}: python {' '.join(step)} --seeds {' '.join(seeds)}")
         cmd = [*python_cmd(), *step, "--seeds", *seeds, "--device", device]
         proc = subprocess.run(
-            cmd, cwd=work, env=child_env(), capture_output=True, text=True, check=False
+            cmd,
+            cwd=work,
+            env=child_env(),
+            capture_output=True,
+            text=True,
+            errors="replace",
+            check=False,
         )
         if proc.returncode != 0:
             tail = (proc.stderr or proc.stdout).strip().splitlines()[-4:]
@@ -782,6 +791,7 @@ def check_replay(pack: dict, paths: dict, scratch: Path, device: str, say) -> li
         env=child_env(),
         capture_output=True,
         text=True,
+        errors="replace",
         check=False,
     )
     board = out_dir / "leaderboard.json"
@@ -853,7 +863,7 @@ def verify(folder, data=(), quick: bool = False, device: str = "cpu", say=None) 
     if problems:
         checks.append(_check("re-evaluate", "-", SKIP, "the pack was changed: nothing was run"))
         return _report(folder.name, "?", checks)
-    n = len(json.loads((folder / manifest.NAME).read_text())["sha256"])
+    n = len(json.loads((folder / manifest.NAME).read_text(encoding="utf-8"))["sha256"])
     checks.append(_check("hashes", f"{n} files", PASS, "every file is the one that was packed"))
     pack = read_pack(folder)
     if pack["kind"] == "benchmark":

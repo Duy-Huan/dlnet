@@ -4,19 +4,19 @@
 
 import { api, tool } from "../api.js";
 import { clickRow, ctaLink, empty, rowLink, table, toast, uploadFiles } from "../components.js";
-import { DATA_EXT, ext, ago, fmt, h, put, statusEl, t } from "../core.js";
+import { DATA_EXT, ext, ago, fmt, h, isTable, put, statusEl, t } from "../core.js";
 import { firstRunCard } from "./first_run.js";
-import { autoRunName, csvColumns, guessTarget } from "../forms.js";
+import { autoRunName, csvColumns, guessTarget, userFiles } from "../forms.js";
 
 const BUDGETS = ["5m", "10m", "1h", "400ep"];
 const RECENT = 5;
 
 export async function viewHome(main, rest, params) {
   const first = await firstRunCard(params || {});
-  const files = (await tool("dlnet_files", { depth: 4, limit: 1000 })).entries.filter((e) => e.type === "file" && !e.path.startsWith("runs/") && DATA_EXT.includes(ext(e.path)));
+  const files = (await userFiles()).filter((e) => DATA_EXT.includes(ext(e.path)));
   const st = { data: files[0] ? files[0].path : "", target: "", cols: [], budget: "10m", busy: false };
   const errBox = h("div", { class: "alert bad", role: "alert", hidden: true });
-  const dataSel = h("select", { id: "home-data", "aria-label": t("home.data"), onchange: (e) => { st.data = e.target.value; detect(); } });
+  const dataSel = h("select", { id: "home-data", "aria-label": t("home.data"), onchange: (e) => { st.data = e.target.value; drawData(); detect(); } });
   const targetSel = h("select", { id: "home-target", "aria-label": t("home.target"), onchange: (e) => { st.target = e.target.value; } });
   const budgetSel = h("select", { id: "home-budget", "aria-label": t("home.budget"), onchange: (e) => { st.budget = e.target.value; } },
     BUDGETS.map((b) => h("option", { value: b, selected: b === st.budget ? "selected" : null }, t("new.preset." + { "5m": "quick", "10m": "balanced", "1h": "thorough", "400ep": "repro" }[b]) + " · " + b)));
@@ -24,6 +24,7 @@ export async function viewHome(main, rest, params) {
   const targetField = h("label", { class: "field", hidden: true }, h("span", {}, t("home.target")), targetSel);
   const hint = h("p", { class: "hint" });
   const go = h("button", { type: "button", class: "primary", onclick: () => design() }, t("home.design"));
+  const more = h("a", { class: "plain-link", href: "#/home/new" }, t("home.more"));
   const picker = h("input", { type: "file", multiple: true, hidden: true, "aria-label": t("home.choose"), onchange: () => take(picker.files) });
   const drop = h("div", { class: "drop", id: "home-drop" }, h("p", { class: "big" }, t("home.drop")), h("p", { class: "hint" }, t("home.drop_kinds")),
     h("button", { type: "button", onclick: () => picker.click() }, t("home.choose")), picker);
@@ -34,6 +35,7 @@ export async function viewHome(main, rest, params) {
   function drawData() {
     dataField.hidden = !files.length;
     put(dataSel, files.map((f) => h("option", { value: f.path, selected: f.path === st.data ? "selected" : null }, f.path)));
+    more.href = "#/home/new" + (st.data ? "?data=" + encodeURIComponent(st.data) : "");
     go.disabled = !st.data || st.busy;
   }
   async function take(list) {
@@ -52,7 +54,7 @@ export async function viewHome(main, rest, params) {
     st.cols = [];
     targetField.hidden = true;
     hint.textContent = ext(st.data) === ".mat" ? t("home.mat_hint") : "";
-    if (ext(st.data) !== ".csv") return;
+    if (!isTable(st.data)) return;
     try {
       const cols = await csvColumns(st.data);
       if (mine !== seq) return;
@@ -84,7 +86,7 @@ export async function viewHome(main, rest, params) {
     h("h1", {}, t("home.title")), h("p", { class: "lead" }, t("home.lead")),
     drop,
     h("div", { class: "design-row" }, dataField, targetField, h("label", { class: "field" }, h("span", {}, t("home.budget")), budgetSel), h("span", { class: "spacer" }),
-      h("a", { class: "plain-link", href: "#/home/new" + (st.data ? "?data=" + encodeURIComponent(st.data) : "") }, t("home.more")), go),
+      more, go),
     hint, errBox,
     h("section", {}, h("h2", {}, t("home.examples")), empty(t("home.examples_soon"), ctaLink("#/examples", t("home.all_examples")))),
     h("section", {}, h("h2", {}, t("home.continue")), recent,

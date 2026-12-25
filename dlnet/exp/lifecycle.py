@@ -8,9 +8,10 @@ import time
 from pathlib import Path
 from typing import Any
 
+from ..cli_util import command_line
 from ..gitops import guard, worktrees
 from ..gitops import project as gitproject
-from ..gitops.repo import GitError, changed_files, run_git, status
+from ..gitops.repo import GitError, changed_files, is_repo, run_git, status
 from ..project import experiments, explog
 from ..project.runinfo import LOG
 from . import registry
@@ -24,6 +25,7 @@ from .paths import (
     branch_name,
     check_id,
     ensure_excluded,
+    is_experiment_branch,
     project_root,
     worktree_path,
 )
@@ -65,11 +67,42 @@ def log_rows(path: Path | str, ref: str | None = None) -> list[dict[str, str]]:
         raise ExpError(f"{LOG} at {ref!r}: {exc}") from None
 
 
+def rows_elsewhere(root: Path) -> list[tuple[str, dict[str, str]]]:
+    """`(place, row)` of the log of every branch, then of the primary checkout as it is on disk
+    (place `""`: maybe not committed). Branches people work on come before remote ones and the
+    branches of experiments. A line that is no row is left out: another branch may be broken."""
+    refs = _git(root, "for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes")
+    names = sorted(refs.splitlines(), key=lambda r: (is_experiment_branch(r), "/" in r))
+    found: list[tuple[str, str]] = []
+    if names:
+        text = _git(root, "grep", "--no-color", "--no-line-number", "--no-column", "-E",
+                    r"^\| *E[0-9]{3,} *\|", *names, "--", LOG, check=False)  # fmt: skip
+        by_ref: dict[str, list[str]] = {}
+        for line in text.splitlines():  # <branch>:experiments/LOG.md:| E001 | ...
+            ref, _, row_text = line.split(":", 2)
+            by_ref.setdefault(ref, []).append(row_text)
+        found = [(ref, line) for ref in names for line in by_ref.get(ref, [])]
+    log = root / LOG
+    if log.is_file():
+        found += [("", line) for line in log.read_text(encoding="utf-8").splitlines()]
+    return [(place, row) for place, line in found if (row := explog.parse_row(line))]
+
+
+def free_id(path: Path | str, rows: list[dict[str, str]]) -> str:
+    """The next ID that neither `rows` (the log the caller writes to), nor a branch, nor an
+    experiment that runs in its worktree uses. Without a git repository only `rows` count."""
+    if not is_repo(path):
+        return explog.next_id(rows)
+    root = project_root(path)
+    return explog.next_id(_taken_ids(root, rows, registry.entries(root)))
+
+
 def _taken_ids(
     root: Path, rows: list[dict[str, str]], items: registry.Entries
 ) -> list[dict[str, str]]:
-    """Rows for `explog.next_id`: the log plus every ID a registry entry or a branch already uses."""
-    ids = {r["ID"] for r in rows} | set(items)
+    """Rows for `explog.next_id`: the log, the log of every other branch and of the checkout, and
+    every ID a registry entry or an experiment branch already uses."""
+    ids = {r["ID"] for r in rows} | set(items) | {r["ID"] for _, r in rows_elsewhere(root)}
     refs = _git(root, "for-each-ref", "--format=%(refname:short)", f"refs/heads/{BRANCH_PREFIX}",
                 f"refs/heads/{ARCHIVE_PREFIX}")  # fmt: skip
     for ref in refs.splitlines():
@@ -77,6 +110,13 @@ def _taken_ids(
         if explog.ID_RE.match(found):
             ids.add(found)
     return [{"ID": i} for i in ids]
+
+
+def bring(place: str, base: str) -> str:
+    """How a row of the log at `place` (a name `rows_elsewhere` gives) gets to branch `base`."""
+    if place:
+        return f"`git switch {base}`, then `git merge {place}`"
+    return f"commit {LOG} on {base}"
 
 
 def _id_in_use(root: Path, exp_id: str, items: registry.Entries) -> bool:
@@ -116,6 +156,13 @@ def _plan(
         )
     row = next((r for r in rows if r["ID"] == exp_id), None)
     if row is None:
+        places = [place for place, r in rows_elsewhere(root) if r["ID"] == exp_id]
+        if places:
+            raise ExpError(
+                f"{exp_id} is in the log of {places[0] or 'the working copy'}, not of {base!r}: "
+                + bring(places[0], base)
+                + ", then start it; or pick another ID"
+            )
         if not text:
             raise ExpError(
                 f'{exp_id} is not in the log and needs a hypothesis: dlnet exp start {exp_id} "..."'
@@ -349,7 +396,8 @@ def update(path: Path | str, exp_id: str) -> dict[str, Any]:
     st = status(wt)
     if st["merging"]:
         raise ExpError(
-            f"{exp_id} has a merge in progress: finish it (dlnet git resolve --repo {wt}) first"
+            f"{exp_id} has a merge in progress: finish it "
+            f"({command_line('dlnet', 'git', 'resolve', '--repo', wt)}) first"
         )
     if st["detached"]:
         raise ExpError(

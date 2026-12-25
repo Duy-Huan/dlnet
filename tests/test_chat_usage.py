@@ -153,7 +153,12 @@ def test_claude_statusline_script_is_session_only(tmp_path: Path) -> None:
     assert json.loads(out.read_text(encoding="utf-8"))["windows"][0]["used_percent"] == 1.0
 
 
-def test_claude_record_and_read(tmp_path: Path, bin_dir: Path) -> None:
+def test_claude_record_and_read(
+    tmp_path: Path, bin_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        usage.time, "time", lambda: 1797400000.0
+    )  # before the windows of the fixture end
     cfg = tmp_path / "cfg"
     snap = usage.read_claude_usage(cfg)
     assert snap["status"] == "unavailable" and snap["windows"] == []
@@ -515,7 +520,12 @@ def test_tracker_ttl_refresh_and_order(tmp_path: Path, bin_dir: Path) -> None:
     assert int(agy_count.read_text()) == 4
 
 
-def test_tracker_claude_is_always_read_from_disk(tmp_path: Path, bin_dir: Path) -> None:
+def test_tracker_claude_is_always_read_from_disk(
+    tmp_path: Path, bin_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        usage.time, "time", lambda: 1797400000.0
+    )  # before the windows of the fixture end
     fake_cli(bin_dir, "claude", "pass")
     tracker = usage.UsageTracker(tmp_path / "cfg", clock=Clock())
     assert tracker.get("claude")["windows"] == []

@@ -10,6 +10,7 @@ import copy
 import json
 import math
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -57,7 +58,7 @@ def load_csv(path: str, target: str, warnings: list | None = None):
         if warnings is not None:
             warnings.append(msg)
 
-    df = pd.read_csv(path)
+    df = read_table(path)
     targets = target_names(target)  # "a,b" = several targets (multi-output regression)
     for t in targets:
         if t not in df.columns:
@@ -72,12 +73,28 @@ def load_csv(path: str, target: str, warnings: list | None = None):
                 f"--target {t!r} is not a column of {path}{hint} Columns: {list(df.columns)}"
             )
     df = df.dropna(subset=targets)  # a row without a label cannot be used
+    comma = "decimal" in table_format(path)
+    if len(targets) == 1 and not pd.api.types.is_numeric_dtype(df[targets[0]]):
+        num = _to_numbers(df[targets[0]], comma)
+        ok = num.notna()
+        if 0.9 <= ok.mean() < 1:
+            text = f"target {targets[0]!r}: {int((~ok).sum())} row(s) hold {sorted(set(df[targets[0]][~ok]))[:5]}"
+            if (num[ok] % 1 != 0).any():  # a quantity: these rows have no label
+                warn(f"{text}, not a number; they are left out")
+                df = df[ok].assign(**{targets[0]: num[ok]})
+            else:
+                warn(f"{text} beside whole numbers: read as a class of its own; empty those cells "
+                     "if they mean that there is no label")  # fmt: skip
     y = df[targets[0]].to_numpy() if len(targets) == 1 else df[targets].to_numpy(np.float32)
     feats = df.drop(columns=targets)
+    if not len(feats.columns):
+        raise ValueError(
+            f"{path} has no column besides the target: there is nothing to predict from"
+        )
     text_cols = [c for c in feats.columns if not pd.api.types.is_numeric_dtype(feats[c])
                  and not pd.api.types.is_bool_dtype(feats[c])]  # fmt: skip
     for c in text_cols:
-        num = pd.to_numeric(feats[c], errors="coerce")
+        num = _to_numbers(feats[c], comma)
         n, ok = int(feats[c].notna().sum()), int(num.notna().sum())
         if n and ok / n >= 0.9:
             warn(
@@ -101,27 +118,93 @@ def load_csv(path: str, target: str, warnings: list | None = None):
     return X.to_numpy(dtype=np.float32), y, list(X.columns)
 
 
-def load_features(path: str, columns: list, target: str | None = None) -> np.ndarray:
-    """Features of a NEW csv in the column layout of training (predict.py): the same numeric
-    reading as load_csv, one-hot columns unseen in training dropped, missing ones set to 0, and
-    numeric columns absent from the file left missing (imputed with the TRAIN median)."""
+def table_format(path) -> dict:
+    """How the table in `path` is written: the arguments of `pandas.read_csv` that differ from the
+    defaults. The separator (comma, tab, semicolon, bar) is the one the header has most of; decimal commas
+    are only looked for without a comma as separator; a spreadsheet's "Unicode text" is UTF-16."""
+    with open(path, "rb") as f:
+        start = f.read(1 << 16)
+        if start.count(b"\n") < 2:  # thousands of columns
+            start += f.read(1 << 22)
+    wide = start[:2] in (b"\xff\xfe", b"\xfe\xff")
+    text = start.decode("utf-16" if wide else "utf-8", "replace")
+    lines = [ln for ln in text.splitlines() if ln.strip()] or [""]
+    header = re.sub(r'"[^"]*"', "", lines[0])
+    sep = max("\t,;|" if str(path).lower().endswith(".tsv") else ",\t;|", key=header.count)
+    out = {} if sep == "," else {"sep": sep}
+    if out:
+        cells = [c.strip(' "') for ln in lines[1:] for c in ln.split(sep)]
+        if any(re.fullmatch(r"[+-]?\d+,\d+([eE][+-]?\d+)?", c) for c in cells) and not any(
+            re.fullmatch(r"[+-]?\d+\.\d+([eE][+-]?\d+)?", c) for c in cells
+        ):
+            out["decimal"] = ","
+    return {**out, "encoding": "utf-16"} if wide else out
+
+
+def read_table(path, **kw):
+    """The table in `path` as a DataFrame, in the format `table_format` finds."""
     import pandas as pd
 
-    df = pd.read_csv(path)
-    feats = df.drop(columns=[t for t in target_names(target) if t in df.columns]) if target else df
-    for c in feats.columns:
-        if not pd.api.types.is_numeric_dtype(feats[c]) and not pd.api.types.is_bool_dtype(feats[c]):
-            num = pd.to_numeric(feats[c], errors="coerce")
-            n = int(feats[c].notna().sum())
-            if n and int(num.notna().sum()) / n >= 0.9:
-                feats[c] = num
-    X = pd.get_dummies(feats)
-    X = X.apply(pd.to_numeric, errors="coerce").astype("float32")
-    missing = [c for c in columns if c not in X.columns]
-    one_hot = {c for c in missing if any(c.startswith(f"{b}_") for b in feats.columns)}
-    X = X.reindex(columns=columns)
-    X[sorted(one_hot)] = X[sorted(one_hot)].fillna(0.0)  # a category absent from this file
-    return np.array(X.to_numpy(dtype=np.float32), copy=True)  # writable (pandas may share memory)
+    try:  # low_memory reads a long column in pieces, and can give one column numbers AND text
+        return pd.read_csv(path, low_memory=False, **table_format(path), **kw)
+    except UnicodeDecodeError as e:
+        raise ValueError(
+            f"{path} is not UTF-8 text: save it as `CSV UTF-8` in the spreadsheet program ({e})"
+        ) from None
+
+
+def _to_numbers(col, comma: bool):
+    """A column as numbers, a cell that is not one becoming missing. pandas leaves the whole column as
+    text for one such cell: true/false, and the decimal commas of the others, are still to be read."""
+    import pandas as pd
+
+    if not pd.api.types.is_numeric_dtype(col):
+        if comma:
+            col = col.map(lambda v: v.replace(",", ".") if isinstance(v, str) else v)
+        col = col.map(lambda v: {"true": 1, "false": 0}.get(str(v).strip().lower(), v))
+    return pd.to_numeric(col, errors="coerce")
+
+
+def load_features(path: str, columns: list, target: str | None = None) -> np.ndarray:
+    """Features of a NEW table in the column layout of training (predict.py).
+
+    What a column is was decided by the TRAINING file, so it is read from `columns`, never from the
+    values of this file, which can be a few rows (BUG-089): a name in `columns` is a number, a name
+    that starts the names of one-hot columns is a category (its text is compared as written). A cell
+    that is not a number, and a column that is not in the file, stay missing: they are imputed with
+    the TRAIN median. What was not usable is printed."""
+    skip = target_names(target) if target else []
+    header = [str(c) for c in read_table(path, nrows=0).columns if str(c) not in skip]
+    owner = {}  # one-hot column -> the column of the file it comes from
+    for name in columns:
+        bases = [c for c in header if c not in columns and name.startswith(f"{c}_")]
+        if name not in header and bases:
+            owner[name] = max(bases, key=len)
+    absent = [c for c in columns if c not in header and c not in owner]
+    if len(absent) == len(columns):
+        raise SystemExit(f"{path} has none of the columns the model was trained on: "
+                         f"{', '.join(columns[:20])}. Its first line is: {', '.join(header[:20])}")  # fmt: skip
+    if absent:
+        print(f"[load] no column {', '.join(absent[:20])}: filled with the training median")
+    df = read_table(path, dtype=dict.fromkeys(owner.values(), str))
+    comma = "decimal" in table_format(path)
+    X = np.full((len(df), len(columns)), np.nan, dtype=np.float32)
+    for j, name in enumerate(columns):
+        if name in owner:
+            X[:, j] = df[owner[name]] == name[len(owner[name]) + 1 :]
+        elif name in header:
+            num = _to_numbers(df[name], comma)
+            X[:, j] = num.to_numpy(dtype=np.float32, na_value=np.nan)
+            if bad := int(df[name].notna().sum() - num.notna().sum()):
+                print(
+                    f"[load] column {name!r}: {bad} value(s) that are not numbers are treated as missing"
+                )
+    for base in dict.fromkeys(owner.values()):
+        known = {name[len(base) + 1 :] for name, of in owner.items() if of == base}
+        if new := sorted(set(df[base].dropna()) - known):
+            print(f"[load] column {base!r}: the training data did not have {new[:10]}")
+    X[np.isinf(X)] = np.nan  # as in load_csv
+    return X
 
 
 def detect_task(y: np.ndarray, labels: bool = False) -> str:
@@ -149,7 +232,11 @@ def detect_task(y: np.ndarray, labels: bool = False) -> str:
 
 
 def task_note(y: np.ndarray, task: str) -> str | None:
-    """Warning for a guessed task that could as well be the other one (whole numbers, many values)."""
+    """Warning for a guessed task that could as well be the other one (whole numbers, many values;
+    one-hot rows)."""
+    if task == "multilabel" and y.shape[1] > 1 and (y.sum(axis=1) == 1).all():
+        return ("every row of the target has exactly one 1 and was read as multilabel; if these are one-hot "
+                "classes, save the class numbers instead (y.argmax(1))")  # fmt: skip
     if (
         task == "multilabel"
         or y.ndim == 2
@@ -166,8 +253,20 @@ def task_note(y: np.ndarray, task: str) -> str | None:
 
 
 def encode_target(y: np.ndarray, task: str):
+    """(targets for the loss, class names or None); refuses targets nothing can be learned from."""
+    if y.dtype.kind == "f" and not np.isfinite(y).all():
+        bad = np.argwhere(~np.isfinite(y))
+        what = "1 value that is" if len(bad) == 1 else f"{len(bad)} values that are"
+        raise ValueError(
+            f"the target has {what} NaN or infinite, the first in sample {bad[0][0] + 1}: "
+            "remove those samples or give them a label"
+        )
     if task == "classification":
         classes, yi = np.unique(y, return_inverse=True)
+        if len(classes) == 1:
+            raise ValueError(
+                f"every sample has the same label ({classes[0]}); a model needs at least two classes"
+            )
         return yi.astype(np.int64), classes.tolist()
     if task == "multilabel":
         return y.astype(np.float32), list(range(y.shape[1]))
@@ -233,6 +332,23 @@ def _split_two(y: np.ndarray, task: str, seed: int, w: float):
     return np.array(tr), np.array(va)
 
 
+LEFT_OUT = (
+    1e12  # the divisor of a table column that never changes in the training rows: it becomes 0
+)
+
+
+def spread(X: np.ndarray, axis=0, keepdims: bool = False, constant: float = 1.0) -> np.ndarray:
+    """Standard deviation of the TRAINING values: the divisor of a standardised input.
+
+    A column that never changes there has none. Divided by the 1e-6 that guards the division, a category
+    or a value that only other rows have became an input of a million, and one such row ruined the score
+    of every network (BUG-095). It gets `constant`: 1 keeps the unit of the data (the rule of
+    scikit-learn's StandardScaler)."""
+    sd = X.std(axis=axis, keepdims=keepdims) + 1e-6
+    still = X.max(axis=axis, keepdims=keepdims) == X.min(axis=axis, keepdims=keepdims)
+    return np.where(still, np.asarray(constant, dtype=sd.dtype), sd)
+
+
 def prepare(X, y, task: str, seed: int = 0) -> dict:
     """Split 60/20/20, standardise with train statistics, return tensors."""
     y, classes = encode_target(y, task)
@@ -247,7 +363,9 @@ def prepare(X, y, task: str, seed: int = 0) -> dict:
     med = np.where(np.isnan(med), 0.0, med)
     bad = np.isnan(X)
     X[bad] = np.take(med, np.nonzero(bad)[1])
-    mu, sd = X[tr].mean(0), X[tr].std(0) + 1e-6
+    # nothing can be learned from a column that never changes in the training rows: it is left out, as
+    # the linear models and the trees of the reference do
+    mu, sd = X[tr].mean(0), spread(X[tr], constant=LEFT_OUT)
     Xs = ((X - mu) / sd).astype(np.float32)
     d = {"task": task, "classes": classes, "in_dim": X.shape[1], "seed": seed,
          "preprocess": {"type": "table", "median": med, "mean": mu, "std": sd}}  # fmt: skip
@@ -990,7 +1108,8 @@ def report_final(tr) -> None:
         track_row(track, {"final": True, "val": val, "test": test, "params": params, "env": env,
                           "per_class": per_class})  # fmt: skip
         (track / "result.json").write_text(
-            json.dumps(_json_safe({"val": val, "test": test, "params": params, "env": env}))
+            json.dumps(_json_safe({"val": val, "test": test, "params": params, "env": env})),
+            encoding="utf-8",
         )
 
 
@@ -1022,7 +1141,7 @@ def save_artifacts(model, data, out_dir=".", diffusion=None) -> None:
             "shape": data.get("shape"), "preprocess": data.get("preprocess")}  # fmt: skip
     if diffusion:  # predict.py samples with the DDIM sampler of dlnet/diffusion.py
         meta["diffusion"] = diffusion
-    (out / "preprocess.json").write_text(json.dumps(_plain(meta), indent=1))
+    (out / "preprocess.json").write_text(json.dumps(_plain(meta), indent=1), encoding="utf-8")
     track = track_dir()
     if track is not None:
         _mlflow_call(track, "model")  # weights go to MLflow only with DLNET_MLFLOW_MODEL=1

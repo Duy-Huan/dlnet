@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from . import exp, service
+from .cli_util import command_line
 from .exp import locks
 from .gitops import guard, project, repo
 from .service import ServiceError
@@ -130,7 +131,7 @@ def update(path: Path | str, exp_id: str) -> dict[str, Any]:
         res["next"] = (
             "resolve the conflicts in the experiment's worktree "
             f"({res['path']}): open the files below, keep what is right, then "
-            f"`dlnet git resolve --repo {res['path']} --complete`; nothing was resolved for you"
+            f"`{command_line('dlnet', 'git', 'resolve', '--repo', res['path'], '--complete')}`; nothing was resolved for you"
         )
     return res
 

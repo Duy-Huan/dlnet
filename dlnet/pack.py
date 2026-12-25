@@ -199,12 +199,15 @@ def describe(path: Path) -> dict:
     suffix = path.suffix.lower()
     try:
         if suffix in (".csv", ".tsv"):
-            with open(path, encoding="utf-8", errors="replace") as fh:
-                header = fh.readline().rstrip("\n").split("," if suffix == ".csv" else "\t")
-                info["shape"] = {"rows": sum(1 for line in fh if line.strip()), "columns": header}
-            info["load"] = f"pandas.read_csv({path.name!r}" + (
-                ")" if suffix == ".csv" else ", sep='\\t')"
-            )
+            from . import core
+
+            how = core.table_format(path)
+            header = [str(c) for c in core.read_table(path, nrows=0).columns]
+            with open(path, encoding=how.get("encoding", "utf-8"), errors="replace") as fh:
+                rows = sum(1 for line in fh if line.strip()) - 1
+            info["shape"] = {"rows": rows, "columns": header}
+            args = "".join(f", {key}={value!r}" for key, value in how.items())
+            info["load"] = f"pandas.read_csv({path.name!r}{args})"
         elif suffix in (".npz", ".npy"):
             import numpy as np
 
@@ -246,11 +249,27 @@ def find_files(names: dict[str, str], given: list[Path], bases: list[Path]) -> d
     return found
 
 
-def data_entries(found: dict[str, Path], out: Path, with_data: bool) -> list[dict]:
-    """The `data` list of `pack.json`; the files are copied only with `--with-data`."""
+def _the_same(row: dict, path: Path, sha256: str | None) -> dict:
+    """`row` (of `describe`), refused when the results were made with another version of the file
+    (`sha256`: what the run stored; None when it stored nothing)."""
+    if sha256 and row["sha256"] != sha256:
+        raise _bad(
+            f"{path} is not the file the results were made with: its sha256 is {row['sha256'][:16]}..., "
+            f"the run used {sha256[:16]}.... Pass the original with --data FILE, or run it again on this file",
+            "E-DATA-MISSING",
+        )
+    return row
+
+
+def data_entries(
+    found: dict[str, Path], out: Path, with_data: bool, made_with: dict | None = None
+) -> list[dict]:
+    """The `data` list of `pack.json`; the files are copied only with `--with-data`. `made_with`:
+    the sha256 per role that the run stored (runs of 2.19.0 or later)."""
     rows = []
     for role, path in found.items():
-        row = {**describe(path), "role": role, "key": role, "included": None}
+        same = _the_same(describe(path), path, (made_with or {}).get(role))
+        row = {**same, "role": role, "key": role, "included": None}
         if with_data:
             target = out / "data" / path.name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -466,7 +485,8 @@ def split_of(pkg: Path, flags: list[str], paths: dict[str, Path]) -> dict | None
             cwd=work,
             env=pack_verify.child_env({"DLNET_PACK": f"splits:{out}"}),
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if run.returncode != 0 or not out.is_file():
@@ -538,7 +558,8 @@ def build_run(
     }
     names = {role: Path(str(n)).name for role, n in raw.items() if n}
     found = find_files(names, given, [Path.cwd(), run.parent, run, ws_root, ws_root / "data"])
-    data = data_entries(found, out, with_data)
+    made_with = (board.get("replay_info") or {}).get("data_sha256")
+    data = data_entries(found, out, with_data, made_with)
     top = run / board["top_k"][0]["name"]
     hparams = {k: values.get(k) or source.get(k) for k in FLAG_OF}
     flags = package_flags(top, hparams)
@@ -715,7 +736,7 @@ def build_study(
     if not units:
         raise _bad(f"{study.name} has no finished trial to pack", "E-ARGS-INVALID")
     found = find_files(names, given, bases)
-    data = data_entries(found, out, with_data)
+    data = data_entries(found, out, with_data, state.get("data_sha256"))
     first = out / units[0]["package"]
     protocol = _protocol(first, {"task": None, "metric": None}, {})
     keys = ("id", "kind", "seeds", "epochs", "ranked_epochs", "hparams", "package")
@@ -778,7 +799,10 @@ def _benchmark_record(
     for net, code in user_code.items():
         for rel in code["files"]:
             text = (out / "packages" / net / rel).read_text(encoding="utf-8", errors="replace")
-            found += [{"net": net, "file": rel, "kind": k} for k in private.found_in(text)]
+            found += [
+                {"net": net, "file": rel, "kind": k}
+                for k in private.found_in(text, Path(rel).suffix)
+            ]
     return {"name": state["id"], "state": "benchmark/state.json", "views": views,
             "lr_stage": stage, "lr_stage_repeated": False, "references": refs,
             "user_code": {"licence": USER_CODE_LICENCE, "nets": user_code, "private": found}}  # fmt: skip
@@ -878,7 +902,7 @@ def build_experiment(
         if path.is_file():
             found[rel] = path
             row = {
-                **describe(path),
+                **_the_same(describe(path), path, files[rel].get("sha256")),
                 "name": rel,
                 "role": "data",
                 "key": rel,

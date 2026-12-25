@@ -143,5 +143,5 @@ def verify(card: dict, official_root, tol: float = 1e-5, seed: int = 0) -> dict:
                 max_abs_diff=diff, level="B" if diff <= tol * scale and n_ref == n_mine else "C"
             )
     res["torch"] = torch.__version__
-    fidelity_path(card).write_text(json.dumps(res, indent=1) + "\n")
+    fidelity_path(card).write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8")
     return res

@@ -13,6 +13,7 @@ from .cli_util import (
     EXIT_FAIL,
     EXIT_OK,
     CliError,
+    command_line,
     log,
     workspace_default,
 )
@@ -65,20 +66,27 @@ def check_design_inputs(args) -> None:
     cols = _csv_columns(path)
     target = getattr(args, "target", None)
     if not target:
-        raise CliError(f"tabular data (CSV) needs --target <column>; columns: {', '.join(cols)}; "
+        raise CliError(f"tabular data (CSV) needs --target <column>; columns: {name_some(cols)}; "
                        "the last is usually the label", error_id="E-TARGET-MISSING")  # fmt: skip
     bad = [t for t in core.target_names(target) if t not in cols]
     if bad:
         raise CliError(f"--target {bad[0]!r} is not a column of {args.data}; columns: "
-                       f"{', '.join(cols)}; the last is usually the label",
+                       f"{name_some(cols)}; the last is usually the label",
                        error_id="E-TARGET-UNKNOWN")  # fmt: skip
 
 
+def name_some(names: list[str]) -> str:
+    """The names in one line; of a table with hundreds of columns the first ones and the last."""
+    if len(names) <= 40:
+        return ", ".join(names)
+    return f"{', '.join(names[:30])}, ... ({len(names) - 35} more), {', '.join(names[-5:])}"
+
+
 def _csv_columns(path: Path) -> list[str]:
-    import pandas as pd
+    from . import core
 
     try:
-        return [str(c) for c in pd.read_csv(path, nrows=0).columns]
+        return [str(c) for c in core.read_table(path, nrows=0).columns]
     except (ValueError, OSError) as e:  # EmptyDataError, ParserError are ValueErrors
         raise CliError(f"cannot read {path} as CSV: {e}. Check that it has a header row.",
                        EXIT_DATA, error_id="E-CSV-UNREADABLE") from None  # fmt: skip
@@ -114,8 +122,9 @@ def quickstart(args) -> int:
         return rc
     print(f"leaderboard: {run_dir / 'leaderboard.md'}")
     print("next:")
-    print(f"  dlnet plan   --data {csv} --target y --budget 10m")
-    print(f"  dlnet design --data {csv} --target y --budget 5m --out {out / 'run2'}")
+    own = ["--data", csv, "--target", "y", "--budget"]
+    print("  " + command_line("dlnet", "plan", *own, "10m"))
+    print("  " + command_line("dlnet", "design", *own, "5m", "--out", out / "run2"))
     print("  dlnet design --data YOUR.csv --target YOUR_LABEL_COLUMN")
     return EXIT_OK
 

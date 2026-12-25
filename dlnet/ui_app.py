@@ -54,12 +54,8 @@ class App:
 
     def runs(self) -> list[dict]:
         root = self.ws.root
-        jobs = {}
-        for j in self.svc.jobs.jobs.values():
-            if j.kind == "design" and j.out:
-                prev = jobs.get(j.out)
-                if prev is None or j.created > prev.created:
-                    jobs[j.out] = j
+        # the newest job of each folder, also one that an AI client started through the MCP server
+        jobs = {j.out: j for j in reversed(self.svc.jobs.everywhere()) if j.out}
         out = []
         for d in sorted((root / "runs").glob("*")):
             if not d.is_dir() or d.name.startswith("_"):
@@ -80,7 +76,7 @@ class App:
             board = d / "leaderboard.json"
             if board.exists():
                 with contextlib.suppress(OSError, ValueError, KeyError, IndexError):
-                    b = json.loads(board.read_text())
+                    b = json.loads(board.read_text(encoding="utf-8"))
                     t = b["top_k"][0]
                     row.update(status=row["status"] if j is not None and j.status in ("running", "queued")
                                else "done", task=b.get("task"), metric=b.get("metric"), top1=t["name"],
@@ -97,21 +93,29 @@ class App:
         row = next((r for r in self.runs() if r["name"] == name), {"name": name})
         res = {"run": row, "board": None}
         if (d / "leaderboard.json").exists():
-            res["board"] = json.loads((d / "leaderboard.json").read_text())
+            res["board"] = json.loads((d / "leaderboard.json").read_text(encoding="utf-8"))
         if (d / "results.tex").exists():
             res["latex"] = (d / "results.tex").read_text(encoding="utf-8")
         res["files"] = [e for e in self.ws.listing(self.ws.rel(d), 2, 400)["entries"]]
         if row.get("job_id"):
-            res["log"] = self.svc.jobs.log_tail(self.svc.jobs.get(row["job_id"]), 200)
+            job = next(j for j in self.svc.jobs.everywhere() if j.id == row["job_id"])
+            res["log"] = self.svc.jobs.log_tail(job, 200)
         return res
 
     # ------------------------------------------------------------------ dashboard
 
-    def jobs(self) -> list[dict]:
+    def _job(self, job_id: str) -> dict:
+        """The row of one job, however old it is."""
+        row = next((r for r in self.jobs(10**9) if r["job_id"] == job_id), None)
+        if row is None:
+            raise service.ServiceError(f"unknown job {job_id!r}", error_id="E-NOT-FOUND")
+        return row
+
+    def jobs(self, limit: int = 200) -> list[dict]:
         """Every job of the workspace: started here, by the MCP server (an AI client) or by another
         `dlnet serve` on the same folder; `origin` says which."""
         mcp_pid = self.mcp.proc.pid if self.mcp.running() else None
-        rows = self.svc.jobs.on_disk(200)
+        rows = self.svc.jobs.on_disk(limit)
         for r in rows:
             r["origin"] = "ui" if r["local"] else "mcp" if r["owner"] == mcp_pid else "other"
         return rows
@@ -150,9 +154,7 @@ class App:
         """The log of a job from byte `offset` (at most 256 KB at a time): the page follows it."""
         if not JOB_ID.match(job_id or ""):
             raise service.ServiceError(f"bad job id {job_id!r}", error_id="E-NOT-FOUND")
-        row = next((r for r in self.jobs() if r["job_id"] == job_id), None)
-        if row is None:
-            raise service.ServiceError(f"unknown job {job_id!r}", error_id="E-NOT-FOUND")
+        row = self._job(job_id)
         f = self.ws.root / "jobs" / f"{job_id}.log"
         size = f.stat().st_size if f.exists() else 0
         offset = max(0, min(int(offset), size))
@@ -166,9 +168,7 @@ class App:
         return {"job": row, "text": text, "offset": offset, "size": size}
 
     def cancel(self, job_id: str) -> dict:
-        row = next((r for r in self.jobs() if r["job_id"] == job_id), None)
-        if row is None:
-            raise service.ServiceError(f"unknown job {job_id!r}", error_id="E-NOT-FOUND")
+        row = self._job(job_id)
         if row["origin"] == "ui":
             return self.svc.call("dlnet_cancel", {"job_id": job_id})
         if row["origin"] == "mcp":
@@ -223,7 +223,7 @@ class App:
             if run.name.startswith("_"):
                 continue
             with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
-                b = json.loads(d.read_text())
+                b = json.loads(d.read_text(encoding="utf-8"))
                 for t in b.get("top_k") or []:
                     pkg = run / t["name"]
                     svg = pkg / "architecture.svg"
@@ -351,7 +351,9 @@ LOG_CHUNK = 256 * 1024
 
 
 def _run_update_check(argv: list[str]) -> tuple[int, str]:
-    r = subprocess.run(argv, capture_output=True, text=True, timeout=60, check=False)
+    r = subprocess.run(
+        argv, capture_output=True, text=True, errors="replace", timeout=60, check=False
+    )
     return r.returncode, r.stdout if r.stdout.strip() else r.stderr
 
 
@@ -398,4 +400,4 @@ def browse(path: str | None, files: bool = False) -> dict:
             "workspace": (p / "runs").is_dir() or (p / "data").is_dir()}  # fmt: skip
 
 
-IMPORTABLE = (".csv", ".npz", ".npy", ".mat", ".yaml", ".yml", ".json")
+IMPORTABLE = (".csv", ".tsv", ".npz", ".npy", ".mat", ".yaml", ".yml", ".json")

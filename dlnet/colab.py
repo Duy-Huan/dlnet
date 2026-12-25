@@ -78,7 +78,7 @@ def run(args: list[str], timeout: float = 60, stdin: str | None = "") -> tuple[i
     if exe is None:
         return 127, ""
     try:
-        p = subprocess.run([exe, *args], capture_output=True, text=True, timeout=timeout, env=child_env(),
+        p = subprocess.run([exe, *args], capture_output=True, text=True, errors="replace", timeout=timeout, env=child_env(),
                            input=stdin, check=False)  # fmt: skip
     except FileNotFoundError:
         return 127, ""
@@ -91,7 +91,7 @@ def popen(args: list[str], **kw) -> subprocess.Popen:
     exe = binary()
     if exe is None:
         raise FileNotFoundError("colab")
-    return subprocess.Popen([exe, *args], env=child_env(), text=True, **kw)
+    return subprocess.Popen([exe, *args], env=child_env(), text=True, errors="replace", **kw)
 
 
 # ----------------------------------------------------------------------------- reading the program's text

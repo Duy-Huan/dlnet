@@ -46,6 +46,34 @@ def _bad(text: str, error_id: str = "E-ARGS-INVALID") -> ServiceError:
     return ServiceError(text, error_id=error_id)
 
 
+def _splits_of_references(run: Path) -> dict:
+    """`{name: number of splits its stored score is the mean of}` of the references of a run."""
+    rows = _read(run / "reference" / "results.json")
+    return {r["name"]: r.get("n_splits", 1) for r in rows} if isinstance(rows, list) else {}
+
+
+def _reference(r: dict, n_splits: int, other_data: bool) -> dict:
+    """One classical reference of a leaderboard as a benchmark can use it: its score on the split of
+    the packages (the first one), because every network here is trained on that split."""
+    if r.get("splits"):
+        r = {**r, **r["splits"][0]}
+    elif n_splits > 1:
+        return {"name": r["name"], "val": None, "test": None,
+                "error": f"its stored score is the mean over {n_splits} splits and this benchmark trains on one of "
+                "them; the run was made before DLNet 2.19.0, which stores the score of every split: run "
+                "`dlnet design` again to compare with it"}  # fmt: skip
+    if other_data:
+        return {"name": r["name"], "val": None, "test": None,
+                "error": "it was scored on another file than the data of this benchmark (the sha256 differs from "
+                "the one the design stored): run `dlnet design` on this file to compare with it"}  # fmt: skip
+    test = r.get("test")
+    return {
+        "name": r["name"],
+        "val": float(r["val"]),
+        "test": test.get("score") if isinstance(test, dict) else test,
+    }
+
+
 class Benchmarks(study.Studies):
     def __init__(self, trials):
         super().__init__(trials)
@@ -64,10 +92,15 @@ class Benchmarks(study.Studies):
 
     # ------------------------------------------------------------------ what to compare with
 
-    def baselines(self, against: list[str]) -> tuple[list[tuple[Path, dict]], list[dict]]:
+    def baselines(
+        self, against: list[str], digests: dict | None = None
+    ) -> tuple[list[tuple[Path, dict]], list[dict]]:
         """`([(package, config)], classical references)` of `--against`: each entry is a package
         folder or a run folder of `dlnet design` (its exported packages and its classical references).
-        Every package must have the data recipe of the first one: the same split and preprocessing."""
+        Every package must have the data recipe of the first one: the same split and preprocessing.
+        `digests`: the sha256 of the data of this benchmark (`file_digests`); a reference that was
+        scored on another file, or whose score on the split of the packages is not stored, has no
+        `val` and says why in `error`."""
         if not against:
             raise _bad("--against needs a run folder of `dlnet design` or a package (preset names: "
                        "build them with `dlnet design`, then give its run folder)")  # fmt: skip
@@ -79,14 +112,12 @@ class Benchmarks(study.Studies):
             if board is not None:
                 for row in board.get("top_k") or []:
                     pkgs.append(self._package(p / row["name"]))
+                made_on = (board.get("replay_info") or {}).get("data_sha256") or {}
+                other = any(made_on.get(k, v) != v for k, v in (digests or {}).items())
+                averaged = _splits_of_references(p)
                 for r in board.get("reference") or []:
-                    t = (
-                        (r.get("test") or {}).get("score")
-                        if isinstance(r.get("test"), dict)
-                        else r.get("test")
-                    )
                     if r.get("val") is not None and all(c["name"] != r["name"] for c in classical):
-                        classical.append({"name": r["name"], "val": float(r["val"]), "test": t})
+                        classical.append(_reference(r, averaged.get(r["name"], 1), other))
             else:
                 pkgs.append(self._package(p))
         if not pkgs:
@@ -129,9 +160,9 @@ class Benchmarks(study.Studies):
                 pkg = Path(tmp) / f"m{i}"
                 fmap = bm.local_files(f, bm.reserved_names(pkgs[0][0]))
                 bm.make_package(pkgs[0][0], pkg, f, n, args[n], f"{f.name}:{n}", fmap)
-                out.append(
-                    {"model": f"{f.name}:{n}", **bm.preflight(pkg, data_path, self._absolute(hp))}
-                )
+                name = f"{f.name}:{n}"
+                res = bm.preflight(pkg, data_path, self._absolute(hp), name=name)
+                out.append({"model": name, **res})
         return out
 
     def start(  # type: ignore[override]
@@ -146,11 +177,12 @@ class Benchmarks(study.Studies):
             raise _bad(
                 "--model FILE.py:Name is needed (print a working file with --template tabular|image|series|hsi)"
             )
-        pkgs, classical = self.baselines(against)
-        files = [bm.parse_ref(m, self.ws.root) for m in models]
-        args = bm.parse_model_args(model_args, [n for _, n in files])
         data_path = self.ws.path(data, must_exist=True)
         data_rel = self.ws.rel(data_path)
+        digests = self._digests(data_rel, hparams or {})
+        pkgs, classical = self.baselines(against, digests)
+        files = [bm.parse_ref(m, self.ws.root) for m in models]
+        args = bm.parse_model_args(model_args, [n for _, n in files])
         _ref_pkg, ref_cfg = pkgs[0]
         hp = {k: v for k, v in (hparams or {}).items() if k in HP_KEYS and v not in (None, "")}
         if hp.get("gt"):
@@ -184,10 +216,11 @@ class Benchmarks(study.Studies):
         with self.lock:
             old = _read(d / "state.json")
             if old is not None:
+                self._same_data(old, digests, "--run-name (MCP: `name`)")
                 self._resume(d, old, key, name, fmaps)
             else:
                 self._create(d, name, key, key_nosha, files, fmaps, args, pkgs, classical, data_path, data_rel, hp,
-                             seeds, lr, tune, grid, slots)  # fmt: skip
+                             seeds, lr, tune, grid, slots, digests)  # fmt: skip
         if driver:
             self._drive(name)
         return self.get(name)
@@ -213,15 +246,10 @@ class Benchmarks(study.Studies):
             )
             raise _bad(f"benchmark {name!r}: {why}. Old and new results are never mixed: choose another --run-name "
                        "(MCP: `name`) or remove the folder benchmarks/" + name + " to benchmark the new version", "E-EXISTS")  # fmt: skip
-        if old["status"] in ("failed", "cancelled"):
-            for it in old["items"]:  # asked again on purpose: try what did not finish
-                if it["error"] or (it["trial"] and old["status"] == "cancelled"):
-                    it.update(error=None, attempts=0)
-            old.update(status="running", error=None, finished=None)
-            _write(d / "state.json", old)
+        self._retry(d, old)
 
     def _create(self, d, name, key, key_nosha, files, fmaps, args, pkgs, classical, data_path, data_rel, hp, seeds, lr,
-                tune, grid, slots):  # fmt: skip
+                tune, grid, slots, digests):  # fmt: skip
         shutil.rmtree(
             d, ignore_errors=True
         )  # a folder without state.json is a build that was cut short
@@ -253,13 +281,14 @@ class Benchmarks(study.Studies):
                 n.pop("recipe_lr", None)
                 if n["kind"] == "yours":
                     n["preflight"] = bm.preflight(
-                        d / "nets" / n["id"], data_path, self._absolute(hp)
+                        d / "nets" / n["id"], data_path, self._absolute(hp), name=n["name"]
                     )
                 m = bm.measure(d / "nets" / n["id"])
                 n["params"], n["flops"] = m["params"], m["flops"]
             for i, c in enumerate(classical, 1):
                 nets.append({"id": f"r{i}", "kind": "reference", "name": c["name"], "val": c["val"],
-                             "test": c["test"], "lr": None, "lr_how": None, "wd": None, "batch": None})  # fmt: skip
+                             "test": c["test"], "lr": None, "lr_how": None, "wd": None, "batch": None,
+                             **({"error": c["error"]} if "error" in c else {})})  # fmt: skip
         except BaseException:
             shutil.rmtree(d, ignore_errors=True)
             raise
@@ -274,7 +303,7 @@ class Benchmarks(study.Studies):
                 items += self._eval_items(n["id"], seeds, n["lr"])
         state = {"id": name, "kind": "benchmark", "key": key, "created": time.time(), "status": "running",
                  "error": None, "finished": None, "plugin": ref_cfg.get("plugin"), "task": ref_cfg.get("task"),
-                 "env": self._env(ref_cfg), "package": self.ws.rel(ref_pkg), "data": data_rel, "hparams": hp, "seeds": list(range(seeds)),
+                 "env": self._env(ref_cfg), "package": self.ws.rel(ref_pkg), "data": data_rel, "data_sha256": digests, "hparams": hp, "seeds": list(range(seeds)),
                  "slots": max(1, int(slots)), "epochs": hp["epochs"], "grid": list(grid), "tune": bool(tune),
                  "reference": {"name": ref_pkg.name, "package": self.ws.rel(ref_pkg)}, "nets": nets, "items": items,
                  "lr_note": self._lr_note(tune, grid, lr, nets[0]), "metric": METRIC,

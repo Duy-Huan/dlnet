@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .mcp_schema import BUDGET
+from .cli_util import CliError, parse_budget_mode
 from .service import ServiceError
 
 
@@ -18,13 +18,18 @@ def _bound(x, items: int = 200, text: int = 5000):
     return x
 
 
-def _seconds(budget: str) -> float | None:
-    """Seconds of a wall-clock budget; None for an epoch budget."""
-    m = BUDGET.match(str(budget).strip().lower())
-    if not m:
-        raise ServiceError(f"budget {budget!r}: use 90s, 10m, 2h or 400ep", error_id="E-BUDGET-BAD")
-    v, unit = float(m.group(1)), m.group(2)
-    return None if unit == "ep" else v * {"s": 1, "m": 60, "h": 3600}[unit]
+def _budget(text) -> tuple[float, str]:
+    """(value, "time" | "work"): seconds or epochs, read as `dlnet design --budget` reads it."""
+    try:
+        return parse_budget_mode(text)
+    except CliError as e:
+        raise ServiceError(str(e), error_id=e.error_id) from None
+
+
+def _seconds(budget) -> float | None:
+    """The wall clock of a budget; None for a number of epochs."""
+    value, mode = _budget(budget)
+    return value if mode == "time" else None
 
 
 def _pm(mean, noise, n_runs, source=None) -> str:

@@ -33,7 +33,7 @@ def available_cpus() -> int:
 def busy_cpus() -> int:
     """CPUs used by OTHER processes: the larger of the runnable count now and the 1-minute load."""
     try:
-        with open("/proc/loadavg") as f:
+        with open("/proc/loadavg", encoding="ascii") as f:
             parts = f.read().split()
         running = int(parts[3].split("/")[0]) - 1  # minus this process
         return max(running, math.floor(float(parts[0])), 0)

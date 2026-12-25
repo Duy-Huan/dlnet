@@ -91,8 +91,9 @@ def edge_density(X: np.ndarray) -> float:
     """Share of pixels whose gradient magnitude exceeds twice the dataset mean gradient magnitude."""
     g = np.zeros(X.shape[:1] + X.shape[2:])
     for c in range(X.shape[1]):
-        gy, gx = np.gradient(X[:, c], axis=(1, 2))
-        g += np.hypot(gx, gy)
+        # a side of one pixel (a spectrum kept as an image) has no gradient along it
+        sides = [np.gradient(X[:, c], axis=a) if X.shape[a + 1] > 1 else 0.0 for a in (1, 2)]
+        g += np.hypot(*sides)
     ref = g.mean()  # the median is 0 on flat backgrounds (digits), so the mean is the reference
     return float((g > 2 * ref).mean()) if ref > 0 else 0.0
 

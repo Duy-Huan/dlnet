@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -151,11 +152,15 @@ def test_cancel_running_and_foreign_trials(tr):
     other = trials.Trials(t.ws, None)
     d = t.path(g["id"])
     rec = json.loads((d / "trial.json").read_text())
+    job = t.ws.root / "jobs" / f"{rec['job_id']}.json"
+    ended = job.read_text()
     rec["status"] = "running"
     (d / "trial.json").write_text(json.dumps(rec))
+    job.write_text(json.dumps({**json.loads(ended), "status": "running", "owner": os.getppid()}))
     with pytest.raises(ServiceError, match="another process"):
         other.cancel(g["id"])
-    assert other.get(g["id"])["status"] == "cancelled"  # the job file says so
+    job.write_text(ended)
+    assert other.cancel(g["id"])["status"] == "cancelled"  # the job file says that it has ended
 
 
 def test_old_package_gets_tracking_and_scores_from_the_log(tr):

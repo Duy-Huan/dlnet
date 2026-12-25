@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from ..cli_util import command_line
 from .card import CardError, level, load, to_arch
 from .package import build
 
@@ -37,7 +38,7 @@ def compare(
             card = load(path)
             if "architecture" not in card:
                 log(f"[papers] {path.name}: level A card (the authors' class), not trained here; "
-                    f"use `dlnet paper build {path} --into {out}`")  # fmt: skip
+                    f"use `{command_line('dlnet', 'paper', 'build', path, '--into', out)}`")  # fmt: skip
                 continue
             if card["input"]["kind"] != kind or tuple(card["input"]["dims"]) != tuple(dims):
                 log(f"[papers] {card['paper']['name']}: skipped, its input {card['input']['kind']} "
@@ -50,15 +51,22 @@ def compare(
                 "wd": top["cfg"]["wd"],
                 "batch": top["cfg"]["batch"],
             }
+            ran: list = []
             vals, tests, secs, _ = search.eval_runs(
-                common, folds, plugin.build_model, top["epochs"], top["n_seeds"], float("inf")
+                common,
+                folds,
+                plugin.build_model,
+                top["epochs"],
+                top["n_seeds"],
+                float("inf"),
+                ran=ran,
             )
             if not vals:
                 log(f"[papers] {card['paper']['name']}: could not be trained on this data")
                 continue
             row = {"paper": card["paper"]["name"], "level": level(card), "card": str(path),
                    "reported": card["paper"].get("reported") or [],
-                   "common": {**search.summarize(vals, tests), "epochs": top["epochs"], "seconds": round(secs, 1),
+                   "common": {**search.summarize(vals, tests, ran, len(folds)), "epochs": top["epochs"], "seconds": round(secs, 1),
                               "lr": common["lr"], "wd": common["wd"], "batch": common["batch"]}}  # fmt: skip
             if authors_recipe and card.get("training"):
                 tr_cfg = card["training"]
@@ -81,21 +89,30 @@ def compare(
         except Exception as e:  # noqa: BLE001 - one broken card must not lose the other papers
             log(f"[papers] {path.name}: failed, {type(e).__name__}: {e}")
             failed.append({"card": str(path), "error": f"{type(e).__name__}: {e}"})
-    top_runs = (top.get("runs") or {}).get("test") or []
-    tests = [stats.paired(r["common"].get("runs", {}).get("test", []), top_runs) for r in rows]
+    tests = [paired_runs(r["common"].get("runs") or {}, top.get("runs") or {}) for r in rows]
     for r, t, p_adj in zip(rows, tests, stats.holm([t["p"] for t in tests]), strict=True):
         r["vs_top1"] = {**t, "p_holm": p_adj, "verdict": stats.verdict(t["diff"], p_adj)}
     if rows or failed:
-        board = json.loads((out / "leaderboard.json").read_text())
+        board = json.loads((out / "leaderboard.json").read_text(encoding="utf-8"))
         by = {r["name"]: r for r in rows}
         board["papers"] = [{**p, **by.get(p["name"], {})} for p in board.get("papers", [])]
         board["papers_failed"] = failed
-        (out / "leaderboard.json").write_text(json.dumps(board, indent=2))
+        (out / "leaderboard.json").write_text(json.dumps(board, indent=2), encoding="utf-8")
         with open(out / "leaderboard.md", "a", encoding="utf-8") as f:
             f.write(table(rows, board, top, failed))
     log(f"[papers] {len(rows)} trained, {len(failed)} failed, "
         f"{len(paths) - len(rows) - len(failed)} skipped")  # fmt: skip
     return rows
+
+
+def paired_runs(a: dict, b: dict) -> dict:
+    """Paired test of the test scores of two `runs` blocks over the runs both have: run i against run
+    i (same seed, same split), also when a run of one of them failed."""
+    from .. import stats
+
+    xs, ys = (dict(zip(r.get("run") or [], r.get("test") or [], strict=False)) for r in (a, b))
+    both = sorted(set(xs) & set(ys))
+    return stats.paired([xs[i] for i in both], [ys[i] for i in both])
 
 
 def table(rows, board, top, failed=()) -> str:

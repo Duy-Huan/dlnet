@@ -110,8 +110,8 @@ def check_project(
 ) -> dict[str, Any]:
     """Check repository for secrets, oversized files, misplaced data, LFS hints, and `.gitignore`."""
     root = repo_root(repo)
-    out = run_git(root, ["ls-files", "--cached", "--others", "--exclude-standard"]).stdout
-    rel_files = [ln for ln in out.splitlines() if ln]
+    out = run_git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]).stdout
+    rel_files = [name for name in out.split("\0") if name]
     lfs_pats = _lfs_patterns(root)
 
     errors: list[dict[str, Any]] = []

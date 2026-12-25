@@ -346,7 +346,8 @@ def test_scan_notebooks_scripts_and_import_forms(tmp_path: Path):
         ("hsi", "fcls"),
         ("hsi", "mnf"),
     }
-    assert uses_in_source("def (:", known) == set()
+    with pytest.raises(SyntaxError):
+        uses_in_source("def (:", known)
 
     (tmp_path / "ok.py").write_text("from lib.hsi import pca, not_a_function\n", encoding="utf-8")
     (tmp_path / "notes.txt").write_text("not python", encoding="utf-8")
@@ -365,6 +366,7 @@ def test_scan_notebooks_scripts_and_import_forms(tmp_path: Path):
     usage = scan_project(tmp_path)
     assert usage.uses == {("hsi", "pca"), ("hsi", "mnf"), ("hsi", "not_a_function")}
     assert usage.scanned_files == 4
+    assert [u.split(":")[0] for u in usage.unread] == ["bad.ipynb", "list.ipynb", "nb.ipynb"]
 
     res = sync(tmp_path)
     assert res["added"] == ["hsi.mnf", "hsi.pca"] and res["scanned_files"] == 4

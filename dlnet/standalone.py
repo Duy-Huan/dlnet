@@ -514,7 +514,7 @@ def convert(pkg_dir, log=print) -> bool:
     """Rewrite the model.py of an exported package (config.yaml next to it) as standalone source;
     trained weights (model.pt) keep loading because the parameter names are the same."""
     pkg = Path(pkg_dir)
-    cfg = json.loads((pkg / "config.yaml").read_text())
+    cfg = json.loads((pkg / "config.yaml").read_text(encoding="utf-8"))
     arch = cfg["arch"]
     if not arch.get("spec"):
         log(f"[standalone] {pkg}: no zoo spec in config.yaml, left as is")
@@ -527,7 +527,7 @@ def convert(pkg_dir, log=print) -> bool:
         log(f"[standalone] {pkg}: kept model.py + zoo/ ({e})")
         return False
     if (pkg / "model.pt").exists():
-        model = load((pkg / "model.py").read_text()).build_model()
+        model = load((pkg / "model.py").read_text(encoding="utf-8")).build_model()
         model.load_state_dict(torch.load(pkg / "model.pt", map_location="cpu", weights_only=True))
     log(f"[standalone] {pkg}: model.py is plain PyTorch ({how} to the searched network)")
     return True

@@ -1,12 +1,12 @@
 import { api, fileUrl, tool } from "../api.js";
 import { act, clickRow, copy, crumbs, head, plotFigure, rowLink, table, toast } from "../components.js";
 import { picker } from "../compare.js";
+import { budgetSeconds } from "../forms.js";
 import { S, busy, bytes, commandText, count, duration, fmt, h, oneLine, poll, put, statusText, t } from "../core.js";
 import { verdictText } from "./runs.js";
 
 /* "Why #1" is fetched once per finished run, not on every poll */
 const EXPLAIN = new Map();
-const BUDGET_SECONDS = { s: 1, m: 60, h: 3600 };
 
 /** What a running design says about itself in its log: "[search] 30 candidates, rungs=(4, 12, 30)" and
  * one "[search] rung 2 (12 ep): kept 10; best val=0.9500" line per finished rung. */
@@ -15,16 +15,23 @@ export function progressOf(lines) {
   for (const line of lines || []) {
     const a = /\[search\] (\d+) candidates, rungs=\(([^)]*)\)/.exec(line);
     if (a) { out.candidates = Number(a[1]); out.total = a[2].split(",").filter((x) => x.trim()).length; out.rungs = []; continue; }
-    const b = /\[search\] rung (\d+) \((\d+) ep\): kept (\d+); best val=([\d.]+)/.exec(line);
+    const b = /\[search\] rung (\d+) \((\d+) ep\): kept (\d+); best val=(-?[\d.]+)/.exec(line);
     if (b) out.rungs.push({ rung: Number(b[1]), epochs: Number(b[2]), kept: Number(b[3]), best: Number(b[4]) });
   }
   return out;
 }
 
-/** "10m" -> 600 seconds; an epoch budget ("400ep") has no wall-clock length. */
-export function budgetSeconds(text) {
-  const m = /^(\d+)(s|m|h)$/.exec(text || "");
-  return m ? Number(m[1]) * BUDGET_SECONDS[m[2]] : null;
+/** The classical baseline to show: the one the verdict names, with its scores on the splits of the first
+ * model (the board's own row is the mean over all splits), else the best one that has a score. */
+export function bestReference(b) {
+  const v = b.verdict || {};
+  const score = (r) => (typeof r.val === "number" ? r.val : -Infinity);
+  const refs = (b.reference || []).slice().sort((a, c) => score(c) - score(a));
+  const ref = refs.find((r) => r.name === v.best_reference) || refs[0];
+  if (!ref) return null;
+  const named = ref.name === v.best_reference;
+  return { name: ref.name, val: named ? v.best_reference_val ?? ref.val : ref.val,
+    test: named && v.best_reference_test !== undefined ? v.best_reference_test : (ref.test || {}).score };
 }
 
 function progressArea(run, log) {
@@ -124,10 +131,10 @@ function boardTable(b, name, run) {
         r.n_runs === 1 ? h("span", { class: "sub" }, t("run.single_short")) : null),
       h("td", { class: "r num" }, fmt((r.test || {}).score, 3)), h("td", {}, ""));
   });
-  const ref = (b.reference || []).slice().sort((a, c) => (c.val || 0) - (a.val || 0))[0];
+  const ref = bestReference(b);
   if (ref) rows.push(h("tr", { class: "sep" }, h("td", {}, ""), h("td", {}, h("span", { class: "tag" }, t("run.tag.ref"))),
     h("td", {}, ref.name, h("span", { class: "sub" }, t("run.classical"))), h("td", { class: "r num" }, "—"), h("td", { class: "r num" }, "—"),
-    h("td", { class: "r num" }, fmt(ref.val, 3)), h("td", { class: "r num" }, fmt((ref.test || {}).score, 3)), h("td", {}, "")));
+    h("td", { class: "r num" }, fmt(ref.val, 3)), h("td", { class: "r num" }, fmt(ref.test, 3)), h("td", {}, "")));
   const papers = (b.papers || []).filter((p) => p.common);
   papers.forEach((p, i) => {
     const vs = p.vs_top1 || {};
@@ -141,10 +148,12 @@ function boardTable(b, name, run) {
         h("span", { class: "sub" }, verdictText(vs.verdict)))));
   });
   const metric = b.metric || "";
+  const uneven = b.top_k.some((r) => r.val_adjusted !== undefined);
   return h("section", {}, h("h2", {}, t("run.results")), pick.bar,
     table([{ label: "" }, { label: "#" }, { label: t("run.col.design") }, { label: t("run.col.params"), r: 1, tip: t("term.params") }, { label: t("run.col.flops"), r: 1, tip: t("term.flops") },
       { label: t("run.col.val", { m: metric }), r: 1, tip: t("term.val") }, { label: t("run.col.test"), r: 1, tip: t("term.test") }, { label: t("run.col.vs"), tip: t("term.vs") }], rows, 760),
     h("p", { class: "hint" }, t("run.click_model")), h("p", { class: "hint" }, t("run.legend")),
+    uneven ? h("p", { class: "hint" }, t("run.adjusted", { list: b.top_k.map((r) => r.name + " " + fmt(r.val_adjusted ?? r.val_mean, 3)).join(", ") })) : null,
     papers.length ? h("p", { class: "hint" }, t("run.papers_note")) : null,
     (b.papers_failed || []).length ? h("p", { class: "hint warn" }, t("run.papers_failed", { n: b.papers_failed.length }) + " " +
       b.papers_failed.map((f) => f.card.split("/").pop() + ": " + f.error).join("; ")) : null);

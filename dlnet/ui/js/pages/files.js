@@ -1,6 +1,6 @@
 import { api, fileUrl, tool } from "../api.js";
 import { act, empty, head, importFromComputer, kv, toast, uploadFiles } from "../components.js";
-import { DATA_EXT, TEXT_EXT, bytes, ext, h, put, t } from "../core.js";
+import { DATA_EXT, TEXT_EXT, bytes, ext, h, isTable, put, t } from "../core.js";
 
 export async function viewFiles(main) {
   const tree = h("div", { class: "list" });
@@ -27,7 +27,7 @@ export async function viewFiles(main) {
       const info = h("div", { class: "grid3 sunken" }, h("div", { class: "hint" }, t("files.detecting")));
       kids.push(info);
       actions.append(h("a", { class: "btn primary", href: "#/home/new?data=" + encodeURIComponent(entry.path) }, t("files.use_input")));
-      if (e === ".csv") {
+      if (isTable(entry.path)) {
         put(info, h("p", { class: "hint" }, t("files.csv_hint")));
       } else tool("dlnet_profile", { data: entry.path }).then((p) => {
         if (selected !== entry.path) return;

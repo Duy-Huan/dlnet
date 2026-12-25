@@ -110,7 +110,7 @@ def write(run_dir) -> Path:
             f"{board_path} not found: run `dlnet design ... --out {run}` first",
             error_id="E-NO-LEADERBOARD",
         )
-    board = json.loads(board_path.read_text())
+    board = json.loads(board_path.read_text(encoding="utf-8"))
     out = run / "results.tex"
     out.write_text(
         table(board, label=f"tab:{esc(run.name).replace(chr(92), '')}"), encoding="utf-8"

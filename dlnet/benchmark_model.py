@@ -355,7 +355,7 @@ def _run(
     argv: list[str], cwd: Path, env: dict | None, timeout: float
 ) -> subprocess.CompletedProcess:
     return subprocess.run(
-        argv, cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False,
+        argv, cwd=cwd, capture_output=True, text=True, errors="replace", timeout=timeout, check=False,
         env={**os.environ, **(env or {})},
     )  # fmt: skip
 
@@ -371,9 +371,13 @@ def _tail(text: str, n: int = 12) -> str:
     return "\n".join(text.strip().splitlines()[-n:])
 
 
-def preflight(pkg: Path, data: Path, hp: dict, timeout: float = 900) -> dict:
+def preflight(
+    pkg: Path, data: Path, hp: dict, timeout: float = 900, name: str | None = None
+) -> dict:
     """One forward and backward pass of the package on a real batch, in a throwaway copy, with the
-    data flags `hp` (target, cube-key, gt...). Raises ServiceError naming what to change."""
+    data flags `hp` (target, cube-key, gt...). Raises ServiceError naming what to change in the
+    network `name`."""
+    name = name or pkg.name
     with tempfile.TemporaryDirectory(prefix="dlnet-preflight-") as tmp:
         work = Path(tmp) / "pkg"
         shutil.copytree(pkg, work, ignore=IGNORE)
@@ -383,24 +387,24 @@ def preflight(pkg: Path, data: Path, hp: dict, timeout: float = 900) -> dict:
             p = _run(argv, work, {"DLNET_PREFLIGHT": "1"}, timeout)
         except subprocess.TimeoutExpired as e:
             raise ServiceError(
-                f"the preflight of {pkg.name} did not finish in {timeout:.0f} s (the data load or your "
+                f"the preflight of {name} did not finish in {timeout:.0f} s (the data load or your "
                 "network's first batch hangs)", error_id="E-NETWORK-REFUSED") from e  # fmt: skip
     res = _marker(p.stdout, "DLNET_PREFLIGHT")
     if res is not None and res["ok"]:
         return res
     if res is not None:
         raise ServiceError(
-            f"{pkg.name}: {res['message']}\n  (batch shape {res.get('batch_shape')})",
+            f"{name}: {res['message']}\n  (batch shape {res.get('batch_shape')})",
             error_id="E-NETWORK-REFUSED",
         )
     own = re.search(
         r"UserError: (.*)\Z", p.stderr, re.DOTALL
     )  # the wrapper's own message, already says what to change
     if own:
-        raise ServiceError(f"{pkg.name}: {own.group(1).strip()}", error_id="E-NETWORK-REFUSED")
+        raise ServiceError(f"{name}: {own.group(1).strip()}", error_id="E-NETWORK-REFUSED")
     why = _tail(p.stderr) or _tail(p.stdout)
     raise ServiceError(
-        f"{pkg.name}: the network could not be built or the data not loaded before the first "
+        f"{name}: the network could not be built or the data not loaded before the first "
         f"batch:\n{why}", error_id="E-NETWORK-REFUSED")  # fmt: skip
 
 

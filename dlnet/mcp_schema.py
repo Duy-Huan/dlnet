@@ -5,14 +5,11 @@ handlers are in `mcp_tools.Service`.
 
 from __future__ import annotations
 
-import re
-
 from .service import ServiceError
 
 RESOURCE_FILES = {"report.md": "text/markdown", "leaderboard.md": "text/markdown", "model.py": "text/x-python",
     "architecture.svg": "image/svg+xml"}  # fmt: skip
 DIAGRAM_LIMIT = 100_000  # characters of an SVG a tool returns
-BUDGET = re.compile(r"^(\d+(?:\.\d+)?)(s|m|h|ep)$")
 MAX_EPOCHS = 5000  # epochs one train / trial / sweep trial / epoch budget may ask for
 S, I, B, N, O, A = (
     {"type": t} for t in ("string", "integer", "boolean", "number", "object", "array")
@@ -528,7 +525,7 @@ TOOLS = [
          "Work with DLNet example notebooks (percent-cell `example.py` + `example.ipynb`). "
          "`action`: list (built-in and workspace examples), show (metadata + README + script), "
          "copy (built-in example into workspace), import (read `.m`/`.mlx`/`.py`/`.ipynb` or inline text), "
-         "check (structure lint, English-only, output size, split leakage), run (execute via nbclient as a job), "
+         "check (structure lint, output size, split leakage), run (example.ipynb or example.py, as a job), "
          "status (poll run job), results (validate results.json against expected.json ranges), "
          "register (add a checked workspace example to My examples).",
          {"action": {**S, "enum": ["list", "show", "copy", "import", "check", "run", "status", "results", "register"],
@@ -541,7 +538,7 @@ TOOLS = [
           "field": {**S, "description": "register: domain field name (default tabular)"},
           "topic": {**S, "description": "register: topic slug (default folder name)"},
           "job_id": {**S, "description": "status: job id returned by run"},
-          "timeout": {**I, "default": 600, "description": "run: per-cell timeout in seconds"},
+          "timeout": {**I, "default": 600, "description": "run: timeout of one notebook cell in seconds"},
           "wait": {**WAIT, "default": 45}}, [], RW),
     tool("dlnet_experiment", "Experiment worktrees: start, commit, check, train, validate, merge, close",
          "The experiment cycle of a research project (one git worktree, one branch and one agent per "

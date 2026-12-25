@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from ..cli_util import child_env
-from ..gitops.repo import GitError, run_git
+from ..gitops.repo import GitError, git_bytes, run_git
 from ..project import explog
 from ..project.runinfo import LOG
 from .data import link_data
@@ -50,8 +50,10 @@ def is_ancestor(root: Path, ancestor: str, descendant: str) -> bool:
 
 def blob_text(root: Path, ref: str, path: str) -> str | None:
     """`path` as committed at `ref`, or None."""
-    res = run_git(root, ["show", f"{ref}:{path}"], check=False)
-    return res.stdout if res.returncode == 0 else None
+    res = git_bytes(root, ["show", f"{ref}:{path}"], check=False)
+    if res.returncode != 0:
+        return None
+    return res.stdout.decode("utf-8", "surrogateescape").replace("\r\n", "\n")
 
 
 def _with_index(root: Path, index: Path, *args: str, text: str | None = None) -> str:
@@ -60,7 +62,7 @@ def _with_index(root: Path, index: Path, *args: str, text: str | None = None) ->
     env["GIT_INDEX_FILE"] = str(index)
     env["GIT_TERMINAL_PROMPT"] = "0"
     res = subprocess.run(
-        ["git", *args], cwd=str(root), env=env, input=text, capture_output=True, text=True,
+        ["git", *args], cwd=str(root), env=env, input=text, capture_output=True, encoding="utf-8", errors="surrogateescape",
         check=False,
     )  # fmt: skip
     if res.returncode != 0:

@@ -17,7 +17,9 @@ def _explain_neighbours(row: dict, rows: list, facts: dict, st: list) -> None:
         if abs(other["rank"] - rk) != 1:
             continue
         rel = "above" if other["rank"] < rk else "below"
-        gap = round(abs(other["val_mean"] - row["val_mean"]), 5)
+        # `val_adjusted`: the score behind the order when the models ran on different splits
+        a, b = (r.get("val_adjusted", r["val_mean"]) for r in (other, row))
+        gap = round(abs(a - b), 5)
         noise = max(row.get("val_noise") or 0, other.get("val_noise") or 0)
         same = other.get("group") == row.get("group")
         facts[f"{rel}_neighbour"] = {"name": other["name"], "val_mean": other["val_mean"], "gap": gap,
@@ -92,7 +94,7 @@ class ExploreTools:
         if not f.exists():
             raise ServiceError(f"{self.ws.rel(pkg)} is not in a finished design run (no leaderboard.json "
                                f"in {self.ws.rel(run)}): see dlnet_leaderboard", error_id="E-PACKAGE-INVALID")  # fmt: skip
-        b = json.loads(f.read_text())
+        b = json.loads(f.read_text(encoding="utf-8"))
         row = next((r for r in b.get("top_k", []) if r.get("name") == pkg.name), None)
         if row is None:
             raise ServiceError(
@@ -104,7 +106,7 @@ class ExploreTools:
     def _flat(self, pkg: Path, row: dict, b: dict) -> dict:
         arch = {}
         if (pkg / "config.yaml").exists():
-            arch = json.loads((pkg / "config.yaml").read_text()).get("arch") or {}
+            arch = json.loads((pkg / "config.yaml").read_text(encoding="utf-8")).get("arch") or {}
         e = {"package": self.ws.rel(pkg), "rank": row.get("rank"), "family": arch.get("family"),
              "origin": row.get("origin"), "roles": row.get("roles"), "params": row.get("params"),
              "flops": row.get("flops"), "val_mean": row.get("val_mean"), "val_noise": row.get("val_noise"),

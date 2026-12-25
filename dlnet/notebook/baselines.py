@@ -453,11 +453,19 @@ def _packages(plugin: str) -> dict:
     return need
 
 
+def _relative(path, out: Path) -> str:
+    """`path` as the notebook in `out` sees it; absolute when Windows has it on another drive."""
+    try:
+        return os.path.relpath(path, out)
+    except ValueError:
+        return str(Path(path).resolve())
+
+
 def cells(out_dir, source: dict, git_url: str = "", git_subdir: str = "") -> list[dict]:
     out = Path(out_dir)
-    board = json.loads((out / "leaderboard.json").read_text())
+    board = json.loads((out / "leaderboard.json").read_text(encoding="utf-8"))
     names = [r["name"] for r in board["top_k"]]
-    cfg = json.loads((out / names[0] / "config.yaml").read_text())
+    cfg = json.loads((out / names[0] / "config.yaml").read_text(encoding="utf-8"))
     plugin = cfg["plugin"]
     kind = (
         plugin
@@ -465,7 +473,7 @@ def cells(out_dir, source: dict, git_url: str = "", git_subdir: str = "") -> lis
         in ("hsi", "hsi_sr", "tabular", "image_reconstruction", "forecasting", "anomaly", "text")
         else "arrays"
     )
-    rel = {k: (os.path.relpath(v, out) if v and Path(v).exists() else v) for k, v in source.items()}
+    rel = {k: (_relative(v, out) if v and Path(v).exists() else v) for k, v in source.items()}
     c = [
         _md(INTRO.format(n=len(names), task=board["task"], metric=board["metric"])),
         _code(
@@ -532,19 +540,19 @@ def write(out_dir, source: dict, git_url: str = "", git_subdir: str = "", log=pr
     from .. import diagram
 
     out = Path(out_dir)
-    board = json.loads((out / "leaderboard.json").read_text())
+    board = json.loads((out / "leaderboard.json").read_text(encoding="utf-8"))
     for r in board["top_k"]:
         pkg = out / r["name"]
-        arch = json.loads((pkg / "config.yaml").read_text())["arch"]
+        arch = json.loads((pkg / "config.yaml").read_text(encoding="utf-8"))["arch"]
         if arch.get("spec"):
             arch = {**arch, "params": r.get("params")}
             diagram.write(arch, pkg / "architecture.svg", f"{r['name']}  (rank {r['rank']})")
             rep = pkg / "report.md"
-            if rep.exists() and "architecture.svg" not in rep.read_text():
-                rep.write_text(rep.read_text() + "\nBlock diagram: `architecture.svg`. Training notebook "
-                               "(Jupyter / Colab): `../baselines.ipynb`.\n")  # fmt: skip
+            if rep.exists() and "architecture.svg" not in rep.read_text(encoding="utf-8"):
+                rep.write_text(rep.read_text(encoding="utf-8") + "\nBlock diagram: `architecture.svg`. Training notebook "
+                               "(Jupyter / Colab): `../baselines.ipynb`.\n", encoding="utf-8")  # fmt: skip
     nb = {
-        "nbformat": 4, "nbformat_minor": 5,
+        "nbformat": 4, "nbformat_minor": 4,  # 4.5 wants an id in each cell
         "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"},
                      "language_info": {"name": "python"}, "accelerator": "GPU",
                      "colab": {"provenance": []}},
@@ -552,7 +560,7 @@ def write(out_dir, source: dict, git_url: str = "", git_subdir: str = "", log=pr
     }  # fmt: skip
     board["notebook"] = {"source": {k: (str(v) if v is not None else None) for k, v in source.items()},
                          "git_url": git_url, "git_subdir": git_subdir}  # fmt: skip
-    (out / "leaderboard.json").write_text(json.dumps(board, indent=2))
+    (out / "leaderboard.json").write_text(json.dumps(board, indent=2), encoding="utf-8")
     path = out / "baselines.ipynb"
     path.write_text(json.dumps(nb, indent=1, ensure_ascii=False), encoding="utf-8")
     log(f"[notebook] {path} and architecture.svg in {len(board['top_k'])} package(s)")
@@ -561,7 +569,7 @@ def write(out_dir, source: dict, git_url: str = "", git_subdir: str = "", log=pr
 
 def script(nb_path) -> str:
     """The code cells of a notebook as one Python script (tests, or running without Jupyter)."""
-    nb = json.loads(Path(nb_path).read_text())
+    nb = json.loads(Path(nb_path).read_text(encoding="utf-8"))
     return "\n\n".join("".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code")
 
 
@@ -570,16 +578,26 @@ SUPPORT = ("core.py", "inference.py", "array_data.py", "hsi_data.py")
 
 def refresh_support(out_dir, log=print) -> int:
     """Copy the current DLNet versions of the packages' helper modules (training loop, data,
-    inference) into an older output folder; model.py, config.yaml and weights are not touched."""
+    inference) into an older output folder; model.py, config.yaml and weights are not touched. A
+    package that was as exported is sealed again: trials, sweeps and studies refuse one whose files
+    differ from its manifest (BUG-092). One that was edited by hand stays refused."""
     import shutil
+
+    from .. import manifest
 
     here, n = Path(__file__).resolve().parent.parent, 0
     for pkg in Path(out_dir).glob("top*_*"):
-        for name in SUPPORT:
-            dst = pkg / name
-            if dst.exists() and dst.read_bytes() != (here / name).read_bytes():
-                shutil.copyfile(here / name, dst)
-                n += 1
+        old = [
+            name
+            for name in SUPPORT
+            if (pkg / name).exists() and (pkg / name).read_bytes() != (here / name).read_bytes()
+        ]
+        intact = old and not manifest.problems(pkg)
+        for name in old:
+            shutil.copyfile(here / name, pkg / name)
+        if intact:
+            manifest.seal(pkg)
+        n += len(old)
     if n:
         log(
             f"[notebook] refreshed {n} helper module(s) (core.py, inference.py, ...) in the packages"

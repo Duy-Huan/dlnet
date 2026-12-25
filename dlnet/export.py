@@ -29,6 +29,7 @@ cube of a LOW-resolution input cube; fusion: also give --msi, the high-resolutio
 image of the same scene). Requires: torch, numpy.
 """
 import argparse
+import csv
 from pathlib import Path
 
 import numpy as np
@@ -48,8 +49,11 @@ model, meta, cfg = inference.load(HERE, a.device)
 X = inference.prepare_input(meta, cfg, a.data, a.msi)
 pred = inference.predict(model, meta, X, device=a.device)
 if a.out.endswith(".csv"):
-    np.savetxt(a.out, np.asarray(pred).reshape(len(pred), -1), delimiter=",", fmt="%s")
+    with open(a.out, "w", newline="", encoding="utf-8") as f:  # quotes a label that has a comma
+        rows = np.asarray(pred).reshape(len(pred), -1)
+        csv.writer(f, lineterminator="\\n").writerows([str(v) for v in row] for row in rows)
 else:
+    a.out += "" if a.out.endswith(".npy") else ".npy"  # numpy adds it to the name
     np.save(a.out, pred)
 print(f"predictions {np.shape(pred)} -> {a.out}")
 if a.export:
@@ -179,11 +183,13 @@ def verdict(top1: dict, reference: list[dict], n_val: int, task: str, primary: s
         "top1_val": round(top1["val_mean"], 5),
         "best_reference": best_ref["name"],
         "best_reference_val": round(best_ref["va"]["score"], 5),
+        "best_reference_test": round(best_ref["te"]["score"], 5),
     }
 
 
 def mean_reference(per_fold: list[list[dict]]) -> list[dict]:
-    """Average each reference model over the splits (one list of results per split)."""
+    """Average each reference model over the splits (one list of results per split, the split of the
+    packages first); `splits` keeps the scores of every split for `reference_on`."""
     if len(per_fold) == 1:
         return per_fold[0]
     out = []
@@ -192,11 +198,32 @@ def mean_reference(per_fold: list[list[dict]]) -> list[dict]:
         m = {"name": name, "seconds": round(sum(r["seconds"] for r in rs), 1), "n_splits": len(rs)}
         if "code" in rs[0]:
             m["code"] = rs[0]["code"]
+        m["splits"] = [{sp: r[sp] for sp in ("va", "te")} for r in rs]
         for sp in ("va", "te"):
-            m[sp] = {k: float(sum(r[sp][k] for r in rs) / len(rs)) for k in rs[0][sp]}
+            m[sp] = _mean_metrics([r[sp] for r in rs])
         out.append(m)
     out.sort(key=lambda r: -r["va"]["score"])
     return out
+
+
+def _mean_metrics(ms: list[dict]) -> dict:
+    return {k: float(sum(m[k] for m in ms) / len(ms)) for k in ms[0]}
+
+
+def reference_on(reference: list[dict], splits: list[int] | None) -> list[dict]:
+    """The references as they score on the splits one model ran on (`search.splits_of`: a split run
+    twice counts twice), best validation first. A budget that ends early leaves a model on split 0
+    only, and one split can be much easier than the mean over all of them (BUG-060). `reference`
+    itself when there is one split, when the runs are not known or when they cover every split
+    equally often."""
+    n = len(reference[0].get("splits") or [])
+    if n < 2 or not splits or len({splits.count(i) for i in range(n)}) == 1:
+        return reference
+    out = [
+        {**r, **{sp: _mean_metrics([r["splits"][i][sp] for i in splits]) for sp in ("va", "te")}}
+        for r in reference
+    ]
+    return sorted(out, key=lambda r: -r["va"]["score"])
 
 
 def hyperparameters(r: dict, recipe_epochs: int) -> dict:
@@ -299,7 +326,7 @@ def _publish(tmp: Path, out: Path) -> None:
     """Swap the finished output in: the package folders first, leaderboard.json last (it is what
     readers look for), all inside a window marked by PARTIAL_NAME."""
     marker = out / PARTIAL_NAME
-    marker.write_text("export in progress; run dlnet again\n")
+    marker.write_text("export in progress; run dlnet again\n", encoding="utf-8")
     _clear_old(out)
     names = sorted(p.name for p in tmp.iterdir() if p.name != "leaderboard.json")
     for n in [*names, "leaderboard.json"]:
@@ -459,6 +486,7 @@ n = inference.diffusion_steps(meta, a.steps)
 print(f"DDIM sampling: {n} steps, seed {a.seed}, eta {meta['diffusion'].get('eta', 0.0)}")
 X = inference.prepare_input(meta, cfg, a.data)
 pred = inference.predict(model, meta, X, device=a.device, seed=a.seed, steps=a.steps)
+a.out += "" if a.out.endswith(".npy") else ".npy"  # numpy adds it to the name
 np.save(a.out, pred)
 print(f"predictions {np.shape(pred)} -> {a.out} ({n} DDIM steps, seed {a.seed})")
 '''
@@ -473,6 +501,7 @@ def _leaderboard_row(i, d, r, cfg, hp, nov=None) -> dict:
         "params": cfg["params"],
         "hyperparameters": hp,
         "val_mean": round(r["val_mean"], 5),
+        **({"val_adjusted": round(r["val_adjusted"], 5)} if "val_adjusted" in r else {}),
         "val_std": round(r["val_std"], 5),
         "val_noise": round(r.get("val_noise", r["val_std"]), 5),
         "noise_source": r.get("noise_source", "runs"),
@@ -502,12 +531,16 @@ def _write_package(out, i, r, plugin, data, seed, epochs_recipe, nov=None) -> di
     arch = {k: v for k, v in cfg.items() if k != "params"}
     hp = hyperparameters(r, epochs_recipe)
     config = _config_of(r, arch, hp, plugin, data, seed, epochs_recipe)
-    (d / "config.yaml").write_text(jsonsafe.dumps(config, indent=2))
-    (d / "train.py").write_text(plugin.train_template)
-    (d / "predict.py").write_text(PREDICT_DIFFUSION_PY if cfg.get("diffusion") else PREDICT_PY)
-    (d / "tests" / "test_model.py").write_text(plugin.test_template)
-    (d / "tests" / "conftest.py").write_text(TESTS_CONFTEST)
-    (d / "report.md").write_text(_report_of(i, r, cfg, arch, hp, data, model_note, nov))
+    (d / "config.yaml").write_text(jsonsafe.dumps(config, indent=2), encoding="utf-8")
+    (d / "train.py").write_text(plugin.train_template, encoding="utf-8")
+    (d / "predict.py").write_text(
+        PREDICT_DIFFUSION_PY if cfg.get("diffusion") else PREDICT_PY, encoding="utf-8"
+    )
+    (d / "tests" / "test_model.py").write_text(plugin.test_template, encoding="utf-8")
+    (d / "tests" / "conftest.py").write_text(TESTS_CONFTEST, encoding="utf-8")
+    (d / "report.md").write_text(
+        _report_of(i, r, cfg, arch, hp, data, model_note, nov), encoding="utf-8"
+    )
     manifest.seal(d)  # train.py / model.py / ... are verified against this before they run
     return _leaderboard_row(i, d, r, cfg, hp, nov)
 
@@ -528,19 +561,27 @@ def export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe=R
 
 def _export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe, extras,
             test_optimistic, novelty=None):  # fmt: skip
+    from . import search
+
     final = Path(out_dir)
     out = _prepare_tmp_dir(final)
     task = data["task"]
     fair = plugin.reference_for(chosen[0]["cfg"], reference)  # e.g. PCA with the same code size
-    v = verdict(chosen[0], fair, len(data["yva"]), task, data["primary"], len(data["yte"]),
+    ran_on = search.splits_of(chosen[0])
+    same = reference_on(fair, ran_on)
+    v = verdict(chosen[0], same, len(data["yva"]), task, data["primary"], len(data["yte"]),
                 test_optimistic=test_optimistic, seed_counts=[r["n_seeds"] for r in chosen],
                 leaky_split=bool(data.get("leaky_split")))  # fmt: skip
     if fair is not reference:
         v["reference_matched_to"] = [r["name"] for r in fair]
+    if same is not fair:
+        v["reference_splits"] = sorted(set(ran_on or []))
 
-    (out / "profile.json").write_text(jsonsafe.dumps(prof, indent=2))
+    (out / "profile.json").write_text(jsonsafe.dumps(prof, indent=2), encoding="utf-8")
     (out / "reference").mkdir()
-    (out / "reference" / "results.json").write_text(jsonsafe.dumps(reference, indent=2))
+    (out / "reference" / "results.json").write_text(
+        jsonsafe.dumps(reference, indent=2), encoding="utf-8"
+    )
 
     rows = [
         _write_package(
@@ -553,6 +594,7 @@ def _export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe,
             "name": x["name"],
             "val": round(x["va"]["score"], 5),
             "test": {k: round(a, 5) for k, a in x["te"].items()},
+            **_per_split(x),
         }
         for x in reference
     ]
@@ -567,12 +609,53 @@ def _export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe,
                 **(extras or {}),
             },
             indent=2,
-        )
+        ),
+        encoding="utf-8",
     )
     md = _leaderboard_md(task, data, rows, ref_rows, v, extras)
-    (out / "leaderboard.md").write_text("\n".join(md) + "\n")
+    (out / "leaderboard.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     _publish(out, final)
     return v
+
+
+def _per_split(x: dict) -> dict:
+    """The scores of a reference on every split, the split of the packages first (what `dlnet
+    benchmark` compares with: it trains on that one split)."""
+    if not x.get("splits"):
+        return {}
+    return {
+        "n_splits": x["n_splits"],
+        "splits": [
+            {"val": round(s["va"]["score"], 5), "test": round(s["te"]["score"], 5)}
+            for s in x["splits"]
+        ],
+    }
+
+
+def _splits_md(rows, ref_rows, v) -> list:
+    """The sentences about models and references that were not scored on the same splits."""
+    out = []
+    if any(
+        r.get("val_adjusted", r["val_mean"]) != r["val_mean"] for r in rows
+    ):  # else: another finalist
+        adj = "; ".join(
+            f"top{r['rank']} {r.get('val_adjusted', r['val_mean'])} (ran on split(s) "
+            f"{', '.join(str(s + 1) for s in sorted(set(r['runs']['split'])))})"
+            for r in rows
+        )
+        out.append(
+            "\nThe models did not all run on the same splits (the budget ended), and one split can be "
+            "easier than another: the order and the groups use the validation score each model would "
+            f"have over all splits (least squares, model + split): {adj}."
+        )
+    if v.get("reference_splits"):
+        n = max(r["n_splits"] for r in ref_rows)
+        out.append(
+            f"\nThe verdict compares on the same splits: top1 ran on split "
+            f"{', '.join(str(s + 1) for s in v['reference_splits'])} of {n}, so the references are taken "
+            f"there ({v['best_reference']}: val {v['best_reference_val']}), not from the mean in the table below."
+        )
+    return out
 
 
 def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
@@ -612,7 +695,13 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
     if v["unequal_seeds"]:
         md.append(f"\nThe Top-K models have different numbers of runs: {v['seed_counts']} "
                   "(a run that failed is not counted; see `failed_runs` in leaderboard.json).")  # fmt: skip
-    md.append("\n## Reference baselines (same split(s))\n")
+    md += _splits_md(rows, ref_rows, v)
+    n_ref = max((r.get("n_splits", 1) for r in ref_rows), default=1)
+    md.append(
+        "\n## Reference baselines ("
+        + (f"mean over {n_ref} splits" if n_ref > 1 else "same split")
+        + ")\n"
+    )
     md.append("| model | val | test |\n|---|---|---|")
     for r in ref_rows:
         ts = _short(r["test"], task)

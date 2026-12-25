@@ -12,9 +12,9 @@
 from __future__ import annotations
 
 import re
-import unicodedata
 from pathlib import Path
 
+from ..cli_util import ascii_letters
 from ..gitops import repo, worktrees
 from ..project import explog
 from .errors import ExpError
@@ -57,8 +57,7 @@ def worktree_path(root: Path | str, exp_id: str) -> Path:
 
 def slugify(text: str) -> str:
     """Lower-case ASCII words joined by `-`, at most 40 characters; `exp` when nothing is left."""
-    ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
-    slug = re.sub(r"[^a-z0-9]+", "-", ascii_text.lower()).strip("-")[:SLUG_MAX].strip("-")
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_letters(text).lower()).strip("-")[:SLUG_MAX].strip("-")
     return slug or "exp"
 
 

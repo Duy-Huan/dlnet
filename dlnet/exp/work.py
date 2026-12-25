@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import mlflow_cli
-from ..cli_util import child_env
+from ..cli_util import child_env, command_line
 from ..gitops import guard
 from ..gitops.repo import changed_files, run_git, status
 from . import gate, lifecycle, registry
@@ -38,7 +38,7 @@ def _worktree(root: Path, exp_id: str) -> Path:
     st = status(wt)
     if st["merging"]:
         raise ExpError(f"{exp_id} has a merge in progress: finish it first "
-                       f"(dlnet git resolve --repo {wt})")  # fmt: skip
+                       f"({command_line('dlnet', 'git', 'resolve', '--repo', wt)})")  # fmt: skip
     if st["branch"] != entry["branch"]:
         raise ExpError(f"{wt} is not on its branch: `git checkout {entry['branch']}` there first")
     return wt

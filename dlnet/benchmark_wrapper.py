@@ -142,6 +142,18 @@ def build_model(arch=None, in_dim=None, out_dim=None, input_shape=None) -> nn.Mo
             f"{_callable()} returned {type(net).__name__}, not a torch.nn.Module: it must be a "
             "class that derives from nn.Module, or a function that returns an instance of one"
         )
+    if any(isinstance(p, nn.parameter.UninitializedParameter) for p in net.parameters()):
+        shape = [2, *(tuple(input_shape) or (in_dim,))]
+        try:  # nn.LazyLinear and the like take their size from the first batch
+            with torch.no_grad():
+                net.eval()(torch.zeros(shape))
+        except Exception as e:
+            raise UserError(
+                f"{_callable()} has lazy layers (nn.Lazy...), which get their size from a first batch, "
+                f"and failed on one of shape {shape}: {type(e).__name__}: {e}{_where(e)}\n  give "
+                "these layers their size"
+            ) from e
+        net.train()
     if not any(True for _ in net.parameters()):
         raise UserError(
             f"{_callable()} has no parameters to train: build layers (nn.Linear, nn.Conv2d, ...) or "

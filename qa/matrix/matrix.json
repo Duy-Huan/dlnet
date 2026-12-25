@@ -26333,6 +26333,7 @@
     "ui:api:/api/start/run",
     "ui:api:/api/start/samples",
     "ui:api:/api/state",
+    "ui:api:/api/table",
     "ui:api:/api/tool/*",
     "ui:api:/api/toolbox",
     "ui:api:/api/toolbox/fn",

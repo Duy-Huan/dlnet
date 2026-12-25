@@ -48,7 +48,8 @@ from .store import EFFORTS, ChatError, ChatStore, normalize_provider
 TIMEOUT = 1800  # seconds one turn may take (a design run behind a tool call is slow)
 OUTPUT_LIMIT = 20_000  # characters of one tool result kept in the event log
 STDERR_LIMIT = 200_000
-_NO_CONVERSATION = ("No conversation found", "no rollout found")  # claude, codex
+# the CLI's own session is gone (claude, codex), or a fresh one is not possible under the chat's id
+_OTHER_SESSION = ("No conversation found", "no rollout found", "is already in use")
 _RATE_LIMIT = re.compile(
     r"\b429\b|rate[ _-]?limit|too many requests|quota exceeded|resource_exhausted", re.IGNORECASE
 )
@@ -533,7 +534,8 @@ def build_commands(
     wiring: mcp_wiring.Wiring,
 ) -> list[list[str]]:
     """The command lines to try in order: the one that continues the CLI's own session, then (when
-    that session may be gone) the one that starts a fresh one."""
+    that session may be gone) the one that starts a fresh one. A new claude session has the id of the
+    chat; when it exists already (its first turn was killed before we read the id) it is continued."""
     provider = normalize_provider(provider)
     level = permissions.normalize(permission)
     pick, eff = _pick(model), _effort(provider, effort)
@@ -564,7 +566,9 @@ def build_commands(
     except ValueError:
         sid = []
     fresh = [*base, *sid, "--", prompt]
-    return [[*base, "--resume", native_id, "--", prompt], fresh] if native_id else [fresh]
+    if native_id:
+        return [[*base, "--resume", native_id, "--", prompt], fresh]
+    return [fresh, [*base, "--resume", *sid[1:], "--", prompt]] if sid else [fresh]
 
 
 # ------------------------------------------------------------------------------------ the turn
@@ -720,7 +724,7 @@ class Turn:
     ) -> tuple[int, str]:
         kwargs: dict[str, Any] = {"start_new_session": True} if os.name == "posix" else {}
         with subprocess.Popen(
-            argv, cwd=str(cwd), env=env, text=True, errors="replace",
+            argv, cwd=str(cwd), env=env, encoding="utf-8", errors="replace",
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kwargs,
         ) as proc:  # fmt: skip
             with self._lock:
@@ -778,7 +782,7 @@ class Turn:
                     return
                 seen = "\n".join([stderr, *parser.errors, *parser.raw])
                 following = next(attempts, None)
-                if following is None or code == 0 or not any(m in seen for m in _NO_CONVERSATION):
+                if following is None or code == 0 or not any(m in seen for m in _OTHER_SESSION):
                     break
                 argv = following  # the native session is gone: start a fresh one
             out.code = code
@@ -789,6 +793,7 @@ class Turn:
     def _judge(self, out: _Outcome, parser: Parser, code: int, stderr: str) -> None:
         name = self._provider
         out.model = parser.model or self._model
+        out.native = parser.native_id  # also of a turn that was stopped: the next one continues it
         if self._cancel.is_set():
             out.status = "cancelled"
         elif self._expired.is_set():
@@ -801,7 +806,7 @@ class Turn:
         elif not parser.reply and not parser.tool_calls:
             out.fail("failed", f"{name} returned an empty reply. {stderr[-1500:]}".strip())
         else:
-            out.text, out.native = parser.reply, parser.native_id
+            out.text = parser.reply
 
     def run(self) -> None:
         """The body of the turn thread; also callable directly (it blocks until the turn is over)."""
@@ -819,18 +824,17 @@ class Turn:
 
     def _close(self, out: _Outcome) -> None:
         store = self._store
-        if out.status == "done":
-            if out.text:
-                store.add_message(
-                    self.uid,
-                    "assistant",
-                    out.text,
-                    provider=self._provider,
-                    model=out.model,
-                    turn=self.id,
-                )
-            if out.native:
-                store.set_native_session(self.uid, self._provider, out.native)
+        if out.status == "done" and out.text:
+            store.add_message(
+                self.uid,
+                "assistant",
+                out.text,
+                provider=self._provider,
+                model=out.model,
+                turn=self.id,
+            )
+        if out.native:
+            store.set_native_session(self.uid, self._provider, out.native)
         if out.status == "error":
             self._emit({"type": "error", "kind": out.kind, "message": out.message})
         self.status = out.status

@@ -27,8 +27,10 @@ import numpy as np
 
 from . import stats
 from .service import ServiceError
+from .sharedlock import Busy, SharedLock
 from .trials import FINAL, FLAGS, Trials, _read, _write
 
+AMPS = ("auto", "off", "bf16", "fp16")
 AXES = ("lr", "wd", "batch", "epochs", "seed", "amp", "target")
 MODES = ("grid", "random")
 MAX_TRIALS = 200
@@ -59,21 +61,29 @@ def parse_space(text: str | dict | None) -> dict[str, list]:
             )
         if not vals:
             raise ServiceError(f"{k} has no values", error_id="E-ARGS-INVALID")
-        out[k] = [_num(k, v) for v in vals]
+        out[k] = list(dict.fromkeys(_num(k, v) for v in vals))  # a value given twice runs once
     return out
 
 
 def _num(k: str, v):
-    if k in ("amp", "target"):
+    if k == "target":
         return str(v)
+    if k == "amp":
+        if v not in AMPS:
+            raise ServiceError(
+                f"amp: {v!r} is not one of {', '.join(AMPS)}", error_id="E-ARGS-INVALID"
+            )
+        return v
     try:
         x = float(v)
     except (TypeError, ValueError) as e:
         raise ServiceError(f"{k}: {v!r} is not a number", error_id="E-ARGS-INVALID") from e
     if not math.isfinite(x):
         raise ServiceError(f"{k}: {v!r} must be a finite number", error_id="E-ARGS-INVALID")
-    if x <= 0 and k != "seed":
-        raise ServiceError(f"{k}: {v!r} must be above 0", error_id="E-ARGS-INVALID")
+    zero = k in ("seed", "wd")  # no weight decay is a setting like any other
+    if x < 0 or (x == 0 and not zero):
+        rule = "0 or more" if zero else "above 0"
+        raise ServiceError(f"{k}: {v!r} must be {rule}", error_id="E-ARGS-INVALID")
     if k in ("batch", "epochs", "seed"):
         if x != int(x):
             raise ServiceError(f"{k}: {v!r} must be a whole number", error_id="E-ARGS-INVALID")
@@ -88,7 +98,7 @@ class Sweeps:
     def __init__(self, trials: Trials):
         self.trials, self.ws = trials, trials.ws
         self.dir = self.ws.root / "sweeps"
-        self.lock = threading.RLock()
+        self.lock = SharedLock(self.ws.root / "jobs" / ".sweeps.lock", "the list of sweeps")
         self._drivers: dict[str, threading.Thread] = {}
         self.poll = 2.0
 
@@ -113,8 +123,10 @@ class Sweeps:
             )
         if not packages:
             raise ServiceError("give at least one package", error_id="E-ARGS-INVALID")
-        if seeds < 1:
-            raise ServiceError("seeds must be at least 1", error_id="E-ARGS-INVALID")
+        if seeds < 1 or n < 1:
+            raise ServiceError("seeds and n must be at least 1", error_id="E-ARGS-INVALID")
+        for p in packages:
+            self.ws.path(p, must_exist=True)
         sp = parse_space(space) or self._default_space(packages)
         if "seed" in sp and seeds > 1:
             raise ServiceError(
@@ -180,8 +192,6 @@ class Sweeps:
         bad = [b for b in backends if b not in ("local", "colab")]
         if not backends or bad:
             raise ServiceError("backends: local, colab or both", error_id="E-ARGS-INVALID")
-        for p in packages:
-            self.ws.path(p, must_exist=True)
         self.ws.path(data, must_exist=True)
         items = self.plan(packages, space, mode, n, seeds, hparams)
         est = None
@@ -246,79 +256,80 @@ class Sweeps:
 
     def advance(self, sid: str) -> dict:
         """Start what can start, notice what ended, finish the sweep when nothing is left."""
-        with self.lock:
-            d = self.path(sid)
-            s = _read(d / "sweep.json")
-            if s["status"] != "running":
-                return s
-            states = {
-                it["trial"]: self.trials.get(it["trial"])["status"]
-                for it in s["items"]
-                if it["trial"]
-            }
-            run_local = sum(
-                1
-                for i in s["items"]
-                if i["backend"] == "local" and states.get(i["trial"]) not in FINAL
-            )
-            run_colab = sum(
-                1
-                for i in s["items"]
-                if i["backend"] == "colab" and states.get(i["trial"]) not in FINAL
-            )
-            s["waiting"] = None
-            for it in s["items"]:
-                if it["trial"] or it["error"]:
-                    continue
-                b = self._free_backend(s, run_local, run_colab)
-                if b is None:
-                    break
-                hp = {k: v for k, v in it["hparams"].items() if k in FLAGS}
-                try:
-                    g = self.trials.start(it["package"], s["data"], hp, b, title=f"{s['id']} · {it['package'].split('/')[-1]}",
-                                          options={"gpu": s["colab_gpu"]} if b == "colab" else None)  # fmt: skip
-                except ServiceError as e:
-                    if b == "local":
-                        it["error"] = str(e)  # this trial cannot run; the others go on
-                        continue
-                    if run_colab == 0 and run_local == 0 and s["backends"] == ["colab"]:
-                        s["status"], s["error"], s["finished"] = "failed", str(e), time.time()
-                    else:
-                        s["waiting"] = str(
-                            e
-                        )  # Colab refuses for now (balance, sessions): ask again later
-                    break
-                it["trial"], it["backend"] = g["id"], b
-                run_local, run_colab = run_local + (b == "local"), run_colab + (b == "colab")
-            launched = [i["trial"] for i in s["items"] if i["trial"]]
-            if (
-                s["status"] == "running"
-                and all(i["trial"] or i["error"] for i in s["items"])
-                and all(self.trials.get(t)["status"] in FINAL for t in launched)
-            ):
-                s["status"], s["finished"] = "done", time.time()
-                ok = sum(1 for t in launched if self.trials.get(t)["status"] == "succeeded")
-                if not ok:  # every trial failed (or was cancelled): that is not a finished sweep
-                    s["status"] = "failed"
-                    s["error"] = f"none of the {len(s['items'])} trials succeeded: see their logs"
-                if s["promote_best"] and ok:
-                    # a reader must not see "done" before the promotion is written
-                    self._save(d, {**s, "status": "running", "finished": None})
-                    err = None
-                    try:
-                        self.promote(sid)
-                    except ServiceError as e:
-                        err = str(e)
-                    s = {
-                        **_read(d / "sweep.json"),
-                        "status": "done",
-                        "finished": s["finished"],
-                        "error": err,
-                    }
-                else:
-                    self._save(d, s)
-            self._save(d, s)
+        try:
+            with self.lock:
+                return self._advance(sid)
+        except Busy:  # another server moves the sweeps on right now: what it wrote last
+            return _read(self.path(sid) / "sweep.json")
+
+    def _advance(self, sid: str) -> dict:
+        d = self.path(sid)
+        s = _read(d / "sweep.json")
+        if s["status"] != "running":
             return s
+        states = {
+            it["trial"]: self.trials.get(it["trial"])["status"] for it in s["items"] if it["trial"]
+        }
+        run_local = sum(
+            1 for i in s["items"] if i["backend"] == "local" and states.get(i["trial"]) not in FINAL
+        )
+        run_colab = sum(
+            1 for i in s["items"] if i["backend"] == "colab" and states.get(i["trial"]) not in FINAL
+        )
+        s["waiting"] = None
+        for it in s["items"]:
+            if it["trial"] or it["error"]:
+                continue
+            b = self._free_backend(s, run_local, run_colab)
+            if b is None:
+                break
+            hp = {k: v for k, v in it["hparams"].items() if k in FLAGS}
+            try:
+                g = self.trials.start(it["package"], s["data"], hp, b, title=f"{s['id']} · {it['package'].split('/')[-1]}",
+                                      options={"gpu": s["colab_gpu"]} if b == "colab" else None)  # fmt: skip
+            except ServiceError as e:
+                if b == "local":
+                    it["error"] = str(e)  # this trial cannot run; the others go on
+                    continue
+                if run_colab == 0 and run_local == 0 and s["backends"] == ["colab"]:
+                    s["status"], s["error"], s["finished"] = "failed", str(e), time.time()
+                else:
+                    s["waiting"] = str(
+                        e
+                    )  # Colab refuses for now (balance, sessions): ask again later
+                break
+            it["trial"], it["backend"] = g["id"], b
+            run_local, run_colab = run_local + (b == "local"), run_colab + (b == "colab")
+        launched = [i["trial"] for i in s["items"] if i["trial"]]
+        if (
+            s["status"] == "running"
+            and all(i["trial"] or i["error"] for i in s["items"])
+            and all(self.trials.get(t)["status"] in FINAL for t in launched)
+        ):
+            s["status"], s["finished"] = "done", time.time()
+            ok = sum(1 for t in launched if self.trials.get(t)["status"] == "succeeded")
+            if not ok:  # every trial failed (or was cancelled): that is not a finished sweep
+                s["status"] = "failed"
+                why = next((i["error"] for i in s["items"] if i["error"]), "see their logs")
+                s["error"] = f"none of the {len(s['items'])} trials succeeded: {why}"
+            if s["promote_best"] and ok:
+                # a reader must not see "done" before the promotion is written
+                self._save(d, {**s, "status": "running", "finished": None})
+                err = None
+                try:
+                    self.promote(sid)
+                except ServiceError as e:
+                    err = str(e)
+                s = {
+                    **_read(d / "sweep.json"),
+                    "status": "done",
+                    "finished": s["finished"],
+                    "error": err,
+                }
+            else:
+                self._save(d, s)
+        self._save(d, s)
+        return s
 
     def _free_backend(self, s: dict, run_local: int, run_colab: int) -> str | None:
         if "local" in s["backends"] and run_local < s["local_slots"]:
@@ -438,6 +449,10 @@ class Sweeps:
     def promote(self, sid: str) -> dict:
         """Write the best configuration into its package (`best_hparams.json`) and give the package the
         weights of that configuration's best trial."""
+        with self.lock:
+            return self._promote(sid)
+
+    def _promote(self, sid: str) -> dict:
         d = self.path(sid)
         s = _read(d / "sweep.json")
         ranking = self.rank(self._rows(s))

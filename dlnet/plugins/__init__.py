@@ -5,12 +5,15 @@ The core (search, ranking, export) only talks to this interface.
 
 from __future__ import annotations
 
+import contextlib
 import functools
+import zipfile
+import zlib
 from pathlib import Path
 from typing import ClassVar
 
-from .. import leakage, problem_spec
-from ..cli_util import CliError
+from .. import array_data, leakage, problem_spec
+from ..cli_util import EXIT_DATA, CliError
 
 
 def _described(profile):
@@ -27,11 +30,16 @@ def _described(profile):
 
 
 def _checked(prepare):
-    """`prepare` of every plugin reports duplicate samples that crossed the split (dlnet/leakage.py)."""
+    """`prepare` of every plugin reports duplicate samples that crossed the split (dlnet/leakage.py)
+    and arrays that look like channels first."""
 
     @functools.wraps(prepare)
     def wrapper(self, args):
-        return leakage.check(prepare(self, args))
+        data = leakage.check(prepare(self, args))
+        if note := array_data.layout_note(data):
+            print(f"[load] {note}")  # now: the list of warnings comes when the search is over
+            data.setdefault("warnings", []).append(note)
+        return data
 
     wrapper.leak_checked = True
     return wrapper
@@ -186,20 +194,54 @@ def get_plugin(name: str) -> DomainPlugin:
     return reg[name]
 
 
+@contextlib.contextmanager
+def readable(path):
+    """Around every read of a data file: a `.npz` that is no archive (a web page saved under that
+    name, one array written with np.save) or that broke off gets one clear message."""
+    try:
+        if str(path).lower().endswith(".npz"):
+            zipfile.ZipFile(path).close()
+        yield
+    except (zipfile.BadZipFile, zlib.error) as e:
+        raise CliError(
+            f"{str(path)!r} is not a complete .npz file ({e}): copy or download it again, or write it "
+            "with numpy.savez",
+            EXIT_DATA,
+            error_id="E-DATA-UNUSABLE",
+        ) from None
+
+
 def route(path: str) -> DomainPlugin:
     """Plugin router: pick the plugin with the highest detect() confidence."""
     from pathlib import Path
 
     if not Path(path).exists():
         raise CliError(f"--data {path!r}: file not found", error_id="E-DATA-MISSING")
-    scored = sorted(((p.detect(path), p.name) for p in _registry().values()), reverse=True)
+    with readable(path):
+        scored = sorted(((p.detect(path), p.name) for p in _registry().values()), reverse=True)
     if scored[0][0] < 0.1:
         hint = ""
         if str(path).lower().endswith(".npz"):
             import numpy as np
 
+            shapes, objects = [], []
             with np.load(path) as z:
-                hint = (f" Arrays in the file: {', '.join(f'{k} {z[k].shape}' for k in z.files)}. Name them "
+                for k in z.files:
+                    try:
+                        shapes.append(f"{k} {z[k].shape}")
+                    except ValueError:  # numpy does not unpickle: that can run any code
+                        objects.append(k)
+            if objects:
+                raise CliError(
+                    f"{path!r} holds Python objects in the array(s) {', '.join(objects)}, which are not "
+                    "read: save numbers or text, e.g. numpy.savez(..., y=y.astype(str))",
+                    EXIT_DATA,
+                    error_id="E-DATA-UNUSABLE",
+                )
+            flat = [s for s in shapes if s.count(",") == 1 and not s.endswith(",)")]
+            what = (f" {flat[0]} is a list of rows: for signals or spectra (N, T) pass --plugin timeseries, a "
+                    "table goes into a .csv with its target as a column.") if flat else ""  # fmt: skip
+            hint = (f"{what} Arrays in the file: {', '.join(shapes)}. Name them "
                         "X and y (or pass --x-key/--y-key with --plugin image_classification / timeseries / "
                         "image_segmentation), and check that X and y have one row per sample.")  # fmt: skip
         raise CliError(

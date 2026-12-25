@@ -12,7 +12,7 @@ import json
 import sys
 from pathlib import Path
 
-from .cli_util import EXIT_FAIL, EXIT_OK, budget_arg, logs_to_stderr
+from .cli_util import EXIT_FAIL, EXIT_OK, budget_arg, command_line, logs_to_stderr
 
 SAMPLE_BUDGET, OWN_BUDGET = "1m", "5m"
 SAMPLE_SEARCH = [
@@ -201,8 +201,19 @@ def _results(args, board: dict, out: Path, path: Path, target: str | None) -> No
         args,
         f"      full report: {out / 'leaderboard.md'}; the best network as PyTorch: {out}/top1_*/model.py",
     )
-    tgt = f" --target {target}" if target else ""
+    tgt = ["--target", target] if target else []
     _say(args, "\nnext:")
-    _say(args, f"  dlnet design --data {path}{tgt} --budget 10m --out {Path(args.out) / 'run10m'}")
+    longer = [
+        "dlnet",
+        "design",
+        "--data",
+        path,
+        *tgt,
+        "--budget",
+        "10m",
+        "--out",
+        Path(args.out) / "run10m",
+    ]
+    _say(args, "  " + command_line(*longer))
     _say(args, "  dlnet design --data YOUR_FILE --target YOUR_LABEL_COLUMN")
     _say(args, "  dlnet ui          # the dashboard, to read and compare runs")

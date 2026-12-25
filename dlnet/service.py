@@ -34,7 +34,7 @@ import urllib.parse
 import zipfile
 from pathlib import Path
 
-from . import envsetup, jsonsafe
+from . import envsetup, gpuenv, jsonsafe
 
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 TEXT_LIMIT = 200_000  # characters returned by read_file / log tails at most
@@ -125,6 +125,10 @@ class Workspace:
     # files `dlnet benchmark` runs): the user puts them there, a client cannot.
     WRITE_PROTECTED = ("jobs", "runs", "trials", "sweeps", "studies", "benchmarks", "models",
                        "chats", "novelty", "packs")  # fmt: skip
+    # hidden files and folders hold what runs by itself: the torch DLNet imports (`.env`), the hooks of
+    # git and of an agent CLI (`.git`, `.claude`), the experiments' registry (`.dlnet`). A client may
+    # write only these, and the worktree of an experiment (`.dlnet/worktrees/E012/...`).
+    HIDDEN_OPEN = (".agents", ".gitignore", ".gitattributes")
     # files a client may not read: the dashboard state holds the MCP token, a chat's meta.json the
     # native session ids of the agent CLIs ("*" matches one folder name)
     PRIVATE = (
@@ -135,12 +139,37 @@ class Workspace:
         ("chats", "*", "meta.json"),
     )
 
+    def _parts(self, full: Path) -> tuple[str, ...]:
+        """The names below the workspace, in lower case: `Packs/` is `packs/` on Windows and macOS."""
+        return tuple(p.casefold() for p in full.relative_to(self.root).parts)
+
     def write_protected(self, full: Path) -> bool:
-        parts = full.relative_to(self.root).parts if full != self.root else ()
-        return self.sandbox and bool(parts) and parts[0] in self.WRITE_PROTECTED
+        if not self.sandbox or full == self.root:
+            return False
+        parts = self._parts(full)
+        if parts[0] in self.WRITE_PROTECTED:
+            return True
+        for i, p in enumerate(parts):
+            in_worktree = (
+                p == ".dlnet" and parts[i + 1 : i + 2] == ("worktrees",) and parts[i + 3 :]
+            )
+            if p.startswith(".") and p not in self.HIDDEN_OPEN and not in_worktree:
+                return True
+        # the torch builds DLNet imports, when they were put into the workspace under another name
+        builds = [d.resolve() for d in (envsetup.env_dir(), gpuenv.env_dir())]
+        return any(d == full or d in full.parents for d in builds)
+
+    def _check_writable(self, full: Path) -> None:
+        if self.write_protected(full):
+            raise ServiceError(
+                f"{self.rel(full)} cannot be written by a client: "
+                f"{', '.join(d + '/' for d in self.WRITE_PROTECTED)} are written by the service only and "
+                "hidden folders (.git, .env) hold what runs by itself; put your data in data/",
+                error_id="E-PATH-REFUSED",
+            )
 
     def private(self, full: Path) -> bool:
-        parts = full.relative_to(self.root).parts if full != self.root else ()
+        parts = self._parts(full)
         return self.sandbox and any(
             len(parts) == len(rule) and all(r in ("*", p) for r, p in zip(rule, parts))
             for rule in self.PRIVATE
@@ -195,7 +224,7 @@ class Workspace:
                 fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             except FileExistsError:
                 try:
-                    owner = int(lock.read_text().strip() or 0)
+                    owner = int(lock.read_text(encoding="utf-8").strip() or 0)
                 except (OSError, ValueError):
                     owner = 0
                 if pid_alive(owner):
@@ -205,7 +234,7 @@ class Workspace:
                     ) from None
                 lock.unlink(missing_ok=True)  # left by a process that is gone
                 continue
-            with os.fdopen(fd, "w") as f:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(str(os.getpid()))
             return out
         raise ServiceError(
@@ -303,12 +332,7 @@ class Workspace:
 
     def write(self, p: str, data: bytes, overwrite: bool = False) -> dict:
         full = self.path(p)
-        if self.write_protected(full):
-            raise ServiceError(
-                f"{self.rel(full)}: jobs/, runs/, trials/, sweeps/ and chats/ are written by the service "
-                "only; put your data in data/",
-                error_id="E-PATH-REFUSED",
-            )
+        self._check_writable(full)
         if full.exists() and not overwrite:
             raise ServiceError(
                 f"{self.rel(full)} exists; pass overwrite=true to replace it", error_id="E-EXISTS"
@@ -333,12 +357,7 @@ class Workspace:
         existing one needs overwrite), any other `offset` (or append=true) must equal the bytes already
         there, so a lost or repeated piece is an error and never a corrupt file."""
         full = self.path(p)
-        if self.write_protected(full):
-            raise ServiceError(
-                f"{self.rel(full)}: jobs/, runs/, trials/, sweeps/ and chats/ are written by the service "
-                "only; put your data in data/",
-                error_id="E-PATH-REFUSED",
-            )
+        self._check_writable(full)
         if full.is_dir():
             raise ServiceError(f"{self.rel(full)} is a folder", error_id="E-PATH-REFUSED")
         have = full.stat().st_size if full.exists() else 0
@@ -364,8 +383,13 @@ class Workspace:
         return {"path": self.rel(full), "bytes": len(data), "size": offset + len(data),
                 "next_offset": offset + len(data)}  # fmt: skip
 
+    def _readable(self, f: Path) -> bool:
+        real = f.resolve()
+        return not self.sandbox or (self.root in real.parents and not self.private(real))
+
     def archive(self, p: str) -> dict:
-        """Zip a folder of the workspace (a run, a package) next to it, for one download."""
+        """Zip a folder of the workspace (a run, a package) next to it, for one download. What a
+        client may not read (a private file, a link that leaves the workspace) is left out."""
         src = self.path(p, must_exist=True)
         if not src.is_dir():
             raise ServiceError(
@@ -379,7 +403,7 @@ class Workspace:
         out = src.with_name(src.name + ".zip")
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
             for f in sorted(src.rglob("*")):
-                if f.is_file() and "__pycache__" not in f.parts:
+                if f.is_file() and "__pycache__" not in f.parts and self._readable(f):
                     z.write(f, f.relative_to(src.parent).as_posix())
         return {"path": self.rel(out), "bytes": out.stat().st_size}
 
@@ -452,11 +476,13 @@ class Jobs:
         anybody: it is `lost` from now on. (`starting`: this server owns no job yet, so one that
         carries its process id belongs to an earlier process with the same id.)"""
 
-        j = Job(**json.loads(f.read_text()))
+        j = Job(**json.loads(f.read_text(encoding="utf-8")))
         earlier = starting and j.owner == os.getpid()
         if j.status in FINAL or (pid_alive(j.owner) and not earlier):
             return j
-        j = Job(**json.loads(f.read_text()))  # its server may have written the end just before
+        j = Job(
+            **json.loads(f.read_text(encoding="utf-8"))
+        )  # its server may have written the end just before
         if j.status not in FINAL:
             j.status, j.error = "lost", "the server stopped while this job was queued or running"
             if self._stop_orphan(j):
@@ -498,7 +524,7 @@ class Jobs:
 
     def _save(self, j: Job) -> None:
         tmp = self.dir / f"{j.id}.json.tmp"
-        tmp.write_text(jsonsafe.dumps(j.state(), indent=1))
+        tmp.write_text(jsonsafe.dumps(j.state(), indent=1), encoding="utf-8")
         tmp.replace(self.dir / f"{j.id}.json")
 
     def submit(self, kind: str, argv: list[str], cwd: Path | None = None, out: Path | None = None,
@@ -676,20 +702,28 @@ class Jobs:
         js = sorted(self.jobs.values(), key=lambda j: -j.created)[: max(1, int(limit))]
         return [self.describe(j, 0) for j in js]
 
-    def on_disk(self, limit: int = 200) -> list[dict]:
-        """Every job of the workspace, also those of other servers on it, newest first: what the
-        `dlnet ui` dashboard lists. A job left unfinished by a process that is gone is `lost`."""
+    def everywhere(self) -> list[Job]:
+        """Every job of the workspace, newest first, also those of other servers on it. One left
+        unfinished by a process that is gone is `lost`."""
         out = {}
         for f in self.dir.glob("*.json"):
             with contextlib.suppress(ValueError, KeyError, OSError, TypeError):
-                d = json.loads(f.read_text())
-                out[d["id"]] = Job(**d)
+                d = json.loads(f.read_text(encoding="utf-8"))
+                j = Job(**d)
+                if j.status not in FINAL and not pid_alive(j.owner):
+                    j.status = "lost"
+                out[d["id"]] = j
         out.update(self.jobs)
+        return sorted(out.values(), key=lambda j: -j.created)
+
+    def on_disk(self, limit: int = 200) -> list[dict]:
+        """The newest `limit` jobs of `everywhere` and every unfinished one (a long design next to a
+        sweep of short trials is soon older than those): what the `dlnet ui` dashboard lists."""
         rows = []
-        for j in sorted(out.values(), key=lambda j: -j.created)[: max(1, int(limit))]:
+        for i, j in enumerate(self.everywhere()):
+            if i >= max(1, int(limit)) and j.status in FINAL:
+                continue
             d = self.describe(j, 0)
-            if j.status not in FINAL and j.id not in self.jobs and not pid_alive(j.owner):
-                d["status"] = "lost"
             d.update(created=j.created, started=j.started, finished=j.finished, argv=j.argv,
                      owner=j.owner, local=j.id in self.jobs)  # fmt: skip
             rows.append(d)

@@ -199,8 +199,9 @@ def _device(name: str) -> torch.device:
 def _prepare(root: Path, cfg: dict[str, Any], device: torch.device):  # type: ignore[no-untyped-def]
     x, y = load_arrays(root, cfg)
     idx = split_indices(len(y), read_splits(root, cfg))
-    mean = x[idx["train"]].mean(axis=0)
-    std = x[idx["train"]].std(axis=0) + 1e-6  # statistics of the training rows only
+    rows = x[idx["train"]]  # statistics of the training rows only
+    mean, std = rows.mean(axis=0), rows.std(axis=0) + 1e-6
+    std[np.ptp(rows, axis=0) == 0] = 1.0  # a column that never changes there keeps its unit
     xt = torch.from_numpy((x - mean) / std).to(device)
     yt = torch.from_numpy(y).to(device)
     return xt, yt, idx
@@ -370,11 +371,19 @@ def _root(args: argparse.Namespace) -> Path:
     return Path(args.root).resolve()
 
 
+def _numbers(text: str) -> list[int]:
+    """`1` or `1,2,3` (the way `dlnet exp train --seeds` takes them)."""
+    try:
+        return [int(n) for n in text.removesuffix(",").split(",")]
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is no seed: use 1 2 3 or 1,2,3") from None
+
+
 def _parser(prog: str, text: str) -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog=prog, description=text)
     ap.add_argument("exp_id", help="experiment ID, for example E001")
     ap.add_argument("--root", default=".", help="project folder (default: .)")
-    ap.add_argument("--seeds", type=int, nargs="+", metavar="N",
+    ap.add_argument("--seeds", type=_numbers, nargs="+", metavar="N",
                     help="seeds (default: `seeds` of the config; compare experiments on the same ones)")
     ap.add_argument("--device", help="auto (default: `train.device` of the config), cuda or cpu")
     return ap
@@ -384,7 +393,8 @@ def _seeds(args: argparse.Namespace) -> list[int]:
     from .lib import runinfo
 
     cfg = runinfo.load_config(_root(args), args.exp_id)
-    return runinfo.seeds_of({"seeds": args.seeds} if args.seeds else cfg)
+    chosen = [n for part in args.seeds or [] for n in part]
+    return runinfo.seeds_of({"seeds": chosen} if chosen else cfg)
 
 
 def _summary(exp_id: str, runs: list[dict[str, Any]]) -> str:

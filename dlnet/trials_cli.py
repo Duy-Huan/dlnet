@@ -99,12 +99,12 @@ def follow(tr: trials.Trials, tid: str, out=None) -> dict:
     d, off = tr.path(tid), 0
     try:
         while True:
+            t = tr.get(tid)  # before the metrics: the last epochs are written before it ends
             m = trials.read_metrics(d, off)
             off = m["offset"]
             for r in m["rows"]:
                 print(f"epoch {r['epoch']:>4}  train_loss {report._fmt(r.get('train_loss')):>9}  val {report._fmt(r.get('val')):>9}"
                       f"  lr {report._fmt(r.get('lr')):>9}  {r.get('seconds') or 0:.1f}s", file=out, flush=True)  # fmt: skip
-            t = tr.get(tid)
             if t["status"] in trials.FINAL:
                 break
             time.sleep(0.5)
@@ -163,7 +163,7 @@ def run(args) -> int:
         elif act == "logs":
             t = tr.get(tid)
             log = ws.root / "jobs" / f"{t['job_id']}.log"
-            print(log.read_text(errors="replace") if log.exists() else "no log")
+            print(log.read_text(errors="replace", encoding="utf-8") if log.exists() else "no log")
         elif act in ("resume", "clone"):
             t = tr.resume(tid) if act == "resume" else tr.clone(tid, _hparams(args))
             return _finish(args, tr, follow(tr, t["id"], sys.stderr if args.json else None))
