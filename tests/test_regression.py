@@ -5891,3 +5891,37 @@ def test_bug_058_a_design_reports_from_its_training_loop(
         r"^\[progress\] search: \d+ of 40 epochs, 0 min$", err, re.MULTILINE
     ), err
     assert "[progress]" not in out  # stdout carries the result only
+
+
+def test_bug_059_the_checks_of_an_experiment_use_the_python_that_trains_it(monkeypatch, tmp_path):
+    """Installed DLNet, `dlnet env setup` done: `dlnet exp train` took DLNet's GPU environment (torch,
+    pytest), `dlnet exp check` and `validate` took /usr/bin/python3 and stopped at "pytest is not
+    installed". A python the project names itself still comes first."""
+    from dlnet.exp import gate
+
+    monkeypatch.setattr(gate.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(gate.shutil, "which", lambda name: f"/usr/bin/{name}")
+    ready = str(tmp_path / "gpu" / "bin" / "python")
+    monkeypatch.setattr(gate.gpuenv, "ready_python", lambda: ready)
+    assert gate.project_python(tmp_path, gate.Options()) == ([ready], "DLNet's GPU environment")
+    assert gate.project_python(tmp_path, gate.Options(python="mine")) == (["mine"], "--python")
+    (tmp_path / "dlnet.project.yaml").write_text("test_python: /opt/env/bin/python\n")
+    assert gate.project_python(tmp_path, gate.Options())[0] == ["/opt/env/bin/python"]
+    (tmp_path / "dlnet.project.yaml").unlink()
+    monkeypatch.setattr(gate.gpuenv, "ready_python", lambda: None)  # none, or stale after an update
+    assert gate.project_python(tmp_path, gate.Options()) == (
+        ["/usr/bin/python3"],
+        "python3 on PATH",
+    )
+
+
+@pytest.mark.parametrize(("source", "hint"), [("python3 on PATH", True), ("--python", False)])
+def test_bug_059_a_missing_pytest_names_the_environment_dlnet_can_make(source, hint):
+    from dlnet.exp import gate
+
+    res = {"returncode": 1, "timeout": False, "no_python": False, "python_source": source,
+           "command": ["/usr/bin/python3", "-m", "pytest"],
+           "tail": ["/usr/bin/python3: No module named pytest"]}  # fmt: skip
+    step = gate._tests_step(res, 60)
+    assert "pytest is not installed in /usr/bin/python3" in step["message"]
+    assert "pip install pytest" in step["fix"] and ("dlnet env setup" in step["fix"]) is hint

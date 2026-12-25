@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .. import gpuenv
 from ..cli_util import child_env
 from ..gitops import guard, repo
 from ..gitops import project as gitproject
@@ -214,9 +215,10 @@ def _tree_problems(
 
 
 def project_python(root: Path, opts: Options) -> tuple[list[str], str]:
-    """`(argv, source)` of the python that runs the PROJECT's tests: `--python`, `test_python` of
-    `dlnet.project.yaml`, the project's `.venv`, the python that runs dlnet (unless this is an
-    installed program, where it is `dlnet` itself), then `python3` or `python` on the PATH."""
+    """`(argv, source)` of the python that runs the PROJECT's tests and its training: `--python`,
+    `test_python` of `dlnet.project.yaml`, the project's `.venv`, the python that runs dlnet. An
+    installed program is `dlnet` itself: there it is DLNet's GPU environment (`dlnet env setup`: it
+    has torch and pytest), then `python3` or `python` on the PATH."""
     if opts.python:
         return [opts.python], "--python"
     configured = str(gitproject.read_config(root).get("test_python") or "").strip()
@@ -228,6 +230,9 @@ def project_python(root: Path, opts: Options) -> tuple[list[str], str]:
         return [str(venv)], "the project's .venv"
     if not getattr(sys, "frozen", False):
         return [sys.executable], "the python that runs dlnet"
+    ready = gpuenv.ready_python()
+    if ready:
+        return [ready], "DLNet's GPU environment"
     for name in ("python3", "python"):
         found = shutil.which(name)
         if found:
@@ -284,9 +289,11 @@ def _tests_step(res: dict[str, Any], timeout: float) -> dict[str, Any]:
                      "install pytest in the python the gate uses (--python)", **res)  # fmt: skip
     if any("No module named pytest" in line for line in res["tail"]):
         python = res["command"][0]
+        env = ("; `dlnet env setup` makes a GPU environment that has pytest and torch"
+               if res["python_source"].endswith("on PATH") else "")  # fmt: skip
         return _step(2, "failed", f"pytest is not installed in {python} ({res['python_source']})",
                      f"{python} -m pip install pytest (or point --python / test_python at the "
-                     "project's environment)", **res)  # fmt: skip
+                     f"project's environment{env})", **res)  # fmt: skip
     if code == 5:
         return _step(2, "failed", "the project has no tests: a gate cannot pass without them",
                      "add tests to tests/ (the template has examples)", **res)  # fmt: skip
