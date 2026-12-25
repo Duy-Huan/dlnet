@@ -116,6 +116,18 @@ def test_run_rejects_a_bad_budget_before_any_job(ui, monkeypatch):
     assert st == 400 and r["error_id"] and not ui[0].app.svc.jobs.jobs
 
 
+def test_a_run_whose_job_cannot_be_made_gives_its_name_back(ui, monkeypatch):
+    monkeypatch.setattr(start, "health", list)
+
+    def refuse(*_a, **_k):
+        raise service.ServiceError("the queue is full", error_id="E-EXISTS")
+
+    monkeypatch.setattr(ui[0].app.svc.jobs, "submit", refuse)
+    st, r = call(ui, "POST", "/api/start/run", {"sample": "tabular"})
+    assert st == 400 and "the queue is full" in r["error"]
+    assert not list((ui[0].app.ws.root / "runs").glob(".*.lock"))  # nothing keeps the name
+
+
 def test_run_submits_the_design_of_start_as_an_ordinary_job(ui, monkeypatch):
     monkeypatch.setattr(start, "health", list)
     fake_design(monkeypatch)
