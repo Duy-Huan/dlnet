@@ -109,10 +109,52 @@ def _resolve_repo_file(root: Path, rel_path: str) -> Path:
     return full
 
 
+def _read(full: Path) -> str:
+    """The file with every byte kept: `_write` gives back the same line ends and the same encoding."""
+    return full.read_bytes().decode("utf-8", "surrogateescape")
+
+
+def _write(full: Path, text: str) -> None:
+    full.write_bytes(text.encode("utf-8", "surrogateescape"))
+
+
+def _stages(root: Path, rel_path: str) -> set[int]:
+    """The sides git has of an unmerged file: 2 = mine, 3 = theirs (a missing one deleted it)."""
+    out = run_git(root, ["ls-files", "-u", "-z", "--", f":(literal){rel_path}"]).stdout
+    return {int(entry.split("\t")[0].split()[2]) for entry in out.split("\0") if entry}
+
+
+def kind_of(repo: Path | str, rel_path: str) -> str:
+    """How a conflict can be ended: `text` (hunk by hunk), `whole` (a binary file, or one side deleted
+    it: git put no markers, one side is taken whole) or `edited` (the markers are gone already)."""
+    root = repo_root(repo)
+    full = _resolve_repo_file(root, rel_path)
+    raw = full.read_bytes() if full.is_file() else b""
+    stages = _stages(root, rel_path)
+    if stages and (b"\0" in raw or not stages >= {2, 3}):
+        return "whole"
+    return "text" if parse_hunks(raw.decode("utf-8", "surrogateescape")) else "edited"
+
+
+def _take_side(root: Path, rel_path: str, choice: str) -> None:
+    if choice not in ("mine", "theirs"):
+        raise GitError(
+            f"{rel_path} is a binary file or was deleted on one side: choose mine or theirs"
+        )
+    stage, name = (2 if choice == "mine" else 3), f":(literal){rel_path}"
+    if stage in _stages(root, rel_path):
+        run_git(root, ["checkout", "--ours" if stage == 2 else "--theirs", "--", name])
+        run_git(root, ["add", "--", name])
+    else:
+        run_git(root, ["rm", "-q", "-f", "--", name])
+
+
 def file_hunks(repo: Path | str, rel_path: str) -> list[dict[str, Any]]:
     """Return parsed conflict hunks for `rel_path` inside `repo`."""
     root = repo_root(repo)
     full = _resolve_repo_file(root, rel_path)
+    if not full.is_file():  # deleted on both sides, or on mine
+        return []
     return parse_hunks(full.read_text(encoding="utf-8", errors="replace"))
 
 
@@ -126,9 +168,8 @@ def resolve_hunk(
     root = repo_root(repo)
     guard.check_agent_write(root, "resolve conflicts")
     full = _resolve_repo_file(root, rel_path)
-    text = full.read_text(encoding="utf-8", errors="replace")
-    updated = apply_hunk_choices(text, {hunk_index: choice})
-    full.write_text(updated, encoding="utf-8")
+    updated = apply_hunk_choices(_read(full), {hunk_index: choice})
+    _write(full, updated)
     remaining = len(parse_hunks(updated))
     staged = False
     if remaining == 0:
@@ -138,18 +179,22 @@ def resolve_hunk(
 
 
 def resolve_file(repo: Path | str, rel_path: str, choice: str) -> dict[str, Any]:
-    """Resolve every conflict hunk in `rel_path` with `choice` and stage it (never commits)."""
+    """End the conflict of `rel_path` with `choice` and stage it (never commits): every hunk of a text,
+    one whole side of a file without hunks (`kind_of`); a file fixed by hand is staged as it is."""
     if choice not in CHOICES:
         raise ValueError(f"invalid conflict choice {choice!r}; expected one of {CHOICES}")
     root = repo_root(repo)
     guard.check_agent_write(root, "resolve conflicts")
     full = _resolve_repo_file(root, rel_path)
-    text = full.read_text(encoding="utf-8", errors="replace")
-    hunks = parse_hunks(text)
-    if hunks:
-        updated = apply_hunk_choices(text, {int(h["index"]): choice for h in hunks})
-        full.write_text(updated, encoding="utf-8")
-    run_git(root, ["add", "--", rel_path])
+    hunks: list[dict[str, Any]] = []
+    if kind_of(root, rel_path) == "whole":
+        _take_side(root, rel_path, choice)
+    else:
+        text = _read(full) if full.is_file() else ""  # deleted by hand: that is staged
+        hunks = parse_hunks(text)
+        if hunks:
+            _write(full, apply_hunk_choices(text, {int(h["index"]): choice for h in hunks}))
+        run_git(root, ["add", "--", rel_path])
     return {
         "path": rel_path,
         "resolved_hunks": len(hunks),

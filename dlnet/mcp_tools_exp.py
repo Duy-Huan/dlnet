@@ -49,7 +49,7 @@ class ExpTools:
             return {"action": action, **exp_service.update(path, exp_id)}
         if action == "commit":
             return {"action": action, **exp_service.commit(path, a)}
-        if action in ("train", "validate"):
+        if action in ("check", "train", "validate"):
             return self._exp_job(path, action, a, progress, cancelled)
         if action == "merge":
             approved = self._authorize(path, exp_id, "merge", _picked(a, _MERGE_ARGS))

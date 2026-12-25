@@ -22,9 +22,11 @@ import re
 import shlex
 import shutil
 import signal
+import ssl
 import subprocess
 import sys
 import tempfile
+import urllib.error
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -32,6 +34,7 @@ from . import __version__, cli_util, mcp_clients, netutil, ports
 
 REPO = "Duy-Huan/DLNet"
 GITHUB_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
+GITHUB_PAGE = f"https://github.com/{REPO}/releases/latest"  # redirects to .../releases/tag/vX.Y.Z
 GITHUB_BY_TAG = f"https://api.github.com/repos/{REPO}/releases/tags/{{tag}}"
 NPM_LATEST = "https://registry.npmjs.org/@winxkin%2Fdlnet/latest"
 IMAGE = "ghcr.io/duy-huan/dlnet:latest"
@@ -55,6 +58,7 @@ def run_cmd(cmd: list[str], timeout: float = 30) -> tuple[int, str]:
             cmd,
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=timeout,
             check=False,
             env=cli_util.child_env(),
@@ -240,12 +244,51 @@ def latest_release(kind: str) -> dict:
         if parse_version(v) is None:
             raise SelfManageError(f"npm reports no stable version ({v!r})")
         return {"version": v, "source": "npm", "assets": {}}
-    d = netutil.get_json(GITHUB_LATEST)
+    try:
+        d = netutil.get_json(GITHUB_LATEST)
+    except OSError as e:
+        if isinstance(getattr(e, "reason", e), ssl.SSLError):
+            raise  # a certificate that cannot be verified is never worked around
+        try:
+            return _latest_from_page()
+        except OSError:
+            raise e from None  # the first reason is the one to show
     tag = str(d.get("tag_name", ""))
     if d.get("prerelease") or d.get("draft") or parse_version(tag) is None:
         raise SelfManageError(f"GitHub's latest release {tag!r} is not a stable release")
     assets = {a["name"]: a["browser_download_url"] for a in d.get("assets", []) if a.get("name")}
     return {"version": tag.lstrip("v"), "source": "github", "assets": assets}
+
+
+def _latest_from_page() -> dict:
+    """`latest_release` without the API, which may be blocked and answers only 60 calls per hour and
+    address (a campus shares one address): `releases/latest` redirects to the tag of the newest
+    stable release and its files have fixed names. They are verified against SHA256SUMS as always."""
+    url = netutil.final_url(GITHUB_PAGE)
+    tag = url.rsplit("/", 1)[-1]
+    if "/releases/tag/" not in url or parse_version(tag) is None:
+        raise SelfManageError(f"{GITHUB_PAGE} names no stable release (it leads to {url})")
+    version = tag.lstrip("v")
+    names = [f"dlnet-{version}-py3-none-any.whl"]
+    for osn, arch in sorted(SHIPPED):
+        kinds = ("windows-setup",) if osn == "windows" else ("deb", "rpm")
+        names += [str(asset_for(k, version, osn, arch)) for k in kinds]
+        names.append(f"SHA256SUMS-{osn}-{arch}.txt")
+    base = f"https://github.com/{REPO}/releases/download/{tag}/"
+    return {"version": version, "source": "github", "assets": {n: base + n for n in names}}
+
+
+def reason_of(e: BaseException) -> str:
+    """A network error in words (`timed out`, not `<urlopen error timed out>`), "" for any other
+    error (a sha256 mismatch, a full disk) and for a certificate error, which has its own text."""
+    why = getattr(e, "reason", e)
+    if isinstance(why, ssl.SSLError):
+        return ""
+    if isinstance(e, urllib.error.HTTPError):
+        return f"HTTP {e.code} {e.reason}"
+    if isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError)):
+        return str(why)
+    return ""
 
 
 def release_for_version(version: str) -> dict:
@@ -317,7 +360,7 @@ def listener_pid(port: int) -> int | None:
     inodes = set()
     for f in ("/proc/net/tcp", "/proc/net/tcp6"):
         with contextlib.suppress(OSError, ValueError, IndexError):
-            for line in Path(f).read_text().splitlines()[1:]:
+            for line in Path(f).read_text(encoding="utf-8").splitlines()[1:]:
                 c = line.split()
                 if c[3] == "0A" and int(c[1].rsplit(":", 1)[1], 16) == port:
                     inodes.add(c[9])
@@ -449,7 +492,13 @@ def _download_and_apply(
         if kind == "windows-setup":  # pragma: no cover - windows
             log("the installer replaces the running program: this window can be closed")
     except OSError as e:
-        raise SelfManageError(str(e)) from None
+        why = reason_of(e)
+        raise SelfManageError(
+            f"the download stopped ({why}): nothing was installed and this version still works. "
+            "Check the network, then run `dlnet update --yes` again"
+            if why
+            else str(e)
+        ) from None
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

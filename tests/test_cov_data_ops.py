@@ -41,10 +41,11 @@ def test_hsi_cube_loading_split_and_no_pca(tmp_path, cube_gt):
 # ----------------------------------------------------------------------------- arrays
 
 
-def test_array_data_runs_outside_the_package(monkeypatch):
+@pytest.mark.parametrize("name", ["array_data", "hsi_data"])
+def test_the_data_modules_run_outside_the_package(monkeypatch, name):
     here = Path(array_data.__file__).parent
     monkeypatch.syspath_prepend(str(here))
-    spec = importlib.util.spec_from_file_location("array_data_copy", here / "array_data.py")
+    spec = importlib.util.spec_from_file_location(f"{name}_copy", here / f"{name}.py")
     mod = importlib.util.module_from_spec(spec)
     try:
         spec.loader.exec_module(mod)

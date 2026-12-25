@@ -95,7 +95,7 @@ def parse_percent(text: str) -> list[Cell]:
 
 
 def render_ipynb_from_percent(text: str) -> dict[str, Any]:
-    """Build an nbformat v4.5 dictionary from a percent-format script (pure Python)."""
+    """Build an nbformat v4.4 dictionary from a percent-format script (pure Python)."""
     nb_cells: list[dict[str, Any]] = []
     for c in parse_percent(text):
         src = c.source.splitlines(keepends=True)
@@ -113,7 +113,7 @@ def render_ipynb_from_percent(text: str) -> dict[str, Any]:
             )
     return {
         "nbformat": 4,
-        "nbformat_minor": 5,
+        "nbformat_minor": 4,  # 4.5 wants an id in each cell
         "metadata": {
             "kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"},
             "language_info": {"name": "python"},

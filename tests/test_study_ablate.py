@@ -973,3 +973,37 @@ def test_the_plan_text_has_no_weakness_note_without_variants():
          "epochs": 1, "trials": 3, "ranked_epochs": None, "weak": ""}  # fmt: skip
     assert "note:" not in study_cli.plan_text(p)
     assert "note: With 3 seeds" in study_cli.plan_text({**p, "weak": "With 3 seeds"})
+
+
+def test_a_failed_study_tries_the_failed_trainings_again_on_the_same_data_only(st, monkeypatch):
+    """BUG-063, BUG-062: the same command after a passing cause, and after the data file changed."""
+    s, pkg, root = st
+    data = root / "data" / "again.csv"
+    data.write_text((root / "data" / "t.csv").read_text())
+    n = iter(range(100))
+
+    def start(package, data, hp, title=""):
+        return {"id": f"tr-x{next(n)}"}
+
+    status = {"tr-x0": "failed"}
+    real_get = s.trials.get
+    monkeypatch.setattr(s.trials, "start", start)
+    monkeypatch.setattr(s.trials, "cancel", lambda tid: None)
+    monkeypatch.setattr(
+        s.trials,
+        "get",
+        lambda tid: (
+            {"id": tid, "status": status.get(tid, "running"), "error": "No space left"}
+            if tid.startswith("tr-x")
+            else real_get(tid)
+        ),
+    )
+    args = {"seeds": 3, "max_variants": 1, "name": "t-again", "driver": False}
+    s.start(pkg, "data/again.csv", HP, **args)
+    out = s.advance("t-again")
+    assert out["status"] == "failed" and "No space left" in out["error"]
+    again = s.start(pkg, "data/again.csv", HP, **args)
+    assert again["status"] == "running" and again["items"][0]["trial"] != "tr-x0"
+    data.write_text(data.read_text() + "\n")
+    with pytest.raises(ServiceError, match=r"again\.csv changed since .*choose another --name"):
+        s.start(pkg, "data/again.csv", HP, **args)

@@ -1,12 +1,14 @@
-"""Execute example notebooks with `nbclient` and collect/check `results.json`."""
+"""Execute examples (`nbclient` for a notebook, python for `example.py`) and check `results.json`."""
 
 from __future__ import annotations
 
 import json
+import subprocess
 import time
 from pathlib import Path
 from typing import Any
 
+from ..service import package_python
 from .sync import require_notebook_extra
 
 
@@ -54,6 +56,24 @@ def run_notebook(
     }
 
 
+def run_script(path: str | Path, *, to_stderr: bool = False) -> dict[str, Any]:
+    """Run `example.py` in its folder; its output goes to the terminal (or to stderr)."""
+    script = Path(path).resolve()
+    t0 = time.monotonic()
+    code = subprocess.run(
+        [*package_python(), script.name],
+        cwd=script.parent,
+        stdout=2 if to_stderr else None,
+        check=False,
+    ).returncode
+    return {
+        "ok": code == 0,
+        "script": str(script),
+        "duration_s": round(time.monotonic() - t0, 3),
+        "error": f"exit code {code}" if code else None,
+    }
+
+
 def collect_results(
     example_dir: str | Path, expected_path: str | Path | None = None
 ) -> dict[str, Any]:
@@ -68,13 +88,23 @@ def collect_results(
             "failures": [f"missing results.json in {root}"],
             "summary": "No results.json found.",
         }
-    results = json.loads(res_path.read_text(encoding="utf-8"))
+    try:
+        results = json.loads(res_path.read_text(encoding="utf-8"))
+        results["metrics"] = dict(results.get("metrics") or {})
+    except (ValueError, TypeError, AttributeError) as exc:  # half written, or a list
+        return {
+            "ok": False,
+            "results": None,
+            "checks": [],
+            "failures": [f"results.json cannot be read: {exc}"],
+            "summary": "results.json cannot be read.",
+        }
     exp_file = Path(expected_path) if expected_path is not None else root / "expected.json"
     checks: list[dict[str, Any]] = []
     failures: list[str] = []
     if exp_file.is_file():
         expected = json.loads(exp_file.read_text(encoding="utf-8"))
-        metrics = results.get("metrics", {})
+        metrics = results["metrics"]
         for key, bounds in expected.get("metrics", {}).items():
             lo, hi = float(bounds[0]), float(bounds[1])
             val = metrics.get(key)

@@ -444,7 +444,7 @@ def colab():
 
 def uninstall():
     rep = lib.Report("OPS_UNINSTALL")
-    home = Path(os.environ["HOME"])
+    claude = Path(os.environ.get("CLAUDE_CONFIG_DIR") or os.environ["HOME"]) / ".claude.json"
     lib.sh([D, "mcp", "register", "claude"])
     rc, o = lib.sh([D, "uninstall", "--dry-run"])
     rep.check(
@@ -452,7 +452,7 @@ def uninstall():
     )
     rep.check(
         "a dry run removes nothing",
-        (home / ".claude.json").is_file() and "dlnet" in (home / ".claude.json").read_text(),
+        claude.is_file() and "dlnet" in claude.read_text(),
         "the client entry is gone",
     )
     rc, o = lib.sh([D, "uninstall", "--purge-workspace", "/tmp/not-the-workspace", "--dry-run"])

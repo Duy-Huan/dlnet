@@ -633,7 +633,9 @@ def test_random_plan_gives_up_after_its_draws_when_the_generator_repeats_itself(
             return options[0]  # always the same value: never reaches min(n, cap) distinct ones
 
     monkeypatch.setattr(sweep.random, "Random", Stuck)
-    plan = _sweeps(tmp_path).plan(["runs/r/top1_x"], "lr=0.1,0.2", mode="random", n=2)
+    s = _sweeps(tmp_path)
+    (s.ws.root / "runs/r/top1_x").mkdir(parents=True)
+    plan = s.plan(["runs/r/top1_x"], "lr=0.1,0.2", mode="random", n=2)
     assert [p["hparams"]["lr"] for p in plan] == [0.1]
 
 
@@ -858,7 +860,7 @@ def test_a_card_is_compared_with_the_common_protocol_only_and_copied_without_tes
     cards = tmp_path / "cards"
     cards.mkdir()
     (cards / "v.yaml").write_text(VEC)
-    rows = compare.compare([str(cards)], run, Plugin(), {"out_dim": 3}, [], [top], False, 1,
+    rows = compare.compare([str(cards)], run, Plugin(), {"out_dim": 3}, [None], [top], False, 1,
                            log=lambda *_: None)  # fmt: skip
     assert rows and "authors" not in rows[0]
     assert paper.load(cards / "v.yaml")

@@ -137,7 +137,7 @@ def check_workspace() -> list[dict]:
     try:
         ws.mkdir(parents=True, exist_ok=True)
         probe = ws / ".dlnet_doctor"
-        probe.write_text("x")
+        probe.write_text("x", encoding="utf-8")
         probe.unlink()
     except OSError as e:
         return [check("workspace", "output folder", "fail", f"{ws}: {e}",

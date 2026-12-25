@@ -211,12 +211,14 @@ class PathEnsemble:
     def fit(self, cfgs, y) -> PathEnsemble:
         import torch
 
+        from . import core
+
         y = np.asarray(y, float)
         if len(cfgs) < 2:
             raise ValueError("a predictor needs at least 2 observations")
         self.enc = Encoder(self.vocab).fit(cfgs)
         X = self.enc.encode(cfgs)
-        self.mu, self.sd = X.mean(0), X.std(0) + 1e-6
+        self.mu, self.sd = X.mean(0), core.spread(X)
         Xt = torch.tensor((X - self.mu) / self.sd, dtype=torch.float32)
         yt = torch.tensor(1.0 - y, dtype=torch.float32)
         threads = torch.get_num_threads()
@@ -533,6 +535,12 @@ def coverage(cands, kind: str | None, ops: dict | None = None) -> dict:
     k_got = {k for n in got for k in ops[n].kin}
     rep["kinds"] = {"registered": len(k_reg), "sampled": len(k_got),
                     "share": len(k_got) / len(k_reg) if k_reg else 0.0}  # fmt: skip
+    # the map of the library (the Results page): per tag and per tensor kind, how many registered
+    # ops there are and how many of them some candidate used; a cell with 0 sampled is empty
+    rep["by_tag"] = {t: {"registered": sum(t in ops[n].tags for n in reg),
+                         "sampled": sum(t in ops[n].tags for n in got)} for t in sorted(t_reg)}  # fmt: skip
+    rep["by_kind"] = {k: {"registered": sum(k in ops[n].kin for n in reg),
+                          "sampled": sum(k in ops[n].kin for n in got)} for k in sorted(k_reg)}  # fmt: skip
     return rep
 
 

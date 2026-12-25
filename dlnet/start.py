@@ -12,7 +12,8 @@ import json
 import sys
 from pathlib import Path
 
-from .cli_util import EXIT_FAIL, EXIT_OK, budget_arg, logs_to_stderr
+from . import jsonsafe
+from .cli_util import EXIT_FAIL, EXIT_OK, budget_arg, command_line, logs_to_stderr
 
 SAMPLE_BUDGET, OWN_BUDGET = "1m", "5m"
 SAMPLE_SEARCH = [
@@ -53,10 +54,27 @@ def _say(args, text: str = "") -> None:
     print(text, file=sys.stderr if args.json else sys.stdout)
 
 
-def _health(args) -> bool:
+def health() -> list[dict]:
+    """The checks of step 1 (`dlnet doctor`, offline, no smoke run): the dashboard shows the same."""
     from . import doctor
 
-    checks = doctor.run_checks(smoke=False, offline=True)
+    return doctor.run_checks(smoke=False, offline=True)
+
+
+def failed_checks(checks: list[dict]) -> list[dict]:
+    """The checks that stop a first run; a warning never does."""
+    return [c for c in checks if c["status"] == "fail"]
+
+
+def health_verdict(checks: list[dict]) -> str:
+    """`failed`, `ok` or `ok, with warnings`: the words of step 1."""
+    if failed_checks(checks):
+        return "failed"
+    return "ok" if all(c["status"] == "ok" for c in checks) else "ok, with warnings"
+
+
+def _health(args) -> bool:
+    checks = health()
     _say(args, "[1/4] checking this machine (dlnet doctor)")
     for c in checks:
         if c["status"] != "ok":
@@ -64,29 +82,77 @@ def _health(args) -> bool:
                 args,
                 f"      [{c['status']}] {c['name']}: {c['detail']}\n             fix: {c['fix']}",
             )
-    failed = [c for c in checks if c["status"] == "fail"]
-    if failed:
+    verdict = health_verdict(checks)
+    if verdict == "failed":
         _say(args, "      fix the failed checks above, then run `dlnet start` again")
     else:
-        _say(
-            args,
-            "      ok" if all(c["status"] == "ok" for c in checks) else "      ok, with warnings",
-        )
-    return not failed
+        _say(args, f"      {verdict}")
+    return verdict != "failed"
 
 
-def _data(args) -> tuple[Path, str | None, str, str]:
-    """(path, target, description, plugin name) of the data this run uses."""
+def proposal(sample: bool, budget: str | None = None) -> dict:
+    """What step 3 runs: the budget (the user's, else 1m for a sample and 5m for own data), the
+    Top-K and, for a sample, the light search flags. `dlnet start` and the dashboard share it."""
+    return {
+        "sample": sample,
+        "budget": budget or (SAMPLE_BUDGET if sample else OWN_BUDGET),
+        "topk": 2 if sample else 3,
+        "search": list(SAMPLE_SEARCH) if sample else [],
+    }
+
+
+def design_argv(plan: dict, path: Path, target: str | None, out: Path) -> list[str]:
+    """The `dlnet design` command line (without the program) of a proposal."""
+    argv = ["design", "--data", str(path), "--budget", plan["budget"], "--topk", str(plan["topk"]),
+            "--out", str(out), *plan["search"]]  # fmt: skip
+    return argv + ["--target", target] if target else argv
+
+
+def sample_catalog() -> list[dict]:
+    """The built-in samples, `[{"plugin", "what"}]`, sorted by plugin (what `--sample` accepts)."""
+    import tempfile
+
+    from . import samples
+
+    with tempfile.TemporaryDirectory(prefix="dlnet-samples-") as tmp:
+        return [
+            {"plugin": n, "what": samples.make(n, Path(tmp) / n).what}
+            for n in sorted(samples.SAMPLES)
+        ]
+
+
+def resolve_data(
+    data: str | None, target: str | None, sample: str, folder: Path
+) -> tuple[Path, str | None, str, str]:
+    """(path, target, description, plugin name) of the data a run uses: your file (checked like
+    `dlnet design` does) or the built-in `sample` written into `folder / "sample"`."""
+    from types import SimpleNamespace
+
     from . import plugins, samples
     from .cli_tools import check_design_inputs
 
-    out = Path(args.out)
-    if args.data:
-        check_design_inputs(args)  # the same early checks as `design`
-        path, target = Path(args.data), args.target
+    if data:
+        check_design_inputs(SimpleNamespace(data=data, target=target, plugin="auto"))
+        path = Path(data)
         return path, target, f"your file {path}", plugins.route(str(path)).name
-    s = samples.make(args.sample, out / "sample")
+    s = samples.make(sample, folder / "sample")
     return s.path, s.target, f"built-in sample: {s.what} ({s.path})", s.plugin
+
+
+PLUGIN_NOTE = "picked from the file; `--plugin` overrides it in `dlnet design`"
+
+
+def plugin_meaning(plugin: str) -> str:
+    """What the plugin does with this data, in a sentence: the task it learns, the formats it
+    reads and the unit a split keeps whole (from the plugin's own `dlnet plugins` fields)."""
+    from . import plugins
+
+    p = plugins._registry()[plugin]  # every plugin fills the three fields (tests/test_start.py)
+    return f"learns {', '.join(p.tasks)}; reads {', '.join(p.formats)}; a split keeps each {p.split_unit} whole"
+
+
+def _data(args) -> tuple[Path, str | None, str, str]:
+    return resolve_data(args.data, args.target, args.sample, Path(args.out))
 
 
 def run(args) -> int:
@@ -97,18 +163,17 @@ def run(args) -> int:
         return EXIT_FAIL
     path, target, what, plugin = _data(args)
     sample = not args.data
-    budget = args.budget or (SAMPLE_BUDGET if sample else OWN_BUDGET)
+    plan = proposal(sample, args.budget)
+    budget = plan["budget"]
     _say(
         args,
-        f"\n[2/4] data: {what}\n      plugin: {plugin} (picked from the file; `--plugin` overrides it in `dlnet design`)",
+        f"\n[2/4] data: {what}\n      plugin: {plugin} ({PLUGIN_NOTE})\n"
+        f"      it means: {plugin_meaning(plugin)}",
     )
     _say(args, f"\n[3/4] designing: budget {budget}"
          + (", light search for a sample" if sample else "") + " (progress on stderr)")  # fmt: skip
     out = Path(args.out) / "run"
-    argv = ["design", "--data", str(path), "--budget", budget, "--topk", "2" if sample else "3",
-            "--out", str(out), *(SAMPLE_SEARCH if sample else [])]  # fmt: skip
-    if target:
-        argv += ["--target", target]
+    argv = design_argv(plan, path, target, out)
     with logs_to_stderr():  # the design progress is stderr, stdout carries the steps / the JSON
         rc = cli.main(argv)
     if rc != 0:
@@ -127,8 +192,8 @@ def _results(args, board: dict, out: Path, path: Path, target: str | None) -> No
     for r in board["top_k"]:
         test = r.get("test")
         test = test.get("score") if isinstance(test, dict) else test
-        _say(args, f"      rank {r['rank']}: {r['name']:<28} validation {r['val_mean']:.4f} "
-                   f"(+/- {r['val_noise']:.4f})  test {test}  {r['params']:,} parameters")  # fmt: skip
+        _say(args, f"      rank {r['rank']}: {r['name']:<28} validation {jsonsafe.score_text(r['val_mean'])} "
+                   f"(+/- {jsonsafe.score_text(r['val_noise'])})  test {test}  {r['params']:,} parameters")  # fmt: skip
     v = board.get("verdict") or {}
     if v:
         _say(args, "      verdict: " + ("beats" if v.get("beats_reference") else "does not clearly beat")
@@ -137,8 +202,19 @@ def _results(args, board: dict, out: Path, path: Path, target: str | None) -> No
         args,
         f"      full report: {out / 'leaderboard.md'}; the best network as PyTorch: {out}/top1_*/model.py",
     )
-    tgt = f" --target {target}" if target else ""
+    tgt = ["--target", target] if target else []
     _say(args, "\nnext:")
-    _say(args, f"  dlnet design --data {path}{tgt} --budget 10m --out {Path(args.out) / 'run10m'}")
+    longer = [
+        "dlnet",
+        "design",
+        "--data",
+        path,
+        *tgt,
+        "--budget",
+        "10m",
+        "--out",
+        Path(args.out) / "run10m",
+    ]
+    _say(args, "  " + command_line(*longer))
     _say(args, "  dlnet design --data YOUR_FILE --target YOUR_LABEL_COLUMN")
     _say(args, "  dlnet ui          # the dashboard, to read and compare runs")

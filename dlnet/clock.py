@@ -9,6 +9,9 @@ budget (proxies, search, evolution, hyperparameters) are the same in both modes.
 
 `stage(name)` marks where the run is; `breakdown()` returns the seconds and epochs every stage
 used, so a run that overshoots its budget says where the time went (leaderboard "budget").
+
+`report_to(log, budget)` makes every training of the run show that it goes on: after a minute
+without a progress line the next finished epoch writes one, whatever stage trains (BUG-058).
 """
 
 from __future__ import annotations
@@ -19,15 +22,50 @@ _mode = "time"
 _spent = 0.0  # epochs trained since start(); counted in both modes
 _stages: list[list] = []  # [name, wall start, epochs at start, wall end, epochs at end]
 
+EVERY = 60.0  # seconds without a progress line after which a training says that it goes on
+_log = None  # where progress lines go; None: nobody asked
+_budget = 0.0  # what `now()` may grow to: seconds, or epochs in work mode
+_began = _said = 0.0  # monotonic times of start() and of the last progress line
+
 
 def start(mode: str) -> float:
     """Select the mode ("time" or "work"), reset the counters and return now()."""
-    global _mode, _spent
+    global _mode, _spent, _log, _began
     if mode not in ("time", "work"):
         raise ValueError(f"unknown clock mode {mode!r}")
     _mode, _spent = mode, 0.0
     _stages.clear()
+    _log, _began = None, time.monotonic()
     return now()
+
+
+def report_to(log, budget: float) -> None:
+    """Send one progress line a minute to `log` while a training goes on and nothing else is said;
+    `budget` is the whole budget in the unit of the mode. `start()` ends it."""
+    global _log, _budget
+    _log, _budget = log, budget
+    said()
+
+
+def said() -> None:
+    """A progress line was just written: the next one is due a minute from now."""
+    global _said
+    _said = time.monotonic()
+
+
+def due() -> bool:
+    """True when nothing was said for a minute."""
+    return time.monotonic() - _said >= EVERY
+
+
+def _progress() -> str:
+    stage_name, minutes = _stages[-1][0] if _stages else "start", (time.monotonic() - _began) / 60
+    if _mode == "work":
+        return f"[progress] {stage_name}: {_spent:.0f} of {_budget:.0f} epochs, {minutes:.0f} min"
+    return (
+        f"[progress] {stage_name}: {_spent:.0f} epochs trained so far, "
+        f"{minutes:.0f} of {_budget / 60:.0f} min"
+    )
 
 
 def mode() -> str:
@@ -46,6 +84,9 @@ def spend(n: float) -> None:
     """Called by the trainer after every epoch."""
     global _spent
     _spent += n
+    if _log is not None and due():
+        said()
+        _log(_progress())
 
 
 def stage(name: str) -> None:

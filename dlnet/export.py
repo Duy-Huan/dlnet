@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import jsonsafe, manifest, standalone
 from .cli_util import EXIT_FAIL, CliError
+from .novelty import markdown as novelty_md
 
 HERE = Path(__file__).parent
 
@@ -28,6 +29,7 @@ cube of a LOW-resolution input cube; fusion: also give --msi, the high-resolutio
 image of the same scene). Requires: torch, numpy.
 """
 import argparse
+import csv
 from pathlib import Path
 
 import numpy as np
@@ -47,8 +49,11 @@ model, meta, cfg = inference.load(HERE, a.device)
 X = inference.prepare_input(meta, cfg, a.data, a.msi)
 pred = inference.predict(model, meta, X, device=a.device)
 if a.out.endswith(".csv"):
-    np.savetxt(a.out, np.asarray(pred).reshape(len(pred), -1), delimiter=",", fmt="%s")
+    with open(a.out, "w", newline="", encoding="utf-8") as f:  # quotes a label that has a comma
+        rows = np.asarray(pred).reshape(len(pred), -1)
+        csv.writer(f, lineterminator="\\n").writerows([str(v) for v in row] for row in rows)
 else:
+    a.out += "" if a.out.endswith(".npy") else ".npy"  # numpy adds it to the name
     np.save(a.out, pred)
 print(f"predictions {np.shape(pred)} -> {a.out}")
 if a.export:
@@ -74,9 +79,9 @@ def _fmt(m: dict, task: str) -> str:
     if task == "super_resolution":
         return f"PSNR {m['psnr']:.2f} dB (SSIM {m['ssim']:.4f}, SAM {m['sam']:.2f} deg, ERGAS {m['ergas']:.3f})"
     if task == "reconstruction":
-        return f"MSE {m['mse']:.4f} (PSNR {m['psnr']:.2f} dB)"
+        return f"MSE {jsonsafe.score_text(m['mse'])} (PSNR {m['psnr']:.2f} dB)"
     if task == "regression":
-        return f"{m['rmse']:.4f} (R2 {m['r2']:.3f})"
+        return f"{jsonsafe.score_text(m['rmse'])} (R2 {m['r2']:.3f})"
     if task == "anomaly":
         return f"AUROC {m['auroc']:.4f} (average precision {m['average_precision']:.4f})"
     if task == "multilabel":
@@ -122,7 +127,7 @@ def _hp_note(hp: dict) -> str:
     gns = f", B_simple {gns:.0f}" if gns else ""
     return (
         f"\n  - Adopted: {src['adopted']}. Estimated lr {e['lr']:.2g}, batch {e['batch']}, "
-        f"wd {e['wd']:.2g}{gns}; validation {src['val_searched']:.4f} (searched) vs "
+        f"wd {e['wd']:.2g}{gns}; validation {jsonsafe.score_text(src['val_searched'])} (searched) vs "
         f"{'n/a' if src['val_estimated'] is None else format(src['val_estimated'], '.4f')} (estimated)"
     )
 
@@ -171,18 +176,20 @@ def verdict(top1: dict, reference: list[dict], n_val: int, task: str, primary: s
         "test_optimistic": bool(test_optimistic),
         "seed_counts": counts,
         "unequal_seeds": len(set(counts)) > 1,
-        "val_margin": round(margin, 5),
-        "val_noise": round(noise, 5),
-        "test_margin": round(test_margin, 5),
-        "test_noise": round(test_noise, 5),
-        "top1_val": round(top1["val_mean"], 5),
+        "val_margin": jsonsafe.tidy(margin),
+        "val_noise": jsonsafe.tidy(noise),
+        "test_margin": jsonsafe.tidy(test_margin),
+        "test_noise": jsonsafe.tidy(test_noise),
+        "top1_val": jsonsafe.tidy(top1["val_mean"]),
         "best_reference": best_ref["name"],
-        "best_reference_val": round(best_ref["va"]["score"], 5),
+        "best_reference_val": jsonsafe.tidy(best_ref["va"]["score"]),
+        "best_reference_test": jsonsafe.tidy(best_ref["te"]["score"]),
     }
 
 
 def mean_reference(per_fold: list[list[dict]]) -> list[dict]:
-    """Average each reference model over the splits (one list of results per split)."""
+    """Average each reference model over the splits (one list of results per split, the split of the
+    packages first); `splits` keeps the scores of every split for `reference_on`."""
     if len(per_fold) == 1:
         return per_fold[0]
     out = []
@@ -191,11 +198,32 @@ def mean_reference(per_fold: list[list[dict]]) -> list[dict]:
         m = {"name": name, "seconds": round(sum(r["seconds"] for r in rs), 1), "n_splits": len(rs)}
         if "code" in rs[0]:
             m["code"] = rs[0]["code"]
+        m["splits"] = [{sp: r[sp] for sp in ("va", "te")} for r in rs]
         for sp in ("va", "te"):
-            m[sp] = {k: float(sum(r[sp][k] for r in rs) / len(rs)) for k in rs[0][sp]}
+            m[sp] = _mean_metrics([r[sp] for r in rs])
         out.append(m)
     out.sort(key=lambda r: -r["va"]["score"])
     return out
+
+
+def _mean_metrics(ms: list[dict]) -> dict:
+    return {k: float(sum(m[k] for m in ms) / len(ms)) for k in ms[0]}
+
+
+def reference_on(reference: list[dict], splits: list[int] | None) -> list[dict]:
+    """The references as they score on the splits one model ran on (`search.splits_of`: a split run
+    twice counts twice), best validation first. A budget that ends early leaves a model on split 0
+    only, and one split can be much easier than the mean over all of them (BUG-060). `reference`
+    itself when there is one split, when the runs are not known or when they cover every split
+    equally often."""
+    n = len(reference[0].get("splits") or [])
+    if n < 2 or not splits or len({splits.count(i) for i in range(n)}) == 1:
+        return reference
+    out = [
+        {**r, **{sp: _mean_metrics([r["splits"][i][sp] for i in splits]) for sp in ("va", "te")}}
+        for r in reference
+    ]
+    return sorted(out, key=lambda r: -r["va"]["score"])
 
 
 def hyperparameters(r: dict, recipe_epochs: int) -> dict:
@@ -298,7 +326,7 @@ def _publish(tmp: Path, out: Path) -> None:
     """Swap the finished output in: the package folders first, leaderboard.json last (it is what
     readers look for), all inside a window marked by PARTIAL_NAME."""
     marker = out / PARTIAL_NAME
-    marker.write_text("export in progress; run dlnet again\n")
+    marker.write_text("export in progress; run dlnet again\n", encoding="utf-8")
     _clear_old(out)
     names = sorted(p.name for p in tmp.iterdir() if p.name != "leaderboard.json")
     for n in [*names, "leaderboard.json"]:
@@ -389,7 +417,7 @@ def _budget_line(r: dict, recipe: int) -> str:
     return out
 
 
-def _report_of(i, r, cfg, arch, hp, data, model_note) -> str:
+def _report_of(i, r, cfg, arch, hp, data, model_note, nov=None) -> str:
     task = data["task"]
     caveats = ""
     if data.get("leaky_split"):
@@ -402,10 +430,10 @@ def _report_of(i, r, cfg, arch, hp, data, model_note) -> str:
         f"# top{i}: {cfg['family']}  {r['roles']}\n\n{caveats}"
         f"- Config: `{arch}`\n- Origin: {cfg.get('origin', 'legacy family')}\n- Params: {cfg['params']:,}\n"
         f"- Cost model: {_cost_line(cfg)}\n"
-        f"- Validation ({data['primary']}): {r['val_mean']:.4f} +/- {r.get('val_noise', r['val_std']):.4f} "
+        f"- Validation ({data['primary']}): {jsonsafe.score_text(r['val_mean'])} +/- {jsonsafe.score_text(r.get('val_noise', r['val_std']))} "
         f"({r['n_seeds']} runs on {r.get('n_splits', 1)} split(s), {r['epochs']} epochs)\n"
         f"- Test (mean over runs): {_fmt(r['test'], task)}, "
-        f"primary metric +/- {r.get('test_std', 0.0):.4f}\n"
+        f"primary metric +/- {jsonsafe.score_text(r.get('test_std', 0.0))}\n"
         f"- Hyperparameters: lr {hp['lr']:.2g}, weight decay {hp['weight_decay']:.2g}, "
         f"batch {hp['batch_size']}, dropout {hp['dropout']}, AdamW, cosine, "
         f"{hp['epochs']} epochs (full recipe), clip {hp['grad_clip_norm']}"
@@ -422,6 +450,7 @@ def _report_of(i, r, cfg, arch, hp, data, model_note) -> str:
         f"{core_recipe_detail()}.\n\n"
         f"Tests: `pip install pytest torch pyyaml` once (an installed DLNet does not bundle pytest), "
         f"then `python -m pytest tests` in this folder.\n"
+        + (f"\n{novelty_md(nov)}" if nov is not None else "")
     )
 
 
@@ -457,12 +486,13 @@ n = inference.diffusion_steps(meta, a.steps)
 print(f"DDIM sampling: {n} steps, seed {a.seed}, eta {meta['diffusion'].get('eta', 0.0)}")
 X = inference.prepare_input(meta, cfg, a.data)
 pred = inference.predict(model, meta, X, device=a.device, seed=a.seed, steps=a.steps)
+a.out += "" if a.out.endswith(".npy") else ".npy"  # numpy adds it to the name
 np.save(a.out, pred)
 print(f"predictions {np.shape(pred)} -> {a.out} ({n} DDIM steps, seed {a.seed})")
 '''
 
 
-def _leaderboard_row(i, d, r, cfg, hp) -> dict:
+def _leaderboard_row(i, d, r, cfg, hp, nov=None) -> dict:
     return {
         "rank": i,
         "name": d.name,
@@ -470,9 +500,10 @@ def _leaderboard_row(i, d, r, cfg, hp) -> dict:
         "group": r["group"],
         "params": cfg["params"],
         "hyperparameters": hp,
-        "val_mean": round(r["val_mean"], 5),
-        "val_std": round(r["val_std"], 5),
-        "val_noise": round(r.get("val_noise", r["val_std"]), 5),
+        "val_mean": jsonsafe.tidy(r["val_mean"]),
+        **({"val_adjusted": jsonsafe.tidy(r["val_adjusted"])} if "val_adjusted" in r else {}),
+        "val_std": jsonsafe.tidy(r["val_std"]),
+        "val_noise": jsonsafe.tidy(r.get("val_noise", r["val_std"])),
         "noise_source": r.get("noise_source", "runs"),
         "epochs": r["epochs"],
         "trained_to_full_budget": max(r["epochs"], (r.get("final_train") or {}).get("epochs", 0))
@@ -483,14 +514,15 @@ def _leaderboard_row(i, d, r, cfg, hp) -> dict:
         "vram_mb": None if cfg.get("vram_mb") is None else round(cfg["vram_mb"], 3),
         "n_runs": r["n_seeds"],
         "n_splits": r.get("n_splits", 1),
-        "test_std": round(r.get("test_std", 0.0), 5),
-        "test": {k: round(x, 5) for k, x in r["test"].items()},
-        "runs": {k: [round(x, 5) for x in v] for k, v in (r.get("runs") or {}).items()},
+        "test_std": jsonsafe.tidy(r.get("test_std", 0.0)),
+        "test": {k: jsonsafe.tidy(x) for k, x in r["test"].items()},
+        "runs": {k: [jsonsafe.tidy(x) for x in v] for k, v in (r.get("runs") or {}).items()},
         "failed_runs": r.get("failed_runs") or [],
+        **({"novelty": nov} if nov is not None else {}),
     }
 
 
-def _write_package(out, i, r, plugin, data, seed, epochs_recipe) -> dict:
+def _write_package(out, i, r, plugin, data, seed, epochs_recipe, nov=None) -> dict:
     """One Top-K package (`top<i>_<family>/`); returns its leaderboard row."""
     cfg = r["cfg"]
     d = out / f"top{i}_{cfg['family']}"
@@ -499,23 +531,27 @@ def _write_package(out, i, r, plugin, data, seed, epochs_recipe) -> dict:
     arch = {k: v for k, v in cfg.items() if k != "params"}
     hp = hyperparameters(r, epochs_recipe)
     config = _config_of(r, arch, hp, plugin, data, seed, epochs_recipe)
-    (d / "config.yaml").write_text(jsonsafe.dumps(config, indent=2))
-    (d / "train.py").write_text(plugin.train_template)
-    (d / "predict.py").write_text(PREDICT_DIFFUSION_PY if cfg.get("diffusion") else PREDICT_PY)
-    (d / "tests" / "test_model.py").write_text(plugin.test_template)
-    (d / "tests" / "conftest.py").write_text(TESTS_CONFTEST)
-    (d / "report.md").write_text(_report_of(i, r, cfg, arch, hp, data, model_note))
+    (d / "config.yaml").write_text(jsonsafe.dumps(config, indent=2), encoding="utf-8")
+    (d / "train.py").write_text(plugin.train_template, encoding="utf-8")
+    (d / "predict.py").write_text(
+        PREDICT_DIFFUSION_PY if cfg.get("diffusion") else PREDICT_PY, encoding="utf-8"
+    )
+    (d / "tests" / "test_model.py").write_text(plugin.test_template, encoding="utf-8")
+    (d / "tests" / "conftest.py").write_text(TESTS_CONFTEST, encoding="utf-8")
+    (d / "report.md").write_text(
+        _report_of(i, r, cfg, arch, hp, data, model_note, nov), encoding="utf-8"
+    )
     manifest.seal(d)  # train.py / model.py / ... are verified against this before they run
-    return _leaderboard_row(i, d, r, cfg, hp)
+    return _leaderboard_row(i, d, r, cfg, hp, nov)
 
 
 def export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe=RECIPE_EPOCHS, extras=None,
-           test_optimistic=False):  # fmt: skip
+           test_optimistic=False, novelty=None):  # fmt: skip
     """Write the packages and the leaderboard. A disk that cannot take them (full, read-only, over
     quota) ends in one line and no temp folder; the previous output is untouched (BUG-007)."""
     try:
         return _export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe,
-                       extras, test_optimistic)  # fmt: skip
+                       extras, test_optimistic, novelty)  # fmt: skip
     except OSError as e:
         shutil.rmtree(Path(out_dir) / TMP_NAME, ignore_errors=True)
         raise CliError(
@@ -524,30 +560,41 @@ def export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe=R
 
 
 def _export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe, extras,
-            test_optimistic):  # fmt: skip
+            test_optimistic, novelty=None):  # fmt: skip
+    from . import search
+
     final = Path(out_dir)
     out = _prepare_tmp_dir(final)
     task = data["task"]
     fair = plugin.reference_for(chosen[0]["cfg"], reference)  # e.g. PCA with the same code size
-    v = verdict(chosen[0], fair, len(data["yva"]), task, data["primary"], len(data["yte"]),
+    ran_on = search.splits_of(chosen[0])
+    same = reference_on(fair, ran_on)
+    v = verdict(chosen[0], same, len(data["yva"]), task, data["primary"], len(data["yte"]),
                 test_optimistic=test_optimistic, seed_counts=[r["n_seeds"] for r in chosen],
                 leaky_split=bool(data.get("leaky_split")))  # fmt: skip
     if fair is not reference:
         v["reference_matched_to"] = [r["name"] for r in fair]
+    if same is not fair:
+        v["reference_splits"] = sorted(set(ran_on or []))
 
-    (out / "profile.json").write_text(jsonsafe.dumps(prof, indent=2))
+    (out / "profile.json").write_text(jsonsafe.dumps(prof, indent=2), encoding="utf-8")
     (out / "reference").mkdir()
-    (out / "reference" / "results.json").write_text(jsonsafe.dumps(reference, indent=2))
+    (out / "reference" / "results.json").write_text(
+        jsonsafe.dumps(reference, indent=2), encoding="utf-8"
+    )
 
     rows = [
-        _write_package(out, i, r, plugin, data, seed, epochs_recipe)
+        _write_package(
+            out, i, r, plugin, data, seed, epochs_recipe, novelty[i - 1] if novelty else None
+        )
         for i, r in enumerate(chosen, 1)
     ]
     ref_rows = [
         {
             "name": x["name"],
-            "val": round(x["va"]["score"], 5),
-            "test": {k: round(a, 5) for k, a in x["te"].items()},
+            "val": jsonsafe.tidy(x["va"]["score"]),
+            "test": {k: jsonsafe.tidy(a) for k, a in x["te"].items()},
+            **_per_split(x),
         }
         for x in reference
     ]
@@ -562,12 +609,53 @@ def _export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe,
                 **(extras or {}),
             },
             indent=2,
-        )
+        ),
+        encoding="utf-8",
     )
     md = _leaderboard_md(task, data, rows, ref_rows, v, extras)
-    (out / "leaderboard.md").write_text("\n".join(md) + "\n")
+    (out / "leaderboard.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     _publish(out, final)
     return v
+
+
+def _per_split(x: dict) -> dict:
+    """The scores of a reference on every split, the split of the packages first (what `dlnet
+    benchmark` compares with: it trains on that one split)."""
+    if not x.get("splits"):
+        return {}
+    return {
+        "n_splits": x["n_splits"],
+        "splits": [
+            {"val": jsonsafe.tidy(s["va"]["score"]), "test": jsonsafe.tidy(s["te"]["score"])}
+            for s in x["splits"]
+        ],
+    }
+
+
+def _splits_md(rows, ref_rows, v) -> list:
+    """The sentences about models and references that were not scored on the same splits."""
+    out = []
+    if any(
+        r.get("val_adjusted", r["val_mean"]) != r["val_mean"] for r in rows
+    ):  # else: another finalist
+        adj = "; ".join(
+            f"top{r['rank']} {r.get('val_adjusted', r['val_mean'])} (ran on split(s) "
+            f"{', '.join(str(s + 1) for s in sorted(set(r['runs']['split'])))})"
+            for r in rows
+        )
+        out.append(
+            "\nThe models did not all run on the same splits (the budget ended), and one split can be "
+            "easier than another: the order and the groups use the validation score each model would "
+            f"have over all splits (least squares, model + split): {adj}."
+        )
+    if v.get("reference_splits"):
+        n = max(r["n_splits"] for r in ref_rows)
+        out.append(
+            f"\nThe verdict compares on the same splits: top1 ran on split "
+            f"{', '.join(str(s + 1) for s in v['reference_splits'])} of {n}, so the references are taken "
+            f"there ({v['best_reference']}: val {v['best_reference_val']}), not from the mean in the table below."
+        )
+    return out
 
 
 def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
@@ -607,7 +695,13 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
     if v["unequal_seeds"]:
         md.append(f"\nThe Top-K models have different numbers of runs: {v['seed_counts']} "
                   "(a run that failed is not counted; see `failed_runs` in leaderboard.json).")  # fmt: skip
-    md.append("\n## Reference baselines (same split(s))\n")
+    md += _splits_md(rows, ref_rows, v)
+    n_ref = max((r.get("n_splits", 1) for r in ref_rows), default=1)
+    md.append(
+        "\n## Reference baselines ("
+        + (f"mean over {n_ref} splits" if n_ref > 1 else "same split")
+        + ")\n"
+    )
     md.append("| model | val | test |\n|---|---|---|")
     for r in ref_rows:
         ts = _short(r["test"], task)
@@ -702,12 +796,12 @@ def _chance_md(v, data, top1_test: float) -> list:
         return []
     on_val = (
         f"its val {v['top1_val']} is at or within the noise ({v['val_noise']}) of the {base[0]} "
-        f"score {round(base[1], 5)}"
+        f"score {jsonsafe.tidy(base[1])}"
     )
     if test and top1_test > test[1] + v["test_noise"]:
         text = (
             f"**The validation part says little about top1:** {on_val}, but its test score "
-            f"{top1_test} is above the {test[0]} score {round(test[1], 5)} of the test part. The "
+            f"{top1_test} is above the {test[0]} score {jsonsafe.tidy(test[1])} of the test part. The "
             "network learned; the ranking, which uses validation only, is weak evidence here. "
             "Repeat with another --seed (another validation part) or rank on more splits "
             "(--cv-splits)."

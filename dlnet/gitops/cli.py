@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from ..cli_util import EXIT_FAIL, CliError
+from ..cli_util import EXIT_FAIL, CliError, command_line
 from ..project import check as research_check
 from ..project import experiments, promote, template
 from . import branch, commit, github, project, repo, resolve, versions, worktrees
@@ -210,7 +210,7 @@ def _run_project(args: Any) -> int:
             args,
             res,
             f"created research project {res['name']} at {res['path']} (package {res['package']})\n"
-            f"next: cd {res['path']} && "
+            f"next: {command_line('cd', res['path'])} && "
             + ("" if res["git"] else 'git init -b main && git add -A && git commit -m "start" && ')
             + 'pip install -e . && dlnet project exp new "..."',
         )
@@ -330,7 +330,12 @@ def _run_git_resolve(args: Any) -> int:
     rel = args.targets[0]
     if not args.choice:
         hunks = resolve.file_hunks(args.repo, rel)
-        _emit(args, {"path": rel, "hunks": hunks}, f"{rel}: {len(hunks)} conflict hunk(s)")
+        kind = resolve.kind_of(args.repo, rel)
+        say = f"{rel}: {len(hunks)} conflict hunk(s)"
+        if kind == "whole":
+            say = (f"{rel}: a binary file, or deleted on one side: take one side with "
+                   "--choice mine or --choice theirs")  # fmt: skip
+        _emit(args, {"path": rel, "kind": kind, "hunks": hunks}, say)
         return 0
     if args.hunk is not None:
         res = resolve.resolve_hunk(args.repo, rel, args.hunk, args.choice)

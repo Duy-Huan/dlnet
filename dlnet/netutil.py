@@ -130,6 +130,14 @@ def get_json(url: str, timeout: float = 15):
         return json.loads(r.read().decode("utf-8"))
 
 
+def final_url(url: str, timeout: float = 15) -> str:
+    """The address `url` ends at after its redirects (https only, as every request here)."""
+    if urllib.parse.urlsplit(url).scheme != "https":
+        raise urllib.error.URLError(f"only https URLs are fetched: {url}")
+    with _open(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}), timeout) as r:
+        return str(r.geturl())
+
+
 def get_text(url: str, timeout: float = 15) -> str:
     if urllib.parse.urlsplit(url).scheme != "https":
         raise urllib.error.URLError(f"only https URLs are fetched: {url}")

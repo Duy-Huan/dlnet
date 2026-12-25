@@ -298,7 +298,7 @@ def _hunks(text: str) -> tuple[list[str], list[dict[str, Any]]]:
     """Split a unified diff of one file into its header lines and hunks (`@@` blocks)."""
     head: list[str] = []
     hunks: list[dict[str, Any]] = []
-    for ln in text.splitlines():
+    for ln in text.removesuffix("\n").split("\n"):  # only there: a line may hold a form feed
         if ln.startswith("@@ "):
             hunks.append({"index": len(hunks), "header": ln, "lines": []})
         elif hunks:
@@ -350,7 +350,8 @@ def file_diff(path: Any, file: Any) -> dict[str, Any]:
     for h in hunks:
         if len(h["lines"]) > MAX_DIFF_LINES:
             h["lines"] = [*h["lines"][:MAX_DIFF_LINES], "... truncated"]
-    return base | {"binary": "Binary files" in text, "revertable": True, "hunks": hunks}
+    binary = not hunks and "Binary files" in text
+    return base | {"binary": binary, "revertable": True, "hunks": hunks}
 
 
 @guard
@@ -366,13 +367,14 @@ def revert(body: dict) -> dict[str, Any]:
     if body.get("hunk") is None:
         repo.run_git(root, ["restore", "--source=HEAD", "--staged", "--worktree", "--", rel])
         return {"file": rel, "reverted": "file"}
-    text, staged = _tracked_diff(root, rel)
-    head, hunks = _hunks(text)
+    _, staged = _tracked_diff(root, rel)
+    args = ["diff", *repo.PLAIN_DIFF, *(["--staged"] if staged else []), "--", rel]
+    head, hunks = _hunks(repo.git_bytes(root, args).stdout.decode("latin-1"))  # one letter per byte
     idx = int(body["hunk"])
     if not 0 <= idx < len(hunks):
         raise ServiceError(f"no such hunk: {idx}", error_id="E-ARGS-INVALID")
     args = ["apply", "-R", "--recount", *(["--index"] if staged else []), "-"]
-    repo.run_git(root, args, input_text=_patch(head, hunks[idx]))
+    repo.git_bytes(root, args, _patch(head, hunks[idx]).encode("latin-1"))
     return {"file": rel, "reverted": "hunk", "hunk": idx}
 
 
@@ -417,7 +419,7 @@ def conflicts(path: Any) -> dict[str, Any]:
     for rel in gres.list_conflicts(root):
         hunks = [{k: h[k] for k in ("index", "ours_label", "theirs_label", "ours", "theirs")}
                  for h in gres.file_hunks(root, rel)]  # fmt: skip
-        files.append({"path": rel, "hunks": hunks})
+        files.append({"path": rel, "kind": gres.kind_of(root, rel), "hunks": hunks})
     return {"merging": repo.status(root)["merging"], "files": files}
 
 

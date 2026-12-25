@@ -70,6 +70,17 @@ def as_service_error(exc: Exception) -> Any:
     return ServiceError(str(exc), error_id="E-GITOPS")
 
 
+def git_env() -> dict[str, str]:
+    """`child_env()` for git: no question on the terminal, and paths as they are. By default git writes
+    a name with a letter outside ASCII in quotes with escapes ("th\\303\\255 nghi..."), and no file has
+    that name: checks skipped it and commits failed. Settings the user passes this way stay."""
+    env = child_env()
+    n = int(env.get("GIT_CONFIG_COUNT") or 0)
+    env[f"GIT_CONFIG_KEY_{n}"], env[f"GIT_CONFIG_VALUE_{n}"] = "core.quotePath", "false"
+    env["GIT_CONFIG_COUNT"], env["GIT_TERMINAL_PROMPT"] = str(n + 1), "0"
+    return env
+
+
 def run_git(
     repo: Path | str,
     args: Sequence[str],
@@ -77,19 +88,28 @@ def run_git(
     check: bool = True,
     input_text: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run `git <args>` in `repo` using `cli_util.child_env()` with terminal prompts disabled."""
-    env = child_env()
-    env["GIT_TERMINAL_PROMPT"] = "0"
+    """Run `git <args>` in `repo`; the output as text with `\\n` line ends (bytes that are not UTF-8
+    become a replacement character: `git_bytes` keeps them)."""
+    data = None if input_text is None else input_text.encode("utf-8", "surrogateescape")
+    res = git_bytes(repo, args, data, check=check)
+    return subprocess.CompletedProcess(
+        res.args, res.returncode, _as_text(res.stdout), _as_text(res.stderr)
+    )
+
+
+def _as_text(raw: bytes) -> str:
+    return raw.decode("utf-8", errors="replace").replace("\r\n", "\n")
+
+
+def git_bytes(
+    repo: Path | str, args: Sequence[str], data: bytes | None = None, *, check: bool = True
+) -> subprocess.CompletedProcess[bytes]:
+    """Run `git <args>` in `repo` with `data` as its input; input and output are not changed."""
+    env = git_env()
     cmd = ["git", *args]
     try:
         res = subprocess.run(
-            cmd,
-            cwd=str(repo),
-            env=env,
-            input=input_text,
-            capture_output=True,
-            text=True,
-            check=False,
+            cmd, cwd=str(repo), env=env, input=data, capture_output=True, check=False
         )
     except FileNotFoundError:
         # on Windows the error has no filename: ask the PATH the child had
@@ -97,8 +117,9 @@ def run_git(
             raise
         raise GitNotInstalled(cmd) from None
     if check and res.returncode != 0:
-        msg = (res.stderr or res.stdout).strip() or f"git {' '.join(args)} failed"
-        raise GitError(msg, cmd=cmd, returncode=res.returncode, stderr=res.stderr)
+        err = _as_text(res.stderr)
+        msg = (err or _as_text(res.stdout)).strip() or f"git {' '.join(args)} failed"
+        raise GitError(msg, cmd=cmd, returncode=res.returncode, stderr=err)
     return res
 
 
@@ -168,14 +189,16 @@ def ahead_behind(repo: Path | str, upstream: str = "@{u}") -> tuple[int, int]:
 
 
 def changed_files(repo: Path | str) -> list[dict[str, str]]:
-    """List modified, staged, untracked, and conflicted files from `git status --porcelain`."""
-    out = run_git(repo, ["status", "--porcelain=v1", "-uall"]).stdout
+    """List modified, staged, untracked, and conflicted files from `git status --porcelain`; a renamed
+    file has its old name in `from`."""
+    entries = iter(run_git(repo, ["status", "--porcelain=v1", "-z", "-uall"]).stdout.split("\0"))
     rows: list[dict[str, str]] = []
-    for line in out.splitlines():
-        idx, wt, path = line[0], line[1], line[3:]
-        if " -> " in path:
-            path = path.split(" -> ", 1)[1]
-        rows.append({"path": path, "index": idx, "worktree": wt, "status": f"{idx}{wt}"})
+    for entry in entries:
+        if entry:
+            row = {"path": entry[3:], "index": entry[0], "worktree": entry[1], "status": entry[:2]}
+            if "R" in entry[:2] or "C" in entry[:2]:
+                row["from"] = next(entries)
+            rows.append(row)
     return rows
 
 
@@ -202,6 +225,10 @@ def status(repo: Path | str) -> dict[str, Any]:
     }
 
 
+# whatever the user has set for their own reading (a diff program, colours, no a/ b/ prefixes)
+PLAIN_DIFF = ("--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/")
+
+
 def diff(
     repo: Path | str,
     *,
@@ -211,9 +238,9 @@ def diff(
 ) -> str:
     """Return unified diff for working tree, staged changes, or a specific commit `rev`."""
     if rev:
-        args = ["show", "--format=", "--patch", rev]
+        args = ["show", "--format=", "--patch", *PLAIN_DIFF, rev]
     else:
-        args = ["diff", "--staged"] if staged else ["diff"]
+        args = ["diff", *PLAIN_DIFF, *(["--staged"] if staged else [])]
     if path:
         args += ["--", path]
     return run_git(repo, args).stdout

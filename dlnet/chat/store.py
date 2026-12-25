@@ -199,10 +199,13 @@ class ChatStore:
         return self._change(uid, pinned=bool(pinned))
 
     def update(self, uid: str, **settings: Any) -> Session:
-        """Change `provider`, `model`, `permission` or `effort`; unknown names are ignored."""
+        """Change `provider`, `model`, `permission` or `effort`; unknown names are ignored. Another
+        provider without a model starts with its default one: the model of the old one is not its own."""
         clean: dict[str, Any] = {}
         if "provider" in settings:
             clean["provider"] = normalize_provider(settings["provider"])
+            if clean["provider"] != self.get(uid).provider:
+                clean["model"] = ""
         if "model" in settings:
             clean["model"] = normalize_model(settings["model"])
         if "permission" in settings:
@@ -274,7 +277,8 @@ class ChatStore:
         f = self.path(uid, "messages.jsonl")
         out: builtins.list[dict[str, Any]] = []
         if f.is_file():
-            for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+            # not splitlines(): a message may hold U+2028 and other characters it takes for a line end
+            for line in f.read_text(encoding="utf-8", errors="replace").split("\n"):
                 with contextlib.suppress(ValueError):
                     record = json.loads(line)
                     if isinstance(record, dict):
@@ -349,7 +353,7 @@ class ChatStore:
                 chunk, cut = chunk + rest, len(chunk) + len(rest) - 1
         data = chunk[: cut + 1]
         events: builtins.list[dict[str, Any]] = []
-        for line in data.decode("utf-8", errors="replace").splitlines():
+        for line in data.decode("utf-8", errors="replace").split("\n"):
             with contextlib.suppress(ValueError):
                 event = json.loads(line)
                 if isinstance(event, dict):

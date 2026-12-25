@@ -94,6 +94,18 @@ def test_compare_explain(svc):
     assert "above_neighbour" in e3["facts"] and "params_order" not in e3["facts"]
 
 
+def test_explain_uses_the_score_behind_the_order_when_the_splits_differ(svc):
+    """BUG-061: the second model has the higher plain mean, from the easy split only."""
+    run = make_run(svc, "r-adj")
+    board = json.loads((run / "leaderboard.json").read_text())
+    board["top_k"][1].update(val_mean=0.95, val_adjusted=0.88)
+    (run / "leaderboard.json").write_text(json.dumps(board))
+    e = svc.call("dlnet_explain", {"package": "runs/r-adj/top1_cnn"})
+    assert e["facts"]["below_neighbour"]["gap"] == 0.02
+    rows = svc.call("dlnet_leaderboard", {"run": "runs/r-adj"})["top_k"]
+    assert rows[1]["val_adjusted"] == 0.88 and "val_adjusted" not in rows[0]
+
+
 def test_explain_objective_warning_and_no_win(svc):
     make_run(
         svc,
@@ -384,8 +396,9 @@ def test_train_result_comes_from_result_json(svc):
 def test_report_final_writes_result_json(tmp_path, monkeypatch):
     import torch
 
-    class Tr:
+    class Tr:  # like the real Trainer: a model and the device it runs on
         model = torch.nn.Linear(3, 2)
+        device = torch.device("cpu")
 
         def evaluate(self, split):
             return {"score": float("nan") if split == "va" else 0.5}
@@ -393,7 +406,10 @@ def test_report_final_writes_result_json(tmp_path, monkeypatch):
     monkeypatch.setenv("DLNET_TRACK", str(tmp_path))
     core.report_final(Tr())
     res = json.loads((tmp_path / "result.json").read_text())
+    env = res.pop("env")  # what `dlnet pack` reads to choose the tolerance of a number
     assert res == {"val": {"score": None}, "test": {"score": 0.5}, "params": 8}
+    assert env["device"] == "cpu" and env["threads"] == torch.get_num_threads()
+    assert env["torch"] == torch.__version__ and env["gpu"] is None
     assert trials.read_metrics(tmp_path)["final"]["test"] == {"score": 0.5}
 
 

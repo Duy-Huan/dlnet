@@ -28,6 +28,8 @@ import time
 
 import numpy as np
 
+from . import jsonsafe
+
 SAMPLE = 8  # candidates timed
 
 
@@ -265,7 +267,7 @@ def text(p: dict) -> str:
     if p["reference"]:
         b = p["reference"][0]
         out.append(
-            f"  to beat: {b['name']} val {b['val']:.4f}, test {b['test']:.4f} (classical, measured now)"
+            f"  to beat: {b['name']} val {jsonsafe.score_text(b['val'])}, test {jsonsafe.score_text(b['test'])} (classical, measured now)"
         )
     if "papers" in p:
         out.append(
@@ -302,6 +304,6 @@ def run(args) -> int:
         from pathlib import Path
 
         Path(args.save).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.save).write_text(dumps(p, indent=2))
+        Path(args.save).write_text(dumps(p, indent=2), encoding="utf-8")
     print(dumps(p, indent=2) if args.json else text(p))
     return 0

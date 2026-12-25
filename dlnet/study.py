@@ -31,7 +31,9 @@ import time
 from pathlib import Path
 
 from . import jsonsafe, manifest, standalone, study_stats, study_variants
+from .project.manifest import file_digests
 from .service import NAME, ServiceError
+from .sharedlock import Busy, SharedLock
 from .trials import FINAL, IGNORE, Trials, _read, _write
 from .zoo import core, cost
 
@@ -59,7 +61,8 @@ class Studies:
     def __init__(self, trials: Trials):
         self.trials, self.ws = trials, trials.ws
         self.dir = self.ws.root / DIR
-        self.lock = threading.RLock()
+        what = "the list of studies and benchmarks"
+        self.lock = SharedLock(self.ws.root / "jobs" / ".studies.lock", what)
         self._drivers: dict[str, threading.Thread] = {}
         self.poll = 2.0
 
@@ -175,27 +178,70 @@ class Studies:
                 "E-PATH-REFUSED",
             )
         d = self.dir / name
+        digests = self._digests(data_rel, hp)
         with self.lock:
             old = _read(d / "state.json")
             if old is not None:
                 if old["key"] != key:
                     raise _bad(f"study {name!r} was made with other settings: choose another --name, or "
                                "leave --name out to get a study of these settings", "E-EXISTS")  # fmt: skip
-                if old["status"] in ("failed", "cancelled"):
-                    for it in old["items"]:  # asked again on purpose: try what did not finish
-                        if it["error"] or (it["trial"] and old["status"] == "cancelled"):
-                            it.update(error=None, attempts=0)
-                    old.update(status="running", error=None, finished=None)
-                    _write(d / "state.json", old)
+                self._same_data(old, digests, "--name")
+                self._retry(d, old)
             else:
                 self._create(
-                    d, name, key, src, cfg, plan, data_rel, hp, seeds, max_variants, only, slots
+                    d,
+                    name,
+                    key,
+                    src,
+                    cfg,
+                    plan,
+                    data_rel,
+                    hp,
+                    seeds,
+                    max_variants,
+                    only,
+                    slots,
+                    digests,
                 )
         if driver:
             self._drive(name)
         return self.get(name)
 
-    def _create(self, d, name, key, src, cfg, plan, data_rel, hp, seeds, max_variants, only, slots):
+    def _digests(self, data_rel: str, hp: dict) -> dict:
+        """The sha256 of the data file and of the ground-truth file of a study."""
+        gt = hp.get("gt")
+        return file_digests(data=self.ws.path(data_rel), gt=self.ws.path(gt) if gt else None)
+
+    @staticmethod
+    def _same_data(old: dict, digests: dict, flag: str) -> None:
+        """Refuse to go on with (or to show again) results that were made on another version of the data."""
+        before = old.get("data_sha256") or {}
+        changed = [k for k in digests if k in before and before[k] != digests[k]]
+        if changed:
+            names = " and ".join(
+                old["data"] if k == "data" else old["hparams"]["gt"] for k in changed
+            )
+            raise _bad(f"{names} changed since {old['id']!r} started (its results are those of the old file). "
+                       f"Old and new results are never mixed: choose another {flag}", "E-EXISTS")  # fmt: skip
+
+    def _retry(self, d: Path, s: dict) -> None:
+        """The same command after a failure or a cancel, so on purpose: what did not finish is tried
+        again (the cause may have passed: a full disk, a busy GPU); what finished is kept."""
+        if s["status"] not in ("failed", "cancelled"):
+            return
+        for it in s["items"]:
+            if it["trial"] and self.trials.get(it["trial"])["status"] == "failed":
+                it.update(trial=None, error=None, attempts=0)
+            elif it["error"] or (it["trial"] and s["status"] == "cancelled"):
+                it.update(error=None, attempts=0)
+        for n in s.get("nets", []):  # a benchmark: "no learning rate of the grid trained"
+            if n["kind"] != "reference":
+                n.pop("error", None)
+        s.update(status="running", error=None, finished=None)
+        _write(d / "state.json", s)
+
+    def _create(self, d, name, key, src, cfg, plan, data_rel, hp, seeds, max_variants, only, slots,
+                digests):  # fmt: skip
         shutil.rmtree(
             d, ignore_errors=True
         )  # a folder without state.json is a build that was cut short
@@ -210,7 +256,7 @@ class Studies:
                  for s in range(seeds) for i in ids]  # fmt: skip
         state = {"id": name, "kind": "ablate", "key": key, "created": time.time(), "status": "running",
                  "error": None, "finished": None, "package": plan["package"], "data": data_rel,
-                 "hparams": hp, "seeds": plan["seeds"], "slots": max(1, int(slots)),
+                 "data_sha256": digests, "hparams": hp, "seeds": plan["seeds"], "slots": max(1, int(slots)),
                  "epochs": plan["epochs"], "ranked_epochs": plan["ranked_epochs"],
                  "original": plan["original"], "max_variants": max_variants, "only": sorted(only or []),
                  "variants": [{k: v for k, v in x.items() if k != "spec"} for x in vs], "items": items}  # fmt: skip
@@ -263,38 +309,44 @@ class Studies:
 
     def advance(self, name: str) -> dict:
         """Start what can start, resume what was lost, notice what ended, finish the study."""
-        with self.lock:
-            d = self.path(name)
-            s = _read(d / "state.json")
-            if s["status"] != "running":
-                return s
-            hp = {k: v for k, v in s["hparams"].items() if k in HP_KEYS}
-            live = 0
-            for it in s["items"]:
-                if not it["trial"]:
-                    continue
-                t = self.trials.get(it["trial"])
-                if t["status"] not in FINAL:
-                    live += 1
-                elif t["status"] in ("lost", "cancelled"):
-                    it["attempts"] += 1
-                    if it["attempts"] >= MAX_ATTEMPTS:
-                        it["error"] = f"the trial was stopped {it['attempts']} times"
-                    elif (self.trials.path(it["trial"]) / "last.pt").exists():
-                        self.trials.resume(it["trial"])
-                        live += 1
-                    else:
-                        it["trial"] = None  # no checkpoint: it is trained again from the start
-            for it in s["items"]:
-                if live >= s["slots"]:
-                    break
-                if not it["trial"] and not it["error"]:
-                    live += self._begin(d, s, it, hp)
-            self._settle(s)
-            _write(d / "state.json", s)
-            if s["status"] != "running":
-                self.export(name)
+        try:
+            with self.lock:
+                return self._advance(name)
+        except Busy:  # another server moves the studies on right now: what it wrote last
+            return _read(self.path(name) / "state.json")
+
+    def _advance(self, name: str) -> dict:
+        d = self.path(name)
+        s = _read(d / "state.json")
+        if s["status"] != "running":
             return s
+        hp = {k: v for k, v in s["hparams"].items() if k in HP_KEYS}
+        live = 0
+        for it in s["items"]:
+            if not it["trial"]:
+                continue
+            t = self.trials.get(it["trial"])
+            if t["status"] not in FINAL:
+                live += 1
+            elif t["status"] in ("lost", "cancelled"):
+                it["attempts"] += 1
+                if it["attempts"] >= MAX_ATTEMPTS:
+                    it["error"] = f"the trial was stopped {it['attempts']} times"
+                elif (self.trials.path(it["trial"]) / "last.pt").exists():
+                    self.trials.resume(it["trial"])
+                    live += 1
+                else:
+                    it["trial"] = None  # no checkpoint: it is trained again from the start
+        for it in s["items"]:
+            if live >= s["slots"]:
+                break
+            if not it["trial"] and not it["error"]:
+                live += self._begin(d, s, it, hp)
+        self._settle(s)
+        _write(d / "state.json", s)
+        if s["status"] != "running":
+            self.export(name)
+        return s
 
     def _settle(self, s: dict) -> None:
         """Fail the study when the original cannot train; finish it when every item is decided."""

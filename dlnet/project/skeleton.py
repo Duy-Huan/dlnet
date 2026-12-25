@@ -169,6 +169,7 @@ from __future__ import annotations
 
 import json
 import random
+import time
 from pathlib import Path
 from typing import Any
 
@@ -198,8 +199,9 @@ def _device(name: str) -> torch.device:
 def _prepare(root: Path, cfg: dict[str, Any], device: torch.device):  # type: ignore[no-untyped-def]
     x, y = load_arrays(root, cfg)
     idx = split_indices(len(y), read_splits(root, cfg))
-    mean = x[idx["train"]].mean(axis=0)
-    std = x[idx["train"]].std(axis=0) + 1e-6  # statistics of the training rows only
+    rows = x[idx["train"]]  # statistics of the training rows only
+    mean, std = rows.mean(axis=0), rows.std(axis=0)
+    std[np.ptp(rows, axis=0) == 0] = 1.0  # a column that never changes there keeps its unit
     xt = torch.from_numpy((x - mean) / std).to(device)
     yt = torch.from_numpy(y).to(device)
     return xt, yt, idx
@@ -238,7 +240,7 @@ def train(
     run_dir.mkdir(parents=True, exist_ok=True)
     runinfo.write_config(run_dir, cfg)
     runinfo.explog.update_row(root / runinfo.LOG, exp_id, status="running")
-    val_acc = 0.0
+    val_acc, began = 0.0, time.perf_counter()
     # with MLFLOW_TRACKING_URI set the same rows go to that server; without it `track` does nothing
     with (
         mlflow_log.project_run(run_dir, **runinfo.mlflow_run(root, cfg, state)) as track,
@@ -268,6 +270,8 @@ def train(
     return runinfo.finish_run(
         root, exp_id, cfg=cfg, state=state, metrics={"val_acc": val_acc}, folder=run_dir,
         mlflow=track.url,
+        env={"device": dev.type, "threads": torch.get_num_threads(), "torch": torch.__version__,
+             "cuda": torch.version.cuda, "seconds": round(time.perf_counter() - began, 3)},
     )
 
 
@@ -367,11 +371,19 @@ def _root(args: argparse.Namespace) -> Path:
     return Path(args.root).resolve()
 
 
+def _numbers(text: str) -> list[int]:
+    """`1` or `1,2,3` (the way `dlnet exp train --seeds` takes them)."""
+    try:
+        return [int(n) for n in text.removesuffix(",").split(",")]
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is no seed: use 1 2 3 or 1,2,3") from None
+
+
 def _parser(prog: str, text: str) -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog=prog, description=text)
     ap.add_argument("exp_id", help="experiment ID, for example E001")
     ap.add_argument("--root", default=".", help="project folder (default: .)")
-    ap.add_argument("--seeds", type=int, nargs="+", metavar="N",
+    ap.add_argument("--seeds", type=_numbers, nargs="+", metavar="N",
                     help="seeds (default: `seeds` of the config; compare experiments on the same ones)")
     ap.add_argument("--device", help="auto (default: `train.device` of the config), cuda or cpu")
     return ap
@@ -381,7 +393,8 @@ def _seeds(args: argparse.Namespace) -> list[int]:
     from .lib import runinfo
 
     cfg = runinfo.load_config(_root(args), args.exp_id)
-    return runinfo.seeds_of({"seeds": args.seeds} if args.seeds else cfg)
+    chosen = [n for part in args.seeds or [] for n in part]
+    return runinfo.seeds_of({"seeds": chosen} if chosen else cfg)
 
 
 def _summary(exp_id: str, runs: list[dict[str, Any]]) -> str:
@@ -519,9 +532,11 @@ A long-running research project made with DLNet (`dlnet project new`). Read this
   recorded on that server and the `mlflow` cell of the log links it; without it nothing changes.
 - Look at the test split once, with `scripts/eval.py`, after the model is fixed.
 - A number in the paper must trace to a log row: ID, commit, data hash.
-- The order of an experiment: edit and commit (config and code), `dlnet project check` and
-  `python -m pytest -q`, train every seed, commit the log row the training wrote,
-  `dlnet exp validate E0NN`. Only a result better than the seed noise merges into main.
+- The order of an experiment: edit and commit (config and code), `dlnet exp check E0NN` (the tests
+  and `dlnet project check`), train every seed, commit the log row the training wrote,
+  `dlnet exp validate E0NN`. Without a shell the MCP tool `dlnet_experiment` does each of them:
+  action `commit`, action `check`, action `train`, action `commit`, action `validate`.
+  Only a result better than the seed noise merges into main.
 - Fix the number of seeds before you see a result: with 3 only a large, steady gain passes; use 5
   or more when a training is short (`seeds` in `configs/base.yaml`, the baseline too).
 - Project memory lives in `.agents/memory.md`: add decisions and dead ends there.

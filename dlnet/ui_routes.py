@@ -8,7 +8,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from . import __version__, cli_schema, exp_service, mcp_tools, ui_examples, ui_toolbox
+from . import __version__, cli_schema, exp_service, mcp_tools, start_flow, ui_examples, ui_toolbox
 from . import projects_service as ps
 from .ui_app import browse, reveal
 from .ui_state import load_state, mcp_settings, save_mcp_settings
@@ -51,9 +51,31 @@ def _api_doctor(app, q, body):
     return doctor.report(doctor.run_checks(smoke=False, offline=q.get("offline") == "1"))
 
 
+def _api_table(app, q, body):
+    """The columns of a table, and what the first rows hold in one of them, read like a design reads
+    the file: the page had its own reader, which saw other columns (quotes, a long header)."""
+    from . import cli_tools, core
+
+    path = app.ws.path(q.get("path", ""), must_exist=True)
+    if path.suffix.lower() not in (".csv", ".tsv") or app.ws.private(path):
+        raise ValueError(f"{path.name} is not a table (.csv, .tsv)")
+    columns = cli_tools._csv_columns(path)
+    out: dict[str, Any] = {"columns": columns}
+    if q.get("column") in columns:
+        name = q["column"]
+        cells = core.read_table(path, nrows=200, dtype={name: str})[name].dropna()
+        found = list(dict.fromkeys(cells))
+        out["sample"] = {"rows": len(cells), "distinct": len(found), "sample": found[:5]}
+    return out
+
+
 _GET_ROUTES = {
     "/api/doctor": _api_doctor,
+    "/api/table": _api_table,
     "/api/state": _api_state,
+    "/api/start": lambda app, q, body: start_flow.state(app),
+    "/api/start/checks": lambda app, q, body: start_flow.checks(),
+    "/api/start/samples": lambda app, q, body: start_flow.samples(),
     "/api/browse": lambda app, q, body: browse(q.get("path"), bool(q.get("files"))),
     "/api/overview": lambda app, q, body: app.overview(),
     "/api/jobs": lambda app, q, body: {"jobs": app.jobs()},
@@ -80,6 +102,8 @@ _GET_ROUTES = {
 
 
 _POST_ROUTES = {
+    "/api/start/profile": lambda app, q, body: start_flow.profile(app, body),
+    "/api/start/run": lambda app, q, body: start_flow.run(app, body),
     "/api/job/cancel": lambda app, q, body: app.cancel(str(body["id"])),
     "/api/command": lambda app, q, body: app.command(str(body["command"]), body.get("values") or {}),
     "/api/import": lambda app, q, body: app.import_file(

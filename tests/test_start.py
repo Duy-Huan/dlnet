@@ -101,3 +101,69 @@ def test_samples_are_deterministic(tmp_path):
     a = np.load(samples.make("image_classification", tmp_path / "a").path)
     b = np.load(samples.make("image_classification", tmp_path / "b").path)
     assert all(np.array_equal(a[k], b[k]) for k in a.files)
+
+
+# --- the functions the dashboard shares with `dlnet start` --------------------------------------
+
+
+def test_proposal_is_the_one_budget_and_search_of_start():
+    from dlnet import start
+
+    s = start.proposal(True)
+    assert (s["budget"], s["topk"], s["search"]) == ("1m", 2, start.SAMPLE_SEARCH)
+    own = start.proposal(False)
+    assert (own["budget"], own["topk"], own["search"]) == ("5m", 3, [])
+    assert start.proposal(True, "40ep")["budget"] == "40ep"
+    assert start.proposal(False)["search"] is not start.SAMPLE_SEARCH  # a copy
+
+
+def test_design_argv_matches_what_start_runs(tmp_path):
+    from dlnet import start
+
+    plan = start.proposal(True, "40ep")
+    argv = start.design_argv(plan, tmp_path / "d.csv", "y", tmp_path / "run")
+    assert argv[:9] == ["design", "--data", str(tmp_path / "d.csv"), "--budget", "40ep",
+                        "--topk", "2", "--out", str(tmp_path / "run")]  # fmt: skip
+    assert argv[-2:] == ["--target", "y"] and "--per-family" in argv
+    assert "--target" not in start.design_argv(plan, tmp_path / "d.npz", None, tmp_path / "r")
+
+
+def test_health_verdict_words_and_blocking_checks():
+    from dlnet import start
+
+    ok, warn, bad = ({"status": s} for s in ("ok", "warn", "fail"))
+    assert start.health_verdict([ok]) == "ok"
+    assert start.health_verdict([ok, warn]) == "ok, with warnings"
+    assert start.health_verdict([ok, warn, bad]) == "failed"
+    assert start.failed_checks([ok, warn, bad]) == [bad]
+    assert start.health()  # the same list as `dlnet doctor --offline --no-smoke`
+
+
+def test_sample_catalog_lists_every_sample_with_its_description():
+    from dlnet import start
+
+    cat = start.sample_catalog()
+    assert [c["plugin"] for c in cat] == sorted(samples.SAMPLES)
+    assert all(c["what"] for c in cat)
+
+
+def test_resolve_data_for_a_sample_and_for_own_files(tmp_path):
+    from dlnet import start
+
+    path, target, what, plugin = start.resolve_data(None, None, "tabular", tmp_path)
+    assert (plugin, target) == ("tabular", "y") and what.startswith("built-in sample:")
+    p2, t2, w2, pl2 = start.resolve_data(str(path), "y", "tabular", tmp_path)
+    assert (p2, t2, pl2) == (path, "y", "tabular") and w2.startswith("your file")
+    with pytest.raises(CliError) as e:
+        start.resolve_data(str(path), None, "tabular", tmp_path)
+    assert e.value.error_id == "E-TARGET-MISSING"
+
+
+def test_plugin_meaning_is_filled_for_every_plugin_and_start_prints_it(capsys, tmp_path):
+    from dlnet import start
+
+    for name in plugins._registry():
+        m = start.plugin_meaning(name)
+        assert m.startswith("learns ") and "reads " in m and "keeps each" in m, name
+    cli.main(["start", "--sample", "tabular", "--out", str(tmp_path / "r"), *FAST])
+    assert "it means: learns classification" in capsys.readouterr().out

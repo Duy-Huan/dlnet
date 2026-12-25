@@ -41,27 +41,34 @@ def commit(
     files: Sequence[str] | None = None,
     all_files: bool = False,
 ) -> dict[str, Any]:
-    """Stage selected files (or all files, or use already-staged files) and commit."""
+    """Stage selected files (or all files, or use already-staged files) and commit. With `files` only
+    those are committed: what was staged before stays staged (git commits a merge as a whole)."""
     root = repo_root(repo)
     guard.check_agent_write(root, "commit")
     msg = message.strip()
     if not msg:
         raise GitError("commit message must not be empty")
-    if conflicts := status(root)["conflicts"]:
+    st = status(root)
+    if conflicts := st["conflicts"]:
         raise GitError(
             "cannot commit in an unresolved merge; conflicted file(s): "
             + ", ".join(conflicts)
             + "; fix them with `dlnet git resolve`, then finish the merge with "
             "`dlnet git resolve --complete`"
         )
+    only: list[str] = []
     if files:
         run_git(root, ["add", "--", *files])
+        if not st["merging"]:
+            old = [f["from"] for f in st["changed"] if f["path"] in files and "from" in f]
+            only = ["--", *files, *old]
     elif all_files:
         run_git(root, ["add", "-A"])
-    staged = run_git(root, ["diff", "--cached", "--name-only"]).stdout.splitlines()
+    names = run_git(root, ["diff", "--cached", "--name-only", "--no-renames", "-z", *only]).stdout
+    staged = [name for name in names.split("\0") if name]
     if not staged:
         raise GitError("nothing staged to commit; select files or pass all_files=True")
-    run_git(root, ["commit", "-m", msg])
+    run_git(root, ["commit", "-m", msg, *only])
     sha = run_git(root, ["rev-parse", "HEAD"]).stdout.strip()
     return {
         "hash": sha,

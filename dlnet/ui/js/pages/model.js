@@ -1,6 +1,6 @@
 import { api, fileUrl, tool } from "../api.js";
 import { act, copy, crumbs, head, importFromComputer, kv, modal, toast } from "../components.js";
-import { DATA_EXT, bytes, count, ext, fmt, h, put, t } from "../core.js";
+import { DATA_EXT, bytes, count, ext, fmt, h, isTable, put, t } from "../core.js";
 import { csvColumns, guessTarget } from "../forms.js";
 
 export async function viewModel(main, path) {
@@ -31,7 +31,7 @@ export async function viewModel(main, path) {
     // the options of train.py: the target column of a table, the ground truth of a hyperspectral cube, epochs, seed, device
     const o = { data, target: "", gt: "", epochs: "", seed: "", device: "auto" };
     const fields = [];
-    if (ext(data) === ".csv") {
+    if (isTable(data)) {
       let cols = [];
       try { cols = await csvColumns(data); } catch (e) { toast(e.message); return; }
       o.target = guessTarget(cols);

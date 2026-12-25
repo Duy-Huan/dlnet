@@ -13,9 +13,7 @@ from dlnet import cli, errors, mcp_server, mcp_tools, service
 from dlnet.cli_util import CliError
 
 PKG = Path(errors.__file__).parent
-FORWARDED = (
-    "forwarded"  # `CliError(..., error_id=e.error_id)`: the id the caught ServiceError names
-)
+FORWARDED = "forwarded"  # `CliError(..., error_id=e.error_id)`: the id the caught error names
 
 
 def _raise_sites(name: str):
@@ -51,6 +49,7 @@ SELF_CONTAINED = {
     "inference.py",
     "unfold.py",
     "array_data.py",
+    "gan_data.py",
     "hsi_data.py",
     "hsi_sr_data.py",
 }
@@ -104,7 +103,8 @@ def test_the_cli_gives_a_next_step_to_the_messages_of_the_self_contained_modules
 
 
 def test_service_error_ids_are_catalogued():
-    bad = [(f, ln, e) for f, ln, e in _raise_sites("ServiceError") if e and e not in errors.CATALOG]
+    known = (*errors.CATALOG, FORWARDED)  # the id of a CliError: the test above covers its site
+    bad = [(f, ln, e) for f, ln, e in _raise_sites("ServiceError") if e and e not in known]
     assert not bad, bad
 
 

@@ -12,7 +12,7 @@ pytest.importorskip("torch")
 import torch
 
 from dlnet import cli, zoo
-from dlnet.zoo import core, presets, space
+from dlnet.zoo import core, cost, presets, space
 
 PROBE = {
     "vec": (16,),
@@ -88,6 +88,8 @@ def test_every_op_builds_runs_and_trains_on_every_kind_it_declares(name, kind):
     dims = _probe(name, kind)
     info = zoo.check(spec, kind, dims)
     m = zoo.build_model(_cfg(spec, kind, dims))
+    # the cost model measures every candidate of a design: no op may stop it (BUG-057)
+    assert cost.model_cost(m, dims, kind=kind)["params"] == zoo.count_params(m)
     out = m(_input(kind, dims))
     assert out.shape == (2, 3)
     out.sum().backward()

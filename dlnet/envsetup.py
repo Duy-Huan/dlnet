@@ -59,6 +59,7 @@ def _run(cmd: list[str], timeout: float = 30, env: dict | None = None) -> tuple[
             cmd,
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=timeout,
             env=cli_util.child_env() if env is None else env,
             check=False,

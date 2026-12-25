@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from . import exp, service
+from .cli_util import command_line
 from .exp import locks
 from .gitops import guard, project, repo
 from .service import ServiceError
@@ -35,7 +36,7 @@ APPROVAL_TTL = 600.0  # seconds an allowed call stays valid
 PENDING_TTL = 3600.0  # seconds a request waits for the user
 APPROVALS_FILE = "exp-approvals.state"  # next to the project registry (`~/.dlnet/`)
 GUARDED = ("merge", "close")  # actions that change main
-LONG = ("train", "validate", "merge")  # actions that run the project's code: jobs
+LONG = ("check", "train", "validate", "merge")  # actions that run the project's code: jobs
 
 
 def _fail(exc: Exception) -> ServiceError:
@@ -130,7 +131,7 @@ def update(path: Path | str, exp_id: str) -> dict[str, Any]:
         res["next"] = (
             "resolve the conflicts in the experiment's worktree "
             f"({res['path']}): open the files below, keep what is right, then "
-            f"`dlnet git resolve --repo {res['path']} --complete`; nothing was resolved for you"
+            f"`{command_line('dlnet', 'git', 'resolve', '--repo', res['path'], '--complete')}`; nothing was resolved for you"
         )
     return res
 
@@ -158,14 +159,14 @@ def submit(
     jobs: service.Jobs, path: Path | str, action: str, body: dict[str, Any], *,
     agent_level: str | None = None, allowed: bool = False,
 ) -> service.Job:  # fmt: skip
-    """Queue `dlnet exp <action>` for `train`, `validate` or `merge` as a job (log: the output of
+    """Queue `dlnet exp <action>` for `check`, `train`, `validate` or `merge` as a job (log: the output of
     the training, or one line per gate step, the project's pytest output stays in the report; cancel
     kills it). The job writes its report to a file named in `extra["report"]`.
 
     Who the job runs as: a `merge` that a person asked for (`agent_level` None), or that the user
     allowed (`allowed`), runs as a person (the agent session variables are removed: the decision
     was made). Everything else an agent asks for keeps the agent session and the caller's level
-    (`agent_level`, "" when unknown): `train` and `validate` run the project's own code, which an
+    (`agent_level`, "" when unknown): `check`, `train` and `validate` run the project's own code, which an
     agent writes, so a `conftest.py` there must not be able to act as a person. A person's `validate` is
     theirs."""
     if action not in LONG:

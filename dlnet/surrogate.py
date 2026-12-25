@@ -93,8 +93,10 @@ class Surrogate:
         """datasets: [{"phi": [...], "candidates": [{"x": [...], "val": v}, ...]}, ...]."""
         import torch
 
+        from . import core
+
         X, g, y = self._rows(datasets)
-        self.mu, self.sd = X.mean(0), X.std(0) + 1e-6
+        self.mu, self.sd = X.mean(0), core.spread(X)
         Xt = torch.tensor((X - self.mu) / self.sd, dtype=torch.float32)
         pairs = [(j, k) for gi in np.unique(g) for j in np.flatnonzero(g == gi)
                  for k in np.flatnonzero(g == gi) if y[j] > y[k]]  # fmt: skip

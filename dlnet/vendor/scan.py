@@ -14,6 +14,7 @@ SKIP_DIRS = {"lib", "runs", "node_modules", "__pycache__", "venv", "env", "build
 class Usage:
     scanned_files: int = 0
     uses: set[tuple[str, str]] = field(default_factory=set)  # (package, attribute)
+    unread: list[str] = field(default_factory=list)  # files with code Python cannot parse
 
 
 def known_packages() -> set[str]:
@@ -24,10 +25,10 @@ def known_packages() -> set[str]:
 
 
 def _notebook_code(path: Path) -> list[str]:
-    try:
-        cells = json.loads(path.read_text(encoding="utf-8")).get("cells", [])
-    except (ValueError, AttributeError):
-        return []
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(doc, dict):
+        raise TypeError("not a notebook")
+    cells = doc.get("cells", [])
     out = []
     for cell in cells:
         if cell.get("cell_type") != "code":
@@ -43,11 +44,9 @@ def _notebook_code(path: Path) -> list[str]:
 
 
 def uses_in_source(source: str, known: set[str]) -> set[tuple[str, str]]:
-    """(package, attribute) pairs a Python source takes from `lib` or `dlnet.toolbox`."""
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return set()
+    """(package, attribute) pairs a Python source takes from `lib` or `dlnet.toolbox`; a source that
+    is not Python raises SyntaxError."""
+    tree = ast.parse(source)
     alias: dict[str, str] = {}
     uses: set[tuple[str, str]] = set()
     nodes = list(ast.walk(tree))
@@ -101,10 +100,17 @@ def scan_project(project: Path) -> Usage:
         if any(p in SKIP_DIRS or p.startswith(".") for p in rel[:-1]):
             continue
         usage.scanned_files += 1
-        if path.suffix == ".py":
-            chunks = [path.read_text(encoding="utf-8", errors="replace")]
-        else:
-            chunks = _notebook_code(path)
+        try:
+            if path.suffix == ".py":
+                chunks = [path.read_text(encoding="utf-8", errors="replace")]
+            else:
+                chunks = _notebook_code(path)
+        except (ValueError, TypeError) as exc:  # a notebook that is not JSON
+            usage.unread.append(f"{'/'.join(rel)}: {exc}")
+            continue
         for chunk in chunks:
-            usage.uses |= uses_in_source(chunk, known)
+            try:
+                usage.uses |= uses_in_source(chunk, known)
+            except (SyntaxError, ValueError) as exc:  # ValueError: a null byte
+                usage.unread.append(f"{'/'.join(rel)}: {exc}")
     return usage

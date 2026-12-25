@@ -105,14 +105,14 @@ def build_prompt(card, context, objective, cands, kind, n_proposals=3, results=N
 def run(cmd: str, prompt: str, timeout: float = 120.0) -> str:
     with tempfile.TemporaryDirectory() as tmp:
         pf = Path(tmp) / "prompt.txt"
-        pf.write_text(prompt)
+        pf.write_text(prompt, encoding="utf-8")
         args = [
             a.replace("{prompt_file}", str(pf)).replace("{prompt}", prompt)
             for a in shlex.split(cmd)
         ]
         uses_arg = "{prompt_file}" in cmd or "{prompt}" in cmd
         p = subprocess.run(
-            args, input=None if uses_arg else prompt, capture_output=True, text=True,
+            args, input=None if uses_arg else prompt, capture_output=True, encoding="utf-8", errors="replace",
             timeout=timeout, check=False, env=cli_util.child_env(),
             cwd=tmp,  # not the workspace: what the agent writes cannot land in the user's folder
         )  # fmt: skip

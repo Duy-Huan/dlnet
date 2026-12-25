@@ -29,7 +29,6 @@ from pathlib import Path
 from . import service, trials
 from .gitops import guard
 from .mcp_schema import (  # noqa: F401 - the declarative half lives in mcp_schema; names kept for callers
-    BUDGET,
     DIAGRAM_LIMIT,
     INSTRUCTIONS,
     MAX_EPOCHS,
@@ -46,7 +45,7 @@ from .mcp_tools_files import FileTools, _open  # noqa: F401 - _open: tests patch
 from .mcp_tools_lab import LabTools
 from .mcp_tools_skills import SkillTools
 from .mcp_tools_toolbox import ToolboxTools
-from .mcp_util import _bound, _pm, _seconds  # noqa: F401 - names kept for callers
+from .mcp_util import _bound, _budget, _pm, _seconds  # noqa: F401 - names kept for callers
 from .netutil import (  # noqa: F401 - the SSRF-safe opener lives in netutil; names kept for callers
     _fetch_opener,
     _HttpsOnlyRedirect,
@@ -68,13 +67,14 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
         self.max_seconds = _seconds(max_budget)
         # the epoch limit: the server's own when it is given in epochs, else a fixed ceiling (an epoch
         # budget has no wall clock, so a wall-clock limit alone would not bound it)
-        m = BUDGET.match(str(max_budget).strip().lower())
-        self.max_epochs = int(float(m.group(1))) if m and m.group(2) == "ep" else MAX_EPOCHS
+        value, mode = _budget(max_budget)
+        self.max_epochs = int(value) if mode == "work" else MAX_EPOCHS
         self._ws: service.Workspace | None = None
         self._jobs: service.Jobs | None = None
         self._trials = None
         self._sweeps = None
         self._studies = None
+        self._benchmarks = None
         self._colab = None
         self._lock = threading.Lock()  # workspace / jobs creation
         self._torch = threading.Lock()  # one in-process torch tool at a time
@@ -135,6 +135,16 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
             if self._studies is None:
                 self._studies = Studies(tr)
             return self._studies
+
+    @property
+    def benchmarks(self):
+        from .benchmark import Benchmarks
+
+        tr = self.trials
+        with self._lock:
+            if self._benchmarks is None:
+                self._benchmarks = Benchmarks(tr)
+            return self._benchmarks
 
     def close(self) -> None:
         if self._colab is not None:
@@ -205,8 +215,9 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
 
     def tool_profile(self, a, progress, cancelled):
         with self._torch:
-            p, _, prof, card = self._prepare(a)
-        return {"plugin": p.name, "profile": _bound(prof), "data_card": _bound(card)}
+            p, data, prof, card = self._prepare(a)
+        return {"plugin": p.name, "profile": _bound(prof), "data_card": _bound(card),
+                "warnings": list(data.get("warnings") or [])}  # fmt: skip
 
     def tool_candidates(self, a, progress, cancelled):
         from . import advisor, seeds
@@ -318,11 +329,11 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
         if job.kind == "design":
             return self._board(ws.path(job.out))
         if job.kind == "plan":
-            return {"plan": json.loads(ws.path(job.extra["plan"]).read_text())}
+            return {"plan": json.loads(ws.path(job.extra["plan"]).read_text(encoding="utf-8"))}
         if job.kind == "train":
             return {"package": job.extra.get("package"), **self._train_result(job)}
         log = (
-            (self.jobs.log_path(job).read_text(errors="replace"))
+            (self.jobs.log_path(job).read_text(errors="replace", encoding="utf-8"))
             if self.jobs.log_path(job).exists()
             else ""
         )
@@ -336,6 +347,20 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
                     **self._link(p)}  # fmt: skip
         if job.kind == "paper":
             return {"output": log[-6000:], "run": job.out}
+        if job.kind == "pack":
+            folder = ws.path(job.extra["pack"])
+            if job.extra["verify"]:
+                report = json.loads(
+                    folder.with_name(folder.name + ".verify.json").read_text(encoding="utf-8")
+                )
+                return {"pack": job.extra["pack"], "report": report, "ok": report["ok"]}
+            doc = json.loads((folder / "pack.json").read_text(encoding="utf-8"))
+            return {
+                "pack": job.extra["pack"],
+                "kind": doc["kind"],
+                "files": sum(1 for p in folder.rglob("*") if p.is_file()),
+                **self._link(folder.with_name(folder.name + ".zip")),
+            }
         return {}
 
     def _train_result(self, job) -> dict:
@@ -348,7 +373,7 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
         d = self.trials.path(tid)
         f = d / "result.json"
         if f.exists():
-            return json.loads(f.read_text())
+            return json.loads(f.read_text(encoding="utf-8"))
         final = trials.read_metrics(d)["final"] or {}
         return {k: final[k] for k in ("val", "test") if k in final}
 
@@ -362,7 +387,7 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
         if not f.exists():
             raise ServiceError(f"{self.ws.rel(out)} has no leaderboard.json: not a finished design run "
                                "(see dlnet_jobs / dlnet_files)", error_id="E-PACKAGE-INVALID")  # fmt: skip
-        b = json.loads(f.read_text())
+        b = json.loads(f.read_text(encoding="utf-8"))
         keys = (
             "rank",
             "name",
@@ -372,6 +397,7 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
             "roles",
             "group",
             "val_mean",
+            "val_adjusted",
             "val_std",
             "val_noise",
             "noise_source",
@@ -393,18 +419,16 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
         return {"run": self.ws.rel(out), "task": b.get("task"), "metric": b.get("metric"),
                 "verdict": b.get("verdict"), "top_k": top, "reference": b.get("reference"),
                 "papers": b.get("papers"), "warnings": b.get("warnings"), "budget": b.get("budget"),
-                "leaderboard_md": md.read_text()[:12000] if md.exists() else None,
+                "leaderboard_md": md.read_text(encoding="utf-8")[:12000] if md.exists() else None,
                 "files": [e["path"] for e in self.ws.listing(self.ws.rel(out), 1, 60)["entries"]]}  # fmt: skip
 
     def _check_budget(self, budget) -> None:
         """Refuse a design budget over this server's limit. An epoch budget has no wall clock, so it
         is capped in epochs (MAX_EPOCHS, or the server's own epoch limit)."""
-        sec = _seconds(budget)
-        if sec is None:
-            self._check_epochs(
-                int(float(BUDGET.match(str(budget).strip().lower()).group(1))), budget
-            )
-        elif self.max_seconds is not None and sec > self.max_seconds:
+        value, mode = _budget(budget)
+        if mode == "work":
+            self._check_epochs(int(value), budget)
+        elif self.max_seconds is not None and value > self.max_seconds:
             raise ServiceError(
                 f"budget {budget} is over this server's limit ({self.max_budget})",
                 error_id="E-BUDGET-LIMIT",
@@ -456,7 +480,7 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
         if a.get("extra_specs"):
             out.parent.mkdir(parents=True, exist_ok=True)
             spec_file = out.parent / f"{out.name}.extra_specs.json"
-            spec_file.write_text(json.dumps(a["extra_specs"]))
+            spec_file.write_text(json.dumps(a["extra_specs"]), encoding="utf-8")
             argv += ["--extra-specs", str(spec_file)]
         return argv
 
@@ -519,11 +543,11 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
 
     def tool_package(self, a, progress, cancelled):
         pkg = self._package(a["package"])
-        cfg = json.loads((pkg / "config.yaml").read_text())
+        cfg = json.loads((pkg / "config.yaml").read_text(encoding="utf-8"))
         report = pkg / "report.md"
         return {"package": self.ws.rel(pkg), "files": sorted(f.name for f in pkg.iterdir()),
                 "config": cfg, "trained": (pkg / "model.pt").exists(),
-                "report_md": report.read_text()[:8000] if report.exists() else None,
+                "report_md": report.read_text(encoding="utf-8")[:8000] if report.exists() else None,
                 "model_py": self.ws.rel(pkg / "model.py") if (pkg / "model.py").exists() else None}  # fmt: skip
 
     # ------------------------------------------------------------------ compare / explain / export

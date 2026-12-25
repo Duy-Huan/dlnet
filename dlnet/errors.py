@@ -70,7 +70,7 @@ CATALOG: dict[str, Entry] = {
     ),
     "E-DATA-UNUSABLE": Entry(
         "The file was read but cannot be used for training (too few rows, no usable label).",
-        "Fix the data as the message says; about 30 labelled rows are the minimum for a split.",
+        "Fix the data as the message says; about 30 labelled samples are the minimum for a split.",
     ),
     "E-NO-CANDIDATE-LIMITS": Entry(
         "No network survived generation, or all were over the size limits.",
@@ -160,6 +160,11 @@ CATALOG: dict[str, Entry] = {
         "A job, trial or sweep is still running or queued for this item, or runs in another DLNet process.",
         "Wait for it to finish, or cancel/stop it first (`dlnet_cancel`, `dlnet trials stop`, `dlnet sweep cancel`).",
     ),
+    "E-NETWORK-REFUSED": Entry(
+        "Your network (the --model file) could not be built, or failed one forward and backward pass on a real batch of the data.",
+        "Read the message: it names the line of your file and what to change. `dlnet benchmark --template KIND` prints a file that works; "
+        "`dlnet benchmark check ...` repeats the check without training.",
+    ),
     "E-PACKAGE-INVALID": Entry(
         "The folder is not a usable exported package: no config.yaml/train.py/weights/leaderboard, a failed manifest check, or an export from an older DLNet.",
         "Point at a `top<k>_<name>` folder of a finished design run; re-run `dlnet design` if the package is old or was edited.",
@@ -216,6 +221,21 @@ CATALOG: dict[str, Entry] = {
         "or branch is missing, something runs in the worktree, or a registry or lock file is busy.",
         "Read the message above; `dlnet exp list` and `dlnet exp status E012` show the state, "
         "`dlnet exp update E012` restores a worktree folder that was deleted by hand.",
+    ),
+    "E-SAMPLE-UNKNOWN": Entry(
+        "The built-in sample name is not one the first run offers.",
+        "Pick a sample from the list of the First run card (or `dlnet start --sample <name>`; "
+        "`dlnet start --help` lists them).",
+    ),
+    "E-FIRST-RUN-BUSY": Entry(
+        "A first run of this workspace is still queued or running (started in another tab, or before "
+        "the page was reloaded).",
+        "Open the job named in the message on the Jobs page, or wait for it to end; then run again.",
+    ),
+    "E-CHECKS-FAILED": Entry(
+        "A health check of this computer failed, so the first run would not work.",
+        "Read the fix next to each failed check on the First run card (the same as `dlnet doctor`), "
+        "apply it and press Check again; warnings do not block.",
     ),
     "E-NOTEBOOK-EXTRA": Entry(
         "This notebook sync or execution step needs optional notebook packages (nbclient, nbformat, jupytext).",

@@ -24,8 +24,6 @@ import os
 import sys
 from pathlib import Path
 
-from .service import ServiceError
-
 NAME = "MANIFEST.sha256.json"
 SKIP_DIRS = {"__pycache__", "tests"}
 
@@ -47,23 +45,57 @@ def seal(pkg) -> dict:
     """Write the manifest of `pkg` (call it when the package files are complete)."""
     pkg = Path(pkg)
     files = {p.relative_to(pkg).as_posix(): _digest(p) for p in _files(pkg)}
-    (pkg / NAME).write_text(json.dumps({"version": 1, "sha256": files}, indent=2, sort_keys=True))
+    (pkg / NAME).write_text(
+        json.dumps({"version": 1, "sha256": files}, indent=2, sort_keys=True), encoding="utf-8"
+    )
     return files
+
+
+def _diff(root: Path, have: dict[str, Path]) -> list[str]:
+    """Modified, missing and added files of `have` (relative name -> file) against the manifest."""
+    try:
+        want = json.loads((root / NAME).read_text(encoding="utf-8"))["sha256"]
+        assert isinstance(want, dict)
+    except (OSError, ValueError, KeyError, AssertionError):
+        return [f"{NAME} is missing or unreadable"]
+    out = [f"{n} was modified" for n, h in want.items() if n in have and _digest(have[n]) != h]
+    out += [f"{n} is missing" for n in want if n not in have]
+    out += [f"{n} was added" for n in have if n not in want]
+    return out
 
 
 def problems(pkg) -> list[str]:
     """What differs from the manifest: modified, missing and added files (empty list: intact)."""
     pkg = Path(pkg)
-    try:
-        want = json.loads((pkg / NAME).read_text())["sha256"]
-        assert isinstance(want, dict)
-    except (OSError, ValueError, KeyError, AssertionError):
-        return [f"{NAME} is missing or unreadable"]
-    have = {p.relative_to(pkg).as_posix(): p for p in _files(pkg)}
-    out = [f"{n} was modified" for n, h in want.items() if n in have and _digest(have[n]) != h]
-    out += [f"{n} is missing" for n in want if n not in have]
-    out += [f"{n} was added" for n in have if n not in want]
-    return out
+    return _diff(pkg, {p.relative_to(pkg).as_posix(): p for p in _files(pkg)})
+
+
+def seal_tree(root) -> dict:
+    """The same manifest for EVERY file under `root` (a research pack, `dlnet pack`), written as
+    `<root>/MANIFEST.sha256.json`; The manifest itself is left out."""
+    root = Path(root)
+    files = {
+        p.relative_to(root).as_posix(): _digest(p)
+        for p in sorted(root.rglob("*"))
+        if p.is_file() and p.relative_to(root).as_posix() != NAME
+    }
+    (root / NAME).write_text(
+        json.dumps({"version": 1, "sha256": files}, indent=2, sort_keys=True), encoding="utf-8"
+    )
+    return files
+
+
+def tree_problems(root) -> list[str]:
+    """What differs from the manifest of `seal_tree`: modified, missing and added files."""
+    root = Path(root)
+    return _diff(
+        root,
+        {
+            p.relative_to(root).as_posix(): p
+            for p in sorted(root.rglob("*"))
+            if p.is_file() and p.relative_to(root).as_posix() != NAME
+        },
+    )
 
 
 def verify(pkg) -> None:
@@ -73,6 +105,8 @@ def verify(pkg) -> None:
         return
     bad = problems(pkg)
     if bad:
+        from .service import ServiceError
+
         raise ServiceError(
             f"{pkg.name} does not match its export manifest ({'; '.join(bad[:5])}): refusing to run "
             "it. Export the package again (dlnet design), or, if you have read the code and trust "

@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from ..cli_util import command_line
 from ..gitops import guard, repo
 from ..project import explog
 from ..project.runinfo import LOG
@@ -83,15 +84,17 @@ def _repair_checkout(root: Path, exp_id: str, target: str, tip: str, head: str) 
             pass
         else:
             return str(folder)
+    git = command_line("git", "-C", folder)
+    patch = command_line(folder / "my-edits.patch")
     raise ExpError(
         f"{target} already holds the merge of {exp_id}, but its checkout {folder} still shows the "
         "files from before it and your edits there collide with the merge, so nothing was "
         "touched. Do NOT commit or stash there: a commit would write the inverse of the merge. "
         "Save only your edits (copy aside any untracked file that collides), then follow the "
         "merge and run the merge command again:\n"
-        f"  git -C {folder} diff {old} --binary > {folder}/my-edits.patch\n"
-        f"  git -C {folder} reset --hard {target}\n"
-        f"  git -C {folder} apply -3 {folder}/my-edits.patch\n"
+        f"  {git} diff {old} --binary > {patch}\n"
+        f"  {git} reset --hard {target}\n"
+        f"  {git} apply -3 {patch}\n"
         f"  dlnet exp merge {exp_id}"
     )
 
@@ -232,7 +235,11 @@ def _refusals(root: Path, entry: dict[str, Any], discard_uncommitted: bool) -> N
         return
     st = repo.status(wt)
     if st["merging"]:
-        raise ExpError(f"a merge is open in {wt}: finish or abort it first")
+        finish = command_line("dlnet", "git", "resolve", "--repo", wt)
+        raise ExpError(
+            f"a merge is open in {wt}: finish it (`{finish}`) or abort it "
+            f"(`{command_line('git', '-C', wt, 'merge', '--abort')}`) first"
+        )
     if st["changed"] and not discard_uncommitted:
         files = ", ".join(f["path"] for f in st["changed"][:6])
         raise ExpError(
@@ -357,6 +364,13 @@ def _record_rejected(
             )
     count = int(entry.get("validations", 0))
     head, cells = _reject_row(root, entry, reason, runs, count)
+    if existing and existing["status"] != "planned" and existing["hypothesis"] != cells["hypothesis"]:  # fmt: skip
+        raise ExpError(
+            f"{exp_id} on {target} is another experiment ({existing['hypothesis']!r}, "
+            f"{existing['status']}): its row is not overwritten. Start your idea again under a free "
+            "ID (`dlnet exp start`), then remove this worktree with "
+            f"`{command_line('git', 'worktree', 'remove', '--force', root / entry['path'])}`"
+        )
     files = {LOG: mergetree.replace_row(main_text, exp_id, cells)}
     config = mergetree.blob_text(root, head, cells["config"])
     if config is not None:

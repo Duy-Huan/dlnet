@@ -14,7 +14,15 @@ import errno
 import sys
 
 from . import __version__
-from .cli_util import BUDGET_HELP, EXIT_FAIL, EXIT_USAGE, CliError, log
+from .cli_util import (
+    BUDGET_HELP,
+    EXIT_FAIL,
+    EXIT_USAGE,
+    CliError,
+    command_line,
+    log,
+    utf8_output,
+)
 from .design_run import (  # noqa: F401 - the pipeline moved to design_run; names kept for callers
     _apply_cost_model,
     _budget_report,
@@ -46,7 +54,10 @@ def run_script(path: str, argv: list[str]) -> int:
     try:
         runpy.run_path(str(script), run_name="__main__")
     except SystemExit as e:
-        return e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+        if e.code is None or isinstance(e.code, int):
+            return e.code or 0
+        print(e.code, file=sys.stderr)  # sys.exit("message"), as python does (BUG-097)
+        return 1
     finally:
         sys.argv, sys.path[:] = old_argv, old_path
     return 0
@@ -64,7 +75,7 @@ def selfcheck() -> int:
         csv, out = make_synthetic_csv(Path(tmp) / "selfcheck.csv"), Path(tmp) / "out"
         argv = ["design", "--data", str(csv), "--target", "y", "--budget", "30s", "--topk", "1"]
         rc = main([*argv, "--per-family", "1", "--zoo", "4", "--evolve", "0", "--out", str(out)])
-        board = json.loads((out / "leaderboard.json").read_text())
+        board = json.loads((out / "leaderboard.json").read_text(encoding="utf-8"))
         pkg = next(out.glob("top1_*"))
         ok = (
             rc == 0
@@ -110,7 +121,7 @@ def _paper_import(args) -> int:
     Path(args.out).write_text(text, encoding="utf-8")
     r = paper.check(paper.load(args.out))
     print(f"[paper] {args.out}: {len(r['nodes'])} nodes, {r.get('params')} parameters; "
-          f"now run: dlnet paper verify {args.out} --official-root {args.official_root}")  # fmt: skip
+          "now run: " + command_line("dlnet", "paper", "verify", args.out, "--official-root", args.official_root))  # fmt: skip
     return 0 if r["ok"] else 1
 
 
@@ -418,9 +429,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     plot_cli.add_parser(sub)
     from . import (
+        benchmark_cli,
         colab_cli,
         env_cli,
         mlflow_cli,
+        novelty_cli,
         selfmanage_cli,
         start,
         study_cli,
@@ -432,6 +445,11 @@ def build_parser() -> argparse.ArgumentParser:
     trials_cli.add_parser(sub)
     sweep_cli.add_parser(sub)
     study_cli.add_parser(sub)
+    novelty_cli.add_parser(sub)
+    from . import pack_cli
+
+    pack_cli.add_parser(sub)
+    benchmark_cli.add_parser(sub)
     env_cli.add_parser(sub)
     selfmanage_cli.add_parser(sub)
     start.add_parser(sub)
@@ -532,6 +550,7 @@ def _git_on_path() -> bool:
 
 
 def main(argv=None) -> int:
+    utf8_output()
     try:
         try:
             return _main(argv)
@@ -716,10 +735,22 @@ def _dispatch_rest(args) -> int:
         return trials_cli.run(args)
     if args.cmd == "sweep":
         return sweep_cli.run(args)
+    if args.cmd == "benchmark":
+        from . import benchmark_cli
+
+        return benchmark_cli.run(args)
     if args.cmd == "study":
         from . import study_cli
 
         return study_cli.run(args)
+    if args.cmd == "novelty":
+        from . import novelty_cli
+
+        return novelty_cli.run(args)
+    if args.cmd == "pack":
+        from . import pack_cli
+
+        return pack_cli.run(args)
     if args.cmd == "env":
         return env_cli.run(args)
     if args.cmd == "start":

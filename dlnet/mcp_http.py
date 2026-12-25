@@ -620,7 +620,7 @@ class Handler(BaseHTTPRequestHandler):
             if ws.write_protected(full) or full == ws.root or not rel or rel.endswith("/"):
                 raise ServiceError(
                     "upload to data/<name> (or another file path of the workspace; jobs/, runs/, "
-                    "trials/ and sweeps/ are written by the service only)",
+                    "trials/, the other folders DLNet writes and hidden folders are closed)",
                     error_id="E-PATH-REFUSED",
                 )
             n = int(self.headers.get("Content-Length", "-1"))
@@ -733,7 +733,7 @@ def read_token(args) -> str | None:
     if getattr(args, "token", None):
         return args.token
     if getattr(args, "token_file", None):
-        return Path(args.token_file).read_text().strip() or None
+        return Path(args.token_file).read_text(encoding="utf-8").strip() or None
     return os.environ.get("DLNET_TOKEN") or None
 
 

@@ -75,6 +75,261 @@
   "positional": true,
   "what": "option path of `dlnet advise`"
  },
+ "cli:benchmark": {
+  "group": "cli",
+  "what": "command `dlnet benchmark`"
+ },
+ "cli:benchmark:--against": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --against of `dlnet benchmark`"
+ },
+ "cli:benchmark:--amp": {
+  "choices": [
+   "auto",
+   "off",
+   "bf16",
+   "fp16"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --amp of `dlnet benchmark`"
+ },
+ "cli:benchmark:--batch": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --batch of `dlnet benchmark`"
+ },
+ "cli:benchmark:--cube-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --cube-key of `dlnet benchmark`"
+ },
+ "cli:benchmark:--data": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --data of `dlnet benchmark`"
+ },
+ "cli:benchmark:--device": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --device of `dlnet benchmark`"
+ },
+ "cli:benchmark:--epochs": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --epochs of `dlnet benchmark`"
+ },
+ "cli:benchmark:--gt": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --gt of `dlnet benchmark`"
+ },
+ "cli:benchmark:--gt-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --gt-key of `dlnet benchmark`"
+ },
+ "cli:benchmark:--jobs": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --jobs of `dlnet benchmark`"
+ },
+ "cli:benchmark:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet benchmark`"
+ },
+ "cli:benchmark:--lr": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --lr of `dlnet benchmark`"
+ },
+ "cli:benchmark:--lr-grid": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --lr-grid of `dlnet benchmark`"
+ },
+ "cli:benchmark:--model": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --model of `dlnet benchmark`"
+ },
+ "cli:benchmark:--model-arg": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --model-arg of `dlnet benchmark`"
+ },
+ "cli:benchmark:--no-tune": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --no-tune of `dlnet benchmark`"
+ },
+ "cli:benchmark:--run-name": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --run-name of `dlnet benchmark`"
+ },
+ "cli:benchmark:--seeds": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --seeds of `dlnet benchmark`"
+ },
+ "cli:benchmark:--target": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --target of `dlnet benchmark`"
+ },
+ "cli:benchmark:--template": {
+  "choices": [
+   "tabular",
+   "image",
+   "hsi",
+   "series"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --template of `dlnet benchmark`"
+ },
+ "cli:benchmark:--wd": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --wd of `dlnet benchmark`"
+ },
+ "cli:benchmark:--workspace": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --workspace of `dlnet benchmark`"
+ },
+ "cli:benchmark:--x-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --x-key of `dlnet benchmark`"
+ },
+ "cli:benchmark:--y-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --y-key of `dlnet benchmark`"
+ },
+ "cli:benchmark:action": {
+  "choices": [
+   "run",
+   "check",
+   "show",
+   "export",
+   "cancel",
+   "list"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option action of `dlnet benchmark`"
+ },
+ "cli:benchmark:name": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 1,
+  "positional": true,
+  "what": "option name of `dlnet benchmark`"
+ },
  "cli:chat": {
   "group": "cli",
   "what": "command `dlnet chat`"
@@ -1550,6 +1805,7 @@
    "status",
    "update",
    "commit",
+   "check",
    "train",
    "validate",
    "merge",
@@ -2567,6 +2823,176 @@
   "pos": 0,
   "positional": true,
   "what": "option out of `dlnet notebook`"
+ },
+ "cli:novelty": {
+  "group": "cli",
+  "what": "command `dlnet novelty`"
+ },
+ "cli:novelty:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet novelty`"
+ },
+ "cli:novelty:--meta-store": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --meta-store of `dlnet novelty`"
+ },
+ "cli:novelty:--papers": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --papers of `dlnet novelty`"
+ },
+ "cli:novelty:--rank": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --rank of `dlnet novelty`"
+ },
+ "cli:novelty:--top": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --top of `dlnet novelty`"
+ },
+ "cli:novelty:--workspace": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --workspace of `dlnet novelty`"
+ },
+ "cli:novelty:target": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option target of `dlnet novelty`"
+ },
+ "cli:pack": {
+  "group": "cli",
+  "what": "command `dlnet pack`"
+ },
+ "cli:pack:--data": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --data of `dlnet pack`"
+ },
+ "cli:pack:--device": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --device of `dlnet pack`"
+ },
+ "cli:pack:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet pack`"
+ },
+ "cli:pack:--out": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --out of `dlnet pack`"
+ },
+ "cli:pack:--project": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --project of `dlnet pack`"
+ },
+ "cli:pack:--quick": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --quick of `dlnet pack`"
+ },
+ "cli:pack:--report": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --report of `dlnet pack`"
+ },
+ "cli:pack:--with-data": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --with-data of `dlnet pack`"
+ },
+ "cli:pack:--workspace": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --workspace of `dlnet pack`"
+ },
+ "cli:pack:--zip": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --zip of `dlnet pack`"
+ },
+ "cli:pack:targets": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option targets of `dlnet pack`"
  },
  "cli:paper": {
   "group": "cli",
@@ -5329,6 +5755,35 @@
   ],
   "what": "MCP tool dlnet_archive"
  },
+ "mcp:tool:dlnet_benchmark": {
+  "args": [
+   "action",
+   "against",
+   "batch",
+   "benchmark",
+   "cube_key",
+   "data",
+   "epochs",
+   "gt",
+   "gt_key",
+   "kind",
+   "lr",
+   "lr_grid",
+   "model",
+   "model_arg",
+   "name",
+   "seeds",
+   "target",
+   "tune",
+   "wd",
+   "x_key",
+   "y_key"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [],
+  "what": "MCP tool dlnet_benchmark"
+ },
  "mcp:tool:dlnet_cancel": {
   "args": [
    "job_id"
@@ -5632,6 +6087,40 @@
   "read_only": false,
   "required": [],
   "what": "MCP tool dlnet_mlflow"
+ },
+ "mcp:tool:dlnet_novelty": {
+  "args": [
+   "meta_store",
+   "papers",
+   "rank",
+   "target",
+   "top"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [
+   "target"
+  ],
+  "what": "MCP tool dlnet_novelty"
+ },
+ "mcp:tool:dlnet_pack": {
+  "args": [
+   "action",
+   "data",
+   "device",
+   "out",
+   "pack",
+   "project",
+   "quick",
+   "target",
+   "wait",
+   "with_data",
+   "zip"
+  ],
+  "group": "mcp",
+  "read_only": false,
+  "required": [],
+  "what": "MCP tool dlnet_pack"
  },
  "mcp:tool:dlnet_package": {
   "args": [
@@ -6288,9 +6777,33 @@
   "group": "ui",
   "what": "dashboard endpoint /api/runs"
  },
+ "ui:api:/api/start": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/start"
+ },
+ "ui:api:/api/start/checks": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/start/checks"
+ },
+ "ui:api:/api/start/profile": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/start/profile"
+ },
+ "ui:api:/api/start/run": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/start/run"
+ },
+ "ui:api:/api/start/samples": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/start/samples"
+ },
  "ui:api:/api/state": {
   "group": "ui",
   "what": "dashboard endpoint /api/state"
+ },
+ "ui:api:/api/table": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/table"
  },
  "ui:api:/api/tool/*": {
   "group": "ui",
@@ -6384,6 +6897,10 @@
   "group": "ui",
   "what": "dashboard script js/pages/files.js loads"
  },
+ "ui:asset:js/pages/first_run.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/first_run.js loads"
+ },
  "ui:asset:js/pages/home.js": {
   "group": "ui",
   "what": "dashboard script js/pages/home.js loads"
@@ -6472,6 +6989,10 @@
   "group": "ui",
   "what": "dashboard form `advise`"
  },
+ "ui:form:benchmark": {
+  "group": "ui",
+  "what": "dashboard form `benchmark`"
+ },
  "ui:form:chat": {
   "group": "ui",
   "what": "dashboard form `chat`"
@@ -6535,6 +7056,14 @@
  "ui:form:notebook": {
   "group": "ui",
   "what": "dashboard form `notebook`"
+ },
+ "ui:form:novelty": {
+  "group": "ui",
+  "what": "dashboard form `novelty`"
+ },
+ "ui:form:pack": {
+  "group": "ui",
+  "what": "dashboard form `pack`"
  },
  "ui:form:paper": {
   "group": "ui",
@@ -6779,6 +7308,10 @@
  "ui:state:notfound.toolbox": {
   "group": "ui",
   "what": "dashboard state `notfound.toolbox`"
+ },
+ "ui:state:run.map.empty": {
+  "group": "ui",
+  "what": "dashboard state `run.map.empty`"
  },
  "ui:state:runs.empty": {
   "group": "ui",

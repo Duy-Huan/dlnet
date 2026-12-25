@@ -1,8 +1,9 @@
-"""`dlnet exp start|list|status|update|commit|train|validate|merge|close`: the command line of `dlnet.exp`.
+"""`dlnet exp start|list|status|update|commit|check|train|validate|merge|close`: the command line of `dlnet.exp`.
 
     dlnet exp start [E012] "hypothesis" [--from main] [--agent claude|codex|agy] [--model M]
     dlnet exp list | status E012 | update E012      (--json on all of them)
-    dlnet exp commit E012 "what changed"     dlnet exp train E012 [--seeds 1,2,3] [--device auto]
+    dlnet exp commit E012 "what changed"     dlnet exp check E012
+    dlnet exp train E012 [--seeds 1,2,3] [--device auto]
     dlnet exp validate E012 [--baseline E007] [--metric val_acc] [--accept tie --reason "..."]
     dlnet exp merge E012 [same options] [--tag]
     dlnet exp close E012 --reason "..." [--delete-branch] [--discard-runs] [--discard-uncommitted]
@@ -10,6 +11,7 @@
 `start` reuses `dlnet project exp new` for the log row and the config; `update` merges the base
 branch into the experiment (the log by row) and lists conflicts instead of resolving them;
 `commit` and `train` do in the worktree what you would type there (for an agent without a shell);
+`check` runs the project's tests and the project check before a training (gate steps 1 to 3);
 `validate` runs the merge gate and changes nothing; `merge` runs it under the main lock and lands
 the experiment only when every step passes; `close` records a rejected experiment on main.
 """
@@ -20,13 +22,13 @@ import json
 from pathlib import Path
 from typing import Any
 
-from ..cli_util import EXIT_FAIL, CliError
+from ..cli_util import EXIT_FAIL, CliError, command_line
 from ..project import explog
 from . import gate, landing, lifecycle, summary, work
 from .errors import ExpError
 
 ACTIONS = (
-    "start", "list", "status", "update", "commit", "train", "validate", "merge", "close",
+    "start", "list", "status", "update", "commit", "check", "train", "validate", "merge", "close",
 )  # fmt: skip
 
 
@@ -34,7 +36,8 @@ def add_parser(sub: Any) -> Any:
     p = sub.add_parser(
         "exp",
         help="experiment worktrees: start one (worktree + branch + agent), list, status, update "
-        "from main, commit, train, validate, merge into main (the gate), close",
+        "from main, commit, check (tests and project check before a training), train, validate, "
+        "merge into main (the gate), close",
     )
     p.add_argument("action", choices=ACTIONS, help="exp action")
     p.add_argument(
@@ -90,13 +93,13 @@ def add_parser(sub: Any) -> Any:
     p.add_argument("--tag", action="store_true", help="merge: tag the merge commit exp/<ID>")
     p.add_argument(
         "--python",
-        help="validate, merge: the python that runs the project's pytest (default: test_python of dlnet.project.yaml, the project's .venv, then the python that runs dlnet)",
+        help="check, validate, merge: the python that runs the project's pytest (default: test_python of dlnet.project.yaml, the project's .venv, then the python that runs dlnet)",
     )
     p.add_argument(
         "--test-timeout",
         type=float,
         default=gate.PYTEST_TIMEOUT,
-        help="validate, merge: seconds the project's tests may take (default: 3600)",
+        help="check, validate, merge: seconds the project's tests may take (default: 3600)",
     )
     p.add_argument(
         "--lock-timeout",
@@ -130,12 +133,12 @@ def add_parser(sub: Any) -> Any:
     )
     p.add_argument(
         "--report",
-        help="train, validate, merge: also write the report as JSON to this file (the dashboard reads it)",
+        help="check, train, validate, merge: also write the report as JSON to this file (the dashboard reads it)",
     )
     p.add_argument(
         "--progress",
         action="store_true",
-        help="validate, merge: print a line when each gate step starts (what a job log shows)",
+        help="check, validate, merge: print a line when each gate step starts (what a job log shows)",
     )
     p.add_argument("--json", action="store_true", help="print JSON output")
     return p
@@ -160,13 +163,15 @@ def _start(args: Any) -> int:
     res = lifecycle.start(
         args.repo, text, exp_id, base=args.base, agent=args.agent, model=args.model
     )
+    chat = command_line("dlnet", "chat", "--exp", res["id"], "--project", args.repo,
+                        "--permission", "accept_edits")  # fmt: skip
     _emit(
         args,
         res,
         f"{res['id']}: worktree {res['abs_path']} (branch {res['branch']})\n"
-        f"next: dlnet chat --exp {res['id']} --project {args.repo} --permission accept_edits   "
+        f"next: {chat}   "
         "(the agent works in that folder: it edits, commits, trains and validates there)\n"
-        f"  or: cd {res['abs_path']} && python scripts/train.py {res['id']}   (after your change is committed)",
+        f"  or: {command_line('cd', res['abs_path'])} && python scripts/train.py {res['id']}   (after your change is committed)",
     )
     return 0
 
@@ -220,8 +225,8 @@ def _update(args: Any) -> int:
         text = (
             f"{exp_id}: conflicts, nothing was resolved:\n  "
             + "\n  ".join(res["conflicts"])
-            + f"\nresolve them with `dlnet git resolve --repo {res['path']}`, then "
-            "`dlnet git resolve --complete`"
+            + f"\nresolve them with `{command_line('dlnet', 'git', 'resolve', '--repo', res['path'])}`, then "
+            f"`{command_line('dlnet', 'git', 'resolve', '--complete', '--repo', res['path'])}`"
         )
     _emit(args, res, text)
     return 0 if res["ok"] else EXIT_FAIL
@@ -268,6 +273,13 @@ def _validate(args: Any) -> int:
     return 0 if report["ok"] else EXIT_FAIL
 
 
+def _check(args: Any) -> int:
+    report = gate.check(args.repo, _need_id(args), _options(args))
+    _write_report(args, report)
+    _emit(args, report, gate.render(report))
+    return 0 if report["ok"] else EXIT_FAIL
+
+
 def _merge(args: Any) -> int:
     res = landing.merge(args.repo, _need_id(args), _options(args), lock_timeout=args.lock_timeout)
     _write_report(args, res)
@@ -298,7 +310,7 @@ def _close(args: Any) -> int:
 def run(args: Any) -> int:
     """Dispatch `dlnet exp ...`."""
     actions = {"start": _start, "list": _list, "status": _status, "update": _update,
-               "commit": _commit, "train": _train, "validate": _validate, "merge": _merge, "close": _close}  # fmt: skip
+               "commit": _commit, "check": _check, "train": _train, "validate": _validate, "merge": _merge, "close": _close}  # fmt: skip
     try:
         return actions[args.action](args)
     except ExpError as exc:

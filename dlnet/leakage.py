@@ -78,7 +78,8 @@ def _grams(row: np.ndarray, k: int) -> set[bytes]:
 def window_overlap(data: dict) -> tuple[int, int]:
     """(evaluation windows whose first samples sit inside a training window, evaluation windows).
 
-    Constant windows (silence, padding) never count: they match everywhere."""
+    Windows that start with (almost) constant samples (silence, padding, a signal of a few levels)
+    never count: they match everywhere."""
     parts = _split_inputs(data)
     if parts is None:
         return 0, 0
@@ -94,8 +95,20 @@ def window_overlap(data: dict) -> tuple[int, int]:
         total += len(ev)
         for row in ev[:, 0, :].astype(np.float64) if len(ev) else []:
             head = np.round(row[:WINDOW_K], WINDOW_DECIMALS) + 0.0
-            shared += bool(row.std() > 0 and head.tobytes() in seen)
+            # few levels (a binary signal) repeat by chance: as many differing samples as not
+            shared += bool(len(np.unique(head)) > WINDOW_K // 2 and head.tobytes() in seen)
     return shared, total
+
+
+def classes_outside(data: dict) -> dict[str, tuple[int, ...]]:
+    """`{class: samples in (train, validation, test)}` of the classes that a part of the split lacks."""
+    parts = [np.asarray(data[k]) for k in ("ytr", "yva", "yte") if k in data]
+    if data.get("task") != "classification" or len(parts) != 3 or any(p.ndim != 1 for p in parts):
+        return {}
+    names = data.get("classes")
+    names = range(max(int(p.max(initial=0)) for p in parts) + 1) if names is None else names
+    counts = np.array([np.bincount(p, minlength=len(names)) for p in parts]).T
+    return {str(names[i]): tuple(int(n) for n in c) for i, c in enumerate(counts) if not c.all()}
 
 
 def _warn(data: dict, shared: int, total: int, msg: str) -> None:
@@ -129,4 +142,14 @@ def check(data: dict) -> dict:
         "(overlapping windows of one recording?): scores are optimistic. Split by recording, "
         "not by window.",
     )  # fmt: skip
+    if out := classes_outside(data):
+        blocks = data.get("split_mode") == "block"  # hyperspectral: whole blocks go to one part
+        hint = "Try a smaller --block-size or another --seed" if blocks else "Collect more of them"
+        some = ", ".join(f"{name} {'/'.join(map(str, n))}" for name, n in list(out.items())[:8])
+        _warn(
+            data, 1, 1,
+            f"{len(out)} class(es) are not in every part of the split (samples in train/validation/test: "
+            f"{some}): a class without training samples is never predicted, and the scores say nothing "
+            f"about one without evaluation samples. {hint}, or merge or leave out the class.",
+        )  # fmt: skip
     return data

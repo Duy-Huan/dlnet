@@ -23,15 +23,23 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from torch import nn
 
 from . import cli_util, jsonsafe, manifest
-from .cli_util import BUDGET_HELP, CliError, add_device_options, budget_arg
+from .cli_util import (
+    BUDGET_HELP,
+    EXIT_DATA,
+    CliError,
+    add_device_options,
+    budget_arg,
+    positive_int,
+)
+from .gan_data import load, mmd2, train_gan
+from .plugins import readable
 
 HERE = Path(__file__).parent
 
 TRAIN_PY = '''"""Re-train this GAN. Usage: python train.py --data images.npz [--epochs 60] [--seed 0]
-Writes generator.pt. Requires: torch, numpy."""
+The default seed is the one of generator.pt. Writes generator.pt (the best epoch). Requires: torch, numpy."""
 import argparse
 import json
 
@@ -44,7 +52,7 @@ cfg = json.load(open("config.yaml"))  # JSON is valid YAML
 ap = argparse.ArgumentParser()
 ap.add_argument("--data", required=True)
 ap.add_argument("--epochs", type=int, default=cfg["recipe"]["epochs"])
-ap.add_argument("--seed", type=int, default=0)
+ap.add_argument("--seed", type=int, default=cfg["recipe"]["seed"])
 a = ap.parse_args()
 X = gan_data.load(a.data, cfg["data"]["x_key"], cfg["split_seed"])
 torch.manual_seed(a.seed)
@@ -73,22 +81,6 @@ G.eval()
 with torch.no_grad():
     np.save("samples.npy", G(torch.randn(a.n, cfg["arch"]["zdim"])).numpy())
 '''
-
-
-def mmd2(x: torch.Tensor, y: torch.Tensor) -> float:
-    """Unbiased MMD^2 between two samples of flattened images, mixture of three Gaussian kernels."""
-    x, y = x.flatten(1).double(), y.flatten(1).double()
-    n, m = len(x), len(y)
-    z = torch.cat([x, y])
-    d2 = torch.cdist(z, z).square()
-    med = d2[~torch.eye(len(z), dtype=torch.bool)].median().clamp_min(1e-9)
-    k = sum(torch.exp(-d2 / (s * med)) for s in (0.5, 1.0, 2.0))
-    kxx, kyy, kxy = k[:n, :n], k[n:, n:], k[:n, n:]
-    return float(
-        (kxx.sum() - kxx.diag().sum()) / (n * (n - 1))
-        + (kyy.sum() - kyy.diag().sum()) / (m * (m - 1))
-        - 2 * kxy.mean()
-    )
 
 
 def generator_spec(c, s, levels, channels, width):
@@ -153,53 +145,12 @@ def build_pair(cfg, channels, size):
     return zoo.build_model(g), zoo.build_model(d)
 
 
-def train_gan(G, D, Xtr, Xva, zdim, epochs, batch=64, lr=2e-4, seed=0, deadline=None, n_eval=400):
-    """Standard GAN training; returns the best (lowest validation MMD^2) generator state and its score."""
-    torch.manual_seed(seed)
-    opt_g = torch.optim.Adam(G.parameters(), lr, betas=(0.5, 0.999))
-    opt_d = torch.optim.Adam(D.parameters(), lr, betas=(0.5, 0.999))
-    bce = nn.BCEWithLogitsLoss()
-    val = Xva[: min(n_eval, len(Xva))]
-    best, best_state, curve = float("inf"), None, []
-    gen = torch.Generator().manual_seed(seed)
-    for ep in range(epochs):
-        G.train()
-        D.train()
-        perm = torch.randperm(len(Xtr), generator=gen)
-        for i in range(0, len(Xtr) - batch + 1, batch):
-            real = Xtr[perm[i : i + batch]]
-            fake = G(torch.randn(batch, zdim))
-            loss_d = bce(D(real).squeeze(1), torch.ones(batch)) + bce(
-                D(fake.detach()).squeeze(1), torch.zeros(batch)
-            )
-            opt_d.zero_grad()
-            loss_d.backward()
-            opt_d.step()
-            loss_g = bce(D(fake).squeeze(1), torch.ones(batch))  # non-saturating generator loss
-            opt_g.zero_grad()
-            loss_g.backward()
-            opt_g.step()
-        G.eval()
-        with torch.no_grad():
-            score = mmd2(G(torch.randn(len(val), zdim)), val)
-        curve.append(score)
-        if score < best:
-            best, best_state = score, {k: v.clone() for k, v in G.state_dict().items()}
-        if deadline is not None and time.time() > deadline:
-            break
-    return {"best_mmd": best, "state": best_state, "curve": curve}
-
-
 def _data(path, key, seed):
-    from . import array_data
-
-    X = array_data.to_channels_first(array_data.load_x(path, key), "image")
-    lo, hi = float(X.min()), float(X.max())
-    X = (2 * (X - lo) / max(hi - lo, 1e-9) - 1).astype(np.float32)
-    perm = np.random.default_rng(seed).permutation(len(X))
-    a, b = int(0.6 * len(X)), int(0.8 * len(X))
-    t = torch.from_numpy
-    return {"train": t(X[perm[:a]]), "val": t(X[perm[a:b]]), "test": t(X[perm[b:]])}
+    with readable(path):
+        try:
+            return load(path, key, seed)
+        except ValueError as e:
+            raise CliError(f"{path}: {e}", EXIT_DATA, error_id="E-DATA-UNUSABLE") from None
 
 
 def run(args) -> int:
@@ -230,6 +181,7 @@ def _run(args) -> int:
         if len(cfgs) >= args.candidates:
             break
         cfg = {k: v[int(rng.integers(len(v)))] for k, v in grid.items()}
+        cfg["batch"] = min(cfg["batch"], n_tr)
         key = json.dumps(cfg, sort_keys=True)
         if key in seen:
             continue
@@ -241,16 +193,21 @@ def _run(args) -> int:
             continue
     if not cfgs:
         raise CliError(f"no valid generator for image size {size}", error_id="E-GAN-SIZE")
-    total = (
-        args.budget_s
+    total, mode = (
+        (args.budget_s, "time")
         if getattr(args, "budget_s", None)
-        else cli_util.parse_budget_mode(args.budget)[0]
+        else cli_util.parse_budget_mode(args.budget)
     )
-    per_deadline = (total - (time.time() - t0)) / len(cfgs)
+    epochs, per_run = args.epochs, None
+    if mode == "work":  # epochs over all runs: no clock, so the run repeats exactly
+        epochs = max(1, min(epochs, int(total / (len(cfgs) * args.seeds))))
+    else:
+        per_run = (total - (time.time() - t0)) / len(cfgs) / args.seeds
     rows = []
     for cfg in cfgs:
-        vals, tests, best_state, best_val = [], [], None, float("inf")
+        vals, tests, ran, best_state, best_val, best_seed = [], [], [], None, float("inf"), 0
         for s in range(args.seeds):
+            torch.manual_seed(args.seed + s)  # the first weights too, as in train.py of the package
             G, D = build_pair(cfg, c, size)
             res = train_gan(
                 G,
@@ -258,12 +215,11 @@ def _run(args) -> int:
                 data["train"],
                 data["val"],
                 cfg["zdim"],
-                args.epochs,
+                epochs,
                 cfg["batch"],
                 seed=args.seed + s,
-                deadline=time.time() + per_deadline / args.seeds,
+                deadline=None if per_run is None else time.time() + per_run,
             )
-            G.load_state_dict(res["state"])
             G.eval()
             with torch.no_grad():
                 tests.append(
@@ -272,10 +228,11 @@ def _run(args) -> int:
                     )
                 )
             vals.append(res["best_mmd"])
-            if res["best_mmd"] < best_val:
-                best_val, best_state = res["best_mmd"], res["state"]
+            ran.append(len(res["curve"]))
+            if best_state is None or res["best_mmd"] < best_val:
+                best_val, best_state, best_seed = res["best_mmd"], res["state"], args.seed + s
         rows.append({"cfg": cfg, "val_mmd": float(np.mean(vals)), "val_std": float(np.std(vals)), "test_mmd": float(np.mean(tests)), "test_std": float(np.std(tests)),
-                     "params": sum(p.numel() for p in G.parameters()) + sum(p.numel() for p in D.parameters()), "_state": best_state, "epochs": args.epochs})  # fmt: skip
+                     "params": sum(p.numel() for p in G.parameters()) + sum(p.numel() for p in D.parameters()), "_state": best_state, "epochs": max(ran), "seed": best_seed})  # fmt: skip
         print(
             f"[gan] {cfg}  val MMD^2 {rows[-1]['val_mmd']:.4f} ± {rows[-1]['val_std']:.4f}  test {rows[-1]['test_mmd']:.4f}"
         )
@@ -283,6 +240,7 @@ def _run(args) -> int:
     flat = lambda x: x.flatten(1)
     Xtr, Xte = flat(data["train"]).double(), data["test"][:400]
     mu, cov = Xtr.mean(0), torch.cov(Xtr.T) if Xtr.shape[1] <= 1024 else torch.diag(Xtr.var(0))
+    torch.manual_seed(args.seed)
     mvn = torch.distributions.MultivariateNormal(
         mu, cov + 1e-4 * torch.eye(len(mu), dtype=torch.double)
     )
@@ -305,15 +263,14 @@ def _run(args) -> int:
         g, dd = make_pair(r["cfg"], c, size)
         torch.save(r["_state"], d / "generator.pt")
         cfg = {"plugin": "gan", "split_seed": args.seed, "arch": r["cfg"], "generator": g, "discriminator": dd, "data": {"x_key": args.x_key, "size": size, "channels": c},
-               "recipe": {"epochs": args.epochs}, "search_result": {k: r[k] for k in ("val_mmd", "val_std", "test_mmd", "test_std")}}  # fmt: skip
-        (d / "config.yaml").write_text(jsonsafe.dumps(cfg, indent=2))
-        (d / "train.py").write_text(TRAIN_PY)
-        (d / "sample.py").write_text(SAMPLE_PY)
+               "recipe": {"epochs": r["epochs"], "seed": r["seed"]}, "search_result": {k: r[k] for k in ("val_mmd", "val_std", "test_mmd", "test_std")}}  # fmt: skip
+        (d / "config.yaml").write_text(jsonsafe.dumps(cfg, indent=2), encoding="utf-8")
+        (d / "train.py").write_text(TRAIN_PY, encoding="utf-8")
+        (d / "sample.py").write_text(SAMPLE_PY, encoding="utf-8")
         (d / "tests" / "test_model.py").write_text(
             "import json\nfrom pathlib import Path\n\nimport torch\n\nfrom model import build_model\n\n\ndef test_generator_shape():\n"
             "    cfg = json.load(open(Path(__file__).parent.parent / 'config.yaml'))\n    g = build_model(cfg['generator']).eval()\n"
-            "    z = cfg['arch']['zdim']\n    assert g(torch.randn(2, z)).shape == (2, cfg['data']['channels'], cfg['data']['size'], cfg['data']['size'])\n"
-        )  # fmt: skip
+            "    z = cfg['arch']['zdim']\n    assert g(torch.randn(2, z)).shape == (2, cfg['data']['channels'], cfg['data']['size'], cfg['data']['size'])\n", encoding="utf-8")  # fmt: skip
         manifest.seal(d)
     for r in rows:
         del r["_state"]
@@ -326,7 +283,7 @@ def _run(args) -> int:
         "baselines_test_mmd": base,
         "verdict": {"beats_gaussian_fit": bool(wins)},
     }
-    (out / "leaderboard.json").write_text(jsonsafe.dumps(board, indent=2))
+    (out / "leaderboard.json").write_text(jsonsafe.dumps(board, indent=2), encoding="utf-8")
     md = [
         "# Leaderboard (GAN, MMD^2 in pixel space, lower is better)\n",
         "| rank | config | params | val MMD^2 | test MMD^2 |",
@@ -345,7 +302,7 @@ def _run(args) -> int:
     md.append(
         "\nPixel-space MMD^2 only; no FID. 'training_images' is what memorising the training set would score."
     )
-    (out / "leaderboard.md").write_text("\n".join(md) + "\n")
+    (out / "leaderboard.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print(
         f"[done] {time.time() - t0:.0f}s  -> {args.out}/leaderboard.md   beats gaussian_fit: {wins}"
     )
@@ -358,15 +315,19 @@ def add_parser(sub) -> None:
     )
     g.add_argument("--data", required=True, help=".npz with X (N, H, W[, C])")
     g.add_argument("--x-key", default=None, help="name of the image array in the .npz (default: X)")
-    g.add_argument("--candidates", type=int, default=4, help="generator configurations to try")
-    g.add_argument("--epochs", type=int, default=40, help="training epochs per candidate")
-    g.add_argument("--seeds", type=int, default=2, help="training runs per finalist (seeds)")
+    g.add_argument(
+        "--candidates", type=positive_int, default=4, help="generator configurations to try"
+    )
+    g.add_argument("--epochs", type=positive_int, default=40, help="training epochs per candidate")
+    g.add_argument(
+        "--seeds", type=positive_int, default=2, help="training runs per finalist (seeds)"
+    )
     g.add_argument("-b", "--budget", type=budget_arg, default="5m",
                    help="total time for all candidates: " + BUDGET_HELP)  # fmt: skip
     g.add_argument(
         "--budget-s", type=float, default=None, help=argparse.SUPPRESS
     )  # deprecated alias
     add_device_options(g)
-    g.add_argument("--topk", type=int, default=2, help="number of exported generators")
+    g.add_argument("--topk", type=positive_int, default=2, help="number of exported generators")
     g.add_argument("--seed", type=int, default=0, help="random seed (split, initialisation)")
     g.add_argument("--out", default="dlnet_out", help="output folder (leaderboard + packages)")

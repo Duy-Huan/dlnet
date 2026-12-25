@@ -123,15 +123,23 @@ def load_problem(path: str):
     """.npz with A (m x n), Y (N x m) observations and X (N x n) ground-truth signals."""
     import numpy as np
 
-    z = np.load(path)
-    missing = [k for k in ("A", "Y", "X") if k not in z]
+    try:
+        z = np.load(path)
+    except ValueError:  # no NumPy file at all
+        z = None
+    missing = [k for k in ("A", "Y", "X") if k not in getattr(z, "files", ())]
     if missing:
         raise SystemExit(f"{path}: missing arrays {missing}; need A (m x n), Y (N x m), X (N x n)")
     A, Y, X = (torch.from_numpy(np.asarray(z[k], dtype=np.float32)) for k in ("A", "Y", "X"))
-    if A.ndim != 2 or Y.shape != (len(X), A.shape[0]) or X.shape[1] != A.shape[1]:
+    if A.ndim != 2 or X.ndim != 2 or Y.shape != (len(X), len(A)) or X.shape[1] != A.shape[1]:
         raise SystemExit(
             f"{path}: shapes A{tuple(A.shape)} Y{tuple(Y.shape)} X{tuple(X.shape)} do not fit Y = X A^T"
         )
+    for name, a in (("A", A), ("Y", Y), ("X", X)):
+        if not torch.isfinite(a).all():
+            raise ValueError(f"the array {name!r} has NaN or infinite values: drop those samples")
+        if not a.any():
+            raise ValueError(f"the array {name!r} holds only zeros")
     return A, Y, X
 
 

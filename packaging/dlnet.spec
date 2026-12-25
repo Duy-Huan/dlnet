@@ -29,7 +29,7 @@ pyz = PYZ(a.pure)  # noqa: F821
 exe = EXE(  # noqa: F821
     pyz,
     a.scripts,
-    [],
+    [("X utf8", None, "OPTION")],  # text files and pipes are UTF-8, not the code page of Windows
     exclude_binaries=True,
     name="dlnet",
     console=True,

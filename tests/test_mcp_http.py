@@ -370,7 +370,7 @@ def test_info_zoo_and_check_spec(server):
         "over this server's limit"
         in c.call("dlnet_design", {"data": "data/x.csv", "budget": "99h"})[1]
     )
-    assert "90s, 10m" in c.call("dlnet_design", {"data": "data/x.csv", "budget": "soon"})[1]
+    assert "use e.g. 90s" in c.call("dlnet_design", {"data": "data/x.csv", "budget": "soon"})[1]
 
 
 # ------------------------------------------------------------------------- jobs

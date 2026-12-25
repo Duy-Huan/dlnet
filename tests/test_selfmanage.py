@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import io
 import json
 import os
 import signal
+import ssl
 import sys
 import urllib.error
 from pathlib import Path
@@ -217,7 +219,6 @@ def test_commands_for_every_kind():
 
 
 def test_asset_names_match_release_script():
-    import importlib.util
 
     root = Path(__file__).resolve().parents[1]
     spec = importlib.util.spec_from_file_location("release_script", root / "scripts" / "release.py")
@@ -305,6 +306,89 @@ def test_latest_release_github_and_npm(net):
     with pytest.raises(selfmanage.SelfManageError, match="no stable"):
         selfmanage.latest_release("npm")
     assert selfmanage.wheel_url({"a.txt": "u"}) is None
+
+
+def _page(monkeypatch, url, api_error=None):
+    """The API does not answer (`api_error`); github.com sends `releases/latest` to `url`."""
+
+    def api(_url, timeout=15):
+        raise api_error or urllib.error.HTTPError(_url, 403, "rate limit exceeded", {}, None)
+
+    def page(_url, timeout=15):
+        assert _url == selfmanage.GITHUB_PAGE
+        if isinstance(url, Exception):
+            raise url
+        return url
+
+    monkeypatch.setattr(netutil, "get_json", api)
+    monkeypatch.setattr(netutil, "final_url", page)
+
+
+def test_latest_release_without_the_api_reads_the_release_page(net, monkeypatch):
+    tag = f"https://github.com/{selfmanage.REPO}/releases/tag/v9.9.9"
+    _page(monkeypatch, tag)
+    r = selfmanage.latest_release("rpm")
+    base = f"https://github.com/{selfmanage.REPO}/releases/download/v9.9.9/"
+    assert r["version"] == "9.9.9" and r["source"] == "github"
+    assert r["assets"]["DLNet-9.9.9-linux-x64.rpm"] == base + "DLNet-9.9.9-linux-x64.rpm"
+    root = Path(__file__).resolve().parent.parent
+    spec = importlib.util.spec_from_file_location("release_names", root / "scripts" / "release.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    files = {n for d in script.asset_names("9.9.9").values() for n in d.values()}
+    files |= {f"SHA256SUMS-{o}-{a}.txt" for o, a in script.PLATFORMS}
+    assert set(r["assets"]) == files | {"dlnet-9.9.9-py3-none-any.whl"}
+    as_kind(monkeypatch, "rpm")
+    out = selfmanage.update(yes=True)  # downloaded and verified against SHA256SUMS as always
+    assert out["applied"] and net["ran"][0][:3] == ["sudo", "dnf", "upgrade"]
+    for odd in ("https://github.com/login", tag.replace("v9.9.9", "nightly")):
+        _page(monkeypatch, odd)
+        with pytest.raises(selfmanage.SelfManageError, match="names no stable release"):
+            selfmanage.latest_release("rpm")
+
+
+def test_latest_release_keeps_the_first_reason_and_never_hides_a_bad_certificate(net, monkeypatch):
+    first = urllib.error.URLError("timed out")
+    _page(monkeypatch, urllib.error.URLError("page down"), api_error=first)
+    with pytest.raises(urllib.error.URLError) as e:
+        selfmanage.latest_release("rpm")
+    assert e.value is first
+    bad = urllib.error.URLError(ssl.SSLCertVerificationError("self-signed certificate"))
+    _page(monkeypatch, "https://github.com/x/releases/tag/v9.9.9", api_error=bad)
+    with pytest.raises(urllib.error.URLError) as e:  # not asked a second time
+        selfmanage.latest_release("rpm")
+    assert e.value is bad
+
+
+def test_final_url_follows_https_only(monkeypatch):
+    class Page(Body):
+        def geturl(self):
+            return "https://x.example/tag/v1"
+
+    monkeypatch.setattr(netutil, "_open", lambda req, t: Page(b""))
+    assert netutil.final_url("https://x.example/latest") == "https://x.example/tag/v1"
+    with pytest.raises(urllib.error.URLError, match="https"):
+        netutil.final_url("http://x.example/latest")
+
+
+@pytest.mark.parametrize("error", [
+    urllib.error.URLError("timed out"),
+    TimeoutError("The read operation timed out"),
+    urllib.error.HTTPError("https://api.github.com/x", 403, "rate limit exceeded", {}, None),
+    ConnectionResetError("reset by peer"),
+])  # fmt: skip
+def test_a_download_that_stops_says_that_nothing_was_installed(net, monkeypatch, error):
+    as_kind(monkeypatch, "rpm")
+
+    def stops(*a, **k):
+        raise error
+
+    monkeypatch.setattr(netutil, "download", stops)
+    with pytest.raises(selfmanage.SelfManageError) as e:
+        selfmanage.update(yes=True)
+    text = str(e.value)
+    assert "nothing was installed" in text and "again" in text and "urlopen" not in text
+    assert net["ran"] == []
 
 
 def test_update_current_and_ahead_do_nothing(net, monkeypatch):
@@ -414,6 +498,7 @@ def test_check_via_cli_exit_codes(net, monkeypatch, capsys):
         raise urllib.error.URLError("no network")
 
     monkeypatch.setattr(netutil, "get_json", down)
+    monkeypatch.setattr(netutil, "final_url", down)
     assert cli.main(["update", "--check"]) == 2
     assert "no network" in capsys.readouterr().err
     assert cli.main(["update"]) == 2
@@ -749,3 +834,24 @@ def test_bug_010_is_not_reproducible_on_the_current_code(home, monkeypatch, caps
     out = selfmanage.uninstall(yes=True)
     assert ran == [["apt", "remove", "-y", "dlnet"]] and out["package"]["done"]
     assert "sudo" not in capsys.readouterr().err
+
+
+def test_the_reason_of_a_network_error_is_in_words_and_of_other_errors_empty():
+    assert selfmanage.reason_of(urllib.error.URLError("timed out")) == "timed out"
+    assert selfmanage.reason_of(TimeoutError("timed out")) == "timed out"
+    http = urllib.error.HTTPError("https://x", 503, "Service Unavailable", {}, None)
+    assert selfmanage.reason_of(http) == "HTTP 503 Service Unavailable"
+    assert selfmanage.reason_of(urllib.error.URLError(ssl.SSLCertVerificationError("bad"))) == ""
+    assert selfmanage.reason_of(OSError(28, "No space left on device")) == ""
+
+
+def test_an_update_that_fails_for_another_reason_keeps_its_own_text(monkeypatch, capsys):
+    """A full disk is not a network problem: no advice about the network."""
+
+    def full(*a, **k):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(selfmanage, "update", full)
+    assert cli.main(["update", "--yes"]) == 2
+    err = capsys.readouterr().err
+    assert "No space left on device" in err and "check the network" not in err

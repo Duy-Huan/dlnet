@@ -34,7 +34,9 @@ For the merge gate
                               it is not empty
     registry.update(path, fn) change entries (`state`: active, merged, rejected) under the lock
 
-Merge gate (package exp-merge-gate; `dlnet exp validate|merge|close`)
+Merge gate (package exp-merge-gate; `dlnet exp check|validate|merge|close`)
+    check(path, exp_id, options=None) -> report      steps 1 to 3 (tree, tests, project check) before
+                              a training; not a validation
     validate(path, exp_id, options=None) -> report   changes nothing; `Options(baseline, metric,
                               mode, accept=("tie","below-best"), reason, tag, python, test_timeout)`; the shape
                               of the report is `gate.report_shape()`; `gate.render(report)` text
@@ -58,7 +60,7 @@ from ..gitops.guard import check_agent_write, protected_reason
 from . import registry
 from .agents import agent_env, claim_agent, release_agent, running_in
 from .errors import ExpError
-from .gate import Options, merge_ready, needs, render, report_shape, validate
+from .gate import Options, check, merge_ready, needs, render, report_shape, validate
 from .landing import close, merge
 from .lifecycle import (
     AGENTS,
@@ -82,6 +84,7 @@ __all__ = [
     "ExpError",
     "Options",
     "agent_env",
+    "check",
     "check_agent_write",
     "claim_agent",
     "close",

@@ -6,7 +6,7 @@ import json
 import re
 from pathlib import Path
 
-from ..cli_util import CliError
+from ..cli_util import CliError, ascii_letters
 
 MERGES = (
     "concat",
@@ -174,7 +174,7 @@ def validate(card: dict) -> None:
 
 
 def slug(card) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", card["paper"]["name"].lower()).strip("_")
+    return re.sub(r"[^a-z0-9]+", "_", ascii_letters(card["paper"]["name"]).lower()).strip("_")
 
 
 def level(card) -> str:
@@ -192,7 +192,7 @@ def fidelity_path(card) -> Path:
 
 def fidelity(card) -> dict | None:
     p = fidelity_path(card)
-    return json.loads(p.read_text()) if p.exists() else None
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
 
 
 # -------------------------------------------------------------------------- card -> spec

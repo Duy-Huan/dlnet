@@ -2,8 +2,8 @@
 
 export const TOKEN = document.querySelector('meta[name="dlnet-token"]').content;
 export const VERSION = document.querySelector('meta[name="dlnet-version"]').content;
-export const DATA_EXT = [".npz", ".npy", ".mat", ".csv"];
-export const TEXT_EXT = [".md", ".py", ".yaml", ".yml", ".json", ".txt", ".tex", ".log", ".csv", ".ipynb"];
+export const DATA_EXT = [".npz", ".npy", ".mat", ".csv", ".tsv"];
+export const TEXT_EXT = [".md", ".py", ".yaml", ".yml", ".json", ".txt", ".tex", ".log", ".csv", ".tsv", ".ipynb"];
 export const CLIENTS = ["claude", "codex", "antigravity"];
 export const S = { dict: {}, state: null, timers: new Set(), view: null, chrome: null };
 
@@ -70,7 +70,10 @@ export function icon(name) {
   return svg;
 }
 
-export const fmt = (x, d = 4) => (x === null || x === undefined || Number.isNaN(x) ? "—" : Number(x).toFixed(d));
+export const fmt = (x, d = 4) => (x === null || x === undefined || Number.isNaN(x) ? "—"
+  : d > 2 && x && Math.abs(x) < 10 ** -d ? Number(x).toExponential(2) // 0.0000 says nothing
+  : Number(x).toFixed(d));
+export const isTable = (p) => [".csv", ".tsv"].includes(ext(p));
 export const ext = (p) => { const i = p.lastIndexOf("."); return i < 0 ? "" : p.slice(i).toLowerCase(); };
 export function bytes(n) {
   if (n === undefined || n === null) return "";

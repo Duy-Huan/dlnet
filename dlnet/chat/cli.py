@@ -137,7 +137,7 @@ def _follow(store: ChatStore, turn: runner.Turn, quiet: bool) -> list[dict[str, 
         for event in events:
             seen.append(event)
             render(event, sys.stderr if quiet else None)
-        if finished:
+        if finished and not events:  # one read is only a part of a long answer
             return seen
 
 
@@ -226,8 +226,10 @@ def _pin(args: Any) -> None:
             f"the worktree folder is missing ({info['abs_path']}): `dlnet exp update {args.exp}` restores it"
         )
     args.project = info["abs_path"]
-    args.provider = args.provider or info.get("agent") or None
-    args.model = args.model or info.get("model") or None
+    agent = info.get("agent") or None
+    if args.provider in (None, agent):  # the model belongs to the agent it was chosen for
+        args.model = args.model or info.get("model") or None
+    args.provider = args.provider or agent
 
 
 def _resolve(store: ChatStore, ident: str) -> Session:
@@ -299,7 +301,11 @@ def _command(store: ChatStore, line: str, state: dict[str, Any], args: Any) -> b
                  "provider": normalize_provider}[key]  # fmt: skip
         if not rest and key != "model":
             raise ChatError(f"{name} needs a value")
-        settings[key] = check(rest)
+        value = check(rest)
+        now = store.get(state["uid"]).provider if state["uid"] else settings.get("provider")
+        if key == "provider" and value != (now or PROVIDERS[0]):
+            settings["model"] = ""  # the new agent starts with its own default model
+        settings[key] = value
         if state["uid"]:
             store.update(state["uid"], **{key: settings[key]})
         _say(args, f"{key}: {settings[key] or '(default)'}")

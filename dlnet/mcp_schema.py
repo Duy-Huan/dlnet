@@ -5,14 +5,11 @@ handlers are in `mcp_tools.Service`.
 
 from __future__ import annotations
 
-import re
-
 from .service import ServiceError
 
 RESOURCE_FILES = {"report.md": "text/markdown", "leaderboard.md": "text/markdown", "model.py": "text/x-python",
     "architecture.svg": "image/svg+xml"}  # fmt: skip
 DIAGRAM_LIMIT = 100_000  # characters of an SVG a tool returns
-BUDGET = re.compile(r"^(\d+(?:\.\d+)?)(s|m|h|ep)$")
 MAX_EPOCHS = 5000  # epochs one train / trial / sweep trial / epoch budget may ask for
 S, I, B, N, O, A = (
     {"type": t} for t in ("string", "integer", "boolean", "number", "object", "array")
@@ -130,6 +127,20 @@ OUTPUTS = {
     "dlnet_trial_control": out(),
     "dlnet_sweep": out(),
     "dlnet_study": out({"id": S, "status": S, "analysis": O}),
+    "dlnet_novelty": out(
+        {
+            "target": S,
+            "run": {"type": ["string", "null"]},
+            "designs": {**A, "items": O},
+            "sources": {**A, "items": O},
+            "markdown": S,
+        },
+        ["designs", "sources"],
+    ),
+    "dlnet_pack": out(
+        {**JOB, "pack": S, "kind": S, "files": I, "report": O, "ok": {"type": ["boolean", "null"]}}
+    ),
+    "dlnet_benchmark": out(),
     "dlnet_predict": out({**JOB, "predictions": S, "bytes": {"type": ["integer", "null"]}}),
     "dlnet_paper": out({**JOB, "output": S}),
     "dlnet_archive": out({"path": S, "bytes": I}, ["path"]),
@@ -390,6 +401,76 @@ TOOLS = [
           "study": {**S, "description": "show, export, cancel: the study name"},
           "runs": {**A, "items": S, "description": "motifs: run folders (default: runs/)"},
           "min_runs": {**I, "default": 5}, "top": {**I, "default": 15}}, [], RW),
+    tool("dlnet_novelty", "Is this network known already? Nearest known designs, distances, what was not seen",
+         "Answer the committee's question for a package or a run folder of dlnet_design: which designs of the "
+         "library (zoo presets and family recipes), the paper cards (`papers/` of the workspace), the stored runs "
+         "of the workspace and a meta store it is nearest to, how far (two tree edit distances on the written "
+         "network, kept apart: on the ops, and with the parameters; the overlap of op sets and of op pairs), what "
+         "differs in words, which ops and op pairs are not seen in those sources, the list of sources that were "
+         "checked with their sizes and dates, and what was not checked. The literature is never searched: the "
+         "answer says only 'not seen in the checked sources'. A small distance is not a "
+         "copy and a large distance is not an improvement. A run is never its own neighbour: its other designs "
+         "are named apart (`same_run`). Writes only the index `novelty/index.json` of the workspace; the same "
+         "inputs give the same answer. Every design exported by dlnet_design already carries this block in "
+         "leaderboard.json and report.md.",
+         {"target": {**S, "description": "a package folder or a run folder of dlnet_design (every design)"},
+          "rank": {**I, "description": "a run folder: only the design of this rank"},
+          "meta_store": {**S, "description": "a meta store (jsonl) whose stored candidates are checked too"},
+          "papers": {**S, "description": "folder of paper cards (default: papers/ of the workspace)"},
+          "top": {**I, "default": 3, "description": "nearest designs listed per design"}}, ["target"], RW),
+    tool("dlnet_pack", "Write or check a research pack",
+         "Hand a committee or a reviewer everything behind a result in one folder (and zip) that they can check "
+         "with one command. `action` build: pack the run folder of dlnet_design, a study of dlnet_study (its "
+         "name), a benchmark of dlnet_benchmark (its name; your network's files are packed as they were trained) or an experiment id (E012 of the project folder): manifest with the sha256 of every file, data "
+         "hashes (no raw data unless with_data), split indices, seeds, recipes, packages, stored weights, results "
+         "with the statistics, environment lock, BibTeX and the modules used with source and licence (a "
+         "non-commercial or missing licence is said at the top), and REPRODUCE.md. `action` verify: a changed "
+         "file fails and is named; the data given must have the stored hash; the stored weights must give the "
+         "stored scores; training again on the stored seeds must give the stored numbers (not with quick). "
+         "Bit for bit on the CPU with one thread and on one GPU with the same torch build; anywhere else the "
+         "stored weights must agree within rounding and the retrained networks by their mean over the seeds; the "
+         "report says which rule judged each number. "
+         "No token, home folder, user name, MLflow address or e-mail is put in a pack. Both actions run as a "
+         "background job; the pack folder is under packs/.",
+         {"action": {**S, "enum": ["build", "verify"], "default": "build"},
+          "target": {**S, "description": "build: a run folder, a study or benchmark name, or an experiment id"},
+          "out": {**S, "description": "build: the new folder, under packs/ (default packs/<name>)"},
+          "pack": {**S, "description": "verify: the pack folder under packs/"},
+          "zip": {**B, "description": "build: also write <out>.zip"},
+          "with_data": {**B, "description": "build: put the data files in the pack"},
+          "data": {**A, "items": S, "description": "build: where a data file is when it is not where the run "
+                   "read it; verify: the data files of the reviewer (workspace paths)"},
+          "project": {**S, "description": "build, experiment id: the folder of the research project"},
+          "quick": {**B, "description": "verify: no retraining"}, "device": {**S, "default": "cpu"},
+          "wait": {**WAIT, "default": 45}}, [], RW),
+    tool("dlnet_benchmark", "Your own network against the baselines of a run, in one table",
+         "The table of a paper: your network (a plain PyTorch file, a class or function called Name(in_dim, out_dim)) "
+         "against the baselines and classical references of a run folder of dlnet_design, on the same split, "
+         "preprocessing, epochs and seeds. `action`: template (a working file for a data kind: tabular, image, series, "
+         "hsi), check (build your network and run one forward and backward pass on a real batch; each failure says what "
+         "to change), start (the whole benchmark as ordinary trials; runs in the server, poll with show; the same call "
+         "again goes on where a stopped one was, a changed file is reported and never mixed with old results), show "
+         "(progress + the table), export (benchmark.json, benchmark.md, benchmark.tex), cancel, list. The learning rate "
+         "is searched the same way for every network on the validation score (lr_grid, a tuning seed that is not an "
+         "evaluation seed); `lr` fixes yours only and the report says it is one-sided. The table gives mean and sd over "
+         "the seeds, the paired difference to yours with Holm over all baselines, the words of the one verdict rule "
+         "(better, worse, not distinguishable), parameters, FLOPs, seconds per epoch; a network that loses to a classical "
+         "reference says so first. The test score is reported, never used to decide. Your file runs with the rights of "
+         "this server: in sandbox mode it must be in models/, which a client cannot write.",
+         {"action": {**S, "enum": ["template", "check", "start", "show", "export", "cancel", "list"], "default": "list"},
+          "kind": {**S, "enum": ["tabular", "image", "series", "hsi"], "description": "template: the data kind"},
+          "model": {**A, "items": S, "description": "check, start: FILE.py:Name (in models/ in sandbox mode); the first is the one compared with"},
+          "model_arg": {**A, "items": S, "description": "key=value or Name:key=value for the arguments your class or function declares"},
+          "against": {**A, "items": S, "description": "a run folder of dlnet_design or a package folder; repeat for several"},
+          "data": S, "target": S, "x_key": S, "y_key": S, "cube_key": S, "gt_key": S, "gt": S,
+          "epochs": {**I, "description": "epochs of EVERY network (default: the recipe of the first baseline)"},
+          "seeds": {**I, "default": 5, "description": "seeds per network, at least 3"},
+          "lr": {"type": "number", "description": "start: fix the learning rate of YOUR network (the baselines are still searched)"},
+          "lr_grid": {**A, "items": {"type": "number"}, "description": "start: learning rates every network is tried at"},
+          "tune": {**B, "default": True, "description": "start: false = no search, each network keeps its recipe's rate"},
+          "wd": {"type": "number"}, "batch": I,
+          "name": {**S, "description": "start: benchmark name (default: made from the settings, so the same call goes on)"},
+          "benchmark": {**S, "description": "show, export, cancel: the benchmark name"}}, [], RW),
     tool("dlnet_predict", "Predict with a trained baseline",
          "Run the package's predict.py on new data (same columns / shape as the training data, labels not "
          "needed) and write the predictions (.npy, or .csv). Background job.",
@@ -444,7 +525,7 @@ TOOLS = [
          "Work with DLNet example notebooks (percent-cell `example.py` + `example.ipynb`). "
          "`action`: list (built-in and workspace examples), show (metadata + README + script), "
          "copy (built-in example into workspace), import (read `.m`/`.mlx`/`.py`/`.ipynb` or inline text), "
-         "check (structure lint, English-only, output size, split leakage), run (execute via nbclient as a job), "
+         "check (structure lint, output size, split leakage), run (example.ipynb or example.py, as a job), "
          "status (poll run job), results (validate results.json against expected.json ranges), "
          "register (add a checked workspace example to My examples).",
          {"action": {**S, "enum": ["list", "show", "copy", "import", "check", "run", "status", "results", "register"],
@@ -457,14 +538,16 @@ TOOLS = [
           "field": {**S, "description": "register: domain field name (default tabular)"},
           "topic": {**S, "description": "register: topic slug (default folder name)"},
           "job_id": {**S, "description": "status: job id returned by run"},
-          "timeout": {**I, "default": 600, "description": "run: per-cell timeout in seconds"},
+          "timeout": {**I, "default": 600, "description": "run: timeout of one notebook cell in seconds"},
           "wait": {**WAIT, "default": 45}}, [], RW),
-    tool("dlnet_experiment", "Experiment worktrees: start, commit, train, validate, merge, close",
+    tool("dlnet_experiment", "Experiment worktrees: start, commit, check, train, validate, merge, close",
          "The experiment cycle of a research project (one git worktree, one branch and one agent per "
          "experiment). `action`: list (the table: state, runs, best metric with seeds, provisional "
          "verdict), status (one experiment), start (worktree + branch + log row; give `hypothesis`), "
          "update (merge main into the experiment; conflicts are listed, never resolved), commit "
-         "(every change in the worktree, on the experiment's branch; needs `message`), train (the "
+         "(every change in the worktree, on the experiment's branch; needs `message`), check (before a "
+         "training: the tree, the project's tests and `dlnet project check`; no verdict, counts as no "
+         "validation; a job), train (the "
          "project's scripts/train.py, one run per seed, from a committed tree; long: a job, poll with "
          "dlnet_job; then commit the log row it wrote), validate (the merge gate: tree and a dry run against main, the project's tests, project check, the "
          "multi-seed verdict, the runs; changes nothing; long: a job, poll with dlnet_job), merge "
@@ -474,7 +557,7 @@ TOOLS = [
          "refused unless the caller has permission `full`; any other caller gets a request the user "
          "must allow in the dashboard (Projects page), then calls again with the same arguments. "
          "Experiment branches are never pushed.",
-         {"action": {**S, "enum": ["list", "status", "start", "update", "commit", "train",
+         {"action": {**S, "enum": ["list", "status", "start", "update", "commit", "check", "train",
                                          "validate", "merge", "close"],
                      "default": "list"},
           "project": {**S, "description": "registered project: its name or folder (default: the only one)"},

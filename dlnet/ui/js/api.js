@@ -45,7 +45,7 @@ export async function api(method, path, body) {
     throw new ApiError("auth", t("error.expired"), raw);
   }
   if (r.status >= 500) throw new ApiError("server", t("error.server"), r.status + " " + raw);
-  throw new ApiError("request", data.next ? raw + " " + data.next : raw, r.status + " " + raw);
+  throw new ApiError("request", data.next ? raw + " " + data.next + (data.error_id ? " [" + data.error_id + "]" : "") : raw, r.status + " " + raw);
 }
 
 export const tool = async (name, args) => (await api("POST", "/api/tool/" + name, args || {})).result;

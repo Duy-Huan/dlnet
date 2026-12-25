@@ -14,8 +14,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .. import gpuenv, mlflow_cli
-from ..cli_util import child_env
+from .. import mlflow_cli
+from ..cli_util import child_env, command_line
 from ..gitops import guard
 from ..gitops.repo import changed_files, run_git, status
 from . import gate, lifecycle, registry
@@ -38,7 +38,7 @@ def _worktree(root: Path, exp_id: str) -> Path:
     st = status(wt)
     if st["merging"]:
         raise ExpError(f"{exp_id} has a merge in progress: finish it first "
-                       f"(dlnet git resolve --repo {wt})")  # fmt: skip
+                       f"({command_line('dlnet', 'git', 'resolve', '--repo', wt)})")  # fmt: skip
     if st["branch"] != entry["branch"]:
         raise ExpError(f"{wt} is not on its branch: `git checkout {entry['branch']}` there first")
     return wt
@@ -65,14 +65,6 @@ def commit(path: Path | str, exp_id: str, message: str) -> dict[str, Any]:
         raise ExpError(f"git refused the commit: {(res.stderr or res.stdout).strip()}")
     return {"id": exp_id, "branch": status(wt)["branch"], "message": text, "files": files,
             "sha": run_git(wt, ["rev-parse", "HEAD"]).stdout.strip()}  # fmt: skip
-
-
-def _python(root: Path) -> tuple[list[str], str]:
-    """The python of the project (as in step 2 of the gate). An installed DLNet that would only find
-    a python on the PATH takes its own GPU environment first: that one has torch."""
-    argv, source = gate.project_python(root, gate.Options())
-    ready = gpuenv.ready_python() if source.endswith("on PATH") else None
-    return ([str(ready)], "DLNet's GPU environment") if ready else (argv, source)
 
 
 def ready_to_train(path: Path | str, exp_id: str, *, seeds: str | None = None) -> Path:
@@ -106,7 +98,7 @@ def train(
     cannot be started."""
     wt = ready_to_train(path, exp_id, seeds=seeds)
     root = project_root(path)
-    python, source = _python(root)
+    python, source = gate.project_python(root, gate.Options())  # the one of the gate's tests
     argv = [*python, SCRIPT, exp_id]
     if seeds:  # one argument per seed: `--seeds 1 2 3` is what the script reads (BUG-047)
         argv += ["--seeds", *(s.strip() for s in seeds.split(","))]

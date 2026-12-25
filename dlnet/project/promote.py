@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from ..cli_util import ascii_letters
 from ..gitops import project as gitproject
 from ..gitops.check import DATA_EXTS
 from . import experiments
@@ -22,8 +23,12 @@ SKIP_FILES = frozenset(
 )
 
 
-def _slug(name: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+def _slug(root: Path, name: str) -> str:
+    before, slug = (
+        re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_") for text in (name, ascii_letters(name))
+    )
+    if before and (root / "notebooks" / before / MARKER).is_file():
+        return before  # promoted when accented letters were still dropped: the same folder again
     if not slug:
         raise ValueError(f"cannot make a folder name from {name!r}")
     return slug
@@ -44,7 +49,7 @@ def promote_lab(root: Path | str, lab_dir: Path | str) -> dict[str, Any]:
     if not (lab / "example.py").is_file():
         raise ValueError(f"{lab} is not a lab folder: example.py is missing")
     cfg = gitproject.read_config(lab)
-    slug = _slug(str(cfg.get("name") or lab.name))
+    slug = _slug(root, str(cfg.get("name") or lab.name))
     dest = root / "notebooks" / slug
     marker = dest / MARKER
     created = not marker.is_file()

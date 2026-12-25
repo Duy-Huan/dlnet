@@ -56,6 +56,14 @@ def _wall_clock_budget():
 
 
 @pytest.fixture(autouse=True)
+def _novelty_index_outside_the_checkout(monkeypatch, tmp_path_factory):
+    """`dlnet design` keeps its index of known designs in the workspace (`novelty/`): with an output
+    folder outside a `runs/` folder uses $DLNET_NOVELTY_HOME (its own variable: child processes keep
+    resolving their workspace from the current folder). A test that sets it overrides this."""
+    monkeypatch.setenv("DLNET_NOVELTY_HOME", str(tmp_path_factory.mktemp("novelty_ws")))
+
+
+@pytest.fixture(autouse=True)
 def _accept_unsealed_packages(monkeypatch):
     """Tests build packages by hand (no export manifest); the manifest tests clear this variable."""
     monkeypatch.setenv("DLNET_ALLOW_UNSEALED", "1")
@@ -63,11 +71,13 @@ def _accept_unsealed_packages(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _client_configs_follow_the_patched_home(monkeypatch):
-    """`mcp_clients.config_path` prefers XDG_CONFIG_HOME / APPDATA over `Path.home()`. A CI runner
-    sets XDG_CONFIG_HOME, so a test that only patches the home folder wrote the real VS Code /
-    Claude Desktop file of the machine. No test may see these variables."""
+    """`mcp_clients.config_path` prefers XDG_CONFIG_HOME / APPDATA / CLAUDE_CONFIG_DIR over
+    `Path.home()`. A CI runner sets XDG_CONFIG_HOME, so a test that only patches the home folder
+    wrote the real VS Code / Claude Desktop file of the machine (and would write the real Claude
+    Code file where CLAUDE_CONFIG_DIR is set). No test may see these variables."""
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.delenv("APPDATA", raising=False)
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
 
 
 # ----------------------------------------------------------------------------- fakes (v2.9.0 item 7)

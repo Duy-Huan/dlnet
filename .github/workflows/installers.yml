@@ -34,6 +34,8 @@ jobs:
           - {os: ubuntu-22.04, name: linux}  # an older glibc: the program runs on more distributions
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
+    env:
+      PYTHONUTF8: "1"  # for the scripts here; the frozen program does not read it (packaging/dlnet.spec)
     steps:
       - uses: actions/checkout@v4
         with:

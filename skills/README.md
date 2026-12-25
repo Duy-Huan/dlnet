@@ -23,6 +23,7 @@ grep -ril "<keyword>" skills/*/SKILL.md      # e.g.: plugin, split, leakage, bra
 | [audit-and-regression](audit-and-regression/SKILL.md) | Auditing code, adding regression tests, fixing CI | audit, regression, test, bug, CI |
 | [git-dev-main](git-dev-main/SKILL.md) | Commit, push, CI/CD, merge | git, branch, dev, main, CI, promote |
 | [release](release/SKILL.md) | Releasing a version, updating CHANGELOG, tagging | release, version, tag, changelog, semver |
+| [release-qa](release-qa/SKILL.md) | QA of the DLNet installed in the Toolbx after a release: `python qa/release_qa.py`, results.json, the stable verdict, what to do on FAIL | release QA, installed, toolbox, stable, results.json, BLOCKED |
 | [quality-audit](quality-audit/SKILL.md) | Running the quality-audit agent team (reliability, cutting edge, feasibility, algorithm) per `qa/CHECKLIST.md` | quality, audit, QA, checklist, agent team |
 | [gpu-device](gpu-device/SKILL.md) | Writing/checking code that runs on GPU (CUDA, MPS) when no GPU is available; mixed precision | gpu, cuda, device, meta, amp, bf16 |
 | [setup-env](setup-env/SKILL.md) | Creating/fixing the Python environment, installation, requirements | venv, environment, install, requirements, selfcheck |

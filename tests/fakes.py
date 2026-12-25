@@ -114,7 +114,7 @@ class FakeHttp:
                 body = self.rfile.read(n) if n else b""
                 fake.requests.append((self.command, self.path, body, dict(self.headers)))
                 status, payload = fake.answer(self.command, self.path, body, dict(self.headers))
-                raw = json.dumps(payload).encode()
+                raw = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(raw)))
@@ -131,7 +131,7 @@ class FakeHttp:
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def answer(self, method, path, body, headers):
-        """(status, JSON payload) of one request; subclasses script a whole service here."""
+        """(status, JSON payload or raw bytes) of one request; subclasses script a service here."""
         return self.routes.get((method, path), (404, {"error": "no route"}))
 
     def route(self, method, path, payload, status=200):

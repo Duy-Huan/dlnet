@@ -293,8 +293,8 @@ def test_runner_missing_extra_and_fake_execution(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------- check + leakage
 
 
-def test_check_example_structure_english_outputs_and_leakage(tmp_path):
-    from dlnet.notebook.check import MAX_OUTPUT_BYTES, check_example
+def test_check_example_structure_outputs_and_leakage(tmp_path):
+    from dlnet.notebook.check import MAX_OUTPUT_BYTES, check_example, find_vietnamese
     from dlnet.notebook.sync import render_ipynb_from_percent
     from dlnet.notebook.template import skeleton
 
@@ -353,14 +353,15 @@ def test_check_example_structure_english_outputs_and_leakage(tmp_path):
     bad_ver = check_example(ex)
     assert bad_ver["ok"] is False and any("nbformat 4" in e for e in bad_ver["errors"])
 
-    # Missing files, missing bootstrap, wrong step order, missing verdict, Vietnamese text
+    # Missing files, missing bootstrap, wrong step order, missing verdict
     bad = tmp_path / "bad"
     bad.mkdir()
     (bad / "example.py").write_text(
         "# %%\nprint('\x6bhong \x64uoc')\n# %% [markdown]\n# ## References\n# ## Load and visualize\n",
         encoding="utf-8",
     )
-    (bad / "README.md").write_text("# V\u00ed d\u1ee5\n", encoding="utf-8")
+    assert find_vietnamese((bad / "example.py").read_text(encoding="utf-8")) == [2]
+    assert find_vietnamese("a\n# V\u00ed d\u1ee5\n") == [2]
     bad_rep = check_example(bad)
     assert bad_rep["ok"] is False
     errs = " | ".join(bad_rep["errors"]).lower()
@@ -368,7 +369,6 @@ def test_check_example_structure_english_outputs_and_leakage(tmp_path):
     assert "bootstrap" in errs
     assert "step" in errs or "order" in errs
     assert "verdict" in errs or "stats" in errs
-    assert "english" in errs or "vietnamese" in errs
 
 
 # ---------------------------------------------------------------------------- gitops bridge & open

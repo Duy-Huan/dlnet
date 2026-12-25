@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import jsonsafe
 from .cli_util import (
     EXIT_BUDGET,
     EXIT_DATA,
@@ -21,6 +22,24 @@ from .cli_util import (
     log,
     parse_budget_mode,
 )
+
+REPLAY_SKIP = frozenset({"cmd", "out", "json", "func"})
+REPLAY_FILES = ("data", "gt", "meta_store", "extra_specs", "msi_response")
+
+
+def replay_of(args) -> dict:
+    """The settings of this run as plain JSON (`leaderboard.json` -> `replay`): what `dlnet pack`
+    needs to run the same design again. Files are named by their file name only (no folders of
+    this machine); `out` and `--json` are not part of a design."""
+    import os
+
+    values = {k: v for k, v in vars(args).items() if k not in REPLAY_SKIP}
+    for k in REPLAY_FILES:
+        if isinstance(values.get(k), str) and values[k]:
+            values[k] = os.path.basename(values[k])
+    if values.get("papers"):
+        values["papers"] = [os.path.basename(p) for p in values["papers"]]
+    return values
 
 
 def parse_budget(s: str) -> float:
@@ -36,21 +55,33 @@ def _suggest_budget(text: str) -> str:
 
 def prepare_data(plugin, args) -> dict:
     """plugin.prepare, with unreadable or unusable data turned into exit code 3 and a fix hint."""
+    from . import plugins
+
     try:
-        return plugin.prepare(args)
+        with plugins.readable(args.data):
+            return plugin.prepare(args)
     except (ValueError, OSError) as e:
         raise CliError(
-            f"cannot use {args.data!r}: {e}. {_data_hint(str(e))}",
+            f"cannot use {args.data!r}: {e}. {_data_hint(str(e), plugin.name)}",
             EXIT_DATA,
             error_id="E-DATA-UNUSABLE",
         ) from None
 
 
-def _data_hint(msg: str) -> str:
+def _data_hint(msg: str, plugin: str = "tabular") -> str:
+    """What to look at next, in the words of the kind of data."""
     m = msg.lower()
-    if "row" in m or "sample" in m or "too few" in m or "least" in m or "empty" in m:
+    if "object arrays" in m:
+        return "Save numbers or text instead of Python objects, e.g. y.astype(str)."
+    if plugin in ("hsi", "hsi_sr"):
+        return ("A scene is one cube (height, width, bands) and, for a classification, one ground truth "
+                "(height, width) of whole numbers, 0 = unlabelled, in .mat, .npz or .npy files.")  # fmt: skip
+    if "too few" in m or "0 sample" in m or "empty" in m:
         return ("Need at least about 30 labelled rows for a train/validation/test split; "
                 "add data or check the file is not empty.")  # fmt: skip
+    if plugin != "tabular":
+        return ("Check the arrays in the file: X and y with one row per sample "
+                "(`dlnet plugins` lists the formats).")  # fmt: skip
     return ("Check that the file is complete and has a header row, a numeric or categorical "
             "label column, and consistent rows (`dlnet doctor` checks the installation).")  # fmt: skip
 
@@ -63,7 +94,8 @@ def _budget_report(text, mode, budget, wall, threads) -> dict:
     from . import core
 
     rep = {"budget": text, "mode": mode, "threads": threads, "device": core.DEVICE, "amp": core.AMP, "wall_seconds": round(wall, 1),
-           "epochs_trained": round(clock.epochs(), 1), "stages": stages}  # fmt: skip
+           "epochs_trained": round(clock.epochs(), 1), "stages": stages,
+           "env": core.env_info(core.pick_device(core.DEVICE), threads)}  # fmt: skip
     spent = wall if mode == "time" else clock.epochs()
     rep["overrun_pct"] = round(100 * (spent - budget) / budget, 1) if budget else 0.0
     shown = ", ".join(f"{d['stage']} {d['seconds']:.1f}s/{d['epochs']:.0f}ep" for d in stages)
@@ -171,8 +203,9 @@ def _apply_cost_model(plugin, data, cands, args):
                 "diffusion"
             ):  # one cube = `steps` forward passes: that is what the limit means
                 c["flops_sampling"] = c["flops"] * int(c["diffusion"]["steps"])
-        except (RuntimeError, ValueError, TypeError) as e:  # a candidate we cannot cost still runs
-            log(f"[cost] {c['family']}: not costed ({str(e)[:60]})")
+        except Exception as e:  # noqa: BLE001 - one candidate must not end the design (BUG-057)
+            # it still runs: only its cost is unknown
+            log(f"[cost] {c['family']}: not costed ({type(e).__name__}: {str(e)[:60]})")
             kept.append(c)
             continue
         if cost.within(
@@ -301,6 +334,7 @@ def _start(run: _Run) -> None:
     run.budget, run.clock_mode = parse_budget_mode(args.budget)
     log(f"[budget] {describe_budget(args.budget)}")
     run.t0 = clock.start(run.clock_mode)
+    clock.report_to(log, run.budget)
     clock.stage("load")
     share = getattr(args, "final_share", 0.0)
     if not 0.0 <= share <= 0.5:
@@ -359,7 +393,7 @@ def _reference(run: _Run) -> None:
     log("[reference] classical baselines on the same split(s)")
     run.ref = export.mean_reference([run.plugin.reference(f) for f in run.folds])
     for r in run.ref:
-        log(f"[reference] {r['name']:<26} val={r['va']['score']:.4f}")
+        log(f"[reference] {r['name']:<26} val={jsonsafe.score_text(r['va']['score'])}")
 
 
 def _generate(run: _Run) -> None:
@@ -436,7 +470,7 @@ def _add_extra_specs(run: _Run) -> None:
     rng_x = np.random.default_rng(args.seed)
     extra = [space._candidate(sp, zinp[0], zinp[1], data["out_dim"], zinp[2], plugin.zoo_train,
                               rng_x, prof["max_params"], "user_spec")
-             for sp in json.loads(Path(args.extra_specs).read_text())]  # fmt: skip
+             for sp in json.loads(Path(args.extra_specs).read_text(encoding="utf-8"))]  # fmt: skip
     extra = _apply_cost_model(plugin, data, [c for c in extra if c], args)
     log(f"[extra] {len(extra)} valid architectures from {args.extra_specs}")
     run.cands += extra
@@ -768,9 +802,9 @@ def _final_retrain(run: _Run, chosen: list, per_model_epochs: int, recipe: int) 
                 f"[final] {cfg['family']}: retrain failed ({type(e).__name__}: {str(e)[:100]}); skipped"
             )
             continue
-        r["final_train"] = {"epochs": epochs, "val": round(val, 5),
-                            "test": {k: round(x, 5) for k, x in test.items()}}  # fmt: skip
-        log(f"[final] {cfg['family']}: {epochs} epochs, val {val:.4f}")
+        r["final_train"] = {"epochs": epochs, "val": jsonsafe.tidy(val),
+                            "test": {k: jsonsafe.tidy(x) for k, x in test.items()}}  # fmt: skip
+        log(f"[final] {cfg['family']}: {epochs} epochs, val {jsonsafe.score_text(val)}")
 
 
 def _report_extras(run: _Run, chosen: list, entries: list) -> dict:
@@ -810,13 +844,13 @@ def _report_extras(run: _Run, chosen: list, entries: list) -> dict:
         "objective": args.objective, "cost": args.cost, "tolerance": args.tolerance,
         "target_cost": args.target_cost, "cost_weight": args.cost_weight,
         "pareto_front": sorted(
-            ({"family": results[i]["cfg"]["family"], "val_mean": round(results[i]["val_mean"], 5),
+            ({"family": results[i]["cfg"]["family"], "val_mean": jsonsafe.tidy(results[i]["val_mean"]),
               "params": results[i]["cfg"].get("params"), "flops": results[i]["cfg"].get("flops")}
              for i in front), key=lambda r: r["params"] or 0),
     }  # fmt: skip
     if args.objective != "accuracy":
         log(f"[objective] {args.objective}: top-1 {chosen[0]['cfg']['family']} "
-              f"val={chosen[0]['val_mean']:.4f} params={chosen[0]['cfg'].get('params'):,}; "
+              f"val={jsonsafe.score_text(chosen[0]['val_mean'])} params={chosen[0]['cfg'].get('params'):,}; "
               f"Pareto front has {len(front)} models")  # fmt: skip
     if run.zoo_cands or run.evolution:
         extras["module_zoo"] = {
@@ -858,6 +892,9 @@ def _report_extras(run: _Run, chosen: list, entries: list) -> dict:
         if rec and run.dse:
             rec["dse"] = run.dse.observations(trace)
         if rec:
+            from .novelty import run_id as novelty_run_id
+
+            rec["run"] = novelty_run_id(args.out)  # `dlnet novelty`: a run is not its own neighbour
             meta.append(args.meta_store, rec)
             log(f"[meta] stored this run in {args.meta_store}")
     pairs = [(run.zc[id(c)], val) for c, val in trace.get("rung1", []) if id(c) in run.zc]
@@ -871,12 +908,34 @@ def _report_extras(run: _Run, chosen: list, entries: list) -> dict:
     if run.cache and run.cache.hits:
         log(f"[cache] reused {run.cache.hits} finished runs from {run.cache.path}")
     from . import clock
+    from .project.manifest import file_digests
 
     clock.stage("export")
+    extras["replay"] = replay_of(args)
+    extras["replay_info"] = {
+        "cache_loaded": run.cache.loaded if run.cache else 0,  # of an earlier run
+        "data_sha256": file_digests(data=args.data, gt=getattr(args, "gt", None)),
+    }
     extras["budget"] = _budget_report(
         args.budget, run.clock_mode, run.budget, time.time() - run.t_wall, run.n_threads
     )
     return extras
+
+
+def _novelty_blocks(run: _Run, chosen: list) -> list:
+    """Is each design known already? Compared after the search (the budget is spent), against the
+    library, the paper cards, the meta store and the earlier runs of the workspace."""
+    from pathlib import Path
+
+    from . import novelty
+
+    papers = next((p for p in (getattr(run.args, "papers", None) or []) if Path(p).is_dir()), None)
+    blocks, info = novelty.blocks_for_run(
+        run.args.out, chosen, getattr(run.args, "meta_store", None), papers
+    )
+    log(f"[novelty] index of known designs: {info['seconds']:.1f} s "
+        f"(rebuilt: {', '.join(info['rebuilt']) or 'nothing'}); after the search, outside the budget")  # fmt: skip
+    return blocks
 
 
 def _export_and_extras(run: _Run, chosen: list, extras: dict) -> tuple[dict, dict]:
@@ -888,6 +947,7 @@ def _export_and_extras(run: _Run, chosen: list, extras: dict) -> tuple[dict, dic
 
     args, plugin, data = run.args, run.plugin, run.data
     artifacts = {"notebook": None, "latex": None}
+    blocks = _novelty_blocks(run, chosen)
     v = export.export(
         args.out,
         plugin,
@@ -898,6 +958,7 @@ def _export_and_extras(run: _Run, chosen: list, extras: dict) -> tuple[dict, dic
         args.seed,
         extras=extras,
         test_optimistic=run.test_optimistic and len(run.folds) > 1,
+        novelty=blocks,
     )
     try:  # notebook + block diagrams: a convenience, must never fail a finished run
         from . import notebook
@@ -956,14 +1017,16 @@ def _design(args, n_threads, result: dict) -> int:
     extras = _report_extras(run, chosen, entries)
     v, artifacts = _export_and_extras(run, chosen, extras)
     if run.dse:  # after the export: it refuses a folder that is not empty
-        (Path(args.out) / "search_report.json").write_text(json.dumps(run.dse_report, indent=1))
+        (Path(args.out) / "search_report.json").write_text(
+            json.dumps(run.dse_report, indent=1), encoding="utf-8"
+        )
     spent = f"{clock.now() - run.t0:.0f} epochs, " if run.clock_mode == "work" else ""
     log(f"[done] {spent}{time.time() - run.t_wall:.0f}s  -> {args.out}/leaderboard.md")
     log(
         f"[verdict] beats_reference={v['beats_reference']} "
         f"val_margin={v['val_margin']} test_margin={v['test_margin']}"
     )
-    board = json.loads((Path(args.out) / "leaderboard.json").read_text())
+    board = json.loads((Path(args.out) / "leaderboard.json").read_text(encoding="utf-8"))
     result.update({
         "out": str(args.out), "leaderboard": str(Path(args.out) / "leaderboard.json"),
         "leaderboard_md": str(Path(args.out) / "leaderboard.md"), "top_k": board["top_k"],

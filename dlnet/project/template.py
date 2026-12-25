@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import __version__
+from ..cli_util import ascii_letters
 from ..gitops import project as gitproject
 from ..gitops.check import REQUIRED_GITIGNORE
 from ..notebook.gitops_bridge import init_project_repo, setup_github
@@ -21,7 +22,7 @@ LOCK_PACKAGES = ("numpy", "PyYAML", "torch", "pytest")
 
 def package_name(name: str) -> str:
     """The import name for project `name`: lower case, letters, digits and underscores."""
-    pkg = re.sub(r"[^a-z0-9]+", "_", name.strip().lower()).strip("_")
+    pkg = re.sub(r"[^a-z0-9]+", "_", ascii_letters(name).strip().lower()).strip("_")
     if not pkg:
         raise ValueError(f"cannot make a package name from {name!r}")
     if pkg[0].isdigit() or keyword.iskeyword(pkg):
