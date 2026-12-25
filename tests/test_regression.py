@@ -8306,3 +8306,427 @@ def test_bug_088_a_trial_of_a_table_without_a_target_is_refused_before_it_starts
     assert not list(tmp_path.glob("trials/*"))
     assert cli.main(["sweep", "run", *command, "--space", "lr=0.1,0.2"]) == 1
     assert "name it with --target" in "".join(capsys.readouterr())
+
+
+# ------------------------------------------------------- BUG-089: tables as people save them
+
+import argparse
+
+from dlnet import cli_tools as _cli_tools
+
+_TRAINED = ["num", "flag", "num_b", "cat_1", "cat_2", "cat_x"]
+
+
+def _table_file(tmp_path, text, name="new.csv", encoding="utf-8"):
+    (tmp_path / name).write_text(text, encoding=encoding)
+    return str(tmp_path / name)
+
+
+def _table_like_training(tmp_path):
+    rows = [f"{i / 2},{['1', '2', 'x'][i % 3]},{bool(i % 2)},{i},{i % 2}" for i in range(60)]
+    data = _table_file(tmp_path, "\n".join(["num,cat,flag,num_b,y", *rows]) + "\n", "train.csv")
+    assert core.load_csv(data, "y")[2] == _TRAINED
+
+
+def test_bug_089_one_bad_cell_does_not_hide_a_numeric_column_of_a_small_file(tmp_path, capsys):
+    """predict.py asked the NEW file whether a column is numeric: one `?` in four rows made it text,
+    and the model got the training median for every row, without a word."""
+    _table_like_training(tmp_path)
+    new = _table_file(tmp_path, "num,cat,flag,num_b\n1.5,1,True,3\n?,x,False,4\n2,2,True,5\n")
+    got = core.load_features(new, _TRAINED, "y")
+    np.testing.assert_array_equal(
+        got,
+        np.array([[1.5, 1, 3, 1, 0, 0], [np.nan, 0, 4, 0, 0, 1], [2, 1, 5, 0, 1, 0]], "float32"),
+    )
+    assert "column 'num': 1 value(s) that are not numbers" in capsys.readouterr().out
+
+
+def test_bug_089_a_category_written_with_digits_stays_a_category(tmp_path, capsys):
+    """The classes `1`, `2`, `x` of the training file: a new file with only 1 and 2 was read as
+    numbers, so no row had a category at all."""
+    _table_like_training(tmp_path)
+    new = _table_file(
+        tmp_path, "num,cat,flag,num_b\n1.5,1,True,3\n2.0,,False,4\n2.0,2,?,4\n2.0,7,1,4\n"
+    )
+    got = core.load_features(new, _TRAINED, "y")
+    assert got[:, 3:].tolist() == [[1, 0, 0], [0, 0, 0], [0, 1, 0], [0, 0, 0]]
+    assert got[0, 1] == 1 and got[1, 1] == 0 and np.isnan(got[2, 1]) and got[3, 1] == 1
+    assert "column 'cat': the training data did not have ['7']" in capsys.readouterr().out
+
+
+def test_bug_089_a_missing_column_is_named_and_filled_with_the_median(tmp_path, capsys):
+    _table_like_training(tmp_path)
+    got = core.load_features(_table_file(tmp_path, "id,num,cat\nan,1.5,1\nbo,2,x\n"), _TRAINED, "y")
+    assert np.isnan(got[:, 1:3]).all()  # num_b is not a category of num
+    assert got[:, 3:].tolist() == [[1, 0, 0], [0, 0, 1]]
+    assert "no column flag, num_b: filled with the training median" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="none of the columns the model was trained on: num, flag"):
+        core.load_features(_table_file(tmp_path, "1.5,1\n2,x\n"), _TRAINED, "y")
+
+
+def test_bug_089_the_longest_column_name_owns_a_category(tmp_path):
+    cols = ["city_HN", "city_HP", "city_code_1", "city_code_x"]
+    got = core.load_features(_table_file(tmp_path, "city,city_code\nHN,1\nHP,x\n"), cols)
+    assert got.tolist() == [[1, 0, 1, 0], [0, 1, 0, 1]]
+
+
+@pytest.mark.parametrize(
+    ("name", "encoding", "text"),
+    [
+        ("tab.tsv", "utf-8", "a\tb\ty\n1.5\tu\t0\n2.5\tv\t1\n"),
+        ("comma.tsv", "utf-8", "a,b,y\n1.5,u,0\n2.5,v,1\n"),
+        ("excel.csv", "utf-8-sig", "a;b;y\n1,5;u;0\n2,5;v;1\n"),
+        ("point.csv", "utf-8", "a;b;y\n1.5;u;0\n2.5;v;1\n"),
+        ("text.csv", "utf-16", "a\tb\ty\n1,5\tu\t0\n2,5\tv\t1\n"),
+        ("quoted.csv", "utf-8", '\na,b,"y"\n1.5,u,0\n2.5,v,1\n'),
+    ],
+)
+def test_bug_089_tables_of_a_spreadsheet_are_read(tmp_path, name, encoding, text):
+    """`.tsv` was in the help and in the list of formats, and was read as one column; a spreadsheet of
+    a country with decimal commas writes `;` and `1,5`."""
+    data = _table_file(tmp_path, text, name, encoding)
+    X, y, cols = core.load_csv(data, "y")
+    assert cols == ["a", "b_u", "b_v"] and y.tolist() == [0, 1]
+    assert X.tolist() == [[1.5, 1, 0], [2.5, 0, 1]]
+    assert core.load_features(data, cols, "y").tolist() == X.tolist()
+    assert _cli_tools._csv_columns(Path(data)) == ["a", "b", "y"]
+
+
+def test_bug_089_a_bad_cell_among_decimal_commas(tmp_path):
+    """pandas gives up the decimal commas of a whole column for one cell that is not a number."""
+    rows = [f"{i},5;{'yes' if i % 2 else 'no'};{i % 2}" for i in range(20)]
+    data = _table_file(tmp_path, "\n".join(["a;b;y", *rows, "?;no;0"]) + "\n", "excel.csv")
+    X, _, cols = core.load_csv(data, "y")
+    assert cols == ["a", "b_no", "b_yes"] and X[3, 0] == 3.5 and np.isnan(X[20, 0])
+    new = _table_file(tmp_path, "a;b\n?;no\n2,5;yes\nFalse;no\n")
+    assert core.load_features(new, cols)[1:].tolist() == [[2.5, 0, 1], [0, 1, 0]]
+
+
+def test_bug_089_a_target_with_a_cell_that_is_not_a_number(tmp_path):
+    """One `?` made a quantity a list of 150 classes: "too few samples (150)"."""
+    rows = [f"{i},{'?' if i == 7 else i / 4}" for i in range(40)]
+    warned: list = []
+    X, y, _ = core.load_csv(_table_file(tmp_path, "\n".join(["a,y", *rows]) + "\n"), "y", warned)
+    assert len(X) == len(y) == 39 and y.dtype.kind == "f" and 7 not in X[:, 0]
+    assert warned == ["target 'y': 1 row(s) hold ['?'], not a number; they are left out"]
+    rows = [f"{i},{'n.a.' if i == 7 else i % 2}" for i in range(40)]
+    _, y, _ = core.load_csv(_table_file(tmp_path, "\n".join(["a,y", *rows]) + "\n"), "y", warned)
+    assert sorted(set(y)) == ["0", "1", "n.a."] and "read as a class of its own" in warned[1]
+    rows = [f"{i},{'yes' if i % 2 else 'no'}" for i in range(40)]
+    core.load_csv(_table_file(tmp_path, "\n".join(["a,y", *rows]) + "\n"), "y", warned)
+    assert len(warned) == 2
+
+
+def test_bug_089_the_pack_describes_a_table_as_it_is_read(tmp_path):
+    from dlnet import pack
+
+    data = Path(_table_file(tmp_path, "a;b;y\n1,5;u;0\n\n2,5;v;1\n", "excel.csv"))
+    info = pack.describe(data)
+    assert info["shape"] == {"rows": 2, "columns": ["a", "b", "y"]}
+    assert info["load"] == "pandas.read_csv('excel.csv', sep=';', decimal=',')"
+    wide = pack.describe(Path(_table_file(tmp_path, "a\ty\n1\t0\n", "u.csv", "utf-16")))
+    assert wide["shape"] == {"rows": 1, "columns": ["a", "y"]}
+    assert wide["load"] == "pandas.read_csv('u.csv', sep='\\t', encoding='utf-16')"
+
+
+def test_bug_089_the_dashboard_reads_a_table_like_a_design(tmp_path):
+    """The page split the first 8 KB itself: a quoted name with a comma was two columns, the last
+    names of a wide table were missing, and it did not offer .tsv files at all."""
+    from dlnet import ui_app, ui_routes
+
+    app = ui_app.App(tmp_path, 0)
+    wide = ";".join([f"band_{i:030d}" for i in range(2000)] + ['"loss; dry"', "y"])
+    row = ";".join(["1,5"] * 2000 + ["u"])
+    _table_file(tmp_path, f"{wide}\n{row};3\n{row};4\n{row};4\n{row};\n", "wide.tsv")
+    got = ui_routes._GET_ROUTES["/api/table"](app, {"path": "wide.tsv", "column": "y"}, {})
+    assert got["columns"][-2:] == ["loss; dry", "y"] and len(got["columns"]) == 2002
+    assert got["sample"] == {"rows": 3, "distinct": 2, "sample": ["3", "4"]}
+    assert "sample" not in ui_routes._api_table(app, {"path": "wide.tsv"}, {})
+    (tmp_path / "a.json").write_text("{}")
+    with pytest.raises(ValueError, match="is not a table"):
+        ui_routes._api_table(app, {"path": "a.json"}, {})
+    assert ".tsv" in ui_app.IMPORTABLE
+
+
+def test_bug_089_a_table_in_an_old_code_page_says_how_to_save_it(tmp_path):
+    (tmp_path / "old.csv").write_bytes("caf\u00e9,y\n1,0\n".encode("cp1252"))
+    with pytest.raises(CliError, match="not UTF-8 text: save it as `CSV UTF-8`"):
+        _cli_tools._csv_columns(tmp_path / "old.csv")
+
+
+def test_bug_089_a_missing_target_lists_the_columns_also_for_an_agent(tmp_path):
+    """The CLI listed them; the MCP tool `dlnet_profile` only said that a target is needed. A table of
+    a spectrometer has thousands: the first and the last are enough."""
+    names = [f"b{i}" for i in range(500)] + ["moisture"]
+    data = _table_file(tmp_path, ",".join(names) + "\n")
+    args = argparse.Namespace(data=data, target=None, task="auto", seed=0)
+    with pytest.raises(
+        CliError, match=r"columns: b0, .*b29, \.\.\. \(466 more\), b496, .*, moisture; the"
+    ):
+        plugins.get_plugin("tabular").prepare(args)
+    assert _cli_tools.name_some(["a", "b"]) == "a, b"
+
+
+def test_bug_089_a_tsv_without_rows_is_refused_before_a_trial(tmp_path):
+    from dlnet import trials
+
+    empty = Path(_table_file(tmp_path, "a\ty\n", "e.tsv"))
+    assert trials._csv_has_no_rows(empty)
+
+
+# ------------------------------------------- BUG-090: predict.py answers a file that is not right
+
+_THREE = {"mean": [0.0, 0.0, 0.0], "std": [1.0, 1.0, 1.0]}
+_PRE = {
+    "image": {"type": "channels", "layout": "image", **_THREE},
+    "volume": {"type": "channels", "layout": "volume", "mean": [0.0], "std": [1.0]},
+    "series": {"type": "channels", "layout": "timeseries", **_THREE},
+    "forecast": {"type": "channels", "layout": "forecast", "lookback": 4, **_THREE},
+    "points": {"type": "channels", "layout": "points", **_THREE},
+    "graph": {"type": "graph", "features": 3, **_THREE},
+    "ids": {"type": "ids", "cards": [8, 8]},
+    "char": {"type": "text", "mode": "char", "vocab": ["a"], "max_len": 4},
+    "token": {"type": "text", "mode": "ids", "n_vocab": 9, "max_len": 4},
+}
+_KEY = {"forecast": "series", "points": "points", "ids": "ids", "char": "text", "token": "text"}
+
+
+def _predict_input(tmp_path, kind, shape=None, **arrays):
+    from dlnet import inference
+
+    file = tmp_path / "new.npz"
+    np.savez(file, **arrays)
+    cfg = {"data": {"shape": shape}} if shape else {}
+    return inference.prepare_input({"preprocess": _PRE[kind]}, cfg, str(file))
+
+
+@pytest.mark.parametrize(
+    ("kind", "value", "said"),
+    [
+        ("image", np.zeros((5, 9, 9, 1)), r"samples \(N, H, W, 3\), got the shape \(5, 9, 9, 1\)"),
+        ("image", np.zeros((9, 9, 3)), r"samples \(N, H, W, 3\), got the shape \(9, 9, 3\)"),
+        ("image", np.zeros((0, 9, 9, 3)), "must hold numbers, got float64 of shape"),
+        ("image", np.full((1, 9, 9, 3), np.nan), "has 243 NaN or infinite"),
+        ("volume", np.zeros((5, 9, 9)), r"samples \(N, D, H, W, 1\) or \(N, D, H, W\), got"),
+        ("series", np.zeros((5, 24, 1)), r"samples \(N, T, 3\)"),
+        ("forecast", np.zeros((9, 1)), r"a series \(T, 3\), got the shape \(9, 1\)"),
+        ("forecast", np.array(["a", "b"]), "must hold numbers, got <U1"),
+        ("points", np.array([None, 1]), "need a .npz file with the array 'points'"),
+        ("ids", np.array([[np.nan, 1.0]]), "has 1 NaN"),
+        ("char", np.arange(5), r"an array of strings \(N,\), got the shape \(5,\) of int64"),
+        ("char", np.array("one"), "an array of strings"),
+        ("token", np.zeros(4, int), r"token ids \(N, L\)"),
+    ],
+)
+def test_bug_090_a_file_the_model_was_not_trained_for_is_refused(
+    tmp_path, monkeypatch, kind, value, said
+):
+    """One channel was spread over the three of the model, one photo was read as twelve, a NaN got
+    the first class: a prediction for each, and nothing said."""
+    from dlnet import array_data
+
+    monkeypatch.setitem(sys.modules, "array_data", array_data)
+    with pytest.raises(SystemExit, match=said):
+        _predict_input(tmp_path, kind, **{_KEY.get(kind, "X"): value})
+
+
+def test_bug_090_graphs_of_another_number_of_nodes_are_refused(tmp_path):
+    good = {"X": np.zeros((4, 6, 3)), "A": np.zeros((4, 6, 6))}
+    assert _predict_input(tmp_path, "graph", [6, 9], **good).shape == (4, 6, 9)
+    assert _predict_input(tmp_path, "graph", **good).shape == (4, 6, 9)
+    for bad in ({"X": np.zeros((4, 5, 3)), "A": np.zeros((4, 5, 5))}, {**good, "A": good["A"][:3]}):
+        with pytest.raises(SystemExit, match=r"\(N, 6, 3\) with A \(N, 6, 6\), got the shape"):
+            _predict_input(tmp_path, "graph", [6, 9], **bad)
+
+
+def test_bug_090_another_size_is_said_and_a_model_that_cannot_take_it_ends_in_one_line(
+    tmp_path, capsys
+):
+    from dlnet import inference
+
+    X = _predict_input(tmp_path, "image", [3, 9, 9], X=np.zeros((2, 9, 9, 3)))
+    assert X.shape == (2, 3, 9, 9) and not capsys.readouterr().out
+    X = _predict_input(tmp_path, "image", [3, 9, 9], X=np.zeros((2, 7, 7, 3)))
+    assert "the size [7, 7], those of the training [9, 9]" in capsys.readouterr().out
+    model = torch.nn.Sequential(torch.nn.Flatten(), torch.nn.Linear(3 * 81, 2))
+    with pytest.raises(SystemExit, match=r"failed on samples of the shape \(3, 7, 7\): .*mat1"):
+        inference.predict(model, {"task": "classification", "classes": [0, 1]}, X)
+
+
+def test_bug_090_files_that_are_no_data_end_in_one_line(tmp_path, monkeypatch):
+    from dlnet import hsi_sr_data, inference
+
+    monkeypatch.setitem(sys.modules, "hsi_data", hsi_data)
+    monkeypatch.setitem(sys.modules, "hsi_sr_data", hsi_sr_data)
+    monkeypatch.setitem(sys.modules, "core", core)
+    (tmp_path / "empty.csv").write_text("a,y\n")
+    np.save(tmp_path / "bare.npy", np.zeros(3))
+    np.savez(tmp_path / "nan.npz", cube=np.full((3, 3, 2), np.nan))
+    table = {"type": "table", "columns": ["a"], "target": "y"}
+
+    def read(pre, name, msi=None):
+        with pytest.raises(SystemExit) as stop:
+            inference.prepare_input({"preprocess": pre}, {}, str(tmp_path / name), msi)
+        return str(stop.value)
+
+    assert "lost.npz not found" in read(_PRE["image"], "lost.npz")
+    assert "lost.npy not found" in read({"type": "hsi_sr", "fusion": True}, "nan.npz", "lost.npy")
+    assert "need a .npz file with the array 'X'" in read(_PRE["image"], "empty.csv")
+    assert "need a .npz file" in read(_PRE["image"], "bare.npy")
+    assert "a header and no rows" in read(table, "empty.csv")
+    assert "NaN or infinite" in read({"type": "hsi"}, "nan.npz")
+    assert "NaN or infinite" in read({"type": "hsi_sr"}, "nan.npz")
+    assert "unsupported file type" in read({"type": "hsi_sr"}, "empty.csv")
+    assert "array 'X' not found (has ['cube'])" in read(_PRE["image"], "nan.npz")
+    (tmp_path / "good.csv").write_text("a,y\n1.5,0\n?,1\n")
+    stats = {"median": [4.0], "mean": [0.0], "std": [1.0]}
+    X = inference.prepare_input({"preprocess": table | stats}, {}, str(tmp_path / "good.csv"))
+    assert X.tolist() == [[1.5], [4.0]]
+
+
+# ------------------------------------------------------- BUG-091: names, silences and old numbers
+
+
+def test_bug_091_a_vietnamese_name_keeps_its_letters(tmp_path):
+    """`M\u1ea1ng c\u1ee7a t\u00f4i` became `m_ng_c_a_t_i`."""
+    from dlnet.paper import card
+    from dlnet.project import promote
+
+    assert (
+        card.slug({"paper": {"name": "M\u1ea1ng c\u1ee7a t\u00f4i: b\u1ea3n 2"}})
+        == "mang_cua_toi_ban_2"
+    )
+    assert promote._slug(tmp_path, "Lu\u1eadn \u00e1n 1") == "luan_an_1"
+    old = tmp_path / "notebooks" / "lu_n_n_1"
+    old.mkdir(parents=True)
+    (old / promote.MARKER).write_text("{}")
+    assert (
+        promote._slug(tmp_path, "Lu\u1eadn \u00e1n 1") == "lu_n_n_1"
+    )  # promoted before: no second one
+
+
+def test_bug_091_vendor_sync_names_the_script_it_could_not_read(tmp_path, capsys):
+    """`up to date (2 files scanned)`, and what the broken script uses was not vendored."""
+    (tmp_path / "ok.py").write_text("x = 1\n")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "broken.py").write_text("from lib import hsi\nhsi.pca(\n")
+    (tmp_path / "null.py").write_bytes(b"x = 1\0")
+    assert cli.main(["vendor", "sync", "--project", str(tmp_path)]) == 0
+    said = capsys.readouterr().out
+    assert "up to date (3 files scanned)" in said and said.count("warning: not read") == 2
+    assert "src/broken.py: '(' was never closed" in said
+
+
+def test_bug_091_the_gate_names_the_failed_test_also_with_colours(tmp_path, monkeypatch):
+    """FORCE_COLOR (many CIs set it) put colour codes before FAILED, and the message lost the name."""
+    from dlnet.exp import gate
+
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    (tmp_path / "test_a.py").write_text("def test_no():\n    assert 0\n")
+    monkeypatch.setattr(gate, "project_python", lambda *a: ([sys.executable], "test"))
+    res = gate._pytest(tmp_path, tmp_path, gate.Options())
+    assert "; FAILED test_a.py::test_no" in gate._tests_step(res, 60)["message"]
+
+
+def test_bug_091_a_usage_window_that_ended_is_unknown(tmp_path, monkeypatch):
+    """`95 %` of the 5-hour window stayed on the page until the next Claude turn, days later."""
+    from dlnet.chat import usage
+
+    monkeypatch.setattr(usage.shutil, "which", lambda name: "/bin/claude")
+    monkeypatch.setattr(usage.time, "time", lambda: 1000.0)
+    old = {
+        "id": "five_hour",
+        "label": "",
+        "used_percent": 95.0,
+        "resets_at": 1500,
+        "status": "allowed",
+    }
+    week = {"id": "seven_day", "label": "", "used_percent": 20.0, "resets_at": 9000, "status": ""}
+    first = usage.record_claude_usage(tmp_path, [old, week])
+    assert first["status"] == "ok" and first["windows"][0]["used_percent"] == 95.0
+    monkeypatch.setattr(usage.time, "time", lambda: 2000.0)
+    later = usage.read_claude_usage(tmp_path)
+    assert later["status"] == "partial" and later["windows"][1]["used_percent"] == 20.0
+    assert (later["windows"][0]["used_percent"], later["windows"][0]["resets_at"]) == (None, None)
+    seen = usage.record_claude_usage(tmp_path, [{**old, "used_percent": None, "resets_at": 3000}])
+    assert (seen["windows"][0]["used_percent"], seen["windows"][0]["resets_at"]) == (None, 3000)
+
+
+def _wrapped(tmp_path, monkeypatch, body, dims):
+    """The network of `body` (a file of the user) as `dlnet benchmark` builds it."""
+    from dlnet import benchmark_wrapper
+
+    (tmp_path / "user_model.py").write_text(f"import torch\nfrom torch import nn\n{body}")
+    user = {"file": "mine.py", "callable": "Net", "args": {}}
+    (tmp_path / "config.yaml").write_text(json.dumps({"arch": {"user": user}}))
+    monkeypatch.setattr(benchmark_wrapper, "HERE", tmp_path)
+    monkeypatch.setattr(sys, "path", [*sys.path])
+    arch = {"input": {"dims": dims}} if dims else {}
+    return benchmark_wrapper.build_model(arch, 3, 2)
+
+
+def test_bug_091_a_benchmark_takes_a_network_with_lazy_layers(tmp_path, monkeypatch):
+    """The refusal was a traceback of `count_params`, and it called the network `m0`."""
+    lazy = (
+        "class Net(nn.Module):\n    def __init__(self):\n        super().__init__()\n"
+        "        self.head = nn.LazyLinear(2)\n    def forward(self, x):\n        return self.head(x.flatten(1))\n"
+    )
+    net = _wrapped(tmp_path, monkeypatch, lazy, [3, 4, 4])
+    assert net.training and [p.numel() for p in net.parameters()] == [96, 2]
+    net = _wrapped(tmp_path, monkeypatch, lazy, None)  # a table: in_dim columns
+    assert [p.numel() for p in net.parameters()] == [6, 2]
+    broken = lazy.replace("x.flatten(1)", "x.no_such()")
+    with pytest.raises(Exception, match=r"lazy layers .* of shape \[2, 3, 4, 4\]: AttributeError"):
+        _wrapped(tmp_path, monkeypatch, broken, [3, 4, 4])
+
+
+def test_bug_091_the_benchmark_check_calls_a_network_by_its_name(tmp_path, monkeypatch):
+    import subprocess
+
+    from dlnet import benchmark_model
+    from dlnet.service import ServiceError
+
+    (tmp_path / "pkg").mkdir()
+    done = subprocess.CompletedProcess([], 1, "", "UserError: mine.py has no `Net`")
+    monkeypatch.setattr(benchmark_model, "_run", lambda *a, **k: done)
+    with pytest.raises(ServiceError, match="^mine.py:Net: mine.py has no"):
+        benchmark_model.preflight(tmp_path / "pkg", tmp_path / "d.npz", {}, name="mine.py:Net")
+
+
+# -------------------------------- BUG-092: packages after an update, and classes nobody can learn
+
+
+def test_bug_092_the_notebook_leaves_an_old_package_that_can_be_trained(tmp_path):
+    """After `dlnet update`, `dlnet notebook RUN` put the new core.py into the packages and kept their
+    manifest: from then on every trial, sweep, study and pack refused them as modified."""
+    from dlnet import manifest, notebook
+
+    for name in ("top1_a", "top2_b", "top3_c"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "config.yaml").write_text("{}")
+        (tmp_path / name / "core.py").write_text("# an older core.py\n")
+        manifest.seal(tmp_path / name)
+    (tmp_path / "top2_b" / "config.yaml").write_text('{"lr": 1}')  # edited by hand: stays refused
+    (tmp_path / "top3_c" / "core.py").write_bytes(Path(core.__file__).read_bytes())
+    manifest.seal(tmp_path / "top3_c")
+    assert notebook.refresh_support(tmp_path, lambda text: None) == 2
+    assert manifest.problems(tmp_path / "top1_a") == manifest.problems(tmp_path / "top3_c") == []
+    assert "config.yaml was modified" in manifest.problems(tmp_path / "top2_b")
+
+
+def test_bug_092_a_class_that_a_part_of_the_split_lacks_is_said(tmp_path):
+    """One sample of a class goes to the test set: no network can predict it, and nothing said so."""
+    from dlnet import leakage
+
+    rows = [f"{i},{'rare' if i == 5 else 'two' if i in (8, 9) else 'ab'[i % 2]}" for i in range(60)]
+    data = _table_file(tmp_path, "\n".join(["x,y", *rows]) + "\n")
+    X, y, _ = core.load_csv(data, "y")
+    d = leakage.check(core.prepare(X, y, "classification"))
+    [said] = [w for w in d["warnings"] if "every part of the split" in w]
+    assert "2 class(es)" in said and "rare 0/0/1, two 1/0/1" in said
+    assert leakage.classes_outside(core.prepare(X[10:], y[10:], "classification")) == {}
+    assert leakage.classes_outside(core.prepare(X, X[:, 0], "regression")) == {}
+    parts = {"ytr": np.array([0, 1]), "yva": np.array([0, 1]), "yte": np.array([0, 0])}
+    lacks = {"task": "classification", "split_mode": "block", **parts}
+    assert leakage.classes_outside(lacks) == {"1": (1, 1, 0)}
+    assert "a smaller --block-size or another --seed" in leakage.check(lacks)["warnings"][-1]

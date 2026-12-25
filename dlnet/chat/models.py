@@ -72,8 +72,8 @@ _TIER_TEXT = {
 _OFFLINE: dict[str, list[tuple[str, str]]] = {
     "claude": [
         ("claude-fable-5-2", "Claude Fable 5.2"),
-        ("claude-opus-5-5", "Claude Opus 5.5"),
-        ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
+        ("claude-opus-5-6", "Claude Opus 5.6"),
+        ("claude-sonnet-5-6", "Claude Sonnet 5.6"),
         ("claude-haiku-5-5", "Claude Haiku 5.5"),
     ],
     "codex": [("gpt-6.2-sol", "GPT-6.2-Sol"), ("gpt-5.5", "GPT-5.5")],

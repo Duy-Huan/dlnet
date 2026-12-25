@@ -1,6 +1,6 @@
 import { api, tool } from "../api.js";
 import { copy, head, importFromComputer, kv, table, toast } from "../components.js";
-import { DATA_EXT, S, bytes, duration, ext, fmt, h, oneLine, put, reload, t } from "../core.js";
+import { DATA_EXT, S, bytes, duration, ext, fmt, h, isTable, oneLine, put, reload, t } from "../core.js";
 import { BASIC, BUDGET_RE, autoRunName, cliLine, commands, csvColumns, csvSample, guessTarget, guessWhy, optionForm, parseCommand, relPath, userFiles } from "../forms.js";
 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
@@ -111,7 +111,7 @@ export async function viewNew(main, _rest, params) {
     presetHint.textContent = on ? on.hint : t("new.preset.custom_hint");
   }
   function drawTarget(sample) {
-    if (ext(st.data) !== ".csv" || !st.cols.length) { targetWrap.replaceChildren(); return; }
+    if (!isTable(st.data) || !st.cols.length) { targetWrap.replaceChildren(); return; }
     const why = guessWhy(st.cols, st.target);
     put(targetWrap, h("span", {}, t("new.target")),
       h("select", { "aria-label": t("new.target"), onchange: (e) => { st.target = e.target.value; update(); detect(true); } },
@@ -139,7 +139,7 @@ export async function viewNew(main, _rest, params) {
     if (!keepTarget) { if (!params.from || mine > 1) st.target = ""; st.cols = []; targetWrap.replaceChildren(); taskWrap.replaceChildren(); }
     try {
       let sample = null;
-      if (ext(st.data) === ".csv") {
+      if (isTable(st.data)) {
         if (!keepTarget) {
           st.cols = await csvColumns(st.data);
           if (mine !== seq) return;

@@ -370,7 +370,7 @@ def test_the_ground_truth_file_is_a_full_path_for_the_scripts_and_a_relative_one
     assert b._absolute({"gt": "data/gt.mat"})["gt"] == str(root / "data" / "gt.mat")
     seen = []
     monkeypatch.setattr(
-        benchmark_model, "preflight", lambda pkg, data, hp: seen.append(hp) or {"ok": True}
+        benchmark_model, "preflight", lambda pkg, data, hp, **k: seen.append(hp) or {"ok": True}
     )
     g = _start(b, name="gt", hparams={**HP, "gt": "data/gt.mat"}, driver=False)
     assert seen[0]["gt"] == str(root / "data" / "gt.mat") and g["hparams"]["gt"] == "data/gt.mat"

@@ -5,7 +5,7 @@
 
 import { api } from "../api.js";
 import { act } from "../components.js";
-import { DATA_EXT, ext, every, h, put, statusEl, store, t } from "../core.js";
+import { DATA_EXT, ext, every, h, isTable, put, statusEl, store, t } from "../core.js";
 import { csvColumns, guessTarget, userFiles } from "../forms.js";
 
 const CLOSED = "firstrun.closed";
@@ -80,7 +80,7 @@ export async function firstRunCard(params) {
   }
   async function onFile() {
     targetField.hidden = true;
-    if (ext(fileSel.value) !== ".csv") return;
+    if (!isTable(fileSel.value)) return;
     const mine = seq;
     try {
       const cols = await csvColumns(fileSel.value);

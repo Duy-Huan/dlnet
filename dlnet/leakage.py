@@ -98,6 +98,17 @@ def window_overlap(data: dict) -> tuple[int, int]:
     return shared, total
 
 
+def classes_outside(data: dict) -> dict[str, tuple[int, ...]]:
+    """`{class: samples in (train, validation, test)}` of the classes that a part of the split lacks."""
+    parts = [np.asarray(data[k]) for k in ("ytr", "yva", "yte") if k in data]
+    if data.get("task") != "classification" or len(parts) != 3 or any(p.ndim != 1 for p in parts):
+        return {}
+    names = data.get("classes")
+    names = range(max(int(p.max(initial=0)) for p in parts) + 1) if names is None else names
+    counts = np.array([np.bincount(p, minlength=len(names)) for p in parts]).T
+    return {str(names[i]): tuple(int(n) for n in c) for i, c in enumerate(counts) if not c.all()}
+
+
 def _warn(data: dict, shared: int, total: int, msg: str) -> None:
     if shared and shared >= max(1, math.ceil(MIN_SHARE * total)):
         warnings = data.setdefault("warnings", [])
@@ -129,4 +140,14 @@ def check(data: dict) -> dict:
         "(overlapping windows of one recording?): scores are optimistic. Split by recording, "
         "not by window.",
     )  # fmt: skip
+    if out := classes_outside(data):
+        blocks = data.get("split_mode") == "block"  # hyperspectral: whole blocks go to one part
+        hint = "Try a smaller --block-size or another --seed" if blocks else "Collect more of them"
+        some = ", ".join(f"{name} {'/'.join(map(str, n))}" for name, n in list(out.items())[:8])
+        _warn(
+            data, 1, 1,
+            f"{len(out)} class(es) are not in every part of the split (samples in train/validation/test: "
+            f"{some}): a class without training samples is never predicted, and the scores say nothing "
+            f"about one without evaluation samples. {hint}, or merge or leave out the class.",
+        )  # fmt: skip
     return data

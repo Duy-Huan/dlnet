@@ -400,4 +400,4 @@ def browse(path: str | None, files: bool = False) -> dict:
             "workspace": (p / "runs").is_dir() or (p / "data").is_dir()}  # fmt: skip
 
 
-IMPORTABLE = (".csv", ".npz", ".npy", ".mat", ".yaml", ".yml", ".json")
+IMPORTABLE = (".csv", ".tsv", ".npz", ".npy", ".mat", ".yaml", ".yml", ".json")

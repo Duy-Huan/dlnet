@@ -213,6 +213,7 @@ def sync(project_dir: str | Path) -> dict[str, Any]:
         "added": added,
         "already_present": sorted(wanted & present),
         "scanned_files": usage.scanned_files,
+        "unread": usage.unread,
     }
 
 

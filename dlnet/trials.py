@@ -103,8 +103,8 @@ def summarize(folder: Path) -> dict:
 
 
 def _csv_has_no_rows(path: Path) -> bool:
-    """A .csv with a header line and nothing after it (checked before a trial folder is made)."""
-    if path.suffix.lower() != ".csv":
+    """A table with a header line and nothing after it (checked before a trial folder is made)."""
+    if path.suffix.lower() not in (".csv", ".tsv"):
         return False
     with path.open(encoding="utf-8", errors="replace") as f:
         return sum(1 for line in f if line.strip()) < 2

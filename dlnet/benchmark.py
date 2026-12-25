@@ -160,9 +160,9 @@ class Benchmarks(study.Studies):
                 pkg = Path(tmp) / f"m{i}"
                 fmap = bm.local_files(f, bm.reserved_names(pkgs[0][0]))
                 bm.make_package(pkgs[0][0], pkg, f, n, args[n], f"{f.name}:{n}", fmap)
-                out.append(
-                    {"model": f"{f.name}:{n}", **bm.preflight(pkg, data_path, self._absolute(hp))}
-                )
+                name = f"{f.name}:{n}"
+                res = bm.preflight(pkg, data_path, self._absolute(hp), name=name)
+                out.append({"model": name, **res})
         return out
 
     def start(  # type: ignore[override]
@@ -281,7 +281,7 @@ class Benchmarks(study.Studies):
                 n.pop("recipe_lr", None)
                 if n["kind"] == "yours":
                     n["preflight"] = bm.preflight(
-                        d / "nets" / n["id"], data_path, self._absolute(hp)
+                        d / "nets" / n["id"], data_path, self._absolute(hp), name=n["name"]
                     )
                 m = bm.measure(d / "nets" / n["id"])
                 n["params"], n["flops"] = m["params"], m["flops"]

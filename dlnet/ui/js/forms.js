@@ -92,13 +92,9 @@ export function relPath(path, root) {
 
 export const BASIC = ["data", "gt", "out", "budget", "topk", "papers", "paper_recipe"];
 
-/* the header of a CSV: the target column is chosen from it (DLNet cannot guess which one is the label) */
-export async function csvColumns(path) {
-  const r = await tool("dlnet_read_file", { path, limit: 8192 });
-  const line = (r.text || "").split(/\r?\n/)[0] || "";
-  const sep = [",", ";", "\t", "|"].map((c) => [c, line.split(c).length]).sort((a, b) => b[1] - a[1])[0][0];
-  return line.split(sep).map((c) => c.trim().replace(/^"|"$/g, "")).filter(Boolean);
-}
+/* the columns of a table, read by DLNet itself (separator, quotes, encoding): the target is chosen from them */
+const readTable = (path, column) => api("GET", "/api/table?path=" + encodeURIComponent(path) + (column ? "&column=" + encodeURIComponent(column) : ""));
+export const csvColumns = async (path) => (await readTable(path)).columns;
 export const guessTarget = (cols) => cols.find((c) => /^(label|target|class|y|outcome|species)$/i.test(c)) || cols[cols.length - 1] || "";
 
 /** Why the target was guessed: by its name, or just because it is the last column (then say "check it"). */
@@ -106,16 +102,8 @@ export function guessWhy(cols, target) {
   return /^(label|target|class|y|outcome|species)$/i.test(target) ? "name" : cols.length && target === cols[cols.length - 1] ? "last" : "first";
 }
 
-/** The first rows of a CSV: sample values and the number of distinct values of one column. */
-export async function csvSample(path, column) {
-  const r = await tool("dlnet_read_file", { path, limit: 8192 });
-  const lines = (r.text || "").split(/\r?\n/).filter(Boolean);
-  const cols = await csvColumns(path);
-  const i = cols.indexOf(column);
-  const sep = [",", ";", "\t", "|"].map((c) => [c, (lines[0] || "").split(c).length]).sort((a, b) => b[1] - a[1])[0][0];
-  const vals = lines.slice(1).map((l) => (l.split(sep)[i] || "").trim().replace(/^"|"$/g, "")).filter((v) => v !== "");
-  return { rows: vals.length, distinct: new Set(vals).size, sample: [...new Set(vals)].slice(0, 5) };
-}
+/** The first rows of a table: sample values and the number of distinct values of one column. */
+export const csvSample = async (path, column) => (await readTable(path, column)).sample;
 
 /** `dlnet design` argv of a finished or failed run -> form values (the inverse of cliLine). */
 export function parseCommand(options, argv) {

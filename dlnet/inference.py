@@ -12,6 +12,7 @@ and preprocess.json; `python predict.py --data new_file` uses them through the f
 from __future__ import annotations
 
 import json
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -36,10 +37,34 @@ def load(pkg_dir=".", device="cpu"):
 
 
 def _npz(path, key):
-    z = np.load(path, allow_pickle=False)
-    if key not in z.files:
-        raise SystemExit(f"{path}: array {key!r} not found (has {z.files})")
-    return np.asarray(z[key])
+    try:
+        z = np.load(path, allow_pickle=False)
+        if hasattr(z, "files"):
+            if key not in z.files:
+                raise SystemExit(f"{path}: array {key!r} not found (has {z.files})")
+            return np.asarray(z[key])
+    except (ValueError, OSError, EOFError, zipfile.BadZipFile):
+        pass  # not a file of numpy, or an array of Python objects
+    raise SystemExit(f"{path}: need a .npz file with the array {key!r} (numbers or text), written "
+                     "with numpy.savez")  # fmt: skip
+
+
+def _numbers(path, key, dtype=np.float32):
+    """The array `key`, refused like in training when it is empty or holds NaN: a model answers such
+    an input with some label, and nothing shows that it means nothing (BUG-090)."""
+    a = _npz(path, key)
+    if a.dtype.kind not in "biuf" or not a.size:
+        raise SystemExit(f"{path}: {key!r} must hold numbers, got {a.dtype} of shape {a.shape}")
+    if bad := int((~np.isfinite(a)).sum()):
+        raise SystemExit(
+            f"{path}: {key!r} has {bad} NaN or infinite value(s); clean the data first"
+        )
+    return a.astype(dtype)
+
+
+def _expect(ok, path, form, got):
+    if not ok:
+        raise SystemExit(f"{path}: the model was trained on {form}, got the shape {got}")
 
 
 def prepare_input(meta, cfg, path, msi=None):
@@ -48,12 +73,17 @@ def prepare_input(meta, cfg, path, msi=None):
     `msi`: the high-resolution multispectral image of a fusion package (the second input)."""
     pre, keys = meta["preprocess"], cfg.get("data", {})
     t = pre["type"]
+    for file in filter(None, (path, msi)):
+        if not Path(file).is_file():
+            raise SystemExit(f"{file} not found")
     if msi and not (t == "hsi_sr" and pre.get("fusion")):
         raise SystemExit("--msi is only for fusion packages (trained with --task fusion)")
     if t == "table":
         import core
 
         X = core.load_features(path, pre["columns"], pre.get("target"))
+        if not len(X):
+            raise SystemExit(f"{path} has a header and no rows")
         med, mu, sd = (np.asarray(pre[k], dtype=np.float32) for k in ("median", "mean", "std"))
         bad = np.isnan(X)
         X[bad] = np.take(med, np.nonzero(bad)[1])
@@ -61,9 +91,10 @@ def prepare_input(meta, cfg, path, msi=None):
     if (
         t == "channels" and pre["layout"] == "forecast"
     ):  # the newest window: the forecast follows it
-        s = _npz(path, keys.get("x_key") or "series").astype(np.float32)
+        s = _numbers(path, keys.get("x_key") or "series")
         s = s[:, None] if s.ndim == 1 else s
-        L = pre["lookback"]
+        L, n = pre["lookback"], len(pre["mean"])
+        _expect(s.ndim == 2 and s.shape[1] == n, path, f"a series (T, {n})", s.shape)
         if len(s) < L:
             raise SystemExit(f"{path}: {len(s)} samples, the model looks back {L}")
         mu, sd = (np.asarray(pre[k], dtype=np.float32) for k in ("mean", "std"))
@@ -71,31 +102,34 @@ def prepare_input(meta, cfg, path, msi=None):
             np.ascontiguousarray(((s[-L:] - mu) / sd).T[None], dtype=np.float32)
         )
     if t == "channels" and pre["layout"] == "points":  # sets (N, P, D), no transposition
-        X = _npz(path, keys.get("x_key") or "points").astype(np.float32)
+        X = _numbers(path, keys.get("x_key") or "points")
         if X.ndim != 3 or X.shape[2] != len(pre["mean"]):
             raise SystemExit(f"points must be (N, P, {len(pre['mean'])}), got {X.shape}")
         mu, sd = (np.asarray(pre[k], dtype=np.float32) for k in ("mean", "std"))
         return torch.from_numpy(np.ascontiguousarray((X - mu) / sd, dtype=np.float32))
     if t == "channels":
-        X = _npz(path, keys.get("x_key") or "X").astype(np.float32)
-        if pre["layout"] == "volume":
-            X = X[..., None] if X.ndim == 4 else X
-            X = X.transpose(0, 4, 1, 2, 3)
-        elif pre["layout"] == "image":
-            X = X[..., None] if X.ndim == 3 else X
-            X = X.transpose(0, 3, 1, 2)
-        else:  # series (N, T[, C]) -> (N, C, T)
-            X = X[..., None] if X.ndim == 2 else X
-            X = X.transpose(0, 2, 1)
+        raw = X = _numbers(path, keys.get("x_key") or "X")
+        size = {"volume": "D, H, W", "image": "H, W"}.get(pre["layout"], "T")
+        dims, n = size.count(",") + 3, len(pre["mean"])
+        if X.ndim == dims - 1:  # one channel, without its axis
+            X = X[..., None]
+        _expect(X.ndim == dims and X.shape[-1] == n, path, f"samples (N, {size}, {n})"
+                + (f" or (N, {size})" if n == 1 else ""), raw.shape)  # fmt: skip
+        X = np.moveaxis(X, -1, 1)
+        trained = list(keys.get("shape") or X.shape[1:])[1:]
+        if list(X.shape[2:]) != trained:
+            print(
+                f"[note] the samples have the size {list(X.shape[2:])}, those of the training {trained}"
+            )
         shape = [1, -1] + [1] * (X.ndim - 2)
         mu, sd = (np.asarray(pre[k], dtype=np.float32).reshape(shape) for k in ("mean", "std"))
         return torch.from_numpy(np.ascontiguousarray((X - mu) / sd, dtype=np.float32))
     if t == "graph":
-        Xn, A = (
-            _npz(path, keys.get("x_key") or "X").astype(np.float32),
-            _npz(path, "A").astype(np.float32),
-        )
+        Xn, A = _numbers(path, keys.get("x_key") or "X"), _numbers(path, "A")
         f = pre["features"]
+        n = (keys.get("shape") or Xn.shape[1:])[0]  # the nodes of a graph
+        _expect(Xn.ndim == 3 and Xn.shape[1] == n and A.shape == (len(Xn), n, n), path,
+                f"node features (N, {n}, {f}) with A (N, {n}, {n})", f"{Xn.shape} with A {A.shape}")  # fmt: skip
         Xn = (Xn - np.asarray(pre["mean"], dtype=np.float32)) / np.asarray(
             pre["std"], dtype=np.float32
         )
@@ -103,7 +137,7 @@ def prepare_input(meta, cfg, path, msi=None):
             raise SystemExit(f"node features have {Xn.shape[2]} columns, the model expects {f}")
         return torch.from_numpy(np.concatenate([Xn, A], axis=2).astype(np.float32))
     if t == "ids":
-        ids = _npz(path, keys.get("x_key") or "ids").astype(np.int64)
+        ids = _numbers(path, keys.get("x_key") or "ids", np.int64)
         cards = pre["cards"]
         if ids.ndim != 2 or ids.shape[1] != len(cards) or (ids < 0).any():
             raise SystemExit(f"ids must be (N, {len(cards)}) non-negative integers")
@@ -117,7 +151,10 @@ def prepare_input(meta, cfg, path, msi=None):
 
         x = _npz(path, keys.get("x_key") or "text")
         if pre["mode"] == "char":
+            _expect(x.dtype.kind in "US" and x.ndim == 1 and len(x), path, "an array of strings (N,)",
+                    f"{x.shape} of {x.dtype}")  # fmt: skip
             return torch.from_numpy(array_data.encode_text(x, pre["vocab"], pre["max_len"]))
+        _expect(x.dtype.kind in "iu" and x.ndim == 2 and len(x), path, "token ids (N, L)", x.shape)
         ids = x.astype(np.int64)[:, : pre["max_len"]]
         if ids.ndim != 2 or ids.shape[1] != pre["max_len"] or (ids < 0).any():
             raise SystemExit(f"token ids must be (N, {pre['max_len']}) non-negative integers")
@@ -127,17 +164,19 @@ def prepare_input(meta, cfg, path, msi=None):
     if t == "hsi_sr":  # a LOW-resolution cube, cut into overlapping tiles of the training size
         import hsi_sr_data
 
-        cube = hsi_sr_data.load(path, keys.get("cube_key"))
-        if len(cube) != 1:
-            raise SystemExit(f"{path}: give one low-resolution cube (H, W, bands), got {len(cube)}")
         try:
+            cube = hsi_sr_data.load(path, keys.get("cube_key"))
+            if len(cube) != 1:
+                raise SystemExit(
+                    f"{path}: give one low-resolution cube (H, W, bands), got {len(cube)}"
+                )
             if pre.get("fusion"):
                 if not msi:
                     raise SystemExit("this is a fusion package: give the high-resolution multispectral "
                                      "image with --msi")  # fmt: skip
                 return hsi_sr_data.FusionTiles(cube[0], hsi_sr_data.load_msi(msi), pre)
             return hsi_sr_data.Tiles(cube[0], pre)
-        except ValueError as e:
+        except (ValueError, OSError) as e:
             raise SystemExit(str(e)) from None
     raise SystemExit(f"unknown preprocessing type {t!r}")
 
@@ -147,7 +186,10 @@ def _hsi_patches(meta, path, keys):
     import hsi_data
 
     pre = meta["preprocess"]
-    cube = hsi_data.load_cube(path, keys.get("cube_key"))
+    try:
+        cube = hsi_data.load_cube(path, keys.get("cube_key"))
+    except (ValueError, OSError) as e:  # NaN, another array, not a file of MATLAB or numpy
+        raise SystemExit(f"{path}: {e}") from None
     mean, std, V, scale = (
         np.asarray(pre[k], dtype=np.float64) for k in ("mean", "std", "components", "scale")
     )
@@ -210,7 +252,12 @@ def predict(model, meta, X, batch=1024, device="cpu", seed=0, steps=None):
         for i in range(0, len(X), batch):
             idx = torch.arange(i, min(i + batch, len(X)))
             xb = X[idx] if hasattr(X, "map_shape") else X[i : i + batch]
-            outs.append(model(xb.to(device)).float().cpu())
+            try:
+                outs.append(model(xb.to(device)).float().cpu())
+            except RuntimeError as e:  # most often samples of another size than in training
+                raise SystemExit(
+                    f"the model failed on samples of the shape {tuple(xb.shape[1:])}: {e}"
+                ) from e
         out = torch.cat(outs)
     task = meta["task"]
     if task == "super_resolution":  # the super-resolved cube (H * scale, W * scale, bands)

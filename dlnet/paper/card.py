@@ -6,7 +6,7 @@ import json
 import re
 from pathlib import Path
 
-from ..cli_util import CliError
+from ..cli_util import CliError, ascii_letters
 
 MERGES = (
     "concat",
@@ -174,7 +174,7 @@ def validate(card: dict) -> None:
 
 
 def slug(card) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", card["paper"]["name"].lower()).strip("_")
+    return re.sub(r"[^a-z0-9]+", "_", ascii_letters(card["paper"]["name"]).lower()).strip("_")
 
 
 def level(card) -> str:

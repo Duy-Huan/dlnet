@@ -26,7 +26,7 @@ import tokenize
 from pathlib import Path
 
 TEXT = {".json", ".jsonl", ".md", ".txt", ".yaml", ".yml", ".ipynb", ".py", ".tex", ".bib", ".svg",
-        ".csv", ".cfg", ".toml", ".lock", ".html", ".log", ".sha256", ""}  # fmt: skip
+        ".csv", ".tsv", ".cfg", ".toml", ".lock", ".html", ".log", ".sha256", ""}  # fmt: skip
 SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|AUTH|CREDENTIAL", re.IGNORECASE)
 # the variables of MLflow that name a server or a person; the others are switches and numbers
 MLFLOW_NAME = re.compile(r"^MLFLOW_.*(URI|URL|HOST|USER|PASS|TOKEN|SECRET|LOCATION)")

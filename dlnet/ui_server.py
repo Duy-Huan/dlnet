@@ -235,7 +235,8 @@ class Handler(BaseHTTPRequestHandler):
         if not f.is_file() or self.app.ws.private(f):
             return self._send(404, {"error": "not a file"})
         ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
-        if f.suffix in (".py", ".md", ".yaml", ".yml", ".tex", ".log", ".csv", ".txt", ".json"):
+        if f.suffix in (".py", ".md", ".yaml", ".yml", ".tex", ".log", ".csv", ".tsv", ".txt",
+                        ".json"):  # fmt: skip
             ctype = "text/plain; charset=utf-8"  # shown, never run, by the browser
         headers = {"Content-Security-Policy": "sandbox"}
         if q.get("download"):

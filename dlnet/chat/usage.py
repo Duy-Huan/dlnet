@@ -594,6 +594,14 @@ def claude_statusline_settings(config_dir: Path) -> str:
     return json.dumps({"statusLine": {"type": "command", "command": command}})
 
 
+def _current(win: dict[str, Any]) -> dict[str, Any]:
+    """`win`, without its numbers once it has ended: they say nothing about the next window."""
+    ends = _as_int(win.get("resets_at"))
+    if ends is None or ends > time.time():
+        return win
+    return {**win, "used_percent": None, "resets_at": None, "status": ""}
+
+
 def record_claude_usage(
     config_dir: Path, windows: list[Window] | list[dict[str, Any]], *, source: str = "claude stream"
 ) -> Snapshot:
@@ -607,7 +615,7 @@ def record_claude_usage(
         wid = str(win.get("id") or "")
         if not wid:
             continue
-        prev = known.get(wid, {})
+        prev = _current(known.get(wid, {}))
         known[wid] = {
             "id": wid,
             "label": win.get("label") or prev.get("label") or _window_label(wid),
@@ -635,6 +643,7 @@ def read_claude_usage(config_dir: Path) -> Snapshot:
         data = json.loads(claude_usage_path(config_dir).read_text(encoding="utf-8"))
         windows = data.get("windows") if isinstance(data, dict) else None
         if isinstance(windows, list) and windows:
+            windows = [_current(w) for w in windows]
             partial = any(w.get("used_percent") is None for w in windows) or len(windows) < 2
             return _snapshot(
                 "claude",

@@ -253,6 +253,7 @@ def _pytest(root: Path, tmp: Path, opts: Options) -> dict[str, Any]:
                 "MLFLOW_TRACKING_URI"):  # fmt: skip
         env.pop(key, None)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["PY_COLORS"] = "0"  # FORCE_COLOR of a CI would hide the FAILED lines read below
     # the merged sources first: an editable install of the project must not shadow them
     parts = [str(tmp / "src"), str(tmp), env.get("PYTHONPATH", "")]
     env["PYTHONPATH"] = os.pathsep.join(p for p in parts if p)

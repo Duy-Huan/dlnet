@@ -4,7 +4,7 @@
 
 import { api, tool } from "../api.js";
 import { clickRow, ctaLink, empty, rowLink, table, toast, uploadFiles } from "../components.js";
-import { DATA_EXT, ext, ago, fmt, h, put, statusEl, t } from "../core.js";
+import { DATA_EXT, ext, ago, fmt, h, isTable, put, statusEl, t } from "../core.js";
 import { firstRunCard } from "./first_run.js";
 import { autoRunName, csvColumns, guessTarget, userFiles } from "../forms.js";
 
@@ -54,7 +54,7 @@ export async function viewHome(main, rest, params) {
     st.cols = [];
     targetField.hidden = true;
     hint.textContent = ext(st.data) === ".mat" ? t("home.mat_hint") : "";
-    if (ext(st.data) !== ".csv") return;
+    if (!isTable(st.data)) return;
     try {
       const cols = await csvColumns(st.data);
       if (mine !== seq) return;

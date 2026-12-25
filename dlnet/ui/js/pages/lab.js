@@ -1,7 +1,7 @@
 import { api, tool } from "../api.js";
 import { LAB_COLORS, curvesChart } from "../charts.js";
 import { act, ctaLink, empty, head, modal, table, toast } from "../components.js";
-import { DATA_EXT, S, busy, duration, everyWhenBusy, ext, fmt, h, put, statusEl, store, t, when } from "../core.js";
+import { DATA_EXT, S, busy, duration, everyWhenBusy, ext, fmt, h, isTable, put, statusEl, store, t, when } from "../core.js";
 import { csvColumns, guessTarget } from "../forms.js";
 import { colabCard } from "./lab_colab.js";
 import { sweepsCard } from "./lab_sweeps.js";
@@ -109,7 +109,7 @@ export async function viewLab(main, _rest, params) {
     const targetBox = h("div");
     async function drawTarget() {
       o.target = "";
-      if (ext(o.data) !== ".csv") { targetBox.replaceChildren(); return; }
+      if (!isTable(o.data)) { targetBox.replaceChildren(); return; }
       try {
         const cols = await csvColumns(o.data);
         o.target = guessTarget(cols);

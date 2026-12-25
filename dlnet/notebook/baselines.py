@@ -578,16 +578,26 @@ SUPPORT = ("core.py", "inference.py", "array_data.py", "hsi_data.py")
 
 def refresh_support(out_dir, log=print) -> int:
     """Copy the current DLNet versions of the packages' helper modules (training loop, data,
-    inference) into an older output folder; model.py, config.yaml and weights are not touched."""
+    inference) into an older output folder; model.py, config.yaml and weights are not touched. A
+    package that was as exported is sealed again: trials, sweeps and studies refuse one whose files
+    differ from its manifest (BUG-092). One that was edited by hand stays refused."""
     import shutil
+
+    from .. import manifest
 
     here, n = Path(__file__).resolve().parent.parent, 0
     for pkg in Path(out_dir).glob("top*_*"):
-        for name in SUPPORT:
-            dst = pkg / name
-            if dst.exists() and dst.read_bytes() != (here / name).read_bytes():
-                shutil.copyfile(here / name, dst)
-                n += 1
+        old = [
+            name
+            for name in SUPPORT
+            if (pkg / name).exists() and (pkg / name).read_bytes() != (here / name).read_bytes()
+        ]
+        intact = old and not manifest.problems(pkg)
+        for name in old:
+            shutil.copyfile(here / name, pkg / name)
+        if intact:
+            manifest.seal(pkg)
+        n += len(old)
     if n:
         log(
             f"[notebook] refreshed {n} helper module(s) (core.py, inference.py, ...) in the packages"

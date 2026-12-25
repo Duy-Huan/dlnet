@@ -199,12 +199,15 @@ def describe(path: Path) -> dict:
     suffix = path.suffix.lower()
     try:
         if suffix in (".csv", ".tsv"):
-            with open(path, encoding="utf-8", errors="replace") as fh:
-                header = fh.readline().rstrip("\n").split("," if suffix == ".csv" else "\t")
-                info["shape"] = {"rows": sum(1 for line in fh if line.strip()), "columns": header}
-            info["load"] = f"pandas.read_csv({path.name!r}" + (
-                ")" if suffix == ".csv" else ", sep='\\t')"
-            )
+            from . import core
+
+            how = core.table_format(path)
+            header = [str(c) for c in core.read_table(path, nrows=0).columns]
+            with open(path, encoding=how.get("encoding", "utf-8"), errors="replace") as fh:
+                rows = sum(1 for line in fh if line.strip()) - 1
+            info["shape"] = {"rows": rows, "columns": header}
+            args = "".join(f", {key}={value!r}" for key, value in how.items())
+            info["load"] = f"pandas.read_csv({path.name!r}{args})"
         elif suffix in (".npz", ".npy"):
             import numpy as np
 

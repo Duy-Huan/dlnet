@@ -57,7 +57,7 @@ DLNet recognizes the data type by itself, prints each step (`[plugin]`, `[profil
 
 | Problem | File | Contents |
 |---|---|---|
-| Tabular | `.csv` | one target column (`--target`); text columns are encoded automatically; an empty cell or `inf` / `-inf` counts as a missing value (imputed from the training rows, with a warning for `inf`) |
+| Tabular | `.csv`, `.tsv` | one target column (`--target`); separated by `,`, `;` or a tab (found from the header), with decimal commas (`1,5`) when the separator is not a comma, in UTF-8 or the UTF-16 of a spreadsheet; text columns are encoded automatically; an empty cell or `inf` / `-inf` counts as a missing value (imputed from the training rows, with a warning for `inf`), and so does a cell that is not a number in a column of numbers; a row whose target is not a number is left out when the target is a quantity |
 | Image classification / regression | `.npz` | `X` (N, H, W) or (N, H, W, C); `y` (N,). Text labels, or integers that are consecutive class codes (0..K−1 or 1..K) → classification, real numbers → regression; DLNet prints a warning when unsure, force it with `--task classification` / `--task regression` |
 | Image segmentation | `.npz` | `X` as above; `y` (N, H, W) integers, `-100` or a negative value = ignore |
 | Autoencoder / VAE | `.npz` | only `X` (no `y`) |
@@ -279,6 +279,7 @@ Candidates are built one at a time when their turn comes (since v1.0.2), so memo
 
 Result integrity (what the warnings mean):
 - **Failed runs.** If a seed or split run of a model raised an error (for example out of memory) or diverged, it is not counted: `runs` shows fewer runs, `failed_runs` in `leaderboard.json` lists them, and a warning appears. When the Top-K models have different numbers of runs, the verdict lists `seed_counts` and `unequal_seeds`.
+- **Classes that the split cannot judge.** The warnings name every class that the training, validation or test part does not have, with its counts (`4 0/0/185`: no training sample, 185 test samples). It happens with classes of a few samples, and with the block split of a hyperspectral cube: on Indian Pines with blocks of 16 pixels, 9 of the 16 classes are missing somewhere. Try a smaller `--block-size` or another `--seed`, or leave the class out; report such a class apart.
 - **Test set.** With `--cv-splits` > 1 all splits share one test set. If a data type cannot do that, the leaderboard says "test numbers are optimistic" and the verdict is "inconclusive" (`test_optimistic`): use a single split for an honest test number.
 - **Interrupted runs.** The new output is built in `.dlnet_export_tmp` and swapped in at the end, so cancelling an export keeps the previous result readable; run the same command again to continue. Ctrl-C prints `dlnet: interrupted` and exits 130; a full or read-only disk ends in one line (`cannot write ...`, exit 1) and leaves no `.dlnet_export_tmp` behind.
 - **Cache.** Old `.dlnet_cache.json` entries are not reused after upgrading (the key changed); delete the file or ignore it.
@@ -458,7 +459,7 @@ python dlnet_out/top1_tabular_mlp/predict.py --data new_rows.csv --out predictio
 python dlnet_out/top1_resnet/predict.py --data new_images.npz --export model.pt2          # extra: deployment graph (torch.export)
 ```
 
-The new file has the same format as the training data and needs no labels. Results are in the original units: original class labels (for example `"cat"`, `21`), original regression values, masks with the original class values (segmentation), reconstructed images in the original scale, a class map (H, W) for hyperspectral images, a super-resolved cube (H·scale, W·scale, bands) for `hsi_sr`. `--export model.onnx` needs `pip install onnx onnxscript`. In Python code: `import inference; model, meta, cfg = inference.load("dlnet_out/top1_resnet"); y = inference.predict_file(model, meta, cfg, "new.npz")`.
+The new file has the same format as the training data and needs no labels. In a table the training file decides what each column is: a cell that is not a number, or a column that is not there, gets the training median, a category the training data did not have counts as none, and each of these is printed. An array with another number of channels, no first axis (N samples; for one image give `X[None]`), or NaN is refused; images of another size are only said, when the network can take them. Results are in the original units: original class labels (for example `"cat"`, `21`), original regression values, masks with the original class values (segmentation), reconstructed images in the original scale, a class map (H, W) for hyperspectral images, a super-resolved cube (H·scale, W·scale, bands) for `hsi_sr`. `--export model.onnx` needs `pip install onnx onnxscript`. In Python code: `import inference; model, meta, cfg = inference.load("dlnet_out/top1_resnet"); y = inference.predict_file(model, meta, cfg, "new.npz")`.
 
 ## 10. Learning from previous runs
 
@@ -618,7 +619,7 @@ A project that should run from a clean `git clone` without DLNet installed keeps
 ```bash
 dlnet vendor add hsi.pca nn.se              # a toolbox function and a neural block (from lib.nn import se)
 dlnet vendor add model runs/exp1/top1_net   # an exported standalone model.py (it must not import dlnet)
-dlnet vendor sync                           # vendor what scripts and notebooks use (lib.* or dlnet.toolbox)
+dlnet vendor sync                           # vendor what scripts and notebooks use (lib.* or dlnet.toolbox); names files it cannot parse
 dlnet vendor check [--json]                 # exit 1 on an error: hand edit, missing file, dlnet import, ...
 dlnet vendor update [--force]               # re-copy from the installed DLNet, print the diff, commit nothing
 ```
