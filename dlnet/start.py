@@ -166,11 +166,9 @@ def run(args) -> int:
     budget = plan["budget"]
     _say(
         args,
-        f"\n[2/4] data: {what}\n      plugin: {plugin} ({PLUGIN_NOTE})",
+        f"\n[2/4] data: {what}\n      plugin: {plugin} ({PLUGIN_NOTE})\n"
+        f"      it means: {plugin_meaning(plugin)}",
     )
-    meaning = plugin_meaning(plugin)
-    if meaning:
-        _say(args, f"      it means: {meaning}")
     _say(args, f"\n[3/4] designing: budget {budget}"
          + (", light search for a sample" if sample else "") + " (progress on stderr)")  # fmt: skip
     out = Path(args.out) / "run"
