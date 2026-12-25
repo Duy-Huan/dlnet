@@ -355,7 +355,7 @@ def _run(
     argv: list[str], cwd: Path, env: dict | None, timeout: float
 ) -> subprocess.CompletedProcess:
     return subprocess.run(
-        argv, cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False,
+        argv, cwd=cwd, capture_output=True, text=True, errors="replace", timeout=timeout, check=False,
         env={**os.environ, **(env or {})},
     )  # fmt: skip
 

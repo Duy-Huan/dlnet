@@ -223,7 +223,7 @@ def _run_cli(argv: list[str], timeout: float) -> tuple[int, str, str]:
     proc = subprocess.run(
         argv,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         errors="replace",
         timeout=timeout,
         env=child_env(),

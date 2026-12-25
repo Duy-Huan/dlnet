@@ -26,6 +26,7 @@ import re
 import shlex
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 OS_RELEASE = Path("/etc/os-release")
@@ -58,6 +59,15 @@ def command_line(*argv) -> str:
     if sys.platform == "win32":
         return subprocess.list2cmdline(words)
     return shlex.join(words)
+
+
+def ascii_letters(text: str) -> str:
+    """`text` with the letters that names of branches and packages can hold: accents are taken off, a
+    letter without an ASCII form is left out."""
+    plain = text.replace("\u0111", "d").replace(
+        "\u0110", "D"
+    )  # d with a stroke has no accent to lose
+    return unicodedata.normalize("NFKD", plain).encode("ascii", "ignore").decode()
 
 
 def child_env() -> dict:

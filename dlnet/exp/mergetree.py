@@ -62,7 +62,7 @@ def _with_index(root: Path, index: Path, *args: str, text: str | None = None) ->
     env["GIT_INDEX_FILE"] = str(index)
     env["GIT_TERMINAL_PROMPT"] = "0"
     res = subprocess.run(
-        ["git", *args], cwd=str(root), env=env, input=text, capture_output=True, text=True,
+        ["git", *args], cwd=str(root), env=env, input=text, capture_output=True, encoding="utf-8", errors="surrogateescape",
         check=False,
     )  # fmt: skip
     if res.returncode != 0:

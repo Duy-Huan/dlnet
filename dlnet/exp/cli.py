@@ -22,7 +22,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from ..cli_util import EXIT_FAIL, CliError
+from ..cli_util import EXIT_FAIL, CliError, command_line
 from ..project import explog
 from . import gate, landing, lifecycle, summary, work
 from .errors import ExpError
@@ -163,13 +163,15 @@ def _start(args: Any) -> int:
     res = lifecycle.start(
         args.repo, text, exp_id, base=args.base, agent=args.agent, model=args.model
     )
+    chat = command_line("dlnet", "chat", "--exp", res["id"], "--project", args.repo,
+                        "--permission", "accept_edits")  # fmt: skip
     _emit(
         args,
         res,
         f"{res['id']}: worktree {res['abs_path']} (branch {res['branch']})\n"
-        f"next: dlnet chat --exp {res['id']} --project {args.repo} --permission accept_edits   "
+        f"next: {chat}   "
         "(the agent works in that folder: it edits, commits, trains and validates there)\n"
-        f"  or: cd {res['abs_path']} && python scripts/train.py {res['id']}   (after your change is committed)",
+        f"  or: {command_line('cd', res['abs_path'])} && python scripts/train.py {res['id']}   (after your change is committed)",
     )
     return 0
 
@@ -223,8 +225,8 @@ def _update(args: Any) -> int:
         text = (
             f"{exp_id}: conflicts, nothing was resolved:\n  "
             + "\n  ".join(res["conflicts"])
-            + f"\nresolve them with `dlnet git resolve --repo {res['path']}`, then "
-            "`dlnet git resolve --complete`"
+            + f"\nresolve them with `{command_line('dlnet', 'git', 'resolve', '--repo', res['path'])}`, then "
+            f"`{command_line('dlnet', 'git', 'resolve', '--complete', '--repo', res['path'])}`"
         )
     _emit(args, res, text)
     return 0 if res["ok"] else EXIT_FAIL

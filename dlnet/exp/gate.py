@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import gpuenv
-from ..cli_util import child_env
+from ..cli_util import child_env, command_line
 from ..gitops import guard, repo
 from ..gitops import project as gitproject
 from ..project import check as research_check
@@ -191,10 +191,10 @@ def _tree_problems(
         st = repo.status(checkout)
         if st["changed"] or st["merging"]:
             what = ", ".join(f["path"] for f in st["changed"][:5]) or "an open merge"
+            look = command_line("git", "-C", checkout, "status")
             problems.append(
                 f"{target} is checked out in {checkout} with uncommitted changes ({what}): commit "
-                f"or discard them there first (`git -C {checkout} status`; the merge must not "
-                "touch your edits)"
+                f"or discard them there first (`{look}`; the merge must not touch your edits)"
             )
     if opts.tag and mergetree.rev(root, f"refs/tags/exp/{exp_id}"):
         problems.append(f"the tag exp/{exp_id} exists already")
@@ -259,7 +259,7 @@ def _pytest(root: Path, tmp: Path, opts: Options) -> dict[str, Any]:
     out: dict[str, Any] = {"returncode": None, "tail": [], "timeout": False, "command": cmd,
                            "python_source": source, "no_python": False}  # fmt: skip
     try:
-        res = subprocess.run(cmd, cwd=str(tmp), env=env, capture_output=True, text=True,
+        res = subprocess.run(cmd, cwd=str(tmp), env=env, capture_output=True, text=True, errors="replace",
                              timeout=opts.test_timeout, check=False)  # fmt: skip
     except subprocess.TimeoutExpired:
         out["timeout"] = True
@@ -546,6 +546,11 @@ def _notes(part: dict[str, Any], count: int) -> list[str]:
         notes.append(
             f"The baseline is the best result on main ({base['id']}, {base['score']:.4f}). It was "
             "picked for being the best, so its score is optimistic: the comparison is conservative."
+        )
+    elif base and base["id"] == base["best_id"]:
+        notes.append(
+            f"The baseline was chosen ({base['source']}): {base['id']} {base['score']:.4f}, which is "
+            "also the best result on main."
         )
     elif base:
         notes.append(

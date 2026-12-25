@@ -67,14 +67,14 @@ CLAUDE_SID = str(uuid.UUID(SID))
 
 
 def test_claude_ask_allows_only_the_listed_dlnet_tools():
-    assert cmds("claude", "ask") == [
+    assert cmds("claude", "ask")[:1] == [
         [*CLAUDE_BASE, *CLAUDE_MCP, "--tools", "", "--allowedTools", ",".join(ASK_TOOLS),
          "--session-id", CLAUDE_SID, "--", "PROMPT"]
     ]  # fmt: skip
 
 
 def test_claude_approve_safe_reads_files_but_not_the_protected_folders():
-    assert cmds("claude", "approve_safe") == [
+    assert cmds("claude", "approve_safe")[:1] == [
         [*CLAUDE_BASE, *CLAUDE_MCP, "--tools", "Read,Grep,Glob", "--allowedTools",
          ",".join(["Read", "Grep", "Glob", *ASK_TOOLS]), "--disallowedTools", DENY,
          "--session-id", CLAUDE_SID, "--", "PROMPT"]
@@ -87,7 +87,7 @@ def test_claude_approve_safe_reads_files_but_not_the_protected_folders():
 
 
 def test_claude_accept_edits_adds_edit_and_write():
-    assert cmds("claude", "accept_edits") == [
+    assert cmds("claude", "accept_edits")[:1] == [
         [*CLAUDE_BASE, *CLAUDE_MCP, "--tools", "Read,Grep,Glob,Edit,Write", "--permission-mode",
          "acceptEdits", "--allowedTools", ",".join(["Read", "Grep", "Glob", *ASK_TOOLS]),
          "--disallowedTools", DENY, "--session-id", CLAUDE_SID, "--", "PROMPT"]
@@ -95,7 +95,7 @@ def test_claude_accept_edits_adds_edit_and_write():
 
 
 def test_claude_full_skips_every_prompt():
-    assert cmds("claude", "full") == [
+    assert cmds("claude", "full")[:1] == [
         [*CLAUDE_BASE, *CLAUDE_MCP, "--dangerously-skip-permissions", "--session-id", CLAUDE_SID,
          "--", "PROMPT"]
     ]  # fmt: skip

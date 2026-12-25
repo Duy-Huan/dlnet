@@ -482,7 +482,8 @@ def split_of(pkg: Path, flags: list[str], paths: dict[str, Path]) -> dict | None
             cwd=work,
             env=pack_verify.child_env({"DLNET_PACK": f"splits:{out}"}),
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if run.returncode != 0 or not out.is_file():

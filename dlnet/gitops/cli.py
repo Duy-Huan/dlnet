@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from ..cli_util import EXIT_FAIL, CliError
+from ..cli_util import EXIT_FAIL, CliError, command_line
 from ..project import check as research_check
 from ..project import experiments, promote, template
 from . import branch, commit, github, project, repo, resolve, versions, worktrees
@@ -210,7 +210,7 @@ def _run_project(args: Any) -> int:
             args,
             res,
             f"created research project {res['name']} at {res['path']} (package {res['package']})\n"
-            f"next: cd {res['path']} && "
+            f"next: {command_line('cd', res['path'])} && "
             + ("" if res["git"] else 'git init -b main && git add -A && git commit -m "start" && ')
             + 'pip install -e . && dlnet project exp new "..."',
         )

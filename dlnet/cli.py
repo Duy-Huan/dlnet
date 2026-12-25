@@ -14,7 +14,7 @@ import errno
 import sys
 
 from . import __version__
-from .cli_util import BUDGET_HELP, EXIT_FAIL, EXIT_USAGE, CliError, log
+from .cli_util import BUDGET_HELP, EXIT_FAIL, EXIT_USAGE, CliError, command_line, log
 from .design_run import (  # noqa: F401 - the pipeline moved to design_run; names kept for callers
     _apply_cost_model,
     _budget_report,
@@ -110,7 +110,7 @@ def _paper_import(args) -> int:
     Path(args.out).write_text(text, encoding="utf-8")
     r = paper.check(paper.load(args.out))
     print(f"[paper] {args.out}: {len(r['nodes'])} nodes, {r.get('params')} parameters; "
-          f"now run: dlnet paper verify {args.out} --official-root {args.official_root}")  # fmt: skip
+          "now run: " + command_line("dlnet", "paper", "verify", args.out, "--official-root", args.official_root))  # fmt: skip
     return 0 if r["ok"] else 1
 
 

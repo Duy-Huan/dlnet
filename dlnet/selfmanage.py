@@ -58,6 +58,7 @@ def run_cmd(cmd: list[str], timeout: float = 30) -> tuple[int, str]:
             cmd,
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=timeout,
             check=False,
             env=cli_util.child_env(),

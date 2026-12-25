@@ -351,7 +351,9 @@ LOG_CHUNK = 256 * 1024
 
 
 def _run_update_check(argv: list[str]) -> tuple[int, str]:
-    r = subprocess.run(argv, capture_output=True, text=True, timeout=60, check=False)
+    r = subprocess.run(
+        argv, capture_output=True, text=True, errors="replace", timeout=60, check=False
+    )
     return r.returncode, r.stdout if r.stdout.strip() else r.stderr
 
 

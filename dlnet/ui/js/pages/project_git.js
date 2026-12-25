@@ -8,7 +8,7 @@ import { ago, h, put, t } from "../core.js";
 import { confirmDialog, current, formDialog, laneSvg, loadProjects, noProject, query, shell } from "./project_common.js";
 
 const post = (route, body) => api("POST", "/api/projects/" + route, body);
-const CHOICES = [["mine", "git.choice_mine"], ["theirs", "git.choice_theirs"], ["both", "git.choice_both"], ["both-reversed", "git.choice_both_reversed"]];
+const choices = () => [["mine", t("git.choice_mine")], ["theirs", t("git.choice_theirs")], ["both", t("git.choice_both")], ["both-reversed", t("git.choice_both_reversed")]];
 
 export async function viewProjectGit(main, rest, params) {
   const rows = await loadProjects();
@@ -136,19 +136,19 @@ export async function viewProjectGit(main, rest, params) {
       const c = await api("GET", "/api/projects/conflicts" + query(path));
       conflictCard = h("section", { class: "card conflicts" }, h("h2", {}, t("git.conflicts")), h("p", { class: "warn" }, t("git.conflicts_lead")),
         c.files.map((f) => h("div", {}, h("h3", { class: "mono" }, f.path),
-          f.kind === "text" ? null : h("p", { class: "hint" }, t(f.kind === "whole" ? "git.whole_file" : "git.no_markers")),
-          f.kind === "text" ? null : h("div", { class: "row" }, (f.kind === "whole" ? CHOICES.slice(0, 2) : [["mine", "git.mark_resolved"]]).map(([choice, key]) => h("button", { type: "button", onclick: act(async () => {
+          f.kind === "text" ? null : h("p", { class: "hint" }, f.kind === "whole" ? t("git.whole_file") : t("git.no_markers")),
+          f.kind === "text" ? null : h("div", { class: "row" }, (f.kind === "whole" ? choices().slice(0, 2) : [["mine", t("git.mark_resolved")]]).map(([choice, label]) => h("button", { type: "button", onclick: act(async () => {
             await post("resolve", { path, file: f.path, choice });
             await reload();
-          }) }, t(key)))),
+          }) }, label))),
           f.hunks.map((hk) => h("div", { class: "hunk" },
             h("div", { class: "two-sides" },
               h("div", {}, h("div", { class: "hint" }, t("git.side_mine", { label: hk.ours_label })), h("pre", { class: "code diff" }, hk.ours)),
               h("div", {}, h("div", { class: "hint" }, t("git.side_theirs", { label: hk.theirs_label })), h("pre", { class: "code diff" }, hk.theirs))),
-            h("div", { class: "row" }, CHOICES.map(([choice, key]) => h("button", { type: "button", onclick: act(async () => {
+            h("div", { class: "row" }, choices().map(([choice, label]) => h("button", { type: "button", onclick: act(async () => {
               await post("resolve", { path, file: f.path, hunk: hk.index, choice });  // indices come fresh from the file, so they stay right after each choice
               await reload();
-            }) }, t(key))))))),
+            }) }, label)))))),
         ),
         h("div", { class: "row" }, h("button", { type: "button", class: "primary", disabled: c.files.length > 0, onclick: act(async () => { await post("resolve", { path, complete: true }); toast(t("git.merge_done")); await reload(); }) }, t("git.complete_merge"))));
     }

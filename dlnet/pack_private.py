@@ -69,7 +69,8 @@ def _git_identity() -> list[tuple[str, str]]:
         run = subprocess.run(
             ["git", "config", "--get-regexp", r"^user\.(email|name)$"],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
     except OSError:

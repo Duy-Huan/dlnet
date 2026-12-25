@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from ..cli_util import command_line
 from .card import CardError, level, load, to_arch
 from .package import build
 
@@ -37,7 +38,7 @@ def compare(
             card = load(path)
             if "architecture" not in card:
                 log(f"[papers] {path.name}: level A card (the authors' class), not trained here; "
-                    f"use `dlnet paper build {path} --into {out}`")  # fmt: skip
+                    f"use `{command_line('dlnet', 'paper', 'build', path, '--into', out)}`")  # fmt: skip
                 continue
             if card["input"]["kind"] != kind or tuple(card["input"]["dims"]) != tuple(dims):
                 log(f"[papers] {card['paper']['name']}: skipped, its input {card['input']['kind']} "

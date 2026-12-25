@@ -362,7 +362,7 @@ def read_codex_usage(timeout: float = _CODEX_TIMEOUT) -> Snapshot:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            text=True,
+            encoding="utf-8",
             errors="replace",
         )
     except OSError as exc:
@@ -494,7 +494,7 @@ def read_agy_usage(timeout: float = _AGY_TIMEOUT) -> Snapshot:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
+            encoding="utf-8",
             errors="replace",
         )
     except OSError as exc:

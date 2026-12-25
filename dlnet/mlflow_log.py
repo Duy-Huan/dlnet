@@ -89,12 +89,21 @@ def request(cfg, method, path, body=None, raw=None, timeout=TIMEOUT) -> dict:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             text = r.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
+        said = _said(e)
+        if "Invalid Host header" in said:  # MLflow 3.5 and later, 403 as for a wrong password
+            host = urllib.parse.urlsplit(cfg["uri"]).netloc.rpartition("@")[2]
+            raise MlflowError(
+                "server",
+                f"{cfg['uri']} is reached, but MLflow does not know the name {host!r}: start it with "
+                f"`mlflow server ... --allowed-hosts {host}` (more names after a comma), or use its "
+                "address in the LAN (192.168.x.x, 10.x.x.x)",
+            ) from None
         if e.code in (401, 403):
             raise MlflowError(
                 "auth", f"{cfg['uri']} refused the credentials (HTTP {e.code})"
             ) from None
         raise MlflowError(
-            "server", f"{cfg['uri']} answered HTTP {e.code} to {method} {path}{_said(e)}"
+            "server", f"{cfg['uri']} answered HTTP {e.code} to {method} {path}{said}"
         ) from None
     except (OSError, ValueError, http.client.HTTPException) as e:
         raise MlflowError("unreachable", f"{cfg['uri']} did not answer: {e}") from None
@@ -105,12 +114,18 @@ def request(cfg, method, path, body=None, raw=None, timeout=TIMEOUT) -> dict:
 
 
 def _said(e: urllib.error.HTTPError) -> str:
-    """`: <the server's own explanation>` of a refusal, `""` when it gave none."""
+    """`: <the server's own explanation>` of a refusal, `""` when it gave none (or a web page)."""
     try:
-        text = str(json.loads(e.read())["message"])
-    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+        text = e.read().decode("utf-8", "replace")
+    except (OSError, http.client.HTTPException):
         return ""
-    return ": " + " ".join(text.split())[:300]
+    try:
+        data = json.loads(text)
+        text = str(data.get("message") or "") if isinstance(data, dict) else ""
+    except ValueError:
+        text = "" if "<" in text else text
+    text = " ".join(text.split())[:300]
+    return f": {text}" if text else ""
 
 
 def experiment_id(cfg, name: str) -> str:
@@ -156,9 +171,19 @@ def finish_run(cfg, run_id: str, status: str = "FINISHED") -> None:
     )
 
 
-def upload(cfg, exp_id: str, run_id: str, path: Path, name: str | None = None) -> None:
+def artifact_place(info: dict) -> str:
+    """Where the artifact proxy keeps the files of a run (`1/<run id>/artifacts`), from the answer to
+    `runs/create`; `""` when the run keeps them in a folder that only the server's machine can write."""
+    uri = str(info.get("artifact_uri") or "")
+    if uri and not uri.startswith("mlflow-artifacts:"):
+        return ""
+    place = urllib.parse.urlsplit(uri).path.strip("/")
+    return place or f"{info['experiment_id']}/{info['run_id']}/artifacts"
+
+
+def upload(cfg, place: str, path: Path, name: str | None = None) -> None:
     """Upload one file as an artifact of the run (the server's artifact proxy: `mlflow server --serve-artifacts`)."""
-    target = f"{exp_id}/{run_id}/artifacts/{urllib.parse.quote(name or path.name)}"
+    target = f"{place}/{urllib.parse.quote(name or path.name)}"
     request(cfg, "PUT", ARTIFACTS + target, raw=path.read_bytes(), timeout=30.0)
 
 
@@ -247,7 +272,7 @@ def git_sha(folder: Path) -> str | None:
     if os.environ.get("DLNET_GIT_SHA"):
         return os.environ["DLNET_GIT_SHA"]
     try:
-        r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=folder, capture_output=True, text=True,
+        r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=folder, capture_output=True, encoding="utf-8", errors="replace",
                            timeout=2, check=False)  # fmt: skip
     except (OSError, subprocess.SubprocessError):
         return None
@@ -263,7 +288,7 @@ def exp_tags(env, folder) -> dict:
     if not branch:
         try:
             r = subprocess.run(["git", "symbolic-ref", "--short", "-q", "HEAD"], cwd=folder,
-                               capture_output=True, text=True, timeout=2, check=False)  # fmt: skip
+                               capture_output=True, encoding="utf-8", errors="replace", timeout=2, check=False)  # fmt: skip
         except (OSError, subprocess.SubprocessError):
             return {}
         branch = r.stdout.strip() if r.returncode == 0 else ""
@@ -405,9 +430,11 @@ class Tracker:
             tags.update(exp_tags(env, Path.cwd()))
             tags.update(self.tags)
             exp = experiment_id(self.cfg, self.cfg["experiment"])
-            run = create_run(self.cfg, exp, tags["dlnet.trial_id"], tags)["run_id"]
+            info = create_run(self.cfg, exp, tags["dlnet.trial_id"], tags)
+            run = info["run_id"]
             self.state = {"uri": self.cfg["uri"], "experiment_id": exp, "run_id": run, "last_step": 0,
-                          "url": run_url(self.cfg["uri"], exp, run), "finished": False}  # fmt: skip
+                          "url": run_url(self.cfg["uri"], exp, run), "finished": False,
+                          "artifacts": artifact_place({**info, "experiment_id": exp})}  # fmt: skip
             self._save()  # before anything else can fail: `sync` and a resumed run go on in this run
         if not self.state.get("params"):
             self._params(self.state["run_id"])
@@ -453,9 +480,28 @@ class Tracker:
         )
         metrics += metric_list("", {"params": row.get("params")}, step)
         log_batch(self.cfg, run, metrics=metrics)
-        for path, name in self.files():
-            upload(self.cfg, self.state["experiment_id"], run, path, name)
+        self._send_files()
         self._close("FINISHED")
+
+    def _place(self) -> str:
+        """`artifact_place` of this run; a state file of DLNet before 2.19 does not have it."""
+        ids = {k: self.state.get(k) for k in ("experiment_id", "run_id")}
+        return str(self.state.get("artifacts", artifact_place(ids)))
+
+    def _send_files(self) -> None:
+        """Upload the files of the run. A server that does not take them still gets the end of it."""
+        place = self._place()
+        try:
+            if not place:
+                raise MlflowError("server", "the server keeps the files of its runs in a folder that only "
+                                  "its own machine can write; started with `--serve-artifacts` and without "
+                                  "`--default-artifact-root`, new experiments take them")  # fmt: skip
+            for path, name in self.files():
+                upload(self.cfg, place, path, name)
+        except MlflowError as e:
+            if e.kind != "server":
+                raise
+            print(f"warning: MLflow has the numbers of this run, not its files: {e}", file=sys.stderr, flush=True)  # fmt: skip
 
     @_guarded
     def scores(self, scores: dict) -> None:
@@ -491,5 +537,5 @@ class Tracker:
         """Upload the weights (model.pt) when DLNET_MLFLOW_MODEL=1; core.save_artifacts calls it."""
         weights = self.package / "model.pt"
         if os.environ.get("DLNET_MLFLOW_MODEL") == "1" and self.state.get("run_id") \
-                and weights.is_file():  # fmt: skip
-            upload(self.cfg, self.state["experiment_id"], self.state["run_id"], weights)
+                and self._place() and weights.is_file():  # fmt: skip
+            upload(self.cfg, self._place(), weights)

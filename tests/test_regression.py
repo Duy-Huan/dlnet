@@ -3661,7 +3661,7 @@ def test_ux_002_a_top1_far_below_the_reference_is_called_worse_not_just_no_win()
     assert set(v) == {"beats_reference", "single_seed", "indicative_win", "leaky_split",
                       "test_optimistic", "seed_counts", "unequal_seeds", "val_margin", "val_noise",
                       "test_margin", "test_noise", "top1_val", "best_reference",
-                      "best_reference_val"}  # fmt: skip
+                      "best_reference_val", "best_reference_test"}  # fmt: skip
 
     # a margin inside the noise keeps the old wording
     v, text = _verdict_text(_top(0.84, 0.02, 0.85), [_ref("rf", 0.85, 0.86)])
@@ -7313,3 +7313,521 @@ def test_bug_078_the_last_metrics_stay(tmp_path, monkeypatch):
     code, _, d = _colab_trial(tmp_path, monkeypatch, answer)
     time.sleep(0.5)
     assert code == 0 and (d / "metrics.jsonl").read_text() == "last"
+
+
+# ------------------------------------ BUG-079: printed commands and names in a folder with accents
+SPACED = "Lu\u1eadn \u00e1n 1"
+
+
+def test_bug_079_the_commands_of_a_project_can_be_pasted(tmp_path, monkeypatch, capsys):
+    """Was: `cd /home/me/Lu\u1eadn \u00e1n 1/pho && ...` without quotes, which the shell splits."""
+    import shlex
+
+    monkeypatch.chdir(tmp_path)
+    for key, value in (("NAME", "t"), ("EMAIL", "t@example.org")):
+        monkeypatch.setenv(f"GIT_AUTHOR_{key}", value)
+        monkeypatch.setenv(f"GIT_COMMITTER_{key}", value)
+    folder = tmp_path / SPACED
+    folder.mkdir()
+    assert cli.main(["project", "new", "pho", "--dest", str(folder), "--git"]) == 0
+    root = folder / "pho"
+    said = capsys.readouterr().out
+    assert shlex.split(said.split("next: ")[1])[:3] == ["cd", str(root), "&&"]
+    assert cli.main(["exp", "start", "\u0111\u1ed9 \u0111o", "--repo", str(root)]) == 0
+    said = capsys.readouterr().out
+    wt = root / ".dlnet" / "worktrees" / "E001"
+    line = said.split("next: ")[1].split("   (")[0]
+    assert shlex.split(line)[:6] == ["dlnet", "chat", "--exp", "E001", "--project", str(root)]
+    assert shlex.split(said.split("or: ")[1])[:3] == ["cd", str(wt), "&&"]
+    assert "(branch dlnet/exp/E001-do-do)" in said  # the letter d with a stroke is a d
+    config = (wt / "configs" / "exp" / "E001.yaml").read_text(encoding="utf-8")
+    assert 'hypothesis: "\u0111\u1ed9 \u0111o"' in config  # readable, not \\u0111
+
+
+def test_bug_079_an_accent_does_not_shorten_a_name():
+    from dlnet.project import template
+
+    assert template.package_name("\u0110\u1ec1 t\u00e0i ph\u1ed5") == "de_tai_pho"  # was "t_i_ph"
+    with pytest.raises(ValueError, match="cannot make a package name"):
+        template.package_name("\u4e00")
+
+
+# ------------------------------------ BUG-080: two experiments got the same ID
+def _git_in(root):
+    import subprocess
+
+    def run(*args):
+        return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=True).stdout.strip()  # fmt: skip
+
+    return run
+
+
+@pytest.fixture
+def thesis(tmp_path, monkeypatch):
+    """`dlnet project new thesis --git`: `main` committed, `dev` checked out, an empty log."""
+    from dlnet.project import template
+
+    for key, value in (("NAME", "t"), ("EMAIL", "t@example.org")):
+        monkeypatch.setenv(f"GIT_AUTHOR_{key}", value)
+        monkeypatch.setenv(f"GIT_COMMITTER_{key}", value)
+    return Path(template.create_project("thesis", tmp_path, git=True)["path"])
+
+
+def test_bug_080_a_new_experiment_never_takes_the_id_of_a_running_one(thesis):
+    """Was: `project exp new` counted the rows of the checked-out log only, and gave E001 again
+    while the experiment E001 was running in its worktree: a conflict at the merge."""
+    from dlnet import exp
+    from dlnet.project import experiments
+
+    first = exp.start(thesis, "an idea")
+    assert first["id"] == "E001"
+    assert experiments.new_experiment(thesis, "another idea")["id"] == "E002"
+    # inside an experiment worktree the count is the same
+    assert experiments.new_experiment(first["abs_path"], "from inside")["id"] == "E003"
+    (thesis / ".dlnet" / "registry" / "worktrees.json").write_text("{")
+    with pytest.raises(ValueError, match="is not valid JSON"):  # a message on the command line
+        experiments.new_experiment(thesis, "x")
+
+
+def test_bug_080_an_experiment_never_takes_an_id_planned_on_another_branch(thesis):
+    """Was: `exp start` read the log of main only; a new project is checked out on `dev`, so a
+    baseline planned there had the ID that the first experiment got too."""
+    from dlnet import exp
+    from dlnet.project import experiments
+
+    git = _git_in(thesis)
+    assert experiments.new_experiment(thesis, "baseline")["id"] == "E001"
+    assert exp.start(thesis, "seen before the commit")["id"] == "E002"
+    with pytest.raises(exp.ExpError, match="E001 is in the log of the working copy, not of 'main'.*commit"):  # fmt: skip
+        exp.start(thesis, exp_id="E001")
+    git("add", "-A")
+    git("commit", "-q", "-m", "baseline")
+    git("branch", "other")  # the same row on two branches: the first one is named
+    assert exp.start(thesis, "seen after the commit")["id"] == "E003"
+    for text in (None, "a second E001"):
+        with pytest.raises(exp.ExpError, match="E001 is in the log of dev, not of 'main'.*git merge dev"):  # fmt: skip
+            exp.start(thesis, text, "E001")
+    git("switch", "-q", "main")
+    git("merge", "-q", "dev")
+    assert exp.start(thesis, exp_id="E001")["hypothesis"] == "baseline"
+
+
+def test_bug_080_a_log_that_cannot_be_read_does_not_block_other_branches(thesis):
+    from dlnet import exp
+    from dlnet.project import experiments, explog
+
+    git = _git_in(thesis)
+    (thesis / "experiments" / "LOG.md").write_text("no table\n")
+    git("commit", "-q", "-am", "broken on dev")
+    assert exp.start(thesis, "main is fine")["id"] == "E001"
+    with pytest.raises(explog.LogError):
+        experiments.new_experiment(thesis, "here the log is broken")
+
+
+def test_bug_080_a_project_without_git_counts_its_own_log(tmp_path):
+    from dlnet.project import experiments, template
+
+    root = Path(template.create_project("plain", tmp_path)["path"])
+    assert [experiments.new_experiment(root, t)["id"] for t in ("a", "b")] == ["E001", "E002"]
+    _git_in(root)("init", "-q")  # a repository before its first commit has no branch
+    assert experiments.new_experiment(root, "c")["id"] == "E003"
+
+
+def test_bug_080_a_checkout_without_the_log_still_knows_the_branches(thesis):
+    from dlnet.exp import lifecycle
+    from dlnet.project import experiments
+
+    experiments.new_experiment(thesis, "baseline")
+    git = _git_in(thesis)
+    git("add", "-A")
+    git("commit", "-q", "-m", "baseline")
+    (thesis / "experiments" / "LOG.md").unlink()
+    assert [(p, r["ID"]) for p, r in lifecycle.rows_elsewhere(thesis)] == [("dev", "E001")]
+
+
+def test_bug_080_no_baseline_says_how_to_land_one(thesis):
+    """Was: "Land a baseline first (train it on main, record it in the log)" and no command, also
+    when the baseline was finished on `dev` and only had to be merged."""
+    from dlnet import exp
+    from dlnet.exp import verdict
+    from dlnet.project import experiments, explog
+
+    def said():
+        with pytest.raises(exp.ExpError, match="no baseline: the log of main") as e:
+            verdict.choose_baseline(thesis, exp.log_rows(thesis), "E009", "x", "val_acc", "max")
+        return str(e.value)
+
+    assert 'git switch main`, `dlnet project exp new "baseline"`' in said()
+    assert "python scripts/train.py" in said()
+    log = thesis / "experiments" / "LOG.md"
+    experiments.new_experiment(thesis, "baseline")
+    explog.update_row(log, "E001", status="done", result="test_acc=0.9")
+    assert "E001" not in said()  # not a number that could decide
+    explog.update_row(log, "E001", result="val_acc=0.9000; seeds=3")
+    assert "E001 is finished in the working copy: commit experiments/LOG.md on main" in said()
+    git = _git_in(thesis)
+    git("add", "-A")
+    git("commit", "-q", "-m", "baseline")
+    assert "E001 is finished on dev: `git switch main`, then `git merge dev`" in said()
+    git("switch", "-q", "main")
+    git("merge", "-q", "dev")
+    found = verdict.choose_baseline(thesis, exp.log_rows(thesis), "E009", "x", "val_acc", "max")
+    assert found["id"] == "E001" and found["score"] == 0.9
+
+
+def test_bug_080_the_scripts_of_a_project_read_seeds_like_dlnet_does(thesis, monkeypatch, capsys):
+    """`dlnet exp train --seeds 1,2,3` worked and `scripts/train.py --seeds 1,2,3` was an error."""
+    import importlib
+    import sys
+
+    monkeypatch.syspath_prepend(str(thesis / "src"))
+    try:
+        made = importlib.import_module("thesis.cli")
+        monkeypatch.setattr(
+            "thesis.lib.runinfo.load_config", lambda root, exp_id: {"seeds": [7, 8]}
+        )
+        parser = made._parser("train.py", "x")
+        for typed in (["1,2,3"], ["1", "2", "3"], ["1,", "2,", "3"], ["1,2", "3"]):
+            assert made._seeds(parser.parse_args(["E001", "--seeds", *typed])) == [1, 2, 3]
+        assert made._seeds(parser.parse_args(["E001"])) == [7, 8]
+        for typed in (",", "1;2", "a"):
+            with pytest.raises(SystemExit):
+                parser.parse_args(["E001", "--seeds", typed])
+        assert "--seeds" in capsys.readouterr().err
+    finally:
+        for name in [n for n in sys.modules if n == "thesis" or n.startswith("thesis.")]:
+            del sys.modules[name]
+
+
+# ------------------------------------ BUG-081: `dlnet exp check E001 | tail` was stopped by `tail`
+@pytest.mark.skipif(not Path("/proc/self/fd").is_dir(), reason="reads /proc")
+def test_bug_081_the_programs_a_command_prints_into_do_not_block_it(tmp_path):
+    """Was: `something runs in the worktree (process pid 71: tail -8): stop it first`, for the
+    `tail` of the very same command line. An agent pipes nearly every command."""
+    import subprocess
+    import sys
+
+    say = ("from dlnet.exp.agents import scan_processes as s; import os;"
+           "print('\\n'.join(p['command'] for p in s() if p['cwd'] == os.getcwd()))")  # fmt: skip
+    env = {**os.environ, "PYTHONPATH": str(Path(cli.__file__).parent.parent)}
+    work = subprocess.Popen(["sleep", "60"], cwd=tmp_path)  # what really runs there still counts
+    try:
+        out = subprocess.run(["sh", "-c", '"$0" -c "$1" 2>&1 | tail -n 5 | cat', sys.executable, say],
+                             cwd=tmp_path, env=env, capture_output=True, text=True, check=False)  # fmt: skip
+    finally:
+        work.kill()
+        work.wait()
+    assert out.stdout.splitlines() == ["sleep 60"]
+
+
+def test_bug_081_the_readers_of_a_pipe_are_followed_to_its_end(monkeypatch):
+    from dlnet.exp import agents
+
+    pipes = {("self", 1): "pipe:[1]", ("self", 2): "", (10, 0): "pipe:[1]", (10, 1): "pipe:[2]",
+             (11, 0): "pipe:[2]", (11, 1): "pipe:[1]", (12, 0): "pipe:[9]"}  # fmt: skip
+    monkeypatch.setattr(agents, "_pipe", lambda pid, fd: pipes.get((pid, fd), ""))
+    assert agents._readers([10, 11, 12, 13]) == {10, 11}
+    pipes["self", 1] = ""
+    assert agents._readers([10, 11, 12, 13]) == set()
+
+
+@pytest.mark.parametrize(("command", "idle"), [
+    ("tail -f runs/E001/seed-1/metrics.jsonl", True),
+    ("/usr/bin/htop", True),
+    ("watch -n 5 nvidia-smi", True),
+    ("bash train_all.sh top", False),
+    ("python -m lab.train tail", False),
+])  # fmt: skip
+def test_bug_081_a_program_that_only_shows_something_does_not_block(command, idle):
+    from dlnet.exp import agents
+
+    assert agents.is_idle(command) is idle
+
+
+def test_bug_081_an_open_merge_names_the_commands_that_end_it(thesis, capsys):
+    from dlnet import exp
+
+    git = _git_in(thesis)
+    wt = Path(exp.start(thesis, "an idea")["abs_path"])
+    log = Path("experiments") / "LOG.md"
+    git("switch", "-q", "main")
+    (thesis / log).write_text((wt / log).read_text().replace("an idea", "another"))
+    git("commit", "-q", "-am", "the same row, changed")
+    assert cli.main(["exp", "update", "E001", "--repo", str(thesis)]) == 1
+    said = capsys.readouterr().out
+    assert said.count(f"--repo {wt}") == 2 and f"--complete --repo {wt}" in said
+    with pytest.raises(exp.ExpError, match=f"git -C {wt} merge --abort"):
+        exp.close(thesis, "E001", "clash")
+
+
+def test_bug_080_close_does_not_overwrite_the_row_of_another_experiment(thesis):
+    """A project from before the fix can hold two E001: closing the second one replaced the row
+    and the config of the first, the baseline of everything that follows."""
+    from dlnet import exp
+    from dlnet.project import experiments, explog
+
+    exp.start(thesis, "an idea")
+    git = _git_in(thesis)
+    git("switch", "-q", "main")
+    experiments.new_experiment(thesis, "baseline", exp_id="E001")
+    explog.update_row(
+        thesis / "experiments" / "LOG.md", "E001", status="done", result="val_acc=0.9"
+    )
+    git("add", "-A")
+    git("commit", "-q", "-m", "baseline")
+    with pytest.raises(exp.ExpError, match="E001 on main is another experiment .'baseline', done."):
+        exp.close(thesis, "E001", "no gain")
+    assert exp.log_rows(thesis)[0]["hypothesis"] == "baseline"
+
+
+def test_bug_081_the_note_on_a_chosen_baseline_says_when_it_is_the_best():
+    from dlnet.exp import gate
+
+    base = {"id": "E001", "source": "declared", "score": 0.9, "best_id": "E001", "best_score": 0.9}
+    part = {"code_notes": [], "baseline": base, "v": None}
+    assert gate._notes(part, 1) == [
+        "The baseline was chosen (declared): E001 0.9000, which is also the best result on main."
+    ]
+    base.update(best_id="E002", best_score=0.95)
+    assert "not 'better than the project's best'" in gate._notes(part, 1)[0]
+
+
+# ------------------------------------ BUG-082: a chat was broken after its first turn was stopped
+CHAT_ID = "6da7d995-4853-4ecf-b525-b8d059be7116"
+
+
+@pytest.fixture
+def agent_chat(tmp_path):
+    from dlnet.chat.store import ChatStore
+
+    (tmp_path / "ws").mkdir()
+    store = ChatStore(tmp_path / "ws")
+    return store, store.create().uid
+
+
+def _init_line(session=CHAT_ID):
+    return json.dumps({"type": "system", "subtype": "init", "session_id": session, "model": "m"})
+
+
+def test_bug_082_a_chat_goes_on_after_a_turn_that_failed(agent_chat, tmp_path, monkeypatch):
+    """Was: the session id of the CLI was kept only after a good answer. The next message started
+    `claude --session-id <same id>` again: `Session ID ... is already in use`, for every message."""
+    from chat_fakes import calls, install
+
+    from dlnet.chat import runner
+
+    store, uid = agent_chat
+    log = install(tmp_path, monkeypatch, "claude",
+                  {"lines": [_init_line()], "stderr": "API Error: 429 rate limit\n", "code": 1},
+                  {"fixture": "claude_tool_turn.jsonl"})  # fmt: skip
+    first = runner.start_turn(store, uid, "one")
+    assert first.wait(60) and first.status == "error"
+    assert store.native_session(uid, "claude") == CHAT_ID
+    second = runner.start_turn(store, uid, "two")
+    assert second.wait(60) and second.status == "done"
+    argv = calls(log)[1]["argv"]
+    assert argv[argv.index("--resume") + 1] == CHAT_ID
+
+
+def test_bug_082_a_stopped_first_turn_keeps_its_session(agent_chat, tmp_path, monkeypatch):
+    from chat_fakes import install
+
+    from dlnet.chat import runner
+
+    store, uid = agent_chat
+    say = json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "a"}]}})
+    install(tmp_path, monkeypatch, "claude", {"lines": [_init_line(), say], "sleep": 60})
+    turn = runner.start_turn(store, uid, "one")
+    deadline = time.monotonic() + 30
+    while "text" not in [e["type"] for e in store.read_events(uid)[0]]:
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    assert runner.cancel_turn(uid) and turn.wait(30) and turn.status == "cancelled"
+    assert store.native_session(uid, "claude") == CHAT_ID
+
+
+def test_bug_082_a_chat_that_was_broken_before_works_again(agent_chat, tmp_path, monkeypatch):
+    """The id is not known (an older version threw it away) but the CLI has the session."""
+    import uuid
+
+    from chat_fakes import calls, install
+
+    from dlnet.chat import runner
+
+    store, uid = agent_chat
+    own = str(uuid.UUID(uid))
+    log = install(tmp_path, monkeypatch, "claude",
+                  {"stderr": f"Error: Session ID {own} is already in use.\n", "code": 1},
+                  {"fixture": "claude_tool_turn.jsonl"})  # fmt: skip
+    turn = runner.start_turn(store, uid, "one")
+    assert turn.wait(60) and turn.status == "done"
+    first, second = (c["argv"] for c in calls(log))
+    assert first[first.index("--session-id") + 1] == own
+    assert second[second.index("--resume") + 1] == own and "--session-id" not in second
+
+
+def test_bug_082_what_a_program_prints_is_read_with_a_named_error_rule():
+    """`subprocess` decodes with the code page of the system: on Windows an answer with accents was
+    garbled, and one byte that does not fit ended the command with a UnicodeDecodeError."""
+    import ast
+
+    bad = []
+    for f in sorted(Path(cli.__file__).parent.rglob("*.py")):
+        for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if isinstance(n, ast.Call) and getattr(n.func, "attr", "") in ("run", "Popen"):
+                keys = {k.arg for k in n.keywords}
+                if keys & {"text", "encoding"} and "errors" not in keys and None not in keys:
+                    bad.append((f.name, n.lineno))
+    assert not bad, f"add errors=: {bad}"
+
+
+# ------------------------------------ BUG-083: MLflow 3 on another machine
+class _Mlflow3:
+    """What MLflow 3.19 answered on 2026-12-25 (`mlflow server --host 0.0.0.0`, three set-ups)."""
+
+    def __init__(self):
+        from fakes import FakeMlflow
+
+        outer = self
+        self.hosts, self.root, self.files_status, self.gone = None, "mlflow-artifacts:/", 200, set()
+
+        class Server(FakeMlflow):
+            def answer(self, method, path, body, headers):
+                if outer.hosts and headers.get("Host") not in outer.hosts:
+                    return 403, b"Invalid Host header - possible DNS rebinding attack detected"
+                if "/mlflow-artifacts/" in path and outer.files_status != 200:
+                    return outer.files_status, {"message": "Artifact serving is disabled."}
+                if body and "/mlflow/" in path and json.loads(body).get("run_id") in outer.gone:
+                    return 400, {"message": "The run must be in the 'active' state."}
+                code, out = super().answer(method, path, body, headers)
+                if path.endswith("runs/create"):
+                    info = out["run"]["info"]
+                    info["artifact_uri"] = f"{outer.root}{info['experiment_id']}/{info['run_id']}/artifacts"  # fmt: skip
+                return code, out
+
+        self.server = Server()
+
+
+@pytest.fixture
+def mlflow3(monkeypatch):
+    made = _Mlflow3()
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", made.server.url)
+    yield made
+    made.server.close()
+
+
+def _mlflow_trial(root, name):
+    d = root / "trials" / name
+    (d / "package").mkdir(parents=True)
+    (d / "package" / "config.yaml").write_text('{"lr": 0.1}')
+    (d / "trial.json").write_text(json.dumps({"id": name, "name": name, "status": "succeeded"}))
+    rows = [{"epoch": 1, "train_loss": 0.5}, {"final": True, "val": {"acc": 0.9}}]
+    (d / "metrics.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return d
+
+
+def test_bug_083_a_name_the_server_does_not_know_is_not_a_wrong_password(mlflow3, tmp_path, capsys):
+    """Was: `refused the credentials (HTTP 403)` and `check the token` for a server without one."""
+    mlflow3.hosts = ["minipc.lan:5000"]
+    host = mlflow3.server.url.removeprefix("http://")
+    assert cli.main(["mlflow", "status", "--workspace", str(tmp_path)]) == 1
+    said = capsys.readouterr().out
+    assert f"--allowed-hosts {host}" in said and "credentials" not in said
+    assert "E-MLFLOW-AUTH" not in said
+    mlflow3.hosts = None
+    assert cli.main(["mlflow", "status", "--workspace", str(tmp_path)]) == 0
+
+
+@pytest.mark.parametrize("setup", ["no-serve-artifacts", "default-artifact-root"])
+def test_bug_083_a_run_ends_also_when_its_files_cannot_be_stored(mlflow3, tmp_path, capsys, setup):
+    """Was: one refused file left the run RUNNING for ever, and `dlnet mlflow sync` stopped there at
+    each try. With `--default-artifact-root` the files went to a folder that MLflow never shows."""
+    if setup == "no-serve-artifacts":
+        mlflow3.files_status = 404
+    else:
+        mlflow3.root = "/srv/mlruns/"
+    _mlflow_trial(tmp_path, "tr-1")
+    assert cli.main(["mlflow", "sync", "--workspace", str(tmp_path)]) == 0
+    said = capsys.readouterr()
+    assert "tr-1: run run001 at epoch 1, finished" in said.out
+    assert "MLflow has the numbers of this run, not its files" in said.err
+    run = mlflow3.server.runs["run001"]
+    assert run["status"] == "FINISHED" and mlflow3.server.metric("run001", "val_acc") == [(1, 0.9)]
+    assert mlflow3.server.artifacts == {}
+
+
+def test_bug_083_files_go_where_the_run_keeps_them(mlflow3, tmp_path, monkeypatch):
+    from dlnet import mlflow_log
+
+    mlflow3.root = "mlflow-artifacts://minipc.lan:5000/team/"
+    d = _mlflow_trial(tmp_path, "tr-1")
+    assert cli.main(["mlflow", "sync", "--workspace", str(tmp_path)]) == 0
+    assert "team/1/run001/artifacts/config.yaml" in mlflow3.server.artifacts
+    # a run of an older version has no `artifacts` in its mlflow.json
+    state = json.loads((d / "mlflow.json").read_text())
+    del state["artifacts"]
+    (d / "mlflow.json").write_text(json.dumps(state))
+    (d / "package" / "model.pt").write_bytes(b"w")
+    monkeypatch.setenv("DLNET_MLFLOW_MODEL", "1")
+    mlflow_log.Tracker(d, mlflow_log.settings(), True, d / "package").model()
+    assert mlflow3.server.artifacts["1/run001/artifacts/model.pt"] == b"w"
+
+
+def test_bug_083_the_weights_are_not_sent_to_a_place_nobody_sees(mlflow3, tmp_path, monkeypatch):
+    from dlnet import mlflow_log
+
+    mlflow3.root = "/srv/mlruns/"
+    d = _mlflow_trial(tmp_path, "tr-1")
+    (d / "package" / "model.pt").write_bytes(b"w")
+    monkeypatch.setenv("DLNET_MLFLOW_MODEL", "1")
+    t = mlflow_log.Tracker(d, mlflow_log.settings(), False, d / "package")
+    t.row({"epoch": 1, "train_loss": 0.5})
+    t.model()
+    assert mlflow3.server.artifacts == {} and t.error is None
+
+
+def test_bug_083_one_refused_trial_does_not_stop_the_others(mlflow3, tmp_path, capsys):
+    first = _mlflow_trial(tmp_path, "tr-1")
+    (first / "mlflow.json").write_text(json.dumps(
+        {"uri": mlflow3.server.url, "run_id": "deleted", "experiment_id": "1", "params": True}))  # fmt: skip
+    mlflow3.gone.add("deleted")  # someone deleted the run on the MLflow page
+    _mlflow_trial(tmp_path, "tr-2")
+    assert cli.main(["mlflow", "sync", "--workspace", str(tmp_path)]) == 1
+    said = capsys.readouterr().out
+    assert "tr-1: not recorded" in said and "'active' state" in said
+    assert "tr-2: run run001 at epoch 1, finished" in said
+
+
+def test_bug_083_the_words_of_a_server_are_shown_when_they_are_words(mlflow3):
+    from dlnet import mlflow_log
+
+    cfg = mlflow_log.settings()
+    for body, shown in ((b"Payload too large", ": Payload too large"), (b"<html>413</html>", ""),
+                        (b'{"error_code": "X"}', ""), (b'["a"]', ""), (b"", "")):  # fmt: skip
+        mlflow3.server.answer = lambda *a, body=body: (413, body)
+        with pytest.raises(mlflow_log.MlflowError) as e:
+            mlflow_log.request(cfg, "GET", "/x")
+        assert str(e.value).endswith(f"answered HTTP 413 to GET /x{shown}")
+
+    class Cut:  # the connection broke while the reason was read
+        def read(self):
+            raise OSError("reset")
+
+    assert mlflow_log._said(Cut()) == ""
+
+
+def test_bug_083_a_server_that_goes_away_during_the_upload_is_tried_again_later(mlflow3, tmp_path, monkeypatch):  # fmt: skip
+    from dlnet import mlflow_log
+
+    d, real = _mlflow_trial(tmp_path, "tr-1"), mlflow_log.upload
+
+    def gone(*a, **k):
+        raise mlflow_log.MlflowError("unreachable", "no answer")
+
+    monkeypatch.setattr(mlflow_log, "upload", gone)
+    with pytest.raises(CliError, match="no answer"):
+        cli.main(["mlflow", "sync", "--workspace", str(tmp_path)])
+    assert mlflow3.server.runs["run001"]["status"] == "RUNNING"  # the end is still to come
+    monkeypatch.setattr(mlflow_log, "upload", real)
+    assert cli.main(["mlflow", "sync", "--workspace", str(tmp_path)]) == 0
+    assert mlflow3.server.runs["run001"]["status"] == "FINISHED" and (d / "mlflow.json").exists()

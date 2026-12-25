@@ -6,9 +6,10 @@ process (`pid`); `release_agent` removes it when the turn ends. `running_in` is 
 something run in this worktree": live claims plus every process whose working directory is inside
 the worktree (read from `/proc`, so Linux only; idle shells are ignored). `blocking` is what of that
 stops an action: `exp train`, `update`, `validate` and `merge` wait for a training or a script, not
-for a program that only sits in the folder (`is_idle`: an agent CLI, its MCP servers, an editor),
-because the agent that asks for the action over HTTP is such a program; `exp close` waits for those
-too, the folder goes away. What this command itself belongs to never blocks it.
+for a program that only sits in the folder (`is_idle`: an agent CLI, its MCP servers, an editor, a
+viewer), because the agent that asks for the action over HTTP is such a program; `exp close` waits
+for those too, the folder goes away. What this command itself belongs to, or prints into (`| tail`),
+never blocks it.
 """
 
 from __future__ import annotations
@@ -26,6 +27,10 @@ from .paths import project_root
 IDLE = frozenset({
     "claude", "codex", "agy", "code", "code-server", "cursor", "vi", "vim", "nvim", "nano", "emacs",
     "less", "man",
+})  # fmt: skip
+# these only show something; they count as the program itself, never as a word further on
+VIEWERS = frozenset({
+    "tail", "top", "htop", "btop", "nvtop", "nvidia-smi", "watch", "tig", "lazygit", "ranger", "mc",
 })  # fmt: skip
 IDLE_DLNET = frozenset({"chat", "mcp", "serve", "ui"})  # `dlnet <word>`: a session or a server
 _MCP_WORD = re.compile(r"(^|[/@_.-])mcp($|[/@_.-])")  # `lgit mcp`, `npx -y @scope/some-mcp-server`
@@ -46,9 +51,31 @@ def _ancestors() -> set[int]:
     return seen
 
 
+def _pipe(pid: int | str, fd: int) -> str:
+    """`pipe:[123]` when file descriptor `fd` of a process is a pipe, else an empty text."""
+    try:
+        target = os.readlink(f"/proc/{pid}/fd/{fd}")
+    except OSError:
+        return ""
+    return target if target.startswith("pipe:") else ""
+
+
+def _readers(pids: list[int]) -> set[int]:
+    """The programs of `pids` that this command prints into, to the end of the command line:
+    `grep` and `tee` of `dlnet exp check E012 | grep ok | tee log`."""
+    stdin = {pid: pipe for pid in pids if (pipe := _pipe(pid, 0))}
+    found: set[int] = set()
+    pipes = {_pipe("self", 1), _pipe("self", 2)} - {""}
+    while pipes:
+        new = {pid for pid, pipe in stdin.items() if pipe in pipes} - found
+        found |= new
+        pipes = {_pipe(pid, fd) for pid in new for fd in (1, 2)} - {""}
+    return found
+
+
 def scan_processes() -> list[dict[str, Any]]:
-    """`{pid, cwd, command}` of every process we may inspect, except this one, its parents and
-    idle shells. Empty where there is no `/proc`."""
+    """`{pid, cwd, command}` of every process we may inspect, except this one, its parents, the
+    programs it prints into (`| tail`) and idle shells. Empty where there is no `/proc`."""
     skip = _ancestors()
     out: list[dict[str, Any]] = []
     for folder in Path("/proc").glob("[0-9]*"):
@@ -63,7 +90,8 @@ def scan_processes() -> list[dict[str, Any]]:
             continue  # gone meanwhile, or not ours
         if comm not in SHELLS:
             out.append({"pid": pid, "cwd": cwd, "command": cmd.strip() or comm})
-    return out
+    mine = _readers([p["pid"] for p in out])
+    return [p for p in out if p["pid"] not in mine]
 
 
 def running_in(
@@ -90,10 +118,13 @@ def running_in(
 
 def is_idle(command: str) -> bool:
     """True when `command` is a program that only sits in a folder: an agent CLI, an MCP server, an
-    editor, a DLNet chat or server. Read from the words up to the first script or long option, so
-    an argument of a training script never counts."""
+    editor, a viewer (`tail -f`, `htop`), a DLNet chat or server. Read from the words up to the
+    first script or long option, so an argument of a training script never counts."""
     previous = ""
-    for word in command.split():
+    words = command.split()
+    if words and words[0].rsplit("/", 1)[-1] in VIEWERS:
+        return True
+    for word in words:
         name = word.rsplit("/", 1)[-1]
         if word.startswith("--"):
             return False
