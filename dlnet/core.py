@@ -232,7 +232,11 @@ def detect_task(y: np.ndarray, labels: bool = False) -> str:
 
 
 def task_note(y: np.ndarray, task: str) -> str | None:
-    """Warning for a guessed task that could as well be the other one (whole numbers, many values)."""
+    """Warning for a guessed task that could as well be the other one (whole numbers, many values;
+    one-hot rows)."""
+    if task == "multilabel" and y.shape[1] > 1 and (y.sum(axis=1) == 1).all():
+        return ("every row of the target has exactly one 1 and was read as multilabel; if these are one-hot "
+                "classes, save the class numbers instead (y.argmax(1))")  # fmt: skip
     if (
         task == "multilabel"
         or y.ndim == 2

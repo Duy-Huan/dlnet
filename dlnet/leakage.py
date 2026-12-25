@@ -78,7 +78,8 @@ def _grams(row: np.ndarray, k: int) -> set[bytes]:
 def window_overlap(data: dict) -> tuple[int, int]:
     """(evaluation windows whose first samples sit inside a training window, evaluation windows).
 
-    Constant windows (silence, padding) never count: they match everywhere."""
+    Windows that start with (almost) constant samples (silence, padding, a signal of a few levels)
+    never count: they match everywhere."""
     parts = _split_inputs(data)
     if parts is None:
         return 0, 0
@@ -94,7 +95,8 @@ def window_overlap(data: dict) -> tuple[int, int]:
         total += len(ev)
         for row in ev[:, 0, :].astype(np.float64) if len(ev) else []:
             head = np.round(row[:WINDOW_K], WINDOW_DECIMALS) + 0.0
-            shared += bool(row.std() > 0 and head.tobytes() in seen)
+            # few levels (a binary signal) repeat by chance: as many differing samples as not
+            shared += bool(len(np.unique(head)) > WINDOW_K // 2 and head.tobytes() in seen)
     return shared, total
 
 

@@ -84,7 +84,13 @@ Example of creating an image file:
 import numpy as np
 
 np.savez("images.npz", X=images.astype("float32"), y=labels.astype("int64"))  # images: (N, H, W, C)
+np.savez(
+    "images.npz", X=tensor.numpy().transpose(0, 2, 3, 1), y=labels
+)  # from PyTorch: (N, C, H, W)
+np.savez("signals.npz", X=tensor.numpy().transpose(0, 2, 1), y=labels)  # from PyTorch: (N, C, T)
 ```
+
+The channels are the last axis. When the sizes look like the layout of PyTorch, DLNet asks in its first lines and in the warnings; it does not turn the array round. `y` holds class numbers or names, not one-hot rows (those are read as multilabel, with a warning). Spectra or signals of one channel, X (N, T), need `--plugin timeseries`; a table of features goes into a `.csv`.
 
 ## 4. Running by problem type
 

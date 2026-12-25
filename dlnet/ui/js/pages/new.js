@@ -160,7 +160,8 @@ export async function viewNew(main, _rest, params) {
       put(info, kv(t("files.kind"), t("kind." + (p.plugin || "unknown"))),
         kv(t("files.task"), pr.task || "—"),
         kv(t("files.shape"), pr.shape ? pr.shape.join(" × ") : (pr.n_features ? t("files.features", { n: pr.n_features }) : "—")),
-        kv(t("files.classes"), pr.n_classes || "—"));
+        kv(t("files.classes"), pr.n_classes || "—"),
+        (p.warnings || []).map((w) => h("p", { class: "alert warn" }, w)));
       if (p.plugin === "tabular") drawTask(pr.task);
     } catch (e) {
       if (mine !== seq) return;

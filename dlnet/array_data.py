@@ -85,6 +85,27 @@ def kind_of(X: np.ndarray, y: np.ndarray | None = None) -> str | None:
     return None
 
 
+def layout_note(d: dict) -> str | None:
+    """A question when the arrays of `d` look like PyTorch's (N, C, H, W) or (N, C, T): DLNet reads
+    the last axis as the channels, so such data trains, on pixels taken for channels (BUG-093)."""
+    names = {"image": "H, W", "segmentation": "H, W", "reconstruction": "H, W",
+             "volume": "D, H, W", "video": "T, H, W", "timeseries": "T"}.get(d.get("kind", ""))  # fmt: skip
+    if names is None:
+        return None
+    ch, *size = d["shape"]  # as the network gets it: the last axis of the file comes first
+    if len(size) == 1:
+        odd = ch > size[0]
+    else:  # a square image has its two equal sizes before the channels, not after the first axis
+        odd = len(set(size)) > 1 and (size[-1] == ch or (ch > 4 and min(size) <= 4))
+    if not odd:
+        return None
+    n = len(size)
+    back = ", ".join(str(i) for i in (0, *range(2, n + 2), 1))
+    was = ", ".join(str(v) for v in (*size, ch))
+    return (f"X is (N, {was}) and is read as (N, {names}, C): {ch} channels. If the channels come first in "
+            f"your file, (N, C, {names}) as in PyTorch, save X.transpose({back})")  # fmt: skip
+
+
 def to_channels_first(X: np.ndarray, kind: str) -> np.ndarray:
     """(N, H, W[, C]) -> (N, C, H, W) or (N, T[, C]) -> (N, C, T), C-CONTIGUOUS float32.
 

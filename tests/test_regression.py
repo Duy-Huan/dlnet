@@ -8730,3 +8730,86 @@ def test_bug_092_a_class_that_a_part_of_the_split_lacks_is_said(tmp_path):
     lacks = {"task": "classification", "split_mode": "block", **parts}
     assert leakage.classes_outside(lacks) == {"1": (1, 1, 0)}
     assert "a smaller --block-size or another --seed" in leakage.check(lacks)["warnings"][-1]
+
+
+# -------------------------------- BUG-093: arrays in the layout of PyTorch, and one-hot targets
+
+
+@pytest.mark.parametrize(
+    ("plugin", "shape", "said"),
+    [
+        ("image_classification", (30, 1, 8, 8), r"is \(N, 1, 8, 8\) .* \(N, H, W, C\): 8 channels"),
+        ("image_classification", (30, 3, 8, 12), r"X\.transpose\(0, 2, 3, 1\)$"),
+        ("timeseries", (30, 4, 16), r"\(N, T, C\): 16 channels.* X\.transpose\(0, 2, 1\)$"),
+        ("volume", (30, 1, 6, 6, 6), r"\(N, D, H, W, C\): 6 ch.*transpose\(0, 2, 3, 4, 1\)$"),
+        ("image_classification", (30, 8, 8, 3), None),
+        ("image_classification", (30, 3, 3, 20), None),  # patches of a hyperspectral cube
+        ("image_classification", (30, 8, 12, 3), None),
+        ("timeseries", (30, 16, 4), None),
+    ],
+)
+def test_bug_093_channels_first_is_asked_about(tmp_path, capsys, plugin, shape, said):
+    """MNIST as (N, 1, 28, 28) was read as images of 1 x 28 pixels with 28 channels: it trained, the
+    score was poor, and nothing told why."""
+    rng = np.random.default_rng(0)
+    file = tmp_path / "d.npz"
+    np.savez(file, X=rng.normal(size=shape).astype("float32"), y=np.arange(shape[0]) % 2)
+    args = argparse.Namespace(data=str(file), x_key="X", y_key="y", task="auto", seed=0,
+                              group_key=None)  # fmt: skip
+    d = plugins.get_plugin(plugin).prepare(args)
+    notes = [w for w in d.get("warnings", []) if "channels come first" in w]
+    if said is None:
+        assert not notes
+    else:
+        assert re.search(said, notes[0]) and notes[0] in capsys.readouterr().out
+
+
+def test_bug_093_one_hot_targets_are_asked_about():
+    one_hot = np.eye(3)[np.arange(12) % 3]
+    assert "argmax" in core.task_note(one_hot, core.detect_task(one_hot))
+    one_hot[0, :2] = 1
+    assert core.task_note(one_hot, core.detect_task(one_hot)) is None
+
+
+def test_bug_093_rows_of_numbers_say_which_plugin_reads_them(tmp_path):
+    np.savez(tmp_path / "d.npz", X=np.zeros((30, 200)), y=np.arange(30) % 2)
+    with pytest.raises(
+        CliError, match=r"X \(30, 200\) is a list of rows: .* --plugin timeseries, a table"
+    ):
+        plugins.route(str(tmp_path / "d.npz"))
+    np.savez(tmp_path / "e.npz", y=np.arange(30) % 2)
+    with pytest.raises(CliError, match=r"with one of the .*|Arrays in the file: y \(30,\)"):
+        plugins.route(str(tmp_path / "e.npz"))
+
+
+def test_bug_093_a_binary_signal_is_not_a_leak():
+    """Eight values of 0 and 1 repeat by chance: every window "started inside a training window"."""
+    from dlnet import leakage
+
+    rng = np.random.default_rng(0)
+    parts = {k: (rng.random((40, 1, 64)) > 0.5).astype("float32") for k in ("Xtr", "Xva", "Xte")}
+    assert leakage.window_overlap(parts) == (0, 80)
+
+
+def test_bug_093_an_agent_gets_the_warnings_of_the_profile(tmp_path):
+    from dlnet import mcp_tools
+
+    svc = mcp_tools.Service(tmp_path / "ws")
+    (tmp_path / "ws" / "data").mkdir(parents=True, exist_ok=True)
+    np.savez(
+        tmp_path / "ws" / "data" / "d.npz",
+        X=np.random.default_rng(0).normal(size=(40, 1, 8, 8)),
+        y=np.arange(40) % 2,
+    )
+    out = svc.tool_profile({"data": "data/d.npz"}, None, None)
+    assert "channels come first" in out["warnings"][0]
+
+
+def test_bug_093_images_with_a_side_of_one_pixel_have_an_edge_density():
+    from dlnet.datacard import edge_density
+
+    step = np.zeros((1, 1, 1, 40))  # one spectrum kept as an image, one jump in it
+    step[..., 20:] = 1.0
+    assert edge_density(step) == pytest.approx(2 / 40)
+    assert edge_density(step.transpose(0, 1, 3, 2)) == pytest.approx(2 / 40)
+    assert edge_density(np.ones((2, 1, 1, 1))) == 0.0

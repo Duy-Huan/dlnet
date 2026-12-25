@@ -215,8 +215,9 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
 
     def tool_profile(self, a, progress, cancelled):
         with self._torch:
-            p, _, prof, card = self._prepare(a)
-        return {"plugin": p.name, "profile": _bound(prof), "data_card": _bound(card)}
+            p, data, prof, card = self._prepare(a)
+        return {"plugin": p.name, "profile": _bound(prof), "data_card": _bound(card),
+                "warnings": list(data.get("warnings") or [])}  # fmt: skip
 
     def tool_candidates(self, a, progress, cancelled):
         from . import advisor, seeds
