@@ -255,6 +255,8 @@ SPEC: dict[str, tuple[str, object]] = {
     "BUG-093": ("new", "RB-BUG-093"),
     "BUG-094": ("new", "RB-BUG-094"),
     "BUG-095": ("new", "RB-BUG-095"),
+    "BUG-096": ("new", "RB-BUG-096"),
+    "BUG-097": ("new", "RB-BUG-097"),
     "BUG-058": ("rows", ["S8"]),
 }
 
