@@ -54,7 +54,10 @@ def run_script(path: str, argv: list[str]) -> int:
     try:
         runpy.run_path(str(script), run_name="__main__")
     except SystemExit as e:
-        return e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+        if e.code is None or isinstance(e.code, int):
+            return e.code or 0
+        print(e.code, file=sys.stderr)  # sys.exit("message"), as python does (BUG-097)
+        return 1
     finally:
         sys.argv, sys.path[:] = old_argv, old_path
     return 0

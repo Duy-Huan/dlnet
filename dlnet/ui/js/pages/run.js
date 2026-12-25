@@ -15,7 +15,7 @@ export function progressOf(lines) {
   for (const line of lines || []) {
     const a = /\[search\] (\d+) candidates, rungs=\(([^)]*)\)/.exec(line);
     if (a) { out.candidates = Number(a[1]); out.total = a[2].split(",").filter((x) => x.trim()).length; out.rungs = []; continue; }
-    const b = /\[search\] rung (\d+) \((\d+) ep\): kept (\d+); best val=(-?[\d.]+)/.exec(line);
+    const b = /\[search\] rung (\d+) \((\d+) ep\): kept (\d+); best val=(-?[\d.]+(?:e-?\d+)?)/.exec(line);
     if (b) out.rungs.push({ rung: Number(b[1]), epochs: Number(b[2]), kept: Number(b[3]), best: Number(b[4]) });
   }
   return out;

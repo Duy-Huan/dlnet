@@ -16,7 +16,7 @@ import json
 import sys
 import time
 
-from . import colab, service, sweep, trials
+from . import colab, jsonsafe, service, sweep, trials
 from .cli_util import WORKSPACE_HELP, workspace_default
 from .service import ServiceError
 
@@ -63,7 +63,7 @@ def _out(args, obj, text: str) -> None:
 
 
 def _f(x) -> str:
-    return "-" if x is None else f"{x:.4f}"
+    return "-" if x is None else jsonsafe.score_text(x)
 
 
 def ranking_text(rows: list[dict]) -> str:

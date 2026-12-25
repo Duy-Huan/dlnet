@@ -29,7 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
-from dlnet import cli, core, export, hparams, hsi_data, plugins, search
+from dlnet import cli, core, export, hparams, hsi_data, jsonsafe, plugins, search
 from dlnet.cli_util import EXIT_DATA, CliError
 from dlnet.zoo.families import tabular_model as build_model
 from dlnet.zoo.ops_vec import TTLinear
@@ -6328,7 +6328,7 @@ def test_bug_066_ordinary_settings_are_not_private_text(tmp_path, monkeypatch):
     monkeypatch.setenv("MLFLOW_EXPERIMENT_ID", "4711471147")
     monkeypatch.setenv("GOOGLE_AUTH_ENABLED", "False")
     monkeypatch.setenv("MAX_OUTPUT_TOKENS", "64000")
-    monkeypatch.setenv("MLFLOW_TRACKING_USERNAME", "huanlab")
+    monkeypatch.setenv("MLFLOW_TRACKING_USERNAME", "labuser")
     mlflow_cli.configure(
         tmp_path,
         {"uri": "http://minipc.example:5000", "experiment": "dlnet", "token": "mlf-0123"},
@@ -6337,7 +6337,7 @@ def test_bug_066_ordinary_settings_are_not_private_text(tmp_path, monkeypatch):
     plain = '{"dirty": false, "epochs": 12000, "n": 64000, "id": 4711471147, "dlnet": "2.19.0"}'
     assert me.clean(plain, ".json") == plain
     assert me.clean("from dlnet import core\n", ".py") == "from dlnet import core\n"
-    text = me.clean("huanlab at http://minipc.example:5000 with mlf-0123")
+    text = me.clean("labuser at http://minipc.example:5000 with mlf-0123")
     assert text == "<mlflow> at <mlflow> with <mlflow>"
 
 
@@ -6495,11 +6495,13 @@ def test_bug_068_the_progress_of_a_regression_run_moves():
     pattern = re.search(r"const b = /(.+)/\.exec\(line\)", _page("pages/run.js")).group(1)
     said = Path(search.__file__).read_text(encoding="utf-8")
     assert (
-        "[search] rung {r + 1} ({ep} ep): kept {len(alive)}; best val={alive[0]['val0']:.4f}"
+        "[search] rung {r + 1} ({ep} ep): kept {len(alive)}; best val={jsonsafe.score_text(alive[0]['val0'])}"
         in said
     )
-    for best in (-0.4321, 0.95, -12.0):
-        m = re.search(pattern, f"[search] rung 2 (12 ep): kept 3; best val={best:.4f}")
+    for best in (-0.4321, 0.95, -12.0, -3.921e-10):
+        m = re.search(
+            pattern, f"[search] rung 2 (12 ep): kept 3; best val={jsonsafe.score_text(best)}"
+        )
         assert m and [float(x) for x in m.groups()] == [2, 12, 3, best]
 
 
@@ -9009,3 +9011,111 @@ def test_bug_095_the_predictors_and_the_project_template_use_the_same_rule(tmp_p
     assert float(e.sd.min()) > 1e-5
     text = Path(skeleton.__file__).read_text(encoding="utf-8")
     assert "np.ptp(rows, axis=0) == 0] = 1.0" in text
+
+
+# ------------------------------------------------ BUG-096: columns and targets in small units
+
+
+def test_bug_096_a_column_in_a_small_unit_is_as_visible_as_any_other():
+    from dlnet import core
+
+    x = np.random.default_rng(0).normal(size=(200, 3))
+    y = x[:, 0].astype(np.float32)
+    plain = core.prepare(x.astype(np.float32), y, "regression", 0)
+    small = core.prepare((x * [1e-9, 1e-5, 1.0]).astype(np.float32), y * 1e-9, "regression", 0)
+    # behind the 1e-6 of the divisor the first column had a deviation of 0.001 instead of 1
+    assert torch.allclose(plain["Xva"], small["Xva"], atol=2e-3)
+    assert torch.allclose(plain["yva"], small["yva"], atol=2e-3)
+    ordinary = x.astype(np.float32)
+    assert core.spread(ordinary).tolist() == (ordinary.std(0) + 1e-6).tolist()  # bit for bit
+    noise = np.full((100, 1), 0.1, dtype=np.float32)
+    noise[::2] = np.nextafter(np.float32(0.1), np.float32(1))  # rounding noise is not a signal
+    assert core.spread(noise).tolist() == [1.0]
+
+
+def test_bug_096_scores_of_a_small_unit_are_shown_and_the_unit_is_asked_about():
+    from dlnet import core, jsonsafe
+
+    assert [jsonsafe.score_text(v) for v in (0.91234, 0.0, -3.14159e-9)] == [
+        "0.9123",
+        "0.0000",
+        "-3.142e-09",
+    ]
+    assert [jsonsafe.tidy(v) for v in (0.912345, 0.0, 3.14159e-9)] == [0.91234, 0.0, 3.142e-9]
+    note = core.target_note
+    assert note({"y_std": None}) is None and note({"y_mean": 0.0, "y_std": 2.0}) is None
+    assert "smaller unit" in note({"y_mean": [0.0, 1e-9], "y_std": [2e-9, 1e-9]})
+    assert "last digits" in note({"y_mean": -1e5, "y_std": 0.01})
+
+
+def test_bug_096_a_few_levels_of_a_small_quantity_are_not_classes():
+    from dlnet import core
+
+    levels = np.tile(np.arange(1, 6) * 1e-9, 20)
+    assert core.detect_task(levels) == "regression"
+    assert core.detect_task(np.tile([0.0, 1.0, 2.0], 9)) == "classification"
+
+
+def test_bug_096_a_column_of_large_numbers_with_small_changes_is_named(tmp_path):
+    from dlnet import core
+
+    path = tmp_path / "t.csv"
+    rows = "".join(f"{1700000000 + 30 * i},{i % 7},{i * 0.5}\n" for i in range(40))
+    path.write_text("time,k,y\n" + rows)
+    said: list = []
+    core.load_csv(str(path), "y", said)
+    named = [w for w in said if "last digits" in w]
+    assert len(named) == 1 and named[0].startswith("column 'time' only changes")
+
+
+def test_bug_096_a_design_shows_the_note_and_the_scores(tmp_path, capsys):
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(120, 2))
+    rows = "".join(f"{a},{b},{(2 * a - b) * 1e-9}\n" for a, b in x)
+    (tmp_path / "f.csv").write_text("a,b,farad\n" + rows)
+    argv = [
+        "design",
+        "--data",
+        str(tmp_path / "f.csv"),
+        "--target",
+        "farad",
+        "--budget",
+        "1ep",
+        "--topk",
+        "1",
+    ]
+    cli.main([*argv, "--out", str(tmp_path / "o"), "--device", "cpu"])
+    out = "".join(capsys.readouterr())
+    assert "[load] the target changes by about 2e-09" in out
+    assert re.search(r"\[reference\] ridge +val=-\d\.\d{3}e-\d\d", out)
+    top = json.loads((tmp_path / "o" / "leaderboard.json").read_text())["top_k"][0]
+    assert 0 < top["test"]["rmse"] < 1e-6 and top["val_mean"] < 0
+
+
+# --------------------------- BUG-097: messages of a package script run by the installed program
+
+
+def test_bug_097_run_script_shows_the_message_a_script_ends_with(tmp_path, capfd):
+    (tmp_path / "s.py").write_text("import sys\nsys.exit('new.npz: 3 values are NaN')\n")
+    assert cli.main(["run-script", str(tmp_path / "s.py")]) == 1
+    assert capfd.readouterr().err == "new.npz: 3 values are NaN\n"
+    (tmp_path / "s.py").write_text("import sys\nsys.exit()\n")
+    assert cli.main(["run-script", str(tmp_path / "s.py")]) == 0
+    assert capfd.readouterr().err == ""
+
+
+@pytest.mark.parametrize(
+    ("content", "says"), [(b"PK\x03\x04\xff\xfe\x00" * 40, "UTF-8"), (b"", "No columns")]
+)
+def test_bug_097_predict_refuses_a_file_that_is_no_table_in_one_line(
+    tmp_path, monkeypatch, content, says
+):
+    from dlnet import inference
+
+    monkeypatch.setitem(sys.modules, "core", core)
+    new = tmp_path / "new.csv"
+    new.write_bytes(content)
+    pre = {"type": "table", "columns": ["a"], "median": [0.0], "mean": [0.0], "std": [1.0]}
+    with pytest.raises(SystemExit) as e:
+        inference.prepare_input({"preprocess": pre}, {}, str(new))
+    assert says in str(e.value) and str(e.value).count(str(new)) == 1

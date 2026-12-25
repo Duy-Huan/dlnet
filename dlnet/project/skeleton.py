@@ -200,7 +200,7 @@ def _prepare(root: Path, cfg: dict[str, Any], device: torch.device):  # type: ig
     x, y = load_arrays(root, cfg)
     idx = split_indices(len(y), read_splits(root, cfg))
     rows = x[idx["train"]]  # statistics of the training rows only
-    mean, std = rows.mean(axis=0), rows.std(axis=0) + 1e-6
+    mean, std = rows.mean(axis=0), rows.std(axis=0)
     std[np.ptp(rows, axis=0) == 0] = 1.0  # a column that never changes there keeps its unit
     xt = torch.from_numpy((x - mean) / std).to(device)
     yt = torch.from_numpy(y).to(device)

@@ -12,7 +12,7 @@ import zlib
 from pathlib import Path
 from typing import ClassVar
 
-from .. import array_data, leakage, problem_spec
+from .. import array_data, core, leakage, problem_spec
 from ..cli_util import EXIT_DATA, CliError
 
 
@@ -36,7 +36,7 @@ def _checked(prepare):
     @functools.wraps(prepare)
     def wrapper(self, args):
         data = leakage.check(prepare(self, args))
-        if note := array_data.layout_note(data):
+        for note in filter(None, (array_data.layout_note(data), core.target_note(data))):
             print(f"[load] {note}")  # now: the list of warnings comes when the search is over
             data.setdefault("warnings", []).append(note)
         return data

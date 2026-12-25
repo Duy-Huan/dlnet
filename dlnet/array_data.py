@@ -164,10 +164,10 @@ def build(X: np.ndarray, y: np.ndarray, kind: str, task: str, seed: int = 0, gro
         }
     if task == "regression":
         if y.ndim == 2:  # multi-output: each target standardised on its own
-            d["y_mean"], d["y_std"] = y[tr].mean(0).tolist(), (y[tr].std(0) + 1e-6).tolist()
+            d["y_mean"], d["y_std"] = y[tr].mean(0).tolist(), core.spread(y[tr]).tolist()
             d["out_dim"] = y.shape[1]
         else:
-            d["y_mean"], d["y_std"] = float(y[tr].mean()), float(y[tr].std() + 1e-6)
+            d["y_mean"], d["y_std"] = float(y[tr].mean()), float(core.spread(y[tr]))
             d["out_dim"] = 1
         yt = ((y - np.asarray(d["y_mean"])) / np.asarray(d["y_std"])).astype(np.float32)
         d["primary"] = "neg_rmse"
@@ -459,7 +459,7 @@ def _finish(d, X, flat, yt, classes, y, task, splits):
     tr, va, te = splits
     d.update(task=task, classes=classes, y_raw={}, Xnp={}, keys={})
     if task == "regression":
-        d["y_mean"], d["y_std"] = float(yt[tr].mean()), float(yt[tr].std() + 1e-6)
+        d["y_mean"], d["y_std"] = float(yt[tr].mean()), float(core.spread(yt[tr]))
         tt = ((yt - d["y_mean"]) / d["y_std"]).astype(np.float32)
         d["out_dim"], d["primary"] = 1, "neg_rmse"
     else:

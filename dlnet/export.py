@@ -79,9 +79,9 @@ def _fmt(m: dict, task: str) -> str:
     if task == "super_resolution":
         return f"PSNR {m['psnr']:.2f} dB (SSIM {m['ssim']:.4f}, SAM {m['sam']:.2f} deg, ERGAS {m['ergas']:.3f})"
     if task == "reconstruction":
-        return f"MSE {m['mse']:.4f} (PSNR {m['psnr']:.2f} dB)"
+        return f"MSE {jsonsafe.score_text(m['mse'])} (PSNR {m['psnr']:.2f} dB)"
     if task == "regression":
-        return f"{m['rmse']:.4f} (R2 {m['r2']:.3f})"
+        return f"{jsonsafe.score_text(m['rmse'])} (R2 {m['r2']:.3f})"
     if task == "anomaly":
         return f"AUROC {m['auroc']:.4f} (average precision {m['average_precision']:.4f})"
     if task == "multilabel":
@@ -127,7 +127,7 @@ def _hp_note(hp: dict) -> str:
     gns = f", B_simple {gns:.0f}" if gns else ""
     return (
         f"\n  - Adopted: {src['adopted']}. Estimated lr {e['lr']:.2g}, batch {e['batch']}, "
-        f"wd {e['wd']:.2g}{gns}; validation {src['val_searched']:.4f} (searched) vs "
+        f"wd {e['wd']:.2g}{gns}; validation {jsonsafe.score_text(src['val_searched'])} (searched) vs "
         f"{'n/a' if src['val_estimated'] is None else format(src['val_estimated'], '.4f')} (estimated)"
     )
 
@@ -176,14 +176,14 @@ def verdict(top1: dict, reference: list[dict], n_val: int, task: str, primary: s
         "test_optimistic": bool(test_optimistic),
         "seed_counts": counts,
         "unequal_seeds": len(set(counts)) > 1,
-        "val_margin": round(margin, 5),
-        "val_noise": round(noise, 5),
-        "test_margin": round(test_margin, 5),
-        "test_noise": round(test_noise, 5),
-        "top1_val": round(top1["val_mean"], 5),
+        "val_margin": jsonsafe.tidy(margin),
+        "val_noise": jsonsafe.tidy(noise),
+        "test_margin": jsonsafe.tidy(test_margin),
+        "test_noise": jsonsafe.tidy(test_noise),
+        "top1_val": jsonsafe.tidy(top1["val_mean"]),
         "best_reference": best_ref["name"],
-        "best_reference_val": round(best_ref["va"]["score"], 5),
-        "best_reference_test": round(best_ref["te"]["score"], 5),
+        "best_reference_val": jsonsafe.tidy(best_ref["va"]["score"]),
+        "best_reference_test": jsonsafe.tidy(best_ref["te"]["score"]),
     }
 
 
@@ -430,10 +430,10 @@ def _report_of(i, r, cfg, arch, hp, data, model_note, nov=None) -> str:
         f"# top{i}: {cfg['family']}  {r['roles']}\n\n{caveats}"
         f"- Config: `{arch}`\n- Origin: {cfg.get('origin', 'legacy family')}\n- Params: {cfg['params']:,}\n"
         f"- Cost model: {_cost_line(cfg)}\n"
-        f"- Validation ({data['primary']}): {r['val_mean']:.4f} +/- {r.get('val_noise', r['val_std']):.4f} "
+        f"- Validation ({data['primary']}): {jsonsafe.score_text(r['val_mean'])} +/- {jsonsafe.score_text(r.get('val_noise', r['val_std']))} "
         f"({r['n_seeds']} runs on {r.get('n_splits', 1)} split(s), {r['epochs']} epochs)\n"
         f"- Test (mean over runs): {_fmt(r['test'], task)}, "
-        f"primary metric +/- {r.get('test_std', 0.0):.4f}\n"
+        f"primary metric +/- {jsonsafe.score_text(r.get('test_std', 0.0))}\n"
         f"- Hyperparameters: lr {hp['lr']:.2g}, weight decay {hp['weight_decay']:.2g}, "
         f"batch {hp['batch_size']}, dropout {hp['dropout']}, AdamW, cosine, "
         f"{hp['epochs']} epochs (full recipe), clip {hp['grad_clip_norm']}"
@@ -500,10 +500,10 @@ def _leaderboard_row(i, d, r, cfg, hp, nov=None) -> dict:
         "group": r["group"],
         "params": cfg["params"],
         "hyperparameters": hp,
-        "val_mean": round(r["val_mean"], 5),
-        **({"val_adjusted": round(r["val_adjusted"], 5)} if "val_adjusted" in r else {}),
-        "val_std": round(r["val_std"], 5),
-        "val_noise": round(r.get("val_noise", r["val_std"]), 5),
+        "val_mean": jsonsafe.tidy(r["val_mean"]),
+        **({"val_adjusted": jsonsafe.tidy(r["val_adjusted"])} if "val_adjusted" in r else {}),
+        "val_std": jsonsafe.tidy(r["val_std"]),
+        "val_noise": jsonsafe.tidy(r.get("val_noise", r["val_std"])),
         "noise_source": r.get("noise_source", "runs"),
         "epochs": r["epochs"],
         "trained_to_full_budget": max(r["epochs"], (r.get("final_train") or {}).get("epochs", 0))
@@ -514,9 +514,9 @@ def _leaderboard_row(i, d, r, cfg, hp, nov=None) -> dict:
         "vram_mb": None if cfg.get("vram_mb") is None else round(cfg["vram_mb"], 3),
         "n_runs": r["n_seeds"],
         "n_splits": r.get("n_splits", 1),
-        "test_std": round(r.get("test_std", 0.0), 5),
-        "test": {k: round(x, 5) for k, x in r["test"].items()},
-        "runs": {k: [round(x, 5) for x in v] for k, v in (r.get("runs") or {}).items()},
+        "test_std": jsonsafe.tidy(r.get("test_std", 0.0)),
+        "test": {k: jsonsafe.tidy(x) for k, x in r["test"].items()},
+        "runs": {k: [jsonsafe.tidy(x) for x in v] for k, v in (r.get("runs") or {}).items()},
         "failed_runs": r.get("failed_runs") or [],
         **({"novelty": nov} if nov is not None else {}),
     }
@@ -592,8 +592,8 @@ def _export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe,
     ref_rows = [
         {
             "name": x["name"],
-            "val": round(x["va"]["score"], 5),
-            "test": {k: round(a, 5) for k, a in x["te"].items()},
+            "val": jsonsafe.tidy(x["va"]["score"]),
+            "test": {k: jsonsafe.tidy(a) for k, a in x["te"].items()},
             **_per_split(x),
         }
         for x in reference
@@ -626,7 +626,7 @@ def _per_split(x: dict) -> dict:
     return {
         "n_splits": x["n_splits"],
         "splits": [
-            {"val": round(s["va"]["score"], 5), "test": round(s["te"]["score"], 5)}
+            {"val": jsonsafe.tidy(s["va"]["score"]), "test": jsonsafe.tidy(s["te"]["score"])}
             for s in x["splits"]
         ],
     }
@@ -796,12 +796,12 @@ def _chance_md(v, data, top1_test: float) -> list:
         return []
     on_val = (
         f"its val {v['top1_val']} is at or within the noise ({v['val_noise']}) of the {base[0]} "
-        f"score {round(base[1], 5)}"
+        f"score {jsonsafe.tidy(base[1])}"
     )
     if test and top1_test > test[1] + v["test_noise"]:
         text = (
             f"**The validation part says little about top1:** {on_val}, but its test score "
-            f"{top1_test} is above the {test[0]} score {round(test[1], 5)} of the test part. The "
+            f"{top1_test} is above the {test[0]} score {jsonsafe.tidy(test[1])} of the test part. The "
             "network learned; the ranking, which uses validation only, is weak evidence here. "
             "Repeat with another --seed (another validation part) or rank on more splits "
             "(--cv-splits)."
