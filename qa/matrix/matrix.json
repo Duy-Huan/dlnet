@@ -25069,7 +25069,7 @@
    "pending": "",
    "reason": "",
    "serial": false,
-   "steps": "dlnet run-script \"$SUPPORT/reg_checks.py\" 055",
+   "steps": "dnf install -y -q \"$PKG_DIR\"/*.rpm >/dev/null || exit 1\ndlnet run-script \"$SUPPORT/reg_checks.py\" 055",
    "support": [
     "journey.py",
     "lib.py",

@@ -740,11 +740,10 @@ def first_run_keyboard(d, rep):
 
 def run_keyboard(d, rep, base, data_csv):
     pg = d.page
-    first_run_keyboard(d, rep)
-    d.go("#/home")
-    pg.evaluate(
-        "document.activeElement && document.activeElement.blur()"
-    )  # a fresh load: Tab starts at the top
+    first_run_keyboard(d, rep)  # on an empty workspace: the data file is made after it
+    make_csv(data_csv)
+    pg.reload(wait_until="load")  # a real load: blur() does not reset where Tab starts
+    pg.wait_for_selector("#skip", state="attached", timeout=30000)
     pg.keyboard.press("Tab")
     f = pg.evaluate(FOCUS_JS) or {}
     rep.check("the first Tab stop is the skip link", f.get("id") == "skip", f)
@@ -908,7 +907,9 @@ def main() -> int:
     try:
         if not rep.check("dlnet ui starts", lib.wait_http(base), ""):
             return rep.done()
-        data = {"path": make_csv(f"{ws}/data/data.csv")}
+        data = {"path": f"{ws}/data/data.csv"}
+        if mode == "mouse":  # the keyboard run needs an empty workspace first (the First run card)
+            make_csv(data["path"])
         with sync_playwright() as pw:
             d = Page(pw, base, art, rep)
             try:

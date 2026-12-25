@@ -4,6 +4,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "qa"), str(ROOT / "qa" / "matrix" / "support")]
 
@@ -59,3 +61,81 @@ def test_at_least_five_checks_were_proved_red_on_a_release_and_green_on_another(
     proof = json.loads((ROOT / "qa" / "regression_proof.json").read_text())
     both = [b for b, v in proof.items() if "RED" in v.values() and "GREEN" in v.values()]
     assert len(both) >= 5, proof
+
+
+# ------------------------------------------------------------------ the checks judge the bug, not the container
+
+
+@pytest.fixture
+def rc_mod(monkeypatch, tmp_path):
+    monkeypatch.setenv("SCRATCH", str(tmp_path))
+    monkeypatch.setenv("SUPPORT", str(ROOT / "qa" / "matrix" / "support"))
+    import reg_checks
+
+    monkeypatch.setattr(reg_checks, "project", lambda rep, w, env, name="proj": w / name)
+    monkeypatch.setattr(reg_checks, "exp_start", lambda rep, p, env, text="idea": "E001")
+    return reg_checks
+
+
+def test_b033_reads_the_option_where_the_template_keeps_it(rc_mod, tmp_path, capsys):
+    p = tmp_path / "reg033" / "proj"
+    (p / "scripts").mkdir(parents=True)
+    (p / "configs").mkdir()
+    (p / "src" / "proj").mkdir(parents=True)
+    (p / "scripts" / "train.py").write_text("from proj.cli import train_main\n")
+    (p / "configs" / "base.yaml").write_text("seeds: [1, 2]\n")
+    (p / "src" / "proj" / "cli.py").write_text('ap.add_argument("--seeds")\n')
+    assert rc_mod.b033() == 0
+    (p / "src" / "proj" / "cli.py").write_text("nothing\n")
+    assert rc_mod.b033() == 1  # no --seeds anywhere: still the bug
+
+
+def test_b047_a_missing_module_is_not_the_bug_but_the_int_error_is(rc_mod, monkeypatch, capsys):
+    numpy_error = "ModuleNotFoundError: No module named 'numpy'\nTraceback (most recent call last)"
+    monkeypatch.setattr(rc_mod, "has_torch", lambda: False)
+    monkeypatch.setattr(rc_mod.lib, "sh", lambda *a, **k: (1, numpy_error))
+    assert rc_mod.b047() == 0
+    assert "NOTE not checked" in capsys.readouterr().out
+    monkeypatch.setattr(
+        rc_mod.lib, "sh", lambda *a, **k: (2, "argument --seeds: invalid int value")
+    )
+    assert rc_mod.b047() == 1
+    monkeypatch.setattr(rc_mod, "has_torch", lambda: True)  # the training can run: it must
+    monkeypatch.setattr(rc_mod.lib, "sh", lambda *a, **k: (1, numpy_error))
+    assert rc_mod.b047() == 1
+    monkeypatch.setattr(rc_mod.lib, "sh", lambda *a, **k: (0, "E001 seed 1: ok"))
+    assert rc_mod.b047() == 0
+
+
+def test_b053_a_python_without_pytest_still_proves_the_command_exists(rc_mod, monkeypatch, capsys):
+    partial = (
+        "  1 tree   ok  clean\n  2 tests  FAILED  pytest is not installed in /usr/bin/python3\n"
+        "  3 project_check ok  passes\n"
+    )
+    monkeypatch.setattr(rc_mod.lib, "sh", lambda *a, **k: (1, partial))
+    assert rc_mod.b053() == 0 and "NOTE not checked" in capsys.readouterr().out
+    full = "1 tree ok\n2 tests ok\n3 project_check ok\n"
+    monkeypatch.setattr(rc_mod.lib, "sh", lambda *a, **k: (0, full))
+    assert rc_mod.b053() == 0
+    gone = "dlnet: error: argument cmd: invalid choice: 'check'"  # the command does not exist (red)
+    monkeypatch.setattr(rc_mod.lib, "sh", lambda *a, **k: (2, gone))
+    assert rc_mod.b053() == 1
+    broken = "2 tests FAILED  3 tests failed\n3 project_check FAILED\n"
+    monkeypatch.setattr(rc_mod.lib, "sh", lambda *a, **k: (1, broken))
+    assert rc_mod.b053() == 1
+
+
+def test_the_bug_055_container_gets_the_rpm_installed_first():
+    sc = {s["id"]: s for s in json.loads((ROOT / "qa/matrix/matrix.json").read_text())["scenarios"]}
+    steps = sc["RB-BUG-055"]["steps"]
+    assert steps.index('dnf install -y -q "$PKG_DIR"/*.rpm') < steps.index("reg_checks.py")
+    assert "dnf" not in sc["RB-BUG-053"]["steps"]
+
+
+def test_the_keyboard_drive_makes_its_data_file_after_the_empty_workspace_card_and_reloads():
+    src = (ROOT / "qa/matrix/support/ui_drive.py").read_text()
+    body = src[src.index("def run_keyboard") :]
+    assert body.index("first_run_keyboard(d, rep)") < body.index("make_csv(data_csv)")
+    assert "pg.reload(" in body[: body.index("the first Tab stop is the skip link")]
+    main = src[src.index("def main") :]
+    assert 'if mode == "mouse"' in main and main.index("make_csv") > main.index("data =")

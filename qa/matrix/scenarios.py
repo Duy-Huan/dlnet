@@ -355,7 +355,8 @@ def regression_scenarios() -> list[dict]:
         out.append(
             sc(f"RB-BUG-{n}", f"BUG-{n}: {title}", "RB", covers=covers,
                support=["lib.py", "reg_checks.py", *(["journey.py"] if n == "055" else [])], timeout=to,
-               steps=f'dlnet run-script "$SUPPORT/reg_checks.py" {n}',
+               steps=("""dnf install -y -q "$PKG_DIR"/*.rpm >/dev/null || exit 1\n""" if n == "055" else "")
+               + f'dlnet run-script "$SUPPORT/reg_checks.py" {n}',
                expect=["exit 0", f"stdout matches: REG_BUG_{n} DONE ok=\\d+ bad=0"], **extra)
         )  # fmt: skip
     return out
