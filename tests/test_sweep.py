@@ -61,6 +61,7 @@ def test_space_text_and_its_errors():
         with pytest.raises(ServiceError, match=msg):
             sweep.parse_space(bad)
     assert sweep.parse_space("seed=0,1") == {"seed": [0, 1]}
+    assert sweep.parse_space("target=y") == {"target": ["y"]}
 
 
 def test_plan_grid_random_seeds_and_limits(sw):
@@ -71,6 +72,7 @@ def test_plan_grid_random_seeds_and_limits(sw):
         and {x["hparams"]["seed"] for x in g} == {0, 1}
         and g[0]["hparams"]["epochs"] == 2
     )
+    (s.ws.root / (pkg + "2")).mkdir(exist_ok=True)
     two = s.plan([pkg, pkg + "2"], "lr=0.001,0.003")
     assert len(two) == 4 and two[2]["package"].endswith("2")
     r = s.plan([pkg], "lr=0.001,0.003,0.01 wd=0.01,0.05", "random", n=4)

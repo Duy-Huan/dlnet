@@ -8813,3 +8813,80 @@ def test_bug_093_images_with_a_side_of_one_pixel_have_an_edge_density():
     assert edge_density(step) == pytest.approx(2 / 40)
     assert edge_density(step.transpose(0, 1, 3, 2)) == pytest.approx(2 / 40)
     assert edge_density(np.ones((2, 1, 1, 1))) == 0.0
+
+
+# ------------------------------------------------------------------ BUG-094: sweeps
+
+
+@pytest.mark.parametrize(
+    ("args", "says"),
+    [
+        ((["runs/a"], "amp=maybe"), "auto, off, bf16, fp16"),
+        ((["runs/a"], "lr=0.1", "random", 0), "at least 1"),
+        ((["runs/nope"], "lr=0.1"), "runs/nope"),
+    ],
+)
+def test_bug_094_a_sweep_that_cannot_run_is_refused_when_it_is_planned(tmp_path, args, says):
+    from dlnet import service, sweep, trials
+
+    (tmp_path / "runs" / "a").mkdir(parents=True)
+    s = sweep.Sweeps(trials.Trials(service.Workspace(tmp_path), None, None))
+    with pytest.raises(service.ServiceError, match=says):
+        s.plan(*args)
+    assert len(s.plan(["runs/a"], "lr=0.1,0.1,1e-1")) == 1  # the same value three times
+    assert s.plan(["runs/a"], "amp=off")[0]["hparams"] == {"amp": "off"}
+
+
+def test_bug_094_the_progress_of_a_sweep_is_one_line_per_change(tmp_path, monkeypatch, capsys):
+    from dlnet import cli, sweep, sweep_cli
+
+    now = {"t": 0.0}
+    monkeypatch.setattr(sweep_cli.time, "sleep", lambda s: now.update(t=now["t"] + s))
+    monkeypatch.setattr(sweep_cli.time, "monotonic", lambda: now["t"])
+    monkeypatch.setattr(sweep_cli, "text", lambda s: "the end")
+
+    def state(self, sid=None):
+        done = min(2, int(now["t"] // 90))
+        return {
+            "id": "sw-1",
+            "total": 2,
+            "done": done,
+            "status": "done" if done == 2 else "running",
+        }
+
+    monkeypatch.setattr(sweep.Sweeps, "start", lambda self, *a, **k: state(self))
+    monkeypatch.setattr(sweep.Sweeps, "get", state)
+    argv = ["sweep", "run", "--package", "p", "--data", "d.csv", "--workspace", str(tmp_path)]
+    assert sweep_cli.run(cli.build_parser().parse_args(argv)) == 0
+    # 180 seconds: a line at each change, and one a minute between two changes
+    assert capsys.readouterr().out.split("\n")[1:-2] == [
+        "  0/2 done", "  0/2 done", "  1/2 done", "  1/2 done", "  2/2 done"
+    ]  # fmt: skip
+
+
+def test_bug_094_the_last_epochs_of_a_training_are_printed(tmp_path, capsys):
+    from dlnet import trials_cli
+
+    class Trials:  # the training writes its last epoch and ends right after the first look at it
+        looks = 0
+
+        def path(self, tid):
+            return tmp_path
+
+        def get(self, tid):
+            self.looks += 1
+            row = {"epoch": self.looks, "train_loss": 0.5, "val": 0.9, "lr": 0.1, "seconds": 1.0}
+            with (tmp_path / "metrics.jsonl").open("a") as f:
+                f.write(json.dumps(row) + "\n")
+            return {"status": "running" if self.looks == 1 else "succeeded"}
+
+    trials_cli.follow(Trials(), "tr-1")
+    assert [ln.split()[1] for ln in capsys.readouterr().out.splitlines()] == ["1", "2"]
+
+
+@pytest.mark.parametrize("grid", ["nan", "0.1,nan", "inf", "0"])
+def test_bug_094_a_learning_rate_grid_holds_numbers_above_zero(grid):
+    from dlnet import benchmark_cli, service
+
+    with pytest.raises(service.ServiceError, match="above 0"):
+        benchmark_cli._grid(grid)

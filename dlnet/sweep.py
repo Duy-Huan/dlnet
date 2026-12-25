@@ -30,6 +30,7 @@ from .service import ServiceError
 from .sharedlock import Busy, SharedLock
 from .trials import FINAL, FLAGS, Trials, _read, _write
 
+AMPS = ("auto", "off", "bf16", "fp16")
 AXES = ("lr", "wd", "batch", "epochs", "seed", "amp", "target")
 MODES = ("grid", "random")
 MAX_TRIALS = 200
@@ -60,13 +61,19 @@ def parse_space(text: str | dict | None) -> dict[str, list]:
             )
         if not vals:
             raise ServiceError(f"{k} has no values", error_id="E-ARGS-INVALID")
-        out[k] = [_num(k, v) for v in vals]
+        out[k] = list(dict.fromkeys(_num(k, v) for v in vals))  # a value given twice runs once
     return out
 
 
 def _num(k: str, v):
-    if k in ("amp", "target"):
+    if k == "target":
         return str(v)
+    if k == "amp":
+        if v not in AMPS:
+            raise ServiceError(
+                f"amp: {v!r} is not one of {', '.join(AMPS)}", error_id="E-ARGS-INVALID"
+            )
+        return v
     try:
         x = float(v)
     except (TypeError, ValueError) as e:
@@ -116,8 +123,10 @@ class Sweeps:
             )
         if not packages:
             raise ServiceError("give at least one package", error_id="E-ARGS-INVALID")
-        if seeds < 1:
-            raise ServiceError("seeds must be at least 1", error_id="E-ARGS-INVALID")
+        if seeds < 1 or n < 1:
+            raise ServiceError("seeds and n must be at least 1", error_id="E-ARGS-INVALID")
+        for p in packages:
+            self.ws.path(p, must_exist=True)
         sp = parse_space(space) or self._default_space(packages)
         if "seed" in sp and seeds > 1:
             raise ServiceError(
@@ -183,8 +192,6 @@ class Sweeps:
         bad = [b for b in backends if b not in ("local", "colab")]
         if not backends or bad:
             raise ServiceError("backends: local, colab or both", error_id="E-ARGS-INVALID")
-        for p in packages:
-            self.ws.path(p, must_exist=True)
         self.ws.path(data, must_exist=True)
         items = self.plan(packages, space, mode, n, seeds, hparams)
         est = None

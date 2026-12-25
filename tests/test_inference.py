@@ -113,6 +113,7 @@ def test_ids(inf, tmp_path):
 
 
 def test_unknown_type(inf, tmp_path):
+    (tmp_path / "x").write_bytes(b"")
     with pytest.raises(SystemExit, match="unknown preprocessing"):
         inf.prepare_input({"preprocess": {"type": "audio"}}, {}, tmp_path / "x")
 

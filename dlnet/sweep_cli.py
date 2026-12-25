@@ -21,6 +21,7 @@ from .cli_util import WORKSPACE_HELP, workspace_default
 from .service import ServiceError
 
 ACTIONS = ("plan", "run", "list", "show", "rank", "cancel", "promote", "delete")
+SAY_EVERY = 60.0  # seconds between two progress lines that say the same
 
 
 def add_parser(sub):
@@ -107,7 +108,7 @@ def run(args) -> int:
         }
         if act == "plan":
             items = sw.plan(args.package or [], args.space, args.mode, args.n, args.seeds, base)
-            _out(args, {"trials": items}, "\n".join(f"{i['package']}  {json.dumps(i['hparams'], sort_keys=True)}" for i in items) + f"\n{len(items)} trials")  # fmt: skip
+            _out(args, {"trials": items}, "\n".join(f"{i['package']}  {json.dumps(i['hparams'], sort_keys=True)}" for i in items) + f"\n{len(items)} trial{'s' if len(items) != 1 else ''}")  # fmt: skip
             return 0
         if act == "list":
             rows = sw.listing()
@@ -124,11 +125,15 @@ def run(args) -> int:
             if not args.json:
                 print(f"{s['id']}: {s['total']} trials", flush=True)
             try:
+                said, when = "", 0.0
                 while s["status"] == "running":
                     time.sleep(1)
                     s = sw.get(s["id"])
-                    print(f"  {s['done']}/{s['total']} done" + (f" (waiting: {s['waiting']})" if s.get("waiting") else ""),
-                          file=sys.stderr if args.json else sys.stdout, flush=True)  # fmt: skip
+                    line = f"  {s['done']}/{s['total']} done" + (f" (waiting: {s['waiting']})" if s.get("waiting") else "")  # fmt: skip
+                    # one line per change, and one a minute so that a long training is not silent
+                    if line != said or time.monotonic() - when >= SAY_EVERY:
+                        print(line, file=sys.stderr if args.json else sys.stdout, flush=True)
+                        said, when = line, time.monotonic()
             except KeyboardInterrupt:
                 sw.cancel(s["id"])
                 s = sw.get(s["id"])

@@ -114,7 +114,7 @@ def _grid(text: str) -> tuple[float, ...]:
         raise ServiceError(
             f"--lr-grid {text!r}: numbers separated by commas", error_id="E-ARGS-INVALID"
         ) from e
-    if not grid or min(grid) <= 0:
+    if not grid or not all(0 < g < float("inf") for g in grid):  # nan is refused too
         raise ServiceError(
             f"--lr-grid {text!r}: at least one learning rate above 0", error_id="E-ARGS-INVALID"
         )

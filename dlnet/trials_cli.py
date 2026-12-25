@@ -99,12 +99,12 @@ def follow(tr: trials.Trials, tid: str, out=None) -> dict:
     d, off = tr.path(tid), 0
     try:
         while True:
+            t = tr.get(tid)  # before the metrics: the last epochs are written before it ends
             m = trials.read_metrics(d, off)
             off = m["offset"]
             for r in m["rows"]:
                 print(f"epoch {r['epoch']:>4}  train_loss {report._fmt(r.get('train_loss')):>9}  val {report._fmt(r.get('val')):>9}"
                       f"  lr {report._fmt(r.get('lr')):>9}  {r.get('seconds') or 0:.1f}s", file=out, flush=True)  # fmt: skip
-            t = tr.get(tid)
             if t["status"] in trials.FINAL:
                 break
             time.sleep(0.5)

@@ -6801,6 +6801,10 @@
   "group": "ui",
   "what": "dashboard endpoint /api/state"
  },
+ "ui:api:/api/table": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/table"
+ },
  "ui:api:/api/tool/*": {
   "group": "ui",
   "what": "dashboard endpoint family /api/tool/*"
