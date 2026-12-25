@@ -131,6 +131,7 @@ SPEC: dict[str, tuple[str, object]] = {
     "BUG-055": ("new", "RB-BUG-055"),
     "BUG-056": ("rows", ["CLIENT-claude-config-dir"]),
     "BUG-057": ("new", "RB-BUG-057"),
+    "BUG-059": ("rows", ["RB-BUG-053"]),
     "BUG-058": ("rows", ["S8"]),
 }
 
