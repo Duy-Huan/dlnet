@@ -67,6 +67,7 @@ def _child_env() -> dict:
     ]:
         env.pop(key, None)  # the bootloader's variables mean nothing to a plain Python, and a
         # PYTHONPATH of the user would put foreign code before the environment's own packages
+    env.setdefault("PYTHONUTF8", "1")  # as the frozen program itself (packaging/dlnet.spec)
     env[LAUNCHER_ENV] = str(Path(sys.executable).resolve())  # who handed over (gpuenv.launcher)
     return env
 

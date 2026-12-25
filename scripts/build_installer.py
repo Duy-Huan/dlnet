@@ -69,14 +69,20 @@ def _free_port() -> int:
 
 def smoke(version: str) -> None:
     out = subprocess.run(
-        [exe(), "--version"], capture_output=True, text=True, timeout=300, check=False
+        [exe(), "--version"], capture_output=True, encoding="utf-8", timeout=300, check=False
     )
     assert out.returncode == 0 and version in out.stdout + out.stderr, (out.stdout, out.stderr)
     print(f"[smoke] --version: {(out.stdout + out.stderr).strip()}")
-    with tempfile.TemporaryDirectory() as tmp:
+    # a folder and a column that no code page of a Windows in English can write (BUG-087)
+    with tempfile.TemporaryDirectory(prefix="lu\u1eadn \u00e1n ") as tmp:
         t0 = time.time()
         r = subprocess.run(
-            [exe(), "selfcheck"], capture_output=True, text=True, timeout=900, cwd=tmp, check=False
+            [exe(), "selfcheck"],
+            capture_output=True,
+            encoding="utf-8",
+            timeout=900,
+            cwd=tmp,
+            check=False,
         )
         print(r.stdout[-1500:], r.stderr[-1500:])
         assert r.returncode == 0 and "selfcheck OK" in r.stdout, "selfcheck failed"
@@ -87,8 +93,15 @@ def smoke(version: str) -> None:
         rng = np.random.default_rng(0)
         csv = Path(tmp) / "d.csv"
         X = rng.normal(size=(200, 4))
-        rows = ["a,b,c,d,y", *(",".join(f"{v:.4f}" for v in x) + f",{int(x[0] > 0)}" for x in X)]
-        csv.write_text("\n".join(rows) + "\n")
+        rows = [
+            "\u0111\u1ed9 \u1ea9m,b,c,d,y",
+            *(
+                ",".join(f"{v:.4f}" for v in x)
+                + (",\u0111\u1ea5t" if x[0] > 0 else ",n\u01b0\u1edbc")
+                for x in X
+            ),
+        ]
+        csv.write_text("\n".join(rows) + "\n", encoding="utf-8")
         run([exe(), "design", "--data", csv, "--target", "y", "--budget", "20ep", "--topk", "1", "--zoo", "2",
              "--evolve", "0", "--per-family", "1", "--out", Path(tmp) / "out"], cwd=tmp, timeout=900)  # fmt: skip
         pkg = next((Path(tmp) / "out").glob("top1_*"))
@@ -113,10 +126,10 @@ def smoke(version: str) -> None:
             cwd=tmp,
             timeout=600,
         )
-        assert pred.exists() and len(pred.read_text().splitlines()) >= 200, (
+        assert pred.exists() and len(pred.read_text(encoding="utf-8").splitlines()) >= 200, (
             "predict.py wrote no predictions"
         )
-        src = (pkg / "model.py").read_text()
+        src = (pkg / "model.py").read_text(encoding="utf-8")
         assert "import torch" in src, "model.py is not the standalone source"
         print("[smoke] design -> run-script train.py -> predict.py OK")
         # the MCP server

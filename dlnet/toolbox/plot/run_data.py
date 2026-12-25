@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 from pathlib import Path
 from typing import Any
@@ -38,26 +39,51 @@ def _parse_metrics_file(path: Path) -> list[dict[str, Any]]:
         line = raw.strip()
         if not line:
             continue
-        obj = json.loads(line)
-        if "epoch" in obj:
-            rows.append(obj)
+        with contextlib.suppress(ValueError):  # the training may be writing this line now
+            obj = json.loads(line)
+            if "epoch" in obj:
+                rows.append(obj)
     return rows
 
 
 def _load_metrics(root: Path) -> dict[str, list[dict[str, Any]]]:
+    """`{name: epoch rows}` of a training trial (`trials/<id>`), of the folder `trials`, or of a run
+    folder that has them inside."""
     tracks: dict[str, list[dict[str, Any]]] = {}
-    top_metrics = root / "metrics.jsonl"
-    if top_metrics.is_file():
-        rows = _parse_metrics_file(top_metrics)
-        if rows:
-            tracks[root.name] = rows
-    trials_dir = root / "trials"
-    if trials_dir.is_dir():
-        for mf in sorted(trials_dir.glob("*/metrics.jsonl")):
-            rows = _parse_metrics_file(mf)
+    for pattern in ("metrics.jsonl", "*/metrics.jsonl", "trials/*/metrics.jsonl"):
+        for path in sorted(root.glob(pattern)):
+            rows = _parse_metrics_file(path)
             if rows:
-                tracks[mf.parent.name] = rows
+                tracks[path.parent.name] = rows
     return tracks
+
+
+def _curves(name: str, root: Path) -> Figure:
+    """`learning_curves` and `budget_vs_score`: from the epochs of trainings, no leaderboard needed."""
+    board = root / "leaderboard.json"
+    metric = (
+        str(_load_json(board).get("metric", "score")) if board.is_file() else "validation score"
+    )
+    series: dict[str, list[tuple[float, float]]] = {}
+    for track, rows in _load_metrics(root).items():
+        points, spent = [], 0.0
+        for r in rows:
+            spent += float(r.get("seconds") or 0.0)  # the time of this epoch
+            val = r.get("val", r.get("val_score"))
+            if val is not None:  # null: the training diverged
+                at = r["epoch"] if name == "learning_curves" else r.get("elapsed_s", spent)
+                points.append((float(at), float(val)))
+        if points:
+            series[track] = points
+    if not series:
+        raise CliError(
+            f"{root}: no epochs recorded here (metrics.jsonl). A design run keeps final scores only: "
+            "give a training trial (`trials/<id>`, see `dlnet trials list`) or the folder `trials`",
+            error_id="E-FILE-MISSING",
+        )
+    if name == "learning_curves":
+        return compare.learning_curves(series, metric=metric)
+    return compare.budget_vs_score(series, budget_unit="seconds", metric=metric)
 
 
 def _row_scores(row: dict[str, Any]) -> list[float]:
@@ -69,9 +95,10 @@ def _row_scores(row: dict[str, Any]) -> list[float]:
 
 
 def render_from_run(name: str, run_dir: str | Path) -> Figure:
-    """Render plot ``name`` directly from an existing DLNet run directory."""
-    bundle = load_run(run_dir)
-    board = bundle["leaderboard"]
+    """Render plot ``name`` from a DLNet run folder (the two curve plots: from training trials)."""
+    if name in ("learning_curves", "budget_vs_score"):
+        return _curves(name, Path(run_dir))
+    board = load_run(run_dir)["leaderboard"]
     metric = str(board.get("metric", "score"))
     top_k: list[dict[str, Any]] = list(board.get("top_k") or [])
     refs: list[dict[str, Any]] = list(board.get("reference") or [])
@@ -112,40 +139,6 @@ def render_from_run(name: str, run_dir: str | Path) -> Figure:
             for r in top_k
         ]
         return compare.pareto_front(pts, cost_key="params", score_key="score", metric=metric)
-
-    if name == "learning_curves":
-        metrics: dict[str, list[dict[str, Any]]] = bundle["metrics"]
-        if not metrics:
-            raise CliError(
-                f"{run_dir}: no metrics.jsonl found for learning_curves",
-                error_id="E-FILE-MISSING",
-            )
-        curves: dict[str, list[tuple[float, float]]] = {}
-        for tname, rows in metrics.items():
-            curve_pts = [
-                (float(r["epoch"]), float(r.get("val", r.get("val_score", 0.0)))) for r in rows
-            ]
-            curves[tname] = curve_pts
-        return compare.learning_curves(curves, metric=metric)
-
-    if name == "budget_vs_score":
-        metrics = bundle["metrics"]
-        if not metrics:
-            raise CliError(
-                f"{run_dir}: no metrics.jsonl found for budget_vs_score",
-                error_id="E-FILE-MISSING",
-            )
-        series: dict[str, list[tuple[float, float]]] = {}
-        for tname, rows in metrics.items():
-            budget_pts = [
-                (
-                    float(r.get("elapsed_s", r.get("seconds", r["epoch"]))),
-                    float(r.get("val", r.get("val_score", 0.0))),
-                )
-                for r in rows
-            ]
-            series[tname] = budget_pts
-        return compare.budget_vs_score(series, budget_unit="seconds", metric=metric)
 
     raise CliError(
         f"plot {name!r} cannot be rendered directly from a run folder; call it from Python with prediction arrays",

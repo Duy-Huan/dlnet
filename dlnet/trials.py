@@ -211,6 +211,14 @@ class Trials:
                 error_id="E-DATA-EMPTY",
             )
         hp = self._resolve_hparams(pkg, hparams)
+        if cfg.get("plugin") == "tabular" and not hp.get("target"):
+            from .cli_tools import _csv_columns
+
+            raise ServiceError(
+                f"{self.ws.rel(pkg)} predicts one column of a table: name it with --target (one of: "
+                f"{', '.join(_csv_columns(data_path))})",
+                error_id="E-TARGET-MISSING",
+            )
         if backend == "colab":
             hp.pop("device", None)  # the machine of the session decides
         elif hp.get("device") in (None, "auto", "cuda"):
@@ -366,7 +374,7 @@ class Trials:
         if not log.exists():
             return
         final = {"final": True}
-        for line in log.read_text(errors="replace").splitlines():
+        for line in log.read_text(errors="replace", encoding="utf-8").splitlines():
             for key, prefix in (("val", "val :"), ("test", "test:")):
                 if line.startswith(prefix):
                     with contextlib.suppress(ValueError, SyntaxError):

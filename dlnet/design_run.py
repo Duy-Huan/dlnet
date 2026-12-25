@@ -469,7 +469,7 @@ def _add_extra_specs(run: _Run) -> None:
     rng_x = np.random.default_rng(args.seed)
     extra = [space._candidate(sp, zinp[0], zinp[1], data["out_dim"], zinp[2], plugin.zoo_train,
                               rng_x, prof["max_params"], "user_spec")
-             for sp in json.loads(Path(args.extra_specs).read_text())]  # fmt: skip
+             for sp in json.loads(Path(args.extra_specs).read_text(encoding="utf-8"))]  # fmt: skip
     extra = _apply_cost_model(plugin, data, [c for c in extra if c], args)
     log(f"[extra] {len(extra)} valid architectures from {args.extra_specs}")
     run.cands += extra
@@ -1016,14 +1016,16 @@ def _design(args, n_threads, result: dict) -> int:
     extras = _report_extras(run, chosen, entries)
     v, artifacts = _export_and_extras(run, chosen, extras)
     if run.dse:  # after the export: it refuses a folder that is not empty
-        (Path(args.out) / "search_report.json").write_text(json.dumps(run.dse_report, indent=1))
+        (Path(args.out) / "search_report.json").write_text(
+            json.dumps(run.dse_report, indent=1), encoding="utf-8"
+        )
     spent = f"{clock.now() - run.t0:.0f} epochs, " if run.clock_mode == "work" else ""
     log(f"[done] {spent}{time.time() - run.t_wall:.0f}s  -> {args.out}/leaderboard.md")
     log(
         f"[verdict] beats_reference={v['beats_reference']} "
         f"val_margin={v['val_margin']} test_margin={v['test_margin']}"
     )
-    board = json.loads((Path(args.out) / "leaderboard.json").read_text())
+    board = json.loads((Path(args.out) / "leaderboard.json").read_text(encoding="utf-8"))
     result.update({
         "out": str(args.out), "leaderboard": str(Path(args.out) / "leaderboard.json"),
         "leaderboard_md": str(Path(args.out) / "leaderboard.md"), "top_k": board["top_k"],

@@ -360,7 +360,7 @@ def listener_pid(port: int) -> int | None:
     inodes = set()
     for f in ("/proc/net/tcp", "/proc/net/tcp6"):
         with contextlib.suppress(OSError, ValueError, IndexError):
-            for line in Path(f).read_text().splitlines()[1:]:
+            for line in Path(f).read_text(encoding="utf-8").splitlines()[1:]:
                 c = line.split()
                 if c[3] == "0A" and int(c[1].rsplit(":", 1)[1], 16) == port:
                     inodes.add(c[9])

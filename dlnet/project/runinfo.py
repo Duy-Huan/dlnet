@@ -234,7 +234,9 @@ def finish_run(
     }
     folder = folder or run_dir(root, exp_id)
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "run.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
+    (folder / "run.json").write_text(
+        json.dumps(info, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
     explog.update_row(
         root / LOG,
         exp_id,
@@ -257,6 +259,6 @@ def add_metrics(
         raise FileNotFoundError(f"{exp_id} has no run yet: {path}")
     info = json.loads(path.read_text(encoding="utf-8"))
     info["metrics"] = {**info["metrics"], **metrics}
-    path.write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
+    path.write_text(json.dumps(info, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     explog.update_row(root / LOG, exp_id, result=format_result(_over_seeds(root, info)))
     return info

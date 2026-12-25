@@ -328,11 +328,11 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
         if job.kind == "design":
             return self._board(ws.path(job.out))
         if job.kind == "plan":
-            return {"plan": json.loads(ws.path(job.extra["plan"]).read_text())}
+            return {"plan": json.loads(ws.path(job.extra["plan"]).read_text(encoding="utf-8"))}
         if job.kind == "train":
             return {"package": job.extra.get("package"), **self._train_result(job)}
         log = (
-            (self.jobs.log_path(job).read_text(errors="replace"))
+            (self.jobs.log_path(job).read_text(errors="replace", encoding="utf-8"))
             if self.jobs.log_path(job).exists()
             else ""
         )
@@ -349,9 +349,11 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
         if job.kind == "pack":
             folder = ws.path(job.extra["pack"])
             if job.extra["verify"]:
-                report = json.loads(folder.with_name(folder.name + ".verify.json").read_text())
+                report = json.loads(
+                    folder.with_name(folder.name + ".verify.json").read_text(encoding="utf-8")
+                )
                 return {"pack": job.extra["pack"], "report": report, "ok": report["ok"]}
-            doc = json.loads((folder / "pack.json").read_text())
+            doc = json.loads((folder / "pack.json").read_text(encoding="utf-8"))
             return {
                 "pack": job.extra["pack"],
                 "kind": doc["kind"],
@@ -370,7 +372,7 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
         d = self.trials.path(tid)
         f = d / "result.json"
         if f.exists():
-            return json.loads(f.read_text())
+            return json.loads(f.read_text(encoding="utf-8"))
         final = trials.read_metrics(d)["final"] or {}
         return {k: final[k] for k in ("val", "test") if k in final}
 
@@ -384,7 +386,7 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
         if not f.exists():
             raise ServiceError(f"{self.ws.rel(out)} has no leaderboard.json: not a finished design run "
                                "(see dlnet_jobs / dlnet_files)", error_id="E-PACKAGE-INVALID")  # fmt: skip
-        b = json.loads(f.read_text())
+        b = json.loads(f.read_text(encoding="utf-8"))
         keys = (
             "rank",
             "name",
@@ -416,7 +418,7 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
         return {"run": self.ws.rel(out), "task": b.get("task"), "metric": b.get("metric"),
                 "verdict": b.get("verdict"), "top_k": top, "reference": b.get("reference"),
                 "papers": b.get("papers"), "warnings": b.get("warnings"), "budget": b.get("budget"),
-                "leaderboard_md": md.read_text()[:12000] if md.exists() else None,
+                "leaderboard_md": md.read_text(encoding="utf-8")[:12000] if md.exists() else None,
                 "files": [e["path"] for e in self.ws.listing(self.ws.rel(out), 1, 60)["entries"]]}  # fmt: skip
 
     def _check_budget(self, budget) -> None:
@@ -477,7 +479,7 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
         if a.get("extra_specs"):
             out.parent.mkdir(parents=True, exist_ok=True)
             spec_file = out.parent / f"{out.name}.extra_specs.json"
-            spec_file.write_text(json.dumps(a["extra_specs"]))
+            spec_file.write_text(json.dumps(a["extra_specs"]), encoding="utf-8")
             argv += ["--extra-specs", str(spec_file)]
         return argv
 
@@ -540,11 +542,11 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
 
     def tool_package(self, a, progress, cancelled):
         pkg = self._package(a["package"])
-        cfg = json.loads((pkg / "config.yaml").read_text())
+        cfg = json.loads((pkg / "config.yaml").read_text(encoding="utf-8"))
         report = pkg / "report.md"
         return {"package": self.ws.rel(pkg), "files": sorted(f.name for f in pkg.iterdir()),
                 "config": cfg, "trained": (pkg / "model.pt").exists(),
-                "report_md": report.read_text()[:8000] if report.exists() else None,
+                "report_md": report.read_text(encoding="utf-8")[:8000] if report.exists() else None,
                 "model_py": self.ws.rel(pkg / "model.py") if (pkg / "model.py").exists() else None}  # fmt: skip
 
     # ------------------------------------------------------------------ compare / explain / export

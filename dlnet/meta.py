@@ -74,7 +74,7 @@ def load(path) -> list[dict]:
     if not p.exists():
         return []
     out = []
-    for line in p.read_text().splitlines():
+    for line in p.read_text(encoding="utf-8").splitlines():
         try:
             r = json.loads(line)
         except ValueError:
@@ -87,7 +87,7 @@ def load(path) -> list[dict]:
 def append(path, record: dict) -> None:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    with p.open("a") as f:
+    with p.open("a", encoding="utf-8") as f:
         f.write(jsonsafe.dumps(record) + "\n")
 
 

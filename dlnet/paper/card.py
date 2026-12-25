@@ -192,7 +192,7 @@ def fidelity_path(card) -> Path:
 
 def fidelity(card) -> dict | None:
     p = fidelity_path(card)
-    return json.loads(p.read_text()) if p.exists() else None
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
 
 
 # -------------------------------------------------------------------------- card -> spec

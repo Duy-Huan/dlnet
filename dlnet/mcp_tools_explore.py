@@ -94,7 +94,7 @@ class ExploreTools:
         if not f.exists():
             raise ServiceError(f"{self.ws.rel(pkg)} is not in a finished design run (no leaderboard.json "
                                f"in {self.ws.rel(run)}): see dlnet_leaderboard", error_id="E-PACKAGE-INVALID")  # fmt: skip
-        b = json.loads(f.read_text())
+        b = json.loads(f.read_text(encoding="utf-8"))
         row = next((r for r in b.get("top_k", []) if r.get("name") == pkg.name), None)
         if row is None:
             raise ServiceError(
@@ -106,7 +106,7 @@ class ExploreTools:
     def _flat(self, pkg: Path, row: dict, b: dict) -> dict:
         arch = {}
         if (pkg / "config.yaml").exists():
-            arch = json.loads((pkg / "config.yaml").read_text()).get("arch") or {}
+            arch = json.loads((pkg / "config.yaml").read_text(encoding="utf-8")).get("arch") or {}
         e = {"package": self.ws.rel(pkg), "rank": row.get("rank"), "family": arch.get("family"),
              "origin": row.get("origin"), "roles": row.get("roles"), "params": row.get("params"),
              "flops": row.get("flops"), "val_mean": row.get("val_mean"), "val_noise": row.get("val_noise"),

@@ -303,7 +303,8 @@ class Sweeps:
             ok = sum(1 for t in launched if self.trials.get(t)["status"] == "succeeded")
             if not ok:  # every trial failed (or was cancelled): that is not a finished sweep
                 s["status"] = "failed"
-                s["error"] = f"none of the {len(s['items'])} trials succeeded: see their logs"
+                why = next((i["error"] for i in s["items"] if i["error"]), "see their logs")
+                s["error"] = f"none of the {len(s['items'])} trials succeeded: {why}"
             if s["promote_best"] and ok:
                 # a reader must not see "done" before the promotion is written
                 self._save(d, {**s, "status": "running", "finished": None})

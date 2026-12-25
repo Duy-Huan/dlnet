@@ -170,10 +170,10 @@ def _run(args) -> int:
                        "select": "best-val weights"},
             "search_result": {k: r[k] for k in ("val_mean", "val_std", "test_mean", "test_std")},
         }  # fmt: skip
-        (d / "config.yaml").write_text(jsonsafe.dumps(cfg, indent=2))
-        (d / "train.py").write_text(TRAIN_PY)
-        (d / "tests" / "test_model.py").write_text(TEST_PY)
-        (d / "tests" / "conftest.py").write_text(TESTS_CONFTEST)
+        (d / "config.yaml").write_text(jsonsafe.dumps(cfg, indent=2), encoding="utf-8")
+        (d / "train.py").write_text(TRAIN_PY, encoding="utf-8")
+        (d / "tests" / "test_model.py").write_text(TEST_PY, encoding="utf-8")
+        (d / "tests" / "conftest.py").write_text(TESTS_CONFTEST, encoding="utf-8")
         manifest.seal(d)
     for r in rows:
         del r["_state"]
@@ -181,7 +181,7 @@ def _run(args) -> int:
         "task": "unfold", "metric": "NMSE in dB (lower is better)", "top_k": rows,
         "verdict": {"beats_iterative_at_every_K": all(r["beats_iterative"] for r in rows)},
     }  # fmt: skip
-    (out / "leaderboard.json").write_text(jsonsafe.dumps(board, indent=2))
+    (out / "leaderboard.json").write_text(jsonsafe.dumps(board, indent=2), encoding="utf-8")
     md = [
         "# Leaderboard (deep unfolding, NMSE in dB on the test split, lower is better)\n",
         "| rank | model | params | LISTA (mean ± std) | ISTA, same K | FISTA, same K | gain | beats both |",
@@ -199,7 +199,7 @@ def _run(args) -> int:
         f"lambda tuned on the validation split. LISTA: {args.seeds} seed(s), {args.epochs} epochs; "
         "'beats both' requires mean + std below the better classical solver on test."
     )
-    (out / "leaderboard.md").write_text("\n".join(md) + "\n")
+    (out / "leaderboard.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print(f"[done] {time.time() - t0:.0f}s  -> {args.out}/leaderboard.md")
     return 0
 

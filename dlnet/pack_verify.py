@@ -863,7 +863,7 @@ def verify(folder, data=(), quick: bool = False, device: str = "cpu", say=None) 
     if problems:
         checks.append(_check("re-evaluate", "-", SKIP, "the pack was changed: nothing was run"))
         return _report(folder.name, "?", checks)
-    n = len(json.loads((folder / manifest.NAME).read_text())["sha256"])
+    n = len(json.loads((folder / manifest.NAME).read_text(encoding="utf-8"))["sha256"])
     checks.append(_check("hashes", f"{n} files", PASS, "every file is the one that was packed"))
     pack = read_pack(folder)
     if pack["kind"] == "benchmark":

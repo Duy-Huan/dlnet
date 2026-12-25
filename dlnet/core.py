@@ -1006,7 +1006,8 @@ def report_final(tr) -> None:
         track_row(track, {"final": True, "val": val, "test": test, "params": params, "env": env,
                           "per_class": per_class})  # fmt: skip
         (track / "result.json").write_text(
-            json.dumps(_json_safe({"val": val, "test": test, "params": params, "env": env}))
+            json.dumps(_json_safe({"val": val, "test": test, "params": params, "env": env})),
+            encoding="utf-8",
         )
 
 
@@ -1038,7 +1039,7 @@ def save_artifacts(model, data, out_dir=".", diffusion=None) -> None:
             "shape": data.get("shape"), "preprocess": data.get("preprocess")}  # fmt: skip
     if diffusion:  # predict.py samples with the DDIM sampler of dlnet/diffusion.py
         meta["diffusion"] = diffusion
-    (out / "preprocess.json").write_text(json.dumps(_plain(meta), indent=1))
+    (out / "preprocess.json").write_text(json.dumps(_plain(meta), indent=1), encoding="utf-8")
     track = track_dir()
     if track is not None:
         _mlflow_call(track, "model")  # weights go to MLflow only with DLNET_MLFLOW_MODEL=1

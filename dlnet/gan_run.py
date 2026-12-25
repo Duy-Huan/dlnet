@@ -264,14 +264,13 @@ def _run(args) -> int:
         torch.save(r["_state"], d / "generator.pt")
         cfg = {"plugin": "gan", "split_seed": args.seed, "arch": r["cfg"], "generator": g, "discriminator": dd, "data": {"x_key": args.x_key, "size": size, "channels": c},
                "recipe": {"epochs": r["epochs"], "seed": r["seed"]}, "search_result": {k: r[k] for k in ("val_mmd", "val_std", "test_mmd", "test_std")}}  # fmt: skip
-        (d / "config.yaml").write_text(jsonsafe.dumps(cfg, indent=2))
-        (d / "train.py").write_text(TRAIN_PY)
-        (d / "sample.py").write_text(SAMPLE_PY)
+        (d / "config.yaml").write_text(jsonsafe.dumps(cfg, indent=2), encoding="utf-8")
+        (d / "train.py").write_text(TRAIN_PY, encoding="utf-8")
+        (d / "sample.py").write_text(SAMPLE_PY, encoding="utf-8")
         (d / "tests" / "test_model.py").write_text(
             "import json\nfrom pathlib import Path\n\nimport torch\n\nfrom model import build_model\n\n\ndef test_generator_shape():\n"
             "    cfg = json.load(open(Path(__file__).parent.parent / 'config.yaml'))\n    g = build_model(cfg['generator']).eval()\n"
-            "    z = cfg['arch']['zdim']\n    assert g(torch.randn(2, z)).shape == (2, cfg['data']['channels'], cfg['data']['size'], cfg['data']['size'])\n"
-        )  # fmt: skip
+            "    z = cfg['arch']['zdim']\n    assert g(torch.randn(2, z)).shape == (2, cfg['data']['channels'], cfg['data']['size'], cfg['data']['size'])\n", encoding="utf-8")  # fmt: skip
         manifest.seal(d)
     for r in rows:
         del r["_state"]
@@ -284,7 +283,7 @@ def _run(args) -> int:
         "baselines_test_mmd": base,
         "verdict": {"beats_gaussian_fit": bool(wins)},
     }
-    (out / "leaderboard.json").write_text(jsonsafe.dumps(board, indent=2))
+    (out / "leaderboard.json").write_text(jsonsafe.dumps(board, indent=2), encoding="utf-8")
     md = [
         "# Leaderboard (GAN, MMD^2 in pixel space, lower is better)\n",
         "| rank | config | params | val MMD^2 | test MMD^2 |",
@@ -303,7 +302,7 @@ def _run(args) -> int:
     md.append(
         "\nPixel-space MMD^2 only; no FID. 'training_images' is what memorising the training set would score."
     )
-    (out / "leaderboard.md").write_text("\n".join(md) + "\n")
+    (out / "leaderboard.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print(
         f"[done] {time.time() - t0:.0f}s  -> {args.out}/leaderboard.md   beats gaussian_fit: {wins}"
     )

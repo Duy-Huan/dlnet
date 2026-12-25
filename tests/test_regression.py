@@ -8166,3 +8166,143 @@ def test_bug_086_a_half_written_results_file_is_a_failed_check(tmp_path):
         (tmp_path / "results.json").write_text(text)
         report = runner.collect_results(tmp_path)
         assert not report["ok"] and "results.json" in report["failures"][0]
+
+
+# ------------------------------------ BUG-087: on Windows a letter outside the code page stopped DLNet
+REPO = Path(cli.__file__).parent.parent
+
+
+def test_bug_087_a_path_in_any_language_can_be_printed_into_a_pipe(tmp_path):
+    """Windows gives a pipe (the dashboard, an agent, `> log.txt`) its old code page. Was: `'charmap'
+    codec can't encode character` from `dlnet project new "luan an"` with its accents."""
+    import subprocess
+    import sys
+
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
+    name = "lu\u1eadn \u00e1n"
+    ran = subprocess.run([sys.executable, "-m", "dlnet", "project", "new", name], cwd=tmp_path, env=env,
+                         capture_output=True, encoding="utf-8", check=False)  # fmt: skip
+    assert ran.returncode == 0 and name in ran.stdout, ran.stderr[-600:]
+
+
+def test_bug_087_the_programs_started_from_dlnet_use_utf8_too(monkeypatch):
+    import io
+    import sys
+
+    from dlnet import cli_util, handover
+
+    monkeypatch.delenv("PYTHONUTF8", raising=False)
+    old = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", old)
+    monkeypatch.setattr(sys, "stderr", None)  # a program without a console
+    assert handover._child_env()["PYTHONUTF8"] == "1"
+    cli_util.utf8_output()
+    assert old.encoding == "utf-8" and os.environ["PYTHONUTF8"] == "1"
+    spec = (REPO / "packaging" / "dlnet.spec").read_text(encoding="utf-8")
+    assert '("X utf8", None, "OPTION")' in spec  # the frozen program does not read PYTHONUTF8
+
+
+def test_bug_087_every_text_file_names_its_encoding():
+    """Was: `report.md`, the caches and the job files were in the code page of Windows: a class or a
+    column with a Vietnamese name ended a finished design with an error at its export."""
+    import ast
+
+    bad = []
+    for f in sorted((REPO / "dlnet").rglob("*.py")):
+        for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if not isinstance(n, ast.Call) or any(k.arg in ("encoding", None) for k in n.keywords):
+                continue
+            name = getattr(n.func, "attr", getattr(n.func, "id", ""))
+            modes = [a.value for a in [*n.args[:2], *(k.value for k in n.keywords if k.arg == "mode")]
+                     if isinstance(a, ast.Constant) and isinstance(a.value, str)]  # fmt: skip
+            text = {"read_text": not n.args, "write_text": len(n.args) == 1,
+                    "fdopen": not any("b" in m for m in modes),
+                    "open": isinstance(n.func, ast.Name) and not any(m[-1:] == "b" for m in modes)
+                    or modes in (["r"], ["w"], ["a"])}  # fmt: skip
+            if text.get(name) and f"{f.name}:{ast.unparse(n)}" not in OPENED_AS_BYTES:
+                bad.append(f"{f.relative_to(REPO)}:{n.lineno}: {ast.unparse(n)[:80]}")
+    assert not bad, f"add encoding=: {bad}"
+
+
+OPENED_AS_BYTES = ("service.py:open(full, 'wb' if offset == 0 else 'ab')",)
+
+
+def test_bug_087_a_notebook_whose_data_are_on_another_drive(tmp_path, monkeypatch):
+    """Windows has no relative path from `C:` to `D:`: `dlnet notebook` ended with a traceback, and
+    a design had no notebook."""
+    from dlnet.notebook import baselines
+
+    def two_drives(path, start):
+        raise ValueError("path is on mount 'D:', start on mount 'C:'")
+
+    monkeypatch.setattr(baselines.os.path, "relpath", two_drives)
+    assert baselines._relative(tmp_path / "x.npz", tmp_path) == str(tmp_path / "x.npz")
+
+
+def test_bug_087_the_predictions_of_a_package_are_a_real_csv(tmp_path):
+    """Was: `predict.py --out p.csv` wrote the class names in the code page of the system (an error
+    on Windows) and without quotes, so a name with a comma made two columns."""
+    import csv
+    import subprocess
+    import sys
+
+    from dlnet import export
+
+    names = ["soil, dry", 'soil "wet"', "\u0111\u1ea5t tr\u1ed3ng"]
+    (tmp_path / "inference.py").write_text(
+        f"import numpy as np\nload = lambda *a: (None, None, None)\nprepare_input = lambda *a: [1, 2, 3]\n"
+        f"predict = lambda *a, **k: np.array({names!r})\n", encoding="utf-8")  # fmt: skip
+    (tmp_path / "predict.py").write_text(export.PREDICT_PY, encoding="utf-8")
+    env = {
+        **os.environ,
+        "LC_ALL": "C",
+        "PYTHONUTF8": "0",
+        "PYTHONCOERCECLOCALE": "0",
+    }  # ASCII files
+    subprocess.run([sys.executable, "predict.py", "--data", "x", "--out", "p.csv"], cwd=tmp_path,
+                   env=env, check=True)  # fmt: skip
+    with open(tmp_path / "p.csv", newline="", encoding="utf-8") as f:
+        assert [row[0] for row in csv.reader(f)] == names
+
+
+# ------------------------------------ BUG-088: two plots that no real result could feed
+def test_bug_088_the_curves_of_a_training_trial(tmp_path, capsys):
+    """Was: a trial folder was refused (no leaderboard.json), a design run has no epochs, and the
+    time axis of `budget_vs_score` was the time of each epoch, not their sum."""
+    from dlnet.toolbox import plot
+
+    rows = [{"epoch": 1, "val": 0.5, "seconds": 2.0}, {"epoch": 2, "val": None, "seconds": 2.0},
+            {"epoch": 3, "val": 0.7, "seconds": 1.5}, {"final": True, "val": {"score": 0.7}}]  # fmt: skip
+    for name in ("tr-1", "tr-2"):
+        folder = tmp_path / "trials" / name
+        folder.mkdir(parents=True)
+        lines = [json.dumps(r) for r in rows] + ['{"epoch": 4, "va']  # being written
+        (folder / "metrics.jsonl").write_text("\n".join(lines))
+    one = plot.render_from_run("budget_vs_score", tmp_path / "trials" / "tr-1").data()
+    assert [(s["name"], s["budgets"]) for s in one["series"]] == [("tr-1", [2.0, 5.5])]
+    lost = tmp_path / "trials" / "tr-3"
+    lost.mkdir()
+    (lost / "metrics.jsonl").write_text('{"epoch": 1, "val": null}\n')
+    both = plot.render_from_run("learning_curves", tmp_path / "trials").data()
+    assert [(s["name"], s["epochs"]) for s in both["series"]] == [
+        ("tr-1", [1, 3]),
+        ("tr-2", [1, 3]),
+    ]
+    with pytest.raises(CliError):
+        cli.main(["plot", "show", "learning_curves", "--run", str(tmp_path / "none")])
+    assert "dlnet trials list" in capsys.readouterr().err
+
+
+def test_bug_088_a_trial_of_a_table_without_a_target_is_refused_before_it_starts(tmp_path, capsys):
+    """Was: `failed (exit code 2; see the log)`; a sweep failed once for each of its trials."""
+    package = tmp_path / "runs" / "a" / "top1_mlp"
+    package.mkdir(parents=True)
+    (package / "config.yaml").write_text(json.dumps({"plugin": "tabular"}))
+    (package / "train.py").write_text("# --lr")
+    (tmp_path / "d.csv").write_text("a,\u0111\u1ed9 \u1ea9m\n1,2\n", encoding="utf-8")
+    command = ["--package", "runs/a/top1_mlp", "--data", "d.csv", "--workspace", str(tmp_path)]
+    assert cli.main(["trials", "train", *command]) == 2
+    assert "one of: a, \u0111\u1ed9 \u1ea9m" in capsys.readouterr().err
+    assert not list(tmp_path.glob("trials/*"))
+    assert cli.main(["sweep", "run", *command, "--space", "lr=0.1,0.2"]) == 1
+    assert "name it with --target" in "".join(capsys.readouterr())

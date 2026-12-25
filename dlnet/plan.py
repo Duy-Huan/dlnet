@@ -302,6 +302,6 @@ def run(args) -> int:
         from pathlib import Path
 
         Path(args.save).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.save).write_text(dumps(p, indent=2))
+        Path(args.save).write_text(dumps(p, indent=2), encoding="utf-8")
     print(dumps(p, indent=2) if args.json else text(p))
     return 0

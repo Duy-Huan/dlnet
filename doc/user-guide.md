@@ -8,7 +8,7 @@ Every option is in [cli.md](cli.md).
 
 **No Python needed:** each release has Windows x64, Fedora (.rpm) and Ubuntu (.deb) installers and the npm launcher (macOS, ARM64 and portable builds: use npm, pip or the container; no new installers since v2.9.0). After installing, type `dlnet` in place of `python -m dlnet`; the scripts of an output package run with `dlnet run-script train.py ...`. See [install.md](install.md). Install from source as below when you need an NVIDIA GPU or want to modify DLNet.
 
-Python 3.10–3.13 is required (CI tests 3.10, 3.11, 3.12 on Linux and Windows).
+Python 3.10–3.13 is required (CI runs the tests with 3.10, 3.11 and 3.12 on Linux; on Windows it installs DLNet, runs `dlnet selfcheck`, and builds, installs and uses the setup program).
 
 ```bash
 python -m venv .venv
@@ -454,7 +454,7 @@ The docstring at the top of the file records the input size, output size, parame
 
 ```bash
 python dlnet_out/top1_resnet/predict.py --data new_images.npz --out predictions.npy
-python dlnet_out/top1_tabular_mlp/predict.py --data new_rows.csv --out predictions.csv   # tabular: a CSV with the same columns, no target column needed
+python dlnet_out/top1_tabular_mlp/predict.py --data new_rows.csv --out predictions.csv   # tabular: a CSV with the same columns, no target column needed; written in UTF-8
 python dlnet_out/top1_resnet/predict.py --data new_images.npz --export model.pt2          # extra: deployment graph (torch.export)
 ```
 
@@ -514,7 +514,7 @@ python -m dlnet plot show ranking_bars --run runs/my-run --out rank.svg
 
 `dlnet.toolbox.plot` provides SVG-first, stdlib-only figures with a colour-blind-safe palette, light/dark CSS variables, no inline JavaScript, exact plotted numbers via `.data()`, and data-generated captions via `.caption`:
 
-- **Design comparison (Group 1):** `ranking_bars`, `paired_difference` (using `dlnet.stats` paired t-test + Holm correction and noise band), `verdict_strip`, `cd_diagram` (Friedman/Nemenyi per Demsar 2006 with caveat), `seed_variance`, `pareto_front`, `learning_curves`, `budget_vs_score`.
+- **Design comparison (Group 1):** `ranking_bars`, `paired_difference` (using `dlnet.stats` paired t-test + Holm correction and noise band), `verdict_strip`, `cd_diagram` (Friedman/Nemenyi per Demsar 2006 with caveat), `seed_variance`, `pareto_front`; and from training trials (`--run trials/<id>`, or `--run trials` for all of them): `learning_curves`, `budget_vs_score` (score against the training time).
 - **Classification diagnostics (Group 2):** `confusion_matrix`, `per_class_metrics`, `oa_aa_kappa`, `roc_curve`, `pr_curve`, `calibration_curve` (reliability diagram + ECE).
 
 Render run-level figures from any finished `dlnet design` folder:

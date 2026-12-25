@@ -130,9 +130,9 @@ def _read_run(card, into, log):
     """The design run a card joins: its leaderboard, its top-1 package and that package's config;
     refuses a card whose input is not the input of the run."""
     into = Path(into)
-    board = json.loads((into / "leaderboard.json").read_text())
+    board = json.loads((into / "leaderboard.json").read_text(encoding="utf-8"))
     top1 = into / board["top_k"][0]["name"]
-    run_cfg = json.loads((top1 / "config.yaml").read_text())
+    run_cfg = json.loads((top1 / "config.yaml").read_text(encoding="utf-8"))
     out_dim = run_cfg["out_dim"]
     run_dims = list(run_cfg["arch"]["input"]["dims"])
     if (
@@ -171,7 +171,8 @@ def _write_model_py(card, pkg, res, out_dim, log):
         (pkg / "model.py").write_text(
             OFFICIAL_MODEL_PY.format(
                 name=card["paper"]["name"], official=card["official"], **card["official"]
-            )
+            ),
+            encoding="utf-8",
         )
         log(
             f"[paper] {pkg / 'model.py'}: wrapper around the authors' class ({card['official']['entry']})"
@@ -217,7 +218,7 @@ def build(card: dict, out=None, into=None, out_dim: int | None = None, log=print
         entry = {"name": pkg.name, "paper": card["paper"]["name"], "level": lvl, "params": res.get("params"),
                  "reported": card["paper"].get("reported") or []}  # fmt: skip
         board["papers"] = [p for p in board.get("papers", []) if p["name"] != pkg.name] + [entry]
-        (into / "leaderboard.json").write_text(json.dumps(board, indent=2))
+        (into / "leaderboard.json").write_text(json.dumps(board, indent=2), encoding="utf-8")
         _refresh_notebook(into, log)
     else:
         cfg = {
@@ -226,8 +227,8 @@ def build(card: dict, out=None, into=None, out_dim: int | None = None, log=print
             "out_dim": (arch or {}).get("out_dim"),
             **meta,
         }
-    (pkg / "config.yaml").write_text(json.dumps(cfg, indent=2))
-    (pkg / "report.md").write_text(_report(card, res, lvl))
+    (pkg / "config.yaml").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    (pkg / "report.md").write_text(_report(card, res, lvl), encoding="utf-8")
     for issue in res["issues"]:
         log(f"[paper] warning: {issue}")
     log(f"[paper] {pkg}  (fidelity level {LEVEL_TEXT[lvl]})")
@@ -237,7 +238,7 @@ def build(card: dict, out=None, into=None, out_dim: int | None = None, log=print
 def _refresh_notebook(out, log):
     from .. import notebook
 
-    board = json.loads((Path(out) / "leaderboard.json").read_text())
+    board = json.loads((Path(out) / "leaderboard.json").read_text(encoding="utf-8"))
     src = board.get("notebook")
     if src:
         notebook.write(

@@ -132,7 +132,7 @@ def _design_row(trials: Trials, t: dict) -> dict | None:
     lb = trials.ws.root / t["package"]
     lb = lb.parent / "leaderboard.json"
     try:
-        top = json.loads(lb.read_text()).get("top_k") or []
+        top = json.loads(lb.read_text(encoding="utf-8")).get("top_k") or []
     except (OSError, ValueError):
         return None
     row = next((x for x in top if x.get("name") == t["name"]), None)

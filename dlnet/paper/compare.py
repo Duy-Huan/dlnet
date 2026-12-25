@@ -93,11 +93,11 @@ def compare(
     for r, t, p_adj in zip(rows, tests, stats.holm([t["p"] for t in tests]), strict=True):
         r["vs_top1"] = {**t, "p_holm": p_adj, "verdict": stats.verdict(t["diff"], p_adj)}
     if rows or failed:
-        board = json.loads((out / "leaderboard.json").read_text())
+        board = json.loads((out / "leaderboard.json").read_text(encoding="utf-8"))
         by = {r["name"]: r for r in rows}
         board["papers"] = [{**p, **by.get(p["name"], {})} for p in board.get("papers", [])]
         board["papers_failed"] = failed
-        (out / "leaderboard.json").write_text(json.dumps(board, indent=2))
+        (out / "leaderboard.json").write_text(json.dumps(board, indent=2), encoding="utf-8")
         with open(out / "leaderboard.md", "a", encoding="utf-8") as f:
             f.write(table(rows, board, top, failed))
     log(f"[papers] {len(rows)} trained, {len(failed)} failed, "

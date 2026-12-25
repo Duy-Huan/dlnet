@@ -42,7 +42,7 @@ def state_file() -> Path:
 
 def load_state() -> dict:
     try:
-        return json.loads(state_file().read_text())
+        return json.loads(state_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
@@ -56,7 +56,7 @@ def save_state(st: dict) -> None:
         tmp.unlink()  # a leftover with looser permissions must not be reused
     # created with mode 0600 from the first byte (no window where the token is world-readable)
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as out:
+    with os.fdopen(fd, "w", encoding="utf-8") as out:
         out.write(json.dumps(st, indent=1))
     tmp.replace(f)
 

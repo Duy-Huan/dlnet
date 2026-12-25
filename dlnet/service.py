@@ -224,7 +224,7 @@ class Workspace:
                 fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             except FileExistsError:
                 try:
-                    owner = int(lock.read_text().strip() or 0)
+                    owner = int(lock.read_text(encoding="utf-8").strip() or 0)
                 except (OSError, ValueError):
                     owner = 0
                 if pid_alive(owner):
@@ -234,7 +234,7 @@ class Workspace:
                     ) from None
                 lock.unlink(missing_ok=True)  # left by a process that is gone
                 continue
-            with os.fdopen(fd, "w") as f:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(str(os.getpid()))
             return out
         raise ServiceError(
@@ -476,11 +476,13 @@ class Jobs:
         anybody: it is `lost` from now on. (`starting`: this server owns no job yet, so one that
         carries its process id belongs to an earlier process with the same id.)"""
 
-        j = Job(**json.loads(f.read_text()))
+        j = Job(**json.loads(f.read_text(encoding="utf-8")))
         earlier = starting and j.owner == os.getpid()
         if j.status in FINAL or (pid_alive(j.owner) and not earlier):
             return j
-        j = Job(**json.loads(f.read_text()))  # its server may have written the end just before
+        j = Job(
+            **json.loads(f.read_text(encoding="utf-8"))
+        )  # its server may have written the end just before
         if j.status not in FINAL:
             j.status, j.error = "lost", "the server stopped while this job was queued or running"
             if self._stop_orphan(j):
@@ -522,7 +524,7 @@ class Jobs:
 
     def _save(self, j: Job) -> None:
         tmp = self.dir / f"{j.id}.json.tmp"
-        tmp.write_text(jsonsafe.dumps(j.state(), indent=1))
+        tmp.write_text(jsonsafe.dumps(j.state(), indent=1), encoding="utf-8")
         tmp.replace(self.dir / f"{j.id}.json")
 
     def submit(self, kind: str, argv: list[str], cwd: Path | None = None, out: Path | None = None,
@@ -706,7 +708,7 @@ class Jobs:
         out = {}
         for f in self.dir.glob("*.json"):
             with contextlib.suppress(ValueError, KeyError, OSError, TypeError):
-                d = json.loads(f.read_text())
+                d = json.loads(f.read_text(encoding="utf-8"))
                 j = Job(**d)
                 if j.status not in FINAL and not pid_alive(j.owner):
                     j.status = "lost"

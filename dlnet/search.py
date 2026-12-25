@@ -241,7 +241,7 @@ class RunCache:
     def __init__(self, path):
         self.path, self.hits = Path(path), 0
         try:
-            self.d = json.loads(self.path.read_text())
+            self.d = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             self.d = {}
         self.loaded = len(self.d)  # entries of an earlier run of this folder (`dlnet pack` asks)
@@ -270,7 +270,7 @@ class RunCache:
         self.d[key] = value
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(jsonsafe.dumps(self.d))
+        tmp.write_text(jsonsafe.dumps(self.d), encoding="utf-8")
         tmp.replace(self.path)
 
 

@@ -14,7 +14,15 @@ import errno
 import sys
 
 from . import __version__
-from .cli_util import BUDGET_HELP, EXIT_FAIL, EXIT_USAGE, CliError, command_line, log
+from .cli_util import (
+    BUDGET_HELP,
+    EXIT_FAIL,
+    EXIT_USAGE,
+    CliError,
+    command_line,
+    log,
+    utf8_output,
+)
 from .design_run import (  # noqa: F401 - the pipeline moved to design_run; names kept for callers
     _apply_cost_model,
     _budget_report,
@@ -64,7 +72,7 @@ def selfcheck() -> int:
         csv, out = make_synthetic_csv(Path(tmp) / "selfcheck.csv"), Path(tmp) / "out"
         argv = ["design", "--data", str(csv), "--target", "y", "--budget", "30s", "--topk", "1"]
         rc = main([*argv, "--per-family", "1", "--zoo", "4", "--evolve", "0", "--out", str(out)])
-        board = json.loads((out / "leaderboard.json").read_text())
+        board = json.loads((out / "leaderboard.json").read_text(encoding="utf-8"))
         pkg = next(out.glob("top1_*"))
         ok = (
             rc == 0
@@ -539,6 +547,7 @@ def _git_on_path() -> bool:
 
 
 def main(argv=None) -> int:
+    utf8_output()
     try:
         try:
             return _main(argv)

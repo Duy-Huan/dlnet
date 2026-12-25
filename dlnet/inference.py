@@ -25,8 +25,8 @@ def load(pkg_dir=".", device="cpu"):
         raise SystemExit(f"{pkg / 'model.pt'} not found: run `python train.py --data ...` first")
     from model import build_model  # the package's own model.py
 
-    cfg = json.loads((pkg / "config.yaml").read_text())
-    meta = json.loads((pkg / "preprocess.json").read_text())
+    cfg = json.loads((pkg / "config.yaml").read_text(encoding="utf-8"))
+    meta = json.loads((pkg / "preprocess.json").read_text(encoding="utf-8"))
     model = build_model(cfg["arch"], cfg["in_dim"], cfg["out_dim"])
     model.load_state_dict(torch.load(pkg / "model.pt", map_location=device, weights_only=True))
     return model.to(device).eval(), meta, cfg

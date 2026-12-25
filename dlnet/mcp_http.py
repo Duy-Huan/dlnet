@@ -733,7 +733,7 @@ def read_token(args) -> str | None:
     if getattr(args, "token", None):
         return args.token
     if getattr(args, "token_file", None):
-        return Path(args.token_file).read_text().strip() or None
+        return Path(args.token_file).read_text(encoding="utf-8").strip() or None
     return os.environ.get("DLNET_TOKEN") or None
 
 

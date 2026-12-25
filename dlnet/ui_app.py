@@ -76,7 +76,7 @@ class App:
             board = d / "leaderboard.json"
             if board.exists():
                 with contextlib.suppress(OSError, ValueError, KeyError, IndexError):
-                    b = json.loads(board.read_text())
+                    b = json.loads(board.read_text(encoding="utf-8"))
                     t = b["top_k"][0]
                     row.update(status=row["status"] if j is not None and j.status in ("running", "queued")
                                else "done", task=b.get("task"), metric=b.get("metric"), top1=t["name"],
@@ -93,7 +93,7 @@ class App:
         row = next((r for r in self.runs() if r["name"] == name), {"name": name})
         res = {"run": row, "board": None}
         if (d / "leaderboard.json").exists():
-            res["board"] = json.loads((d / "leaderboard.json").read_text())
+            res["board"] = json.loads((d / "leaderboard.json").read_text(encoding="utf-8"))
         if (d / "results.tex").exists():
             res["latex"] = (d / "results.tex").read_text(encoding="utf-8")
         res["files"] = [e for e in self.ws.listing(self.ws.rel(d), 2, 400)["entries"]]
@@ -223,7 +223,7 @@ class App:
             if run.name.startswith("_"):
                 continue
             with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
-                b = json.loads(d.read_text())
+                b = json.loads(d.read_text(encoding="utf-8"))
                 for t in b.get("top_k") or []:
                     pkg = run / t["name"]
                     svg = pkg / "architecture.svg"
