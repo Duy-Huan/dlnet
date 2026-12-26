@@ -138,6 +138,11 @@ def prepare(ctx) -> None:
                    env=ctx.env, cwd=ctx.cwd, timeout=120)  # fmt: skip
         if r[0] != 0:
             raise RuntimeError(f"could not open the example to check: {r[1][-300:]}")
+        if a.operation == "example-run" and f == "jupyter-missing":
+            (ctx.base / "opened" / "example.py").unlink(missing_ok=True)
+            (ctx.base / "opened" / "example.ipynb").write_text(
+                '{"cells":[],"metadata":{},"nbformat":4,"nbformat_minor":5}\n'
+            )
     if a.operation in ("vendor-add", "vendor-check"):
         ctx.proj.mkdir(parents=True, exist_ok=True)
     if a.operation == "vendor-check":
@@ -238,6 +243,11 @@ def run(ctx, call, cli, Res):
             if not cp.ok:
                 return Res(
                     False, "could not copy the example into the workspace: " + cp.text[-300:], cp.rc
+                )
+            if a.operation == "example-run" and a.failure == "jupyter-missing":
+                (ctx.ws / "my" / "ex1" / "example.py").unlink(missing_ok=True)
+                (ctx.ws / "my" / "ex1" / "example.ipynb").write_text(
+                    '{"cells":[],"metadata":{},"nbformat":4,"nbformat_minor":5}\n'
                 )
             r = call("dlnet_example", {"action": act, "path": "my/ex1", "timeout": 240})
             r = _wait_job(call, r) if act == "run" and r.ok else r
