@@ -133,11 +133,14 @@ class Benchmarks(study.Studies):
                     raise _bad(f"{self.ws.rel(p)} was designed on another data recipe ({k}: {cfg.get(k)!r} against "
                                f"{first.get(k)!r}): a benchmark compares networks on one split and one preprocessing",
                                "E-PACKAGE-INVALID")  # fmt: skip
+        from . import manifest
+
+        for p, _ in pkgs:
+            if self.ws.sandbox or (p / manifest.NAME).exists():
+                manifest.verify(p)
         return pkgs, classical
 
     def _package(self, p: Path) -> tuple[Path, dict]:
-        from . import manifest
-
         cfg = _read(p / "config.yaml")
         if cfg is None or not (p / "train.py").exists():
             raise _bad(
@@ -148,8 +151,6 @@ class Benchmarks(study.Studies):
                 f"{self.ws.rel(p)}: benchmark baselines must be in a write-protected folder (runs/)",
                 "E-PATH-REFUSED",
             )
-        if self.ws.sandbox or (p / manifest.NAME).exists():
-            manifest.verify(p)
         return p, cfg
 
     # ------------------------------------------------------------------ start

@@ -257,6 +257,118 @@ SPEC: dict[str, tuple[str, object]] = {
     "BUG-095": ("new", "RB-BUG-095"),
     "BUG-096": ("new", "RB-BUG-096"),
     "BUG-097": ("new", "RB-BUG-097"),
+    "BUG-098": (
+        "reason",
+        "sandboxed MCP package execution requires a crafted client-writable package; unit test in test_regression.py",
+    ),
+    "BUG-099": (
+        "reason",
+        "sandboxed MCP example run with client-modified code; unit test in test_regression.py",
+    ),
+    "BUG-100": (
+        "reason",
+        "sandboxed MCP pack build on client-writable folder; unit test in test_regression.py",
+    ),
+    "BUG-101": (
+        "reason",
+        "sandboxed MCP benchmark against client-writable package; unit test in test_regression.py",
+    ),
+    "BUG-102": (
+        "reason",
+        "UI PUT /files/data/../models/ dotdot escape; unit test in test_regression.py",
+    ),
+    "BUG-103": (
+        "reason",
+        "gan_data train-only min/max scaling; unit test in test_regression.py",
+    ),
+    "BUG-104": (
+        "reason",
+        "NaN model evaluation and objectives ranking; unit test in test_regression.py",
+    ),
+    "BUG-105": (
+        "reason",
+        "array_data._finish multilabel and multi-output regression; unit test in test_regression.py",
+    ),
+    "BUG-106": (
+        "reason",
+        "array_data.build_forecast core.spread scaling; unit test in test_regression.py",
+    ),
+    "BUG-107": (
+        "reason",
+        "datacard.image_card class count check on CV subsample; unit test in test_regression.py",
+    ),
+    "BUG-108": (
+        "reason",
+        "profile.twonn_intrinsic_dim on n_train < 3; unit test in test_regression.py",
+    ),
+    "BUG-109": (
+        "reason",
+        "sampling_noise for auroc/f1_macro and compare_diffusion alignment; unit test in test_regression.py",
+    ),
+    "BUG-110": (
+        "reason",
+        "inference.prepare_input graph feature count validation; unit test in test_regression.py",
+    ),
+    "BUG-111": (
+        "reason",
+        "pack_verify scrubbed benchmark name containing <user>; unit test in test_regression.py",
+    ),
+    "BUG-112": (
+        "reason",
+        "pack.find_files renamed fallback and subdirectory data search; unit test in test_regression.py",
+    ),
+    "BUG-113": (
+        "reason",
+        "pack_private JSON-escaped Windows path scrubbing; unit test in test_regression.py",
+    ),
+    "BUG-114": (
+        "reason",
+        "pack_cli ServiceError on non-zip/non-pack inputs; unit test in test_regression.py",
+    ),
+    "BUG-115": (
+        "reason",
+        "benchmark_wrapper._arguments keyword passing for --model-arg; unit test in test_regression.py",
+    ),
+    "BUG-116": (
+        "reason",
+        "sweep read-only advance=False, local_slots sizing, and deleted trial handling; unit test in test_regression.py",
+    ),
+    "BUG-117": (
+        "reason",
+        "gpuenv.setup rebuild on missing/dangling bin/python; unit test in test_regression.py",
+    ),
+    "BUG-118": (
+        "reason",
+        "envsetup.setup marker written only after GPU and matmul verification; unit test in test_regression.py",
+    ),
+    "BUG-119": (
+        "reason",
+        "concurrency locks and unique temp filenames in ui_state, ui_mcp, novelty, and tool_plan; unit test in test_regression.py",
+    ),
+    "BUG-120": (
+        "reason",
+        "mcp_clients Codex TOML comment/subtable handling and 0600 temp files; unit test in test_regression.py",
+    ),
+    "BUG-121": (
+        "reason",
+        "TensorLoRALinear device and dtype preservation on init and merge; unit test in test_regression.py",
+    ),
+    "BUG-122": (
+        "reason",
+        "ops_pyg._masked_softmax float16 AMP overflow fix; unit test in test_regression.py",
+    ),
+    "BUG-123": (
+        "reason",
+        "paper_import static rpow support; unit test in test_regression.py",
+    ),
+    "BUG-124": (
+        "reason",
+        "SDTABlock c/scales validation and SGFormer zero-norm clamping; unit test in test_regression.py",
+    ),
+    "BUG-125": (
+        "reason",
+        "paper_import.draft YAML quoting and OFFICIAL_MODEL_PY stub_modules/method/sys.modules; unit test in test_regression.py",
+    ),
     "BUG-058": ("rows", ["S8"]),
 }
 

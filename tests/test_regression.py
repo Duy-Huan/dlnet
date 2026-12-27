@@ -8098,7 +8098,7 @@ def test_bug_086_the_mcp_tool_runs_the_example_it_copied(tmp_path):
     the installed program. The old test had a fake job."""
     from dlnet import mcp_tools
 
-    svc = mcp_tools.Service(workspace=tmp_path / "ws")
+    svc = mcp_tools.Service(workspace=tmp_path / "ws", sandbox=False)
     try:
         folder = svc.call("dlnet_example", {"action": "copy", "example": LAB})["path"]
         (svc.ws.root / folder / "example.py").write_text("print('hello from the lab')\n")

@@ -219,8 +219,11 @@ def _fake_runs(psnr_d, psnr_b, sam_d=1.0, sam_b=1.0):
         cache=None,
         run_cost=0.0,
         failed=None,
+        ran=None,
     ):
         scores, sam = (psnr_d, sam_d) if cfg.get("diffusion") else (psnr_b, sam_b)
+        if ran is not None:
+            ran.extend(range(len(scores)))
         vals = list(scores[:n_runs])
         tests = [
             {"psnr": v, "sam": sam, "ssim": 0.9, "ergas": 1.0, "rmse": 0.1, "score": v}

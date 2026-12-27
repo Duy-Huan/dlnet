@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import socket
@@ -152,7 +153,8 @@ class McpProcess:
                     self.proc.wait(10)
                 except subprocess.TimeoutExpired:
                     self.proc.kill()
-                    self.proc.wait(5)
+                    with contextlib.suppress(subprocess.TimeoutExpired):
+                        self.proc.wait(5)
 
     def tail(self, lines: int = 60) -> list[str]:
         if not self.log or not self.log.exists():

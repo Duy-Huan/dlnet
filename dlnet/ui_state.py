@@ -56,6 +56,8 @@ def save_state(st: dict) -> None:
     with _STATE_LOCK:
         f = state_file()
         f.parent.mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(OSError):
+            f.with_name(f.name + ".tmp").unlink()
         tmp = f.with_name(f"{f.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
         # created with mode 0600 from the first byte (no window where the token is world-readable)
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
