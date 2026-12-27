@@ -9180,6 +9180,19 @@ def test_bug_099_sandbox_refuses_client_modified_example_run(tmp_path):
         _check_shipped_example(d, ws)
     (d / "example.ipynb").write_text(json.dumps({"cells": [], "metadata": {}, "nbformat": 4}))
     _check_shipped_example(d, ws)  # empty notebook has no code cells: allowed
+    # matching shipped notebook hash also passes
+    import hashlib
+
+    from dlnet import mcp_tools_example as _mte
+
+    nb_bytes = json.dumps({"cells": [{"cell_type": "code", "source": ["1"]}]}).encode()
+    (d / "example.ipynb").write_bytes(nb_bytes)
+    orig_hashes = _mte._shipped_hashes
+    _mte._shipped_hashes = lambda: {hashlib.sha256(nb_bytes).hexdigest()}
+    try:
+        _check_shipped_example(d, ws)
+    finally:
+        _mte._shipped_hashes = orig_hashes
 
 
 def test_bug_100_sandbox_refuses_client_writable_pack_target(tmp_path):
@@ -9193,6 +9206,14 @@ def test_bug_100_sandbox_refuses_client_writable_pack_target(tmp_path):
     with pytest.raises(service.ServiceError) as e:
         svc.tool_pack({"action": "build", "target": "data/pwn", "out": "packs/pwn"}, None, None)
     assert e.value.error_id == "E-PATH-REFUSED"
+    # write-protected path target (runs/r1) is accepted
+    r1 = tmp_path / "runs" / "r1"
+    r1.mkdir(parents=True)
+    svc.jobs.submit = lambda *a, **kw: {"ok": True}
+    svc._wait = lambda job, *a: job
+    assert svc.tool_pack(
+        {"action": "build", "target": "runs/r1", "out": "packs/r1"}, None, None
+    ) == {"ok": True}
 
 
 def test_bug_101_sandbox_refuses_client_writable_benchmark_against(tmp_path):
@@ -9227,6 +9248,23 @@ def test_bug_101_sandbox_refuses_client_writable_benchmark_against(tmp_path):
     with pytest.raises(service.ServiceError) as e2:
         bm._package(fake)
     assert e2.value.error_id == "E-PATH-REFUSED"
+    # non-sandbox allows unsealed baseline outside runs/
+    ws_ns = service.Workspace(tmp_path, sandbox=False)
+    bm_ns = benchmark.Benchmarks(types.SimpleNamespace(ws=ws_ns))
+    pkgs, _ = bm_ns.baselines(["data/fake_pkg"])
+    assert len(pkgs) == 1
+    svc_ns = mcp_tools.Service(tmp_path, sandbox=False)
+    svc_ns.benchmarks.check = lambda *a, **kw: [{"ok": True}]
+    assert svc_ns.tool_benchmark(
+        {
+            "action": "check",
+            "model": ["models/m.py:Net"],
+            "against": ["data/fake_pkg"],
+            "data": "data/d.csv",
+        },
+        None,
+        None,
+    ) == {"checks": [{"ok": True}]}
 
 
 def test_bug_102_ui_put_rejects_dotdot_escape_from_data(tmp_path):
@@ -9451,6 +9489,15 @@ def test_bug_111_to_115_pack_private_cli_and_benchmark_wrapper(tmp_path):
         pos, kw = bw._arguments(Net, 4, 2, (4,))
         net = Net(*pos, **kw)
         assert net.fc.in_features == 4 and net.fc.out_features == 2
+
+        class PosNet(torch.nn.Module):
+            def __init__(self, a, b, /):
+                super().__init__()
+                self.fc = torch.nn.Linear(a, b)
+
+        bw._user = lambda: {"args": {}, "callable": "m.py:PosNet"}
+        pos2, kw2 = bw._arguments(PosNet, 4, 2, (4,))
+        assert pos2 == [4, 2] and kw2 == {}
     finally:
         bw._user = orig
 
