@@ -65,8 +65,14 @@ class Official(nn.Module):
         for p in [path.parent, *(_root() / x for x in OFFICIAL.get("sys_path") or [])]:
             if str(p) not in sys.path:
                 sys.path.insert(0, str(p))
+        for stub in OFFICIAL.get("stub_modules") or []:
+            if stub not in sys.modules:
+                import types as _types
+
+                sys.modules[stub] = _types.ModuleType(stub)
         spec = importlib.util.spec_from_file_location("official_model", path)
         mod = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = mod
         spec.loader.exec_module(mod)
         self.net = getattr(mod, cls)(**(OFFICIAL.get("init_args") or {{}}))
         self.ensemble_k = 0
@@ -74,7 +80,8 @@ class Official(nn.Module):
     def forward(self, x):
         for name, *args in OFFICIAL.get("input_ops") or []:
             x = x[args[0]] if name == "index" else getattr(x, name)(*args)
-        y = self.net(x)
+        method = OFFICIAL.get("method")
+        y = getattr(self.net, method)(x) if method else self.net(x)
         for name, *args in OFFICIAL.get("output_ops") or []:
             y = y[args[0]] if name == "index" else getattr(y, name)(*args)
         return y

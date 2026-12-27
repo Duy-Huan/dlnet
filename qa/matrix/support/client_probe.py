@@ -7,7 +7,55 @@ import sys
 import lib
 
 
+def config_dir() -> int:
+    """BUG-056: with CLAUDE_CONFIG_DIR set, `dlnet mcp register claude` wrote ~/.claude.json, a file
+    Claude Code does not read there. The client reads $CLAUDE_CONFIG_DIR/.claude.json."""
+    import shutil
+
+    rep = lib.Report("CLIENT_CLAUDE_CONFIG_DIR")
+    home = os.environ["HOME"]
+    cfg = os.path.join(os.environ["SCRATCH"], "claude-cfg")
+    os.makedirs(cfg, exist_ok=True)
+    env = {**os.environ, "CLAUDE_CONFIG_DIR": cfg}
+    rc, out = lib.sh([lib.DLNET, "mcp", "register", "claude"], env=env)
+    rep.check(
+        "register claude with CLAUDE_CONFIG_DIR set", rc == 0 and "registered" in out, out[-300:]
+    )
+    f = os.path.join(cfg, ".claude.json")
+    text = lib.slurp(f) if os.path.isfile(f) else ""
+    rep.check(
+        "the file the client reads ($CLAUDE_CONFIG_DIR/.claude.json) names dlnet",
+        "dlnet" in text and "--stdio" in text,
+        f"{f}: {text[:200]}",
+    )
+    wrong = os.path.join(home, ".claude.json")
+    rep.check(
+        "~/.claude.json was not written instead",
+        not (os.path.isfile(wrong) and "dlnet" in lib.slurp(wrong)),
+        wrong,
+    )
+    rc, out = lib.sh([lib.DLNET, "mcp", "list", "--json"], env=env)
+    row = next((r for r in (json.loads(out) if rc == 0 else []) if r["client"] == "claude"), {})
+    rep.check(
+        "`dlnet mcp list` names that file",
+        row.get("registered") is True and str(row.get("file", "")).startswith(cfg),
+        out[-300:],
+    )
+    if shutil.which("claude"):
+        rc, out = lib.sh(["claude", "mcp", "list"], env=env, cwd=cfg, timeout=180)
+        rep.check("`claude mcp list` lists dlnet from that folder", "dlnet" in out, out[-300:])
+    else:
+        print("NOTE the claude CLI is not installed here: only the file was checked")
+    rc, out = lib.sh([lib.DLNET, "mcp", "unregister", "claude"], env=env)
+    rep.check(
+        "unregister removes it from that file", rc == 0 and "dlnet" not in lib.slurp(f), out[-200:]
+    )
+    return rep.done()
+
+
 def main() -> int:
+    if sys.argv[1] == "claude-config-dir":
+        return config_dir()
     c = sys.argv[1]
     tag = c.upper().replace("-", "_")
     rep = lib.Report(f"CLIENT_{tag}")

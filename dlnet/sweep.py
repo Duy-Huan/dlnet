@@ -262,13 +262,19 @@ class Sweeps:
         except Busy:  # another server moves the sweeps on right now: what it wrote last
             return _read(self.path(sid) / "sweep.json")
 
+    def _trial_safe(self, tid: str) -> dict:
+        try:
+            return self.trials.get(tid)
+        except ServiceError:
+            return {"status": "deleted"}
+
     def _advance(self, sid: str) -> dict:
         d = self.path(sid)
         s = _read(d / "sweep.json")
         if s["status"] != "running":
             return s
         states = {
-            it["trial"]: self.trials.get(it["trial"])["status"] for it in s["items"] if it["trial"]
+            it["trial"]: self._trial_safe(it["trial"])["status"] for it in s["items"] if it["trial"]
         }
         run_local = sum(
             1 for i in s["items"] if i["backend"] == "local" and states.get(i["trial"]) not in FINAL
@@ -304,10 +310,10 @@ class Sweeps:
         if (
             s["status"] == "running"
             and all(i["trial"] or i["error"] for i in s["items"])
-            and all(self.trials.get(t)["status"] in FINAL for t in launched)
+            and all(self._trial_safe(t)["status"] in (*FINAL, "deleted") for t in launched)
         ):
             s["status"], s["finished"] = "done", time.time()
-            ok = sum(1 for t in launched if self.trials.get(t)["status"] == "succeeded")
+            ok = sum(1 for t in launched if self._trial_safe(t)["status"] == "succeeded")
             if not ok:  # every trial failed (or was cancelled): that is not a finished sweep
                 s["status"] = "failed"
                 why = next((i["error"] for i in s["items"] if i["error"]), "see their logs")
@@ -340,32 +346,30 @@ class Sweeps:
 
     # ------------------------------------------------------------------ reading
 
-    def get(self, sid: str) -> dict:
+    def get(self, sid: str, *, advance: bool = True) -> dict:
         d = self.path(sid)
         s = (
             self.advance(sid)
-            if (_read(d / "sweep.json") or {}).get("status") == "running"
+            if advance and (_read(d / "sweep.json") or {}).get("status") == "running"
             else _read(d / "sweep.json")
         )
         rows = []
         for it in s["items"]:
-            tr = None
-            if it["trial"]:
-                tr = self.trials.get(it["trial"])
+            tr = self._trial_safe(it["trial"]) if it["trial"] else None
             rows.append({**it, "status": (tr or {}).get("status") or ("failed" if it["error"] else "pending"),
                          "best_val": (tr or {}).get("best_val"), "epochs_done": (tr or {}).get("epochs_done"),
                          "units": (tr or {}).get("colab_units")})  # fmt: skip
-        done = sum(1 for r in rows if r["status"] in FINAL)
+        done = sum(1 for r in rows if r["status"] in (*FINAL, "deleted"))
         units = [r["units"] for r in rows if r["units"] is not None]
         return {**s, "items": rows, "done": done, "total": len(rows), "ranking": self.rank(rows),
                 "unranked": self.unranked(rows), "colab_units": round(sum(units), 2) if units else None}  # fmt: skip
 
-    def listing(self) -> list[dict]:
+    def listing(self, *, advance: bool = True) -> list[dict]:
         out = []
         for f in sorted(self.dir.glob("sw-*/sweep.json"), reverse=True):
             s = _read(f)
             if isinstance(s, dict) and s.get("id") == f.parent.name:
-                g = self.get(s["id"])
+                g = self.get(s["id"], advance=advance)
                 out.append({k: g[k] for k in ("id", "title", "created", "status", "done", "total", "backends", "mode", "packages", "data")}
                            | {"best": (g["ranking"] or [{}])[0].get("mean")})  # fmt: skip
         return out

@@ -42,11 +42,11 @@ def draft(
         f"# {name}: drafted by `dlnet paper import` from {official['repo']} @ {official['commit']}",
         f"# ({official['entry']}). A draft is a claim: `dlnet paper verify` compares it with that code.",
         "paper:",
-        f"  name: {name}",
+        f"  name: {_flow(name)}",
     ]
     for k, v in (meta or {}).items():
         if v:
-            lines.append(f"  {k}: {v}")
+            lines.append(f"  {k}: {_flow(v)}")
     lines += [
         "  reported: []          # fill in from the paper: {dataset, metric, value, protocol}, {params: N}",
         "",

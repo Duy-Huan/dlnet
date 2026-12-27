@@ -38,6 +38,12 @@ import run_scenarios as rs
 from test_qa_installed import OWNER, Recorder, assert_owner_untouched, make_sc
 from test_qa_release import Scripted, args_of, ctx_of, doc_of
 
+
+@pytest.fixture(autouse=True)
+def no_noise_wait(monkeypatch):
+    monkeypatch.setattr(rq, "NOISE_SECONDS", 0)
+
+
 # ------------------------------------------------------------------ 1. the owner, not root
 
 
@@ -505,22 +511,21 @@ def test_paths_that_change_by_themselves_are_found_before_any_stage(monkeypatch)
         "dlnet-workspace/runs/a",
     ]
     sleeps = []
+    monkeypatch.setattr(rq, "NOISE_SECONDS", 30)
     monkeypatch.setattr(rq.time, "sleep", lambda s: sleeps.append(s))
     rq.find_noise(snap_box(None, [snap(**a), snap(**a)]))
     assert sleeps == [30]
 
 
-def test_the_checklist_stage_refuses_while_a_protected_path_moves(tmp_path, monkeypatch):
+def test_the_run_refuses_while_a_protected_path_moves(tmp_path, monkeypatch):
     monkeypatch.setattr(rq.time, "sleep", lambda s: None)
     box = snap_box(None, [snap(**{".dlnet/ui.json": "1"}), snap(**{".dlnet/ui.json": "2"})])
     ctx = rq.Ctx(args_of(), box, tmp_path, rq.State(tmp_path / "s.json"), rq.LEVELS["quick"])
-    res = rq.stage_checklist(ctx)
+    why = rq.check_noise(ctx)
     assert (
-        res.state == qres.BLOCKED
-        and res.reason.startswith("refused:")
-        and ".dlnet/ui.json" in res.reason
-        and "DLNet process of yours" in res.reason
+        why.startswith("refused:") and ".dlnet/ui.json" in why and "DLNet process of yours" in why
     )
+    assert "noise" not in ctx.state.data["run"]
 
 
 def test_noise_becomes_an_ignore_for_every_guard_and_is_listed(tmp_path, monkeypatch):
@@ -533,13 +538,12 @@ def test_noise_becomes_an_ignore_for_every_guard_and_is_listed(tmp_path, monkeyp
         rq.State(tmp_path / "s.json"),
         rq.LEVELS["quick"],
     )
-    res = rq.stage_checklist(ctx)
-    assert res.state == qres.PASS
+    assert rq.check_noise(ctx) == ""  # before the update stage, so it covers every stage
     assert ctx.state.data["run"]["noise"] == [".claude"]  # the folder of the changing file
     assert ctx.ignore == [".config/mine", ".claude"]
-    assert "--ignore" in rq.matrix_cmd(ctx, tmp_path / "r.json") and ".claude" in rq.matrix_cmd(
-        ctx, tmp_path / "r.json"
-    )
+    assert rq.check_noise(ctx) == ""  # a second call (resume) does not look again
+    cmd = rq.matrix_cmd(ctx, tmp_path / "r.json")
+    assert "--ignore" in cmd and ".claude" in cmd
     text = rq.render_summary(
         doc_of(),
         "quick",
@@ -625,7 +629,7 @@ def test_what_the_installed_version_lacks_is_skipped_not_failed(tmp_path):
     assert "cli:design" in inv and not any(k.startswith("cli:novelty") for k in inv)
     assert "mcp:tool:dlnet_novelty" not in inv
     out = rm.run_scenario(
-        make_sc(id="CLI-novelty", group="CLI"),
+        make_sc(id="CLI-novelty", group="CLI", covers=["cli:novelty"]),
         FakeInstalled(caps),
         {"absent": absent, "pkgs": {}},
         {},
@@ -635,3 +639,167 @@ def test_what_the_installed_version_lacks_is_skipped_not_failed(tmp_path):
     assert (
         rm.detect_absent(type("T", (), {"exec": lambda s, c, t: (1, "")})(), "/x") == set()
     )  # unknown: nothing skipped
+
+
+# ------------------------------------------------------------------ the login folders of the login shell
+
+
+def test_the_login_is_read_from_the_folder_the_login_shell_names(tmp_path):
+    """On the owner's Toolbx CLAUDE_CONFIG_DIR / CODEX_HOME name folders outside HOME."""
+    now = time.time()
+    real_home, scratch = tmp_path / "home", tmp_path / "scratch"
+    outside = tmp_path / "elsewhere" / "claude-cfg"
+    claude_login(outside.parent, 600, now)  # makes elsewhere/.claude/.credentials.json
+    (outside.parent / ".claude").rename(outside)
+    before = (outside / ".credentials.json").read_text()
+    ok, why = agent_creds.prepare("claude", real_home, scratch, 1800, now, source=outside)
+    assert ok, why
+    out = scratch / ".claude" / ".credentials.json"  # the scratch layout does not change
+    assert out.is_file() and "refreshToken" not in out.read_text()
+    assert (outside / ".credentials.json").read_text() == before  # only read
+    assert (
+        agent_creds.prepare("claude", real_home, scratch, 1800, now)[0] is False
+    )  # the default folder has none
+    codex = tmp_path / "elsewhere" / "codex-home"
+    codex.mkdir()
+    (codex / "auth.json").write_text(
+        json.dumps({"tokens": {"access_token": jwt(now + 7200), "refresh_token": "R"}})
+    )
+    assert agent_creds.prepare("codex", real_home, scratch, 1800, now, source=codex)[0]
+
+
+class Login:
+    def __init__(self, out):
+        self.out, self.scripts = out, []
+
+    def exec(self, script, timeout):
+        self.scripts.append(script)
+        return 0, self.out
+
+
+def test_the_runner_hands_the_login_folders_to_the_rows_under_its_own_names():
+    t = Login("/mnt/cfg/claude\n/mnt/cfg/codex")
+    assert rm.login_dirs(t) == {
+        "QA_CLAUDE_DIR": "/mnt/cfg/claude",
+        "QA_CODEX_DIR": "/mnt/cfg/codex",
+    }
+    assert "CLAUDE_CONFIG_DIR" in t.scripts[0] and "CODEX_HOME" in t.scripts[0]
+    assert rm.login_dirs(Login("\n")) == {}  # not set: the rows use HOME/.claude and HOME/.codex
+    assert rm.login_dirs(Login("/a\n")) == {"QA_CLAUDE_DIR": "/a"}
+    assert "QA_CLAUDE_DIR" not in guard.SHELL_GUARDS  # the guard drops CLAUDE*, our own names stay
+    pre = rm.prelude(
+        rm.InstalledTarget("c", "r"),
+        "/tmp/dlnet-qa-x",
+        "/home/a",
+        {"QA_CLAUDE_DIR": "/mnt/cfg/claude"},
+    )
+    assert "QA_CLAUDE_DIR=/mnt/cfg/claude" in pre and pre.index("QA_CLAUDE_DIR") < pre.index(
+        "QA GUARD"
+    )
+
+
+def test_agent_exp_reads_the_login_from_the_handed_over_folders():
+    src = (ROOT / "qa/matrix/support/agent_exp.py").read_text()
+    assert "QA_CLAUDE_DIR" in src and "QA_CODEX_DIR" in src and "source=" in src
+
+
+# ------------------------------------------------------------------ research journeys and BUG-056 on the installed product
+
+
+def test_the_pack_journeys_and_the_config_dir_row_are_scenarios():
+    ids = {
+        s["id"]: s for s in json.loads((ROOT / "qa/matrix/matrix.json").read_text())["scenarios"]
+    }
+    for sid in ("J12-research-pack", "J13-pack-one-byte", "CLIENT-claude-config-dir"):
+        assert sid in ids and ids[sid]["tier"] == "automated", sid
+    assert {"cli:novelty", "cli:benchmark", "cli:pack"} <= set(ids["J12-research-pack"]["covers"])
+    assert "BUG-056" in ids["CLIENT-claude-config-dir"]["title"]
+
+
+def test_a_journey_that_uses_a_command_the_installed_version_lacks_is_skipped(tmp_path):
+    caps = {"commands": ["design", "info"], "tools": ["dlnet_info"]}
+    absent = rm.detect_absent(FakeInstalled(caps), "/tmp/dlnet-qa-x/support")
+    sc = make_sc(
+        id="J12-research-pack", group="J", covers=["cli:design", "cli:novelty", "cli:pack"]
+    )
+    out = rm.run_scenario(sc, FakeInstalled(caps), {"absent": absent, "pkgs": {}}, {}, tmp_path)
+    assert (
+        out.status == "SKIPPED"
+        and "novelty" in out.reason
+        and "pack" in out.reason
+        and "design" not in out.reason
+    )
+
+
+def test_the_config_dir_row_checks_the_file_the_client_reads(tmp_path, monkeypatch):
+    sys.path.insert(0, str(ROOT / "qa/matrix/support"))
+    import client_probe
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("SCRATCH", str(tmp_path))
+    calls = []
+
+    def fake_sh(argv, env=None, timeout=300, cwd=None, inp=None):
+        calls.append((argv, env))
+        cfg = Path(env["CLAUDE_CONFIG_DIR"])
+        if argv[1:4] == ["mcp", "register", "claude"]:
+            target = home / ".claude.json" if WRONG[0] else cfg / ".claude.json"
+            target.write_text('{"mcpServers": {"dlnet": {"args": ["mcp", "--stdio"]}}}')
+            return 0, "registered claude"
+        if argv[1:3] == ["mcp", "list"]:
+            return 0, json.dumps(
+                [{"client": "claude", "registered": True, "file": str(cfg / ".claude.json")}]
+            )
+        if argv[1:3] == ["mcp", "unregister"]:
+            (cfg / ".claude.json").write_text("{}")
+            return 0, "removed"
+        return 0, ""
+
+    monkeypatch.setattr(client_probe.lib, "sh", fake_sh)
+    monkeypatch.setattr(
+        client_probe.shutil if hasattr(client_probe, "shutil") else __import__("shutil"),
+        "which",
+        lambda n: None,
+    )
+    WRONG = [False]
+    assert client_probe.config_dir() == 0
+    assert all(e["CLAUDE_CONFIG_DIR"] == str(tmp_path / "claude-cfg") for _, e in calls)
+    WRONG[0] = True  # the old bug: the file the client does not read
+    assert client_probe.config_dir() == 1
+
+
+def test_the_one_byte_journey_changes_exactly_one_byte_of_a_file_of_the_pack(tmp_path, monkeypatch):
+    sys.path.insert(0, str(ROOT / "qa/matrix/support"))
+    import research_pack
+
+    monkeypatch.setenv("SCRATCH", str(tmp_path))
+    pack = tmp_path / "j13" / "packs" / "bm1" / "packages" / "original"
+    pack.mkdir(parents=True)
+    (pack / "blocks.py").write_text("def body():\n    return 1\n")
+    original = (pack / "blocks.py").read_bytes()
+    verdicts = []
+
+    def fake_sh(argv, env=None, timeout=300, cwd=None, inp=None):
+        if argv[1:3] == ["pack", "verify"]:
+            target = Path(argv[3])
+            changed = (target / "packages/original/blocks.py").read_bytes() != original
+            verdicts.append(changed)
+            return (
+                (1, "FAIL  packages/original/blocks.py: hash differs")
+                if changed
+                else (0, "all PASS")
+            )
+        return 0, ""
+
+    monkeypatch.setattr(research_pack, "prepare", lambda rep, w: tmp_path / "z.zip")
+    monkeypatch.setattr(research_pack.lib, "sh", fake_sh)
+    assert research_pack.j13() == 0
+    forged = (tmp_path / "j13" / "packs" / "forged" / "packages/original/blocks.py").read_bytes()
+    assert len(forged) == len(original) and sum(a != b for a, b in zip(forged, original)) == 1
+    assert verdicts == [True, False]  # the forged copy fails, the untouched pack passes
+    monkeypatch.setattr(research_pack.lib, "sh", lambda *a, **k: (0, "all PASS"))
+    shutil_rm = __import__("shutil").rmtree
+    shutil_rm(tmp_path / "j13" / "packs" / "forged")
+    assert research_pack.j13() == 1  # a forged pack that verifies is a BAD

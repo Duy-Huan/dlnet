@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import socket
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -20,6 +22,7 @@ class McpProcess:
     """`dlnet serve` started and stopped from the AI screen."""
 
     def __init__(self):
+        self._lock = threading.RLock()
         self.proc: subprocess.Popen | None = None
         self.cfg: dict = {}
         self.log: Path | None = None
@@ -88,6 +91,10 @@ class McpProcess:
             return s.connect_ex(("127.0.0.1", port)) != 0
 
     def start(self, workspace: Path, cfg: dict) -> dict:
+        with self._lock:
+            return self._start(workspace, cfg)
+
+    def _start(self, workspace: Path, cfg: dict) -> dict:
         self.stop()
         port = int(cfg.get("port") or ports.MCP)
         for _ in range(40):  # a server stopped a moment ago may still hold the port
@@ -139,12 +146,15 @@ class McpProcess:
         return self.status()
 
     def stop(self) -> None:
-        if self.running():
-            self.proc.terminate()
-            try:
-                self.proc.wait(10)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
+        with self._lock:
+            if self.running():
+                self.proc.terminate()
+                try:
+                    self.proc.wait(10)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+                    with contextlib.suppress(subprocess.TimeoutExpired):
+                        self.proc.wait(5)
 
     def tail(self, lines: int = 60) -> list[str]:
         if not self.log or not self.log.exists():

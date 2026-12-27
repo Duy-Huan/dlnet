@@ -171,15 +171,15 @@ def test_snapshot_detects_every_kind_of_difference(tmp_path):
 
 
 def test_snapshot_outcome_is_a_fail_on_any_difference():
-    same = {"#rpm": "2.15.0-1", "x": "f 1 1.0"}
+    same = {"#rpm": "2.15.0-1", ".dlnet/x": "f 1 1.0"}
     assert rm.snapshot_outcome(same, dict(same), ()).status == "PASS"
-    o = rm.snapshot_outcome(same, {**same, "x": "f 2 1.0"}, ())
+    o = rm.snapshot_outcome(same, {**same, ".dlnet/x": "f 2 1.0"}, ())
     assert (
         o.status == "FAIL"
         and "changed the owner's machine" in o.reason
         and o.scenario["id"] == "GUARD-owner-files"
     )
-    many = {f"p{i}": "f 1 1" for i in range(12)}
+    many = {f".dlnet/p{i}": "f 1 1" for i in range(12)}
     assert "more" in rm.snapshot_outcome({}, many, ()).reason
 
 
@@ -739,3 +739,170 @@ def test_snapshot_failure_and_sample_note(monkeypatch, tmp_path):
         ]
     )
     assert "PW sample: 1 rows, seed 3" in next(tmp_path.glob("matrix-*-installed.md")).read_text()
+
+
+# ------------------------------------------------------------------ watched paths and other programs
+
+
+def snap(**paths):
+    return {k.replace("__", "/").replace("_dot_", "."): v for k, v in paths.items()}
+
+
+def test_a_desktop_program_changing_its_own_files_is_not_a_fail():
+    before = {"#rpm": "2.15.0-1", ".config/fcitx5/conf": "f 1 1.0"}
+    after = {
+        "#rpm": "2.15.0-1",
+        ".config/fcitx5/conf": "f 2 2.0",
+        ".config/mozilla/firefox/p/prefs.js": "f 9 9.0",
+    }
+    failing, other = guard.compare_split(before, after)
+    assert failing == []
+    assert [o.split(": ")[1].split(" ")[0] for o in other] == [
+        ".config/fcitx5/conf",
+        ".config/mozilla/firefox/p/prefs.js",
+    ]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".dlnet/state.json",
+        ".config/dlnet/x",
+        ".cache/dlnet/y",
+        ".local/share/dlnet/z",
+        ".local/bin/dlnet",
+        ".local/share/applications/dlnet.desktop",
+        ".local/share/icons/hicolor/dlnet.png",
+        ".bashrc",
+        ".zshrc",
+        ".profile",
+        ".gitconfig",
+        ".config/git/config",
+        ".claude.json",
+        ".claude/settings.json",
+        ".codex/config.toml",
+        ".gemini/settings.json",
+        ".cursor/mcp.json",
+        ".config/Code/User/mcp.json",
+        ".config/Claude/claude_desktop_config.json",
+        "dlnet-workspace/runs/a",
+        "dlnet-projects/p/data",
+    ],
+)
+def test_a_path_dlnet_can_write_is_watched(path):
+    failing, other = guard.compare_split({}, {path: "f 1 1.0"})
+    assert len(failing) == 1 and other == [], path
+
+
+def test_any_new_changed_or_removed_path_with_dlnet_in_the_name_fails():
+    for key in (".config/other/DLNet-cache", "Downloads/dlnet-2.15.0.rpm"):
+        assert guard.compare_split({}, {key: "f 1 1"})[0]
+        assert guard.compare_split({key: "f 1 1"}, {key: "f 2 1"})[0]
+        assert guard.compare_split({key: "f 1 1"}, {})[0]
+
+
+def test_the_login_folder_of_the_owner_is_watched_too():
+    key = ".claude-work/settings.json"
+    assert guard.compare_split({}, {key: "f 1 1"})[0] == []
+    assert guard.compare_split({}, {key: "f 1 1"}, watched=(".claude-work",))[0]
+    assert guard.home_relative(["/home/o/.claude-work", "/elsewhere/x", ""], "/home/o") == [
+        ".claude-work"
+    ]
+
+
+def test_the_package_state_and_ignore_rules_still_apply():
+    assert guard.compare_split({"#rpm": "1"}, {"#rpm": "2"})[0]
+    assert guard.compare_split({}, {".config/a/b": "f"}, ignore=(".config/a",)) == ([], [])
+    assert guard.compare_split({"#absent .bashrc": "absent"}, {})[0]
+
+
+def test_the_snapshot_covers_everything_a_row_can_write():
+    script = guard.snapshot_script()
+    for p in (
+        ".bashrc",
+        ".gitconfig",
+        ".local/bin",
+        ".local/share/applications",
+        ".local/share/icons",
+        ".cursor",
+    ):
+        assert p in script, p
+
+
+def test_snapshot_outcome_lists_the_other_changes_without_failing():
+    other = {f".config/fcitx5/f{i}": "f 1 1" for i in range(30)}
+    o = rm.snapshot_outcome({"#rpm": "1"}, {"#rpm": "1", **other}, ())
+    assert o.status == "PASS"
+    assert o.metrics["other_changes"] == 30 and len(o.metrics["other_paths"]) == 20
+    assert "30 changed by other programs" in o.reason
+    row = rm.to_row(o, "matrix")
+    assert row["metrics"]["other_changes"] == 30
+    bad = rm.snapshot_outcome({}, {".dlnet/x": "f 1 1", **other}, ())
+    assert bad.status == "FAIL" and ".dlnet/x" in bad.reason and "fcitx5" not in bad.reason
+
+
+# ------------------------------------------------------------------ client folders outside the home
+
+
+def take_with(home, env):
+    r = subprocess.run(
+        ["bash", "-c", guard.snapshot_script()],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "HOME": str(home), **env},
+        check=False,
+    )
+    return r.stdout, guard.parse_snapshot(r.stdout)
+
+
+def test_the_dlnet_entry_of_a_client_folder_outside_the_home_is_in_the_snapshot(tmp_path):
+    home, claude, codex = tmp_path / "h", tmp_path / "cl", tmp_path / "cx"
+    for d in (home, claude / "skills" / "dlnet", codex):
+        d.mkdir(parents=True, exist_ok=True)
+    (claude / ".claude.json").write_text(
+        json.dumps({"mcpServers": {"dlnet": {"url": "http://x", "token": "SECRET-TOKEN"}, "o": 1},
+                    "history": ["private text"]})
+    )  # fmt: skip
+    (codex / "config.toml").write_text(
+        'model = "private-model"\n[mcp_servers.dlnet]\nurl = "http://y"\nbearer = "SECRET-TOKEN"\n'
+        "[mcp_servers.other]\nurl = 'z'\n"
+    )
+    (codex / "skills").mkdir()
+    (codex / "skills" / "dlnet-x").mkdir()
+    (codex / "skills" / "mine").mkdir()
+    env = {"CLAUDE_CONFIG_DIR": str(claude), "CODEX_HOME": str(codex)}
+    text, a = take_with(home, env)
+    assert "SECRET-TOKEN" not in text and "private" not in text  # only hashes and names
+    keys = [k for k in a if k.startswith("@")]
+    assert any(k.startswith("@claude:mcpServers.dlnet") for k in keys)
+    assert any(k.startswith("@codex:mcp_servers.dlnet") for k in keys)
+    assert "@claude:skills/dlnet" in keys and "@codex:skills/dlnet-x" in keys
+    assert not any("mine" in k for k in keys) and str(tmp_path) not in text
+    # a client config that changes outside the dlnet entry is not a difference ...
+    (claude / ".claude.json").write_text(
+        json.dumps({"mcpServers": {"dlnet": {"url": "http://x", "token": "SECRET-TOKEN"}, "o": 2},
+                    "history": ["more"]})
+    )  # fmt: skip
+    assert guard.compare_split(a, take_with(home, env)[1]) == ([], [])
+    # ... the dlnet entry that changes, appears or goes is a FAIL
+    (claude / ".claude.json").write_text(
+        json.dumps({"mcpServers": {"dlnet": {"url": "http://NEW"}}})
+    )
+    failing, _ = guard.compare_split(a, take_with(home, env)[1])
+    assert len(failing) == 1 and "mcpServers.dlnet" in failing[0]
+    (claude / ".claude.json").write_text("{}")
+    assert guard.compare_split(a, take_with(home, env)[1])[0]
+    (codex / "skills" / "dlnet-new").mkdir()
+    failing, _ = guard.compare_split(a, take_with(home, env)[1])
+    assert any("skills/dlnet-new" in f for f in failing)
+
+
+def test_without_the_variables_the_home_folders_are_used_and_absent_is_said(tmp_path):
+    home = tmp_path / "h"
+    (home / ".codex").mkdir(parents=True)
+    env = {"CLAUDE_CONFIG_DIR": "", "CODEX_HOME": ""}
+    _, a = take_with(home, env)
+    assert "absent" in a["@claude:mcpServers.dlnet"]
+    (home / ".claude.json").write_text(json.dumps({"mcpServers": {"dlnet": {"url": "u"}}}))
+    _, b = take_with(home, env)
+    assert guard.compare_split(a, b)[0]

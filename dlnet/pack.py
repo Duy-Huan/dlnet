@@ -236,9 +236,9 @@ def find_files(names: dict[str, str], given: list[Path], bases: list[Path]) -> d
     for role, name in names.items():
         options = [g for g in given if g.name == name]
         options += [b / name for b in bases] + [g / name for g in given if g.is_dir()]
-        if not options and len(names) == 1 and len(given) == 1 and given[0].is_file():
-            options = [given[0]]  # one file wanted, one given: renamed since
         hit = next((o for o in options if o.is_file()), None)
+        if hit is None and len(names) == 1 and len(given) == 1 and given[0].is_file():
+            hit = given[0]  # one file wanted, one given: renamed since
         if hit is None:
             raise _bad(
                 f"the data file {name} ({role}) was not found: pass it with --data FILE (a "
@@ -557,7 +557,12 @@ def build_run(
         "gt": values.get("gt") or source.get("gt"),
     }
     names = {role: Path(str(n)).name for role, n in raw.items() if n}
-    found = find_files(names, given, [Path.cwd(), run.parent, run, ws_root, ws_root / "data"])
+    raw_parents = [
+        p for n in raw.values() if n for p in (Path(str(n)).parent, ws_root / Path(str(n)).parent)
+    ]
+    found = find_files(
+        names, given, [*raw_parents, Path.cwd(), run.parent, run, ws_root, ws_root / "data"]
+    )
     made_with = (board.get("replay_info") or {}).get("data_sha256")
     data = data_entries(found, out, with_data, made_with)
     top = run / board["top_k"][0]["name"]
@@ -703,6 +708,7 @@ def build_study(
         bases.append((ws_root / trial["data"]).parent)
         if trial["hparams"].get("gt"):
             names["gt"] = Path(trial["hparams"]["gt"]).name
+            bases.append((ws_root / trial["hparams"]["gt"]).parent)
         variant = item["variant"]
         if variant not in packages:  # the package that trained: its files, without the weights
             packages[variant] = out / "packages" / variant

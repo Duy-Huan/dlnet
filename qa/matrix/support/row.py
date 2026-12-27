@@ -61,7 +61,11 @@ class Ctx:
         self.env["DLNET_WORKSPACE"] = str(self.ws)
         self.env["PYTHONUNBUFFERED"] = "1"
         self.cwd = str(self.base)
-        if a.pathstyle == "home-unset":
+        if a.pathstyle == "home-unset" and not (
+            os.geteuid() != 0
+            and os.environ.get("REAL_HOME")
+            and os.environ.get("REAL_HOME") != os.environ.get("HOME")
+        ):
             self.env.pop("HOME", None)
         if a.pathstyle == "xdg-config":
             self.env["XDG_CONFIG_HOME"] = str(self.base / "xdg")
@@ -722,6 +726,15 @@ def main() -> int:
     a = ap.parse_args()
     ctx = Ctx(a)
     try:
+        if (
+            a.pathstyle == "home-unset"
+            and os.geteuid() != 0
+            and os.environ.get("REAL_HOME")
+            and os.environ.get("REAL_HOME") != os.environ.get("HOME")
+        ):
+            raise Skip(
+                "unsetting HOME on the installed target falls back to the owner's real home (container runs cover it)"
+            )
         if a.operation in (
             "explain",
             "export",
@@ -732,7 +745,8 @@ def main() -> int:
             "standalone",
         ):
             ensure_run(ctx)  # the run they work on is made from clean data, before the failure
-        perturb(ctx)
+        if a.failure != "readonly-workspace":
+            perturb(ctx)
         if a.operation in row_extra.OPS:
             row_extra.prepare(ctx)
         if a.failure in ("sigterm-resume", "sigkill-resume"):
@@ -745,6 +759,8 @@ def main() -> int:
             msg = ctrl_c_flow(ctx)
         else:
             call = tool_entry(ctx) if a.entry != "cli" else None
+            if a.failure == "readonly-workspace":
+                perturb(ctx)
             res = run_op(ctx, call)
             verdict(ctx, res)
             msg = "ok" if res.ok else "refused gracefully"

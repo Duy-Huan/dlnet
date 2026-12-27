@@ -264,7 +264,7 @@ def _static_program(node, mods, vals, params, buffers, src_fn, learned=None):
             elif isinstance(a, torch.fx.Node):
                 step(n, g, [a], value=b)
             else:
-                step(n, {"sub": "rsub", "div": "rdiv"}.get(g, g), [b], value=a)
+                step(n, {"sub": "rsub", "div": "rdiv", "pow": "rpow"}.get(g, g), [b], value=a)
         elif f in ("dropout", "identity"):
             pos[n.name] = ref_of(a0)
         elif f in (

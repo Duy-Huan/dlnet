@@ -45,7 +45,8 @@ def _neighbours(a, self_loops=False):
 
 def _masked_softmax(e, mask, dim):
     """Softmax over the masked entries; a row without any entry gives zeros (PyG: empty sum)."""
-    w = torch.softmax(e.masked_fill(~mask, -1e30), dim=dim)
+    fill = torch.finfo(e.dtype).min / 2 if e.is_floating_point() else -1e30
+    w = torch.softmax(e.masked_fill(~mask, fill), dim=dim)
     return w * mask
 
 

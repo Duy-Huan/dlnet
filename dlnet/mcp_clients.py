@@ -29,6 +29,7 @@ import contextlib
 import json
 import os
 import re
+import secrets
 import shutil
 import sys
 import urllib.parse
@@ -150,8 +151,10 @@ def _write(f: Path, text: str) -> None:
     """Atomic replace, keeping the file's permissions (these files may hold tokens)."""
     f.parent.mkdir(parents=True, exist_ok=True)
     mode = f.stat().st_mode & 0o777 if f.exists() else 0o600
-    tmp = f.with_name(f.name + ".dlnet-tmp")
-    tmp.write_text(text, encoding="utf-8")
+    tmp = f.with_name(f"{f.name}.{os.getpid()}.{secrets.token_hex(4)}.dlnet-tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+    with os.fdopen(fd, "w", encoding="utf-8") as out:
+        out.write(text)
     os.chmod(tmp, mode)
     if f.exists() and hasattr(
         os, "chown"
@@ -186,7 +189,8 @@ def _read_json(f: Path) -> dict:
     return d
 
 
-TABLE = re.compile(r"^\s*\[\s*mcp_servers\.(\"?)dlnet\1\s*\]\s*$")
+TABLE = re.compile(r"^\s*\[\s*mcp_servers\.(\"?)dlnet\1\s*\]\s*(#.*)?$")
+SUBTABLE = re.compile(r"^\s*\[\s*mcp_servers\.\"?dlnet\"?\.")
 HEADER = re.compile(r"^\s*\[")
 
 
@@ -194,7 +198,7 @@ def _toml_without(text: str) -> tuple[str, list[str]]:
     """The TOML text without the [mcp_servers.dlnet] table (and its sub-tables), and that table's lines."""
     keep, ours, inside = [], [], False
     for line in text.splitlines():
-        if TABLE.match(line) or (inside and re.match(r"^\s*\[\s*mcp_servers\.\"?dlnet\"?\.", line)):
+        if TABLE.match(line) or SUBTABLE.match(line):
             inside = True
             ours.append(line)
             continue

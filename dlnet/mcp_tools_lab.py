@@ -224,12 +224,23 @@ class LabTools:
             ]
             argv += ["--quick"] if a.get("quick") else []
         else:
-            name = Path(a["target"]).name
+            raw_target = str(a["target"])
+            if service.NAME.match(raw_target):
+                target_arg = raw_target
+            else:
+                tpath = self.ws.path(raw_target, must_exist=True)
+                if self.ws.sandbox and not self.ws.write_protected(tpath):
+                    raise ServiceError(
+                        f"{self.ws.rel(tpath)}: pack target must be in a write-protected folder (runs/, studies/, benchmarks/)",
+                        error_id="E-PATH-REFUSED",
+                    )
+                target_arg = str(tpath)
+            name = Path(raw_target).name
             folder = self._packs_path(a.get("out") or f"packs/{name}")
             argv = [
                 *service.python(),
                 "pack",
-                a["target"],
+                target_arg,
                 "--out",
                 str(folder),
                 "--workspace",
@@ -278,6 +289,14 @@ class LabTools:
                             error_id="E-PATH-REFUSED")  # fmt: skip
             if not a.get("against") or not a.get("data"):
                 raise ServiceError(f"{act} needs `against` and `data`", error_id="E-ARGS-INVALID")
+            if self.ws.sandbox:
+                for ag in a["against"]:
+                    ap = self.ws.path(ag, must_exist=True)
+                    if not self.ws.write_protected(ap):
+                        raise ServiceError(
+                            f"{self.ws.rel(ap)}: benchmark baselines must be in a write-protected folder (runs/)",
+                            error_id="E-PATH-REFUSED",
+                        )
             hp = {k: a[k] for k in benchmark.HP_KEYS if a.get(k) not in (None, "")}
             self._check_hp_epochs(hp)
             if act == "check":
@@ -312,7 +331,7 @@ class LabTools:
         return self.trials.clone(tid, hp)
 
     def tool_predict(self, a, progress, cancelled):
-        pkg = self._package(a["package"])
+        pkg = self._package(a["package"], execute=True)
         if not (pkg / "model.pt").exists():
             raise ServiceError(
                 f"{self.ws.rel(pkg)} has no trained weights (model.pt): run dlnet_train first",

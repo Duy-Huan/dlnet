@@ -193,7 +193,8 @@ def image_card(data: dict, max_images: int = 1500, seed: int = 0) -> dict:
         card["channel_correlation"] = round(cc, 3)
     if classification:
         card["position_dependence"] = round(position_dependence(X, ysub), 4)
-        if len(np.unique(ysub)) > 1 and np.bincount(ysub)[np.bincount(ysub) > 0].min() >= 3:
-            sub = rng.choice(len(X), min(len(X), 1000), replace=False)
-            card.update(separability(X[sub], ysub[sub], seed))
+        sub = rng.choice(len(X), min(len(X), 1000), replace=False)
+        ys = ysub[sub]
+        if len(np.unique(ys)) > 1 and np.bincount(ys)[np.bincount(ys) > 0].min() >= 3:
+            card.update(separability(X[sub], ys, seed))
     return card

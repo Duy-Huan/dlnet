@@ -17,6 +17,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import secrets
 import threading
 import time
 import types
@@ -503,8 +504,12 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
     def tool_plan(self, a, progress, cancelled):
         ws = self.ws
         a = {k: v for k, v in a.items() if k != "name"}
-        save = ws.root / "jobs" / f"plan-{time.strftime('%m%d%H%M%S')}-{os.getpid()}.json"
-        argv = self._design_argv(a, "plan", ws.root / "runs" / "_plan") + ["--save", str(save)]
+        tag = f"{time.strftime('%m%d%H%M%S')}-{os.getpid()}-{secrets.token_hex(4)}"
+        save = ws.root / "jobs" / f"plan-{tag}.json"
+        argv = self._design_argv(a, "plan", ws.root / "runs" / f"_plan-{tag}") + [
+            "--save",
+            str(save),
+        ]
         job = self.jobs.submit(
             "plan", argv, title=f"plan {ws.rel(Path(self._namespace(a).data))} ({a.get('budget', '5m')})",
             extra={"plan": ws.rel(save)},
@@ -534,11 +539,16 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
     def tool_leaderboard(self, a, progress, cancelled):
         return self._board(self._run_folder(a["run"]))
 
-    def _package(self, p: str) -> Path:
+    def _package(self, p: str, *, execute: bool = False) -> Path:
         pkg = self.ws.path(p, must_exist=True)
         if not (pkg / "config.yaml").exists():
             raise ServiceError(f"{self.ws.rel(pkg)} is not a package (no config.yaml); packages are the "
                                "top<k>_<name> folders of a run, see dlnet_leaderboard", error_id="E-PACKAGE-INVALID")  # fmt: skip
+        if execute and self.ws.sandbox and not self.ws.write_protected(pkg):
+            raise ServiceError(
+                f"{self.ws.rel(pkg)}: packages executed by the server must be in a write-protected folder (runs/)",
+                error_id="E-PATH-REFUSED",
+            )
         return pkg
 
     def tool_package(self, a, progress, cancelled):

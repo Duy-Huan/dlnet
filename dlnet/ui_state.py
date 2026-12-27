@@ -8,6 +8,7 @@ import os
 import secrets
 import socket
 import sys
+import threading
 from pathlib import Path
 
 from . import ports, service
@@ -47,18 +48,22 @@ def load_state() -> dict:
         return {}
 
 
+_STATE_LOCK = threading.RLock()
+
+
 def save_state(st: dict) -> None:
     """Written readable by this user only: it holds the MCP server's token."""
-    f = state_file()
-    f.parent.mkdir(parents=True, exist_ok=True)
-    tmp = f.with_name(f.name + ".tmp")
-    with contextlib.suppress(OSError):
-        tmp.unlink()  # a leftover with looser permissions must not be reused
-    # created with mode 0600 from the first byte (no window where the token is world-readable)
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as out:
-        out.write(json.dumps(st, indent=1))
-    tmp.replace(f)
+    with _STATE_LOCK:
+        f = state_file()
+        f.parent.mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(OSError):
+            f.with_name(f.name + ".tmp").unlink()
+        tmp = f.with_name(f"{f.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+        # created with mode 0600 from the first byte (no window where the token is world-readable)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            out.write(json.dumps(st, indent=1))
+        tmp.replace(f)
 
 
 MCP_DEFAULTS = {"port": ports.MCP, "lan": False, "max_jobs": 1, "max_budget": "12h", "allow_fetch": False,

@@ -140,7 +140,10 @@ class FileTools:
         return {"path": self.ws.rel(dest), "bytes": got}
 
     def tool_export(self, a, progress, cancelled):
-        pkg = self._package(a["package"])
+        from . import manifest
+
+        pkg = self._package(a["package"], execute=True)
+        manifest.verify(pkg)
         if not (pkg / "model.pt").exists():
             raise ServiceError(
                 f"{self.ws.rel(pkg)} has no trained weights (model.pt): run dlnet_train first",

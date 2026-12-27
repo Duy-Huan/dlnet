@@ -205,9 +205,25 @@ rpm() { case "$1" in -q|-qa|-qi|-ql|-qf|-V|-Va|--query|--verify|--version) comma
 
 # folders and files of the owner that DLNet (or an AI agent CLI it drives) may write
 WATCH = (
-    ".dlnet", ".config", ".claude", ".claude.json", ".codex", ".gemini", ".agents",
-    "dlnet-workspace", "dlnet-projects", ".local/share/dlnet", ".cache/dlnet",
+    ".dlnet", ".config", ".claude", ".claude.json", ".codex", ".gemini", ".agents", ".cursor",
+    "dlnet-workspace", "dlnet-projects", ".local/share/dlnet", ".cache/dlnet", ".local/bin",
+    ".local/share/applications", ".local/share/icons", "Desktop",
+    ".bashrc", ".bash_profile", ".bash_login", ".profile", ".zshrc", ".zprofile", ".zshenv",
+    ".gitconfig",
 )  # fmt: skip
+# What DLNet, a row, or an AI client config that DLNet writes can change: a change here is a FAIL.
+# Everything else in the snapshot (a desktop program of the owner) is only listed, unless its name
+# contains "dlnet". The snapshot itself stays complete, so nothing is hidden.
+WATCHED = (
+    ".dlnet", ".config/dlnet", ".cache/dlnet", ".local/share/dlnet", ".local/bin",
+    ".local/share/applications", ".local/share/icons", "Desktop",
+    "dlnet-workspace", "dlnet-projects",
+    ".bashrc", ".bash_profile", ".bash_login", ".profile", ".zshrc", ".zprofile", ".zshenv",
+    ".gitconfig", ".config/git", ".config/fish/config.fish",
+    ".claude", ".claude.json", ".codex", ".gemini", ".agents", ".cursor",
+    ".config/Code/User/mcp.json", ".config/Claude/claude_desktop_config.json",
+)  # fmt: skip
+OTHER_SHOWN = 20
 PACKAGE_FILES = ("/usr/bin/dlnet", "/opt/dlnet")
 # never treated as "changes by itself": a change here while no QA runs means a DLNet process of the
 # owner is writing, and the guard can then prove nothing
@@ -226,6 +242,24 @@ echo "#rpm $(rpm -q dlnet --qf '%{VERSION}-%{RELEASE}' 2>&1)"
 for p in __WATCH__; do
   [ -e "$p" ] || { echo "#absent $p"; continue; }
   find "$p" -printf '%p\t%y\t%s\t%T@\n' 2>/dev/null
+done
+# The folders of the AI clients can lie outside the home. Only what DLNet writes is looked at: the
+# hash of its own entry in the client config (never any other content) and its skills folders.
+cl="${CLAUDE_CONFIG_DIR:-}"
+if [ -n "$cl" ]; then cj="$cl/.claude.json"; else cl="$HOME/.claude"; cj="$HOME/.claude.json"; fi
+cx="${CODEX_HOME:-$HOME/.codex}"
+h=$(python3 -c 'import hashlib,json,sys
+try:
+    e=json.load(open(sys.argv[1])).get("mcpServers",{}).get("dlnet")
+except Exception:
+    e=None
+print("absent" if e is None else hashlib.sha256(json.dumps(e,sort_keys=True).encode()).hexdigest())' "$cj" 2>/dev/null || echo unknown)
+printf '@claude:mcpServers.dlnet\tentry\t%s\t0\n' "$h"
+h=$(awk '/^\[/{on=($0=="[mcp_servers.dlnet]"||index($0,"[mcp_servers.dlnet.")==1)} on' "$cx/config.toml" 2>/dev/null | sha256sum | cut -d' ' -f1)
+[ "$h" = "$(printf '' | sha256sum | cut -d' ' -f1)" ] && h=absent
+printf '@codex:mcp_servers.dlnet\tentry\t%s\t0\n' "$h"
+for pair in "claude:$cl" "codex:$cx"; do
+  find "${pair#*:}/skills" -maxdepth 1 -name 'dlnet*' -printf "@${pair%%:*}:skills/%f\t%y\t%s\t%T@\n" 2>/dev/null
 done
 for p in __PKGFILES__; do
   [ -e "$p" ] && find "$p" -maxdepth 1 -printf '%p\t%y\t%s\t%T@\n' 2>/dev/null
@@ -268,6 +302,40 @@ def compare(
         what = "added" if a is None else "removed" if b is None else "changed"
         diffs.append(f"{what}: {key}" + (f" ({a} -> {b})" if what == "changed" else ""))
     return diffs
+
+
+def home_relative(paths, home: str) -> list[str]:
+    """The entries of `paths` that lie below `home`, relative to it (the owner's CLAUDE_CONFIG_DIR
+    and CODEX_HOME are watched too when they are inside the home)."""
+    base = home.rstrip("/") + "/"
+    return [p[len(base) :].rstrip("/") for p in paths if p and p.startswith(base) and p != base]
+
+
+def is_watched(key: str, watched: tuple[str, ...] = ()) -> bool:
+    if key.startswith("#") or "dlnet" in key.lower():
+        return True
+    return any(key == w or key.startswith(w + "/") for w in (*WATCHED, *watched))
+
+
+def compare_split(
+    before: dict[str, str],
+    after: dict[str, str],
+    ignore: tuple[str, ...] = (),
+    watched: tuple[str, ...] = (),
+) -> tuple[list[str], list[str]]:
+    """`(failing, other)`: the differences in a watched path or in a path named `dlnet` (a FAIL),
+    and the differences made by other programs (listed, never a FAIL)."""
+    failing: list[str] = []
+    other: list[str] = []
+    for line in compare(before, after, ignore):
+        key = line.split(": ", 1)[1].split(" (")[0]
+        (failing if is_watched(key, watched) else other).append(line)
+    return failing, other
+
+
+def other_metrics(other: list[str]) -> dict:
+    paths = [o.split(": ", 1)[1].split(" (")[0] for o in other[:OTHER_SHOWN]]
+    return {"other_changes": len(other), "other_paths": paths}
 
 
 def owner_script() -> str:

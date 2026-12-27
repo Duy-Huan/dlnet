@@ -255,7 +255,7 @@ def test_setup_failure_modes(home, monkeypatch):
     _fake(monkeypatch, probe=cpu)
     with pytest.raises(envsetup.EnvError, match="does not see the device"):
         envsetup.setup(log=lambda m: None)
-    assert (home / envsetup.MARKER).exists()  # the install happened and is recorded
+    assert not (home / envsetup.MARKER).exists()  # BUG-118: unverified env is not marked ready
 
 
 def test_setup_success_on_gpu_and_matmul_check(home, monkeypatch):
