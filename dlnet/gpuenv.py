@@ -270,7 +270,9 @@ def setup(wheel: str = "auto", index_url: str | None = None, dry_run: bool = Fal
         )
     done = _done_of(d)
     marker = d / MARKER
-    if python_of(d).exists() and envsetup._run([vpy, "-c", "pass"], env=_clean_env())[0] != 0:
+    if ({"step": "venv"} in done and not python_of(d).exists()) or (
+        python_of(d).exists() and envsetup._run([vpy, "-c", "pass"], env=_clean_env())[0] != 0
+    ):
         log(f"[env] the interpreter of {d} is broken: rebuilding the folder DLNet made")
         shutil.rmtree(d)
         done = []

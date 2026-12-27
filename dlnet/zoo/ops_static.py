@@ -23,7 +23,8 @@ STATIC_UNARY = {"exp": torch.exp, "sigmoid": torch.sigmoid, "log": torch.log, "l
                 "abs": torch.abs, "sqrt": torch.sqrt, "neg": torch.neg, "tanh": torch.tanh, "relu": torch.relu,
                 "contiguous": lambda t: t.contiguous(), "float": lambda t: t.float(), "long": lambda t: t.long()}  # fmt: skip
 STATIC_BINARY = {"add": torch.add, "sub": torch.sub, "mul": torch.mul, "div": torch.div, "pow": torch.pow,
-                 "rsub": lambda a, b: b - a, "rdiv": lambda a, b: b / a, "matmul": torch.matmul}  # fmt: skip
+                 "rsub": lambda a, b: b - a, "rdiv": lambda a, b: b / a, "rpow": lambda a, b: torch.pow(b, a),
+                 "matmul": torch.matmul}  # fmt: skip
 
 
 def _idx(spec, vals=()):

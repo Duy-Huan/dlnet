@@ -595,15 +595,16 @@ def rebuilt_table(pack: dict, folder: Path) -> tuple[dict, dict, list[str], bool
     from dlnet import benchmark  # needs DLNet: the statistics are not copied into the pack
 
     info = pack["benchmark"]
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", info["name"]) or "benchmark"
     with tempfile.TemporaryDirectory(prefix="dlnet-table-") as tmp:
         root = Path(tmp)
-        again = root / benchmark.DIR / info["name"]
+        again = root / benchmark.DIR / safe
         again.mkdir(parents=True)
         shutil.copy2(folder / "benchmark" / "state.json", again / "state.json")
         views = info["views"]
         ws = SimpleNamespace(root=root, rel=lambda path: str(Path(path).relative_to(root)))
         shim = SimpleNamespace(ws=ws, get=lambda tid: dict(views[tid]))
-        benchmark.Benchmarks(shim).export(info["name"])
+        benchmark.Benchmarks(shim).export(safe)
         stored = json.loads((folder / "benchmark" / "benchmark.json").read_text(encoding="utf-8"))
         built = json.loads((again / "benchmark.json").read_text(encoding="utf-8"))
         text = [

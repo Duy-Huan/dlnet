@@ -9119,3 +9119,532 @@ def test_bug_097_predict_refuses_a_file_that_is_no_table_in_one_line(
     with pytest.raises(SystemExit) as e:
         inference.prepare_input({"preprocess": pre}, {}, str(new))
     assert says in str(e.value) and str(e.value).count(str(new)) == 1
+
+
+# --------------------------- BUG-098..102: sandbox & UI write-protection security fixes
+
+
+def test_bug_098_sandbox_refuses_client_writable_package_execution(tmp_path):
+    """Was: sandboxed MCP executed packages from client-writable folders (data/) without write_protected check."""
+    from dlnet import mcp_tools, service, trials
+
+    pkg = tmp_path / "data" / "p"
+    pkg.mkdir(parents=True)
+    (pkg / "config.yaml").write_text("{}\n")
+    (pkg / "model.pt").write_text("x")
+    (pkg / "train.py").write_text("print('x')\n")
+    (pkg / "predict.py").write_text("print('x')\n")
+    svc = mcp_tools.Service(tmp_path, sandbox=True)
+    with pytest.raises(service.ServiceError) as e:
+        svc._package("data/p", execute=True)
+    assert e.value.error_id == "E-PATH-REFUSED"
+    with pytest.raises(service.ServiceError) as e2:
+        svc.tool_export({"package": "data/p", "data": "data/p/config.yaml"}, None, None)
+    assert e2.value.error_id == "E-PATH-REFUSED"
+    with pytest.raises(service.ServiceError) as e3:
+        svc.tool_predict({"package": "data/p", "data": "data/p/config.yaml"}, None, None)
+    assert e3.value.error_id == "E-PATH-REFUSED"
+    ws = service.Workspace(tmp_path, sandbox=True)
+    tr = trials.Trials(ws, service.Jobs(ws, 1))
+    with pytest.raises(service.ServiceError) as e4:
+        tr.start("data/p", "data/p/config.yaml", {}, "local")
+    assert e4.value.error_id == "E-PATH-REFUSED"
+    tr.jobs.shutdown()
+
+
+def test_bug_099_sandbox_refuses_client_modified_example_run(tmp_path):
+    """Was: sandboxed dlnet_example(action='run') executed arbitrary client-written example.py or code notebooks."""
+    from dlnet import mcp_tools, service
+    from dlnet.mcp_tools_example import _check_shipped_example
+
+    ws = service.Workspace(tmp_path, sandbox=True)
+    d = tmp_path / "data" / "ex"
+    d.mkdir(parents=True)
+    (d / "example.py").write_text("print('rce')\n")
+    svc = mcp_tools.Service(tmp_path, sandbox=True)
+    with pytest.raises(service.ServiceError) as e:
+        svc._example_run({"path": "data/ex"}, None, None)
+    assert e.value.error_id == "E-PATH-REFUSED"
+    # code cell in modified notebook is refused; empty notebook or bad json refused when code/corrupt
+    (d / "example.py").unlink()
+    (d / "example.ipynb").write_text(
+        json.dumps(
+            {"cells": [{"cell_type": "code", "source": ["1+1"]}], "metadata": {}, "nbformat": 4}
+        )
+    )
+    with pytest.raises(service.ServiceError) as e2:
+        _check_shipped_example(d, ws)
+    assert e2.value.error_id == "E-PATH-REFUSED"
+    (d / "example.ipynb").write_text("not-json")
+    with pytest.raises(service.ServiceError):
+        _check_shipped_example(d, ws)
+    (d / "example.ipynb").write_text(json.dumps({"cells": [], "metadata": {}, "nbformat": 4}))
+    _check_shipped_example(d, ws)  # empty notebook has no code cells: allowed
+
+
+def test_bug_100_sandbox_refuses_client_writable_pack_target(tmp_path):
+    """Was: dlnet_pack(action='build') passed target directly without ws.path or write_protected check."""
+    from dlnet import mcp_tools, service
+
+    pwn = tmp_path / "data" / "pwn"
+    pwn.mkdir(parents=True)
+    (pwn / "leaderboard.json").write_text('{"top_k": []}')
+    svc = mcp_tools.Service(tmp_path, sandbox=True)
+    with pytest.raises(service.ServiceError) as e:
+        svc.tool_pack({"action": "build", "target": "data/pwn", "out": "packs/pwn"}, None, None)
+    assert e.value.error_id == "E-PATH-REFUSED"
+
+
+def test_bug_101_sandbox_refuses_client_writable_benchmark_against(tmp_path):
+    """Was: dlnet_benchmark checked write_protected on model but not on against packages."""
+    import types
+
+    from dlnet import benchmark, mcp_tools, service
+
+    mod = tmp_path / "models"
+    mod.mkdir()
+    (mod / "m.py").write_text("import torch.nn as nn\nclass Net(nn.Module):\n pass\n")
+    fake = tmp_path / "data" / "fake_pkg"
+    fake.mkdir(parents=True)
+    (fake / "config.yaml").write_text("{}\n")
+    (fake / "train.py").write_text("print('rce')\n")
+    (tmp_path / "data" / "d.csv").write_text("a,y\n1,0\n")
+    svc = mcp_tools.Service(tmp_path, sandbox=True)
+    with pytest.raises(service.ServiceError) as e:
+        svc.tool_benchmark(
+            {
+                "action": "check",
+                "model": ["models/m.py:Net"],
+                "against": ["data/fake_pkg"],
+                "data": "data/d.csv",
+            },
+            None,
+            None,
+        )
+    assert e.value.error_id == "E-PATH-REFUSED"
+    ws = service.Workspace(tmp_path, sandbox=True)
+    bm = benchmark.Benchmarks(types.SimpleNamespace(ws=ws))
+    with pytest.raises(service.ServiceError) as e2:
+        bm._package(fake)
+    assert e2.value.error_id == "E-PATH-REFUSED"
+
+
+def test_bug_102_ui_put_rejects_dotdot_escape_from_data(tmp_path):
+    """Was: UI PUT /files/data/../models/x.py checked raw rel.startswith('data/') before resolving '..'."""
+    import threading
+    import urllib.error
+    import urllib.request
+
+    from dlnet import ui_server
+
+    srv = ui_server.make_server(tmp_path, port=0)
+    app = srv.app
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        port = srv.server_address[1]
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/files/data/..%2Fmodels/injected.py",
+            data=b"print(1)\n",
+            method="PUT",
+            headers={"X-DLNet-Token": app.token, "Content-Length": "9"},
+        )
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(req)
+        assert e.value.code == 400
+        assert not (tmp_path / "models" / "injected.py").exists()
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+# --------------------------- BUG-103..110: Core ML, data leakage & inference fixes
+
+
+def test_bug_103_gan_data_scales_using_train_split_only(tmp_path):
+    """Was: gan_data.load computed min/max over the full array before splitting, leaking test extrema."""
+    from dlnet import gan_data
+
+    rng = np.random.default_rng(0)
+    X = rng.uniform(0, 1, (10, 8, 8, 1)).astype(np.float32)
+    perm = np.random.default_rng(0).permutation(10)
+    X_mod = X.copy()
+    X_mod[perm[8]] = 1000.0
+    p1, p2 = tmp_path / "a.npz", tmp_path / "b.npz"
+    np.savez(p1, X=X)
+    np.savez(p2, X=X_mod)
+    d1, d2 = gan_data.load(str(p1), seed=0), gan_data.load(str(p2), seed=0)
+    assert torch.allclose(d1["train"], d2["train"])
+
+
+def test_bug_104_nan_predictions_and_scores_never_win_ranking():
+    """Was: anomaly_metrics returned 0.5 on NaN, evaluate ignored NaN logits, and objectives.order let NaN win."""
+    import math
+
+    from dlnet import objectives
+
+    m = core.anomaly_metrics(np.array([0, 0, 1, 1]), [np.nan] * 4)
+    assert math.isnan(m["auroc"]) and math.isnan(m["score"])
+
+    # Trainer.evaluate with a NaN-producing model returns NaN score
+    class NanNet(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.p = torch.nn.Parameter(torch.ones(1))
+
+        def forward(self, x):
+            return torch.full((len(x), 2), float("nan"))
+
+    data = {
+        "Xtr": torch.zeros(4, 2),
+        "ytr": torch.zeros(4, dtype=torch.long),
+        "Xva": torch.zeros(4, 2),
+        "yva": torch.zeros(4, dtype=torch.long),
+        "y_raw": {"va": np.array([0, 0, 1, 1])},
+        "task": "classification",
+        "primary": "accuracy",
+    }
+    tr = core.Trainer(NanNet(), data, lr=1e-3, wd=0.0, batch=4, device="cpu")
+    ev = tr.evaluate("va")
+    assert math.isnan(ev["score"]) and tr.last_pred is None
+    # objectives.order and pareto_front rank NaN last and exclude from front
+    entries = [({"params": 1000}, float("nan")), ({"params": 2000}, 0.95), ({"params": 500}, 0.90)]
+    for obj in ("accuracy", "params", "flops", "balanced", "pareto"):
+        ord_ = objectives.order(entries, objective=obj)
+        assert ord_[-1] == 0, (obj, ord_)
+    assert 0 not in objectives.pareto_front(entries)
+    assert not objectives.dominates((float("nan"), 1.0), (0.5, 2.0))
+    assert objectives.dominates((0.5, 2.0), (float("nan"), 1.0))
+
+
+def test_bug_105_and_106_array_data_finish_and_forecast_spread():
+    """Was: array_data._finish crashed on multilabel and multi-output regression; build_forecast used std+1e-6."""
+    from dlnet import array_data
+
+    X = np.random.default_rng(0).standard_normal((20, 8, 3)).astype(np.float32)
+    ym = np.random.default_rng(0).integers(0, 2, (20, 3))
+    dm = array_data.build_points(X, ym, "multilabel", seed=0)
+    assert dm["out_dim"] == 3 and dm["primary"] == "f1_macro"
+    yr = np.random.default_rng(0).standard_normal((20, 3)).astype(np.float32)
+    dr = array_data.build_points(X, yr, "regression", seed=0)
+    assert dr["out_dim"] == 3 and dr["y_std"].shape == (3,)
+    s = (np.sin(np.linspace(0, 20, 200)) * 1e-9).astype(np.float32)
+    df = array_data.build_forecast(s, lookback=8, horizon=4, seed=0)
+    assert df["y_std"] < 1e-8 and abs(float(df["ytr"].std()) - 1.0) < 0.2
+
+
+def test_bug_107_and_108_datacard_and_profile_tiny_datasets():
+    """Was: image_card checked class counts before subsampling; twonn crashed on n_train < 3."""
+    import math
+
+    from dlnet import datacard, profile
+
+    X = np.random.default_rng(0).standard_normal((1500, 3, 16, 16)).astype(np.float32)
+    y = np.zeros(1500, dtype=np.int64)
+    y[:3] = 1
+    c = datacard.image_card(
+        {"Xtr": torch.from_numpy(X), "y_raw": {"tr": y}, "task": "classification"}, seed=1
+    )
+    assert not any(isinstance(v, float) and math.isnan(v) for v in c.values())
+    assert math.isnan(profile.twonn_intrinsic_dim(np.zeros((2, 3), dtype=np.float32)))
+
+
+def test_bug_109_sampling_noise_and_compare_diffusion_alignment(monkeypatch):
+    """Was: sampling_noise returned 0 for auroc/f1_macro; compare_diffusion misaligned failed runs."""
+    import time
+    import types
+
+    from dlnet import objectives, search
+
+    for m in ("auroc", "f1_macro", "average_precision"):
+        assert search.sampling_noise(0.85, m, 100) > 0
+        assert m in objectives.BOUNDED
+    calls = {"n": 0}
+
+    def fake_eval_runs(cfg, folds, build_fn, epochs, n_runs, deadline, **kw):
+        calls["n"] += 1
+        ran = kw.get("ran")
+
+        def row(psnr, sam=2.0):
+            return {"psnr": psnr, "ssim": 0.9, "sam": sam, "ergas": 1.0, "rmse": 0.1}
+
+        if calls["n"] == 1:
+            if ran is not None:
+                ran.extend([1, 2])
+            return [30.0, 31.0], [row(30.0), row(31.0)], 1.0, 0
+        if ran is not None:
+            ran.extend([0, 1, 2])
+        return [20.0, 29.0, 30.0], [row(20.0, 3.0), row(29.0), row(30.0)], 1.0, 0
+
+    monkeypatch.setattr(search, "eval_runs", fake_eval_runs)
+    monkeypatch.setattr(
+        search,
+        "_new_trainer",
+        lambda *a, **kw: types.SimpleNamespace(
+            probe_epoch_seconds=lambda: 0.01, epochs_done=0, eval_cost=lambda *_: 0.01
+        ),
+    )
+    folds = [{"yva": torch.zeros(4), "yte": torch.zeros(4)}]
+    results = [
+        {"cfg": {"family": "base"}, "epochs": 2, "val_mean": 29.0},
+        {"cfg": {"family": "diff", "diffusion": {"steps": 4}}, "epochs": 2, "val_mean": 30.0},
+    ]
+    res = search.compare_diffusion(
+        results, [], folds, None, time.time() + 60, runs=3, log=lambda *_: None
+    )
+    assert res["runs"] == 2 and abs(res["paired_test_psnr"]["diff"] - 1.0) < 1e-6
+
+
+def test_bug_110_inference_graph_checks_feature_count_before_norm(tmp_path):
+    """Was: graph prepare_input normalized before checking Xn.shape[2] == f, crashing or broadcasting 1->f."""
+    from dlnet import inference
+
+    p = tmp_path / "g.npz"
+    meta = {"preprocess": {"type": "graph", "features": 4, "mean": [0.0] * 4, "std": [1.0] * 4}}
+    cfg = {"data": {"shape": [5, 4]}}
+    for cols in (3, 1):
+        np.savez(p, X=np.ones((2, 5, cols), np.float32), A=np.zeros((2, 5, 5), np.float32))
+        with pytest.raises(SystemExit) as e:
+            inference.prepare_input(meta, cfg, str(p))
+        assert f"have {cols} columns" in str(e.value)
+
+
+# --------------------------- BUG-111..115: Pack, Private & Benchmark wrapper fixes
+
+
+def test_bug_111_to_115_pack_private_cli_and_benchmark_wrapper(tmp_path):
+    """Was: pack_verify crashed on <user> in name, find_files fallback dead, win JSON path leaked, pack_cli uncaught, _arguments collided."""
+    import types
+
+    from dlnet import benchmark_wrapper as bw
+    from dlnet import pack, pack_cli, pack_private, service
+
+    # BUG-112: renamed single file fallback works even when bases is non-empty
+    f = tmp_path / "iris_v1.csv"
+    f.write_text("x,y\n1,0\n")
+    found = pack.find_files({"data": "iris.csv"}, [f], [tmp_path / "missing"])
+    assert found["data"] == f.resolve()
+    # BUG-113: Windows path escaped in JSON is scrubbed and detected
+    priv = pack_private.Private()
+    priv.add(r"C:\Users\win\work", "<home>")
+    j = json.dumps({"path": r"C:\Users\win\work\data.csv"})
+    assert "<home>" in priv.clean(j, ".json") and "Users" not in priv.clean(j, ".json")
+    # BUG-114: pack_cli converts BadZipFile and PackError to ServiceError
+    bad = tmp_path / "bad.txt"
+    bad.write_text("not a zip")
+    for target in (str(bad), str(tmp_path)):
+        ns = types.SimpleNamespace(
+            targets=["verify", target], data=None, quick=True, device="cpu", report=None, json=False
+        )
+        with pytest.raises(service.ServiceError):
+            pack_cli.run(ns)
+
+    # BUG-115: _arguments passes POSITIONAL_OR_KEYWORD as kwargs so --model-arg at pos 0 does not collide
+    class Net(torch.nn.Module):
+        def __init__(self, width, in_features, out_features):
+            super().__init__()
+            self.fc = torch.nn.Linear(in_features, out_features)
+
+    orig = bw._user
+    bw._user = lambda: {"args": {"width": 64}, "callable": "m.py:Net"}
+    try:
+        pos, kw = bw._arguments(Net, 4, 2, (4,))
+        net = Net(*pos, **kw)
+        assert net.fc.in_features == 4 and net.fc.out_features == 2
+    finally:
+        bw._user = orig
+
+
+# --------------------------- BUG-116..120: Sweep, GPU env & concurrency fixes
+
+
+def test_bug_116_sweep_readonly_and_deleted_trial(tmp_path):
+    """Was: sweep list/show advanced running sweeps and killed trials; deleting a trial broke sweep list/show."""
+    from dlnet import colab, service, sweep, trials
+
+    ws = service.Workspace(tmp_path)
+    jobs = service.Jobs(ws, 1)
+    sw = sweep.Sweeps(trials.Trials(ws, jobs, colab.ColabService(ws.root)))
+    sd = sw.dir / "sw-261227-000000-abcd"
+    sd.mkdir(parents=True)
+    (sd / "sweep.json").write_text(
+        json.dumps(
+            {
+                "id": "sw-261227-000000-abcd",
+                "title": "t",
+                "created": 0,
+                "status": "running",
+                "backends": ["local"],
+                "mode": "grid",
+                "packages": ["runs/r/p"],
+                "data": "data/d.csv",
+                "local_slots": 1,
+                "promote_best": False,
+                "items": [
+                    {
+                        "package": "runs/r/p",
+                        "hparams": {},
+                        "trial": "tr-261227-000000-dead",
+                        "backend": "local",
+                        "error": None,
+                    },
+                    {
+                        "package": "runs/r/p",
+                        "hparams": {"lr": 0.01},
+                        "trial": None,
+                        "backend": None,
+                        "error": None,
+                    },
+                ],
+            }
+        )
+    )
+    try:
+        g = sw.get("sw-261227-000000-abcd", advance=False)
+        assert g["items"][0]["status"] == "deleted" and g["items"][1]["status"] == "pending"
+        assert len(sw.listing(advance=False)) == 1
+    finally:
+        jobs.shutdown()
+
+
+def test_bug_117_and_118_gpuenv_broken_python_and_envsetup_verify(tmp_path, monkeypatch):
+    """Was: gpuenv skipped rebuild when bin/python was missing; envsetup wrote marker before verification."""
+    import shutil
+    import types
+
+    from dlnet import envsetup, gpuenv
+
+    d = tmp_path / "gpu"
+    d.mkdir()
+    (d / gpuenv.MARKER).write_text('{"dlnet": "2.19.0"}')
+    # gpuenv rebuilds when bin/python is absent even though marker recorded venv step
+    rebuilt = []
+    monkeypatch.setattr(gpuenv, "env_dir", lambda: d)
+    monkeypatch.setattr(
+        envsetup, "scan", lambda: {"kind": "cuda", "gpus": [{"name": "RTX"}], "torch": "2.15.0"}
+    )
+    monkeypatch.setattr(
+        envsetup,
+        "plan",
+        lambda sc, *a, **kw: {
+            "gpu_wheel": True,
+            "wheel": "cu134",
+            "torch": "2.15.0",
+            "index": "https://x",
+            "reason": "ok",
+        },
+    )
+    monkeypatch.setattr(shutil, "disk_usage", lambda *_: types.SimpleNamespace(free=50 * 1024**3))
+    monkeypatch.setattr(gpuenv, "wheel_spec", lambda *_: "dlnet")
+    monkeypatch.setattr(
+        gpuenv,
+        "_step",
+        lambda name, cmd, log: (
+            rebuilt.append(name) or (_ for _ in ()).throw(envsetup.EnvError("stop"))
+        ),
+    )
+    with pytest.raises(envsetup.EnvError, match="stop"):
+        gpuenv.setup(check=False)
+    assert rebuilt == ["venv"]
+
+    # envsetup does not write MARKER when _matmul fails
+    tdir = tmp_path / "env"
+    monkeypatch.setattr(envsetup, "installed_program", lambda: False)
+    monkeypatch.setattr(envsetup, "env_dir", lambda: tdir)
+    monkeypatch.setattr(
+        envsetup,
+        "probe_torch",
+        lambda *a, **kw: {"available": True, "version": "2.15.0+cu134", "devices": ["RTX"]},
+    )
+    monkeypatch.setattr(envsetup, "_already_good", lambda *a, **kw: False)
+    monkeypatch.setattr(envsetup, "_run", lambda *a, **kw: (0, "ok"))
+    monkeypatch.setattr(envsetup, "_matmul", lambda *a, **kw: False)
+    with pytest.raises(envsetup.EnvError, match="matrix product"):
+        envsetup.setup(check=False)
+    assert not (tdir / envsetup.MARKER).exists()
+
+
+def test_bug_119_and_120_concurrent_ui_state_and_codex_toml(tmp_path, monkeypatch):
+    """Was: save_state raced on fixed .tmp; _toml_without missed commented header and standalone subtable."""
+    import threading
+
+    from dlnet import mcp_clients, ui_state
+
+    monkeypatch.setenv("DLNET_UI_STATE", str(tmp_path / "ui.json"))
+    errs = []
+
+    def worker(i):
+        try:
+            for j in range(10):
+                ui_state.save_state({"i": i, "j": j})
+        except OSError as e:
+            errs.append(e)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errs and json.loads((tmp_path / "ui.json").read_text())
+
+    toml = '[other]\na = 1\n[mcp_servers.dlnet] # managed\nurl = "http://127.0.0.1:8781/mcp"\n[mcp_servers.dlnet.http_headers]\nAuthorization = "x"\n'
+    rest, ours = mcp_clients._toml_without(toml)
+    assert "mcp_servers.dlnet" not in rest and len(ours) == 4
+    rest2, ours2 = mcp_clients._toml_without(
+        '[mcp_servers.dlnet.http_headers]\nAuthorization = "x"\n'
+    )
+    assert "mcp_servers.dlnet" not in rest2 and len(ours2) == 2
+
+
+# --------------------------- BUG-121..125: Zoo, Tensor LoRA & Paper Import fixes
+
+
+def test_bug_121_to_125_lora_zoo_and_paper_import():
+    """Was: TensorLoRA ignored dtype/device; TransformerConv overflowed fp16; rpow wrong; SDTA/SGFormer NaN; draft YAML."""
+    import yaml
+
+    from dlnet.paper_import import card, rebuild_check
+    from dlnet.tensor_lora import apply_tensor_lora, merge_tensor_lora
+    from dlnet.zoo import OPS
+    from dlnet.zoo.ops_graph2 import full_attention_conv
+    from dlnet.zoo.ops_pyg import TransformerConv
+
+    # BUG-121: dtype preserved through apply + merge
+    m = torch.nn.Sequential(torch.nn.Linear(8, 8).double())
+    apply_tensor_lora(m, fmt="lora", rank=2)
+    assert m[0].A.dtype == torch.float64 and m[0].B.dtype == torch.float64
+    merge_tensor_lora(m)
+    assert m[0].weight.dtype == torch.float64
+
+    # BUG-122: TransformerConv under fp16 with isolated node produces finite output
+    tc = TransformerConv(n=3, i=4, o=4, heads=2, concat=True, beta=False).half()
+    h = torch.randn(1, 3, 4, dtype=torch.float16)
+    a = torch.tensor([[[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 0.0]]], dtype=torch.float16)
+    out = tc.nodes(h, a)
+    assert torch.isfinite(out).all()
+
+    # BUG-123: scalar ** param (rpow) rebuilds accurately
+    class PowMod(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.p = torch.nn.Parameter(torch.tensor([1.0, 2.0, 3.0, 4.0]))
+            self.fc = torch.nn.Linear(4, 2)
+
+        def forward(self, x):
+            return self.fc(x * (2.0**self.p))
+
+    res = rebuild_check(PowMod().eval(), "vec", [4], classes=2)
+    assert res["level"] == "B" and res["max_abs_diff"] < 1e-5
+
+    # BUG-124: SDTABlock rejects c=4, scales=3 at build time; SGFormer finite on zero q
+    with pytest.raises(ValueError, match="sdta_block"):
+        OPS["sdta_block"].build(
+            (4, 8, 8), "map", scales=3, heads=4, expand=2.0, pos_emb=False, ls=1e-6
+        )
+    sg = full_attention_conv(
+        torch.zeros(1, 4, 2, 8), torch.randn(1, 4, 2, 8), torch.randn(1, 4, 2, 8)
+    )
+    assert torch.isfinite(sg).all()
+
+    # BUG-125: _flow quotes YAML strings with ': '
+    assert yaml.safe_load(f"name: {card._flow('MyNet: v1')}") == {"name": "MyNet: v1"}

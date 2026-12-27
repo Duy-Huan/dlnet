@@ -146,7 +146,15 @@ def sampling_noise(score: float, primary: str, n: int) -> float:
     (audit S4). n = number of validation samples (images for dense tasks: pixels are correlated).
     """
     n = max(int(n), 1)
-    if primary in ("accuracy", "balanced_accuracy", "miou", "kappa"):
+    if primary in (
+        "accuracy",
+        "balanced_accuracy",
+        "miou",
+        "kappa",
+        "f1_macro",
+        "auroc",
+        "average_precision",
+    ):
         p = min(max(score, 0.01), 0.99)
         return float((p * (1 - p) / n) ** 0.5)
     if primary == "neg_rmse":
@@ -804,17 +812,21 @@ def compare_diffusion(results, trace, folds, build_fn, deadline, runs=3, cache=N
     scored = {}
     for name, cfg in (("diffusion", dcfg), ("baseline", base["cfg"])):
         failed: list = []
+        ran: list[int] = []
         vals, tests, secs, _ = eval_runs(cfg, folds, build_fn, epochs, runs, deadline, cache=cache,
                                          run_cost=run_cost if name == "diffusion" else 0.0,
-                                         failed=failed)  # fmt: skip
+                                         failed=failed, ran=ran)  # fmt: skip
         if not vals:
             return {**out, "status": "skipped", "reason": f"{name}: no run finished ({failed})"}
-        scored[name] = (vals, tests)
+        scored[name] = (vals, tests, ran)
         out[name] = {"family": cfg["family"], "params": cfg.get("params"), "runs": len(vals),
                      "seconds": round(secs, 1), "val": _stat([{"s": v} for v in vals], "s"),
                      "test": {k: _stat(tests, k) for k in COMPARE_KEYS}}  # fmt: skip
-    (vd, td), (vb, tb) = scored["diffusion"], scored["baseline"]
-    n = min(len(vd), len(vb))
+    (_vd, td, rd), (_vb, tb, rb) = scored["diffusion"], scored["baseline"]
+    td_by = dict(zip(rd, td, strict=True))
+    tb_by = dict(zip(rb, tb, strict=True))
+    common = [i for i in rd if i in tb_by]
+    n = len(common)
     n_val, n_test = len(folds[0]["yva"]), len(folds[0]["yte"])
     d_val, d_test = out["diffusion"]["val"], out["diffusion"]["test"]["psnr"]
     b_val, b_test = out["baseline"]["val"], out["baseline"]["test"]["psnr"]
@@ -826,7 +838,7 @@ def compare_diffusion(results, trace, folds, build_fn, deadline, runs=3, cache=N
     out.update(runs=n, psnr_val_diff=round(dv, 4), psnr_test_diff=round(dt, 4),
                noise_val=round(nv, 4), noise_test=round(nt, 4),
                sam_test_diff=round(out["diffusion"]["test"]["sam"]["mean"] - out["baseline"]["test"]["sam"]["mean"], 4),
-               paired_test_psnr=stats.paired([t["psnr"] for t in td[:n]], [t["psnr"] for t in tb[:n]]))  # fmt: skip
+               paired_test_psnr=stats.paired([td_by[i]["psnr"] for i in common], [tb_by[i]["psnr"] for i in common]))  # fmt: skip
     if n < 3:
         verdict = "indicative only: fewer than 3 runs"
     elif dv > nv and dt > nt:

@@ -271,8 +271,8 @@ def _polynormer(dims, kind, hidden, heads, local_layers, global_layers, dropout)
 def full_attention_conv(qs, ks, vs):
     """SGFormer full_attention_conv for one graph per batch item: q, k normalised by their norm over
     the graph, (1 + q k^T / N) style linear attention with the +N v and +N terms."""
-    qs = qs / torch.linalg.vector_norm(qs, dim=(1, 2, 3), keepdim=True)
-    ks = ks / torch.linalg.vector_norm(ks, dim=(1, 2, 3), keepdim=True)
+    qs = qs / torch.linalg.vector_norm(qs, dim=(1, 2, 3), keepdim=True).clamp_min(1e-12)
+    ks = ks / torch.linalg.vector_norm(ks, dim=(1, 2, 3), keepdim=True).clamp_min(1e-12)
     n = qs.shape[1]
     kvs = torch.einsum("blhm,blhd->bhmd", ks, vs)
     num = torch.einsum("bnhm,bhmd->bnhd", qs, kvs) + n * vs

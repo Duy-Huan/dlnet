@@ -5,12 +5,49 @@ Actions: `list`, `show`, `copy`, `import`, `check`, `run`, `status`, `results`, 
 
 from __future__ import annotations
 
+import hashlib
+import json
 import shutil
+from pathlib import Path
 from typing import Any
 
 from . import service
 from .notebook import catalog, check, runner
 from .service import ServiceError
+
+
+def _shipped_hashes() -> set[str]:
+    hashes: set[str] = set()
+    for ex in catalog.list_examples():
+        for p in ex.path.rglob("*"):
+            if p.is_file() and p.suffix in (".py", ".ipynb"):
+                hashes.add(hashlib.sha256(p.read_bytes()).hexdigest())
+    return hashes
+
+
+def _check_shipped_example(folder: Path, ws: Any) -> None:
+    allowed = _shipped_hashes()
+    files = [folder] if folder.is_file() else [p for p in folder.rglob("*") if p.is_file()]
+    for p in files:
+        if p.suffix == ".py":
+            if hashlib.sha256(p.read_bytes()).hexdigest() not in allowed:
+                raise ServiceError(
+                    f"{ws.rel(p)}: refusing to run client-modified code in sandbox mode",
+                    error_id="E-PATH-REFUSED",
+                )
+        elif p.suffix == ".ipynb":
+            raw = p.read_bytes()
+            if hashlib.sha256(raw).hexdigest() not in allowed:
+                try:
+                    nb = json.loads(raw.decode("utf-8"))
+                    code_cells = [c for c in nb.get("cells") or [] if c.get("cell_type") == "code"]
+                except (ValueError, UnicodeDecodeError):
+                    code_cells = [1]
+                if code_cells:
+                    raise ServiceError(
+                        f"{ws.rel(p)}: refusing to run client-modified notebook in sandbox mode",
+                        error_id="E-PATH-REFUSED",
+                    )
 
 
 class ExampleTools:
@@ -94,6 +131,8 @@ class ExampleTools:
 
     def _example_run(self, a: dict[str, Any], progress: Any, cancelled: Any) -> dict[str, Any]:
         folder = self.ws.path(self._need_str(a, "path"), must_exist=True)
+        if self.ws.sandbox and not self.ws.write_protected(folder):
+            _check_shipped_example(folder, self.ws)
         timeout = int(a.get("timeout", 600))
         cmd = [
             *service.python(),

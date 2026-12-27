@@ -105,7 +105,11 @@ def _arguments(obj, in_dim: int, out_dim: int, shape) -> tuple[list, dict]:
             if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD) and p.name not in given
         ]
         if len(free) >= 2:
-            positional = [in_dim, out_dim]
+            if all(p.kind is p.POSITIONAL_OR_KEYWORD for p in free[:2]):
+                kwargs[free[0].name] = in_dim
+                kwargs[free[1].name] = out_dim
+            else:
+                positional = [in_dim, out_dim]
     missing = [
         p.name for p in params.values()
         if p.default is p.empty and p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)

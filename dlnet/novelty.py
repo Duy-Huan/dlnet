@@ -355,8 +355,10 @@ def get_index(ws, meta_store=None, papers=None, write: bool = True) -> Index:
         sections[name] = {"hash": h, "info": info, "entries": entries}
         rebuilt.append(name)
     if write and (rebuilt or set(old) != set(sections)):
+        import secrets as _secrets
+
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.{_secrets.token_hex(4)}.tmp")
         tmp.write_text(json.dumps({"form": FORM, "sections": sections}, sort_keys=True, separators=(",", ":")),
                        encoding="utf-8")  # fmt: skip
         tmp.replace(path)

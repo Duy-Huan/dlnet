@@ -143,11 +143,11 @@ def prepare_input(meta, cfg, path, msi=None):
         n = (keys.get("shape") or Xn.shape[1:])[0]  # the nodes of a graph
         _expect(Xn.ndim == 3 and Xn.shape[1] == n and A.shape == (len(Xn), n, n), path,
                 f"node features (N, {n}, {f}) with A (N, {n}, {n})", f"{Xn.shape} with A {A.shape}")  # fmt: skip
+        if Xn.shape[2] != f:
+            raise SystemExit(f"node features have {Xn.shape[2]} columns, the model expects {f}")
         Xn = (Xn - np.asarray(pre["mean"], dtype=np.float32)) / np.asarray(
             pre["std"], dtype=np.float32
         )
-        if Xn.shape[2] != f:
-            raise SystemExit(f"node features have {Xn.shape[2]} columns, the model expects {f}")
         return torch.from_numpy(np.concatenate([Xn, A], axis=2).astype(np.float32))
     if t == "ids":
         ids = _numbers(path, keys.get("x_key") or "ids", np.int64)

@@ -126,8 +126,13 @@ class Private:
         text = (value or "").strip()
         if ORDINARY.fullmatch(text):
             return
-        if len(text) >= SHORTEST and all(text != v for v, _ in self.pairs):
-            self.pairs.append((text, placeholder))
+        variants = [text, text.replace("\\", "\\\\")] if "\\" in text else [text]
+        added = False
+        for v in variants:
+            if len(v) >= SHORTEST and all(v != old for old, _ in self.pairs):
+                self.pairs.append((v, placeholder))
+                added = True
+        if added:
             self.pairs.sort(key=lambda p: -len(p[0]))
 
     @classmethod

@@ -197,6 +197,11 @@ class Trials:
         if backend == "colab":
             colab_opts = self._colab_gate(options or {})
         pkg = self.ws.path(package, must_exist=True)
+        if self.ws.sandbox and not self.ws.write_protected(pkg):
+            raise ServiceError(
+                f"{self.ws.rel(pkg)}: packages executed by the server must be in a write-protected folder (runs/)",
+                error_id="E-PATH-REFUSED",
+            )
         cfg = _read(pkg / "config.yaml")
         if cfg is None or not (pkg / "train.py").exists():
             raise ServiceError(

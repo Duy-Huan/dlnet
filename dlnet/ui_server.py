@@ -203,6 +203,13 @@ class Handler(BaseHTTPRequestHandler):
                     "Content-Length required, at most 8 GB", error_id="E-LIMIT"
                 )
             dest = self.app.ws.path(rel)
+            allowed = (self.app.ws.root / "data", self.app.ws.root / "papers")
+            if not any(root in dest.parents for root in allowed) or self.app.ws.write_protected(
+                dest
+            ):
+                raise service.ServiceError(
+                    "upload into data/ or papers/", error_id="E-PATH-REFUSED"
+                )
             if dest.exists() and self.headers.get("X-Overwrite") != "1":
                 raise service.ServiceError(f"{rel} exists", error_id="E-EXISTS")
             dest.parent.mkdir(parents=True, exist_ok=True)

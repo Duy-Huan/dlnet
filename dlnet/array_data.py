@@ -459,9 +459,17 @@ def _finish(d, X, flat, yt, classes, y, task, splits):
     tr, va, te = splits
     d.update(task=task, classes=classes, y_raw={}, Xnp={}, keys={})
     if task == "regression":
-        d["y_mean"], d["y_std"] = float(yt[tr].mean()), float(core.spread(yt[tr]))
+        if yt.ndim == 2:
+            d["y_mean"], d["y_std"] = yt[tr].mean(0), core.spread(yt[tr], axis=0)
+            d["out_dim"] = int(yt.shape[1])
+        else:
+            d["y_mean"], d["y_std"] = float(yt[tr].mean()), float(core.spread(yt[tr]))
+            d["out_dim"] = 1
         tt = ((yt - d["y_mean"]) / d["y_std"]).astype(np.float32)
-        d["out_dim"], d["primary"] = 1, "neg_rmse"
+        d["primary"] = "neg_rmse"
+    elif task == "multilabel":
+        tt = yt.astype(np.float32)
+        d["out_dim"], d["primary"] = int(yt.shape[1]), "f1_macro"
     else:
         tt = yt
         d["out_dim"] = len(classes)
@@ -588,7 +596,7 @@ def build_forecast(series: np.ndarray, lookback: int, horizon: int, seed: int = 
         starts = np.arange(lo, hi - span + 1)
         xs[k] = np.stack([z[i : i + lookback].T for i in starts]).astype(np.float32)  # (N, C, L)
         ys[k] = np.stack([s[i + lookback : i + span].ravel() for i in starts])  # (N, H * C)
-    d["y_mean"], d["y_std"] = float(ys["tr"].mean()), float(ys["tr"].std() + 1e-6)
+    d["y_mean"], d["y_std"] = float(ys["tr"].mean()), float(core.spread(ys["tr"], axis=None))
     for k in seg:
         d["X" + k] = torch.from_numpy(np.ascontiguousarray(xs[k]))
         d["y" + k] = torch.from_numpy(((ys[k] - d["y_mean"]) / d["y_std"]).astype(np.float32))

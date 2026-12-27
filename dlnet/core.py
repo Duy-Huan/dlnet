@@ -468,6 +468,8 @@ def anomaly_metrics(y_true, score, primary: str = "auroc") -> dict:
     """AUROC (rank statistic, ties count half: Mann-Whitney U / (n_pos n_neg)) and average
     precision of the scores against 0/1 labels."""
     y, s = np.asarray(y_true).astype(bool), np.asarray(score, dtype=np.float64)
+    if not np.isfinite(s).all():
+        return {"auroc": float("nan"), "average_precision": float("nan"), "score": float("nan")}
     n1, n0 = int(y.sum()), int((~y).sum())
     _, inv, counts = np.unique(s, return_inverse=True, return_counts=True)
     ranks = (np.cumsum(counts) - (counts - 1) / 2)[inv.ravel()]  # 1-based, ties share the mean rank
@@ -855,6 +857,9 @@ class Trainer:
                 outs.append(self.model(self.batch_of(X, torch.arange(i, min(i + step, len(X))))))
         out = torch.cat([o.float().cpu() for o in outs])
         d = self.data
+        if not torch.isfinite(out).all():
+            self.last_pred = None
+            return {d["primary"]: float("nan"), "score": float("nan")}
         if d["task"] in ("reconstruction", "super_resolution"):
             pred = out.numpy()
         elif d["task"] == "regression":

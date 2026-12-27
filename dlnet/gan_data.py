@@ -31,12 +31,12 @@ def load(path, key=None, seed=0):
         raise ValueError(
             f"the array {key!r} has NaN or infinite values: repair or drop those images"
         )
-    lo, hi = float(X.min()), float(X.max())
-    # contiguous: a transposed view made torch 2.15 crash in the backward pass of convolutions
-    X = np.ascontiguousarray(X.transpose(0, 3, 1, 2))
-    X = (2 * (X - lo) / max(hi - lo, 1e-9) - 1).astype(np.float32)
     perm = np.random.default_rng(seed).permutation(len(X))
     a, b = int(0.6 * len(X)), int(0.8 * len(X))
+    # contiguous: a transposed view made torch 2.15 crash in the backward pass of convolutions
+    X = np.ascontiguousarray(X.transpose(0, 3, 1, 2))
+    lo, hi = float(X[perm[:a]].min()), float(X[perm[:a]].max())
+    X = (2 * (X - lo) / max(hi - lo, 1e-9) - 1).astype(np.float32)
     t = torch.from_numpy
     return {"train": t(X[perm[:a]]), "val": t(X[perm[a:b]]), "test": t(X[perm[b:]])}
 

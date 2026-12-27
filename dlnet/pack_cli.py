@@ -55,9 +55,14 @@ def run(args) -> int:
             raise ServiceError(
                 "usage: dlnet pack verify DIR [--data FILE] [--quick]", error_id="E-ARGS-INVALID"
             )
-        report = pack.verify(
-            targets[1], data=args.data, quick=args.quick, device=args.device, say=say
-        )
+        import zipfile
+
+        try:
+            report = pack.verify(
+                targets[1], data=args.data, quick=args.quick, device=args.device, say=say
+            )
+        except (pack_verify.PackError, zipfile.BadZipFile) as e:
+            raise ServiceError(str(e), error_id="E-ARGS-INVALID") from None
         if args.report:
             Path(args.report).write_text(json.dumps(report, indent=1), encoding="utf-8")
         print(json.dumps(report, indent=1) if args.json else pack_verify.format_report(report))

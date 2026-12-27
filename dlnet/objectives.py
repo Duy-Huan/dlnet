@@ -54,6 +54,10 @@ def mnas_reward(acc: float, cost: float, target: float, alpha=-0.07, beta=-0.07)
 
 def dominates(a, b) -> bool:
     """a, b = (score, cost): a is at least as good in both and strictly better in one."""
+    if not (math.isfinite(a[0]) and math.isfinite(a[1])):
+        return False
+    if not (math.isfinite(b[0]) and math.isfinite(b[1])):
+        return True
     return a[0] >= b[0] and a[1] <= b[1] and (a[0] > b[0] or a[1] < b[1])
 
 
@@ -96,7 +100,15 @@ def crowding(points, front) -> dict[int, float]:
     return d
 
 
-BOUNDED = ("accuracy", "balanced_accuracy", "miou", "kappa")  # scores in [0, 1]: tol is absolute
+BOUNDED = (
+    "accuracy",
+    "balanced_accuracy",
+    "miou",
+    "kappa",
+    "f1_macro",
+    "auroc",
+    "average_precision",
+)  # scores in [0, 1]: tol is absolute
 
 
 def order(entries, objective="accuracy", cost="params", tol=0.01, target=None, weight=-0.07,
@@ -113,12 +125,14 @@ def order(entries, objective="accuracy", cost="params", tol=0.01, target=None, w
     """
     n = len(entries)
     scores = [float(v) for _, v in entries]
-    by_score = sorted(range(n), key=lambda i: -scores[i])
+    finite = [i for i in range(n) if math.isfinite(scores[i])]
+    nonfinite = [i for i in range(n) if not math.isfinite(scores[i])]
+    by_score = sorted(finite, key=lambda i: -scores[i]) + nonfinite
     if objective == "accuracy" or n < 2:
         return by_score
     c = "flops" if objective == "flops" else cost
     costs = [cost_of(cfg, c) for cfg, _ in entries]
-    known = [i for i in range(n) if math.isfinite(costs[i])]
+    known = [i for i in finite if math.isfinite(costs[i])]
     unknown = [i for i in by_score if i not in known]
     if not known:
         return by_score
@@ -151,7 +165,11 @@ def order(entries, objective="accuracy", cost="params", tol=0.01, target=None, w
 
 def pareto_front(entries, cost="params") -> list[int]:
     """Indices of the non-dominated (score, cost) entries."""
-    known = [i for i, (cfg, _) in enumerate(entries) if math.isfinite(cost_of(cfg, cost))]
+    known = [
+        i
+        for i, (cfg, v) in enumerate(entries)
+        if math.isfinite(float(v)) and math.isfinite(cost_of(cfg, cost))
+    ]
     pts = [(float(entries[i][1]), cost_of(entries[i][0], cost)) for i in known]
     fronts = nondominated_sort(pts)
     return [known[j] for j in fronts[0]] if fronts else []

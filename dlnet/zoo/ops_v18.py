@@ -361,6 +361,7 @@ def _sdta_block(dims, kind, scales, heads, expand, pos_emb, ls):
     """EdgeNeXt SDTA block: depthwise convs over channel splits (growing receptive field), then
     transposed (channel) attention, then an MLP. Cost linear in the number of pixels."""
     c = dims[0]
-    if c % int(heads) or c < int(scales):
+    s = int(scales)
+    if c % int(heads) or c < s or math.ceil(c / s) * (s - 1) >= c:
         raise ValueError(f"sdta_block: {c} channels, {heads} heads, {scales} scales")
     return SDTABlock(c, int(scales), int(heads), float(expand), bool(pos_emb), float(ls))

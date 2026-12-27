@@ -111,7 +111,11 @@ class Benchmarks(study.Studies):
             board = _read(p / "leaderboard.json") if not (p / "config.yaml").exists() else None
             if board is not None:
                 for row in board.get("top_k") or []:
-                    pkgs.append(self._package(p / row["name"]))
+                    pkgs.append(
+                        self._package(
+                            self.ws.path(f"{self.ws.rel(p)}/{row['name']}", must_exist=True)
+                        )
+                    )
                 made_on = (board.get("replay_info") or {}).get("data_sha256") or {}
                 other = any(made_on.get(k, v) != v for k, v in (digests or {}).items())
                 averaged = _splits_of_references(p)
@@ -132,11 +136,20 @@ class Benchmarks(study.Studies):
         return pkgs, classical
 
     def _package(self, p: Path) -> tuple[Path, dict]:
+        from . import manifest
+
         cfg = _read(p / "config.yaml")
         if cfg is None or not (p / "train.py").exists():
             raise _bad(
                 f"{self.ws.rel(p)} is not a package (config.yaml and train.py)", "E-PACKAGE-INVALID"
             )
+        if self.ws.sandbox and not self.ws.write_protected(p):
+            raise _bad(
+                f"{self.ws.rel(p)}: benchmark baselines must be in a write-protected folder (runs/)",
+                "E-PATH-REFUSED",
+            )
+        if self.ws.sandbox or (p / manifest.NAME).exists():
+            manifest.verify(p)
         return p, cfg
 
     # ------------------------------------------------------------------ start

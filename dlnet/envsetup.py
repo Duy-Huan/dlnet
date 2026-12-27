@@ -366,9 +366,6 @@ def setup(wheel: str = "auto", index_url: str | None = None, dry_run: bool = Fal
     code, text = _run(pip_cmd(pl, target), timeout=3600)
     if code != 0:
         raise EnvError("pip failed: " + text.strip()[-400:])
-    (target / MARKER).write_text(json.dumps({"wheel": pl["wheel"], "torch": pl["torch"], "index": pl["index"],
-                                             "time": time.time(), "gpus": [g["name"] for g in sc["gpus"]]},
-                                            indent=1), encoding="utf-8")  # fmt: skip
     after = probe_torch(target)
     out.update(installed=True, after=after)
     if pl["gpu_wheel"] and not after.get("available"):
@@ -376,6 +373,13 @@ def setup(wheel: str = "auto", index_url: str | None = None, dry_run: bool = Fal
                        f"({after.get('error') or 'torch.cuda.is_available() is False'}): check the driver, and that the "
                        "container was started with the GPU (podman --device nvidia.com/gpu=all)")  # fmt: skip
     out["verified"] = _matmul(target) if pl["gpu_wheel"] else True
+    if not out["verified"]:
+        raise EnvError(
+            f"torch {after.get('version')} failed a matrix product on the device: check the driver and GPU build"
+        )
+    (target / MARKER).write_text(json.dumps({"wheel": pl["wheel"], "torch": pl["torch"], "index": pl["index"],
+                                             "time": time.time(), "gpus": [g["name"] for g in sc["gpus"]]},
+                                            indent=1), encoding="utf-8")  # fmt: skip
     log(
         f"[env] ready: torch {after.get('version')} on {', '.join(after.get('devices') or ['cpu'])}"
     )

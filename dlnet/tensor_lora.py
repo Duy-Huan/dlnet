@@ -103,11 +103,12 @@ class TensorLoRALinear(nn.Module):
         for p in base.parameters():
             p.requires_grad_(False)
         out_f, in_f = base.weight.shape
+        dev, dt = base.weight.device, base.weight.dtype
         self.scale = (alpha if alpha is not None else rank) / rank
         std = 1.0 / math.sqrt(in_f)
         if fmt == "lora":
-            self.A = nn.Parameter(torch.randn(rank, in_f) * std)
-            self.B = nn.Parameter(torch.zeros(out_f, rank))
+            self.A = nn.Parameter(torch.randn(rank, in_f, device=dev, dtype=dt) * std)
+            self.B = nn.Parameter(torch.zeros(out_f, rank, device=dev, dtype=dt))
         elif fmt in ("tt", "tr"):
             m = list(in_factors or factor_pair(in_f))
             nn_ = list(out_factors or factor_pair(out_f))
@@ -120,17 +121,23 @@ class TensorLoRALinear(nn.Module):
             for k in range(d):
                 shape = (ranks[k], m[k], nn_[k], ranks[k + 1])
                 last = k == d - 1  # the last core is zero, so dW = 0 at the start
-                cores.append(torch.zeros(shape) if last else torch.randn(shape) * std ** (1 / d))
+                cores.append(
+                    torch.zeros(shape, device=dev, dtype=dt)
+                    if last
+                    else torch.randn(shape, device=dev, dtype=dt) * std ** (1 / d)
+                )
             self.cores = nn.ParameterList(nn.Parameter(c) for c in cores)
         else:  # kronecker
             if in_f % n or out_f % n:
                 raise ValueError(f"kronecker needs n={n} to divide both {in_f} and {out_f}")
             self.n = n
             self.A_k = (
-                shared_a if shared_a is not None else nn.Parameter(torch.randn(n, n, n) * 0.5)
+                shared_a
+                if shared_a is not None
+                else nn.Parameter(torch.randn(n, n, n, device=dev, dtype=dt) * 0.5)
             )
-            self.s = nn.Parameter(torch.zeros(n, out_f // n, rank))
-            self.t = nn.Parameter(torch.randn(n, in_f // n, rank) * std)
+            self.s = nn.Parameter(torch.zeros(n, out_f // n, rank, device=dev, dtype=dt))
+            self.t = nn.Parameter(torch.randn(n, in_f // n, rank, device=dev, dtype=dt) * std)
 
     def delta(self) -> torch.Tensor:
         """The delta weight dW (out x in), without the alpha / rank scale."""
@@ -151,7 +158,13 @@ class TensorLoRALinear(nn.Module):
     @torch.no_grad()
     def merge(self) -> nn.Linear:
         """A plain nn.Linear with W0 + scale * dW (no extra cost at inference)."""
-        lin = nn.Linear(self.base.in_features, self.base.out_features, self.base.bias is not None)
+        lin = nn.Linear(
+            self.base.in_features,
+            self.base.out_features,
+            self.base.bias is not None,
+            device=self.base.weight.device,
+            dtype=self.base.weight.dtype,
+        )
         lin.weight.copy_(self.base.weight + self.scale * self.delta())
         if self.base.bias is not None:
             lin.bias.copy_(self.base.bias)

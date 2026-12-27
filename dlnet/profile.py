@@ -17,6 +17,8 @@ def twonn_intrinsic_dim(X: np.ndarray, max_points: int = 2000, seed: int = 0) ->
     rng = np.random.default_rng(seed)
     if len(X) > max_points:
         X = X[rng.choice(len(X), max_points, replace=False)]
+    if len(X) < 3:
+        return float("nan")
     dist, _ = NearestNeighbors(n_neighbors=3).fit(X).kneighbors(X)
     r1, r2 = dist[:, 1], dist[:, 2]
     keep = r1 > 0

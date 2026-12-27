@@ -98,7 +98,8 @@ def text(s: dict) -> str:
 
 def run(args) -> int:
     ws = service.Workspace(args.workspace)
-    jobs = service.Jobs(ws, 2)
+    slots = max(1, int(getattr(args, "local_slots", 2) or 2))
+    jobs = service.Jobs(ws, slots)
     svc = colab.ColabService(ws.root)
     sw = sweep.Sweeps(trials.Trials(ws, jobs, svc))
     act, ids = args.action, args.ids
@@ -111,7 +112,7 @@ def run(args) -> int:
             _out(args, {"trials": items}, "\n".join(f"{i['package']}  {json.dumps(i['hparams'], sort_keys=True)}" for i in items) + f"\n{len(items)} trial{'s' if len(items) != 1 else ''}")  # fmt: skip
             return 0
         if act == "list":
-            rows = sw.listing()
+            rows = sw.listing(advance=False)
             _out(args, {"sweeps": rows}, "\n".join(f"{r['id']}  {r['status']:<9} {r['done']}/{r['total']}  best {_f(r['best'])}  {r['title']}" for r in rows) or "no sweeps yet")  # fmt: skip
             return 0
         if act == "run":
@@ -142,10 +143,10 @@ def run(args) -> int:
         if len(ids) != 1:
             raise ServiceError(f"{act} needs exactly one sweep id", error_id="E-ARGS-INVALID")
         if act == "show":
-            s = sw.get(ids[0])
+            s = sw.get(ids[0], advance=False)
             _out(args, s, text(s))
         elif act == "rank":
-            r = sw.get(ids[0])["ranking"]
+            r = sw.get(ids[0], advance=False)["ranking"]
             _out(args, {"ranking": r}, ranking_text(r))
         elif act == "cancel":
             _out(args, sw.cancel(ids[0]), f"{ids[0]}: cancelled")
