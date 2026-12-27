@@ -6,6 +6,8 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+## [2.19.1] - 2026-12-27
+
 ### Fixed
 - **Sandboxed MCP and UI write-protection hardening (BUG-098..102)**: under `--sandbox`, `dlnet_export`, `dlnet_predict`, `dlnet_train`, `dlnet_sweep`, `dlnet_study`, `dlnet_pack`, and `dlnet_benchmark` (`against`) refuse client-writable folders and verify `MANIFEST.sha256.json`; `dlnet_example(action="run")` refuses client-modified `.py` and code-cell `.ipynb` files; UI `PUT /files/<path>` checks the resolved destination path against `data/` and `papers/` and `write_protected` after `..` normalization.
 - **Core ML, data leakage, and numerical safety (BUG-103..110)**: `gan_data.load()` computes min/max on the training split only; `Trainer.evaluate()` and `anomaly_metrics()` return `NaN` on non-finite outputs, and `objectives.order()`/`pareto_front()` rank non-finite scores last and exclude them from the front; `array_data._finish()` supports `multilabel` and multi-output `regression` for `graph`/`recsys`/`text`/`pointset`; `array_data.build_forecast()` uses `core.spread()`; `datacard.image_card()` checks class counts on the CV subsample; `profile.twonn_intrinsic_dim()` returns `nan` for `n_train < 3`; `search.sampling_noise()` and `objectives.BOUNDED` include `f1_macro`, `auroc`, and `average_precision`, and `search.compare_diffusion()` aligns paired runs by index; `inference.prepare_input` for `graph` checks feature count before normalizing.
