@@ -7,7 +7,8 @@ cube is the ground truth; its low-resolution input is simulated by a known degra
 metric compares the network output with real pixels.
 
     degrade "bicubic": bicubic downsampling with anti-aliasing (torch.nn.functional.interpolate)
-    degrade "gauss":   Gaussian blur (sigma = scale / 2) then keeping every `scale`-th pixel
+    degrade "gauss":   Gaussian blur (sigma = scale / 2) sampled at the centre of every scale x scale
+                       block, where `bicubic` and the interpolation references place the pixel too
 
 Split: with 5 or more cubes, whole cubes go to train / validation / test (60/20/20, unseen scenes);
 otherwise every cube is cut into non-overlapping tiles and the tiles are split. Tiles never overlap,
@@ -90,6 +91,8 @@ def load(path: str, key: str | None = None) -> np.ndarray:
         a = cands[0]
     if a.ndim not in (3, 4):
         raise ValueError(f"a cube is (H, W, bands) or (N, H, W, bands), got shape {a.shape}")
+    if a.dtype.kind == "c":
+        raise ValueError("the cube holds complex numbers: save the magnitude, or two sets of bands")
     a = np.asarray(a, dtype=np.float32)
     if not np.isfinite(a).all():
         raise ValueError("the cube contains NaN or infinite values")
@@ -140,12 +143,22 @@ def degrade(hr: torch.Tensor, scale: int, mode: str = "bicubic") -> torch.Tensor
         raise ValueError(f"unknown degradation {mode!r}: one of {DEGRADATIONS}")
     sigma = scale / 2
     r = math.ceil(2 * sigma)
-    t = torch.arange(-r, r + 1, dtype=hr.dtype)
+    even = scale % 2 == 0  # the centre of an even block lies between two pixels: an even kernel
+    t = (
+        torch.arange(-r, r, dtype=hr.dtype) + 0.5
+        if even
+        else torch.arange(-r, r + 1, dtype=hr.dtype)
+    )
     g = torch.exp(-(t**2) / (2 * sigma**2))
     g = g / g.sum()
     k = (g[:, None] * g[None, :]).expand(hr.shape[1], 1, -1, -1)
-    blur = F.conv2d(F.pad(hr, (r, r, r, r), mode="reflect"), k, groups=hr.shape[1])
     o = scale // 2
+    if even:
+        p = r - o  # the first window starts r - o pixels before the first block
+        return F.conv2d(
+            F.pad(hr, (p, p, p, p), mode="reflect"), k, stride=scale, groups=hr.shape[1]
+        )
+    blur = F.conv2d(F.pad(hr, (r, r, r, r), mode="reflect"), k, groups=hr.shape[1])
     return blur[..., o::scale, o::scale].contiguous()
 
 

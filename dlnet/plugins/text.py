@@ -15,8 +15,9 @@ import argparse
 
 import numpy as np
 
-from .. import array_data, core
+from .. import array_data
 from ..zoo import families as recipes
+from . import pick_task
 from .arrays import TRAIN_PY
 from .grouped import GroupedPlugin
 
@@ -81,11 +82,10 @@ class TextPlugin(GroupedPlugin):
                 "optimistic. Give the document id of each row."
             )
             g_key = None
-        asked = getattr(args, "task", "auto")
-        task = core.detect_task(y, labels=True) if asked == "auto" else asked
+        task, notes = pick_task(y, args, labels=True)
         max_len = getattr(args, "max_len", self.default_max_len)
         d = array_data.build_text(X, y, task, seed=args.seed, groups=groups, max_len=max_len)
-        d["warnings"] = warns
+        d["warnings"] = warns + notes
         d["keys"] = {"x_key": x_key, "y_key": y_key or "y", "group_key": g_key}
         d["max_len"] = d["preprocess"]["max_len"]
         return d

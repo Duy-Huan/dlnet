@@ -12,6 +12,8 @@ import zlib
 from pathlib import Path
 from typing import ClassVar
 
+import numpy as np
+
 from .. import array_data, core, leakage, problem_spec
 from ..cli_util import EXIT_DATA, CliError
 
@@ -22,7 +24,13 @@ def _described(profile):
     @functools.wraps(profile)
     def wrapper(self, data):
         prof = profile(self, data)
-        prof.setdefault("problem_spec", problem_spec.fields(self, data, prof))
+        if "problem_spec" not in prof:
+            prof["problem_spec"] = problem_spec.fields(self, data, prof)
+            key = data.get("keys", {}).get("group_key")
+            if (
+                key and not self.group_key
+            ):  # --group-key on a kind that is split by sample by default
+                prof["problem_spec"]["independent_unit"] = f"group ({key})"
         return prof
 
     wrapper.described = True
@@ -35,6 +43,12 @@ def _checked(prepare):
 
     @functools.wraps(prepare)
     def wrapper(self, args):
+        if getattr(args, "group_key", None) and not self.splits_groups:
+            raise CliError(
+                f"--group-key {args.group_key}: the plugin {self.name} cannot split by groups "
+                f"(it splits by {self.split_unit})",
+                error_id="E-OPTION-VALUE",
+            )
         data = leakage.check(prepare(self, args))
         for note in filter(None, (array_data.layout_note(data), core.target_note(data))):
             print(f"[load] {note}")  # now: the list of warnings comes when the search is over
@@ -43,6 +57,35 @@ def _checked(prepare):
 
     wrapper.leak_checked = True
     return wrapper
+
+
+def pick_task(y, args, labels: bool = False):
+    """(task, [warnings]): `--task`, checked against the shape of the targets, or a guess from them."""
+    asked = getattr(args, "task", "auto")
+
+    def refuse(why):
+        raise CliError(why, error_id="E-OPTION-VALUE")
+
+    if asked == "fusion":
+        refuse("--task fusion is for hyperspectral cubes (--plugin hsi_sr)")
+    if y.dtype.kind in "cmMV":
+        refuse(f"the target holds {y.dtype} values: save class labels or real numbers")
+    if y.ndim > 2:
+        refuse(
+            f"the target has the shape {y.shape}: masks (N, H, W) are for --plugin image_segmentation"
+        )
+    if asked == "auto":
+        task = core.detect_task(y, labels=labels)
+        note = core.task_note(y, task)
+        return task, [note] if note else []
+    if asked == "classification" and y.ndim == 2:
+        refuse(f"--task classification needs one target column, got {y.shape}: for one-hot rows save the "
+               "class numbers, y.argmax(1)")  # fmt: skip
+    if asked == "multilabel" and y.ndim == 1:
+        refuse("--task multilabel needs one 0/1 column per label, the target has one column")
+    if asked == "multilabel" and not np.isin(y, (0, 1)).all():
+        refuse("--task multilabel: the columns of the target must hold only 0 and 1")
+    return asked, []
 
 
 class DomainPlugin:
@@ -55,6 +98,10 @@ class DomainPlugin:
     # What `dlnet plugins` and doc/plugins.md print (generated from these, so they cannot drift):
     formats: tuple[str, ...] = ()  # file formats the plugin reads
     tasks: tuple[str, ...] = ()  # what it can be asked to learn
+    group_key: str = (
+        ""  # the array that names the independent unit, for plugins that read it unasked
+    )
+    splits_groups = False  # `--group-key` can name the unit to keep whole; refused elsewhere
     split_unit: str = ""  # the independent unit one split keeps whole (never a window or a patch)
 
     def add_arguments(self, parser) -> None:
@@ -222,8 +269,6 @@ def route(path: str) -> DomainPlugin:
     if scored[0][0] < 0.1:
         hint = ""
         if str(path).lower().endswith(".npz"):
-            import numpy as np
-
             shapes, objects = [], []
             with np.load(path) as z:
                 for k in z.files:
