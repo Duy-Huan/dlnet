@@ -31,11 +31,18 @@ from dlnet.zoo import families
 
 rng = np.random.default_rng(0)
 X = rng.normal(size=(200, 5)).astype("float32")
-raw = np.stack([X[:, 0] + X[:, 1] + 5.0, X[:, 2] - X[:, 0] + 10.0, X[:, 3] + 2.0], 1).astype("float32")
+raw = np.stack([X[:, 0] + X[:, 1] + 5.0, X[:, 2] - X[:, 0] + 10.0, X[:, 3] + 2.0], 1).astype(
+    "float32"
+)
 
 for task, y in [("regression", raw), ("multilabel", (raw > raw.mean(0)).astype(int))]:
     data = core.prepare(X, y, task, seed=0)
-    cfg = families.complete({"family": "tabm", "width": 32, "depth": 1, "dropout": 0.0}, "tabular", (5,), data["out_dim"])
+    cfg = families.complete(
+        {"family": "tabm", "width": 32, "depth": 1, "dropout": 0.0},
+        "tabular",
+        (5,),
+        data["out_dim"],
+    )
     torch.manual_seed(0)
     tr = core.Trainer(families.tabular_model(cfg, 5, data["out_dim"]), data, lr=1e-2, batch=32)
     tr.fit(30)
@@ -96,7 +103,16 @@ import torch
 from dlnet.zoo import families
 
 for dt in (torch.float16, torch.float64):
-    m = families.build({"family": "ddpm_resnet", "width": 16, "depth": 1, "dropout": 0.0}, "hsi_diffusion", (7, 8, 8), 3).to(dt).eval()
+    m = (
+        families.build(
+            {"family": "ddpm_resnet", "width": 16, "depth": 1, "dropout": 0.0},
+            "hsi_diffusion",
+            (7, 8, 8),
+            3,
+        )
+        .to(dt)
+        .eval()
+    )
     m(torch.randn(2, 7, 8, 8, dtype=dt))
 ```
 Actual:
@@ -246,16 +262,45 @@ Reproduction:
 import torch
 from dlnet.zoo import ops_graph2, ops_lib, ops_pyg, ops_v21, ops_basic
 
-print("SGFormer:", torch.isfinite(ops_graph2.full_attention_conv(
-    torch.zeros(1, 4, 2, 8, dtype=torch.float16),
-    torch.randn(1, 4, 2, 8, dtype=torch.float16),
-    torch.randn(1, 4, 2, 8, dtype=torch.float16),
-)).all().item())
-print("WinAttnV2:", torch.isfinite(ops_lib.WindowAttention(12, [7, 7], [0, 0], 3, version=2).half()(torch.randn(2, 5, 9, 12, dtype=torch.float16))).all().item())
-a = torch.tensor([[[0., 1., 0.], [1., 0., 0.], [0., 0., 0.]]], dtype=torch.float16)
-print("AGNNConv:", torch.isfinite(ops_pyg.AGNNConv(3).half().nodes(torch.zeros(1, 3, 4, dtype=torch.float16), a)).all().item())
-print("RWKV7:", torch.isfinite(ops_v21.RWKV7Block(16, 2).half()(torch.zeros(1, 4, 16, dtype=torch.float16))).all().item())
-print("Escort:", torch.isfinite(ops_basic.Escort().half()(torch.zeros(2, 8, dtype=torch.float16))).all().item())
+print(
+    "SGFormer:",
+    torch.isfinite(
+        ops_graph2.full_attention_conv(
+            torch.zeros(1, 4, 2, 8, dtype=torch.float16),
+            torch.randn(1, 4, 2, 8, dtype=torch.float16),
+            torch.randn(1, 4, 2, 8, dtype=torch.float16),
+        )
+    )
+    .all()
+    .item(),
+)
+print(
+    "WinAttnV2:",
+    torch.isfinite(
+        ops_lib.WindowAttention(12, [7, 7], [0, 0], 3, version=2).half()(
+            torch.randn(2, 5, 9, 12, dtype=torch.float16)
+        )
+    )
+    .all()
+    .item(),
+)
+a = torch.tensor([[[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 0.0]]], dtype=torch.float16)
+print(
+    "AGNNConv:",
+    torch.isfinite(ops_pyg.AGNNConv(3).half().nodes(torch.zeros(1, 3, 4, dtype=torch.float16), a))
+    .all()
+    .item(),
+)
+print(
+    "RWKV7:",
+    torch.isfinite(ops_v21.RWKV7Block(16, 2).half()(torch.zeros(1, 4, 16, dtype=torch.float16)))
+    .all()
+    .item(),
+)
+print(
+    "Escort:",
+    torch.isfinite(ops_basic.Escort().half()(torch.zeros(2, 8, dtype=torch.float16))).all().item(),
+)
 ```
 Actual:
 ```
@@ -374,12 +419,19 @@ Reproduction:
 import torch
 from dlnet.zoo import OPS, ops_static
 
-OPS["sdta_block"].build((8, 8, 8), "map", scales=1, heads=4, expand=2.0, pos_emb=False, ls=1e-6)(torch.randn(2, 8, 8, 8))
+OPS["sdta_block"].build((8, 8, 8), "map", scales=1, heads=4, expand=2.0, pos_emb=False, ls=1e-6)(
+    torch.randn(2, 8, 8, 8)
+)
 OPS["gated_cnn_block"].build((1, 8, 8), "map", expansion=2.0, kernel=3, conv_ratio=0.5)
 OPS["dlinear"].build((4, 16), "ser", moving_avg=4, individual=0)(torch.randn(2, 4, 16))
 OPS["timexer"].build((4, 16), "ser", patch_len=8, d_model=15, heads=1, e_layers=1, dropout=0.0)
-OPS["upsample"].build((4, 4, 4), "map", scale=[2, 2], size=[8, 8], mode="bilinear", align_corners=False)(torch.randn(2, 4, 4, 4))
-ops_static.StaticExpr([{"shape": [1, 4], "dtype": "float32", "learned": True}], [{"op": "squeeze", "in": [0], "axis": None}])()
+OPS["upsample"].build(
+    (4, 4, 4), "map", scale=[2, 2], size=[8, 8], mode="bilinear", align_corners=False
+)(torch.randn(2, 4, 4, 4))
+ops_static.StaticExpr(
+    [{"shape": [1, 4], "dtype": "float32", "learned": True}],
+    [{"op": "squeeze", "in": [0], "axis": None}],
+)()
 ```
 Actual:
 ```
@@ -421,8 +473,12 @@ print("CausalConv1d(k=1) == identity:", torch.equal(x, y))
 
 sc = ops_freq.SpectralConv(4, 4, (1, 4), modes=2)
 sc(torch.randn(2, 4, 1, 4)).sum().backward()
-print("SpectralConv H=1 weights[0].grad:", sc.weights[0].grad.abs().sum().item(),
-      "weights[1].grad:", sc.weights[1].grad.abs().sum().item())
+print(
+    "SpectralConv H=1 weights[0].grad:",
+    sc.weights[0].grad.abs().sum().item(),
+    "weights[1].grad:",
+    sc.weights[1].grad.abs().sum().item(),
+)
 ```
 Actual:
 ```
@@ -449,16 +505,33 @@ Reproduction:
 import torch
 from dlnet.zoo import core
 
-m_moe = core.build_model({
-    "spec": {"op": "moe", "experts": {"n": 2, "body": {"op": "linear_act", "out": 16, "act": "relu"}}, "mode": "topk", "k": 0},
-    "input": {"kind": "vec", "dims": [16]}, "out_dim": 2, "head": "none",
-}).train()
+m_moe = core.build_model(
+    {
+        "spec": {
+            "op": "moe",
+            "experts": {"n": 2, "body": {"op": "linear_act", "out": 16, "act": "relu"}},
+            "mode": "topk",
+            "k": 0,
+        },
+        "input": {"kind": "vec", "dims": [16]},
+        "out_dim": 2,
+        "head": "none",
+    }
+).train()
 print("MoE k=0 finite:", torch.isfinite(m_moe(torch.randn(2, 16))).all().item())
 
-m_res = core.build_model({
-    "spec": {"op": "res", "body": {"op": "linear_act", "out": 16, "act": "relu"}, "drop_path": 1.0},
-    "input": {"kind": "vec", "dims": [16]}, "out_dim": 2, "head": "none",
-}).train()
+m_res = core.build_model(
+    {
+        "spec": {
+            "op": "res",
+            "body": {"op": "linear_act", "out": 16, "act": "relu"},
+            "drop_path": 1.0,
+        },
+        "input": {"kind": "vec", "dims": [16]},
+        "out_dim": 2,
+        "head": "none",
+    }
+).train()
 print("Residual drop_path=1.0 finite:", torch.isfinite(m_res(torch.randn(2, 16))).all().item())
 ```
 Actual:
