@@ -6,6 +6,15 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Fixed
+- **TabM predicts several regression targets and multilabel data (BUG-242)**: `tabm`, `tabm_plr`, `tabm_mini` and `tabm_packed` treated every output wider than one as class scores and returned log probabilities, so on such data their predictions were never above 0 (R^2 below 0, F1 = 0) however well they had trained. The members are now combined as in the official code: the mean of the predictions for regression, the mean of the probabilities for classification, per label for multilabel. **The scores of these families on several targets and on multilabel data change; run the design again**: packages exported before keep the old code. One target and classification are unchanged.
+- **Networks under automatic mixed precision (BUG-243, BUG-249, BUG-250)**: `tcl` no longer fails on a GPU; Swin V2 windows on an image whose side is not a multiple of the window, SGFormer, AGNN, `escort` and `normalize` no longer give NaN for zero vectors in float16; attention over graph neighbours keeps its weights for very negative scores.
+- **Networks cast with `.half()` or `.double()` (BUG-244, BUG-245, BUG-246, BUG-248)**: the diffusion networks, `gat`, the Fourier ops (`afno`, `spectral_conv`, `global_filter`, `spectral_gf`), Mamba-3 and MambaVision run in these dtypes.
+- **`dlnet/tensor.py` on integer and float16 data (BUG-247)**: singular values of uint8 / int16 / uint16 tensors were wrong (the product wrapped around), float16 raised, and a zero tensor got ranks above its shape.
+- **SGFormer on a graph with one node (BUG-251)** no longer gives NaN when query and key are opposite.
+- **Tensor-LoRA (BUG-252)**: `rank` or `n` below 1 is refused with a message, and a model that was adapted twice can be merged.
+- **Specs that cannot train are refused when they are built, with the reason (BUG-253, BUG-254, BUG-255)**: `sdta_block` with one scale, `gated_cnn_block` without a convolution channel, an even `moving_avg` in `dlinear` and `timemixer`, an odd `d_model` in `timexer`, `spectral_conv` and `fno_block` on an axis of length 1 that is not the last, `moe` with top-0 routing, `res` with `drop_path` outside [0, 1). `upsample` takes a `size` next to a list as `scale`, a static `squeeze` needs no axis, a causal convolution of width 1 is applied, and the pair indices of `pair_dots` and `fm_interaction` move to the GPU with the network.
+
 ## [2.19.1] - 2026-12-27
 
 ### Fixed
