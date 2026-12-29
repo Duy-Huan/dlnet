@@ -32,9 +32,11 @@ A number is compared by ONE of three rules, and the report names the rule of eve
           With one seed there is nothing to test with: `unchecked`, not passed, unless every number
           is equal bit for bit.
 
-A tolerance is never widened to make a check pass. Exit code: 0 everything that ran passed and
-everything was run (`--quick` and `unchecked` numbers are said in the report), 1 a check failed,
-3 something could not run (no data, a design that cannot be replayed).
+A tolerance is never widened to make a check pass. Exit code: 0 every check passed (one that does not
+apply, such as retraining under `--quick`, is `n/a` and said in the report), 1 a check failed,
+3 INCOMPLETE: something could not run (no data, a design that cannot be replayed) or was run and
+could not be judged (`unchecked`: one seed, a design run again with another Top-K). Only exit code 0
+is `"ok": true`.
 """
 
 from __future__ import annotations
@@ -230,7 +232,8 @@ def _sha256(path: Path) -> str:
 
 def find_data(pack: dict, folder: Path, given: list[Path]) -> tuple[dict, list[dict]]:
     """Locate every data file of the pack. Returns `({name: path}, checks)`: the data the pack
-    carries, then the files or folders the reviewer gave (by name, by `rel` path, else by hash)."""
+    carries, then the files or folders the reviewer gave (by name, by `rel` path, else by hash). Of
+    several files with one name (a cube and a ground truth) the hash decides."""
     files = [g for g in given if g.is_file()]
     dirs = [g for g in given if g.is_dir()]
     found: dict[str, Path] = {}
@@ -247,17 +250,17 @@ def find_data(pack: dict, folder: Path, given: list[Path]) -> tuple[dict, list[d
         if not candidates:
             checks.append(_check("data", name, SKIP, "not given: pass the file with --data"))
             continue
-        digest = _sha256(candidates[0])
-        if digest == entry["sha256"]:
-            found[entry["key"]] = candidates[0]
-            checks.append(_check("data", name, PASS, f"sha256 {digest[:16]}"))
+        right = next((c for c in candidates if _sha256(c) == entry["sha256"]), None)
+        if right is not None:
+            found[entry["key"]] = right
+            checks.append(_check("data", name, PASS, f"sha256 {entry['sha256'][:16]}"))
         else:
             checks.append(
                 _check(
                     "data",
                     name,
                     FAIL,
-                    f"{candidates[0]} has sha256 {digest}, the "
+                    f"{candidates[0]} has sha256 {_sha256(candidates[0])}, the "
                     f"pack was made with {entry['sha256']}: not the same data",
                 )
             )
@@ -585,6 +588,12 @@ def compare_tables(stored: dict, again: dict, same_version: bool) -> list[str]:
     return out
 
 
+def _unlabelled(path: Path) -> bytes:
+    """The table without its LaTeX `\\label`: the label is made of the name of the benchmark, which the
+    pack may write as `<user>`."""
+    return re.sub(rb"\\label\{[^}]*\}", b"", path.read_bytes())
+
+
 def rebuilt_table(pack: dict, folder: Path) -> tuple[dict, dict, list[str], bool]:
     """`(stored, rebuilt, text files that differ, same version)`: the table DLNet builds again from
     the stored state and per-seed scores (`Benchmarks.export`: `benchmark_stats`, `study_stats`)
@@ -610,7 +619,7 @@ def rebuilt_table(pack: dict, folder: Path) -> tuple[dict, dict, list[str], bool
         text = [
             f"benchmark/{n}"
             for n in ("benchmark.md", "benchmark.tex")
-            if (again / n).read_bytes() != (folder / "benchmark" / n).read_bytes()
+            if _unlabelled(again / n) != _unlabelled(folder / "benchmark" / n)
         ]
         return stored, built, text, pack["dlnet"] == dlnet.__version__
 
@@ -623,7 +632,14 @@ def check_benchmark(pack: dict, folder: Path) -> list[dict]:
     for net, st in info["lr_stage"].items():
         best = lr_best(st["scores"])
         scores = ", ".join(f"{k}: {v}" for k, v in st["scores"].items())
-        if best == st["chosen"]:
+        if best is None and st["chosen"] is None:
+            detail = f"it trained at no learning rate of the search ({scores}): it has no numbers to check"
+            out.append(_check("lr stage", net, NA, detail))
+        # a benchmark of 2.19.1 or older wrote the rates of its search with six digits
+        elif None not in (best, st["chosen"]) and best in (
+            st["chosen"],
+            float(f"{st['chosen']:g}"),
+        ):
             detail = (
                 f"{st['chosen']:g} is the best of the stored search (seed {st['seed']}: {scores})"
             )
@@ -909,7 +925,7 @@ def verify(folder, data=(), quick: bool = False, device: str = "cpu", say=None) 
 
 def _report(name: str, kind: str, checks: list[dict]) -> dict:
     failed = any(c["status"] == FAIL for c in checks)
-    skipped = [c for c in checks if c["status"] == SKIP]
+    skipped = [c for c in checks if c["status"] in (SKIP, UNCHECKED)]
     return {
         "pack": name,
         "kind": kind,
@@ -932,7 +948,7 @@ def format_report(report: dict) -> str:
     if report["failed"]:
         verdict = "FAILED: " + tail
     elif not report["complete"]:
-        verdict = f"INCOMPLETE: {tail}; what was skipped could not run"
+        verdict = f"INCOMPLETE: {tail}; what was skipped could not run, what is unchecked could not be judged"
     else:
         verdict = f"OK: {tail} ({n} checks)"
     return "\n".join([*lines, verdict])

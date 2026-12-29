@@ -20,6 +20,7 @@ import numpy as np
 from . import latex, study_stats
 
 YOURS = {"lower": "better", "higher": "worse", "not distinguishable": "not distinguishable"}
+COMPARED = ("better", "worse", "not distinguishable", "constant difference", "identical scores")
 KINDS = {"yours": "yours", "baseline": "baseline", "reference": "classical reference"}
 CLASSICAL_NOTE = (
     "A classical reference is trained once on the same split (no seeds): it is compared with the "
@@ -134,7 +135,9 @@ def analyze(s: dict, runs: dict, failed: dict, extras: dict) -> dict:
 
 
 def headline(name: str, rows: list[dict]) -> list[str]:
-    """What comes first in the report: who beats yours (a classical reference first), then who yours beats."""
+    """What comes first in the report: who beats yours (a classical reference first), then who yours
+    beats. A difference that is the same on every seed cannot be tested, but it is a difference: it
+    is said with its size, a loss first."""
     out = []
     worse = sorted(
         (r for r in rows if r["verdict"] == "worse"),
@@ -146,15 +149,22 @@ def headline(name: str, rows: list[dict]) -> list[str]:
                    f"(Holm p = {study_stats._p(r['p_adj'])}).")  # fmt: skip
     better = [r["name"] for r in rows if r["verdict"] == "better"]
     tie = [r["name"] for r in rows if r["verdict"] == "not distinguishable"]
+    constant = [r for r in rows if r["verdict"] == "constant difference"]
+    for r in sorted(constant, key=lambda r: (r["delta"] > 0, r["kind"] != "reference", r["delta"])):
+        what = "a CLASSICAL REFERENCE" if r["kind"] == "reference" else "a baseline"
+        side = "BELOW" if r["delta"] < 0 else "above"
+        out.append(f"{name} scores {side} {r['name']} ({what}) by the same amount on every seed: "
+                   f"{study_stats._signed(r['delta'])} on validation. No spread, so no test was possible.")  # fmt: skip
     if better:
         out.append(
             f"{name} is better than {', '.join(better)} on validation, beyond the seed noise."
         )
     if tie:
         out.append(f"Not distinguishable from {name}: {', '.join(tie)} (a result: with these seeds the data do not separate them).")  # fmt: skip
-    other = [
-        r["name"] for r in rows if r["verdict"] not in ("better", "worse", "not distinguishable")
-    ]
+    same = [r["name"] for r in rows if r["verdict"] == "identical scores"]
+    if same:
+        out.append(f"{name} has the same validation score on every seed as {', '.join(same)}.")
+    other = [r["name"] for r in rows if r["verdict"] not in COMPARED]
     if other:
         out.append(f"No comparison for: {', '.join(other)} (see the table).")
     return out or [f"{name}: nothing to compare with."]
@@ -282,13 +292,15 @@ def latex_table(s: dict, res: dict, label: str = "tab:benchmark") -> str:
             f"{latex.esc(t['name'])} & {latex.esc(KINDS[t['kind']])} & {latex.params_cell(t['params'])} & "
             f"{latex.esc(study_stats.count(t['flops']))} & {latex.pm(t['val']['mean'], t['val']['sd'])} & "
             f"{latex.pm(t['test']['mean'], t['test']['sd'])} & {delta} & "
-            f"{latex.esc(r['verdict'] if r else '--')} \\\\"
+            f"{latex.esc(r['verdict'] if r else '--')}"
+            f"{study_stats.short_n(r, len(res['seeds'])) if r else ''} \\\\"
         )
     caption = (
         f"{latex.esc(res['yours']['name'])} against baselines: validation and test score "
         f"($\\pm$ sd over {len(res['seeds'])} seeds), mean difference of the validation score (yours minus the network), "
         f"paired $t$ test with Holm adjustment over {res['family']} comparison(s). Validation decides; test is reported. "
         "A difference inside the seed noise is not distinguishable from zero."
+        + study_stats.short_note(res["rows"], len(res["seeds"]))
     )
     lines += [
         r"\bottomrule",

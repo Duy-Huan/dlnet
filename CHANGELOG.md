@@ -131,6 +131,16 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - One-line messages for a wrong `--target-cost`, `--extra-specs` file, an `--out` that is a file (BUG-291) and `predict.py --steps` of a diffusion package, where 0 was taken for the default (BUG-293).
 - The trial report compares validation and test RMSE, MSE and PSNR relative to their size; it warned about 233.7 against 234.1 (BUG-292).
 - `dlnet paper build` and exported packages write a layer that is used several times (`share`) once, so its weights stay tied; every card with a shared layer was refused (BUG-319).
+- **`dlnet study` and `dlnet benchmark` take the default `dlnet_out/` of `dlnet design` from a terminal (BUG-157, BUG-178)**, as `dlnet trials train` does.
+- **Studies and benchmarks of another design (BUG-179)**: a package with the same network but another learning rate, split or preprocessing gets its own study or benchmark instead of the results of the first one. Those of 2.19.1 or older go on when they were made of the package asked for, else they are left untouched.
+- **`dlnet pack` (BUG-180, 181, 188, 189, 190, 191)**: `--with-data` copies the data byte for byte; names, home folders and tokens are also found in JSON escapes, LaTeX, forward-slash paths and URLs, and in text files of any suffix; the data of a run is found in a subfolder of `data/`; a cube and a ground truth may have the same file name; a column, class or data file named like the user stays as it is and is said.
+- **`dlnet pack verify` (BUG-183, 184, 186, 187)**: a number or ranking that is `unchecked` makes the pack INCOMPLETE (exit code 3, `"ok": false`), as documented; correct benchmark packs no longer fail because of the name of the benchmark or a learning rate with more than six digits; a baseline that trained at no learning rate is `n/a`, not a traceback.
+- **`dlnet benchmark` (BUG-182, 192, 195, 198)**: every network trains with the weight decay and batch size the table prints, also after a promoted sweep; `Net(input_shape, ...)` gets the shape; a constant difference to a baseline or reference is in the headline with its size; a helper file may import the model file.
+- **`dlnet study` (BUG-185, 193, 196)**: the tables show how many seeds each row was compared on and why the others did not train; the same command trains again what failed in a study or benchmark that is done; `motifs --min-runs 1` is a message.
+- **Statistics and novelty (BUG-194, BUG-197)**: scores in very small units are tested instead of called `identical scores`; the structural distance of `dlnet novelty` no longer depends on parameters inside a sum.
+
+### Security
+- **Packs and studies through the MCP server (BUG-177, BUG-178)**: `dlnet_pack` and `dlnet_study` run only packages of folders a client cannot write, unchanged since their export. A plain target name of `dlnet_pack` is a study, a benchmark or an experiment id, never a folder of the workspace. Names in `leaderboard.json` and in the data manifest of a project cannot lead out of their folder, a file with a secret is not accepted as data, and files that look like a git repository in the workspace are not asked for the state of the code.
 
 ## [2.19.1] - 2026-12-27
 

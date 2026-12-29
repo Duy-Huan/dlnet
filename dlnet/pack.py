@@ -38,12 +38,14 @@ import sys
 import tempfile
 import time
 import zipfile
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from . import manifest, pack_verify
-from .pack_private import Private
+from . import manifest, pack_verify, service
+from .pack_private import Private, is_text
 from .service import ServiceError
+from .study_motifs import package_in
 
 TOOLS = ("manifest.py", "pack_verify.py")
 DLNET_URL = "https://github.com/Duy-Huan/DLNet"  # public text DLNet writes: never taken out
@@ -229,16 +231,54 @@ def describe(path: Path) -> dict:
     return info
 
 
-def find_files(names: dict[str, str], given: list[Path], bases: list[Path]) -> dict[str, Path]:
+def _pick(options: list[Path], want: str | None, taken: Iterable[Path] = ()) -> Path | None:
+    """The file of `options` with the sha256 `want`; when none has it (or the run stored none) the
+    first one that is not `taken` by another role (a cube and a ground truth can share a name)."""
+    files = [o.resolve() for o in options if o.is_file()]
+    match = next((f for f in files if pack_verify._sha256(f) == want), None) if want else None
+    return match or next((f for f in files if f not in taken), files[0] if files else None)
+
+
+def _asked(given: list[Path], name: str, role: str, made_with: dict | None) -> list[Path]:
+    """The `--data` files (or files of `--data` folders) called `name`, without those that the hashes
+    the run stored give to another role."""
+    files = [g for g in given if g.name == name] + [g / name for g in given if g.is_dir()]
+    known = made_with or {}
+    others = {sha for r, sha in known.items() if sha and r != role and sha != known.get(role)}
+    return [f for f in files if f.is_file() and not (others and pack_verify._sha256(f) in others)]
+
+
+def find_files(
+    names: dict[str, str],
+    given: list[Path],
+    bases: list[Path],
+    made_with: dict | None = None,
+    look: Path | None = None,
+) -> dict[str, Path]:
     """The file for each role (`{role: file name}`): among the `--data` files by name, else in
-    `bases` (the places the run could have read it from). `ServiceError` for a missing one."""
+    `bases` (the places the run could have read it from), else anywhere below `look`; of several
+    files with that name the one whose sha256 the run stored (`made_with`). `ServiceError` for a
+    missing one."""
     found: dict[str, Path] = {}
     for role, name in names.items():
-        options = [g for g in given if g.name == name]
-        options += [b / name for b in bases] + [g / name for g in given if g.is_dir()]
-        hit = next((o for o in options if o.is_file()), None)
+        want = (made_with or {}).get(role)
+        asked = _asked(given, name, role, made_with)
+        hit = _pick(asked or [b / name for b in bases], want, found.values())
+        if asked:  # a file you name decides, also when it is the wrong one (then it is refused)
+            look = None
         if hit is None and len(names) == 1 and len(given) == 1 and given[0].is_file():
             hit = given[0]  # one file wanted, one given: renamed since
+        if look is not None and (hit is None or (want and pack_verify._sha256(hit) != want)):
+            deep = sorted(p for p in look.rglob("*") if p.name == name and p.is_file())
+            if want:
+                deep = [p for p in deep if pack_verify._sha256(p) == want]
+            if hit is None and len(deep) > 1 and not want:
+                raise _bad(
+                    f"{len(deep)} files are called {name} ({role}) below {look} and the run did not "
+                    "store which one it read: pass it with --data FILE",
+                    "E-DATA-MISSING",
+                )
+            hit = deep[0] if deep else hit
         if hit is None:
             raise _bad(
                 f"the data file {name} ({role}) was not found: pass it with --data FILE (a "
@@ -266,15 +306,18 @@ def data_entries(
 ) -> list[dict]:
     """The `data` list of `pack.json`; the files are copied only with `--with-data`. `made_with`:
     the sha256 per role that the run stored (runs of 2.19.0 or later)."""
-    rows = []
+    rows: list[dict] = []
+    held: dict[str, Path] = {}  # name in data/ -> file: a cube and a ground truth can share a name
     for role, path in found.items():
         same = _the_same(describe(path), path, (made_with or {}).get(role))
         row = {**same, "role": role, "key": role, "included": None}
         if with_data:
-            target = out / "data" / path.name
+            rel = path.name if held.get(path.name, path) == path else f"{role}/{path.name}"
+            held[rel] = path
+            target = out / "data" / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, target)
-            row["included"] = f"data/{path.name}"
+            row["included"] = f"data/{rel}"
         rows.append(row)
     return rows
 
@@ -309,7 +352,21 @@ def git_info(folder: Path) -> dict:
     """`{git, commit, dirty}` of the repository of `folder` (`git: false` outside one)."""
     from .project import runinfo
 
+    if _in_bare_repository(folder):
+        return {"git": False, "commit": "", "dirty": True}
     return runinfo.git_state(folder)
+
+
+def _in_bare_repository(folder: Path) -> bool:
+    """True when git would take plain files (`HEAD`, `config`, `objects/`, `refs/`) around `folder` for a
+    repository. No code is kept like that, but a client of the server can write such files into the
+    workspace, and the `config` of a repository names commands that `git status` runs."""
+    for d in (folder, *folder.parents):
+        if (d / ".git").exists():
+            return False
+        if (d / "HEAD").exists() and (d / "objects").is_dir():
+            return True
+    return False
 
 
 def ops_of(packages: list[Path]) -> list[str]:
@@ -472,6 +529,21 @@ def package_flags(pkg: Path, hparams: dict) -> list[str]:
     return flags
 
 
+def _checked(pkg: Path) -> Path:
+    """`pkg`, refused when it was changed after its export: the pack runs its `train.py`. A package
+    without a manifest (an old one) is only taken from a person at a terminal."""
+    if (pkg / manifest.NAME).exists() or not service.at_terminal():
+        manifest.verify(pkg)
+    return pkg
+
+
+def _learned_names(pkg: Path) -> list[str]:
+    """The column and class names a package needs again to score its weights (`preprocess.json`)."""
+    meta = _read(pkg / "preprocess.json") or {}
+    columns = (meta.get("preprocess") or {}).get("columns") or []
+    return [str(x) for x in [*(meta.get("classes") or []), *columns]]
+
+
 def split_of(pkg: Path, flags: list[str], paths: dict[str, Path]) -> dict | None:
     """The split a package builds from the data (`{unit, train, val, test}`), or None when the
     package or its data kind cannot say."""
@@ -549,7 +621,6 @@ def build_run(
             f"{run} has no leaderboard.json with a Top-K: is it a run folder of `dlnet design`?",
             "E-ARGS-INVALID",
         )
-    copy_tree(run, out / "run", private, skip_dirs=("reference/cache",))
     values = board.get("replay") or {}
     source = (board.get("notebook") or {}).get("source") or {}
     raw = {
@@ -557,16 +628,17 @@ def build_run(
         "gt": values.get("gt") or source.get("gt"),
     }
     names = {role: Path(str(n)).name for role, n in raw.items() if n}
+    hparams = {k: values.get(k) or source.get(k) for k in FLAG_OF}
+    warnings = private.keep([*names.values(), *(v for k, v in hparams.items() if k != "gt")])
+    copy_tree(run, out / "run", private, skip_dirs=("reference/cache",))
     raw_parents = [
         p for n in raw.values() if n for p in (Path(str(n)).parent, ws_root / Path(str(n)).parent)
     ]
-    found = find_files(
-        names, given, [*raw_parents, Path.cwd(), run.parent, run, ws_root, ws_root / "data"]
-    )
     made_with = (board.get("replay_info") or {}).get("data_sha256")
+    bases = [*raw_parents, Path.cwd(), run.parent, run, ws_root, ws_root / "data"]
+    found = find_files(names, given, bases, made_with, ws_root / "data")
     data = data_entries(found, out, with_data, made_with)
-    top = run / board["top_k"][0]["name"]
-    hparams = {k: values.get(k) or source.get(k) for k in FLAG_OF}
+    top = _checked(package_in(run, board["top_k"][0]["name"]))
     flags = package_flags(top, hparams)
     protocol = _protocol(top, board, values)
     splits = write_splits(out, f"run/{top.name}", flags, split_of(top, flags, found), protocol)
@@ -585,7 +657,8 @@ def build_run(
     _write(out / "results" / "summary.json", summary)
     return {"name": run.name, "data": data, "splits": splits, "units": [], "replay": replay,
             "packages": sorted(p for p in (out / "run").glob("top*") if p.is_dir()),
-            "protocol": protocol, "source_folders": [run], "git_from": run}  # fmt: skip
+            "protocol": protocol, "source_folders": [run], "git_from": run,
+            "warnings": warnings}  # fmt: skip
 
 
 def _protocol(pkg: Path, board: dict, values: dict) -> dict:
@@ -678,6 +751,14 @@ def build_study(
         )
     if bench and state.get("status") not in ("done", "failed"):
         raise _bad(f"benchmark {study.name} is not finished (status {state.get('status')!r})")
+    asked = state.get("hparams") or {}
+    needed = [Path(str(state.get("data") or "")).name, Path(str(asked.get("gt") or "")).name]
+    needed += [str(asked.get(k) or "") for k in FLAG_OF if k != "gt"]
+    for item in (i for i in state["items"] if i.get("trial")):
+        needed += _learned_names(ws_root / "trials" / item["trial"] / "package")
+    for net in state.get("nets", []):  # the files of your network import each other by name
+        needed += (net.get("user") or {}).get("files") or []
+    warnings = private.keep(needed)
     copy_tree(study, out / kind, private, skip_dirs=("nets",) if bench else ("variants",))
     units: list[dict] = []
     packages: dict[str, Path] = {}
@@ -741,8 +822,9 @@ def build_study(
         units.append(unit)
     if not units:
         raise _bad(f"{study.name} has no finished trial to pack", "E-ARGS-INVALID")
-    found = find_files(names, given, bases)
-    data = data_entries(found, out, with_data, state.get("data_sha256"))
+    made_with = state.get("data_sha256")
+    found = find_files(names, given, bases, made_with, ws_root / "data")
+    data = data_entries(found, out, with_data, made_with)
     first = out / units[0]["package"]
     protocol = _protocol(first, {"task": None, "metric": None}, {})
     keys = ("id", "kind", "seeds", "epochs", "ranked_epochs", "hparams", "package")
@@ -759,11 +841,11 @@ def build_study(
     )
     part: dict[str, Any] = {"name": study.name, "data": data, "splits": splits, "units": units, "replay": None,
             "packages": sorted(packages.values()), "protocol": protocol,
-            "source_folders": [study], "git_from": study}  # fmt: skip
+            "source_folders": [study], "git_from": study, "warnings": warnings}  # fmt: skip
     if bench:
         part.update(benchmark=_benchmark_record(state, views, user_code, out, private))
         part["verbatim"] = sorted(verbatim)
-        part["warnings"] = _code_warnings(part["benchmark"]["user_code"])
+        part["warnings"] += _code_warnings(part["benchmark"]["user_code"])
     return part
 
 
@@ -833,6 +915,16 @@ def _hp_flags(hp: dict) -> list[str]:
     return [x for k, v in hp.items() if k not in skip and k in FLAGS for x in (FLAGS[k], str(v))]
 
 
+def _below_data(rel: str) -> None:
+    """Refuse a name of the data manifest of a project that leaves `data/`: a client of the server can
+    write that file, and `--with-data` copies what it names."""
+    if Path(rel).is_absolute() or ".." in Path(rel).parts:
+        raise _bad(
+            f"the data manifest of the project names {rel!r}, which is not a file below data/",
+            "E-PATH-REFUSED",
+        )
+
+
 def build_experiment(
     exp_id: str, out: Path, private: Private, given: list[Path], with_data: bool, project: Path
 ) -> dict:
@@ -864,6 +956,10 @@ def build_experiment(
             "or its worktree): train it first",
             "E-EXP",
         )
+    files = data_manifest.load(root) or {}
+    for rel in files:
+        _below_data(rel)
+    warnings = private.keep([Path(rel).name for rel in files])
     proj = out / "project"
     tmp = Path(tempfile.mkdtemp(prefix="dlnet-tip-"))
     try:
@@ -897,15 +993,13 @@ def build_experiment(
     seeds = [s for s in seeds if s["status"] == "done"]
     if not seeds:
         raise _bad(f"{exp_id} has no finished run", "E-EXP")
-    files = data_manifest.load(root) or {}
     found: dict[str, Path] = {}
     data = []
     for rel in files:
-        path = (
-            next((g for g in given if g.name == Path(rel).name and g.is_file()), None)
-            or root / "data" / rel
-        )
-        if path.is_file():
+        stored = {r: f.get("sha256") for r, f in files.items()}
+        options = _asked(given, Path(rel).name, rel, stored) or [root / "data" / rel]
+        path = _pick(options, stored[rel])
+        if path is not None:
             found[rel] = path
             row = {
                 **_the_same(describe(path), path, files[rel].get("sha256")),
@@ -980,7 +1074,7 @@ def build_experiment(
     _write(out / "protocol" / "protocol.json", protocol)
     return {"name": exp_id, "data": data, "splits": splits, "units": [], "replay": None,
             "packages": [], "protocol": protocol, "source_folders": [root],
-            "git_from": root, "project": {"root": "project", "exp": exp_id, "seeds": seeds,
+            "git_from": root, "warnings": warnings, "project": {"root": "project", "exp": exp_id, "seeds": seeds,
                                           "state": entry.get("state")}}  # fmt: skip
 
 
@@ -1180,8 +1274,12 @@ def _benchmark_lines(pack: dict) -> list[str]:
 
 def resolve(target: str, ws_root: Path, project: Path) -> tuple[str, Path | str]:
     """`(kind, folder or id)` of what to pack: a run folder, a study or a benchmark (folder or
-    name), an experiment id."""
+    name), an experiment id. In a job of the server an id is always the experiment: a client can
+    make a folder with that name, and the packages of a run folder are run."""
     here = Path(target).expanduser()
+    is_id = bool(re.fullmatch(r"E\d{3,}", target))
+    if is_id and not service.at_terminal():
+        return "experiment", target
     for base in (Path.cwd(), ws_root):
         folder = here if here.is_absolute() else base / here
         if (folder / "leaderboard.json").is_file():
@@ -1190,13 +1288,11 @@ def resolve(target: str, ws_root: Path, project: Path) -> tuple[str, Path | str]
             return "study", folder.resolve()
         if (folder / "state.json").is_file() and (folder / "benchmark.json").is_file():
             return "benchmark", folder.resolve()
-    named = ws_root / "studies" / target
-    if (named / "state.json").is_file():
-        return "study", named.resolve()
-    named = ws_root / "benchmarks" / target
-    if (named / "state.json").is_file():
-        return "benchmark", named.resolve()
-    if re.fullmatch(r"E\d{3,}", target):
+    for home, kind in (("studies", "study"), ("benchmarks", "benchmark")):
+        named = ws_root / home / target  # also the full path of one that is not exported yet
+        if (named / "state.json").is_file() and named.parent.name == home:
+            return kind, named.resolve()
+    if is_id:
         return "experiment", target
     raise _bad(
         f"{target!r} is not a run folder (leaderboard.json), a study (a folder of studies/ "
@@ -1236,11 +1332,11 @@ def build(
             part = build_run(what, work, private, given, with_data, ws_root)  # type: ignore[arg-type]
         elif kind in ("study", "benchmark"):
             part = build_study(what, work, private, given, with_data, ws_root, kind)  # type: ignore[arg-type]
-            for warning in part.get("warnings", []):
-                say(warning)
         else:
             part = build_experiment(str(what), work, private, given, with_data, project)
         _finish(work, kind, part, private, ws_root)
+        for warning in part["warnings"]:
+            say(warning)
         if out.exists():
             out.rmdir()
         shutil.move(str(work), str(out))
@@ -1297,7 +1393,16 @@ def _finish(work: Path, kind: str, part: dict, private: Private, ws_root: Path) 
         'if __name__ == "__main__":\n    raise SystemExit(pack_verify.main(root=HERE))\n',
         encoding="utf-8",
     )
-    untouched = (*LIBRARY_FILES, *part.get("verbatim", ()))  # public text; the user's own code
+    # the data is checked by its hash, so it is never rewritten: what is found in it is said
+    raw = [d["included"] for d in part["data"] if d["included"]]
+    for file in raw:
+        content = (work / file).read_bytes()
+        kinds = private.found_in(content.decode("utf-8")) if is_text(content) else []
+        if kinds:
+            part["warnings"].append(f"{file} holds private text ({', '.join(kinds)}): --with-data puts "
+                                    "the file in the pack byte for byte, look at it before you share the pack")  # fmt: skip
+    # public text; the user's own code; the data
+    untouched = (*LIBRARY_FILES, *part.get("verbatim", ()), *raw)
     for path in sorted(
         work.rglob("*")
     ):  # what DLNet wrote itself is cleaned too (a --context text)
@@ -1315,6 +1420,13 @@ def _finish(work: Path, kind: str, part: dict, private: Private, ws_root: Path) 
             "(report it: a value DLNet did not know how to take out)",
             "E-ARGS-INVALID",
         )
+    named = [p.relative_to(work).as_posix() for p in sorted(work.rglob("*"))]
+    named = [
+        f"{rel} ({', '.join(private.found_in(rel))})" for rel in named if private.found_in(rel)
+    ]
+    if named:
+        part["warnings"].append(f"{len(named)} file name(s) of the pack hold private text: {', '.join(named[:5])}. "
+                                "Names are not changed; rename the source if they must not be seen")  # fmt: skip
     check_portable(work)
     manifest.seal_tree(work)
     del ws_root

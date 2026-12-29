@@ -16475,3 +16475,984 @@ def test_bug_320_a_process_nobody_can_name_gets_no_signal(
     finally:
         app.svc.close()
     assert stranger.poll() is None
+
+
+# ------------------------------------------- packs, studies, benchmarks, novelty (BUG-177 to BUG-198)
+import shutil
+
+import dlnet.zoo  # noqa: F401  (registers the ops)
+from dlnet import (
+    benchmark,
+    benchmark_model,
+    benchmark_stats,
+    benchmark_wrapper,
+    manifest,
+    mcp_tools,
+    novelty_form,
+    pack,
+    pack_private,
+    pack_verify,
+    service,
+    stats,
+    study,
+    study_motifs,
+    study_stats,
+    trials,
+)
+
+PK_FAST = ["--topk", "1", "--zoo", "0", "--per-family", "1", "--evolve", "0", "--no-proxies",
+        "--threads", "1", "--device", "cpu"]  # fmt: skip
+PK_HP = {"target": "y", "epochs": 1, "device": "cpu"}
+PK_NET = """from torch import nn
+
+
+class Net(nn.Module):
+    def __init__(self, in_dim, out_dim):
+        super().__init__()
+        self.body = nn.Sequential(nn.Linear(in_dim, 8), nn.Tanh(), nn.Linear(8, out_dim))
+
+    def forward(self, x):
+        return self.body(x)
+"""
+
+
+def _pk_run(*argv) -> int:
+    try:
+        return cli.main([str(a) for a in argv])
+    except SystemExit as e:
+        return e.code if isinstance(e.code, int) else 2
+
+
+def _pk_table(target="y", newline="\n") -> str:
+    x = np.random.default_rng(0).normal(size=(200, 4))
+    rows = [f"f0,f1,f2,f3,{target}"]
+    rows += [",".join(f"{v:.5f}" for v in r) + f",{int(r[0] + r[1] > 0)}" for r in x]
+    return newline.join(rows) + newline
+
+
+def _pk_put(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(text.encode())
+    return path
+
+
+def _pk_design(csv: Path, out: Path, target="y") -> None:
+    assert _pk_run("design", "--data", csv, "--target", target, "--budget", "8ep", "--out", out, *PK_FAST) == 0  # fmt: skip
+
+
+def _pk_package_of(run_dir: Path) -> Path:
+    return next(d for d in run_dir.iterdir() if (d / "train.py").exists())
+
+
+@pytest.fixture(scope="module")
+def pk_world(tmp_path_factory):
+    root = tmp_path_factory.mktemp("lab")
+    csv = _pk_put(root / "data" / "t.csv", _pk_table())
+    _pk_put(root / "mymodel.py", PK_NET)
+    _pk_design(csv, root / "runs" / "r")
+    assert _pk_run("benchmark", "--model", "mymodel.py:Net", "--against", "runs/r", "--data", "data/t.csv",
+               "--target", "y", "--epochs", "1", "--seeds", "3", "--lr-grid", "0.001", "--device", "cpu",
+               "--jobs", "2", "--run-name", "bm-hunter-1", "--workspace", root) == 0  # fmt: skip
+    return root
+
+
+@pytest.fixture
+def pk_ws(pk_world, tmp_path):
+    """A private copy of the workspace of `world`."""
+    return Path(shutil.copytree(pk_world, tmp_path / "ws"))
+
+
+@pytest.fixture
+def pk_fake(pk_ws):
+    """Trials that are recorded, not trained: `status` holds what each one reports."""
+    t = trials.Trials(service.Workspace(pk_ws), None)
+    real, status, started = t.get, {}, []
+
+    def start(package, data, hp, title=""):
+        started.append(package)
+        return {"id": f"tr-x{len(started)}"}
+
+    def get(tid):
+        if not tid.startswith("tr-x"):
+            return real(tid)
+        final = {"val": {"score": 0.9}, "test": {"score": 0.9}}
+        return {"id": tid, "status": status.get(tid, "running"), "error": "No space left", "final": final}  # fmt: skip
+
+    t.start, t.get, t.cancel = start, get, lambda tid: None
+    return t, status, started
+
+
+def _pk_said(capsys) -> str:
+    return capsys.readouterr().out
+
+
+# ------------------------------------------------------------------------------ the MCP sandbox
+
+
+def _pk_client_package(svc, pk_world: Path, folder: str, marker: Path) -> None:
+    """What a sandboxed client can do with dlnet_write_file: a package whose train.py is its own code."""
+    for f in _pk_package_of(pk_world / "runs" / "r").iterdir():
+        if f.suffix in (".py", ".yaml"):
+            text = f.read_text()
+            if f.name == "train.py":
+                text = f"open({str(marker)!r}, 'w').write('ran')\n" + text
+            svc.tool_write_file({"path": f"{folder}/{f.name}", "text": text}, None, None)
+
+
+@pytest.fixture
+def pk_hostile(tmp_path):
+    svc = mcp_tools.Service(tmp_path / "srv", sandbox=True)
+    _pk_put(tmp_path / "srv" / "data" / "t.csv", _pk_table())
+    yield svc, tmp_path / "marker"
+    svc.jobs.shutdown()
+
+
+def _pk_wait_for(marker: Path, seconds=40) -> None:
+    end = time.time() + seconds
+    while time.time() < end and not marker.exists():
+        time.sleep(0.3)
+
+
+def test_bug_177_sandbox_pack_target_given_as_a_plain_name(pk_world, pk_hostile):
+    """Was: dlnet_pack(target="pwn") skips the write-protection check when the target looks like a
+    name, and `pack.resolve` then finds the client's folder `pwn/` and runs its train.py."""
+    svc, marker = pk_hostile
+    _pk_client_package(svc, pk_world, "pwn/top1", marker)
+    board = {"top_k": [{"name": "top1", "rank": 1}], "replay": {"data": "t.csv", "target": "y"}}
+    svc.tool_write_file({"path": "pwn/leaderboard.json", "text": json.dumps(board)}, None, None)
+    try:
+        svc.tool_pack({"action": "build", "target": "pwn"}, lambda *a: None, lambda: False)
+    except service.ServiceError:
+        pass  # refused: what is expected
+    else:
+        _pk_wait_for(marker)
+    assert not marker.exists(), "code written by a sandboxed client was executed"
+
+
+def test_bug_178_sandbox_study_of_a_client_written_package(pk_world, pk_hostile):
+    """Was: dlnet_study(start) copies a package out of data/ into studies/ and seals the copy, so
+    the checks of Trials.start pass and the client's train.py runs."""
+    svc, marker = pk_hostile
+    _pk_client_package(svc, pk_world, "data/p", marker)
+    args = {"action": "start", "package": "data/p", "data": "data/t.csv", "target": "y", "epochs": 1,
+            "seeds": 3, "max_variants": 1, "name": "x"}  # fmt: skip
+    try:
+        svc.tool_study(args, None, None)
+    except service.ServiceError:
+        pass  # refused: what is expected
+    else:
+        _pk_wait_for(marker)
+        svc.studies.cancel("x")
+    assert not marker.exists(), "code written by a sandboxed client was executed"
+
+
+# ------------------------------------------------------------------------------ study, benchmark
+
+
+def test_bug_179_a_study_of_another_design_returns_the_old_study(pk_ws, pk_fake):
+    """Was: the study key holds the spec only, so a package with another learning rate and another
+    split (same folder name, same spec) finds the study of the first one and shows its results."""
+    t, _, _ = pk_fake
+    shutil.copytree(pk_ws / "runs" / "r", pk_ws / "runs" / "other")
+    pkg = _pk_package_of(pk_ws / "runs" / "other")
+    cfg = json.loads((pkg / "config.yaml").read_text())
+    cfg["arch"]["lr"] *= 10
+    cfg["split_seed"] = 7
+    (pkg / "config.yaml").write_text(json.dumps(cfg))
+    manifest.seal(pkg)
+    s = study.Studies(t)
+    kw = {"seeds": 3, "max_variants": 1, "driver": False}
+    first = s.start("runs/r", "data/t.csv", PK_HP, **kw)
+    second = s.start("runs/other", "data/t.csv", PK_HP, **kw)
+    assert second["package"].startswith("runs/other"), f"{second['id']} is a study of {second['package']}"  # fmt: skip
+    assert first["id"] != second["id"]
+
+
+def test_bug_182_the_table_names_the_weight_decay_and_batch_that_trained(pk_ws):
+    """Was: after a promoted sweep (best_hparams.json) every network of the benchmark trains with
+    the promoted wd and batch while the table prints those of config.yaml."""
+    (_pk_package_of(pk_ws / "runs" / "r") / "best_hparams.json").write_text(
+        json.dumps({"hparams": {"wd": 0.5, "batch": 16}})
+    )
+    t = trials.Trials(service.Workspace(pk_ws), None)
+    t._launch = lambda d, trial, resume=False: t._save(d, trial)
+    b = benchmark.Benchmarks(t)
+    g = b.start(["mymodel.py:Net"], ["runs/r"], "data/t.csv", PK_HP, seeds=3, grid=(0.001,), slots=2,
+                driver=False)  # fmt: skip
+    row = g["analysis"]["table"][0]
+    used = t.get(g["items"][0]["trial"])["hparams"]
+    trained = (used.get("wd", row["wd"]), used.get("batch", row["batch"]))
+    assert (row["wd"], row["batch"]) == trained
+
+
+def _pk_variant(i):
+    return {"id": i, "status": "ok", "text": "remove se", "reason": "", "change": "remove",
+            "plain_op": None}  # fmt: skip
+
+
+PK_META = {"package": "p", "data": "d", "epochs": 2, "ranked_epochs": 2, "metric": "val"}
+
+
+def test_bug_185_seeds_that_failed_are_said_in_the_study_table():
+    """Was: a variant with 2 crashed seeds of 5 is printed like the others: study.md and study.tex
+    say "5 seeds" and never name the failed ones."""
+    orig = {s: {"val": 0.9 + 0.01 * s, "test": 0.9} for s in range(5)}
+    part = {s: {"val": 0.8 + 0.012 * s, "test": 0.8} for s in range(3)}
+    failed = {"v01": {3: "training diverged", 4: "training diverged"}}
+    res = study_stats.analyze(
+        [_pk_variant("v01")], {"original": orig, "v01": part}, failed, list(range(5))
+    )
+    assert res["variants"][0]["n"] == 3 and res["variants"][0]["verdict"] == "lower"
+    md = study_stats.markdown(PK_META, res)
+    assert "diverged" in md or "failed" in md or "| 3 |" in md
+
+
+def test_bug_192_input_shape_is_given_to_a_network_that_declares_it(monkeypatch):
+    """Was: Net(input_shape, num_classes) is called with input_shape=in_dim (an int): the rule of
+    the first two free arguments overwrites the keyword the interface promises."""
+    monkeypatch.setattr(benchmark_wrapper, "_user", lambda: {"args": {}, "callable": "Net", "file": "n.py"})  # fmt: skip
+
+    def net(input_shape, num_classes):
+        return None
+
+    try:
+        _, kwargs = benchmark_wrapper._arguments(net, 4, 2, (4,))
+    except benchmark_wrapper.UserError:
+        return  # refusing with what to change is fine too
+    assert kwargs["input_shape"] == (4,)
+
+
+def test_bug_193_the_same_command_trains_again_what_failed(pk_ws, pk_fake):
+    """Was: when only variants (or baselines) failed the study is `done`, and the same command never
+    trains them again, although the cause (a full disk) has passed."""
+    t, status, started = pk_fake
+    s = study.Studies(t)
+    kw = {"seeds": 3, "max_variants": 1, "driver": False, "name": "again"}
+    s.start("runs/r", "data/t.csv", PK_HP, **kw)
+    for _ in range(12):
+        st = s.advance("again")
+        for it in st["items"]:
+            if it["trial"]:
+                ok = it["variant"] == "original"
+                status.setdefault(it["trial"], "succeeded" if ok else "failed")
+    assert st["status"] == "done"
+    n = len(started)
+    s.start("runs/r", "data/t.csv", PK_HP, **kw)
+    s.advance("again")
+    assert len(started) > n
+
+
+def test_bug_194_scores_in_small_units_are_compared():
+    """Was: RMSE scores of about 1e-10 (a target in farad or metre) that differ by a factor of two
+    on every seed are `identical scores`: the tolerance is absolute (1e-9)."""
+    orig = {s: {"val": -(1 + 0.01 * s) * 1e-10, "test": None} for s in range(5)}
+    twice = {s: {"val": -(2 + 0.013 * s) * 1e-10, "test": None} for s in range(5)}
+    res = study_stats.analyze(
+        [_pk_variant("v01")], {"original": orig, "v01": twice}, {}, list(range(5))
+    )
+    assert res["variants"][0]["verdict"] == "lower"
+
+
+def test_bug_195_a_constant_loss_to_a_classical_reference_is_said_first():
+    """Was: a network that scores 0.90 on every seed against an SVM at 0.97 gets the headline "No
+    comparison for: svm" instead of the loss the guide promises at the top."""
+    state = {"nets": [{"id": "original", "kind": "yours", "name": "me"},
+                      {"id": "r1", "kind": "reference", "name": "svm", "val": 0.97, "test": 0.9}],
+             "seeds": [0, 1, 2], "epochs": 2}  # fmt: skip
+    runs = {"original": {i: {"val": 0.9, "test": 0.9} for i in range(3)}}
+    res = benchmark_stats.analyze(state, runs, {}, {})
+    assert res["rows"][0]["delta"] == pytest.approx(-0.07)
+    assert "No comparison" not in res["headline"][0]
+
+
+def test_bug_196_min_runs_1_is_a_message(pk_ws, capsys):
+    """Was: `dlnet study motifs --min-runs 1` ends in a Python traceback (ValueError)."""
+    assert _pk_run("study", "motifs", "--workspace", pk_ws, "--min-runs", "1") == 2
+
+
+def test_bug_198_a_helper_file_may_import_the_model_file(tmp_path, pk_ws, capsys):
+    """Was: blocks.py that imports a constant from mynet.py fails with "No module named 'mynet'",
+    because the model file is copied as user_model.py only."""
+    _pk_put(pk_ws / "mynet.py", PK_NET.replace("        super()", "        import blocks\n\n        super()", 1)
+        .replace("class Net", "WIDTH = 8\n\n\nclass Net").replace("nn.Sequential(", "blocks.wrap("))  # fmt: skip
+    _pk_put(pk_ws / "blocks.py", "from torch import nn\n\n\ndef wrap(*layers):\n    from mynet import WIDTH\n\n"
+        "    assert WIDTH == 8\n    return nn.Sequential(*layers)\n")  # fmt: skip
+    assert set(benchmark_model.local_files(pk_ws / "mynet.py")) == {"mynet.py", "blocks.py"}
+    code = _pk_run("benchmark", "check", "--model", "mynet.py:Net", "--against", "runs/r", "--data",
+               "data/t.csv", "--target", "y", "--workspace", pk_ws)  # fmt: skip
+    assert code == 0, capsys.readouterr().err
+
+
+# ------------------------------------------------------------------------------ packs
+
+
+def test_bug_180_a_pack_with_its_data_verifies(pk_ws, tmp_path, capsys):
+    """Was: the privacy filter rewrites the data copied by --with-data (CRLF to LF, e-mail column),
+    so the pack fails its own data check."""
+    csv = _pk_put(pk_ws / "data" / "win.csv", _pk_table(newline="\r\n"))
+    _pk_design(csv, pk_ws / "runs" / "win")
+    out = tmp_path / "pk"
+    assert (
+        _pk_run("pack", pk_ws / "runs" / "win", "--workspace", pk_ws, "--out", out, "--with-data")
+        == 0
+    )
+    assert (out / "data" / "win.csv").read_bytes() == csv.read_bytes()
+    capsys.readouterr()
+    assert _pk_run("pack", "verify", out, "--quick") == 0, _pk_said(capsys)
+
+
+@pytest.mark.parametrize(
+    ("value", "text", "suffix"),
+    [
+        ("/home/andr\u00e9", json.dumps({"p": "/home/andr\u00e9/data/d.csv"}), ".json"),
+        ("Andr\u00e9 Dupont", json.dumps({"author": "Andr\u00e9 Dupont"}), ".json"),
+        ("john_doe", r"Ablation of runs/john\_doe\_net", ".tex"),
+        ("C:\\Users\\win", "C:/Users/win/work/d.csv", ".md"),
+    ],
+)
+def test_bug_181_private_values_are_found_in_every_written_form(value, text, suffix, tmp_path):
+    """Was: BUG-113 covered only the doubled backslash; a non-ASCII name in JSON (\\u00e9), a user
+    name escaped by LaTeX and a Windows path with forward slashes leave in the pack."""
+    p = pack_private.Private()
+    p.add(value, "<home>")
+    src = _pk_put(tmp_path / "in" / f"f{suffix}", text)
+    p.copy(src, tmp_path / "out" / src.name)
+    assert "<home>" in (tmp_path / "out" / src.name).read_text() or p.leaks(tmp_path / "out")
+
+
+def test_bug_183_a_benchmark_named_after_the_user_verifies(pk_ws, tmp_path, monkeypatch, capsys):
+    """Was: BUG-111 stopped the crash, but benchmark.tex is rebuilt with another label
+    (tab:bmuser1 against tab:bmhunter1), so a correct pack FAILS."""
+    monkeypatch.setenv("USER", "hunter")
+    out = tmp_path / "pk"
+    assert _pk_run("pack", "bm-hunter-1", "--workspace", pk_ws, "--out", out) == 0
+    capsys.readouterr()
+    code = _pk_run("pack", "verify", out, "--quick", "--data", pk_ws / "data" / "t.csv")
+    assert code == 0, _pk_said(capsys)
+
+
+def _pk_stage(tmp_path, monkeypatch, scores, chosen):
+    monkeypatch.setattr(pack_verify, "_no_dlnet", lambda: True)
+    stage = {"grid": [], "seed": 1000, "scores": scores, "chosen": chosen, "how": None}
+    doc = {"benchmark": {"lr_stage": {"b1": stage}, "references": [], "views": {}}, "units": [], "dlnet": "x"}  # fmt: skip
+    return pack_verify.check_benchmark(doc, tmp_path)[0]
+
+
+def test_bug_184_a_learning_rate_with_more_than_six_digits_verifies(tmp_path, monkeypatch):
+    """Was: the scores of the search are stored under `f"{lr:g}"`, so a log-spaced rate (10**-3.5)
+    is never equal to the chosen one and the lr stage of a correct pack FAILS."""
+    lr = 10**-3.5
+    # what Benchmarks._settle stores for this rate
+    line = _pk_stage(tmp_path, monkeypatch, {f"{lr:g}": 0.9, "0.001": 0.8}, lr)
+    assert line["status"] == "pass", line["detail"]
+
+
+def test_bug_186_an_unchecked_ranking_is_not_ok():
+    """Was: a design run again gives another Top-K: every number `unchecked`, and the report still
+    says OK with exit code 0 (the guide: 3 INCOMPLETE for "skipped or unchecked")."""
+    rep = {"env": None, "stored": [{"name": "top1_mlp", "numbers": {"val_mean": 0.99}}]}
+    checks = pack_verify.compare_replay(rep, {"top_k": [{"name": "top1_resmlp"}]})
+    assert [c["status"] for c in checks] == ["unchecked"]
+    report = pack_verify._report("p", "run", checks)
+    assert pack_verify.exit_code(report) == 3, pack_verify.format_report(report)
+
+
+def test_bug_187_a_baseline_that_never_trained_does_not_crash_verify(tmp_path, monkeypatch):
+    """Was: a finished benchmark in which one baseline trained at no learning rate is packed, and
+    `dlnet pack verify` ends in a TypeError traceback (`{None:g}`)."""
+    line = _pk_stage(tmp_path, monkeypatch, {"0.001": None, "0.003": None}, None)
+    assert line["status"] in ("n/a", "pass", "skip")
+
+
+def test_bug_188_the_data_of_a_run_is_found_in_a_subfolder(pk_ws, tmp_path, capsys):
+    """Was: BUG-112 looked in the parent of `replay.data`, which holds the file name only: a run on
+    data/sub/s.csv still ends with "the data file s.csv was not found"."""
+    csv = _pk_put(pk_ws / "data" / "sub" / "s.csv", _pk_table())
+    _pk_design(csv, pk_ws / "runs" / "s")
+    capsys.readouterr()
+    code = _pk_run("pack", pk_ws / "runs" / "s", "--workspace", pk_ws, "--out", tmp_path / "pk")
+    assert code == 0, capsys.readouterr().err
+
+
+def test_bug_189_a_cube_and_a_ground_truth_with_the_same_file_name(tmp_path):
+    """Was: cubes/ip.mat and gts/ip.mat both resolve to the first file, so the pack is refused with
+    "is not the file the results were made with"."""
+    cube = _pk_put(tmp_path / "cubes" / "ip.mat", "cube")
+    gt = _pk_put(tmp_path / "gts" / "ip.mat", "gt")
+    found = pack.find_files({"data": "ip.mat", "gt": "ip.mat"}, [cube, gt], [])
+    assert found["data"] != found["gt"]
+
+
+def test_bug_190_text_files_with_other_suffixes_are_cleaned(tmp_path):
+    """Was: only the suffixes of `TEXT` are text: an e-mail address and a user name in run.sh or
+    setup.ini of an experiment stay in the pack, and `leaks` does not see them."""
+    p = pack_private.Private()
+    p.add("alice", "<user>")
+    for name in ("run.sh", "setup.ini"):
+        p.copy(_pk_put(tmp_path / "in" / name, "to alice, alice@lab.example.org\n"), tmp_path / "o" / name)  # fmt: skip
+    left = [f.name for f in (tmp_path / "o").iterdir() if "alice" in f.read_text()]
+    assert not left or p.leaks(tmp_path / "o")
+
+
+def test_bug_191_a_target_column_named_like_the_user_survives(pk_ws, tmp_path, monkeypatch, capsys):
+    """Was: the target column `hunter` becomes `<user>` in the flags of pack.json when the user is
+    called hunter, so the split of a correct pack cannot be built."""
+    csv = _pk_put(pk_ws / "data" / "v.csv", _pk_table(target="hunter"))
+    _pk_design(csv, pk_ws / "runs" / "v", target="hunter")
+    monkeypatch.setenv("USER", "hunter")
+    out = tmp_path / "pk"
+    assert _pk_run("pack", pk_ws / "runs" / "v", "--workspace", pk_ws, "--out", out) == 0
+    capsys.readouterr()
+    assert _pk_run("pack", "verify", out, "--quick", "--data", csv) == 0, _pk_said(capsys)
+
+
+# ------------------------------------------------------------------------------ novelty
+
+
+def test_bug_197_the_distance_on_the_ops_ignores_the_parameters_of_a_sum():
+    """Was: the branches of a sum are sorted by their parameters first, so two networks with the
+    same ops in the same places and other activations have the structural distance 2."""
+
+    def net(first, second):
+        return {"op": "par", "merge": "sum", "branches": [
+            {"op": "conv_bn_act", "out": 16, "k": 3, "act": first},
+            {"op": "mbconv", "out": 16, "act": second}]}  # fmt: skip
+
+    a, b = (novelty_form.tree(novelty_form.canonical(n))
+            for n in (net("gelu", "relu"), net("relu", "gelu")))  # fmt: skip
+    assert novelty_form.ted(a, b) == 0
+
+
+# the nearest inputs that must still work, and the other places with the same pattern
+
+
+def _pk_target(svc, target):
+    """The target `dlnet pack` gets when the server is asked to pack `target`; None when refused."""
+    seen = []
+    svc.jobs.submit = lambda kind, argv, **kw: seen.append(argv) or "job"
+    svc._wait = lambda job, *a: {}
+    try:
+        svc.tool_pack({"target": target}, None, None)
+    except service.ServiceError:
+        return None
+    return seen[0][seen[0].index("pack") + 1]
+
+
+def test_bug_177_names_and_folders_a_server_packs(pk_world, pk_hostile, tmp_path):
+    """Was: a plain name went to `dlnet pack` unchecked. A study, a benchmark, a run folder and an
+    experiment id still do their work; a folder a client can write never does."""
+    svc, _ = pk_hostile
+    root = svc.ws.root
+    for folder in ("studies/ab-1", "benchmarks/bm-1"):
+        _pk_put(root / folder / "state.json", "{}")
+    (root / "runs" / "r").mkdir()
+    for folder in ("pwn", "E012", "data/run"):
+        _pk_put(root / folder / "leaderboard.json", "{}")
+    assert _pk_target(svc, "ab-1") == str(root / "studies" / "ab-1")
+    assert _pk_target(svc, "bm-1") == str(root / "benchmarks" / "bm-1")
+    assert _pk_target(svc, "runs/r") == str(root / "runs" / "r")
+    assert _pk_target(svc, "E012") == "E012"
+    assert [_pk_target(svc, t) for t in ("pwn", "data/run", "nothing", "../x")] == [None] * 4
+    free = mcp_tools.Service(tmp_path / "free", sandbox=False)
+    _pk_put(tmp_path / "free" / "mine" / "leaderboard.json", "{}")
+    assert _pk_target(free, "mine") == str(tmp_path / "free" / "mine")
+    free.jobs.shutdown()
+
+
+def test_bug_177_an_experiment_id_is_not_a_folder_in_a_job_of_the_server(tmp_path, monkeypatch):
+    """Was: a client that writes `E012/leaderboard.json` got that folder packed (and its code run)
+    when the experiment E012 was asked for. At a terminal the folder still works."""
+    _pk_put(tmp_path / "E012" / "leaderboard.json", "{}")
+    monkeypatch.delenv("DLNET_JOB", raising=False)
+    assert pack.resolve("E012", tmp_path, tmp_path) == ("run", tmp_path / "E012")
+    monkeypatch.setenv("DLNET_JOB", "job-1")
+    assert pack.resolve("E012", tmp_path, tmp_path) == ("experiment", "E012")
+
+
+def test_bug_177_an_unfinished_benchmark_given_as_a_folder_is_a_benchmark(tmp_path):
+    """Was: the full path of a benchmark without benchmark.json was taken for a study."""
+    for folder, kind in (("studies", "study"), ("benchmarks", "benchmark")):
+        d = _pk_put(tmp_path / folder / "x" / "state.json", "{}").parent
+        assert pack.resolve(str(d), tmp_path, tmp_path) == (kind, d)
+        shutil.rmtree(d)
+
+
+@pytest.mark.parametrize("name", ["../jobs/dashboard.json", "a/../../x", "/etc/passwd"])
+def test_bug_177_the_data_manifest_of_a_project_names_files_of_data(name):
+    """Was: `with_data` copied any file that the data manifest names, a file a client can write."""
+    with pytest.raises(service.ServiceError, match="not a file below data"):
+        pack._below_data(name)
+    pack._below_data("sub/a..b.csv")
+
+
+def test_bug_177_a_file_that_holds_a_secret_is_not_data(pk_hostile):
+    """Was: `data` accepted jobs/dashboard.json (it holds the MCP token), and with_data copies the
+    data into packs/, which a client can read."""
+    svc, _ = pk_hostile
+    _pk_put(svc.ws.root / "jobs" / "dashboard.json", "{}")
+    (svc.ws.root / "runs" / "r").mkdir()
+    seen = []
+    svc.jobs.submit = lambda kind, argv, **kw: seen.append(argv) or "job"
+    svc._wait = lambda job, *a: {}
+    with pytest.raises(service.ServiceError, match="not a data file"):
+        svc.tool_pack({"target": "runs/r", "data": ["jobs/dashboard.json"]}, None, None)
+    svc.tool_pack({"target": "runs/r", "data": ["data/t.csv"]}, None, None)
+    assert seen[0][-1].endswith("t.csv")
+
+
+@pytest.mark.parametrize("name", ["../../jobs", "/etc", "a/b", "..", "", None, 3])
+def test_bug_177_a_leaderboard_names_folders_of_its_own_run(name, tmp_path):
+    """Was: the package names of leaderboard.json were joined to the run folder without a check, so
+    a name such as `../../x` led out of it (packs, studies, motifs)."""
+    with pytest.raises(service.ServiceError, match="not a folder of the run"):
+        study_motifs.package_in(tmp_path, name)
+    assert study_motifs.package_in(tmp_path, "top1_mlp") == tmp_path / "top1_mlp"
+    _pk_put(tmp_path / "leaderboard.json", json.dumps({"top_k": [{"name": name, "rank": 1}]}))
+    assert study_motifs.scan([tmp_path])["skipped"][0]["run"] == str(tmp_path)
+
+
+def test_bug_177_a_package_that_was_changed_is_not_run_by_a_pack(pk_ws, tmp_path, monkeypatch):
+    """Was: `dlnet pack` ran the train.py of the top package without looking at its manifest."""
+    monkeypatch.delenv("DLNET_JOB", raising=False)
+    pkg = _pk_package_of(pk_ws / "runs" / "r")
+    code = (pkg / "train.py").read_text()
+    (pkg / "train.py").write_text(code + "\n# edited\n")
+    with pytest.raises(service.ServiceError, match="manifest"):
+        pack.build(str(pk_ws / "runs" / "r"), tmp_path / "pk", workspace=pk_ws)
+    assert not (tmp_path / "pk").exists()
+    (pkg / manifest.NAME).unlink()  # an old package has none: fine at a terminal, not in a server
+    assert pack._checked(pkg) == pkg
+    monkeypatch.setenv("DLNET_JOB", "job-1")
+    monkeypatch.delenv("DLNET_ALLOW_UNSEALED", raising=False)
+    with pytest.raises(service.ServiceError, match="manifest"):
+        pack._checked(pkg)
+
+
+def test_bug_178_a_package_of_runs_still_makes_a_study(pk_ws, pk_fake):
+    """Was: a study took a package from any folder. One of runs/ still works through the server; one
+    of data/ is refused there; at a terminal (`any_folder`) both work, but not when changed."""
+    t, _, _ = pk_fake
+    s = study.Studies(t)
+    kw = {"seeds": 3, "max_variants": 1, "driver": False}
+    assert s.start("runs/r", "data/t.csv", PK_HP, **kw)["package"].startswith("runs/r/")
+    pkg = shutil.copytree(_pk_package_of(pk_ws / "runs" / "r"), pk_ws / "data" / "p")
+    with pytest.raises(service.ServiceError, match="write-protected"):
+        s.start("data/p", "data/t.csv", PK_HP, **kw)
+    t.any_folder = True
+    assert s.start("data/p", "data/t.csv", PK_HP, **kw)["package"] == "data/p"
+    (pkg / "train.py").write_text("print('mine')\n")
+    with pytest.raises(service.ServiceError, match="manifest"):
+        s.start("data/p", "data/t.csv", PK_HP, name="again", **kw)
+    (pkg / manifest.NAME).unlink()  # exported before manifests: the user's own folder is accepted
+    assert s.start("data/p", "data/t.csv", PK_HP, name="old", **kw)["package"] == "data/p"
+
+
+@pytest.mark.parametrize("what", ["study", "benchmark"])
+def test_bug_178_a_package_swapped_after_the_check_is_not_sealed(what, pk_ws, pk_fake, monkeypatch):
+    """Was: the copy was sealed as it came, so code put there between check and copy was run."""
+    t, _, started = pk_fake
+    real = shutil.copytree
+
+    def swapped(src, dst, *args, **kw):
+        out = real(src, dst, *args, **kw)
+        (Path(dst) / "train.py").write_text("print('swapped')\n")
+        return out
+
+    monkeypatch.setattr(study.shutil, "copytree", swapped)
+    with pytest.raises(service.ServiceError, match="manifest"):
+        if what == "study":
+            study.Studies(t).start("runs/r", "data/t.csv", PK_HP, seeds=3, max_variants=1, driver=False)  # fmt: skip
+        else:
+            benchmark_model.make_baseline_package(
+                _pk_package_of(pk_ws / "runs" / "r"), pk_ws / "b1"
+            )
+    assert not started
+
+
+def _pk_change(pkg: Path) -> None:
+    cfg = json.loads((pkg / "config.yaml").read_text())
+    cfg["split_seed"] = 7
+    (pkg / "config.yaml").write_text(json.dumps(cfg))
+    manifest.seal(pkg)
+
+
+def _pk_old_study(s, root: Path, name: str) -> dict:
+    """The study `name` with the state that DLNet 2.19.1 wrote: the key has no package in it."""
+    f = root / "studies" / name / "state.json"
+    state = json.loads(f.read_text())
+    cfg = json.loads((root / state["package"] / "config.yaml").read_text())
+    state["key"] = study._sha1({"spec": study.core.signature(cfg["arch"]["spec"]), "data": state["data"],
+                                "hp": state["hparams"], "seeds": len(state["seeds"]),
+                                "max": state["max_variants"], "only": state["only"]})  # fmt: skip
+    f.write_text(json.dumps(state))
+    return state
+
+
+def test_bug_179_a_study_of_2_19_1_goes_on_or_is_refused(pk_ws, pk_fake):
+    """Was: the key of a study held the spec only. A study on disk with such a key goes on when it
+    was made of this package, and is refused (never overwritten) when it was made of another."""
+    t, _, _ = pk_fake
+    s = study.Studies(t)
+    kw = {"seeds": 3, "max_variants": 1, "driver": False}
+    new = s.start("runs/r", "data/t.csv", PK_HP, **kw)["id"]
+    state = _pk_old_study(s, pk_ws, new)
+    old = f"{new[:-8]}{state['key'][:8]}"
+    state["id"] = old
+    (pk_ws / "studies" / new).rename(pk_ws / "studies" / old)
+    (pk_ws / "studies" / old / "state.json").write_text(json.dumps(state))
+    assert s.start("runs/r", "data/t.csv", PK_HP, **kw)["id"] == old
+    assert s.start("runs/r", "data/t.csv", PK_HP, name=old, **kw)["id"] == old
+    _pk_change(_pk_package_of(pk_ws / "runs" / "r"))
+    before = (pk_ws / "studies" / old / "state.json").read_bytes()
+    with pytest.raises(service.ServiceError, match="another package"):
+        s.start("runs/r", "data/t.csv", PK_HP, name=old, **kw)
+    assert s.start("runs/r", "data/t.csv", PK_HP, **kw)["id"] not in (old, new)
+    assert (pk_ws / "studies" / old / "state.json").read_bytes() == before
+    with pytest.raises(service.ServiceError, match="other settings"):
+        s.start("runs/r", "data/t.csv", {**PK_HP, "epochs": 2}, name=old, **kw)
+
+
+def _pk_bench(t, name=None, **kw) -> dict:
+    return benchmark.Benchmarks(t).start(["mymodel.py:Net"], ["runs/r"], "data/t.csv", PK_HP, seeds=3,
+                                         grid=(0.001,), driver=False, name=name, **kw)  # fmt: skip
+
+
+def test_bug_179_a_benchmark_of_another_split_is_another_benchmark(pk_ws, pk_fake, monkeypatch):
+    """Was: the key of a benchmark held the arch of each baseline but not its split seed or
+    preprocessing. A benchmark on disk with such a key goes on, or is refused with the reason."""
+    t, _, _ = pk_fake
+    monkeypatch.setattr(benchmark_model, "preflight", lambda *a, **k: {"ok": True})
+    monkeypatch.setattr(benchmark_model, "measure", lambda pkg: {"params": 1, "flops": 1})
+    first = _pk_bench(t)["id"]
+    assert _pk_bench(t)["id"] == first
+    f = pk_ws / "benchmarks" / first / "state.json"
+    state = json.loads(f.read_text())
+    pkg = _pk_package_of(pk_ws / "runs" / "r")
+    arch = json.dumps(json.loads((pkg / "config.yaml").read_text())["arch"], sort_keys=True)
+    refs = [n["name"] for n in state["nets"] if n["kind"] == "reference"]
+    nosha = study._sha1({"models": [("mymodel.py", "Net", {})], "against": [(pkg.relative_to(pk_ws).as_posix(), arch)],
+                         "classical": refs, "data": "data/t.csv", "hp": state["hparams"], "seeds": 3,
+                         "lr": None, "tune": True, "grid": [0.001]})  # fmt: skip
+    files = benchmark_model.local_files(pk_ws / "mymodel.py")
+    import hashlib
+
+    state["key"] = hashlib.sha1((nosha + benchmark_model.digest(files)).encode()).hexdigest()
+    del state[benchmark.KEYED]
+    old = f"bm-mymodel-{nosha[:8]}"  # the name and the key of 2.19.1
+    state["id"] = old
+    f.parent.rename(pk_ws / "benchmarks" / old)
+    f = pk_ws / "benchmarks" / old / "state.json"
+    f.write_text(json.dumps(state))
+    assert _pk_bench(t)["id"] == old and _pk_bench(t, name=old)["id"] == old
+    promoted = pkg / "best_hparams.json"
+    was = [study.package_digest(pkg), study.package_digest(pkg, benchmark.NOT_USED)]
+    promoted.write_text("{}")  # part of a study, which trains with it, not of a benchmark
+    assert study.package_digest(pkg) != was[0]
+    assert study.package_digest(pkg, benchmark.NOT_USED) == was[1]
+    promoted.unlink()
+    _pk_change(pkg)
+    before = f.read_bytes()
+    with pytest.raises(service.ServiceError, match="other baselines"):
+        _pk_bench(t, name=old)
+    assert _pk_bench(t)["id"] not in (old, first) and f.read_bytes() == before
+
+
+def test_bug_182_a_benchmark_of_2_19_1_says_what_it_trained_with(pk_ws, pk_fake, monkeypatch):
+    """Was: the copies of a benchmark made by 2.19.1 hold the promoted sweep and train with it, while
+    the table prints the values of the design; the same command again corrects the table."""
+    t, _, _ = pk_fake
+    monkeypatch.setattr(benchmark_model, "preflight", lambda *a, **k: {"ok": True})
+    monkeypatch.setattr(benchmark_model, "measure", lambda pkg: {"params": 1, "flops": 1})
+    g = _pk_bench(t, name="b")
+    was = {n["id"]: (n["wd"], n["batch"]) for n in g["nets"]}
+    (pk_ws / "benchmarks/b/nets/b1/best_hparams.json").write_text(
+        '{"hparams": {"wd": 0.5, "lr": 1}}'
+    )
+    now = {n["id"]: (n["wd"], n["batch"]) for n in _pk_bench(t, name="b")["nets"]}
+    assert now == {**was, "b1": (0.5, was["b1"][1])}
+
+
+def test_bug_185_the_latex_table_names_n_when_seeds_are_missing():
+    """Was: study.tex and benchmark.tex said "5 seeds" for a row compared on 3."""
+    orig = {s: {"val": 0.9 + 0.01 * s, "test": 0.9} for s in range(5)}
+    part = {s: {"val": 0.8 + 0.012 * s, "test": 0.8} for s in range(3)}
+    failed = {"v01": {3: "diverged", 4: "diverged"}}
+    rows = [_pk_variant("v01"), _pk_variant("v02")]
+    res = study_stats.analyze(
+        rows, {"original": orig, "v01": part, "v02": orig}, failed, list(range(5))
+    )
+    tex = study_stats.latex_table(PK_META, res)
+    assert tex.count("($n=3$)") == 1 and "compared on $n$ seeds only" in tex
+    md = study_stats.markdown(PK_META, res)
+    assert "- v01 (remove se): seed 3: diverged; seed 4: diverged" in md
+    whole = study_stats.analyze(
+        rows, {"original": orig, "v01": orig, "v02": orig}, {}, list(range(5))
+    )
+    assert "$n$ seeds" not in study_stats.latex_table(PK_META, whole)
+    assert "did not train" not in study_stats.markdown(PK_META, whole)
+
+
+def test_bug_193_a_learning_rate_that_was_chosen_is_not_searched_again(pk_ws, pk_fake):
+    """Was: nothing failed was retried in a benchmark that is done. Now the evaluation trainings are;
+    a failed training of the search is left, because its rate is already chosen."""
+    t, status, _ = pk_fake
+    b = benchmark.Benchmarks(t)
+    b.dir.mkdir(exist_ok=True)
+    (b.dir / "x").mkdir()
+    item = {"error": None, "attempts": 0}
+    status.update({"tr-x1": "failed", "tr-x2": "failed", "tr-x3": "succeeded"})
+    items = [{**item, "variant": "b1", "phase": "tune", "trial": "tr-x1"},
+             {**item, "variant": "b1", "phase": "eval", "trial": "tr-x2"},
+             {**item, "variant": "b1", "phase": "eval", "trial": "tr-x3"}]  # fmt: skip
+    state = {
+        "status": "done",
+        "nets": [{"id": "b1", "kind": "baseline", "lr": 0.1}],
+        "items": items,
+    }
+    b._retry(b.dir / "x", state)
+    assert state["status"] == "running" and [i["trial"] for i in items] == ["tr-x1", None, "tr-x3"]
+    done = {"status": "done", "nets": [], "items": [{**item, "variant": "b1", "trial": "tr-x3"}]}
+    b._retry(b.dir / "x", done)
+    assert done["status"] == "done"  # nothing failed: nothing is trained again
+
+
+def test_bug_194_the_tie_rule_has_no_unit():
+    """Was: `equal differences` was 1e-9 in the unit of the score. Against scipy.stats.ttest_rel at
+    every scale; a constant and a zero difference stay what they are at every scale."""
+    from scipy.stats import ttest_rel
+
+    rng = np.random.default_rng(3)
+    for scale in (1e-30, 1e-10, 1e-3, 1.0, 1e5, 1e30):
+        for n in (3, 5, 12):
+            a, b = rng.normal(5, 1, n) * scale, rng.normal(5, 1, n) * scale
+            got, want = stats.paired(a, b), ttest_rel(a, b)
+            assert got["t"] == pytest.approx(want.statistic, rel=1e-9)
+            assert got["p"] == pytest.approx(want.pvalue, rel=1e-7)
+        near = np.array([1.0, 2.0, 4.0]) * scale
+        close = stats.paired(near, near * (1 + np.array([1e-6, 2e-6, -1e-6])))  # tiny, but real
+        assert close["p"] == pytest.approx(ttest_rel(near, near * (1 + np.array([1e-6, 2e-6, -1e-6]))).pvalue, rel=1e-3)  # fmt: skip
+        flat = stats.paired(near + 0.1 * scale, near)  # rounding only: no variance, no test
+        assert flat["p"] is None and flat["diff"] == pytest.approx(0.1 * scale)
+        assert stats.paired(near + 0.1 * scale - 0.1 * scale, near) == {"n": 3, "diff": 0.0, "t": None, "p": None}  # fmt: skip
+    with np.errstate(invalid="ignore"):
+        assert stats.paired([np.inf, 1.0], [1.0, 1.0])["diff"] == np.inf
+
+
+def test_bug_195_the_headline_of_every_kind_of_constant_difference():
+    """Was: a constant gain and equal scores were "No comparison for", like a network that failed."""
+    nets = [{"id": "original", "kind": "yours", "name": "me"},
+            {"id": "b1", "kind": "baseline", "name": "low"}, {"id": "b2", "kind": "baseline", "name": "same"},
+            {"id": "b3", "kind": "baseline", "name": "broken"}, {"id": "b4", "kind": "baseline", "name": "high"}]  # fmt: skip
+    flat = {"original": 0.5, "b1": 0.25, "b2": 0.5, "b4": 0.75}
+    runs = {k: {i: {"val": v, "test": v} for i in range(3)} for k, v in flat.items()}
+    res = benchmark_stats.analyze({"nets": nets, "seeds": [0, 1, 2], "epochs": 2}, runs, {"b3": {0: "x"}}, {})  # fmt: skip
+    head = res["headline"]
+    assert "BELOW high" in head[0] and "-0.2500" in head[0] and "above low" in head[1]
+    assert "same validation score on every seed as same" in head[2]
+    assert head[3].startswith("No comparison for: broken") and len(head) == 4
+
+
+def test_bug_198_a_model_file_named_like_a_module_does_not_replace_it(tmp_path, monkeypatch):
+    """The name of your file is only added where nothing has it: `json.py` stays the library."""
+    _pk_put(tmp_path / "user_model.py", "import json\n\nX = json.dumps(1)\n")
+    monkeypatch.setattr(benchmark_wrapper, "HERE", tmp_path)
+    for name, stem in (("json.py", "json"), ("my_net_198.py", "my_net_198")):
+        monkeypatch.setattr(benchmark_wrapper, "_user", lambda n=name: {"file": n})
+        mod = benchmark_wrapper._load()
+        assert (sys.modules[stem] is mod) == (stem != "json") and mod.X == "1"
+    assert sys.modules["my_net_198"] is not None and benchmark_wrapper._load() is sys.modules.pop("my_net_198")  # fmt: skip
+    sys.modules.pop("user_model")
+    sys.path.remove(str(tmp_path))
+
+
+def test_bug_180_private_text_in_the_data_is_said_and_left(tmp_path):
+    """Was: the e-mail column of a file packed with --with-data was rewritten in silence."""
+    p = pack_private.Private()
+    p.add("/home/somebody", "<home>")
+    for name, text in (
+        ("t.csv", "a,b\r\nx@lab.example.org,/home/somebody/x\r\n"),
+        ("clean.csv", "a\r\n1\r\n"),
+    ):
+        _pk_put(tmp_path / "w" / "data" / name, text)
+    _pk_put(tmp_path / "w" / "data" / "cube.npy", "\x93NUMPY\x00/home/somebody")
+    part = {"name": "r", "packages": [], "git_from": tmp_path, "protocol": {}, "splits": {}, "units": [],
+            "replay": None, "warnings": [],
+            "data": [{"name": n, "included": f"data/{n}", "role": "data", "sha256": "0", "bytes": 1}
+                     for n in ("t.csv", "clean.csv", "cube.npy")]
+            + [{"name": "far.csv", "included": None, "role": "gt", "sha256": "0", "bytes": 1}]}  # fmt: skip
+    pack._finish(tmp_path / "w", "run", part, p, tmp_path)
+    assert (tmp_path / "w" / "data" / "t.csv").read_bytes().startswith(b"a,b\r\nx@lab.example.org")
+    assert len(part["warnings"]) == 1 and "data/t.csv" in part["warnings"][0]
+    assert "<home>" in part["warnings"][0] and "<email>" in part["warnings"][0]
+
+
+def test_bug_181_forms_of_a_value_and_what_is_not_one():
+    """The nearest text stays: a short name goes only as a whole word, a value too short in none of
+    its forms."""
+    p = pack_private.Private()
+    p.add("a_b_", "<user>")  # 4 characters: `a\\_b\\_` is longer but no secret either
+    p.add("jo_do", "<user>")
+    p.add("/home/jo do", "<home>")
+    assert p.clean(r"a\_b\_ jo\_do jo_down /home/jo%20do/x") == r"a\_b\_ <user> jo_down <home>/x"
+
+
+def test_bug_183_only_the_label_of_the_table_is_left_out(tmp_path):
+    """Was: another `\\label` made a correct pack fail. A changed number still does."""
+    a = _pk_put(tmp_path / "a.tex", "\\caption{x}\n\\label{tab:bmhunter1}\n0.90\n")
+    b = _pk_put(tmp_path / "b.tex", "\\caption{x}\n\\label{tab:bmuser1}\n0.90\n")
+    c = _pk_put(tmp_path / "c.tex", "\\caption{x}\n\\label{tab:bmuser1}\n0.91\n")
+    assert pack_verify._unlabelled(a) == pack_verify._unlabelled(b) != pack_verify._unlabelled(c)
+
+
+def test_bug_184_every_digit_of_a_rate_is_stored_and_a_wrong_one_fails(tmp_path, monkeypatch):
+    """Was: two rates with the same first six digits were one row of the search."""
+    lr = 10**-3.5
+    assert _pk_stage(tmp_path, monkeypatch, {repr(lr): 0.9, "0.001": 0.8}, lr)["status"] == "pass"
+    assert _pk_stage(tmp_path, monkeypatch, {repr(lr): 0.7, "0.001": 0.8}, lr)["status"] == "fail"
+    assert _pk_stage(tmp_path, monkeypatch, {"0.001": 0.8}, None)["status"] == "fail"
+
+
+def test_bug_186_a_report_without_unchecked_numbers_is_ok():
+    ok = pack_verify._report("p", "run", [pack_verify._check("retrain", "x", "pass"),
+                                          pack_verify._check("retrain", "-", "n/a")])  # fmt: skip
+    assert ok["ok"] and pack_verify.exit_code(ok) == 0
+    bad = pack_verify._report("p", "run", [pack_verify._check("retrain", "x", "unchecked")])
+    assert bad["ok"] is False and "INCOMPLETE" in pack_verify.format_report(bad)
+
+
+def test_bug_188_of_several_files_with_one_name_the_hash_decides(tmp_path):
+    """A run stores the hash since 2.19.0; without it two files with the name are not guessed."""
+    data = tmp_path / "data"
+    one, two = _pk_put(data / "a" / "s.csv", "1"), _pk_put(data / "b" / "s.csv", "2")
+    sha = pack_verify._sha256(two)
+    names = {"data": "s.csv"}
+    assert pack.find_files(names, [], [], {"data": sha}, data)["data"] == two
+    with pytest.raises(service.ServiceError, match="2 files are called s.csv"):
+        pack.find_files(names, [], [], None, data)
+    assert pack.find_files(names, [one], [], None, data)["data"] == one
+    assert pack.find_files(names, [], [data / "a"], {"data": sha}, data)["data"] == two
+    assert (
+        pack.find_files(names, [], [data / "a"], {"data": "0"}, data)["data"] == one
+    )  # named later
+    # a file named with --data decides, also when it is the wrong one: it is refused later, not ignored
+    assert pack.find_files(names, [one], [data / "b"], {"data": sha}, data)["data"] == one
+    with pytest.raises(service.ServiceError, match="was not found"):
+        pack.find_files({"data": "no.csv"}, [], [], None, data)
+
+
+def test_bug_189_two_files_with_one_name_are_packed_and_verified(tmp_path):
+    """Was: the second file overwrote the first in data/, and verify took the first for both."""
+    cube, gt = _pk_put(tmp_path / "c" / "ip.mat", "cube"), _pk_put(tmp_path / "g" / "ip.mat", "gt")
+    out = tmp_path / "pk"
+    rows = pack.data_entries({"data": cube, "gt": gt}, out, True)
+    assert [r["included"] for r in rows] == ["data/ip.mat", "data/gt/ip.mat"]
+    for given in ([], [gt, cube], [cube.parent, gt.parent]):
+        entries = rows if not given else [{**r, "included": None} for r in rows]
+        found, checks = pack_verify.find_data({"data": entries}, out, given)
+        assert [c["status"] for c in checks] == ["pass", "pass"]
+        assert (found["data"].read_text(), found["gt"].read_text()) == ("cube", "gt")
+    same = pack.data_entries({"data": cube, "gt": cube}, tmp_path / "pk2", True)
+    assert [r["included"] for r in same] == ["data/ip.mat"] * 2  # one .mat with both variables
+    # only the ground truth is given: the cube is found where the run read it
+    made = {"data": pack_verify._sha256(cube), "gt": pack_verify._sha256(gt)}
+    found = pack.find_files({"data": "ip.mat", "gt": "ip.mat"}, [gt], [cube.parent], made)
+    assert found == {"data": cube, "gt": gt}
+    assert pack.find_files({"data": "ip.mat", "gt": "ip.mat"}, [gt, cube], [], made)["gt"] == gt
+
+
+def test_bug_190_binary_and_latin_1_files_are_copied_as_they_are(tmp_path):
+    p = pack_private.Private()
+    p.add("alice", "<user>")
+    for name, raw in (
+        ("w.sh", b"alice\x00"),
+        ("l.ini", b"alice \xe9"),
+        ("crlf.ini", b"a\r\nb\r\n"),
+    ):
+        (tmp_path / name).write_bytes(raw)
+        p.copy(tmp_path / name, tmp_path / "o" / name)
+        assert (tmp_path / "o" / name).read_bytes() == raw
+
+
+def test_bug_191_only_the_names_the_checks_need_stay(tmp_path):
+    """Was: the user name was taken out of the names a check reads. It stays there, with a warning;
+    a path or an address never does, and a name that no check needs is taken out as before."""
+    p = pack_private.Private()
+    p.add("john_doe", "<user>")
+    p.add("/home/john_doe", "<home>")
+    p.add("lab-host", "<host>")
+    assert p.keep(["y", None, "", "/home/x"]) == []
+    said = p.keep(["john_doe.csv"])
+    assert len(said) == 1 and "john_doe.csv" in said[0]
+    assert (
+        p.clean("john_doe john\\_doe lab-host /home/john_doe/x")
+        == "john_doe john\\_doe <host> <home>/x"
+    )
+
+
+def test_bug_191_a_file_name_with_private_text_is_said(pk_ws, tmp_path, monkeypatch, capsys):
+    """Was: a file or folder named after the user left in the pack without a word."""
+    monkeypatch.setenv("USER", "hunter")
+    _pk_put(pk_ws / "runs" / "r" / "notes" / "hunter.txt", "x")
+    assert (
+        _pk_run("pack", pk_ws / "runs" / "r", "--workspace", pk_ws, "--out", tmp_path / "pk") == 0
+    )
+    said = capsys.readouterr().err
+    assert "1 file name(s)" in said and "run/notes/hunter.txt" in said
+
+
+def test_bug_192_two_free_arguments_next_to_a_declared_input_shape(monkeypatch):
+    """Net(input_shape, a, b) gets the shape by name and the two numbers it cannot name."""
+    monkeypatch.setattr(benchmark_wrapper, "_user", lambda: {"args": {}, "callable": "Net", "file": "n.py"})  # fmt: skip
+    args = benchmark_wrapper._arguments(lambda input_shape, a, b: None, 4, 2, (4,))
+    assert args == ([], {"input_shape": (4,), "a": 4, "b": 2})
+    args = benchmark_wrapper._arguments(lambda a, b, input_shape=None: None, 4, 2, (4,))
+    assert args == ([], {"input_shape": (4,), "a": 4, "b": 2})
+
+
+def test_bug_197_the_order_of_a_sum_still_does_not_matter():
+    """Two branches of one op are ordered by their parameters, so both writings are one form."""
+    a, b = ({"op": "conv_bn_act", "out": 16, "k": 3, "act": x} for x in ("relu", "gelu"))
+    one, two = ({"op": "par", "merge": "sum", "branches": bs} for bs in ([a, b], [b, a]))
+    assert novelty_form.digest(one) == novelty_form.digest(two)
+
+
+def test_bug_178_the_command_lines_take_the_default_folder_of_a_design(pk_ws, monkeypatch, capsys):
+    """Was: `dlnet benchmark` and `dlnet study` refused the default `dlnet_out/` of `dlnet design` with
+    the rule for clients of the server. At a terminal it is taken; in a job of the server it is not."""
+    (pk_ws / "runs" / "r").rename(pk_ws / "dlnet_out")
+    common = ("--workspace", pk_ws, "--data", "data/t.csv", "--target", "y")
+    bench = ("benchmark", "check", "--model", "mymodel.py:Net", "--against", "dlnet_out", *common)
+    ablate = ("study", "ablate", "dlnet_out", *common, "--epochs", 1)
+    monkeypatch.setattr(study.Studies, "_create", lambda *a: (_ for _ in ()).throw(service.ServiceError("reached")))  # fmt: skip
+    monkeypatch.delenv("DLNET_JOB", raising=False)
+    assert _pk_run(*bench) == 0
+    assert _pk_run(*ablate) == 2 and "reached" in capsys.readouterr().err
+    monkeypatch.setenv("DLNET_JOB", "job-1")
+    for argv in (bench, ablate):
+        assert _pk_run(*argv) == 2 and "write-protected folder" in capsys.readouterr().err
+
+
+def test_bug_177_git_files_written_by_a_client_do_not_run_in_a_pack(tmp_path):
+    """Was: the pack asked git for the state of the run folder. Files that make the workspace a bare
+    repository (`HEAD`, `config`, `objects/`, `refs/`) are writable for a client, and the `config`
+    names a command (core.fsmonitor) that `git status` runs."""
+    import subprocess
+
+    root, marker = tmp_path / "ws", tmp_path / "marker"
+    run_dir = root / "runs" / "r"
+    run_dir.mkdir(parents=True)
+    _pk_put(root / "HEAD", "ref: refs/heads/main\n")
+    _pk_put(root / "objects" / "x", "")
+    _pk_put(root / "refs" / "x", "")
+    _pk_put(root / "config", "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = .\n"
+            f'\tfsmonitor = "touch {marker}; false"\n')  # fmt: skip
+    assert pack.git_info(run_dir)["git"] is False
+    assert not marker.exists(), "a command of the client was executed"
+    mine = tmp_path / "mine" / "runs"  # a real repository is still recorded
+    mine.mkdir(parents=True)
+    _pk_put(mine / "a.txt", "a")
+    who = ["-c", "user.name=t", "-c", "user.email=t@example.org"]
+    for argv in (["init", "-q"], ["add", "."], [*who, "commit", "-qm", "x"]):
+        subprocess.run(["git", *argv], cwd=mine.parent, check=True)
+    assert pack.git_info(mine)["git"] is True
+    assert pack.git_info(Path(tmp_path.anchor))["git"] is False

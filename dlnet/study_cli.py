@@ -138,7 +138,7 @@ def _motifs(args, ws: service.Workspace) -> int:
 def run(args) -> int:
     ws = service.Workspace(args.workspace)
     jobs = service.Jobs(ws, args.jobs)
-    st = study.Studies(trials.Trials(ws, jobs))
+    st = study.Studies(trials.Trials(ws, jobs, any_folder=service.at_terminal()))
     st.poll = 1.0
     act = args.action
     try:
