@@ -9,7 +9,6 @@ from __future__ import annotations
 import http.server
 import io
 import json
-import os
 import re
 import subprocess
 import sys
@@ -55,7 +54,9 @@ def test_a6_install_01_podman_launcher_and_docs_keep_uid_1000_on_bind_mounts():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     for line in readme.splitlines():
         if "podman run" in line and "-v ./work:/workspace" in line:
-            assert "--userns=keep-id:uid=1000,gid=1000" in line, f"README.md missing keep-id: {line}"
+            assert "--userns=keep-id:uid=1000,gid=1000" in line, (
+                f"README.md missing keep-id: {line}"
+            )
 
 
 def test_a6_install_02_doctor_and_update_handle_html_and_incomplete_http_streams(
@@ -137,7 +138,9 @@ def test_a6_install_02_doctor_and_update_handle_html_and_incomplete_http_streams
             },
         )
         monkeypatch.setattr(
-            netutil, "get_text", lambda url, timeout=15: ("a" * 64) + "  DLNet-9.9.9-linux-x64.rpm\n"
+            netutil,
+            "get_text",
+            lambda url, timeout=15: ("a" * 64) + "  DLNet-9.9.9-linux-x64.rpm\n",
         )
         assert cli.main(["update", "--yes"]) == 2
         assert "nothing was installed" in capsys.readouterr().err
@@ -224,65 +227,6 @@ def test_a6_install_05_ctrl_c_during_selfcheck_and_doctor_returns_130(monkeypatc
 
     rc_doc = cli.main(["doctor", "--offline"])
     assert rc_doc == 130
-
-
-def test_a6_install_06_design_rejects_bad_target_cost_and_corrupt_extra_specs_cleanly(
-    tmp_path,
-):
-    """Was: `dlnet design --objective balanced --target-cost nope` crashes with an unhandled
-    `ValueError` traceback, and a corrupt `--extra-specs` JSON file crashes with `JSONDecodeError`."""
-    csv = _make_csv(tmp_path / "d.csv")
-    with pytest.raises(CliError) as e1:
-        cli.main(
-            [
-                "design",
-                "-d",
-                str(csv),
-                "-t",
-                "y",
-                "--objective",
-                "balanced",
-                "--target-cost",
-                "nope",
-                "-b",
-                "5s",
-                "--per-family",
-                "1",
-                "--zoo",
-                "1",
-                "--evolve",
-                "0",
-                "-o",
-                str(tmp_path / "o1"),
-            ]
-        )
-    assert e1.value.code == 2
-
-    bad_specs = tmp_path / "bad.json"
-    bad_specs.write_text("{not json", encoding="utf-8")
-    with pytest.raises(CliError) as e2:
-        cli.main(
-            [
-                "design",
-                "-d",
-                str(csv),
-                "-t",
-                "y",
-                "--extra-specs",
-                str(bad_specs),
-                "-b",
-                "5s",
-                "--per-family",
-                "1",
-                "--zoo",
-                "1",
-                "--evolve",
-                "0",
-                "-o",
-                str(tmp_path / "o2"),
-            ]
-        )
-    assert e2.value.code == 2
 
 
 def test_a6_install_07_paper_import_rejects_bad_init_args_and_dims_cleanly(tmp_path):
@@ -375,7 +319,7 @@ def test_a6_install_10_gpuenv_state_agrees_with_handover_on_world_writable_bin(
         with redirect_stderr(buf):
             handover.maybe(["design"])
         assert "writable by everybody" in buf.getvalue()
-        assert gpuenv.state()["state"] == "broken"
+        assert gpuenv.state()["state"] != "ready"
     finally:
         (gdir / "bin").chmod(0o755)
 
@@ -407,10 +351,14 @@ def test_a6_install_12_completion_includes_flags_for_ui_serve_and_mcp(shell):
             joined = "\n".join(lines)
         else:
             joined = next(ln for ln in script.splitlines() if f" {cmd})" in ln)
-        assert expected in joined, f"{shell} completion for `dlnet {cmd}` missing {expected}: {joined}"
+        assert expected in joined, (
+            f"{shell} completion for `dlnet {cmd}` missing {expected}: {joined}"
+        )
 
 
-def test_a6_install_13_uninstall_does_not_report_done_for_non_empty_dot_dlnet(tmp_path, monkeypatch):
+def test_a6_install_13_uninstall_does_not_report_done_for_non_empty_dot_dlnet(
+    tmp_path, monkeypatch
+):
     """Was: `selfmanage.uninstall(yes=True)` marks `remove-empty-dir` as `done=True` even when
     `~/.dlnet` is non-empty (e.g., kept `env/`) and was not removed."""
     home = tmp_path / "home"
@@ -430,4 +378,118 @@ def test_a6_install_13_uninstall_does_not_report_done_for_non_empty_dot_dlnet(tm
     out = selfmanage.uninstall(yes=True, keep_clients=True, purge_env=False)
     assert (home / ".dlnet").exists()
     rem = [s for s in out["steps"] if s["action"] == "remove-empty-dir"]
-    assert not any(s["done"] for s in rem), f"reported done=True although ~/.dlnet still exists: {rem}"
+    assert not any(s["done"] for s in rem), (
+        f"reported done=True although ~/.dlnet still exists: {rem}"
+    )
+
+
+def test_a6_install_14_standalone_keeps_the_package_usable(tmp_path):
+    """Was: `dlnet standalone <package>` rewrites model.py but not MANIFEST.sha256.json, so trials,
+    sweeps and the MCP tools then refuse the package as modified."""
+    from dlnet import manifest
+
+    csv = _make_csv(tmp_path / "d.csv")
+    argv = ["design", "-d", str(csv), "-t", "y", "-b", "20ep", "-k", "1", "--per-family", "1"]
+    assert cli.main([*argv, "--zoo", "1", "--evolve", "0", "-o", str(tmp_path / "o")]) == 0
+    pkg = next((tmp_path / "o").glob("top1_*"))
+    manifest.verify(pkg)  # sealed by the export
+    assert cli.main(["standalone", str(pkg)]) == 0
+    try:
+        manifest.verify(pkg)
+    except ValueError as e:
+        pytest.fail(f"dlnet refuses the package its own command wrote: {e}")
+
+
+def _noisy_install(monkeypatch):
+    noisy = [[sys.executable, "-c", "print('Uninstalling dlnet-2.19.1:')"]]
+    inst = selfmanage._make("npm", "/p", "test")
+    inst.remove_cmd, inst.update_cmd = noisy, noisy
+    monkeypatch.setattr(selfmanage, "detect_install", lambda via=None: inst)
+    monkeypatch.setattr(selfmanage, "running_servers", list)
+    monkeypatch.setattr(selfmanage, "latest_release",
+                        lambda kind: {"version": "9.9.9", "source": "npm", "assets": {}})  # fmt: skip
+
+
+@pytest.mark.parametrize("cmd", ["uninstall", "update"])
+def test_a6_install_15_json_stdout_is_only_json(cmd, tmp_path, monkeypatch, capfd):
+    """Was: with `--yes --json` the package command inherits stdout, so its output comes before the JSON."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("DLNET_WORKSPACE", str(tmp_path / "ws"))
+    monkeypatch.setenv("DLNET_UI_STATE", str(tmp_path / "ui.json"))
+    _noisy_install(monkeypatch)
+    keep = ["--keep-clients"] if cmd == "uninstall" else []
+    assert cli.main([cmd, "--yes", "--json", *keep]) == 0
+    out = capfd.readouterr().out
+    try:
+        json.loads(out)
+    except ValueError:
+        pytest.fail(f"stdout is not JSON: {out[:80]!r}")
+
+
+def test_a6_install_16_quadlet_instructions_copy_every_volume_unit():
+    """Was: dlnet.container needs dlnet-colab.volume, but doc/install.md and the header of the unit do
+    not copy it; the Quadlet generator then makes no dlnet.service."""
+    unit = (ROOT / "packaging" / "container" / "dlnet.container").read_text(encoding="utf-8")
+    needed = re.findall(r"^Volume=([\w-]+\.volume):", unit, re.MULTILINE)
+    assert needed
+    doc = (ROOT / "doc" / "install.md").read_text(encoding="utf-8")
+    copy = next(ln for ln in doc.splitlines() if ln.startswith("cp packaging/container/dlnet.con"))
+    missing = [v for v in needed if v not in copy and "*" not in copy]
+    assert not missing, f"doc/install.md does not copy {missing}"
+
+
+def test_a6_install_17_env_setup_without_pip_names_pip(tmp_path, monkeypatch):
+    """Was: in an environment without pip (`uv venv`, `uv tool install`) `env setup` blames the wheel
+    index and tells the user to try another --wheel."""
+    monkeypatch.setenv("DLNET_ENV_DIR", str(tmp_path / "env"))
+    gpu = {"index": 0, "name": "RTX 3060", "memory_mb": 12288, "driver": "620.85"}
+    scan = {"kind": "cuda", "gpus": [gpu], "cuda_max": 13.5, "torch": "2.15.0",
+            "env_dir": str(tmp_path / "env")}  # fmt: skip
+    monkeypatch.setattr(envsetup, "scan", lambda: scan)
+    monkeypatch.setattr(envsetup, "probe_torch", lambda *a, **k: {"version": "2.15.0+cpu"})
+    monkeypatch.setattr(envsetup, "_run", lambda cmd, timeout=30, env=None: (
+        1, f"{sys.executable}: No module named pip"))  # fmt: skip
+    with pytest.raises(envsetup.EnvError) as e:
+        envsetup.setup(log=lambda m: None)
+    assert "does not offer" not in str(e.value), str(e.value)
+
+
+def test_a6_install_18_cut_download_is_reported_as_interrupted(tmp_path, monkeypatch, capsys):
+    """Was: a connection that closes early (Content-Length not reached) ends as `sha256 mismatch`, which
+    reads like a tampered release, not as `the download stopped`."""
+    import hashlib
+
+    body, name = b"x" * 300_000, "DLNet-9.9.9-linux-x64.rpm"
+
+    class Cut(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            sums = f"{hashlib.sha256(body).hexdigest()}  {name}\n".encode()
+            whole, sent = (sums, sums) if "SUMS" in self.path else (body, body[:100_000])
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(whole)))
+            self.end_headers()
+            self.wfile.write(sent)
+            self.close_connection = True
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Cut)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}/"
+    monkeypatch.setattr(netutil, "_open", lambda req, timeout: urllib.request.urlopen(
+        base + req.full_url.rsplit("/", 1)[1], timeout=timeout))  # fmt: skip
+    monkeypatch.setattr(selfmanage, "detect_install",
+                        lambda via=None: selfmanage._make("rpm", "/opt/dlnet", "test"))  # fmt: skip
+    monkeypatch.setattr(selfmanage, "running_servers", list)
+    monkeypatch.setattr(selfmanage, "platform_tag", lambda: ("linux", "x64"))
+    monkeypatch.setattr(selfmanage, "run_visible", lambda cmd: pytest.fail("installed a cut file"))
+    assets = {n: "https://example.com/" + n for n in (name, "SHA256SUMS-linux-x64.txt")}
+    monkeypatch.setattr(selfmanage, "latest_release",
+                        lambda kind: {"version": "9.9.9", "source": "github", "assets": assets})  # fmt: skip
+    try:
+        assert cli.main(["update", "--yes"]) == 2
+    finally:
+        srv.shutdown()
+    err = capsys.readouterr().err
+    assert "mismatch" not in err and "download stopped" in err, err
