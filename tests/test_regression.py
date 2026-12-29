@@ -9695,3 +9695,617 @@ def test_bug_121_to_125_lora_zoo_and_paper_import():
 
     # BUG-125: _flow quotes YAML strings with ': '
     assert yaml.safe_load(f"name: {card._flow('MyNet: v1')}") == {"name": "MyNet: v1"}
+
+
+# --------------------------- BUG-199..217: Paper import, vendor, toolbox & figures
+
+
+def test_bug_199_fcls_satisfies_kkt_against_scipy():
+    """Was: hsi.fcls greedily dropped active variables without KKT re-entry, giving suboptimal abundances."""
+    from scipy.optimize import minimize
+
+    from dlnet.toolbox import hsi
+
+    rng = np.random.default_rng(121)
+    em = rng.uniform(0.0, 1.0, size=(5, 8))
+    em[1] = 0.7 * em[0] + 0.3 * rng.uniform(0.0, 1.0, size=8)
+    em[2] = 0.5 * em[0] + 0.5 * em[3] + 0.05 * rng.normal(size=8)
+    y = rng.uniform(0.0, 1.5, size=(1, 1, 8))
+
+    got = hsi.fcls(y, em)[0, 0]
+    loss_got = float(np.sum((em.T @ got - y[0, 0]) ** 2))
+    sol = minimize(
+        lambda a: float(np.sum((em.T @ a - y[0, 0]) ** 2)),
+        np.full(5, 0.2),
+        jac=lambda a: 2.0 * (em @ (em.T @ a - y[0, 0])),
+        bounds=[(0.0, 1.0)] * 5,
+        constraints={"type": "eq", "fun": lambda a: np.sum(a) - 1.0, "jac": lambda a: np.ones(5)},
+        method="SLSQP",
+        options={"ftol": 1e-14, "maxiter": 500},
+    )
+    assert loss_got <= float(sol.fun) + 1e-6
+    assert np.all(got >= -1e-12) and abs(float(got.sum()) - 1.0) < 1e-9
+
+
+def test_bug_200_paper_import_preserves_or_refuses_op_args():
+    """Was: paper_import silently dropped add alpha, max_pool2d dilation, avg_pool2d divisor_override, interpolate antialias, and misread positional std/var unbiased."""
+    import torch.nn.functional as F
+    from torch import nn
+
+    from dlnet.paper_import import ImportUnsupported, rebuild_check
+
+    class AddAlpha(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.l1 = nn.Linear(8, 8)
+            self.l2 = nn.Linear(8, 8)
+            self.head = nn.Linear(8, 3)
+
+        def forward(self, x):
+            return self.head(torch.add(self.l1(x), self.l2(x), alpha=0.5))
+
+    class SubAlpha(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.l1 = nn.Linear(8, 8)
+            self.l2 = nn.Linear(8, 8)
+            self.head = nn.Linear(8, 3)
+
+        def forward(self, x):
+            return self.head(torch.sub(self.l1(x), self.l2(x), alpha=0.25))
+
+    class DilatedMaxPool(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.c = nn.Conv2d(3, 4, 3, padding=1)
+            self.head = nn.Linear(4, 3)
+
+        def forward(self, x):
+            y = F.max_pool2d(self.c(x), kernel_size=3, stride=1, padding=1, dilation=2)
+            return self.head(y.mean(dim=(2, 3)))
+
+    class AvgPoolDivisor(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.c = nn.Conv2d(3, 4, 3, padding=1)
+            self.head = nn.Linear(4, 3)
+
+        def forward(self, x):
+            y = F.avg_pool2d(self.c(x), kernel_size=2, stride=2, divisor_override=2)
+            return self.head(y.mean(dim=(2, 3)))
+
+    class StdPositional(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.head = nn.Linear(8, 3)
+
+        def forward(self, x):
+            return self.head(x.std(1, False) + x.var(1, True, True).squeeze(1))
+
+    class InterpAntialias(nn.Module):
+        def __init__(self, antialias: bool):
+            super().__init__()
+            self.antialias = antialias
+            self.c = nn.Conv2d(3, 4, 3, padding=1)
+            self.head = nn.Linear(4, 3)
+
+        def forward(self, x):
+            y = F.interpolate(
+                self.c(x), size=(4, 4), mode="bilinear", align_corners=False, antialias=self.antialias
+            )
+            return self.head(y.mean(dim=(2, 3)))
+
+    class SumDtype(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.head = nn.Linear(8, 3)
+
+        def forward(self, x):
+            return self.head(x.sum(dim=1, dtype=torch.float64).float())
+
+    class CausalMHA(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(8, 2, batch_first=True)
+            self.head = nn.Linear(8, 3)
+
+        def forward(self, x):
+            return self.head(self.attn(x, x, x, is_causal=True)[0].mean(dim=1))
+
+    torch.manual_seed(0)
+    for mod, kind, dims in [
+        (AddAlpha(), "vec", [8]),
+        (SubAlpha(), "vec", [8]),
+        (DilatedMaxPool(), "map", [3, 8, 8]),
+        (AvgPoolDivisor(), "map", [3, 8, 8]),
+        (StdPositional(), "seq", [6, 8]),
+        (InterpAntialias(False), "map", [3, 8, 8]),
+    ]:
+        res = rebuild_check(mod.eval(), kind, dims, classes=3)
+        assert res["level"] == "B", f"{type(mod).__name__} rebuilt as {res}"
+
+    with pytest.raises(ImportUnsupported, match="antialias"):
+        rebuild_check(InterpAntialias(True).eval(), "map", [3, 8, 8], classes=3)
+    with pytest.raises(ImportUnsupported, match="dtype"):
+        rebuild_check(SumDtype().eval(), "seq", [4, 8], classes=3)
+    with pytest.raises(ImportUnsupported, match="is_causal|mask"):
+        rebuild_check(CausalMHA().eval(), "seq", [4, 8], classes=3)
+
+
+def test_bug_201_paper_import_refuses_paired_list_indexing():
+    """Was: paper_import turned paired fancy indexing x[:, idx1, idx2] into sequential outer-product index_axis nodes."""
+    from torch import nn
+
+    from dlnet.paper_import import ImportUnsupported, rebuild_check
+
+    class PairedIndexNet(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.head = nn.Linear(4, 4)
+
+        def forward(self, x):
+            return self.head(x[:, [0, 1, 2, 3], [3, 2, 1, 0]])
+
+    class SingleListIndexNet(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.head = nn.Linear(8, 4)
+
+        def forward(self, x):
+            return self.head(x[:, [0, 2, 4, 6], :].mean(dim=1))
+
+    with pytest.raises(ImportUnsupported, match="index"):
+        rebuild_check(PairedIndexNet().eval(), "seq", [8, 8], classes=4)
+    # Nearest valid input: a single list index still rebuilds at level B
+    assert rebuild_check(SingleListIndexNet().eval(), "seq", [8, 8], classes=4)["level"] == "B"
+
+
+def test_bug_202_nfindr_relative_scale_and_degenerate_init():
+    """Was: hsi.nfindr used an absolute 1e-12 determinant threshold and stalled on degenerate initial simplices."""
+    from dlnet.toolbox import hsi
+
+    rng = np.random.default_rng(0)
+    em_true = np.eye(6, 8) * 1e-3
+    weights = rng.dirichlet(np.ones(6), size=(10, 10))
+    for i in range(6):
+        weights[0, i] = np.eye(6)[i]
+    cube_small = weights @ em_true
+    _, coords_small = hsi.nfindr(cube_small, n_endmembers=6, seed=0)
+    assert sum(1 for r, c in coords_small if r == 0 and c < 6) == 6
+
+    bg_cube = np.zeros((10, 10, 8))
+    for i in range(4):
+        bg_cube[0, i] = np.eye(4, 8)[i]
+    _, coords_bg = hsi.nfindr(bg_cube, n_endmembers=4, seed=0)
+    assert sum(1 for r, c in coords_bg if r == 0 and c < 4) == 4
+
+
+def test_bug_203_paper_build_static_node_and_sidecar_standalone(tmp_path):
+    """Was: dlnet paper build crashed with standalone.Unsupported on static nodes and did not copy .constants.npz."""
+    import shutil
+    import subprocess
+    from torch import nn
+
+    from dlnet import paper
+    from dlnet.paper_import import card_of, to_yaml
+
+    class StaticSidecarNet(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.const = torch.randn(1, 64, 65)  # 4160 > SIDECAR_MIN -> .constants.npz
+            self.bias_mlp = nn.Sequential(nn.Linear(65, 65), nn.ReLU())
+            self.p = nn.Parameter(torch.randn(1, 1, 65))
+            self.fc = nn.Linear(65, 3)
+
+        def forward(self, x):
+            return self.fc((x + self.const + self.bias_mlp(self.p)).mean(dim=1))
+
+    torch.manual_seed(0)
+    orig = StaticSidecarNet().eval()
+    c = card_of(orig, "seq", [64, 65], classes=3, name="StaticSidecar")
+    card_path = tmp_path / "src" / "side.yaml"
+    card_path.parent.mkdir()
+    card_path.write_text(to_yaml(c, out_path=card_path), encoding="utf-8")
+    loaded = paper.load(card_path)
+    pkg = paper.build(loaded, out=tmp_path / "out", log=lambda *_: None)
+
+    # Move package to an unrelated folder and reload both card.yaml and standalone model.py without dlnet
+    moved = tmp_path / "moved_pkg"
+    shutil.move(str(pkg), str(moved))
+    shutil.rmtree(tmp_path / "src")
+    assert paper.load(moved / "card.yaml")["paper"]["name"] == "StaticSidecar"
+
+    code = (
+        "import sys, torch; sys.path.insert(0, sys.argv[1]); "
+        "sys.meta_path.insert(0, type('B', (), {'find_spec': staticmethod("
+        "lambda n, *a: (_ for _ in ()).throw(ImportError('blocked ' + n)) "
+        "if n == 'dlnet' or n.startswith('dlnet.') else None)})()); "
+        "import model; m = model.build_model(3).eval(); "
+        "y = m(torch.zeros(2, 64, 65)); print(tuple(y.shape))"
+    )
+    r = subprocess.run([sys.executable, "-c", code, str(moved)], capture_output=True, text=True)
+    assert r.returncode == 0 and "(2, 3)" in r.stdout, r.stderr
+
+
+def test_bug_204_diagram_renders_graph_primitives():
+    """Was: diagram.svg crashed on graph specs containing share, param, static, or merge ops other than concat/add/mul."""
+    import xml.etree.ElementTree as ET
+    from torch import nn
+
+    from dlnet import diagram, paper
+    from dlnet.paper_import import card_of
+
+    class GraphPrimNet(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.p = nn.Parameter(torch.randn(1, 8))
+            self.const = torch.ones(1, 8)
+            self.fc = nn.Linear(8, 8)
+            self.head = nn.Linear(8, 4)
+
+        def forward(self, x):
+            h = self.fc(x + self.p + self.const)
+            h = self.fc(h) - x
+            return self.head(h)
+
+    c = card_of(GraphPrimNet().eval(), "vec", [8], classes=4, name="GraphPrim")
+    arch = paper.to_arch(c, 4)
+    ET.fromstring(diagram.svg(arch, title="GraphPrim"))
+
+
+def test_bug_205_paper_import_preserves_shared_weights():
+    """Was: paper_import duplicated weights for shared F.linear, shared nn.MultiheadAttention, and a Linear reused as the head."""
+    import torch.nn.functional as F
+    from torch import nn
+
+    from dlnet.paper_import import rebuild_check
+
+    class SharedFuncLinear(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.w = nn.Parameter(torch.randn(8, 8) * 0.1)
+            self.b = nn.Parameter(torch.zeros(8))
+            self.head = nn.Linear(8, 4)
+
+        def forward(self, x):
+            x = F.relu(F.linear(x, self.w, self.b))
+            x = F.relu(F.linear(x, self.w, self.b))
+            return self.head(x)
+
+    class SharedMHA(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(8, 2, batch_first=True)
+            self.head = nn.Linear(8, 4)
+
+        def forward(self, x):
+            x = x + self.attn(x, x, x)[0]
+            x = x + self.attn(x, x, x)[0]
+            return self.head(x.mean(dim=1))
+
+    class SharedHead(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.fc = nn.Linear(8, 8)
+
+        def forward(self, x):
+            return self.fc(F.relu(self.fc(x)))
+
+    torch.manual_seed(0)
+    for mod, kind, dims, cls in [
+        (SharedFuncLinear(), "vec", [8], 4),
+        (SharedMHA(), "seq", [4, 8], 4),
+        (SharedHead(), "vec", [8], 8),
+    ]:
+        res = rebuild_check(mod.eval(), kind, dims, classes=cls)
+        assert res["level"] == "B" and res["params_card"] == res["params_official"], (
+            f"{type(mod).__name__}: {res}"
+        )
+
+
+def test_bug_206_paper_import_optional_none_forward_arg():
+    """Was: paper_import crashed on forward(self, x, mask=None) because plain _Tracer traced without concrete_args."""
+    import torch.nn.functional as F
+    from torch import nn
+
+    from dlnet.paper_import import rebuild_check
+
+    class OptionalMaskNet(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.fc1 = nn.Linear(8, 8)
+            self.fc2 = nn.Linear(8, 4)
+
+        def forward(self, x, mask=None):
+            h = F.relu(self.fc1(x))
+            if mask is not None:
+                h = h * mask
+            return self.fc2(h)
+
+    res = rebuild_check(OptionalMaskNet().eval(), "vec", [8], classes=4)
+    assert res["level"] == "B"
+
+
+def test_bug_207_official_stubs_from_import_runtime_error_and_draft_method(tmp_path, monkeypatch):
+    """Was: OFFICIAL_MODEL_PY stubs failed `from stub import X`, stubs returned None silently if called at runtime, and draft() dropped official.method."""
+    import importlib.util
+
+    from dlnet import paper
+    from dlnet.paper_import import draft
+
+    off_dir = tmp_path / "off"
+    off_dir.mkdir()
+    (off_dir / "m.py").write_text(
+        "import torch.nn as nn\n"
+        "from fake_opt_pkg import UnusedSymbol\n"
+        "class Net(nn.Module):\n"
+        "    def __init__(self):\n"
+        "        super().__init__()\n"
+        "        self.fc = nn.Linear(4, 2)\n"
+        "    def forward(self, x):\n"
+        "        return self.fc(x)\n"
+        "    def predict(self, x):\n"
+        "        return self.fc(x)\n"
+        "class BadNet(Net):\n"
+        "    def forward(self, x):\n"
+        "        return UnusedSymbol(x)\n",
+        encoding="utf-8",
+    )
+    card_path = tmp_path / "c.yaml"
+    card_path.write_text(
+        "paper:\n  name: StubFromImport\n"
+        f"official:\n  repo: https://example.com/r\n  commit: {'a' * 40}\n"
+        "  entry: m.py:Net\n  stub_modules: [fake_opt_pkg]\n  method: predict\n"
+        "input: {kind: vec, dims: [4]}\n",
+        encoding="utf-8",
+    )
+    card = paper.load(card_path)
+    pkg = paper.build(card, out=tmp_path / "out", log=lambda *_: None)
+
+    monkeypatch.delitem(sys.modules, "fake_opt_pkg", raising=False)
+    monkeypatch.setenv("DLNET_OFFICIAL_ROOT", str(off_dir))
+    spec = importlib.util.spec_from_file_location("test_bug_207_official_model", pkg / "model.py")
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    net = mod.build_model()
+    assert net(torch.randn(2, 4)).shape == (2, 2)
+    # Using a stubbed symbol at runtime must raise an error naming it
+    with pytest.raises(RuntimeError, match="fake_opt_pkg.*UnusedSymbol"):
+        sys.modules["fake_opt_pkg"].UnusedSymbol()
+
+    # Same runtime error in paper.official_model
+    monkeypatch.delitem(sys.modules, "fake_opt_pkg", raising=False)
+    bad_card = {**card, "official": {**card["official"], "entry": "m.py:BadNet", "method": None}}
+    _, run_bad = paper.official_model(bad_card, off_dir)
+    with pytest.raises(RuntimeError, match="fake_opt_pkg.*UnusedSymbol"):
+        run_bad(torch.randn(2, 4))
+
+    drafted = draft(card["official"], off_dir, "vec", [4], "StubFromImport", classes=2)
+    assert "method: predict" in drafted
+
+
+def test_bug_208_vendor_add_core_ops_paper(tmp_path):
+    """Was: dlnet vendor add failed on nn.conv, nn.maxpool, and nn.avgpool due to function-local relative imports in dlnet/zoo/ops_paper.py."""
+    from dlnet import vendor
+
+    res = vendor.add(tmp_path, ["nn.conv", "nn.maxpool", "nn.avgpool"])
+    assert set(res["targets"]) == {"nn.conv", "nn.maxpool", "nn.avgpool"}
+    assert not [p for p in vendor.check(tmp_path) if p.severity == "error"]
+
+
+def test_bug_209_hsi_pca_pansharpen_and_slic_when_pixels_lt_components():
+    """Was: hsi.pca (and pansharpen_pca / slic) crashed with reshape ValueError when H * W < n_components."""
+    from dlnet.toolbox import hsi
+
+    rng = np.random.default_rng(0)
+    patch = rng.normal(size=(2, 2, 10))
+    scores, comps, evr = hsi.pca(patch)
+    assert scores.shape == (2, 2, 10) and comps.shape == (10, 10) and evr.shape == (10,)
+    assert abs(float(evr.sum()) - 1.0) < 1e-12
+    # Lossless reconstruction
+    recon = scores.reshape(-1, 10) @ comps + patch.reshape(-1, 10).mean(axis=0)
+    assert np.allclose(recon.reshape(2, 2, 10), patch, atol=1e-12)
+    fused = hsi.pansharpen_pca(np.abs(patch) + 0.1, rng.uniform(0.1, 1.0, size=(2, 2)))
+    assert fused.shape == (2, 2, 10)
+    segs = hsi.slic(rng.normal(size=(2, 1, 5)), n_segments=1)
+    assert segs.shape == (2, 1)
+
+
+def test_bug_210_paper_import_static_shape_size_and_batch2_const():
+    """Was: paper_import crashed with KeyError on `self.p / x.shape[1]` and misclassified constant tensors with leading dim 2 as batch-sized."""
+    from torch import nn
+
+    from dlnet.paper_import import rebuild_check
+
+    class ParamDivSize(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.p = nn.Parameter(torch.rand(1, 8) + 0.5)
+            self.head = nn.Linear(8, 3)
+
+        def forward(self, x):
+            return self.head(x + self.p / x.shape[1])
+
+    class ConstDim0Is2(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.head = nn.Linear(8, 3)
+
+        def forward(self, x):
+            w = torch.ones(2, 8, device=x.device)
+            pos = torch.arange(2, device=x.device, dtype=x.dtype).unsqueeze(1)
+            return self.head((x * w.unsqueeze(0) + pos.unsqueeze(0)).sum(dim=1))
+
+    assert rebuild_check(ParamDivSize().eval(), "vec", [8], classes=3)["level"] == "B"
+    assert rebuild_check(ConstDim0Is2().eval(), "seq", [2, 8], classes=3)["level"] == "B"
+
+
+def test_bug_211_latex_label_sanitized_and_none_nan(tmp_path):
+    """Was: latex.write un-escaped %/#/$ in \\label{}, crashed on ref val=None, and dropped \\textbf on NaN test."""
+    from dlnet import latex
+
+    run = tmp_path / "run_50%_#1~a^b"
+    run.mkdir()
+    board = {
+        "metric": "accuracy",
+        "top_k": [
+            {
+                "name": "top1_div",
+                "params": 1000,
+                "val_mean": 0.9,
+                "val_std": 0.0,
+                "test": {"score": float("nan")},
+                "test_std": 0.0,
+                "n_runs": 1,
+            },
+            {
+                "name": "top2_ok",
+                "params": 1000,
+                "val_mean": 0.85,
+                "val_std": 0.0,
+                "test": {"score": 0.85},
+                "test_std": 0.0,
+                "n_runs": 1,
+            },
+        ],
+        "reference": [
+            {"name": "SVM", "val": 0.80, "test": {"score": 0.79}},
+            {"name": "RF", "val": None, "test": {"score": 0.75}},
+        ],
+    }
+    (run / "leaderboard.json").write_text(json.dumps(board), encoding="utf-8")
+    tex = latex.write(run).read_text(encoding="utf-8")
+    lbl_line = next(ln for ln in tex.splitlines() if r"\label{" in ln)
+    assert not any(ch in lbl_line for ch in ("%#", "$", "&", "~", "^", "%", "#"))
+    assert r"\textbf{0.8500}" in tex
+
+
+def test_bug_212_plot_diagnostics_ndarray_float32_and_ref_none(tmp_path):
+    """Was: toolbox.plot diagnostics crashed on NumPy ndarray / float32 inputs, and render_from_run crashed on ref val=None."""
+    import xml.etree.ElementTree as ET
+
+    from dlnet.toolbox import plot
+
+    y_true = np.array([0, 1, 0, 1, 1, 0])
+    y_pred = np.array([0, 1, 1, 1, 0, 0])
+    y_prob = np.array([0.1, 0.9, 0.6, 0.8, 0.4, 0.2], dtype=np.float32)
+
+    ET.fromstring(plot.confusion_matrix(y_true, y_pred).svg)
+    ET.fromstring(plot.roc_curve(y_true, y_prob).svg)
+    ET.fromstring(plot.pr_curve(y_true, y_prob).svg)
+    ET.fromstring(plot.calibration_curve(y_true, y_prob).svg)
+
+    (tmp_path / "leaderboard.json").write_text(
+        json.dumps(
+            {
+                "metric": "accuracy",
+                "top_k": [
+                    {
+                        "name": "top1_mlp",
+                        "params": 1000,
+                        "val_mean": 0.9,
+                        "val_std": 0.01,
+                        "runs": {"val": [0.9, 0.91]},
+                    }
+                ],
+                "reference": [{"name": "SVM", "val": 0.85}, {"name": "RF", "val": None}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    ET.fromstring(plot.render_from_run("paired_difference", tmp_path).svg)
+
+
+def test_bug_213_hsi_resample_and_single_nan_handling():
+    """Was: resample_bands returned NaN on 1-band or distant Gaussian targets; single NaN zeroed colorize and mutual_info band_selection."""
+    from dlnet.toolbox import hsi
+
+    one_band = np.full((2, 2, 1), 5.0)
+    assert np.allclose(hsi.resample_bands(one_band, [500.0], [500.0], method="linear"), 5.0)
+    assert np.allclose(
+        hsi.resample_bands(one_band, [500.0], [500.0], method="gaussian", fwhm=10.0), 5.0
+    )
+    far = hsi.resample_bands(
+        np.full((2, 2, 3), 5.0), [400.0, 500.0, 600.0], [2000.0], method="gaussian", fwhm=10.0
+    )
+    assert np.allclose(far, 5.0)
+
+    rng = np.random.default_rng(0)
+    cube = rng.uniform(0.1, 1.0, size=(10, 10, 4))
+    labels = (cube[:, :, 0] > 0.5).astype(int)
+    cube[0, 0, :] = np.nan
+    rgb = hsi.colorize(cube)
+    assert float(np.nanmax(rgb)) > 0.5 and np.all(np.isfinite(rgb))
+    _, scores = hsi.band_selection(cube, 2, method="mutual_info", labels=labels)
+    assert scores[0] > 0.5
+
+
+def test_bug_214_hsi_mnf_2x1_and_spectral_index_wl_validation():
+    """Was: hsi.mnf crashed with NaN covariance on 2x1 cubes; hsi.spectral_index crashed with IndexError on mismatched wavelengths length."""
+    from dlnet.toolbox import hsi
+
+    rng = np.random.default_rng(0)
+    t, mat, ev = hsi.mnf(rng.normal(size=(2, 1, 4)))
+    assert t.shape == (2, 1, 4) and np.all(np.isfinite(t))
+
+    with pytest.raises(ValueError, match="wavelengths"):
+        hsi.spectral_index(np.ones((2, 2, 3)), "ndvi", wavelengths=[400, 500, 600, 700, 850])
+
+
+def test_bug_215_paper_import_swapaxes_kwargs_and_0d_param_stack():
+    """Was: paper_import crashed with TypeError on torch.swapaxes(axis0=..., axis1=...) and RuntimeError on 0-D Parameters in torch.stack."""
+    from torch import nn
+
+    from dlnet.paper_import import rebuild_check
+
+    class SwapKwargs(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.head = nn.Linear(6, 3)
+
+        def forward(self, x):
+            return self.head(torch.swapaxes(x, axis0=1, axis1=2).mean(dim=1))
+
+    class Stack0DParam(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.a = nn.Parameter(torch.tensor(0.5))
+            self.b = nn.Parameter(torch.tensor(-0.3))
+            self.head = nn.Linear(2, 3)
+
+        def forward(self, x):
+            return self.head(x * torch.stack([self.a, self.b]))
+
+    assert rebuild_check(SwapKwargs().eval(), "seq", [6, 8], classes=3)["level"] == "B"
+    assert rebuild_check(Stack0DParam().eval(), "vec", [2], classes=3)["level"] == "B"
+
+
+def test_bug_216_vendor_check_ignores_function_local_names(tmp_path):
+    """Was: vendor.check._bound_names walked function bodies, missing broken relative imports of function-local variables."""
+    from dlnet import vendor
+
+    vendor.add(tmp_path, ["hsi.pca"])
+    (tmp_path / "lib" / "hsi" / "broken_import.py").write_text(
+        "from .transform import flat\n", encoding="utf-8"
+    )
+    probs = vendor.check(tmp_path)
+    assert any(p.code == "VENDOR_BROKEN_IMPORT" for p in probs)
+
+
+def test_bug_217_isodata_split_merge_uses_post_split_counts():
+    """Was: hsi.isodata indexed pre-split cluster counts during the post-split merge step, skewing merged centroids."""
+    from dlnet.toolbox import hsi
+
+    pts = np.zeros((100, 2))
+    pts[:40, 0] = np.linspace(-0.8, 0.8, 40)
+    pts[40:42] = [20.0, 0.0]
+    pts[42:] = [20.0, 5.0]
+    pts[0], pts[85] = pts[85].copy(), pts[0].copy()
+    cube = pts.reshape(10, 10, 2)
+    _, cen = hsi.isodata(
+        cube, n_clusters=3, max_iter=1, min_samples=2, split_std=0.3, merge_dist=6.0, seed=0
+    )
+    near_zero = [c for c in cen if abs(c[0]) < 5.0]
+    assert len(near_zero) == 1 and abs(float(near_zero[0][0])) < 1e-6
+

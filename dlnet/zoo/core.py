@@ -183,6 +183,19 @@ def _projection(kind, din, dout):
     return conv(din[0], dout[0], 1, tuple(stride), bias=False)
 
 
+def _shared_mod(nid, share, m, known, mods):
+    """Return the previously built module named by `share`, verifying identical type and shapes."""
+    first = str(share)
+    if first not in known or known[first][0] < 0:
+        raise ValueError(f"graph node {nid!r}: share names {first!r}, not a node defined before it")
+    other = mods[known[first][0]]
+    if type(other) is not type(m) or [p.shape for p in other.parameters()] != [
+        p.shape for p in m.parameters()
+    ]:
+        raise ValueError(f"graph node {nid!r}: share {first!r} is a different layer")
+    return other
+
+
 def _graph(node, kind, dims):
     from .ops_prim import MERGES, merge_module, param_module, static_module
 
@@ -279,6 +292,8 @@ def _graph(node, kind, dims):
                     else ""
                 )
                 raise ValueError(f"graph node {nid!r}: {how}{need}, got {got}: {e}") from e
+            if n.get("share") is not None:
+                m = _shared_mod(nid, n["share"], m, known, mods)
             mods.append(m)
             wiring.append(("merge", [i_ for i_, _, _ in ins]))
             real = [x for x in ins if x[1] != "param"] or ins
@@ -307,20 +322,8 @@ def _graph(node, kind, dims):
         finally:
             PROBE["n"] = 2
         mult[nid] = max(1, PROBE["last"] // 2)
-        if (
-            n.get("share") is not None
-        ):  # the same layer called again: one module, one set of weights
-            first = str(n["share"])
-            if first not in known or known[first][0] < 0:
-                raise ValueError(
-                    f"graph node {nid!r}: share names {first!r}, not a node defined before it"
-                )
-            other = mods[known[first][0]]
-            if type(other) is not type(m) or [p.shape for p in other.parameters()] != [
-                p.shape for p in m.parameters()
-            ]:
-                raise ValueError(f"graph node {nid!r}: share {first!r} is a different layer")
-            m = other
+        if n.get("share") is not None:  # the same layer called again: one module, one set of weights
+            m = _shared_mod(nid, n["share"], m, known, mods)
         mods.append(m)
         wiring.append(("op", [i_ for i_, _, _ in ins]))
         known[nid] = (i, k2, tuple(d2))

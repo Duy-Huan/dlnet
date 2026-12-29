@@ -116,7 +116,8 @@ def render_from_run(name: str, run_dir: str | Path) -> Figure:
         return compare.ranking_bars(rows, metric=metric)
 
     if name == "paired_difference":
-        best_ref = max(refs, key=lambda x: float(x["val"])) if refs else None
+        valid_refs = [x for x in refs if x.get("val") is not None]
+        best_ref = max(valid_refs, key=lambda x: float(x["val"])) if valid_refs else None
         base_name = str(best_ref["name"]) if best_ref else top_k[-1]["name"]
         base_val = float(best_ref["val"]) if best_ref else float(top_k[-1]["val_mean"])
         n_base = max(len(_row_scores(r)) for r in top_k)

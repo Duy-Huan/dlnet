@@ -12,12 +12,24 @@ from ..cli_util import CliError
 from .card import CardError, fidelity_path, slug, to_arch
 
 
-def _stub_attr(attr):
-    """Attributes of a stubbed import: any callable, but no dunder (code that walks sys.modules
-    reads __file__ / __spec__ and must get AttributeError, not a function)."""
-    if attr.startswith("__"):
-        raise AttributeError(attr)
-    return lambda *a, **k: None
+def _stub_module(name: str) -> types.ModuleType:
+    """Stub for an unused import: binds `from name import X`, keeps dunders raising AttributeError,
+    and raises a RuntimeError naming `name.X` if the stubbed symbol is actually called at run time."""
+
+    def _getattr(attr: str):
+        if attr.startswith("__"):
+            raise AttributeError(attr)
+
+        def _missing(*_a, **_k):
+            raise RuntimeError(
+                f"stubbed dependency {name}.{attr} was called at run time; install {name!r}"
+            )
+
+        return _missing
+
+    m = types.ModuleType(name)
+    m.__getattr__ = _getattr
+    return m
 
 
 def _official_class(card, root):
@@ -33,9 +45,7 @@ def _official_class(card, root):
         )
     for name in off.get("stub_modules") or []:  # imports the model file does not need to run
         if name not in sys.modules:
-            m = types.ModuleType(name)
-            m.__getattr__ = _stub_attr
-            sys.modules[name] = m
+            sys.modules[name] = _stub_module(name)
     for p in [path.parent, *(root / x for x in off.get("sys_path") or [])]:
         if str(p) not in sys.path:
             sys.path.insert(0, str(p))

@@ -126,6 +126,9 @@ def isodata(
                 else:
                     expanded.append(centroids[c])
             centroids = np.vstack(expanded)
+            if split_happened:
+                labels = _assign_nearest(flat, centroids)
+                counts = np.bincount(labels, minlength=centroids.shape[0])
 
         # Optional merge step (closest pair below merge_dist)
         merged_happened = False
@@ -136,8 +139,8 @@ def isodata(
             flat_min = int(np.argmin(cdist))
             ci, cj = divmod(flat_min, centroids.shape[0])
             if float(cdist[ci, cj]) < float(merge_dist):
-                wi = max(1, int(counts[ci])) if ci < counts.shape[0] else 1
-                wj = max(1, int(counts[cj])) if cj < counts.shape[0] else 1
+                wi = max(1, int(counts[ci]))
+                wj = max(1, int(counts[cj]))
                 merged_center = (wi * centroids[ci] + wj * centroids[cj]) / (wi + wj)
                 keep_rows = [r for r in range(centroids.shape[0]) if r not in (ci, cj)]
                 centroids = (

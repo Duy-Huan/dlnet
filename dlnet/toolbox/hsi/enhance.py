@@ -13,6 +13,11 @@ _BAND_METHODS = ("variance", "mutual_info")
 
 def _mutual_information(x: np.ndarray, classes: np.ndarray, n_classes: int, n_bins: int) -> float:
     """Mutual information (nats) between ``x`` binned into equal-width bins and class ids."""
+    finite = np.isfinite(x)
+    x = x[finite]
+    classes = classes[finite]
+    if x.size == 0:
+        return 0.0
     lo, hi = float(x.min()), float(x.max())
     if hi > lo:
         bins = np.minimum(((x - lo) / (hi - lo) * n_bins).astype(np.int64), n_bins - 1)

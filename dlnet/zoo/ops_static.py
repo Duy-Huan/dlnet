@@ -6,16 +6,40 @@ importable from there.
 
 from __future__ import annotations
 
+from functools import partial
+
 import torch
 import torch.nn.functional as F
 from torch import nn
 
+_ACT_SPECS: dict[str, tuple[str, tuple]] = {
+    "relu": ("ReLU", ()), "relu6": ("ReLU6", ()), "leaky_relu": ("LeakyReLU", (0.01,)),
+    "elu": ("ELU", (1.0,)), "selu": ("SELU", ()), "celu": ("CELU", (1.0,)),
+    "gelu": ("GELU", ()), "gelu_tanh": ("GELU", ()), "silu": ("SiLU", ()),
+    "mish": ("Mish", ()), "hardswish": ("Hardswish", ()), "hardsigmoid": ("Hardsigmoid", ()),
+    "hardtanh": ("Hardtanh", (-1.0, 1.0)), "sigmoid": ("Sigmoid", ()), "tanh": ("Tanh", ()),
+    "softplus": ("Softplus", (1.0, 20.0)), "softsign": ("Softsign", ()),
+    "tanhshrink": ("Tanhshrink", ()), "logsigmoid": ("LogSigmoid", ()),
+    "hardshrink": ("Hardshrink", (0.5,)), "softshrink": ("Softshrink", (0.5,)),
+    "threshold": ("Threshold", (None, None)), "softmax": ("Softmax", (None,)),
+    "log_softmax": ("LogSoftmax", (None,)), "glu": ("GLU", (-1,)), "identity": ("Identity", ()),
+}  # fmt: skip
+
+
+def _build_act(fn: str, a=None, b=None) -> nn.Module:
+    if fn == "gelu_tanh":
+        return nn.GELU(approximate="tanh")
+    cls_name, defaults = _ACT_SPECS[fn]
+    args = [
+        d if v is None else (int(v) if fn in ("softmax", "log_softmax", "glu") else v)
+        for v, d in zip((a, b)[: len(defaults)], defaults, strict=True)
+    ]
+    return getattr(nn, cls_name)(*args)
+
 
 def _activation_table() -> dict:
-    """ops_prim.ACT, imported late because ops_prim re-exports this module."""
-    from .ops_prim import ACT
-
-    return ACT
+    """Activation builders for StaticExpr layers (self-contained, no late relative import)."""
+    return {k: partial(_build_act, k) for k in _ACT_SPECS}
 
 
 STATIC_UNARY = {"exp": torch.exp, "sigmoid": torch.sigmoid, "log": torch.log, "log2": torch.log2, "sign": torch.sign,

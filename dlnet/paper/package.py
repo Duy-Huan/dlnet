@@ -69,7 +69,23 @@ class Official(nn.Module):
             if stub not in sys.modules:
                 import types as _types
 
-                sys.modules[stub] = _types.ModuleType(stub)
+                def _make_stub(_m):
+                    def _getattr(attr):
+                        if attr.startswith("__"):
+                            raise AttributeError(attr)
+
+                        def _missing(*_a, **_k):
+                            raise RuntimeError(
+                                f"stubbed dependency {{_m}}.{{attr}} was called at run time; install {{_m!r}}"
+                            )
+
+                        return _missing
+
+                    mod_ = _types.ModuleType(_m)
+                    mod_.__getattr__ = _getattr
+                    return mod_
+
+                sys.modules[stub] = _make_stub(stub)
         spec = importlib.util.spec_from_file_location("official_model", path)
         mod = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = mod
@@ -205,6 +221,9 @@ def build(card: dict, out=None, into=None, out_dim: int | None = None, log=print
         raise CardError("; ".join(res["issues"]))
     arch = _write_model_py(card, pkg, res, out_dim, log)
     shutil.copyfile(card["_path"], pkg / ("card" + Path(card["_path"]).suffix))
+    side = Path(card["_path"]).with_name(Path(card["_path"]).stem + ".constants.npz")
+    if side.exists():
+        shutil.copyfile(side, pkg / side.name)
     if fidelity(card):
         shutil.copyfile(fidelity_path(card), pkg / "fidelity.json")
     meta = {"paper": card["paper"], "official": card.get("official"), "training": card.get("training"),

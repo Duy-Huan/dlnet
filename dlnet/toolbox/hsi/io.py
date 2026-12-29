@@ -199,12 +199,12 @@ def colorize(
     for ch, b in enumerate(idx):
         plane = arr[:, :, b]
         if stretch is None:
-            lo, hi = float(plane.min()), float(plane.max())
+            lo, hi = float(np.nanmin(plane)), float(np.nanmax(plane))
         else:
-            lo, hi = (float(v) for v in np.percentile(plane, [lo_p, hi_p]))
+            lo, hi = (float(v) for v in np.nanpercentile(plane, [lo_p, hi_p]))
         if hi > lo:
             scaled = np.clip((plane - lo) / (hi - lo), 0.0, 1.0)
-            out[:, :, ch] = scaled.astype(np.float32)
+            out[:, :, ch] = np.nan_to_num(scaled, nan=0.0).astype(np.float32)
     return out
 
 
@@ -282,6 +282,8 @@ def resample_bands(
     h, w, _ = arr.shape
     flat = arr.reshape(-1, arr.shape[2])
     if method == "linear":
+        if src.shape[0] == 1:
+            return np.broadcast_to(arr, (h, w, dst.shape[0])).copy()
         # Vectorized linear interpolation along the spectral axis
         idx = np.clip(np.searchsorted(src, dst) - 1, 0, src.shape[0] - 2)
         x0 = src[idx]
@@ -290,11 +292,18 @@ def resample_bands(
         res = flat[:, idx] * (1.0 - t) + flat[:, idx + 1] * t
         return res.reshape(h, w, dst.shape[0])
 
-    width = float(fwhm) if fwhm is not None else float(np.median(np.diff(src)))
+    if fwhm is None:
+        if src.shape[0] < 2:
+            raise ValueError("fwhm must be provided for gaussian resampling with a single band")
+        width = float(np.median(np.diff(src)))
+    else:
+        width = float(fwhm)
     if width <= 0.0:
         raise ValueError(f"fwhm must be positive, got {width}")
     sigma = width / (2.0 * math.sqrt(2.0 * math.log(2.0)))
     diff = src[None, :] - dst[:, None]
-    weights = np.exp(-0.5 * (diff / sigma) ** 2)
+    log_w = -0.5 * (diff / sigma) ** 2
+    log_w -= np.max(log_w, axis=1, keepdims=True)
+    weights = np.exp(log_w)
     weights /= weights.sum(axis=1, keepdims=True)
     return (flat @ weights.T).reshape(h, w, dst.shape[0])

@@ -53,13 +53,13 @@ def draft(
     ]
     lines += [
         "official:",
-        f"  repo: {official['repo']}",
-        f"  commit: {official['commit']}",
-        f"  entry: {official['entry']}",
+        f"  repo: {_flow(official['repo'])}",
+        f"  commit: {_flow(official['commit'])}",
+        f"  entry: {_flow(official['entry'])}",
     ]
     if official.get("init_args"):
         lines.append(f"  init_args: {_flow(official['init_args'])}")
-    for k in ("sys_path", "stub_modules", "input_ops", "output_ops"):
+    for k in ("method", "sys_path", "stub_modules", "input_ops", "output_ops"):
         if official.get(k):
             lines.append(f"  {k}: {_flow(official[k])}")
     lines += [
@@ -67,7 +67,7 @@ def draft(
         f"input: {{kind: {kind}, dims: {list(dims)}}}",
         "head: cls",
         f"classes: {classes}",
-        *([f"head_ref: {head_ref}"] if head_ref else []),
+        *([f"head_ref: {_flow(head_ref)}"] if head_ref else []),
         "",
         "architecture:",
     ]

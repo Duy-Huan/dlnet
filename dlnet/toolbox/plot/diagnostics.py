@@ -15,6 +15,7 @@ Functions:
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
+import numbers
 from typing import Any
 
 from .core import (
@@ -36,7 +37,7 @@ from .core import (
 def _build_confusion(
     y_true: list[int], y_pred: list[int], labels: list[str] | None = None
 ) -> tuple[list[list[int]], list[str]]:
-    if not y_true or len(y_true) != len(y_pred):
+    if len(y_true) == 0 or len(y_true) != len(y_pred):
         raise ValueError("y_true and y_pred must have the same non-zero length")
     if labels is not None:
         k = len(labels)
@@ -326,9 +327,9 @@ def oa_aa_kappa(
 def _normalize_scores_2d(
     y_true: list[int], y_score: list[Any], labels: list[str] | None
 ) -> tuple[list[list[float]], list[str]]:
-    if not y_true or len(y_true) != len(y_score):
+    if len(y_true) == 0 or len(y_true) != len(y_score):
         raise ValueError("y_true and y_score must have the same non-zero length")
-    if isinstance(y_score[0], (int, float)):
+    if isinstance(y_score[0], numbers.Real):
         probs = [[1.0 - float(p), float(p)] for p in y_score]
     else:
         probs = [[float(x) for x in row] for row in y_score]
@@ -662,14 +663,14 @@ def calibration_curve(
         Guo, C., Pleiss, G., Sun, Y., & Weinberger, K. Q. (2017).
         "On Calibration of Modern Neural Networks." ICML 2017, PMLR 70:1321-1330, Eq. 3.
     """
-    if not y_true or len(y_true) != len(y_prob):
+    if len(y_true) == 0 or len(y_true) != len(y_prob):
         raise ValueError("y_true and y_prob must have the same non-zero length")
     if n_bins < 1:
         raise ValueError("n_bins must be >= 1")
 
     confs: list[float] = []
     corrects: list[float] = []
-    if isinstance(y_prob[0], (int, float)):
+    if isinstance(y_prob[0], numbers.Real):
         for yt, p in zip(y_true, y_prob, strict=True):
             confs.append(float(p))
             corrects.append(1.0 if int(yt) == 1 else 0.0)
