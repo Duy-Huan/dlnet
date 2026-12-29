@@ -34,7 +34,9 @@ def draft(
     nodes, head, head_ref = nodes_of(model, classes, example_input(kind, dims))
     if out_path is not None:
         externalize_constants(nodes, out_path)
-    if not head:
+    # tied: the last layer is an earlier one called again; it stays a node and shares its weights
+    tied = not head and "share" in nodes[-1] and nodes[-1].get("args", {}).get("out") == classes
+    if not head and not tied:
         raise ImportUnsupported(
             "no final Linear onto `--classes` was found: give --classes, or write the head by hand"
         )
@@ -65,7 +67,7 @@ def draft(
     lines += [
         "",
         f"input: {{kind: {kind}, dims: {list(dims)}}}",
-        "head: cls",
+        f"head: {'cls' if head else 'none'}",
         f"classes: {classes}",
         *([f"head_ref: {_flow(head_ref)}"] if head_ref else []),
         "",

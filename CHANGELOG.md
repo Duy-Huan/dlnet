@@ -6,6 +6,18 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Fixed
+
+- **`hsi.fcls`** returns the constrained optimum (an endmember that was removed can enter again), does not depend on the unit of the cube, and gives NaN for a no-data pixel (BUG-199).
+- **`hsi.nfindr`** finds the same pixels whatever the unit of the cube, also with many endmembers or a repeated background spectrum (BUG-202).
+- **`dlnet paper import`** no longer drops options of torch functions (`alpha`, `dilation`, `divisor_override`, positional `unbiased`, `inplace`, ...): it keeps them or names the one a card cannot express (`antialias`, `dtype`, attention masks, a learned initial state, ...); paired index lists are refused (BUG-200, BUG-201).
+- **`dlnet paper import`** keeps shared weights shared (`F.linear` / `F.conv`, `nn.MultiheadAttention`, a layer reused as the head), and reads `forward(x, mask=None)`, sizes in computed weights, constants whose first axis is 2, `swapaxes(axis0=...)` and 0-d parameters (BUG-205, BUG-206, BUG-210, BUG-215).
+- **`dlnet paper build`** works for cards with `static` nodes, constants in `<card>.constants.npz` and window partitions, and the diagram draws every node of a card (BUG-203, BUG-204).
+- **`official.stub_modules`**: exported level-A packages accept `from <stub> import X`; a model that uses a stubbed name at run time gets an error with that name instead of None; drafts keep `official.method` (BUG-207).
+- **`dlnet vendor`**: `nn.conv`, `nn.maxpool` and `nn.avgpool` can be copied; `vendor check` reports an import of a function's local variable (BUG-208, BUG-216).
+- **`hsi` toolbox**: `pca` / `pansharpen_pca` / `slic` with fewer pixels than bands, `resample_bands` with one band or a far target, `colorize` and `band_selection` with NaN pixels, `mnf` on two pixels, the `wavelengths` check of `spectral_index`, the merge weights of `isodata` after a split (BUG-209, BUG-213, BUG-214, BUG-217).
+- **Plots and LaTeX**: diagnostic plots take NumPy arrays (float32 included); a failed reference or a NaN score no longer breaks `paired_difference` and `dlnet latex`; `\label` holds safe characters only (BUG-211, BUG-212).
+
 ## [2.19.1] - 2026-12-27
 
 ### Fixed

@@ -20,9 +20,13 @@ Shapes come from tracing the spec (`dlnet.zoo.check`), so they are the real ones
 from __future__ import annotations
 
 import html
+from collections.abc import Iterator
 from pathlib import Path
 
+import torch
+
 from .zoo import core
+from .zoo.ops_prim import MERGES
 
 FONT = "font-family='Helvetica, Arial, sans-serif'"
 CW, PAD, GAP, ROW = (
@@ -299,6 +303,49 @@ def _out(spec, kind, dims):
     return info["kind"], tuple(info["dims"])
 
 
+def node_shapes(nodes: list, kind, dims) -> Iterator[tuple[str, tuple]]:
+    """(kind, dims) after every node of a graph, in order; the ValueError of the first bad node."""
+    for i in range(len(nodes)):
+        try:
+            out = _out({"op": "graph", "nodes": nodes[: i + 1]}, kind, dims)
+        except ValueError as e:
+            # Between a window partition, (B, H, W, C) -> (B nW, w, w, C), and its reverse a graph
+            # cannot end: the shape of such a node comes from a run of the whole graph.
+            if "still merged" not in str(e) or i == len(nodes) - 1:
+                raise
+            out = ("nd", _run_shape(nodes, i, kind, dims))
+        yield out
+
+
+def _run_shape(nodes, i, kind, dims) -> tuple:
+    """Shape (without the batch axis) of node `i` in a run of the whole graph on empty tensors."""
+    with torch.device("meta"):
+        graph = core._build({"op": "graph", "nodes": nodes}, kind, tuple(dims))[0]
+        seen: list[tuple] = []
+        graph.mods[i].register_forward_hook(lambda _m, _x, y: seen.append(tuple(y.shape[1:])))
+        graph(torch.zeros(2, *dims))
+    # a layer called several times is one module: its call number among the nodes up to i
+    return seen[sum(m is graph.mods[i] for m in list(graph.mods)[:i])]
+
+
+SIGNS = {"concat": "concat", "add": "+  add", "mul": "x  multiply", "sub": "-  subtract", "div": "/  divide",
+         "pow2": "power", "matmul": "matrix product", "linear_fn": "Linear (computed weights)",
+         "conv_fn": "Conv (computed weights)", "mha": "Multi-head attention", "param": "Learned tensor",
+         "static": "Constant / computed weights"}  # fmt: skip
+
+
+def _joint(body, out) -> Box:
+    """A node with several inputs, or with none (a tensor of the network itself)."""
+    how = body["op"]
+    if how == "param" and not body.get("learned", True):
+        how = "static"
+    detail = str(
+        body.get("equation", body.get("fn", f"{body['heads']} heads" if "heads" in body else ""))
+    )
+    title = SIGNS.get(how, how.replace("_", " ").capitalize())
+    return block(title, detail, "attn" if how in ("mha", "attention") else "norm", out)
+
+
 def layout(node, kind, dims) -> tuple[Box, str, tuple]:
     """Box for `node` applied to (kind, dims); returns (box, out kind, out dims)."""
     if isinstance(node, list):
@@ -357,24 +404,31 @@ def _graph(node, kind, dims):
     straight arrow, every other edge (skip, branch) runs down a lane on the left."""
     nodes = node["nodes"]
     ids = [str(n.get("id", f"n{i}")) for i, n in enumerate(nodes)]
-    shape = {"input": (kind, tuple(dims))}
+    shape = {
+        "input": (kind, tuple(dims)),
+        **dict(zip(ids, node_shapes(nodes, kind, dims), strict=True)),
+    }
     boxes, srcs, prev = [], [], "input"
     for i, n in enumerate(nodes):
-        src = n.get("from", prev)
+        own = n.get("op") in ("param", "static")  # a tensor of the network: no input by default
+        src = n.get("from", [] if own else prev)
         src = [str(src)] if isinstance(src, str | int) else [str(x) for x in src]
-        k2, d2 = _out({"op": "graph", "nodes": nodes[: i + 1]}, kind, dims)
-        body = {k: v for k, v in n.items() if k not in ("id", "from")}
-        if body.get("op") in ("concat", "add", "mul"):
-            sign = {"concat": "concat", "add": "+  add", "mul": "x  multiply"}[body["op"]]
-            b = block(sign, "", "norm", shape_text(k2, d2))
+        k2, d2 = shape[ids[i]]
+        body = {k: v for k, v in n.items() if k not in ("id", "from", "share")}
+        if own or body.get("op") in MERGES:
+            b = _joint(body, shape_text(k2, d2))
+        elif body.get("op") in core.OPS:
+            b = block(*label(body), category(body["op"]), shape_text(k2, d2))
         else:
             b = layout(body, *shape[src[0]])[0]
             if body.get("op") == "graph":  # a block of the card: framed, named by the node
                 b = frame(b, ids[i])
             b.out = "" if body.get("op") in ("graph", "rep") else shape_text(k2, d2)
+        if "share" in n:
+            b = frame(b, f"same weights as {n['share']}")
+            b.out = shape_text(k2, d2)
         boxes.append(b)
         srcs.append(src)
-        shape[ids[i]] = (k2, d2)
         prev = ids[i]
     extra = [(s, i) for i, ss in enumerate(srcs) for s in ss if s != (ids[i - 1] if i else "input")]
     lane = 14 * len(extra) + (12 if extra else 0)

@@ -67,7 +67,9 @@ def band_selection(
     flat = arr.reshape(-1, b)
     if method == "variance":
         finite = np.isfinite(flat)  # one NaN pixel must not decide the rank of a band
-        scores = np.array([flat[finite[:, i], i].var() if finite[:, i].any() else 0.0 for i in range(b)])
+        scores = np.array(
+            [flat[finite[:, i], i].var() if finite[:, i].any() else 0.0 for i in range(b)]
+        )
     else:
         if labels is None or np.shape(labels) != (h, w):
             raise ValueError(f"mutual_info needs labels with shape ({h}, {w})")

@@ -12,24 +12,38 @@ from ..cli_util import CliError
 from .card import CardError, fidelity_path, slug, to_arch
 
 
-def _stub_module(name: str) -> types.ModuleType:
-    """Stub for an unused import: binds `from name import X`, keeps dunders raising AttributeError,
-    and raises a RuntimeError naming `name.X` if the stubbed symbol is actually called at run time."""
+class _Stub:
+    """A name of a package that is not installed (`official.stub_modules`). While the authors' file
+    is imported it can decorate a function or give a value nobody reads. Afterwards using it raises
+    an error with its name: the model does need the package."""
 
-    def _getattr(attr: str):
-        if attr.startswith("__"):
+    loading = False
+
+    def __init__(self, path):
+        self.path = path
+
+    def __getattr__(self, attr):
+        if attr.startswith("__"):  # code that walks sys.modules reads __file__ / __spec__
             raise AttributeError(attr)
+        path = f"{self.path}.{attr}"
+        return type(f"stub of {path}", (_Stub,), {})(path)  # a TypeError then names it as well
 
-        def _missing(*_a, **_k):
+    def __call__(self, *args, **kwargs):
+        if not _Stub.loading:
             raise RuntimeError(
-                f"stubbed dependency {name}.{attr} was called at run time; install {name!r}"
+                f"the model uses {self.path}, and that package is only a stub here: "
+                "install it and take it out of `official.stub_modules`"
             )
+        return args[0] if len(args) == 1 and not kwargs and callable(args[0]) else self
 
-        return _missing
+    def __instancecheck__(self, _obj):
+        return bool(self())
 
-    m = types.ModuleType(name)
-    m.__getattr__ = _getattr
-    return m
+
+def _stub_module(name):
+    module = types.ModuleType(name)
+    module.__getattr__ = _Stub(name).__getattr__
+    return module
 
 
 def _official_class(card, root):
@@ -52,7 +66,11 @@ def _official_class(card, root):
     spec = importlib.util.spec_from_file_location(f"official_{slug(card)}", path)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod
-    spec.loader.exec_module(mod)
+    _Stub.loading = True
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        _Stub.loading = False
     return getattr(mod, cls)
 
 

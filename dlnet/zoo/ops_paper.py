@@ -12,7 +12,6 @@ from torch import nn
 
 from .core import ND, op
 from .ops_basic import AVGP, CONV, MAXP
-from .ops_prim import nd_of, tup
 
 
 @op("conv", ("ser", "map", "vol", "nd"), space={"out": [16, 32, 64], "k": [3, 1, 5, 7], "s": [1, 2], "pad": ["same", 0, 1],
@@ -55,3 +54,8 @@ def _maxpool(dims, kind, k, s, pad, ceil):
 def _avgpool(dims, kind, k, s, pad, ceil):
     """Average pooling exactly as torch.nn writes it (kernel, stride, padding, ceil_mode)."""
     return AVGP[ND[kind]](k, s, pad, ceil_mode=bool(ceil))
+
+
+# At the end: the import registers the ops of ops_prim, and the registration order is part of the
+# zoo listing. (Inside `_conv` it would keep `dlnet vendor add nn.conv` from copying the block.)
+from .ops_prim import nd_of, tup

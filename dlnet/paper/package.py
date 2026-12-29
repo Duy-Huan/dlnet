@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import shutil
 from pathlib import Path
 
 from .card import CardError, check, fidelity, fidelity_path, level, slug, to_arch
+from .official import _Stub, _stub_module
 
 OFFICIAL_MODEL_PY = '''"""{name}: the authors' own model class (fidelity level A: identical by construction).
 
@@ -22,6 +24,7 @@ import importlib.util
 import os
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 from torch import nn
@@ -55,6 +58,8 @@ def _root() -> Path:
     return root
 
 
+{stubs}
+
 class Official(nn.Module):
     """The authors' network behind DLNet's input / output conventions."""
 
@@ -67,29 +72,15 @@ class Official(nn.Module):
                 sys.path.insert(0, str(p))
         for stub in OFFICIAL.get("stub_modules") or []:
             if stub not in sys.modules:
-                import types as _types
-
-                def _make_stub(_m):
-                    def _getattr(attr):
-                        if attr.startswith("__"):
-                            raise AttributeError(attr)
-
-                        def _missing(*_a, **_k):
-                            raise RuntimeError(
-                                f"stubbed dependency {{_m}}.{{attr}} was called at run time; install {{_m!r}}"
-                            )
-
-                        return _missing
-
-                    mod_ = _types.ModuleType(_m)
-                    mod_.__getattr__ = _getattr
-                    return mod_
-
-                sys.modules[stub] = _make_stub(stub)
+                sys.modules[stub] = _stub_module(stub)
         spec = importlib.util.spec_from_file_location("official_model", path)
         mod = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = mod
-        spec.loader.exec_module(mod)
+        _Stub.loading = True
+        try:
+            spec.loader.exec_module(mod)
+        finally:
+            _Stub.loading = False
         self.net = getattr(mod, cls)(**(OFFICIAL.get("init_args") or {{}}))
         self.ensemble_k = 0
 
@@ -174,13 +165,22 @@ def _read_run(card, into, log):
     return board, top1, run_cfg
 
 
+def _plain(v):
+    """The arrays read from <card>.constants.npz as lists: model.py and config.yaml are text."""
+    if isinstance(v, dict):
+        return {k: _plain(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_plain(x) for x in v]
+    return v.tolist() if hasattr(v, "tolist") else v
+
+
 def _write_model_py(card, pkg, res, out_dim, log):
     """model.py of the package (plain PyTorch, or the level-A wrapper); returns the arch spec or None."""
     from .. import diagram, standalone
 
     arch = None
     if "architecture" in card:
-        arch = to_arch(card, out_dim)
+        arch = _plain(to_arch(card, out_dim))
         how = standalone.write_package(
             pkg, arch, arch["out_dim"], f"{card['paper']['name']} (from the paper card)"
         )
@@ -193,7 +193,10 @@ def _write_model_py(card, pkg, res, out_dim, log):
     else:
         (pkg / "model.py").write_text(
             OFFICIAL_MODEL_PY.format(
-                name=card["paper"]["name"], official=card["official"], **card["official"]
+                stubs=inspect.getsource(_Stub) + "\n\n" + inspect.getsource(_stub_module),
+                name=card["paper"]["name"],
+                official=card["official"],
+                **card["official"],
             ),
             encoding="utf-8",
         )

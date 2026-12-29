@@ -292,7 +292,7 @@ def _graph(node, kind, dims):
                     else ""
                 )
                 raise ValueError(f"graph node {nid!r}: {how}{need}, got {got}: {e}") from e
-            if n.get("share") is not None:
+            if how == "mha" and n.get("share") is not None:  # the only merge with weights
                 m = _shared_mod(nid, n["share"], m, known, mods)
             mods.append(m)
             wiring.append(("merge", [i_ for i_, _, _ in ins]))
@@ -322,7 +322,9 @@ def _graph(node, kind, dims):
         finally:
             PROBE["n"] = 2
         mult[nid] = max(1, PROBE["last"] // 2)
-        if n.get("share") is not None:  # the same layer called again: one module, one set of weights
+        if (
+            n.get("share") is not None
+        ):  # the same layer called again: one module, one set of weights
             m = _shared_mod(nid, n["share"], m, known, mods)
         mods.append(m)
         wiring.append(("op", [i_ for i_, _, _ in ins]))
