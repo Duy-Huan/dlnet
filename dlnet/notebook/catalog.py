@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -179,9 +180,17 @@ def _load_workspace_entries(workspace: str | Path | None) -> list[ExampleEntry]:
     if not reg.is_file():
         return []
     data = json.loads(reg.read_text(encoding="utf-8"))
+    ws_root = Path(workspace).resolve()
     out: list[ExampleEntry] = []
     for row in data.get("examples", []):
-        folder = Path(workspace) / row["relpath"]
+        rel = row.get("relpath")
+        if not isinstance(rel, str) or not rel:
+            continue
+        folder = (Path(workspace) / rel).resolve()
+        # a registry a client can write must not name a file outside the workspace (absolute path,
+        # `..` or a symlink that leaves it): confine every entry to the workspace (BUG-277)
+        if folder != ws_root and ws_root not in folder.parents:
+            continue
         if folder.is_dir():
             out.append(
                 ExampleEntry(row["field"], row["topic"], folder, "workspace", _read_meta(folder))
@@ -210,6 +219,45 @@ def get_example(
         if entry.id == example_id:
             return entry
     raise KeyError(f"unknown example {example_id!r}")
+
+
+def _code_digest(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def shipped_example_for(
+    folder: str | Path, *, pkg_root: str | Path | None = None
+) -> ExampleEntry | None:
+    """The built-in (packaged) example whose entrypoint files (`example.py` / `example.ipynb`) are
+    present in `folder` byte-for-byte, else None.
+
+    Used to re-run a copied example under `--sandbox` from a fresh server-made copy of the packaged
+    files: `folder` only has to carry the shipped entrypoint unchanged. Any other file in it
+    (generated `design_run/` outputs, a planted `.pyc`/`.so`/`.py`/package folder) is ignored and
+    never run. A modified entrypoint matches nothing and returns None, so the caller refuses it.
+    Only the packaged examples are considered (not workspace-registered ones, which are user code)."""
+    folder = Path(folder)
+    if folder.is_file():
+        here = {folder.name: _code_digest(folder)} if folder.suffix in (".py", ".ipynb") else {}
+    else:
+        here = {
+            p.name: _code_digest(p)
+            for p in sorted(folder.iterdir())
+            if p.is_file() and p.suffix in (".py", ".ipynb")
+        }
+    if not here:
+        return None
+    for entry in discover_notebook_examples(
+        Path(pkg_root) if pkg_root is not None else pkg_examples_dir(), source="builtin"
+    ):
+        shipped = {
+            p.name: _code_digest(p)
+            for p in sorted(entry.path.rglob("*"))
+            if p.is_file() and p.suffix in (".py", ".ipynb")
+        }
+        if shipped and all(here.get(name) == dig for name, dig in shipped.items()):
+            return entry
+    return None
 
 
 def show_example(
@@ -263,11 +311,15 @@ def register_example(
 
 
 def _extract_mlx_text(path: Path) -> str:
-    with zipfile.ZipFile(path, "r") as zf:
-        xml_names = [n for n in zf.namelist() if n.endswith("document.xml")]
-        if not xml_names:
-            raise ValueError(f"{path.name}: no document.xml inside .mlx archive")
-        root = ET.fromstring(zf.read(xml_names[0]))
+    try:
+        with zipfile.ZipFile(path, "r") as zf:
+            xml_names = [n for n in zf.namelist() if n.endswith("document.xml")]
+            if not xml_names:
+                raise ValueError(f"{path.name}: no document.xml inside .mlx archive")
+            root = ET.fromstring(zf.read(xml_names[0]))
+    except (zipfile.BadZipFile, ET.ParseError) as exc:
+        # a corrupt or non-zip .mlx must be a plain argument error, not an escaping traceback (BUG-233)
+        raise ValueError(f"{path.name}: not a readable .mlx archive: {exc}") from None
     chunks = [t.strip() for t in root.itertext() if t and t.strip()]
     return "\n".join(chunks)
 
