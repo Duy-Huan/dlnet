@@ -9695,3 +9695,595 @@ def test_bug_121_to_125_lora_zoo_and_paper_import():
 
     # BUG-125: _flow quotes YAML strings with ': '
     assert yaml.safe_load(f"name: {card._flow('MyNet: v1')}") == {"name": "MyNet: v1"}
+
+
+# ---------------------------------------------------------------- BUG-136..154: data and splits
+REFUSED = (CliError, SystemExit)  # a message for the user, not a traceback
+
+
+def _o2_args(path, *argv):
+    return cli.build_parser().parse_args(["design", "--data", str(path), *argv])
+
+
+def _o2_npz(tmp_path, **arrays):
+    path = tmp_path / "data.npz"
+    np.savez(path, **arrays)
+    return path
+
+
+def _o2_load(path, *argv, plugin="auto"):
+    """(plugin, data) as `dlnet design` loads them."""
+    from dlnet.design_run import prepare_data
+
+    p = plugins.route(str(path)) if plugin == "auto" else plugins.get_plugin(plugin)
+    return p, prepare_data(p, _o2_args(path, *argv))
+
+
+def _o2_exported(plugin, data, path, tmp_path, monkeypatch, seed=0):
+    """(the data as the exported train.py builds it, the config.yaml it reads)."""
+    from dlnet import array_data, hsi_data
+
+    for name, mod in {"core": core, "array_data": array_data, "hsi_data": hsi_data}.items():
+        monkeypatch.setitem(sys.modules, name, mod)
+    model = type(sys)("model")
+    model.build_model = model.count_params = None
+    monkeypatch.setitem(sys.modules, "model", model)
+    cfg = {"data": plugin.data_config(data), "task": data["task"], "split_seed": seed,
+           "arch": {"lr": 1e-3, "wd": 0.0, "batch": 8}, "recipe": {"epochs": 1}}  # fmt: skip
+    cfg = json.loads(json.dumps(core._plain(cfg)))
+    (tmp_path / "config.yaml").write_text(json.dumps(cfg))
+    monkeypatch.setattr(sys, "argv", ["train.py", "--data", str(path)])
+    scope = {"__file__": str(tmp_path / "train.py")}
+    exec(compile(plugin.train_template.split("torch.manual_seed")[0], "train.py", "exec"), scope)  # noqa: S102
+    return scope["data"], cfg
+
+
+def _o2_meta(data):
+    """preprocess.json of a package trained on `data`."""
+    keys = ("task", "classes", "y_mean", "y_std", "preprocess")
+    return json.loads(json.dumps(core._plain({k: data.get(k) for k in keys})))
+
+
+def _o2_waves(rng, n=1200):
+    t = np.arange(n)
+    return np.stack([5 * np.sin(t / 4), 5 * np.cos(t / 4)], 1) + rng.normal(size=(n, 2))
+
+
+def test_bug_136_a_constant_added_to_a_channel_changes_no_forecast(tmp_path, monkeypatch):
+    """Was: one mean and std for the targets of all channels, so a pressure near 100000 beside a
+    temperature left the targets of the network constant (std 7e-05)."""
+    s = _o2_waves(np.random.default_rng(0))
+    path = _o2_npz(tmp_path, series=s + [0, 1e5])
+    p, d = _o2_load(path, "--lookback", "24", "--horizon", "6")
+    near = _o2_load(_o2_npz(tmp_path, series=s), "--lookback", "24", "--horizon", "6")[1]
+    assert torch.allclose(d["ytr"], near["ytr"], atol=1e-3)
+    assert torch.allclose(d["Xtr"], near["Xtr"], atol=1e-3)
+    # row-major (step, channel): undoing the scaling gives the raw windows, in the package as well
+    for split in ("tr", "va", "te"):
+        raw = near["y" + split].numpy() * near["y_std"] + near["y_mean"]
+        assert np.allclose(raw, near["y_raw"][split], atol=1e-4)
+    path = _o2_npz(tmp_path, series=s + [0, 1e5])
+    again, _ = _o2_exported(p, d, path, tmp_path, monkeypatch)
+    assert torch.equal(again["yte"], d["yte"]) and torch.equal(again["Xte"], d["Xte"])
+    meta = _o2_meta(d)
+    assert np.allclose(d["yte"].numpy() * meta["y_std"] + meta["y_mean"], d["y_raw"]["te"])
+
+
+def test_bug_136_one_step_of_one_channel_is_scored_row_by_row(tmp_path):
+    """Was: with --horizon 1 and one channel the targets were (N, 1) and the predictions (N,): the loss
+    and every score compared each forecast with every target (rmse 3.6 where 0.5 is reached)."""
+    s = _o2_waves(np.random.default_rng(0))[:, 0]
+    p, d = _o2_load(_o2_npz(tmp_path, series=s), "--lookback", "24", "--horizon", "1")
+    net = torch.nn.Sequential(torch.nn.Flatten(), torch.nn.Linear(24, 1))
+    tr = core.Trainer(net, d, lr=1e-2, wd=0.0, batch=32, seed=0)
+    tr.fit(20)
+    rows = tr.evaluate("va")["rmse"], np.sqrt(np.mean((tr.last_pred - d["y_raw"]["va"]) ** 2))
+    ref = {r["name"]: r["va"]["rmse"] for r in p.reference(d)}
+    assert tr.last_pred.shape == d["y_raw"]["va"].shape and rows[0] == pytest.approx(rows[1])
+    last = d["Xva"][:, 0, -1].numpy() * d["preprocess"]["std"] + d["preprocess"]["mean"]
+    want = np.sqrt(np.mean((last - d["y_raw"]["va"].ravel()) ** 2))
+    assert ref["persistence"] == pytest.approx(want, rel=1e-4)
+    assert rows[0] < 1.5 * ref["ridge"] and ref["ridge"] < ref["persistence"]
+
+
+def test_bug_137_points_in_map_coordinates_keep_their_shape(tmp_path):
+    """Was: points became float32 before they were centred, and their mean was a float32 running sum:
+    a 6 m object at UTM (500000, 4600000) had a std of 66 m and 13 distinct values of y."""
+    from dlnet import inference
+
+    rng = np.random.default_rng(0)
+    pts, y = rng.uniform(-5, 5, (200, 128, 3)), np.arange(200) % 2
+    near = _o2_load(_o2_npz(tmp_path, points=pts, y=y))[1]
+    path = _o2_npz(tmp_path, points=pts + [500_000, 4_600_000, 100], y=y)
+    p, far = _o2_load(path)
+    assert np.allclose(far["preprocess"]["std"], near["preprocess"]["std"], rtol=1e-5)
+    assert torch.allclose(far["Xtr"], near["Xtr"], atol=1e-5) and far["Xtr"].dtype == torch.float32
+    new = inference.prepare_input(_o2_meta(far), {"data": p.data_config(far)}, str(path))
+    assert {r.tobytes() for r in far["Xte"].numpy()} <= {r.tobytes() for r in new.numpy()}
+
+
+@pytest.mark.parametrize("kind", ["image", "timeseries", "segmentation", "reconstruction", "anomaly",
+                                  "forecast", "graph", "gan"])  # fmt: skip
+def test_bug_137_every_array_is_centred_before_it_becomes_float32(tmp_path, kind):
+    """Was: the same cast came first in every loader, so a signal of 1 on a level of 1e8 vanished. The
+    package has to centre in the same order."""
+    from dlnet import array_data as A
+    from dlnet import gan_data, inference
+
+    rng, y = np.random.default_rng(0), np.arange(60) % 2
+    shape = {"timeseries": (60, 20, 2), "graph": (60, 5, 3), "forecast": (400, 2)}.get(
+        kind, (60, 8, 8)
+    )
+    X = rng.normal(size=shape)
+    adj = np.tile(1.0 - np.eye(5), (60, 1, 1))
+
+    def build(level):
+        v = X + level
+        if kind == "gan":
+            np.savez(tmp_path / "g.npz", X=v)
+            return {"X" + k[:2]: t for k, t in gan_data.load(tmp_path / "g.npz").items()}
+        return {
+            "image": lambda: A.build(v, y, "image", "classification"),
+            "timeseries": lambda: A.build(v, y, "timeseries", "classification"),
+            "segmentation": lambda: A.build_segmentation(v, (X > 0).astype(int)),
+            "reconstruction": lambda: A.build_reconstruction(v),
+            "anomaly": lambda: A.build_anomaly(v, y),
+            "forecast": lambda: A.build_forecast(v, 8, 2),
+            "graph": lambda: A.build_graph(np.concatenate([v, adj], 2), y, "classification"),
+        }[kind]()  # fmt: skip
+
+    near, far = build(0.0), build(1e8)
+    assert far["Xtr"].dtype == torch.float32
+    assert torch.allclose(far["Xtr"], near["Xtr"], atol=1e-3)
+    if kind != "gan":
+        name = "series" if kind == "forecast" else "X"
+        path = _o2_npz(tmp_path, **{name: X + 1e8, **({"A": adj} if kind == "graph" else {})})
+        got = inference.prepare_input(_o2_meta(far), {"data": {"x_key": name}}, str(path))
+        rows = {r.tobytes() for r in got.numpy()}
+        assert kind == "forecast" or {r.tobytes() for r in far["Xte"].numpy()} <= rows
+        if kind == "forecast":  # the newest window; build() ends one horizon earlier
+            assert np.allclose(got[0, :, :-2].numpy(), far["Xte"][-1, :, 2:].numpy(), atol=1e-5)
+
+
+def test_bug_137_float32_images_are_standardised_as_before():
+    """The nearest input that was right stays bit-identical: float32 arithmetic for float32 data."""
+    from dlnet import array_data
+
+    X = np.random.default_rng(0).integers(0, 255, (60, 8, 8, 3), dtype=np.uint8)
+    d = array_data.build(X, np.arange(60) % 2, "image", "classification")
+    f = np.ascontiguousarray(X.astype(np.float32).transpose(0, 3, 1, 2))
+    tr = core.stratified_split(np.arange(60) % 2, "classification", 0)[0]
+    mu = f[tr].mean(axis=(0, 2, 3), keepdims=True)
+    sd = core.spread(f[tr], (0, 2, 3), keepdims=True)
+    assert np.array_equal(d["Xtr"].numpy(), ((f[tr] - mu) / sd).astype(np.float32))
+
+
+@pytest.mark.parametrize("plugin", ["image_classification", "timeseries", "image_segmentation", "graph",
+                                    "recsys"])  # fmt: skip
+def test_bug_138_the_group_key_keeps_groups_whole(tmp_path, monkeypatch, plugin):
+    """Was: `--group-key patient` was accepted and ignored for these kinds: the images of one patient
+    sat in training and test. The exported train.py makes the same split."""
+    rng, who = np.random.default_rng(0), np.repeat(np.arange(30), 4)
+    X, y = rng.normal(size=(120, 8, 8)), who % 2
+    X[:, 0, 0] = who  # one pixel carries the patient, to read the split back
+    arrays = {"X": X, "y": y}
+    if plugin == "image_segmentation":
+        arrays["y"] = (X > 0).astype(int)
+    if plugin == "graph":
+        arrays["A"] = np.tile(1.0 - np.eye(8), (120, 1, 1))
+    if plugin == "recsys":
+        arrays = {"ids": np.stack([who, rng.integers(0, 9, 120)], 1), "y": y}
+    path = _o2_npz(tmp_path, **arrays, patient=who)
+    p, d = _o2_load(path, "--group-key", "patient", plugin=plugin)
+    at = (slice(None), 0) if plugin == "recsys" else (slice(None), 0, 0, 0) if d["Xtr"].dim() == 4 else (slice(None), 0, 0)  # fmt: skip
+    seen = [set(np.round(d["X" + k][at].numpy(), 4).tolist()) for k in ("tr", "va", "te")]
+    assert not (seen[0] & seen[1] or seen[0] & seen[2] or seen[1] & seen[2])
+    assert [len(s) for s in seen] == [18, 6, 6]
+    assert p.profile(d)["problem_spec"]["independent_unit"] == "group (patient)"
+    again, cfg = _o2_exported(p, d, path, tmp_path, monkeypatch)
+    assert cfg["data"]["group_key"] == "patient"
+    assert all(torch.equal(again[k], d[k]) for k in ("Xtr", "Xva", "Xte", "ytr", "yte"))
+    with pytest.raises(SystemExit, match="nonexist"):  # a key that is not there is not ignored
+        _o2_load(path, "--group-key", "nonexist", plugin=plugin)
+    free = _o2_load(path, plugin=plugin)[0]  # without the option: the split by sample, as before
+    assert free.name == plugin
+
+
+def test_bug_138_without_the_option_nothing_changes(tmp_path):
+    """The nearest legitimate input: a file with a `patient` array and no --group-key."""
+    who = np.repeat(np.arange(30), 4)
+    X = np.random.default_rng(0).normal(size=(120, 8, 8))
+    p, d = _o2_load(_o2_npz(tmp_path, X=X, y=who % 2, patient=who))
+    tr = core.stratified_split(who % 2, "classification", 0)[0]
+    assert np.array_equal(d["y_raw"]["tr"], (who % 2)[tr]) and "group_key" not in d["keys"]
+    assert p.profile(d)["problem_spec"]["independent_unit"] == "image"
+
+
+@pytest.mark.parametrize("plugin", ["tabular", "hsi", "hsi_sr", "forecasting", "image_reconstruction",
+                                    "anomaly"])  # fmt: skip
+def test_bug_138_the_group_key_is_refused_where_no_split_by_groups_exists(tmp_path, plugin):
+    path = _o2_npz(tmp_path, X=np.zeros((60, 8, 8)))
+    with pytest.raises(CliError, match="--group-key") as e:
+        _o2_load(path, "--group-key", "patient", plugin=plugin)
+    assert e.value.error_id == "E-OPTION-VALUE"
+
+
+@pytest.mark.parametrize("scale", [2, 4, 6])
+def test_bug_139_gauss_degradation_of_an_even_scale_is_registered(scale):
+    """Was: for an even scale the blur was centred on pixel `scale // 2`, half a pixel off the centre
+    of the block, so interpolation was scored on a shifted image. Reference: the Gaussian weights of
+    scipy at the distance of every pixel from the centre of the block."""
+    from scipy.stats import norm
+
+    from dlnet import hsi_sr_data as S
+
+    n = 12 * scale
+    ramp = torch.arange(float(n)).expand(1, 1, n, n).contiguous()
+    up = S.upsample(S.degrade(ramp, scale, "gauss"), scale, "bicubic")
+    m = 4 * scale
+    assert abs((up - ramp)[..., m:-m, m:-m].mean().item()) < 1e-3
+    x = torch.from_numpy(np.random.default_rng(0).normal(size=(1, 2, n, n)).astype(np.float32))
+    got = S.degrade(x, scale, "gauss")
+    assert got.shape == (1, 2, 12, 12)
+    pix = np.arange(n)
+    for row, col in ((5, 6), (4, 7)):  # blocks whose window lies inside the image
+        weight = []
+        for b in (row, col):
+            dist = pix - (b * scale + (scale - 1) / 2)
+            w = norm.pdf(dist, scale=scale / 2) * (np.abs(dist) < scale)  # cut at 2 sigma
+            weight.append(w / w.sum())
+        want = np.einsum("chw,h,w->c", x[0].numpy(), *weight)
+        assert np.allclose(got[0, :, row, col].numpy(), want, atol=1e-5)
+
+
+def test_bug_139_odd_scales_and_bicubic_are_bit_identical():
+    """The nearest inputs that were right: the formula of 2.19.1, written out."""
+    from torch.nn import functional as F
+
+    from dlnet import hsi_sr_data as S
+
+    x = torch.from_numpy(np.random.default_rng(0).normal(size=(2, 3, 30, 30)).astype(np.float32))
+    for s in (3, 5):
+        r = int(np.ceil(s))
+        g = torch.exp(-(torch.arange(-r, r + 1, dtype=x.dtype) ** 2) / (2 * (s / 2) ** 2))
+        g = g / g.sum()
+        k = (g[:, None] * g[None, :]).expand(3, 1, -1, -1)
+        blur = F.conv2d(F.pad(x, (r, r, r, r), mode="reflect"), k, groups=3)
+        assert torch.equal(S.degrade(x, s, "gauss"), blur[..., s // 2 :: s, s // 2 :: s])
+    for s in (2, 3, 5):
+        want = F.interpolate(
+            x, scale_factor=1 / s, mode="bicubic", align_corners=False, antialias=True
+        )
+        assert torch.equal(S.degrade(x, s), want)
+
+
+def test_bug_140_a_graph_file_needs_its_adjacency(tmp_path, monkeypatch):
+    """Was: without an array `A` the last N node features were taken for the adjacency matrix."""
+    X, y = np.random.default_rng(0).normal(size=(60, 6, 16)), np.arange(60) % 2
+    A = np.tile(1.0 - np.eye(6), (60, 1, 1))
+    good = _o2_npz(tmp_path, X=X, y=y, A=A)
+    p, d = _o2_load(good)  # more features than nodes, with `A`: works
+    assert d["in_dim"] == 16
+    again, _ = _o2_exported(p, d, good, tmp_path, monkeypatch)
+    assert torch.equal(again["Xte"], d["Xte"])
+    for bad in ({"adj": A}, {"A": A[:, :5, :5]}):
+        path = _o2_npz(tmp_path, X=X, y=y, **bad)
+        with pytest.raises(SystemExit, match=r"'A'.*\(60, 6, 6\)"):
+            _o2_load(path, plugin="graph")
+        with pytest.raises(SystemExit, match="'A'"):
+            _o2_exported(p, d, path, tmp_path, monkeypatch)
+
+
+def test_bug_141_labels_named_by_y_key_are_not_dropped(tmp_path):
+    """Was: `--y-key labels` on a file with X and labels trained an autoencoder without the labels."""
+    path = _o2_npz(
+        tmp_path, X=np.random.default_rng(0).normal(size=(60, 8, 8)), labels=np.arange(60) % 2
+    )
+    with pytest.raises(CliError, match="--plugin image_classification") as e:
+        _o2_load(path, "--y-key", "labels")
+    assert e.value.error_id == "E-OPTION-VALUE"
+    d = _o2_load(path, "--y-key", "labels", plugin="image_classification")[1]
+    assert d["task"] == "classification"  # the command of the message works
+    assert _o2_load(path)[1]["task"] == "reconstruction"  # and so does the autoencoder
+
+
+@pytest.mark.parametrize(
+    ("key", "group", "bad", "good"),
+    [("wave", "recording", (60, 1, 400), (60, 400, 1)), ("points", "object", (60, 3, 256), (60, 256, 3))],
+)  # fmt: skip
+def test_bug_142_channels_first_audio_and_points_are_asked_about(tmp_path, key, group, bad, good):
+    """Was: the question of BUG-093 never came for audio (N, C, T) and point sets (N, D, P)."""
+    rng, y = np.random.default_rng(0), np.arange(60) % 2
+    notes = []
+    for shape in (bad, good):
+        path = _o2_npz(tmp_path, **{key: rng.normal(size=shape), "y": y, group: np.arange(60)})
+        notes.append([w for w in _o2_load(path)[1]["warnings"] if "transpose" in w])
+    assert len(notes[0]) == 1 and f"{key}.transpose(0, 2, 1)" in notes[0][0]
+    assert notes[1] == []
+    if key == "points":  # a set of 10 items with 64 features each is no transposed point cloud
+        path = _o2_npz(tmp_path, points=rng.normal(size=(60, 10, 64)), y=y, object=np.arange(60))
+        assert not [w for w in _o2_load(path)[1]["warnings"] if "transpose" in w]
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_bug_143_statistics_of_long_series_and_point_sets_are_exact(dtype):
+    """Was: the mean of a float32 (T, C) array is a running float32 sum: std 126 instead of 100 at
+    400000 samples. Reference: scikit-learn's StandardScaler in float64."""
+    from sklearn.preprocessing import StandardScaler
+
+    from dlnet import array_data
+
+    s = (101_325 + 100 * np.random.default_rng(0).normal(size=(400_000, 2))).astype(dtype)
+    want = StandardScaler().fit(s[:240_000].astype(np.float64))
+    pre = array_data.build_forecast(s, 4, 2)["preprocess"]
+    assert np.allclose(pre["std"], want.scale_, rtol=1e-5)
+    assert np.allclose(pre["mean"], want.mean_, atol=0.02)
+    y = np.arange(2000) % 2
+    d = array_data.build_points(s.reshape(2000, 200, 2), y, "classification")
+    tr = core.stratified_split(y, "classification", 0)[0]
+    want = StandardScaler().fit(s.reshape(2000, 200, 2)[tr].reshape(-1, 2).astype(np.float64))
+    assert np.allclose(d["preprocess"]["std"], want.scale_, rtol=1e-5)
+
+
+@pytest.mark.parametrize("builder", ["build", "finish"])
+def test_bug_144_the_metric_does_not_depend_on_the_code_of_a_missing_class(builder):
+    """Was: a class without training samples counted only when its code was not the last one."""
+    from dlnet import array_data
+
+    rng = np.random.default_rng(0)
+
+    def primary(y):
+        if builder == "build":
+            return array_data.build(rng.normal(size=(100, 8, 8)), y, "image", "classification")[
+                "primary"
+            ]
+        return array_data.build_points(rng.normal(size=(100, 9, 3)), y, "classification")["primary"]
+
+    assert primary(np.repeat([0, 1, 2], [60, 39, 1])) == "balanced_accuracy"
+    assert primary(np.repeat([0, 2, 1], [60, 39, 1])) == "balanced_accuracy"
+    assert primary(np.repeat([0, 1, 2], [40, 30, 30])) == "accuracy"  # every class is there
+
+
+def test_bug_145_byte_strings_are_read_as_text(tmp_path):
+    """Was: labels of dtype S (HDF5, C) passed the design, and the exported train.py died in json.dumps
+    after the training; texts of dtype S were read as "b'...'"."""
+    from dlnet import array_data
+
+    y, group = np.array([b"cat", "café".encode()])[np.arange(60) % 2], np.arange(60).astype("S4")
+    X = np.random.default_rng(0).normal(size=(60, 8, 8))
+    _, d = _o2_load(_o2_npz(tmp_path, X=X, y=y))
+    core.save_artifacts(torch.nn.Linear(1, 1), d, tmp_path)
+    saved = json.loads((tmp_path / "preprocess.json").read_text(encoding="utf-8"))
+    assert saved["classes"] == ["café", "cat"]
+    text = np.array(["café", "tea"])[np.arange(60) % 2]
+    parts = {}
+    for name, t in (("U", text), ("S", np.char.encode(text, "utf-8"))):
+        parts[name] = _o2_load(_o2_npz(tmp_path, text=t, y=y, document=group))[1]
+    assert parts["S"]["preprocess"]["vocab"] == parts["U"]["preprocess"]["vocab"]
+    assert torch.equal(parts["S"]["Xte"], parts["U"]["Xte"])
+    assert parts["S"]["groups"]["te"].dtype.kind == "U"
+    vocab = parts["U"]["preprocess"][
+        "vocab"
+    ]  # predict.py hands the array over as it is in the file
+    assert np.array_equal(array_data.encode_text(np.char.encode(text, "utf-8"), vocab, 8),
+                          array_data.encode_text(text, vocab, 8))  # fmt: skip
+    with pytest.raises(CliError, match="utf-8"):
+        _o2_load(_o2_npz(tmp_path, X=X, y=np.array([b"a", b"\xff\xfe"])[np.arange(60) % 2]))
+
+
+def test_bug_146_a_text_model_runs_on_every_split(tmp_path):
+    """Was: every --cv-splits split had its own vocabulary size, and the network of the first one was
+    run on the others: IndexError, and the run counted as failed."""
+    from dlnet import zoo
+    from dlnet.design_run import _build_folds
+
+    rng, n = np.random.default_rng(0), 120
+    y = np.arange(n) % 2
+    text = [" ".join(rng.choice(list("abcdefghij" if v else "klmnopqrst"), 5)) for v in y]
+    text = [s + (chr(200 + i) if i % 3 == 0 else "") for i, s in enumerate(text)]
+    path = _o2_npz(tmp_path, text=np.array(text), y=y, document=np.arange(n) // 2)
+    for seed in range(6):
+        argv = ("--max-len", "16", "--seed", str(seed), "--cv-splits", "3")
+        p, d = _o2_load(path, *argv)
+        folds, _ = _build_folds(p, _o2_args(path, *argv), d, 3)
+        assert len(folds) == 3 and len({f["cards"][0] for f in folds}) == 1
+        cfg = p.generate(p.profile(d), 1, 0)[0]
+        for f in folds:
+            zoo.build_model(cfg, d["in_dim"], d["out_dim"])(f["Xtr"])
+        train = "".join(
+            text[i] for i in np.flatnonzero(np.isin(np.arange(n) // 2, d["groups"]["tr"]))
+        )
+        assert set(d["preprocess"]["vocab"]) == set(train)  # still from the training documents only
+
+
+def test_bug_147_an_hsi_package_remembers_its_arrays(tmp_path, monkeypatch):
+    """Was: config.yaml of an hsi package had no cube_key, so predict.py could not read the training file
+    and named an option it does not have."""
+    from dlnet import inference
+
+    gt = 1 + (np.add.outer(np.arange(24), np.arange(24)) // 4) % 3
+    cube = np.random.default_rng(0).normal(size=(24, 24, 6)) + gt[..., None]
+    path = _o2_npz(tmp_path, cube=cube, raw=2 * cube, gt=gt, other=gt[::-1])
+    p, d = _o2_load(path, "--cube-key", "raw", "--gt-key", "gt", "--patch", "1")
+    again, cfg = _o2_exported(p, d, path, tmp_path, monkeypatch)
+    assert (cfg["data"]["cube_key"], cfg["data"]["gt_key"]) == ("raw", "gt")
+    assert torch.equal(again["Xtr"].cube, d["Xtr"].cube)
+    meta = _o2_meta(d)
+    store = inference.prepare_input(meta, cfg, str(path))
+    assert torch.equal(store.cube, d["Xtr"].cube)
+    # a new scene with one cube of another name was read before, and still is
+    lone = tmp_path / "scene.npy"
+    np.save(lone, 2 * cube)
+    assert torch.equal(inference.prepare_input(meta, cfg, str(lone)).cube, store.cube)
+    np.savez(tmp_path / "two.npz", a=cube, b=cube)
+    with pytest.raises(SystemExit, match="named 'raw'"):
+        inference.prepare_input(meta, cfg, str(tmp_path / "two.npz"))
+    with pytest.raises(SystemExit, match="save only one"):  # a package made without --cube-key
+        inference.prepare_input(meta, {"data": {}}, str(tmp_path / "two.npz"))
+
+
+@pytest.mark.parametrize("case", ["nan", "short", "long", "matrix"])
+@pytest.mark.parametrize("task", ["classification", "regression"])
+def test_bug_148_group_ids_must_fit_the_samples(tmp_path, case, task):
+    """Was: NaN ids or a list of another length gave an IndexError traceback; in a regression the samples
+    without an id were left out without a word."""
+    n = 120
+    y = (
+        np.arange(n) // 4 % 2
+        if task == "classification"
+        else np.random.default_rng(0).normal(size=n)
+    )
+    who = np.arange(n) // 4 * 1.0
+    wave = np.random.default_rng(1).normal(size=(n, 64))
+    assert len(_o2_load(_o2_npz(tmp_path, wave=wave, y=y, recording=who))[1]["ytr"]) == 72
+    column = _o2_load(_o2_npz(tmp_path, wave=wave, y=y, recording=who[:, None]))[1]
+    assert len(column["ytr"]) == 72  # (N, 1), as MATLAB writes it
+    who = {"nan": np.where(who == 0, np.nan, who), "short": who[:60], "long": np.tile(who, 2),
+           "matrix": np.stack([who, who], 1)}[case]  # fmt: skip
+    with pytest.raises(SystemExit, match="NaN" if case == "nan" else "one id per sample"):
+        _o2_load(_o2_npz(tmp_path, wave=wave, y=y, recording=who))
+
+
+@pytest.mark.parametrize("plugin", ["timeseries", "image_classification", "pointset", "graph",
+                                    "forecasting", "hsi", "hsi_sr"])  # fmt: skip
+def test_bug_149_complex_arrays_are_refused(tmp_path, plugin):
+    """Was: the imaginary part of complex signals (IQ, MRI) was thrown away."""
+    z = np.random.default_rng(0).normal(size=(60, 8, 8)) + 1j
+    y = np.arange(60) % 2
+    arrays = {
+        "timeseries": {"X": z, "y": y}, "image_classification": {"X": z, "y": y},
+        "pointset": {"points": z, "y": y}, "graph": {"X": z, "A": np.ones((60, 8, 8)), "y": y},
+        "forecasting": {"series": z.reshape(-1, 2)}, "hsi_sr": {"hr": z},
+        "hsi": {"cube": z, "gt": 1 + np.arange(480).reshape(60, 8) % 3},
+    }[plugin]  # fmt: skip
+    with pytest.raises(REFUSED, match="complex"):
+        _o2_load(_o2_npz(tmp_path, **arrays), plugin=plugin)
+
+
+def test_bug_149_a_generator_refuses_complex_images(tmp_path):
+    from dlnet import gan_data
+
+    with pytest.raises(ValueError, match="complex"):  # `dlnet gan` turns it into its message
+        gan_data.load(_o2_npz(tmp_path, X=np.ones((20, 8, 8)) * 1j))
+
+
+_o2_y = np.arange(60) % 2
+
+
+@pytest.mark.parametrize(
+    ("task", "y", "says"),
+    [("classification", np.eye(2)[_o2_y], "argmax"), ("multilabel", _o2_y, "multilabel"),
+     ("multilabel", np.stack([_o2_y, 2 * _o2_y], 1), "0 and 1"), ("fusion", _o2_y, "hyperspectral"),
+     ("regression", np.zeros((60, 8, 8)), "image_segmentation"),
+     ("auto", np.arange(60).astype("datetime64[D]"), "datetime64")],
+    ids=["one_hot", "one_column", "not_binary", "fusion", "mask", "dates"],
+)  # fmt: skip
+@pytest.mark.parametrize("plugin", ["image_classification", "audio", "text", "graph", "recsys"])
+def test_bug_150_a_task_that_does_not_fit_y_is_a_message(tmp_path, plugin, task, y, says):
+    """Was: `--task` with a target of another shape ended in an IndexError or TypeError traceback."""
+    rng = np.random.default_rng(0)
+    arrays = {
+        "image_classification": {"X": rng.normal(size=(60, 8, 8))}, "audio": {"wave": rng.normal(size=(60, 32))},
+        "text": {"text": np.array(["ab", "cd"])[_o2_y]}, "recsys": {"ids": rng.integers(0, 5, (60, 2))},
+        "graph": {"X": rng.normal(size=(60, 5, 3)), "A": np.ones((60, 5, 5))},
+    }[plugin]  # fmt: skip
+    with pytest.raises(CliError, match=says):
+        _o2_load(_o2_npz(tmp_path, **arrays, y=y), "--task", task, plugin=plugin)
+
+
+def test_bug_150_a_task_that_fits_still_works(tmp_path):
+    X, two = np.random.default_rng(0).normal(size=(60, 8, 8)), np.eye(2, dtype=int)[_o2_y]
+    for task, y in (("classification", _o2_y), ("multilabel", two), ("multilabel", two.astype(bool)),
+                    ("regression", _o2_y), ("regression", two)):  # fmt: skip
+        assert _o2_load(_o2_npz(tmp_path, X=X, y=y), "--task", task)[1]["task"] == task
+
+
+def test_bug_150_a_task_that_does_not_fit_the_table_is_a_message(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text(
+        "a,y,z\n" + "".join(f"{i * 0.37 % 1},{i % 2},{i // 2 % 2}\n" for i in range(60))
+    )
+    for argv, says in (
+        (("--target", "y,z", "--task", "classification"), "one target column"),
+        (("--target", "y", "--task", "multilabel"), "multilabel"),
+    ):
+        with pytest.raises(CliError, match=says):
+            _o2_load(path, *argv)
+    assert _o2_load(path, "--target", "y,z", "--task", "multilabel")[1]["out_dim"] == 2
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [("--frac", "0.6"), ("--frac", "60,20,20"), ("--frac", "0.1,abc,0.8"), ("--frac", "0,0.1,0.9"),
+     ("--frac", "0.1,-0.1,1"), ("--split", "block", "--block-size", "0"), ("--pca", "-5"),
+     ("--patch", "-1"), ("--lookback", "0"), ("--lookback", "-5"), ("--horizon", "0")],
+    ids=lambda a: "".join(a),
+)  # fmt: skip
+def test_bug_151_impossible_option_values_are_refused(tmp_path, argv):
+    """Was: a traceback (--frac 0.6, --block-size 0), or another value used in silence (--pca -5 = one
+    component, --lookback 0 = 48, --horizon 0 = 12)."""
+    rng = np.random.default_rng(0)
+    if argv[0] in ("--lookback", "--horizon"):
+        path = _o2_npz(tmp_path, series=rng.normal(size=1500))
+    else:
+        gt = 1 + (np.add.outer(np.arange(48), np.arange(48)) // 6) % 4
+        path = _o2_npz(tmp_path, cube=rng.normal(size=(48, 48, 12)) + gt[..., None], gt=gt)
+        argv = ("--patch", "5", *argv)
+    with pytest.raises(CliError, match=argv[-2]) as e:
+        _o2_load(path, *argv)
+    assert e.value.error_id == "E-OPTION-VALUE"
+
+
+def test_bug_151_the_smallest_possible_values_still_work(tmp_path):
+    rng = np.random.default_rng(0)
+    d = _o2_load(
+        _o2_npz(tmp_path, series=rng.normal(size=200)), "--lookback", "1", "--horizon", "1"
+    )[1]
+    assert (d["info"]["lookback"], d["info"]["horizon"]) == (1, 1)
+    d = _o2_load(_o2_npz(tmp_path, series=rng.normal(size=600)))[1]
+    assert (d["info"]["lookback"], d["info"]["horizon"]) == (48, 12)
+    gt = 1 + (np.add.outer(np.arange(48), np.arange(48)) // 6) % 4
+    path = _o2_npz(tmp_path, cube=rng.normal(size=(48, 48, 12)) + gt[..., None], gt=gt)
+    d = _o2_load(path, "--patch", "1", "--pca", "0", "--frac", "0.2,0.2")[1]  # the rest is the test
+    assert d["in_dim"] == 12 and d["info"]["frac"] == [0.2, 0.2]
+
+
+def test_bug_152_unusable_masks_get_a_true_message(tmp_path):
+    """Was: a scikit-learn traceback (one class), "zero-size array to reduction operation" (every pixel
+    ignored), and "must have one row per sample" for masks that have one."""
+    X = np.random.default_rng(0).normal(size=(60, 8, 8, 1))
+    mask = (X[..., 0] > 0).astype(int)
+    for y, says in (
+        (np.ones_like(mask), r"only one class \(1\)"), (-np.ones_like(mask), "no labelled pixel"),
+        (np.where(mask, 0.5, 1.0), "whole"), (np.eye(3, dtype=int)[mask], r"\(N, H, W\)"),
+        (mask[:50], "one row per sample"),
+    ):  # fmt: skip
+        with pytest.raises(REFUSED, match=says):
+            _o2_load(_o2_npz(tmp_path, X=X, y=y), plugin="image_segmentation")
+    want = _o2_load(_o2_npz(tmp_path, X=X, y=mask))[1]
+    p, got = _o2_load(_o2_npz(tmp_path, X=X, y=mask[..., None]))  # the layout of Keras
+    assert p.name == "image_segmentation" and torch.equal(got["yte"], want["yte"])
+    floats = _o2_load(_o2_npz(tmp_path, X=X, y=np.where(mask, 1.0, np.nan) + (X[..., 0] > 1)))[1]
+    assert floats["classes"] == [1, 2] and (floats["ytr"] == -100).any()  # NaN is an ignored pixel
+
+
+@pytest.mark.parametrize("plugin", ["audio", "text", "graph", "recsys"])
+def test_bug_154_a_guessed_task_is_questioned_for_every_kind(tmp_path, plugin):
+    """Was: 25 species codes were fitted as a regression, with the warning only for images, series and
+    tables."""
+    rng, n = np.random.default_rng(0), 100
+    X = {"audio": {"wave": rng.normal(size=(n, 64)), "recording": np.arange(n)},
+         "text": {"text": np.array([f"t{i}" for i in range(n)]), "document": np.arange(n)},
+         "graph": {"X": rng.normal(size=(n, 5, 3)), "A": np.ones((n, 5, 5))},
+         "recsys": {"ids": rng.integers(0, 9, (n, 2))}}[plugin]  # fmt: skip
+    codes = 10 * (np.arange(n) % 25) + 1
+    asked = [
+        [
+            w
+            for w in _o2_load(_o2_npz(tmp_path, **X, y=y), *argv)[1].get("warnings", [])
+            if "--task" in w
+        ]
+        for y, argv in ((codes, ()), (codes, ("--task", "regression")), (rng.normal(size=n), ()))
+    ]
+    assert len(asked[0]) == 1 and "--task classification" in asked[0][0]
+    assert asked[1:] == [[], []]  # not when the user chose, not for real numbers

@@ -20,7 +20,13 @@ def load(path, key=None, seed=0):
         z = None
     if key not in getattr(z, "files", ()):
         raise SystemExit(f"{path}: need a .npz file with the array {key!r}")
-    X = np.asarray(z[key]).astype(np.float32)
+    X = np.asarray(z[key])
+    if X.dtype.kind == "c":
+        raise ValueError(
+            f"the array {key!r} holds complex numbers: save the real part or two channels"
+        )
+    # float64 until it is scaled: float32 would round a small signal on a high level away
+    X = X.astype(np.result_type(X.dtype, np.float32) if X.dtype.kind in "biuf" else np.float32)
     if X.ndim == 3:
         X = X[..., None]
     if X.ndim != 4:

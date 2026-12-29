@@ -122,12 +122,12 @@ Every DLNet network is described by a JSON **spec** and built by `dlnet/zoo/core
 | `image_segmentation` | `.npz`: `X`, mask `y (N,H,W)` | mIoU |
 | `image_reconstruction` | `.npz`: `X` only | MSE, PSNR |
 | `hsi_sr` | high-resolution hyperspectral cube (`.npz` with `hr`, or `.mat` / `.npy` with `--plugin hsi_sr`) | MPSNR; MSSIM, SAM, ERGAS |
-| `timeseries` | `.npz`: `X (N,T[,C])`, `y` | accuracy / RMSE |
+| `timeseries` | `.npz`: `X (N,T[,C])`, `y`; `--group-key` keeps groups whole (also images, masks, graphs, recsys) | accuracy / RMSE |
 | `video` | `.npz`: `clip (N,T,H,W[,C])`, `y`, `video`; split by video, `vol` kind with time as depth | accuracy / RMSE |
 | `pointset` | `.npz`: `points (N,P,D)`, `y`, `object`; split by object, permutation-invariant families | accuracy / RMSE |
 | `text` | `.npz`: `text (N)` or `tokens (N,L)`, `y`, `document`; character vocabulary from the training documents, split by document | accuracy / RMSE |
 | `anomaly` | `.npz`: `X` images, `anomaly (N,)` 0/1; autoencoder trained on normal images, stratified split | AUROC of reconstruction error |
-| `forecasting` | `.npz`: `series (T[,C])`, `--lookback L --horizon H`; split in time order with a gap | RMSE (vs persistence) |
+| `forecasting` | `.npz`: `series (T[,C])`, `--lookback L --horizon H`; split in time order with a gap; inputs and targets scaled per channel | RMSE (vs persistence) |
 | `volume` | `.npz`: `vol (N,D,H,W[,C])`, `y (N)`, `subject (N)`; split by subject | accuracy / RMSE |
 | `audio` | `.npz`: `wave (N,T[,C])`, `y (N)`, `recording (N)` (+ `sr`); split by recording | accuracy / RMSE |
 | `graph` | `.npz`: `X (G,N,F)`, `A (G,N,N)`, `y (G)` | accuracy |

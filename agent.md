@@ -825,7 +825,7 @@ budget: {time: 2h, vram_gb: 12}
 
 ### 14.5 Hyperspectral image super-resolution plugin `hsi_sr` (v2.0)
 
-- **Data** (`dlnet/hsi_sr_data.py`, copied into the exported package): a high-resolution cube (H, W, B) or a stack of cubes (N, H, W, B). The low-resolution input is simulated following the Wald protocol: `bicubic` (anti-aliased downscaling) or `gauss` (Gaussian with sigma = scale/2 then sampling). There are no real LR/HR pairs.
+- **Data** (`dlnet/hsi_sr_data.py`, copied into the exported package): a high-resolution cube (H, W, B) or a stack of cubes (N, H, W, B). The low-resolution input is simulated following the Wald protocol: `bicubic` (anti-aliased downscaling) or `gauss` (Gaussian with sigma = scale/2, sampled at the centre of every scale x scale block). There are no real LR/HR pairs.
 - **Splitting**: with ≥ 5 cubes, split by whole cube (test on unseen scenes); with fewer, split non-overlapping tiles of the same scene, with a warning in the leaderboard.
 - **Scale**: (x − lo) / hi with lo = min(0, min train), hi = max train − lo; metrics are computed on this scale (PSNR peak 1).
 - **Task `super_resolution`** in `core`: L1 loss (`core.loss_for`), metrics `core.sr_metrics` (MPSNR = score, MSSIM with a uniform 7x7 window, SAM in degrees, ERGAS, RMSE), dihedral augmentation shared by the input and target images (`Trainer._dihedral`), evaluation batch 64 (`data["eval_batch"]`). Sampling noise of PSNR: (10 / ln 10)·sqrt(2/n), n = number of validation tiles (`search.sampling_noise`).

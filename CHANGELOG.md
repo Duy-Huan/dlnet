@@ -6,6 +6,17 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Fixed
+- **Forecasting several channels, and one step of one channel (BUG-136)**: every channel's targets are scaled on their own; one mean and std for all of them left the networks nothing to learn when the channels have different levels (temperature beside pressure). With `--horizon 1` and one channel the loss and the scores compared every forecast with every target. Forecasting scores of older versions with several channels, or with one step of one channel, should be repeated.
+- **Numbers on a high level (BUG-137, BUG-143)**: arrays are centred before they become 32-bit numbers, in the search and in `predict.py`: a point cloud in map coordinates lost its shape. The mean and std of long series and large point sets are summed in 64 bits.
+- **`--group-key` keeps groups whole for images, masks, series, graphs and interactions too (BUG-138)**; it was ignored in silence there. Kinds without a split by groups refuse it. Group ids with NaN or of another length than the samples are refused (BUG-148).
+- **`--degrade gauss` at even scales is no longer half a pixel off (BUG-139)**: the interpolation references were scored on a shifted image. Scores of `--degrade gauss` at even scales (2, 4, ...) change and cannot be compared with older ones; odd scales and `bicubic` give the same numbers as before.
+- **Data files read wrongly without a word**: a graph file without `A` (BUG-140), `--y-key` on a file routed to the autoencoder (BUG-141), complex arrays (BUG-149) are refused; channels-first audio and point sets are asked about (BUG-142); labels and texts stored as byte strings are read as text, where `train.py` crashed after the training (BUG-145).
+- **The ranking metric no longer depends on the code of a class that is missing from training (BUG-144)**: such data are ranked by balanced accuracy.
+- **Text designs with `--cv-splits` (BUG-146)**: all splits train a network of the same embedding size; some runs were lost to an `IndexError`.
+- **Hyperspectral packages remember `--cube-key` and `--gt-key` (BUG-147)**: `predict.py` could not read a file with several cubes.
+- **Messages instead of tracebacks**: a `--task` that does not fit the target (BUG-150), impossible `--frac`, `--block-size`, `--pca`, `--lookback`, `--horizon` (BUG-151), masks with one class, none, or a trailing axis of 1, which is now read (BUG-152). The warning about a guessed task comes for every kind of data (BUG-154).
+
 ## [2.19.1] - 2026-12-27
 
 ### Fixed

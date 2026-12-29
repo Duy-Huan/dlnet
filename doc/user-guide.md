@@ -59,7 +59,7 @@ DLNet recognizes the data type by itself, prints each step (`[plugin]`, `[profil
 |---|---|---|
 | Tabular | `.csv`, `.tsv` | one target column (`--target`); separated by `,`, `;` or a tab (found from the header), with decimal commas (`1,5`) when the separator is not a comma, in UTF-8 or the UTF-16 of a spreadsheet; text columns are encoded automatically; an empty cell or `inf` / `-inf` counts as a missing value (imputed from the training rows, with a warning for `inf`), and so does a cell that is not a number in a column of numbers; a row whose target is not a number is left out when the target is a quantity |
 | Image classification / regression | `.npz` | `X` (N, H, W) or (N, H, W, C); `y` (N,). Text labels, or integers that are consecutive class codes (0..K−1 or 1..K) → classification, real numbers → regression; DLNet prints a warning when unsure, force it with `--task classification` / `--task regression` |
-| Image segmentation | `.npz` | `X` as above; `y` (N, H, W) integers, `-100` or a negative value = ignore |
+| Image segmentation | `.npz` | `X` as above; `y` (N, H, W) or (N, H, W, 1) integers with at least two classes, `-100` or a negative value = ignore |
 | Autoencoder / VAE | `.npz` | only `X` (no `y`) |
 | Time series | `.npz` | `X` (N, T) or (N, T, C); `y` (N,) |
 | Audio (`audio`, v2.8) | `.npz` | `wave` (N, T) or (N, T, C) windows; `y` (N,); `recording` (N,) = the recording each window was cut from (optional `sr`). The split keeps every recording whole; without `recording` each window counts as its own recording and DLNet warns |
@@ -76,7 +76,11 @@ DLNet recognizes the data type by itself, prints each step (`[plugin]`, `[profil
 | Graph | `.npz` | `X` (G, N, F) node features, `A` (G, N, N) adjacency, `y` (G,) |
 | Recommender | `.npz` | `ids` (N, F) integers (for example user, item), `y` (N,) rating or click |
 
-If the arrays have other names, use `--x-key`, `--y-key` (images, series), `--cube-key`, `--gt-key` (HSI). To choose the plugin instead of letting DLNet guess: `--plugin image_segmentation`.
+If the arrays have other names, use `--x-key`, `--y-key` (images, series) together with `--plugin`, or `--cube-key`, `--gt-key` (HSI). To choose the plugin instead of letting DLNet guess: `--plugin image_segmentation`.
+
+Several samples of one patient, machine or session must not sit in training and test at once. Name the array that holds the id of each sample with `--group-key patient`: the split then keeps every group whole. It works for images, masks, series, graphs and interactions, and replaces the default array of audio, volumes, video, text and point sets; the other kinds refuse it.
+
+Numbers are centred before they are stored in 32 bits, so map coordinates (a northing of 4600000 m) or a signal on a high level need no preparation. Complex arrays are refused: save the real and the imaginary part as two channels.
 
 Example of creating an image file:
 
@@ -121,7 +125,7 @@ python -m dlnet design --data cave.npz --plugin hsi_sr --scale 2 --sr-patch 48 -
 |---|---|---|
 | `--scale` | 2 | upscaling factor (2, 3, 4, ...) |
 | `--sr-patch` | 32 | side of one high-resolution tile, must be divisible by `--scale`; low-resolution tile = `sr-patch / scale` ≥ 4 |
-| `--degrade` | `bicubic` | `bicubic`: anti-aliased bicubic downscaling; `gauss`: Gaussian blur (sigma = scale/2) then take every `scale`-th pixel |
+| `--degrade` | `bicubic` | `bicubic`: anti-aliased bicubic downscaling; `gauss`: Gaussian blur (sigma = scale/2) sampled at the centre of every block of `scale` x `scale` pixels. Before 2.19.2 even scales were half a pixel off, so their scores cannot be compared with newer ones |
 | `--cube-key` | | name of the cube array if the file has several arrays (default: `hr`, then the only 3-D / 4-D array) |
 | `--task fusion` | | LR-HSI + HR-MSI fusion (below); the default is single-image super-resolution |
 | `--diffusion-steps` | 0 | conditional diffusion (SR3 training, DDIM sampling with this many steps, 1 to 1000); 0 turns it off. Not combined with `--task fusion` |
