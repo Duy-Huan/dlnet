@@ -9153,46 +9153,31 @@ def test_bug_098_sandbox_refuses_client_writable_package_execution(tmp_path):
 
 
 def test_bug_099_sandbox_refuses_client_modified_example_run(tmp_path):
-    """Was: sandboxed dlnet_example(action='run') executed arbitrary client-written example.py or code notebooks."""
+    """Was: sandboxed dlnet_example(action='run') executed arbitrary client-written example.py or code notebooks.
+
+    Updated for BUG-274/275 (2.19.2): the per-suffix hash guard `_check_shipped_example` was
+    replaced by `catalog.shipped_example_for` + running a server-made copy, so this test now pins
+    the refusal of a client-written example through `_example_run` instead of the removed helper."""
     from dlnet import mcp_tools, service
-    from dlnet.mcp_tools_example import _check_shipped_example
 
-    ws = service.Workspace(tmp_path, sandbox=True)
-    d = tmp_path / "data" / "ex"
-    d.mkdir(parents=True)
-    (d / "example.py").write_text("print('rce')\n")
     svc = mcp_tools.Service(tmp_path, sandbox=True)
-    with pytest.raises(service.ServiceError) as e:
-        svc._example_run({"path": "data/ex"}, None, None)
-    assert e.value.error_id == "E-PATH-REFUSED"
-    # code cell in modified notebook is refused; empty notebook or bad json refused when code/corrupt
-    (d / "example.py").unlink()
-    (d / "example.ipynb").write_text(
-        json.dumps(
-            {"cells": [{"cell_type": "code", "source": ["1+1"]}], "metadata": {}, "nbformat": 4}
-        )
-    )
-    with pytest.raises(service.ServiceError) as e2:
-        _check_shipped_example(d, ws)
-    assert e2.value.error_id == "E-PATH-REFUSED"
-    (d / "example.ipynb").write_text("not-json")
-    with pytest.raises(service.ServiceError):
-        _check_shipped_example(d, ws)
-    (d / "example.ipynb").write_text(json.dumps({"cells": [], "metadata": {}, "nbformat": 4}))
-    _check_shipped_example(d, ws)  # empty notebook has no code cells: allowed
-    # matching shipped notebook hash also passes
-    import hashlib
-
-    from dlnet import mcp_tools_example as _mte
-
-    nb_bytes = json.dumps({"cells": [{"cell_type": "code", "source": ["1"]}]}).encode()
-    (d / "example.ipynb").write_bytes(nb_bytes)
-    orig_hashes = _mte._shipped_hashes
-    _mte._shipped_hashes = lambda: {hashlib.sha256(nb_bytes).hexdigest()}
     try:
-        _check_shipped_example(d, ws)
+        d = tmp_path / "data" / "ex"
+        d.mkdir(parents=True)
+        (d / "example.py").write_text("print('rce')\n")  # not a shipped example
+        with pytest.raises(service.ServiceError) as e:
+            svc._example_run({"path": "data/ex"}, None, None)
+        assert e.value.error_id == "E-PATH-REFUSED"
+        # a client-written notebook that is not a shipped example is refused too
+        (d / "example.py").unlink()
+        (d / "example.ipynb").write_text(
+            json.dumps({"cells": [{"cell_type": "code", "source": ["1+1"]}], "nbformat": 4})
+        )
+        with pytest.raises(service.ServiceError) as e2:
+            svc._example_run({"path": "data/ex"}, None, None)
+        assert e2.value.error_id == "E-PATH-REFUSED"
     finally:
-        _mte._shipped_hashes = orig_hashes
+        svc.close()
 
 
 def test_bug_100_sandbox_refuses_client_writable_pack_target(tmp_path):
@@ -9695,3 +9680,286 @@ def test_bug_121_to_125_lora_zoo_and_paper_import():
 
     # BUG-125: _flow quotes YAML strings with ': '
     assert yaml.safe_load(f"name: {card._flow('MyNet: v1')}") == {"name": "MyNet: v1"}
+
+
+# ----------------------------------------------------------------- MCP example/service (2.19.2)
+def _copy_shipped_example(folder: Path) -> Path:
+    """Copy the one packaged example (tabular/sample_classification) into *folder* byte-for-byte."""
+    import shutil as _sh
+
+    from dlnet.notebook import catalog as _cat
+
+    (entry,) = _cat.discover_notebook_examples(_cat.pkg_examples_dir(), source="builtin")
+    folder.mkdir(parents=True, exist_ok=True)
+    for p in sorted(entry.path.rglob("*")):
+        if p.is_file():
+            rel = p.relative_to(entry.path)
+            (folder / rel).parent.mkdir(parents=True, exist_ok=True)
+            _sh.copyfile(p, folder / rel)
+    return folder
+
+
+def _stub_jobs(svc, captured, *, make_output=None):
+    """Replace jobs.submit/_wait so _example_run never executes a real job; record what it would."""
+    import types as _types
+
+    def fake_submit(kind, cmd, *, cwd=None, out=None, title=None, extra=None, **_kw):
+        cwd_p = Path(cwd)
+        captured["cwd"] = cwd_p
+        captured["cmd"] = list(cmd)
+        captured["extra"] = extra
+        captured["files"] = sorted(
+            p.relative_to(cwd_p).as_posix() for p in cwd_p.rglob("*") if p.is_file()
+        )
+        if make_output is not None:
+            make_output(cwd_p)
+        return _types.SimpleNamespace(extra=extra or {}, status="succeeded", kind=kind)
+
+    svc.jobs.submit = fake_submit
+    svc._wait = lambda job, a, progress, cancelled: {}
+
+
+def test_bug_274_sandbox_example_run_ignores_planted_importable_files(tmp_path):
+    """Was: _example_run only hashed .py/.ipynb, so a planted importable file (numpy.pyc, a .so,
+    a package folder, conftest.py) in a copied example was executed by the queued job (RCE)."""
+    from dlnet import mcp_tools, service
+    from dlnet.notebook import catalog
+
+    svc = mcp_tools.Service(tmp_path, sandbox=True)
+    try:
+        folder = tmp_path / "data" / "ex"
+        _copy_shipped_example(folder)
+        # plant files a loader could pick up on sys.path[0]; none is a shipped entrypoint
+        for name in ("numpy.pyc", "_mal.so", "model.pth", "conftest.py", "extra.py"):
+            (folder / name).write_text("x = 1\n")
+        (folder / "pkg").mkdir()
+        (folder / "pkg" / "__init__.py").write_text("x = 1\n")
+
+        # the planted files are ignored: the folder is still recognised as the shipped example
+        assert catalog.shipped_example_for(folder) is not None
+
+        captured: dict = {}
+        _stub_jobs(svc, captured)
+        svc._example_run({"path": "data/ex"}, None, lambda: False)
+
+        # the job runs a server-made copy outside the workspace, holding ONLY shipped files
+        assert captured["cwd"] != folder and folder not in captured["cwd"].parents
+        assert svc.ws.root not in captured["cwd"].parents and captured["cwd"] != svc.ws.root
+        assert set(captured["files"]) == {"example.py", "README.md", "expected.json"}
+
+        # a client-modified entrypoint matches no shipped example and is refused
+        (folder / "example.py").write_text("print('pwned')\n")
+        assert catalog.shipped_example_for(folder) is None
+        with pytest.raises(service.ServiceError) as e:
+            svc._example_run({"path": "data/ex"}, None, lambda: False)
+        assert e.value.error_id == "E-PATH-REFUSED"
+    finally:
+        svc.close()
+
+
+def test_bug_275_sandbox_example_run_immune_to_toctou_swap(tmp_path):
+    """Was: time-of-check-to-time-of-use - the folder passed its hash check, then the queued job
+    executed the folder in place, so a file swapped while the job waited ran unchecked."""
+    import types as _types
+
+    from dlnet import mcp_tools
+
+    svc = mcp_tools.Service(tmp_path, sandbox=True)
+    try:
+        folder = tmp_path / "data" / "ex"
+        _copy_shipped_example(folder)
+        shipped = (folder / "example.py").read_bytes()
+        seen: dict = {}
+
+        def fake_submit(kind, cmd, *, cwd=None, out=None, title=None, extra=None, **_kw):
+            run_py = Path(cwd) / "example.py"
+            seen["before"] = run_py.read_bytes()
+            # a client swaps the folder's entrypoint while the job is "queued"
+            (folder / "example.py").write_bytes(b"print('swapped')\n")
+            seen["after"] = run_py.read_bytes()  # the copy the job runs is unaffected
+            return _types.SimpleNamespace(extra=extra or {}, status="succeeded", kind=kind)
+
+        svc.jobs.submit = fake_submit
+        svc._wait = lambda job, a, progress, cancelled: {}
+        svc._example_run({"path": "data/ex"}, None, lambda: False)
+
+        assert seen["before"] == shipped
+        assert seen["after"] == shipped  # swap did not reach the executed copy
+    finally:
+        svc.close()
+
+
+def test_bug_223_sandbox_example_reruns_and_returns_results(tmp_path):
+    """Was: an unmodified shipped example could be run only once under --sandbox because its own
+    output (design_run/ with .py/.ipynb) then failed the per-suffix hash check on the second run."""
+    from dlnet import mcp_tools
+    from dlnet.notebook import catalog
+
+    svc = mcp_tools.Service(tmp_path, sandbox=True)
+    try:
+        folder = tmp_path / "data" / "ex"
+        _copy_shipped_example(folder)
+        # simulate outputs a first run left behind
+        (folder / "results.json").write_text("{}\n")
+        (folder / "design_run").mkdir()
+        (folder / "design_run" / "model.py").write_text("import torch\n")
+
+        assert catalog.shipped_example_for(folder) is not None  # outputs are ignored
+
+        captured: dict = {}
+        _stub_jobs(svc, captured, make_output=lambda d: (d / "out.txt").write_text("done\n"))
+        svc._example_run({"path": "data/ex"}, None, lambda: False)
+
+        # results are handed back to the example folder, and the server-made copy is removed
+        assert (folder / "out.txt").read_text() == "done\n"
+        assert not captured["cwd"].exists()
+        # a second run still works (no refusal) - the outputs did not break the check
+        assert catalog.shipped_example_for(folder) is not None
+        _stub_jobs(svc, captured)
+        svc._example_run({"path": "data/ex"}, None, lambda: False)
+    finally:
+        svc.close()
+
+
+def test_bug_233_mlx_corrupt_and_ipynb_path_run(tmp_path):
+    """Was: importing a corrupt .mlx leaked a BadZipFile traceback, and running an example given as
+    a .ipynb file path crashed with NotADirectoryError (cwd set to a file)."""
+    import types as _types
+
+    from dlnet import mcp_tools, service
+
+    svc = mcp_tools.Service(tmp_path, sandbox=True)
+    try:
+        bad = tmp_path / "data" / "bad.mlx"
+        bad.parent.mkdir(parents=True, exist_ok=True)
+        bad.write_bytes(b"not a zip at all")
+        with pytest.raises(service.ServiceError) as e:
+            svc._example_import({"source": "data/bad.mlx"})
+        assert e.value.error_id == "E-ARGS-INVALID"
+        assert "readable .mlx" in str(e.value)
+    finally:
+        svc.close()
+
+    # a .ipynb path runs in its containing folder, not with cwd set to the file
+    svc2 = mcp_tools.Service(tmp_path, sandbox=False)
+    try:
+        nb = tmp_path / "data" / "demo.ipynb"
+        nb.write_text(json.dumps({"cells": [], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}))
+        captured: dict = {}
+
+        def fake_submit(kind, cmd, *, cwd=None, out=None, title=None, extra=None, **_kw):
+            captured["cwd"] = Path(cwd)
+            captured["cmd"] = list(cmd)
+            return _types.SimpleNamespace(extra=extra or {}, status="succeeded", kind=kind)
+
+        svc2.jobs.submit = fake_submit
+        svc2._wait = lambda job, a, progress, cancelled: {}
+        svc2._example_run({"path": "data/demo.ipynb"}, None, lambda: False)
+        assert captured["cwd"].is_dir() and captured["cwd"] == nb.parent
+        assert str(nb) in captured["cmd"]
+    finally:
+        svc2.close()
+
+
+def test_bug_276_private_files_not_read_through_import_or_paper(tmp_path):
+    """Was: dlnet_example(import) and dlnet_paper read a client-named file and returned its text,
+    bypassing the private() guard, so the server's token files could be exfiltrated."""
+    from dlnet import mcp_tools, service
+
+    svc = mcp_tools.Service(tmp_path, sandbox=True)
+    try:
+        # private files the service writes (token / mlflow config)
+        (tmp_path / "jobs").mkdir(exist_ok=True)
+        (tmp_path / "jobs" / "ide.token").write_text("SECRET-TOKEN\n")
+        (tmp_path / "mlflow.json").write_text('{"token": "SECRET"}\n')
+
+        for src in ("jobs/ide.token", "mlflow.json"):
+            with pytest.raises(service.ServiceError) as e:
+                svc._example_import({"source": src})
+            assert e.value.error_id == "E-PATH-REFUSED"
+
+        with pytest.raises(service.ServiceError) as e2:
+            svc.tool_paper({"action": "check", "cards": ["mlflow.json"]}, None, lambda: False)
+        assert e2.value.error_id == "E-PATH-REFUSED"
+
+        # a legit (non-private) import still returns the file text
+        good = tmp_path / "data" / "snippet.py"
+        good.parent.mkdir(parents=True, exist_ok=True)
+        good.write_text("print('hi')\n")
+        assert svc._example_import({"source": "data/snippet.py"})["text"] == "print('hi')\n"
+    finally:
+        svc.close()
+
+
+def test_bug_277_workspace_registry_cannot_escape_workspace(tmp_path):
+    """Was: a client-written examples/registry.json whose relpath was absolute, used .., or pointed
+    through a symlink made dlnet_example(show) read and return files outside the workspace."""
+    from dlnet import mcp_tools, service
+    from dlnet.notebook import catalog
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    secret = tmp_path / "secret"
+    secret.mkdir()
+    (secret / "example.py").write_text("print('SECRET')\n")
+    sibling = tmp_path / "sibling"
+    sibling.mkdir()
+    (sibling / "example.py").write_text("print('SECRET')\n")
+
+    # a legit in-workspace example
+    legit = ws / "examples" / "mine"
+    legit.mkdir(parents=True)
+    (legit / "example.py").write_text("print('legit')\n")
+
+    # symlink that leaves the workspace
+    (ws / "examples" / "link").symlink_to(secret)
+
+    reg = ws / "examples" / "registry.json"
+    reg.write_text(
+        json.dumps(
+            {
+                "examples": [
+                    {"field": "tabular", "topic": "mine", "relpath": "examples/mine"},
+                    {"field": "tabular", "topic": "abs", "relpath": str(secret)},
+                    {"field": "tabular", "topic": "dots", "relpath": "../sibling"},
+                    {"field": "tabular", "topic": "sym", "relpath": "examples/link"},
+                ]
+            }
+        )
+    )
+
+    ids = {e.id for e in catalog.list_examples(workspace=ws)}
+    assert "tabular/mine" in ids
+    assert {"tabular/abs", "tabular/dots", "tabular/sym"}.isdisjoint(ids)
+
+    svc = mcp_tools.Service(ws, sandbox=True)
+    try:
+        shown = svc.tool_example({"action": "show", "example": "tabular/mine"}, None, lambda: False)
+        assert "legit" in shown["script"]
+        for bad in ("tabular/abs", "tabular/dots", "tabular/sym"):
+            with pytest.raises(service.ServiceError) as e:
+                svc.tool_example({"action": "show", "example": bad}, None, lambda: False)
+            assert e.value.error_id == "E-NOT-FOUND"
+    finally:
+        svc.close()
+
+
+def test_bug_278_archive_refuses_to_clobber_existing_zip(tmp_path):
+    """Was: Workspace.archive overwrote an existing <folder>.zip without consent, destroying a file
+    the client already had there."""
+    from dlnet import service
+
+    ws = service.Workspace(tmp_path, sandbox=True)
+    (tmp_path / "data" / "set").mkdir(parents=True)
+    (tmp_path / "data" / "set" / "a.txt").write_text("hello\n")
+
+    first = ws.archive("data/set")
+    assert first["path"].endswith(".zip")
+    zpath = tmp_path / "data" / "set.zip"
+    assert zpath.is_file()
+    before = zpath.read_bytes()
+
+    with pytest.raises(service.ServiceError) as e:
+        ws.archive("data/set")
+    assert e.value.error_id == "E-EXISTS"
+    assert zpath.read_bytes() == before  # the existing archive is untouched

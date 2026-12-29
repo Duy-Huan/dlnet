@@ -401,6 +401,10 @@ class Workspace:
                 error_id="E-PATH-REFUSED",
             )
         out = src.with_name(src.name + ".zip")
+        if out.exists():  # never clobber a file the client already has here (BUG-278)
+            raise ServiceError(
+                f"{self.rel(out)} exists; delete it first to archive again", error_id="E-EXISTS"
+            )
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
             for f in sorted(src.rglob("*")):
                 if f.is_file() and "__pycache__" not in f.parts and self._readable(f):
