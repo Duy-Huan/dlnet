@@ -23,9 +23,11 @@ OUTPUTS = (LOG, "paper/")  # written by runs, so they do not make the tree "dirt
 
 
 def _git(root: Path, *args: str) -> str | None:
+    # only a folder with `.git` is a repository: the `config` of a bare one, plain files that anybody
+    # can put into a shared folder, names commands that `git status` runs
     try:
         res = subprocess.run(
-            ["git", "-C", str(root), *args],
+            ["git", "-c", "safe.bareRepository=explicit", "-C", str(root), *args],
             capture_output=True,
             encoding="utf-8",
             errors="replace",

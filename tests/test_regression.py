@@ -17456,3 +17456,51 @@ def test_bug_177_git_files_written_by_a_client_do_not_run_in_a_pack(tmp_path):
         subprocess.run(["git", *argv], cwd=mine.parent, check=True)
     assert pack.git_info(mine)["git"] is True
     assert pack.git_info(Path(tmp_path.anchor))["git"] is False
+
+
+# ------------------------------------------------------------ BUG-322, 323: found in the merge review
+
+
+@pytest.mark.parametrize("given", ["jobs", ".", "jobs/dashboard.json"])
+def test_bug_322_a_folder_that_holds_a_secret_is_not_data_of_a_pack(given, pk_hostile):
+    """Was: only the named path was checked, so `data: ["jobs"]` and a project whose data manifest names
+    `dashboard.json` copied the token of the dashboard into packs/, which a client can read."""
+    svc, _ = pk_hostile
+    for secret in ("jobs/dashboard.json", "mlflow.json"):
+        _pk_put(svc.ws.root / secret, '{"token": "secret"}')
+    (svc.ws.root / "runs" / "r").mkdir()
+    seen = []
+    svc.jobs.submit = lambda kind, argv, **kw: seen.append(argv) or "job"
+    svc._wait = lambda job, *a: {}
+    with pytest.raises(service.ServiceError, match="not a data"):
+        svc.tool_pack({"target": "runs/r", "data": [given], "with_data": True}, None, None)
+    svc.tool_pack(
+        {"target": "runs/r", "data": ["data"]}, None, None
+    )  # a folder of data still works
+    assert seen[0][-1].endswith("data")
+
+
+@pytest.mark.parametrize("reader", ["status", "state", "index"])
+def test_bug_323_plain_files_that_look_like_a_repository_run_nothing(reader, pk_hostile):
+    """Was: `HEAD`, `config`, `objects/` and `refs/` written by a client made a folder of the workspace
+    a bare repository for git, and `core.fsmonitor` of that config named a command that every
+    `git status` of DLNet ran."""
+    from dlnet.exp import mergetree
+    from dlnet.gitops import repo
+    from dlnet.project import runinfo
+
+    svc, marker = pk_hostile
+    config = ("[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = .\n"
+              f'\tfsmonitor = "touch {marker}; false"\n')  # fmt: skip
+    for name, text in {"HEAD": "ref: refs/heads/main\n", "objects/x": "x", "refs/x": "x", "config": config}.items():  # fmt: skip
+        svc.tool_write_file({"path": f"proj/{name}", "text": text}, None, None)
+    folder = svc.ws.root / "proj"
+    if reader == "state":
+        assert runinfo.git_state(folder)["git"] is False
+    elif reader == "status":
+        with pytest.raises(repo.GitError):
+            repo.run_git(folder, ["status"])
+    else:
+        with pytest.raises(mergetree.ExpError):
+            mergetree._with_index(folder, svc.ws.root / "index", "status")
+    assert not marker.exists(), "a command of the client was executed"

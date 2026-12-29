@@ -261,9 +261,12 @@ class LabTools:
             argv += ["--zip"] * bool(a.get("zip")) + ["--with-data"] * bool(a.get("with_data"))
         for d in a.get("data") or []:
             file = self.ws.path(d, must_exist=True)
-            if self.ws.private(file):  # with_data would put it in a folder a client can read
+            # with_data would put a secret in a folder a client can read; of a folder the pack takes the
+            # file with the name the project or the run gives, which a client may have chosen
+            if any(self.ws.private(f) for f in (file, *(file.iterdir() if file.is_dir() else ()))):
                 raise ServiceError(
-                    f"{self.ws.rel(file)} is not a data file", error_id="E-PATH-REFUSED"
+                    f"{self.ws.rel(file)} is not a data file or a folder of data",
+                    error_id="E-PATH-REFUSED",
                 )
             argv += ["--data", str(file)]
         job = self.jobs.submit("pack", argv, cwd=self.ws.root, out=folder,

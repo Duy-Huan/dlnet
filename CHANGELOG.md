@@ -47,6 +47,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - **An unreadable `trial.json` or `sweep.json` gives an error that says what to do (BUG-176)**, and `trials delete` can remove such a trial.
 - **Agents and `main` (BUG-218)**: in an agent session `dlnet git stash --op save|drop`, `branch --op switch --stash`, the dashboard's Revert, and the removal of a worktree that is on the protected branch are refused on `main`; a stash made on `main` cannot be dropped or popped from an experiment worktree.
 - **Git options in a name (BUG-219)**: a revision, branch, tag or remote that starts with `-` is refused everywhere (`dlnet git diff --rev=--output=FILE`, also from the dashboard's Commands page, wrote a file of your choice).
+- **Plain files that look like a git repository (BUG-323)**: `HEAD`, `config`, `objects/` and `refs/` in a folder without `.git`, which an MCP client can write, are no repository for DLNet any more; the `config` could name a command that every git status ran.
 - **File names are literal (BUG-220)**: commit, revert, diff, resolve and `project check` on `a[1].txt` no longer reach `a1.txt`; names with `*`, `?` or a leading `:` work.
 - **Scratch runs stay out of the mean (BUG-221)**: the result in `experiments/LOG.md` no longer averages `--allow-dirty` runs with clean runs of the same commit. New projects get the fix; in an existing one copy `dlnet/project/runinfo.py` over `src/<pkg>/lib/runinfo.py`.
 - **`dlnet git resolve` and headings (BUG-222)**: a line of `=` characters in the file (an underlined heading) is no longer taken for the marker between the two sides.
@@ -140,7 +141,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - **Statistics and novelty (BUG-194, BUG-197)**: scores in very small units are tested instead of called `identical scores`; the structural distance of `dlnet novelty` no longer depends on parameters inside a sum.
 
 ### Security
-- **Packs and studies through the MCP server (BUG-177, BUG-178)**: `dlnet_pack` and `dlnet_study` run only packages of folders a client cannot write, unchanged since their export. A plain target name of `dlnet_pack` is a study, a benchmark or an experiment id, never a folder of the workspace. Names in `leaderboard.json` and in the data manifest of a project cannot lead out of their folder, a file with a secret is not accepted as data, and files that look like a git repository in the workspace are not asked for the state of the code.
+- **Packs and studies through the MCP server (BUG-177, BUG-178)**: `dlnet_pack` and `dlnet_study` run only packages of folders a client cannot write, unchanged since their export. A plain target name of `dlnet_pack` is a study, a benchmark or an experiment id, never a folder of the workspace. Names in `leaderboard.json` and in the data manifest of a project cannot lead out of their folder, a file with a secret, or a folder that holds one (BUG-322), is not accepted as data, and files that look like a git repository in the workspace are not asked for the state of the code.
 
 ## [2.19.1] - 2026-12-27
 

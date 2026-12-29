@@ -74,11 +74,16 @@ def as_service_error(exc: Exception) -> Any:
 def git_env() -> dict[str, str]:
     """`child_env()` for git: no question on the terminal, and paths as they are. By default git writes
     a name with a letter outside ASCII in quotes with escapes ("th\\303\\255 nghi..."), and no file has
-    that name: checks skipped it and commits failed. Settings the user passes this way stay."""
+    that name: checks skipped it and commits failed. And a folder is a repository only by its `.git`:
+    plain files `HEAD`, `config`, `objects/`, `refs/`, which a client of the server can write, would make
+    it a bare one whose `config` names commands that git runs (BUG-323). Settings the user passes this
+    way stay."""
     env = child_env()
     n = int(env.get("GIT_CONFIG_COUNT") or 0)
-    env[f"GIT_CONFIG_KEY_{n}"], env[f"GIT_CONFIG_VALUE_{n}"] = "core.quotePath", "false"
-    env["GIT_CONFIG_COUNT"], env["GIT_TERMINAL_PROMPT"] = str(n + 1), "0"
+    for key, value in (("core.quotePath", "false"), ("safe.bareRepository", "explicit")):
+        env[f"GIT_CONFIG_KEY_{n}"], env[f"GIT_CONFIG_VALUE_{n}"] = key, value
+        n += 1
+    env["GIT_CONFIG_COUNT"], env["GIT_TERMINAL_PROMPT"] = str(n), "0"
     return env
 
 
