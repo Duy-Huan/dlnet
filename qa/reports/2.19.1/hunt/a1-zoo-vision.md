@@ -1,7 +1,7 @@
 # Hunter a1-zoo-vision: module zoo, grammar and vision / HSI operations (DLNet 2.19.1)
 
-8 findings: 0 critical, 0 high, 3 medium, 5 low. Tests: `test_a1-zoo-vision.py`, run with
-`python -m pytest -q qa/reports/2.19.1/hunt/test_a1-zoo-vision.py` in `dlnet-dev` (torch 2.15.0+cpu):
+8 findings: 0 critical, 0 high, 3 medium, 5 low. Tests: `test_a1-zoo-vision.py`
+(moved to `tests/test_regression.py`, `test_bug_294_*` to `test_bug_301_*`, in the fix phase), run in `dlnet-dev` (torch 2.15.0+cpu):
 **8 failed, 1 passed** (the pass is the batch-of-two control of finding 04). There was no GPU, so
 statements about CUDA are read from the torch headers and marked as such.
 
@@ -105,3 +105,14 @@ Suggested fix: store the angles (real) and build the complex factors in `freqs_c
 - Real CUDA runs, and torch.jit / ONNX export (not promised for single ops).
 - Numerical comparison with the original repositories (`scripts/verify_*.py` need a network connection); motif mutation; `catalog.py` and `library.py` were only read.
 - A complete `dlnet design` run with exported package: the affected networks were built and trained through `core.build_model` and `core.Trainer`.
+
+## Fix phase (2.19.2)
+All 8 findings are fixed: finding 01 is BUG-294, 02 is BUG-295, and so on up to 08, which is BUG-301 (`qa/reports/2.19.1/bugs/`).
+
+**Ops whose network changes for the same spec** (an old entry of the run cache must not be used for them):
+- `fused_mbconv` with `expand: 1`, when `out` differs from the input width, or when it is equal at stride 1. `expand: 1` with equal width and stride 2 is unchanged.
+- `mbconv` with `act: hswish` and `se: 1`, for the expanded widths (input width x expand) where the two rounding rules differ; among multiples of 8 up to 1024 these are 40, 72, 80, 144, 208, 272, 336, 400, 464, 528, 592, 656, 720, 784, 848, 912, 976. In the search space with input widths 16 to 128: width 24 with expand 6 (32 -> 40).
+
+`efficientvit_block` keeps its network and its float32 results; under bf16 or fp16 autocast its numbers change because the attention now runs in float32. SynFlow scores of `fahm` were None and are numbers now.
+
+**Sources.** The torchvision rules quoted from memory above were read in the wheel torchvision 0.29.2 (`models/efficientnet.py`, `models/mobilenetv3.py`, `models/_utils.py`) and confirmed.

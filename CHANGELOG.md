@@ -6,6 +6,12 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Fixed
+- **`fused_mbconv` with `expand: 1` and the MobileNetV3 form of `mbconv` follow the original code (BUG-294, BUG-295, BUG-298)**: without expansion, `fused_mbconv` now has the width `out` of the spec (it kept the input width) and the residual connection at stride 1 with equal widths, as torchvision `FusedMBConv`; the squeeze layer of `mbconv` with `act: hswish, se: 1` has `_make_divisible(expanded // 4, 8)` channels (for example 24 instead of 16 for 72 expanded channels). **A saved spec with such a block that is built again gives the corrected network, so its scores change and, where a width changes, old weights do not fit.** Exported packages carry their own `model.py` and keep working with their weights.
+- **Vision and HSI ops in float16 (BUG-296, BUG-300)**: `efficientvit_block` no longer gives NaN and "training diverged" with `--amp fp16`; an all-zero tile no longer gives NaN in `spectral_msab`, the CST and fusion attention and the load of the mixture-of-experts layer.
+- **One sample on a 1 x 1 map (BUG-297)**: networks with group normalisation (`norm: group`, `segres_block`, the `fpn` decoder, MambaHSI) predict a single sample instead of raising.
+- **`fahm` gets a SynFlow score (BUG-299)**, and `rope_vit_block` with `mode: axial` keeps its positions after `model.to(dtype)` **(BUG-301)**.
+
 ## [2.19.1] - 2026-12-27
 
 ### Fixed

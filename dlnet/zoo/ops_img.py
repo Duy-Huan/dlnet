@@ -24,15 +24,6 @@ from .core import ND, op
 from .ops_basic import BN, CONV, SP
 
 
-def make_divisible(v, divisor=8, min_value=None, round_limit=0.9):
-    """timm.layers.helpers.make_divisible."""
-    min_value = min_value or divisor
-    new_v = max(min_value, int(v + divisor / 2) // divisor * divisor)
-    if new_v < round_limit * v:
-        new_v += divisor
-    return new_v
-
-
 def conv_bn(nd, i, o, k, s=1, d=1, groups=1, act=True):
     """timm ConvNormAct / byobnet conv_norm_act: conv (no bias, 'same' padding), BN, optional ReLU."""
     layers = [
@@ -45,7 +36,12 @@ def conv_bn(nd, i, o, k, s=1, d=1, groups=1, act=True):
 # ----------------------------------------------------------------------- attention
 
 
-from .dense import SCSE, LayerNorm2d  # smp modules (LayerNorm2d is timm's)
+from .dense import (  # smp modules (LayerNorm2d and make_divisible are timm's)
+    SCSE,
+    GroupNorm,
+    LayerNorm2d,
+    make_divisible,
+)
 
 
 @op("scse", "map", space={"reduction": [16, 8, 4]}, tags={"attn"},
@@ -418,12 +414,12 @@ class PoolFormerBlock(nn.Module):
 
     def __init__(self, nd, c, pool=3, ratio=4):
         super().__init__()
-        self.norm1 = nn.GroupNorm(1, c)
+        self.norm1 = GroupNorm(1, c)
         self.pool = {1: nn.AvgPool1d, 2: nn.AvgPool2d, 3: nn.AvgPool3d}[nd](
             pool, 1, pool // 2, count_include_pad=False
         )
         self.layer_scale1 = Scale(c)
-        self.norm2 = nn.GroupNorm(1, c)
+        self.norm2 = GroupNorm(1, c)
         self.fc1, self.act, self.fc2 = (
             CONV[nd](c, c * ratio, 1),
             nn.GELU(),
@@ -453,7 +449,7 @@ class SegResBlock(nn.Module):
     def __init__(self, nd, c, k=3):
         super().__init__()
         g = math.gcd(8, c)
-        self.norm1, self.norm2 = nn.GroupNorm(g, c), nn.GroupNorm(g, c)
+        self.norm1, self.norm2 = GroupNorm(g, c), GroupNorm(g, c)
         self.act = nn.ReLU()
         self.conv1 = CONV[nd](c, c, k, 1, k // 2, bias=False)
         self.conv2 = CONV[nd](c, c, k, 1, k // 2, bias=False)

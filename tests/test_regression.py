@@ -9695,3 +9695,200 @@ def test_bug_121_to_125_lora_zoo_and_paper_import():
 
     # BUG-125: _flow quotes YAML strings with ': '
     assert yaml.safe_load(f"name: {card._flow('MyNet: v1')}") == {"name": "MyNet: v1"}
+
+
+# ================================================================ 2.19.1 bug hunt: vision and HSI ops (BUG-294..301)
+def _zoo_map(spec, dims):
+    from dlnet.zoo import core as zcore
+
+    torch.manual_seed(0)
+    return zcore._build(spec, "map", dims)[0].eval()
+
+
+@pytest.mark.parametrize(
+    ("dims_in", "out", "s", "params"),
+    [(24, 24, 1, 5_232), (24, 48, 1, 10_464), (24, 48, 2, 10_464), (24, 16, 1, 3_488)],
+)
+def test_bug_294_fused_mbconv_with_expand_1_has_the_width_of_the_spec(dims_in, out, s, params):
+    """Was: with expand 1 the block kept the input width, whatever `out` said.
+
+    torchvision 0.29.2 models/efficientnet.py FusedMBConv: without expansion the block is one
+    Conv2dNormActivation(input_channels, out_channels, kernel, stride): out * (in * 9 + 2) weights."""
+    from dlnet.zoo import core as zcore
+
+    spec = {"op": "fused_mbconv", "out": out, "expand": 1, "s": s}
+    info = zcore.check(spec, "map", (dims_in, 8, 8))
+    assert info["dims"] == (out, 8 // s, 8 // s) and info["params"] == params
+    m = _zoo_map(spec, (dims_in, 8, 8))
+    assert m(torch.randn(2, dims_in, 8, 8)).shape == (2, out, 8 // s, 8 // s)
+    assert [k for k, _ in m.named_parameters()] == ["f.0.0.weight", "f.0.1.weight", "f.0.1.bias"]
+    # with the squeeze layer the widths still agree
+    zcore.check({**spec, "se": 1}, "map", (dims_in, 8, 8))
+
+
+def test_bug_295_fused_mbconv_with_expand_1_has_the_residual_of_the_original():
+    """Was: `res` also asked for expand != 1, so the first stage of EfficientNetV2-S had no skips.
+
+    torchvision 0.29.2: use_res_connect = stride == 1 and input_channels == out_channels."""
+    x = torch.randn(2, 24, 8, 8)
+    for expand, out, s, residual in (
+        (1, 24, 1, True), (4, 24, 1, True), (1, 48, 1, False), (1, 24, 2, False), (4, 48, 1, False),
+    ):  # fmt: skip
+        m = _zoo_map({"op": "fused_mbconv", "out": out, "expand": expand, "s": s}, (24, 8, 8))
+        for p in m.parameters():
+            torch.nn.init.zeros_(p)
+        y = m(x)
+        assert torch.equal(y, x if residual else torch.zeros_like(y)), (expand, out, s)
+
+
+def test_bug_296_efficientvit_block_trains_under_fp16_autocast():
+    """Was: autocast took the linear attention back to float16, where its eps 1e-15 is 0: 0 / 0."""
+    from dlnet.zoo import core as zcore
+
+    torch.manual_seed(0)
+    x, y = torch.randn(64, 3, 16, 16), torch.randint(0, 3, (64,))
+    data = {"Xtr": x, "ytr": y, "task": "multiclass", "shape": (3, 16, 16)}
+    spec = {"op": "seq", "body": [{"op": "conv_bn_act", "out": 16}, {"op": "efficientvit_block"}]}
+    inp = {"kind": "map", "dims": (3, 16, 16)}
+    model = zcore.build_model({"spec": spec, "input": inp, "out_dim": 3})
+    trainer = core.Trainer(model, data, batch=16, device="cpu", amp="fp16")
+    trainer.fit(1)
+    assert np.isfinite(trainer.last_train_loss)
+    block = _zoo_map({"op": "efficientvit_block"}, (16, 16, 16))
+    z = torch.randn(2, 16, 16, 16)
+    with torch.no_grad():
+        want = block(z)
+        with torch.autocast("cpu", dtype=torch.float16):
+            got = block(z)
+    assert torch.allclose(got.float(), want, atol=0.02 * float(want.abs().max()))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        [{"op": "norm", "norm": "group"}],
+        [{"op": "segres_block"}],
+        [{"op": "mambahsi_block", "token_num": 4, "group_num": 4}],
+        [{"op": "mambahsi_plus_block", "token_num": 4, "group_num": 4}],
+    ],
+    ids=["norm", "segres", "mambahsi", "mambahsi_plus"],
+)
+def test_bug_297_group_norm_on_a_1x1_map_takes_one_sample(body):
+    """Was: a spec that passes `check` raised for one sample when a group has a single value."""
+    from dlnet import standalone
+    from dlnet.zoo import core as zcore
+
+    c = 4 if "mamba" in body[0]["op"] else 8
+    spec = {"op": "seq", "body": [{"op": "conv_bn_act", "out": c}, *[{"op": "pool"}] * 3, *body]}
+    zcore.check(spec, "map", (3, 8, 8))
+    m, x = _zoo_map(spec, (3, 8, 8)), torch.randn(2, 3, 8, 8)
+    both = m(x)
+    assert both.shape == (2, c, 1, 1)
+    assert torch.allclose(m(x[:1]), both[:1], atol=1e-4)  # one sample = the same sample in a batch
+    cfg = {"spec": spec, "input": {"kind": "map", "dims": [3, 8, 8]}, "head": "cls", "out_dim": 2}
+    text, _ = standalone.verified_source(cfg, 2)  # the exported model.py too
+    assert standalone.load(text).build_model().eval()(x[:1]).shape == (1, 2)
+
+
+def test_bug_297_the_fpn_decoder_and_the_one_channel_layer_norm_take_one_sample():
+    """Was: the same refusal in the FPN decoder and in `norm: layer` of a single channel."""
+    from dlnet.zoo.dense import GNReLU, GroupNorm
+
+    assert GNReLU(8, 8).eval()(torch.randn(1, 8, 1, 1)).shape == (1, 8, 1, 1)
+    assert _zoo_map({"op": "norm", "norm": "layer"}, (1, 1, 1))(torch.ones(1, 1, 1, 1)).item() == 0
+    ours, theirs = GroupNorm(4, 8), torch.nn.GroupNorm(4, 8)
+    x = torch.randn(3, 8, 5, 5)
+    assert torch.equal(ours(x), theirs(x)) and list(ours.state_dict()) == ["weight", "bias"]
+
+
+def test_bug_298_the_mobilenetv3_squeeze_width_follows_make_divisible():
+    """Was: round(v / 8) * 8 (half to even, no 90 % rule): 16 instead of 24 for 72 channels.
+
+    Reference: _make_divisible(expanded // 4, 8) of torchvision 0.29.2 (models/_utils.py, called in
+    models/mobilenetv3.py InvertedResidual); the numbers below are its return values."""
+    expected = {16: 8, 24: 8, 32: 8, 48: 16, 64: 16, 72: 24, 80: 24, 96: 24, 120: 32, 144: 40,
+                160: 40, 192: 48, 240: 64, 256: 64, 384: 96, 480: 120, 576: 144}  # fmt: skip
+    got = {}
+    for mid in expected:
+        m = _zoo_map(
+            {"op": "mbconv", "out": 16, "expand": 1, "se": 1, "act": "hswish"}, (mid, 4, 4)
+        )
+        got[mid] = next(k for k in m.modules() if type(k).__name__ == "SE").f[0].out_channels
+    assert got == expected
+
+
+@pytest.mark.parametrize("dtype", ["float64", "float16"])
+def test_bug_299_synflow_scores_the_fahm_family(dtype):
+    """Was: FGEM forced float32 on its input, a float64 model (SynFlow) raised a dtype error."""
+    from dlnet import proxies
+    from dlnet.zoo import core as zcore
+
+    cfg = {"spec": {"op": "fahm", "size": "tiny"}, "input": {"kind": "map", "dims": (30, 7, 7)}}
+    torch.manual_seed(0)
+    model = zcore.build_model({**cfg, "out_dim": 3})
+    score = proxies.synflow(model, (30, 7, 7))
+    assert isinstance(score, float) and np.isfinite(score)
+    from dlnet.zoo.ops_hsi import FGEM
+
+    torch.manual_seed(0)
+    m, x = FGEM(8, 16).eval(), torch.randn(2, 8, 7, 7)
+    want, kind = m(x), getattr(torch, dtype)
+    got = m.to(kind)(x.to(kind))
+    assert got.dtype == kind and torch.allclose(got.float(), want, atol=1e-2)
+
+
+@pytest.mark.parametrize("op", ["spectral_msab", "cse", "fuse_cross_attn"])
+def test_bug_300_spectral_attention_of_an_empty_tile_is_finite_in_fp16(op):
+    """Was: the eps 1e-12 of F.normalize is 0 in float16, so zero queries gave 0 / 0 = NaN."""
+    from dlnet.zoo.ops_hsisr_cst import CSE
+    from dlnet.zoo.ops_hsisr_fusion import FuseCrossAttn
+
+    torch.manual_seed(0)
+    if op == "spectral_msab":
+        m, x = _zoo_map({"op": "spectral_msab"}, (16, 8, 8)), torch.zeros(1, 16, 8, 8)
+    elif op == "cse":
+        m, x = CSE(16, 2, 1).eval(), torch.zeros(1, 16, 8, 8)
+    else:
+        m, x = FuseCrossAttn(16, 4, 2, 16).eval(), torch.zeros(1, 20, 8, 8)
+    if op != "spectral_msab":  # only their biases kept the queries away from 0
+        for k, p in m.named_parameters():
+            if k.endswith("bias"):
+                torch.nn.init.zeros_(p)
+    with torch.no_grad(), torch.autocast("cpu", dtype=torch.float16):
+        assert torch.isfinite(m(x)).all()
+
+
+def test_bug_300_the_expert_load_of_a_silent_noise_gate_is_finite_in_fp16():
+    """Was: clamp_min(1e-9) is clamp_min(0) in float16: 0 / 0 when the noise gate underflows."""
+    from dlnet.zoo.ops_hsicls import noisy_load
+
+    clean = torch.tensor([[1.0, 1.0, 0.0]], dtype=torch.float16)
+    load = noisy_load(clean, clean, torch.zeros_like(clean), torch.tensor([[0]]), 1)
+    assert load.tolist() == [[0.5, 0.5, 0.0]]  # a tie with the threshold is a coin toss
+    std = torch.full((1, 3), 0.5)
+    assert torch.equal(
+        noisy_load(clean.float(), clean.float(), std, torch.tensor([[0]]), 1),
+        0.5 * (1 + torch.erf(torch.tensor([[0.0, 0.0, -2.0]]) / 2**0.5)),
+    )
+
+
+def test_bug_301_axial_rotary_positions_survive_a_dtype_conversion():
+    """Was: `cis` was a complex buffer, `.to(dtype)` dropped its imaginary part."""
+    import copy
+    import warnings
+
+    m = _zoo_map({"op": "rope_vit_block", "mode": "axial"}, (16, 8, 8))
+    assert not any(k.endswith("cis") for k in m.state_dict())
+    with torch.no_grad():
+        m.gamma_1.fill_(1.0)
+    x = torch.randn(2, 16, 8, 8)
+    want = m(x)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert torch.equal(copy.deepcopy(m).to(torch.float32)(x), want)
+        assert torch.allclose(
+            copy.deepcopy(m).to(torch.float64)(x.double()).float(), want, atol=1e-5
+        )
+        half = copy.deepcopy(m).to(torch.float16)
+        assert torch.allclose(half(x.half()).float(), want, atol=2e-2)
+        assert torch.equal(half.float().freqs_cis(), m.freqs_cis())  # float16 loses no position

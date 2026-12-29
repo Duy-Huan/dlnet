@@ -12,6 +12,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from .core import op
+from .numeric import at_least_float32
 from .ops_img import make_divisible
 
 # ------------------------------------------------------------------- MobileNetV4 (timm)
@@ -328,8 +329,13 @@ class LiteMLA(nn.Module):
         self.proj = EVConv(total * (1 + len(scales)), c, 1, norm=True)
 
     def _linear(self, qkv):
+        """Linear attention in float32: the original (efficientvit LiteMLA.relu_linear_att) switches
+        autocast off too, or matmul goes back to float16, where eps is 0 and 0 / 0 is NaN."""
+        if qkv.device.type != "meta" and torch.is_autocast_enabled(qkv.device.type):
+            with torch.autocast(qkv.device.type, enabled=False):
+                return self._linear(qkv)
         b, _, h, w = qkv.shape
-        qkv = qkv.float().reshape(b, -1, 3 * self.dim, h * w)
+        qkv = at_least_float32(qkv).reshape(b, -1, 3 * self.dim, h * w)
         q, k, v = (
             F.relu(qkv[:, :, : self.dim]),
             F.relu(qkv[:, :, self.dim : 2 * self.dim]),
