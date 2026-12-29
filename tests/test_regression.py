@@ -9701,6 +9701,7 @@ def test_bug_121_to_125_lora_zoo_and_paper_import():
 
 import contextlib as _ctx
 import signal as _signal
+import subprocess as _subprocess
 
 import test_ide as _test_ide
 
@@ -14592,3 +14593,104 @@ def test_bug_318_the_rank_of_a_constant_cube_and_of_every_dtype(dtype):
         assert hsi_data.multilinear_rank(np.full((8, 8, 4), 3).astype(dtype)) == [1, 1, 1]
         want = hsi_data.multilinear_rank(ramp.astype("float64"))
         assert hsi_data.multilinear_rank(ramp.astype(dtype)) == want
+
+
+@pytest.fixture
+def stranger():
+    """A program of the user that has nothing to do with DLNet, in its own process group."""
+    proc = _subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(120)"], start_new_session=True
+    )
+    yield proc
+    proc.kill()
+    proc.wait()
+
+
+def _left_over(ws, pid, **more):
+    """The files of an editor whose process id belongs to `pid` now."""
+    state = {
+        "pid": pid,
+        "pgid": pid,
+        "kind": "openvscode-server",
+        "port": 45678,
+        "folder": str(ws),
+        **more,
+    }
+    (ws / "jobs").mkdir(parents=True, exist_ok=True)
+    _ide.state_path(ws).write_text(json.dumps(state))
+    _ide.token_path(ws).write_text("old")
+
+
+@pytest.mark.parametrize(
+    "more", [{"process_start": "another-boot:1"}, {}], ids=["start", "old-file"]
+)
+def test_bug_320_stop_leaves_a_program_that_got_the_id_of_the_editor(
+    state_home, fake_bins, stranger, more
+):
+    """Was: `ide.json` held only a process id, so after a reboot `dlnet ide stop` and a workspace
+    switch ended whatever program had that id."""
+    _test_ide._install_fake(fake_bins, "openvscode-server")
+    one = state_home / "one"
+    _left_over(one, stranger.pid, **more)
+    assert _ide.status(one)["running"] is False
+    assert _ide.stop(one)["running"] is False
+    assert not _ide.state_path(one).exists() and not _ide.token_path(one).exists()
+    _left_over(one, stranger.pid, **more)
+    app = _ui_app.App(one, 8780)
+    try:
+        app._ide_started = True
+        app.open(state_home / "two", create=True)
+        assert not _ide.state_path(one).exists()
+        _left_over(one, stranger.pid, **more)
+        started = _ide.start(one)  # the left-over file does not stand in for a server
+        assert started["running"] and started["pid"] != stranger.pid
+    finally:
+        _ide.stop(one)
+        app.svc.close()
+    time.sleep(0.2)
+    assert stranger.poll() is None
+
+
+@pytest.mark.parametrize("kind", ["openvscode-server", "code-server"])
+def test_bug_320_the_editor_itself_is_still_stopped(tmp_path, fake_bins, monkeypatch, kind):
+    """With the start in the file, with a file of 2.19.1 (told by the command line), and on a system
+    without /proc (told by `ps`)."""
+    _test_ide._install_fake(fake_bins, kind)
+    ws = tmp_path / "my work"
+    ws.mkdir()
+    for how in ("start", "old-file", "ps"):
+        pid = _ide.start(ws)["pid"]
+        state = json.loads(_ide.state_path(ws).read_text())
+        assert state["process_start"] == _ide.service.process_start(pid)
+        if how != "start":
+            del state["process_start"]
+            _ide.state_path(ws).write_text(json.dumps(state))
+        if how == "ps":
+            line = Path(f"/proc/{pid}/cmdline").read_text().rstrip("\0").replace("\0", " ")
+            _agent(fake_bins, "ps", f"assert sys.argv[-2:] == ['-p', '{pid}']\nprint({line!r})\n")
+            monkeypatch.setattr(_ide, "_PROC", tmp_path / "no-proc")
+            monkeypatch.setattr(_ide.service, "process_start", lambda _pid: None)
+        assert _ide.status(ws)["pid"] == pid
+        assert _ide.stop(ws)["running"] is False and not _ide._alive(pid), how
+
+
+def test_bug_320_a_process_nobody_can_name_gets_no_signal(
+    state_home, stranger, monkeypatch, capsys
+):
+    """Neither /proc nor `ps`: stop refuses and keeps the files; a switch and the end go on."""
+    monkeypatch.setattr(_ide, "_PROC", state_home / "no-proc")
+    monkeypatch.setattr(_ide.service, "process_start", lambda _pid: None)
+    monkeypatch.setenv("PATH", str(state_home))
+    one, two = state_home / "one", state_home / "two"
+    app = _ui_app.App(one, 8780)
+    try:
+        _left_over(one, stranger.pid)
+        with pytest.raises(_ide.IdeError, match=f"process {stranger.pid} .*not stopped") as e:
+            _ide.stop(one)
+        assert str(_ide.state_path(one)) in str(e.value) and _ide.state_path(one).exists()
+        app._ide_started = True
+        assert app.open(two, create=True) == "" and app.ws.root == two
+        assert f"process {stranger.pid}" in capsys.readouterr().err and app._ide_started is False
+    finally:
+        app.svc.close()
+    assert stranger.poll() is None

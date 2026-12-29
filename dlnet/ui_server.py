@@ -360,7 +360,7 @@ def run(args) -> int:
         print("[ui] stopping", file=sys.stderr)
     finally:
         if srv.app._ide_started:
-            srv.app.ide_stop()
+            srv.app.leave_ide(srv.app.ws.root)
         srv.app.mcp.stop()
         srv.app.svc.close()
         srv.server_close()

@@ -50,8 +50,7 @@ class App:
             if self.svc is not None:
                 self.svc.close()
             if self._ide_started and old != path:
-                self._ide_started = False
-                ide.stop(old)
+                self.leave_ide(old)
             self.svc = mcp_tools.Service(str(path), max_jobs=1, default_wait=0)
             for sub in ("data", "runs", "papers"):
                 (path / sub).mkdir(exist_ok=True)
@@ -345,6 +344,15 @@ class App:
         with self.lock:
             self._ide_started = False
             return ide.stop(self.ws.root)
+
+    def leave_ide(self, root: Path) -> None:
+        """Stop the editor this dashboard started, on the way out of a workspace or of the program: an
+        editor that cannot be stopped is named in the terminal and does not keep the rest from closing."""
+        self._ide_started = False
+        try:
+            ide.stop(root)
+        except ide.IdeError as e:
+            print(f"[ui] {e}", file=sys.stderr)
 
     def csp(self) -> str:
         st = ide.status(self.ws.root, include_token=False)

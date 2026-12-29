@@ -25,6 +25,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - **Run page (BUG-271)** opens when `leaderboard.json` is broken.
 - **`dlnet chat --exp` (BUG-272)** no longer says that `ask` only reads when the chat was saved with a level that may edit.
 - **Toolbox tree (BUG-273)**: opening a domain keeps the keyboard focus on it.
+- **`dlnet ide stop` and a workspace switch end only the editor (BUG-320)**: after a reboot, a left-over `jobs/ide.json` could name the process id of another program, which was then stopped. When DLNet cannot tell what the process is, it stops nothing and says so.
 - **`dlnet trials train` and `dlnet sweep run` take the default output of `dlnet design` again (BUG-157)**: a package outside `runs/` (`dlnet_out/top1_*`) may be trained from a terminal. The MCP server, the dashboard and every job they start still refuse it, and the export manifest is checked for everybody.
 - **`dlnet exp merge` and `close` archive the runs that were judged (BUG-155)**: a refused or failed `close` leaves no copy in `runs/archive`, and older files there no longer stay in place of the new runs; they are moved to `runs/archive/<ID>.old-<time>` and the command says so.
 - **The merge gate sees the best experiment of main when its runs are not on this computer (BUG-156)**: it reads the number from the log row that `exp merge` writes, and names finished rows without a number.

@@ -29,6 +29,7 @@ from .ui_state import write_private
 
 SERVERS: tuple[str, ...] = ("openvscode-server", "code-server")
 LOOPBACK: str = "127.0.0.1"
+_PROC = Path("/proc")
 
 
 class IdeError(service.ServiceError):
@@ -146,8 +147,37 @@ def _alive(pid: Any) -> bool:
     return service.pid_alive(pid)
 
 
+def _command_line(pid: int) -> str | None:
+    """The command line of a process, from /proc or (macOS) from `ps`; None when neither can say."""
+    with contextlib.suppress(OSError):
+        raw = (_PROC / str(pid) / "cmdline").read_bytes()
+        return raw.rstrip(b"\0").replace(b"\0", b" ").decode("utf-8", "replace")
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        out = subprocess.run(["ps", "-ww", "-o", "args=", "-p", str(pid)], capture_output=True, check=False,
+                             text=True, errors="replace", timeout=5).stdout  # fmt: skip
+        return out.strip() or None
+    return None
+
+
+def _is_ours(st: dict[str, Any] | None) -> bool | None:
+    """Whether the process of a state file is the server DLNet started: False when it ended or when its
+    id belongs to another program now (after a reboot, BUG-320), None when this system cannot tell."""
+    pid = st.get("pid") if st else None
+    if st is None or not isinstance(pid, int) or not _alive(pid):
+        return False
+    then, now = st.get("process_start"), service.process_start(pid)
+    if then and now:
+        return bool(then == now)
+    # an old state file, or a system without /proc: the server runs with the arguments DLNet gave it
+    line = _command_line(pid)
+    if line is None:
+        return None
+    where = (f" --port {st.get('port')} ", f" --bind-addr {LOOPBACK}:{st.get('port')} ")
+    return line.endswith(f" {st.get('folder')}") and any(w in line for w in where)
+
+
 def _is_running(st: dict[str, Any] | None) -> bool:
-    return bool(st and _alive(st.get("pid")))
+    return _is_ours(st) is not False
 
 
 def _read_token(folder: Path) -> str | None:
@@ -338,6 +368,7 @@ def _start(root: Path, port: int, timeout: float) -> dict[str, Any]:
         )
     state = {
         "pid": proc.pid,
+        "process_start": service.process_start(proc.pid),  # the id alone may name another one later
         "pgid": proc.pid,
         "kind": found["kind"],
         "binary": found["binary"],
@@ -351,14 +382,21 @@ def _start(root: Path, port: int, timeout: float) -> dict[str, Any]:
 
 
 def stop(folder: str | Path = ".") -> dict[str, Any]:
-    """Stop the running IDE server via its process group and remove state and token files."""
+    """Stop the running IDE server via its process group and remove state and token files. A process
+    that is not known to be the server gets no signal."""
     root = _resolve_folder(folder)
     if (root / "jobs").is_dir():  # else no server was ever started here
         with _one_at_a_time(root):
             st = _load_state(root)
-            if _is_running(st) and st is not None:
-                pgid = int(st.get("pgid") or st["pid"])
-                _terminate_pgid(pgid)
+            ours = _is_ours(st)
+            if ours is None and st is not None:
+                raise IdeError(
+                    f"cannot tell whether process {st['pid']} is still the IDE server, so it is not "
+                    f"stopped: look at it, stop it yourself if it is, then delete {state_path(root)}",
+                    error_id="E-SERVER-STATE",
+                )
+            if ours and st is not None:
+                _terminate_pgid(int(st.get("pgid") or st["pid"]))
             state_path(root).unlink(missing_ok=True)
             token_path(root).unlink(missing_ok=True)
     return status(root)
