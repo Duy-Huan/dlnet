@@ -34,6 +34,7 @@ from . import jsonsafe, manifest, standalone, study_stats, study_variants
 from .project.manifest import file_digests
 from .service import NAME, ServiceError
 from .sharedlock import Busy, SharedLock
+from .study_motifs import package_in
 from .trials import FINAL, IGNORE, Trials, _read, _write
 from .zoo import core, cost
 
@@ -51,6 +52,27 @@ METRIC = "validation score (higher is better)"
 
 def _bad(text: str, error_id: str = "E-ARGS-INVALID") -> ServiceError:
     return ServiceError(text, error_id=error_id)
+
+
+def _sha1(doc) -> str:
+    return hashlib.sha1(json.dumps(doc, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def package_digest(pkg: Path, leave: tuple[str, ...] = ()) -> str:
+    """One sha256 over everything of a package that decides its training: its code and config.yaml
+    (learning rate, split seed, data recipe: the files of its manifest) and the hyperparameters a
+    sweep promoted; without the files `leave`."""
+    files = {
+        n: h
+        for n, h in (
+            (p.relative_to(pkg).as_posix(), manifest._digest(p)) for p in manifest._files(pkg)
+        )
+        if n not in leave
+    }
+    promoted = pkg / "best_hparams.json"
+    if promoted.is_file() and promoted.name not in leave:
+        files[promoted.name] = hashlib.sha256(promoted.read_bytes()).hexdigest()
+    return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
 
 
 class Studies:
@@ -79,7 +101,7 @@ class Studies:
                     f"{self.ws.rel(p)}/leaderboard.json has no package of rank {rank}",
                     "E-PACKAGE-INVALID",
                 )
-            p = p / hit["name"]
+            p = self.ws.path(str(package_in(p, hit["name"])), must_exist=True)
         cfg = _read(p / "config.yaml")
         if cfg is None or not (p / "train.py").exists():
             raise _bad(
@@ -90,6 +112,23 @@ class Studies:
                 f"{self.ws.rel(p)} has no zoo spec (arch.spec in config.yaml): only a network made of "
                 "zoo modules can be taken apart", "E-PACKAGE-INVALID")  # fmt: skip
         return p, cfg
+
+    def _strict(self) -> bool:
+        """False for a person at a terminal, who may use a package of any folder (`any_folder`)."""
+        return self.ws.sandbox and not getattr(self.trials, "any_folder", False)
+
+    def _protected(self, p: Path, what: str) -> None:
+        """Refuse a package that a client of the server could have written."""
+        if self._strict() and not self.ws.write_protected(p):
+            raise _bad(
+                f"{self.ws.rel(p)}: {what} must be in a write-protected folder (runs/)",
+                "E-PATH-REFUSED",
+            )
+
+    def _unchanged(self, p: Path) -> None:
+        """Refuse a package that was changed after its export."""
+        if self._strict() or (p / manifest.NAME).exists():
+            manifest.verify(p)
 
     @staticmethod
     def _epochs(cfg: dict, hparams: dict) -> int:
@@ -149,6 +188,8 @@ class Studies:
     def _make_package(self, src: Path, dst: Path, cfg: dict, v: dict | None) -> None:
         """A copy of the package; for a variant its spec, and `model.py` written again from it."""
         shutil.copytree(src, dst, ignore=IGNORE)
+        if (dst / manifest.NAME).exists():  # what is sealed below is what was checked
+            manifest.verify(dst)
         if v is not None:
             new = json.loads((dst / "config.yaml").read_text(encoding="utf-8"))
             new["arch"].update(spec=v["spec"], flops=v["flops"],
@@ -165,13 +206,23 @@ class Studies:
         the study as `get` does."""
         plan = self.plan(package, hparams, seeds, max_variants, only, rank)
         src, cfg = self.source(package, rank)
+        self._protected(src, "the package of a study")
+        self._unchanged(src)
         data_rel = self.ws.rel(self.ws.path(data, must_exist=True))
         hp = {k: v for k, v in (hparams or {}).items() if k in HP_KEYS and v not in (None, "")}
         hp["epochs"] = plan["epochs"]
-        key = hashlib.sha1(json.dumps({"spec": core.signature(cfg["arch"]["spec"]), "data": data_rel,
-                                       "hp": hp, "seeds": seeds, "max": max_variants,
-                                       "only": sorted(only or [])}, sort_keys=True).encode()).hexdigest()  # fmt: skip
-        name = name or f"ab-{re.sub(r'[^A-Za-z0-9._-]', '_', src.name)[:60]}-{key[:8]}"
+        asked = {"spec": core.signature(cfg["arch"]["spec"]), "data": data_rel, "hp": hp, "seeds": seeds,
+                 "max": max_variants, "only": sorted(only or [])}  # fmt: skip
+        first_key = _sha1(
+            asked
+        )  # until 2.19.1: of two designs with one spec only the first was seen
+        key = _sha1({**asked, "package": self.ws.rel(src), "files": package_digest(src)})
+        stem = f"ab-{re.sub(r'[^A-Za-z0-9._-]', '_', src.name)[:60]}"
+        if name is None or name == "":
+            name = f"{stem}-{key[:8]}"
+            before = _read(self.dir / f"{stem}-{first_key[:8]}" / "state.json")
+            if before is not None and self._made_of(before, src):
+                name = before["id"]  # a study of 2.19.1 or older of this very package goes on
         if not NAME.match(name):
             raise _bad(
                 "a study name is 1-100 characters of letters, digits, '.', '_' and '-'",
@@ -182,7 +233,11 @@ class Studies:
         with self.lock:
             old = _read(d / "state.json")
             if old is not None:
-                if old["key"] != key:
+                if old["key"] == first_key and not self._made_of(old, src):
+                    raise _bad(f"study {name!r} was made of another package, or of {self.ws.rel(src)} before it "
+                               "changed; its results are kept as they are. Choose another --name, or leave "
+                               "--name out to get a study of this package", "E-EXISTS")  # fmt: skip
+                if old["key"] not in (key, first_key):
                     raise _bad(f"study {name!r} was made with other settings: choose another --name, or "
                                "leave --name out to get a study of these settings", "E-EXISTS")  # fmt: skip
                 self._same_data(old, digests, "--name")
@@ -207,6 +262,12 @@ class Studies:
             self._drive(name)
         return self.get(name)
 
+    def _made_of(self, old: dict, src: Path) -> bool:
+        """True when a study without the package in its key (2.19.1 or older) was made of the package
+        `src` as it is now: the copy the study keeps says so."""
+        copy = self.dir / old["id"] / "variants" / "original"
+        return old["package"] == self.ws.rel(src) and package_digest(copy) == package_digest(src)
+
     def _digests(self, data_rel: str, hp: dict) -> dict:
         """The sha256 of the data file and of the ground-truth file of a study."""
         gt = hp.get("gt")
@@ -226,10 +287,21 @@ class Studies:
 
     def _retry(self, d: Path, s: dict) -> None:
         """The same command after a failure or a cancel, so on purpose: what did not finish is tried
-        again (the cause may have passed: a full disk, a busy GPU); what finished is kept."""
-        if s["status"] not in ("failed", "cancelled"):
+        again (the cause may have passed: a full disk, a busy GPU); what finished is kept. A study
+        that is `done` has such trainings too when a variant or a baseline did not train."""
+        # the learning rate of a benchmark's network is not searched a second time once it is chosen
+        chosen = {n["id"] for n in s.get("nets", []) if n.get("lr") is not None}
+        items = [
+            it for it in s["items"] if it.get("phase") != "tune" or it["variant"] not in chosen
+        ]
+        lost = [
+            it
+            for it in items
+            if it["error"] or (it["trial"] and self.trials.get(it["trial"])["status"] == "failed")
+        ]
+        if s["status"] not in ("failed", "cancelled") and not (s["status"] == "done" and lost):
             return
-        for it in s["items"]:
+        for it in items:
             if it["trial"] and self.trials.get(it["trial"])["status"] == "failed":
                 it.update(trial=None, error=None, attempts=0)
             elif it["error"] or (it["trial"] and s["status"] == "cancelled"):
@@ -421,8 +493,6 @@ class Studies:
         )
         runs, failed, decided = self._runs(s)
         res = study_stats.analyze(s["variants"], runs, failed, s["seeds"])
-        for row in res["variants"]:
-            row["failed_seeds"] = failed.get(row["id"], {})
         return {**s, "progress": {"decided": decided, "total": len(s["items"])}, "study": self._meta(s),
                 "analysis": res}  # fmt: skip
 

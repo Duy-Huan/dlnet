@@ -15,8 +15,8 @@ Rewrites that ARE made:
                       `moe.k`, `encdec.dec|width|attention`), so "given" and "left out" agree
   `moe` shorthand     `experts: {"n": 3, "body": b}` is the list `[b, b, b]`
   `par` sum and gate  the branches of a `par` that adds them (`merge` sum) or mixes them with one
-                      learned weight each (`merge` gate) are put in the order of their own forms;
-                      addition does not care about the order and the gate weights move with them
+                      learned weight each (`merge` gate) are put in the order of their ops, then of
+                      their parameters; addition does not care about the order and the gate weights move with them
   `graph` ids         node ids become `n0, n1, ...` by position, and every `from`, `share` and `out`
                       is written out (a missing `from` is the previous node)
 
@@ -138,6 +138,17 @@ def _rep(node: dict) -> dict:
     return _flat([copy.deepcopy(body) for _ in range(n)])
 
 
+def _order(c: dict) -> tuple[str, str]:
+    """The place of a branch whose order is free: by its ops first (the labels `ted` compares), then
+    by its parameters. Sorted by the parameters first, two networks with the same ops in the same
+    places could be put in different orders and get a structural distance above 0."""
+
+    def labels(t: Tree) -> list:
+        return [t.label, [labels(k) for k in t.kids]]
+
+    return _dump(labels(tree(c))), _dump(c)
+
+
 def _combinator(node: dict) -> dict:
     op = str(node["op"])
     key = CHILD_KEYS[op][0]
@@ -148,7 +159,7 @@ def _combinator(node: dict) -> dict:
     elif op == "par":
         out["branches"] = [_canon(b) for b in sub]
         if out["merge"] in ("sum", "gate"):  # addition and one weight per branch: order is free
-            out["branches"].sort(key=_dump)
+            out["branches"].sort(key=_order)
     elif op == "moe":
         sub = [sub["body"]] * int(sub["n"]) if isinstance(sub, dict) else sub
         out["experts"] = [_canon(e) for e in sub]

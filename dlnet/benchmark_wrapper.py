@@ -63,6 +63,11 @@ def _load():
     spec = importlib.util.spec_from_file_location("user_model", HERE / "user_model.py")
     mod = importlib.util.module_from_spec(spec)
     sys.modules["user_model"] = mod
+    # a helper file may import your file by its own name (it is copied as user_model.py): the same
+    # module, unless that name is another module already (a file called model.py)
+    own = Path(_name()).stem
+    if getattr(sys.modules.get(own, mod), "__file__", None) == mod.__file__:
+        sys.modules[own] = mod
     if str(HERE) not in sys.path:  # the files next to your network are copied beside it
         sys.path.insert(0, str(HERE))
     try:
@@ -102,7 +107,7 @@ def _arguments(obj, in_dim: int, out_dim: int, shape) -> tuple[list, dict]:
         free = [
             p
             for p in params.values()
-            if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD) and p.name not in given
+            if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD) and p.name not in kwargs
         ]
         if len(free) >= 2:
             if all(p.kind is p.POSITIONAL_OR_KEYWORD for p in free[:2]):

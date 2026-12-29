@@ -40,7 +40,7 @@ from pathlib import Path
 
 from . import novelty_form as nf
 
-FORM = 1  # bump when the canonical form or the entry layout changes: every section is rebuilt
+FORM = 2  # bump when the canonical form or the entry layout changes: every section is rebuilt
 DIR = "novelty"
 INDEX = "index.json"
 ORDER = ("preset", "family", "paper", "meta", "run")

@@ -31,6 +31,9 @@ KINDS = ("tabular", "image", "hsi", "series")
 SKIP = shutil.ignore_patterns(
     "model.pt", "preprocess.json", "predictions.*", "__pycache__", "*.pyc", "tests", "model.pt2",
     "architecture.svg", "report.md",
+    # what a sweep promoted is the default of every trial of a package: a benchmark trains with the
+    # weight decay and batch size its table prints, those of the design (or --wd / --batch)
+    "best_hparams.json",
 )  # fmt: skip
 
 INTERFACE = """\
@@ -197,10 +200,17 @@ def _refresh_support(dst: Path) -> None:
     shutil.copy2(HERE / "benchmark_measure.py", dst / "bench_measure.py")
 
 
+def _copy(src: Path, dst: Path) -> None:
+    """The package `src` in `dst` with the current Trainer; what was copied is what was exported."""
+    shutil.copytree(src, dst, ignore=SKIP)
+    if (dst / manifest.NAME).exists():
+        manifest.verify(dst)
+    _refresh_support(dst)
+
+
 def make_baseline_package(src: Path, dst: Path) -> None:
     """A copy of a package of the run, with the current core.py: every network trains with the same Trainer."""
-    shutil.copytree(src, dst, ignore=SKIP)
-    _refresh_support(dst)
+    _copy(src, dst)
     manifest.seal(dst)
 
 
@@ -316,8 +326,7 @@ def make_package(src: Path, dst: Path, file: Path, name: str, args: dict, label:
     """The package of the user's network: the data recipe of `src`, the model of `file:name` and the
     files next to it that it imports (`files`, from `local_files`)."""
     files = files or local_files(file, reserved_names(src))
-    shutil.copytree(src, dst, ignore=SKIP)
-    _refresh_support(dst)
+    _copy(src, dst)
     shutil.copy2(HERE / "benchmark_wrapper.py", dst / "model.py")
     for rel, path in files.items():
         target = dst / ("user_model.py" if rel == file.name else rel)

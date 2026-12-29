@@ -1,6 +1,6 @@
 # Hunt o5-pack: packs, benchmarks, studies, novelty (DLNet 2.19.1, commit 92a8715)
 
-22 findings: 3 critical, 6 high, 9 medium, 4 low. Each one was reproduced in `localhost/dlnet-dev` (torch 2.15.0+cpu, Python 3.12.16) and has a test `test_o5_pack_NN_*` in `test_o5-pack.py` (same folder). On the current code:
+22 findings: 3 critical, 6 high, 9 medium, 4 low. Each one was reproduced in `localhost/dlnet-dev` (torch 2.15.0+cpu, Python 3.12.16) and has a test `test_o5_pack_NN_*` in `test_o5-pack.py` (same folder; since the fixes: `test_bug_177_*` to `test_bug_198_*` in `tests/test_regression.py`). On the current code:
 
 ```
 $ python -m pytest -q qa/reports/2.19.1/hunt/test_o5-pack.py     (run as two halves in one container)

@@ -5,7 +5,8 @@ Any of them can hold a path under the author's home, the workspace folder, a tok
 `--context`, the address of the MLflow server or the e-mail of a git author. `Private.collect` reads
 the places those values live (the environment, `~/.dlnet/ui.json`, the workspace's `mlflow.json`,
 `git config`, the folders being packed); `clean` replaces them with a placeholder in every text file
-that is copied; `leaks` looks at EVERY byte of the finished pack (binary files too) and the pack is
+that is copied, in every form it is written in (as it is, inside a JSON string, escaped by LaTeX, with
+forward slashes, in a URL); `leaks` looks at EVERY byte of the finished pack (binary files too) and the pack is
 refused when anything is left. Python sources are cleaned of the known values only: a general
 e-mail pattern would change code such as `a@b.mT`; and only their strings and comments are, because a
 user name such as "student" can also be a name in the code (BUG-066). Settings that are ordinary words
@@ -23,7 +24,11 @@ import re
 import socket
 import subprocess
 import tokenize
+import urllib.parse
+from collections.abc import Iterable
 from pathlib import Path
+
+from . import latex
 
 TEXT = {".json", ".jsonl", ".md", ".txt", ".yaml", ".yml", ".ipynb", ".py", ".tex", ".bib", ".svg",
         ".csv", ".tsv", ".cfg", ".toml", ".lock", ".html", ".log", ".sha256", ""}  # fmt: skip
@@ -41,6 +46,11 @@ USERINFO = re.compile(r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*://)[^/\s@\"']+@")
 MLFLOW_PAGE = re.compile(r"https?://[^\s\"')]+/#/experiments/[^\s\"')]*")
 SHORTEST = 5  # shorter values ("win", "me") are ordinary words: they go only inside the paths that hold them
 WORD = 8  # a value shorter than this is only taken out as a whole word ("tom" but not "tomorrow")
+NAMES = (
+    "<user>",
+    "<host>",
+    "<name>",
+)  # one word each: it can also be the name of a column or a file
 BINARY = 8  # and only these long values are looked for in files that are not text
 
 
@@ -83,6 +93,22 @@ def _git_identity() -> list[tuple[str, str]]:
     return found
 
 
+def _forms(text: str) -> list[str]:
+    """`text` as the files of a run write it: as it is, inside a JSON string (`\\\\` and `\\u00e9`), in
+    LaTeX (`john\\_doe`), a Windows path with forward slashes, in a URL."""
+    slashed = text.replace("\\", "/")
+    forms = [text, text.replace("\\", "\\\\"), json.dumps(text)[1:-1], latex.esc(text), slashed]
+    return list(dict.fromkeys([*forms, latex.esc(slashed), urllib.parse.quote(slashed, safe="/:")]))
+
+
+def is_text(data: bytes) -> bool:
+    """True for UTF-8 text without a NUL byte, whatever the file is called."""
+    try:
+        return "\x00" not in data.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+
+
 def _code_mask(text: str) -> bytearray:
     """One byte per character of a Python source: 1 where the character belongs to a name of the
     code (not to a string or a comment). All 0 for a text that is not Python."""
@@ -120,20 +146,39 @@ class Private:
 
     def __init__(self) -> None:
         self.pairs: list[tuple[str, str]] = []
+        self.origin: dict[str, str] = {}  # form -> the value it is a form of
         self.public: list[str] = []  # text DLNet itself writes (its URL): never taken out
 
     def add(self, value: str | None, placeholder: str) -> None:
         text = (value or "").strip()
-        if ORDINARY.fullmatch(text):
+        if ORDINARY.fullmatch(text) or len(text) < SHORTEST:
             return
-        variants = [text, text.replace("\\", "\\\\")] if "\\" in text else [text]
-        added = False
-        for v in variants:
-            if len(v) >= SHORTEST and all(v != old for old, _ in self.pairs):
+        for v in _forms(text):
+            if v not in self.origin:
+                self.origin[v] = text
                 self.pairs.append((v, placeholder))
-                added = True
-        if added:
-            self.pairs.sort(key=lambda p: -len(p[0]))
+        self.pairs.sort(key=lambda p: -len(p[0]))
+
+    def keep(self, words: Iterable[object]) -> list[str]:
+        """Leave the user, host or git name in this pack when one of `words` holds it: the names a
+        check reads (the target column, a data file, a file of your network) must stay as they are,
+        and a pack that shows the word there hides nothing by taking it out elsewhere. Paths,
+        tokens and addresses are never left. Returns one line per name that stays."""
+        said = []
+        for text in dict.fromkeys(str(w) for w in words if w):
+            for value, holder in list(self.pairs):
+                if (
+                    holder in NAMES
+                    and (value, holder) in self.pairs
+                    and _matches(value, text, ".txt")
+                ):
+                    own = self.origin[value]
+                    self.pairs = [p for p in self.pairs if self.origin[p[0]] != own]
+                    said.append(
+                        f"{text!r} holds your {holder[1:-1]} name and the checks need it, so that word "
+                        "stays in the pack; rename it and run again if it must not be seen"
+                    )
+        return said
 
     @classmethod
     def collect(cls, folders: list[Path], workspace: Path | None = None) -> Private:
@@ -204,7 +249,7 @@ class Private:
             if not path.is_file() or path.relative_to(folder).as_posix() in skip:
                 continue
             data = path.read_bytes()
-            if path.suffix.lower() in TEXT:
+            if path.suffix.lower() in TEXT or is_text(data):
                 text = data.decode("utf-8", errors="replace")
                 for keep in self.public:
                     text = text.replace(keep, "")
@@ -219,12 +264,12 @@ class Private:
     def copy(self, src: Path, dst: Path) -> None:
         """Copy one file; a text file is cleaned on the way, anything else is copied as it is."""
         dst.parent.mkdir(parents=True, exist_ok=True)
-        if src.suffix.lower() not in TEXT:
-            dst.write_bytes(src.read_bytes())
-            return
-        try:
-            text = src.read_text(encoding="utf-8")
-        except UnicodeDecodeError:  # not text after all (a weights file named .lock)
-            dst.write_bytes(src.read_bytes())
-            return
-        dst.write_text(self.clean(text, src.suffix.lower()), encoding="utf-8", newline="\n")
+        data = src.read_bytes()
+        if is_text(
+            data
+        ):  # whatever its suffix: run.sh and setup.ini are text, a weights file is not
+            text = data.decode("utf-8")
+            clean = self.clean(text, src.suffix.lower())
+            if clean != text:
+                data = clean.encode("utf-8")
+        dst.write_bytes(data)
