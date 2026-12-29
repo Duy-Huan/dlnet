@@ -295,7 +295,7 @@ def check(card: dict, out_dim: int | None = None) -> dict:
     """Static check of a card: every node's shape, the parameter count against the paper's.
     Returns {"ok", "level", "params", "reported_params", "params_diff", "nodes", "issues"}."""
     from .. import zoo
-    from ..zoo import core
+    from ..diagram import node_shapes
 
     res = {"name": card["paper"]["name"], "level": level(card), "issues": [], "nodes": []}
     if "architecture" not in card:
@@ -309,11 +309,9 @@ def check(card: dict, out_dim: int | None = None) -> dict:
         arch = to_arch(card, out_dim)
         kind, dims = arch["input"]["kind"], tuple(arch["input"]["dims"])
         nodes = arch["spec"]["nodes"]
-        for i, n in enumerate(nodes):  # shapes node by node: the first failing node is named
-            info = core.check({"op": "graph", "nodes": nodes[: i + 1]}, kind, dims)
-            res["nodes"].append(
-                {"id": str(n.get("id", f"n{i}")), "kind": info["kind"], "shape": list(info["dims"])}
-            )
+        # shapes node by node: the first failing node is named
+        for i, (n, (k, d)) in enumerate(zip(nodes, node_shapes(nodes, kind, dims), strict=True)):
+            res["nodes"].append({"id": str(n.get("id", f"n{i}")), "kind": k, "shape": list(d)})
         model = zoo.build_model(arch)
         res["params"] = zoo.count_params(model)
     except (ValueError, KeyError, TypeError) as e:

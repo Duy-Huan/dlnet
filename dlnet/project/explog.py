@@ -74,14 +74,17 @@ def parse_row(line: str) -> dict[str, str] | None:
     return dict(zip(COLUMNS, cells, strict=True))
 
 
+def _is_header(line: str) -> bool:
+    try:
+        return _cells(line) == list(COLUMNS)
+    except LogError:  # a note or a drawing above the table may start with `|`
+        return False
+
+
 def split(text: str) -> tuple[list[str], list[dict[str, str]], list[str]]:
     """`(lines before the table, rows, lines after the table)`; `LogError` when malformed."""
     lines = text.splitlines()
-    start = None
-    for i, line in enumerate(lines):
-        if line.lstrip().startswith("|") and _cells(line) == list(COLUMNS):
-            start = i
-            break
+    start = next((i for i, line in enumerate(lines) if _is_header(line)), None)
     if start is None:
         raise LogError("experiments/LOG.md has no table with the columns " + ", ".join(COLUMNS))
     sep = lines[start + 1] if start + 1 < len(lines) else ""

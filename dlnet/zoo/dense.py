@@ -37,6 +37,25 @@ def resize(x, size, mode="bilinear", align_corners=False):
     return F.interpolate(x, size=tuple(size), mode=mode, align_corners=align_corners)
 
 
+def make_divisible(v, divisor=8, min_value=None, round_limit=0.9):
+    """timm.layers.helpers.make_divisible (torchvision models/_utils._make_divisible)."""
+    min_value = min_value or divisor
+    new_v = max(min_value, int(v + divisor / 2) // divisor * divisor)
+    if new_v < round_limit * v:
+        new_v += divisor
+    return new_v
+
+
+class GroupNorm(nn.GroupNorm):
+    """nn.GroupNorm that also takes one sample with one value per group (a 1 x 1 map).
+
+    `F.group_norm` refuses that input as if the statistics came from the batch; they do not, and the
+    same sample inside a larger batch is accepted. The arithmetic is torch.group_norm, unchanged."""
+
+    def forward(self, x):
+        return torch.group_norm(x, self.num_groups, self.weight, self.bias, self.eps)
+
+
 # --------------------------------------------------------------------- smp base modules
 
 
@@ -164,7 +183,7 @@ class GNReLU(nn.Module):
     def __init__(self, i, o):
         super().__init__()
         self.block = nn.Sequential(
-            nn.Conv2d(i, o, 3, 1, 1, bias=False), nn.GroupNorm(math.gcd(32, o), o), nn.ReLU()
+            nn.Conv2d(i, o, 3, 1, 1, bias=False), GroupNorm(math.gcd(32, o), o), nn.ReLU()
         )
 
     def forward(self, x, size=None):

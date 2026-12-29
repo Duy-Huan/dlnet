@@ -41,7 +41,7 @@ from torch.nn import functional as F
 
 from .core import op
 from .ops_basic import act
-from .ops_domain import SeriesDecomp
+from .ops_domain import SeriesDecomp, check_moving_avg
 from .ops_graph import GraphLayer, _feat, renormalize
 
 # ----------------------------------------------------------------------------- time series
@@ -80,6 +80,7 @@ class DLinear(nn.Module):
 @op("dlinear", "ser", space={"moving_avg": [25, 5, 13], "individual": [0, 1]}, tags={"block"},
     source="thuml/Time-Series-Library models/DLinear.py encoder (Zeng et al., AAAI 2023)")  # fmt: skip
 def _dlinear(dims, kind, moving_avg, individual):
+    check_moving_avg("dlinear", moving_avg)
     return DLinear(dims[0], dims[1], moving_avg, bool(individual))
 
 

@@ -208,6 +208,8 @@ def create_release(
     notes: str = "",
 ) -> dict[str, Any]:
     """Create a GitHub release for `tag`."""
+    if tag.startswith("-"):
+        raise GhError(f"{tag!r} is not a valid tag: it must not start with '-'")
     args = ["release", "create", tag, "--title", title or tag, "--notes", notes]
     res = run_gh(args, cwd=repo)
     return {"tag": tag, "title": title or tag, "output": (res.stdout + res.stderr).strip()}

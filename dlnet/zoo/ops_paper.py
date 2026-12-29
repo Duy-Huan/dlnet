@@ -11,7 +11,7 @@ from __future__ import annotations
 from torch import nn
 
 from .core import ND, op
-from .ops_basic import CONV
+from .ops_basic import AVGP, CONV, MAXP
 
 
 @op("conv", ("ser", "map", "vol", "nd"), space={"out": [16, 32, 64], "k": [3, 1, 5, 7], "s": [1, 2], "pad": ["same", 0, 1],
@@ -21,8 +21,6 @@ from .ops_basic import CONV
 def _conv(dims, kind, out, k, s, pad, groups, dilation, bias, padding_mode):
     """A plain convolution: no norm, no activation. k / s / pad / dilation: one value, or one per
     axis. pad "same" = dilation * (k - 1) // 2 per axis; padding_mode as torch.nn."""
-    from .ops_prim import nd_of, tup
-
     n = nd_of(kind, dims)
     c = dims[0]
     g = c if groups == "depthwise" else int(groups)
@@ -48,8 +46,6 @@ def _linear(dims, kind, out, bias):
     tags={"primitive"}, source="torch.nn.MaxPool1d/2d/3d, for paper cards")  # fmt: skip
 def _maxpool(dims, kind, k, s, pad, ceil):
     """Max pooling exactly as torch.nn writes it (kernel, stride, padding, ceil_mode)."""
-    from .ops_basic import MAXP
-
     return MAXP[ND[kind]](k, s, pad, ceil_mode=bool(ceil))
 
 
@@ -57,6 +53,9 @@ def _maxpool(dims, kind, k, s, pad, ceil):
     tags={"primitive"}, source="torch.nn.AvgPool1d/2d/3d, for paper cards")  # fmt: skip
 def _avgpool(dims, kind, k, s, pad, ceil):
     """Average pooling exactly as torch.nn writes it (kernel, stride, padding, ceil_mode)."""
-    from .ops_basic import AVGP
-
     return AVGP[ND[kind]](k, s, pad, ceil_mode=bool(ceil))
+
+
+# At the end: the import registers the ops of ops_prim, and the registration order is part of the
+# zoo listing. (Inside `_conv` it would keep `dlnet vendor add nn.conv` from copying the block.)
+from .ops_prim import nd_of, tup

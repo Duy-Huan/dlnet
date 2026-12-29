@@ -121,7 +121,7 @@ def report_shape() -> dict[str, Any]:
         "id": "E012", "ok": False, "scope": "validate", "branch": "dlnet/exp/E012-x", "target": "main",
         "head": "sha", "target_tip": "sha", "metric": "val_acc", "mode": "max",
         "baseline": {"id": "E007", "source": "best_on_main", "score": 0.9, "best_id": "E007",
-                     "best_score": 0.9},
+                     "best_score": 0.9, "unscored": []},
         "verdict": {"verdict": "better", "words": "better", "n": 3, "seeds": [1, 2, 3],
                     "mean_exp": 0.92, "mean_baseline": 0.9, "delta": 0.02, "p": 0.01,
                     "p_adj": 0.01, "noise": 0.005, "reason": "", "test": {}},
@@ -559,6 +559,12 @@ def _notes(part: dict[str, Any], count: int) -> list[str]:
             f"result on main is {base['best_id']} {base['best_score']:.4f}. A claim made against a "
             "baseline that is not the best one reads 'better than that baseline', not 'better than "
             "the project's best'."
+        )
+    if base and base.get("unscored"):
+        notes.append(
+            f"Not compared, no value found: {', '.join(base['unscored'])} on main finished without a "
+            "number of this metric in its log row, and its runs are not on this computer. If one of "
+            "them is better, main has a better result than the baseline above."
         )
     if count > 1:
         notes.append(

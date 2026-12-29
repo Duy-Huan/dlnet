@@ -25,6 +25,77 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - **Run page (BUG-271)** opens when `leaderboard.json` is broken.
 - **`dlnet chat --exp` (BUG-272)** no longer says that `ask` only reads when the chat was saved with a level that may edit.
 - **Toolbox tree (BUG-273)**: opening a domain keeps the keyboard focus on it.
+- **`dlnet trials train` and `dlnet sweep run` take the default output of `dlnet design` again (BUG-157)**: a package outside `runs/` (`dlnet_out/top1_*`) may be trained from a terminal. The MCP server, the dashboard and every job they start still refuse it, and the export manifest is checked for everybody.
+- **`dlnet exp merge` and `close` archive the runs that were judged (BUG-155)**: a refused or failed `close` leaves no copy in `runs/archive`, and older files there no longer stay in place of the new runs; they are moved to `runs/archive/<ID>.old-<time>` and the command says so.
+- **The merge gate sees the best experiment of main when its runs are not on this computer (BUG-156)**: it reads the number from the log row that `exp merge` writes, and names finished rows without a number.
+- **`dlnet exp close` refuses a worktree on a detached HEAD whose commits no branch holds (BUG-161)**: they were lost with the folder.
+- **`dlnet exp merge --tag` works when git is set to sign tags (BUG-175).**
+- **An experiment run with `"metrics": null` no longer breaks `exp status`, `exp validate` and the experiments table (BUG-171).**
+- **A training in a folder with `mcp` in its path counts as running for `exp update` and `exp merge` (BUG-173).**
+- **Two registered projects of one name are refused with their paths instead of guessed (BUG-170).**
+- **Sweeps and deleted trials (BUG-158, BUG-159)**: a deleted trial frees its slot; `sweep cancel` stops every trial that still runs; `sweep promote` works after a trial was deleted.
+- **`dlnet sweep promote` says when better weights were kept (BUG-172).**
+- **A Colab trial whose last metrics could not be fetched is `failed` (BUG-160)**, after three tries; it succeeded with part of its curve.
+- **Weights of an earlier design are not promoted into a package that was designed again (BUG-162).**
+- **Two `resume` requests at once start one training (BUG-163).**
+- **SIGTERM or a closed terminal stops the training of `dlnet trials` and `dlnet sweep` (BUG-164)**; under `nohup` it goes on.
+- **`trials clone` keeps the hyperparameters of its trial (BUG-166)**, also after a sweep promoted others into the package.
+- **`trials train` refuses values that cannot train, such as `--epochs 0` (BUG-174).**
+- **A job, a trial or an agent claim of a process that is gone is not kept alive by another process with the same id (BUG-167, BUG-168).** Records written by 2.19.1 or older do not have the start of the process and behave as before.
+- **The stored MLflow sign-in is not sent to another server named by `MLFLOW_TRACKING_URI` (BUG-169)**, nor mixed with a user or token from the environment.
+- **An unreadable `trial.json` or `sweep.json` gives an error that says what to do (BUG-176)**, and `trials delete` can remove such a trial.
+- **Agents and `main` (BUG-218)**: in an agent session `dlnet git stash --op save|drop`, `branch --op switch --stash`, the dashboard's Revert, and the removal of a worktree that is on the protected branch are refused on `main`; a stash made on `main` cannot be dropped or popped from an experiment worktree.
+- **Git options in a name (BUG-219)**: a revision, branch, tag or remote that starts with `-` is refused everywhere (`dlnet git diff --rev=--output=FILE`, also from the dashboard's Commands page, wrote a file of your choice).
+- **File names are literal (BUG-220)**: commit, revert, diff, resolve and `project check` on `a[1].txt` no longer reach `a1.txt`; names with `*`, `?` or a leading `:` work.
+- **Scratch runs stay out of the mean (BUG-221)**: the result in `experiments/LOG.md` no longer averages `--allow-dirty` runs with clean runs of the same commit. New projects get the fix; in an existing one copy `dlnet/project/runinfo.py` over `src/<pkg>/lib/runinfo.py`.
+- **`dlnet git resolve` and headings (BUG-222)**: a line of `=` characters in the file (an underlined heading) is no longer taken for the marker between the two sides.
+- **Push of a branch that is not checked out (BUG-224)**: upstream, ahead / behind and the first-push check are those of the branch that is pushed.
+- **`dlnet version restore` loses nothing (BUG-225)**: the new commit is made before a file is touched, and the restore refuses when uncommitted or ignored files are in the way, also with `--no-backup`.
+- **Project check and Git LFS (BUG-226)**: a large file tracked by Git LFS is no longer an error (one that was added without Git LFS installed still is); symbolic links are not followed.
+- **`dlnet project promote` overwrites nothing of yours (BUG-227)**: files that were there before, copies edited in the project, and another lab with the same name are refused.
+- **`examples/prepare_data.py` (BUG-228)**: a download is checked before it enters the cache, and a wrong file in the cache is downloaded again.
+- **Remotes in a folder with spaces (BUG-229)** are found again, so `dlnet git push` works.
+- **Quotes and line breaks in file names (BUG-230)** no longer break the conflict list, the branch comparison and the files of a commit.
+- **`dlnet git branch --op switch --stash` (BUG-231)** checks the branch first and puts the stash back when git refuses the switch; a file name given as the branch no longer reverts that file.
+- **Notebook sync (BUG-232)**: `example.ipynb` keeps the outputs of the cells whose code did not change; a `# %%` line inside a triple-quoted string no longer splits the cell; `# %% [raw]` cells stay raw.
+- **Quotes in a project name (BUG-234)** no longer write a broken `pyproject.toml` and `__init__.py`.
+- **`dlnet project check` (BUG-235)** accepts `splits.json` with stored indices and no fractions (so does the project's own test), and reports a broken `manifest.json` or `run.json` instead of stopping with a traceback.
+- **`dlnet worktree` (BUG-236)**: `add` inside a linked worktree puts the new one under the primary checkout; `remove` works when the folder is gone already.
+- **`dlnet skills install --force` (BUG-237)** replaces a file or a dead link that has the name of a skill; `SKILL.md` with Windows line ends is read.
+- **Dashboard, Git page (BUG-238)**: reverting a file that is in no commit yet unstages it and keeps it on disk (it was deleted, or failed in a new repository); a merge commit shows its files and diff.
+- **`experiments/LOG.md` (BUG-239)**: a line that starts with `|` above the table is text, not an error.
+- **`dlnet example open --git` (BUG-240)** ignores `.env` and `.dlnet/worktree/`.
+- **`dlnet project new --template bare` (BUG-241)** refuses to overwrite files of a folder that is not empty; a folder with other files is still taken.
+- **TabM predicts several regression targets and multilabel data (BUG-242)**: `tabm`, `tabm_plr`, `tabm_mini` and `tabm_packed` treated every output wider than one as class scores and returned log probabilities, so on such data their predictions were never above 0 (R^2 below 0, F1 = 0) however well they had trained. The members are now combined as in the official code: the mean of the predictions for regression, the mean of the probabilities for classification, per label for multilabel. **The scores of these families on several targets and on multilabel data change; run the design again**: packages exported before keep the old code. One target and classification are unchanged.
+- **Networks under automatic mixed precision (BUG-243, BUG-249, BUG-250)**: `tcl` no longer fails on a GPU; Swin V2 windows on an image whose side is not a multiple of the window, SGFormer, AGNN, `escort` and `normalize` no longer give NaN for zero vectors in float16; attention over graph neighbours keeps its weights for very negative scores.
+- **Networks cast with `.half()` or `.double()` (BUG-244, BUG-245, BUG-246, BUG-248)**: the diffusion networks, `gat`, the Fourier ops (`afno`, `spectral_conv`, `global_filter`, `spectral_gf`), Mamba-3 and MambaVision run in these dtypes.
+- **`dlnet/tensor.py` on integer and float16 data (BUG-247)**: singular values of uint8 / int16 / uint16 tensors were wrong (the product wrapped around), float16 raised, and a zero tensor got ranks above its shape.
+- **SGFormer on a graph with one node (BUG-251)** no longer gives NaN when query and key are opposite.
+- **Tensor-LoRA (BUG-252)**: `rank` or `n` below 1 is refused with a message, and a model that was adapted twice can be merged.
+- **Specs that cannot train are refused when they are built, with the reason (BUG-253, BUG-254, BUG-255)**: `sdta_block` with one scale, `gated_cnn_block` without a convolution channel, an even `moving_avg` in `dlinear` and `timemixer`, an odd `d_model` in `timexer`, `spectral_conv` and `fno_block` on an axis of length 1 that is not the last, `moe` with top-0 routing, `res` with `drop_path` outside [0, 1). `upsample` takes a `size` next to a list as `scale`, a static `squeeze` needs no axis, a causal convolution of width 1 is applied, and the pair indices of `pair_dots` and `fm_interaction` move to the GPU with the network.
+- **`fused_mbconv` with `expand: 1` and the MobileNetV3 form of `mbconv` follow the original code (BUG-294, BUG-295, BUG-298)**: without expansion, `fused_mbconv` now has the width `out` of the spec (it kept the input width) and the residual connection at stride 1 with equal widths, as torchvision `FusedMBConv`; the squeeze layer of `mbconv` with `act: hswish, se: 1` has `_make_divisible(expanded // 4, 8)` channels (for example 24 instead of 16 for 72 expanded channels). **A saved spec with such a block that is built again gives the corrected network, so its scores change and, where a width changes, old weights do not fit.** Exported packages carry their own `model.py` and keep working with their weights.
+- **Vision and HSI ops in float16 (BUG-296, BUG-300)**: `efficientvit_block` no longer gives NaN and "training diverged" with `--amp fp16`; an all-zero tile no longer gives NaN in `spectral_msab`, the CST and fusion attention and the load of the mixture-of-experts layer.
+- **One sample on a 1 x 1 map (BUG-297)**: networks with group normalisation (`norm: group`, `segres_block`, the `fpn` decoder, MambaHSI) predict a single sample instead of raising.
+- **`fahm` gets a SynFlow score (BUG-299)**, and `rope_vit_block` with `mode: axial` keeps its positions after `model.to(dtype)` **(BUG-301)**.
+- **`hsi.fcls`** returns the constrained optimum (an endmember that was removed can enter again), does not depend on the unit of the cube, and gives NaN for a no-data pixel (BUG-199).
+- **`hsi.nfindr`** finds the same pixels whatever the unit of the cube, also with many endmembers or a repeated background spectrum (BUG-202).
+- **`dlnet paper import`** no longer drops options of torch functions (`alpha`, `dilation`, `divisor_override`, positional `unbiased`, `inplace`, ...): it keeps them or names the one a card cannot express (`antialias`, `dtype`, attention masks, a learned initial state, ...); paired index lists are refused (BUG-200, BUG-201).
+- **`dlnet paper import`** keeps shared weights shared (`F.linear` / `F.conv`, `nn.MultiheadAttention`, a layer reused as the head), and reads `forward(x, mask=None)`, sizes in computed weights, constants whose first axis is 2, `swapaxes(axis0=...)` and 0-d parameters (BUG-205, BUG-206, BUG-210, BUG-215).
+- **`dlnet paper build`** works for cards with `static` nodes, constants in `<card>.constants.npz` and window partitions, and the diagram draws every node of a card (BUG-203, BUG-204).
+- **`official.stub_modules`**: exported level-A packages accept `from <stub> import X`; a model that uses a stubbed name at run time gets an error with that name instead of None; drafts keep `official.method` (BUG-207).
+- **`dlnet vendor`**: `nn.conv`, `nn.maxpool` and `nn.avgpool` can be copied; `vendor check` reports an import of a function's local variable (BUG-208, BUG-216).
+- **`hsi` toolbox**: `pca` / `pansharpen_pca` / `slic` with fewer pixels than bands, `resample_bands` with one band or a far target, `colorize` and `band_selection` with NaN pixels, `mnf` on two pixels, the `wavelengths` check of `spectral_index`, the merge weights of `isodata` after a split (BUG-209, BUG-213, BUG-214, BUG-217).
+- **Plots and LaTeX**: diagnostic plots take NumPy arrays (float32 included); a failed reference or a NaN score no longer breaks `paired_difference` and `dlnet latex`; `\label` holds safe characters only (BUG-211, BUG-212).
+- **Forecasting several channels, and one step of one channel (BUG-136)**: every channel's targets are scaled on their own; one mean and std for all of them left the networks nothing to learn when the channels have different levels (temperature beside pressure). With `--horizon 1` and one channel the loss and the scores compared every forecast with every target. Forecasting scores of older versions with several channels, or with one step of one channel, should be repeated.
+- **Numbers on a high level (BUG-137, BUG-143)**: arrays are centred before they become 32-bit numbers, in the search and in `predict.py`: a point cloud in map coordinates lost its shape. The mean and std of long series and large point sets are summed in 64 bits.
+- **`--group-key` keeps groups whole for images, masks, series, graphs and interactions too (BUG-138)**; it was ignored in silence there. Kinds without a split by groups refuse it. Group ids with NaN or of another length than the samples are refused (BUG-148).
+- **`--degrade gauss` at even scales is no longer half a pixel off (BUG-139)**: the interpolation references were scored on a shifted image. Scores of `--degrade gauss` at even scales (2, 4, ...) change and cannot be compared with older ones; odd scales and `bicubic` give the same numbers as before.
+- **Data files read wrongly without a word**: a graph file without `A` (BUG-140), `--y-key` on a file routed to the autoencoder (BUG-141), complex arrays (BUG-149) are refused; channels-first audio and point sets are asked about (BUG-142); labels and texts stored as byte strings are read as text, where `train.py` crashed after the training (BUG-145).
+- **The ranking metric no longer depends on the code of a class that is missing from training (BUG-144)**: such data are ranked by balanced accuracy.
+- **Text designs with `--cv-splits` (BUG-146)**: all splits train a network of the same embedding size; some runs were lost to an `IndexError`.
+- **Hyperspectral packages remember `--cube-key` and `--gt-key` (BUG-147)**: `predict.py` could not read a file with several cubes.
+- **The multilinear rank in the profile of a hyperspectral scene (BUG-318)** was too low for a small signal on a large offset (rank 1 instead of 3); a constant scene no longer divides by zero.
+- **Messages instead of tracebacks**: a `--task` that does not fit the target (BUG-150), impossible `--frac`, `--block-size`, `--pca`, `--lookback`, `--horizon` (BUG-151), masks with one class, none, or a trailing axis of 1, which is now read (BUG-152). The warning about a guessed task comes for every kind of data (BUG-154).
 
 ## [2.19.1] - 2026-12-27
 

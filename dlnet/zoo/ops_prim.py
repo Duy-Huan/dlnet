@@ -347,7 +347,7 @@ def _upsample(dims, kind, scale, size, mode, align_corners):
     sz = tuple(size) if isinstance(size, list | tuple) else size
     sc = (
         tuple(float(x) for x in scale)
-        if isinstance(scale, list | tuple)
+        if isinstance(scale, list | tuple) and not sz
         else (None if scale is None or sz else float(scale))
     )
     return nn.Upsample(size=sz, scale_factor=sc, mode=mode, align_corners=align_corners)

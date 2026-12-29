@@ -14,7 +14,7 @@ import numpy as np
 from .. import array_data, core, profile, reference, threads, zoo
 from ..cli_util import CliError
 from ..zoo import families as recipes
-from . import DomainPlugin
+from . import DomainPlugin, pick_task
 
 HERE = Path(__file__).parent.parent
 
@@ -92,7 +92,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--data", required=True)
 ap.add_argument("--x-key", default=cfg["data"]["x_key"])
 ap.add_argument("--y-key", default=cfg["data"]["y_key"])
-ap.add_argument("--group-key", default=cfg["data"].get("group_key"), help="[audio] array naming the recording of each window")
+ap.add_argument("--group-key", default=cfg["data"].get("group_key"), help="array naming the group (recording, patient) of each sample: the split keeps groups whole")
 ap.add_argument("--epochs", type=int, default=cfg["recipe"]["epochs"])
 ap.add_argument("--seed", type=int, default=0)
 ap.add_argument("--device", default="auto", help="auto | cpu | cuda | cuda:1 | mps")
@@ -116,6 +116,8 @@ core.report_final(tr)
 core.save_artifacts(model, data, HERE)
 print(f"saved {HERE / 'model.pt'} and preprocess.json; predict with: python predict.py --data <new file>")
 '''
+
+GRAPH_TRAIN_PY = TRAIN_PY.replace("X, y = array_data.load(", "X, y = array_data.load_graph(")
 
 TEST_PY = """import json
 from pathlib import Path
@@ -256,6 +258,7 @@ class ArrayPlugin(DomainPlugin):
     """Shared code of the image and time-series plugins."""
 
     kind = ""
+    splits_groups = True
     families: tuple[str, ...] = ()
     model_file = HERE / "zoo_model.py"
     extra_files: ClassVar[dict[str, Path]] = {"array_data.py": HERE / "array_data.py"}
@@ -280,6 +283,11 @@ class ArrayPlugin(DomainPlugin):
         except argparse.ArgumentError:
             pass
 
+    def _groups(self, args):
+        """(ids of `--group-key` or None, the entry of config.yaml that names them)."""
+        key = getattr(args, "group_key", None)
+        return array_data.load_groups(args.data, key), {"group_key": key} if key else {}
+
     def detect(self, path):
         if not str(path).lower().endswith(".npz"):
             return 0.0
@@ -297,13 +305,11 @@ class ArrayPlugin(DomainPlugin):
     def prepare(self, args):
         x_key, y_key = getattr(args, "x_key", None), getattr(args, "y_key", None)
         X, y = array_data.load(args.data, x_key, y_key)
-        asked = getattr(args, "task", "auto")
-        task = core.detect_task(y, labels=True) if asked == "auto" else asked
-        d = array_data.build(X, y, self.kind, task, seed=args.seed)
-        note = core.task_note(y, task) if asked == "auto" else None
-        if note:
-            d.setdefault("warnings", []).append(note)
-        d["keys"] = {"x_key": x_key or "X", "y_key": y_key or "y"}
+        task, notes = pick_task(y, args, labels=True)
+        groups, named = self._groups(args)
+        d = array_data.build(X, y, self.kind, task, seed=args.seed, groups=groups)
+        d["warnings"] = notes
+        d["keys"] = {"x_key": x_key or "X", "y_key": y_key or "y", **named}
         return d
 
     def profile(self, data):
@@ -382,6 +388,7 @@ class GraphClassificationPlugin(ArrayPlugin):
     name, kind, domain = "graph", "graph", "graph"
     split_unit = "whole graph"
     families = recipes.GRAPH
+    train_template = GRAPH_TRAIN_PY
 
     def detect(self, path):
         if not str(path).lower().endswith(".npz"):
@@ -401,16 +408,17 @@ class GraphClassificationPlugin(ArrayPlugin):
         return "graph", tuple(data["shape"]), "cls"
 
     def prepare(self, args):
-        X, y = array_data.load(
+        X, y = array_data.load_graph(
             args.data, getattr(args, "x_key", None), getattr(args, "y_key", None)
         )
-        task = getattr(args, "task", "auto")
-        d = array_data.build_graph(
-            X, y, core.detect_task(y, labels=True) if task == "auto" else task, seed=args.seed
-        )
+        task, notes = pick_task(y, args, labels=True)
+        groups, named = self._groups(args)
+        d = array_data.build_graph(X, y, task, seed=args.seed, groups=groups)
+        d["warnings"] = notes
         d["keys"] = {
             "x_key": getattr(args, "x_key", None) or "X",
             "y_key": getattr(args, "y_key", None) or "y",
+            **named,
         }
         return d
 
@@ -449,11 +457,11 @@ class RecommendationPlugin(ArrayPlugin):
     def prepare(self, args):
         xk = getattr(args, "x_key", None) or "ids"
         X, y = array_data.load(args.data, xk, getattr(args, "y_key", None))
-        task = getattr(args, "task", "auto")
-        d = array_data.build_ids(
-            X, y, core.detect_task(y, labels=True) if task == "auto" else task, seed=args.seed
-        )
-        d["keys"] = {"x_key": xk, "y_key": getattr(args, "y_key", None) or "y"}
+        task, notes = pick_task(y, args, labels=True)
+        groups, named = self._groups(args)
+        d = array_data.build_ids(X, y, task, seed=args.seed, groups=groups)
+        d["warnings"] = notes
+        d["keys"] = {"x_key": xk, "y_key": getattr(args, "y_key", None) or "y", **named}
         return d
 
     def profile(self, data):
@@ -472,6 +480,7 @@ class ImageReconstructionPlugin(ArrayPlugin):
     """Autoencoders and variational autoencoders: .npz with images X only. Metric: reconstruction MSE (and PSNR)."""
 
     name, kind, domain = "image_reconstruction", "reconstruction", "reconstruction"
+    splits_groups = False
     families = recipes.RECONSTRUCTION
     train_template, test_template = RECON_TRAIN_PY, RECON_TEST_PY
     metric_keys: tuple[str, ...] = ("mse", "psnr")
@@ -493,6 +502,12 @@ class ImageReconstructionPlugin(ArrayPlugin):
 
     def prepare(self, args):
         xk = getattr(args, "x_key", None)
+        if yk := getattr(args, "y_key", None):
+            raise CliError(
+                f"--y-key {yk}: an autoencoder reads no labels; to learn them add --plugin "
+                "image_classification, timeseries or image_segmentation",
+                error_id="E-OPTION-VALUE",
+            )
         d = array_data.build_reconstruction(array_data.load_x(args.data, xk), seed=args.seed)
         d["keys"] = {"x_key": xk or "X"}
         return d
@@ -580,8 +595,9 @@ class ImageSegmentationPlugin(ArrayPlugin):
                 f"segmentation needs masks y of shape (N, H, W), got {y.shape}",
                 error_id="E-DATA-SHAPE",
             )
-        d = array_data.build_segmentation(X, y, seed=args.seed)
-        d["keys"] = {"x_key": x_key or "X", "y_key": y_key or "y"}
+        groups, named = self._groups(args)
+        d = array_data.build_segmentation(X, y, seed=args.seed, groups=groups)
+        d["keys"] = {"x_key": x_key or "X", "y_key": y_key or "y", **named}
         return d
 
     def profile(self, data):

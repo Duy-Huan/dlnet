@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import dataclasses
 import io
 import json
 import re
@@ -24,7 +25,6 @@ pytest.importorskip("torch")
 import torch
 
 from dlnet import cli, toolbox
-from dlnet.cli_util import CliError
 from dlnet.toolbox import crosscheck
 from dlnet.toolbox import nn as tbnn
 from dlnet.toolbox.registry import Registry
@@ -34,8 +34,6 @@ from dlnet.zoo.core import OPS, OpDef
 
 ROOT = Path(__file__).resolve().parent.parent
 NAMES = sorted(OPS)
-# ops `dlnet vendor add` refuses, with the reason: they import another DLNet module inside the body
-REFUSED = {"avgpool", "conv", "maxpool"}
 
 
 def _entries() -> dict[str, toolbox.ToolboxEntry]:
@@ -361,25 +359,33 @@ def test_missing_data_file_means_not_cross_checked(monkeypatch, tmp_path):
 @pytest.fixture(scope="module")
 def vendored(tmp_path_factory):
     project = tmp_path_factory.mktemp("nn_project")
-    names = [n for n in NAMES if n not in REFUSED]
-    add(project, [f"nn.{n}" for n in names])
-    return project, names
+    add(project, [f"nn.{n}" for n in NAMES])
+    return project, NAMES
 
 
-def test_every_op_but_the_refused_vendors_and_the_refusals_are_the_known_three():
-    state = {n: e.details()["vendorable"] for n, e in _entries().items()}
-    assert {tbnn.short(n) for n, ok in state.items() if not ok} == REFUSED
+def test_every_op_vendors():
+    assert not [n for n, e in _entries().items() if not e.details()["vendorable"]]
 
 
-def test_a_refused_op_fails_with_a_clear_error_and_writes_nothing(tmp_path, capsys):
-    with pytest.raises(VendorError, match="relative import inside its body"):
-        add(tmp_path, ["nn.conv"])
-    assert not (tmp_path / "lib").exists()
-    with pytest.raises(CliError, match="relative import"):
-        cli.main(["vendor", "add", "nn.maxpool", "--project", str(tmp_path)])
+def test_a_refused_op_fails_with_a_clear_error_and_writes_nothing(tmp_path, monkeypatch):
+    from dlnet.vendor import closure
+
     with pytest.raises(VendorError, match="no zoo op"):
         add(tmp_path, ["nn.no_such_block"])
-    assert "Cannot be vendored" in tbnn.describe_entry(toolbox.get("nn.avgpool"))
+    # no op is refused any more (BUG-208): a zoo function that would be, under the name of one
+    real = closure.resolve_target
+
+    def resolve(name, project_dir=None):
+        return dataclasses.replace(real(name), module="dlnet.zoo.core", symbol="_graph")
+
+    monkeypatch.setattr(closure, "resolve_target", resolve)
+    entry = tbnn.entry_for("avgpool")
+    assert "Cannot be vendored: dlnet.zoo.core._graph has a relative import inside its body" in (
+        tbnn.describe_entry(entry)
+    )
+    with pytest.raises(VendorError, match="relative import inside its body"):
+        closure.build_closure([resolve("nn.avgpool")])
+    assert not (tmp_path / "lib").exists()
 
 
 def test_vendored_files_import_only_torch_and_the_standard_library(vendored):

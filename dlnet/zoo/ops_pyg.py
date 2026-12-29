@@ -23,6 +23,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from .core import op
+from .numeric import masked_softmax, normalize, safe_eps
 from .ops_graph import GraphLayer, _feat
 
 
@@ -32,7 +33,7 @@ def sym_norm(a, self_loops=False):
         a = a * (1 - torch.eye(a.shape[-1], device=a.device, dtype=a.dtype))
         a = a + torch.eye(a.shape[-1], device=a.device, dtype=a.dtype)
     d = a.sum(-1)
-    d = torch.where(d > 0, d.clamp_min(1e-12).pow(-0.5), torch.zeros_like(d))
+    d = torch.where(d > 0, d.clamp_min(safe_eps(d)).pow(-0.5), torch.zeros_like(d))
     return d.unsqueeze(-1) * a * d.unsqueeze(-2)
 
 
@@ -41,13 +42,6 @@ def _neighbours(a, self_loops=False):
     if self_loops:
         mask = mask | torch.eye(a.shape[-1], device=a.device, dtype=torch.bool)
     return mask
-
-
-def _masked_softmax(e, mask, dim):
-    """Softmax over the masked entries; a row without any entry gives zeros (PyG: empty sum)."""
-    fill = torch.finfo(e.dtype).min / 2 if e.is_floating_point() else -1e30
-    w = torch.softmax(e.masked_fill(~mask, fill), dim=dim)
-    return w * mask
 
 
 class ChebConv(GraphLayer):
@@ -177,7 +171,7 @@ class TransformerConv(GraphLayer):
         k = self.lin_key(h).view(b, n, self.heads, self.c)
         v = self.lin_value(h).view(b, n, self.heads, self.c)
         e = torch.einsum("bihc,bjhc->bijh", q, k) / self.c**0.5
-        alpha = _masked_softmax(e, _neighbours(a).unsqueeze(-1), 2)
+        alpha = masked_softmax(e, _neighbours(a).unsqueeze(-1), 2)
         out = torch.einsum("bijh,bjhc->bihc", alpha, v)
         out = out.reshape(b, n, -1) if self.concat else out.mean(2)
         skip = self.lin_skip(h)
@@ -240,9 +234,9 @@ class AGNNConv(GraphLayer):
         self.beta = nn.Parameter(torch.ones(1))
 
     def nodes(self, h, a):
-        xn = F.normalize(h, p=2.0, dim=-1)
+        xn = normalize(h)
         e = self.beta * (xn @ xn.transpose(-1, -2))
-        return _masked_softmax(e, _neighbours(a, True), 2) @ h
+        return masked_softmax(e, _neighbours(a, True), 2) @ h
 
 
 class LEConv(GraphLayer):

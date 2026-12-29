@@ -14,6 +14,8 @@ import torch
 from torch import nn
 
 from .core import ND, op
+from .dense import GroupNorm
+from .numeric import at_least_float32
 
 CONV = {1: nn.Conv1d, 2: nn.Conv2d, 3: nn.Conv3d}
 BN = {1: nn.BatchNorm1d, 2: nn.BatchNorm2d, 3: nn.BatchNorm3d}
@@ -31,8 +33,8 @@ class Escort(nn.Module):
     """
 
     def forward(self, x):
-        n = x.square()
-        return n / (n.sum(1, keepdim=True) + 1e-8)
+        n = at_least_float32(x).square()  # float16 holds neither the square of 300 nor 1e-8
+        return (n / (n.sum(1, keepdim=True) + 1e-8)).to(x.dtype)
 
 
 ACTS: dict[str, Callable[[], nn.Module]] = {
@@ -81,10 +83,10 @@ def norm_layer(kind, c, name):
     if name == "batch":
         return BN[nd](c)
     if name == "layer":
-        return nn.GroupNorm(1, c)
+        return GroupNorm(1, c)
     if name == "group":
         g = next(g for g in (8, 4, 2, 1) if c % g == 0)
-        return nn.GroupNorm(g, c)
+        return GroupNorm(g, c)
     if name == "frn":
         return FRN(c, nd)
     raise ValueError(f"unknown norm {name!r}")

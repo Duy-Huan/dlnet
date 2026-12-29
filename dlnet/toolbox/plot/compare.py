@@ -560,7 +560,7 @@ def seed_variance(
     models: list[dict[str, Any]] = []
     all_vals: list[float] = []
     for name, raw in scores_by_model.items():
-        if not raw:
+        if len(raw) == 0:
             raise ValueError(f"model {name!r} needs at least one score")
         vals = [float(x) for x in raw]
         all_vals.extend(vals)
@@ -806,7 +806,7 @@ def learning_curves(
     series_list: list[tuple[str, list[float], list[float]]] = []
     payload_series: list[dict[str, Any]] = []
     for name, pts in curves.items():
-        if not pts:
+        if len(pts) == 0:
             raise ValueError(f"curve {name!r} needs at least one (epoch, value) point")
         ordered = sorted((float(e), float(v)) for e, v in pts)
         xs = [e for e, _ in ordered]
@@ -847,7 +847,7 @@ def budget_vs_score(
     series_list: list[tuple[str, list[float], list[float]]] = []
     payload_series: list[dict[str, Any]] = []
     for name, pts in series.items():
-        if not pts:
+        if len(pts) == 0:
             raise ValueError(f"series {name!r} needs at least one (budget, score) point")
         ordered = sorted((float(b), float(v)) for b, v in pts)
         xs = [b for b, _ in ordered]

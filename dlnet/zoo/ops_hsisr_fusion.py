@@ -29,6 +29,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from .core import op
+from .numeric import normalize
 
 FUSION = {"fusion"}
 
@@ -104,7 +105,7 @@ class FuseCrossAttn(nn.Module):
         b, _, h, w = hsi.shape
         q, k, v = (f(x).reshape(b, self.heads, -1, h * w) for f, x in
                    ((self.to_q, hsi), (self.to_k, msi), (self.to_v, msi)))  # fmt: skip
-        q, k = F.normalize(q, dim=-1), F.normalize(k, dim=-1)
+        q, k = normalize(q), normalize(k)
         att = torch.softmax(
             torch.einsum("bhdn,bhen->bhde", q, k) * self.temperature.view(1, -1, 1, 1), -1
         )

@@ -44,6 +44,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from .core import op
+from .numeric import safe_eps
 from .ops_seq import MAMBA_MAX_LEN, RMSNorm, selective_scan
 
 
@@ -370,7 +371,7 @@ def noisy_load(clean, noisy, std, topk_idx, k) -> torch.Tensor:
     kth, k1th = top[:, k - 1 : k], top[:, k : k + 1]
     inside = F.one_hot(topk_idx, n).sum(1).bool()
     threshold = torch.where(inside, k1th, kth)
-    z = (clean - threshold) / std.clamp_min(1e-9)
+    z = (clean - threshold) / std.clamp_min(safe_eps(std, 1e-9))
     return 0.5 * (1 + torch.erf(z / math.sqrt(2)))
 
 

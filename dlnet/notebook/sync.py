@@ -8,6 +8,8 @@ clear `MissingNotebookExtra` error when absent.
 
 from __future__ import annotations
 
+import contextlib
+import difflib
 import importlib
 import re
 import sys
@@ -24,7 +26,7 @@ class MissingNotebookExtra(ImportError):
 
 @dataclass(frozen=True)
 class Cell:
-    cell_type: str  # "code" | "markdown"
+    cell_type: str  # "code" | "markdown" | "raw"
     source: str
 
 
@@ -64,32 +66,61 @@ def _strip_md_line(line: str) -> str:
     return line
 
 
+# what can hold quotes on one line, before a triple quote opens a string over several lines
+_PY_TOKEN = re.compile(r'''"""|\'\'\'|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\#.*''')
+
+
+def _open_string(line: str, quote: str) -> str:
+    """The triple quote of the string that is open after `line`, `""` when none is; `quote` is the
+    one that was open before it."""
+    if not quote and line.lstrip()[:1] in ("%", "!"):  # a notebook magic or a shell line
+        return ""
+    pos = 0
+    while True:
+        if quote:
+            end = re.compile(r"(?:\\.|[^\\])*?" + quote).match(line, pos)
+            if end is None:
+                return quote
+            pos, quote = end.end(), ""
+        token = _PY_TOKEN.search(line, pos)
+        if token is None:
+            return ""
+        pos = token.end()
+        if token[0] in ('"""', "'''"):
+            quote = token[0]
+
+
 def parse_percent(text: str) -> list[Cell]:
-    """Parse a jupytext percent-format Python script into markdown and code cells."""
+    """Parse a jupytext percent-format Python script into markdown, raw and code cells. A `# %%` line
+    inside a triple-quoted string of a code cell is text of that string, as in jupytext."""
     cells: list[Cell] = []
     cur_type: str | None = None
     buf: list[str] = []
+    quote = ""
 
     def flush() -> None:
         if cur_type is None:
             return
         body = "\n".join(buf).strip("\n")
-        if cur_type == "markdown":
+        if cur_type != "code":
             body = "\n".join(_strip_md_line(ln) for ln in body.splitlines())
         if body.strip():
             cells.append(Cell(cur_type, body))
 
     for line in text.splitlines():
-        m = CELL_MARKER.match(line)
+        m = None if quote else CELL_MARKER.match(line)
         if m:
             flush()
             tag = (m.group(1) or "").strip().lower()
-            cur_type = "markdown" if "[markdown]" in tag else "code"
+            named = (kind for kind in ("markdown", "raw") if f"[{kind}]" in tag)
+            cur_type = next(named, "code")
             buf = []
         else:
             if cur_type is None:
                 cur_type = "code"
             buf.append(line)
+            if cur_type == "code":
+                quote = _open_string(line, quote)
     flush()
     return cells
 
@@ -99,8 +130,8 @@ def render_ipynb_from_percent(text: str) -> dict[str, Any]:
     nb_cells: list[dict[str, Any]] = []
     for c in parse_percent(text):
         src = c.source.splitlines(keepends=True)
-        if c.cell_type == "markdown":
-            nb_cells.append({"cell_type": "markdown", "metadata": {}, "source": src})
+        if c.cell_type != "code":
+            nb_cells.append({"cell_type": c.cell_type, "metadata": {}, "source": src})
         else:
             nb_cells.append(
                 {
@@ -122,12 +153,32 @@ def render_ipynb_from_percent(text: str) -> dict[str, Any]:
     }
 
 
+def _keep_outputs(nb: Any, old: Any) -> None:
+    """Give the code cells of `nb` the outputs of the same cells in `old`: same source, in the same
+    order. A cell whose code changed stays without output: the old one is not its result."""
+
+    def keys(book: Any) -> list[tuple[str, str]]:
+        return [(c["cell_type"], "".join(c["source"])) for c in book["cells"]]
+
+    match = difflib.SequenceMatcher(None, keys(old), keys(nb), autojunk=False)
+    for a, b, size in match.get_matching_blocks():
+        pairs = zip(old["cells"][a : a + size], nb["cells"][b : b + size], strict=True)
+        for before, after in pairs:
+            if after["cell_type"] == "code":
+                after["outputs"] = before["outputs"]
+                after["execution_count"] = before["execution_count"]
+
+
 def py_to_ipynb(py_path: str | Path, out_path: str | Path | None = None) -> Path:
-    """Sync a percent-format `example.py` to `example.ipynb` using jupytext + nbformat."""
+    """Sync a percent-format `example.py` to `example.ipynb` using jupytext + nbformat. A notebook
+    that is there already keeps the outputs of the cells whose source did not change."""
     jupytext, nbformat = require_notebook_extra("jupytext", "nbformat")
     src = Path(py_path)
     dst = Path(out_path) if out_path is not None else src.with_suffix(".ipynb")
     nb = jupytext.read(src, fmt="py:percent")
+    if dst.is_file():
+        with contextlib.suppress(ValueError):  # not a notebook (any more): nothing to keep
+            _keep_outputs(nb, nbformat.read(dst, as_version=4))
     nbformat.write(nb, dst)
     return dst
 

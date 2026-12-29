@@ -459,7 +459,14 @@ def population(
     return out
 
 
-INHERITED = ("lr", "wd", "batch", "scale", "diffusion")  # what a child takes over from its parent
+INHERITED = (
+    "lr",
+    "wd",
+    "batch",
+    "scale",
+    "diffusion",
+    "task",
+)  # what a child takes over from its parent
 
 
 def _frame(c):
