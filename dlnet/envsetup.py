@@ -19,6 +19,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -29,6 +30,7 @@ from pathlib import Path
 from . import cli_util
 
 MARKER = "dlnet-env.json"
+STAGING = ".dlnet-new"  # in the env folder: a new torch until it is checked
 PYTORCH_INDEX = "https://download.pytorch.org/whl/"
 # The one table of GPU wheels, newest first: (the CUDA version the driver must run, the wheel tag,
 # the torch version of that build). Checked against download.pytorch.org by
@@ -356,27 +358,27 @@ def setup(wheel: str = "auto", index_url: str | None = None, dry_run: bool = Fal
     if check:
         code, text = _run(pip_cmd(pl, env_dir(), dry_run=True), timeout=300)
         if code != 0:
+            _need_pip(text)
             raise EnvError(f"the index {pl['index']} does not offer torch=={pl['torch']} for this machine "
                            f"({text.strip()[-200:]}); try --wheel with another build")  # fmt: skip
     target = env_dir()
-    target.mkdir(parents=True, exist_ok=True)
     log(
         f"[env] installing torch=={pl['torch']} ({pl['wheel']}) into {target} (a few GB for CUDA; keep this running)"
     )
-    code, text = _run(pip_cmd(pl, target), timeout=3600)
-    if code != 0:
-        raise EnvError("pip failed: " + text.strip()[-400:])
-    after = probe_torch(target)
-    out.update(installed=True, after=after)
-    if pl["gpu_wheel"] and not after.get("available"):
-        raise EnvError(f"torch {after.get('version')} was installed but does not see the device "
-                       f"({after.get('error') or 'torch.cuda.is_available() is False'}): check the driver, and that the "
-                       "container was started with the GPU (podman --device nvidia.com/gpu=all)")  # fmt: skip
-    out["verified"] = _matmul(target) if pl["gpu_wheel"] else True
-    if not out["verified"]:
-        raise EnvError(
-            f"torch {after.get('version')} failed a matrix product on the device: check the driver and GPU build"
-        )
+    new = target / STAGING
+    shutil.rmtree(new, ignore_errors=True)  # of a setup that was killed
+    new.mkdir(parents=True)
+    try:
+        after = _install(pl, new)
+        (target / MARKER).unlink(missing_ok=True)  # while the folders are moved, no DLNet uses it
+        _move_in(new, target)
+    except EnvError as e:
+        if not (target / MARKER).exists():
+            raise
+        raise EnvError(f"{e}. The environment in {target} is still the one from before") from None
+    finally:
+        shutil.rmtree(new, ignore_errors=True)
+    out.update(installed=True, after=after, verified=True)
     (target / MARKER).write_text(json.dumps({"wheel": pl["wheel"], "torch": pl["torch"], "index": pl["index"],
                                              "time": time.time(), "gpus": [g["name"] for g in sc["gpus"]]},
                                             indent=1), encoding="utf-8")  # fmt: skip
@@ -384,6 +386,44 @@ def setup(wheel: str = "auto", index_url: str | None = None, dry_run: bool = Fal
         f"[env] ready: torch {after.get('version')} on {', '.join(after.get('devices') or ['cpu'])}"
     )
     return out
+
+
+def _need_pip(text: str) -> None:
+    """An environment made by uv has no pip: say that, not that the wheel index is wrong."""
+    if "No module named pip" in text:
+        raise EnvError(f"this Python has no pip ({sys.executable}): add it with `{sys.executable} -m ensurepip` "
+                       f"or `uv pip install --python {sys.executable} pip`, then run `dlnet env setup` again")  # fmt: skip
+
+
+def _install(pl: dict, new: Path) -> dict:
+    """Install the planned torch into the empty folder `new`, check it there on the device and return
+    what a fresh Python gets from it. Raises EnvError; the environment in use is not touched."""
+    code, text = _run(pip_cmd(pl, new), timeout=3600)
+    if code != 0:
+        _need_pip(text)
+        raise EnvError("pip failed: " + text.strip()[-400:])
+    after = probe_torch(new)
+    if pl["gpu_wheel"] and not after.get("available"):
+        raise EnvError(f"torch {after.get('version')} was installed but does not see the device "
+                       f"({after.get('error') or 'torch.cuda.is_available() is False'}): check the driver, and that the "
+                       "container was started with the GPU (podman --device nvidia.com/gpu=all)")  # fmt: skip
+    if pl["gpu_wheel"] and not _matmul(new):
+        raise EnvError(
+            f"torch {after.get('version')} failed a matrix product on the device: check the driver and GPU build"
+        )
+    return after
+
+
+def _move_in(new: Path, target: Path) -> None:
+    """Move the checked packages from `target/STAGING` to `target`, each over the old one of its name
+    (as `pip --target --upgrade` does). A rename in one folder also works when `target` is a volume."""
+    for item in new.iterdir():
+        old = target / item.name
+        if old.is_dir() and not old.is_symlink():
+            shutil.rmtree(old)
+        else:
+            old.unlink(missing_ok=True)
+        item.rename(old)
 
 
 def _matmul(target: Path, python: str | None = None) -> bool:

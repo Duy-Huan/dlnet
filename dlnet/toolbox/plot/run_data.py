@@ -7,14 +7,14 @@ import json
 from pathlib import Path
 from typing import Any
 
-from dlnet.cli_util import CliError
+from dlnet.cli_util import CliError, read_json_object
 
 from . import compare
 from .core import Figure
 
 
 def _load_json(path: Path) -> dict[str, Any]:
-    return dict(json.loads(path.read_text(encoding="utf-8")))
+    return read_json_object(path)
 
 
 def load_run(run_dir: str | Path) -> dict[str, Any]:

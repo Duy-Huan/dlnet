@@ -34,7 +34,7 @@ Other array names: `--x-key`, `--y-key`, `--cube-key`, `--gt-key`. A group key f
 ## Leakage rules (do not break them)
 
 - Give the group column when samples share a source: `recording` for audio, `subject` for volumes. Without it each sample counts as its own group and DLNet warns: the test score is then optimistic.
-- Hyperspectral labelled pixels: the default pixel split leaks space between neighbouring pixels; use `--split block` for an honest number (see `dlnet-read-results-honestly`).
+- Hyperspectral labelled pixels: with `--patch` above 1 the default (`--split auto`) is the block split; `--split pixel` leaks space between neighbouring pixels, so do not use it for an honest number (see `dlnet-read-results-honestly`).
 - Forecasting never shuffles: samples are split in time order, and the scaling is fitted on the training part only.
 - Never put test rows in the training file.
 

@@ -78,6 +78,12 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - **Hyperspectral packages remember `--cube-key` and `--gt-key` (BUG-147)**: `predict.py` could not read a file with several cubes.
 - **The multilinear rank in the profile of a hyperspectral scene (BUG-318)** was too low for a small signal on a large offset (rank 1 instead of 3); a constant scene no longer divides by zero.
 - **Messages instead of tracebacks**: a `--task` that does not fit the target (BUG-150), impossible `--frac`, `--block-size`, `--pca`, `--lookback`, `--horizon` (BUG-151), masks with one class, none, or a trailing axis of 1, which is now read (BUG-152). The warning about a guessed task comes for every kind of data (BUG-154).
+- **Containers (BUG-302, BUG-315)**: the npm launcher runs the container as you, so it can write a normal workspace folder and the files stay yours (`--userns=keep-id` with rootless Podman on Linux, which needs Podman 4.3; `--user` with Docker and rootful Podman); the documented `podman run` commands have the option too, a refused write in the container says what is missing, and the Quadlet instructions copy every volume unit.
+- **Update and doctor on a bad network (BUG-303, BUG-317)**: a login page, a cut connection or an answer that is not HTTP is reported as a network problem (the release page is tried as well), never as a traceback or as a `sha256 mismatch`.
+- **`dlnet env setup` (BUG-304, BUG-310, BUG-316)**: a new torch replaces the one in use only after it passed its checks; a GPU environment that everybody can write is repaired or refused before the download instead of being reported as ready and never used; an environment without pip (uv) is named as such.
+- **Command line (BUG-305..309, BUG-312)**: `--port` outside 0 to 65535, a bad `paper import --init-args` / `--dims` and a damaged `leaderboard.json` / `config.yaml` are one-line errors; Ctrl-C ends `selfcheck` and `doctor` with 130; `| head` ends a command quietly with 141; shell completion knows the options of `ui`, `serve` and `mcp` and completes file names.
+- **Uninstall and `--json` (BUG-313, BUG-314)**: `dlnet uninstall` names what stays in `~/.dlnet`; `uninstall` and `update` with `--yes --json` print only JSON on stdout.
+- **Skills (BUG-311)**: the HSI skills describe `--task fusion` and the block split that `--split auto` chooses.
 
 ## [2.19.1] - 2026-12-27
 

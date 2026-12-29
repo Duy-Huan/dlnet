@@ -8,7 +8,7 @@ const http = require("node:http");
 const { spawn, spawnSync } = require("node:child_process");
 
 const BIN = path.join(__dirname, "..", "bin", "dlnet-mcp.js");
-const { parseArgs, sseDataEvents, VERSION } = require(BIN);
+const { parseArgs, sseDataEvents, userArgs, foreignFiles, VERSION } = require(BIN);
 
 function tmp() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "dlnet-npm-"));
@@ -91,6 +91,50 @@ test("1. dlnet: exit code is propagated", () => {
   assert.equal(run([], env(bin, out, { FAKE_MODE: "exit7" })).status, 7);
 });
 
+const USER = userArgs("podman", { platform: process.platform, uid: process.getuid(), gid: process.getgid() });
+
+test("2. the user of the container: rootless Podman keeps your id, each other engine gets what works there", () => {
+  const me = { platform: "linux", uid: 1001, gid: 1002 };
+  assert.deepEqual(userArgs("podman", me), ["--userns=keep-id:uid=1000,gid=1000"]);
+  assert.deepEqual(userArgs("podman", { ...me, uid: 0, gid: 0 }), ["--user", "0:0"]); // rootful
+  assert.deepEqual(userArgs("docker", me), ["--user", "1001:1002"]);
+  assert.deepEqual(userArgs("docker", { ...me, rootlessDocker: true }), ["--user", "0:0"]);
+  for (const platform of ["darwin", "win32"]) {
+    assert.deepEqual(userArgs("podman", { ...me, platform }), []);
+    assert.deepEqual(userArgs("docker", { ...me, platform }), []);
+  }
+});
+
+test("2. files of an older container: the command that gives them back is on stderr", () => {
+  const ws = tmp();
+  const map = () => "         0       1000          1\n         1     100000      65536\n";
+  assert.equal(foreignFiles(path.join(ws, "missing"), 1000, map), "");
+  fs.mkdirSync(path.join(ws, "runs"));
+  const owner = fs.statSync(path.join(ws, "runs")).uid;
+  assert.equal(foreignFiles(ws, owner, map), "");
+  const lstat = fs.lstatSync;
+  fs.lstatSync = () => ({ uid: 100999 });
+  try {
+    const msg = foreignFiles(ws, 1000, map);
+    assert.match(msg, /runs belongs to/);
+    assert.ok(msg.includes(`podman unshare chown -R 0:0 '${ws}'`));
+    assert.equal(foreignFiles(ws, 1000, () => ""), ""); // podman did not say
+    fs.lstatSync = () => ({ uid: 1001 }); // a colleague's
+    assert.equal(foreignFiles(ws, 1000, map), "");
+  } finally {
+    fs.lstatSync = lstat;
+  }
+});
+
+test("2. rootless Docker is asked for", { skip: process.platform !== "linux" }, () => {
+  const bin = tmp(), out = tmp();
+  fs.writeFileSync(path.join(bin, "docker"),
+    `#!/bin/sh\nif [ "$1" = info ]; then echo "[name=seccomp name=rootless]"; else printf '%s\\n' "$@" > "$FAKE_OUT/docker.args"; fi\n`,
+    { mode: 0o755 });
+  run([], env(bin, out));
+  assert.deepEqual(lines(path.join(out, "docker.args")).slice(0, 5), ["run", "-i", "--rm", "--user", "0:0"]);
+});
+
 test("2. no dlnet: Podman with the pinned image, mount and :Z", () => {
   const bin = tmp(), out = tmp(), ws = tmp();
   fakeBin(bin, "podman");
@@ -98,7 +142,7 @@ test("2. no dlnet: Podman with the pinned image, mount and :Z", () => {
   const r = run(["--workspace", ws], env(bin, out, { FAKE_MODE: "exit7" }));
   assert.equal(r.status, 7);
   assert.deepEqual(lines(path.join(out, "podman.args")), [
-    "run", "-i", "--rm", "-v", `${ws}:/workspace:Z`, "-e", "DLNET_WORKSPACE=/workspace",
+    "run", "-i", "--rm", ...USER, "-v", `${ws}:/workspace:Z`, "-e", "DLNET_WORKSPACE=/workspace",
     `ghcr.io/duy-huan/dlnet:${VERSION}`, "mcp", "--stdio",
   ]);
   assert.equal(fs.existsSync(path.join(out, "docker.args")), false);

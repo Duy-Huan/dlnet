@@ -13956,3 +13956,694 @@ def test_bug_318_the_rank_of_a_constant_cube_and_of_every_dtype(dtype):
         assert hsi_data.multilinear_rank(np.full((8, 8, 4), 3).astype(dtype)) == [1, 1, 1]
         want = hsi_data.multilinear_rank(ramp.astype("float64"))
         assert hsi_data.multilinear_rank(ramp.astype(dtype)) == want
+
+
+# ----------------------------------------------------------------------------- BUG-302..317 (v2.19.2)
+import http.server
+import subprocess
+
+from dlnet import cli_tools, doctor, envsetup, gpuenv, handover, netutil, selfmanage
+
+_A6_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _a6_csv(path: Path, rows: int = 60) -> Path:
+    lines = ["a,b,y"] + [f"{i * 0.1:.2f},{i * 0.2:.2f},{i % 2}" for i in range(rows)]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def test_bug_303_doctor_and_update_handle_html_and_incomplete_http_streams(monkeypatch, capsys):
+    """Was: `doctor.check_update()` crashes with `JSONDecodeError` on HTTP 200 HTML (captive
+    portal), and both `doctor.check_update()` and `dlnet update` crash with unhandled
+    `http.client.IncompleteRead` / `BadStatusLine` tracebacks when an HTTP stream drops mid-body."""
+
+    class FlakyHandler(http.server.BaseHTTPRequestHandler):
+        mode = "html"
+
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            if FlakyHandler.mode == "html":
+                body = b"<html><body>Captive portal</body></html>"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            elif FlakyHandler.mode == "incomplete_json":
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", "5000")
+                self.end_headers()
+                self.wfile.write(b'{"tag_name": "v9.9.9"')
+                self.close_connection = True
+            elif FlakyHandler.mode == "incomplete_chunked":
+                self.send_response(200)
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                self.wfile.write(b"5\r\nhello\r\n100\r\nshort")
+                self.close_connection = True
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), FlakyHandler)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    monkeypatch.setattr(
+        netutil,
+        "_open",
+        lambda req, timeout: urllib.request.urlopen(f"http://127.0.0.1:{port}/x", timeout=timeout),
+    )
+    monkeypatch.setattr(
+        selfmanage,
+        "detect_install",
+        lambda via=None: selfmanage._make("rpm", "/opt/dlnet", "test"),
+    )
+    try:
+        FlakyHandler.mode = "html"
+        checks = doctor.check_update()
+        assert checks[0]["status"] == "warn" and checks[0]["fix"]
+
+        FlakyHandler.mode = "incomplete_json"
+        checks = doctor.check_update()
+        assert checks[0]["status"] == "warn"
+        assert cli.main(["update", "--check"]) == 2
+
+        FlakyHandler.mode = "incomplete_chunked"
+        monkeypatch.setattr(
+            selfmanage,
+            "check",
+            lambda via=None: {
+                "install": selfmanage._make("rpm", "/opt/dlnet", "test").to_dict(),
+                "current": "2.19.1",
+                "latest": "9.9.9",
+                "status": "newer",
+                "release": {
+                    "version": "9.9.9",
+                    "source": "github",
+                    "assets": {
+                        "DLNet-9.9.9-linux-x64.rpm": "https://example.com/a.rpm",
+                        "SHA256SUMS-linux-x64.txt": "https://example.com/sums",
+                    },
+                },
+            },
+        )
+        monkeypatch.setattr(
+            netutil,
+            "get_text",
+            lambda url, timeout=15: ("a" * 64) + "  DLNet-9.9.9-linux-x64.rpm\n",
+        )
+        assert cli.main(["update", "--yes"]) == 2
+        assert "nothing was installed" in capsys.readouterr().err
+    finally:
+        srv.shutdown()
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["ui", "--port", "-1", "--no-browser"],
+        ["ui", "--port", "99999", "--no-browser"],
+        ["serve", "--port", "-1", "--token", "t"],
+        ["serve", "--port", "99999", "--token", "t"],
+    ],
+)
+def test_bug_305_ui_and_serve_reject_out_of_range_ports_cleanly(argv, capsys):
+    """Was: `dlnet ui --port` and `dlnet serve --port` pass out-of-range ports straight to
+    `ports.in_use()` -> `socket.connect_ex()`, crashing with an unhandled `OverflowError`."""
+    try:
+        rc = cli.main(argv)
+    except SystemExit as e:
+        rc = e.code if isinstance(e.code, int) else 2
+    assert rc == 2
+    assert "port" in capsys.readouterr().err.lower()
+
+
+def test_bug_306_ctrl_c_during_selfcheck_and_doctor_returns_130(monkeypatch, tmp_path):
+    """Was: `selfcheck()` and `doctor.check_smoke()` call `cli.main(['design', ...])`, which turns
+    `KeyboardInterrupt` into return code 130; `selfcheck()` then crashes with `FileNotFoundError` on
+    `leaderboard.json` (exit 2) and `doctor` reports a false `[fail] smoke design` (exit 1)."""
+    from dlnet import design_run
+
+    def interrupt(_args):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "design", interrupt)
+    monkeypatch.setattr(design_run, "design", interrupt)
+    monkeypatch.setenv("DLNET_WORKSPACE", str(tmp_path / "ws"))
+
+    rc_self = cli.main(["selfcheck"])
+    assert rc_self == 130
+
+    rc_doc = cli.main(["doctor", "--offline"])
+    assert rc_doc == 130
+
+
+def test_bug_307_paper_import_rejects_bad_init_args_and_dims_cleanly(tmp_path):
+    """Was: `dlnet paper import` crashes with unhandled `JSONDecodeError` on invalid `--init-args`
+    and unhandled `ValueError` on non-integer `--dims`."""
+    base = [
+        "paper",
+        "import",
+        "--official-root",
+        str(tmp_path),
+        "--repo",
+        "https://example.com/repo",
+        "--commit",
+        "deadbeef",
+        "--entry",
+        "m.py:Net",
+        "--name",
+        "Net",
+        "--out",
+        str(tmp_path / "card.yaml"),
+        "--classes",
+        "2",
+    ]
+    with pytest.raises(CliError) as e1:
+        cli.main([*base, "--dims", "3,8,8", "--init-args", "{bad"])
+    assert e1.value.code == 2
+
+    with pytest.raises(CliError) as e2:
+        cli.main([*base, "--dims", "a,b"])
+    assert e2.value.code == 2
+
+
+def test_bug_308_corrupt_run_and_package_json_are_cli_errors_not_tracebacks(tmp_path):
+    """Was: `dlnet latex`, `dlnet notebook`, `dlnet standalone`, and `dlnet plot show` crash with
+    raw `json.JSONDecodeError` tracebacks on corrupt `leaderboard.json` or `config.yaml`."""
+    bad_run = tmp_path / "run"
+    bad_run.mkdir()
+    (bad_run / "leaderboard.json").write_text("{not valid json", encoding="utf-8")
+    bad_pkg = tmp_path / "pkg"
+    bad_pkg.mkdir()
+    (bad_pkg / "config.yaml").write_text("{not valid json", encoding="utf-8")
+    csv = _a6_csv(tmp_path / "d.csv")
+
+    for argv in (
+        ["latex", str(bad_run)],
+        ["notebook", str(bad_run), "--data", str(csv)],
+        ["standalone", str(bad_pkg)],
+        ["plot", "show", "ranking_bars", "--run", str(bad_run)],
+    ):
+        with pytest.raises(CliError) as e:
+            cli.main(argv)
+        assert e.value.code == 2, f"{argv} exited {e.value.code}"
+
+
+def test_bug_311_hsi_sr_skill_does_not_claim_fusion_is_unbuilt():
+    """Was: `dlnet/skills/dlnet-hsi-super-resolution/SKILL.md` tells AI agents that `--task fusion`
+    is not built yet, contradicting the working `hsi_sr` fusion implementation and README/user-guide."""
+    ap = cli.build_parser()
+    sub = next(a for a in ap._actions if a.__class__.__name__ == "_SubParsersAction")
+    task_act = next(a for a in sub.choices["design"]._actions if a.dest == "task")
+    assert "fusion" in (task_act.choices or ())
+    text = (_A6_ROOT / "dlnet" / "skills" / "dlnet-hsi-super-resolution" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    assert "fusion data is not built yet" not in text.lower()
+    assert "fusion data protocol is not built" not in text.lower()
+
+
+@pytest.mark.parametrize("shell", ["bash", "zsh", "fish"])
+def test_bug_312_completion_includes_flags_for_ui_serve_and_mcp(shell):
+    """Was: `dlnet completion bash|zsh|fish` generates from `cli_schema.commands()`, which omits
+    `options` for `MANAGED` commands (`ui`, `serve`, `mcp`), so their completion only offers `-h`."""
+    script = cli_tools.completion_script(shell)
+    flag = "-l port" if shell == "fish" else "--port"
+    stdio_flag = "-l stdio" if shell == "fish" else "--stdio"
+    for cmd, expected in (("ui", flag), ("serve", flag), ("mcp", stdio_flag)):
+        if shell == "fish":
+            lines = [ln for ln in script.splitlines() if f"from {cmd}'" in ln]
+            joined = "\n".join(lines)
+        else:
+            joined = next(ln for ln in script.splitlines() if f" {cmd})" in ln)
+        assert expected in joined, (
+            f"{shell} completion for `dlnet {cmd}` missing {expected}: {joined}"
+        )
+
+
+def test_bug_313_uninstall_does_not_report_done_for_non_empty_dot_dlnet(tmp_path, monkeypatch):
+    """Was: `selfmanage.uninstall(yes=True)` marks `remove-empty-dir` as `done=True` even when
+    `~/.dlnet` is non-empty (e.g., kept `env/`) and was not removed."""
+    home = tmp_path / "home"
+    (home / ".dlnet" / "env").mkdir(parents=True)
+    (home / ".dlnet" / "env" / selfmanage.ENV_MARKER).write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.delenv("DLNET_ENV_DIR", raising=False)
+    monkeypatch.delenv("DLNET_GPU_ENV", raising=False)
+    monkeypatch.delenv("DLNET_UI_STATE", raising=False)
+    monkeypatch.setattr(selfmanage, "running_servers", list)
+    monkeypatch.setattr(selfmanage, "run_visible", lambda cmd: 0)
+    monkeypatch.setattr(
+        selfmanage, "detect_install", lambda via=None: selfmanage._make("pip", "/p", "test")
+    )
+
+    out = selfmanage.uninstall(yes=True, keep_clients=True, purge_env=False)
+    assert (home / ".dlnet").exists()
+    rem = [s for s in out["steps"] if s["action"] == "remove-empty-dir"]
+    assert not any(s["done"] for s in rem), (
+        f"reported done=True although ~/.dlnet still exists: {rem}"
+    )
+
+
+def _a6_noisy(monkeypatch):
+    noisy = [[sys.executable, "-c", "print('Uninstalling dlnet-2.19.1:')"]]
+    inst = selfmanage._make("npm", "/p", "test")
+    inst.remove_cmd, inst.update_cmd = noisy, noisy
+    monkeypatch.setattr(selfmanage, "detect_install", lambda via=None: inst)
+    monkeypatch.setattr(selfmanage, "running_servers", list)
+    monkeypatch.setattr(selfmanage, "latest_release",
+                        lambda kind: {"version": "9.9.9", "source": "npm", "assets": {}})  # fmt: skip
+
+
+@pytest.mark.parametrize("cmd", ["uninstall", "update"])
+def test_bug_314_json_stdout_is_only_json(cmd, tmp_path, monkeypatch, capfd):
+    """Was: with `--yes --json` the package command inherits stdout, so its output comes before the JSON."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("DLNET_WORKSPACE", str(tmp_path / "ws"))
+    monkeypatch.setenv("DLNET_UI_STATE", str(tmp_path / "ui.json"))
+    _a6_noisy(monkeypatch)
+    keep = ["--keep-clients"] if cmd == "uninstall" else []
+    assert cli.main([cmd, "--yes", "--json", *keep]) == 0
+    out = capfd.readouterr().out
+    try:
+        json.loads(out)
+    except ValueError:
+        pytest.fail(f"stdout is not JSON: {out[:80]!r}")
+
+
+def test_bug_315_quadlet_instructions_copy_every_volume_unit():
+    """Was: dlnet.container needs dlnet-colab.volume, but doc/install.md and the header of the unit do
+    not copy it; the Quadlet generator then makes no dlnet.service."""
+    unit = (_A6_ROOT / "packaging" / "container" / "dlnet.container").read_text(encoding="utf-8")
+    needed = re.findall(r"^Volume=([\w-]+\.volume):", unit, re.MULTILINE)
+    assert needed
+    doc = (_A6_ROOT / "doc" / "install.md").read_text(encoding="utf-8")
+    copy = next(ln for ln in doc.splitlines() if ln.startswith("cp packaging/container/dlnet.con"))
+    missing = [v for v in needed if v not in copy and "*" not in copy]
+    assert not missing, f"doc/install.md does not copy {missing}"
+
+
+def test_bug_316_env_setup_without_pip_names_pip(tmp_path, monkeypatch):
+    """Was: in an environment without pip (`uv venv`, `uv tool install`) `env setup` blames the wheel
+    index and tells the user to try another --wheel."""
+    monkeypatch.setenv("DLNET_ENV_DIR", str(tmp_path / "env"))
+    gpu = {"index": 0, "name": "RTX 3060", "memory_mb": 12288, "driver": "620.85"}
+    scan = {"kind": "cuda", "gpus": [gpu], "cuda_max": 13.5, "torch": "2.15.0",
+            "env_dir": str(tmp_path / "env")}  # fmt: skip
+    monkeypatch.setattr(envsetup, "scan", lambda: scan)
+    monkeypatch.setattr(envsetup, "probe_torch", lambda *a, **k: {"version": "2.15.0+cpu"})
+    monkeypatch.setattr(envsetup, "_run", lambda cmd, timeout=30, env=None: (
+        1, f"{sys.executable}: No module named pip"))  # fmt: skip
+    with pytest.raises(envsetup.EnvError) as e:
+        envsetup.setup(log=lambda m: None)
+    assert "does not offer" not in str(e.value), str(e.value)
+
+
+def test_bug_317_cut_download_is_reported_as_interrupted(tmp_path, monkeypatch, capsys):
+    """Was: a connection that closes early (Content-Length not reached) ends as `sha256 mismatch`, which
+    reads like a tampered release, not as `the download stopped`."""
+    import hashlib
+
+    body, name = b"x" * 300_000, "DLNet-9.9.9-linux-x64.rpm"
+
+    class Cut(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            sums = f"{hashlib.sha256(body).hexdigest()}  {name}\n".encode()
+            whole, sent = (sums, sums) if "SUMS" in self.path else (body, body[:100_000])
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(whole)))
+            self.end_headers()
+            self.wfile.write(sent)
+            self.close_connection = True
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Cut)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}/"
+    monkeypatch.setattr(netutil, "_open", lambda req, timeout: urllib.request.urlopen(
+        base + req.full_url.rsplit("/", 1)[1], timeout=timeout))  # fmt: skip
+    monkeypatch.setattr(selfmanage, "detect_install",
+                        lambda via=None: selfmanage._make("rpm", "/opt/dlnet", "test"))  # fmt: skip
+    monkeypatch.setattr(selfmanage, "running_servers", list)
+    monkeypatch.setattr(selfmanage, "platform_tag", lambda: ("linux", "x64"))
+    monkeypatch.setattr(selfmanage, "run_visible", lambda cmd: pytest.fail("installed a cut file"))
+    assets = {n: "https://example.com/" + n for n in (name, "SHA256SUMS-linux-x64.txt")}
+    monkeypatch.setattr(selfmanage, "latest_release",
+                        lambda kind: {"version": "9.9.9", "source": "github", "assets": assets})  # fmt: skip
+    try:
+        assert cli.main(["update", "--yes"]) == 2
+    finally:
+        srv.shutdown()
+    err = capsys.readouterr().err
+    assert "mismatch" not in err and "download stopped" in err, err
+
+
+def test_bug_302_podman_commands_of_the_docs_keep_the_folder_owner():
+    """Was: the image runs as uid 1000, but the documented rootless `podman run` with a mounted folder
+    had no `--userns=keep-id`: `Permission denied` on /workspace, for `design` after the whole search."""
+    keep = "--userns=keep-id:uid=1000,gid=1000"
+    linux = re.compile(r"podman run .*(\./work|\"\$PWD\"):/workspace:Z")  # :Z = the Linux form
+    seen = 0
+    for name in ("README.md", "doc/install.md", "doc/ui.md", "Containerfile"):
+        for line in (_A6_ROOT / name).read_text(encoding="utf-8").splitlines():
+            if linux.search(line):
+                seen += 1
+                assert keep in line, f"{name}: {line}"
+    assert seen >= 6
+
+
+def test_bug_302_a_container_says_how_to_make_the_folder_writable(monkeypatch, capsys):
+    """Was: in the container `Permission denied` only said to free space or choose another --out."""
+
+    def denied(argv):
+        raise PermissionError(13, "Permission denied", "/workspace/data")
+
+    monkeypatch.setattr(cli, "_main", denied)
+    monkeypatch.setenv("DLNET_CONTAINER", "1")
+    with pytest.raises(CliError):
+        cli.main(["info"])
+    err = capsys.readouterr().err
+    assert "keep-id:uid=1000,gid=1000" in err and "podman unshare chown -R 0:0" in err
+    monkeypatch.delenv("DLNET_CONTAINER")  # outside a container the hint would be wrong
+    with pytest.raises(CliError):
+        cli.main(["info"])
+    assert "podman" not in capsys.readouterr().err
+
+
+def test_bug_303_a_page_that_is_not_an_answer_falls_back_to_the_release_page(monkeypatch):
+    """Was: only an OSError of the API tried the release page; a cut or HTML answer raised."""
+    monkeypatch.setattr(
+        netutil, "final_url", lambda url: "https://github.com/x/releases/tag/v9.9.9"
+    )
+    for bad in (http.client.IncompleteRead(b"x"), json.JSONDecodeError("Expecting value", "<", 0)):
+
+        def get(url, bad=bad):
+            raise bad
+
+        monkeypatch.setattr(netutil, "get_json", get)
+        assert selfmanage.latest_release("rpm")["version"] == "9.9.9"
+        with pytest.raises(OSError, match="cut|login page"):  # gpuenv.wheel_spec catches OSError
+            selfmanage.release_for_version("9.9.9")
+    monkeypatch.setattr(netutil, "get_json", lambda url: ["not", "an", "object"])
+    with pytest.raises(OSError, match="login page"):
+        selfmanage.latest_release("npm")
+
+
+def _a6_env_setup(monkeypatch, env_dir, pip=(0, "ok"), available=True, matmul="1.0"):
+    """`envsetup.setup("cu134")` with a fake nvidia-smi, pip and torch probe."""
+    monkeypatch.setenv("DLNET_ENV_DIR", str(env_dir))
+    monkeypatch.delenv("DLNET_CONTAINER", raising=False)
+    monkeypatch.setattr(envsetup, "torch_version", lambda: "2.15.0")
+    monkeypatch.setattr(envsetup, "scan_mps", lambda: False)
+
+    def fake_run(cmd, timeout=30, env=None):
+        if cmd[0] == "nvidia-smi":
+            return 0, "0, RTX 3060, 12288, 620.85\n" if len(cmd) > 1 else "| CUDA Version: 13.5 |"
+        if "pip" in cmd:
+            if "--dry-run" in cmd:
+                return 0, "ok"
+            to = Path(cmd[cmd.index("--target") + 1])
+            (to / "torch").mkdir(parents=True, exist_ok=True)
+            (to / "torch" / "new.py").write_text("new", encoding="utf-8")
+            (to / "six.py").write_text("new", encoding="utf-8")
+            return pip
+        if "-c" in cmd and "import json,torch" in cmd[2]:
+            return 0, json.dumps({"version": "2.15.0+cu134", "cuda_build": None, "hip_build": None,
+                                  "available": available, "devices": ["RTX"]})  # fmt: skip
+        return 0, matmul
+
+    monkeypatch.setattr(envsetup, "_run", fake_run)
+    return envsetup.setup(wheel="cu134", log=lambda m: None)
+
+
+def _a6_old_env(env_dir):
+    (env_dir / "torch").mkdir(parents=True)
+    (env_dir / "torch" / "old.py").write_text("old", encoding="utf-8")
+    (env_dir / "six.py").write_text("old", encoding="utf-8")
+    (env_dir / "mine.py").write_text("mine", encoding="utf-8")
+    (env_dir / envsetup.MARKER).write_text('{"wheel": "cu126"}', encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "fault", [{"pip": (1, "No space left")}, {"available": False}, {"matmul": "0.0"}]
+)
+def test_bug_304_a_failed_env_setup_leaves_the_working_environment(tmp_path, monkeypatch, fault):
+    """Was: pip wrote over the environment in use, whose marker stayed: after a failed check DLNet went
+    on importing a torch that was half replaced or known not to work."""
+    env = tmp_path / "env"
+    _a6_old_env(env)
+    before = {p.relative_to(env): p.is_file() and p.read_text() for p in env.rglob("*")}
+    with pytest.raises(envsetup.EnvError, match="still the one from before"):
+        _a6_env_setup(monkeypatch, env, **fault)
+    assert {p.relative_to(env): p.is_file() and p.read_text() for p in env.rglob("*")} == before
+    with pytest.raises(envsetup.EnvError) as e:  # nothing was there: no such promise
+        _a6_env_setup(monkeypatch, tmp_path / "fresh", **fault)
+    assert "from before" not in str(e.value) and not list((tmp_path / "fresh").iterdir())
+
+
+def test_bug_304_a_good_env_setup_replaces_the_old_packages(tmp_path, monkeypatch):
+    env = tmp_path / "env"
+    _a6_old_env(env)
+    assert _a6_env_setup(monkeypatch, env)["verified"] is True
+    assert sorted(p.name for p in env.iterdir()) == [envsetup.MARKER, "mine.py", "six.py", "torch"]
+    assert [p.name for p in (env / "torch").iterdir()] == ["new.py"]
+    assert (env / "six.py").read_text() == "new" and (env / "mine.py").read_text() == "mine"
+    assert json.loads((env / envsetup.MARKER).read_text())["wheel"] == "cu134"
+
+
+def test_bug_305_valid_ports_still_parse():
+    ap = cli.build_parser()
+    for argv in (["ui"], ["serve"], ["ide", "start"], ["example", "open", "x"]):
+        for port in (0, 65535):
+            assert ap.parse_args([*argv, "--port", str(port)]).port == port
+        with pytest.raises(SystemExit):
+            ap.parse_args([*argv, "--port", "65536"])
+
+
+def test_bug_306_a_failed_selfcheck_says_so(monkeypatch, capsys):
+    """Was: a design that failed ended as `file not found: .../leaderboard.json`."""
+    monkeypatch.setattr(cli, "main", lambda argv: 4)
+    assert cli.selfcheck() == 1
+    assert "selfcheck FAILED" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("bad", [["--init-args", "[1]"], ["--dims", "3,0,8"]])
+def test_bug_307_paper_import_wants_an_object_and_positive_sizes(tmp_path, bad):
+    base = ["paper", "import", "--official-root", str(tmp_path), "--repo", "r", "--commit", "c"]
+    base += ["--entry", "m.py:Net", "--name", "N", "--out", str(tmp_path / "c.yaml")]
+    with pytest.raises(CliError) as e:
+        cli.main([*base, "--classes", "2", "--dims", "3,8,8", *bad])
+    assert e.value.code == 2 and bad[0] in e.value.message
+
+
+def test_bug_307_good_init_args_reach_the_importer(tmp_path, monkeypatch):
+    from dlnet import paper_import
+
+    seen = []
+
+    def draft(off, root, kind, dims, *a, **k):
+        seen.append((off["init_args"], dims))
+        raise paper_import.ImportUnsupported("stop here")
+
+    monkeypatch.setattr(paper_import, "draft", draft)
+    argv = [
+        "paper",
+        "import",
+        "--official-root",
+        "x",
+        "--repo",
+        "r",
+        "--commit",
+        "c",
+        "--entry",
+        "m:N",
+    ]
+    argv += ["--name", "N", "--out", str(tmp_path / "c.yaml"), "--classes", "2"]
+    assert cli.main([*argv, "--dims", "3, 8,8", "--init-args", '{"depth": 2}']) == 1
+    assert seen == [({"depth": 2}, [3, 8, 8])]
+
+
+def test_bug_308_a_json_file_that_holds_no_object_is_named(tmp_path):
+    from dlnet.cli_util import read_json_object
+
+    f = tmp_path / "leaderboard.json"
+    for text in ("[1]", "{cut", "\udcff"):
+        f.write_bytes(text.encode("utf-8", "surrogateescape"))
+        with pytest.raises(CliError, match="leaderboard.json") as e:
+            read_json_object(f)
+        assert e.value.code == 2
+    f.write_text('{"top_k": []}', encoding="utf-8")
+    assert read_json_object(f) == {"top_k": []}
+
+
+_A6_LONG = "import sys; from dlnet import cli; cli._main = lambda argv: print('x\\n' * {n}) or {rc}; sys.exit(cli.main([]))"
+
+
+@pytest.mark.parametrize("unbuffered", ["", "1"])  # the images set PYTHONUNBUFFERED=1
+@pytest.mark.parametrize(("n", "rc"), [(200_000, 0), (1, 0), (1, 3)])
+def test_bug_309_a_reader_that_left_ends_the_command_quietly(n, rc, unbuffered):
+    """Was: `dlnet toolbox list | head -n 1` ended in a BrokenPipeError traceback. The reader is closed
+    before the program starts, so no timing decides: the long text fails in `print`, the short one only
+    in the last flush."""
+    r, w = os.pipe()
+    os.close(r)
+    env = {**os.environ, "PYTHONUNBUFFERED": unbuffered}
+    try:
+        p = subprocess.run([sys.executable, "-c", _A6_LONG.format(n=n, rc=rc)], stdout=w,
+                           stderr=subprocess.PIPE, text=True, timeout=120, cwd=_A6_ROOT, check=False, env=env)  # fmt: skip
+    finally:
+        os.close(w)
+    want = rc if rc and not unbuffered else 141  # buffered: the failure of the command is kept
+    assert (p.returncode, p.stderr) == (want, "")
+
+
+def test_bug_309_a_broken_pipe_of_something_else_is_not_hidden(monkeypatch):
+    import contextlib
+    import io
+
+    def child_died(argv):
+        raise BrokenPipeError(32, "Broken pipe")
+
+    monkeypatch.setattr(cli, "_main", child_died)
+    with pytest.raises(BrokenPipeError):  # stdout itself is fine
+        cli.main([])
+    with contextlib.redirect_stdout(io.StringIO()), pytest.raises(BrokenPipeError):
+        cli.main([])  # a stream without a file
+    monkeypatch.setattr(sys, "stdout", sys.stderr)  # what `dlnet mcp --stdio` does
+    with pytest.raises(BrokenPipeError):
+        cli.main([])
+
+
+def _a6_gpu_setup(monkeypatch, g, venv_mode, pip_calls):
+    scan = {"kind": "cuda", "gpus": [{"index": 0, "name": "RTX", "driver": "1"}], "cuda_max": 13.5,
+            "torch": "2.15.0", "env_dir": str(g)}  # fmt: skip
+    monkeypatch.setenv("DLNET_GPU_ENV", str(g))
+    monkeypatch.setenv("DLNET_WHEEL", "/x/dlnet.whl")
+    monkeypatch.setattr(envsetup, "scan", lambda: scan)
+    monkeypatch.setattr(gpuenv, "system_python", lambda: ["python3"])
+    monkeypatch.setattr(gpuenv, "_free_gb", lambda d: 99.0)
+    probe = {"version": "2.15.0+cu134", "available": True, "devices": ["RTX"]}
+    monkeypatch.setattr(envsetup, "probe_torch", lambda *a, **k: probe)
+    monkeypatch.setattr(envsetup, "_matmul", lambda *a, **k: True)
+
+    def fake_run(cmd, timeout=30, env=None):
+        if "venv" in cmd:
+            (g / "bin").mkdir(parents=True)
+            (g / "bin" / "python").symlink_to(sys.executable)
+            (g / "bin").chmod(venv_mode)
+        elif "pip" in cmd:
+            pip_calls.append(cmd)
+        return 0, "ok"
+
+    monkeypatch.setattr(envsetup, "_run", fake_run)
+    return gpuenv.setup(log=lambda m: None)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+def test_bug_310_env_setup_makes_a_gpu_environment_that_is_used(tmp_path, monkeypatch, capsys):
+    """Was: with a `bin/` that everybody can write, `env setup`, `env status` and `doctor` said ready while
+    every command refused the environment and ran on the CPU; setting it up again changed nothing."""
+    g = tmp_path / "gpu"
+    old_umask = os.umask(0)  # the marker is writable by everybody as well
+    try:
+        _a6_gpu_setup(monkeypatch, g, 0o777, [])
+        assert gpuenv.state()["state"] == "ready"
+        started = []
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+        monkeypatch.setattr(handover.os, "execve", lambda *a: started.append(a))
+        handover.maybe(["design"])
+        assert started and capsys.readouterr().err == ""
+        (g / "bin").chmod(0o777)  # spoiled later: reported as handover sees it, and repaired
+        handover.maybe(["design"])
+        assert len(started) == 1 and "writable by everybody" in capsys.readouterr().err
+        assert gpuenv.state()["state"] == "broken"
+        monkeypatch.delattr(sys, "frozen")
+        _a6_gpu_setup(monkeypatch, g, 0o755, [])
+        assert gpuenv.state()["state"] == "ready"
+    finally:
+        os.umask(old_umask)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+def test_bug_310_a_disk_without_permissions_is_refused_before_the_download(tmp_path, monkeypatch):
+    """A disk mounted with mode 0777 for everything (NTFS, exFAT): chmod changes nothing there."""
+    calls = []
+    monkeypatch.setattr(
+        Path, "chmod", lambda self, mode: os.chmod(self, mode) if mode & 2 else None
+    )
+    with pytest.raises(envsetup.EnvError, match="writable by everybody.*DLNET_GPU_ENV"):
+        _a6_gpu_setup(monkeypatch, tmp_path / "gpu", 0o777, calls)
+    assert calls == []
+
+
+def test_bug_312_bash_completion_offers_files_where_no_option_is_typed(tmp_path):
+    """Was: with the script loaded, `dlnet design --data da<TAB>` offered nothing."""
+    import shutil
+
+    if not shutil.which("bash"):
+        pytest.fail("bash is needed")
+    script = cli_tools.completion_script("bash")
+    assert "complete -o default -F _dlnet dlnet" in script
+
+    def words(*line):
+        code = (
+            f'{script}\nCOMP_WORDS=("$@"); COMP_CWORD=$(($#-1)); _dlnet; echo "${{COMPREPLY[*]}}"'
+        )
+        return subprocess.run(["bash", "-c", code, "_", *line], capture_output=True, text=True,
+                              check=True).stdout.split()  # fmt: skip
+
+    assert words("dlnet", "design", "--data", "da") == []  # empty: bash completes the file name
+    assert words("dlnet", "design", "--data", "") == []
+    assert words("dlnet", "design", "--targ") == ["--target", "--target-cost"]
+    assert "--port" in words("dlnet", "ui", "")
+
+
+def test_bug_313_the_empty_folder_is_still_removed(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for k in ("DLNET_ENV_DIR", "DLNET_GPU_ENV", "DLNET_UI_STATE"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(selfmanage, "running_servers", list)
+    inst = selfmanage._make("portable", "/p", "test")
+    monkeypatch.setattr(selfmanage, "detect_install", lambda via=None: inst)
+    home = tmp_path / ".dlnet"
+    home.mkdir()
+    (home / "ui.json").write_text("{}", encoding="utf-8")
+    (home / "projects.json").write_text("[]", encoding="utf-8")
+    assert cli.main(["uninstall", "--keep-clients"]) == 0  # the plan says it as well
+    assert "keep-dir" in capsys.readouterr().out
+    assert cli.main(["uninstall", "--yes", "--keep-clients"]) == 0
+    out = capsys.readouterr().out
+    assert "not empty: projects.json" in out and "remove-empty-dir" not in out and home.exists()
+    (home / "projects.json").unlink()
+    (home / "ui.json").write_text("{}", encoding="utf-8")
+    assert "remove-empty-dir" in str(selfmanage.uninstall(keep_clients=True)["steps"])
+    assert cli.main(["uninstall", "--yes", "--keep-clients"]) == 0
+    assert "[done ] remove-empty-dir" in capsys.readouterr().out and not home.exists()
+
+
+def test_bug_316_without_pip_uv_is_the_command(monkeypatch):
+    """Was: update and uninstall printed (and ran) `python -m pip` in an environment made by uv."""
+    monkeypatch.setattr(selfmanage.importlib.util, "find_spec", lambda name: None)
+    inst = selfmanage._make("pip", "/p", "test")
+    assert inst.remove_cmd == [["uv", "pip", "uninstall", "--python", sys.executable, "dlnet"]]
+    assert inst.update_cmd[0][:5] == ["uv", "pip", "install", "--python", sys.executable]
+    monkeypatch.undo()
+    assert selfmanage._make("pip", "/p", "t").remove_cmd[0][1:4] == ["-m", "pip", "uninstall"]
+
+
+def test_bug_317_download_accepts_an_answer_without_a_length(tmp_path, monkeypatch):
+    """The nearest good input: a chunked answer has no Content-Length."""
+    import email.message
+    import io
+
+    class Answer(io.BytesIO):
+        headers = email.message.Message()
+
+    monkeypatch.setattr(netutil, "_open", lambda req, timeout: Answer(b"abc"))
+    assert netutil.download("https://x/f", tmp_path / "f").read_bytes() == b"abc"

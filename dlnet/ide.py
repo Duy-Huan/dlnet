@@ -376,6 +376,7 @@ def add_parser(sub: Any) -> argparse.ArgumentParser:
     p.add_argument(
         "--port",
         type=int,
+        action=ports.PortAction,
         default=0,
         help="start: loopback port (default: 0, pick a free port)",
     )

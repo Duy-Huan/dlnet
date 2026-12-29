@@ -15,6 +15,8 @@ fixed order: user data first (`dlnet uninstall`), the package second.
 from __future__ import annotations
 
 import contextlib
+import http.client
+import importlib.util
 import json
 import os
 import platform
@@ -73,7 +75,10 @@ def run_cmd(cmd: list[str], timeout: float = 30) -> tuple[int, str]:
 def run_visible(cmd: list[str]) -> int:
     """Run a command with the terminal attached (sudo may ask for a password). A seam as well."""
     try:
-        return subprocess.run(cmd, check=False, env=cli_util.child_env()).returncode
+        out = (
+            2 if sys.stdout is sys.stderr else None
+        )  # `--json` (logs_to_stderr): stdout is for the JSON
+        return subprocess.run(cmd, check=False, env=cli_util.child_env(), stdout=out).returncode
     except OSError as e:
         if cmd[:1] == ["sudo"] and not shutil.which("sudo"):
             print(
@@ -126,9 +131,18 @@ def _frozen() -> bool:
     return bool(getattr(sys, "frozen", False))
 
 
+def _pip_commands() -> tuple[list[str], list[str]]:
+    """(uninstall, install) for the environment DLNet runs in; one made by uv has no pip of its own."""
+    if importlib.util.find_spec("pip") is None:
+        uv, here = ["uv", "pip"], ["--python", sys.executable]
+        return [*uv, "uninstall", *here], [*uv, "install", *here]
+    py = [sys.executable, "-m", "pip"]
+    return [*py, "uninstall", "-y"], [*py, "install"]
+
+
 def _commands(kind: str, prefix: Path) -> tuple[list, list, str, bool]:
     """(remove_cmd, update_cmd, note, can_self_update) of a kind."""
-    py = [sys.executable, "-m", "pip"]
+    remove, install = _pip_commands()
     table = {
         "deb": ([["sudo", "apt", "remove", "dlnet"]], [["sudo", "apt", "install", "{file}"]], "", True),
         "rpm": ([["sudo", "dnf", "remove", "dlnet"]], [["sudo", "dnf", "upgrade", "{file}"]], "", True),
@@ -138,10 +152,10 @@ def _commands(kind: str, prefix: Path) -> tuple[list, list, str, bool]:
         "windows-setup": ([[str(prefix / "unins000.exe"), "/SILENT"]],
                           [["{file}", "/SILENT", "/CLOSEAPPLICATIONS"]], "", True),
         "portable": ([], [], f"delete the folder {prefix} (and the PATH entry you added, if any)", False),
-        "pip": ([[*py, "uninstall", "-y", "dlnet"]], [[*py, "install", "-U", "dlnet @ {url}"]], "", False),
+        "pip": ([[*remove, "dlnet"]], [[*install, "-U", "dlnet @ {url}"]], "", False),
         "pipx": ([["pipx", "uninstall", "dlnet"]], [["pipx", "install", "--force", "{url}"]], "", False),
         "uv": ([["uv", "tool", "uninstall", "dlnet"]], [["uv", "tool", "install", "--force", "{url}"]], "", False),
-        "source": ([[*py, "uninstall", "-y", "dlnet"]], [["git", "pull"], [*py, "install", "-e", "."]],
+        "source": ([[*remove, "dlnet"]], [["git", "pull"], [*install, "-e", "."]],
                    f"the checkout {prefix} stays: delete it yourself", False),
         "npm": ([["npm", "uninstall", "-g", "@winxkin/dlnet"], ["npm", "uninstall", "-g", "dlnet-mcp"]],
                  [["npm", "i", "-g", "@winxkin/dlnet@latest"]], "", True),
@@ -236,16 +250,32 @@ def platform_tag() -> tuple[str, str]:
     return osn, arch
 
 
+def _fetched(get, *args, **kw):
+    """`get(...)` of netutil, where a cut connection and an answer that is not what was asked for are
+    network errors (OSError) too: http.client and json raise others for them."""
+    try:
+        d = get(*args, **kw)
+        if get is netutil.get_json and not isinstance(d, dict):
+            raise ValueError("not an object")
+        return d
+    except http.client.HTTPException as e:
+        raise urllib.error.URLError(
+            f"the answer was cut off or is not HTTP: {type(e).__name__}"
+        ) from e
+    except ValueError as e:
+        raise urllib.error.URLError("the answer is not JSON; a login page of this network?") from e
+
+
 def latest_release(kind: str) -> dict:
     """{"version", "source", "assets": {name: url}} of the newest stable release."""
     if kind == "npm":
-        d = netutil.get_json(NPM_LATEST)
+        d = _fetched(netutil.get_json, NPM_LATEST)
         v = str(d.get("version", ""))
         if parse_version(v) is None:
             raise SelfManageError(f"npm reports no stable version ({v!r})")
         return {"version": v, "source": "npm", "assets": {}}
     try:
-        d = netutil.get_json(GITHUB_LATEST)
+        d = _fetched(netutil.get_json, GITHUB_LATEST)
     except OSError as e:
         if isinstance(getattr(e, "reason", e), ssl.SSLError):
             raise  # a certificate that cannot be verified is never worked around
@@ -264,7 +294,7 @@ def _latest_from_page() -> dict:
     """`latest_release` without the API, which may be blocked and answers only 60 calls per hour and
     address (a campus shares one address): `releases/latest` redirects to the tag of the newest
     stable release and its files have fixed names. They are verified against SHA256SUMS as always."""
-    url = netutil.final_url(GITHUB_PAGE)
+    url = _fetched(netutil.final_url, GITHUB_PAGE)
     tag = url.rsplit("/", 1)[-1]
     if "/releases/tag/" not in url or parse_version(tag) is None:
         raise SelfManageError(f"{GITHUB_PAGE} names no stable release (it leads to {url})")
@@ -293,7 +323,7 @@ def reason_of(e: BaseException) -> str:
 
 def release_for_version(version: str) -> dict:
     """{"version", "source", "assets"} of the GitHub release v<version> (the wheel of THIS program)."""
-    d = netutil.get_json(GITHUB_BY_TAG.format(tag=f"v{version}"))
+    d = _fetched(netutil.get_json, GITHUB_BY_TAG.format(tag=f"v{version}"))
     assets = {a["name"]: a["browser_download_url"] for a in d.get("assets", []) if a.get("name")}
     digests = {a["name"]: a["digest"].split(":", 1)[1].lower() for a in d.get("assets", [])
                if a.get("name") and str(a.get("digest") or "").startswith("sha256:")}  # fmt: skip
@@ -480,11 +510,11 @@ def _download_and_apply(
     kind = inst.kind
     tmp = Path(tempfile.mkdtemp(prefix="dlnet-update-"))
     try:
-        want = parse_sums(netutil.get_text(rel["assets"][sums_name])).get(name)
+        want = parse_sums(_fetched(netutil.get_text, rel["assets"][sums_name])).get(name)
         if not want:
             raise SelfManageError(f"{sums_name} has no entry for {name}: refusing")
         log(f"downloading {name} ...")
-        f = netutil.download(rel["assets"][name], tmp / name, sha256=want)
+        f = _fetched(netutil.download, rel["assets"][name], tmp / name, sha256=want)
         log("sha256 verified")
         cmds = [_fill(c, file=str(f)) for c in inst.update_cmd]
         out["commands"] = cmds
@@ -679,9 +709,13 @@ def uninstall(yes: bool = False, purge_env: bool = False, purge_workspace: str |
         steps.run("delete-state", str(state), lambda: state.unlink())
     _plan_env(steps, purge_env)
     home_dir = Path.home() / ".dlnet"
-    if home_dir.exists() or state.exists():
-        steps.run("remove-empty-dir", str(home_dir),
-                  lambda: home_dir.rmdir() if not any(home_dir.iterdir()) else None)  # fmt: skip
+    if home_dir.exists():
+        gone = {s["target"] for s in steps.items if s["action"].startswith("delete-")}
+        left = sorted(p.name for p in home_dir.iterdir() if str(p) not in gone)
+        if left:
+            steps.note("keep-dir", str(home_dir), note=f"not empty: {', '.join(left)}")
+        else:
+            steps.run("remove-empty-dir", str(home_dir), home_dir.rmdir)
     _plan_workspace(steps, purge_workspace)
     pkg = {"kind": inst.kind, "prefix": inst.prefix, "commands": inst.remove_cmd, "note": inst.note,
            "run": False}  # fmt: skip

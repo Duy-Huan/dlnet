@@ -122,7 +122,7 @@ The DLNet skills (`dlnet skills`, the MCP tool `dlnet_skills`) have no page of t
 | Stdio through npx | `npx -y @winxkin/dlnet` | launcher package `@winxkin/dlnet` on npm; if npx cannot start it use the next line |
 | Stdio through the CLI | `dlnet mcp --stdio` | the agent starts DLNet itself and talks over stdin/stdout; needs `dlnet` on its PATH |
 | HTTP | the server URL plus `Authorization: Bearer <token>` | the token is hidden on screen until you press Show; Copy always copies the real one |
-| Podman | `podman run --rm --init -p 127.0.0.1:8781:8781 -v ./work:/workspace:Z -e DLNET_TOKEN=<token> dlnet serve --host 0.0.0.0 --workspace /workspace` | only the MCP server, in a container |
+| Podman | `podman run --rm --init -p 127.0.0.1:8781:8781 --userns=keep-id:uid=1000,gid=1000 -v ./work:/workspace:Z -e DLNET_TOKEN=<token> dlnet serve --host 0.0.0.0 --workspace /workspace` | only the MCP server, in a container |
 
 The stdio entries are the transport of the native stdio feature and the npm launcher; the dashboard only shows the commands.
 
