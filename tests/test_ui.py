@@ -595,7 +595,7 @@ def test_every_command_has_a_renderable_form_or_a_where_hint():
     from dlnet import cli_schema
 
     d = _dicts()["en"]
-    kinds = {"bool", "int", "float", "list", "str"}
+    kinds = {"bool", "yesno", "int", "float", "list", "str"}
     cmds = cli_schema.commands()
     assert {"design", "plan"} <= {c["name"] for c in cmds}
     for c in cmds:

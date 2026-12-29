@@ -130,9 +130,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
-def _tokens(
-    provider: str, usage: Any, cost: Any = None, last: Any = None
-) -> dict[str, Any] | None:
+def _tokens(provider: str, usage: Any, cost: Any = None, last: Any = None) -> dict[str, Any] | None:
     """A normalized `usage` event from the token counts of a CLI, or None when it reported none.
 
     `last` is the usage of claude's last request: that is what the context holds now, while the

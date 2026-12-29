@@ -36,7 +36,9 @@ def _kind(a: argparse.Action) -> str:
     if isinstance(a, (argparse._StoreTrueAction, argparse._StoreFalseAction)):
         return "bool"
     if isinstance(a, argparse.BooleanOptionalAction):
-        return "yesno"  # --x / --no-x: true and false both say something, no value is a third answer
+        return (
+            "yesno"  # --x / --no-x: true and false both say something, no value is a third answer
+        )
     if a.nargs in ("+", "*", argparse.REMAINDER) or isinstance(a, argparse._AppendAction):
         return "list"
     if a.type is int or getattr(a.type, "__name__", "") == "positive_int":

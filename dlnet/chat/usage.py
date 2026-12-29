@@ -794,7 +794,9 @@ def _claude_tokens(events: Iterable[Any], window: int | None) -> TokenUsage | No
         _int(totals.get("cache_read_input_tokens")),
         _int(totals.get("cache_creation_input_tokens")),
         _int(totals.get("output_tokens")),
-        context_tokens("claude", last_usage or totals),  # the last request is what the context holds now
+        context_tokens(
+            "claude", last_usage or totals
+        ),  # the last request is what the context holds now
         window,
     )
 
