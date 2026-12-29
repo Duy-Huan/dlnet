@@ -163,7 +163,7 @@ function uploadDialog(args, r) {
     const answer = (yes) => { resolve(yes); close(); };
     const close = dialog({ onClose: () => resolve(false) }, h("h3", {}, t("colab.confirm_title")), h("p", {}, t("colab.privacy")),
       h("p", {}, t("colab.confirm_uploads")),
-      h("ul", { class: "plain" }, [r.uploads, ...(args.packages || [args.package])].map((p) => h("li", { class: "mono" }, p))),
+      h("ul", { class: "plain" }, [r.uploads, ...(args.packages || [args.package || args.trial])].map((p) => h("li", { class: "mono" }, p))),
       h("p", { class: "hint" }, t("colab.confirm_cost", { n: known(e.trials), hours: known(e.hours_each), units: known(e.units), balance: known(e.balance) })),
       h("div", { class: "row u-margin-top-14px-justify-content-flex-end" },
         h("button", { type: "button", onclick: () => answer(false) }, t("common.cancel")),
