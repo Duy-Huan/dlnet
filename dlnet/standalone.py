@@ -36,7 +36,7 @@ from typing import ClassVar
 import torch
 from torch import nn
 
-from . import zoo
+from . import manifest, zoo
 from .zoo import core
 
 ZOO = "dlnet.zoo"
@@ -512,8 +512,11 @@ def write_package(pkg_dir, arch: dict, out_dim: int, title: str | None = None) -
 
 def convert(pkg_dir, log=print) -> bool:
     """Rewrite the model.py of an exported package (config.yaml next to it) as standalone source;
-    trained weights (model.pt) keep loading because the parameter names are the same."""
+    trained weights (model.pt) keep loading because the parameter names are the same. The manifest is
+    written again only if the package matched it before: a change by somebody else stays reported."""
     pkg = Path(pkg_dir)
+    sealed = (pkg / manifest.NAME).exists()
+    changed = manifest.problems(pkg) if sealed else []
     cfg = json.loads((pkg / "config.yaml").read_text(encoding="utf-8"))
     arch = cfg["arch"]
     if not arch.get("spec"):
@@ -526,6 +529,11 @@ def convert(pkg_dir, log=print) -> bool:
     except Unsupported as e:
         log(f"[standalone] {pkg}: kept model.py + zoo/ ({e})")
         return False
+    if changed:
+        log(f"[standalone] {pkg}: the manifest is not sealed again, the package was changed before "
+            f"({'; '.join(changed[:3])}); read its code, then: python -m dlnet.manifest seal {pkg}")  # fmt: skip
+    elif sealed:
+        manifest.seal(pkg)
     if (pkg / "model.pt").exists():
         model = load((pkg / "model.py").read_text(encoding="utf-8")).build_model()
         model.load_state_dict(torch.load(pkg / "model.pt", map_location="cpu", weights_only=True))

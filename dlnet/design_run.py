@@ -296,6 +296,7 @@ class _Run:
     meta_rec: dict | None = None
     zc: dict = field(default_factory=dict)  # zero-cost proxy scores by id(candidate)
     zinp: Any = None
+    extra_specs: list = field(default_factory=list)  # the content of --extra-specs
     adv_cmd: str | None = None
     adv: dict | None = None
     adv_log: list = field(default_factory=list)
@@ -315,12 +316,34 @@ class _Run:
 def _check_size_limits(args) -> None:
     from .zoo import cost as _cost
 
-    for k in ("max_params", "max_flops", "max_vram"):  # fail before any work, not with a traceback
+    for k in (
+        "max_params",
+        "max_flops",
+        "max_vram",
+        "target_cost",
+    ):  # fail before any work, not with a traceback
         try:
             _cost.parse_size(getattr(args, k))
         except (ValueError, KeyError):
             raise CliError(f"bad --{k.replace('_', '-')} {getattr(args, k)!r}: use a number such as "
                              "500k, 50M or 2G", error_id="E-OPTION-VALUE") from None  # fmt: skip
+
+
+def _read_specs(path) -> list[dict]:
+    """The zoo specs of the file --extra-specs."""
+    import json
+    from pathlib import Path
+
+    try:
+        specs = json.loads(Path(path).read_text(encoding="utf-8"))
+    except ValueError as e:
+        raise CliError(
+            f"--extra-specs {path}: not valid JSON ({e})", error_id="E-OPTION-VALUE"
+        ) from None
+    if not isinstance(specs, list) or not all(isinstance(s, dict) for s in specs):
+        raise CliError(f"--extra-specs {path}: give a JSON list of zoo specs, [{{\"op\": ...}}, ...]",
+                       error_id="E-OPTION-VALUE")  # fmt: skip
+    return specs
 
 
 def _start(run: _Run) -> None:
@@ -331,6 +354,8 @@ def _start(run: _Run) -> None:
 
     args = run.args
     _check_size_limits(args)
+    if args.extra_specs:
+        run.extra_specs = _read_specs(args.extra_specs)
     run.budget, run.clock_mode = parse_budget_mode(args.budget)
     log(f"[budget] {describe_budget(args.budget)}")
     run.t0 = clock.start(run.clock_mode)
@@ -459,9 +484,6 @@ def _score_proxies(run: _Run) -> None:
 
 def _add_extra_specs(run: _Run) -> None:
     """User- or AI-written architectures (JSON list of zoo specs) join the pool."""
-    import json
-    from pathlib import Path
-
     import numpy as np
 
     from .zoo import space
@@ -470,7 +492,7 @@ def _add_extra_specs(run: _Run) -> None:
     rng_x = np.random.default_rng(args.seed)
     extra = [space._candidate(sp, zinp[0], zinp[1], data["out_dim"], zinp[2], plugin.zoo_train,
                               rng_x, prof["max_params"], "user_spec")
-             for sp in json.loads(Path(args.extra_specs).read_text(encoding="utf-8"))]  # fmt: skip
+             for sp in run.extra_specs]  # fmt: skip
     extra = _apply_cost_model(plugin, data, [c for c in extra if c], args)
     log(f"[extra] {len(extra)} valid architectures from {args.extra_specs}")
     run.cands += extra
@@ -526,7 +548,7 @@ def _select_seeds(run: _Run) -> None:
     args, data, prof = run.args, run.data, run.prof
     clock.stage("seed_selection")
     run.zinp = run.plugin.zoo_input(data)
-    if args.extra_specs and run.zinp:
+    if run.extra_specs and run.zinp:
         _add_extra_specs(run)
     _ask_advisor(run)
     sur = _surrogate_ranking(run)
@@ -549,7 +571,9 @@ def _select_seeds(run: _Run) -> None:
         advice=adv["scores"] if adv else None, advice_weight=args.advisor_weight,
     )  # fmt: skip
     cands, seed_report = run.cands, run.seed_report
-    if len(zc) == len(cands) and len(cands) > 2:  # the vote and the prior are measured like proxies
+    if (
+        all(id(c) in zc for c in cands) and len(cands) > 2
+    ):  # the vote and the prior are measured like proxies
         from .seeds import proxy_vote
 
         for c, v in zip(cands, proxy_vote([zc[id(c)] for c in cands]), strict=True):
