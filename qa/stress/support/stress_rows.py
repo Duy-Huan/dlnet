@@ -1249,14 +1249,18 @@ def s13() -> int:
 # ------------------------------------------------------------------ S14: the clock jumps
 
 
+def faketime_library(root: str = "/usr/lib64") -> Path | None:
+    """The library of the package: in a folder `faketime/`, or straight in `root` (Fedora 45)."""
+    names = ("faketime/libfaketime.so.1", "libfaketime.so.1")
+    return next((p for p in (Path(root) / n for n in names) if p.is_file()), None)
+
+
 def s14() -> int:
     P, rep = params(), lib.Report("S14")
     rc, o = lib.sh(
         ["env", "-u", "LD_LIBRARY_PATH", "dnf", "install", "-y", "libfaketime"], timeout=600
     )  # the bundle's libraries would break dnf
-    lib_so = (
-        next(iter(Path("/usr/lib64/faketime").glob("libfaketime.so.1")), None) if rc == 0 else None
-    )
+    lib_so = faketime_library() if rc == 0 else None
     if lib_so is None:
         print(f"SKIP libfaketime cannot be installed in the container: {o.strip()[-150:]}")
         return finish("S14", rep)

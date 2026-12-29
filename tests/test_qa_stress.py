@@ -428,6 +428,35 @@ def test_main_s7_downloads_the_chain_and_installs_it(fake, tmp_path, monkeypatch
     assert any("chain-0" in u for u in uploads) and any("chain-2" in u for u in uploads)
 
 
+def test_the_chain_is_copied_from_a_folder_the_host_sees(tmp_path, monkeypatch):
+    """S7 of the 2.19.2 run: `podman cp` runs on the host, which has no cache of a sandboxed session."""
+    monkeypatch.setattr(rs, "chain_versions", lambda *a: ("2.9.0", "2.9.1"))
+
+    def download(version, dest):
+        (Path(dest) / f"{version}.rpm").write_bytes(b"old")
+        return {"rpm": Path(dest) / f"{version}.rpm"}
+
+    monkeypatch.setattr(rs.rm, "download_assets", download)
+    cache, run = tmp_path / "cache", tmp_path / "run"
+    cache.mkdir()
+    run.mkdir()
+    (cache / "DLNet-2.10.0-linux-x64.rpm").write_bytes(b"new")
+    chain, why = rs.fetch_chain("2.10.0", cache / "DLNet-2.10.0-linux-x64.rpm", run)
+    assert not why and all(run in p.parents for p in chain)
+    assert chain[-1].name == "DLNet-2.10.0-linux-x64.rpm" and chain[-1].read_bytes() == b"new"
+
+
+def test_the_clock_library_is_found_where_fedora_puts_it(tmp_path):
+    assert rows.faketime_library(str(tmp_path)) is None
+    new = tmp_path / "libfaketime.so.1"
+    new.touch()
+    assert rows.faketime_library(str(tmp_path)) == new
+    old = tmp_path / "faketime" / "libfaketime.so.1"
+    old.parent.mkdir()
+    old.touch()
+    assert rows.faketime_library(str(tmp_path)) == old
+
+
 def test_main_s7_missing_old_asset_is_a_fail_row(fake, tmp_path, monkeypatch):
     rel = tmp_path / "rel"
     rel.mkdir()
