@@ -63,12 +63,15 @@ Reproduction:
 import torch, torch.nn as nn, torch.nn.functional as F
 from dlnet.paper_import import rebuild_check
 
+
 class AddAlpha(nn.Module):
     def __init__(self):
         super().__init__()
         self.l1, self.l2, self.head = nn.Linear(8, 8), nn.Linear(8, 8), nn.Linear(8, 3)
+
     def forward(self, x):
         return self.head(torch.add(self.l1(x), self.l2(x), alpha=0.5))
+
 
 print(rebuild_check(AddAlpha().eval(), "vec", [8], classes=3))
 ```
@@ -100,12 +103,15 @@ Reproduction:
 import torch, torch.nn as nn
 from dlnet.paper_import import rebuild_check
 
+
 class PairedIndexNet(nn.Module):
     def __init__(self):
         super().__init__()
         self.head = nn.Linear(4, 4)
+
     def forward(self, x):
         return self.head(x[:, [0, 1, 2, 3], [3, 2, 1, 0]])
+
 
 torch.manual_seed(0)
 print(rebuild_check(PairedIndexNet().eval(), "seq", [8, 8], classes=4))
@@ -164,13 +170,16 @@ import torch, torch.nn as nn
 from dlnet import paper
 from dlnet.paper_import import card_of, to_yaml
 
+
 class ConstNet(nn.Module):
     def __init__(self):
         super().__init__()
         self.const = torch.ones(1, 4)
         self.fc = nn.Linear(4, 2)
+
     def forward(self, x):
         return self.fc(x + self.const)
+
 
 with tempfile.TemporaryDirectory() as td:
     p = Path(td) / "tiny.yaml"
@@ -197,14 +206,17 @@ import torch, torch.nn as nn
 from dlnet import diagram, paper
 from dlnet.paper_import import card_of
 
+
 class M(nn.Module):
     def __init__(self):
         super().__init__()
         self.p = nn.Parameter(torch.randn(1, 8))
         self.fc = nn.Linear(8, 8)
         self.head = nn.Linear(8, 4)
+
     def forward(self, x):
         return self.head(self.fc(self.fc(x + self.p)) - x)
+
 
 arch = paper.to_arch(card_of(M().eval(), "vec", [8], 4, "M"), 4)
 diagram.svg(arch, title="M")
@@ -233,16 +245,19 @@ Reproduction:
 import torch, torch.nn as nn, torch.nn.functional as F
 from dlnet.paper_import import rebuild_check
 
+
 class SharedFuncLinear(nn.Module):
     def __init__(self):
         super().__init__()
         self.w = nn.Parameter(torch.randn(8, 8) * 0.1)
         self.b = nn.Parameter(torch.zeros(8))
         self.head = nn.Linear(8, 4)
+
     def forward(self, x):
         x = F.relu(F.linear(x, self.w, self.b))
         x = F.relu(F.linear(x, self.w, self.b))
         return self.head(x)
+
 
 print(rebuild_check(SharedFuncLinear().eval(), "vec", [8], classes=4))
 ```
@@ -270,15 +285,18 @@ Reproduction:
 import torch.nn as nn, torch.nn.functional as F
 from dlnet.paper_import import rebuild_check
 
+
 class OptionalMaskNet(nn.Module):
     def __init__(self):
         super().__init__()
         self.fc1, self.fc2 = nn.Linear(8, 8), nn.Linear(8, 4)
+
     def forward(self, x, mask=None):
         h = F.relu(self.fc1(x))
         if mask is not None:
             h = h * mask
         return self.fc2(h)
+
 
 rebuild_check(OptionalMaskNet().eval(), "vec", [8], classes=4)
 ```
@@ -371,21 +389,26 @@ Reproduction:
 import torch, torch.nn as nn
 from dlnet.paper_import import rebuild_check
 
+
 class ParamDivSize(nn.Module):
     def __init__(self):
         super().__init__()
         self.p = nn.Parameter(torch.rand(1, 8) + 0.5)
         self.head = nn.Linear(8, 3)
+
     def forward(self, x):
         return self.head(x + self.p / x.shape[1])
+
 
 class ConstDim0Is2(nn.Module):
     def __init__(self):
         super().__init__()
         self.head = nn.Linear(8, 3)
+
     def forward(self, x):
         w = torch.ones(2, 8, device=x.device)
         return self.head((x * w.unsqueeze(0)).sum(dim=1))
+
 
 rebuild_check(ParamDivSize().eval(), "vec", [8], classes=3)
 rebuild_check(ConstDim0Is2().eval(), "seq", [2, 8], classes=3)
@@ -419,17 +442,38 @@ from dlnet import latex
 with tempfile.TemporaryDirectory() as td:
     run = Path(td) / "run_50%_#1"
     run.mkdir()
-    (run / "leaderboard.json").write_text(json.dumps({
-        "metric": "accuracy",
-        "top_k": [
-            {"name": "top1_div", "params": 1000, "val_mean": 0.9, "val_std": 0.0, "test": {"score": float("nan")}, "test_std": 0.0, "n_runs": 1},
-            {"name": "top2_ok", "params": 1000, "val_mean": 0.85, "val_std": 0.0, "test": {"score": 0.85}, "test_std": 0.0, "n_runs": 1},
-        ],
-        "reference": [
-            {"name": "SVM", "val": 0.80, "test": {"score": 0.79}},
-            {"name": "RF", "val": None, "test": {"score": 0.75}},
-        ],
-    }), encoding="utf-8")
+    (run / "leaderboard.json").write_text(
+        json.dumps(
+            {
+                "metric": "accuracy",
+                "top_k": [
+                    {
+                        "name": "top1_div",
+                        "params": 1000,
+                        "val_mean": 0.9,
+                        "val_std": 0.0,
+                        "test": {"score": float("nan")},
+                        "test_std": 0.0,
+                        "n_runs": 1,
+                    },
+                    {
+                        "name": "top2_ok",
+                        "params": 1000,
+                        "val_mean": 0.85,
+                        "val_std": 0.0,
+                        "test": {"score": 0.85},
+                        "test_std": 0.0,
+                        "n_runs": 1,
+                    },
+                ],
+                "reference": [
+                    {"name": "SVM", "val": 0.80, "test": {"score": 0.79}},
+                    {"name": "RF", "val": None, "test": {"score": 0.75}},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
     latex.write(run)
 ```
 Actual:
@@ -486,14 +530,21 @@ import numpy as np
 from dlnet.toolbox import hsi
 
 print(hsi.resample_bands(np.full((2, 2, 1), 5.0), [500.0], [500.0], method="linear").ravel())
-print(hsi.resample_bands(np.full((2, 2, 3), 5.0), [400.0, 500.0, 600.0], [2000.0], method="gaussian", fwhm=10.0).ravel())
+print(
+    hsi.resample_bands(
+        np.full((2, 2, 3), 5.0), [400.0, 500.0, 600.0], [2000.0], method="gaussian", fwhm=10.0
+    ).ravel()
+)
 
 rng = np.random.default_rng(0)
 cube = rng.uniform(0.1, 1.0, size=(10, 10, 4))
 labels = (cube[:, :, 0] > 0.5).astype(int)
 cube[0, 0, :] = np.nan
 print("colorize max:", np.nanmax(hsi.colorize(cube)))
-print("band_selection MI band 0:", hsi.band_selection(cube, 2, method="mutual_info", labels=labels)[1][0])
+print(
+    "band_selection MI band 0:",
+    hsi.band_selection(cube, 2, method="mutual_info", labels=labels)[1][0],
+)
 ```
 Actual:
 ```text
@@ -545,12 +596,15 @@ Reproduction:
 import torch, torch.nn as nn
 from dlnet.paper_import import rebuild_check
 
+
 class SwapKwargs(nn.Module):
     def __init__(self):
         super().__init__()
         self.head = nn.Linear(6, 3)
+
     def forward(self, x):
         return self.head(torch.swapaxes(x, axis0=1, axis1=2).mean(dim=1))
+
 
 class Stack0DParam(nn.Module):
     def __init__(self):
@@ -558,8 +612,10 @@ class Stack0DParam(nn.Module):
         self.a = nn.Parameter(torch.tensor(0.5))
         self.b = nn.Parameter(torch.tensor(-0.3))
         self.head = nn.Linear(2, 3)
+
     def forward(self, x):
         return self.head(x * torch.stack([self.a, self.b]))
+
 
 rebuild_check(SwapKwargs().eval(), "seq", [6, 8], classes=3)
 rebuild_check(Stack0DParam().eval(), "vec", [2], classes=3)
@@ -587,7 +643,9 @@ from dlnet import vendor
 
 with tempfile.TemporaryDirectory() as td:
     vendor.add(td, ["hsi.pca"])
-    (Path(td) / "lib" / "hsi" / "broken.py").write_text("from .transform import flat\n", encoding="utf-8")
+    (Path(td) / "lib" / "hsi" / "broken.py").write_text(
+        "from .transform import flat\n", encoding="utf-8"
+    )
     print(vendor.check(td))
 ```
 Actual:
@@ -614,7 +672,15 @@ pts[:40, 0] = np.linspace(-0.8, 0.8, 40)
 pts[40:42] = [20.0, 0.0]
 pts[42:] = [20.0, 5.0]
 pts[0], pts[85] = pts[85].copy(), pts[0].copy()
-_, cen = hsi.isodata(pts.reshape(10, 10, 2), n_clusters=3, max_iter=1, min_samples=2, split_std=0.3, merge_dist=6.0, seed=0)
+_, cen = hsi.isodata(
+    pts.reshape(10, 10, 2),
+    n_clusters=3,
+    max_iter=1,
+    min_samples=2,
+    split_std=0.3,
+    merge_dist=6.0,
+    seed=0,
+)
 print(cen)
 ```
 Actual:

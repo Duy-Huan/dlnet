@@ -10037,7 +10037,9 @@ def test_bug_203_paper_build_static_node_and_sidecar_standalone(tmp_path):
         "m.load_state_dict(dict(zip(mine, d['sd'].values()))); "
         "assert float((m(d['x']) - d['y']).abs().max()) < 1e-5; print('same')"
     )
-    r = subprocess.run([sys.executable, "-c", code, str(moved)], capture_output=True, text=True)
+    r = subprocess.run(
+        [sys.executable, "-c", code, str(moved)], check=False, capture_output=True, text=True
+    )
     assert r.returncode == 0 and "same" in r.stdout, r.stderr
 
 

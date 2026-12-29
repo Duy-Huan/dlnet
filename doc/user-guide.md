@@ -381,7 +381,7 @@ Measured with `scripts/bench_import.py`:
 - **75/75 torchvision classification networks are rebuilt bit-for-bit** (ResNet, ResNeXt, Wide ResNet, VGG, DenseNet, GoogLeNet, Inception v3, MobileNet v2/v3, EfficientNet v1/v2, MNASNet, ShuffleNet v2, SqueezeNet, RegNet, ConvNeXt, ViT-B, Swin v1/v2, MaxViT, AlexNet);
 - timm 1.0.31: a fixed sample of 200 networks, **161/163 measurable networks bit-for-bit identical (99 %)** (v1.8.0: 115/163); 37 networks over 160M parameters are not measured. Details in `agent.md` §16.8.
 
-When it meets an operation with no equivalent, it stops and names the spot: then write that block with a zoo module, or use an A-level card. Two remaining limitations:
+When it meets an operation with no equivalent, it stops and names the spot: then write that block with a zoo module, or use an A-level card. Remaining limitations:
 - a model that mixes samples within the batch (timm's CSATv2: `q @ k.T` on a (B, N) tensor) or has per-sample weights (CondConv) cannot be written as a per-sample card: use an A-level card;
 - an option of a torch function that a card cannot hold (`antialias=True`, `dtype=`, an attention mask, a learned initial state of a recurrent layer, two index lists in one `x[...]`) stops the import with the name of the option: it is never dropped;
 - also use an A-level card for a model that returns several outputs.
