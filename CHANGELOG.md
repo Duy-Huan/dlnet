@@ -6,6 +6,8 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+## [2.19.2] - 2026-12-29
+
 ### Fixed
 - **An agent in `dlnet chat --exp` or `--project` edits `src/<pkg>/models/` again (BUG-327)**: with claude, the rules for the folders of the workspace (`models/`, `runs/`, `studies/`, ...) held at any depth of a project, so the agent could not change a network. They hold for the folders of the workspace itself now, and `mlflow.json` is closed for the agent's own edits too.
 - **Dashboard dialogs (BUG-256)**: **Browse** in the Open example dialog brings the form back with the picked folder; it wiped the form and then swallowed Tab on every page.
