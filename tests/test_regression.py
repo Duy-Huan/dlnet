@@ -16373,8 +16373,6 @@ def test_bug_273_opening_a_domain_keeps_the_focus_on_it():
     assert 'side.querySelector(".on")' not in load
 
 
-
-
 @pytest.fixture
 def stranger():
     """A program of the user that has nothing to do with DLNet, in its own process group."""
