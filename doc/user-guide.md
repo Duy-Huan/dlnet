@@ -564,7 +564,9 @@ Progress (tool calls, notes) and the session id go to stderr, so stdout can be p
 | `accept_edits` | the same | + edit files (Edit, Write) |
 | `full` | all, including `destructiveHint` ones (cancel a job, delete a run) | everything, no prompts at all |
 
-Below `full` the agent's own file tools get the limits the DLNet tools already have: `jobs/`, `runs/`, `trials/`, `sweeps/` and `chats/` cannot be written and `jobs/dashboard.json` and `chats/*/meta.json` cannot be read (Claude Code only; Codex runs in its `workspace-write` sandbox).
+Below `full` the file tools of **Claude Code** get the limits the DLNet tools already have: the folders DLNet writes itself (`jobs/`, `runs/`, `trials/`, `sweeps/`, `models/`, `chats/`, ...) and hidden names (`.env/`, `.git`, `.claude/`, `.dlnet/registry`, ...; not `.agents/`, `.gitignore`, `.gitattributes` and the worktrees below `.dlnet/`) cannot be written, and the private files (`jobs/dashboard.json`, `jobs/ide.token`, `chats/*/meta.json`, ...) cannot be read. With `--project` or `--exp` this holds for the workspace as well as for the folder the agent runs in.
+
+**Codex and agy** have no such list per file, only a mode for the whole run: at `ask` and `approve_safe` Codex runs in its `read-only` sandbox and agy in `plan` mode, so they change nothing themselves, but they can read files even at `ask`; at `accept_edits` Codex runs in its `workspace-write` sandbox and agy with `accept-edits`, without the limits above.
 
 **A turn that was stopped**, timed out or failed (a usage limit) can be followed by the next message: it goes on in the same session of the agent CLI, which remembers what was said.
 

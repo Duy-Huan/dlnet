@@ -84,7 +84,7 @@ function openDialog(e, done) {
   } }, t("examples.open_go"));
   const close = dialog({}, h("h3", {}, t("examples.open_title", { title: e.title })), h("p", { class: "hint" }, t("examples.open_lead")),
     h("label", { class: "field", for: "ex-dest" }, h("span", {}, t("examples.folder")),
-      h("div", { class: "row" }, dest, h("button", { type: "button", onclick: async () => { const p = await pickPath("folder"); if (p) dest.value = p; } }, t("examples.browse")))),
+      h("div", { class: "row" }, dest, h("button", { type: "button", onclick: async () => { const p = await pickPath("folder"); if (p) { dest.value = p; showCmd(); } } }, t("examples.browse")))),
     h("label", { class: "field", for: "ex-name" }, h("span", {}, t("examples.name")), name),
     h("label", { class: "check", for: "ex-git" }, git, t("examples.git")),
     h("label", { class: "field", for: "ex-github" }, h("span", {}, t("examples.github")), gh), repo, visBox, say, jupyter, err,

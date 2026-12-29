@@ -15733,3 +15733,744 @@ def test_bug_319_the_spread_of_a_few_first_weights_is_not_judged_by_a_factor_of_
         1000, rel=0.01
     )  # F(2, 2): sf(x) = 1 / (1 + x)
     assert standalone._spread_limit(1000) == 2.0  # many values: as before
+
+
+# --------------------------- BUG-256..273: dashboard, chat and editor (2.19.2)
+
+import contextlib as _ctx
+import signal as _signal
+import subprocess as _subprocess
+
+import test_ide as _test_ide
+
+from dlnet import cli_schema as _schema
+from dlnet import ide as _ide
+from dlnet import start_flow as _start_flow
+from dlnet import ui_app as _ui_app
+from dlnet import ui_state as _ui_state
+from dlnet.chat import permissions as _perm
+from dlnet.chat import runner as _runner
+from dlnet.chat import usage as _usage
+from dlnet.chat.store import ChatStore as _ChatStore
+
+
+def _js(name, start="", end=""):
+    """The source of a dashboard module, or the part of it from `start` up to `end`."""
+    src = (_test_ui.UI / "js" / name).read_text(encoding="utf-8")
+    src = src[src.index(start) :]
+    return src[: src.index(end, len(start))] if end else src
+
+
+def _both(first, second):
+    """Run two functions at the same time; the results and the errors."""
+    done, errors = [], []
+
+    def call(fn):
+        try:
+            done.append(fn())
+        except Exception as exc:  # noqa: BLE001 - the test looks at it
+            errors.append(exc)
+
+    threads = [threading.Thread(target=call, args=(fn,)) for fn in (first, second)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return done, errors
+
+
+@pytest.fixture
+def state_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("DLNET_UI_STATE", str(tmp_path / "state.json"))
+    return tmp_path
+
+
+def _agent(fake_bins, name, body):
+    exe = fake_bins.dir / name
+    exe.write_text(f"#!{sys.executable}\nimport json, os, subprocess, sys, time\n{body}")
+    exe.chmod(0o755)
+
+
+def test_bug_256_a_dialog_opened_from_a_dialog_gives_the_first_one_back():
+    """Was: Browse in the Open example dialog wiped the form, and its key handler stayed and
+    swallowed every Tab of the dashboard."""
+    dialog = _js("components.js", "const OPEN = [];", "/** Runs a tool")
+    # the dialogs are a stack: the page shows the last one, and a close shows the one below
+    assert "m.replaceChildren(...(top ? [top.box] : []))" in dialog and "m.hidden = !top" in dialog
+    assert "OPEN.push(me)" in dialog and dialog.count("showTop();") == 2
+    close = dialog[dialog.index("const close = ") : dialog.index("const keys = ")]
+    for step in ("OPEN.splice(at, 1)", 'removeEventListener("keydown", keys, true)', "showTop()"):
+        assert step in close
+    keys = dialog[dialog.index("const keys = ") : dialog.index("const me = ")]
+    assert keys.index("!== me) return;") < keys.index('"Escape"') < keys.index('"Tab"')
+    assert "m.replaceChildren(box)" not in dialog and "m.replaceChildren()" not in dialog
+    # the folder that was picked is also in the command the dialog shows
+    assert "dest.value = p; showCmd();" in _js("pages/examples.js")
+
+
+def test_bug_257_colab_starts_only_after_the_person_saw_the_upload(ui):
+    """Was: a training or a sweep on Colab said "started" and started nothing: the server had asked
+    for a confirmation that the page did not show."""
+    srv, port = ui
+    ws = srv.app.ws.root
+    (ws / "data" / "x.csv").write_text("a,b,y\n1,2,0\n3,4,1\n5,6,0\n7,8,1\n")
+    pkg = ws / "runs" / "r1" / "top1_mlp"
+    pkg.mkdir(parents=True)
+    for name, text in (
+        ("train.py", "print(1)\n"),
+        ("model.py", "x = 1\n"),
+        ("config.yaml", "a: 1\n"),
+    ):
+        (pkg / name).write_text(text)
+    base = {"data": "data/x.csv", "target": "y", "gpu": "T4"}
+    package = "runs/r1/top1_mlp"
+    for tool, args in (
+        ("dlnet_train", {**base, "package": package, "backend": "colab"}),
+        (
+            "dlnet_sweep",
+            {
+                **base,
+                "action": "start",
+                "packages": [package],
+                "backends": ["colab"],
+                "space": "lr=0.001",
+            },
+        ),
+    ):
+        st, b = _ui_post(srv, port, f"/api/tool/{tool}", args)
+        assert "result" in b, b
+        r = b["result"]
+        assert st == 200 and r["status"] == "confirmation_required" and r["started"] is False
+        assert r["uploads"] == "data/x.csv" and {"trials", "hours_each", "units", "balance"} <= set(
+            r["estimate"]
+        )
+    consent = _js("components.js", "export async function startWithConsent", "/** Folder browser")
+    # asked first, sent once more only after a yes, and an answer that started nothing is an error
+    order = ["await tool(name, args)", '"confirmation_required"', "await uploadDialog(args, r)",
+             "return null", "confirm_upload: true", "r.started === false", "function uploadDialog",
+             "r.uploads, ...(args.packages || [args.package])"]  # fmt: skip
+    at = [consent.index(x) for x in order]
+    assert at == sorted(at)
+    for page, call in (("pages/lab.js", 'startWithConsent("dlnet_train"'),
+                       ("pages/lab_sweeps.js", 'startWithConsent("dlnet_sweep"')):  # fmt: skip
+        src = _js(page)
+        started = "lab.started" if page.endswith("lab.js") else "sweep.started"
+        assert (
+            src.index(call) < src.index(") return;  // nothing was uploaded") < src.index(started)
+        )
+        assert "confirm_upload" not in src
+    everywhere = "".join(f.read_text() for f in (_test_ui.UI / "js").rglob("*.js"))
+    assert everywhere.count("confirm_upload:") == 1  # no other page can send it unseen
+    assert 'tool("dlnet_train"' not in everywhere
+
+
+HELPER = """
+subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+print(json.dumps({"type": "result", "result": "done"}), flush=True)
+"""
+
+
+def _turn_with_a_helper(tmp_path, fake_bins, **kw):
+    """A turn whose CLI has ended while a helper it started still holds its output."""
+    _agent(fake_bins, "claude", HELPER)
+    store = _ChatStore(tmp_path / "ws")
+    uid = store.create().uid
+    turn = _runner.start_turn(store, uid, "hello", **kw)
+    assert turn.wait_started(10)
+    pid = turn._proc.pid
+    with _ctx.suppress(ChildProcessError):  # on a busy computer the time limit may be over already
+        os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)  # ended, not collected
+    return uid, turn, pid
+
+
+def test_bug_258_cancel_reaches_a_helper_that_outlives_the_agent(tmp_path, fake_bins, monkeypatch):
+    """Was: when the CLI had ended but a helper held its output, Stop did nothing and the chat
+    stayed busy."""
+    uid, turn, pid = _turn_with_a_helper(tmp_path, fake_bins)
+    try:
+        assert not turn.wait(0.3)
+        _runner.cancel_turn(uid)
+        assert turn.wait(5) and turn.status == "cancelled"
+    finally:
+        with _ctx.suppress(ProcessLookupError):
+            os.killpg(pid, _signal.SIGKILL)
+    # the CLI was collected: its id may belong to another program now, nothing is sent to it
+    sent = []
+    monkeypatch.setattr(_runner.os, "killpg", lambda *a: sent.append(a))
+    turn.cancel()
+    assert sent == [] and turn._proc is None
+
+
+def test_bug_258_the_time_limit_reaches_the_helper_too(tmp_path, fake_bins):
+    """Was: the time limit of a turn did nothing either once the CLI itself had ended."""
+    _uid, turn, pid = _turn_with_a_helper(tmp_path, fake_bins, timeout=2)
+    try:
+        assert turn.wait(10) and turn.status == "error"
+    finally:
+        with _ctx.suppress(ProcessLookupError):
+            os.killpg(pid, _signal.SIGKILL)
+
+
+def _refused(rules, tool, path):
+    """Whether claude's permission rules (gitignore patterns, compared without case) refuse a path."""
+    for rule in rules:
+        name, _, pattern = rule.rstrip(")").partition("(")
+        rx = re.escape(pattern.removeprefix("//")).replace(r"\[", "[").replace(r"\]", "]")
+        rx = re.sub(r"\[[^\]]*\]", lambda m: m[0].replace("\\", ""), rx)
+        rx = rx.replace(r"\*\*/", "(?:.*/)?").replace(r"/\*\*", "/.+").replace(r"\*", "[^/]*")
+        if name == tool and re.fullmatch(rx + "(?:/.*)?", path, re.IGNORECASE):
+            return True
+    return False
+
+
+def test_bug_259_claude_edits_what_the_dlnet_tools_may_write_and_no_more(tmp_path):
+    """Was: with `accept_edits` claude could write `.env/` (the Python DLNet imports) and the
+    experiments' registry, which are closed for DLNet's own tools."""
+    from dlnet.service import Workspace
+
+    ws = Workspace(tmp_path / "ws")
+    rules = _runner.deny_rules()
+    closed = [".env/bin/python", ".git/hooks/pre-commit", ".git", ".claude/settings.json", ".venv/x",
+              ".github/w.yml", ".gitmodules", ".gitconfig", ".mcp.json", ".codex/config.toml", ".vscode/t",
+              ".dlnet/registry/worktrees.json", ".dlnet/locks/x", "sub/.env/x", "runs/r/train.py",
+              "jobs/x", "models/net.py", ".dlnet/worktrees/E001/.git", ".dlnet/worktrees/E001/.claude/s"]  # fmt: skip
+    still_open = ["data/a.csv", "src/m.py", "notes.md", ".agents/skills/a.md", ".gitignore",
+                  ".gitattributes", ".dlnet/worktrees/E001/src/m.py", ".dlnet/worktrees/E001/.gitignore"]  # fmt: skip
+    for path in closed + still_open:
+        assert ws.write_protected(ws.root / path) is (path in closed), path
+        for tool in ("Edit", "Write"):
+            assert _refused(rules, tool, path) is (path in closed), (tool, path)
+    # a worktree of `dlnet worktree add`, and a file seen from inside an experiment's worktree
+    assert not _refused(rules, "Edit", ".dlnet/worktree/idea/src/m.py")
+    assert not _refused(rules, "Edit", "src/pkg/models/mlp.py")
+    for path in _perm.PRIVATE_FILES:
+        assert f"Read({path})" in rules  # claude applies it to Grep and Glob as well
+
+
+def test_bug_259_the_workspace_stays_closed_when_the_agent_runs_in_a_project(tmp_path, fake_bins):
+    """Was: the rules named only paths below the agent's folder, so with `--project` or `--exp` it
+    could read the tokens of the workspace by their full path."""
+    _agent(fake_bins, "claude", 'open("argv.json", "w").write(json.dumps(sys.argv))\n')
+    root = tmp_path / "my (work), v1 [x]"
+    store = _ChatStore(root)
+    uid = store.create(permission="accept_edits").uid
+    project = root / ".dlnet" / "worktrees" / "E001"
+    project.mkdir(parents=True)
+    seen = {}
+    for name, cwd in (("project", project), ("workspace", None)):
+        turn = _runner.start_turn(store, uid, "hi", cwd=cwd)
+        assert turn.wait(20)
+        seen[name] = json.loads(((cwd or root) / "argv.json").read_text())
+    assert "--settings" not in seen["workspace"]
+    argv = seen["project"]
+    deny = json.loads(argv[argv.index("--settings") + 1])["permissions"]["deny"]
+    escaped = re.sub(r"([()\[\]])", r"\\\1", str(root))
+    assert f"Read(/{escaped}/jobs/ide.token)" in deny and f"Edit(/{escaped}/runs/**)" in deny
+    assert f"Edit(/{escaped}/**/.git)" in deny
+    plain = [r.replace(f"/{escaped}/", "") for r in deny]
+    assert plain == _runner.deny_rules()  # so the worktree itself stays open, as tested above
+
+
+def test_bug_259_codex_and_agy_edit_only_from_accept_edits_on():
+    """Was: `approve_safe` ("reads files") let codex and agy edit the files of the folder."""
+    for level in _perm.LEVELS:
+        edits = _perm.builtin_edits(level)
+        for resume in (False, True):
+            codex = " ".join(_runner._codex_permission(level, resume=resume))
+            assert ("read-only" not in codex) is edits, (level, codex)
+        assert ("plan" not in _runner._agy_permission(level)) is edits
+
+
+def test_bug_260_an_option_with_a_no_form_takes_yes_no_and_nothing():
+    """Was: `dlnet mlflow set --model/--no-model` was a text field in the dashboard, and no value of
+    it worked."""
+    options = {
+        o["dest"]: o for c in _schema.commands() if c["name"] == "mlflow" for o in c["options"]
+    }
+    row = options["model"]
+    assert (row["kind"], row["flag"], row["no_flag"]) == ("yesno", "--model", "--no-model")
+    assert _schema.argv("mlflow", {"action": "set", "model": True}) == ["mlflow", "set", "--model"]
+    assert _schema.argv("mlflow", {"action": "set", "model": False}) == [
+        "mlflow",
+        "set",
+        "--no-model",
+    ]
+    assert _schema.argv("mlflow", {"action": "set", "model": None}) == ["mlflow", "set"]
+    with pytest.raises(ValueError, match="true or false"):
+        _schema.argv("mlflow", {"action": "set", "model": "yes"})
+    # an ordinary switch still says nothing with false
+    assert _schema.argv("mlflow", {"action": "status", "json": False}) == ["mlflow", "status"]
+    forms = _js("forms.js")
+    assert 'o.kind === "yesno"' in forms and "{ yes: true, no: false }" in forms
+    line = _js("forms.js", "export function cliLine", "export function autoRunName")
+    assert line.index("argv.push(o.no_flag)") < line.index("v === false || (Array")
+
+
+def test_bug_261_a_command_written_with_equals_signs_fills_the_form_again():
+    """Was: "Start again with these settings" dropped every option of a run that was started with an
+    advanced option, because its command says `--budget=5m`."""
+    line = _schema.argv("design", {"data": "data/x.csv", "target": "y", "budget": "5m", "seed": 42})
+    assert {"--data=data/x.csv", "--target=y", "--budget=5m", "--seed=42"} <= set(line)
+    # the form looks an option up by `flag`; argv() must write that very name
+    for command in _schema.commands():
+        for o in command.get("options", []):
+            if o["positional"] or o["kind"] in ("bool", "yesno"):
+                continue
+            assert o["flag"].startswith("--"), (command["name"], o)
+    parse = _js("forms.js", "export function parseCommand")
+    assert "const [flag, value] = splitFlag(args[i]);" in parse and "byFlag.get(flag)" in parse
+    assert "byFlag.get(args[i])" not in parse
+    split = _js("forms.js", "const splitFlag", "};")
+    assert 'token.startsWith("--") ? token.indexOf("=")' in split and "token.slice(at + 1)" in split
+    run = _js("pages/run.js")
+    assert "optionOf } from" in run and "function optionOf" not in run  # the time left uses it too
+
+
+def test_bug_262_another_workspace_takes_the_servers_along(state_home, fake_bins):
+    """Was: after a switch the editor of the old workspace ran on for ever, and AI clients kept
+    working in the old workspace."""
+    _test_ide._install_fake(fake_bins, "openvscode-server")
+    one, two = state_home / "one", state_home / "two"
+    app = _ui_app.App(one, 8780)
+    (one / "data" / "one.csv").write_text("a,y\n1,0\n")
+    try:
+        app.ide_start({})
+        app.mcp.start(one, {**_ui_state.mcp_settings(), "port": _ide._pick_port()})
+        token, port = app.mcp.cfg["token"], app.mcp.cfg["port"]
+        assert app.open(one) == ""  # the same workspace again: nothing is stopped
+        assert _ide.status(one)["running"] is True and app.mcp.running()
+        assert app.open(two, create=True) == ""
+        assert _ide.status(one)["running"] is False and app._ide_started is False
+        assert app.mcp.running() and (app.mcp.cfg["token"], app.mcp.cfg["port"]) == (token, port)
+        assert app.mcp.call("dlnet_files", {"folder": "data"})["entries"] == []
+    finally:
+        _ide.stop(one)
+        app.mcp.stop()
+        app.svc.close()
+
+
+def test_bug_262_the_page_says_what_the_switch_stops(state_home, ui, monkeypatch):
+    """The jobs of the old workspace end with the switch, as before: the page asks first. A server
+    that cannot start again does not keep the workspace closed."""
+    srv, port = ui
+    page = _js("pages/workspace.js", "async function openWs", "const recent")
+    assert (
+        page.index("busy(j.status)")
+        < page.index('confirm(t("ws.confirm_jobs"')
+        < page.index('"/api/workspace"')
+    )
+
+    def refuse(*_a):
+        raise _ui_app.service.ServiceError("port 1 is used by another program")
+
+    monkeypatch.setattr(srv.app.mcp, "running", lambda: True)
+    monkeypatch.setattr(srv.app.mcp, "start", refuse)
+    monkeypatch.setattr(srv.app.mcp, "stop", lambda: None)
+    new = state_home / "new"
+    st, b = _ui_post(srv, port, "/api/workspace", {"path": str(new), "create": True})
+    assert st == 200 and b == {
+        "workspace": str(new),
+        "mcp_error": "port 1 is used by another program",
+    }
+    assert "r.mcp_error" in page
+
+
+def test_bug_263_two_starts_of_the_editor_give_one_server(tmp_path, fake_bins, monkeypatch):
+    """Was: a double click on Start ran two servers, and no Stop knew the first one."""
+    exe = _test_ide._install_fake(fake_bins, "openvscode-server")
+    log = tmp_path / "pids"
+    text = exe.read_text().replace("import time\n", "import time\n"
+                                   f'open({str(log)!r}, "a").write(f"{{os.getpid()}}\\n")\ntime.sleep(0.4)\n', 1)  # fmt: skip
+    exe.write_text(text)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    done, errors = _both(lambda: _ide.start(ws), lambda: _ide.start(ws))
+    pids = [int(x) for x in log.read_text().split()]
+    try:
+        assert errors == [] and len(pids) == 1 and {d["pid"] for d in done} == set(pids)
+        assert _ide.stop(ws)["running"] is False and not _ide._alive(pids[0])
+    finally:
+        for pid in pids:
+            with _ctx.suppress(OSError):
+                os.killpg(pid, _signal.SIGKILL)
+    # a terminal that finds the lock taken says so, as an error of `dlnet ide`
+    from dlnet.exp import locks
+
+    monkeypatch.setattr(locks, "_try_lock", lambda fd: False)
+    monkeypatch.setattr(locks.time, "monotonic", iter(range(0, 1000, 60)).__next__)
+    with pytest.raises(_ide.IdeError, match="busy"):
+        _ide.stop(ws)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert _ide.stop(empty)["running"] is False and list(empty.iterdir()) == []
+
+
+def test_bug_263_two_writers_of_one_private_file(tmp_path, monkeypatch):
+    """Was: `ide.py` and `ui_examples.py` wrote through one fixed `.tmp` name, so one of two writers
+    failed with FileNotFoundError."""
+    target = tmp_path / "sub" / "secret"
+    _done, errors = _both(
+        *[lambda: [_ui_state.write_private(target, "x" * 9999) for _ in range(200)]] * 2
+    )
+    assert errors == [] and target.read_text() == "x" * 9999
+    assert target.stat().st_mode & 0o777 == 0o600 and os.listdir(target.parent) == ["secret"]
+    monkeypatch.setattr(_ui_state.Path, "replace", lambda *_a: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        _ui_state.write_private(target, "new")
+    assert os.listdir(target.parent) == ["secret"] and target.read_text() == "x" * 9999
+    for module in ("ide.py", "ui_examples.py"):
+        assert '".tmp"' not in (Path(_ide.__file__).parent / module).read_text(encoding="utf-8")
+
+
+def test_bug_264_a_double_click_starts_one_first_run(state_home, monkeypatch):
+    """Was: two requests at once both passed the "already running" check and started two designs."""
+    app = _ui_app.App(state_home / "ws", 8780)
+    csv = "a,b,y\n" + "".join(f"{i},{i * 2},{i % 2}\n" for i in range(12))
+    (app.ws.root / "data" / "x.csv").write_text(csv)
+    monkeypatch.setattr(_start_flow.start, "health", lambda: time.sleep(0.3) or [])
+    monkeypatch.setattr(
+        _start_flow.service, "python", lambda: [sys.executable, "-c", "import time; time.sleep(30)"]
+    )
+    body = {"data": "data/x.csv", "target": "y", "budget": "5s"}
+    try:
+        done, errors = _both(*[lambda: _start_flow.run(app, body)] * 2)
+        assert len(done) == 1 and [e.error_id for e in errors] == ["E-FIRST-RUN-BUSY"]
+        app.cancel(done[0]["job_id"])
+        assert app.svc.jobs.jobs[done[0]["job_id"]].done.wait(10)
+        app.cancel(_start_flow.run(app, body)["job_id"])  # after it ended, the next one may start
+    finally:
+        app.svc.close()
+
+
+def test_bug_265_the_password_of_code_server_is_on_the_editor_page_only(ui, fake_bins, capsys):
+    """Was: code-server asked for a password that nobody could find."""
+    srv, port = ui
+    _test_ide._install_fake(fake_bins, "code-server")
+    ws = srv.app.ws.root
+    tok = {"X-DLNet-Token": srv.app.token}
+    try:
+        st, b = _ui_post(srv, port, "/api/ide/start", {})
+        secret = _ide.token_path(ws).read_text().strip()
+        assert st == 200 and b["password"] == secret and secret not in b["url"]
+        assert _test_ui._req(port, "GET", "/api/ide", None, tok)[1]["password"] == secret
+        assert _test_ui._req(port, "GET", "/api/ide")[0] == 401
+        assert _ide.status(ws, include_token=False)["password"] is None
+        for action in ("start", "status", "url"):  # no command line prints it
+            for extra in ([], ["--json"]):
+                assert cli.main(["ide", action, "--folder", str(ws), *extra]) == 0
+        said = capsys.readouterr()
+        assert secret not in said.out + said.err and "ide.token" in said.err
+        for f in (_ide.log_path(ws), _ide.state_path(ws)):
+            assert secret not in f.read_text()
+        st, _ = _ui_post(srv, port, "/api/tool/dlnet_read_file", {"path": "jobs/ide.token"})
+        assert st == 400
+    finally:
+        srv.app.ide_stop()
+    page = _js("pages/editor.js")
+    assert "copy(st.password)" in page and 'on ? st.password : "•".repeat(16)' in page
+    assert (
+        _js("pages/editor.js", 'h("span", { class: "mono" }, ', ")").count("•") == 1
+    )  # hidden first
+
+
+def test_bug_266_the_context_of_a_turn_counts_each_token_once():
+    """Was: the usage event counted the cached tokens of codex twice and left out the ones claude had
+    just written to its cache; codex and agy count them in different ways."""
+    turns = {
+        "codex": ({"type": "turn.completed",
+                   "usage": {"input_tokens": 1000, "cached_input_tokens": 800, "output_tokens": 100}}, 1000),
+        "claude": ({"type": "result", "result": "ok",
+                    "usage": {"input_tokens": 100, "cache_read_input_tokens": 500,
+                              "cache_creation_input_tokens": 400, "output_tokens": 50}}, 1000),
+        # the total of agy says whether the cached tokens are inside `input_tokens`: here they are not ...
+        "agy": ({"response": "ok", "usage": {"input_tokens": 120, "output_tokens": 3, "thinking_tokens": 7,
+                                             "cache_read_tokens": 40, "total_tokens": 170}}, 160),
+    }  # fmt: skip
+    for provider, (raw, context) in turns.items():
+        parser = _runner.parser_for(provider)
+        found = [*parser.feed(json.dumps(raw)), *parser.finish()][-1]
+        seen = _usage.turn_tokens(provider, [raw])
+        assert found["context_tokens"] == seen["context_tokens"] == context, provider
+        assert found["cache_read_tokens"] == seen["cache_read_tokens"], provider
+    # ... here they are, and without a total nothing is added
+    inside = {"input_tokens": 120, "output_tokens": 3, "cache_read_tokens": 40, "total_tokens": 123}
+    assert _usage.context_tokens("agy", inside) == 120
+    assert _usage.context_tokens("agy", {**inside, "total_tokens": None}) == 120
+    # claude adds up all requests of a turn: the context is what the last one held
+    parser = _runner.ClaudeParser()
+    parser.feed(
+        json.dumps({"type": "assistant", "message": {"content": [], "usage": {"input_tokens": 9}}})
+    )
+    assert parser.feed(json.dumps(turns["claude"][0]))[0]["context_tokens"] == 9
+
+
+@pytest.mark.parametrize("fault", ["deleted", "disk"])
+def test_bug_267_a_chat_deleted_while_it_answers_is_not_busy_for_ever(
+    tmp_path, fake_bins, monkeypatch, fault
+):
+    """Was: the turn of a deleted chat ended in a traceback and stayed registered as running."""
+    _agent(
+        fake_bins,
+        "claude",
+        'time.sleep(0.4)\nprint(json.dumps({"type": "result", "result": "hi"}))\n',
+    )
+    store = _ChatStore(tmp_path / "ws")
+    uid = store.create().uid
+    crashed = []
+    monkeypatch.setattr(threading, "excepthook", lambda a: crashed.append(a.exc_type))
+    turn = _runner.start_turn(store, uid, "hi")
+    assert turn.wait_started(10)
+    if fault == "deleted":
+        store.delete(uid)
+    else:  # any other failure frees the chat too, and is not hidden
+
+        def full(*_a, **_k):
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(store, "add_message", full)
+    assert turn.wait(20) and _runner.active_turn(uid) is None
+    time.sleep(0.1)
+    assert crashed == ([] if fault == "deleted" else [OSError])
+    assert store.root.joinpath(uid).exists() is (fault != "deleted")  # not written again
+
+
+def test_bug_268_a_forked_chat_has_its_own_copy_of_the_attachments(tmp_path):
+    """Was: the messages of a fork named files that it did not have."""
+    store = _ChatStore(tmp_path / "ws")
+    first = store.create().uid
+    names = [store.save_attachment(first, f"{n}.txt", n.encode()) for n in ("a", "b", "gone")]
+    for name in names:
+        store.add_message(first, "user", "see", attachments=[name])
+    store.attachment_path(first, names[2]).unlink()
+    fork = store.fork(first).uid
+    store.delete(first)
+    assert [store.attachment_path(fork, n).read_text() for n in names[:2]] == ["a", "b"]
+    assert len(store.messages(fork)) == 3
+    short = store.fork(fork, upto=1).uid  # only the files of the messages it takes over
+    assert [f.name for f in (store.path(short) / "attachments").iterdir()] == ["a.txt"]
+
+
+def _raw_put(port, token, path, length, body=b"", method="PUT"):
+    import socket
+
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as s:
+        s.sendall(f"{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-DLNet-Token: {token}\r\n"
+                  f"X-Overwrite: 1\r\nContent-Length: {length}\r\n\r\n".encode() + body)  # fmt: skip
+        s.shutdown(socket.SHUT_WR)
+        return s.recv(4096)
+
+
+def test_bug_269_a_bad_upload_gets_an_answer_and_leaves_nothing(ui, tmp_path):
+    """Was: a Content-Length that is no number and an upload onto a folder ended the connection
+    without an answer; an upload that broke off left `<name>.part` in data/."""
+    srv, port = ui
+    data = srv.app.ws.root / "data"
+    (data / "folder").mkdir()
+    (data / "file").write_text("x")
+    for path, length, body, status in (
+        ("data/a.csv", "many", b"", b"400"),
+        ("data/a.csv", "-3", b"", b"400"),
+        ("data/folder", "3", b"abc", b"400"),
+        ("data/file/a.csv", "3", b"abc", b"400"),
+        ("data/a.csv", "100", b"abc", b"400"),
+        ("data/a.csv", "3", b"abc", b"200"),
+        ("data/a.csv", "3", b"new", b"200"),
+    ):
+        got = _raw_put(port, srv.app.token, "/files/" + path, length, body)
+        assert got.split(b" ")[1] == status, (path, length, got)
+    assert (data / "a.csv").read_text() == "new"
+    assert {f.name for f in data.iterdir()} == {"a.csv", "file", "folder"}
+    got = _raw_put(port, srv.app.token, "/api/reveal", "-1", b"{}", method="POST")
+    assert got.split(b" ")[1] == b"400"
+    # the same for a file taken from this computer
+    source = tmp_path / "folder"
+    source.write_text("x")
+    with pytest.raises(ValueError, match="is a folder"):
+        srv.app.import_file(str(source), None, overwrite=True)
+    assert srv.app.import_file(str(source), "ok.csv")["bytes"] == 1
+    assert {f.name for f in data.iterdir()} == {"a.csv", "file", "folder", "ok.csv"}
+
+
+def test_bug_270_the_preview_repeats_the_name_of_a_repeatable_option():
+    """Was: the command shown for `--model-arg a b` could not be run: the option takes one value at a
+    time."""
+    rows = {
+        o["dest"]: o for c in _schema.commands() if c["name"] == "benchmark" for o in c["options"]
+    }
+    assert rows["model_arg"]["append"] is True and rows["model_arg"]["kind"] == "list"
+    many = [o for c in _schema.commands() for o in c.get("options", []) if o["kind"] == "list"]
+    assert {o["append"] for o in many} == {True, False}  # `--papers a b` stays one option
+    line = _js("forms.js", "export function cliLine", "export function autoRunName")
+    assert (
+        'else if (o.append) argv.push(...(Array.isArray(v) ? v : [v]).map((x) => o.flag + "=" + x))'
+        in line
+    )
+    assert "o.append ? [...(out[o.dest] || []), ...vals]" in _js(
+        "forms.js", "export function parseCommand"
+    )
+
+
+@pytest.mark.parametrize(
+    "text", ["{cut", "[]", "{}", '{"top_k": []}', '{"top_k": [1]}', '{"top_k": 3}']
+)
+def test_bug_271_a_run_with_a_broken_leaderboard_can_be_opened(state_home, text):
+    """Was: the page of a run whose leaderboard.json was cut off showed only an error."""
+    app = _ui_app.App(state_home / "ws", 8780)
+    try:
+        run = app.ws.root / "runs" / "broken"
+        run.mkdir()
+        (run / "leaderboard.json").write_text(text)
+        (run / "results.tex").write_bytes(b"\xff\xfe\xff")
+        assert [r["name"] for r in app.runs()] == ["broken"] and app.models() == []
+        detail = app.run_detail("broken")
+        assert detail["board"] is None and "latex" not in detail and len(detail["files"]) == 2
+        (run / "leaderboard.json").write_text('{"top_k": [{"name": "top1_mlp"}]}')
+        (run / "results.tex").write_text("table")
+        detail = app.run_detail("broken")
+        assert detail["board"]["top_k"][0]["name"] == "top1_mlp" and detail["latex"] == "table"
+    finally:
+        app.svc.close()
+
+
+def test_bug_272_the_note_about_ask_looks_at_the_permission_of_the_chat(
+    tmp_path, monkeypatch, capsys
+):
+    """Was: a chat saved with `accept_edits` was told that `ask` only reads, on every message."""
+    from types import SimpleNamespace
+
+    from dlnet.chat import cli as chat_cli
+
+    monkeypatch.setattr(chat_cli.exp, "claim_agent", lambda *_a, **_k: {"role": "writer"})
+    monkeypatch.setattr(chat_cli.exp, "agent_env", lambda *_a: {})
+    monkeypatch.setattr(chat_cli.exp, "release_agent", lambda *_a: None)
+    monkeypatch.setattr(chat_cli.runner, "start_turn", lambda *_a, **_k: SimpleNamespace(
+        uid="u", id="t", status="done"))  # fmt: skip
+    monkeypatch.setattr(chat_cli, "_follow", lambda *_a: [])
+    store = _ChatStore(tmp_path / "ws")
+    args = SimpleNamespace(project=str(tmp_path), exp="E001", timeout=None, json=False)
+    for saved, given, noted in (("accept_edits", {}, False), ("ask", {}, True),
+                                ("ask", {"permission": "accept_edits"}, False),
+                                ("accept_edits", {"permission": "ask"}, True)):  # fmt: skip
+        uid = store.create(permission=saved).uid
+        chat_cli._send(store, uid, "hi", given, args, indent=None)
+        assert ("only reads" in capsys.readouterr().err) is noted, (saved, given)
+    # /help of the loop names the level of the chat that goes on
+    uid = store.create(permission="full").uid
+    args = SimpleNamespace(json=False)
+    assert chat_cli._command(store, "/help", {"uid": uid, "settings": {}}, args)
+    with_chat = capsys.readouterr().out
+    assert chat_cli._command(store, "/help", {"uid": "", "settings": {}}, args)
+    assert with_chat != capsys.readouterr().out
+
+
+def test_bug_273_opening_a_domain_keeps_the_focus_on_it():
+    """Was: opening or closing a domain of the Toolbox tree moved the focus to the selected function."""
+    src = _js("pages/toolbox.js")
+    assert "pick(null, dom.name)" in src and "load(name ? { fn: name } : { dom });" in src
+    load = _js("pages/toolbox.js", "const load = async (focus)", "const search")
+    assert "b.dataset.fn === focus.fn : b.dataset.dom === focus.dom" in load
+    assert "b.tabIndex = b === el ? 0 : -1" in load and "el.focus()" in load  # one tab stop
+    assert 'side.querySelector(".on")' not in load
+
+
+
+
+@pytest.fixture
+def stranger():
+    """A program of the user that has nothing to do with DLNet, in its own process group."""
+    proc = _subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(120)"], start_new_session=True
+    )
+    yield proc
+    proc.kill()
+    proc.wait()
+
+
+def _left_over(ws, pid, **more):
+    """The files of an editor whose process id belongs to `pid` now."""
+    state = {
+        "pid": pid,
+        "pgid": pid,
+        "kind": "openvscode-server",
+        "port": 45678,
+        "folder": str(ws),
+        **more,
+    }
+    (ws / "jobs").mkdir(parents=True, exist_ok=True)
+    _ide.state_path(ws).write_text(json.dumps(state))
+    _ide.token_path(ws).write_text("old")
+
+
+@pytest.mark.parametrize(
+    "more", [{"process_start": "another-boot:1"}, {}], ids=["start", "old-file"]
+)
+def test_bug_320_stop_leaves_a_program_that_got_the_id_of_the_editor(
+    state_home, fake_bins, stranger, more
+):
+    """Was: `ide.json` held only a process id, so after a reboot `dlnet ide stop` and a workspace
+    switch ended whatever program had that id."""
+    _test_ide._install_fake(fake_bins, "openvscode-server")
+    one = state_home / "one"
+    _left_over(one, stranger.pid, **more)
+    assert _ide.status(one)["running"] is False
+    assert _ide.stop(one)["running"] is False
+    assert not _ide.state_path(one).exists() and not _ide.token_path(one).exists()
+    _left_over(one, stranger.pid, **more)
+    app = _ui_app.App(one, 8780)
+    try:
+        app._ide_started = True
+        app.open(state_home / "two", create=True)
+        assert not _ide.state_path(one).exists()
+        _left_over(one, stranger.pid, **more)
+        started = _ide.start(one)  # the left-over file does not stand in for a server
+        assert started["running"] and started["pid"] != stranger.pid
+    finally:
+        _ide.stop(one)
+        app.svc.close()
+    time.sleep(0.2)
+    assert stranger.poll() is None
+
+
+@pytest.mark.parametrize("kind", ["openvscode-server", "code-server"])
+def test_bug_320_the_editor_itself_is_still_stopped(tmp_path, fake_bins, monkeypatch, kind):
+    """With the start in the file, with a file of 2.19.1 (told by the command line), and on a system
+    without /proc (told by `ps`)."""
+    _test_ide._install_fake(fake_bins, kind)
+    ws = tmp_path / "my work"
+    ws.mkdir()
+    for how in ("start", "old-file", "ps"):
+        pid = _ide.start(ws)["pid"]
+        state = json.loads(_ide.state_path(ws).read_text())
+        assert state["process_start"] == _ide.service.process_start(pid)
+        if how != "start":
+            del state["process_start"]
+            _ide.state_path(ws).write_text(json.dumps(state))
+        if how == "ps":
+            line = Path(f"/proc/{pid}/cmdline").read_text().rstrip("\0").replace("\0", " ")
+            _agent(fake_bins, "ps", f"assert sys.argv[-2:] == ['-p', '{pid}']\nprint({line!r})\n")
+            monkeypatch.setattr(_ide, "_PROC", tmp_path / "no-proc")
+            monkeypatch.setattr(_ide.service, "process_start", lambda _pid: None)
+        assert _ide.status(ws)["pid"] == pid
+        assert _ide.stop(ws)["running"] is False and not _ide._alive(pid), how
+
+
+def test_bug_320_a_process_nobody_can_name_gets_no_signal(
+    state_home, stranger, monkeypatch, capsys
+):
+    """Neither /proc nor `ps`: stop refuses and keeps the files; a switch and the end go on."""
+    monkeypatch.setattr(_ide, "_PROC", state_home / "no-proc")
+    monkeypatch.setattr(_ide.service, "process_start", lambda _pid: None)
+    monkeypatch.setenv("PATH", str(state_home))
+    one, two = state_home / "one", state_home / "two"
+    app = _ui_app.App(one, 8780)
+    try:
+        _left_over(one, stranger.pid)
+        with pytest.raises(_ide.IdeError, match=f"process {stranger.pid} .*not stopped") as e:
+            _ide.stop(one)
+        assert str(_ide.state_path(one)) in str(e.value) and _ide.state_path(one).exists()
+        app._ide_started = True
+        assert app.open(two, create=True) == "" and app.ws.root == two
+        assert f"process {stranger.pid}" in capsys.readouterr().err and app._ide_started is False
+    finally:
+        app.svc.close()
+    assert stranger.poll() is None
