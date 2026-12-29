@@ -758,6 +758,7 @@
  "plan.to_beat": "Score to beat (classical)",
  "plan.total": "Total",
  "plan.warn.few_candidates": "The budget trains only {n} candidate(s) in rung 1 (Top-{topk} needs {need}): raise the budget.",
+ "plan.warn.no_candidate": "None of the {n} generated candidate(s) can be used (limits: {limits}): loosen the limit, or raise the number of candidates.",
  "plan.warn.papers_skipped": "{n} of {total} paper card(s) will be skipped or fail (see the table).",
  "plan.warn.untimed": "No candidate could be timed: the run would fail on this data.",
  "pnew.confirm_text": "This creates the GitHub repository {name} and pushes the project to it. Everyone on the internet can read a public repository; only you can read a private one.",

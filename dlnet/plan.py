@@ -129,8 +129,9 @@ def _warn(code: str, text: str, **params) -> dict:
 
 
 def make(args) -> dict:
-    from . import cli, plugins
+    from . import cli, plugins, search
     from .cli import parse_budget_mode, parse_rungs
+    from .design_run import _limits, no_candidate_text
 
     t_start = time.time()
     budget, mode = parse_budget_mode(args.budget)
@@ -145,7 +146,7 @@ def make(args) -> dict:
     cands += plugin.generate_zoo(
         data, prof, args.zoo, args.seed, not args.no_zoo_presets, args.zoo_width
     )
-    n_generated = len(cands)
+    generated = cands
     cands = cli._apply_cost_model(plugin, data, cands, args)
     if args.seeds:
         cands = cands[: args.seeds]
@@ -159,7 +160,7 @@ def make(args) -> dict:
     secs = [s[0] for _, s in timed if s and s[0]]
     sec_epoch = float(np.median(secs)) if secs else None
     sec_eval = float(np.mean([s[1] for _, s in timed if s and s[0]] or [0.0]))  # the pool's average
-    rungs = parse_rungs(args.rungs) if args.scheduler != "hyperband" else (4, 12, 36)
+    rungs = parse_rungs(args.rungs) if args.scheduler != "hyperband" else search.HYPERBAND_RUNGS
     runs = 3  # finalists and paper networks: search.run_search(seeds=3)
     plan = {
         "data": args.data,
@@ -177,7 +178,7 @@ def make(args) -> dict:
             "value": budget,
         },
         "candidates": {
-            "generated": n_generated,
+            "generated": len(generated),
             "valid": len(cands),
             "families": sorted({c["family"] for c in cands}),
         },
@@ -212,6 +213,9 @@ def make(args) -> dict:
     else:
         plan["warnings"].append(
             _warn("untimed", "no candidate could be timed: design would fail on this data")
+            if cands
+            else _warn("no_candidate", no_candidate_text(args, generated), n=len(generated),
+                       limits=", ".join(_limits(args)) or "none")  # fmt: skip
         )
         top_epochs = rungs[-1]
         plan["seconds_design"] = None

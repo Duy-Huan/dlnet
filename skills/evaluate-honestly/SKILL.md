@@ -20,7 +20,7 @@ Lessons from real runs: the two biggest errors are **data leakage** and **unfair
 
 ## Acceptance rule (conservative)
 Top1 may be declared a "win" only when:
-1. it beats the best validation baseline by a margin larger than max(standard deviation across seeds, binomial noise threshold), and
+1. it beats the best validation baseline by a margin larger than max(standard deviation across seeds, sampling error `search.sampling_noise`, which follows from the class sizes for metrics that weigh the classes equally), and
 2. it beats **every** baseline on test,
 3. its test and validation numbers come from a split without leakage (an HSI pixel split with patches > 1 is not), and
 4. it has at least two runs: with one run the +/- is only the validation sampling error, so the verdict reads "indicative, single seed" and no win is declared.

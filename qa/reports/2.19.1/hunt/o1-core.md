@@ -1,7 +1,7 @@
 # Bug hunt 2.19.1, hunter o1-core: core search, ranking and honest evaluation
 
-Code: commit 92a8715. Everything ran in `localhost/dlnet-dev` on the CPU. Each finding has a failing test in
-`test_o1-core.py` (`test_o1_core_NN_*`). Result: 1 critical, 2 high, 4 medium, 3 low.
+Code: commit 92a8715. Everything ran in `localhost/dlnet-dev` on the CPU. Each finding had a failing test in
+`test_o1-core.py` (`test_o1_core_NN_*`, commit 8638d31), now in `tests/test_regression.py` as `test_bug_126_*` to `test_bug_135_*`. Result: 1 critical, 2 high, 4 medium, 3 low.
 
     python -m pytest -q -p no:cacheprovider qa/reports/2.19.1/hunt/test_o1-core.py
     4 failed, 8 deselected in 12.19s      (-k "02 or 04 or 10 or 09")
