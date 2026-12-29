@@ -11,7 +11,9 @@ from .. import __version__
 from . import gitops_bridge
 from .catalog import PACKAGED_FILES, get_example
 
-GITIGNORE = """# Data, training outputs, checkpoints, caches
+GITIGNORE = """# Data, training outputs, checkpoints, caches, worktrees, secrets
+.dlnet/worktree/
+.env
 data/
 runs/
 output/

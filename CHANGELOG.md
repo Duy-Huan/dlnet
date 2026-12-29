@@ -26,6 +26,28 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - **A job, a trial or an agent claim of a process that is gone is not kept alive by another process with the same id (BUG-167, BUG-168).** Records written by 2.19.1 or older do not have the start of the process and behave as before.
 - **The stored MLflow sign-in is not sent to another server named by `MLFLOW_TRACKING_URI` (BUG-169)**, nor mixed with a user or token from the environment.
 - **An unreadable `trial.json` or `sweep.json` gives an error that says what to do (BUG-176)**, and `trials delete` can remove such a trial.
+- **Agents and `main` (BUG-218)**: in an agent session `dlnet git stash --op save|drop`, `branch --op switch --stash`, the dashboard's Revert, and the removal of a worktree that is on the protected branch are refused on `main`; a stash made on `main` cannot be dropped or popped from an experiment worktree.
+- **Git options in a name (BUG-219)**: a revision, branch, tag or remote that starts with `-` is refused everywhere (`dlnet git diff --rev=--output=FILE`, also from the dashboard's Commands page, wrote a file of your choice).
+- **File names are literal (BUG-220)**: commit, revert, diff, resolve and `project check` on `a[1].txt` no longer reach `a1.txt`; names with `*`, `?` or a leading `:` work.
+- **Scratch runs stay out of the mean (BUG-221)**: the result in `experiments/LOG.md` no longer averages `--allow-dirty` runs with clean runs of the same commit. New projects get the fix; in an existing one copy `dlnet/project/runinfo.py` over `src/<pkg>/lib/runinfo.py`.
+- **`dlnet git resolve` and headings (BUG-222)**: a line of `=` characters in the file (an underlined heading) is no longer taken for the marker between the two sides.
+- **Push of a branch that is not checked out (BUG-224)**: upstream, ahead / behind and the first-push check are those of the branch that is pushed.
+- **`dlnet version restore` loses nothing (BUG-225)**: the new commit is made before a file is touched, and the restore refuses when uncommitted or ignored files are in the way, also with `--no-backup`.
+- **Project check and Git LFS (BUG-226)**: a large file tracked by Git LFS is no longer an error (one that was added without Git LFS installed still is); symbolic links are not followed.
+- **`dlnet project promote` overwrites nothing of yours (BUG-227)**: files that were there before, copies edited in the project, and another lab with the same name are refused.
+- **`examples/prepare_data.py` (BUG-228)**: a download is checked before it enters the cache, and a wrong file in the cache is downloaded again.
+- **Remotes in a folder with spaces (BUG-229)** are found again, so `dlnet git push` works.
+- **Quotes and line breaks in file names (BUG-230)** no longer break the conflict list, the branch comparison and the files of a commit.
+- **`dlnet git branch --op switch --stash` (BUG-231)** checks the branch first and puts the stash back when git refuses the switch; a file name given as the branch no longer reverts that file.
+- **Notebook sync (BUG-232)**: `example.ipynb` keeps the outputs of the cells whose code did not change; a `# %%` line inside a triple-quoted string no longer splits the cell; `# %% [raw]` cells stay raw.
+- **Quotes in a project name (BUG-234)** no longer write a broken `pyproject.toml` and `__init__.py`.
+- **`dlnet project check` (BUG-235)** accepts `splits.json` with stored indices and no fractions (so does the project's own test), and reports a broken `manifest.json` or `run.json` instead of stopping with a traceback.
+- **`dlnet worktree` (BUG-236)**: `add` inside a linked worktree puts the new one under the primary checkout; `remove` works when the folder is gone already.
+- **`dlnet skills install --force` (BUG-237)** replaces a file or a dead link that has the name of a skill; `SKILL.md` with Windows line ends is read.
+- **Dashboard, Git page (BUG-238)**: reverting a file that is in no commit yet unstages it and keeps it on disk (it was deleted, or failed in a new repository); a merge commit shows its files and diff.
+- **`experiments/LOG.md` (BUG-239)**: a line that starts with `|` above the table is text, not an error.
+- **`dlnet example open --git` (BUG-240)** ignores `.env` and `.dlnet/worktree/`.
+- **`dlnet project new --template bare` (BUG-241)** refuses to overwrite files of a folder that is not empty; a folder with other files is still taken.
 
 ## [2.19.1] - 2026-12-27
 

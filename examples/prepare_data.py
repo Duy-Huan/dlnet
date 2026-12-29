@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
+TIMEOUT = 60  # seconds without an answer or a byte
 GH = "https://media.githubusercontent.com/media"
 HSI_A = f"{GH}/hxlnwpu/Hyperspectral_image_classification/master/Data/matData"  # GIC mirror
 HSI_B = "cu4oral6/hsi_datasets_unmixing/main"  # GIC mirror (Salinas, KSC, Botswana)
@@ -115,16 +116,21 @@ def sha256(path: Path) -> str:
 
 
 def fetch(name: str, cache: Path) -> Path:
+    """The checked file in the cache. Only a file with the right sha256 gets its name there, and one
+    that is wrong (an older version of this script could leave it) is downloaded again."""
     url, digest = SOURCES[name]
     p = cache / name
-    if not p.exists():
-        print(f"download {url}")
-        with urllib.request.urlopen(url) as r, open(p.with_suffix(".part"), "wb") as f:
-            shutil.copyfileobj(r, f)
-        p.with_suffix(".part").rename(p)
-    got = sha256(p)
+    if p.exists() and sha256(p) == digest:
+        return p
+    print(f"download {url}")
+    part = cache / f"{name}.part"
+    with urllib.request.urlopen(url, timeout=TIMEOUT) as r, open(part, "wb") as f:
+        shutil.copyfileobj(r, f)
+    got = sha256(part)
     if got != digest:
+        part.unlink()
         raise SystemExit(f"{name}: sha256 {got} != {digest} (corrupt or changed upstream)")
+    part.replace(p)
     return p
 
 
@@ -238,22 +244,31 @@ def pets_breeds(case: str, cache: Path, n=100, size=(64, 64)) -> None:
 
 
 # --------------------------------------------------------------------------- image segmentation
+def isbi_files(cache: Path) -> dict[tuple[str, int], bytes]:
+    """The 60 slices from the cache, or downloaded; written to the cache only when their common
+    sha256 is right."""
+    paths = {(k, i): cache / "isbi" / f"{k}_{i}.png" for k in ("image", "label") for i in range(30)}
+    if all(p.exists() for p in paths.values()):
+        raw = {key: p.read_bytes() for key, p in paths.items()}
+        if hashlib.sha256(b"".join(raw.values())).hexdigest() == ISBI_SHA256:
+            return raw
+    raw = {}
+    for kind, i in paths:
+        with urllib.request.urlopen(f"{ISBI}/{kind}/{i}.png", timeout=TIMEOUT) as r:
+            raw[kind, i] = r.read()
+    got = hashlib.sha256(b"".join(raw.values())).hexdigest()  # image_0..29, then label_0..29
+    if got != ISBI_SHA256:
+        raise SystemExit(f"ISBI 2012: sha256 {got} != {ISBI_SHA256}")
+    (cache / "isbi").mkdir(parents=True, exist_ok=True)
+    for key, p in paths.items():
+        p.write_bytes(raw[key])
+    return raw
+
+
 def isbi(case: str, cache: Path, size=(256, 256)) -> None:
     from PIL import Image
 
-    raw = {}
-    for kind in ("image", "label"):
-        for i in range(30):
-            p = cache / "isbi" / f"{kind}_{i}.png"
-            if not p.exists():
-                p.parent.mkdir(parents=True, exist_ok=True)
-                urllib.request.urlretrieve(f"{ISBI}/{kind}/{i}.png", p)
-            raw[kind, i] = p.read_bytes()
-    got = hashlib.sha256(
-        b"".join(raw["image", i] for i in range(30)) + b"".join(raw["label", i] for i in range(30))
-    ).hexdigest()
-    if got != ISBI_SHA256:
-        raise SystemExit(f"ISBI 2012: sha256 {got} != {ISBI_SHA256}")
+    raw = isbi_files(cache)
     X = np.stack([image(raw["image", i], size, "L") for i in range(30)])
     lab = np.stack([image(raw["label", i], size, "L", Image.NEAREST) for i in range(30)])
     y = (lab > 127).astype(np.int64)  # 0 = membrane (black), 1 = cell interior (white)

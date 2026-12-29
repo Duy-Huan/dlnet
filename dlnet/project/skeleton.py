@@ -6,6 +6,8 @@ code needs numpy, PyYAML and torch, never DLNet.
 
 from __future__ import annotations
 
+import json
+
 PYPROJECT = """[build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
@@ -640,7 +642,8 @@ def test_data_matches_the_manifest():
 def test_splits_are_fixed():
     spec = json.loads((ROOT / "splits" / "splits.json").read_text(encoding="utf-8"))
     assert isinstance(spec["seed"], int)
-    assert abs(sum(spec["fractions"].values()) - 1.0) < 1e-9
+    if not spec.get("indices"):
+        assert abs(sum(spec["fractions"].values()) - 1.0) < 1e-9
 
 
 def test_base_config_loads():
@@ -745,10 +748,13 @@ GITKEEP_DIRS = ("configs/exp", "notebooks", "paper/figures", "paper/tables", "te
 def files(pkg: str, name: str, version: str) -> dict[str, str]:
     """Relative path -> content of every text file of a new project (no `lib/` copies, no lock)."""
 
-    def fill(text: str) -> str:
-        return (
-            text.replace("__PKG__", pkg).replace("__NAME__", name).replace("__VERSION__", version)
-        )
+    # inside a string of TOML or Python: the escapes of JSON mean the same in both
+    quoted = json.dumps(name, ensure_ascii=False)[1:-1]
+
+    def fill(path: str, text: str) -> str:
+        shown = quoted if path.endswith((".toml", ".py")) else name
+        text = text.replace("__PKG__", pkg).replace("__VERSION__", version)
+        return text.replace("__NAME__", shown)
 
     src = f"src/{pkg}"
     out = {
@@ -776,4 +782,4 @@ def files(pkg: str, name: str, version: str) -> dict[str, str]:
     }
     for fname, (doc, func) in SCRIPTS.items():
         out[f"scripts/{fname}"] = SCRIPT.replace("__DOC__", doc).replace("__FUNC__", func)
-    return {path: fill(text) for path, text in out.items()}
+    return {path: fill(path, text) for path, text in out.items()}

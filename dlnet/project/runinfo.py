@@ -137,13 +137,17 @@ def format_result(metrics: dict[str, Any]) -> str:
 
 def _over_seeds(root: Path, info: dict[str, Any]) -> dict[str, Any]:
     """The metrics of the log row: of this run, or the mean over the finished runs of the experiment
-    from the same commit, with their number as `seeds`."""
+    from the same commit, with their number as `seeds`. A `--allow-dirty` run did not measure the
+    code of its commit, so it never counts together with clean runs (a run.json without `dirty` is
+    clean). `config_sha256` cannot decide here: the seed is part of it."""
     files = sorted((root / "runs" / info["id"]).rglob("run.json"))
     runs = [json.loads(f.read_text(encoding="utf-8")) for f in files]
     same = [
         r["metrics"]
         for r in runs
-        if r.get("status") == "done" and r.get("commit") == info["commit"]
+        if r.get("status") == "done"
+        and r.get("commit") == info["commit"]
+        and bool(r.get("dirty")) == bool(info.get("dirty"))
     ]
     if len(same) < 2:
         return dict(info["metrics"])
@@ -152,7 +156,7 @@ def _over_seeds(root: Path, info: dict[str, Any]) -> dict[str, Any]:
 
 
 def _commit_cell(state: dict[str, Any]) -> str:
-    return (state["commit"][:12] or "none") + ("+dirty" if state["dirty"] else "")
+    return (state["commit"][:12] or "none") + ("+dirty" if state.get("dirty") else "")
 
 
 def split_digest(root: Path | str, cfg: dict[str, Any]) -> str:
@@ -260,5 +264,10 @@ def add_metrics(
     info = json.loads(path.read_text(encoding="utf-8"))
     info["metrics"] = {**info["metrics"], **metrics}
     path.write_text(json.dumps(info, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    explog.update_row(root / LOG, exp_id, result=format_result(_over_seeds(root, info)))
+    explog.update_row(
+        root / LOG,
+        exp_id,
+        commit=_commit_cell(info),  # the row names the commit (and `+dirty`) its result is from
+        result=format_result(_over_seeds(root, info)),
+    )
     return info

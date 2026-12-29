@@ -10488,3 +10488,1006 @@ def test_bug_176_an_empty_sweep_json_is_an_error_that_says_so(lab_ws):
         with pytest.raises(service.ServiceError, match="cannot be read"):
             act(sid)
     assert s.listing() == []
+
+
+# --------------------------- BUG-218..241: Projects, gitops, notebooks & examples
+
+
+def _bug218_git(repo: Path, *args: str) -> str:
+    import subprocess
+
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    res = subprocess.run(
+        ["git", *args], cwd=str(repo), env=env, capture_output=True, text=True, check=True
+    )
+    return res.stdout
+
+
+def _bug218_init_repo(path: Path, *, with_commit: bool = True) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    _bug218_git(path, "init", "-b", "main")
+    _bug218_git(path, "config", "user.name", "Test User")
+    _bug218_git(path, "config", "user.email", "test@example.com")
+    if with_commit:
+        (path / ".gitignore").write_text(
+            ".dlnet/worktree/\ndata/\nruns/\n__pycache__/\n.env\n", encoding="utf-8"
+        )
+        (path / "README.md").write_text("hello\n", encoding="utf-8")
+        _bug218_git(path, "add", "-A")
+        _bug218_git(path, "commit", "-m", "initial")
+    return path
+
+
+def test_bug_218_protect_main_guards_stash_and_worktree_writes(tmp_path, monkeypatch):
+    """Was: an agent session on protected main could run stash_save, stash_drop,
+    switch_branch(stash=True), or destructive worktree ops because they did not call
+    guard.check_agent_write."""
+    from dlnet.gitops import branch, worktrees
+    from dlnet.gitops.repo import GitError
+
+    r = _bug218_init_repo(tmp_path / "repo")
+    # Human flow on main works (nearest legitimate use)
+    (r / "README.md").write_text("human edit\n", encoding="utf-8")
+    monkeypatch.delenv("DLNET_AGENT_SESSION", raising=False)
+    assert branch.stash_save(r, "human stash")["saved"] is True
+    assert branch.stash_apply(r, pop=True)["popped"] is True
+    wt = worktrees.add_worktree(r, "exp1")
+
+    # Agent session on main is refused for stash_save, stash_drop, switch_branch(stash=True),
+    # worktree remove, and editing .gitignore on main via add_worktree
+    monkeypatch.setenv("DLNET_AGENT_SESSION", "1")
+    with pytest.raises(GitError, match="protect_main"):
+        branch.stash_save(r, "agent wipe")
+    assert (r / "README.md").read_text(encoding="utf-8") == "human edit\n"
+
+    with pytest.raises(GitError, match="protect_main"):
+        branch.stash_drop(r)
+    with pytest.raises(GitError, match="protect_main"):
+        branch.switch_branch(r, "exp1", stash=True)
+    worktrees.add_worktree(r, "exp2")  # writes nothing on main: allowed, and so is its removal
+    assert worktrees.remove_worktree(r, "exp2")["removed"].endswith("exp2")
+    (r / ".gitignore").write_text("data/\n", encoding="utf-8")
+    with pytest.raises(GitError, match="protect_main"):
+        worktrees.add_worktree(r, "exp3")
+    assert (r / ".gitignore").read_text(encoding="utf-8") == "data/\n"
+
+    # Agent inside a non-main experiment worktree can still stash_save and stash_drop
+    wt_path = Path(wt["path"])
+    (wt_path / "README.md").write_text("agent edit on branch\n", encoding="utf-8")
+    assert branch.stash_save(wt_path, "agent branch stash")["saved"] is True
+    assert branch.stash_drop(wt_path)["dropped"] is True
+
+    # the stash list is shared: from there it must not lose what was stashed on main
+    monkeypatch.delenv("DLNET_AGENT_SESSION")
+    branch.stash_save(r, "human work")
+    monkeypatch.setenv("DLNET_AGENT_SESSION", "1")
+    with pytest.raises(GitError, match="stashed on 'main'"):
+        branch.stash_drop(wt_path)
+    with pytest.raises(GitError, match="stashed on 'main'"):
+        branch.stash_apply(wt_path, pop=True)
+    assert len(branch.stash_list(r)) == 1
+    assert branch.stash_apply(wt_path)["popped"] is False  # a copy takes nothing away
+
+    # a worktree that is itself on the protected branch is not removed by an agent
+    _bug218_git(r, "checkout", "-q", "-b", "dev")
+    _bug218_git(r, "worktree", "add", str(tmp_path / "release"), "main")
+    with pytest.raises(GitError, match="protect_main"):
+        worktrees.remove_worktree(r, str(tmp_path / "release"), force=True)
+    # with the rule switched off by a person, the agent may drop the stash
+    (r / "dlnet.project.yaml").write_text("protect_main: false\n", encoding="utf-8")
+    assert branch.stash_drop(wt_path)["dropped"] is True
+
+
+def test_bug_218_the_agent_experiment_cycle_still_runs(tmp_path, monkeypatch):
+    """Was: (nearest legitimate use) start, stash, commit and check of an agent in its worktree."""
+    from dlnet import exp
+    from dlnet.exp import work
+    from dlnet.gitops import branch
+    from dlnet.project import template
+
+    monkeypatch.setenv("DLNET_PROJECTS_FILE", str(tmp_path / "projects.json"))
+    pdir = Path(template.create_project("cycle", tmp_path, git=True)["path"])
+    _bug218_git(pdir, "checkout", "-q", "main")
+    monkeypatch.setenv("DLNET_AGENT_SESSION", "1")
+    wt = Path(exp.start(pdir, "a smaller network is enough")["abs_path"])
+    (wt / "notes.txt").write_text("idea\n", encoding="utf-8")
+    assert branch.stash_save(wt, "later")["saved"] is True
+    assert not (wt / "notes.txt").exists()
+    assert branch.stash_apply(wt, pop=True)["popped"] is True
+    assert work.commit(pdir, "E001", "notes")["files"] == ["notes.txt"]
+
+
+def test_bug_219_ref_args_reject_leading_dash_and_use_end_of_options(tmp_path):
+    """Was: repo.diff(rev='--output=...') and sibling ref-taking git commands passed user refs
+    without leading-dash checks or --end-of-options, allowing git flag injection."""
+    from dlnet.gitops import branch, commit, github, repo, versions, worktrees
+
+    r = _bug218_init_repo(tmp_path / "repo")
+    marker = tmp_path / "injected.txt"
+    with pytest.raises(repo.GitError):
+        repo.diff(r, rev=f"--output={marker}")
+    assert not marker.exists()
+
+    with pytest.raises(repo.GitError):
+        versions.create_version(r, "-d", "bad tag")
+    with pytest.raises(repo.GitError):
+        versions.restore_version(r, "-f")
+    with pytest.raises(repo.GitError):
+        versions.release_version(r, "-f")
+    with pytest.raises(repo.GitError):
+        branch.create_branch(r, "-b")
+    with pytest.raises(repo.GitError):
+        branch.create_branch(r, "ok", start_point="-n")
+    with pytest.raises(repo.GitError):
+        branch.switch_branch(r, "-f")
+    with pytest.raises(repo.GitError):
+        branch.delete_branch(r, "-D")
+    with pytest.raises(repo.GitError):
+        branch.compare_branches(r, "-f", "HEAD")
+    with pytest.raises(repo.GitError):
+        branch.compare_branches(r, "main", "-f")
+    with pytest.raises(repo.GitError):
+        branch.stash_apply(r, "-f")
+    with pytest.raises(repo.GitError):
+        branch.stash_drop(r, "-f")
+    with pytest.raises(repo.GitError):
+        worktrees.add_worktree(r, "w1", branch="-b")
+    with pytest.raises(repo.GitError):
+        worktrees.add_worktree(r, "w1", base="-b")
+    with pytest.raises(repo.GitError):
+        commit.pull(r, remote="-u")
+    with pytest.raises(repo.GitError):
+        commit.push(r, remote="-u")
+    with pytest.raises(repo.GitError):
+        commit.pull(r, branch="-u")
+    with pytest.raises(github.GhError, match="valid tag"):
+        github.create_release(r, "--draft")
+
+    # Legitimate refs still work
+    assert "+hello" in repo.diff(r, rev="HEAD")
+    assert versions.create_version(r, "v1.0", "ok")["tag"] == "v1.0"
+
+
+def test_bug_220_literal_pathspecs_for_special_filenames(tmp_path, monkeypatch):
+    """Was: commit.commit, projects_service.revert/file_diff, repo.diff, and resolve passed raw
+    filenames as git pathspecs, expanding glob metacharacters and failing on leading colons."""
+    import subprocess
+
+    from dlnet import projects_service
+    from dlnet.gitops import commit, project, repo, resolve
+
+    monkeypatch.setenv("DLNET_PROJECTS_FILE", str(tmp_path / "projects.json"))
+    r = _bug218_init_repo(tmp_path / "repo")
+    specials = [
+        "a[1].txt",
+        "star*name.txt",
+        "q?mark.txt",
+        ":colon.txt",
+        'space "quote".txt',
+        "line1\nline2.txt",
+    ]
+    (r / "a1.txt").write_text("unselected\n", encoding="utf-8")
+    for fn in specials:
+        (r / fn).write_text("v1\n", encoding="utf-8")
+
+    # Committing only a[1].txt must NOT stage or commit a1.txt
+    res = commit.commit(r, "only bracket", files=["a[1].txt"])
+    assert res["files"] == ["a[1].txt"]
+    assert any(f["path"] == "a1.txt" for f in repo.changed_files(r))
+
+    # All remaining special filenames commit cleanly
+    res2 = commit.commit(r, "specials", files=specials[1:])
+    assert set(res2["files"]) == set(specials[1:])
+    commit.commit(r, "add a1", files=["a1.txt"])
+
+    # Reverting a[1].txt via projects_service must NOT destroy edits in a1.txt
+    (r / "a1.txt").write_text("important unsaved edits\n", encoding="utf-8")
+    (r / "a[1].txt").write_text("discard me\n", encoding="utf-8")
+    (r / ":colon.txt").write_text("colon v2\n", encoding="utf-8")
+    project.open_project(r)
+    assert "+colon v2" in repo.diff(r, path=":colon.txt")
+    assert len(projects_service.file_diff(r, ":colon.txt")["hunks"]) == 1
+    projects_service.revert({"path": str(r), "file": "a[1].txt", "confirm": True})
+    assert (r / "a1.txt").read_text(encoding="utf-8") == "important unsaved edits\n"
+    assert (r / "a[1].txt").read_text(encoding="utf-8") == "v1\n"
+
+    # Conflict resolution on a[1].txt must NOT stage a1.txt
+    _bug218_git(r, "checkout", "--", "a1.txt", ":(literal):colon.txt")
+    _bug218_git(r, "checkout", "-b", "other")
+    (r / "a[1].txt").write_text("other\n", encoding="utf-8")
+    _bug218_git(r, "commit", "-am", "other")
+    _bug218_git(r, "checkout", "main")
+    (r / "a[1].txt").write_text("mine\n", encoding="utf-8")
+    _bug218_git(r, "commit", "-am", "mine")
+    subprocess.run(["git", "merge", "other"], cwd=str(r), capture_output=True, check=False)
+    (r / "a1.txt").write_text("dirty unrelated\n", encoding="utf-8")
+    resolve.resolve_file(r, "a[1].txt", "theirs")
+    staged = _bug218_git(r, "diff", "--cached", "--name-only").splitlines()
+    assert staged == ["a[1].txt"]
+
+
+def test_bug_221_over_seeds_separates_dirty_clean_and_reads_legacy_run_json(tmp_path, monkeypatch):
+    """Was: runinfo._over_seeds averaged --allow-dirty scratch runs with clean runs at the same
+    commit and hid +dirty in LOG.md."""
+    from dlnet.project import experiments, explog, runinfo, template
+
+    monkeypatch.setenv("DLNET_PROJECTS_FILE", str(tmp_path / "projects.json"))
+    pdir = Path(template.create_project("mix_study", tmp_path, git=True)["path"])
+    experiments.new_experiment(pdir, "check clean vs dirty")
+    _bug218_git(pdir, "add", "-A")
+    _bug218_git(pdir, "commit", "-m", "plan E001")
+    head = _bug218_git(pdir, "rev-parse", "HEAD").strip()
+
+    runinfo.finish_run(
+        pdir,
+        "E001",
+        cfg={"seed": 1},
+        state={"git": True, "commit": head, "dirty": True},
+        metrics={"val_acc": 0.10},
+        folder=runinfo.run_dir(pdir, "E001", 1),
+    )
+    runinfo.finish_run(
+        pdir,
+        "E001",
+        cfg={"seed": 2},
+        state={"git": True, "commit": head, "dirty": False},
+        metrics={"val_acc": 0.90},
+        folder=runinfo.run_dir(pdir, "E001", 2),
+    )
+    row = explog.read_rows(pdir / runinfo.LOG)[0]
+    assert row["result"] == "val_acc=0.9000" and not row["commit"].endswith("+dirty")
+
+    # a test number of the dirty run: the row then says where it is from, and back again
+    runinfo.add_metrics(pdir, "E001", {"test_acc": 0.2}, folder=runinfo.run_dir(pdir, "E001", 1))
+    row = explog.read_rows(pdir / runinfo.LOG)[0]
+    assert row["commit"].endswith("+dirty") and "test_acc=0.2" in row["result"]
+    runinfo.add_metrics(pdir, "E001", {"test_acc": 0.8}, folder=runinfo.run_dir(pdir, "E001", 2))
+    row = explog.read_rows(pdir / runinfo.LOG)[0]
+    assert row["commit"] == head[:12] and row["result"] == "val_acc=0.9000; test_acc=0.8000"
+
+    # Legacy run.json missing `dirty` and `config_sha256` must still average cleanly
+    legacy = runinfo.run_dir(pdir, "E001", 3)
+    legacy.mkdir(parents=True, exist_ok=True)
+    (legacy / "run.json").write_text(
+        json.dumps({"id": "E001", "commit": head, "status": "done", "metrics": {"val_acc": 0.70}}),
+        encoding="utf-8",
+    )
+    runinfo.finish_run(
+        pdir,
+        "E001",
+        cfg={"seed": 2},
+        state={"git": True, "commit": head, "dirty": False},
+        metrics={"val_acc": 0.90},
+        folder=runinfo.run_dir(pdir, "E001", 2),
+    )
+    row2 = explog.read_rows(pdir / runinfo.LOG)[0]
+    assert row2["result"] == "val_acc=0.8000; seeds=2"
+    # eval of the old run itself: its missing key is not an error
+    runinfo.add_metrics(pdir, "E001", {"val_acc": 0.70}, folder=legacy)
+    assert explog.read_rows(pdir / runinfo.LOG)[0]["result"] == "val_acc=0.8000; seeds=2"
+
+
+def test_bug_222_resolve_exact_conflict_markers_not_long_equals(tmp_path):
+    """Was: resolve._scan_hunks used startswith('=======') so an 8-equals underline inside ours
+    corrupted conflict resolution."""
+    import subprocess
+
+    from dlnet.gitops import resolve
+
+    r = _bug218_init_repo(tmp_path / "repo")
+    (r / "doc.rst").write_text("Title\n========\nbase\n", encoding="utf-8")
+    _bug218_git(r, "add", "doc.rst")
+    _bug218_git(r, "commit", "-m", "add doc")
+
+    _bug218_git(r, "checkout", "-b", "other")
+    (r / "doc.rst").write_text("Other Title\n========\nother\n", encoding="utf-8")
+    _bug218_git(r, "commit", "-am", "other")
+
+    _bug218_git(r, "checkout", "main")
+    (r / "doc.rst").write_text("Mine Title\n========\nmine\n", encoding="utf-8")
+    _bug218_git(r, "commit", "-am", "mine")
+
+    subprocess.run(["git", "merge", "other"], cwd=str(r), capture_output=True, check=False)
+    resolve.resolve_file(r, "doc.rst", "theirs")
+    assert (r / "doc.rst").read_text(encoding="utf-8") == "Other Title\n========\nother\n"
+
+
+@pytest.mark.parametrize("eol", ["\n", "\r\n"])
+def test_bug_222_a_heading_of_seven_letters_does_not_split_a_side(tmp_path, eol):
+    """Was: a line `=======` of the file itself was taken for the marker between the two sides."""
+    import subprocess
+
+    from dlnet.gitops import resolve
+
+    def text(*lines: str) -> bytes:
+        return "".join(ln + eol for ln in lines).encode()
+
+    r = _bug218_init_repo(tmp_path / "repo")
+    _bug218_git(r, "config", "core.autocrlf", "false")
+    doc = r / "doc.rst"
+    mine, theirs = text("Install", "=======", "mine"), text("Updates", "=======", "other")
+    doc.write_bytes(text("base"))
+    _bug218_git(r, "add", "doc.rst")
+    _bug218_git(r, "commit", "-m", "doc")
+    _bug218_git(r, "checkout", "-b", "other")
+    doc.write_bytes(theirs)
+    _bug218_git(r, "commit", "-am", "other")
+    _bug218_git(r, "checkout", "main")
+    doc.write_bytes(mine)
+    _bug218_git(r, "commit", "-am", "mine")
+    subprocess.run(["git", "merge", "other"], cwd=str(r), capture_output=True, check=False)
+    assert "ambiguous" not in resolve.file_hunks(r, "doc.rst")[0]
+    resolve.resolve_file(r, "doc.rst", "mine")
+    assert doc.read_bytes() == mine
+    _bug218_git(r, "checkout", "-m", "--", "doc.rst")  # the conflict again
+    marked = doc.read_bytes()
+    resolve.resolve_hunk(r, "doc.rst", 0, "both")
+    assert doc.read_bytes() == mine + theirs
+
+    # without the versions of git there is no way to know: said, not guessed
+    _bug218_git(r, "checkout", "-m", "--", "doc.rst")
+    raw = marked.decode()
+    assert resolve.parse_hunks(raw)[0]["index"] == 0
+    doc.write_bytes(raw.replace("mine", "edited").replace("other", "edited").encode())
+    with pytest.raises(ValueError, match="by hand"):
+        resolve.resolve_file(r, "doc.rst", "mine")
+    assert b"<<<<<<<" in doc.read_bytes()
+    assert resolve.parse_hunks("<<<<<<< a\nno middle\n>>>>>>> b\n") == []
+
+
+def test_bug_224_push_named_branch_checks_target_branch_not_head(tmp_path):
+    """Was: commit.push(repo, branch='feat') checked upstream and ahead_behind on HEAD instead
+    of 'feat', refusing valid pushes and skipping first-push checks."""
+    from dlnet.gitops import commit, repo
+
+    bare = tmp_path / "bare.git"
+    bare.mkdir()
+    _bug218_git(bare, "init", "--bare", "-b", "main")
+
+    r = _bug218_init_repo(tmp_path / "repo")
+    _bug218_git(r, "remote", "add", "origin", str(bare))
+    _bug218_git(r, "push", "-u", "origin", "main")
+
+    _bug218_git(r, "checkout", "-b", "feat")
+    (r / "f.txt").write_text("f1\n", encoding="utf-8")
+    _bug218_git(r, "add", "f.txt")
+    _bug218_git(r, "commit", "-m", "f1")
+    _bug218_git(r, "push", "-u", "origin", "feat")
+
+    (r / "f.txt").write_text("f2\n", encoding="utf-8")
+    _bug218_git(r, "commit", "-am", "f2")
+    _bug218_git(r, "checkout", "main")
+
+    res = commit.push(r, branch="feat", check_first_push=False)
+    assert res["branch"] == "feat" and res["ahead_before"] == 1
+
+    # Also a branch without its own upstream triggers first-push check even when main has upstream
+    _bug218_git(r, "checkout", "-b", "unpushed")
+    (r / "secret.txt").write_text("token = ghp_1234567890abcdefghij1234567890abcdef\n")
+    _bug218_git(r, "add", "secret.txt")
+    _bug218_git(r, "commit", "-m", "secret")
+    _bug218_git(r, "checkout", "main")
+    with pytest.raises(repo.GitError, match="project check"):
+        commit.push(r, branch="unpushed")
+    assert len(_bug218_git(r, "worktree", "list").splitlines()) == 1  # the check left nothing
+    # the branch that is checked out does not matter: a clean one goes, whatever lies here
+    _bug218_git(r, "branch", "clean", "main")
+    (r / "junk.txt").write_text("token = ghp_1234567890abcdefghij1234567890abcdef\n")
+    assert commit.push(r, branch="clean")["branch"] == "clean"
+    assert repo.has_upstream(r, "clean") is True
+
+
+def test_bug_225_restore_version_no_backup_preserves_dirty_work(tmp_path, monkeypatch):
+    """Was: versions.restore_version(..., backup=False) wiped uncommitted edits via `git rm -rf .`
+    before checking tree cleanliness or commit identity."""
+    from dlnet.gitops import versions
+    from dlnet.gitops.repo import GitError
+
+    r = _bug218_init_repo(tmp_path / "repo")
+    versions.create_version(r, "v1.0", "first")
+    (r / "README.md").write_text("v2\n", encoding="utf-8")
+    _bug218_git(r, "commit", "-am", "v2")
+    (r / "README.md").write_text("unsaved edits\n", encoding="utf-8")
+
+    # work in the way: refused, with nothing touched
+    head = _bug218_git(r, "rev-parse", "HEAD")
+    with pytest.raises(GitError, match="uncommitted"):
+        versions.restore_version(r, "v1.0", backup=False)
+    assert (r / "README.md").read_text(encoding="utf-8") == "unsaved edits\n"
+    assert _bug218_git(r, "rev-parse", "HEAD") == head
+    # a commit that cannot be made (here: signing fails) changes nothing either
+    _bug218_git(r, "config", "commit.gpgsign", "true")
+    _bug218_git(r, "config", "gpg.program", "false")
+    with pytest.raises(GitError):
+        versions.restore_version(r, "v1.0", backup=False)
+    _bug218_git(r, "config", "--unset", "commit.gpgsign")
+    assert (r / "README.md").read_text(encoding="utf-8") == "unsaved edits\n"
+
+    # Clean tree with missing user.name must also fail without mutating working tree
+    _bug218_git(r, "checkout", "--", "README.md")
+    _bug218_git(r, "config", "--unset", "user.name")
+    _bug218_git(r, "config", "--unset", "user.email")
+    for k in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path / "empty_home"))
+    with pytest.raises(GitError):
+        versions.restore_version(r, "v1.0", backup=False)
+    assert (r / "README.md").read_text(encoding="utf-8") == "v2\n"
+
+    # Clean tree with identity configured succeeds with backup=False (nearest legitimate use)
+    _bug218_git(r, "config", "user.name", "Test User")
+    _bug218_git(r, "config", "user.email", "test@example.com")
+    (r / "new.txt").write_text("not in the way\n", encoding="utf-8")
+    out = versions.restore_version(r, "v1.0", backup=False)
+    assert out["backup"] is None and (r / "README.md").read_text(encoding="utf-8") == "hello\n"
+    assert (r / "new.txt").read_text(encoding="utf-8") == "not in the way\n"
+    assert _bug218_git(r, "log", "-1", "--format=%H %s").split(" ", 1) == [
+        out["commit_hash"], "Restore version v1.0\n"
+    ]  # fmt: skip
+
+
+def test_bug_225_restore_does_not_overwrite_an_ignored_file(tmp_path):
+    """Was: a file that the version has and the project ignores by now was replaced silently."""
+    from dlnet.gitops import versions
+    from dlnet.gitops.repo import GitError
+
+    r = _bug218_init_repo(tmp_path / "repo")
+    (r / "table.csv").write_text("old\n", encoding="utf-8")
+    _bug218_git(r, "add", "-A")
+    _bug218_git(r, "commit", "-m", "table")
+    versions.create_version(r, "v1")
+    _bug218_git(r, "rm", "-q", "table.csv")
+    with (r / ".gitignore").open("a", encoding="utf-8") as fh:
+        fh.write("table.csv\n")
+    _bug218_git(r, "commit", "-am", "ignore it")
+    (r / "table.csv").write_text("hours of work\n", encoding="utf-8")
+    with pytest.raises(GitError, match="in the way"):
+        versions.restore_version(r, "v1")
+    assert (r / "table.csv").read_text(encoding="utf-8") == "hours of work\n"
+
+
+def test_bug_226_check_project_respects_lfs_and_skips_symlinks(tmp_path):
+    """Was: gitops.check.check_project flagged LFS-tracked files as too_large errors and followed
+    symlinks to external files."""
+    from dlnet.gitops import check
+
+    r = _bug218_init_repo(tmp_path / "repo")
+    (r / ".gitattributes").write_text(
+        "*.pt filter=lfs diff=lfs merge=lfs -text\n", encoding="utf-8"
+    )
+    (r / "model.pt").write_bytes(b"x" * 2048)
+    outside = tmp_path / "outside_secret.txt"
+    outside.write_text("token = ghp_" + "A" * 40 + "\n", encoding="utf-8")
+    (r / "link.txt").symlink_to(outside)
+
+    rep = check.check_project(r, max_bytes=1024, warn_bytes=512)
+    assert rep["ok"] is True
+    assert not [e for e in rep["errors"] if e["kind"] in ("too_large", "secret")]
+    assert not [w for w in rep["warnings"] if w["kind"] == "large_file"]
+
+    # added without Git LFS installed, git holds the whole file: GitHub would refuse that push
+    _bug218_git(r, "add", "model.pt")
+    rep = check.check_project(r, max_bytes=1024, warn_bytes=512)
+    assert [(e["kind"], e["path"], e["size"]) for e in rep["errors"]] == [
+        ("too_large", "model.pt", 2048)
+    ]
+    assert "git lfs install" in rep["lfs_hints"][0]
+
+
+def test_bug_227_promote_lab_refuses_collisions_and_local_edits(tmp_path, monkeypatch):
+    """Was: promote_lab silently overwrote pre-existing files in notebooks/<slug>/, collided
+    distinct labs sharing a slug, and clobbered local edits on re-promote."""
+    from dlnet.project import explog, promote, template
+
+    monkeypatch.setenv("DLNET_PROJECTS_FILE", str(tmp_path / "projects.json"))
+    pdir = Path(template.create_project("promo_study", tmp_path, git=True)["path"])
+
+    # Pre-existing user directory without PROMOTED.json is refused
+    pre = pdir / "notebooks" / "taken"
+    pre.mkdir(parents=True)
+    (pre / "example.py").write_text("# user work\n", encoding="utf-8")
+    lab_taken = tmp_path / "taken"
+    lab_taken.mkdir()
+    (lab_taken / "example.py").write_text("# lab\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="already exists"):
+        promote.promote_lab(pdir, lab_taken)
+    assert (pre / "example.py").read_text(encoding="utf-8") == "# user work\n"
+    assert explog.read_rows(pdir / "experiments" / "LOG.md") == []  # no experiment for nothing
+    (pre / "example.py").rename(pre / "mine.py")  # another file in the folder is no collision
+    assert promote.promote_lab(pdir, lab_taken)["created"] is True
+    assert (pre / "mine.py").read_text(encoding="utf-8") == "# user work\n"
+
+    # Distinct second lab sharing a slug is refused
+    lab1 = tmp_path / "my-lab"
+    lab1.mkdir()
+    (lab1 / "example.py").write_text("# lab 1\n", encoding="utf-8")
+    r1 = promote.promote_lab(pdir, lab1)
+
+    lab2 = tmp_path / "other" / "my_lab"
+    lab2.mkdir(parents=True)
+    (lab2 / "example.py").write_text("# lab 2\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="already promoted from"):
+        promote.promote_lab(pdir, lab2)
+    assert (pdir / r1["folder"] / "example.py").read_text(encoding="utf-8") == "# lab 1\n"
+
+    # Local edit in promoted file is not silently overwritten when lab1 changes
+    (pdir / r1["folder"] / "example.py").write_text("# local edit\n", encoding="utf-8")
+    (lab1 / "example.py").write_text("# lab 1 v2\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="edited locally"):
+        promote.promote_lab(pdir, lab1)
+    copy = pdir / r1["folder"] / "example.py"
+    assert copy.read_text(encoding="utf-8") == "# local edit\n"
+
+    # the lab of an older marker (no source), and one that was moved, are still the same lab
+    copy.write_text("# lab 1\n", encoding="utf-8")
+    marker = copy.with_name("PROMOTED.json")
+    state = json.loads(marker.read_text(encoding="utf-8"))
+    assert str(tmp_path) not in marker.read_text(encoding="utf-8")
+    del state["source"]
+    marker.write_text(json.dumps(state), encoding="utf-8")
+    assert promote.promote_lab(pdir, lab1)["updated"] == ["example.py"]
+    moved = tmp_path / "moved" / "my-lab"
+    moved.parent.mkdir()
+    lab1.rename(moved)
+    assert promote.promote_lab(pdir, moved)["updated"] == []
+    (moved / "example.py").write_text("# lab 1 v3\n", encoding="utf-8")
+    assert promote.promote_lab(pdir, moved)["updated"] == ["example.py"]
+
+
+def test_bug_228_prepare_data_verifies_sha256_before_caching(tmp_path):
+    """Was: examples/prepare_data.py renamed .part to cache/<name> before verifying sha256,
+    poisoning the cache permanently after a corrupt HTTP response."""
+    import hashlib
+    import http.server
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "prepare_data_bug228", Path(__file__).resolve().parents[1] / "examples" / "prepare_data.py"
+    )
+    assert spec and spec.loader
+    prepare_data = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(prepare_data)
+
+    good_bytes = b"correct dataset payload"
+    bad_bytes = b"truncated/corrupt payload"
+    good_sha = hashlib.sha256(good_bytes).hexdigest()
+    state = {"serve_bad": True, "asked": 0}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            state["asked"] += 1
+            body = bad_bytes if state["serve_bad"] else good_bytes
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    try:
+        prepare_data.SOURCES["test.bin"] = (f"http://127.0.0.1:{port}/test.bin", good_sha)
+        with pytest.raises(SystemExit):
+            prepare_data.fetch("test.bin", cache)
+        assert list(cache.iterdir()) == []
+        state["serve_bad"] = False
+        fetched = prepare_data.fetch("test.bin", cache)
+        assert fetched.read_bytes() == good_bytes
+        asked = state["asked"]
+        prepare_data.fetch("test.bin", cache)
+        assert state["asked"] == asked  # a good file is not downloaded again
+        fetched.write_bytes(bad_bytes)  # what 2.19.1 left behind
+        assert prepare_data.fetch("test.bin", cache).read_bytes() == good_bytes
+
+        # the 60 slices of ISBI 2012 have one sha256 together
+        prepare_data.ISBI = f"http://127.0.0.1:{port}"
+        prepare_data.ISBI_SHA256 = hashlib.sha256(good_bytes * 60).hexdigest()
+        state["serve_bad"] = True
+        with pytest.raises(SystemExit):
+            prepare_data.isbi_files(cache)
+        assert not (cache / "isbi").exists()
+        state["serve_bad"] = False
+        raw = prepare_data.isbi_files(cache)
+        assert len(raw) == 60 and (cache / "isbi" / "label_29.png").read_bytes() == good_bytes
+        asked = state["asked"]
+        assert prepare_data.isbi_files(cache) == raw and state["asked"] == asked
+        (cache / "isbi" / "image_0.png").write_bytes(bad_bytes)
+        assert prepare_data.isbi_files(cache) == raw
+    finally:
+        srv.shutdown()
+        prepare_data.SOURCES.pop("test.bin", None)
+
+
+def test_bug_229_remotes_parses_paths_with_spaces(tmp_path):
+    """Was: gitops.repo.remotes split `git remote -v` on whitespace and checked parts[2] == '(fetch)',
+    dropping any remote whose path contained spaces."""
+    from dlnet.gitops import repo
+
+    bare = tmp_path / "my bare remote.git"
+    bare.mkdir()
+    _bug218_git(bare, "init", "--bare", "-b", "main")
+    r = _bug218_init_repo(tmp_path / "repo")
+    _bug218_git(r, "remote", "add", "origin", str(bare))
+    assert repo.remotes(r) == {"origin": str(bare)}
+
+
+def test_bug_230_list_conflicts_and_compare_branches_use_z_for_quotes_and_newlines(tmp_path):
+    """Was: resolve.list_conflicts and branch.compare_branches omitted -z so git C-quoted filenames
+    containing double quotes or newlines."""
+    import subprocess
+
+    from dlnet.gitops import branch, resolve
+
+    r = _bug218_init_repo(tmp_path / "repo")
+    fn_q = 'my "quoted".txt'
+    fn_nl = "line1\nline2.txt"
+    for fn in (fn_q, fn_nl):
+        (r / fn).write_text("base\n", encoding="utf-8")
+    _bug218_git(r, "add", "--", fn_q, fn_nl)
+    _bug218_git(r, "commit", "-m", "base")
+
+    _bug218_git(r, "checkout", "-b", "other")
+    for fn in (fn_q, fn_nl):
+        (r / fn).write_text("other\n", encoding="utf-8")
+    _bug218_git(r, "commit", "-am", "other")
+
+    cmp = branch.compare_branches(r, "main", "other")
+    assert set(cmp["files"]) == {fn_q, fn_nl}
+
+    _bug218_git(r, "checkout", "main")
+    (r / fn_q).write_text("mine\n", encoding="utf-8")
+    _bug218_git(r, "commit", "-am", "mine")
+    subprocess.run(["git", "merge", "other"], cwd=str(r), capture_output=True, check=False)
+    assert resolve.list_conflicts(r) == [fn_q]
+    assert resolve.resolve_file(r, fn_q, "mine")["staged"] is True
+
+
+def test_bug_231_switch_branch_stash_checks_target_before_stashing(tmp_path):
+    """Was: branch.switch_branch(..., stash=True) stashed uncommitted work before checking whether
+    the target branch existed, wiping the working tree on failure."""
+    from dlnet.gitops import branch
+    from dlnet.gitops.repo import GitError
+
+    r = _bug218_init_repo(tmp_path / "repo")
+    (r / "README.md").write_text("unsaved edits\n", encoding="utf-8")
+    with pytest.raises(GitError):
+        branch.switch_branch(r, "does-not-exist", stash=True)
+    assert (r / "README.md").read_text(encoding="utf-8") == "unsaved edits\n"
+    assert branch.stash_list(r) == []
+
+    # Switching to an existing branch with stash=True still works
+    branch.create_branch(r, "other", checkout=False)
+    res = branch.switch_branch(r, "other", stash=True)
+    assert res == {"branch": "other", "stashed": True}
+    assert branch.switch_branch(r, "main", stash=True)["stashed"] is False  # nothing to stash
+    _bug218_git(r, "stash", "drop")
+
+    # git refuses the switch itself (the branch is checked out elsewhere): the work comes back
+    _bug218_git(r, "worktree", "add", str(tmp_path / "wt"), "other")
+    (r / "README.md").write_text("unsaved edits\n", encoding="utf-8")
+    with pytest.raises(GitError):
+        branch.switch_branch(r, "other", stash=True)
+    assert (r / "README.md").read_text(encoding="utf-8") == "unsaved edits\n"
+    assert branch.stash_list(r) == []
+    with pytest.raises(GitError):
+        branch.switch_branch(r, "other")
+
+    # a file name is not a branch: `git checkout README.md` threw its edits away
+    with pytest.raises(GitError, match="does not exist"):
+        branch.switch_branch(r, "README.md")
+    assert (r / "README.md").read_text(encoding="utf-8") == "unsaved edits\n"
+
+    # a branch that only a remote has is still created from it
+    _bug218_git(r, "update-ref", "refs/remotes/origin/feat", "main")
+    _bug218_git(r, "remote", "add", "origin", str(tmp_path / "nowhere"))
+    assert branch.switch_branch(r, "feat")["branch"] == "feat"
+
+
+def test_bug_232_notebook_sync_preserves_unchanged_outputs_and_parses_strings_and_raw(
+    tmp_path, monkeypatch
+):
+    """Was: sync.py_to_ipynb wiped all cell outputs on sync, and parse_percent split triple-quoted
+    strings containing '# %%' and turned '# %% [raw]' into code."""
+    import types
+
+    from dlnet.notebook import sync
+
+    src = '# %%\ns = """\n# %%\nnot a cell\n"""\n# %% [raw]\nraw text\n'
+    cells = sync.parse_percent(src)
+    assert [(c.cell_type, c.source) for c in cells] == [
+        ("code", 's = """\n# %%\nnot a cell\n"""'),
+        ("raw", "raw text"),
+    ]
+    nb_rendered = sync.render_ipynb_from_percent(src)
+    assert nb_rendered["cells"][1]["cell_type"] == "raw"
+
+    nbformat = types.ModuleType("nbformat")
+    nbformat.read = lambda fp, as_version=4: json.loads(Path(fp).read_text(encoding="utf-8"))  # type: ignore[attr-defined]
+    nbformat.write = lambda nb, fp: Path(fp).write_text(json.dumps(nb), encoding="utf-8")  # type: ignore[attr-defined]
+    jupytext = types.ModuleType("jupytext")
+    jupytext.read = lambda p, fmt=None: sync.render_ipynb_from_percent(  # type: ignore[attr-defined]
+        Path(p).read_text(encoding="utf-8")
+    )
+    monkeypatch.setitem(sys.modules, "nbformat", nbformat)
+    monkeypatch.setitem(sys.modules, "jupytext", jupytext)
+
+    py_f = tmp_path / "example.py"
+    nb_f = tmp_path / "example.ipynb"
+    py_f.write_text("# %%\nprint(1)\n# %%\nprint(2)\n", encoding="utf-8")
+    existing = sync.render_ipynb_from_percent(py_f.read_text(encoding="utf-8"))
+    existing["cells"][0]["execution_count"] = 1
+    existing["cells"][0]["outputs"] = [{"output_type": "stream", "name": "stdout", "text": ["1\n"]}]
+    existing["cells"][1]["execution_count"] = 2
+    existing["cells"][1]["outputs"] = [{"output_type": "stream", "name": "stdout", "text": ["2\n"]}]
+    nb_f.write_text(json.dumps(existing), encoding="utf-8")
+
+    # Edit only cell 2: cell 1 keeps its output, cell 2's stale output is cleared
+    py_f.write_text("# %%\nprint(1)\n# %%\nprint(999)\n", encoding="utf-8")
+    sync.py_to_ipynb(py_f, nb_f)
+    after = json.loads(nb_f.read_text(encoding="utf-8"))
+    assert after["cells"][0]["outputs"] == existing["cells"][0]["outputs"]
+    assert after["cells"][0]["execution_count"] == 1
+    assert after["cells"][1]["outputs"] == []
+    assert after["cells"][1]["execution_count"] is None
+
+    # a new cell in front moves nothing; a file that is no notebook is written anew
+    py_f.write_text("# %% [markdown]\n# hi\n# %%\nx = 0\n# %%\nprint(1)\n", encoding="utf-8")
+    sync.py_to_ipynb(py_f, nb_f)
+    cells = json.loads(nb_f.read_text(encoding="utf-8"))["cells"]
+    assert [c.get("execution_count") for c in cells] == [None, None, 1]
+    sync.py_to_ipynb(py_f, nb_f)  # and nothing changes when nothing did
+    assert json.loads(nb_f.read_text(encoding="utf-8"))["cells"] == cells
+    nb_f.write_text("{cut", encoding="utf-8")
+    sync.py_to_ipynb(py_f, nb_f)
+    assert len(json.loads(nb_f.read_text(encoding="utf-8"))["cells"]) == 3
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'x = \'it\' + "s"  # don\'t """',
+        '!echo """',
+        's = """one line"""',
+        "s = '\\'\"\"\"'",
+        "s = '''a \\''' b'''",
+    ],
+)
+def test_bug_232_quotes_that_do_not_open_a_long_string(line):
+    """Was: (nearest legitimate use) a marker after such a line still starts a new cell."""
+    from dlnet.notebook import sync
+
+    assert [c.source for c in sync.parse_percent(f"{line}\n# %%\ny = 1\n")] == [line, "y = 1"]
+
+
+def test_bug_234_project_template_escapes_quotes_in_pyproject_and_init(tmp_path, monkeypatch):
+    """Was: skeleton.files interpolated __NAME__ unescaped into pyproject.toml and __init__.py,
+    breaking TOML and Python syntax when project name contained double quotes."""
+    import ast
+
+    import tomllib
+
+    from dlnet.project import template
+
+    monkeypatch.setenv("DLNET_PROJECTS_FILE", str(tmp_path / "projects.json"))
+    res = template.create_project('my "quoted" study', tmp_path, git=False)
+    pdir = Path(res["path"])
+    parsed = tomllib.loads((pdir / "pyproject.toml").read_text(encoding="utf-8"))
+    assert 'my "quoted" study' in parsed["project"]["description"]
+    init_py = pdir / "src" / res["package"] / "__init__.py"
+    compile(init_py.read_text(encoding="utf-8"), str(init_py), "exec")
+
+    from dlnet.project import skeleton
+
+    odd = 'a\\N{x} """ \u00e9 \U0001f600'
+    files = skeleton.files("pkg", odd, "1")
+    tree = ast.parse(files["src/pkg/__init__.py"])
+    assert ast.get_docstring(tree, clean=False) == odd + "."
+    assert tomllib.loads(files["pyproject.toml"])["project"]["description"].startswith(odd)
+    assert files["AGENTS.md"].startswith(f"# {odd}\n")
+
+
+def test_bug_235_project_check_accepts_explicit_indices_and_handles_corrupt_json(
+    tmp_path, monkeypatch
+):
+    """Was: project.check rejected valid explicit-indices splits.json with empty fractions, and
+    crashed with unhandled JSONDecodeError on corrupt manifest.json or run.json."""
+    import hashlib
+    import subprocess
+
+    from dlnet.project import check, template
+
+    monkeypatch.setenv("DLNET_PROJECTS_FILE", str(tmp_path / "projects.json"))
+    pdir = Path(template.create_project("idx_study", tmp_path, git=True)["path"])
+    indices = {"train": [0, 1, 2], "val": [3], "test": [4]}
+    spec = {
+        "seed": 0,
+        "fractions": {},
+        "indices": indices,
+        "indices_sha256": hashlib.sha256(
+            json.dumps(indices, sort_keys=True).encode("utf-8")
+        ).hexdigest(),
+    }
+    (pdir / "splits" / "splits.json").write_text(
+        json.dumps(spec, indent=2) + "\n", encoding="utf-8"
+    )
+    _bug218_git(pdir, "add", "splits/splits.json")
+    _bug218_git(pdir, "commit", "-m", "explicit indices")
+    rep = check.check_all(pdir)
+    assert rep["ok"] is True, rep["errors"]
+    own = ["-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_project.py"]
+    ran = subprocess.run(
+        [sys.executable, *own], cwd=pdir, capture_output=True, text=True, check=False
+    )
+    assert ran.returncode == 0, ran.stdout  # the project's own tests agree
+    spec["indices"] = {"train": 3}
+    (pdir / "splits" / "splits.json").write_text(json.dumps(spec), encoding="utf-8")
+    assert "splits_invalid" in {e["kind"] for e in check.check_all(pdir)["errors"]}
+
+    (pdir / "data" / "manifest.json").write_text("{broken", encoding="utf-8")
+    rep_m = check.check_all(pdir)
+    assert rep_m["ok"] is False and any(e["kind"] == "manifest_malformed" for e in rep_m["errors"])
+    (pdir / "data" / "manifest.json").write_text("[]", encoding="utf-8")
+    assert "manifest_malformed" in {e["kind"] for e in check.check_all(pdir)["errors"]}
+
+    (pdir / "data" / "manifest.json").write_text('{"version": 1, "files": {}}\n', encoding="utf-8")
+    rdir = pdir / "runs" / "E001" / "seed-1"
+    rdir.mkdir(parents=True)
+    (rdir / "run.json").write_text("{truncated", encoding="utf-8")
+    rep_r = check.check_all(pdir)
+    assert rep_r["ok"] is False and any(e["kind"] == "run_malformed" for e in rep_r["errors"])
+
+
+def test_bug_236_worktrees_primary_root_and_deleted_worktree_removal(tmp_path):
+    """Was: worktrees.add_worktree nested inside a linked worktree when called from it, and
+    remove_worktree fell back to CWD when a worktree folder was already deleted on disk."""
+    import shutil
+
+    from dlnet.gitops import worktrees
+
+    r = _bug218_init_repo(tmp_path / "repo")
+    wt1 = worktrees.add_worktree(r, "exp1")
+    wt2 = worktrees.add_worktree(wt1["path"], "exp2")
+    assert not Path(wt2["path"]).is_relative_to(Path(wt1["path"]))
+    assert Path(wt2["path"]) == (r / ".dlnet" / "worktree" / "exp2").resolve()
+
+    shutil.rmtree(wt1["path"])
+    removed = worktrees.remove_worktree(r, "exp1", force=True)
+    assert removed["removed"] == wt1["path"]
+
+    # a new branch still starts where the caller is, not where the primary checkout is
+    wt2_path = Path(wt2["path"])
+    _bug218_git(wt2_path, "commit", "--allow-empty", "-m", "on exp2")
+    wt3 = worktrees.add_worktree(wt2_path, "exp3")
+    assert _bug218_git(Path(wt3["path"]), "log", "-1", "--format=%s") == "on exp2\n"
+    # a repository without a checkout of its own keeps them in the worktree that asks
+    bare = tmp_path / "bare.git"
+    _bug218_git(tmp_path, "clone", "-q", "--bare", str(r), str(bare))
+    _bug218_git(bare, "worktree", "add", str(tmp_path / "work"), "main")
+    got = worktrees.add_worktree(tmp_path / "work", "x1")
+    assert Path(got["path"]).parent == (tmp_path / "work" / ".dlnet" / "worktree").resolve()
+    assert worktrees.remove_worktree(tmp_path / "work", "x1")["removed"] == got["path"]
+
+
+def test_bug_237_skills_parse_crlf_and_install_force_over_file(tmp_path):
+    """Was: skills.parse failed on CRLF frontmatter and skills_cli.install(..., force=True)
+    crashed with FileExistsError when a skill path was an existing regular file."""
+    from dlnet import skills, skills_cli
+
+    crlf = "---\r\nname: demo\r\ndescription: A valid skill.\r\n---\r\nBody\r\n"
+    parsed = skills.parse(crlf, "demo")
+    assert parsed.name == "demo" and parsed.body == "Body\n"
+
+    dest = tmp_path / "skills"
+    dest.mkdir()
+    (dest / "dlnet-quickstart").write_text("file blocking dir\n", encoding="utf-8")
+    with pytest.raises(CliError) as exc:
+        skills_cli.install(dest, force=False)
+    assert exc.value.error_id == "E-EXISTS"
+    installed = skills_cli.install(dest, force=True)
+    assert "dlnet-quickstart" in installed and (dest / "dlnet-quickstart" / "SKILL.md").is_file()
+    import shutil
+
+    shutil.rmtree(dest / "dlnet-quickstart")
+    (dest / "dlnet-quickstart").symlink_to(tmp_path / "gone")
+    with pytest.raises(CliError):
+        skills_cli.install(dest)
+    skills_cli.install(dest, force=True)
+    assert (dest / "dlnet-quickstart" / "SKILL.md").is_file()
+
+
+def test_bug_238_projects_service_revert_empty_repo_and_merge_commit_files(tmp_path, monkeypatch):
+    """Was: projects_service.revert failed on a staged file in an empty repo (no HEAD), and
+    commit_files returned empty files and diff for merge commits."""
+    from dlnet import projects_service
+    from dlnet.gitops import project
+
+    monkeypatch.setenv("DLNET_PROJECTS_FILE", str(tmp_path / "projects.json"))
+    r = _bug218_init_repo(tmp_path / "empty_repo", with_commit=False)
+    (r / "first.txt").write_text("hello\n", encoding="utf-8")
+    _bug218_git(r, "add", "first.txt")
+    project.open_project(r)
+    res = projects_service.revert({"path": str(r), "file": "first.txt", "confirm": True})
+    assert res["reverted"] == "file" and (r / "first.txt").is_file()
+
+    # Merge commit shows its files and diff
+    m = _bug218_init_repo(tmp_path / "merge_repo")
+    _bug218_git(m, "checkout", "-b", "feat")
+    (m / "b.txt").write_text("from feat\n", encoding="utf-8")
+    _bug218_git(m, "add", "b.txt")
+    _bug218_git(m, "commit", "-m", "feat")
+    _bug218_git(m, "checkout", "main")
+    (m / "c.txt").write_text("from main\n", encoding="utf-8")
+    _bug218_git(m, "add", "c.txt")
+    _bug218_git(m, "commit", "-m", "main2")
+    _bug218_git(m, "merge", "--no-ff", "feat", "-m", "merge feat")
+    project.open_project(m)
+    sha = _bug218_git(m, "rev-parse", "HEAD").strip()
+    cf = projects_service.commit_files(m, sha)
+    assert cf["files"] == [{"status": "A", "path": "b.txt"}] and "+from feat" in cf["diff"]
+
+    # names as they are, and the new name of a renamed file
+    odd = 'c "2"\nnew.txt'
+    _bug218_git(m, "mv", "c.txt", odd)
+    _bug218_git(m, "commit", "-m", "rename")
+    assert projects_service.commit_files(m, "HEAD")["files"] == [{"status": "R", "path": odd}]
+
+    # a new file that is only staged is in no commit: reverting it must not delete it
+    (m / "draft.txt").write_text("only copy\n", encoding="utf-8")
+    _bug218_git(m, "add", "draft.txt")
+    projects_service.revert({"path": str(m), "file": "draft.txt", "confirm": True})
+    assert (m / "draft.txt").read_text(encoding="utf-8") == "only copy\n"
+    assert _bug218_git(m, "status", "--porcelain") == "?? draft.txt\n"
+
+
+def test_bug_239_explog_split_skips_pipe_lines_before_table():
+    """Was: explog.split raised LogError when any prose line above the table started with '|'."""
+    from dlnet.project import explog
+
+    text = f"# Experiment log\n\n| note: see diagram\n\n{explog.HEADER}\n{explog.SEPARATOR}\n"
+    head, rows, _tail = explog.split(text)
+    assert rows == [] and "| note: see diagram" in head
+
+
+def test_bug_240_open_example_gitignore_includes_required_entries(tmp_path):
+    """Was: open_project.open_example(..., git=True) wrote a .gitignore missing .env and
+    .dlnet/worktree/."""
+    from dlnet.gitops import check
+    from dlnet.notebook import open_project
+
+    dest = tmp_path / "opened_ex"
+    open_project.open_example("tabular/sample_classification", dest, git=True)
+    rep = check.check_project(dest)
+    missing = [w["entry"] for w in rep["warnings"] if w["kind"] == "missing_gitignore"]
+    assert missing == []
+
+
+def test_bug_241_bare_new_project_refuses_overwrite_but_adopts_other_files(tmp_path, monkeypatch):
+    """Was: gitops.project.new_project (bare template) silently overwrote existing .gitignore and
+    AGENTS.md instead of refusing collisions while still allowing adoption of folders with other
+    files."""
+    from dlnet.gitops import project
+    from dlnet.gitops.repo import GitError
+
+    monkeypatch.setenv("DLNET_PROJECTS_FILE", str(tmp_path / "projects.json"))
+    existing = tmp_path / "existing"
+    existing.mkdir()
+    (existing / ".gitignore").write_text("my_secret_folder/\n", encoding="utf-8")
+    (existing / "AGENTS.md").write_text("# Custom user instructions\n", encoding="utf-8")
+    with pytest.raises(GitError, match="overwrite"):
+        project.new_project(existing, git_init=False)
+    assert (existing / ".gitignore").read_text(encoding="utf-8") == "my_secret_folder/\n"
+
+    # Adopting a folder with unrelated user files must still work (and nested extra_files too)
+    adopt = tmp_path / "adopt"
+    adopt.mkdir()
+    (adopt / "my_script.py").write_text("print(1)\n", encoding="utf-8")
+    res = project.new_project(adopt, git_init=False, extra_files={"notes/readme.txt": "hi\n"})
+    assert (adopt / "my_script.py").read_text(encoding="utf-8") == "print(1)\n"
+    assert (adopt / "notes" / "readme.txt").read_text(encoding="utf-8") == "hi\n"
+    assert res["name"] == "adopt"

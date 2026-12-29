@@ -12,6 +12,7 @@ replaces only folders it made itself unless `--force` is given. `uninstall` remo
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -64,7 +65,7 @@ def install(dest: Path, force: bool = False) -> list[str]:
     clash = [
         s.name
         for s in found
-        if (dest / s.name).exists() and not (dest / s.name / skills.MARKER).exists()
+        if os.path.lexists(dest / s.name) and not (dest / s.name / skills.MARKER).exists()
     ]
     if clash and not force:
         raise CliError(
@@ -74,6 +75,8 @@ def install(dest: Path, force: bool = False) -> list[str]:
         )
     for s in found:
         folder = dest / s.name
+        if not folder.is_dir():  # with --force: a file, or a link that leads nowhere
+            folder.unlink(missing_ok=True)
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "SKILL.md").write_text(s.text, encoding="utf-8")
         (folder / skills.MARKER).write_text(
