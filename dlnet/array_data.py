@@ -269,14 +269,6 @@ def build_segmentation(X: np.ndarray, y: np.ndarray, seed: int = 0, groups=None)
         raise SystemExit("a mask holds the class number of every pixel, a whole number")
     y = np.where(np.isfinite(y), y, IGNORE).astype(np.int64)
     classes = np.unique(y[y >= 0])
-    if len(classes) < 2:
-        what = (
-            f"only one class ({classes[0]})" if len(classes) else "no labelled pixel (all negative)"
-        )
-        raise ValueError(f"the masks have {what}; a model needs at least two classes")
-    lut = np.full(int(classes.max()) + 1, IGNORE, dtype=np.int64)
-    lut[classes] = np.arange(len(classes))
-    yi = np.where(y >= 0, lut[np.clip(y, 0, None)], IGNORE)
     if groups is None:
         perm = np.random.default_rng(seed).permutation(len(X))
         a, b = int(0.6 * len(X)), int(0.8 * len(X))
@@ -285,6 +277,14 @@ def build_segmentation(X: np.ndarray, y: np.ndarray, seed: int = 0, groups=None)
         tr, va, te = split_by_groups(np.zeros(len(X)), np.asarray(groups), "regression", seed)
     if min(len(tr), len(va), len(te)) == 0:
         raise ValueError(f"too few images ({len(X)}) for a 60/20/20 split")
+    if len(classes) < 2:
+        what = (
+            f"only one class ({classes[0]})" if len(classes) else "no labelled pixel (all negative)"
+        )
+        raise ValueError(f"the masks have {what}; a model needs at least two classes")
+    lut = np.full(int(classes.max()) + 1, IGNORE, dtype=np.int64)
+    lut[classes] = np.arange(len(classes))
+    yi = np.where(y >= 0, lut[np.clip(y, 0, None)], IGNORE)
     mu = X[tr].mean(axis=(0, 2, 3), keepdims=True)
     sd = core.spread(X[tr], (0, 2, 3), keepdims=True)
     Xs = _standardised(X, mu, sd)

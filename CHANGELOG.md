@@ -15,6 +15,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - **The ranking metric no longer depends on the code of a class that is missing from training (BUG-144)**: such data are ranked by balanced accuracy.
 - **Text designs with `--cv-splits` (BUG-146)**: all splits train a network of the same embedding size; some runs were lost to an `IndexError`.
 - **Hyperspectral packages remember `--cube-key` and `--gt-key` (BUG-147)**: `predict.py` could not read a file with several cubes.
+- **The multilinear rank in the profile of a hyperspectral scene (BUG-318)** was too low for a small signal on a large offset (rank 1 instead of 3); a constant scene no longer divides by zero.
 - **Messages instead of tracebacks**: a `--task` that does not fit the target (BUG-150), impossible `--frac`, `--block-size`, `--pca`, `--lookback`, `--horizon` (BUG-151), masks with one class, none, or a trailing axis of 1, which is now read (BUG-152). The warning about a guessed task comes for every kind of data (BUG-154).
 
 ## [2.19.1] - 2026-12-27
