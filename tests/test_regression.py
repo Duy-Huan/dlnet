@@ -15914,6 +15914,8 @@ def _refused(rules, tool, path):
         rx = re.escape(pattern.removeprefix("//")).replace(r"\[", "[").replace(r"\]", "]")
         rx = re.sub(r"\[[^\]]*\]", lambda m: m[0].replace("\\", ""), rx)
         rx = rx.replace(r"\*\*/", "(?:.*/)?").replace(r"/\*\*", "/.+").replace(r"\*", "[^/]*")
+        # `/x` is the x of the folder itself, `x` one at any depth (tried with claude 2.1.358, BUG-327)
+        rx = rx[1:] if rx.startswith("/") else "(?:.*/)?" + rx
         if name == tool and re.fullmatch(rx + "(?:/.*)?", path, re.IGNORECASE):
             return True
     return False
@@ -15940,7 +15942,8 @@ def test_bug_259_claude_edits_what_the_dlnet_tools_may_write_and_no_more(tmp_pat
     assert not _refused(rules, "Edit", ".dlnet/worktree/idea/src/m.py")
     assert not _refused(rules, "Edit", "src/pkg/models/mlp.py")
     for path in _perm.PRIVATE_FILES:
-        assert f"Read({path})" in rules  # claude applies it to Grep and Glob as well
+        assert f"Read(/{path})" in rules  # claude applies it to Grep and Glob as well
+        assert f"Edit(/{path})" in rules  # where MLflow sends the runs is a setting of the person
 
 
 def test_bug_259_the_workspace_stays_closed_when_the_agent_runs_in_a_project(tmp_path, fake_bins):
@@ -15963,8 +15966,13 @@ def test_bug_259_the_workspace_stays_closed_when_the_agent_runs_in_a_project(tmp
     escaped = re.sub(r"([()\[\]])", r"\\\1", str(root))
     assert f"Read(/{escaped}/jobs/ide.token)" in deny and f"Edit(/{escaped}/runs/**)" in deny
     assert f"Edit(/{escaped}/**/.git)" in deny
-    plain = [r.replace(f"/{escaped}/", "") for r in deny]
+    plain = [r.replace(f"/{escaped}/", "" if "**/" in r else "/") for r in deny]
     assert plain == _runner.deny_rules()  # so the worktree itself stays open, as tested above
+    # BUG-327: the folders of the workspace are no folders of the project, but for its results
+    own = argv[argv.index("--disallowedTools") + 1].split(",")
+    assert "Edit(/runs/**)" in own and "Edit(**/.git)" in own
+    for path in ("src/project/models/mlp.py", "models/net.py", "lab/notes.md", "studies/a.py"):
+        assert not _refused(own, "Edit", path), path
 
 
 def test_bug_259_codex_and_agy_edit_only_from_accept_edits_on():
@@ -18007,3 +18015,13 @@ def test_bug_277_a_registry_row_without_a_path_and_a_folder_without_code(tmp_pat
     assert [e.path.name for e in catalog._load_workspace_entries(tmp_path)] == ["mine"]
     (tmp_path / "empty").mkdir()
     assert catalog.shipped_example_for(tmp_path / "empty") is None
+
+
+def test_bug_327_an_agent_edits_the_models_of_a_project():
+    """Was: the rule `Edit(models/**)`, meant for the models/ of the workspace, holds at any depth for
+    claude, so an agent could not edit `src/<pkg>/models/`, the networks of a research project."""
+    for rules in (_runner.deny_rules(), _runner.deny_rules(folders=("runs",))):
+        for path in ("src/project/models/mlp.py", "src/project/lab/a.py", "tests/runs/a.txt"):
+            assert not _refused(rules, "Edit", path), path
+        assert _refused(rules, "Edit", "runs/E001/s1/run.json")
+    assert _refused(_runner.deny_rules(), "Write", "models/net.py")

@@ -470,14 +470,19 @@ def parser_for(provider: str) -> Parser:
 # ------------------------------------------------------------------------------------ argv
 
 
-def deny_rules(root: str = "") -> list[str]:
+def deny_rules(
+    root: str = "", folders: tuple[str, ...] = permissions.PROTECTED_FOLDERS
+) -> list[str]:
     """claude permission rules that keep its own file tools out of what DLNet's tools already protect
     (`Workspace.write_protected` and `PRIVATE`), in the folder the CLI runs in or below `root`. A
-    `Read` rule holds for Grep and Glob too (tried with claude 2.1.358)."""
-    closed = [f"{root}{folder}/**" for folder in permissions.PROTECTED_FOLDERS]
+    `Read` rule holds for Grep and Glob too, and a path without a leading `/` holds at any depth:
+    `models/**` closed `src/<pkg>/models/` as well (tried with claude 2.1.358, BUG-327)."""
+    top = root or "/"
+    closed = [f"{top}{folder}/**" for folder in folders]
     closed += [f"{root}**/{name}" for name in permissions.HIDDEN_FILES]
-    rules = [f"{tool}({path})" for path in closed for tool in ("Edit", "Write")]
-    return [*rules, *(f"Read({root}{path})" for path in permissions.PRIVATE_FILES)]
+    private = [f"{top}{path}" for path in permissions.PRIVATE_FILES]
+    rules = [f"{tool}({path})" for path in [*closed, *private] for tool in ("Edit", "Write")]
+    return [*rules, *(f"Read({path})" for path in private)]
 
 
 def _workspace_rules(workspace: Path) -> list[str]:
@@ -519,8 +524,11 @@ def _claude_permission(level: str, allowed: list[str], workspace: Path | None) -
     if names:
         flags += ["--allowedTools", ",".join(names)]
     if builtin:
-        flags += ["--disallowedTools", ",".join(deny_rules())]
-        flags += _workspace_rules(workspace) if workspace is not None else []
+        if workspace is None:
+            flags += ["--disallowedTools", ",".join(deny_rules())]
+        else:  # in a project: of the folders of a workspace it has only the results of its runs
+            flags += ["--disallowedTools", ",".join(deny_rules(folders=("runs",)))]
+            flags += _workspace_rules(workspace)
     return flags
 
 

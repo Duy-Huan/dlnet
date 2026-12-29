@@ -28,12 +28,13 @@ DENY = ",".join(
     [
         f"{tool}({path})"
         for path in (
-            *(f"{folder}/**" for folder in permissions.PROTECTED_FOLDERS),
+            *(f"/{folder}/**" for folder in permissions.PROTECTED_FOLDERS),
             *(f"**/{name}" for name in permissions.HIDDEN_FILES),
+            *(f"/{path}" for path in permissions.PRIVATE_FILES),
         )
         for tool in ("Edit", "Write")
     ]
-    + [f"Read({path})" for path in permissions.PRIVATE_FILES]
+    + [f"Read(/{path})" for path in permissions.PRIVATE_FILES]
 )
 
 
@@ -83,9 +84,9 @@ def test_claude_approve_safe_reads_files_but_not_the_protected_folders():
          "--session-id", CLAUDE_SID, "--", "PROMPT"]
     ]  # fmt: skip
     assert (
-        "Edit(chats/**)" in DENY
-        and "Write(jobs/**)" in DENY
-        and "Read(jobs/dashboard.json)" in DENY
+        "Edit(/chats/**)" in DENY
+        and "Write(/jobs/**)" in DENY
+        and "Read(/jobs/dashboard.json)" in DENY
     )
 
 

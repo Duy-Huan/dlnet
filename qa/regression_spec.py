@@ -1173,6 +1173,10 @@ SPEC: dict[str, tuple[str, object]] = {
         "reason",
         "found by the 2.19.1 bug hunt in dlnet/ui_examples.py; no row on the installed product covers it yet, unit test in test_regression.py",
     ),
+    "BUG-327": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/chat/runner.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
     "BUG-058": ("rows", ["S8"]),
 }
 
