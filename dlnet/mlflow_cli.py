@@ -56,11 +56,23 @@ def save(root, values: dict) -> None:
 
 
 def env(root) -> dict:
-    """The variables a job of this workspace gets ({} while MLflow is off or no server is set)."""
+    """The variables a job of this workspace gets ({} while MLflow is off or no server is set). The
+    environment of this process counts first, and a stored sign-in is left out where it would be mixed
+    with that: it belongs to the stored address, and there is one way to sign in at a time."""
     s = load(root)
     if not s.get("enabled") or not s.get("uri"):
         return {}
-    out = {VARS[k]: str(s[k]) for k in KEYS if s.get(k)}
+    given = {k: os.environ.get(VARS[k]) for k in KEYS}
+    drop: set[str] = set()
+    if given["uri"] and given["uri"].rstrip("/") != str(s["uri"]).rstrip("/"):
+        drop |= {"token", "username", "password"}
+    if given["token"]:
+        drop |= {"username", "password"}
+    if given["username"]:
+        drop |= {"token", "password"}
+    if given["password"]:
+        drop |= {"token"}
+    out = {VARS[k]: str(s[k]) for k in KEYS if s.get(k) and k not in drop}
     if s.get("model"):
         out["DLNET_MLFLOW_MODEL"] = "1"
     return out

@@ -6,6 +6,27 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Fixed
+- **`dlnet trials train` and `dlnet sweep run` take the default output of `dlnet design` again (BUG-157)**: a package outside `runs/` (`dlnet_out/top1_*`) may be trained from a terminal. The MCP server, the dashboard and every job they start still refuse it, and the export manifest is checked for everybody.
+- **`dlnet exp merge` and `close` archive the runs that were judged (BUG-155)**: a refused or failed `close` leaves no copy in `runs/archive`, and older files there no longer stay in place of the new runs; they are moved to `runs/archive/<ID>.old-<time>` and the command says so.
+- **The merge gate sees the best experiment of main when its runs are not on this computer (BUG-156)**: it reads the number from the log row that `exp merge` writes, and names finished rows without a number.
+- **`dlnet exp close` refuses a worktree on a detached HEAD whose commits no branch holds (BUG-161)**: they were lost with the folder.
+- **`dlnet exp merge --tag` works when git is set to sign tags (BUG-175).**
+- **An experiment run with `"metrics": null` no longer breaks `exp status`, `exp validate` and the experiments table (BUG-171).**
+- **A training in a folder with `mcp` in its path counts as running for `exp update` and `exp merge` (BUG-173).**
+- **Two registered projects of one name are refused with their paths instead of guessed (BUG-170).**
+- **Sweeps and deleted trials (BUG-158, BUG-159)**: a deleted trial frees its slot; `sweep cancel` stops every trial that still runs; `sweep promote` works after a trial was deleted.
+- **`dlnet sweep promote` says when better weights were kept (BUG-172).**
+- **A Colab trial whose last metrics could not be fetched is `failed` (BUG-160)**, after three tries; it succeeded with part of its curve.
+- **Weights of an earlier design are not promoted into a package that was designed again (BUG-162).**
+- **Two `resume` requests at once start one training (BUG-163).**
+- **SIGTERM or a closed terminal stops the training of `dlnet trials` and `dlnet sweep` (BUG-164)**; under `nohup` it goes on.
+- **`trials clone` keeps the hyperparameters of its trial (BUG-166)**, also after a sweep promoted others into the package.
+- **`trials train` refuses values that cannot train, such as `--epochs 0` (BUG-174).**
+- **A job, a trial or an agent claim of a process that is gone is not kept alive by another process with the same id (BUG-167, BUG-168).** Records written by 2.19.1 or older do not have the start of the process and behave as before.
+- **The stored MLflow sign-in is not sent to another server named by `MLFLOW_TRACKING_URI` (BUG-169)**, nor mixed with a user or token from the environment.
+- **An unreadable `trial.json` or `sweep.json` gives an error that says what to do (BUG-176)**, and `trials delete` can remove such a trial.
+
 ## [2.19.1] - 2026-12-27
 
 ### Fixed

@@ -9695,3 +9695,796 @@ def test_bug_121_to_125_lora_zoo_and_paper_import():
 
     # BUG-125: _flow quotes YAML strings with ': '
     assert yaml.safe_load(f"name: {card._flow('MyNet: v1')}") == {"name": "MyNet: v1"}
+
+
+# ------------------------------------ BUG-155..176: Training Lab, experiments, remote training
+# a stand-in for the train.py of a package: same flags, same files, no torch (0.1 s an epoch when long)
+LAB_TRAIN = """
+import argparse, json, os, time
+from pathlib import Path
+p = argparse.ArgumentParser()
+for f in ("--data", "--target", "--epochs", "--seed", "--device", "--amp", "--lr", "--wd", "--batch"):
+    p.add_argument(f)
+a = p.parse_args()
+out = open(Path(os.environ["DLNET_TRACK"]) / "metrics.jsonl", "a", buffering=1)
+n = int(a.epochs or 1)
+for e in range(1, n + 1):
+    out.write(json.dumps({"epoch": e, "val": 0.5 + float(a.lr or 0), "train_loss": 1.0}) + "\\n")
+    time.sleep(0.1 if n > 50 else 0)
+out.write(json.dumps({"final": True, "val": {"score": 0.5}, "test": {"score": 0.5}}) + "\\n")
+Path("model.pt").write_text(f"weights of lr {a.lr}")
+Path("preprocess.json").write_text("{}")
+"""
+
+
+def _lab_package(root: Path, rel: str = "runs/r/top1_a", hidden: int = 8) -> str:
+    """A sealed package; another `hidden` is another network under the same name."""
+    from dlnet import manifest
+
+    d = root / rel
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "train.py").write_text(LAB_TRAIN)
+    arch = {"family": "mlp", "lr": 0.01, "wd": 0.0, "batch": 8, "hidden": hidden}
+    (d / "config.yaml").write_text(
+        json.dumps({"plugin": "arrays", "arch": arch, "recipe": {"epochs": 1}})
+    )
+    manifest.seal(d)
+    return rel
+
+
+@pytest.fixture
+def lab_home(monkeypatch, tmp_path):
+    (tmp_path / "home").mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    for who in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{who}_NAME", "t")
+        monkeypatch.setenv(f"GIT_{who}_EMAIL", "t@t")
+
+
+@pytest.fixture
+def lab_ws(tmp_path):
+    from dlnet import service, sweep, trials
+
+    ws = service.Workspace(tmp_path / "w")
+    (ws.root / "data" / "d.csv").write_text("a,y\n1,2\n2,3\n")
+    jobs = service.Jobs(ws, 2)
+    t = trials.Trials(ws, jobs)
+    yield ws, t, sweep.Sweeps(t)
+    jobs.shutdown()
+
+
+def _lab_until(read, sec: float = 20.0) -> dict:
+    """The record once it has ended, or as it is after `sec` seconds."""
+    end = time.monotonic() + sec
+    while (got := read())["status"] in ("queued", "running", "pending") and time.monotonic() < end:
+        time.sleep(0.1)
+    return got
+
+
+def _lab_trained(t, pkg: str, hp: dict | None = None) -> dict:
+    tid = t.start(pkg, "data/d.csv", hp or {"epochs": 1})["id"]
+    return _lab_until(lambda: t.get(tid))
+
+
+def test_bug_155_a_refused_close_does_not_freeze_the_archive(lab_home, tmp_path):
+    """Was: `exp close` refused because main was dirty, after it had copied the runs to
+    runs/archive; the later `exp merge` kept those old files, so the archive of the merged
+    experiment (the baseline of the next one) held the numbers from before the fix."""
+    import exp_gate_fixtures as G
+
+    from dlnet import exp
+    from dlnet.exp import verdict
+    from dlnet.exp.errors import ExpError
+
+    root = G.make_project(tmp_path)
+    exp_id, wt = G.make_exp(root, values=G.WORSE)
+    G.git(root, "checkout", "-q", "main")
+    (root / "a.txt").write_text("an edit")
+    with pytest.raises(ExpError, match="uncommitted changes"):
+        exp.close(root, exp_id, "no gain")
+    assert not verdict.archive_dir(root, exp_id).exists()
+    G.git(root, "checkout", "-q", "--", "a.txt")
+    (wt / "fix.txt").write_text("fix")
+    G.commit_all(wt, "fix")
+    G.write_runs(wt, exp_id, G.BETTER)
+    assert exp.merge(root, exp_id)["merged"]
+    assert verdict._values(verdict.runs_of(root, exp_id), "val_acc") == G.BETTER
+
+
+def test_bug_155_other_runs_in_the_archive_are_moved_aside(lab_home, tmp_path, capsys):
+    """An archive that a 2.19.1 close left does not stay the archive, and is not deleted either."""
+    import exp_gate_fixtures as G
+
+    from dlnet import exp
+    from dlnet.exp import verdict
+
+    root = G.make_project(tmp_path)
+    exp_id, wt = G.make_exp(root)
+    kept = verdict.archive_dir(root, exp_id)
+    G.write_runs(wt, exp_id, G.WORSE, base_dir=kept)
+    half = kept.with_name(f".{exp_id}.new")  # a copy that was killed
+    (half / "seed-9").mkdir(parents=True)
+    got = exp.merge(root, exp_id)
+    assert verdict._values(verdict.runs_of(root, exp_id), "val_acc") == G.BETTER
+    old = _lab_values(Path(got["runs_aside"]), root)
+    assert old == G.WORSE and not half.exists()
+    # trained again after the merge: the archive keeps the runs that were judged
+    G.write_runs(wt, exp_id, G.TIE)
+    assert cli.main(["exp", "close", exp_id, "--repo", str(root)]) == 0
+    said = capsys.readouterr().out
+    assert "other runs than the archived ones were kept in" in said
+    assert verdict._values(verdict.runs_of(root, exp_id), "val_acc") == G.BETTER
+    assert _lab_values(Path(said.split("kept in ")[1].splitlines()[0]), root) == G.TIE
+
+
+def _lab_values(folder: Path, root: Path) -> dict:
+    from dlnet.exp import lifecycle, verdict
+
+    return verdict._values(lifecycle.read_runs(folder, root), "val_acc")
+
+
+@pytest.mark.parametrize("before", [False, True])
+@pytest.mark.parametrize("step", ["copy", "registry"])
+def test_bug_155_a_close_that_fails_puts_the_archive_back(
+    lab_home, tmp_path, monkeypatch, step, before
+):
+    import exp_gate_fixtures as G
+
+    from dlnet import exp
+    from dlnet.exp import landing, verdict
+
+    root = G.make_project(tmp_path)
+    exp_id, wt = G.make_exp(root)
+    kept = verdict.archive_dir(root, exp_id)
+    if before:
+        G.write_runs(wt, exp_id, G.WORSE, base_dir=kept)
+
+    def full(*a, **k):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as m:
+        if step == "copy":
+            m.setattr(landing.shutil, "copy2", full)
+        else:
+            m.setattr(landing.registry, "update", full)
+        with pytest.raises(OSError, match="disk full"):
+            exp.close(root, exp_id, "no gain")
+    assert wt.is_dir() and kept.exists() is before
+    if before:
+        assert _lab_values(kept, root) == G.WORSE
+        assert [p.name for p in kept.parent.iterdir() if not p.name.startswith(".")] == [exp_id]
+    out = exp.close(root, exp_id, "no gain")  # and the same call again goes through
+    assert _lab_values(kept, root) == G.BETTER and bool(out["runs_aside"]) is before
+
+
+def test_bug_156_a_merged_row_counts_as_best_on_main_without_its_runs(lab_home, tmp_path):
+    """Was: `val_acc=0.9503 vs E001 0.9000 (...)`, the cell `exp merge` writes, was not read as a
+    number, so in a fresh clone (runs are not in git) the gate took the weaker E001 as the best."""
+    import exp_gate_fixtures as G
+
+    from dlnet import exp
+    from dlnet.exp import lifecycle, verdict
+
+    root = G.make_project(tmp_path)
+    exp_id, _ = G.make_exp(root)
+    assert exp.merge(root, exp_id)["merged"]
+    new = tmp_path / "clone"
+    G.git(tmp_path, "clone", "-q", "-b", "main", str(root), str(new))
+    rows = lifecycle.log_rows(new)
+    best = verdict.choose_baseline(new, rows, "E009", "x", "val_acc", "max")
+    assert best["best_id"] == exp_id
+
+
+@pytest.mark.parametrize(("cell", "value"), [
+    ("val_acc=0.91", 0.91), ("test_acc=0.5; val_acc=9.1e-1 (n=3)", 0.91), ("val_acc=-2 vs E001 1", -2.0),
+    ("val_acc=91%", None), ("val_acc=nan", None), ("val_acc=", None), ("test_acc=0.5", None),
+])  # fmt: skip
+def test_bug_156_the_number_of_a_result_cell(tmp_path, cell, value):
+    from dlnet.exp import verdict
+
+    assert verdict.score(tmp_path, {"ID": "E009", "result": cell}, "val_acc") == value
+
+
+def test_bug_156_a_finished_row_without_a_number_is_named(lab_home, tmp_path):
+    """Was: a finished experiment of main without a value was left out of the comparison in silence."""
+    import exp_gate_fixtures as G
+
+    from dlnet import exp
+    from dlnet.project import explog
+
+    root = G.make_project(tmp_path)
+    G.git(root, "checkout", "-q", "main")
+    explog.append_row(root / "experiments" / "LOG.md", {
+        "ID": "E002", "hypothesis": "h", "config": "-", "commit": "-", "data": "-",
+        "result": "see the paper", "mlflow": "-", "status": "done"})  # fmt: skip
+    G.commit_all(root, "log E002")
+    G.git(root, "checkout", "-q", "dev")
+    exp_id, _ = G.make_exp(root)
+    report = exp.validate(root, exp_id)
+    assert report["baseline"]["unscored"] == ["E002"]
+    assert any("Not compared" in n and "E002" in n for n in report["notes"])
+
+
+def test_bug_157_the_default_output_of_design_can_be_trained(lab_ws, monkeypatch):
+    """Was: `dlnet design` writes to dlnet_out/ by default and `dlnet trials train --package
+    dlnet_out/top1_a` refused it since 2.19.1 (it trained in 2.19.0)."""
+    ws, _, _ = lab_ws
+    pkg = _lab_package(ws.root, "dlnet_out/top1_a")
+    monkeypatch.chdir(ws.root)
+    argv = ["trials", "train", "--package", pkg, "--data", "data/d.csv", "--epochs", "1"]
+    assert cli.main(argv) == 0
+    argv = ["sweep", "run", "--package", pkg, "--data", "data/d.csv", "--space", "lr=0.1"]
+    assert cli.main(argv) == 0
+    (ws.root / pkg / "train.py").write_text("print('edited')")  # the manifest still decides
+    argv = ["trials", "train", "--package", pkg, "--data", "data/d.csv"]
+    assert cli.main(argv) == 2
+
+
+@pytest.mark.parametrize("child", [False, True])
+def test_bug_157_a_job_may_not_train_outside_runs(lab_ws, child):
+    """The page Commands and the MCP server run `dlnet trials train` as a job: BUG-098 stays closed
+    for it, and for whatever the job starts."""
+    from dlnet import service
+
+    ws, t, _ = lab_ws
+    pkg = _lab_package(ws.root, "data/p")
+    argv = [*service.python(), "trials", "train", "--package", pkg, "--data", "data/d.csv",
+            "--workspace", str(ws.root)]  # fmt: skip
+    if child:
+        code = "import subprocess, sys; sys.exit(subprocess.run(sys.argv[1:]).returncode)"
+        argv = [sys.executable, "-c", code, *argv]
+    env = {"PYTHONPATH": str(Path(__file__).parents[1])}
+    job = t.jobs.submit("cli", argv, env=env)
+    assert job.done.wait(90)
+    assert job.returncode == 2 and "write-protected folder" in "".join(t.jobs.log_tail(job))
+    assert not (ws.root / "trials").exists() or not list((ws.root / "trials").glob("tr-*"))
+
+
+def test_bug_157_a_dashboard_leaves_the_sweep_of_a_terminal_to_it(lab_ws):
+    """The dashboard moves every running sweep on: it must not mark the trials it may not start as
+    failed while the command line that may start them is at work."""
+    from dlnet import sweep, trials
+
+    ws, t, s = lab_ws
+    pkg = _lab_package(ws.root, "dlnet_out/top1_a")
+    mine = sweep.Sweeps(trials.Trials(ws, t.jobs, any_folder=True))
+    sid = mine.start([pkg], "data/d.csv", "lr=0.1,0.2", driver=False)["id"]
+    _lab_until(lambda: t.get(mine.get(sid, advance=False)["items"][0]["trial"]))
+    seen = s.get(sid)
+    assert seen["status"] == "running" and "write-protected" in seen["waiting"]
+    assert _lab_until(lambda: mine.get(sid))["status"] == "done"
+    other = s.start([pkg], "data/d.csv", "lr=0.1", driver=False)  # its own sweep: refused at once
+    assert other["status"] == "failed" and "write-protected" in other["error"]
+
+
+def test_bug_158_a_deleted_trial_does_not_keep_its_slot(lab_ws):
+    """Was: a deleted trial counted as running, so a sweep with one local slot waited for ever."""
+    ws, t, s = lab_ws
+    g = s.start([_lab_package(ws.root)], "data/d.csv", "lr=0.001,0.002", driver=False)
+    first = g["items"][0]["trial"]
+    _lab_until(lambda: t.get(first))
+    t.delete(first)
+    assert _lab_until(lambda: s.get(g["id"]), 8)["status"] == "done"
+
+
+@pytest.mark.parametrize("action", ["cancel", "promote"])
+def test_bug_159_cancel_and_promote_survive_a_deleted_trial(lab_ws, action):
+    """Was: `sweep cancel` stopped at the first deleted trial and left the others training;
+    `sweep promote` refused a finished sweep that `show` ranks."""
+    import contextlib
+
+    from dlnet import service, sweep
+
+    ws, t, s = lab_ws
+    long = action == "cancel"
+    g = s.start([_lab_package(ws.root)], "data/d.csv", "lr=0.001,0.002",
+                hparams={"epochs": 300 if long else 1}, local_slots=2, driver=False)  # fmt: skip
+    first, second = (i["trial"] for i in g["items"])
+    if long:
+        t.cancel(first)
+    else:
+        _lab_until(lambda: s.get(g["id"]))
+    t.delete(first)
+    with contextlib.suppress(service.ServiceError):
+        getattr(s, action)(g["id"])
+    if long:
+        assert _lab_until(lambda: t.get(second), 3)["status"] == "cancelled"
+    else:
+        assert (ws.root / "runs/r/top1_a" / sweep.BEST_FILE).exists()
+
+
+def test_bug_159_cancel_stops_the_others_and_then_says_what_it_could_not(lab_ws, monkeypatch):
+    from dlnet import service
+
+    ws, t, s = lab_ws
+    g = s.start([_lab_package(ws.root)], "data/d.csv", "lr=0.001,0.002", hparams={"epochs": 300},
+                local_slots=2, driver=False)  # fmt: skip
+    first, second = (i["trial"] for i in g["items"])
+    real = t.cancel
+
+    def cancel(tid):
+        if tid == first:
+            raise service.ServiceError(
+                f"trial {tid} runs in another process", error_id="E-JOB-BUSY"
+            )
+        return real(tid)
+
+    monkeypatch.setattr(t, "cancel", cancel)
+    with pytest.raises(service.ServiceError, match=first) as e:
+        s.cancel(g["id"])
+    assert e.value.error_id == "E-JOB-BUSY"
+    assert _lab_until(lambda: t.get(second), 3)["status"] == "cancelled"
+    real(first)
+
+
+def test_bug_160_a_colab_trial_is_not_a_success_with_half_its_curve(tmp_path, monkeypatch):
+    """Was: the last download of metrics.jsonl was tried once and its failure ignored: the trial
+    succeeded with the best validation of the last poll, and a sweep ranked it by that number."""
+    import subprocess
+
+    from dlnet import colab, colab_runner, trials
+
+    d = tmp_path / "trials" / "tr-1"
+    (d / "package").mkdir(parents=True)
+    (tmp_path / "d.csv").write_text("a\n1\n")
+    t = {"id": "tr-1", "data": "d.csv", "hparams": {}, "colab": {"session": "s", "gpu": "T4"}}
+    (d / "trial.json").write_text(json.dumps(t))
+    (d / "metrics.jsonl").write_text('{"epoch": 1, "val": 0.4}\n')  # what the 20 s poll had
+    whole = '{"epoch": 1, "val": 0.4}\n{"epoch": 2, "val": 0.9}\n{"final": true, "val": {}}\n'
+    asked: list[str] = []
+
+    def run(args, timeout=60, stdin=""):
+        if args[0] == "download":
+            asked.append(args[3])
+            if args[3].endswith("metrics.jsonl") and sum("metrics" in a for a in asked) == 1:
+                return 1, "connection reset"  # once
+            Path(args[4]).write_text(whole if args[3].endswith("metrics.jsonl") else "w")
+        return 0, "ok"
+
+    said = f"print('{colab_runner.SAVED} model.pt preprocess.json')"
+    monkeypatch.setattr(colab, "run", run)
+    monkeypatch.setattr(colab_runner, "RETRY_SECONDS", 0)
+    monkeypatch.setattr(
+        colab,
+        "popen",
+        lambda a, **k: subprocess.Popen([sys.executable, "-c", said], text=True, **k),
+    )
+    code = colab_runner.main(str(d))
+    assert code != 0 or trials.summarize(d)["best_val"] == 0.9
+
+
+@pytest.mark.parametrize(("polled", "code"), [(True, 5), (False, 0)])
+def test_bug_160_metrics_that_never_arrive(tmp_path, monkeypatch, capsys, polled, code):
+    """Lost epochs are a failure; a train.py that writes no metrics at all is none."""
+
+    def answer(args):
+        if polled and args[0] == "exec" or polled and args[0] == "upload":
+            (tmp_path / "trials" / "tr-1" / "metrics.jsonl").write_text(
+                '{"epoch": 1, "val": 0.4}\n'
+            )
+        return (1, "no such file") if "metrics.jsonl" in args[-2] else (0, "x")
+
+    got, calls, _ = _colab_trial(tmp_path, monkeypatch, answer)
+    assert got == code and calls[-1] == "stop"
+    assert ("could not fetch the last epochs" in capsys.readouterr().out) is polled
+
+
+def test_bug_161_close_does_not_lose_commits_of_a_detached_head(lab_home, tmp_path):
+    """Was: `exp close` removed a worktree on a detached HEAD without a word: the commits made there
+    were on no branch any more, also not on the archive branch."""
+    import exp_gate_fixtures as G
+
+    from dlnet import exp
+    from dlnet.exp.errors import ExpError
+
+    root = G.make_project(tmp_path)
+    exp_id, wt = G.make_exp(root)
+    G.git(wt, "checkout", "-q", "--detach")
+    (wt / "work.py").write_text("x = 1\n")
+    sha = G.commit_all(wt, "work")
+    with pytest.raises(ExpError, match="detached HEAD"):
+        exp.close(root, exp_id, "no gain")
+    assert wt.is_dir()
+    G.git(wt, "branch", "kept")  # what the message says
+    assert exp.close(root, exp_id, "no gain")["worktree_removed"]
+    assert G.git(root, "rev-parse", "kept") == sha
+
+
+def test_bug_161_a_detached_head_without_commits_of_its_own_closes(lab_home, tmp_path):
+    import exp_gate_fixtures as G
+
+    from dlnet import exp
+
+    root = G.make_project(tmp_path)
+    exp_id, wt = G.make_exp(root)
+    G.git(wt, "checkout", "-q", "--detach", "HEAD~1")
+    assert exp.close(root, exp_id, "no gain")["worktree_removed"] and not wt.exists()
+
+
+def test_bug_162_weights_of_an_old_design_do_not_enter_the_new_package(lab_ws):
+    """Was: `trials promote` copied the weights of the network that was designed before into the
+    package a second design had written under the same name."""
+    from dlnet import service
+
+    ws, t, _ = lab_ws
+    pkg = _lab_package(ws.root, hidden=8)
+    old = _lab_trained(t, pkg)
+    _lab_package(ws.root, hidden=64)
+    with pytest.raises(service.ServiceError, match="designed again"):
+        t.promote(old["id"])
+    assert not (ws.root / pkg / "model.pt").exists()
+    assert t.promote(_lab_trained(t, pkg)["id"])["promoted"]  # one of this package goes in
+    file = t.path(old["id"]) / "trial.json"  # a trial of 2.19.1 does not say what it was made of
+    rec = {k: v for k, v in json.loads(file.read_text()).items() if k != "made_of"}
+    file.write_text(json.dumps(rec))
+    assert t.promote(old["id"])["promoted"]
+
+
+def test_bug_162_a_sweep_leaves_a_package_that_was_designed_again_alone(lab_ws):
+    """The sibling: `sweep promote` also wrote best_hparams.json of the old network."""
+    from dlnet import service, sweep
+
+    ws, _, s = lab_ws
+    pkg = _lab_package(ws.root, hidden=8)
+    sid = s.start([pkg], "data/d.csv", "lr=0.1", driver=False)["id"]
+    _lab_until(lambda: s.get(sid))
+    _lab_package(ws.root, hidden=64)
+    with pytest.raises(service.ServiceError, match="designed again"):
+        s.promote(sid)
+    assert not (ws.root / pkg / sweep.BEST_FILE).exists()
+
+
+def test_bug_163_two_resumes_at_once_start_one_training(lab_ws, monkeypatch):
+    """Was: two resume requests at the same time (a double click) both started: two processes wrote
+    one metrics.jsonl and one last.pt, and only the second could be stopped."""
+    import contextlib
+
+    from dlnet import service, trials
+
+    ws, t, _ = lab_ws
+    tid = t.start(_lab_package(ws.root), "data/d.csv", {"epochs": 100})["id"]
+    time.sleep(0.5)
+    t.cancel(tid)
+    (t.path(tid) / "last.pt").write_text("checkpoint")
+    gate, launch = threading.Barrier(2), t._launch
+
+    def slow(*args, **kw):  # the time between the check and the start, made long enough to repeat
+        time.sleep(0.3)
+        launch(*args, **kw)
+
+    monkeypatch.setattr(t, "_launch", slow)
+
+    def go():
+        gate.wait()
+        with contextlib.suppress(service.ServiceError):
+            t.resume(tid)
+
+    both = [threading.Thread(target=go) for _ in range(2)]
+    for th in both:
+        th.start()
+    for th in both:
+        th.join()
+    assert sum(j.status not in trials.FINAL for j in t.jobs.jobs.values()) == 1
+
+
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGHUP"])
+def test_bug_164_a_signal_to_trials_train_stops_the_training(lab_ws, name):
+    """Was: SIGTERM (or a closed terminal) ended `dlnet trials train` and `dlnet sweep run` and left
+    the training running, as BUG-011 and BUG-015 did for the servers."""
+    import signal
+    import subprocess
+
+    from dlnet import service
+
+    ws, _, _ = lab_ws
+    argv = [sys.executable, "-m", "dlnet", "trials", "train", "--package", _lab_package(ws.root),
+            "--data", "data/d.csv", "--epochs", "600", "--workspace", str(ws.root)]  # fmt: skip
+    p = subprocess.Popen(argv, cwd=Path(__file__).parents[1], stdout=subprocess.DEVNULL)
+    pid, end = None, time.monotonic() + 40
+    while pid is None and time.monotonic() < end:
+        time.sleep(0.2)
+        for f in (ws.root / "jobs").glob("job-*.json"):
+            pid = json.loads(f.read_text()).get("pid")
+    assert pid is not None
+    p.send_signal(getattr(signal, name))
+    p.wait(20)
+    time.sleep(1)
+    alive = service.pid_alive(pid)
+    if alive:
+        os.killpg(pid, signal.SIGKILL)
+    assert not alive
+
+
+def test_bug_164_nohup_and_other_threads_keep_their_signals(monkeypatch):
+    import signal
+
+    from dlnet import trials_cli
+
+    seen = []
+
+    def look():
+        with trials_cli.stop_on_signals():
+            seen.append(signal.getsignal(signal.SIGHUP))
+
+    before = signal.signal(signal.SIGHUP, signal.SIG_IGN)  # what `nohup` does
+    try:
+        look()
+        assert seen == [signal.SIG_IGN] and signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+        signal.signal(signal.SIGHUP, signal.SIG_DFL)
+        th = threading.Thread(target=look)
+        th.start()
+        th.join()
+        assert seen[1] is signal.SIG_DFL
+        look()
+        assert callable(seen[2]) and signal.getsignal(signal.SIGHUP) is signal.SIG_DFL
+    finally:
+        signal.signal(signal.SIGHUP, before)
+
+
+def test_bug_166_a_clone_has_the_hyperparameters_of_its_trial(lab_ws):
+    """Was: a clone took the learning rate a sweep had promoted into the package since."""
+    ws, t, s = lab_ws
+    pkg = _lab_package(ws.root)
+    first = _lab_trained(t, pkg, {"epochs": 2})
+    sid = s.start([pkg], "data/d.csv", "lr=0.3", driver=False)["id"]
+    _lab_until(lambda: s.get(sid))
+    s.promote(sid)
+    clone = t.clone(first["id"])
+    lr = clone["hparams"].get("lr")
+    assert lr in (None, first["searched"]["lr"])
+
+
+def test_bug_167_a_trial_of_a_dead_server_is_lost_when_its_pid_is_reused(lab_ws):
+    """Was: a trial left `running` by a crash stayed so for ever when an unrelated process had the
+    process id of the old server; cancel, resume and delete all refused."""
+    import subprocess
+
+    from dlnet import service, trials
+
+    ws, t, _ = lab_ws
+    tid = _lab_trained(t, _lab_package(ws.root))["id"]
+    record = t.path(tid) / "trial.json"
+    rec = {**json.loads(record.read_text()), "status": "running", "finished": None}
+    record.write_text(json.dumps(rec))
+    file = ws.root / "jobs" / f"{rec['job_id']}.json"
+    other = subprocess.Popen(["sleep", "60"])  # it started after the job below did
+    try:
+        job = {**json.loads(file.read_text()), "status": "running", "finished": None, "returncode": None,
+               "owner": other.pid, "pid": None, "created": 1e9, "started": 1e9}  # fmt: skip
+        file.write_text(json.dumps(job))
+        again = trials.Trials(ws, service.Jobs(ws, 1))
+        assert again.get(tid)["status"] == "lost"
+    finally:
+        other.kill()
+        other.wait()
+
+
+def test_bug_167_a_run_name_reserved_by_a_reused_pid_is_free(tmp_path):
+    from dlnet import service
+
+    ws = service.Workspace(tmp_path / "w")
+    out = ws.run_dir("a", "design")
+    lock = ws._run_lock(out)
+    with pytest.raises(service.ServiceError):  # this process still has it
+        ws.run_dir("a", "design")
+    lock.write_text(f"{os.getpid()} the-boot-before:1")
+    assert ws.run_dir("a", "design") == out
+    lock.write_text(str(os.getpid()))  # a lock of 2.19.1 says only the id
+    with pytest.raises(service.ServiceError):
+        ws.run_dir("a", "design")
+    lock.write_text("x")
+    assert ws.run_dir("a", "design") == out
+    assert service.process_start(2**22 + 5) is None and service.same_process(2**22 + 5, "b:1")
+
+
+def test_bug_168_a_reused_pid_is_not_a_live_agent(lab_home, tmp_path):
+    """Was: the claim of an agent that died without a release blocked merge as soon as any other
+    process got its process id (after a reboot, for example)."""
+    import subprocess
+
+    import exp_gate_fixtures as G
+
+    from dlnet import exp
+
+    root = G.make_project(tmp_path)
+    exp_id, _ = G.make_exp(root)
+    other = subprocess.Popen(["sleep", "60"])  # started after the claim: not the agent
+    try:
+        exp.claim_agent(root, exp_id, session="dead", pid=other.pid)
+        registry_file = root / ".dlnet" / "registry" / "worktrees.json"
+        doc = json.loads(registry_file.read_text())
+        assert exp.running_in(root, exp_id)[0]["session"] == "dead"  # the process that claimed it
+        doc["worktrees"][exp_id]["agents"][0]["start"] = "the-boot-before:1"
+        registry_file.write_text(json.dumps(doc))
+        assert exp.running_in(root, exp_id) == []
+    finally:
+        other.kill()
+        other.wait()
+
+
+def test_bug_169_the_token_of_one_mlflow_server_is_not_sent_to_another(tmp_path, monkeypatch):
+    """Was: MLFLOW_TRACKING_URI in the environment replaced the address of `dlnet mlflow set` and kept
+    its token: the token of the first server went to the second."""
+    from fakes import FakeMlflow
+
+    from dlnet import mlflow_cli
+
+    server, seen = FakeMlflow(), []
+    real = server.answer
+
+    def answer(method, path, body, headers):
+        seen.append(headers.get("Authorization"))
+        return real(method, path, body, headers)
+
+    server.answer = answer
+    mlflow_cli.save(tmp_path, {"uri": "http://a.invalid:5000", "token": "OF-A", "enabled": True})
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", server.url)
+    try:
+        mlflow_cli.status(tmp_path)
+    finally:
+        server.close()
+    assert seen
+    assert "Bearer OF-A" not in seen
+
+
+@pytest.mark.parametrize(("given", "want"), [
+    ({}, {"token"}),
+    ({"URI": "http://a.invalid:5000/"}, {"token"}),  # the same server, said twice
+    ({"URI": "http://b.invalid"}, set()),
+    ({"USERNAME": "me", "PASSWORD": "p"}, {"username", "password"}),
+    ({"TOKEN": "mine"}, {"token"}),
+])  # fmt: skip
+def test_bug_169_which_sign_in_goes_out(tmp_path, monkeypatch, given, want):
+    from dlnet import mlflow_cli
+
+    mlflow_cli.save(tmp_path, {"uri": "http://a.invalid:5000", "token": "OF-A", "enabled": True})
+    for k, v in given.items():
+        monkeypatch.setenv(f"MLFLOW_TRACKING_{k}", v)
+    got = mlflow_cli.effective(tmp_path)
+    assert {k for k in ("token", "username", "password") if mlflow_cli.VARS[k] in got} == want
+    if "TOKEN" in given:
+        assert got["MLFLOW_TRACKING_TOKEN"] == "mine"
+        mlflow_cli.save(
+            tmp_path, {"uri": "http://a", "username": "u", "password": "p", "enabled": True}
+        )
+        assert "MLFLOW_TRACKING_USERNAME" not in mlflow_cli.effective(tmp_path)
+
+
+def test_bug_170_two_projects_of_one_name_are_not_guessed(lab_home, tmp_path):
+    """Was: with two registered projects named `lab` the name silently meant the one opened last."""
+    from dlnet import exp_service, service
+    from dlnet.gitops import project
+
+    for parent in ("a", "b"):
+        (tmp_path / parent / "lab").mkdir(parents=True)
+        project.open_project(tmp_path / parent / "lab")
+    with pytest.raises(service.ServiceError, match=r"a.lab.*b.lab"):
+        exp_service.resolve_project("lab")
+    b = tmp_path / "b" / "lab"
+    assert exp_service.resolve_project(str(b)) == b.resolve()
+    (tmp_path / "c" / "other").mkdir(parents=True)
+    project.open_project(tmp_path / "c" / "other")
+    assert exp_service.resolve_project("other").name == "other"
+
+
+def test_bug_171_a_run_with_null_metrics_does_not_take_the_table_down(lab_home, tmp_path):
+    """Was: one run.json with `"metrics": null` ended `exp status`, `exp validate` and the whole
+    experiments table with AttributeError."""
+    import exp_gate_fixtures as G
+
+    from dlnet import exp
+
+    root = G.make_project(tmp_path)
+    exp_id, wt = G.make_exp(root)
+    file = wt / "runs" / exp_id / "seed-3" / "run.json"
+    info = json.loads(file.read_text())
+    file.write_text(json.dumps({**info, "status": "failed", "metrics": None}))
+    assert [r["id"] for r in exp.rows(root)] == [exp_id]
+
+
+def test_bug_172_sweep_promote_says_when_the_weights_were_kept(lab_ws, capsys):
+    """Was: `sweep promote` printed "weights of tr-... copied" when better weights stayed in place."""
+    ws, t, s = lab_ws
+    pkg = _lab_package(ws.root)
+    t.promote(_lab_trained(t, pkg, {"lr": 0.4})["id"])
+    sid = s.start([pkg], "data/d.csv", "lr=0.001", driver=False)["id"]
+    _lab_until(lambda: s.get(sid))
+    assert cli.main(["sweep", "promote", sid, "--workspace", str(ws.root)]) == 0
+    assert (ws.root / pkg / "model.pt").read_text() == "weights of lr 0.4"  # kept
+    assert not capsys.readouterr().out.strip().endswith("copied")
+
+
+@pytest.mark.parametrize(("command", "idle"), [
+    ("/usr/bin/python /home/u/mcp-lab/.dlnet/worktrees/E002/scripts/train.py E002", False),
+    ("bash /home/u/mcp-lab/run.sh", False),
+    ("/home/u/mcp-lab/.venv/bin/python -m lab.train", False),
+    ("node /home/u/.npm/_npx/1/node_modules/some-mcp-server/dist/index.js", True),
+    ("npx -y @mcp/server-files", True),
+    ("/usr/bin/python3 /home/u/.local/bin/mcp-server-git", True),
+])  # fmt: skip
+def test_bug_173_a_training_in_a_folder_named_mcp_is_not_idle(command, idle):
+    """Was: a path with the part `mcp-lab` made every training of that project count as an MCP
+    server that only sits there, so update and merge went on while it trained."""
+    from dlnet.exp import agents
+
+    assert agents.is_idle(command) is idle
+
+
+@pytest.mark.parametrize("bad", [{"epochs": 0}, {"epochs": -3}, {"batch": 0}, {"lr": float("nan")}])
+def test_bug_174_a_trial_that_cannot_train_is_refused(lab_ws, bad):
+    """Was: `trials train --epochs 0` started and failed with "training diverged: no finite
+    validation score in 0 epoch(s)"; a sweep refuses the same values (BUG-094)."""
+    from dlnet import service
+
+    ws, t, _ = lab_ws
+    with pytest.raises(service.ServiceError):
+        t.start(_lab_package(ws.root), "data/d.csv", bad)
+    hp = t.start(_lab_package(ws.root), "data/d.csv", {"wd": 0, "seed": 0, "epochs": "2"})[
+        "hparams"
+    ]
+    assert (hp["wd"], hp["seed"], hp["epochs"]) == (0, 0, 2)
+
+
+def test_bug_175_merge_with_a_tag_when_git_signs_tags(lab_home, tmp_path, monkeypatch):
+    """Was: with `tag.gpgSign=true` in the git settings `exp merge --tag` ended with
+    `fatal: no tag message?` (or an open editor, with main locked)."""
+    import exp_gate_fixtures as G
+
+    from dlnet import exp
+
+    root = G.make_project(tmp_path)
+    exp_id, _ = G.make_exp(root)
+    G.git(root, "config", "tag.gpgSign", "true")
+    monkeypatch.setenv("GIT_EDITOR", "true")
+    assert exp.merge(root, exp_id, exp.Options(tag=True))["merged"]
+
+
+def test_bug_176_an_empty_trial_json_does_not_break_the_sweeps(lab_ws):
+    """Was: one unreadable trial.json made `sweep list` and `trials show|delete` end in TypeError."""
+    from dlnet import service, trials
+
+    ws, t, s = lab_ws
+    sid = s.start([_lab_package(ws.root)], "data/d.csv", "lr=0.1", driver=False)["id"]
+    tid = _lab_until(lambda: s.get(sid))["items"][0]["trial"]
+    (t.path(tid) / "trial.json").write_text("")
+    assert [r["id"] for r in s.listing(advance=False)] == [sid]
+    for act in (t.get, t.cancel, t.resume, t.promote, t.clone):
+        with pytest.raises(service.ServiceError, match="cannot be read"):
+            act(tid)
+    job = next(j for j in t.jobs.jobs.values() if j.extra["trial"] == tid)
+    job.status = "running"  # its record is gone, its process is not
+    with pytest.raises(service.ServiceError, match="stop it first"):
+        t.delete(tid)
+    job.status = "succeeded"
+    (t.path(tid) / "trial.json").write_text("[1]")
+    trials.Trials(ws).delete(tid)  # without a job queue too
+    assert not (ws.root / "trials" / tid).exists()
+
+
+def test_bug_176_an_empty_sweep_json_is_an_error_that_says_so(lab_ws):
+    from dlnet import service, sweep
+
+    ws, _, s = lab_ws
+    sid = s.start([_lab_package(ws.root)], "data/d.csv", "lr=0.1", driver=False)["id"]
+    _lab_until(lambda: s.get(sid))
+    held = threading.Event(), threading.Event()
+
+    def other_server():
+        with sweep.Sweeps(s.trials).lock:
+            held[0].set()
+            held[1].wait(10)
+
+    th = threading.Thread(target=other_server)
+    th.start()
+    held[0].wait(10)
+    s.lock.wait = 0.1
+    try:
+        assert s.advance(sid)["id"] == sid  # another server moves the sweeps on: what it wrote last
+    finally:
+        held[1].set()
+        th.join()
+    (s.path(sid) / "sweep.json").write_text("")
+    for act in (s.get, s.advance, s.cancel, s.promote, s.delete):
+        with pytest.raises(service.ServiceError, match="cannot be read"):
+            act(sid)
+    assert s.listing() == []

@@ -54,6 +54,8 @@ LOWER = frozenset({
 VALIDATION_RE = re.compile(r"^(val|validation)([_.\-]|$)")
 GOOD = ("merged", "done")  # statuses of a log row that can serve as a baseline
 ARCHIVE_REL = "runs/archive"
+# the number a result cell starts with: `0.9503 vs E001 0.9000 (...)`, as `result_text` writes it
+_LEADING = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?(?=\s|$)")
 
 
 def _mean(values: list[float]) -> float:
@@ -197,17 +199,16 @@ def group_problems(
 
 def score(root: Path, row: dict[str, str], metric: str) -> float | None:
     """What ranks a finished experiment on main: the mean of the metric over its runs, else the
-    number in its log row (`val_acc=0.9100; ...`), else None."""
+    number in its log row (`val_acc=0.9100; ...`, or `val_acc=0.9503 vs E001 0.9000 (...); ...` as
+    `result_text` writes it), else None."""
     values = _values(runs_of(root, row["ID"]), metric)
     if values:
         return _mean(list(values.values()))
     for part in row["result"].split(";"):
         name, _, text = part.strip().partition("=")
         if name == metric:
-            try:
-                return float(text)
-            except ValueError:
-                return None
+            found = _LEADING.match(text.strip())
+            return float(found.group()) if found else None
     return None
 
 
@@ -245,7 +246,8 @@ def choose_baseline(
     mode: str,
     explicit: str | None = None,
 ) -> dict[str, Any]:
-    """`{id, source, score, best_id, best_score}`: the baseline and how it was chosen.
+    """`{id, source, score, best_id, best_score, unscored}`: the baseline and how it was chosen;
+    `unscored` names the finished rows of main without a value of the metric (nobody compared them).
 
     `source` is `explicit` (`--baseline`), `declared` (the hypothesis in the log says `baseline:
     E007`) or `best_on_main` (the default). `ExpError` when main's log has no finished experiment
@@ -272,7 +274,9 @@ def choose_baseline(
             f"(finished: {', '.join(sorted(scored))})"
         )
     return {"id": named, "source": source, "score": scored[named], "best_id": best_id,
-            "best_score": scored[best_id]}  # fmt: skip
+            "best_score": scored[best_id],
+            "unscored": [r["ID"] for r in main_rows
+                         if r["ID"] not in (exp_id, *scored) and r["status"] in GOOD]}  # fmt: skip
 
 
 def run_problems(

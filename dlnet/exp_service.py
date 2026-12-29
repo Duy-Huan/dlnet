@@ -54,9 +54,12 @@ def resolve_project(raw: Any = None) -> Path:
             "name the project: " + (", ".join(i["name"] for i in items) or "none is registered "
             "(`dlnet project open <folder>`)"), error_id="E-ARGS-INVALID")  # fmt: skip
     text = str(raw).strip()
-    for item in items:
-        if text == item["name"]:
-            return Path(item["path"]).resolve()
+    named = sorted({str(Path(i["path"]).resolve()) for i in items if i["name"] == text})
+    if len(named) > 1:
+        raise ServiceError(f"{len(named)} registered projects are named {text!r}: give the path "
+                           f"({', '.join(named)})", error_id="E-ARGS-INVALID")  # fmt: skip
+    if named:
+        return Path(named[0])
     path = Path(text).expanduser().resolve()
     if str(path) not in {str(Path(i["path"]).resolve()) for i in items}:
         raise ServiceError(f"{path} is not a registered project: open it first "
