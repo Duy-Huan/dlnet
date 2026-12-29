@@ -10934,11 +10934,13 @@ def test_bug_225_restore_does_not_overwrite_an_ignored_file(tmp_path):
     assert (r / "table.csv").read_text(encoding="utf-8") == "hours of work\n"
 
 
-def test_bug_226_check_project_respects_lfs_and_skips_symlinks(tmp_path):
+def test_bug_226_check_project_respects_lfs_and_skips_symlinks(tmp_path, monkeypatch):
     """Was: gitops.check.check_project flagged LFS-tracked files as too_large errors and followed
     symlinks to external files."""
     from dlnet.gitops import check
 
+    for scope in ("GLOBAL", "SYSTEM"):  # Git LFS may be set up on this machine (it is on CI)
+        monkeypatch.setenv(f"GIT_CONFIG_{scope}", os.devnull)
     r = _bug218_init_repo(tmp_path / "repo")
     (r / ".gitattributes").write_text(
         "*.pt filter=lfs diff=lfs merge=lfs -text\n", encoding="utf-8"
@@ -10953,7 +10955,15 @@ def test_bug_226_check_project_respects_lfs_and_skips_symlinks(tmp_path):
     assert not [e for e in rep["errors"] if e["kind"] in ("too_large", "secret")]
     assert not [w for w in rep["warnings"] if w["kind"] == "large_file"]
 
+    # with Git LFS (here a filter that writes a short pointer, as it does) git holds the pointer
+    _bug218_git(r, "config", "filter.lfs.clean", "cut -c 1-100")
+    _bug218_git(r, "add", "model.pt")
+    rep = check.check_project(r, max_bytes=1024, warn_bytes=512)
+    assert rep["ok"] is True and not rep["errors"]
+
     # added without Git LFS installed, git holds the whole file: GitHub would refuse that push
+    _bug218_git(r, "config", "--unset", "filter.lfs.clean")
+    _bug218_git(r, "rm", "-q", "-f", "--cached", "model.pt")
     _bug218_git(r, "add", "model.pt")
     rep = check.check_project(r, max_bytes=1024, warn_bytes=512)
     assert [(e["kind"], e["path"], e["size"]) for e in rep["errors"]] == [
