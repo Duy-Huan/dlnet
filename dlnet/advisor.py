@@ -138,7 +138,10 @@ def validate(reply: dict, cands, kind, dims, out_dim, head, train, max_params, r
     ranking = [r for r in raw if isinstance(r, str) and r in ids]
     dropped = [r for r in raw if not (isinstance(r, str) and r in ids)]
     proposals, bad = [], 0
-    for spec in (reply.get("proposals") or [])[:10]:
+    specs = reply.get("proposals")
+    if isinstance(specs, dict):  # one design without the brackets of the list
+        specs = [specs]
+    for spec in specs[:10] if isinstance(specs, list) else []:
         try:  # an AI reply is untrusted data: any malformed spec is simply dropped
             c = (
                 space._candidate(spec, kind, dims, out_dim, head, train, rng, max_params, "ai_advisor")

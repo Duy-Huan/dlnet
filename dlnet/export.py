@@ -138,7 +138,8 @@ def _hp_note(hp: dict) -> str:
 
 def verdict(top1: dict, reference: list[dict], n_val: int, task: str, primary: str = "accuracy",
             n_test: int | None = None, test_optimistic: bool = False,
-            seed_counts: list[int] | None = None, leaky_split: bool = False) -> dict:  # fmt: skip
+            seed_counts: list[int] | None = None, leaky_split: bool = False,
+            y_val=None, y_test=None) -> dict:  # fmt: skip
     """Acceptance rule (conservative).
 
     top1 must beat the best reference (picked on validation) on BOTH
@@ -150,6 +151,9 @@ def verdict(top1: dict, reference: list[dict], n_val: int, task: str, primary: s
 
     `test_optimistic`: some test rows were used to select the model (the splits of this data type
     are not nested), so the test numbers cannot support a win: beats_reference is False.
+    `y_val`, `y_test`: the labels of the two parts. The sampling error of a balanced accuracy, AUROC,
+    average precision or macro F1 depends on the class sizes; without the labels it is the one of an
+    accuracy, which is too small when a class is rare (BUG-128).
     `seed_counts`: number of runs of each Top-K model; unequal counts are reported.
     `leaky_split`: validation and test samples share information with training samples (pixels
     inside the patches of training pixels), so every score is optimistic: no win is declared.
@@ -163,11 +167,11 @@ def verdict(top1: dict, reference: list[dict], n_val: int, task: str, primary: s
 
     best_ref = reference[0]
     margin = top1["val_mean"] - best_ref["va"]["score"]
-    noise = max(top1["val_std"], sampling_noise(top1["val_mean"], primary, n_val))
+    noise = max(top1["val_std"], sampling_noise(top1["val_mean"], primary, n_val, y_val))
     test_margin = top1["test"]["score"] - max(
         r["te"]["score"] for r in reference
     )  # vs every reference
-    test_noise = sampling_noise(top1["test"]["score"], primary, n_test or n_val)
+    test_noise = sampling_noise(top1["test"]["score"], primary, n_test or n_val, y_test)
     passes = margin > noise and test_margin > test_noise and not test_optimistic and not leaky_split
     counts = list(seed_counts) if seed_counts else []
     single = bool(counts) and counts[0] < 2
@@ -642,7 +646,8 @@ def _export(out, plugin, data, prof, chosen, reference, seed, epochs_recipe, ext
     same = reference_on(fair, ran_on)
     v = verdict(chosen[0], same, len(data["yva"]), task, data["primary"], len(data["yte"]),
                 test_optimistic=test_optimistic, seed_counts=[r["n_seeds"] for r in chosen],
-                leaky_split=bool(data.get("leaky_split")))  # fmt: skip
+                leaky_split=bool(data.get("leaky_split")),
+                y_val=data["y_raw"].get("va"), y_test=data["y_raw"].get("te"))  # fmt: skip
     if fair is not reference:
         v["reference_matched_to"] = [r["name"] for r in fair]
     if same is not fair:
