@@ -436,3 +436,9 @@ def slurp(path) -> str:
         return Path(path).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
+
+
+def form_flags(options: list[dict]) -> set[str]:
+    """What a form of the dashboard can say: `--x` / `--no-x` is one yes / no choice (BUG-260)."""
+    names = {o["flag"] or o["dest"] for o in options}
+    return names | {o["no_flag"] for o in options if o.get("no_flag")}

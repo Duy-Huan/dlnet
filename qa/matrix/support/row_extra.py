@@ -244,12 +244,16 @@ def run(ctx, call, cli, Res):
                 return Res(
                     False, "could not copy the example into the workspace: " + cp.text[-300:], cp.rc
                 )
+            path = "my/ex1"
             if a.operation == "example-run" and a.failure == "jupyter-missing":
-                (ctx.ws / "my" / "ex1" / "example.py").unlink(missing_ok=True)
-                (ctx.ws / "my" / "ex1" / "example.ipynb").write_text(
+                # a notebook of the row's own: the server runs changed code only from a folder that a
+                # client cannot write (BUG-233), so the owner of the workspace puts it into runs/
+                path = "runs/ex1"
+                (ctx.ws / path).mkdir(parents=True)
+                (ctx.ws / path / "example.ipynb").write_text(
                     '{"cells":[],"metadata":{},"nbformat":4,"nbformat_minor":5}\n'
                 )
-            r = call("dlnet_example", {"action": act, "path": "my/ex1", "timeout": 240})
+            r = call("dlnet_example", {"action": act, "path": path, "timeout": 240})
             r = _wait_job(call, r) if act == "run" and r.ok else r
             return _skip_without_notebook_extra(ctx, r)
         vals = {"action": act, "target": str(ctx.base / "opened")}
