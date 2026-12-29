@@ -13,7 +13,8 @@ import argparse
 
 import numpy as np
 
-from .. import array_data, core
+from .. import array_data
+from . import pick_task
 from .arrays import ArrayPlugin
 
 
@@ -30,7 +31,8 @@ class GroupedPlugin(ArrayPlugin):
         try:
             parser.add_argument(
                 "--group-key",
-                help=f"[{self.name}] array naming the {self.unit} of each sample ({self.group_key})",
+                help="[arrays] array naming the group (recording, patient, ...) of each sample: the split "
+                "keeps every group whole",
             )
         except argparse.ArgumentError:
             pass  # registered by the other grouped plugin: one option for both
@@ -55,10 +57,9 @@ class GroupedPlugin(ArrayPlugin):
                 f"optimistic. Give the {self.unit} id of each sample."
             )
             g_key = None
-        asked = getattr(args, "task", "auto")
-        task = core.detect_task(y, labels=True) if asked == "auto" else asked
+        task, notes = pick_task(y, args, labels=True)
         d = array_data.build_any(X, y, self.kind, task, seed=args.seed, groups=groups)
-        d["warnings"] = warns
+        d["warnings"] = warns + notes
         d["keys"] = {"x_key": x_key, "y_key": y_key or "y", "group_key": g_key}
         return d
 

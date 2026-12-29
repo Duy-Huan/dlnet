@@ -69,6 +69,8 @@ def _named(arrs: dict, key: str, ndim: int, option: str, path) -> np.ndarray:
 
 def _finite(cube: np.ndarray) -> np.ndarray:
     """`cube` as float32; one NaN would spread over the statistics and every patch around it."""
+    if cube.dtype.kind == "c":
+        raise ValueError("the cube holds complex numbers: save the magnitude, or two sets of bands")
     cube = cube.astype(np.float32)
     bad = ~np.isfinite(cube)
     if bad.any():
@@ -122,6 +124,18 @@ def load_cube(path: str, cube_key: str | None = None) -> np.ndarray:
     if len(cubes) != 1:
         raise ValueError(f"cannot pick the cube among {sorted(arrs)}; pass --cube-key")
     return _finite(next(iter(cubes.values())))
+
+
+def load_scene(path: str, trained_key: str | None = None) -> np.ndarray:
+    """The cube of a scene for predict.py: the one named as in training (`trained_key`) when the file
+    has it, else the only cube of the file, whatever its name."""
+    arrs = _arrays(path)
+    if trained_key in arrs:
+        return load_cube(path, trained_key)
+    if sum(v.ndim == 3 for v in arrs.values()) != 1:
+        want = f"the one named {trained_key!r} in training" if trained_key else "only one"
+        raise ValueError(f"cannot pick the cube among {sorted(arrs)}: save {want}")
+    return load_cube(path)
 
 
 # --------------------------------------------------------------------------- splitting

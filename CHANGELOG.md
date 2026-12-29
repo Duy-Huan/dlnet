@@ -7,7 +7,6 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 ## [Unreleased]
 
 ### Fixed
-
 - **Old scores for changed data**: a repeated command into the same `--out` returned the stored scores when only the validation features or the test rows had changed; the run cache now covers all three parts. Runs stored by older versions are trained again (BUG-126).
 - One extreme row in the test or validation part no longer ends a finished `dlnet design` with `KeyError`; its metrics are shown as not available (BUG-127).
 - **Verdicts on unbalanced data become stricter**: the noise of balanced accuracy, AUROC, average precision and macro F1 now follows from the class sizes (published standard errors, `doc/algorithms.md`), not from the number of samples. With a rare class the ± is larger, so more models share a group and a small lead over the baselines is no longer a win. Plain accuracy and the regression metrics are unchanged (BUG-128).
@@ -22,6 +21,28 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - The ranking metric of a table with a class missing from training no longer depends on the number of that class (BUG-144, tables).
 - `profile.json` gives the noise of macro F1, AUROC and average precision, with the formula of the ranking (BUG-153).
 - A resumed fp16 training continues with its loss scale, so it equals a run that was not stopped (BUG-165).
+- **Forecasting several channels, and one step of one channel (BUG-136)**: every channel's targets are scaled on their own; one mean and std for all of them left the networks nothing to learn when the channels have different levels (temperature beside pressure). With `--horizon 1` and one channel the loss and the scores compared every forecast with every target. Forecasting scores of older versions with several channels, or with one step of one channel, should be repeated.
+- **Numbers on a high level (BUG-137, BUG-143)**: arrays are centred before they become 32-bit numbers, in the search and in `predict.py`: a point cloud in map coordinates lost its shape. The mean and std of long series and large point sets are summed in 64 bits.
+- **`--group-key` keeps groups whole for images, masks, series, graphs and interactions too (BUG-138)**; it was ignored in silence there. Kinds without a split by groups refuse it. Group ids with NaN or of another length than the samples are refused (BUG-148).
+- **`--degrade gauss` at even scales is no longer half a pixel off (BUG-139)**: the interpolation references were scored on a shifted image. Scores of `--degrade gauss` at even scales (2, 4, ...) change and cannot be compared with older ones; odd scales and `bicubic` give the same numbers as before.
+- **Data files read wrongly without a word**: a graph file without `A` (BUG-140), `--y-key` on a file routed to the autoencoder (BUG-141), complex arrays (BUG-149) are refused; channels-first audio and point sets are asked about (BUG-142); labels and texts stored as byte strings are read as text, where `train.py` crashed after the training (BUG-145).
+- **The ranking metric no longer depends on the code of a class that is missing from training (BUG-144)**: such data are ranked by balanced accuracy.
+- **Text designs with `--cv-splits` (BUG-146)**: all splits train a network of the same embedding size; some runs were lost to an `IndexError`.
+- **Hyperspectral packages remember `--cube-key` and `--gt-key` (BUG-147)**: `predict.py` could not read a file with several cubes.
+- **Messages instead of tracebacks**: a `--task` that does not fit the target (BUG-150), impossible `--frac`, `--block-size`, `--pca`, `--lookback`, `--horizon` (BUG-151), masks with one class, none, or a trailing axis of 1, which is now read (BUG-152). The warning about a guessed task comes for every kind of data (BUG-154).
+- **Files of yours in `--out` are kept (BUG-280)**: a new run into the same folder deleted everything named `top<digit>*_*`, for example `top10_genes.csv`. Only packages the last run recorded and nobody changed are replaced; a changed package, or one with files of yours in it, is renamed to `kept_<name>`.
+- **Several packages in one Python (BUG-279)**: `inference.load` of a second package used the network of the first one, without a word when the weights had the same shapes. Packages made by an older version keep their old `inference.py`: `dlnet notebook --out RUN` copies the current one into all packages of a run (or load one package per Python process).
+- **Exported graphs take any number of samples (BUG-282)**: `predict.py --export model.pt2` and `.onnx` accepted only batches of the size of the example (2). A network that cannot be exported that way is still exported for one size, and the command says which.
+- **`dlnet standalone` keeps the package usable (BUG-283)**: it left the old manifest, so training and prediction through DLNet refused the package.
+- **`design --seeds N` no longer ends in `KeyError` (BUG-281)** when the proxy stage ran out of time after N candidates.
+- **`--task fusion` follows `--max-params`, `--max-flops`, `--max-vram` (BUG-284)**; they were ignored. The leaderboard now has the FLOPs and memory of fusion networks, and `--extra-specs` is refused there instead of ignored.
+- **`dlnet gan` and `dlnet unfold` keep the old result when a write fails (BUG-285)**; a full disk destroyed it and left a folder that the next run refused.
+- **No win from one training run in `gan` and `unfold` (BUG-289)**: with `--seeds 1` any margin was a win; the result is now "indicative, single seed". Verdicts of older single-seed runs are not reliable.
+- `predict.py` reads a `.npy` cube also when the package was made with `--cube-key` (BUG-286).
+- `dlnet gan` refuses images that are not square in one line (BUG-287); the scripts and tests of `gan` and `unfold` packages run from any folder (BUG-288).
+- `--cv-splits` on a forecasting series uses the one time-ordered split and says so; it counted the same split several times and called the test optimistic (BUG-290).
+- One-line messages for a wrong `--target-cost`, `--extra-specs` file, an `--out` that is a file (BUG-291) and `predict.py --steps` of a diffusion package, where 0 was taken for the default (BUG-293).
+- The trial report compares validation and test RMSE, MSE and PSNR relative to their size; it warned about 233.7 against 234.1 (BUG-292).
 
 ## [2.19.1] - 2026-12-27
 

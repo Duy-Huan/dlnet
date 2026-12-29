@@ -1,16 +1,10 @@
 # Hunt o3-export: exported packages, inference, the design pipeline (DLNet 2.19.1)
 
 16 findings: 2 critical, 5 high, 5 medium, 4 low. Everything ran in `localhost/dlnet-dev` (CPU).
-Tests: `qa/reports/2.19.1/hunt/test_o3-export.py`, function `test_NN_*` for finding NN. All fail on
-the current code, each on the assertion or the exception of its bug:
-
-```
-$ python -m pytest -q -p no:cacheprovider qa/reports/2.19.1/hunt/test_o3-export.py
-17 failed in 37.85s
-```
-
-(16 functions; `test_07` runs twice, for `gan` and `unfold`.) Paths such as `d.npz` below stand for
-small synthetic files; the tests build them.
+Tests: each finding had a failing test (17 failed in 37.85s: 16 functions, `test_07` for `gan` and
+`unfold`). They are now `test_bug_279_*` to `test_bug_293_*` in `tests/test_regression.py`; the names
+`test_NN` below are those of the hunt (commit d2af29b). Bug numbers: finding 01 to 14 = BUG-279 to
+BUG-292, 15 = BUG-153 (o1-core), 16 = BUG-293.
 
 ## o3-export-01: `inference.load` of a second package uses the network of the first one
 Severity: critical (silently wrong predictions; only when the two networks have the same weight shapes)

@@ -59,7 +59,7 @@ DLNet recognizes the data type by itself, prints each step (`[plugin]`, `[profil
 |---|---|---|
 | Tabular | `.csv`, `.tsv` | one target column (`--target`); separated by `,`, `;` or a tab (found from the header), with decimal commas (`1,5`) when the separator is not a comma, in UTF-8 or the UTF-16 of a spreadsheet; text columns are encoded automatically; an empty cell or `inf` / `-inf` counts as a missing value (imputed from the training rows, with a warning for `inf`), and so does a cell that is not a number in a column of numbers; a row whose target is not a number is left out when the target is a quantity |
 | Image classification / regression | `.npz` | `X` (N, H, W) or (N, H, W, C); `y` (N,). Text labels, or integers that are consecutive class codes (0..K−1 or 1..K) → classification, real numbers → regression; DLNet prints a warning when unsure, force it with `--task classification` / `--task regression` |
-| Image segmentation | `.npz` | `X` as above; `y` (N, H, W) integers, `-100` or a negative value = ignore |
+| Image segmentation | `.npz` | `X` as above; `y` (N, H, W) or (N, H, W, 1) integers with at least two classes, `-100` or a negative value = ignore |
 | Autoencoder / VAE | `.npz` | only `X` (no `y`) |
 | Time series | `.npz` | `X` (N, T) or (N, T, C); `y` (N,) |
 | Audio (`audio`, v2.8) | `.npz` | `wave` (N, T) or (N, T, C) windows; `y` (N,); `recording` (N,) = the recording each window was cut from (optional `sr`). The split keeps every recording whole; without `recording` each window counts as its own recording and DLNet warns |
@@ -76,7 +76,11 @@ DLNet recognizes the data type by itself, prints each step (`[plugin]`, `[profil
 | Graph | `.npz` | `X` (G, N, F) node features, `A` (G, N, N) adjacency, `y` (G,) |
 | Recommender | `.npz` | `ids` (N, F) integers (for example user, item), `y` (N,) rating or click |
 
-If the arrays have other names, use `--x-key`, `--y-key` (images, series), `--cube-key`, `--gt-key` (HSI). To choose the plugin instead of letting DLNet guess: `--plugin image_segmentation`.
+If the arrays have other names, use `--x-key`, `--y-key` (images, series) together with `--plugin`, or `--cube-key`, `--gt-key` (HSI). To choose the plugin instead of letting DLNet guess: `--plugin image_segmentation`.
+
+Several samples of one patient, machine or session must not sit in training and test at once. Name the array that holds the id of each sample with `--group-key patient`: the split then keeps every group whole. It works for images, masks, series, graphs and interactions, and replaces the default array of audio, volumes, video, text and point sets; the other kinds refuse it.
+
+Numbers are centred before they are stored in 32 bits, so map coordinates (a northing of 4600000 m) or a signal on a high level need no preparation. Complex arrays are refused: save the real and the imaginary part as two channels.
 
 Example of creating an image file:
 
@@ -121,7 +125,7 @@ python -m dlnet design --data cave.npz --plugin hsi_sr --scale 2 --sr-patch 48 -
 |---|---|---|
 | `--scale` | 2 | upscaling factor (2, 3, 4, ...) |
 | `--sr-patch` | 32 | side of one high-resolution tile, must be divisible by `--scale`; low-resolution tile = `sr-patch / scale` ≥ 4 |
-| `--degrade` | `bicubic` | `bicubic`: anti-aliased bicubic downscaling; `gauss`: Gaussian blur (sigma = scale/2) then take every `scale`-th pixel |
+| `--degrade` | `bicubic` | `bicubic`: anti-aliased bicubic downscaling; `gauss`: Gaussian blur (sigma = scale/2) sampled at the centre of every block of `scale` x `scale` pixels. Before 2.19.2 even scales were half a pixel off, so their scores cannot be compared with newer ones |
 | `--cube-key` | | name of the cube array if the file has several arrays (default: `hr`, then the only 3-D / 4-D array) |
 | `--task fusion` | | LR-HSI + HR-MSI fusion (below); the default is single-image super-resolution |
 | `--diffusion-steps` | 0 | conditional diffusion (SR3 training, DDIM sampling with this many steps, 1 to 1000); 0 turns it off. Not combined with `--task fusion` |
@@ -242,7 +246,7 @@ python -m dlnet design --data new.npz --meta-store meta_image.jsonl
 
 `--advisor claude | codex | gemini` or `--advisor-cmd "..."`: an AI CLI ranks the seeds and proposes new architectures; DLNet checks every proposal before using it. Full guide, including the MCP server `dlnet mcp` for Claude Code / Codex / Antigravity: [ai-advisor.md](ai-advisor.md).
 
-`--extra-specs my_specs.json`: adds architectures written by you (or the AI) as zoo specs to the pool.
+`--extra-specs my_specs.json`: adds architectures written by you (or the AI) as zoo specs to the pool (not with `--task fusion`, whose networks take two images).
 
 ## 7. Budget and cost limits
 
@@ -257,7 +261,7 @@ python -m dlnet design --data new.npz --meta-store meta_image.jsonl
 | `--max-params 500k`, `--max-flops 50M`, `--max-vram 4000` | drops candidates over the limit before training (VRAM is an estimate, not yet checked against a GPU) |
 | `--zoo 12`, `--evolve 1`, `--evolve-pop 8` | number of architectures from the zoo, number of evolution generations, number of children per generation |
 | `--per-family 8` | number of random configurations per model family |
-| `--cv-splits 3` | ranks the finalists on 3 data splits (more stable, slower) |
+| `--cv-splits 3` | ranks the finalists on 3 data splits (more stable, slower); a forecasting series has one split, in time order, and the option is not used there |
 | `--no-cache` | does not reuse trainings already finished in `--out`. They are reused only for the same data (all three parts), configuration and seed; on an epoch budget a reused training still counts its epochs, so the result stays the same |
 
 **GPU.** On a GPU, each data array is copied to the GPU once (if it takes less than half of the free GPU memory, otherwise it is copied batch by batch), images use the `channels_last` layout (only the weights of 2-D convolutions are converted, so networks with a 3-D convolution work too), and training uses mixed precision. The auxiliary steps (data card, zero-cost proxies, surrogate, classical baselines) still run on CPU. A seconds budget on GPU lets more candidates through; an epoch budget gives the same number of epochs but the numeric results may differ slightly from CPU (GPU computation is not deterministic). The device and precision are recorded in the `budget` block of the leaderboard.
@@ -294,7 +298,7 @@ Result integrity (what the warnings mean):
 
 ## 9. Retraining a baseline
 
-Each `top<i>_*` is a self-contained package: it needs torch and numpy; a tabular package also needs pandas, an HSI package needs scipy (when reading `.mat`). `python train.py --seed N` repeats: the same seed, data and epochs give the same weights on one machine with one torch version (packages exported before 2.10.1 do not; export again). This holds on a CUDA GPU, and on the CPU with one thread: `OMP_NUM_THREADS=1 python train.py ...`. With several CPU threads, a few percent of the runs of some networks (FFT blocks) end in other last bits, which a long training can turn into another score; report means over seeds. The commands run from any folder (`python train.py`, `python predict.py`, and `python -m pytest <package>/tests`, whose `conftest.py` puts the package on `sys.path`).
+Each `top<i>_*` is a self-contained package: it needs torch and numpy; a tabular package also needs pandas, an HSI package needs scipy (when reading `.mat`). `python train.py --seed N` repeats: the same seed, data and epochs give the same weights on one machine with one torch version (packages exported before 2.10.1 do not; export again). This holds on a CUDA GPU, and on the CPU with one thread: `OMP_NUM_THREADS=1 python train.py ...`. With several CPU threads, a few percent of the runs of some networks (FFT blocks) end in other last bits, which a long training can turn into another score; report means over seeds. The commands run from any folder (`python train.py`, `python predict.py`, and `python -m pytest <package>/tests`, whose `conftest.py` puts the package on `sys.path`). A new run into the same `--out` replaces the reports and packages of the last run. A package you changed or put files into is renamed to `kept_<name>`, and your own files next to the packages stay.
 
 ```bash
 python dlnet_out/top1_resnet/train.py --data images.npz --epochs 100 --seed 0   # uses the GPU automatically if present
@@ -465,7 +469,7 @@ python dlnet_out/top1_tabular_mlp/predict.py --data new_rows.csv --out predictio
 python dlnet_out/top1_resnet/predict.py --data new_images.npz --export model.pt2          # extra: deployment graph (torch.export)
 ```
 
-The new file has the same format as the training data and needs no labels. In a table the training file decides what each column is: a cell that is not a number, or a column that is not there, gets the training median, a category the training data did not have counts as none, and each of these is printed. A column that never changes in the training rows (a constant setting, a category that only other rows have) teaches nothing and is left out, as in the reference models; `predict.py` names it when the new file has other values there. The unit of a column does not matter (a capacitance in farad is fine); a column or a target that only changes in the last digits of a large number, such as a time stamp in seconds, gets a warning: subtract a constant first. An array with another number of channels, no first axis (N samples; for one image give `X[None]`), or NaN is refused; images of another size are only said, when the network can take them. Results are in the original units: original class labels (for example `"cat"`, `21`), original regression values, masks with the original class values (segmentation), reconstructed images in the original scale, a class map (H, W) for hyperspectral images, a super-resolved cube (H·scale, W·scale, bands) for `hsi_sr`. `--export model.onnx` needs `pip install onnx onnxscript`. In Python code: `import inference; model, meta, cfg = inference.load("dlnet_out/top1_resnet"); y = inference.predict_file(model, meta, cfg, "new.npz")`.
+The new file has the same format as the training data and needs no labels. In a table the training file decides what each column is: a cell that is not a number, or a column that is not there, gets the training median, a category the training data did not have counts as none, and each of these is printed. A column that never changes in the training rows (a constant setting, a category that only other rows have) teaches nothing and is left out, as in the reference models; `predict.py` names it when the new file has other values there. The unit of a column does not matter (a capacitance in farad is fine); a column or a target that only changes in the last digits of a large number, such as a time stamp in seconds, gets a warning: subtract a constant first. An array with another number of channels, no first axis (N samples; for one image give `X[None]`), or NaN is refused; images of another size are only said, when the network can take them. Results are in the original units: original class labels (for example `"cat"`, `21`), original regression values, masks with the original class values (segmentation), reconstructed images in the original scale, a class map (H, W) for hyperspectral images, a super-resolved cube (H·scale, W·scale, bands) for `hsi_sr`. `--export model.onnx` needs `pip install onnx onnxscript`. In Python code: `import sys; sys.path.insert(0, "dlnet_out/top1_resnet"); import inference; model, meta, cfg = inference.load("dlnet_out/top1_resnet"); y = inference.predict_file(model, meta, cfg, "new.npz")`; several packages can be loaded in one Python. The exported graph takes any number of samples; a network that fixes its batch size is exported for that size, and the command says so.
 
 ## 10. Learning from previous runs
 
@@ -515,7 +519,7 @@ python -m dlnet plot list                                         # list SVG com
 python -m dlnet plot show ranking_bars --run runs/my-run --out rank.svg
 ```
 
-`dlnet gan` wants images of one size (`X` of shape N, H, W or N, H, W, C) and at least 10 of them; `dlnet unfold` wants `A`, `Y` and `X`, all without NaN. The same `--seed` gives the same result on the CPU as long as the budget is counted in epochs (`--budget 400ep`, over all candidates and seeds) or the time is not used up. `config.yaml` of the package holds the seed and the epochs of the exported weights, and `python train.py --data FILE` trains them again.
+`dlnet gan` wants square images of one size (`X` of shape N, H, W or N, H, W, C) and at least 10 of them; `dlnet unfold` wants `A`, `Y` and `X`, all without NaN. The same `--seed` gives the same result on the CPU as long as the budget is counted in epochs (`--budget 400ep`, over all candidates and seeds) or the time is not used up. `config.yaml` of the package holds the seed and the epochs of the exported weights, and `python train.py --data FILE` trains them again. Both declare a win over the baselines only from two or more `--seeds`; one seed is "indicative, single seed".
 
 ### Plotting and comparison (`dlnet plot`)
 

@@ -80,9 +80,10 @@ def _npz(path, key):
                      "with numpy.savez")  # fmt: skip
 
 
-def _numbers(path, key, dtype=np.float32):
+def _numbers(path, key, dtype=None):
     """The array `key`, refused like in training when it is empty or holds NaN: a model answers such
-    an input with some label, and nothing shows that it means nothing (BUG-090)."""
+    an input with some label, and nothing shows that it means nothing (BUG-090). `dtype` None: float32, or
+    float64 for numbers float32 does not hold, to be centred before the cast as in training (BUG-137)."""
     a = _npz(path, key)
     if a.dtype.kind not in "biuf" or not a.size:
         raise SystemExit(f"{path}: {key!r} must hold numbers, got {a.dtype} of shape {a.shape}")
@@ -90,7 +91,7 @@ def _numbers(path, key, dtype=np.float32):
         raise SystemExit(
             f"{path}: {key!r} has {bad} NaN or infinite value(s); clean the data first"
         )
-    return a.astype(dtype)
+    return a.astype(dtype or np.result_type(a.dtype, np.float32))
 
 
 def _expect(ok, path, form, got):
@@ -141,7 +142,7 @@ def prepare_input(meta, cfg, path, msi=None):
         _expect(s.ndim == 2 and s.shape[1] == n, path, f"a series (T, {n})", s.shape)
         if len(s) < L:
             raise SystemExit(f"{path}: {len(s)} samples, the model looks back {L}")
-        mu, sd = (np.asarray(pre[k], dtype=np.float32) for k in ("mean", "std"))
+        mu, sd = (np.asarray(pre[k], dtype=s.dtype) for k in ("mean", "std"))
         return torch.from_numpy(
             np.ascontiguousarray(((s[-L:] - mu) / sd).T[None], dtype=np.float32)
         )
@@ -149,7 +150,7 @@ def prepare_input(meta, cfg, path, msi=None):
         X = _numbers(path, keys.get("x_key") or "points")
         if X.ndim != 3 or X.shape[2] != len(pre["mean"]):
             raise SystemExit(f"points must be (N, P, {len(pre['mean'])}), got {X.shape}")
-        mu, sd = (np.asarray(pre[k], dtype=np.float32) for k in ("mean", "std"))
+        mu, sd = (np.asarray(pre[k], dtype=X.dtype) for k in ("mean", "std"))
         return torch.from_numpy(np.ascontiguousarray((X - mu) / sd, dtype=np.float32))
     if t == "channels":
         raw = X = _numbers(path, keys.get("x_key") or "X")
@@ -166,7 +167,7 @@ def prepare_input(meta, cfg, path, msi=None):
                 f"[note] the samples have the size {list(X.shape[2:])}, those of the training {trained}"
             )
         shape = [1, -1] + [1] * (X.ndim - 2)
-        mu, sd = (np.asarray(pre[k], dtype=np.float32).reshape(shape) for k in ("mean", "std"))
+        mu, sd = (np.asarray(pre[k], dtype=X.dtype).reshape(shape) for k in ("mean", "std"))
         return torch.from_numpy(np.ascontiguousarray((X - mu) / sd, dtype=np.float32))
     if t == "graph":
         Xn, A = _numbers(path, keys.get("x_key") or "X"), _numbers(path, "A")
@@ -176,9 +177,7 @@ def prepare_input(meta, cfg, path, msi=None):
                 f"node features (N, {n}, {f}) with A (N, {n}, {n})", f"{Xn.shape} with A {A.shape}")  # fmt: skip
         if Xn.shape[2] != f:
             raise SystemExit(f"node features have {Xn.shape[2]} columns, the model expects {f}")
-        Xn = (Xn - np.asarray(pre["mean"], dtype=np.float32)) / np.asarray(
-            pre["std"], dtype=np.float32
-        )
+        Xn = (Xn - np.asarray(pre["mean"], dtype=Xn.dtype)) / np.asarray(pre["std"], dtype=Xn.dtype)
         return torch.from_numpy(np.concatenate([Xn, A], axis=2).astype(np.float32))
     if t == "ids":
         ids = _numbers(path, keys.get("x_key") or "ids", np.int64)
@@ -203,6 +202,8 @@ def prepare_input(meta, cfg, path, msi=None):
         if ids.ndim != 2 or ids.shape[1] != pre["max_len"] or (ids < 0).any():
             raise SystemExit(f"token ids must be (N, {pre['max_len']}) non-negative integers")
         return torch.from_numpy(np.where(ids >= pre["n_vocab"], array_data.UNK, ids))
+    if str(path).lower().endswith(".npy"):  # one array without a name (BUG-286)
+        keys = {**keys, "cube_key": None}
     if t == "hsi":
         return _hsi_patches(meta, path, keys)
     if t == "hsi_sr":  # a LOW-resolution cube, cut into overlapping tiles of the training size
@@ -231,7 +232,7 @@ def _hsi_patches(meta, path, keys):
 
     pre = meta["preprocess"]
     try:
-        cube = hsi_data.load_cube(path, keys.get("cube_key"))
+        cube = hsi_data.load_scene(path, keys.get("cube_key"))
     except (ValueError, OSError) as e:  # NaN, another array, not a file of MATLAB or numpy
         raise SystemExit(f"{path}: {e}") from None
     mean, std, V, scale = (
@@ -365,7 +366,7 @@ def export(model, sample, path):
     sample = sample.detach().clone()
     if path.suffix == ".onnx":
         try:
-            torch.onnx.export(model, (sample,), str(path), dynamo=True)
+            torch.onnx.export(_graph(model, sample), (), str(path), dynamo=True)
         except ImportError as e:
             raise SystemExit(f"ONNX export needs `pip install onnx onnxscript` ({e})") from None
         return path

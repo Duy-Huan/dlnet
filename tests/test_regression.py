@@ -9808,7 +9808,9 @@ def test_bug_127_a_comparison_without_a_finite_test_score_says_so(monkeypatch):
 
     monkeypatch.setattr(search, "eval_runs", runs)
     monkeypatch.setattr(
-        search, "_new_trainer", lambda *a: types.SimpleNamespace(epochs_done=0, eval_cost=lambda s="va": 0.0)
+        search,
+        "_new_trainer",
+        lambda *a: types.SimpleNamespace(epochs_done=0, eval_cost=lambda s="va": 0.0),
     )
     rows = [{"cfg": {"family": f, "flops": 1, **d}, "epochs": 4, "val_mean": 30.0}
             for f, d in (("d", {"diffusion": {"steps": 2}}), ("b", {}))]  # fmt: skip
@@ -9852,7 +9854,9 @@ def test_bug_128_the_noise_of_a_macro_f1():
     for _ in range(1500):
         p = np.zeros_like(y)
         for k, n in enumerate((8, 20, 150)):  # recall 0.7 and, on average, as many false alarms
-            p[:, k] = np.where(y[:, k], rng.random(300) < 0.7, rng.random(300) < 0.3 * n / (300 - n))
+            p[:, k] = np.where(
+                y[:, k], rng.random(300) < 0.7, rng.random(300) < 0.3 * n / (300 - n)
+            )
         scores.append(f1_score(y, p, average="macro", zero_division=0))
     got = search.sampling_noise(float(np.mean(scores)), "f1_macro", 300, y)
     assert 0.8 < got / np.std(scores) < 1.35
@@ -10100,7 +10104,9 @@ def test_bug_143_statistics_of_a_long_table_are_exact():
     mean, std = X[tr].astype(np.float64).mean(0), X[tr].astype(np.float64).std(0)
     p = d["preprocess"]
     assert np.allclose(p["std"], std, rtol=1e-4) and np.allclose(p["mean"], mean, atol=0.02)
-    assert np.allclose(d["y_std"], 2 * std, rtol=1e-4) and np.allclose(d["y_mean"], 2 * mean, atol=0.04)
+    assert np.allclose(d["y_std"], 2 * std, rtol=1e-4) and np.allclose(
+        d["y_mean"], 2 * mean, atol=0.04
+    )
     for Z, axis in ((X, 0), (X, None), (X, (0, 1)), (X.T[:, :9], 1)):  # any axes, the type is kept
         for keep in (False, True):
             got = core.spread(Z, axis, keep)
@@ -10121,7 +10127,9 @@ def test_bug_144_the_metric_does_not_depend_on_the_class_code():
     assert core.prepare(X[:99], last[:99], "classification")["primary"] == "accuracy"
 
 
-@pytest.mark.parametrize("metric", ["accuracy", "balanced_accuracy", "f1_macro", "auroc", "average_precision"])
+@pytest.mark.parametrize(
+    "metric", ["accuracy", "balanced_accuracy", "f1_macro", "auroc", "average_precision"]
+)
 def test_bug_153_the_profile_uses_the_noise_formula_of_the_ranking(metric):
     """Was: BUG-109 gave the ranking a formula for these metrics; the profile still said there is none."""
     import types
@@ -10175,3 +10183,1134 @@ def test_bug_165_a_resumed_fp16_run_equals_the_run_that_was_not_stopped(tmp_path
     old.pop("scaler")
     torch.save(old, tmp_path / "cut" / "last.pt")
     assert len(run(tmp_path / "cut", resume=True)) == 6
+
+
+# ---------------------------------------------------------------- BUG-136..154: data and splits
+REFUSED = (CliError, SystemExit)  # a message for the user, not a traceback
+
+
+def _o2_args(path, *argv):
+    return cli.build_parser().parse_args(["design", "--data", str(path), *argv])
+
+
+def _o2_npz(tmp_path, **arrays):
+    path = tmp_path / "data.npz"
+    np.savez(path, **arrays)
+    return path
+
+
+def _o2_load(path, *argv, plugin="auto"):
+    """(plugin, data) as `dlnet design` loads them."""
+    from dlnet.design_run import prepare_data
+
+    p = plugins.route(str(path)) if plugin == "auto" else plugins.get_plugin(plugin)
+    return p, prepare_data(p, _o2_args(path, *argv))
+
+
+def _o2_exported(plugin, data, path, tmp_path, monkeypatch, seed=0):
+    """(the data as the exported train.py builds it, the config.yaml it reads)."""
+    from dlnet import array_data, hsi_data
+
+    for name, mod in {"core": core, "array_data": array_data, "hsi_data": hsi_data}.items():
+        monkeypatch.setitem(sys.modules, name, mod)
+    model = type(sys)("model")
+    model.build_model = model.count_params = None
+    monkeypatch.setitem(sys.modules, "model", model)
+    cfg = {"data": plugin.data_config(data), "task": data["task"], "split_seed": seed,
+           "arch": {"lr": 1e-3, "wd": 0.0, "batch": 8}, "recipe": {"epochs": 1}}  # fmt: skip
+    cfg = json.loads(json.dumps(core._plain(cfg)))
+    (tmp_path / "config.yaml").write_text(json.dumps(cfg))
+    monkeypatch.setattr(sys, "argv", ["train.py", "--data", str(path)])
+    scope = {"__file__": str(tmp_path / "train.py")}
+    exec(compile(plugin.train_template.split("torch.manual_seed")[0], "train.py", "exec"), scope)  # noqa: S102
+    return scope["data"], cfg
+
+
+def _o2_meta(data):
+    """preprocess.json of a package trained on `data`."""
+    keys = ("task", "classes", "y_mean", "y_std", "preprocess")
+    return json.loads(json.dumps(core._plain({k: data.get(k) for k in keys})))
+
+
+def _o2_waves(rng, n=1200):
+    t = np.arange(n)
+    return np.stack([5 * np.sin(t / 4), 5 * np.cos(t / 4)], 1) + rng.normal(size=(n, 2))
+
+
+def test_bug_136_a_constant_added_to_a_channel_changes_no_forecast(tmp_path, monkeypatch):
+    """Was: one mean and std for the targets of all channels, so a pressure near 100000 beside a
+    temperature left the targets of the network constant (std 7e-05)."""
+    s = _o2_waves(np.random.default_rng(0))
+    path = _o2_npz(tmp_path, series=s + [0, 1e5])
+    p, d = _o2_load(path, "--lookback", "24", "--horizon", "6")
+    near = _o2_load(_o2_npz(tmp_path, series=s), "--lookback", "24", "--horizon", "6")[1]
+    assert torch.allclose(d["ytr"], near["ytr"], atol=1e-3)
+    assert torch.allclose(d["Xtr"], near["Xtr"], atol=1e-3)
+    # row-major (step, channel): undoing the scaling gives the raw windows, in the package as well
+    for split in ("tr", "va", "te"):
+        raw = near["y" + split].numpy() * near["y_std"] + near["y_mean"]
+        assert np.allclose(raw, near["y_raw"][split], atol=1e-4)
+    path = _o2_npz(tmp_path, series=s + [0, 1e5])
+    again, _ = _o2_exported(p, d, path, tmp_path, monkeypatch)
+    assert torch.equal(again["yte"], d["yte"]) and torch.equal(again["Xte"], d["Xte"])
+    meta = _o2_meta(d)
+    assert np.allclose(d["yte"].numpy() * meta["y_std"] + meta["y_mean"], d["y_raw"]["te"])
+
+
+def test_bug_136_one_step_of_one_channel_is_scored_row_by_row(tmp_path):
+    """Was: with --horizon 1 and one channel the targets were (N, 1) and the predictions (N,): the loss
+    and every score compared each forecast with every target (rmse 3.6 where 0.5 is reached)."""
+    s = _o2_waves(np.random.default_rng(0))[:, 0]
+    p, d = _o2_load(_o2_npz(tmp_path, series=s), "--lookback", "24", "--horizon", "1")
+    net = torch.nn.Sequential(torch.nn.Flatten(), torch.nn.Linear(24, 1))
+    tr = core.Trainer(net, d, lr=1e-2, wd=0.0, batch=32, seed=0)
+    tr.fit(20)
+    rows = tr.evaluate("va")["rmse"], np.sqrt(np.mean((tr.last_pred - d["y_raw"]["va"]) ** 2))
+    ref = {r["name"]: r["va"]["rmse"] for r in p.reference(d)}
+    assert tr.last_pred.shape == d["y_raw"]["va"].shape and rows[0] == pytest.approx(rows[1])
+    last = d["Xva"][:, 0, -1].numpy() * d["preprocess"]["std"] + d["preprocess"]["mean"]
+    want = np.sqrt(np.mean((last - d["y_raw"]["va"].ravel()) ** 2))
+    assert ref["persistence"] == pytest.approx(want, rel=1e-4)
+    assert rows[0] < 1.5 * ref["ridge"] and ref["ridge"] < ref["persistence"]
+
+
+def test_bug_137_points_in_map_coordinates_keep_their_shape(tmp_path):
+    """Was: points became float32 before they were centred, and their mean was a float32 running sum:
+    a 6 m object at UTM (500000, 4600000) had a std of 66 m and 13 distinct values of y."""
+    from dlnet import inference
+
+    rng = np.random.default_rng(0)
+    pts, y = rng.uniform(-5, 5, (200, 128, 3)), np.arange(200) % 2
+    near = _o2_load(_o2_npz(tmp_path, points=pts, y=y))[1]
+    path = _o2_npz(tmp_path, points=pts + [500_000, 4_600_000, 100], y=y)
+    p, far = _o2_load(path)
+    assert np.allclose(far["preprocess"]["std"], near["preprocess"]["std"], rtol=1e-5)
+    assert torch.allclose(far["Xtr"], near["Xtr"], atol=1e-5) and far["Xtr"].dtype == torch.float32
+    new = inference.prepare_input(_o2_meta(far), {"data": p.data_config(far)}, str(path))
+    assert {r.tobytes() for r in far["Xte"].numpy()} <= {r.tobytes() for r in new.numpy()}
+
+
+@pytest.mark.parametrize("kind", ["image", "timeseries", "segmentation", "reconstruction", "anomaly",
+                                  "forecast", "graph", "gan"])  # fmt: skip
+def test_bug_137_every_array_is_centred_before_it_becomes_float32(tmp_path, kind):
+    """Was: the same cast came first in every loader, so a signal of 1 on a level of 1e8 vanished. The
+    package has to centre in the same order."""
+    from dlnet import array_data as A
+    from dlnet import gan_data, inference
+
+    rng, y = np.random.default_rng(0), np.arange(60) % 2
+    shape = {"timeseries": (60, 20, 2), "graph": (60, 5, 3), "forecast": (400, 2)}.get(
+        kind, (60, 8, 8)
+    )
+    X = rng.normal(size=shape)
+    adj = np.tile(1.0 - np.eye(5), (60, 1, 1))
+
+    def build(level):
+        v = X + level
+        if kind == "gan":
+            np.savez(tmp_path / "g.npz", X=v)
+            return {"X" + k[:2]: t for k, t in gan_data.load(tmp_path / "g.npz").items()}
+        return {
+            "image": lambda: A.build(v, y, "image", "classification"),
+            "timeseries": lambda: A.build(v, y, "timeseries", "classification"),
+            "segmentation": lambda: A.build_segmentation(v, (X > 0).astype(int)),
+            "reconstruction": lambda: A.build_reconstruction(v),
+            "anomaly": lambda: A.build_anomaly(v, y),
+            "forecast": lambda: A.build_forecast(v, 8, 2),
+            "graph": lambda: A.build_graph(np.concatenate([v, adj], 2), y, "classification"),
+        }[kind]()  # fmt: skip
+
+    near, far = build(0.0), build(1e8)
+    assert far["Xtr"].dtype == torch.float32
+    assert torch.allclose(far["Xtr"], near["Xtr"], atol=1e-3)
+    if kind != "gan":
+        name = "series" if kind == "forecast" else "X"
+        path = _o2_npz(tmp_path, **{name: X + 1e8, **({"A": adj} if kind == "graph" else {})})
+        got = inference.prepare_input(_o2_meta(far), {"data": {"x_key": name}}, str(path))
+        rows = {r.tobytes() for r in got.numpy()}
+        assert kind == "forecast" or {r.tobytes() for r in far["Xte"].numpy()} <= rows
+        if kind == "forecast":  # the newest window; build() ends one horizon earlier
+            assert np.allclose(got[0, :, :-2].numpy(), far["Xte"][-1, :, 2:].numpy(), atol=1e-5)
+
+
+def test_bug_137_float32_images_are_standardised_as_before():
+    """The nearest input that was right stays bit-identical: float32 arithmetic for float32 data."""
+    from dlnet import array_data
+
+    X = np.random.default_rng(0).integers(0, 255, (60, 8, 8, 3), dtype=np.uint8)
+    d = array_data.build(X, np.arange(60) % 2, "image", "classification")
+    f = np.ascontiguousarray(X.astype(np.float32).transpose(0, 3, 1, 2))
+    tr = core.stratified_split(np.arange(60) % 2, "classification", 0)[0]
+    mu = f[tr].mean(axis=(0, 2, 3), keepdims=True)
+    sd = core.spread(f[tr], (0, 2, 3), keepdims=True)
+    assert np.array_equal(d["Xtr"].numpy(), ((f[tr] - mu) / sd).astype(np.float32))
+
+
+@pytest.mark.parametrize("plugin", ["image_classification", "timeseries", "image_segmentation", "graph",
+                                    "recsys"])  # fmt: skip
+def test_bug_138_the_group_key_keeps_groups_whole(tmp_path, monkeypatch, plugin):
+    """Was: `--group-key patient` was accepted and ignored for these kinds: the images of one patient
+    sat in training and test. The exported train.py makes the same split."""
+    rng, who = np.random.default_rng(0), np.repeat(np.arange(30), 4)
+    X, y = rng.normal(size=(120, 8, 8)), who % 2
+    X[:, 0, 0] = who  # one pixel carries the patient, to read the split back
+    arrays = {"X": X, "y": y}
+    if plugin == "image_segmentation":
+        arrays["y"] = (X > 0).astype(int)
+    if plugin == "graph":
+        arrays["A"] = np.tile(1.0 - np.eye(8), (120, 1, 1))
+    if plugin == "recsys":
+        arrays = {"ids": np.stack([who, rng.integers(0, 9, 120)], 1), "y": y}
+    path = _o2_npz(tmp_path, **arrays, patient=who)
+    p, d = _o2_load(path, "--group-key", "patient", plugin=plugin)
+    at = (slice(None), 0) if plugin == "recsys" else (slice(None), 0, 0, 0) if d["Xtr"].dim() == 4 else (slice(None), 0, 0)  # fmt: skip
+    seen = [set(np.round(d["X" + k][at].numpy(), 4).tolist()) for k in ("tr", "va", "te")]
+    assert not (seen[0] & seen[1] or seen[0] & seen[2] or seen[1] & seen[2])
+    assert [len(s) for s in seen] == [18, 6, 6]
+    assert p.profile(d)["problem_spec"]["independent_unit"] == "group (patient)"
+    again, cfg = _o2_exported(p, d, path, tmp_path, monkeypatch)
+    assert cfg["data"]["group_key"] == "patient"
+    assert all(torch.equal(again[k], d[k]) for k in ("Xtr", "Xva", "Xte", "ytr", "yte"))
+    with pytest.raises(SystemExit, match="nonexist"):  # a key that is not there is not ignored
+        _o2_load(path, "--group-key", "nonexist", plugin=plugin)
+    free = _o2_load(path, plugin=plugin)[0]  # without the option: the split by sample, as before
+    assert free.name == plugin
+
+
+def test_bug_138_without_the_option_nothing_changes(tmp_path):
+    """The nearest legitimate input: a file with a `patient` array and no --group-key."""
+    who = np.repeat(np.arange(30), 4)
+    X = np.random.default_rng(0).normal(size=(120, 8, 8))
+    p, d = _o2_load(_o2_npz(tmp_path, X=X, y=who % 2, patient=who))
+    tr = core.stratified_split(who % 2, "classification", 0)[0]
+    assert np.array_equal(d["y_raw"]["tr"], (who % 2)[tr]) and "group_key" not in d["keys"]
+    assert p.profile(d)["problem_spec"]["independent_unit"] == "image"
+
+
+@pytest.mark.parametrize("plugin", ["tabular", "hsi", "hsi_sr", "forecasting", "image_reconstruction",
+                                    "anomaly"])  # fmt: skip
+def test_bug_138_the_group_key_is_refused_where_no_split_by_groups_exists(tmp_path, plugin):
+    path = _o2_npz(tmp_path, X=np.zeros((60, 8, 8)))
+    with pytest.raises(CliError, match="--group-key") as e:
+        _o2_load(path, "--group-key", "patient", plugin=plugin)
+    assert e.value.error_id == "E-OPTION-VALUE"
+
+
+@pytest.mark.parametrize("scale", [2, 4, 6])
+def test_bug_139_gauss_degradation_of_an_even_scale_is_registered(scale):
+    """Was: for an even scale the blur was centred on pixel `scale // 2`, half a pixel off the centre
+    of the block, so interpolation was scored on a shifted image. Reference: the Gaussian weights of
+    scipy at the distance of every pixel from the centre of the block."""
+    from scipy.stats import norm
+
+    from dlnet import hsi_sr_data as S
+
+    n = 12 * scale
+    ramp = torch.arange(float(n)).expand(1, 1, n, n).contiguous()
+    up = S.upsample(S.degrade(ramp, scale, "gauss"), scale, "bicubic")
+    m = 4 * scale
+    assert abs((up - ramp)[..., m:-m, m:-m].mean().item()) < 1e-3
+    x = torch.from_numpy(np.random.default_rng(0).normal(size=(1, 2, n, n)).astype(np.float32))
+    got = S.degrade(x, scale, "gauss")
+    assert got.shape == (1, 2, 12, 12)
+    pix = np.arange(n)
+    for row, col in ((5, 6), (4, 7)):  # blocks whose window lies inside the image
+        weight = []
+        for b in (row, col):
+            dist = pix - (b * scale + (scale - 1) / 2)
+            w = norm.pdf(dist, scale=scale / 2) * (np.abs(dist) < scale)  # cut at 2 sigma
+            weight.append(w / w.sum())
+        want = np.einsum("chw,h,w->c", x[0].numpy(), *weight)
+        assert np.allclose(got[0, :, row, col].numpy(), want, atol=1e-5)
+
+
+def test_bug_139_odd_scales_and_bicubic_are_bit_identical():
+    """The nearest inputs that were right: the formula of 2.19.1, written out."""
+    from torch.nn import functional as F
+
+    from dlnet import hsi_sr_data as S
+
+    x = torch.from_numpy(np.random.default_rng(0).normal(size=(2, 3, 30, 30)).astype(np.float32))
+    for s in (3, 5):
+        r = int(np.ceil(s))
+        g = torch.exp(-(torch.arange(-r, r + 1, dtype=x.dtype) ** 2) / (2 * (s / 2) ** 2))
+        g = g / g.sum()
+        k = (g[:, None] * g[None, :]).expand(3, 1, -1, -1)
+        blur = F.conv2d(F.pad(x, (r, r, r, r), mode="reflect"), k, groups=3)
+        assert torch.equal(S.degrade(x, s, "gauss"), blur[..., s // 2 :: s, s // 2 :: s])
+    for s in (2, 3, 5):
+        want = F.interpolate(
+            x, scale_factor=1 / s, mode="bicubic", align_corners=False, antialias=True
+        )
+        assert torch.equal(S.degrade(x, s), want)
+
+
+def test_bug_140_a_graph_file_needs_its_adjacency(tmp_path, monkeypatch):
+    """Was: without an array `A` the last N node features were taken for the adjacency matrix."""
+    X, y = np.random.default_rng(0).normal(size=(60, 6, 16)), np.arange(60) % 2
+    A = np.tile(1.0 - np.eye(6), (60, 1, 1))
+    good = _o2_npz(tmp_path, X=X, y=y, A=A)
+    p, d = _o2_load(good)  # more features than nodes, with `A`: works
+    assert d["in_dim"] == 16
+    again, _ = _o2_exported(p, d, good, tmp_path, monkeypatch)
+    assert torch.equal(again["Xte"], d["Xte"])
+    for bad in ({"adj": A}, {"A": A[:, :5, :5]}):
+        path = _o2_npz(tmp_path, X=X, y=y, **bad)
+        with pytest.raises(SystemExit, match=r"'A'.*\(60, 6, 6\)"):
+            _o2_load(path, plugin="graph")
+        with pytest.raises(SystemExit, match="'A'"):
+            _o2_exported(p, d, path, tmp_path, monkeypatch)
+
+
+def test_bug_141_labels_named_by_y_key_are_not_dropped(tmp_path):
+    """Was: `--y-key labels` on a file with X and labels trained an autoencoder without the labels."""
+    path = _o2_npz(
+        tmp_path, X=np.random.default_rng(0).normal(size=(60, 8, 8)), labels=np.arange(60) % 2
+    )
+    with pytest.raises(CliError, match="--plugin image_classification") as e:
+        _o2_load(path, "--y-key", "labels")
+    assert e.value.error_id == "E-OPTION-VALUE"
+    d = _o2_load(path, "--y-key", "labels", plugin="image_classification")[1]
+    assert d["task"] == "classification"  # the command of the message works
+    assert _o2_load(path)[1]["task"] == "reconstruction"  # and so does the autoencoder
+
+
+@pytest.mark.parametrize(
+    ("key", "group", "bad", "good"),
+    [("wave", "recording", (60, 1, 400), (60, 400, 1)), ("points", "object", (60, 3, 256), (60, 256, 3))],
+)  # fmt: skip
+def test_bug_142_channels_first_audio_and_points_are_asked_about(tmp_path, key, group, bad, good):
+    """Was: the question of BUG-093 never came for audio (N, C, T) and point sets (N, D, P)."""
+    rng, y = np.random.default_rng(0), np.arange(60) % 2
+    notes = []
+    for shape in (bad, good):
+        path = _o2_npz(tmp_path, **{key: rng.normal(size=shape), "y": y, group: np.arange(60)})
+        notes.append([w for w in _o2_load(path)[1]["warnings"] if "transpose" in w])
+    assert len(notes[0]) == 1 and f"{key}.transpose(0, 2, 1)" in notes[0][0]
+    assert notes[1] == []
+    if key == "points":  # a set of 10 items with 64 features each is no transposed point cloud
+        path = _o2_npz(tmp_path, points=rng.normal(size=(60, 10, 64)), y=y, object=np.arange(60))
+        assert not [w for w in _o2_load(path)[1]["warnings"] if "transpose" in w]
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_bug_143_statistics_of_long_series_and_point_sets_are_exact(dtype):
+    """Was: the mean of a float32 (T, C) array is a running float32 sum: std 126 instead of 100 at
+    400000 samples. Reference: scikit-learn's StandardScaler in float64."""
+    from sklearn.preprocessing import StandardScaler
+
+    from dlnet import array_data
+
+    s = (101_325 + 100 * np.random.default_rng(0).normal(size=(400_000, 2))).astype(dtype)
+    want = StandardScaler().fit(s[:240_000].astype(np.float64))
+    pre = array_data.build_forecast(s, 4, 2)["preprocess"]
+    assert np.allclose(pre["std"], want.scale_, rtol=1e-5)
+    assert np.allclose(pre["mean"], want.mean_, atol=0.02)
+    y = np.arange(2000) % 2
+    d = array_data.build_points(s.reshape(2000, 200, 2), y, "classification")
+    tr = core.stratified_split(y, "classification", 0)[0]
+    want = StandardScaler().fit(s.reshape(2000, 200, 2)[tr].reshape(-1, 2).astype(np.float64))
+    assert np.allclose(d["preprocess"]["std"], want.scale_, rtol=1e-5)
+
+
+@pytest.mark.parametrize("builder", ["build", "finish"])
+def test_bug_144_the_metric_does_not_depend_on_the_code_of_a_missing_class(builder):
+    """Was: a class without training samples counted only when its code was not the last one."""
+    from dlnet import array_data
+
+    rng = np.random.default_rng(0)
+
+    def primary(y):
+        if builder == "build":
+            return array_data.build(rng.normal(size=(100, 8, 8)), y, "image", "classification")[
+                "primary"
+            ]
+        return array_data.build_points(rng.normal(size=(100, 9, 3)), y, "classification")["primary"]
+
+    assert primary(np.repeat([0, 1, 2], [60, 39, 1])) == "balanced_accuracy"
+    assert primary(np.repeat([0, 2, 1], [60, 39, 1])) == "balanced_accuracy"
+    assert primary(np.repeat([0, 1, 2], [40, 30, 30])) == "accuracy"  # every class is there
+
+
+def test_bug_145_byte_strings_are_read_as_text(tmp_path):
+    """Was: labels of dtype S (HDF5, C) passed the design, and the exported train.py died in json.dumps
+    after the training; texts of dtype S were read as "b'...'"."""
+    from dlnet import array_data
+
+    y, group = np.array([b"cat", "café".encode()])[np.arange(60) % 2], np.arange(60).astype("S4")
+    X = np.random.default_rng(0).normal(size=(60, 8, 8))
+    _, d = _o2_load(_o2_npz(tmp_path, X=X, y=y))
+    core.save_artifacts(torch.nn.Linear(1, 1), d, tmp_path)
+    saved = json.loads((tmp_path / "preprocess.json").read_text(encoding="utf-8"))
+    assert saved["classes"] == ["café", "cat"]
+    text = np.array(["café", "tea"])[np.arange(60) % 2]
+    parts = {}
+    for name, t in (("U", text), ("S", np.char.encode(text, "utf-8"))):
+        parts[name] = _o2_load(_o2_npz(tmp_path, text=t, y=y, document=group))[1]
+    assert parts["S"]["preprocess"]["vocab"] == parts["U"]["preprocess"]["vocab"]
+    assert torch.equal(parts["S"]["Xte"], parts["U"]["Xte"])
+    assert parts["S"]["groups"]["te"].dtype.kind == "U"
+    vocab = parts["U"]["preprocess"][
+        "vocab"
+    ]  # predict.py hands the array over as it is in the file
+    assert np.array_equal(array_data.encode_text(np.char.encode(text, "utf-8"), vocab, 8),
+                          array_data.encode_text(text, vocab, 8))  # fmt: skip
+    with pytest.raises(CliError, match="utf-8"):
+        _o2_load(_o2_npz(tmp_path, X=X, y=np.array([b"a", b"\xff\xfe"])[np.arange(60) % 2]))
+
+
+def test_bug_146_a_text_model_runs_on_every_split(tmp_path):
+    """Was: every --cv-splits split had its own vocabulary size, and the network of the first one was
+    run on the others: IndexError, and the run counted as failed."""
+    from dlnet import zoo
+    from dlnet.design_run import _build_folds
+
+    rng, n = np.random.default_rng(0), 120
+    y = np.arange(n) % 2
+    text = [" ".join(rng.choice(list("abcdefghij" if v else "klmnopqrst"), 5)) for v in y]
+    text = [s + (chr(200 + i) if i % 3 == 0 else "") for i, s in enumerate(text)]
+    path = _o2_npz(tmp_path, text=np.array(text), y=y, document=np.arange(n) // 2)
+    for seed in range(6):
+        argv = ("--max-len", "16", "--seed", str(seed), "--cv-splits", "3")
+        p, d = _o2_load(path, *argv)
+        folds, _ = _build_folds(p, _o2_args(path, *argv), d, 3)
+        assert len(folds) == 3 and len({f["cards"][0] for f in folds}) == 1
+        cfg = p.generate(p.profile(d), 1, 0)[0]
+        for f in folds:
+            zoo.build_model(cfg, d["in_dim"], d["out_dim"])(f["Xtr"])
+        train = "".join(
+            text[i] for i in np.flatnonzero(np.isin(np.arange(n) // 2, d["groups"]["tr"]))
+        )
+        assert set(d["preprocess"]["vocab"]) == set(train)  # still from the training documents only
+
+
+def test_bug_147_an_hsi_package_remembers_its_arrays(tmp_path, monkeypatch):
+    """Was: config.yaml of an hsi package had no cube_key, so predict.py could not read the training file
+    and named an option it does not have."""
+    from dlnet import inference
+
+    gt = 1 + (np.add.outer(np.arange(24), np.arange(24)) // 4) % 3
+    cube = np.random.default_rng(0).normal(size=(24, 24, 6)) + gt[..., None]
+    path = _o2_npz(tmp_path, cube=cube, raw=2 * cube, gt=gt, other=gt[::-1])
+    p, d = _o2_load(path, "--cube-key", "raw", "--gt-key", "gt", "--patch", "1")
+    again, cfg = _o2_exported(p, d, path, tmp_path, monkeypatch)
+    assert (cfg["data"]["cube_key"], cfg["data"]["gt_key"]) == ("raw", "gt")
+    assert torch.equal(again["Xtr"].cube, d["Xtr"].cube)
+    meta = _o2_meta(d)
+    store = inference.prepare_input(meta, cfg, str(path))
+    assert torch.equal(store.cube, d["Xtr"].cube)
+    # a new scene with one cube of another name was read before, and still is
+    lone = tmp_path / "scene.npy"
+    np.save(lone, 2 * cube)
+    assert torch.equal(inference.prepare_input(meta, cfg, str(lone)).cube, store.cube)
+    np.savez(tmp_path / "two.npz", a=cube, b=cube)
+    with pytest.raises(SystemExit, match="named 'raw'"):
+        inference.prepare_input(meta, cfg, str(tmp_path / "two.npz"))
+    with pytest.raises(SystemExit, match="save only one"):  # a package made without --cube-key
+        inference.prepare_input(meta, {"data": {}}, str(tmp_path / "two.npz"))
+
+
+@pytest.mark.parametrize("case", ["nan", "short", "long", "matrix"])
+@pytest.mark.parametrize("task", ["classification", "regression"])
+def test_bug_148_group_ids_must_fit_the_samples(tmp_path, case, task):
+    """Was: NaN ids or a list of another length gave an IndexError traceback; in a regression the samples
+    without an id were left out without a word."""
+    n = 120
+    y = (
+        np.arange(n) // 4 % 2
+        if task == "classification"
+        else np.random.default_rng(0).normal(size=n)
+    )
+    who = np.arange(n) // 4 * 1.0
+    wave = np.random.default_rng(1).normal(size=(n, 64))
+    assert len(_o2_load(_o2_npz(tmp_path, wave=wave, y=y, recording=who))[1]["ytr"]) == 72
+    column = _o2_load(_o2_npz(tmp_path, wave=wave, y=y, recording=who[:, None]))[1]
+    assert len(column["ytr"]) == 72  # (N, 1), as MATLAB writes it
+    who = {"nan": np.where(who == 0, np.nan, who), "short": who[:60], "long": np.tile(who, 2),
+           "matrix": np.stack([who, who], 1)}[case]  # fmt: skip
+    with pytest.raises(SystemExit, match="NaN" if case == "nan" else "one id per sample"):
+        _o2_load(_o2_npz(tmp_path, wave=wave, y=y, recording=who))
+
+
+@pytest.mark.parametrize("plugin", ["timeseries", "image_classification", "pointset", "graph",
+                                    "forecasting", "hsi", "hsi_sr"])  # fmt: skip
+def test_bug_149_complex_arrays_are_refused(tmp_path, plugin):
+    """Was: the imaginary part of complex signals (IQ, MRI) was thrown away."""
+    z = np.random.default_rng(0).normal(size=(60, 8, 8)) + 1j
+    y = np.arange(60) % 2
+    arrays = {
+        "timeseries": {"X": z, "y": y}, "image_classification": {"X": z, "y": y},
+        "pointset": {"points": z, "y": y}, "graph": {"X": z, "A": np.ones((60, 8, 8)), "y": y},
+        "forecasting": {"series": z.reshape(-1, 2)}, "hsi_sr": {"hr": z},
+        "hsi": {"cube": z, "gt": 1 + np.arange(480).reshape(60, 8) % 3},
+    }[plugin]  # fmt: skip
+    with pytest.raises(REFUSED, match="complex"):
+        _o2_load(_o2_npz(tmp_path, **arrays), plugin=plugin)
+
+
+def test_bug_149_a_generator_refuses_complex_images(tmp_path):
+    from dlnet import gan_data
+
+    with pytest.raises(ValueError, match="complex"):  # `dlnet gan` turns it into its message
+        gan_data.load(_o2_npz(tmp_path, X=np.ones((20, 8, 8)) * 1j))
+
+
+_o2_y = np.arange(60) % 2
+
+
+@pytest.mark.parametrize(
+    ("task", "y", "says"),
+    [("classification", np.eye(2)[_o2_y], "argmax"), ("multilabel", _o2_y, "multilabel"),
+     ("multilabel", np.stack([_o2_y, 2 * _o2_y], 1), "0 and 1"), ("fusion", _o2_y, "hyperspectral"),
+     ("regression", np.zeros((60, 8, 8)), "image_segmentation"),
+     ("auto", np.arange(60).astype("datetime64[D]"), "datetime64")],
+    ids=["one_hot", "one_column", "not_binary", "fusion", "mask", "dates"],
+)  # fmt: skip
+@pytest.mark.parametrize("plugin", ["image_classification", "audio", "text", "graph", "recsys"])
+def test_bug_150_a_task_that_does_not_fit_y_is_a_message(tmp_path, plugin, task, y, says):
+    """Was: `--task` with a target of another shape ended in an IndexError or TypeError traceback."""
+    rng = np.random.default_rng(0)
+    arrays = {
+        "image_classification": {"X": rng.normal(size=(60, 8, 8))}, "audio": {"wave": rng.normal(size=(60, 32))},
+        "text": {"text": np.array(["ab", "cd"])[_o2_y]}, "recsys": {"ids": rng.integers(0, 5, (60, 2))},
+        "graph": {"X": rng.normal(size=(60, 5, 3)), "A": np.ones((60, 5, 5))},
+    }[plugin]  # fmt: skip
+    with pytest.raises(CliError, match=says):
+        _o2_load(_o2_npz(tmp_path, **arrays, y=y), "--task", task, plugin=plugin)
+
+
+def test_bug_150_a_task_that_fits_still_works(tmp_path):
+    X, two = np.random.default_rng(0).normal(size=(60, 8, 8)), np.eye(2, dtype=int)[_o2_y]
+    for task, y in (("classification", _o2_y), ("multilabel", two), ("multilabel", two.astype(bool)),
+                    ("regression", _o2_y), ("regression", two)):  # fmt: skip
+        assert _o2_load(_o2_npz(tmp_path, X=X, y=y), "--task", task)[1]["task"] == task
+
+
+def test_bug_150_a_task_that_does_not_fit_the_table_is_a_message(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text(
+        "a,y,z\n" + "".join(f"{i * 0.37 % 1},{i % 2},{i // 2 % 2}\n" for i in range(60))
+    )
+    for argv, says in (
+        (("--target", "y,z", "--task", "classification"), "one target column"),
+        (("--target", "y", "--task", "multilabel"), "multilabel"),
+    ):
+        with pytest.raises(CliError, match=says):
+            _o2_load(path, *argv)
+    assert _o2_load(path, "--target", "y,z", "--task", "multilabel")[1]["out_dim"] == 2
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [("--frac", "0.6"), ("--frac", "60,20,20"), ("--frac", "0.1,abc,0.8"), ("--frac", "0,0.1,0.9"),
+     ("--frac", "0.1,-0.1,1"), ("--split", "block", "--block-size", "0"), ("--pca", "-5"),
+     ("--patch", "-1"), ("--lookback", "0"), ("--lookback", "-5"), ("--horizon", "0")],
+    ids=lambda a: "".join(a),
+)  # fmt: skip
+def test_bug_151_impossible_option_values_are_refused(tmp_path, argv):
+    """Was: a traceback (--frac 0.6, --block-size 0), or another value used in silence (--pca -5 = one
+    component, --lookback 0 = 48, --horizon 0 = 12)."""
+    rng = np.random.default_rng(0)
+    if argv[0] in ("--lookback", "--horizon"):
+        path = _o2_npz(tmp_path, series=rng.normal(size=1500))
+    else:
+        gt = 1 + (np.add.outer(np.arange(48), np.arange(48)) // 6) % 4
+        path = _o2_npz(tmp_path, cube=rng.normal(size=(48, 48, 12)) + gt[..., None], gt=gt)
+        argv = ("--patch", "5", *argv)
+    with pytest.raises(CliError, match=argv[-2]) as e:
+        _o2_load(path, *argv)
+    assert e.value.error_id == "E-OPTION-VALUE"
+
+
+def test_bug_151_the_smallest_possible_values_still_work(tmp_path):
+    rng = np.random.default_rng(0)
+    d = _o2_load(
+        _o2_npz(tmp_path, series=rng.normal(size=200)), "--lookback", "1", "--horizon", "1"
+    )[1]
+    assert (d["info"]["lookback"], d["info"]["horizon"]) == (1, 1)
+    d = _o2_load(_o2_npz(tmp_path, series=rng.normal(size=600)))[1]
+    assert (d["info"]["lookback"], d["info"]["horizon"]) == (48, 12)
+    gt = 1 + (np.add.outer(np.arange(48), np.arange(48)) // 6) % 4
+    path = _o2_npz(tmp_path, cube=rng.normal(size=(48, 48, 12)) + gt[..., None], gt=gt)
+    d = _o2_load(path, "--patch", "1", "--pca", "0", "--frac", "0.2,0.2")[1]  # the rest is the test
+    assert d["in_dim"] == 12 and d["info"]["frac"] == [0.2, 0.2]
+
+
+def test_bug_152_unusable_masks_get_a_true_message(tmp_path):
+    """Was: a scikit-learn traceback (one class), "zero-size array to reduction operation" (every pixel
+    ignored), and "must have one row per sample" for masks that have one."""
+    X = np.random.default_rng(0).normal(size=(60, 8, 8, 1))
+    mask = (X[..., 0] > 0).astype(int)
+    for y, says in (
+        (np.ones_like(mask), r"only one class \(1\)"), (-np.ones_like(mask), "no labelled pixel"),
+        (np.where(mask, 0.5, 1.0), "whole"), (np.eye(3, dtype=int)[mask], r"\(N, H, W\)"),
+        (mask[:50], "one row per sample"),
+    ):  # fmt: skip
+        with pytest.raises(REFUSED, match=says):
+            _o2_load(_o2_npz(tmp_path, X=X, y=y), plugin="image_segmentation")
+    want = _o2_load(_o2_npz(tmp_path, X=X, y=mask))[1]
+    p, got = _o2_load(_o2_npz(tmp_path, X=X, y=mask[..., None]))  # the layout of Keras
+    assert p.name == "image_segmentation" and torch.equal(got["yte"], want["yte"])
+    floats = _o2_load(_o2_npz(tmp_path, X=X, y=np.where(mask, 1.0, np.nan) + (X[..., 0] > 1)))[1]
+    assert floats["classes"] == [1, 2] and (floats["ytr"] == -100).any()  # NaN is an ignored pixel
+
+
+@pytest.mark.parametrize("plugin", ["audio", "text", "graph", "recsys"])
+def test_bug_154_a_guessed_task_is_questioned_for_every_kind(tmp_path, plugin):
+    """Was: 25 species codes were fitted as a regression, with the warning only for images, series and
+    tables."""
+    rng, n = np.random.default_rng(0), 100
+    X = {"audio": {"wave": rng.normal(size=(n, 64)), "recording": np.arange(n)},
+         "text": {"text": np.array([f"t{i}" for i in range(n)]), "document": np.arange(n)},
+         "graph": {"X": rng.normal(size=(n, 5, 3)), "A": np.ones((n, 5, 5))},
+         "recsys": {"ids": rng.integers(0, 9, (n, 2))}}[plugin]  # fmt: skip
+    codes = 10 * (np.arange(n) % 25) + 1
+    asked = [
+        [
+            w
+            for w in _o2_load(_o2_npz(tmp_path, **X, y=y), *argv)[1].get("warnings", [])
+            if "--task" in w
+        ]
+        for y, argv in ((codes, ()), (codes, ("--task", "regression")), (rng.normal(size=n), ()))
+    ]
+    assert len(asked[0]) == 1 and "--task classification" in asked[0][0]
+    assert asked[1:] == [[], []]  # not when the user chose, not for real numbers
+
+
+# --------------------------- BUG-279..293: exported packages, inference, the design pipeline
+
+
+def _acts_export(out, acts=("selu", "mish"), widths=(64, 64)):
+    """Packages of RealMLP networks for the data of `_tab_data`: (folders top1, top2)."""
+    from dlnet import zoo
+    from dlnet.zoo import families
+
+    data = _tab_data()
+    cands = []
+    for act, width in zip(acts, widths, strict=True):
+        c = {"family": "realmlp", "width": width, "depth": 2, "dropout": 0.0, "act": act,
+             "lr": 1e-2, "wd": 1e-4, "batch": 32}  # fmt: skip
+        families.complete(c, "tabular", (4,), 2)
+        cands.append({**c, "params": families.count_params(c)})
+    res = search.run_search(data, cands, time.time() + 600, len(acts), zoo.build_model, rungs=(1,),
+                            seeds=1, log=lambda *_: None)  # fmt: skip
+    ref = [{"name": "m", "seconds": 0, "va": {"score": 0.5},
+            "te": {"score": 0.5, "accuracy": 0.5, "balanced_accuracy": 0.5}}]  # fmt: skip
+    chosen = search.select_topk(res, len(acts))
+    export.export(out, plugins.get_plugin("tabular"), data, {"n_features": 4}, chosen, ref, 0)
+    return sorted(p for p in out.glob("top[0-9]_realmlp"))
+
+
+def _random_weights(pkg):
+    """model.pt and preprocess.json as train.py leaves them; returns the package's own network."""
+    from dlnet import standalone
+
+    cfg = json.loads((pkg / "config.yaml").read_text())
+    torch.manual_seed(7)
+    model = standalone.load((pkg / "model.py").read_text()).build_model().eval()
+    torch.save(model.state_dict(), pkg / "model.pt")
+    (pkg / "preprocess.json").write_text(json.dumps({"task": cfg["task"], "classes": [0, 1]}))
+    return model
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("widths", [(64, 64), (64, 128)])
+def test_bug_279_every_package_loads_its_own_network(tmp_path, monkeypatch, widths):
+    """Was: inference.load(top2) after inference.load(top1) took the network of top1 from
+    sys.modules["model"]: other predictions without a word when the weights had the same shapes, an
+    error when not; a file model.py in the current folder was taken for the network too."""
+    from dlnet import inference
+
+    pkgs = _acts_export(tmp_path / "o", widths=widths)
+    own = [_random_weights(p) for p in pkgs]
+    x = torch.randn(16, 4)
+    monkeypatch.delitem(sys.modules, "model", raising=False)
+    (tmp_path / "model.py").write_text("raise RuntimeError('a file of the user')\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "path", ["", *sys.path])
+    loaded = [inference.load(p.relative_to(tmp_path))[0] for p in pkgs]
+    for mine, theirs in zip(loaded, own, strict=True):
+        torch.testing.assert_close(mine(x), theirs(x), rtol=0, atol=0)
+    assert not torch.equal(loaded[0](x), loaded[1](x))
+    assert sys.path[0] == "" and sys.path.count(str(pkgs[1])) == 1  # its helper files are found
+    inference.load(pkgs[1])
+    assert sys.path.count(str(pkgs[1])) == 1 and "model" not in sys.modules
+
+
+@pytest.mark.regression
+def test_bug_279_packages_with_a_zoo_folder_load_their_own_zoo(tmp_path):
+    """The layout with zoo/ next to model.py: each package builds from its own zoo/, in a Python
+    without DLNet."""
+    import shutil
+    import subprocess
+
+    from dlnet import inference, manifest
+
+    pkgs = []
+    for name, value in (("a", 1.0), ("b", 2.0)):
+        p = tmp_path / name
+        (p / "zoo").mkdir(parents=True)
+        shutil.copy(inference.__file__, p / "inference.py")
+        (p / "model.py").write_text("from zoo import build_model\n")
+        (p / "zoo" / "__init__.py").write_text("from .net import build_model\n")
+        (p / "zoo" / "net.py").write_text(
+            "import torch\nclass Net(torch.nn.Module):\n"
+            f"    def forward(self, x):\n        return x * {value}\n"
+            "def build_model(arch, i, o):\n    return Net()\n"
+        )
+        (p / "config.yaml").write_text('{"arch": {}, "in_dim": 1, "out_dim": 1}')
+        (p / "preprocess.json").write_text("{}")
+        torch.save({}, p / "model.pt")
+        manifest.seal(p)
+        pkgs.append(p)
+    code = (
+        "import sys, torch; sys.path.insert(0, sys.argv[1]); import inference\n"
+        "a, b = (inference.load(p)[0] for p in sys.argv[1:])\n"
+        "print(a(torch.ones(1)).item(), b(torch.ones(1)).item(), 'dlnet' in sys.modules)"
+    )
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    r = subprocess.run([sys.executable, "-c", code, *map(str, pkgs)], capture_output=True, text=True,
+                       cwd=tmp_path, env=env, timeout=120, check=False)  # fmt: skip
+    assert r.stdout.split() == ["1.0", "2.0", "False"], r.stderr[-800:]
+
+
+@pytest.mark.regression
+def test_bug_280_a_new_run_keeps_what_dlnet_did_not_write(tmp_path, capsys):
+    """Was: the next run into the same --out deleted every file and folder named top<digit>*_* and
+    everything inside reference/."""
+    out = tmp_path / "o"
+    _export_minimal(out)
+    pkg = next(out.glob("top1_*"))
+    mine = {"top10_genes.csv": "a", "top1_my_analysis/notes.txt": "b", "notes.txt": "c",
+            "top9_plot/x.png": "d", "reference/paper.pdf": "e"}  # fmt: skip
+    for name, text in mine.items():
+        (out / name).parent.mkdir(exist_ok=True)
+        (out / name).write_text(text)
+    (pkg / "model.pt").write_bytes(b"old weights")  # written by its train.py: part of the old run
+    capsys.readouterr()
+    _export_minimal(out)
+    said = capsys.readouterr().err
+    kept = {n.replace("reference/", "kept_reference/"): text for n, text in mine.items()}
+    assert {n: (out / n).read_text() for n in kept} == kept
+    assert "top10_genes.csv" in said and "top1_my_analysis" in said and "kept_reference" in said
+    assert not (pkg / "model.pt").exists() and (out / "reference" / "results.json").exists()
+    assert sorted(p.name for p in out.glob("kept_*")) == ["kept_reference"]
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("change", ["file", "code", "unsealed"])
+def test_bug_280_a_changed_package_is_renamed_not_deleted(tmp_path, capsys, change):
+    """A package with a file of the user, or with code somebody changed, is not proven to be DLNet's."""
+    from dlnet import manifest
+
+    out = tmp_path / "o"
+    for i in range(2):
+        _export_minimal(out)
+        pkg = next(out.glob("top1_*"))
+        if change == "file":
+            (pkg / "my_notes.md").write_text(f"mine {i}")
+        elif change == "code":
+            (pkg / "train.py").write_text(f"# mine {i}")
+        else:
+            (pkg / manifest.NAME).unlink()
+    capsys.readouterr()
+    _export_minimal(out)
+    assert f"kept_{pkg.name}_2" in capsys.readouterr().err
+    old = [out / f"kept_{pkg.name}", out / f"kept_{pkg.name}_2"]
+    assert all((p / "config.yaml").exists() for p in old)
+    if change != "unsealed":
+        name = {"file": "my_notes.md", "code": "train.py"}[change]
+        assert [(p / name).read_text()[-6:] for p in old] == ["mine 0", "mine 1"]
+    assert manifest.problems(pkg) == []
+
+
+@pytest.mark.regression
+def test_bug_280_an_interrupted_swap_is_cleaned_by_the_next_run(tmp_path, monkeypatch, capsys):
+    """The names of the packages survive in the marker of a swap that broke off; a folder of the user
+    that has the name of a new package is renamed."""
+    out = tmp_path / "o"
+    _export_minimal(out)
+    pkg = next(out.glob("top1_*"))
+    real = Path.replace
+
+    def broken(self, target):
+        if self.name == "leaderboard.json":
+            raise KeyboardInterrupt
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "replace", broken)
+    with pytest.raises(KeyboardInterrupt):
+        _export_minimal(out)
+    monkeypatch.undo()
+    assert not (out / "leaderboard.json").exists() and pkg.is_dir()
+    _export_minimal(out)
+    assert not list(out.glob("kept_*")) and (out / "leaderboard.json").exists()
+    # a board that does not name the package (damaged, or edited): the folder is not proven ours
+    (out / "leaderboard.json").write_text('{"top_k": [{"name": "../x"}, {"name": 3}, 5]}')
+    capsys.readouterr()
+    _export_minimal(out)
+    assert (out / f"kept_{pkg.name}" / "config.yaml").exists() and pkg.is_dir()
+    (out / "leaderboard.json").write_text("[broken")
+    _export_minimal(out)
+    assert (out / f"kept_{pkg.name}_2").is_dir()
+
+
+@pytest.mark.regression
+def test_bug_281_seeds_with_a_proxy_stage_that_ran_out_of_time(tmp_path, monkeypatch):
+    """Was: KeyError in _select_seeds when the proxy stage stopped after exactly --seeds candidates and
+    the selection kept others."""
+    from dlnet import design_run
+
+    def first_three(run):
+        for c in run.cands[:3]:
+            run.zc[id(c)] = {"synflow": 1.0, "params": float(c["params"])}
+
+    monkeypatch.setattr(design_run, "_score_proxies", first_three)
+    X, y = _tab_xy(160, 0)
+    rows = [",".join(f"{v:.5f}" for v in r) + f",{k}" for r, k in zip(X, y, strict=True)]
+    (tmp_path / "t.csv").write_text("a,b,c,d,y\n" + "\n".join(rows))
+    argv = ["design", "--data", str(tmp_path / "t.csv"), "--target", "y", "--out", str(tmp_path / "o"),
+            "--budget", "30ep", "--seeds", "3", "--seed-order", "random", "--topk", "1", "--zoo", "2",
+            "--per-family", "1", "--evolve", "0", "--threads", "1", "--no-builtin-meta"]  # fmt: skip
+    assert cli.main(argv) == 0
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("rows", [1, 2])
+def test_bug_282_the_exported_graph_takes_any_number_of_samples(tmp_path, rows):
+    """Was: model.pt2 accepted only as many samples as the example input had (2, or 1)."""
+    from dlnet import inference
+
+    m = torch.nn.Sequential(torch.nn.Linear(4, 8), torch.nn.BatchNorm1d(8), torch.nn.Linear(8, 2)).eval()  # fmt: skip
+    inference.export(m, torch.randn(rows, 4), tmp_path / "m.pt2")
+    graph = torch.export.load(str(tmp_path / "m.pt2")).module()
+    for n in (1, 2, 5):
+        x = torch.randn(n, 4)
+        torch.testing.assert_close(graph(x), m(x))
+
+
+@pytest.mark.regression
+def test_bug_282_a_network_that_needs_a_fixed_batch_is_still_exported_and_says_so(tmp_path, capsys, monkeypatch):  # fmt: skip
+    from dlnet import inference
+
+    m, x = torch.nn.Linear(4, 2).eval(), torch.randn(3, 4)
+    real = torch.export.export
+
+    def fixed_only(model, args, dynamic_shapes=None):
+        if dynamic_shapes:
+            raise RuntimeError("the batch dimension was specialised")
+        return real(model, args)
+
+    monkeypatch.setattr(torch.export, "export", fixed_only)
+    inference.export(m, x, tmp_path / "m.pt2")
+    assert "exactly 3 sample(s)" in capsys.readouterr().out
+    graph = torch.export.load(str(tmp_path / "m.pt2")).module()
+    torch.testing.assert_close(graph(x), m(x))
+
+
+@pytest.mark.regression
+def test_bug_283_standalone_keeps_the_package_runnable(tmp_path, capsys):
+    """Was: `dlnet standalone PKG` rewrote model.py and removed zoo/ but left the old manifest: trials,
+    sweeps, dlnet_train and dlnet_predict refused the package."""
+    import shutil
+
+    from dlnet import manifest, standalone
+
+    pkg = _acts_export(tmp_path / "o", ("selu",), (64,))[0]
+    src = Path(standalone.__file__).parent
+
+    def old_layout(seal=True):
+        shutil.copy(src / "zoo_model.py", pkg / "model.py")
+        shutil.copytree(src / "zoo", pkg / "zoo", ignore=shutil.ignore_patterns("__pycache__"))
+        if seal:
+            manifest.seal(pkg)
+
+    old_layout()
+    assert cli.main(["standalone", str(pkg)]) == 0 and manifest.problems(pkg) == []
+    # code somebody changed stays reported: the command does not vouch for it
+    old_layout()
+    (pkg / "train.py").write_text("# changed\n")
+    assert cli.main(["standalone", str(pkg)]) == 0
+    assert "train.py was modified" in manifest.problems(pkg)
+    assert "not sealed again" in capsys.readouterr().out
+    # a package older than the manifests gets none by itself
+    old_layout(seal=False)
+    (pkg / manifest.NAME).unlink()
+    assert cli.main(["standalone", str(pkg)]) == 0 and not (pkg / manifest.NAME).exists()
+
+
+def _gan_file(path, shape=(40, 8, 8)):
+    np.savez(path, X=np.random.default_rng(0).normal(size=shape).astype("float32"))
+    return str(path)
+
+
+def _unfold_file(path):
+    r = np.random.default_rng(0)
+    A = r.normal(size=(20, 40)) / 20**0.5
+    X = r.normal(size=(300, 40)) * (r.random((300, 40)) < 0.1)
+    np.savez(path, A=A, X=X, Y=X @ A.T + 0.01 * r.normal(size=(300, 20)))
+    return str(path)
+
+
+def _small_run(tmp_path, command, *more):
+    """argv of a short `gan` / `unfold` run into tmp_path/o."""
+    data = (_gan_file if command == "gan" else _unfold_file)(tmp_path / "d.npz")
+    size = ["--candidates", "2"] if command == "gan" else ["--layers", "2,3"]
+    return [command, "--data", data, "--out", str(tmp_path / "o"), "--epochs", "1", "--seeds", "1",
+            "--topk", "2", *size, *more]  # fmt: skip
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("command", ["gan", "unfold"])
+def test_bug_285_a_failed_write_keeps_the_old_result(tmp_path, monkeypatch, capsys, command):
+    """Was: gan and unfold deleted the old result first and wrote straight into --out; a full disk
+    left half a folder that the next run refused as "not a DLNet output"."""
+    import errno
+    import shutil
+
+    argv, out = _small_run(tmp_path, command), tmp_path / "o"
+    assert cli.main(argv) == 0
+    before = (out / "leaderboard.json").read_text()
+    names = sorted(p.name for p in out.iterdir())
+    (out / "top1_mine").mkdir()
+
+    def full(*a, **k):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(shutil, "copy", full)
+    with pytest.raises(CliError, match=r"cannot write .*[/\\]o: No space left") as e:
+        cli.main(argv)
+    monkeypatch.undo()
+    assert e.value.error_id == "E-DISK-WRITE"
+    assert (out / "leaderboard.json").read_text() == before
+    assert sorted(p.name for p in out.iterdir()) == sorted([*names, "top1_mine"])
+    assert cli.main([*argv, "--topk", "1"]) == 0  # the packages of the last run are replaced
+    left = sorted(p.name for p in out.glob("*top*_*"))
+    assert len(left) == 2 and "top1_mine" in left, left
+
+
+@pytest.mark.regression
+def test_bug_287_gan_refuses_images_that_are_not_square(tmp_path):
+    """Was: a RuntimeError traceback of torch.cat in mmd2 after the first training."""
+    argv = _small_run(tmp_path, "gan")
+    _gan_file(tmp_path / "d.npz", (40, 16, 8))
+    with pytest.raises(CliError, match=r"16 x 8.*square") as e:
+        cli.main(argv)
+    assert e.value.error_id == "E-GAN-SIZE" and not (tmp_path / "o").exists()
+    _gan_file(tmp_path / "d.npz", (40, 16, 16, 1))
+    assert cli.main(argv) == 0
+
+
+@pytest.mark.regression
+def test_bug_288_gan_and_unfold_packages_run_from_any_folder(tmp_path):
+    """Was: train.py and sample.py opened config.yaml of the current folder, and the tests of a GAN
+    package did not find `model` (BUG-027 fixed the other packages)."""
+    import subprocess
+
+    away = tmp_path / "elsewhere"
+    away.mkdir()
+
+    def run(*args):
+        return subprocess.run([sys.executable, *map(str, args)], cwd=away, capture_output=True,
+                              text=True, timeout=300, check=False)  # fmt: skip
+
+    pkgs, rc = {}, {}
+    for command, script in (("gan", "sample.py"), ("unfold", None)):
+        work = tmp_path / command
+        work.mkdir()
+        argv = _small_run(work, command)
+        assert cli.main(argv) == 0
+        pkg = pkgs[command] = next((work / "o").glob("top1_*"))
+        rc[command, "tests"] = run("-m", "pytest", "-q", "-p", "no:cacheprovider", pkg / "tests")
+        rc[command, "train"] = run(pkg / "train.py", "--data", argv[2], "--epochs", "1")
+        if script:
+            rc[command, script] = run(pkg / script, "--n", "3")
+    assert {k: r.stderr[-300:] for k, r in rc.items() if r.returncode} == {}
+    assert [p.name for p in away.iterdir()] == ["samples.npy"]  # weights go into the package
+    assert len(np.load(away / "samples.npy")) == 3
+
+
+@pytest.mark.regression
+def test_bug_289_no_win_is_declared_from_one_seed(tmp_path, monkeypatch):
+    """Was: the spread of one seed is 0, so any margin was a win in `unfold` and `gan`."""
+    from dlnet import gan_run, unfold
+
+    # networks far better than the classical solvers (-30 dB against -1 dB)
+    monkeypatch.setattr(unfold.LISTA, "forward", lambda self, y: None)
+    monkeypatch.setattr(unfold, "nmse_db", lambda pred, x: -30.0 if pred is None else -1.0)
+    monkeypatch.setattr(unfold, "train_lista", lambda *a, **k: -30.0)
+    for command, row_key, key in (("unfold", "beats_iterative", "beats_iterative_at_every_K"),
+                                  ("gan", None, "beats_gaussian_fit")):  # fmt: skip
+        work = tmp_path / command
+        work.mkdir()
+        for seeds, wins in (("1", False), ("2", True)):
+            if command == "gan":
+                monkeypatch.setattr(gan_run, "mmd2", _scripted_mmd(int(seeds)))
+            assert cli.main(_small_run(work, command, "--seeds", seeds)) == 0
+            board = json.loads((work / "o" / "leaderboard.json").read_text())
+            assert board["verdict"][key] is wins and board["verdict"]["single_seed"] is (not wins)
+            assert board["verdict"]["indicative_win"] is (not wins)
+            if row_key:
+                assert {r[row_key] for r in board["top_k"]} == {wins}
+            md = (work / "o" / "leaderboard.md").read_text()
+            assert ("indicative, single seed" in md) is (not wins)
+
+
+def _scripted_mmd(seeds, candidates=2):
+    """mmd2 that gives every generator 0.1 and then the two baselines 1.0."""
+    calls = iter([0.1] * (seeds * candidates) + [1.0, 1.0])
+    return lambda x, y: next(calls)
+
+
+@pytest.mark.regression
+def test_bug_291_wrong_option_values_end_in_one_line_before_the_data_is_read(tmp_path):
+    """Was: tracebacks for --target-cost abc, --extra-specs with broken JSON or no list, and --out that
+    is a file; the first three only after the reference and proxy stages."""
+    files = {"broken.json": '[{"op": "seq"', "dict.json": '{"op": "seq", "body": []}',
+             "numbers.json": "[1, 2]", "a_file": "x", "empty.csv": "a,y\n"}  # fmt: skip
+    for name, text in files.items():
+        (tmp_path / name).write_text(text)
+    base = ["design", "--data", str(tmp_path / "empty.csv"), "--target", "y"]
+    out = ["--out", str(tmp_path / "o")]
+    for extra, said in (
+        ([*out, "--objective", "balanced", "--target-cost", "abc"], "bad --target-cost 'abc'"),
+        ([*out, "--extra-specs", str(tmp_path / "broken.json")], "broken.json: not valid JSON"),
+        ([*out, "--extra-specs", str(tmp_path / "dict.json")], "a JSON list of zoo specs"),
+        ([*out, "--extra-specs", str(tmp_path / "numbers.json")], "a JSON list of zoo specs"),
+        (["--out", str(tmp_path / "a_file")], "a_file is a file"),
+    ):
+        with pytest.raises(CliError, match=re.escape(said)) as e:
+            cli.main([*base, *extra])
+        assert e.value.error_id == "E-OPTION-VALUE"
+    for command in ("gan", "unfold"):
+        with pytest.raises(CliError, match="a_file is a file"):
+            cli.main([command, "--data", "x.npz", "--out", str(tmp_path / "a_file")])
+
+
+@pytest.mark.regression
+def test_bug_291_a_list_of_specs_is_still_added(tmp_path, capsys):
+    X, y = _tab_xy(160, 0)
+    rows = [",".join(f"{v:.5f}" for v in r) + f",{k}" for r, k in zip(X, y, strict=True)]
+    (tmp_path / "t.csv").write_text("a,b,c,d,y\n" + "\n".join(rows))
+    spec = {"op": "seq", "body": [{"op": "mlp_block", "out": 32}]}
+    (tmp_path / "s.json").write_text(json.dumps([spec]))
+    argv = ["design", "--data", str(tmp_path / "t.csv"), "--target", "y", "--out", str(tmp_path / "o"),
+            "--budget", "20ep", "--extra-specs", str(tmp_path / "s.json"), "--topk", "1", "--zoo", "0",
+            "--per-family", "1", "--evolve", "0", "--threads", "1", "--no-proxies", "--no-builtin-meta",
+            "--objective", "balanced", "--target-cost", "2k"]  # fmt: skip
+    assert cli.main(argv) == 0
+    assert re.search(r"\[extra\] \d valid architectures", capsys.readouterr().err)
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    ("val", "test", "warns"),
+    [
+        ({"rmse": 233.7, "score": -233.7}, {"rmse": 234.1, "score": -234.1}, False),
+        ({"rmse": 0.010, "score": -0.010}, {"rmse": 0.019, "score": -0.019}, True),
+        ({"psnr": 40.0, "score": 40.0}, {"psnr": 39.8, "score": 39.8}, False),
+        ({"mse": 1.0, "score": -1.0}, {"mse": 2.0, "score": -2.0}, True),
+        ({"accuracy": 0.90, "score": 0.90}, {"accuracy": 0.87, "score": 0.87}, False),
+        ({"accuracy": 0.90, "score": 0.90}, {"accuracy": 0.80, "score": 0.80}, True),
+    ],
+)
+def test_bug_292_the_trial_report_judges_a_gap_in_the_unit_of_the_metric(val, test, warns):
+    """Was: RMSE 233.7 against 234.1 "differ by more than 0.05: the split is small or the model is
+    tuned to the validation split"; an RMSE of 0.010 against 0.019 was not mentioned."""
+    from dlnet import report
+
+    t = {"status": "succeeded", "hparams": {"epochs": 1}, "final": {"val": val, "test": test}}
+    obs = report.observations(t, [{"epoch": 1, "train_loss": 1.0, "val": val["score"]}], None)
+    assert any("tuned to the validation split" in o for o in obs) is warns
+
+
+@pytest.mark.regression
+def test_bug_293_the_steps_of_a_diffusion_package_are_checked(monkeypatch):
+    """Was: predict.py --steps 0 sampled with the designed number without a word; -1 and 5000 ended in
+    a traceback."""
+    from dlnet import diffusion, inference
+
+    monkeypatch.setitem(sys.modules, "diffusion", diffusion)
+    meta = {"diffusion": {"steps": 5, "timesteps": 1000}}
+    for steps in (0, -1, 1001):
+        with pytest.raises(SystemExit, match=rf"--steps {steps}: .* 1 to 1000"):
+            inference.diffusion_steps(meta, steps)
+    assert [inference.diffusion_steps(meta, s) for s in (None, 1, 1000)] == [5, 1, 1000]
+
+
+def _fusion_argv(tmp_path, *more):
+    yy, xx = np.mgrid[:64, :64]
+    cube = np.stack([0.5 + 0.4 * np.sin(xx / (5 + b)) * np.cos(yy / 7) for b in range(8)], -1)
+    np.save(tmp_path / "c.npy", cube.astype("float32"))
+    return ["design", "--data", str(tmp_path / "c.npy"), "--plugin", "hsi_sr", "--task", "fusion",
+            "--sr-patch", "8", "--out", str(tmp_path / "o"), "--budget", "6ep", "--no-proxies",
+            "--topk", "1", "--per-family", "1", "--evolve", "0", "--threads", "1", *more]  # fmt: skip
+
+
+@pytest.mark.regression
+def test_bug_284_the_size_limits_hold_for_fusion(tmp_path):
+    """Was: --max-params / --max-flops / --max-vram and --extra-specs were ignored without a word for
+    --task fusion, and the leaderboard had no FLOPs."""
+    for limit in (["--max-params", "100"], ["--max-flops", "10"], ["--max-vram", "0.0001"]):
+        with pytest.raises(CliError, match=f"none fits {limit[0]}") as e:
+            cli.main(_fusion_argv(tmp_path, *limit))
+        assert e.value.error_id == "E-NO-CANDIDATE-LIMITS"
+    (tmp_path / "s.json").write_text('[{"op": "seq", "body": []}]')
+    with pytest.raises(CliError, match="--task fusion"):
+        cli.main(_fusion_argv(tmp_path, "--extra-specs", str(tmp_path / "s.json")))
+    assert cli.main(_fusion_argv(tmp_path, "--max-params", "1M", "--max-flops", "10G")) == 0
+    row = json.loads((tmp_path / "o" / "leaderboard.json").read_text())["top_k"][0]
+    assert 0 < row["params"] <= 1e6 and 0 < row["flops"] <= 1e10 and row["vram_mb"] > 0
+
+
+@pytest.mark.regression
+def test_bug_286_a_npy_cube_is_read_whatever_the_training_array_was_called(tmp_path, monkeypatch):
+    """Was: a package trained with --cube-key a refused `predict.py --data cube.npy` ("array 'a' not
+    found (has ['array'])"), the command of the user guide."""
+    from dlnet import hsi_sr_data, inference
+
+    monkeypatch.setitem(sys.modules, "hsi_sr_data", hsi_sr_data)
+    monkeypatch.setitem(sys.modules, "hsi_data", hsi_data)
+    cube = np.random.default_rng(0).random((16, 16, 4)).astype("float32")
+    sr = hsi_sr_data.build(np.repeat(np.repeat(cube, 2, 0), 2, 1)[None], scale=2, patch=8)
+    hsi = {"type": "hsi", "patch": 3, "mean": [0.0] * 4, "std": [1.0] * 4, "scale": [1.0] * 4,
+           "components": np.eye(4).tolist()}  # fmt: skip
+    np.save(tmp_path / "x.npy", cube)
+    np.savez(tmp_path / "x.npz", a=cube, b=cube)
+    cfg = {"data": {"cube_key": "a"}}
+    for pre in (sr["preprocess"], hsi):
+        for name in ("x.npy", "x.npz"):
+            assert len(inference.prepare_input({"preprocess": pre}, cfg, str(tmp_path / name))) > 0
+        with pytest.raises(SystemExit, match="'c'"):  # a named array that is not there
+            inference.prepare_input({"preprocess": pre}, {"data": {"cube_key": "c"}}, str(tmp_path / "x.npz"))  # fmt: skip
+
+
+@pytest.mark.regression
+def test_bug_290_a_time_ordered_split_is_counted_once(tmp_path, capsys):
+    """Was: --cv-splits 2 on a series made the same split twice, called it "2 different splits" and
+    refused the verdict because "some test rows were used" (none were)."""
+    import argparse
+
+    from dlnet import design_run
+
+    np.savez(tmp_path / "s.npz", series=np.sin(np.arange(600) / 7).astype("float32"))
+    args = argparse.Namespace(
+        data=str(tmp_path / "s.npz"), seed=0, x_key=None, lookback=16, horizon=4
+    )
+    plugin = plugins.get_plugin("forecasting")
+    data = plugin.prepare(args)
+    folds, optimistic = design_run._build_folds(plugin, args, data, 3)
+    assert len(folds) == 1 and optimistic is False
+    assert any("--cv-splits 3 was not used" in w for w in data["warnings"])
+    assert capsys.readouterr().err.count("was not used") == 1
+
+
+@pytest.mark.regression
+def test_bug_282_onnx_gets_the_graph_for_any_number_of_samples(tmp_path, monkeypatch):
+    """Was: the .onnx file was fixed to the number of samples of the example input too."""
+    from dlnet import inference
+
+    m, seen = torch.nn.Linear(4, 2).eval(), []
+    monkeypatch.setattr(torch.onnx, "export", lambda prog, args, path, dynamo: seen.append(prog))
+    inference.export(m, torch.randn(2, 4), tmp_path / "m.onnx")
+    torch.testing.assert_close(seen[0].module()(torch.ones(5, 4)), m(torch.ones(5, 4)))

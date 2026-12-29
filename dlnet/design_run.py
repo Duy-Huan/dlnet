@@ -116,12 +116,21 @@ def _seconds_per_epoch(results) -> float:
     return float(sorted(xs)[len(xs) // 2]) if xs else 0.0
 
 
+def _same_split(a: dict, b: dict) -> bool:
+    import torch
+
+    return all(torch.is_tensor(d.get(k)) for d in (a, b) for k in ("Xtr", "Xva", "Xte")) and all(
+        torch.equal(a[k], b[k]) for k in ("Xtr", "Xva", "Xte", "ytr", "yva", "yte")
+    )
+
+
 def _build_folds(plugin, args, data, n_cv):
     """[data, extra splits...] and whether the test numbers are optimistic.
 
     Extra splits (split seed + i) share ONE held-out test set with fold 0 (core.fixed_test): they
     re-split only the train/validation rows, so no test row ever influences selection. A data type
-    whose splitter does not support that keeps independent splits and is flagged optimistic."""
+    whose splitter does not support that keeps independent splits and is flagged optimistic. One that
+    ignores the seed (a series is split in time order) has one split: it is not counted again (BUG-290)."""
     from . import core
 
     folds, optimistic = [data], False
@@ -135,6 +144,12 @@ def _build_folds(plugin, args, data, n_cv):
         except (ValueError, SystemExit) as e:
             log(f"[cv] split {i} skipped: {e}")
             continue
+        if _same_split(f, data):
+            note = (f"--cv-splits {n_cv} was not used: these data have one split, which does not depend on "
+                    "the seed (a series is split in time order); every score is from that split.")  # fmt: skip
+            log(f"[cv] {note}")
+            data["warnings"] = [*data.get("warnings", []), note]
+            break
         if (f["in_dim"], f["out_dim"]) == (data["in_dim"], data["out_dim"]):
             folds.append(f)
             optimistic = optimistic or core.FIXED_TEST_USED == used
@@ -196,22 +211,22 @@ def no_candidate_text(args, generated: list) -> str:
 
 
 def _apply_cost_model(plugin, data, cands, args):
-    """Measure params / FLOPs / VRAM of every candidate; drop the ones over the limits."""
+    """Measure params / FLOPs / VRAM of every candidate; drop the ones over the limits. Fusion and
+    diffusion networks are measured on their own packed input: the plugin's `zoo_input` is the one of
+    the free grammar, which fusion does not have (BUG-284)."""
     from .zoo import cost
 
     inp = plugin.zoo_input(data)
-    if inp is None:
-        return cands
     max_flops, max_vram = cost.parse_size(args.max_flops), cost.parse_size(args.max_vram)
+    max_params = cost.parse_size(args.max_params) or float("inf")
     kept, dropped = [], 0
     for c in cands:
         try:
-            dims = (
-                c["input"]["dims"] if c.get("diffusion") else inp[1]
-            )  # diffusion: the packed input
+            packed = inp is None or c.get("diffusion")
+            kind, dims = (c["input"]["kind"], c["input"]["dims"]) if packed else inp[:2]
             c.update(
                 cost.estimate(
-                    plugin.build_model, c, data["in_dim"], data["out_dim"], dims, kind=inp[0]
+                    plugin.build_model, c, data["in_dim"], data["out_dim"], dims, kind=kind
                 )
             )
             if c.get(
@@ -223,9 +238,12 @@ def _apply_cost_model(plugin, data, cands, args):
             log(f"[cost] {c['family']}: not costed ({type(e).__name__}: {str(e)[:60]})")
             kept.append(c)
             continue
-        if cost.within(
-            {**c, "flops": c.get("flops_sampling", c.get("flops"))}, max_flops, max_vram
-        ) and (not args.max_params or c.get("params", 0) <= cost.parse_size(args.max_params)):
+        if (
+            cost.within(
+                {**c, "flops": c.get("flops_sampling", c.get("flops"))}, max_flops, max_vram
+            )
+            and c.get("params", 0) <= max_params
+        ):
             kept.append(c)
         else:
             dropped += 1
@@ -404,6 +422,9 @@ def _load_and_profile(run: _Run) -> None:
     log(
         f"[load] task={data['task']} features={data['in_dim']} classes={data['out_dim']} seed={args.seed}"
     )
+    if run.extra_specs and plugin.zoo_input(data) is None:
+        raise CliError("--extra-specs: these networks take two images (--task fusion); specs of the zoo "
+                       "grammar cannot be added to them", error_id="E-OPTION-VALUE")  # fmt: skip
     run.prof = plugin.profile(data)
     shown = {k: v for k, v in run.prof.items() if k not in ("task",)}
     log(f"[profile] {shown}")
@@ -416,7 +437,7 @@ def _load_and_profile(run: _Run) -> None:
 
     n_cv = args.cv_splits or plugin.default_cv_splits(args)
     run.folds, run.test_optimistic = _build_folds(plugin, args, data, n_cv)
-    if n_cv > 1:
+    if len(run.folds) > 1:
         log(f"[cv] ranking finalists on {len(run.folds)} different splits")
     if run.test_optimistic and len(run.folds) > 1:
         log(
@@ -569,7 +590,7 @@ def _select_seeds(run: _Run) -> None:
     args, data, prof = run.args, run.data, run.prof
     clock.stage("seed_selection")
     run.zinp = run.plugin.zoo_input(data)
-    if run.extra_specs and run.zinp:
+    if run.extra_specs:
         _add_extra_specs(run)
     _ask_advisor(run)
     sur = _surrogate_ranking(run)
