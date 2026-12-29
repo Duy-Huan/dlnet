@@ -274,6 +274,9 @@ def _check(check: str, subject: str, status: str, detail: str = "", rule: str = 
 # ------------------------------------------------------------------ running things
 
 
+_PATH_GUARD = ["-P"] if sys.version_info >= (3, 11) else []  # drop cwd from sys.path (BUG-324)
+
+
 def child_env(extra: dict | None = None) -> dict:
     """The environment of a re-run: one CPU thread, no tracking, nothing left over from a pack run."""
     env = {k: v for k, v in os.environ.items() if k not in CLEAN}
@@ -695,8 +698,9 @@ def probe_env(device: str) -> dict:
         " 'gpu': torch.cuda.get_device_name(d) if d.type == 'cuda' else None}))"
     )
     proc = subprocess.run(
-        [sys.executable, "-c", code, device],
+        [sys.executable, *_PATH_GUARD, "-c", code, device],
         env=child_env(),
+        cwd=tempfile.gettempdir(),  # not the workspace: a planted torch.py must not be imported (BUG-324)
         capture_output=True,
         text=True,
         errors="replace",
@@ -857,7 +861,12 @@ def compare_replay(rep: dict, got: dict) -> list[dict]:
 def _no_dlnet() -> bool:
     if getattr(sys, "frozen", False):  # the installed program is DLNet
         return False
-    proc = subprocess.run([sys.executable, "-c", "import dlnet"], capture_output=True, check=False)
+    proc = subprocess.run(
+        [sys.executable, *_PATH_GUARD, "-c", "import dlnet"],
+        cwd=tempfile.gettempdir(),
+        capture_output=True,
+        check=False,
+    )  # BUG-324
     return proc.returncode != 0
 
 

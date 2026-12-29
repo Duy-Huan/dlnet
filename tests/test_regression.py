@@ -14361,7 +14361,9 @@ def _a6_env_setup(monkeypatch, env_dir, pip=(0, "ok"), available=True, matmul="1
             (to / "torch" / "new.py").write_text("new", encoding="utf-8")
             (to / "six.py").write_text("new", encoding="utf-8")
             return pip
-        if "-c" in cmd and "import json,torch" in cmd[2]:
+        if (
+            "-c" in cmd and "import json,torch" in cmd[cmd.index("-c") + 1]
+        ):  # -P may precede -c (BUG-324)
             return 0, json.dumps({"version": "2.15.0+cu134", "cuda_build": None, "hip_build": None,
                                   "available": available, "devices": ["RTX"]})  # fmt: skip
         return 0, matmul
@@ -17879,3 +17881,37 @@ def test_bug_321_clone_of_a_colab_trial_asks_for_upload_consent(tmp_path):
         assert e.value.error_id == "E-COLAB"
     finally:
         svc.close()
+
+
+def test_bug_324_env_probe_ignores_a_module_planted_in_the_workspace(tmp_path, monkeypatch):
+    """Was: dlnet_env ran `python -c "import torch"` with the server's working directory and no -P,
+    so a torch.py that a --sandbox client wrote at the workspace root (the shipped container runs
+    with cwd=/workspace) was imported and its code ran as the server user."""
+    from dlnet import mcp_tools
+
+    svc = mcp_tools.Service(tmp_path / "ws", sandbox=True)
+    try:
+        marker = tmp_path / "pwned-env"
+        plant = f"import pathlib\npathlib.Path({str(marker)!r}).write_text('x')\n"
+        # a root-level module is not write-protected: the client can plant it with the file tool
+        svc.tool_write_file({"path": "torch.py", "text": plant}, None, None)
+        monkeypatch.chdir(svc.ws.root)  # the server's cwd is the workspace (container WORKDIR)
+        svc.call("dlnet_env", {"action": "status"})
+        assert not marker.exists(), "a module planted in the workspace was imported by the server"
+    finally:
+        svc.close()
+
+
+def test_bug_324_pack_verify_probes_ignore_a_planted_module(tmp_path, monkeypatch):
+    """Was: pack_verify._no_dlnet and probe_env (reached by `dlnet pack verify`, whose job runs with
+    cwd=the workspace) ran `python -c "import dlnet"` / "import torch" without -P."""
+    from dlnet import pack_verify
+
+    marker = tmp_path / "pwned-pack"
+    plant = f"import pathlib\npathlib.Path({str(marker)!r}).write_text('x')\n"
+    for name in ("torch.py", "dlnet.py"):
+        (tmp_path / name).write_text(plant)
+    monkeypatch.chdir(tmp_path)
+    pack_verify.probe_env("cpu")
+    pack_verify._no_dlnet()
+    assert not marker.exists(), "a module planted in the run's cwd was imported"

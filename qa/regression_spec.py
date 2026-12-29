@@ -1157,6 +1157,10 @@ SPEC: dict[str, tuple[str, object]] = {
         "reason",
         "found by the 2.19.1 bug hunt in dlnet/mcp_tools_lab.py; no row on the installed product covers it yet, unit test in test_regression.py",
     ),
+    "BUG-324": (
+        "reason",
+        "found by the 2.19.2 merge-review hunt in dlnet/envsetup.py, dlnet/pack_verify.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
     "BUG-323": (
         "reason",
         "found by the 2.19.1 bug hunt in dlnet/gitops/repo.py, dlnet/exp/mergetree.py, dlnet/project/runinfo.py; no row on the installed product covers it yet, unit test in test_regression.py",
