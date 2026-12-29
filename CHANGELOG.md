@@ -44,6 +44,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - `--cv-splits` on a forecasting series uses the one time-ordered split and says so; it counted the same split several times and called the test optimistic (BUG-290).
 - One-line messages for a wrong `--target-cost`, `--extra-specs` file, an `--out` that is a file (BUG-291) and `predict.py --steps` of a diffusion package, where 0 was taken for the default (BUG-293).
 - The trial report compares validation and test RMSE, MSE and PSNR relative to their size; it warned about 233.7 against 234.1 (BUG-292).
+- `dlnet paper build` and exported packages write a layer that is used several times (`share`) once, so its weights stay tied; every card with a shared layer was refused (BUG-319).
 
 ## [2.19.1] - 2026-12-27
 

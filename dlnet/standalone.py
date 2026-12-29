@@ -283,8 +283,19 @@ def _torch_name(obj):
 
 
 class Writer:
+    """Network -> expression. A module with weights that is used more than once (`share` of a graph node)
+    becomes a variable, so it stays one module (BUG-319); `setup` holds those lines."""
+
     def __init__(self, collector):
         self.c = collector
+        self.uses: dict[int, int] = {}  # id of a module -> times it is written
+        self.names: dict[int, str] | None = None  # None while `write` counts
+        self.setup: list[str] = []
+
+    def write(self, model) -> str:
+        self.expr(model, 1)
+        self.names = {}
+        return self.expr(model, 1)
 
     def expr(self, v, depth=0):
         if isinstance(v, nn.Module):
@@ -325,6 +336,18 @@ class Writer:
         return head + "\n" + "".join(f"{pad}{p},\n" for p in parts) + "    " * depth + tail
 
     def module(self, m, depth):
+        if self.names is None:
+            self.uses[id(m)] = self.uses.get(id(m), 0) + 1
+            return "" if self.uses[id(m)] > 1 else self._module(m, depth)
+        if self.uses[id(m)] < 2 or not m.state_dict():
+            return self._module(m, depth)
+        if id(m) not in self.names:
+            text = self._module(m, 1)  # shared modules inside it come first
+            self.names[id(m)] = f"shared_{len(self.names) + 1}"
+            self.setup.append(f"    {self.names[id(m)]} = {text}\n")
+        return self.names[id(m)]
+
+    def _module(self, m, depth):
         cls = type(m)
         if (
             cls in CONTAINERS
@@ -393,8 +416,10 @@ def source(cfg: dict, out_dim=None, title: str | None = None) -> str:
     col = Collector()
     col._import("import torch", "torch")
     col._import("from torch import nn", "nn")
-    expr = Writer(col).expr(model, 1)
-    if "OrderedDict(" in expr:
+    writer = Writer(col)
+    expr = writer.write(model)
+    setup = "".join(writer.setup)
+    if "OrderedDict(" in setup + expr:
         col._import("from collections import OrderedDict", "OrderedDict")
     kind, dims = cfg["input"]["kind"], tuple(cfg["input"]["dims"])
     model.eval()
@@ -422,7 +447,7 @@ def source(cfg: dict, out_dim=None, title: str | None = None) -> str:
     build = (
         "def build_model(*_unused) -> nn.Module:\n"
         '    """The network. Arguments are ignored (older train.py passes arch, in_dim, out_dim)."""\n'
-        f"    return {expr}\n"
+        f"{setup}    return {expr}\n"
     )
     return f"{head}\n{imports}\n\n\n{body}\n\n\n{build}{FOOTER}"
 
@@ -450,6 +475,15 @@ def _batch(kind, dims, n=2):
     return x
 
 
+def _spread_limit(n: int) -> float:
+    """How far the standard deviations of two random draws of `n` values may differ, as a factor: at
+    least 2; more for a few values, where the ratio of the variances follows the F distribution with
+    (n - 1, n - 1) degrees of freedom (chance 1e-6 for normal values, less for uniform ones)."""
+    from scipy.stats import f
+
+    return max(2.0, math.sqrt(float(f.isf(1e-6, n - 1, n - 1))))
+
+
 def verify(text: str, cfg: dict, out_dim=None) -> str:
     """Compare the standalone source with the zoo model. Returns "identical" (same seed gives the
     same weights) or "equivalent" (same structure, constants and outputs; random draws in another
@@ -475,8 +509,10 @@ def verify(text: str, cfg: dict, out_dim=None) -> str:
             const = x.numel() < 2 or bool((x == x.flatten()[0]).all())
             if const and not torch.equal(a[k], b[k]):
                 raise Unsupported(f"initial value of {k} differs")
-            if not const and not (0.5 < float(y.std() / x.std().clamp_min(1e-12)) < 2.0):
-                raise Unsupported(f"initial spread of {k} differs")
+            if not const:
+                ratio, limit = float(y.std() / x.std().clamp_min(1e-12)), _spread_limit(x.numel())
+                if not 1 / limit < ratio < limit:
+                    raise Unsupported(f"initial spread of {k} differs")
         new.load_state_dict(a)
     kind, dims = cfg["input"]["kind"], tuple(cfg["input"]["dims"])
     x = _batch(kind, dims)

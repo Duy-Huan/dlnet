@@ -9808,7 +9808,9 @@ def test_bug_127_a_comparison_without_a_finite_test_score_says_so(monkeypatch):
 
     monkeypatch.setattr(search, "eval_runs", runs)
     monkeypatch.setattr(
-        search, "_new_trainer", lambda *a: types.SimpleNamespace(epochs_done=0, eval_cost=lambda s="va": 0.0)
+        search,
+        "_new_trainer",
+        lambda *a: types.SimpleNamespace(epochs_done=0, eval_cost=lambda s="va": 0.0),
     )
     rows = [{"cfg": {"family": f, "flops": 1, **d}, "epochs": 4, "val_mean": 30.0}
             for f, d in (("d", {"diffusion": {"steps": 2}}), ("b", {}))]  # fmt: skip
@@ -9852,7 +9854,9 @@ def test_bug_128_the_noise_of_a_macro_f1():
     for _ in range(1500):
         p = np.zeros_like(y)
         for k, n in enumerate((8, 20, 150)):  # recall 0.7 and, on average, as many false alarms
-            p[:, k] = np.where(y[:, k], rng.random(300) < 0.7, rng.random(300) < 0.3 * n / (300 - n))
+            p[:, k] = np.where(
+                y[:, k], rng.random(300) < 0.7, rng.random(300) < 0.3 * n / (300 - n)
+            )
         scores.append(f1_score(y, p, average="macro", zero_division=0))
     got = search.sampling_noise(float(np.mean(scores)), "f1_macro", 300, y)
     assert 0.8 < got / np.std(scores) < 1.35
@@ -10100,7 +10104,9 @@ def test_bug_143_statistics_of_a_long_table_are_exact():
     mean, std = X[tr].astype(np.float64).mean(0), X[tr].astype(np.float64).std(0)
     p = d["preprocess"]
     assert np.allclose(p["std"], std, rtol=1e-4) and np.allclose(p["mean"], mean, atol=0.02)
-    assert np.allclose(d["y_std"], 2 * std, rtol=1e-4) and np.allclose(d["y_mean"], 2 * mean, atol=0.04)
+    assert np.allclose(d["y_std"], 2 * std, rtol=1e-4) and np.allclose(
+        d["y_mean"], 2 * mean, atol=0.04
+    )
     for Z, axis in ((X, 0), (X, None), (X, (0, 1)), (X.T[:, :9], 1)):  # any axes, the type is kept
         for keep in (False, True):
             got = core.spread(Z, axis, keep)
@@ -10121,7 +10127,9 @@ def test_bug_144_the_metric_does_not_depend_on_the_class_code():
     assert core.prepare(X[:99], last[:99], "classification")["primary"] == "accuracy"
 
 
-@pytest.mark.parametrize("metric", ["accuracy", "balanced_accuracy", "f1_macro", "auroc", "average_precision"])
+@pytest.mark.parametrize(
+    "metric", ["accuracy", "balanced_accuracy", "f1_macro", "auroc", "average_precision"]
+)
 def test_bug_153_the_profile_uses_the_noise_formula_of_the_ranking(metric):
     """Was: BUG-109 gave the ranking a formula for these metrics; the profile still said there is none."""
     import types
@@ -11358,3 +11366,56 @@ def test_bug_282_onnx_gets_the_graph_for_any_number_of_samples(tmp_path, monkeyp
     monkeypatch.setattr(torch.onnx, "export", lambda prog, args, path, dynamo: seen.append(prog))
     inference.export(m, torch.randn(2, 4), tmp_path / "m.onnx")
     torch.testing.assert_close(seen[0].module()(torch.ones(5, 4)), m(torch.ones(5, 4)))
+
+
+def _shared_cfg(kind="vec", dims=(8,)):
+    """A graph whose layer `a` is used three times, once inside a nested shared block."""
+    inner = {"op": "seq", "body": [{"op": "linear", "out": 8, "bias": True}, {"op": "act", "act": "gelu"}]}  # fmt: skip
+    spec = {"op": "graph", "nodes": [
+        {"id": "a", **inner},
+        {"id": "b", "from": "a", "share": "a", **inner},
+        {"id": "c", "from": "b", "share": "a", **inner},
+        {"id": "d", "from": "c", "op": "linear", "out": 8, "bias": True},
+    ], "out": "d"}  # fmt: skip
+    return {"spec": spec, "input": {"kind": kind, "dims": list(dims)}, "head": "cls", "out_dim": 3,
+            "dropout": 0.0}  # fmt: skip
+
+
+@pytest.mark.regression
+def test_bug_319_a_shared_layer_stays_one_layer_in_the_standalone_source():
+    """Was: a module used by several graph nodes (`share`) was written once per use, so its weights were
+    no longer tied; the check refused the network ("trains other parameters")."""
+    from dlnet import standalone, zoo
+
+    cfg = _shared_cfg()
+    text, _ = standalone.verified_source(cfg)
+    net, ref = standalone.load(text).build_model(), zoo.build_model(cfg)
+    count = lambda m: sum(p.numel() for p in m.parameters())
+    assert count(net) == count(ref) and text.count("shared_1 = ") == 1
+    net.load_state_dict(ref.state_dict())
+    x = torch.randn(6, 8)
+    torch.testing.assert_close(net(x), ref(x))
+    for m in (net, ref):
+        opt = torch.optim.SGD(m.parameters(), lr=0.1)
+        m(x).square().sum().backward()
+        opt.step()
+    torch.testing.assert_close(net(x), ref(x))  # trained the same way
+    tied = [v for k, v in net.state_dict().items() if k.endswith("weight") and v.shape == (8, 8)]
+    assert len(tied) == 4 and sum(torch.equal(tied[0], t) for t in tied) == 3
+
+
+@pytest.mark.regression
+def test_bug_319_the_spread_of_a_few_first_weights_is_not_judged_by_a_factor_of_two():
+    """Was: two draws of a bias with 3 values often differ by more than a factor 2 in their spread, and
+    the standalone source of such a network was refused by chance."""
+    from dlnet import standalone
+
+    rng = np.random.default_rng(0)
+    for n in (3, 5, 20):
+        a, b = (rng.normal(size=(20000, n)).std(1, ddof=1) for _ in range(2))
+        limit = standalone._spread_limit(n)
+        assert ((a / b < limit) & (b / a < limit)).mean() > 0.9998
+    assert standalone._spread_limit(3) == pytest.approx(
+        1000, rel=0.01
+    )  # F(2, 2): sf(x) = 1 / (1 + x)
+    assert standalone._spread_limit(1000) == 2.0  # many values: as before
