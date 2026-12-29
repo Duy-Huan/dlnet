@@ -67,7 +67,7 @@ def _row(v: dict) -> dict:
     keys = ("id", "change", "path", "op", "text", "plain_op", "why", "status", "reason", "params",
             "flops")  # fmt: skip
     return {**{k: v.get(k) for k in keys}, "verdict": None, "words": "", "n": 0, "seeds": [],
-            "n_failed": 0, "val_mean": None, "diff": None, "sd_diff": None, "g": None, "p": None,
+            "n_failed": 0, "failed_seeds": {}, "val_mean": None, "diff": None, "sd_diff": None, "g": None, "p": None,
             "p_adj": None, "noise": None, "test_mean": None, "test_diff": None}  # fmt: skip
 
 
@@ -81,7 +81,7 @@ def _compare(row: dict, got: dict, orig: dict) -> None:
     res = stats.paired(a, b)
     sd = float(np.std(a - b, ddof=1))
     g = None
-    if sd > 1e-9 * max(1.0, abs(res["diff"])):
+    if res["t"] is not None:  # there is a spread to divide by (the tie rule of `stats.paired`)
         g = res["diff"] / sd * (1 - 3 / (4 * (len(both) - 1) - 1))
     ta = [got[s]["test"] for s in both if got[s].get("test") is not None]
     tb = [orig[s]["test"] for s in both if orig[s].get("test") is not None]
@@ -122,7 +122,7 @@ def analyze(variants: list[dict], runs: dict, failed: dict, seeds: list[int]) ->
             r["verdict"] = SKIPPED[v["status"]]
             continue
         got, bad = runs.get(v["id"], {}), failed.get(v["id"], {})
-        r["n_failed"] = len(bad)
+        r["n_failed"], r["failed_seeds"] = len(bad), dict(bad)
         _compare(r, got, orig)
         if not got and bad:
             r["verdict"], r["reason"] = "failed", next(iter(bad.values()))
@@ -132,8 +132,7 @@ def analyze(variants: list[dict], runs: dict, failed: dict, seeds: list[int]) ->
     for r, p_adj in zip(rows, adj, strict=True):
         r["p_adj"] = p_adj
         if r["diff"] is not None and r["p"] is None:
-            same = abs(r["diff"]) <= 1e-9 * max(1.0, abs(r["val_mean"]))
-            r["verdict"] = "identical scores" if same else "constant difference"
+            r["verdict"] = "identical scores" if r["diff"] == 0 else "constant difference"
         elif r["diff"] is not None:
             kind, why = gate.judge(r["diff"], r["p"], p_adj, r["noise"], symmetric=True)
             r["verdict"] = {"better": "higher", "worse": "lower", "tie": "not distinguishable"}[
@@ -254,14 +253,14 @@ def markdown(study: dict, res: dict) -> str:
         ),
         "",
         (
-            "| # | variant | change | mean val | diff to original | sd of diff | effect g | p (Holm) | "
+            "| # | variant | change | n | mean val | diff to original | sd of diff | effect g | p (Holm) | "
             "verdict | params | FLOPs | test (reported) |"
         ),
-        "|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for i, r in enumerate(res["ranking"], 1):
         head.append(
-            f"| {i} | {r['id']} | {_change(r)} | {_num(r['val_mean'])} | {_signed(r['diff'])} | "
+            f"| {i} | {r['id']} | {_change(r)} | {r['n']} | {_num(r['val_mean'])} | {_signed(r['diff'])} | "
             f"{_num(r['sd_diff'])} | {_signed(r['g'], 2)} | {_p(r['p_adj'])} | {r['verdict']} | "
             f"{count(r['params'])} | {count(r['flops'])} | {_num(r['test_mean'])} |"
         )
@@ -273,12 +272,32 @@ def markdown(study: dict, res: dict) -> str:
             f"| {r['id']} | {r['text']} | {r['verdict']} | {r['reason'] or r['words']} |"
             for r in rest
         ]
+    bad = [r for r in res["variants"] if r["failed_seeds"]]
+    if bad:
+        head += ["", "## Seeds that did not train", ""]
+        head += [
+            f"- {r['id']} ({_change(r)}): "
+            + "; ".join(f"seed {s}: {w}" for s, w in r["failed_seeds"].items())
+            for r in bad
+        ]
     head += ["", "## How to read this", ""] + [f"- {t}" for t in notes(study, res)]
     why = [r for r in res["variants"] if r["plain_op"] or r["change"] == "replace"]
     if why:
         head += ["", "## Replacements", ""]
         head += [f"- {r['id']}: {r['text']}. {r['why']}" for r in why]
     return "\n".join(head) + "\n"
+
+
+def short_n(row: dict, seeds: int) -> str:
+    """` ($n=3$)` for a comparison on fewer seeds than the caption says, else ''."""
+    return f" ($n={row['n']}$)" if 0 < row["n"] < seeds else ""
+
+
+def short_note(rows: list[dict], seeds: int) -> str:
+    """The caption's sentence about rows with fewer seeds, when there are any."""
+    if not any(short_n(r, seeds) for r in rows):
+        return ""
+    return " A row with $n$ was compared on $n$ seeds only: the others did not train."
 
 
 def latex_table(study: dict, res: dict, label: str = "tab:ablation") -> str:
@@ -305,7 +324,7 @@ def latex_table(study: dict, res: dict, label: str = "tab:ablation") -> str:
         g = "--" if r["g"] is None else _minus(f"{r['g']:.2f}")
         p_adj = "--" if r["p_adj"] is None else f"{r['p_adj']:.3g}"
         lines.append(
-            f"{tex(_change(r))} & {latex.esc(r['verdict'])} & {delta} & {g} & {p_adj} & "
+            f"{tex(_change(r))} & {latex.esc(r['verdict'])}{short_n(r, len(res['seeds']))} & {delta} & {g} & {p_adj} & "
             f"{latex.esc(count(r['params']))} & {latex.esc(count(r['flops']))} \\\\"
         )
     n = len(res["seeds"])
@@ -314,7 +333,7 @@ def latex_table(study: dict, res: dict, label: str = "tab:ablation") -> str:
         f"the original ($\\pm$ sd of the paired differences over {n} seeds), paired effect size $g$, "
         f"paired $t$ test with Holm adjustment over {res['family']} variants. A difference inside "
         "the seed noise is not distinguishable from zero. Each row is one change to this network; "
-        "differences between rows do not add up."
+        "differences between rows do not add up." + short_note(res["ranking"], n)
     )
     lines += [r"\bottomrule", r"\end{tabular}", f"\\caption{{{caption}}}", f"\\label{{{label}}}",
               r"\end{table}"]  # fmt: skip

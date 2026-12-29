@@ -1,7 +1,10 @@
 """`dlnet project promote <lab-dir>`: bring a lab (from `dlnet example open`) into the project.
 
 The lab's files are copied to `notebooks/<name>/` and the lab becomes experiment `E0NN`. Running it
-again changes nothing but files that changed in the lab; the experiment is not created twice.
+again changes nothing but files that changed in the lab; the experiment is not created twice. A file
+of the user (there before, or a copy edited in the project) is never overwritten, and another lab with
+the same name is refused: `PROMOTED.json` keeps a hash of the lab's folder (never the path itself: the
+file is committed) next to the hash of every copy.
 """
 
 from __future__ import annotations
@@ -42,6 +45,41 @@ def _lab_files(lab: Path) -> list[Path]:
     )
 
 
+def _digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _check_source(state: dict[str, Any], files: dict[str, bytes], source: str, slug: str) -> None:
+    """Refuse another lab with the same name. A lab that was moved is still the same one: its files
+    are what was copied. (A marker written before 2.19.2 names no source: the hashes of the copies
+    still protect edits.)"""
+    if state.get("source", source) == source:
+        return
+    if all(state["files"].get(name) == _digest(data) for name, data in files.items()):
+        return
+    raise ValueError(
+        f"notebooks/{slug} was already promoted from another lab folder: give this lab another "
+        f"`name` in its dlnet.project.yaml. If it is the same lab, moved and changed, delete the "
+        f'line "source" from notebooks/{slug}/{MARKER}'
+    )
+
+
+def _check_copies(state: dict[str, Any], files: dict[str, bytes], dest: Path) -> None:
+    """Refuse before anything is written when a file to write holds work of the user."""
+    kept = []
+    for name, data in files.items():
+        have = _digest((dest / name).read_bytes()) if (dest / name).is_file() else None
+        old = state["files"].get(name)
+        if old != _digest(data) and have not in (None, old, _digest(data)):
+            kept.append(name)
+    if kept:
+        raise ValueError(
+            f"{', '.join(kept)} in {dest} already exists and was not written by promote, or was "
+            "edited locally since; nothing was changed. Move the file or bring the edit into the "
+            "lab, then promote again"
+        )
+
+
 def promote_lab(root: Path | str, lab_dir: Path | str) -> dict[str, Any]:
     """Copy the lab into `notebooks/` and tie it to one experiment; safe to repeat."""
     root, lab = Path(root).resolve(), Path(lab_dir).expanduser().resolve()
@@ -53,23 +91,27 @@ def promote_lab(root: Path | str, lab_dir: Path | str) -> dict[str, Any]:
     dest = root / "notebooks" / slug
     marker = dest / MARKER
     created = not marker.is_file()
+    files = {p.name: p.read_bytes() for p in _lab_files(lab)}
+    source = _digest(str(lab).encode("utf-8", "surrogateescape"))
+    state: dict[str, Any] = {"files": {}}
+    if not created:
+        state = json.loads(marker.read_text(encoding="utf-8"))
+        _check_source(state, files, source, slug)
+    _check_copies(state, files, dest)
+    state["source"] = source
     if created:
         hyp = f"Baseline from lab {slug}" + (
             f" (example {cfg['example_id']})" if cfg.get("example_id") else ""
         )
         exp = experiments.new_experiment(root, hyp, lab=f"notebooks/{slug}")
-        state: dict[str, Any] = {"experiment": exp["id"], "files": {}}
-    else:
-        state = json.loads(marker.read_text(encoding="utf-8"))
+        state["experiment"] = exp["id"]
     updated: list[str] = []
     dest.mkdir(parents=True, exist_ok=True)
-    for src in _lab_files(lab):
-        data = src.read_bytes()
-        digest = hashlib.sha256(data).hexdigest()
-        if state["files"].get(src.name) != digest or not (dest / src.name).is_file():
-            (dest / src.name).write_bytes(data)
-            state["files"][src.name] = digest
-            updated.append(src.name)
+    for name, data in files.items():
+        if state["files"].get(name) != _digest(data) or not (dest / name).is_file():
+            (dest / name).write_bytes(data)
+            state["files"][name] = _digest(data)
+            updated.append(name)
     marker.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return {
         "id": state["experiment"],

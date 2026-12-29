@@ -2,14 +2,14 @@
 "use strict";
 // dlnet-mcp: start DLNet as a stdio MCP server.
 //   1. `dlnet` on PATH            -> dlnet mcp --stdio
-//   2. Podman (else Docker)       -> <engine> run -i --rm -v WS:/workspace:Z ghcr.io/duy-huan/dlnet:<version> mcp --stdio
+//   2. Podman (else Docker)       -> <engine> run -i --rm (your user) -v WS:/workspace:Z ghcr.io/duy-huan/dlnet:<version> mcp --stdio
 //   3. otherwise                  -> install instructions on stderr, exit 1
 //   --url URL [--token T]         -> bridge stdio to an already running Streamable HTTP server
 // stdout carries MCP protocol bytes only; every diagnostic goes to stderr.
 
 const fs = require("node:fs");
 const path = require("node:path");
-const { spawn } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 
 const VERSION = require("../package.json").version;
 const IMAGE_REPO = "ghcr.io/duy-huan/dlnet";
@@ -94,6 +94,48 @@ function which(cmd, env = process.env) {
   return null;
 }
 
+// Which user the container runs as, so that it can write the mounted workspace and the files stay yours. The
+// image's own user is uid 1000. On macOS and Windows the engine's virtual machine maps the owner by itself.
+function userArgs(engine, { platform, uid, gid, rootlessDocker }) {
+  if (platform !== "linux") return [];
+  // rootless Podman: you become uid 1000 inside. Without this, uid 1000 is a foreign user id on the host.
+  if (engine === "podman" && uid !== 0) return ["--userns=keep-id:uid=1000,gid=1000"];
+  // rootless Docker has no keep-id: there root inside the container is you, with your rights
+  if (engine === "docker" && rootlessDocker) return ["--user", "0:0"];
+  return ["--user", `${uid}:${gid}`];
+}
+
+function dockerIsRootless(bin) {
+  const r = spawnSync(bin, ["info", "--format", "{{.SecurityOptions}}"], { encoding: "utf8", timeout: 10000 });
+  return r.status === 0 && /name=rootless/.test(r.stdout);
+}
+
+// Podman's own id map ("inside outside count" lines): the subordinate user ids of this user.
+function podmanIdMap(bin) {
+  const r = spawnSync(bin, ["unshare", "cat", "/proc/self/uid_map"], { encoding: "utf8", timeout: 10000 });
+  return r.status === 0 ? r.stdout : "";
+}
+
+// Files of a container that ran without keep-id belong to a subordinate user id: say how to get them back.
+function foreignFiles(ws, uid, idMap) {
+  let names;
+  try {
+    names = fs.readdirSync(ws).filter((n) => fs.lstatSync(path.join(ws, n)).uid !== uid);
+  } catch (_) {
+    return ""; // no such folder or not readable: the engine says it
+  }
+  if (!names.length) return "";
+  const ranges = idMap().trim().split("\n").map((l) => l.trim().split(/\s+/).map(Number)).filter((r) => r[0] > 0);
+  const found = names.find((n) => {
+    const owner = fs.lstatSync(path.join(ws, n)).uid;
+    return ranges.some(([, first, count]) => owner >= first && owner < first + count);
+  });
+  if (!found) return ""; // a colleague's file in a shared folder: not ours to change
+  const quoted = `'${ws.replace(/'/g, "'\\''")}'`;
+  return `dlnet-mcp: ${path.join(ws, found)} belongs to the user of an older DLNet container, so DLNet cannot change it. ` +
+    `Make the files yours again: podman unshare chown -R 0:0 ${quoted}\n`;
+}
+
 // Decide what to run. Returns {cmd, args} or null when nothing is installed.
 function plan(opts, env = process.env) {
   const ws = path.resolve(opts.workspace || process.cwd());
@@ -110,7 +152,15 @@ function plan(opts, env = process.env) {
     const bin = which(e, env);
     if (!bin) continue;
     const image = opts.image || `${IMAGE_REPO}:${VERSION}`;
-    const args = ["run", "-i", "--rm", "-v", `${ws}:/workspace:Z`, "-e", "DLNET_WORKSPACE=/workspace", image, "mcp", "--stdio"];
+    const linux = process.platform === "linux";
+    const user = userArgs(e, {
+      platform: process.platform,
+      uid: linux ? process.getuid() : 0,
+      gid: linux ? process.getgid() : 0,
+      rootlessDocker: linux && e === "docker" && dockerIsRootless(bin),
+    });
+    if (linux && e === "podman" && process.getuid() !== 0) process.stderr.write(foreignFiles(ws, process.getuid(), () => podmanIdMap(bin)));
+    const args = ["run", "-i", "--rm", ...user, "-v", `${ws}:/workspace:Z`, "-e", "DLNET_WORKSPACE=/workspace", image, "mcp", "--stdio"];
     return { cmd: bin, args, mode: e };
   }
   return null;
@@ -302,6 +352,6 @@ function main(argv = process.argv.slice(2)) {
   runChild(p);
 }
 
-module.exports = { parseArgs, plan, which, sseDataEvents, createBridge, UsageError, VERSION };
+module.exports = { parseArgs, plan, userArgs, foreignFiles, which, sseDataEvents, createBridge, UsageError, VERSION };
 
 if (require.main === module) main();

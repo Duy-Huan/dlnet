@@ -67,7 +67,7 @@ dlnet update                # print what would be done
 dlnet update --yes          # download, verify the SHA-256 against SHA256SUMS-<os>-<arch>.txt, apply
 ```
 
-The latest version comes from the GitHub Release (`https://api.github.com/repos/Duy-Huan/DLNet/releases/latest`, stable releases only) or, for the npm launcher, from the npm registry. DLNet never installs an older or the same version. The download goes to a fresh temporary folder; a hash mismatch or a missing entry in the checksum file aborts and deletes everything it created. A running `dlnet serve` / `dlnet ui` is reported before you apply an update; stop it first. HTTP proxies (`HTTPS_PROXY`) are not supported: the downloader refuses private addresses and a proxy would bypass that check.
+The latest version comes from the GitHub Release (`https://api.github.com/repos/Duy-Huan/DLNet/releases/latest`, stable releases only) or, for the npm launcher, from the npm registry. DLNet never installs an older or the same version. The download goes to a fresh temporary folder; a cut connection, a hash mismatch or a missing entry in the checksum file aborts and deletes everything it created. A running `dlnet serve` / `dlnet ui` is reported before you apply an update; stop it first. HTTP proxies (`HTTPS_PROXY`) are not supported: the downloader refuses private addresses and a proxy would bypass that check.
 
 | Installed as | `dlnet update --yes` does | Or run it yourself |
 |---|---|---|
@@ -97,7 +97,7 @@ What `dlnet uninstall --yes` does, without root:
 
 1. stops `dlnet` servers listening on the dashboard / MCP ports;
 2. removes the entry named `dlnet` from the configuration of every AI client it knows (Claude Code, Codex CLI, Antigravity, Cursor, VS Code, Gemini CLI, Claude Desktop); the rest of each file is kept (`--keep-clients` skips this step);
-3. deletes the dashboard state file (`~/.dlnet/ui.json` or `$DLNET_UI_STATE`; it holds the MCP token) and the empty `~/.dlnet`;
+3. deletes the dashboard state file (`~/.dlnet/ui.json` or `$DLNET_UI_STATE`; it holds the MCP token) and `~/.dlnet` when nothing else is left in it (your project list, for example, is kept and named);
 4. deletes the torch environment (`~/.dlnet/env` or `$DLNET_ENV_DIR`) only with `--purge-env`, and only if DLNet's marker file `dlnet-env.json` is inside it;
 5. lists leftover `*.dlnet-backup` files (your client configs as they were before DLNet first edited them) and leaves them alone;
 6. keeps your workspace (`~/dlnet-workspace` or `$DLNET_WORKSPACE`): it is your data. `--purge-workspace PATH` deletes it only when `PATH` equals the workspace folder exactly (never `/`, never your home);
@@ -159,10 +159,10 @@ If it prints `selfcheck OK`, the image works.
 
 Create a working folder, for example `work`, copy your data into it (`work/data.csv`), then mount it at `/workspace`. **Every path in a `dlnet` command is relative to this folder**: `--data data.csv` and `--out runs/a` will write to `work/runs/a` on your machine.
 
-Linux (add `:Z` when the machine has SELinux: Fedora, RHEL):
+Linux (`:Z` is for SELinux: Fedora, RHEL; `--userns=keep-id:uid=1000,gid=1000` is for rootless Podman, 4.3 or newer: the image runs as uid 1000, and with it that user is you, so it can write `work/` and the files are yours):
 
 ```bash
-podman run --rm -v ./work:/workspace:Z dlnet design --data data.csv --target y --budget 10m --out runs/a
+podman run --rm --userns=keep-id:uid=1000,gid=1000 -v ./work:/workspace:Z dlnet design --data data.csv --target y --budget 10m --out runs/a
 ```
 
 macOS:
@@ -181,10 +181,10 @@ Windows cmd: replace `${PWD}\work` with `%cd%\work`.
 
 Every other command is written the same way, only changing what follows `dlnet`, for example `selfcheck`, `paper import`, `run-script runs/a/top1_.../train.py --data data.csv --target y`, `predict`.
 
-To keep it short, you can define a shortcut. On Linux / macOS, add this line to `~/.bashrc` or `~/.zshrc`:
+To keep it short, you can define a shortcut. On Linux, add this line to `~/.bashrc` or `~/.zshrc` (macOS: without `--userns=...` and `:Z`):
 
 ```bash
-alias dlnet-c='podman run --rm -v "$PWD":/workspace:Z dlnet'
+alias dlnet-c='podman run --rm --userns=keep-id:uid=1000,gid=1000 -v "$PWD":/workspace:Z dlnet'
 ```
 
 Then, from inside the data folder, type `dlnet-c design --data data.csv --target y --out runs/a`. On PowerShell, add to `$PROFILE`:
@@ -223,7 +223,7 @@ With systemd (Quadlet, restarts after the machine boots):
 
 ```bash
 mkdir -p ~/.config/containers/systemd
-cp packaging/container/dlnet.container packaging/container/dlnet-work.volume ~/.config/containers/systemd/
+cp packaging/container/dlnet.container packaging/container/dlnet-work.volume packaging/container/dlnet-colab.volume ~/.config/containers/systemd/
 systemctl --user daemon-reload && systemctl --user start dlnet
 ```
 
@@ -235,7 +235,7 @@ Properties inside the container:
 - the external port defaults to the same as the internal one. If you change the external port, tell the container: `-p 127.0.0.1:9000:8780 -e DLNET_UI_PUBLIC_PORT=9000` and `-p 127.0.0.1:9001:8781 -e DLNET_MCP_PUBLIC_PORT=9001`; the dashboard uses them to display the right address and accept the right Host. The dashboard only answers to the Host `127.0.0.1` / `localhost`; to use it from another machine, open an SSH tunnel to that port, do not publish it to the network;
 - inside the image, the dashboard and the MCP server listen on 0.0.0.0 so the forwarded port can reach them; always write `127.0.0.1:` before the published port. The MCP server always has a token;
 - the dashboard cannot edit the configuration files of Claude / Codex / Antigravity because they are on the host machine. The client card shows a command to copy and run on the host (for example `claude mcp add --transport http dlnet http://127.0.0.1:8781/mcp --header "Authorization: Bearer <token>"`); the status (connected / ready) is still taken from the server's real activity;
-- to run only the MCP server, without the dashboard: `podman run --rm --init -p 127.0.0.1:8781:8781 -v ./work:/workspace:Z -e DLNET_TOKEN=<token> dlnet serve --host 0.0.0.0 --workspace /workspace`.
+- to run only the MCP server, without the dashboard: `podman run --rm --init -p 127.0.0.1:8781:8781 --userns=keep-id:uid=1000,gid=1000 -v ./work:/workspace:Z -e DLNET_TOKEN=<token> dlnet serve --host 0.0.0.0 --workspace /workspace`.
 
 ### 5. Update to a new version
 
@@ -258,7 +258,7 @@ The last command deletes old images that no longer have a name. Data in `work/` 
 | Symptom | Cause and fix |
 |---|---|
 | The command stops midway, reporting `Killed` or exit code 137 | Out of RAM. On Windows / macOS, increase the RAM of the `podman machine` (section 1); or reduce `--budget`. |
-| `Permission denied` when writing `/workspace` on Linux | SELinux: add `:Z` after the mount path (`-v ./work:/workspace:Z`). The image runs as the non-root user `dlnet` (uid 1000), so a folder you mount must be writable for uid 1000: with rootless Podman add `--userns=keep-id:uid=1000,gid=1000` (the files stay yours); with Docker run `chown -R 1000:1000 work` or add `--user "$(id -u):$(id -g)"`. Named volumes need nothing. |
+| `Permission denied` when writing `/workspace` on Linux | SELinux: add `:Z` after the mount path (`-v ./work:/workspace:Z`). The image runs as the non-root user `dlnet` (uid 1000), so a folder you mount must be writable for uid 1000: with rootless Podman add `--userns=keep-id:uid=1000,gid=1000` (the files stay yours); with Docker run `chown -R 1000:1000 work` or add `--user "$(id -u):$(id -g)"`. Named volumes need nothing. Files that a container wrote earlier without this option belong to a subordinate user id: `podman unshare chown -R 0:0 work` makes them yours. |
 | Files in `work/` belong to uid 1000 (when using Docker) | That is the image user. Add `--user "$(id -u):$(id -g)"` to `docker run` to get your own uid. Rootless Podman with `--userns=keep-id:uid=1000,gid=1000` does not have this problem. |
 | The UI page reports `this interface only answers on 127.0.0.1 / localhost` | Open it with `127.0.0.1` / `localhost`, not the machine IP; the external and internal ports must be the same. |
 | `address already in use` | The port is busy: pick another port, the same number for both `-p` and `--port`. |
@@ -284,7 +284,7 @@ The image stays small (PyTorch CPU). When run with a GPU, DLNet takes care of th
 
 1. Scan the host: `nvidia-smi` (GPU name, memory, driver, the highest CUDA version the driver can run), ROCm, Apple MPS: `dlnet env scan`.
 2. Choose the torch build from one table (`envsetup.WHEEL_TABLE`), taking the first row the driver can run: CUDA ≥ 13.4 → `cu134` (torch 2.15.0), ≥ 13.2 → `cu132` (2.15.0), ≥ 13.0 → `cu130` (2.14.1), ≥ 12.6 → `cu126` (2.14.1), ROCm → `rocm7.2` (2.14.1; no ROCm index has 2.15.0 yet). When the row has an older torch than DLNet pins, the reason says so ("torch 2.14.1, the newest build for this driver; DLNet is tested with 2.15.0"). A driver older than CUDA 12.6 gets the CPU wheel and the message says which CUDA version the driver needs; a CUDA version that nvidia-smi does not print ("CUDA Version", "CUDA UMD Version", `--version`, `-q`) is reported as "could not read the CUDA version", never as "older". `--wheel TAG` takes any tag of the table. `python scripts/verify_torch_wheels.py` asks the real PyTorch index whether every row exists: `dlnet env plan`.
-3. Check that the index has the torch version DLNet uses, install into the separate folder `DLNET_ENV_DIR` (in the container: `/workspace/.env`, inside the volume so it is installed only once), then run a matrix multiplication on the GPU as a test: `dlnet env setup`. `--dry-run` only prints the plan.
+3. Check that the index has the torch version DLNet uses, install into the separate folder `DLNET_ENV_DIR` (in the container: `/workspace/.env`, inside the volume so it is installed only once), then run a matrix multiplication on the GPU as a test: `dlnet env setup`. The new build replaces the one in use only after it passed; a failed setup changes nothing (while it runs, both need disk space). `--dry-run` only prints the plan.
 
 On the first start with a GPU, the dashboard runs `dlnet env setup --auto` by itself as a job (see it on the Jobs page; set `DLNET_AUTO_ENV=0` to turn it off, then press the button on the System page when you want it). Every DLNet process and every training puts that folder at the front of `sys.path` / `PYTHONPATH`, so the image is not modified; deleting `/workspace/.env` returns to CPU. With several GPUs, each new trial takes the GPU with the fewest trainings (`cuda:N`).
 
@@ -292,7 +292,7 @@ Run with a GPU: Podman (needs `nvidia-ctk cdi generate` once) `podman run --devi
 
 ## NVIDIA GPU
 
-**Installed program (rpm, deb, exe), since 2.10.1.** The installer carries torch CPU. Run `dlnet env setup` once: it makes a real virtual environment in `~/.dlnet/gpu` (`DLNET_GPU_ENV` changes the folder) with a system Python 3.11 to 3.15 (`python3`, then `python3.15` down to `python3.11`; `py -3` on Windows; Ubuntu needs `python3-venv`, Fedora `python3`), installs the torch of the table above, then DLNet itself with the same version as the running program (the wheel of its GitHub release; `DLNET_WHEEL=<path or URL>` for an offline machine), the `design` extra and pytest, runs a matrix product on the GPU and writes `dlnet-gpu.json` (dlnet version, torch, wheel tag, python). `dlnet env setup --dry-run` prints the commands and the disk needed (about 6 GB for CUDA) and the free space is checked first. A failed step says which step it was and removes nothing you made; run `dlnet env setup` again to continue.
+**Installed program (rpm, deb, exe), since 2.10.1.** The installer carries torch CPU. Run `dlnet env setup` once: it makes a real virtual environment in `~/.dlnet/gpu` (`DLNET_GPU_ENV` changes the folder) with a system Python 3.11 to 3.15 (`python3`, then `python3.15` down to `python3.11`; `py -3` on Windows; Ubuntu needs `python3-venv`, Fedora `python3`), installs the torch of the table above, then DLNet itself with the same version as the running program (the wheel of its GitHub release; `DLNET_WHEEL=<path or URL>` for an offline machine), the `design` extra and pytest, runs a matrix product on the GPU and writes `dlnet-gpu.json` (dlnet version, torch, wheel tag, python). `dlnet env setup --dry-run` prints the commands and the disk needed (about 6 GB for CUDA) and the free space is checked first. The folder must be on a disk that keeps permissions (not NTFS or exFAT): this is checked before the download. A failed step says which step it was and removes nothing you made; run `dlnet env setup` again to continue.
 
 From then on every command except `env`, `update`, `uninstall`, `doctor`, `version`/`--version`, `completion` and `run-script` is run in that environment (`os.execve` on Linux, a child process with the same exit code on Windows); the check is one small file read. `DLNET_BUNDLED=1` keeps the bundled CPU program. After `dlnet update` the versions differ: the bundled program runs and one stderr line says to run `dlnet env setup` (it reinstalls only DLNet). A broken marker, a missing interpreter, or a marker/interpreter that another user owns or that everybody can write gives one stderr line and the bundled program runs. `dlnet doctor` shows the state (no GPU; GPU but no environment; ready with torch version and device; environment of another version) and `dlnet uninstall --purge-env` removes the environment. In a pip install or the container nothing changes. The environment is started with `python -P -m dlnet` (the current folder is never searched for modules). A dashboard or MCP server that is already running keeps the program it started with: start it again after `env setup` to use the GPU. From inside such a server, `update`, `uninstall`, `doctor` and `env` still act on the installed program (`DLNET_LAUNCHER`, checked against the marker). The wheel is installed with the sha256 digest that GitHub reports.
 

@@ -41,8 +41,8 @@ def _api_mcp_stop(app, q, body):
 
 
 def _api_workspace(app, q, body):
-    app.open(Path(body["path"]), bool(body.get("create")))
-    return {"workspace": str(app.ws.root)}
+    why = app.open(Path(body["path"]), bool(body.get("create")))
+    return {"workspace": str(app.ws.root), "mcp_error": why}
 
 
 def _api_doctor(app, q, body):

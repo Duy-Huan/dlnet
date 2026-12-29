@@ -21,6 +21,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from .core import op
+from .numeric import normalize
 
 
 class ConvNormAct(nn.Module):
@@ -105,8 +106,11 @@ def _gated_cnn_block(dims, kind, expansion, kernel, conv_ratio):
     """MambaOut's Gated CNN block: LayerNorm, linear to 2 x hidden, a depthwise conv on part of it,
     gate (GELU), linear back, residual."""
     hidden = int(float(expansion) * dims[0])
-    if int(float(conv_ratio) * dims[0]) > hidden:
-        raise ValueError("gated_cnn_block: conv channels exceed the hidden width")
+    conv_channels = int(float(conv_ratio) * dims[0])
+    if not 1 <= conv_channels <= hidden:
+        raise ValueError(
+            f"gated_cnn_block: {conv_channels} conv channels, need 1 to {hidden} (the hidden width)"
+        )
     return GatedCNNBlock(dims[0], float(expansion), int(kernel), float(conv_ratio))
 
 
@@ -305,9 +309,7 @@ class XCA(nn.Module):
     def forward(self, x):
         b, n, c = x.shape
         q, k, v = self.qkv(x).reshape(b, n, 3, self.heads, -1).permute(2, 0, 3, 4, 1).unbind(0)
-        attn = (
-            F.normalize(q, dim=-1) @ F.normalize(k, dim=-1).transpose(-2, -1)
-        ) * self.temperature
+        attn = (normalize(q) @ normalize(k).transpose(-2, -1)) * self.temperature
         x = (attn.softmax(dim=-1) @ v).permute(0, 3, 1, 2).reshape(b, n, c)
         return self.proj(x)
 
@@ -362,6 +364,6 @@ def _sdta_block(dims, kind, scales, heads, expand, pos_emb, ls):
     transposed (channel) attention, then an MLP. Cost linear in the number of pixels."""
     c = dims[0]
     s = int(scales)
-    if c % int(heads) or c < s or math.ceil(c / s) * (s - 1) >= c:
+    if s < 2 or c % int(heads) or c < s or math.ceil(c / s) * (s - 1) >= c:
         raise ValueError(f"sdta_block: {c} channels, {heads} heads, {scales} scales")
     return SDTABlock(c, int(scales), int(heads), float(expand), bool(pos_emb), float(ls))

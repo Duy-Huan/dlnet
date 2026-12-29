@@ -29,6 +29,8 @@ from torch import nn
 from torch.nn import functional as F
 
 from .core import op
+from .dense import GroupNorm
+from .numeric import at_least_float32
 from .ops_seq import Mamba
 
 # --------------------------------------------------------------------------- MambaHSI
@@ -43,7 +45,7 @@ class SpeMamba(nn.Module):
         self.group_channel_num = math.ceil(channels / token_num)
         self.channel_num = token_num * self.group_channel_num
         self.mamba = Mamba(self.group_channel_num, 16, 4, 2)
-        self.proj = nn.Sequential(nn.GroupNorm(group_num, self.channel_num), nn.SiLU())
+        self.proj = nn.Sequential(GroupNorm(group_num, self.channel_num), nn.SiLU())
 
     def pad(self, x):
         b, c, h, w = x.shape
@@ -68,7 +70,7 @@ class SpaMamba(nn.Module):
         super().__init__()
         self.use_residual = use_residual
         self.mamba = Mamba(channels, 16, 4, 2)
-        self.proj = nn.Sequential(nn.GroupNorm(group_num, channels), nn.SiLU())
+        self.proj = nn.Sequential(GroupNorm(group_num, channels), nn.SiLU())
 
     def forward(self, x):
         b, c, h, w = x.shape
@@ -166,7 +168,7 @@ class _RowCol(nn.Module):
             self.weights = nn.Parameter(torch.ones(2) / 2)
         self.mamba_col, self.mamba_row = col, row
         self.eca = ECALayer(c)
-        self.proj = nn.Sequential(nn.GroupNorm(group_num, c), nn.SiLU())
+        self.proj = nn.Sequential(GroupNorm(group_num, c), nn.SiLU())
 
     def mix(self, x):
         xr = self.mamba_row(x.permute(0, 2, 3, 1).contiguous()).permute(0, 3, 1, 2)
@@ -406,19 +408,14 @@ class FGEM(nn.Module):
 
     def forward(self, x):
         dtype = x.dtype
-        x = x.float()
+        x = at_least_float32(x)
+        w1, b1 = self.w1.to(x.dtype), self.b1.to(x.dtype)
         b, c, h, w = x.shape
         f0 = torch.fft.rfft2(x, dim=(2, 3), norm="ortho")
         f = f0.reshape(b, self.n_groups, self.block_size, f0.shape[2], f0.shape[3])
         e = lambda a, m: torch.einsum("bkihw,kio->bkohw", a, m)
-        re = (
-            self.act(e(f.real, self.w1[0]) - e(f.imag, self.w1[1]) + self.b1[0, :, :, None, None])
-            + f.real
-        )
-        im = (
-            self.act(e(f.imag, self.w1[0]) + e(f.real, self.w1[1]) + self.b1[1, :, :, None, None])
-            + f.imag
-        )
+        re = self.act(e(f.real, w1[0]) - e(f.imag, w1[1]) + b1[0, :, :, None, None]) + f.real
+        im = self.act(e(f.imag, w1[0]) + e(f.real, w1[1]) + b1[1, :, :, None, None]) + f.imag
         z = torch.view_as_complex(
             F.softshrink(torch.stack([re, im], dim=-1), lambd=self.sparsity_threshold).contiguous()
         )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from . import benchmark, envsetup, manifest, service, trials
@@ -204,6 +205,24 @@ class LabTools:
             )
         return folder
 
+    def _pack_target(self, target: str) -> str:
+        """What `dlnet pack` is given for `target`: the full path of a study, a benchmark or a run
+        folder that a client cannot write (the pack runs its packages), or an experiment id. A plain
+        name is one of `studies/` or `benchmarks/`, never a folder that happens to be called so."""
+        if service.NAME.match(target):
+            for kind in ("studies", "benchmarks"):
+                if (self.ws.root / kind / target / "state.json").is_file():
+                    return str(self.ws.root / kind / target)
+            if re.fullmatch(r"E\d{3,}", target):
+                return target
+        folder = self.ws.path(target, must_exist=True)
+        if self.ws.sandbox and not self.ws.write_protected(folder):
+            raise ServiceError(
+                f"{self.ws.rel(folder)}: pack target must be in a write-protected folder (runs/, studies/, benchmarks/)",
+                error_id="E-PATH-REFUSED",
+            )
+        return str(folder)
+
     def tool_pack(self, a, progress, cancelled):
         verify = a.get("action", "build") == "verify"
         if verify and not a.get("pack"):
@@ -225,16 +244,7 @@ class LabTools:
             argv += ["--quick"] if a.get("quick") else []
         else:
             raw_target = str(a["target"])
-            if service.NAME.match(raw_target):
-                target_arg = raw_target
-            else:
-                tpath = self.ws.path(raw_target, must_exist=True)
-                if self.ws.sandbox and not self.ws.write_protected(tpath):
-                    raise ServiceError(
-                        f"{self.ws.rel(tpath)}: pack target must be in a write-protected folder (runs/, studies/, benchmarks/)",
-                        error_id="E-PATH-REFUSED",
-                    )
-                target_arg = str(tpath)
+            target_arg = self._pack_target(raw_target)
             name = Path(raw_target).name
             folder = self._packs_path(a.get("out") or f"packs/{name}")
             argv = [
@@ -250,7 +260,15 @@ class LabTools:
             ]
             argv += ["--zip"] * bool(a.get("zip")) + ["--with-data"] * bool(a.get("with_data"))
         for d in a.get("data") or []:
-            argv += ["--data", str(self.ws.path(d, must_exist=True))]
+            file = self.ws.path(d, must_exist=True)
+            # with_data would put a secret in a folder a client can read; of a folder the pack takes the
+            # file with the name the project or the run gives, which a client may have chosen
+            if any(self.ws.private(f) for f in (file, *(file.iterdir() if file.is_dir() else ()))):
+                raise ServiceError(
+                    f"{self.ws.rel(file)} is not a data file or a folder of data",
+                    error_id="E-PATH-REFUSED",
+                )
+            argv += ["--data", str(file)]
         job = self.jobs.submit("pack", argv, cwd=self.ws.root, out=folder,
                                title=f"pack {'verify ' if verify else ''}{self.ws.rel(folder)}",
                                extra={"pack": self.ws.rel(folder), "verify": verify})  # fmt: skip
@@ -326,8 +344,13 @@ class LabTools:
             return self.trials.promote(tid)
         if act == "delete":
             return self.trials.delete(tid)
+        # clone: a Colab trial re-uploads its data and spends compute units, exactly like dlnet_train,
+        # so it needs the same consent before anything is uploaded (BUG-321)
         hp = {k: a[k] for k in trials.FLAGS if a.get(k) not in (None, "")}
         self._check_hp_epochs(hp)
+        info = self.trials.get(tid)
+        if info["backend"] == "colab" and a.get("confirm_upload") is not True:
+            return self._needs_upload_consent(a, info["data"], 1, 1.0)
         return self.trials.clone(tid, hp)
 
     def tool_predict(self, a, progress, cancelled):

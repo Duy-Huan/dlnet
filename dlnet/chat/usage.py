@@ -750,12 +750,21 @@ def _tokens(
     }
 
 
-def _claude_context(usage: dict[str, Any]) -> int:
-    return (
-        _int(usage.get("input_tokens"))
-        + _int(usage.get("cache_read_input_tokens"))
-        + _int(usage.get("cache_creation_input_tokens"))
-    )
+def context_tokens(provider: str, usage: dict[str, Any]) -> int:
+    """What the context holds after a request, from its token counts. Claude counts the cached tokens
+    apart from `input_tokens`, codex inside. agy says neither, but its `total_tokens` tells: what is
+    left of it without the output (its `input_tokens` when there is no total)."""
+    inp = _int(usage.get("input_tokens"))
+    if provider == "claude":
+        return (
+            inp
+            + _int(usage.get("cache_read_input_tokens"))
+            + _int(usage.get("cache_creation_input_tokens"))
+        )
+    if provider == "agy":
+        made = _int(usage.get("output_tokens")) + _int(usage.get("thinking_tokens"))
+        return max(inp, _int(usage.get("total_tokens")) - made)
+    return inp
 
 
 def _claude_tokens(events: Iterable[Any], window: int | None) -> TokenUsage | None:
@@ -785,26 +794,29 @@ def _claude_tokens(events: Iterable[Any], window: int | None) -> TokenUsage | No
         _int(totals.get("cache_read_input_tokens")),
         _int(totals.get("cache_creation_input_tokens")),
         _int(totals.get("output_tokens")),
-        _claude_context(last_usage or totals),  # the last request is what the context holds now
+        context_tokens(
+            "claude", last_usage or totals
+        ),  # the last request is what the context holds now
         window,
     )
 
 
-def _openai_style_tokens(events: Iterable[Any], window: int | None) -> TokenUsage | None:
-    """Codex (`turn.completed`) and agy: `input_tokens` already counts the cached tokens."""
+def _openai_style_tokens(
+    provider: str, events: Iterable[Any], window: int | None
+) -> TokenUsage | None:
+    """Codex (`turn.completed`) and agy (its one JSON document)."""
     usage: Any = None
     for event in events:
         if isinstance(event, dict) and isinstance(event.get("usage"), dict):
             usage = event["usage"]
     if not isinstance(usage, dict):
         return None
-    inp = _int(usage.get("input_tokens"))
     return _tokens(
-        inp,
-        _int(usage.get("cached_input_tokens")),
+        _int(usage.get("input_tokens")),
+        _int(usage.get("cached_input_tokens") or usage.get("cache_read_tokens")),
         0,
         _int(usage.get("output_tokens")),
-        inp,
+        context_tokens(provider, usage),
         window,
     )
 
@@ -819,7 +831,7 @@ def turn_tokens(
     if provider == "claude":
         return _claude_tokens(events, context_window)
     if provider in ("codex", "agy"):
-        return _openai_style_tokens(events, context_window)
+        return _openai_style_tokens(provider, events, context_window)
     return None
 
 

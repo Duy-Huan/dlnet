@@ -15,6 +15,7 @@ import argparse
 import numpy as np
 
 from .. import array_data, reference
+from ..cli_util import CliError
 from ..zoo import families as recipes
 from .arrays import ArrayPlugin
 
@@ -62,10 +63,19 @@ print(f"saved {HERE / 'model.pt'} and preprocess.json; forecast with: python pre
 '''
 
 
+class _Persistence(reference.Persistence):
+    """`reference.Persistence`, with the shape (N,) of the targets for one step of one channel."""
+
+    def predict(self, X):
+        out = super().predict(X)
+        return out[:, 0] if out.shape[1] == 1 else out
+
+
 class ForecastingPlugin(ArrayPlugin):
     """Multi-step forecasting of one long series, time-ordered split with a gap."""
 
     name = "forecasting"
+    splits_groups = False
     kind = "forecast"
     domain = "timeseries"  # the recipes of the series families
     families = recipes.TIMESERIES
@@ -104,8 +114,12 @@ class ForecastingPlugin(ArrayPlugin):
 
     def prepare(self, args):
         key = getattr(args, "x_key", None) or "series"
-        lookback = getattr(args, "lookback", None) or self.default_lookback
-        horizon = getattr(args, "horizon", None) or self.default_horizon
+        asked = {k: getattr(args, k, None) for k in ("lookback", "horizon")}
+        for k, v in asked.items():
+            if v is not None and v < 1:
+                raise CliError(f"--{k} must be at least 1, got {v}", error_id="E-OPTION-VALUE")
+        lookback = asked["lookback"] or self.default_lookback
+        horizon = asked["horizon"] or self.default_horizon
         d = array_data.build_forecast(
             array_data.load_x(args.data, key), lookback, horizon, seed=args.seed
         )
@@ -126,7 +140,7 @@ class ForecastingPlugin(ArrayPlugin):
         return reference.run_models(
             data,
             {
-                "persistence": reference.Persistence(pre["mean"], pre["std"], pre["horizon"]),
+                "persistence": _Persistence(pre["mean"], pre["std"], pre["horizon"]),
                 "ridge": Ridge(),
                 "random_forest": RandomForestRegressor(100, n_jobs=1, random_state=0),
             },

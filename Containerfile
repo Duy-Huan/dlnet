@@ -3,7 +3,7 @@
 #   podman build -t dlnet -f Containerfile .
 #   podman run -d --init --name dlnet -p 127.0.0.1:8780:8780 -p 127.0.0.1:8781:8781 \
 #       -v dlnet-work:/workspace:Z dlnet           # dashboard http://127.0.0.1:8780/, MCP http://127.0.0.1:8781/mcp
-#   podman run --rm -v ./work:/workspace:Z dlnet design --data data.csv --target y --budget 10m --out runs/a
+#   podman run --rm --userns=keep-id:uid=1000,gid=1000 -v ./work:/workspace:Z dlnet design --data data.csv --target y --budget 10m --out runs/a
 #
 # With no command the image runs `dlnet ui`, which starts the MCP server (`dlnet serve`) inside the
 # container and shows it, its token, its clients and its tool calls on the dashboard. Any other

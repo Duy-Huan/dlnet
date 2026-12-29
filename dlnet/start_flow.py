@@ -6,12 +6,14 @@ queue, so the page and the command cannot drift. Errors carry an id of the error
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 from . import service, start
 
 FIRST_RUN = "first_run"  # the `extra` key of the design job this module submits
 _ACTIVE = ("queued", "running")
+_ONE_RUN = threading.Lock()  # a double click: the second request sees the job of the first
 
 
 def checks() -> dict:
@@ -58,6 +60,11 @@ def profile(app, body: dict) -> dict:
 def run(app, body: dict) -> dict:
     """Step 3: submit the design of `start` as an ordinary job (its log is on the Jobs page).
     Refused, with the fix, while a check fails; a warning never stops it."""
+    with _ONE_RUN:
+        return _run(app, body)
+
+
+def _run(app, body: dict) -> dict:
     from .cli_util import parse_budget_mode
 
     busy = _latest(app)

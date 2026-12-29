@@ -196,7 +196,9 @@ def test_stubbed_imports_do_not_break_code_that_walks_sys_modules(tmp_path):
     card = paper.load(_card(tmp_path, text, name="stub.yaml"))
     assert paper.verify(card, repo)["level"] == "B"
     stub = sys.modules.pop("some_missing_tool")
-    assert stub.anything() is None and not hasattr(stub, "__file__")
+    assert not hasattr(stub, "__file__")
+    with pytest.raises(RuntimeError, match=r"uses some_missing_tool\.anything"):  # BUG-207
+        stub.anything()
     assert inspect.getmodule(paper) is paper  # walks sys.modules
 
 

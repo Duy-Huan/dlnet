@@ -241,6 +241,9 @@ class ChatStore:
                 updated_at=now,
             )
             self._write_meta(new)
+            for rel in {str(r) for m in messages for r in m.get("attachments") or []}:
+                with contextlib.suppress(ChatError):  # already gone from the first chat
+                    shutil.copy2(self.attachment_path(uid, rel), self._dir(new.uid) / rel)
             for number, message in enumerate(messages, 1):
                 self._append(new.uid, "messages.jsonl", {**message, "id": number})
             return new

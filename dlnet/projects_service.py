@@ -27,6 +27,7 @@ from .gitops import branch as gbranch
 from .gitops import check as gcheck
 from .gitops import commit as gcommit
 from .gitops import github as ggh
+from .gitops import guard as gguard
 from .gitops import project, repo
 from .gitops import resolve as gres
 from .gitops import versions as gver
@@ -276,11 +277,13 @@ def commit_files(path: Any, rev: Any) -> dict[str, Any]:
     r = str(rev or "").strip()
     if not r or r.startswith("-"):
         raise ServiceError("give a commit", error_id="E-ARGS-INVALID")
-    out = repo.run_git(root, ["show", "--name-status", "--format=", r]).stdout
+    show = ["show", "--name-status", "-z", "--format=", "-m", "--first-parent"]
+    parts = iter(repo.run_git(root, [*show, "--end-of-options", r]).stdout.split("\0"))
     files = []
-    for ln in out.splitlines():
-        parts = ln.split("\t")
-        files.append({"status": parts[0][:1], "path": parts[-1]})
+    for state in parts:
+        if state:
+            name = next(parts)  # a renamed or copied file has its old name first
+            files.append({"status": state[:1], "path": next(parts) if state[0] in "RC" else name})
     return {"rev": r, "files": files, "diff": repo.diff(root, rev=r)[:MAX_DIFF_BYTES]}
 
 
@@ -314,8 +317,16 @@ def _patch(head: list[str], hunk: dict[str, Any]) -> str:
 
 def _tracked(root: Path, rel: str) -> bool:
     return (
-        repo.run_git(root, ["ls-files", "--error-unmatch", "--", rel], check=False).returncode == 0
+        repo.run_git(
+            root, ["ls-files", "--error-unmatch", "--", repo.literal(rel)], check=False
+        ).returncode
+        == 0
     )
+
+
+def _in_head(root: Path, rel: str) -> bool:
+    """False for a file that was only staged so far, and in a repository without a commit."""
+    return repo.run_git(root, ["cat-file", "-e", f"HEAD:{rel}"], check=False).returncode == 0
 
 
 def _tracked_diff(root: Path, rel: str) -> tuple[str, bool]:
@@ -356,19 +367,25 @@ def file_diff(path: Any, file: Any) -> dict[str, Any]:
 
 @guard
 def revert(body: dict) -> dict[str, Any]:
-    """Throw away the changes of one hunk, or of the whole file (staged and unstaged)."""
+    """Throw away the changes of one hunk, or of the whole file (staged and unstaged). A file that is
+    in no commit yet has nothing to go back to: it is unstaged and stays on disk."""
     root = project_path(body.get("path"))
     rel = _rel(body.get("file"))
     _need_confirm(body, "reverting changes")
+    gguard.check_agent_write(root, "revert changes")
     if not _tracked(root, rel):
         raise ServiceError(
             "an untracked file cannot be reverted: delete it in Files", error_id="E-ARGS-INVALID"
         )
+    name = repo.literal(rel)
     if body.get("hunk") is None:
-        repo.run_git(root, ["restore", "--source=HEAD", "--staged", "--worktree", "--", rel])
+        if _in_head(root, rel):
+            repo.run_git(root, ["restore", "--source=HEAD", "--staged", "--worktree", "--", name])
+        else:
+            repo.run_git(root, ["reset", "-q", "--", name])
         return {"file": rel, "reverted": "file"}
     _, staged = _tracked_diff(root, rel)
-    args = ["diff", *repo.PLAIN_DIFF, *(["--staged"] if staged else []), "--", rel]
+    args = ["diff", *repo.PLAIN_DIFF, *(["--staged"] if staged else []), "--", name]
     head, hunks = _hunks(repo.git_bytes(root, args).stdout.decode("latin-1"))  # one letter per byte
     idx = int(body["hunk"])
     if not 0 <= idx < len(hunks):

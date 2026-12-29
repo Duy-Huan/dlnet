@@ -369,6 +369,814 @@ SPEC: dict[str, tuple[str, object]] = {
         "reason",
         "paper_import.draft YAML quoting and OFFICIAL_MODEL_PY stub_modules/method/sys.modules; unit test in test_regression.py",
     ),
+    "BUG-126": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/search.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-127": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/core.py, dlnet/search.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-128": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/search.py, dlnet/hparams.py, dlnet/export.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-129": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/search.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-130": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/core.py, dlnet/plugins/tabular.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-131": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/design_run.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-132": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/advisor.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-133": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/design_run.py, dlnet/search.py, dlnet/plan.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-134": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/core.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-135": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/plan.py, dlnet/design_run.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-136": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/array_data.py, dlnet/plugins/forecasting.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-137": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/array_data.py, dlnet/gan_data.py, dlnet/inference.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-138": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/plugins/__init__.py, dlnet/plugins/arrays.py, dlnet/array_data.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-139": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/hsi_sr_data.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-140": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/array_data.py, dlnet/plugins/arrays.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-141": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/plugins/arrays.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-142": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/array_data.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-143": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/array_data.py, dlnet/core.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-144": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/array_data.py, dlnet/core.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-145": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/array_data.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-146": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/array_data.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-147": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/plugins/hsi.py, dlnet/hsi_data.py, dlnet/inference.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-148": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/array_data.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-149": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/array_data.py, dlnet/gan_data.py, dlnet/hsi_data.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-150": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/plugins/__init__.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-151": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/plugins/hsi.py, dlnet/plugins/forecasting.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-152": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/array_data.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-153": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/problem_spec.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-154": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/plugins/grouped.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-155": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/exp/landing.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-156": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/exp/verdict.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-157": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/trials.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-158": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/sweep.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-159": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/sweep.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-160": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/colab_runner.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-161": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/exp/landing.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-162": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/trials.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-163": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/trials.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-164": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/trials_cli.py, dlnet/sweep_cli.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-165": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/core.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-166": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/trials.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-167": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/service.py, dlnet/trials.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-168": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/exp/agents.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-169": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/mlflow_cli.py, dlnet/service.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-170": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/exp_service.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-171": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/exp/lifecycle.py, dlnet/exp/verdict.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-172": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/sweep_cli.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-173": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/exp/agents.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-174": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/trials.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-175": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/exp/landing.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-176": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/trials.py, dlnet/sweep.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-177": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/mcp_tools_lab.py, dlnet/pack.py, dlnet/study_motifs.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-178": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/study.py, dlnet/benchmark_model.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-179": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/study.py, dlnet/benchmark.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-180": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/pack.py, dlnet/pack_verify.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-181": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/pack_private.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-182": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/benchmark_model.py, dlnet/benchmark.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-183": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/pack_verify.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-184": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/benchmark.py, dlnet/pack_verify.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-185": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/study_stats.py, dlnet/benchmark_stats.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-186": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/pack_verify.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-187": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/pack_verify.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-188": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/pack.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-189": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/pack.py, dlnet/pack_verify.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-190": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/pack_private.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-191": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/pack_private.py, dlnet/pack.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-192": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/benchmark_wrapper.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-193": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/study.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-194": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/stats.py, dlnet/study_stats.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-195": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/benchmark_stats.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-196": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/study_motifs.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-197": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/novelty_form.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-198": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/benchmark_wrapper.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-199": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/toolbox/hsi/unmixing.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-200": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/paper_import/graph.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-201": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/paper_import/static.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-202": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/toolbox/hsi/unmixing.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-203": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/zoo/ops_static.py, dlnet/paper/package.py, dlnet/paper/card.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-204": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/diagram.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-205": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/paper_import/graph.py, dlnet/zoo/core.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-206": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/paper_import/tracing.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-207": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/paper/official.py, dlnet/paper/package.py, dlnet/paper_import/card.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-208": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/zoo/ops_paper.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-209": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/toolbox/hsi/transform.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-210": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/paper_import/static.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-211": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/latex.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-212": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/toolbox/plot/diagnostics.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-213": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/toolbox/hsi/io.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-214": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/toolbox/hsi/transform.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-215": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/paper_import/graph.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-216": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/vendor/ops.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-217": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/toolbox/hsi/detect.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-218": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/gitops/branch.py, dlnet/gitops/worktrees.py, dlnet/projects_service.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-219": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/gitops/repo.py, dlnet/projects_service.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-220": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/gitops/commit.py, dlnet/projects_service.py, dlnet/project/check.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-221": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/project/runinfo.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-222": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/gitops/resolve.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-223": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/mcp_tools_example.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-224": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/gitops/commit.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-225": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/gitops/versions.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-226": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/gitops/check.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-227": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/project/promote.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-228": (
+        "reason",
+        "found by the 2.19.1 bug hunt in examples/prepare_data.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-229": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/gitops/repo.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-230": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/gitops/resolve.py, dlnet/projects_service.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-231": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/gitops/branch.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-232": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/notebook/sync.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-233": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/notebook/catalog.py, dlnet/mcp_tools_example.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-234": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/project/skeleton.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-235": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/project/check.py, dlnet/project/skeleton.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-236": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/gitops/worktrees.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-237": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/skills/__init__.py, dlnet/skills_cli.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-238": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/projects_service.py, dlnet/gitops/repo.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-239": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/project/explog.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-240": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/notebook/open_project.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-241": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/gitops/project.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-242": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/zoo/core_blocks.py, dlnet/zoo/core.py, dlnet/zoo/families.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-243": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/zoo/ops_tensorly.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-244": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/zoo/ops_diffusion.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-245": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/zoo/ops_graph.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-246": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/zoo/ops_freq.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-247": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/tensor.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-248": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/zoo/ops_v21.py, dlnet/zoo/ops_seq2.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-249": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/zoo/ops_graph2.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-250": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/zoo/ops_pyg.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-251": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/zoo/ops_graph2.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-252": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/tensor_lora.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-253": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/zoo/ops_v18.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-254": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/zoo/ops_seq2.py, dlnet/zoo/ops_freq.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-255": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/zoo/core_blocks.py, dlnet/zoo/ops_graph.py, dlnet/zoo/ops_vec.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-256": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/ui/js/components.js, dlnet/ui/js/pages/examples.js; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-257": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/ui/js/pages/lab.js, dlnet/ui/js/pages/lab_sweeps.js; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-258": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/chat/runner.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-259": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/chat/runner.py, dlnet/chat/permissions.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-260": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/cli_schema.py, dlnet/ui/js/forms.js; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-261": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/ui/js/forms.js, dlnet/ui/js/pages/run.js; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-262": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/ui_app.py, dlnet/ui/js/pages/workspace.js; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-263": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/ide.py, dlnet/ui_examples.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-264": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/start_flow.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-265": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/ide.py, dlnet/ui/js/pages/editor.js; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-266": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/chat/runner.py, dlnet/chat/usage.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-267": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/chat/runner.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-268": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/chat/store.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-269": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/ui_server.py, dlnet/ui_app.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-270": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/ui/js/forms.js; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-271": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/ui_app.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-272": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/chat/cli.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-273": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/ui/js/pages/toolbox.js; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-274": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/mcp_tools_example.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-275": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/mcp_tools_example.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-276": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/mcp_tools_example.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-277": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/notebook/catalog.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-278": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/service.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-279": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/inference.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-280": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/export.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-281": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/design_run.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-282": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/inference.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-283": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/standalone.py, dlnet/cli.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-284": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/design_run.py, dlnet/plugins/hsi_sr.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-285": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/gan_run.py, dlnet/unfold_run.py, dlnet/errors.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-286": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/inference.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-287": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/gan_run.py, dlnet/gan_data.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-288": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/gan_run.py, dlnet/unfold_run.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-289": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/unfold_run.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-290": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/design_run.py, dlnet/array_data.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-291": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/objectives.py, dlnet/design_run.py, dlnet/export.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-292": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/report.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-293": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/inference.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-294": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/zoo/ops_cnn.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-295": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/zoo/ops_cnn.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-296": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/zoo/ops_next_mobile.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-297": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/zoo/ops_basic.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-298": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/zoo/ops_cnn.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-299": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/zoo/ops_hsi.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-300": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/zoo/ops_hsisr_transformer.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-301": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/zoo/ops_next.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-302": (
+        "reason",
+        "found by the 2.19.1 bug hunt in packaging/npm/bin/dlnet-mcp.js, dlnet/cli.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-303": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/selfmanage.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-304": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/envsetup.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-305": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/ports.py, dlnet/ui_server.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-306": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/cli.py, dlnet/doctor.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-307": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/cli.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-308": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/latex.py, dlnet/notebook/baselines.py, dlnet/standalone.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-309": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/cli.py, dlnet/cli_util.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-310": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/gpuenv.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-311": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/skills/dlnet-hsi-super-resolution/SKILL.md, dlnet/skills/dlnet-pick-data-and-plugin/SKILL.md; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-312": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/cli_tools.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-313": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/selfmanage.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-314": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/selfmanage.py, dlnet/selfmanage_cli.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-315": (
+        "reason",
+        "found by the 2.19.1 bug hunt in packaging/container/dlnet.container, packaging/container/dlnet-ide.container; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-316": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/envsetup.py, dlnet/selfmanage.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-317": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/netutil.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-318": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/hsi_data.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-319": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/standalone.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-320": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/ide.py, dlnet/ui_app.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-321": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/mcp_tools_lab.py, dlnet/mcp_schema.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-322": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/mcp_tools_lab.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-324": (
+        "reason",
+        "found by the 2.19.2 merge-review hunt in dlnet/envsetup.py, dlnet/pack_verify.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-323": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/gitops/repo.py, dlnet/exp/mergetree.py, dlnet/project/runinfo.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-325": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/service.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-326": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/ui_examples.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-327": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/chat/runner.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
     "BUG-058": ("rows", ["S8"]),
 }
 

@@ -74,7 +74,15 @@ class ExploreTools:
             raise ServiceError("action: check or build", error_id="E-ARGS-INVALID")
         if not isinstance(a["cards"], list) or not a["cards"]:
             raise ServiceError("cards: a non-empty list of card files", error_id="E-ARGS-INVALID")
-        cards = [str(self.ws.path(c, must_exist=True)) for c in a["cards"]]
+        cards = []
+        for c in a["cards"]:
+            full = self.ws.path(c, must_exist=True)
+            if self.ws.private(full):  # the job's output is returned to the client (BUG-276)
+                raise ServiceError(
+                    f"{self.ws.rel(full)} is private (it holds the server's token)",
+                    error_id="E-PATH-REFUSED",
+                )
+            cards.append(str(full))
         argv = [*service.python(), "paper", a["action"], *cards]
         out = None
         if a["action"] == "build":

@@ -258,6 +258,7 @@ def check_smoke() -> dict:
 
     from . import cli
     from .cli_tools import make_synthetic_csv
+    from .cli_util import EXIT_INTERRUPTED
 
     try:
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()), \
@@ -266,6 +267,8 @@ def check_smoke() -> dict:
             rc = cli.main(["design", "--data", str(csv), "--target", "y", "--budget", "5s",
                            "--topk", "1", "--per-family", "1", "--zoo", "2", "--evolve", "0",
                            "--out", str(Path(tmp) / "out")])  # fmt: skip
+            if rc == EXIT_INTERRUPTED:  # Ctrl-C ends doctor too; it is not a failed check
+                raise KeyboardInterrupt
             ok = rc == 0 and (Path(tmp) / "out" / "leaderboard.json").exists()
         return check("smoke", "smoke design", "ok" if ok else "fail", "a 5 second design run "
                      + ("finished" if ok else f"failed (exit {rc})"),

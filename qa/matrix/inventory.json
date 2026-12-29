@@ -6377,6 +6377,7 @@
    "action",
    "amp",
    "batch",
+   "confirm_upload",
    "device",
    "epochs",
    "lr",

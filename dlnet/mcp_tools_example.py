@@ -5,49 +5,14 @@ Actions: `list`, `show`, `copy`, `import`, `check`, `run`, `status`, `results`, 
 
 from __future__ import annotations
 
-import hashlib
-import json
 import shutil
+import tempfile
 from pathlib import Path
 from typing import Any
 
 from . import service
 from .notebook import catalog, check, runner
 from .service import ServiceError
-
-
-def _shipped_hashes() -> set[str]:
-    hashes: set[str] = set()
-    for ex in catalog.list_examples():
-        for p in ex.path.rglob("*"):
-            if p.is_file() and p.suffix in (".py", ".ipynb"):
-                hashes.add(hashlib.sha256(p.read_bytes()).hexdigest())
-    return hashes
-
-
-def _check_shipped_example(folder: Path, ws: Any) -> None:
-    allowed = _shipped_hashes()
-    files = [folder] if folder.is_file() else [p for p in folder.rglob("*") if p.is_file()]
-    for p in files:
-        if p.suffix == ".py":
-            if hashlib.sha256(p.read_bytes()).hexdigest() not in allowed:
-                raise ServiceError(
-                    f"{ws.rel(p)}: refusing to run client-modified code in sandbox mode",
-                    error_id="E-PATH-REFUSED",
-                )
-        elif p.suffix == ".ipynb":
-            raw = p.read_bytes()
-            if hashlib.sha256(raw).hexdigest() not in allowed:
-                try:
-                    nb = json.loads(raw.decode("utf-8"))
-                    code_cells = [c for c in nb.get("cells") or [] if c.get("cell_type") == "code"]
-                except (ValueError, UnicodeDecodeError):
-                    code_cells = [1]
-                if code_cells:
-                    raise ServiceError(
-                        f"{ws.rel(p)}: refusing to run client-modified notebook in sandbox mode",
-                        error_id="E-PATH-REFUSED",
-                    )
 
 
 class ExampleTools:
@@ -82,7 +47,8 @@ class ExampleTools:
             return self._example_run(a, progress, cancelled)
         if action == "status":
             jid = self._need_str(a, "job_id")
-            return dict(self._result(self.jobs.get(jid)))
+            job = self.jobs.get(jid)
+            return dict(self._result(job))
         if action == "results":
             folder = self.ws.path(self._need_str(a, "path"), must_exist=True)
             return runner.collect_results(folder)
@@ -123,28 +89,56 @@ class ExampleTools:
         text = a.get("text")
         resolved: str | None = None
         if isinstance(source, str) and source.strip():
-            resolved = str(self.ws.path(source.strip(), must_exist=True))
+            full = self.ws.path(source.strip(), must_exist=True)
+            if self.ws.private(
+                full
+            ):  # import returns the file's text: the private guard applies (BUG-276)
+                raise ServiceError(
+                    f"{self.ws.rel(full)} is private (it holds the server's token)",
+                    error_id="E-PATH-REFUSED",
+                )
+            resolved = str(full)
         try:
             return catalog.import_source(resolved, text=text if isinstance(text, str) else None)
         except (ValueError, FileNotFoundError) as exc:
             raise ServiceError(str(exc), error_id="E-ARGS-INVALID") from None
 
     def _example_run(self, a: dict[str, Any], progress: Any, cancelled: Any) -> dict[str, Any]:
-        folder = self.ws.path(self._need_str(a, "path"), must_exist=True)
-        if self.ws.sandbox and not self.ws.write_protected(folder):
-            _check_shipped_example(folder, self.ws)
+        path = self.ws.path(self._need_str(a, "path"), must_exist=True)
+        folder = (
+            path if path.is_dir() else path.parent
+        )  # a file (example.py, .ipynb) runs in its folder
         timeout = int(a.get("timeout", 600))
-        cmd = [
-            *service.python(),
-            "example",
-            "run",
-            str(folder),
-            "--timeout",
-            str(timeout),
-        ]
-        job = self.jobs.submit(
-            "example", cmd, cwd=folder, out=folder, title=f"example run {folder.name}"
-        )
+        target, work, copy, extra = path, folder, None, None
+        if self.ws.sandbox and not self.ws.write_protected(path):
+            # The client can write here: never run it in place. Run a fresh copy of the shipped files
+            # that no client can reach, so a planted module is not importable and a file swapped while
+            # the job is queued never runs. `Jobs` hands the results back when the job ends.
+            entry = catalog.shipped_example_for(path)
+            if entry is None:
+                raise ServiceError(
+                    f"{self.ws.rel(path)}: refusing to run client-modified code in sandbox mode",
+                    error_id="E-PATH-REFUSED",
+                )
+            copy = Path(tempfile.mkdtemp(prefix="dlnet-example-"))
+            shutil.copytree(entry.path, copy, dirs_exist_ok=True)
+            inputs = [p.relative_to(copy).as_posix() for p in copy.rglob("*") if p.is_file()]
+            extra = {
+                "example_src": str(copy),
+                "example_dst": self.ws.rel(folder),
+                "example_inputs": inputs,
+            }
+            target = work = copy
+        cmd = [*service.python(), "example", "run", str(target), "--timeout", str(timeout)]
+        try:
+            job = self.jobs.submit(
+                "example", cmd, cwd=work, out=folder,
+                title=f"example run {path.name}", extra=extra,
+            )  # fmt: skip
+        except BaseException:
+            if copy is not None:
+                shutil.rmtree(copy, ignore_errors=True)
+            raise
         return dict(self._wait(job, a, progress, cancelled))
 
     def _example_register(self, a: dict[str, Any]) -> dict[str, Any]:

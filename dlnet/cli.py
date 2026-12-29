@@ -11,16 +11,20 @@ from __future__ import annotations
 
 import argparse
 import errno
+import os
 import sys
 
 from . import __version__
 from .cli_util import (
     BUDGET_HELP,
     EXIT_FAIL,
+    EXIT_INTERRUPTED,
+    EXIT_PIPE,
     EXIT_USAGE,
     CliError,
     command_line,
     log,
+    stdout_gone,
     utf8_output,
 )
 from .design_run import (  # noqa: F401 - the pipeline moved to design_run; names kept for callers
@@ -75,13 +79,13 @@ def selfcheck() -> int:
         csv, out = make_synthetic_csv(Path(tmp) / "selfcheck.csv"), Path(tmp) / "out"
         argv = ["design", "--data", str(csv), "--target", "y", "--budget", "30s", "--topk", "1"]
         rc = main([*argv, "--per-family", "1", "--zoo", "4", "--evolve", "0", "--out", str(out)])
-        board = json.loads((out / "leaderboard.json").read_text(encoding="utf-8"))
-        pkg = next(out.glob("top1_*"))
-        ok = (
-            rc == 0
-            and bool(board["top_k"])
-            and all((pkg / f).exists() for f in ("model.py", "train.py"))
-        )
+        if rc == EXIT_INTERRUPTED:  # Ctrl-C: main() has said so
+            return rc
+        ok = rc == 0
+        if ok:
+            board = json.loads((out / "leaderboard.json").read_text(encoding="utf-8"))
+            pkg = next(out.glob("top1_*"))
+            ok = bool(board["top_k"]) and all((pkg / f).exists() for f in ("model.py", "train.py"))
     print(f"selfcheck {'OK' if ok else 'FAILED'} (dlnet {__version__})")
     return 0 if ok else 1
 
@@ -107,9 +111,19 @@ def _paper_import(args) -> int:
             error_id="E-PAPER-OPTION",
         )
     off = {"repo": args.repo, "commit": args.commit, "entry": args.entry}
-    if json.loads(args.init_args):
-        off["init_args"] = json.loads(args.init_args)
-    dims = [int(x) for x in args.dims.split(",")]
+    try:
+        init = json.loads(args.init_args)
+    except ValueError:
+        init = None
+    if not isinstance(init, dict):
+        raise CliError(f"--init-args {args.init_args!r} is not a JSON object such as '{{\"depth\": 2}}'",
+                       error_id="E-OPTION-VALUE")  # fmt: skip
+    if init:
+        off["init_args"] = init
+    dims = [int(x) for x in args.dims.split(",") if x.strip().isdecimal()]
+    if len(dims) != args.dims.count(",") + 1 or 0 in dims:
+        raise CliError(f"--dims {args.dims!r}: use positive sizes separated by commas, such as 3,32,32",
+                       error_id="E-OPTION-VALUE")  # fmt: skip
     try:
         text = paper_import.draft(
             off, args.official_root, args.kind, dims, args.name, args.classes, out_path=args.out
@@ -549,14 +563,36 @@ def _git_on_path() -> bool:
     return shutil.which("git", path=child_env().get("PATH")) is not None
 
 
+def _mount_hint(e: OSError) -> str:
+    """In the container a refused write is about the mounted folder: which user must be able to write it."""
+    if e.errno not in (errno.EACCES, errno.EPERM) or not os.environ.get("DLNET_CONTAINER"):
+        return ""
+    return (". The mounted folder must be writable for the user of this container: rootless Podman needs "
+            "`--userns=keep-id:uid=1000,gid=1000`, Docker `--user \"$(id -u):$(id -g)\"`; files that an older "
+            "container left are given back to you by `podman unshare chown -R 0:0 <folder>` on the host")  # fmt: skip
+
+
 def main(argv=None) -> int:
     utf8_output()
+    try:
+        rc = _run(argv)
+    except BrokenPipeError:
+        if not stdout_gone(after_error=True):  # not our output: a child process, a server
+            raise
+        return EXIT_PIPE
+    except SystemExit:
+        stdout_gone()
+        raise
+    return EXIT_PIPE if stdout_gone() and rc == 0 else rc
+
+
+def _run(argv) -> int:
     try:
         try:
             return _main(argv)
         except KeyboardInterrupt:  # Ctrl-C: one line, the conventional 128 + SIGINT
             print("dlnet: interrupted", file=sys.stderr)
-            return 130
+            return EXIT_INTERRUPTED
         except CliError:
             raise
         except (
@@ -582,7 +618,9 @@ def main(argv=None) -> int:
                 else "no permission for"
             )
             raise CliError(
-                f"{verb}{where}: {e.strerror or e}", EXIT_FAIL, error_id="E-DISK-WRITE"
+                f"{verb}{where}: {e.strerror or e}{_mount_hint(e)}",
+                EXIT_FAIL,
+                error_id="E-DISK-WRITE",
             ) from e
         except ValueError as e:  # the shared service layer says what the caller can fix (BUG-046)
             from .service import ServiceError

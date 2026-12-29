@@ -75,6 +75,13 @@ def _is_lfs_tracked(rel_path: str, patterns: list[str]) -> bool:
     return any(fnmatch.fnmatch(rel_path, p) or fnmatch.fnmatch(name, p) for p in patterns)
 
 
+def _stored_size(root: Path, rel_path: str) -> int:
+    """Bytes git holds for a staged or committed file (0 when it is neither): the small pointer when
+    Git LFS took it, the whole file when it was added without Git LFS installed."""
+    res = run_git(root, ["cat-file", "-s", f":0:{rel_path}"], check=False)
+    return int(res.stdout) if res.returncode == 0 else 0
+
+
 def _scan_secrets(path: Path, rel_path: str) -> list[dict[str, Any]]:
     raw = path.read_bytes()
     if b"\x00" in raw:
@@ -120,10 +127,21 @@ def check_project(
 
     for rel in rel_files:
         full = root / rel
-        if not full.is_file():
+        if full.is_symlink() or not full.is_file():  # git stores a link, not what it points to
             continue
         size = full.stat().st_size
-        if size > max_bytes:
+        in_lfs = _is_lfs_tracked(rel, lfs_pats)
+        if in_lfs and size > warn_bytes:
+            stored = _stored_size(root, rel)
+            if stored > max_bytes:
+                errors.append(
+                    {"kind": "too_large", "path": rel, "size": stored, "limit": max_bytes}
+                )
+                lfs_hints.append(
+                    f"{rel} was added without Git LFS: run `git lfs install`, then "
+                    "`git add --renormalize` on it."
+                )
+        elif size > max_bytes:
             errors.append({"kind": "too_large", "path": rel, "size": size, "limit": max_bytes})
             lfs_hints.append(f"Track {rel} with Git LFS or move it into data/ (gitignored).")
         elif size > warn_bytes:
@@ -131,7 +149,7 @@ def check_project(
             lfs_hints.append(f"Consider Git LFS for large file {rel}.")
 
         ext = full.suffix.lower()
-        if ext in DATA_EXTS and not _is_lfs_tracked(rel, lfs_pats):
+        if ext in DATA_EXTS and not in_lfs:
             warnings.append({"kind": "misplaced_data", "path": rel, "ext": ext})
             lfs_hints.append(f"Move {rel} into data/ or track *{ext} with Git LFS.")
 

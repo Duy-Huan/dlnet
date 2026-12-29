@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from ..gitops import check as base_check
-from ..gitops.repo import repo_root, run_git
+from ..gitops.repo import literal, repo_root, run_git
 from . import explog, manifest
 from .runinfo import LOG
 
@@ -29,9 +29,10 @@ def is_research_project(root: Path | str) -> bool:
 
 def _committed(root: Path, rel: str) -> str:
     """`""` when `rel` is tracked and unchanged, else `untracked` or `modified`."""
-    if run_git(root, ["ls-files", "--error-unmatch", "--", rel], check=False).returncode != 0:
+    name = literal(rel)
+    if run_git(root, ["ls-files", "--error-unmatch", "--", name], check=False).returncode != 0:
         return "untracked"
-    return "modified" if run_git(root, ["status", "--porcelain", "--", rel]).stdout.strip() else ""
+    return "modified" if run_git(root, ["status", "--porcelain", "--", name]).stdout.strip() else ""
 
 
 def _splits(root: Path, errors: list[dict[str, Any]]) -> None:
@@ -42,7 +43,11 @@ def _splits(root: Path, errors: list[dict[str, Any]]) -> None:
         return
     try:
         spec = json.loads(spec_path.read_text(encoding="utf-8"))
-        ok = isinstance(spec["seed"], int) and abs(sum(spec["fractions"].values()) - 1) < 1e-6
+        ok = isinstance(spec["seed"], int)
+        if spec.get("indices"):  # the stored split is used and the fractions are not
+            ok = ok and all(isinstance(part, list) for part in spec["indices"].values())
+        else:
+            ok = ok and abs(sum(spec["fractions"].values()) - 1) < 1e-6
     except (ValueError, KeyError, TypeError, AttributeError):
         ok = False
     if not ok:
@@ -58,8 +63,37 @@ def _splits(root: Path, errors: list[dict[str, Any]]) -> None:
             errors.append({"kind": "splits_not_committed", "path": rel, "state": state})
 
 
+def _data(root: Path, out: dict[str, list[dict[str, Any]]]) -> str | None:
+    """Report the data problems; the digest of the manifest, None when it cannot be read."""
+    try:
+        problems, digest = manifest.verify(root), manifest.digest(root)
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        out["errors"].append(
+            {"kind": "manifest_malformed", "path": manifest.MANIFEST, "message": str(exc)}
+        )
+        return None
+    for problem in problems:
+        bucket = "warnings" if problem["kind"] == "data_unlisted" else "errors"
+        out[bucket].append(problem)
+    return digest
+
+
+def _runs(root: Path, errors: list[dict[str, Any]]) -> None:
+    for info in sorted((root / "runs").glob("E*/**/run.json")):
+        exp_id = info.relative_to(root / "runs").parts[0]
+        try:
+            dirty = json.loads(info.read_text(encoding="utf-8")).get("dirty")
+        except (ValueError, AttributeError) as exc:  # cut off, or not an object
+            errors.append(
+                {"kind": "run_malformed", "id": exp_id, "path": str(info), "message": str(exc)}
+            )
+            continue
+        if dirty:
+            errors.append({"kind": "run_dirty", "id": exp_id, "path": str(info)})
+
+
 def _row(
-    root: Path, row: dict[str, str], digest: str, out: dict[str, list[dict[str, Any]]]
+    root: Path, row: dict[str, str], digest: str | None, out: dict[str, list[dict[str, Any]]]
 ) -> None:
     exp_id, cfg = row["ID"], row["config"]
     if not (root / cfg).is_file():
@@ -81,7 +115,7 @@ def _row(
         out["errors"].append({"kind": "run_commit_missing", "id": exp_id, "commit": commit})
     elif run_git(root, ["cat-file", "-e", f"{commit}^{{commit}}"], check=False).returncode != 0:
         out["errors"].append({"kind": "run_commit_unknown", "id": exp_id, "commit": commit})
-    if row["data"] != digest[:12]:
+    if digest is not None and row["data"] != digest[:12]:
         out["warnings"].append({"kind": "data_changed", "id": exp_id, "logged": row["data"]})
 
 
@@ -91,16 +125,13 @@ def check_research(repo: Path | str) -> dict[str, Any]:
     out: dict[str, list[dict[str, Any]]] = {"errors": [], "warnings": []}
     if not (root / "requirements.lock").is_file():
         out["errors"].append({"kind": "lock_missing", "path": "requirements.lock"})
-    for problem in manifest.verify(root):
-        bucket = "warnings" if problem["kind"] == "data_unlisted" else "errors"
-        out[bucket].append(problem)
+    digest = _data(root, out)
     _splits(root, out["errors"])
     rows: list[dict[str, str]] = []
     try:
         rows = explog.read_rows(root / LOG)
     except (ValueError, OSError) as exc:
         out["errors"].append({"kind": "log_malformed", "path": LOG, "message": str(exc)})
-    digest = manifest.digest(root)
     seen: set[str] = set()
     for row in rows:
         if row["ID"] in seen:
@@ -112,10 +143,7 @@ def check_research(repo: Path | str) -> dict[str, Any]:
             out["warnings"].append(
                 {"kind": "config_without_row", "path": f"configs/exp/{cfg.name}"}
             )
-    for info in sorted((root / "runs").glob("E*/**/run.json")):
-        if json.loads(info.read_text(encoding="utf-8")).get("dirty"):
-            exp_id = info.relative_to(root / "runs").parts[0]
-            out["errors"].append({"kind": "run_dirty", "id": exp_id, "path": str(info)})
+    _runs(root, out["errors"])
     return {**out, "ok": not out["errors"], "experiments": len(rows)}
 
 

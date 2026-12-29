@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 import re
 import time
 from pathlib import Path
@@ -22,6 +21,7 @@ from .gitops import GhError, GitError
 from .gitops.repo import as_service_error
 from .notebook import catalog, open_project, runner
 from .service import NAME, ServiceError, package_python
+from .ui_state import write_private
 
 _OWNER_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 
@@ -113,9 +113,7 @@ def _remember(app: Any, res: dict[str, Any]) -> None:
     rows = [r for r in _opened(app) if r["dest"] != res["dest"]]
     rows.append({"example_id": res["example_id"], "name": res["name"], "dest": res["dest"],
                  "opened": time.time()})  # fmt: skip
-    reg = _registry(app)
-    reg.parent.mkdir(parents=True, exist_ok=True)
-    _atomic_write(reg, json.dumps({"opened": rows}, indent=2) + "\n")
+    write_private(_registry(app), json.dumps({"opened": rows}, indent=2) + "\n")
 
 
 def resolve_folder(app: Any, path: str) -> Path:
@@ -140,18 +138,12 @@ _RUNNER = "import sys\nfrom dlnet.example_runall import main\nsys.exit(main(sys.
 
 def _runner_script(app: Any) -> Path:
     """The entry point of Run all as a file: the frozen program has no `python -c`, but its
-    `run-script` command runs a file (see `service.package_python`)."""
-    path = app.ws.root / "examples" / "run_all.py"
+    `run-script` command runs a file (see `service.package_python`). It is in `jobs/`: Python imports
+    from the folder of a script first, and an MCP client can write into `examples/` (BUG-326)."""
+    path = app.ws.root / "jobs" / "run_all.py"
     if not path.is_file() or path.read_text(encoding="utf-8") != _RUNNER:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        _atomic_write(path, _RUNNER)
+        write_private(path, _RUNNER)
     return path
-
-
-def _atomic_write(path: Path, text: str) -> None:
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
 
 
 def run_all(app: Any, body: dict) -> dict[str, Any]:

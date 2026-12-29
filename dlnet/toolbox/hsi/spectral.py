@@ -124,6 +124,8 @@ def spectral_index(
         if wavelengths is None:
             raise ValueError(f"wavelengths must be provided for named index {index!r}")
         wls = np.asarray(wavelengths, dtype=np.float64)
+        if wls.ndim != 1 or wls.shape[0] != n_bands:
+            raise ValueError(f"wavelengths must be 1D with length {n_bands}, got shape {wls.shape}")
         t1, t2 = _INDEX_WAVELENGTHS_NM[key]
         b1 = _nearest_band(wls, t1)
         b2 = _nearest_band(wls, t2)

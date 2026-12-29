@@ -272,7 +272,7 @@ def git_sha(folder: Path) -> str | None:
     if os.environ.get("DLNET_GIT_SHA"):
         return os.environ["DLNET_GIT_SHA"]
     try:
-        r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=folder, capture_output=True, encoding="utf-8", errors="replace",
+        r = subprocess.run(["git", "-c", "safe.bareRepository=explicit", "rev-parse", "HEAD"], cwd=folder, capture_output=True, encoding="utf-8", errors="replace",
                            timeout=2, check=False)  # fmt: skip
     except (OSError, subprocess.SubprocessError):
         return None
@@ -287,7 +287,7 @@ def exp_tags(env, folder) -> dict:
     exp, branch = env.get("DLNET_EXP") or "", env.get("DLNET_EXP_BRANCH") or ""
     if not branch:
         try:
-            r = subprocess.run(["git", "symbolic-ref", "--short", "-q", "HEAD"], cwd=folder,
+            r = subprocess.run(["git", "-c", "safe.bareRepository=explicit", "symbolic-ref", "--short", "-q", "HEAD"], cwd=folder,
                                capture_output=True, encoding="utf-8", errors="replace", timeout=2, check=False)  # fmt: skip
         except (OSError, subprocess.SubprocessError):
             return {}

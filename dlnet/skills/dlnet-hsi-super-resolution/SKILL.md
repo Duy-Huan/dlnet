@@ -1,6 +1,6 @@
 ---
 name: dlnet-hsi-super-resolution
-description: Hyperspectral image super-resolution with the hsi_sr plugin - data layout, scale and degradation options, the four architecture lines (CNN, transformer, tensor and hybrid, fusion) and the honest caveats, including that fusion data is not built yet.
+description: Hyperspectral image super-resolution with the hsi_sr plugin - data layout, scale and degradation options, the four architecture lines (CNN, transformer, tensor and hybrid, fusion) and the honest caveats, including that the multispectral image of a fusion run is simulated.
 triggers: super-resolution, super resolution, hsi_sr, hyperspectral, hsi sr, upscale, upsampling, scale factor, psnr, sam, ergas, fusion, pansharpening, hr-msi
 tools: dlnet_profile, dlnet_plan, dlnet_design, dlnet_zoo, dlnet_check_spec, dlnet_leaderboard, dlnet_predict
 ---
@@ -20,6 +20,8 @@ Give a **high-resolution** cube. DLNet makes the low-resolution input itself wit
 |---|---|
 | `--scale` | upscaling factor (default 2) |
 | `--sr-patch` | side of a high-resolution tile, a multiple of `--scale`; the low-resolution tile is `sr-patch / scale`, at least 4 |
+| `--task` | leave it out for single-image super-resolution, or `fusion`: a low-resolution HSI plus a high-resolution multispectral image |
+| `--msi-bands`, `--msi-response` | fusion: channels of the simulated MSI (default 4), or its spectral response matrix (MSI channels x bands) as a file |
 | `--degrade` | `bicubic` (anti-aliased) or `gauss` (blur, then every scale-th pixel) |
 
 ```bash
@@ -33,7 +35,7 @@ Metrics: MPSNR (main), MSSIM, SAM (degrees, lower is better), ERGAS (lower is be
 1. **CNN**: SRCNN, VDSR, EDSR, RCAN, SSPSR, 3D-FCNN families (blocks `edsr_block`, `rcab`, `ssb`, `sr3d`).
 2. **Transformer**: `swinir` (shifted-window attention) and `mst` (spectral-wise attention).
 3. **Tensor and hybrid**: `lowrank` (CP-factorised convolution `cp_conv` plus a low-rank spectral subspace `spectral_subspace`) and `unfold` (an unrolled proximal-gradient network with the blur and decimation operator as data term).
-4. **Fusion** (LR-HSI + HR-MSI): blocks `fuse_concat`, `fuse_gated`, `fuse_cross_attn`, `fuse_inject`, `fusion_out` exist in the zoo for hand-written specs on a packed `[hsi | msi]` input. **`design` does not search them: the fusion data protocol is not built.** Do not claim a fusion result from a `design` run on a single cube.
+4. **Fusion** (LR-HSI + HR-MSI): `design --plugin hsi_sr --task fusion` searches `fusion_concat`, `fusion_gated`, `fusion_attn`, `fusion_inject` and `fusion_hybrid` (blocks `fuse_concat`, `fuse_gated`, `fuse_cross_attn`, `fuse_inject`, `fusion_out` on a packed `[hsi | msi]` input). **DLNet simulates the MSI** from the same cube (msi = R x), so there is no registration error and no sensor noise: say so, and do not present the scores as a result on a real HSI + MSI pair. A run without `--task fusion` is single-image super-resolution.
 
 Look up the exact ops with `dlnet_zoo` (`kind` map) and check a hand-written spec with `dlnet_check_spec`.
 

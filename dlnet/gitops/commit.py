@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -12,8 +13,10 @@ from .repo import (
     GitError,
     ahead_behind,
     changed_files,
+    check_ref,
     current_branch,
     has_upstream,
+    literal,
     remotes,
     repo_root,
     run_git,
@@ -58,10 +61,10 @@ def commit(
         )
     only: list[str] = []
     if files:
-        run_git(root, ["add", "--", *files])
+        run_git(root, ["add", "--", *map(literal, files)])
         if not st["merging"]:
             old = [f["from"] for f in st["changed"] if f["path"] in files and "from" in f]
-            only = ["--", *files, *old]
+            only = ["--", *map(literal, [*files, *old])]
     elif all_files:
         run_git(root, ["add", "-A"])
     names = run_git(root, ["diff", "--cached", "--name-only", "--no-renames", "-z", *only]).stdout
@@ -77,6 +80,23 @@ def commit(
         "message": msg,
         "files": staged,
     }
+
+
+def _check_branch(root: Path, branch: str) -> dict[str, Any]:
+    """The project check of what a push of `branch` sends: the working tree when the branch is
+    checked out here, else a checkout of the branch in a temporary folder."""
+    if branch == current_branch(root):
+        return project_check.check_project(root)
+    with tempfile.TemporaryDirectory(prefix="dlnet-push-") as tmp:
+        folder = Path(tmp) / "check"
+        add = ["worktree", "add", "--detach", str(folder), f"refs/heads/{branch}"]
+        off = [f"core.hooksPath={tmp}", "filter.lfs.smudge=", "filter.lfs.process=",
+               "filter.lfs.required=false"]  # fmt: skip
+        run_git(root, [*(x for o in off for x in ("-c", o)), *add])  # no hook, no LFS download
+        try:
+            return project_check.check_project(folder)
+        finally:
+            run_git(root, ["worktree", "remove", "--force", str(folder)], check=False)
 
 
 def push(
@@ -110,9 +130,9 @@ def push(
             f"force push requires typed confirmation {expected_confirm!r}",
         )
 
-    up = has_upstream(root)
+    up = has_upstream(root, target)
     if check_first_push and not up:
-        rep = project_check.check_project(root)
+        rep = _check_branch(root, target)
         if not rep["ok"] and not (override_reason and override_reason.strip()):
             kinds = ", ".join(sorted({e["kind"] for e in rep["errors"]}))
             raise GitError(
@@ -120,7 +140,7 @@ def push(
             )
 
     run_git(root, ["fetch", remote], check=False)
-    ahead, behind = ahead_behind(root, f"{remote}/{target}")
+    ahead, behind = ahead_behind(root, f"{remote}/{target}", f"refs/heads/{target}")
     if behind > 0 and not force:
         raise GitError(
             f"branch {target!r} is behind {remote}/{target} by {behind} commit(s); pull first"
@@ -153,10 +173,12 @@ def pull(
     """Fetch from `remote` and merge into the current branch, backing up dirty work first."""
     root = repo_root(repo)
     guard.check_agent_write(root, "pull")
-    target = branch or current_branch(root)
+    check_ref(remote, "remote")
+    target = check_ref(branch or current_branch(root), "branch name")
     bak = backup_commit(root, "pull") if backup else None
-    run_git(root, ["fetch", remote])
-    res = run_git(root, ["merge", "--no-edit", f"{remote}/{target}"], check=False)
+    run_git(root, ["fetch", "--end-of-options", remote])
+    theirs = ["--end-of-options", f"{remote}/{target}"]
+    res = run_git(root, ["merge", "--no-edit", *theirs], check=False)
     st = status(root)
     if res.returncode != 0:
         if st["conflicts"]:

@@ -1,5 +1,5 @@
 import { api, tool } from "../api.js";
-import { act, modal, table, toast } from "../components.js";
+import { act, modal, startWithConsent, table, toast } from "../components.js";
 import { DATA_EXT, ext, fmt, h, isTable, put, statusEl, store, t } from "../core.js";
 import { csvColumns, guessTarget } from "../forms.js";
 
@@ -82,7 +82,8 @@ export function sweepsCard(colabData) {
             gpu: o.gpu, hours_each: Number(o.hours), local_slots: Number(o.slots), promote_best: o.promote };
           if (o.target) a.target = o.target;
           if (o.epochs !== "") a.epochs = Number(o.epochs);
-          const g = await tool("dlnet_sweep", a);
+          const g = await startWithConsent("dlnet_sweep", a);
+          if (!g) return;  // nothing was uploaded or started: the form stays
           close();
           toast(t("sweep.started"));
           st.id = g.id;

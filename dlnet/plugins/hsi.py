@@ -35,8 +35,8 @@ cfg = json.load(open(HERE / "config.yaml"))  # JSON is valid YAML
 ap = argparse.ArgumentParser()
 ap.add_argument("--data", required=True)
 ap.add_argument("--gt")
-ap.add_argument("--cube-key")
-ap.add_argument("--gt-key")
+ap.add_argument("--cube-key", default=cfg["data"].get("cube_key"))
+ap.add_argument("--gt-key", default=cfg["data"].get("gt_key"))
 ap.add_argument("--epochs", type=int, default=cfg["recipe"]["epochs"])
 ap.add_argument("--seed", type=int, default=0)
 ap.add_argument("--device", default="auto", help="auto | cpu | cuda | cuda:1 | mps")
@@ -125,6 +125,20 @@ TRAIN = {"lr": [1e-3, 3e-3], "wd": [1e-4, 1e-3], "batch": [32, 64]}
 SLOW_FAMILIES = {"vmamba": 2, "vim_hsi": 2}
 
 
+def _fractions(text: str) -> tuple[float, ...]:
+    """`--frac train,val[,test]`; the test part is what the first two leave."""
+    try:
+        frac = tuple(float(x) for x in text.split(","))
+    except ValueError:
+        frac = ()
+    if len(frac) not in (2, 3) or not (frac[0] > 0 and frac[1] >= 0 and frac[0] + frac[1] < 1):
+        raise CliError(
+            f"--frac {text}: give the shares of train,val,test, for example 0.1,0.1,0.8",
+            error_id="E-OPTION-VALUE",
+        )
+    return frac
+
+
 class HSIPlugin(DomainPlugin):
     name = "hsi"
     model_file = HERE / "zoo_model.py"
@@ -183,10 +197,15 @@ class HSIPlugin(DomainPlugin):
         return 0.05 if per_sample or not any(len(sh) == 3 for sh in shapes.values()) else 0.9
 
     def prepare(self, args):
-        if args.patch % 2 == 0:
-            raise CliError("--patch must be odd", error_id="E-OPTION-VALUE")
+        if args.patch < 1 or args.patch % 2 == 0:
+            raise CliError("--patch must be odd and at least 1", error_id="E-OPTION-VALUE")
+        for flag, value, low in (("--pca", args.pca, 0), ("--block-size", args.block_size, 1)):
+            if value < low:
+                raise CliError(
+                    f"{flag} must be at least {low}, got {value}", error_id="E-OPTION-VALUE"
+                )
+        frac = _fractions(args.frac) if args.frac else None
         cube, gt = hsi_data.load(args.data, args.gt, args.cube_key, args.gt_key)
-        frac = tuple(float(x) for x in args.frac.split(",")) if args.frac else None
         try:
             d = hsi_data.build(
                 cube,
@@ -205,6 +224,7 @@ class HSIPlugin(DomainPlugin):
             str(e): hsi_data.multilinear_rank(cube, energy=e) for e in (0.9, 0.95, 0.99)
         }
         d["info"]["cube_shape"] = list(cube.shape)
+        d["keys"] = {"cube_key": args.cube_key, "gt_key": args.gt_key}
         d["warnings"] = []
         split_mode = self.split_mode(args)
         if split_mode == "pixel" and args.patch > 1:  # audit R1: 99.6 % overlap on Indian Pines
@@ -360,4 +380,5 @@ class HSIPlugin(DomainPlugin):
             "patch": data["patch"],
             "pca": i["pca_components"] if i["pca_components"] < i["bands"] else 0,
             "block": i["block"],
+            **data.get("keys", {}),
         }

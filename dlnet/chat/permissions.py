@@ -7,6 +7,8 @@ Same four levels as LeafGit's chat, mapped onto DLNet's MCP tool annotations (`m
     approve_safe  + DLNet tools that start work (design, train, predict...) and the agent's own
                   read tools (Read, Grep, Glob); a tool that is not allowed is refused, never asked
     accept_edits  + the agent's own file edits (Edit, Write)
+                  codex and agy have no switch per tool: `ask` and `approve_safe` are their
+                  read-only modes, `accept_edits` is the mode that edits files of the folder
     full          every DLNet tool, `destructiveHint` ones included (cancel, delete a run), and the
                   agent's own tools without limit (no permission prompts at all)
 
@@ -35,6 +37,20 @@ DEFAULT = "ask"
 # own file tools get the same limits below `full`
 PROTECTED_FOLDERS: tuple[str, ...] = tuple(Workspace.WRITE_PROTECTED)
 PRIVATE_FILES: tuple[str, ...] = tuple("/".join(rule) for rule in Workspace.PRIVATE)
+# every hidden name but the ones of `Workspace.HIDDEN_OPEN` and the worktrees of experiments
+# (`.dlnet/worktrees/E012`, `.dlnet/worktree/<name>`), at any depth, as patterns of claude's
+# permission rules. Tried with claude 2.1.358: they are compared without case, and a class can only
+# list what it matches (`[!a]` is not "anything but a"), hence the ranges around the open names.
+HIDDEN_FILES: tuple[str, ...] = (
+    ".[0-9b-ce-fh-z_]*",
+    ".a[0-9a-fh-z_]*",
+    ".d[0-9a-km-z_]*",
+    ".g[0-9a-hj-z_]*",
+    ".gi[0-9a-su-z_]*",
+    ".git",
+    ".git[0-9b-hj-z_.-]*",
+    ".dlnet/[0-9a-vx-z_]*",
+)
 
 _DESCRIPTIONS = {
     "ask": "read-only DLNet tools; the agent changes nothing",

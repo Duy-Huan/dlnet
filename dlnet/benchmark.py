@@ -31,6 +31,7 @@ from pathlib import Path
 from . import benchmark_model as bm
 from . import benchmark_stats, jsonsafe, study
 from .service import NAME, ServiceError
+from .study_motifs import package_in
 from .trials import FINAL, _read, _write
 
 DIR = "benchmarks"
@@ -39,6 +40,10 @@ DEFAULT_SEEDS = 5
 TUNE_SEED = 1000  # the seed of the learning-rate search: never one of the evaluation seeds 0..n-1
 LR_GRID = (0.0003, 0.001, 0.003)
 HP_KEYS = tuple(k for k in study.HP_KEYS if k != "lr")  # the learning rate is decided per network
+# files of a baseline a benchmark does not train with: its own core.py takes their place
+# (`bm.make_baseline_package`), and a promoted sweep is not the recipe of the design (`bm.SKIP`)
+NOT_USED = ("core.py", "mlflow_log.py", "bench_measure.py", "best_hparams.json")
+KEYED = "baselines_in_key"  # in the state of a benchmark whose key holds the files of its baselines
 METRIC = "validation score (higher is better)"
 
 
@@ -113,7 +118,7 @@ class Benchmarks(study.Studies):
                 for row in board.get("top_k") or []:
                     pkgs.append(
                         self._package(
-                            self.ws.path(f"{self.ws.rel(p)}/{row['name']}", must_exist=True)
+                            self.ws.path(str(package_in(p, row["name"])), must_exist=True)
                         )
                     )
                 made_on = (board.get("replay_info") or {}).get("data_sha256") or {}
@@ -133,11 +138,8 @@ class Benchmarks(study.Studies):
                     raise _bad(f"{self.ws.rel(p)} was designed on another data recipe ({k}: {cfg.get(k)!r} against "
                                f"{first.get(k)!r}): a benchmark compares networks on one split and one preprocessing",
                                "E-PACKAGE-INVALID")  # fmt: skip
-        from . import manifest
-
         for p, _ in pkgs:
-            if self.ws.sandbox or (p / manifest.NAME).exists():
-                manifest.verify(p)
+            self._unchanged(p)
         return pkgs, classical
 
     def _package(self, p: Path) -> tuple[Path, dict]:
@@ -146,11 +148,7 @@ class Benchmarks(study.Studies):
             raise _bad(
                 f"{self.ws.rel(p)} is not a package (config.yaml and train.py)", "E-PACKAGE-INVALID"
             )
-        if self.ws.sandbox and not self.ws.write_protected(p):
-            raise _bad(
-                f"{self.ws.rel(p)}: benchmark baselines must be in a write-protected folder (runs/)",
-                "E-PATH-REFUSED",
-            )
+        self._protected(p, "benchmark baselines")
         return p, cfg
 
     # ------------------------------------------------------------------ start
@@ -211,16 +209,25 @@ class Benchmarks(study.Studies):
             raise _bad(f"{n_trials} trainings is more than the limit of {study.MAX_TRIALS}: use fewer --seeds, "
                        "fewer baselines or a smaller --lr-grid", "E-LIMIT")  # fmt: skip
         spec = {"models": [(f.name, n, args[n]) for f, n in files],
-                "against": [(self.ws.rel(p), json.dumps(c.get("arch"), sort_keys=True)) for p, c in pkgs],
+                "against": [(self.ws.rel(p), study.package_digest(p, NOT_USED)) for p, c in pkgs],
                 "classical": [c["name"] for c in classical], "data": data_rel, "hp": hp, "seeds": seeds,
                 "lr": lr, "tune": bool(tune), "grid": grid}  # fmt: skip
-        key_nosha = hashlib.sha1(json.dumps(spec, sort_keys=True, default=str).encode()).hexdigest()
+        # until 2.19.1: the split and the preprocessing of the baselines were not in the key
+        first = {**spec, "against": [(self.ws.rel(p), json.dumps(c.get("arch"), sort_keys=True)) for p, c in pkgs]}  # fmt: skip
+        key_nosha, first_nosha = study._sha1(spec), study._sha1(first)
         fmaps = [bm.local_files(f, bm.reserved_names(_ref_pkg)) for f, _ in files]
         shas = [bm.digest(m) for m in fmaps]
-        key = hashlib.sha1((key_nosha + "".join(shas)).encode()).hexdigest()
-        name = (
-            name or f"bm-{re.sub(r'[^A-Za-z0-9._-]', '_', files[0][0].stem)[:40]}-{key_nosha[:8]}"
+        key, first_key = (
+            hashlib.sha1((k + "".join(shas)).encode()).hexdigest() for k in (key_nosha, first_nosha)
         )
+        if not name:
+            stem = f"bm-{re.sub(r'[^A-Za-z0-9._-]', '_', files[0][0].stem)[:40]}"
+            name = f"{stem}-{key_nosha[:8]}"
+            before = _read(self.dir / f"{stem}-{first_nosha[:8]}" / "state.json")
+            if before is not None and self._made_against(before, pkgs):
+                name = before[
+                    "id"
+                ]  # a benchmark of 2.19.1 or older of these very baselines goes on
         if not NAME.match(name):
             raise _bad(
                 "a benchmark name is 1-100 characters of letters, digits, '.', '_' and '-'",
@@ -231,6 +238,12 @@ class Benchmarks(study.Studies):
             old = _read(d / "state.json")
             if old is not None:
                 self._same_data(old, digests, "--run-name (MCP: `name`)")
+                if KEYED not in old:  # made by 2.19.1 or older
+                    if not self._made_against(old, pkgs):
+                        raise _bad(f"benchmark {name!r} was made against other baselines, or against these before "
+                                   "they changed (split, preprocessing or recipe); its results are kept as they "
+                                   "are. Choose another --run-name (MCP: `name`)", "E-EXISTS")  # fmt: skip
+                    key = first_key
                 self._resume(d, old, key, name, fmaps)
             else:
                 self._create(d, name, key, key_nosha, files, fmaps, args, pkgs, classical, data_path, data_rel, hp,
@@ -238,6 +251,16 @@ class Benchmarks(study.Studies):
         if driver:
             self._drive(name)
         return self.get(name)
+
+    def _made_against(self, old: dict, pkgs: list) -> bool:
+        """True when a benchmark without the data recipe in its key (2.19.1 or older) was made against
+        the baselines `pkgs` as they are now: the copies the benchmark keeps say so."""
+        nets = [n for n in old["nets"] if n["kind"] == "baseline"]
+        copies = self.dir / old["id"] / "nets"
+        return [n["source"] for n in nets] == [self.ws.rel(p) for p, _ in pkgs] and all(
+            study.package_digest(copies / n["id"], NOT_USED) == study.package_digest(p, NOT_USED)
+            for n, (p, _) in zip(nets, pkgs, strict=True)
+        )
 
     def _resume(self, d: Path, old: dict, key: str, name: str, fmaps: list[dict]) -> None:
         if old["key"] != key:
@@ -260,6 +283,14 @@ class Benchmarks(study.Studies):
             )
             raise _bad(f"benchmark {name!r}: {why}. Old and new results are never mixed: choose another --run-name "
                        "(MCP: `name`) or remove the folder benchmarks/" + name + " to benchmark the new version", "E-EXISTS")  # fmt: skip
+        for n in old[
+            "nets"
+        ]:  # copies made by 2.19.1 or older train with what a sweep promoted: say so
+            best = (_read(d / "nets" / n["id"] / "best_hparams.json") or {}).get("hparams") or {}
+            used = {k: best[k] for k in ("wd", "batch") if k in best and k not in old["hparams"]}
+            if used:
+                n.update(used)
+                _write(d / "state.json", old)
         self._retry(d, old)
 
     def _create(self, d, name, key, key_nosha, files, fmaps, args, pkgs, classical, data_path, data_rel, hp, seeds, lr,
@@ -315,7 +346,7 @@ class Benchmarks(study.Studies):
                            "error": None, "attempts": 0} for g in grid]  # fmt: skip
             else:
                 items += self._eval_items(n["id"], seeds, n["lr"])
-        state = {"id": name, "kind": "benchmark", "key": key, "created": time.time(), "status": "running",
+        state = {"id": name, "kind": "benchmark", "key": key, KEYED: True, "created": time.time(), "status": "running",
                  "error": None, "finished": None, "plugin": ref_cfg.get("plugin"), "task": ref_cfg.get("task"),
                  "env": self._env(ref_cfg), "package": self.ws.rel(ref_pkg), "data": data_rel, "data_sha256": digests, "hparams": hp, "seeds": list(range(seeds)),
                  "slots": max(1, int(slots)), "epochs": hp["epochs"], "grid": list(grid), "tune": bool(tune),
@@ -388,7 +419,7 @@ class Benchmarks(study.Studies):
                 for it in tune
             ):
                 scores = {it["lr"]: self._val(it["trial"]) if it["trial"] else None for it in tune}
-                n["tune"] = {f"{k:g}": v for k, v in scores.items()}
+                n["tune"] = {repr(k): v for k, v in scores.items()}  # every digit: `:g` keeps six
                 ok = {k: v for k, v in scores.items() if v is not None}
                 if not ok:
                     n["error"] = "no learning rate of the grid trained: see the logs of its trials"

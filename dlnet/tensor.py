@@ -13,6 +13,13 @@ from __future__ import annotations
 import numpy as np
 
 
+def _real(T: np.ndarray) -> np.ndarray:
+    """T in a dtype linear algebra can use: integers and float16 as float64 (M M^T wraps around in
+    uint8, LAPACK has no float16), float32 and float64 as they are."""
+    T = np.asarray(T)
+    return T if T.dtype.char in "fdFD" else T.astype(np.float64)
+
+
 def unfold(T: np.ndarray, mode: int) -> np.ndarray:
     return np.moveaxis(T, mode, 0).reshape(T.shape[mode], -1)
 
@@ -23,7 +30,7 @@ def mode_product(T: np.ndarray, M: np.ndarray, mode: int) -> np.ndarray:
 
 
 def mode_singular_values(T: np.ndarray, mode: int) -> np.ndarray:
-    M = unfold(T, mode)
+    M = unfold(_real(T), mode)
     G = M @ M.T if M.shape[0] <= M.shape[1] else M.T @ M
     return np.sqrt(np.linalg.eigvalsh(G)[::-1].clip(0))
 
@@ -33,7 +40,8 @@ def multilinear_rank(T: np.ndarray, energy: float = 0.99) -> list[int]:
     out = []
     for mode in range(T.ndim):
         w = mode_singular_values(T, mode) ** 2
-        out.append(int(np.searchsorted(np.cumsum(w) / max(w.sum(), 1e-300), energy) + 1))
+        r = int(np.searchsorted(np.cumsum(w) / max(w.sum(), 1e-300), energy)) + 1
+        out.append(min(r, len(w)) if w.any() else 1)  # a zero tensor: rank 1, nothing to keep
     return out
 
 
@@ -41,6 +49,7 @@ def hosvd(T: np.ndarray, ranks) -> tuple[np.ndarray, list[np.ndarray]]:
     """Truncated HOSVD. Returns (core, factors) with factors[n] of shape (T.shape[n], ranks[n])."""
     if len(ranks) != T.ndim:
         raise ValueError(f"need one rank per mode: {T.ndim} modes, got {list(ranks)}")
+    T = _real(T)
     factors = []
     for mode, r in enumerate(ranks):
         u, _, _ = np.linalg.svd(unfold(T, mode), full_matrices=False)
@@ -67,6 +76,7 @@ def hosvd_error_bound(T: np.ndarray, ranks) -> float:
 
 def compress_report(T: np.ndarray, energy: float = 0.99) -> dict:
     """Tucker compression of a data tensor at the rank that keeps `energy` per mode."""
+    T = _real(T)
     ranks = multilinear_rank(T, energy)
     core, factors = hosvd(T, ranks)
     err = float(

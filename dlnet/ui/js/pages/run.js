@@ -1,7 +1,7 @@
 import { api, fileUrl, tool } from "../api.js";
 import { act, clickRow, copy, crumbs, head, plotFigure, rowLink, table, toast } from "../components.js";
 import { picker } from "../compare.js";
-import { budgetSeconds } from "../forms.js";
+import { budgetSeconds, optionOf } from "../forms.js";
 import { S, busy, bytes, commandText, count, duration, fmt, h, oneLine, poll, put, statusText, t } from "../core.js";
 import { verdictText } from "./runs.js";
 
@@ -56,11 +56,6 @@ function progressArea(run, log) {
       h("ol", { class: "plain mini" }, best.map((r) => h("li", {}, t("run.live.best_row", { r: r.rung, e: r.epochs, k: r.kept, v: fmt(r.best, 4) })))));
   }
   return kids;
-}
-
-function optionOf(argv, flag) {
-  const i = (argv || []).indexOf(flag);
-  return i >= 0 ? argv[i + 1] : null;
 }
 
 /** Start again with the settings of this run: the command is the source of truth. */

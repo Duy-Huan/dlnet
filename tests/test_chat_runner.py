@@ -26,11 +26,15 @@ CODEX_WIRING = mcp_wiring.Wiring("codex", args=["-c", "mcp_servers.dlnet={}"], w
 NO_WIRING = mcp_wiring.Wiring("agy")
 DENY = ",".join(
     [
-        f"{tool}({folder}/**)"
-        for folder in permissions.PROTECTED_FOLDERS
+        f"{tool}({path})"
+        for path in (
+            *(f"/{folder}/**" for folder in permissions.PROTECTED_FOLDERS),
+            *(f"**/{name}" for name in permissions.HIDDEN_FILES),
+            *(f"/{path}" for path in permissions.PRIVATE_FILES),
+        )
         for tool in ("Edit", "Write")
     ]
-    + [f"Read({path})" for path in permissions.PRIVATE_FILES]
+    + [f"Read(/{path})" for path in permissions.PRIVATE_FILES]
 )
 
 
@@ -80,9 +84,9 @@ def test_claude_approve_safe_reads_files_but_not_the_protected_folders():
          "--session-id", CLAUDE_SID, "--", "PROMPT"]
     ]  # fmt: skip
     assert (
-        "Edit(chats/**)" in DENY
-        and "Write(jobs/**)" in DENY
-        and "Read(jobs/dashboard.json)" in DENY
+        "Edit(/chats/**)" in DENY
+        and "Write(/jobs/**)" in DENY
+        and "Read(/jobs/dashboard.json)" in DENY
     )
 
 
@@ -147,7 +151,7 @@ CODEX_HEAD = ["codex", "exec"]
 def test_codex_levels_map_to_sandboxes():
     for level, flags in (
         ("ask", ["--sandbox", "read-only"]),
-        ("approve_safe", ["--sandbox", "workspace-write"]),
+        ("approve_safe", ["--sandbox", "read-only"]),
         ("accept_edits", ["--sandbox", "workspace-write"]),
         ("full", ["--dangerously-bypass-approvals-and-sandbox"]),
     ):
@@ -183,7 +187,7 @@ def test_codex_effort_levels():
 def test_agy_levels_and_conversation():
     for level, flags in (
         ("ask", ["--sandbox", "--mode", "plan"]),
-        ("approve_safe", ["--mode", "accept-edits"]),
+        ("approve_safe", ["--sandbox", "--mode", "plan"]),
         ("accept_edits", ["--mode", "accept-edits"]),
         ("full", ["--dangerously-skip-permissions", "--mode", "auto"]),
     ):
@@ -216,7 +220,7 @@ def test_claude_stream_of_a_tool_turn():
     assert json.loads(result["output"]) == {"dlnet": "9.9.9"}
     assert text["text"] == "9.9.9"
     assert tokens["input_tokens"] == 4 and tokens["cache_read_tokens"] == 4324
-    assert tokens["output_tokens"] == 45 and tokens["context_tokens"] == 4328
+    assert tokens["output_tokens"] == 45 and tokens["context_tokens"] == 2 + 82 + 4324
     assert tokens["cost_usd"] == pytest.approx(0.00107624)
     assert p.native_id == "6da7d995-4853-4ecf-b525-b8d059be7116"
     assert p.model == "claude-haiku-5-5" and p.reply == "9.9.9"
@@ -328,7 +332,7 @@ def test_codex_stream_of_a_tool_turn():
     assert shell_out["output"] == "train.csv\n" and shell_out["is_error"] is False
     assert text["text"] == "The DLNet version is 9.9.9."
     assert usage["input_tokens"] == 1200 and usage["cache_read_tokens"] == 800
-    assert usage["context_tokens"] == 2000 and usage["output_tokens"] == 40
+    assert usage["context_tokens"] == 1200 and usage["output_tokens"] == 40
     assert p.native_id == "019f0000-0000-7000-8000-000000000001" and p.reply == text["text"]
     assert not p.failed and p.tool_calls == 2
 
@@ -599,7 +603,7 @@ def test_codex_turn_and_resume(chat, tmp_path, monkeypatch):
     assert events[-1]["native_session"] == "019f0000-0000-7000-8000-000000000001"
     finish(runner.start_turn(store, s.uid, "again"))
     a, b = calls(log)
-    assert a["argv"][:4] == ["exec", "--sandbox", "workspace-write", "--skip-git-repo-check"]
+    assert a["argv"][:4] == ["exec", "--sandbox", "read-only", "--skip-git-repo-check"]
     assert "--model" in a["argv"] and "mcp_servers.dlnet=" in "".join(a["argv"])
     assert (
         b["argv"][:2] == ["exec", "resume"] and "019f0000-0000-7000-8000-000000000001" in b["argv"]
@@ -892,3 +896,31 @@ def test_cancel_all_stops_every_turn(chat, tmp_path, monkeypatch):
     finish(turn)
     assert turn.status == "cancelled"
     runner.cancel_all()  # nothing left: fine
+
+
+def test_a_cli_that_closes_its_output_before_it_exits_is_waited_for(chat):
+    """The output ends first, the process a moment later: the turn asks again until it has the exit
+    code, and only then forgets the process."""
+
+    class Proc:
+        def __init__(self):
+            self.answers = [None, None, 3]
+
+        def poll(self):
+            return self.answers.pop(0)
+
+    turn = runner.Turn(
+        chat,
+        "u" * 32,
+        "hi",
+        provider="claude",
+        model="",
+        permission="ask",
+        effort="",
+        preamble="",
+        attachments=[],
+        timeout=5,
+    )
+    proc = turn._proc = Proc()
+    assert turn._reap(proc) == 3
+    assert proc.answers == [] and turn._proc is None

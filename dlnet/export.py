@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import contextlib
+import json
+import re
 import shutil
+from fnmatch import fnmatch
 from pathlib import Path
 
 from . import jsonsafe, manifest, standalone
-from .cli_util import EXIT_FAIL, CliError
+from .cli_util import EXIT_FAIL, CliError, log
 from .novelty import markdown as novelty_md
 
 HERE = Path(__file__).parent
@@ -134,7 +138,8 @@ def _hp_note(hp: dict) -> str:
 
 def verdict(top1: dict, reference: list[dict], n_val: int, task: str, primary: str = "accuracy",
             n_test: int | None = None, test_optimistic: bool = False,
-            seed_counts: list[int] | None = None, leaky_split: bool = False) -> dict:  # fmt: skip
+            seed_counts: list[int] | None = None, leaky_split: bool = False,
+            y_val=None, y_test=None) -> dict:  # fmt: skip
     """Acceptance rule (conservative).
 
     top1 must beat the best reference (picked on validation) on BOTH
@@ -146,6 +151,9 @@ def verdict(top1: dict, reference: list[dict], n_val: int, task: str, primary: s
 
     `test_optimistic`: some test rows were used to select the model (the splits of this data type
     are not nested), so the test numbers cannot support a win: beats_reference is False.
+    `y_val`, `y_test`: the labels of the two parts. The sampling error of a balanced accuracy, AUROC,
+    average precision or macro F1 depends on the class sizes; without the labels it is the one of an
+    accuracy, which is too small when a class is rare (BUG-128).
     `seed_counts`: number of runs of each Top-K model; unequal counts are reported.
     `leaky_split`: validation and test samples share information with training samples (pixels
     inside the patches of training pixels), so every score is optimistic: no win is declared.
@@ -159,11 +167,11 @@ def verdict(top1: dict, reference: list[dict], n_val: int, task: str, primary: s
 
     best_ref = reference[0]
     margin = top1["val_mean"] - best_ref["va"]["score"]
-    noise = max(top1["val_std"], sampling_noise(top1["val_mean"], primary, n_val))
+    noise = max(top1["val_std"], sampling_noise(top1["val_mean"], primary, n_val, y_val))
     test_margin = top1["test"]["score"] - max(
         r["te"]["score"] for r in reference
     )  # vs every reference
-    test_noise = sampling_noise(top1["test"]["score"], primary, n_test or n_val)
+    test_noise = sampling_noise(top1["test"]["score"], primary, n_test or n_val, y_test)
     passes = margin > noise and test_margin > test_noise and not test_optimistic and not leaky_split
     counts = list(seed_counts) if seed_counts else []
     single = bool(counts) and counts[0] < 2
@@ -270,7 +278,18 @@ def hyperparameters(r: dict, recipe_epochs: int) -> dict:
     return hp
 
 
-_OWN = ("leaderboard.md", "leaderboard.json", "profile.json", "reference", "results.tex")
+_OWN = (
+    "leaderboard.md",
+    "leaderboard.json",
+    "profile.json",
+    "reference/results.json",
+    "results.tex",
+)
+# what the export and the commands of a package write into it; its code is in the manifest
+_PACKAGE_FILES = (manifest.NAME, "report.md", "architecture.svg", "best_hparams.json", "preprocess.json",
+                  "model.*", "generator.pt", "weights.pt", "predictions.*", "samples.npy",
+                  "tests/test_model.py", "tests/conftest.py")  # fmt: skip
+_CACHES = {"__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache"}
 CACHE_NAME = ".dlnet_cache.json"  # kept between runs (resume); see search.RunCache
 TMP_NAME = ".dlnet_export_tmp"  # the new output is built here, then swapped in
 PARTIAL_NAME = ".dlnet_export_partial"  # exists only while the swap runs: a cancel leaves it
@@ -282,6 +301,8 @@ def check_out_dir(out) -> bool:
     A folder left by a cancelled export (only the temp folder / partial marker, or a previous
     output) is accepted, so the user can simply run again."""
     out = Path(out)
+    if out.is_file():
+        raise CliError(f"--out {out} is a file; give a folder", error_id="E-OPTION-VALUE")
     files = [p for p in out.iterdir() if p.name != CACHE_NAME] if out.exists() else []
     own = (out / "leaderboard.json").exists() or (out / PARTIAL_NAME).exists()
     if files and not own and any(p.name != TMP_NAME for p in files):
@@ -293,21 +314,62 @@ def check_out_dir(out) -> bool:
     return bool(files)
 
 
-def _clear_old(out: Path) -> None:
-    """Remove only what a previous DLNet run wrote, never foreign files."""
-    for p in [*(out / n for n in _OWN), *out.glob("top[0-9]*_*")]:
-        if p.is_dir():
-            shutil.rmtree(p)
-        elif p.exists():
+def _recorded(out: Path) -> list[str]:
+    """The package folders the last run says it wrote into `out`: the rows of leaderboard.json (those of
+    `gan` and `unfold` have no name, only the first --topk of them have a folder), or the marker of a
+    swap that broke off."""
+    names: list = []
+    with contextlib.suppress(OSError, ValueError, AttributeError, TypeError, KeyError):
+        board = json.loads((out / "leaderboard.json").read_text(encoding="utf-8"))
+        for i, r in enumerate(board["top_k"], 1):
+            if board.get("task") in ("gan", "unfold"):
+                names.append(
+                    f"top{i}_dcgan" if board["task"] == "gan" else f"top{i}_lista_K{r['K']}"
+                )
+            else:
+                names.append(r["name"])
+    with contextlib.suppress(OSError, UnicodeDecodeError):
+        names += (out / PARTIAL_NAME).read_text(encoding="utf-8").splitlines()[1:]
+    return [n for n in dict.fromkeys(names) if re.fullmatch(r"top\d+_[^/\\]+", str(n))]
+
+
+def _as_written(pkg: Path) -> bool:
+    """Is everything in the package folder from DLNet: its code as exported, no other files?"""
+    if pkg.is_symlink() or manifest.problems(pkg):
+        return False
+    code = json.loads((pkg / manifest.NAME).read_text(encoding="utf-8"))["sha256"]
+    files = [p.relative_to(pkg) for p in pkg.rglob("*") if not p.is_dir() or p.is_symlink()]
+    return all(_CACHES & set(f.parts) or f.as_posix() in code
+               or any(fnmatch(f.as_posix(), n) for n in _PACKAGE_FILES) for f in files)  # fmt: skip
+
+
+def _set_aside(p: Path) -> None:
+    new, i = p.with_name(f"kept_{p.name}"), 1
+    while new.exists() or new.is_symlink():
+        i += 1
+        new = p.with_name(f"kept_{p.name}_{i}")
+    p.rename(new)
+    log(f"[out] {p} was changed or holds files DLNet did not write: kept as {new.name}")
+
+
+def _clear_old(out: Path, packages: list[str]) -> None:
+    """Remove only what a previous DLNet run is known to have written: its reports and the folders
+    `packages`, when nobody changed them or added a file (those are renamed). Everything else stays,
+    whatever its name (BUG-280)."""
+    for p in (out / n for n in _OWN):
+        if p.is_file():
             p.unlink()
-
-
-def _prepare_out_dir(out: Path) -> None:
-    """Create `out`; replace only what a previous DLNet run wrote, never foreign files (the
-    GAN and unfolding exporters write straight into it)."""
-    if check_out_dir(out):
-        _clear_old(out)
-    out.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(OSError):  # it holds other files, or is not there
+        (out / "reference").rmdir()
+    for d in (out / n for n in packages):
+        if d.is_dir() and _as_written(d):
+            shutil.rmtree(d)
+        elif d.exists():
+            _set_aside(d)
+    left = sorted(p.name for p in out.glob("top[0-9]*_*"))
+    if left:
+        log(f"[out] not written by the last run, left as they are: {', '.join(left[:8])}"
+            + (" ..." if len(left) > 8 else ""))  # fmt: skip
 
 
 def _prepare_tmp_dir(out: Path) -> Path:
@@ -326,13 +388,34 @@ def _publish(tmp: Path, out: Path) -> None:
     """Swap the finished output in: the package folders first, leaderboard.json last (it is what
     readers look for), all inside a window marked by PARTIAL_NAME."""
     marker = out / PARTIAL_NAME
-    marker.write_text("export in progress; run dlnet again\n", encoding="utf-8")
-    _clear_old(out)
+    old = _recorded(out)
     names = sorted(p.name for p in tmp.iterdir() if p.name != "leaderboard.json")
+    marker.write_text("\n".join(["export in progress; run dlnet again", *old, *_recorded(tmp)]) + "\n",
+                      encoding="utf-8")  # fmt: skip
+    _clear_old(out, old)
     for n in [*names, "leaderboard.json"]:
+        if (out / n).exists():
+            _set_aside(out / n)
         (tmp / n).replace(out / n)
     tmp.rmdir()
     marker.unlink()
+
+
+@contextlib.contextmanager
+def staged(out_dir):
+    """The folder to write a new result into; it replaces the old one in `out_dir` when the block ends
+    well (`design`, `gan`, `unfold`). A disk that cannot take it (full, read-only, over quota) ends in
+    one line and no temp folder; the previous output is untouched (BUG-007, BUG-285)."""
+    out = Path(out_dir)
+    try:
+        tmp = _prepare_tmp_dir(out)
+        yield tmp
+        _publish(tmp, out)
+    except OSError as e:
+        shutil.rmtree(out / TMP_NAME, ignore_errors=True)
+        raise CliError(
+            f"cannot write {out_dir}: {e.strerror or e}", EXIT_FAIL, error_id="E-DISK-WRITE"
+        ) from e
 
 
 def _write_model_files(d, i, cfg, plugin, data) -> str:
@@ -547,31 +630,24 @@ def _write_package(out, i, r, plugin, data, seed, epochs_recipe, nov=None) -> di
 
 def export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe=RECIPE_EPOCHS, extras=None,
            test_optimistic=False, novelty=None):  # fmt: skip
-    """Write the packages and the leaderboard. A disk that cannot take them (full, read-only, over
-    quota) ends in one line and no temp folder; the previous output is untouched (BUG-007)."""
-    try:
-        return _export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe,
+    """Write the packages and the leaderboard (see `staged`)."""
+    with staged(out_dir) as tmp:
+        return _export(tmp, plugin, data, prof, chosen, reference, seed, epochs_recipe,
                        extras, test_optimistic, novelty)  # fmt: skip
-    except OSError as e:
-        shutil.rmtree(Path(out_dir) / TMP_NAME, ignore_errors=True)
-        raise CliError(
-            f"cannot write {out_dir}: {e.strerror or e}", EXIT_FAIL, error_id="E-DISK-WRITE"
-        ) from e
 
 
-def _export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe, extras,
+def _export(out, plugin, data, prof, chosen, reference, seed, epochs_recipe, extras,
             test_optimistic, novelty=None):  # fmt: skip
     from . import search
 
-    final = Path(out_dir)
-    out = _prepare_tmp_dir(final)
     task = data["task"]
     fair = plugin.reference_for(chosen[0]["cfg"], reference)  # e.g. PCA with the same code size
     ran_on = search.splits_of(chosen[0])
     same = reference_on(fair, ran_on)
     v = verdict(chosen[0], same, len(data["yva"]), task, data["primary"], len(data["yte"]),
                 test_optimistic=test_optimistic, seed_counts=[r["n_seeds"] for r in chosen],
-                leaky_split=bool(data.get("leaky_split")))  # fmt: skip
+                leaky_split=bool(data.get("leaky_split")),
+                y_val=data["y_raw"].get("va"), y_test=data["y_raw"].get("te"))  # fmt: skip
     if fair is not reference:
         v["reference_matched_to"] = [r["name"] for r in fair]
     if same is not fair:
@@ -614,7 +690,6 @@ def _export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe,
     )
     md = _leaderboard_md(task, data, rows, ref_rows, v, extras)
     (out / "leaderboard.md").write_text("\n".join(md) + "\n", encoding="utf-8")
-    _publish(out, final)
     return v
 
 

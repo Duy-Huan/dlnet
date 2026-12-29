@@ -17,15 +17,19 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import time
 import urllib.parse
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 from . import cli_util, ports, service
+from .ui_state import write_private
 
 SERVERS: tuple[str, ...] = ("openvscode-server", "code-server")
 LOOPBACK: str = "127.0.0.1"
+_PROC = Path("/proc")
 
 
 class IdeError(service.ServiceError):
@@ -73,16 +77,18 @@ def log_path(folder: Path) -> Path:
     return folder / "jobs" / "ide-server.log"
 
 
-def _write_private(path: Path, text: str) -> None:
-    """Atomically write `text` with mode 0600 from the first byte."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    with contextlib.suppress(OSError):
-        tmp.unlink()
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as out:
-        out.write(text)
-    tmp.replace(path)
+@contextlib.contextmanager
+def _one_at_a_time(folder: Path) -> Iterator[None]:
+    """Start and stop take turns per folder, over the threads of the dashboard and a terminal: two
+    starts at once would leave a server that no state file names (BUG-263)."""
+    from .exp.errors import ExpError  # here: `dlnet.exp` is not needed to parse the command line
+    from .exp.locks import file_lock
+
+    try:
+        with file_lock(folder / "jobs" / "ide.lock", what="the IDE server"):
+            yield
+    except ExpError as e:
+        raise IdeError(str(e), error_id="E-SERVER-STATE") from None
 
 
 def detect() -> dict[str, str] | None:
@@ -141,8 +147,37 @@ def _alive(pid: Any) -> bool:
     return service.pid_alive(pid)
 
 
+def _command_line(pid: int) -> str | None:
+    """The command line of a process, from /proc or (macOS) from `ps`; None when neither can say."""
+    with contextlib.suppress(OSError):
+        raw = (_PROC / str(pid) / "cmdline").read_bytes()
+        return raw.rstrip(b"\0").replace(b"\0", b" ").decode("utf-8", "replace")
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        out = subprocess.run(["ps", "-ww", "-o", "args=", "-p", str(pid)], capture_output=True, check=False,
+                             text=True, errors="replace", timeout=5).stdout  # fmt: skip
+        return out.strip() or None
+    return None
+
+
+def _is_ours(st: dict[str, Any] | None) -> bool | None:
+    """Whether the process of a state file is the server DLNet started: False when it ended or when its
+    id belongs to another program now (after a reboot, BUG-320), None when this system cannot tell."""
+    pid = st.get("pid") if st else None
+    if st is None or not isinstance(pid, int) or not _alive(pid):
+        return False
+    then, now = st.get("process_start"), service.process_start(pid)
+    if then and now:
+        return bool(then == now)
+    # an old state file, or a system without /proc: the server runs with the arguments DLNet gave it
+    line = _command_line(pid)
+    if line is None:
+        return None
+    where = (f" --port {st.get('port')} ", f" --bind-addr {LOOPBACK}:{st.get('port')} ")
+    return line.endswith(f" {st.get('folder')}") and any(w in line for w in where)
+
+
 def _is_running(st: dict[str, Any] | None) -> bool:
-    return bool(st and _alive(st.get("pid")))
+    return _is_ours(st) is not False
 
 
 def _read_token(folder: Path) -> str | None:
@@ -222,7 +257,11 @@ def _terminate_pgid(pgid: int, wait_s: float = 5.0) -> None:
 
 
 def status(folder: str | Path = ".", *, include_token: bool = True) -> dict[str, Any]:
-    """Return status of the workspace's IDE server (and install guidance when no binary exists)."""
+    """Return status of the workspace's IDE server (and install guidance when no binary exists).
+
+    `include_token` adds the two secrets, `url` (openvscode-server takes its token there) and
+    `password` (code-server asks for it on its login page). Only a caller that shows them to the user
+    of this machine may ask for them, and it never prints or logs them unasked."""
     root = _resolve_folder(folder)
     found = detect()
     st = _load_state(root)
@@ -243,6 +282,7 @@ def status(folder: str | Path = ".", *, include_token: bool = True) -> dict[str,
             "folder": str(root),
             "origin": origin,
             "url": _build_url(kind, port, root, tok) if include_token else None,
+            "password": tok if include_token and kind == "code-server" else None,
             "started": st.get("started"),
         }
     res: dict[str, Any] = {
@@ -257,6 +297,7 @@ def status(folder: str | Path = ".", *, include_token: bool = True) -> dict[str,
         "folder": str(root),
         "origin": None,
         "url": None,
+        "password": None,
         "started": None,
     }
     if found is None:
@@ -273,6 +314,11 @@ def start(
     """Start `openvscode-server` or `code-server` on 127.0.0.1 with a 0600 connection token."""
     root = _resolve_folder(folder)
     _check_bind(bind)
+    with _one_at_a_time(root):
+        return _start(root, port, timeout)
+
+
+def _start(root: Path, port: int, timeout: float) -> dict[str, Any]:
     if _is_running(_load_state(root)):
         return status(root)
     found = detect()
@@ -286,7 +332,7 @@ def start(
     if port and (busy := ports.busy_message(port, "dlnet ide", "--port")):
         raise IdeError(busy, error_id="E-SERVER-STATE")
     tok_file = token_path(root)
-    _write_private(tok_file, secrets.token_urlsafe(24))
+    write_private(tok_file, secrets.token_urlsafe(24))
     argv, extra_env = _build_argv(found["kind"], found["binary"], chosen_port, root, tok_file)
     lf = log_path(root)
     lf.parent.mkdir(parents=True, exist_ok=True)
@@ -322,6 +368,7 @@ def start(
         )
     state = {
         "pid": proc.pid,
+        "process_start": service.process_start(proc.pid),  # the id alone may name another one later
         "pgid": proc.pid,
         "kind": found["kind"],
         "binary": found["binary"],
@@ -330,19 +377,28 @@ def start(
         "folder": str(root),
         "started": time.time(),
     }
-    _write_private(state_path(root), json.dumps(state, indent=1))
+    write_private(state_path(root), json.dumps(state, indent=1))
     return status(root)
 
 
 def stop(folder: str | Path = ".") -> dict[str, Any]:
-    """Stop the running IDE server via its process group and remove state and token files."""
+    """Stop the running IDE server via its process group and remove state and token files. A process
+    that is not known to be the server gets no signal."""
     root = _resolve_folder(folder)
-    st = _load_state(root)
-    if _is_running(st) and st is not None:
-        pgid = int(st.get("pgid") or st["pid"])
-        _terminate_pgid(pgid)
-    state_path(root).unlink(missing_ok=True)
-    token_path(root).unlink(missing_ok=True)
+    if (root / "jobs").is_dir():  # else no server was ever started here
+        with _one_at_a_time(root):
+            st = _load_state(root)
+            ours = _is_ours(st)
+            if ours is None and st is not None:
+                raise IdeError(
+                    f"cannot tell whether process {st['pid']} is still the IDE server, so it is not "
+                    f"stopped: look at it, stop it yourself if it is, then delete {state_path(root)}",
+                    error_id="E-SERVER-STATE",
+                )
+            if ours and st is not None:
+                _terminate_pgid(int(st.get("pgid") or st["pid"]))
+            state_path(root).unlink(missing_ok=True)
+            token_path(root).unlink(missing_ok=True)
     return status(root)
 
 
@@ -376,6 +432,7 @@ def add_parser(sub: Any) -> argparse.ArgumentParser:
     p.add_argument(
         "--port",
         type=int,
+        action=ports.PortAction,
         default=0,
         help="start: loopback port (default: 0, pick a free port)",
     )
@@ -398,7 +455,7 @@ def run(args: argparse.Namespace) -> int:
     try:
         if args.action == "start":
             st = start(args.folder, port=args.port, bind=args.bind)
-            safe = {k: v for k, v in st.items() if k != "url"}
+            safe = {k: v for k, v in st.items() if k not in ("url", "password")}
             if args.json:
                 print(json.dumps(safe, indent=1))
             else:
@@ -420,6 +477,13 @@ def run(args: argparse.Namespace) -> int:
                 print(json.dumps({"url": u}, indent=1))
             else:
                 print(u)
+            if not u.partition("?")[2].startswith("tkn="):  # the password is never printed
+                print(
+                    "code-server asks for a password: it is in "
+                    f"{token_path(_resolve_folder(args.folder))} (readable by you only) and on the "
+                    "dashboard's Editor page",
+                    file=sys.stderr,
+                )
             return 0
         st = status(args.folder, include_token=False)
         if args.json:

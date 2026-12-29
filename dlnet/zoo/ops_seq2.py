@@ -29,6 +29,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from .core import op
+from .numeric import at_least_float32
 from .ops_next import Mlp, RMSNorm, SwiGLU
 from .ops_seq import selective_scan
 
@@ -199,7 +200,7 @@ class CausalConv1d(nn.Module):
         self.conv = nn.Conv1d(d, d, k, padding=self.pad, groups=d, bias=True)
 
     def forward(self, x):
-        return self.conv(x.transpose(2, 1))[..., : -self.pad].transpose(1, 2) if self.pad else x
+        return self.conv(x.transpose(2, 1))[..., : x.shape[1]].transpose(1, 2)
 
 
 def parallel_stabilized_simple(q, k, v, ig, fg, eps=1e-6):
@@ -427,7 +428,8 @@ class MambaVisionMixer(nn.Module):
         dt = F.softplus(dt)
         bb = bb.view(b, n, -1).transpose(1, 2)
         cc = cc.view(b, n, -1).transpose(1, 2)
-        y = selective_scan(x, dt, -torch.exp(self.A_log.float()), bb, cc, self.D.float())
+        x, dt, A_log, bb, cc, D = map(at_least_float32, (x, dt, self.A_log, bb, cc, self.D))
+        y = selective_scan(x, dt, -torch.exp(A_log), bb, cc, D).to(z.dtype)
         return self.out_proj(torch.cat([y, z], dim=1).transpose(1, 2))
 
 

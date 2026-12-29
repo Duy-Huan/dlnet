@@ -26,7 +26,7 @@ function tree(cat, current, open, pick, searching) {
     }
     root.append(h("li", { role: "none" }, h("button", {
       type: "button", role: "treeitem", class: "item dom", "aria-expanded": isOpen ? "true" : "false", "data-dom": dom.name, tabindex: "-1",
-      onclick: () => { if (open.has(dom.name)) open.delete(dom.name); else open.add(dom.name); pick(null); },
+      onclick: () => { if (open.has(dom.name)) open.delete(dom.name); else open.add(dom.name); pick(null, dom.name); },
     }, h("span", { class: "mono" }, domainLabel(dom.name)), h("span", { class: "meta" }, String(dom.count))), group));
   }
   const items = () => [...root.querySelectorAll('[role="treeitem"]')].filter((b) => !b.closest("[hidden]"));
@@ -111,26 +111,31 @@ export async function viewToolbox(main, rest, params) {
     put(pane, h("p", { class: "hint" }, t("common.loading")));
     try { put(pane, await detailPane(name)); } catch (e) { put(pane, h("p", { class: "bad", role: "alert" }, e.message)); }
   };
-  const load = async (refocus) => {
+  /* `focus`: the function that was picked ({fn}) or the domain that was opened or closed ({dom}) */
+  const load = async (focus) => {
     const mine = ++seq;
     const cat = await api("GET", "/api/toolbox" + (query ? "?q=" + encodeURIComponent(query) : ""));
     if (mine !== seq) return;  // a newer keystroke is already on its way
     put(count, cat.total === 1 ? t("toolbox.count_one") : t("toolbox.count", { n: cat.total }));
     if (!cat.functions.length) put(side, h("p", { class: "hint tree-none" }, t("toolbox.none")));
-    else put(side, tree(cat, current, open, (name) => {
+    else put(side, tree(cat, current, open, (name, dom) => {
       if (name) { current = name; history.replaceState(null, "", "#/toolbox?fn=" + encodeURIComponent(name)); showDetail(name); }
-      load(true);
+      load(name ? { fn: name } : { dom });
     }, !!query));
-    if (refocus) {
-      const el = side.querySelector(".on") || side.querySelector('[tabindex="0"]');
-      if (el) el.focus();
+    if (focus) {
+      const items = [...side.querySelectorAll('[role="treeitem"]')];
+      const el = items.find((b) => (focus.fn ? b.dataset.fn === focus.fn : b.dataset.dom === focus.dom));
+      if (el) {
+        for (const b of items) b.tabIndex = b === el ? 0 : -1;
+        el.focus();
+      }
     }
   };
   const search = h("input", { type: "search", id: "toolbox-q", "aria-label": t("toolbox.search"), placeholder: t("toolbox.search"), autocomplete: "off",
-    oninput: (e) => { query = e.target.value.trim(); load(false); } });
+    oninput: (e) => { query = e.target.value.trim(); load(null); } });
   put(main, head(t("toolbox.title"), t("toolbox.lead")),
     h("div", { class: "split" }, h("nav", { class: "side", "aria-label": t("toolbox.title") }, search, count, side), pane));
-  await load(false);
+  await load(null);
   if (current) await showDetail(current);
   else put(pane, empty(t("toolbox.pick")));
 }

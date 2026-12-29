@@ -25,6 +25,7 @@ import os
 import queue
 import re
 import secrets
+import shutil
 import signal
 import subprocess
 import sys
@@ -41,6 +42,7 @@ TEXT_LIMIT = 200_000  # characters returned by read_file / log tails at most
 WRITE_LIMIT = 5_000_000  # bytes a tool call may write (bigger files: HTTP upload)
 FILE_LIMIT = 2 * 1024**3  # bytes of one file built from chunks
 FINAL = ("succeeded", "failed", "cancelled", "lost")
+ARCHIVE_MARK = b"DLNet archive"  # zip comment that marks an archive DLNet wrote, safe to refresh
 
 
 def _ended(pid: int) -> bool:
@@ -76,6 +78,31 @@ def pid_alive(pid) -> bool:
     except PermissionError:  # owned by another user
         pass
     return not _ended(pid)
+
+
+def process_start(pid) -> str | None:
+    """What tells a process from a later one with the same id: the boot it runs in and its start time
+    (clock ticks since that boot), or None where /proc cannot say. The wall clock is not used: it can
+    be set while the process runs."""
+    try:
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+        return f"{boot}:{stat.rpartition(')')[2].split()[19]}"  # field 22 of proc(5)
+    except (OSError, IndexError):
+        return None
+
+
+def same_process(pid, start: str | None) -> bool:
+    """Whether `pid` is still the process whose `process_start` was `start`. An old record without
+    one, or a system that cannot say, gets the benefit of the doubt."""
+    return not start or process_start(pid) in (None, start)
+
+
+def at_terminal() -> bool:
+    """Whether a command line was started by a person or an agent in a shell, not as a job of the
+    dashboard or the MCP server: `Jobs` gives every job DLNET_JOB, and its child processes inherit it.
+    Only then may a package outside `runs/` be trained (`trials.Trials.any_folder`)."""
+    return not os.environ.get("DLNET_JOB")
 
 
 class ServiceError(ValueError):
@@ -123,8 +150,9 @@ class Workspace:
     # packages whose train.py / predict.py the service executes, so a client able to write there
     # could run its own code as the server user. models/ holds the networks of the user (plain PyTorch
     # files `dlnet benchmark` runs): the user puts them there, a client cannot.
+    # `lab`: the Colab limits and the record of promoted weights (BUG-325)
     WRITE_PROTECTED = ("jobs", "runs", "trials", "sweeps", "studies", "benchmarks", "models",
-                       "chats", "novelty", "packs")  # fmt: skip
+                       "chats", "novelty", "packs", "lab")  # fmt: skip
     # hidden files and folders hold what runs by itself: the torch DLNet imports (`.env`), the hooks of
     # git and of an agent CLI (`.git`, `.claude`), the experiments' registry (`.dlnet`). A client may
     # write only these, and the worktree of an experiment (`.dlnet/worktrees/E012/...`).
@@ -147,8 +175,10 @@ class Workspace:
         if not self.sandbox or full == self.root:
             return False
         parts = self._parts(full)
-        if parts[0] in self.WRITE_PROTECTED:
-            return True
+        if parts[0] in self.WRITE_PROTECTED or self.private(full):
+            return (
+                True  # a private file is a setting of the person too: where MLflow sends the runs
+            )
         for i, p in enumerate(parts):
             in_worktree = (
                 p == ".dlnet" and parts[i + 1 : i + 2] == ("worktrees",) and parts[i + 3 :]
@@ -163,8 +193,8 @@ class Workspace:
         if self.write_protected(full):
             raise ServiceError(
                 f"{self.rel(full)} cannot be written by a client: "
-                f"{', '.join(d + '/' for d in self.WRITE_PROTECTED)} are written by the service only and "
-                "hidden folders (.git, .env) hold what runs by itself; put your data in data/",
+                f"{', '.join(d + '/' for d in self.WRITE_PROTECTED)} are written by the service only, mlflow.json is "
+                "a setting of the person and hidden folders (.git, .env) hold what runs by itself; put your data in data/",
                 error_id="E-PATH-REFUSED",
             )
 
@@ -224,10 +254,11 @@ class Workspace:
                 fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             except FileExistsError:
                 try:
-                    owner = int(lock.read_text(encoding="utf-8").strip() or 0)
+                    text, _, start = lock.read_text(encoding="utf-8").strip().partition(" ")
+                    owner = int(text or 0)
                 except (OSError, ValueError):
-                    owner = 0
-                if pid_alive(owner):
+                    owner, start = 0, ""
+                if pid_alive(owner) and same_process(owner, start):
                     raise ServiceError(
                         f"run {name!r} is reserved by a queued or running job; choose another name",
                         error_id="E-JOB-BUSY",
@@ -235,7 +266,7 @@ class Workspace:
                 lock.unlink(missing_ok=True)  # left by a process that is gone
                 continue
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(str(os.getpid()))
+                f.write(f"{os.getpid()} {process_start(os.getpid()) or ''}")
             return out
         raise ServiceError(
             f"run {name!r} is reserved; choose another name", error_id="E-PATH-REFUSED"
@@ -401,7 +432,22 @@ class Workspace:
                 error_id="E-PATH-REFUSED",
             )
         out = src.with_name(src.name + ".zip")
+        # a previous DLNet archive may be refreshed, but any other file of that name is the client's
+        # own (a download, or a real zip) and must never be clobbered. DLNet tags its archives with a
+        # zip comment; a file without it (including an archive from <=2.19.1) is refused (BUG-278).
+        if out.exists():
+            mark = b""
+            if out.is_file() and zipfile.is_zipfile(out):
+                with zipfile.ZipFile(out) as z:
+                    mark = z.comment
+            if mark != ARCHIVE_MARK:
+                raise ServiceError(
+                    f"{self.rel(out)} already exists and was not written by DLNet; "
+                    "move or remove it first",
+                    error_id="E-EXISTS",
+                )
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+            z.comment = ARCHIVE_MARK
             for f in sorted(src.rglob("*")):
                 if f.is_file() and "__pycache__" not in f.parts and self._readable(f):
                     z.write(f, f.relative_to(src.parent).as_posix())
@@ -413,7 +459,7 @@ class Workspace:
 
 class Job:
     FIELDS = ("id", "kind", "title", "status", "argv", "cwd", "out", "created", "started", "finished",
-              "returncode", "error", "extra", "owner", "pid")  # fmt: skip
+              "returncode", "error", "extra", "owner", "owner_start", "pid")  # fmt: skip
 
     def __init__(self, **kw):
         self.id = kw.get("id") or f"job-{time.strftime('%m%d%H%M%S')}-{secrets.token_hex(3)}"
@@ -425,6 +471,7 @@ class Job:
         self.returncode, self.error = kw.get("returncode"), kw.get("error")
         self.extra = kw.get("extra") or {}
         self.owner = kw.get("owner", os.getpid())  # the server process that runs the job
+        self.owner_start = kw.get("owner_start") if "owner" in kw else process_start(self.owner)
         self.pid = kw.get("pid")  # the job's own process while it runs
         self.proc: subprocess.Popen | None = None
         self.env: dict = {}
@@ -436,6 +483,10 @@ class Job:
 
     def state(self) -> dict:
         return {k: getattr(self, k) for k in self.FIELDS}
+
+    def owned(self) -> bool:
+        """Whether the server that runs this job is still there (not only its process id in use)."""
+        return pid_alive(self.owner) and same_process(self.owner, self.owner_start)
 
 
 REMOTE_SLOTS = 4
@@ -478,7 +529,7 @@ class Jobs:
 
         j = Job(**json.loads(f.read_text(encoding="utf-8")))
         earlier = starting and j.owner == os.getpid()
-        if j.status in FINAL or (pid_alive(j.owner) and not earlier):
+        if j.status in FINAL or (j.owned() and not earlier):
             return j
         j = Job(
             **json.loads(f.read_text(encoding="utf-8"))
@@ -490,6 +541,7 @@ class Jobs:
             j.finished = j.finished or time.time()
             j.done.set()
             self._save(j)
+            self._hand_back(j)
         return j
 
     def state_of(self, job_id: str) -> dict | None:
@@ -570,6 +622,7 @@ class Jobs:
                     **(self.env or {}),
                     **j.env,
                     "PYTHONUNBUFFERED": "1",
+                    "DLNET_JOB": j.id,  # see at_terminal
                 }
                 kw = {"start_new_session": True} if os.name == "posix" else {
                     "creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}  # fmt: skip
@@ -613,6 +666,35 @@ class Jobs:
         if j.out:
             with contextlib.suppress(ServiceError, OSError):
                 self.ws.release_run(self.ws.path(j.out))
+        self._hand_back(j)
+
+    def _hand_back(self, j: Job) -> None:
+        """A sandboxed example ran in a copy no client can reach (`dlnet_example` run): move what it
+        made into the folder of the example, and remove the copy however the job ended. The files
+        the copy started with stay out: the client may have edited its own meanwhile."""
+        extra = j.extra or {}
+        if not extra.get("example_src"):
+            return
+        src, left = Path(extra["example_src"]), []
+        try:
+            dst = self.ws.path(extra["example_dst"], must_exist=True)
+            for f in sorted(p for p in src.rglob("*") if p.is_file()):
+                rel = f.relative_to(src)
+                if rel.as_posix() in extra["example_inputs"]:
+                    continue
+                try:
+                    (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(f, dst / rel)
+                except OSError:
+                    left.append(rel.as_posix())
+        except ServiceError as e:  # the folder was deleted while the job ran
+            left.append(str(e))
+        shutil.rmtree(src, ignore_errors=True)
+        if left:
+            note = f"results that could not be put into the example folder: {'; '.join(left)}"
+            j.error = f"{j.error}; {note}" if j.error else note
+            with contextlib.suppress(OSError):
+                self._save(j)
 
     @staticmethod
     def _kill(j: Job) -> None:
@@ -710,7 +792,7 @@ class Jobs:
             with contextlib.suppress(ValueError, KeyError, OSError, TypeError):
                 d = json.loads(f.read_text(encoding="utf-8"))
                 j = Job(**d)
-                if j.status not in FINAL and not pid_alive(j.owner):
+                if j.status not in FINAL and not j.owned():
                     j.status = "lost"
                 out[d["id"]] = j
         out.update(self.jobs)

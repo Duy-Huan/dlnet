@@ -71,11 +71,11 @@ def _split(value: str) -> tuple[str, ...]:
 
 def parse(text: str, folder: str) -> Skill:
     """Parse one SKILL.md; `folder` is the name of its directory, which `name` must equal."""
-    lines = text.split("\n")
+    lines = text.replace("\r\n", "\n").split("\n")
     if lines[0].strip() != "---":
         raise ValueError(f"{folder}/SKILL.md has no frontmatter (it must start with ---)")
     try:
-        end = lines.index("---", 1)
+        end = [line.rstrip() for line in lines].index("---", 1)
     except ValueError:
         raise ValueError(f"{folder}/SKILL.md: the frontmatter is not closed with ---") from None
     meta: dict[str, str] = {}

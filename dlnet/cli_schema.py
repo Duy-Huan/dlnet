@@ -35,6 +35,10 @@ def _subparsers(ap: argparse.ArgumentParser) -> dict[str, argparse.ArgumentParse
 def _kind(a: argparse.Action) -> str:
     if isinstance(a, (argparse._StoreTrueAction, argparse._StoreFalseAction)):
         return "bool"
+    if isinstance(a, argparse.BooleanOptionalAction):
+        return (
+            "yesno"  # --x / --no-x: true and false both say something, no value is a third answer
+        )
     if a.nargs in ("+", "*", argparse.REMAINDER) or isinstance(a, argparse._AppendAction):
         return "list"
     if a.type is int or getattr(a.type, "__name__", "") == "positive_int":
@@ -51,12 +55,18 @@ def _groups(p: argparse.ArgumentParser) -> dict[int, str]:
 
 def _option(a: argparse.Action, group: str | None = None) -> dict:
     flag = max(a.option_strings, key=len) if a.option_strings else None
+    kind = _kind(a)
+    no_flag = None
+    if kind == "yesno":
+        no_flag = next(s for s in a.option_strings if s.startswith("--no-"))
+        flag = next(s for s in a.option_strings if not s.startswith("--no-"))
     default = (
         a.default if isinstance(a.default, (str, int, float, bool)) or a.default is None else None
     )
     if isinstance(a.default, list):
         default = list(a.default)
-    return {"dest": a.dest, "flag": flag, "positional": not a.option_strings, "kind": _kind(a),
+    return {"dest": a.dest, "flag": flag, "positional": not a.option_strings, "kind": kind, "no_flag": no_flag,
+            "append": isinstance(a, argparse._AppendAction),
             "required": bool(a.required) or (not a.option_strings and a.nargs not in ("*", "?")),
             "choices": [str(c) for c in a.choices] if a.choices else None, "default": default,
             "group": group, "help": (a.help or "").replace("%(default)s", str(a.default)) if a.help != argparse.SUPPRESS else ""}  # fmt: skip
@@ -108,13 +118,15 @@ def argv(command: str, values: dict) -> list[str]:
     pos, opt = [], []
     for dest, a in acts.items():  # parser order: positionals keep their place
         v = values.get(dest)
-        if v is None or v == "" or v == [] or v is False:
-            continue
         kind = _kind(a)
-        if kind == "bool":
-            if v is not True:
+        if v is None or v == "" or v == [] or (v is False and kind != "yesno"):
+            continue
+        if kind in ("bool", "yesno"):
+            if not isinstance(v, bool):
                 raise ServiceError(f"{dest}: true or false", error_id="E-ARGS-INVALID")
-            opt.append(a.option_strings[0])
+            row = _option(a)
+            yes = a.option_strings[0] if kind == "bool" else row["flag"]
+            opt.append(yes if v else row["no_flag"])
             continue
         items = v if isinstance(v, list) else [v]
         if kind != "list" and isinstance(v, list):
