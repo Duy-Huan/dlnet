@@ -14,12 +14,15 @@ dashboard or by an AI through the MCP server can be read here, and the other way
 
 from __future__ import annotations
 
+import contextlib
 import json
+import signal
 import sys
+import threading
 import time
 
 from . import colab, report, service, trials
-from .cli_util import WORKSPACE_HELP, workspace_default
+from .cli_util import WORKSPACE_HELP, sigterm_as_interrupt, workspace_default
 from .service import ServiceError
 
 ACTIONS = ("list", "show", "curve", "report", "compare", "logs", "train", "resume", "clone", "promote",
@@ -114,6 +117,23 @@ def follow(tr: trials.Trials, tid: str, out=None) -> dict:
     return tr.get(tid)
 
 
+@contextlib.contextmanager
+def stop_on_signals():
+    """SIGTERM and a closed terminal (SIGHUP) stop the training like Ctrl+C does; it runs in a session
+    of its own and would go on alone. Under `nohup` (SIGHUP ignored) it goes on, as asked."""
+    hup = getattr(signal, "SIGHUP", None)  # not on Windows
+    main = threading.current_thread() is threading.main_thread()
+    with sigterm_as_interrupt():
+        take = main and hup is not None and signal.getsignal(hup) is signal.SIG_DFL
+        if take:
+            signal.signal(hup, signal.getsignal(signal.SIGTERM))
+        try:
+            yield
+        finally:
+            if take:
+                signal.signal(hup, signal.SIG_DFL)
+
+
 def _finish(args, tr: trials.Trials, t: dict) -> int:
     rep = report.build(tr, t["id"])
     if args.json:
@@ -124,11 +144,12 @@ def _finish(args, tr: trials.Trials, t: dict) -> int:
     return 0 if t["status"] == "succeeded" else 1
 
 
+@stop_on_signals()
 def run(args) -> int:
     ws = service.Workspace(args.workspace)
     jobs = service.Jobs(ws, 1)
     svc = colab.ColabService(ws.root)
-    tr = trials.Trials(ws, jobs, svc)
+    tr = trials.Trials(ws, jobs, svc, any_folder=service.at_terminal())
     act, ids = args.action, args.ids
     try:
         if act == "list":

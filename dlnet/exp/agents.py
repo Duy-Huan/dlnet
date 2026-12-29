@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from ..service import pid_alive
+from ..service import pid_alive, process_start, same_process
 from . import registry
 from .paths import project_root
 
@@ -94,6 +94,11 @@ def scan_processes() -> list[dict[str, Any]]:
     return [p for p in out if p["pid"] not in mine]
 
 
+def _live(claim: dict[str, Any]) -> bool:
+    """The process that made the claim still runs (not another one that got its id later)."""
+    return pid_alive(claim["pid"]) and same_process(claim["pid"], claim.get("start"))
+
+
 def running_in(
     path: Path | str, exp_id: str, *, procs: list[dict[str, Any]] | None = None
 ) -> list[dict[str, Any]]:
@@ -107,7 +112,7 @@ def running_in(
     out: list[dict[str, Any]] = [
         {"kind": "agent", "session": c["session"], "role": c["role"], "pid": c["pid"]}
         for c in entry.get("agents", [])
-        if pid_alive(c["pid"])
+        if _live(c)
     ]
     folder = str((root / entry["path"]).resolve())
     for proc in scan_processes() if procs is None else procs:
@@ -119,7 +124,9 @@ def running_in(
 def is_idle(command: str) -> bool:
     """True when `command` is a program that only sits in a folder: an agent CLI, an MCP server, an
     editor, a viewer (`tail -f`, `htop`), a DLNet chat or server. Read from the words up to the
-    first script or long option, so an argument of a training script never counts."""
+    first script or long option, so an argument of a training script never counts. Of a path only the
+    last part counts (a project may live in `~/mcp-lab`), but for a package name (`@scope/x-mcp`) and
+    a JavaScript file (`node .../some-mcp-server/dist/index.js`), which is never a training."""
     previous = ""
     words = command.split()
     if words and words[0].rsplit("/", 1)[-1] in VIEWERS:
@@ -128,7 +135,12 @@ def is_idle(command: str) -> bool:
         name = word.rsplit("/", 1)[-1]
         if word.startswith("--"):
             return False
-        if name in IDLE or _MCP_WORD.search(word) or (previous == "dlnet" and name in IDLE_DLNET):
+        whole = word.startswith("@") or word.endswith((".js", ".mjs", ".cjs"))
+        if (
+            name in IDLE
+            or _MCP_WORD.search(word if whole else name)
+            or (previous == "dlnet" and name in IDLE_DLNET)
+        ):
             return True
         if name.endswith(".py"):
             return False
@@ -158,7 +170,7 @@ def describe(busy: list[dict[str, Any]]) -> str:
 def claim_agent(
     path: Path | str, exp_id: str, *, session: str, pid: int | None = None
 ) -> dict[str, Any]:
-    """Register an agent `session` in the worktree: `{session, pid, role, since}` with role
+    """Register an agent `session` in the worktree: `{session, pid, role, since, start}` with role
     `writer` (the first live one) or `reader`. Claiming again with the same session keeps its
     place (a reader becomes the writer once the writer is gone). `pid` defaults to this process."""
     root = project_root(path)
@@ -167,12 +179,10 @@ def claim_agent(
 
     def change(items: registry.Entries) -> dict[str, Any]:
         entry = items[exp_id]
-        live = [
-            c for c in entry.get("agents", []) if pid_alive(c["pid"]) and c["session"] != session
-        ]
+        live = [c for c in entry.get("agents", []) if _live(c) and c["session"] != session]
         writer = any(c["role"] == "writer" for c in live)
         claim = {"session": session, "pid": mine, "role": "reader" if writer else "writer",
-                 "since": time.strftime("%Y-%m-%dT%H:%M:%S%z")}  # fmt: skip
+                 "since": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "start": process_start(mine)}  # fmt: skip
         entry["agents"] = [*live, claim]
         return claim
 

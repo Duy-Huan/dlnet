@@ -280,12 +280,18 @@ def _check(args: Any) -> int:
     return 0 if report["ok"] else EXIT_FAIL
 
 
+def _aside_line(res: dict[str, Any]) -> str:
+    aside = res.get("runs_aside")
+    return f"\nother runs than the archived ones were kept in {aside}" if aside else ""
+
+
 def _merge(args: Any) -> int:
     res = landing.merge(args.repo, _need_id(args), _options(args), lock_timeout=args.lock_timeout)
     _write_report(args, res)
     if res["merged"]:
         text = f"{res['id']}: merged into {res.get('target', 'main')} as {str(res['sha'])[:12]}"
         text += " (the bookkeeping of an earlier merge was finished)" if res.get("already") else ""
+        text += _aside_line(res)
     else:
         text = gate.render(res) + f"\nnothing was merged; {res.get('target', 'main')} is unchanged"
     _emit(args, res, text)
@@ -303,7 +309,7 @@ def _close(args: Any) -> int:
         lines.append(f"runs copied to {res['archived_runs']}")
     if res["branch"]:
         lines.append(f"branch kept as {res['branch']}")
-    _emit(args, res, "\n".join(lines))
+    _emit(args, res, "\n".join(lines) + _aside_line(res))
     return 0
 
 
