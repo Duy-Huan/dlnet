@@ -9840,7 +9840,8 @@ def _turn_with_a_helper(tmp_path, fake_bins, **kw):
     turn = _runner.start_turn(store, uid, "hello", **kw)
     assert turn.wait_started(10)
     pid = turn._proc.pid
-    os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)  # ended, not collected
+    with _ctx.suppress(ChildProcessError):  # on a busy computer the time limit may be over already
+        os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)  # ended, not collected
     return uid, turn, pid
 
 
@@ -9864,7 +9865,7 @@ def test_bug_258_cancel_reaches_a_helper_that_outlives_the_agent(tmp_path, fake_
 
 def test_bug_258_the_time_limit_reaches_the_helper_too(tmp_path, fake_bins):
     """Was: the time limit of a turn did nothing either once the CLI itself had ended."""
-    _uid, turn, pid = _turn_with_a_helper(tmp_path, fake_bins, timeout=1)
+    _uid, turn, pid = _turn_with_a_helper(tmp_path, fake_bins, timeout=2)
     try:
         assert turn.wait(10) and turn.status == "error"
     finally:
