@@ -25,6 +25,7 @@ import os
 import queue
 import re
 import secrets
+import shutil
 import signal
 import subprocess
 import sys
@@ -41,6 +42,7 @@ TEXT_LIMIT = 200_000  # characters returned by read_file / log tails at most
 WRITE_LIMIT = 5_000_000  # bytes a tool call may write (bigger files: HTTP upload)
 FILE_LIMIT = 2 * 1024**3  # bytes of one file built from chunks
 FINAL = ("succeeded", "failed", "cancelled", "lost")
+ARCHIVE_MARK = b"DLNet archive"  # zip comment that marks an archive DLNet wrote, safe to refresh
 
 
 def _ended(pid: int) -> bool:
@@ -401,11 +403,22 @@ class Workspace:
                 error_id="E-PATH-REFUSED",
             )
         out = src.with_name(src.name + ".zip")
-        if out.exists():  # never clobber a file the client already has here (BUG-278)
-            raise ServiceError(
-                f"{self.rel(out)} exists; delete it first to archive again", error_id="E-EXISTS"
-            )
+        # a previous DLNet archive may be refreshed, but any other file of that name is the client's
+        # own (a download, or a real zip) and must never be clobbered. DLNet tags its archives with a
+        # zip comment; a file without it (including an archive from <=2.19.1) is refused (BUG-278).
+        if out.exists():
+            mark = b""
+            if out.is_file() and zipfile.is_zipfile(out):
+                with zipfile.ZipFile(out) as z:
+                    mark = z.comment
+            if mark != ARCHIVE_MARK:
+                raise ServiceError(
+                    f"{self.rel(out)} already exists and was not written by DLNet; "
+                    "move or remove it first",
+                    error_id="E-EXISTS",
+                )
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+            z.comment = ARCHIVE_MARK
             for f in sorted(src.rglob("*")):
                 if f.is_file() and "__pycache__" not in f.parts and self._readable(f):
                     z.write(f, f.relative_to(src.parent).as_posix())
@@ -494,6 +507,7 @@ class Jobs:
             j.finished = j.finished or time.time()
             j.done.set()
             self._save(j)
+            self._hand_back(j)
         return j
 
     def state_of(self, job_id: str) -> dict | None:
@@ -617,6 +631,35 @@ class Jobs:
         if j.out:
             with contextlib.suppress(ServiceError, OSError):
                 self.ws.release_run(self.ws.path(j.out))
+        self._hand_back(j)
+
+    def _hand_back(self, j: Job) -> None:
+        """A sandboxed example ran in a copy no client can reach (`dlnet_example` run): move what it
+        made into the folder of the example, and remove the copy however the job ended. The files
+        the copy started with stay out: the client may have edited its own meanwhile."""
+        extra = j.extra or {}
+        if not extra.get("example_src"):
+            return
+        src, left = Path(extra["example_src"]), []
+        try:
+            dst = self.ws.path(extra["example_dst"], must_exist=True)
+            for f in sorted(p for p in src.rglob("*") if p.is_file()):
+                rel = f.relative_to(src)
+                if rel.as_posix() in extra["example_inputs"]:
+                    continue
+                try:
+                    (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(f, dst / rel)
+                except OSError:
+                    left.append(rel.as_posix())
+        except ServiceError as e:  # the folder was deleted while the job ran
+            left.append(str(e))
+        shutil.rmtree(src, ignore_errors=True)
+        if left:
+            note = f"results that could not be put into the example folder: {'; '.join(left)}"
+            j.error = f"{j.error}; {note}" if j.error else note
+            with contextlib.suppress(OSError):
+                self._save(j)
 
     @staticmethod
     def _kill(j: Job) -> None:

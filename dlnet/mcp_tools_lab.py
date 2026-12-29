@@ -326,8 +326,13 @@ class LabTools:
             return self.trials.promote(tid)
         if act == "delete":
             return self.trials.delete(tid)
+        # clone: a Colab trial re-uploads its data and spends compute units, exactly like dlnet_train,
+        # so it needs the same consent before anything is uploaded (BUG-321)
         hp = {k: a[k] for k in trials.FLAGS if a.get(k) not in (None, "")}
         self._check_hp_epochs(hp)
+        info = self.trials.get(tid)
+        if info["backend"] == "colab" and a.get("confirm_upload") is not True:
+            return self._needs_upload_consent(a, info["data"], 1, 1.0)
         return self.trials.clone(tid, hp)
 
     def tool_predict(self, a, progress, cancelled):

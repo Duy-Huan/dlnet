@@ -22,7 +22,7 @@ dlnet trials curve TRIAL          dlnet trials report TRIAL --json
 dlnet trials compare TRIAL TRIAL  dlnet trials resume|clone|promote|cancel|delete TRIAL
 ```
 
-On the dashboard: the **Lab** page (list, live curves, comparing several trials, the Stop / Resume / Clone / Use weights buttons). Through MCP: `dlnet_train` (creates a trial), `dlnet_trials`, `dlnet_trial`, `dlnet_trial_curve`, `dlnet_trial_report`, `dlnet_trial_compare`, `dlnet_trial_control`. The same data serves all three ways, so AI can read the report without the interface.
+On the dashboard: the **Lab** page (list, live curves, comparing several trials, the Stop / Resume / Clone / Use weights buttons). Through MCP: `dlnet_train` (creates a trial), `dlnet_trials`, `dlnet_trial`, `dlnet_trial_curve`, `dlnet_trial_report`, `dlnet_trial_compare`, `dlnet_trial_control`. The same data serves all three ways, so AI can read the report without the interface. Cloning a Colab trial uploads its data again and spends compute units, so `dlnet_trial_control` (`clone`) asks first like `dlnet_train` does: nothing starts without `confirm_upload: true`. A Colab trial cannot be resumed; clone it.
 
 A package exported before v2.3 has a `train.py` that does not accept `--lr/--wd/--batch`: rerun the design to get a new package (DLNet refuses with a clear message instead of a confusing error). The `core.py` of an old package is replaced automatically so that tracking works.
 

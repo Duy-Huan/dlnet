@@ -354,10 +354,13 @@ TOOLS = [
     tool("dlnet_trial_control", "Stop, resume, clone, promote or delete a trial",
          "action: cancel a running trial; resume an interrupted one from its checkpoint; clone it (optionally "
          "with other epochs / seed / lr / wd / batch / device / amp) as a new trial; promote copies its weights "
-         "into the original package; delete removes it.",
+         "into the original package; delete removes it. Cloning a Colab trial uploads its data again "
+         "and spends compute units, so it needs confirm_upload=true, like dlnet_train.",
          {"trial": S, "action": {**S, "enum": ["cancel", "resume", "clone", "promote", "delete"]},
           "epochs": I, "seed": I, "device": S, "amp": {**S, "enum": ["auto", "off", "bf16", "fp16"]},
-          "lr": {"type": "number"}, "wd": {"type": "number"}, "batch": I}, ["trial", "action"], RW),
+          "lr": {"type": "number"}, "wd": {"type": "number"}, "batch": I,
+          "confirm_upload": {**B, "description": "clone of a Colab trial: must be true. Without it nothing is "
+                             "uploaded and the compute-unit estimate is returned"}}, ["trial", "action"], RW),
     tool("dlnet_sweep", "Hyperparameter sweep of designed networks",
          "Try many hyperparameter values for one or several packages (the Top-K of a run) and rank them. "
          "`action`: plan (the trials a sweep would make), start (runs in the server; poll with show), list, "

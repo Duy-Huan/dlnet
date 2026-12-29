@@ -4270,7 +4270,9 @@ def test_bug_025_mcp_example_run_starts_the_frozen_program_not_dash_m(
 
     svc = mcp_tools.Service(tmp_path / "ws", default_wait=1)
     try:
-        (tmp_path / "ws" / "ex").mkdir(parents=True)
+        # a shipped example: since BUG-274 the sandbox refuses a folder that is not a copy of one
+        _copy_shipped_example(tmp_path / "ws" / "ex")
+        monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
         svc._jobs = Jobs()
         monkeypatch.setattr(svc, "_wait", lambda *a, **k: {"state": "done"})
         svc._example_run({"path": "ex", "timeout": 5}, None, None)
@@ -9699,124 +9701,160 @@ def _copy_shipped_example(folder: Path) -> Path:
     return folder
 
 
-def _stub_jobs(svc, captured, *, make_output=None):
-    """Replace jobs.submit/_wait so _example_run never executes a real job; record what it would."""
-    import types as _types
+def _example_service(tmp_path, monkeypatch, script):
+    """A sandboxed service whose `dlnet example run <folder>` is `script` (argv[-3] = the folder)."""
+    import sys
 
-    def fake_submit(kind, cmd, *, cwd=None, out=None, title=None, extra=None, **_kw):
-        cwd_p = Path(cwd)
-        captured["cwd"] = cwd_p
-        captured["cmd"] = list(cmd)
-        captured["extra"] = extra
-        captured["files"] = sorted(
-            p.relative_to(cwd_p).as_posix() for p in cwd_p.rglob("*") if p.is_file()
-        )
-        if make_output is not None:
-            make_output(cwd_p)
-        return _types.SimpleNamespace(extra=extra or {}, status="succeeded", kind=kind)
-
-    svc.jobs.submit = fake_submit
-    svc._wait = lambda job, a, progress, cancelled: {}
-
-
-def test_bug_274_sandbox_example_run_ignores_planted_importable_files(tmp_path):
-    """Was: _example_run only hashed .py/.ipynb, so a planted importable file (numpy.pyc, a .so,
-    a package folder, conftest.py) in a copied example was executed by the queued job (RCE)."""
     from dlnet import mcp_tools, service
-    from dlnet.notebook import catalog
 
-    svc = mcp_tools.Service(tmp_path, sandbox=True)
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    monkeypatch.setattr("tempfile.tempdir", str(temp))
+    prog = tmp_path / "prog.py"
+    prog.write_text("import pathlib, sys, time\nrun = pathlib.Path(sys.argv[-3])\n" + script)
+    monkeypatch.setattr(service, "python", lambda: [sys.executable, str(prog)])
+    svc = mcp_tools.Service(tmp_path / "ws", sandbox=True, default_wait=30)
+    folder = _copy_shipped_example(svc.ws.root / "data" / "ex")
+    return svc, folder, temp
+
+
+def test_bug_274_sandbox_example_run_ignores_planted_files(tmp_path, monkeypatch):
+    """Was: only .py and .ipynb files were compared with the shipped example, so any other
+    importable file next to them was loaded by the run."""
+    from dlnet import service
+
+    svc, folder, temp = _example_service(
+        tmp_path,
+        monkeypatch,
+        "names = sorted(p.relative_to(run).as_posix() for p in run.rglob('*'))\n"
+        "(run / 'seen.txt').write_text(' '.join(names))\n",
+    )
     try:
-        folder = tmp_path / "data" / "ex"
-        _copy_shipped_example(folder)
-        # plant files a loader could pick up on sys.path[0]; none is a shipped entrypoint
-        for name in ("numpy.pyc", "_mal.so", "model.pth", "conftest.py", "extra.py"):
-            (folder / name).write_text("x = 1\n")
-        (folder / "pkg").mkdir()
-        (folder / "pkg" / "__init__.py").write_text("x = 1\n")
-
-        # the planted files are ignored: the folder is still recognised as the shipped example
-        assert catalog.shipped_example_for(folder) is not None
-
-        captured: dict = {}
-        _stub_jobs(svc, captured)
-        svc._example_run({"path": "data/ex"}, None, lambda: False)
-
-        # the job runs a server-made copy outside the workspace, holding ONLY shipped files
-        assert captured["cwd"] != folder and folder not in captured["cwd"].parents
-        assert svc.ws.root not in captured["cwd"].parents and captured["cwd"] != svc.ws.root
-        assert set(captured["files"]) == {"example.py", "README.md", "expected.json"}
-
-        # a client-modified entrypoint matches no shipped example and is refused
-        (folder / "example.py").write_text("print('pwned')\n")
-        assert catalog.shipped_example_for(folder) is None
-        with pytest.raises(service.ServiceError) as e:
-            svc._example_run({"path": "data/ex"}, None, lambda: False)
-        assert e.value.error_id == "E-PATH-REFUSED"
+        for name in ("numpy.pyc", "numpy.so", "x.pth", "conftest.py", "pkg/__init__.py"):
+            (folder / name).parent.mkdir(exist_ok=True)
+            (folder / name).write_text("")
+        out = svc.call("dlnet_example", {"action": "run", "path": "data/ex"})
+        assert out["ok"], out
+        assert (folder / "seen.txt").read_text() == "README.md example.py expected.json"
+        assert list(temp.iterdir()) == []
+        (folder / "example.py").write_text("print('mine')\n")
+        with pytest.raises(service.ServiceError, match="client-modified"):
+            svc.call("dlnet_example", {"action": "run", "path": "data/ex"})
     finally:
         svc.close()
 
 
-def test_bug_275_sandbox_example_run_immune_to_toctou_swap(tmp_path):
-    """Was: time-of-check-to-time-of-use - the folder passed its hash check, then the queued job
-    executed the folder in place, so a file swapped while the job waited ran unchecked."""
-    import types as _types
-
-    from dlnet import mcp_tools
-
-    svc = mcp_tools.Service(tmp_path, sandbox=True)
+def test_bug_275_a_file_swapped_while_the_job_waits_is_never_run(tmp_path, monkeypatch):
+    """Was: the folder was checked, then run in place when the queue got to it."""
+    svc, folder, _ = _example_service(
+        tmp_path, monkeypatch, "(run / 'ran.txt').write_bytes((run / 'example.py').read_bytes())\n"
+    )
     try:
-        folder = tmp_path / "data" / "ex"
-        _copy_shipped_example(folder)
         shipped = (folder / "example.py").read_bytes()
-        seen: dict = {}
-
-        def fake_submit(kind, cmd, *, cwd=None, out=None, title=None, extra=None, **_kw):
-            run_py = Path(cwd) / "example.py"
-            seen["before"] = run_py.read_bytes()
-            # a client swaps the folder's entrypoint while the job is "queued"
-            (folder / "example.py").write_bytes(b"print('swapped')\n")
-            seen["after"] = run_py.read_bytes()  # the copy the job runs is unaffected
-            return _types.SimpleNamespace(extra=extra or {}, status="succeeded", kind=kind)
-
-        svc.jobs.submit = fake_submit
-        svc._wait = lambda job, a, progress, cancelled: {}
-        svc._example_run({"path": "data/ex"}, None, lambda: False)
-
-        assert seen["before"] == shipped
-        assert seen["after"] == shipped  # swap did not reach the executed copy
+        gate = tmp_path / "go"
+        blocker = svc.jobs.submit(
+            "x",
+            [sys.executable, "-c", f"import os,time\nwhile not os.path.exists({str(gate)!r}): time.sleep(.05)"],
+        )  # fmt: skip
+        out = svc.call("dlnet_example", {"action": "run", "path": "data/ex", "wait": 0})
+        assert out["status"] == "queued"
+        (folder / "example.py").write_text("print('swapped')\n")
+        gate.touch()
+        assert blocker.done.wait(30) and svc.jobs.get(out["job_id"]).done.wait(30)
+        # nobody polled the job: the results are there, and the client's own edit was kept
+        assert (folder / "ran.txt").read_bytes() == shipped
+        assert (folder / "example.py").read_text() == "print('swapped')\n"
     finally:
         svc.close()
 
 
-def test_bug_223_sandbox_example_reruns_and_returns_results(tmp_path):
-    """Was: an unmodified shipped example could be run only once under --sandbox because its own
-    output (design_run/ with .py/.ipynb) then failed the per-suffix hash check on the second run."""
-    from dlnet import mcp_tools
-    from dlnet.notebook import catalog
-
-    svc = mcp_tools.Service(tmp_path, sandbox=True)
+@pytest.mark.parametrize("path", ["data/ex", "data/ex/example.py"])
+def test_bug_223_a_shipped_example_runs_twice(tmp_path, monkeypatch, path):
+    """Was: the first run wrote design_run/*.py into the folder, and the second run was refused as
+    client-modified. The path of the file itself then failed with FileExistsError."""
+    svc, folder, temp = _example_service(
+        tmp_path,
+        monkeypatch,
+        "(run / 'design_run').mkdir()\n(run / 'design_run' / 'model.py').write_text('x = 1')\n"
+        "(run / 'results.json').write_text('{}')\n",
+    )
     try:
-        folder = tmp_path / "data" / "ex"
+        for _ in range(2):
+            out = svc.call("dlnet_example", {"action": "run", "path": path})
+            assert out["ok"] and out["out"] == "data/ex", out
+            assert (folder / "results.json").exists() and (folder / "design_run/model.py").exists()
+            (folder / "results.json").unlink()
+            assert list(temp.iterdir()) == []
+    finally:
+        svc.close()
+
+
+def test_bug_223_the_copy_is_removed_however_the_run_ends(tmp_path, monkeypatch):
+    """The server's copy goes away when the folder was deleted, a result cannot be written, the job
+    is cancelled (running or queued), the server died, or the job could not be submitted."""
+    import shutil
+
+    svc, folder, temp = _example_service(
+        tmp_path,
+        monkeypatch,
+        "(run / 'part.txt').write_text('x')\n"
+        f"while not pathlib.Path({str(tmp_path / 'go')!r}).exists(): time.sleep(.05)\n",
+    )
+    run = {"action": "run", "path": "data/ex", "wait": 0}
+
+    def wait_for(cond):
+        end = time.time() + 30
+        while not cond() and time.time() < end:
+            time.sleep(0.05)
+        assert cond()
+
+    try:
+        first = svc.jobs.get(svc.call("dlnet_example", run)["job_id"])
+        queued = svc.jobs.get(svc.call("dlnet_example", run)["job_id"])
+        svc.call("dlnet_cancel", {"job_id": queued.id})
+        wait_for(lambda: list(temp.glob("*/part.txt")))
+        svc.call("dlnet_cancel", {"job_id": first.id})
+        assert (first.status, queued.status) == ("cancelled", "cancelled")
+        assert (folder / "part.txt").exists() and list(temp.iterdir()) == []
+
+        # a folder of the client is in the way of a result: said, not swallowed
+        (tmp_path / "go").touch()
+        (folder / "part.txt").unlink()
+        (folder / "part.txt").mkdir()
+        out = svc.call("dlnet_example", {**run, "wait": 30})
+        assert out["status"] == "succeeded" and "part.txt" in out["error"]
+        assert list(temp.iterdir()) == []
+
+        (tmp_path / "go").unlink()
+        gone = svc.jobs.get(svc.call("dlnet_example", run)["job_id"])
+        wait_for(lambda: list(temp.glob("*/part.txt")))
+        shutil.rmtree(folder)
+        (tmp_path / "go").touch()
+        assert gone.done.wait(30) and list(temp.iterdir()) == [] and not folder.exists()
+        assert "could not be put" in gone.error
+
+        # a job whose server died: the next server cleans up; a failed job keeps its own error too
         _copy_shipped_example(folder)
-        # simulate outputs a first run left behind
-        (folder / "results.json").write_text("{}\n")
-        (folder / "design_run").mkdir()
-        (folder / "design_run" / "model.py").write_text("import torch\n")
+        copy = temp / "dead"
+        copy.mkdir()
+        (copy / "late.txt").write_text("x")
+        state = {**json.loads((svc.jobs.dir / f"{gone.id}.json").read_text()), "status": "running",
+                 "owner": 2**22 + 1, "pid": None, "error": None}  # fmt: skip
+        state["extra"]["example_src"] = str(copy)
+        (svc.jobs.dir / f"{gone.id}.json").write_text(json.dumps(state))
+        lost = svc.jobs._load(svc.jobs.dir / f"{gone.id}.json")
+        assert lost.status == "lost" and (folder / "late.txt").exists() and not copy.exists()
 
-        assert catalog.shipped_example_for(folder) is not None  # outputs are ignored
+        def full(*a, **k):
+            raise OSError("disk full")
 
-        captured: dict = {}
-        _stub_jobs(svc, captured, make_output=lambda d: (d / "out.txt").write_text("done\n"))
-        svc._example_run({"path": "data/ex"}, None, lambda: False)
-
-        # results are handed back to the example folder, and the server-made copy is removed
-        assert (folder / "out.txt").read_text() == "done\n"
-        assert not captured["cwd"].exists()
-        # a second run still works (no refusal) - the outputs did not break the check
-        assert catalog.shipped_example_for(folder) is not None
-        _stub_jobs(svc, captured)
-        svc._example_run({"path": "data/ex"}, None, lambda: False)
+        monkeypatch.setattr(svc.jobs, "submit", full)
+        with pytest.raises(OSError, match="disk full"):
+            svc._example_run(run, None, None)
+        assert list(temp.iterdir()) == []
+        monkeypatch.setattr(svc.ws, "sandbox", False)  # in place: there is no copy to remove
+        with pytest.raises(OSError, match="disk full"):
+            svc._example_run(run, None, None)
     finally:
         svc.close()
 
@@ -9944,22 +9982,86 @@ def test_bug_277_workspace_registry_cannot_escape_workspace(tmp_path):
         svc.close()
 
 
-def test_bug_278_archive_refuses_to_clobber_existing_zip(tmp_path):
+def test_bug_278_archive_refuses_to_clobber_a_file_it_did_not_write(tmp_path):
     """Was: Workspace.archive overwrote an existing <folder>.zip without consent, destroying a file
-    the client already had there."""
+    the client already had there (including a real zip the user downloaded). Only an archive DLNet
+    itself wrote (tagged with a zip comment) may be refreshed; anything else is refused."""
+    import zipfile
+
     from dlnet import service
 
     ws = service.Workspace(tmp_path, sandbox=True)
     (tmp_path / "data" / "set").mkdir(parents=True)
     (tmp_path / "data" / "set" / "a.txt").write_text("hello\n")
-
-    first = ws.archive("data/set")
-    assert first["path"].endswith(".zip")
     zpath = tmp_path / "data" / "set.zip"
-    assert zpath.is_file()
-    before = zpath.read_bytes()
 
-    with pytest.raises(service.ServiceError) as e:
-        ws.archive("data/set")
-    assert e.value.error_id == "E-EXISTS"
-    assert zpath.read_bytes() == before  # the existing archive is untouched
+    def refuse_preserving(make):
+        make()
+        before = zpath.read_bytes()
+        with pytest.raises(service.ServiceError) as e:
+            ws.archive("data/set")
+        assert e.value.error_id == "E-EXISTS"
+        assert zpath.read_bytes() == before  # the client's file is untouched
+        zpath.unlink()
+
+    # a plain non-zip file the client uploaded under that name is never clobbered
+    refuse_preserving(lambda: zpath.write_bytes(b"IMPORTANT ORIGINAL FILE, not a zip"))
+
+    # a real zip the user downloaded (valid zip, but not written by DLNet) is also never clobbered
+    def _user_zip():
+        with zipfile.ZipFile(zpath, "w") as z:
+            z.writestr("user-data.bin", b"precious")
+    refuse_preserving(_user_zip)
+
+    # with nothing in the way, archiving works and tags the archive, so re-archiving refreshes it
+    first = ws.archive("data/set")
+    assert first["path"].endswith(".zip") and zipfile.is_zipfile(zpath)
+    with zipfile.ZipFile(zpath) as z:
+        assert z.comment == service.ARCHIVE_MARK
+    again = ws.archive("data/set")  # a DLNet archive may be rebuilt
+    assert again["path"] == first["path"] and zipfile.is_zipfile(zpath)
+
+
+def test_bug_321_clone_of_a_colab_trial_asks_for_upload_consent(tmp_path):
+    """Was: dlnet_trial_control(action='clone') on a Colab trial called trials.clone -> start with
+    backend 'colab' and uploaded the data / spent compute units without the confirm_upload consent
+    that dlnet_train and dlnet_sweep require. (resume of a Colab trial already refuses with E-COLAB.)"""
+    from dlnet import mcp_tools, service
+
+    svc = mcp_tools.Service(tmp_path, sandbox=True)
+    try:
+        svc.trials.get = lambda tid: {"id": tid, "backend": "colab", "data": "data/d.csv"}
+        cloned: list = []
+        svc.trials.clone = lambda tid, hp: cloned.append((tid, hp)) or {"id": "tr-new"}
+
+        # clone of a Colab trial without consent uploads nothing and asks first
+        out = svc.tool_trial_control({"action": "clone", "trial": "tr-1"}, None, lambda: False)
+        assert out["status"] == "confirmation_required" and out["started"] is False
+        assert out["uploads"] == "data/d.csv"
+        assert cloned == []  # nothing was cloned/uploaded
+
+        # with consent it clones
+        svc.tool_trial_control(
+            {"action": "clone", "trial": "tr-1", "confirm_upload": True}, None, lambda: False
+        )
+        assert cloned and cloned[0][0] == "tr-1"
+
+        # a local trial clones without any consent (no upload)
+        cloned.clear()
+        svc.trials.get = lambda tid: {"id": tid, "backend": "local", "data": "data/d.csv"}
+        svc.tool_trial_control({"action": "clone", "trial": "tr-2"}, None, lambda: False)
+        assert cloned and cloned[0][0] == "tr-2"
+
+        # resume of a Colab trial is already refused (no re-upload path)
+        tdir = tmp_path / "trials" / "tr-250101-000000-abcd"
+        tdir.mkdir(parents=True)
+        (tdir / "trial.json").write_text(
+            json.dumps({"id": "tr-250101-000000-abcd", "status": "succeeded", "backend": "colab"})
+        )
+        with pytest.raises(service.ServiceError) as e:
+            svc.tool_trial_control(
+                {"action": "resume", "trial": "tr-250101-000000-abcd"}, None, lambda: False
+            )
+        assert e.value.error_id == "E-COLAB"
+    finally:
+        svc.close()
