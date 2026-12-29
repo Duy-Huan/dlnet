@@ -17,6 +17,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from .core import KINDS, op
+from .numeric import normalize
 
 
 def _patch_merging_pad(x):
@@ -75,7 +76,7 @@ def shifted_window_attention(x, qkv_weight, proj_weight, bias, window, heads, sh
     qkv = qkv.reshape(x.size(0), x.size(1), 3, heads, c // heads).permute(2, 0, 3, 1, 4)
     q, k, v = qkv[0], qkv[1], qkv[2]
     if logit_scale is not None:
-        attn = F.normalize(q, dim=-1) @ F.normalize(k, dim=-1).transpose(-2, -1)
+        attn = normalize(q) @ normalize(k).transpose(-2, -1)
         attn = attn * torch.clamp(logit_scale, max=math.log(100.0)).exp()
     else:
         q = q * (c // heads) ** -0.5

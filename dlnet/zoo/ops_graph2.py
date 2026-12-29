@@ -33,6 +33,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from .core import op
+from .numeric import safe_eps
 from .ops_graph import GraphLayer, renormalize
 
 # --------------------------------------------------------------------------- PyG layers
@@ -91,7 +92,7 @@ class DenseGATConv(nn.Module):
 def rw_landing_probs(a, ksteps):
     """GraphGPS get_rw_landing_probs: diag(P^k), P = D^-1 A (rows of isolated nodes are 0)."""
     deg = a.sum(-1, keepdim=True)
-    p = torch.where(deg > 0, a / deg.clamp_min(1e-12), torch.zeros_like(a))
+    p = torch.where(deg > 0, a / deg.clamp_min(safe_eps(deg)), torch.zeros_like(a))
     out, pk = [], torch.eye(a.shape[-1], dtype=a.dtype, device=a.device).expand_as(a)
     for k in range(1, max(ksteps) + 1):
         pk = pk @ p
@@ -271,13 +272,16 @@ def _polynormer(dims, kind, hidden, heads, local_layers, global_layers, dropout)
 def full_attention_conv(qs, ks, vs):
     """SGFormer full_attention_conv for one graph per batch item: q, k normalised by their norm over
     the graph, (1 + q k^T / N) style linear attention with the +N v and +N terms."""
-    qs = qs / torch.linalg.vector_norm(qs, dim=(1, 2, 3), keepdim=True).clamp_min(1e-12)
-    ks = ks / torch.linalg.vector_norm(ks, dim=(1, 2, 3), keepdim=True).clamp_min(1e-12)
+    qs = qs / torch.linalg.vector_norm(qs, dim=(1, 2, 3), keepdim=True).clamp_min(safe_eps(qs))
+    ks = ks / torch.linalg.vector_norm(ks, dim=(1, 2, 3), keepdim=True).clamp_min(safe_eps(ks))
     n = qs.shape[1]
     kvs = torch.einsum("blhm,blhd->bhmd", ks, vs)
     num = torch.einsum("bnhm,bhmd->bnhd", qs, kvs) + n * vs
     den = torch.einsum("bnhm,bhm->bnh", qs, ks.sum(1)).unsqueeze(-1) + n
-    return num / den
+    # unit norms give den >= N - sqrt(N): it can only vanish on a graph with one node (q = -k),
+    # where num / den = v for every other q and k
+    ok = den > 16 * torch.finfo(den.dtype).eps
+    return torch.where(ok, num, vs) / torch.where(ok, den, torch.ones_like(den))
 
 
 class TransConvLayer(nn.Module):

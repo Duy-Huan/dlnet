@@ -47,7 +47,7 @@ def generate(profile: dict, n_per_family: int = 8, seed: int = 0) -> list[dict]:
             if fam in ("ft_transformer", "fm_mlp") and in_dim > 128:
                 continue  # quadratic in #features
             try:  # a configuration that does not fit the input is dropped, not fatal
-                families.complete(cfg, "tabular", (in_dim,), out_dim)
+                families.complete(cfg, "tabular", (in_dim,), out_dim, profile.get("task"))
                 cfg["params"] = families.count_params(cfg)
             except (RuntimeError, ValueError):
                 continue

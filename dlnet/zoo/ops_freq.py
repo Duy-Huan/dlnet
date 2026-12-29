@@ -80,7 +80,7 @@ class GlobalFilter(nn.Module):
     def forward(self, x):
         dtype, axes = x.dtype, tuple(range(1, 1 + len(self.sizes)))
         x = torch.fft.rfftn(x.float(), dim=axes, norm="ortho")
-        x = x * torch.view_as_complex(self.complex_weight)
+        x = x * torch.view_as_complex(self.complex_weight.float())
         x = torch.fft.irfftn(x, s=self.sizes, dim=axes, norm="ortho")
         return x.to(dtype)
 
@@ -152,10 +152,11 @@ class AFNO2D(nn.Module):
         kept = int((H * W // 2 + 1) * self.fraction)
         xr, xi = x[:, :, :kept].real, x[:, :, :kept].imag
         e = lambda a, w: torch.einsum("...bi,bio->...bo", a, w)
-        o1r = F.relu(e(xr, self.w1[0]) - e(xi, self.w1[1]) + self.b1[0])
-        o1i = F.relu(e(xi, self.w1[0]) + e(xr, self.w1[1]) + self.b1[1])
-        o2r = e(o1r, self.w2[0]) - e(o1i, self.w2[1]) + self.b2[0]
-        o2i = e(o1i, self.w2[0]) + e(o1r, self.w2[1]) + self.b2[1]
+        w1, b1, w2, b2 = (p.float() for p in (self.w1, self.b1, self.w2, self.b2))
+        o1r = F.relu(e(xr, w1[0]) - e(xi, w1[1]) + b1[0])
+        o1i = F.relu(e(xi, w1[0]) + e(xr, w1[1]) + b1[1])
+        o2r = e(o1r, w2[0]) - e(o1i, w2[1]) + b2[0]
+        o2i = e(o1i, w2[0]) + e(o1r, w2[1]) + b2[1]
         o = torch.zeros(*x.shape, 2, device=x.device)
         o[:, :, :kept] = torch.stack([o2r, o2i], dim=-1)
         o = torch.view_as_complex(F.softshrink(o, lambd=self.sparsity).contiguous())
@@ -236,7 +237,7 @@ class SpectralConv(nn.Module):
         )  # fmt: skip
         for w, c in zip(self.weights, self.corners, strict=True):
             idx = (slice(None), slice(None), *c)
-            out[idx] = torch.einsum("bi...,io...->bo...", xf[idx], torch.view_as_complex(w))
+            out[idx] = torch.einsum("bi...,io...->bo...", xf[idx], torch.view_as_complex(w.float()))
         return torch.fft.irfftn(out, s=self.sizes, dim=axes).to(dtype)
 
 
@@ -253,15 +254,27 @@ class FNOBlock(nn.Module):
         return self.act(self.conv(x) + self.w(x))
 
 
+def _check_axes(who, sizes):
+    """Low and high frequencies of an axis of length 1 are the same entry: as in the original code
+    the weights of the high ones overwrite the others, so half of the layer would never train."""
+    if min(sizes[:-1], default=2) < 2:
+        raise ValueError(
+            f"{who}: only the last axis may have length 1, got {tuple(sizes)}; "
+            "drop the axis (a series instead of an image)"
+        )
+
+
 @op("spectral_conv", ("ser", "map", "vol"), space={"modes": [4, 2, 8, 12], "out": [0]}, tags={"attn"},
     source="Li et al. FNO arXiv:2010.08895 eq. 4-5, original zongyi-li fourier_{1,2,3}d.py SpectralConv")  # fmt: skip
 def _spectral_conv(dims, kind, modes, out):
+    _check_axes("spectral_conv", dims[1:])
     return SpectralConv(dims[0], out or dims[0], dims[1:], modes)
 
 
 @op("fno_block", ("ser", "map", "vol"), space={"modes": [4, 2, 8, 12]}, tags={"block"},
     source="Li et al. FNO arXiv:2010.08895, original FNO2d layer: gelu(SpectralConv2d(x) + Conv1x1(x))")  # fmt: skip
 def _fno_block(dims, kind, modes):
+    _check_axes("fno_block", dims[1:])
     return FNOBlock(dims[0], dims[1:], modes)
 
 
@@ -509,7 +522,7 @@ class SpectralGlobalFilter(nn.Module):
     def forward(self, x):
         dtype = x.dtype
         f = torch.fft.rfft(x.float(), dim=1, norm="ortho") * torch.view_as_complex(
-            self.complex_weight
+            self.complex_weight.float()
         )
         return x + torch.fft.irfft(f, n=self.bands, dim=1, norm="ortho").to(dtype)
 
