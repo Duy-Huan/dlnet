@@ -21,6 +21,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from .core import ND, op
+from .dense import make_divisible
 from .ops_basic import ACTS, AVGP, BN, CONV, MAXP, SP, ConvBNAct, norm_layer
 
 KIND = {1: "ser", 2: "map", 3: "vol"}
@@ -295,8 +296,8 @@ class MBConv(nn.Module):
         layers.append(ConvBNAct(nd, mid, mid, k, s, mid, 1, a, "batch"))
         if (
             se and a == "hswish"
-        ):  # MobileNetV3: SE on the expanded channels (// 4, multiple of 8), ReLU + hard sigmoid
-            layers.append(SE(mid, nd, max(round(mid // 4 / 8) * 8, 8), "relu", "hard"))
+        ):  # MobileNetV3: SE on _make_divisible(expanded // 4, 8) channels, ReLU + hard sigmoid
+            layers.append(SE(mid, nd, make_divisible(mid // 4, 8), "relu", "hard"))
         elif se:  # EfficientNet: squeeze to input channels // 4
             layers.append(SE(mid, nd, max(i // 4, 4), "swish" if a != "relu" else "relu"))
         layers.append(ConvBNAct(nd, mid, o, 1, 1, 1, 1, "identity", "batch"))
@@ -314,15 +315,18 @@ def _mbconv(dims, kind, out, expand, k, s, se, act):
 
 
 class FusedMBConv(nn.Module):
+    """torchvision efficientnet.FusedMBConv: k x k conv to the expanded width, 1x1 projection; with
+    expand 1 one k x k conv straight to `o`. Residual whenever stride 1 and i == o."""
+
     def __init__(self, nd, i, o, expand, k, s, se, a):
         super().__init__()
-        mid = i * expand
+        mid = i * expand if expand != 1 else o
         layers = [ConvBNAct(nd, i, mid, k, s, 1, 1, a, "batch")]
         if se:
             layers.append(SE(mid, nd, max(i // 4, 4), "swish"))
         if expand != 1:
             layers.append(ConvBNAct(nd, mid, o, 1, 1, 1, 1, "identity", "batch"))
-        self.f, self.res = nn.Sequential(*layers), s == 1 and i == o and expand != 1
+        self.f, self.res = nn.Sequential(*layers), s == 1 and i == o
 
     def forward(self, x):
         return x + self.f(x) if self.res else self.f(x)

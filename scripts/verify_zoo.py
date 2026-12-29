@@ -98,6 +98,15 @@ def main():
         efficientnet.FusedMBConv(fcfg, 0.0, nn.BatchNorm2d),
         {"op": "fused_mbconv", "out": 64, "expand": 4, "k": 3, "s": 1, "se": 0, "act": "swish"},
     )
+    # expand 1: one convolution straight to the output width (stage 1 of EfficientNetV2-S)
+    for o, s in ((64, 1), (96, 1), (96, 2)):
+        add(
+            f"efficientnet FusedMBConv e1 k3 64->{o} s{s}",
+            efficientnet.FusedMBConv(
+                efficientnet.FusedMBConvConfig(1, 3, s, 64, o, 1), 0.0, nn.BatchNorm2d
+            ),
+            {"op": "fused_mbconv", "out": o, "expand": 1, "k": 3, "s": s, "se": 0, "act": "swish"},
+        )
     # RegNet block (group width 8, bottleneck ratio 1.0, SE ratio 0.25)
     rb = regnet.ResBottleneckBlock(
         64, 128, 2, nn.BatchNorm2d, nn.ReLU, group_width=8, bottleneck_multiplier=1.0, se_ratio=0.25
@@ -138,6 +147,15 @@ def main():
         "mobilenetv3 InvertedResidual e4 HS se",
         V3Block(cfg3, partial(nn.BatchNorm2d, eps=1e-3, momentum=0.01)),
         {"op": "mbconv", "out": 64, "expand": 4, "k": 3, "s": 1, "se": 1, "act": "hswish"},
+    )
+    # expanded width 72: the squeeze width is _make_divisible(18, 8) = 24, not 16
+    cfg3 = InvertedResidualConfig(24, 3, 72, 24, True, "HS", 1, 1, 1.0)
+    add(
+        "mobilenetv3 InvertedResidual 24 e3 HS se",
+        V3Block(cfg3, partial(nn.BatchNorm2d, eps=1e-3, momentum=0.01)),
+        {"op": "mbconv", "out": 24, "expand": 3, "k": 3, "s": 1, "se": 1, "act": "hswish"},
+        (24, 16, 16),
+        torch.randn(2, 24, 16, 16),
     )
 
     print("| block | torchvision params | zoo params | same? | torchvision out | zoo out |")

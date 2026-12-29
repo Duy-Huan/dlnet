@@ -31,6 +31,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from .core import op
+from .numeric import normalize
 
 SRC = "Tomchenshi/CST 23974f8 network"
 
@@ -213,7 +214,7 @@ class CSE(nn.Module):
         q, k = self.qk(x).chunk(2, dim=1)
         v = self.v(x)
         q, k, v = (t.reshape(b, self.heads, self.k // self.heads, -1) for t in (q, k, v))
-        q, k = F.normalize(q, dim=-1), F.normalize(k, dim=-1)
+        q, k = normalize(q), normalize(k)
         attn = ((q @ k.transpose(-2, -1)) * self.temperature).softmax(-1)
         out = (attn @ v).reshape(b, self.k, h, w)
         return self.project_out(out)

@@ -185,7 +185,7 @@
   "passed": true
  },
  "fused_mbconv": {
-  "cases": 1,
+  "cases": 4,
   "max_diff": 0.0,
   "passed": true
  },
@@ -355,7 +355,7 @@
   "passed": true
  },
  "mbconv": {
-  "cases": 2,
+  "cases": 3,
   "max_diff": 0.0,
   "passed": true
  },

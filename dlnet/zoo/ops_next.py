@@ -240,14 +240,14 @@ def init_random_2d_freqs(dim, num_heads, theta=10.0, rotate=True):
     return torch.stack([torch.stack(fx), torch.stack(fy)])
 
 
-def init_t_xy(end_x, end_y):
-    t = torch.arange(end_x * end_y, dtype=torch.float32)
+def init_t_xy(end_x, end_y, device=None):
+    t = torch.arange(end_x * end_y, dtype=torch.float32, device=device)
     return (t % end_x).float(), torch.div(t, end_x, rounding_mode="floor").float()
 
 
-def compute_axial_cis(dim, end_x, end_y, theta=100.0):
-    f = 1.0 / (theta ** (torch.arange(0, dim, 4)[: (dim // 4)].float() / dim))
-    t_x, t_y = init_t_xy(end_x, end_y)
+def compute_axial_cis(dim, end_x, end_y, theta=100.0, device=None):
+    f = 1.0 / (theta ** (torch.arange(0, dim, 4, device=device)[: (dim // 4)].float() / dim))
+    t_x, t_y = init_t_xy(end_x, end_y, device)
     fx, fy = torch.outer(t_x, f), torch.outer(t_y, f)
     return torch.cat(
         [torch.polar(torch.ones_like(fx), fx), torch.polar(torch.ones_like(fy), fy)], dim=-1
@@ -316,14 +316,12 @@ class RoPEBlock(nn.Module):
         self.register_buffer("t_y", t_y, persistent=False)
         if mode == "mixed":
             self.freqs = nn.Parameter(init_random_2d_freqs(hd, heads, theta or 10.0))
-        else:
-            self.register_buffer(
-                "cis", compute_axial_cis(hd, w, h, theta or 100.0), persistent=False
-            )
+        else:  # computed in `freqs_cis`: a complex buffer would lose its imaginary part in .to(dtype)
+            self.axial = (hd, w, h, theta or 100.0)
 
     def freqs_cis(self):
         if self.mode != "mixed":
-            return self.cis
+            return compute_axial_cis(*self.axial, device=self.t_x.device)
         fx = self.t_x.unsqueeze(-1).unsqueeze(0) * self.freqs[0].unsqueeze(1)  # (heads, N, hd/2)
         fy = self.t_y.unsqueeze(-1).unsqueeze(0) * self.freqs[1].unsqueeze(1)
         ang = (fx + fy).float()

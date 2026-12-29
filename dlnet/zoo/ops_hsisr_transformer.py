@@ -29,6 +29,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from .core import op
+from .numeric import normalize
 
 SR = {"sr"}
 
@@ -262,7 +263,7 @@ class _SpectralMSA(nn.Module):
             return t.reshape(b, h * w, self.num_heads, self.dim_head).permute(0, 2, 3, 1)
 
         q, k, v = heads(q_inp), heads(k_inp), heads(v_inp)
-        q, k = F.normalize(q, dim=-1, p=2), F.normalize(k, dim=-1, p=2)
+        q, k = normalize(q), normalize(k)
         attn = (k @ q.transpose(-2, -1)) * self.rescale
         x = (attn.softmax(dim=-1) @ v).permute(0, 3, 1, 2).reshape(b, h * w, -1)
         out_c = self.proj(x).view(b, h, w, c)
