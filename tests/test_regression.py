@@ -18035,3 +18035,18 @@ def test_bug_327_an_agent_edits_the_models_of_a_project():
             assert not _refused(rules, "Edit", path), path
         assert _refused(rules, "Edit", "runs/E001/s1/run.json")
     assert _refused(_runner.deny_rules(), "Write", "models/net.py")
+
+
+def test_bug_328_an_id_that_is_taken_is_not_used_again(tmp_path, monkeypatch):
+    """Was: two trials (or sweeps) of one second with the same four random digits: the second one
+    ended with FileExistsError."""
+    from dlnet import trials
+
+    monkeypatch.setattr(trials.time, "strftime", lambda *_: "261229-164023")
+    digits = iter(["6c5a", "6c5a", "6c5a", "0b1f"])
+    monkeypatch.setattr(trials.secrets, "token_hex", lambda n: next(digits))
+    first, d1 = trials.new_folder(tmp_path / "trials", "tr")
+    (d1 / "trial.json").write_text("{}", encoding="utf-8")
+    second, d2 = trials.new_folder(tmp_path / "trials", "tr")
+    assert (first, second) == ("tr-261229-164023-6c5a", "tr-261229-164023-0b1f")
+    assert d2.is_dir() and not list(d2.iterdir()) and (d1 / "trial.json").exists()

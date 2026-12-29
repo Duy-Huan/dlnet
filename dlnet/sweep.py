@@ -18,7 +18,6 @@ import itertools
 import json
 import math
 import random
-import secrets
 import threading
 import time
 from pathlib import Path
@@ -28,7 +27,7 @@ import numpy as np
 from . import stats
 from .service import ServiceError
 from .sharedlock import Busy, SharedLock
-from .trials import FINAL, FLAGS, Trials, _read, _write
+from .trials import FINAL, FLAGS, Trials, _read, _write, new_folder
 
 AMPS = ("auto", "off", "bf16", "fp16")
 AXES = ("lr", "wd", "batch", "epochs", "seed", "amp", "target")
@@ -216,9 +215,7 @@ class Sweeps:
                     f"{est['balance']}: run it on this machine, shrink it, or lower --hours-each",
                     error_id="E-COLAB",
                 )
-        sid = f"sw-{time.strftime('%y%m%d-%H%M%S')}-{secrets.token_hex(2)}"
-        d = self.dir / sid
-        d.mkdir(parents=True)
+        sid, d = new_folder(self.dir, "sw")
         s = {"id": sid, "title": title or f"sweep of {len(items)} trials", "created": time.time(),
              "packages": list(packages), "data": data, "mode": mode, "space": parse_space(space) or self._default_space(packages),
              "seeds": seeds, "base": hparams or {}, "backends": backends, "colab_gpu": colab_gpu,

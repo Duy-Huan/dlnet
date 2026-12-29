@@ -6,6 +6,9 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Fixed
+- **Two trainings or sweeps started in the same second (BUG-328)** no longer end in `FileExistsError` when they draw the same id (once in 65536 pairs); the second one gets another id.
+
 ## [2.19.2] - 2026-12-29
 
 ### Fixed

@@ -64,8 +64,15 @@ def _write(path: Path, obj) -> None:
         raise
 
 
-def new_id() -> str:
-    return f"tr-{time.strftime('%y%m%d-%H%M%S')}-{secrets.token_hex(2)}"
+def new_folder(parent: Path, prefix: str) -> tuple[str, Path]:
+    """A new id `<prefix>-YYMMDD-HHMMSS-xxxx` and its folder. An id that is taken is never used again:
+    two trials of the same second share the four random digits once in 65536 (BUG-328)."""
+    parent.mkdir(parents=True, exist_ok=True)
+    while True:
+        name = f"{prefix}-{time.strftime('%y%m%d-%H%M%S')}-{secrets.token_hex(2)}"
+        with contextlib.suppress(FileExistsError):
+            (parent / name).mkdir()
+            return name, parent / name
 
 
 def read_metrics(folder: Path, offset: int = 0) -> dict:
@@ -252,9 +259,7 @@ class Trials:
             hp.pop("device", None)  # the machine of the session decides
         elif hp.get("device") in (None, "auto", "cuda"):
             self._assign_gpu(hp)
-        tid = new_id()
-        d = self.dir / tid
-        d.mkdir(parents=True)
+        tid, d = new_folder(self.dir, "tr")
         shutil.copytree(pkg, d / "package", ignore=IGNORE)
         core = d / "package" / "core.py"
         if core.exists():

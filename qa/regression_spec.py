@@ -1177,6 +1177,10 @@ SPEC: dict[str, tuple[str, object]] = {
         "reason",
         "found by the 2.19.1 bug hunt in dlnet/chat/runner.py; no row on the installed product covers it yet, unit test in test_regression.py",
     ),
+    "BUG-328": (
+        "reason",
+        "one pair of trials in 65536 of the same second; no row can provoke it, unit test in test_regression.py",
+    ),
     "BUG-058": ("rows", ["S8"]),
 }
 

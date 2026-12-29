@@ -332,5 +332,6 @@ A bug is not closed until a person can see that the INSTALLED program has it no 
 | BUG-325 | A sandboxed MCP client can write `mlflow.json` and `lab/` | `test_regression.py::test_bug_325_a_client_does_not_write_the_settings_of_the_workspace` | none: found by the 2.19.1 bug hunt in dlnet/service.py; no row on the installed product covers it yet, unit test in test_regression.py | - |
 | BUG-326 | Run all of the dashboard imports modules from `examples/` | `test_regression.py::test_bug_326_run_all_imports_nothing_from_the_examples_folder` | none: found by the 2.19.1 bug hunt in dlnet/ui_examples.py; no row on the installed product covers it yet, unit test in test_regression.py | - |
 | BUG-327 | An agent cannot edit `src/<pkg>/models/` of a research project | `test_regression.py::test_bug_327_an_agent_edits_the_models_of_a_project` | none: found by the 2.19.1 bug hunt in dlnet/chat/runner.py; no row on the installed product covers it yet, unit test in test_regression.py | - |
+| BUG-328 | Two trainings or sweeps created in one second can get the same id | `test_regression.py::test_bug_328_an_id_that_is_taken_is_not_used_again` | none: one pair of trials in 65536 of the same second; no row can provoke it, unit test in test_regression.py | - |
 
-19 bugs have a new check, 29 are covered by existing rows, 279 have a reason instead.
+19 bugs have a new check, 29 are covered by existing rows, 280 have a reason instead.
