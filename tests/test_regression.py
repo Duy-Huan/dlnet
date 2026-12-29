@@ -9808,9 +9808,7 @@ def test_bug_127_a_comparison_without_a_finite_test_score_says_so(monkeypatch):
 
     monkeypatch.setattr(search, "eval_runs", runs)
     monkeypatch.setattr(
-        search,
-        "_new_trainer",
-        lambda *a: types.SimpleNamespace(epochs_done=0, eval_cost=lambda s="va": 0.0),
+        search, "_new_trainer", lambda *a: types.SimpleNamespace(epochs_done=0, eval_cost=lambda s="va": 0.0)
     )
     rows = [{"cfg": {"family": f, "flops": 1, **d}, "epochs": 4, "val_mean": 30.0}
             for f, d in (("d", {"diffusion": {"steps": 2}}), ("b", {}))]  # fmt: skip
@@ -9854,9 +9852,7 @@ def test_bug_128_the_noise_of_a_macro_f1():
     for _ in range(1500):
         p = np.zeros_like(y)
         for k, n in enumerate((8, 20, 150)):  # recall 0.7 and, on average, as many false alarms
-            p[:, k] = np.where(
-                y[:, k], rng.random(300) < 0.7, rng.random(300) < 0.3 * n / (300 - n)
-            )
+            p[:, k] = np.where(y[:, k], rng.random(300) < 0.7, rng.random(300) < 0.3 * n / (300 - n))
         scores.append(f1_score(y, p, average="macro", zero_division=0))
     got = search.sampling_noise(float(np.mean(scores)), "f1_macro", 300, y)
     assert 0.8 < got / np.std(scores) < 1.35
@@ -10104,9 +10100,7 @@ def test_bug_143_statistics_of_a_long_table_are_exact():
     mean, std = X[tr].astype(np.float64).mean(0), X[tr].astype(np.float64).std(0)
     p = d["preprocess"]
     assert np.allclose(p["std"], std, rtol=1e-4) and np.allclose(p["mean"], mean, atol=0.02)
-    assert np.allclose(d["y_std"], 2 * std, rtol=1e-4) and np.allclose(
-        d["y_mean"], 2 * mean, atol=0.04
-    )
+    assert np.allclose(d["y_std"], 2 * std, rtol=1e-4) and np.allclose(d["y_mean"], 2 * mean, atol=0.04)
     for Z, axis in ((X, 0), (X, None), (X, (0, 1)), (X.T[:, :9], 1)):  # any axes, the type is kept
         for keep in (False, True):
             got = core.spread(Z, axis, keep)
@@ -10127,9 +10121,7 @@ def test_bug_144_the_metric_does_not_depend_on_the_class_code():
     assert core.prepare(X[:99], last[:99], "classification")["primary"] == "accuracy"
 
 
-@pytest.mark.parametrize(
-    "metric", ["accuracy", "balanced_accuracy", "f1_macro", "auroc", "average_precision"]
-)
+@pytest.mark.parametrize("metric", ["accuracy", "balanced_accuracy", "f1_macro", "auroc", "average_precision"])
 def test_bug_153_the_profile_uses_the_noise_formula_of_the_ranking(metric):
     """Was: BUG-109 gave the ranking a formula for these metrics; the profile still said there is none."""
     import types
@@ -10537,13 +10529,16 @@ def test_bug_145_byte_strings_are_read_as_text(tmp_path):
     after the training; texts of dtype S were read as "b'...'"."""
     from dlnet import array_data
 
-    y, group = np.array([b"cat", "café".encode()])[np.arange(60) % 2], np.arange(60).astype("S4")
+    y, group = (
+        np.array([b"cat", "caf\u00e9".encode()])[np.arange(60) % 2],
+        np.arange(60).astype("S4"),
+    )
     X = np.random.default_rng(0).normal(size=(60, 8, 8))
     _, d = _o2_load(_o2_npz(tmp_path, X=X, y=y))
     core.save_artifacts(torch.nn.Linear(1, 1), d, tmp_path)
     saved = json.loads((tmp_path / "preprocess.json").read_text(encoding="utf-8"))
-    assert saved["classes"] == ["café", "cat"]
-    text = np.array(["café", "tea"])[np.arange(60) % 2]
+    assert saved["classes"] == ["caf\u00e9", "cat"]
+    text = np.array(["caf\u00e9", "tea"])[np.arange(60) % 2]
     parts = {}
     for name, t in (("U", text), ("S", np.char.encode(text, "utf-8"))):
         parts[name] = _o2_load(_o2_npz(tmp_path, text=t, y=y, document=group))[1]
@@ -10775,6 +10770,50 @@ def test_bug_154_a_guessed_task_is_questioned_for_every_kind(tmp_path, plugin):
     ]
     assert len(asked[0]) == 1 and "--task classification" in asked[0][0]
     assert asked[1:] == [[], []]  # not when the user chose, not for real numbers
+
+
+def _o2_rank3(offset=0.0, shape=(400, 400, 8)):
+    """A cube of multilinear rank (3, 3, 3) with unit spread around `offset`."""
+    g = np.random.default_rng(0)
+    a, b, c = (np.linalg.qr(g.normal(size=(k, 3)))[0] for k in shape)
+    cube = np.einsum("ir,jr,kr->ijk", a, b, c - c.mean(axis=0))
+    return cube / cube.std() + offset
+
+
+def test_bug_318_the_rank_of_a_scene_survives_an_offset():
+    """Was: the band means were running sums in float32; at an offset of 1e4 their error was larger
+    than the scene itself, and a cube of rank (3, 3, 3) was reported as (1, 1, 1)."""
+    from dlnet import hsi_data
+
+    want = hsi_data.multilinear_rank(_o2_rank3())
+    assert want == [3, 3, 3]
+    assert hsi_data.multilinear_rank(_o2_rank3(1e4).astype("float32")) == want
+
+
+def test_bug_318_the_rank_stays_within_the_size_of_the_mode():
+    """Was: rounding in the cumulated energy gave rank 21 for a mode of 20 rows (energy=1)."""
+    from dlnet import hsi_data
+
+    for seed in range(20):
+        cube = np.random.default_rng(seed).normal(size=(20, 20, 12)).astype("float32")
+        rank = hsi_data.multilinear_rank(cube, energy=1.0)
+        assert all(r <= n for r, n in zip(rank, cube.shape, strict=True)), rank
+
+
+@pytest.mark.parametrize("dtype", ["uint8", "int16", "int32", "float16", "float32", "float64"])
+def test_bug_318_the_rank_of_a_constant_cube_and_of_every_dtype(dtype):
+    """Was: 0 / 0 with a RuntimeWarning for a constant cube; float16 raised a TypeError."""
+    import warnings
+
+    from dlnet import hsi_data
+
+    ramp = np.outer(np.arange(1, 13), np.arange(1, 13))[..., None] * np.arange(1, 3)  # up to 288
+    ramp = ramp // 2  # fits uint8
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert hsi_data.multilinear_rank(np.full((8, 8, 4), 3).astype(dtype)) == [1, 1, 1]
+        want = hsi_data.multilinear_rank(ramp.astype("float64"))
+        assert hsi_data.multilinear_rank(ramp.astype(dtype)) == want
 
 
 # --------------------------- BUG-279..293: exported packages, inference, the design pipeline
