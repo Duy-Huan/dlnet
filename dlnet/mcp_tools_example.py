@@ -90,7 +90,9 @@ class ExampleTools:
         resolved: str | None = None
         if isinstance(source, str) and source.strip():
             full = self.ws.path(source.strip(), must_exist=True)
-            if self.ws.private(full):  # import returns the file's text: the private guard applies (BUG-276)
+            if self.ws.private(
+                full
+            ):  # import returns the file's text: the private guard applies (BUG-276)
                 raise ServiceError(
                     f"{self.ws.rel(full)} is private (it holds the server's token)",
                     error_id="E-PATH-REFUSED",
@@ -103,7 +105,9 @@ class ExampleTools:
 
     def _example_run(self, a: dict[str, Any], progress: Any, cancelled: Any) -> dict[str, Any]:
         path = self.ws.path(self._need_str(a, "path"), must_exist=True)
-        folder = path if path.is_dir() else path.parent  # a file (example.py, .ipynb) runs in its folder
+        folder = (
+            path if path.is_dir() else path.parent
+        )  # a file (example.py, .ipynb) runs in its folder
         timeout = int(a.get("timeout", 600))
         target, work, copy, extra = path, folder, None, None
         if self.ws.sandbox and not self.ws.write_protected(path):
@@ -119,7 +123,11 @@ class ExampleTools:
             copy = Path(tempfile.mkdtemp(prefix="dlnet-example-"))
             shutil.copytree(entry.path, copy, dirs_exist_ok=True)
             inputs = [p.relative_to(copy).as_posix() for p in copy.rglob("*") if p.is_file()]
-            extra = {"example_src": str(copy), "example_dst": self.ws.rel(folder), "example_inputs": inputs}
+            extra = {
+                "example_src": str(copy),
+                "example_dst": self.ws.rel(folder),
+                "example_inputs": inputs,
+            }
             target = work = copy
         cmd = [*service.python(), "example", "run", str(target), "--timeout", str(timeout)]
         try:

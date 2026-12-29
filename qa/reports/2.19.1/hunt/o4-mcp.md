@@ -86,8 +86,10 @@ Root cause: `_check_shipped_example` iterates every file but only inspects suffi
 `.ipynb`:
 ```python
 for p in files:
-    if p.suffix == ".py": ...
-    elif p.suffix == ".ipynb": ...
+    if p.suffix == ".py":
+        ...
+    elif p.suffix == ".ipynb":
+        ...
     # every other file (.pyc, .so, .pth, sitecustomize data, a package dir's __init__...) is ignored
 ```
 Any other importable or auto-loaded file (`.pyc`, `.so`, `.pth`, a `conftest.py`, a package folder)
@@ -264,3 +266,22 @@ to `tool_archive`).
   exercised end-to-end; findings were reproduced against the in-process `Service`, which is the same
   code path the transports call.
 - `colab` backend paths (need a Google login) were read only.
+
+## Fix phase: "Checked and fine" looked at again
+
+The reproductions moved to `tests/test_regression.py` (`test_bug_223`, `233`, `274` to `278`).
+
+Correction: `study.source()` did not check `write_protected` (BUG-178, found by o5-pack). The first
+entry of "Checked and fine" was read, not tested, and is wrong for `dlnet_study`.
+
+Now run, not only read:
+
+- `Workspace.path`: `..`, absolute, NUL and a symlink that leaves the workspace are refused; a normal
+  path passes. `write_protected` and `private` give the right answer for `runs/`, `models/`, `.env`,
+  `data/` and the five private files.
+- `netutil`: `get_json`, `get_text` and `download` refuse `http://`; non-public
+  addresses are covered by `tests/test_mcp_http.py` and `tests/test_regression.py`.
+- Private files through every tool with a path argument: see BUG-276 (332 calls, no leak).
+- HTTP, stdio, job, file and error-catalog entries: by the existing test files of these modules.
+
+Still only read: the title injection in `dlnet_paper` build.

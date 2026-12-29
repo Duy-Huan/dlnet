@@ -9900,8 +9900,8 @@ def test_bug_233_mlx_corrupt_and_ipynb_path_run(tmp_path):
 
 
 def test_bug_276_private_files_not_read_through_import_or_paper(tmp_path):
-    """Was: dlnet_example(import) and dlnet_paper read a client-named file and returned its text,
-    bypassing the private() guard, so the server's token files could be exfiltrated."""
+    """Was: dlnet_example(import) returned the text of the server's token files. dlnet_paper has the
+    same guard as a precaution (no leak through it was reproduced)."""
     from dlnet import mcp_tools, service
 
     svc = mcp_tools.Service(tmp_path, sandbox=True)
@@ -10011,6 +10011,7 @@ def test_bug_278_archive_refuses_to_clobber_a_file_it_did_not_write(tmp_path):
     def _user_zip():
         with zipfile.ZipFile(zpath, "w") as z:
             z.writestr("user-data.bin", b"precious")
+
     refuse_preserving(_user_zip)
 
     # with nothing in the way, archiving works and tags the archive, so re-archiving refreshes it
