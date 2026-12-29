@@ -271,7 +271,8 @@ def refine(results, data, build_fn, deadline, epochs_recipe=100, log=print, fold
             continue
         v, sd = new["val_mean"], new["val_std"]
         r["hparams"]["val_estimated"] = v
-        noise = sampling_noise(r["val_mean"], data["primary"], len(data["yva"]))
+        labels = data.get("y_raw", {}).get("va")
+        noise = sampling_noise(r["val_mean"], data["primary"], len(data["yva"]), labels)
         if v - r["val_mean"] > max(sd, r["val_std"], noise, 1e-9):  # one run: validation noise
             r["cfg"] = cand
             r.update(new)

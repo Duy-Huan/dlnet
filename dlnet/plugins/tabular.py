@@ -113,7 +113,7 @@ class TabularPlugin(DomainPlugin):
         task = core.detect_task(y) if args.task == "auto" else args.task
         d = core.prepare(X, y, task, seed=args.seed)
         note = core.task_note(y, task) if args.task == "auto" else None
-        d["warnings"] = warns + ([note] if note else [])
+        d["warnings"] = warns + d.get("warnings", []) + ([note] if note else [])
         d["preprocess"].update(columns=cols, target=args.target)
         return d
 

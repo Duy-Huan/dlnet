@@ -9027,7 +9027,8 @@ def test_bug_096_a_column_in_a_small_unit_is_as_visible_as_any_other():
     assert torch.allclose(plain["Xva"], small["Xva"], atol=2e-3)
     assert torch.allclose(plain["yva"], small["yva"], atol=2e-3)
     ordinary = x.astype(np.float32)
-    assert core.spread(ordinary).tolist() == (ordinary.std(0) + 1e-6).tolist()  # bit for bit
+    exact = ordinary.std(0, dtype=np.float64) + 1e-6  # summed in float64 since BUG-143
+    assert core.spread(ordinary).tolist() == exact.astype(np.float32).tolist()  # bit for bit
     noise = np.full((100, 1), 0.1, dtype=np.float32)
     noise[::2] = np.nextafter(np.float32(0.1), np.float32(1))  # rounding noise is not a signal
     assert core.spread(noise).tolist() == [1.0]
@@ -9695,3 +9696,491 @@ def test_bug_121_to_125_lora_zoo_and_paper_import():
 
     # BUG-125: _flow quotes YAML strings with ': '
     assert yaml.safe_load(f"name: {card._flow('MyNet: v1')}") == {"name": "MyNet: v1"}
+
+
+# ================================================================ bug hunt 2.19.1, core (BUG-126..135)
+def _hunt_xy(n=200):
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(n, 5))
+    return X, X[:, 0] * 2 + np.sin(3 * X[:, 1]) + 0.1 * rng.normal(size=n)
+
+
+def _hunt_csv(path, X, y):
+    import pandas as pd
+
+    pd.DataFrame(X, columns=list("abcde")).assign(y=y).to_csv(path, index=False)
+    return str(path)
+
+
+def _hunt_design(csv, out, *extra, budget="40ep", zoo="0", topk="2"):
+    argv = ["design", "--data", csv, "--target", "y", "--out", str(out), "--budget", budget]
+    argv += ["--per-family", "1", "--zoo", zoo, "--topk", topk, *extra]
+    assert cli.main(argv) == 0
+    return json.loads((out / "leaderboard.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("part", ["test labels", "test inputs", "validation inputs"])
+def test_bug_126_the_cache_does_not_answer_for_other_data(part, tmp_path):
+    """Was: the scores of the old validation / test rows were returned for a corrected data file."""
+    X, y = _hunt_xy()
+    old = core.prepare(X, y, "regression")
+    X2, y2 = X.copy(), y.copy()
+    if part == "test labels":
+        y2[old["split"]["test"]] += 50
+    else:
+        X2[old["split"]["test" if part == "test inputs" else "val"]] = 0
+    new = core.prepare(X2, y2, "regression")
+    cfg = {"family": "mlp"}
+    key = search.RunCache.key(cfg, old, 1, 4)
+    assert key != search.RunCache.key(cfg, new, 1, 4)
+    # the same data read again still finds its runs, and an entry under an old key only misses
+    assert key == search.RunCache.key(cfg, core.prepare(X, y, "regression"), 1, 4)
+    path = tmp_path / "c.json"
+    path.write_text(json.dumps({"60688ebdcbb2": {"val": 1.0, "test": {}, "secs": 1}}), "utf-8")
+    assert search.RunCache(path).get(key) is None
+
+
+def test_bug_126_the_cache_sees_the_input_of_the_network():
+    """Was: the key was made of the view for the classical models; for texts that is a bag of words,
+    and for a scene the centre pixels, so another word order or other neighbours were the same data."""
+    from dlnet import array_data
+
+    y = np.arange(80) % 2
+    text = [("good not bad" if i % 2 else "fine day here") + f" w{i % 7}" for i in range(80)]
+    back = [" ".join(reversed(t.split())) for t in text]
+    a, b = (array_data.build_text(np.array(t), y, "classification") for t in (text, back))
+    assert np.allclose(a["Xnp"]["tr"], b["Xnp"]["tr"])
+    assert search.RunCache.key({}, a, 0, 4) != search.RunCache.key({}, b, 0, 4)
+
+    def scene(value):
+        cube = torch.zeros(9, 9, 2)
+        cube[0, 0] = value  # no centre pixel, but inside the patch of the first one
+        d = {k: hsi_data.PatchStore(cube, [0, 4], [0, 4], 3) for k in ("Xtr", "Xva", "Xte")}
+        return {**d, "y_raw": {k: np.array([0, 1]) for k in ("tr", "va", "te")}}
+
+    keys = [search.RunCache.key({}, scene(v), 0, 4) for v in (0.0, 0.0, 1.0)]
+    assert keys[0] == keys[1] != keys[2]
+
+
+def test_bug_127_a_test_score_that_is_not_finite_does_not_end_the_design(tmp_path):
+    """Was: one test row of 1e30 ended a finished design with KeyError 'rmse' (2.19.0 finished)."""
+    X, y = _hunt_xy()
+    te = core.stratified_split(y.astype(np.float32), "regression", 0)[2]
+    X[te[0], 2] = 1e30
+    csv = _hunt_csv(tmp_path / "a.csv", X, y)
+    board = _hunt_design(csv, tmp_path / "o", budget="400ep", zoo="12", topk="6")
+    assert len(board["top_k"]) == 6
+    assert any(r["test"]["rmse"] is None for r in board["top_k"])
+    assert not board["verdict"]["beats_reference"]
+
+
+@pytest.mark.parametrize("task, primary, keys", [
+    ("regression", "neg_rmse", {"rmse", "r2", "score"}),
+    ("classification", "accuracy", {"accuracy", "balanced_accuracy", "kappa", "score"}),
+    ("anomaly", "auroc", {"auroc", "average_precision", "score"}),
+])  # fmt: skip
+def test_bug_127_a_diverged_model_has_every_metric_as_nan(task, primary, keys):
+    """Was: only the name of the ranking score and "score" were there, so a mean over runs failed."""
+
+    class NanNet(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.p = torch.nn.Parameter(torch.ones(1))
+
+        def forward(self, x):
+            return torch.full((len(x), 2 if task != "regression" else 1), float("nan"))
+
+    y = np.array([0, 1, 0, 1])
+    data = {"Xtr": torch.zeros(4, 2), "ytr": torch.zeros(4), "Xva": torch.zeros(4, 2), "y_raw": {"va": y},
+            "task": task, "primary": primary, "y_mean": 0.0, "y_std": 1.0}  # fmt: skip
+    tr = core.Trainer(NanNet(), data, device="cpu")
+    got = tr.evaluate("va")
+    assert set(got) == keys and all(np.isnan(v) for v in got.values()) and tr.last_pred is None
+
+
+def test_bug_127_a_comparison_without_a_finite_test_score_says_so(monkeypatch):
+    """Was: diffusion against a baseline whose test score is NaN read "no difference beyond the noise"."""
+    import types
+
+    def runs(cfg, *a, ran, **kw):
+        ran += [0, 1, 2]
+        v = float("nan") if cfg.get("diffusion") else 30.0
+        return [30.0] * 3, [dict.fromkeys(search.COMPARE_KEYS, v)] * 3, 1.0, 1
+
+    monkeypatch.setattr(search, "eval_runs", runs)
+    monkeypatch.setattr(
+        search,
+        "_new_trainer",
+        lambda *a: types.SimpleNamespace(epochs_done=0, eval_cost=lambda s="va": 0.0),
+    )
+    rows = [{"cfg": {"family": f, "flops": 1, **d}, "epochs": 4, "val_mean": 30.0}
+            for f, d in (("d", {"diffusion": {"steps": 2}}), ("b", {}))]  # fmt: skip
+    folds = [{"yva": [0] * 9, "yte": [0] * 9}]
+    out = search.compare_diffusion(rows, {}, folds, None, float("inf"), log=lambda *a: None)
+    assert out["verdict"] == "not reliable: a score is not finite"
+
+
+# scores of a scorer with 1.7 standard deviations between two classes, on many evaluation sets
+def _simulated_scores(metric, pos, neg, trials=1500):
+    from sklearn.metrics import average_precision_score, balanced_accuracy_score, roc_auc_score
+
+    rng = np.random.default_rng(0)
+    y = np.r_[np.ones(pos, int), np.zeros(neg, int)]
+    fn = {"auroc": roc_auc_score, "average_precision": average_precision_score,
+          "balanced_accuracy": lambda t, s: balanced_accuracy_score(t, s > 0.85)}[metric]  # fmt: skip
+    return y, [fn(y, rng.normal(size=len(y)) + 1.7 * y) for _ in range(trials)]
+
+
+@pytest.mark.parametrize("metric", ["balanced_accuracy", "auroc", "average_precision"])
+@pytest.mark.parametrize("pos, neg", [(10, 190), (20, 980), (50, 50)])
+def test_bug_128_the_noise_follows_the_class_sizes(metric, pos, neg):
+    """Was: sqrt(p (1 - p) / n) for every metric, 2 to 6 times too small when one class is rare, so
+    wins on unbalanced data were declared too easily."""
+    y, scores = _simulated_scores(metric, pos, neg)
+    r = {"val_mean": float(np.mean(scores)), "val_std": 0.0, "n_seeds": 3}
+    data = {"yva": y, "y_raw": {"va": y}, "primary": metric}
+    search.annotate_noise([r], data)
+    assert 0.8 < r["val_noise"] / np.std(scores) < 1.35
+
+
+def test_bug_128_the_noise_of_a_macro_f1():
+    """Was: sqrt(p (1 - p) / n) with n = all samples, although a rare label decides the error."""
+    from sklearn.metrics import f1_score
+
+    rng = np.random.default_rng(0)
+    y = np.zeros((300, 4), int)
+    for k, n in enumerate((8, 20, 150)):  # the last label never occurs in this part of the split
+        y[rng.permutation(300)[:n], k] = 1
+    scores = []
+    for _ in range(1500):
+        p = np.zeros_like(y)
+        for k, n in enumerate((8, 20, 150)):  # recall 0.7 and, on average, as many false alarms
+            p[:, k] = np.where(
+                y[:, k], rng.random(300) < 0.7, rng.random(300) < 0.3 * n / (300 - n)
+            )
+        scores.append(f1_score(y, p, average="macro", zero_division=0))
+    got = search.sampling_noise(float(np.mean(scores)), "f1_macro", 300, y)
+    assert 0.8 < got / np.std(scores) < 1.35
+
+
+def test_bug_128_plain_accuracy_and_equal_classes_keep_their_noise():
+    """The other side: nothing changes for accuracy, for equal classes, or without labels."""
+    rare = np.r_[np.ones(5, int), np.zeros(95, int)]
+    assert search.sampling_noise(0.9, "accuracy", 100, rare) == pytest.approx(0.03)
+    even = torch.tensor([0, 1, 2, 3] * 25)
+    for y in (even, None):
+        assert search.sampling_noise(0.9, "balanced_accuracy", 100, y) == pytest.approx(0.03)
+    # labels the formula has no use for: one class only, no positive label at all
+    one, none = np.zeros(100, int), np.zeros((100, 3), int)
+    assert search.sampling_noise(0.9, "auroc", 100, one) == pytest.approx(0.03)
+    assert search.sampling_noise(0.9, "f1_macro", 100, none) == pytest.approx(0.03)
+
+
+def test_bug_128_the_labels_reach_the_verdict_of_an_export(tmp_path, monkeypatch):
+    """Was: the verdict of an unbalanced table compared the margins with the noise of an accuracy."""
+    X, y = _hunt_xy()
+    rare = (y > np.quantile(y, 0.93)).astype(int)
+    real, seen = search.sampling_noise, []
+
+    def spy(score, primary, n, y=None):
+        seen.append((primary, None if y is None else len(y)))
+        return real(score, primary, n, y)
+
+    csv = _hunt_csv(tmp_path / "a.csv", X, rare)
+    board = _hunt_design(csv, tmp_path / "o")
+    assert board["metric"] == "balanced_accuracy"
+    v = board["verdict"]
+    d = core.prepare(core.load_csv(csv, "y")[0], rare, "classification")
+    for part, key, score in (("va", "val_noise", v["top1_val"]),
+                             ("te", "test_noise", board["top_k"][0]["test"]["score"])):  # fmt: skip
+        labels = d["y_raw"][part]
+        want = real(score, "balanced_accuracy", len(labels), labels)
+        assert want > 1.5 * real(score, "balanced_accuracy", len(labels))
+        assert v[key] >= want - 1e-4, part
+    # a caller that has no labels (an older script) gets the former threshold
+    monkeypatch.setattr(search, "sampling_noise", spy)
+    refs = [{"name": "r", "va": {"score": 0.5}, "te": {"score": 0.5}}]
+    top = {"val_mean": 0.9, "val_std": 0.0, "test": {"score": 0.9}}
+    out = export.verdict(top, refs, 100, "classification", "balanced_accuracy")
+    assert out["val_noise"] == pytest.approx(0.03) and seen == [("balanced_accuracy", None)] * 2
+
+
+@pytest.mark.parametrize("budget", ["150ep", "260ep"])
+def test_bug_129_the_same_command_gives_the_same_leaderboard(tmp_path, budget):
+    """Was: the second run of the same `--budget 150ep` command gave another top-1: the trainings it
+    reused were free, so later stages had more budget left."""
+    csv = _hunt_csv(tmp_path / "a.csv", *_hunt_xy())
+    a, b = (_hunt_design(csv, tmp_path / "o", budget=budget) for _ in range(2))
+    rows = [
+        [(r["name"], r["val_mean"], r["test"], r["n_runs"]) for r in x["top_k"]] for x in (a, b)
+    ]
+    assert rows[0] == rows[1] and a["verdict"] == b["verdict"]
+    assert b["replay_info"]["cache_loaded"]
+    assert a["budget"]["epochs_trained"] == b["budget"]["epochs_trained"]
+
+
+def test_bug_129_a_reused_run_counts_once_and_only_on_an_epoch_budget(tmp_path):
+    """The other side: a time budget still gets reused trainings for nothing, and a run made by this
+    very command is not paid for twice."""
+    from dlnet import clock
+
+    d, cfg, path = _tab_data(), _cfg(), tmp_path / "c.json"
+    clock.start("work")
+    search.eval_runs(cfg, [d], build_model, 2, 2, 100, cache=search.RunCache(path), run_cost=2)
+    assert clock.epochs() == 4
+    clock.start("work")
+    c = search.RunCache(path)
+    for _ in range(2):
+        assert len(search.eval_runs(cfg, [d], build_model, 2, 2, 100, cache=c, run_cost=2)[0]) == 2
+    assert clock.epochs() == 4 and c.hits == 4
+    clock.start("work")  # room for one run only: the second is left out, as it was without a cache
+    c = search.RunCache(path)
+    assert len(search.eval_runs(cfg, [d], build_model, 2, 2, 3, cache=c, run_cost=2)[0]) == 1
+    clock.start("time")
+    c = search.RunCache(path)
+    assert len(search.eval_runs(cfg, [d], build_model, 2, 2, 0, cache=c, run_cost=2)[0]) == 2
+    assert clock.epochs() == 0
+
+
+def test_bug_130_the_no_data_value_of_float32_is_a_missing_value(tmp_path, capsys):
+    """Was: -3.4028235e38 (the no-data value of raster files) in one test row ended in a traceback of
+    scikit-learn: it is finite, but not after the division by the training deviation."""
+    X, y = _hunt_xy()
+    te = core.stratified_split(y.astype(np.float32), "regression", 0)[2]
+    X[te[0], 2], X[te[1], 3] = -3.4028235e38, 1e30  # 1e30 is odd, but it is a number: it stays
+    csv = _hunt_csv(tmp_path / "a.csv", X, y)
+    Xf, yf, names = core.load_csv(csv, "y")
+    assert np.isnan(Xf[te[0], 2]) and Xf[te[1], 3] == np.float32(1e30)
+    assert "'c' has 1 infinite value(s)" in capsys.readouterr().out
+    assert np.isnan(core.load_features(csv, names, "y")[te[0], 2])
+    d = core.prepare(Xf, yf, "regression")
+    assert all(np.isfinite(v).all() for v in d["Xnp"].values()) and "warnings" not in d
+
+
+def test_bug_130_a_value_that_overflows_when_scaled_is_a_missing_value():
+    """Was: the same traceback for any large value in a column of a small unit."""
+    X, y = _hunt_xy()
+    X[:, 2] *= 1e-9
+    te = core.stratified_split(y.astype(np.float32), "regression", 0)[2]
+    X[te[0], 2] = 1e35
+    d = core.prepare(X, y, "regression")
+    p = d["preprocess"]
+    assert d["Xnp"]["te"][0, 2] == pytest.approx((p["median"][2] - p["mean"][2]) / p["std"][2])
+    assert all(np.isfinite(v).all() for v in d["Xnp"].values())
+    assert "1 value(s)" in d["warnings"][0] and "missing" in d["warnings"][0]
+
+
+def test_bug_130_the_warning_reaches_the_leaderboard(tmp_path):
+    """The table plugin wrote its own warnings over the ones of `prepare`."""
+    X, y = _hunt_xy()
+    X[:, 2] *= 1e-9
+    X[core.stratified_split(y.astype(np.float32), "regression", 0)[2][0], 2] = 1e35
+    csv = _hunt_csv(tmp_path / "a.csv", X, y)
+    args = cli.build_parser().parse_args(["design", "--data", csv, "--target", "y"])
+    from dlnet import plugins
+
+    assert any("1 value(s)" in w for w in cli.prepare_data(plugins.route(csv), args)["warnings"])
+
+
+def test_bug_131_an_advisor_that_repeats_a_design(tmp_path, monkeypatch, capsys):
+    """Was: with --dse predictor a proposal that was trained before ended the design with LeakError;
+    without it the same network was trained and listed again."""
+    from dlnet import advisor, zoo
+
+    calls = []
+
+    def advise(cmd, card, context, objective, cands, *a, **kw):
+        calls.append(kw.get("results"))
+        old = [c for c in cands if c.get("spec")]
+        new = {"op": "seq", "body": [{"op": "linear_act_norm", "out": 24}]}
+        fresh = {**old[0], "spec": new, "family": "zoo_new", "origin": "ai_advisor"}
+        return {"ranking": [0], "proposals": [dict(old[0]), fresh, dict(fresh)], "rationale": "",
+                "dropped_ids": [], "invalid_proposals": 0}  # fmt: skip
+
+    monkeypatch.setattr(advisor, "advise", advise)
+    pools, real = [], search.run_search
+
+    def spy(data, cands, *a, **kw):
+        pools.append([zoo.signature(c["spec"]) for c in cands if c.get("spec")])
+        return real(data, cands, *a, **kw)
+
+    monkeypatch.setattr(search, "run_search", spy)
+    csv = _hunt_csv(tmp_path / "a.csv", *_hunt_xy())
+    board = _hunt_design(csv, tmp_path / "o", "--advisor-cmd", "x", "--dse", "predictor",
+                         "--evolve", "1", budget="500ep", zoo="10")  # fmt: skip
+    assert len(calls) == 2 and len(pools) == 2
+    trained = pools[0] + pools[1]
+    assert len(trained) == len(set(trained))
+    ai = board["ai_advisor"]
+    assert ai["seed_selection"]["proposals"] == 1 and ai["evolution"][0]["proposals"] == 0
+
+
+@pytest.mark.parametrize("proposals, valid, invalid", [
+    ({"op": "seq", "body": []}, 0, 1), ("a resnet", 0, 0), (7, 0, 0), (None, 0, 0), ([1, {}], 0, 2),
+])  # fmt: skip
+def test_bug_132_proposals_that_are_not_a_list(proposals, valid, invalid):
+    """Was: `"proposals": {...}` instead of `[{...}]` ended the design with KeyError: slice."""
+    from dlnet import advisor
+
+    out = advisor.validate({"ranking": ["c0"], "proposals": proposals}, [{}], "vec", (5,), 1, "cls",
+                           {}, 1e6, np.random.default_rng(0))  # fmt: skip
+    assert out["ranking"] == [0]
+    assert (len(out["proposals"]), out["invalid_proposals"]) == (valid, invalid)
+
+
+def test_bug_132_one_valid_proposal_without_a_list_is_used():
+    """The other side: the design the advisor meant is taken, with or without the brackets."""
+    from dlnet import advisor
+    from dlnet.zoo import space
+
+    spec = space.population("vec", (5,), 1, 2, 0, 1e6)[0]["spec"]
+    got = [advisor.validate({"proposals": p}, [], "vec", (5,), 1, "cls", {"lr": [1e-3]}, 1e6,
+                            np.random.default_rng(0))["proposals"] for p in (spec, [spec])]  # fmt: skip
+    assert len(got[0]) == 1 and got[0] == got[1]
+
+
+def test_bug_133_parents_are_compared_after_the_same_epochs(tmp_path, monkeypatch):
+    """Was: with Hyperband the children followed --rungs, so --rungs 12,36 drew the next parents from
+    4-epoch and 12-epoch scores together."""
+    from dlnet import design_run
+
+    seen, breed = [], design_run._breed
+
+    def spy(run, population, known, g):
+        at = {id(c): run.trace["rung1_epochs"] for c, _ in run.trace["rung1"]}
+        for ep, rows in run.trace.get("by_rung", []):
+            for c, _, _ in rows:
+                at.setdefault(id(c), ep)
+        seen.append({at[id(c)] for c, _ in population})
+        return breed(run, population, known, g)
+
+    monkeypatch.setattr(design_run, "_breed", spy)
+    csv = _hunt_csv(tmp_path / "a.csv", *_hunt_xy())
+    _hunt_design(csv, tmp_path / "o", "--scheduler", "hyperband", "--rungs", "12,36", "--evolve", "2",
+                 budget="900ep", zoo="10")  # fmt: skip
+    assert seen == [{4}, {4}]
+
+
+def test_bug_134_average_precision_of_equal_scores():
+    """Was: average precision of a constant score was 1.0 when the anomalies come first."""
+    from sklearn.metrics import average_precision_score
+
+    rng = np.random.default_rng(0)
+    y = np.r_[np.ones(5), np.zeros(95)]
+    for s in (np.ones(100), rng.integers(0, 4, 100), rng.normal(size=100)):
+        for order in (slice(None), slice(None, None, -1)):
+            got = core.anomaly_metrics(y[order], s[order])["average_precision"]
+            assert got == pytest.approx(average_precision_score(y, s))
+
+
+def test_bug_135_plan_and_cost_line_name_the_limit(tmp_path, capsys):
+    """Was: `dlnet plan --max-params 10` blamed the data, and the log named only the other limits."""
+    from dlnet import plan
+
+    csv = _hunt_csv(tmp_path / "a.csv", *_hunt_xy())
+
+    def make(*extra):
+        argv = ["plan", "--data", csv, "--target", "y", "--budget", "100ep", "--per-family", "1",
+                "--zoo", "0", *extra]  # fmt: skip
+        return plan.make(cli.build_parser().parse_args(argv))["warnings"]
+
+    (w,) = make("--max-params", "10")
+    assert w["code"] == "no_candidate" and "none fits --max-params 10" in w["text"]
+    table = json.loads((Path(plan.__file__).parent / "ui" / "i18n" / "en.json").read_text())
+    shown = table["plan.warn.no_candidate"].format(**w["params"])  # the text of the dashboard
+    assert "limits: --max-params 10)" in shown and w["params"]["n"] > 0
+    out = capsys.readouterr()
+    assert "over --max-params 10\n" in out.out + out.err
+    assert not [w for w in make("--max-params", "10M") if w["code"] in ("no_candidate", "untimed")]
+
+
+# ------------------------------------------------ the core parts of BUG-143, 144, 153 and 165
+def test_bug_143_statistics_of_a_long_table_are_exact():
+    """Was: the mean of a float32 table is a running float32 sum: std 104 instead of 100 for 200000
+    rows of a pressure in Pa, 391 for a million."""
+    rng = np.random.default_rng(0)
+    X = (101_325 + 100 * rng.normal(size=(400_000, 2))).astype(np.float32)
+    d = core.prepare(X, X[:, :2] * 2, "regression")
+    tr = d["split"]["train"]
+    mean, std = X[tr].astype(np.float64).mean(0), X[tr].astype(np.float64).std(0)
+    p = d["preprocess"]
+    assert np.allclose(p["std"], std, rtol=1e-4) and np.allclose(p["mean"], mean, atol=0.02)
+    assert np.allclose(d["y_std"], 2 * std, rtol=1e-4) and np.allclose(
+        d["y_mean"], 2 * mean, atol=0.04
+    )
+    for Z, axis in ((X, 0), (X, None), (X, (0, 1)), (X.T[:, :9], 1)):  # any axes, the type is kept
+        for keep in (False, True):
+            got = core.spread(Z, axis, keep)
+            assert np.allclose(got, Z.astype(np.float64).std(axis, keepdims=keep), rtol=1e-4)
+            assert got.dtype == Z.dtype and got.shape == Z.std(axis, keepdims=keep).shape
+    # R2 sums over the rows too
+    y = d["y_raw"]["tr"]
+    m = core.compute_metrics(y, y + np.float32(100), "regression", "neg_rmse")
+    assert m["r2"] == pytest.approx(1 - 100**2 / float(np.mean(4 * std**2)), abs=0.01)
+
+
+def test_bug_144_the_metric_does_not_depend_on_the_class_code():
+    """Was: a class that is not in training counted only when its code was not the last one."""
+    X = np.random.default_rng(0).normal(size=(100, 4))
+    last, middle = np.repeat([0, 1, 2], [60, 39, 1]), np.repeat([0, 2, 1], [60, 39, 1])
+    got = [core.prepare(X, y, "classification")["primary"] for y in (last, middle)]
+    assert got == ["balanced_accuracy"] * 2
+    assert core.prepare(X[:99], last[:99], "classification")["primary"] == "accuracy"
+
+
+@pytest.mark.parametrize(
+    "metric", ["accuracy", "balanced_accuracy", "f1_macro", "auroc", "average_precision"]
+)
+def test_bug_153_the_profile_uses_the_noise_formula_of_the_ranking(metric):
+    """Was: BUG-109 gave the ranking a formula for these metrics; the profile still said there is none."""
+    import types
+
+    from dlnet import problem_spec
+
+    y = np.r_[np.ones(5, int), np.zeros(45, int)]
+    y = np.stack([y, 1 - y], 1) if metric == "f1_macro" else y
+    plugin = types.SimpleNamespace(split_unit="row", name="p")
+    data = {"Xtr": y, "Xva": y, "Xte": y, "ytr": y, "yva": y, "yte": y, "y_raw": {"va": y}}
+    prof = {"n_features": 3, "primary_metric": metric}
+    noise = problem_spec.fields(plugin, data, prof)["noise_estimate"]
+    assert noise["val_sampling_noise"] == round(search.sampling_noise(0.5, metric, 50, y), 5)
+    assert ("class sizes" in noise["basis"]) == (metric != "accuracy")
+
+
+def test_bug_165_a_resumed_fp16_run_equals_the_run_that_was_not_stopped(tmp_path, monkeypatch):
+    """Was: last.pt did not hold the state of the loss scaler, so a resumed fp16 run started again at
+    scale 65536, skipped steps and ended with other weights."""
+    import contextlib
+
+    X = np.random.default_rng(0).normal(size=(120, 5)).astype("float32")
+    y = X[:, 0] * 3 + X[:, 1]
+    y[::17] *= 30  # a few large errors: the first scale overflows
+    data = core.prepare(X, y, "regression", seed=0)
+    real = core.Trainer.fit
+
+    def run(folder, resume=False, stop_after=None):
+        monkeypatch.setenv("DLNET_TRACK", str(folder))
+        monkeypatch.setenv("DLNET_CKPT_EVERY", "1")
+        monkeypatch.setenv("DLNET_RESUME", "1" if resume else "0")
+        torch.manual_seed(5)
+        model, calls = build_model(_cfg(width=8), 5, 1), []
+
+        def fit(self, *a, **k):
+            if len(calls) == stop_after:
+                raise KeyboardInterrupt
+            calls.append(1)
+            return real(self, *a, **k)
+
+        monkeypatch.setattr(core.Trainer, "fit", fit)
+        with contextlib.suppress(KeyboardInterrupt):
+            tr, _ = core.train_full(model, data, 3e-3, 1e-4, 4, 6, seed=5, device="cpu", amp="fp16")
+            return [h["train_loss"] for h in tr.history]
+
+    whole = run(tmp_path / "whole")
+    run(tmp_path / "cut", stop_after=3)
+    old = torch.load(tmp_path / "cut" / "last.pt", weights_only=True)
+    assert run(tmp_path / "cut", resume=True) == whole
+    # a checkpoint of an older version has no scaler: it still resumes
+    old.pop("scaler")
+    torch.save(old, tmp_path / "cut" / "last.pt")
+    assert len(run(tmp_path / "cut", resume=True)) == 6

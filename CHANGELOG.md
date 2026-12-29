@@ -6,6 +6,23 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Fixed
+
+- **Old scores for changed data**: a repeated command into the same `--out` returned the stored scores when only the validation features or the test rows had changed; the run cache now covers all three parts. Runs stored by older versions are trained again (BUG-126).
+- One extreme row in the test or validation part no longer ends a finished `dlnet design` with `KeyError`; its metrics are shown as not available (BUG-127).
+- **Verdicts on unbalanced data become stricter**: the noise of balanced accuracy, AUROC, average precision and macro F1 now follows from the class sizes (published standard errors, `doc/algorithms.md`), not from the number of samples. With a rare class the ± is larger, so more models share a group and a small lead over the baselines is no longer a win. Plain accuracy and the regression metrics are unchanged (BUG-128).
+- The same command with an epoch budget (`--budget 400ep`) gives the same leaderboard the second time: a training reused from the earlier run still counts its epochs, but takes no time (BUG-129).
+- The no-data value of raster files (-3.4028235e38) in a table is read as a missing value, and a value too large to be scaled is replaced with a warning; both ended in a scikit-learn traceback (BUG-130).
+- An AI advisor that proposes a known design again no longer stops `--dse predictor` (`LeakError`), and the design is not trained twice (BUG-131).
+- An AI advisor reply whose `proposals` is one object instead of a list is accepted; it ended the design with `KeyError` (BUG-132).
+- `--scheduler hyperband` with other `--rungs`: evolved candidates train for the epochs of Hyperband, so they are compared at equal epochs (BUG-133).
+- Average precision no longer depends on the order of the rows when scores are equal (BUG-134).
+- `dlnet plan` names the size limit (`--max-params`, `--max-flops`, `--max-vram`) that removed every candidate instead of blaming the data (BUG-135).
+- Mean and standard deviation of long tables are exact: a float32 running sum gave a deviation 4 % too large for 200,000 rows of a pressure in Pa (BUG-143, tables).
+- The ranking metric of a table with a class missing from training no longer depends on the number of that class (BUG-144, tables).
+- `profile.json` gives the noise of macro F1, AUROC and average precision, with the formula of the ranking (BUG-153).
+- A resumed fp16 training continues with its loss scale, so it equals a run that was not stopped (BUG-165).
+
 ## [2.19.1] - 2026-12-27
 
 ### Fixed

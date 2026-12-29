@@ -180,6 +180,21 @@ def _warnings(data, chosen, failed) -> list[str]:
     return out
 
 
+def _limits(args) -> list[str]:
+    """The size limits of this run as the user wrote them."""
+    return [f"--{k.replace('_', '-')} {getattr(args, k)}" for k in ("max_params", "max_flops", "max_vram")
+            if getattr(args, k)]  # fmt: skip
+
+
+def no_candidate_text(args, generated: list) -> str:
+    """Why none of the `generated` candidates is left after the size limits (`design` and `plan`)."""
+    limits, n = _limits(args), len(generated)
+    smallest = min((c.get("params") or 0 for c in generated), default=0)
+    return f"no valid candidate: {n} were generated" + (
+        f" but none fits {', '.join(limits)} (the smallest has {smallest:,} parameters); loosen the limit"
+        if limits and n else "; raise --per-family / --zoo")  # fmt: skip
+
+
 def _apply_cost_model(plugin, data, cands, args):
     """Measure params / FLOPs / VRAM of every candidate; drop the ones over the limits."""
     from .zoo import cost
@@ -215,9 +230,7 @@ def _apply_cost_model(plugin, data, cands, args):
         else:
             dropped += 1
     if dropped:
-        log(
-            f"[cost] dropped {dropped} candidates over --max-flops {args.max_flops} / --max-vram {args.max_vram}"
-        )
+        log(f"[cost] dropped {dropped} candidates over {' / '.join(_limits(args))}")
     if kept and "flops" in kept[0]:
         fl = sorted(c["flops"] for c in kept if "flops" in c)
         log(
@@ -410,17 +423,14 @@ def _generate(run: _Run) -> None:
         origins = sorted({c["origin"].split(":")[0] for c in run.zoo_cands})
         log(f"[zoo] {len(run.zoo_cands)} architectures from the module zoo ({', '.join(origins)})")
     cands += run.zoo_cands
-    n_generated = len(cands)
-    smallest = min((c.get("params") or 0 for c in cands), default=0)
+    generated = cands
     cands = _apply_cost_model(plugin, data, cands, args)
     if not cands:
-        limits = [f"--{k.replace('_', '-')} {getattr(args, k)}" for k in ("max_params", "max_flops", "max_vram")
-                  if getattr(args, k)]  # fmt: skip
         raise CliError(
-            f"no valid candidate: {n_generated} were generated" + (
-                f" but none fits {', '.join(limits)} (the smallest has {smallest:,} parameters); loosen the limit"
-                if limits and n_generated else "; raise --per-family / --zoo"),
-            EXIT_NO_CANDIDATE, error_id="E-NO-CANDIDATE-LIMITS")  # fmt: skip
+            no_candidate_text(args, generated),
+            EXIT_NO_CANDIDATE,
+            error_id="E-NO-CANDIDATE-LIMITS",
+        )
     fams = sorted({c["family"] for c in cands})
     log(f"[generate] {len(cands)} valid candidates from families {fams}")
     if args.meta_store:  # past runs vote on the family ORDER; no family is removed
@@ -476,11 +486,20 @@ def _add_extra_specs(run: _Run) -> None:
     run.cands += extra
 
 
+def _new_designs(proposals: list, known: set) -> list:
+    """The advisor's proposals that are not in `known` (signatures), each once: a design that was trained
+    already would be trained again, and the predictor of --dse refuses to predict it (BUG-131)."""
+    from . import zoo
+
+    by_signature = {zoo.signature(p["spec"]): p for p in reversed(proposals)}
+    return [p for s, p in reversed(by_signature.items()) if s not in known]
+
+
 def _ask_advisor(run: _Run) -> None:
     """The AI advisor ranks the pool and proposes extra architectures (seed selection)."""
     import numpy as np
 
-    from . import advisor
+    from . import advisor, zoo
 
     args, plugin, data, prof, zinp = run.args, run.plugin, run.data, run.prof, run.zinp
     run.adv_cmd = advisor.command(args.advisor, args.advisor_cmd)
@@ -492,6 +511,8 @@ def _ask_advisor(run: _Run) -> None:
         )  # fmt: skip
         if run.adv:
             n0 = len(run.cands)
+            known = {zoo.signature(c["spec"]) for c in run.cands if c.get("spec")}
+            run.adv["proposals"] = _new_designs(run.adv["proposals"], known)
             run.cands += _apply_cost_model(plugin, data, run.adv["proposals"], args)
             run.adv["scores"] = advisor.scores_from_ranking(
                 len(run.cands), run.adv["ranking"] + list(range(n0, len(run.cands)))
@@ -583,15 +604,18 @@ def _search_and_evolve(run: _Run) -> None:
     gen0_deadline = t_search + (0.55 if gens else 1.0) * (search_deadline - t_search)
     ex = run.dse = _explorer(run)
     run.sampled = list(cands)
-    if args.scheduler == "hyperband":
+    # the children train on the rungs of the first search: their scores meet its scores (BUG-133)
+    hyperband = args.scheduler == "hyperband"
+    rungs = search.HYPERBAND_RUNGS if hyperband else parse_rungs(args.rungs)
+    if hyperband:
         runner, extra = search.run_hyperband, {}
         if ex:
-            ex.set_rungs((4, 12, 36))
+            ex.set_rungs(rungs)
             extra["order"], extra["observe"] = ex.hyperband_hooks()
     else:
-        runner, extra = search.run_search, {"rungs": parse_rungs(args.rungs)}
+        runner, extra = search.run_search, {"rungs": rungs}
         if ex:
-            ex.set_rungs(extra["rungs"])
+            ex.set_rungs(rungs)
             extra["promote"] = ex.promoter()
     run.results = runner(
         data, ex.order_pool(cands) if ex else cands, gen0_deadline, args.topk, plugin.build_model,
@@ -637,7 +661,7 @@ def _search_and_evolve(run: _Run) -> None:
                 trace=sub,
                 rank=rank,
                 rung_score=args.rung_score,
-                rungs=parse_rungs(args.rungs),
+                rungs=rungs,
                 promote=ex.promoter() if ex else None,
             )
         except CliError as e:  # the search before this has its results: go on with them (BUG-048)
@@ -678,7 +702,7 @@ def _breed(run: _Run, population: list, seen: set, g: int):
     filtered like the rest; returns (children, the three best parents)."""
     import numpy as np
 
-    from . import advisor
+    from . import advisor, zoo
     from .zoo import space
 
     args, plugin, data, prof, zinp = run.args, run.plugin, run.data, run.prof, run.zinp
@@ -705,10 +729,10 @@ def _breed(run: _Run, population: list, seen: set, g: int):
             timeout=args.advisor_timeout,
         )  # fmt: skip
         if a2:
-            kids += a2["proposals"]
-            n_adv = len(a2["proposals"])
-            run.adv_log.append({"generation": g, "rationale": a2["rationale"],
-                                "proposals": len(a2["proposals"])})  # fmt: skip
+            new = _new_designs(a2["proposals"], seen | {zoo.signature(k["spec"]) for k in kids})
+            kids += new
+            n_adv = len(new)
+            run.adv_log.append({"generation": g, "rationale": a2["rationale"], "proposals": n_adv})
     kids = _apply_cost_model(
         plugin, data, kids, args
     )  # children are costed and filtered like the rest
