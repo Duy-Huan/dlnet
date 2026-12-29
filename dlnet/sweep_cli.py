@@ -19,6 +19,7 @@ import time
 from . import colab, jsonsafe, service, sweep, trials
 from .cli_util import WORKSPACE_HELP, workspace_default
 from .service import ServiceError
+from .trials_cli import stop_on_signals
 
 ACTIONS = ("plan", "run", "list", "show", "rank", "cancel", "promote", "delete")
 SAY_EVERY = 60.0  # seconds between two progress lines that say the same
@@ -96,12 +97,13 @@ def text(s: dict) -> str:
     return head + "\n" + ranking_text(s["ranking"])
 
 
+@stop_on_signals()
 def run(args) -> int:
     ws = service.Workspace(args.workspace)
     slots = max(1, int(getattr(args, "local_slots", 2) or 2))
     jobs = service.Jobs(ws, slots)
     svc = colab.ColabService(ws.root)
-    sw = sweep.Sweeps(trials.Trials(ws, jobs, svc))
+    sw = sweep.Sweeps(trials.Trials(ws, jobs, svc, any_folder=service.at_terminal()))
     act, ids = args.action, args.ids
     try:
         base = {
@@ -152,7 +154,12 @@ def run(args) -> int:
             _out(args, sw.cancel(ids[0]), f"{ids[0]}: cancelled")
         elif act == "promote":
             r = sw.promote(ids[0])
-            _out(args, r, f"best configuration written to {r['package']}/best_hparams.json; weights of {r['trial']} copied")  # fmt: skip
+            weights = f"weights of {r['trial']} copied" if r["weights"] == "copied" else f"weights kept: {r['weights']}"  # fmt: skip
+            _out(
+                args,
+                r,
+                f"best configuration written to {r['package']}/best_hparams.json; {weights}",
+            )
         else:
             _out(args, sw.delete(ids[0]), f"{ids[0]} deleted")
         return 0

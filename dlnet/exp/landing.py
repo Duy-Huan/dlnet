@@ -5,16 +5,24 @@ permission level `full`, `guard.agent_denied`), and are all-or-nothing for `main
 is written as an object first, `main` moves in ONE compare-and-swap `update-ref`, and if anything
 after that point fails (the checkout of `main`, the registry) `main` is put back to the commit it
 was at. The LOG row of the experiment is part of that commit, so there is no second step that could
-be missing. What survives a failure is only additive: the archived copy of the runs.
+be missing. A failure or a refusal also puts the archive of the runs back; a kill half way leaves at
+most one more copy of them.
 
 Runs live in the worktree and are ignored by git, so removing the worktree would delete them. Both
 commands therefore COPY `runs/<ID>` to `<project>/runs/archive/<ID>` (plain copies, never hard
 links: training that goes on in the worktree must not change the archive) before anything is
-removed; the baseline lookup of later experiments reads that folder. `close --discard-runs` skips the copy on purpose.
+removed; the baseline lookup of later experiments reads that folder. It appears there in one rename,
+so half a copy is never taken for the archive, and it always holds the runs that were judged. An
+archive that is there already with other files (of a `close` that was refused, killed or older than
+2.19.2) is moved aside to `<ID>.old-<time>`, never deleted; what was trained on after the merge goes
+aside the same way when the merged experiment is closed. `close --discard-runs` skips the copy on
+purpose.
 """
 
 from __future__ import annotations
 
+import filecmp
+import secrets
 import shutil
 import time
 from pathlib import Path
@@ -34,22 +42,72 @@ from .paths import ARCHIVE_PREFIX, project_root
 LOCK_TIMEOUT = 600.0
 
 
-def archive_runs(root: Path, wt: Path, exp_id: str) -> tuple[Path | None, bool]:
-    """Copy `runs/<ID>` of the worktree to `<project>/runs/archive/<ID>`; `(folder, created)`,
-    `(None, False)` when there is nothing to keep. Existing files are never overwritten."""
-    source = wt / "runs" / exp_id
-    if not source.is_dir() or not any(p.is_file() for p in source.rglob("*")):
-        return None, False
-    target = verdict.archive_dir(root, exp_id)
-    created = not target.exists()
-    for path in sorted(source.rglob("*")):
-        dest = target / path.relative_to(source)
+def _files(folder: Path) -> set[Path]:
+    return {p.relative_to(folder) for p in folder.rglob("*") if p.is_file()}
+
+
+def _holds(folder: Path, source: Path) -> bool:
+    """Every file of `source` is in `folder` with the same content."""
+    return all(
+        (folder / f).is_file() and filecmp.cmp(source / f, folder / f) for f in _files(source)
+    )
+
+
+def _aside(root: Path, exp_id: str) -> Path:
+    """A free name next to the archive for runs that differ from it."""
+    stamp = f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}"
+    return verdict.archive_dir(root, exp_id).with_name(f"{exp_id}.old-{stamp}")
+
+
+def _staged(target: Path) -> Path:
+    return target.with_name(f".{target.name}.new")
+
+
+def _copy_runs(source: Path, target: Path) -> None:
+    """Copy `source` to `target`, which does not exist: complete, or not there."""
+    staged = _staged(target)
+    shutil.rmtree(staged, ignore_errors=True)  # half a copy of a run that was killed
+    for path in [source, *sorted(source.rglob("*"))]:
+        dest = staged / path.relative_to(source)
         if path.is_dir():
             dest.mkdir(parents=True, exist_ok=True)
-        elif not dest.exists():
-            dest.parent.mkdir(parents=True, exist_ok=True)
+        else:
             shutil.copy2(path, dest)
-    return target, created
+    staged.rename(target)
+
+
+def archive_runs(
+    root: Path, wt: Path, exp_id: str, aside: Path | None = None
+) -> tuple[Path | None, bool]:
+    """Make `<project>/runs/archive/<ID>` a copy of `runs/<ID>` of the worktree; `(folder, created)`,
+    `(None, False)` when there is nothing to keep. An archive with other files moves to `aside`;
+    `restore_archive` is the way back. The caller holds `main_lock`."""
+    source = wt / "runs" / exp_id
+    if not source.is_dir() or not _files(source):
+        return None, False
+    target = verdict.archive_dir(root, exp_id)
+    had = target.exists()
+    if had and _holds(target, source) and _holds(source, target):
+        return target, False
+    aside = aside or _aside(root, exp_id)
+    if had:
+        target.rename(aside)
+    try:
+        _copy_runs(source, target)
+    except BaseException:
+        if had:
+            aside.rename(target)
+        raise
+    return target, True
+
+
+def restore_archive(target: Path, aside: Path) -> None:
+    """Undo an `archive_runs` that created `target`: the archive is what it was before."""
+    staged = _staged(target)
+    target.rename(staged)
+    if aside.exists():
+        aside.rename(target)
+    shutil.rmtree(staged, ignore_errors=True)
 
 
 def _agent_gate(action: str, via_agent: bool, level: str | None) -> None:
@@ -157,7 +215,8 @@ def merge(
 ) -> dict[str, Any]:
     """Run the gate under the main lock and, when every step passes, land the experiment on main.
 
-    Returns the gate report plus `merged` (bool), `sha` (the merge commit), `tag`, `archived_runs`
+    Returns the gate report plus `merged` (bool), `sha` (the merge commit), `tag`, `archived_runs`,
+    `runs_aside` (where other runs that were in the archive went, or None)
     and `already` (the merge had landed before and only the bookkeeping was finished). When a step
     fails nothing is changed and `merged` is False. `ExpError` for a refused call (an agent below
     permission `full`, the lock busy, a bad option, `main` moved by someone else while the gate
@@ -175,16 +234,19 @@ def merge(
         if done is not None:
             return done
         report, ctx = run_gate(root, exp_id, opts)
-        out: dict[str, Any] = {**report, "merged": False, "sha": None, "archived_runs": None}
+        out: dict[str, Any] = {**report, "merged": False, "sha": None, "archived_runs": None,
+                               "runs_aside": None}  # fmt: skip
         if not report["ok"]:
             return out
         wt = root / entry["path"]
         old, new = ctx["target_tip"], ctx["commit"]
         archive, created, tagged, moved = None, False, False, False
+        aside = _aside(root, exp_id)
         try:
-            archive, created = archive_runs(root, wt, exp_id)
+            archive, created = archive_runs(root, wt, exp_id, aside)
             if opts.tag:
-                mergetree.git(root, "tag", f"exp/{exp_id}", new)
+                # a plain tag, also when the user's git signs tags (that needs a message: an editor)
+                mergetree.git(root, "-c", "tag.gpgSign=false", "tag", f"exp/{exp_id}", new)
                 tagged = True
             mergetree.advance(root, target, old, new, f"dlnet exp merge {exp_id}")
             moved = True
@@ -197,9 +259,10 @@ def merge(
             if tagged:
                 repo.run_git(root, ["tag", "-d", f"exp/{exp_id}"], check=False)
             if created and archive is not None:
-                shutil.rmtree(archive, ignore_errors=True)
+                restore_archive(archive, aside)
             raise
-        out.update(merged=True, sha=new, archived_runs=str(archive) if archive else None)
+        out.update(merged=True, sha=new, archived_runs=str(archive) if archive else None,
+                   runs_aside=str(aside) if aside.exists() else None)  # fmt: skip
         return out
 
 
@@ -245,6 +308,21 @@ def _refusals(root: Path, entry: dict[str, Any], discard_uncommitted: bool) -> N
         raise ExpError(
             f"{exp_id} has uncommitted work in {wt} ({files}): commit it, or pass "
             "--discard-uncommitted to throw it away"
+        )
+    if st["detached"] and not mergetree.git(
+        wt,
+        "for-each-ref",
+        "--count=1",
+        "--contains",
+        "HEAD",
+        "refs/heads",
+        "refs/remotes",
+        "refs/tags",
+    ):
+        keep = command_line("git", "-C", wt, "branch", f"{exp_id}-detached")
+        raise ExpError(
+            f"{wt} is on no branch (a detached HEAD) and has commits that no branch holds: they "
+            f"would be lost with the folder. Give them a branch first: `{keep}`"
         )
 
 
@@ -292,9 +370,11 @@ def close(
     closed too (clean-up: no log change, `reason` optional).
 
     Refused, with nothing changed: an agent session below permission `full`, anything running in
-    the worktree, uncommitted work (unless `discard_uncommitted`), an open merge, a dirty checkout
-    of main, an archive branch that exists already. Runs are copied to `runs/archive/<ID>` of the
-    project first (`discard_runs` skips that). Safe to repeat after a failure half way. `via_agent` and
+    the worktree, uncommitted work (unless `discard_uncommitted`), an open merge, commits on a
+    detached HEAD that no branch holds, a dirty checkout of main, an archive branch that exists
+    already. Runs are copied to `runs/archive/<ID>` of the project before main moves (`discard_runs`
+    skips that); a merged experiment keeps the archive of its merge, and other runs in its worktree go
+    to `runs_aside`. Safe to repeat after a failure half way. `via_agent` and
     `level` are as in `merge`."""
     _agent_gate("close an experiment", via_agent, level)
     root = project_root(path)
@@ -311,20 +391,38 @@ def close(
     wt = root / entry["path"]
     out: dict[str, Any] = {"id": exp_id, "state": "merged" if merged else "rejected",
                            "logged": False, "sha": None, "archived_runs": None,
-                           "runs": 0, "branch": None, "worktree_removed": False}  # fmt: skip
-    runs = lifecycle.read_runs(wt / "runs" / exp_id, wt) if wt.is_dir() else []
-    out["runs"] = len(runs)
-    if not discard_runs and wt.is_dir():
-        folder, _ = archive_runs(root, wt, exp_id)
-        out["archived_runs"] = str(folder) if folder else None
+                           "runs_aside": None, "runs": 0, "branch": None, "worktree_removed": False}  # fmt: skip
+    source, aside = wt / "runs" / exp_id, _aside(root, exp_id)
     with main_lock(root, f"close {exp_id}", timeout=lock_timeout):
-        if not merged:
-            out.update(_record_rejected(root, entry, target, why, runs))
+        runs = lifecycle.read_runs(source, wt)
+        out["runs"] = len(runs)
+        # every refusal comes first: a refused close must not leave its runs in the archive
+        tip, new = (None, None) if merged else _rejection(root, entry, target, why, runs)
 
         def change(items: registry.Entries) -> None:
             items[exp_id].update(state=out["state"], closed_at=_now(), reason=why)
 
-        registry.update(root, change)
+        archive, created = None, False
+        judged = verdict.archive_dir(root, exp_id)
+        try:
+            if discard_runs:
+                pass
+            elif merged and judged.is_dir():  # the archive of the merge is what later ones read
+                archive = judged
+                if not _holds(judged, source):
+                    _copy_runs(source, aside)
+            else:
+                archive, created = archive_runs(root, wt, exp_id, aside)
+            if new is not None:
+                mergetree.advance(root, target, str(tip), new, f"dlnet exp close {exp_id}")
+            registry.update(root, change)
+        except BaseException:
+            if created and archive is not None:
+                restore_archive(archive, aside)
+            raise
+        out.update(logged=new is not None, sha=new or tip,
+                   archived_runs=str(archive) if archive else None,
+                   runs_aside=str(aside) if aside.exists() else None)  # fmt: skip
     if wt.is_dir():
         mergetree.git(root, "worktree", "remove", "--force", str(wt))
     out["worktree_removed"] = True
@@ -340,10 +438,11 @@ def close(
     return out
 
 
-def _record_rejected(
+def _rejection(
     root: Path, entry: dict[str, Any], target: str, reason: str, runs: list[dict[str, Any]]
-) -> dict[str, Any]:
-    """The commit on main that records the rejection (skipped when it is there already)."""
+) -> tuple[str, str | None]:
+    """`(tip of main, commit that records the rejection)`, the commit written as an object only (no
+    ref moves), None when main has the record already. Raises every refusal that concerns main."""
     exp_id = entry["id"]
     tip = mergetree.rev(root, f"refs/heads/{target}")
     if tip is None:
@@ -353,7 +452,7 @@ def _record_rejected(
     if existing is not None and existing["status"] == "merged":
         raise ExpError(f"{exp_id} is merged on {target}: it cannot be rejected")
     if existing is not None and existing["status"] == "rejected":
-        return {"logged": False, "sha": tip}
+        return tip, None
     checkout = mergetree.checkout_of(root, target)
     if checkout is not None:
         st = repo.status(checkout)
@@ -381,6 +480,4 @@ def _record_rejected(
         f"log-only commit: the row of {exp_id} (and its config) recorded as rejected; "
         f"its branch is kept as {ARCHIVE_PREFIX}{exp_id} unless it was deleted\n"
     )
-    new = mergetree.commit_of(root, tree, [tip], message)
-    mergetree.advance(root, target, tip, new, f"dlnet exp close {exp_id}")
-    return {"logged": True, "sha": new}
+    return tip, mergetree.commit_of(root, tree, [tip], message)

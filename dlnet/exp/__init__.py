@@ -40,7 +40,7 @@ Merge gate (package exp-merge-gate; `dlnet exp check|validate|merge|close`)
     validate(path, exp_id, options=None) -> report   changes nothing; `Options(baseline, metric,
                               mode, accept=("tie","below-best"), reason, tag, python, test_timeout)`; the shape
                               of the report is `gate.report_shape()`; `gate.render(report)` text
-    merge(path, exp_id, options=None, lock_timeout=600) -> report + merged, sha, archived_runs
+    merge(path, exp_id, options=None, lock_timeout=600) -> report + merged, sha, archived_runs, runs_aside
     close(path, exp_id, reason, delete_branch=, discard_runs=, discard_uncommitted=) -> result
     merge and close write on main: an agent session needs permission `full` (`ExpError` otherwise)
 
