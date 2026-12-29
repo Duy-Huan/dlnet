@@ -896,3 +896,31 @@ def test_cancel_all_stops_every_turn(chat, tmp_path, monkeypatch):
     finish(turn)
     assert turn.status == "cancelled"
     runner.cancel_all()  # nothing left: fine
+
+
+def test_a_cli_that_closes_its_output_before_it_exits_is_waited_for(chat):
+    """The output ends first, the process a moment later: the turn asks again until it has the exit
+    code, and only then forgets the process."""
+
+    class Proc:
+        def __init__(self):
+            self.answers = [None, None, 3]
+
+        def poll(self):
+            return self.answers.pop(0)
+
+    turn = runner.Turn(
+        chat,
+        "u" * 32,
+        "hi",
+        provider="claude",
+        model="",
+        permission="ask",
+        effort="",
+        preamble="",
+        attachments=[],
+        timeout=5,
+    )
+    proc = turn._proc = Proc()
+    assert turn._reap(proc) == 3
+    assert proc.answers == [] and turn._proc is None
