@@ -6,6 +6,26 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Fixed
+- **Dashboard dialogs (BUG-256)**: **Browse** in the Open example dialog brings the form back with the picked folder; it wiped the form and then swallowed Tab on every page.
+- **Google Colab from the dashboard (BUG-257)**: a training or a sweep on Colab shows the files that go to Google and the estimated compute units, and starts after you agree; before, the page said "started" and nothing ran.
+- **Chat: Stop and the time limit (BUG-258)** also end a helper process that outlives the agent CLI; the chat stayed busy.
+- **Chat permissions (BUG-259)**: at `accept_edits` Claude Code can no longer write `.env/`, `.venv/`, `.codex/` or DLNet's registry, and with `--project` / `--exp` it can no longer read the workspace's tokens; at `approve_safe` Codex and agy no longer edit files (read-only sandbox, plan mode).
+- **Commands page (BUG-260)**: options with a `--no-` form (`dlnet mlflow set --model/--no-model`) are a yes / no choice that works.
+- **"Start again with these settings" (BUG-261)** keeps every option of the run; options stored as `--flag=value` were dropped.
+- **Opening another workspace (BUG-262)** stops the editor of the old one, restarts a running MCP server on the new one with the same port and token, and asks first when unfinished jobs would be stopped.
+- **`dlnet ide start` (BUG-263)**: two starts at once give one server, not an orphaned second one.
+- **First run (BUG-264)**: a double click starts one design, not two.
+- **code-server (BUG-265)**: the Editor page shows the password it asks for; `dlnet ide url` names the file that holds it.
+- **Chat token counts (BUG-266)**: cached tokens are counted once for Claude Code, Codex and agy, and the context of a Claude turn is that of its last request.
+- **Deleting a chat while it answers (BUG-267)** no longer leaves it busy for ever.
+- **Forked chats (BUG-268)** get their own copy of the attachments.
+- **Uploads (BUG-269)**: a bad length, a folder as target or a broken-off upload gets an HTTP 400 and leaves no `.part` file.
+- **Command preview (BUG-270)**: a repeatable option is repeated (`--model-arg=a --model-arg=b`), so the shown command can be run.
+- **Run page (BUG-271)** opens when `leaderboard.json` is broken.
+- **`dlnet chat --exp` (BUG-272)** no longer says that `ask` only reads when the chat was saved with a level that may edit.
+- **Toolbox tree (BUG-273)**: opening a domain keeps the keyboard focus on it.
+
 ## [2.19.1] - 2026-12-27
 
 ### Fixed

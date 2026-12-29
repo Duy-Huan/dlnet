@@ -2,7 +2,7 @@
 
 - Commit audited: `92a8715` (`origin/dev`, v2.19.1)
 - Scope: `dlnet/ui_*.py`, `dlnet/ui/` (JavaScript, CSS, `en.json`), `dlnet/chat/`, `dlnet/ide.py`, `dlnet/start.py`, `dlnet/start_flow.py`, `dlnet/cli_schema.py`
-- Failing test suite: `qa/reports/2.19.1/hunt/test_a4-ui.py`
+- Failing test suite: `qa/reports/2.19.1/hunt/test_a4-ui.py` (removed after the fixes; its cases are now in `tests/test_regression.py`)
 - Pytest run (`python -m pytest -v --tb=no qa/reports/2.19.1/hunt/test_a4-ui.py` inside `localhost/dlnet-dev`):
   `======================== 18 failed, 1 warning in 7.24s =========================`
 - Findings: 0 critical, 9 high, 7 medium, 2 low (18 total)
@@ -372,3 +372,40 @@ Suggested fix: Pass the focused selector (e.g. `[data-dom="${dom.name}"]` when t
 - Windows-specific code paths (`os.startfile` in `ui_app.reveal()`, `os.name != "posix"` branches in `ide.py` and `chat/runner.py`, Windows path separators in `pickPath()`).
 - Real third-party binaries (`openvscode-server`, `code-server`, `claude`, `codex`, `agy`, `gh`, `colab`) — tested with local fake binaries and scripted servers per protocol.
 - Full end-to-end Google Colab OAuth flow and real MLflow server sync.
+
+---
+
+## Fix phase (2026-12-29)
+
+All 18 findings are fixed as BUG-256 (a4-ui-01) to BUG-273 (a4-ui-18), see `qa/reports/2.19.1/bugs/`. The regression tests are `test_bug_256_*` to `test_bug_273_*` in `tests/test_regression.py`: 29 cases, all red on the code of `3c30328`, all green after the fixes.
+
+### Corrections to the findings above
+
+- **a4-ui-04 (BUG-259)**: the `Grep` part is wrong. A `Read(...)` deny rule of Claude Code covers Grep and Glob too (Claude Code 2.1.358 run against a scripted API without network: "Permission to read ... has been denied"). No `Grep` rule was added. What was open: writing `.env/`, `.venv/`, `.codex/` and `.dlnet/registry`; and, with the project as working folder, reading `jobs/ide.token` of the workspace by its absolute path.
+- **"Checked and fine", `approve_safe` of codex and agy**: this contradicted the user guide ("read files") and `permissions.builtin_edits`, so it is fixed with BUG-259. The two old tests that asserted it were changed.
+- **a4-ui-11 (BUG-266)**: for agy the fixture's `total_tokens` shows that cached tokens can lie outside `input_tokens`; the total now decides. The context of a claude turn is its last request; the finding only added the missing cache tokens.
+
+### Driven in a real browser
+
+`docker.io/chromedp/headless-shell`, the dashboard and the driver shared one network namespace without network access. Google Colab was stubbed as signed in and the start of a trial was recorded, not run. The code-server state was stubbed as well.
+
+| Bug | Steps | Before | After |
+|---|---|---|---|
+| 256 | Open example, type a name, Browse, go to a folder, "This folder", 12 x Tab, Esc, 4 x Tab | form gone, Tab stuck on the page | form back with name and folder, folder in the shown command, focus on Browse, Tab stays inside, Esc closes, Tab moves on the page |
+| 257 | New training, Google Colab, Start training; Cancel; again, "Upload and start" | "Training started", 0 trials | dialog with both uploads and the cost; Cancel: 0 trials and the form stays; yes: 1 trial, `confirm_upload` only in the second request |
+| 260 | Commands, `mlflow`, choose `--no-model` | no such choice | `dlnet mlflow --no-model` |
+| 261 | "Start again with these settings" for a run with 15 options, compare every option of the new command | 10 of 15 lost or changed | 0 lost or changed |
+| 265 | Editor page with code-server running | no password | hidden, Show, hidden again; not in the address |
+| 270 | preview of two `--model-arg` values | `--model-arg depth=2 width=8` | `--model-arg=depth=2 --model-arg=width=8` |
+| 273 | Enter twice on each of three domains | focus jumps to the first domain | focus stays; one tab stop |
+
+### Behaviour to know
+
+- **Jobs and a workspace switch (BUG-262)**: unchanged, a switch cancels the unfinished jobs the dashboard started, and the jobs of its MCP server end with the restart of that server. New: the page lists them and asks first. A job of another program (a terminal) is not touched.
+- **codex and agy (BUG-259)** have no rules per file: at `ask` they change nothing but can read files, and at `accept_edits` the limits for Claude Code do not apply to them. The user guide says so now. The `plan` mode of agy was not run with the real agy (it needs an account).
+
+### Seen, not changed
+
+- **Clone** of an existing Colab trial (`dlnet_trial_control`) uploads again without asking; that is decided in the MCP tools, outside this area.
+- `dlnet/ide.py` trusts the pid in a left-over `ide.json`; after a reboot it can belong to another program.
+- The items under "Not reproduced" are as they were.
