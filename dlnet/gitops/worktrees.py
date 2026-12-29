@@ -6,7 +6,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .repo import GitError, changed_files, repo_root, run_git
+from . import guard
+from .repo import GitError, changed_files, check_ref, is_repo, repo_root, run_git
 
 WORKTREE_REL = Path(".dlnet") / "worktree"
 WORKTREE_IGNORE = ".dlnet/worktree/"
@@ -20,6 +21,7 @@ def ensure_worktree_ignored(repo: Path | str) -> None:
     text = gi.read_text(encoding="utf-8") if gi.is_file() else ""
     lines = [ln.strip() for ln in text.splitlines()]
     if WORKTREE_IGNORE not in lines:
+        guard.check_agent_write(root, f"add {WORKTREE_IGNORE} to .gitignore")
         sep = "" if (not text or text.endswith("\n")) else "\n"
         gi.write_text(f"{text}{sep}{WORKTREE_IGNORE}\n", encoding="utf-8")
 
@@ -36,8 +38,8 @@ def _parse_porcelain(text: str) -> list[dict[str, Any]]:
             elif line.startswith("branch "):
                 ref = line.removeprefix("branch ").strip()
                 cur["branch"] = ref.removeprefix("refs/heads/")
-            elif line == "detached":
-                cur["detached"] = True
+            elif line in ("detached", "bare"):
+                cur[line] = True
         if cur:
             entries.append(cur)
     return entries
@@ -47,6 +49,13 @@ def primary_worktree(repo: Path | str) -> Path:
     """The first worktree of the repository (the one with `.git` inside), whatever `repo` is."""
     raw = run_git(repo, ["worktree", "list", "--porcelain"]).stdout
     return Path(_parse_porcelain(raw)[0]["path"])
+
+
+def _home(root: Path) -> Path:
+    """The checkout that holds `.dlnet/worktree/`: the primary one, also when a linked worktree
+    asks (a bare repository has no such checkout: the asking worktree then)."""
+    primary = primary_worktree(root)
+    return primary if is_repo(primary) else root
 
 
 def _latest_dirty_mtime(wt_path: Path, files: list[dict[str, str]]) -> float:
@@ -64,7 +73,8 @@ def list_worktrees(repo: Path | str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for idx, item in enumerate(entries):
         wt_path = Path(item["path"])
-        files = changed_files(wt_path) if wt_path.is_dir() else []
+        has_files = wt_path.is_dir() and not item.get("bare")
+        files = changed_files(wt_path) if has_files else []
         mtime = _latest_dirty_mtime(wt_path, files)
         rows.append(
             {
@@ -98,23 +108,26 @@ def add_worktree(
     branch: str | None = None,
     base: str | None = None,
 ) -> dict[str, Any]:
-    """Create a worktree at `<repo>/.dlnet/worktree/<name>` and ensure it is git-ignored."""
+    """Create a worktree at `<repo>/.dlnet/worktree/<name>` (`<repo>`: the primary checkout) and
+    ensure it is git-ignored. A new branch starts at `base`, default the commit `repo` is on."""
     if not _NAME_RE.match(name):
         raise GitError(
             f"invalid worktree name {name!r}: use letters, digits, '.', '_' or '-' (no slashes)"
         )
+    target_branch = check_ref(branch or name, "branch name")
+    check_ref(base or "", "base")
     root = repo_root(repo)
-    ensure_worktree_ignored(root)
-    wt_dir = (root / WORKTREE_REL / name).resolve()
+    home = _home(root)
+    ensure_worktree_ignored(home)
+    wt_dir = (home / WORKTREE_REL / name).resolve()
     wt_dir.parent.mkdir(parents=True, exist_ok=True)
-    target_branch = branch or name
     exists = run_git(
         root, ["show-ref", "--verify", "--quiet", f"refs/heads/{target_branch}"], check=False
     )
     if exists.returncode == 0:
-        run_git(root, ["worktree", "add", str(wt_dir), target_branch])
+        run_git(root, ["worktree", "add", "--end-of-options", str(wt_dir), target_branch])
     else:
-        args = ["worktree", "add", "-b", target_branch, str(wt_dir)]
+        args = ["worktree", "add", "-b", target_branch, "--end-of-options", str(wt_dir)]
         if base:
             args.append(base)
         run_git(root, args)
@@ -127,14 +140,16 @@ def remove_worktree(
     *,
     force: bool = False,
 ) -> dict[str, Any]:
-    """Remove a non-main worktree by its name under `.dlnet/worktree/` or by its path."""
+    """Remove a non-main worktree by its name under `.dlnet/worktree/` or by its path; its folder
+    may be gone already."""
     root = repo_root(repo)
-    wts = list_worktrees(root)
-    main_path = wts[0]["path"]
-    candidate = (root / WORKTREE_REL / name_or_path).resolve()
-    target = str(candidate) if candidate.exists() else str(Path(name_or_path).resolve())
-    if target == main_path:
+    known = [w["path"] for w in list_worktrees(root)]
+    places = [str((base / WORKTREE_REL / name_or_path).resolve()) for base in (_home(root), root)]
+    target = next((p for p in places if p in known), str(Path(name_or_path).resolve()))
+    if target == known[0]:
         raise GitError("cannot remove the main worktree")
+    if Path(target).is_dir():
+        guard.check_agent_write(target, "remove a worktree")
     args = ["worktree", "remove"]
     if force:
         args.append("--force")

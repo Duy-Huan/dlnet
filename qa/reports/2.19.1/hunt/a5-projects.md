@@ -27,6 +27,7 @@ Impact: In an agent session (`DLNET_AGENT_SESSION=1`) on protected `main`, an ag
 Reproduction:
 ```python
 from dlnet.gitops import branch
+
 # Inside a git repo on branch `main` with uncommitted edits in README.md and DLNET_AGENT_SESSION=1:
 branch.stash_save(repo, "agent wipe")
 branch.stash_drop(repo, "stash@{0}")
@@ -50,6 +51,7 @@ Reproduction:
 ```python
 from pathlib import Path
 from dlnet.gitops import repo
+
 marker = Path("/tmp/injected.txt")
 repo.diff(r, rev=f"--output={marker}")
 assert marker.exists()
@@ -74,6 +76,7 @@ Reproduction:
 ```python
 from dlnet.gitops import commit, project
 from dlnet import projects_service
+
 # Repo with both `a1.txt` and `a[1].txt`:
 res = commit.commit(r, "only bracket file", files=["a[1].txt"])
 # res["files"] == ["a1.txt", "a[1].txt"]
@@ -100,11 +103,24 @@ Impact: Silently corrupts scientific results in `experiments/LOG.md`. If a user 
 Reproduction:
 ```python
 from dlnet.project import experiments, explog, runinfo, template
+
 # After creating project & committing E001 config at `head`:
-runinfo.finish_run(pdir, "E001", cfg={"seed": 1}, state={"git": True, "commit": head, "dirty": True},
-                   metrics={"val_acc": 0.10}, folder=runinfo.run_dir(pdir, "E001", 1))
-runinfo.finish_run(pdir, "E001", cfg={"seed": 2}, state={"git": True, "commit": head, "dirty": False},
-                   metrics={"val_acc": 0.90}, folder=runinfo.run_dir(pdir, "E001", 2))
+runinfo.finish_run(
+    pdir,
+    "E001",
+    cfg={"seed": 1},
+    state={"git": True, "commit": head, "dirty": True},
+    metrics={"val_acc": 0.10},
+    folder=runinfo.run_dir(pdir, "E001", 1),
+)
+runinfo.finish_run(
+    pdir,
+    "E001",
+    cfg={"seed": 2},
+    state={"git": True, "commit": head, "dirty": False},
+    metrics={"val_acc": 0.90},
+    folder=runinfo.run_dir(pdir, "E001", 2),
+)
 row = explog.read_rows(pdir / runinfo.LOG)[0]
 ```
 Actual:
@@ -124,6 +140,7 @@ Impact: Data loss and silent file corruption during merge conflict resolution. I
 Reproduction:
 ```python
 from dlnet.gitops import resolve
+
 # Merge conflict on `doc.rst` where `ours` has "Mine Title\n========\nmine\n"
 # and `theirs` has "Other Title\n========\nother\n":
 resolve.resolve_file(r, "doc.rst", "theirs")
@@ -146,10 +163,17 @@ Impact: A user or AI agent in sandbox mode who copies the shipped `tabular/sampl
 Reproduction:
 ```python
 from dlnet import mcp_tools
+
 svc = mcp_tools.Service(tmp_path, sandbox=True, default_wait=60)
-copied = svc.tool_example({"action": "copy", "example": "tabular/sample_classification"}, lambda *a: None, lambda: False)
-r1 = svc.tool_example({"action": "run", "path": copied["path"], "wait": 60}, lambda *a: None, lambda: False)
-r2 = svc.tool_example({"action": "run", "path": copied["path"], "wait": 60}, lambda *a: None, lambda: False)
+copied = svc.tool_example(
+    {"action": "copy", "example": "tabular/sample_classification"}, lambda *a: None, lambda: False
+)
+r1 = svc.tool_example(
+    {"action": "run", "path": copied["path"], "wait": 60}, lambda *a: None, lambda: False
+)
+r2 = svc.tool_example(
+    {"action": "run", "path": copied["path"], "wait": 60}, lambda *a: None, lambda: False
+)
 ```
 Actual:
 ```
@@ -171,6 +195,7 @@ Impact: When pushing a named branch `push(repo, branch="feat")` while checked ou
 Reproduction:
 ```python
 from dlnet.gitops import commit
+
 # On branch `main`, with `feat` pushed to `origin/feat` and 1 new local commit on `feat`:
 commit.push(r, branch="feat", check_first_push=False)
 ```
@@ -191,6 +216,7 @@ Impact: Running `dlnet version restore v1.0 --no-backup` (or `restore_version(r,
 Reproduction:
 ```python
 from dlnet.gitops import versions
+
 # Repo at v2 with uncommitted edits in README.md and no git user.name/user.email:
 versions.restore_version(r, "v1.0", backup=False)
 # Fails with GitError("Author identity unknown"), and README.md has been overwritten with v1.0!
@@ -214,6 +240,7 @@ Impact: Even when a user tracks large files (such as `*.pt` checkpoints) with Gi
 Reproduction:
 ```python
 from dlnet.gitops import check
+
 (r / ".gitattributes").write_text("*.pt filter=lfs diff=lfs merge=lfs -text\n")
 (r / "model.pt").write_bytes(b"x" * 2048)
 rep = check.check_project(r, max_bytes=1024, warn_bytes=512)
@@ -237,6 +264,7 @@ Impact:
 Reproduction:
 ```python
 from dlnet.project import promote, template
+
 pdir = Path(template.create_project("promo_study", tmp_path, git=True)["path"])
 # Promote lab1 at tmp_path/my-lab, then promote distinct lab2 at tmp_path/other/my_lab:
 r1 = promote.promote_lab(pdir, lab1)
@@ -262,7 +290,9 @@ Reproduction:
 # Start loopback HTTP server serving corrupt bytes on request 1 and valid bytes on request 2:
 prepare_data.fetch("test.bin", cache)  # raises SystemExit (hash mismatch), leaves cache/test.bin!
 # Server now returns valid bytes:
-prepare_data.fetch("test.bin", cache)  # still raises SystemExit because corrupt cache/test.bin is reused!
+prepare_data.fetch(
+    "test.bin", cache
+)  # still raises SystemExit because corrupt cache/test.bin is reused!
 ```
 Actual:
 ```
@@ -283,6 +313,7 @@ Impact: Any repository whose remote is a local folder path containing spaces (e.
 Reproduction:
 ```python
 from dlnet.gitops import repo, commit
+
 # git remote add origin "/tmp/my bare remote.git"
 print(repo.remotes(r))
 commit.push(r, check_first_push=False)
@@ -305,6 +336,7 @@ Impact: Even with `core.quotePath=false`, git still C-quotes filenames containin
 Reproduction:
 ```python
 from dlnet.gitops import resolve
+
 # Merge conflict on file named `my "quoted".txt`:
 confs = resolve.list_conflicts(r)
 resolve.resolve_file(r, confs[0], "mine")
@@ -327,6 +359,7 @@ Impact: When a user runs `dlnet git branch --op switch --name <typo> --stash` on
 Reproduction:
 ```python
 from dlnet.gitops import branch
+
 (r / "README.md").write_text("unsaved edits\n")
 branch.switch_branch(r, "nonexistent-branch", stash=True)  # raises GitError
 # README.md is now reverted to committed content and stash@{0} was created!
@@ -352,6 +385,7 @@ Impact:
 Reproduction:
 ```python
 from dlnet.notebook import sync
+
 # 1. Triple-quoted string containing `# %%`:
 cells = sync.parse_percent('# %%\ns = """\n# %%\nnot a cell\n"""\n# %% [raw]\nraw text\n')
 # 2. py_to_ipynb overwriting an existing .ipynb with saved outputs:
@@ -377,9 +411,12 @@ Impact:
 Reproduction:
 ```python
 from dlnet import mcp_tools
+
 svc = mcp_tools.Service(tmp_path)
 # 1. Run on .ipynb file:
-svc.tool_example({"action": "run", "path": "data/demo.ipynb", "wait": 5}, lambda *a: None, lambda: False)
+svc.tool_example(
+    {"action": "run", "path": "data/demo.ipynb", "wait": 5}, lambda *a: None, lambda: False
+)
 # 2. Import corrupt .mlx:
 svc.tool_example({"action": "import", "source": "data/corrupt.mlx"}, lambda *a: None, lambda: False)
 ```
@@ -403,6 +440,7 @@ Reproduction:
 import tomllib
 from pathlib import Path
 from dlnet.project import template
+
 res = template.create_project('my "quoted" study', tmp_path, git=False)
 tomllib.loads((Path(res["path"]) / "pyproject.toml").read_text())
 ```
@@ -425,6 +463,7 @@ Impact:
 Reproduction:
 ```python
 from dlnet.project import check, template
+
 # 1. Valid splits.json with explicit indices and fractions={}:
 check.check_all(pdir)  # -> {'ok': False, 'errors': [{'kind': 'splits_invalid', ...}]}
 # 2. Corrupt data/manifest.json or runs/E001/seed-1/run.json:
@@ -453,10 +492,11 @@ Reproduction:
 ```python
 import shutil
 from dlnet.gitops import worktrees
+
 wt1 = worktrees.add_worktree(r, "exp1")
 wt2 = worktrees.add_worktree(wt1["path"], "exp2")  # nested inside exp1!
 shutil.rmtree(wt1["path"])
-worktrees.remove_worktree(r, "exp1", force=True)   # fails with '/src/exp1' is not a working tree!
+worktrees.remove_worktree(r, "exp1", force=True)  # fails with '/src/exp1' is not a working tree!
 ```
 Actual:
 ```
@@ -478,6 +518,7 @@ Impact:
 Reproduction:
 ```python
 from dlnet import skills, skills_cli
+
 skills.parse("---\r\nname: demo\r\ndescription: hi\r\n---\r\nbody\r\n", "demo")
 # And with (dest / "dlnet-quickstart") created as a regular file:
 skills_cli.install(dest, force=True)
@@ -503,6 +544,7 @@ Reproduction:
 ```python
 from dlnet import projects_service
 from dlnet.gitops import project
+
 # Empty repo (git init, no commits), stage first.txt, open_project, then revert:
 projects_service.revert({"path": str(r), "file": "first.txt", "confirm": True})
 # Repo with a --no-ff merge commit at HEAD:
@@ -526,6 +568,7 @@ Impact: If a user adds a note or ASCII diagram line starting with `|` in the int
 Reproduction:
 ```python
 from dlnet.project import explog
+
 text = f"# Experiment log\n\n| note: see diagram\n\n{explog.HEADER}\n{explog.SEPARATOR}\n"
 explog.split(text)
 ```
@@ -547,6 +590,7 @@ Reproduction:
 ```python
 from dlnet.notebook import open_project
 from dlnet.gitops import check
+
 open_project.open_example("tabular/sample_classification", dest, git=True)
 check.check_project(dest)
 ```
@@ -567,6 +611,7 @@ Impact: Running `dlnet project new <existing-dir> --template bare` silently over
 Reproduction:
 ```python
 from dlnet.gitops import project
+
 (existing / ".gitignore").write_text("my_custom_secret_ignore/\n")
 (existing / "AGENTS.md").write_text("# My hand-written agent rules\n")
 project.new_project(existing, git_init=False)

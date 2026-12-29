@@ -119,6 +119,10 @@ def _ensure_git_identity(pdir: Path) -> None:
         run_git(pdir, ["config", "user.email", "dlnet@local"])
 
 
+def _same_text(path: Path, text: str) -> bool:
+    return path.is_file() and path.read_text(encoding="utf-8", errors="replace") == text
+
+
 def new_project(
     path: Path | str,
     name: str | None = None,
@@ -134,9 +138,10 @@ def new_project(
     """Create a new DLNet project folder with standard config, agent notes, and git branches.
 
     `agent_memory=False` skips `AGENTS.md` and `.agents/`; `lfs=False` skips `.gitattributes`;
-    `extra_files` (relative path -> text) are written before the first commit (templates)."""
+    `extra_files` (relative path -> text) are written before the first commit (templates). A folder
+    that has files already is taken as it is, but none of them is overwritten: `GitError` when one
+    of them has the name of a file the project needs."""
     pdir = Path(path).resolve()
-    pdir.mkdir(parents=True, exist_ok=True)
     proj_name = (name or pdir.name).strip()
     cfg = {
         "name": proj_name,
@@ -144,16 +149,28 @@ def new_project(
         "default_branch": default_branch,
         "work_branch": work_branch,
     }
-    (pdir / CONFIG_FILE).write_text(_dump_yaml(cfg), encoding="utf-8")
+    files = {CONFIG_FILE: _dump_yaml(cfg)}
     if agent_memory:
-        (pdir / "AGENTS.md").write_text(_DEFAULT_AGENTS_MD, encoding="utf-8")
-        agents_dir = pdir / ".agents"
-        agents_dir.mkdir(exist_ok=True)
-        (agents_dir / "README.md").write_text("Project memory for AI agents.\n", encoding="utf-8")
-    (pdir / ".gitignore").write_text("\n".join(REQUIRED_GITIGNORE) + "\n", encoding="utf-8")
+        files["AGENTS.md"] = _DEFAULT_AGENTS_MD
+        files[".agents/README.md"] = "Project memory for AI agents.\n"
+    files[".gitignore"] = "\n".join(REQUIRED_GITIGNORE) + "\n"
     if lfs:
-        (pdir / ".gitattributes").write_text(_DEFAULT_GITATTRIBUTES, encoding="utf-8")
-    for rel, text in (extra_files or {}).items():
+        files[".gitattributes"] = _DEFAULT_GITATTRIBUTES
+    files.update(extra_files or {})
+    clash = [
+        rel
+        for rel, text in files.items()
+        if os.path.lexists(pdir / rel) and not _same_text(pdir / rel, text)
+    ]
+    if clash:
+        raise GitError(
+            f"{pdir} already has {', '.join(clash)}, and a new project would overwrite "
+            f"{'it' if len(clash) == 1 else 'them'}; nothing was changed. Move "
+            f"{'it' if len(clash) == 1 else 'them'} away, or register the folder as it is with "
+            "`dlnet project open`"
+        )
+    for rel, text in files.items():
+        (pdir / rel).parent.mkdir(parents=True, exist_ok=True)
         (pdir / rel).write_text(text, encoding="utf-8")
 
     branch_now = ""

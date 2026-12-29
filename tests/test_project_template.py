@@ -83,7 +83,8 @@ def test_next_id_pads_and_continues():
         ),
         ("| ID | hypothesis | config | commit | data | result | mlflow | status |\n", "separator"),
         ("| ID | x |\n", "not a table|no table"),
-        ("|\n", "not a table row"),
+        ("|\n", "no table"),
+        (explog.HEADER + "\n" + explog.SEPARATOR + "\n| E001 | cut off\n", "not a table row"),
     ],
 )
 def test_malformed_logs_are_refused(tmp_path, text, message):
