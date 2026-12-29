@@ -2,6 +2,7 @@
 
 - Branch `Duy-Huan/hunt-a6-install`, from `origin/dev` 92a8715 (v2.19.1).
 - 17 findings: 0 critical, 1 high, 9 medium, 7 low. Two hunters: the first wrote 01-13, the second ran every test again, corrected severities and added 14-18. Number 06 is withdrawn (duplicate of BUG-291).
+- The tests below moved to `tests/test_regression.py` (section "BUG-302..317") with the fixes; the hunt file `test_a6-install.py` is deleted.
 - Tests: `qa/reports/2.19.1/hunt/test_a6-install.py`, run in `localhost/dlnet-dev`:
 
       23 failed in 11.15s
