@@ -13,6 +13,7 @@ import torch
 from . import clock, jsonsafe
 from .cli_util import EXIT_NO_CANDIDATE, CliError
 from .core import make_trainer
+from .objectives import BOUNDED
 
 
 def _new_trainer(cfg, data, seed, build_fn):
@@ -137,26 +138,59 @@ def _train_step(a, epochs, failures, log=print) -> bool:
     return True
 
 
-def sampling_noise(score: float, primary: str, n: int) -> float:
+def _class_noise(p: float, primary: str, y) -> float | None:
+    """`sampling_noise` of the metrics whose error is set by the size of the classes, from the labels
+    `y`; None when the labels do not have the classes (or the shape) the formula needs."""
+    y = np.asarray(y)
+    if primary == "balanced_accuracy" and y.ndim == 1:
+        c = np.unique(y, return_counts=True)[1]
+        return float((p * (1 - p) * np.sum(1 / c)) ** 0.5 / len(c))
+    if primary in ("auroc", "average_precision"):
+        pos = int((y > 0).sum())
+        neg = y.size - pos
+        if not pos or not neg:
+            return None
+        if primary == "average_precision":
+            return float((p * (1 - p) / pos) ** 0.5)
+        q1, q2 = p / (2 - p), 2 * p * p / (1 + p)
+        var = p * (1 - p) + (pos - 1) * (q1 - p * p) + (neg - 1) * (q2 - p * p)
+        return float((var / (pos * neg)) ** 0.5)
+    if primary == "f1_macro" and y.ndim == 2:
+        c = (y > 0).sum(0)
+        c = c[c > 0]  # a label that never occurs always adds 0 to the mean
+        if len(c):
+            f = min(p * y.shape[1] / len(c), 0.99)
+            return float((f * (1 - f) * (2 - f) * np.sum(1 / (2 * c))) ** 0.5 / y.shape[1])
+    return None
+
+
+def sampling_noise(score: float, primary: str, n: int, y=None) -> float:
     """Standard error of ONE validation score caused by the finite validation set.
 
-    accuracy-like metrics: binomial sqrt(p (1 - p) / n); RMSE: RMSE / sqrt(2 n) and MSE:
-    MSE sqrt(2 / n) (normal errors, delta method). With a single run per model this is the only
-    noise estimate there is: reporting +/- 0 would claim a precision the data does not have
+    `y`: the labels the score was measured on. The error of a metric that weighs the classes equally
+    is set by the rare class, not by the n samples (BUG-128), so with `y`:
+
+    * balanced accuracy: the mean of K independent binomial recalls, sqrt(sum_c p (1 - p) / n_c) / K
+      (stratified sampling). Only the mean recall is known here, so it stands for the recall of
+      every class; with equal classes this is the formula of the accuracy.
+    * AUROC: Hanley and McNeil (Radiology 143(1), 1982), with Q1 = A / (2 - A), Q2 = 2 A^2 / (1 + A).
+    * average precision: the binomial interval of Boyd, Eng and Page (ECML PKDD 2013),
+      sqrt(p (1 - p) / n_pos): n_pos bounds the number of distinct recall values.
+    * macro F1 of a multilabel target: the variance of one F1 in Takahashi et al. (Applied
+      Intelligence 52, 2022, Sec. 3.2, the diagonal terms) with as many false positives as false
+      negatives, F (1 - F) (2 - F) / (2 n_pos); the labels count as independent. Only the mean F1 is
+      known, so it stands for every label that occurs.
+
+    Without `y`, and for the other metrics in [0, 1]: binomial sqrt(p (1 - p) / n); RMSE:
+    RMSE / sqrt(2 n) and MSE: MSE sqrt(2 / n) (normal errors, delta method). With a single run
+    per model this is the only noise estimate there is: reporting +/- 0 would claim a precision the data does not have
     (audit S4). n = number of validation samples (images for dense tasks: pixels are correlated).
     """
     n = max(int(n), 1)
-    if primary in (
-        "accuracy",
-        "balanced_accuracy",
-        "miou",
-        "kappa",
-        "f1_macro",
-        "auroc",
-        "average_precision",
-    ):
+    if primary in BOUNDED:
         p = min(max(score, 0.01), 0.99)
-        return float((p * (1 - p) / n) ** 0.5)
+        noise = None if y is None else _class_noise(p, primary, y)
+        return float((p * (1 - p) / n) ** 0.5) if noise is None else noise
     if primary == "neg_rmse":
         return float(abs(score) / (2 * n) ** 0.5)
     if primary == "neg_mse":
@@ -169,8 +203,9 @@ def sampling_noise(score: float, primary: str, n: int) -> float:
 def annotate_noise(results, data):
     """r["val_noise"] = the larger of the seed/split std and the validation sampling error."""
     n, primary = len(data["yva"]), data["primary"]
+    labels = data.get("y_raw", {}).get("va")
     for r in results:
-        sn = sampling_noise(r["val_mean"], primary, n)
+        sn = sampling_noise(r["val_mean"], primary, n, labels)
         r["val_noise"] = max(r["val_std"], sn)
         r["noise_source"] = (
             "runs" if r["n_seeds"] > 1 and r["val_std"] >= sn else "validation sampling"
@@ -238,14 +273,34 @@ def interleave(cands):
     return out
 
 
+def _digest(h, a) -> None:
+    """Feed an array, a tensor or a lazy store (hsi_data.PatchStore: the tensors it cuts from) to `h`."""
+    if isinstance(a, torch.Tensor):
+        a = a.detach().cpu().numpy()
+    if not isinstance(a, np.ndarray):
+        for name, part in sorted(vars(a).items()):
+            h.update(name.encode())
+            _digest(h, np.asarray(part) if np.isscalar(part) else part)
+        return
+    h.update(f"{a.dtype}{a.shape}".encode())
+    flat = np.ascontiguousarray(a).reshape(-1)
+    for i in range(0, len(flat), 2**24):  # in pieces: no second copy of a large image set
+        h.update(flat[i : i + 2**24].tobytes())
+
+
 class RunCache:
     """On-disk cache of from-scratch runs, so a repeated or interrupted command resumes.
 
-    Key = DLNet version + config + fingerprint of the split (train/val arrays) + seed + epochs +
+    Key = DLNet version + config + fingerprint of the split (what the network reads and is scored on
+    in train, validation and test, BUG-126) + seed + epochs +
     everything the Trainer reads from globals (recipe, AMP, device), so a re-run with another
     --recipe / --amp / --device trains again instead of returning old scores.
     Only stage-2 runs and the hyperparameter check use it; successive halving keeps its trainers
     in memory and is repeated on a re-run.
+
+    With an epoch budget a run stored by an EARLIER command still counts its epochs, once
+    (`owed`): it saves the time, but the later stages must not get more budget than they had the
+    first time, or the same command would give another leaderboard (BUG-129).
     """
 
     def __init__(self, path):
@@ -254,6 +309,7 @@ class RunCache:
             self.d = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             self.d = {}
+        self.earlier = set(self.d)
         self.loaded = len(self.d)  # entries of an earlier run of this folder (`dlnet pack` asks)
 
     @staticmethod
@@ -262,8 +318,11 @@ class RunCache:
 
         if "_fingerprint" not in data:
             h = hashlib.sha1()
-            for a in (data["Xnp"]["tr"], data["y_raw"]["tr"], data["y_raw"]["va"]):
-                h.update(np.ascontiguousarray(a).tobytes())
+            for k in ("tr", "va", "te"):
+                for a in (data.get("X" + k), data.get("y" + k), data.get("y_raw", {}).get(k)):
+                    if a is not None:
+                        _digest(h, a)
+            h.update(repr([data.get(k) for k in ("task", "primary", "y_mean", "y_std")]).encode())
             data["_fingerprint"] = h.hexdigest()
         env = [core.RECIPE, core.AMP, core.DEVICE, "adamw"]  # what Trainer reads from globals
         blob = json.dumps(
@@ -276,8 +335,18 @@ class RunCache:
             self.hits += 1
         return self.d.get(key)
 
+    def owed(self, key, epochs) -> float:
+        """Budget epochs of the stored run `key`: 0 on a time budget and for a run of this command."""
+        if clock.mode() != "work" or key not in self.earlier:
+            return 0.0
+        return float(self.d[key].get("spent", epochs))
+
+    def paid(self, key) -> None:
+        self.earlier.discard(key)
+
     def put(self, key, value):
         self.d[key] = value
+        self.paid(key)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(jsonsafe.dumps(self.d), encoding="utf-8")
@@ -309,7 +378,7 @@ def eval_runs(
     `first` is an already trained seed-0 trainer on folds[0], reused as run 0.
     `cache` (RunCache) returns stored results of identical runs instead of training again.
     `run_cost`: predicted cost of one run on the budget clock; a run that would end after
-    `deadline` is not started (cached runs are always used: they cost nothing).
+    `deadline` is not started (cached runs cost nothing, except `RunCache.owed`).
     Runs that raise or end with a non-finite validation score are skipped; each is appended to
     `failed` (a list, when given) as {"run", "error"}, so the caller can report it. `ran` (a list,
     when given) gets the index of every run that is in the scores: a skipped run leaves a gap.
@@ -322,18 +391,24 @@ def eval_runs(
         fold = folds[i % len(folds)]
         key = cache and RunCache.key(cfg, fold, i, epochs)
         hit = cache.get(key) if cache and t is None else None
-        if hit is None and vals and not clock.fits(0.0 if t else run_cost, deadline):
+        owed = cache.owed(key, epochs) if hit is not None else 0.0
+        if (hit is None or owed) and vals and not clock.fits(0.0 if t else run_cost, deadline):
             break
+        if owed:
+            clock.spend(owed)
+            cache.paid(key)
         if hit is None:
             try:
                 if t is None:
                     t = _new_trainer(cfg, fold, i, build_fn)
                     t.fit(epochs)
+                before = clock.epochs()  # scoring costs something for a diffusion model
                 hit = {
                     "val": t.evaluate("va")["score"],
                     "test": t.evaluate("te"),
                     "secs": t.seconds,
                 }
+                hit["spent"] = epochs + clock.epochs() - before
             except Exception as e:  # noqa: BLE001  a failed run is skipped and recorded (audit R9)
                 _note_failure(failed, i, f"{type(e).__name__}: {str(e)[:200]}")
                 continue
@@ -594,6 +669,9 @@ def _bracket_rungs(alive, rungs, unit, deadline, done, first_rung, pace, failure
     return alive
 
 
+HYPERBAND_RUNGS = (4, 12, 36)  # the epochs of the most aggressive bracket (R=36, eta=3, unit=4)
+
+
 def run_hyperband(
     data, cands, deadline, topk, build_fn, R=36, eta=3, unit=4, seeds=3, log=print, folds=None,
     cache=None, trace=None, rank=None, rung_score="val", order=None, observe=None,
@@ -841,6 +919,8 @@ def compare_diffusion(results, trace, folds, build_fn, deadline, runs=3, cache=N
                paired_test_psnr=stats.paired([td_by[i]["psnr"] for i in common], [tb_by[i]["psnr"] for i in common]))  # fmt: skip
     if n < 3:
         verdict = "indicative only: fewer than 3 runs"
+    elif not math.isfinite(dv + dt):
+        verdict = "not reliable: a score is not finite"
     elif dv > nv and dt > nt:
         verdict = "diffusion better"
     elif dv < -nv and dt < -nt:

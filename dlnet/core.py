@@ -116,7 +116,7 @@ def load_csv(path: str, target: str, warnings: list | None = None):
     X = X.apply(pd.to_numeric, errors="coerce").astype("float32")
     # Missing features stay NaN here; prepare() imputes with TRAIN medians (no test leakage).
     # An infinite cell is a missing value too: it would poison scalers and distances downstream.
-    inf = np.isinf(X.to_numpy(dtype=np.float32))
+    inf = _no_number(X.to_numpy(dtype=np.float32))
     for j in np.flatnonzero(inf.any(axis=0)):
         warn(
             f"column {X.columns[j]!r} has {int(inf[:, j].sum())} infinite value(s); "
@@ -124,6 +124,12 @@ def load_csv(path: str, target: str, warnings: list | None = None):
         )
     X = X.mask(inf)
     return X.to_numpy(dtype=np.float32), y, list(X.columns)
+
+
+def _no_number(X: np.ndarray) -> np.ndarray:
+    """Cells that are infinite, or +/-3.4028235e38: the largest float32, which raster files write where
+    there is no data. It becomes infinite as soon as a column is scaled (BUG-130)."""
+    return np.abs(X) >= np.finfo(np.float32).max
 
 
 def table_format(path) -> dict:
@@ -211,7 +217,7 @@ def load_features(path: str, columns: list, target: str | None = None) -> np.nda
         known = {name[len(base) + 1 :] for name, of in owner.items() if of == base}
         if new := sorted(set(df[base].dropna()) - known):
             print(f"[load] column {base!r}: the training data did not have {new[:10]}")
-    X[np.isinf(X)] = np.nan  # as in load_csv
+    X[_no_number(X)] = np.nan  # as in load_csv
     return X
 
 
@@ -346,6 +352,17 @@ LEFT_OUT = (
 )
 
 
+def _std(X: np.ndarray, axis, mean: np.ndarray) -> np.ndarray:
+    """Standard deviation in float64 around `mean` (float64, kept dimensions), a block of rows at a
+    time: `X.std(dtype=np.float64)` makes a float64 copy of a whole image set."""
+    axes = tuple(range(X.ndim)) if axis is None else axis if isinstance(axis, tuple) else (axis,)
+    step = max(1, 2**22 * len(X) // max(X.size, 1)) if 0 in axes else max(len(X), 1)
+    total = np.zeros(mean.shape)
+    for i in range(0, len(X), step):
+        total += np.square(X[i : i + step] - mean).sum(axis=axes, keepdims=True)
+    return np.sqrt(total / math.prod(X.shape[a] for a in axes))
+
+
 def spread(X: np.ndarray, axis=0, keepdims: bool = False, constant: float = 1.0) -> np.ndarray:
     """Standard deviation of the TRAINING values: the divisor of a standardised input.
 
@@ -353,14 +370,18 @@ def spread(X: np.ndarray, axis=0, keepdims: bool = False, constant: float = 1.0)
     or a value that only other rows have became an input of a million, and one such row ruined the score
     of every network (BUG-095). It gets `constant`: 1 keeps the unit of the data (the rule of
     scikit-learn's StandardScaler). Rounding noise around a constant counts as no change. The 1e-6 is
-    not added to a small deviation: a column in farad or metre (1e-9) vanished behind it (BUG-096)."""
-    sd = X.std(axis=axis, keepdims=keepdims)
+    not added to a small deviation: a column in farad or metre (1e-9) vanished behind it (BUG-096).
+    The sums run in float64: numpy adds the rows of a float32 table one by one in float32, and from
+    about 100000 rows on a column with a large level had a wrong mean and deviation (BUG-143)."""
+    kind = X.dtype if X.dtype.kind == "f" else np.dtype(np.float64)
+    mean = X.mean(axis=axis, keepdims=True, dtype=np.float64)
+    sd, mean = _std(X, axis, mean), np.abs(mean)
+    if not keepdims:
+        sd, mean = (a.squeeze(axis) for a in (sd, mean))
     still = X.max(axis=axis, keepdims=keepdims) == X.min(axis=axis, keepdims=keepdims)
-    still = still | (
-        sd <= 8 * np.finfo(sd.dtype).eps * np.abs(X.mean(axis=axis, keepdims=keepdims))
-    )
+    still = still | (sd <= 8 * np.finfo(kind).eps * mean)
     sd = np.where(sd < 1e-3, sd, sd + 1e-6)
-    return np.where(still, np.asarray(constant, dtype=sd.dtype), sd)
+    return np.where(still, constant, sd).astype(kind)
 
 
 def target_note(d: dict) -> str | None:
@@ -394,10 +415,21 @@ def prepare(X, y, task: str, seed: int = 0) -> dict:
     X[bad] = np.take(med, np.nonzero(bad)[1])
     # nothing can be learned from a column that never changes in the training rows: it is left out, as
     # the linear models and the trees of the reference do
-    mu, sd = X[tr].mean(0), spread(X[tr], constant=LEFT_OUT)
-    Xs = ((X - mu) / sd).astype(np.float32)
+    mu = X[tr].mean(0, dtype=np.float64).astype(np.float32)  # float64: see `spread` (BUG-143)
+    sd = spread(X[tr], constant=LEFT_OUT)
+    with np.errstate(over="ignore"):
+        Xs = ((X - mu) / sd).astype(np.float32)
+    over = ~np.isfinite(Xs)  # a number so large that it is infinite in the unit of the column
+    Xs[over] = np.take((med - mu) / sd, np.nonzero(over)[1])
     d = {"task": task, "classes": classes, "in_dim": X.shape[1], "seed": seed,
          "preprocess": {"type": "table", "median": med, "mean": mu, "std": sd}}  # fmt: skip
+    if over.any():
+        note = (
+            f"{int(over.sum())} value(s) are too large for the scale of their column in the "
+            "training rows; those are treated as missing"
+        )
+        d["warnings"] = [note]
+        print(f"[load] {note}")
     if task == "multilabel":
         d["y_raw"] = {k: y[i].astype(np.int64) for k, i in zip(("tr", "va", "te"), (tr, va, te))}
         d["out_dim"] = y.shape[1]
@@ -405,12 +437,14 @@ def prepare(X, y, task: str, seed: int = 0) -> dict:
     elif task == "regression":
         d["y_raw"] = {k: y[i] for k, i in zip(("tr", "va", "te"), (tr, va, te))}
         if y.ndim == 2 and y.shape[1] > 1:  # multi-output: each target standardised on its own
-            d["y_mean"], d["y_std"] = y[tr].mean(0).tolist(), spread(y[tr]).tolist()
+            d["y_mean"] = y[tr].mean(0, dtype=np.float64).tolist()
+            d["y_std"] = spread(y[tr]).tolist()
             d["out_dim"] = y.shape[1]
         else:
             y = y.reshape(len(y))
             d["y_raw"] = {k: y[i] for k, i in zip(("tr", "va", "te"), (tr, va, te))}
-            d["y_mean"], d["y_std"] = float(y[tr].mean()), float(spread(y[tr]))
+            d["y_mean"] = float(y[tr].mean(dtype=np.float64))
+            d["y_std"] = float(spread(y[tr]))
             d["out_dim"] = 1
         yt = ((y - np.asarray(d["y_mean"])) / np.asarray(d["y_std"])).astype(np.float32)
     else:
@@ -422,9 +456,12 @@ def prepare(X, y, task: str, seed: int = 0) -> dict:
         d["y" + k] = torch.from_numpy(yt[i])
     d["Xnp"] = {k: Xs[i] for k, i in zip(("tr", "va", "te"), (tr, va, te))}
     d["split"] = {"unit": "row", "train": tr, "val": va, "test": te}
-    balance = (
-        np.bincount(y[tr]).min() / np.bincount(y[tr]).max() if task == "classification" else 1.0
-    )
+    balance = 1.0
+    if (
+        task == "classification"
+    ):  # minlength: a class without training rows counts, whatever its code
+        counts = np.bincount(y[tr], minlength=len(classes))
+        balance = counts.min() / counts.max()
     d["primary"] = (
         "neg_rmse"
         if task == "regression"
@@ -466,7 +503,9 @@ def sr_metrics(y_true, y_pred, scale: int = 1) -> dict:
 
 def anomaly_metrics(y_true, score, primary: str = "auroc") -> dict:
     """AUROC (rank statistic, ties count half: Mann-Whitney U / (n_pos n_neg)) and average
-    precision of the scores against 0/1 labels."""
+    precision of the scores against 0/1 labels: sum over the distinct scores of the recall gained there
+    times the precision there, so equal scores count together, whatever the order of the rows (as
+    scikit-learn's average_precision_score)."""
     y, s = np.asarray(y_true).astype(bool), np.asarray(score, dtype=np.float64)
     if not np.isfinite(s).all():
         return {"auroc": float("nan"), "average_precision": float("nan"), "score": float("nan")}
@@ -474,9 +513,10 @@ def anomaly_metrics(y_true, score, primary: str = "auroc") -> dict:
     _, inv, counts = np.unique(s, return_inverse=True, return_counts=True)
     ranks = (np.cumsum(counts) - (counts - 1) / 2)[inv.ravel()]  # 1-based, ties share the mean rank
     auroc = float((ranks[y].sum() - n1 * (n1 + 1) / 2) / (n1 * n0))
-    order = np.argsort(-s, kind="stable")
-    hits = y[order]
-    precision = np.cumsum(hits) / np.arange(1, len(y) + 1)
+    hits = np.bincount(inv.ravel(), weights=y)[
+        ::-1
+    ]  # anomalies at each distinct score, highest first
+    precision = np.cumsum(hits) / np.cumsum(counts[::-1])
     ap = float((precision * hits).sum() / n1)
     m = {"auroc": auroc, "average_precision": ap}
     m["score"] = m[primary]
@@ -488,7 +528,8 @@ def compute_metrics(y_true, y_pred, task: str, primary: str, scale: int = 1) -> 
         return sr_metrics(y_true, y_pred, scale)
     if task == "regression":
         rmse = float(np.sqrt(np.mean((y_true - y_pred) ** 2)))
-        t2 = y_true.reshape(len(y_true), -1)  # several outputs: the mean of each output's R2
+        # several outputs: the mean of each output's R2; float64: the sums run over the rows (BUG-143)
+        t2 = y_true.reshape(len(y_true), -1).astype(np.float64)
         r2 = float(
             np.mean(
                 1
@@ -857,9 +898,9 @@ class Trainer:
                 outs.append(self.model(self.batch_of(X, torch.arange(i, min(i + step, len(X))))))
         out = torch.cat([o.float().cpu() for o in outs])
         d = self.data
-        if not torch.isfinite(out).all():
-            self.last_pred = None
-            return {d["primary"]: float("nan"), "score": float("nan")}
+        diverged = not torch.isfinite(out).all()
+        if diverged:  # only the names of the metrics are used below
+            out = torch.zeros_like(out)
         if d["task"] in ("reconstruction", "super_resolution"):
             pred = out.numpy()
         elif d["task"] == "regression":
@@ -870,8 +911,9 @@ class Trainer:
             pred = ((out - X.float().cpu()) ** 2).flatten(1).mean(1).numpy()
         else:
             pred = out.argmax(1).numpy()
-        self.last_pred = pred  # `report_final` derives the per-class accuracies from it
-        return compute_metrics(d["y_raw"][split], pred, d["task"], d["primary"], d.get("scale", 1))
+        self.last_pred = None if diverged else pred  # `report_final`: the per-class accuracies
+        m = compute_metrics(d["y_raw"][split], pred, d["task"], d["primary"], d.get("scale", 1))
+        return dict.fromkeys(m, math.nan) if diverged else m
 
 
 def make_trainer(cfg: dict, model, data, seed=0, fresh=False, **kw) -> Trainer:
@@ -956,6 +998,8 @@ def train_full(
                 s["history"],
                 s["epoch"],
             )
+            if s.get("scaler"):  # float16: the loss scale the run had settled at (BUG-165)
+                tr.scaler.load_state_dict(s["scaler"])
             if "ema" in s:  # the averaged weights of a diffusion model
                 tr.ema.load_state_dict(s["ema"])
             if (
@@ -984,7 +1028,7 @@ def train_full(
             if e == 0 or late or (e + 1) % every == 0 or e + 1 == epochs:  # BUG-051
                 state = {"model": model.state_dict(), "opt": tr.opt.state_dict(), "sched": sched.state_dict(),
                          "best": best, "best_state": best_state, "history": tr.history, "epoch": e + 1,
-                         "rng": _get_rng(tr)}  # fmt: skip
+                         "rng": _get_rng(tr), "scaler": tr.scaler.state_dict()}  # fmt: skip
                 if hasattr(tr, "ema"):
                     state["ema"] = tr.ema.state_dict()
                 torch.save(state, track / "last.pt.tmp")

@@ -105,7 +105,7 @@ class TabularPlugin(DomainPlugin):
         X, y, cols = core.load_csv(args.data, args.target, warns)
         task, notes = pick_task(y, args)
         d = core.prepare(X, y, task, seed=args.seed)
-        d["warnings"] = warns + notes
+        d["warnings"] = warns + d.get("warnings", []) + notes
         d["preprocess"].update(columns=cols, target=args.target)
         return d
 

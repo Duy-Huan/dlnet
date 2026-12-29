@@ -14,14 +14,22 @@ Plain numbers and strings only: a profile never holds raw data.
 
 from __future__ import annotations
 
-ABSOLUTE = ("accuracy", "balanced_accuracy", "miou", "kappa")  # binomial: worst case at p = 0.5
+from .objectives import BOUNDED
+
+BY_CLASS = ("balanced_accuracy", "f1_macro", "auroc", "average_precision")  # set by the rare class
 RELATIVE = ("rmse", "neg_rmse", "mse", "neg_mse")  # a fraction of the score itself
 
 
-def _noise(metric: str, n_val: int) -> dict:
+def _noise(metric: str, n_val: int, labels=None) -> dict:
+    """`labels`: the validation labels, for the metrics whose error depends on the class sizes."""
     from .search import sampling_noise
 
-    if metric in ABSOLUTE:
+    if metric in BY_CLASS and labels is not None:
+        return {
+            "val_sampling_noise": round(sampling_noise(0.5, metric, n_val, labels), 5),
+            "basis": "standard error of one validation score of 0.5, from the class sizes",
+        }
+    if metric in BOUNDED:  # worst case at p = 0.5
         return {
             "val_sampling_noise": round(sampling_noise(0.5, "accuracy", n_val), 5),
             "basis": "binomial standard error of one validation score, worst case p = 0.5",
@@ -51,5 +59,8 @@ def fields(plugin, data: dict, prof: dict) -> dict:
         "independent_unit": plugin.split_unit,
         "size": size,
         "structure": {"modality": plugin.name, "shape": [int(v) for v in shape]},
-        "noise_estimate": {**_noise(metric, size["n_val"]), "n_val": size["n_val"]},
+        "noise_estimate": {
+            **_noise(metric, size["n_val"], data.get("y_raw", {}).get("va")),
+            "n_val": size["n_val"],
+        },
     }
