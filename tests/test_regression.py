@@ -17955,3 +17955,55 @@ def test_bug_324_probes_start_in_a_folder_nobody_writes(monkeypatch):
 
     code, out = envsetup._run([sys.executable, "-c", "import os; print(os.getcwd())"])
     assert code == 0 and Path(out.strip()) == Path(Path.cwd().anchor)
+
+
+# ------------------------------------------------------------- corners of the fixes for 2.19.2
+
+
+def test_bug_155_a_merge_that_cannot_archive_changes_nothing(lab_home, tmp_path, monkeypatch):
+    """The disk is full before the runs are archived: nothing to take back, `main` stays."""
+    import exp_gate_fixtures as G
+
+    from dlnet import exp
+    from dlnet.exp import landing
+
+    root = G.make_project(tmp_path)
+    exp_id, _ = G.make_exp(root)
+    before = G.git(root, "rev-parse", "main")
+
+    def full(*_args):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(landing, "archive_runs", full)
+    with pytest.raises(OSError, match="No space left"):
+        exp.merge(root, exp_id, exp.Options())
+    assert G.git(root, "rev-parse", "main") == before
+
+
+def test_bug_207_an_isinstance_check_against_a_stub_names_it(tmp_path, monkeypatch):
+    """`isinstance(x, SomeStub)` in the forward pass is a use of the stub as well."""
+    from dlnet import paper
+
+    (tmp_path / "m.py").write_text(
+        "from torch import nn\nfrom fake_isi_pkg import Special\n"
+        "class Net(nn.Module):\n    def forward(self, x):\n"
+        "        return x if isinstance(x, Special) else -x\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delitem(sys.modules, "fake_isi_pkg", raising=False)
+    off = {"repo": "r", "commit": "c", "stub_modules": ["fake_isi_pkg"], "entry": "m.py:Net"}
+    _, run = paper.official_model({"paper": {"name": "Isi"}, "official": off}, tmp_path)
+    with pytest.raises(RuntimeError, match=r"fake_isi_pkg\.Special"):
+        run(torch.ones(1, 4))
+
+
+def test_bug_277_a_registry_row_without_a_path_and_a_folder_without_code(tmp_path):
+    from dlnet.notebook import catalog
+
+    _pk_put(tmp_path / "examples" / "mine" / "example.py", "print(1)\n")
+    row = {"field": "f", "topic": "t"}
+    rows = [{**row, "relpath": 3}, {**row}, {**row, "relpath": "examples/mine"}]
+    _pk_put(catalog._registry_path(tmp_path), json.dumps({"examples": rows}))
+    assert [e.path.name for e in catalog._load_workspace_entries(tmp_path)] == ["mine"]
+    (tmp_path / "empty").mkdir()
+    assert catalog.shipped_example_for(tmp_path / "empty") is None
