@@ -33,8 +33,36 @@ Impact: When a user logged into Google Colab starts a new trial or a new sweep o
 Reproduction:
 Call `mcp_tools.Service.call` with the exact payloads sent by `lab.js:146` (`dlnet_train`) and `lab_sweeps.js:86` (`dlnet_sweep`):
 ```python
-svc.call("dlnet_train", {"package": "runs/r1/top1_mlp", "data": "data/x.csv", "target": "y", "promote": False, "backend": "colab", "gpu": "T4", "wait": 0})
-svc.call("dlnet_sweep", {"action": "start", "packages": ["runs/r1/top1_mlp"], "data": "data/x.csv", "target": "y", "space": "lr=0.01", "mode": "grid", "n": 8, "seeds": 1, "backends": ["colab"], "gpu": "T4", "hours_each": 0.25, "local_slots": 1, "promote_best": False})
+svc.call(
+    "dlnet_train",
+    {
+        "package": "runs/r1/top1_mlp",
+        "data": "data/x.csv",
+        "target": "y",
+        "promote": False,
+        "backend": "colab",
+        "gpu": "T4",
+        "wait": 0,
+    },
+)
+svc.call(
+    "dlnet_sweep",
+    {
+        "action": "start",
+        "packages": ["runs/r1/top1_mlp"],
+        "data": "data/x.csv",
+        "target": "y",
+        "space": "lr=0.01",
+        "mode": "grid",
+        "n": 8,
+        "seeds": 1,
+        "backends": ["colab"],
+        "gpu": "T4",
+        "hours_each": 0.25,
+        "local_slots": 1,
+        "promote_best": False,
+    },
+)
 ```
 Also covered by `qa/reports/2.19.1/hunt/test_a4-ui.py::test_a4_ui_02_colab_trial_and_sweep_ui_sends_upload_confirmation`.
 Actual:
@@ -71,8 +99,23 @@ Impact: In `approve_safe` and `accept_edits` permission modes, Claude is granted
 Reproduction:
 ```python
 from dlnet.chat import runner, mcp_wiring
-w = mcp_wiring.Wiring("claude", args=["--mcp-config", "/tmp/m.json"], allowed_tools=["mcp__dlnet__dlnet_info"], wired=True)
-argv = runner.build_commands("claude", "hi", session_uid="0"*32, model=None, permission="accept_edits", effort=None, native_id="", wiring=w)[0]
+
+w = mcp_wiring.Wiring(
+    "claude",
+    args=["--mcp-config", "/tmp/m.json"],
+    allowed_tools=["mcp__dlnet__dlnet_info"],
+    wired=True,
+)
+argv = runner.build_commands(
+    "claude",
+    "hi",
+    session_uid="0" * 32,
+    model=None,
+    permission="accept_edits",
+    effort=None,
+    native_id="",
+    wiring=w,
+)[0]
 print(argv[argv.index("--tools") + 1])
 print(argv[argv.index("--disallowedTools") + 1])
 ```
@@ -95,7 +138,16 @@ Impact: On the Commands page (`#/toolbox/commands/mlflow`), the `--model / --no-
 Reproduction:
 ```python
 from dlnet import cli_schema
-print(next(o for c in cli_schema.commands() if c["name"] == "mlflow" for o in c["options"] if o["dest"] == "model"))
+
+print(
+    next(
+        o
+        for c in cli_schema.commands()
+        if c["name"] == "mlflow"
+        for o in c["options"]
+        if o["dest"] == "model"
+    )
+)
 cli_schema.argv("mlflow", {"action": "set", "model": True})
 ```
 And in headless Chrome at `#/toolbox/commands/mlflow`, inspect the rendered field for `model`.
