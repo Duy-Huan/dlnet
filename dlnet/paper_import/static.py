@@ -7,7 +7,7 @@ from torch import nn
 
 from .errors import ImportUnsupported
 from .layers import ACT_MODULES, SKIP_MODULES, _module
-from .tables import _arg, _const, _fname, _has_tensor
+from .tables import _arg, _bind, _const, _fname, _has_tensor
 
 
 class _Resolved:
@@ -32,12 +32,15 @@ class _Resolved:
         return f"<{self.name}>"
 
 
-def _static_nodes(graph, vals=None, batch=None) -> set:
+def _static_nodes(graph, vals=None, batch=None, grown=None) -> set:
     """Nodes computed from the network's own tensors and constants only (no path from the input's
     values). Sizes read from the input's shape do not count as a path: the card is written for the
     input size of the import run. A tensor made from sizes alone (arange, a grid, ...) is static
-    unless its first axis is the batch (zeros(B, ...) is filled per batch by the card)."""
-    vals = vals or {}
+    unless its first axis is the batch (zeros(B, ...) is filled per batch by the card).
+
+    `grown`: {node: first size} of a run with one more sample. It tells torch.ones(2, 8) from
+    torch.ones(B, 8) when B is 2; without it, a first axis as long as the batch is the batch."""
+    vals, grown = vals or {}, grown or {}
 
     def is_t(d):
         return _has_tensor(vals.get(d.name))
@@ -51,16 +54,17 @@ def _static_nodes(graph, vals=None, batch=None) -> set:
             torch.fx.node.map_arg((n.args, n.kwargs), deps.append)
             tdeps = [d for d in deps if d.op == "get_attr" or not vals or is_t(d)]
             v = vals.get(n.name)
-            batch_sized = (  # cls_token.expand(B, -1, -1): a size read from the input makes it per batch
-                len(tdeps) < len(deps)
-                and isinstance(v, torch.Tensor)
-                and v.dim() > 0
-                and v.shape[0] == batch
-            )
+            batch_sized = isinstance(v, torch.Tensor) and v.dim() > 0 and v.shape[0] == batch
+            if n.name in grown:
+                batch_sized = batch_sized and grown[n.name] != batch
+            elif (
+                tdeps
+            ):  # cls_token.expand(B, -1, -1): a size read from the input makes it per batch
+                batch_sized = batch_sized and len(tdeps) < len(deps)
             if tdeps and all(d.name in out for d in tdeps) and not batch_sized:
                 out.add(n.name)
             elif (vals and n.op != "call_module" and not tdeps and isinstance(v, torch.Tensor)
-                  and (v.dim() == 0 or batch is None or v.shape[0] != batch)):  # fmt: skip
+                  and not batch_sized):  # fmt: skip
                 out.add(n.name)  # a constant made from sizes
     return out
 
@@ -111,19 +115,20 @@ def _static_program(node, mods, vals, params, buffers, src_fn, learned=None):
         return pos[a.name]
 
     def step(n, op_, ins, **kw):
+        if any(isinstance(v, torch.fx.Node) for v in kw.values()):
+            raise ImportUnsupported(f"{n.name}: {op_} with a tensor as an option on the weights")
         program.append({"op": op_, "in": [ref_of(a) for a in ins], **kw})
         pos[n.name] = base + len(program) - 1
 
-    def c(a):  # a size computed in the graph (from a shape): its value in the import run
-        if isinstance(a, torch.fx.Node):
-            return vals[a.name]
-        if isinstance(a, tuple | list):
-            return type(a)(c(x) for x in a)
-        return a
-
+    for n in weights:
+        if vals[n.name].dim() == 0:  # written with shape [1] (a param needs an axis): read as ()
+            step(n, "item", [n], index=[0])
     for n in order:
         if n.op == "get_attr":
             continue
+        n = _Resolved(n, vals)  # sizes computed in the graph -> their values in the import run
+        if n.op != "call_module":
+            _bind(n, vals)
         f = _fname(n)
         v = vals[n.name]  # (sizes, devices and dtypes read from a tensor are not in `order`)
         a0 = n.args[0] if n.args else None
@@ -162,10 +167,8 @@ def _static_program(node, mods, vals, params, buffers, src_fn, learned=None):
                 step(n, "index", [a0, idx])
             else:
                 idx = idx if isinstance(idx, tuple) else (idx,)
-                # sizes computed from shapes (ints) are values; tensors index by an input of the step
-                idx = tuple(c(i) if isinstance(i, torch.fx.Node) and not _has_tensor(vals.get(i.name))
-                            else slice(*(int(c(q)) if q is not None else None for q in (i.start, i.stop, i.step)))
-                            if isinstance(i, slice) else i for i in idx)  # fmt: skip
+                if any(isinstance(i, list | tuple | bool) for i in idx):
+                    raise ImportUnsupported(f"{n.name}: index {list(idx)} on the weights")
                 tens_ix = [i for i in idx if isinstance(i, torch.fx.Node)]
                 spec = [{"t": 1 + tens_ix.index(i)} if isinstance(i, torch.fx.Node) else None if i is None
                         else "..." if i is Ellipsis else [i.start, i.stop, i.step] if isinstance(i, slice)
@@ -187,10 +190,10 @@ def _static_program(node, mods, vals, params, buffers, src_fn, learned=None):
             order_ = (
                 n.args[1]
                 if len(n.args) == 2 and isinstance(n.args[1], tuple | list)
-                else n.args[1:]
+                else n.args[1:] or n.kwargs["dims"]
             )
             step(n, "permute", [a0], order=[int(d) for d in order_])
-        elif f == "transpose":
+        elif f in ("transpose", "swapaxes"):
             step(n, "transpose", [a0], a=int(n.args[1]), b=int(n.args[2]))
         elif f == "unsqueeze":
             step(n, "unsqueeze", [a0], axis=int(_arg(n, 1, "dim")))
@@ -207,24 +210,24 @@ def _static_program(node, mods, vals, params, buffers, src_fn, learned=None):
         elif f in ("expand", "expand_as"):
             step(n, "expand", [a0], shape=list(v.shape))
         elif f in ("repeat", "tile"):
-            reps = [int(c(r)) for r in (n.args[1] if len(n.args) == 2 and isinstance(n.args[1], tuple | list)
+            reps = [int(r) for r in (n.args[1] if len(n.args) == 2 and isinstance(n.args[1], tuple | list)
                                         else n.args[1:])]  # fmt: skip
             src_rank = vals[a0.name].dim()
             reps = [1] * (src_rank - len(reps)) + reps if f == "tile" else reps
             step(n, "tile", [a0], reps=reps)
         elif f == "repeat_interleave":
-            reps, d = c(_arg(n, 1, "repeats")), _arg(n, 2, "dim")
+            reps, d = _arg(n, 1, "repeats"), _arg(n, 2, "dim")
             if not isinstance(reps, int) or d is None:
                 raise ImportUnsupported(
                     f"{n.name}: repeat_interleave with tensor repeats or without dim"
                 )
-            step(n, "repeat_interleave", [a0], repeats=reps, dim=int(c(d)))
+            step(n, "repeat_interleave", [a0], repeats=reps, dim=int(d))
         elif f in ("chunk", "split", "unbind"):
-            d = int(c(_arg(n, 2 if f != "unbind" else 1, "dim", 0)))
+            d = int(_arg(n, 2 if f != "unbind" else 1, "dim", 0))
             if f == "chunk":
-                step(n, "chunk", [a0], chunks=int(c(_arg(n, 1, "chunks"))), dim=d)
+                step(n, "chunk", [a0], chunks=int(_arg(n, 1, "chunks")), dim=d)
             elif f == "split":
-                sz = c(_arg(n, 1, "split_size_or_sections"))
+                sz = _arg(n, 1, "split_size_or_sections")
                 step(
                     n,
                     "split",
@@ -235,30 +238,41 @@ def _static_program(node, mods, vals, params, buffers, src_fn, learned=None):
             else:
                 step(n, "unbind", [a0], dim=d)
         elif f in ("interpolate", "upsample"):
-            size, sf = c(_arg(n, 1, "size")), c(_arg(n, 2, "scale_factor"))
+            size, sf = _arg(n, 1, "size"), _arg(n, 2, "scale_factor")
+            if _arg(n, 5, "recompute_scale_factor"):
+                sf = None  # torch resizes to the computed size then
             step(n, "interpolate", [a0], size=list(v.shape[2:]), mode=_arg(n, 3, "mode", "nearest"),
-                 align_corners=_arg(n, 4, "align_corners"), antialias=bool(n.kwargs.get("antialias", False)),
+                 align_corners=_arg(n, 4, "align_corners"), antialias=bool(_arg(n, 6, "antialias", False)),
                  **({"scale_factor": sf} if size is None and sf is not None else {}))  # fmt: skip
         elif f == "pad":
             if _arg(n, 2, "mode", "constant") != "constant":
                 raise ImportUnsupported(f"{n.name}: pad mode {_arg(n, 2, 'mode')!r} on the weights")
-            step(n, "pad", [a0], pad=[int(c(q)) for q in c(_arg(n, 1, "pad"))],
-                 value=float(c(_arg(n, 3, "value", 0.0)) or 0.0))  # fmt: skip
+            step(n, "pad", [a0], pad=[int(q) for q in _arg(n, 1, "pad")],
+                 value=float(_arg(n, 3, "value", 0.0) or 0.0))  # fmt: skip
         elif (
             f == "batch_norm"
             and _arg(n, 5, "training", False)
             and _arg(n, 1, "running_mean") is None
         ):
             w, b = _arg(n, 3, "weight"), _arg(n, 4, "bias")
-            step(n, "batch_norm", [a0, *[t for t in (w, b) if t is not None]], eps=float(c(_arg(n, 7, "eps", 1e-5))),
+            step(n, "batch_norm", [a0, *[t for t in (w, b) if t is not None]], eps=float(_arg(n, 7, "eps", 1e-5)),
                  affine=[w is not None, b is not None])  # fmt: skip
         elif f in ("contiguous", "float", "clone", "detach", "to"):
-            pos[n.name] = ref_of(a0)
+            if v.dtype == vals[a0.name].dtype:
+                pos[n.name] = ref_of(a0)
+            elif v.dtype in (torch.float32, torch.int64):
+                step(n, "float" if v.dtype == torch.float32 else "long", [a0])
+            else:
+                raise ImportUnsupported(f"{n.name}: {f}({v.dtype}) on the weights")
         elif f in ("long", "int"):
             step(n, "long", [a0])
         elif f in ("add", "sub", "mul", "truediv", "div", "pow", "iadd", "imul", "rsub", "matmul"):
             g = {"truediv": "div", "iadd": "add", "imul": "mul"}.get(f, f)
             a, b = n.args[:2]
+            if n.kwargs.get("rounding_mode"):
+                raise ImportUnsupported(f"{n.name}: division with rounding_mode")
+            if n.kwargs.get("alpha", 1) != 1:
+                raise ImportUnsupported(f"{n.name}: {f} with alpha on the weights")
             if isinstance(a, torch.fx.Node) and isinstance(b, torch.fx.Node):
                 step(n, g, [a, b])
             elif isinstance(a, torch.fx.Node):
@@ -322,12 +336,12 @@ def _getitem_tuple(n, base, idx, tuples, mods, vals, add, src, axis, shape):
             )
         if isinstance(m, nn.MultiheadAttention):
             q, k, v = (b.args + (None, None, None))[:3]
-            k, v = k or b.kwargs.get("key"), v or b.kwargs.get("value")
-            if (
-                b.kwargs.get("attn_mask") is not None
-                or b.kwargs.get("key_padding_mask") is not None
-            ):
-                raise ImportUnsupported(f"{b.target}: attention masks are not supported")
+            q, k, v = (
+                a or b.kwargs.get(key) for a, key in ((q, "query"), (k, "key"), (v, "value"))
+            )
+            for i, key in ((3, "key_padding_mask"), (5, "attn_mask")):
+                if _arg(b, i, key) is not None:
+                    raise ImportUnsupported(f"{b.target}: {key}: attention masks are not supported")
             args = {
                 "heads": m.num_heads,
                 "bias": m.in_proj_bias is not None,
@@ -351,11 +365,7 @@ def _getitem_tuple(n, base, idx, tuples, mods, vals, add, src, axis, shape):
             {"chunks": _arg(b, 1, "chunks"), "axis": axis(x0, _arg(b, 2, "dim", 0)), "i": idx},
         )
     elif f == "split":
-        sz = (
-            _arg(b, 1, "split_size_or_sections")
-            if b.op == "call_function"
-            else _arg(b, 1, "split_size")
-        )
+        sz = _arg(b, 1, "split_size_or_sections")
         add(n, "split_part", [src(x0)], {"sizes": list(sz) if isinstance(sz, tuple | list) else sz,
                                          "axis": axis(x0, _arg(b, 2, "dim", 0)), "i": idx})  # fmt: skip
     elif f == "unbind":
@@ -380,6 +390,11 @@ def _getitem_tensor(n, base, idx, add, src, axis, rank, shape, vals):
         k = idx.index(Ellipsis)
         fill = r - (len([i for i in idx if i is not None]) - 1)
         idx = idx[:k] + (slice(None),) * fill + idx[k + 1 :]
+    lists = [i for i in idx if isinstance(i, list | tuple)]
+    if len(lists) > 1:  # x[:, [0, 1], [2, 3]] pairs the positions: (B, 2), not (B, 2, 2)
+        raise ImportUnsupported(f"{n.name}: index lists on several axes, {lists}")
+    if any(type(j) is not int for i in lists for j in i):  # a list of bools is a mask
+        raise ImportUnsupported(f"{n.name}: index {lists[0]}")
     cur, ax, out_rank, steps = src(base), 0, r, []
     for i in idx:
         if isinstance(i, bool):  # x[:, True] adds an axis in torch: not an item (a bool is an int)
@@ -388,7 +403,7 @@ def _getitem_tensor(n, base, idx, add, src, axis, rank, shape, vals):
             steps.append(("unsqueeze", {"axis": ax}))
             ax += 1
             out_rank += 1
-        elif isinstance(i, list | tuple) and all(isinstance(j, int) for j in i):
+        elif isinstance(i, list | tuple):
             if ax == 0:
                 raise ImportUnsupported(f"{n.name}: indexing the batch axis")
             steps.append(("index_axis", {"axis": ax, "index": list(i)}))
@@ -434,14 +449,19 @@ def _functional_layer(n, f, add, src, shape, vals, params=None):
         for a in (*n.args[1:3], n.kwargs.get("weight"), n.kwargs.get("bias"))
         if isinstance(a, torch.fx.Node)
     ]
+    call = getattr(n, "node", n)
+
+    def other_use(a):
+        """The weight is also read by a call that is not this layer again (another stride, a
+        transpose): two layer nodes would hold two copies of it, so it becomes an input."""
+        return any((_fname(u), u.args[1:], u.kwargs) != (_fname(call), call.args[1:], call.kwargs)
+                   for u in a.users)  # fmt: skip
+
     # stored = the layer's own learned parameters; a buffer (a fixed filter) or a computed tensor is an input
     stored = all(a.op == "get_attr" and (params is None or a.target in params) for a in w_args)
-    if not stored and f in (
-        "linear",
-        "conv1d",
-        "conv2d",
-        "conv3d",
-    ):  # weights computed from parameters
+    is_layer = f in ("linear", "conv1d", "conv2d", "conv3d")
+    if is_layer and (not stored or any(other_use(a) for a in w_args)):
+        # weights computed from parameters, or shared with another operation
         w, b = _arg(n, 1, "weight"), _arg(n, 2, "bias")
         ins = [src(x0), src(w)] + ([src(b)] if isinstance(b, torch.fx.Node) else [])
         if f == "linear":
@@ -453,6 +473,8 @@ def _functional_layer(n, f, add, src, shape, vals, params=None):
     if f == "layer_norm":
         ns = _arg(n, 1, "normalized_shape")
         w, b = name(_arg(n, 2, "weight")), name(_arg(n, 3, "bias"))
+        if b is not None and w is None:
+            raise ImportUnsupported(f"{n.name}: {f} with a bias and no weight")
         add(n, "layer_norm", [src(x0)], {"axes": len(ns), "eps": float(_arg(n, 4, "eps", 1e-5)), "affine": w is not None,
                                          "bias": b is not None}, ref=[r for r in (w, b) if r])  # fmt: skip
     elif f == "rms_norm":
@@ -493,9 +515,15 @@ def _functional_layer(n, f, add, src, shape, vals, params=None):
         w, b = name(_arg(n, 3, "weight")), name(_arg(n, 4, "bias"))
         if _arg(n, 5, "training", False):
             raise ImportUnsupported(f"{n.name}: batch_norm in training mode")
-        add(n, "batch_norm", [src(x0)], {"eps": float(_arg(n, 7, "eps", 1e-5)), "affine": w is not None, "track": rm is not None},
+        if (w is None) != (b is None):
+            raise ImportUnsupported(f"{n.name}: {f} with only one of weight and bias")
+        mom = _arg(n, 6, "momentum", 0.1)
+        add(n, "batch_norm", [src(x0)], {"eps": float(_arg(n, 7, "eps", 1e-5)), "affine": w is not None, "track": rm is not None,
+                                         **({} if mom == 0.1 else {"momentum": mom})},
             ref=[r for r in (w, b, rm, rv) if r])  # fmt: skip
     else:  # group_norm: the caller passes only the five functional layers handled here
         w, b = name(_arg(n, 2, "weight")), name(_arg(n, 3, "bias"))
+        if (w is None) != (b is None):
+            raise ImportUnsupported(f"{n.name}: {f} with only one of weight and bias")
         add(n, "group_norm", [src(x0)], {"groups": int(_arg(n, 1, "num_groups")), "eps": float(_arg(n, 4, "eps", 1e-5)),
                                          "affine": w is not None}, ref=[r for r in (w, b) if r])  # fmt: skip

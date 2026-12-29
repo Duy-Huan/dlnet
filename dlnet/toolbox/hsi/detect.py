@@ -127,17 +127,17 @@ def isodata(
                     expanded.append(centroids[c])
             centroids = np.vstack(expanded)
 
-        # Optional merge step (closest pair below merge_dist)
+        # Optional merge step (closest pair below merge_dist). After a split the samples are
+        # assigned again first (Tou & Gonzalez, step 10): `counts` belongs to the old centroids.
         merged_happened = False
-        if merge_dist is not None and centroids.shape[0] > 1:
+        if merge_dist is not None and not split_happened and centroids.shape[0] > 1:
             cdiff = centroids[:, None, :] - centroids[None, :, :]
             cdist = np.linalg.norm(cdiff, axis=2)
             np.fill_diagonal(cdist, np.inf)
             flat_min = int(np.argmin(cdist))
             ci, cj = divmod(flat_min, centroids.shape[0])
             if float(cdist[ci, cj]) < float(merge_dist):
-                wi = max(1, int(counts[ci])) if ci < counts.shape[0] else 1
-                wj = max(1, int(counts[cj])) if cj < counts.shape[0] else 1
+                wi, wj = int(counts[ci]), int(counts[cj])
                 merged_center = (wi * centroids[ci] + wj * centroids[cj]) / (wi + wj)
                 keep_rows = [r for r in range(centroids.shape[0]) if r not in (ci, cj)]
                 centroids = (

@@ -381,8 +381,9 @@ Measured with `scripts/bench_import.py`:
 - **75/75 torchvision classification networks are rebuilt bit-for-bit** (ResNet, ResNeXt, Wide ResNet, VGG, DenseNet, GoogLeNet, Inception v3, MobileNet v2/v3, EfficientNet v1/v2, MNASNet, ShuffleNet v2, SqueezeNet, RegNet, ConvNeXt, ViT-B, Swin v1/v2, MaxViT, AlexNet);
 - timm 1.0.31: a fixed sample of 200 networks, **161/163 measurable networks bit-for-bit identical (99 %)** (v1.8.0: 115/163); 37 networks over 160M parameters are not measured. Details in `agent.md` §16.8.
 
-When it meets an operation with no equivalent, it stops and names the spot: then write that block with a zoo module, or use an A-level card. Two remaining limitations:
+When it meets an operation with no equivalent, it stops and names the spot: then write that block with a zoo module, or use an A-level card. Remaining limitations:
 - a model that mixes samples within the batch (timm's CSATv2: `q @ k.T` on a (B, N) tensor) or has per-sample weights (CondConv) cannot be written as a per-sample card: use an A-level card;
+- an option of a torch function that a card cannot hold (`antialias=True`, `dtype=`, an attention mask, a learned initial state of a recurrent layer, two index lists in one `x[...]`) stops the import with the name of the option: it is never dropped;
 - also use an A-level card for a model that returns several outputs.
 
 A draft is only a hypothesis; `paper verify` is the proof.
@@ -435,7 +436,7 @@ It does not predict scores. How it is computed: [ui.md](ui.md#estimating-before-
 | B | the card's network was checked against the original code | copies the original model's weights over, the same input gives the same output (deviation ≤ 1e-5), equal parameter count |
 | C | written from the paper, not checked against the original code | only the sizes and the parameter count are checked against `reported.params` (a deviation over 2 % is reported) |
 
-`paper verify` runs where the authors' code can run; in this repo that is the job `verify-papers` on GitHub Actions for every card in `papers/`. `official` also has `input_ops` / `output_ops` (for example `[[unsqueeze, 1]]`), `method`, `compare: features` (compare the feature part, skipping the classification layer), `ignore_params` (parameters the original code declares but does not use), `stub_modules`, `sys_path`.
+`paper verify` runs where the authors' code can run; in this repo that is the job `verify-papers` on GitHub Actions for every card in `papers/`. `official` also has `input_ops` / `output_ops` (for example `[[unsqueeze, 1]]`), `method`, `compare: features` (compare the feature part, skipping the classification layer), `ignore_params` (parameters the original code declares but does not use), `stub_modules` (packages the model file imports but the model does not use: they need not be installed; a model that does use one stops with an error that names it), `sys_path`.
 
 ### Using the network in a notebook or your own project
 
@@ -634,7 +635,7 @@ Only the definitions a target needs are copied (the closure is computed on the A
 
 **Neural blocks** (`dlnet vendor add nn.<op>`, `from lib.nn import <op>`): the block and exactly the helper definitions it needs are copied into `lib/zoo/` (the same files `dlnet vendor add se` writes; `lib/nn/__init__.py` exports the block under its zoo name). The header of each file keeps the origin module, the source of the port with the licence of that source (`Reference: <source> (licence of the source: <licence>)`) and the DLNet version; the copy imports only `torch` and the standard library (`requirements.txt` says `torch>=2.1`), runs in an interpreter where `dlnet` cannot be imported, and with the same weights returns the same numbers as the zoo block (a test vendors every block into one project, runs it in such an interpreter and compares the output with the zoo block for the same state dict). The builder keeps the zoo signature: `se((8, 16, 16), kind="map", ratio=0.25)` returns the `nn.Module`; `dlnet toolbox doc nn.<op>` prints the call for a default instance. `vendor check`, `vendor update` (shows the diff) and `vendor sync` (a script with `from lib.nn import se` pulls `nn.se` in) work for these entries like for the rest. A bare name (`dlnet vendor add se`) still vendors as `lib.zoo.se`.
 
-**Blocks that cannot be copied.** `nn.avgpool`, `nn.conv` and `nn.maxpool` (the paper-card primitives of `dlnet/zoo/ops_paper.py`) import another DLNet module inside their body, so a copy would need `dlnet` at run time: `dlnet vendor add nn.conv` refuses with `dlnet.zoo.ops_paper._conv has a relative import inside its body` and writes nothing (`dlnet toolbox doc nn.conv` says so as well). Use `torch.nn.Conv2d`, `torch.nn.MaxPool2d` and `torch.nn.AvgPool2d` directly. Every other block vendors.
+**Every block can be copied**, `nn.conv`, `nn.maxpool` and `nn.avgpool` (the paper-card primitives of `dlnet/zoo/ops_paper.py`) included.
 
 Notebooks start with the cells from `dlnet.vendor.bootstrap_cells(["hsi"])` (put the project root on `sys.path`, `from lib import hsi`, `lib.env_check()` which lists the missing packages and the `pip install` line); `bootstrap_percent()` gives the same as a `# %%` script. `dlnet.vendor.check(project)` returns the problems as `Problem` records for other tools.
 ### Projects, Git, GitHub, worktrees and versions

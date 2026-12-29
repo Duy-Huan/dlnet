@@ -12338,3 +12338,982 @@ def test_bug_301_axial_rotary_positions_survive_a_dtype_conversion():
         half = copy.deepcopy(m).to(torch.float16)
         assert torch.allclose(half(x.half()).float(), want, atol=2e-2)
         assert torch.equal(half.float().freqs_cis(), m.freqs_cis())  # float16 loses no position
+
+
+# --------------------------- BUG-199..217: Paper import, vendor, toolbox & figures
+
+
+def _fcls_problems():
+    """Random unmixing problems: independent, nearly collinear and too many endmembers."""
+    rng = np.random.default_rng(199)
+    for i in range(300):
+        p, b = int(rng.integers(1, 7)), int(rng.integers(3, 12))
+        em = rng.uniform(0.0, 1.0, size=(p, b))
+        if i % 3 == 1 and p > 2:  # one endmember almost on the line between two others
+            em[1] = 0.5 * em[0] + 0.5 * em[2] + 10.0 ** -rng.integers(2, 7) * rng.normal(size=b)
+        if i % 10 == 2 and p > 1:
+            em[-1] = em[0]  # twice the same spectrum
+        yield em, rng.uniform(-0.2, 1.4, size=b)
+
+
+def test_bug_199_fcls_is_the_constrained_optimum():
+    """Was: hsi.fcls removed the most negative endmember and never let it back in, so 1 of 10
+    scenes got abundances that are not the least-squares solution."""
+    from itertools import combinations
+
+    from scipy.optimize import nnls
+
+    from dlnet.toolbox import hsi
+
+    def loss(em, a, y):
+        return float(np.sum((em.T @ a - y) ** 2))
+
+    for em, y in _fcls_problems():
+        p = em.shape[0]
+        a = hsi.fcls(y[None, None], em)[0, 0]
+        assert a.min() >= 0.0 and abs(a.sum() - 1.0) < 1e-9
+        got = loss(em, a, y)
+        # exact reference: the best feasible least-squares solution over every support
+        best = np.inf
+        for size in range(1, p + 1):
+            for sup in combinations(range(p), size):
+                d = (em[list(sup[1:])] - em[sup[0]]).T
+                w = np.linalg.lstsq(d, y - em[sup[0]], rcond=None)[0]
+                full = np.zeros(p)
+                full[list(sup)] = [1.0 - w.sum(), *w]
+                if full.min() >= 0.0:
+                    best = min(best, loss(em, full, y))
+        assert got <= best * (1 + 1e-9) + 1e-12, (em, y)
+        # scipy: NNLS with the sum constraint as a heavy extra row (Heinz & Chang 2001, eq. 13-14)
+        heavy = 1e4
+        ref = nnls(np.vstack([em.T, np.full((1, p), heavy)]), np.append(y, heavy))[0]
+        assert abs(got - loss(em, ref / ref.sum(), y)) < 1e-5
+        # KKT: no endmember outside the support would lower the residual
+        grad = em @ (em.T @ a - y)
+        assert np.all(grad >= a @ grad - 1e-9)
+
+
+def test_bug_199_fcls_does_not_depend_on_the_unit_and_keeps_easy_pixels():
+    """Was: the thresholds of hsi.fcls were absolute, so digital numbers and reflectance differed."""
+    from dlnet.toolbox import hsi
+
+    rng = np.random.default_rng(0)
+    em = rng.uniform(size=(5, 20))
+    cube = rng.uniform(size=(6, 7, 20))
+    ref = hsi.fcls(cube, em)
+    assert (ref == 0.0).any() and (ref > 0.0).sum(axis=2).max() > 1
+    for unit in (1e-4, 1e4):
+        assert np.allclose(hsi.fcls(cube * unit, em * unit), ref, atol=1e-8)
+    truth = rng.dirichlet(np.ones(5), size=(4, 4))  # a noiseless mixture is recovered
+    assert np.allclose(hsi.fcls(truth @ em, em), truth, atol=1e-10)
+    cube[1, 2, 3] = np.nan  # a no-data pixel is NaN and does not touch the others
+    got = hsi.fcls(cube, em)
+    assert np.isnan(got[1, 2]).all() and np.isfinite(got).all(axis=2).sum() == 6 * 7 - 1
+    got[1, 2] = ref[1, 2]
+    assert np.allclose(got, ref)
+
+
+class _Fwd(torch.nn.Module):
+    """A network whose forward is a function of (self, x); the layers are given by name."""
+
+    def __init__(self, fn, **parts):
+        super().__init__()
+        for k, v in parts.items():
+            setattr(self, k, v)
+        self.fn = fn
+
+    def forward(self, x):
+        return self.fn(self, x)
+
+
+def _rebuild(fn, kind, dims, classes=3, **parts):
+    from dlnet.paper_import import rebuild_check
+
+    torch.manual_seed(0)
+    return rebuild_check(_Fwd(fn, **parts).eval(), kind, dims, classes=classes)
+
+
+def _lin(i, o):
+    return torch.nn.Linear(i, o)
+
+
+def _par(*shape):
+    return torch.nn.Parameter(torch.randn(*shape) + 0.1)
+
+
+_F = torch.nn.functional
+_CONV = {"c": lambda: torch.nn.Conv2d(3, 4, 3, padding=1), "h": lambda: _lin(4, 3)}
+_TWO = {"a": lambda: _lin(8, 8), "b": lambda: _lin(8, 8), "h": lambda: _lin(8, 3)}
+_ONE = {"a": lambda: _lin(8, 8), "h": lambda: _lin(8, 3)}
+_HEAD = {"h": lambda: _lin(8, 3)}
+
+
+@pytest.mark.parametrize(
+    "fn, kind, dims, parts",
+    [
+        (lambda m, x: m.h(torch.add(m.a(x), m.b(x), alpha=0.5)), "vec", [8], _TWO),
+        (lambda m, x: m.h(torch.sub(m.a(x), other=m.b(x), alpha=0.25)), "vec", [8], _TWO),
+        (lambda m, x: m.h(torch.rsub(m.a(x), m.b(x), alpha=3)), "vec", [8], _TWO),
+        (lambda m, x: m.h(torch.rsub(m.a(x), 2.0, alpha=3)), "vec", [8], _ONE),
+        (lambda m, x: m.h(torch.sub(m.a(x), 2.0, alpha=3)), "vec", [8], _ONE),
+        (lambda m, x: m.h(m.a(x).add_(m.b(x), alpha=0.5)), "vec", [8], _TWO),
+        (lambda m, x: m.h(torch.add(x, m.p, alpha=0.5)), "vec", [8], {"p": lambda: _par(1, 8), **_HEAD}),
+        (lambda m, x: m.h(_F.max_pool2d(m.c(x), 3, 1, 1, 2).mean((2, 3))), "map", [3, 9, 9], _CONV),
+        (lambda m, x: m.h(_F.max_pool2d(m.c(x), 3, 1, 1, dilation=(1, 2)).mean((2, 3))), "map", [3, 9, 9], _CONV),
+        (lambda m, x: m.h(_F.avg_pool2d(m.c(x), 2, divisor_override=3).mean((2, 3))), "map", [3, 8, 8], _CONV),
+        (lambda m, x: m.h(_F.interpolate(m.c(x), scale_factor=1.3, mode="bilinear", recompute_scale_factor=True)
+                          .square().mean((2, 3))), "map", [3, 7, 7], _CONV),
+        (lambda m, x: m.h(_F.interpolate(m.c(x), size=(4, 4), antialias=False).mean((2, 3))), "map", [3, 8, 8], _CONV),
+        (lambda m, x: m.h(x.std(1, False)), "seq", [6, 8], _HEAD),
+        (lambda m, x: m.h(x.std(1, True)), "seq", [6, 8], _HEAD),
+        (lambda m, x: m.h(x.var(1, False, True).squeeze(1)), "seq", [6, 8], _HEAD),
+        (lambda m, x: m.h(x.var(1, correction=2)), "seq", [6, 8], _HEAD),
+        (lambda m, x: m.h(x.mean(axis=1, keepdims=True).squeeze(1)), "seq", [6, 8], _HEAD),
+        (lambda m, x: m.h(torch.cat([x, x], axis=1).mean(1)), "seq", [6, 8], _HEAD),
+        (lambda m, x: m.h(_F.softmax(x, dim=-1, dtype=torch.float32)), "vec", [8], _HEAD),
+        (lambda m, x: m.h(torch.softmax(x, -1, torch.float32)), "vec", [8], _HEAD),
+        (lambda m, x: m.h(x.flip(-1)), "vec", [8], _HEAD),
+        (lambda m, x: m.h(x.flip(1, 2)[:, 0]), "seq", [6, 8], _HEAD),
+        (lambda m, x: m.h(torch.flip(x, dims=[1]).cumsum(1)[:, 0]), "seq", [6, 8], _HEAD),
+        (lambda m, x: m.h(x + _F.relu(x, inplace=True)), "vec", [8], _HEAD),
+        (lambda m, x: m.h(x + m.r(x)), "vec", [8], {"r": lambda: torch.nn.ReLU(inplace=True), **_HEAD}),
+        (lambda m, x: m.h((x + torch.zeros((x.shape[0], 8), dtype=torch.float64)).float()), "vec", [8], _HEAD),
+        (lambda m, x: m.h(_F.scaled_dot_product_attention(query=x, key=x, value=x).mean(1)), "seq", [6, 8], _HEAD),
+        (lambda m, x: m.h(m.l(x, torch.zeros((1, x.size(0), 8)).to(x.device))[0].mean(1)), "seq", [6, 8],
+         {"l": lambda: torch.nn.GRU(8, 8, batch_first=True), **_HEAD}),
+        (lambda m, x: m.h(m.l(x, (torch.zeros(1, len(x), 8), torch.zeros(1, len(x), 8)))[0].mean(1)), "seq", [6, 8],
+         {"l": lambda: torch.nn.LSTM(8, 8, batch_first=True), **_HEAD}),
+        (lambda m, x: m.h(m.t(query=x, key=x, value=x)[0].mean(1)), "seq", [6, 8],
+         {"t": lambda: torch.nn.MultiheadAttention(8, 2, batch_first=True), **_HEAD}),
+        (lambda m, x: m.h(x + (m.p.to(torch.float32) * m.i.float()).sum(0, keepdim=True)), "vec", [8],
+         {"p": lambda: _par(5, 8), "i": lambda: torch.nn.Buffer(torch.arange(8)), **_HEAD}),
+        (lambda m, x: m.h(x + _F.interpolate(m.p, scale_factor=1.4, mode="linear", recompute_scale_factor=True)[0]),
+         "vec", [8], {"p": lambda: _par(1, 1, 6), **_HEAD}),
+    ],
+)  # fmt: skip
+def test_bug_200_paper_import_keeps_every_option(fn, kind, dims, parts):
+    """Was: alpha, dilation, divisor_override, a positional `unbiased` and other options were
+    dropped without a word, and the card computed something else."""
+    res = _rebuild(fn, kind, dims, **{k: v() for k, v in parts.items()})
+    assert res["level"] == "B", res
+
+
+@pytest.mark.parametrize(
+    "fn, kind, dims, parts, named",
+    [
+        (lambda m, x: m.h(_F.interpolate(m.c(x), size=(4, 4), mode="bilinear", antialias=True).mean((2, 3))),
+         "map", [3, 8, 8], _CONV, "antialias"),
+        (lambda m, x: m.h(x.sum(1, dtype=torch.float64).float()), "seq", [6, 8], _HEAD, "dtype"),
+        (lambda m, x: m.h(torch.softmax(x, -1, torch.float64).float()), "vec", [8], _HEAD, "dtype"),
+        (lambda m, x: m.h(torch.round(x, decimals=1)), "vec", [8], _HEAD, "decimals"),
+        (lambda m, x: m.h(x.var(1, correction=0.5)), "seq", [6, 8], _HEAD, "correction"),
+        (lambda m, x: m.h(x / x.std(False)), "vec", [8], _HEAD, "every axis"),
+        (lambda m, x: m.h(torch.roll(x, 1)), "vec", [8], _HEAD, "every axis"),
+        (lambda m, x: m.h(x.view(torch.int32).float()), "vec", [8], _HEAD, "int32"),
+        (lambda m, x: m.h(torch.clamp(x, min=x.mean(1, keepdim=True))), "vec", [8], _HEAD, "tensor as its min"),
+        (lambda m, x: m.h(m.t(x, x, x, None, True, torch.zeros(6, 6))[0].mean(1)), "seq", [6, 8],
+         {"t": lambda: torch.nn.MultiheadAttention(8, 2, batch_first=True), **_HEAD}, "attn_mask"),
+        (lambda m, x: m.h(m.t(x, x, x, torch.zeros(2, 6, dtype=torch.bool))[0].mean(1)), "seq", [6, 8],
+         {"t": lambda: torch.nn.MultiheadAttention(8, 2, batch_first=True), **_HEAD}, "key_padding_mask"),
+        (lambda m, x: m.h(m.l(x, m.s.expand(1, 2, 8).contiguous())[0].mean(1)), "seq", [6, 8],
+         {"l": lambda: torch.nn.GRU(8, 8, batch_first=True), "s": lambda: _par(1, 1, 8), **_HEAD}, "initial state"),
+        (lambda m, x: m.h(m.l(x, m.s)[0].mean(1)), "seq", [6, 8],
+         {"l": lambda: torch.nn.GRU(8, 8, batch_first=True), "s": lambda: _par(1, 2, 8), **_HEAD}, "initial state"),
+        (lambda m, x: m.h(m.u(x, (12, 12)).mean((2, 3))), "map", [3, 6, 6],
+         {"u": lambda: torch.nn.ConvTranspose2d(3, 4, 3, 2, 1), "h": lambda: _lin(4, 3)}, "called with 2"),
+        (lambda m, x: m.h(x + torch.add(m.p, m.p, alpha=2)), "vec", [8], {"p": lambda: _par(1, 8), **_HEAD}, "alpha"),
+        (lambda m, x: m.h(x + torch.div(m.p, 2, rounding_mode="floor")), "vec", [8],
+         {"p": lambda: _par(1, 8), **_HEAD}, "rounding_mode"),
+        (lambda m, x: m.h(x + m.p.to(torch.float64).float()), "vec", [8], {"p": lambda: _par(1, 8), **_HEAD}, "float64"),
+        (lambda m, x: m.h(x + m.p.clamp(min=m.p.mean(1, keepdim=True))), "vec", [8],
+         {"p": lambda: _par(1, 8), **_HEAD}, "tensor as an option"),
+        (lambda m, x: m.h(_F.layer_norm(x, (8,), None, m.p)), "vec", [8], {"p": lambda: _par(8), **_HEAD}, "no weight"),
+        (lambda m, x: m.h(_F.group_norm(x, 2, m.p)), "vec", [8], {"p": lambda: _par(8), **_HEAD}, "only one of"),
+        (lambda m, x: m.h(_F.batch_norm(x, m.r, m.v, m.p)), "vec", [8],
+         {"p": lambda: _par(8), "r": lambda: torch.nn.Buffer(torch.zeros(8)),
+          "v": lambda: torch.nn.Buffer(torch.ones(8)), **_HEAD}, "only one of"),
+    ],
+)  # fmt: skip
+def test_bug_200_paper_import_names_the_option_it_cannot_write(fn, kind, dims, parts, named):
+    """Was: the option was dropped; a card that computes something else was written."""
+    from dlnet.paper_import import ImportUnsupported
+
+    with pytest.raises(ImportUnsupported, match=named):
+        _rebuild(fn, kind, dims, **{k: v() for k, v in parts.items()})
+
+
+def test_bug_200_functional_batch_norm_keeps_its_momentum():
+    """Was: F.batch_norm(momentum=0.01) was written as a layer with momentum 0.1."""
+    from dlnet.paper_import import nodes_of
+
+    def fn(m, x):
+        return _F.batch_norm(x, m.r, m.v, momentum=m.mom)
+
+    for mom in (0.1, 0.01):
+        m = _Fwd(fn, r=torch.nn.Buffer(torch.zeros(8)), v=torch.nn.Buffer(torch.ones(8)), mom=mom)
+        node = next(
+            n for n in nodes_of(m.eval(), None, torch.randn(2, 8))[0] if n["module"] == "batch_norm"
+        )
+        assert node["args"].get("momentum", 0.1) == mom
+
+
+def test_bug_201_paper_import_refuses_paired_list_indexing():
+    """Was: x[:, idx1, idx2] picks pairs (B, n) in torch; the card picked every combination
+    (B, n, n), and a head behind it even had the right output shape."""
+    from dlnet.paper_import import ImportUnsupported
+
+    for fn, dims in (
+        (lambda m, x: m.h(x[:, [0, 1, 2, 3], [3, 2, 1, 0]]), [8, 8]),
+        (lambda m, x: m.h(x[:, [True, False, True, False], :].sum(1)), [4, 4]),  # a mask
+        (lambda m, x: m.h(x[:, 0, :] + m.p[:, [0, 2, 1, 3]]), [8, 4]),
+    ):
+        with pytest.raises(ImportUnsupported, match="index"):
+            _rebuild(fn, "seq", dims, h=_lin(4, 3), p=_par(1, 4))
+    # one list, also next to a number or a slice, is one axis
+    for fn in (
+        lambda m, x: m.h(x[:, [0, 2, 4, 6], :].mean(1)[:, :4]),
+        lambda m, x: m.h(x[:, 1, [3, 1, 0, 2]]),
+        lambda m, x: m.h(x[:, 1:5, [3, 1, 0, 2]].mean(1)),
+    ):
+        assert _rebuild(fn, "seq", [8, 8], h=_lin(4, 3))["level"] == "B"
+    res = _rebuild(
+        lambda m, x: m.h(x[:, 0] + m.p[:, 1:, None].squeeze(2)),
+        "seq",
+        [8, 4],
+        h=_lin(4, 3),
+        p=_par(1, 5),
+    )
+    assert res["level"] == "B"
+
+
+def test_bug_202_nfindr_does_not_depend_on_the_unit_of_the_cube():
+    """Was: hsi.nfindr accepted a larger simplex only when its volume grew by 1e-12, an absolute
+    number: with small reflectances or many endmembers it returned its random start."""
+    from dlnet.toolbox import hsi
+
+    def pure_found(scales, p, seed):
+        rng = np.random.default_rng(seed)
+        weights = rng.dirichlet(np.ones(p), size=(12, 12))
+        weights[0, :p] = np.eye(p)
+        cube = weights @ (np.eye(p, p + 2) * scales[:, None])
+        em, coords = hsi.nfindr(cube, n_endmembers=p, seed=seed)
+        assert np.array_equal(em, cube[coords[:, 0], coords[:, 1]])
+        return coords.tolist(), int(sum(r == 0 and c < p for r, c in coords))
+
+    for p in (6, 12):
+        ref = pure_found(np.ones(p), p, 0)
+        assert ref[1] == p
+        for unit in (1e-5, 1e-3, 1e4):
+            assert pure_found(np.full(p, unit), p, 0) == ref
+    # strong and weak materials together: every axis has its own scale
+    assert pure_found(np.logspace(0, -4, 8), 8, 0)[1] == 8
+
+
+def test_bug_202_nfindr_starts_again_when_the_random_pixels_span_no_volume():
+    """Was: with a repeated background spectrum every cofactor of the start was 0 and hsi.nfindr
+    returned 0 of 4 pure pixels."""
+    from dlnet.toolbox import hsi
+
+    cube = np.zeros((10, 10, 8))
+    cube[0, :4] = np.eye(4, 8)
+    for seed in range(5):
+        _, coords = hsi.nfindr(cube, n_endmembers=4, seed=seed)
+        assert sorted(coords.tolist()) == [[0, 0], [0, 1], [0, 2], [0, 3]]
+    # a scene with fewer materials than asked for has no simplex: p different pixels, as before
+    _, coords = hsi.nfindr(np.ones((5, 5, 8)), n_endmembers=4, seed=0)
+    assert len({tuple(c) for c in coords.tolist()}) == 4
+
+
+def test_bug_203_paper_build_static_node_and_sidecar_standalone(tmp_path):
+    """Was: dlnet paper build crashed with standalone.Unsupported on static nodes and did not copy .constants.npz."""
+    import shutil
+    import subprocess
+
+    from torch import nn
+
+    from dlnet import paper
+    from dlnet.paper_import import card_of, to_yaml
+
+    class StaticSidecarNet(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.const = torch.randn(1, 64, 65)  # 4160 > SIDECAR_MIN -> .constants.npz
+            self.bias_mlp = nn.Sequential(nn.Linear(65, 65), nn.ReLU())
+            self.p = nn.Parameter(torch.randn(1, 1, 65))
+            self.fc = nn.Linear(65, 3)
+
+        def forward(self, x):
+            return self.fc((x + self.const + self.bias_mlp(self.p)).mean(dim=1))
+
+    torch.manual_seed(0)
+    orig = StaticSidecarNet().eval()
+    c = card_of(orig, "seq", [64, 65], classes=3, name="StaticSidecar")
+    card_path = tmp_path / "src" / "side.yaml"
+    card_path.parent.mkdir()
+    card_path.write_text(to_yaml(c, out_path=card_path), encoding="utf-8")
+    loaded = paper.load(card_path)
+    pkg = paper.build(loaded, out=tmp_path / "out", log=lambda *_: None)
+
+    # Move the package: card.yaml still finds its constants, model.py runs without dlnet and
+    # computes what the original computes
+    moved = tmp_path / "moved_pkg"
+    shutil.move(str(pkg), str(moved))
+    shutil.rmtree(tmp_path / "src")
+    again = paper.load(moved / "card.yaml")
+    arch = paper.to_arch(again)
+    from dlnet import zoo
+    from dlnet.paper_import import copy_weights
+
+    mine = zoo.build_model(arch).eval()
+    left = copy_weights(orig, mine, again)
+    assert left == {"unmatched_official": [], "unmatched_card": []}
+    x = torch.randn(5, 64, 65)
+    with torch.no_grad():
+        torch.save({"sd": mine.state_dict(), "x": x, "y": orig(x)}, moved / "io.pt")
+    code = (
+        "import sys, torch; sys.path.insert(0, sys.argv[1]); "
+        "sys.meta_path.insert(0, type('B', (), {'find_spec': staticmethod("
+        "lambda n, *a: (_ for _ in ()).throw(ImportError('blocked ' + n)) "
+        "if n == 'dlnet' or n.startswith('dlnet.') else None)})()); "
+        "import model; m = model.build_model().eval(); d = torch.load(sys.argv[1] + '/io.pt'); "
+        "mine = m.state_dict(); assert [v.shape for v in mine.values()] == [v.shape for v in d['sd'].values()]; "
+        "m.load_state_dict(dict(zip(mine, d['sd'].values()))); "
+        "assert float((m(d['x']) - d['y']).abs().max()) < 1e-5; print('same')"
+    )
+    r = subprocess.run(
+        [sys.executable, "-c", code, str(moved)], check=False, capture_output=True, text=True
+    )
+    assert r.returncode == 0 and "same" in r.stdout, r.stderr
+
+
+def test_bug_203_static_activations_are_the_ones_of_the_activation_op():
+    """Was: `static` read its activations from ops_prim inside a function, which no standalone
+    package can hold. Its own table must stay equal to the one of the `activation` op."""
+    from dlnet.zoo.ops_prim import ACT
+    from dlnet.zoo.ops_static import _activation_table
+
+    mine = _activation_table()
+    assert set(mine) == set(ACT)
+    for fn, build in ACT.items():
+        for a, b in ((None, None), (1, 2)):
+            if a is None and fn in ("softmax", "log_softmax", "threshold"):
+                continue  # these have no default
+            assert repr(mine[fn](a, b)) == repr(build(a, b))
+
+
+def test_bug_203_paper_check_accepts_a_window_partition(tmp_path):
+    """Was: between a window partition and its reverse the batch axis is merged with another one;
+    `paper check` and `paper build` refused such a card although the network is valid."""
+    from dlnet import paper
+    from dlnet.paper_import import card_of, to_yaml
+
+    def windows(m, x):
+        b, n, c = x.shape
+        y = x.reshape(b * 2, n // 2, c)
+        y = m.a(y) + y.mean(1, keepdim=True)
+        return m.h(y.reshape(b, n, c).mean(1))
+
+    path = tmp_path / "w.yaml"
+    net = _Fwd(windows, a=_lin(4, 4), h=_lin(4, 3))
+    path.write_text(to_yaml(card_of(net.eval(), "seq", [6, 4], 3, "W")), encoding="utf-8")
+    card = paper.load(path)
+    res = paper.check(card)
+    assert res["ok"] and res["params"] == sum(p.numel() for p in net.parameters())
+    assert [n["shape"] for n in res["nodes"][:3]] == [[3, 4], [3, 4], [1, 4]]
+    pkg = paper.build(card, out=tmp_path / "out", log=lambda *_: None)
+    assert "3 x 4" in (pkg / "architecture.svg").read_text(encoding="utf-8")
+    card["architecture"] = card["architecture"][:2]  # it ends inside the windows
+    assert "still merged" in paper.check(card)["issues"][0]
+
+
+def test_bug_204_diagram_renders_graph_primitives():
+    """Was: diagram.svg crashed on graph specs containing share, param, static, or merge ops other than concat/add/mul."""
+    import xml.etree.ElementTree as ET
+
+    from torch import nn
+
+    from dlnet import diagram, paper
+    from dlnet.paper_import import card_of
+
+    class GraphPrimNet(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.p = nn.Parameter(torch.randn(1, 8))
+            self.const = torch.ones(1, 8)
+            self.fc = nn.Linear(8, 8)
+            self.head = nn.Linear(8, 4)
+
+        def forward(self, x):
+            h = self.fc(x + self.p + self.const)
+            h = self.fc(h) - x
+            return self.head(h)
+
+    c = card_of(GraphPrimNet().eval(), "vec", [8], classes=4, name="GraphPrim")
+    arch = paper.to_arch(c, 4)
+    svg = diagram.svg(arch, title="GraphPrim")
+    ET.fromstring(svg)
+    for text_ in ("Learned tensor", "Constant", "subtract", "same weights as"):
+        assert text_ in svg
+
+
+def test_bug_204_diagram_draws_every_merge():
+    """Was: diagram.svg knew concat, add and mul only."""
+    import xml.etree.ElementTree as ET
+
+    from dlnet import diagram, zoo
+    from dlnet.zoo.ops_prim import MERGES
+
+    three = {"attention", "where", "mha"}
+    args = {"einsum": {"equation": "bij,bij->bij"}, "compare": {"fn": "gt"}, "mha": {"heads": 2},
+            "matmul": {}, "concat": {"axis": 1}, "stack": {"axis": 1}}  # fmt: skip
+    special = {"complex", "linear_fn", "conv_fn"}
+    for how in sorted(set(MERGES) - special):
+        nodes = [{"id": "a", "op": "scalar", "fn": "mul", "value": 2.0},
+                 {"id": "m", "op": how, "from": ["a", "input", "a"][: 3 if how in three else 2], **args.get(how, {})}]  # fmt: skip
+        arch = {"spec": {"op": "graph", "nodes": nodes}, "input": {"kind": "seq", "dims": [4, 4]},
+                "head": "none", "out_dim": 2}  # fmt: skip
+        zoo.check(arch["spec"], "seq", (4, 4))
+        ET.fromstring(diagram.svg(arch))
+    fixed = {"id": "w", "op": "param", "shape": [4, 4], "learned": False}
+    arch["spec"]["nodes"] = [fixed, {"id": "m", "op": "linear_fn", "from": ["input", "w"]}]
+    svg = diagram.svg(arch)
+    assert "Linear (computed weights)" in svg and "Constant" in svg
+
+
+def test_bug_205_paper_import_preserves_shared_weights():
+    """Was: paper_import duplicated weights for shared F.linear, shared nn.MultiheadAttention, and a Linear reused as the head."""
+    import torch.nn.functional as F
+    from torch import nn
+
+    from dlnet.paper_import import rebuild_check
+
+    class SharedFuncLinear(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.w = nn.Parameter(torch.randn(8, 8) * 0.1)
+            self.b = nn.Parameter(torch.zeros(8))
+            self.head = nn.Linear(8, 4)
+
+        def forward(self, x):
+            x = F.relu(F.linear(x, self.w, self.b))
+            x = F.relu(F.linear(x, self.w, self.b))
+            return self.head(x)
+
+    class SharedMHA(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(8, 2, batch_first=True)
+            self.head = nn.Linear(8, 4)
+
+        def forward(self, x):
+            x = x + self.attn(x, x, x)[0]
+            x = x + self.attn(x, x, x)[0]
+            return self.head(x.mean(dim=1))
+
+    class SharedHead(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.fc = nn.Linear(8, 8)
+
+        def forward(self, x):
+            return self.fc(F.relu(self.fc(x)))
+
+    torch.manual_seed(0)
+    for mod, kind, dims, cls in [
+        (SharedFuncLinear(), "vec", [8], 4),
+        (SharedMHA(), "seq", [4, 8], 4),
+        (SharedHead(), "vec", [8], 8),
+    ]:
+        res = rebuild_check(mod.eval(), kind, dims, classes=cls)
+        assert res["level"] == "B" and res["params_card"] == res["params_official"], (
+            f"{type(mod).__name__}: {res}"
+        )
+
+
+@pytest.mark.parametrize(
+    "fn, parts",
+    [  # one weight in two different calls: an input of both, not two layers with a copy each
+        (lambda m, x: m.h(_F.linear(_F.linear(x, m.w), m.w.transpose(0, 1))), {"w": lambda: _par(6, 8), **_HEAD}),
+        (lambda m, x: m.h((_F.conv1d(x[:, None], m.w, stride=1)[..., :3] + _F.conv1d(x[:, None], m.w, stride=2)).flatten(1)),
+         {"w": lambda: _par(1, 1, 3), "h": lambda: _lin(3, 3)}),
+        (lambda m, x: m.h(_F.layer_norm(_F.layer_norm(x, (8,), m.w, m.b) + 1, (8,), m.w, m.b)),
+         {"w": lambda: _par(8), "b": lambda: _par(8), **_HEAD}),
+    ],
+)  # fmt: skip
+def test_bug_205_paper_import_ties_functional_weights(fn, parts):
+    """Was: every F.linear / F.conv / F.layer_norm call got its own copy of the weights."""
+    res = _rebuild(fn, "vec", [8], **{k: v() for k, v in parts.items()})
+    assert res["level"] == "B" and res["params_card"] == res["params_official"], res
+
+
+def test_bug_205_draft_of_a_model_whose_head_is_an_earlier_layer(tmp_path):
+    """Was: the reused layer was written as a classifier with weights of its own."""
+    import yaml
+
+    from dlnet.paper_import import draft
+
+    (tmp_path / "m.py").write_text(
+        "import torch\nfrom torch import nn\nclass Net(nn.Module):\n"
+        "    def __init__(self):\n        super().__init__()\n        self.fc = nn.Linear(8, 8)\n"
+        "    def forward(self, x):\n        return self.fc(torch.relu(self.fc(x)))\n",
+        encoding="utf-8",
+    )
+    off = {"repo": "https://example.com/r#1: x", "commit": "a" * 40, "entry": "m.py:Net"}
+    card = yaml.safe_load(draft(off, tmp_path, "vec", [8], "Tied", classes=8))
+    assert card["head"] == "none" and card["architecture"][-1]["share"] == "fc"
+    assert card["official"] == off
+
+
+def test_bug_206_paper_import_optional_none_forward_arg():
+    """Was: paper_import crashed on forward(self, x, mask=None) because plain _Tracer traced without concrete_args."""
+    import torch.nn.functional as F
+    from torch import nn
+
+    from dlnet.paper_import import rebuild_check
+
+    class OptionalMaskNet(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.fc1 = nn.Linear(8, 8)
+            self.fc2 = nn.Linear(8, 4)
+
+        def forward(self, x, mask=None):
+            h = F.relu(self.fc1(x))
+            if mask is not None:
+                h = h * mask
+            return self.fc2(h)
+
+    res = rebuild_check(OptionalMaskNet().eval(), "vec", [8], classes=4)
+    assert res["level"] == "B"
+
+    class Defaults(OptionalMaskNet):  # keyword only, a number, and control flow on the shape
+        def forward(self, x, mask=None, scale=0.5, *, extra=None):
+            if x.shape[1] % 2 == 0:
+                x = x * scale
+            return super().forward(x if extra is None else x + extra)
+
+    res = rebuild_check(Defaults().eval(), "vec", [8], classes=4)
+    assert res["level"] == "B"
+
+
+def test_bug_207_official_stubs_from_import_runtime_error_and_draft_method(tmp_path, monkeypatch):
+    """Was: OFFICIAL_MODEL_PY stubs failed `from stub import X`, stubs returned None silently if called at runtime, and draft() dropped official.method."""
+    import importlib.util
+
+    from dlnet import paper
+    from dlnet.paper_import import draft
+
+    off_dir = tmp_path / "off"
+    off_dir.mkdir()
+    (off_dir / "m.py").write_text(
+        "import torch.nn as nn\n"
+        "from fake_opt_pkg import UnusedSymbol\n"
+        "class Net(nn.Module):\n"
+        "    def __init__(self):\n"
+        "        super().__init__()\n"
+        "        self.fc = nn.Linear(4, 2)\n"
+        "    def forward(self, x):\n"
+        "        return self.fc(x)\n"
+        "    def predict(self, x):\n"
+        "        return self.fc(x)\n"
+        "class BadNet(Net):\n"
+        "    def forward(self, x):\n"
+        "        return UnusedSymbol(x)\n",
+        encoding="utf-8",
+    )
+    card_path = tmp_path / "c.yaml"
+    card_path.write_text(
+        "paper:\n  name: StubFromImport\n"
+        f"official:\n  repo: https://example.com/r\n  commit: {'a' * 40}\n"
+        "  entry: m.py:Net\n  stub_modules: [fake_opt_pkg]\n  method: predict\n"
+        "input: {kind: vec, dims: [4]}\n",
+        encoding="utf-8",
+    )
+    card = paper.load(card_path)
+    pkg = paper.build(card, out=tmp_path / "out", log=lambda *_: None)
+
+    monkeypatch.delitem(sys.modules, "fake_opt_pkg", raising=False)
+    monkeypatch.setenv("DLNET_OFFICIAL_ROOT", str(off_dir))
+    spec = importlib.util.spec_from_file_location("test_bug_207_official_model", pkg / "model.py")
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    net = mod.build_model()
+    assert net(torch.randn(2, 4)).shape == (2, 2)
+    # Using a stubbed name must raise an error naming it, however it is used
+    stub = sys.modules["fake_opt_pkg"]
+    for use in (lambda: stub.UnusedSymbol(), lambda: stub.ops.UnusedSymbol(1),
+                lambda: isinstance(1, stub.UnusedSymbol)):  # fmt: skip
+        with pytest.raises(RuntimeError, match="fake_opt_pkg.*UnusedSymbol"):
+            use()
+    with pytest.raises(TypeError, match="fake_opt_pkg.UnusedSymbol"):
+        torch.ones(1) * stub.UnusedSymbol
+
+    # Same runtime error in paper.official_model
+    monkeypatch.delitem(sys.modules, "fake_opt_pkg", raising=False)
+    bad_card = {**card, "official": {**card["official"], "entry": "m.py:BadNet", "method": None}}
+    _, run_bad = paper.official_model(bad_card, off_dir)
+    with pytest.raises(RuntimeError, match="fake_opt_pkg.*UnusedSymbol"):
+        run_bad(torch.randn(2, 4))
+
+    drafted = draft(card["official"], off_dir, "vec", [4], "StubFromImport", classes=2)
+    assert "method: predict" in drafted
+
+
+def test_bug_207_stubs_may_be_used_while_the_file_is_imported(tmp_path, monkeypatch):
+    """The nearest use that must still work: a registry decorator and a logger of a package that
+    is not installed (they replaced the class by None before)."""
+    from dlnet import paper
+
+    (tmp_path / "m.py").write_text(
+        "from torch import nn\n"
+        "from fake_reg_pkg import register, get_logger, cfg\n"
+        "log = get_logger('x', level=1)\n"
+        "@register\nclass Net(nn.Linear):\n"
+        "    def __init__(self):\n        super().__init__(4, 2)\n"
+        "@register(name='big', size=2)\nclass Big(Net):\n    pass\n"
+        "class Bad(Net):\n    def forward(self, x):\n        return super().forward(x) + cfg()\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delitem(sys.modules, "fake_reg_pkg", raising=False)
+    off = {"repo": "r", "commit": "c", "stub_modules": ["fake_reg_pkg"]}
+    for cls in ("Net", "Big", "Bad"):  # the second time the stub is in sys.modules already
+        card = {"paper": {"name": "Reg"}, "official": {**off, "entry": f"m.py:{cls}"}}
+        _, run = paper.official_model(card, tmp_path)
+        if cls == "Bad":
+            with pytest.raises(RuntimeError, match=r"fake_reg_pkg\.cfg"):
+                run(torch.ones(1, 4))
+        else:
+            assert run(torch.ones(1, 4)).shape == (1, 2)
+
+
+def test_bug_208_vendor_add_core_ops_paper(tmp_path):
+    """Was: dlnet vendor add failed on nn.conv, nn.maxpool, and nn.avgpool due to function-local relative imports in dlnet/zoo/ops_paper.py."""
+    from dlnet import vendor
+
+    res = vendor.add(tmp_path, ["nn.conv", "nn.maxpool", "nn.avgpool"])
+    assert set(res["targets"]) == {"nn.conv", "nn.maxpool", "nn.avgpool"}
+    assert not [p for p in vendor.check(tmp_path) if p.severity == "error"]
+
+
+def test_bug_209_hsi_pca_pansharpen_and_slic_when_pixels_lt_components():
+    """Was: hsi.pca (and pansharpen_pca / slic) crashed with reshape ValueError when H * W < n_components."""
+    from dlnet.toolbox import hsi
+
+    rng = np.random.default_rng(0)
+    patch = rng.normal(size=(2, 2, 10))
+    scores, comps, evr = hsi.pca(patch)
+    assert scores.shape == (2, 2, 10) and comps.shape == (10, 10) and evr.shape == (10,)
+    assert abs(float(evr.sum()) - 1.0) < 1e-12
+    # Lossless reconstruction
+    recon = scores.reshape(-1, 10) @ comps + patch.reshape(-1, 10).mean(axis=0)
+    assert np.allclose(recon.reshape(2, 2, 10), patch, atol=1e-12)
+    fused = hsi.pansharpen_pca(np.abs(patch) + 0.1, rng.uniform(0.1, 1.0, size=(2, 2)))
+    assert fused.shape == (2, 2, 10)
+    segs = hsi.slic(rng.normal(size=(2, 1, 5)), n_segments=1)
+    assert segs.shape == (2, 1)
+
+
+def test_bug_210_paper_import_static_shape_size_and_batch2_const():
+    """Was: paper_import crashed with KeyError on `self.p / x.shape[1]` and misclassified constant tensors with leading dim 2 as batch-sized."""
+    from torch import nn
+
+    from dlnet.paper_import import rebuild_check
+
+    class ParamDivSize(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.p = nn.Parameter(torch.rand(1, 8) + 0.5)
+            self.head = nn.Linear(8, 3)
+
+        def forward(self, x):
+            return self.head(x + self.p / x.shape[1])
+
+    class ConstDim0Is2(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.head = nn.Linear(8, 3)
+
+        def forward(self, x):
+            w = torch.ones(2, 8, device=x.device)
+            pos = torch.arange(2, device=x.device, dtype=x.dtype).unsqueeze(1)
+            return self.head((x * w.unsqueeze(0) + pos.unsqueeze(0)).sum(dim=1))
+
+    assert rebuild_check(ParamDivSize().eval(), "vec", [8], classes=3)["level"] == "B"
+    assert rebuild_check(ConstDim0Is2().eval(), "seq", [2, 8], classes=3)["level"] == "B"
+
+
+@pytest.mark.parametrize(
+    "fn, dims",
+    [
+        (lambda m, x: m.h(x + (m.p.permute(1, 0).reshape(1, -1) * x.shape[2])[None]), [4, 8]),
+        (lambda m, x: m.h(x + m.p.swapaxes(axis0=0, axis1=1)[None, :, : x.shape[2]]), [1, 8]),
+        (lambda m, x: m.h(x + torch.permute(m.p, dims=(1, 0))[None]), [1, 8]),
+        # B is read from the input: filled for each batch, whatever the batch of the import run
+        (lambda m, x: m.h(torch.cat([torch.ones((x.shape[0], 1, 8)), x + m.p[0]], 1)), [4, 8]),
+        (
+            lambda m, x: m.h(
+                torch.cat([m.p.transpose(0, 1)[None].expand(x.shape[0], -1, -1), x], 1)
+            ),
+            [4, 8],
+        ),
+    ],
+)
+def test_bug_210_sizes_and_batch_axes_in_computed_weights(fn, dims):
+    """Was: see above; tensors as large as the batch must stay so."""
+    res = _rebuild(lambda m, x: fn(m, x).mean(1), "seq", dims, h=_lin(8, 3), p=_par(8, 1))
+    assert res["level"] == "B", res
+
+
+def test_bug_210_a_model_that_only_takes_one_batch_size_is_still_imported():
+    """The run with one more sample is a help, not a condition."""
+    from dlnet.paper_import import nodes_of
+
+    net = _Fwd(lambda m, x: m.h(x.view(2, 8) + torch.zeros(2, 8)), h=_lin(8, 3))
+    assert nodes_of(net.eval(), 3, torch.randn(2, 8))[1]
+
+
+def test_bug_211_latex_label_sanitized_and_none_nan(tmp_path):
+    """Was: latex.write un-escaped %/#/$ in \\label{}, crashed on ref val=None, and dropped \\textbf on NaN test."""
+    from dlnet import latex
+
+    run = tmp_path / "run_50%_#1~a^b"
+    run.mkdir()
+    board = {
+        "metric": "accuracy",
+        "top_k": [
+            {
+                "name": "top1_div",
+                "params": 1000,
+                "val_mean": 0.9,
+                "val_std": 0.0,
+                "test": {"score": float("nan")},
+                "test_std": 0.0,
+                "n_runs": 1,
+            },
+            {
+                "name": "top2_ok",
+                "params": 1000,
+                "val_mean": 0.85,
+                "val_std": 0.0,
+                "test": {"score": 0.85},
+                "test_std": 0.0,
+                "n_runs": 1,
+            },
+        ],
+        "reference": [
+            {"name": "SVM", "val": 0.80, "test": {"score": 0.79}},
+            {"name": "RF", "val": None, "test": {"score": 0.75}},
+        ],
+    }
+    (run / "leaderboard.json").write_text(json.dumps(board), encoding="utf-8")
+    tex = latex.write(run).read_text(encoding="utf-8")
+    lbl_line = next(ln for ln in tex.splitlines() if r"\label{" in ln)
+    assert not any(ch in lbl_line for ch in ("%#", "$", "&", "~", "^", "%", "#"))
+    assert r"\textbf{0.8500}" in tex
+    assert r"\label{tab:run_50-_-1-a-b}" in tex and "SVM" in tex and "RF" not in tex
+    board["reference"] = board["reference"][1:]  # only the failed one: still a row
+    assert "RF & classical & -- & --" in latex.table(board)
+    for name, label in (("indian_pines", "indian_pines"), ("%%", "run")):  # the usual name is kept
+        run = tmp_path / name
+        run.mkdir()
+        (run / "leaderboard.json").write_text(json.dumps({"top_k": []}), encoding="utf-8")
+        assert rf"\label{{tab:{label}}}" in latex.write(run).read_text(encoding="utf-8")
+
+
+def test_bug_212_plot_diagnostics_ndarray_float32_and_ref_none(tmp_path):
+    """Was: toolbox.plot diagnostics crashed on NumPy ndarray / float32 inputs, and render_from_run crashed on ref val=None."""
+    import xml.etree.ElementTree as ET
+
+    from dlnet.toolbox import plot
+
+    y_true = np.array([0, 1, 0, 1, 1, 0])
+    y_pred = np.array([0, 1, 1, 1, 0, 0])
+    y_prob = np.array([0.1, 0.9, 0.6, 0.8, 0.4, 0.2], dtype=np.float32)
+
+    ET.fromstring(plot.confusion_matrix(y_true, y_pred).svg)
+    ET.fromstring(plot.roc_curve(y_true, y_prob).svg)
+    ET.fromstring(plot.pr_curve(y_true, y_prob).svg)
+    ET.fromstring(plot.calibration_curve(y_true, y_prob).svg)
+    same = plot.roc_curve(y_true.tolist(), y_prob.astype(float).tolist())  # lists: as before
+    assert plot.roc_curve(y_true, y_prob).data() == same.data()
+    assert (
+        plot.confusion_matrix(y_true, y_pred).data()
+        == plot.confusion_matrix(y_true.tolist(), y_pred.tolist()).data()
+    )
+    big = np.array([255, 3], dtype=np.uint8)  # 255 + 1 does not fit in uint8
+    assert plot.confusion_matrix(big, big).data()
+    scores = np.array([0.8, 0.9], dtype=np.float32)  # the plots over seeds and epochs too
+    ET.fromstring(plot.seed_variance({"mlp": scores}).svg)
+    ET.fromstring(plot.learning_curves({"mlp": np.array([[1, 0.5], [2, 0.7]])}).svg)
+    ET.fromstring(plot.budget_vs_score({"mlp": np.array([[1, 0.5], [2, 0.7]])}).svg)
+    for bad in (np.array([]), []):
+        with pytest.raises(ValueError, match="non-zero length"):
+            plot.confusion_matrix(bad, bad)
+
+    (tmp_path / "leaderboard.json").write_text(
+        json.dumps(
+            {
+                "metric": "accuracy",
+                "top_k": [
+                    {
+                        "name": "top1_mlp",
+                        "params": 1000,
+                        "val_mean": 0.9,
+                        "val_std": 0.01,
+                        "runs": {"val": [0.9, 0.91]},
+                    }
+                ],
+                "reference": [{"name": "SVM", "val": 0.85}, {"name": "RF", "val": None}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    ET.fromstring(plot.render_from_run("paired_difference", tmp_path).svg)
+
+
+def test_bug_213_hsi_resample_one_band_and_far_targets():
+    """Was: hsi.resample_bands returned NaN for a cube of one band and for a Gaussian target far
+    from every source band (0 / 0)."""
+    from dlnet.toolbox import hsi
+
+    one = np.arange(4.0).reshape(2, 2, 1)
+    assert np.array_equal(
+        hsi.resample_bands(one, [500.0], [400.0, 500.0]), np.repeat(one, 2, axis=2)
+    )
+    assert np.allclose(hsi.resample_bands(one, [500.0], [510.0], method="gaussian", fwhm=10.0), one)
+    with pytest.raises(ValueError, match="fwhm must be provided"):  # no spacing to derive it from
+        hsi.resample_bands(one, [500.0], [500.0], method="gaussian")
+    cube = np.random.default_rng(0).uniform(size=(2, 2, 3))
+    far = hsi.resample_bands(cube, [400.0, 500.0, 600.0], [2000.0], method="gaussian", fwhm=10.0)
+    assert np.allclose(far[..., 0], cube[..., 2])  # the nearest band
+    near = hsi.resample_bands(cube, [400.0, 500.0, 600.0], [450.0], method="gaussian")
+    sigma = 100.0 / (2 * np.sqrt(2 * np.log(2)))
+    w = np.exp(-0.5 * ((np.array([400.0, 500.0, 600.0]) - 450.0) / sigma) ** 2)
+    assert np.allclose(near[..., 0], cube @ w / w.sum())  # the usual case is unchanged
+
+
+def test_bug_213_hsi_one_nan_pixel_does_not_blank_a_band():
+    """Was: one NaN pixel made hsi.colorize black and gave a band score 0 (mutual information) or
+    NaN (variance) in hsi.band_selection."""
+    from dlnet.toolbox import hsi
+
+    rng = np.random.default_rng(0)
+    cube = rng.uniform(0.1, 1.0, size=(10, 10, 4))
+    labels = (cube[:, :, 0] > 0.5).astype(int)
+    clean = cube.copy()
+    cube[0, 0, :] = np.nan
+    for stretch in (None, (2.0, 98.0)):
+        rgb = hsi.colorize(cube, stretch=stretch)
+        ref = hsi.colorize(clean, stretch=stretch)
+        assert np.all(rgb[0, 0] == 0.0) and np.abs(rgb - ref).reshape(-1, 3)[1:].max() < 0.05
+    for method in ("mutual_info", "variance"):
+        chosen, scores = hsi.band_selection(cube, 2, method=method, labels=labels)
+        ref_chosen, ref_scores = hsi.band_selection(clean, 2, method=method, labels=labels)
+        assert np.array_equal(chosen, ref_chosen) and np.allclose(scores, ref_scores, atol=0.03)
+        cube_dead = cube.copy()
+        cube_dead[..., 3] = np.nan  # a band without any data scores 0 and stays black
+        assert hsi.band_selection(cube_dead, 2, method=method, labels=labels)[1][3] == 0.0
+    assert hsi.colorize(cube_dead, bands=(0, 1, 3))[..., 2].max() == 0.0
+
+
+def test_bug_214_hsi_mnf_2x1_and_spectral_index_wl_validation():
+    """Was: hsi.mnf crashed with NaN covariance on 2x1 cubes; hsi.spectral_index crashed with IndexError on mismatched wavelengths length."""
+    from dlnet.toolbox import hsi
+
+    rng = np.random.default_rng(0)
+    t, _, _ = hsi.mnf(rng.normal(size=(2, 1, 4)))
+    assert t.shape == (2, 1, 4) and np.all(np.isfinite(t))
+
+    with pytest.raises(ValueError, match="wavelengths"):
+        hsi.spectral_index(np.ones((2, 2, 3)), "ndvi", wavelengths=[400, 500, 600, 700, 850])
+
+
+def test_bug_215_paper_import_swapaxes_kwargs_and_0d_param_stack():
+    """Was: paper_import crashed with TypeError on torch.swapaxes(axis0=..., axis1=...) and RuntimeError on 0-D Parameters in torch.stack."""
+    from torch import nn
+
+    from dlnet.paper_import import rebuild_check
+
+    class SwapKwargs(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.head = nn.Linear(6, 3)
+
+        def forward(self, x):
+            return self.head(torch.swapaxes(x, axis0=1, axis1=2).mean(dim=1))
+
+    class Stack0DParam(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.a = nn.Parameter(torch.tensor(0.5))
+            self.b = nn.Parameter(torch.tensor(-0.3))
+            self.head = nn.Linear(2, 3)
+
+        def forward(self, x):
+            return self.head(x * torch.stack([self.a, self.b]))
+
+    assert rebuild_check(SwapKwargs().eval(), "seq", [6, 8], classes=3)["level"] == "B"
+    assert rebuild_check(Stack0DParam().eval(), "vec", [2], classes=3)["level"] == "B"
+    zero_d = _Fwd(
+        lambda m, x: m.h(x * m.g.exp() + m.g), g=torch.nn.Parameter(torch.tensor(0.3)), h=_lin(2, 3)
+    )
+    assert rebuild_check(zero_d.eval(), "vec", [2], classes=3)["level"] == "B"
+
+
+def test_bug_216_vendor_check_ignores_function_local_names(tmp_path):
+    """Was: vendor.check._bound_names walked function bodies, missing broken relative imports of function-local variables."""
+    from dlnet import vendor
+
+    vendor.add(tmp_path, ["hsi.pca"])
+    (tmp_path / "lib" / "hsi" / "broken_import.py").write_text(
+        "from .transform import flat\n", encoding="utf-8"
+    )
+    probs = [p for p in vendor.check(tmp_path) if p.code == "VENDOR_BROKEN_IMPORT"]
+    assert [p.message.split()[0] for p in probs] == ["flat"]
+    # names a module does define, in every place that binds one, are not reported
+    names = ["a", "b", "c", "d", "e", "f", "g", "h", "os", "K", "fn"]
+    (tmp_path / "lib" / "hsi" / "names.py").write_text(
+        "import os.path\nif True:\n    a = 1\nelse:\n    b = 2\ntry:\n    c = 1\nexcept ValueError:\n    d = 2\n"
+        "for e in range(2):\n    pass\nwith open(os.devnull) as f:\n    pass\nclass K:\n    hidden = 1\n"
+        "h = [q for q in range(3)]\n"
+        "def fn():\n    global g\n    g = local = 1\nfn()\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "lib" / "hsi" / "broken_import.py").write_text(
+        f"from .names import {', '.join(names)}, hidden, local, q\n", encoding="utf-8"
+    )
+    probs = [p for p in vendor.check(tmp_path) if p.code == "VENDOR_BROKEN_IMPORT"]
+    assert sorted(p.message.split()[0] for p in probs) == ["hidden", "local", "q"]
+
+
+def test_bug_217_isodata_merge_weights_belong_to_the_merged_clusters():
+    """Was: after a split hsi.isodata merged with the cluster sizes from before the split (other
+    indices), so the merged centroid was not the mean of its pixels."""
+    from dlnet.toolbox import hsi
+
+    pts = np.zeros((100, 2))
+    pts[:40, 0] = np.linspace(-0.8, 0.8, 40)
+    pts[40:42] = [20.0, 0.0]
+    pts[42:] = [20.0, 9.0]
+    pts[0], pts[85] = pts[85].copy(), pts[0].copy()
+    cube = pts.reshape(10, 10, 2)
+    kw = {"n_clusters": 3, "min_samples": 2, "split_std": 0.3, "merge_dist": 6.0, "seed": 0}
+    # iteration 1 splits the wide cluster; its halves are merged only after a new assignment
+    _, cen = hsi.isodata(cube, max_iter=1, **kw)
+    std = np.linspace(-0.8, 0.8, 40).std()
+    assert np.allclose(sorted(c[0] for c in cen if c[0] < 5), [-std, std])
+    _, cen = hsi.isodata(cube, max_iter=2, **kw)
+    assert sorted(np.round(cen, 9).tolist()) == [[0.0, 0.0], [20.0, 0.0], [20.0, 9.0]]
+
+
+def test_bug_217_isodata_merged_centroid_is_the_mean_of_its_pixels():
+    """Was: see above; without a split the merge was right and must stay so."""
+    from dlnet.toolbox import hsi
+
+    rng = np.random.default_rng(1)
+    pts = np.concatenate([rng.normal([0, 0], 0.1, (30, 2)), rng.normal([2, 0], 0.1, (10, 2)),
+                          rng.normal([50, 0], 0.1, (24, 2))])  # fmt: skip
+    labels, cen = hsi.isodata(pts.reshape(8, 8, 2), n_clusters=3, merge_dist=5.0, seed=0)
+    assert len(cen) == 2 and np.bincount(labels.ravel()).tolist() in ([24, 40], [40, 24])
+    assert np.allclose(sorted(cen[:, 0]), [pts[:40, 0].mean(), pts[40:, 0].mean()])

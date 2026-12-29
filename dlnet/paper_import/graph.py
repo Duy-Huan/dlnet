@@ -22,8 +22,10 @@ from .tables import (
     INLINE_MAX,
     MERGE_USERS,
     NON_TENSOR,
+    OPTIONS,
     UNARY_F,
     _arg,
+    _bind,
     _const,
     _fname,
     _has_tensor,
@@ -79,7 +81,22 @@ def nodes_of(model: nn.Module, classes: int | None = None, x=None):
     run = _Values(gm)
     with torch.no_grad():
         run.run(x)
-    return _Importer(model, gm, run.values, x).run(classes)
+    grown = {}
+    if any(isinstance(v, torch.Tensor) and v.dim() > 0 and v.shape[0] == x.shape[0]
+           and k not in run.from_input for k, v in run.values.items()):  # fmt: skip
+        grown = _leading_sizes(model, torch.cat([x, x[:1]]))
+    return _Importer(model, gm, run.values, x, grown).run(classes)
+
+
+def _leading_sizes(model, x) -> dict:
+    """{node: size of its first axis} in a run on `x` ({} for a model that refuses this batch size)."""
+    try:
+        run = _Values(_trace(model, x))
+        with torch.no_grad():
+            run.run(x)
+    except Exception:  # noqa: BLE001  a batch size written into forward: the caller has a fallback
+        return {}
+    return {k: v.shape[0] for k, v in run.values.items() if isinstance(v, torch.Tensor) and v.dim()}
 
 
 class _Importer:
@@ -89,12 +106,12 @@ class _Importer:
     be written as parameters, which are time-major, which permutes moved the batch axis, and
     which layers were already written (a layer called again shares its weights)."""
 
-    def __init__(self, model: nn.Module, gm, vals: dict, x) -> None:
+    def __init__(self, model: nn.Module, gm, vals: dict, x, grown=None) -> None:
         self.gm, self.vals, self.x = gm, vals, x
         self.mods = dict(model.named_modules())
         self.params = dict(model.named_parameters())
         self.buffers = dict(model.named_buffers())
-        self.static = _static_nodes(gm.graph, vals, x.shape[0])
+        self.static = _static_nodes(gm.graph, vals, x.shape[0], grown)
         self.learned = _learned_nodes(gm, vals, self.mods, self.params)
         self.alias: dict = {}
         self.nodes: list = []
@@ -113,6 +130,16 @@ class _Importer:
             set()
         )  # stack(xs, dim=0) only reduced over dim 0: stacked on axis 1 in the card
         self.moved: dict = {}  # permutes that move the batch axis: written as select + permute where they are indexed
+
+    def _is_zeros(self, a) -> bool:
+        """zeros(...), also moved to a device: the initial state a recurrent layer has anyway."""
+        if a.op == "get_attr":  # a tensor made in forward; a learned or stored state is not one
+            stored = a.target in self.params or a.target in self.buffers
+            return not stored and not bool(self.vals[a.name].any())
+        f = _fname(a)
+        return f in ("zeros", "zeros_like", "new_zeros") or (
+            f in (*ALIAS_F, *CAST_F) and self._is_zeros(a.args[0])
+        )
 
     def is_t(self, a):
         vals = self.vals
@@ -203,6 +230,9 @@ class _Importer:
         first_use = self.first_use
         nodes = self.nodes
         node = {"id": getattr(n, "name", n), "module": module}
+        for k, v in (args or {}).items():
+            if isinstance(v, torch.fx.Node):
+                raise ImportUnsupported(f"{node['id']}: {module} with a tensor as its {k}")
         prev = nodes[-1]["id"] if nodes else "input"
         if module == "static" and sources:
             node["from"] = sources
@@ -217,7 +247,7 @@ class _Importer:
         if ref:
             node["ref"] = ref
             key = (str(ref), module, str(args))
-            if isinstance(ref, str) and key in first_use:  # a layer called again: shared weights
+            if key in first_use and module != "static":  # a layer called again: shared weights
                 node["share"] = first_use[key]
             else:
                 first_use.setdefault(key, node["id"])
@@ -235,6 +265,14 @@ class _Importer:
             add(n, "scalar", [src(a)], {"fn": fn, "value": _num(b)})
         else:  # (arithmetic on sizes only never reaches here: its value is not a tensor)
             add(n, "scalar", [src(b)], {"fn": rev_fn or fn, "value": _num(a)})
+
+    def _times(self, n, b, value):
+        """alpha * b as a node of its own; on the weights that is a `static` node."""
+        b_id, name = self.src(b), f"{n.name}_alpha"
+        if b.op == "get_attr" or b.name in self.static:
+            step = {"op": "mul", "in": [0], "value": value}
+            return self.add(name, "static", [b_id], {"tensors": [], "program": [step]})
+        return self.add(name, "scalar", [b_id], {"fn": "mul", "value": value})
 
     def _num(self, v):  # a number (sizes computed from shapes are already values: _Resolved)
         return float(v) if isinstance(v, float) else v
@@ -304,6 +342,8 @@ class _Importer:
             return
         if not isinstance(v, torch.Tensor):
             if isinstance(v, tuple | list) and any(isinstance(x_, torch.Tensor) for x_ in v):
+                if n.op != "call_module":
+                    _bind(n, vals)
                 tuples[n.name] = n
                 return
             if isinstance(v, NON_TENSOR) or (
@@ -316,13 +356,20 @@ class _Importer:
             raise ImportUnsupported(f"{n.name}: produces {type(v).__name__}, not a tensor")
         if n.op == "call_module":
             m = mods[n.target]
-            x0 = n.args[0]
+            x0, *more = [a for a in (*n.args, *n.kwargs.values()) if a is not None]
+            if more:  # e.g. the output_size of a transposed convolution
+                raise ImportUnsupported(
+                    f"{n.target}: {type(m).__name__} called with {len(more) + 1} arguments"
+                )
             got = _module(m, n.target, shape(x0))
             if got is None:
                 alias[n.name] = src(x0)
                 return
             add(n, got[0], [src(x0)], got[1], ref=n.target)
+            if getattr(m, "inplace", False):
+                alias[x0.name] = n.name  # later reads of x0 see the new values
             return
+        _bind(n, vals)
         self._function(n, v)
 
     def _function(self, n, v):
@@ -349,6 +396,8 @@ class _Importer:
         ):
             f = f[:-1]  # in-place: the same value (verify compares the outputs)
             inplace_of = n.args[0]  # x.mul_(g): later reads of x read this node
+        if "inplace" in OPTIONS.get(f, ()) and _arg(n, OPTIONS[f].index("inplace"), "inplace"):
+            inplace_of = n.args[0]  # F.relu(x, inplace=True)
         tens = [a for a in n.args if is_t(a)]
         if f == "getitem" and not getattr(n, "node", n).users:
             return  # an unused item (`y, _ = rnn(x)`)
@@ -447,6 +496,10 @@ class _Importer:
                 raise ImportUnsupported(
                     f"{tb.target}: only the output ([0]) of a recurrent layer is supported"
                 )
+            state = _arg(tb, 1, "hx")
+            states = state if isinstance(state, tuple | list) else [state]
+            if not all(s is None or self._is_zeros(s) for s in states):
+                raise ImportUnsupported(f"{tb.target}: hx: an initial state other than zeros")
             got = _module(mods[tb.target], tb.target, shape(tb.args[0]))
             x_in = tb.args[0]
             args = dict(got[1])
@@ -483,11 +536,25 @@ class _Importer:
         rank = self.rank
         scalar_or_merge = self.scalar_or_merge
         src = self.src
-        if f in ("add", "iadd", "radd"):
-            scalar_or_merge(n, "add", n.args[0], n.args[1])
-        elif f in ("sub", "isub", "rsub"):
+        if f in ("add", "iadd", "radd", "sub", "isub", "rsub"):
             a, b = (n.args[1], n.args[0]) if f == "rsub" else n.args[:2]
-            scalar_or_merge(n, "sub", a, b, "rsub")
+            fn = "sub" if "sub" in f else "add"
+            alpha = n.kwargs.get("alpha", 1)
+            if alpha == 1:
+                scalar_or_merge(n, fn, a, b, "rsub" if fn == "sub" else None)
+            elif not is_t(b):
+                scalar_or_merge(n, fn, a, _num(b) * alpha)
+            else:  # a + alpha * b
+                scaled = self._times(n, b, alpha)
+                if is_t(a):
+                    add(n, fn, [src(a), scaled])
+                else:
+                    add(
+                        n,
+                        "scalar",
+                        [scaled],
+                        {"fn": "rsub" if fn == "sub" else fn, "value": _num(a)},
+                    )
         elif f in ("mul", "imul", "rmul"):
             scalar_or_merge(n, "mul", n.args[0], n.args[1])
         elif f in ("truediv", "div", "itruediv"):
@@ -615,6 +682,8 @@ class _Importer:
         tm_ok = self.tm_ok
         tmajor = self.tmajor
         if f in ("reshape", "view", "reshape_as", "view_as"):
+            if v.dtype != self.vals[n.args[0].name].dtype:  # x.view(torch.int32): the raw bits
+                raise ImportUnsupported(f"{n.name}: view({v.dtype}) has no card equivalent")
             add(n, "reshape", [src(n.args[0])], {"shape": list(v.shape[1:])})
         elif f in ("expand", "expand_as", "broadcast_to"):
             if list(v.shape) == list(shape(n.args[0])):
@@ -721,17 +790,19 @@ class _Importer:
                                                 "keepdim": bool(_arg(n, 3, "keepdim", False))})  # fmt: skip
         elif f in ("mean", "sum", "amax", "amin", "std", "var", "logsumexp"):
             d = _arg(n, 1, "dim")
-            if d is None:
+            if d is None or isinstance(d, bool):  # x.std(False): the flag, no axis
                 raise ImportUnsupported(f"{n.name}: {f} over every axis (batch included)")
             dl = [d] if isinstance(d, int) else list(d)
             args = {
                 "fn": f,
                 "axes": [1] if n.args[0].name in lead else [axis(n.args[0], a) for a in dl],
-                "keepdim": bool(_arg(n, 2, "keepdim", False)),
+                "keepdim": bool(_arg(n, 3 if f in ("std", "var") else 2, "keepdim", False)),
             }
-            if f in ("std", "var"):
-                corr = n.kwargs.get("correction", 0 if n.kwargs.get("unbiased") is False else 1)
-                args["correction"] = corr
+            if f in ("std", "var"):  # x.std(1, False): the third argument is `unbiased`
+                corr = n.kwargs.get("correction", 0 if _arg(n, 2, "unbiased") is False else 1)
+                if corr != int(corr):
+                    raise ImportUnsupported(f"{n.name}: {f}(correction={corr}): a whole number")
+                args["correction"] = int(corr)
             add(n, "reduce", [src(n.args[0])], args)
         elif f in (
             "adaptive_avg_pool1d",
@@ -757,6 +828,11 @@ class _Importer:
                     "ceil": bool(_arg(n, 5 if "max" in f else 4, "ceil_mode", False))}  # fmt: skip
             if "avg" in f:
                 args["count_pad"] = bool(_arg(n, 5, "count_include_pad", True))
+                if _arg(n, 6, "divisor_override") is not None:
+                    args["divisor"] = int(_arg(n, 6, "divisor_override"))
+            elif _arg(n, 4, "dilation", 1) != 1:
+                dil = _arg(n, 4, "dilation")
+                args["dilation"] = dil if isinstance(dil, int) else list(dil)
             add(n, "pooling", [src(n.args[0])], args)
         elif f in ("interpolate", "upsample"):
             size, sf = _arg(n, 1, "size"), _arg(n, 2, "scale_factor")
@@ -764,7 +840,9 @@ class _Importer:
                 "mode": _arg(n, 3, "mode", "nearest"),
                 "align_corners": _arg(n, 4, "align_corners"),
             }
-            if size is not None:
+            if _arg(n, 6, "antialias", False):
+                raise ImportUnsupported(f"{n.name}: {f}(antialias=True) has no card equivalent")
+            if size is not None or _arg(n, 5, "recompute_scale_factor"):
                 args.update(size=list(v.shape[2:]), scale=None)
             else:
                 args["scale"] = sf if not isinstance(sf, tuple | list) else list(sf)
@@ -774,6 +852,8 @@ class _Importer:
                                              "value": float(_arg(n, 3, "value", 0.0) or 0.0)})  # fmt: skip
         elif f == "roll":
             sh, ds = _arg(n, 1, "shifts"), _arg(n, 2, "dims")
+            if ds is None:
+                raise ImportUnsupported(f"{n.name}: roll over every axis (batch included)")
             sh = list(sh) if isinstance(sh, tuple | list) else [sh]
             ds = list(ds) if isinstance(ds, tuple | list) else [ds]
             add(
@@ -783,12 +863,10 @@ class _Importer:
                 {"shifts": sh, "axes": [axis(n.args[0], d) for d in ds]},
             )
         elif f == "flip":
-            add(
-                n,
-                "flip",
-                [src(n.args[0])],
-                {"axes": [axis(n.args[0], d) for d in _arg(n, 1, "dims")]},
-            )
+            ds = n.args[1:] or n.kwargs["dims"]  # flip([1, 2]), flip(1, 2), flip(1), flip(dims=1)
+            ds = ds[0] if isinstance(ds, tuple | list) and isinstance(ds[0], tuple | list) else ds
+            ds = [ds] if isinstance(ds, int) else ds
+            add(n, "flip", [src(n.args[0])], {"axes": [axis(n.args[0], d) for d in ds]})
         elif f == "normalize":
             add(n, "normalize", [src(n.args[0])], {"p": float(_arg(n, 1, "p", 2.0)), "axis": axis(n.args[0], _arg(n, 2, "dim", 1)),
                                                    "eps": float(_arg(n, 3, "eps", 1e-12))})  # fmt: skip
@@ -860,8 +938,15 @@ class _Importer:
             )
             if f == "full":
                 fill = float(_arg(n, 1, "fill_value"))
-            # a constant tensor as large as the batch: computed from the input's batch size
-            add(n, "fill", ["input"], {"shape": list(v.shape[1:]), "value": fill})
+            # a constant tensor as large as the batch: computed from the input's batch size, with
+            # the input's dtype (float32 for integers)
+            dt = x.dtype if x.is_floating_point() else torch.float32
+            args = {"shape": list(v.shape[1:]), "value": fill}
+            if v.dtype == dt:
+                add(n, "fill", ["input"], args)
+            else:
+                filled = add(f"{n.name}_fill", "fill", ["input"], args)
+                add(n, "cast", [filled], {"dtype": str(v.dtype).replace("torch.", "")})
         elif f == "addcmul":
             a, b, c = n.args[:3]
             val = float(n.kwargs.get("value", 1.0))
@@ -922,6 +1007,7 @@ class _Importer:
             and last["module"] == "linear"
             and last["args"].get("out") == classes
             and "bias" not in last["args"]
+            and "share" not in last  # a head of its own would hold a second copy of the weights
         ):
             nodes.pop()
             if "from" in last and (not nodes or last["from"] != nodes[-1]["id"]):

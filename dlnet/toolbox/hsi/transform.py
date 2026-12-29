@@ -39,8 +39,10 @@ def pca(
 
     flat = arr.reshape(-1, b)
     centered = flat - flat.mean(axis=0, keepdims=True)
-    _, s, vt = np.linalg.svd(centered, full_matrices=False)
-    eigvals = s**2
+    # fewer pixels than bands: the full basis; its last components have no variance
+    _, s, vt = np.linalg.svd(centered, full_matrices=(flat.shape[0] < b))
+    eigvals = np.zeros(b, dtype=np.float64)
+    eigvals[: s.size] = s**2
     total = float(eigvals.sum())
     evr = (eigvals[:k] / total) if total > 0.0 else np.zeros(k, dtype=np.float64)
     comps = _canonical_sign(vt[:k])
@@ -88,7 +90,11 @@ def mnf(
         if w >= 2:
             diffs.append((arr[:, 1:, :] - arr[:, :-1, :]).reshape(-1, b) / np.sqrt(2.0))
         noise_samples = np.concatenate(diffs, axis=0)
-        ncov = np.atleast_2d(np.cov(noise_samples, rowvar=False))
+        ncov = (
+            np.atleast_2d(np.cov(noise_samples, rowvar=False))
+            if noise_samples.shape[0] >= 2
+            else noise_samples.T @ noise_samples  # one difference: its expected value is 0
+        )
 
     flat = arr.reshape(-1, b)
     centered = flat - flat.mean(axis=0, keepdims=True)

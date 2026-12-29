@@ -34,7 +34,9 @@ def draft(
     nodes, head, head_ref = nodes_of(model, classes, example_input(kind, dims))
     if out_path is not None:
         externalize_constants(nodes, out_path)
-    if not head:
+    # tied: the last layer is an earlier one called again; it stays a node and shares its weights
+    tied = not head and "share" in nodes[-1] and nodes[-1].get("args", {}).get("out") == classes
+    if not head and not tied:
         raise ImportUnsupported(
             "no final Linear onto `--classes` was found: give --classes, or write the head by hand"
         )
@@ -53,21 +55,21 @@ def draft(
     ]
     lines += [
         "official:",
-        f"  repo: {official['repo']}",
-        f"  commit: {official['commit']}",
-        f"  entry: {official['entry']}",
+        f"  repo: {_flow(official['repo'])}",
+        f"  commit: {_flow(official['commit'])}",
+        f"  entry: {_flow(official['entry'])}",
     ]
     if official.get("init_args"):
         lines.append(f"  init_args: {_flow(official['init_args'])}")
-    for k in ("sys_path", "stub_modules", "input_ops", "output_ops"):
+    for k in ("method", "sys_path", "stub_modules", "input_ops", "output_ops"):
         if official.get(k):
             lines.append(f"  {k}: {_flow(official[k])}")
     lines += [
         "",
         f"input: {{kind: {kind}, dims: {list(dims)}}}",
-        "head: cls",
+        f"head: {'cls' if head else 'none'}",
         f"classes: {classes}",
-        *([f"head_ref: {head_ref}"] if head_ref else []),
+        *([f"head_ref: {_flow(head_ref)}"] if head_ref else []),
         "",
         "architecture:",
     ]
