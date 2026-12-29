@@ -10838,7 +10838,7 @@ def test_bug_279_every_package_loads_its_own_network(tmp_path, monkeypatch, widt
 
 
 @pytest.mark.regression
-def test_bug_279_packages_with_a_zoo_folder_load_their_own_zoo(tmp_path):
+def test_bug_279_packages_with_a_zoo_folder_load_their_own_zoo(tmp_path, monkeypatch):
     """The layout with zoo/ next to model.py: each package builds from its own zoo/, in a Python
     without DLNet."""
     import shutil
@@ -10872,6 +10872,11 @@ def test_bug_279_packages_with_a_zoo_folder_load_their_own_zoo(tmp_path):
     r = subprocess.run([sys.executable, "-c", code, *map(str, pkgs)], capture_output=True, text=True,
                        cwd=tmp_path, env=env, timeout=120, check=False)  # fmt: skip
     assert r.stdout.split() == ["1.0", "2.0", "False"], r.stderr[-800:]
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    # in this Python: the zoo a user has imported already is there again afterwards
+    monkeypatch.setitem(sys.modules, "zoo", json)
+    assert [inference.load(p)[0](torch.ones(1)).item() for p in pkgs] == [1.0, 2.0]
+    assert sys.modules["zoo"] is json and "zoo.net" not in sys.modules
 
 
 @pytest.mark.regression
