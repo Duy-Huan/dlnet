@@ -172,7 +172,8 @@ def _send(
     pinned = getattr(args, "exp", None)
     env: dict[str, str] | None = None
     if pinned:
-        settings, env = _claim(args, uid, dict(settings))
+        level = permissions.normalize(settings.get("permission") or store.get(uid).permission)
+        settings, env = _claim(args, uid, dict(settings), level)
     try:
         turn = runner.start_turn(
             store, uid, text, timeout=args.timeout, preamble=preamble, cwd=args.project, env=env,
@@ -190,9 +191,12 @@ def _send(
     return 0 if doc["status"] == "done" else 1
 
 
-def _claim(args: Any, uid: str, settings: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+def _claim(
+    args: Any, uid: str, settings: dict[str, Any], level: str
+) -> tuple[dict[str, Any], dict[str, str]]:
     """The turn's settings and environment for a chat pinned to an experiment: the claim of the
-    worktree decides whether this session writes (as asked) or only reads."""
+    worktree decides whether this session writes (as asked) or only reads. `level` is the permission
+    the turn runs with: the one on the command line, else the one saved in the chat."""
     try:
         claim = exp.claim_agent(args.project, args.exp, session=uid)
         env = exp.agent_env(args.project, args.exp)
@@ -205,7 +209,7 @@ def _claim(args: Any, uid: str, settings: dict[str, Any]) -> tuple[dict[str, Any
             flush=True,
         )
         settings["permission"] = "ask"
-    elif settings.get("permission", permissions.DEFAULT) == "ask":
+    elif level == "ask":
         print(
             f"note: the permission `ask` only reads {args.exp}; `--permission accept_edits` lets the "
             "agent edit, commit, train and validate there (never merge)",
@@ -286,11 +290,12 @@ def _command(store: ChatStore, line: str, state: dict[str, Any], args: Any) -> b
     elif name == "/list":
         _say(args, _listing(store.list()) or "No chats yet.")
     elif name == "/help":
+        saved = store.get(state["uid"]).permission if state["uid"] else permissions.DEFAULT
         _say(
             args,
             LOOP_HELP.format(
                 levels=", ".join(permissions.LEVELS),
-                permission=settings.get("permission", permissions.DEFAULT),
+                permission=settings.get("permission", saved),
                 efforts=", ".join(EFFORTS),
                 providers=", ".join(PROVIDERS),
             ),

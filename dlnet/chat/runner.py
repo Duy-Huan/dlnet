@@ -34,6 +34,7 @@ import re
 import signal
 import subprocess
 import threading
+import time
 import uuid
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
@@ -43,7 +44,8 @@ from typing import Any
 from .. import cli_util
 from ..gitops import guard
 from . import mcp_wiring, permissions
-from .store import EFFORTS, ChatError, ChatStore, normalize_provider
+from .store import EFFORTS, ChatError, ChatNotFound, ChatStore, normalize_provider
+from .usage import context_tokens
 
 TIMEOUT = 1800  # seconds one turn may take (a design run behind a tool call is slow)
 OUTPUT_LIMIT = 20_000  # characters of one tool result kept in the event log
@@ -128,8 +130,13 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
-def _tokens(usage: Any, cost: Any = None) -> dict[str, Any] | None:
-    """A normalized `usage` event from the token counts of a CLI, or None when it reported none."""
+def _tokens(
+    provider: str, usage: Any, cost: Any = None, last: Any = None
+) -> dict[str, Any] | None:
+    """A normalized `usage` event from the token counts of a CLI, or None when it reported none.
+
+    `last` is the usage of claude's last request: that is what the context holds now, while the
+    totals of a turn add up all its requests (`usage.context_tokens`)."""
     if not isinstance(usage, dict):
         return None
     inp = int(usage.get("input_tokens") or 0)
@@ -140,14 +147,15 @@ def _tokens(usage: Any, cost: Any = None) -> dict[str, Any] | None:
         or 0
     )
     out = int(usage.get("output_tokens") or 0)
-    if inp + cache <= 0 and out <= 0:
+    context = context_tokens(provider, last or usage)
+    if context <= 0 and out <= 0:
         return None
     event: dict[str, Any] = {
         "type": "usage",
         "input_tokens": inp,
         "cache_read_tokens": cache,
         "output_tokens": out,
-        "context_tokens": inp + cache,
+        "context_tokens": context,
     }
     if isinstance(cost, (int, float)) and not isinstance(cost, bool):
         event["cost_usd"] = cost
@@ -228,6 +236,7 @@ class ClaudeParser(Parser):
         super().__init__()
         self._chunks: list[str] = []
         self._result = ""
+        self._last_usage: Any = None  # of the latest request to the model
 
     @property
     def reply(self) -> str:
@@ -269,6 +278,8 @@ class ClaudeParser(Parser):
     def _assistant(self, obj: dict[str, Any]) -> list[dict[str, Any]]:
         message = obj.get("message")
         content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(message, dict) and isinstance(message.get("usage"), dict):
+            self._last_usage = message["usage"]
         events: list[dict[str, Any]] = []
         for block in content if isinstance(content, list) else ():
             if not isinstance(block, dict):
@@ -318,7 +329,7 @@ class ClaudeParser(Parser):
         if obj.get("is_error") or str(obj.get("subtype", "")).startswith("error"):
             self.failed = True
             self.errors.append(self._result or str(obj.get("subtype") or "error"))
-        found = _tokens(obj.get("usage"), obj.get("total_cost_usd"))
+        found = _tokens("claude", obj.get("usage"), obj.get("total_cost_usd"), self._last_usage)
         return [found] if found else []
 
 
@@ -344,7 +355,7 @@ class CodexParser(Parser):
             if isinstance(item, dict):
                 return self._item(item, completed=kind == "item.completed")
         elif kind == "turn.completed" and obj:
-            found = _tokens(obj.get("usage"))
+            found = _tokens("codex", obj.get("usage"))
             return [found] if found else []
         elif kind == "turn.failed" and obj:
             self.failed = True
@@ -447,7 +458,7 @@ class AgyParser(Parser):
         self._reply = str(data.get("response") or "").strip()
         if self._reply:
             events.append({"type": "text", "text": self._reply})
-        found = _tokens(data.get("usage"))
+        found = _tokens("agy", data.get("usage"))
         return [*events, found] if found else events
 
 
@@ -461,15 +472,23 @@ def parser_for(provider: str) -> Parser:
 # ------------------------------------------------------------------------------------ argv
 
 
-def deny_rules() -> str:
-    """claude `--disallowedTools` rules that keep its own file tools out of what DLNet's tools
-    already protect (`Workspace.WRITE_PROTECTED` and `PRIVATE`)."""
-    rules = [
-        f"{tool}({folder}/**)"
-        for folder in permissions.PROTECTED_FOLDERS
-        for tool in ("Edit", "Write")
-    ]
-    return ",".join([*rules, *(f"Read({path})" for path in permissions.PRIVATE_FILES)])
+def deny_rules(root: str = "") -> list[str]:
+    """claude permission rules that keep its own file tools out of what DLNet's tools already protect
+    (`Workspace.write_protected` and `PRIVATE`), in the folder the CLI runs in or below `root`. A
+    `Read` rule holds for Grep and Glob too (tried with claude 2.1.358)."""
+    closed = [f"{root}{folder}/**" for folder in permissions.PROTECTED_FOLDERS]
+    closed += [f"{root}**/{name}" for name in permissions.HIDDEN_FILES]
+    rules = [f"{tool}({path})" for path in closed for tool in ("Edit", "Write")]
+    return [*rules, *(f"Read({root}{path})" for path in permissions.PRIVATE_FILES)]
+
+
+def _workspace_rules(workspace: Path) -> list[str]:
+    """The same rules for a workspace the CLI does not run in (`--project`, `--exp`): it can still
+    name a file there by its full path. In `--settings` (JSON), where a path may hold a space, a
+    comma or a bracket; `//` starts an absolute path, `//c/...` a Windows drive."""
+    path = re.sub(r"^([A-Za-z]):", r"\1", workspace.as_posix()).lstrip("/")
+    path = re.sub(r"([\\()\[\]*?{}!])", r"\\\1", path)
+    return ["--settings", json.dumps({"permissions": {"deny": deny_rules(f"//{path}/")}})]
 
 
 def _pick(model: str | None) -> list[str]:
@@ -485,7 +504,7 @@ def _effort(provider: str, effort: str | None) -> list[str]:
     return ["--effort", level]
 
 
-def _claude_permission(level: str, allowed: list[str]) -> list[str]:
+def _claude_permission(level: str, allowed: list[str], workspace: Path | None) -> list[str]:
     if level == "full":
         return ["--dangerously-skip-permissions"]
     builtin = ["Read", "Grep", "Glob"] if permissions.builtin_reads(level) else []
@@ -502,24 +521,25 @@ def _claude_permission(level: str, allowed: list[str]) -> list[str]:
     if names:
         flags += ["--allowedTools", ",".join(names)]
     if builtin:
-        flags += ["--disallowedTools", deny_rules()]
+        flags += ["--disallowedTools", ",".join(deny_rules())]
+        flags += _workspace_rules(workspace) if workspace is not None else []
     return flags
 
 
 def _codex_permission(level: str, *, resume: bool) -> list[str]:
     if level == "full":
         return ["--dangerously-bypass-approvals-and-sandbox"]
-    mode = "read-only" if level == "ask" else "workspace-write"
+    mode = "workspace-write" if permissions.builtin_edits(level) else "read-only"
     # `codex exec resume` has no --sandbox: the same setting goes through the config
     return ["-c", f'sandbox_mode="{mode}"'] if resume else ["--sandbox", mode]
 
 
 def _agy_permission(level: str) -> list[str]:
-    if level == "ask":
-        return ["--sandbox", "--mode", "plan"]
     if level == "full":
         return ["--dangerously-skip-permissions", "--mode", "auto"]
-    return ["--mode", "accept-edits"]
+    if permissions.builtin_edits(level):
+        return ["--mode", "accept-edits"]
+    return ["--sandbox", "--mode", "plan"]
 
 
 def build_commands(
@@ -532,10 +552,12 @@ def build_commands(
     effort: str | None,
     native_id: str,
     wiring: mcp_wiring.Wiring,
+    workspace: Path | None = None,
 ) -> list[list[str]]:
     """The command lines to try in order: the one that continues the CLI's own session, then (when
     that session may be gone) the one that starts a fresh one. A new claude session has the id of the
-    chat; when it exists already (its first turn was killed before we read the id) it is continued."""
+    chat; when it exists already (its first turn was killed before we read the id) it is continued.
+    `workspace` is given when the CLI runs in another folder: its private files stay closed there."""
     provider = normalize_provider(provider)
     level = permissions.normalize(permission)
     pick, eff = _pick(model), _effort(provider, effort)
@@ -560,7 +582,7 @@ def build_commands(
         ]
         return [[*base, "--conversation", native_id] if native_id else base]
     base = ["claude", "-p", "--output-format", "stream-json", "--verbose", *pick, *eff, *wiring.args,
-            *_claude_permission(level, wiring.allowed_tools)]  # fmt: skip
+            *_claude_permission(level, wiring.allowed_tools, workspace)]  # fmt: skip
     try:
         sid = ["--session-id", str(uuid.UUID(session_uid))]  # the chat uid is a UUID without dashes
     except ValueError:
@@ -660,14 +682,27 @@ class Turn:
         self._kill()
 
     def _kill(self) -> None:
+        """Kill the process group, also when only a helper of the CLI is left in it. `_proc` is set
+        until `_reap` has collected the CLI, and only then may its id go to another process: never
+        poll or wait for it anywhere else."""
         with self._lock:
-            proc = self._proc
-        if proc is not None and proc.poll() is None:
+            if self._proc is None:
+                return
             if hasattr(os, "killpg"):
                 with contextlib.suppress(OSError):
-                    os.killpg(proc.pid, signal.SIGKILL)
+                    os.killpg(self._proc.pid, signal.SIGKILL)
             else:  # pragma: no cover - Windows has no process groups
-                proc.kill()
+                self._proc.kill()
+
+    def _reap(self, proc: subprocess.Popen[str]) -> int:
+        """Wait for the CLI and collect it, in one step with respect to `_kill`."""
+        while True:
+            with self._lock:
+                code = proc.poll()
+                if code is not None:
+                    self._proc = None
+                    return code
+            time.sleep(0.02)
 
     def _expire(self) -> None:
         self._expired.set()
@@ -742,13 +777,13 @@ class Turn:
                         self._emit(event)
                 for event in parser.finish():
                     self._emit(event)
-                code = proc.wait()
             except Exception:
-                self._kill()  # the `with` waits for the process: it must be gone
+                self._kill()  # the lines below wait for the process: it must be gone
                 raise
             finally:
+                stderr = tail.join()  # a helper may still hold it: until here a cancel reaches it
+                code = self._reap(proc)
                 timer.cancel()
-                stderr = tail.join()
         return code, stderr
 
     def _execute(self, out: _Outcome) -> None:
@@ -763,6 +798,7 @@ class Turn:
                 name, self._prompt(), session_uid=self.uid, model=self._model,
                 permission=self._permission, effort=self._effort,
                 native_id=store.native_session(self.uid, name), wiring=wiring,
+                workspace=workspace if cwd != workspace else None,
             )  # fmt: skip
             env = self._env(wiring)
             if self._cancel.is_set():  # cancelled before the process started
@@ -823,6 +859,29 @@ class Turn:
             self._finished.set()
 
     def _close(self, out: _Outcome) -> None:
+        deleted = (ChatNotFound, FileNotFoundError)  # the chat, while it was answering
+        try:
+            with contextlib.suppress(*deleted):
+                self._save(out)
+        finally:  # whatever happened, the chat is free again
+            self.status = out.status
+            with _REGISTRY:
+                if _ACTIVE.get(self.uid) is self:
+                    del _ACTIVE[self.uid]
+        with contextlib.suppress(*deleted):
+            self._emit(
+                {
+                    "type": "done",
+                    "status": out.status,
+                    "text": out.text,
+                    "provider": self._provider,
+                    "model": out.model,
+                    "native_session": out.native,
+                    "exit_code": out.code,
+                }
+            )
+
+    def _save(self, out: _Outcome) -> None:
         store = self._store
         if out.status == "done" and out.text:
             store.add_message(
@@ -837,21 +896,6 @@ class Turn:
             store.set_native_session(self.uid, self._provider, out.native)
         if out.status == "error":
             self._emit({"type": "error", "kind": out.kind, "message": out.message})
-        self.status = out.status
-        with _REGISTRY:
-            if _ACTIVE.get(self.uid) is self:
-                del _ACTIVE[self.uid]
-        self._emit(
-            {
-                "type": "done",
-                "status": out.status,
-                "text": out.text,
-                "provider": self._provider,
-                "model": out.model,
-                "native_session": out.native,
-                "exit_code": out.code,
-            }
-        )
 
 
 def start_turn(

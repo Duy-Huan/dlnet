@@ -51,19 +51,29 @@ def load_state() -> dict:
 _STATE_LOCK = threading.RLock()
 
 
+def write_private(path: Path, text: str) -> None:
+    """Replace `path` in one step, readable by this user only. The temporary file has mode 0600 from
+    the first byte (no window where a token is world-readable) and a name of its own, so two writers
+    never take each other's file (BUG-119, BUG-263)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            out.write(text)
+        tmp.replace(path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def save_state(st: dict) -> None:
     """Written readable by this user only: it holds the MCP server's token."""
     with _STATE_LOCK:
         f = state_file()
-        f.parent.mkdir(parents=True, exist_ok=True)
         with contextlib.suppress(OSError):
-            f.with_name(f.name + ".tmp").unlink()
-        tmp = f.with_name(f"{f.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
-        # created with mode 0600 from the first byte (no window where the token is world-readable)
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as out:
-            out.write(json.dumps(st, indent=1))
-        tmp.replace(f)
+            f.with_name(f.name + ".tmp").unlink()  # left by an older version
+        write_private(f, json.dumps(st, indent=1))
 
 
 MCP_DEFAULTS = {"port": ports.MCP, "lan": False, "max_jobs": 1, "max_budget": "12h", "allow_fetch": False,

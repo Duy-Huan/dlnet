@@ -35,22 +35,36 @@ class App:
     def ws(self) -> service.Workspace:
         return self.svc.ws
 
-    def open(self, path: Path, create: bool = False) -> None:
+    def open(self, path: Path, create: bool = False) -> str:
+        """Open a workspace; what the dashboard started follows: the editor of the one that is left
+        stops, and a running MCP server starts again on the new one (its jobs end with it, like the
+        jobs of the dashboard: the page asks first). Returns why the MCP server could not, or ""."""
         path = Path(path).expanduser().resolve()
         if not path.is_dir():
             if not create:
                 raise service.ServiceError(f"{path} is not a folder", error_id="E-PATH-REFUSED")
             path.mkdir(parents=True)
+        why = ""
         with self.lock:
+            old = self.ws.root if self.svc is not None else path
             if self.svc is not None:
                 self.svc.close()
+            if self._ide_started and old != path:
+                self._ide_started = False
+                ide.stop(old)
             self.svc = mcp_tools.Service(str(path), max_jobs=1, default_wait=0)
             for sub in ("data", "runs", "papers"):
                 (path / sub).mkdir(exist_ok=True)
+            if old != path and self.mcp.running():
+                try:
+                    self.mcp.start(path, self.mcp.cfg)
+                except (service.ServiceError, OSError) as e:
+                    why = str(e)
         st = load_state()
         recent = [p for p in st.get("recent", []) if p != str(path)]
         st["recent"] = [str(path), *recent][:12]
         save_state(st)
+        return why
 
     def runs(self) -> list[dict]:
         root = self.ws.root
@@ -75,7 +89,7 @@ class App:
                     row["reason"] = lines[-1][:200] if lines else ""
             board = d / "leaderboard.json"
             if board.exists():
-                with contextlib.suppress(OSError, ValueError, KeyError, IndexError):
+                with contextlib.suppress(*BAD_BOARD):
                     b = json.loads(board.read_text(encoding="utf-8"))
                     t = b["top_k"][0]
                     row.update(status=row["status"] if j is not None and j.status in ("running", "queued")
@@ -93,9 +107,13 @@ class App:
         row = next((r for r in self.runs() if r["name"] == name), {"name": name})
         res = {"run": row, "board": None}
         if (d / "leaderboard.json").exists():
-            res["board"] = json.loads((d / "leaderboard.json").read_text(encoding="utf-8"))
+            with contextlib.suppress(*BAD_BOARD):  # cut off: the page still shows log and files
+                board = json.loads((d / "leaderboard.json").read_text(encoding="utf-8"))
+                # what the page reads first: without it, this is no board to show
+                res["board"] = board if board["top_k"][0]["name"] else None
         if (d / "results.tex").exists():
-            res["latex"] = (d / "results.tex").read_text(encoding="utf-8")
+            with contextlib.suppress(OSError, ValueError):
+                res["latex"] = (d / "results.tex").read_text(encoding="utf-8")
         res["files"] = [e for e in self.ws.listing(self.ws.rel(d), 2, 400)["entries"]]
         if row.get("job_id"):
             job = next(j for j in self.svc.jobs.everywhere() if j.id == row["job_id"])
@@ -222,7 +240,7 @@ class App:
             run = d.parent
             if run.name.startswith("_"):
                 continue
-            with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            with contextlib.suppress(*BAD_BOARD):
                 b = json.loads(d.read_text(encoding="utf-8"))
                 for t in b.get("top_k") or []:
                     pkg = run / t["name"]
@@ -250,8 +268,12 @@ class App:
         dest = self.ws.root / ("papers" if f.suffix.lower() in (".yaml", ".yml") else "data") / name
         if dest.exists() and not overwrite:
             raise service.ServiceError(f"{self.ws.rel(dest)} exists", error_id="E-EXISTS")
+        if dest.is_dir():
+            raise service.ServiceError(
+                f"{self.ws.rel(dest)} is a folder", error_id="E-PATH-REFUSED"
+            )
         dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_name(dest.name + ".part")
+        tmp = part_file(dest)
         try:
             with open(f, "rb") as src_f, open(tmp, "wb") as out:
                 left = UPLOAD_LIMIT + 1  # counted while copying: also holds for a file that grows
@@ -263,10 +285,10 @@ class App:
                             f"{f} is over the import limit of {UPLOAD_LIMIT} bytes",
                             error_id="E-LIMIT",
                         )
+            tmp.replace(dest)
         except BaseException:
             tmp.unlink(missing_ok=True)
             raise
-        tmp.replace(dest)
         return {"path": self.ws.rel(dest), "bytes": dest.stat().st_size}
 
     def trash(self, name: str) -> dict:
@@ -314,13 +336,15 @@ class App:
     def ide_start(self, body: dict) -> dict:
         port = int(body.get("port") or 0)
         bind = str(body.get("bind") or ide.LOOPBACK)
-        res = ide.start(self.ws.root, port=port, bind=bind)
-        self._ide_started = True
+        with self.lock:  # not while the workspace changes: the server would belong to neither
+            res = ide.start(self.ws.root, port=port, bind=bind)
+            self._ide_started = True
         return res
 
     def ide_stop(self) -> dict:
-        self._ide_started = False
-        return ide.stop(self.ws.root)
+        with self.lock:
+            self._ide_started = False
+            return ide.stop(self.ws.root)
 
     def csp(self) -> str:
         st = ide.status(self.ws.root, include_token=False)
@@ -342,6 +366,15 @@ class App:
                            "failed": sum(1 for j in jobs if j["status"] in ("failed", "lost"))},
                 "runs": best, "jobs": jobs[:8], "mcp": self.mcp.status() | {"token": None},
                 "clients": self.clients(act), "calls": (act or {}).get("calls", [])[:8]}  # fmt: skip
+
+
+# what reading a leaderboard.json that was cut off, or is not one, may raise
+BAD_BOARD = (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError)
+
+
+def part_file(dest: Path) -> Path:
+    """Where a file is written until it is whole: hidden, and one of its own for every upload."""
+    return dest.with_name(f".{dest.name}.{secrets.token_hex(4)}.part")
 
 
 JOB_ID = re.compile(r"^job-[0-9]{10}-[0-9a-f]{6}$")

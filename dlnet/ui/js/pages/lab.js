@@ -1,6 +1,6 @@
 import { api, tool } from "../api.js";
 import { LAB_COLORS, curvesChart } from "../charts.js";
-import { act, ctaLink, empty, head, modal, table, toast } from "../components.js";
+import { act, ctaLink, empty, head, modal, startWithConsent, table, toast } from "../components.js";
 import { DATA_EXT, S, busy, duration, everyWhenBusy, ext, fmt, h, isTable, put, statusEl, store, t, when } from "../core.js";
 import { csvColumns, guessTarget } from "../forms.js";
 import { colabCard } from "./lab_colab.js";
@@ -135,7 +135,8 @@ export async function viewLab(main, _rest, params) {
           if (o.backend === "local" && o.device !== "auto") a.device = o.device;
           if (o.amp !== "auto") a.amp = o.amp;
           if (o.backend === "colab") { a.backend = "colab"; a.gpu = o.gpu; }
-          const r = await tool("dlnet_train", { ...a, wait: 0 });
+          const r = await startWithConsent("dlnet_train", { ...a, wait: 0 });
+          if (!r) return;  // nothing was uploaded or started: the form stays
           close();
           toast(t("lab.started"));
           if (r.trial) { st.id = r.trial; st.compare = false; st.offset = 0; st.rows = []; }
