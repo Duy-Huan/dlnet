@@ -15863,7 +15863,9 @@ def test_bug_257_colab_starts_only_after_the_person_saw_the_upload(ui):
         )
         assert "confirm_upload" not in src
     clone = 'startWithConsent("dlnet_trial_control", { trial: st.id, action: "clone" })'
-    assert f"{clone}; if (!c) return;" in _js("pages/lab.js")  # a Colab trial uploads again (BUG-321)
+    assert f"{clone}; if (!c) return;" in _js(
+        "pages/lab.js"
+    )  # a Colab trial uploads again (BUG-321)
     everywhere = "".join(f.read_text() for f in (_test_ui.UI / "js").rglob("*.js"))
     assert everywhere.count("confirm_upload:") == 1  # no other page can send it unseen
     assert 'tool("dlnet_train"' not in everywhere
