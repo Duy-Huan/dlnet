@@ -98,6 +98,20 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - The ranking metric of a table with a class missing from training no longer depends on the number of that class (BUG-144, tables).
 - `profile.json` gives the noise of macro F1, AUROC and average precision, with the formula of the ranking (BUG-153).
 - A resumed fp16 training continues with its loss scale, so it equals a run that was not stopped (BUG-165).
+- **Files of yours in `--out` are kept (BUG-280)**: a new run into the same folder deleted everything named `top<digit>*_*`, for example `top10_genes.csv`. Only packages the last run recorded and nobody changed are replaced; a changed package, or one with files of yours in it, is renamed to `kept_<name>`.
+- **Several packages in one Python (BUG-279)**: `inference.load` of a second package used the network of the first one, without a word when the weights had the same shapes. Packages made by an older version keep their old `inference.py`: `dlnet notebook RUN --data FILE` copies the current one into all packages of a run (or load one package per Python process).
+- **Exported graphs take any number of samples (BUG-282)**: `predict.py --export model.pt2` and `.onnx` accepted only batches of the size of the example (2). A network that cannot be exported that way is still exported for one size, and the command says which.
+- **`dlnet standalone` keeps the package usable (BUG-283)**: it left the old manifest, so training and prediction through DLNet refused the package.
+- **`design --seeds N` no longer ends in `KeyError` (BUG-281)** when the proxy stage ran out of time after N candidates.
+- **`--task fusion` follows `--max-params`, `--max-flops`, `--max-vram` (BUG-284)**; they were ignored. The leaderboard now has the FLOPs and memory of fusion networks, and `--extra-specs` is refused there instead of ignored.
+- **`dlnet gan` and `dlnet unfold` keep the old result when a write fails (BUG-285)**; a full disk destroyed it and left a folder that the next run refused.
+- **No win from one training run in `gan` and `unfold` (BUG-289)**: with `--seeds 1` any margin was a win; the result is now "indicative, single seed". Verdicts of older single-seed runs are not reliable.
+- `predict.py` reads a `.npy` cube also when the package was made with `--cube-key` (BUG-286).
+- `dlnet gan` refuses images that are not square in one line (BUG-287); the scripts and tests of `gan` and `unfold` packages run from any folder (BUG-288).
+- `--cv-splits` on a forecasting series uses the one time-ordered split and says so; it counted the same split several times and called the test optimistic (BUG-290).
+- One-line messages for a wrong `--target-cost`, `--extra-specs` file, an `--out` that is a file (BUG-291) and `predict.py --steps` of a diffusion package, where 0 was taken for the default (BUG-293).
+- The trial report compares validation and test RMSE, MSE and PSNR relative to their size; it warned about 233.7 against 234.1 (BUG-292).
+- `dlnet paper build` and exported packages write a layer that is used several times (`share`) once, so its weights stay tied; every card with a shared layer was refused (BUG-319).
 
 ## [2.19.1] - 2026-12-27
 

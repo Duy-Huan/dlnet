@@ -116,12 +116,21 @@ def _seconds_per_epoch(results) -> float:
     return float(sorted(xs)[len(xs) // 2]) if xs else 0.0
 
 
+def _same_split(a: dict, b: dict) -> bool:
+    import torch
+
+    return all(torch.is_tensor(d.get(k)) for d in (a, b) for k in ("Xtr", "Xva", "Xte")) and all(
+        torch.equal(a[k], b[k]) for k in ("Xtr", "Xva", "Xte", "ytr", "yva", "yte")
+    )
+
+
 def _build_folds(plugin, args, data, n_cv):
     """[data, extra splits...] and whether the test numbers are optimistic.
 
     Extra splits (split seed + i) share ONE held-out test set with fold 0 (core.fixed_test): they
     re-split only the train/validation rows, so no test row ever influences selection. A data type
-    whose splitter does not support that keeps independent splits and is flagged optimistic."""
+    whose splitter does not support that keeps independent splits and is flagged optimistic. One that
+    ignores the seed (a series is split in time order) has one split: it is not counted again (BUG-290)."""
     from . import core
 
     folds, optimistic = [data], False
@@ -135,6 +144,12 @@ def _build_folds(plugin, args, data, n_cv):
         except (ValueError, SystemExit) as e:
             log(f"[cv] split {i} skipped: {e}")
             continue
+        if _same_split(f, data):
+            note = (f"--cv-splits {n_cv} was not used: these data have one split, which does not depend on "
+                    "the seed (a series is split in time order); every score is from that split.")  # fmt: skip
+            log(f"[cv] {note}")
+            data["warnings"] = [*data.get("warnings", []), note]
+            break
         if (f["in_dim"], f["out_dim"]) == (data["in_dim"], data["out_dim"]):
             folds.append(f)
             optimistic = optimistic or core.FIXED_TEST_USED == used
@@ -196,22 +211,22 @@ def no_candidate_text(args, generated: list) -> str:
 
 
 def _apply_cost_model(plugin, data, cands, args):
-    """Measure params / FLOPs / VRAM of every candidate; drop the ones over the limits."""
+    """Measure params / FLOPs / VRAM of every candidate; drop the ones over the limits. Fusion and
+    diffusion networks are measured on their own packed input: the plugin's `zoo_input` is the one of
+    the free grammar, which fusion does not have (BUG-284)."""
     from .zoo import cost
 
     inp = plugin.zoo_input(data)
-    if inp is None:
-        return cands
     max_flops, max_vram = cost.parse_size(args.max_flops), cost.parse_size(args.max_vram)
+    max_params = cost.parse_size(args.max_params) or float("inf")
     kept, dropped = [], 0
     for c in cands:
         try:
-            dims = (
-                c["input"]["dims"] if c.get("diffusion") else inp[1]
-            )  # diffusion: the packed input
+            packed = inp is None or c.get("diffusion")
+            kind, dims = (c["input"]["kind"], c["input"]["dims"]) if packed else inp[:2]
             c.update(
                 cost.estimate(
-                    plugin.build_model, c, data["in_dim"], data["out_dim"], dims, kind=inp[0]
+                    plugin.build_model, c, data["in_dim"], data["out_dim"], dims, kind=kind
                 )
             )
             if c.get(
@@ -223,9 +238,12 @@ def _apply_cost_model(plugin, data, cands, args):
             log(f"[cost] {c['family']}: not costed ({type(e).__name__}: {str(e)[:60]})")
             kept.append(c)
             continue
-        if cost.within(
-            {**c, "flops": c.get("flops_sampling", c.get("flops"))}, max_flops, max_vram
-        ) and (not args.max_params or c.get("params", 0) <= cost.parse_size(args.max_params)):
+        if (
+            cost.within(
+                {**c, "flops": c.get("flops_sampling", c.get("flops"))}, max_flops, max_vram
+            )
+            and c.get("params", 0) <= max_params
+        ):
             kept.append(c)
         else:
             dropped += 1
@@ -309,6 +327,7 @@ class _Run:
     meta_rec: dict | None = None
     zc: dict = field(default_factory=dict)  # zero-cost proxy scores by id(candidate)
     zinp: Any = None
+    extra_specs: list = field(default_factory=list)  # the content of --extra-specs
     adv_cmd: str | None = None
     adv: dict | None = None
     adv_log: list = field(default_factory=list)
@@ -328,12 +347,34 @@ class _Run:
 def _check_size_limits(args) -> None:
     from .zoo import cost as _cost
 
-    for k in ("max_params", "max_flops", "max_vram"):  # fail before any work, not with a traceback
+    for k in (
+        "max_params",
+        "max_flops",
+        "max_vram",
+        "target_cost",
+    ):  # fail before any work, not with a traceback
         try:
             _cost.parse_size(getattr(args, k))
         except (ValueError, KeyError):
             raise CliError(f"bad --{k.replace('_', '-')} {getattr(args, k)!r}: use a number such as "
                              "500k, 50M or 2G", error_id="E-OPTION-VALUE") from None  # fmt: skip
+
+
+def _read_specs(path) -> list[dict]:
+    """The zoo specs of the file --extra-specs."""
+    import json
+    from pathlib import Path
+
+    try:
+        specs = json.loads(Path(path).read_text(encoding="utf-8"))
+    except ValueError as e:
+        raise CliError(
+            f"--extra-specs {path}: not valid JSON ({e})", error_id="E-OPTION-VALUE"
+        ) from None
+    if not isinstance(specs, list) or not all(isinstance(s, dict) for s in specs):
+        raise CliError(f"--extra-specs {path}: give a JSON list of zoo specs, [{{\"op\": ...}}, ...]",
+                       error_id="E-OPTION-VALUE")  # fmt: skip
+    return specs
 
 
 def _start(run: _Run) -> None:
@@ -344,6 +385,8 @@ def _start(run: _Run) -> None:
 
     args = run.args
     _check_size_limits(args)
+    if args.extra_specs:
+        run.extra_specs = _read_specs(args.extra_specs)
     run.budget, run.clock_mode = parse_budget_mode(args.budget)
     log(f"[budget] {describe_budget(args.budget)}")
     run.t0 = clock.start(run.clock_mode)
@@ -379,6 +422,9 @@ def _load_and_profile(run: _Run) -> None:
     log(
         f"[load] task={data['task']} features={data['in_dim']} classes={data['out_dim']} seed={args.seed}"
     )
+    if run.extra_specs and plugin.zoo_input(data) is None:
+        raise CliError("--extra-specs: these networks take two images (--task fusion); specs of the zoo "
+                       "grammar cannot be added to them", error_id="E-OPTION-VALUE")  # fmt: skip
     run.prof = plugin.profile(data)
     shown = {k: v for k, v in run.prof.items() if k not in ("task",)}
     log(f"[profile] {shown}")
@@ -391,7 +437,7 @@ def _load_and_profile(run: _Run) -> None:
 
     n_cv = args.cv_splits or plugin.default_cv_splits(args)
     run.folds, run.test_optimistic = _build_folds(plugin, args, data, n_cv)
-    if n_cv > 1:
+    if len(run.folds) > 1:
         log(f"[cv] ranking finalists on {len(run.folds)} different splits")
     if run.test_optimistic and len(run.folds) > 1:
         log(
@@ -469,9 +515,6 @@ def _score_proxies(run: _Run) -> None:
 
 def _add_extra_specs(run: _Run) -> None:
     """User- or AI-written architectures (JSON list of zoo specs) join the pool."""
-    import json
-    from pathlib import Path
-
     import numpy as np
 
     from .zoo import space
@@ -480,7 +523,7 @@ def _add_extra_specs(run: _Run) -> None:
     rng_x = np.random.default_rng(args.seed)
     extra = [space._candidate(sp, zinp[0], zinp[1], data["out_dim"], zinp[2], plugin.zoo_train,
                               rng_x, prof["max_params"], "user_spec")
-             for sp in json.loads(Path(args.extra_specs).read_text(encoding="utf-8"))]  # fmt: skip
+             for sp in run.extra_specs]  # fmt: skip
     extra = _apply_cost_model(plugin, data, [c for c in extra if c], args)
     log(f"[extra] {len(extra)} valid architectures from {args.extra_specs}")
     run.cands += extra
@@ -547,7 +590,7 @@ def _select_seeds(run: _Run) -> None:
     args, data, prof = run.args, run.data, run.prof
     clock.stage("seed_selection")
     run.zinp = run.plugin.zoo_input(data)
-    if args.extra_specs and run.zinp:
+    if run.extra_specs:
         _add_extra_specs(run)
     _ask_advisor(run)
     sur = _surrogate_ranking(run)
@@ -570,7 +613,9 @@ def _select_seeds(run: _Run) -> None:
         advice=adv["scores"] if adv else None, advice_weight=args.advisor_weight,
     )  # fmt: skip
     cands, seed_report = run.cands, run.seed_report
-    if len(zc) == len(cands) and len(cands) > 2:  # the vote and the prior are measured like proxies
+    if (
+        all(id(c) in zc for c in cands) and len(cands) > 2
+    ):  # the vote and the prior are measured like proxies
         from .seeds import proxy_vote
 
         for c, v in zip(cands, proxy_vote([zc[id(c)] for c in cands]), strict=True):

@@ -15136,3 +15136,600 @@ def test_bug_165_a_resumed_fp16_run_equals_the_run_that_was_not_stopped(tmp_path
     old.pop("scaler")
     torch.save(old, tmp_path / "cut" / "last.pt")
     assert len(run(tmp_path / "cut", resume=True)) == 6
+
+
+# --------------------------- BUG-279..293: exported packages, inference, the design pipeline
+
+
+def _acts_export(out, acts=("selu", "mish"), widths=(64, 64)):
+    """Packages of RealMLP networks for the data of `_tab_data`: (folders top1, top2)."""
+    from dlnet import zoo
+    from dlnet.zoo import families
+
+    data = _tab_data()
+    cands = []
+    for act, width in zip(acts, widths, strict=True):
+        c = {"family": "realmlp", "width": width, "depth": 2, "dropout": 0.0, "act": act,
+             "lr": 1e-2, "wd": 1e-4, "batch": 32}  # fmt: skip
+        families.complete(c, "tabular", (4,), 2)
+        cands.append({**c, "params": families.count_params(c)})
+    res = search.run_search(data, cands, time.time() + 600, len(acts), zoo.build_model, rungs=(1,),
+                            seeds=1, log=lambda *_: None)  # fmt: skip
+    ref = [{"name": "m", "seconds": 0, "va": {"score": 0.5},
+            "te": {"score": 0.5, "accuracy": 0.5, "balanced_accuracy": 0.5}}]  # fmt: skip
+    chosen = search.select_topk(res, len(acts))
+    export.export(out, plugins.get_plugin("tabular"), data, {"n_features": 4}, chosen, ref, 0)
+    return sorted(p for p in out.glob("top[0-9]_realmlp"))
+
+
+def _random_weights(pkg):
+    """model.pt and preprocess.json as train.py leaves them; returns the package's own network."""
+    from dlnet import standalone
+
+    cfg = json.loads((pkg / "config.yaml").read_text())
+    torch.manual_seed(7)
+    model = standalone.load((pkg / "model.py").read_text()).build_model().eval()
+    torch.save(model.state_dict(), pkg / "model.pt")
+    (pkg / "preprocess.json").write_text(json.dumps({"task": cfg["task"], "classes": [0, 1]}))
+    return model
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("widths", [(64, 64), (64, 128)])
+def test_bug_279_every_package_loads_its_own_network(tmp_path, monkeypatch, widths):
+    """Was: inference.load(top2) after inference.load(top1) took the network of top1 from
+    sys.modules["model"]: other predictions without a word when the weights had the same shapes, an
+    error when not; a file model.py in the current folder was taken for the network too."""
+    from dlnet import inference
+
+    pkgs = _acts_export(tmp_path / "o", widths=widths)
+    own = [_random_weights(p) for p in pkgs]
+    x = torch.randn(16, 4)
+    monkeypatch.delitem(sys.modules, "model", raising=False)
+    (tmp_path / "model.py").write_text("raise RuntimeError('a file of the user')\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "path", ["", *sys.path])
+    loaded = [inference.load(p.relative_to(tmp_path))[0] for p in pkgs]
+    for mine, theirs in zip(loaded, own, strict=True):
+        torch.testing.assert_close(mine(x), theirs(x), rtol=0, atol=0)
+    assert not torch.equal(loaded[0](x), loaded[1](x))
+    assert sys.path[0] == "" and sys.path.count(str(pkgs[1])) == 1  # its helper files are found
+    inference.load(pkgs[1])
+    assert sys.path.count(str(pkgs[1])) == 1 and "model" not in sys.modules
+
+
+@pytest.mark.regression
+def test_bug_279_packages_with_a_zoo_folder_load_their_own_zoo(tmp_path, monkeypatch):
+    """The layout with zoo/ next to model.py: each package builds from its own zoo/, in a Python
+    without DLNet."""
+    import shutil
+    import subprocess
+
+    from dlnet import inference, manifest
+
+    pkgs = []
+    for name, value in (("a", 1.0), ("b", 2.0)):
+        p = tmp_path / name
+        (p / "zoo").mkdir(parents=True)
+        shutil.copy(inference.__file__, p / "inference.py")
+        (p / "model.py").write_text("from zoo import build_model\n")
+        (p / "zoo" / "__init__.py").write_text("from .net import build_model\n")
+        (p / "zoo" / "net.py").write_text(
+            "import torch\nclass Net(torch.nn.Module):\n"
+            f"    def forward(self, x):\n        return x * {value}\n"
+            "def build_model(arch, i, o):\n    return Net()\n"
+        )
+        (p / "config.yaml").write_text('{"arch": {}, "in_dim": 1, "out_dim": 1}')
+        (p / "preprocess.json").write_text("{}")
+        torch.save({}, p / "model.pt")
+        manifest.seal(p)
+        pkgs.append(p)
+    code = (
+        "import sys, torch; sys.path.insert(0, sys.argv[1]); import inference\n"
+        "a, b = (inference.load(p)[0] for p in sys.argv[1:])\n"
+        "print(a(torch.ones(1)).item(), b(torch.ones(1)).item(), 'dlnet' in sys.modules)"
+    )
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    r = subprocess.run([sys.executable, "-c", code, *map(str, pkgs)], capture_output=True, text=True,
+                       cwd=tmp_path, env=env, timeout=120, check=False)  # fmt: skip
+    assert r.stdout.split() == ["1.0", "2.0", "False"], r.stderr[-800:]
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    # in this Python: the zoo a user has imported already is there again afterwards
+    monkeypatch.setitem(sys.modules, "zoo", json)
+    assert [inference.load(p)[0](torch.ones(1)).item() for p in pkgs] == [1.0, 2.0]
+    assert sys.modules["zoo"] is json and "zoo.net" not in sys.modules
+
+
+@pytest.mark.regression
+def test_bug_280_a_new_run_keeps_what_dlnet_did_not_write(tmp_path, capsys):
+    """Was: the next run into the same --out deleted every file and folder named top<digit>*_* and
+    everything inside reference/."""
+    out = tmp_path / "o"
+    _export_minimal(out)
+    pkg = next(out.glob("top1_*"))
+    mine = {"top10_genes.csv": "a", "top1_my_analysis/notes.txt": "b", "notes.txt": "c",
+            "top9_plot/x.png": "d", "reference/paper.pdf": "e"}  # fmt: skip
+    for name, text in mine.items():
+        (out / name).parent.mkdir(exist_ok=True)
+        (out / name).write_text(text)
+    (pkg / "model.pt").write_bytes(b"old weights")  # written by its train.py: part of the old run
+    capsys.readouterr()
+    _export_minimal(out)
+    said = capsys.readouterr().err
+    kept = {n.replace("reference/", "kept_reference/"): text for n, text in mine.items()}
+    assert {n: (out / n).read_text() for n in kept} == kept
+    assert "top10_genes.csv" in said and "top1_my_analysis" in said and "kept_reference" in said
+    assert not (pkg / "model.pt").exists() and (out / "reference" / "results.json").exists()
+    assert sorted(p.name for p in out.glob("kept_*")) == ["kept_reference"]
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("change", ["file", "code", "unsealed"])
+def test_bug_280_a_changed_package_is_renamed_not_deleted(tmp_path, capsys, change):
+    """A package with a file of the user, or with code somebody changed, is not proven to be DLNet's."""
+    from dlnet import manifest
+
+    out = tmp_path / "o"
+    for i in range(2):
+        _export_minimal(out)
+        pkg = next(out.glob("top1_*"))
+        if change == "file":
+            (pkg / "my_notes.md").write_text(f"mine {i}")
+        elif change == "code":
+            (pkg / "train.py").write_text(f"# mine {i}")
+        else:
+            (pkg / manifest.NAME).unlink()
+    capsys.readouterr()
+    _export_minimal(out)
+    assert f"kept_{pkg.name}_2" in capsys.readouterr().err
+    old = [out / f"kept_{pkg.name}", out / f"kept_{pkg.name}_2"]
+    assert all((p / "config.yaml").exists() for p in old)
+    if change != "unsealed":
+        name = {"file": "my_notes.md", "code": "train.py"}[change]
+        assert [(p / name).read_text()[-6:] for p in old] == ["mine 0", "mine 1"]
+    assert manifest.problems(pkg) == []
+
+
+@pytest.mark.regression
+def test_bug_280_an_interrupted_swap_is_cleaned_by_the_next_run(tmp_path, monkeypatch, capsys):
+    """The names of the packages survive in the marker of a swap that broke off; a folder of the user
+    that has the name of a new package is renamed."""
+    out = tmp_path / "o"
+    _export_minimal(out)
+    pkg = next(out.glob("top1_*"))
+    real = Path.replace
+
+    def broken(self, target):
+        if self.name == "leaderboard.json":
+            raise KeyboardInterrupt
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "replace", broken)
+    with pytest.raises(KeyboardInterrupt):
+        _export_minimal(out)
+    monkeypatch.undo()
+    assert not (out / "leaderboard.json").exists() and pkg.is_dir()
+    _export_minimal(out)
+    assert not list(out.glob("kept_*")) and (out / "leaderboard.json").exists()
+    # a board that does not name the package (damaged, or edited): the folder is not proven ours
+    (out / "leaderboard.json").write_text('{"top_k": [{"name": "../x"}, {"name": 3}, 5]}')
+    capsys.readouterr()
+    _export_minimal(out)
+    assert (out / f"kept_{pkg.name}" / "config.yaml").exists() and pkg.is_dir()
+    (out / "leaderboard.json").write_text("[broken")
+    _export_minimal(out)
+    assert (out / f"kept_{pkg.name}_2").is_dir()
+
+
+@pytest.mark.regression
+def test_bug_281_seeds_with_a_proxy_stage_that_ran_out_of_time(tmp_path, monkeypatch):
+    """Was: KeyError in _select_seeds when the proxy stage stopped after exactly --seeds candidates and
+    the selection kept others."""
+    from dlnet import design_run
+
+    def first_three(run):
+        for c in run.cands[:3]:
+            run.zc[id(c)] = {"synflow": 1.0, "params": float(c["params"])}
+
+    monkeypatch.setattr(design_run, "_score_proxies", first_three)
+    X, y = _tab_xy(160, 0)
+    rows = [",".join(f"{v:.5f}" for v in r) + f",{k}" for r, k in zip(X, y, strict=True)]
+    (tmp_path / "t.csv").write_text("a,b,c,d,y\n" + "\n".join(rows))
+    argv = ["design", "--data", str(tmp_path / "t.csv"), "--target", "y", "--out", str(tmp_path / "o"),
+            "--budget", "30ep", "--seeds", "3", "--seed-order", "random", "--topk", "1", "--zoo", "2",
+            "--per-family", "1", "--evolve", "0", "--threads", "1", "--no-builtin-meta"]  # fmt: skip
+    assert cli.main(argv) == 0
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("rows", [1, 2])
+def test_bug_282_the_exported_graph_takes_any_number_of_samples(tmp_path, rows):
+    """Was: model.pt2 accepted only as many samples as the example input had (2, or 1)."""
+    from dlnet import inference
+
+    m = torch.nn.Sequential(torch.nn.Linear(4, 8), torch.nn.BatchNorm1d(8), torch.nn.Linear(8, 2)).eval()  # fmt: skip
+    inference.export(m, torch.randn(rows, 4), tmp_path / "m.pt2")
+    graph = torch.export.load(str(tmp_path / "m.pt2")).module()
+    for n in (1, 2, 5):
+        x = torch.randn(n, 4)
+        torch.testing.assert_close(graph(x), m(x))
+
+
+@pytest.mark.regression
+def test_bug_282_a_network_that_needs_a_fixed_batch_is_still_exported_and_says_so(tmp_path, capsys, monkeypatch):  # fmt: skip
+    from dlnet import inference
+
+    m, x = torch.nn.Linear(4, 2).eval(), torch.randn(3, 4)
+    real = torch.export.export
+
+    def fixed_only(model, args, dynamic_shapes=None):
+        if dynamic_shapes:
+            raise RuntimeError("the batch dimension was specialised")
+        return real(model, args)
+
+    monkeypatch.setattr(torch.export, "export", fixed_only)
+    inference.export(m, x, tmp_path / "m.pt2")
+    assert "exactly 3 sample(s)" in capsys.readouterr().out
+    graph = torch.export.load(str(tmp_path / "m.pt2")).module()
+    torch.testing.assert_close(graph(x), m(x))
+
+
+@pytest.mark.regression
+def test_bug_283_standalone_keeps_the_package_runnable(tmp_path, capsys):
+    """Was: `dlnet standalone PKG` rewrote model.py and removed zoo/ but left the old manifest: trials,
+    sweeps, dlnet_train and dlnet_predict refused the package."""
+    import shutil
+
+    from dlnet import manifest, standalone
+
+    pkg = _acts_export(tmp_path / "o", ("selu",), (64,))[0]
+    src = Path(standalone.__file__).parent
+
+    def old_layout(seal=True):
+        shutil.copy(src / "zoo_model.py", pkg / "model.py")
+        shutil.copytree(src / "zoo", pkg / "zoo", ignore=shutil.ignore_patterns("__pycache__"))
+        if seal:
+            manifest.seal(pkg)
+
+    old_layout()
+    assert cli.main(["standalone", str(pkg)]) == 0 and manifest.problems(pkg) == []
+    # code somebody changed stays reported: the command does not vouch for it
+    old_layout()
+    (pkg / "train.py").write_text("# changed\n")
+    assert cli.main(["standalone", str(pkg)]) == 0
+    assert "train.py was modified" in manifest.problems(pkg)
+    assert "not sealed again" in capsys.readouterr().out
+    # a package older than the manifests gets none by itself
+    old_layout(seal=False)
+    (pkg / manifest.NAME).unlink()
+    assert cli.main(["standalone", str(pkg)]) == 0 and not (pkg / manifest.NAME).exists()
+
+
+def _gan_file(path, shape=(40, 8, 8)):
+    np.savez(path, X=np.random.default_rng(0).normal(size=shape).astype("float32"))
+    return str(path)
+
+
+def _unfold_file(path):
+    r = np.random.default_rng(0)
+    A = r.normal(size=(20, 40)) / 20**0.5
+    X = r.normal(size=(300, 40)) * (r.random((300, 40)) < 0.1)
+    np.savez(path, A=A, X=X, Y=X @ A.T + 0.01 * r.normal(size=(300, 20)))
+    return str(path)
+
+
+def _small_run(tmp_path, command, *more):
+    """argv of a short `gan` / `unfold` run into tmp_path/o."""
+    data = (_gan_file if command == "gan" else _unfold_file)(tmp_path / "d.npz")
+    size = ["--candidates", "2"] if command == "gan" else ["--layers", "2,3"]
+    return [command, "--data", data, "--out", str(tmp_path / "o"), "--epochs", "1", "--seeds", "1",
+            "--topk", "2", *size, *more]  # fmt: skip
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("command", ["gan", "unfold"])
+def test_bug_285_a_failed_write_keeps_the_old_result(tmp_path, monkeypatch, capsys, command):
+    """Was: gan and unfold deleted the old result first and wrote straight into --out; a full disk
+    left half a folder that the next run refused as "not a DLNet output"."""
+    import errno
+    import shutil
+
+    argv, out = _small_run(tmp_path, command), tmp_path / "o"
+    assert cli.main(argv) == 0
+    before = (out / "leaderboard.json").read_text()
+    names = sorted(p.name for p in out.iterdir())
+    (out / "top1_mine").mkdir()
+
+    def full(*a, **k):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(shutil, "copy", full)
+    with pytest.raises(CliError, match=r"cannot write .*[/\\]o: No space left") as e:
+        cli.main(argv)
+    monkeypatch.undo()
+    assert e.value.error_id == "E-DISK-WRITE"
+    assert (out / "leaderboard.json").read_text() == before
+    assert sorted(p.name for p in out.iterdir()) == sorted([*names, "top1_mine"])
+    assert cli.main([*argv, "--topk", "1"]) == 0  # the packages of the last run are replaced
+    left = sorted(p.name for p in out.glob("*top*_*"))
+    assert len(left) == 2 and "top1_mine" in left, left
+
+
+@pytest.mark.regression
+def test_bug_287_gan_refuses_images_that_are_not_square(tmp_path):
+    """Was: a RuntimeError traceback of torch.cat in mmd2 after the first training."""
+    argv = _small_run(tmp_path, "gan")
+    _gan_file(tmp_path / "d.npz", (40, 16, 8))
+    with pytest.raises(CliError, match=r"16 x 8.*square") as e:
+        cli.main(argv)
+    assert e.value.error_id == "E-GAN-SIZE" and not (tmp_path / "o").exists()
+    _gan_file(tmp_path / "d.npz", (40, 16, 16, 1))
+    assert cli.main(argv) == 0
+
+
+@pytest.mark.regression
+def test_bug_288_gan_and_unfold_packages_run_from_any_folder(tmp_path):
+    """Was: train.py and sample.py opened config.yaml of the current folder, and the tests of a GAN
+    package did not find `model` (BUG-027 fixed the other packages)."""
+    import subprocess
+
+    away = tmp_path / "elsewhere"
+    away.mkdir()
+
+    def run(*args):
+        return subprocess.run([sys.executable, *map(str, args)], cwd=away, capture_output=True,
+                              text=True, timeout=300, check=False)  # fmt: skip
+
+    pkgs, rc = {}, {}
+    for command, script in (("gan", "sample.py"), ("unfold", None)):
+        work = tmp_path / command
+        work.mkdir()
+        argv = _small_run(work, command)
+        assert cli.main(argv) == 0
+        pkg = pkgs[command] = next((work / "o").glob("top1_*"))
+        rc[command, "tests"] = run("-m", "pytest", "-q", "-p", "no:cacheprovider", pkg / "tests")
+        rc[command, "train"] = run(pkg / "train.py", "--data", argv[2], "--epochs", "1")
+        if script:
+            rc[command, script] = run(pkg / script, "--n", "3")
+    assert {k: r.stderr[-300:] for k, r in rc.items() if r.returncode} == {}
+    assert [p.name for p in away.iterdir()] == ["samples.npy"]  # weights go into the package
+    assert len(np.load(away / "samples.npy")) == 3
+
+
+@pytest.mark.regression
+def test_bug_289_no_win_is_declared_from_one_seed(tmp_path, monkeypatch):
+    """Was: the spread of one seed is 0, so any margin was a win in `unfold` and `gan`."""
+    from dlnet import gan_run, unfold
+
+    # networks far better than the classical solvers (-30 dB against -1 dB)
+    monkeypatch.setattr(unfold.LISTA, "forward", lambda self, y: None)
+    monkeypatch.setattr(unfold, "nmse_db", lambda pred, x: -30.0 if pred is None else -1.0)
+    monkeypatch.setattr(unfold, "train_lista", lambda *a, **k: -30.0)
+    for command, row_key, key in (("unfold", "beats_iterative", "beats_iterative_at_every_K"),
+                                  ("gan", None, "beats_gaussian_fit")):  # fmt: skip
+        work = tmp_path / command
+        work.mkdir()
+        for seeds, wins in (("1", False), ("2", True)):
+            if command == "gan":
+                monkeypatch.setattr(gan_run, "mmd2", _scripted_mmd(int(seeds)))
+            assert cli.main(_small_run(work, command, "--seeds", seeds)) == 0
+            board = json.loads((work / "o" / "leaderboard.json").read_text())
+            assert board["verdict"][key] is wins and board["verdict"]["single_seed"] is (not wins)
+            assert board["verdict"]["indicative_win"] is (not wins)
+            if row_key:
+                assert {r[row_key] for r in board["top_k"]} == {wins}
+            md = (work / "o" / "leaderboard.md").read_text()
+            assert ("indicative, single seed" in md) is (not wins)
+
+
+def _scripted_mmd(seeds, candidates=2):
+    """mmd2 that gives every generator 0.1 and then the two baselines 1.0."""
+    calls = iter([0.1] * (seeds * candidates) + [1.0, 1.0])
+    return lambda x, y: next(calls)
+
+
+@pytest.mark.regression
+def test_bug_291_wrong_option_values_end_in_one_line_before_the_data_is_read(tmp_path):
+    """Was: tracebacks for --target-cost abc, --extra-specs with broken JSON or no list, and --out that
+    is a file; the first three only after the reference and proxy stages."""
+    files = {"broken.json": '[{"op": "seq"', "dict.json": '{"op": "seq", "body": []}',
+             "numbers.json": "[1, 2]", "a_file": "x", "empty.csv": "a,y\n"}  # fmt: skip
+    for name, text in files.items():
+        (tmp_path / name).write_text(text)
+    base = ["design", "--data", str(tmp_path / "empty.csv"), "--target", "y"]
+    out = ["--out", str(tmp_path / "o")]
+    for extra, said in (
+        ([*out, "--objective", "balanced", "--target-cost", "abc"], "bad --target-cost 'abc'"),
+        ([*out, "--extra-specs", str(tmp_path / "broken.json")], "broken.json: not valid JSON"),
+        ([*out, "--extra-specs", str(tmp_path / "dict.json")], "a JSON list of zoo specs"),
+        ([*out, "--extra-specs", str(tmp_path / "numbers.json")], "a JSON list of zoo specs"),
+        (["--out", str(tmp_path / "a_file")], "a_file is a file"),
+    ):
+        with pytest.raises(CliError, match=re.escape(said)) as e:
+            cli.main([*base, *extra])
+        assert e.value.error_id == "E-OPTION-VALUE"
+    for command in ("gan", "unfold"):
+        with pytest.raises(CliError, match="a_file is a file"):
+            cli.main([command, "--data", "x.npz", "--out", str(tmp_path / "a_file")])
+
+
+@pytest.mark.regression
+def test_bug_291_a_list_of_specs_is_still_added(tmp_path, capsys):
+    X, y = _tab_xy(160, 0)
+    rows = [",".join(f"{v:.5f}" for v in r) + f",{k}" for r, k in zip(X, y, strict=True)]
+    (tmp_path / "t.csv").write_text("a,b,c,d,y\n" + "\n".join(rows))
+    spec = {"op": "seq", "body": [{"op": "mlp_block", "out": 32}]}
+    (tmp_path / "s.json").write_text(json.dumps([spec]))
+    argv = ["design", "--data", str(tmp_path / "t.csv"), "--target", "y", "--out", str(tmp_path / "o"),
+            "--budget", "20ep", "--extra-specs", str(tmp_path / "s.json"), "--topk", "1", "--zoo", "0",
+            "--per-family", "1", "--evolve", "0", "--threads", "1", "--no-proxies", "--no-builtin-meta",
+            "--objective", "balanced", "--target-cost", "2k"]  # fmt: skip
+    assert cli.main(argv) == 0
+    assert re.search(r"\[extra\] \d valid architectures", capsys.readouterr().err)
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    ("val", "test", "warns"),
+    [
+        ({"rmse": 233.7, "score": -233.7}, {"rmse": 234.1, "score": -234.1}, False),
+        ({"rmse": 0.010, "score": -0.010}, {"rmse": 0.019, "score": -0.019}, True),
+        ({"psnr": 40.0, "score": 40.0}, {"psnr": 39.8, "score": 39.8}, False),
+        ({"mse": 1.0, "score": -1.0}, {"mse": 2.0, "score": -2.0}, True),
+        ({"accuracy": 0.90, "score": 0.90}, {"accuracy": 0.87, "score": 0.87}, False),
+        ({"accuracy": 0.90, "score": 0.90}, {"accuracy": 0.80, "score": 0.80}, True),
+    ],
+)
+def test_bug_292_the_trial_report_judges_a_gap_in_the_unit_of_the_metric(val, test, warns):
+    """Was: RMSE 233.7 against 234.1 "differ by more than 0.05: the split is small or the model is
+    tuned to the validation split"; an RMSE of 0.010 against 0.019 was not mentioned."""
+    from dlnet import report
+
+    t = {"status": "succeeded", "hparams": {"epochs": 1}, "final": {"val": val, "test": test}}
+    obs = report.observations(t, [{"epoch": 1, "train_loss": 1.0, "val": val["score"]}], None)
+    assert any("tuned to the validation split" in o for o in obs) is warns
+
+
+@pytest.mark.regression
+def test_bug_293_the_steps_of_a_diffusion_package_are_checked(monkeypatch):
+    """Was: predict.py --steps 0 sampled with the designed number without a word; -1 and 5000 ended in
+    a traceback."""
+    from dlnet import diffusion, inference
+
+    monkeypatch.setitem(sys.modules, "diffusion", diffusion)
+    meta = {"diffusion": {"steps": 5, "timesteps": 1000}}
+    for steps in (0, -1, 1001):
+        with pytest.raises(SystemExit, match=rf"--steps {steps}: .* 1 to 1000"):
+            inference.diffusion_steps(meta, steps)
+    assert [inference.diffusion_steps(meta, s) for s in (None, 1, 1000)] == [5, 1, 1000]
+
+
+def _fusion_argv(tmp_path, *more):
+    yy, xx = np.mgrid[:64, :64]
+    cube = np.stack([0.5 + 0.4 * np.sin(xx / (5 + b)) * np.cos(yy / 7) for b in range(8)], -1)
+    np.save(tmp_path / "c.npy", cube.astype("float32"))
+    return ["design", "--data", str(tmp_path / "c.npy"), "--plugin", "hsi_sr", "--task", "fusion",
+            "--sr-patch", "8", "--out", str(tmp_path / "o"), "--budget", "6ep", "--no-proxies",
+            "--topk", "1", "--per-family", "1", "--evolve", "0", "--threads", "1", *more]  # fmt: skip
+
+
+@pytest.mark.regression
+def test_bug_284_the_size_limits_hold_for_fusion(tmp_path):
+    """Was: --max-params / --max-flops / --max-vram and --extra-specs were ignored without a word for
+    --task fusion, and the leaderboard had no FLOPs."""
+    for limit in (["--max-params", "100"], ["--max-flops", "10"], ["--max-vram", "0.0001"]):
+        with pytest.raises(CliError, match=f"none fits {limit[0]}") as e:
+            cli.main(_fusion_argv(tmp_path, *limit))
+        assert e.value.error_id == "E-NO-CANDIDATE-LIMITS"
+    (tmp_path / "s.json").write_text('[{"op": "seq", "body": []}]')
+    with pytest.raises(CliError, match="--task fusion"):
+        cli.main(_fusion_argv(tmp_path, "--extra-specs", str(tmp_path / "s.json")))
+    assert cli.main(_fusion_argv(tmp_path, "--max-params", "1M", "--max-flops", "10G")) == 0
+    row = json.loads((tmp_path / "o" / "leaderboard.json").read_text())["top_k"][0]
+    assert 0 < row["params"] <= 1e6 and 0 < row["flops"] <= 1e10 and row["vram_mb"] > 0
+
+
+@pytest.mark.regression
+def test_bug_286_a_npy_cube_is_read_whatever_the_training_array_was_called(tmp_path, monkeypatch):
+    """Was: a package trained with --cube-key a refused `predict.py --data cube.npy` ("array 'a' not
+    found (has ['array'])"), the command of the user guide."""
+    from dlnet import hsi_sr_data, inference
+
+    monkeypatch.setitem(sys.modules, "hsi_sr_data", hsi_sr_data)
+    monkeypatch.setitem(sys.modules, "hsi_data", hsi_data)
+    cube = np.random.default_rng(0).random((16, 16, 4)).astype("float32")
+    sr = hsi_sr_data.build(np.repeat(np.repeat(cube, 2, 0), 2, 1)[None], scale=2, patch=8)
+    hsi = {"type": "hsi", "patch": 3, "mean": [0.0] * 4, "std": [1.0] * 4, "scale": [1.0] * 4,
+           "components": np.eye(4).tolist()}  # fmt: skip
+    np.save(tmp_path / "x.npy", cube)
+    np.savez(tmp_path / "x.npz", a=cube, b=cube)
+    cfg = {"data": {"cube_key": "a"}}
+    for pre in (sr["preprocess"], hsi):
+        for name in ("x.npy", "x.npz"):
+            assert len(inference.prepare_input({"preprocess": pre}, cfg, str(tmp_path / name))) > 0
+        with pytest.raises(SystemExit, match="'c'"):  # a named array that is not there
+            inference.prepare_input({"preprocess": pre}, {"data": {"cube_key": "c"}}, str(tmp_path / "x.npz"))  # fmt: skip
+
+
+@pytest.mark.regression
+def test_bug_290_a_time_ordered_split_is_counted_once(tmp_path, capsys):
+    """Was: --cv-splits 2 on a series made the same split twice, called it "2 different splits" and
+    refused the verdict because "some test rows were used" (none were)."""
+    import argparse
+
+    from dlnet import design_run
+
+    np.savez(tmp_path / "s.npz", series=np.sin(np.arange(600) / 7).astype("float32"))
+    args = argparse.Namespace(
+        data=str(tmp_path / "s.npz"), seed=0, x_key=None, lookback=16, horizon=4
+    )
+    plugin = plugins.get_plugin("forecasting")
+    data = plugin.prepare(args)
+    folds, optimistic = design_run._build_folds(plugin, args, data, 3)
+    assert len(folds) == 1 and optimistic is False
+    assert any("--cv-splits 3 was not used" in w for w in data["warnings"])
+    assert capsys.readouterr().err.count("was not used") == 1
+
+
+@pytest.mark.regression
+def test_bug_282_onnx_gets_the_graph_for_any_number_of_samples(tmp_path, monkeypatch):
+    """Was: the .onnx file was fixed to the number of samples of the example input too."""
+    from dlnet import inference
+
+    m, seen = torch.nn.Linear(4, 2).eval(), []
+    monkeypatch.setattr(torch.onnx, "export", lambda prog, args, path, dynamo: seen.append(prog))
+    inference.export(m, torch.randn(2, 4), tmp_path / "m.onnx")
+    torch.testing.assert_close(seen[0].module()(torch.ones(5, 4)), m(torch.ones(5, 4)))
+
+
+def _shared_cfg(kind="vec", dims=(8,)):
+    """A graph whose layer `a` is used three times, once inside a nested shared block."""
+    inner = {"op": "seq", "body": [{"op": "linear", "out": 8, "bias": True}, {"op": "act", "act": "gelu"}]}  # fmt: skip
+    spec = {"op": "graph", "nodes": [
+        {"id": "a", **inner},
+        {"id": "b", "from": "a", "share": "a", **inner},
+        {"id": "c", "from": "b", "share": "a", **inner},
+        {"id": "d", "from": "c", "op": "linear", "out": 8, "bias": True},
+    ], "out": "d"}  # fmt: skip
+    return {"spec": spec, "input": {"kind": kind, "dims": list(dims)}, "head": "cls", "out_dim": 3,
+            "dropout": 0.0}  # fmt: skip
+
+
+@pytest.mark.regression
+def test_bug_319_a_shared_layer_stays_one_layer_in_the_standalone_source():
+    """Was: a module used by several graph nodes (`share`) was written once per use, so its weights were
+    no longer tied; the check refused the network ("trains other parameters")."""
+    from dlnet import standalone, zoo
+
+    cfg = _shared_cfg()
+    text, _ = standalone.verified_source(cfg)
+    net, ref = standalone.load(text).build_model(), zoo.build_model(cfg)
+    count = lambda m: sum(p.numel() for p in m.parameters())
+    assert count(net) == count(ref) and text.count("shared_1 = ") == 1
+    net.load_state_dict(ref.state_dict())
+    x = torch.randn(6, 8)
+    torch.testing.assert_close(net(x), ref(x))
+    for m in (net, ref):
+        opt = torch.optim.SGD(m.parameters(), lr=0.1)
+        m(x).square().sum().backward()
+        opt.step()
+    torch.testing.assert_close(net(x), ref(x))  # trained the same way
+    tied = [v for k, v in net.state_dict().items() if k.endswith("weight") and v.shape == (8, 8)]
+    assert len(tied) == 4 and sum(torch.equal(tied[0], t) for t in tied) == 3
+
+
+@pytest.mark.regression
+def test_bug_319_the_spread_of_a_few_first_weights_is_not_judged_by_a_factor_of_two():
+    """Was: two draws of a bias with 3 values often differ by more than a factor 2 in their spread, and
+    the standalone source of such a network was refused by chance."""
+    from dlnet import standalone
+
+    rng = np.random.default_rng(0)
+    for n in (3, 5, 20):
+        a, b = (rng.normal(size=(20000, n)).std(1, ddof=1) for _ in range(2))
+        limit = standalone._spread_limit(n)
+        assert ((a / b < limit) & (b / a < limit)).mean() > 0.9998
+    assert standalone._spread_limit(3) == pytest.approx(
+        1000, rel=0.01
+    )  # F(2, 2): sf(x) = 1 / (1 + x)
+    assert standalone._spread_limit(1000) == 2.0  # many values: as before

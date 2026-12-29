@@ -11,7 +11,10 @@ and preprocess.json; `python predict.py --data new_file` uses them through the f
 
 from __future__ import annotations
 
+import hashlib
+import importlib.util
 import json
+import sys
 import zipfile
 from pathlib import Path
 
@@ -19,17 +22,45 @@ import numpy as np
 import torch
 
 
+def _build_model(pkg, cfg):
+    """The network of `pkg`/model.py. The file is loaded by its path, under a name of its own: a plain
+    `import model` gives the network of the package loaded before, or a model.py of the current
+    folder (BUG-279). The same for a `zoo/` folder next to it (packages without a plain model.py)."""
+    name = "model_" + hashlib.sha256(str(pkg).encode()).hexdigest()[:12]
+    spec = importlib.util.spec_from_file_location(name, pkg / "model.py")
+    module = importlib.util.module_from_spec(spec)
+    others = {}
+    if (pkg / "zoo").is_dir():
+        others = {n: m for n, m in sys.modules.items() if n.split(".")[0] == "zoo"}
+    for n in others:
+        del sys.modules[n]
+    sys.modules[name] = module
+    sys.path.insert(0, str(pkg))
+    try:
+        spec.loader.exec_module(module)
+        return module.build_model(cfg["arch"], cfg["in_dim"], cfg["out_dim"])
+    finally:
+        sys.path.remove(str(pkg))
+        if others:
+            for n in [n for n in sys.modules if n.split(".")[0] == "zoo"]:
+                del sys.modules[n]
+            sys.modules.update(others)
+
+
 def load(pkg_dir=".", device="cpu"):
-    """(model in eval mode, preprocess.json, config.yaml) of a package trained with train.py."""
-    pkg = Path(pkg_dir)
+    """(model in eval mode, preprocess.json, config.yaml) of a package trained with train.py. Several
+    packages can be loaded in one Python; each gets the network of its own folder."""
+    pkg = Path(pkg_dir).resolve()
     if not (pkg / "model.pt").exists():
         raise SystemExit(f"{pkg / 'model.pt'} not found: run `python train.py --data ...` first")
-    from model import build_model  # the package's own model.py
-
     cfg = json.loads((pkg / "config.yaml").read_text(encoding="utf-8"))
     meta = json.loads((pkg / "preprocess.json").read_text(encoding="utf-8"))
-    model = build_model(cfg["arch"], cfg["in_dim"], cfg["out_dim"])
+    model = _build_model(pkg, cfg)
     model.load_state_dict(torch.load(pkg / "model.pt", map_location=device, weights_only=True))
+    if (
+        str(pkg) not in sys.path
+    ):  # last: for hsi_data.py and the like, if this file is of another package
+        sys.path.append(str(pkg))
     return model.to(device).eval(), meta, cfg
 
 
@@ -171,6 +202,8 @@ def prepare_input(meta, cfg, path, msi=None):
         if ids.ndim != 2 or ids.shape[1] != pre["max_len"] or (ids < 0).any():
             raise SystemExit(f"token ids must be (N, {pre['max_len']}) non-negative integers")
         return torch.from_numpy(np.where(ids >= pre["n_vocab"], array_data.UNK, ids))
+    if str(path).lower().endswith(".npy"):  # one array without a name (BUG-286)
+        keys = {**keys, "cube_key": None}
     if t == "hsi":
         return _hsi_patches(meta, path, keys)
     if t == "hsi_sr":  # a LOW-resolution cube, cut into overlapping tiles of the training size
@@ -224,7 +257,14 @@ def diffusion_steps(meta, steps=None) -> int:
     """DDIM steps a diffusion package samples with: `steps`, else the number it was designed with."""
     import diffusion
 
-    return int(steps or diffusion.settings(meta["diffusion"])["steps"])
+    cfg = diffusion.settings(meta["diffusion"])
+    if steps is None:
+        return int(cfg["steps"])
+    if not 1 <= int(steps) <= int(cfg["timesteps"]):
+        raise SystemExit(
+            f"--steps {steps}: the number of DDIM steps must be 1 to {cfg['timesteps']}"
+        )
+    return int(steps)
 
 
 def sample_tiles(model, meta, X, device="cpu", seed=0, steps=None, batch=16):
@@ -298,6 +338,25 @@ def predict_file(model, meta, cfg, path, device="cpu", msi=None, seed=0, steps=N
 # ---------------------------------------------------------------------------- export
 
 
+def _graph(model, sample):
+    """The network as a torch.export graph for any number of samples, checked against the network with
+    1 sample and with one more than the example. A network that cannot be exported that way (its
+    code fixes the batch size) gets a graph for the number of samples of `sample`, and that is said."""
+    two = sample if len(sample) > 1 else torch.cat([sample, sample])  # a size of 1 would be fixed
+    try:
+        batch = torch.export.Dim("batch")
+        prog = torch.export.export(model, (two,), dynamic_shapes=({0: batch},))
+        graph = prog.module()
+        with torch.no_grad():
+            for x in (two[:1], torch.cat([two, two[:1]])):
+                torch.testing.assert_close(graph(x), model(x), rtol=1e-3, atol=1e-4)
+        return prog
+    except Exception as e:  # noqa: BLE001 - torch.export has many ways to refuse a network
+        print(f"[note] the exported graph takes exactly {len(sample)} sample(s) at a time: this network "
+              f"cannot be exported for any number ({type(e).__name__})")  # fmt: skip
+        return torch.export.export(model, (sample,))
+
+
 def export(model, sample, path):
     """Save a deployable graph of the model: .pt2 (torch.export, no extra package), .ts (TorchScript trace) or .onnx
     (needs `pip install onnx onnxscript`). `sample` = a model input batch (e.g. 2 rows)."""
@@ -307,7 +366,7 @@ def export(model, sample, path):
     sample = sample.detach().clone()
     if path.suffix == ".onnx":
         try:
-            torch.onnx.export(model, (sample,), str(path), dynamo=True)
+            torch.onnx.export(_graph(model, sample), (), str(path), dynamo=True)
         except ImportError as e:
             raise SystemExit(f"ONNX export needs `pip install onnx onnxscript` ({e})") from None
         return path
@@ -320,6 +379,5 @@ def export(model, sample, path):
         with torch.no_grad():
             torch.jit.trace(model, (sample,)).save(str(path))
         return path
-    prog = torch.export.export(model, (sample,))
-    torch.export.save(prog, str(path))
+    torch.export.save(_graph(model, sample), str(path))
     return path

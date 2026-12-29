@@ -25,12 +25,14 @@ problem.npz holds A (m x n), Y (N x m), X (N x n). Requires: torch, numpy.
 """
 import argparse
 import json
+from pathlib import Path
 
 import torch
 
 import model as U
 
-cfg = json.load(open("config.yaml"))  # JSON is valid YAML
+HERE = Path(__file__).resolve().parent
+cfg = json.load(open(HERE / "config.yaml"))  # JSON is valid YAML
 ap = argparse.ArgumentParser()
 ap.add_argument("--data", required=True)
 ap.add_argument("--epochs", type=int, default=cfg["recipe"]["epochs"])
@@ -45,7 +47,7 @@ best = U.train_lista(net, Y[tr], X[tr], Y[va], X[va], epochs=a.epochs, lr=cfg["a
                      batch=cfg["arch"]["batch"], seed=a.seed)
 with torch.no_grad():
     print(f"val NMSE {best:.2f} dB   test NMSE {U.nmse_db(net(Y[te]), X[te]):.2f} dB")
-torch.save(net.state_dict(), "weights.pt")
+torch.save(net.state_dict(), HERE / "weights.pt")
 '''
 
 TEST_PY = """import json
@@ -141,8 +143,9 @@ def _run(args) -> int:
             "K": K, "params": sum(p.numel() for p in net.parameters()),
             "val_mean": vm, "val_std": vs, "test_mean": tm, "test_std": ts, "n_seeds": args.seeds,
             "baselines_same_K": base,
-            # acceptance: better than BOTH classical solvers on test by more than the seed std
-            "beats_iterative": bool(tm + ts < best_classical),
+            # acceptance: better than BOTH classical solvers on test by more than the seed std;
+            # the std of one run is unknown, not 0 (BUG-289)
+            "beats_iterative": bool(tm + ts < best_classical) and args.seeds > 1,
             "gain_db_vs_best_classical": round(best_classical - tm, 3),
             "seed": best_seed, "_state": best_state,
         }  # fmt: skip
@@ -153,53 +156,57 @@ def _run(args) -> int:
         )
 
     rows.sort(key=lambda r: r["val_mean"])  # lower NMSE is better
-    out = Path(args.out)
-    export._prepare_out_dir(out)
-    for i, r in enumerate(rows[: args.topk], 1):
-        d = out / f"top{i}_lista_K{r['K']}"
-        (d / "tests").mkdir(parents=True)
-        shutil.copy(HERE / "unfold.py", d / "model.py")
-        torch.save(r["_state"], d / "weights.pt")
-        cfg = {
-            "plugin": "unfold", "task": "sparse linear inverse problem", "split_seed": args.seed,
-            "m": A.shape[0], "n": A.shape[1],
-            "arch": {"family": "lista_cp", "K": r["K"], "shared": args.shared,
-                     "lam_init": r["baselines_same_K"]["ista"]["lam"], "lr": args.lr,
-                     "batch": args.batch},
-            "recipe": {"epochs": args.epochs, "seed": r["seed"], "schedule": "cosine",
-                       "select": "best-val weights"},
-            "search_result": {k: r[k] for k in ("val_mean", "val_std", "test_mean", "test_std")},
+    with export.staged(args.out) as out:
+        for i, r in enumerate(rows[: args.topk], 1):
+            d = out / f"top{i}_lista_K{r['K']}"
+            (d / "tests").mkdir(parents=True)
+            shutil.copy(HERE / "unfold.py", d / "model.py")
+            torch.save(r["_state"], d / "weights.pt")
+            cfg = {
+                "plugin": "unfold", "task": "sparse linear inverse problem", "split_seed": args.seed,
+                "m": A.shape[0], "n": A.shape[1],
+                "arch": {"family": "lista_cp", "K": r["K"], "shared": args.shared,
+                         "lam_init": r["baselines_same_K"]["ista"]["lam"], "lr": args.lr,
+                         "batch": args.batch},
+                "recipe": {"epochs": args.epochs, "seed": r["seed"], "schedule": "cosine",
+                           "select": "best-val weights"},
+                "search_result": {k: r[k] for k in ("val_mean", "val_std", "test_mean", "test_std")},
+            }  # fmt: skip
+            (d / "config.yaml").write_text(jsonsafe.dumps(cfg, indent=2), encoding="utf-8")
+            (d / "train.py").write_text(TRAIN_PY, encoding="utf-8")
+            (d / "tests" / "test_model.py").write_text(TEST_PY, encoding="utf-8")
+            (d / "tests" / "conftest.py").write_text(TESTS_CONFTEST, encoding="utf-8")
+            manifest.seal(d)
+        for r in rows:
+            del r["_state"]
+        board = {
+            "task": "unfold", "metric": "NMSE in dB (lower is better)", "top_k": rows,
+            "verdict": {"beats_iterative_at_every_K": all(r["beats_iterative"] for r in rows),
+                        "single_seed": args.seeds < 2,
+                        "indicative_win": args.seeds < 2 and all(r["gain_db_vs_best_classical"] > 0 for r in rows)},
         }  # fmt: skip
-        (d / "config.yaml").write_text(jsonsafe.dumps(cfg, indent=2), encoding="utf-8")
-        (d / "train.py").write_text(TRAIN_PY, encoding="utf-8")
-        (d / "tests" / "test_model.py").write_text(TEST_PY, encoding="utf-8")
-        (d / "tests" / "conftest.py").write_text(TESTS_CONFTEST, encoding="utf-8")
-        manifest.seal(d)
-    for r in rows:
-        del r["_state"]
-    board = {
-        "task": "unfold", "metric": "NMSE in dB (lower is better)", "top_k": rows,
-        "verdict": {"beats_iterative_at_every_K": all(r["beats_iterative"] for r in rows)},
-    }  # fmt: skip
-    (out / "leaderboard.json").write_text(jsonsafe.dumps(board, indent=2), encoding="utf-8")
-    md = [
-        "# Leaderboard (deep unfolding, NMSE in dB on the test split, lower is better)\n",
-        "| rank | model | params | LISTA (mean ± std) | ISTA, same K | FISTA, same K | gain | beats both |",
-        "|---|---|---|---|---|---|---|---|",
-    ]
-    for i, r in enumerate(rows, 1):
-        b = r["baselines_same_K"]
+        (out / "leaderboard.json").write_text(jsonsafe.dumps(board, indent=2), encoding="utf-8")
+        md = [
+            "# Leaderboard (deep unfolding, NMSE in dB on the test split, lower is better)\n",
+            "| rank | model | params | LISTA (mean ± std) | ISTA, same K | FISTA, same K | gain | beats both |",
+            "|---|---|---|---|---|---|---|---|",
+        ]
+        for i, r in enumerate(rows, 1):
+            b = r["baselines_same_K"]
+            md.append(
+                f"| {i} | lista_K{r['K']} | {r['params']:,} | {r['test_mean']:.2f} ± {r['test_std']:.2f} | "
+                f"{b['ista']['test']:.2f} | {b['fista']['test']:.2f} | "
+                f"{r['gain_db_vs_best_classical']:+.2f} dB | {'yes' if r['beats_iterative'] else 'no'} |"
+            )
         md.append(
-            f"| {i} | lista_K{r['K']} | {r['params']:,} | {r['test_mean']:.2f} ± {r['test_std']:.2f} | "
-            f"{b['ista']['test']:.2f} | {b['fista']['test']:.2f} | "
-            f"{r['gain_db_vs_best_classical']:+.2f} dB | {'yes' if r['beats_iterative'] else 'no'} |"
+            f"\nRanked by validation NMSE. ISTA and FISTA ran for the same number of iterations K with "
+            f"lambda tuned on the validation split. LISTA: {args.seeds} seed(s), {args.epochs} epochs; "
+            "'beats both' requires mean + std below the better classical solver on test."
         )
-    md.append(
-        f"\nRanked by validation NMSE. ISTA and FISTA ran for the same number of iterations K with "
-        f"lambda tuned on the validation split. LISTA: {args.seeds} seed(s), {args.epochs} epochs; "
-        "'beats both' requires mean + std below the better classical solver on test."
-    )
-    (out / "leaderboard.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+        if args.seeds < 2:
+            md.append("\nOne training run per network: indicative, single seed. No win is declared; use "
+                      "--seeds 2 or more.")  # fmt: skip
+        (out / "leaderboard.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print(f"[done] {time.time() - t0:.0f}s  -> {args.out}/leaderboard.md")
     return 0
 
