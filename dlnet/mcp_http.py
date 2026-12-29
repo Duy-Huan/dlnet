@@ -750,7 +750,7 @@ def add_options(p, workspace_default=None):
     p.add_argument(
         "--host", default="127.0.0.1", help="address to listen on (default: this machine only)"
     )
-    p.add_argument("--port", type=int, default=ports.MCP)
+    p.add_argument("--port", type=int, action=ports.PortAction, default=ports.MCP)
     p.add_argument(
         "--workspace",
         default=workspace_default,

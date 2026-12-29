@@ -11,10 +11,9 @@ is marked with a dagger or a double dagger, explained in the caption.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
-from .cli_util import CliError
+from .cli_util import CliError, read_json_object
 
 _ESC = {"&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#", "_": r"\_", "{": r"\{", "}": r"\}",
         "~": r"\textasciitilde{}", "^": r"\textasciicircum{}", "\\": r"\textbackslash{}"}  # fmt: skip
@@ -110,7 +109,7 @@ def write(run_dir) -> Path:
             f"{board_path} not found: run `dlnet design ... --out {run}` first",
             error_id="E-NO-LEADERBOARD",
         )
-    board = json.loads(board_path.read_text(encoding="utf-8"))
+    board = read_json_object(board_path)
     out = run / "results.tex"
     out.write_text(
         table(board, label=f"tab:{esc(run.name).replace(chr(92), '')}"), encoding="utf-8"

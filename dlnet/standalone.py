@@ -37,6 +37,7 @@ import torch
 from torch import nn
 
 from . import zoo
+from .cli_util import read_json_object
 from .zoo import core
 
 ZOO = "dlnet.zoo"
@@ -514,7 +515,7 @@ def convert(pkg_dir, log=print) -> bool:
     """Rewrite the model.py of an exported package (config.yaml next to it) as standalone source;
     trained weights (model.pt) keep loading because the parameter names are the same."""
     pkg = Path(pkg_dir)
-    cfg = json.loads((pkg / "config.yaml").read_text(encoding="utf-8"))
+    cfg = read_json_object(pkg / "config.yaml")
     arch = cfg["arch"]
     if not arch.get("spec"):
         log(f"[standalone] {pkg}: no zoo spec in config.yaml, left as is")

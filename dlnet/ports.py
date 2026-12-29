@@ -7,6 +7,7 @@ port is reported with the program that holds it and the user picks another with 
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import os
 import socket
@@ -17,6 +18,16 @@ ALIASES = {"leafgit": ("leafgit", "lgit")}  # the names LeafGit's program goes b
 LEGACY_DASHBOARD = 8766  # before v2.10.0
 LEAFGIT = 8765  # LeafGit's default port (its own setting wins; DLNet never uses it)
 LEGACY_MCP = 8765  # before v2.10.0; LeafGit's port, so DLNet no longer uses it
+
+
+class PortAction(argparse.Action):
+    """`--port`: refuses a number that is no TCP port (0 = any free one) while the line is parsed. An
+    action and not a `type`, so the dashboard's form still sees an int (dlnet/cli_schema.py)."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if not 0 <= values <= 65535:
+            raise argparse.ArgumentError(self, f"{values} is not a port: use 0 to 65535")
+        setattr(namespace, self.dest, values)
 
 
 def in_use(port: int) -> bool:

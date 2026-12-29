@@ -6,6 +6,14 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Fixed
+- **Containers (BUG-302, BUG-315)**: the npm launcher runs the container as you, so it can write a normal workspace folder and the files stay yours (`--userns=keep-id` with rootless Podman on Linux, which needs Podman 4.3; `--user` with Docker and rootful Podman); the documented `podman run` commands have the option too, a refused write in the container says what is missing, and the Quadlet instructions copy every volume unit.
+- **Update and doctor on a bad network (BUG-303, BUG-317)**: a login page, a cut connection or an answer that is not HTTP is reported as a network problem (the release page is tried as well), never as a traceback or as a `sha256 mismatch`.
+- **`dlnet env setup` (BUG-304, BUG-310, BUG-316)**: a new torch replaces the one in use only after it passed its checks; a GPU environment that everybody can write is repaired or refused before the download instead of being reported as ready and never used; an environment without pip (uv) is named as such.
+- **Command line (BUG-305..309, BUG-312)**: `--port` outside 0 to 65535, a bad `paper import --init-args` / `--dims` and a damaged `leaderboard.json` / `config.yaml` are one-line errors; Ctrl-C ends `selfcheck` and `doctor` with 130; `| head` ends a command quietly with 141; shell completion knows the options of `ui`, `serve` and `mcp` and completes file names.
+- **Uninstall and `--json` (BUG-313, BUG-314)**: `dlnet uninstall` names what stays in `~/.dlnet`; `uninstall` and `update` with `--yes --json` print only JSON on stdout.
+- **Skills (BUG-311)**: the HSI skills describe `--task fusion` and the block split that `--split auto` chooses.
+
 ## [2.19.1] - 2026-12-27
 
 ### Fixed

@@ -76,6 +76,20 @@ def trusted(path: Path) -> str | None:
     return None
 
 
+def untrusted(d: Path) -> str | None:
+    """`<path> <why>` of the first path that keeps handover.py from using the environment `d` (the paths
+    it checks: the marker, the interpreter and its folder), else None."""
+    vpy = python_of(d)
+    found = ((p, trusted(p)) for p in (d / MARKER, vpy, vpy.parent) if p.exists())
+    return next((f"{p} {why}" for p, why in found if why), None)
+
+
+def _close(path: Path) -> None:
+    """Take the write permission of everybody (a umask of 000) from something DLNet has just made."""
+    with contextlib.suppress(OSError):
+        path.chmod(stat.S_IMODE(path.stat().st_mode) & ~stat.S_IWOTH)
+
+
 def launcher() -> str | None:
     """The installed program (rpm/deb/exe) that handed THIS process over to the GPU environment, or
     None when this is not such a process.
@@ -270,8 +284,10 @@ def setup(wheel: str = "auto", index_url: str | None = None, dry_run: bool = Fal
         )
     done = _done_of(d)
     marker = d / MARKER
-    if ({"step": "venv"} in done and not python_of(d).exists()) or (
-        python_of(d).exists() and envsetup._run([vpy, "-c", "pass"], env=_clean_env())[0] != 0
+    if (
+        ({"step": "venv"} in done and not python_of(d).exists())
+        or (python_of(d).exists() and envsetup._run([vpy, "-c", "pass"], env=_clean_env())[0] != 0)
+        or (python_of(d).exists() and trusted(python_of(d).parent))
     ):
         log(f"[env] the interpreter of {d} is broken: rebuilding the folder DLNet made")
         shutil.rmtree(d)
@@ -286,6 +302,12 @@ def setup(wheel: str = "auto", index_url: str | None = None, dry_run: bool = Fal
     (d / PARTIAL).write_text(json.dumps({"done": done, "time": time.time()}), encoding="utf-8")
     if {"step": "venv"} not in done:
         _step("venv", cmds["venv"], log)
+        _close(python_of(d).parent)
+        if why := untrusted(d):  # before several GB are downloaded that would never be used
+            raise envsetup.EnvError(
+                f"{why}, so DLNet would not use this environment: set DLNET_GPU_ENV to a folder of yours on a "
+                "disk that keeps permissions (not NTFS or exFAT)"
+            )
         finish("venv")
     want_torch = {"step": "torch", "torch": pl["torch"], "wheel": pl["wheel"]}
     if want_torch not in done:
@@ -320,6 +342,7 @@ def setup(wheel: str = "auto", index_url: str | None = None, dry_run: bool = Fal
         "launcher": str(Path(sys.executable).resolve()),
         "gpus": [g["name"] for g in sc["gpus"]],
     }, indent=1), encoding="utf-8")  # fmt: skip
+    _close(marker)
     (d / PARTIAL).unlink(missing_ok=True)
     log(f"[env] ready: torch {after.get('version')} on {', '.join(after.get('devices') or ['cpu'])} in {d}; "
         "dlnet now runs there (DLNET_BUNDLED=1 runs the bundled CPU program). A dashboard or MCP "
@@ -336,7 +359,7 @@ def state() -> dict:
     vpy = python_of(d)
     st = (
         "broken"
-        if not vpy.exists() or trusted(vpy) or trusted(d / MARKER)
+        if not vpy.exists() or untrusted(d)
         else ("ready" if marker.get("dlnet") == __version__ else "stale")
     )
     return {"state": st, "marker": marker, "dir": str(d), "python": str(vpy)}

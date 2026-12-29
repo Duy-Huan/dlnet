@@ -191,26 +191,34 @@ def completion_script(shell: str) -> str:
 
     cmds = cli_schema.commands()
     names = [c["name"] for c in cmds]
+    parsers = cli_schema._subparsers(
+        cli_schema._parser()
+    )  # also of the commands without a form (`ui`)
     flags = {
-        c["name"]: sorted({o["flag"] for o in c.get("options", []) if o["flag"]} | {"-h"})
-        for c in cmds
-    }
+        n: sorted({max(a.option_strings, key=len) for a in parsers[n]._actions if a.option_strings}
+                  - {"--help"} | {"-h"})
+        for n in names
+    }  # fmt: skip
     if shell == "bash":
         cases = "\n".join(f'    {n}) opts="{" ".join(f)}" ;;' for n, f in flags.items())
         return (f'_dlnet() {{\n  local cur="${{COMP_WORDS[COMP_CWORD]}}" cmd="${{COMP_WORDS[1]}}" opts=""\n'
                 f'  if [ "$COMP_CWORD" -eq 1 ]; then\n    COMPREPLY=($(compgen -W "{" ".join(names)}" -- "$cur")); return\n  fi\n'
-                f'  case "$cmd" in\n{cases}\n  esac\n  COMPREPLY=($(compgen -W "$opts" -- "$cur"))\n}}\n'
-                "complete -F _dlnet dlnet\n")  # fmt: skip
+                f'  case "$cmd" in\n{cases}\n  esac\n'
+                '  # a value, not an option: no words, so bash completes file names (-o default)\n'
+                '  if [[ $cur != -* && ( -n $cur || ${COMP_WORDS[COMP_CWORD-1]} == -* ) ]]; then return; fi\n'
+                '  COMPREPLY=($(compgen -W "$opts" -- "$cur"))\n}\n'
+                "complete -o default -F _dlnet dlnet\n")  # fmt: skip
     if shell == "zsh":
         cases = "\n".join(f'    {n}) _values "option" {" ".join(f)} ;;' for n, f in flags.items())
         return (f'#compdef dlnet\n_dlnet() {{\n  if (( CURRENT == 2 )); then\n    _values "command" {" ".join(names)}\n    return\n  fi\n'
+                '  if [[ $words[CURRENT] != -* && ( -n $words[CURRENT] || $words[CURRENT-1] == -* ) ]]; then _files; return; fi\n'
                 f'  case "$words[2]" in\n{cases}\n  esac\n}}\n_dlnet "$@"\n')  # fmt: skip
     lines = [f"complete -c dlnet -f -n '__fish_use_subcommand' -a '{n}'" for n in names]
     for n, fl in flags.items():
         for f in fl:
             flag = f.lstrip("-")
             kind = "-l" if f.startswith("--") else "-s"
-            lines.append(f"complete -c dlnet -f -n '__fish_seen_subcommand_from {n}' {kind} {flag}")
+            lines.append(f"complete -c dlnet -n '__fish_seen_subcommand_from {n}' {kind} {flag}")
     return "\n".join(lines) + "\n"
 
 

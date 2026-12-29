@@ -291,7 +291,7 @@ def add_parser(sub):
     )
     p.add_argument("--workspace", help="folder with data/, runs/, papers/ (default: the last one used, "
                    "else ./dlnet-workspace)")  # fmt: skip
-    p.add_argument("--port", type=int, default=ports.DASHBOARD)
+    p.add_argument("--port", type=int, action=ports.PortAction, default=ports.DASHBOARD)
     p.add_argument("--no-browser", action="store_true", help="do not open the browser")
     p.add_argument("--bind", default=os.environ.get("DLNET_UI_BIND", "127.0.0.1"),
                    help="address to listen on (default 127.0.0.1; 0.0.0.0 inside a container, published "
