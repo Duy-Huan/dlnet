@@ -97,7 +97,9 @@ class FMInteraction(nn.Module):
     def __init__(self, d, rank, self_interaction):
         super().__init__()
         self.v = nn.Parameter(torch.randn(d, rank) * 0.1)
-        self.i, self.j = torch.triu_indices(d, d, offset=0 if self_interaction else 1)
+        i, j = torch.triu_indices(d, d, offset=0 if self_interaction else 1)
+        self.register_buffer("i", i, persistent=False)
+        self.register_buffer("j", j, persistent=False)
 
     def forward(self, x):
         f = x.unsqueeze(-1) * self.v  # (B, D, rank)

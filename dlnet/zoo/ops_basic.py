@@ -14,6 +14,7 @@ import torch
 from torch import nn
 
 from .core import ND, op
+from .numeric import at_least_float32
 
 CONV = {1: nn.Conv1d, 2: nn.Conv2d, 3: nn.Conv3d}
 BN = {1: nn.BatchNorm1d, 2: nn.BatchNorm2d, 3: nn.BatchNorm3d}
@@ -31,8 +32,8 @@ class Escort(nn.Module):
     """
 
     def forward(self, x):
-        n = x.square()
-        return n / (n.sum(1, keepdim=True) + 1e-8)
+        n = at_least_float32(x).square()  # float16 holds neither the square of 300 nor 1e-8
+        return (n / (n.sum(1, keepdim=True) + 1e-8)).to(x.dtype)
 
 
 ACTS: dict[str, Callable[[], nn.Module]] = {

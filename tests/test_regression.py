@@ -11491,3 +11491,653 @@ def test_bug_241_bare_new_project_refuses_overwrite_but_adopts_other_files(tmp_p
     assert (adopt / "my_script.py").read_text(encoding="utf-8") == "print(1)\n"
     assert (adopt / "notes" / "readme.txt").read_text(encoding="utf-8") == "hi\n"
     assert res["name"] == "adopt"
+
+
+# --------------------------------------------------------------- v2.19.2: zoo, tensor tools (a2)
+
+
+def _tabm_task_data(task):
+    """200 rows with three targets far from zero: linear in the features, or their signs."""
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(200, 5)).astype("float32")
+    raw = np.stack([X[:, 0] + X[:, 1] + 5.0, X[:, 2] - X[:, 0] + 10.0, X[:, 3] + 2.0], axis=1)
+    y = {
+        "regression": raw.astype("float32"),
+        "multilabel": (raw > raw.mean(0)).astype(int),
+        "classification": raw.argmax(1),
+    }[task]
+    return core.prepare(X, y, task, seed=0)
+
+
+def _tabm_cfg(task, out_dim, family="tabm", **kw):
+    from dlnet.zoo import families
+
+    cfg = {"family": family, "width": 32, "depth": 1, "dropout": 0.0, "lr": 1e-2, "wd": 1e-4,
+           "batch": 32, **kw}  # fmt: skip
+    return families.complete(cfg, "tabular", (5,), out_dim, task)
+
+
+def _member_outputs(model, x):
+    """(B, k, out) of an ensemble network without dropout: what it returns in training mode."""
+    with torch.no_grad():
+        return model.train()(x)
+
+
+@pytest.mark.parametrize("task", ["regression", "multilabel"])
+@pytest.mark.parametrize("family", ["tabm", "tabm_plr", "tabm_mini", "tabm_packed"])
+def test_bug_242_tabm_predicts_several_targets(family, task):
+    """Was: the ensemble head took every output wider than one for class scores and returned log
+    probabilities (all <= 0): R^2 = -1.8 with a training loss of 0.004, F1 = 0 for every label."""
+    data = _tabm_task_data(task)
+    cfg = _tabm_cfg(task, 3, family)
+    torch.manual_seed(0)
+    tr = core.Trainer(build_model(cfg, 5, 3), data, lr=1e-2, batch=32)
+    tr.fit(30)
+    ev = tr.evaluate("va")
+    assert ev["r2" if task == "regression" else "f1_macro"] > 0.5, ev
+
+
+def test_bug_242_the_members_are_averaged_as_in_the_tabm_paper():
+    """Was: `log_softmax` for all tasks. The official code (yandex-research/tabm, example.ipynb)
+    averages the k predictions for regression and the k probabilities for classification."""
+    from scipy.special import expit, logit, logsumexp, softmax
+
+    from dlnet.zoo.core import Head
+
+    x = torch.randn(6, 4, 8, generator=torch.Generator().manual_seed(0)) * 3
+    for task in ("regression", "multilabel", "classification", None):
+        for out in (1, 3):
+            torch.manual_seed(1)
+            h = Head("seq", (4, 8), out, "ensemble", task=task).double()
+            k = _member_outputs(h, x.double()).numpy()
+            with torch.no_grad():
+                got = h.eval()(x.double()).numpy()
+            want = {
+                "regression": k.mean(1),
+                "multilabel": logit(expit(k).mean(1)),
+                "classification": np.log(softmax(k, -1).mean(1)),
+            }[task or ("regression" if out == 1 else "classification")]
+            if task == "classification" and out == 1:
+                want = k.mean(1)  # a single score is no distribution over classes
+            np.testing.assert_allclose(got, want, rtol=1e-9, atol=1e-12)
+    # the logit of a mean probability stays finite and exact where 1 - p rounds to 0
+    h = Head("seq", (2, 1), 1, "ensemble", task="multilabel").eval()
+    with torch.no_grad():
+        h.weight.copy_(torch.tensor([[[40.0]], [[60.0]]]))
+        h.bias.zero_()
+        got = float(h(torch.ones(1, 2, 1)))
+    assert got == pytest.approx(-(logsumexp([-40.0, -60.0]) - np.log(2)), rel=1e-5)
+    with pytest.raises(ValueError, match="task"):
+        Head("seq", (4, 8), 3, "ensemble", task="regresion")
+
+
+def test_bug_242_a_config_without_a_task_still_builds_as_before():
+    """Old specs, stored runs and cards have no task: they build, load and predict as they did."""
+    from dlnet.zoo import families
+
+    old = families.complete(
+        {"family": "tabm", "width": 16, "depth": 1, "dropout": 0.0}, "tabular", (5,), 3
+    )
+    assert "task" not in old
+    m = build_model(old, 5, 3).eval()
+    with torch.no_grad():
+        p = m(torch.randn(4, 5)).exp().sum(1)
+    torch.testing.assert_close(p, torch.ones(4))
+    new = build_model(_tabm_cfg("regression", 3, width=16), 5, 3)
+    assert list(new.state_dict()) == list(m.state_dict())
+    # only the ensemble head needs to know the task: every other config is what it was
+    mlp = _tabm_cfg("regression", 3, "mlp")
+    assert "task" not in mlp
+    # a config completed twice (`tabular_model` does) keeps its task
+    assert families.complete(_tabm_cfg("multilabel", 3), "tabular", (5,), 3)["task"] == "multilabel"
+
+
+@pytest.mark.parametrize("task", ["regression", "multilabel"])
+def test_bug_242_generated_and_evolved_ensembles_know_their_task(task):
+    """The tabular generator writes the task of the profile, and a child of the evolution (which
+    keeps the ensemble head of its parent) inherits it."""
+    from dlnet import generate
+    from dlnet.zoo import core as zcore
+    from dlnet.zoo import motifs, space
+
+    data = _tabm_task_data(task)
+    prof = {**plugins.get_plugin("tabular").profile(data), "max_params": 10**7}
+    pool = generate.generate(prof, n_per_family=1, seed=0)
+    parents = [c for c in pool if c["head"] == "ensemble"]
+    assert {c["family"] for c in parents} == {"tabm", "tabm_plr", "tabm_mini", "tabm_packed"}
+    assert all(c["task"] == task for c in parents)
+    assert not any("task" in c for c in pool if c["head"] != "ensemble")
+    lib = motifs.Library()
+    lib.add_spec(parents[0]["spec"], 1.0)
+    kids = space.offspring(parents, 6, 0, 10**7)
+    kids += space.aging_children([(p, 0.5) for p in parents], 3, 2, 1, 10**7)
+    kids += space.motif_children(parents, 3, 2, 10**7, lib)
+    built = 0
+    for kid in kids:
+        assert kid["head"] == "ensemble" and kid["task"] == task
+        try:
+            model = zcore.build_model(kid)
+        except ValueError:  # a child without a member axis is dropped by the search
+            continue
+        assert model.head.task == task
+        built += 1
+    assert built
+    # the stored scores of the wrong aggregation are not found again
+    old = {k: v for k, v in parents[0].items() if k != "task"}
+    assert search.RunCache.key(old, data, 0, 4) != search.RunCache.key(parents[0], data, 0, 4)
+
+
+def test_bug_242_hand_written_and_advised_specs_have_no_ensemble_head():
+    """`--extra-specs`, the AI advisor and the grammar get the plugin's own head: the members of a
+    `tabm` op are pooled before one linear layer, which has nothing to aggregate."""
+    from dlnet import advisor
+
+    data = _tabm_task_data("regression")
+    plugin = plugins.get_plugin("tabular")
+    kind, dims, head = plugin.zoo_input(data)
+    spec = {"op": "tabm", "k": 4, "width": 128, "depth": 1, "dropout": 0.0, "init": "normal"}
+    out = advisor.validate({"ranking": [], "proposals": [spec]}, [], kind, dims, 3, head,
+                           {"lr": [1e-2], "wd": [1e-4], "batch": [32]}, 10**7,
+                           np.random.default_rng(0))  # fmt: skip
+    (cfg,) = out["proposals"]
+    assert cfg["head"] == "cls"
+    torch.manual_seed(0)
+    model = plugin.build_model(cfg, 5, 3)
+    assert model.ensemble_k == 0
+    tr = core.Trainer(model, data, lr=1e-2, batch=32)
+    tr.fit(30)
+    assert tr.evaluate("va")["r2"] > 0.5
+
+
+def test_bug_242_a_study_variant_keeps_the_task(tmp_path):
+    """`dlnet study` rebuilds the network of a stored config.yaml with another spec."""
+    from dlnet import standalone
+
+    arch = _tabm_cfg("regression", 3, width=16)
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    changed = {**arch, "spec": {"op": "seq", "body": [{"op": "tabm", "k": 4, "width": 8, "depth": 1,
+                                                      "dropout": 0.0, "init": "normal"}]}}  # fmt: skip
+    (pkg / "config.yaml").write_text(
+        json.dumps({"arch": changed, "in_dim": 5, "out_dim": 3, "task": "regression"})
+    )
+    assert standalone.convert(pkg, log=lambda *_: None)
+    model = standalone.load((pkg / "model.py").read_text(encoding="utf-8")).build_model()
+    x = torch.randn(4, 5)
+    members = _member_outputs(model, x)
+    with torch.no_grad():
+        torch.testing.assert_close(model.eval()(x), members.mean(1))
+
+
+@pytest.mark.parametrize("task", ["regression", None])
+def test_bug_242_a_paper_card_built_into_a_run_takes_its_task(tmp_path, task):
+    """A card with `head: ensemble` says nothing about the task; the run it joins does. A run
+    config of an older version may have no task: the card builds as before."""
+    pytest.importorskip("yaml")
+    from dlnet import paper
+
+    (tmp_path / "ens.yaml").write_text(
+        "paper: {name: Ens}\ninput: {kind: vec, dims: [5]}\nclasses: 3\nhead: ensemble\n"
+        "architecture:\n"
+        "  - {id: t, module: tabm, args: {k: 4, width: 8, depth: 1, dropout: 0.0}}\n"
+    )
+    run, top = tmp_path / "run", tmp_path / "run" / "top1_mlp"
+    top.mkdir(parents=True)
+    cfg = {"arch": {"input": {"kind": "vec", "dims": [5]}}, "in_dim": 5, "out_dim": 3}
+    (top / "config.yaml").write_text(json.dumps({**cfg, **({"task": task} if task else {})}))
+    (run / "leaderboard.json").write_text(json.dumps({"top_k": [{"name": "top1_mlp"}]}))
+    pkg = paper.build(paper.load(tmp_path / "ens.yaml"), into=run, log=lambda *_: None)
+    arch = json.loads((pkg / "config.yaml").read_text())["arch"]
+    assert arch.get("task") == task and ("task" in arch) == bool(task)
+    from dlnet import standalone
+
+    model = standalone.load((pkg / "model.py").read_text(encoding="utf-8")).build_model()
+    x = torch.randn(4, 5)
+    k = _member_outputs(model, x)
+    want = k.mean(1) if task else torch.softmax(k, -1).mean(1).log()
+    with torch.no_grad():
+        torch.testing.assert_close(model.eval()(x), want)
+
+
+@pytest.mark.parametrize("task", ["regression", "multilabel"])
+def test_bug_242_the_exported_package_repeats_the_score_of_the_search(tmp_path, monkeypatch, task):
+    """A real small design with three targets where only TabM networks compete: the network wins
+    with a useful score, and the package (its own model.py and core.py, in a new process) trained
+    on the same seed gives the same number."""
+    import subprocess
+
+    import pandas as pd
+
+    from dlnet import generate
+    from dlnet.zoo import families
+
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(240, 5))
+    raw = np.stack([X[:, 0] + X[:, 1] + 5.0, X[:, 2] - X[:, 0] + 10.0, X[:, 3] + 2.0], 1)
+    y = raw if task == "regression" else (raw > raw.mean(0)).astype(int)
+    df = pd.DataFrame(np.hstack([X, y]), columns=[*"abcde", "t1", "t2", "t3"])
+    if task == "multilabel":
+        df = df.astype({"t1": int, "t2": int, "t3": int})
+    df.to_csv(tmp_path / "d.csv", index=False)
+    monkeypatch.setattr(families, "TABULAR", ("tabm", "tabm_mini"))
+    small = {"width": [32], "depth": [1], "dropout": [0.0], "k": [8]}  # fits 144 training rows
+    monkeypatch.setattr(generate, "SPACE", {"tabm": small, "tabm_mini": small})
+    monkeypatch.setattr(generate, "TRAIN", {"lr": [1e-2], "wd": [1e-4], "batch": [32]})
+    out = tmp_path / "o"
+    argv = ["design", "--data", str(tmp_path / "d.csv"), "--target", "t1,t2,t3", "--budget", "160ep",
+            "--per-family", "1", "--zoo", "0", "--evolve", "0", "--topk", "1", "--device", "cpu",
+            "--amp", "off", "--rungs", "4,12", "--out", str(out)]  # fmt: skip
+    assert cli.main(argv) == 0
+    row = json.loads((out / "leaderboard.json").read_text())["top_k"][0]
+    pkg = out / row["name"]
+    cfg = json.loads((pkg / "config.yaml").read_text())
+    assert cfg["arch"]["head"] == "ensemble" and cfg["arch"]["task"] == cfg["task"] == task
+    assert row["test"]["r2" if task == "regression" else "f1_macro"] > 0.5, row["test"]
+    code = f"""
+import json, torch, core
+from model import build_model
+cfg = json.load(open("config.yaml"))
+X, y, _ = core.load_csv({str(tmp_path / "d.csv")!r}, "t1,t2,t3")
+data = core.prepare(X, y, cfg["task"], seed=cfg["split_seed"])
+a = cfg["arch"]
+torch.manual_seed(0)
+model = build_model(a, data["in_dim"], data["out_dim"])
+tr = core.Trainer(model, data, lr=a["lr"], wd=a["wd"], batch=a["batch"], seed=0, device="cpu", amp="off")
+tr.fit({row["epochs"]})
+print("SCORE", json.dumps([tr.evaluate("va")["score"], tr.evaluate("te")["score"]]))
+"""
+    r = subprocess.run(
+        [sys.executable, "-c", code], cwd=pkg, capture_output=True, text=True, check=False
+    )
+    assert r.returncode == 0, r.stderr[-800:]
+    va, te = json.loads(r.stdout.split("SCORE", 1)[1])
+    runs = row["runs"]
+    assert va == pytest.approx(runs["val"][0], abs=1e-3), (va, runs)
+    assert te == pytest.approx(runs["test"][0], abs=1e-3), (te, runs)
+
+
+LOW = (torch.bfloat16, torch.float16)
+
+
+@pytest.mark.parametrize("dt", LOW, ids=str)
+def test_bug_243_tcl_runs_under_autocast(dt):
+    """Was: the second tensordot got the float16 result of the first one and a float32 factor:
+    "both inputs should have same dtype", on every GPU run (autocast is on there)."""
+    from dlnet.zoo.ops_tensorly import TCL
+
+    torch.manual_seed(0)
+    m, x = TCL((16, 8, 8), (8, 4, 4)), torch.randn(2, 16, 8, 8)
+    want = m(x)
+    with torch.autocast("cpu", dtype=dt):
+        y = m(x)
+        low = m(x.to(dt))  # what the layer before it hands over
+    assert torch.isfinite(low).all() and low.shape == (2, 8, 4, 4)
+    torch.testing.assert_close(y.float(), want, atol=0.05, rtol=0.05)
+    y.float().sum().backward()
+    assert all(p.grad.abs().sum() > 0 for p in m.parameters())
+    f1, f2, f3 = m.factor_0, m.factor_1, m.factor_2
+    torch.testing.assert_close(want, torch.einsum("bchw,rc,sh,tw->brst", x, f1, f2, f3))
+
+
+@pytest.mark.parametrize("family", ["sr3_unet", "ddpm_resnet", "dit_sr", "adaln_net"])
+def test_bug_244_diffusion_networks_run_in_every_dtype(family):
+    """Was: the sinusoidal embedding is float32 and went into the layers of a float16 or float64
+    network as it was: "mat1 and mat2 must have the same dtype"."""
+    from dlnet.zoo import families, ops_diffusion
+
+    torch.manual_seed(0)
+    m = families.build(
+        {"family": family, "width": 16, "depth": 1, "dropout": 0.0}, "hsi_diffusion", (7, 8, 8), 3
+    )
+    x = torch.randn(2, 7, 8, 8)
+    for dt in LOW:  # how DLNet trains: this always worked and must go on working
+        with torch.autocast("cpu", dtype=dt):
+            assert torch.isfinite(m(x)).all()
+    with torch.no_grad():
+        want = m(x)
+        for dt in (torch.float64, torch.float16):
+            y = m.to(dt)(x.to(dt))
+            assert y.dtype == dt
+            torch.testing.assert_close(y.float(), want, atol=0.05, rtol=0.05)
+    # the smallest even embedding has one frequency, exp(0) = 1
+    e = ops_diffusion.sinusoidal(torch.tensor([0.5]), 2)
+    torch.testing.assert_close(e, torch.tensor([[0.5, 0.5]]).sin() * torch.tensor([[1.0, 0.0]])
+                               + torch.tensor([[0.0, float(np.cos(0.5))]]))  # fmt: skip
+
+
+def test_bug_245_gat_in_float16():
+    """Was: non-neighbours were masked with -1e9, which float16 cannot hold (sibling of BUG-122)."""
+    from dlnet.zoo.ops_graph import GAT
+
+    torch.manual_seed(0)
+    m, h = GAT(4, 8, 16, 2), torch.randn(2, 4, 8)
+    a = torch.zeros(2, 4, 4)
+    a[:, 0, 1] = a[:, 1, 0] = 1.0  # nodes 2 and 3 are isolated
+    want = m.nodes(h, a)
+    for dt in LOW:
+        with torch.autocast("cpu", dtype=dt):
+            assert torch.isfinite(m.nodes(h, a)).all()
+    out = m.half().nodes(h.half(), a.half())
+    torch.testing.assert_close(out.float(), want, atol=0.02, rtol=0.02)
+
+
+def _fourier_cases():
+    from dlnet.zoo import ops_freq as fq
+
+    last, first = torch.randn(2, 4, 4, 8), torch.randn(2, 8, 4, 4)
+    return {
+        "afno": (fq.AFNO2D(8, 2), last),
+        "spectral_conv": (fq.SpectralConv(8, 8, (4, 4), 2), first),
+        "fno_block": (fq.FNOBlock(8, (4, 4), 2), first),
+        "global_filter": (fq.GlobalFilter(8, (4, 4)), last),
+        "spectral_gf": (fq.SpectralGlobalFilter(8), first),
+    }
+
+
+@pytest.mark.parametrize(
+    "name", ["afno", "spectral_conv", "fno_block", "global_filter", "spectral_gf"]
+)
+def test_bug_246_fourier_ops_run_in_every_dtype(name):
+    """Was: the input was cast to float32 for the FFT, the learned weights were not: a crash in a
+    float16, bfloat16 or float64 network ("expected scalar type ComplexFloat but found ...")."""
+    torch.manual_seed(0)
+    m, x = _fourier_cases()[name]
+    want = m(x)
+    for dt in LOW:
+        with torch.autocast("cpu", dtype=dt):
+            assert torch.isfinite(m(x)).all()
+    for dt in (torch.float64, torch.bfloat16, torch.float16):
+        m.float()
+        state = {k: v.clone() for k, v in m.state_dict().items()}
+        y = m.to(dt)(x.to(dt))
+        assert y.dtype == dt
+        torch.testing.assert_close(y.float(), want, atol=0.1, rtol=0.1)
+        m.zero_grad()
+        y.float().sum().backward()
+        assert all(p.grad is not None and p.grad.dtype == dt for p in m.parameters())
+        m.float().load_state_dict(state)
+
+
+def test_bug_247_hosvd_of_integer_half_and_zero_tensors():
+    """Was: M M^T was formed in the dtype of the data: uint8 wrapped around (singular values 95 %
+    too small), float16 raised, and a zero tensor got ranks above its own shape."""
+    from dlnet import tensor
+
+    rng = np.random.default_rng(0)
+    img = rng.integers(0, 255, size=(8, 8, 3))
+    for dt in (np.uint8, np.int16, np.uint16, np.int64, np.float16):
+        a = img.astype(dt)
+        for mode in range(3):
+            want = np.linalg.svd(tensor.unfold(img.astype(float), mode), compute_uv=False)
+            np.testing.assert_allclose(tensor.mode_singular_values(a, mode), want, rtol=1e-6)
+        rep, ref = tensor.compress_report(a), tensor.compress_report(img.astype(float))
+        assert rep["ranks"] == ref["ranks"]
+        assert rep["relative_error"] == pytest.approx(ref["relative_error"], rel=1e-6, abs=1e-9)
+        assert rep["error_bound"] == pytest.approx(ref["error_bound"], rel=1e-6, abs=1e-6)
+    assert tensor.mode_singular_values(img.astype(np.float32), 0).dtype == np.float32
+    zeros = np.zeros((3, 4, 5))
+    assert tensor.multilinear_rank(zeros) == [1, 1, 1]
+    rep = tensor.compress_report(zeros)
+    assert rep["ranks"] == [1, 1, 1] and rep["relative_error"] == 0.0 and rep["stored_fraction"] < 1
+    # `energy` = 1 asks for everything; rounding of the cumulated sum must not add a rank
+    for seed in range(20):
+        T = np.random.default_rng(seed).normal(size=(3, 4, 5))
+        assert tensor.multilinear_rank(T, 1.0) == [3, 4, 5]
+
+
+def test_bug_248_mamba_blocks_run_in_every_dtype():
+    """Was: the Mamba-3 state was float32 whatever the network was (float64 raised), and the
+    MambaVision scan mixed a float32 A with float16 inputs (float16 raised)."""
+    from dlnet.zoo import ops_seq2, ops_v21
+
+    torch.manual_seed(0)
+    x = torch.randn(2, 8, 16)
+    for m in (ops_v21.Mamba3Block(16, 16, 16), ops_seq2.MambaVisionBlock(16)):
+        want = m(x)
+        for dt in LOW:
+            with torch.autocast("cpu", dtype=dt):
+                assert torch.isfinite(m(x)).all()
+        for dt in (torch.float64, torch.float16):
+            m.float()
+            state = {k: v.clone() for k, v in m.state_dict().items()}
+            y = m.to(dt)(x.to(dt))
+            assert y.dtype == dt
+            torch.testing.assert_close(y.float(), want, atol=0.05, rtol=0.05)
+            m.float().load_state_dict(state)
+
+
+def _zero_input_cases():
+    from dlnet.zoo import ops_basic, ops_graph2, ops_lib, ops_prim_tensor, ops_pyg, ops_v18, ops_v21
+
+    torch.manual_seed(0)
+    r = torch.randn(1, 4, 2, 8)
+    a = torch.tensor([[[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 0.0]]])
+    agnn, conv = ops_pyg.AGNNConv(3), ops_graph2.full_attention_conv
+    norm = ops_prim_tensor._normalize((4,), "vec", 2.0, 1, 1e-12)
+    return {
+        "sgformer": (torch.nn.Identity(), lambda m, dt: conv(torch.zeros(1, 4, 2, 8).to(dt), r.to(dt), r.to(dt))),
+        # 5 x 9 pixels in windows of 7: the padding has a zero key (Swin V2 has no key bias)
+        "swin_v2": (ops_lib.WindowAttention(12, [7, 7], [0, 0], heads=3, version=2),
+                    lambda m, dt: m(torch.randn(2, 5, 9, 12).to(dt))),
+        "agnn": (agnn, lambda m, dt: m.nodes(torch.zeros(1, 3, 4).to(dt), a.to(dt))),
+        "rwkv7": (ops_v21.RWKV7Block(16, 2), lambda m, dt: m(torch.zeros(1, 4, 16).to(dt))),
+        "escort": (ops_basic.Escort(), lambda m, dt: m(torch.zeros(2, 8).to(dt))),
+        "xca": (ops_v18.XCA(8, 2, qkv_bias=False), lambda m, dt: m(torch.zeros(1, 5, 8).to(dt))),
+        "normalize": (norm, lambda m, dt: m(torch.zeros(2, 4).to(dt))),
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "name", ["sgformer", "swin_v2", "agnn", "rwkv7", "escort", "xca", "normalize"]
+)
+def test_bug_249_zero_vectors_do_not_give_nan_in_float16(name):
+    """Was: 1e-12 and 1e-8 are 0 in float16, so 0 / (0 + eps) was NaN. Swin V2 gave NaN for every
+    image whose side is not a multiple of the window, under the autocast of a GPU run."""
+    m, run = _zero_input_cases()[name]
+    for amp in LOW:
+        for dt in (torch.float32, torch.float16):  # a float16 input comes from the layer before
+            with torch.autocast("cpu", dtype=amp):
+                assert torch.isfinite(run(m, dt)).all(), (amp, dt)
+    assert torch.isfinite(run(m.half(), torch.float16)).all()
+
+
+def test_bug_249_the_epsilon_follows_the_dtype_and_float32_is_unchanged():
+    from dlnet.zoo import numeric
+    from dlnet.zoo.ops_basic import Escort
+
+    x32 = torch.zeros(1)
+    assert numeric.safe_eps(x32) == 1e-12 and numeric.safe_eps(x32.double()) == 1e-12
+    assert numeric.safe_eps(x32.bfloat16()) == 1e-12  # the exponent range of float32
+    assert numeric.safe_eps(x32.half()) == torch.finfo(torch.float16).tiny
+    assert numeric.safe_eps(x32.half(), 1e-2) == 1e-2
+    x = torch.randn(5, 7, generator=torch.Generator().manual_seed(0))
+    assert torch.equal(numeric.normalize(x), torch.nn.functional.normalize(x, dim=-1))
+    assert numeric.at_least_float32(x) is x and numeric.at_least_float32(x.half()).dtype == x.dtype
+    # large activations: x^2 overflows float16 above 256, the shares are still right
+    big = torch.tensor([[300.0, 300.0, 0.0]])
+    torch.testing.assert_close(Escort()(big.half()), torch.tensor([[0.5, 0.5, 0.0]]).half())
+
+
+def test_bug_250_masked_softmax_of_very_negative_scores():
+    """Was: entries outside the mask were filled with finfo.min / 2, which is above a valid float16
+    score of -40000: they took all the weight and every neighbour got 0."""
+    from dlnet.zoo import numeric, ops_pyg
+
+    mask = torch.tensor([[[True, True, False], [False, False, False]]])
+    e = torch.tensor([[[-40000.0, -40000.0, 0.0], [1.0, 2.0, 3.0]]])
+    want = torch.tensor([[[0.5, 0.5, 0.0], [0.0, 0.0, 0.0]]])
+    for dt in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
+        x = e.clone().to(dt).requires_grad_()
+        w = numeric.masked_softmax(x, mask, 2)
+        torch.testing.assert_close(w, want.to(dt))
+        (w * torch.arange(3)).sum().backward()  # an empty row must not poison the gradient
+        assert torch.isfinite(x.grad).all()
+    a = torch.tensor([[[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 0.0]]])
+    torch.manual_seed(0)
+    m, h = ops_pyg.TransformerConv(3, 4, 4, 2, concat=True, beta=False), torch.randn(1, 3, 4)
+    for dt in LOW:
+        with torch.autocast("cpu", dtype=dt):
+            assert torch.isfinite(m.nodes(h, a)).all()
+
+
+def test_bug_251_sgformer_on_a_graph_with_one_node():
+    """Was: with one node and q = -k the denominator q.k + N is 0: NaN. The quotient is v for every
+    other q and k of a one-node graph, so v is its limit."""
+    from dlnet.zoo.ops_graph2 import full_attention_conv
+
+    q, v = torch.ones(1, 1, 1, 4), torch.tensor([[[[1.0, -2.0, 3.0, 0.5]]]])
+    k = (-q).requires_grad_()
+    out = full_attention_conv(q, k, v)
+    torch.testing.assert_close(out, v)
+    out.sum().backward()
+    assert torch.isfinite(k.grad).all()
+    for near in (0.5, -0.9, 2.0):
+        torch.testing.assert_close(full_attention_conv(q, q * near, v), v)
+    for dt in LOW:
+        with torch.autocast("cpu", dtype=dt):
+            assert torch.isfinite(full_attention_conv(q, -q, v)).all()
+
+
+def test_bug_252_tensor_lora_rank_and_a_second_adapter():
+    """Was: rank 0 ended in ZeroDivisionError. Adapting an adapted model a second time stacks a
+    second delta (the first is frozen), but `merge_tensor_lora` raised AttributeError after it, and
+    so did the forward pass of the kronecker format."""
+    from torch import nn
+
+    from dlnet import tensor_lora as tl
+
+    for kw in ({"rank": 0}, {"rank": -1}, {"fmt": "kronecker", "n": 0}):
+        with pytest.raises(ValueError, match="at least 1"):
+            tl.TensorLoRALinear(nn.Linear(8, 8), **kw)
+    assert tl.TensorLoRALinear(nn.Linear(8, 8), rank=1).n_trainable() == 16
+    assert tl.TensorLoRALinear(nn.Linear(8, 8), fmt="kronecker", rank=1, n=1).n_trainable() == 17
+    x = torch.randn(3, 8)
+    for fmt in ("lora", "tt", "tr", "kronecker"):
+        torch.manual_seed(0)
+        m = nn.Sequential(nn.Linear(8, 8), nn.ReLU(), nn.Linear(8, 4, bias=False))
+        for _ in range(2):
+            tl.apply_tensor_lora(m, fmt=fmt, rank=2)
+            with torch.no_grad():
+                for p in m.parameters():
+                    if p.requires_grad:
+                        p.add_(0.1 * torch.randn_like(p))
+        want = m(x)
+        want.sum().backward()
+        assert all(p.grad is not None for p in m.parameters() if p.requires_grad)
+        tl.merge_tensor_lora(m)
+        assert type(m[0]) is nn.Linear and type(m[2]) is nn.Linear
+        assert len(m.state_dict()) == 3
+        torch.testing.assert_close(m(x), want)
+
+
+def test_bug_253_builders_refuse_what_cannot_run():
+    """Was: these configurations passed the builder and ended in a torch error at the first batch.
+    Each refusal is tested next to the nearest configuration that must work."""
+    from dlnet.zoo import OPS, ops_static
+
+    sdta = {"heads": 4, "expand": 2.0, "pos_emb": False, "ls": 1e-6}
+    cnn = {"expansion": 2.0, "kernel": 3}
+    mixer = {"d_model": 8, "e_layers": 1, "down_layers": 1, "dropout": 0.0}
+    xer = {"patch_len": 8, "e_layers": 1, "dropout": 0.0}
+    for name, kind, dims, bad, good in (
+        ("sdta_block", "map", (8, 8, 8), {**sdta, "scales": 1}, {**sdta, "scales": 2}),
+        ("gated_cnn_block", "map", (1, 8, 8), {**cnn, "conv_ratio": 0.5}, {**cnn, "conv_ratio": 1.0}),
+        ("dlinear", "ser", (4, 16), {"moving_avg": 4, "individual": 0}, {"moving_avg": 5, "individual": 0}),
+        ("dlinear", "ser", (4, 16), {"moving_avg": 0, "individual": 0}, {"moving_avg": 1, "individual": 0}),
+        ("timemixer", "ser", (4, 16), {**mixer, "moving_avg": 4}, {**mixer, "moving_avg": 3}),
+        ("timexer", "ser", (4, 16), {**xer, "d_model": 15, "heads": 1}, {**xer, "d_model": 14, "heads": 1}),
+    ):  # fmt: skip
+        with pytest.raises(ValueError, match=name):
+            OPS[name].build(dims, kind, **bad)
+        assert torch.isfinite(OPS[name].build(dims, kind, **good)(torch.randn(2, *dims))).all()
+    for scale, size, want in (([2, 2], [6, 6], 6), ([2, 2], None, 8), (2, [6, 6], 6), (None, 6, 6)):
+        up = OPS["upsample"].build(
+            (4, 4, 4), "map", scale=scale, size=size, mode="bilinear", align_corners=False
+        )
+        assert up(torch.randn(2, 4, 4, 4)).shape == (2, 4, want, want)
+    src = [{"shape": [1, 4, 1], "dtype": "float32", "learned": True}]
+    for step, want in (({"axis": None}, (4,)), ({}, (4,)), ({"axis": 0}, (4, 1))):
+        assert ops_static.StaticExpr(src, [{"op": "squeeze", "in": [0], **step}])().shape == want
+
+
+def test_bug_254_a_causal_convolution_of_width_one_is_applied():
+    """Was: with k = 1 (no padding to cut off) the layer returned its input, its weights were dead."""
+    from dlnet.zoo.ops_seq2 import CausalConv1d
+
+    x = torch.randn(2, 5, 8)
+    for k in (1, 4):
+        m = CausalConv1d(8, k)
+        y = m(x)
+        want = torch.zeros_like(x)
+        for t in range(5):
+            for j in range(k):
+                if t - j >= 0:
+                    want[:, t] += m.conv.weight[:, 0, k - 1 - j].detach() * x[:, t - j]
+        torch.testing.assert_close(y, want + m.conv.bias)
+        y.sum().backward()
+        assert m.conv.weight.grad.abs().sum() > 0
+
+
+@pytest.mark.parametrize("name", ["spectral_conv", "fno_block"])
+def test_bug_254_fourier_layers_refuse_an_axis_of_length_one(name):
+    """Was: on an axis of length 1 the low and the high frequencies are the same entry; as in the
+    original fourier_2d.py the later weights overwrite the earlier ones, so half of them were dead.
+    The operator stays as published, the builder refuses the useless shape."""
+    from dlnet.zoo import OPS
+
+    kw = {"modes": 2, "out": 0} if name == "spectral_conv" else {"modes": 2}
+    for kind, dims in (("map", (4, 1, 8)), ("vol", (4, 4, 1, 4)), ("vol", (4, 1, 4, 4))):
+        with pytest.raises(ValueError, match="length 1"):
+            OPS[name].build(dims, kind, **kw)
+    for kind, dims in (
+        ("map", (4, 2, 8)),
+        ("map", (4, 8, 1)),
+        ("ser", (4, 1)),
+        ("vol", (4, 2, 2, 1)),
+    ):
+        m = OPS[name].build(dims, kind, **kw)
+        m(torch.randn(2, *dims)).square().sum().backward()
+        assert all(p.grad.abs().sum() > 0 for p in m.parameters()), (kind, dims)
+
+
+def test_bug_255_combinators_refuse_settings_that_give_nan():
+    """Was: top-0 of a mixture of experts (a softmax over nothing) and stochastic depth with
+    probability 1 (0 / 0) were built, and every output in training was NaN."""
+    from dlnet.zoo import core as zcore
+
+    act = {"op": "linear_act", "out": 16, "act": "relu"}
+
+    def build(node):
+        return zcore.build_model(
+            {"spec": node, "input": {"kind": "vec", "dims": [16]}, "out_dim": 2, "head": "none"}
+        ).train()
+
+    moe = {"op": "moe", "experts": {"n": 2, "body": act}}
+    res = {"op": "res", "body": act}
+    for bad in ({**moe, "mode": "topk", "k": 0}, {**moe, "mode": "topk", "k": -1},
+                {**res, "drop_path": 1.0}, {**res, "drop_path": -0.1}):  # fmt: skip
+        with pytest.raises(ValueError, match="top-k|drop_path"):
+            build(bad)
+    x = torch.randn(8, 16)
+    for good in ({**moe, "mode": "topk", "k": 1}, {**moe, "mode": "topk", "k": 5}, {**moe, "k": 0},
+                 {**res, "drop_path": 0.9}, res):  # fmt: skip
+        assert torch.isfinite(build(good)(x)).all()
+
+
+def test_bug_255_pair_indices_move_with_the_network():
+    """Was: the pair indices of `pair_dots` and `fm_interaction` were plain attributes: they stayed
+    on the CPU when the network went to another device."""
+    from dlnet.zoo.ops_graph import PairDots
+    from dlnet.zoo.ops_vec import FMInteraction
+
+    for m, x in (
+        (PairDots(4, False), torch.randn(2, 4, 3)),
+        (FMInteraction(4, 3, True), torch.randn(2, 4)),
+    ):
+        want, keys = m(x).shape, list(m.state_dict())
+        assert "i" not in keys and "j" not in keys  # stored weights keep loading
+        m.to("meta")
+        assert m.i.device.type == m.j.device.type == "meta"
+        assert m(x.to("meta")).shape == want
+        m.double()  # a dtype change leaves integer indices alone
+        assert m.i.dtype == torch.int64

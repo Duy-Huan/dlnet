@@ -452,7 +452,8 @@ def check(spec, kind: str, dims) -> dict:
 
 
 def build_model(cfg: dict, in_dim=None, out_dim=None) -> nn.Module:
-    """Model of a candidate {"spec": ..., "input": {"kind", "dims"}, "head": "cls|dense", ...}."""
+    """Model of a candidate {"spec": ..., "input": {"kind", "dims"}, "head": "cls|dense", ...}.
+    `task` is read by the `ensemble` head only (`Head`)."""
     inp = cfg["input"]
     body, kind, dims = _build(cfg["spec"], inp["kind"], tuple(inp["dims"]))
     if cfg.get("head") == "none":  # the spec already produces the output (a generator)
@@ -461,9 +462,12 @@ def build_model(cfg: dict, in_dim=None, out_dim=None) -> nn.Module:
         kind != "map" or tuple(dims[1:]) != tuple(inp["dims"][1:])
     ):
         raise ValueError("a super-resolution body must keep the spatial size of its input")
+    # only an ensemble head needs the task: the members are combined differently for each one
+    task = {"task": cfg.get("task")} if cfg.get("head") == "ensemble" else {}
     head = Head(
-        kind, dims, out_dim or cfg["out_dim"], cfg.get("head", "cls"), cfg.get("dropout", 0.0)
-    )
+        kind, dims, out_dim or cfg["out_dim"], cfg.get("head", "cls"), cfg.get("dropout", 0.0),
+        **task,
+    )  # fmt: skip
     return ZooNet(body, head, inp["dims"], cfg.get("beta", 1e-3))
 
 

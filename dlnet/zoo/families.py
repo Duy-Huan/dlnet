@@ -373,8 +373,9 @@ DOMAINS = {
 }
 
 
-def complete(cfg: dict, domain: str, dims, out_dim: int) -> dict:
-    """Add `spec`, `input`, `head`, `out_dim` to a family config (in place) and return it.
+def complete(cfg: dict, domain: str, dims, out_dim: int, task: str | None = None) -> dict:
+    """Add `spec`, `input`, `head`, `out_dim` to a family config (in place) and return it; an
+    ensemble (TabM) also gets `task`, which decides how its members are combined (`core.Head`).
 
     Raises ValueError when the family does not fit the input.
     """
@@ -384,6 +385,8 @@ def complete(cfg: dict, domain: str, dims, out_dim: int) -> dict:
     cfg["spec"] = recipe(cfg, tuple(dims))
     if cfg["family"] in ENSEMBLE_FAMILIES:
         head = "ensemble"
+        if task:
+            cfg["task"] = task
     if head == "sr":  # super-resolution: the head upsamples by the configured factor
         head = f"sr{int(cfg['scale'])}"
     cfg.update(input={"kind": kind, "dims": list(dims)}, head=head, out_dim=out_dim)

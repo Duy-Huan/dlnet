@@ -117,6 +117,13 @@ def _realmlp(dims, kind, width, depth, act, p_drop, emb, smooth_clip):
 # ---------------------------------------------------------------------------- TimeMixer
 
 
+def check_moving_avg(who, k):
+    """The Autoformer decomposition pads (k - 1) // 2 steps on both ends: only an odd window keeps
+    the length of the series."""
+    if int(k) < 1 or int(k) % 2 == 0:
+        raise ValueError(f"{who}: moving_avg must be an odd number >= 1, got {k}")
+
+
 class MovingAvg(nn.Module):
     """Autoformer moving_avg: replicate-pad both ends, average pool, (B, T, C)."""
 
@@ -258,6 +265,7 @@ class TimeMixer(nn.Module):
     source="kwuking/TimeMixer models/TimeMixer.py (Wang et al., ICLR 2024), classification path without projection")  # fmt: skip
 def _timemixer(dims, kind, d_model, e_layers, down_layers, moving_avg, dropout):
     c, t = dims
+    check_moving_avg("timemixer", moving_avg)
     if t // 2**down_layers < 2:
         raise ValueError(
             f"TimeMixer: series of {t} steps too short for {down_layers} down-sampling layers"
@@ -391,6 +399,10 @@ def _timexer(dims, kind, patch_len, d_model, heads, e_layers, dropout):
     c, t = dims
     if t < patch_len:
         raise ValueError(f"TimeXer: series of {t} steps shorter than one patch of {patch_len}")
+    if d_model % 2:
+        raise ValueError(
+            f"timexer: d_model must be even (sine and cosine position code), got {d_model}"
+        )
     if d_model % heads:
         raise ValueError(f"TimeXer: d_model {d_model} not divisible by {heads} heads")
     return TimeXer(c, t, patch_len, d_model, heads, 2 * d_model, e_layers, dropout)

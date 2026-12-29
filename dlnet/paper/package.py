@@ -158,13 +158,15 @@ def _read_run(card, into, log):
     return board, top1, run_cfg
 
 
-def _write_model_py(card, pkg, res, out_dim, log):
+def _write_model_py(card, pkg, res, out_dim, log, task=None):
     """model.py of the package (plain PyTorch, or the level-A wrapper); returns the arch spec or None."""
     from .. import diagram, standalone
 
     arch = None
     if "architecture" in card:
         arch = to_arch(card, out_dim)
+        if task and arch["head"] == "ensemble":  # the task of the run the card joins (BUG-242)
+            arch["task"] = task
         how = standalone.write_package(
             pkg, arch, arch["out_dim"], f"{card['paper']['name']} (from the paper card)"
         )
@@ -203,7 +205,7 @@ def build(card: dict, out=None, into=None, out_dim: int | None = None, log=print
     res = check(card, out_dim)
     if not res["ok"] and res.get("params") is None:
         raise CardError("; ".join(res["issues"]))
-    arch = _write_model_py(card, pkg, res, out_dim, log)
+    arch = _write_model_py(card, pkg, res, out_dim, log, (run_cfg or {}).get("task"))
     shutil.copyfile(card["_path"], pkg / ("card" + Path(card["_path"]).suffix))
     if fidelity(card):
         shutil.copyfile(fidelity_path(card), pkg / "fidelity.json")

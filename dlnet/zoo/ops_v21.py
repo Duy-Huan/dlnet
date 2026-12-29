@@ -35,6 +35,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from .core import op
+from .numeric import at_least_float32, normalize
 from .ops_next import RMSNorm, SwiGLU
 from .ops_seq import note_scan_flops
 from .ops_seq2 import ShortConvolution, l2_norm
@@ -163,7 +164,7 @@ class RWKV7Attention(nn.Module):
         a = self.a_lora(xa).sigmoid()
         g = self.g_lora(xg)
         heads = lambda t: t.view(b, n, self.h, self.hd)
-        kk = F.normalize(heads(k * self.k_k), dim=-1, p=2.0)
+        kk = normalize(heads(k * self.k_k))
         k = k.addcmul(k * (a - 1), self.k_a)  # fla k_update_ref
         r, w, k, a, vh = heads(r), heads(w), heads(k), heads(a), heads(v)
         tr = lambda t: t.transpose(1, 2)
@@ -401,8 +402,9 @@ def mamba3_recurrence(q, k, v, adt, dt, trap, q_bias, k_bias, angles, d_skip, z)
     angles = torch.tanh(angles) * math.pi
     b, n, h, p = v.shape
     note_scan_flops(MAMBA3_FLOPS_PER_STATE * h * p * q.shape[-1] * n)
-    s = v.new_zeros(b, h, p, q.shape[-1], dtype=torch.float32)
-    ang = v.new_zeros(b, h, angles.shape[-1], dtype=torch.float32)
+    acc = torch.promote_types(v.dtype, torch.float32)  # the state is never kept in half precision
+    s = v.new_zeros(b, h, p, q.shape[-1], dtype=acc)
+    ang = v.new_zeros(b, h, angles.shape[-1], dtype=acc)
     k_prev, v_prev = torch.zeros_like(k[:, 0]), torch.zeros_like(v[:, 0])
     out = []
     for i in range(n):
@@ -417,7 +419,7 @@ def mamba3_recurrence(q, k, v, adt, dt, trap, q_bias, k_bias, angles, d_skip, z)
             k_prev[:, :, None, :] * v_prev[..., None]
         )
         s = s + gamma[..., None, None] * (kr[:, :, None, :] * v[:, i, ..., None])
-        y = torch.einsum("bhpn,bhn->bhp", s, qr.float()) + d_skip[None, :, None] * v[:, i]
+        y = torch.einsum("bhpn,bhn->bhp", s, qr.to(acc)) + d_skip[None, :, None] * v[:, i]
         out.append(y * z[:, i] * torch.sigmoid(z[:, i]))
         k_prev, v_prev = kr, v[:, i]
     return torch.stack(out, 1)
@@ -453,14 +455,14 @@ class Mamba3(nn.Module):
         b, n, _ = u.shape
         z, x, B, C, dd_dt, dd_A, trap, angles = self.in_proj(u).split(
             [self.di, self.di, self.ds, self.ds, self.nh, self.nh, self.nh, self.na], -1)  # fmt: skip
-        A = (-heavy_tail_activation(dd_A.float())).clamp(max=-self.A_floor)
+        A = (-heavy_tail_activation(at_least_float32(dd_A))).clamp(max=-self.A_floor)
         DT = F.softplus(dd_dt + self.dt_bias)
         heads = lambda t: t.view(b, n, 1, self.ds).expand(-1, -1, self.nh, -1)
         y = mamba3_recurrence(
             heads(self.C_norm(C)), heads(self.B_norm(B)), x.view(b, n, self.nh, self.p),
             (A * DT).transpose(1, 2), DT.transpose(1, 2), trap.transpose(1, 2),
             self.C_bias.squeeze(1), self.B_bias.squeeze(1),
-            angles.unsqueeze(-2).expand(-1, -1, self.nh, -1).float(), self.D, z.view(b, n, self.nh, self.p),
+            at_least_float32(angles).unsqueeze(-2).expand(-1, -1, self.nh, -1), self.D, z.view(b, n, self.nh, self.p),
         )  # fmt: skip
         return self.out_proj(y.reshape(b, n, self.di).to(u.dtype))
 

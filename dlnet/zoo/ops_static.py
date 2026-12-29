@@ -134,7 +134,8 @@ class StaticExpr(nn.Module):
             elif o == "unsqueeze":
                 y = a[0].unsqueeze(s["axis"])
             elif o == "squeeze":
-                y = a[0].squeeze(s["axis"])
+                ax = s.get("axis")  # None: every axis of length 1, as Tensor.squeeze()
+                y = a[0].squeeze() if ax is None else a[0].squeeze(ax)
             elif o == "flatten":
                 y = a[0].flatten(s.get("start", 0), s.get("end", -1))
             elif o == "expand":

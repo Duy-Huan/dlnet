@@ -16,6 +16,8 @@ from torch import nn
 class Residual(nn.Module):
     def __init__(self, body, proj=None, drop_path=0.0):
         super().__init__()
+        if not 0 <= drop_path < 1:
+            raise ValueError(f"res: drop_path must be in [0, 1), got {drop_path}")
         self.body, self.proj, self.p = body, proj, drop_path
 
     def forward(self, x):
@@ -80,6 +82,8 @@ class MoE(nn.Module):
 
     def __init__(self, experts, gate_in, mode="soft", k=2):
         super().__init__()
+        if mode == "topk" and k < 1:
+            raise ValueError(f"moe: top-k routing needs k >= 1, got {k}")
         self.experts, self.mode, self.k = nn.ModuleList(experts), mode, k
         self.gate = None if mode == "product" else nn.Linear(gate_in, len(experts))
         self.gate_probs = None
@@ -155,11 +159,20 @@ class Head(nn.Module):
     (sr2, sr3, sr4, ...: 3x3 convolution to out_dim * r^2 channels, pixel shuffle by r (ESPCN, Shi
     et al. 2016), plus the bicubic upsampling of the input as global residual (VDSR, Kim et al. 2016)),
     or the fusion head (`fuse`: the same zero-initialised 3x3 convolution on the high-resolution grid,
-    plus the first `out_dim` channels of the packed input [upsampled HSI | MSI] as global residual)."""
+    plus the first `out_dim` channels of the packed input [upsampled HSI | MSI] as global residual).
 
-    def __init__(self, kind, dims, out_dim, mode="cls", dropout=0.0):
+    `task` (classification, regression, multilabel) says how an ensemble head combines its members
+    in evaluation, as the official TabM code does (yandex-research/tabm, example.ipynb): the mean of
+    the predictions for regression, the mean of the probabilities for classification (returned as
+    log probability). Multilabel is one binary classification per label: the mean of the sigmoid
+    probabilities, returned as logit. None (a config written before 2.19.2): one output is a
+    regression, several are class scores."""
+
+    TASKS = (None, "classification", "regression", "multilabel")
+
+    def __init__(self, kind, dims, out_dim, mode="cls", dropout=0.0, task=None):
         super().__init__()
-        self.kind, self.mode = kind, mode
+        self.kind, self.mode, self.task = kind, mode, task
         if mode.startswith("sr"):
             if kind != "map":
                 raise ValueError("super-resolution needs a map feature")
@@ -180,10 +193,11 @@ class Head(nn.Module):
             return
         if mode == "ensemble":
             # tabm.LinearEnsemble: k separate linear layers on the k member representations (k, d).
-            # Training: (B, k, out), one loss per member (core.Trainer); eval: the members' mean
-            # probability (classification, as log) or mean value (out_dim = 1).
+            # Training: (B, k, out), one loss per member (core.Trainer); eval: see `task` above.
             if kind != "seq":
                 raise ValueError("an ensemble head needs (members, features)")
+            if task not in self.TASKS:
+                raise ValueError(f"ensemble head: unknown task {task!r}, one of {self.TASKS[1:]}")
             k, d = dims
             b = d**-0.5
             self.drop = nn.Dropout(dropout)
@@ -213,7 +227,10 @@ class Head(nn.Module):
             ) + self.bias  # (B, k, out)
             if self.training:
                 return y
-            if y.shape[-1] == 1:
+            if self.task == "multilabel":  # logit(mean p) = log(sum p) - log(sum (1 - p))
+                log_p, log_q = nn.functional.logsigmoid(y), nn.functional.logsigmoid(-y)
+                return torch.logsumexp(log_p, 1) - torch.logsumexp(log_q, 1)
+            if self.task == "regression" or y.shape[-1] == 1:
                 return y.mean(1)
             return torch.logsumexp(torch.log_softmax(y, -1), 1) - math.log(self.k)  # log mean prob
         if self.mode == "dense":
