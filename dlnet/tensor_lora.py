@@ -99,10 +99,12 @@ class TensorLoRALinear(nn.Module):
         super().__init__()
         if fmt not in FORMATS:
             raise ValueError(f"unknown format {fmt!r}; use one of {FORMATS}")
+        if rank < 1 or n < 1:
+            raise ValueError(f"rank and n must be at least 1, got rank={rank}, n={n}")
         self.base, self.fmt, self.rank = base, fmt, rank
         for p in base.parameters():
             p.requires_grad_(False)
-        out_f, in_f = base.weight.shape
+        out_f, in_f = self.shape = tuple(base.weight.shape)
         dev, dt = base.weight.device, base.weight.dtype
         self.scale = (alpha if alpha is not None else rank) / rank
         std = 1.0 / math.sqrt(in_f)
@@ -147,7 +149,7 @@ class TensorLoRALinear(nn.Module):
             return cores_to_matrix(list(self.cores), ring=self.fmt == "tr")
         b = torch.einsum("ior,ijr->ioj", self.s, self.t)  # B_i = s_i t_i^T
         w = torch.einsum("iab,ioj->aobj", self.A_k, b)  # sum_i A_i (x) B_i
-        return w.reshape(self.base.weight.shape)
+        return w.reshape(self.shape)
 
     def forward(self, x):
         return self.base(x) + self.scale * nn.functional.linear(x, self.delta())
@@ -157,17 +159,19 @@ class TensorLoRALinear(nn.Module):
 
     @torch.no_grad()
     def merge(self) -> nn.Linear:
-        """A plain nn.Linear with W0 + scale * dW (no extra cost at inference)."""
+        """A plain nn.Linear with W0 + scale * dW (no extra cost at inference). A base that has a
+        delta itself (the model was adapted twice) is merged first."""
+        base = self.base.merge() if isinstance(self.base, TensorLoRALinear) else self.base
         lin = nn.Linear(
-            self.base.in_features,
-            self.base.out_features,
-            self.base.bias is not None,
-            device=self.base.weight.device,
-            dtype=self.base.weight.dtype,
+            base.in_features,
+            base.out_features,
+            base.bias is not None,
+            device=base.weight.device,
+            dtype=base.weight.dtype,
         )
-        lin.weight.copy_(self.base.weight + self.scale * self.delta())
-        if self.base.bias is not None:
-            lin.bias.copy_(self.base.bias)
+        lin.weight.copy_(base.weight + self.scale * self.delta())
+        if base.bias is not None:
+            lin.bias.copy_(base.bias)
         return lin
 
 
@@ -185,7 +189,8 @@ def expected_params(fmt: str, in_f: int, out_f: int, rank: int, n: int = 2) -> i
 def apply_tensor_lora(model: nn.Module, fmt="lora", rank=4, alpha=None, skip=(), **kw) -> nn.Module:
     """Freeze `model` and wrap every nn.Linear (except module names in `skip`) with a delta.
 
-    Returns the same model object. Parameter-efficient transfer: only the cores train. Layers
+    Returns the same model object. Parameter-efficient transfer: only the cores train. On a model
+    that is adapted already the earlier deltas are frozen and a new one is added to each. Layers
     listed in `skip` (for example a new output head) stay fully trainable.
     """
     for p in model.parameters():

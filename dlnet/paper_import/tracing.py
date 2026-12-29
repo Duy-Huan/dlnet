@@ -24,8 +24,20 @@ LEAF_TYPES = (
 )  # fmt: skip
 
 
+def _defaults(root) -> dict:
+    """forward(x, mask=None, ...): the arguments that have a default keep it in the trace."""
+    import inspect
+
+    return {p.name: p.default for p in list(inspect.signature(root.forward).parameters.values())[1:]
+            if p.default is not inspect.Parameter.empty}  # fmt: skip
+
+
 class _Tracer(torch.fx.Tracer):
     """torch.nn layers the card can write are leaves; everything else is traced into."""
+
+    def trace(self, root, concrete_args=None):
+        # a proxy is never None: `if mask is not None` would record the branch the run does not take
+        return super().trace(root, _defaults(root) if concrete_args is None else concrete_args)
 
     def is_leaf_module(self, m, qualname):
         return is_leaf(m)
@@ -106,15 +118,8 @@ class _ConcreteTracer(_Tracer):
         self.x, self.values, self.root_, self.concrete = x, {}, None, {}
 
     def trace(self, root, concrete_args=None):
-        import inspect
-
         self.root_ = root
-        if (
-            concrete_args is None
-        ):  # forward(x, mask=None, ...): the other arguments keep their defaults
-            ps = list(inspect.signature(root.forward).parameters.values())[1:]
-            concrete_args = {p.name: p.default for p in ps
-                             if p.default is not inspect.Parameter.empty and p.kind == p.POSITIONAL_OR_KEYWORD}  # fmt: skip
+        concrete_args = _defaults(root) if concrete_args is None else concrete_args
         self.concrete = dict(concrete_args)
         # forward may cache tensors on the model (self.rel_indices = ...): a value computed from the
         # trace (a proxy) is taken back after; a real tensor stays, as after a first forward call

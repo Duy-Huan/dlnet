@@ -1,6 +1,6 @@
 import { api, tool } from "../api.js";
 import { LAB_COLORS, curvesChart } from "../charts.js";
-import { act, ctaLink, empty, head, modal, table, toast } from "../components.js";
+import { act, ctaLink, empty, head, modal, startWithConsent, table, toast } from "../components.js";
 import { DATA_EXT, S, busy, duration, everyWhenBusy, ext, fmt, h, isTable, put, statusEl, store, t, when } from "../core.js";
 import { csvColumns, guessTarget } from "../forms.js";
 import { colabCard } from "./lab_colab.js";
@@ -62,7 +62,7 @@ export async function viewLab(main, _rest, params) {
         h("div", { class: "row" },
           busy(x.status) ? h("button", { type: "button", class: "danger", onclick: act(async () => { await control("cancel"); toast(t("run.cancelled")); drawDetail(); }) }, t("lab.stop")) : null,
           fin && x.files.includes("last.pt") ? h("button", { type: "button", onclick: act(async () => { await control("resume"); drawDetail(); }) }, t("lab.resume")) : null,
-          h("button", { type: "button", onclick: act(async () => { const c = await control("clone"); st.id = c.id; st.offset = 0; st.rows = []; await load(); drawDetail(); }) }, t("lab.clone")),
+          h("button", { type: "button", onclick: act(async () => { const c = await startWithConsent("dlnet_trial_control", { trial: st.id, action: "clone" }); if (!c) return; st.id = c.id; st.offset = 0; st.rows = []; await load(); drawDetail(); }) }, t("lab.clone")),
           x.weights && fin ? h("button", { type: "button", onclick: act(async () => { await control("promote"); toast(t("lab.promoted")); }) }, t("lab.promote")) : null,
           fin ? h("button", { type: "button", class: "danger", onclick: act(async () => { if (!confirm(t("lab.confirm_delete"))) return; await control("delete"); st.id = null; history.replaceState(null, "", "#/toolbox/trials"); await load(); drawDetail(); }) }, t("lab.delete")) : null)),
       h("div", { class: "kpis u-margin-bottom-16px" }, kpi(t("lab.k_epochs"), String(x.epochs_done) + (se.epochs ? " / " + (hp.epochs || se.epochs) : "")), kpi(t("lab.k_best"), fmt(x.best_val)), kpi(t("lab.k_test"), fmt(((x.final || {}).test || {}).score)), kpi(t("lab.k_time"), duration(x.seconds))),
@@ -135,7 +135,8 @@ export async function viewLab(main, _rest, params) {
           if (o.backend === "local" && o.device !== "auto") a.device = o.device;
           if (o.amp !== "auto") a.amp = o.amp;
           if (o.backend === "colab") { a.backend = "colab"; a.gpu = o.gpu; }
-          const r = await tool("dlnet_train", { ...a, wait: 0 });
+          const r = await startWithConsent("dlnet_train", { ...a, wait: 0 });
+          if (!r) return;  // nothing was uploaded or started: the form stays
           close();
           toast(t("lab.started"));
           if (r.trial) { st.id = r.trial; st.compare = false; st.offset = 0; st.rows = []; }

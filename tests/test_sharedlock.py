@@ -72,11 +72,12 @@ def test_a_reader_gets_the_stored_state_while_another_server_works(tmp_path):
     sid = "sw-261225-000000-abcd"
     for folder, name in ((f"sweeps/{sid}", "sweep.json"), ("studies/st", "state.json")):
         (tmp_path / folder).mkdir(parents=True)
-        (tmp_path / folder / name).write_text(json.dumps({"status": "running", "items": ["kept"]}))
+        stored = {"id": folder.split("/")[-1], "status": "running", "items": ["kept"]}
+        (tmp_path / folder / name).write_text(json.dumps(stored))
     for server, record in ((sweep.Sweeps(trials), sid), (study.Studies(trials), "st")):
         server.lock.wait = 0.1
         other = _other_process(server.lock.path)
         try:
-            assert server.advance(record) == {"status": "running", "items": ["kept"]}
+            assert server.advance(record) == {"id": record, "status": "running", "items": ["kept"]}
         finally:
             other.communicate()

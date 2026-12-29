@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from .. import core, generate, profile, reference, zoo
-from . import DomainPlugin
+from . import DomainPlugin, pick_task
 
 HERE = Path(__file__).parent.parent
 
@@ -103,17 +103,9 @@ class TabularPlugin(DomainPlugin):
             )
         warns = []
         X, y, cols = core.load_csv(args.data, args.target, warns)
-        if args.task == "fusion":
-            from ..cli_util import CliError
-
-            raise CliError(
-                "--task fusion is for hyperspectral cubes (--plugin hsi_sr), not for tables",
-                error_id="E-TARGET-REQUIRED",
-            )
-        task = core.detect_task(y) if args.task == "auto" else args.task
+        task, notes = pick_task(y, args)
         d = core.prepare(X, y, task, seed=args.seed)
-        note = core.task_note(y, task) if args.task == "auto" else None
-        d["warnings"] = warns + ([note] if note else [])
+        d["warnings"] = warns + d.get("warnings", []) + notes
         d["preprocess"].update(columns=cols, target=args.target)
         return d
 

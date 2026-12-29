@@ -24,6 +24,8 @@ import json
 import os
 from pathlib import Path
 
+from ..cli_util import read_json_object
+
 PLUGINS_ARRAYS = (
     "image_classification",
     "image_segmentation",
@@ -463,9 +465,9 @@ def _relative(path, out: Path) -> str:
 
 def cells(out_dir, source: dict, git_url: str = "", git_subdir: str = "") -> list[dict]:
     out = Path(out_dir)
-    board = json.loads((out / "leaderboard.json").read_text(encoding="utf-8"))
+    board = read_json_object(out / "leaderboard.json")
     names = [r["name"] for r in board["top_k"]]
-    cfg = json.loads((out / names[0] / "config.yaml").read_text(encoding="utf-8"))
+    cfg = read_json_object(out / names[0] / "config.yaml")
     plugin = cfg["plugin"]
     kind = (
         plugin
@@ -540,10 +542,10 @@ def write(out_dir, source: dict, git_url: str = "", git_subdir: str = "", log=pr
     from .. import diagram
 
     out = Path(out_dir)
-    board = json.loads((out / "leaderboard.json").read_text(encoding="utf-8"))
+    board = read_json_object(out / "leaderboard.json")
     for r in board["top_k"]:
         pkg = out / r["name"]
-        arch = json.loads((pkg / "config.yaml").read_text(encoding="utf-8"))["arch"]
+        arch = read_json_object(pkg / "config.yaml")["arch"]
         if arch.get("spec"):
             arch = {**arch, "params": r.get("params")}
             diagram.write(arch, pkg / "architecture.svg", f"{r['name']}  (rank {r['rank']})")

@@ -9,12 +9,14 @@ Without `--yes` both commands only print their plan. Details: doc/install.md.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import shlex
 import ssl
 import sys
 
 from . import doctor, selfmanage
+from .cli_util import logs_to_stderr
 
 
 def add_parser(sub):
@@ -86,7 +88,8 @@ def run_update(args) -> int:
                       + {"newer": "an update exists", "current": "up to date",
                          "ahead": "newer than the latest release, nothing to do"}[info["status"]])  # fmt: skip
             return code
-        out = selfmanage.update(args.via, args.yes, log=lambda m: print(m, file=sys.stderr))
+        with logs_to_stderr() if args.json else contextlib.nullcontext():
+            out = selfmanage.update(args.via, args.yes, log=lambda m: print(m, file=sys.stderr))
     except (selfmanage.SelfManageError, OSError, ValueError, KeyError) as e:
         print(f"dlnet update: {_tls_hint(e) or _network_hint(e) or e}", file=sys.stderr)
         return 2
@@ -117,7 +120,8 @@ def run_update(args) -> int:
 
 def run_uninstall(args) -> int:
     yes = args.yes and not args.dry_run
-    out = selfmanage.uninstall(yes, args.purge_env, args.purge_workspace, args.keep_clients)
+    with logs_to_stderr() if args.json else contextlib.nullcontext():
+        out = selfmanage.uninstall(yes, args.purge_env, args.purge_workspace, args.keep_clients)
     if args.json:
         print(json.dumps(out, indent=2))
     else:

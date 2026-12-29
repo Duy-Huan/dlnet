@@ -25,6 +25,7 @@ import numpy as np
 import torch
 
 from . import cli_util, jsonsafe, manifest
+from .array_data import layout_note
 from .cli_util import (
     BUDGET_HELP,
     EXIT_DATA,
@@ -33,6 +34,7 @@ from .cli_util import (
     budget_arg,
     positive_int,
 )
+from .export import TESTS_CONFTEST
 from .gan_data import load, mmd2, train_gan
 from .plugins import readable
 
@@ -42,13 +44,15 @@ TRAIN_PY = '''"""Re-train this GAN. Usage: python train.py --data images.npz [--
 The default seed is the one of generator.pt. Writes generator.pt (the best epoch). Requires: torch, numpy."""
 import argparse
 import json
+from pathlib import Path
 
 import torch
 
 import gan_data
 from model import build_model
 
-cfg = json.load(open("config.yaml"))  # JSON is valid YAML
+HERE = Path(__file__).resolve().parent
+cfg = json.load(open(HERE / "config.yaml"))  # JSON is valid YAML
 ap = argparse.ArgumentParser()
 ap.add_argument("--data", required=True)
 ap.add_argument("--epochs", type=int, default=cfg["recipe"]["epochs"])
@@ -59,24 +63,26 @@ torch.manual_seed(a.seed)
 G, D = build_model(cfg["generator"]), build_model(cfg["discriminator"])
 res = gan_data.train_gan(G, D, X["train"], X["val"], cfg["arch"]["zdim"], a.epochs, batch=cfg["arch"]["batch"], seed=a.seed)
 print("val MMD^2:", res["best_mmd"])
-torch.save(G.state_dict(), "generator.pt")
+torch.save(G.state_dict(), HERE / "generator.pt")
 '''
 
 SAMPLE_PY = '''"""Draw images from generator.pt. Usage: python sample.py [--n 16] -> samples.npy (N, C, H, W) in [-1, 1]."""
 import argparse
 import json
+from pathlib import Path
 
 import numpy as np
 import torch
 
 from model import build_model
 
-cfg = json.load(open("config.yaml"))
+HERE = Path(__file__).resolve().parent
+cfg = json.load(open(HERE / "config.yaml"))
 ap = argparse.ArgumentParser()
 ap.add_argument("--n", type=int, default=16)
 a = ap.parse_args()
 G = build_model(cfg["generator"])
-G.load_state_dict(torch.load("generator.pt", weights_only=True))
+G.load_state_dict(torch.load(HERE / "generator.pt", weights_only=True))
 G.eval()
 with torch.no_grad():
     np.save("samples.npy", G(torch.randn(a.n, cfg["arch"]["zdim"])).numpy())
@@ -164,7 +170,13 @@ def _run(args) -> int:
     t0 = time.time()
     export.check_out_dir(args.out)
     data = _data(args.data, args.x_key, args.seed)
-    n_tr, c, size = len(data["train"]), data["train"].shape[1], data["train"].shape[2]
+    n_tr, c, size, width = data["train"].shape
+    if size != width:
+        fix = (
+            layout_note({"kind": "image", "shape": (c, size, width)}) or "crop, pad or resize them"
+        )
+        raise CliError(f"{args.data}: images of {size} x {width}; `dlnet gan` needs square images "
+                       f"({fix})", EXIT_DATA, error_id="E-GAN-SIZE")  # fmt: skip
     print(
         f"[gan] images {tuple(data['train'].shape[1:])}  train/val/test = {n_tr}/{len(data['val'])}/{len(data['test'])}"
     )
@@ -252,57 +264,65 @@ def _run(args) -> int:
         ),
     }
     rows.sort(key=lambda r: r["val_mmd"])
-    out = Path(args.out)
-    export._prepare_out_dir(out)
-    for i, r in enumerate(rows[: args.topk], 1):
-        d = out / f"top{i}_dcgan"
-        (d / "tests").mkdir(parents=True)
-        shutil.copy(HERE / "zoo_model.py", d / "model.py")
-        shutil.copy(HERE / "gan_data.py", d / "gan_data.py")
-        shutil.copytree(HERE / "zoo", d / "zoo", ignore=shutil.ignore_patterns("__pycache__"))
-        g, dd = make_pair(r["cfg"], c, size)
-        torch.save(r["_state"], d / "generator.pt")
-        cfg = {"plugin": "gan", "split_seed": args.seed, "arch": r["cfg"], "generator": g, "discriminator": dd, "data": {"x_key": args.x_key, "size": size, "channels": c},
-               "recipe": {"epochs": r["epochs"], "seed": r["seed"]}, "search_result": {k: r[k] for k in ("val_mmd", "val_std", "test_mmd", "test_std")}}  # fmt: skip
-        (d / "config.yaml").write_text(jsonsafe.dumps(cfg, indent=2), encoding="utf-8")
-        (d / "train.py").write_text(TRAIN_PY, encoding="utf-8")
-        (d / "sample.py").write_text(SAMPLE_PY, encoding="utf-8")
-        (d / "tests" / "test_model.py").write_text(
-            "import json\nfrom pathlib import Path\n\nimport torch\n\nfrom model import build_model\n\n\ndef test_generator_shape():\n"
-            "    cfg = json.load(open(Path(__file__).parent.parent / 'config.yaml'))\n    g = build_model(cfg['generator']).eval()\n"
-            "    z = cfg['arch']['zdim']\n    assert g(torch.randn(2, z)).shape == (2, cfg['data']['channels'], cfg['data']['size'], cfg['data']['size'])\n", encoding="utf-8")  # fmt: skip
-        manifest.seal(d)
-    for r in rows:
-        del r["_state"]
     best = rows[0]
-    wins = best["test_mmd"] + best["test_std"] < base["gaussian_fit"]
-    board = {
-        "task": "gan",
-        "metric": "MMD^2 in pixel space (lower is better)",
-        "top_k": rows,
-        "baselines_test_mmd": base,
-        "verdict": {"beats_gaussian_fit": bool(wins)},
-    }
-    (out / "leaderboard.json").write_text(jsonsafe.dumps(board, indent=2), encoding="utf-8")
-    md = [
-        "# Leaderboard (GAN, MMD^2 in pixel space, lower is better)\n",
-        "| rank | config | params | val MMD^2 | test MMD^2 |",
-        "|---|---|---|---|---|",
-    ]
-    md += [
-        f"| {i} | {r['cfg']} | {r['params']:,} | {r['val_mmd']:.4f} ± {r['val_std']:.4f} | {r['test_mmd']:.4f} ± {r['test_std']:.4f} |"
-        for i, r in enumerate(rows, 1)
-    ]
-    md += [
-        "\n## Baselines (test MMD^2 against the same real images)\n",
-        "| baseline | MMD^2 |",
-        "|---|---|",
-        *[f"| {k} | {v:.4f} |" for k, v in base.items()],
-    ]
-    md.append(
-        "\nPixel-space MMD^2 only; no FID. 'training_images' is what memorising the training set would score."
-    )
-    (out / "leaderboard.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    beats = best["test_mmd"] + best["test_std"] < base["gaussian_fit"]
+    wins = beats and args.seeds > 1  # the spread of one run is unknown, not 0 (BUG-289)
+    with export.staged(args.out) as out:
+        for i, r in enumerate(rows[: args.topk], 1):
+            d = out / f"top{i}_dcgan"
+            (d / "tests").mkdir(parents=True)
+            shutil.copy(HERE / "zoo_model.py", d / "model.py")
+            shutil.copy(HERE / "gan_data.py", d / "gan_data.py")
+            shutil.copytree(HERE / "zoo", d / "zoo", ignore=shutil.ignore_patterns("__pycache__"))
+            g, dd = make_pair(r["cfg"], c, size)
+            torch.save(r["_state"], d / "generator.pt")
+            cfg = {"plugin": "gan", "split_seed": args.seed, "arch": r["cfg"], "generator": g, "discriminator": dd, "data": {"x_key": args.x_key, "size": size, "channels": c},
+                   "recipe": {"epochs": r["epochs"], "seed": r["seed"]}, "search_result": {k: r[k] for k in ("val_mmd", "val_std", "test_mmd", "test_std")}}  # fmt: skip
+            (d / "config.yaml").write_text(jsonsafe.dumps(cfg, indent=2), encoding="utf-8")
+            (d / "train.py").write_text(TRAIN_PY, encoding="utf-8")
+            (d / "sample.py").write_text(SAMPLE_PY, encoding="utf-8")
+            (d / "tests" / "test_model.py").write_text(
+                "import json\nfrom pathlib import Path\n\nimport torch\n\nfrom model import build_model\n\n\ndef test_generator_shape():\n"
+                "    cfg = json.load(open(Path(__file__).parent.parent / 'config.yaml'))\n    g = build_model(cfg['generator']).eval()\n"
+                "    z = cfg['arch']['zdim']\n    assert g(torch.randn(2, z)).shape == (2, cfg['data']['channels'], cfg['data']['size'], cfg['data']['size'])\n", encoding="utf-8")  # fmt: skip
+            (d / "tests" / "conftest.py").write_text(TESTS_CONFTEST, encoding="utf-8")
+            manifest.seal(d)
+        for r in rows:
+            del r["_state"]
+        board = {
+            "task": "gan",
+            "metric": "MMD^2 in pixel space (lower is better)",
+            "top_k": rows,
+            "baselines_test_mmd": base,
+            "verdict": {
+                "beats_gaussian_fit": bool(wins),
+                "single_seed": args.seeds < 2,
+                "indicative_win": bool(beats and not wins),
+            },
+        }
+        (out / "leaderboard.json").write_text(jsonsafe.dumps(board, indent=2), encoding="utf-8")
+        md = [
+            "# Leaderboard (GAN, MMD^2 in pixel space, lower is better)\n",
+            "| rank | config | params | val MMD^2 | test MMD^2 |",
+            "|---|---|---|---|---|",
+        ]
+        md += [
+            f"| {i} | {r['cfg']} | {r['params']:,} | {r['val_mmd']:.4f} ± {r['val_std']:.4f} | {r['test_mmd']:.4f} ± {r['test_std']:.4f} |"
+            for i, r in enumerate(rows, 1)
+        ]
+        md += [
+            "\n## Baselines (test MMD^2 against the same real images)\n",
+            "| baseline | MMD^2 |",
+            "|---|---|",
+            *[f"| {k} | {v:.4f} |" for k, v in base.items()],
+        ]
+        md.append(
+            "\nPixel-space MMD^2 only; no FID. 'training_images' is what memorising the training set would score."
+        )
+        if args.seeds < 2:
+            md.append("\nOne training run per network: indicative, single seed. No win over the Gaussian fit is "
+                      "declared; use --seeds 2 or more.")  # fmt: skip
+        (out / "leaderboard.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print(
         f"[done] {time.time() - t0:.0f}s  -> {args.out}/leaderboard.md   beats gaussian_fit: {wins}"
     )

@@ -794,7 +794,7 @@ propose Top-K deep learning baselines for a dataset
 | `--msi-response` |  |  | [hsi_sr --task fusion] spectral response (msi channels x bands) as .npy/.npz/.mat; default: orthonormal contiguous band groups |
 | `--x-key` |  |  | [image/timeseries] array name of the inputs (X) |
 | `--y-key` |  |  | [image/timeseries] array name of the targets (y) |
-| `--group-key` |  |  | [audio] array naming the recording of each sample (recording) |
+| `--group-key` |  |  | [arrays] array naming the group (recording, patient, ...) of each sample: the split keeps every group whole |
 | `--lookback` |  | `48` | [forecasting] samples the model reads |
 | `--horizon` |  | `12` | [forecasting] samples it forecasts (also the gap between splits) |
 | `--max-len` |  | `128` | [text] characters (or token ids) kept per document; shorter ones are padded |
@@ -876,7 +876,7 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--msi-response` |  |  | [hsi_sr --task fusion] spectral response (msi channels x bands) as .npy/.npz/.mat; default: orthonormal contiguous band groups |
 | `--x-key` |  |  | [image/timeseries] array name of the inputs (X) |
 | `--y-key` |  |  | [image/timeseries] array name of the targets (y) |
-| `--group-key` |  |  | [audio] array naming the recording of each sample (recording) |
+| `--group-key` |  |  | [arrays] array naming the group (recording, patient, ...) of each sample: the split keeps every group whole |
 | `--lookback` |  | `48` | [forecasting] samples the model reads |
 | `--horizon` |  | `12` | [forecasting] samples it forecasts (also the gap between splits) |
 | `--max-len` |  | `128` | [text] characters (or token ids) kept per document; shorter ones are padded |

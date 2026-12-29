@@ -112,8 +112,10 @@ def observations(t: dict, rows: list[dict], design: dict | None) -> list[str]:
     fin = t.get("final") or {}
     test = (fin.get("test") or {}).get("score")
     val = (fin.get("val") or {}).get("score")
-    if test is not None and val is not None and abs(val - test) > 0.05:
-        obs.append(f"Validation {_fmt(val)} and test {_fmt(test)} differ by more than 0.05: the split is small "
+    # an error or a PSNR has a unit: 5 % of the score; the other scores are shares (BUG-292)
+    unit = any(k in (fin.get("test") or {}) for k in ("rmse", "mse", "psnr"))
+    if test is not None and val is not None and abs(val - test) > 0.05 * (abs(val) if unit else 1):
+        obs.append(f"Validation {_fmt(val)} and test {_fmt(test)} differ by more than {'5 %' if unit else '0.05'}: the split is small "
                    "or the model is tuned to the validation split; trust the test score.")  # fmt: skip
     if design:
         dv, dt = design.get("val"), design.get("test")

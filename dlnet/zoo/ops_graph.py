@@ -23,6 +23,7 @@ import torch
 from torch import nn
 
 from .core import op
+from .numeric import masked_softmax, safe_eps
 
 # --------------------------------------------------------------------------- graph
 
@@ -35,7 +36,7 @@ def split_graph(x, n):
 def renormalize(a):
     """D^-1/2 (A + I) D^-1/2 (the GCN renormalisation trick)."""
     a = a + torch.eye(a.shape[-1], device=a.device, dtype=a.dtype)
-    d = a.sum(-1).clamp_min(1e-12).pow(-0.5)
+    d = a.sum(-1).clamp_min(safe_eps(a)).pow(-0.5)
     return d.unsqueeze(-1) * a * d.unsqueeze(-2)
 
 
@@ -87,7 +88,7 @@ class GAT(GraphLayer):
             (z * self.src).sum(-1).unsqueeze(2) + (z * self.dst).sum(-1).unsqueeze(1), 0.2
         )  # b n n h
         mask = (a + torch.eye(n, device=a.device) > 0).unsqueeze(-1)
-        att = torch.softmax(e.masked_fill(~mask, -1e9), dim=2)
+        att = masked_softmax(e, mask, 2)
         return nn.functional.elu(torch.einsum("bijh,bjhd->bihd", att, z).reshape(b, n, -1))
 
 
@@ -321,7 +322,9 @@ class PairDots(nn.Module):
 
     def __init__(self, f, self_interaction):
         super().__init__()
-        self.i, self.j = torch.triu_indices(f, f, offset=0 if self_interaction else 1)
+        i, j = torch.triu_indices(f, f, offset=0 if self_interaction else 1)
+        self.register_buffer("i", i, persistent=False)
+        self.register_buffer("j", j, persistent=False)
 
     def forward(self, x):
         g = x @ x.transpose(1, 2)

@@ -42,7 +42,7 @@ def test_cost_model_without_a_zoo_input_or_with_an_uncostable_candidate(capsys, 
 
         build_model = None
 
-    args = type("A", (), {"max_flops": None, "max_vram": None})()
+    args = type("A", (), {"max_params": None, "max_flops": None, "max_vram": None})()
     assert cli._apply_cost_model(P(None), {}, [{"family": "f"}], args) == [{"family": "f"}]
     from dlnet.zoo import cost
 

@@ -130,7 +130,7 @@ def run(args) -> int:
         return 0
     ws = service.Workspace(args.workspace)
     jobs = service.Jobs(ws, args.jobs)
-    bs = benchmark.Benchmarks(trials.Trials(ws, jobs))
+    bs = benchmark.Benchmarks(trials.Trials(ws, jobs, any_folder=service.at_terminal()))
     bs.poll = 1.0
     act = args.action
     try:

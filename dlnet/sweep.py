@@ -35,6 +35,7 @@ AXES = ("lr", "wd", "batch", "epochs", "seed", "amp", "target")
 MODES = ("grid", "random")
 MAX_TRIALS = 200
 BEST_FILE = "best_hparams.json"
+ENDED = (*FINAL, "deleted")  # a trial that needs no slot and no waiting (see `_trial_safe`)
 
 
 def parse_space(text: str | dict | None) -> dict[str, list]:
@@ -181,6 +182,15 @@ class Sweeps:
             raise ServiceError(f"unknown sweep {sweep_id!r}", error_id="E-NOT-FOUND")
         return d
 
+    def _record(self, d: Path) -> dict:
+        s = _read(d / "sweep.json")
+        if not isinstance(s, dict) or s.get("id") != d.name:
+            raise ServiceError(
+                f"sweep.json of {d.name} cannot be read: restore it, or remove the folder {self.ws.rel(d)}",
+                error_id="E-PACKAGE-INVALID",
+            )
+        return s
+
     def _save(self, d: Path, s: dict) -> None:
         _write(d / "sweep.json", s)
 
@@ -214,6 +224,7 @@ class Sweeps:
              "seeds": seeds, "base": hparams or {}, "backends": backends, "colab_gpu": colab_gpu,
              "hours_each": hours_each, "local_slots": max(1, int(local_slots)), "promote_best": bool(promote_best),
              "estimate": est, "status": "running", "error": None, "finished": None, "promoted": None,
+             "any_folder": self.trials.any_folder,
              "items": [{**i, "trial": None, "backend": None, "error": None} for i in items]}  # fmt: skip
         self._save(d, s)
         self.advance(sid)
@@ -260,7 +271,7 @@ class Sweeps:
             with self.lock:
                 return self._advance(sid)
         except Busy:  # another server moves the sweeps on right now: what it wrote last
-            return _read(self.path(sid) / "sweep.json")
+            return self._record(self.path(sid))
 
     def _trial_safe(self, tid: str) -> dict:
         try:
@@ -270,17 +281,17 @@ class Sweeps:
 
     def _advance(self, sid: str) -> dict:
         d = self.path(sid)
-        s = _read(d / "sweep.json")
+        s = self._record(d)
         if s["status"] != "running":
             return s
         states = {
             it["trial"]: self._trial_safe(it["trial"])["status"] for it in s["items"] if it["trial"]
         }
         run_local = sum(
-            1 for i in s["items"] if i["backend"] == "local" and states.get(i["trial"]) not in FINAL
+            1 for i in s["items"] if i["backend"] == "local" and states.get(i["trial"]) not in ENDED
         )
         run_colab = sum(
-            1 for i in s["items"] if i["backend"] == "colab" and states.get(i["trial"]) not in FINAL
+            1 for i in s["items"] if i["backend"] == "colab" and states.get(i["trial"]) not in ENDED
         )
         s["waiting"] = None
         for it in s["items"]:
@@ -294,6 +305,9 @@ class Sweeps:
                 g = self.trials.start(it["package"], s["data"], hp, b, title=f"{s['id']} · {it['package'].split('/')[-1]}",
                                       options={"gpu": s["colab_gpu"]} if b == "colab" else None)  # fmt: skip
             except ServiceError as e:
+                if s.get("any_folder") and not self.trials.any_folder and e.error_id == "E-PATH-REFUSED":  # fmt: skip
+                    s["waiting"] = str(e)  # only the command line that started it may train these
+                    break
                 if b == "local":
                     it["error"] = str(e)  # this trial cannot run; the others go on
                     continue
@@ -310,7 +324,7 @@ class Sweeps:
         if (
             s["status"] == "running"
             and all(i["trial"] or i["error"] for i in s["items"])
-            and all(self._trial_safe(t)["status"] in (*FINAL, "deleted") for t in launched)
+            and all(self._trial_safe(t)["status"] in ENDED for t in launched)
         ):
             s["status"], s["finished"] = "done", time.time()
             ok = sum(1 for t in launched if self._trial_safe(t)["status"] == "succeeded")
@@ -347,19 +361,16 @@ class Sweeps:
     # ------------------------------------------------------------------ reading
 
     def get(self, sid: str, *, advance: bool = True) -> dict:
-        d = self.path(sid)
-        s = (
-            self.advance(sid)
-            if advance and (_read(d / "sweep.json") or {}).get("status") == "running"
-            else _read(d / "sweep.json")
-        )
+        s = self._record(self.path(sid))
+        if advance and s["status"] == "running":
+            s = self.advance(sid)
         rows = []
         for it in s["items"]:
             tr = self._trial_safe(it["trial"]) if it["trial"] else None
             rows.append({**it, "status": (tr or {}).get("status") or ("failed" if it["error"] else "pending"),
                          "best_val": (tr or {}).get("best_val"), "epochs_done": (tr or {}).get("epochs_done"),
                          "units": (tr or {}).get("colab_units")})  # fmt: skip
-        done = sum(1 for r in rows if r["status"] in (*FINAL, "deleted"))
+        done = sum(1 for r in rows if r["status"] in ENDED)
         units = [r["units"] for r in rows if r["units"] is not None]
         return {**s, "items": rows, "done": done, "total": len(rows), "ranking": self.rank(rows),
                 "unranked": self.unranked(rows), "colab_units": round(sum(units), 2) if units else None}  # fmt: skip
@@ -441,13 +452,19 @@ class Sweeps:
     def cancel(self, sid: str) -> dict:
         with self.lock:
             d = self.path(sid)
-            s = _read(d / "sweep.json")
+            s = self._record(d)
             if s["status"] == "running":
                 s["status"], s["finished"] = "cancelled", time.time()
                 self._save(d, s)
+            errors = []  # one trial that cannot be stopped must not leave the others training
             for it in s["items"]:
-                if it["trial"] and self.trials.get(it["trial"])["status"] not in FINAL:
-                    self.trials.cancel(it["trial"])
+                if it["trial"] and self._trial_safe(it["trial"])["status"] not in ENDED:
+                    try:
+                        self.trials.cancel(it["trial"])
+                    except ServiceError as e:
+                        errors.append(e)
+        if errors:
+            raise ServiceError("; ".join(map(str, errors)), error_id=errors[0].error_id)
         return {"cancelled": sid}
 
     def promote(self, sid: str) -> dict:
@@ -458,7 +475,7 @@ class Sweeps:
 
     def _promote(self, sid: str) -> dict:
         d = self.path(sid)
-        s = _read(d / "sweep.json")
+        s = self._record(d)
         ranking = self.rank(self._rows(s))
         if not ranking:
             raise ServiceError("no trial of this sweep succeeded yet", error_id="E-PACKAGE-INVALID")
@@ -467,9 +484,10 @@ class Sweeps:
         hp = {
             k: v for k, v in best["hparams"].items() if k in ("lr", "wd", "batch", "epochs", "amp")
         }
-        (pkg / BEST_FILE).write_text(json.dumps({"sweep": sid, "hparams": hp, "mean_val": best["mean"]}, indent=1), encoding="utf-8")  # fmt: skip
         vals = {t: self.trials.get(t)["best_val"] for t in best["trials"]}
         top = max(vals, key=lambda t: vals[t])
+        self.trials.check_same_design(top)  # before the package gets anything of this sweep
+        (pkg / BEST_FILE).write_text(json.dumps({"sweep": sid, "hparams": hp, "mean_val": best["mean"]}, indent=1), encoding="utf-8")  # fmt: skip
         res = self.trials.promote(top, force=False)
         s["promoted"] = {
             "package": best["package"],
@@ -483,7 +501,7 @@ class Sweeps:
     def _rows(self, s: dict) -> list[dict]:
         rows = []
         for it in s["items"]:
-            tr = self.trials.get(it["trial"]) if it["trial"] else None
+            tr = self._trial_safe(it["trial"]) if it["trial"] else None
             rows.append(
                 {
                     **it,
@@ -497,7 +515,7 @@ class Sweeps:
         import shutil
 
         d = self.path(sid)
-        if _read(d / "sweep.json")["status"] == "running":
+        if self._record(d)["status"] == "running":
             raise ServiceError(f"sweep {sid} is running: cancel it first", error_id="E-JOB-BUSY")
         shutil.rmtree(d)
         return {"deleted": sid}

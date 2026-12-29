@@ -69,6 +69,8 @@ def _named(arrs: dict, key: str, ndim: int, option: str, path) -> np.ndarray:
 
 def _finite(cube: np.ndarray) -> np.ndarray:
     """`cube` as float32; one NaN would spread over the statistics and every patch around it."""
+    if cube.dtype.kind == "c":
+        raise ValueError("the cube holds complex numbers: save the magnitude, or two sets of bands")
     cube = cube.astype(np.float32)
     bad = ~np.isfinite(cube)
     if bad.any():
@@ -122,6 +124,18 @@ def load_cube(path: str, cube_key: str | None = None) -> np.ndarray:
     if len(cubes) != 1:
         raise ValueError(f"cannot pick the cube among {sorted(arrs)}; pass --cube-key")
     return _finite(next(iter(cubes.values())))
+
+
+def load_scene(path: str, trained_key: str | None = None) -> np.ndarray:
+    """The cube of a scene for predict.py: the one named as in training (`trained_key`) when the file
+    has it, else the only cube of the file, whatever its name."""
+    arrs = _arrays(path)
+    if trained_key in arrs:
+        return load_cube(path, trained_key)
+    if sum(v.ndim == 3 for v in arrs.values()) != 1:
+        want = f"the one named {trained_key!r} in training" if trained_key else "only one"
+        raise ValueError(f"cannot pick the cube among {sorted(arrs)}: save {want}")
+    return load_cube(path)
 
 
 # --------------------------------------------------------------------------- splitting
@@ -191,15 +205,21 @@ def make_split(gt, mode, seed, frac, patch, block):
 
 
 def multilinear_rank(cube: np.ndarray, energy: float = 0.99, max_dim: int = 4000) -> list[int]:
-    """Estimate the multilinear (Tucker/HOSVD) rank: singular-value energy of each mode unfolding."""
-    X = cube - cube.mean(axis=(0, 1), keepdims=True)
+    """Estimate the multilinear (Tucker/HOSVD) rank: singular-value energy of each mode unfolding.
+
+    The means and the energies are float64 (a float32 running sum over a large scene is off by more
+    than a small signal on a large offset); a constant cube has rank 1 in every mode."""
+    dtype = np.result_type(cube.dtype, np.float32)
+    X = cube - cube.mean(axis=(0, 1), keepdims=True, dtype=np.float64).astype(dtype)
     out = []
     for mode in range(3):
         M = np.moveaxis(X, mode, 0).reshape(X.shape[mode], -1)
         if M.shape[1] > max_dim:  # subsample columns for speed
             M = M[:, np.random.default_rng(0).choice(M.shape[1], max_dim, replace=False)]
+        M = M.astype(np.float64)
         w = np.linalg.eigvalsh(M @ M.T)[::-1].clip(0)
-        out.append(int(np.searchsorted(np.cumsum(w) / w.sum(), energy) + 1))
+        r = int(np.searchsorted(np.cumsum(w), energy * w.sum())) + 1
+        out.append(min(r, len(w)))
     return out
 
 

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import shutil
 from pathlib import Path
 
 from .card import CardError, check, fidelity, fidelity_path, level, slug, to_arch
+from .official import _Stub, _stub_module
 
 OFFICIAL_MODEL_PY = '''"""{name}: the authors' own model class (fidelity level A: identical by construction).
 
@@ -22,6 +24,7 @@ import importlib.util
 import os
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 from torch import nn
@@ -55,6 +58,8 @@ def _root() -> Path:
     return root
 
 
+{stubs}
+
 class Official(nn.Module):
     """The authors' network behind DLNet's input / output conventions."""
 
@@ -67,13 +72,15 @@ class Official(nn.Module):
                 sys.path.insert(0, str(p))
         for stub in OFFICIAL.get("stub_modules") or []:
             if stub not in sys.modules:
-                import types as _types
-
-                sys.modules[stub] = _types.ModuleType(stub)
+                sys.modules[stub] = _stub_module(stub)
         spec = importlib.util.spec_from_file_location("official_model", path)
         mod = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = mod
-        spec.loader.exec_module(mod)
+        _Stub.loading = True
+        try:
+            spec.loader.exec_module(mod)
+        finally:
+            _Stub.loading = False
         self.net = getattr(mod, cls)(**(OFFICIAL.get("init_args") or {{}}))
         self.ensemble_k = 0
 
@@ -158,13 +165,24 @@ def _read_run(card, into, log):
     return board, top1, run_cfg
 
 
-def _write_model_py(card, pkg, res, out_dim, log):
+def _plain(v):
+    """The arrays read from <card>.constants.npz as lists: model.py and config.yaml are text."""
+    if isinstance(v, dict):
+        return {k: _plain(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_plain(x) for x in v]
+    return v.tolist() if hasattr(v, "tolist") else v
+
+
+def _write_model_py(card, pkg, res, out_dim, log, task=None):
     """model.py of the package (plain PyTorch, or the level-A wrapper); returns the arch spec or None."""
     from .. import diagram, standalone
 
     arch = None
     if "architecture" in card:
-        arch = to_arch(card, out_dim)
+        arch = _plain(to_arch(card, out_dim))
+        if task and arch["head"] == "ensemble":  # the task of the run the card joins (BUG-242)
+            arch["task"] = task
         how = standalone.write_package(
             pkg, arch, arch["out_dim"], f"{card['paper']['name']} (from the paper card)"
         )
@@ -177,7 +195,10 @@ def _write_model_py(card, pkg, res, out_dim, log):
     else:
         (pkg / "model.py").write_text(
             OFFICIAL_MODEL_PY.format(
-                name=card["paper"]["name"], official=card["official"], **card["official"]
+                stubs=inspect.getsource(_Stub) + "\n\n" + inspect.getsource(_stub_module),
+                name=card["paper"]["name"],
+                official=card["official"],
+                **card["official"],
             ),
             encoding="utf-8",
         )
@@ -203,8 +224,11 @@ def build(card: dict, out=None, into=None, out_dim: int | None = None, log=print
     res = check(card, out_dim)
     if not res["ok"] and res.get("params") is None:
         raise CardError("; ".join(res["issues"]))
-    arch = _write_model_py(card, pkg, res, out_dim, log)
+    arch = _write_model_py(card, pkg, res, out_dim, log, (run_cfg or {}).get("task"))
     shutil.copyfile(card["_path"], pkg / ("card" + Path(card["_path"]).suffix))
+    side = Path(card["_path"]).with_name(Path(card["_path"]).stem + ".constants.npz")
+    if side.exists():
+        shutil.copyfile(side, pkg / side.name)
     if fidelity(card):
         shutil.copyfile(fidelity_path(card), pkg / "fidelity.json")
     meta = {"paper": card["paper"], "official": card.get("official"), "training": card.get("training"),

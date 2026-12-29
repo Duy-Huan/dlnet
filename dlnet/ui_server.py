@@ -42,6 +42,7 @@ from .ui_app import (  # noqa: F401 - the dashboard moved to ui_* modules; names
     App,
     _run_update_check,
     browse,
+    part_file,
     reveal,
 )
 from .ui_mcp import McpProcess  # noqa: F401
@@ -127,7 +128,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _json(self) -> dict:
         n = int(self.headers.get("Content-Length") or 0)
-        if n > 2_000_000:
+        if not 0 <= n <= 2_000_000:
             raise service.ServiceError("request too large", error_id="E-LIMIT")
         raw = self.rfile.read(n) if n else b"{}"
         self.body_unread = False
@@ -197,7 +198,8 @@ class Handler(BaseHTTPRequestHandler):
         if not rel.startswith(("data/", "papers/")):
             return self._send(400, {"error": "upload into data/ or papers/"})
         try:
-            n = int(self.headers.get("Content-Length") or -1)
+            length = self.headers.get("Content-Length") or ""
+            n = int(length) if length.isdecimal() else -1
             if n < 0 or n > UPLOAD_LIMIT:
                 raise service.ServiceError(
                     "Content-Length required, at most 8 GB", error_id="E-LIMIT"
@@ -212,19 +214,25 @@ class Handler(BaseHTTPRequestHandler):
                 )
             if dest.exists() and self.headers.get("X-Overwrite") != "1":
                 raise service.ServiceError(f"{rel} exists", error_id="E-EXISTS")
+            if dest.is_dir():
+                raise service.ServiceError(f"{rel} is a folder", error_id="E-PATH-REFUSED")
             dest.parent.mkdir(parents=True, exist_ok=True)
-            tmp = dest.with_name(dest.name + ".part")
+            tmp = part_file(dest)
             left = n
-            with open(tmp, "wb") as f:
-                while left:
-                    chunk = self.rfile.read(min(left, 1 << 20))
-                    if not chunk:
-                        raise service.ServiceError("upload cut short", error_id="E-LIMIT")
-                    f.write(chunk)
-                    left -= len(chunk)
-            self.body_unread = False
-            tmp.replace(dest)
-        except service.ServiceError as e:
+            try:
+                with open(tmp, "wb") as f:
+                    while left:
+                        chunk = self.rfile.read(min(left, 1 << 20))
+                        if not chunk:
+                            raise service.ServiceError("upload cut short", error_id="E-LIMIT")
+                        f.write(chunk)
+                        left -= len(chunk)
+                self.body_unread = False
+                tmp.replace(dest)
+            except BaseException:
+                tmp.unlink(missing_ok=True)
+                raise
+        except (service.ServiceError, OSError) as e:
             return self._send(400, {"error": str(e)})
         return self._send(200, {"path": rel, "bytes": n})
 
@@ -291,7 +299,7 @@ def add_parser(sub):
     )
     p.add_argument("--workspace", help="folder with data/, runs/, papers/ (default: the last one used, "
                    "else ./dlnet-workspace)")  # fmt: skip
-    p.add_argument("--port", type=int, default=ports.DASHBOARD)
+    p.add_argument("--port", type=int, action=ports.PortAction, default=ports.DASHBOARD)
     p.add_argument("--no-browser", action="store_true", help="do not open the browser")
     p.add_argument("--bind", default=os.environ.get("DLNET_UI_BIND", "127.0.0.1"),
                    help="address to listen on (default 127.0.0.1; 0.0.0.0 inside a container, published "
@@ -352,7 +360,7 @@ def run(args) -> int:
         print("[ui] stopping", file=sys.stderr)
     finally:
         if srv.app._ide_started:
-            srv.app.ide_stop()
+            srv.app.leave_ide(srv.app.ws.root)
         srv.app.mcp.stop()
         srv.app.svc.close()
         srv.server_close()

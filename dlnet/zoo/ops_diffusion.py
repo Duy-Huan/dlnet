@@ -54,7 +54,8 @@ def sinusoidal(t: torch.Tensor, dim: int) -> torch.Tensor:
     [sin(t f_i), cos(t f_i)] with f_i = exp(-i log(10000) / (dim/2 - 1)); `dim` even."""
     half = dim // 2
     f = torch.exp(
-        torch.arange(half, dtype=torch.float32, device=t.device) * -(math.log(10000.0) / (half - 1))
+        torch.arange(half, dtype=torch.float32, device=t.device)
+        * -(math.log(10000.0) / max(half - 1, 1))
     )
     a = t.float()[:, None] * f[None, :]
     return torch.cat([a.sin(), a.cos()], dim=1)
@@ -102,7 +103,7 @@ class TimeEmbed(nn.Module):
 
     def forward(self, x):
         b = self.cond_bands
-        e = self.t_mlp(sinusoidal(x[:, -1, 0, 0] * GAMMA_SCALE, self.emb))
+        e = self.t_mlp(sinusoidal(x[:, -1, 0, 0] * GAMMA_SCALE, self.emb).to(x.dtype))
         if self.c_proj is not None:  # the spectral mean of the upsampled low-resolution cube
             e = e + self.c_proj(x[:, b : 2 * b].mean(dim=(2, 3)))
         return _join(self.stem(x[:, : 2 * b]), e)

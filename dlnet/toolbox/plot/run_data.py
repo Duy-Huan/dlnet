@@ -7,14 +7,14 @@ import json
 from pathlib import Path
 from typing import Any
 
-from dlnet.cli_util import CliError
+from dlnet.cli_util import CliError, read_json_object
 
 from . import compare
 from .core import Figure
 
 
 def _load_json(path: Path) -> dict[str, Any]:
-    return dict(json.loads(path.read_text(encoding="utf-8")))
+    return read_json_object(path)
 
 
 def load_run(run_dir: str | Path) -> dict[str, Any]:
@@ -116,7 +116,8 @@ def render_from_run(name: str, run_dir: str | Path) -> Figure:
         return compare.ranking_bars(rows, metric=metric)
 
     if name == "paired_difference":
-        best_ref = max(refs, key=lambda x: float(x["val"])) if refs else None
+        valid_refs = [x for x in refs if x.get("val") is not None]  # None: it failed
+        best_ref = max(valid_refs, key=lambda x: float(x["val"])) if valid_refs else None
         base_name = str(best_ref["name"]) if best_ref else top_k[-1]["name"]
         base_val = float(best_ref["val"]) if best_ref else float(top_k[-1]["val_mean"])
         n_base = max(len(_row_scores(r)) for r in top_k)

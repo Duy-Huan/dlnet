@@ -425,7 +425,7 @@
   "status": "not cross-checked"
  },
  "fused_mbconv": {
-  "evidence": "pytorch/vision (torchvision) 0.29.2, models/efficientnet.py FusedMBConv; eval output, random weights (`scripts/verify_numeric.py`, 1 cases); largest difference 0",
+  "evidence": "pytorch/vision (torchvision) 0.29.2, models/efficientnet.py FusedMBConv; eval output, random weights (`scripts/verify_numeric.py`, 4 cases); largest difference 0",
   "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
   "status": "cross-checked"
  },
@@ -715,7 +715,7 @@
   "status": "wraps torch"
  },
  "mbconv": {
-  "evidence": "pytorch/vision (torchvision) 0.29.2, models/efficientnet.py MBConv, mobilenetv3.py InvertedResidual; eval output, random weights (`scripts/verify_numeric.py`, 2 cases); largest difference 0",
+  "evidence": "pytorch/vision (torchvision) 0.29.2, models/efficientnet.py MBConv, mobilenetv3.py InvertedResidual; eval output, random weights (`scripts/verify_numeric.py`, 3 cases); largest difference 0",
   "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
   "status": "cross-checked"
  },

@@ -111,12 +111,19 @@ def _csv_has_no_rows(path: Path) -> bool:
 
 
 class Trials:
-    def __init__(self, ws: Workspace, jobs: service.Jobs | None = None, colab_service=None):
+    """`any_folder`: packages outside `runs/` may be trained too. Only a command line at a terminal
+    asks for it (`service.at_terminal`); the MCP server and the dashboard, whose clients can write the
+    other folders, never do. `manifest.verify` holds either way."""
+
+    def __init__(self, ws: Workspace, jobs: service.Jobs | None = None, colab_service=None, *,
+                 any_folder: bool = False):  # fmt: skip
         self.ws, self.jobs, self.colab = ws, jobs, colab_service
+        self.any_folder = any_folder
         self.dir = ws.root / "trials"
         self._locks: dict[str, threading.RLock] = {}
         self._locks_guard = threading.Lock()
         self._promote_lock = SharedLock(ws.root / "jobs" / ".promote.lock", "the promoted weights")
+        self._start_lock = SharedLock(ws.root / "jobs" / ".resume.lock", "the start of a trial")
 
     def lock(self, trial_id: str) -> threading.RLock:
         """The lock of one trial: read-modify-write of trial.json (refresh, promote) runs under it,
@@ -139,16 +146,30 @@ class Trials:
             raise ServiceError(f"unknown trial {trial_id!r}", error_id="E-NOT-FOUND")
         return d
 
+    def _record(self, d: Path) -> dict:
+        """trial.json, or an error that says what to do when it cannot be read (a full disk, a copy
+        that was cut)."""
+        t = _read(d / "trial.json")
+        if not isinstance(t, dict) or t.get("id") != d.name:
+            raise ServiceError(
+                f"trial.json of {d.name} cannot be read: restore it, or remove the trial with "
+                f"`dlnet trials delete {d.name}`",
+                error_id="E-PACKAGE-INVALID",
+            )
+        return t
+
     def _save(self, d: Path, t: dict) -> None:
         _write(d / "trial.json", t)
 
     # ------------------------------------------------------------------ start
 
-    def _resolve_hparams(self, pkg: Path, hparams: dict | None) -> dict:
-        """The package's promoted defaults (best_hparams.json) overridden by `hparams`; validated."""
-        best = (
-            _read(pkg / "best_hparams.json") or {}
-        )  # written by a promoted sweep: the defaults of this package
+    def _resolve_hparams(self, pkg: Path, hparams: dict | None, defaults: bool = True) -> dict:
+        """The package's promoted defaults (best_hparams.json; not without `defaults`) overridden by
+        `hparams`; validated."""
+        from .sweep import AXES, _num  # here: sweep imports this module
+
+        # written by a promoted sweep: the defaults of this package
+        best = (_read(pkg / "best_hparams.json") if defaults else None) or {}
         hp = {
             k: v
             for k, v in {**(best.get("hparams") or {}), **(hparams or {})}.items()
@@ -160,6 +181,7 @@ class Trials:
                 f"unknown hyperparameter(s) {unknown}; use {sorted(FLAGS)}",
                 error_id="E-ARGS-INVALID",
             )
+        hp = {k: _num(k, v) if k in AXES else v for k, v in hp.items()}  # the rules of a sweep
         old = [
             f
             for f in ("lr", "wd", "batch")
@@ -185,9 +207,11 @@ class Trials:
             hp["device"] = pick
 
     def start(self, package: str, data: str, hparams: dict | None = None, backend: str = "local",
-              title: str | None = None, promote: bool = False, options: dict | None = None) -> dict:  # fmt: skip
+              title: str | None = None, promote: bool = False, options: dict | None = None,
+              defaults: bool = True) -> dict:  # fmt: skip
         """Create a trial of `package` on `data` and start training it. `hparams` may hold any of FLAGS
-        (target, epochs, seed, device, amp, lr, wd, batch, x_key, y_key, cube_key, gt_key, gt)."""
+        (target, epochs, seed, device, amp, lr, wd, batch, x_key, y_key, cube_key, gt_key, gt); what it
+        leaves out comes from the package's best_hparams.json unless `defaults` is false."""
         if backend not in BACKENDS:
             raise ServiceError(
                 f"unknown backend {backend!r}: one of {', '.join(BACKENDS)}",
@@ -197,7 +221,7 @@ class Trials:
         if backend == "colab":
             colab_opts = self._colab_gate(options or {})
         pkg = self.ws.path(package, must_exist=True)
-        if self.ws.sandbox and not self.ws.write_protected(pkg):
+        if self.ws.sandbox and not self.any_folder and not self.ws.write_protected(pkg):
             raise ServiceError(
                 f"{self.ws.rel(pkg)}: packages executed by the server must be in a write-protected folder (runs/)",
                 error_id="E-PATH-REFUSED",
@@ -215,7 +239,7 @@ class Trials:
                 f"{self.ws.rel(data_path)} has a header but no rows: nothing to train on",
                 error_id="E-DATA-EMPTY",
             )
-        hp = self._resolve_hparams(pkg, hparams)
+        hp = self._resolve_hparams(pkg, hparams, defaults)
         if cfg.get("plugin") == "tabular" and not hp.get("target"):
             from .cli_tools import _csv_columns
 
@@ -247,7 +271,7 @@ class Trials:
         )  # the source was verified above; the copy is checked at every launch
         arch = cfg.get("arch") or {}
         t = {"id": tid, "title": title or f"{pkg.name} on {data_path.name}", "created": time.time(),
-             "package": self.ws.rel(pkg), "run": pkg.parent.name, "name": pkg.name, "data": self.ws.rel(data_path),
+             "package": self.ws.rel(pkg), "made_of": self._made_of(self.ws.rel(pkg)), "run": pkg.parent.name, "name": pkg.name, "data": self.ws.rel(data_path),
              "plugin": cfg.get("plugin"), "task": cfg.get("task"), "family": arch.get("family"),
              "searched": {"lr": arch.get("lr"), "wd": arch.get("wd"), "batch": arch.get("batch"),
                           "epochs": (cfg.get("recipe") or {}).get("epochs")},
@@ -340,7 +364,10 @@ class Trials:
         if t["status"] in FINAL:
             return t
         with self.lock(t["id"]):
-            t = _read(d / "trial.json") or t  # another thread may have refreshed it meanwhile
+            with contextlib.suppress(
+                ServiceError
+            ):  # another thread may have refreshed it meanwhile
+                t = self._record(d)
             return self._refresh(d, t)
 
     def _refresh(self, d: Path, t: dict) -> dict:
@@ -390,7 +417,7 @@ class Trials:
 
     def get(self, trial_id: str) -> dict:
         d = self.path(trial_id)
-        t = self.refresh(d, _read(d / "trial.json"))
+        t = self.refresh(d, self._record(d))
         run = _read(d / "colab.json") or {}
         cost = None
         if run.get("started"):
@@ -430,7 +457,7 @@ class Trials:
 
     def cancel(self, trial_id: str) -> dict:
         d = self.path(trial_id)
-        t = self.refresh(d, _read(d / "trial.json"))  # its server may be gone: then it is lost
+        t = self.refresh(d, self._record(d))  # its server may be gone: then it is lost
         if t["status"] in FINAL:
             return self.get(trial_id)
         if self.jobs is not None and t.get("job_id") in self.jobs.jobs:
@@ -444,8 +471,12 @@ class Trials:
     def resume(self, trial_id: str) -> dict:
         """Continue an interrupted trial from its last checkpoint (last.pt). A trial that was stopped
         before its first epoch ended has none and nothing to lose: it starts from epoch 1."""
+        with self._start_lock:  # two requests at once (a double click) start one training
+            return self._resume(trial_id)
+
+    def _resume(self, trial_id: str) -> dict:
         d = self.path(trial_id)
-        t = self.refresh(d, _read(d / "trial.json"))
+        t = self.refresh(d, self._record(d))
         if t["status"] not in FINAL:
             raise ServiceError(
                 f"trial {trial_id} is {t['status']}: stop it before resuming", error_id="E-JOB-BUSY"
@@ -483,6 +514,17 @@ class Trials:
         f = self.ws.path(package) / manifest.NAME
         return hashlib.sha256(f.read_bytes()).hexdigest() if f.exists() else None
 
+    def check_same_design(self, trial_id: str) -> None:
+        """Refuse when the package was designed again (or its code changed) after the trial was made from
+        it: what the trial learned belongs to another network. A trial of 2.19.1 or older has no `made_of` to compare."""
+        t = self._record(self.path(trial_id))
+        if t.get("made_of") and t["made_of"] != self._made_of(t["package"]):
+            raise ServiceError(
+                f"{t['package']} was changed or designed again since trial {trial_id} was made from it, "
+                f"so its weights may belong to another network: they stay in {self.ws.rel(self.path(trial_id))}/package",
+                error_id="E-PACKAGE-INVALID",
+            )
+
     def promoted_score(self, package: str) -> float | None:
         """Best validation score promoted into `package` so far (None: nothing recorded). A design that
         ran again into the same folder made another package: the score of the old one says nothing."""
@@ -493,7 +535,7 @@ class Trials:
         return rec.get("best_val") if same else None
 
     def _promote(self, trial_id: str, d: Path, force: bool) -> dict:
-        t = _read(d / "trial.json")
+        t = self._record(d)
         src = d / "package"
         if not (src / "model.pt").exists():
             raise ServiceError(
@@ -503,6 +545,7 @@ class Trials:
         dst = self.ws.path(t["package"], must_exist=True)
         score = summarize(d)["best_val"]
         with self._promote_lock:
+            self.check_same_design(trial_id)
             have = self.promoted_score(t["package"])
             if not force and have is not None and (score is None or score <= have):
                 t["promote"] = False  # decided: do not try again on every refresh
@@ -552,24 +595,36 @@ class Trials:
                 old.unlink(missing_ok=True)
 
     def clone(self, trial_id: str, overrides: dict | None = None) -> dict:
-        """A new trial with the same package, data and hyperparameters (changed by `overrides`)."""
-        t = _read(self.path(trial_id) / "trial.json")
+        """A new trial with the same package, data and hyperparameters (changed by `overrides`), also
+        when a sweep has promoted other defaults into the package since."""
+        t = self._record(self.path(trial_id))
         return self.start(
             t["package"],
             t["data"],
             {**t["hparams"], **(overrides or {})},
             t["backend"],
             options=t.get("colab"),
+            defaults=False,
         )
 
+    def _status(self, d: Path) -> str:
+        """The status, also of a trial whose trial.json cannot be read: that of its unfinished job."""
+        try:
+            return self.refresh(d, self._record(d))["status"]
+        except ServiceError:
+            jobs = self.jobs.everywhere() if self.jobs is not None else []
+            mine = [j.status for j in jobs if j.extra.get("trial") == d.name]
+            return next((s for s in mine if s not in FINAL), "lost")
+
     def delete(self, trial_id: str) -> dict:
-        d = self.path(trial_id)
-        t = self.refresh(d, _read(d / "trial.json"))
-        if t["status"] not in FINAL:
-            raise ServiceError(
-                f"trial {trial_id} is {t['status']}: stop it first", error_id="E-JOB-BUSY"
-            )
-        shutil.rmtree(d)
+        with self._start_lock:  # not while it is being resumed
+            d = self.path(trial_id)
+            status = self._status(d)
+            if status not in FINAL:
+                raise ServiceError(
+                    f"trial {trial_id} is {status}: stop it first", error_id="E-JOB-BUSY"
+                )
+            shutil.rmtree(d)
         return {"deleted": trial_id}
 
     # ------------------------------------------------------------------ comparison

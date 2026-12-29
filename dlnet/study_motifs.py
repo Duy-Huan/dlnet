@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from . import latex
+from .service import ServiceError
 from .study_stats import tex
 from .zoo.core import OPS
 from .zoo.space import walk
@@ -95,6 +96,18 @@ def _runs_in(roots) -> list[Path]:
     return out
 
 
+def package_in(run: Path, name) -> Path:
+    """The package folder `name` of the run folder `run`. The name comes from a file
+    (`leaderboard.json`), which a client may have written: only a folder of the run itself is taken,
+    never a path that leaves it."""
+    if not isinstance(name, str) or Path(name).name != name or name in ("", ".."):
+        raise ServiceError(
+            f"{run.name}/leaderboard.json names the package {name!r}, which is not a folder of the run",
+            error_id="E-PACKAGE-INVALID",
+        )
+    return run / name
+
+
 def scan(roots) -> dict:
     """`{"designs": [...], "skipped": [...]}` from run folders (a run folder itself, or a folder of them).
     A design: run, kind, rank, k (designs exported by the run), motifs. A run that cannot be read is
@@ -105,7 +118,7 @@ def scan(roots) -> dict:
             rows = _read(run / "leaderboard.json")["top_k"]
             mine = []
             for r in rows:
-                cfg = _read(run / r["name"] / "config.yaml")
+                cfg = _read(package_in(run, r["name"]) / "config.yaml")
                 kind = f"{cfg['plugin']}/{cfg['arch']['input']['kind']}"
                 mine.append({"run": str(run), "kind": kind, "rank": int(r["rank"]),
                              "motifs": sorted(motifs_of(cfg["arch"]["spec"]))})  # fmt: skip
@@ -122,7 +135,10 @@ def analyze(found: dict, min_runs: int = MIN_RUNS) -> dict:
     top1 (runs whose rank 1 has it), designs, rank_with / rank_without (mean relative rank of the
     designs with and without it; 0 is the best, descriptive only)."""
     if min_runs < 2:
-        raise ValueError("--min-runs must be at least 2: a share of one run says nothing")
+        raise ServiceError(
+            "--min-runs must be at least 2: a share of one run says nothing",
+            error_id="E-ARGS-INVALID",
+        )
     kinds: dict = {}
     for d in found["designs"]:
         kinds.setdefault(d["kind"], []).append(d)

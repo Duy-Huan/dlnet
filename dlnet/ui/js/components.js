@@ -1,7 +1,7 @@
 /* Reusable pieces: toast, buttons that run async actions, tables, empty states, breadcrumbs, the
  * accessible modal dialog, the folder picker and the sub-navigation of a section. */
 
-import { api, fileUrl } from "./api.js";
+import { api, fileUrl, tool } from "./api.js";
 import { TOKEN, ago, bytes, fmt, h, put, statusEl, store, t } from "./core.js";
 
 export function kv(k, v) { return h("div", { class: "kv" }, h("div", { class: "k" }, k), h("div", { class: "v" }, v)); }
@@ -92,6 +92,16 @@ export function subnav(current, items) {
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/* The open dialogs, the visible one last. A dialog may open another (a form its folder picker): the lower one
+ * leaves the page as it is, with everything typed in it, and comes back when the upper one closes. */
+const OPEN = [];
+function showTop() {
+  const m = document.getElementById("modal");
+  const top = OPEN[OPEN.length - 1];
+  m.replaceChildren(...(top ? [top.box] : []));
+  m.hidden = !top;
+}
+
 /** A real dialog: role=dialog + aria-modal, labelled by its first heading, Tab stays inside, Esc closes,
  * and focus goes back to the control that opened it. */
 export const modal = (...kids) => dialog({}, ...kids);
@@ -103,14 +113,17 @@ export function dialog(opts, ...kids) {
   const title = box.querySelector("h3");
   if (title) { title.id = "modal-title"; box.setAttribute("aria-labelledby", "modal-title"); }
   const close = () => {
-    if (m.hidden) return;
-    m.hidden = true;
-    m.replaceChildren();
+    const at = OPEN.indexOf(me);
+    if (at < 0) return;
+    const onTop = at === OPEN.length - 1;
+    OPEN.splice(at, 1);
     document.removeEventListener("keydown", keys, true);
+    showTop();
     if (opts.onClose) opts.onClose();
-    if (opener && opener.isConnected && opener.focus) opener.focus();
+    if (onTop && opener && opener.isConnected && opener.focus) opener.focus();
   };
   const keys = (e) => {
+    if (OPEN[OPEN.length - 1] !== me) return;  // another dialog is on top of this one
     if (e.key === "Escape") { e.stopPropagation(); close(); return; }
     if (e.key !== "Tab") return;
     const f = [...box.querySelectorAll(FOCUSABLE)].filter((x) => !x.hidden && x.offsetParent !== null);
@@ -120,13 +133,42 @@ export function dialog(opts, ...kids) {
     else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   };
-  m.replaceChildren(box);
-  m.onclick = (e) => { if (e.target === m) close(); };
+  const me = { box, close };
+  OPEN.push(me);
+  m.onclick = (e) => { if (e.target === m) OPEN[OPEN.length - 1].close(); };
   document.addEventListener("keydown", keys, true);
-  m.hidden = false;
+  showTop();
   const first = box.querySelector(FOCUSABLE);
   (first || box).focus();
   return close;
+}
+
+/** Runs a tool that may train on Google Colab. Such a call uploads data and spends compute units, so the
+ * server first answers what it would do and starts nothing: that is shown here, and only a yes sends the
+ * call again with `confirm_upload`. Returns the started job, or null when the person said no. */
+export async function startWithConsent(name, args) {
+  let r = await tool(name, args);
+  if (r.status === "confirmation_required") {
+    if (!(await uploadDialog(args, r))) return null;
+    r = await tool(name, { ...args, confirm_upload: true });
+  }
+  if (r.started === false) throw new Error(r.message || t("colab.not_started"));
+  return r;
+}
+
+function uploadDialog(args, r) {
+  const e = r.estimate || {};
+  const known = (v) => (v === null || v === undefined ? "?" : v);
+  return new Promise((resolve) => {
+    const answer = (yes) => { resolve(yes); close(); };
+    const close = dialog({ onClose: () => resolve(false) }, h("h3", {}, t("colab.confirm_title")), h("p", {}, t("colab.privacy")),
+      h("p", {}, t("colab.confirm_uploads")),
+      h("ul", { class: "plain" }, [r.uploads, ...(args.packages || [args.package || args.trial])].map((p) => h("li", { class: "mono" }, p))),
+      h("p", { class: "hint" }, t("colab.confirm_cost", { n: known(e.trials), hours: known(e.hours_each), units: known(e.units), balance: known(e.balance) })),
+      h("div", { class: "row u-margin-top-14px-justify-content-flex-end" },
+        h("button", { type: "button", onclick: () => answer(false) }, t("common.cancel")),
+        h("button", { type: "button", class: "primary", onclick: () => answer(true) }, t("colab.confirm_go"))));
+  });
 }
 
 /** Folder browser of this computer. mode "folder": returns a folder; "file": returns a file path. */

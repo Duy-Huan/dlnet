@@ -507,6 +507,11 @@ GOLDEN = [  # parameter counts and output shapes of the ORIGINAL torchvision blo
         (64, 16, 16),
     ),
     (
+        {"op": "fused_mbconv", "out": 96, "expand": 1, "k": 3, "s": 2, "se": 0, "act": "swish"},
+        55_488,
+        (96, 8, 8),
+    ),
+    (
         {"op": "regnet_block", "out": 128, "s": 2, "group_width": 8, "ratio": 1.0, "se": 0.25},
         47_248,
         (128, 8, 8),

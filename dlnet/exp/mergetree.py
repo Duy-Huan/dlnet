@@ -20,8 +20,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from ..cli_util import child_env
-from ..gitops.repo import GitError, git_bytes, run_git
+from ..gitops.repo import GitError, git_bytes, git_env, run_git
 from ..project import explog
 from ..project.runinfo import LOG
 from .data import link_data
@@ -58,9 +57,8 @@ def blob_text(root: Path, ref: str, path: str) -> str | None:
 
 def _with_index(root: Path, index: Path, *args: str, text: str | None = None) -> str:
     """Run git against a private index file (the real index and working tree stay untouched)."""
-    env = child_env()
+    env = git_env()
     env["GIT_INDEX_FILE"] = str(index)
-    env["GIT_TERMINAL_PROMPT"] = "0"
     res = subprocess.run(
         ["git", *args], cwd=str(root), env=env, input=text, capture_output=True, encoding="utf-8", errors="surrogateescape",
         check=False,

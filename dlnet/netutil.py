@@ -164,6 +164,9 @@ def download(url, dest, sha256=None, max_bytes=2 * 1024**3, progress=None, timeo
                 f.write(chunk)
                 if progress:
                     progress(got)
+            want = getattr(r, "headers", {}).get("Content-Length")
+            if want and got < int(want):  # `read(n)` says nothing about a cut connection
+                raise urllib.error.URLError(f"the connection closed after {got} of {want} bytes")
         if sha256 and h.hexdigest() != sha256.lower():
             raise OSError(
                 f"sha256 mismatch for {dest.name}: expected {sha256}, got {h.hexdigest()}"

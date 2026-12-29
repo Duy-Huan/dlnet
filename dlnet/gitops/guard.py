@@ -1,9 +1,11 @@
 """`protect_main`: an agent session cannot write on the default branch; experiment branches stay local.
 
 The chat runner marks every agent process with `DLNET_AGENT_SESSION=1`. Each gitops function that
-writes (commit, pull, push, resolve, version, branch delete, stash apply) calls `check_agent_write`
-first: in an agent session on `main` (or on a detached HEAD at the tip of `main`) it refuses, so
-the rule does not depend on what the model was told. A person at a terminal is never refused. The
+writes (commit, pull, push, resolve, version, branch delete, every stash operation but the list, the
+removal of a worktree that is on `main`) calls `check_agent_write` first: in an agent session on
+`main` (or on a detached HEAD at the tip of `main`) it refuses, so the rule does not depend on what
+the model was told. It is a safety net, not a security boundary: an agent with a shell can call git
+itself. A person at a terminal is never refused. The
 chat backend (`runner.start_turn`) uses `protected_reason` to keep an agent that runs in a project
 checked out on `main` at the read-only level. A person turns it off with `dlnet project config --set
 protect_main=false` (in `dlnet.project.yaml`); an agent session cannot (`check_agent_config`).

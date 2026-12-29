@@ -65,9 +65,9 @@ class TCL(nn.Module):
 
     def forward(self, x):
         for i in range(self.order):
-            x = torch.movedim(
-                torch.tensordot(x, getattr(self, f"factor_{i}"), dims=([i + 1], [1])), -1, i + 1
-            )
+            # under autocast x is float16 after the first contraction; tensordot does not mix dtypes
+            u = getattr(self, f"factor_{i}").to(x.dtype)
+            x = torch.movedim(torch.tensordot(x, u, dims=([i + 1], [1])), -1, i + 1)
         return x
 
 

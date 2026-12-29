@@ -209,17 +209,11 @@ def test_closure_supports_plot_toolbox_domain(monkeypatch):
     from dlnet.toolbox.hsi.spectral import sam
     from dlnet.vendor.closure import build_closure, resolve_target
 
-    monkeypatch.setitem(
-        DEFAULT_REGISTRY._entries,
-        "plot.demo_angle",
-        DEFAULT_REGISTRY.register(
-            "plot.demo_angle",
-            domain="plot",
-            summary="Demo plot entry.",
-            citation="Demo (2025)",
-        )(sam)
-        and DEFAULT_REGISTRY._entries["plot.demo_angle"],
-    )
+    # a copy of the entries: registering in the shared one would stay there for the tests after this
+    monkeypatch.setattr(DEFAULT_REGISTRY, "_entries", dict(DEFAULT_REGISTRY._entries))
+    DEFAULT_REGISTRY.register(
+        "plot.demo_angle", domain="plot", summary="Demo plot entry.", citation="Demo (2025)"
+    )(sam)
     spec = resolve_target("plot.demo_angle")
     assert spec.lib_subpkg == "plot"
     assert spec.public_name == "demo_angle"

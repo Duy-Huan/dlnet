@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from collections.abc import Sequence
@@ -73,11 +74,16 @@ def as_service_error(exc: Exception) -> Any:
 def git_env() -> dict[str, str]:
     """`child_env()` for git: no question on the terminal, and paths as they are. By default git writes
     a name with a letter outside ASCII in quotes with escapes ("th\\303\\255 nghi..."), and no file has
-    that name: checks skipped it and commits failed. Settings the user passes this way stay."""
+    that name: checks skipped it and commits failed. And a folder is a repository only by its `.git`:
+    plain files `HEAD`, `config`, `objects/`, `refs/`, which a client of the server can write, would make
+    it a bare one whose `config` names commands that git runs (BUG-323). Settings the user passes this
+    way stay."""
     env = child_env()
     n = int(env.get("GIT_CONFIG_COUNT") or 0)
-    env[f"GIT_CONFIG_KEY_{n}"], env[f"GIT_CONFIG_VALUE_{n}"] = "core.quotePath", "false"
-    env["GIT_CONFIG_COUNT"], env["GIT_TERMINAL_PROMPT"] = str(n + 1), "0"
+    for key, value in (("core.quotePath", "false"), ("safe.bareRepository", "explicit")):
+        env[f"GIT_CONFIG_KEY_{n}"], env[f"GIT_CONFIG_VALUE_{n}"] = key, value
+        n += 1
+    env["GIT_CONFIG_COUNT"], env["GIT_TERMINAL_PROMPT"] = str(n), "0"
     return env
 
 
@@ -121,6 +127,22 @@ def git_bytes(
         msg = (err or _as_text(res.stdout)).strip() or f"git {' '.join(args)} failed"
         raise GitError(msg, cmd=cmd, returncode=res.returncode, stderr=err)
     return res
+
+
+def check_ref(value: str, what: str = "ref") -> str:
+    """`value` when git cannot read it as an option; `GitError` for a leading `-` (BUG-219).
+
+    Callers also pass `--end-of-options` where git takes it. `git checkout`, `git stash` and
+    `git rev-parse` do not in every version we support, so this check stands alone there."""
+    if value.startswith("-"):
+        raise GitError(f"{value!r} is not a valid {what}: it must not start with '-'")
+    return value
+
+
+def literal(path: str) -> str:
+    """The pathspec of exactly this file: git reads `[`, `*`, `?` and a leading `:` as a pattern
+    otherwise, and an operation on one file reaches others (BUG-220)."""
+    return f":(literal){path}"
 
 
 def repo_root(path: Path | str) -> Path:
@@ -173,15 +195,18 @@ def current_branch(repo: Path | str) -> str:
     return run_git(repo, ["rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
 
 
-def has_upstream(repo: Path | str) -> bool:
-    """Return True when the current branch tracks an upstream branch."""
-    res = run_git(repo, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], check=False)
+def has_upstream(repo: Path | str, branch: str = "") -> bool:
+    """Return True when `branch` (default: the current one) tracks an upstream branch."""
+    args = ["rev-parse", "--abbrev-ref", "--symbolic-full-name", f"{branch}@{{u}}"]
+    res = run_git(repo, args, check=False)
     return res.returncode == 0
 
 
-def ahead_behind(repo: Path | str, upstream: str = "@{u}") -> tuple[int, int]:
-    """Return `(ahead, behind)` commit counts relative to `upstream` (or `(0, 0)` if none)."""
-    res = run_git(repo, ["rev-list", "--left-right", "--count", f"HEAD...{upstream}"], check=False)
+def ahead_behind(repo: Path | str, upstream: str = "@{u}", branch: str = "HEAD") -> tuple[int, int]:
+    """Return `(ahead, behind)` commit counts of `branch` relative to `upstream` (or `(0, 0)` if
+    none)."""
+    args = ["rev-list", "--left-right", "--count", f"{branch}...{upstream}"]
+    res = run_git(repo, args, check=False)
     if res.returncode != 0:
         return (0, 0)
     parts = res.stdout.strip().split()
@@ -236,13 +261,15 @@ def diff(
     staged: bool = False,
     rev: str | None = None,
 ) -> str:
-    """Return unified diff for working tree, staged changes, or a specific commit `rev`."""
+    """Return unified diff for working tree, staged changes, or a specific commit `rev` (a merge
+    commit: what it brought into its first parent)."""
     if rev:
-        args = ["show", "--format=", "--patch", *PLAIN_DIFF, rev]
+        args = ["show", "--format=", "--patch", "-m", "--first-parent", *PLAIN_DIFF]
+        args += ["--end-of-options", check_ref(rev, "revision")]
     else:
         args = ["diff", *PLAIN_DIFF, *(["--staged"] if staged else [])]
     if path:
-        args += ["--", path]
+        args += ["--", literal(path)]
     return run_git(repo, args).stdout
 
 
@@ -315,12 +342,11 @@ def branches(repo: Path | str) -> list[dict[str, Any]]:
     return rows
 
 
+# `name<TAB>url (fetch)`; the url may be a folder with spaces, a partial clone adds ` [blob:none]`
+_FETCH_REMOTE = re.compile(r"^([^\t]+)\t(.+) \(fetch\)(?: \[.*\])?$")
+
+
 def remotes(repo: Path | str) -> dict[str, str]:
     """Return `{name: fetch_url}` for configured git remotes."""
     out = run_git(repo, ["remote", "-v"]).stdout
-    found: dict[str, str] = {}
-    for line in out.splitlines():
-        parts = line.split()
-        if len(parts) >= 3 and parts[2] == "(fetch)":
-            found[parts[0]] = parts[1]
-    return found
+    return {m[1]: m[2] for line in out.splitlines() if (m := _FETCH_REMOTE.match(line))}

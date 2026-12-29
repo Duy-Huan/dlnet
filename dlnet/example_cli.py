@@ -24,6 +24,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from . import ports
 from .cli_util import CliError
 from .gitops import GhError, GitError
 from .gitops.repo import as_cli_error
@@ -65,7 +66,12 @@ def add_parser(sub: Any) -> None:
     p.add_argument(
         "--no-browser", action="store_true", help="open --jupyter: do not open a browser tab"
     )
-    p.add_argument("--port", type=int, help="open --jupyter: port of the Jupyter server")
+    p.add_argument(
+        "--port",
+        type=int,
+        action=ports.PortAction,
+        help="open --jupyter: port of the Jupyter server",
+    )
     p.add_argument(
         "--ip",
         help="open --jupyter: address to bind (default 127.0.0.1; any other address is exposed to the network)",

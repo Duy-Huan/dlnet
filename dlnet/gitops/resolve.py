@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from . import guard
-from .repo import GitError, git_dir, repo_root, run_git
+from .repo import GitError, git_dir, literal, repo_root, run_git
 
 CHOICES = ("mine", "theirs", "both", "both-reversed")
 
@@ -14,58 +14,79 @@ CHOICES = ("mine", "theirs", "both", "both-reversed")
 def list_conflicts(repo: Path | str) -> list[str]:
     """Return paths of currently unmerged (conflicted) files."""
     root = repo_root(repo)
-    out = run_git(root, ["diff", "--name-only", "--diff-filter=U"]).stdout
-    return [ln for ln in out.splitlines() if ln]
+    out = run_git(root, ["diff", "--name-only", "--diff-filter=U", "-z"]).stdout
+    return [name for name in out.split("\0") if name]
 
 
-def _scan_hunks(text: str) -> list[dict[str, Any]]:
-    """Parse git conflict markers into hunk records with line offsets."""
+Sides = tuple[str, str]  # the whole file on my side and on theirs, as git has them
+
+
+def _marks(line: str, char: str) -> bool:
+    """True for a conflict marker of git: exactly seven `char`, then a label or the end of the line
+    (a heading underlined with `========` is text)."""
+    return line.startswith(char * 7) and line[7:8] in ("", " ", "\r", "\n")
+
+
+def _separator(body: list[str], base: int | None, sides: Sides | None) -> tuple[int, bool]:
+    """`(index of the line between the two sides, is it sure)`. A side can hold a line `=======` of
+    its own (a heading of seven letters): then the right one is where both halves are text that git
+    has on that side; without `sides`, or when that names not exactly one, it is a guess."""
+    found = [
+        i for i, line in enumerate(body) if line.rstrip("\r\n") == "=======" and i > (base or -1)
+    ]
+    if len(found) < 2 or sides is None:
+        return (found[0] if found else -1), len(found) < 2
+    fit = [
+        i
+        for i in found
+        if _plain(body[: i if base is None else base]) in sides[0]
+        and _plain(body[i + 1 :]) in sides[1]
+    ]
+    return (fit or found)[0], len(fit) == 1
+
+
+def _plain(lines: list[str]) -> str:
+    return "".join(lines).replace("\r\n", "\n")
+
+
+def _scan_hunks(text: str, sides: Sides | None = None) -> list[dict[str, Any]]:
+    """Parse git conflict markers into hunk records with line offsets; a record has `ambiguous` when
+    the line between the two sides could not be told from a line of the file."""
     lines = text.splitlines(keepends=True)
     hunks: list[dict[str, Any]] = []
     i = 0
     while i < len(lines):
-        if lines[i].startswith("<<<<<<<"):
-            start = i
-            ours_label = lines[i][7:].strip()
-            i += 1
-            ours: list[str] = []
-            theirs: list[str] = []
-            state = "ours"
-            theirs_label = ""
-            while i < len(lines):
-                line = lines[i]
-                if state == "ours" and line.startswith("|||||||"):
-                    state = "base"
-                elif state in ("ours", "base") and line.startswith("======="):
-                    state = "theirs"
-                elif state == "theirs" and line.startswith(">>>>>>>"):
-                    theirs_label = line[7:].strip()
-                    hunks.append(
-                        {
-                            "index": len(hunks),
-                            "start_line": start,
-                            "end_line": i + 1,
-                            "ours_label": ours_label,
-                            "theirs_label": theirs_label,
-                            "ours": "".join(ours),
-                            "theirs": "".join(theirs),
-                        }
-                    )
-                    i += 1
-                    break
-                elif state == "ours":
-                    ours.append(line)
-                elif state == "theirs":
-                    theirs.append(line)
-                i += 1
-        else:
-            i += 1
+        start = i
+        i += 1
+        if not _marks(lines[start], "<"):
+            continue
+        end = next((j for j in range(i, len(lines)) if _marks(lines[j], ">")), None)
+        if end is None:
+            continue
+        body = lines[i:end]
+        base = next((j for j, line in enumerate(body) if _marks(line, "|")), None)
+        cut, sure = _separator(body, base, sides)
+        if cut < 0:
+            continue
+        hunks.append(
+            {
+                "index": len(hunks),
+                "start_line": start,
+                "end_line": end + 1,
+                "ours_label": lines[start][7:].strip(),
+                "theirs_label": lines[end][7:].strip(),
+                "ours": "".join(body[: cut if base is None else base]),
+                "theirs": "".join(body[cut + 1 :]),
+                **({} if sure else {"ambiguous": True}),
+            }
+        )
+        i = end + 1
     return hunks
 
 
-def parse_hunks(text: str) -> list[dict[str, Any]]:
-    """Parse git conflict hunks in `text`."""
-    return _scan_hunks(text)
+def parse_hunks(text: str, sides: Sides | None = None) -> list[dict[str, Any]]:
+    """Parse git conflict hunks in `text` (`sides`: see `_separator`)."""
+    return _scan_hunks(text, sides)
 
 
 def _pick_replacement(hunk: dict[str, Any], choice: str) -> str:
@@ -78,14 +99,19 @@ def _pick_replacement(hunk: dict[str, Any], choice: str) -> str:
     return str(hunk["theirs"]) + str(hunk["ours"])
 
 
-def apply_hunk_choices(text: str, choices: dict[int, str]) -> str:
+def apply_hunk_choices(text: str, choices: dict[int, str], sides: Sides | None = None) -> str:
     """Apply `{hunk_index: choice}` to `text`, leaving unchosen hunks untouched."""
-    hunks = _scan_hunks(text)
+    hunks = _scan_hunks(text, sides)
     for idx, choice in choices.items():
         if choice not in CHOICES:
             raise ValueError(f"invalid conflict choice {choice!r}; expected one of {CHOICES}")
         if idx < 0 or idx >= len(hunks):
             raise IndexError(f"hunk index {idx} out of range (found {len(hunks)} hunk(s))")
+        if hunks[idx].get("ambiguous"):
+            raise ValueError(
+                f"hunk {idx} has a line `=======` of its own, so where one side ends is not clear: "
+                "edit the file by hand (remove the markers), then resolve it with any choice"
+            )
     lines = text.splitlines(keepends=True)
     out: list[str] = []
     pos = 0
@@ -120,8 +146,16 @@ def _write(full: Path, text: str) -> None:
 
 def _stages(root: Path, rel_path: str) -> set[int]:
     """The sides git has of an unmerged file: 2 = mine, 3 = theirs (a missing one deleted it)."""
-    out = run_git(root, ["ls-files", "-u", "-z", "--", f":(literal){rel_path}"]).stdout
+    out = run_git(root, ["ls-files", "-u", "-z", "--", literal(rel_path)]).stdout
     return {int(entry.split("\t")[0].split()[2]) for entry in out.split("\0") if entry}
+
+
+def _sides(root: Path, rel_path: str) -> Sides:
+    """The file on my side and on theirs (`""` for a side that deleted it)."""
+    mine, theirs = (
+        run_git(root, ["show", f":{stage}:{rel_path}"], check=False).stdout for stage in (2, 3)
+    )
+    return mine, theirs
 
 
 def kind_of(repo: Path | str, rel_path: str) -> str:
@@ -141,7 +175,7 @@ def _take_side(root: Path, rel_path: str, choice: str) -> None:
         raise GitError(
             f"{rel_path} is a binary file or was deleted on one side: choose mine or theirs"
         )
-    stage, name = (2 if choice == "mine" else 3), f":(literal){rel_path}"
+    stage, name = (2 if choice == "mine" else 3), literal(rel_path)
     if stage in _stages(root, rel_path):
         run_git(root, ["checkout", "--ours" if stage == 2 else "--theirs", "--", name])
         run_git(root, ["add", "--", name])
@@ -155,7 +189,8 @@ def file_hunks(repo: Path | str, rel_path: str) -> list[dict[str, Any]]:
     full = _resolve_repo_file(root, rel_path)
     if not full.is_file():  # deleted on both sides, or on mine
         return []
-    return parse_hunks(full.read_text(encoding="utf-8", errors="replace"))
+    text = full.read_bytes().decode("utf-8", "replace")
+    return parse_hunks(text.replace("\r\n", "\n"), _sides(root, rel_path))
 
 
 def resolve_hunk(
@@ -168,12 +203,12 @@ def resolve_hunk(
     root = repo_root(repo)
     guard.check_agent_write(root, "resolve conflicts")
     full = _resolve_repo_file(root, rel_path)
-    updated = apply_hunk_choices(_read(full), {hunk_index: choice})
+    updated = apply_hunk_choices(_read(full), {hunk_index: choice}, _sides(root, rel_path))
     _write(full, updated)
     remaining = len(parse_hunks(updated))
     staged = False
     if remaining == 0:
-        run_git(root, ["add", "--", rel_path])
+        run_git(root, ["add", "--", literal(rel_path)])
         staged = True
     return {"path": rel_path, "remaining_hunks": remaining, "staged": staged}
 
@@ -193,8 +228,9 @@ def resolve_file(repo: Path | str, rel_path: str, choice: str) -> dict[str, Any]
         text = _read(full) if full.is_file() else ""  # deleted by hand: that is staged
         hunks = parse_hunks(text)
         if hunks:
-            _write(full, apply_hunk_choices(text, {int(h["index"]): choice for h in hunks}))
-        run_git(root, ["add", "--", rel_path])
+            picks = {int(h["index"]): choice for h in hunks}
+            _write(full, apply_hunk_choices(text, picks, _sides(root, rel_path)))
+        run_git(root, ["add", "--", literal(rel_path)])
     return {
         "path": rel_path,
         "resolved_hunks": len(hunks),

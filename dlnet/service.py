@@ -80,6 +80,31 @@ def pid_alive(pid) -> bool:
     return not _ended(pid)
 
 
+def process_start(pid) -> str | None:
+    """What tells a process from a later one with the same id: the boot it runs in and its start time
+    (clock ticks since that boot), or None where /proc cannot say. The wall clock is not used: it can
+    be set while the process runs."""
+    try:
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+        return f"{boot}:{stat.rpartition(')')[2].split()[19]}"  # field 22 of proc(5)
+    except (OSError, IndexError):
+        return None
+
+
+def same_process(pid, start: str | None) -> bool:
+    """Whether `pid` is still the process whose `process_start` was `start`. An old record without
+    one, or a system that cannot say, gets the benefit of the doubt."""
+    return not start or process_start(pid) in (None, start)
+
+
+def at_terminal() -> bool:
+    """Whether a command line was started by a person or an agent in a shell, not as a job of the
+    dashboard or the MCP server: `Jobs` gives every job DLNET_JOB, and its child processes inherit it.
+    Only then may a package outside `runs/` be trained (`trials.Trials.any_folder`)."""
+    return not os.environ.get("DLNET_JOB")
+
+
 class ServiceError(ValueError):
     """A problem the caller can fix (bad path, unknown job, ...): reported as a tool error.
 
@@ -226,10 +251,11 @@ class Workspace:
                 fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             except FileExistsError:
                 try:
-                    owner = int(lock.read_text(encoding="utf-8").strip() or 0)
+                    text, _, start = lock.read_text(encoding="utf-8").strip().partition(" ")
+                    owner = int(text or 0)
                 except (OSError, ValueError):
-                    owner = 0
-                if pid_alive(owner):
+                    owner, start = 0, ""
+                if pid_alive(owner) and same_process(owner, start):
                     raise ServiceError(
                         f"run {name!r} is reserved by a queued or running job; choose another name",
                         error_id="E-JOB-BUSY",
@@ -237,7 +263,7 @@ class Workspace:
                 lock.unlink(missing_ok=True)  # left by a process that is gone
                 continue
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(str(os.getpid()))
+                f.write(f"{os.getpid()} {process_start(os.getpid()) or ''}")
             return out
         raise ServiceError(
             f"run {name!r} is reserved; choose another name", error_id="E-PATH-REFUSED"
@@ -430,7 +456,7 @@ class Workspace:
 
 class Job:
     FIELDS = ("id", "kind", "title", "status", "argv", "cwd", "out", "created", "started", "finished",
-              "returncode", "error", "extra", "owner", "pid")  # fmt: skip
+              "returncode", "error", "extra", "owner", "owner_start", "pid")  # fmt: skip
 
     def __init__(self, **kw):
         self.id = kw.get("id") or f"job-{time.strftime('%m%d%H%M%S')}-{secrets.token_hex(3)}"
@@ -442,6 +468,7 @@ class Job:
         self.returncode, self.error = kw.get("returncode"), kw.get("error")
         self.extra = kw.get("extra") or {}
         self.owner = kw.get("owner", os.getpid())  # the server process that runs the job
+        self.owner_start = kw.get("owner_start") if "owner" in kw else process_start(self.owner)
         self.pid = kw.get("pid")  # the job's own process while it runs
         self.proc: subprocess.Popen | None = None
         self.env: dict = {}
@@ -453,6 +480,10 @@ class Job:
 
     def state(self) -> dict:
         return {k: getattr(self, k) for k in self.FIELDS}
+
+    def owned(self) -> bool:
+        """Whether the server that runs this job is still there (not only its process id in use)."""
+        return pid_alive(self.owner) and same_process(self.owner, self.owner_start)
 
 
 REMOTE_SLOTS = 4
@@ -495,7 +526,7 @@ class Jobs:
 
         j = Job(**json.loads(f.read_text(encoding="utf-8")))
         earlier = starting and j.owner == os.getpid()
-        if j.status in FINAL or (pid_alive(j.owner) and not earlier):
+        if j.status in FINAL or (j.owned() and not earlier):
             return j
         j = Job(
             **json.loads(f.read_text(encoding="utf-8"))
@@ -588,6 +619,7 @@ class Jobs:
                     **(self.env or {}),
                     **j.env,
                     "PYTHONUNBUFFERED": "1",
+                    "DLNET_JOB": j.id,  # see at_terminal
                 }
                 kw = {"start_new_session": True} if os.name == "posix" else {
                     "creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}  # fmt: skip
@@ -757,7 +789,7 @@ class Jobs:
             with contextlib.suppress(ValueError, KeyError, OSError, TypeError):
                 d = json.loads(f.read_text(encoding="utf-8"))
                 j = Job(**d)
-                if j.status not in FINAL and not pid_alive(j.owner):
+                if j.status not in FINAL and not j.owned():
                     j.status = "lost"
                 out[d["id"]] = j
         out.update(self.jobs)

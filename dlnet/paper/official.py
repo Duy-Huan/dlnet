@@ -12,12 +12,38 @@ from ..cli_util import CliError
 from .card import CardError, fidelity_path, slug, to_arch
 
 
-def _stub_attr(attr):
-    """Attributes of a stubbed import: any callable, but no dunder (code that walks sys.modules
-    reads __file__ / __spec__ and must get AttributeError, not a function)."""
-    if attr.startswith("__"):
-        raise AttributeError(attr)
-    return lambda *a, **k: None
+class _Stub:
+    """A name of a package that is not installed (`official.stub_modules`). While the authors' file
+    is imported it can decorate a function or give a value nobody reads. Afterwards using it raises
+    an error with its name: the model does need the package."""
+
+    loading = False
+
+    def __init__(self, path):
+        self.path = path
+
+    def __getattr__(self, attr):
+        if attr.startswith("__"):  # code that walks sys.modules reads __file__ / __spec__
+            raise AttributeError(attr)
+        path = f"{self.path}.{attr}"
+        return type(f"stub of {path}", (_Stub,), {})(path)  # a TypeError then names it as well
+
+    def __call__(self, *args, **kwargs):
+        if not _Stub.loading:
+            raise RuntimeError(
+                f"the model uses {self.path}, and that package is only a stub here: "
+                "install it and take it out of `official.stub_modules`"
+            )
+        return args[0] if len(args) == 1 and not kwargs and callable(args[0]) else self
+
+    def __instancecheck__(self, _obj):
+        return bool(self())
+
+
+def _stub_module(name):
+    module = types.ModuleType(name)
+    module.__getattr__ = _Stub(name).__getattr__
+    return module
 
 
 def _official_class(card, root):
@@ -33,16 +59,18 @@ def _official_class(card, root):
         )
     for name in off.get("stub_modules") or []:  # imports the model file does not need to run
         if name not in sys.modules:
-            m = types.ModuleType(name)
-            m.__getattr__ = _stub_attr
-            sys.modules[name] = m
+            sys.modules[name] = _stub_module(name)
     for p in [path.parent, *(root / x for x in off.get("sys_path") or [])]:
         if str(p) not in sys.path:
             sys.path.insert(0, str(p))
     spec = importlib.util.spec_from_file_location(f"official_{slug(card)}", path)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod
-    spec.loader.exec_module(mod)
+    _Stub.loading = True
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        _Stub.loading = False
     return getattr(mod, cls)
 
 

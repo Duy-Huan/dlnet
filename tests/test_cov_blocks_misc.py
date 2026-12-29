@@ -21,7 +21,7 @@ from dlnet.zoo.core import _build
     ({"op": "ssftt", "tokens": 4, "dim": 6, "heads": 4, "depth": 1}, "map", (8, 5, 5), "not divisible"),
     ({"op": "fahm", "size": "tiny", "groups": 2}, "map", (8, 5, 4), "square patches"),
     ({"op": "pconv_block", "n_div": 4}, "map", (2, 6, 6), "channels < n_div"),
-    ({"op": "gated_cnn_block", "expansion": 0.5, "conv_ratio": 1.0}, "map", (8, 6, 6), "exceed the hidden width"),
+    ({"op": "gated_cnn_block", "expansion": 0.5, "conv_ratio": 1.0}, "map", (8, 6, 6), "need 1 to 4 .the hidden width"),
     ({"op": "mobilevit_block", "tdim": 6, "heads": 4}, "map", (8, 6, 6), "not divisible"),
     ({"op": "sdta_block", "heads": 4, "scales": 2}, "map", (6, 6, 6), "channels"),
     ({"op": "regnet_block", "out": 24, "group_width": 16, "ratio": 1.0}, "map", (8, 6, 6), "group width"),
@@ -83,7 +83,7 @@ def test_segmentation_decoder_refusals():
 
 
 def test_gan_without_a_valid_generator_and_a_spent_deadline(tmp_path, monkeypatch):
-    np.savez(tmp_path / "x.npz", X=np.random.default_rng(0).random((30, 1, 5, 5)).astype("float32"))
+    np.savez(tmp_path / "x.npz", X=np.random.default_rng(0).random((30, 5, 5, 1)).astype("float32"))
     args = types.SimpleNamespace(out=str(tmp_path / "o"), data=str(tmp_path / "x.npz"), x_key=None, seed=0,
                                  candidates=3, budget_s=5.0, epochs=1)  # fmt: skip
     with pytest.raises(SystemExit, match="no valid generator"):

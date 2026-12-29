@@ -1,15 +1,18 @@
 import { api } from "../api.js";
 import { loadState } from "../chrome.js";
 import { act, head, pickPath, toast } from "../components.js";
-import { S, h, put, t } from "../core.js";
+import { S, busy, h, put, t } from "../core.js";
 
 export async function viewWorkspace(main) {
   const newName = h("input", { type: "text", class: "mono", placeholder: t("ws.new_placeholder"), "aria-label": t("ws.new_name") });
   async function openWs(path, create) {
     try {
-      await api("POST", "/api/workspace", { path, create });
+      // the jobs of the dashboard and of its MCP server end with the workspace they run in
+      const mine = (await api("GET", "/api/jobs")).jobs.filter((j) => busy(j.status) && j.origin !== "other");
+      if (mine.length && !confirm(t("ws.confirm_jobs", { n: mine.length, titles: mine.map((j) => j.title).join("\n") }))) return;
+      const r = await api("POST", "/api/workspace", { path, create });
       await loadState();
-      toast(t("ws.opened", { path: S.state.workspace }));
+      toast(r.mcp_error ? t("ws.opened_no_mcp", { path: S.state.workspace, msg: r.mcp_error }) : t("ws.opened", { path: S.state.workspace }));
       location.hash = "#/home";
     } catch (e) { toast(e.message); }
   }

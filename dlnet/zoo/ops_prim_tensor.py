@@ -10,6 +10,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from .core import KINDS, op
+from .numeric import normalize
 from .ops_prim import ANY, ChunkPart, Expand, Fn, P, Reduce, Reshape, Scalar, Slice, SplitPart
 
 
@@ -330,7 +331,7 @@ def _clamp(dims, kind, min, max):
 def _normalize(dims, kind, p, axis, eps):
     """Divide by the p-norm along one axis."""
     return Fn(
-        "normalize", F.normalize, p=float(p), dim=_norm_axis(axis, len(dims) + 1), eps=float(eps)
+        "normalize", normalize, p=float(p), dim=_norm_axis(axis, len(dims) + 1), eps=float(eps)
     )
 
 

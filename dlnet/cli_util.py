@@ -14,6 +14,8 @@ Exit codes (documented in doc/cli.md and doc/user-guide.md):
     3  data error (the file was read but cannot be used: too few rows, no usable column)
     4  no valid candidate (nothing generated, or everything over the size limits / failed)
     5  budget exhausted before a Top-1 existed
+  130  interrupted (Ctrl-C)
+  141  the reader of a pipe left (`| head`)
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ import argparse
 import codecs
 import contextlib
 import io
+import json
 import os
 import platform
 import re
@@ -100,6 +103,8 @@ def child_env() -> dict:
 
 
 EXIT_OK, EXIT_FAIL, EXIT_USAGE, EXIT_DATA, EXIT_NO_CANDIDATE, EXIT_BUDGET = 0, 1, 2, 3, 4, 5
+EXIT_INTERRUPTED = 130  # 128 + SIGINT
+EXIT_PIPE = 141  # 128 + SIGPIPE, as other programs whose reader left
 EXIT_CODES = {
     EXIT_OK: "ok",
     EXIT_FAIL: "a check or an action failed",
@@ -124,6 +129,54 @@ class CliError(SystemExit):
         self.message = message
         self.code = code
         self.error_id = error_id
+
+
+def read_json_object(path) -> dict:
+    """The JSON object in a file of a run or package (`leaderboard.json`, `config.yaml`). A cut or edited
+    file is a one-line error that names it."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except ValueError as e:  # JSONDecodeError, UnicodeDecodeError
+        raise CliError(
+            f"{path} is damaged, it is not JSON ({e})", error_id="E-INPUT-INVALID"
+        ) from None
+    if not isinstance(data, dict):
+        raise CliError(f"{path} is damaged: no JSON object in it", error_id="E-INPUT-INVALID")
+    return data
+
+
+def stdout_gone(after_error: bool = False) -> bool:
+    """Whether the reader of stdout has left (`dlnet zoo | head -1`); what is still buffered is then
+    dropped, so Python does not complain about it at exit. False when stdout itself is fine: a broken
+    pipe came from somewhere else (a child process, the MCP stdio server, which moves stdout to stderr).
+
+    `after_error`: a BrokenPipeError was raised. An unbuffered stdout (PYTHONUNBUFFERED) keeps nothing to
+    flush, so the pipe is asked. Without an error it is not: a reader may leave after it got everything."""
+    if sys.stdout is sys.stderr:
+        return False
+    try:
+        sys.stdout.flush()
+        if not after_error or not _reader_left(sys.stdout):
+            return False
+    except BrokenPipeError:
+        pass
+    devnull = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(devnull, sys.stdout.fileno())
+    os.close(devnull)
+    return True
+
+
+def _reader_left(stream) -> bool:
+    import select
+
+    if not hasattr(select, "poll"):  # pragma: no cover - windows
+        return False
+    try:
+        p = select.poll()
+        p.register(stream.fileno(), 0)  # POLLERR is always reported
+        return any(event & select.POLLERR for _, event in p.poll(0))
+    except (OSError, ValueError):  # a stream without a file (a test, an embedding program)
+        return False
 
 
 @contextlib.contextmanager

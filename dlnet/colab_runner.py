@@ -155,7 +155,14 @@ def _train_on_session(
     save(stage="fetch")
     say("fetching the results")
     poller.join()  # its last download may still run: an older file must not replace the last one
-    _download(name, "/content/trial_out/metrics.jsonl", d / "metrics.jsonl")
+    metrics = d / "metrics.jsonl"
+    get = partial(_download, name, "/content/trial_out/metrics.jsonl", metrics)
+    # the poller had some of it: the rest exists (a train.py that writes no metrics never gives any)
+    if not _try(get, 3 if code == 0 else 1) and code == 0 and metrics.exists():
+        say(
+            "could not fetch the last epochs of metrics.jsonl: the scores here are not the final ones; train again"
+        )
+        code = 5
     _download(name, "/content/trial_out/last.pt", d / "last.pt")
     if code == 0:
         for f in saved:

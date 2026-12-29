@@ -1,5 +1,5 @@
 import { api } from "../api.js";
-import { head, toast } from "../components.js";
+import { copy, head, toast } from "../components.js";
 import { h, put, reload, statusEl, t } from "../core.js";
 
 /** The server URL opened on `folder` (the folder an example was opened into), or as it is. */
@@ -69,6 +69,18 @@ export async function viewEditor(main, rest, params = {}) {
     }
   }
   statusLine.append(info, actions);
+  if (st.password) {  // code-server asks for it on its own login page; it is in no URL
+    const shown = h("span", { class: "mono" }, "•".repeat(16));
+    const show = h("button", { type: "button", class: "chip", "aria-pressed": "false", onclick: () => {
+      const on = show.getAttribute("aria-pressed") !== "true";
+      show.setAttribute("aria-pressed", String(on));
+      show.textContent = on ? t("ai.hide") : t("ai.show");
+      shown.textContent = on ? st.password : "•".repeat(16);
+    } }, t("ai.show"));
+    statusLine.append(h("div", { class: "row" }, h("span", { class: "muted" }, t("editor.password")), shown, show,
+      h("button", { type: "button", class: "chip", onclick: () => copy(st.password) }, t("common.copy")),
+      h("span", { class: "hint" }, t("editor.password_hint"))));
+  }
 
   let body;
   if (st.running && st.url) {

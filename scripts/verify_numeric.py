@@ -370,6 +370,14 @@ def main():
         ),
         {"op": "fused_mbconv", "out": 64, "expand": 4, "k": 3, "s": 1, "se": 0, "act": "swish"},
     )
+    for o, s in ((64, 1), (96, 1), (96, 2)):  # expand 1: one convolution, residual for 64 s1
+        tv(
+            f"efficientnet FusedMBConv e1 64->{o} s{s}",
+            efficientnet.FusedMBConv(
+                efficientnet.FusedMBConvConfig(1, 3, s, 64, o, 1), 0.0, nn.BatchNorm2d
+            ),
+            {"op": "fused_mbconv", "out": o, "expand": 1, "k": 3, "s": s, "se": 0, "act": "swish"},
+        )
     tv(
         "shufflenetv2 unit s2",
         shufflenetv2.InvertedResidual(64, 128, 2),
@@ -401,6 +409,12 @@ def main():
         "mobilenetv3 InvertedResidual e4 HS se (default BN eps; torchvision uses 1e-3)",
         V3Block(cfg3, nn.BatchNorm2d),
         {"op": "mbconv", "out": 64, "expand": 4, "k": 3, "s": 1, "se": 1, "act": "hswish"},
+    )
+    tv(
+        "mobilenetv3 InvertedResidual 24 e3 HS se (squeeze width _make_divisible(18, 8) = 24)",
+        V3Block(InvertedResidualConfig(24, 3, 72, 24, True, "HS", 1, 1, 1.0), nn.BatchNorm2d),
+        {"op": "mbconv", "out": 24, "expand": 3, "k": 3, "s": 1, "se": 1, "act": "hswish"},
+        (24, 16, 16),
     )
     rb = regnet.ResBottleneckBlock(
         64, 128, 2, nn.BatchNorm2d, nn.ReLU, group_width=8, bottleneck_multiplier=1.0, se_ratio=0.25
