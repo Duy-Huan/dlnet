@@ -25,6 +25,7 @@ import numpy as np
 import torch
 
 from . import cli_util, jsonsafe, manifest
+from .array_data import layout_note
 from .cli_util import (
     BUDGET_HELP,
     EXIT_DATA,
@@ -171,8 +172,11 @@ def _run(args) -> int:
     data = _data(args.data, args.x_key, args.seed)
     n_tr, c, size, width = data["train"].shape
     if size != width:
+        fix = (
+            layout_note({"kind": "image", "shape": (c, size, width)}) or "crop, pad or resize them"
+        )
         raise CliError(f"{args.data}: images of {size} x {width}; `dlnet gan` needs square images "
-                       "(crop, pad or resize them)", EXIT_DATA, error_id="E-GAN-SIZE")  # fmt: skip
+                       f"({fix})", EXIT_DATA, error_id="E-GAN-SIZE")  # fmt: skip
     print(
         f"[gan] images {tuple(data['train'].shape[1:])}  train/val/test = {n_tr}/{len(data['val'])}/{len(data['test'])}"
     )

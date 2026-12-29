@@ -15463,6 +15463,9 @@ def test_bug_287_gan_refuses_images_that_are_not_square(tmp_path):
     with pytest.raises(CliError, match=r"16 x 8.*square") as e:
         cli.main(argv)
     assert e.value.error_id == "E-GAN-SIZE" and not (tmp_path / "o").exists()
+    _gan_file(tmp_path / "d.npz", (40, 1, 16, 16))  # square, but in the order of PyTorch
+    with pytest.raises(CliError, match=r"save X.transpose\(0, 2, 3, 1\)"):
+        cli.main(argv)
     _gan_file(tmp_path / "d.npz", (40, 16, 16, 1))
     assert cli.main(argv) == 0
 
