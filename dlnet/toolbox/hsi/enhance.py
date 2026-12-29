@@ -12,7 +12,8 @@ _BAND_METHODS = ("variance", "mutual_info")
 
 
 def _mutual_information(x: np.ndarray, classes: np.ndarray, n_classes: int, n_bins: int) -> float:
-    """Mutual information (nats) between ``x`` binned into equal-width bins and class ids."""
+    """Mutual information (nats) between ``x`` binned into equal-width bins and class ids
+    (over the finite pixels)."""
     finite = np.isfinite(x)
     x = x[finite]
     classes = classes[finite]
@@ -43,7 +44,8 @@ def band_selection(
 
     ``method="variance"`` scores each band by its variance over all pixels (unsupervised band
     prioritization). ``method="mutual_info"`` scores each band by the mutual information (nats)
-    between its ``n_bins``-bin histogram and the ``[H, W]`` integer ``labels``.
+    between its ``n_bins``-bin histogram and the ``[H, W]`` integer ``labels``. Pixels that are not
+    finite in a band are left out of its score.
 
     Returns ``(indices [n_bands] int64 ascending, scores [B])``.
 
@@ -64,7 +66,8 @@ def band_selection(
         raise ValueError(f"method must be one of {_BAND_METHODS}, got {method!r}")
     flat = arr.reshape(-1, b)
     if method == "variance":
-        scores = flat.var(axis=0)
+        finite = np.isfinite(flat)  # one NaN pixel must not decide the rank of a band
+        scores = np.array([flat[finite[:, i], i].var() if finite[:, i].any() else 0.0 for i in range(b)])
     else:
         if labels is None or np.shape(labels) != (h, w):
             raise ValueError(f"mutual_info needs labels with shape ({h}, {w})")

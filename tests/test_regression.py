@@ -9700,31 +9700,74 @@ def test_bug_121_to_125_lora_zoo_and_paper_import():
 # --------------------------- BUG-199..217: Paper import, vendor, toolbox & figures
 
 
-def test_bug_199_fcls_satisfies_kkt_against_scipy():
-    """Was: hsi.fcls greedily dropped active variables without KKT re-entry, giving suboptimal abundances."""
-    from scipy.optimize import minimize
+def _fcls_problems():
+    """Random unmixing problems: independent, nearly collinear and too many endmembers."""
+    rng = np.random.default_rng(199)
+    for i in range(300):
+        p, b = int(rng.integers(1, 7)), int(rng.integers(3, 12))
+        em = rng.uniform(0.0, 1.0, size=(p, b))
+        if i % 3 == 1 and p > 2:  # one endmember almost on the line between two others
+            em[1] = 0.5 * em[0] + 0.5 * em[2] + 10.0 ** -rng.integers(2, 7) * rng.normal(size=b)
+        if i % 10 == 2 and p > 1:
+            em[-1] = em[0]  # twice the same spectrum
+        yield em, rng.uniform(-0.2, 1.4, size=b)
+
+
+def test_bug_199_fcls_is_the_constrained_optimum():
+    """Was: hsi.fcls removed the most negative endmember and never let it back in, so 1 of 10
+    scenes got abundances that are not the least-squares solution."""
+    from itertools import combinations
+
+    from scipy.optimize import nnls
 
     from dlnet.toolbox import hsi
 
-    rng = np.random.default_rng(121)
-    em = rng.uniform(0.0, 1.0, size=(5, 8))
-    em[1] = 0.7 * em[0] + 0.3 * rng.uniform(0.0, 1.0, size=8)
-    em[2] = 0.5 * em[0] + 0.5 * em[3] + 0.05 * rng.normal(size=8)
-    y = rng.uniform(0.0, 1.5, size=(1, 1, 8))
+    def loss(em, a, y):
+        return float(np.sum((em.T @ a - y) ** 2))
 
-    got = hsi.fcls(y, em)[0, 0]
-    loss_got = float(np.sum((em.T @ got - y[0, 0]) ** 2))
-    sol = minimize(
-        lambda a: float(np.sum((em.T @ a - y[0, 0]) ** 2)),
-        np.full(5, 0.2),
-        jac=lambda a: 2.0 * (em @ (em.T @ a - y[0, 0])),
-        bounds=[(0.0, 1.0)] * 5,
-        constraints={"type": "eq", "fun": lambda a: np.sum(a) - 1.0, "jac": lambda a: np.ones(5)},
-        method="SLSQP",
-        options={"ftol": 1e-14, "maxiter": 500},
-    )
-    assert loss_got <= float(sol.fun) + 1e-6
-    assert np.all(got >= -1e-12) and abs(float(got.sum()) - 1.0) < 1e-9
+    for em, y in _fcls_problems():
+        p = em.shape[0]
+        a = hsi.fcls(y[None, None], em)[0, 0]
+        assert a.min() >= 0.0 and abs(a.sum() - 1.0) < 1e-9
+        got = loss(em, a, y)
+        # exact reference: the best feasible least-squares solution over every support
+        best = np.inf
+        for size in range(1, p + 1):
+            for sup in combinations(range(p), size):
+                d = (em[list(sup[1:])] - em[sup[0]]).T
+                w = np.linalg.lstsq(d, y - em[sup[0]], rcond=None)[0]
+                full = np.zeros(p)
+                full[list(sup)] = [1.0 - w.sum(), *w]
+                if full.min() >= 0.0:
+                    best = min(best, loss(em, full, y))
+        assert got <= best * (1 + 1e-9) + 1e-12, (em, y)
+        # scipy: NNLS with the sum constraint as a heavy extra row (Heinz & Chang 2001, eq. 13-14)
+        heavy = 1e4
+        ref = nnls(np.vstack([em.T, np.full((1, p), heavy)]), np.append(y, heavy))[0]
+        assert abs(got - loss(em, ref / ref.sum(), y)) < 1e-5
+        # KKT: no endmember outside the support would lower the residual
+        grad = em @ (em.T @ a - y)
+        assert np.all(grad >= a @ grad - 1e-9)
+
+
+def test_bug_199_fcls_does_not_depend_on_the_unit_and_keeps_easy_pixels():
+    """Was: the thresholds of hsi.fcls were absolute, so digital numbers and reflectance differed."""
+    from dlnet.toolbox import hsi
+
+    rng = np.random.default_rng(0)
+    em = rng.uniform(size=(5, 20))
+    cube = rng.uniform(size=(6, 7, 20))
+    ref = hsi.fcls(cube, em)
+    assert (ref == 0.0).any() and (ref > 0.0).sum(axis=2).max() > 1
+    for unit in (1e-4, 1e4):
+        assert np.allclose(hsi.fcls(cube * unit, em * unit), ref, atol=1e-8)
+    truth = rng.dirichlet(np.ones(5), size=(4, 4))  # a noiseless mixture is recovered
+    assert np.allclose(hsi.fcls(truth @ em, em), truth, atol=1e-10)
+    cube[1, 2, 3] = np.nan  # a no-data pixel is NaN and does not touch the others
+    got = hsi.fcls(cube, em)
+    assert np.isnan(got[1, 2]).all() and np.isfinite(got).all(axis=2).sum() == 6 * 7 - 1
+    got[1, 2] = ref[1, 2]
+    assert np.allclose(got, ref)
 
 
 def test_bug_200_paper_import_preserves_or_refuses_op_args():
@@ -9860,24 +9903,42 @@ def test_bug_201_paper_import_refuses_paired_list_indexing():
     assert rebuild_check(SingleListIndexNet().eval(), "seq", [8, 8], classes=4)["level"] == "B"
 
 
-def test_bug_202_nfindr_relative_scale_and_degenerate_init():
-    """Was: hsi.nfindr used an absolute 1e-12 determinant threshold and stalled on degenerate initial simplices."""
+def test_bug_202_nfindr_does_not_depend_on_the_unit_of_the_cube():
+    """Was: hsi.nfindr accepted a larger simplex only when its volume grew by 1e-12, an absolute
+    number: with small reflectances or many endmembers it returned its random start."""
     from dlnet.toolbox import hsi
 
-    rng = np.random.default_rng(0)
-    em_true = np.eye(6, 8) * 1e-3
-    weights = rng.dirichlet(np.ones(6), size=(10, 10))
-    for i in range(6):
-        weights[0, i] = np.eye(6)[i]
-    cube_small = weights @ em_true
-    _, coords_small = hsi.nfindr(cube_small, n_endmembers=6, seed=0)
-    assert sum(1 for r, c in coords_small if r == 0 and c < 6) == 6
+    def pure_found(scales, p, seed):
+        rng = np.random.default_rng(seed)
+        weights = rng.dirichlet(np.ones(p), size=(12, 12))
+        weights[0, :p] = np.eye(p)
+        cube = weights @ (np.eye(p, p + 2) * scales[:, None])
+        em, coords = hsi.nfindr(cube, n_endmembers=p, seed=seed)
+        assert np.array_equal(em, cube[coords[:, 0], coords[:, 1]])
+        return coords.tolist(), int(sum(r == 0 and c < p for r, c in coords))
 
-    bg_cube = np.zeros((10, 10, 8))
-    for i in range(4):
-        bg_cube[0, i] = np.eye(4, 8)[i]
-    _, coords_bg = hsi.nfindr(bg_cube, n_endmembers=4, seed=0)
-    assert sum(1 for r, c in coords_bg if r == 0 and c < 4) == 4
+    for p in (6, 12):
+        ref = pure_found(np.ones(p), p, 0)
+        assert ref[1] == p
+        for unit in (1e-5, 1e-3, 1e4):
+            assert pure_found(np.full(p, unit), p, 0) == ref
+    # strong and weak materials together: every axis has its own scale
+    assert pure_found(np.logspace(0, -4, 8), 8, 0)[1] == 8
+
+
+def test_bug_202_nfindr_starts_again_when_the_random_pixels_span_no_volume():
+    """Was: with a repeated background spectrum every cofactor of the start was 0 and hsi.nfindr
+    returned 0 of 4 pure pixels."""
+    from dlnet.toolbox import hsi
+
+    cube = np.zeros((10, 10, 8))
+    cube[0, :4] = np.eye(4, 8)
+    for seed in range(5):
+        _, coords = hsi.nfindr(cube, n_endmembers=4, seed=seed)
+        assert sorted(coords.tolist()) == [[0, 0], [0, 1], [0, 2], [0, 3]]
+    # a scene with fewer materials than asked for has no simplex: p different pixels, as before
+    _, coords = hsi.nfindr(np.ones((5, 5, 8)), n_endmembers=4, seed=0)
+    assert len({tuple(c) for c in coords.tolist()}) == 4
 
 
 def test_bug_203_paper_build_static_node_and_sidecar_standalone(tmp_path):
@@ -10195,6 +10256,20 @@ def test_bug_212_plot_diagnostics_ndarray_float32_and_ref_none(tmp_path):
     ET.fromstring(plot.roc_curve(y_true, y_prob).svg)
     ET.fromstring(plot.pr_curve(y_true, y_prob).svg)
     ET.fromstring(plot.calibration_curve(y_true, y_prob).svg)
+    same = plot.roc_curve(y_true.tolist(), y_prob.astype(float).tolist())  # lists: as before
+    assert plot.roc_curve(y_true, y_prob).data() == same.data()
+    assert plot.confusion_matrix(y_true, y_pred).data() == plot.confusion_matrix(
+        y_true.tolist(), y_pred.tolist()
+    ).data()
+    big = np.array([255, 3], dtype=np.uint8)  # 255 + 1 does not fit in uint8
+    assert plot.confusion_matrix(big, big).data()
+    scores = np.array([0.8, 0.9], dtype=np.float32)  # the plots over seeds and epochs too
+    ET.fromstring(plot.seed_variance({"mlp": scores}).svg)
+    ET.fromstring(plot.learning_curves({"mlp": np.array([[1, 0.5], [2, 0.7]])}).svg)
+    ET.fromstring(plot.budget_vs_score({"mlp": np.array([[1, 0.5], [2, 0.7]])}).svg)
+    for bad in (np.array([]), []):
+        with pytest.raises(ValueError, match="non-zero length"):
+            plot.confusion_matrix(bad, bad)
 
     (tmp_path / "leaderboard.json").write_text(
         json.dumps(
@@ -10217,28 +10292,49 @@ def test_bug_212_plot_diagnostics_ndarray_float32_and_ref_none(tmp_path):
     ET.fromstring(plot.render_from_run("paired_difference", tmp_path).svg)
 
 
-def test_bug_213_hsi_resample_and_single_nan_handling():
-    """Was: resample_bands returned NaN on 1-band or distant Gaussian targets; single NaN zeroed colorize and mutual_info band_selection."""
+def test_bug_213_hsi_resample_one_band_and_far_targets():
+    """Was: hsi.resample_bands returned NaN for a cube of one band and for a Gaussian target far
+    from every source band (0 / 0)."""
     from dlnet.toolbox import hsi
 
-    one_band = np.full((2, 2, 1), 5.0)
-    assert np.allclose(hsi.resample_bands(one_band, [500.0], [500.0], method="linear"), 5.0)
-    assert np.allclose(
-        hsi.resample_bands(one_band, [500.0], [500.0], method="gaussian", fwhm=10.0), 5.0
+    one = np.arange(4.0).reshape(2, 2, 1)
+    assert np.array_equal(
+        hsi.resample_bands(one, [500.0], [400.0, 500.0]), np.repeat(one, 2, axis=2)
     )
-    far = hsi.resample_bands(
-        np.full((2, 2, 3), 5.0), [400.0, 500.0, 600.0], [2000.0], method="gaussian", fwhm=10.0
-    )
-    assert np.allclose(far, 5.0)
+    assert np.allclose(hsi.resample_bands(one, [500.0], [510.0], method="gaussian", fwhm=10.0), one)
+    with pytest.raises(ValueError, match="fwhm must be provided"):  # no spacing to derive it from
+        hsi.resample_bands(one, [500.0], [500.0], method="gaussian")
+    cube = np.random.default_rng(0).uniform(size=(2, 2, 3))
+    far = hsi.resample_bands(cube, [400.0, 500.0, 600.0], [2000.0], method="gaussian", fwhm=10.0)
+    assert np.allclose(far[..., 0], cube[..., 2])  # the nearest band
+    near = hsi.resample_bands(cube, [400.0, 500.0, 600.0], [450.0], method="gaussian")
+    sigma = 100.0 / (2 * np.sqrt(2 * np.log(2)))
+    w = np.exp(-0.5 * ((np.array([400.0, 500.0, 600.0]) - 450.0) / sigma) ** 2)
+    assert np.allclose(near[..., 0], cube @ w / w.sum())  # the usual case is unchanged
+
+
+def test_bug_213_hsi_one_nan_pixel_does_not_blank_a_band():
+    """Was: one NaN pixel made hsi.colorize black and gave a band score 0 (mutual information) or
+    NaN (variance) in hsi.band_selection."""
+    from dlnet.toolbox import hsi
 
     rng = np.random.default_rng(0)
     cube = rng.uniform(0.1, 1.0, size=(10, 10, 4))
     labels = (cube[:, :, 0] > 0.5).astype(int)
+    clean = cube.copy()
     cube[0, 0, :] = np.nan
-    rgb = hsi.colorize(cube)
-    assert float(np.nanmax(rgb)) > 0.5 and np.all(np.isfinite(rgb))
-    _, scores = hsi.band_selection(cube, 2, method="mutual_info", labels=labels)
-    assert scores[0] > 0.5
+    for stretch in (None, (2.0, 98.0)):
+        rgb = hsi.colorize(cube, stretch=stretch)
+        ref = hsi.colorize(clean, stretch=stretch)
+        assert np.all(rgb[0, 0] == 0.0) and np.abs(rgb - ref).reshape(-1, 3)[1:].max() < 0.05
+    for method in ("mutual_info", "variance"):
+        chosen, scores = hsi.band_selection(cube, 2, method=method, labels=labels)
+        ref_chosen, ref_scores = hsi.band_selection(clean, 2, method=method, labels=labels)
+        assert np.array_equal(chosen, ref_chosen) and np.allclose(scores, ref_scores, atol=0.03)
+        cube_dead = cube.copy()
+        cube_dead[..., 3] = np.nan  # a band without any data scores 0 and stays black
+        assert hsi.band_selection(cube_dead, 2, method=method, labels=labels)[1][3] == 0.0
+    assert hsi.colorize(cube_dead, bands=(0, 1, 3))[..., 2].max() == 0.0
 
 
 def test_bug_214_hsi_mnf_2x1_and_spectral_index_wl_validation():
@@ -10293,19 +10389,33 @@ def test_bug_216_vendor_check_ignores_function_local_names(tmp_path):
     assert any(p.code == "VENDOR_BROKEN_IMPORT" for p in probs)
 
 
-def test_bug_217_isodata_split_merge_uses_post_split_counts():
-    """Was: hsi.isodata indexed pre-split cluster counts during the post-split merge step, skewing merged centroids."""
+def test_bug_217_isodata_merge_weights_belong_to_the_merged_clusters():
+    """Was: after a split hsi.isodata merged with the cluster sizes from before the split (other
+    indices), so the merged centroid was not the mean of its pixels."""
     from dlnet.toolbox import hsi
 
     pts = np.zeros((100, 2))
     pts[:40, 0] = np.linspace(-0.8, 0.8, 40)
     pts[40:42] = [20.0, 0.0]
-    pts[42:] = [20.0, 5.0]
+    pts[42:] = [20.0, 9.0]
     pts[0], pts[85] = pts[85].copy(), pts[0].copy()
     cube = pts.reshape(10, 10, 2)
-    _, cen = hsi.isodata(
-        cube, n_clusters=3, max_iter=1, min_samples=2, split_std=0.3, merge_dist=6.0, seed=0
-    )
-    near_zero = [c for c in cen if abs(c[0]) < 5.0]
-    assert len(near_zero) == 1 and abs(float(near_zero[0][0])) < 1e-6
+    kw = {"n_clusters": 3, "min_samples": 2, "split_std": 0.3, "merge_dist": 6.0, "seed": 0}
+    # iteration 1 splits the wide cluster; its halves are merged only after a new assignment
+    _, cen = hsi.isodata(cube, max_iter=1, **kw)
+    std = np.linspace(-0.8, 0.8, 40).std()
+    assert np.allclose(sorted(c[0] for c in cen if c[0] < 5), [-std, std])
+    _, cen = hsi.isodata(cube, max_iter=2, **kw)
+    assert sorted(np.round(cen, 9).tolist()) == [[0.0, 0.0], [20.0, 0.0], [20.0, 9.0]]
 
+
+def test_bug_217_isodata_merged_centroid_is_the_mean_of_its_pixels():
+    """Was: see above; without a split the merge was right and must stay so."""
+    from dlnet.toolbox import hsi
+
+    rng = np.random.default_rng(1)
+    pts = np.concatenate([rng.normal([0, 0], 0.1, (30, 2)), rng.normal([2, 0], 0.1, (10, 2)),
+                          rng.normal([50, 0], 0.1, (24, 2))])  # fmt: skip
+    labels, cen = hsi.isodata(pts.reshape(8, 8, 2), n_clusters=3, merge_dist=5.0, seed=0)
+    assert len(cen) == 2 and np.bincount(labels.ravel()).tolist() in ([24, 40], [40, 24])
+    assert np.allclose(sorted(cen[:, 0]), [pts[:40, 0].mean(), pts[40:, 0].mean()])

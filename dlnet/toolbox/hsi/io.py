@@ -198,10 +198,13 @@ def colorize(
     out = np.zeros((arr.shape[0], arr.shape[1], 3), dtype=np.float32)
     for ch, b in enumerate(idx):
         plane = arr[:, :, b]
+        valid = plane[np.isfinite(plane)]  # no-data pixels (NaN) do not count, and stay black
+        if valid.size == 0:
+            continue
         if stretch is None:
-            lo, hi = float(np.nanmin(plane)), float(np.nanmax(plane))
+            lo, hi = float(valid.min()), float(valid.max())
         else:
-            lo, hi = (float(v) for v in np.nanpercentile(plane, [lo_p, hi_p]))
+            lo, hi = (float(v) for v in np.percentile(valid, [lo_p, hi_p]))
         if hi > lo:
             scaled = np.clip((plane - lo) / (hi - lo), 0.0, 1.0)
             out[:, :, ch] = np.nan_to_num(scaled, nan=0.0).astype(np.float32)
@@ -282,7 +285,7 @@ def resample_bands(
     h, w, _ = arr.shape
     flat = arr.reshape(-1, arr.shape[2])
     if method == "linear":
-        if src.shape[0] == 1:
+        if src.shape[0] == 1:  # one point: constant, like the ends of the range below
             return np.broadcast_to(arr, (h, w, dst.shape[0])).copy()
         # Vectorized linear interpolation along the spectral axis
         idx = np.clip(np.searchsorted(src, dst) - 1, 0, src.shape[0] - 2)
@@ -303,7 +306,7 @@ def resample_bands(
     sigma = width / (2.0 * math.sqrt(2.0 * math.log(2.0)))
     diff = src[None, :] - dst[:, None]
     log_w = -0.5 * (diff / sigma) ** 2
-    log_w -= np.max(log_w, axis=1, keepdims=True)
+    log_w -= np.max(log_w, axis=1, keepdims=True)  # a target far from every band: 0 / 0 otherwise
     weights = np.exp(log_w)
     weights /= weights.sum(axis=1, keepdims=True)
     return (flat @ weights.T).reshape(h, w, dst.shape[0])

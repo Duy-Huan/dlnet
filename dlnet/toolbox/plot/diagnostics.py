@@ -14,8 +14,8 @@ Functions:
 
 from __future__ import annotations
 
-from bisect import bisect_left, bisect_right
 import numbers
+from bisect import bisect_left, bisect_right
 from typing import Any
 
 from .core import (
@@ -43,7 +43,7 @@ def _build_confusion(
         k = len(labels)
         names = [str(lb) for lb in labels]
     else:
-        k = max(max(y_true), max(y_pred)) + 1
+        k = int(max(max(y_true), max(y_pred))) + 1
         names = [str(i) for i in range(k)]
     mat = [[0] * k for _ in range(k)]
     for t, p in zip(y_true, y_pred, strict=True):
