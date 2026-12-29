@@ -150,8 +150,9 @@ class Workspace:
     # packages whose train.py / predict.py the service executes, so a client able to write there
     # could run its own code as the server user. models/ holds the networks of the user (plain PyTorch
     # files `dlnet benchmark` runs): the user puts them there, a client cannot.
+    # `lab`: the Colab limits and the record of promoted weights (BUG-325)
     WRITE_PROTECTED = ("jobs", "runs", "trials", "sweeps", "studies", "benchmarks", "models",
-                       "chats", "novelty", "packs")  # fmt: skip
+                       "chats", "novelty", "packs", "lab")  # fmt: skip
     # hidden files and folders hold what runs by itself: the torch DLNet imports (`.env`), the hooks of
     # git and of an agent CLI (`.git`, `.claude`), the experiments' registry (`.dlnet`). A client may
     # write only these, and the worktree of an experiment (`.dlnet/worktrees/E012/...`).
@@ -174,8 +175,10 @@ class Workspace:
         if not self.sandbox or full == self.root:
             return False
         parts = self._parts(full)
-        if parts[0] in self.WRITE_PROTECTED:
-            return True
+        if parts[0] in self.WRITE_PROTECTED or self.private(full):
+            return (
+                True  # a private file is a setting of the person too: where MLflow sends the runs
+            )
         for i, p in enumerate(parts):
             in_worktree = (
                 p == ".dlnet" and parts[i + 1 : i + 2] == ("worktrees",) and parts[i + 3 :]
@@ -190,8 +193,8 @@ class Workspace:
         if self.write_protected(full):
             raise ServiceError(
                 f"{self.rel(full)} cannot be written by a client: "
-                f"{', '.join(d + '/' for d in self.WRITE_PROTECTED)} are written by the service only and "
-                "hidden folders (.git, .env) hold what runs by itself; put your data in data/",
+                f"{', '.join(d + '/' for d in self.WRITE_PROTECTED)} are written by the service only, mlflow.json is "
+                "a setting of the person and hidden folders (.git, .env) hold what runs by itself; put your data in data/",
                 error_id="E-PATH-REFUSED",
             )
 

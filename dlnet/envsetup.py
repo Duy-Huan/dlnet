@@ -64,9 +64,9 @@ def _run(cmd: list[str], timeout: float = 30, env: dict | None = None) -> tuple[
             errors="replace",
             timeout=timeout,
             env=cli_util.child_env() if env is None else env,
-            # a neutral folder, never the workspace: a `torch.py` a client planted there must not be
+            # never the workspace or the temporary folder: a `torch.py` planted there must not be
             # imported by a `python -c` probe (BUG-324); no probe depends on the working directory
-            cwd=tempfile.gettempdir(),
+            cwd=Path(sys.executable).anchor or os.sep,
             check=False,
         )
     except FileNotFoundError:
@@ -186,16 +186,11 @@ def _python_c(code: str, python: str | None = None):
     (`sys.executable` is `dlnet` itself: `dlnet -c` is a usage error, BUG-025), so there the code
     goes to a temporary file that `run-script` runs with the bundled interpreter. `python` is a real
     interpreter (the GPU environment's): `-c` works there."""
-    # -P: never put the current folder on sys.path, so a `torch.py` / `sitecustomize.py` a client
-    # wrote in the server's working directory (the workspace) is not imported (BUG-324). The probes
-    # also run from a folder no client can write (`cwd` of `_run`); -P needs the server's own
-    # interpreter, so the external `python` relies on that cwd.
-    guard = ["-P"] if sys.version_info >= (3, 11) else []
     if python:
         yield [python, "-c", code]
         return
     if not getattr(sys, "frozen", False):
-        yield [sys.executable, *guard, "-c", code]
+        yield [sys.executable, "-c", code]
         return
     with tempfile.TemporaryDirectory(prefix="dlnet-env-") as tmp:
         script = Path(tmp) / "probe.py"

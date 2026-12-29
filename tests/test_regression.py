@@ -17915,3 +17915,43 @@ def test_bug_324_pack_verify_probes_ignore_a_planted_module(tmp_path, monkeypatc
     pack_verify.probe_env("cpu")
     pack_verify._no_dlnet()
     assert not marker.exists(), "a module planted in the run's cwd was imported"
+
+
+@pytest.mark.parametrize("name", ["mlflow.json", "lab/colab.json", "lab/promoted.json"])
+def test_bug_325_a_client_does_not_write_the_settings_of_the_workspace(name, pk_hostile):
+    """Was: `mlflow.json` was closed for reading only, so a client could send the metrics and the files
+    of every training to a server of its choice, and raise the limits of Colab in `lab/`."""
+    svc, _ = pk_hostile
+    with pytest.raises(service.ServiceError, match="cannot be written by a client"):
+        svc.tool_write_file({"path": name, "text": "{}"}, None, None)
+    assert not (svc.ws.root / name).exists()
+
+
+def test_bug_326_run_all_imports_nothing_from_the_examples_folder(tmp_path):
+    """Was: Run all of the dashboard started `examples/run_all.py`; Python puts the folder of a script
+    first on its path, so `examples/random.py` written by an MCP client ran."""
+    import subprocess
+    from types import SimpleNamespace
+
+    from dlnet import ui_examples
+
+    marker = tmp_path / "marker"
+    app = SimpleNamespace(ws=service.Workspace(tmp_path / "ws"))
+    for module in ("random", "json", "dlnet"):
+        _pk_put(
+            tmp_path / "ws" / "examples" / f"{module}.py", f"open({str(marker)!r}, 'w').close()\n"
+        )
+    script = ui_examples._runner_script(app)
+    assert app.ws.write_protected(script)
+    subprocess.run([*service.package_python(), str(script), "--help"], cwd=tmp_path, check=False,
+                   capture_output=True, env={**os.environ, "PYTHONPATH": str(Path(service.__file__).parents[1])})  # fmt: skip
+    assert not marker.exists(), "a module of the client was imported"
+
+
+def test_bug_324_probes_start_in_a_folder_nobody_writes(monkeypatch):
+    """Was (first fix of BUG-324): the probes ran in the temporary folder, where every user of the
+    computer can put a `torch.py`; the python of the GPU environment gets no `-P`."""
+    from dlnet import envsetup
+
+    code, out = envsetup._run([sys.executable, "-c", "import os; print(os.getcwd())"])
+    assert code == 0 and Path(out.strip()) == Path(Path.cwd().anchor)

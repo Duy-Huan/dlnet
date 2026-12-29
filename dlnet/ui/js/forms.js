@@ -78,7 +78,7 @@ export function budgetSeconds(text) {
 }
 
 /* The folders DLNet writes itself or keeps for code (Workspace.WRITE_PROTECTED): never offered as data. */
-export const OWN_FOLDERS = ["jobs", "runs", "trials", "sweeps", "studies", "benchmarks", "models", "chats", "novelty", "packs"];
+export const OWN_FOLDERS = ["jobs", "runs", "trials", "sweeps", "studies", "benchmarks", "models", "chats", "novelty", "packs", "lab"];
 
 /** The files a form may offer: data/ first and asked for on its own (a workspace full of runs fills the
  * listing before "data" comes), then the files the user put anywhere else in the workspace. */

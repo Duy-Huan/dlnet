@@ -1165,6 +1165,14 @@ SPEC: dict[str, tuple[str, object]] = {
         "reason",
         "found by the 2.19.1 bug hunt in dlnet/gitops/repo.py, dlnet/exp/mergetree.py, dlnet/project/runinfo.py; no row on the installed product covers it yet, unit test in test_regression.py",
     ),
+    "BUG-325": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/service.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-326": (
+        "reason",
+        "found by the 2.19.1 bug hunt in dlnet/ui_examples.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
     "BUG-058": ("rows", ["S8"]),
 }
 

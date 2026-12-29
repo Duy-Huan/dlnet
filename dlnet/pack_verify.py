@@ -700,7 +700,9 @@ def probe_env(device: str) -> dict:
     proc = subprocess.run(
         [sys.executable, *_PATH_GUARD, "-c", code, device],
         env=child_env(),
-        cwd=tempfile.gettempdir(),  # not the workspace: a planted torch.py must not be imported (BUG-324)
+        cwd=Path(
+            sys.executable
+        ).anchor,  # nobody plants a torch.py there, unlike the workspace (BUG-324)
         capture_output=True,
         text=True,
         errors="replace",
@@ -863,7 +865,7 @@ def _no_dlnet() -> bool:
         return False
     proc = subprocess.run(
         [sys.executable, *_PATH_GUARD, "-c", "import dlnet"],
-        cwd=tempfile.gettempdir(),
+        cwd=Path(sys.executable).anchor,
         capture_output=True,
         check=False,
     )  # BUG-324

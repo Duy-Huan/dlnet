@@ -138,8 +138,9 @@ _RUNNER = "import sys\nfrom dlnet.example_runall import main\nsys.exit(main(sys.
 
 def _runner_script(app: Any) -> Path:
     """The entry point of Run all as a file: the frozen program has no `python -c`, but its
-    `run-script` command runs a file (see `service.package_python`)."""
-    path = app.ws.root / "examples" / "run_all.py"
+    `run-script` command runs a file (see `service.package_python`). It is in `jobs/`: Python imports
+    from the folder of a script first, and an MCP client can write into `examples/` (BUG-326)."""
+    path = app.ws.root / "jobs" / "run_all.py"
     if not path.is_file() or path.read_text(encoding="utf-8") != _RUNNER:
         write_private(path, _RUNNER)
     return path
