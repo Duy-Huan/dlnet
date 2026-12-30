@@ -408,6 +408,9 @@ def _start(run: _Run) -> None:
     )
     export.check_out_dir(args.out)  # fail before spending the budget, not after
     run.cache = None if args.no_cache else search.RunCache(Path(args.out) / export.CACHE_NAME)
+    from . import importers
+
+    importers.resolve_args(args, log_fn=log)
     run.plugin = (
         plugins.route(args.data) if args.plugin == "auto" else plugins.get_plugin(args.plugin)
     )

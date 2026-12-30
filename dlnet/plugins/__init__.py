@@ -289,8 +289,8 @@ def route(path: str) -> DomainPlugin:
             hint = (f"{what} Arrays in the file: {', '.join(shapes)}. Name them "
                         "X and y (or pass --x-key/--y-key with --plugin image_classification / timeseries / "
                         "image_segmentation), and check that X and y have one row per sample.")  # fmt: skip
-        raise CliError(
-            f"cannot tell the data type of {path!r}; pass --plugin {sorted(_registry())}.{hint}",
-            error_id="E-PLUGIN-UNDETECTED",
-        )
+        from .. import importers
+
+        msg = importers.undetected_message(path)
+        raise CliError(f"{msg}{hint}", error_id="E-PLUGIN-UNDETECTED")
     return get_plugin(scored[0][1])

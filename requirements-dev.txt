@@ -6,3 +6,9 @@ PyYAML==6.0.3
 coverage==7.17.2
 mypy==2.4.1
 types-PyYAML==6.0.12.20261206
+Pillow==13.0.0
+openpyxl==3.1.5
+pyarrow==27.0.0
+tifffile==2026.12.12
+h5py==3.16.0
+nibabel==5.5.0

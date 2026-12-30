@@ -6,6 +6,24 @@ tools: dlnet_profile, dlnet_files, dlnet_write_file, dlnet_candidates, dlnet_fet
 ---
 # Pick the data and the plugin
 
+## I have ... -> run ...
+
+`dlnet import PATH [--check]` inspects and converts real-world folders and sensor/tabular files into the `.npz` / `.csv` files below (plus `FILE.origin.json`). `dlnet design --data PATH` accepts the same paths directly and caches the import in the workspace.
+
+| I have ... | Run ... |
+|---|---|
+| Class folders of images (`photos/cat/*.png`) | `dlnet import photos/` or `dlnet design --data photos/` |
+| Paired `images/` + `masks/` folders | `dlnet import seg/ --as image_segmentation` |
+| Unlabelled image folder | `dlnet import frames/ --as image_reconstruction` |
+| Images + CSV of file name and label/number | `dlnet import folder/ --as image_classification --target label` |
+| WAV class folders (8/16/24/32-bit) | `dlnet import wavs/ --as audio` (`--sample-rate` for mixed rates) |
+| Excel (`.xlsx`) or Parquet (`.parquet`) | `dlnet import table.xlsx` or `dlnet design --data table.parquet --target y` |
+| CSV with free text (`text, label`) | `dlnet design --data reviews.csv --plugin text` |
+| CSV with a date column (`date, store, sales`) | `dlnet design --data sales.csv --target sales --time date` or `dlnet import sales.csv --as forecasting --time date --series store --target sales` |
+| ENVI (`.dat`+`.hdr`), GeoTIFF (`.tif`) | `dlnet import scene.dat` / `dlnet import scene.tif` |
+| HDF5 / HE5 / MATLAB 7.3 (`.h5`, `.he5`, `.mat`) | `dlnet import data.he5 --key <dataset>` |
+| NIfTI 3D volumes (`.nii.gz` folders or CSV) | `dlnet import scans/ --as volume` |
+
 `dlnet plugins` prints the live table; `dlnet_profile` reports which plugin recognised a file. Force one with `--plugin <name>` (`plugin` in the tools) when the router cannot tell (`E-PLUGIN-UNDETECTED`).
 
 | Data | Plugin | File and arrays | The split keeps whole |

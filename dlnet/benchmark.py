@@ -165,6 +165,9 @@ class Benchmarks(study.Studies):
         files = [bm.parse_ref(m, self.ws.root) for m in models]
         args = bm.parse_model_args(model_args, [n for _, n in files])
         data_path = self.ws.path(data, must_exist=True)
+        from . import importers
+
+        data_path = importers.resolve_path(data_path, workspace=self.ws.root, options=hparams)
         hp = {k: v for k, v in (hparams or {}).items() if k in HP_KEYS and v not in (None, "")}
         out = []
         with tempfile.TemporaryDirectory(prefix="dlnet-bench-check-") as tmp:
@@ -190,6 +193,9 @@ class Benchmarks(study.Studies):
                 "--model FILE.py:Name is needed (print a working file with --template tabular|image|series|hsi)"
             )
         data_path = self.ws.path(data, must_exist=True)
+        from . import importers
+
+        data_path = importers.resolve_path(data_path, workspace=self.ws.root, options=hparams)
         data_rel = self.ws.rel(data_path)
         digests = self._digests(data_rel, hparams or {})
         pkgs, classical = self.baselines(against, digests)

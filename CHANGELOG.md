@@ -6,7 +6,13 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Added
+- **Data importers (`dlnet import` and automatic workspace import in `design`, `plan`, `start`, `benchmark`, MCP tools and dashboard)**: read folders of images per class, paired image+mask folders, unlabelled image folders, images+CSV, WAV folders (8/16/24/32-bit PCM), Excel (`.xlsx`), Parquet (`.parquet`), text CSV, time-series CSV (`--time`, `--series`), ENVI (`.dat`+`.hdr`, pure NumPy memory-mapped, also in `dlnet.toolbox.hsi.read_cube`), GeoTIFF / multi-page TIFF, HDF5 / HE5 / MATLAB 7.3 (`--key`), and NIfTI volumes with `FILE.origin.json` provenance, RAM and symlink guards, pure-Python 8-bit PNG support, and optional `dlnet[import]` dependencies.
+- **Time-ordered tabular split (`--time COLUMN`)**: `TabularPlugin` sorts rows oldest-to-newest and splits 60/20/20 in time order with training-only scaling so future rows never leak into training.
+
 ### Fixed
+- **Passing a CSV with `--plugin text` or `--plugin forecasting` (BUG-332)** no longer falls into `np.load` with NumPy's unsafe `allow_pickle=True` advice; CSVs are imported cleanly or rejected with a plain `dlnet import` command.
+- **Tabular CSV with a date-like column (BUG-334)** no longer splits rows at random silently; DLNet warns about future-to-past leakage, names the `forecasting` command, and offers `--time COLUMN` for a time-ordered split.
 - **Two trainings or sweeps started in the same second (BUG-328)** no longer end in `FileExistsError` when they draw the same id (once in 65536 pairs); the second one gets another id.
 
 ## [2.19.2] - 2026-12-29

@@ -53,6 +53,32 @@ print a shell completion script (bash, zsh or fish)
 |---|---|---|---|
 | `shell` | yes |  | the shell to generate for (one of: bash, zsh, fish) |
 
+## `dlnet import`
+
+read folders of images, masks, WAV audio, Excel, Parquet, text/time-series CSV, ENVI, GeoTIFF, HDF5/HE5/MATLAB 7.3 or NIfTI into DLNet's native .npz/.csv with origin metadata
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `path` | yes |  | data file or folder to import |
+| `--as` |  | `auto` | force the target data kind (default: auto-detect from names and headers) (one of: auto, image_classification, image_segmentation, image_reconstruction, audio, tabular, text, forecasting, hsi, hsi_sr, volume) |
+| `-o`, `--out` |  |  | output .npz or .csv file (default: <name>_imported.npz or .csv in the current folder) |
+| `--check` |  |  | inspect the data and print what was understood without writing any file |
+| `--json` |  |  | print the import summary as JSON on stdout |
+| `--target` |  |  | label or target column (CSV, Excel, Parquet, images+CSV, NIfTI+CSV) |
+| `--text-col` |  |  | free-text column name for text CSV import |
+| `--document-col` |  |  | document id column for text CSV import (keeps documents whole) |
+| `--time` |  |  | date/time column name for forecasting CSV import |
+| `--series` |  |  | series identifier column for multi-series forecasting CSV (e.g. store) |
+| `--sheet` |  |  | Excel sheet name or 0-based index |
+| `--key` |  |  | dataset path inside HDF5 / HE5 / MATLAB 7.3 files |
+| `--gt` |  |  | ground-truth file for ENVI / GeoTIFF / HDF5 hyperspectral cubes |
+| `--gt-key` |  |  | ground-truth dataset path inside HDF5 / MATLAB 7.3 files |
+| `--size` |  |  | target image HxW (e.g. 64x64) or volume DxHxW (e.g. 32x32x32) |
+| `--resize-mode` |  | `resize` | how images or volumes of different sizes are aligned (default: resize) (one of: resize, crop) |
+| `--sample-rate` |  |  | target audio sample rate in Hz (resamples mixed WAV sample rates) |
+| `--duration` |  |  | target audio clip duration in seconds (pads shorter clips, truncates longer ones) |
+| `--max-ram-mb` |  |  | refuse to allocate more than this many MB of RAM (default: half of available RAM) |
+
 ## `dlnet selfcheck`
 
 verify the installation end to end (about 20 seconds; `doctor` is the richer check)
@@ -778,6 +804,7 @@ propose Top-K deep learning baselines for a dataset
 | `--paper-epochs` |  | `100` | epoch cap of --paper-recipe |
 | `-t`, `--target` |  |  | [tabular] target column (the label) |
 | `--task` |  | `auto` | [tabular] task kind (auto: from the label column); [hsi_sr] `fusion`: LR-HSI + simulated HR-MSI (one of: auto, classification, regression, multilabel, fusion) |
+| `--time` |  |  | [tabular] date/time column: sort oldest-to-newest and split 60/20/20 in time order (no future leakage); [forecasting] date/time column for CSV import |
 | `--gt` |  |  | [hsi] ground-truth file (omit if inside --data) |
 | `--cube-key` |  |  | [hsi] array name of the cube |
 | `--gt-key` |  |  | [hsi] array name of the ground truth |
@@ -797,6 +824,7 @@ propose Top-K deep learning baselines for a dataset
 | `--group-key` |  |  | [arrays] array naming the group (recording, patient, ...) of each sample: the split keeps every group whole |
 | `--lookback` |  | `48` | [forecasting] samples the model reads |
 | `--horizon` |  | `12` | [forecasting] samples it forecasts (also the gap between splits) |
+| `--series` |  |  | [forecasting] series identifier column when importing a multi-series CSV (e.g. store) |
 | `--max-len` |  | `128` | [text] characters (or token ids) kept per document; shorter ones are padded |
 
 ## `dlnet plan`
@@ -860,6 +888,7 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--paper-epochs` |  | `100` | epoch cap of --paper-recipe |
 | `-t`, `--target` |  |  | [tabular] target column (the label) |
 | `--task` |  | `auto` | [tabular] task kind (auto: from the label column); [hsi_sr] `fusion`: LR-HSI + simulated HR-MSI (one of: auto, classification, regression, multilabel, fusion) |
+| `--time` |  |  | [tabular] date/time column: sort oldest-to-newest and split 60/20/20 in time order (no future leakage); [forecasting] date/time column for CSV import |
 | `--gt` |  |  | [hsi] ground-truth file (omit if inside --data) |
 | `--cube-key` |  |  | [hsi] array name of the cube |
 | `--gt-key` |  |  | [hsi] array name of the ground truth |
@@ -879,6 +908,7 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--group-key` |  |  | [arrays] array naming the group (recording, patient, ...) of each sample: the split keeps every group whole |
 | `--lookback` |  | `48` | [forecasting] samples the model reads |
 | `--horizon` |  | `12` | [forecasting] samples it forecasts (also the gap between splits) |
+| `--series` |  |  | [forecasting] series identifier column when importing a multi-series CSV (e.g. store) |
 | `--max-len` |  | `128` | [text] characters (or token ids) kept per document; shorter ones are padded |
 | `--save` |  |  | also write the plan as JSON to this file |
 

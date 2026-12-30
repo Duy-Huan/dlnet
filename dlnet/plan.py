@@ -135,6 +135,9 @@ def make(args) -> dict:
 
     t_start = time.time()
     budget, mode = parse_budget_mode(args.budget)
+    from . import importers
+
+    importers.resolve_args(args, log_fn=cli.log)
     plugin = plugins.route(args.data) if args.plugin == "auto" else plugins.get_plugin(args.plugin)
     data = cli.prepare_data(plugin, args)
     prof = plugin.profile(data)

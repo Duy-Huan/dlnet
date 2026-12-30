@@ -132,8 +132,14 @@ def resolve_data(
     from .cli_tools import check_design_inputs
 
     if data:
+        from . import importers
+
         check_design_inputs(SimpleNamespace(data=data, target=target, plugin="auto"))
         path = Path(data)
+        sniffed = importers.sniff_for_start(path)
+        if sniffed is not None:
+            kind, summary = sniffed
+            return path, target, f"your data {path} ({summary})", kind
         return path, target, f"your file {path}", plugins.route(str(path)).name
     s = samples.make(sample, folder / "sample")
     return s.path, s.target, f"built-in sample: {s.what} ({s.path})", s.plugin
