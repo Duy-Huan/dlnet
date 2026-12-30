@@ -579,8 +579,9 @@ def test_exported_package_trains_and_predicts_standalone(name, dataset, tmp_path
     cfg = json.loads((pkg / "config.yaml").read_text())
     assert cfg["plugin"] == _base(name)
 
-    # one CPU thread: with several, about 4 % of the runs of an FFT network end in other last bits
-    env = {**os.environ, "OMP_NUM_THREADS": "1"}
+    # one CPU thread: with several, about 4 % of the runs of an FFT network end in other last bits. MKL
+    # listens to its own variable first, which a parallel run of the suite sets
+    env = {**os.environ, "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
 
     def run(*a):
         return subprocess.run(

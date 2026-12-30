@@ -425,7 +425,7 @@ def test_an_exported_diffusion_package_stands_alone_and_repeats_with_the_seed(tm
                                          check=False, **k)  # fmt: skip
     r = run("-m", "pytest", "-q", "-p", "no:cacheprovider", "tests")
     assert r.returncode == 0, r.stdout[-800:]
-    env = {**os.environ, "OMP_NUM_THREADS": "1"}
+    env = {**os.environ, "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
     r = run(
         "train.py", "--data", str(tmp_path / "scene.npz"), "--epochs", "2", "--seed", "0", env=env
     )

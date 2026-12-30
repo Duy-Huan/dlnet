@@ -322,7 +322,7 @@ def test_package_repeats_the_data_and_restores_other_sizes(tmp_path, case, clean
     blocked = tmp_path / "blocked"
     blocked.mkdir()
     (blocked / "dlnet.py").write_text("raise ImportError('a package must not need DLNet')")
-    env = {**os.environ, "OMP_NUM_THREADS": "1", "PYTHONPATH": str(blocked)}
+    env = {**os.environ, "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "PYTHONPATH": str(blocked)}
 
     def run(*a):
         r = subprocess.run(

@@ -4629,7 +4629,11 @@ def test_bug_028_env_setup_in_the_installed_program_builds_the_environment_and_h
 def _bug_029_train(pkg, *a, cwd):
     import subprocess
 
-    env = {**os.environ, "OMP_NUM_THREADS": "1"}  # bit for bit on the CPU needs one thread
+    env = {
+        **os.environ,
+        "OMP_NUM_THREADS": "1",
+        "MKL_NUM_THREADS": "1",
+    }  # bit for bit on the CPU needs one thread
     r = subprocess.run([sys.executable, str(pkg / "train.py"), *a], cwd=cwd, capture_output=True,
                        text=True, timeout=300, check=False, env=env)  # fmt: skip
     assert r.returncode == 0, r.stderr[-1500:]
@@ -4943,7 +4947,12 @@ def _bug_033_project(tmp_path, monkeypatch):
 
     def sh(*cmd, cwd=root):
         # what `pip install -e .` in the project folder does: the MAIN checkout is on the path
-        env = {**os.environ, "PYTHONPATH": str(root / "src"), "OMP_NUM_THREADS": "1"}
+        env = {
+            **os.environ,
+            "PYTHONPATH": str(root / "src"),
+            "OMP_NUM_THREADS": "1",
+            "MKL_NUM_THREADS": "1",
+        }
         res = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False, env=env)
         assert res.returncode == 0, res.stdout + res.stderr
         return res.stdout

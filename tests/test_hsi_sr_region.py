@@ -174,7 +174,9 @@ def test_the_middle_of_a_region_chooses_a_parameter():
 # ------------------------------------------------------------------------------------ networks
 
 
-def test_a_network_that_starts_from_back_projection_keeps_the_images_of_its_windows():
+def test_a_network_that_starts_from_back_projection_keeps_the_images_of_its_windows(
+    monkeypatch, capsys
+):
     d = build(degradation="gauss")
     p, seen = plugins.get_plugin("hsi_sr"), []
     cfg = {"family": "edsr", "width": 8, "depth": 1, "dropout": 0.0, "scale": 4, "lr": 1e-3, "wd": 0.0, "batch": 8}  # fmt: skip
@@ -187,6 +189,9 @@ def test_a_network_that_starts_from_back_projection_keeps_the_images_of_its_wind
     assert tr.evaluate("te") == a and seen == [(1, 4, 16, 24)]  # made once
     row = p._back_projection(d)
     assert tr.scored == "in one piece" and row["iterations"] >= 0
+    monkeypatch.delenv("DLNET_TRACK", raising=False)
+    core.report_final(tr)  # the last lines of train.py
+    assert "restores a validation or test image in one piece" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("mode", ["work", "time"])
