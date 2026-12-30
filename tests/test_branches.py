@@ -233,7 +233,7 @@ def test_start_results_without_a_verdict_print_no_verdict_line(tmp_path, capsys)
     args = type("A", (), {"json": False, "out": str(tmp_path)})()
     start._results(args, board, tmp_path, tmp_path / "d.csv", "y")
     text = capsys.readouterr().out
-    assert "rank 1: top1_mlp" in text and "verdict:" not in text
+    assert "best network" in text and "(top1_mlp)" in text and "verdict:" not in text
 
 
 # ----------------------------------------------------------------------------- trials_cli.py
