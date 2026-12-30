@@ -38,6 +38,7 @@ OP_TOOL = {
     "toolbox-doc": "dlnet_toolbox", "mlflow-status": "dlnet_mlflow",
 }  # fmt: skip
 GROUPED = {
+    "image_restoration": ["plugin:image_restoration", "plugin:grouped"],
     "audio": ["plugin:audio", "plugin:grouped"],
     "volume": ["plugin:volume", "plugin:grouped"],
     "forecasting": ["plugin:forecasting"],
@@ -281,7 +282,7 @@ def start_scenarios() -> list[dict]:
     """`dlnet start` on the built-in sample of each of every plugin, on the own-data path, and
     the new health commands (`doctor --offline`, `plugins`)."""
     samples = ["anomaly", "audio", "forecasting", "graph", "hsi", "hsi_sr", "image_classification", "image_reconstruction",
-               "image_segmentation", "pointset", "recsys", "tabular", "text", "timeseries", "video", "volume"]  # fmt: skip
+               "image_restoration", "image_segmentation", "pointset", "recsys", "tabular", "text", "timeseries", "video", "volume"]  # fmt: skip
     out = []
     for name in samples:
         extra = [
@@ -601,6 +602,33 @@ test $bad -eq 0"""
     )]  # fmt: skip
 
 
+def import_bundle_scenarios() -> list[dict]:
+    """v2.21.0 Packaging: installed product reads Excel, TIFF, HDF5 and JPEG out of the box and
+    gives actionable conversion guidance (not pip) for unbundled Parquet and NIfTI."""
+    return [
+        sc(
+            "IMP-bundled-formats",
+            "installed product imports bundled formats (xlsx, tif, h5, EXIF jpg)",
+            "IMP",
+            covers=["cli:import"],
+            support=["import_bundled.py"],
+            timeout=300,
+            steps='dlnet run-script "$SUPPORT/import_bundled.py" bundled',
+            expect=["exit 0", "stdout contains: IMPORT_BUNDLED DONE ok=4 bad=0"],
+        ),
+        sc(
+            "IMP-unbundled-refusals",
+            "installed product refuses Parquet and NIfTI with conversion one-liners (no pip)",
+            "IMP",
+            covers=["cli:import"],
+            support=["import_bundled.py"],
+            timeout=180,
+            steps='dlnet run-script "$SUPPORT/import_bundled.py" refusals',
+            expect=["exit 0", "stdout contains: IMPORT_REFUSALS DONE ok=2 bad=0"],
+        ),
+    ]
+
+
 def flow_scenarios() -> list[dict]:
     """FLOW-Fnn: generated sessions of 4-7 operations across entries, some with a seeded fault."""
     import json
@@ -648,6 +676,7 @@ def all_scenarios(spec: dict, rows: list[dict]) -> list[dict]:
     out += upgrade_scenarios()
     out += journey_scenarios(spec)
     out += git_missing_scenarios()
+    out += import_bundle_scenarios()
     out += flow_scenarios()
     out += pack_journeys()
     out += regression_scenarios()

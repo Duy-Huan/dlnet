@@ -77,6 +77,8 @@ def _table(st: dict, take=slice(None)) -> dict:
     if kind in ("neg_rmse", "neg_mse", "psnr"):
         se = np.asarray(st["se"], dtype=np.float64)
         return {"se": se.reshape(len(se), -1)[take]}
+    if kind == "mean":
+        return {"value": np.asarray(st["value"], dtype=np.float64)[take, None]}
     if kind == "f1_macro":
         return {k: np.asarray(st[k], dtype=np.float64)[take] for k in ("both", "any")}
     if "class" in st:
@@ -106,6 +108,8 @@ def _metric(kind: str, s: dict, weight: np.ndarray) -> np.ndarray:
     if kind == "miou":
         q = np.where(s["size"] > 0, s["hit"] / np.maximum(s["union"], 1), 0.0)
         return q.sum(1) / np.maximum((s["size"] > 0).sum(1), 1)
+    if kind == "mean":
+        return s["value"][:, 0] / np.maximum(weight, 1)
     mean = s["se"] / np.maximum(weight, 1)[:, None]
     if kind == "psnr":
         return (10 * np.log10(1.0 / np.maximum(mean, 1e-12))).mean(1)
@@ -251,6 +255,8 @@ def per_sample(st: dict) -> np.ndarray | None:
         return np.mean(
             -10 * np.log10(np.maximum(np.asarray(st["se"], dtype=np.float64), 1e-12)), axis=1
         )
+    if kind == "mean":
+        return np.asarray(st["value"], dtype=np.float64)
     if "se" in st:
         return -np.asarray(st["se"], dtype=np.float64)
     if kind == "f1_macro":  # wrong labels of the sample

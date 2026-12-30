@@ -14,7 +14,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
 RUN apt-get update && apt-get install -y --no-install-recommends git shellcheck \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/deps
-COPY requirements.txt requirements-dev.txt ./
+COPY requirements.txt requirements-bundle.txt requirements-dev.txt ./
 RUN pip install "torch==2.15.0" --index-url "${TORCH_INDEX}" \
  && pip install -r requirements-dev.txt \
  && mkdir -p /home/dev && chmod 1777 /home/dev

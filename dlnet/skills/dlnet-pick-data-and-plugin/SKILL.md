@@ -37,6 +37,7 @@ tools: dlnet_profile, dlnet_files, dlnet_write_file, dlnet_candidates, dlnet_fet
 | Audio | `audio` | `.npz`, `wave`, `y`, `recording` | a recording |
 | 3D volumes | `volume` | `.npz`, `vol`, `y`, `subject` | a subject |
 | Hyperspectral labels | `hsi` | `.mat`/`.npy`/`.npz` cube (H,W,bands) + `--gt` | a group of neighbouring pixels of one class (`--split disjoint`, the default), a pixel with `--split pixel` |
+| Image restoration | `image_restoration` | real pairs `noisy` + `clean`, or clean images `X` with `--task denoising`, `deblurring` or `super_resolution` | an image (fixed regions when fewer than 5) |
 | HSI super-resolution | `hsi_sr` | high-resolution cube(s), no labels | a cube (fixed regions of the scene when fewer than 5 cubes) |
 | Graphs | `graph` | `.npz`, `X`, `A`, `y` | a graph |
 | Recommender | `recsys` | `.npz`, `ids`, `y` | an interaction |

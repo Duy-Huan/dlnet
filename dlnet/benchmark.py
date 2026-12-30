@@ -222,9 +222,8 @@ class Benchmarks(study.Studies):
         hp["epochs"] = int(hp.get("epochs") or (ref_cfg.get("recipe") or {}).get("epochs") or 100)
         grid = tuple(float(x) for x in grid)
         n_nets = len(files) + len(pkgs)
-        n_trials = n_nets * seeds + (n_nets - (len(files) if lr is not None else 0)) * len(
-            grid
-        ) * bool(tune)
+        searched = n_nets - (len(files) if lr is not None else 0)
+        n_trials = n_nets * seeds + searched * len(grid) * (bool(tune) and len(grid) > 1)
         if n_trials > study.MAX_TRIALS:
             raise _bad(f"{n_trials} trainings is more than the limit of {study.MAX_TRIALS}: use fewer --seeds, "
                        "fewer baselines or a smaller --lr-grid", "E-LIMIT")  # fmt: skip
@@ -320,6 +319,7 @@ class Benchmarks(study.Studies):
         )  # a folder without state.json is a build that was cut short
         ref_pkg, ref_cfg = pkgs[0]
         arch = ref_cfg.get("arch") or {}
+        one = tune and len(grid) == 1  # one rate is no search: nothing is trained to choose it
         nets: list[dict] = []
         try:
             for i, (f, n) in enumerate(files):
@@ -343,6 +343,8 @@ class Benchmarks(study.Studies):
                     n["lr"], n["lr_how"] = arch.get("lr"), f"recipe of {pkgs[0][0].name}"
                 if n["kind"] == "baseline" and not tune:
                     n["lr"], n["lr_how"] = n.pop("recipe_lr"), "recipe of its design"
+                if one and n["lr"] is None:
+                    n["lr"], n["lr_how"] = grid[0], "the only rate given"
                 n.pop("recipe_lr", None)
                 if n["kind"] == "yours":
                     n["preflight"] = bm.preflight(
@@ -370,7 +372,7 @@ class Benchmarks(study.Studies):
         state = {"id": name, "kind": "benchmark", "key": key, KEYED: True, "created": time.time(), "status": "running",
                  "error": None, "finished": None, "plugin": ref_cfg.get("plugin"), "task": ref_cfg.get("task"),
                  "env": self._env(ref_cfg), "package": self.ws.rel(ref_pkg), "data": data_rel, "data_sha256": digests, "hparams": hp, "seeds": list(range(seeds)),
-                 "slots": max(1, int(slots)), "epochs": hp["epochs"], "grid": list(grid), "tune": bool(tune),
+                 "slots": max(1, int(slots)), "epochs": hp["epochs"], "grid": list(grid), "tune": tune and not one,
                  "reference": {"name": ref_pkg.name, "package": self.ws.rel(ref_pkg)}, "nets": nets, "items": items,
                  "lr_note": self._lr_note(tune, grid, lr, nets[0]), "metric": METRIC,
                  "ranked_epochs": None, "original": {"params": nets[0]["params"], "flops": nets[0]["flops"]}}  # fmt: skip
@@ -399,6 +401,9 @@ class Benchmarks(study.Studies):
         if not tune:
             return (f"no learning-rate search: every baseline used the rate its design searched, yours used "
                     f"{yours['lr']:g} ({yours['lr_how']}).")  # fmt: skip
+        if len(grid) == 1:
+            mine = grid_txt if lr is None else f"{lr:g}"
+            return f"no learning-rate search: yours was trained at {mine} and every baseline at {grid_txt}, the rates given."  # fmt: skip
         base = (f"the same search for every network: each was trained at {grid_txt} on seed {TUNE_SEED} (not one of "
                 f"the evaluation seeds, same split, same epochs) and kept the rate with the best validation score; "
                 "test took no part.")  # fmt: skip

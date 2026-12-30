@@ -246,6 +246,18 @@
   "positional": false,
   "what": "option --seeds of `dlnet benchmark`"
  },
+ "cli:benchmark:--tables": {
+  "choices": [
+   "metric",
+   "scene"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --tables of `dlnet benchmark`"
+ },
  "cli:benchmark:--target": {
   "choices": null,
   "flag": false,
@@ -260,7 +272,8 @@
    "tabular",
    "image",
    "hsi",
-   "series"
+   "series",
+   "hsi-sr"
   ],
   "flag": false,
   "group": "cli",
@@ -312,7 +325,8 @@
    "show",
    "export",
    "cancel",
-   "list"
+   "list",
+   "suite"
   ],
   "flag": false,
   "group": "cli",
@@ -329,6 +343,15 @@
   "pos": 1,
   "positional": true,
   "what": "option name of `dlnet benchmark`"
+ },
+ "cli:benchmark:suite": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 2,
+  "positional": true,
+  "what": "option suite of `dlnet benchmark`"
  },
  "cli:chat": {
   "group": "cli",
@@ -662,6 +685,15 @@
   "positional": false,
   "what": "option --blur-angle of `dlnet design`"
  },
+ "cli:design:--blur-length": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --blur-length of `dlnet design`"
+ },
  "cli:design:--blur-sigma": {
   "choices": null,
   "flag": false,
@@ -774,7 +806,8 @@
    "lorentzian2",
    "kolmogorov",
    "parabolic",
-   "aniso-gauss"
+   "aniso-gauss",
+   "motion"
   ],
   "flag": false,
   "group": "cli",
@@ -1060,6 +1093,31 @@
   "pos": null,
   "positional": false,
   "what": "option --no-zoo-presets of `dlnet design`"
+ },
+ "cli:design:--noise": {
+  "choices": [
+   "white",
+   "per-band",
+   "stripes",
+   "deadlines",
+   "impulse",
+   "mixture"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --noise of `dlnet design`"
+ },
+ "cli:design:--noise-sigma": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --noise-sigma of `dlnet design`"
  },
  "cli:design:--noise-snr": {
   "choices": null,
@@ -1383,7 +1441,10 @@
    "classification",
    "regression",
    "multilabel",
-   "fusion"
+   "fusion",
+   "denoising",
+   "deblurring",
+   "super_resolution"
   ],
   "flag": false,
   "group": "cli",
@@ -3655,6 +3716,15 @@
   "positional": false,
   "what": "option --blur-angle of `dlnet plan`"
  },
+ "cli:plan:--blur-length": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --blur-length of `dlnet plan`"
+ },
  "cli:plan:--blur-sigma": {
   "choices": null,
   "flag": false,
@@ -3767,7 +3837,8 @@
    "lorentzian2",
    "kolmogorov",
    "parabolic",
-   "aniso-gauss"
+   "aniso-gauss",
+   "motion"
   ],
   "flag": false,
   "group": "cli",
@@ -4053,6 +4124,31 @@
   "pos": null,
   "positional": false,
   "what": "option --no-zoo-presets of `dlnet plan`"
+ },
+ "cli:plan:--noise": {
+  "choices": [
+   "white",
+   "per-band",
+   "stripes",
+   "deadlines",
+   "impulse",
+   "mixture"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --noise of `dlnet plan`"
+ },
+ "cli:plan:--noise-sigma": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --noise-sigma of `dlnet plan`"
  },
  "cli:plan:--noise-snr": {
   "choices": null,
@@ -4385,7 +4481,10 @@
    "classification",
    "regression",
    "multilabel",
-   "fusion"
+   "fusion",
+   "denoising",
+   "deblurring",
+   "super_resolution"
   ],
   "flag": false,
   "group": "cli",
@@ -5106,6 +5205,7 @@
    "hsi_sr",
    "image_classification",
    "image_reconstruction",
+   "image_restoration",
    "image_segmentation",
    "pointset",
    "recsys",
@@ -6461,8 +6561,11 @@
    "model_arg",
    "name",
    "seeds",
+   "suite",
+   "tables",
    "target",
    "tune",
+   "wait",
    "wd",
    "x_key",
    "y_key"
@@ -6486,6 +6589,7 @@
  "mcp:tool:dlnet_candidates": {
   "args": [
    "blur_angle",
+   "blur_length",
    "blur_sigma",
    "blur_sigma2",
    "blur_size",
@@ -6500,6 +6604,8 @@
    "msi_bands",
    "msi_noise_snr",
    "msi_response",
+   "noise",
+   "noise_sigma",
    "noise_snr",
    "patch",
    "pca",
@@ -6583,6 +6689,7 @@
  "mcp:tool:dlnet_design": {
   "args": [
    "blur_angle",
+   "blur_length",
    "blur_sigma",
    "blur_sigma2",
    "blur_size",
@@ -6606,6 +6713,8 @@
    "msi_noise_snr",
    "msi_response",
    "name",
+   "noise",
+   "noise_sigma",
    "noise_snr",
    "objective",
    "paper_recipe",
@@ -6879,6 +6988,7 @@
  "mcp:tool:dlnet_plan": {
   "args": [
    "blur_angle",
+   "blur_length",
    "blur_sigma",
    "blur_sigma2",
    "blur_size",
@@ -6901,6 +7011,8 @@
    "msi_bands",
    "msi_noise_snr",
    "msi_response",
+   "noise",
+   "noise_sigma",
    "noise_snr",
    "objective",
    "paper_recipe",
@@ -6962,6 +7074,7 @@
  "mcp:tool:dlnet_profile": {
   "args": [
    "blur_angle",
+   "blur_length",
    "blur_sigma",
    "blur_sigma2",
    "blur_size",
@@ -6974,6 +7087,8 @@
    "msi_bands",
    "msi_noise_snr",
    "msi_response",
+   "noise",
+   "noise_sigma",
    "noise_snr",
    "patch",
    "pca",
@@ -7277,6 +7392,10 @@
  "plugin:image_reconstruction": {
   "group": "data",
   "what": "domain plugin image_reconstruction"
+ },
+ "plugin:image_restoration": {
+  "group": "data",
+  "what": "domain plugin image_restoration"
  },
  "plugin:image_segmentation": {
   "group": "data",
@@ -7646,6 +7765,10 @@
   "group": "ui",
   "what": "dashboard script js/main.js loads"
  },
+ "ui:asset:js/pages/benchmarks.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/benchmarks.js loads"
+ },
  "ui:asset:js/pages/commands.js": {
   "group": "ui",
   "what": "dashboard script js/pages/commands.js loads"
@@ -7974,6 +8097,14 @@
   "group": "ui",
   "what": "dashboard page #/results"
  },
+ "ui:page:results/benchmark": {
+  "group": "ui",
+  "what": "dashboard page #/results/benchmark"
+ },
+ "ui:page:results/benchmarks": {
+  "group": "ui",
+  "what": "dashboard page #/results/benchmarks"
+ },
  "ui:page:results/model": {
   "group": "ui",
   "what": "dashboard page #/results/model"
@@ -8017,6 +8148,10 @@
  "ui:page:toolbox/trials": {
   "group": "ui",
   "what": "dashboard page #/toolbox/trials"
+ },
+ "ui:state:bench.empty": {
+  "group": "ui",
+  "what": "dashboard state `bench.empty`"
  },
  "ui:state:chat.empty": {
   "group": "ui",

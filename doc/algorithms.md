@@ -94,7 +94,7 @@ An external AI CLI ranks candidates and proposes specs; the answer is treated as
 - **Sampling (DDIM, Song et al. 2021)**: eq. 12 with sigma from eq. 16 (eta 0 is deterministic), on the sub-sequence tau_i = floor(i T / S). Validation and test use the EMA weights and a fixed sampling seed, so two runs with the same `--seed` agree. The validation PSNR is therefore a sampled result, evaluated about five times per run.
 - **Blocks**: `diff_unet` (DDPM/SR3 U-Net with time-conditioned residual blocks and attention), `dit_block` (adaLN-Zero, Peebles and Xie 2023), written from the papers (DiT is CC-BY-NC, no code copied).
 - **Cost**: one validation pass costs `steps x forward`. `dlnet plan` counts it (`sec_per_evaluation_mean`), `--max-flops` applies to `steps x forward`, and the search stops at 60% of the budget so the comparison with the non-diffusion baseline (same epochs, split, at least 3 seeds) fits. The verdict uses max(seed standard deviation, sampling noise) as the threshold.
-- **Limits**: the hyperparameter stage does not tune diffusion models; the comparison can and does say "baseline better" when the training budget is small (a smooth synthetic cube trained for a few hundred steps scores far below bicubic). Restoration without downsampling (`--scale 1`) is not implemented.
+- **Limits**: the hyperparameter stage does not tune diffusion models; the comparison can and does say "baseline better" when the training budget is small (a smooth synthetic cube trained for a few hundred steps scores far below bicubic). Restoration without downsampling is a task of `image_restoration` (3f), without diffusion.
 
 ## 3e. Super-resolution protocol (`dlnet/hsi_sr_data.py`, v2.20.0)
 
@@ -135,6 +135,25 @@ Test PSNR in dB with the defaults (regions, no noise, 32-pixel tiles), bicubic i
 | x4 `aniso-gauss` | 28.55 / 29.26 | 45.30 / 45.57 |
 
 On PaviaU x4 with a Gaussian blur, back-projection gains 1.1 dB over interpolation without any training.
+
+## 3f. Image restoration (`dlnet/restoration_data.py`, `dlnet/restoration_ref.py`, v2.21.0)
+
+- **Model**: y = D(k * x) + n with the clean image x scaled to [0, 1], a blur k (deblurring, super-resolution), one value per block D (super-resolution) and noise n. The degradation acts on the whole image, patches are cut afterwards.
+- **Noise.** `white`: n ~ N(0, (L/255)^2) for the level L of `--noise-sigma`. The other cases follow Wei, Fu and Huang (QRNN3D, IEEE TNNLS 32(1), 2021) and the settings of the authors' training code; the repository has no licence, so they are written from the description:
+
+| `--noise` | what happens |
+|---|---|
+| `per-band` | N(0, (L_b/255)^2) with L_b drawn for every band from 10, 30, 50, 70 |
+| `stripes` | the same, and in a third of the bands 5 to 15 % of the columns get one offset each, uniform in [-0.25, 0.25] |
+| `deadlines` | the same, and in a third of the bands 5 to 15 % of the columns are 0 |
+| `impulse` | the same, and in a third of the bands 10, 30, 50 or 70 % of the pixels are 0 or 1, half each |
+| `mixture` | `per-band`, and a third of the bands each with stripes, dead lines and impulses |
+
+- **Motion blur**: a line of the given length through the centre, one pixel wide with linear falloff at its sides, sum 1. The other kernels: 3e. At scale 1 the kernels are cut at 4 sigma; the default sigma of 1.6 is the Gaussian blur of Zhang et al. (IRCNN, CVPR 2017).
+- **PSNR** of an image with peak 1: -10 log10(mean over pixels and channels of (x - x_hat)^2); with more than 4 bands the mean over the bands of the PSNR of each band. The score is the mean over the images, not the PSNR of the pooled error, which is never higher (Jensen). **SSIM**: Wang et al. 2004, 11 x 11 Gaussian window with sigma 1.5, K1 = 0.01, K2 = 0.03, windows inside the image. **psnr_y**: Y = (65.481 R + 128.553 G + 24.966 B + 16)/255 without a border of `scale` pixels (Lim et al., EDSR, CVPRW 2017).
+- **References.** Total variation: min_u |u - y|^2 / 2 + lambda TV(u) by the projection of Chambolle (2004). Non-local means: Buades, Coll and Morel (2005). Low-rank projection: the mean and the leading principal directions of the clean training spectra. Wiener: conj(K) Y / (|K|^2 + c). Richardson-Lucy: u <- u k^T * (y / (k * u)) (Richardson 1972, Lucy 1974). Each has one parameter, chosen on the middle 128 x 128 pixels of at most 8 validation images.
+- **Residual or direct.** A network gives x_hat = y + f(y) (Zhang et al., DnCNN, IEEE TIP 2017), and x_hat = f(y) for a noisy cube with more than 16 bands: f ends in a convolution from w channels, so its output spectra lie in w directions, while white noise of B > w bands fills B; the best correction leaves (B - w)/B of the noise. Clean spectra lie in few directions. Measured on PaviaU (B = 103, level 25, 6 epochs, validation PSNR): NAFNet w = 32: 21.6 dB residual, 32.0 dB direct; low-rank CNN w = 32: 21.6 and 30.0 dB.
+- **NAFNet** (`dlnet/zoo/ops_restoration.py`; Chen et al., ECCV 2022): y = x + beta SCA(SG(DW(PW(LN(x))))), z = y + gamma PW(SG(PW(LN(y)))); SG multiplies the two halves of the channels, SCA multiplies by a 1 x 1 convolution of the channel means. beta = gamma = 0 at the start.
 
 ## 4. Zero-cost proxies (measure only, do not drop)
 
@@ -404,7 +423,7 @@ Checked against `scipy.stats` (`friedmanchisquare`, `wilcoxon`) and the worked e
 
 One rule for the verdict of `dlnet design`, the groups of its ranking, the adoption of estimated hyperparameters, the diffusion comparison and the table of `dlnet benchmark`: a difference counts when it is **beyond the spread over the runs** and the **paired interval over the samples does not contain 0**. The two conditions answer two questions: would another training agree, and would another set of samples agree.
 
-**Method.** The paired bootstrap (Efron and Tibshirani, *An Introduction to the Bootstrap*, 1993, chapter 8). Both models are scored on the same samples, so they share the easy and the hard ones, and the error of their difference is often far smaller than the error of either score: on PaviaU x4 one PSNR is uncertain by 1 dB, the difference between a network and bicubic interpolation by 0.03 dB. The independent units are drawn with replacement 2000 times (fixed seed), the primary metric of both models is computed on every draw, and the interval holds the middle 95 % of the differences. It is the metric DLNet reports, not a mean over the samples that stands in for it: a PSNR of pooled errors, a balanced accuracy, an AUROC.
+**Method.** The paired bootstrap (Efron and Tibshirani, *An Introduction to the Bootstrap*, 1993, chapter 8). Both models are scored on the same samples, so they share the easy and the hard ones, and the error of their difference is often far smaller than the error of either score: on PaviaU x4 one PSNR is uncertain by 1 dB, the difference between a network and bicubic interpolation by 0.03 dB. The independent units are drawn with replacement 2000 times (fixed seed), the primary metric of both models is computed on every draw, and the interval holds the middle 95 % of the differences. It is the metric DLNet reports, not a mean over the samples that stands in for it: a PSNR of pooled errors, a balanced accuracy, an AUROC; for restored images (section 3f) the mean of the PSNR of every image.
 
 **Units.** A sample is a unit unless samples depend on each other; then the whole group is drawn (cluster bootstrap, Davison and Hinkley 1997, section 3.8): the group of a grouped split, the cube when several cubes give tiles, spatial blocks of at least 16 x 16 pixels (the `--block-size` when larger) for labelled pixels of a scene, time blocks of twice the horizon for forecasts (the errors of an h-step forecast depend on each other over h - 1 steps, Diebold and Mariano 1995; non-overlapping blocks, Carlstein 1986). The report names the unit and how many there are. Neighbouring blocks still touch, so for one scene the interval is a lower bound of the real uncertainty about *another* scene.
 

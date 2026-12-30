@@ -44,9 +44,9 @@ WORKDIR /opt/dlnet
 
 # dependencies first (a code change does not download torch again); torch from the CPU index:
 # the CUDA wheels are several GB and a container on a laptop has no GPU by default
-COPY requirements.txt ./
+COPY requirements.txt requirements-bundle.txt ./
 RUN pip install "torch==2.15.0" --index-url "${TORCH_INDEX}" \
- && pip install -r requirements.txt
+ && pip install -r requirements.txt -r requirements-bundle.txt
 # Google Colab as a training machine (Lab page): the `colab` program; keyrings.alt keeps its login in a file
 # (no desktop keyring in a container). The login lives in its own volume, /colab (mode 0700).
 RUN pip install google-colab-cli keyrings.alt

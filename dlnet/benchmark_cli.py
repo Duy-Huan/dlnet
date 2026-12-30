@@ -70,7 +70,8 @@ def add_parser(sub):
     p.add_argument("--lr", type=float, help="fix the learning rate of YOUR network (no search for it); the baselines are still "
                    "searched and the report says so")  # fmt: skip
     p.add_argument("--lr-grid", default=",".join(f"{g:g}" for g in benchmark.LR_GRID),
-                   help="learning rates every network is tried at (validation only, on a tuning seed), comma separated")  # fmt: skip
+                   help="learning rates every network is tried at (validation only, on a tuning seed), comma separated; "
+                   "with one rate nothing is searched, every network trains at it")  # fmt: skip
     p.add_argument("--no-tune", action="store_true", help="no learning-rate search: each baseline keeps the rate of its "
                    "design, yours the rate of the first baseline (or --lr)")  # fmt: skip
     p.add_argument("--wd", type=float, help="weight decay of every network (default: each baseline its own, yours the first baseline's)")  # fmt: skip

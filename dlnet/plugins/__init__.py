@@ -17,6 +17,8 @@ import numpy as np
 from .. import array_data, core, leakage, problem_spec
 from ..cli_util import EXIT_DATA, CliError
 
+RESTORATION_TASKS = ("denoising", "deblurring", "super_resolution")
+
 
 def _described(profile):
     """`profile` of every plugin ends with the ProblemSpec fields (dlnet/problem_spec.py)."""
@@ -62,6 +64,17 @@ def _checked(prepare):
             raise CliError(
                 f"--group-key {args.group_key}: the plugin {self.name} cannot split by groups "
                 f"(it splits by {self.split_unit})",
+                error_id="E-OPTION-VALUE",
+            )
+        task = getattr(args, "task", None)
+        own = self.name == "image_restoration" or (self.name, task) == (
+            "hsi_sr",
+            "super_resolution",
+        )
+        if task in RESTORATION_TASKS and not own:
+            raise CliError(
+                f"--task {task} is for --plugin image_restoration, and this data was read as {self.name}: "
+                "add --plugin image_restoration",
                 error_id="E-OPTION-VALUE",
             )
         with core.recorded_splits() as splits:
@@ -111,6 +124,7 @@ class DomainPlugin:
     extra_files: ClassVar[dict[str, Path]] = {}  # other standalone files copied into each package
     train_template = ""
     test_template = ""
+    predict_template = ""  # predict.py of a package; empty: the common one (export.PREDICT_PY)
     metric_keys: tuple[str, ...] = ()  # metrics shown in the leaderboard
     # What `dlnet plugins` and doc/plugins.md print (generated from these, so they cannot drift):
     formats: tuple[str, ...] = ()  # file formats the plugin reads
@@ -204,6 +218,9 @@ ALIASES = {
     "reconstruction": "image_reconstruction",
     "super_resolution": "hsi_sr",
     "hsi_super_resolution": "hsi_sr",
+    "restoration": "image_restoration",
+    "denoising": "image_restoration",
+    "deblurring": "image_restoration",
 }
 
 
@@ -221,6 +238,7 @@ def _registry() -> dict[str, DomainPlugin]:
     from .forecasting import ForecastingPlugin
     from .hsi import HSIPlugin
     from .hsi_sr import HSISuperResolutionPlugin
+    from .image_restoration import ImageRestorationPlugin
     from .pointset import PointsetPlugin
     from .tabular import TabularPlugin
     from .text import TextPlugin
@@ -231,6 +249,7 @@ def _registry() -> dict[str, DomainPlugin]:
         TabularPlugin(),
         HSIPlugin(),
         HSISuperResolutionPlugin(),
+        ImageRestorationPlugin(),
         ImageClassificationPlugin(),
         ImageSegmentationPlugin(),
         ImageReconstructionPlugin(),

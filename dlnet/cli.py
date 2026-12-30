@@ -216,7 +216,8 @@ def _data_options(d) -> None:
         "--plugin", default="auto",
         help="auto | tabular | hsi | image_classification (image) | image_segmentation (segmentation) | "
         "image_reconstruction (autoencoder) | timeseries | graph | recsys | "
-        "hsi_sr (hyperspectral super-resolution)",
+        "hsi_sr (hyperspectral super-resolution) | image_restoration (denoising, deblurring, "
+        "super-resolution of photos, grey images and cubes: needs --task)",
     )  # fmt: skip
     g.add_argument("--cv-splits", type=int, default=0,
                    help="rank finalists on this many different splits (0 = plugin default; 1 = off)")  # fmt: skip

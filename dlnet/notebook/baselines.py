@@ -103,7 +103,7 @@ HELPERS = """
 # imported at a time. `use(pkg)` returns its modules.
 import importlib, json, time, types
 
-SHARED = ("model", "core", "inference", "array_data", "hsi_data", "hsi_sr_data", "diffusion")
+SHARED = ("model", "core", "inference", "array_data", "hsi_data", "hsi_sr_data", "restoration_data", "diffusion")
 _ACTIVE = []
 
 def use(pkg):
@@ -212,6 +212,13 @@ else:  # a package made before 2.20.0
                                seed=p.cfg["split_seed"], degradation=dc["degradation"],
                                **{{k: dc[k] for k in ("task", "msi_bands", "response") if k in dc}})
 print(data["info"])
+""",
+    "image_restoration": """
+# 2. Data: the same images, split, blur and validation / test noise as the search (the package's restoration_data.py)
+DATA = {data!r}
+p = use(BASELINES[0])
+data = p.restoration_data.from_config(DATA, p.cfg["data"], p.cfg["data"], seed=p.cfg["split_seed"])
+print(*data["protocol"], sep="\n")
 """,
     "forecasting": """
 # 2. Data: the same series, time-ordered split and scaling as the search (the package's array_data.py)
@@ -394,6 +401,22 @@ if plt is not None:
         a.imshow(img, cmap="gray"); a.set_title(t, fontsize=9); a.axis("off")
     plt.show()
 """,
+    "image_restoration": """
+# The first test image: the degraded input, the best saved baseline, the truth
+best = max(RESULTS, key=lambda n: RESULTS[n]["val"]["score"]) if RESULTS else BASELINES[0]
+p, model, meta, cfg = evaluate_saved(best)
+with torch.no_grad():
+    out = model(data["Xte"][:1])
+if data["scale"] == 1:
+    print("input:   ", p.restoration_data.text(p.restoration_data.metrics(data["yte"][:1], data["Xte"][:1])))
+print("restored:", p.restoration_data.text(p.restoration_data.metrics(data["yte"][:1], out, data["scale"])))
+if plt is not None:
+    bands = [0, 1, 2] if out.shape[1] == 3 else [out.shape[1] // 2]
+    fig, ax = plt.subplots(1, 3, figsize=(12, 4))
+    for a, img, t in zip(ax, (data["Xte"][0], out[0], data["yte"][0]), ("input", best, "truth")):
+        a.imshow(img[bands].permute(1, 2, 0).squeeze(-1).clamp(0, 1).numpy(), cmap="gray"); a.set_title(t, fontsize=9); a.axis("off")
+    plt.show()
+""",
     "segmentation": """
 # Masks predicted on test images by the best saved baseline
 best = max(RESULTS, key=lambda n: RESULTS[n]["val"]["score"]) if RESULTS else BASELINES[0]
@@ -463,7 +486,7 @@ The search ranked the baselines on a short budget; full training can reorder nei
 
 def _packages(plugin: str) -> dict:
     need = {"torchview": "torchview", "graphviz": "graphviz", "matplotlib": "matplotlib"}
-    if plugin in ("hsi", "hsi_sr"):
+    if plugin in ("hsi", "hsi_sr", "image_restoration"):
         need["scipy"] = "scipy"
     if plugin == "tabular":
         need["pandas"] = "pandas"
@@ -487,7 +510,16 @@ def cells(out_dir, source: dict, git_url: str = "", git_subdir: str = "") -> lis
     kind = (
         plugin
         if plugin
-        in ("hsi", "hsi_sr", "tabular", "image_reconstruction", "forecasting", "anomaly", "text")
+        in (
+            "hsi",
+            "hsi_sr",
+            "image_restoration",
+            "tabular",
+            "image_reconstruction",
+            "forecasting",
+            "anomaly",
+            "text",
+        )
         else "arrays"
     )
     rel = {k: (_relative(v, out) if v and Path(v).exists() else v) for k, v in source.items()}
@@ -542,7 +574,7 @@ def cells(out_dir, source: dict, git_url: str = "", git_subdir: str = "") -> lis
         _md("## 5. Reuse the saved baselines"),
         _code(RELOAD),
     ]
-    show = plugin if plugin in ("hsi", "hsi_sr") else (
+    show = plugin if plugin in ("hsi", "hsi_sr", "image_restoration") else (
         "segmentation" if plugin == "image_segmentation" else
         "regression" if board["task"] == "regression" else
         "classification" if board["task"] == "classification" and plugin != "image_reconstruction" else None

@@ -24,6 +24,9 @@ SR_OPTIONS = (
     "blur_size",
     "blur_sigma2",
     "blur_angle",
+    "blur_length",
+    "noise",
+    "noise_sigma",
     "noise_snr",
     "valid_max",
     "keep_invalid",
@@ -31,7 +34,7 @@ SR_OPTIONS = (
     "msi_response",
     "wavelengths",
     "msi_noise_snr",
-)  # fmt: skip  - options of the plugin hsi_sr that go to the command line as they are
+)  # fmt: skip  - options of hsi_sr and image_restoration that go to the command line as they are
 SR_SENSORS = (
     "ikonos3",
     "ikonos4",
@@ -40,11 +43,13 @@ SR_SENSORS = (
 )  # hsi_sr_data.SENSORS, without importing torch
 DATA_ARGS = {
     "data": {**S, "description": "dataset file in the workspace, e.g. data/train.csv (.csv, .npz, .npy, .mat)"},
-    "plugin": {**S, "description": "force a plugin: tabular | image | timeseries | hsi | hsi_sr | segmentation | graph | recsys "
+    "plugin": {**S, "description": "force a plugin: tabular | image | timeseries | hsi | hsi_sr | image_restoration | segmentation | graph | recsys "
                "(default: detected from the file)"},
     "target": {**S, "description": "tabular: name of the target column"},
-    "task": {**S, "enum": ["auto", "classification", "regression", "multilabel", "fusion"],
-             "description": "default auto; fusion: hsi_sr with a simulated multispectral image as second input"},
+    "task": {**S, "enum": ["auto", "classification", "regression", "multilabel", "fusion",
+                               "denoising", "deblurring", "super_resolution"],
+             "description": "default auto; fusion: hsi_sr with a simulated multispectral image as second input; denoising, "
+             "deblurring, super_resolution: required by the plugin image_restoration"},
     "x_key": {**S, "description": "arrays (.npz): name of the inputs (default X)"},
     "y_key": {**S, "description": "arrays (.npz): name of the targets (default y)"},
     "gt": {**S, "description": "hyperspectral: ground-truth file (.mat / .npy) of the cube given as data"},
@@ -61,10 +66,10 @@ DATA_ARGS = {
                       "small for all three parts is only trained on, or left out"},
     "split_file": {**S, "description": "hyperspectral: .mat / .npz of the workspace with the maps train and test "
                    "(and val): class number per pixel, 0 = not used"},
-    "scale": {**I, "description": "hsi_sr: upsampling factor (default 2)"},
-    "sr_patch": {**I, "description": "hsi_sr: side of a high-resolution tile, a multiple of scale (default 32)"},
-    "degrade": {**S, "enum": ["bicubic", "gauss", "moffat", "airy", "sinc", "lorentzian2", "kolmogorov", "parabolic", "aniso-gauss"],
-                "description": "hsi_sr: how the low-resolution input is simulated (bicubic downscaling, or a blur with this kernel)"},
+    "scale": {**I, "description": "hsi_sr, image_restoration: upsampling factor (default 2)"},
+    "sr_patch": {**I, "description": "hsi_sr, image_restoration: side of a (high-resolution) training patch, a multiple of scale (default 32)"},
+    "degrade": {**S, "enum": ["bicubic", "gauss", "moffat", "airy", "sinc", "lorentzian2", "kolmogorov", "parabolic", "aniso-gauss", "motion"],
+                "description": "hsi_sr, image_restoration: how the input is simulated (bicubic downscaling, or a blur with this kernel; deblurring needs a kernel)"},
     "sr_split": {**S, "enum": ["auto", "region", "cube", "tile"], "description": "hsi_sr: region = fixed test and validation regions "
                  "in each scene (default below 5 cubes), cube = whole cubes, tile = random tiles as before 2.20.0"},
     "region_place": {**I, "description": "hsi_sr: 0 to 3, where the default regions lie; another place checks that a result does not depend on it"},
@@ -74,8 +79,13 @@ DATA_ARGS = {
     "blur_sigma": {**N, "description": "hsi_sr: width of the blur kernel in pixels, as a Gaussian sigma (default scale / 2)"},
     "blur_size": {**I, "description": "hsi_sr: side of the kernel window, even for an even scale and odd for an odd one"},
     "blur_sigma2": {**N, "description": "hsi_sr, degrade aniso-gauss: sigma across the main direction"},
-    "blur_angle": {**N, "description": "hsi_sr, degrade aniso-gauss: main direction in degrees (default 45)"},
-    "noise_snr": {**N, "description": "hsi_sr: white noise on the low-resolution cube, SNR in dB per band (default: none)"},
+    "blur_angle": {**N, "description": "degrade aniso-gauss or motion: main direction in degrees (default 45)"},
+    "blur_length": {**N, "description": "degrade motion: length of the motion in pixels (default 9)"},
+    "noise": {**S, "enum": ["white", "per-band", "stripes", "deadlines", "impulse", "mixture"],
+              "description": "image_restoration: the noise that is added (default white; the others are for cubes)"},
+    "noise_sigma": {**S, "description": "image_restoration: standard deviation of the Gaussian noise on the 0-255 scale (default for "
+                    "denoising 25), or a list like 10,30,50,70 for noise per band"},
+    "noise_snr": {**N, "description": "hsi_sr, image_restoration: white noise on the input, SNR in dB per band (default: none)"},
     "valid_max": {**N, "description": "hsi_sr: values above this are not measurements"},
     "keep_invalid": {**B, "description": "hsi_sr: take fill, wrapped and saturated values as measurements"},
     "msi_bands": {**I, "description": "hsi_sr, task fusion: channels of the simulated multispectral image (default 4)"},
@@ -528,7 +538,7 @@ TOOLS = [
           "epochs": {**I, "description": "epochs of EVERY network (default: the recipe of the first baseline)"},
           "seeds": {**I, "default": 5, "description": "seeds per network, at least 3"},
           "lr": {"type": "number", "description": "start: fix the learning rate of YOUR network (the baselines are still searched)"},
-          "lr_grid": {**A, "items": {"type": "number"}, "description": "start: learning rates every network is tried at"},
+          "lr_grid": {**A, "items": {"type": "number"}, "description": "start: learning rates every network is tried at (one rate = no search)"},
           "tune": {**B, "default": True, "description": "start: false = no search, each network keeps its recipe's rate"},
           "wd": {"type": "number"}, "batch": I,
           "name": {**S, "description": "start: benchmark name (default: made from the settings, so the same call goes on)"},

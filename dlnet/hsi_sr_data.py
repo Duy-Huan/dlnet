@@ -40,7 +40,7 @@ import torch
 from torch.nn import functional as F
 
 DEGRADATIONS = ("bicubic", "gauss", "moffat", "airy", "sinc", "lorentzian2", "kolmogorov",
-                "parabolic", "aniso-gauss")  # fmt: skip
+                "parabolic", "aniso-gauss", "motion")  # fmt: skip
 SPLITS = ("auto", "region", "cube", "tile")
 PLACES = 4
 FWHM = 2 * math.sqrt(2 * math.log(2))  # full width at half maximum of a Gaussian with sigma 1
@@ -228,15 +228,18 @@ def _number(value, option: str, positive: bool = True) -> float:
 
 def blur_params(mode: str, scale: int, blur: dict | None = None) -> dict:
     """The complete parameters of a kernel: `sigma` (HR pixels), `size` (side of the window), and for
-    `aniso-gauss` the second `sigma2` and the `angle` in degrees. {} for `bicubic`, which has none.
+    `aniso-gauss` the second `sigma2` and the `angle` in degrees; `motion` has `length` (pixels) and
+    `angle` instead of `sigma`. {} for `bicubic`, which has none.
 
-    Defaults: sigma = scale / 2; `gauss` is cut at 2 sigma (as always here), the others, which have
-    longer tails, at 4 sigma; sigma2 = sigma / 2, angle = 45. The size is even for an even scale and
-    odd for an odd one, so that the middle of the window is the centre of the block."""
+    Defaults: sigma = scale / 2, and 1.6 at scale 1 (deblurring; the Gaussian blur of Zhang et al., IRCNN,
+    CVPR 2017); `gauss` is cut at 2 sigma when it goes with a decimation (as always here), at 4 sigma
+    otherwise, like the others, which have longer tails; sigma2 = sigma / 2, angle = 45, length = 9. The
+    size is even for an even scale and odd for an odd one, so that the middle of the window is the centre
+    of the block."""
     blur = {k: v for k, v in (blur or {}).items() if v is not None}
     if mode not in DEGRADATIONS:
         raise ValueError(f"unknown degradation {mode!r}: one of {DEGRADATIONS}")
-    if unknown := set(blur) - {"sigma", "size", "sigma2", "angle"}:
+    if unknown := set(blur) - {"sigma", "size", "sigma2", "angle", "length"}:
         raise ValueError(f"unknown blur option {sorted(unknown)}")
     if mode == "bicubic":
         if blur:
@@ -244,16 +247,31 @@ def blur_params(mode: str, scale: int, blur: dict | None = None) -> dict:
                 "--degrade bicubic has a fixed kernel: --blur-* options are for the other kernels"
             )
         return {}
-    if mode != "aniso-gauss" and {"sigma2", "angle"} & set(blur):
-        raise ValueError(
-            f"--blur-sigma2 and --blur-angle are for --degrade aniso-gauss, not {mode}"
-        )
-    out = {"sigma": _number(blur.get("sigma", scale / 2), "--blur-sigma")}
-    if mode == "aniso-gauss":
-        out["sigma2"] = _number(blur.get("sigma2", out["sigma"] / 2), "--blur-sigma2")
+    if mode == "motion":
+        if {"sigma", "sigma2"} & set(blur):
+            raise ValueError(
+                "--degrade motion is set by --blur-length and --blur-angle, not by a sigma"
+            )
+        out = {"length": _number(blur.get("length", 9.0), "--blur-length")}
+        if out["length"] < 1:
+            raise ValueError(f"--blur-length must be at least 1 pixel, got {out['length']:g}")
         out["angle"] = _number(blur.get("angle", 45.0), "--blur-angle", positive=False)
-    cut = 2 if mode == "gauss" else 4
-    size = int(blur.get("size", 2 * math.ceil(cut * out["sigma"]) + scale % 2))
+        half = (out["length"] - 1) / 2  # the line reaches this far, its pixels one more
+        full = 2 * math.ceil(half) + 1 if scale % 2 else 2 * math.ceil(half + 0.5)
+    else:
+        if "length" in blur:
+            raise ValueError(f"--blur-length is for --degrade motion, not {mode}")
+        if mode != "aniso-gauss" and {"sigma2", "angle"} & set(blur):
+            raise ValueError(
+                f"--blur-sigma2 and --blur-angle are for --degrade aniso-gauss, not {mode}"
+            )
+        out = {"sigma": _number(blur.get("sigma", scale / 2 if scale > 1 else 1.6), "--blur-sigma")}
+        if mode == "aniso-gauss":
+            out["sigma2"] = _number(blur.get("sigma2", out["sigma"] / 2), "--blur-sigma2")
+            out["angle"] = _number(blur.get("angle", 45.0), "--blur-angle", positive=False)
+        cut = 2 if mode == "gauss" and scale > 1 else 4
+        full = 2 * math.ceil(cut * out["sigma"]) + scale % 2
+    size = int(blur.get("size", full))
     if size < 1:
         raise ValueError(f"--blur-size must be at least 1, got {size}")
     if (size - scale) % 2:
@@ -287,15 +305,17 @@ def _radial(mode: str, r: torch.Tensor, width: float) -> torch.Tensor:
     return torch.trapezoid(otf * torch.special.bessel_j0(phase), u, dim=1).reshape(r.shape)
 
 
-def blur_kernel(mode: str, scale: int, sigma=None, size=None, sigma2=None, angle=None,
+def blur_kernel(mode: str, scale: int, sigma=None, size=None, sigma2=None, angle=None, length=None,
                 dtype=torch.float32) -> torch.Tensor:  # fmt: skip
     """(size, size) blur kernel, sum 1, sampled at the pixel centres around the centre of a
     scale x scale block. `sigma` sets the width of every kernel: its full width at half maximum is that of
     a Gaussian with this sigma (2.355 sigma), so kernels of one sigma differ in shape, not in width.
     `sinc` is the ideal low-pass sinc(x/a) sinc(y/a) (Shannon 1949, with negative lobes); `aniso-gauss` has
-    sigma along `angle` (degrees, from the columns towards the rows) and sigma2 across; for the others
-    see `_radial`."""
-    p = blur_params(mode, scale, {"sigma": sigma, "size": size, "sigma2": sigma2, "angle": angle})
+    sigma along `angle` (degrees, from the columns towards the rows) and sigma2 across; `motion` is a line
+    of `length` pixels along `angle`: the weight of a pixel is max(0, 1 - its distance to the line), as
+    the kernel "motion" of MATLAB's fspecial; for the others see `_radial`."""
+    p = blur_params(mode, scale, {"sigma": sigma, "size": size, "sigma2": sigma2, "angle": angle,
+                                  "length": length})  # fmt: skip
     if mode == "gauss":
         t = torch.arange(p["size"], dtype=dtype) - (p["size"] - 1) / 2
         g = torch.exp(-(t**2) / (2 * p["sigma"] ** 2))
@@ -306,9 +326,13 @@ def blur_kernel(mode: str, scale: int, sigma=None, size=None, sigma2=None, angle
     if mode == "sinc":
         a = FWHM * p["sigma"] / 1.2067091288  # sinc(x) is one half at x = 0.60335
         k = torch.sinc(y / a) * torch.sinc(x / a)
-    elif mode == "aniso-gauss":
+    elif mode in ("aniso-gauss", "motion"):
         c, s = math.cos(math.radians(p["angle"])), math.sin(math.radians(p["angle"]))
         along, across = c * x + s * y, c * y - s * x
+        if mode == "motion":
+            past = (along.abs() - (p["length"] - 1) / 2).clamp_min(0)  # beyond the end of the line
+            k = (1 - torch.sqrt(across**2 + past**2)).clamp_min(0)
+            return (k / k.sum()).to(dtype)
         k = torch.exp(-(along**2) / (2 * p["sigma"] ** 2) - across**2 / (2 * p["sigma2"] ** 2))
     else:
         k = _radial(mode, torch.sqrt(x**2 + y**2), FWHM * p["sigma"])
@@ -529,11 +553,13 @@ def _layout(shape, split, seed, patch, stride, scale, margin, place, test, val):
     return {p: allt[o] for p, o in zip(PARTS, order, strict=True)}, area, None, order
 
 
-def _crop(img: np.ndarray, at: np.ndarray, size: int) -> np.ndarray:
-    """(n, C, size, size) patches of the images (N, C, H, W) at the positions (cube, row, column)."""
-    out = np.empty((len(at), img[0].shape[0], size, size), dtype=np.float32)
+def _crop(img: np.ndarray | list, at: np.ndarray, size) -> np.ndarray:
+    """(n, C, h, w) patches of the images (N, C, H, W) at the positions (cube, row, column); `size` is the
+    side of a square or (h, w)."""
+    ph, pw = (size, size) if isinstance(size, int) else size
+    out = np.empty((len(at), img[0].shape[0], ph, pw), dtype=np.float32)
     for k, (i, r, c) in enumerate(at):
-        out[k] = img[i][:, r : r + size, c : c + size]
+        out[k] = img[i][:, r : r + ph, c : c + pw]
     return out
 
 
@@ -649,13 +675,15 @@ def _find_invalid(cubes, area, valid_max) -> tuple[dict, np.ndarray, dict | None
 
 
 def _drop_invalid(
-    at: dict, bad: np.ndarray, patch: int, reach: int, found: dict
+    at: dict, bad: np.ndarray, patch: int, reach: int, found: dict, whole=None
 ) -> tuple[dict, dict]:
-    """The tiles whose target or input (blur support included) holds no invalid pixel."""
+    """The tiles whose target or input (blur support included) holds no invalid pixel. `whole`: the (h, w)
+    of the validation and test images when they are not tiles of `patch` pixels."""
     keep = {}
     for part, pos in at.items():
+        h, w = whole if whole and part != "tr" else (patch, patch)
         keep[part] = np.array(
-            [not bad[i, max(r - reach, 0) : r + patch + reach, max(c - reach, 0) : c + patch + reach].any()
+            [not bad[i, max(r - reach, 0) : r + h + reach, max(c - reach, 0) : c + w + reach].any()
              for i, r, c in pos], dtype=bool)  # fmt: skip
     for part, name in (("te", "test"), ("va", "validation"), ("tr", "training")):
         if not keep[part].any():
@@ -682,15 +710,64 @@ def _white(key: list[int], shape) -> np.ndarray:
     return np.random.default_rng(key).standard_normal(shape, dtype=np.float32)
 
 
+NOISE_KINDS = ("white", "per-band", "stripes", "deadlines", "impulse", "mixture")
+IMPULSE_RATES = (0.1, 0.3, 0.5, 0.7)
+COLUMN_SHARE = (0.05, 0.15)
+
+
+def corrupt(img: np.ndarray, rng: np.random.Generator, case: dict) -> np.ndarray:
+    """An image (C, H, W) with peak 1 plus one draw of the noise `case`: {"kind", and "std": the standard
+    deviation of white noise (one number, or one per band), or "levels": what the level of every band is
+    drawn from, on the 0-255 scale}.
+
+    white       Gaussian noise, the same level everywhere (or the level of the band)
+    per-band    Gaussian noise whose level is drawn for every band from `levels`
+    stripes     per-band noise; in a third of the bands 5 to 15 % of the columns are shifted, each by its
+                own constant from the uniform distribution on [-0.25, 0.25]
+    deadlines   per-band noise; in a third of the bands 5 to 15 % of the columns are 0
+    impulse     per-band noise; in a third of the bands 10, 30, 50 or 70 % of the pixels are 0 or 1 (salt and
+                pepper, half each)
+    mixture     per-band noise, and a third of the bands for each of the three
+
+    The cases and their numbers are those of QRNN3D (Wei, Fu and Huang, IEEE TNNLS 32(1), 2021,
+    arXiv:2003.04547) as in the training code of the authors (github.com/Vandermode/QRNN3D,
+    utility/dataset.py; their test files put stripes, dead lines or impulses into 10 of 31 bands). Written
+    from that description: no code was copied. Values are not clipped to [0, 1]."""
+    n, h, w = img.shape
+    kind = case["kind"]
+    std = (np.asarray(case["std"], dtype=np.float32) if kind == "white"
+           else rng.choice(np.asarray(case["levels"], dtype=np.float32), n) / 255)  # fmt: skip
+    out = img + np.broadcast_to(std, (n,))[:, None, None] * rng.standard_normal(
+        img.shape, dtype=np.float32
+    )
+    if kind in ("white", "per-band"):
+        return out.astype(np.float32)
+    bands, third = rng.permutation(n), n // 3
+    low, high = (math.ceil(share * w) for share in COLUMN_SHARE)
+    order = ("stripes", "deadlines", "impulse")
+    for at, name in enumerate(order if kind == "mixture" else (kind,)):
+        for b in bands[at * third : (at + 1) * third]:
+            if name == "impulse":
+                hit = rng.random((h, w)) < rng.choice(IMPULSE_RATES)
+                out[b][hit] = (rng.random((h, w)) < 0.5)[hit]
+                continue
+            columns = rng.permutation(w)[: rng.integers(low, high + 1)]
+            if name == "deadlines":
+                out[b][:, columns] = 0
+            else:
+                out[b][:, columns] += rng.uniform(-0.25, 0.25, len(columns))
+    return out.astype(np.float32)
+
+
 # --------------------------------------------------------------------------------------- the data
 
 
 def _check_options(split, task, scale, patch, stride, place, regions, noise_snr, msi_noise_snr,
-                   valid_max, keep_invalid):  # fmt: skip
+                   valid_max, keep_invalid, least: int = 2):  # fmt: skip
     if split not in SPLITS:
         raise ValueError(f"unknown split {split!r}: one of {SPLITS}")
-    if scale < 2:
-        raise ValueError("--scale must be at least 2")
+    if scale < least:
+        raise ValueError(f"--scale must be at least {least}")
     if patch % scale or patch // scale < 4:
         better = max(4, math.ceil(patch / scale)) * scale
         raise ValueError(f"--sr-patch {patch} must be a multiple of --scale {scale} and give low-resolution "
@@ -907,6 +984,18 @@ def build(
     return d
 
 
+def kernel_text(b: dict) -> str:
+    """The parameters of `blur_params` in words."""
+    if not b:
+        return " with anti-aliasing"
+    if "length" in b:
+        return f", a line of {b['length']:g} pixels at {b['angle']:g} degrees, kernel {b['size']} x {b['size']}"
+    text = f", sigma {b['sigma']:g} pixels, kernel {b['size']} x {b['size']}"
+    if "angle" in b:
+        text += f", sigma {b['sigma2']:g} across, angle {b['angle']:g} degrees"
+    return text
+
+
 def _describe(info: dict, pre: dict, place: int) -> list[str]:
     """The conditions of the experiment in sentences: the leaderboard, the profile and config.yaml carry
     them, and a paper needs them."""
@@ -925,15 +1014,7 @@ def _describe(info: dict, pre: dict, place: int) -> list[str]:
             f"Split: tiles of {p} x {p} pixels of the same scene, 60/20/20 at random with the seed."
         )
     out = [text]
-    b = info["blur"]
-    kernel = (
-        f", sigma {b['sigma']:g} pixels, kernel {b['size']} x {b['size']}"
-        if b
-        else " with anti-aliasing"
-    )
-    if "angle" in b:
-        kernel += f", sigma {b['sigma2']:g} across, angle {b['angle']:g} degrees"
-    out.append(f"Degradation: {info['degradation']}{kernel}, one value per block of {s} x {s} pixels "
+    out.append(f"Degradation: {info['degradation']}{kernel_text(info['blur'])}, one value per block of {s} x {s} pixels "
                f"({'of the whole scene' if info['split_by'] == 'region' else 'of each tile alone'}).")  # fmt: skip
     for key, name in (("lr_snr", "low-resolution cube"), ("msi_snr", "multispectral image")):
         if (snr := info["noise"][key]) is not None:
@@ -964,6 +1045,12 @@ def from_config(path: str, cube_key: str | None, dc: dict, seed: int) -> dict:
 # ----------------------------------------------------------------------------- prediction
 
 
+def starts(n: int, t: int) -> list[int]:
+    """Where tiles of `t` pixels with half a tile of overlap start on a side of `n`, the end included."""
+    s = list(range(0, n - t + 1, max(t // 2, 1)))
+    return s if s[-1] == n - t else [*s, n - t]
+
+
 class Tiles:
     """A low-resolution cube cut into overlapping tiles of the training size, for a fully trained
     network of any kind (also one that only accepts its training tile size). `stitch` averages
@@ -978,12 +1065,7 @@ class Tiles:
         if ph or pw:  # smaller than one tile: replicate the border
             x = F.pad(x[None], (0, pw, 0, ph), mode="replicate")[0]
         self.padded = x.shape[1:]
-
-        def starts(n):
-            s = list(range(0, n - t + 1, max(t // 2, 1)))
-            return s if s[-1] == n - t else [*s, n - t]
-
-        self.pos = [(i, j) for i in starts(x.shape[1]) for j in starts(x.shape[2])]
+        self.pos = [(i, j) for i in starts(x.shape[1], t) for j in starts(x.shape[2], t)]
         self.tiles = torch.stack([x[:, i : i + t, j : j + t] for i, j in self.pos])
 
     def __len__(self):
@@ -1036,12 +1118,7 @@ class FusionTiles:
         if ph or pw:  # smaller than one tile: replicate the border
             full = F.pad(full[None], (0, pw, 0, ph), mode="replicate")[0]
         self.padded = full.shape[1:]
-
-        def starts(n):
-            st = list(range(0, n - t + 1, max(t // 2, 1)))
-            return st if st[-1] == n - t else [*st, n - t]
-
-        self.pos = [(i, j) for i in starts(full.shape[1]) for j in starts(full.shape[2])]
+        self.pos = [(i, j) for i in starts(full.shape[1], t) for j in starts(full.shape[2], t)]
         self.tiles = torch.stack([full[:, i : i + t, j : j + t] for i, j in self.pos])
 
     def __len__(self):

@@ -325,6 +325,18 @@ def _hsi_sr(tmp, leak):
     return tmp / "sr.npz", ["--sr-patch", "16"]
 
 
+def _image_restoration(tmp, leak):
+    """Real pairs: photos and their noisy version. The noise of the planted copies is new, so only the
+    clean images show that they are copies."""
+    X, _ = _images(24, 24)
+    clean = np.clip(60 + 40 * X, 0, 255)
+    if leak:
+        clean = _duplicate(clean)
+    noisy = clean + np.random.default_rng(1).normal(scale=15, size=clean.shape)
+    np.savez(tmp / "p.npz", noisy=noisy.astype(np.float32), clean=clean.astype(np.float32))
+    return tmp / "p.npz", ["--sr-patch", "16"]
+
+
 def _hsi_sr_fusion(tmp, leak):
     path, extra = _hsi_sr(tmp, leak)
     return path, [*extra, "--task", "fusion", "--msi-bands", "3"]
@@ -335,6 +347,7 @@ DATASETS = {
     "image_classification": _image_classification,
     "image_segmentation": _image_segmentation,
     "image_reconstruction": _image_reconstruction,
+    "image_restoration": _image_restoration,
     "timeseries": _timeseries,
     "audio": _audio,
     "volume": _volume,

@@ -3029,6 +3029,7 @@
     "cli:benchmark:--no-tune",
     "cli:benchmark:--run-name",
     "cli:benchmark:--seeds",
+    "cli:benchmark:--tables",
     "cli:benchmark:--target",
     "cli:benchmark:--template",
     "cli:benchmark:--wd",
@@ -3036,11 +3037,12 @@
     "cli:benchmark:--x-key",
     "cli:benchmark:--y-key",
     "cli:benchmark:action",
-    "cli:benchmark:name"
+    "cli:benchmark:name",
+    "cli:benchmark:suite"
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_benchmark DONE ok=27 bad=0"
+    "stdout contains: CLI_benchmark DONE ok=29 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -3184,6 +3186,7 @@
     "cli:design:--amp",
     "cli:design:--block-size",
     "cli:design:--blur-angle",
+    "cli:design:--blur-length",
     "cli:design:--blur-sigma",
     "cli:design:--blur-sigma2",
     "cli:design:--blur-size",
@@ -3226,6 +3229,8 @@
     "cli:design:--no-cache",
     "cli:design:--no-proxies",
     "cli:design:--no-zoo-presets",
+    "cli:design:--noise",
+    "cli:design:--noise-sigma",
     "cli:design:--noise-snr",
     "cli:design:--objective",
     "cli:design:--out",
@@ -3276,7 +3281,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_design DONE ok=98 bad=0"
+    "stdout contains: CLI_design DONE ok=101 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -3294,7 +3299,7 @@
     "lib.py"
    ],
    "tier": "automated",
-   "timeout": 414,
+   "timeout": 423,
    "title": "`dlnet design`: help, every subcommand and option is accepted"
   },
   {
@@ -4038,6 +4043,7 @@
     "cli:plan:--amp",
     "cli:plan:--block-size",
     "cli:plan:--blur-angle",
+    "cli:plan:--blur-length",
     "cli:plan:--blur-sigma",
     "cli:plan:--blur-sigma2",
     "cli:plan:--blur-size",
@@ -4080,6 +4086,8 @@
     "cli:plan:--no-cache",
     "cli:plan:--no-proxies",
     "cli:plan:--no-zoo-presets",
+    "cli:plan:--noise",
+    "cli:plan:--noise-sigma",
     "cli:plan:--noise-snr",
     "cli:plan:--objective",
     "cli:plan:--out",
@@ -4131,7 +4139,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_plan DONE ok=99 bad=0"
+    "stdout contains: CLI_plan DONE ok=102 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -4149,7 +4157,7 @@
     "lib.py"
    ],
    "tier": "automated",
-   "timeout": 417,
+   "timeout": 426,
    "title": "`dlnet plan`: help, every subcommand and option is accepted"
   },
   {
@@ -9169,6 +9177,60 @@
    "tier": "automated",
    "timeout": 1800,
    "title": "flow check-spec[mcp-stdio] -> explain[mcp-stdio] -> report[cli] -> export[mcp-stdio] -> export[mcp-stdio] -> trial[cli]"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:import"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: IMPORT_BUNDLED DONE ok=4 bad=0"
+   ],
+   "group": "IMP",
+   "human_steps": "",
+   "id": "IMP-bundled-formats",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/import_bundled.py\" bundled",
+   "support": [
+    "import_bundled.py"
+   ],
+   "tier": "automated",
+   "timeout": 300,
+   "title": "installed product imports bundled formats (xlsx, tif, h5, EXIF jpg)"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:import"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: IMPORT_REFUSALS DONE ok=2 bad=0"
+   ],
+   "group": "IMP",
+   "human_steps": "",
+   "id": "IMP-unbundled-refusals",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/import_bundled.py\" refusals",
+   "support": [
+    "import_bundled.py"
+   ],
+   "tier": "automated",
+   "timeout": 180,
+   "title": "installed product refuses Parquet and NIfTI with conversion one-liners (no pip)"
   },
   {
    "axes": {},
@@ -26126,6 +26188,38 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:start:--sample",
+    "plugin:grouped",
+    "plugin:image_restoration"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: \"plugin\": \"image_restoration\"",
+    "stdout contains: \"sample\": true",
+    "stdout contains: [4/4] results",
+    "stdout contains: rank 1:",
+    "stdout not contains: Traceback",
+    "file $SCRATCH/s/run/leaderboard.json exists"
+   ],
+   "group": "START",
+   "human_steps": "",
+   "id": "START-image_restoration",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet start --sample image_restoration --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
+   "support": [],
+   "tier": "automated",
+   "timeout": 900,
+   "title": "`dlnet start --sample image_restoration`: checks, sample data, a design, the Top-K"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:start:--sample"
    ],
    "expect": [
@@ -26451,6 +26545,8 @@
     "ui:page:projects/new",
     "ui:page:projects/worktrees",
     "ui:page:results",
+    "ui:page:results/benchmark",
+    "ui:page:results/benchmarks",
     "ui:page:results/model",
     "ui:page:results/models",
     "ui:page:results/run",
@@ -26462,6 +26558,7 @@
     "ui:page:toolbox/commands",
     "ui:page:toolbox/jobs",
     "ui:page:toolbox/trials",
+    "ui:state:bench.empty",
     "ui:state:chat.empty",
     "ui:state:common.loading",
     "ui:state:error.expired",
@@ -26560,6 +26657,8 @@
     "ui:page:projects/new",
     "ui:page:projects/worktrees",
     "ui:page:results",
+    "ui:page:results/benchmark",
+    "ui:page:results/benchmarks",
     "ui:page:results/model",
     "ui:page:results/models",
     "ui:page:results/run",
@@ -26571,6 +26670,7 @@
     "ui:page:toolbox/commands",
     "ui:page:toolbox/jobs",
     "ui:page:toolbox/trials",
+    "ui:state:bench.empty",
     "ui:state:chat.empty",
     "ui:state:common.loading",
     "ui:state:error.expired",
@@ -26725,6 +26825,7 @@
     "ui:asset:js/forms.js",
     "ui:asset:js/jobs_popover.js",
     "ui:asset:js/main.js",
+    "ui:asset:js/pages/benchmarks.js",
     "ui:asset:js/pages/commands.js",
     "ui:asset:js/pages/connect.js",
     "ui:asset:js/pages/editor.js",
@@ -26807,6 +26908,8 @@
     "ui:page:projects/new",
     "ui:page:projects/worktrees",
     "ui:page:results",
+    "ui:page:results/benchmark",
+    "ui:page:results/benchmarks",
     "ui:page:results/model",
     "ui:page:results/models",
     "ui:page:results/run",
@@ -26818,6 +26921,7 @@
     "ui:page:toolbox/commands",
     "ui:page:toolbox/jobs",
     "ui:page:toolbox/trials",
+    "ui:state:bench.empty",
     "ui:state:chat.empty",
     "ui:state:common.loading",
     "ui:state:error.expired",

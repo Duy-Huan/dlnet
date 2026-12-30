@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import hashlib
+import importlib
 import json
 import math
 import os
@@ -572,9 +573,16 @@ def anomaly_metrics(y_true, score, primary: str = "auroc") -> dict:
     return m
 
 
+def _restoration():
+    """restoration_data.py, which is next to this file, in DLNet and in a package."""
+    return importlib.import_module(f"{__package__ or ''}.restoration_data".lstrip("."))
+
+
 def compute_metrics(y_true, y_pred, task: str, primary: str, scale: int = 1) -> dict:
     if task == "super_resolution":
         return sr_metrics(y_true, y_pred, scale)
+    if task == "restoration":
+        return _restoration().metrics(y_true, y_pred, scale)
     if task == "regression":
         rmse = float(np.sqrt(np.mean((y_true - y_pred) ** 2)))
         # several outputs: the mean of each output's R2; float64: the sums run over the rows (BUG-143)
@@ -662,7 +670,7 @@ def sample_stats(y_true, y_pred, primary: str) -> dict | None:
     """What the metric `primary` needs of every sample: `{"kind": primary, <arrays of one row per
     sample>, "truth": digest of the targets}`; None for a metric without a paired comparison.
     `paired.score` computes the metric of a (re)sample from it; for the whole split it is the
-    `score` of `compute_metrics`."""
+    `score` of `compute_metrics`. Restored images are scored one by one: `image_stats`."""
     y, p = np.asarray(y_true), np.asarray(y_pred)
     out: dict = {"kind": primary}
     if primary in ("neg_rmse", "neg_mse"):
@@ -681,8 +689,21 @@ def sample_stats(y_true, y_pred, primary: str) -> dict | None:
         out["class"], out["hit"] = y.astype(np.int32), (y == p).astype(np.int8)
     else:
         return None
-    out["truth"] = np.array(hashlib.sha256(np.ascontiguousarray(y).tobytes()).hexdigest()[:16])
+    out["truth"] = _digest(y)
     return out
+
+
+def _digest(y: np.ndarray) -> np.ndarray:
+    return np.array(hashlib.sha256(np.ascontiguousarray(y).tobytes()).hexdigest()[:16])
+
+
+def image_stats(y_true, y_pred, scale: int = 1) -> dict:
+    """`sample_stats` of restored images: the score is the mean over the images of the PSNR of each one, so
+    that number is all there is to keep of an image (`sample_stats` pools the squared error instead, as
+    the PSNR of super-resolution does)."""
+    y = np.asarray(y_true)
+    value = _restoration().per_image(y, y_pred, scale)["psnr"]
+    return {"kind": "mean", "value": value, "truth": _digest(y)}
 
 
 UNIT_BLOCK = 16  # side of the spatial blocks of labelled pixels that count as one unit
@@ -713,7 +734,12 @@ def sample_units(data: dict, split: str) -> dict:
     if split in own:
         ids = np.asarray(own[split])
         if len(np.unique(ids)) < n:  # several pixels of one block, several tiles of one cube
-            word = {"pixel": "spatial block", "tile": "cube", "sample": "unit"}.get(word, word)
+            word = {
+                "pixel": "spatial block",
+                "tile": "cube",
+                "image": "group",
+                "sample": "unit",
+            }.get(word, word)
         return {"units": ids, "unit": word, "clustered": True}
     if split in groups:
         key = str((data.get("keys") or {}).get("group_key") or "group")
@@ -745,7 +771,11 @@ def samples_of(tr, split: str) -> dict | None:
 
 def samples_from(data: dict, split: str, pred) -> dict | None:
     """What a model that predicts `pred` did on every sample of `split`."""
-    st = sample_stats(data["y_raw"][split], pred, data["primary"])
+    y = data["y_raw"][split]
+    if data.get("task") == "restoration":
+        st: dict | None = image_stats(y, pred, data["scale"])
+    else:
+        st = sample_stats(y, pred, data["primary"])
     return None if st is None else {**st, **sample_units(data, split)}
 
 
@@ -810,9 +840,9 @@ def amp_dtype(device: torch.device, amp="auto"):
 
 
 def loss_for(task: str, label_smoothing: float = 0.0) -> nn.Module:
-    """L1 for super-resolution (EDSR, RCAN, SSPSR train with it), MSE for regression and
+    """L1 for super-resolution and restoration (EDSR, RCAN, SSPSR, DRUNet train with it), MSE for regression and
     reconstruction, cross-entropy for classification."""
-    if task == "super_resolution":
+    if task in ("super_resolution", "restoration"):
         return nn.L1Loss()
     if task in ("regression", "reconstruction", "anomaly"):
         return nn.MSELoss()
@@ -845,6 +875,9 @@ def to_channels_last(model: nn.Module) -> nn.Module:
                 lambda t: t.contiguous(memory_format=torch.channels_last) if t.dim() == 4 else t
             )
     return model
+
+
+PAIRED = ("hsi_sr", "restoration")  # the target is an image: flips and transposes act on both
 
 
 class Trainer:
@@ -892,8 +925,12 @@ class Trainer:
         self.seconds = 0.0
         self.loss_fn = loss_for(data["task"], self.recipe["label_smoothing"])
         kind = self.kind = data.get("kind")
-        self.augment = self.recipe["augment"] and kind in ("image", "segmentation", "hsi_sr")
-        if self.augment and kind != "hsi_sr":
+        self.augment = (
+            self.recipe["augment"]
+            and kind in ("image", "segmentation", *PAIRED)
+            and data.get("flips", True)
+        )
+        if self.augment and kind not in PAIRED:
             c, h, w = data["shape"][:3]
             self.shift = 0 if kind == "segmentation" else max(1, min(h, w) // 8)
             self.flip = kind == "segmentation" or c == 3  # digits and letters must not be mirrored
@@ -1029,7 +1066,7 @@ class Trainer:
                     continue
                 xb, yb = self.batch_of(X, b), self.batch_of(y, b)
                 if self.augment:
-                    aug = self._dihedral if self.kind == "hsi_sr" else self._augment
+                    aug = self._dihedral if self.kind in PAIRED else self._augment
                     xb, yb = aug(xb, yb)
                 with self._autocast():
                     loss = self._batch_loss(xb, yb)
@@ -1072,7 +1109,7 @@ class Trainer:
         diverged = not torch.isfinite(out).all()
         if diverged:  # only the names of the metrics are used below
             out = torch.zeros_like(out)
-        if d["task"] in ("reconstruction", "super_resolution"):
+        if d["task"] in ("reconstruction", "super_resolution", "restoration"):
             pred = out.numpy()
         elif d["task"] == "regression":
             pred = out.squeeze(-1).numpy() * d["y_std"] + d["y_mean"]

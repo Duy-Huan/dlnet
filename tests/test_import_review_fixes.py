@@ -876,3 +876,48 @@ def test_reports_show_a_data_file_under_the_home_folder_without_the_user_name(
     assert design_run._shown_path(tmp_path / "somebody" / "data" / "a b.csv") == "~/data/a b.csv"
     assert design_run._shown_path("data/x.csv") == "data/x.csv"
     assert design_run._shown_path("/srv/x.csv") == "/srv/x.csv"
+
+
+# --- What an exported package does with its own copies of the modules, and two readers of a table ---
+
+
+def test_the_copies_in_a_package_read_a_table_with_and_without_a_time_column(tmp_path, monkeypatch):
+    """`inference.py` of a package has no `dlnet` around it: it imports `core` and `tabular_time` next to it."""
+    import importlib.util
+
+    csv = tmp_path / "sales.csv"
+    dates = pd.date_range("2024-01-01", periods=60).strftime("%Y-%m-%d")
+    pd.DataFrame({"date": dates, "x": np.arange(60.0), "sales": np.arange(60.0) * 2}).to_csv(
+        csv, index=False
+    )
+    here = Path(inference.__file__).parent
+    monkeypatch.syspath_prepend(str(here))
+    spec = importlib.util.spec_from_file_location("inference_copy", here / "inference.py")
+    copy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(copy)
+    for extra in ([], ["--time", "date"]):
+        argv = ["design", "--data", str(csv), "--target", "sales", "--plugin", "tabular", *extra]
+        data = plugins.get_plugin("tabular").prepare(cli.build_parser().parse_args(argv))
+        meta = {k: data[k] for k in ("task", "classes", "preprocess")}
+        cfg = {"plugin": "tabular", "data": {}}
+        X = copy.prepare_input(meta, cfg, str(csv))
+        assert X.shape[0] == 60
+        assert torch.equal(X, inference.prepare_input(meta, cfg, str(csv)))
+    for name in ("core", "tabular_time"):
+        sys.modules.pop(name, None)
+
+
+def test_a_workbook_is_a_file_type_design_accepts_and_the_page_shows_its_columns(tmp_path):
+    from types import SimpleNamespace
+
+    from dlnet import ui_routes
+    from dlnet.cli_tools import check_design_inputs
+
+    book = tmp_path / "t.xlsx"
+    pd.DataFrame({"a": [1, 2], "y": [3, 4]}).to_excel(book, index=False)
+    check_design_inputs(SimpleNamespace(data=str(book), target=None, plugin="auto"))
+    ws = SimpleNamespace(path=lambda p, must_exist: tmp_path / p, private=lambda p: False)
+    app = SimpleNamespace(ws=ws)
+    assert ui_routes._api_table(app, {"path": "t.xlsx"}, {}) == {"columns": ["a", "y"]}
+    shown = ui_routes._api_table(app, {"path": "t.xlsx", "column": "y"}, {})
+    assert shown["sample"] == {"rows": 2, "distinct": 2, "sample": ["3", "4"]}

@@ -145,7 +145,7 @@ def test_a_suite_runs_stops_goes_on_and_equals_the_single_benchmarks(make, monke
     text = view.markdown(g)
     assert "1 of 4 cells are finished" in text and "a.x2-noisy: waiting" in text
     first = {t["id"] for t in s.bench.trials.listing(200) if t["title"].startswith("tiny.a.x2 ")}
-    assert len(first) == 6  # 2 networks x (1 learning rate + 2 seeds)
+    assert len(first) == 4  # 2 networks x 2 seeds: one learning rate is no search
 
     s.jobs.shutdown()  # a new process
     s = make()

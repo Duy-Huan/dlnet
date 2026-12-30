@@ -185,8 +185,8 @@ def _split_warnings(d: dict, patch: int) -> list[str]:
         out.append(f"--split-file: {note}. A map `val` in the file fixes them.")
     if mode in ("block", "disjoint"):  # by the kind of split only, not by a measured correlation
         out.append(
-            f"With --split {mode} validation and test are different places of the scene, so the validation "
-            "ranking may not transfer to test (places differ in class mix and "
+            f"A {mode} split (--split {mode}) puts validation and test in different places of the scene, so the "
+            "validation ranking may not transfer to test (places differ in class mix and "
             "spectra). Check it: repeat the design with another --seed (other places) and trust "
             "the test margin only if the top-1 stays the same."
         )

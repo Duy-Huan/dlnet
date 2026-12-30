@@ -35,7 +35,7 @@ COMPACT = frozenset(
 LOW_RANK_FAMILIES = frozenset({"lowrank_mlp", "tt_resmlp", "tr_resmlp", "tucker_cnn2d"})
 
 DOMAIN = {  # plugin -> the catalog domain its modules live in
-    "tabular": "tabular", "hsi": "hsi", "hsi_sr": "super-resolution", "image_classification": "image",
+    "tabular": "tabular", "hsi": "hsi", "hsi_sr": "super-resolution", "image_restoration": "restoration", "image_classification": "image",
     "image_segmentation": "image", "image_reconstruction": "image", "timeseries": "time series",
     "audio": "time series", "volume": "volume", "video": "volume", "text": "text", "pointset": "sequence", "graph": "graph", "recsys": "recsys",
 }  # fmt: skip
@@ -47,7 +47,12 @@ def families_of(plugin: str) -> tuple[str, ...]:
     from . import plugins
     from .zoo import families as F
 
-    fixed = {"tabular": F.TABULAR, "hsi": F.HSI, "hsi_sr": F.HSI_SR}
+    fixed = {
+        "tabular": F.TABULAR,
+        "hsi": F.HSI,
+        "hsi_sr": F.HSI_SR,
+        "image_restoration": F.RESTORATION_CUBE,
+    }
     if plugin in fixed:
         return tuple(fixed[plugin])
     p = plugins._registry()[plugins.ALIASES.get(plugin, plugin)]

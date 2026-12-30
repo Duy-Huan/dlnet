@@ -1181,6 +1181,34 @@ SPEC: dict[str, tuple[str, object]] = {
         "reason",
         "one pair of trials in 65536 of the same second; no row can provoke it, unit test in test_regression.py",
     ),
+    "BUG-329": (
+        "reason",
+        "the numbers of one GPU design on Pavia University decide it; no row on the installed product can repeat them, unit test in test_regression.py",
+    ),
+    "BUG-330": (
+        "reason",
+        "found by the review of 2.19.2 in dlnet/benchmark_stats.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-331": (
+        "reason",
+        "found by the review of 2.19.2 in dlnet/hsi_data.py; no row on the installed product counts the classes of the split yet, unit test in test_regression.py",
+    ),
+    "BUG-332": (
+        "reason",
+        "found by the survey of 2.19.2 in dlnet/plugins; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-333": (
+        "reason",
+        "needs a scene with invalid values (KSC, 57 MB, is not in the repository); unit test on a synthetic scene in test_regression.py",
+    ),
+    "BUG-334": (
+        "reason",
+        "found by the survey of 2.19.2 in dlnet/plugins/tabular.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-335": (
+        "reason",
+        "found while BUG-331 was fixed, in dlnet/hsi_data.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
     "BUG-058": ("rows", ["S8"]),
 }
 

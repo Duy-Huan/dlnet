@@ -161,7 +161,7 @@ def _protocol(args) -> dict:
         "split": get("sr_split", "auto"), "stride": get("sr_stride"), "place": get("region_place", 0),
         "test_region": hsi_sr_data.parse_region(get("test_region")),
         "val_region": hsi_sr_data.parse_region(get("val_region")),
-        "blur": {k: get(f"blur_{k}") for k in ("sigma", "size", "sigma2", "angle")},
+        "blur": {k: get(f"blur_{k}") for k in ("sigma", "size", "sigma2", "angle", "length")},
         "noise_snr": get("noise_snr"), "msi_noise_snr": get("msi_noise_snr"),
         "valid_max": get("valid_max"), "keep_invalid": bool(get("keep_invalid", False)),
     }  # fmt: skip
@@ -185,48 +185,52 @@ class HSISuperResolutionPlugin(DomainPlugin):
 
     def add_arguments(self, parser):
         parser.add_argument(
-            "--scale", type=int, default=2, help="[hsi_sr] upsampling factor (2, 3, 4, ...)"
+            "--scale",
+            type=int,
+            default=2,
+            help="[hsi_sr, image_restoration] upsampling factor (2, 3, 4, ...)",
         )
         parser.add_argument("--sr-patch", type=int, default=32,
-                            help="[hsi_sr] side of a high-resolution tile (a multiple of --scale)")  # fmt: skip
+                            help="[hsi_sr, image_restoration] side of a high-resolution tile (a multiple of --scale)")  # fmt: skip
         parser.add_argument("--sr-split", default="auto", choices=hsi_sr_data.SPLITS,
-                            help="[hsi_sr] region: one fixed test region and one fixed validation region in each scene, "
+                            help="[hsi_sr, image_restoration] region: one fixed test region and one fixed validation region in each scene, "
                                  "the same for every --seed; cube: whole cubes, drawn with the seed; tile: tiles of one "
                                  "scene drawn with the seed, as before 2.20.0; auto: cube from 5 cubes, else region "
                                  "(tile when the scene is too small for regions)")  # fmt: skip
         parser.add_argument("--region-place", type=int, default=0, choices=range(hsi_sr_data.PLACES),
-                            help="[hsi_sr] where the default regions lie: 0 test at the start and validation at the end of "
+                            help="[hsi_sr, image_restoration] where the default regions lie: 0 test at the start and validation at the end of "
                                  "the longer side, 1 swapped, 2 and 3 the same along the shorter side. Repeat a run with "
                                  "another place to see whether the result depends on it")  # fmt: skip
         parser.add_argument("--test-region", metavar="ROW,COL,HEIGHT,WIDTH",
-                            help="[hsi_sr] the test region in pixels, for example 0,0,128,320 (instead of the default place)")  # fmt: skip
+                            help="[hsi_sr, image_restoration] the test region in pixels, for example 0,0,128,320 (instead of the default place)")  # fmt: skip
         parser.add_argument("--val-region", metavar="ROW,COL,HEIGHT,WIDTH",
-                            help="[hsi_sr] the validation region in pixels")  # fmt: skip
+                            help="[hsi_sr, image_restoration] the validation region in pixels")  # fmt: skip
         parser.add_argument("--sr-stride", type=int,
-                            help="[hsi_sr] distance between training patches, a multiple of --scale; smaller than --sr-patch: "
+                            help="[hsi_sr, image_restoration] distance between training patches, a multiple of --scale; smaller than --sr-patch: "
                                  "they overlap (default: half a patch with regions, a whole patch with cubes)")  # fmt: skip
         parser.add_argument("--degrade", default="bicubic", choices=hsi_sr_data.DEGRADATIONS,
-                            help="[hsi_sr] how the low-resolution input is simulated: bicubic downscaling, or a blur with "
-                                 "this kernel and one value per block of scale x scale pixels")  # fmt: skip
+                            help="[hsi_sr, image_restoration] how the input is simulated: bicubic downscaling, or a blur with this kernel "
+                                 "(and, for super-resolution, one value per block of scale x scale pixels); deblurring "
+                                 "needs a kernel")  # fmt: skip
         parser.add_argument("--blur-sigma", type=float,
-                            help="[hsi_sr] width of the blur kernel in high-resolution pixels, as the sigma of the Gaussian "
+                            help="[hsi_sr, image_restoration] width of the blur kernel in high-resolution pixels, as the sigma of the Gaussian "
                                  "with the same width at half maximum (default: scale / 2)")  # fmt: skip
         parser.add_argument("--blur-size", type=int,
-                            help="[hsi_sr] side of the kernel window in pixels: even for an even --scale, odd for an odd one "
+                            help="[hsi_sr, image_restoration] side of the kernel window in pixels: even for an even --scale, odd for an odd one "
                                  "(default: 4 sigma to each side, 2 sigma for gauss)")  # fmt: skip
         parser.add_argument("--blur-sigma2", type=float,
                             help="[hsi_sr --degrade aniso-gauss] sigma across the main direction (default: half of --blur-sigma)")  # fmt: skip
         parser.add_argument("--blur-angle", type=float,
-                            help="[hsi_sr --degrade aniso-gauss] main direction in degrees, from the columns to the rows (default: 45)")  # fmt: skip
+                            help="[hsi_sr --degrade aniso-gauss, motion] main direction in degrees, from the columns to the rows (default: 45)")  # fmt: skip
         parser.add_argument("--noise-snr", type=float, metavar="DB",
-                            help="[hsi_sr] add white Gaussian noise to the low-resolution cube: signal-to-noise ratio in dB "
+                            help="[hsi_sr, image_restoration] add white Gaussian noise to the low-resolution cube: signal-to-noise ratio in dB "
                                  "per band, 10 log10(mean(x^2) / sigma^2) (default: no noise)")  # fmt: skip
         parser.add_argument("--valid-max", type=float,
-                            help="[hsi_sr] values above this one are not measurements: they do not set the value scale, and "
+                            help="[hsi_sr, image_restoration] values above this one are not measurements: they do not set the value scale, and "
                                  "tiles that contain them are left out. Fill values, NaN and values far from all others are "
                                  "found without this option")  # fmt: skip
         parser.add_argument("--keep-invalid", action="store_true",
-                            help="[hsi_sr] take every number of the file as a measurement, as before 2.20.0")  # fmt: skip
+                            help="[hsi_sr, image_restoration] take every number of the file as a measurement, as before 2.20.0")  # fmt: skip
         parser.add_argument("--diffusion-steps", type=int, default=0,
                             help="[hsi_sr] add conditional diffusion candidates (SR3 conditioning and noise schedule, "
                                  "x0-residual prediction) scored on DDIM samples "

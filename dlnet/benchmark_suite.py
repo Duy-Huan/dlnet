@@ -204,8 +204,8 @@ class Suites:
     def _time_nets(self, spec: dict, scene: dict, path: Path, cell: Path) -> list[dict]:
         hp = self.bench._absolute(self._hparams(spec, scene))
         first = cell / spec["baselines"][0]["name"]
-        rates = 1 if spec["lr"] == "recipe" else len(spec["lr"])
-        runs = spec["seeds"] + (rates if spec["lr"] != "recipe" else 0)
+        rates = 0 if spec["lr"] == "recipe" else len(spec["lr"])
+        runs = spec["seeds"] + (rates if rates > 1 else 0)  # one rate is no search
         jobs: list[tuple[str, Path, Any]] = []
         files = [benchmark.bm.parse_ref(m["file"], self.ws.root) for m in spec["models"]]
         for m, (f, n) in zip(spec["models"], files, strict=True):

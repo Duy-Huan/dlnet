@@ -79,6 +79,12 @@ def core_recipe_detail() -> dict:
     return dict(core.RECIPES[core.RECIPE])
 
 
+def restoration_text(m: dict) -> str:
+    from .restoration_data import text
+
+    return text(m)
+
+
 def _fmt(m: dict, task: str) -> str:
     if task == "super_resolution":
         more = ""
@@ -87,6 +93,8 @@ def _fmt(m: dict, task: str) -> str:
                     f"UIQI {m['uiqi']:.4f}")  # fmt: skip
         return (f"PSNR {m['psnr']:.2f} dB (SSIM {m['ssim']:.4f}, SAM {m['sam']:.2f} deg, "
                 f"ERGAS {m['ergas']:.3f}{more})")  # fmt: skip
+    if task == "restoration":
+        return restoration_text(m)
     if task == "reconstruction":
         return f"MSE {jsonsafe.score_text(m['mse'])} (PSNR {m['psnr']:.2f} dB)"
     if task == "regression":
@@ -109,6 +117,8 @@ def _short(t: dict, task: str) -> str:
             else ""
         )
         return f"psnr {t['psnr']} dB, ssim {t['ssim']}, sam {t['sam']}{more}"
+    if task == "restoration":
+        return restoration_text(t)
     if task == "reconstruction":
         return f"mse {t['mse']}, psnr {t['psnr']} dB"
     if task == "regression":
@@ -634,7 +644,7 @@ def _report_of(i, r, cfg, arch, hp, data, model_note, nov=None, v=None) -> str:
         f"Short search budget only. Re-train with the full recipe (see `python train.py -h`); "
         f"neighbouring ranks may reorder.\n\n"
         f"Use: `python train.py --data ...` writes model.pt and preprocess.json; then "
-        f"`python predict.py --data new_file` predicts in the original label units "
+        f"{data.get('use') or '`python predict.py --data new_file` predicts in the original label units'} "
         f"(`--export model.pt2` saves a deployable graph). Training recipe: {core_recipe()} "
         f"{core_recipe_detail()}.\n\n"
         f"Tests: `pip install pytest torch pyyaml` once (an installed DLNet does not bundle pytest), "
@@ -735,7 +745,8 @@ def _write_package(out, i, r, plugin, data, seed, epochs_recipe, nov=None, v=Non
     (d / "config.yaml").write_text(jsonsafe.dumps(config, indent=2), encoding="utf-8")
     (d / "train.py").write_text(plugin.train_template, encoding="utf-8")
     (d / "predict.py").write_text(
-        PREDICT_DIFFUSION_PY if cfg.get("diffusion") else PREDICT_PY, encoding="utf-8"
+        PREDICT_DIFFUSION_PY if cfg.get("diffusion") else plugin.predict_template or PREDICT_PY,
+        encoding="utf-8",
     )
     (d / "tests" / "test_model.py").write_text(plugin.test_template, encoding="utf-8")
     (d / "tests" / "conftest.py").write_text(TESTS_CONFTEST, encoding="utf-8")

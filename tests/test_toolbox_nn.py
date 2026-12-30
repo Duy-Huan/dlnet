@@ -429,6 +429,7 @@ sys.path.insert(0, sys.argv[1])
 import torch
 import lib.nn as nnlib
 data = torch.load(sys.argv[2], weights_only=False)
+torch.set_num_threads(int(sys.argv[4]))  # as the parent: sums over other chunks round otherwise
 res = {}
 for name, d in data.items():
     try:
@@ -465,7 +466,7 @@ def test_vendored_ops_run_without_dlnet_and_match_the_zoo_op_with_the_same_weigh
     pt, out = tmp_path / "payload.pt", tmp_path / "result.json"
     torch.save(payload, pt)
     r = subprocess.run(
-        [sys.executable, "-I", "-c", EQUIV_CHILD, str(project), str(pt), str(out)],
+        [sys.executable, "-I", "-c", EQUIV_CHILD, str(project), str(pt), str(out), str(torch.get_num_threads())],
         capture_output=True, text=True, cwd=tmp_path, check=False,
     )  # fmt: skip
     assert r.returncode == 0, r.stderr[-2000:]

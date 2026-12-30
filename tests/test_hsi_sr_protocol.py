@@ -16,7 +16,8 @@ pytest.importorskip("scipy")
 from dlnet import core, hsi_sr_data, hsi_sr_ref, inference, plugins
 from dlnet import hsi_sr_data as D
 
-KERNELS = [m for m in D.DEGRADATIONS if m != "bicubic"]
+# `motion` has a length instead of a sigma: its closed forms are in tests/test_restoration.py
+KERNELS = [m for m in D.DEGRADATIONS if m not in ("bicubic", "motion")]
 PAPER = {"split": "region", "keep_invalid": False}
 
 
