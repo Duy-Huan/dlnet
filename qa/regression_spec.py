@@ -1209,6 +1209,10 @@ SPEC: dict[str, tuple[str, object]] = {
         "reason",
         "found while BUG-331 was fixed, in dlnet/hsi_data.py; no row on the installed product covers it yet, unit test in test_regression.py",
     ),
+    "BUG-336": (
+        "reason",
+        "needs a scene with wrapped negative numbers (KSC, 57 MB, is not in the repository); unit test on a synthetic scene in test_regression.py",
+    ),
     "BUG-058": ("rows", ["S8"]),
 }
 

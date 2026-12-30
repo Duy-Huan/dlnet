@@ -340,5 +340,6 @@ A bug is not closed until a person can see that the INSTALLED program has it no 
 | BUG-333 | Invalid and saturated values set the value scale of `hsi_sr` and inflate every PSNR | `test_regression.py::test_bug_333_invalid_and_saturated_values_do_not_set_the_scale_of_hsi_sr` | none: needs a scene with invalid values (KSC, 57 MB, is not in the repository); unit test on a synthetic scene in test_regression.py | - |
 | BUG-334 | A CSV with a date column was silently split at random in the tabular plugin | `test_regression.py::test_bug_334_csv_with_date_column_warns_and_supports_time_split` | none: found by the survey of 2.19.2 in dlnet/plugins/tabular.py; no row on the installed product covers it yet, unit test in test_regression.py | - |
 | BUG-335 | A default `hsi` design can never declare a win | `test_regression.py::test_bug_335_the_extra_splits_of_hsi_share_the_test_pixels` | none: found while BUG-331 was fixed, in dlnet/hsi_data.py; no row on the installed product covers it yet, unit test in test_regression.py | - |
+| BUG-336 | A classification scene with wrapped negative numbers is read without a word | `test_regression.py::test_bug_336_a_classification_scene_of_wrapped_numbers_is_named` | none: needs a scene with wrapped negative numbers (KSC, 57 MB, is not in the repository); unit test on a synthetic scene in test_regression.py | - |
 
-19 bugs have a new check, 29 are covered by existing rows, 287 have a reason instead.
+19 bugs have a new check, 29 are covered by existing rows, 288 have a reason instead.
