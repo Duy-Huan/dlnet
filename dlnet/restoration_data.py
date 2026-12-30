@@ -482,7 +482,7 @@ def _describe(info: dict, pre: dict, sigma, eight_bit: bool, asked: int) -> list
         left = info["invalid"]["tiles_left_out"]
         out.append(f"Invalid values: {info['invalid']['text']}. Patches and images that would see one are left out: "
                    f"{left['tr']} training, {left['va']} validation, {left['te']} test.")  # fmt: skip
-    out.append(f"Values: (x - {pre['lo']:g}) / {pre['hi']:g} ({'8-bit images' if eight_bit else 'from the training patches'}), "
+    out.append(f"Values: {D.scale_text(pre)} ({'8-bit images' if eight_bit else 'from the training patches'}), "
                "so PSNR and SSIM have peak 1 and nothing is clipped.")  # fmt: skip
     one = "tile" if info["split_by"] == "region" else "image"
     if pre["bands"] > FEW_BANDS:

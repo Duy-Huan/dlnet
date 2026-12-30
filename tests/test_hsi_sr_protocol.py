@@ -742,3 +742,8 @@ def test_the_references_of_a_single_image_have_back_projection_with_a_record_per
 
 def test_the_module_is_the_one_of_the_package():
     assert plugins.get_plugin("hsi_sr").extra_files["hsi_sr_data.py"].samefile(hsi_sr_data.__file__)
+
+
+def test_the_scaling_is_written_as_a_reader_writes_it():
+    said = [D.scale_text({"lo": lo, "hi": 616}) for lo in (-27, 0, 12.5)]
+    assert said == ["(x + 27) / 616", "x / 616", "(x - 12.5) / 616"]

@@ -996,6 +996,13 @@ def kernel_text(b: dict) -> str:
     return text
 
 
+def scale_text(pre: dict) -> str:
+    """The scaling of the values as a formula: `(x + 27) / 616`, or `x / 8000` without a shift."""
+    lo = f"{abs(pre['lo']):g}"
+    top = "x" if lo == "0" else f"(x {'-' if pre['lo'] > 0 else '+'} {lo})"
+    return f"{top} / {pre['hi']:g}"
+
+
 def _describe(info: dict, pre: dict, place: int) -> list[str]:
     """The conditions of the experiment in sentences: the leaderboard, the profile and config.yaml carry
     them, and a paper needs them."""
@@ -1028,7 +1035,7 @@ def _describe(info: dict, pre: dict, place: int) -> list[str]:
         out.append(f"Invalid values: {info['invalid']['text']}. Tiles that would see one are left out: {left['tr']} "
                    f"training, {left['va']} validation, {left['te']} test.")  # fmt: skip
     out.append(
-        f"Values: (x - {pre['lo']:g}) / {pre['hi']:g} from the training patches; PSNR has peak 1 on this scale."
+        f"Values: {scale_text(pre)} from the training patches; PSNR has peak 1 on this scale."
     )
     return out
 
