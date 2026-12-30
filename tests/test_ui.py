@@ -718,3 +718,13 @@ def test_first_run_card_resumes_a_job_after_a_reload_and_guides_an_empty_file_li
     )  # one polling loop for a new and a resumed job
     assert "firstrun.no_files" in card and "firstrun.upload_link" in card
     assert "fileSel.disabled" in card  # no file: nothing to pick, the hint says where to upload
+
+
+def test_first_run_card_offers_cubes_and_folders_of_pictures_and_recordings():
+    from dlnet.importers import audio, images
+
+    card = _modules()["pages/first_run.js"]
+    assert "userFiles().then(readable)" in card
+    offered = re.search(r"const FOLDER_EXT = (\[.*?\]);", card).group(1)
+    assert set(json.loads(offered)) <= images._PLAIN_IMAGE_EXTS | audio.WAV_EXTS
+    assert ".tif" in re.search(r"const CUBE_EXT = (\[.*?\]);", card).group(1)

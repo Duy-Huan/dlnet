@@ -348,7 +348,9 @@ def noise(margin: float, spread: float, res: dict) -> float:
     return max(spread, reach, 0.0)
 
 
-def _plural(word: str) -> str:
+def _plural(word: str, n: int = 2) -> str:
+    if n == 1:
+        return word
     head, sep, rest = word.partition(" of ")
     return f"{head}s{sep}{rest}" if not head.endswith("windows") else head
 
@@ -363,7 +365,7 @@ def words(res: dict | None, digits: int = 4) -> str:
         text += f" ({100 * res['level']:.0f} % interval {res['low']:+.{digits}f} to {res['high']:+.{digits}f}"
         text += ")" if res["better_on"] is None else "; " + on_samples(res) + ")"
     if not res["reliable"]:
-        text += f"; not reliable: only {res['units']} independent {_plural(res['unit'])}, at least {MIN_UNITS} are needed"  # fmt: skip
+        text += f"; not reliable: only {res['units']} independent {_plural(res['unit'], res['units'])}, at least {MIN_UNITS} are needed"  # fmt: skip
     return text
 
 

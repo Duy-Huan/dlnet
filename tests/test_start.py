@@ -50,7 +50,12 @@ def test_start_text_walks_through_the_steps_and_ends_with_next_commands(capsys, 
     assert rc == 0
     for step in ("[1/4] checking", "[2/4] data", "[3/4] designing", "[4/4] results"):
         assert step in out, step
-    assert "rank 1" in out.lower() and "next:" in out and "dlnet design --data" in out
+    assert (
+        "best network" in out
+        and "best simple method" in out
+        and "next:" in out
+        and "dlnet design --data" in out
+    )
 
 
 def test_start_on_own_data_needs_a_target_for_a_csv(tmp_path):
@@ -84,15 +89,15 @@ def test_start_warnings_do_not_stop_the_run(capsys, monkeypatch, tmp_path):
 
 
 def test_a_design_that_fails_returns_its_exit_code(capsys, monkeypatch, tmp_path):
-    real = cli.main
+    real = cli._main
 
     def fail_design(argv=None):
         if argv and argv[0] == "design":
             return 5
         return real(argv)
 
-    monkeypatch.setattr(cli, "main", fail_design)
-    assert real(["start", "--sample", "tabular", "--out", str(tmp_path / "run")]) == 5
+    monkeypatch.setattr(cli, "_main", fail_design)
+    assert cli.main(["start", "--sample", "tabular", "--out", str(tmp_path / "run")]) == 5
 
 
 def test_samples_are_deterministic(tmp_path):
@@ -159,16 +164,6 @@ def test_resolve_data_for_a_sample_and_for_own_files(tmp_path):
     assert e.value.error_id == "E-TARGET-MISSING"
 
 
-def test_plugin_meaning_is_filled_for_every_plugin_and_start_prints_it(capsys, tmp_path):
-    from dlnet import start
-
-    for name in plugins._registry():
-        m = start.plugin_meaning(name)
-        assert m.startswith("learns ") and "reads " in m and "keeps each" in m, name
-    cli.main(["start", "--sample", "tabular", "--out", str(tmp_path / "r"), *FAST])
-    assert "it means: learns classification" in capsys.readouterr().out
-
-
 def test_the_results_say_how_large_the_difference_is_and_how_sure(tmp_path, capsys):
     from types import SimpleNamespace
 
@@ -183,7 +178,7 @@ def test_the_results_say_how_large_the_difference_is_and_how_sure(tmp_path, caps
     args = SimpleNamespace(json=False, data=None, sample="x", out=tmp_path)
     start._results(args, board, tmp_path, tmp_path / "d.npz", None)
     text = capsys.readouterr().out
-    assert "verdict: beats the best classical baseline (bicubic)" in text
+    assert "verdict: the network is better than the best simple method (bicubic)" in text
     assert (
         "test, top1 minus bicubic: +0.4600 (95 % interval +0.4000 to +0.5200; better on 38 of 38"
         in text

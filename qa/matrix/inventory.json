@@ -2672,6 +2672,7 @@
    "image_classification",
    "image_segmentation",
    "image_reconstruction",
+   "image_restoration",
    "audio",
    "tabular",
    "text",
@@ -5195,6 +5196,15 @@
   "positional": false,
   "what": "option --out of `dlnet start`"
  },
+ "cli:start:--plugin": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --plugin of `dlnet start`"
+ },
  "cli:start:--sample": {
   "choices": [
    "anomaly",
@@ -5230,6 +5240,32 @@
   "pos": null,
   "positional": false,
   "what": "option --target of `dlnet start`"
+ },
+ "cli:start:--task": {
+  "choices": [
+   "classification",
+   "regression",
+   "multilabel",
+   "denoising",
+   "deblurring",
+   "super_resolution",
+   "fusion"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --task of `dlnet start`"
+ },
+ "cli:start:--time": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --time of `dlnet start`"
  },
  "cli:study": {
   "group": "cli",

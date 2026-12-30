@@ -4482,12 +4482,15 @@
     "cli:start:--data",
     "cli:start:--json",
     "cli:start:--out",
+    "cli:start:--plugin",
     "cli:start:--sample",
-    "cli:start:--target"
+    "cli:start:--target",
+    "cli:start:--task",
+    "cli:start:--time"
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_start DONE ok=7 bad=0"
+    "stdout contains: CLI_start DONE ok=10 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",

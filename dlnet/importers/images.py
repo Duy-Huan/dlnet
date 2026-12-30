@@ -3,7 +3,8 @@
 - image + mask folders (`images/`+`masks/`, `img/`+`label/`) -> image_segmentation
 - images + CSV of file name and label/number -> image_classification (cls or reg)
 - unlabelled folder of images -> image_reconstruction
-- clear refusals for a single image file and COCO object-detection JSON
+- pairs of degraded and clean pictures, and anything `--as image_restoration`: see pictures.py
+- clear refusals for a single image file (without that plugin) and COCO object-detection JSON
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from typing import Any
 import numpy as np
 
 from ..cli_util import EXIT_DATA, CliError, command_line
+from . import pictures
 from ._png import (
     IMAGE_EXTS,
     align_image,
@@ -150,7 +152,7 @@ def sniff(path: Path) -> list[Guess]:
     if not path.is_dir():
         return []
 
-    guesses: list[Guess] = []
+    guesses: list[Guess] = pictures.sniff_pairs(path)
     pair = _find_mask_pair_dirs(path)
     if pair is not None:
         img_dir, mask_dir = pair
@@ -239,7 +241,7 @@ def sniff(path: Path) -> list[Guess]:
                 importer="image_unlabelled",
                 kind="image_reconstruction",
                 confidence=0.88 if len(direct) >= 5 else 0.65,
-                summary=f"{len(direct)} unlabelled images (autoencoder / reconstruction)",
+                summary=f"{len(direct)} unlabelled images",
                 command_hint=command_line(
                     "dlnet", "import", str(path), "--as", "image_reconstruction"
                 ),
@@ -741,14 +743,19 @@ def read(path: Path, options: dict[str, Any], *, importer_name: str | None = Non
             EXIT_DATA,
             error_id="E-DATA-TYPE",
         )
+    if options.get("as_kind") == "image_restoration" or importer_name == "image_pairs":
+        return pictures.read(path, options, importer_name)
     if importer_name == "single_image" or (
         path.is_file() and path.suffix.lower() in _PLAIN_IMAGE_EXTS
     ):
         raise CliError(
-            f"{path.name} is a single image, so it cannot be split into train/validation/test. "
-            "Put images into class folders (`photos/cat/*.png`, `photos/dog/*.png`), paired "
-            "`images/` + `masks/` folders, or one folder of images for reconstruction, then run "
-            "`dlnet import <folder>`",
+            f"{path.name} is a single image, so it cannot be split into train/validation/test samples. "
+            "To learn to remove noise or blur, or to enlarge it, its regions are enough: "
+            + command_line(
+                "dlnet", "design", "--data", str(path), *pictures.PLUGIN, "--task", "denoising"
+            )
+            + ". For anything else put images into class folders (`photos/cat/*.png`, `photos/dog/*.png`) or "
+            "paired `images/` + `masks/` folders, then run `dlnet import <folder>`",
             EXIT_DATA,
             error_id="E-DATA-UNUSABLE",
         )

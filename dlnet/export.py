@@ -9,7 +9,7 @@ import shutil
 from fnmatch import fnmatch
 from pathlib import Path
 
-from . import jsonsafe, manifest, paired, standalone
+from . import jsonsafe, manifest, paired, plain_words, standalone
 from .cli_util import EXIT_FAIL, CliError, log
 from .novelty import markdown as novelty_md
 
@@ -881,8 +881,20 @@ def _worse(v: dict) -> bool:
     return not v["few_units"] and v["val_margin"] < -v["val_noise"]
 
 
+def _metric_md(primary: str) -> list[str]:
+    """What the primary metric measures, in plain words."""
+    judged = plain_words.metric(primary)
+    sign = (
+        ", stored with a minus sign so that higher is better: -2 is an error of 2"
+        if judged.error
+        else ""
+    )
+    return [f"`{primary}`: {judged.name}{sign}.\n"]
+
+
 def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
     md = [f"# Leaderboard ({task}, primary metric = {data['primary']}, higher is better)\n"]
+    md += _metric_md(data["primary"])
     time_col = (data.get("preprocess") or {}).get("time_column")
     if data.get("data_path"):
         extra = f" (time-ordered split on `{time_col}`)" if time_col else ""

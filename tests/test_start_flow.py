@@ -76,7 +76,13 @@ def test_profile_of_a_sample_names_plugin_meaning_and_budget(ui):
     st, r = call(ui, "POST", "/api/start/profile", {"sample": "image_classification"})
     assert st == 200 and r["plugin"] == "image_classification" and r["sample"] is True
     assert r["data"].startswith("data/first-run/") and (ui[0].app.ws.root / r["data"]).is_file()
-    assert r["meaning"] == start.plugin_meaning("image_classification")
+    assert [m["title"] for m in r["meaning"]] == [
+        "the data",
+        "to learn",
+        "judged by",
+        "kept unseen",
+    ]
+    assert r["meaning"][1]["text"].startswith("predict one of 2 classes: 0 (")
     assert r["note"] == start.PLUGIN_NOTE and r["proposal"]["budget"] == "1m"
     assert r["what"].startswith("built-in sample:")
 
@@ -92,6 +98,14 @@ def test_profile_of_a_workspace_file_needs_a_target_for_a_csv(ui):
     assert r["proposal"]["budget"] == "3m" and r["proposal"]["search"] == []
     st, r = call(ui, "POST", "/api/start/profile", {"data": "../../etc/passwd"})
     assert st == 400 and r["error_id"] == "E-PATH-REFUSED"
+
+
+def test_large_data_are_not_read_while_the_page_waits(ui, monkeypatch):
+    from dlnet import importers
+
+    monkeypatch.setattr(importers, "SYNC_MAX_BYTES", 10)
+    st, r = call(ui, "POST", "/api/start/profile", {"sample": "tabular"})
+    assert st == 200 and r["meaning"] == [] and r["understood"] is None and r["plugin"] == "tabular"
 
 
 def test_unknown_sample_comes_from_the_catalogue(ui):

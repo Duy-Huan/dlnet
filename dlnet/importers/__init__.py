@@ -16,8 +16,10 @@ from .base import (
     Guess,
     ImportResult,
     ensure_inside,
+    import_notes,  # noqa: F401 - the plugins read it here
     next_command_for,
     origin_path_for,
+    read_origin,  # noqa: F401 - used by dlnet start
     safe_walk_files,
     source_fingerprint,
     write_csv_atomic,
@@ -30,6 +32,7 @@ ALL_KINDS = (
     "image_classification",
     "image_segmentation",
     "image_reconstruction",
+    "image_restoration",
     "audio",
     "tabular",
     "text",
@@ -47,6 +50,7 @@ _IMPORTER_DISPATCH: dict[str, Any] = {
     "image_masks": images,
     "image_unlabelled": images,
     "image_csv": images,
+    "image_pairs": images,
     "single_image": images,
     "coco": images,
     "audio_wav": audio,
@@ -67,6 +71,18 @@ _KIND_TO_IMPORTERS: dict[str, tuple[str, ...]] = {
     "image_classification": ("image_split_folders", "image_folders", "image_csv"),
     "image_segmentation": ("image_masks",),
     "image_reconstruction": ("image_unlabelled", "geotiff", "hdf5"),
+    "image_restoration": (
+        "image_pairs",
+        "image_unlabelled",
+        "image_folders",
+        "image_split_folders",
+        "image_masks",
+        "image_csv",
+        "single_image",
+        "envi",
+        "geotiff",
+        "hdf5",
+    ),
     "audio": ("audio_wav",),
     "tabular": ("excel", "parquet", "tabular_csv"),
     "text": ("text_csv", "excel", "parquet"),
@@ -136,6 +152,31 @@ def undetected_message(path: str | Path) -> str:
     )
 
 
+def design_with(path: str | Path, kind: str) -> str:
+    """The `dlnet design` command that reads `path` with the plugin `kind`."""
+    task = ["--task", "denoising"] if kind == "image_restoration" else []
+    return command_line("dlnet", "design", "--data", str(path), "--plugin", kind, *task)
+
+
+def _not_for(path: Path, as_kind: str, guesses: list[Guess]) -> str:
+    """Why `path` cannot be imported for the plugin `as_kind`, and the plugins that do read it."""
+    from .. import plugins
+
+    if not guesses:
+        return f"cannot import {path} as {as_kind!r}. {undetected_message(path)}"
+    kinds = [
+        k for k, names in _KIND_TO_IMPORTERS.items() if any(g.importer in names for g in guesses)
+    ]
+    if not kinds:  # nothing reads it: its reader says why
+        _IMPORTER_DISPATCH[guesses[0].importer].read(path, {}, importer_name=guesses[0].importer)
+    why = ""
+    if as_kind not in _KIND_TO_IMPORTERS:
+        known = plugins._registry().get(as_kind)
+        why = f" The plugin {as_kind} reads {', '.join(known.formats) if known else 'other'} files only."
+    lines = "\n".join(f"  - {design_with(path, k)}" for k in kinds)
+    return f"cannot import {path} as {as_kind!r}: it is {guesses[0].summary}.{why} These commands read it:\n{lines}"
+
+
 def _select_guess(path: Path, as_kind: str | None, options: dict[str, Any]) -> Guess:
     guesses = sniff_all(path)
     if as_kind and as_kind != "auto":
@@ -166,7 +207,7 @@ def _select_guess(path: Path, as_kind: str | None, options: dict[str, Any]) -> G
                     "tabular_csv", "tabular", 1.0, f"table imported as tabular ({path.name})"
                 )
         raise CliError(
-            f"cannot import {path} as {as_kind!r}. " + undetected_message(path),
+            _not_for(path, as_kind, guesses),
             EXIT_DATA,
             error_id="E-DATA-TYPE",
         )
@@ -402,7 +443,10 @@ def resolve_data(
     Native files pass through unchanged. Importable sources are imported into `<workspace>/data/imported`
     (reused when the source fingerprint has not changed) and reported in two lines.
     """
+    from .. import plugins
+
     p = Path(path)
+    plugin = plugins.ALIASES.get(plugin, plugin)
     need, as_kind = _needs_import(p, plugin)
     if not need:
         return ResolvedData(
@@ -542,6 +586,9 @@ def resolve_args(
     )
     if res.imported:
         args.data = str(res.path)
+        for used in ("cube_key", "gt_key"):  # names in the source; the imported file has its own
+            if hasattr(args, used):
+                setattr(args, used, None)
         if getattr(args, "plugin", "auto") == "auto" and res.plugin:
             args.plugin = res.plugin
     return res
@@ -563,14 +610,16 @@ def resolve_path(
     ).path
 
 
-def sniff_for_start(path: str | Path) -> tuple[str, str] | None:
+def sniff_for_start(path: str | Path, plugin: str = "auto") -> tuple[str, str] | None:
     """Cheaply inspect an importable path for `dlnet start` / dashboard preview (never loads pixels)."""
+    from .. import plugins
+
     p = Path(path)
-    need, as_kind = _needs_import(p, "auto")
+    need, as_kind = _needs_import(p, plugins.ALIASES.get(plugin, plugin))
     if not need:
         return None
     guess = _select_guess(p, as_kind, {})
-    if guess.kind == "unsupported":
+    if guess.kind == "unsupported" and not as_kind:
         # Invoke the clear refusal message immediately
         _IMPORTER_DISPATCH[guess.importer].read(p, {}, importer_name=guess.importer)
-    return guess.kind, guess.summary
+    return as_kind or guess.kind, guess.summary

@@ -215,6 +215,7 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
         ns = self._namespace(a)
         from . import importers
 
+        ns.plugin = a.get("plugin") or "auto"  # a folder is read for the plugin that was asked for
         importers.resolve_args(ns, workspace=self.ws.root, allow_slow=False)
         try:
             p = plugins.get_plugin(a["plugin"]) if a.get("plugin") else plugins.route(ns.data)
