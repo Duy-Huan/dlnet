@@ -18282,3 +18282,32 @@ def test_bug_330_a_benchmark_does_not_call_a_handful_of_samples_better(tmp_path)
     assert row["delta"] > row["noise"] and row["p_adj"] < 0.05  # the seeds agree
     assert row["verdict"] == "not distinguishable"
     assert "validation samples do not confirm" in row["words"]
+
+
+@pytest.mark.regression
+def test_bug_336_a_classification_scene_of_wrapped_numbers_is_named(tmp_path, capsys):
+    """Was: `--plugin hsi` read small negative reflectances stored as 65535, 65534... (KSC) as the
+    largest values of the scene and said nothing; the PCA then follows those pixels. Super-resolution
+    of the same file named them (BUG-333)."""
+    from dlnet import cli
+    from dlnet.plugins import get_plugin
+
+    rng = np.random.default_rng(0)
+    cube = rng.integers(20, 400, (32, 32, 6)).astype(np.int16)
+    cube[rng.random(cube.shape) < 0.01] = -3
+    gt = np.repeat(np.repeat(np.arange(64).reshape(8, 8) % 2 + 1, 4, 0), 4, 1)
+
+    def warnings(stored):
+        np.savez(tmp_path / "s.npz", cube=stored, gt=gt)
+        args = cli.build_parser().parse_args(
+            ["design", "--data", str(tmp_path / "s.npz"), "--plugin", "hsi", "--split", "pixel",
+             "--patch", "1", "--pca", "3", "--cube-key", "cube", "--gt-key", "gt"])  # fmt: skip
+        return " ".join(get_plugin("hsi").prepare(args)["warnings"])
+
+    said = warnings(cube.astype(np.uint16))
+    assert "65533 and more, far from all other values" in said
+    assert "save the cube with cube.astype('int16')" in said
+    assert "save the cube with" in capsys.readouterr().out
+    assert "int16" not in warnings(cube)
+    full = rng.integers(0, 65536, cube.shape).astype(np.uint16)  # a scene that uses all 16 bits
+    assert "int16" not in warnings(full)

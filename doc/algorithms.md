@@ -387,6 +387,19 @@ Nothing here is a new estimator. Yours is the `original` of the study statistics
 **Not cross-checked** against a statistics package: the one-sample use of the paired test (it is the same function, with a constant on one side, tested in `tests/test_benchmark.py`).
 - **The table of a benchmark pack** is rebuilt from the stored per-seed scores by the functions that wrote it. The numbers of `benchmark.json` are equal within a relative 1e-9 (a library that differs in the 12th digit is not a failure; a larger difference is, and names the network and the field); the verdict, its words and the network meant must be equal for every version; the Markdown and LaTeX text and the other sentences only have to be equal when the DLNet version is the one that wrote the pack, and are reported `n/a` otherwise (never a silent pass).
 
+### Many scenes: ranks and tests (`dlnet/benchmark_suite_stats.py`, v2.20.0)
+
+Inside a cell (one scene under one condition) nothing is new: a win or a loss is the verdict above together with the paired interval of section 14. Over the cells `dlnet benchmark suite` follows Demsar, *Statistical Comparisons of Classifiers over Multiple Data Sets*, JMLR 7, 2006.
+
+- **Ranks.** In every cell the methods are ranked by the validation score, 1 is the best, equal scores share the mean rank. The mean rank averages the conditions of a scene first, then the scenes. Only scenes in which every method has a score under every condition are used; the others are named.
+- **The unit is the scene.** The scores of one scene under two blurs come from the same ground and nearly the same pixels, so they are not two observations. They are averaged before a test; 3 scenes under 4 conditions are 3 observations, not 12.
+- **All methods.** Friedman chi2 = 12 N / (k (k + 1)) (sum R_j^2 - k (k + 1)^2 / 4) with the correction of Iman and Davenport, F = (N - 1) chi2 / (N (k - 1) - chi2) on k - 1 and (k - 1)(N - 1) degrees of freedom. When every scene gives the same order F is infinite and p = (1 / k!)^(N - 1) (Conover 1999, section 5.8).
+- **Yours against each other method.** The two-sided Wilcoxon signed-rank test with the exact distribution (all sign patterns counted, ranks of zero differences split), then Holm over the methods.
+- **Fewer than 6 scenes: no test and no p value.** With 5 scenes the smallest possible two-sided p of the signed-rank test is 2 / 2^5 = 0.0625, so not even a method that wins everywhere could reach 0.05. Ranks, wins and intervals are still shown.
+- **Does the order depend on the condition?** The mean rank of a method under each condition and the difference between its worst and its best. The question is that of HyperBench (arXiv:2605.21671): an order found under one degradation need not hold under another.
+
+Checked against `scipy.stats` (`friedmanchisquare`, `wilcoxon`) and the worked example of Demsar's paper (Table 6, 14 data sets, F = 3.69) in `tests/test_benchmark_suite_stats.py`.
+
 ## 14. Is one model better than another? (`dlnet/paired.py`, v2.20.0)
 
 One rule for the verdict of `dlnet design`, the groups of its ranking, the adoption of estimated hyperparameters, the diffusion comparison and the table of `dlnet benchmark`: a difference counts when it is **beyond the spread over the runs** and the **paired interval over the samples does not contain 0**. The two conditions answer two questions: would another training agree, and would another set of samples agree.

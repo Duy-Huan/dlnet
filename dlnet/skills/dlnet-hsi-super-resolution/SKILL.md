@@ -2,7 +2,7 @@
 name: dlnet-hsi-super-resolution
 description: Hyperspectral image super-resolution with the hsi_sr plugin - data layout, scale and degradation options, the four architecture lines (CNN, transformer, tensor and hybrid, fusion) and the honest caveats, including that the multispectral image of a fusion run is simulated.
 triggers: super-resolution, super resolution, hsi_sr, hyperspectral, hsi sr, upscale, upsampling, scale factor, psnr, sam, ergas, fusion, pansharpening, hr-msi
-tools: dlnet_profile, dlnet_plan, dlnet_design, dlnet_zoo, dlnet_check_spec, dlnet_leaderboard, dlnet_predict
+tools: dlnet_profile, dlnet_plan, dlnet_design, dlnet_benchmark, dlnet_zoo, dlnet_check_spec, dlnet_leaderboard, dlnet_predict
 ---
 # HSI super-resolution (`hsi_sr`)
 
@@ -35,6 +35,8 @@ dlnet design --data scene.npz --plugin hsi_sr --scale 4 --degrade gauss --noise-
 # fusion with a sensor-like response and noise on both images
 dlnet design --data scene.npz --plugin hsi_sr --task fusion --scale 8 --degrade gauss --msi-response ikonos4 --wavelengths nm.txt --noise-snr 30 --msi-noise-snr 40 --seeds 3 --budget 60m
 ```
+
+**Several scenes, scales or blurs in one table** (own network and the usual baselines): `dlnet benchmark suite --template hsi-sr > suite.yaml`, edit it, `dlnet benchmark suite check suite.yaml` (problems and time; trains nothing), then `suite run`, `suite show NAME`, `suite export NAME`; with MCP `dlnet_benchmark` with the `suite_*` actions. KSC needs `dtype: int16` (it stores negative values as numbers near 65535). Quote the validation ranks as the decision and the test tables as the result, and give no p value over fewer than 6 scenes.
 
 Quote the "Data protocol" lines of `leaderboard.md` when you report a number. Scores of 2.19 and older used random tiles; `--sr-split tile` repeats them, and they are not comparable with the new ones.
 

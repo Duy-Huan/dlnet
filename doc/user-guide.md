@@ -1018,6 +1018,50 @@ dlnet benchmark --model models/mymodel.py:Net --against runs/d --data data/d.csv
 - **Safety.** Your file is code, and it runs with your rights, in the trial process, as every `train.py` does. Through the MCP server (`dlnet_benchmark`: template, check, start, show, export, cancel, list) the file must be in `models/`, a folder a client cannot write (like `runs/`), so a client cannot make the server run code it wrote itself.
 - **Next steps.** A benchmarked network is a trial folder like every other (`trials/<id>/package`). `dlnet pack NAME --out DIR --zip` packs the whole benchmark for a reviewer (see "Hand over a pack" above): every network and seed with its weights, the learning-rate search, your files as they were trained, the table; `dlnet pack verify DIR --data FILE` re-evaluates and retrains the evaluation seeds and rebuilds the table. `dlnet study ablate` of a benchmarked network is not built yet. In a project of `dlnet project new`, `dlnet exp` trains the project's own scripts (see "Experiments" above); `dlnet benchmark` is the table of a network against the baselines of a design, and the two do not touch each other.
 
+#### Many scenes and conditions in one table (`dlnet benchmark suite`)
+
+A paper on hyperspectral images needs more than one scene and more than one blur, scale or split. A suite is a file that names them all; every scene under every condition (a *cell*) becomes an ordinary benchmark, and the suite joins the results. The complete example, super-resolution of Pavia University, Salinas and KSC by 4 with two degradations:
+
+```bash
+dlnet benchmark --template hsi-sr > models/mymodel.py            # a working network; edit it into yours
+dlnet benchmark suite --template hsi-sr > sr-suite.yaml          # a working suite file; edit it (hsi: classification)
+dlnet benchmark suite check sr-suite.yaml     # reads every scene, a few steps of every network, the time it will take
+dlnet benchmark suite run sr-suite.yaml       # trains; Ctrl+C or a power cut, and the same command goes on
+dlnet benchmark suite show sr-suite           # the report so far
+dlnet benchmark suite export sr-suite --tables scene     # benchmarks/sr-suite/export/
+```
+
+```yaml
+name: sr-suite
+plugin: hsi_sr                  # or hsi
+scenes:
+  - {name: PaviaU, file: data/PaviaU.mat, cube_key: paviaU}
+  - {name: Salinas, file: data/Salinas_corrected.mat, cube_key: salinas_corrected}
+  - {name: KSC, file: data/KSC.mat, cube_key: KSC, dtype: int16}      # see "Signed scenes"
+conditions:
+  x4-bicubic: {scale: 4, degrade: bicubic}
+  x4-gauss-30dB: {scale: 4, degrade: gauss, blur_sigma: 2, noise_snr: 30}
+models:
+  - models/mymodel.py:Net       # or {file: models/mymodel.py:Net, args: {width: 48}}
+baselines: [edsr, rcan, sspsr, mst]
+epochs: 100
+seeds: 5
+lr: [0.0003, 0.001, 0.003]
+```
+
+- **Scenes.** `file` and `cube_key`, for `plugin: hsi` also `gt` and `gt_key`. `options` holds options for this scene only (they go before those of the condition): `options: {test_region: [0, 0, 128, 128]}`. `against` names packages or run folders of `dlnet design` made on this scene; they join the cells whose data recipe is the same, and because they exist for one scene only they are in its tables and not in the ranks.
+- **Conditions** are the options of `dlnet design` for that plugin without the dashes, so everything the plugin can do is available: scale, blur, noise, regions, fusion; split, patch, training pixels per class. An unknown name is refused with the list of the known ones.
+- **Baselines** are network families with fixed settings close to their papers, the same in every cell; nothing is searched on your scenes but the learning rate. The report lists width, depth, batch and source of each and what differs from the paper. Change one with `{family: edsr, width: 64, depth: 16}`. They are trained with the recipe of DLNet, so their numbers are not those of the papers. For super-resolution: `srcnn`, `vdsr`, `edsr`, `rcan`, `sspsr`, `fcnn3d`, `swinir`, `mst`, `lowrank`, `unfold`; the classical references (bicubic interpolation, iterative back-projection...; SVM and others for `hsi`) are always rows.
+- **The same budget for all**: `epochs`, `seeds` and the learning-rate rule hold for every network (`lr: recipe` = no search, each keeps the rate of its settings). 3 seeds are the least for a verdict; with 2 you get scores and spreads, and nothing is counted as won or lost.
+- **`check`** lists every scene that cannot be read, every network that does not fit a cell, and the warnings of the data, before hours of training. Its time comes from a few real steps of each network in each cell on this computer.
+- **`run`** trains one cell after the other, on a GPU one training at a time. A cell that fails is reported and the others go on (exit code 1); the same command tries it again. A finished cell is never trained twice, and new scenes or conditions can be added to the file. When the settings, your network or a scene of a started cell changed, the command refuses: give the changed suite another `name`.
+- **The report.** Validation decides, and one table shows it; the test tables (PSNR, SSIM, SAM, ERGAS, UIQI; OA, AA, Kappa) are marked "reported only". Best bold, second underlined, mean ± standard deviation over the seeds. Then your first network against every method: mean rank, wins, ties and losses over the cells (a win needs the seeds and the paired interval over the samples of the cell to agree), the paired difference in every cell, and how far the rank of each method moves between the conditions.
+- **Statistics over the scenes** (Friedman with Iman-Davenport, then Wilcoxon with Holm) need at least 6 scenes; with fewer the report says so and gives no p value. The conditions of one scene are averaged first, they are not independent scenes. See [algorithms.md](algorithms.md), section 13.
+- **Export**: `suite.md`, `suite.csv` (every number), `suite.tex` (booktabs), `results.json`, your suite file, and `provenance.json` with the sha256 of the data and of your files, and the versions, processor or GPU of every cell. Each cell can also go to a reviewer: `dlnet pack sr-suite.PaviaU.x4-bicubic`.
+- **Signed scenes.** `KSC.mat` stores small negative reflectances as unsigned numbers (65535 is -1). `dtype: int16` reads such a cube as signed; the copy is in `benchmarks/<suite>/scenes/`, your file is not changed. `dlnet design` with `hsi` or `hsi_sr` warns about such a file.
+- **What a suite does not do.** Every network is trained and tested on the same scene. Training on one scene and testing on another is a different question, and a suite does not answer it. It has no plugins but `hsi_sr` and `hsi`.
+- **MCP and dashboard.** `dlnet_benchmark` has the actions `suite_template`, `suite_check`, `suite_run` (background jobs), `suite_show` and `suite_export`; your network must be in `models/`. In the dashboard, Results > Benchmarks lists suites and benchmarks, a suite links to its cells, and the form is on the Commands page (`benchmark`, action `suite`).
+
 ### Record runs to MLflow
 
 If you keep an [MLflow](https://mlflow.org) server (for example on a mini PC on your LAN), DLNet records every training run there: per-epoch curves, hyperparameters, the final validation and test scores and the run files. DLNet needs no `mlflow` package: it talks to the server's REST API with the standard library.

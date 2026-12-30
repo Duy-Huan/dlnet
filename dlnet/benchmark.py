@@ -197,10 +197,11 @@ class Benchmarks(study.Studies):
         self, models: list[str], against: list[str], data: str, hparams: dict | None = None,
               seeds: int = DEFAULT_SEEDS, model_args: list[str] | None = None, lr: float | None = None,
               tune: bool = True, grid=LR_GRID, name: str | None = None, slots: int = 1,
-              driver: bool = True) -> dict:  # fmt: skip
-        """Make the benchmark (or find it, when this call was made before) and start training."""
-        if seeds < MIN_SEEDS:
-            raise _bad(f"a paired test needs at least {MIN_SEEDS} seeds, not {seeds}")
+              driver: bool = True, min_seeds: int = MIN_SEEDS) -> dict:  # fmt: skip
+        """Make the benchmark (or find it, when this call was made before) and start training. A cell of a
+        suite may have `min_seeds` = 2: it gets its scores and their spread, and no verdict."""
+        if seeds < min_seeds:
+            raise _bad(f"a paired test needs at least {min_seeds} seeds, not {seeds}")
         if not models:
             raise _bad(
                 "--model FILE.py:Name is needed (print a working file with --template tabular|image|series|hsi)"

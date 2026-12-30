@@ -148,6 +148,18 @@ def _load(args, split_file):
         raise
 
 
+def _wrapped_warnings(cube: np.ndarray) -> list[str]:
+    """Small negative numbers read as 65535, 65534...: said with the words of `--plugin hsi_sr`. The cube is
+    not changed: only its owner knows that the numbers are signed."""
+    from ..hsi_sr_data import _find_invalid
+
+    if not 64000 < cube.max() <= 65535:
+        return []
+    found = _find_invalid(cube[None], np.zeros((1, *cube.shape[:2]), np.int8), None)[2]
+    text = found["text"] if found else ""
+    return [text] if "astype('int16')" in text else []
+
+
 def _split_warnings(d: dict, patch: int) -> list[str]:
     """What the user must know about the split of `d`, measured on it."""
     info, mode, out = d["info"], d["split_mode"], []
@@ -379,7 +391,7 @@ class HSIPlugin(DomainPlugin):
         if split_file:
             d["keys"]["parts"] = hsi_data.pack_parts(d, gt.shape)
         d["leaky_split"] = max(d["info"]["overlap"].values()) > 0
-        d["warnings"] = _split_warnings(d, args.patch)
+        d["warnings"] = [*_split_warnings(d, args.patch), *_wrapped_warnings(cube)]
         d["split_md"] = _split_table(d)
         for w in d["warnings"]:
             print(f"[warning] {w}")
