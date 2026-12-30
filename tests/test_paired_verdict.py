@@ -145,7 +145,9 @@ def test_the_cache_keeps_the_record_and_an_old_entry_has_none(data, tmp_path):  
     cache = search.RunCache(tmp_path / "c.json")
     first, again, old = [], [], []
     for kept in (first, again):
-        search.eval_runs(cfg, [data], PLUGIN.build_model, 1, 1, float("inf"), cache=cache, samples=kept)
+        search.eval_runs(
+            cfg, [data], PLUGIN.build_model, 1, 1, float("inf"), cache=cache, samples=kept
+        )
     assert cache.hits == 1 and paired.compare([(first[0]["va"], again[0]["va"])])["diff"] == 0
     for f in (tmp_path / search.RunCache.SAMPLES).glob("*.npz"):
         f.unlink()
@@ -238,6 +240,48 @@ def test_too_few_units_are_the_reason_the_leaderboard_gives():
     assert not export._worse(v)  # it says neither "win" nor "below"
     md = "\n".join(export._paired_md(v))
     assert "not reliable: only 4 independent tiles, at least 10 are needed" in md
+
+
+def test_a_leaderboard_with_too_few_units_declares_no_win():
+    u = np.arange(38) % 4
+    v = judge(result(0.5e-3, units=u), [reference("bicubic", 1e-3, units=u)])
+    info = {"primary": "accuracy", "yva": np.array([0, 1])}
+    row = {"rank": 1, "name": "m", "roles": [], "group": 0, "epochs": 1, "n_runs": 1, "params": 1, "flops": None,
+           "vram_mb": None, "val_mean": 0.9, "val_noise": 0.01, "test_std": 0.0, "n_splits": 1,
+           "hyperparameters": {"lr": 1e-3, "weight_decay": 1e-2, "batch_size": 8},
+           "test": {"score": 0.9, "accuracy": 0.9, "balanced_accuracy": 0.9}}  # fmt: skip
+    md = "\n".join(export._leaderboard_md("classification", info, [row], [], v, {}))
+    text = md.split("## Verdict")[-1]
+    assert "No win declared: too few independent samples" in text
+    assert "has 4 independent units (tile); below 10" in text
+
+
+def test_a_segmentation_reference_and_a_forest_without_a_record_can_be_exported(tmp_path):
+    """Every reference keeps what it did on each image; a design whose references have no record (a plugin
+    of somebody else) is exported without the file."""
+    from dlnet import cli
+
+    rng = np.random.default_rng(0)
+    y = np.zeros((40, 16, 16), dtype=int)
+    y[:, 4:10, 4:10] = 1
+    np.savez(tmp_path / "s.npz", X=(y + rng.normal(0, 0.4, y.shape)).astype("f4"), y=y)
+    argv = ["design", "--data", str(tmp_path / "s.npz"), "--plugin", "image_segmentation", "--budget", "8ep",
+            "--zoo", "0", "--per-family", "1", "--evolve", "0", "--no-proxies", "--topk", "1", "--threads", "1",
+            "--device", "cpu"]  # fmt: skip
+    assert cli.main([*argv, "--out", str(tmp_path / "a")]) == 0
+    kept = export.reference_samples(tmp_path / "a")
+    assert kept and all(
+        x["te"]["kind"] == "miou" and len(x["te"]["hit"]) == 8 for x in kept.values()
+    )
+    from dlnet.plugins.arrays import ImageSegmentationPlugin
+
+    real = ImageSegmentationPlugin.reference
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(ImageSegmentationPlugin, "reference",
+                   lambda *a, **k: [export._numbers(r) for r in real(*a, **k)])  # fmt: skip
+        assert cli.main([*argv, "--out", str(tmp_path / "b")]) == 0
+    assert not (tmp_path / "b" / export.REFERENCE_SAMPLES).exists()
+    assert "No record of what each model did" in (tmp_path / "b" / "leaderboard.md").read_text()
 
 
 def test_the_latex_caption_has_the_interval_and_says_when_it_is_not_reliable():

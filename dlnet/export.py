@@ -584,9 +584,9 @@ def _against_line(v: dict | None) -> str:
 def _paired_md(v: dict) -> list[str]:
     lines = paired.verdict_lines(v)
     if not lines:
-        return ["\nNo record of what each model did on every sample (a cached run of an older version, or a "
+        return [("\nNo record of what each model did on every sample (a cached run of an older version, or a "
                 "metric without one), so the margins are held against the sampling error of one score: a "
-                "small real difference stays hidden."]  # fmt: skip
+                "small real difference stays hidden.")]  # fmt: skip
     unit = v["paired"]["val"]["unit"]
     return [
         (
@@ -777,9 +777,7 @@ def _export(out, plugin, data, prof, chosen, reference, seed, epochs_recipe, ext
     first = {x["name"]: x["splits"][0] if x.get("splits") else x for x in reference}
     kept = {f"{i}.{sp}": st for i, x in enumerate(first.values())
             for sp, st in (x.get("samples") or {}).items()}  # fmt: skip
-    if any(
-        st is not None for st in kept.values()
-    ):  # `dlnet benchmark` pairs your network with them
+    if any(kept.values()):  # `dlnet benchmark` pairs your network with them
         core.save_samples(out / REFERENCE_SAMPLES, kept)
 
     rows = [

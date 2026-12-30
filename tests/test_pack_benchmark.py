@@ -355,12 +355,17 @@ def test_another_dlnet_version_does_not_fail_an_honest_pack_for_its_sentences(
     assert code == 1 and "FAIL  table" in text and "headline" in text
 
 
-def test_the_table_is_rebuilt_from_the_records_and_without_them_in_the_old_words(bm, tmp_path, capsys):
+def test_the_table_is_rebuilt_from_the_records_and_without_them_in_the_old_words(
+    bm, tmp_path, capsys
+):
     """The intervals of the table come from what every network did on every sample: the pack holds that.
     A benchmark trained before v2.20.0 has no such files: the seeds decide, and its pack is checked too."""
     held = sorted(p.stem for p in (bm["pack"] / "benchmark" / "samples").glob("*.npz"))
-    assert sum(x.startswith("tr-") for x in held) == 9 and "r1" in held
-    row = json.loads((bm["pack"] / "benchmark" / "benchmark.json").read_text())["analysis"]["rows"][0]
+    units = json.loads((bm["pack"] / "pack.json").read_text())["units"]
+    assert {u["trial"] for u in units} < set(held) and "r1" in held
+    row = json.loads((bm["pack"] / "benchmark" / "benchmark.json").read_text())["analysis"]["rows"][
+        0
+    ]
     assert row["val_interval"]["units"] >= 10
     root = tmp_path / "old"
     shutil.copytree(bm["root"], root)
