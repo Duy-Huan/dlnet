@@ -24,7 +24,7 @@ from .cli_util import (
 )
 
 REPLAY_SKIP = frozenset({"cmd", "out", "json", "func"})
-REPLAY_FILES = ("data", "gt", "meta_store", "extra_specs", "msi_response")
+REPLAY_FILES = ("data", "gt", "meta_store", "extra_specs", "msi_response", "wavelengths")
 
 
 def replay_of(args) -> dict:

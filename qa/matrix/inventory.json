@@ -653,6 +653,42 @@
   "positional": false,
   "what": "option --block-size of `dlnet design`"
  },
+ "cli:design:--blur-angle": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --blur-angle of `dlnet design`"
+ },
+ "cli:design:--blur-sigma": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --blur-sigma of `dlnet design`"
+ },
+ "cli:design:--blur-sigma2": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --blur-sigma2 of `dlnet design`"
+ },
+ "cli:design:--blur-size": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --blur-size of `dlnet design`"
+ },
  "cli:design:--budget": {
   "choices": null,
   "flag": false,
@@ -722,7 +758,14 @@
  "cli:design:--degrade": {
   "choices": [
    "bicubic",
-   "gauss"
+   "gauss",
+   "moffat",
+   "airy",
+   "sinc",
+   "lorentzian2",
+   "kolmogorov",
+   "parabolic",
+   "aniso-gauss"
   ],
   "flag": false,
   "group": "cli",
@@ -883,6 +926,15 @@
   "positional": false,
   "what": "option --json of `dlnet design`"
  },
+ "cli:design:--keep-invalid": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --keep-invalid of `dlnet design`"
+ },
  "cli:design:--lookback": {
   "choices": null,
   "flag": false,
@@ -946,6 +998,15 @@
   "positional": false,
   "what": "option --msi-bands of `dlnet design`"
  },
+ "cli:design:--msi-noise-snr": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --msi-noise-snr of `dlnet design`"
+ },
  "cli:design:--msi-response": {
   "choices": null,
   "flag": false,
@@ -990,6 +1051,15 @@
   "pos": null,
   "positional": false,
   "what": "option --no-zoo-presets of `dlnet design`"
+ },
+ "cli:design:--noise-snr": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --noise-snr of `dlnet design`"
  },
  "cli:design:--objective": {
   "choices": [
@@ -1089,6 +1159,20 @@
   "pos": null,
   "positional": false,
   "what": "option --recipe of `dlnet design`"
+ },
+ "cli:design:--region-place": {
+  "choices": [
+   "0",
+   "1",
+   "2",
+   "3"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --region-place of `dlnet design`"
  },
  "cli:design:--rung-score": {
   "choices": [
@@ -1194,6 +1278,29 @@
   "positional": false,
   "what": "option --sr-patch of `dlnet design`"
  },
+ "cli:design:--sr-split": {
+  "choices": [
+   "auto",
+   "region",
+   "cube",
+   "tile"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --sr-split of `dlnet design`"
+ },
+ "cli:design:--sr-stride": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --sr-stride of `dlnet design`"
+ },
  "cli:design:--surrogate-weight": {
   "choices": null,
   "flag": false,
@@ -1236,6 +1343,15 @@
   "positional": false,
   "what": "option --task of `dlnet design`"
  },
+ "cli:design:--test-region": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --test-region of `dlnet design`"
+ },
  "cli:design:--threads": {
   "choices": null,
   "flag": false,
@@ -1271,6 +1387,33 @@
   "pos": null,
   "positional": false,
   "what": "option --tournament of `dlnet design`"
+ },
+ "cli:design:--val-region": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --val-region of `dlnet design`"
+ },
+ "cli:design:--valid-max": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --valid-max of `dlnet design`"
+ },
+ "cli:design:--wavelengths": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --wavelengths of `dlnet design`"
  },
  "cli:design:--x-key": {
   "choices": null,
@@ -3205,6 +3348,42 @@
   "positional": false,
   "what": "option --block-size of `dlnet plan`"
  },
+ "cli:plan:--blur-angle": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --blur-angle of `dlnet plan`"
+ },
+ "cli:plan:--blur-sigma": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --blur-sigma of `dlnet plan`"
+ },
+ "cli:plan:--blur-sigma2": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --blur-sigma2 of `dlnet plan`"
+ },
+ "cli:plan:--blur-size": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --blur-size of `dlnet plan`"
+ },
  "cli:plan:--budget": {
   "choices": null,
   "flag": false,
@@ -3274,7 +3453,14 @@
  "cli:plan:--degrade": {
   "choices": [
    "bicubic",
-   "gauss"
+   "gauss",
+   "moffat",
+   "airy",
+   "sinc",
+   "lorentzian2",
+   "kolmogorov",
+   "parabolic",
+   "aniso-gauss"
   ],
   "flag": false,
   "group": "cli",
@@ -3435,6 +3621,15 @@
   "positional": false,
   "what": "option --json of `dlnet plan`"
  },
+ "cli:plan:--keep-invalid": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --keep-invalid of `dlnet plan`"
+ },
  "cli:plan:--lookback": {
   "choices": null,
   "flag": false,
@@ -3498,6 +3693,15 @@
   "positional": false,
   "what": "option --msi-bands of `dlnet plan`"
  },
+ "cli:plan:--msi-noise-snr": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --msi-noise-snr of `dlnet plan`"
+ },
  "cli:plan:--msi-response": {
   "choices": null,
   "flag": false,
@@ -3542,6 +3746,15 @@
   "pos": null,
   "positional": false,
   "what": "option --no-zoo-presets of `dlnet plan`"
+ },
+ "cli:plan:--noise-snr": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --noise-snr of `dlnet plan`"
  },
  "cli:plan:--objective": {
   "choices": [
@@ -3641,6 +3854,20 @@
   "pos": null,
   "positional": false,
   "what": "option --recipe of `dlnet plan`"
+ },
+ "cli:plan:--region-place": {
+  "choices": [
+   "0",
+   "1",
+   "2",
+   "3"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --region-place of `dlnet plan`"
  },
  "cli:plan:--rung-score": {
   "choices": [
@@ -3755,6 +3982,29 @@
   "positional": false,
   "what": "option --sr-patch of `dlnet plan`"
  },
+ "cli:plan:--sr-split": {
+  "choices": [
+   "auto",
+   "region",
+   "cube",
+   "tile"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --sr-split of `dlnet plan`"
+ },
+ "cli:plan:--sr-stride": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --sr-stride of `dlnet plan`"
+ },
  "cli:plan:--surrogate-weight": {
   "choices": null,
   "flag": false,
@@ -3797,6 +4047,15 @@
   "positional": false,
   "what": "option --task of `dlnet plan`"
  },
+ "cli:plan:--test-region": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --test-region of `dlnet plan`"
+ },
  "cli:plan:--threads": {
   "choices": null,
   "flag": false,
@@ -3832,6 +4091,33 @@
   "pos": null,
   "positional": false,
   "what": "option --tournament of `dlnet plan`"
+ },
+ "cli:plan:--val-region": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --val-region of `dlnet plan`"
+ },
+ "cli:plan:--valid-max": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --valid-max of `dlnet plan`"
+ },
+ "cli:plan:--wavelengths": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --wavelengths of `dlnet plan`"
  },
  "cli:plan:--x-key": {
   "choices": null,
@@ -5797,22 +6083,38 @@
  },
  "mcp:tool:dlnet_candidates": {
   "args": [
+   "blur_angle",
+   "blur_sigma",
+   "blur_sigma2",
+   "blur_size",
    "context",
    "cube_key",
    "data",
    "degrade",
    "gt",
    "gt_key",
+   "keep_invalid",
    "limit",
+   "msi_bands",
+   "msi_noise_snr",
+   "msi_response",
+   "noise_snr",
    "patch",
    "pca",
    "per_family",
    "plugin",
+   "region_place",
    "scale",
    "split",
    "sr_patch",
+   "sr_split",
+   "sr_stride",
    "target",
    "task",
+   "test_region",
+   "val_region",
+   "valid_max",
+   "wavelengths",
    "x_key",
    "y_key",
    "zoo"
@@ -5874,6 +6176,10 @@
  },
  "mcp:tool:dlnet_design": {
   "args": [
+   "blur_angle",
+   "blur_sigma",
+   "blur_sigma2",
+   "blur_size",
    "budget",
    "context",
    "cube_key",
@@ -5887,9 +6193,14 @@
    "goal",
    "gt",
    "gt_key",
+   "keep_invalid",
    "max_params",
    "meta_store",
+   "msi_bands",
+   "msi_noise_snr",
+   "msi_response",
    "name",
+   "noise_snr",
    "objective",
    "paper_recipe",
    "papers",
@@ -5897,6 +6208,7 @@
    "pca",
    "per_family",
    "plugin",
+   "region_place",
    "rung_score",
    "rungs",
    "scale",
@@ -5904,11 +6216,17 @@
    "seeds",
    "split",
    "sr_patch",
+   "sr_split",
+   "sr_stride",
    "target",
    "task",
+   "test_region",
    "threads",
    "topk",
+   "val_region",
+   "valid_max",
    "wait",
+   "wavelengths",
    "x_key",
    "y_key",
    "zoo"
@@ -6150,6 +6468,10 @@
  },
  "mcp:tool:dlnet_plan": {
   "args": [
+   "blur_angle",
+   "blur_sigma",
+   "blur_sigma2",
+   "blur_size",
    "budget",
    "context",
    "cube_key",
@@ -6163,8 +6485,13 @@
    "goal",
    "gt",
    "gt_key",
+   "keep_invalid",
    "max_params",
    "meta_store",
+   "msi_bands",
+   "msi_noise_snr",
+   "msi_response",
+   "noise_snr",
    "objective",
    "paper_recipe",
    "papers",
@@ -6172,6 +6499,7 @@
    "pca",
    "per_family",
    "plugin",
+   "region_place",
    "rung_score",
    "rungs",
    "scale",
@@ -6179,11 +6507,17 @@
    "seeds",
    "split",
    "sr_patch",
+   "sr_split",
+   "sr_stride",
    "target",
    "task",
+   "test_region",
    "threads",
    "topk",
+   "val_region",
+   "valid_max",
    "wait",
+   "wavelengths",
    "x_key",
    "y_key",
    "zoo"
@@ -6213,19 +6547,35 @@
  },
  "mcp:tool:dlnet_profile": {
   "args": [
+   "blur_angle",
+   "blur_sigma",
+   "blur_sigma2",
+   "blur_size",
    "cube_key",
    "data",
    "degrade",
    "gt",
    "gt_key",
+   "keep_invalid",
+   "msi_bands",
+   "msi_noise_snr",
+   "msi_response",
+   "noise_snr",
    "patch",
    "pca",
    "plugin",
+   "region_place",
    "scale",
    "split",
    "sr_patch",
+   "sr_split",
+   "sr_stride",
    "target",
    "task",
+   "test_region",
+   "val_region",
+   "valid_max",
+   "wavelengths",
    "x_key",
    "y_key"
   ],

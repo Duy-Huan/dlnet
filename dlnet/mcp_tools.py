@@ -36,6 +36,8 @@ from .mcp_schema import (  # noqa: F401 - the declarative half lives in mcp_sche
     OUTPUTS,
     PROMPTS,
     RESOURCE_FILES,
+    SR_OPTIONS,
+    SR_SENSORS,
     TOOLS,
     prompt_text,
 )
@@ -188,12 +190,20 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
     def _namespace(self, a: dict):
         data = self.ws.path(a["data"], must_exist=True)
         gt = self.ws.path(a["gt"], must_exist=True) if a.get("gt") else None
+        sr = {k: a[k] for k in SR_OPTIONS if a.get(k) not in (None, "")}
+        for k in (
+            "wavelengths",
+            "msi_response",
+        ):  # files; a response can also be the name of a sensor
+            if k in sr and not (k == "msi_response" and sr[k] in SR_SENSORS):
+                sr[k] = str(self.ws.path(sr[k], must_exist=True))
         return types.SimpleNamespace(
             data=str(data), seed=int(a.get("seed", 0)), x_key=a.get("x_key"), y_key=a.get("y_key"),
             task=a.get("task", "auto"), target=a.get("target"), gt=str(gt) if gt else None,
             cube_key=a.get("cube_key"), gt_key=a.get("gt_key"), split=a.get("split", "auto"), frac=None,
             patch=int(a.get("patch", 9)), pca=int(a.get("pca", 30)), block_size=16,
             scale=int(a.get("scale", 2)), sr_patch=int(a.get("sr_patch", 32)), degrade=a.get("degrade", "bicubic"),
+            **sr,
         )  # fmt: skip
 
     def _prepare(self, a: dict):
@@ -472,6 +482,12 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
                 argv += [flag, str(a[k])]
         if ns.gt:
             argv += ["--gt", ns.gt]
+        for k in (
+            SR_OPTIONS
+        ):  # after _namespace: files are checked paths; `=` keeps a negative number a value
+            if (v := getattr(ns, k, None)) is not None and v is not False:
+                flag = "--" + k.replace("_", "-")
+                argv.append(flag if v is True else f"{flag}={v}")
         if a.get("meta_store"):
             argv += ["--meta-store", str(ws.path(a["meta_store"]))]
         if a.get("papers"):

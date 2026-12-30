@@ -6,7 +6,14 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Added
+- **Super-resolution: degradations for papers** (`--plugin hsi_sr`): seven more blur kernels (`--degrade moffat|airy|sinc|lorentzian2|kolmogorov|parabolic|aniso-gauss`), `--blur-sigma`, `--blur-size`, white noise at a chosen SNR (`--noise-snr`, `--msi-noise-snr`), and for fusion IKONOS- and WorldView-like spectral responses (`--msi-response ikonos3|ikonos4|worldview2|worldview3` with `--wavelengths`). The leaderboard, the profile and every package state the conditions, and the MCP tools take the same options.
+
+### Changed
+- **Super-resolution with fewer than 5 cubes tests on a fixed region** instead of random tiles: the score of one scene no longer moves with `--seed`, training patches overlap (`--sr-stride`) and keep a margin from the test and validation regions (`--region-place`, `--test-region`, `--val-region`). New scores cannot be compared with older ones; `--sr-split tile` repeats the old split, and packages made before train as they did.
+
 ### Fixed
+- **Invalid values no longer set the value scale of `hsi_sr` (BUG-333)**: fill, wrapped and saturated numbers far from all others made every PSNR tens of dB too high (KSC). They are reported and their tiles are left out; `--valid-max` and `--keep-invalid` give you control.
 - **Two trainings or sweeps started in the same second (BUG-328)** no longer end in `FileExistsError` when they draw the same id (once in 65536 pairs); the second one gets another id.
 
 ## [2.19.2] - 2026-12-29
