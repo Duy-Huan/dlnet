@@ -1,27 +1,58 @@
-"""Lazy loading of optional importer packages with one-line install guidance."""
+"""Lazy loading of optional importer packages with one-line install or conversion guidance."""
 
 from __future__ import annotations
 
 import importlib
 import importlib.util
+import os
 import sys
 from typing import Any
 
 from ..cli_util import EXIT_DATA, CliError
 
+_CONVERSION_HINTS: dict[str, str] = {
+    "pyarrow": (
+        "save the table as CSV first "
+        "(python -c \"import pandas as pd; pd.read_parquet('data.parquet').to_csv('data.csv', index=False)\")"
+    ),
+    "nibabel": (
+        "save the volumes as .npz first "
+        '(python -c "import nibabel as nib, numpy as np; '
+        "np.savez('vol.npz', vol=nib.load('scan.nii.gz').get_fdata(dtype='float32')[None], y=np.array([0]))\")"
+    ),
+}
+
 
 def install_hint(pip_name: str) -> str:
-    """One-line install command naming the exact Python environment that runs DLNet."""
+    """One-line guidance tailored to the running environment (frozen, container, GPU venv, or pip)."""
     from .. import gpuenv
 
     if getattr(sys, "frozen", False):
         gpy = gpuenv.ready_python()
         if gpy:
             return f"install it in DLNet's GPU Python with: {gpy} -m pip install {pip_name}"
+        conv = _CONVERSION_HINTS.get(pip_name)
+        if conv:
+            return (
+                f"the installed DLNet program does not include {pip_name} (no pip inside the bundle): "
+                f"{conv}, or use the pip version of DLNet with {pip_name} (see doc/install.md)"
+            )
         return (
-            f"the installed DLNet program bundles its own Python without pip; install "
-            f'`pip install {pip_name}` (or `pip install "dlnet[import]"`) in a Python environment '
-            f"or run `dlnet env setup` first"
+            "the installed DLNet program bundles its own Python without pip: "
+            f"convert the file to .csv or .npz first, or use the pip version of DLNet with {pip_name} "
+            "(see doc/install.md)"
+        )
+    if os.environ.get("DLNET_CONTAINER") == "1":
+        conv = _CONVERSION_HINTS.get(pip_name)
+        if conv:
+            return (
+                f"the DLNet container image does not include {pip_name} (site-packages is read-only): "
+                f"on the host, {conv}, or use the pip version of DLNet with {pip_name} (see doc/install.md)"
+            )
+        return (
+            "the DLNet container image has read-only site-packages: "
+            f"convert the file to .csv or .npz on the host first, or use the pip version of DLNet "
+            f"with {pip_name} (see doc/install.md)"
         )
     if gpuenv.launcher():
         return f"install it in DLNet's GPU environment with: {sys.executable} -m pip install {pip_name}"
