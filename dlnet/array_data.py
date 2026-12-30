@@ -12,6 +12,8 @@ y has one label (classification) or one number (regression) per sample.
 
 from __future__ import annotations
 
+import zipfile
+
 import numpy as np
 import torch
 
@@ -24,10 +26,18 @@ KINDS = ("image", "timeseries", "segmentation", "graph", "ids", "reconstruction"
 IGNORE = -100  # label of pixels that do not count (torch CrossEntropyLoss default)
 
 
+def _open_npz(path: str, need: str):
+    """Open a `.npz` archive safely without ever letting `np.load` suggest `allow_pickle=True`
+    on a CSV or other non-archive file (BUG-332)."""
+    if not zipfile.is_zipfile(path):
+        raise SystemExit(
+            f"{path}: not a .npz archive ({need}); import CSV or other formats with `dlnet import {path}`"
+        )
+    return np.load(path, allow_pickle=False)
+
+
 def load(path: str, x_key: str | None = None, y_key: str | None = None):
-    z = np.load(path)
-    if not hasattr(z, "files"):
-        raise SystemExit(f"{path}: need a .npz file with the arrays X and y")
+    z = _open_npz(path, "need a .npz file with the arrays X and y")
     xk, yk = x_key or "X", y_key or "y"
     missing = [k for k in (xk, yk) if k not in z.files]
     if missing:
@@ -94,7 +104,7 @@ def load_groups(path: str, key: str | None) -> np.ndarray | None:
     """The array naming the independent unit of each sample (audio: the recording), or None."""
     if not key:
         return None
-    z = np.load(path)
+    z = _open_npz(path, f"need a .npz file with the array {key!r}")
     if key not in z.files:
         raise SystemExit(f"{path}: array {key!r} not found (has {z.files}); use --group-key")
     return _text(z[key])
@@ -560,10 +570,10 @@ def _finish(d, X, flat, yt, classes, y, task, splits):
 
 
 def load_x(path: str, x_key: str | None = None):
-    """Images only (no labels): .npz with X (N, H, W) or (N, H, W, C)."""
-    z = np.load(path)
+    """Images or series only (no labels): .npz with X or series."""
     xk = x_key or "X"
-    if not hasattr(z, "files") or xk not in z.files:
+    z = _open_npz(path, f"need a .npz file with the array {xk!r}")
+    if xk not in z.files:
         raise SystemExit(f"{path}: need a .npz file with the array {xk!r}")
     return np.asarray(z[xk])
 

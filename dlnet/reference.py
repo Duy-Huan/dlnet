@@ -7,7 +7,7 @@ import time
 import numpy as np
 
 from . import threads
-from .core import compute_metrics
+from .core import compute_metrics, samples_from
 
 
 class Persistence:
@@ -29,17 +29,17 @@ class Persistence:
 
 
 def run_models(data: dict, models: dict) -> list[dict]:
-    """Fit each model on the training split, score it on validation and test, best validation first."""
+    """Fit each model on the training split, score it on validation and test, best validation first.
+    `samples`: what it did on every sample, for the paired comparison with a network."""
     out = []
     for name, m in models.items():
         t0 = time.time()
         m.fit(data["Xnp"]["tr"], data["y_raw"]["tr"])
-        res: dict = {"name": name, "seconds": round(time.time() - t0, 1)}
+        res: dict = {"name": name, "seconds": round(time.time() - t0, 1), "samples": {}}
         for sp in ("va", "te"):
-            pred = m.predict(data["Xnp"][sp])
-            res[sp] = compute_metrics(
-                data["y_raw"][sp], np.asarray(pred), data["task"], data["primary"]
-            )
+            pred = np.asarray(m.predict(data["Xnp"][sp]))
+            res[sp] = compute_metrics(data["y_raw"][sp], pred, data["task"], data["primary"])
+            res["samples"][sp] = samples_from(data, sp, pred)
         out.append(res)
     out.sort(key=lambda r: -r["va"]["score"])
     return out

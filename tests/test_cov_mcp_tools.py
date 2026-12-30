@@ -114,6 +114,25 @@ def test_design_arguments(svc):
     )
 
 
+def test_design_argv_passes_the_split_options_of_a_hyperspectral_scene(svc, tmp_path):
+    data = svc.ws.root / "data"
+    data.mkdir(exist_ok=True)
+    (data / "cube.npz").write_bytes(b"x")
+    (data / "parts.npz").write_bytes(b"x")
+    a = {"data": "data/cube.npz", "split": "disjoint", "train_per_class": 50, "val_per_class": 10,
+         "small_classes": "drop", "split_file": "data/parts.npz"}  # fmt: skip
+    argv = svc._design_argv(a, "design", svc.ws.root / "runs" / "a")
+    for flag, value in (("--split", "disjoint"), ("--train-per-class", "50"), ("--val-per-class", "10"),
+                        ("--small-classes", "drop"), ("--split-file", str(data / "parts.npz"))):  # fmt: skip
+        assert argv[argv.index(flag) + 1] == value
+    outside = tmp_path / "outside.npz"
+    outside.write_bytes(b"x")
+    (data / "link.npz").symlink_to(outside)
+    for path in (str(outside), "../outside.npz", "data/link.npz"):
+        with pytest.raises(ServiceError):
+            svc._design_argv({**a, "split_file": path}, "design", svc.ws.root / "runs" / "a")
+
+
 def test_design_tool_passes_the_dse_parts(svc):
     (svc.ws.root / "data" / "x.csv").write_text("a,y\n1,0\n")
     argv = svc._design_argv({"data": "data/x.csv", "target": "y", "dse": "predictor,qd"}, "design",

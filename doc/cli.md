@@ -53,6 +53,35 @@ print a shell completion script (bash, zsh or fish)
 |---|---|---|---|
 | `shell` | yes |  | the shell to generate for (one of: bash, zsh, fish) |
 
+## `dlnet import`
+
+read folders of images, masks, WAV audio, Excel, Parquet, text/time-series CSV, ENVI, GeoTIFF, HDF5/HE5/MATLAB 7.3 or NIfTI into DLNet's native .npz/.csv with origin metadata
+
+| Option | Required | Default | Meaning |
+|---|---|---|---|
+| `path` | yes |  | data file or folder to import |
+| `--as` |  | `auto` | force the target data kind (default: auto-detect from names and headers) (one of: auto, image_classification, image_segmentation, image_reconstruction, audio, tabular, text, forecasting, hsi, hsi_sr, volume) |
+| `-o`, `--out` |  |  | output .npz or .csv file (default: <name>_imported.npz or .csv in the current folder) |
+| `--check` |  |  | inspect the data and print what was understood without writing any file |
+| `--json` |  |  | print the import summary as JSON on stdout |
+| `--target` |  |  | label or target column (CSV, Excel, Parquet, images+CSV, NIfTI+CSV) |
+| `--text-col` |  |  | free-text column name for text CSV import |
+| `--document-col` |  |  | document id column for text CSV import (keeps documents whole) |
+| `--time` |  |  | date/time column name for forecasting CSV import |
+| `--date-format` |  | `auto` | date order for --time: auto (infer from column), dmy (day/month/year), mdy (month/day/year), ymd, or a strftime pattern |
+| `--series` |  |  | series identifier column for multi-series forecasting CSV (e.g. store) |
+| `--sheet` |  |  | Excel sheet name or 0-based index |
+| `--key` |  |  | dataset path inside HDF5 / HE5 / MATLAB 7.3 files |
+| `--band-axis` |  | `auto` | spectral band axis of a 3D HDF5 / GeoTIFF cube (auto detects PRISMA and GeoTIFF) (one of: auto, 0, 1, 2) |
+| `--only` |  |  | for pre-split image folders (train/val/test), import only these split subfolder(s), comma-separated (e.g. --only train or --only train,val) |
+| `--gt` |  |  | ground-truth file for ENVI / GeoTIFF / HDF5 hyperspectral cubes |
+| `--gt-key` |  |  | ground-truth dataset path inside HDF5 / MATLAB 7.3 files |
+| `--size` |  |  | target image HxW (e.g. 64x64) or volume DxHxW (e.g. 32x32x32) |
+| `--resize-mode` |  | `resize` | how images or volumes of different sizes are aligned (default: resize) (one of: resize, crop) |
+| `--sample-rate` |  |  | target audio sample rate in Hz (resamples mixed WAV sample rates) |
+| `--duration` |  |  | target audio clip duration in seconds (pads shorter clips, truncates longer ones) |
+| `--max-ram-mb` |  |  | refuse to allocate more than this many MB of RAM (default: half of available RAM) |
+
 ## `dlnet selfcheck`
 
 verify the installation end to end (about 20 seconds; `doctor` is the richer check)
@@ -203,10 +232,13 @@ create (research template or plain repository), open, list, check, configure, pr
 | `action` | yes |  | project action (one of: new, open, list, check, config, promote, exp) |
 | `target` |  |  | new: project name (research) or folder (bare); open: folder; promote: lab folder; exp: `new` |
 | `hypothesis` |  |  | exp new: the hypothesis, quoted ("...") |
-| `--template` |  | `research` | new: research = the long-running layout (default); bare = dlnet.project.yaml, AGENTS.md and git branches only (one of: research, bare) |
-| `--dest` |  |  | new (research): parent folder of the project (default: .) |
-| `--git` |  |  | new (research): git init, first commit |
-| `--github` |  |  | new (research): `create` a GitHub repository (your gh) or link `owner/name` |
+| `--template` |  | `research` | new: research = the long-running layout (default); hsi-sr = the same layout for hyperspectral super-resolution, with the data protocol, metrics, classical methods and a first network; bare = dlnet.project.yaml, AGENTS.md and git branches only (one of: research, hsi-sr, bare) |
+| `--data` |  |  | new --template hsi-sr: the scene (.mat, .npz or .npy, rows x columns x bands); it is copied into the project's data/ (default: a small synthetic scene to start with) |
+| `--cube-key` |  |  | new --template hsi-sr: name of the array in --data, when it holds several |
+| `--scale` |  |  | new --template hsi-sr: upsampling factor (default: 4) |
+| `--dest` |  |  | new (not bare): parent folder of the project (default: .) |
+| `--git` |  |  | new (not bare): git init, first commit |
+| `--github` |  |  | new (not bare): `create` a GitHub repository (your gh) or link `owner/name` |
 | `--visibility` |  | `public` | new --github create: repository visibility (one of: public, private) |
 | `--name` |  |  | new (bare): project name (default: folder name) |
 | `--no-git` |  |  | new: skip git init |
@@ -778,11 +810,18 @@ propose Top-K deep learning baselines for a dataset
 | `--paper-epochs` |  | `100` | epoch cap of --paper-recipe |
 | `-t`, `--target` |  |  | [tabular] target column (the label) |
 | `--task` |  | `auto` | [tabular] task kind (auto: from the label column); [hsi_sr] `fusion`: LR-HSI + simulated HR-MSI; [image_restoration] what to learn: denoising, deblurring or super_resolution (one of: auto, classification, regression, multilabel, fusion, denoising, deblurring, super_resolution) |
+| `--time` |  |  | [tabular] date/time column: sort oldest-to-newest and split 60/20/20 in time order (no future leakage); [forecasting] date/time column for CSV import |
+| `--date-format` |  | `auto` | [tabular/forecasting] date order for --time: auto (infer from column), dmy (day/month/year), mdy (month/day/year), ymd, or a strftime pattern |
 | `--gt` |  |  | [hsi] ground-truth file (omit if inside --data) |
 | `--cube-key` |  |  | [hsi] array name of the cube |
 | `--gt-key` |  |  | [hsi] array name of the ground truth |
-| `--split` |  | `auto` | [hsi] split mode (auto: block when --patch > 1, else pixel) (one of: auto, pixel, block) |
-| `--frac` |  |  | [hsi] train,val,test fractions, e.g. 0.1,0.1,0.8 |
+| `--split` |  | `auto` | [hsi] how labelled pixels are divided. disjoint: every class in training, validation and test, and no two parts share an input pixel (honest on new ground); pixel: at random, as many papers do (optimistic when --patch > 1); block: whole square blocks (auto: disjoint when --patch > 1, else pixel) (one of: auto, disjoint, pixel, block) |
+| `--frac` |  |  | [hsi] train,val,test fractions, e.g. 0.1,0.1,0.8 (default: disjoint 0.25,0.15,0.6; pixel 0.1,0.1,0.8; block 0.25,0.1,0.65) |
+| `--train-per-class` |  |  | [hsi] N training pixels of every class instead of --frac, as most papers report; the rest is test (disjoint, pixel). A small class gives at most half of its pixels |
+| `--val-per-class` |  |  | [hsi] M validation pixels of every class, to pick the network (default: as many as --train-per-class; with --split-file: a fifth of the training pixels) |
+| `--small-classes` |  | `keep-train` | [hsi] --split disjoint: a class that is too small to be in all three parts without shared pixels is only trained on (keep-train), or left out of the problem (drop) (one of: keep-train, drop) |
+| `--split-file` |  |  | [hsi] use fixed training and test pixels: a .mat or .npz with the maps `train` and `test` (and `val`), or two files train.mat,test.mat; class number per pixel, 0 = not used |
+| `--save-split` |  |  | [hsi] write the pixels of every part to a .npz or .mat that --split-file reads |
 | `--patch` |  | `9` | [hsi] odd patch size |
 | `--pca` |  | `30` | [hsi] spectral components (0 = keep all bands) |
 | `--block-size` |  | `16` | [hsi] block size for --split block |
@@ -814,6 +853,7 @@ propose Top-K deep learning baselines for a dataset
 | `--group-key` |  |  | [arrays] array naming the group (recording, patient, ...) of each sample: the split keeps every group whole |
 | `--lookback` |  | `48` | [forecasting] samples the model reads |
 | `--horizon` |  | `12` | [forecasting] samples it forecasts (also the gap between splits) |
+| `--series` |  |  | [forecasting] series identifier column when importing a multi-series CSV (e.g. store) |
 | `--max-len` |  | `128` | [text] characters (or token ids) kept per document; shorter ones are padded |
 
 ## `dlnet plan`
@@ -877,11 +917,18 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--paper-epochs` |  | `100` | epoch cap of --paper-recipe |
 | `-t`, `--target` |  |  | [tabular] target column (the label) |
 | `--task` |  | `auto` | [tabular] task kind (auto: from the label column); [hsi_sr] `fusion`: LR-HSI + simulated HR-MSI; [image_restoration] what to learn: denoising, deblurring or super_resolution (one of: auto, classification, regression, multilabel, fusion, denoising, deblurring, super_resolution) |
+| `--time` |  |  | [tabular] date/time column: sort oldest-to-newest and split 60/20/20 in time order (no future leakage); [forecasting] date/time column for CSV import |
+| `--date-format` |  | `auto` | [tabular/forecasting] date order for --time: auto (infer from column), dmy (day/month/year), mdy (month/day/year), ymd, or a strftime pattern |
 | `--gt` |  |  | [hsi] ground-truth file (omit if inside --data) |
 | `--cube-key` |  |  | [hsi] array name of the cube |
 | `--gt-key` |  |  | [hsi] array name of the ground truth |
-| `--split` |  | `auto` | [hsi] split mode (auto: block when --patch > 1, else pixel) (one of: auto, pixel, block) |
-| `--frac` |  |  | [hsi] train,val,test fractions, e.g. 0.1,0.1,0.8 |
+| `--split` |  | `auto` | [hsi] how labelled pixels are divided. disjoint: every class in training, validation and test, and no two parts share an input pixel (honest on new ground); pixel: at random, as many papers do (optimistic when --patch > 1); block: whole square blocks (auto: disjoint when --patch > 1, else pixel) (one of: auto, disjoint, pixel, block) |
+| `--frac` |  |  | [hsi] train,val,test fractions, e.g. 0.1,0.1,0.8 (default: disjoint 0.25,0.15,0.6; pixel 0.1,0.1,0.8; block 0.25,0.1,0.65) |
+| `--train-per-class` |  |  | [hsi] N training pixels of every class instead of --frac, as most papers report; the rest is test (disjoint, pixel). A small class gives at most half of its pixels |
+| `--val-per-class` |  |  | [hsi] M validation pixels of every class, to pick the network (default: as many as --train-per-class; with --split-file: a fifth of the training pixels) |
+| `--small-classes` |  | `keep-train` | [hsi] --split disjoint: a class that is too small to be in all three parts without shared pixels is only trained on (keep-train), or left out of the problem (drop) (one of: keep-train, drop) |
+| `--split-file` |  |  | [hsi] use fixed training and test pixels: a .mat or .npz with the maps `train` and `test` (and `val`), or two files train.mat,test.mat; class number per pixel, 0 = not used |
+| `--save-split` |  |  | [hsi] write the pixels of every part to a .npz or .mat that --split-file reads |
 | `--patch` |  | `9` | [hsi] odd patch size |
 | `--pca` |  | `30` | [hsi] spectral components (0 = keep all bands) |
 | `--block-size` |  | `16` | [hsi] block size for --split block |
@@ -913,6 +960,7 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--group-key` |  |  | [arrays] array naming the group (recording, patient, ...) of each sample: the split keeps every group whole |
 | `--lookback` |  | `48` | [forecasting] samples the model reads |
 | `--horizon` |  | `12` | [forecasting] samples it forecasts (also the gap between splits) |
+| `--series` |  |  | [forecasting] series identifier column when importing a multi-series CSV (e.g. store) |
 | `--max-len` |  | `128` | [text] characters (or token ids) kept per document; shorter ones are padded |
 | `--save` |  |  | also write the plan as JSON to this file |
 

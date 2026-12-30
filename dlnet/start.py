@@ -132,8 +132,14 @@ def resolve_data(
     from .cli_tools import check_design_inputs
 
     if data:
+        from . import importers
+
         check_design_inputs(SimpleNamespace(data=data, target=target, plugin="auto"))
         path = Path(data)
+        sniffed = importers.sniff_for_start(path)
+        if sniffed is not None:
+            kind, summary = sniffed
+            return path, target, f"your data {path} ({summary})", kind
         return path, target, f"your file {path}", plugins.route(str(path)).name
     s = samples.make(sample, folder / "sample")
     return s.path, s.target, f"built-in sample: {s.what} ({s.path})", s.plugin
@@ -196,8 +202,12 @@ def _results(args, board: dict, out: Path, path: Path, target: str | None) -> No
                    f"(+/- {jsonsafe.score_text(r['val_noise'])})  test {test}  {r['params']:,} parameters")  # fmt: skip
     v = board.get("verdict") or {}
     if v:
+        from . import paired
+
         _say(args, "      verdict: " + ("beats" if v.get("beats_reference") else "does not clearly beat")
-             + f" the best classical baseline ({v.get('best_reference')}); read leaderboard.md for the noise")  # fmt: skip
+             + f" the best classical baseline ({v.get('best_reference')}); leaderboard.md has the reason")  # fmt: skip
+        for line in paired.verdict_lines(v):  # on the samples both share, with the interval
+            _say(args, f"        {line}")
     _say(
         args,
         f"      full report: {out / 'leaderboard.md'}; the best network as PyTorch: {out}/top1_*/model.py",

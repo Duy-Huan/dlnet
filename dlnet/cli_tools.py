@@ -41,7 +41,7 @@ def welcome() -> int:
 
 def check_design_inputs(args) -> None:
     """Fail BEFORE any startup noise: the plugin name, --data, and for CSV the --target column."""
-    from . import plugins
+    from . import importers, plugins
 
     names = sorted(plugins._registry())
     plugin = getattr(args, "plugin", "auto")
@@ -57,10 +57,21 @@ def check_design_inputs(args) -> None:
             error_id="E-DATA-MISSING",
         )
     if path.is_file() and path.suffix.lower() not in SUPPORTED_SUFFIXES:
-        raise CliError(f"--data {args.data!r}: unsupported file type {path.suffix or '(none)'!r}. "
-                       f"Supported: {', '.join(SUPPORTED_SUFFIXES)} ({FILE_TYPES}); plugins: "
-                       f"{' | '.join(names)}", error_id="E-DATA-TYPE")  # fmt: skip
-    tabular = path.suffix.lower() in (".csv", ".tsv") and plugin in ("auto", "tabular")
+        if not importers.sniff_all(path):
+            raise CliError(
+                f"--data {args.data!r}: unsupported file type {path.suffix or '(none)'!r}. "
+                f"Supported: {', '.join(SUPPORTED_SUFFIXES)} ({FILE_TYPES}), plus folders and "
+                "Excel, Parquet, ENVI, GeoTIFF, HDF5/HE5, NIfTI (`dlnet import PATH`); "
+                f"plugins: {' | '.join(names)}",
+                error_id="E-DATA-TYPE",
+            )
+        return
+    will_import = importers._needs_import(path, plugin)[0]
+    tabular = (
+        path.suffix.lower() in (".csv", ".tsv")
+        and plugin in ("auto", "tabular")
+        and not will_import
+    )
     if not (tabular and path.is_file()):
         return
     cols = _csv_columns(path)

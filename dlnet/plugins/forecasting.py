@@ -86,16 +86,32 @@ class ForecastingPlugin(ArrayPlugin):
     default_lookback, default_horizon = 48, 12
 
     def add_arguments(self, parser):
-        for flag, default, text in (
-            ("--lookback", self.default_lookback, "samples the model reads"),
+        for flag, kw in (
+            (
+                "--lookback",
+                {
+                    "type": int,
+                    "default": self.default_lookback,
+                    "help": "[forecasting] samples the model reads",
+                },
+            ),
             (
                 "--horizon",
-                self.default_horizon,
-                "samples it forecasts (also the gap between splits)",
+                {
+                    "type": int,
+                    "default": self.default_horizon,
+                    "help": "[forecasting] samples it forecasts (also the gap between splits)",
+                },
+            ),
+            (
+                "--series",
+                {
+                    "help": "[forecasting] series identifier column when importing a multi-series CSV (e.g. store)",
+                },
             ),
         ):
             try:
-                parser.add_argument(flag, type=int, default=default, help=f"[forecasting] {text}")
+                parser.add_argument(flag, **kw)
             except argparse.ArgumentError:
                 pass
 
@@ -113,6 +129,17 @@ class ForecastingPlugin(ArrayPlugin):
         return 0.97 if ok else 0.0
 
     def prepare(self, args):
+        import zipfile
+
+        from ..cli_util import EXIT_DATA, command_line
+
+        if not zipfile.is_zipfile(args.data):
+            raise CliError(
+                f"{args.data!r} is not a .npz file; convert a time-series CSV using: "
+                + command_line("dlnet", "import", str(args.data), "--as", "forecasting"),
+                EXIT_DATA,
+                error_id="E-DATA-UNUSABLE",
+            )
         key = getattr(args, "x_key", None) or "series"
         asked = {k: getattr(args, k, None) for k in ("lookback", "horizon")}
         for k, v in asked.items():

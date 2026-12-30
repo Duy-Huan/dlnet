@@ -167,3 +167,24 @@ def test_plugin_meaning_is_filled_for_every_plugin_and_start_prints_it(capsys, t
         assert m.startswith("learns ") and "reads " in m and "keeps each" in m, name
     cli.main(["start", "--sample", "tabular", "--out", str(tmp_path / "r"), *FAST])
     assert "it means: learns classification" in capsys.readouterr().out
+
+
+def test_the_results_say_how_large_the_difference_is_and_how_sure(tmp_path, capsys):
+    from types import SimpleNamespace
+
+    from dlnet import start
+
+    pair = {"reference": "bicubic", "diff": 0.46, "low": 0.4, "high": 0.52, "level": 0.95, "units": 38,
+            "unit": "tile", "samples": 38, "better_on": 38, "worse_on": 0, "equal_on": 0,
+            "reliable": True}  # fmt: skip
+    board = {"metric": "psnr", "top_k": [],
+             "verdict": {"beats_reference": True, "best_reference": "bicubic",
+                         "paired": {"val": pair, "test": [pair]}}}  # fmt: skip
+    args = SimpleNamespace(json=False, data=None, sample="x", out=tmp_path)
+    start._results(args, board, tmp_path, tmp_path / "d.npz", None)
+    text = capsys.readouterr().out
+    assert "verdict: beats the best classical baseline (bicubic)" in text
+    assert (
+        "test, top1 minus bicubic: +0.4600 (95 % interval +0.4000 to +0.5200; better on 38 of 38"
+        in text
+    )

@@ -158,8 +158,11 @@ CUBE_KEY, GT_KEY = {cube_key!r}, {gt_key!r}
 p = use(BASELINES[0])
 dc = p.cfg["data"]
 cube, gt = p.hsi_data.load(DATA, GT, CUBE_KEY, GT_KEY)
-data = p.hsi_data.build(cube, gt, split=dc["split"], seed=p.cfg["split_seed"], patch=dc["patch"],
-                        pca=dc["pca"], frac=dc["frac"], block=dc["block"])
+if hasattr(p.hsi_data, "rebuild"):
+    data = p.hsi_data.rebuild(cube, gt, p.cfg)
+else:  # a package of DLNet before 2.20.0
+    data = p.hsi_data.build(cube, gt, split=dc["split"], seed=p.cfg["split_seed"], patch=dc["patch"],
+                            pca=dc["pca"], frac=dc["frac"], block=dc["block"])
 print("cube", cube.shape, "| classes", len(np.unique(gt[gt > 0])),
       "| train / val / test:", len(data["ytr"]), len(data["yva"]), len(data["yte"]))
 """,
@@ -167,10 +170,18 @@ print("cube", cube.shape, "| classes", len(np.unique(gt[gt > 0])),
 # 2. Data: the same columns, split and scaling as the search (the package's core.py)
 DATA, TARGET = {data!r}, {target!r}
 p = use(BASELINES[0])
-X, y, cols = p.core.load_csv(DATA, TARGET)
-data = p.core.prepare(X, y, p.cfg["task"], seed=p.cfg["split_seed"])
-data["preprocess"].update(columns=cols, target=TARGET)
-print("rows", len(y), "| features", data["in_dim"], "| train / val / test:", len(data["ytr"]), len(data["yva"]), len(data["yte"]))
+dc = p.cfg.get("data") or {{}}
+if dc.get("time_column"):
+    _tt = importlib.import_module("tabular_time")
+    data = _tt.prepare_time_ordered(
+        DATA, TARGET or dc.get("target"), dc["time_column"], p.cfg["task"],
+        seed=p.cfg["split_seed"], date_format=dc.get("date_format", "auto"), core_mod=p.core,
+    )
+else:
+    X, y, cols = p.core.load_csv(DATA, TARGET)
+    data = p.core.prepare(X, y, p.cfg["task"], seed=p.cfg["split_seed"])
+    data["preprocess"].update(columns=cols, target=TARGET)
+print("rows", len(data["ytr"]) + len(data["yva"]) + len(data["yte"]), "| features", data["in_dim"], "| train / val / test:", len(data["ytr"]), len(data["yva"]), len(data["yte"]))
 """,
     "arrays": """
 # 2. Data: the same arrays, split and normalisation as the search (the package's array_data.py)

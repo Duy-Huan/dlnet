@@ -29,7 +29,8 @@ import time
 from pathlib import Path
 
 from . import benchmark_model as bm
-from . import benchmark_stats, jsonsafe, study
+from . import benchmark_stats, core, jsonsafe, study
+from .export import reference_samples
 from .service import NAME, ServiceError
 from .study_motifs import package_in
 from .trials import FINAL, _read, _write
@@ -44,6 +45,7 @@ HP_KEYS = tuple(k for k in study.HP_KEYS if k != "lr")  # the learning rate is d
 # (`bm.make_baseline_package`), and a promoted sweep is not the recipe of the design (`bm.SKIP`)
 NOT_USED = ("core.py", "mlflow_log.py", "bench_measure.py", "best_hparams.json")
 KEYED = "baselines_in_key"  # in the state of a benchmark whose key holds the files of its baselines
+SAMPLES = "samples"  # folder with what the classical references (<id>.npz) did on every sample
 METRIC = "validation score (higher is better)"
 
 
@@ -77,6 +79,15 @@ def _reference(r: dict, n_splits: int, other_data: bool) -> dict:
         "val": float(r["val"]),
         "test": test.get("score") if isinstance(test, dict) else test,
     }
+
+
+def _hold_samples(folder: Path, nets: list[dict], classical: list[dict]) -> None:
+    """Keep what each classical reference did on every sample: the run may be gone later."""
+    refs = [n for n in nets if n["kind"] == "reference"]
+    for n, c in zip(refs, classical, strict=True):
+        if c.get("samples") and n["val"] is not None:
+            (folder / SAMPLES).mkdir(exist_ok=True)
+            core.save_samples(folder / SAMPLES / f"{n['id']}.npz", c["samples"])
 
 
 class Benchmarks(study.Studies):
@@ -123,10 +134,12 @@ class Benchmarks(study.Studies):
                     )
                 made_on = (board.get("replay_info") or {}).get("data_sha256") or {}
                 other = any(made_on.get(k, v) != v for k, v in (digests or {}).items())
-                averaged = _splits_of_references(p)
+                averaged, kept = _splits_of_references(p), reference_samples(p)
                 for r in board.get("reference") or []:
                     if r.get("val") is not None and all(c["name"] != r["name"] for c in classical):
-                        classical.append(_reference(r, averaged.get(r["name"], 1), other))
+                        ref = _reference(r, averaged.get(r["name"], 1), other)
+                        did = kept.get(r["name"])
+                        classical.append({**ref, "samples": did} if did else ref)
             else:
                 pkgs.append(self._package(p))
         if not pkgs:
@@ -165,6 +178,9 @@ class Benchmarks(study.Studies):
         files = [bm.parse_ref(m, self.ws.root) for m in models]
         args = bm.parse_model_args(model_args, [n for _, n in files])
         data_path = self.ws.path(data, must_exist=True)
+        from . import importers
+
+        data_path = importers.resolve_path(data_path, workspace=self.ws.root, options=hparams)
         hp = {k: v for k, v in (hparams or {}).items() if k in HP_KEYS and v not in (None, "")}
         out = []
         with tempfile.TemporaryDirectory(prefix="dlnet-bench-check-") as tmp:
@@ -190,6 +206,9 @@ class Benchmarks(study.Studies):
                 "--model FILE.py:Name is needed (print a working file with --template tabular|image|series|hsi)"
             )
         data_path = self.ws.path(data, must_exist=True)
+        from . import importers
+
+        data_path = importers.resolve_path(data_path, workspace=self.ws.root, options=hparams)
         data_rel = self.ws.rel(data_path)
         digests = self._digests(data_rel, hparams or {})
         pkgs, classical = self.baselines(against, digests)
@@ -334,6 +353,7 @@ class Benchmarks(study.Studies):
                 nets.append({"id": f"r{i}", "kind": "reference", "name": c["name"], "val": c["val"],
                              "test": c["test"], "lr": None, "lr_how": None, "wd": None, "batch": None,
                              **({"error": c["error"]} if "error" in c else {})})  # fmt: skip
+            _hold_samples(d, nets, classical)
         except BaseException:
             shutil.rmtree(d, ignore_errors=True)
             raise
@@ -484,6 +504,27 @@ class Benchmarks(study.Studies):
                     "sec_per_epoch": t["seconds"] / t["epochs_done"] if t.get("epochs_done") else None}  # fmt: skip
         return out
 
+    def _samples(self, d: Path, s: dict, runs: dict) -> dict:
+        """`{net: {seed: (file, when it was written)}}`, the per-sample records of the seeds in `runs`:
+        `samples/<trial>.npz` in the folder `d` of the benchmark (a pack), else `samples.npz` of the
+        trial. A classical reference has one record for every seed; a training without one is left out."""
+        out: dict = {}
+
+        def add(net, seeds, *files):
+            hit = next((f for f in files if f.is_file()), None)
+            if hit is not None:
+                found = (str(hit), hit.stat().st_mtime_ns)
+                out.setdefault(net, {}).update(dict.fromkeys(seeds, found))
+
+        for it in s["items"]:
+            if it["phase"] == "eval" and it["seed"] in runs.get(it["variant"], {}):
+                add(it["variant"], [it["seed"]], d / SAMPLES / f"{it['trial']}.npz",
+                    self.ws.root / "trials" / it["trial"] / core.SAMPLES)  # fmt: skip
+        for n in s["nets"]:
+            if n["kind"] == "reference":
+                add(n["id"], s["seeds"], d / SAMPLES / f"{n['id']}.npz")
+        return out
+
     def get(self, name: str) -> dict:
         d = self.path(name)
         s = (
@@ -492,7 +533,7 @@ class Benchmarks(study.Studies):
             else _read(d / "state.json")
         )
         runs, failed, decided = self._runs(s)
-        res = benchmark_stats.analyze(s, runs, failed, self._extras(s))
+        res = benchmark_stats.analyze(s, runs, failed, self._extras(s), self._samples(d, s, runs))
         for n in s["nets"]:
             for row in res["table"]:
                 if row["id"] == n["id"]:

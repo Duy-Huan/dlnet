@@ -14,6 +14,7 @@ from __future__ import annotations
 import time
 from collections import deque
 from collections.abc import Callable, Iterator
+from typing import Any
 
 import numpy as np
 import torch
@@ -22,6 +23,7 @@ from torch.nn import functional as F
 
 from . import hsi_sr_data, hsi_sr_ref
 from . import restoration_data as R
+from .core import samples_from
 
 PICK, PICK_SIDE = 8, 128  # validation images, and the side of their middle, that choose a parameter
 
@@ -159,16 +161,17 @@ def _middle(x: torch.Tensor, scale: int):
     return np.s_[some, :, a : a + h, b : b + w], small
 
 
-def _row(data: dict, name: str, method: Callable, grid) -> dict:
+def _row(data: dict, name: str, method: Callable, grid) -> dict[str, Any]:
     """One reference: the parameter of `grid` that is best on validation, then both parts."""
     t0, s = time.time(), data["scale"]
     part, small = _middle(data["Xva"], s)
     truth = data["y_raw"]["va"][part]
     best = max(grid, key=lambda v: R.metrics(truth, method(small, v).numpy(), s)["score"])
-    res = {"name": name, "parameter": best}
+    res = {"name": name, "parameter": best, "samples": {}}
     for sp in ("va", "te"):
         out = torch.cat([method(xb, best) for xb in data["X" + sp].split(16)])
         res[sp] = R.metrics(data["y_raw"][sp], out.numpy(), s)
+        res["samples"][sp] = samples_from(data, sp, out.numpy())
     return {**res, "seconds": round(time.time() - t0, 2)}
 
 
@@ -211,7 +214,8 @@ def _denoising(data: dict) -> list[dict]:
 
 @torch.no_grad()
 def references(data: dict) -> list[dict]:
-    """The rows {"name", "va", "te", "seconds"}, the best on validation first."""
+    """The rows {"name", "va", "te", "samples", "seconds"}, the best on validation first. `samples`: what the
+    method did on every image, for the paired comparison with a network."""
     task = data["info"]["task"]
     if task == "super_resolution":
         rows = _enlarging(data)

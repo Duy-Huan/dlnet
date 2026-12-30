@@ -20,10 +20,13 @@ Lessons from real runs: the two biggest errors are **data leakage** and **unfair
 
 ## Acceptance rule (conservative)
 Top1 may be declared a "win" only when:
-1. it beats the best validation baseline by a margin larger than max(standard deviation across seeds, sampling error `search.sampling_noise`, which follows from the class sizes for metrics that weigh the classes equally), and
-2. it beats **every** baseline on test,
+1. it beats the best validation baseline by a margin larger than the standard deviation across seeds, **and** the paired interval of the difference over the validation samples (`dlnet/paired.py`: both models on the same samples) is above 0, and
+2. the paired interval of the difference on test is above 0 against **every** baseline (an intersection-union test: no correction for the number of baselines),
 3. its test and validation numbers come from a split without leakage (an HSI pixel split with patches > 1 is not), and
-4. it has at least two runs: with one run the +/- is only the validation sampling error, so the verdict reads "indicative, single seed" and no win is declared.
+4. it has at least two runs: with one run the +/- is only the validation sampling error, so the verdict reads "indicative, single seed" and no win is declared, and
+5. every part has at least 10 independent units (`paired.MIN_UNITS`): samples that belong together (group, time block, spatial block, cube) are one unit.
+
+Never compare a margin with `search.sampling_noise`: that is the error of ONE score. It hid real wins of paired models (BUG-329) and it is no test (one standard error). It stays as the +/- of a score and as the stand-in for runs without a per-sample record. The spread over seeds alone is no test either: it says nothing about other samples (BUG-330). A new data kind whose samples depend on each other writes `data["units"] = {"va": ids, "te": ids}`.
 
 Otherwise: record "no win" and state clearly that the difference cannot be concluded either way.
 

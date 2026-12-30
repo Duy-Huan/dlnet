@@ -105,7 +105,7 @@ def _hsi(folder: Path) -> tuple[Path, str]:
     rng = np.random.default_rng(0)
     h = w = 48
     bands, k = 30, 4
-    # diagonal stripes: every 16x16 block of the default block split holds all four classes
+    # diagonal stripes: every place of the scene holds all four classes
     gt = 1 + ((np.arange(h)[:, None] + np.arange(w)[None, :]) // 6) % k
     base = np.cumsum(rng.normal(size=(k, bands)), axis=1)
     cube = (base[gt - 1] + rng.normal(scale=0.8, size=(h, w, bands))).astype(np.float32)

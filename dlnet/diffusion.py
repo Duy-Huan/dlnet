@@ -413,6 +413,8 @@ class DiffusionTrainer(_core.Trainer):
         if _mode() == "work":
             _spend(self.eval_cost(split))
         d = self.data
+        pred = torch.cat(outs).numpy()
+        self.last_pred = pred if np.isfinite(pred).all() else None  # core.samples_of
         return _core.compute_metrics(
-            d["y_raw"][split], torch.cat(outs).numpy(), d["task"], d["primary"], d.get("scale", 1)
+            d["y_raw"][split], pred, d["task"], d["primary"], d.get("scale", 1)
         )

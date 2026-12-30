@@ -57,8 +57,25 @@ def _api_table(app, q, body):
     from . import cli_tools, core
 
     path = app.ws.path(q.get("path", ""), must_exist=True)
-    if path.suffix.lower() not in (".csv", ".tsv") or app.ws.private(path):
-        raise ValueError(f"{path.name} is not a table (.csv, .tsv)")
+    if path.suffix.lower() not in (
+        ".csv",
+        ".tsv",
+        ".xlsx",
+        ".xlsm",
+        ".parquet",
+        ".pq",
+    ) or app.ws.private(path):
+        raise ValueError(f"{path.name} is not a table (.csv, .tsv, .xlsx, .parquet)")
+    if path.suffix.lower() in (".xlsx", ".xlsm", ".parquet", ".pq"):
+        from .importers import tables
+
+        columns, df = tables.read_table_preview(path, nrows=200)
+        out: dict[str, Any] = {"columns": columns}
+        if q.get("column") in columns:
+            cells = df[q["column"]].dropna().astype(str)
+            found = list(dict.fromkeys(cells))
+            out["sample"] = {"rows": len(cells), "distinct": len(found), "sample": found[:5]}
+        return out
     columns = cli_tools._csv_columns(path)
     out: dict[str, Any] = {"columns": columns}
     if q.get("column") in columns:

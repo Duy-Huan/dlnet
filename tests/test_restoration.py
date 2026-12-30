@@ -9,7 +9,9 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("scipy")
 
 from scipy import ndimage, signal
+from scipy.stats import bootstrap
 
+from dlnet import core, paired
 from dlnet import hsi_sr_data as D
 from dlnet import restoration_data as R
 from dlnet import restoration_ref as ref
@@ -647,3 +649,45 @@ def test_a_group_array_needs_an_npz(tmp_path):
     np.save(tmp_path / "c.npy", scene())
     with pytest.raises(ValueError, match="--group-key names an array"):
         R.read(tmp_path / "c.npy", {"group_key": "who"})
+
+
+# ------------------------------------------------------------------- the paired comparison
+
+
+@pytest.mark.parametrize(("bands", "scale"), [(3, 1), (3, 2), (6, 1)])
+def test_the_statistics_of_the_images_give_the_score(bands, scale):
+    """The score is the mean of one PSNR per image; the PSNR of the pooled error is another number."""
+    rng = np.random.default_rng(4)
+    y = rng.random((14, bands, 16, 16), dtype=np.float32)
+    level = np.linspace(0.02, 0.3, 14)[:, None, None, None]  # easy and hard images
+    a, b = (y + rng.normal(0, 1, y.shape) * level * f for f in (1.0, 1.1))
+    sa, sb = (core.image_stats(y, p, scale) for p in (a, b))
+    want = core.compute_metrics(y, a, "restoration", "psnr", scale)["score"]
+    assert paired.score(sa) == pytest.approx(want, abs=1e-9)
+    assert abs(paired.score(core.sample_stats(y, a, "psnr")) - want) > 1
+    one = {"units": None, "unit": "image"}
+    res = paired.compare([({**sa, **one}, {**sb, **one})])
+    each = R.per_image(y, a, scale)["psnr"] - R.per_image(y, b, scale)["psnr"]
+    assert res["diff"] == pytest.approx(each.mean()) and res["units"] == 14
+    assert (res["better_on"], res["worse_on"]) == ((each > 0).sum(), (each < 0).sum())
+    # the interval is that of a mean: SciPy's bootstrap of the differences, with the same quantiles
+    low, high = paired.quantiles(14)
+    ref_ = bootstrap((each,), np.mean, confidence_level=high - low, method="percentile",
+                     n_resamples=4000, random_state=1).confidence_interval  # fmt: skip
+    spread = ref_.high - ref_.low
+    assert (res["low"], res["high"]) == pytest.approx((ref_.low, ref_.high), abs=0.1 * spread)
+
+
+@pytest.mark.parametrize("task", ["denoising", "deblurring", "super_resolution"])
+def test_every_reference_keeps_what_it_did_on_every_image(task):
+    kw = {"degradation": "gauss"} if task == "deblurring" else {}
+    if task == "super_resolution":
+        kw = {"scale": 2}
+    groups = np.repeat(np.arange(6), 2)
+    d = R.build(photos(12, 24), task=task, patch=16, groups=groups, **kw)
+    for row in ref.references(d):
+        for part in ("va", "te"):
+            st = row["samples"][part]
+            assert paired.score(st) == pytest.approx(row[part]["score"], abs=1e-9)
+            assert st["unit"] == "group" and len(st["units"]) == len(d["y_raw"][part])
+            assert len(np.unique(st["units"])) < len(st["units"])

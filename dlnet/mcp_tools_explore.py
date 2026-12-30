@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import service
+from . import paired, service
 from .mcp_util import _pm
 from .service import ServiceError
 
@@ -22,8 +22,20 @@ def _explain_neighbours(row: dict, rows: list, facts: dict, st: list) -> None:
         gap = round(abs(a - b), 5)
         noise = max(row.get("val_noise") or 0, other.get("val_noise") or 0)
         same = other.get("group") == row.get("group")
+        lower = row if other["rank"] < rk else other
+        res = lower.get(
+            "vs_above"
+        )  # the lower-ranked one minus the one above it, on the same samples
         facts[f"{rel}_neighbour"] = {"name": other["name"], "val_mean": other["val_mean"], "gap": gap,
-                                     "noise": noise, "same_group": same}  # fmt: skip
+                                     "noise": noise, "same_group": same, "paired": res}  # fmt: skip
+        if res:
+            st.append(
+                f"{other['name']} ({rel}) has validation {other['val_mean']}: a gap of {gap}. On the same "
+                f"validation samples {lower['name']} minus the one above it is {paired.words(res)}; "
+                + ("same indistinguishable group (the order between them is not significant)." if same
+                   else "a different group (the scores can be told apart).")
+            )  # fmt: skip
+            continue
         st.append(
             f"{other['name']} ({rel}) has validation {other['val_mean']}: a gap of {gap} against a noise of "
             f"{noise}; "
@@ -60,6 +72,7 @@ def _explain_objective_and_verdict(row: dict, rk: int, b: dict, facts: dict, st:
         st.append(("It beats" if v.get("beats_reference") else "It does NOT significantly beat")
                   + f" the best reference ({v.get('best_reference')}): validation margin {v.get('val_margin')} "
                   f"vs noise {v.get('val_noise')}, test margin {v.get('test_margin')} vs noise {v.get('test_noise')}.")  # fmt: skip
+        st += [f"On the same samples: {x}." for x in paired.verdict_lines(v)]
     elif b.get("reference"):
         ref = max(b["reference"], key=lambda r: r.get("val", float("-inf")))
         st.append(f"Best reference {ref['name']}: validation {ref['val']} (this package: {row.get('val_mean')}). "

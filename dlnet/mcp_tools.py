@@ -197,11 +197,14 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
         ):  # files; a response can also be the name of a sensor
             if k in sr and not (k == "msi_response" and sr[k] in SR_SENSORS):
                 sr[k] = str(self.ws.path(sr[k], must_exist=True))
+        parts = self.ws.path(a["split_file"], must_exist=True) if a.get("split_file") else None
         return types.SimpleNamespace(
             data=str(data), seed=int(a.get("seed", 0)), x_key=a.get("x_key"), y_key=a.get("y_key"),
             task=a.get("task", "auto"), target=a.get("target"), gt=str(gt) if gt else None,
             cube_key=a.get("cube_key"), gt_key=a.get("gt_key"), split=a.get("split", "auto"), frac=None,
             patch=int(a.get("patch", 9)), pca=int(a.get("pca", 30)), block_size=16,
+            train_per_class=a.get("train_per_class"), val_per_class=a.get("val_per_class"),
+            small_classes=a.get("small_classes") or "keep-train", split_file=str(parts) if parts else None,
             scale=int(a.get("scale", 2)), sr_patch=int(a.get("sr_patch", 32)), degrade=a.get("degrade", "bicubic"),
             **sr,
         )  # fmt: skip
@@ -210,6 +213,9 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
         from . import plugins
 
         ns = self._namespace(a)
+        from . import importers
+
+        importers.resolve_args(ns, workspace=self.ws.root, allow_slow=False)
         try:
             p = plugins.get_plugin(a["plugin"]) if a.get("plugin") else plugins.route(ns.data)
         except (KeyError, ValueError, SystemExit) as e:
@@ -417,6 +423,8 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
             "epochs",
             "test",
             "test_std",
+            "vs_top1",
+            "vs_above",
         )
         top = [{k: r.get(k) for k in keys if k in r} for r in b.get("top_k", [])]
         for r in top:
@@ -475,7 +483,8 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
                  "cv_splits": "--cv-splits", "max_params": "--max-params", "rung_score": "--rung-score",
                  "rungs": "--rungs", "dse": "--dse", "task": "--task", "x_key": "--x-key",
                  "y_key": "--y-key", "cube_key": "--cube-key", "gt_key": "--gt-key", "patch": "--patch",
-                 "pca": "--pca", "split": "--split", "scale": "--scale", "sr_patch": "--sr-patch",
+                 "pca": "--pca", "split": "--split", "train_per_class": "--train-per-class",
+                 "val_per_class": "--val-per-class", "small_classes": "--small-classes", "scale": "--scale", "sr_patch": "--sr-patch",
                  "degrade": "--degrade"}  # fmt: skip
         for k, flag in flags.items():
             if a.get(k) not in (None, ""):
@@ -488,6 +497,8 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
             if (v := getattr(ns, k, None)) is not None and v is not False:
                 flag = "--" + k.replace("_", "-")
                 argv.append(flag if v is True else f"{flag}={v}")
+        if ns.split_file:
+            argv += ["--split-file", ns.split_file]
         if a.get("meta_store"):
             argv += ["--meta-store", str(ws.path(a["meta_store"]))]
         if a.get("papers"):

@@ -7,7 +7,7 @@ plugin's profile holds the same four answers under `profile["problem_spec"]`:
 - `size`: samples in train / validation / test;
 - `structure`: the modality (the plugin) and the shape of one sample;
 - `noise_estimate`: the standard error of ONE validation score caused by the finite validation
-  set, before any model was trained (`search.sampling_noise`, the same formula the ranking uses).
+  set, before any model was trained (`search.sampling_noise`: the +/- of a score; two models are compared with `dlnet/paired.py`).
 
 Plain numbers and strings only: a profile never holds raw data.
 """

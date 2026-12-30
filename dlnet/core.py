@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import hashlib
 import importlib
 import json
 import math
@@ -306,11 +307,32 @@ def fixed_test(seed: int):
         _FIXED_TEST = old
 
 
+_SPLITS: list | None = None  # the splits made inside `recorded_splits`
+
+
+@contextlib.contextmanager
+def recorded_splits():
+    """Collects the (train, val, test) rows of every `stratified_split` made inside the block."""
+    global _SPLITS
+    old, _SPLITS = _SPLITS, []
+    try:
+        yield _SPLITS
+    finally:
+        _SPLITS = old
+
+
 def stratified_split(y: np.ndarray, task: str, seed: int, frac=(0.6, 0.2, 0.2), honor_fixed=True):
+    parts = _stratified_split(y, task, seed, frac, honor_fixed)
+    if _SPLITS is not None:
+        _SPLITS.append(parts)
+    return parts
+
+
+def _stratified_split(y: np.ndarray, task: str, seed: int, frac, honor_fixed):
     global FIXED_TEST_USED
     if honor_fixed and _FIXED_TEST is not None and seed != _FIXED_TEST:
         FIXED_TEST_USED += 1
-        te = stratified_split(y, task, _FIXED_TEST, frac, honor_fixed=False)[2]
+        te = _stratified_split(y, task, _FIXED_TEST, frac, honor_fixed=False)[2]
         rest = np.setdiff1d(np.arange(len(y)), te)
         w = frac[0] / (frac[0] + frac[1])
         a, b = _split_two(y[rest], task, seed, w)
@@ -400,10 +422,10 @@ def target_note(d: dict) -> str | None:
     return None
 
 
-def prepare(X, y, task: str, seed: int = 0) -> dict:
-    """Split 60/20/20, standardise with train statistics, return tensors."""
+def prepare(X, y, task: str, seed: int = 0, split=None) -> dict:
+    """Split 60/20/20 (or use an explicit `split=(tr, va, te)`), standardise with train statistics, return tensors."""
     y, classes = encode_target(y, task)
-    tr, va, te = stratified_split(y, task, seed)
+    tr, va, te = stratified_split(y, task, seed) if split is None else split
     if min(len(tr), len(va), len(te)) == 0:
         raise ValueError(
             f"too few samples ({len(y)}) for a 60/20/20 split: "
@@ -486,11 +508,36 @@ def _ssim(t: np.ndarray, p: np.ndarray, win: int = 7) -> float:
     return float(s.mean())
 
 
+def _uiqi(t: np.ndarray, p: np.ndarray, win: int = 8) -> float:
+    """Universal image quality index, mean over every band of every image (Wang and Bovik, IEEE Signal
+    Processing Letters 9(3), 2002): Q = 4 cov(x, y) mx my / ((var x + var y) (mx^2 + my^2)) in 8x8
+    windows moved pixel by pixel. As in the authors' `img_qi.m`, a window without variance in both
+    images counts its luminance part 2 mx my / (mx^2 + my^2) only, and 1 when it is black in both."""
+    a = torch.from_numpy(np.ascontiguousarray(t, dtype=np.float64)).reshape(-1, 1, *t.shape[-2:])
+    b = torch.from_numpy(np.ascontiguousarray(p, dtype=np.float64)).reshape(-1, 1, *p.shape[-2:])
+    w = min(win, *t.shape[-2:])
+    f = lambda x: nn.functional.avg_pool2d(x, w, 1)
+    ma, mb = f(a), f(b)
+    level = ma**2 + mb**2
+    var, cov = f(a * a) + f(b * b) - level, f(a * b) - ma * mb
+    dark = level == 0
+    flat = var <= 1e-12 * level  # rounding of the two sums, not a variance
+    light = torch.where(dark, 1.0, 2 * ma * mb / torch.where(dark, 1.0, level))
+    return float(torch.where(flat, light, light * 2 * cov / torch.where(flat, 1.0, var)).mean())
+
+
 def sr_metrics(y_true, y_pred, scale: int = 1) -> dict:
     """Super-resolution metrics on (N, bands, H, W) scaled to [0, 1]: MPSNR (mean over bands of the
-    PSNR with peak 1), MSSIM, SAM (mean spectral angle, degrees), ERGAS (Wald 2000), RMSE."""
+    PSNR with peak 1, the error pooled over all images: the score), MSSIM, SAM (mean spectral angle,
+    degrees), ERGAS (Wald 2000), RMSE and UIQI (Wang and Bovik 2002).
+
+    `psnr_image` and `ssim_image` are the mean over the images of the value of each image, as most
+    super-resolution papers average. The mean of the logarithms is never below the logarithm of the
+    mean error, so `psnr_image` >= `psnr`. Every image has the same size, so the mean SSIM over all
+    windows is the mean over the images already: `ssim_image` = `ssim`."""
     t, p = np.asarray(y_true, dtype=np.float64), np.asarray(y_pred, dtype=np.float64)
-    mse_b = ((t - p) ** 2).mean(axis=(0, 2, 3))
+    mse_i = ((t - p) ** 2).mean(axis=(2, 3))  # (images, bands)
+    mse_b = mse_i.mean(0)
     psnr = float(np.mean(10 * np.log10(1.0 / np.maximum(mse_b, 1e-12))))
     nt, np_ = np.linalg.norm(t, axis=1), np.linalg.norm(p, axis=1)
     ok = (nt > 0) & (np_ > 0)
@@ -498,8 +545,10 @@ def sr_metrics(y_true, y_pred, scale: int = 1) -> dict:
     sam = float(np.degrees(np.arccos(cos)).mean()) if ok.any() else 0.0
     mu_b = t.mean(axis=(0, 2, 3))
     ergas = float(100.0 / scale * np.sqrt(np.mean(mse_b / np.maximum(mu_b**2, 1e-12))))
-    return {"psnr": psnr, "ssim": _ssim(t, p), "sam": sam, "ergas": ergas,
-            "rmse": float(np.sqrt(mse_b.mean())), "score": psnr}  # fmt: skip
+    ssim = _ssim(t, p)
+    per_image = float(np.mean(10 * np.log10(1.0 / np.maximum(mse_i, 1e-12))))
+    return {"psnr": psnr, "ssim": ssim, "sam": sam, "ergas": ergas, "rmse": float(np.sqrt(mse_b.mean())),
+            "psnr_image": per_image, "ssim_image": ssim, "uiqi": _uiqi(t, p), "score": psnr}  # fmt: skip
 
 
 def anomaly_metrics(y_true, score, primary: str = "auroc") -> dict:
@@ -524,12 +573,16 @@ def anomaly_metrics(y_true, score, primary: str = "auroc") -> dict:
     return m
 
 
+def _restoration():
+    """restoration_data.py, which is next to this file, in DLNet and in a package."""
+    return importlib.import_module(f"{__package__ or ''}.restoration_data".lstrip("."))
+
+
 def compute_metrics(y_true, y_pred, task: str, primary: str, scale: int = 1) -> dict:
     if task == "super_resolution":
         return sr_metrics(y_true, y_pred, scale)
-    if task == "restoration":  # the module is next to this one, in DLNet and in a package
-        own = importlib.import_module(f"{__package__ or ''}.restoration_data".lstrip("."))
-        return own.metrics(y_true, y_pred, scale)
+    if task == "restoration":
+        return _restoration().metrics(y_true, y_pred, scale)
     if task == "regression":
         rmse = float(np.sqrt(np.mean((y_true - y_pred) ** 2)))
         # several outputs: the mean of each output's R2; float64: the sums run over the rows (BUG-143)
@@ -591,6 +644,150 @@ def compute_metrics(y_true, y_pred, task: str, primary: str, scale: int = 1) -> 
         )
     m["score"] = m[primary]
     return m
+
+
+# --------------------------------------------------------- what a model did on every sample
+#
+# Two models are compared on the SAME samples (dlnet/paired.py), so a finalist, a reference and a
+# finished training keep what the primary metric needs of every sample, not the predictions: the
+# squared error of every band (PSNR), the squared error (RMSE, MSE), hit and class (accuracy,
+# balanced accuracy), counts per class (mIoU, macro F1). AUROC and average precision have no such
+# sum over samples: there the score and the label of every sample are kept.
+
+
+def _class_counts(y, p, classes):
+    """Per image and class: pixels of the class, hits, |prediction or label| (labels < 0 do not count)."""
+    n, k = len(y), len(classes)
+    size, hit, union = (np.zeros((n, k), dtype=np.int32) for _ in range(3))
+    axes = tuple(range(1, y.ndim))
+    for j, c in enumerate(classes):
+        t, q = y == c, (p == c) & (y >= 0)
+        size[:, j], hit[:, j], union[:, j] = (m.sum(axis=axes) for m in (t, t & q, t | q))
+    return size, hit, union
+
+
+def sample_stats(y_true, y_pred, primary: str) -> dict | None:
+    """What the metric `primary` needs of every sample: `{"kind": primary, <arrays of one row per
+    sample>, "truth": digest of the targets}`; None for a metric without a paired comparison.
+    `paired.score` computes the metric of a (re)sample from it; for the whole split it is the
+    `score` of `compute_metrics`. Restored images are scored one by one: `image_stats`."""
+    y, p = np.asarray(y_true), np.asarray(y_pred)
+    out: dict = {"kind": primary}
+    if primary in ("neg_rmse", "neg_mse"):
+        out["se"] = ((y - p) ** 2).reshape(len(y), -1).mean(1, dtype=np.float64)
+    elif primary == "psnr":
+        d = y.astype(np.float64) - p
+        out["se"] = (d**2).mean(axis=(2, 3)).astype(np.float32)
+    elif primary in ("auroc", "average_precision"):
+        out["label"], out["value"] = y.astype(np.int8), p.astype(np.float64)
+    elif primary == "f1_macro":
+        t, q = y.astype(bool), p.astype(bool)
+        out["both"], out["any"] = (2 * (t & q)).astype(np.int8), (t * 1 + q).astype(np.int8)
+    elif primary in ("accuracy", "balanced_accuracy", "miou") and y.ndim > 1:
+        out["size"], out["hit"], out["union"] = _class_counts(y, p, np.unique(y[y >= 0]))
+    elif primary in ("accuracy", "balanced_accuracy"):
+        out["class"], out["hit"] = y.astype(np.int32), (y == p).astype(np.int8)
+    else:
+        return None
+    out["truth"] = _digest(y)
+    return out
+
+
+def _digest(y: np.ndarray) -> np.ndarray:
+    return np.array(hashlib.sha256(np.ascontiguousarray(y).tobytes()).hexdigest()[:16])
+
+
+def image_stats(y_true, y_pred, scale: int = 1) -> dict:
+    """`sample_stats` of restored images: the score is the mean over the images of the PSNR of each one, so
+    that number is all there is to keep of an image (`sample_stats` pools the squared error instead, as
+    the PSNR of super-resolution does)."""
+    y = np.asarray(y_true)
+    value = _restoration().per_image(y, y_pred, scale)["psnr"]
+    return {"kind": "mean", "value": value, "truth": _digest(y)}
+
+
+UNIT_BLOCK = 16  # side of the spatial blocks of labelled pixels that count as one unit
+
+
+def _pixel_blocks(data: dict, rows):
+    """The spatial block of every labelled pixel of a scene (`rows`: row * width + column)."""
+    info = data["info"]
+    side, width = max(UNIT_BLOCK, int(info.get("block") or 0)), int(info["cube_shape"][1])
+    r, c = np.divmod(np.asarray(rows, dtype=np.int64), width)
+    return (r // side) * (width // side + 1) + c // side, f"block of {side} x {side} pixels"
+
+
+def sample_units(data: dict, split: str) -> dict:
+    """Which samples of `split` ("va", "te") depend on each other: `{"units", "unit", "clustered"}`.
+
+    `units`: one id per sample, equal ids = one independent unit; None = every sample is its own and
+    nothing says which row of the file it is. In this order: `data["units"]` (written by the data
+    module), the group of a grouped split, a time block of twice the horizon of a forecast (errors
+    of an h-step forecast depend on each other over h - 1 steps, Diebold and Mariano, JBES 13(3),
+    1995; Carlstein's non-overlapping blocks, Annals of Statistics 14(3), 1986), the spatial block of
+    a labelled pixel, the cube of a split by cube, else the row number of the sample."""
+    n, info = len(data["y_raw"][split]), data.get("info") or {}
+    name = {"va": "val", "te": "test"}[split]
+    parts = data.get("split") or data.get("sample_rows") or {}
+    own, groups = (data.get(k) or {} for k in ("units", "groups"))
+    word = parts.get("unit") or "sample"
+    if split in own:
+        ids = np.asarray(own[split])
+        if len(np.unique(ids)) < n:  # several pixels of one block, several tiles of one cube
+            word = {
+                "pixel": "spatial block",
+                "tile": "cube",
+                "image": "group",
+                "sample": "unit",
+            }.get(word, word)
+        return {"units": ids, "unit": word, "clustered": True}
+    if split in groups:
+        key = str((data.get("keys") or {}).get("group_key") or "group")
+        return {"units": np.asarray(groups[split]), "unit": key, "clustered": True}
+    if data.get("kind") == "forecast":
+        side = 2 * int(info["horizon"])
+        return {
+            "units": np.arange(n) // side,
+            "unit": f"time block of {side} windows",
+            "clustered": True,
+        }
+    rows = parts.get(name)
+    if rows is None:
+        return {"units": None, "unit": word, "clustered": False}
+    if word == "pixel" and "cube_shape" in info:
+        ids, word = _pixel_blocks(data, rows)
+        return {"units": ids, "unit": word, "clustered": True}
+    if word == "cube":
+        return {"units": np.repeat(rows, n // len(rows)), "unit": word, "clustered": True}
+    return {"units": np.asarray(rows), "unit": word, "clustered": False}
+
+
+def samples_of(tr, split: str) -> dict | None:
+    """`sample_stats` with the units, from the last `tr.evaluate(split)`; None when the trainer keeps no
+    prediction (it diverged) or the metric has no paired comparison."""
+    data, pred = getattr(tr, "data", None), getattr(tr, "last_pred", None)
+    return None if data is None or pred is None else samples_from(data, split, pred)
+
+
+def samples_from(data: dict, split: str, pred) -> dict | None:
+    """What a model that predicts `pred` did on every sample of `split`."""
+    y = data["y_raw"][split]
+    if data.get("task") == "restoration":
+        st: dict | None = image_stats(y, pred, data["scale"])
+    else:
+        st = sample_stats(y, pred, data["primary"])
+    return None if st is None else {**st, **sample_units(data, split)}
+
+
+def save_samples(path, parts: dict) -> None:
+    """Write `{"va": statistics, "te": ...}` as one .npz (arrays named `va.se`, ...); parts that are
+    None are left out."""
+    arrays = {f"{sp}.{k}": np.asarray(v) for sp, st in parts.items() if st is not None
+              for k, v in st.items() if v is not None}  # fmt: skip
+    tmp = Path(f"{path}.tmp")
+    with open(tmp, "wb") as f:
+        np.savez_compressed(f, **arrays)
+    os.replace(tmp, path)
 
 
 # ------------------------------------------------------------------------ device
@@ -1184,18 +1381,24 @@ def per_class_recall(tr, split: str) -> dict | None:
     return {str(c): float(np.mean(pred[y == c] == c)) for c in np.unique(y)}
 
 
+SAMPLES = "samples.npz"  # in the folder of a trial: what the network did on every sample
+
+
 def report_final(tr) -> None:
     """The last lines of train.py: print the validation and test scores (as always) and, when the run
     is tracked, record them as the closing row of metrics.jsonl."""
     val = tr.evaluate("va")
     per_class = {"val": per_class_recall(tr, "va")}
+    samples = {"va": samples_of(tr, "va")}
     test = tr.evaluate("te")
+    samples["te"] = samples_of(tr, "te")
     per_class["test"] = per_class_recall(tr, "te")
     print("val :", val)
     print("test:", test)
     track = track_dir()
     if track is not None:
         params = sum(p.numel() for p in tr.model.parameters())
+        save_samples(track / SAMPLES, samples)  # `dlnet benchmark` pairs two networks with it
         # the environment: what a research pack needs to pick the tolerance of a number
         env = env_info(getattr(tr, "device", "cpu"))
         track_row(track, {"final": True, "val": val, "test": test, "params": params, "env": env,

@@ -2715,12 +2715,12 @@ def _hsi_args(path, *extra):
     return cli.build_parser().parse_args(["design", "--data", str(path), "--plugin", "hsi", *extra])
 
 
-def test_ux_003_a_patch_model_on_hsi_defaults_to_the_block_split(tmp_path):
+def test_ux_003_a_patch_model_on_hsi_defaults_to_a_split_without_leakage(tmp_path):
     plugin = plugins.get_plugin("hsi")
     path = _hsi_scene(tmp_path)
     d = plugin.prepare(_hsi_args(path, "--patch", "5", "--pca", "6"))
-    assert d["split_mode"] == "block" and not d.get("leaky_split")
-    assert plugin.default_cv_splits(_hsi_args(path, "--patch", "5")) == 3  # block ranks noisily
+    assert d["split_mode"] == "disjoint" and not d.get("leaky_split")
+    assert plugin.default_cv_splits(_hsi_args(path, "--patch", "5")) == 3  # few places rank noisily
     one = plugin.prepare(_hsi_args(path, "--patch", "1", "--pca", "6"))  # no patch, no overlap
     assert one["split_mode"] == "pixel" and not one.get("leaky_split")
 
@@ -3233,14 +3233,16 @@ def test_hsi_block_split_that_leaves_one_class_in_train_is_refused_with_the_clas
 def test_hsi_prepare_turns_a_refused_split_into_a_data_error_not_a_traceback(tmp_path):
     _, _, path = _qa_hsi_scene(tmp_path)
     with pytest.raises(SystemExit) as e:
-        plugins.get_plugin("hsi").prepare(_hsi_args(path, "--patch", "9", "--pca", "8"))
+        plugins.get_plugin("hsi").prepare(
+            _hsi_args(path, "--split", "block", "--patch", "9", "--pca", "8")
+        )
     assert e.value.error_id == "E-DATA-UNUSABLE" and "--block-size" in str(e.value)
 
 
 def test_hsi_plan_and_design_on_the_qa_scene_end_in_a_message_not_a_traceback(tmp_path, capsys):
     _, _, path = _qa_hsi_scene(tmp_path)
     for cmd in ("plan", "design"):
-        argv = [cmd, "--data", str(path), "--plugin", "hsi", "--budget", "20s",
+        argv = [cmd, "--data", str(path), "--plugin", "hsi", "--budget", "20s", "--split", "block",
                 "--out", str(tmp_path / cmd), "--threads", "1"]  # fmt: skip
         try:
             code = cli.main(argv)
@@ -3661,7 +3663,8 @@ def test_ux_002_a_top1_far_below_the_reference_is_called_worse_not_just_no_win()
     assert set(v) == {"beats_reference", "single_seed", "indicative_win", "leaky_split",
                       "test_optimistic", "seed_counts", "unequal_seeds", "val_margin", "val_noise",
                       "test_margin", "test_noise", "top1_val", "best_reference",
-                      "best_reference_val", "best_reference_test"}  # fmt: skip
+                      "best_reference_val", "best_reference_test",
+                      "few_units", "paired"}  # fmt: skip  # the last two since 2.20.0
 
     # a margin inside the noise keeps the old wording
     v, text = _verdict_text(_top(0.84, 0.02, 0.85), [_ref("rf", 0.85, 0.86)])
@@ -18081,3 +18084,201 @@ def test_bug_333_invalid_and_saturated_values_do_not_set_the_scale_of_hsi_sr(tmp
     assert abs(psnr - want) < 2  # 35 dB too high before
     assert len(d["Xte"]) == len(clean["Xte"]) - 1  # the tile with the wrapped number is not scored
     assert any("65534 and more" in w and "int16" in w for w in d["warnings"])
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_bug_331_the_default_hsi_split_judges_every_class(tmp_path, seed):
+    """Was: the default block split left 2 to 5 of the 14 classes of Botswana without a training pixel."""
+    from scipy.io import loadmat
+
+    found = loadmat(_A6_ROOT / "examples" / "hsi" / "botswana" / "input" / "Botswana_gt.mat")
+    gt = next(v for k, v in found.items() if k[0] != "_").astype(np.int64)
+    cube = np.random.default_rng(0).normal(size=(*gt.shape, 3)).astype(np.float32)
+    np.savez(tmp_path / "scene.npz", cube=cube, gt=gt)
+    d = plugins.get_plugin("hsi").prepare(
+        _hsi_args(tmp_path / "scene.npz", "--patch", "9", "--pca", "0", "--seed", str(seed))
+    )
+    for part in ("tr", "va", "te"):
+        assert set(d["y_raw"][part]) == set(range(14)), part
+    assert d["info"]["n_dropped_by_margin"] < 0.3 * (gt > 0).sum()  # was 46 to 70 %
+
+
+def test_bug_335_the_extra_splits_of_hsi_share_the_test_pixels(tmp_path):
+    """Was: every extra split drew new test pixels, so the test scores of a default design were always
+    marked optimistic and no win could be declared."""
+    from dlnet import design_run
+
+    args = _hsi_args(_hsi_scene(tmp_path), "--patch", "5", "--pca", "6")
+    plugin = plugins.get_plugin("hsi")
+    folds, optimistic = design_run._build_folds(
+        plugin, args, plugin.prepare(args), plugin.default_cv_splits(args)
+    )
+    assert optimistic is False and len(folds) == 3
+    tests = [set(f["split"]["test"].tolist()) for f in folds]
+    assert tests[0] == tests[1] == tests[2]
+    for f in folds:
+        assert not tests[0] & {*f["split"]["train"].tolist(), *f["split"]["val"].tolist()}
+    assert len({tuple(f["split"]["val"].tolist()) for f in folds}) > 1
+
+
+def test_bug_332_csv_with_text_or_forecasting_plugin_never_suggests_pickle(tmp_path, capsys):
+    """Was: passing a CSV with `--plugin text` or `--plugin forecasting` ran `np.load` on the CSV
+    and failed with numpy's 'This file contains pickled (object) data. If you trust the file you
+    can load it unsafely ...', which is wrong and dangerous advice for a CSV."""
+    from dlnet import array_data, cli, plugins
+
+    text_csv = tmp_path / "reviews.csv"
+    rows = ["text,label"] + [
+        f'"{"great excellent wonderful " if i % 2 == 0 else "terrible awful broken "}item {i}",'
+        f"{'pos' if i % 2 == 0 else 'neg'}"
+        for i in range(40)
+    ]
+    text_csv.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    # Direct array_data / plugin calls on a CSV must never emit numpy's pickle advice
+    with pytest.raises(SystemExit) as e1:
+        array_data.load(str(text_csv))
+    assert "pickle" not in str(e1.value).lower() and "unsafely" not in str(e1.value).lower()
+    with pytest.raises(SystemExit) as e2:
+        array_data.load_x(str(text_csv))
+    assert "pickle" not in str(e2.value).lower() and "unsafely" not in str(e2.value).lower()
+
+    # `dlnet design --data reviews.csv --plugin text` auto-imports and succeeds cleanly
+    out_t = tmp_path / "out_text"
+    rc = cli.main([
+        "design", "--data", str(text_csv), "--plugin", "text",
+        "--budget", "20ep", "--per-family", "1", "--zoo", "1", "--evolve", "0",
+        "--out", str(out_t),
+    ])  # fmt: skip
+    err_t = capsys.readouterr().err
+    assert rc == 0 and "pickle" not in err_t.lower() and (out_t / "leaderboard.json").exists()
+
+    # Same for forecasting CSV with `--plugin forecasting`
+    fc_csv = tmp_path / "sales.csv"
+    fc_rows = ["date,sales"] + [
+        f"2025-{(i // 28) % 12 + 1:02d}-{i % 28 + 1:02d},{10.0 + (i % 7) * 0.5:.2f}"
+        for i in range(200)
+    ]
+    fc_csv.write_text("\n".join(fc_rows) + "\n", encoding="utf-8")
+    out_f = tmp_path / "out_fc"
+    rc_f = cli.main([
+        "design", "--data", str(fc_csv), "--plugin", "forecasting",
+        "--lookback", "8", "--horizon", "2",
+        "--budget", "20ep", "--per-family", "1", "--zoo", "1", "--evolve", "0",
+        "--out", str(out_f),
+    ])  # fmt: skip
+    err_f = capsys.readouterr().err
+    assert rc_f == 0 and "pickle" not in err_f.lower() and (out_f / "leaderboard.json").exists()
+    assert plugins.get_plugin("text").detect(str(text_csv)) == 0.0
+
+
+def test_bug_334_csv_with_date_column_warns_and_supports_time_split(tmp_path):
+    """Was: a CSV with `date, store, sales` and `--target sales` ran as a tabular dataset with a
+    silent random split of rows in time order, leaking future rows into training."""
+    from dlnet import cli, plugins
+
+    csv = tmp_path / "sales.csv"
+    lines = ["date,store,sales"]
+    for i in range(100):
+        # Strictly increasing sales with time and daily dates
+        month = (i // 28) + 1
+        day = (i % 28) + 1
+        lines.append(f"2025-{month:02d}-{day:02d},S{i % 3},{100.0 + i * 2.0:.1f}")
+    csv.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    # 1. Without --time: never splits silently; warns about date column, forecasting, and --time
+    args_rand = cli.build_parser().parse_args(
+        ["design", "--data", str(csv), "--target", "sales", "--plugin", "tabular"]
+    )
+    d_rand = plugins.get_plugin("tabular").prepare(args_rand)
+    joined = "\n".join(d_rand.get("warnings") or [])
+    assert "date" in joined and "forecasting" in joined and "--time date" in joined
+
+    # 2. With --time date: splits strictly in time order (oldest train, middle val, newest test)
+    args_time = cli.build_parser().parse_args(
+        ["design", "--data", str(csv), "--target", "sales", "--plugin", "tabular", "--time", "date"]
+    )
+    d_time = plugins.get_plugin("tabular").prepare(args_time)
+    assert float(d_time["y_raw"]["tr"].max()) < float(d_time["y_raw"]["va"].min())
+    assert float(d_time["y_raw"]["va"].max()) < float(d_time["y_raw"]["te"].min())
+    assert d_time["preprocess"]["time_column"] == "date"
+    assert any("time order" in w for w in d_time.get("warnings") or [])
+
+
+def _pv_result(seeds, hit):
+    """Scores and per-sample record of a network that is right where `hit[seed]` is 1."""
+    did = [
+        {"kind": "accuracy", "class": np.arange(len(hit[s])) % 2, "hit": hit[s], "truth": "t",
+         "unit": "sample"} for s in seeds]  # fmt: skip
+    return [float(np.mean(hit[s])) for s in seeds], did
+
+
+def test_bug_329_a_gain_on_every_tile_is_a_win_although_one_psnr_is_uncertain():
+    """Was: "No significant win" for a network that beat bicubic interpolation on 38 of 38 tiles by
+    0.46 dB: the margin was compared with the error of ONE PSNR (1.0 dB), which the tiles share."""
+    rng = np.random.default_rng(0)
+    level = np.exp(rng.normal(size=(38, 1)))  # tiles differ by far more than the two models do
+
+    def did(factor):
+        se = level * factor * np.exp(rng.normal(0, 0.03, (38, 4))) * 1e-3
+        return {"kind": "psnr", "se": se, "truth": "t", "units": None, "unit": "tile"}
+
+    def score(st):
+        return float(np.mean(-10 * np.log10(st["se"].mean(0))))
+
+    net = [{"va": did(0.9), "te": did(0.9)} for _ in range(3)]
+    vals, tests = ([score(s[sp]) for s in net] for sp in ("va", "te"))
+    bic = {"va": did(1.0), "te": did(1.0)}
+    top = {"val_mean": float(np.mean(vals)), "val_std": float(np.std(vals)), "epochs": 4, "n_seeds": 3,
+           "test": {"score": float(np.mean(tests))}, "samples": net,
+           "runs": {"run": [0, 1, 2], "split": [0, 0, 0]}}  # fmt: skip
+    ref = {"name": "bicubic", "samples": bic, **{sp: {"score": score(bic[sp])} for sp in bic}}
+    v = export.verdict(top, [ref], 38, "super_resolution", "psnr", 38, seed_counts=[3])
+    assert v["val_margin"] < 0.7 < search.sampling_noise(30.0, "psnr", 38)
+    assert v["beats_reference"] is True
+    # the same flaw put a network that is clearly behind into the group of the first one
+    second = {**top, "samples": [bic] * 3, "val_mean": ref["va"]["score"], "val_std": 0.0}
+    rows = [{**r, "val_noise": 1.0} for r in (top, second)]
+    assert [r["group"] for r in search.assign_groups(rows, ordered=True)] == [0, 1]
+
+
+def test_bug_330_a_benchmark_does_not_call_a_handful_of_samples_better(tmp_path):
+    """Was: "better" for 3 more right answers out of 200, because every seed repeats the same few
+    samples: the spread over the seeds says nothing about another validation set."""
+    from types import SimpleNamespace
+
+    from dlnet import benchmark
+
+    base = np.ones(200, dtype=np.int8)
+    base[:13] = 0
+    mine = np.ones(200, dtype=np.int8)
+    mine[13:23] = 0
+    seeds = range(5)
+    hits = {"original": {}, "b1": {}}
+    for s in seeds:  # the seeds change a sample or two
+        hits["original"][s], hits["b1"][s] = mine.copy(), base.copy()
+        hits["original"][s][30 : 30 + s % 2] = 0
+        hits["b1"][s][40 : 40 + s % 3] = 0
+    items, views = [], {}
+    for net, hit in hits.items():
+        vals, did = _pv_result(seeds, hit)
+        for s in seeds:
+            tid = f"tr-{net}-{s}"
+            (tmp_path / "trials" / tid).mkdir(parents=True)
+            np.savez(tmp_path / "trials" / tid / "samples.npz",
+                     **{f"{sp}.{k}": v for sp in ("va", "te") for k, v in did[s].items()})  # fmt: skip
+            score = {"score": vals[s]}
+            views[tid] = {"status": "succeeded", "error": None, "best_val": vals[s], "seconds": 1.0,
+                          "epochs_done": 1, "final": {"val": score, "test": score}}  # fmt: skip
+            items.append({"variant": net, "seed": s, "phase": "eval", "trial": tid, "error": None})
+    nets = [{"id": "original", "kind": "yours", "name": "mine"}, {"id": "b1", "kind": "baseline", "name": "base"}]  # fmt: skip
+    folder = tmp_path / "benchmarks" / "b"
+    folder.mkdir(parents=True)
+    state = {"id": "b", "status": "done", "seeds": list(seeds), "epochs": 1, "nets": nets, "items": items}  # fmt: skip
+    (folder / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    ws = SimpleNamespace(root=tmp_path, rel=str)
+    got = benchmark.Benchmarks(SimpleNamespace(ws=ws, get=lambda t: dict(views[t]))).get("b")
+    row = got["analysis"]["rows"][0]
+    assert row["delta"] > row["noise"] and row["p_adj"] < 0.05  # the seeds agree
+    assert row["verdict"] == "not distinguishable"
+    assert "validation samples do not confirm" in row["words"]

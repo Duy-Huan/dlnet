@@ -410,9 +410,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--version", action="version", version=f"dlnet {__version__}")
     sub = ap.add_subparsers(dest="cmd", metavar="<command>")
-    from . import cli_tools
+    from . import cli_tools, import_cli
 
     cli_tools.add_parsers(sub)
+    import_cli.add_parser(sub)
     sub.add_parser(
         "selfcheck",
         help="verify the installation end to end (about 20 seconds; `doctor` is the richer check)",
@@ -796,6 +797,10 @@ def _dispatch_rest(args) -> int:
         from . import start
 
         return start.run(args)
+    if args.cmd == "import":
+        from . import import_cli
+
+        return import_cli.run(args)
     if args.cmd in ("update", "uninstall"):
         from . import selfmanage_cli
 

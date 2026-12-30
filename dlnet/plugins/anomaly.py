@@ -106,11 +106,11 @@ class AnomalyPlugin(ImageReconstructionPlugin):
         out = []
         for name, score in scorers.items():
             t0 = time.time()
-            res = {"name": name, "seconds": 0.0}
+            res: dict = {"name": name, "seconds": 0.0, "samples": {}}
             for sp in ("va", "te"):
-                res[sp] = core.compute_metrics(
-                    data["y_raw"][sp], score(data["Xnp"][sp]), "anomaly", "auroc"
-                )
+                pred = score(data["Xnp"][sp])
+                res[sp] = core.compute_metrics(data["y_raw"][sp], pred, "anomaly", "auroc")
+                res["samples"][sp] = core.samples_from(data, sp, pred)
             res["seconds"] = round(time.time() - t0, 2)
             out.append(res)
         out.sort(key=lambda r: -r["va"]["score"])

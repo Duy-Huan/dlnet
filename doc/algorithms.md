@@ -22,9 +22,17 @@ Each section: which algorithm, the source (paper / official code), where it live
 | `balanced` | MnasNet, Tan et al., arXiv:1807.11626, equation 2 | `ACC × (COST / T)^w`, w = −0.07 (the paper's soft constraint); scores outside [0, 1] are min-max normalized |
 | `pareto` | NSGA-II (Deb et al. 2002, written from memory); LEMONADE arXiv:1804.09081 | non-dominated sorting, then crowding distance within each front |
 
-**Splits and the test set.** The default split is 60/20/20 (train/validation/test). With `--cv-splits K` the extra splits share the fold-0 test set: only the train and validation rows are re-split (seed + i), so no test row is ever a row that architecture, hyperparameters or epochs were selected on (before, fold i had its own test set, about 80 % of which sat in fold 0's train/validation rows). Plugins with their own splitter (HSI block, super-resolution) cannot share the test set yet: with `--cv-splits` > 1 their test numbers are flagged `test_optimistic` and `beats_reference` is false. The run cache key contains the recipe, AMP and device, so changing `--recipe`, `--amp` or `--device` never returns scores of an earlier run; since v2.19.2 it also covers the inputs and targets of all three parts, so changed test rows are scored again. On an epoch budget a run reused from an earlier command counts its epochs once: it saves the time, but the later stages get the same budget as the first time.
+**Splits and the test set.** The default split is 60/20/20 (train/validation/test). With `--cv-splits K` the extra splits share the fold-0 test set: only the train and validation rows are re-split (seed + i), so no test row is ever a row that architecture, hyperparameters or epochs were selected on (before, fold i had its own test set, about 80 % of which sat in fold 0's train/validation rows). Plugins with their own splitter (`hsi --split block`, super-resolution; the other `hsi` splits share it since v2.20.0) cannot share the test set yet: with `--cv-splits` > 1 their test numbers are flagged `test_optimistic` and `beats_reference` is false. The run cache key contains the recipe, AMP and device, so changing `--recipe`, `--amp` or `--device` never returns scores of an earlier run; since v2.19.2 it also covers the inputs and targets of all three parts, so changed test rows are scored again. On an epoch budget a run reused from an earlier command counts its epochs once: it saves the time, but the later stages get the same budget as the first time.
 
-**Sampling noise** (`search.sampling_noise`). The ± of a model is never smaller than the standard error of one score on the validation part, and the verdict uses the same formula on the test part. `p` is the score, `n` the number of samples, `n_c` the number of samples of class c, K the number of classes:
+**The disjoint split of `hsi`** (`hsi_data.make_split`, v2.20.0). Two patches of side p = 2r + 1 share no pixel when the Chebyshev distance of their centres is at least p (d >= 2r + 1, Faghih et al., arXiv:2609.01786). That is the only rule taken from a paper; how the pixels are placed is DLNet's own heuristic:
+
+1. The smallest class chooses first. It places 2, 3 or 6 compact groups (a start pixel and its nearest pixels of the class) at least p apart; the best of 48 random placements (192 for a class of up to 300 pixels) keeps the groups near the wanted size and leaves the most test pixels. All its pixels that are p or more away from every group are test.
+2. The next classes do the same with the pixels that are left. A class that could be split alone, but not next to the others, moves to the front and the placement starts again. A class that has no room even alone is reported.
+3. Each class gives its share of groups to validation. The choice is random, then improved class by class so that few training pixels lie near validation pixels of another class; those that do are left out.
+
+The extra splits of a design repeat only step 3, so the test pixels never change. `data["units"]` numbers the connected region of every validation and test pixel, cut into parts of about 2p (at least 16) pixels: neighbours are not independent samples. Time on one CPU core: 1 to 2 s for Pavia University, under 1 s for Salinas (table: `qa/reports/2.20.0/hsi-splits.md`).
+
+**Sampling noise** (`search.sampling_noise`). The ± of a model is never smaller than the standard error of one score on the validation part, and it is the threshold of a comparison only where no per-sample record exists (section 14). `p` is the score, `n` the number of samples, `n_c` the number of samples of class c, K the number of classes:
 
 | Metric | Standard error | Source |
 |---|---|---|
@@ -166,7 +174,7 @@ Rule (`agent.md` §16.1): a proxy may be used to drop candidates only after its 
 | Gradient noise scale → batch | McCandlish et al., arXiv:1812.06162, equation 2.9, appendix A.1 | `hparams.gradient_noise_scale`, `suggest_batch` |
 | Normalized weight decay | Loshchilov & Hutter, arXiv:1711.05101, appendix B.1 | `hparams.normalized_wd` |
 
-A suggestion is accepted only when retraining with the same budget gives a validation score better by more than the noise (the standard deviation across runs, with the sampling error of validation as the floor). `--hparams auto` (default, v0.21) only estimates for finalists with ≥ 2 runs; the cost of estimation is counted in the epoch budget.
+A suggestion is accepted only when retraining with the same budget gives a validation score better by more than the standard deviation across runs and the paired interval over the validation samples is above 0 (section 14); with one run, or without a per-sample record, the sampling error of one validation score is the floor. `--hparams auto` (default, v0.21) only estimates for finalists with ≥ 2 runs; the cost of estimation is counted in the epoch budget.
 
 ## 6. Data and cost estimation
 
@@ -385,7 +393,7 @@ No new estimator: the pack stores what the other stages produced and re-runs the
 
 ## 13. Benchmark of your own network (`dlnet benchmark`, `dlnet/benchmark*.py`, v2.19.0)
 
-Nothing here is a new estimator. Yours is the `original` of the study statistics (`study_stats.analyze`, section 10) and every other network (a baseline, another `--model`, a classical reference) is paired with it on the seeds both have: d_s = score_it(s) - score_yours(s) on the validation score (the table shows yours minus it), the paired t test of `dlnet/stats.py`, Holm over ALL of them together, and the words of `exp.verdict.judge` (symmetric: a loss needs the margin over the seed noise as a win does).
+Nothing here is a new estimator. Yours is the `original` of the study statistics (`study_stats.analyze`, section 10) and every other network (a baseline, another `--model`, a classical reference) is paired with it on the seeds both have: d_s = score_it(s) - score_yours(s) on the validation score (the table shows yours minus it), the paired t test of `dlnet/stats.py`, Holm over ALL of them together, and the words of `exp.verdict.judge` (symmetric: a loss needs the margin over the seed noise as a win does). Since v2.20.0 `better` and `worse` also need the paired interval over the validation samples on the same side of 0 (section 14): the seeds cannot say whether another validation set would agree.
 
 **Learning-rate stage.** For every network and every rate g of the grid one training with the tuning seed 1000 (never an evaluation seed, same split and epochs); the rate with the best validation score is kept (ties: the smaller rate); then the seeds 0..n-1 train at that rate. This is the same procedure for yours and the baselines, so the comparison is not tuned on one side; with `--lr` it is, and the report says so. Seed 0 of the evaluation is therefore not the seed that chose the rate; a seed that chose the rate would favour the network that had more rates to choose from.
 
@@ -397,3 +405,60 @@ Nothing here is a new estimator. Yours is the `original` of the study statistics
 
 **Not cross-checked** against a statistics package: the one-sample use of the paired test (it is the same function, with a constant on one side, tested in `tests/test_benchmark.py`).
 - **The table of a benchmark pack** is rebuilt from the stored per-seed scores by the functions that wrote it. The numbers of `benchmark.json` are equal within a relative 1e-9 (a library that differs in the 12th digit is not a failure; a larger difference is, and names the network and the field); the verdict, its words and the network meant must be equal for every version; the Markdown and LaTeX text and the other sentences only have to be equal when the DLNet version is the one that wrote the pack, and are reported `n/a` otherwise (never a silent pass).
+
+## 14. Is one model better than another? (`dlnet/paired.py`, v2.20.0)
+
+One rule for the verdict of `dlnet design`, the groups of its ranking, the adoption of estimated hyperparameters, the diffusion comparison and the table of `dlnet benchmark`: a difference counts when it is **beyond the spread over the runs** and the **paired interval over the samples does not contain 0**. The two conditions answer two questions: would another training agree, and would another set of samples agree.
+
+**Method.** The paired bootstrap (Efron and Tibshirani, *An Introduction to the Bootstrap*, 1993, chapter 8). Both models are scored on the same samples, so they share the easy and the hard ones, and the error of their difference is often far smaller than the error of either score: on PaviaU x4 one PSNR is uncertain by 1 dB, the difference between a network and bicubic interpolation by 0.03 dB. The independent units are drawn with replacement 2000 times (fixed seed), the primary metric of both models is computed on every draw, and the interval holds the middle 95 % of the differences. It is the metric DLNet reports, not a mean over the samples that stands in for it: a PSNR of pooled errors, a balanced accuracy, an AUROC; for restored images (section 3f) the mean of the PSNR of every image.
+
+**Units.** A sample is a unit unless samples depend on each other; then the whole group is drawn (cluster bootstrap, Davison and Hinkley 1997, section 3.8): the group of a grouped split, the cube when several cubes give tiles, spatial blocks of at least 16 x 16 pixels (the `--block-size` when larger) for labelled pixels of a scene, time blocks of twice the horizon for forecasts (the errors of an h-step forecast depend on each other over h - 1 steps, Diebold and Mariano 1995; non-overlapping blocks, Carlstein 1986). The report names the unit and how many there are. Neighbouring blocks still touch, so for one scene the interval is a lower bound of the real uncertainty about *another* scene.
+
+**Few units.** A percentile interval is too short for small n. The quantiles are those of the expanded percentile interval (Hesterberg, *The American Statistician* 69(4), 2015): level Phi(sqrt(n / (n - 1)) t(0.025, n - 1)) instead of 0.025. Below **10 units** the interval is shown as not reliable and nothing is declared. The limit comes from the simulation below and from what a unit is worth: with 5 units one odd unit decides.
+
+**Several runs.** Run i of one model meets run i of the other (same split, same seed); a reference is met on the split of the run. Every draw is applied to all runs and the difference is the mean over the runs, exactly the difference of the mean scores in the tables. A sample that is in several splits (`--cv-splits` share the test part) is one unit, drawn once for all of them.
+
+**Several references.** "Beats every classical reference" is an intersection-union test (Berger, *Technometrics* 24(4), 1982): it is claimed only when every single comparison rejects, so its error is at most that of one comparison and no correction is needed. The intervals of a benchmark table are 95 % each; there the p-values over the seeds are Holm-adjusted, the intervals are not.
+
+**What is stored.** Per sample only what the metric needs: the squared error per band, the hit and the class, counts per class; for AUROC and average precision the score and the label. Finalists and references keep it (`reference/samples.npz`, the cache), every trial writes `samples.npz`. Runs and trials of an older version have none: the former rules apply (the sampling error of one score; the seeds alone) and the report says so.
+
+**How often it is wrong, and what it finds** (`python scripts/verify_paired_verdict.py --trials 1000`; 250 trials for 5000 units; the 95 % range of a share of 2.5 % is about 1.6 to 3.7 % with 1000 trials and 1.0 to 5.0 % with 250). `false win`: no true difference, the lower limit is above 0; the aim is at most 2.5 %. `found`: a true difference of 0.05 / 0.2 dB, or of 1 / 4 points for labels on which the models disagree on 10 % of the samples. `rule before v2.20`: the margin beyond the sampling error of one score.
+
+| metric | units | samples per unit | false win % | found % (small / large) | rule before v2.20: false win %, found % |
+|---|---|---|---|---|---|
+| psnr | 5 | 1 | 3.8 | 9.3 / 46.8 | 0.0, 0.0 / 0.0 |
+| psnr | 10 | 1 | 3.1 | 11.8 / 67.0 | 0.0, 0.0 / 0.0 |
+| psnr | 38 | 1 | 3.3 | 20.3 / 95.5 | 0.0, 0.0 / 0.0 |
+| psnr | 200 | 1 | 3.8 | 56.5 / 99.9 | 0.0, 0.0 / 0.0 |
+| psnr | 5000 | 1 | 2.0 | 100.0 / 100.0 | 0.0, 0.0 / 100.0 |
+| psnr | 5 | 8 | 5.4 | 11.3 / 61.5 | 0.0, 0.0 / 0.0 |
+| psnr | 10 | 8 | 4.4 | 14.1 / 80.4 | 0.0, 0.0 / 0.0 |
+| psnr | 38 | 8 | 4.5 | 30.0 / 99.3 | 0.0, 0.0 / 0.3 |
+| psnr | 200 | 8 | 3.0 | 77.1 / 100.0 | 0.0, 0.0 / 98.8 |
+| psnr | 5000 | 8 | 2.0 | 100.0 / 100.0 | 0.0, 100.0 / 100.0 |
+| accuracy | 5 | 1 | 0.0 | 0.0 / 0.0 | 16.9, 21.8 / 24.7 |
+| accuracy | 10 | 1 | 0.0 | 0.2 / 0.4 | 22.7, 28.3 / 36.6 |
+| accuracy | 38 | 1 | 2.1 | 3.6 / 9.0 | 15.9, 22.6 / 42.2 |
+| accuracy | 200 | 1 | 2.3 | 6.1 / 39.3 | 15.3, 25.4 / 75.7 |
+| accuracy | 5000 | 1 | 0.8 | 61.6 / 100.0 | 12.0, 90.4 / 100.0 |
+| accuracy | 5 | 20 | 3.4 | 5.3 / 19.0 | 22.7, 29.4 / 57.9 |
+| accuracy | 10 | 20 | 2.5 | 4.1 / 30.8 | 19.8, 33.0 / 74.1 |
+| accuracy | 38 | 20 | 2.1 | 8.9 / 78.9 | 19.8, 41.5 / 97.4 |
+| accuracy | 200 | 20 | 2.5 | 34.9 / 100.0 | 20.8, 79.7 / 100.0 |
+| accuracy | 5000 | 20 | 3.6 | 100.0 / 100.0 | 20.0, 100.0 / 100.0 |
+| balanced_accuracy | 5 | 1 | 0.0 | 0.0 / 0.1 | 14.8, 16.5 / 22.2 |
+| balanced_accuracy | 10 | 1 | 0.1 | 0.1 / 0.3 | 17.4, 19.3 / 28.1 |
+| balanced_accuracy | 38 | 1 | 2.3 | 2.7 / 9.9 | 15.4, 18.0 / 33.5 |
+| balanced_accuracy | 200 | 1 | 1.8 | 7.6 / 44.6 | 12.1, 20.9 / 63.7 |
+| balanced_accuracy | 5000 | 1 | 2.8 | 42.4 / 100.0 | 16.4, 71.2 / 100.0 |
+| balanced_accuracy | 5 | 20 | 4.7 | 5.9 / 19.1 | 18.1, 22.3 / 47.0 |
+| balanced_accuracy | 10 | 20 | 3.0 | 6.4 / 29.1 | 18.9, 26.7 / 60.4 |
+| balanced_accuracy | 38 | 20 | 2.9 | 9.5 / 68.3 | 19.0, 37.5 / 93.3 |
+| balanced_accuracy | 200 | 20 | 2.8 | 24.8 / 100.0 | 19.1, 65.3 / 100.0 |
+| balanced_accuracy | 5000 | 20 | 4.8 | 100.0 / 100.0 | 21.6, 100.0 / 100.0 |
+
+From 10 units on, the false wins stay between 0 and 4.8 %: near the aim, a little above it for a PSNR (a few hard images carry the pooled error), below it for labels of few samples.
+
+The former rule erred in both directions: it could not see 0.2 dB on every image, and with labels it called a difference real in 12 to 23 % of the cases without one, because the error of one accuracy is about one standard deviation, not two.
+
+**Limits.** An interval says how much other samples of the same kind would change the result. It does not know another scene, sensor or recording that is not in the data. Validation is also what chose the top-1 among many candidates, so its interval is a little optimistic; the test condition is there for that.
