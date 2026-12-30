@@ -149,4 +149,4 @@ def test_ci_checks_with_the_ruff_and_mypy_of_the_dev_image():
         x for x in (root / "requirements-dev.txt").read_text().splitlines() if re.match(pattern, x)
     ]
     assert [p.split("==")[0] for p in pins] == ["ruff", "mypy", "types-PyYAML"]
-    assert 'pip install -e ".[dev,design]" -c "$RUNNER_TEMP/checkers.txt"' in script
+    assert 'pip install -e ".[dev,design,import]" -c "$RUNNER_TEMP/checkers.txt"' in script

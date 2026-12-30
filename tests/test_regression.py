@@ -4360,6 +4360,7 @@ def test_bug_025_every_use_of_sys_executable_is_in_service_or_on_the_list():
         "dlnet/gpuenv.py": "the frozen program names itself as launcher; the rest is `not frozen`",
         "dlnet/handover.py": "the frozen program names itself as launcher of the environment",
         "dlnet/pack_verify.py": "python_cmd/dlnet_cmd: the frozen program runs scripts with run-script",
+        "dlnet/importers/_deps.py": "a pip command in a message; the frozen program gets another message",
     }
     root = P(__file__).resolve().parent.parent / "dlnet"
     users = {
@@ -6921,7 +6922,7 @@ def test_bug_074_an_archive_that_cannot_be_read(tmp_path, capsys):
     err = _design_says(tmp_path / "d.npz", tmp_path, capsys, "--plugin", "image_classification")
     assert "Save numbers or text instead of Python objects" in err
     np.savez(tmp_path / "d.npz", X=np.ones((60, 8)), z=np.ones(3))
-    with pytest.raises(CliError, match=r"cannot tell the data type.* X \(60, 8\), z \(3,\)"):
+    with pytest.raises(CliError, match=r"(?s)cannot tell the data type.* X \(60, 8\), z \(3,\)"):
         plugins.route(str(tmp_path / "d.npz"))
 
 

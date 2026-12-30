@@ -509,11 +509,9 @@ def _build_forecast_result(
             )
         except ValueError as e:
             msg = str(e)
-            raise CliError(
-                msg,
-                EXIT_DATA,
-                error_id="E-OPTION-VALUE" if "--date-format" in msg else "E-DATA-UNUSABLE",
-            ) from None
+            if "--date-format" in msg:
+                raise CliError(msg, EXIT_DATA, error_id="E-OPTION-VALUE") from None
+            raise CliError(msg, EXIT_DATA, error_id="E-DATA-UNUSABLE") from None
         if date_note:
             choices["date_format"] = f"{resolved_fmt} ({date_note})"
         elif resolved_fmt not in ("mixed", "datetime", "numeric"):

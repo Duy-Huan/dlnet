@@ -59,6 +59,7 @@ COMMANDS: dict[str, tuple[tuple[str, ...], str]] = {
     "ui": ((), "the dashboard is driven by the UI rows (UI-*, J-*-ui) and S1/S2"),
     "doctor": ((), "no state between steps: OPS-basics and CLI-doctor"),
     "info": ((), "no state between steps: CLI-info"),
+    "import": ((), "reads a file once, no state between steps: IMP-* rows and CLI-import"),
     "selfcheck": ((), "no state between steps: OPS-basics"),
     "completion": ((), "prints a script: OPS-basics"),
     "quickstart": ((), "its own design on a synthetic table: OPS-basics"),
