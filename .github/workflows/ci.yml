@@ -191,3 +191,5 @@ jobs:
           python --version
           pip install -r requirements.txt
           python -m dlnet selfcheck
+          # verify the pinned bundle readers resolve on this OS too (without installing them into the minimal footprint)
+          pip install --dry-run -r requirements-bundle.txt

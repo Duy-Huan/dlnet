@@ -68,25 +68,25 @@ DLNet recognizes the data type by itself, prints each step (`[plugin]`, `[profil
 
 Point `dlnet import PATH` (or `dlnet design --data PATH`, `plan`, `start`, `benchmark`) directly at the files or folders you already have. `dlnet import --check PATH` shows what DLNet understood before writing anything; when writing, it saves a `.npz` or `.csv` plus `FILE.origin.json` (source paths, SHA-256 digests, choices made, versions). When `design` imports a source, it caches the result inside the workspace and reuses it whenever the source has not changed.
 
-| I have ... | Run ... | Optional package |
-|---|---|---|
-| Folder of images per class (`photos/cat/*.png`, `photos/dog/*.png`) or pre-split (`train/cat/`, `val/cat/`, `test/cat/`) | `dlnet design --data photos/ --budget 5m` (pre-split with a `test/` folder: `dlnet import split/ --only train,val`) | none for 8-bit PNG; `Pillow` for JPEG/WebP/16-bit (applies EXIF orientation) |
-| Paired image + mask folders (`images/` + `masks/` or `img/` + `label/`, matching stem or `_mask`/`_label`/`_gt`/`_seg`) | `dlnet design --data seg/ --budget 5m` | none for 8-bit PNG; `Pillow` for other image formats |
-| Folder of images without labels (autoencoder) | `dlnet design --data frames/ --budget 5m` | none for 8-bit PNG; `Pillow` for other image formats |
-| Folder of clean pictures, or one picture, to learn denoising, deblurring or enlarging | `dlnet design --data photos/ --plugin image_restoration --task denoising --budget 30m` ([details](#image-restoration-from-the-files-you-have)) | none for PNG (8 and 16 bit); `Pillow` for other image formats |
-| Two folders with the same file names: `noisy`/`clean`, `input`/`target`, `blur`/`sharp`, `lq`/`gt` or `low`/`high` | `dlnet design --data pairs/ --budget 30m` | none for PNG (8 and 16 bit); `Pillow` for other image formats |
-| Folder of images + CSV of file name and label/number | `dlnet design --data dataset/ --target label --budget 5m` | none for 8-bit PNG; `Pillow` for other image formats |
-| Folder of WAV files per class (8/16/24/32-bit PCM) | `dlnet design --data wavs/ --budget 5m` (`--sample-rate` for mixed rates) | none (stdlib `wave`) |
-| Excel workbook (`.xlsx`) | `dlnet design --data table.xlsx --target y --budget 5m` | `openpyxl` |
-| Parquet table (`.parquet`) | `dlnet design --data table.parquet --target y --budget 5m` | `pyarrow` |
-| CSV with free text and labels (`text, label`) | `dlnet design --data reviews.csv --plugin text --budget 5m` (`--plugin auto` reads it as text and prints how to keep `--plugin tabular`) | none |
-| CSV with a date column (`date, store, sales`, ISO or `DD/MM/YYYY`) | `dlnet design --data sales.csv --target sales --time date` (`--date-format dmy\|mdy` if ambiguous) or `dlnet import sales.csv --as forecasting --time date --series store --target sales` | none |
-| ENVI hyperspectral cube (`.dat`/`.raw`/`.img` + `.hdr`) | `dlnet design --data scene.dat --budget 10m` | none (pure NumPy, memory-mapped) |
-| GeoTIFF / multi-page TIFF (`.tif`, `.tiff`) | `dlnet design --data scene.tif --budget 10m` (`--band-axis 0\|1\|2` if needed) | `tifffile` |
-| HDF5 / HE5 / MATLAB 7.3 (`.h5`, `.he5`, `.mat`, incl. PRISMA HCO) | `dlnet import data.he5 --key <dataset>` (omit `--key` to list arrays; `--band-axis 0\|1\|2`; saves `wavelengths` in nm) | `h5py` |
-| NIfTI 3D volumes (`.nii`/`.nii.gz` class folders or folder + CSV) | `dlnet design --data scans/ --budget 10m` | `nibabel` |
+| I have ... | Run ... | Installer & container | pip install (`import` extra) |
+|---|---|---|---|
+| Folder of images per class (`photos/cat/*.png`, `photos/dog/*.png`) or pre-split (`train/cat/`, `val/cat/`, `test/cat/`) | `dlnet design --data photos/ --budget 5m` (pre-split with a `test/` folder: `dlnet import split/ --only train,val`) | Included (`Pillow` bundled; EXIF orientation applied) | none for 8-bit PNG; `Pillow` for JPEG/WebP/16-bit |
+| Paired image + mask folders (`images/` + `masks/` or `img/` + `label/`, matching stem or `_mask`/`_label`/`_gt`/`_seg`) | `dlnet design --data seg/ --budget 5m` | Included (`Pillow` bundled) | none for 8-bit PNG; `Pillow` for other image formats |
+| Folder of images without labels (autoencoder) | `dlnet design --data frames/ --budget 5m` | Included (`Pillow` bundled) | none for 8-bit PNG; `Pillow` for other image formats |
+| Folder of clean pictures, or one picture, to learn denoising, deblurring or enlarging | `dlnet design --data photos/ --plugin image_restoration --task denoising --budget 30m` ([details](#image-restoration-from-the-files-you-have)) | Included (`Pillow` bundled) | none for PNG (8 and 16 bit); `Pillow` for other image formats |
+| Two folders with the same file names: `noisy`/`clean`, `input`/`target`, `blur`/`sharp`, `lq`/`gt` or `low`/`high` | `dlnet design --data pairs/ --budget 30m` | Included (`Pillow` bundled) | none for PNG (8 and 16 bit); `Pillow` for other image formats |
+| Folder of images + CSV of file name and label/number | `dlnet design --data dataset/ --target label --budget 5m` | Included (`Pillow` bundled) | none for 8-bit PNG; `Pillow` for other image formats |
+| Folder of WAV files per class (8/16/24/32-bit PCM) | `dlnet design --data wavs/ --budget 5m` (`--sample-rate` for mixed rates) | Included (stdlib `wave`) | none (stdlib `wave`) |
+| Excel workbook (`.xlsx`) | `dlnet design --data table.xlsx --target y --budget 5m` | Included (`openpyxl` bundled) | `openpyxl` |
+| Parquet table (`.parquet`) | `dlnet design --data table.parquet --target y --budget 5m` | Not bundled (prints one-line pandas -> CSV command) | `pyarrow` |
+| CSV with free text and labels (`text, label`) | `dlnet design --data reviews.csv --plugin text --budget 5m` (`--plugin auto` reads it as text and prints how to keep `--plugin tabular`) | Included | none |
+| CSV with a date column (`date, store, sales`, ISO or `DD/MM/YYYY`) | `dlnet design --data sales.csv --target sales --time date` (`--date-format dmy\|mdy` if ambiguous) or `dlnet import sales.csv --as forecasting --time date --series store --target sales` | Included | none |
+| ENVI hyperspectral cube (`.dat`/`.raw`/`.img` + `.hdr`) | `dlnet design --data scene.dat --budget 10m` | Included (pure NumPy, memory-mapped) | none (pure NumPy, memory-mapped) |
+| GeoTIFF / multi-page TIFF (`.tif`, `.tiff`) | `dlnet design --data scene.tif --budget 10m` (`--band-axis 0\|1\|2` if needed) | Included (`tifffile` bundled) | `tifffile` |
+| HDF5 / HE5 / MATLAB 7.3 (`.h5`, `.he5`, `.mat`, incl. PRISMA HCO) | `dlnet import data.he5 --key <dataset>` (omit `--key` to list arrays; `--band-axis 0\|1\|2`; saves `wavelengths` in nm) | Included (`h5py` + HDF5 bundled) | `h5py` |
+| NIfTI 3D volumes (`.nii`/`.nii.gz` class folders or folder + CSV) | `dlnet design --data scans/ --budget 10m` | Not bundled (prints one-line nibabel -> `.npz` command) | `nibabel` |
 
-Install all optional import readers at once with `pip install "dlnet[import]"`. Images or volumes of different sizes (except for image restoration, where nothing is ever resized) are aligned using an explicit rule (`--resize-mode resize|crop`, `--size HxW` or `DxHxW`, default median size after EXIF orientation), never silently; files or folders that would exceed half of available RAM (`--max-ram-mb`) are refused with an estimate before loading; symlinks pointing outside the source folder are ignored with a note. When `design` imports a source, it prints `data for train.py: <path>` in the log, `leaderboard.md` and `report.md` so you know what file to pass to `train.py`, `predict.py`, `trials` or `sweep`.
+For a source or wheel pip install, add all optional import readers with `pip install -e ".[import]"` (or `pip install "dlnet[import] @ <wheel in the Release>"`); standalone installers and the product container already bundle `Pillow`, `openpyxl`, `tifffile` and `h5py` (`requirements-bundle.txt`). Images or volumes of different sizes (except for image restoration, where nothing is ever resized) are aligned using an explicit rule (`--resize-mode resize|crop`, `--size HxW` or `DxHxW`, default median size after EXIF orientation), never silently; files or folders that would exceed half of available RAM (`--max-ram-mb`) are refused with an estimate before loading; symlinks pointing outside the source folder are ignored with a note. When `design` imports a source, it prints `data for train.py: <path>` in the log, `leaderboard.md` and `report.md` so you know what file to pass to `train.py`, `predict.py`, `trials` or `sweep`.
 
 ### Native plugin formats
 

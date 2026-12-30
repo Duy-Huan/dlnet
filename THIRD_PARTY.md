@@ -697,3 +697,17 @@ Cross-check (`scripts/verify_diffusion.py`, CI job `verify-diffusion` in `verify
 - `dit_block` (hidden 32 and 48, `diff_adaln_zero` weights named as in DiT), `dit_final` with unpatchify and the 2-D sin-cos position embedding (`dit_patchify`) against the DiT code, weights copied: 0.0, 2.4e-7 and 0.0.
 
 **Not cross-checked** (no runnable licensed original, or only the paper): the sinusoidal time embedding (`diff_time_embed`) against the TensorFlow code, `diff_resblock`, `diff_unet` and their attention against the unlicensed DDPM TensorFlow code, the SR3 gamma sampling and loss, the EMA warm-up ramp `min(mu, (1+n)/(10+n))`, and everything on a CUDA GPU.
+
+## Bundled runtime dependencies (installers and product container)
+
+In addition to the core runtime packages (`numpy`, `pandas`, `scipy`, `scikit-learn`, `torch`, `pyyaml`, `certifi`, `threadpoolctl`), the standalone installers (Windows `.exe`, Linux `.deb` / `.rpm`, `packaging/dlnet.spec`) and the product container (`Containerfile`) bundle four small data-format readers pinned in `requirements-bundle.txt` so users can import Excel, TIFF, HDF5 and JPEG/WebP/16-bit images without installing Python packages:
+
+| Package | Version (pinned) | License | Role in DLNet |
+|---|---|---|---|
+| [Pillow](https://python-pillow.org/) (`PIL`) | `13.0.0` | MIT-CMU | JPEG, WebP, BMP, GIF, 16-bit PNG and EXIF orientation in `dlnet/importers/_png.py` |
+| [openpyxl](https://openpyxl.readthedocs.io/) | `3.1.5` | MIT | Excel (`.xlsx`) reading in `dlnet/importers/tables.py` |
+| [et-xmlfile](https://foss.heptapod.net/openpyxl/et_xmlfile) (dep of `openpyxl`) | `2.0.0` | MIT | Streaming XML helper used by `openpyxl` |
+| [tifffile](https://github.com/cgohlke/tifffile) | `2026.12.12` | BSD-3-Clause | GeoTIFF and multi-page TIFF reading in `dlnet/importers/geotiff.py` |
+| [h5py](https://www.h5py.org/) (bundles [HDF5](https://www.hdfgroup.org/solutions/hdf5/) native libraries) | `3.16.0` | BSD-3-Clause | HDF5 (`.h5`, `.hdf5`), PRISMA HDF-EOS5 (`.he5`) and MATLAB 7.3 (`.mat`) reading in `dlnet/importers/hdf5.py` |
+
+`pyarrow` (Parquet) and `nibabel` (NIfTI) are **not** bundled in the installers or product container; they stay optional under the `import` extra of `pyproject.toml` for pip installs.

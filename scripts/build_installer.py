@@ -67,6 +67,58 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
+def smoke_bundled_imports(dlnet_exe: Path, workdir: Path) -> None:
+    """Create tiny .xlsx, .tif, .h5 and EXIF JPEG files with the bundled Python and import them."""
+    mk = workdir / "_mk_bundle_samples.py"
+    mk.write_text(
+        "from pathlib import Path\n"
+        "import h5py, numpy as np, openpyxl, tifffile\n"
+        "from PIL import Image\n"
+        "root = Path('.')\n"
+        "# 1. Excel (.xlsx)\n"
+        "wb = openpyxl.Workbook()\n"
+        "ws = wb.active\n"
+        "ws.append(['x', 'y'])\n"
+        "for i in range(40): ws.append([float(i), i % 2])\n"
+        "wb.save(root / 'sample.xlsx')\n"
+        "# 2. Multi-band TIFF (.tif) in (B, H, W)\n"
+        "tifffile.imwrite(root / 'sample.tif', np.ones((3, 8, 8), dtype='float32'))\n"
+        "# 3. HDF5 cube (.h5)\n"
+        "with h5py.File(root / 'sample.h5', 'w') as f:\n"
+        "    f.create_dataset('cube', data=np.ones((8, 8, 4), dtype='float32'))\n"
+        "# 4. JPEG class folders with EXIF orientation 6 (raw 12x16 -> 16x12)\n"
+        "ex = Image.Exif(); ex[274] = 6\n"
+        "for cls in ('cat', 'dog'):\n"
+        "    d = root / 'photos' / cls; d.mkdir(parents=True, exist_ok=True)\n"
+        "    for i in range(2):\n"
+        "        Image.fromarray(np.full((12, 16, 3), 100, dtype='uint8')).save(d / f'{i}.jpg', exif=ex)\n",
+        encoding="utf-8",
+    )
+    run([dlnet_exe, "run-script", mk], cwd=workdir, timeout=300)
+    run([dlnet_exe, "import", "sample.xlsx", "--out", "sample.csv"], cwd=workdir, timeout=300)
+    run([dlnet_exe, "import", "sample.tif", "--out", "tif.npz"], cwd=workdir, timeout=300)
+    run(
+        [dlnet_exe, "import", "sample.h5", "--key", "cube", "--out", "h5.npz"],
+        cwd=workdir,
+        timeout=300,
+    )
+    run([dlnet_exe, "import", "photos", "--out", "jpg.npz"], cwd=workdir, timeout=300)
+
+    chk = workdir / "_check_bundle_samples.py"
+    chk.write_text(
+        "from pathlib import Path\n"
+        "import numpy as np\n"
+        "assert Path('sample.csv').is_file() and Path('sample.csv.origin.json').is_file()\n"
+        "assert len(Path('sample.csv').read_text(encoding='utf-8').splitlines()) == 41\n"
+        "assert np.load('tif.npz')['hr'].shape == (8, 8, 3)\n"
+        "assert np.load('h5.npz')['hr'].shape == (8, 8, 4)\n"
+        "assert np.load('jpg.npz')['X'].shape == (4, 16, 12, 3)\n",
+        encoding="utf-8",
+    )
+    run([dlnet_exe, "run-script", chk], cwd=workdir, timeout=300)
+    print("[smoke] bundled imports (xlsx, tif, h5, jpg) OK")
+
+
 def smoke(version: str) -> None:
     out = subprocess.run(
         [exe(), "--version"], capture_output=True, encoding="utf-8", timeout=300, check=False
@@ -132,6 +184,9 @@ def smoke(version: str) -> None:
         src = (pkg / "model.py").read_text(encoding="utf-8")
         assert "import torch" in src, "model.py is not the standalone source"
         print("[smoke] design -> run-script train.py -> predict.py OK")
+        imp_dir = Path(tmp) / "bundle_imports"
+        imp_dir.mkdir()
+        smoke_bundled_imports(exe(), imp_dir)
         # the MCP server
         port = _free_port()
         env = {**os.environ, "DLNET_TOKEN": "smoke-token"}

@@ -286,6 +286,13 @@ def test_one_image_without_room_for_regions_is_refused_with_the_next_step():
         R.build(photos(1, 32), task="denoising", patch=16)
     with pytest.raises(ValueError, match="at least 5 images"):
         R.build(photos(2), task="denoising", patch=16, split="cube")
+    with pytest.raises(
+        ValueError, match="Give more images, or let `dlnet design` .* --sr-patch 24$"
+    ):
+        R.build(photos(1, 80), task="denoising", patch=32)
+    assert R.build(photos(1, 80), task="denoising", patch=24)["info"]["split_by"] == "region"
+    with pytest.raises(ValueError, match="Give more images$"):
+        R.build(photos(1, 20), task="denoising", patch=16)
 
 
 def test_small_images_make_the_patch_smaller_and_large_sets_are_thinned(monkeypatch):

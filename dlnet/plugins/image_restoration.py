@@ -308,12 +308,10 @@ class ImageRestorationPlugin(DomainPlugin):
                 degradation=None if kernel == "bicubic" and not up else kernel, groups=groups,
                 noise=getattr(args, "noise", None), noise_sigma=getattr(args, "noise_sigma", None), **options)  # fmt: skip
         except ValueError as e:
-            wrong = (
-                {"error_id": "E-OPTION-VALUE"}
-                if "--" in str(e)
-                else {"code": EXIT_DATA, "error_id": "E-DATA-UNUSABLE"}
-            )
-            raise CliError(f"image_restoration: {e}", **wrong) from None
+            msg = f"image_restoration: {e}"
+            if "--" in msg:
+                raise CliError(msg, error_id="E-OPTION-VALUE") from None
+            raise CliError(msg, EXIT_DATA, error_id="E-DATA-UNUSABLE") from None
         d["keys"] = keys
         i = d["info"]
         print(f"[image_restoration] {i['cubes']} image(s) {i['cube_shape']}: train {i['n_train']} patches of {i['patch']} "

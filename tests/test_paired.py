@@ -181,9 +181,8 @@ def test_few_units_are_not_reliable_and_one_unit_has_no_interval():
         assert (res["low"] is None) is (low is None)
         assert paired.side(res) == ("better" if n_units == 10 else "too few units")
         if n_units < 10:
-            assert f"not reliable: only {n_units} independent cubes, at least 10" in paired.words(
-                res
-            )
+            cubes = "1 independent cube" if n_units == 1 else "9 independent cubes"
+            assert f"not reliable: only {cubes}, at least 10" in paired.words(res)
     assert "in 10 independent cubes" in paired.words(res)
 
 

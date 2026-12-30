@@ -49,16 +49,17 @@ def test_a_refused_split_writes_nothing(tmp_path, capsys):
     (tmp_path / "configs").mkdir()
     (tmp_path / "splits").mkdir()
     (tmp_path / "configs" / "base.yaml").write_text(
-        "data:\n  dir: data\n  scenes: [synthetic]\n  splits: splits/splits.json\n"
+        "data:\n  dir: data\n  scenes: [synthetic]\n  splits: splits/splits.json\n",
+        encoding="utf-8",
     )
     scenes = {"synthetic": {"file": None, "cube_key": None, "shape": [1, 1, 1]}}
     path = tmp_path / "splits" / "splits.json"
-    path.write_text(json.dumps({"kind": "hsi_sr", **PROTOCOL, "scenes": scenes}))
-    before = path.read_text()
+    path.write_text(json.dumps({"kind": "hsi_sr", **PROTOCOL, "scenes": scenes}), encoding="utf-8")
+    before = path.read_text(encoding="utf-8")
     with pytest.raises(SystemExit):
         split.main(["--root", str(tmp_path), "--test-region", "0,0,1,1"])
-    assert "--patch" in capsys.readouterr().err and path.read_text() == before
+    assert "--patch" in capsys.readouterr().err and path.read_text(encoding="utf-8") == before
     np.save(tmp_path / "new.npy", data.synthetic_scene(96, 48, 4, seed=1))
     assert split.main(["--root", str(tmp_path), "--scene", str(tmp_path / "new.npy")]) == 0
-    assert "scenes: [new]" in (tmp_path / "configs" / "base.yaml").read_text()
+    assert "scenes: [new]" in (tmp_path / "configs" / "base.yaml").read_text(encoding="utf-8")
     assert (tmp_path / "data" / "new.npy").is_file()

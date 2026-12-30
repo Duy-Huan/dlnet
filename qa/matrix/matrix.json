@@ -9183,6 +9183,60 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:import"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: IMPORT_BUNDLED DONE ok=4 bad=0"
+   ],
+   "group": "IMP",
+   "human_steps": "",
+   "id": "IMP-bundled-formats",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/import_bundled.py\" bundled",
+   "support": [
+    "import_bundled.py"
+   ],
+   "tier": "automated",
+   "timeout": 300,
+   "title": "installed product imports bundled formats (xlsx, tif, h5, EXIF jpg)"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:import"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: IMPORT_REFUSALS DONE ok=2 bad=0"
+   ],
+   "group": "IMP",
+   "human_steps": "",
+   "id": "IMP-unbundled-refusals",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/import_bundled.py\" refusals",
+   "support": [
+    "import_bundled.py"
+   ],
+   "tier": "automated",
+   "timeout": 180,
+   "title": "installed product refuses Parquet and NIfTI with conversion one-liners (no pip)"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:design",
     "cli:doctor",
     "lifecycle:first-run",

@@ -32,11 +32,13 @@ def scratch(tmp_path, monkeypatch):
     shutil.copytree(ROOT / "configs", tmp_path / "configs")
     base = tmp_path / "configs" / "base.yaml"
     base.write_text("data: {dir: data, splits: splits/splits.json, scenes: [synthetic]}\n"
-                    "train: {lr: 0.001}\n")  # fmt: skip
+                    "train: {lr: 0.001}\n", encoding="utf-8")  # fmt: skip
     for name in ("splits", "data", "experiments"):
         (tmp_path / name).mkdir()
-    (tmp_path / "splits" / "splits.json").write_text(json.dumps(SPLIT))
-    (tmp_path / "data" / "manifest.json").write_text('{"version": 1, "files": {}}\n')
+    (tmp_path / "splits" / "splits.json").write_text(json.dumps(SPLIT), encoding="utf-8")
+    (tmp_path / "data" / "manifest.json").write_text(
+        '{"version": 1, "files": {}}\n', encoding="utf-8"
+    )
     log = tmp_path / "experiments" / "LOG.md"
     explog.new_log(log)
     for name, text in (
@@ -60,7 +62,10 @@ def test_train_eval_and_figures(scratch):
     for name in ("E001", "E002"):
         assert train_main([name, *where, "--allow-dirty", "--device", "cpu"]) == 0
     seed = scratch / "runs" / "E001" / "seed-2"
-    assert "te" not in json.loads((seed / "scores.json").read_text())["synthetic"]["model"]
+    assert (
+        "te"
+        not in json.loads((seed / "scores.json").read_text(encoding="utf-8"))["synthetic"]["model"]
+    )
     for name in ("E001", "E002"):
         assert eval_main([name, *where, "--device", "cpu"]) == 0
     row = explog.read_rows(scratch / "experiments" / "LOG.md")[0]
@@ -73,7 +78,7 @@ def test_train_eval_and_figures(scratch):
     rows = list(csv.DictReader((scratch / "paper" / "tables" / "results.csv").open()))
     assert [r["method"] for r in rows] == ["bicubic", "back_projection", "E001", "E002"]
     assert rows[3]["psnr"] == rows[1]["psnr"] and float(rows[3]["psnr_sd"]) == 0
-    assert "SYNTHETIC" in (scratch / "paper" / "tables" / "results.tex").read_text()
+    assert "SYNTHETIC" in (scratch / "paper" / "tables" / "results.tex").read_text(encoding="utf-8")
     for name in ("learning_curves", "E001_synthetic_tile", "E001_synthetic_spectrum"):
         assert (scratch / "paper" / "figures" / f"{name}.svg").is_file()
 

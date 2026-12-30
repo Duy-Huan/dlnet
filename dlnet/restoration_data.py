@@ -322,9 +322,17 @@ def build(
         at, area, whole = _whole_layout((count, height, width), order, patch, stride, scale, notes)
     else:
         if not given and not D._has_room(height, width, patch, scale, margin, place):
+            room = (p for p in (24, 16, 8) if p < patch and p % scale == 0
+                    and D._has_room(height, width, p, scale, margin, place))  # fmt: skip
+            less = next(room, None)
+            hint = (
+                f", or let `dlnet design` cut smaller patches with --sr-patch {less}"
+                if less
+                else ""
+            )
             raise ValueError(f"{count} image(s) of {height} x {width} pixels: a split of whole images needs at least 5 "
                              "images, and one image has no room for a test region, a validation region and training "
-                             f"patches of {patch} pixels. Give more images, or a smaller --sr-patch")  # fmt: skip
+                             f"patches of {patch} pixels. Give more images{hint}")  # fmt: skip
         stride, whole = stride or max(patch // 2 // scale, 1) * scale, (patch, patch)
         at, area, boxes, _ = D._layout((count, height, width), "region", seed, patch, stride, scale, margin, place,
                                        test_region, val_region)  # fmt: skip

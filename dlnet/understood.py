@@ -182,7 +182,7 @@ def facts(plugin, data: dict, prof: dict, target: str | None = None, columns: in
     f["learns"] = _learns(task, f, data)
     f["judged"] = _judged(f)
     rest = (
-        f"; {several(f['n_val'], 'other')} choose the best network"
+        f"; {several(f['n_val'], 'other')} choose{'s' if f['n_val'] == 1 else ''} the best network"
         if plugin.name != "forecasting"
         else ""
     )

@@ -381,6 +381,20 @@ def test_the_choices_of_the_user_are_passed_on():
     assert start.asked_of(args) == {"plugin": "hsi"}
 
 
+def test_photos_are_enlarged_by_the_restoration_and_cubes_by_hsi_sr(tmp_path):
+    photos = tmp_path / "photos" / "sea"
+    photos.mkdir(parents=True)
+    (photos / "a.JPG").touch()
+    (tmp_path / "cubes").mkdir()
+    ask = lambda data: start.asked_of(
+        SimpleNamespace(plugin="auto", task="super_resolution", time=None, data=data)
+    )
+    both = {"plugin": "image_restoration", "task": "super_resolution"}
+    assert ask(str(tmp_path / "photos")) == ask("one.png") == both
+    for other in (str(tmp_path / "cubes"), "cube.mat", None):
+        assert ask(other) == {"task": "super_resolution"}
+
+
 def test_a_run_without_a_verdict_shows_what_there_is(tmp_path):
     said = start_results.summary({"metric": "accuracy", "top_k": []}, {}, tmp_path)
     assert said["verdict"] == "" and said["statistics"] == []

@@ -135,11 +135,27 @@ def _options(asked: dict) -> list[str]:
     return [word for k, v in asked.items() if v for word in (f"--{k}", str(v))]
 
 
+def _pictures(data) -> bool:
+    """Photos (one, or a folder with some), and no cube of a spectral camera."""
+    from .start_results import PICTURES
+
+    path = Path(data or "")
+    if data and path.is_dir():
+        return any(p.suffix.lower() in PICTURES for p in path.rglob("*"))
+    return path.suffix.lower() in PICTURES
+
+
 def asked_of(args) -> dict:
     """The choices the user made: {"plugin", "task", "time"} without the ones left to DLNet."""
     given = {k: getattr(args, k, None) for k in ("plugin", "task", "time")}
     if given["task"] in ("denoising", "deblurring") and given["plugin"] in (None, "auto"):
         given["plugin"] = "image_restoration"  # nothing else learns that
+    if (
+        given["task"] == "super_resolution"
+        and given["plugin"] in (None, "auto")
+        and _pictures(args.data)
+    ):
+        given["plugin"] = "image_restoration"  # hsi_sr is for cubes
     return {k: v for k, v in given.items() if v and v != "auto"}
 
 
