@@ -27,7 +27,7 @@ from .service import ServiceError
 from .trials import FLAGS, IGNORE
 
 HERE = Path(__file__).resolve().parent
-KINDS = ("tabular", "image", "hsi", "series")
+KINDS = ("tabular", "image", "hsi", "series", "hsi-sr")
 SKIP = shutil.ignore_patterns(
     "model.pt", "preprocess.json", "predictions.*", "__pycache__", "*.pyc", "tests", "model.pt2",
     "architecture.svg", "report.md",
@@ -41,15 +41,19 @@ Your file is plain PyTorch. No base class, no `import dlnet`.
 
     FILE.py:Name     Name is a class (an nn.Module) or a function that returns an nn.Module.
     Name(in_dim, out_dim)   the first two positional arguments; or keyword arguments, by name:
-                     in_dim, out_dim, input_shape (the shape of ONE sample, a tuple) and any
+                     in_dim, out_dim, input_shape (the shape of ONE sample, a tuple), scale and any
                      other argument you declare and give with --model-arg key=value.
     forward(x)       x is the batch the data plugin builds, the same for every network:
                        tabular   (batch, features)            in_dim = features
                        image     (batch, channels, H, W)      in_dim = channels
                        series    (batch, channels, time)      in_dim = channels
                        hsi       (batch, bands, patch, patch) in_dim = bands (after PCA)
+                       hsi-sr    (batch, bands, h, w)         in_dim = bands, the low-resolution tile
                      Return ONE tensor of raw scores: (batch, out_dim). No softmax at the end:
                      training applies cross-entropy to the scores itself. Regression: out_dim is 1.
+                     Super-resolution: the high-resolution tile (batch, out_dim, h * scale, w * scale);
+                     declare `scale` and DLNet passes the factor of the data. With `--task fusion` the
+                     input is [upsampled cube | multispectral image] at the high-resolution size.
     Several files   `import blocks` / `from layers.attn import X` next to your file (also a package with
                      relative imports) are found with ast and copied with it; their sha256 decides
                      "your file changed". A local module named like core, model, train or a standard
@@ -136,6 +140,33 @@ class Net(nn.Module):
 
     def forward(self, x):
         return self.head(self.features(x.unsqueeze(1)))
+''',
+    "hsi-sr": '''\
+import torch
+from torch import nn
+from torch.nn import functional as F
+
+
+class Net(nn.Module):
+    """x: (batch, bands, h, w) -> (batch, bands, h * scale, w * scale).
+
+    A few convolutions predict what bicubic interpolation misses; the last layer starts at zero, so
+    training starts from the bicubic result."""
+
+    def __init__(self, in_dim, out_dim, scale=4, width=64):
+        super().__init__()
+        self.scale = scale
+        self.body = nn.Sequential(
+            nn.Conv2d(in_dim, width, 3, padding=1), nn.ReLU(),
+            nn.Conv2d(width, width, 3, padding=1), nn.ReLU(),
+            nn.Conv2d(width, out_dim * scale**2, 3, padding=1), nn.PixelShuffle(scale),
+        )
+        nn.init.zeros_(self.body[-2].weight)
+        nn.init.zeros_(self.body[-2].bias)
+
+    def forward(self, x):
+        up = F.interpolate(x, scale_factor=self.scale, mode="bicubic", align_corners=False)
+        return up + self.body(x)
 ''',
 }
 
@@ -381,16 +412,21 @@ def _tail(text: str, n: int = 12) -> str:
 
 
 def preflight(
-    pkg: Path, data: Path, hp: dict, timeout: float = 900, name: str | None = None
-) -> dict:
+    pkg: Path, data: Path, hp: dict, timeout: float = 900, name: str | None = None,
+    timed: bool = False,
+) -> dict:  # fmt: skip
     """One forward and backward pass of the package on a real batch, in a throwaway copy, with the
     data flags `hp` (target, cube-key, gt...). Raises ServiceError naming what to change in the
-    network `name`."""
+    network `name`. `timed`: also `steps`, `step_s`, `eval_s` and `start_s` (`benchmark_step_time.py`)."""
     name = name or pkg.name
     with tempfile.TemporaryDirectory(prefix="dlnet-preflight-") as tmp:
         work = Path(tmp) / "pkg"
         shutil.copytree(pkg, work, ignore=IGNORE)
-        argv = [*service.package_python(), str(work / "train.py"), "--data", str(data),
+        script = "train.py"
+        if timed:
+            script = "step_time.py"
+            shutil.copy2(HERE / "benchmark_step_time.py", work / script)
+        argv = [*service.package_python(), str(work / script), "--data", str(data),
                 *_argv_flags({**hp, "epochs": 1, "seed": 0})]  # fmt: skip
         try:
             p = _run(argv, work, {"DLNET_PREFLIGHT": "1"}, timeout)
@@ -399,8 +435,11 @@ def preflight(
                 f"the preflight of {name} did not finish in {timeout:.0f} s (the data load or your "
                 "network's first batch hangs)", error_id="E-NETWORK-REFUSED") from e  # fmt: skip
     res = _marker(p.stdout, "DLNET_PREFLIGHT")
-    if res is not None and res["ok"]:
-        return res
+    if res is not None and res["ok"] and p.returncode == 0:
+        return {**res, **(_marker(p.stdout, "DLNET_STEP") or {})}
+    if res is not None and res["ok"]:  # one real step or the validation pass failed
+        raise ServiceError(f"{name}: the first training step failed:\n{_tail(p.stderr)}",
+                           error_id="E-NETWORK-REFUSED")  # fmt: skip
     if res is not None:
         raise ServiceError(
             f"{name}: {res['message']}\n  (batch shape {res.get('batch_shape')})",

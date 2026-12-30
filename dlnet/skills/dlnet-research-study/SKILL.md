@@ -2,7 +2,7 @@
 name: dlnet-research-study
 description: Run a reproducible comparison study with DLNet - epoch budgets, fixed seeds, repeated splits, paper cards as baselines under one protocol, and what to record and report.
 triggers: research, study, paper, reproducible, reproducibility, seeds, compare with baselines, ablation, benchmark, publication, replicate, paper cards, latex
-tools: dlnet_design, dlnet_plan, dlnet_paper, dlnet_compare, dlnet_explain, dlnet_sweep, dlnet_trial_compare, dlnet_archive, dlnet_leaderboard
+tools: dlnet_design, dlnet_plan, dlnet_paper, dlnet_benchmark, dlnet_compare, dlnet_explain, dlnet_sweep, dlnet_trial_compare, dlnet_archive, dlnet_leaderboard
 ---
 # Research study
 
@@ -20,6 +20,7 @@ Goal: a result another person can rerun and trust.
 - Classical references come with every run: say how top-1 stands against them in the verdict, not in the raw numbers.
 - Published networks go in as **paper cards** (YAML): `dlnet_paper` with `action` check validates them and reports parameters and fidelity; `--papers CARD_OR_FOLDER` on `dlnet design` trains each one with the same splits, runs, epochs and training function as top-1, so only the architecture differs. `--paper-recipe` also trains with the authors' recipe (epochs capped by `--paper-epochs`). The leaderboard has a "Paper baselines" table: the number the paper reported is not comparable with the shared-protocol result; show both and label them.
 - Your own variants: `--extra-specs`, see `dlnet-compose-architecture`.
+- Your own PyTorch file against the baselines of a run: `dlnet_benchmark` (`dlnet benchmark --model FILE.py:Name --against runs/a --data ...`). Over many hyperspectral scenes, scales, blurs or splits: a suite file (`suite_template`, `suite_check`, `suite_run`, `suite_show`, `suite_export`). Always run `suite_check` first and tell the user its time estimate. A suite trains and tests on the same scene; do not present it as generalization to unseen scenes.
 - Compare packages or trials side by side with `dlnet_compare` and `dlnet_trial_compare`; `dlnet_sweep` ranks hyperparameters with a paired test and needs 3 or more seeds to say anything.
 
 ## Report

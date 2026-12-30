@@ -317,7 +317,7 @@ def test_modules_import_only_files_that_exist_and_names_they_export():
 
 def test_one_file_per_page_and_no_inline_app():
     pages = {k for k in _modules() if k.startswith("pages/")}
-    assert {"pages/home.js", "pages/toolbox.js", "pages/examples.js", "pages/settings.js", "pages/runs.js", "pages/run.js", "pages/models.js", "pages/model.js",
+    assert {"pages/home.js", "pages/toolbox.js", "pages/examples.js", "pages/settings.js", "pages/runs.js", "pages/run.js", "pages/models.js", "pages/model.js", "pages/benchmarks.js",
             "pages/lab.js", "pages/jobs.js", "pages/files.js", "pages/connect.js",
             "pages/system.js", "pages/new.js", "pages/workspace.js"} <= pages  # fmt: skip
     assert not (UI / "app.js").exists()
@@ -329,7 +329,7 @@ SECTIONS = ["home", "projects", "editor", "toolbox", "examples", "results"]
 NEW_ROUTES = ("home", "home/new", "projects", "projects/new", "projects/git", "projects/experiments", "projects/worktrees",
               "projects/github", "projects/health", "projects/files", "editor", "toolbox", "toolbox/trials",
               "toolbox/jobs", "toolbox/commands", "examples", "results", "results/run", "results/models",
-              "results/model", "settings", "settings/ai", "settings/system", "settings/workspace")  # fmt: skip
+              "results/model", "results/benchmarks", "results/benchmark", "settings", "settings/ai", "settings/system", "settings/workspace")  # fmt: skip
 OLD_TO_NEW = {"start": "home", "start/new": "home/new", "start/workspace": "settings/workspace",
               "designs": "results", "designs/run": "results/run", "designs/models": "results/models",
               "designs/model": "results/model", "lab": "toolbox/trials", "lab/jobs": "toolbox/jobs",

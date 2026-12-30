@@ -517,11 +517,12 @@ your own network (a plain PyTorch file) against the baselines of a run: same spl
 
 | Option | Required | Default | Meaning |
 |---|---|---|---|
-| `action` |  | `run` | run (default) = train and compare, resumable; check = the preflight only; show \| export \| cancel NAME; list (one of: run, check, show, export, cancel, list) |
-| `name` |  |  | show \| export \| cancel: the benchmark name |
+| `action` |  | `run` | run (default) = train and compare, resumable; check = the preflight only; show \| export \| cancel NAME; list; suite = many scenes and conditions in one table, from a file (one of: run, check, show, export, cancel, list, suite) |
+| `name` |  |  | show \| export \| cancel: the benchmark name; suite: check (read all, estimate the time, train nothing) \| run (resumable) \| show \| export \| list |
+| `suite` |  |  | suite check \| run: the suite file (.yaml or .json); suite show \| export: the name of the suite |
 | `--workspace` |  | `.` | the workspace folder (default: $DLNET_WORKSPACE, else the current folder) |
 | `--json` |  |  | print JSON (for scripts and AI) |
-| `--template` |  |  | print a working network file for this data kind (and the interface it follows), then stop (one of: tabular, image, hsi, series) |
+| `--template` |  |  | print a working network file for this data kind (and the interface it follows), then stop; with `suite`: print a commented suite file (hsi-sr or hsi) (one of: tabular, image, hsi, series, hsi-sr) |
 | `--model` |  |  | your network: a class or function in a plain PyTorch file, called Name(in_dim, out_dim); repeat for several (the first is the one the others are compared with) |
 | `--model-arg` |  |  | an argument your class or function declares, e.g. width=64 |
 | `--against` |  |  | the baselines: a run folder of `dlnet design` (its packages and classical references) or a package; repeat for several; they must share one data recipe |
@@ -537,11 +538,12 @@ your own network (a plain PyTorch file) against the baselines of a run: same spl
 | `--amp` |  |  | precision (one of: auto, off, bf16, fp16) |
 | `--seeds` |  | `5` | seeds per network (default 5, at least 3) |
 | `--lr` |  |  | fix the learning rate of YOUR network (no search for it); the baselines are still searched and the report says so |
-| `--lr-grid` |  | `0.0003,0.001,0.003` | learning rates every network is tried at (validation only, on a tuning seed), comma separated |
+| `--lr-grid` |  | `0.0003,0.001,0.003` | learning rates every network is tried at (validation only, on a tuning seed), comma separated; with one rate nothing is searched, every network trains at it |
 | `--no-tune` |  |  | no learning-rate search: each baseline keeps the rate of its design, yours the rate of the first baseline (or --lr) |
 | `--wd` |  |  | weight decay of every network (default: each baseline its own, yours the first baseline's) |
 | `--batch` |  |  | batch size of every network |
-| `--jobs` |  | `1` | trainings at the same time |
+| `--jobs` |  | `1` | trainings at the same time (a suite on a GPU: always one) |
+| `--tables` |  | `metric` | suite show \| export: one table per metric (a column per scene and condition), or one per scene (one of: metric, scene) |
 | `--run-name` |  |  | benchmark name (default: made from the settings, so the same command goes on) |
 
 ## `dlnet env`

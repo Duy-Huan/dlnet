@@ -163,6 +163,18 @@ def test_without_a_search_every_network_keeps_the_rate_of_its_recipe(bench):
     assert g["status"] == "done" and all(it["phase"] == "eval" for it in g["items"])
 
 
+@pytest.mark.parametrize(("lr", "mine", "how"), [(None, 0.003, "the only rate given"), (0.001, 0.001, "fixed (--lr)")])  # fmt: skip
+def test_one_rate_is_no_search_and_trains_nothing_to_choose_it(bench, lr, mine, how):
+    b, _root, _pkg = bench
+    g = _start(b, grid=(0.003,), lr=lr, name=f"one-{mine:g}", driver=False)
+    assert [n["lr"] for n in g["nets"][:2]] == [mine, 0.003]
+    assert [n["lr_how"] for n in g["nets"][:2]] == [how, "the only rate given"]
+    assert len(g["items"]) == 6 and {it["phase"] for it in g["items"]} == {"eval"}
+    assert g["lr_note"] == (f"no learning-rate search: yours was trained at {mine:g} and every baseline at 0.003, "
+                            "the rates given.")  # fmt: skip
+    b.cancel(g["id"])
+
+
 def test_a_stopped_benchmark_goes_on_where_it_was_in_a_new_process(ws):  # noqa: F811
     """The process ends while trainings run (here: its job queue is shut down); a new process given the
     same command finishes the benchmark without training a finished trial again."""
