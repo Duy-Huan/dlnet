@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -79,6 +80,123 @@ def _format_dataset_list(datasets: list[tuple[str, tuple[int, ...], np.dtype[Any
     return "\n".join(lines)
 
 
+_PRISMA_RE = re.compile(r"(?:^|/)PRS_L[^/]*_HCO(?:/|$)", re.IGNORECASE)
+
+
+def _is_prisma_hco(f: Any, key: str) -> bool:
+    """PRISMA HDF-EOS5 L1/L2D HCO cubes use documented (lines, bands, pixels) = (H, B, W) layout.
+
+    Reference: ASI PRISMA Products Specification Document, Section 7.2 (VNIR_Cube / SWIR_Cube).
+    """
+    if _PRISMA_RE.search(key):
+        return True
+    prod = str(f.attrs.get("Product_ID", "") or f.attrs.get("Product_Name", ""))
+    return "PRS_L" in prod.upper() and "HCO" in prod.upper()
+
+
+def _extract_wavelengths(
+    f: Any, key: str, n_bands: int, choices: dict[str, Any]
+) -> np.ndarray | None:
+    """Find a 1D wavelength vector (in nm) matching `n_bands` in HDF5 attributes or datasets."""
+    klow = key.lower()
+    attr_candidates: list[str] = []
+    if "vnir" in klow:
+        attr_candidates.append("List_Cw_Vnir")
+    elif "swir" in klow:
+        attr_candidates.append("List_Cw_Swir")
+    attr_candidates.extend(
+        ["List_Cw_Vnir", "List_Cw_Swir", "wavelengths", "wavelength", "Wavelengths"]
+    )
+
+    raw_wl: np.ndarray | None = None
+    for name in dict.fromkeys(attr_candidates):
+        if name in f.attrs:
+            vals = np.asarray(f.attrs[name], dtype=np.float64).ravel()
+            if len(vals) == n_bands:
+                raw_wl = vals
+                break
+            pos = vals[vals > 0]
+            if len(pos) == n_bands:
+                raw_wl = pos
+                break
+    if raw_wl is None:
+        # Check dataset attributes and 1D sibling/root datasets
+        ds = f[key]
+        for name in ("wavelengths", "wavelength", "Wavelengths", "wl"):
+            if name in ds.attrs:
+                vals = np.asarray(ds.attrs[name], dtype=np.float64).ravel()
+                if len(vals) == n_bands:
+                    raw_wl = vals
+                    break
+    if raw_wl is None:
+        for name, shape, dt in _list_numeric_datasets(f):
+            base = name.rsplit("/", 1)[-1].lower()
+            if (
+                len(shape) == 1
+                and shape[0] == n_bands
+                and dt.kind in "iuf"
+                and ("wavelength" in base or base in ("wl", "cw", "bands_nm"))
+            ):
+                raw_wl = np.asarray(f[name][...], dtype=np.float64)
+                break
+    if raw_wl is None or not np.isfinite(raw_wl).all() or len(raw_wl) != n_bands:
+        return None
+    # Convert micrometers to nanometers if all positive values are < 50
+    if float(np.max(raw_wl)) > 0 and float(np.max(raw_wl)) < 50.0:
+        raw_wl = raw_wl * 1000.0
+        choices["wavelengths"] = f"{n_bands} bands (converted um -> nm)"
+    else:
+        choices["wavelengths"] = f"{n_bands} bands (nm)"
+    return raw_wl.astype(np.float32)
+
+
+def _orient_cube(
+    arr: np.ndarray,
+    f: Any,
+    key: str,
+    options: dict[str, Any],
+    choices: dict[str, Any],
+    warnings_list: list[str],
+) -> np.ndarray:
+    """Move the band axis of a 3D cube to axis 2 `(H, W, B)` using `--band-axis` or known specs."""
+    req = options.get("band_axis")
+    if req is not None and str(req) != "auto":
+        try:
+            ax = int(str(req))
+        except ValueError:
+            raise CliError(
+                f"bad --band-axis {req!r}: expected auto, 0, 1 or 2", error_id="E-OPTION-VALUE"
+            ) from None
+        if ax not in (0, 1, 2):
+            raise CliError(
+                f"bad --band-axis {req!r}: expected auto, 0, 1 or 2", error_id="E-OPTION-VALUE"
+            )
+        if ax == 0:
+            choices["band_axis"] = f"0 (requested --band-axis 0: {arr.shape} -> (H, W, B))"
+            return np.transpose(arr, (1, 2, 0))
+        if ax == 1:
+            choices["band_axis"] = f"1 (requested --band-axis 1: {arr.shape} -> (H, W, B))"
+            return np.transpose(arr, (0, 2, 1))
+        choices["band_axis"] = f"2 (requested --band-axis 2: kept {arr.shape} as (H, W, B))"
+        return arr
+
+    if _is_prisma_hco(f, key):
+        choices["band_axis"] = (
+            f"1 (PRISMA HDF-EOS5 lines x bands x pixels: {arr.shape} -> "
+            f"({arr.shape[0]}, {arr.shape[2]}, {arr.shape[1]}))"
+        )
+        return np.transpose(arr, (0, 2, 1))
+
+    d0, d1, d2 = arr.shape
+    choices["band_axis"] = "2 (assumed H x W x B)"
+    if not (d0 == d1 and d2 != d0):
+        warnings_list.append(
+            f"assumed band axis 2 ({d0} x {d1} pixels, {d2} bands); "
+            "if bands are on another axis, pass --band-axis 0 or --band-axis 1"
+        )
+    return arr
+
+
 def _read_dataset(f: Any, key: str, is_mat73: bool, options: dict[str, Any]) -> np.ndarray:
     ds = f[key]
     shape = tuple(int(s) for s in ds.shape)
@@ -102,6 +220,9 @@ def read(path: Path, options: dict[str, Any], *, importer_name: str | None = Non
             f"{path.name}: cannot open as HDF5 ({e})", EXIT_DATA, error_id="E-DATA-UNUSABLE"
         ) from None
 
+    choices: dict[str, Any] = {}
+    warnings_list: list[str] = []
+    wl: np.ndarray | None = None
     with fh as f:
         datasets = _list_numeric_datasets(f)
         if not datasets:
@@ -134,7 +255,11 @@ def read(path: Path, options: dict[str, Any], *, importer_name: str | None = Non
                     EXIT_DATA,
                     error_id="E-OPTION-VALUE",
                 )
+        choices["key"] = key
         arr = _read_dataset(f, key, is_mat73, options)
+        if arr.ndim == 3:
+            arr = _orient_cube(arr, f, key, options, choices, warnings_list)
+            wl = _extract_wavelengths(f, key, int(arr.shape[2]), choices)
         gt_arr = None
         gt_key = options.get("gt_key")
         if gt_key is not None:
@@ -147,10 +272,8 @@ def read(path: Path, options: dict[str, Any], *, importer_name: str | None = Non
                 )
             gt_arr = _read_dataset(f, gt_key, is_mat73, options)
 
-    choices: dict[str, Any] = {"key": key}
     if is_mat73:
         choices["matlab_v73_transpose"] = True
-    warnings_list: list[str] = []
     if arr.dtype.kind == "f" and not np.isfinite(arr).all():
         n_bad = int((~np.isfinite(arr)).sum())
         warnings_list.append(f"{n_bad} non-finite value(s) replaced with 0.0")
@@ -192,13 +315,20 @@ def read(path: Path, options: dict[str, Any], *, importer_name: str | None = Non
             EXIT_DATA,
             error_id="E-DATA-SHAPE",
         )
+    if wl is not None:
+        arrays["wavelengths"] = wl
+    shape_summary = (
+        f"{arr.shape[0]} x {arr.shape[1]} pixels, {arr.shape[2]} bands ({arr.dtype}, key={key})"
+        if arr.ndim == 3
+        else f"{tuple(arr.shape)} {arr.dtype} (key={key})"
+    )
     return ImportResult(
         kind=kind,
         importer="hdf5",
         output_format="npz",
         arrays=arrays,
         n_samples=n_samples,
-        shape_summary=f"{tuple(arr.shape)} {arr.dtype} (key={key})",
+        shape_summary=shape_summary,
         value_range=value_range_of(arr),
         warnings=warnings_list,
         choices=choices,

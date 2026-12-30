@@ -421,6 +421,7 @@ def _load_and_profile(run: _Run) -> None:
     """Load the data, profile it and build the CV folds."""
     args, plugin = run.args, run.plugin
     run.data = prepare_data(plugin, args)
+    run.data.setdefault("data_path", str(args.data))
     data = run.data
     log(
         f"[load] task={data['task']} features={data['in_dim']} classes={data['out_dim']} seed={args.seed}"

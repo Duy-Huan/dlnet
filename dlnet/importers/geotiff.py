@@ -29,7 +29,12 @@ def sniff(path: Path) -> list[Guess]:
     ]
 
 
-def _normalize_cube(arr: np.ndarray, choices: dict[str, Any]) -> np.ndarray:
+def _normalize_cube(
+    arr: np.ndarray,
+    options: dict[str, Any],
+    choices: dict[str, Any],
+    warnings_list: list[str],
+) -> np.ndarray:
     """Turn a 3D TIFF array into `(H, W, B)` float32, stating the axis interpretation."""
     if arr.ndim == 2:
         raise CliError(
@@ -39,6 +44,27 @@ def _normalize_cube(arr: np.ndarray, choices: dict[str, Any]) -> np.ndarray:
             error_id="E-DATA-UNUSABLE",
         )
     if arr.ndim == 3:
+        req = options.get("band_axis")
+        if req is not None and str(req) != "auto":
+            try:
+                ax = int(str(req))
+            except ValueError:
+                raise CliError(
+                    f"bad --band-axis {req!r}: expected auto, 0, 1 or 2", error_id="E-OPTION-VALUE"
+                ) from None
+            if ax not in (0, 1, 2):
+                raise CliError(
+                    f"bad --band-axis {req!r}: expected auto, 0, 1 or 2", error_id="E-OPTION-VALUE"
+                )
+            if ax == 0:
+                choices["axes"] = f"transposed {arr.shape} (--band-axis 0) -> (H, W, B)"
+                arr = np.transpose(arr, (1, 2, 0))
+            elif ax == 1:
+                choices["axes"] = f"transposed {arr.shape} (--band-axis 1) -> (H, W, B)"
+                arr = np.transpose(arr, (0, 2, 1))
+            else:
+                choices["axes"] = f"kept {arr.shape} (--band-axis 2) as (H, W, B)"
+            return arr.astype(np.float32, copy=False)
         # GDAL / multi-page GeoTIFF convention is (B, H, W) when axis 0 is bands and axis 1,2 >= axis 0,
         # or (H, W, B) when planarconfig is chunky (channels last).
         d0, d1, d2 = arr.shape
@@ -47,6 +73,11 @@ def _normalize_cube(arr: np.ndarray, choices: dict[str, Any]) -> np.ndarray:
             arr = np.transpose(arr, (1, 2, 0))
         else:
             choices["axes"] = f"kept {arr.shape} as (H, W, B)"
+            if not (d0 == d1 and d2 != d0):
+                warnings_list.append(
+                    f"assumed band axis 2 ({d0} x {d1} pixels, {d2} bands); "
+                    "pass --band-axis 0 or --band-axis 1 if bands are on another axis"
+                )
         return arr.astype(np.float32, copy=False)
     raise CliError(
         f"TIFF has {arr.ndim} dimensions ({arr.shape}); expected a 3D multi-band cube or 4D image stack",
@@ -99,8 +130,8 @@ def read(path: Path, options: dict[str, Any], *, importer_name: str | None = Non
             extra_meta=extra_meta,
         )
 
-    cube = _normalize_cube(raw, choices)
     warnings_list: list[str] = []
+    cube = _normalize_cube(raw, options, choices, warnings_list)
     if not np.isfinite(cube).all():
         n_bad = int((~np.isfinite(cube)).sum())
         warnings_list.append(f"{n_bad} non-finite pixel(s) replaced with 0.0")
@@ -121,7 +152,7 @@ def read(path: Path, options: dict[str, Any], *, importer_name: str | None = Non
         output_format="npz",
         arrays=arrays,
         n_samples=1,
-        shape_summary=f"{tuple(cube.shape)} {cube.dtype}",
+        shape_summary=f"{cube.shape[0]} x {cube.shape[1]} pixels, {cube.shape[2]} bands ({cube.dtype})",
         value_range=value_range_of(cube),
         warnings=warnings_list,
         choices=choices,

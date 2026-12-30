@@ -37,7 +37,7 @@ def png_ihdr(path: Path) -> tuple[int, int, int, int, int] | None:
 
 
 def image_header_shape(path: Path) -> tuple[int, int, int] | None:
-    """Cheap (H, W, C) from image headers without decoding pixels."""
+    """Cheap (H, W, C) from image headers without decoding pixels (respects EXIF orientation)."""
     if path.suffix.lower() == ".png":
         ihdr = png_ihdr(path)
         if ihdr is not None:
@@ -50,6 +50,9 @@ def image_header_shape(path: Path) -> tuple[int, int, int] | None:
         try:
             with Image.open(path) as im:
                 w, h = im.size
+                orient = im.getexif().get(274, 1)
+                if orient in (5, 6, 7, 8):
+                    w, h = h, w
                 c = len(im.getbands())
                 return h, w, c
         except OSError:
@@ -146,11 +149,16 @@ def read_png(path: Path, *, options: dict[str, Any] | None = None) -> np.ndarray
     return pixels.reshape(h, w, ch)
 
 
-def read_image(path: Path, *, options: dict[str, Any] | None = None) -> np.ndarray:
+def read_image(
+    path: Path,
+    *,
+    options: dict[str, Any] | None = None,
+    exif_stats: dict[str, int] | None = None,
+) -> np.ndarray:
     """Read an image to a uint8 numpy array `(H, W)` or `(H, W, C)`.
 
     8-bit grey/RGB/RGBA PNG files are decoded directly without Pillow; other PNG variants and
-    other formats (JPEG, BMP, WebP, TIFF) import Pillow lazily.
+    other formats (JPEG, BMP, WebP, TIFF) import Pillow lazily and apply EXIF orientation.
     """
     if path.suffix.lower() == ".png":
         try:
@@ -160,8 +168,17 @@ def read_image(path: Path, *, options: dict[str, Any] | None = None) -> np.ndarr
     pil_img = _deps.require("PIL.Image", "Pillow", f"reading {path.suffix or 'image'} files")
     with pil_img.open(path) as im:
         w, h = im.size
+        orient = im.getexif().get(274, 1)
+        if orient in (5, 6, 7, 8):
+            w, h = h, w
         c = len(im.getbands())
         check_ram(w * h * max(c, 1) * 4, options, what=f"image {path.name} ({h}x{w})")
+        if orient in (2, 3, 4, 5, 6, 7, 8):
+            from PIL import ImageOps
+
+            im = ImageOps.exif_transpose(im)
+            if exif_stats is not None:
+                exif_stats["rotated"] = exif_stats.get("rotated", 0) + 1
         arr = np.asarray(im)
     if arr.dtype != np.uint8:
         arr = arr.astype(np.float32)

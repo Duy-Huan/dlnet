@@ -167,10 +167,18 @@ print("cube", cube.shape, "| classes", len(np.unique(gt[gt > 0])),
 # 2. Data: the same columns, split and scaling as the search (the package's core.py)
 DATA, TARGET = {data!r}, {target!r}
 p = use(BASELINES[0])
-X, y, cols = p.core.load_csv(DATA, TARGET)
-data = p.core.prepare(X, y, p.cfg["task"], seed=p.cfg["split_seed"])
-data["preprocess"].update(columns=cols, target=TARGET)
-print("rows", len(y), "| features", data["in_dim"], "| train / val / test:", len(data["ytr"]), len(data["yva"]), len(data["yte"]))
+dc = p.cfg.get("data") or {{}}
+if dc.get("time_column"):
+    _tt = importlib.import_module("tabular_time")
+    data = _tt.prepare_time_ordered(
+        DATA, TARGET or dc.get("target"), dc["time_column"], p.cfg["task"],
+        seed=p.cfg["split_seed"], date_format=dc.get("date_format", "auto"), core_mod=p.core,
+    )
+else:
+    X, y, cols = p.core.load_csv(DATA, TARGET)
+    data = p.core.prepare(X, y, p.cfg["task"], seed=p.cfg["split_seed"])
+    data["preprocess"].update(columns=cols, target=TARGET)
+print("rows", len(data["ytr"]) + len(data["yva"]) + len(data["yte"]), "| features", data["in_dim"], "| train / val / test:", len(data["ytr"]), len(data["yva"]), len(data["yte"]))
 """,
     "arrays": """
 # 2. Data: the same arrays, split and normalisation as the search (the package's array_data.py)

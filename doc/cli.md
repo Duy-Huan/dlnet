@@ -68,9 +68,12 @@ read folders of images, masks, WAV audio, Excel, Parquet, text/time-series CSV, 
 | `--text-col` |  |  | free-text column name for text CSV import |
 | `--document-col` |  |  | document id column for text CSV import (keeps documents whole) |
 | `--time` |  |  | date/time column name for forecasting CSV import |
+| `--date-format` |  | `auto` | date order for --time: auto (infer from column), dmy (day/month/year), mdy (month/day/year), ymd, or a strftime pattern |
 | `--series` |  |  | series identifier column for multi-series forecasting CSV (e.g. store) |
 | `--sheet` |  |  | Excel sheet name or 0-based index |
 | `--key` |  |  | dataset path inside HDF5 / HE5 / MATLAB 7.3 files |
+| `--band-axis` |  | `auto` | spectral band axis of a 3D HDF5 / GeoTIFF cube (auto detects PRISMA and GeoTIFF) (one of: auto, 0, 1, 2) |
+| `--only` |  |  | for pre-split image folders (train/val/test), import only these split subfolder(s), comma-separated (e.g. --only train or --only train,val) |
 | `--gt` |  |  | ground-truth file for ENVI / GeoTIFF / HDF5 hyperspectral cubes |
 | `--gt-key` |  |  | ground-truth dataset path inside HDF5 / MATLAB 7.3 files |
 | `--size` |  |  | target image HxW (e.g. 64x64) or volume DxHxW (e.g. 32x32x32) |
@@ -805,6 +808,7 @@ propose Top-K deep learning baselines for a dataset
 | `-t`, `--target` |  |  | [tabular] target column (the label) |
 | `--task` |  | `auto` | [tabular] task kind (auto: from the label column); [hsi_sr] `fusion`: LR-HSI + simulated HR-MSI (one of: auto, classification, regression, multilabel, fusion) |
 | `--time` |  |  | [tabular] date/time column: sort oldest-to-newest and split 60/20/20 in time order (no future leakage); [forecasting] date/time column for CSV import |
+| `--date-format` |  | `auto` | [tabular/forecasting] date order for --time: auto (infer from column), dmy (day/month/year), mdy (month/day/year), ymd, or a strftime pattern |
 | `--gt` |  |  | [hsi] ground-truth file (omit if inside --data) |
 | `--cube-key` |  |  | [hsi] array name of the cube |
 | `--gt-key` |  |  | [hsi] array name of the ground truth |
@@ -889,6 +893,7 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `-t`, `--target` |  |  | [tabular] target column (the label) |
 | `--task` |  | `auto` | [tabular] task kind (auto: from the label column); [hsi_sr] `fusion`: LR-HSI + simulated HR-MSI (one of: auto, classification, regression, multilabel, fusion) |
 | `--time` |  |  | [tabular] date/time column: sort oldest-to-newest and split 60/20/20 in time order (no future leakage); [forecasting] date/time column for CSV import |
+| `--date-format` |  | `auto` | [tabular/forecasting] date order for --time: auto (infer from column), dmy (day/month/year), mdy (month/day/year), ymd, or a strftime pattern |
 | `--gt` |  |  | [hsi] ground-truth file (omit if inside --data) |
 | `--cube-key` |  |  | [hsi] array name of the cube |
 | `--gt-key` |  |  | [hsi] array name of the ground truth |

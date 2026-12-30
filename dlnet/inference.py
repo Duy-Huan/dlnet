@@ -111,10 +111,21 @@ def prepare_input(meta, cfg, path, msi=None):
     if msi and not (t == "hsi_sr" and pre.get("fusion")):
         raise SystemExit("--msi is only for fusion packages (trained with --task fusion)")
     if t == "table":
-        import core
+        try:
+            from . import core
+        except ImportError:
+            import core  # type: ignore[no-redef]
 
         try:
-            X = core.load_features(path, pre["columns"], pre.get("target"))
+            if pre.get("time_column"):
+                try:
+                    from . import tabular_time
+                except ImportError:
+                    import tabular_time  # type: ignore[no-redef]
+
+                X = tabular_time.load_features_time(path, pre, core)
+            else:
+                X = core.load_features(path, pre["columns"], pre.get("target"))
         except ValueError as e:  # not a table: a binary file, an empty one, another encoding
             raise SystemExit(str(e) if str(path) in str(e) else f"{path}: {e}") from None
         if not len(X):

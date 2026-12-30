@@ -240,27 +240,41 @@ def read(path: Path, options: dict[str, Any], *, importer_name: str | None = Non
     extra_meta: dict[str, Any] = {}
     if valid_mask is not None:
         arrays["valid_mask"] = valid_mask
+    choices: dict[str, Any] = {
+        "interleave": str(meta.get("interleave", "bsq")).lower(),
+        "data_type": int(meta["data type"]),
+        "byte_order": int(meta.get("byte order", 0)),
+        "header_offset": int(meta.get("header offset", 0)),
+    }
     if isinstance(meta.get("wavelength"), list) and len(meta["wavelength"]) == cube.shape[2]:
-        arrays["wavelengths"] = np.array(meta["wavelength"], dtype=np.float32)
+        wl = np.array(meta["wavelength"], dtype=np.float32)
+        units = str(meta.get("wavelength units", "")).lower()
+        if (
+            "micro" in units
+            or "um" in units
+            or (float(np.max(wl)) > 0 and float(np.max(wl)) < 50.0)
+        ):
+            wl = wl * 1000.0
+            choices["wavelengths"] = f"{len(wl)} bands (converted um -> nm)"
+        else:
+            choices["wavelengths"] = f"{len(wl)} bands (nm)"
+        arrays["wavelengths"] = wl
     if gt_opt:
         gt_path = Path(str(gt_opt))
         if not gt_path.is_file():
             raise CliError(f"--gt {gt_opt!r}: file not found", error_id="E-DATA-MISSING")
         extra_meta["gt_file"] = str(gt_path)
         source_files.append(gt_path)
-    choices = {
-        "interleave": str(meta.get("interleave", "bsq")).lower(),
-        "data_type": int(meta["data type"]),
-        "byte_order": int(meta.get("byte order", 0)),
-        "header_offset": int(meta.get("header offset", 0)),
-    }
     return ImportResult(
         kind=kind,
         importer="envi",
         output_format="npz",
         arrays=arrays,
         n_samples=1,
-        shape_summary=f"{tuple(cube.shape)} {cube.dtype} ({choices['interleave']})",
+        shape_summary=(
+            f"{cube.shape[0]} x {cube.shape[1]} pixels, {cube.shape[2]} bands "
+            f"({cube.dtype}, {choices['interleave']})"
+        ),
         value_range=value_range_of(cube),
         warnings=warnings_list,
         choices=choices,

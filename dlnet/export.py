@@ -509,6 +509,7 @@ def _report_of(i, r, cfg, arch, hp, data, model_note, nov=None) -> str:
     if r["n_seeds"] < 2:
         caveats += ("- **Caveat: single seed.** One run: the +/- is only the validation sampling "
                     "error; the seed-to-seed spread is unknown and can be several times larger.\n")  # fmt: skip
+    data_line = f"- data for train.py: `{data['data_path']}`\n" if data.get("data_path") else ""
     return (
         f"# top{i}: {cfg['family']}  {r['roles']}\n\n{caveats}"
         f"- Config: `{arch}`\n- Origin: {cfg.get('origin', 'legacy family')}\n- Params: {cfg['params']:,}\n"
@@ -523,6 +524,7 @@ def _report_of(i, r, cfg, arch, hp, data, model_note, nov=None) -> str:
         f"{_hp_note(hp)}\n"
         f"{_budget_line(r, hp['epochs'])}"
         f"- Model file: {model_note}\n"
+        f"{data_line}"
         f"- Search time spent on this candidate: {r['train_seconds']}s\n"
         f"- Indistinguishable-group id: {r['group']} (same id = difference within run-to-run noise)\n\n"
         f"Short search budget only. Re-train with the full recipe (see `python train.py -h`); "
@@ -735,6 +737,10 @@ def _splits_md(rows, ref_rows, v) -> list:
 
 def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
     md = [f"# Leaderboard ({task}, primary metric = {data['primary']}, higher is better)\n"]
+    time_col = (data.get("preprocess") or {}).get("time_column")
+    if data.get("data_path"):
+        extra = f" (time-ordered split on `{time_col}`)" if time_col else ""
+        md.append(f"data for train.py: `{data['data_path']}`{extra}\n")
     warns = (extras or {}).get("warnings") or []
     if warns:
         md.append("**Warnings**\n")

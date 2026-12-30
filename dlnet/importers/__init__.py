@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -44,6 +43,7 @@ _MODULES = (images, audio, tables, envi, geotiff, hdf5, nifti)
 
 _IMPORTER_DISPATCH: dict[str, Any] = {
     "image_folders": images,
+    "image_split_folders": images,
     "image_masks": images,
     "image_unlabelled": images,
     "image_csv": images,
@@ -64,7 +64,7 @@ _IMPORTER_DISPATCH: dict[str, Any] = {
 }
 
 _KIND_TO_IMPORTERS: dict[str, tuple[str, ...]] = {
-    "image_classification": ("image_folders", "image_csv"),
+    "image_classification": ("image_split_folders", "image_folders", "image_csv"),
     "image_segmentation": ("image_masks",),
     "image_reconstruction": ("image_unlabelled", "geotiff", "hdf5"),
     "audio": ("audio_wav",),
@@ -291,6 +291,33 @@ def format_summary(
 # ------------------------------------------------------------------ shared auto-import resolver
 
 
+def _ensure_private_dir(base: Path, target: Path) -> Path:
+    """Create `target` under `base` with mode 0700, refusing any symlink along the chain."""
+    cur = base
+    rel_parts = target.relative_to(base).parts
+    for part in ("", *rel_parts):
+        if part:
+            cur = cur / part
+        if cur.is_symlink():
+            raise CliError(
+                f"refused symlink cache directory {cur}", EXIT_DATA, error_id="E-PATH-REFUSED"
+            )
+        if not cur.exists():
+            cur.mkdir(mode=0o700, parents=True, exist_ok=True)
+            os.chmod(cur, 0o700)
+    os.chmod(target, 0o700)
+    return target
+
+
+def _user_cache_dir() -> Path:
+    env_cache = os.environ.get("DLNET_CACHE_DIR")
+    if env_cache:
+        base = Path(env_cache).expanduser()
+        return _ensure_private_dir(base, base / "imported")
+    base = Path.home() / ".dlnet"
+    return _ensure_private_dir(base, base / "cache" / "imported")
+
+
 def _cache_dir(workspace: str | Path | None) -> Path:
     if workspace is not None:
         return Path(workspace).expanduser().resolve() / "data" / "imported"
@@ -300,7 +327,7 @@ def _cache_dir(workspace: str | Path | None) -> Path:
     cwd = Path.cwd()
     if (cwd / "data").is_dir() or (cwd / "runs").is_dir():
         return cwd / "data" / "imported"
-    return Path(tempfile.gettempdir()) / "dlnet-imported"
+    return _user_cache_dir()
 
 
 def _needs_import(path: Path, plugin: str) -> tuple[bool, str | None]:
@@ -344,9 +371,12 @@ _RESOLVE_OPT_KEYS = frozenset(
         "text_col",
         "document_col",
         "time",
+        "date_format",
         "series",
         "sheet",
         "key",
+        "band_axis",
+        "only",
         "gt",
         "gt_key",
         "size",
@@ -385,12 +415,24 @@ def resolve_data(
             f"{path!r}: path is outside the workspace", EXIT_DATA, error_id="E-PATH-REFUSED"
         )
 
-    opts = {k: v for k, v in (options or {}).items() if k in _RESOLVE_OPT_KEYS and v is not None}
+    opts = {
+        k: v
+        for k, v in (options or {}).items()
+        if k in _RESOLVE_OPT_KEYS
+        and v is not None
+        and not (k in ("date_format", "band_axis") and v == "auto")
+    }
     if target is not None:
         opts.setdefault("target", target)
     fp = source_fingerprint(p, as_kind, opts, workspace_root=ws_root)
     slug = re.sub(r"[^A-Za-z0-9._-]", "_", p.stem or p.name)[:40] or "data"
     cache = _cache_dir(ws_root)
+
+    auto_text_csv = plugin == "auto" and p.suffix.lower() in (".csv", ".tsv") and as_kind == "text"
+    auto_text_line = (
+        f"[import] read CSV {p.name} as text (detected free-text column); "
+        "pass --plugin tabular for the old table reading"
+    )
 
     # Check both possible output suffixes (.npz / .csv) for an existing up-to-date cached import
     for ext in (".npz", ".csv"):
@@ -403,13 +445,19 @@ def resolve_data(
                 meta = None
             if isinstance(meta, dict) and meta.get("fingerprint") == fp:
                 kind = str(meta.get("kind") or plugin)
-                lines = (
+                lines_list = [
                     f"[import] reused {cand} (source {p.name} unchanged; origin {orig.name})",
-                    f"[import] kind={kind}, samples={meta.get('n_samples')}, shape={meta.get('shape_summary')}",
-                )
+                    f"[import] kind={kind}, samples={meta.get('n_samples')}, shape={meta.get('shape_summary')}; data for train.py: {cand}",
+                ]
+                if auto_text_csv:
+                    lines_list.append(auto_text_line)
+                lines = tuple(lines_list)
                 if log_fn:
                     for ln in lines:
                         log_fn(ln)
+                warns = list(meta.get("warnings") or [])
+                if auto_text_csv:
+                    warns.append(auto_text_line)
                 return ResolvedData(
                     path=cand,
                     plugin=kind if plugin == "auto" else plugin,
@@ -418,7 +466,7 @@ def resolve_data(
                     origin=orig,
                     summary_lines=lines,
                     target=target if ext == ".csv" else None,
-                    warnings=list(meta.get("warnings") or []),
+                    warnings=warns,
                 )
 
     if not allow_slow and _is_large_source(p, ws_root):
@@ -438,13 +486,19 @@ def resolve_data(
         p, as_kind=as_kind, out=dest, check=False, options=opts, workspace_root=ws_root
     )
     assert out_path is not None and orig_path is not None
-    lines = (
+    lines_list = [
         f"[import] imported {p} -> {out_path} (origin {orig_path.name})",
-        f"[import] kind={result.kind}, samples={result.n_samples}, shape={result.shape_summary}",
-    )
+        f"[import] kind={result.kind}, samples={result.n_samples}, shape={result.shape_summary}; data for train.py: {out_path}",
+    ]
+    if auto_text_csv:
+        lines_list.append(auto_text_line)
+    lines = tuple(lines_list)
     if log_fn:
         for ln in lines:
             log_fn(ln)
+    warns = list(result.warnings)
+    if auto_text_csv:
+        warns.append(auto_text_line)
     return ResolvedData(
         path=out_path,
         plugin=result.kind if plugin == "auto" else plugin,
@@ -453,7 +507,7 @@ def resolve_data(
         origin=orig_path,
         summary_lines=lines,
         target=target if out_path.suffix == ".csv" else None,
-        warnings=list(result.warnings),
+        warnings=warns,
     )
 
 
@@ -468,6 +522,7 @@ def resolve_args(
     opts: dict[str, Any] = {}
     for attr, opt_key in (
         ("time", "time"),
+        ("date_format", "date_format"),
         ("series", "series"),
         ("gt", "gt"),
         ("cube_key", "key"),

@@ -320,7 +320,7 @@ def test_geotiff_and_hdf5_all_branches(tmp_path):
             geotiff.read(bad, {})
         # 5D TIFF refused
         with pytest.raises(CliError, match="5 dimensions"):
-            geotiff._normalize_cube(np.zeros((1, 2, 3, 4, 5)), {})
+            geotiff._normalize_cube(np.zeros((1, 2, 3, 4, 5)), {}, {}, [])
 
     assert hdf5.is_hdf5_file(tmp_path) is False
     if _deps.has("h5py"):
@@ -562,10 +562,11 @@ def test_images_nifti_tables_and_registry_branches(tmp_path, monkeypatch):
     txt = importers.format_summary(Path("src"), big_res, Path("x.npz"), Path("x.npz.origin.json"))
     assert "3 more" in txt and "2 more" in txt and "Warning: careful" in txt
 
-    # _cache_dir with cwd workspace vs non-workspace tempdir
+    # _cache_dir with cwd workspace vs per-user cache
     monkeypatch.delenv("DLNET_WORKSPACE", raising=False)
+    monkeypatch.setenv("DLNET_CACHE_DIR", str(tmp_path / "user_cache"))
     monkeypatch.chdir(tmp_path)
-    assert "dlnet-imported" in str(importers._cache_dir(None))
+    assert importers._cache_dir(None) == tmp_path / "user_cache" / "imported"
     (tmp_path / "data").mkdir(exist_ok=True)
     assert importers._cache_dir(None) == tmp_path / "data" / "imported"
 
@@ -587,8 +588,7 @@ def test_images_nifti_tables_and_registry_branches(tmp_path, monkeypatch):
         plugins.get_plugin("tabular").prepare(a_badt)
 
 
-def test_close_final_branches_for_100_percent(tmp_path, monkeypatch):
-    # base.py: /proc/meminfo without MemAvailable + next_command_for without optional extras
+def test_base_meminfo_fallback_and_plain_next_commands(monkeypatch):
     orig_read_text = Path.read_text
     monkeypatch.setattr(
         Path,
@@ -604,7 +604,8 @@ def test_close_final_branches_for_100_percent(tmp_path, monkeypatch):
     assert "--time" not in base.next_command_for("tabular", Path("a.csv"), {})
     assert "--gt" not in base.next_command_for("hsi", Path("a.npz"), {})
 
-    # audio.py: decode error skipped & all-unreadable raises
+
+def test_audio_unreadable_pcm_decodes_raise_clear_error(tmp_path, monkeypatch):
     wd = tmp_path / "wav_fail"
     _write_wav(wd / "a" / "x.wav", np.zeros(200, dtype=np.float32), 8000, 2)
     _write_wav(wd / "b" / "y.wav", np.zeros(200, dtype=np.float32), 8000, 2)
@@ -612,7 +613,8 @@ def test_close_final_branches_for_100_percent(tmp_path, monkeypatch):
     with pytest.raises(CliError, match="no readable WAV"):
         audio.read(wd, {})
 
-    # envi.py: multi-line braced header, OSError in _is_envi_hdr, .dat without .hdr
+
+def test_envi_multiline_header_missing_pair_and_unreadable_bytes(tmp_path, monkeypatch):
     meta_ml = envi.parse_header("ENVI\nwavelength = {\n  400,\n  500\n}\n")
     assert meta_ml["wavelength"] == [400.0, 500.0]
     lonely = tmp_path / "lonely.dat"
@@ -632,51 +634,65 @@ def test_close_final_branches_for_100_percent(tmp_path, monkeypatch):
     assert hdf5.is_hdf5_file(fake_hdr) is False
     monkeypatch.setattr(Path, "read_bytes", orig_read_bytes)
 
-    # geotiff.py: empty series, geotiff_metadata truthy, RAM error inside context
-    if _deps.has("tifffile"):
-        import tifffile
 
-        t_ok = tmp_path / "g.tif"
-        tifffile.imwrite(t_ok, np.zeros((3, 8, 8), dtype=np.float32))
-        with pytest.raises(CliError, match="RAM"):
-            geotiff.read(t_ok, {"max_bytes": 10})
-
-        class _FakeTiff:
-            def __init__(self, series, meta):
-                self.series = series
-                self.geotiff_metadata = meta
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *a):
-                return False
-
-        monkeypatch.setattr(tifffile, "TiffFile", lambda p: _FakeTiff([], None))
-        with pytest.raises(CliError, match="no image pages"):
+def test_geotiff_empty_series_ram_limit_and_geotiff_metadata(tmp_path, monkeypatch):
+    t_ok = tmp_path / "g.tif"
+    if not _deps.has("tifffile"):
+        t_ok.write_bytes(b"II*\x00")
+        with pytest.raises(CliError, match="tifffile"):
             geotiff.read(t_ok, {})
+        return
+    import tifffile
 
-        class _FakeSeries:
-            shape = (3, 8, 8)
-            dtype = np.float32
+    tifffile.imwrite(t_ok, np.zeros((3, 8, 8), dtype=np.float32))
+    with pytest.raises(CliError, match="RAM"):
+        geotiff.read(t_ok, {"max_bytes": 10})
 
-            def asarray(self):
-                return np.zeros((3, 8, 8), dtype=np.float32)
+    class _FakeTiff:
+        def __init__(self, series, meta):
+            self.series = series
+            self.geotiff_metadata = meta
 
-        monkeypatch.setattr(tifffile, "TiffFile", lambda p: _FakeTiff([_FakeSeries()], {"geo": 1}))
-        rg = geotiff.read(t_ok, {})
-        assert rg.extra_meta.get("geotiff") is True
+        def __enter__(self):
+            return self
 
-    # hdf5.py: as_kind="hsi" without gt_key or gt
-    if _deps.has("h5py"):
-        import h5py
+        def __exit__(self, *a):
+            return False
 
-        hf = tmp_path / "one.h5"
-        with h5py.File(hf, "w") as f:
-            f.create_dataset("c", data=np.zeros((4, 4, 3), dtype=np.float32))
-        assert hdf5.read(hf, {"as_kind": "hsi"}).kind == "hsi"
+    monkeypatch.setattr(tifffile, "TiffFile", lambda p: _FakeTiff([], None))
+    with pytest.raises(CliError, match="no image pages"):
+        geotiff.read(t_ok, {})
 
-    # images.py: empty mask pair dir in sniff, header-none fallback, all corrupt, all masks corrupt, no csv, no matched rows
+    class _FakeSeries:
+        shape = (3, 8, 8)
+        dtype = np.float32
+
+        def asarray(self):
+            return np.zeros((3, 8, 8), dtype=np.float32)
+
+    monkeypatch.setattr(tifffile, "TiffFile", lambda p: _FakeTiff([_FakeSeries()], {"geo": 1}))
+    rg = geotiff.read(t_ok, {})
+    assert rg.extra_meta.get("geotiff") is True
+    assert rg.shape_summary == "8 x 8 pixels, 3 bands (float32)"
+
+
+def test_hdf5_explicit_hsi_kind_without_ground_truth(tmp_path):
+    hf = tmp_path / "one.h5"
+    if not _deps.has("h5py"):
+        hf.write_bytes(hdf5.HDF5_MAGIC + b"\x00" * 16)
+        with pytest.raises(CliError, match="h5py"):
+            hdf5.read(hf, {"as_kind": "hsi"})
+        return
+    import h5py
+
+    with h5py.File(hf, "w") as f:
+        f.create_dataset("c", data=np.zeros((4, 4, 3), dtype=np.float32))
+    res = hdf5.read(hf, {"as_kind": "hsi"})
+    assert res.kind == "hsi"
+    assert res.arrays["cube"].shape == (4, 4, 3)
+
+
+def test_images_empty_dirs_missing_header_and_all_corrupt_refusals(tmp_path, monkeypatch):
     ep = tmp_path / "ep"
     (ep / "images").mkdir(parents=True)
     (ep / "masks").mkdir(parents=True)
@@ -687,8 +703,9 @@ def test_close_final_branches_for_100_percent(tmp_path, monkeypatch):
     un = tmp_path / "un_hdr"
     _write_png_8bit(un / "a.png", np.zeros((8, 8, 3), dtype=np.uint8))
     monkeypatch.setattr(images, "image_header_shape", lambda _p: None)
-    assert images.read(un, {}, importer_name="image_unlabelled").n_samples == 1
-    (un / "bad1.png").write_bytes(b"xx")
+    res_un = images.read(un, {}, importer_name="image_unlabelled")
+    assert res_un.n_samples == 1 and res_un.arrays["X"].shape == (1, 8, 8, 3)
+
     bad_only = tmp_path / "bad_only"
     bad_only.mkdir()
     (bad_only / "b.png").write_bytes(b"xx")
@@ -702,75 +719,77 @@ def test_close_final_branches_for_100_percent(tmp_path, monkeypatch):
     with pytest.raises(CliError, match="no readable image\\+mask"):
         images.read(all_bad_m, {}, importer_name="image_masks")
 
+
+def test_images_csv_empty_matches_and_nonfinite_numeric_labels(tmp_path):
     ic_empty = tmp_path / "ice"
     _write_png_8bit(ic_empty / "a.png", np.zeros((8, 8, 3), dtype=np.uint8))
     (ic_empty / "m.csv").write_text("file,y\na.png,\n")
     with pytest.raises(CliError, match="no rows matched"):
         images.read(ic_empty, {}, importer_name="image_csv")
-    # Mixed object values where float() fails on second entry
-    (ic_empty / "m.csv").write_text("file,y\na.png,1\na.png,two\n")
-    # Also test string numeric target in non-string mixed list by passing directly via CSV with inf
     (ic_empty / "m.csv").write_text("file,y\na.png,inf\n")
     assert images.read(ic_empty, {}, importer_name="image_csv").classes == {"inf": 1}
 
-    # nifti.py: 3D zoom, 4D with c=1 squeezed, 0 headers, get_fdata failure, NIfTI+CSV errors, <2 classes
-    if _deps.has("nibabel"):
-        import nibabel as nib
 
-        n3 = tmp_path / "n3"
+def test_nifti_zoom_channel_squeeze_and_corrupt_volume_errors(tmp_path, monkeypatch):
+    n3 = tmp_path / "n3"
+    if not _deps.has("nibabel"):
         for cls in ("a", "b"):
             (n3 / cls).mkdir(parents=True)
-        nib.save(
-            nib.Nifti1Image(np.ones((6, 6, 6), dtype=np.float32), np.eye(4)), n3 / "a" / "v1.nii"
-        )
-        nib.save(
-            nib.Nifti1Image(np.ones((4, 4, 4, 1), dtype=np.float32), np.eye(4)), n3 / "b" / "v2.nii"
-        )
-        r3 = nifti.read(
-            n3, {"size": "4x4x4", "resize_mode": "resize"}, importer_name="nifti_folders"
-        )
-        assert r3.arrays["vol"].shape == (2, 4, 4, 4)
-
-        n_bad = tmp_path / "n_bad"
-        (n_bad / "a").mkdir(parents=True)
-        (n_bad / "b").mkdir(parents=True)
-        (n_bad / "a" / "x.nii").write_bytes(b"bad")
-        (n_bad / "b" / "y.nii").write_bytes(b"bad")
-        with pytest.raises(CliError, match="no readable NIfTI headers|no readable NIfTI"):
-            nifti.read(n_bad, {}, importer_name="nifti_folders")
-
-        n_one = tmp_path / "n_one"
-        (n_one / "only").mkdir(parents=True)
-        nib.save(
-            nib.Nifti1Image(np.ones((4, 4, 4), dtype=np.float32), np.eye(4)),
-            n_one / "only" / "v.nii",
-        )
-        with pytest.raises(CliError, match="at least 2"):
-            nifti.read(n_one, {}, importer_name="nifti_folders")
-
-        nc = tmp_path / "nc_err"
-        nc.mkdir()
-        nib.save(nib.Nifti1Image(np.ones((4, 4, 4), dtype=np.float32), np.eye(4)), nc / "v1.nii")
-        (nc / "l.csv").write_text("file,label\nv1.nii,a\nv1.nii,\nmissing.nii,b\n")
-        assert nifti.read(nc, {}, importer_name="nifti_csv").n_samples == 1
-        with pytest.raises(CliError, match="not in"):
-            nifti.read(nc, {"target": "nope"}, importer_name="nifti_csv")
-
-        orig_load = nib.load
-
-        class _FailData:
-            def __init__(self, real):
-                self.header = real.header
-
-            def get_fdata(self, **kw):
-                raise RuntimeError("corrupt payload")
-
-        monkeypatch.setattr(nib, "load", lambda p: _FailData(orig_load(p)))
-        with pytest.raises(CliError, match="no readable NIfTI"):
+            (n3 / cls / "v.nii").write_bytes(b"\x00" * 16)
+        with pytest.raises(CliError, match="nibabel"):
             nifti.read(n3, {}, importer_name="nifti_folders")
-        monkeypatch.setattr(nib, "load", orig_load)
+        return
+    import nibabel as nib
 
-    # tables.py: all remaining branches
+    for cls in ("a", "b"):
+        (n3 / cls).mkdir(parents=True)
+    nib.save(nib.Nifti1Image(np.ones((6, 6, 6), dtype=np.float32), np.eye(4)), n3 / "a" / "v1.nii")
+    nib.save(
+        nib.Nifti1Image(np.ones((4, 4, 4, 1), dtype=np.float32), np.eye(4)), n3 / "b" / "v2.nii"
+    )
+    r3 = nifti.read(n3, {"size": "4x4x4", "resize_mode": "resize"}, importer_name="nifti_folders")
+    assert r3.arrays["vol"].shape == (2, 4, 4, 4)
+
+    n_bad = tmp_path / "n_bad"
+    (n_bad / "a").mkdir(parents=True)
+    (n_bad / "b").mkdir(parents=True)
+    (n_bad / "a" / "x.nii").write_bytes(b"bad")
+    (n_bad / "b" / "y.nii").write_bytes(b"bad")
+    with pytest.raises(CliError, match="no readable NIfTI headers|no readable NIfTI"):
+        nifti.read(n_bad, {}, importer_name="nifti_folders")
+
+    n_one = tmp_path / "n_one"
+    (n_one / "only").mkdir(parents=True)
+    nib.save(
+        nib.Nifti1Image(np.ones((4, 4, 4), dtype=np.float32), np.eye(4)), n_one / "only" / "v.nii"
+    )
+    with pytest.raises(CliError, match="at least 2"):
+        nifti.read(n_one, {}, importer_name="nifti_folders")
+
+    nc = tmp_path / "nc_err"
+    nc.mkdir()
+    nib.save(nib.Nifti1Image(np.ones((4, 4, 4), dtype=np.float32), np.eye(4)), nc / "v1.nii")
+    (nc / "l.csv").write_text("file,label\nv1.nii,a\nv1.nii,\nmissing.nii,b\n")
+    assert nifti.read(nc, {}, importer_name="nifti_csv").n_samples == 1
+    with pytest.raises(CliError, match="not in"):
+        nifti.read(nc, {"target": "nope"}, importer_name="nifti_csv")
+
+    orig_load = nib.load
+
+    class _FailData:
+        def __init__(self, real):
+            self.header = real.header
+
+        def get_fdata(self, **kw):
+            raise RuntimeError("corrupt payload")
+
+    monkeypatch.setattr(nib, "load", lambda p: _FailData(orig_load(p)))
+    with pytest.raises(CliError, match="no readable NIfTI"):
+        nifti.read(n3, {}, importer_name="nifti_folders")
+    monkeypatch.setattr(nib, "load", orig_load)
+
+
+def test_tables_date_detection_forecast_and_text_edge_cases(tmp_path):
     assert tables.detect_date_columns(pd.DataFrame({"d": pd.to_datetime(["2025-01-01"] * 4)})) == []
     assert (
         tables.detect_date_columns(pd.DataFrame({"d": ["9999-99-99", "9999-98-99", "9999-97-99"]}))
@@ -784,7 +803,7 @@ def test_close_final_branches_for_100_percent(tmp_path, monkeypatch):
     one_col = tmp_path / "one.csv"
     one_col.write_text("only\na\nb\nc\n")
     assert tables.sniff(one_col) == []
-    # Two text cols, 0 non-text cols
+
     two_txt = tmp_path / "two_txt.csv"
     two_txt.write_text(
         "t1,t2\n"
@@ -795,13 +814,13 @@ def test_close_final_branches_for_100_percent(tmp_path, monkeypatch):
         + "\n"
     )
     assert tables.sniff(two_txt)
-    # Date col + no numeric col
+
     date_only = tmp_path / "date_only.csv"
     date_only.write_text("d,cat\n2025-01-01,a\n2025-01-02,b\n2025-01-03,c\n")
     assert tables.sniff(date_only) == []
     with pytest.raises(CliError, match="no numeric value"):
         tables.read(date_only, {"as_kind": "forecasting"})
-    # Date col + numeric col + no cat col
+
     date_num = tmp_path / "date_num.csv"
     date_num.write_text(
         "d,v\n"
@@ -811,7 +830,7 @@ def test_close_final_branches_for_100_percent(tmp_path, monkeypatch):
     assert tables.sniff(date_num)
     r_dn = tables.read(date_num, {"as_kind": "forecasting"})
     assert r_dn.n_samples == 15 and any("missing values dropped" in why for _, why in r_dn.skipped)
-    # Multi-series with 2 value columns and NO missing cells
+
     ms2 = tmp_path / "ms2.csv"
     rows_ms2 = ["d,s,v1,v2"]
     for i in range(12):
@@ -823,7 +842,6 @@ def test_close_final_branches_for_100_percent(tmp_path, monkeypatch):
     )
     assert r_ms2.arrays["series"].shape == (12, 4)
 
-    # Text CSV fallback non-numeric col, missing target, bad doc col, empty after drop, numeric target
     short_t = tmp_path / "short_t.csv"
     short_t.write_text("w,y\na,0\nb,1\nc,0\nd,1\n")
     rt_num = tables.read(short_t, {"as_kind": "text"})
@@ -837,7 +855,6 @@ def test_close_final_branches_for_100_percent(tmp_path, monkeypatch):
     with pytest.raises(CliError, match="no rows"):
         tables.read(all_na, {"as_kind": "text", "text_col": "w"})
 
-    # Tabular result: empty df, date warning, --time meta
     empty_df_csv = tmp_path / "hdr_only.csv"
     empty_df_csv.write_text("a,b\n")
     with pytest.raises(CliError, match="no rows"):
@@ -847,48 +864,55 @@ def test_close_final_branches_for_100_percent(tmp_path, monkeypatch):
     r_tab_t = tables.read(date_num, {"as_kind": "tabular", "time": "d", "target": "v"})
     assert r_tab_t.extra_meta["time_column"] == "d"
 
-    if _deps.has("openpyxl"):
-        import openpyxl
 
-        # Excel nrows truncation + empty workbook (0 sheets)
-        wb = openpyxl.Workbook()
-        ws = wb.active
-        ws.append(["a", "b"])
-        for i in range(5):
-            ws.append([i, i])
-        xl = tmp_path / "five.xlsx"
-        wb.save(xl)
-        _, df_trunc = tables.read_table_preview(xl, nrows=2)
-        assert len(df_trunc) == 2
-
-        class _EmptyWB:
-            def __init__(self):
-                self.sheetnames: list[str] = []
-
-            def close(self):
-                pass
-
-        monkeypatch.setattr(openpyxl, "load_workbook", lambda *a, **kw: _EmptyWB())
-        with pytest.raises(CliError, match="no sheets"):
+def test_excel_preview_truncation_and_empty_workbook_error(tmp_path, monkeypatch):
+    xl = tmp_path / "five.xlsx"
+    if not _deps.has("openpyxl"):
+        xl.write_bytes(b"PK\x03\x04")
+        with pytest.raises(CliError, match="openpyxl"):
             tables.read(xl, {})
+        return
+    import openpyxl
 
-    # importers/__init__.py remaining branches
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["a", "b"])
+    for i in range(5):
+        ws.append([i, i])
+    xl = tmp_path / "five.xlsx"
+    wb.save(xl)
+    _, df_trunc = tables.read_table_preview(xl, nrows=2)
+    assert len(df_trunc) == 2
+
+    class _EmptyWB:
+        def __init__(self):
+            self.sheetnames: list[str] = []
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(openpyxl, "load_workbook", lambda *a, **kw: _EmptyWB())
+    with pytest.raises(CliError, match="no sheets"):
+        tables.read(xl, {})
+
+
+def test_resolver_routing_caching_corrupt_origin_and_size_guards(tmp_path, monkeypatch):
+    short_t = tmp_path / "short_t.csv"
+    short_t.write_text("w,y\na,0\nb,1\nc,0\nd,1\n")
     unknown = tmp_path / "x.weird"
     unknown.write_text("hi")
     with pytest.raises(CliError, match="cannot tell"):
         importers.import_data(unknown)
-    # --as tabular on CSV, --as text --check
+
     assert importers.import_data(short_t, as_kind="tabular", check=True)[0].kind == "tabular"
     assert "--as text" in importers.import_data(short_t, as_kind="text", check=True)[0].next_command
     with pytest.raises(CliError, match="outside the workspace"):
         importers.import_data(
             short_t, as_kind="text", out=tmp_path.parent / "out.npz", workspace_root=tmp_path
         )
-    # format_summary with classes=None, out=None, next=""
     min_res = base.ImportResult("tabular", "tabular_csv", "csv", 3, "3x2")
     assert "Samples: 3" in importers.format_summary(Path("x.csv"), min_res, None, None)
 
-    # _needs_import & _is_large_source & resolve_data edge cases
     assert importers._needs_import(tmp_path / "nope.csv", "auto") == (False, None)
     v5_mat = tmp_path / "v5.mat"
     v5_mat.write_bytes(b"MATLAB 5.0 MAT-file")
@@ -896,7 +920,7 @@ def test_close_final_branches_for_100_percent(tmp_path, monkeypatch):
     v73_mat = tmp_path / "v73.mat"
     v73_mat.write_bytes(hdf5.HDF5_MAGIC + b"\x00" * 16)
     assert importers._needs_import(v73_mat, "auto") == (True, None)
-    # Auto text CSV detection in _needs_import
+
     auto_txt = tmp_path / "auto_txt.csv"
     auto_txt.write_text(
         "text,label\n"
@@ -911,10 +935,12 @@ def test_close_final_branches_for_100_percent(tmp_path, monkeypatch):
     npz_f = tmp_path / "already.npz"
     np.savez(npz_f, X=np.zeros((2, 2)))
     assert importers._needs_import(npz_f, "auto") == (False, None)
+    un = tmp_path / "un_dir"
+    _write_png_8bit(un / "a.png", np.zeros((8, 8, 3), dtype=np.uint8))
     with pytest.raises(CliError, match="cannot import"):
         importers.import_data(un, as_kind="volume")
+
     assert importers._is_large_source(auto_txt, None) is False
-    # Large folder by bytes (few files, huge threshold mocked)
     monkeypatch.setattr(importers, "SYNC_MAX_BYTES", 5)
     assert importers._is_large_source(auto_txt, None) is True
     small_dir = tmp_path / "small_d"
@@ -923,7 +949,6 @@ def test_close_final_branches_for_100_percent(tmp_path, monkeypatch):
     assert importers._is_large_source(small_dir, None) is True
     monkeypatch.setattr(importers, "SYNC_MAX_BYTES", 25 * 1024 * 1024)
 
-    # resolve_data with target, corrupt origin.json rebuilds cleanly + cache hit without log_fn + native passthrough
     monkeypatch.setenv("DLNET_WORKSPACE", str(tmp_path / "ws_cov"))
     r1 = importers.resolve_data(auto_txt, plugin="text", target="label")
     assert r1.imported and not r1.reused and r1.origin is not None
@@ -934,7 +959,17 @@ def test_close_final_branches_for_100_percent(tmp_path, monkeypatch):
     assert r3.imported and not r3.reused
     assert importers.resolve_data(short_t, plugin="tabular").imported is False
 
-    # TabularPlugin date-column warning with no categorical column (date, x0, sales)
+    ns_nat = argparse.Namespace(data=str(short_t), plugin="tabular", target="y", time="w")
+    assert importers.resolve_args(ns_nat).imported is False
+    ns_exp = argparse.Namespace(data=str(auto_txt), plugin="text", target="label")
+    assert importers.resolve_args(ns_exp).imported is True and ns_exp.plugin == "text"
+    assert importers.sniff_for_start(short_t) is None
+    one_png = _write_png_8bit(tmp_path / "single_s.png", np.zeros((4, 4, 3), dtype=np.uint8))
+    with pytest.raises(CliError, match="single image"):
+        importers.sniff_for_start(one_png)
+
+
+def test_tabular_date_warning_omits_series_when_all_other_columns_are_numeric(tmp_path):
     num_date = tmp_path / "num_date.csv"
     num_date.write_text(
         "date,x0,sales\n"
@@ -948,13 +983,3 @@ def test_close_final_branches_for_100_percent(tmp_path, monkeypatch):
     )
     d_nd = plugins.get_plugin("tabular").prepare(a_nd)
     assert any("--time date" in w and "--series" not in w for w in d_nd["warnings"])
-
-    # resolve_args native passthrough + explicit plugin import + sniff_for_start native & unsupported
-    ns_nat = argparse.Namespace(data=str(short_t), plugin="tabular", target="y", time="w")
-    assert importers.resolve_args(ns_nat).imported is False
-    ns_exp = argparse.Namespace(data=str(auto_txt), plugin="text", target="label")
-    assert importers.resolve_args(ns_exp).imported is True and ns_exp.plugin == "text"
-    assert importers.sniff_for_start(short_t) is None
-    one_png = _write_png_8bit(tmp_path / "single_s.png", np.zeros((4, 4, 3), dtype=np.uint8))
-    with pytest.raises(CliError, match="single image"):
-        importers.sniff_for_start(one_png)

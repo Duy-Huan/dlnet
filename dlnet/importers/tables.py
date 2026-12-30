@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import re
-import warnings
 import zipfile
 from collections import Counter
 from pathlib import Path
@@ -11,6 +9,7 @@ from typing import Any
 
 import numpy as np
 
+from .. import tabular_time
 from ..cli_util import EXIT_DATA, CliError, command_line
 from . import _deps
 from .base import Guess, ImportResult, check_ram, value_range_of
@@ -19,40 +18,10 @@ EXCEL_EXTS = frozenset({".xlsx", ".xlsm"})
 PARQUET_EXTS = frozenset({".parquet", ".pq"})
 CSV_EXTS = frozenset({".csv", ".tsv"})
 
-_DATE_RE = re.compile(
-    r"^\s*(?:"
-    r"\d{4}[-/]\d{1,2}(?:[-/]\d{1,2})?(?:[T\s]\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?"
-    r"|\d{1,2}[-/]\d{1,2}[-/]\d{2,4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?"
-    r"|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4}"
-    r")\s*$",
-    re.IGNORECASE,
-)
-
 
 def detect_date_columns(df: Any) -> list[str]:
-    """Column names that hold date/timestamp values (never plain integers or floats)."""
-    import pandas as pd
-
-    found: list[str] = []
-    for col in df.columns:
-        s = df[col]
-        if pd.api.types.is_datetime64_any_dtype(s):
-            if s.dropna().nunique() >= 3:
-                found.append(str(col))
-            continue
-        if pd.api.types.is_numeric_dtype(s) or pd.api.types.is_bool_dtype(s):
-            continue
-        sample = s.dropna().astype(str).head(200)
-        if len(sample) < 3 or sample.nunique() < 3:
-            continue
-        if sample.map(lambda v: bool(_DATE_RE.match(v))).mean() < 0.8:
-            continue
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            parsed = pd.to_datetime(sample, errors="coerce")
-        if parsed.notna().mean() >= 0.8 and parsed.dropna().nunique() >= 3:
-            found.append(str(col))
-    return found
+    """Column names that hold date/timestamp values (ISO, DMY, MDY, named months)."""
+    return tabular_time.detect_date_columns(df)
 
 
 def detect_text_columns(df: Any, date_cols: set[str] | None = None) -> list[str]:
@@ -272,12 +241,13 @@ def sniff(path: Path) -> list[Guess]:
         import pandas as pd
 
         dcol = date_cols[0]
+        date_set = set(date_cols)
         num_cols = [
             str(c)
             for c in sample.columns
-            if str(c) != dcol and pd.api.types.is_numeric_dtype(sample[c])
+            if str(c) not in date_set and pd.api.types.is_numeric_dtype(sample[c])
         ]
-        cat_cols = [str(c) for c in sample.columns if str(c) not in (dcol, *num_cols)]
+        cat_cols = [str(c) for c in sample.columns if str(c) not in (*date_cols, *num_cols)]
         if num_cols:
             hint_argv = ["dlnet", "import", str(path), "--as", "forecasting", "--time", dcol]
             if cat_cols:
@@ -294,7 +264,6 @@ def sniff(path: Path) -> list[Guess]:
                         + f", value {num_cols[-1]!r} (forecasting)"
                     ),
                     options={
-                        "time": dcol,
                         "series": cat_cols[0] if cat_cols else None,
                         "target": num_cols[-1],
                     },
@@ -422,6 +391,71 @@ def _build_text_result(
     )
 
 
+def _format_step(step: float, is_dt: bool) -> str:
+    if not is_dt:
+        return f"{step:g}"
+    if step >= 86400 and abs(step / 86400 - round(step / 86400)) < 1e-3:
+        d = round(step / 86400)
+        return "1 day" if d == 1 else f"{d} days"
+    if step >= 3600 and abs(step / 3600 - round(step / 3600)) < 1e-3:
+        h = round(step / 3600)
+        return "1 hour" if h == 1 else f"{h} hours"
+    if step >= 60 and abs(step / 60 - round(step / 60)) < 1e-3:
+        m = round(step / 60)
+        return "1 min" if m == 1 else f"{m} min"
+    return f"{step:g}s"
+
+
+def _check_time_regularity(
+    ts_sorted: Any,
+    time_col: str,
+    series_col: str | None,
+    work: Any,
+    choices: dict[str, Any],
+    warnings_list: list[str],
+) -> None:
+    import pandas as pd
+
+    if series_col is None:
+        n_dup = int(ts_sorted.duplicated().sum())
+        if n_dup:
+            warnings_list.append(
+                f"{n_dup} duplicate timestamp(s) in {time_col!r} (not merged or dropped)"
+            )
+    else:
+        n_dup = int(work.duplicated(subset=["_dlnet_ts", series_col]).sum())
+        if n_dup:
+            warnings_list.append(
+                f"{n_dup} duplicate ({time_col}, {series_col}) row(s) averaged per timestamp"
+            )
+    u_ts = ts_sorted.drop_duplicates().sort_values()
+    if len(u_ts) < 2:
+        return
+    is_dt = bool(pd.api.types.is_datetime64_any_dtype(u_ts))
+    diffs = u_ts.diff().dropna()
+    pos = (
+        diffs.dt.total_seconds().to_numpy(dtype=np.float64)
+        if is_dt
+        else diffs.to_numpy(dtype=np.float64)
+    )
+    usual = float(np.median(pos))
+    step_label = _format_step(usual, is_dt)
+    choices["usual_step"] = step_label
+    gaps = pos[pos > 1.5 * usual]
+    short = pos[pos < 0.5 * usual]
+    if len(gaps):
+        missing = int(np.sum(np.maximum(np.round(gaps / usual) - 1, 1)))
+        max_gap = _format_step(float(np.max(gaps)), is_dt)
+        warnings_list.append(
+            f"{len(gaps)} gap(s) in {time_col!r} (usual step {step_label}, ~{missing} missing "
+            f"step(s), largest gap {max_gap}; not filled)"
+        )
+    elif len(short):
+        warnings_list.append(
+            f"{len(short)} irregular step(s) shorter than usual step {step_label} in {time_col!r}"
+        )
+
+
 def _build_forecast_result(
     df: Any, path: Path, options: dict[str, Any], meta: dict[str, Any]
 ) -> ImportResult:
@@ -429,14 +463,32 @@ def _build_forecast_result(
 
     cols = [str(c) for c in df.columns]
     date_cols = detect_date_columns(df)
-    time_col = options.get("time") or (date_cols[0] if date_cols else None)
-    if time_col is not None:
-        time_col = str(time_col)
+    asked_time = options.get("time")
+    auto_sorted = False
+    if asked_time is not None:
+        time_col: str | None = str(asked_time)
         if time_col not in cols:
             raise CliError(
                 f"--time {time_col!r} is not a column of {path.name}; columns: {', '.join(cols)}",
                 error_id="E-OPTION-VALUE",
             )
+    elif len(date_cols) == 1:
+        time_col = date_cols[0]
+        auto_sorted = True
+    elif len(date_cols) > 1:
+        hints = "\n".join(
+            f"  - {command_line('dlnet', 'import', str(path), '--as', 'forecasting', '--time', dc)}"
+            for dc in date_cols[:3]
+        )
+        raise CliError(
+            f"{path.name} has {len(date_cols)} date columns ({', '.join(date_cols)}); choose one with --time:\n"
+            + hints,
+            EXIT_DATA,
+            error_id="E-OPTION-VALUE",
+        )
+    else:
+        time_col = None
+
     series_col = options.get("series")
     if series_col is not None:
         series_col = str(series_col)
@@ -448,10 +500,24 @@ def _build_forecast_result(
     work = df.copy()
     skipped: list[tuple[str, str]] = []
     warnings_list: list[str] = []
+    choices: dict[str, Any] = {**meta}
     if time_col is not None:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            ts = pd.to_datetime(work[time_col], errors="coerce")
+        date_fmt = str(options.get("date_format") or "auto")
+        try:
+            ts, resolved_fmt, date_note = tabular_time.parse_dates(
+                work[time_col], time_col, date_format=date_fmt, strict=True
+            )
+        except ValueError as e:
+            msg = str(e)
+            raise CliError(
+                msg,
+                EXIT_DATA,
+                error_id="E-OPTION-VALUE" if "--date-format" in msg else "E-DATA-UNUSABLE",
+            ) from None
+        if date_note:
+            choices["date_format"] = f"{resolved_fmt} ({date_note})"
+        elif resolved_fmt not in ("mixed", "datetime", "numeric"):
+            choices["date_format"] = resolved_fmt
         bad_t = int(ts.isna().sum())
         if bad_t:
             skipped.append(
@@ -461,6 +527,14 @@ def _build_forecast_result(
             ts = ts[ts.notna()]
         work["_dlnet_ts"] = ts
         work = work.sort_values("_dlnet_ts", kind="mergesort")
+        choices["time_column"] = (
+            f"{time_col} (auto-detected, sorted ascending)"
+            if auto_sorted
+            else f"{time_col} (sorted ascending)"
+        )
+        _check_time_regularity(
+            work["_dlnet_ts"], time_col, series_col, work, choices, warnings_list
+        )
     else:
         warnings_list.append(
             "no date column specified (--time): using file row order as time order"
@@ -489,9 +563,7 @@ def _build_forecast_result(
     for c in val_cols:
         work[c] = pd.to_numeric(work[c], errors="coerce")
 
-    choices: dict[str, Any] = {**meta, "value_columns": val_cols}
-    if time_col is not None:
-        choices["time_column"] = time_col
+    choices["value_columns"] = val_cols
 
     if series_col is not None:
         if time_col is None:

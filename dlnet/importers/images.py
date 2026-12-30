@@ -34,6 +34,19 @@ from .base import (
 
 _IMG_DIR_NAMES = frozenset({"images", "imgs", "img", "image", "x"})
 _MASK_DIR_NAMES = frozenset({"masks", "mask", "labels", "label", "gt", "y", "annotations"})
+_MASK_SUFFIXES = ("_mask", "_label", "_gt", "_seg", "-mask", "-label", "-gt", "-seg")
+_SPLIT_ALIASES: dict[str, str] = {
+    "train": "train",
+    "training": "train",
+    "tr": "train",
+    "val": "val",
+    "valid": "val",
+    "validation": "val",
+    "dev": "val",
+    "test": "test",
+    "testing": "test",
+    "eval": "test",
+}
 _PLAIN_IMAGE_EXTS = frozenset({".png", ".jpg", ".jpeg", ".bmp", ".webp", ".gif"})
 
 
@@ -85,6 +98,31 @@ def _find_image_csv(root: Path) -> tuple[Path, list[Path]] | None:
     if not imgs:
         return None
     return csvs[0], imgs
+
+
+def _find_split_class_dirs(root: Path) -> list[tuple[str, Path, list[tuple[str, int]]]]:
+    """Detect pre-split image folders such as `train/cat, train/dog, val/cat, test/cat`."""
+    if not root.is_dir():
+        return []
+    subs = [p for p in sorted(root.iterdir()) if p.is_dir() and not p.name.startswith(".")]
+    splits: list[tuple[str, Path, list[tuple[str, int]]]] = []
+    all_classes: set[str] = set()
+    for sub in subs:
+        if sub.name.lower() not in _SPLIT_ALIASES:
+            continue
+        inner = [p for p in sorted(sub.iterdir()) if p.is_dir() and not p.name.startswith(".")]
+        cls_counts: list[tuple[str, int]] = []
+        for cdir in inner:
+            dummy: list[tuple[str, str]] = []
+            cnt = len(_list_images(cdir, dummy, None, recursive=False))
+            if cnt > 0:
+                cls_counts.append((cdir.name, cnt))
+                all_classes.add(cdir.name)
+        if cls_counts:
+            splits.append((sub.name, sub, cls_counts))
+    if splits and len(all_classes) >= 2:
+        return splits
+    return []
 
 
 def sniff(path: Path) -> list[Guess]:
@@ -144,6 +182,29 @@ def sniff(path: Path) -> list[Guess]:
                 command_hint=command_line(
                     "dlnet", "import", str(path), "--as", "image_classification"
                 ),
+            )
+        )
+
+    split_dirs = _find_split_class_dirs(path)
+    if split_dirs:
+        total = sum(cnt for _, _, clist in split_dirs for _, cnt in clist)
+        split_names = [name for name, _, _ in split_dirs]
+        cls_names = sorted({cname for _, _, clist in split_dirs for cname, _ in clist})
+        has_test = any(_SPLIT_ALIASES.get(n.lower()) == "test" for n in split_names)
+        non_test = [n for n in split_names if _SPLIT_ALIASES.get(n.lower()) != "test"]
+        hint_argv = ["dlnet", "import", str(path), "--as", "image_classification"]
+        if has_test and non_test:
+            hint_argv += ["--only", ",".join(non_test)]
+        guesses.append(
+            Guess(
+                importer="image_split_folders",
+                kind="image_classification",
+                confidence=0.97,
+                summary=(
+                    f"{total} images in pre-split folders ({', '.join(split_names)}; "
+                    f"{len(cls_names)} classes: {', '.join(cls_names[:5])})"
+                ),
+                command_hint=command_line(*hint_argv),
             )
         )
 
@@ -251,10 +312,11 @@ def _load_image_stack(
     loaded: list[np.ndarray] = []
     kept_idx: list[int] = []
     used_files: list[Path] = []
+    exif_stats: dict[str, int] = {"rotated": 0}
     for idx, p in enumerate(paths):
         rel = str(p.relative_to(root)) if p.is_relative_to(root) else p.name
         try:
-            arr = read_image(p, options=options)
+            arr = read_image(p, options=options, exif_stats=exif_stats)
         except (OSError, ValueError) as e:
             skipped.append((rel, f"unreadable image ({e})"))
             continue
@@ -275,6 +337,8 @@ def _load_image_stack(
         loaded.append(arr)
         kept_idx.append(idx)
         used_files.append(p)
+    if exif_stats["rotated"] > 0:
+        choices["exif_orientation"] = f"applied to {exif_stats['rotated']} image(s)"
     if not loaded:
         raise CliError(
             f"no readable images found in {root} ({len(skipped)} skipped)",
@@ -339,6 +403,112 @@ def _mask_to_int2d(mask: np.ndarray) -> np.ndarray:
     return inv.reshape(mask.shape[:2]).astype(np.int64)
 
 
+def _read_split_folders(path: Path, options: dict[str, Any], ws: Path | None) -> ImportResult:
+    splits = _find_split_class_dirs(path)
+    if not splits:
+        raise CliError(
+            f"{path}: expected pre-split image folders (train/<class>/..., val/<class>/...)",
+            EXIT_DATA,
+            error_id="E-DATA-UNUSABLE",
+        )
+    avail_names = [name for name, _, _ in splits]
+    only_opt = options.get("only")
+    if only_opt:
+        wanted = [x.strip().lower() for x in str(only_opt).split(",") if x.strip()]
+        selected: list[tuple[str, Path, list[tuple[str, int]]]] = []
+        matched_tokens: set[str] = set()
+        for name, sdir, clist in splits:
+            low = name.lower()
+            canon = _SPLIT_ALIASES.get(low, low)
+            if low in wanted or canon in wanted:
+                selected.append((name, sdir, clist))
+                matched_tokens.add(low)
+                matched_tokens.add(canon)
+        unknown = [tok for tok in wanted if tok not in matched_tokens]
+        if unknown or not selected:
+            raise CliError(
+                f"--only {only_opt!r}: unknown split folder(s) {', '.join(unknown or wanted)}; "
+                f"available splits in {path.name}: {', '.join(avail_names)}",
+                error_id="E-OPTION-VALUE",
+            )
+    else:
+        selected = list(splits)
+
+    skipped: list[tuple[str, str]] = []
+    files: list[Path] = []
+    labels: list[str] = []
+    for sname, sdir, _ in selected:
+        if sdir.is_symlink():
+            skipped.append((sname, "symlink folder ignored"))
+            continue
+        for cdir in sorted(p for p in sdir.iterdir() if p.is_dir() and not p.name.startswith(".")):
+            if cdir.is_symlink():
+                skipped.append((f"{sname}/{cdir.name}", "symlink folder ignored"))
+                continue
+            for im in _list_images(cdir, skipped, ws, recursive=False):
+                files.append(im)
+                labels.append(cdir.name)
+    if len(set(labels)) < 2:
+        raise CliError(
+            f"{path}: selected split(s) need at least 2 class subfolders with images",
+            EXIT_DATA,
+            error_id="E-DATA-UNUSABLE",
+        )
+    X, kept, choices, used = _load_image_stack(files, path, options, skipped)
+    y_list = [labels[i] for i in kept]
+    y = np.array(y_list, dtype=str)
+    counts = dict(sorted(Counter(y_list).items()))
+    sel_names = [name for name, _, _ in selected]
+    choices["splits"] = (
+        f"only {', '.join(sel_names)} (DLNet makes its own train/val/test split)"
+        if only_opt
+        else f"pooled {', '.join(sel_names)} (DLNet makes its own train/val/test split)"
+    )
+    warnings_list: list[str] = []
+    has_test = any(_SPLIT_ALIASES.get(n.lower()) == "test" for n in sel_names)
+    if has_test:
+        non_test = [n for n in avail_names if _SPLIT_ALIASES.get(n.lower()) != "test"]
+        rec = ",".join(non_test) if non_test else "train"
+        warnings_list.append(
+            f"pooled pre-split folders ({', '.join(sel_names)}); DLNet makes its own "
+            f"train/val/test split from the pooled images. To keep the test folder out of search, "
+            f"pass --only {rec}"
+        )
+    elif len(sel_names) > 1:
+        warnings_list.append(
+            f"pooled pre-split folders ({', '.join(sel_names)}); DLNet makes its own "
+            "train/val/test split from the pooled images"
+        )
+    return ImportResult(
+        kind="image_classification",
+        importer="image_split_folders",
+        output_format="npz",
+        arrays={"X": X, "y": y},
+        n_samples=len(X),
+        classes=counts,
+        shape_summary=f"{tuple(X.shape)} {X.dtype}",
+        value_range=value_range_of(X),
+        skipped=skipped,
+        warnings=warnings_list,
+        choices=choices,
+        source_files=used,
+    )
+
+
+def _match_mask(
+    stem: str, mask_by_stem: dict[str, Path], mask_by_lower: dict[str, Path]
+) -> tuple[Path | None, str | None]:
+    exact = mask_by_stem.get(stem)
+    if exact is not None:
+        return exact, None
+    low = stem.lower()
+    for suf in _MASK_SUFFIXES:
+        cand = mask_by_lower.get(low + suf)
+        if cand is not None:
+            return cand, suf
+    return None, None
+
+
 def _read_image_masks(path: Path, options: dict[str, Any], ws: Path | None) -> ImportResult:
     pair = _find_mask_pair_dirs(path)
     if pair is None:
@@ -352,26 +522,39 @@ def _read_image_masks(path: Path, options: dict[str, Any], ws: Path | None) -> I
     imgs = _list_images(img_dir, skipped, ws, recursive=False)
     masks = _list_images(mask_dir, skipped, ws, recursive=False)
     mask_by_stem = {m.stem: m for m in masks}
-    img_stems = {im.stem for im in imgs}
+    mask_by_lower = {m.stem.lower(): m for m in masks}
     paired_imgs: list[Path] = []
     paired_masks: list[Path] = []
+    matched_masks: set[Path] = set()
+    used_suffixes: set[str] = set()
     for im in imgs:
-        m = mask_by_stem.get(im.stem)
+        m, suf = _match_mask(im.stem, mask_by_stem, mask_by_lower)
         if m is None:
-            skipped.append((f"{img_dir.name}/{im.name}", "no matching mask with same stem"))
+            skipped.append(
+                (
+                    f"{img_dir.name}/{im.name}",
+                    "no matching mask (same stem or _mask/_label/_gt/_seg)",
+                )
+            )
             continue
         paired_imgs.append(im)
         paired_masks.append(m)
+        matched_masks.add(m)
+        if suf is not None:
+            used_suffixes.add(suf)
     for m in masks:
-        if m.stem not in img_stems:
+        if m not in matched_masks:
             skipped.append((f"{mask_dir.name}/{m.name}", "no matching image with same stem"))
     if not paired_imgs:
         raise CliError(
-            f"{path}: no images in {img_dir.name}/ matched a mask in {mask_dir.name}/ by file stem",
+            f"{path}: no images in {img_dir.name}/ matched a mask in {mask_dir.name}/ by file stem "
+            "or _mask/_label/_gt/_seg suffix",
             EXIT_DATA,
             error_id="E-DATA-UNUSABLE",
         )
     X_all, kept, choices, used_imgs = _load_image_stack(paired_imgs, path, options, skipped)
+    if used_suffixes:
+        choices["mask_matching"] = f"matched by suffix ({', '.join(sorted(used_suffixes))})"
     th, tw = int(X_all.shape[1]), int(X_all.shape[2])
     mode = str(options.get("resize_mode") or "resize")
     final_x: list[np.ndarray] = []
@@ -397,6 +580,10 @@ def _read_image_masks(path: Path, options: dict[str, Any], ws: Path | None) -> I
         )
     X = np.stack(final_x, axis=0)
     y = np.stack(final_y, axis=0)
+    valid_vals = set(np.unique(y[y >= 0]).tolist())
+    if valid_vals == {0, 255}:
+        y = np.where(y == 255, 1, y).astype(np.int64)
+        choices["mask_values"] = "normalized binary 0/255 masks to 0/1"
     vals, cnts = np.unique(y[y >= 0], return_counts=True)
     classes = {f"class_{int(v)}": int(c) for v, c in zip(vals, cnts, strict=True)}
     return ImportResult(
@@ -565,6 +752,8 @@ def read(path: Path, options: dict[str, Any], *, importer_name: str | None = Non
             EXIT_DATA,
             error_id="E-DATA-UNUSABLE",
         )
+    if importer_name == "image_split_folders":
+        return _read_split_folders(path, options, ws_path)
     if importer_name == "image_masks":
         return _read_image_masks(path, options, ws_path)
     if importer_name == "image_csv":

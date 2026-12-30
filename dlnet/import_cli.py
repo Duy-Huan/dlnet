@@ -50,10 +50,27 @@ def add_parser(sub: Any) -> Any:
     )
     p.add_argument("--time", help="date/time column name for forecasting CSV import")
     p.add_argument(
+        "--date-format",
+        default="auto",
+        help="date order for --time: auto (infer from column), dmy (day/month/year), mdy "
+        "(month/day/year), ymd, or a strftime pattern",
+    )
+    p.add_argument(
         "--series", help="series identifier column for multi-series forecasting CSV (e.g. store)"
     )
     p.add_argument("--sheet", help="Excel sheet name or 0-based index")
     p.add_argument("--key", help="dataset path inside HDF5 / HE5 / MATLAB 7.3 files")
+    p.add_argument(
+        "--band-axis",
+        default="auto",
+        choices=["auto", "0", "1", "2"],
+        help="spectral band axis of a 3D HDF5 / GeoTIFF cube (auto detects PRISMA and GeoTIFF)",
+    )
+    p.add_argument(
+        "--only",
+        help="for pre-split image folders (train/val/test), import only these split subfolder(s), "
+        "comma-separated (e.g. --only train or --only train,val)",
+    )
     p.add_argument("--gt", help="ground-truth file for ENVI / GeoTIFF / HDF5 hyperspectral cubes")
     p.add_argument("--gt-key", help="ground-truth dataset path inside HDF5 / MATLAB 7.3 files")
     p.add_argument("--size", help="target image HxW (e.g. 64x64) or volume DxHxW (e.g. 32x32x32)")
@@ -87,9 +104,12 @@ def _options_from_args(args: Any) -> dict[str, Any]:
         "text_col",
         "document_col",
         "time",
+        "date_format",
         "series",
         "sheet",
         "key",
+        "band_axis",
+        "only",
         "gt",
         "gt_key",
         "size",
