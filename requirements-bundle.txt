@@ -1,0 +1,8 @@
+# Data readers bundled into the standalone installers (Windows, Linux .deb/.rpm)
+# and the product container image (Containerfile). Plain `pip install` keeps these
+# optional (`dlnet[import]`); Parquet (pyarrow) and NIfTI (nibabel) stay pip-only.
+# Pinned for Python 3.12 (see .python-version).
+Pillow==13.0.0
+openpyxl==3.1.5
+tifffile==2026.12.12
+h5py==3.16.0
