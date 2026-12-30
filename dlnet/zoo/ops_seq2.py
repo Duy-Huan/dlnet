@@ -31,11 +31,12 @@ from torch.nn import functional as F
 from .core import op
 from .numeric import at_least_float32
 from .ops_next import Mlp, RMSNorm, SwiGLU
-from .ops_seq import selective_scan
+from .ops_seq import constant_time_probe, selective_scan
 
 # ------------------------------------------------------------------------- Gated DeltaNet
 
 
+@constant_time_probe((2, 2, 2, 2, 2), 2)
 def recurrent_gated_delta_rule(q, k, v, beta, g):
     """lit_gpt recurrent_gated_delta_rule_ref: S_t = exp(g_t) S_{t-1}, v' = beta (v - S k),
     S += k v'^T, o_t = S^T (q / sqrt(d_k)). q, k, v (B, H, L, D); beta, g (B, H, L)."""

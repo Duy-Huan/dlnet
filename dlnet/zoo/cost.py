@@ -18,19 +18,84 @@ costed before any training:
   vram_mb   training estimate for batch size b: weights + gradients + two Adam moments
             (4 x 4 bytes per parameter) + 2 x b x act bytes. It ignores the CUDA context, the
             allocator's fragmentation and workspace buffers: treat it as a lower bound of +-30%.
+  results_mb  bytes (MB) of every tensor the forward pass of one sample creates; the attention kernel
+            of torch counts as its output only, because it does not keep the attention matrix. With
+            the batch it is an upper estimate of the memory of a training step: 0.5 to 0.9 of it was
+            used on a CPU by nine sequence and image networks.
+  loop_steps  rounds of the Python loops of the recurrences (length x scans), which take their time
+            however small the network is; `rnn_steps`: the same for nn.GRU / LSTM / RNN.
 Nothing here has been checked against measured GPU memory (no GPU in this environment).
 """
 
 from __future__ import annotations
 
 import itertools
+import math
 
 import torch
 from torch import nn
+from torch.nn import functional as F
+from torch.overrides import TorchFunctionMode
+from torch.utils._python_dispatch import TorchDispatchMode
+from torch.utils._pytree import tree_leaves
 from torch.utils.flop_counter import FlopCounterMode
 
 from .core import probe
 from .ops_seq import scan_flops_recorded
+
+
+class Results(TorchDispatchMode):
+    """Adds up the bytes of every tensor that an operation creates (a view creates none): what a
+    training step holds at most, because the backward pass reads the intermediate results again."""
+
+    bytes = 0
+
+    def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+        out = func(*args, **(kwargs or {}))
+        read = {
+            t.untyped_storage()._cdata
+            for t in tree_leaves((args, kwargs))
+            if isinstance(t, torch.Tensor)
+        }
+        made = {
+            t.untyped_storage()._cdata: t.untyped_storage().nbytes()
+            for t in tree_leaves(out)
+            if isinstance(t, torch.Tensor)
+        }
+        self.bytes += sum(n for key, n in made.items() if key not in read)
+        return out
+
+
+class _Attention(TorchFunctionMode):
+    """The attention kernel of torch works in blocks: only its output stays in memory, but on the
+    `meta` device it is computed with the whole attention matrix."""
+
+    def __init__(self, results):
+        super().__init__()
+        self.results = results
+
+    def __torch_function__(self, func, types, args=(), kwargs=None):
+        before = self.results.bytes
+        out = func(*args, **(kwargs or {}))
+        if func is F.scaled_dot_product_attention:
+            self.results.bytes = before + out.untyped_storage().nbytes()
+        return out
+
+
+# Typical speeds of one training step (forward + backward = 3 forward passes): measured on 4 CPU threads
+# 20 to 60 GFLOP/s, and 0.9 to 4 ms per round of a Python loop,
+# 0.24 to 0.66 ms per step of nn.GRU (fast on a GPU). Rough on purpose: they only tell a
+# network that needs minutes per epoch from one that needs seconds.
+CPU_FLOPS, GPU_FLOPS, LOOP_SECONDS, RNN_SECONDS = 5e10, 1e12, 1e-3, 3e-4
+
+
+def epoch_seconds(c: dict, n: int, batch: int, gpu: bool = False) -> float:
+    """Rough seconds of one training epoch over `n` samples of a candidate with the costs `c`."""
+    work = 3 * (c.get("flops") or 0) * n / (GPU_FLOPS if gpu else CPU_FLOPS)
+    rounds = (c.get("loop_steps") or 0) * LOOP_SECONDS
+    if not gpu:
+        rounds += (c.get("rnn_steps") or 0) * RNN_SECONDS
+    return work + math.ceil(n / batch) * rounds
 
 
 def _first_tensor(o):
@@ -62,8 +127,12 @@ def model_cost(model: nn.Module, dims, batch: int = 64, kind: str = "vec") -> di
     for q in trained:
         q.requires_grad_(False)
     try:
-        with torch.no_grad(), FlopCounterMode(display=False) as fc, scan_flops_recorded() as scan:
-            model(probe(kind, dims, 1, dev))
+        x = probe(kind, dims, 1, dev)
+        counters = FlopCounterMode(display=False), scan_flops_recorded(), Results()
+        with torch.no_grad(), counters[2] as res, counters[0] as fc, counters[1] as scan:
+            scan.results = res
+            with _Attention(res):
+                model(x)
     finally:
         for h in hooks:
             h.remove()
@@ -77,6 +146,9 @@ def model_cost(model: nn.Module, dims, batch: int = 64, kind: str = "vec") -> di
         "flops": int(fc.get_total_flops()) + sum(scan),
         "act_mb": act_bytes / 1e6,
         "vram_mb": (16 * n + 2 * batch * act_bytes) / 1e6,
+        "results_mb": res.bytes / 1e6,
+        "loop_steps": scan.steps,
+        "rnn_steps": scan.rnn_steps,
     }
 
 

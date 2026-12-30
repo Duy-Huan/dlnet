@@ -14,6 +14,9 @@ The head (global pooling + dropout + linear, or a 1x1 convolution per pixel) is 
 
 from __future__ import annotations
 
+import functools
+import json
+
 import torch
 
 from . import core
@@ -419,7 +422,15 @@ def complete(cfg: dict, domain: str, dims, out_dim: int, task: str | None = None
 
 
 def count_params(cfg: dict) -> int:
-    """Parameters of the whole model (head included) from the meta device: no memory, no time."""
+    """Parameters of the whole model (head included) from the meta device: no memory. Candidates that
+    differ in the training settings only are one network: it is built once."""
+    keys = ("spec", "input", "head", "out_dim", "task", "dropout")
+    return _count_params(json.dumps({k: cfg[k] for k in keys if k in cfg}))
+
+
+@functools.lru_cache(maxsize=4096)
+def _count_params(network: str) -> int:
+    cfg = json.loads(network)
     try:
         with torch.device("meta"):
             return sum(p.numel() for p in core.build_model(cfg).parameters())

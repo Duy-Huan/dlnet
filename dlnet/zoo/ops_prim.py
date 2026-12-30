@@ -25,6 +25,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from .core import KINDS, ND, op
+from .ops_seq import run_rnn
 from .ops_static import (  # noqa: F401  (re-exported: the old import path stays valid)
     STATIC_BINARY,
     STATIC_UNARY,
@@ -408,7 +409,7 @@ class Recurrent(nn.Module):
         self.rnn = {"lstm": nn.LSTM, "gru": nn.GRU, "rnn": nn.RNN}[cell](*a, **kw)
 
     def forward(self, x):
-        return self.rnn(x)[0]
+        return run_rnn(self.rnn, x)
 
 
 @op("recurrent", ANY, space={"cell": ["lstm", "gru", "rnn"], "hidden": [64], "layers": [1], "bias": [True],

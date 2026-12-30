@@ -15,7 +15,11 @@ returned, so a generation never wastes training time on an invalid network.
 
 from __future__ import annotations
 
+import contextlib
 import copy
+import functools
+import json
+from collections.abc import Callable
 
 import numpy as np
 
@@ -407,10 +411,19 @@ def crossover(a, b, rng):
 # ------------------------------------------------------------------------- candidates
 
 
-def _candidate(spec, kind, dims, out_dim, head, train, rng, max_params, origin):
+@functools.lru_cache(maxsize=4096)
+def _checked(spec: str, kind: str, dims: tuple) -> dict | None:
+    """`core.check` of a spec written as JSON, None when it is not valid. The grammar draws the same
+    network many times when the input allows few."""
     try:
-        info = core.check(spec, kind, dims)
+        return core.check(json.loads(spec), kind, dims)
     except ValueError:
+        return None
+
+
+def _candidate(spec, kind, dims, out_dim, head, train, rng, max_params, origin):
+    info = _checked(json.dumps(spec), kind, tuple(dims))
+    if info is None:
         return None
     if not (MIN_PARAMS <= info["params"] <= max_params):
         return None
@@ -432,10 +445,25 @@ def _candidate(spec, kind, dims, out_dim, head, train, rng, max_params, origin):
     return cfg
 
 
+_enough: Callable[[int], bool] = lambda made: False
+
+
+@contextlib.contextmanager
+def until(enough: Callable[[int], bool]):
+    """Inside, `population` ends early once `enough(candidates so far)` is true (a budget is over)."""
+    global _enough
+    previous, _enough = _enough, enough
+    try:
+        yield
+    finally:
+        _enough = previous
+
+
 def population(
     kind, dims, out_dim, n, seed, max_params, head="cls", train=None, use_presets=True, width=16
 ):
-    """`n` validated candidates: up to n // 2 presets (seeded shuffle) and random grammar samples for the rest."""
+    """`n` validated candidates: up to n // 2 presets (seeded shuffle) and random grammar samples for the
+    rest. Fewer when the grammar has no more, or inside `until`."""
     rng = np.random.default_rng(seed)
     train = train or {"lr": [1e-3, 3e-3], "wd": [1e-4, 1e-2], "batch": [32, 64]}
     out, seen = [], set()
@@ -449,11 +477,11 @@ def population(
     if use_presets:
         items = list(presets(kind, dims, head, width).items())
         for i in rng.permutation(len(items)):
-            if len(out) >= n // 2:
+            if len(out) >= n // 2 or _enough(len(out)):
                 break
             add(items[int(i)][1], f"preset:{items[int(i)][0]}")
     tries = 0
-    while len(out) < n and tries < 40 * max(n, 1):
+    while len(out) < n and tries < 40 * max(n, 1) and not _enough(len(out)):
         tries += 1
         add(sample(kind, dims, rng, head), "random")
     return out

@@ -4,8 +4,10 @@
 measures WORK: every epoch any candidate trains costs one unit, and the steps that do not train
 (profiling, references, proxies) cost nothing. A work budget makes a run reproducible: the same
 command gives the same candidates, the same training and the same leaderboard on a fast and on a
-slow machine (up to floating-point non-determinism of the BLAS library). Stage fractions of the
-budget (proxies, search, evolution, hyperparameters) are the same in both modes.
+slow machine (when its memory is large enough for the networks, and up to floating-point
+non-determinism of the BLAS library). Stage fractions of the budget (search, evolution,
+hyperparameters) are the same in both modes; the stages before the search (candidates, their costs,
+proxies) are cut short on a seconds budget only (`stage_deadline`).
 
 `stage(name)` marks where the run is; `breakdown()` returns the seconds and epochs every stage
 used, so a run that overshoots its budget says where the time went (leaderboard "budget").
@@ -106,6 +108,12 @@ def breakdown() -> list[dict]:
         d["seconds"] += t1 - t0
         d["epochs"] += e1 - e0
     return [{**d, "seconds": round(d["seconds"], 2)} for d in out.values()]
+
+
+def stage_deadline(share: float, budget: float) -> float:
+    """The `now()` at which a stage that may use `share` of the budget has to stop. An epoch budget
+    has none: what such a stage does must not depend on the speed of the machine."""
+    return now() + share * budget if _mode == "time" else float("inf")
 
 
 def fits(cost: float, deadline: float) -> bool:
