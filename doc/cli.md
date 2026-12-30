@@ -232,10 +232,13 @@ create (research template or plain repository), open, list, check, configure, pr
 | `action` | yes |  | project action (one of: new, open, list, check, config, promote, exp) |
 | `target` |  |  | new: project name (research) or folder (bare); open: folder; promote: lab folder; exp: `new` |
 | `hypothesis` |  |  | exp new: the hypothesis, quoted ("...") |
-| `--template` |  | `research` | new: research = the long-running layout (default); bare = dlnet.project.yaml, AGENTS.md and git branches only (one of: research, bare) |
-| `--dest` |  |  | new (research): parent folder of the project (default: .) |
-| `--git` |  |  | new (research): git init, first commit |
-| `--github` |  |  | new (research): `create` a GitHub repository (your gh) or link `owner/name` |
+| `--template` |  | `research` | new: research = the long-running layout (default); hsi-sr = the same layout for hyperspectral super-resolution, with the data protocol, metrics, classical methods and a first network; bare = dlnet.project.yaml, AGENTS.md and git branches only (one of: research, hsi-sr, bare) |
+| `--data` |  |  | new --template hsi-sr: the scene (.mat, .npz or .npy, rows x columns x bands); it is copied into the project's data/ (default: a small synthetic scene to start with) |
+| `--cube-key` |  |  | new --template hsi-sr: name of the array in --data, when it holds several |
+| `--scale` |  |  | new --template hsi-sr: upsampling factor (default: 4) |
+| `--dest` |  |  | new (not bare): parent folder of the project (default: .) |
+| `--git` |  |  | new (not bare): git init, first commit |
+| `--github` |  |  | new (not bare): `create` a GitHub repository (your gh) or link `owner/name` |
 | `--visibility` |  | `public` | new --github create: repository visibility (one of: public, private) |
 | `--name` |  |  | new (bare): project name (default: folder name) |
 | `--no-git` |  |  | new: skip git init |

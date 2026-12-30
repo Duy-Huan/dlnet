@@ -35,6 +35,18 @@ def _committed(root: Path, rel: str) -> str:
     return "modified" if run_git(root, ["status", "--porcelain", "--", name]).stdout.strip() else ""
 
 
+def _whole(values: Any, count: int) -> bool:
+    return isinstance(values, list) and len(values) == count and all(type(v) is int for v in values)
+
+
+def _protocol_ok(spec: dict[str, Any]) -> bool:
+    """The split file of the template `hsi-sr`: a scale and, for every scene, two fixed regions."""
+    scenes = spec["scenes"]
+    return bool(scenes) and _whole([spec["scale"], spec["patch"]], 2) and all(
+        _whole(s[k], 4) for s in scenes.values() for k in ("test_region", "val_region")
+    )  # fmt: skip
+
+
 def _splits(root: Path, errors: list[dict[str, Any]]) -> None:
     folder = root / "splits"
     spec_path = folder / "splits.json"
@@ -44,7 +56,9 @@ def _splits(root: Path, errors: list[dict[str, Any]]) -> None:
     try:
         spec = json.loads(spec_path.read_text(encoding="utf-8"))
         ok = isinstance(spec["seed"], int)
-        if spec.get("indices"):  # the stored split is used and the fractions are not
+        if spec.get("kind") == "hsi_sr":
+            ok = ok and _protocol_ok(spec)
+        elif spec.get("indices"):  # the stored split is used and the fractions are not
             ok = ok and all(isinstance(part, list) for part in spec["indices"].values())
         else:
             ok = ok and abs(sum(spec["fractions"].values()) - 1) < 1e-6

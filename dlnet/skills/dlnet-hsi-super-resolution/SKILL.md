@@ -38,6 +38,8 @@ dlnet design --data scene.npz --plugin hsi_sr --task fusion --scale 8 --degrade 
 
 Quote the "Data protocol" lines of `leaderboard.md` when you report a number. Scores of 2.19 and older used random tiles; `--sr-split tile` repeats them, and they are not comparable with the new ones.
 
+**A thesis or a paper over months** starts as a project: `dlnet project new NAME --template hsi-sr --data scene.mat --cube-key K --scale 4 --git`. It has the same protocol, metrics and classical opponents (bicubic, iterative back-projection) as own code that runs without DLNet, a first baseline (`python scripts/train.py E001`, `scripts/eval.py E001`, `scripts/make_figures.py`) and an `AGENTS.md` with the rules; read that file first. Change the protocol only with `scripts/make_split.py`, never with an editor, and never use the test region for a decision.
+
 Metrics: MPSNR (main), MSSIM, SAM (degrees, lower is better), ERGAS (lower is better), RMSE. The references are nearest, bilinear and bicubic interpolation on the same tiles.
 
 ## The four lines of architectures

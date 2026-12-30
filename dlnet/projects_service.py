@@ -32,6 +32,7 @@ from .gitops import project, repo
 from .gitops import resolve as gres
 from .gitops import versions as gver
 from .gitops import worktrees as gwt
+from .project import template as ptemplate
 from .service import ServiceError
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -52,7 +53,7 @@ dlnet design --data data/{data} --budget 10m --out runs/first
 Put raw data under `data/` (git-ignored) and keep notebooks and code in this repository.
 """
 TEMPLATES = {"empty": ("", ""), "tabular": ("tabular", "table.csv"), "image": ("image", "images.npz"),
-             "hsi": ("hsi", "scene.mat")}  # fmt: skip
+             "hsi": ("hsi", "scene.mat"), "hsi-sr": ("", "")}  # fmt: skip
 
 
 def guard(fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -163,6 +164,25 @@ def _template_files(name: str, template: str) -> dict[str, str]:
     )
 
 
+def _sr_project(target: Path, body: dict, git_init: bool) -> dict[str, Any]:
+    """The template `hsi-sr`: the layout of `dlnet project new --template hsi-sr`, with the user's scene."""
+    text = {k: str(body.get(k) or "").strip() for k in ("data", "cube_key", "scale")}
+    if text["scale"] and not text["scale"].isdecimal():
+        raise ServiceError(
+            f"the scale is a whole number such as 4, not {text['scale']!r}",
+            error_id="E-ARGS-INVALID",
+        )
+    try:
+        made = ptemplate.create_project(
+            target.name, target.parent, git=git_init, template="hsi-sr", data=text["data"] or None,
+            cube_key=text["cube_key"] or None, scale=int(text["scale"]) if text["scale"] else None,
+        )  # fmt: skip
+    except ValueError as e:
+        raise ServiceError(str(e), error_id="E-ARGS-INVALID") from None
+    return {"name": made["name"], "path": made["path"], "data": made["data"],
+            "branch": made["git"]["branch"] if made["git"] else ""}  # fmt: skip
+
+
 @guard
 def new_project(body: dict) -> dict[str, Any]:
     """The wizard: folder, template, git init (main + dev), agent memory, LFS, GitHub none|public|private."""
@@ -181,6 +201,10 @@ def new_project(body: dict) -> dict[str, Any]:
         raise ServiceError(
             f"unknown template {template!r}; use {', '.join(TEMPLATES)}", error_id="E-ARGS-INVALID"
         )
+    if body.get("data") and template != "hsi-sr":
+        raise ServiceError(
+            "a data file is taken by the super-resolution template only", error_id="E-ARGS-INVALID"
+        )
     vis = str(body.get("github") or "none")
     if vis != "none" and vis not in VISIBILITIES:
         raise ServiceError("github must be none, public or private", error_id="E-ARGS-INVALID")
@@ -198,7 +222,7 @@ def new_project(body: dict) -> dict[str, Any]:
     target = Path(folder).expanduser().resolve() / name
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
         raise ServiceError(f"{target} exists and is not empty", error_id="E-PATH-REFUSED")
-    made = project.new_project(
+    made = _sr_project(target, body, git_init) if template == "hsi-sr" else project.new_project(
         target, name=name, git_init=git_init,
         agent_memory=body.get("agent_memory", True) is not False,
         lfs=body.get("lfs", True) is not False,
