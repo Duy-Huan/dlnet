@@ -4598,6 +4598,24 @@
   "group": "cli",
   "what": "command `dlnet project`"
  },
+ "cli:project:--cube-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --cube-key of `dlnet project`"
+ },
+ "cli:project:--data": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --data of `dlnet project`"
+ },
  "cli:project:--default-branch": {
   "choices": null,
   "flag": false,
@@ -4670,6 +4688,15 @@
   "positional": false,
   "what": "option --repo of `dlnet project`"
  },
+ "cli:project:--scale": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --scale of `dlnet project`"
+ },
  "cli:project:--set": {
   "choices": null,
   "flag": false,
@@ -4682,6 +4709,7 @@
  "cli:project:--template": {
   "choices": [
    "research",
+   "hsi-sr",
    "bare"
   ],
   "flag": false,

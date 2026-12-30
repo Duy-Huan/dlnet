@@ -357,7 +357,7 @@ def prepare_time_ordered(
         task, notes = task(y)
     d = core_mod.prepare(X, y, task, seed=seed, split=split)
     d["units"] = units
-    d["split"]["unit"] = f"time ({time_col})"
+    d["split"]["unit"] = f"timestamp of {time_col}"
     d["preprocess"].update(columns=cols, target=target, **meta)
     d["warnings"] = warns + d.get("warnings", []) + notes
     return d

@@ -10,7 +10,7 @@ import numpy as np
 
 from .. import core, hsi_data, threads, zoo
 from ..cli_util import EXIT_DATA, CliError, log
-from ..core import compute_metrics
+from ..core import compute_metrics, samples_from
 from ..profile import capacity_hint, intrinsic_dim_report, rounded, twonn_intrinsic_dim
 from ..zoo import families
 from . import DomainPlugin
@@ -496,12 +496,13 @@ class HSIPlugin(DomainPlugin):
                     except ValueError as e:  # e.g. one class in train: skip, say why
                         log(f"[reference] {name} skipped: {e}")
                         break
-                    res = {"name": name, "seconds": round(time.time() - t0, 1)}
+                    res = {"name": name, "seconds": round(time.time() - t0, 1), "samples": {}}
                     for sp in ("va", "te"):
                         pred = np.asarray(m.predict(F[sp]))
                         res[sp] = compute_metrics(
                             data["y_raw"][sp], pred, "classification", "accuracy"
                         )
+                        res["samples"][sp] = samples_from(data, sp, pred)
                     if best is None or res["va"]["score"] > best["va"]["score"]:
                         best = res
                 if best is not None:

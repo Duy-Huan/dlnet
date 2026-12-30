@@ -713,5 +713,31 @@ def test_the_back_projection_reference_uses_the_known_kernel_and_validation(monk
     assert again["iterations"] == ref["iterations"] and again["va"] == ref["va"]
 
 
+def test_back_projection_stops_at_the_first_number_of_iterations_that_is_not_better(monkeypatch):
+    d = build(scene(), degradation="airy", blur={"sigma": 1.5})
+    seen, scores = [], {0: 1.0, 1: 2.0, 2: 3.0, 3: 2.5}
+
+    def metrics(truth, estimate, scale):
+        seen.append(len(truth))
+        return {"score": scores.get(len(seen) - 1, 9.0)}
+
+    ref = hsi_sr_ref.iterative_back_projection(d, metrics)
+    assert ref["iterations"] == 2 and ref["va"] == {"score": 3.0}
+    assert len(seen) == 5  # 0, 1, 2, 3 iterations on validation, then the test part once
+
+
+def test_the_references_of_a_single_image_have_back_projection_with_a_record_per_tile():
+    from dlnet import paired
+
+    p = plugins.get_plugin("hsi_sr")
+    d = build(scene(), degradation="gauss")
+    refs = {r["name"]: r for r in p.reference(d)}
+    ibp, bic = refs["iterative_back_projection"], refs["bicubic_interpolation"]
+    assert next(iter(refs)) == "iterative_back_projection"  # the best one stands first
+    for part in ("va", "te"):
+        assert paired.score(ibp["samples"][part]) == pytest.approx(ibp[part]["psnr"], abs=1e-4)
+        assert paired.compare([(ibp["samples"][part], bic["samples"][part])])["diff"] > 0
+
+
 def test_the_module_is_the_one_of_the_package():
     assert plugins.get_plugin("hsi_sr").extra_files["hsi_sr_data.py"].samefile(hsi_sr_data.__file__)

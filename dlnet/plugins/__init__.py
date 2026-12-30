@@ -37,6 +37,21 @@ def _described(profile):
     return wrapper
 
 
+def _keep_rows(plugin, data: dict, splits: list) -> None:
+    """`data["sample_rows"]`: which row of the file every validation and test sample is, for data that do
+    not say it themselves (`split`, `groups`, `units`). Splits that share rows (`--cv-splits`) are
+    then compared as what they are, one set of samples (dlnet/paired.py)."""
+    if any(data.get(k) for k in ("split", "groups", "units")) or len(splits) != 1:
+        return
+    _, va, te = splits[0]
+    if (len(va), len(te)) == (len(data["yva"]), len(data["yte"])):
+        data["sample_rows"] = {
+            "unit": plugin.split_unit.split(" (")[0] or "sample",
+            "val": va,
+            "test": te,
+        }
+
+
 def _checked(prepare):
     """`prepare` of every plugin reports duplicate samples that crossed the split (dlnet/leakage.py)
     and arrays that look like channels first."""
@@ -49,7 +64,9 @@ def _checked(prepare):
                 f"(it splits by {self.split_unit})",
                 error_id="E-OPTION-VALUE",
             )
-        data = leakage.check(prepare(self, args))
+        with core.recorded_splits() as splits:
+            data = leakage.check(prepare(self, args))
+        _keep_rows(self, data, splits)
         for note in filter(None, (array_data.layout_note(data), core.target_note(data))):
             print(f"[load] {note}")  # now: the list of warnings comes when the search is over
             data.setdefault("warnings", []).append(note)

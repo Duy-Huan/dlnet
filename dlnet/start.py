@@ -202,8 +202,12 @@ def _results(args, board: dict, out: Path, path: Path, target: str | None) -> No
                    f"(+/- {jsonsafe.score_text(r['val_noise'])})  test {test}  {r['params']:,} parameters")  # fmt: skip
     v = board.get("verdict") or {}
     if v:
+        from . import paired
+
         _say(args, "      verdict: " + ("beats" if v.get("beats_reference") else "does not clearly beat")
-             + f" the best classical baseline ({v.get('best_reference')}); read leaderboard.md for the noise")  # fmt: skip
+             + f" the best classical baseline ({v.get('best_reference')}); leaderboard.md has the reason")  # fmt: skip
+        for line in paired.verdict_lines(v):  # on the samples both share, with the interval
+            _say(args, f"        {line}")
     _say(
         args,
         f"      full report: {out / 'leaderboard.md'}; the best network as PyTorch: {out}/top1_*/model.py",

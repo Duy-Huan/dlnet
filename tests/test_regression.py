@@ -3663,7 +3663,8 @@ def test_ux_002_a_top1_far_below_the_reference_is_called_worse_not_just_no_win()
     assert set(v) == {"beats_reference", "single_seed", "indicative_win", "leaky_split",
                       "test_optimistic", "seed_counts", "unequal_seeds", "val_margin", "val_noise",
                       "test_margin", "test_noise", "top1_val", "best_reference",
-                      "best_reference_val", "best_reference_test"}  # fmt: skip
+                      "best_reference_val", "best_reference_test",
+                      "few_units", "paired"}  # fmt: skip  # the last two since 2.20.0
 
     # a margin inside the noise keeps the old wording
     v, text = _verdict_text(_top(0.84, 0.02, 0.85), [_ref("rf", 0.85, 0.86)])
@@ -18202,3 +18203,82 @@ def test_bug_334_csv_with_date_column_warns_and_supports_time_split(tmp_path):
     assert float(d_time["y_raw"]["va"].max()) < float(d_time["y_raw"]["te"].min())
     assert d_time["preprocess"]["time_column"] == "date"
     assert any("time order" in w for w in d_time.get("warnings") or [])
+
+
+def _pv_result(seeds, hit):
+    """Scores and per-sample record of a network that is right where `hit[seed]` is 1."""
+    did = [
+        {"kind": "accuracy", "class": np.arange(len(hit[s])) % 2, "hit": hit[s], "truth": "t",
+         "unit": "sample"} for s in seeds]  # fmt: skip
+    return [float(np.mean(hit[s])) for s in seeds], did
+
+
+def test_bug_329_a_gain_on_every_tile_is_a_win_although_one_psnr_is_uncertain():
+    """Was: "No significant win" for a network that beat bicubic interpolation on 38 of 38 tiles by
+    0.46 dB: the margin was compared with the error of ONE PSNR (1.0 dB), which the tiles share."""
+    rng = np.random.default_rng(0)
+    level = np.exp(rng.normal(size=(38, 1)))  # tiles differ by far more than the two models do
+
+    def did(factor):
+        se = level * factor * np.exp(rng.normal(0, 0.03, (38, 4))) * 1e-3
+        return {"kind": "psnr", "se": se, "truth": "t", "units": None, "unit": "tile"}
+
+    def score(st):
+        return float(np.mean(-10 * np.log10(st["se"].mean(0))))
+
+    net = [{"va": did(0.9), "te": did(0.9)} for _ in range(3)]
+    vals, tests = ([score(s[sp]) for s in net] for sp in ("va", "te"))
+    bic = {"va": did(1.0), "te": did(1.0)}
+    top = {"val_mean": float(np.mean(vals)), "val_std": float(np.std(vals)), "epochs": 4, "n_seeds": 3,
+           "test": {"score": float(np.mean(tests))}, "samples": net,
+           "runs": {"run": [0, 1, 2], "split": [0, 0, 0]}}  # fmt: skip
+    ref = {"name": "bicubic", "samples": bic, **{sp: {"score": score(bic[sp])} for sp in bic}}
+    v = export.verdict(top, [ref], 38, "super_resolution", "psnr", 38, seed_counts=[3])
+    assert v["val_margin"] < 0.7 < search.sampling_noise(30.0, "psnr", 38)
+    assert v["beats_reference"] is True
+    # the same flaw put a network that is clearly behind into the group of the first one
+    second = {**top, "samples": [bic] * 3, "val_mean": ref["va"]["score"], "val_std": 0.0}
+    rows = [{**r, "val_noise": 1.0} for r in (top, second)]
+    assert [r["group"] for r in search.assign_groups(rows, ordered=True)] == [0, 1]
+
+
+def test_bug_330_a_benchmark_does_not_call_a_handful_of_samples_better(tmp_path):
+    """Was: "better" for 3 more right answers out of 200, because every seed repeats the same few
+    samples: the spread over the seeds says nothing about another validation set."""
+    from types import SimpleNamespace
+
+    from dlnet import benchmark
+
+    base = np.ones(200, dtype=np.int8)
+    base[:13] = 0
+    mine = np.ones(200, dtype=np.int8)
+    mine[13:23] = 0
+    seeds = range(5)
+    hits = {"original": {}, "b1": {}}
+    for s in seeds:  # the seeds change a sample or two
+        hits["original"][s], hits["b1"][s] = mine.copy(), base.copy()
+        hits["original"][s][30 : 30 + s % 2] = 0
+        hits["b1"][s][40 : 40 + s % 3] = 0
+    items, views = [], {}
+    for net, hit in hits.items():
+        vals, did = _pv_result(seeds, hit)
+        for s in seeds:
+            tid = f"tr-{net}-{s}"
+            (tmp_path / "trials" / tid).mkdir(parents=True)
+            np.savez(tmp_path / "trials" / tid / "samples.npz",
+                     **{f"{sp}.{k}": v for sp in ("va", "te") for k, v in did[s].items()})  # fmt: skip
+            score = {"score": vals[s]}
+            views[tid] = {"status": "succeeded", "error": None, "best_val": vals[s], "seconds": 1.0,
+                          "epochs_done": 1, "final": {"val": score, "test": score}}  # fmt: skip
+            items.append({"variant": net, "seed": s, "phase": "eval", "trial": tid, "error": None})
+    nets = [{"id": "original", "kind": "yours", "name": "mine"}, {"id": "b1", "kind": "baseline", "name": "base"}]  # fmt: skip
+    folder = tmp_path / "benchmarks" / "b"
+    folder.mkdir(parents=True)
+    state = {"id": "b", "status": "done", "seeds": list(seeds), "epochs": 1, "nets": nets, "items": items}  # fmt: skip
+    (folder / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    ws = SimpleNamespace(root=tmp_path, rel=str)
+    got = benchmark.Benchmarks(SimpleNamespace(ws=ws, get=lambda t: dict(views[t]))).get("b")
+    row = got["analysis"]["rows"][0]
+    assert row["delta"] > row["noise"] and row["p_adj"] < 0.05  # the seeds agree
+    assert row["verdict"] == "not distinguishable"
+    assert "validation samples do not confirm" in row["words"]

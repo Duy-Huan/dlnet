@@ -9,15 +9,24 @@ reported next to it. A classical reference is one fixed number (it has no seed):
 network that scores that number on every seed, so the paired test is a one-sample test of your
 per-seed scores against it.
 
+The seeds say whether another training would give the same answer; they do not say whether another
+validation set would. So a difference is called better or worse only when BOTH agree: the test over the
+seeds and the paired bootstrap over the validation samples (`paired.compare`, the rule of `dlnet design`;
+`val_interval` and `test_interval` of a row). It needs what every network did on every sample
+(`samples.npz` of a trial); without it (a training or a design made before v2.20.0) the seeds decide alone
+and the notes say so.
+
 `analyze` returns `rows` (one per other network, in table order), the `headline` (what the reader
 must see first: who beat yours) and the totals. `markdown` and `latex_table` write the files.
 """
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 import numpy as np
 
-from . import latex, study_stats
+from . import latex, paired, study_stats
 
 YOURS = {"lower": "better", "higher": "worse", "not distinguishable": "not distinguishable"}
 COMPARED = ("better", "worse", "not distinguishable", "constant difference", "identical scores")
@@ -66,10 +75,54 @@ def _per_class(extras: dict, net: str) -> dict:
     }
 
 
-def analyze(s: dict, runs: dict, failed: dict, extras: dict) -> dict:
+@lru_cache(maxsize=256)
+def _compared(files: tuple, part: str) -> dict | None:
+    """The comparison of `((file, when) of yours, (file, when) of the other)` per seed. The record of a
+    finished training never changes, and the dashboard asks for the table every few seconds."""
+    load = lru_cache(maxsize=None)(paired.load)  # a classical reference is one file for every seed
+    return paired.tidy(
+        paired.compare([tuple(load(f).get(part) for f, _ in pair) for pair in files])
+    )
+
+
+def _interval(samples: dict, yours: str, other: str, seeds: list[int], part: str) -> dict | None:
+    """Yours minus another network on the samples of `part`, over the paired seeds; None when one of
+    these trainings has no per-sample record."""
+    files = [(samples.get(yours, {}).get(i), samples.get(other, {}).get(i)) for i in seeds]
+    if any(None in pair for pair in files):
+        return None
+    return _compared(tuple(files), part)
+
+
+def _both_agree(row: dict) -> None:
+    """The verdict of the seeds stands only when the interval over the validation samples says the same;
+    a verdict that says nothing (`not distinguishable`) names the interval when that one is clear."""
+    res = row["val_interval"]
+    said = paired.side(res)
+    if res is None or row["verdict"] not in (*YOURS.values(), "constant difference"):
+        return
+    if row["verdict"] in ("better", "worse") and said != row["verdict"]:
+        few = "too few independent samples to judge: " if said == "too few units" else ""
+        inside = "" if few else ", which includes 0" if said == "unclear" else ""
+        row["reason"] = (
+            f"beyond the seed noise (Holm p = {study_stats._p(row['p_adj'])}), but the validation samples do not "
+            f"confirm it: {few}{paired.words(res)}{inside}"
+        )
+        row["verdict"] = "not distinguishable"
+        row["words"] = "not distinguishable from yours: " + row["reason"]
+    elif row["verdict"] == "not distinguishable" and said in ("better", "worse"):
+        row["reason"] = f"{row['reason']}; the seeds do not confirm what these samples show: {paired.words(res)}"  # fmt: skip
+        row["words"] = "not distinguishable from yours: " + row["reason"]
+    else:
+        row["words"] += f"; on the validation samples: {paired.words(res)}"
+
+
+def analyze(s: dict, runs: dict, failed: dict, extras: dict, samples: dict | None = None) -> dict:
     """The table of benchmark state `s` given the scores `runs[net][seed] = {val, test}`, the crashed
     seeds `failed[net][seed]` and the extras `extras[net][seed] = {val, test (metric dicts), per_class,
-    sec_per_epoch}`."""
+    sec_per_epoch}`; `samples[net][seed] = (file, when it was written)` is the record of what each
+    training did on every sample (a classical reference: the same file for every seed)."""
+    samples = samples or {}
     nets = {n["id"]: n for n in s["nets"]}
     yours = next(n for n in s["nets"] if n["kind"] == "yours")
     seeds = [int(x) for x in s["seeds"]]
@@ -108,7 +161,10 @@ def analyze(s: dict, runs: dict, failed: dict, extras: dict) -> dict:
                      "name": n["name"], "kind": n["kind"], "verdict": verdict, "words": words,
                      "delta": None if r["diff"] is None else -r["diff"],  # yours - this network
                      "sd_delta": r["sd_diff"], "g": None if r["g"] is None else -r["g"],
-                     "test_delta": None if r["test_diff"] is None else -r["test_diff"]})  # fmt: skip
+                     "test_delta": None if r["test_diff"] is None else -r["test_diff"],
+                     "val_interval": _interval(samples, yours["id"], r["id"], r["seeds"], "va"),
+                     "test_interval": _interval(samples, yours["id"], r["id"], r["seeds"], "te")})  # fmt: skip
+        _both_agree(rows[-1])
     own = _spread([x["val"] for x in runs.get(yours["id"], {}).values()])
     res_yours = {"id": yours["id"], "name": yours["name"], **own,
                  "test": _spread([x["test"] for x in runs.get(yours["id"], {}).values() if x.get("test") is not None])}  # fmt: skip
@@ -155,12 +211,14 @@ def headline(name: str, rows: list[dict]) -> list[str]:
         side = "BELOW" if r["delta"] < 0 else "above"
         out.append(f"{name} scores {side} {r['name']} ({what}) by the same amount on every seed: "
                    f"{study_stats._signed(r['delta'])} on validation. No spread, so no test was possible.")  # fmt: skip
+    confirmed = all(r.get("val_interval") for r in rows if r["verdict"] == "better")
     if better:
         out.append(
-            f"{name} is better than {', '.join(better)} on validation, beyond the seed noise."
+            f"{name} is better than {', '.join(better)} on validation, beyond the seed noise"
+            + (" and on the samples." if confirmed else ".")
         )
     if tie:
-        out.append(f"Not distinguishable from {name}: {', '.join(tie)} (a result: with these seeds the data do not separate them).")  # fmt: skip
+        out.append(f"Not distinguishable from {name}: {', '.join(tie)} (a result: with these seeds {'and samples ' if any(r.get('val_interval') for r in rows) else ''}the data do not separate them).")  # fmt: skip
     same = [r["name"] for r in rows if r["verdict"] == "identical scores"]
     if same:
         out.append(f"{name} has the same validation score on every seed as {', '.join(same)}.")
@@ -189,6 +247,7 @@ def notes(s: dict, res: dict) -> list[str]:
         ),
         "FLOPs: matrix-multiply and convolution FLOPs of one sample in evaluation mode, counted the same way for every network.",
     ]
+    out += _interval_notes(res["rows"])
     out.append(OPTIMISM_NOTE)
     if any(n["kind"] == "reference" for n in s["nets"]):
         out.append(CLASSICAL_NOTE)
@@ -199,6 +258,34 @@ def notes(s: dict, res: dict) -> list[str]:
             f"{res['seeds'][0]}..{res['seeds'][-1]}, split seed {env['split_seed']}, data recipe {env['data_recipe']}."
         )
     return out
+
+
+def _interval_notes(rows: list[dict]) -> list[str]:
+    """What the intervals are, and which comparisons have none."""
+    have = [r for r in rows if r["val_interval"]]
+    out = []
+    if have:
+        res = have[0]["val_interval"]
+        out.append(
+            f"The interval in brackets is about the samples: both networks are scored on the same ones, and the "
+            f"independent units (unit: {res['unit']}) are drawn again {res['resamples']} times (paired bootstrap, 95 % "
+            "for each comparison, not adjusted for their number). Better or worse needs it on the same side of 0 "
+            "as the seeds: the seeds alone cannot say whether other samples would give the same answer."
+        )
+    without = [r["name"] for r in rows if r["verdict"] in COMPARED and not r["val_interval"]]
+    if without:
+        out.append(
+            f"No per-sample record for {', '.join(without)} (made before DLNet 2.20.0): there only the seeds "
+            "decide, and whether another validation set would agree is not known. Run it again to know."
+        )
+    return out
+
+
+def _with_interval(delta, res) -> str:
+    text = study_stats._signed(delta)
+    return (
+        text if not res or res["low"] is None else f"{text} [{res['low']:+.4f}, {res['high']:+.4f}]"
+    )
 
 
 def _fmt(x, nd=4):
@@ -255,9 +342,9 @@ def markdown(s: dict, res: dict) -> str:
               "| network | n | mean val | yours − it | sd of diff | effect g | p (Holm) | verdict | test diff (reported) |",
               "|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
     for r in res["rows"]:
-        lines.append(f"| {r['name']} | {r['n']} | {_fmt(r['val_mean'])} | {study_stats._signed(r['delta'])} | "
+        lines.append(f"| {r['name']} | {r['n']} | {_fmt(r['val_mean'])} | {_with_interval(r['delta'], r['val_interval'])} | "
                      f"{_fmt(r['sd_delta'])} | {study_stats._signed(r['g'], 2)} | {study_stats._p(r['p_adj'])} | "
-                     f"{r['verdict']} | {study_stats._signed(r['test_delta'])} |")  # fmt: skip
+                     f"{r['verdict']} | {_with_interval(r['test_delta'], r['test_interval'])} |")  # fmt: skip
     why = [r for r in res["rows"] if r["verdict"] not in ("better", "worse")]
     if why:
         lines += ["", "## In words", ""] + [f"- {r['name']}: {r['words']}" for r in why]
@@ -299,7 +386,12 @@ def latex_table(s: dict, res: dict, label: str = "tab:benchmark") -> str:
         f"{latex.esc(res['yours']['name'])} against baselines: validation and test score "
         f"($\\pm$ sd over {len(res['seeds'])} seeds), mean difference of the validation score (yours minus the network), "
         f"paired $t$ test with Holm adjustment over {res['family']} comparison(s). Validation decides; test is reported. "
-        "A difference inside the seed noise is not distinguishable from zero."
+        + (
+            "A difference inside the seed noise, or whose 95\\,\\% paired bootstrap interval over the validation "
+            "samples includes zero, is not distinguishable from zero."
+            if any(r["val_interval"] for r in res["rows"])
+            else "A difference inside the seed noise is not distinguishable from zero."
+        )
         + study_stats.short_note(res["rows"], len(res["seeds"]))
     )
     lines += [

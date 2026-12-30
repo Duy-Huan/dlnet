@@ -4221,6 +4221,8 @@
    "cleanup": "",
    "covers": [
     "cli:project",
+    "cli:project:--cube-key",
+    "cli:project:--data",
     "cli:project:--default-branch",
     "cli:project:--dest",
     "cli:project:--git",
@@ -4229,6 +4231,7 @@
     "cli:project:--name",
     "cli:project:--no-git",
     "cli:project:--repo",
+    "cli:project:--scale",
     "cli:project:--set",
     "cli:project:--template",
     "cli:project:--visibility",
@@ -4239,7 +4242,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_project DONE ok=16 bad=0"
+    "stdout contains: CLI_project DONE ok=19 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",

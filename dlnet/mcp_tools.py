@@ -423,6 +423,8 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
             "epochs",
             "test",
             "test_std",
+            "vs_top1",
+            "vs_above",
         )
         top = [{k: r.get(k) for k in keys if k in r} for r in b.get("top_k", [])]
         for r in top:

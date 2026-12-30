@@ -253,7 +253,10 @@ def test_plugin_detect_prepare_profile_generate_reference(tmp_path):
     ) == len(many)
     assert p.build_model(cands[0], 6, 6)(d["Xva"][:2]).shape == (2, 6, 16, 16)
     ref = p.reference(d)
-    assert ref[0]["name"] == "bicubic_interpolation" and "psnr" in ref[0]["te"]
+    assert {r["name"] for r in ref} == {
+        "nearest_interpolation", "bilinear_interpolation", "bicubic_interpolation",
+        "iterative_back_projection"}  # fmt: skip
+    assert "psnr" in ref[0]["te"]
     with pytest.raises(SystemExit, match="hsi_sr: .*multiple"):
         p.prepare(args(tmp_path / "s.npz", sr_patch=15))
     np.savez(tmp_path / "many.npz", hr=np.stack([scene(32, 32, 3, s) for s in range(5)]))

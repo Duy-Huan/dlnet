@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any
 
 from . import manifest, pack_verify, service
+from .core import SAMPLES
 from .pack_private import Private, is_text
 from .service import ServiceError
 from .study_motifs import package_in
@@ -787,6 +788,11 @@ def build_study(
             }  # fmt: skip
             if item.get("phase") != "eval":
                 continue
+            if (
+                tdir / SAMPLES
+            ).is_file():  # the table is built from it again (`Benchmarks._samples`)
+                (out / kind / "samples").mkdir(exist_ok=True)
+                shutil.copy2(tdir / SAMPLES, out / kind / "samples" / f"{item['trial']}.npz")
         if not trial or not result or trial.get("status") != "succeeded":
             continue
         names["data"] = Path(trial["data"]).name
