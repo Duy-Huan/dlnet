@@ -182,6 +182,9 @@ A suggestion is accepted only when retraining with the same budget gives a valid
 |---|---|---|
 | Intrinsic dimension (TwoNN, MLE) | Facco 2017; Levina & Bickel 2004 (written from memory) | `profile.py` |
 | FLOPs, activation memory, VRAM | `torch.utils.flop_counter` on the `meta` device | `zoo/cost.py` (VRAM not checked against a GPU; FLOPs ignore elementwise operations) |
+| Cost of a recurrence | DLNet: every step costs the same | `zoo/ops_seq.constant_time_probe`: on the `meta` device 2 steps run and count for all of them, so the probe takes the same time for any length (BUG-337); compared with the whole loop in `tests/test_long_sequences.py` |
+| Memory of a training step | DLNet: bytes of all results of the forward pass × batch | `cost.Results`; on a CPU 0.5 to 0.9 of it was used by most of the networks measured, so `design` leaves a network out when half of it is more than the memory of the machine |
+| Seconds of an epoch before any training | DLNet, a rough heuristic, not from a paper: 3 × FLOPs / speed + rounds of the Python loops × 1 ms | `cost.epoch_seconds`; only leaves out networks on a seconds budget; the search still times a real training step |
 
 ## 7. v1.0: new blocks and families, summary of measurements
 

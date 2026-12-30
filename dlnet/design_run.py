@@ -234,17 +234,22 @@ def no_candidate_text(args, generated: list) -> str:
         if limits and n else "; raise --per-family / --zoo")  # fmt: skip
 
 
-def _apply_cost_model(plugin, data, cands, args):
+def _apply_cost_model(plugin, data, cands, args, until=float("inf"), at_least=0):
     """Measure params / FLOPs / VRAM of every candidate; drop the ones over the limits. Fusion and
     diffusion networks are measured on their own packed input: the plugin's `zoo_input` is the one of
-    the free grammar, which fusion does not have (BUG-284)."""
+    the free grammar, which fusion does not have (BUG-284). After `until` (budget clock) the rest is
+    left out, once `at_least` candidates are measured; the families take turns, so none is cut first."""
+    from . import clock, search
     from .zoo import cost
 
     inp = plugin.zoo_input(data)
     max_flops, max_vram = cost.parse_size(args.max_flops), cost.parse_size(args.max_vram)
     max_params = cost.parse_size(args.max_params) or float("inf")
     kept, dropped = [], 0
-    for c in cands:
+    place = {id(c): i for i, c in enumerate(cands)}
+    for i, c in enumerate(search.interleave(cands) if cands else []):
+        if i >= at_least and clock.now() > until:
+            break
         try:
             packed = inp is None or c.get("diffusion")
             kind, dims = (c["input"]["kind"], c["input"]["dims"]) if packed else inp[:2]
@@ -271,6 +276,7 @@ def _apply_cost_model(plugin, data, cands, args):
             kept.append(c)
         else:
             dropped += 1
+    kept.sort(key=lambda c: place[id(c)])
     if dropped:
         log(f"[cost] dropped {dropped} candidates over {' / '.join(_limits(args))}")
     if kept and "flops" in kept[0]:
@@ -366,6 +372,7 @@ class _Run:
     dse_report: dict = field(default_factory=dict)
     sampled: list = field(default_factory=list)  # every candidate the search proposed
     diffusion: dict | None = None  # the head-to-head of search.compare_diffusion
+    notes: list = field(default_factory=list)  # what was left out before the search, and why
 
 
 def _check_size_limits(args) -> None:
@@ -485,28 +492,147 @@ def _reference(run: _Run) -> None:
         log(f"[reference] {r['name']:<26} val={jsonsafe.score_text(r['va']['score'])}")
 
 
+GENERATE_SHARE = 0.2  # of a seconds budget: making the candidates and measuring their costs
+PROXY_SHARE = 0.1
+LIGHT_SECONDS = 2.0  # a first rung this short is always worth a try, however little budget is left
+PROXY_SECONDS = 3.0  # epoch budget: a network whose proxies would take longer has none
+
+
+def _make_candidates(run: _Run, until: float) -> list:
+    """The candidates of the families and of the zoo. On a seconds budget one candidate per family is
+    made first; its time tells how many more of each fit into half of the time that is left (the other
+    half measures their costs)."""
+    from . import clock
+    from .zoo import check, space
+
+    args, plugin, data, prof = run.args, run.plugin, run.data, run.prof
+    per_family, n_zoo = args.per_family, args.zoo
+    if run.clock_mode == "time" and per_family > 1:
+        check({"op": "transformer_block"}, "seq", (4, 8))  # torch loads its shape functions now
+        t0 = clock.now()
+        cands = plugin.generate(prof, 1, args.seed)
+        one = max(clock.now() - t0, 1e-6)
+        per_family = min(per_family, max(1, int((until - clock.now()) / 2 / one)))
+        if per_family > 1:
+            cands = plugin.generate(prof, per_family, args.seed)
+    else:
+        cands = plugin.generate(prof, per_family, args.seed)
+    late = lambda: clock.now() > until  # never with an epoch budget
+    if late():
+        n_zoo = min(n_zoo, 4)
+    # a sample that is not valid costs as much as a valid one: stop at twice the share even with none
+    end = until + GENERATE_SHARE * run.budget
+    with space.until(lambda made: late() if made >= 4 else clock.now() > end):
+        run.zoo_cands = plugin.generate_zoo(
+            data, prof, n_zoo, args.seed, not args.no_zoo_presets, args.zoo_width
+        )
+    if late():  # the rest was not drawn
+        n_zoo = min(n_zoo, len(run.zoo_cands))
+    cut = [f"{n} instead of {asked} {what}" for n, asked, what in (
+        (per_family, args.per_family, "candidates per family"),
+        (n_zoo, args.zoo, "networks of the module zoo")) if n < asked]  # fmt: skip
+    if cut:
+        _note(run, f"The budget ({args.budget}) is short for this data: {' and '.join(cut)} were made. "
+              "A larger --budget makes them all.")  # fmt: skip
+    return cands + run.zoo_cands
+
+
+def _note(run: _Run, text: str) -> None:
+    """Something was left out before the search: said now, and at the top of the leaderboard."""
+    log(f"[generate] {text}")
+    run.notes.append(text)
+
+
+def machine_memory(dev) -> float:
+    """Bytes of memory a training on `dev` can have at most: the card, or the RAM of the machine or of
+    its container. The total and not what is free now, so the same machine gives the same answer."""
+    import os
+    from pathlib import Path
+
+    if dev.type == "cuda":
+        import torch
+
+        return float(torch.cuda.get_device_properties(dev).total_memory)
+    try:
+        total = float(os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE"))
+    except (AttributeError, ValueError, OSError):  # Windows
+        total = float("inf")
+    try:  # a container (cgroup v2); "max" is no limit
+        limit = Path("/sys/fs/cgroup/memory.max").read_text(encoding="utf-8")
+        return min(total, float(limit.replace("max", "inf")))
+    except (OSError, ValueError):
+        return total
+
+
+def _names(cands) -> str:
+    fams = list(dict.fromkeys(c["family"] for c in cands))
+    return ", ".join(fams[:8]) + (" and more" if len(fams) > 8 else "")
+
+
+def _trainable(run: _Run, cands: list, seconds: float, keep: int) -> list:
+    """`cands` without the ones that cannot be trained here: a training step that needs more memory than
+    the machine has would end the whole run, and one whose first `rungs` epochs need more than `seconds`
+    is refused by the search anyway, but only after a trial step that can take a minute (BUG-337). The
+    `keep` lightest stay, whatever is predicted. An epoch budget has no `seconds`."""
+    from . import core, search
+    from .zoo import cost
+
+    dev, n = core.pick_device(core.DEVICE), len(run.data["Xtr"])
+    memory, gpu = machine_memory(dev), dev.type != "cpu"
+    first = (
+        search.HYPERBAND_RUNGS if run.args.scheduler == "hyperband" else parse_rungs(run.args.rungs)
+    )[0]
+    # half of the results: the least that was measured (cost.py), so nothing that fits is left out
+    need = lambda c: 0.5e6 * min(c.get("batch", 64), n) * c.get("results_mb", 0.0)
+    time_of = lambda c: first * cost.epoch_seconds(c, n, c.get("batch", 64), gpu)
+    for value, limit, why in (
+        (need, memory, f"need more memory for a training step than the {memory / 1e9:.0f} GB of this machine"),
+        (time_of, seconds, f"would need longer for the first {first} epochs than the budget has for them"),
+    ):  # fmt: skip
+        lightest = {id(c) for c in sorted(cands, key=value)[:keep]}
+        out = [c for c in cands if value(c) > limit and id(c) not in lightest]
+        if out:
+            gone = {id(c) for c in out}
+            cands = [c for c in cands if id(c) not in gone]
+            _note(run, f"{len(out)} candidate(s) were not tried because they {why}: {_names(out)}. "
+                  "Smaller inputs (cut or resample a long series) make them possible.")  # fmt: skip
+    return cands
+
+
+def _first_rung_seconds(run: _Run, until: float, share: float = 1.0) -> float:
+    """What the first rung of a search that ends at `until` may take; no limit with an epoch budget."""
+    from . import clock, search
+
+    if run.clock_mode == "work":
+        return float("inf")
+    hyperband = run.args.scheduler == "hyperband"
+    rungs = search.HYPERBAND_RUNGS if hyperband else parse_rungs(run.args.rungs)
+    return max(share * (until - clock.now()) / len(rungs), LIGHT_SECONDS)
+
+
 def _generate(run: _Run) -> None:
     """Candidate pool: plugin families + zoo, costed and filtered, reordered by past runs."""
     from . import clock, meta
 
     args, plugin, data, prof = run.args, run.plugin, run.data, run.prof
     clock.stage("generate")
-    cands = plugin.generate(prof, args.per_family, args.seed)
-    run.zoo_cands = plugin.generate_zoo(
-        data, prof, args.zoo, args.seed, not args.no_zoo_presets, args.zoo_width
-    )
+    until = clock.stage_deadline(GENERATE_SHARE, run.budget)
+    generated = _make_candidates(run, until)
     if run.zoo_cands:
         origins = sorted({c["origin"].split(":")[0] for c in run.zoo_cands})
         log(f"[zoo] {len(run.zoo_cands)} architectures from the module zoo ({', '.join(origins)})")
-    cands += run.zoo_cands
-    generated = cands
-    cands = _apply_cost_model(plugin, data, cands, args)
+    cands = _apply_cost_model(plugin, data, generated, args, until, max(4 * args.topk, 12))
     if not cands:
         raise CliError(
             no_candidate_text(args, generated),
             EXIT_NO_CANDIDATE,
             error_id="E-NO-CANDIDATE-LIMITS",
         )
+    if run.clock_mode == "time" and clock.now() > until and len(cands) < len(generated):
+        _note(run, f"{len(cands)} of {len(generated)} candidates are in the search: the budget "
+              f"({args.budget}) has no time to measure and train more.")  # fmt: skip
+    share = GEN0_SHARE if args.evolve else 1.0
+    cands = _trainable(run, cands, _first_rung_seconds(run, run.search_deadline, share), args.topk)
     fams = sorted({c["family"] for c in cands})
     log(f"[generate] {len(cands)} valid candidates from families {fams}")
     if args.meta_store:  # past runs vote on the family ORDER; no family is removed
@@ -523,20 +649,27 @@ def _generate(run: _Run) -> None:
 
 def _score_proxies(run: _Run) -> None:
     """Zero-cost proxies of the untrained candidates: measured against real training below; they
-    vote in the seed selection only with --seed-proxies (agent.md 16.1). At most 10% of the budget."""
+    vote in the seed selection only with --seed-proxies (agent.md 16.1). At most 10% of a seconds budget;
+    with an epoch budget a network whose proxies would take minutes has none, unless they vote."""
     import torch
 
-    from . import clock, proxies
+    from . import clock, core, proxies
+    from .zoo import cost
 
     args, plugin, data = run.args, run.plugin, run.data
     clock.stage("proxies")
-    t_px = time.time()  # the proxy stage gets 10% of the budget from ITS start
-    px_limit = (
-        0.1 * run.budget if run.clock_mode == "time" else float("inf")
-    )  # proxies train nothing
+    until = clock.stage_deadline(PROXY_SHARE, run.budget)  # from ITS start
+    gpu = core.pick_device(core.DEVICE).type != "cpu"
+    n, batches = min(proxies.SAMPLES, len(data["Xtr"])), proxies.PASSES
     for c in run.cands:
-        if args.no_proxies or time.time() > t_px + px_limit:
+        if args.no_proxies or clock.now() > until:
             break
+        seconds = cost.epoch_seconds(c, batches * n, n, gpu)
+        if run.clock_mode == "time":
+            if clock.now() + seconds > until:
+                continue  # a lighter one may still fit
+        elif seconds > PROXY_SECONDS and not args.seed_proxies:
+            continue
         torch.manual_seed(args.seed)
         run.zc[id(c)] = proxies.score(
             plugin.build_model(c, data["in_dim"], data["out_dim"]), data, seed=args.seed
@@ -666,6 +799,28 @@ def _select_seeds(run: _Run) -> None:
     )  # fmt: skip
 
 
+GEN0_SHARE = 0.55  # of the search budget: the first search, when an evolution follows
+
+
+def _can_evolve(run: _Run) -> bool:
+    """False when a seconds budget cannot train one generation: its share then goes to the first search,
+    instead of being kept for children that are never made (BUG-337)."""
+    from . import clock, core
+    from .zoo import cost
+
+    if run.clock_mode == "work":
+        return True
+    gpu, n = core.pick_device(core.DEVICE).type != "cpu", len(run.data["Xtr"])
+    epoch = sorted(cost.epoch_seconds(c, n, c.get("batch", 64), gpu) for c in run.cands)[len(run.cands) // 2]  # fmt: skip
+    share = (1 - GEN0_SHARE) * (run.search_deadline - clock.now())
+    if run.args.evolve_pop * 12 * epoch <= share:
+        return True
+    log(
+        "[evolve] off: the budget cannot train a generation of these networks; the search gets its share"
+    )
+    return False
+
+
 def _search_and_evolve(run: _Run) -> None:
     """Successive halving / Hyperband over the pool, then aging evolution on what was learned."""
     from . import clock, search, zoo
@@ -675,8 +830,8 @@ def _search_and_evolve(run: _Run) -> None:
     search_deadline = run.search_deadline
     clock.stage("search")
     t_search = clock.now()
-    gens = args.evolve if any(c.get("spec") for c in cands) else 0
-    gen0_deadline = t_search + (0.55 if gens else 1.0) * (search_deadline - t_search)
+    gens = args.evolve if any(c.get("spec") for c in cands) and _can_evolve(run) else 0
+    gen0_deadline = t_search + (GEN0_SHARE if gens else 1.0) * (search_deadline - t_search)
     ex = run.dse = _explorer(run)
     run.sampled = list(cands)
     # the children train on the rungs of the first search: their scores meet its scores (BUG-133)
@@ -715,6 +870,7 @@ def _search_and_evolve(run: _Run) -> None:
         if ex:
             ex.sync(population)
         kids, parents = _breed(run, population, seen, g)
+        kids = _trainable(run, kids, _first_rung_seconds(run, run.search_deadline), 0)
         if not kids:
             break
         run.sampled += kids
@@ -916,7 +1072,7 @@ def _report_extras(run: _Run, chosen: list, entries: list) -> dict:
     args, data, results, trace, folds = run.args, run.data, run.results, run.trace, run.folds
     cands, adv, adv_cmd = run.cands, run.adv, run.adv_cmd
     n_trained = len(trace.get("rung1", []))
-    extras = {"warnings": _warnings(data, chosen, trace.get("failed", []))}
+    extras = {"warnings": _warnings(data, chosen, trace.get("failed", [])) + run.notes}
     if run.test_optimistic and len(folds) > 1:
         extras["warnings"].append("Optimistic test numbers: the extra splits of this data type re-split all rows, "
                                   "so some test rows were used to select the architecture and epochs. "

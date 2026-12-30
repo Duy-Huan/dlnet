@@ -34,11 +34,13 @@ from torch.nn import functional as F
 
 from .core import op
 from .ops_next import RMSNorm, SwiGLU
+from .ops_seq import constant_time_probe
 from .ops_seq2 import FusedRMSNormSwishGate
 
 SRC = "fla-org/flash-linear-attention e84f389 fla/layers"
 
 
+@constant_time_probe((2, 2, 2, 2), 2)
 def recurrent_gla(q, k, v, gk):
     """fla ops/gla/naive.py naive_recurrent_gla. q, k, gk (B, H, L, K), v (B, H, L, V); gk is a log decay."""
     q, k, v, gk = (x.float() for x in (q, k, v, gk))
@@ -56,6 +58,7 @@ def retention_decay(heads):
     return 1 - 2.0 ** (-5 - torch.arange(heads, dtype=torch.float32))
 
 
+@constant_time_probe((2, 2, 2), 2)
 def recurrent_retention(q, k, v):
     """fla ops/retention/naive.py naive_retention in its recurrent form. q, k (B, H, L, K), v (B, H, L, V)."""
     q, k, v = (x.float() for x in (q, k, v))
@@ -163,6 +166,7 @@ class HGRN2(nn.Module):
         return self.o_proj(self.g_norm(o))
 
 
+@constant_time_probe((2, 2, 2), 2)
 def recurrent_linear_attn(q, k, v, normalize=False):
     """fla ops/linear_attn/naive.py naive_recurrent_linear_attn. q, k (B, H, L, K), v (B, H, L, V)."""
     q, k, v = (x.float() for x in (q, k, v))
@@ -196,6 +200,7 @@ class LinearAttention(Mixer):
         return self.o_proj(self.norm(o.transpose(1, 2)).reshape(*x.shape[:2], -1))
 
 
+@constant_time_probe((2, 2, 2, 2, 2), 2)
 def recurrent_gsa(q, k, v, s, g, scale=1.0):
     """fla ops/gsa/naive.py naive_recurrent_gsa. q, k (B, H, L, K), v (B, H, L, V), s, g (B, H, L, M)."""
     q, k, v, s, g = (x.float() for x in (q, k, v, s, g))

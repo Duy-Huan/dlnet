@@ -278,9 +278,15 @@ class EmbedFields(nn.Module):
 
     def __init__(self, cards, dim):
         super().__init__()
-        self.tables = nn.ModuleList(nn.Embedding(int(c), dim) for c in cards)
-        for t in self.tables:
-            nn.init.normal_(t.weight, std=0.01)
+        if torch.empty(
+            0
+        ).is_meta:  # a shape probe: random numbers for 2000 tables that nobody reads
+            tables = [nn.Embedding(int(c), dim, _weight=torch.empty(int(c), dim)) for c in cards]
+        else:
+            tables = [nn.Embedding(int(c), dim) for c in cards]
+            for t in tables:
+                nn.init.normal_(t.weight, std=0.01)
+        self.tables = nn.ModuleList(tables)
 
     def forward(self, ids):
         return torch.stack([t(ids[:, i]) for i, t in enumerate(self.tables)], 1)

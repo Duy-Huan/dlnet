@@ -12,10 +12,12 @@ Sources (see THIRD_PARTY.md):
 from __future__ import annotations
 
 import contextlib
+import functools
 import math
 
 import torch
 from torch import nn
+from torch.utils.flop_counter import FlopCounterMode
 
 from .core import op
 from .ops_basic import CONV
@@ -24,7 +26,19 @@ MAMBA_MAX_LEN = 256
 SCAN_FLOPS_PER_STATE = (
     3  # exp, decay multiply and add of the recurrence, per (channel, state, step)
 )
-_scan_log: list[int] | None = None
+
+
+class ScanLog(list):
+    """FLOPs that the flop counter does not see, one entry per scan. `steps`: rounds of the Python
+    loops (each takes its time however small the network is), `rnn_steps`: of torch's own; `results`: who measures the memory of
+    the results (`cost.Results`) or None."""
+
+    steps = rnn_steps = 0
+    results = None
+
+
+_scan_log: ScanLog | None = None
+PROBE_STEPS = 2  # steps of a recurrence that a shape probe on the `meta` device runs
 
 
 @contextlib.contextmanager
@@ -36,7 +50,7 @@ def scan_flops_recorded():
     scan of Mamba, MambaVision, MambaHSI, FAHM, SS2D, Vim, and Mamba-3's recurrence) reports them with
     `note_scan_flops` and `cost.model_cost` adds the sum."""
     global _scan_log
-    previous, _scan_log = _scan_log, []
+    previous, _scan_log = _scan_log, ScanLog()
     try:
         yield _scan_log
     finally:
@@ -46,6 +60,65 @@ def scan_flops_recorded():
 def note_scan_flops(per_sample: int) -> None:
     if _scan_log is not None:
         _scan_log.append(int(per_sample))
+
+
+def constant_time_probe(axes, out, count="steps"):
+    """Decorator of a rule that repeats one step along a sequence. On the `meta` device, which has
+    shapes and no numbers, it runs PROBE_STEPS steps instead of all n: the output is given its full
+    length, and the FLOPs of the steps that did not run are added to the scan log
+    (every step costs the same). Real tensors take the whole loop. BUG-337: a probe of 2000 steps
+    took minutes, because each step is several Python calls.
+
+    axes: the length axis of each positional argument (None: not a sequence); out: of the result.
+    count: the `ScanLog` counter of the rounds."""
+
+    def deco(rule):
+        @functools.wraps(rule)
+        def run(*args, **kw):
+            x = args[0]
+            n = x.shape[axes[0]] if isinstance(x, torch.Tensor) and x.is_meta else 0
+            if n <= PROBE_STEPS:
+                return rule(*args, **kw)
+            cut = [
+                a if i >= len(axes) or axes[i] is None else a.narrow(axes[i], 0, PROBE_STEPS)
+                for i, a in enumerate(args)
+            ]
+            log = _scan_log
+            if log is None:  # nobody counts
+                y = rule(*cut, **kw)
+            else:
+                before = log.results.bytes if log.results else 0
+                with FlopCounterMode(display=False) as fc, scan_flops_recorded() as scan:
+                    y = rule(*cut, **kw)
+                # the caller's own counter has seen the steps that ran, but not their scan work
+                seen = fc.get_total_flops()
+                note_scan_flops((seen * (n - PROBE_STEPS) + sum(scan) * n) // PROBE_STEPS)
+                setattr(log, count, getattr(log, count) + n)
+                if log.results:
+                    more = log.results.bytes - before
+                    log.results.bytes += more * (n - PROBE_STEPS) // PROBE_STEPS
+            size = list(y.shape)
+            size[out] = n
+            return y.new_empty(size)
+
+        return run
+
+    return deco
+
+
+def run_rnn(rnn, x):
+    """The output sequence of an nn.LSTM / GRU / RNN, without its last state."""
+    if not (isinstance(x, torch.Tensor) and x.is_meta):
+        return rnn(x)[0]
+    axis = 1 if rnn.batch_first and x.dim() == 3 else 0
+    rule = constant_time_probe((axis,), axis, count="rnn_steps")(
+        lambda seq: type(rnn).forward(rnn, seq)[0]
+    )
+    rnn.forward = lambda seq: (rule(seq), None)  # inside the call: hooks see the whole length
+    try:
+        return rnn(x)[0]
+    finally:
+        del rnn.forward
 
 
 class SelfAttention(nn.Module):
@@ -135,7 +208,7 @@ class RNN(nn.Module):
         )
 
     def forward(self, x):
-        return self.r(x)[0]
+        return run_rnn(self.r, x)
 
 
 @op("rnn", "seq", space={"cell": ["gru", "lstm", "rnn"], "hidden": [32, 64, 128], "layers": [1, 2], "bidir": [1, 0],
@@ -177,6 +250,7 @@ class RMSNorm(nn.Module):
         return x * torch.rsqrt(x.square().mean(-1, keepdim=True) + self.eps) * self.weight
 
 
+@constant_time_probe((2, 2, None, -1, -1), 2)
 def selective_scan(u, delta, A, B, C, D):
     """Sequential selective scan (mamba selective_scan_ref, input-dependent B and C, no gate here).
 

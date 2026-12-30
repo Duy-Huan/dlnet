@@ -18312,3 +18312,39 @@ def test_bug_336_a_classification_scene_of_wrapped_numbers_is_named(tmp_path, ca
     assert "int16" not in warnings(cube)
     full = rng.integers(0, 65536, cube.shape).astype(np.uint16)  # a scene that uses all 16 bits
     assert "int16" not in warnings(full)
+
+
+@pytest.mark.regression
+def test_bug_337_the_probe_of_a_long_recording_takes_a_bounded_number_of_steps():
+    """Was: checking and costing a network ran every step of its recurrences on the meta device,
+    several Python calls each, so a design on 2000-value recordings spent minutes before the first
+    training. The operations are counted, not timed."""
+    pytest.importorskip("torch")
+    import torch
+    from torch.utils._python_dispatch import TorchDispatchMode
+
+    from dlnet.plugins import get_plugin
+    from dlnet.plugins.arrays import SPACE
+    from dlnet.zoo import core, cost, families
+
+    class Calls(TorchDispatchMode):
+        n = 0
+
+        def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+            self.n += 1
+            return func(*args, **(kwargs or {}))
+
+    def calls(name, length):
+        cfg = {"family": name, **{k: v[0] for k, v in SPACE[name].items()}}
+        try:
+            families.complete(cfg, "timeseries", (1, length), 2)
+            with Calls() as c, torch.device("meta"):
+                cost.model_cost(core.build_model(cfg), (1, length), 32, "ser")
+        except ValueError:  # this family does not take the length
+            return None
+        return c.n
+
+    for name in get_plugin("audio").families:
+        long = calls(name, 2000)
+        assert long == calls(name, 200), name
+        assert long is None or long < 5000, name
