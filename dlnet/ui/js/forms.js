@@ -1,5 +1,5 @@
 import { api, tool } from "./api.js";
-import { commandText, h, t } from "./core.js";
+import { commandText, ext, h, t } from "./core.js";
 
 let COMMANDS = null;
 export async function commands() {
@@ -94,6 +94,25 @@ export function relPath(path, root) {
   const full = String(path).replaceAll("\\", "/");
   const base = String(root || "").replaceAll("\\", "/").replace(/\/$/, "") + "/";
   return full.startsWith(base) ? full.slice(base.length) : path;
+}
+
+/* The words that mark a label map, and those that name a version of the same scene (Indian_pines_corrected.mat). */
+const GT_WORDS = ["gt", "groundtruth", "truth", "label", "labels"];
+const SCENE_WORDS = ["ground", "corrected", "cube", "data"];
+const ARRAY_EXT = [".mat", ".npy", ".npz"];  // what dlnet/hsi_data.py reads
+const nameWords = (path) => path.split("/").pop().replace(/\.[^.]+$/, "").toLowerCase().split(/[ _.-]+/);
+const folderOf = (path) => path.split("/").slice(0, -1).join("/");
+const isLabels = (path) => nameWords(path).some((w) => GT_WORDS.includes(w));
+const sceneStem = (path) => nameWords(path).filter((w) => !GT_WORDS.includes(w) && !SCENE_WORDS.includes(w)).join("_");
+
+/** The label map that belongs to a scene: the same name in the same folder (PaviaU.mat, PaviaU_gt.mat), else the
+ * only label file next to the only cube. "" when no file belongs to it: a wrong map is worse than none. */
+export function guessGt(data, paths) {
+  if (!ARRAY_EXT.includes(ext(data)) || isLabels(data)) return "";
+  const near = paths.filter((p) => folderOf(p) === folderOf(data) && ARRAY_EXT.includes(ext(p)));
+  const labels = near.filter(isLabels);
+  const cubes = near.filter((p) => !isLabels(p));
+  return labels.find((p) => sceneStem(p) === sceneStem(data)) || (labels.length === 1 && cubes.length === 1 ? labels[0] : "");
 }
 
 export const BASIC = ["data", "gt", "out", "budget", "topk", "papers", "paper_recipe"];

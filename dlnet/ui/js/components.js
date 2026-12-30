@@ -2,7 +2,7 @@
  * accessible modal dialog, the folder picker and the sub-navigation of a section. */
 
 import { api, fileUrl, tool } from "./api.js";
-import { TOKEN, ago, bytes, fmt, h, put, statusEl, store, t } from "./core.js";
+import { TOKEN, ago, bytes, fmt, h, oneLine, put, statusEl, store, t } from "./core.js";
 
 export function kv(k, v) { return h("div", { class: "kv" }, h("div", { class: "k" }, k), h("div", { class: "v" }, v)); }
 
@@ -143,6 +143,11 @@ export function dialog(opts, ...kids) {
   return close;
 }
 
+/** Closes every open dialog, the upper one first (the page below it is gone). */
+export function closeDialogs() {
+  for (const d of [...OPEN].reverse()) d.close();
+}
+
 /** Runs a tool that may train on Google Colab. Such a call uploads data and spends compute units, so the
  * server first answers what it would do and starts nothing: that is shown here, and only a yes sends the
  * call again with `confirm_upload`. Returns the started job, or null when the person said no. */
@@ -245,6 +250,19 @@ export function jobItem(j) {
     h("span", { class: "two" }, h("span", { class: "mono", title: j.title }, j.title), h("span", { class: "meta" }, t("origin." + j.origin) + " · " + ago(j.created))),
     statusEl(j.status));
 }
+/* the checks of `dlnet doctor` for programs DLNet works without (check_colab, check_agents in dlnet/doctor.py) */
+const OPTIONAL = /^(colab|agent_\w+)$/;
+/** How a health check is shown: an optional program that is not there is no warning, and a size reads as one. */
+export function checkView(c) {
+  const missing = c.status === "warn" && OPTIONAL.test(c.id);
+  const detail = c.id === "disk" ? c.detail.replace(/^([\d,]+) MB/, (_, mb) => bytes(Number(mb.replaceAll(",", "")) * 1048576)) : c.detail;
+  return missing ? { missing, detail: t("doctor.optional") } : { missing, detail };
+}
+
+/** A command to copy: one line in a box and its button. */
+export const commandBox = (command) => h("div", { class: "row top" }, h("pre", { class: "code grow-1" }, oneLine(command)),
+  h("button", { type: "button", onclick: () => copy(oneLine(command)) }, t("common.copy")));
+
 export const clientState = (s) => statusEl(s, t("client.state." + s));
 export function callsTable(calls) {
   return table([{ label: t("ai.col.time") }, { label: t("ai.col.client") }, { label: t("ai.col.tool") }, { label: t("ai.col.seconds"), r: 1 }, { label: t("ai.col.result") }],

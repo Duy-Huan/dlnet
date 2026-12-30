@@ -18348,3 +18348,267 @@ def test_bug_337_the_probe_of_a_long_recording_takes_a_bounded_number_of_steps()
         long = calls(name, 2000)
         assert long == calls(name, 200), name
         assert long is None or long < 5000, name
+
+
+# ------------------------------- BUG-338 to BUG-346: the dashboard, used on real hyperspectral scenes
+
+
+def _en():
+    return json.loads((_test_ui.UI / "i18n" / "en.json").read_text(encoding="utf-8"))
+
+
+def _ui_get(srv, port, path):
+    return _test_ui._req(port, "GET", path, None, {"X-DLNet-Token": srv.app.token})
+
+
+def _guess_gt(data, paths):
+    """`guessGt` of forms.js with the words and the file kinds the page has (no JS runtime in the
+    test image: the rule is repeated here, its constants are read from the page)."""
+    src = _js("forms.js")
+    marks = set(re.findall(r'"(\w+)"', re.search(r"const GT_WORDS = \[([^\]]+)\]", src)[1]))
+    noise = set(re.findall(r'"(\w+)"', re.search(r"const SCENE_WORDS = \[([^\]]+)\]", src)[1]))
+    kinds = tuple(re.findall(r'"(\.\w+)"', re.search(r"const ARRAY_EXT = \[([^\]]+)\]", src)[1]))
+
+    def words(p):
+        return re.split(r"[ _.-]+", p.rsplit("/", 1)[-1].rsplit(".", 1)[0].lower())
+
+    def stem(p):
+        return "_".join(w for w in words(p) if w not in marks | noise)
+
+    folder = data.rpartition("/")[0]
+    near = [p for p in paths if p.rpartition("/")[0] == folder and p.endswith(kinds)]
+    labels = [p for p in near if marks & set(words(p)) and p != data]
+    if not data.endswith(kinds) or marks & set(words(data)):
+        return ""
+    same = [p for p in labels if stem(p) == stem(data)]
+    cubes = [p for p in near if not marks & set(words(p))]
+    return same[0] if same else labels[0] if len(labels) == len(cubes) == 1 else ""
+
+
+def test_bug_338_the_ground_truth_guess_belongs_to_the_scene():
+    """Was: the first file with "gt" in its name, so PaviaU.mat got Indian_pines_gt.mat."""
+    names = ["Indian_pines_corrected", "Indian_pines_gt", "KSC", "PaviaU_gt", "PaviaU"]
+    files = [f"data/{n}.mat" for n in names]
+    assert _guess_gt("data/PaviaU.mat", files) == "data/PaviaU_gt.mat"
+    assert _guess_gt("data/Indian_pines_corrected.mat", files) == "data/Indian_pines_gt.mat"
+    assert _guess_gt("data/KSC.mat", files) == ""  # its labels are not here: no guess
+    assert _guess_gt("data/PaviaU_gt.mat", files) == ""
+    assert _guess_gt("data/paviau.mat", ["data/gt_PaviaU.mat", "data/x_gt.mat"]) == (
+        "data/gt_PaviaU.mat"
+    )
+    assert _guess_gt("a/PaviaU.mat", ["a/PaviaU.mat", "b/PaviaU_gt.mat"]) == ""
+    # one cube and one label file: they belong together whatever their names are
+    assert _guess_gt("a/scene.mat", ["a/scene.mat", "a/groundtruth.mat"]) == "a/groundtruth.mat"
+    rule = _js("forms.js", "export function guessGt", "\n}")
+    assert "folderOf(p) === folderOf(data)" in rule and "sceneStem(p) === sceneStem(data)" in rule
+    assert "labels.length === 1 && cubes.length === 1" in rule
+
+
+def test_bug_338_a_chosen_ground_truth_is_tried():
+    """Was: a cube without its labels failed the detection, and choosing the ground truth never ran it
+    again: Run and Estimate stayed disabled for ever."""
+    page = _js("pages/new.js")
+    draw = _js("pages/new.js", "function drawGt()", "function toolArgs()")
+    assert re.search(r"onchange: \(e\) => \{ st\.gt = e\.target\.value; .*detect\(true\); \}", draw)
+    failed = page[page.index("} catch (e) {\n      if (mine !== seq) return;") :]
+    failed = failed[: failed.index("ui.detecting = false;")]
+    # the guess is tried once: it is made only when nothing was guessed or chosen before
+    assert "!st.gt && !st.gtTouched" in failed and "st.gtTouched = true" in failed
+    assert failed.index("st.gtTouched = true") < failed.index("return detect(true)")
+    assert failed.index("return detect(true)") < failed.index("ui.detectFailed = true")
+    assert page.count("guessGt(") == 1  # not on a scene that was read: its labels may be inside
+    assert "st.gtTouched = false" in page  # another scene is guessed again
+
+
+def test_bug_338_a_plugin_that_was_chosen_is_not_blocked():
+    """Was: the detection ran without the options of the form, so a super-resolution design, which
+    needs no ground truth, could not start either."""
+    from dlnet import mcp_schema
+
+    page = _js("pages/new.js")
+    names = re.search(r"export const DATA_OPTIONS = \[([^\]]+)\]", page)[1]
+    # every option about the data that the server's check takes, and none it would refuse
+    assert set(re.findall(r'"(\w+)"', names)) == set(mcp_schema.DATA_ARGS) - {
+        "data",
+        "gt",
+        "target",
+    }
+    assert "ui.detectFailed && !extra().plugin" in page
+    assert 'tool("dlnet_profile", detectArgs())' in page
+    assert "...dataOptions()" in _js("pages/new.js", "function toolArgs()", "const useCli")
+    assert "optionForm(advanced, st.extra, onOption)" in page
+    d = _en()
+    assert "hsi_sr" in d["new.gt_need"] and "pass --gt" not in d["new.gt_need"]
+
+
+def test_bug_339_the_run_page_shows_the_warnings_of_the_run():
+    """Was: "4 epochs only, 75 candidates did not fit" stood in leaderboard.json and in the terminal,
+    and the page did not say it."""
+    page = _js("pages/run.js")
+    assert "b.warnings" in page
+    render = page[page.index("if (b) {") :]
+    assert render.index("warningList(b.warnings)") < render.index("boardTable(b, name, run)")
+    box = _js("pages/run.js", "function warningList", "\n}")
+    assert ".map(" in box and ".slice(" not in box and '"details"' not in box
+
+
+def test_bug_339_a_network_that_lost_is_called_worse():
+    """Was: "does not clearly beat" for a network below the reference with its whole interval."""
+    rule = _js("scores.js", "export function verdictKey", "\n}")
+    said = re.sub(r'"\s+f?"', "", Path(export.__file__).read_text(encoding="utf-8"))
+    assert 'not v["few_units"] and v["val_margin"] < -v["val_noise"]' in said
+    assert "!v.few_units && v.val_margin < -v.val_noise" in rule  # the same rule
+    page = _js("pages/run.js")
+    assert page.count("verdictLine(v)") == 2
+    assert '"run.not_beats"' not in page  # every place asks the one rule
+    words = _en()["run.worse"]
+    for part in ("worse than the best reference ({ref})", "not just inconclusive", "beyond the noise"):  # fmt: skip
+        assert part in words and part.split(" (")[0] in said
+
+
+def test_bug_340_the_difference_to_the_first_model_is_filled_in():
+    """Was: an empty cell for every design and for the reference."""
+    table = _js("pages/run.js", "function boardTable", "/** The map")
+    assert "vsCell(r.vs_top1)" in table and "vsCell(vsReference(b.verdict, ref.name))" in table
+    flip = _js("scores.js", "export function vsReference", "\n}")
+    # the verdict holds #1 minus reference, the column this row minus #1
+    assert "diff: -p.diff, low: -p.high, high: -p.low" in flip
+    assert "p.reference !== name" in flip
+    tip = _en()["term.vs"]
+    assert "this row minus #1" in tip.lower() and "95 %" in tip
+
+
+def test_bug_341_one_noise_on_every_page(ui):
+    """Was: 29.422 ± 0.971 on the run page and 29.4221 ± 0.0297 on the Models page for one score."""
+    srv, _ = ui
+    run = srv.app.ws.root / "runs" / "r"
+    run.mkdir(parents=True)
+    row = {"name": "top1_a", "rank": 1, "val_mean": 29.42208, "val_std": 0.02967, "val_noise": 0.97111,
+           "noise_source": "validation sampling", "n_runs": 3, "test": {"score": 29.7}}  # fmt: skip
+    (run / "leaderboard.json").write_text(json.dumps({"top_k": [row], "metric": "psnr"}))
+    for got in (srv.app.runs()[0], srv.app.models()[0]):
+        assert got["val_noise"] == 0.97111 and got["noise_source"] == "validation sampling"
+    for page in ("compare.js", "pages/run.js", "pages/runs.js", "pages/models.js", "pages/model.js"):  # fmt: skip
+        src = _js(page)
+        assert "score(" in src, page  # the helper writes the value, its noise and the digits
+        assert "±" not in src and "val_std" not in src, page
+    helper = _js("scores.js")
+    assert "r.val_noise ??" in helper and "noise_source" in helper
+    d = _en()
+    assert "sampling error" in d["noise.sampling"] and "runs" in d["noise.runs"]
+    assert "noise across" not in d["run.legend"] + d["term.val"]
+
+
+def test_bug_342_same_splits_are_not_called_different():
+    """Was: the sentence appeared whenever `val_adjusted` was stored, also when it changed nothing."""
+    rule = _js("scores.js", "export const uneven", ";")
+    assert "(r.val_adjusted ?? r.val_mean) !== r.val_mean" in rule
+    page = _js("pages/run.js")
+    assert "uneven(b.top_k)" in page and "val_adjusted !== undefined" not in page
+
+
+def test_bug_343_a_change_of_page_closes_the_dialogs():
+    """Was: the comparison stayed over the next page after Back or Alt+2."""
+    close = _js("components.js", "export function closeDialogs", "\n}")
+    assert "[...OPEN].reverse()" in close and ".close()" in close
+    route = _js("router.js", "export async function route()")
+    assert "if (changed) closeDialogs();" in route
+    assert route.index("closeDialogs()") < route.index("def.view(")
+    # an answer that comes after the page was left opens nothing
+    compare = _js("compare.js", "export async function openCompare")
+    assert compare.index("location.hash") < compare.index("await tool(")
+    assert "if (location.hash !== at) return;" in compare
+
+
+def test_bug_344_a_folder_without_git_is_a_normal_state(ui, tmp_path, monkeypatch):
+    """Was: a red "Something went wrong" on Git & Sync, Experiments and Worktrees."""
+    from dlnet import projects_service
+
+    monkeypatch.setenv("DLNET_PROJECTS_FILE", str(tmp_path / "projects.json"))
+    folder = tmp_path / "plain"
+    folder.mkdir()
+    projects_service.open_project({"path": str(folder)})
+    assert projects_service.list_projects()["projects"][0]["state"] == "no_git"  # the page reads it
+    for page, ask in (("pages/project_git.js", '"/api/projects/git"'),
+                      ("pages/project_exp.js", '"/api/projects/exp"'),
+                      ("pages/project_more.js", '"/api/projects/worktrees"')):  # fmt: skip
+        src = _js(page)
+        assert src.index('cur.state === "no_git"') < src.index(ask), page
+        assert "noGit(cur" in src, page
+    # every page of the repository: GitHub and Health failed the same way
+    more = _js("pages/project_more.js")
+    assert (
+        more.count("withProject(main, params, async")
+        == more.count('() => t("projects.no_git_')
+        == 3
+    )
+    box = _js("pages/project_common.js", "export function noGit", "\n}")
+    assert "git init -b main" in box and "commandBox(" in box
+    d = _en()
+    assert all(
+        d[k]
+        for k in (
+            "projects.no_git",
+            "projects.no_git_git",
+            "projects.no_git_exp",
+            "projects.no_git_health",
+        )
+    )
+
+
+def test_bug_344_a_run_without_a_folder_is_explained(ui):
+    """Was: "no run 'x' List what exists first (`dlnet_jobs`, `dlnet_files runs`, ...)"."""
+    srv, port = ui
+    st, body = _ui_get(srv, port, "/api/run/gone")
+    assert st == 400 and body["error_id"] == "E-NOT-FOUND"
+    page = _js("pages/run.js")
+    assert 'e.code !== "E-NOT-FOUND"' in page and "missingRun(" in page
+    assert "this.code = code" in _js("api.js")
+    assert not [k for k, v in _en().items() if k.startswith("run.none") and "dlnet_" in v]
+
+
+def test_bug_344_a_message_for_a_person_names_no_mcp_tool():
+    from dlnet import errors
+
+    src = _js("api.js", "export function sentence", "\n}")
+    tool = re.search(r"/(\S*dlnet_\S*)/\.test\(next\)", src)[1].replace("\\w", r"\w")
+    lead = re.search(r"next\.replace\(/(.+?)/i?,", src)[1]
+    hidden = {k for k, e in errors.CATALOG.items() if re.search(tool, e.next)}
+    assert {"E-NOT-FOUND", "E-JOB-BUSY"} <= hidden and "E-GITOPS" not in hidden
+    assert re.match(lead, errors.CATALOG["E-GITOPS"].next)
+    assert "/[.!?:]$/" in src  # the two sentences do not run together
+
+
+def test_bug_345_the_chat_dock_says_what_exists():
+    """Was: "The chat arrives in an upcoming release", while `dlnet chat` was there since 2.7."""
+    d, dock = _en(), _js("chat_dock.js")
+    assert "upcoming" not in d["chat.empty"] and "terminal" in d["chat.empty"]
+    assert '"dlnet", "chat", ' in dock and '["--workspace", S.state.workspace]' in dock
+    assert "commandBox(" in dock and "copy(" in _js("components.js", "export const commandBox", ";")
+    assert "#/settings/ai" in dock
+    assert cli.build_parser().parse_args(["chat", "--workspace", "x"]).workspace == "x"
+
+
+def test_bug_346_small_texts_of_the_dashboard():
+    """Was: an empty Confusion tab for super-resolution, red warnings for optional tools, "353,815 MB"
+    and "1 runs"."""
+    tabs = _js("pages/run.js", "function topTabs", "const bar = ")
+    assert re.search(r'task === "classification" \? \["confusion"', tabs)
+    # an optional program is recognised by the id of its check, the ids of dlnet/doctor.py
+    from dlnet import doctor
+
+    src = _js("components.js", "const OPTIONAL = ", ";")
+    optional = re.compile(re.search(r"/(.+)/", src)[1])
+    checks = [*doctor.check_colab(), *doctor.check_agents()]
+    assert {c["status"] for c in checks} == {"warn"}  # none is installed here
+    assert all(optional.search(c["id"]) for c in checks)
+    assert not any(optional.search(c["id"]) for c in [*doctor.check_disk(), *doctor.check_python()])
+    size = re.compile(re.search(r"\.replace\(/(.+?)/,", _js("components.js", "const OPTIONAL"))[1])
+    assert size.search(doctor.check_disk()[0]["detail"])
+    for page in ("pages/system.js", "pages/first_run.js"):
+        assert "checkView(" in _js(page), page
+    form = re.compile(re.search(r"replace\(/(.+?)/g", _js("core.js", "export function t("))[1])
+    lead = _en()["models.lead"]
+    one = form.sub(lambda m: m[2], lead)
+    assert "network designed in {r} run:" in one
+    assert "networks designed in {r} runs:" in form.sub(lambda m: m[3], lead)

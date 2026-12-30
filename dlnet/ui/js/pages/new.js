@@ -1,9 +1,18 @@
 import { api, tool } from "../api.js";
 import { copy, head, importFromComputer, kv, table, toast } from "../components.js";
 import { DATA_EXT, S, bytes, duration, ext, fmt, h, isTable, oneLine, put, reload, t } from "../core.js";
-import { BASIC, BUDGET_RE, autoRunName, cliLine, commands, csvColumns, csvSample, guessTarget, guessWhy, optionForm, parseCommand, relPath, userFiles } from "../forms.js";
+import { BASIC, BUDGET_RE, autoRunName, cliLine, commands, csvColumns, csvSample, guessGt, guessTarget, guessWhy, optionForm, parseCommand, relPath, userFiles } from "../forms.js";
 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+
+/* the options about the data that the server's check (dlnet_profile) and the estimate take, next to data, gt and target */
+export const DATA_OPTIONS = [
+  "plugin", "task", "x_key", "y_key", "cube_key", "gt_key", "patch", "pca", "split", "train_per_class",
+  "val_per_class", "small_classes", "split_file", "scale", "sr_patch", "degrade", "sr_split", "region_place",
+  "test_region", "val_region", "sr_stride", "blur_sigma", "blur_size", "blur_sigma2", "blur_angle",
+  "blur_length", "noise", "noise_sigma", "noise_snr", "valid_max", "keep_invalid", "msi_bands",
+  "msi_response", "wavelengths", "msi_noise_snr",
+];
 
 /** Problems of the form fields, as message keys (null = fine). Pure, so it can be tested on its own. */
 export function validate(v, existing) {
@@ -21,7 +30,7 @@ export async function viewNew(main, _rest, params) {
   const dataFiles = files.filter((e) => DATA_EXT.includes(ext(e.path)));
   const cards = files.filter((e) => /\.ya?ml$/i.test(e.path));
   const existing = new Set(((await api("GET", "/api/runs")).runs || []).map((x) => x.name));
-  const st = { data: params.data || (dataFiles[0] || {}).path || "", gt: "", name: "", budget: "10m", topk: 3,
+  const st = { data: params.data || (dataFiles[0] || {}).path || "", gt: "", gtTouched: false, name: "", budget: "10m", topk: 3,
     papers: new Set(), recipe: false, plugin: null, extra: {}, target: "", cols: [], task: "" };
   const ui = { detecting: false, detectFailed: false, starting: false };
   if (!dataFiles.length) {
@@ -81,6 +90,26 @@ export async function viewNew(main, _rest, params) {
     if (st.papers.size) { v.papers = [...st.papers]; if (st.recipe) v.paper_recipe = true; }
     return v;
   }
+  /** The advanced options that change how the data is read. */
+  function dataOptions() {
+    return Object.fromEntries(Object.entries(extra()).filter(([k]) => DATA_OPTIONS.includes(k)));
+  }
+  function detectArgs() {
+    const a = { data: st.data, ...dataOptions() };
+    if (isTable(st.data)) delete a.task;  // the check finds it: "Detected: ..." must not repeat the choice
+    if (st.gt) a.gt = st.gt;
+    if (st.target) a.target = st.target;
+    return a;
+  }
+  /** An advanced option changed: the data is read again when the check depends on it, once the typing has stopped. */
+  let checked = "";
+  let waiting = null;
+  function onOption() {
+    clearTimeout(waiting);
+    S.timers.delete(waiting);
+    if (checked && JSON.stringify(detectArgs()) !== checked) S.timers.add(waiting = setTimeout(() => detect(true), 700));
+    update();
+  }
   function autoName() { return autoRunName(st ? st.data : ""); }
   function problems() { return validate({ budget: st.budget, topk: st.topk, name: st.name }, existing); }
   function update() {
@@ -90,10 +119,12 @@ export async function viewNew(main, _rest, params) {
       box.textContent = key ? t("new.err." + key) : "";
       input.setAttribute("aria-invalid", key ? "true" : "false");
     }
-    const blocked = Object.values(p).some(Boolean) || ui.detecting || ui.detectFailed || ui.starting;
+    // a kind of data the user chose is their word: the message stays, the run may start
+    const unread = ui.detectFailed && !extra().plugin;
+    const blocked = Object.values(p).some(Boolean) || ui.detecting || unread || ui.starting;
     runBtn.disabled = blocked;
     estBtn.disabled = blocked;
-    runBtn.title = ui.detecting ? t("new.wait_detect") : ui.detectFailed ? t("new.fix_data") : "";
+    runBtn.title = ui.detecting ? t("new.wait_detect") : unread ? t("new.fix_data") : "";
   }
   const PRESETS = [
     { b: "5m", label: t("new.preset.quick"), hint: t("new.preset.quick_hint") },
@@ -133,10 +164,10 @@ export async function viewNew(main, _rest, params) {
     const mine = ++seq;
     ui.detecting = true;
     ui.detectFailed = false;
+    st.plugin = null;
     update();
     put(info, h("div", { class: "hint" }, t("files.detecting")));
-    gtWrap.replaceChildren();
-    if (!keepTarget) { if (!params.from || mine > 1) st.target = ""; st.cols = []; targetWrap.replaceChildren(); taskWrap.replaceChildren(); }
+    if (!keepTarget) { gtWrap.replaceChildren(); if (!params.from || mine > 1) st.target = ""; st.cols = []; targetWrap.replaceChildren(); taskWrap.replaceChildren(); }
     try {
       let sample = null;
       if (isTable(st.data)) {
@@ -150,10 +181,8 @@ export async function viewNew(main, _rest, params) {
         drawTarget(sample);
         update();
       }
-      const args = { data: st.data };
-      if (st.gt) args.gt = st.gt;
-      if (st.target) args.target = st.target;
-      const p = await tool("dlnet_profile", args);
+      checked = JSON.stringify(detectArgs());
+      const p = await tool("dlnet_profile", detectArgs());
       if (mine !== seq) return;
       const pr = p.profile || {};
       st.plugin = p.plugin;
@@ -165,27 +194,31 @@ export async function viewNew(main, _rest, params) {
       if (p.plugin === "tabular") drawTask(pr.task);
     } catch (e) {
       if (mine !== seq) return;
+      if (!st.gt && !st.gtTouched) {  // the labels of a scene are often in a file of their own: try the one that belongs to it, once
+        const guess = guessGt(st.data, dataFiles.map((f) => f.path));
+        if (guess) { st.gt = guess; st.gtTouched = true; return detect(true); }
+      }
       ui.detectFailed = true;
-      put(info, h("p", { class: "alert warn" }, t("new.detect_failed", { msg: e.message })));
+      put(info, h("div", { class: "alert warn" }, h("p", {}, t("new.detect_failed", { msg: e.message })),
+        ext(st.data) === ".mat" && !st.gt ? h("p", {}, t("new.gt_need")) : null));
     }
     if (mine !== seq) return;
     ui.detecting = false;
-    if (ext(st.data) === ".mat" || st.plugin === "hsi" || st.plugin === "hsi_sr") drawGt();
+    if (ext(st.data) === ".mat" || /^hsi/.test(st.plugin || extra().plugin || "")) drawGt();
+    else gtWrap.replaceChildren();
     update();
   }
   function drawGt() {
     const others = dataFiles.filter((f) => f.path !== st.data && DATA_EXT.includes(ext(f.path)));
-    if (!st.gt) {
-      const guess = others.find((f) => /gt|ground/i.test(f.path) && f.path.split("/").slice(0, -1).join("/") === st.data.split("/").slice(0, -1).join("/"));
-      if (guess) { st.gt = guess.path; update(); }
-    }
-    put(gtWrap, h("span", {}, t("new.gt")), h("select", { onchange: (e) => { st.gt = e.target.value; update(); } },
+    const focused = gtWrap.contains(document.activeElement);
+    put(gtWrap, h("span", {}, t("new.gt")), h("select", { "aria-label": t("new.gt"), onchange: (e) => { st.gt = e.target.value; st.gtTouched = true; detect(true); } },
       h("option", { value: "" }, t("new.gt_none")), others.map((f) => h("option", { value: f.path, selected: f.path === st.gt ? "selected" : null }, f.path))),
       h("p", { class: "hint" }, t("new.gt_hint")));
+    if (focused) gtWrap.querySelector("select").focus();
   }
   function toolArgs() {
     const v = values();
-    const a = { data: v.data, budget: v.budget, topk: v.topk };
+    const a = { data: v.data, budget: v.budget, topk: v.topk, ...dataOptions() };
     if (v.gt) a.gt = v.gt;
     if (v.target) a.target = v.target;
     if (v.papers) { a.papers = v.papers; if (v.paper_recipe) a.paper_recipe = true; }
@@ -238,7 +271,7 @@ export async function viewNew(main, _rest, params) {
     head(t("new.title"), t("new.lead")),
     h("div", { class: "card" }, h("h2", {}, t("new.input")),
       h("div", { class: "row gap-bottom" },
-        h("select", { class: "grow-1", "aria-label": t("new.input"), onchange: (e) => { st.data = e.target.value; st.gt = ""; nameInput.placeholder = autoName(); update(); detect(); } },
+        h("select", { class: "grow-1", "aria-label": t("new.input"), onchange: (e) => { st.data = e.target.value; st.gt = ""; st.gtTouched = false; nameInput.placeholder = autoName(); update(); detect(); } },
           dataFiles.map((f) => h("option", { value: f.path, selected: f.path === st.data ? "selected" : null }, f.path + (f.bytes === undefined ? "" : "  (" + bytes(f.bytes) + ")")))),
         h("button", { type: "button", onclick: () => importFromComputer((p) => { location.hash = "#/home/new?data=" + encodeURIComponent(p); reload(); }) }, t("files.import"))),
       info, targetWrap, taskWrap, gtWrap),
@@ -255,7 +288,7 @@ export async function viewNew(main, _rest, params) {
         h("label", { class: "check" }, h("input", { type: "checkbox", checked: st.recipe, onchange: (e) => { st.recipe = e.target.checked; update(); } }), t("new.recipe")))
         : h("p", { class: "hint" }, t("new.no_cards")),
       h("p", { class: "hint" }, t("new.papers_hint"),),
-      h("p", { class: "hint" }, t("new.advanced_hint")), optionForm(advanced, st.extra, update)),
+      h("p", { class: "hint" }, t("new.advanced_hint")), optionForm(advanced, st.extra, onOption)),
     planBox,
     h("details", { class: "more flush" }, h("summary", {}, t("new.show_command")), cmdPre,
       h("div", { class: "row gap-top-sm" }, h("button", { type: "button", onclick: () => copy(oneLine(cmdPre.textContent)) }, t("new.copy_command")))),
