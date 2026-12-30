@@ -18,7 +18,7 @@ from typing import ClassVar
 import numpy as np
 import torch
 
-from .. import importers, restoration_data, zoo
+from .. import importers, restoration_data, sr_start, zoo
 from ..cli_util import EXIT_DATA, CliError
 from ..zoo import families, space
 from ..zoo.core import OPS
@@ -290,6 +290,10 @@ class ImageRestorationPlugin(DomainPlugin):
     def prepare(self, args):
         keys = {k: getattr(args, k, None) for k in ("cube_key", "x_key", "y_key", "group_key")}
         task = getattr(args, "task", "auto") or "auto"
+        start = getattr(args, "sr_base", None) or sr_start.BICUBIC
+        if start != sr_start.BICUBIC and task not in ("auto", "super_resolution"):
+            raise sr_start.refused(self.name, start, f"needs --task super_resolution: with {task} the network starts from "
+                                   "the degraded image itself")  # fmt: skip
         try:
             clean, degraded, groups = restoration_data.read(args.data, keys)
             if groups is not None:
@@ -307,6 +311,13 @@ class ImageRestorationPlugin(DomainPlugin):
                 clean, degraded, task=task, scale=1 if scale == 2 and not up else scale, patch=args.sr_patch, seed=args.seed,
                 degradation=None if kernel == "bicubic" and not up else kernel, groups=groups,
                 noise=getattr(args, "noise", None), noise_sigma=getattr(args, "noise_sigma", None), **options)  # fmt: skip
+            said = []
+            if start != sr_start.BICUBIC:
+                if d["info"]["pairs"]:
+                    raise sr_start.refused(self.name, start, "needs a known degradation: the inputs of real pairs were "
+                                           "not simulated, so their blur is not known")  # fmt: skip
+                n = self.back_projection_steps(d)
+                said = sr_start.attach(d, start, n, bool(d["info"]["noise"]["kind"]))
         except ValueError as e:
             msg = f"image_restoration: {e}"
             if "--" in msg:
@@ -316,11 +327,23 @@ class ImageRestorationPlugin(DomainPlugin):
         i = d["info"]
         print(f"[image_restoration] {i['cubes']} image(s) {i['cube_shape']}: train {i['n_train']} patches of {i['patch']} "
               f"px / val {i['n_val']} / test {i['n_test']} of {i['eval_size'][0]} x {i['eval_size'][1]} px")  # fmt: skip
-        for line in d["protocol"]:
+        for line in (*d["protocol"], *said):
             print(f"[image_restoration] {line}")
-        d["warnings"] = importers.import_notes(args.data) + self._warnings(d, clean)
+        d["warnings"] = importers.import_notes(args.data) + self._warnings(d, clean) + said
         d["use"] = USE.format(protocol="\n".join(f"- {line}" for line in d["protocol"]))
         return d
+
+    @staticmethod
+    def _back_projection(data) -> dict:
+        from .. import restoration_ref
+
+        return sr_start.row(data, lambda: restoration_ref.back_projection(data))
+
+    def back_projection_steps(self, data) -> int:
+        return self._back_projection(data)["parameter"]
+
+    def with_start(self, cands, prof, seed):
+        return sr_start.with_start(cands, prof, seed)
 
     @staticmethod
     def _warnings(d: dict, clean) -> list[str]:
@@ -352,8 +375,9 @@ class ImageRestorationPlugin(DomainPlugin):
         # Heuristic parameter budget (NOT from a paper), as for hsi_sr: ~1000 parameters per training patch,
         # and room for the head (3 x 3 x width x bands x scale^2) of many-band cubes.
         head = 9 * 64 * data["out_dim"] * i["scale"] ** 2
+        start = {"sr_base": data["sr_base"]} if data.get("sr_base") else {}
         return {
-            "task": i["task"], "primary_metric": f"psnr (mean over the images, dB); also SSIM{more}",
+            **start, "task": i["task"], "primary_metric": f"psnr (mean over the images, dB); also SSIM{more}",
             "image_shape": i["cube_shape"], "images": i["cubes"], "bands": data["in_dim"], "scale": i["scale"],
             "degradation": i["degradation"], "blur": i["blur"], "noise": i["noise"], "real_pairs": i["pairs"],
             "patch": i["patch"], "stride": i["stride"], "margin": i["margin"], "regions": i["regions"],
@@ -374,13 +398,16 @@ class ImageRestorationPlugin(DomainPlugin):
                 cfg = {"family": fam, "dropout": 0.0, "scale": prof["scale"]}
                 for k, v in {**SPACE[fam], **TRAIN}.items():
                     cfg[k] = v[int(rng.integers(len(v)))]
-                key = tuple(sorted(cfg.items()))
+                base = sr_start.draw(prof, rng)
+                key = (*sorted(cfg.items()), base is None)
                 if key in seen:
                     continue
                 seen.add(key)
                 families.complete(cfg, "restoration", prof["shape"], prof["n_classes"])
                 cfg["head"] = prof["head"]
                 cfg["params"] = families.count_params(cfg)
+                if prof.get("sr_base"):
+                    cfg["base"] = base
                 if cfg["params"] <= prof["max_params"]:
                     cands.append(cfg)
         return cands
@@ -406,7 +433,7 @@ class ImageRestorationPlugin(DomainPlugin):
                                  prof["max_params"], f"zoo:{name}")  # fmt: skip
             if c and any_size(c):
                 out.append({**c, "scale": data["scale"]})
-        return out
+        return self.with_start(out, prof, seed)
 
     def build_model(self, cfg, in_dim, out_dim):
         if not any_size(cfg):  # a network the search mutated
@@ -417,9 +444,10 @@ class ImageRestorationPlugin(DomainPlugin):
         """Classical methods that know the degradation, their parameter chosen on validation."""
         from .. import restoration_ref
 
-        return restoration_ref.references(data)
+        known = data["info"]["task"] == "super_resolution"
+        return restoration_ref.references(data, self._back_projection if known else None)
 
     def data_config(self, data):
         i = data["info"]
         return {"task": i["task"], "scale": i["scale"], "patch": i["patch"], **data["keys"],
-                "protocol": data["options"], "conditions": data["protocol"]}  # fmt: skip
+                "protocol": data["options"], "conditions": data.get("conditions", data["protocol"])}  # fmt: skip

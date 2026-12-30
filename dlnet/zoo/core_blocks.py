@@ -157,7 +157,8 @@ class Head(nn.Module):
     """Global pooling + dropout + linear (cls), a 1x1 convolution per pixel (dense), one output
     layer per ensemble member (ensemble: TabM, arXiv:2410.24210), or a super-resolution upsampler
     (sr2, sr3, sr4, ...: 3x3 convolution to out_dim * r^2 channels, pixel shuffle by r (ESPCN, Shi
-    et al. 2016), plus the bicubic upsampling of the input as global residual (VDSR, Kim et al. 2016)),
+    et al. 2016), plus the bicubic upsampling of the input as global residual (VDSR, Kim et al. 2016),
+    or the image that the module `base` makes of the input, as iterative back-projection does),
     or the fusion head (`fuse`: the same zero-initialised 3x3 convolution on the high-resolution grid,
     plus the first `out_dim` channels of the packed input [upsampled HSI | MSI] as global residual).
 
@@ -170,9 +171,10 @@ class Head(nn.Module):
 
     TASKS = (None, "classification", "regression", "multilabel")
 
-    def __init__(self, kind, dims, out_dim, mode="cls", dropout=0.0, task=None):
+    def __init__(self, kind, dims, out_dim, mode="cls", dropout=0.0, task=None, base=None):
         super().__init__()
         self.kind, self.mode, self.task = kind, mode, task
+        self.base = base
         if mode.startswith("sr"):
             if kind != "map":
                 raise ValueError("super-resolution needs a map feature")
@@ -217,6 +219,8 @@ class Head(nn.Module):
         if self.mode == "fuse":
             return self.f(x) + inp[:, : self.f.out_channels]
         if self.mode == "sr":
+            if self.base is not None:
+                return self.f(x) + self.base(inp)
             up = nn.functional.interpolate(
                 inp, scale_factor=self.scale, mode="bicubic", align_corners=False
             )

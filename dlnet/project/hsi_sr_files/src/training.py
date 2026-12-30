@@ -25,6 +25,7 @@ from .metrics import NAMES, per_tile, save_samples, scores
 from .models import build_model
 
 REFERENCES = ("bicubic", "back_projection")  # models without training: the opponents
+DIRECTED = ("aniso-gauss", "motion")  # blurs with a direction
 BATCH = 64  # tiles at a time when nothing is learned
 
 
@@ -75,15 +76,15 @@ def references(scene: Scene, parts: tuple[str, ...]) -> dict[str, dict[str, Any]
     return out
 
 
-def _flip(a: torch.Tensor, b: torch.Tensor, gen: torch.Generator) -> tuple[torch.Tensor, ...]:
+def _flip(gen: torch.Generator, *batch: torch.Tensor) -> list[torch.Tensor]:
     """The same flips and transpose for a batch of tiles and its targets (as EDSR trains)."""
     flips, turn = (
         torch.randint(0, 2, (2,), generator=gen).tolist(),
         torch.rand(1, generator=gen) < 0.5,
     )
     axes = [axis for axis, on in zip((-2, -1), flips, strict=True) if on]
-    a, b = a.flip(axes), b.flip(axes)
-    return (a.transpose(-1, -2), b.transpose(-1, -2)) if turn else (a, b)
+    out = [t.flip(axes) for t in batch]
+    return [t.transpose(-1, -2) for t in out] if turn else out
 
 
 class Trainer:
@@ -100,9 +101,13 @@ class Trainer:
         self.gen = torch.Generator().manual_seed(cfg["seed"])
         self.loss_fn = build_loss(t["loss"])
         # flipping a pair is wrong when the blur itself has a direction
-        self.augment = bool(t.get("augment", True)) and scene.degradation != "aniso-gauss"
+        self.augment = bool(t.get("augment", True)) and scene.degradation not in DIRECTED
         weights = [p for p in self.model.parameters() if p.requires_grad]
         self.epochs = int(t["epochs"]) if weights else 0
+        # an image that takes many blur steps is made once per tile, not in every epoch
+        self.starts = None
+        if self.epochs and getattr(self.model, "slow_start", False):
+            self.starts = torch.from_numpy(predict(self.model.start, scene.x["tr"], device))  # type: ignore[arg-type]
         if self.epochs:
             self.opt = torch.optim.Adam(weights, lr=float(t["lr"]))
             steps = self.epochs * len(torch.arange(len(scene.x["tr"])).split(self.batch))
@@ -114,11 +119,13 @@ class Trainer:
         self.model.train()
         total = torch.zeros((), device=self.device)
         for rows in torch.randperm(len(x), generator=self.gen).split(self.batch):
-            a, b = x[rows].to(self.device), y[rows].to(self.device)
+            tiles = [x, y] if self.starts is None else [x, y, self.starts]
+            tiles = [t[rows].to(self.device) for t in tiles]
             if self.augment:
-                a, b = _flip(a, b, self.gen)
+                tiles = _flip(self.gen, *tiles)
+            a, b, *start = tiles
             self.opt.zero_grad()
-            loss = self.loss_fn(self.model(a), b)
+            loss = self.loss_fn(self.model(a, *start), b)
             loss.backward()
             self.opt.step()
             self.plan.step()

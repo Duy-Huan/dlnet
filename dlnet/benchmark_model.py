@@ -22,7 +22,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import jsonsafe, manifest, service
+from . import jsonsafe, manifest, service, sr_start
 from .service import ServiceError
 from .trials import FLAGS, IGNORE
 
@@ -52,7 +52,9 @@ Your file is plain PyTorch. No base class, no `import dlnet`.
                      Return ONE tensor of raw scores: (batch, out_dim). No softmax at the end:
                      training applies cross-entropy to the scores itself. Regression: out_dim is 1.
                      Super-resolution: the high-resolution tile (batch, out_dim, h * scale, w * scale);
-                     declare `scale` and DLNet passes the factor of the data. With `--task fusion` the
+                     declare `scale` and DLNet passes the factor of the data; declare `base=None` and it
+                     passes a module: base(x) is the image to start from, of the size of the output (bicubic
+                     interpolation, or iterative back-projection with --sr-base back-projection). With `--task fusion` the
                      input is [upsampled cube | multispectral image] at the high-resolution size.
     Several files   `import blocks` / `from layers.attn import X` next to your file (also a package with
                      relative imports) are found with ast and copied with it; their sha256 decides
@@ -150,12 +152,13 @@ from torch.nn import functional as F
 class Net(nn.Module):
     """x: (batch, bands, h, w) -> (batch, bands, h * scale, w * scale).
 
-    A few convolutions predict what bicubic interpolation misses; the last layer starts at zero, so
-    training starts from the bicubic result."""
+    A few convolutions predict what the image `base(x)` misses; the last layer starts at zero, so training
+    starts from that image. DLNet passes `base`: bicubic interpolation, or back-projection with
+    `--sr-base back-projection`. Without it the network interpolates by itself."""
 
-    def __init__(self, in_dim, out_dim, scale=4, width=64):
+    def __init__(self, in_dim, out_dim, scale=4, width=64, base=None):
         super().__init__()
-        self.scale = scale
+        self.scale, self.base = scale, base
         self.body = nn.Sequential(
             nn.Conv2d(in_dim, width, 3, padding=1), nn.ReLU(),
             nn.Conv2d(width, width, 3, padding=1), nn.ReLU(),
@@ -165,6 +168,8 @@ class Net(nn.Module):
         nn.init.zeros_(self.body[-2].bias)
 
     def forward(self, x):
+        if self.base is not None:
+            return self.base(x) + self.body(x)
         up = F.interpolate(x, scale_factor=self.scale, mode="bicubic", align_corners=False)
         return up + self.body(x)
 ''',
@@ -239,10 +244,24 @@ def _copy(src: Path, dst: Path) -> None:
     _refresh_support(dst)
 
 
-def make_baseline_package(src: Path, dst: Path) -> None:
-    """A copy of a package of the run, with the current core.py: every network trains with the same Trainer."""
+def make_baseline_package(src: Path, dst: Path, base: dict | None = None) -> None:
+    """A copy of a package of the run, with the current core.py: every network trains with the same Trainer.
+    `base`: the start of a super-resolution network, instead of its own ({}: bicubic; None: its own)."""
     _copy(src, dst)
+    cfg = json.loads((dst / "config.yaml").read_text(encoding="utf-8"))
+    arch = cfg.get("arch") or {}
+    ours = arch.get("spec") and str(arch.get("head")).startswith("sr")
+    if base is not None and ours and (arch.get("base") or {}) != base:
+        from . import export, plugins
+
+        cfg["arch"] = _started(arch, base)
+        (dst / "config.yaml").write_text(jsonsafe.dumps(cfg, indent=2), encoding="utf-8")
+        export.write_model(dst, 1, cfg["arch"], plugins.get_plugin(cfg["plugin"]), cfg["out_dim"])
     manifest.seal(dst)
+
+
+def _started(arch: dict, base: dict) -> dict:
+    return {**{k: v for k, v in arch.items() if k != "base"}, **({"base": base} if base else {})}
 
 
 OTHER_PACKAGES = frozenset(
@@ -256,7 +275,7 @@ def reserved_names(pkg: Path) -> set[str]:
     own = {p.stem for p in pkg.glob("*.py")} | {p.name for p in pkg.iterdir() if p.is_dir()}
     return (
         own
-        | {"user_model", "model", "bench_measure"}
+        | {"user_model", "model", "bench_measure", "sr_base"}
         | OTHER_PACKAGES
         | set(sys.stdlib_module_names)
     )
@@ -353,9 +372,10 @@ def local_files(file: Path, reserved: set[str] | None = None) -> dict[str, Path]
 
 
 def make_package(src: Path, dst: Path, file: Path, name: str, args: dict, label: str,
-                 files: dict[str, Path] | None = None) -> dict:  # fmt: skip
+                 files: dict[str, Path] | None = None, base: dict | None = None) -> dict:  # fmt: skip
     """The package of the user's network: the data recipe of `src`, the model of `file:name` and the
-    files next to it that it imports (`files`, from `local_files`)."""
+    files next to it that it imports (`files`, from `local_files`). `base`: the image a super-resolution
+    network can start from ({}: bicubic; None: that of `src`)."""
     files = files or local_files(file, reserved_names(src))
     _copy(src, dst)
     shutil.copy2(HERE / "benchmark_wrapper.py", dst / "model.py")
@@ -377,7 +397,12 @@ def make_package(src: Path, dst: Path, file: Path, name: str, args: dict, label:
         for k, v in cfg["arch"].items()
         if k not in ("spec", "params", "flops", "study", "origin")
     }
+    arch = arch if base is None else _started(arch, base)
     cfg["arch"] = {**arch, "family": f"user_{name}", "user": user}
+    if sr_start.enlarges(cfg):
+        from . import standalone
+
+        (dst / "sr_base.py").write_text(standalone.start_source(), encoding="utf-8")
     (dst / "config.yaml").write_text(jsonsafe.dumps(cfg, indent=2), encoding="utf-8")
     manifest.seal(dst)
     return user

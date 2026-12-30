@@ -28,7 +28,7 @@ def measure(tr) -> dict:
     idx = torch.arange(min(tr.batch, n))
     full = tr.data
     # one batch as the whole training set: `fit(1)` is then one step; the copies on the device stay out
-    small = {k: v for k, v in full.items() if k != "_on_device"}
+    small = {k: v for k, v in full.items() if k not in ("_on_device", "_start_images")}
     tr.data = {**small, "Xtr": full["Xtr"][idx], "ytr": full["ytr"][idx]}
     took: list[float] = []
     while len(took) < 2 or (len(took) < MAX_STEPS and sum(took) < MAX_SECONDS):

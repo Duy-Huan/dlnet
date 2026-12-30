@@ -21,6 +21,10 @@
   regions and another scene say more than a small p value.
 - **Another place of the regions**: `python scripts/make_split.py --place 1 --out splits/place-1.json` on
   main, then experiments with `data: {splits: splits/place-1.json}`. The tables keep the two apart.
+- **Start from back-projection**: `model: {name: small_edsr, small_edsr: {base: back_projection}}` in the
+  config of an experiment. The network then learns what back-projection still misses; the number of
+  iterations comes from the validation region. It often helps without noise and can hurt with noise
+  (the iterations amplify it), so compare both on `val_psnr`.
 - **Add a model**: a file in `src/__PKG__/models/`, one line in `REGISTRY` (`models/__init__.py` says how),
   then `model: {name: mynet}` in the config of an experiment. The tests check every registered model.
 - **Add a loss**: a class in `src/__PKG__/losses.py`, one line in `LOSSES`, then `train: {loss: myloss}`.

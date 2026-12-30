@@ -201,6 +201,15 @@ class DomainPlugin:
             width,
         )
 
+    def back_projection_steps(self, data: dict) -> int:
+        """Super-resolution: the number of iterations the back-projection reference chose on validation."""
+        raise NotImplementedError
+
+    def with_start(self, cands: list[dict], prof: dict, seed: int) -> list[dict]:
+        """Networks that did not come from `generate` or `generate_zoo` (of the user, of the advisor), with
+        what this plugin draws for each of its own (super-resolution: the image it starts from)."""
+        return cands
+
     def default_cv_splits(self, args) -> int:
         """How many different splits rank the finalists when --cv-splits is not given."""
         return 1

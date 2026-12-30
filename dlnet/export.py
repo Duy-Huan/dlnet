@@ -9,7 +9,7 @@ import shutil
 from fnmatch import fnmatch
 from pathlib import Path
 
-from . import jsonsafe, manifest, paired, plain_words, standalone
+from . import jsonsafe, manifest, paired, plain_words, sr_start, standalone
 from .cli_util import EXIT_FAIL, CliError, log
 from .novelty import markdown as novelty_md
 
@@ -511,20 +511,28 @@ def _write_model_files(d, i, cfg, plugin, data) -> str:
     shutil.copy(HERE / "inference.py", d / "inference.py")
     for name, src in plugin.extra_files.items():
         shutil.copy(src, d / name)
+    return write_model(d, i, cfg, plugin, data["out_dim"])
+
+
+def write_model(d, i, cfg, plugin, out_dim) -> str:
+    """`model.py` of a package (with `zoo/` beside it when it cannot be one file); the note for report.md."""
     model_note = "`model.py` is plain PyTorch (no DLNet import): the network's own source"
     try:
         if not cfg.get("spec"):
             raise standalone.Unsupported("no zoo spec")
         how = standalone.write_package(
-            d, {k: v for k, v in cfg.items() if k != "params"}, data["out_dim"],
-            f"Network `{cfg['family']}` (top{i})",
+            d, {k: v for k, v in cfg.items() if k != "params"}, out_dim,
+            f"Network `{sr_start.name(cfg)}` (top{i})",
         )  # fmt: skip
         return model_note + f", {how} to the searched network"
     except standalone.Unsupported as e:
         shutil.copy(plugin.model_file, d / "model.py")
         if cfg.get("spec"):
             for name, src in plugin.extra_dirs.items():
-                shutil.copytree(src, d / name, ignore=shutil.ignore_patterns("__pycache__"))
+                shutil.copytree(src, d / name, ignore=shutil.ignore_patterns("__pycache__"),
+                                dirs_exist_ok=True)  # fmt: skip
+        if cfg.get("base"):
+            (d / "sr_base.py").write_text(standalone.start_source(), encoding="utf-8")
         return f"`model.py` builds the network from config.yaml with the bundled `zoo/` ({e})"
 
 
@@ -624,10 +632,15 @@ def _report_of(i, r, cfg, arch, hp, data, model_note, nov=None, v=None) -> str:
                     "error; the seed-to-seed spread is unknown and can be several times larger.\n")  # fmt: skip
     data_line = f"- data for train.py: `{data['data_path']}`\n" if data.get("data_path") else ""
     return (
-        f"# top{i}: {cfg['family']}  {r['roles']}\n\n{caveats}"
+        f"# top{i}: {sr_start.name(cfg)}  {r['roles']}\n\n{caveats}"
         f"- Config: `{arch}`\n- Origin: {cfg.get('origin', 'legacy family')}\n- Params: {cfg['params']:,}\n"
         f"- Cost model: {_cost_line(cfg)}\n"
-        f"- Validation ({data['primary']}): {jsonsafe.score_text(r['val_mean'])} +/- {jsonsafe.score_text(r.get('val_noise', r['val_std']))} "
+        + (
+            f"- Start: the network adds its correction to {sr_start.text(cfg['base'])}\n"
+            if cfg.get("base")
+            else ""
+        )
+        + f"- Validation ({data['primary']}): {jsonsafe.score_text(r['val_mean'])} +/- {jsonsafe.score_text(r.get('val_noise', r['val_std']))} "
         f"({r['n_seeds']} runs on {r.get('n_splits', 1)} split(s), {r['epochs']} epochs)\n"
         f"- Test (mean over runs): {_fmt(r['test'], task)}, "
         f"primary metric +/- {jsonsafe.score_text(r.get('test_std', 0.0))}\n"
@@ -703,6 +716,21 @@ def _paired_rows(chosen: list) -> list[dict]:
     return out
 
 
+def start_row(cfg: dict) -> dict:
+    """`start` of a leaderboard row: the image a super-resolution network starts from, unless it is bicubic."""
+    b = cfg.get("base")
+    return {"start": {"kind": b["kind"], "iterations": b["steps"]}} if b else {}
+
+
+def start_md(rows: list[dict]) -> list[str]:
+    """What `-ibp` in a name of the table means; nothing when no network has it."""
+    n = next((r["start"]["iterations"] for r in rows if r.get("start")), None)
+    if n is None:
+        return []
+    return [(f"\n`{sr_start.TAG}`: the network adds its correction to iterative back-projection of the input ({n} "
+            f"iteration{'' if n == 1 else 's'}, chosen on validation), the others to bicubic interpolation.")]  # fmt: skip
+
+
 def _leaderboard_row(i, d, r, cfg, hp, nov=None) -> dict:
     return {
         "rank": i,
@@ -721,6 +749,7 @@ def _leaderboard_row(i, d, r, cfg, hp, nov=None) -> dict:
         >= hp["epochs"],
         **({"final_train": r["final_train"]} if r.get("final_train") else {}),
         "origin": cfg.get("origin"),
+        **start_row(cfg),
         "flops": cfg.get("flops"),
         "vram_mb": None if cfg.get("vram_mb") is None else round(cfg["vram_mb"], 3),
         "n_runs": r["n_seeds"],
@@ -736,7 +765,7 @@ def _leaderboard_row(i, d, r, cfg, hp, nov=None) -> dict:
 def _write_package(out, i, r, plugin, data, seed, epochs_recipe, nov=None, v=None) -> dict:
     """One Top-K package (`top<i>_<family>/`); returns its leaderboard row."""
     cfg = r["cfg"]
-    d = out / f"top{i}_{cfg['family']}"
+    d = out / f"top{i}_{sr_start.name(cfg)}"
     (d / "tests").mkdir(parents=True)
     model_note = _write_model_files(d, i, cfg, plugin, data)
     arch = {k: v for k, v in cfg.items() if k != "params"}
@@ -919,6 +948,7 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
             f"{'-' if r['vram_mb'] is None else format(r['vram_mb'], '.0f')} | {h['lr']:.2g} | {h['weight_decay']:.2g} | {h['batch_size']} | "
             f"{r['val_mean']} +/- {r['val_noise']} | {ts} (+/- {r['test_std']}) |"
         )
+    md += start_md(rows)
     ns = max(r["n_splits"] for r in rows)
     md.append(
         f"\nEach number is a mean over `runs` (seeds); +/- is the larger of the std over those runs "

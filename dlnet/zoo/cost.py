@@ -119,7 +119,18 @@ def model_cost(model: nn.Module, dims, batch: int = 64, kind: str = "vec") -> di
         if t is not None:
             act[0] += t.numel()
 
+    counted = [0]
+
+    def before(_m, _i):
+        counted[0] = res.bytes
+
+    def after(_m, _i, out):  # only the result stays: nothing inside it has a gradient
+        res.bytes = counted[0] + out.untyped_storage().nbytes()
+
     hooks = [m.register_forward_hook(hook) for m in model.modules() if not list(m.children())]
+    for m in model.modules():
+        if getattr(m, "transient", False):
+            hooks += [m.register_forward_pre_hook(before), m.register_forward_hook(after)]
     # the counter tracks modules with autograd hooks and raises on a VIEW of a parameter that goes
     # into a layer (a learned token: `attn_pool`), because without gradients the view has no graph
     # node. Nothing needs a gradient here, so no parameter asks for one while it counts (BUG-057)

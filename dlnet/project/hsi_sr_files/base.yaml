@@ -9,10 +9,11 @@ model:
   small_edsr:            # the options of a model are under its name
     width: 64
     blocks: 8
+    base: bicubic        # the image it adds its correction to: bicubic, or back_projection (knows the blur)
 train:
   device: auto        # the GPU when torch can use one, else the CPU
   loss: l1            # l1 or mse
   epochs: 100
   batch_size: 16
   lr: 0.0005          # falls to 0 along a cosine
-  augment: true       # flips and transpose; switched off for a blur with a direction (aniso-gauss)
+  augment: true       # flips and transpose; switched off for a blur with a direction (aniso-gauss, motion)

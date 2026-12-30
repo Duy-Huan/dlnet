@@ -494,6 +494,7 @@ INHERITED = (
     "scale",
     "diffusion",
     "task",
+    "base",
 )  # what a child takes over from its parent
 
 

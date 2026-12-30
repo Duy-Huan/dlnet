@@ -13,6 +13,7 @@ import json
 import re
 from pathlib import Path
 
+from . import sr_start
 from .service import NAME, ServiceError, Workspace
 
 PLUGINS = {"hsi-sr": "hsi_sr", "hsi": "hsi"}  # name of the template -> plugin
@@ -131,6 +132,8 @@ def options(plugin: str, given: dict, what: str) -> dict:
         option_parser(plugin).parse_args(argv(text))
     except ServiceError as e:
         raise bad(f"{what}: {e}") from None
+    if text.get("sr_base") == sr_start.BOTH:
+        raise bad(f"{what}: {sr_start.NO_SEARCH}")
     return text
 
 

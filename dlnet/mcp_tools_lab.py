@@ -322,10 +322,12 @@ class LabTools:
             hp = {k: a[k] for k in benchmark.HP_KEYS if a.get(k) not in (None, "")}
             self._check_hp_epochs(hp)
             if act == "check":
-                return {"checks": bs.check(models, a["against"], a["data"], hp, a.get("model_arg"))}
+                return {"checks": bs.check(models, a["against"], a["data"], hp, a.get("model_arg"),
+                                           sr_base=a.get("sr_base"))}  # fmt: skip
             grid = a.get("lr_grid") or benchmark.LR_GRID
             return bs.start(models, a["against"], a["data"], hp, int(a.get("seeds", benchmark.DEFAULT_SEEDS)),
-                            a.get("model_arg"), a.get("lr"), a.get("tune", True) is not False, grid, a.get("name"))  # fmt: skip
+                            a.get("model_arg"), a.get("lr"), a.get("tune", True) is not False, grid, a.get("name"),
+                            sr_base=a.get("sr_base"))  # fmt: skip
         if not a.get("benchmark"):
             raise ServiceError(f"{act} needs `benchmark`", error_id="E-ARGS-INVALID")
         name = a["benchmark"]

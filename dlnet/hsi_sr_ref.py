@@ -9,6 +9,10 @@ A is the known degradation (blur and decimation, `hsi_sr_data.degrade`), y the l
 the back-projection p * up is bicubic upsampling, a common choice. Interpolation does not use what is
 known about the blur; this does, so it is the fairer opponent of a network that was trained on that
 blur. With noise too many iterations amplify it, so the number is chosen on validation.
+
+`BackProjection` is the same estimate as the image a network starts from (`dlnet design --sr-base`): the
+network learns what is missing, the global residual of VDSR (Kim, Lee and Lee, CVPR 2016), which adds
+its output to the bicubic interpolation.
 """
 
 from __future__ import annotations
@@ -17,8 +21,9 @@ import time
 from collections.abc import Callable, Iterator
 
 import torch
+from torch import nn
 
-from . import hsi_sr_data
+from .hsi_sr_data import blur_kernel, degrade, filtered, upsample
 
 STEPS = (
     0,
@@ -37,11 +42,51 @@ STEPS = (
 
 def back_project(lr: torch.Tensor, scale: int, low: Callable, steps: int) -> Iterator[torch.Tensor]:
     """x_0, x_1, ..., x_steps for low-resolution tiles (N, C, h, w); `low` is the operator A."""
-    x = hsi_sr_data.upsample(lr, scale, "bicubic")
+    x = upsample(lr, scale, "bicubic")
     yield x
     for _ in range(steps):
-        x = x + hsi_sr_data.upsample(lr - low(x), scale, "bicubic")
+        x = x + upsample(lr - low(x), scale, "bicubic")
         yield x
+
+
+class BackProjection(nn.Module):
+    """x_steps of `back_project` with the known degradation, as the image a network starts from (`steps` 0:
+    bicubic interpolation). It learns nothing: no weights, nothing in the state_dict, no gradient, and
+    float32 also under mixed precision, because small differences are added up many times.
+
+    `kept`: (tiles, their images) made before; the trainer sets it for tiles that do not change."""
+
+    is_start = True  # how the trainer finds it (core.Trainer)
+    transient = True  # what the iterations compute is not held for a backward pass (zoo/cost.py)
+
+    def __init__(self, scale, steps=0, degradation="bicubic", blur=None):
+        super().__init__()
+        self.scale, self.steps, self.degradation = scale, steps, degradation
+        # the kernel belongs to the tile as it is: a mirrored tile has another one when it has a direction
+        self.directed = degradation in ("aniso-gauss", "motion")
+        kernel = (
+            None if degradation == "bicubic" else blur_kernel(degradation, scale, **(blur or {}))
+        )
+        self.register_buffer("kernel", kernel, persistent=False)
+        self.kept = None
+
+    def low(self, x):
+        if self.kernel is None:
+            return degrade(x, self.scale)
+        return filtered(x, self.scale, self.kernel)
+
+    def image(self, x):
+        for out in back_project(x.detach().float(), self.scale, self.low, self.steps):
+            last = out
+        return last
+
+    def forward(self, x):
+        if self.kept is not None and self.kept[0] is x:
+            return self.kept[1]
+        if x.device.type == "meta" or not torch.is_autocast_enabled(x.device.type):
+            return self.image(x)
+        with torch.autocast(x.device.type, enabled=False):
+            return self.image(x)
 
 
 @torch.no_grad()
@@ -55,7 +100,7 @@ def iterative_back_projection(
     t0, scale, pre = time.time(), data["scale"], data["preprocess"]
 
     def low(x):
-        return hsi_sr_data.degrade(x, scale, pre["degradation"], pre["blur"])
+        return degrade(x, scale, pre["degradation"], pre["blur"])
 
     def run(part, steps):
         return back_project(data["X" + part], scale, low, steps)
