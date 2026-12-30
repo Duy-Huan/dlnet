@@ -18050,3 +18050,34 @@ def test_bug_328_an_id_that_is_taken_is_not_used_again(tmp_path, monkeypatch):
     second, d2 = trials.new_folder(tmp_path / "trials", "tr")
     assert (first, second) == ("tr-261229-164023-6c5a", "tr-261229-164023-0b1f")
     assert d2.is_dir() and not list(d2.iterdir()) and (d1 / "trial.json").exists()
+
+
+def test_bug_333_invalid_and_saturated_values_do_not_set_the_scale_of_hsi_sr(tmp_path):
+    """Was: the value scale of `hsi_sr` was the largest number of the training tiles, also when that was a
+    fill or wrapped value (KSC: 65535 in reflectances up to 1244), so every PSNR was tens of dB too high."""
+    import types
+
+    from dlnet import core, hsi_sr_data
+    from dlnet.plugins import get_plugin
+
+    rng = np.random.default_rng(0)
+    cube = np.kron(rng.integers(20, 1200, (24, 16, 4)), np.ones((4, 4, 1), int)) + rng.integers(
+        0, 40, (96, 64, 4)
+    )
+    broken = cube.astype(np.uint16)
+    broken[30:60:9, 4, 1] = 65535  # in the training patches
+    broken[3, 3, 2] = 65534  # and in one test tile
+
+    def bicubic(name, values):
+        np.savez(tmp_path / name, hr=values)
+        d = get_plugin("hsi_sr").prepare(types.SimpleNamespace(
+            data=str(tmp_path / name), scale=2, sr_patch=16, degrade="bicubic", seed=0))  # fmt: skip
+        up = hsi_sr_data.upsample(d["Xte"], 2)
+        return d, core.sr_metrics(d["y_raw"]["te"], up.numpy(), 2)["psnr"]
+
+    d, psnr = bicubic("broken.npz", broken)
+    clean, want = bicubic("clean.npz", cube.astype(np.uint16))
+    assert d["preprocess"]["hi"] < 1300
+    assert abs(psnr - want) < 2  # 35 dB too high before
+    assert len(d["Xte"]) == len(clean["Xte"]) - 1  # the tile with the wrapped number is not scored
+    assert any("65534 and more" in w and "int16" in w for w in d["warnings"])

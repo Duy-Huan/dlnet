@@ -53,10 +53,9 @@ ap.add_argument("--batch", type=int, default=cfg["arch"]["batch"], help="batch s
 a = ap.parse_args()
 
 dc = cfg["data"]
-data = hsi_sr_data.build(hsi_sr_data.load(a.data, a.cube_key), scale=dc["scale"], patch=dc["patch"],
-                         seed=cfg["split_seed"], degradation=dc["degradation"],
-                         **{k: dc[k] for k in ("task", "msi_bands", "response") if k in dc})
-print("data:", data["info"])
+data = hsi_sr_data.from_config(a.data, a.cube_key, dc, seed=cfg["split_seed"])  # split, blur, noise as in the search
+print("data:", *data["protocol"], sep="\\n  ")
+print(f"tiles: train {data['info']['n_train']} / val {data['info']['n_val']} / test {data['info']['n_test']}")
 torch.manual_seed(a.seed)  # BEFORE the weights are made, as the search does: --seed repeats
 model = build_model(cfg["arch"], data["in_dim"], data["out_dim"])
 print(f"params={count_params(model):,} epochs={a.epochs}")
@@ -141,6 +140,33 @@ TRAIN = {"lr": [3e-4, 1e-3], "wd": [0.0, 1e-4], "batch": [8, 16, 32]}
 REFERENCES = ("nearest", "bilinear", "bicubic")
 
 
+WARNINGS = {
+    "region": (
+        "Fewer than 5 cubes: test and validation are fixed regions of the SAME scene as the training patches. Scores on "
+        "a new scene can be lower; repeat the run with another --region-place, or give several cubes (.npz with hr "
+        "(N, H, W, bands)) to test on unseen scenes."
+    ),
+    "tile": (
+        "The tiles of one scene were split at random, so validation and test tiles are unseen pixels of the SAME scene, "
+        "next to training tiles, and the scores change with --seed. For numbers in a paper use fixed regions (--sr-split region), which "
+        "need a scene of about five tiles along one side: a smaller --sr-patch helps."
+    ),
+}
+
+
+def _protocol(args) -> dict:
+    """The command-line options as arguments of `hsi_sr_data.build`."""
+    get = lambda name, default=None: getattr(args, name, default)
+    return {
+        "split": get("sr_split", "auto"), "stride": get("sr_stride"), "place": get("region_place", 0),
+        "test_region": hsi_sr_data.parse_region(get("test_region")),
+        "val_region": hsi_sr_data.parse_region(get("val_region")),
+        "blur": {k: get(f"blur_{k}") for k in ("sigma", "size", "sigma2", "angle")},
+        "noise_snr": get("noise_snr"), "msi_noise_snr": get("msi_noise_snr"),
+        "valid_max": get("valid_max"), "keep_invalid": bool(get("keep_invalid", False)),
+    }  # fmt: skip
+
+
 class HSISuperResolutionPlugin(DomainPlugin):
     name = "hsi_sr"
     model_file = HERE / "zoo_model.py"
@@ -154,7 +180,7 @@ class HSISuperResolutionPlugin(DomainPlugin):
     metric_keys = ("psnr", "ssim", "sam", "ergas")
     formats = (".npz", ".mat", ".npy")
     tasks = ("super_resolution", "fusion")
-    split_unit = "cube (tile when fewer than 5 cubes)"
+    split_unit = "cube (fixed regions of each scene when fewer than 5 cubes)"
     zoo_train: ClassVar[dict] = TRAIN
 
     def add_arguments(self, parser):
@@ -163,8 +189,44 @@ class HSISuperResolutionPlugin(DomainPlugin):
         )
         parser.add_argument("--sr-patch", type=int, default=32,
                             help="[hsi_sr] side of a high-resolution tile (a multiple of --scale)")  # fmt: skip
+        parser.add_argument("--sr-split", default="auto", choices=hsi_sr_data.SPLITS,
+                            help="[hsi_sr] region: one fixed test region and one fixed validation region in each scene, "
+                                 "the same for every --seed; cube: whole cubes, drawn with the seed; tile: tiles of one "
+                                 "scene drawn with the seed, as before 2.20.0; auto: cube from 5 cubes, else region "
+                                 "(tile when the scene is too small for regions)")  # fmt: skip
+        parser.add_argument("--region-place", type=int, default=0, choices=range(hsi_sr_data.PLACES),
+                            help="[hsi_sr] where the default regions lie: 0 test at the start and validation at the end of "
+                                 "the longer side, 1 swapped, 2 and 3 the same along the shorter side. Repeat a run with "
+                                 "another place to see whether the result depends on it")  # fmt: skip
+        parser.add_argument("--test-region", metavar="ROW,COL,HEIGHT,WIDTH",
+                            help="[hsi_sr] the test region in pixels, for example 0,0,128,320 (instead of the default place)")  # fmt: skip
+        parser.add_argument("--val-region", metavar="ROW,COL,HEIGHT,WIDTH",
+                            help="[hsi_sr] the validation region in pixels")  # fmt: skip
+        parser.add_argument("--sr-stride", type=int,
+                            help="[hsi_sr] distance between training patches, a multiple of --scale; smaller than --sr-patch: "
+                                 "they overlap (default: half a patch with regions, a whole patch with cubes)")  # fmt: skip
         parser.add_argument("--degrade", default="bicubic", choices=hsi_sr_data.DEGRADATIONS,
-                            help="[hsi_sr] how the low-resolution input is simulated")  # fmt: skip
+                            help="[hsi_sr] how the low-resolution input is simulated: bicubic downscaling, or a blur with "
+                                 "this kernel and one value per block of scale x scale pixels")  # fmt: skip
+        parser.add_argument("--blur-sigma", type=float,
+                            help="[hsi_sr] width of the blur kernel in high-resolution pixels, as the sigma of the Gaussian "
+                                 "with the same width at half maximum (default: scale / 2)")  # fmt: skip
+        parser.add_argument("--blur-size", type=int,
+                            help="[hsi_sr] side of the kernel window in pixels: even for an even --scale, odd for an odd one "
+                                 "(default: 4 sigma to each side, 2 sigma for gauss)")  # fmt: skip
+        parser.add_argument("--blur-sigma2", type=float,
+                            help="[hsi_sr --degrade aniso-gauss] sigma across the main direction (default: half of --blur-sigma)")  # fmt: skip
+        parser.add_argument("--blur-angle", type=float,
+                            help="[hsi_sr --degrade aniso-gauss] main direction in degrees, from the columns to the rows (default: 45)")  # fmt: skip
+        parser.add_argument("--noise-snr", type=float, metavar="DB",
+                            help="[hsi_sr] add white Gaussian noise to the low-resolution cube: signal-to-noise ratio in dB "
+                                 "per band, 10 log10(mean(x^2) / sigma^2) (default: no noise)")  # fmt: skip
+        parser.add_argument("--valid-max", type=float,
+                            help="[hsi_sr] values above this one are not measurements: they do not set the value scale, and "
+                                 "tiles that contain them are left out. Fill values, NaN and values far from all others are "
+                                 "found without this option")  # fmt: skip
+        parser.add_argument("--keep-invalid", action="store_true",
+                            help="[hsi_sr] take every number of the file as a measurement, as before 2.20.0")  # fmt: skip
         parser.add_argument("--diffusion-steps", type=int, default=0,
                             help="[hsi_sr] add conditional diffusion candidates (SR3 conditioning and noise schedule, "
                                  "x0-residual prediction) scored on DDIM samples "
@@ -173,8 +235,15 @@ class HSISuperResolutionPlugin(DomainPlugin):
         parser.add_argument("--msi-bands", type=int, default=4,
                             help="[hsi_sr --task fusion] channels of the simulated multispectral image")  # fmt: skip
         parser.add_argument("--msi-response",
-                            help="[hsi_sr --task fusion] spectral response (msi channels x bands) as .npy/.npz/.mat; "
-                                 "default: orthonormal contiguous band groups")  # fmt: skip
+                            help="[hsi_sr --task fusion] spectral response: a file (msi channels x bands) as .npy/.npz/.mat, or "
+                                 "ikonos3, ikonos4, worldview2 (8 channels), worldview3 (16 channels): smooth curves from "
+                                 "the published band edges, which need the wavelengths of the bands; default: orthonormal "
+                                 "contiguous band groups")  # fmt: skip
+        parser.add_argument("--wavelengths",
+                            help="[hsi_sr --task fusion] wavelength of every band in nm: a text, CSV, .npy, .npz or .mat file "
+                                 "(default: the array `wavelengths` of the data file)")  # fmt: skip
+        parser.add_argument("--msi-noise-snr", type=float, metavar="DB",
+                            help="[hsi_sr --task fusion] add white Gaussian noise of this SNR to the multispectral image")  # fmt: skip
 
     def detect(self, path):
         """Only a .npz with an `hr` array: a .mat / .npy cube is classification data unless
@@ -190,18 +259,11 @@ class HSISuperResolutionPlugin(DomainPlugin):
     def prepare(self, args):
         key = getattr(args, "cube_key", None)
         fusion = getattr(args, "task", "auto") == "fusion"
-        extra = {}
         try:
-            cubes = hsi_sr_data.load(args.data, key)
-            if fusion:
-                m = int(getattr(args, "msi_bands", 4))
-                extra = {"task": "fusion", "msi_bands": m}
-                if getattr(args, "msi_response", None):
-                    extra["response"] = hsi_sr_data.spectral_response(
-                        m, cubes.shape[-1], args.msi_response
-                    )
+            cubes = hsi_sr_data.load(args.data, key, nan_ok=True)
+            extra = self._response(args, cubes.shape[-1]) if fusion else {}
             d = hsi_sr_data.build(cubes, scale=args.scale, patch=args.sr_patch, seed=args.seed,
-                                  degradation=args.degrade, **extra)  # fmt: skip
+                                  degradation=args.degrade, **extra, **_protocol(args))  # fmt: skip
         except ValueError as e:
             raise CliError(f"hsi_sr: {e}", EXIT_DATA, error_id="E-DATA-UNUSABLE") from None
         steps = int(getattr(args, "diffusion_steps", 0) or 0)
@@ -216,14 +278,49 @@ class HSISuperResolutionPlugin(DomainPlugin):
         i = d["info"]
         print(f"[hsi_sr] {'fusion with a ' + str(i['msi_bands']) + '-channel MSI, ' if fusion else ''}"
               f"{i['cubes']} cube(s) {i['cube_shape']}, x{i['scale']} ({i['degradation']}), tiles "
-              f"{i['patch']} px split by {i['split_by']}: train {i['n_train']} / val {i['n_val']} / test {i['n_test']}")  # fmt: skip
-        if i["split_by"] == "tile":
-            d["warnings"] = [(
-                "Fewer than 5 cubes: the tiles of one scene were split, so validation and test tiles are "
-                "unseen pixels of the SAME scene. Scores on a new scene can be lower; give several cubes "
-                "(.npz with hr (N, H, W, bands)) to test on unseen scenes."
-            )]  # fmt: skip
+              f"{i['patch']} px, split by {i['split_by']}: train {i['n_train']} / val {i['n_val']} / test {i['n_test']}")  # fmt: skip
+        for line in d["protocol"]:
+            print(f"[hsi_sr] {line}")
+        warnings = [WARNINGS[i["split_by"]]] if i["split_by"] in WARNINGS else []
+        if i["invalid"]:
+            warnings.append(f"{i['invalid']['text']}. They do not set the value scale, and tiles that would see one "
+                                 "are left out.")  # fmt: skip
+            left = i["invalid"]["tiles_left_out"]
+            if left["te"] > i["n_test"] or left["tr"] > i["n_train"]:
+                warnings.append(f"Most tiles of the test region or of training were left out (kept: {i['n_train']} training "
+                                     f"patches, {i['n_test']} test tiles): the scores say little about this scene. Repair the "
+                                     "invalid values or remove the bands that hold them, then run again.")  # fmt: skip
+        if warnings:
+            d["warnings"] = warnings
         return d
+
+    @staticmethod
+    def _response(args, bands: int) -> dict:
+        """The multispectral part of the arguments of `hsi_sr_data.build`."""
+        m, resp = int(getattr(args, "msi_bands", 4)), getattr(args, "msi_response", None)
+        wl_file = getattr(args, "wavelengths", None)
+        if resp not in hsi_sr_data.SENSORS:
+            if wl_file:
+                raise ValueError("--wavelengths is for the responses with a name: --msi-response "
+                                 + ", ".join(hsi_sr_data.SENSORS))  # fmt: skip
+            own = (
+                {
+                    "response": hsi_sr_data.spectral_response(m, bands, resp),
+                    "response_name": "from a file",
+                }
+                if resp
+                else {}
+            )
+            return {"task": "fusion", "msi_bands": m, **own}
+        n = len(hsi_sr_data.SENSORS[resp])
+        if m not in (4, n):  # 4 is the default of --msi-bands
+            raise ValueError(
+                f"--msi-bands {m} does not fit --msi-response {resp}, which has {n} channels"
+            )
+        wl = (hsi_sr_data.load_wavelengths(wl_file, bands) if wl_file
+              else hsi_sr_data.data_wavelengths(args.data, bands))  # fmt: skip
+        return {"task": "fusion", "msi_bands": n, "response": hsi_sr_data.sensor_response(resp, wl),
+                "response_name": f"{resp} (approximated from the published band edges)"}  # fmt: skip
 
     def profile(self, data):
         i = data["info"]
@@ -232,7 +329,8 @@ class HSISuperResolutionPlugin(DomainPlugin):
             "cube_shape": i["cube_shape"], "cubes": i["cubes"], "bands": data["in_dim"], "scale": i["scale"],
             "degradation": i["degradation"], "patch": i["patch"], "split_by": i["split_by"],
             "n_train": i["n_train"], "n_val": i["n_val"], "n_test": i["n_test"], "n_classes": data["out_dim"],
-            "shape": data["shape"],
+            "shape": data["shape"], "regions": i["regions"], "margin": i["margin"], "stride": i["stride"], "blur": i["blur"],
+            "noise": i["noise"], "invalid": i["invalid"], "protocol": data["protocol"],
         }  # fmt: skip
         if i["task"] == "fusion":
             p["task"] = "fusion"
@@ -240,10 +338,13 @@ class HSISuperResolutionPlugin(DomainPlugin):
                 "psnr (mean over bands, dB; fusion of the low-resolution cube with a high-resolution MSI); also SSIM, SAM, ERGAS"
             )
             p["msi_bands"] = i["msi_bands"]
-        # Heuristic parameter budget (NOT from a paper): ~1000 parameters per training tile, and room for
+        # Heuristic parameter budget (NOT from a paper): ~1000 parameters per training tile (overlapping
+        # patches count by the pixels they add), and room for
         # the upsampling head (3 x 3 x width x bands x scale^2) of many-band cubes.
         head = 9 * 64 * data["out_dim"] * (1 if i["task"] == "fusion" else i["scale"] ** 2)
-        p["max_params"] = int(np.clip(1000 * i["n_train"], 2e5, 4e6) + head)
+        p["max_params"] = int(
+            np.clip(1000 * i["n_train"] * min(1, i["stride"] / i["patch"]) ** 2, 2e5, 4e6) + head
+        )
         if data.get("diffusion_steps"):
             p["diffusion_steps"] = data["diffusion_steps"]
         return p
@@ -361,6 +462,8 @@ class HSISuperResolutionPlugin(DomainPlugin):
             "patch": i["patch"],
             "degradation": i["degradation"],
             **data["keys"],
+            "protocol": data["options"],
+            "conditions": data["protocol"],
         }
         if i["task"] == "fusion":
             cfg.update(

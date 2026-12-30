@@ -237,7 +237,11 @@ def test_plugin_detect_prepare_profile_generate_reference(tmp_path):
     assert plugins.route(str(tmp_path / "s.npz")).name == "hsi_sr"
     d = p.prepare(args(tmp_path / "s.npz"))
     assert d["warnings"] and d["keys"] == {"cube_key": None}
-    assert p.data_config(d) == {"scale": 2, "patch": 16, "degradation": "bicubic", "cube_key": None}
+    cfg = p.data_config(d)
+    assert {k: cfg.pop(k) for k in ("scale", "patch", "degradation", "cube_key")} == {
+        "scale": 2, "patch": 16, "degradation": "bicubic", "cube_key": None}  # fmt: skip
+    assert cfg == {"conditions": d["protocol"], "protocol": {
+        "split": "region", "stride": 8, "place": 0, "keep_invalid": False}}  # fmt: skip
     assert p.zoo_input(d) == ("map", (6, 8, 8), "sr2")
     prof = p.profile(d)
     assert prof["bands"] == 6 and prof["max_params"] > 2e5

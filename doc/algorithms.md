@@ -88,6 +88,46 @@ An external AI CLI ranks candidates and proposes specs; the answer is treated as
 - **Cost**: one validation pass costs `steps x forward`. `dlnet plan` counts it (`sec_per_evaluation_mean`), `--max-flops` applies to `steps x forward`, and the search stops at 60% of the budget so the comparison with the non-diffusion baseline (same epochs, split, at least 3 seeds) fits. The verdict uses max(seed standard deviation, sampling noise) as the threshold.
 - **Limits**: the hyperparameter stage does not tune diffusion models; the comparison can and does say "baseline better" when the training budget is small (a smooth synthetic cube trained for a few hundred steps scores far below bicubic). Restoration without downsampling (`--scale 1`) is not implemented.
 
+## 3e. Super-resolution protocol (`dlnet/hsi_sr_data.py`, v2.20.0)
+
+- **Regions.** Along the longer side of n = floor(side / tile) tiles, max(1, round(0.2 n)) tiles at the start are the test region and as many at the end the validation region, over the full width (`--region-place` swaps them or takes the shorter side). Margin = reach of the blur outside a block, (size - s) / 2 pixels (bicubic: 1.5 s), rounded up to a multiple of the scale s. Training patches lie on a grid with the given stride; the grid starts where most patches fit. `tests/test_hsi_sr_protocol.py` changes the pixels of the test region and checks that no training tensor changes, for every kernel.
+- **Kernels**, sampled at the pixel centres around the centre of an s x s block, sum 1; r is the distance in pixels. The width at half maximum of each is w = 2 sqrt(2 ln 2) sigma.
+
+| `--degrade` | formula | source |
+|---|---|---|
+| `gauss` | exp(-r^2 / (2 sigma^2)), cut at 2 sigma | |
+| `aniso-gauss` | the same with sigma along `--blur-angle` and sigma2 across | |
+| `moffat` | (1 + (r/a)^2)^-b, b = 4.765, a = w / (2 sqrt(2^(1/b) - 1)) | Moffat 1969; b for turbulence: Trujillo et al. 2001 |
+| `lorentzian2` | the same with b = 2 | squared Lorentzian |
+| `airy` | (2 J1(x) / x)^2, x = 3.2327 r / w | Airy 1835 |
+| `kolmogorov` | Hankel transform of exp(-3.44 (f/f0)^(5/3)), f0 = 0.9759 / w | Fried 1966 |
+| `sinc` | sinc(x/a) sinc(y/a), a = w / 1.2067; has negative lobes | Shannon 1949 |
+| `parabolic` | max(0, 1 - 2 (r/w)^2) | Epanechnikov 1969 |
+
+  HyperBench (arXiv:2605.21671) names these kernels (except the anisotropic Gaussian) but gives no formula or width, so its numbers cannot be repeated exactly with them. Its Gabor, Hermite and delta kernels are not included.
+- **Noise**: sigma_b^2 = mean(x_b^2) / 10^(SNR/10) per band b, x_b the noise-free training tiles.
+- **Spectral responses**: for a channel with the edges a and b, l((w - a)/t) l((b - w)/t) with the logistic function l and t = 0.08 (b - a), rows with sum 1. Edges: ESA Earth Online, IKONOS-2 and WorldView-3 pages. They are approximations; other sources give edges that differ by up to 20 nm.
+- **Invalid values** (`_limits`): a known fill value with no other value within 10 % of its size; a group at one end (less than half of the values) whose gap to the rest is larger than the rest is wide, measured from its 1st or 99th percentile. The rule for training comes from training pixels only. This rule is a heuristic of DLNet, not from a paper.
+- **Iterative back-projection** (`dlnet/hsi_sr_ref.py`; Irani and Peleg 1991, for one image): x <- x + up(y - A x) with the known degradation A and bicubic upsampling `up`, starting at the bicubic image; the number of iterations (0 to 100) is chosen on validation. It is the fairer opponent, because a network has seen the blur in training and interpolation has not.
+
+Test PSNR in dB with the defaults (regions, no noise, 32-pixel tiles), bicubic interpolation / back-projection:
+
+| degradation | PaviaU | Salinas |
+|---|---|---|
+| x2 `bicubic` | 33.79 / 34.78 | 49.64 / 50.35 |
+| x4 `bicubic` | 29.18 / 29.64 | 45.48 / 45.83 |
+| x8 `bicubic` | 26.11 / 26.40 | 42.52 / 42.76 |
+| x4 `gauss` | 28.48 / 29.61 | 44.88 / 45.78 |
+| x4 `moffat` | 27.82 / 29.45 | 44.29 / 45.58 |
+| x4 `airy` | 28.29 / 29.59 | 44.71 / 45.75 |
+| x4 `sinc` | 28.48 / 29.43 | 44.95 / 45.59 |
+| x4 `lorentzian2` | 27.26 / 29.21 | 43.76 / 45.20 |
+| x4 `kolmogorov` | 27.88 / 29.48 | 44.34 / 45.61 |
+| x4 `parabolic` | 28.96 / 29.62 | 45.32 / 45.81 |
+| x4 `aniso-gauss` | 28.55 / 29.26 | 45.30 / 45.57 |
+
+On PaviaU x4 with a Gaussian blur, back-projection gains 1.1 dB over interpolation without any training.
+
 ## 4. Zero-cost proxies (measure only, do not drop)
 
 | Proxy | Source | Checked against |

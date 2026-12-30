@@ -215,6 +215,10 @@ def prepare_input(meta, cfg, path, msi=None):
                 raise SystemExit(
                     f"{path}: give one low-resolution cube (H, W, bands), got {len(cube)}"
                 )
+            count = getattr(hsi_sr_data, "count_invalid", None)  # not in a package before 2.20.0
+            if count and (bad := count(cube, pre)):
+                print(f"[note] {path}: {bad} value(s) are outside the range of the measurements in the training "
+                      "scene (fill, wrapped or saturated values): the output there means nothing")  # fmt: skip
             if pre.get("fusion"):
                 if not msi:
                     raise SystemExit("this is a fusion package: give the high-resolution multispectral "
