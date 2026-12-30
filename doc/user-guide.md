@@ -60,7 +60,7 @@ DLNet recognizes the data type by itself, prints each step (`[plugin]`, `[profil
 | Tabular | `.csv`, `.tsv` | one target column (`--target`); separated by `,`, `;` or a tab (found from the header), with decimal commas (`1,5`) when the separator is not a comma, in UTF-8 or the UTF-16 of a spreadsheet; text columns are encoded automatically; an empty cell or `inf` / `-inf` counts as a missing value (imputed from the training rows, with a warning for `inf`), and so does a cell that is not a number in a column of numbers; a row whose target is not a number is left out when the target is a quantity |
 | Image classification / regression | `.npz` | `X` (N, H, W) or (N, H, W, C); `y` (N,). Text labels, or integers that are consecutive class codes (0..K−1 or 1..K) → classification, real numbers → regression; DLNet prints a warning when unsure, force it with `--task classification` / `--task regression` |
 | Image segmentation | `.npz` | `X` as above; `y` (N, H, W) or (N, H, W, 1) integers with at least two classes, `-100` or a negative value = ignore |
-| Autoencoder / VAE | `.npz` | only `X` (no `y`) |
+| Autoencoder / VAE | `.npz` | only `X` (no `y`). To remove noise or blur, or to enlarge images, use image restoration (below) |
 | Time series | `.npz` | `X` (N, T) or (N, T, C); `y` (N,) |
 | Audio (`audio`, v2.8) | `.npz` | `wave` (N, T) or (N, T, C) windows; `y` (N,); `recording` (N,) = the recording each window was cut from (optional `sr`). The split keeps every recording whole; without `recording` each window counts as its own recording and DLNet warns |
 | 3D volumes (`volume`, v2.8) | `.npz` | `vol` (N, D, H, W) or (N, D, H, W, C); `y` (N,); `subject` (N,) = the subject each volume came from. The split keeps every subject whole; without `subject` each volume counts as its own subject and DLNet warns |
@@ -73,6 +73,7 @@ DLNet recognizes the data type by itself, prints each step (`[plugin]`, `[profil
 | Forecasting (`forecasting`, v2.8) | `.npz` | `series` (T,) or (T, C): one long series. `--lookback L` samples are read, the next `--horizon H` are forecast. The split is in time order with a gap of H samples; the leaderboard also lists persistence (last value repeated) as the reference |
 | Hyperspectral (HSI) | `.mat`, `.npz`, `.npy` | cube (H, W, bands) without NaN, and ground truth (H, W), `0` = unlabeled. A MATLAB 7.3 file (`save -v7.3`) needs `h5py` in the Python that runs DLNet; the installed program has none: save it with `-v7` or as `.npz` |
 | Hyperspectral super-resolution (`hsi_sr`, v2.0) | `.npz` with `hr`, or `.mat` / `.npy` with `--plugin hsi_sr` | high-resolution cube (H, W, bands) or several cubes (N, H, W, bands); no labels needed |
+| Image restoration (`image_restoration`, v2.21.0) | `.npz`, `.mat`, `.npy` | real pairs: `noisy` (or `input`) and `clean` (or `target`), the same shape (N, H, W) or (N, H, W, C), detected automatically; or clean images only: `X`, or one cube with `--cube-key`, with `--plugin image_restoration --task denoising`, `deblurring` or `super_resolution` |
 | Graph | `.npz` | `X` (G, N, F) node features, `A` (G, N, N) adjacency, `y` (G,) |
 | Recommender | `.npz` | `ids` (N, F) integers (for example user, item), `y` (N,) rating or click |
 
@@ -168,6 +169,62 @@ python -m dlnet design --data PaviaU.mat --plugin hsi_sr --task fusion --scale 8
 - **Expectations** (measured on Salinas and Indian Pines, `qa/reports/v2.0.0/`): bicubic interpolation is a tough opponent. With one scene and 10 minutes of CPU, the best network only equals or beats bicubic by a few tenths of a dB; fully training the top-1 package (`train.py`, 100 epochs) beats bicubic by 0.55 dB on Salinas ×4. Use multiple scenes, a large budget or a GPU.
 - **Prediction**: `predict.py --data low_res_cube.npy --out sr.npy` takes a **low-resolution** cube (H, W, bands) of any size, cuts it into overlapping tiles of the training size, stitches them back by averaging, and returns a cube (H·scale, W·scale, bands) in the original scale.
 - **Fusion** (`--task fusion`, v2.6.0): the same cube is the ground truth; the low-resolution cube is simulated as above and a multispectral image msi = R x is simulated on the high-resolution grid with a spectral response R (a file, or the documented default). Splitting, scaling (training part only) and metrics are the same as for single-image super-resolution; the MSI uses the training constants, so nothing of validation or test reaches training. The network input is the packed state `[bicubic-upsampled low-resolution cube | MSI]` on the high-resolution grid; the `fuse` head adds the HSI part back, so an untrained network is the bicubic baseline. Families: `fusion_concat`, `fusion_gated`, `fusion_attn`, `fusion_inject`, `fusion_hybrid` (blocks of the zoo: `fuse_concat`, `fuse_gated`, `fuse_cross_attn`, `fuse_inject`). Classical references: interpolation of the low-resolution cube, and `lowrank_subspace_fusion`, a per-pixel low-rank least-squares fusion whose subspace comes from the training pixels and whose rank and prior weight are picked on validation. The free zoo grammar is not used (it would break the packed state). Prediction: `predict.py --data low_res_cube.npy --msi msi.npy` takes both inputs (the MSI on the high-resolution grid, in the same units as the cube). A named sensor is an approximation: smooth curves through half of the peak at the band edges published by ESA, not the response tables of the vendor. The MSI is simulated, so a fusion score says how well the network inverts your response and degradation, not how it handles a real sensor pair.
+
+**Image restoration (plugin `image_restoration`, since v2.21.0): denoising, deblurring and super-resolution** of photos, grey images and cubes. Give clean images and name the task; DLNet makes the degraded input itself, so every score compares with real pixels. A file with real pairs (`noisy` and `clean`) is used as it is and needs neither `--plugin` nor `--task`.
+
+*Denoising photos.* `photos.npz` holds `X` (N, H, W, 3), 8-bit:
+
+```bash
+python -m dlnet design --data photos.npz --plugin image_restoration --task denoising --noise-sigma 25 --budget 30m --out runs/denoise
+cd runs/denoise/top1_*                                            # the best package
+python train.py --data ../../../photos.npz --epochs 100           # full training, same split and same test noise
+python predict.py --data noisy.png --truth clean.png --out restored.png
+```
+
+*Deblurring*, a motion of 15 pixels at 30 degrees and a little noise (without noise, inverting the blur is almost exact and says nothing about a camera):
+
+```bash
+python -m dlnet design --data photos.npz --plugin image_restoration --task deblurring \
+    --degrade motion --blur-length 15 --blur-angle 30 --noise-sigma 2 --budget 30m --out runs/deblur
+```
+
+*Denoising a hyperspectral cube*, first white noise, then the mixture of the QRNN3D paper:
+
+```bash
+python -m dlnet design --data PaviaU.mat --plugin image_restoration --task denoising --noise-sigma 25 --budget 30m --out runs/pavia_25
+python -m dlnet design --data PaviaU.mat --plugin image_restoration --task denoising --noise mixture --budget 30m --out runs/pavia_mixture
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--task` | none | `denoising`, `deblurring` or `super_resolution`. Not guessed, because it decides what is simulated |
+| `--noise-sigma` | 25 for denoising, else no noise | standard deviation on the 0-255 scale, whatever the units of the file. For noise per band a list to draw from (default `10,30,50,70`) |
+| `--noise-snr` | | instead of a level: SNR in dB per band |
+| `--noise` | `white` | for cubes also `per-band`, `stripes`, `deadlines`, `impulse`, `mixture` (formulas: `doc/algorithms.md` 3f) |
+| `--degrade` | none (`bicubic` for super-resolution) | the blur; deblurring needs one: `gauss`, `motion`, or any kernel of `hsi_sr` |
+| `--blur-sigma` | 1.6 (scale / 2 for super-resolution) | width of the blur in pixels |
+| `--blur-length`, `--blur-angle` | 9, 45 | `motion`: length in pixels, direction in degrees from the columns to the rows |
+| `--scale` | 2 | super-resolution only |
+| `--sr-patch`, `--sr-stride` | 32, a whole patch (half a patch with regions) | side and distance of the training patches |
+| `--group-key` | | array with one label per image: images of one group (a video, a patient, the crops of one photo) stay in one part |
+| `--sr-split`, `--region-place`, `--test-region`, `--val-region`, `--valid-max`, `--keep-invalid` | | as for `hsi_sr` |
+
+- **Split**: whole images from 5 on (60/20/20 with the seed), scored whole; if they have more than 8 million pixels together, their middle. Fewer images: fixed regions of each, as for `hsi_sr`.
+- **Noise**: validation and test noise is drawn once per image, so it is the same for every network, every seed and in the package. Training patches get new noise every time they are read.
+- **Metrics**: PSNR of each image, then the mean over the images; SSIM; with RGB super-resolution also `psnr_y` (luminance, border removed); with more than 4 bands the mean PSNR over the bands, SAM and ERGAS. `leaderboard.md` states the definition.
+- **References**, with their parameter chosen on validation: the degraded input itself, Gaussian and median filter, total variation, non-local means, for cubes a low-rank projection; for a known blur Wiener deconvolution and Richardson-Lucy; for super-resolution the interpolations and iterative back-projection.
+- **Networks**: DnCNN, DRUNet, NAFNet, EDSR, RCAN and SwinIR bodies, for cubes also SSPSR, MST++ and low-rank ones, and blocks of the module zoo in the trunk of EDSR (`--zoo`). All take images of any size; one that does not is left out. They add a correction to their input; for a noisy cube with more than 16 bands they give the clean cube itself, because noise in 103 bands does not fit through 64 channels.
+- **Prediction**: `predict.py` takes degraded `.npy`, `.npz` or (with Pillow) `.png` images of any size; above 256 x 256 pixels it works in overlapping tiles. It does not degrade anything.
+
+**What to expect** (v2.21.0, measured once, one seed, denoising with level 25 or the mixture, `--budget 5m` for the photos and `4m` for the cube on 2 CPU threads, `--per-family 1 --zoo 0 --evolve 0`; PSNR / SSIM on the test part):
+
+| data | degraded input | classical method with the highest test score | best network of the search |
+|---|---|---|---|
+| 72 crops (256 x 256) of 12 Kodak photos, `--group-key photo` | 20.17 / 0.223 | non-local means 30.41 / 0.762 (total variation 30.01 / 0.771) | DRUNet body, 0.58 M parameters, 30 epochs in 150 s: 31.90 / 0.830 |
+| PaviaU, level 25 in every band | 20.18 / 0.277 | low-rank projection 34.55 / 0.877 | EDSR trunk, 0.12 M, 30 epochs in 72 s: 36.99 / 0.938 |
+| PaviaU, `--noise mixture` | 13.90 / 0.146 | low-rank projection 24.57 / 0.596 | NAFNet, 0.09 M, 30 epochs in 74 s: 31.71 / 0.848 |
+
+One seed is not a result: DLNet itself calls these runs indicative and declares no win. The photo test part is 12 crops of 2 photos. Give `--seeds 3` and a larger budget for a paper. BM3D, a stronger classical opponent than non-local means, is not included.
 
 **Diffusion (`--diffusion-steps N`, v2.13.0).** Conditional diffusion with SR3 conditioning (the bicubic-upsampled cube) and noise schedule, predicting the clean cube minus the condition (`x0_res`). Adds the families `sr3_unet`, `ddpm_resnet`, `dit_sr` and `adaln_net` and a section "Diffusion against the best non-diffusion model" in the leaderboard. When to use it: you want sharper texture than an L1-trained network may give and can pay for it. What it costs: every validation or test image needs N network passes (20 steps means about 20 times the forward cost of a plain network), training needs many more steps to converge, so under a short budget diffusion usually loses on PSNR and SAM; the comparison reports the numbers either way (same epochs, same split, at least 3 seeds, noise threshold). The package's `predict.py --data cube.npy --seed 0 --steps 20` samples with DDIM and prints the number of steps used; the same seed gives the same result. Measured on an RTX 3060 with `dlnet design --data cube.npy --plugin hsi_sr --scale 2 --diffusion-steps 20 --rungs 1,4,12,3000 --seed 0 --device cuda`, where `cube.npy` is Indian Pines (`Indian_pines_corrected.mat`) with every 8th band (25 bands) in its raw integer values (not rescaled), 32 px tiles, split seed 0 (10 train / 3 val / 3 test tiles; since 2.20.0 this needs `--sr-split tile`), 3000 optimiser steps, 3 seeds: on the test split `dit_sr` reached 43.60 +/- 0.05 dB PSNR / 1.97 deg SAM, the best non-diffusion model `zoo_simam` 43.27 +/- 0.06 dB / 2.02 deg, and bicubic interpolation 43.68 dB / 1.98 deg. The verdict is "no difference beyond the noise": with 3 test tiles the noise threshold is 3.5 dB, so this split is too small to tell the models apart (the three are within 0.4 dB). The bicubic figure depends on the cube's scaling and on the split seed: on the raw cube it is 43.68 / 1.98 (seed 0), 44.22 (seed 1) and 44.04 dB (seed 42); a cube first min-max scaled to [0, 1] removes the offset of 955 and gives 42.67 dB / 2.60 deg for seed 0, 43.19 and 43.05 dB for seeds 1 and 42. Why noise prediction is not the default: it must output the noise of every band of every pixel (full rank, `bands` values per position, more than a narrow network has), and its error is multiplied by about 100 in the first DDIM step; on a comparable cube and budget the published setting reached 7 to 25 dB test PSNR for the four families, against 40 to 41 dB with clipped x0-prediction and 42 to 44 dB with the residual to the condition (measured by the reviewer, 3000 steps). `prediction: eps` (SR3 as published) stays available.
 
@@ -605,7 +662,7 @@ Below `full` the file tools of **Claude Code** get the limits the DLNet tools al
 **Limits.** An answer may take up to 30 minutes (`DLNET_CHAT_TIMEOUT` seconds to change it). One message at a time per chat. The agent CLI must be on the same machine as `dlnet chat`; the official container image does not include them.
 ### DLNet skills for AI agents
 
-A skill is a short Markdown playbook (`SKILL.md`, with `name`, `description`, `triggers` and `tools` in its header) that tells an agent how to use DLNet well. Eleven ship with the package: `dlnet-quickstart`, `dlnet-design-workflow`, `dlnet-pick-data-and-plugin`, `dlnet-read-results-honestly`, `dlnet-compose-architecture`, `dlnet-train-export-predict`, `dlnet-hsi-super-resolution`, `dlnet-troubleshoot`, `dlnet-research-study`, `dlnet-toolbox`, `dlnet-research-project`.
+A skill is a short Markdown playbook (`SKILL.md`, with `name`, `description`, `triggers` and `tools` in its header) that tells an agent how to use DLNet well. Twelve ship with the package: `dlnet-quickstart`, `dlnet-design-workflow`, `dlnet-pick-data-and-plugin`, `dlnet-read-results-honestly`, `dlnet-compose-architecture`, `dlnet-train-export-predict`, `dlnet-hsi-super-resolution`, `dlnet-image-restoration`, `dlnet-troubleshoot`, `dlnet-research-study`, `dlnet-toolbox`, `dlnet-research-project`.
 
 ```bash
 dlnet skills list [--json]                    # names and descriptions

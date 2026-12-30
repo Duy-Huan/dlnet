@@ -661,6 +661,17 @@ What this check **found and fixed**: (a) MobileNetV3 places SE on the expanded c
 | `scse` | smp |
 | `repvgg_block.fuse()` | itself before fusing (difference 6.7e-6) |
 
+### v2.21.0: image restoration (`dlnet/zoo/ops_restoration.py`)
+
+Source: [megvii-research/NAFNet](https://github.com/megvii-research/NAFNet), MIT (LICENSE read), commit `2b4af71ebe09`. Rewritten in plain PyTorch for 2-D maps; state-dict keys are the originals' (weights copy by name, `strict=True`).
+
+| Original | Op in DLNet | Differences |
+|---|---|---|
+| `basicsr/models/archs/NAFNet_arch.py` NAFBlock (Chen et al., ECCV 2022, arXiv:2204.04676) | `nafblock` | none in the computation; no dropout |
+| the same file, NAFNet | `nafnet_body` | without the first and last convolution and the image residual (the recipe and the `srN` head do that); the same number of blocks at every scale; no test-time local converter (NAFNetLocal) |
+
+Cross-check: `scripts/verify_nafnet.py` (original modules run unchanged, random weights copied by name). Result (local, CPU float32): `nafblock` matches bit for bit, `nafnet_body` in 4 configurations (1 to 3 scales, sizes 16, 27, 32 and 40) to a relative difference of 9.5e-08.
+
 What the M14 check **found and fixed**: the old CBAM had a bias in the MLP and no BatchNorm after the 7x7 conv; the old ECA had no automatic kernel; the old Inception split channels arbitrarily and used 5x5 (torchvision uses 3x3); the old window attention had no relative position bias and no mask for shifted windows; the old MLP-Mixer computed the hidden width of the token branch from the number of tokens (timm uses the number of channels) and had a different LayerNorm eps; the old U-Net, FPN, ASPP decoders were reduced versions written from memory (now the smp versions). The parameter counts of the segmentation families therefore changed relative to v0.12.
 
 **Still not compared**: DCN (`cross_net`), FT-Transformer (`feature_tokens`), the graph ops (`gcn`, `gat`, `sage`, `gin` written from papers), the `fcn` decoder (FCN-8s style). Mamba was only compared on the slow path on CPU, with no CUDA kernel.

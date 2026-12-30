@@ -769,6 +769,16 @@
   "section": "Audit results (v2.12.0, `scripts/verify_audit.py`)",
   "status": "cross-checked"
  },
+ "nafblock": {
+  "evidence": "`scripts/verify_nafnet.py` (original modules run unchanged, random weights copied by name). Result (local, CPU float32): `nafblock` matches bit for bit, `nafnet_body` in 4 configurations (1 to 3 scales, sizes 16, 27, 32 and 40) to a relative difference of 9.5e-08.",
+  "section": "v2.21.0: image restoration (`dlnet/zoo/ops_restoration.py`)",
+  "status": "cross-checked"
+ },
+ "nafnet_body": {
+  "evidence": "`scripts/verify_nafnet.py` (original modules run unchanged, random weights copied by name). Result (local, CPU float32): `nafblock` matches bit for bit, `nafnet_body` in 4 configurations (1 to 3 scales, sizes 16, 27, 32 and 40) to a relative difference of 9.5e-08.",
+  "section": "v2.21.0: image restoration (`dlnet/zoo/ops_restoration.py`)",
+  "status": "cross-checked"
+ },
  "nin_block": {
   "evidence": "no comparison with the original is recorded in THIRD_PARTY.md",
   "section": "",

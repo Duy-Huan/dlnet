@@ -61,6 +61,16 @@ PLAN: list[dict[str, Any]] = [
     ),
     _row(
         INVERSE,
+        "NAFNet: U-Net of activation-free blocks (NAFNet_arch.py)",
+        "megvii-research/NAFNet",
+        "MIT",
+        "gating instead of an activation; multi-scale U-Net",
+        "ported",
+        ["nafblock", "nafnet_body"],
+        commit="2b4af71ebe09",
+    ),
+    _row(
+        INVERSE,
         "DeepInverse: matrix-free physics operators (blur, CASSI, compressed sensing), unfolded architectures, other denoisers",
         "deepinv/deepinv",
         "BSD-3-Clause",

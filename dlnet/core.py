@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import importlib
 import json
 import math
 import os
@@ -526,6 +527,9 @@ def anomaly_metrics(y_true, score, primary: str = "auroc") -> dict:
 def compute_metrics(y_true, y_pred, task: str, primary: str, scale: int = 1) -> dict:
     if task == "super_resolution":
         return sr_metrics(y_true, y_pred, scale)
+    if task == "restoration":  # the module is next to this one, in DLNet and in a package
+        own = importlib.import_module(f"{__package__ or ''}.restoration_data".lstrip("."))
+        return own.metrics(y_true, y_pred, scale)
     if task == "regression":
         rmse = float(np.sqrt(np.mean((y_true - y_pred) ** 2)))
         # several outputs: the mean of each output's R2; float64: the sums run over the rows (BUG-143)
@@ -639,9 +643,9 @@ def amp_dtype(device: torch.device, amp="auto"):
 
 
 def loss_for(task: str, label_smoothing: float = 0.0) -> nn.Module:
-    """L1 for super-resolution (EDSR, RCAN, SSPSR train with it), MSE for regression and
+    """L1 for super-resolution and restoration (EDSR, RCAN, SSPSR, DRUNet train with it), MSE for regression and
     reconstruction, cross-entropy for classification."""
-    if task == "super_resolution":
+    if task in ("super_resolution", "restoration"):
         return nn.L1Loss()
     if task in ("regression", "reconstruction", "anomaly"):
         return nn.MSELoss()
@@ -674,6 +678,9 @@ def to_channels_last(model: nn.Module) -> nn.Module:
                 lambda t: t.contiguous(memory_format=torch.channels_last) if t.dim() == 4 else t
             )
     return model
+
+
+PAIRED = ("hsi_sr", "restoration")  # the target is an image: flips and transposes act on both
 
 
 class Trainer:
@@ -721,8 +728,12 @@ class Trainer:
         self.seconds = 0.0
         self.loss_fn = loss_for(data["task"], self.recipe["label_smoothing"])
         kind = self.kind = data.get("kind")
-        self.augment = self.recipe["augment"] and kind in ("image", "segmentation", "hsi_sr")
-        if self.augment and kind != "hsi_sr":
+        self.augment = (
+            self.recipe["augment"]
+            and kind in ("image", "segmentation", *PAIRED)
+            and data.get("flips", True)
+        )
+        if self.augment and kind not in PAIRED:
             c, h, w = data["shape"][:3]
             self.shift = 0 if kind == "segmentation" else max(1, min(h, w) // 8)
             self.flip = kind == "segmentation" or c == 3  # digits and letters must not be mirrored
@@ -858,7 +869,7 @@ class Trainer:
                     continue
                 xb, yb = self.batch_of(X, b), self.batch_of(y, b)
                 if self.augment:
-                    aug = self._dihedral if self.kind == "hsi_sr" else self._augment
+                    aug = self._dihedral if self.kind in PAIRED else self._augment
                     xb, yb = aug(xb, yb)
                 with self._autocast():
                     loss = self._batch_loss(xb, yb)
@@ -901,7 +912,7 @@ class Trainer:
         diverged = not torch.isfinite(out).all()
         if diverged:  # only the names of the metrics are used below
             out = torch.zeros_like(out)
-        if d["task"] in ("reconstruction", "super_resolution"):
+        if d["task"] in ("reconstruction", "super_resolution", "restoration"):
             pred = out.numpy()
         elif d["task"] == "regression":
             pred = out.squeeze(-1).numpy() * d["y_std"] + d["y_mean"]

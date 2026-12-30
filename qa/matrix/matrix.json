@@ -3184,6 +3184,7 @@
     "cli:design:--amp",
     "cli:design:--block-size",
     "cli:design:--blur-angle",
+    "cli:design:--blur-length",
     "cli:design:--blur-sigma",
     "cli:design:--blur-sigma2",
     "cli:design:--blur-size",
@@ -3225,6 +3226,8 @@
     "cli:design:--no-cache",
     "cli:design:--no-proxies",
     "cli:design:--no-zoo-presets",
+    "cli:design:--noise",
+    "cli:design:--noise-sigma",
     "cli:design:--noise-snr",
     "cli:design:--objective",
     "cli:design:--out",
@@ -3268,7 +3271,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_design DONE ok=90 bad=0"
+    "stdout contains: CLI_design DONE ok=93 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -3286,7 +3289,7 @@
     "lib.py"
    ],
    "tier": "automated",
-   "timeout": 390,
+   "timeout": 399,
    "title": "`dlnet design`: help, every subcommand and option is accepted"
   },
   {
@@ -3979,6 +3982,7 @@
     "cli:plan:--amp",
     "cli:plan:--block-size",
     "cli:plan:--blur-angle",
+    "cli:plan:--blur-length",
     "cli:plan:--blur-sigma",
     "cli:plan:--blur-sigma2",
     "cli:plan:--blur-size",
@@ -4020,6 +4024,8 @@
     "cli:plan:--no-cache",
     "cli:plan:--no-proxies",
     "cli:plan:--no-zoo-presets",
+    "cli:plan:--noise",
+    "cli:plan:--noise-sigma",
     "cli:plan:--noise-snr",
     "cli:plan:--objective",
     "cli:plan:--out",
@@ -4064,7 +4070,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_plan DONE ok=91 bad=0"
+    "stdout contains: CLI_plan DONE ok=94 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -4082,7 +4088,7 @@
     "lib.py"
    ],
    "tier": "automated",
-   "timeout": 393,
+   "timeout": 402,
    "title": "`dlnet plan`: help, every subcommand and option is accepted"
   },
   {
@@ -26051,6 +26057,38 @@
    "tier": "automated",
    "timeout": 900,
    "title": "`dlnet start --sample image_reconstruction`: checks, sample data, a design, the Top-K"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
+    "cli:start:--sample",
+    "plugin:grouped",
+    "plugin:image_restoration"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: \"plugin\": \"image_restoration\"",
+    "stdout contains: \"sample\": true",
+    "stdout contains: [4/4] results",
+    "stdout contains: rank 1:",
+    "stdout not contains: Traceback",
+    "file $SCRATCH/s/run/leaderboard.json exists"
+   ],
+   "group": "START",
+   "human_steps": "",
+   "id": "START-image_restoration",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet start --sample image_restoration --out \"$SCRATCH/s\" --budget 30s --json 2>&1; echo \"rc=$?\"",
+   "support": [],
+   "tier": "automated",
+   "timeout": 900,
+   "title": "`dlnet start --sample image_restoration`: checks, sample data, a design, the Top-K"
   },
   {
    "axes": {},

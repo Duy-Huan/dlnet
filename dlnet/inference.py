@@ -227,6 +227,13 @@ def prepare_input(meta, cfg, path, msi=None):
             return hsi_sr_data.Tiles(cube[0], pre)
         except (ValueError, OSError) as e:
             raise SystemExit(str(e)) from None
+    if t == "restoration":  # degraded images of any size, large ones in overlapping tiles
+        import restoration_data
+
+        try:
+            return restoration_data.Images(restoration_data.read_input(path, keys, pre)[0], pre)
+        except (ValueError, OSError) as e:
+            raise SystemExit(str(e)) from None
     raise SystemExit(f"unknown preprocessing type {t!r}")
 
 
@@ -300,8 +307,10 @@ def predict(model, meta, X, batch=1024, device="cpu", seed=0, steps=None):
 
     classification: original class labels; regression: original target units; segmentation: a mask
     of original class values; reconstruction: images in the original intensity scale (N, C, H, W);
-    hsi: a class map (H, W); hsi_sr: the super-resolved cube (H * scale, W * scale, bands)."""
+    hsi: a class map (H, W); hsi_sr: the super-resolved cube (H * scale, W * scale, bands);
+    image_restoration: the restored images (N, H * scale, W * scale, C)."""
     outs = []
+    batch = getattr(X, "batch", batch)  # whole images need smaller batches than samples
     if meta.get("diffusion"):
         out = sample_tiles(model, meta, X, device, seed, steps)
     else:
@@ -316,7 +325,7 @@ def predict(model, meta, X, batch=1024, device="cpu", seed=0, steps=None):
                 ) from e
         out = torch.cat(outs)
     task = meta["task"]
-    if task == "super_resolution":  # the super-resolved cube (H * scale, W * scale, bands)
+    if task in ("super_resolution", "restoration"):  # the images, put together from their tiles
         return X.stitch(out)
     if task == "regression":
         return out.squeeze(-1).numpy() * meta["y_std"] + meta["y_mean"]

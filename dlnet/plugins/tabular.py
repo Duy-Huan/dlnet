@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from .. import core, generate, profile, reference, zoo
-from . import DomainPlugin, pick_task
+from . import RESTORATION_TASKS, DomainPlugin, pick_task
 
 HERE = Path(__file__).parent.parent
 
@@ -83,8 +83,16 @@ class TabularPlugin(DomainPlugin):
         parser.add_argument(
             "--task",
             default="auto",
-            choices=["auto", "classification", "regression", "multilabel", "fusion"],
-            help="[tabular] task kind (auto: from the label column); [hsi_sr] `fusion`: LR-HSI + simulated HR-MSI",
+            choices=[
+                "auto",
+                "classification",
+                "regression",
+                "multilabel",
+                "fusion",
+                *RESTORATION_TASKS,
+            ],
+            help="[tabular] task kind (auto: from the label column); [hsi_sr] `fusion`: LR-HSI + simulated HR-MSI; "
+            "[image_restoration] what to learn: denoising, deblurring or super_resolution",
         )
 
     def detect(self, path):

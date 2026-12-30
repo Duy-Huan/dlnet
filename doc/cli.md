@@ -558,7 +558,7 @@ guided first run: checks, data (yours or a built-in sample), a design, the Top-K
 |---|---|---|---|
 | `-d`, `--data` |  |  | your data file (omit it to run on a built-in sample) |
 | `-t`, `--target` |  |  | label column of a CSV given with --data |
-| `--sample` |  | `tabular` | the built-in sample to run on when --data is not given (default tabular) (one of: anomaly, audio, forecasting, graph, hsi, hsi_sr, image_classification, image_reconstruction, image_segmentation, pointset, recsys, tabular, text, timeseries, video, volume) |
+| `--sample` |  | `tabular` | the built-in sample to run on when --data is not given (default tabular) (one of: anomaly, audio, forecasting, graph, hsi, hsi_sr, image_classification, image_reconstruction, image_restoration, image_segmentation, pointset, recsys, tabular, text, timeseries, video, volume) |
 | `-o`, `--out` |  | `dlnet_start` | folder for the sample data and the run |
 | `-b`, `--budget` |  |  | budget of the run (default: 1m for a sample, 5m for your data) |
 | `--json` |  |  | print the result as JSON on stdout (steps go to stderr) |
@@ -724,7 +724,7 @@ propose Top-K deep learning baselines for a dataset
 | Option | Required | Default | Meaning |
 |---|---|---|---|
 | `-d`, `--data` | yes |  | data file: .csv/.tsv (tabular, needs --target), .mat/.npy/.npz cube (hsi), or an .npz with X, y (images, masks, series, graphs, recommendation; see doc/user-guide.md) |
-| `--plugin` |  | `auto` | auto \| tabular \| hsi \| image_classification (image) \| image_segmentation (segmentation) \| image_reconstruction (autoencoder) \| timeseries \| graph \| recsys \| hsi_sr (hyperspectral super-resolution) |
+| `--plugin` |  | `auto` | auto \| tabular \| hsi \| image_classification (image) \| image_segmentation (segmentation) \| image_reconstruction (autoencoder) \| timeseries \| graph \| recsys \| hsi_sr (hyperspectral super-resolution) \| image_restoration (denoising, deblurring, super-resolution of photos, grey images and cubes: needs --task) |
 | `--cv-splits` |  | `0` | rank finalists on this many different splits (0 = plugin default; 1 = off) |
 | `--seed` |  | `0` | random seed (split, sampling, initialisation) |
 | `-o`, `--out` |  | `dlnet_out` | output folder: leaderboard + one package per baseline (env DLNET_OUT) |
@@ -777,7 +777,7 @@ propose Top-K deep learning baselines for a dataset
 | `--paper-recipe` |  |  | also train every paper card once with its authors' recipe (card `training`) |
 | `--paper-epochs` |  | `100` | epoch cap of --paper-recipe |
 | `-t`, `--target` |  |  | [tabular] target column (the label) |
-| `--task` |  | `auto` | [tabular] task kind (auto: from the label column); [hsi_sr] `fusion`: LR-HSI + simulated HR-MSI (one of: auto, classification, regression, multilabel, fusion) |
+| `--task` |  | `auto` | [tabular] task kind (auto: from the label column); [hsi_sr] `fusion`: LR-HSI + simulated HR-MSI; [image_restoration] what to learn: denoising, deblurring or super_resolution (one of: auto, classification, regression, multilabel, fusion, denoising, deblurring, super_resolution) |
 | `--gt` |  |  | [hsi] ground-truth file (omit if inside --data) |
 | `--cube-key` |  |  | [hsi] array name of the cube |
 | `--gt-key` |  |  | [hsi] array name of the ground truth |
@@ -786,26 +786,29 @@ propose Top-K deep learning baselines for a dataset
 | `--patch` |  | `9` | [hsi] odd patch size |
 | `--pca` |  | `30` | [hsi] spectral components (0 = keep all bands) |
 | `--block-size` |  | `16` | [hsi] block size for --split block |
-| `--scale` |  | `2` | [hsi_sr] upsampling factor (2, 3, 4, ...) |
-| `--sr-patch` |  | `32` | [hsi_sr] side of a high-resolution tile (a multiple of --scale) |
-| `--sr-split` |  | `auto` | [hsi_sr] region: one fixed test region and one fixed validation region in each scene, the same for every --seed; cube: whole cubes, drawn with the seed; tile: tiles of one scene drawn with the seed, as before 2.20.0; auto: cube from 5 cubes, else region (tile when the scene is too small for regions) (one of: auto, region, cube, tile) |
-| `--region-place` |  | `0` | [hsi_sr] where the default regions lie: 0 test at the start and validation at the end of the longer side, 1 swapped, 2 and 3 the same along the shorter side. Repeat a run with another place to see whether the result depends on it (one of: 0, 1, 2, 3) |
-| `--test-region` |  |  | [hsi_sr] the test region in pixels, for example 0,0,128,320 (instead of the default place) |
-| `--val-region` |  |  | [hsi_sr] the validation region in pixels |
-| `--sr-stride` |  |  | [hsi_sr] distance between training patches, a multiple of --scale; smaller than --sr-patch: they overlap (default: half a patch with regions, a whole patch with cubes) |
-| `--degrade` |  | `bicubic` | [hsi_sr] how the low-resolution input is simulated: bicubic downscaling, or a blur with this kernel and one value per block of scale x scale pixels (one of: bicubic, gauss, moffat, airy, sinc, lorentzian2, kolmogorov, parabolic, aniso-gauss) |
-| `--blur-sigma` |  |  | [hsi_sr] width of the blur kernel in high-resolution pixels, as the sigma of the Gaussian with the same width at half maximum (default: scale / 2) |
-| `--blur-size` |  |  | [hsi_sr] side of the kernel window in pixels: even for an even --scale, odd for an odd one (default: 4 sigma to each side, 2 sigma for gauss) |
+| `--scale` |  | `2` | [hsi_sr, image_restoration] upsampling factor (2, 3, 4, ...) |
+| `--sr-patch` |  | `32` | [hsi_sr, image_restoration] side of a high-resolution tile (a multiple of --scale) |
+| `--sr-split` |  | `auto` | [hsi_sr, image_restoration] region: one fixed test region and one fixed validation region in each scene, the same for every --seed; cube: whole cubes, drawn with the seed; tile: tiles of one scene drawn with the seed, as before 2.20.0; auto: cube from 5 cubes, else region (tile when the scene is too small for regions) (one of: auto, region, cube, tile) |
+| `--region-place` |  | `0` | [hsi_sr, image_restoration] where the default regions lie: 0 test at the start and validation at the end of the longer side, 1 swapped, 2 and 3 the same along the shorter side. Repeat a run with another place to see whether the result depends on it (one of: 0, 1, 2, 3) |
+| `--test-region` |  |  | [hsi_sr, image_restoration] the test region in pixels, for example 0,0,128,320 (instead of the default place) |
+| `--val-region` |  |  | [hsi_sr, image_restoration] the validation region in pixels |
+| `--sr-stride` |  |  | [hsi_sr, image_restoration] distance between training patches, a multiple of --scale; smaller than --sr-patch: they overlap (default: half a patch with regions, a whole patch with cubes) |
+| `--degrade` |  | `bicubic` | [hsi_sr, image_restoration] how the input is simulated: bicubic downscaling, or a blur with this kernel (and, for super-resolution, one value per block of scale x scale pixels); deblurring needs a kernel (one of: bicubic, gauss, moffat, airy, sinc, lorentzian2, kolmogorov, parabolic, aniso-gauss, motion) |
+| `--blur-sigma` |  |  | [hsi_sr, image_restoration] width of the blur kernel in high-resolution pixels, as the sigma of the Gaussian with the same width at half maximum (default: scale / 2) |
+| `--blur-size` |  |  | [hsi_sr, image_restoration] side of the kernel window in pixels: even for an even --scale, odd for an odd one (default: 4 sigma to each side, 2 sigma for gauss) |
 | `--blur-sigma2` |  |  | [hsi_sr --degrade aniso-gauss] sigma across the main direction (default: half of --blur-sigma) |
-| `--blur-angle` |  |  | [hsi_sr --degrade aniso-gauss] main direction in degrees, from the columns to the rows (default: 45) |
-| `--noise-snr` |  |  | [hsi_sr] add white Gaussian noise to the low-resolution cube: signal-to-noise ratio in dB per band, 10 log10(mean(x^2) / sigma^2) (default: no noise) |
-| `--valid-max` |  |  | [hsi_sr] values above this one are not measurements: they do not set the value scale, and tiles that contain them are left out. Fill values, NaN and values far from all others are found without this option |
-| `--keep-invalid` |  |  | [hsi_sr] take every number of the file as a measurement, as before 2.20.0 |
+| `--blur-angle` |  |  | [hsi_sr --degrade aniso-gauss, motion] main direction in degrees, from the columns to the rows (default: 45) |
+| `--noise-snr` |  |  | [hsi_sr, image_restoration] add white Gaussian noise to the low-resolution cube: signal-to-noise ratio in dB per band, 10 log10(mean(x^2) / sigma^2) (default: no noise) |
+| `--valid-max` |  |  | [hsi_sr, image_restoration] values above this one are not measurements: they do not set the value scale, and tiles that contain them are left out. Fill values, NaN and values far from all others are found without this option |
+| `--keep-invalid` |  |  | [hsi_sr, image_restoration] take every number of the file as a measurement, as before 2.20.0 |
 | `--diffusion-steps` |  | `0` | [hsi_sr] add conditional diffusion candidates (SR3 conditioning and noise schedule, x0-residual prediction) scored on DDIM samples of this many steps (0 = none). Sampling the validation split costs steps x a forward pass per tile, every time a candidate is scored |
 | `--msi-bands` |  | `4` | [hsi_sr --task fusion] channels of the simulated multispectral image |
 | `--msi-response` |  |  | [hsi_sr --task fusion] spectral response: a file (msi channels x bands) as .npy/.npz/.mat, or ikonos3, ikonos4, worldview2 (8 channels), worldview3 (16 channels): smooth curves from the published band edges, which need the wavelengths of the bands; default: orthonormal contiguous band groups |
 | `--wavelengths` |  |  | [hsi_sr --task fusion] wavelength of every band in nm: a text, CSV, .npy, .npz or .mat file (default: the array `wavelengths` of the data file) |
 | `--msi-noise-snr` |  |  | [hsi_sr --task fusion] add white Gaussian noise of this SNR to the multispectral image |
+| `--noise` |  |  | [image_restoration] the noise that is added: white (default); for cubes also per-band (Gaussian with a level for every band), stripes, deadlines, impulse (salt and pepper) and mixture: per-band noise plus that damage on a third of the bands (one of: white, per-band, stripes, deadlines, impulse, mixture) |
+| `--noise-sigma` |  |  | [image_restoration] standard deviation of the Gaussian noise on the 0-255 scale (default for denoising: 25); for noise per band a list of levels to draw from (default: 10,30,50,70) |
+| `--blur-length` |  |  | [--degrade motion] length of the motion in pixels (default: 9); its direction is --blur-angle |
 | `--x-key` |  |  | [image/timeseries] array name of the inputs (X) |
 | `--y-key` |  |  | [image/timeseries] array name of the targets (y) |
 | `--group-key` |  |  | [arrays] array naming the group (recording, patient, ...) of each sample: the split keeps every group whole |
@@ -820,7 +823,7 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | Option | Required | Default | Meaning |
 |---|---|---|---|
 | `-d`, `--data` | yes |  | data file: .csv/.tsv (tabular, needs --target), .mat/.npy/.npz cube (hsi), or an .npz with X, y (images, masks, series, graphs, recommendation; see doc/user-guide.md) |
-| `--plugin` |  | `auto` | auto \| tabular \| hsi \| image_classification (image) \| image_segmentation (segmentation) \| image_reconstruction (autoencoder) \| timeseries \| graph \| recsys \| hsi_sr (hyperspectral super-resolution) |
+| `--plugin` |  | `auto` | auto \| tabular \| hsi \| image_classification (image) \| image_segmentation (segmentation) \| image_reconstruction (autoencoder) \| timeseries \| graph \| recsys \| hsi_sr (hyperspectral super-resolution) \| image_restoration (denoising, deblurring, super-resolution of photos, grey images and cubes: needs --task) |
 | `--cv-splits` |  | `0` | rank finalists on this many different splits (0 = plugin default; 1 = off) |
 | `--seed` |  | `0` | random seed (split, sampling, initialisation) |
 | `-o`, `--out` |  | `dlnet_out` | output folder: leaderboard + one package per baseline (env DLNET_OUT) |
@@ -873,7 +876,7 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--paper-recipe` |  |  | also train every paper card once with its authors' recipe (card `training`) |
 | `--paper-epochs` |  | `100` | epoch cap of --paper-recipe |
 | `-t`, `--target` |  |  | [tabular] target column (the label) |
-| `--task` |  | `auto` | [tabular] task kind (auto: from the label column); [hsi_sr] `fusion`: LR-HSI + simulated HR-MSI (one of: auto, classification, regression, multilabel, fusion) |
+| `--task` |  | `auto` | [tabular] task kind (auto: from the label column); [hsi_sr] `fusion`: LR-HSI + simulated HR-MSI; [image_restoration] what to learn: denoising, deblurring or super_resolution (one of: auto, classification, regression, multilabel, fusion, denoising, deblurring, super_resolution) |
 | `--gt` |  |  | [hsi] ground-truth file (omit if inside --data) |
 | `--cube-key` |  |  | [hsi] array name of the cube |
 | `--gt-key` |  |  | [hsi] array name of the ground truth |
@@ -882,26 +885,29 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--patch` |  | `9` | [hsi] odd patch size |
 | `--pca` |  | `30` | [hsi] spectral components (0 = keep all bands) |
 | `--block-size` |  | `16` | [hsi] block size for --split block |
-| `--scale` |  | `2` | [hsi_sr] upsampling factor (2, 3, 4, ...) |
-| `--sr-patch` |  | `32` | [hsi_sr] side of a high-resolution tile (a multiple of --scale) |
-| `--sr-split` |  | `auto` | [hsi_sr] region: one fixed test region and one fixed validation region in each scene, the same for every --seed; cube: whole cubes, drawn with the seed; tile: tiles of one scene drawn with the seed, as before 2.20.0; auto: cube from 5 cubes, else region (tile when the scene is too small for regions) (one of: auto, region, cube, tile) |
-| `--region-place` |  | `0` | [hsi_sr] where the default regions lie: 0 test at the start and validation at the end of the longer side, 1 swapped, 2 and 3 the same along the shorter side. Repeat a run with another place to see whether the result depends on it (one of: 0, 1, 2, 3) |
-| `--test-region` |  |  | [hsi_sr] the test region in pixels, for example 0,0,128,320 (instead of the default place) |
-| `--val-region` |  |  | [hsi_sr] the validation region in pixels |
-| `--sr-stride` |  |  | [hsi_sr] distance between training patches, a multiple of --scale; smaller than --sr-patch: they overlap (default: half a patch with regions, a whole patch with cubes) |
-| `--degrade` |  | `bicubic` | [hsi_sr] how the low-resolution input is simulated: bicubic downscaling, or a blur with this kernel and one value per block of scale x scale pixels (one of: bicubic, gauss, moffat, airy, sinc, lorentzian2, kolmogorov, parabolic, aniso-gauss) |
-| `--blur-sigma` |  |  | [hsi_sr] width of the blur kernel in high-resolution pixels, as the sigma of the Gaussian with the same width at half maximum (default: scale / 2) |
-| `--blur-size` |  |  | [hsi_sr] side of the kernel window in pixels: even for an even --scale, odd for an odd one (default: 4 sigma to each side, 2 sigma for gauss) |
+| `--scale` |  | `2` | [hsi_sr, image_restoration] upsampling factor (2, 3, 4, ...) |
+| `--sr-patch` |  | `32` | [hsi_sr, image_restoration] side of a high-resolution tile (a multiple of --scale) |
+| `--sr-split` |  | `auto` | [hsi_sr, image_restoration] region: one fixed test region and one fixed validation region in each scene, the same for every --seed; cube: whole cubes, drawn with the seed; tile: tiles of one scene drawn with the seed, as before 2.20.0; auto: cube from 5 cubes, else region (tile when the scene is too small for regions) (one of: auto, region, cube, tile) |
+| `--region-place` |  | `0` | [hsi_sr, image_restoration] where the default regions lie: 0 test at the start and validation at the end of the longer side, 1 swapped, 2 and 3 the same along the shorter side. Repeat a run with another place to see whether the result depends on it (one of: 0, 1, 2, 3) |
+| `--test-region` |  |  | [hsi_sr, image_restoration] the test region in pixels, for example 0,0,128,320 (instead of the default place) |
+| `--val-region` |  |  | [hsi_sr, image_restoration] the validation region in pixels |
+| `--sr-stride` |  |  | [hsi_sr, image_restoration] distance between training patches, a multiple of --scale; smaller than --sr-patch: they overlap (default: half a patch with regions, a whole patch with cubes) |
+| `--degrade` |  | `bicubic` | [hsi_sr, image_restoration] how the input is simulated: bicubic downscaling, or a blur with this kernel (and, for super-resolution, one value per block of scale x scale pixels); deblurring needs a kernel (one of: bicubic, gauss, moffat, airy, sinc, lorentzian2, kolmogorov, parabolic, aniso-gauss, motion) |
+| `--blur-sigma` |  |  | [hsi_sr, image_restoration] width of the blur kernel in high-resolution pixels, as the sigma of the Gaussian with the same width at half maximum (default: scale / 2) |
+| `--blur-size` |  |  | [hsi_sr, image_restoration] side of the kernel window in pixels: even for an even --scale, odd for an odd one (default: 4 sigma to each side, 2 sigma for gauss) |
 | `--blur-sigma2` |  |  | [hsi_sr --degrade aniso-gauss] sigma across the main direction (default: half of --blur-sigma) |
-| `--blur-angle` |  |  | [hsi_sr --degrade aniso-gauss] main direction in degrees, from the columns to the rows (default: 45) |
-| `--noise-snr` |  |  | [hsi_sr] add white Gaussian noise to the low-resolution cube: signal-to-noise ratio in dB per band, 10 log10(mean(x^2) / sigma^2) (default: no noise) |
-| `--valid-max` |  |  | [hsi_sr] values above this one are not measurements: they do not set the value scale, and tiles that contain them are left out. Fill values, NaN and values far from all others are found without this option |
-| `--keep-invalid` |  |  | [hsi_sr] take every number of the file as a measurement, as before 2.20.0 |
+| `--blur-angle` |  |  | [hsi_sr --degrade aniso-gauss, motion] main direction in degrees, from the columns to the rows (default: 45) |
+| `--noise-snr` |  |  | [hsi_sr, image_restoration] add white Gaussian noise to the low-resolution cube: signal-to-noise ratio in dB per band, 10 log10(mean(x^2) / sigma^2) (default: no noise) |
+| `--valid-max` |  |  | [hsi_sr, image_restoration] values above this one are not measurements: they do not set the value scale, and tiles that contain them are left out. Fill values, NaN and values far from all others are found without this option |
+| `--keep-invalid` |  |  | [hsi_sr, image_restoration] take every number of the file as a measurement, as before 2.20.0 |
 | `--diffusion-steps` |  | `0` | [hsi_sr] add conditional diffusion candidates (SR3 conditioning and noise schedule, x0-residual prediction) scored on DDIM samples of this many steps (0 = none). Sampling the validation split costs steps x a forward pass per tile, every time a candidate is scored |
 | `--msi-bands` |  | `4` | [hsi_sr --task fusion] channels of the simulated multispectral image |
 | `--msi-response` |  |  | [hsi_sr --task fusion] spectral response: a file (msi channels x bands) as .npy/.npz/.mat, or ikonos3, ikonos4, worldview2 (8 channels), worldview3 (16 channels): smooth curves from the published band edges, which need the wavelengths of the bands; default: orthonormal contiguous band groups |
 | `--wavelengths` |  |  | [hsi_sr --task fusion] wavelength of every band in nm: a text, CSV, .npy, .npz or .mat file (default: the array `wavelengths` of the data file) |
 | `--msi-noise-snr` |  |  | [hsi_sr --task fusion] add white Gaussian noise of this SNR to the multispectral image |
+| `--noise` |  |  | [image_restoration] the noise that is added: white (default); for cubes also per-band (Gaussian with a level for every band), stripes, deadlines, impulse (salt and pepper) and mixture: per-band noise plus that damage on a third of the bands (one of: white, per-band, stripes, deadlines, impulse, mixture) |
+| `--noise-sigma` |  |  | [image_restoration] standard deviation of the Gaussian noise on the 0-255 scale (default for denoising: 25); for noise per band a list of levels to draw from (default: 10,30,50,70) |
+| `--blur-length` |  |  | [--degrade motion] length of the motion in pixels (default: 9); its direction is --blur-angle |
 | `--x-key` |  |  | [image/timeseries] array name of the inputs (X) |
 | `--y-key` |  |  | [image/timeseries] array name of the targets (y) |
 | `--group-key` |  |  | [arrays] array naming the group (recording, patient, ...) of each sample: the split keeps every group whole |

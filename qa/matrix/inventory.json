@@ -662,6 +662,15 @@
   "positional": false,
   "what": "option --blur-angle of `dlnet design`"
  },
+ "cli:design:--blur-length": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --blur-length of `dlnet design`"
+ },
  "cli:design:--blur-sigma": {
   "choices": null,
   "flag": false,
@@ -765,7 +774,8 @@
    "lorentzian2",
    "kolmogorov",
    "parabolic",
-   "aniso-gauss"
+   "aniso-gauss",
+   "motion"
   ],
   "flag": false,
   "group": "cli",
@@ -1052,6 +1062,31 @@
   "positional": false,
   "what": "option --no-zoo-presets of `dlnet design`"
  },
+ "cli:design:--noise": {
+  "choices": [
+   "white",
+   "per-band",
+   "stripes",
+   "deadlines",
+   "impulse",
+   "mixture"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --noise of `dlnet design`"
+ },
+ "cli:design:--noise-sigma": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --noise-sigma of `dlnet design`"
+ },
  "cli:design:--noise-snr": {
   "choices": null,
   "flag": false,
@@ -1334,7 +1369,10 @@
    "classification",
    "regression",
    "multilabel",
-   "fusion"
+   "fusion",
+   "denoising",
+   "deblurring",
+   "super_resolution"
   ],
   "flag": false,
   "group": "cli",
@@ -3357,6 +3395,15 @@
   "positional": false,
   "what": "option --blur-angle of `dlnet plan`"
  },
+ "cli:plan:--blur-length": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --blur-length of `dlnet plan`"
+ },
  "cli:plan:--blur-sigma": {
   "choices": null,
   "flag": false,
@@ -3460,7 +3507,8 @@
    "lorentzian2",
    "kolmogorov",
    "parabolic",
-   "aniso-gauss"
+   "aniso-gauss",
+   "motion"
   ],
   "flag": false,
   "group": "cli",
@@ -3746,6 +3794,31 @@
   "pos": null,
   "positional": false,
   "what": "option --no-zoo-presets of `dlnet plan`"
+ },
+ "cli:plan:--noise": {
+  "choices": [
+   "white",
+   "per-band",
+   "stripes",
+   "deadlines",
+   "impulse",
+   "mixture"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --noise of `dlnet plan`"
+ },
+ "cli:plan:--noise-sigma": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --noise-sigma of `dlnet plan`"
  },
  "cli:plan:--noise-snr": {
   "choices": null,
@@ -4038,7 +4111,10 @@
    "classification",
    "regression",
    "multilabel",
-   "fusion"
+   "fusion",
+   "denoising",
+   "deblurring",
+   "super_resolution"
   ],
   "flag": false,
   "group": "cli",
@@ -4704,6 +4780,7 @@
    "hsi_sr",
    "image_classification",
    "image_reconstruction",
+   "image_restoration",
    "image_segmentation",
    "pointset",
    "recsys",
@@ -6084,6 +6161,7 @@
  "mcp:tool:dlnet_candidates": {
   "args": [
    "blur_angle",
+   "blur_length",
    "blur_sigma",
    "blur_sigma2",
    "blur_size",
@@ -6098,6 +6176,8 @@
    "msi_bands",
    "msi_noise_snr",
    "msi_response",
+   "noise",
+   "noise_sigma",
    "noise_snr",
    "patch",
    "pca",
@@ -6177,6 +6257,7 @@
  "mcp:tool:dlnet_design": {
   "args": [
    "blur_angle",
+   "blur_length",
    "blur_sigma",
    "blur_sigma2",
    "blur_size",
@@ -6200,6 +6281,8 @@
    "msi_noise_snr",
    "msi_response",
    "name",
+   "noise",
+   "noise_sigma",
    "noise_snr",
    "objective",
    "paper_recipe",
@@ -6469,6 +6552,7 @@
  "mcp:tool:dlnet_plan": {
   "args": [
    "blur_angle",
+   "blur_length",
    "blur_sigma",
    "blur_sigma2",
    "blur_size",
@@ -6491,6 +6575,8 @@
    "msi_bands",
    "msi_noise_snr",
    "msi_response",
+   "noise",
+   "noise_sigma",
    "noise_snr",
    "objective",
    "paper_recipe",
@@ -6548,6 +6634,7 @@
  "mcp:tool:dlnet_profile": {
   "args": [
    "blur_angle",
+   "blur_length",
    "blur_sigma",
    "blur_sigma2",
    "blur_size",
@@ -6560,6 +6647,8 @@
    "msi_bands",
    "msi_noise_snr",
    "msi_response",
+   "noise",
+   "noise_sigma",
    "noise_snr",
    "patch",
    "pca",
@@ -6859,6 +6948,10 @@
  "plugin:image_reconstruction": {
   "group": "data",
   "what": "domain plugin image_reconstruction"
+ },
+ "plugin:image_restoration": {
+  "group": "data",
+  "what": "domain plugin image_restoration"
  },
  "plugin:image_segmentation": {
   "group": "data",

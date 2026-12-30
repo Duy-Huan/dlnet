@@ -7,9 +7,11 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 ## [Unreleased]
 
 ### Added
+- **Image restoration** (`--plugin image_restoration`): denoising, deblurring and super-resolution of photos, grey images and hyperspectral cubes, from clean images (`--task denoising|deblurring|super_resolution`; white noise, noise per band, stripes, dead lines, salt and pepper, their mixture, motion and other blurs) or from real pairs (`noisy` + `clean`). Classical references that know the degradation, NAFNet blocks (`nafblock`, `nafnet_body`), a `predict.py` for images of any size, and the skill `dlnet-image-restoration`.
 - **Super-resolution: degradations for papers** (`--plugin hsi_sr`): seven more blur kernels (`--degrade moffat|airy|sinc|lorentzian2|kolmogorov|parabolic|aniso-gauss`), `--blur-sigma`, `--blur-size`, white noise at a chosen SNR (`--noise-snr`, `--msi-noise-snr`), and for fusion IKONOS- and WorldView-like spectral responses (`--msi-response ikonos3|ikonos4|worldview2|worldview3` with `--wavelengths`). The leaderboard, the profile and every package state the conditions, and the MCP tools take the same options.
 
 ### Changed
+- `--task denoising`, `deblurring` or `super_resolution` with data read by another plugin is refused with the plugin to add.
 - **Super-resolution with fewer than 5 cubes tests on a fixed region** instead of random tiles: the score of one scene no longer moves with `--seed`, training patches overlap (`--sr-stride`) and keep a margin from the test and validation regions (`--region-place`, `--test-region`, `--val-region`). New scores cannot be compared with older ones; `--sr-split tile` repeats the old split, and packages made before train as they did.
 
 ### Fixed

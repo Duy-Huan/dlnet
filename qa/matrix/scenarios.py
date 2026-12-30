@@ -38,6 +38,7 @@ OP_TOOL = {
     "toolbox-doc": "dlnet_toolbox", "mlflow-status": "dlnet_mlflow",
 }  # fmt: skip
 GROUPED = {
+    "image_restoration": ["plugin:image_restoration", "plugin:grouped"],
     "audio": ["plugin:audio", "plugin:grouped"],
     "volume": ["plugin:volume", "plugin:grouped"],
     "forecasting": ["plugin:forecasting"],
@@ -281,7 +282,7 @@ def start_scenarios() -> list[dict]:
     """`dlnet start` on the built-in sample of each of every plugin, on the own-data path, and
     the new health commands (`doctor --offline`, `plugins`)."""
     samples = ["anomaly", "audio", "forecasting", "graph", "hsi", "hsi_sr", "image_classification", "image_reconstruction",
-               "image_segmentation", "pointset", "recsys", "tabular", "text", "timeseries", "video", "volume"]  # fmt: skip
+               "image_restoration", "image_segmentation", "pointset", "recsys", "tabular", "text", "timeseries", "video", "volume"]  # fmt: skip
     out = []
     for name in samples:
         extra = [
