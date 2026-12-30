@@ -740,6 +740,8 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
         md.append("**Warnings**\n")
         md += [f"- {w}" for w in warns]
         md.append("")
+    if data.get("protocol"):  # what a paper has to state: split, degradation, noise
+        md += ["**Data protocol**\n", *[f"- {line}" for line in data["protocol"]], ""]
     md.append(
         "| rank | model | roles | group | epochs | runs | params | MFLOPs | MB | lr | wd | batch | val (mean+/-noise) | test |"
     )

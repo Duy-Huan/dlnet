@@ -193,9 +193,13 @@ if plt is not None and p.cfg["data"]["kind"] in ("image", "segmentation"):
 DATA, CUBE_KEY = {data!r}, {cube_key!r}
 p = use(BASELINES[0])
 dc = p.cfg["data"]
-data = p.hsi_sr_data.build(p.hsi_sr_data.load(DATA, CUBE_KEY), scale=dc["scale"], patch=dc["patch"],
-                           seed=p.cfg["split_seed"], degradation=dc["degradation"],
-                           **{{k: dc[k] for k in ("task", "msi_bands", "response") if k in dc}})
+if hasattr(p.hsi_sr_data, "from_config"):  # regions, blur, noise and invalid values as in config.yaml
+    data = p.hsi_sr_data.from_config(DATA, CUBE_KEY, dc, seed=p.cfg["split_seed"])
+    print(*data["protocol"], sep="\\n")
+else:  # a package made before 2.20.0
+    data = p.hsi_sr_data.build(p.hsi_sr_data.load(DATA, CUBE_KEY), scale=dc["scale"], patch=dc["patch"],
+                               seed=p.cfg["split_seed"], degradation=dc["degradation"],
+                               **{{k: dc[k] for k in ("task", "msi_bands", "response") if k in dc}})
 print(data["info"])
 """,
     "forecasting": """
