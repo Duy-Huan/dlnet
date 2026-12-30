@@ -457,19 +457,19 @@ class HSISuperResolutionPlugin(DomainPlugin):
         return zoo.build_model(cfg, in_dim, out_dim)
 
     def reference(self, data):
-        """Classical interpolation of the same low-resolution tiles (nearest, bilinear, bicubic); a
+        """Classical interpolation of the same low-resolution images (nearest, bilinear, bicubic); a
         single image adds iterative back-projection, which knows the blur; fusion adds the low-rank
         subspace fusion of the low-resolution cube and the MSI."""
         fusion = data["info"]["task"] == "fusion"
-        lr = data["Xlr"] if fusion else {sp: data["X" + sp] for sp in ("va", "te")}
         out = []
         for mode in REFERENCES:
             t0, res = time.time(), {"name": f"{mode}_interpolation", "samples": {}}
             for sp in ("va", "te"):
                 with torch.no_grad():
-                    up = hsi_sr_data.upsample(lr[sp], data["scale"], mode)
-                res[sp] = sr_metrics(data["y_raw"][sp], up.numpy(), data["scale"])
-                res["samples"][sp] = samples_from(data, sp, up.numpy())
+                    up = hsi_sr_data.upsample(hsi_sr_data.inputs(data, sp), data["scale"], mode)
+                up = hsi_sr_data.blocks(data, sp, up)
+                res[sp] = sr_metrics(data["y_raw"][sp], up, data["scale"])
+                res["samples"][sp] = samples_from(data, sp, up)
             res["seconds"] = round(time.time() - t0, 2)
             out.append(res)
         if fusion:
@@ -479,9 +479,9 @@ class HSISuperResolutionPlugin(DomainPlugin):
                                   data["out_dim"])  # fmt: skip
             low["samples"] = {}
             for sp in ("va", "te"):  # the chosen setting once more: what it did on every tile
-                x = data["X" + sp]
+                x = self._packed(data, sp)
                 pred = hsi_fusion_ref.fuse(basis, resp, x[:, :bands], x[:, bands:], low["prior"])
-                low["samples"][sp] = samples_from(data, sp, pred.numpy())
+                low["samples"][sp] = samples_from(data, sp, hsi_sr_data.blocks(data, sp, pred))
             out.append(low)
         else:
             out.append(self._back_projection(data))
@@ -489,7 +489,12 @@ class HSISuperResolutionPlugin(DomainPlugin):
         return out
 
     @staticmethod
-    def _lowrank_fusion(data):
+    def _packed(data, sp):
+        """The input [upsampled cube | MSI] of a fusion method: the images in one piece, or the tiles."""
+        return data["whole"][sp].images if "whole" in data else data["X" + sp]
+
+    @classmethod
+    def _lowrank_fusion(cls, data):
         """Low-rank subspace fusion (dlnet/hsi_fusion_ref.py): the subspace comes from the TRAINING
         low-resolution pixels; rank and prior weight are picked on validation, test is only reported."""
         t0, bands = time.time(), data["out_dim"]
@@ -497,9 +502,9 @@ class HSISuperResolutionPlugin(DomainPlugin):
         lr_tr = data["Xlr"]["tr"]
 
         def run(basis, prior, sp):
-            x = data["X" + sp]
+            x = cls._packed(data, sp)
             out = hsi_fusion_ref.fuse(basis, resp, x[:, :bands], x[:, bands:], prior)
-            return sr_metrics(data["y_raw"][sp], out.numpy(), data["scale"])
+            return sr_metrics(data["y_raw"][sp], hsi_sr_data.blocks(data, sp, out), data["scale"])
 
         best = None
         for rank in sorted({min(r, bands) for r in (2, 3, 4, 6, 8, 12, 16)}):

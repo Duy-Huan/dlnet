@@ -273,7 +273,7 @@ def test_an_ambiguous_response_file_and_a_small_new_cube(tmp_path):
     t = hsi_sr_data.FusionTiles(
         np.zeros((3, 3, 2), np.float32), np.zeros((6, 6, 1), np.float32), pre
     )
-    assert t[0].shape == (3, 16, 16) and t.stitch(t.tiles[:, :2]).shape == (6, 6, 2)
+    assert t[0].shape == (3, 16, 16) and t.restore(lambda w: w.x[:, :2]).shape == (6, 6, 2)
 
 
 def test_the_notebook_rebuilds_fusion_data_and_shows_the_low_resolution_cube():

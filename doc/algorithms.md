@@ -113,29 +113,31 @@ An external AI CLI ranks candidates and proposes specs; the answer is treated as
 | `parabolic` | max(0, 1 - 2 (r/w)^2) | Epanechnikov 1969 |
 
   HyperBench (arXiv:2605.21671) names these kernels (except the anisotropic Gaussian) but gives no formula or width, so its numbers cannot be repeated exactly with them. Its Gabor, Hermite and delta kernels are not included.
+- **A region in one piece** (`Region`, `Windows`, `restore` in `dlnet/hsi_sr_data.py`; BUG-349). The low-resolution image of a whole region goes through every method and the 32 x 32 blocks of the result are scored, so every block has its real neighbours; no low-resolution pixel outside the region is read. A network gets the largest input it takes: (1) the region, if its output has at most 2^16 pixels; (2) windows of a whole number of training tiles below that limit; (3) windows of the training tile. "Takes" means that the network raises no error and returns the expected size. Windows overlap by half, and neighbours share the overlap at its middle, so at least a quarter of a window lies between a used pixel and the window's border: `forward_chop` with `shave` of the official EDSR code (Lim et al., CVPRW 2017; there `shave` is 10 low-resolution pixels). `predict.py` calls the same function. Measured on PaviaU x4 (`gauss`, every third band, one seed, 1 to 8 epochs on the CPU) with the same weights: for the nine `hsi_sr` families, one piece is 0.13 to 0.33 dB above tiles restored alone, and windows of the training tile are within 0.02 dB of one piece. Of 37 small networks with a spectral, attention or mixing block, six take only their training tile (`fno_block`, `gfnet_block`, `global_filter`, `grid_spectral_conv`, `rope_vit_block`, `spectral_conv`); the others differ by less than 0.05 dB, except `mobilevitv2_block`, which is 0.12 dB worse in one piece than in windows.
+- **Invalid pixels inside a region** get the spectrum of the nearest valid pixel of their row before the scene is made small, so that a fill value does not disturb the blocks next to it. Their own blocks are not scored.
 - **Noise**: sigma_b^2 = mean(x_b^2) / 10^(SNR/10) per band b, x_b the noise-free training tiles.
 - **Spectral responses**: for a channel with the edges a and b, l((w - a)/t) l((b - w)/t) with the logistic function l and t = 0.08 (b - a), rows with sum 1. Edges: ESA Earth Online, IKONOS-2 and WorldView-3 pages. They are approximations; other sources give edges that differ by up to 20 nm.
 - **Invalid values** (`_limits`): a known fill value with no other value within 10 % of its size; a group at one end (less than half of the values) whose gap to the rest is larger than the rest is wide, measured from its 1st or 99th percentile. The rule for training comes from training pixels only. This rule is a heuristic of DLNet, not from a paper.
 - **Iterative back-projection** (`dlnet/hsi_sr_ref.py`; Irani and Peleg 1991, for one image): x <- x + up(y - A x) with the known degradation A and bicubic upsampling `up`, starting at the bicubic image; the number of iterations (0 to 100) is chosen on validation. It is the fairer opponent, because a network has seen the blur in training and interpolation has not.
 - **The image a network starts from** (`--sr-base`; `BackProjection` in `dlnet/hsi_sr_ref.py`, `Head` in `dlnet/zoo/core_blocks.py`): the global residual of VDSR (Kim, Lee and Lee, CVPR 2016), y = b(x) + f(x), where f ends in a layer that starts at zero. b is bicubic interpolation, or x_n of the iteration above (Irani and Peleg 1991) with the known A and the n that the reference chose on validation. b has no weights and no gradient, runs in 32-bit floats under mixed precision and is not in the `state_dict`. The images of the fixed training tiles are made once and kept (up to 2 GB), flipped together with their targets; for a blur with a direction nothing is flipped, because the flipped tile would need the flipped kernel. The noise of x passes through every iteration: x_n - x_0 = sum of up(y - A x_i), and y contains it.
 
-Test PSNR in dB with the defaults (regions, no noise, 32-pixel tiles), bicubic interpolation / back-projection:
+Test PSNR in dB with the defaults (regions restored in one piece, no noise, 32-pixel blocks), bicubic interpolation / back-projection:
 
 | degradation | PaviaU | Salinas |
 |---|---|---|
-| x2 `bicubic` | 33.79 / 34.78 | 49.64 / 50.35 |
-| x4 `bicubic` | 29.18 / 29.64 | 45.48 / 45.83 |
-| x8 `bicubic` | 26.11 / 26.40 | 42.52 / 42.76 |
-| x4 `gauss` | 28.48 / 29.61 | 44.88 / 45.78 |
-| x4 `moffat` | 27.82 / 29.45 | 44.29 / 45.58 |
-| x4 `airy` | 28.29 / 29.59 | 44.71 / 45.75 |
-| x4 `sinc` | 28.48 / 29.43 | 44.95 / 45.59 |
-| x4 `lorentzian2` | 27.26 / 29.21 | 43.76 / 45.20 |
-| x4 `kolmogorov` | 27.88 / 29.48 | 44.34 / 45.61 |
-| x4 `parabolic` | 28.96 / 29.62 | 45.32 / 45.81 |
-| x4 `aniso-gauss` | 28.55 / 29.26 | 45.30 / 45.57 |
+| x2 `bicubic` | 33.97 / 35.09 | 49.75 / 50.54 |
+| x4 `bicubic` | 29.39 / 29.94 | 45.66 / 46.08 |
+| x8 `bicubic` | 26.35 / 26.84 | 42.87 / 43.23 |
+| x4 `gauss` | 28.62 / 29.94 | 45.01 / 46.07 |
+| x4 `moffat` | 27.92 / 29.93 | 44.38 / 46.04 |
+| x4 `airy` | 28.42 / 29.94 | 44.83 / 46.07 |
+| x4 `sinc` | 28.74 / 29.92 | 45.19 / 46.04 |
+| x4 `lorentzian2` | 27.34 / 29.90 | 43.83 / 45.97 |
+| x4 `kolmogorov` | 27.98 / 29.93 | 44.44 / 46.04 |
+| x4 `parabolic` | 29.15 / 29.90 | 45.47 / 46.03 |
+| x4 `aniso-gauss` | 28.69 / 29.51 | 45.46 / 45.74 |
 
-On PaviaU x4 with a Gaussian blur, back-projection gains 1.1 dB over interpolation without any training.
+On PaviaU x4 with a Gaussian blur, back-projection gains 1.3 dB over interpolation without any training.
 
 ## 3f. Image restoration (`dlnet/restoration_data.py`, `dlnet/restoration_ref.py`, v2.21.0)
 

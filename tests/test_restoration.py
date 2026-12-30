@@ -540,11 +540,13 @@ def test_the_config_repeats_the_data(tmp_path):
 @pytest.mark.parametrize("scale", [1, 2])
 @pytest.mark.parametrize("size", [(12, 20), (300, 40), (270, 300)])
 def test_images_of_any_size_are_cut_and_put_together_again(scale, size):
-    pre = {"scale": scale, "lo": 0.0, "hi": 255.0, "bands": 3}
+    pre = {"scale": scale, "lo": 0.0, "hi": 255.0, "bands": 3, "tile": (16, 16)}
     x = np.random.default_rng(0).integers(0, 256, (2, *size, 3)).astype(np.float32)
     s = R.Images(x, pre)
-    parts = torch.cat([s[i : i + s.batch] for i in range(0, len(s), s.batch)])
-    out = s.stitch(D.upsample(parts, scale, "nearest"))
+    out = s.restore(lambda w: D.upsample(w.x, scale, "nearest"))
+    whole = (max(size[0], 16), size[1])  # a side below the training tile is filled up
+    assert (s.side == whole) == (size[0] * size[1] * scale**2 <= D.WINDOW)  # else large windows
+    assert len(s) == 2 and s[:1].shape == (1, 3, *size)
     assert np.allclose(out, x.repeat(scale, 1).repeat(scale, 2), atol=1e-3)
     with pytest.raises(ValueError, match="3 channel"):
         R.Images(x[..., :1], pre)

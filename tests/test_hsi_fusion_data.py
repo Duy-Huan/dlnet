@@ -167,8 +167,7 @@ def test_fusion_tiles_stitch_the_input_hsi_back_into_the_upsampled_cube():
     msi = np.random.default_rng(3).random((20, 24, 4)).astype(np.float32)
     t = D.FusionTiles(lr, msi, pre)
     assert t[0].shape == (12, 16, 16) and len(t) == len(t.tiles)
-    out = t.tiles[:, :8]  # an identity "network": the packed HSI part
-    sr = t.stitch(out)
+    sr = t.restore(lambda w: w.x[:, :8])  # an identity "network": the packed HSI part
     assert sr.shape == (20, 24, 8)
     expect = (
         D.upsample(
