@@ -507,11 +507,8 @@ def _build_forecast_result(
             ts, resolved_fmt, date_note = tabular_time.parse_dates(
                 work[time_col], time_col, date_format=date_fmt, strict=True
             )
-        except ValueError as e:
-            msg = str(e)
-            if "--date-format" in msg:
-                raise CliError(msg, EXIT_DATA, error_id="E-OPTION-VALUE") from None
-            raise CliError(msg, EXIT_DATA, error_id="E-DATA-UNUSABLE") from None
+        except ValueError as e:  # every one of them is answered with --date-format
+            raise CliError(str(e), EXIT_DATA, error_id="E-OPTION-VALUE") from None
         if date_note:
             choices["date_format"] = f"{resolved_fmt} ({date_note})"
         elif resolved_fmt not in ("mixed", "datetime", "numeric"):

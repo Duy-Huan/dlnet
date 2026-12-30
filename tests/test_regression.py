@@ -18348,3 +18348,77 @@ def test_bug_337_the_probe_of_a_long_recording_takes_a_bounded_number_of_steps()
         long = calls(name, 2000)
         assert long == calls(name, 200), name
         assert long is None or long < 5000, name
+
+
+@pytest.mark.regression
+def test_bug_347_the_svm_references_of_a_scene_run_side_by_side(tmp_path, monkeypatch):
+    """Was: the six SVM fits of the hsi references ran one after the other on one thread, each with a
+    prediction of the whole test split: 100 of the 60 seconds of a one-minute design on PaviaU, and
+    one network got trained. Now they run together, and only the chosen C predicts the test."""
+    import threading
+
+    import sklearn.svm
+
+    from dlnet import cli, threads
+    from dlnet.plugins import get_plugin
+
+    rng = np.random.default_rng(0)
+    gt = np.repeat(np.repeat(np.arange(64).reshape(8, 8) % 2 + 1, 4, 0), 4, 1)
+    cube = gt[..., None] * 0.4 + rng.normal(size=(32, 32, 6))
+    np.savez(tmp_path / "s.npz", cube=cube, gt=gt)
+    args = cli.build_parser().parse_args(
+        ["design", "--data", str(tmp_path / "s.npz"), "--plugin", "hsi", "--split", "pixel",
+         "--patch", "1", "--pca", "0", "--cube-key", "cube", "--gt-key", "gt"])  # fmt: skip
+    data = get_plugin("hsi").prepare(args)
+    n_test = len(data["y_raw"]["te"])
+
+    # what the sequential code gave: the best C on validation, its first one on a tie
+    plain = {}
+    for fname, extra in (
+        ("spectral", 1),
+        ("spectral_spatial", 2),
+    ):  # --patch 1: the mean is the pixel
+        F = {s: np.hstack([data["Xnp"][s]] * extra) for s in ("tr", "va", "te")}
+        fits = [sklearn.svm.SVC(C=c, gamma="scale").fit(F["tr"], data["y_raw"]["tr"])
+                for c in (1, 10, 100)]  # fmt: skip
+        val = [float((m.predict(F["va"]) == data["y_raw"]["va"]).mean()) for m in fits]
+        best = fits[int(np.argmax(val))]
+        plain[f"svm_rbf_{fname}"] = (max(val), float((best.predict(F["te"]) == data["y_raw"]["te"]).mean()))  # fmt: skip
+
+    together, tested = threading.Barrier(2), []
+
+    class Watched(sklearn.svm.SVC):
+        def fit(self, X, y):
+            together.wait(timeout=60)  # one fit after the other never passes
+            return super().fit(X, y)
+
+        def predict(self, X):
+            tested.extend([self.C] if len(X) == n_test else [])
+            return super().predict(X)
+
+    monkeypatch.setattr(sklearn.svm, "SVC", Watched)
+    with threads.limit(2):
+        got = {r["name"]: (r["va"]["accuracy"], r["te"]["accuracy"])
+               for r in get_plugin("hsi").reference(data)}  # fmt: skip
+    for name, scores in plain.items():
+        assert got[name] == pytest.approx(scores), name
+    assert len(tested) == 2  # one per feature set
+
+
+@pytest.mark.regression
+def test_bug_348_a_date_pattern_pandas_cannot_read_names_the_option(tmp_path):
+    """Was: `--date-format %Q` answered "'Q' is a bad directive in format '%Q'" as if the data were
+    unusable, without the option to correct."""
+    from dlnet import importers
+    from dlnet.cli_util import CliError
+
+    csv = tmp_path / "s.csv"
+    csv.write_text("d,y\n" + "".join(f"2024-01-{i:02d},{i}\n" for i in range(1, 29)))
+    with pytest.raises(CliError, match=r"--date-format '%Q' is not a date pattern.*pass dmy") as e:
+        importers.import_data(
+            csv,
+            as_kind="forecasting",
+            options={"time": "d", "target": "y", "date_format": "%Q"},
+            out=tmp_path / "o.npz",
+        )
+    assert e.value.error_id == "E-OPTION-VALUE"

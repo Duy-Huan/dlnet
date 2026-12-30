@@ -119,7 +119,13 @@ def parse_dates(
         elif resolved == "mixed":
             parsed = pd.to_datetime(series, format="mixed", errors="coerce")
         else:
-            parsed = pd.to_datetime(series, format=resolved, errors="coerce")
+            try:
+                parsed = pd.to_datetime(series, format=resolved, errors="coerce")
+            except ValueError as e:  # a pattern pandas cannot read, e.g. %Q
+                raise ValueError(
+                    f"--date-format {resolved!r} is not a date pattern ({e}); "
+                    "pass dmy, mdy, ymd, or a strftime pattern such as %d/%m/%Y"
+                ) from None
 
     n_nonnull = int(series.notna().sum())
     n_bad = int((series.notna() & parsed.isna()).sum())

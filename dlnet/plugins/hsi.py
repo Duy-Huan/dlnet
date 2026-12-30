@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import time
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from typing import ClassVar
 
@@ -494,31 +496,51 @@ class HSIPlugin(DomainPlugin):
             "spectral": {sp: data["Xnp"][sp] for sp in ("tr", "va", "te")},
             "spectral_spatial": {sp: spatial(sp) for sp in ("tr", "va", "te")},
         }
+        y = data["y_raw"]
+
+        def fit(model, F):
+            """One fitted model: its score on validation and what it took. Test comes later, once."""
+            t0 = time.time()
+            model.fit(F["tr"], y["tr"])
+            pred = np.asarray(model.predict(F["va"]))
+            score = compute_metrics(y["va"], pred, "classification", "accuracy")
+            return {"model": model, "pred": pred, "va": score, "seconds": time.time() - t0}
+
+        # libsvm uses one thread and releases the GIL: the C values and feature sets run side by side.
+        # The forests come after them, because each one already uses all the threads.
+        jobs = threads.current()
+        with ThreadPoolExecutor(jobs if jobs > 0 else None) as pool:
+            svms = {
+                fname: [pool.submit(fit, SVC(C=c, gamma="scale"), F) for c in (1, 10, 100)]
+                for fname, F in feats.items()
+            }
         out = []
         for fname, F in feats.items():
-            fits = {f"svm_rbf_{fname}": [SVC(C=c, gamma="scale") for c in (1, 10, 100)]}
-            fits[f"random_forest_{fname}"] = [
-                RandomForestClassifier(300, n_jobs=threads.current(), random_state=0)
-            ]
-            for name, models in fits.items():
-                t0, best = time.time(), None
-                for m in models:
-                    try:
-                        m.fit(F["tr"], data["y_raw"]["tr"])
-                    except ValueError as e:  # e.g. one class in train: skip, say why
-                        log(f"[reference] {name} skipped: {e}")
-                        break
-                    res = {"name": name, "seconds": round(time.time() - t0, 1), "samples": {}}
-                    for sp in ("va", "te"):
-                        pred = np.asarray(m.predict(F[sp]))
-                        res[sp] = compute_metrics(
-                            data["y_raw"][sp], pred, "classification", "accuracy"
-                        )
-                        res["samples"][sp] = samples_from(data, sp, pred)
-                    if best is None or res["va"]["score"] > best["va"]["score"]:
-                        best = res
-                if best is not None:
-                    out.append(best)
+            forest = RandomForestClassifier(300, n_jobs=jobs, random_state=0)
+            tries = {
+                f"svm_rbf_{fname}": [f.result for f in svms[fname]],
+                f"random_forest_{fname}": [partial(fit, forest, F)],
+            }
+            for name, runs in tries.items():
+                try:
+                    fitted = [run() for run in runs]
+                except ValueError as e:  # e.g. one class in train: skip, say why
+                    log(f"[reference] {name} skipped: {e}")
+                    continue
+                best = max(fitted, key=lambda r: r["va"]["score"])  # the first one of equals
+                test = np.asarray(best["model"].predict(F["te"]))
+                out.append(
+                    {
+                        "name": name,
+                        "seconds": round(sum(r["seconds"] for r in fitted), 1),
+                        "va": best["va"],
+                        "te": compute_metrics(y["te"], test, "classification", "accuracy"),
+                        "samples": {
+                            "va": samples_from(data, "va", best["pred"]),
+                            "te": samples_from(data, "te", test),
+                        },
+                    }
+                )
         if not out:
             raise CliError(
                 "hsi: no reference baseline could be fitted on the training split (it has "

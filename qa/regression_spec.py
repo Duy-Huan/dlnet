@@ -1217,6 +1217,14 @@ SPEC: dict[str, tuple[str, object]] = {
         "reason",
         "the time of the stages before the search on the installed product varies with the machine; the unit test in test_regression.py counts the operations",
     ),
+    "BUG-347": (
+        "reason",
+        "the time of the references on the installed product varies with the machine; the unit test in test_regression.py checks that the fits overlap",
+    ),
+    "BUG-348": (
+        "reason",
+        "found by the coverage run before 2.21.0 in dlnet/importers/tables.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
     "BUG-058": ("rows", ["S8"]),
 }
 
