@@ -18,7 +18,7 @@ from typing import ClassVar
 import numpy as np
 import torch
 
-from .. import restoration_data, zoo
+from .. import importers, restoration_data, zoo
 from ..cli_util import EXIT_DATA, CliError
 from ..zoo import families, space
 from ..zoo.core import OPS
@@ -292,6 +292,8 @@ class ImageRestorationPlugin(DomainPlugin):
         task = getattr(args, "task", "auto") or "auto"
         try:
             clean, degraded, groups = restoration_data.read(args.data, keys)
+            if groups is not None:
+                keys["group_key"] = keys["group_key"] or "photo"
             if task == "auto":
                 if degraded is None:
                     raise CliError(NO_TASK, error_id="E-OPTION-VALUE")
@@ -318,7 +320,7 @@ class ImageRestorationPlugin(DomainPlugin):
               f"px / val {i['n_val']} / test {i['n_test']} of {i['eval_size'][0]} x {i['eval_size'][1]} px")  # fmt: skip
         for line in d["protocol"]:
             print(f"[image_restoration] {line}")
-        d["warnings"] = self._warnings(d, clean)
+        d["warnings"] = importers.import_notes(args.data) + self._warnings(d, clean)
         d["use"] = USE.format(protocol="\n".join(f"- {line}" for line in d["protocol"]))
         return d
 

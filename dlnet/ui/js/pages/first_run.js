@@ -9,6 +9,18 @@ import { DATA_EXT, ext, every, h, isTable, put, statusEl, store, t } from "../co
 import { csvColumns, guessTarget, userFiles } from "../forms.js";
 
 const CLOSED = "firstrun.closed";
+const CUBE_EXT = [".h5", ".he5", ".hdf5", ".tif", ".tiff", ".hdr"];  // read by dlnet/importers as they are
+const FOLDER_EXT = [".png", ".jpg", ".jpeg", ".bmp", ".webp", ".wav"];  // one file says little: offer its folder
+
+/** What the first run can read, from the files of the workspace: data files, cubes, and each folder of pictures
+ *  or recordings once (`data/photos` for `data/photos/cat/1.png`). */
+export function readable(files) {
+  const folders = files.filter((e) => FOLDER_EXT.includes(ext(e.path)) && e.path.includes("/")).map((e) => {
+    const parts = e.path.split("/").slice(0, -1);
+    return parts.slice(0, parts[0] === "data" ? 2 : 1).join("/");
+  });
+  return [...files.map((e) => e.path).filter((p) => [...DATA_EXT, ...CUBE_EXT].includes(ext(p))), ...new Set(folders)];
+}
 const STATE = () => ({
   todo: statusEl("empty", t("firstrun.state.todo")), running: statusEl("running", t("firstrun.state.running")),
   done: statusEl("succeeded", t("firstrun.state.done")), failed: statusEl("failed", t("firstrun.state.failed")),
@@ -101,7 +113,8 @@ export async function firstRunCard(params) {
       m.profile = p; m.data = "done";
       budget.value = p.proposal.budget;
       put(profileBox, h("dl", { class: "kv" }, h("dt", {}, t("firstrun.p_data")), h("dd", {}, p.what), h("dt", {}, t("firstrun.p_plugin")), h("dd", {}, p.plugin + " (" + p.note + ")"),
-        h("dt", {}, t("firstrun.p_means")), h("dd", {}, p.meaning)), h("p", { class: "hint" }, p.sample ? t("firstrun.proposal_sample", { budget: p.proposal.budget }) : t("firstrun.proposal_own", { budget: p.proposal.budget })));
+        p.meaning.flatMap((m) => [h("dt", {}, m.title), h("dd", {}, m.text)])), p.meaning.length ? null : h("p", { class: "hint" }, t("firstrun.too_large")),
+        ((p.understood || {}).notes || []).map((x) => h("p", { class: "hint" }, x)), h("p", { class: "hint" }, p.sample ? t("firstrun.proposal_sample", { budget: p.proposal.budget }) : t("firstrun.proposal_own", { budget: p.proposal.budget })));
       go.disabled = m.blocked || m.run === "running";
       budget.focus();
     } catch (e) { if (mine !== seq) return; m.data = "failed"; m.profile = null; go.disabled = true; fail(e); }
@@ -155,9 +168,9 @@ export async function firstRunCard(params) {
     err);
   drawStates();
   const [catalog, files] = await Promise.all([api("GET", "/api/start/samples"),
-    userFiles().then((all) => all.filter((e) => DATA_EXT.includes(ext(e.path))))]);
+    userFiles().then(readable)]);
   put(sampleSel, catalog.samples.map((s) => h("option", { value: s.plugin, selected: s.plugin === "tabular" ? "selected" : null }, s.plugin + " - " + s.what)));
-  put(fileSel, files.map((f) => h("option", { value: f.path }, f.path)));
+  put(fileSel, files.map((f) => h("option", { value: f }, f)));
   fileSel.disabled = !files.length;
   if (!files.length) put(noFiles, t("firstrun.no_files"), " ", h("a", { href: "#/projects/files" }, t("firstrun.upload_link")));
   fileSel.onchange = changed;

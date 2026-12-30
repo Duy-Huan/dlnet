@@ -691,3 +691,9 @@ def test_every_reference_keeps_what_it_did_on_every_image(task):
             assert paired.score(st) == pytest.approx(row[part]["score"], abs=1e-9)
             assert st["unit"] == "group" and len(st["units"]) == len(d["y_raw"][part])
             assert len(np.unique(st["units"])) < len(st["units"])
+
+
+def test_fresh_noise_of_no_image_is_no_image():
+    """The zero-cost proxies ask for batches that a set of a few pictures does not have."""
+    noisy = R.FreshNoise(torch.zeros(3, 1, 8, 8), {"kind": "white", "std": 0.1})
+    assert noisy[torch.arange(0)].shape == (0, 1, 8, 8) and noisy[torch.arange(2)].std() > 0

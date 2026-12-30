@@ -60,7 +60,7 @@ read folders of images, masks, WAV audio, Excel, Parquet, text/time-series CSV, 
 | Option | Required | Default | Meaning |
 |---|---|---|---|
 | `path` | yes |  | data file or folder to import |
-| `--as` |  | `auto` | force the target data kind (default: auto-detect from names and headers) (one of: auto, image_classification, image_segmentation, image_reconstruction, audio, tabular, text, forecasting, hsi, hsi_sr, volume) |
+| `--as` |  | `auto` | force the target data kind (default: auto-detect from names and headers) (one of: auto, image_classification, image_segmentation, image_reconstruction, image_restoration, audio, tabular, text, forecasting, hsi, hsi_sr, volume) |
 | `-o`, `--out` |  |  | output .npz or .csv file (default: <name>_imported.npz or .csv in the current folder) |
 | `--check` |  |  | inspect the data and print what was understood without writing any file |
 | `--json` |  |  | print the import summary as JSON on stdout |
@@ -588,8 +588,11 @@ guided first run: checks, data (yours or a built-in sample), a design, the Top-K
 
 | Option | Required | Default | Meaning |
 |---|---|---|---|
-| `-d`, `--data` |  |  | your data file (omit it to run on a built-in sample) |
-| `-t`, `--target` |  |  | label column of a CSV given with --data |
+| `-d`, `--data` |  |  | your data, a file or a folder (omit it to run on a built-in sample) |
+| `-t`, `--target` |  |  | the column of a table (CSV, Excel, Parquet) to predict |
+| `--plugin` |  | `auto` | read the data as this kind instead of the one found, for example image_restoration (`dlnet plugins` lists them) |
+| `--task` |  |  | what to learn when the data allow several things, for example denoising, or regression for a column of a few whole numbers (one of: classification, regression, multilabel, denoising, deblurring, super_resolution, fusion) |
+| `--time` |  |  | date column of a table: learn from the older rows, test on the newest |
 | `--sample` |  | `tabular` | the built-in sample to run on when --data is not given (default tabular) (one of: anomaly, audio, forecasting, graph, hsi, hsi_sr, image_classification, image_reconstruction, image_restoration, image_segmentation, pointset, recsys, tabular, text, timeseries, video, volume) |
 | `-o`, `--out` |  | `dlnet_start` | folder for the sample data and the run |
 | `-b`, `--budget` |  |  | budget of the run (default: 1m for a sample, 5m for your data) |

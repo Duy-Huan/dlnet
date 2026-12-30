@@ -60,6 +60,20 @@ def image_header_shape(path: Path) -> tuple[int, int, int] | None:
     return None
 
 
+def _running(row: list[int], up: list[int], bpp: int, ftype: int) -> list[int]:
+    """The filters 3 (Average) and 4 (Paeth) of one row."""
+    for x in range(len(row)):
+        left, above = row[x - bpp] if x >= bpp else 0, up[x]
+        if ftype == 3:
+            guess = (left + above) >> 1
+        else:
+            corner = up[x - bpp] if x >= bpp else 0
+            pa, pb, pc = abs(above - corner), abs(left - corner), abs(left + above - 2 * corner)
+            guess = left if pa <= pb and pa <= pc else above if pb <= pc else corner
+        row[x] = (row[x] + guess) & 0xFF
+    return row
+
+
 def _unfilter_scanlines(raw: bytes, h: int, stride: int, bpp: int) -> np.ndarray:
     """Undo PNG row filters (0=None, 1=Sub, 2=Up, 3=Average, 4=Paeth) in uint8."""
     buf = np.frombuffer(raw, dtype=np.uint8).reshape(h, stride + 1)
@@ -71,27 +85,11 @@ def _unfilter_scanlines(raw: bytes, h: int, stride: int, bpp: int) -> np.ndarray
         if ftype == 0:
             cur = row
         elif ftype == 1:
-            cur = row.copy()
-            for x in range(bpp, stride):
-                cur[x] = (cur[x] + cur[x - bpp]) & 0xFF
+            cur = np.cumsum(row.reshape(-1, bpp), axis=0, dtype=np.int64).ravel() & 0xFF
         elif ftype == 2:
             cur = (row + prev) & 0xFF
-        elif ftype == 3:
-            cur = row.copy()
-            cur[:bpp] = (cur[:bpp] + (prev[:bpp] >> 1)) & 0xFF
-            for x in range(bpp, stride):
-                cur[x] = (cur[x] + ((cur[x - bpp] + prev[x]) >> 1)) & 0xFF
-        elif ftype == 4:
-            cur = row.copy()
-            cur[:bpp] = (cur[:bpp] + prev[:bpp]) & 0xFF
-            for x in range(bpp, stride):
-                a = int(cur[x - bpp])
-                b = int(prev[x])
-                c = int(prev[x - bpp])
-                p = a + b - c
-                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
-                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
-                cur[x] = (cur[x] + pr) & 0xFF
+        elif ftype in (3, 4):  # a pixel needs the one before it: plain numbers are fastest
+            cur = np.array(_running(row.tolist(), prev.tolist(), bpp, ftype), dtype=np.int16)
         else:
             raise ValueError(f"unsupported PNG filter type {ftype}")
         out[y] = cur.astype(np.uint8)
@@ -99,8 +97,11 @@ def _unfilter_scanlines(raw: bytes, h: int, stride: int, bpp: int) -> np.ndarray
     return out
 
 
-def read_png(path: Path, *, options: dict[str, Any] | None = None) -> np.ndarray:
-    """Decode an 8-bit non-interlaced greyscale / RGB / RGBA PNG without Pillow."""
+def read_png(
+    path: Path, *, options: dict[str, Any] | None = None, deep: bool = False
+) -> np.ndarray:
+    """Decode an 8-bit non-interlaced greyscale / RGB / RGBA PNG without Pillow; with `deep` also grey with
+    transparency and 16 bit (uint16)."""
     data = path.read_bytes()
     if len(data) < 8 or data[:8] != PNG_SIG:
         raise ValueError("not a PNG file (bad signature)")
@@ -128,12 +129,14 @@ def read_png(path: Path, *, options: dict[str, Any] | None = None) -> np.ndarray
             break
     if not saw_ihdr:
         raise ValueError("PNG has no IHDR chunk")
-    if depth != 8 or ctype not in _PNG_CHANNELS or interlace != 0:
+    channels = {**_PNG_CHANNELS, 4: 2} if deep else _PNG_CHANNELS
+    if depth not in ((8, 16) if deep else (8,)) or ctype not in channels or interlace != 0:
         raise NotImplementedError(
             f"PNG depth={depth} color_type={ctype} interlace={interlace} needs Pillow"
         )
-    ch = _PNG_CHANNELS[ctype]
-    stride = w * ch
+    ch = channels[ctype]
+    bpp = ch * depth // 8
+    stride = w * bpp
     expected = h * (stride + 1)
     check_ram(expected * 2, options, what=f"PNG {path.name} ({h}x{w}x{ch})")
     dec = zlib.decompressobj()
@@ -143,7 +146,9 @@ def read_png(path: Path, *, options: dict[str, Any] | None = None) -> np.ndarray
     raw += dec.flush()
     if len(raw) != expected:
         raise ValueError(f"PNG image stream truncated ({len(raw)} of {expected} bytes)")
-    pixels = _unfilter_scanlines(raw, h, stride, ch)
+    pixels = _unfilter_scanlines(raw, h, stride, bpp)
+    if depth == 16:
+        pixels = np.frombuffer(pixels.tobytes(), dtype=">u2").astype(np.uint16)
     if ch == 1:
         return pixels.reshape(h, w)
     return pixels.reshape(h, w, ch)

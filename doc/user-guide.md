@@ -32,9 +32,18 @@ dlnet quickstart                       # synthetic CSV -> design (1m, Top-2) -> 
 dlnet design -d my_data.csv -t label -b 5m -k 3
 ```
 
-`start [--data FILE --target COL | --sample KIND] [--budget 1m] [--json]` is the guided first run: health checks, the data (yours, or a built-in synthetic sample of any plugin), a design run and the Top-K with the next commands, without prompts; `doctor [--json] [--no-smoke] [--offline]` prints each check (python, install kind, torch, device, workspace, disk, ports, CA store, update server, agent CLIs, a smoke design) as ok / warn / fail with a fix hint and exits 0 (no fail) or 1; the same checks are the MCP tool `dlnet_doctor` and the dashboard first-run panel; every error the CLI prints ends with a `next:` line and an `[E-...]` id from the error catalog (`dlnet/errors.py`); `selfcheck` is the older 30 second end-to-end check. `info [--json]` prints the version, python, torch, device, workspace and install kind (pip, frozen, container). `dlnet completion bash|zsh|fish` prints a shell completion script generated from the CLI itself.
+`start [--data PATH --target COL | --sample KIND] [--plugin KIND] [--task TASK] [--time COL] [--budget 1m] [--json]` is the guided first run. `PATH` is anything `dlnet import` reads: a table, a cube, a folder of pictures or recordings. It asks nothing and prints four steps:
 
-**First run in the dashboard.** `dlnet ui` on a workspace without a run shows a "First run" card on Home, the same three steps as `dlnet start` and driven by the same code: (1) the health checks of `dlnet doctor` (a failed check shows its fix, warnings do not block; press *Check again* after you fixed one), (2) the data: a built-in sample of any plugin, or a file of the workspace (upload one on the Files page) with its plugin and what it means, (3) *Run* with the proposed budget (1m for a sample, 5m for your own data; you can change it), which starts an ordinary design job: *Open the live log* shows it on the Jobs page and *Open the results* leads to the Results page of the run. Each step states its state in words (to do, running, done, failed). The card disappears as soon as a run exists, *Close* hides it (the choice is remembered in the browser) and System, "show the First run card on Home", brings it back.
+1. the health checks of this computer;
+2. what DLNet understood, read from your data: what the data are, what will be learned, how it will be judged, and what stays unseen until the end. When the data could mean something else (numbers that are few whole values, a table with a date, pictures without labels), it names the other meaning and the command for it. A table without `--target` stops here, with its columns and the complete command to run again;
+3. the design run;
+4. what came out: the best network next to the best simple method, whether a higher or a lower number is better, a verdict in one sentence with the statistics below it, at most three warnings, and the next commands for your data (a longer design, using the model on new data, the dashboard).
+
+`--plugin`, `--task` and `--time` correct step 2 and mean the same as in `dlnet design`. `--json` prints the same facts as fields (`understood`, `result`, `next`). A short first run ranks roughly: when a simple method wins, `start` says so and gives the command with more time.
+
+`doctor [--json] [--no-smoke] [--offline]` prints each check (python, install kind, torch, device, workspace, disk, ports, CA store, update server, agent CLIs, a smoke design) as ok / warn / fail with a fix hint and exits 0 (no fail) or 1; the same checks are the MCP tool `dlnet_doctor` and the dashboard first-run panel; every error the CLI prints ends with a `next:` line and an `[E-...]` id from the error catalog (`dlnet/errors.py`); `selfcheck` is the older 30 second end-to-end check. `info [--json]` prints the version, python, torch, device, workspace and install kind (pip, frozen, container). `dlnet completion bash|zsh|fish` prints a shell completion script generated from the CLI itself.
+
+**First run in the dashboard.** `dlnet ui` on a workspace without a run shows a "First run" card on Home, the same three steps as `dlnet start` and driven by the same code: (1) the health checks of `dlnet doctor` (a failed check shows its fix, warnings do not block; press *Check again* after you fixed one), (2) the data: a built-in sample of any plugin, or a file of the workspace (upload one on the Files page) or a folder of pictures or recordings) with the same sentences as step 2 above (data too large to read while the page waits are described in the log of the run instead), (3) *Run* with the proposed budget (1m for a sample, 5m for your own data; you can change it), which starts an ordinary design job: *Open the live log* shows it on the Jobs page and *Open the results* leads to the Results page of the run. Each step states its state in words (to do, running, done, failed). The card disappears as soon as a run exists, *Close* hides it (the choice is remembered in the browser) and System, "show the First run card on Home", brings it back.
 
 Short flags of `design` and `plan`: `-d` data, `-t` target, `-b` budget, `-o` out, `-k` topk. Defaults can come from the environment: `DLNET_BUDGET`, `DLNET_OUT`, `DLNET_DEVICE`; `--workspace` defaults to `$DLNET_WORKSPACE`, else the current folder.
 
@@ -64,6 +73,8 @@ Point `dlnet import PATH` (or `dlnet design --data PATH`, `plan`, `start`, `benc
 | Folder of images per class (`photos/cat/*.png`, `photos/dog/*.png`) or pre-split (`train/cat/`, `val/cat/`, `test/cat/`) | `dlnet design --data photos/ --budget 5m` (pre-split with a `test/` folder: `dlnet import split/ --only train,val`) | none for 8-bit PNG; `Pillow` for JPEG/WebP/16-bit (applies EXIF orientation) |
 | Paired image + mask folders (`images/` + `masks/` or `img/` + `label/`, matching stem or `_mask`/`_label`/`_gt`/`_seg`) | `dlnet design --data seg/ --budget 5m` | none for 8-bit PNG; `Pillow` for other image formats |
 | Folder of images without labels (autoencoder) | `dlnet design --data frames/ --budget 5m` | none for 8-bit PNG; `Pillow` for other image formats |
+| Folder of clean pictures, or one picture, to learn denoising, deblurring or enlarging | `dlnet design --data photos/ --plugin image_restoration --task denoising --budget 30m` ([details](#image-restoration-from-the-files-you-have)) | none for PNG (8 and 16 bit); `Pillow` for other image formats |
+| Two folders with the same file names: `noisy`/`clean`, `input`/`target`, `blur`/`sharp`, `lq`/`gt` or `low`/`high` | `dlnet design --data pairs/ --budget 30m` | none for PNG (8 and 16 bit); `Pillow` for other image formats |
 | Folder of images + CSV of file name and label/number | `dlnet design --data dataset/ --target label --budget 5m` | none for 8-bit PNG; `Pillow` for other image formats |
 | Folder of WAV files per class (8/16/24/32-bit PCM) | `dlnet design --data wavs/ --budget 5m` (`--sample-rate` for mixed rates) | none (stdlib `wave`) |
 | Excel workbook (`.xlsx`) | `dlnet design --data table.xlsx --target y --budget 5m` | `openpyxl` |
@@ -75,7 +86,7 @@ Point `dlnet import PATH` (or `dlnet design --data PATH`, `plan`, `start`, `benc
 | HDF5 / HE5 / MATLAB 7.3 (`.h5`, `.he5`, `.mat`, incl. PRISMA HCO) | `dlnet import data.he5 --key <dataset>` (omit `--key` to list arrays; `--band-axis 0\|1\|2`; saves `wavelengths` in nm) | `h5py` |
 | NIfTI 3D volumes (`.nii`/`.nii.gz` class folders or folder + CSV) | `dlnet design --data scans/ --budget 10m` | `nibabel` |
 
-Install all optional import readers at once with `pip install "dlnet[import]"`. Images or volumes of different sizes are aligned using an explicit rule (`--resize-mode resize|crop`, `--size HxW` or `DxHxW`, default median size after EXIF orientation), never silently; files or folders that would exceed half of available RAM (`--max-ram-mb`) are refused with an estimate before loading; symlinks pointing outside the source folder are ignored with a note. When `design` imports a source, it prints `data for train.py: <path>` in the log, `leaderboard.md` and `report.md` so you know what file to pass to `train.py`, `predict.py`, `trials` or `sweep`.
+Install all optional import readers at once with `pip install "dlnet[import]"`. Images or volumes of different sizes (except for image restoration, where nothing is ever resized) are aligned using an explicit rule (`--resize-mode resize|crop`, `--size HxW` or `DxHxW`, default median size after EXIF orientation), never silently; files or folders that would exceed half of available RAM (`--max-ram-mb`) are refused with an estimate before loading; symlinks pointing outside the source folder are ignored with a note. When `design` imports a source, it prints `data for train.py: <path>` in the log, `leaderboard.md` and `report.md` so you know what file to pass to `train.py`, `predict.py`, `trials` or `sweep`.
 
 ### Native plugin formats
 
@@ -97,7 +108,7 @@ Install all optional import readers at once with `pip install "dlnet[import]"`. 
 | Forecasting (`forecasting`, v2.8) | `.npz` | `series` (T,) or (T, C): one long series. `--lookback L` samples are read, the next `--horizon H` are forecast. The split is in time order with a gap of H samples; the leaderboard also lists persistence (last value repeated) as the reference |
 | Hyperspectral (HSI) | `.mat`, `.npz`, `.npy` | cube (H, W, bands) without NaN, and ground truth (H, W), `0` = unlabeled. A MATLAB 7.3 file (`save -v7.3`) needs `h5py` in the Python that runs DLNet; the installed program has none: save it with `-v7` or as `.npz` |
 | Hyperspectral super-resolution (`hsi_sr`, v2.0) | `.npz` with `hr`, or `.mat` / `.npy` with `--plugin hsi_sr` | high-resolution cube (H, W, bands) or several cubes (N, H, W, bands); no labels needed |
-| Image restoration (`image_restoration`, v2.21.0) | `.npz`, `.mat`, `.npy` | real pairs: `noisy` (or `input`) and `clean` (or `target`), the same shape (N, H, W) or (N, H, W, C), detected automatically; or clean images only: `X`, or one cube with `--cube-key`, with `--plugin image_restoration --task denoising`, `deblurring` or `super_resolution` |
+| Image restoration (`image_restoration`, v2.21.0) | `.npz`, `.mat`, `.npy` | real pairs: `noisy` (or `input`) and `clean` (or `target`), the same shape (N, H, W) or (N, H, W, C), detected automatically; or clean images only: `X`, or one cube with `--cube-key`; or a folder of pictures, one picture, ENVI, GeoTIFF, HDF5 as they are; clean images with `--plugin image_restoration --task denoising`, `deblurring` or `super_resolution` |
 | Graph | `.npz` | `X` (G, N, F) node features, `A` (G, N, N) adjacency, `y` (G,) |
 | Recommender | `.npz` | `ids` (N, F) integers (for example user, item), `y` (N,) rating or click |
 
@@ -238,6 +249,26 @@ python -m dlnet design --data PaviaU.mat --plugin hsi_sr --task fusion --scale 8
 - **Fusion** (`--task fusion`, v2.6.0): the same cube is the ground truth; the low-resolution cube is simulated as above and a multispectral image msi = R x is simulated on the high-resolution grid with a spectral response R (a file, or the documented default). Splitting, scaling (training part only) and metrics are the same as for single-image super-resolution; the MSI uses the training constants, so nothing of validation or test reaches training. The network input is the packed state `[bicubic-upsampled low-resolution cube | MSI]` on the high-resolution grid; the `fuse` head adds the HSI part back, so an untrained network is the bicubic baseline. Families: `fusion_concat`, `fusion_gated`, `fusion_attn`, `fusion_inject`, `fusion_hybrid` (blocks of the zoo: `fuse_concat`, `fuse_gated`, `fuse_cross_attn`, `fuse_inject`). Classical references: interpolation of the low-resolution cube, and `lowrank_subspace_fusion`, a per-pixel low-rank least-squares fusion whose subspace comes from the training pixels and whose rank and prior weight are picked on validation. The free zoo grammar is not used (it would break the packed state). Prediction: `predict.py --data low_res_cube.npy --msi msi.npy` takes both inputs (the MSI on the high-resolution grid, in the same units as the cube). A named sensor is an approximation: smooth curves through half of the peak at the band edges published by ESA, not the response tables of the vendor. The MSI is simulated, so a fusion score says how well the network inverts your response and degradation, not how it handles a real sensor pair.
 
 **Image restoration (plugin `image_restoration`, since v2.21.0): denoising, deblurring and super-resolution** of photos, grey images and cubes. Give clean images and name the task; DLNet makes the degraded input itself, so every score compares with real pixels. A file with real pairs (`noisy` and `clean`) is used as it is and needs neither `--plugin` nor `--task`.
+
+<a id="image-restoration-from-the-files-you-have"></a>
+*From the files you have.* No conversion is needed:
+
+```bash
+python -m dlnet start --data photos/ --task denoising                       # first look: five minutes of design
+python -m dlnet design --data photos/ --plugin image_restoration --task denoising --budget 30m    # a folder of clean pictures
+python -m dlnet design --data photo.png --plugin image_restoration --task denoising --budget 30m  # one picture, split by regions
+python -m dlnet design --data pairs/ --budget 30m                           # pairs/noisy/001.png and pairs/clean/001.png
+python -m dlnet design --data scene.tif --plugin image_restoration --task denoising --budget 30m  # a cube: also ENVI, HDF5, HE5, MATLAB 7.3
+python -m dlnet import photos/ --as image_restoration --out photos.npz      # only write the file, to look at it
+```
+
+- **Pictures are never resized**, because resizing removes the noise and the fine detail a network should learn to restore. Pictures of different sizes are cut into pieces of one size; DLNet prints the size and how many percent of the pixels are used.
+- **All pieces of one photo stay together** in training, validation or test. With fewer than five photos there are not enough to keep whole ones apart, so the regions of the photos are split instead; the test pixels are unseen then, the scenes are not.
+- **Pairs** are matched by file name. A picture without its partner is an error that names the file. `low`/`high` is only read as a pair when the two pictures show the same scene.
+- 16-bit pictures keep their 16 bits. A transparency channel is dropped, and DLNet says so.
+- **JPEG** pictures already carry the marks of their compression, so "clean" means "as the JPEG shows it". Use PNG, TIFF or camera originals when you have them.
+
+The imported file path is printed as `data for train.py`; pass it to the package's `train.py`. `predict.py` takes one degraded picture directly.
 
 *Denoising photos.* `photos.npz` holds `X` (N, H, W, 3), 8-bit:
 

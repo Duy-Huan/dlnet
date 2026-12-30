@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 
 from ..cli_util import EXIT_DATA, CliError, command_line
-from . import _deps
+from . import _deps, pictures
 from .base import Guess, ImportResult, check_ram, value_range_of
 
 TIFF_EXTS = frozenset({".tif", ".tiff"})
@@ -113,6 +113,25 @@ def read(path: Path, options: dict[str, Any], *, importer_name: str | None = Non
         ) from None
 
     as_kind = options.get("as_kind")
+    warnings_list: list[str] = []
+    if as_kind == "image_restoration":
+        few = raw.ndim == 3 and raw.shape[2] <= 4  # (H, W, colours): nothing to assume
+        if raw.ndim == 3:
+            raw = _normalize_cube(raw, options, choices, [] if few else warnings_list)
+        X = pictures.scene(raw, dtype)
+        return ImportResult(
+            kind="image_restoration",
+            importer="geotiff",
+            output_format="npz",
+            arrays={"X": X},
+            n_samples=len(X),
+            shape_summary=f"{tuple(X.shape)} {X.dtype}",
+            value_range=value_range_of(X),
+            warnings=warnings_list,
+            choices=choices,
+            source_files=[path],
+            extra_meta=extra_meta,
+        )
     if as_kind == "image_reconstruction" or raw.ndim == 4:
         X = raw.astype(np.float32, copy=False)
         if X.ndim == 3:
@@ -130,7 +149,6 @@ def read(path: Path, options: dict[str, Any], *, importer_name: str | None = Non
             extra_meta=extra_meta,
         )
 
-    warnings_list: list[str] = []
     cube = _normalize_cube(raw, options, choices, warnings_list)
     if not np.isfinite(cube).all():
         n_bad = int((~np.isfinite(cube)).sum())
