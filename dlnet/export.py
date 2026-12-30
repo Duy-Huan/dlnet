@@ -9,7 +9,7 @@ import shutil
 from fnmatch import fnmatch
 from pathlib import Path
 
-from . import jsonsafe, manifest, standalone
+from . import jsonsafe, manifest, paired, standalone
 from .cli_util import EXIT_FAIL, CliError, log
 from .novelty import markdown as novelty_md
 
@@ -81,7 +81,12 @@ def core_recipe_detail() -> dict:
 
 def _fmt(m: dict, task: str) -> str:
     if task == "super_resolution":
-        return f"PSNR {m['psnr']:.2f} dB (SSIM {m['ssim']:.4f}, SAM {m['sam']:.2f} deg, ERGAS {m['ergas']:.3f})"
+        more = ""
+        if "psnr_image" in m:  # a run of an older version has only the pooled numbers
+            more = (f"; mean over the images: PSNR {m['psnr_image']:.2f} dB, SSIM {m['ssim_image']:.4f}; "
+                    f"UIQI {m['uiqi']:.4f}")  # fmt: skip
+        return (f"PSNR {m['psnr']:.2f} dB (SSIM {m['ssim']:.4f}, SAM {m['sam']:.2f} deg, "
+                f"ERGAS {m['ergas']:.3f}{more})")  # fmt: skip
     if task == "reconstruction":
         return f"MSE {jsonsafe.score_text(m['mse'])} (PSNR {m['psnr']:.2f} dB)"
     if task == "regression":
@@ -98,7 +103,12 @@ def _fmt(m: dict, task: str) -> str:
 
 def _short(t: dict, task: str) -> str:
     if task == "super_resolution":
-        return f"psnr {t['psnr']} dB, ssim {t['ssim']}, sam {t['sam']}"
+        more = (
+            f", per image: psnr {t['psnr_image']} dB, ssim {t['ssim_image']}; uiqi {t['uiqi']}"
+            if "psnr_image" in t
+            else ""
+        )
+        return f"psnr {t['psnr']} dB, ssim {t['ssim']}, sam {t['sam']}{more}"
     if task == "reconstruction":
         return f"mse {t['mse']}, psnr {t['psnr']} dB"
     if task == "regression":
@@ -140,14 +150,30 @@ def verdict(top1: dict, reference: list[dict], n_val: int, task: str, primary: s
             n_test: int | None = None, test_optimistic: bool = False,
             seed_counts: list[int] | None = None, leaky_split: bool = False,
             y_val=None, y_test=None) -> dict:  # fmt: skip
-    """Acceptance rule (conservative).
+    """Acceptance rule (conservative). A win needs all of:
 
-    top1 must beat the best reference (picked on validation) on BOTH
-      - validation, by more than its noise: the run-to-run std, floored by the sampling error of
-        the validation set (search.sampling_noise; also for regression, audit R2), and
-      - the held-out test split, against EVERY reference model (not only the validation winner),
-        by more than the sampling error of the test set.
+      - on validation, a margin over the best reference (picked on validation) beyond the run-to-run
+        std of top1, and the paired interval of the difference over the validation samples above 0;
+      - on the held-out test split, the paired interval of the difference above 0 against EVERY
+        reference model, not only the validation winner.
     Comparing on validation alone is optimistic: top1 is the best of many candidates.
+
+    The paired interval (`paired.compare`) is the sampling error of the DIFFERENCE: both models are
+    scored on the same samples. The sampling error of one score (`search.sampling_noise`) is up to 30
+    times larger and hid real wins (BUG-329).
+
+    No correction for the number of references: "beats every reference" is an intersection-union test
+    (Berger, Technometrics 24(4), 1982, Theorem 1). The hypothesis to reject is "at least one reference
+    is as good"; it is rejected only when every single comparison rejects at its level, and the chance
+    of that is at most the level of the one comparison whose hypothesis is true. A correction (Holm,
+    Bonferroni) is for the opposite claim, "beats at least one".
+
+    `val_noise` and `test_noise` are what the margin must exceed: the larger of the std over the runs
+    (validation) and the distance from the margin to the limit of the interval (`paired.noise`), so
+    `margin > noise` is the rule. `paired` holds the intervals themselves: `val` (the best reference),
+    `test` (one entry per reference, the one hardest to beat first). Results without a per-sample record (a
+    reference or a run of an older version): `paired` is None and the noise is the sampling error of one
+    score, as before v2.20. Fewer than `paired.MIN_UNITS` independent samples: no win (`few_units`).
 
     `test_optimistic`: some test rows were used to select the model (the splits of this data type
     are not nested), so the test numbers cannot support a win: beats_reference is False.
@@ -167,12 +193,21 @@ def verdict(top1: dict, reference: list[dict], n_val: int, task: str, primary: s
 
     best_ref = reference[0]
     margin = top1["val_mean"] - best_ref["va"]["score"]
-    noise = max(top1["val_std"], sampling_noise(top1["val_mean"], primary, n_val, y_val))
     test_margin = top1["test"]["score"] - max(
         r["te"]["score"] for r in reference
     )  # vs every reference
-    test_noise = sampling_noise(top1["test"]["score"], primary, n_test or n_val, y_test)
-    passes = margin > noise and test_margin > test_noise and not test_optimistic and not leaky_split
+    pairs = _paired_with(top1, reference)
+    rows = [] if pairs is None else [pairs["val"], *pairs["test"]]
+    few = not all(p["reliable"] for p in rows)
+    if rows and all(p["low"] is not None for p in rows):
+        noise = paired.noise(margin, top1["val_std"], rows[0])
+        test_noise = paired.noise(test_margin, 0.0, rows[1])
+    else:  # nothing to pair, or one unit only: the error of one score stands in
+        noise = max(top1["val_std"], sampling_noise(top1["val_mean"], primary, n_val, y_val))
+        test_noise = sampling_noise(top1["test"]["score"], primary, n_test or n_val, y_test)
+    passes = (
+        margin > noise and test_margin > test_noise and not (test_optimistic or leaky_split or few)
+    )
     counts = list(seed_counts) if seed_counts else []
     single = bool(counts) and counts[0] < 2
     ok = passes and not single
@@ -184,6 +219,10 @@ def verdict(top1: dict, reference: list[dict], n_val: int, task: str, primary: s
         "test_optimistic": bool(test_optimistic),
         "seed_counts": counts,
         "unequal_seeds": len(set(counts)) > 1,
+        "few_units": few,
+        "paired": None
+        if pairs is None
+        else {"val": paired.tidy(pairs["val"]), "test": [paired.tidy(p) for p in pairs["test"]]},
         "val_margin": jsonsafe.tidy(margin),
         "val_noise": jsonsafe.tidy(noise),
         "test_margin": jsonsafe.tidy(test_margin),
@@ -193,6 +232,22 @@ def verdict(top1: dict, reference: list[dict], n_val: int, task: str, primary: s
         "best_reference_val": jsonsafe.tidy(best_ref["va"]["score"]),
         "best_reference_test": jsonsafe.tidy(best_ref["te"]["score"]),
     }
+
+
+def _paired_with(top1: dict, reference: list[dict]) -> dict | None:
+    """The paired comparisons of the verdict: top1 with the best reference on validation, and with every
+    reference on test, the smallest lower limit first. None when one of them has no record."""
+    val = paired.against(top1, reference[0], "va")
+    rows = []
+    for r in reference:
+        p = paired.against(top1, r, "te")
+        if p is None:
+            return None
+        rows.append({"reference": r["name"], **p})
+    if val is None:
+        return None
+    rows.sort(key=lambda p: float("-inf") if p["low"] is None else p["low"])
+    return {"val": {"reference": reference[0]["name"], **val}, "test": rows}
 
 
 def mean_reference(per_fold: list[list[dict]]) -> list[dict]:
@@ -206,7 +261,7 @@ def mean_reference(per_fold: list[list[dict]]) -> list[dict]:
         m = {"name": name, "seconds": round(sum(r["seconds"] for r in rs), 1), "n_splits": len(rs)}
         if "code" in rs[0]:
             m["code"] = rs[0]["code"]
-        m["splits"] = [{sp: r[sp] for sp in ("va", "te")} for r in rs]
+        m["splits"] = [{k: r[k] for k in ("va", "te", "samples") if k in r} for r in rs]
         for sp in ("va", "te"):
             m[sp] = _mean_metrics([r[sp] for r in rs])
         out.append(m)
@@ -283,6 +338,7 @@ _OWN = (
     "leaderboard.json",
     "profile.json",
     "reference/results.json",
+    "reference/samples.npz",
     "results.tex",
 )
 # what the export and the commands of a package write into it; its code is in the manifest
@@ -290,9 +346,21 @@ _PACKAGE_FILES = (manifest.NAME, "report.md", "architecture.svg", "best_hparams.
                   "model.*", "generator.pt", "weights.pt", "predictions.*", "samples.npy",
                   "tests/test_model.py", "tests/conftest.py")  # fmt: skip
 _CACHES = {"__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache"}
+REFERENCE_SAMPLES = "reference/samples.npz"  # `<index>.<va|te>.<name>`: `reference_samples`
 CACHE_NAME = ".dlnet_cache.json"  # kept between runs (resume); see search.RunCache
 TMP_NAME = ".dlnet_export_tmp"  # the new output is built here, then swapped in
 PARTIAL_NAME = ".dlnet_export_partial"  # exists only while the swap runs: a cancel leaves it
+
+
+def reference_samples(run) -> dict[str, dict]:
+    """`{name: {"va", "te"}}`: what every classical reference of a finished run did on each sample of the
+    split of the packages; {} for a run of an older version."""
+    kept = paired.load(Path(run) / REFERENCE_SAMPLES, depth=2)
+    try:
+        rows = json.loads((Path(run) / "reference" / "results.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {r["name"]: kept[str(i)] for i, r in enumerate(rows) if str(i) in kept}
 
 
 def check_out_dir(out) -> bool:
@@ -300,10 +368,13 @@ def check_out_dir(out) -> bool:
 
     A folder left by a cancelled export (only the temp folder / partial marker, or a previous
     output) is accepted, so the user can simply run again."""
+    from .search import RunCache
+
     out = Path(out)
     if out.is_file():
         raise CliError(f"--out {out} is a file; give a folder", error_id="E-OPTION-VALUE")
-    files = [p for p in out.iterdir() if p.name != CACHE_NAME] if out.exists() else []
+    kept = (CACHE_NAME, RunCache.SAMPLES)
+    files = [p for p in out.iterdir() if p.name not in kept] if out.exists() else []
     own = (out / "leaderboard.json").exists() or (out / PARTIAL_NAME).exists()
     if files and not own and any(p.name != TMP_NAME for p in files):
         raise CliError(
@@ -500,7 +571,39 @@ def _budget_line(r: dict, recipe: int) -> str:
     return out
 
 
-def _report_of(i, r, cfg, arch, hp, data, model_note, nov=None) -> str:
+def _against_line(v: dict | None) -> str:
+    """The lines of the top-1 report that say how it stands against the references."""
+    lines = paired.verdict_lines(v or {})
+    if not lines:
+        return ""
+    return "- Against the classical references, on the same samples:\n" + "".join(
+        f"  - {x}\n" for x in lines
+    )
+
+
+def _paired_md(v: dict) -> list[str]:
+    lines = paired.verdict_lines(v)
+    if not lines:
+        return ["\nNo record of what each model did on every sample (a cached run of an older version, or a "
+                "metric without one), so the margins are held against the sampling error of one score: a "
+                "small real difference stays hidden."]  # fmt: skip
+    unit = v["paired"]["val"]["unit"]
+    return [
+        (
+            "\nThe same samples, model against model (the difference of the primary metric with its 95 % "
+            "interval):\n"
+        ),
+        *(f"- {x}" for x in lines),
+        (
+            "\nBoth models are scored on the same samples, so this interval is about the difference, not about "
+            f"either score. It comes from drawing the {v['paired']['val']['units']} independent units of the "
+            f"validation part (unit: {unit}; test likewise) again and again. A win needs every interval "
+            "above 0 and a validation margin beyond the spread over the runs."
+        ),
+    ]
+
+
+def _report_of(i, r, cfg, arch, hp, data, model_note, nov=None, v=None) -> str:
     task = data["task"]
     caveats = ""
     if data.get("leaky_split"):
@@ -524,7 +627,8 @@ def _report_of(i, r, cfg, arch, hp, data, model_note, nov=None) -> str:
         f"{_budget_line(r, hp['epochs'])}"
         f"- Model file: {model_note}\n"
         f"- Search time spent on this candidate: {r['train_seconds']}s\n"
-        f"- Indistinguishable-group id: {r['group']} (same id = difference within run-to-run noise)\n\n"
+        f"- Indistinguishable-group id: {r['group']} (same id = the validation scores cannot be told apart)\n"
+        f"{_against_line(v)}\n"
         f"Short search budget only. Re-train with the full recipe (see `python train.py -h`); "
         f"neighbouring ranks may reorder.\n\n"
         f"Use: `python train.py --data ...` writes model.pt and preprocess.json; then "
@@ -575,6 +679,18 @@ print(f"predictions {np.shape(pred)} -> {a.out} ({n} DDIM steps, seed {a.seed})"
 '''
 
 
+def _paired_rows(chosen: list) -> list[dict]:
+    """For every Top-K model: `vs_top1` and `vs_above`, its validation score minus that of the first
+    model and of the model one place above, paired on the validation samples; None for the first
+    one, for another number of epochs and without a per-sample record."""
+    out: list[dict] = []
+    for i, r in enumerate(chosen):
+        others = {"vs_top1": chosen[0], "vs_above": chosen[max(i - 1, 0)]}
+        out.append({k: paired.tidy(paired.between(r, q, "va")) if i and q["epochs"] == r["epochs"] else None
+                    for k, q in others.items()})  # fmt: skip
+    return out
+
+
 def _leaderboard_row(i, d, r, cfg, hp, nov=None) -> dict:
     return {
         "rank": i,
@@ -605,7 +721,7 @@ def _leaderboard_row(i, d, r, cfg, hp, nov=None) -> dict:
     }
 
 
-def _write_package(out, i, r, plugin, data, seed, epochs_recipe, nov=None) -> dict:
+def _write_package(out, i, r, plugin, data, seed, epochs_recipe, nov=None, v=None) -> dict:
     """One Top-K package (`top<i>_<family>/`); returns its leaderboard row."""
     cfg = r["cfg"]
     d = out / f"top{i}_{cfg['family']}"
@@ -622,7 +738,7 @@ def _write_package(out, i, r, plugin, data, seed, epochs_recipe, nov=None) -> di
     (d / "tests" / "test_model.py").write_text(plugin.test_template, encoding="utf-8")
     (d / "tests" / "conftest.py").write_text(TESTS_CONFTEST, encoding="utf-8")
     (d / "report.md").write_text(
-        _report_of(i, r, cfg, arch, hp, data, model_note, nov), encoding="utf-8"
+        _report_of(i, r, cfg, arch, hp, data, model_note, nov, v), encoding="utf-8"
     )
     manifest.seal(d)  # train.py / model.py / ... are verified against this before they run
     return _leaderboard_row(i, d, r, cfg, hp, nov)
@@ -638,7 +754,7 @@ def export(out_dir, plugin, data, prof, chosen, reference, seed, epochs_recipe=R
 
 def _export(out, plugin, data, prof, chosen, reference, seed, epochs_recipe, extras,
             test_optimistic, novelty=None):  # fmt: skip
-    from . import search
+    from . import core, search
 
     task = data["task"]
     fair = plugin.reference_for(chosen[0]["cfg"], reference)  # e.g. PCA with the same code size
@@ -656,15 +772,23 @@ def _export(out, plugin, data, prof, chosen, reference, seed, epochs_recipe, ext
     (out / "profile.json").write_text(jsonsafe.dumps(prof, indent=2), encoding="utf-8")
     (out / "reference").mkdir()
     (out / "reference" / "results.json").write_text(
-        jsonsafe.dumps(reference, indent=2), encoding="utf-8"
+        jsonsafe.dumps([_numbers(x) for x in reference], indent=2), encoding="utf-8"
     )
+    first = {x["name"]: x["splits"][0] if x.get("splits") else x for x in reference}
+    kept = {f"{i}.{sp}": st for i, x in enumerate(first.values())
+            for sp, st in (x.get("samples") or {}).items()}  # fmt: skip
+    if any(
+        st is not None for st in kept.values()
+    ):  # `dlnet benchmark` pairs your network with them
+        core.save_samples(out / REFERENCE_SAMPLES, kept)
 
     rows = [
         _write_package(
-            out, i, r, plugin, data, seed, epochs_recipe, novelty[i - 1] if novelty else None
-        )
-        for i, r in enumerate(chosen, 1)
-    ]
+            out, i, r, plugin, data, seed, epochs_recipe, novelty[i - 1] if novelty else None,
+            v if i == 1 else None,
+        ) | versus
+        for i, (r, versus) in enumerate(zip(chosen, _paired_rows(chosen), strict=True), 1)
+    ]  # fmt: skip
     ref_rows = [
         {
             "name": x["name"],
@@ -691,6 +815,14 @@ def _export(out, plugin, data, prof, chosen, reference, seed, epochs_recipe, ext
     md = _leaderboard_md(task, data, rows, ref_rows, v, extras)
     (out / "leaderboard.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     return v
+
+
+def _numbers(x: dict) -> dict:
+    """A reference without its per-sample record."""
+    out = {k: v for k, v in x.items() if k != "samples"}
+    if out.get("splits"):
+        out["splits"] = [_numbers(s) for s in out["splits"]]
+    return out
 
 
 def _per_split(x: dict) -> dict:
@@ -733,6 +865,11 @@ def _splits_md(rows, ref_rows, v) -> list:
     return out
 
 
+def _worse(v: dict) -> bool:
+    """Is top1 below the best reference beyond the noise, on a split that can say so?"""
+    return not v["few_units"] and v["val_margin"] < -v["val_noise"]
+
+
 def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
     md = [f"# Leaderboard ({task}, primary metric = {data['primary']}, higher is better)\n"]
     warns = (extras or {}).get("warnings") or []
@@ -756,7 +893,9 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
     ns = max(r["n_splits"] for r in rows)
     md.append(
         f"\nEach number is a mean over `runs` (seeds); +/- is the larger of the std over those runs "
-        f"and the sampling error of the validation set (the only noise estimate when runs = 1). "
+        f"and the sampling error of the validation set (the only noise estimate when runs = 1). It is the "
+        f"error of one score; whether two models differ is decided on the samples they share (`group`, "
+        f"the verdict). "
         f"Models are ranked within the same `epochs` (more epochs first). "
         f"Finalists were ranked on {ns} split(s)"
         + (", so the std includes split-to-split noise." if ns > 1 else ".")
@@ -785,7 +924,7 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
     close = (f"How close it was: best reference {v['best_reference']}, val margin {v['val_margin']} vs "
              f"noise {v['val_noise']}; test margin {v['test_margin']} vs noise {v['test_noise']}.")  # fmt: skip
     below = (f" top1 is below the reference by more than the noise estimate (val {v['top1_val']} vs "
-             f"{v['best_reference_val']}).") if v["val_margin"] < -v["val_noise"] else ""  # fmt: skip
+             f"{v['best_reference_val']}).") if _worse(v) else ""  # fmt: skip
     if v["test_optimistic"]:
         md.append(
             "**Inconclusive: the test numbers are optimistic.** The extra splits of this data type "
@@ -814,12 +953,20 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
             + f"{v['best_reference']}). No win is declared; a larger `--budget` lets the best models run on 3 seeds, which decides it."
             + below
         )
+    elif v["few_units"]:
+        units = min(p["units"] for p in [v["paired"]["val"], *v["paired"]["test"]])
+        md.append(
+            f"**No win declared: too few independent samples.** The smallest part of the split has {units} "
+            f"independent units ({v['paired']['val']['unit']}); below {paired.MIN_UNITS} the interval of a "
+            "difference is not reliable. Give more validation and test data, more splits (--cv-splits) or "
+            "smaller spatial blocks. " + close
+        )
     elif v["beats_reference"]:
         md.append(
             f"top1 beats the best reference ({v['best_reference']}): val margin {v['val_margin']} "
             f"(> noise {v['val_noise']}) and test margin {v['test_margin']} (> noise {v['test_noise']})."
         )
-    elif v["val_margin"] < -v["val_noise"]:  # worse beyond the noise: say so, not just "no win"
+    elif _worse(v):  # worse beyond the noise: say so, not just "no win"
         md.append(
             f"**top1 is worse than the best reference ({v['best_reference']}), not just "
             f"inconclusive.** Val {v['top1_val']} vs {v['best_reference_val']} (margin "
@@ -834,6 +981,7 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
             f"vs noise {v['test_noise']}. "
             "Consider the reference baseline first; the deep-learning candidates below are still valid to try."
         )
+    md += _paired_md(v)
     md += _chance_md(v, data, rows[0]["test"]["score"])
     if not rows[0].get("trained_to_full_budget", True):
         md.append(f"\ntop1 was {full_budget_note(rows[0]['epochs'], rows[0]['hyperparameters']['epochs'], rows[0].get('final_train', {}).get('epochs'))}; "
@@ -929,9 +1077,12 @@ def _diffusion_md(dc: dict) -> list:
         f"\nPSNR difference (diffusion - baseline): validation {dc['psnr_val_diff']:+.3f} dB (noise "
         f"{dc['noise_val']:.3f}), test {dc['psnr_test_diff']:+.3f} dB (noise {dc['noise_test']:.3f}); SAM "
         f"difference {dc['sam_test_diff']:+.3f} deg (lower is better). Verdict: **{dc['verdict']}**. "
-        "The noise is the larger of the seed spread and the sampling error of the split; a difference "
-        "inside it is not a result either way.\n"
+        "The noise is the larger of the seed spread and the half of the paired interval that points to 0 "
+        "(both models on the same tiles); a difference inside it is not a result either way.\n"
     )
+    for part, res in (dc.get("paired") or {}).items():
+        if res:
+            md.append(f"- {part}, diffusion minus baseline: {paired.words(res, 3)}")
     return md
 
 

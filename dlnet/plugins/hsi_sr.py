@@ -16,7 +16,7 @@ import torch
 
 from .. import diffusion, hsi_fusion_ref, hsi_sr_data, zoo
 from ..cli_util import EXIT_DATA, CliError
-from ..core import sr_metrics
+from ..core import samples_from, sr_metrics
 from ..zoo import families
 from . import DomainPlugin
 
@@ -318,15 +318,25 @@ class HSISuperResolutionPlugin(DomainPlugin):
         lr = data["Xlr"] if fusion else {sp: data["X" + sp] for sp in ("va", "te")}
         out = []
         for mode in REFERENCES:
-            t0, res = time.time(), {"name": f"{mode}_interpolation"}
+            t0, res = time.time(), {"name": f"{mode}_interpolation", "samples": {}}
             for sp in ("va", "te"):
                 with torch.no_grad():
                     up = hsi_sr_data.upsample(lr[sp], data["scale"], mode)
                 res[sp] = sr_metrics(data["y_raw"][sp], up.numpy(), data["scale"])
+                res["samples"][sp] = samples_from(data, sp, up.numpy())
             res["seconds"] = round(time.time() - t0, 2)
             out.append(res)
         if fusion:
-            out.append(self._lowrank_fusion(data))
+            low = self._lowrank_fusion(data)
+            basis, resp, bands = (hsi_fusion_ref.fit_subspace(data["Xlr"]["tr"], low["rank"]),
+                                  torch.tensor(data["preprocess"]["response"], dtype=torch.float32),
+                                  data["out_dim"])  # fmt: skip
+            low["samples"] = {}
+            for sp in ("va", "te"):  # the chosen setting once more: what it did on every tile
+                x = data["X" + sp]
+                pred = hsi_fusion_ref.fuse(basis, resp, x[:, :bands], x[:, bands:], low["prior"])
+                low["samples"][sp] = samples_from(data, sp, pred.numpy())
+            out.append(low)
         out.sort(key=lambda r: -r["va"]["score"])
         return out
 

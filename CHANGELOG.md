@@ -6,7 +6,13 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Added
+- **Differences with their interval**: the leaderboard, `leaderboard.json` (`verdict.paired`, `vs_top1`, `vs_above`), `report.md`, `results.tex`, `dlnet_explain` and the run page say how much better a model is on the samples both share, the 95 % interval of that, and on how many samples it was better. `dlnet benchmark` shows the interval next to every difference; trials keep `samples.npz` for it.
+- **`psnr_image`, `ssim_image` and `uiqi`** for super-resolution: the mean over the single images, as most papers average, and the image quality index of Wang and Bovik, next to the pooled PSNR (still the score).
+
 ### Fixed
+- **Real wins are no longer called "No significant win" (BUG-329)**: the verdict, the groups and the diffusion comparison held a difference against the error of one score (1 dB for the PSNR of 38 tiles), although both models are scored on the same samples. They now use a paired bootstrap interval of the difference; samples of one recording, cube or spatial block count as one, and fewer than 10 of them give no win.
+- **`dlnet benchmark` no longer calls a handful of samples "better" (BUG-330)**: a difference must hold over the seeds and over the validation samples, so it agrees with `dlnet design`; otherwise the reason is given.
 - **Two trainings or sweeps started in the same second (BUG-328)** no longer end in `FileExistsError` when they draw the same id (once in 65536 pairs); the second one gets another id.
 
 ## [2.19.2] - 2026-12-29

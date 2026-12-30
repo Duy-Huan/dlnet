@@ -10,9 +10,9 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from . import clock, jsonsafe
+from . import clock, jsonsafe, paired
 from .cli_util import EXIT_NO_CANDIDATE, CliError
-from .core import make_trainer
+from .core import make_trainer, sample_units, samples_of, save_samples
 from .objectives import BOUNDED
 
 
@@ -165,7 +165,13 @@ def _class_noise(p: float, primary: str, y) -> float | None:
 
 
 def sampling_noise(score: float, primary: str, n: int, y=None) -> float:
-    """Standard error of ONE validation score caused by the finite validation set.
+    """Standard error of ONE validation score caused by the finite validation set: how far the score of
+    this model on another set of n samples would be from this one.
+
+    It is NOT the error of the difference between two models scored on the same samples: those share
+    the easy and the hard samples, and their difference is usually known much better (PSNR on PaviaU
+    x4: 1.0 dB against 0.03 dB, BUG-329). Two models are compared with `paired.compare`; this number
+    is the +/- of a single score, and the stand-in when no per-sample record exists.
 
     `y`: the labels the score was measured on. The error of a metric that weighs the classes equally
     is set by the rare class, not by the n samples (BUG-128), so with `y`:
@@ -298,13 +304,19 @@ class RunCache:
     Only stage-2 runs and the hyperparameter check use it; successive halving keeps its trainers
     in memory and is repeated on a re-run.
 
+    What a run did on every sample (`core.sample_stats`) is in a file of its own next to the scores
+    (`SAMPLES`/<key>.npz), so the scores stay a small JSON file.
+
     With an epoch budget a run stored by an EARLIER command still counts its epochs, once
     (`owed`): it saves the time, but the later stages must not get more budget than they had the
     first time, or the same command would give another leaderboard (BUG-129).
     """
 
+    SAMPLES = ".dlnet_cache_samples"
+
     def __init__(self, path):
         self.path, self.hits = Path(path), 0
+        self.folder = self.path.with_name(self.SAMPLES)
         try:
             self.d = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -344,6 +356,14 @@ class RunCache:
     def paid(self, key) -> None:
         self.earlier.discard(key)
 
+    def samples(self, key) -> dict | None:
+        """What the stored run did on every sample; None when it was stored without."""
+        return paired.load(self.folder / f"{key}.npz") or None
+
+    def put_samples(self, key, samples: dict) -> None:
+        self.folder.mkdir(parents=True, exist_ok=True)
+        save_samples(self.folder / f"{key}.npz", samples)
+
     def put(self, key, value):
         self.d[key] = value
         self.paid(key)
@@ -370,6 +390,7 @@ def eval_runs(
     run_cost=0.0,
     failed=None,
     ran=None,
+    samples=None,
 ):
     """Train `cfg` n_runs times: run i uses seed i on split folds[i % len(folds)].
 
@@ -382,10 +403,13 @@ def eval_runs(
     Runs that raise or end with a non-finite validation score are skipped; each is appended to
     `failed` (a list, when given) as {"run", "error"}, so the caller can report it. `ran` (a list,
     when given) gets the index of every run that is in the scores: a skipped run leaves a gap.
+    `samples` (a list, when given) gets what each of these runs did on every sample, `{"va", "te"}`
+    (`core.sample_stats`), for the paired comparison; None for a run that keeps no predictions.
     Returns (val scores, test metric dicts, seconds, number of distinct splits used).
     """
     vals, tests, secs = [], [], 0.0
     ran = [] if ran is None else ran
+    samples = [] if samples is None else samples
     for i in range(n_runs):
         t = first if i == 0 and first is not None else None
         fold = folds[i % len(folds)]
@@ -397,17 +421,17 @@ def eval_runs(
         if owed:
             clock.spend(owed)
             cache.paid(key)
+        kept = cache.samples(key) if hit is not None else None
         if hit is None:
             try:
                 if t is None:
                     t = _new_trainer(cfg, fold, i, build_fn)
                     t.fit(epochs)
                 before = clock.epochs()  # scoring costs something for a diffusion model
-                hit = {
-                    "val": t.evaluate("va")["score"],
-                    "test": t.evaluate("te"),
-                    "secs": t.seconds,
-                }
+                val = t.evaluate("va")["score"]
+                kept = {"va": samples_of(t, "va")}
+                hit = {"val": val, "test": t.evaluate("te"), "secs": t.seconds}
+                kept["te"] = samples_of(t, "te")
                 hit["spent"] = epochs + clock.epochs() - before
             except Exception as e:  # noqa: BLE001  a failed run is skipped and recorded (audit R9)
                 _note_failure(failed, i, f"{type(e).__name__}: {str(e)[:200]}")
@@ -416,17 +440,27 @@ def eval_runs(
                 _note_failure(failed, i, f"non-finite validation score ({hit['val']})")
                 continue
             if cache:
+                cache.put_samples(key, kept)
                 cache.put(key, hit)
         vals.append(hit["val"])
+        samples.append(_with_units(kept, fold))
         tests.append(hit["test"])
         ran.append(i)
         secs += hit["secs"]
     return vals, tests, secs, len({i % len(folds) for i in ran})
 
 
-def summarize(vals, tests, ran=None, n_folds: int = 1) -> dict:
+def _with_units(kept: dict | None, fold: dict) -> dict | None:
+    """The per-sample record with the units of `fold`: a stored one gets those of today's data."""
+    if kept is None:
+        return None
+    return {sp: None if st is None else {**st, **sample_units(fold, sp)} for sp, st in kept.items()}
+
+
+def summarize(vals, tests, ran=None, n_folds: int = 1, samples=None) -> dict:
     """Mean and spread of the runs of one model; `ran` = the run indices of `eval_runs` (default:
-    0, 1, ...), `n_folds` = the number of splits (run i is seed i on split i % n_folds)."""
+    0, 1, ...), `n_folds` = the number of splits (run i is seed i on split i % n_folds), `samples` =
+    what each run did on every sample (`eval_runs`; kept in memory for the finalists only)."""
     ran = list(ran or range(len(vals)))
     return {
         "n_seeds": len(vals),
@@ -441,6 +475,7 @@ def summarize(vals, tests, ran=None, n_folds: int = 1) -> dict:
             "val": [float(v) for v in vals],
             "test": [float(t["score"]) for t in tests],
         },
+        **({} if samples is None else {"samples": samples}),
     }
 
 
@@ -592,16 +627,17 @@ def stage2(finalists, folds, build_fn, seeds, deadline, cache=None, log=print):
         cost = float(ep) if clock.mode() == "work" else a["tr"].seconds
         failed: list = []
         ran: list = []
+        kept: list = []
         vals, tests, secs, n_splits = eval_runs(
             cfg, folds, build_fn, ep, n_runs, deadline, first=a["tr"], cache=cache, run_cost=cost,
-            failed=failed, ran=ran,
+            failed=failed, ran=ran, samples=kept,
         )  # fmt: skip
         if not vals:  # its stage-1 run failed on test or every run diverged
             continue
         results.append(
             {
                 "cfg": cfg,
-                **summarize(vals, tests, ran, len(folds)),
+                **summarize(vals, tests, ran, len(folds), kept),
                 "n_splits": n_splits,
                 "train_seconds": round(secs, 1),
                 "epochs": ep,
@@ -810,12 +846,13 @@ def equalize(results, folds, build_fn, deadline, cache=None, log=print):
             continue
         failed: list = []
         ran: list = []
+        kept: list = []
         vals, tests, secs, n_splits = eval_runs(
             r["cfg"], folds, build_fn, target, r["n_seeds"], deadline, first=tr, cache=cache,
-            run_cost=per_epoch * target + 2 * tr.eval_cost(), failed=failed, ran=ran,
+            run_cost=per_epoch * target + 2 * tr.eval_cost(), failed=failed, ran=ran, samples=kept,
         )  # fmt: skip
         if vals:
-            r.update(summarize(vals, tests, ran, len(folds)), epochs=target, n_splits=n_splits,
+            r.update(summarize(vals, tests, ran, len(folds), kept), epochs=target, n_splits=n_splits,
                      train_seconds=round(secs, 1), failed_runs=failed)  # fmt: skip
             log(
                 f"[equalize] {r['cfg']['family']}: trained on to {target} epochs, val={jsonsafe.score_text(r['val_mean'])}"
@@ -838,12 +875,13 @@ def more_runs(results, folds, build_fn, deadline, runs=3, top=6, cache=None, log
             continue
         failed: list = []
         ran: list = []
+        kept: list = []
         vals, tests, secs, n_splits = eval_runs(
             r["cfg"], folds, build_fn, r["epochs"], runs, deadline, first=tr, cache=cache,
-            run_cost=per_epoch * r["epochs"] + 2 * tr.eval_cost(), failed=failed, ran=ran,
+            run_cost=per_epoch * r["epochs"] + 2 * tr.eval_cost(), failed=failed, ran=ran, samples=kept,
         )  # fmt: skip
         if len(vals) > r["n_seeds"]:
-            r.update(summarize(vals, tests, ran, len(folds)), n_splits=n_splits, train_seconds=round(secs, 1),
+            r.update(summarize(vals, tests, ran, len(folds), kept), n_splits=n_splits, train_seconds=round(secs, 1),
                      failed_runs=failed)  # fmt: skip
         elif failed:
             r["failed_runs"] = failed
@@ -865,9 +903,9 @@ def compare_diffusion(results, trace, folds, build_fn, deadline, runs=3, cache=N
     """Conditional diffusion against the best non-diffusion model of the SAME run (skill
     evaluate-honestly): same data split(s), same epochs, same seeds (run i = seed i), both scored on
     the held-out split with their own predictions (the diffusion model on DDIM samples, never on the
-    one-step noise loss). Win only beyond the larger of the seed spread and the sampling noise of
-    the split, on validation and on test, with at least 3 runs each; otherwise "no difference" or
-    "baseline better". The numbers are reported whichever way they go. Returns None when the run
+    one-step noise loss). Win only when the difference is beyond the seed spread and its paired interval
+    over the tiles is above 0 (`paired.compare`), on validation and on test, with at least 3 runs
+    each; otherwise "no difference" or "baseline better". The numbers are reported whichever way they go. Returns None when the run
     had no diffusion candidates at all, else a dict with `status`."""
     pool = [(r["cfg"], r["epochs"], r["val_mean"]) for r in results if r["cfg"].get("diffusion")]
     if not pool and not any(c.get("diffusion") for c, _ in trace.get("rung1", [])):
@@ -891,29 +929,38 @@ def compare_diffusion(results, trace, folds, build_fn, deadline, runs=3, cache=N
     for name, cfg in (("diffusion", dcfg), ("baseline", base["cfg"])):
         failed: list = []
         ran: list[int] = []
+        kept: list = []
         vals, tests, secs, _ = eval_runs(cfg, folds, build_fn, epochs, runs, deadline, cache=cache,
                                          run_cost=run_cost if name == "diffusion" else 0.0,
-                                         failed=failed, ran=ran)  # fmt: skip
+                                         failed=failed, ran=ran, samples=kept)  # fmt: skip
         if not vals:
             return {**out, "status": "skipped", "reason": f"{name}: no run finished ({failed})"}
-        scored[name] = (vals, tests, ran)
+        scored[name] = {"tests": tests, "samples": kept,
+                        "runs": {"run": ran, "split": [i % len(folds) for i in ran]}}  # fmt: skip
         out[name] = {"family": cfg["family"], "params": cfg.get("params"), "runs": len(vals),
                      "seconds": round(secs, 1), "val": _stat([{"s": v} for v in vals], "s"),
                      "test": {k: _stat(tests, k) for k in COMPARE_KEYS}}  # fmt: skip
-    (_vd, td, rd), (_vb, tb, rb) = scored["diffusion"], scored["baseline"]
-    td_by = dict(zip(rd, td, strict=True))
-    tb_by = dict(zip(rb, tb, strict=True))
-    common = [i for i in rd if i in tb_by]
+    td_by, tb_by = (dict(zip(scored[k]["runs"]["run"], scored[k]["tests"], strict=True))
+                    for k in ("diffusion", "baseline"))  # fmt: skip
+    common = [i for i in td_by if i in tb_by]
     n = len(common)
     n_val, n_test = len(folds[0]["yva"]), len(folds[0]["yte"])
     d_val, d_test = out["diffusion"]["val"], out["diffusion"]["test"]["psnr"]
     b_val, b_test = out["baseline"]["val"], out["baseline"]["test"]["psnr"]
-    nv = max(d_val["std"], b_val["std"], sampling_noise(b_val["mean"], "psnr", n_val))
-    nt = max(d_test["std"], b_test["std"], sampling_noise(b_test["mean"], "psnr", n_test))
     dv, dt = d_val["mean"] - b_val["mean"], d_test["mean"] - b_test["mean"]
+    pair = {sp: paired.between(scored["diffusion"], scored["baseline"], sp) for sp in ("va", "te")}
+
+    def noise_of(sp, margin, a, b, size):
+        if pair[sp] is None or pair[sp]["low"] is None:  # the error of one score stands in
+            return max(a["std"], b["std"], sampling_noise(b["mean"], "psnr", size))
+        return paired.noise(margin, max(a["std"], b["std"]), pair[sp])
+
+    nv = noise_of("va", dv, d_val, b_val, n_val)
+    nt = noise_of("te", dt, d_test, b_test, n_test)
+    few = [p for p in pair.values() if p is not None and not p["reliable"]]
     from . import stats
 
-    out.update(runs=n, psnr_val_diff=round(dv, 4), psnr_test_diff=round(dt, 4),
+    out.update(paired={"val": paired.tidy(pair["va"]), "test": paired.tidy(pair["te"])}, runs=n, psnr_val_diff=round(dv, 4), psnr_test_diff=round(dt, 4),
                noise_val=round(nv, 4), noise_test=round(nt, 4),
                sam_test_diff=round(out["diffusion"]["test"]["sam"]["mean"] - out["baseline"]["test"]["sam"]["mean"], 4),
                paired_test_psnr=stats.paired([td_by[i]["psnr"] for i in common], [tb_by[i]["psnr"] for i in common]))  # fmt: skip
@@ -921,6 +968,10 @@ def compare_diffusion(results, trace, folds, build_fn, deadline, runs=3, cache=N
         verdict = "indicative only: fewer than 3 runs"
     elif not math.isfinite(dv + dt):
         verdict = "not reliable: a score is not finite"
+    elif few:
+        verdict = (
+            f"not reliable: only {min(p['units'] for p in few)} independent samples in a split"
+        )
     elif dv > nv and dt > nt:
         verdict = "diffusion better"
     elif dv < -nv and dt < -nt:
@@ -934,19 +985,30 @@ def compare_diffusion(results, trace, folds, build_fn, deadline, runs=3, cache=N
     return out
 
 
+def told_apart(q, r) -> bool:
+    """Can the validation scores of two results of the same epoch count be told apart?
+
+    Both conditions of the verdict: the gap is larger than the spread over the runs (the larger of the
+    two), and 0 is outside the paired interval over the validation samples (dlnet/paired.py). With one
+    run the spread over the runs is unknown; the sampling error of one score stands in for it, as in
+    `val_noise`. Without a record that stand-in decides alone, as before v2.20."""
+    gap, res = abs(_score(q) - _score(r)), paired.between(q, r, "va")
+    single = min(q.get("n_seeds", 1), r.get("n_seeds", 1)) < 2
+    key = "val_noise" if res is None or single else "val_std"
+    beyond = gap > max(q.get(key, q["val_std"]), r.get(key, r["val_std"]), 1e-9)
+    return beyond and (res is None or paired.side(res) in ("better", "worse"))
+
+
 def assign_groups(results, ordered=False):
     """Mark 'indistinguishable' groups: neighbours (in ranking order) of the same epoch count whose
-    validation scores differ by less than the larger noise (val_noise: seed/split std, or the
-    validation sampling error when there is one run). `ordered=False` sorts by epochs then val."""
+    validation scores cannot be told apart (`told_apart`). `ordered=False` sorts by epochs then val."""
     if not ordered:
         results[:] = final_order(results)
     g = 0
     for i, r in enumerate(results):
         if i:
             q = results[i - 1]
-            noise = max(q.get("val_noise", q["val_std"]), r.get("val_noise", r["val_std"]), 1e-9)
-            if q["epochs"] != r["epochs"] or abs(_score(q) - _score(r)) > noise:
-                g += 1
+            g += q["epochs"] != r["epochs"] or told_apart(q, r)
         r["group"] = g
     return results
 

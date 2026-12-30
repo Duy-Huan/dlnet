@@ -72,6 +72,25 @@ function failedCard(run, log, name) {
       run.command ? h("a", { class: "btn primary", href: restartHref(name) }, t("run.failed.again")) : null));
 }
 
+/** A paired comparison in words: the difference, its interval and on how many samples it was better. */
+export function pairedText(p) {
+  if (!p || p.low === null || p.low === undefined) return "";
+  const s = (x) => (x >= 0 ? "+" : "") + fmt(x, 4);
+  const parts = [t("run.pair.diff", { d: s(p.diff), l: s(p.low), h: s(p.high) })];
+  if (typeof p.better_on === "number") parts.push(t("run.pair.on", { b: p.better_on, n: p.samples, w: p.worse_on }));
+  if (!p.reliable) parts.push(t("run.pair.few", { u: p.units }));
+  return parts.join("; ");
+}
+
+/** The paired comparisons of the verdict: validation against the best reference, test against every one. */
+function pairedList(v) {
+  const p = (v || {}).paired;
+  if (!p) return null;
+  const line = (head, x) => h("li", {}, head, " ", h("span", { class: "num" }, pairedText(x)));
+  return h("ul", { class: "plain mini" }, line(t("run.pair.val", { ref: p.val.reference }), p.val),
+    p.test.map((x) => line(t("run.pair.test", { ref: x.reference }), x)));
+}
+
 /** The gap of ranks 2-3 to #1 against the noise (from leaderboard.json), plus what the explain tool says. */
 function whyCard(b, ex) {
   const rows = b.top_k;
@@ -83,7 +102,8 @@ function whyCard(b, ex) {
     const same = r.group === top.group;
     return h("li", {}, h("span", { class: "mono" }, "#" + r.rank + " " + r.name), " ",
       t("run.why.gap", { g: fmt(gap, 4), n: fmt(noise, 4) }), " ",
-      h("span", { class: same ? "tag warn-tag" : "tag ok-tag" }, same ? t("run.why.same") : t("run.why.clear")));
+      h("span", { class: same ? "tag warn-tag" : "tag ok-tag" }, same ? t("run.why.same") : t("run.why.clear")),
+      r.vs_top1 ? h("span", { class: "sub" }, pairedText(r.vs_top1)) : null);
   });
   const kids = [h("h2", {}, t("run.why.title"))];
   if (ex && ex.statements && ex.statements[0]) kids.push(h("p", {}, ex.statements[0]));
@@ -95,6 +115,8 @@ function whyCard(b, ex) {
   if (v) {
     kids.push(h("p", { class: v.beats_reference ? "good" : "warn" }, v.beats_reference ? t("run.beats") : t("run.not_beats"),
       " ", t("run.why.margin", { m: fmt(v.val_margin, 4), n: fmt(v.val_noise, 4), ref: v.best_reference || "?" })));
+    const list = pairedList(v);
+    if (list) kids.push(list);
   }
   if (top.n_runs === 1) kids.push(h("p", { class: "hint" }, t("run.single")));
   return h("section", { class: "card why" }, kids);

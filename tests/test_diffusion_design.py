@@ -220,6 +220,7 @@ def _fake_runs(psnr_d, psnr_b, sam_d=1.0, sam_b=1.0):
         run_cost=0.0,
         failed=None,
         ran=None,
+        samples=None,
     ):
         scores, sam = (psnr_d, sam_d) if cfg.get("diffusion") else (psnr_b, sam_b)
         if ran is not None:
