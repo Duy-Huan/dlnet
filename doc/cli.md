@@ -519,7 +519,7 @@ your own network (a plain PyTorch file) against the baselines of a run: same spl
 |---|---|---|---|
 | `action` |  | `run` | run (default) = train and compare, resumable; check = the preflight only; show \| export \| cancel NAME; list; suite = many scenes and conditions in one table, from a file (one of: run, check, show, export, cancel, list, suite) |
 | `name` |  |  | show \| export \| cancel: the benchmark name; suite: check (read all, estimate the time, train nothing) \| run (resumable) \| show \| export \| list |
-| `suite` |  |  | suite check \| run: the suite file (.yaml or .json); suite show \| export: the name of the suite |
+| `suite` |  |  | suite check \| run: the suite file (.yaml or .json); suite show \| export: the name of the suite, or its file |
 | `--workspace` |  | `.` | the workspace folder (default: $DLNET_WORKSPACE, else the current folder) |
 | `--json` |  |  | print JSON (for scripts and AI) |
 | `--template` |  |  | print a working network file for this data kind (and the interface it follows), then stop; with `suite`: print a commented suite file (hsi-sr or hsi) (one of: tabular, image, hsi, series, hsi-sr) |

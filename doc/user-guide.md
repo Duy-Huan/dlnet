@@ -1119,7 +1119,7 @@ dlnet benchmark --template hsi-sr > models/mymodel.py            # a working net
 dlnet benchmark suite --template hsi-sr > sr-suite.yaml          # a working suite file; edit it (hsi: classification)
 dlnet benchmark suite check sr-suite.yaml     # reads every scene, a few steps of every network, the time it will take
 dlnet benchmark suite run sr-suite.yaml       # trains; Ctrl+C or a power cut, and the same command goes on
-dlnet benchmark suite show sr-suite           # the report so far
+dlnet benchmark suite show sr-suite           # the report so far (sr-suite.yaml works too)
 dlnet benchmark suite export sr-suite --tables scene     # benchmarks/sr-suite/export/
 ```
 

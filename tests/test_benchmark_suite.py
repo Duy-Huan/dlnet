@@ -229,6 +229,9 @@ def test_a_suite_runs_stops_goes_on_and_equals_the_single_benchmarks(make, monke
     ws = ["--workspace", str(s.root)]
     assert cli.main(["benchmark", "suite", "show", "tiny", *ws]) == 0
     assert "# Benchmark suite tiny: 2 scene(s) x 2 condition(s)" in capsys.readouterr().out
+    # by the file that `suite run` was given
+    assert cli.main(["benchmark", "suite", "show", file, *ws]) == 0
+    assert "# Benchmark suite tiny: 2 scene(s) x 2 condition(s)" in capsys.readouterr().out
     assert cli.main(["benchmark", "suite", "export", "tiny", "--tables", "scene", *ws]) == 0
     assert "suite.tex" in capsys.readouterr().out
     assert cli.main(["benchmark", "suite", "list", *ws]) == 0

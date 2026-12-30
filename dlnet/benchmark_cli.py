@@ -39,7 +39,7 @@ def add_parser(sub):
     p.add_argument("name", nargs="?", help="show | export | cancel: the benchmark name; suite: check (read all, estimate the time, "
                    "train nothing) | run (resumable) | show | export | list")  # fmt: skip
     p.add_argument("suite", nargs="?", metavar="SUITE", help="suite check | run: the suite file (.yaml or .json); suite show | export: "
-                   "the name of the suite")  # fmt: skip
+                   "the name of the suite, or its file")  # fmt: skip
     p.add_argument("--workspace", default=workspace_default(), help=WORKSPACE_HELP)
     p.add_argument("--json", action="store_true", help="print JSON (for scripts and AI)")
     p.add_argument("--template", choices=benchmark_model.KINDS,
@@ -159,8 +159,9 @@ def _suite(args, bs: benchmark.Benchmarks) -> int:
         except KeyboardInterrupt:
             print("stopped; run the same command again to go on", file=sys.stderr)
             return 130
-    else:
-        g = suites.get(args.suite)
+    else:  # by its name, or by the file that `suite run` was given
+        by_file = args.suite.lower().endswith((".yaml", ".yml", ".json"))
+        g = suites.get(suites.load(args.suite)["name"] if by_file else args.suite)
     files = suites.export(g["id"], args.tables) if act != "show" else {"folder": None, "files": []}
     if act == "export":
         _out(args, files, "\n".join(files["files"]))
