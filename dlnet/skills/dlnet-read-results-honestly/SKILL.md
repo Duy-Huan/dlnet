@@ -18,7 +18,7 @@ Source: `dlnet_leaderboard` (run), `dlnet_compare` (packages side by side), `dln
 
 ## Known limitations of 2.6.0 (fixed in 2.6.1, check `dlnet info` for the version)
 
-- **UX-003, hyperspectral patch models.** With `--plugin hsi` the default split is still by pixel (`--split pixel`), so neighbouring pixels sit in train and test: the verdict is computed with spatial leakage and the leaderboard warns. Re-run with `--split block` before claiming anything.
+- **UX-003, hyperspectral patch models.** With `--plugin hsi` the default split is still by pixel (`--split pixel`), so neighbouring pixels sit in train and test: the verdict is computed with spatial leakage and the leaderboard warns. Re-run with `--split disjoint` (since 2.20.0 the default) before claiming anything.
 - **UX-005, one run.** With `runs = 1` the `±` is only the validation sampling error and can be several times smaller than the gap between seeds on a cheap budget. A "clearly beats" verdict at a small budget is indicative only: repeat with more seeds (`--cv-splits`, another `--seed`) or a larger budget before relying on it.
 
 ## What to say

@@ -781,8 +781,13 @@ propose Top-K deep learning baselines for a dataset
 | `--gt` |  |  | [hsi] ground-truth file (omit if inside --data) |
 | `--cube-key` |  |  | [hsi] array name of the cube |
 | `--gt-key` |  |  | [hsi] array name of the ground truth |
-| `--split` |  | `auto` | [hsi] split mode (auto: block when --patch > 1, else pixel) (one of: auto, pixel, block) |
-| `--frac` |  |  | [hsi] train,val,test fractions, e.g. 0.1,0.1,0.8 |
+| `--split` |  | `auto` | [hsi] how labelled pixels are divided. disjoint: every class in training, validation and test, and no two parts share an input pixel (honest on new ground); pixel: at random, as many papers do (optimistic when --patch > 1); block: whole square blocks (auto: disjoint when --patch > 1, else pixel) (one of: auto, disjoint, pixel, block) |
+| `--frac` |  |  | [hsi] train,val,test fractions, e.g. 0.1,0.1,0.8 (default: disjoint 0.25,0.15,0.6; pixel 0.1,0.1,0.8; block 0.25,0.1,0.65) |
+| `--train-per-class` |  |  | [hsi] N training pixels of every class instead of --frac, as most papers report; the rest is test (disjoint, pixel). A small class gives at most half of its pixels |
+| `--val-per-class` |  |  | [hsi] M validation pixels of every class, to pick the network (default: as many as --train-per-class; with --split-file: a fifth of the training pixels) |
+| `--small-classes` |  | `keep-train` | [hsi] --split disjoint: a class that is too small to be in all three parts without shared pixels is only trained on (keep-train), or left out of the problem (drop) (one of: keep-train, drop) |
+| `--split-file` |  |  | [hsi] use fixed training and test pixels: a .mat or .npz with the maps `train` and `test` (and `val`), or two files train.mat,test.mat; class number per pixel, 0 = not used |
+| `--save-split` |  |  | [hsi] write the pixels of every part to a .npz or .mat that --split-file reads |
 | `--patch` |  | `9` | [hsi] odd patch size |
 | `--pca` |  | `30` | [hsi] spectral components (0 = keep all bands) |
 | `--block-size` |  | `16` | [hsi] block size for --split block |
@@ -877,8 +882,13 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--gt` |  |  | [hsi] ground-truth file (omit if inside --data) |
 | `--cube-key` |  |  | [hsi] array name of the cube |
 | `--gt-key` |  |  | [hsi] array name of the ground truth |
-| `--split` |  | `auto` | [hsi] split mode (auto: block when --patch > 1, else pixel) (one of: auto, pixel, block) |
-| `--frac` |  |  | [hsi] train,val,test fractions, e.g. 0.1,0.1,0.8 |
+| `--split` |  | `auto` | [hsi] how labelled pixels are divided. disjoint: every class in training, validation and test, and no two parts share an input pixel (honest on new ground); pixel: at random, as many papers do (optimistic when --patch > 1); block: whole square blocks (auto: disjoint when --patch > 1, else pixel) (one of: auto, disjoint, pixel, block) |
+| `--frac` |  |  | [hsi] train,val,test fractions, e.g. 0.1,0.1,0.8 (default: disjoint 0.25,0.15,0.6; pixel 0.1,0.1,0.8; block 0.25,0.1,0.65) |
+| `--train-per-class` |  |  | [hsi] N training pixels of every class instead of --frac, as most papers report; the rest is test (disjoint, pixel). A small class gives at most half of its pixels |
+| `--val-per-class` |  |  | [hsi] M validation pixels of every class, to pick the network (default: as many as --train-per-class; with --split-file: a fifth of the training pixels) |
+| `--small-classes` |  | `keep-train` | [hsi] --split disjoint: a class that is too small to be in all three parts without shared pixels is only trained on (keep-train), or left out of the problem (drop) (one of: keep-train, drop) |
+| `--split-file` |  |  | [hsi] use fixed training and test pixels: a .mat or .npz with the maps `train` and `test` (and `val`), or two files train.mat,test.mat; class number per pixel, 0 = not used |
+| `--save-split` |  |  | [hsi] write the pixels of every part to a .npz or .mat that --split-file reads |
 | `--patch` |  | `9` | [hsi] odd patch size |
 | `--pca` |  | `30` | [hsi] spectral components (0 = keep all bands) |
 | `--block-size` |  | `16` | [hsi] block size for --split block |

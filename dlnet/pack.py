@@ -699,6 +699,7 @@ def _replay(board: dict, values: dict) -> dict:
             ("papers", "paper cards were trained"),
             ("msi_response", "a response file was used"),
             ("wavelengths", "a wavelength file was used"),
+            ("split_file", "a split file was used"),
         ):
             sensor = key == "msi_response" and values.get(key) in SR_SENSORS  # a name, not a file
             if values.get(key) and not sensor:

@@ -108,7 +108,7 @@ dlnet doctor --json                                # installation checks for scr
 dlnet design -d data.csv -t label -b 5m -k 3        # short flags; --json prints the result on stdout, logs go to stderr
 
 # hyperspectral (.mat / .npz / .npy; a MATLAB 7.3 file: save it with '-v7')
-dlnet design --data cube.mat --gt gt.mat --split block --patch 9 --pca 30 --budget 10m --topk 3
+dlnet design --data cube.mat --gt gt.mat --patch 9 --pca 30 --budget 10m --topk 3
 
 # images (.npz: X (N,H,W[,C]), y) and time series (.npz: X (N,T[,C]), y)
 dlnet design --data images.npz --budget 10m --topk 3          # y (N,): classification
@@ -127,7 +127,7 @@ dlnet unfold --data problem.npz --layers 4,8,16 --epochs 100
 ```
 Every baseline comes with hyperparameters (lr, weight decay, batch, epochs, schedule) under `hyperparameters` in `config.yaml`/`leaderboard.json`, estimated with an LR range test + gradient noise scale and accepted only when better than the version found by the search.
 Integer labels that are consecutive class codes (0..K-1) in an image/series file are taken as classification even if K > 20; when unsure DLNet prints a warning, and you can force it with `--task`. Candidates are built one at a time, and a candidate that cannot be built (out of memory) is dropped instead of breaking the run.
-`--cv-splits K`: ranks the finalists on K different data splits (HSI uses 3 block splits by default), so that +/- std includes the variation from the split. The splits share one held-out test set, so no test row is used to select a model. A model that ran on fewer splits when the budget ended is ranked, and compared with the classical baselines, on the same splits.
+`--cv-splits K`: ranks the finalists on K different data splits (HSI uses 3 by default), so that +/- std includes the variation from the split. The splits share one held-out test set, so no test row is used to select a model. A model that ran on fewer splits when the budget ended is ranked, and compared with the classical baselines, on the same splits.
 `leaderboard.md` also has a correlation table for the zero-cost proxies (for reference only, they do not drop candidates). Re-running the same command on the same data reuses the trainings that are already done (`--no-cache` turns this off). A model ranked on a short search is marked "ranked at N epochs, not trained to full budget". `--final-share 0.3` retrains the Top-K with the full recipe from a reserved part of the budget (informational; the ranking is unchanged). It helps only when the reserved share per model is well above the search epochs (about 480 epochs of budget or more); at `--budget 60ep` it did not help (`qa/reports/2.7.0/final-share/`).
 
 Every output folder has `baselines.ipynb` (Jupyter / Google Colab: environment setup, data, block diagram, train each baseline, comparison, reload) and every package has `architecture.svg` (paper-style block diagram); for an old folder: `dlnet notebook <out> --data <file>`. `dlnet paper import` generates a draft card from the original code (torch.fx); `dlnet design --papers papers/` trains the networks from papers on the same data, with the same protocol as top-1, and adds a comparison table (number reported by the paper / shared protocol / authors' recipe). **Networks from papers**: write a published network as a YAML card in `papers/` (one line `{id, from, module, args}` per block), and `dlnet paper check|build|verify` rebuilds it as a baseline and measures its fidelity to the authors' original code (A/B/C; see doc/user-guide.md). `predict.py --export model.pt2` saves the `torch.export` graph (graph and weights only). The `model.py` of each package is the generated network itself, written in pure PyTorch (only `import torch`, no DLNet dependency): copying just that file into a notebook works (`from model import build_model`). Old packages: `dlnet standalone <package>`.
@@ -136,9 +136,11 @@ Results: `dlnet_out/leaderboard.md` and `dlnet_out/top1_*/ ...` (every package i
 `config.yaml`, `report.md`, `tests/`). Fully train a package: `python train.py -h`.
 
 ## Notes on HSI evaluation
-- `--split auto` (the default): `block` when `--patch` > 1, else `pixel`.
-- `--split pixel`: few-shot split by pixel, but the train/test patches overlap so OA is usually inflated; with `--patch` > 1 the leaderboard marks the split as leaky and declares no win.
-- `--split block`: split by non-overlapping blocks, dropping pixels whose patch touches another split's region. The numbers are more honest. If the requested block puts some classes only in validation/test (small scenes), smaller blocks are tried (never below patch + 2) so every class is in train; if fewer than two classes can reach train, the run stops with `E-DATA-UNUSABLE` and says what to change. The block size used is stored in `config.yaml`.
+- `--split auto` (the default): `disjoint` when `--patch` > 1, else `pixel`.
+- `--split disjoint` (v2.20.0): compact groups of pixels per class; every class with room for it is in training, validation and test, and no two parts share an input pixel (their pixels are at least one patch apart). Classes that are too small for the patch are named with the reason (`--small-classes keep-train|drop`).
+- `--split pixel`: random split by pixel, the protocol of most papers; the train/test patches overlap so OA is usually inflated; with `--patch` > 1 the leaderboard marks the split as leaky (measured share of overlapping test patches) and declares no win.
+- `--train-per-class N --val-per-class M`: pixels per class instead of fractions. `--split-file FILE`: the train and test maps of a benchmark (GRSS Houston, fixed Pavia University). `--save-split FILE` writes the split that was used, for other tools and runs.
+- `--split block`: the default before v2.20.0: whole square blocks, pixels whose patch touches another split's region dropped. It can leave classes without training pixels, and with several splits it cannot declare a win (use `--cv-splits 1`).
 - The ranking is only an estimate from a small budget; ranks in the same `group` may swap after full training.
 
 ## Development

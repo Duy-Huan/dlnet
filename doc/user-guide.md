@@ -109,9 +109,52 @@ python -m dlnet design --data series.npz --budget 10m
 python -m dlnet design --data graphs.npz --budget 10m
 python -m dlnet design --data interactions.npz --budget 10m
 
-# hyperspectral: split by block to avoid spatial leakage
-python -m dlnet design --data cube.mat --gt gt.mat --split block --patch 9 --pca 30 --budget 10m
+# hyperspectral: by default no two parts of the split share an input pixel
+python -m dlnet design --data cube.mat --gt gt.mat --patch 9 --pca 30 --budget 10m
 ```
+
+### Hyperspectral classification: which split for which claim (v2.20.0)
+
+A network that looks at a patch of 9 x 9 pixels sees the neighbours of a pixel too. When a test pixel lies less than 9 pixels from a training pixel, the two patches share input, and the score says more about memory than about new ground. DLNet measures that share for every split and writes it into the leaderboard.
+
+| You want to say | Use | Remember |
+|---|---|---|
+| "It works on ground it has not seen" | the default, `--split disjoint` | every class with enough room is in training, validation and test; pixels between the parts are left out; scores are lower than in most papers |
+| "Under the protocol of paper X" | `--split pixel --train-per-class N` | optimistic: the leaderboard says so and declares no win |
+| "Same number of labels, without the leak" | `--split disjoint --train-per-class N` | |
+| "On the official training and test pixels" | `--split-file split.mat` | validation is taken from the training pixels |
+
+```bash
+# honest on new ground, and keep the split for the other methods of the table
+dlnet design --data PaviaU.mat --gt PaviaU_gt.mat --patch 9 --budget 30m --save-split pavia_split.npz
+
+# like the papers: 50 random training pixels and 10 validation pixels of every class, the rest is test
+dlnet design --data Indian_pines_corrected.mat --gt Indian_pines_gt.mat --split pixel --train-per-class 50 --val-per-class 10 --patch 9 --budget 30m
+```
+
+- **Fractions or counts.** `--frac 0.25,0.15,0.6` (the default of `disjoint`) or `--train-per-class N` with `--val-per-class M` (default: M = N). With counts a small class gives at most half of its pixels for training and half of the rest for validation: the 20 pixels of Oats become 10 + 5 + 5. The shares of `disjoint` are targets: the test part gets what is left after the pixels between the parts are taken out.
+- **Classes that are too small.** A class needs three groups of at least 5 pixels that are a patch apart. If it has no room for that, a warning names it with its size. `--small-classes keep-train` (the default) trains on it, so a map can still show it, but no score covers it; `drop` takes it out of the problem. The default keeps it because the classes of the model are then always those of the ground truth. A smaller `--patch` needs less room.
+- **A split file** has two maps of the size of the ground truth, `train` and `test` (`TR` / `TE` also work), each pixel with its class number and 0 = not used; a map of 0 and 1 is fine too. Two files: `--split-file train.mat,test.mat`. The ground truth is needed as well; if you have only the maps: `numpy.save("gt.npy", numpy.maximum(train, test))`. A map `val` fixes the validation pixels. Without it DLNet takes a fifth of the training pixels of every class (or `--val-per-class M`) as one compact group and leaves out the training pixels that touch it; a class where that would cost more than half of its pixels gives none. If training and test overlap already, the validation pixels are drawn at random. The leaderboard says which of these happened.
+- **`--save-split FILE`** (`.npz` or `.mat`) writes the maps `train`, `val` and `test`. Reading them with `--split-file` gives the identical split.
+- **Several splits.** By default the finalists are ranked on three splits of `disjoint`; they share the test pixels and differ in training and validation. With `--split block` every split has its own test blocks, so no win can be declared: use `--cv-splits 1` with it, or `disjoint`.
+- **Pixels per class** are in `leaderboard.md` and `profile.json` (`class_pixels`). Look at the smallest test number before you quote AA: with 5 test pixels one pixel is 20 % of that class.
+
+Measured on the scenes of `examples/hsi` with `--patch 9`, seeds 0 to 4 (patch 5 and 13: `qa/reports/2.20.0/hsi-splits.md`):
+
+| scene (classes) | split | classes missing in train / val / test | too small for the patch | labelled pixels left out | validation pixels |
+|---|---|---|---|---|---|
+| Pavia University (9) | `disjoint` | 0 / 0 / 0 | - | 12 to 15 % | 6452 to 7282 |
+| Pavia University (9) | `block` | 0 / 0 to 2 / 0 | - | 46 to 57 % | 671 to 1825 |
+| Salinas (16) | `disjoint` | 0 / 0 / 0 | - | 22 to 25 % | 10138 to 10926 |
+| Salinas (16) | `block` | 0 / 2 to 6 / 0 | - | 38 to 55 % | 932 to 1660 |
+| Indian Pines (16) | `disjoint` | 0 / 4 / 4 | 1, 7, 9, 16 | 44 to 50 % | 792 to 1665 |
+| Indian Pines (16) | `block` | 3 to 5 / 6 to 10 / 2 to 4 | - | 46 to 55 % | 148 to 450 |
+| Botswana (14) | `disjoint` | 0 / 0 / 0 | - | 18 to 21 % | 520 to 581 |
+| Botswana (14) | `block` | 2 to 5 / 6 to 10 / 0 to 2 | - | 46 to 70 % | 72 to 163 |
+| KSC (13) | `disjoint` | 0 / 1 / 1 | 7 | 19 to 21 % | 978 to 1065 |
+| KSC (13) | `block` | 0 to 3 / 7 to 12 / 0 to 2 | - | 49 to 65 % | 11 to 126 |
+
+No validation or test patch shares a pixel with a training patch in either split. On Indian Pines the classes 1, 7, 9 and 16 have no room for three parts at patch 9; class 16 has room with `--patch 5`.
 
 **Hyperspectral image super-resolution (plugin `hsi_sr`, since v2.0).** Give it a **high-resolution** cube; DLNet creates the low-resolution input images itself with a known degradation (Wald protocol, the standard of HSI SR benchmarks), so every metric is measured against real pixels:
 
@@ -174,7 +217,7 @@ python -m dlnet design --data PaviaU.mat --plugin hsi_sr --task fusion --scale 8
 **Frequency-domain families for hyperspectral images** (FFT → a learned operation on the frequency spectrum → iFFT, `dlnet/zoo/ops_freq.py`): `gfnet2d` (GFNet, global 2-D filtering), `afno2d` (AFNO), `fno2d` (Fourier Neural Operator), `ffc2d` (Fast Fourier Convolution), `fcanet2d` (channel attention with DCT), `spec_fft2d` (Fourier coefficients of each pixel's spectrum, then a ResNet), `fourier_ss` (Fourier filtering along the spectral axis, then a spatial GFNet). These families are already in the HSI search space; the grammar (`--zoo`) also inserts the ops `gfnet_block`, `fno_block`, `afno_block`, `ffc_block`, `fca`, `spectral_gf` into the sampled architectures. The two families that work on the **spectral axis** (`spec_fft2d`, `fourier_ss`) only make physical sense when the band order is kept: use `--pca 0` (with PCA, the channel axis holds principal components, not wavelengths).
 
 ```bash
-python -m dlnet design --data cube.mat --gt gt.mat --split block --patch 9 --pca 0 --budget 20m
+python -m dlnet design --data cube.mat --gt gt.mat --patch 9 --pca 0 --budget 20m
 ```
 
 **New families of v1.0** (written from the official code, numerically compared with the original code; list of sources in `THIRD_PARTY.md`):
@@ -304,7 +347,7 @@ Candidates are built one at a time when their turn comes (since v1.0.2), so memo
 
 `leaderboard.md` contains:
 
-0. **Warnings** (if any): top-1 trained for few epochs, a model that ran only once, a Top-K mixing different epoch counts, candidates that failed/diverged and were dropped (`failed_candidates` in the JSON), HSI split by pixel (spatial leakage), unusual CSV columns. Read this section first.
+0. **Warnings** (if any): top-1 trained for few epochs, a model that ran only once, a Top-K mixing different epoch counts, candidates that failed/diverged and were dropped (`failed_candidates` in the JSON), an HSI split whose test patches share pixels with training patches (spatial leakage), unusual CSV columns. Read this section first.
 1. **Top-K table**: family, role, `group` (same number = indistinguishable within the noise), `epochs` (the number of epochs trained), `runs` (the number of runs: seed × split), parameters, MFLOPs, estimated VRAM, hyperparameters, validation (mean ± noise), test.
    - **The ranking only compares models with the same number of epochs**: a model with more epochs comes first; before ranking, DLNet tries to train the models with fewer epochs further to the same level if budget remains.
    - **Several splits** (`--cv-splits`): one split can be much easier than another. When the budget ends before every model ran on all of them, the order uses `val_adjusted`, the score each model would have over all splits, and the verdict reads the classical baselines on the splits top-1 ran on; the leaderboard says so.
@@ -605,7 +648,7 @@ Below `full` the file tools of **Claude Code** get the limits the DLNet tools al
 **Limits.** An answer may take up to 30 minutes (`DLNET_CHAT_TIMEOUT` seconds to change it). One message at a time per chat. The agent CLI must be on the same machine as `dlnet chat`; the official container image does not include them.
 ### DLNet skills for AI agents
 
-A skill is a short Markdown playbook (`SKILL.md`, with `name`, `description`, `triggers` and `tools` in its header) that tells an agent how to use DLNet well. Eleven ship with the package: `dlnet-quickstart`, `dlnet-design-workflow`, `dlnet-pick-data-and-plugin`, `dlnet-read-results-honestly`, `dlnet-compose-architecture`, `dlnet-train-export-predict`, `dlnet-hsi-super-resolution`, `dlnet-troubleshoot`, `dlnet-research-study`, `dlnet-toolbox`, `dlnet-research-project`.
+A skill is a short Markdown playbook (`SKILL.md`, with `name`, `description`, `triggers` and `tools` in its header) that tells an agent how to use DLNet well. Twelve ship with the package: `dlnet-quickstart`, `dlnet-design-workflow`, `dlnet-pick-data-and-plugin`, `dlnet-read-results-honestly`, `dlnet-compose-architecture`, `dlnet-train-export-predict`, `dlnet-hsi-super-resolution`, `dlnet-hsi-classification`, `dlnet-troubleshoot`, `dlnet-research-study`, `dlnet-toolbox`, `dlnet-research-project`.
 
 ```bash
 dlnet skills list [--json]                    # names and descriptions

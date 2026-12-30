@@ -23,14 +23,22 @@ from .cli_util import (
     parse_budget_mode,
 )
 
-REPLAY_SKIP = frozenset({"cmd", "out", "json", "func"})
-REPLAY_FILES = ("data", "gt", "meta_store", "extra_specs", "msi_response", "wavelengths")
+REPLAY_SKIP = frozenset({"cmd", "out", "json", "func", "save_split"})
+REPLAY_FILES = (
+    "data",
+    "gt",
+    "meta_store",
+    "extra_specs",
+    "msi_response",
+    "wavelengths",
+    "split_file",
+)
 
 
 def replay_of(args) -> dict:
     """The settings of this run as plain JSON (`leaderboard.json` -> `replay`): what `dlnet pack`
     needs to run the same design again. Files are named by their file name only (no folders of
-    this machine); `out` and `--json` are not part of a design."""
+    this machine); `out`, `--json` and `--save-split` are not part of a design."""
     import os
 
     values = {k: v for k, v in vars(args).items() if k not in REPLAY_SKIP}

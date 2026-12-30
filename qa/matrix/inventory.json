@@ -1196,6 +1196,15 @@
   "positional": false,
   "what": "option --rungs of `dlnet design`"
  },
+ "cli:design:--save-split": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --save-split of `dlnet design`"
+ },
  "cli:design:--scale": {
   "choices": null,
   "flag": false,
@@ -1256,9 +1265,22 @@
   "positional": false,
   "what": "option --seeds of `dlnet design`"
  },
+ "cli:design:--small-classes": {
+  "choices": [
+   "keep-train",
+   "drop"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --small-classes of `dlnet design`"
+ },
  "cli:design:--split": {
   "choices": [
    "auto",
+   "disjoint",
    "pixel",
    "block"
   ],
@@ -1268,6 +1290,15 @@
   "pos": null,
   "positional": false,
   "what": "option --split of `dlnet design`"
+ },
+ "cli:design:--split-file": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --split-file of `dlnet design`"
  },
  "cli:design:--sr-patch": {
   "choices": null,
@@ -1387,6 +1418,24 @@
   "pos": null,
   "positional": false,
   "what": "option --tournament of `dlnet design`"
+ },
+ "cli:design:--train-per-class": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --train-per-class of `dlnet design`"
+ },
+ "cli:design:--val-per-class": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --val-per-class of `dlnet design`"
  },
  "cli:design:--val-region": {
   "choices": null,
@@ -3900,6 +3949,15 @@
   "positional": false,
   "what": "option --save of `dlnet plan`"
  },
+ "cli:plan:--save-split": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --save-split of `dlnet plan`"
+ },
  "cli:plan:--scale": {
   "choices": null,
   "flag": false,
@@ -3960,9 +4018,22 @@
   "positional": false,
   "what": "option --seeds of `dlnet plan`"
  },
+ "cli:plan:--small-classes": {
+  "choices": [
+   "keep-train",
+   "drop"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --small-classes of `dlnet plan`"
+ },
  "cli:plan:--split": {
   "choices": [
    "auto",
+   "disjoint",
    "pixel",
    "block"
   ],
@@ -3972,6 +4043,15 @@
   "pos": null,
   "positional": false,
   "what": "option --split of `dlnet plan`"
+ },
+ "cli:plan:--split-file": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --split-file of `dlnet plan`"
  },
  "cli:plan:--sr-patch": {
   "choices": null,
@@ -4091,6 +4171,24 @@
   "pos": null,
   "positional": false,
   "what": "option --tournament of `dlnet plan`"
+ },
+ "cli:plan:--train-per-class": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --train-per-class of `dlnet plan`"
+ },
+ "cli:plan:--val-per-class": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --val-per-class of `dlnet plan`"
  },
  "cli:plan:--val-region": {
   "choices": null,
@@ -6105,13 +6203,17 @@
    "plugin",
    "region_place",
    "scale",
+   "small_classes",
    "split",
+   "split_file",
    "sr_patch",
    "sr_split",
    "sr_stride",
    "target",
    "task",
    "test_region",
+   "train_per_class",
+   "val_per_class",
    "val_region",
    "valid_max",
    "wavelengths",
@@ -6214,7 +6316,9 @@
    "scale",
    "seed",
    "seeds",
+   "small_classes",
    "split",
+   "split_file",
    "sr_patch",
    "sr_split",
    "sr_stride",
@@ -6223,6 +6327,8 @@
    "test_region",
    "threads",
    "topk",
+   "train_per_class",
+   "val_per_class",
    "val_region",
    "valid_max",
    "wait",
@@ -6505,7 +6611,9 @@
    "scale",
    "seed",
    "seeds",
+   "small_classes",
    "split",
+   "split_file",
    "sr_patch",
    "sr_split",
    "sr_stride",
@@ -6514,6 +6622,8 @@
    "test_region",
    "threads",
    "topk",
+   "train_per_class",
+   "val_per_class",
    "val_region",
    "valid_max",
    "wait",
@@ -6566,13 +6676,17 @@
    "plugin",
    "region_place",
    "scale",
+   "small_classes",
    "split",
+   "split_file",
    "sr_patch",
    "sr_split",
    "sr_stride",
    "target",
    "task",
    "test_region",
+   "train_per_class",
+   "val_per_class",
    "val_region",
    "valid_max",
    "wavelengths",

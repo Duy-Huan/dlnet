@@ -32,6 +32,7 @@ EXPECTED = {
     "dlnet-compose-architecture",
     "dlnet-train-export-predict",
     "dlnet-hsi-super-resolution",
+    "dlnet-hsi-classification",
     "dlnet-troubleshoot",
     "dlnet-research-study",
     "dlnet-toolbox",
@@ -221,6 +222,7 @@ def test_context_for_on_the_shipped_skills():
         "design a model for my CSV with a 10 minute budget": "dlnet-design-workflow",
         "is the verdict reliable, what does the noise mean": "dlnet-read-results-honestly",
         "hyperspectral super-resolution of a cube": "dlnet-hsi-super-resolution",
+        "50 train per class on Indian Pines without spatial leakage": "dlnet-hsi-classification",
         "I get an error, dlnet doctor says warn": "dlnet-troubleshoot",
         "write my own architecture as a zoo spec": "dlnet-compose-architecture",
         "which plugin reads my file format": "dlnet-pick-data-and-plugin",
@@ -316,7 +318,7 @@ def test_install_copies_marks_and_is_repeatable(tmp_path, capsys):
     dest = tmp_path / "skills"
     assert run_cli("install", "claude", "--dest", str(dest)) == 0
     out = capsys.readouterr().out
-    assert str(dest) in out and "11 skills" in out
+    assert str(dest) in out and "12 skills" in out
     for n in EXPECTED:
         f = dest / n / "SKILL.md"
         assert f.read_text(encoding="utf-8") == skills.get(n).text
@@ -367,7 +369,7 @@ def test_uninstall_removes_only_what_install_made(tmp_path, capsys):
     capsys.readouterr()
     assert run_cli("uninstall", "claude", "--dest", str(dest)) == 0
     out = capsys.readouterr().out
-    assert "10 skills" in out and "dlnet-troubleshoot" in out
+    assert "11 skills" in out and "dlnet-troubleshoot" in out
     assert (dest / "other" / "SKILL.md").read_text() == "keep"
     assert (dest / "dlnet-troubleshoot").is_dir() and not (dest / "dlnet-quickstart").exists()
     assert run_cli("uninstall", "claude", "--dest", str(tmp_path / "empty")) == 0

@@ -32,7 +32,7 @@ def test_hsi_cube_loading_split_and_no_pca(tmp_path, cube_gt):
         hsi_data.load_cube(str(f))
     np.savez(tmp_path / "one.npz", cube=cube, gt=gt)
     assert hsi_data.load_cube(str(tmp_path / "one.npz")).dtype == np.float32
-    with pytest.raises(ValueError, match="'pixel' or 'block'"):
+    with pytest.raises(ValueError, match="'pixel', 'disjoint', 'block' or 'file'"):
         hsi_data.make_split(gt, "random", 0, None, 5, 8)
     d = hsi_data.build(cube, gt, pca=0, patch=5)
     assert d["info"]["pca_energy_kept"] == 1.0
