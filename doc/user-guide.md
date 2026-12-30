@@ -253,17 +253,24 @@ python -m dlnet design --data PaviaU.mat --plugin hsi_sr --task fusion --scale 8
 python -m dlnet design --data PaviaU.mat --plugin hsi_sr --scale 4 --sr-base both --budget 30m
 ```
 
-`bicubic` (default) keeps every earlier result as it was; `back-projection` starts every network from it; `both` makes the start one more setting of each candidate, and validation decides. Measured with the `edsr` network, x4, 30 epochs, test PSNR of two seeds (measured with tiles restored alone, before regions were scored in one piece: compare the columns, not the values with a new run):
+`bicubic` (default) keeps every earlier result as it was; `back-projection` starts every network from it; `both` makes the start one more setting of each candidate, and validation decides. Measured as a suite ("Many scenes and conditions in one table") with the `edsr` network, x4, 60 epochs, on one GPU: PSNR of the test region, restored in one piece, mean of three seeds (standard deviation at most 0.03 dB):
 
-| scene, condition | bicubic start | back-projection start | back-projection alone |
-|---|---|---|---|
-| PaviaU, `bicubic` | 29.68 / 29.64 | 29.73 / 29.70 | 29.64 |
-| Salinas, `bicubic` | 45.63 / 45.65 | 45.78 / 45.77 | 45.83 |
-| KSC, `bicubic` | 21.16 / 21.19 | 21.38 / 21.39 | 21.40 |
-| PaviaU, `gauss` and 30 dB noise | 29.44 / 29.49 | 29.28 / 29.29 | 29.17 |
+| scene | condition | bicubic start | back-projection start | back-projection alone (iterations) | bicubic alone |
+|---|---|---|---|---|---|
+| PaviaU | `bicubic` | 29.96 | **30.04** | 29.94 (50) | 29.39 |
+| Salinas | `bicubic` | 45.97 | 46.07 | **46.08** (100) | 45.66 |
+| KSC | `bicubic` | 25.93 | 25.98 | **25.99** (100) | 25.65 |
+| Botswana | `bicubic` | 39.86 | **40.04** | 39.72 (50) | 39.40 |
+| Indian Pines | `bicubic` | 40.14 | 40.57 | **40.64** (8) | 40.16 |
+| PaviaU | `gauss`, 30 dB noise | **29.79** | 29.57 | 29.42 (3) | 28.54 |
+| Salinas | `gauss`, 30 dB noise | **44.99** | 43.52 | 43.50 (3) | 44.26 |
+| KSC | `gauss`, 30 dB noise | 25.86 | **25.91** | 25.88 (5) | 25.20 |
+| Botswana | `gauss`, 30 dB noise | **39.23** | 38.96 | 38.61 (1) | 38.59 |
+| Indian Pines | `gauss`, 30 dB noise | 37.29 | 37.29 | 37.19 (0) | 37.19 |
 
-- **When it helps**: without noise. The gains above are small (0.05 to 0.2 dB), and on Salinas and KSC the network still does not beat back-projection alone.
-- **When it hurts**: with noise. The iterations amplify it (in the last row the spectral angle rises from 5.5 to 6.2 degrees). DLNet says so when the data have `--noise-snr`; use `both` there.
+- **When it helps**: without noise. It was better than the bicubic start on all five scenes, by 0.05 to 0.43 dB. Back-projection alone stays hard to beat: on three of the five scenes no network passed it. Keep its row in your table.
+- **When it hurts**: with noise. The iterations amplify it: on three of the five scenes the network lost 0.2 to 1.5 dB, and the spectral angle rose (PaviaU from 5.3 to 6.1 degrees, Salinas from 2.4 to 3.6). DLNet says so when the data have `--noise-snr`; use `both` there. On Indian Pines validation chose 0 iterations, which is the bicubic start.
+- **What it does not show**: five scenes, one test region each. The test over scenes needs at least six, and Indian Pines has only 4 test blocks.
 - **Where you see it**: `-ibp` in the name of a network (`top1_edsr-ibp`), a line under the leaderboard and in `report.md` with the number of iterations, and the protocol lines of `profile.json`. The package holds the iterations and the blur in `config.yaml`; `train.py` and `predict.py` do not choose again.
 - **It needs a known blur**: refused for `--task fusion`, `--diffusion-steps`, denoising, deblurring and real pairs. It works the same for `--plugin image_restoration --task super_resolution`.
 - **Time**: the images of the training tiles are made once and kept in memory. On PaviaU x4 (400 training tiles, `edsr`, 4 CPU threads) that took 1 to 9 seconds, and an epoch then takes 1 to 1.3 times as long as before. Without that, 50 iterations made an epoch 6 to 11 times longer. Above 2 GB of images, and with noise that is new in every epoch (`image_restoration`), they are made in every step instead.
