@@ -3029,6 +3029,7 @@
     "cli:benchmark:--no-tune",
     "cli:benchmark:--run-name",
     "cli:benchmark:--seeds",
+    "cli:benchmark:--sr-base",
     "cli:benchmark:--tables",
     "cli:benchmark:--target",
     "cli:benchmark:--template",
@@ -3042,7 +3043,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_benchmark DONE ok=29 bad=0"
+    "stdout contains: CLI_benchmark DONE ok=30 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -3256,6 +3257,7 @@
     "cli:design:--small-classes",
     "cli:design:--split",
     "cli:design:--split-file",
+    "cli:design:--sr-base",
     "cli:design:--sr-patch",
     "cli:design:--sr-split",
     "cli:design:--sr-stride",
@@ -3281,7 +3283,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_design DONE ok=101 bad=0"
+    "stdout contains: CLI_design DONE ok=102 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -3299,7 +3301,7 @@
     "lib.py"
    ],
    "tier": "automated",
-   "timeout": 423,
+   "timeout": 426,
    "title": "`dlnet design`: help, every subcommand and option is accepted"
   },
   {
@@ -4114,6 +4116,7 @@
     "cli:plan:--small-classes",
     "cli:plan:--split",
     "cli:plan:--split-file",
+    "cli:plan:--sr-base",
     "cli:plan:--sr-patch",
     "cli:plan:--sr-split",
     "cli:plan:--sr-stride",
@@ -4139,7 +4142,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_plan DONE ok=102 bad=0"
+    "stdout contains: CLI_plan DONE ok=103 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -4157,7 +4160,7 @@
     "lib.py"
    ],
    "tier": "automated",
-   "timeout": 426,
+   "timeout": 429,
    "title": "`dlnet plan`: help, every subcommand and option is accepted"
   },
   {
