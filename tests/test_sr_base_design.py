@@ -18,11 +18,12 @@ from test_benchmark_suite import _doc, make, scenes  # noqa: F401  (fixtures)
 from test_hsi_sr_protocol import _file, args, scene
 from test_sr_base import network
 
-from dlnet import cli, export, plugins, sr_start, standalone
 from dlnet import benchmark_model as bm
 from dlnet import benchmark_suite_baselines as bsb
 from dlnet import benchmark_suite_spec as spec_
+from dlnet import cli, export, plugins, sr_start, standalone
 from dlnet import hsi_sr_data as D
+from dlnet.cli_util import CliError
 from dlnet.service import ServiceError
 from dlnet.zoo import core as zoo_core
 
@@ -334,3 +335,65 @@ def test_mcp_passes_the_start_to_a_benchmark(svc, monkeypatch):
     for action in ("start", "check"):
         svc.tool_benchmark({**a, "action": action}, None, None)
     assert seen == ["back-projection", "back-projection"]
+
+
+# --------------------------------------------------------------- the same steps without a subprocess
+
+
+def test_the_wrapper_makes_the_image_of_the_config(tmp_path, monkeypatch):
+    import inspect
+
+    from dlnet import benchmark_wrapper as bw
+
+    monkeypatch.setattr(bw, "HERE", tmp_path)
+    monkeypatch.setattr(bw, "_user", lambda: {"args": {}, "callable": "Net", "file": "n.py"})
+    monkeypatch.syspath_prepend(str(tmp_path))
+    base = {"kind": "back-projection", "steps": 2, "degradation": "gauss", "blur": {"sigma": 1.0}}
+
+    def given(arch, default=inspect.Parameter.empty):
+        (tmp_path / "config.yaml").write_text(json.dumps({"data": {"scale": 2}, "arch": arch}))
+
+        class Net:
+            def __init__(self, in_dim, out_dim, base=default):
+                pass
+
+        if default is inspect.Parameter.empty:
+            Net.__init__.__defaults__ = None
+        return bw._arguments(Net, 3, 3, (3, 8, 8))[1]
+
+    assert "base" not in given({"base": base}, None)  # not a package of super-resolution
+    (tmp_path / "sr_base.py").write_text(standalone.start_source())
+    x = torch.rand(2, 3, 8, 8)
+    try:
+        assert torch.equal(given({"base": base})["base"](x), zoo_core.start(base, "sr2")(x))
+        assert torch.equal(given({}, None)["base"](x), D.upsample(x, 2))
+        assert "base" not in given({"base": base}, 8)  # an argument of your own
+    finally:
+        sys.modules.pop("sr_base", None)
+
+
+def test_the_networks_of_a_condition_with_a_start_are_named(tmp_path):
+    from dlnet.benchmark_suite import Suites
+
+    p, d = prepared(tmp_path, sr_base="back-projection")
+    spec = {"baselines": [{"name": "a"}, {"name": "b", "base": "bicubic"}]}
+    about, lines = Suites._starts(spec, p, d)
+    assert about["base"]["steps"] == p.back_projection_steps(d)
+    assert lines[-1].startswith("Start of the networks: a, your networks that take `base` add")
+    assert lines[:-1] == d["conditions"]
+
+
+def test_a_blur_that_does_not_fit_the_tile_is_explained(tmp_path, monkeypatch):
+    p = plugins.get_plugin("hsi_sr")
+
+    def wide(self, data):
+        raise ValueError("the blur kernel is too wide")
+
+    monkeypatch.setattr(type(p), "back_projection_steps", wide)
+    with pytest.raises(CliError, match="hsi_sr: the blur kernel is too wide"):
+        prepared(tmp_path, sr_base="back-projection")
+
+
+def test_only_super_resolution_has_a_number_of_iterations():
+    with pytest.raises(NotImplementedError):
+        plugins.get_plugin("tabular").back_projection_steps({})

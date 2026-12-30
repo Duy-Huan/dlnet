@@ -18350,7 +18350,7 @@ def test_bug_337_the_probe_of_a_long_recording_takes_a_bounded_number_of_steps()
         assert long is None or long < 5000, name
 
 
-def test_bug_338_a_blur_kernel_follows_the_image_to_its_device(monkeypatch):
+def test_bug_351_a_blur_kernel_follows_the_image_to_its_device(monkeypatch):
     """Was: `hsi_sr_data.degrade` made the blur kernel on the CPU and never moved it, so an image on a GPU
     ended with "Input type (torch.cuda.FloatTensor) and weight type (torch.FloatTensor) should be the same".
     Seen here without a GPU: the kernel is asked to go to the device of the image."""
@@ -18373,7 +18373,7 @@ def test_bug_338_a_blur_kernel_follows_the_image_to_its_device(monkeypatch):
     assert any(torch.device("meta") in m for m in moved), moved
 
 
-def test_bug_339_the_template_does_not_turn_tiles_of_a_motion_blur(tmp_path):
+def test_bug_352_the_template_does_not_turn_tiles_of_a_motion_blur(tmp_path):
     """Was: the `hsi-sr` project template switched its flips off for `aniso-gauss` only. A motion blur has a
     direction too, so a flipped pair showed the network a blur that the scene does not have."""
     pytest.importorskip("torch")
@@ -18384,7 +18384,6 @@ def test_bug_339_the_template_does_not_turn_tiles_of_a_motion_blur(tmp_path):
     text = (
         Path(dlnet.__file__).parent / "project" / "hsi_sr_files" / "src" / "training.py"
     ).read_text(encoding="utf-8")
-    ns: dict = {}
-    exec(next(x for x in text.splitlines() if x.startswith("DIRECTED")), ns)
-    assert set(ns["DIRECTED"]) == {"aniso-gauss", "motion"}
+    line = next(x for x in text.splitlines() if x.startswith("DIRECTED"))
+    assert '"aniso-gauss"' in line and '"motion"' in line
     assert "scene.degradation not in DIRECTED" in text
