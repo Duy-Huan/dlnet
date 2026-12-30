@@ -198,6 +198,7 @@ pre.log { background: var(--sunken); border-radius: 8px; padding: 12px 16px; hei
 .list .item .meta { font-size: 12px; color: var(--muted); flex: none; }
 .list .item .two { display: flex; flex-direction: column; min-width: 0; }
 .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 20px; }
+.grid3 > .alert { grid-column: 1 / -1; }
 .kv .k { font-size: 12px; color: var(--muted); }
 .kv .v { font-weight: 500; overflow-wrap: anywhere; }
 .diagram { border: 1px solid var(--line); border-radius: 8px; background: #FFFFFF; padding: 12px; text-align: center; }
