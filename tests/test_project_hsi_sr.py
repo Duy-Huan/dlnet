@@ -248,6 +248,46 @@ def test_the_references_equal_those_of_dlnet(tmp_path, cube_file, load_pkg, chan
     assert refs["back_projection"]["iterations"] == ibp["iterations"]
 
 
+def test_a_network_that_starts_from_back_projection(tmp_path, cube_file, load_pkg):
+    """The iterations are those of the reference, the images are made once and turned with their tiles."""
+    root = Path(template.create_project("thesis", tmp_path / "w", template="hsi-sr",
+                                        data=cube_file, cube_key="cube", scale=2)["path"])  # fmt: skip
+    p = load_pkg(root, "thesis")
+    p.split.make_split(root, degrade="gauss")
+    data = {"dir": "data", "splits": "splits/splits.json", "scenes": ["my_scene"]}
+    s = p.data.load_scenes(root, {"data": data}, ("tr", "va"))["my_scene"]
+    ref = p.training.references(s, ("va",))["back_projection"]
+
+    def trainer(base, epochs, **train):
+        model = {"name": "small_edsr", "small_edsr": {"width": 8, "blocks": 1, "base": base}}
+        t = {"epochs": epochs, "batch_size": 16, "lr": 0.001, "loss": "l1", **train}
+        return p.training.Trainer(s, {"seed": 1, "model": model, "train": t}, torch.device("cpu"))
+
+    new = trainer("back_projection", 1)
+    assert int(new.model.start.steps) == ref["iterations"] > 0
+    assert np.array_equal(new.estimate("va"), ref["estimates"]["va"])  # untrained: the reference
+    seen, forward = [], new.model.forward
+    new.model.forward = lambda x, start=None: seen.append((x, start)) or forward(x, start)
+    new.epoch()
+    for x, start in seen:
+        assert (start - new.model.start(x)).abs().max() < 1e-4  # a turned tile, its turned image
+    assert trainer("bicubic", 1).starts is None
+    assert trainer("back_projection", 0).starts is None
+
+
+@pytest.mark.parametrize("blur", ["aniso-gauss", "motion"])
+def test_a_blur_with_a_direction_is_not_turned(tmp_path, cube_file, load_pkg, blur):
+    root = Path(template.create_project("thesis", tmp_path / "w", template="hsi-sr",
+                                        data=cube_file, cube_key="cube", scale=2)["path"])  # fmt: skip
+    p = load_pkg(root, "thesis")
+    p.split.make_split(root, degrade=blur)
+    data = {"dir": "data", "splits": "splits/splits.json", "scenes": ["my_scene"]}
+    s = p.data.load_scenes(root, {"data": data}, ("tr", "va"))["my_scene"]
+    cfg = {"seed": 1, "model": {"name": "small_edsr"},
+           "train": {"epochs": 1, "batch_size": 16, "lr": 0.001, "loss": "l1"}}  # fmt: skip
+    assert not p.training.Trainer(s, cfg, torch.device("cpu")).augment
+
+
 def test_the_test_region_never_reaches_training(tmp_path, cube_file, load_pkg):
     root = Path(template.create_project("thesis", tmp_path / "w", template="hsi-sr",
                                         data=cube_file, cube_key="cube", scale=2)["path"])  # fmt: skip

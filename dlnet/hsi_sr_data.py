@@ -355,8 +355,13 @@ def degrade(
     if mode == "bicubic":
         return F.interpolate(hr, scale_factor=1 / scale, mode="bicubic", align_corners=False,
                              antialias=True)  # fmt: skip
-    k = blur_kernel(mode, scale, **p, dtype=hr.dtype)
-    if (gap := (scale - p["size"]) // 2) > 0:  # a kernel smaller than the block
+    return filtered(hr, scale, blur_kernel(mode, scale, **p, dtype=hr.dtype))
+
+
+def filtered(hr: torch.Tensor, scale: int, k: torch.Tensor) -> torch.Tensor:
+    """`degrade` with a kernel of `blur_kernel` that is made already (on any device)."""
+    k, given = k.to(hr.device), len(k)
+    if (gap := (scale - given) // 2) > 0:  # a kernel smaller than the block
         k = F.pad(k, (gap, gap, gap, gap))
     bands, size = hr.shape[1], len(k)
     pad = (size - scale) // 2 if scale % 2 == 0 else size // 2

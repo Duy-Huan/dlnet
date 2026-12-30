@@ -246,6 +246,19 @@
   "positional": false,
   "what": "option --seeds of `dlnet benchmark`"
  },
+ "cli:benchmark:--sr-base": {
+  "choices": [
+   "bicubic",
+   "back-projection",
+   "both"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --sr-base of `dlnet benchmark`"
+ },
  "cli:benchmark:--tables": {
   "choices": [
    "metric",
@@ -1375,6 +1388,19 @@
   "pos": null,
   "positional": false,
   "what": "option --split-file of `dlnet design`"
+ },
+ "cli:design:--sr-base": {
+  "choices": [
+   "bicubic",
+   "back-projection",
+   "both"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --sr-base of `dlnet design`"
  },
  "cli:design:--sr-patch": {
   "choices": null,
@@ -4417,6 +4443,19 @@
   "positional": false,
   "what": "option --split-file of `dlnet plan`"
  },
+ "cli:plan:--sr-base": {
+  "choices": [
+   "bicubic",
+   "back-projection",
+   "both"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --sr-base of `dlnet plan`"
+ },
  "cli:plan:--sr-patch": {
   "choices": null,
   "flag": false,
@@ -6597,6 +6636,7 @@
    "model_arg",
    "name",
    "seeds",
+   "sr_base",
    "suite",
    "tables",
    "target",
@@ -6652,6 +6692,7 @@
    "small_classes",
    "split",
    "split_file",
+   "sr_base",
    "sr_patch",
    "sr_split",
    "sr_stride",
@@ -6768,6 +6809,7 @@
    "small_classes",
    "split",
    "split_file",
+   "sr_base",
    "sr_patch",
    "sr_split",
    "sr_stride",
@@ -7066,6 +7108,7 @@
    "small_classes",
    "split",
    "split_file",
+   "sr_base",
    "sr_patch",
    "sr_split",
    "sr_stride",
@@ -7134,6 +7177,7 @@
    "small_classes",
    "split",
    "split_file",
+   "sr_base",
    "sr_patch",
    "sr_split",
    "sr_stride",
@@ -7912,6 +7956,10 @@
  "ui:asset:js/router.js": {
   "group": "ui",
   "what": "dashboard script js/router.js loads"
+ },
+ "ui:asset:js/scores.js": {
+  "group": "ui",
+  "what": "dashboard script js/scores.js loads"
  },
  "ui:form:advise": {
   "group": "ui",

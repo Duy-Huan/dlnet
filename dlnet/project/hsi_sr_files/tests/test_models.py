@@ -11,9 +11,9 @@ from __PKG__.losses import LOSSES, build_loss
 from __PKG__.models import REGISTRY, build_model
 
 
-def make(name, scale=2, bands=5):
+def make(name, scale=2, bands=5, **options):
     low = lambda x: hsi_sr_data.degrade(x, scale, "gauss")
-    return build_model({"model": {"name": name}}, bands, scale, low)
+    return build_model({"model": {"name": name, name: options}}, bands, scale, low)
 
 
 @pytest.mark.parametrize("scale", [2, 3, 4])
@@ -42,6 +42,19 @@ def test_a_model_with_weights_learns(name):
 def test_the_network_starts_as_bicubic_interpolation():
     x = torch.rand(2, 5, 8, 8)
     assert torch.equal(make("small_edsr")(x), make("bicubic")(x))
+
+
+def test_the_network_can_start_as_back_projection():
+    y = torch.nn.functional.interpolate(torch.rand(3, 5, 8, 8), scale_factor=4, mode="bicubic")
+    ref, net = make("back_projection"), make("small_edsr", base="back_projection")
+    x = ref.low(y)
+    for model in (ref, net):
+        model.fit(x, lambda e: -float(((e - y) ** 2).mean()))
+    assert int(net.start.steps) == int(ref.steps) > 0
+    assert torch.equal(net(x), ref(x))
+    assert torch.equal(net(x, net.start(x)), net(x))  # an image made before
+    with pytest.raises(ValueError, match=r"base.*nope.*bicubic, back_projection"):
+        make("small_edsr", base="nope")
 
 
 def test_back_projection_chooses_its_steps_and_beats_bicubic_on_a_known_blur():

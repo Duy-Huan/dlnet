@@ -39,6 +39,7 @@ import time
 from pathlib import Path
 
 from . import novelty_form as nf
+from . import sr_start
 
 FORM = 2  # bump when the canonical form or the entry layout changes: every section is rebuilt
 DIR = "novelty"
@@ -691,7 +692,7 @@ def blocks_for_run(
     Called by `export`: the run folder does not exist yet, its siblings are `chosen`."""
     ws = workspace_of(out_dir)
     run = _rel(ws, Path(out_dir))
-    specs = [{"name": f"top{i}_{r['cfg']['family']}", "spec": r["cfg"].get("spec")}
+    specs = [{"name": f"top{i}_{sr_start.name(r['cfg'])}", "spec": r["cfg"].get("spec")}
              for i, r in enumerate(chosen, 1)]  # fmt: skip
     try:
         idx = get_index(ws, meta_store, papers)

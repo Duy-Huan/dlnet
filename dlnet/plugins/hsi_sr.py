@@ -14,7 +14,7 @@ from typing import ClassVar
 import numpy as np
 import torch
 
-from .. import diffusion, hsi_fusion_ref, hsi_sr_data, hsi_sr_ref, zoo
+from .. import diffusion, hsi_fusion_ref, hsi_sr_data, hsi_sr_ref, sr_start, zoo
 from ..cli_util import EXIT_DATA, CliError
 from ..core import samples_from, sr_metrics
 from ..zoo import families
@@ -231,6 +231,9 @@ class HSISuperResolutionPlugin(DomainPlugin):
                                  "found without this option")  # fmt: skip
         parser.add_argument("--keep-invalid", action="store_true",
                             help="[hsi_sr, image_restoration] take every number of the file as a measurement, as before 2.20.0")  # fmt: skip
+        parser.add_argument(
+            "--sr-base", default="bicubic", choices=sr_start.CHOICES, help=sr_start.HELP
+        )
         parser.add_argument("--diffusion-steps", type=int, default=0,
                             help="[hsi_sr] add conditional diffusion candidates (SR3 conditioning and noise schedule, "
                                  "x0-residual prediction) scored on DDIM samples "
@@ -263,6 +266,14 @@ class HSISuperResolutionPlugin(DomainPlugin):
     def prepare(self, args):
         key = getattr(args, "cube_key", None)
         fusion = getattr(args, "task", "auto") == "fusion"
+        steps = int(getattr(args, "diffusion_steps", 0) or 0)
+        start = getattr(args, "sr_base", None) or sr_start.BICUBIC
+        if start != sr_start.BICUBIC and fusion:
+            raise sr_start.refused(self.name, start, "needs --task super_resolution: a fusion network starts from the "
+                                   "upsampled cube next to the multispectral image")  # fmt: skip
+        if start != sr_start.BICUBIC and steps:
+            raise sr_start.refused(self.name, start, "does not go with --diffusion-steps: a diffusion network makes the "
+                                   "image from noise and starts from nothing else")  # fmt: skip
         try:
             cubes = hsi_sr_data.load(args.data, key, nan_ok=True)
             extra = self._response(args, cubes.shape[-1]) if fusion else {}
@@ -270,7 +281,6 @@ class HSISuperResolutionPlugin(DomainPlugin):
                                   degradation=args.degrade, **extra, **_protocol(args))  # fmt: skip
         except ValueError as e:
             raise CliError(f"hsi_sr: {e}", EXIT_DATA, error_id="E-DATA-UNUSABLE") from None
-        steps = int(getattr(args, "diffusion_steps", 0) or 0)
         if steps and fusion:
             raise CliError("hsi_sr: --diffusion-steps supports --task super_resolution only",
                            EXIT_DATA, error_id="E-DATA-UNUSABLE")  # fmt: skip
@@ -279,13 +289,20 @@ class HSISuperResolutionPlugin(DomainPlugin):
                            EXIT_DATA, error_id="E-DATA-UNUSABLE")  # fmt: skip
         d["diffusion_steps"] = steps
         d["keys"] = {"cube_key": key}
-        i = d["info"]
+        i, said = d["info"], []
+        warnings = [WARNINGS[i["split_by"]]] if i["split_by"] in WARNINGS else []
+        d["warnings"] = warnings
+        if start != sr_start.BICUBIC:
+            try:
+                n = self.back_projection_steps(d)
+            except ValueError as e:  # a kernel that is wider than a tile
+                raise CliError(f"hsi_sr: {e}", EXIT_DATA, error_id="E-DATA-UNUSABLE") from None
+            said = sr_start.attach(d, start, n, i["noise"]["lr_snr"] is not None)
         print(f"[hsi_sr] {'fusion with a ' + str(i['msi_bands']) + '-channel MSI, ' if fusion else ''}"
               f"{i['cubes']} cube(s) {i['cube_shape']}, x{i['scale']} ({i['degradation']}), tiles "
               f"{i['patch']} px, split by {i['split_by']}: train {i['n_train']} / val {i['n_val']} / test {i['n_test']}")  # fmt: skip
-        for line in d["protocol"]:
+        for line in (*d["protocol"], *said):
             print(f"[hsi_sr] {line}")
-        warnings = [WARNINGS[i["split_by"]]] if i["split_by"] in WARNINGS else []
         if i["invalid"]:
             warnings.append(f"{i['invalid']['text']}. They do not set the value scale, and tiles that would see one "
                                  "are left out.")  # fmt: skip
@@ -294,9 +311,27 @@ class HSISuperResolutionPlugin(DomainPlugin):
                 warnings.append(f"Most tiles of the test region or of training were left out (kept: {i['n_train']} training "
                                      f"patches, {i['n_test']} test tiles): the scores say little about this scene. Repair the "
                                      "invalid values or remove the bands that hold them, then run again.")  # fmt: skip
-        if warnings:
-            d["warnings"] = warnings
+        if not warnings:
+            del d["warnings"]
         return d
+
+    def _back_projection(self, data) -> dict:
+        """The row of iterative back-projection, computed once per data set."""
+        record = lambda sp, estimate: samples_from(data, sp, estimate)
+        return sr_start.row(
+            data, lambda: hsi_sr_ref.iterative_back_projection(data, sr_metrics, record)
+        )
+
+    def back_projection_steps(self, data) -> int:
+        return self._back_projection(data)["iterations"]
+
+    def with_start(self, cands, prof, seed):
+        return sr_start.with_start(cands, prof, seed)
+
+    def generate_zoo(self, data, prof, n, seed, presets=True, width=16):
+        return self.with_start(
+            super().generate_zoo(data, prof, n, seed, presets, width), prof, seed
+        )
 
     @staticmethod
     def _response(args, bands: int) -> dict:
@@ -351,6 +386,8 @@ class HSISuperResolutionPlugin(DomainPlugin):
         )
         if data.get("diffusion_steps"):
             p["diffusion_steps"] = data["diffusion_steps"]
+        if data.get("sr_base"):
+            p["sr_base"] = data["sr_base"]
         return p
 
     def generate(self, prof, n_per_family, seed):
@@ -367,12 +404,15 @@ class HSISuperResolutionPlugin(DomainPlugin):
                     cfg["msi"] = prof["msi_bands"]
                 for k, v in {**space[fam], **TRAIN}.items():
                     cfg[k] = v[int(rng.integers(len(v)))]
-                key = tuple(sorted(cfg.items()))
+                base = sr_start.draw(prof, rng)
+                key = (*sorted(cfg.items()), base is None)
                 if key in seen:
                     continue
                 seen.add(key)
                 families.complete(cfg, domain, prof["shape"], prof["n_classes"])
                 cfg["params"] = families.count_params(cfg)
+                if prof.get("sr_base"):
+                    cfg["base"] = base
                 if cfg["params"] <= prof["max_params"]:
                     cands.append(cfg)
         if prof.get("diffusion_steps"):
@@ -444,11 +484,7 @@ class HSISuperResolutionPlugin(DomainPlugin):
                 low["samples"][sp] = samples_from(data, sp, pred.numpy())
             out.append(low)
         else:
-            out.append(
-                hsi_sr_ref.iterative_back_projection(
-                    data, sr_metrics, lambda sp, estimate: samples_from(data, sp, estimate)
-                )
-            )
+            out.append(self._back_projection(data))
         out.sort(key=lambda r: -r["va"]["score"])
         return out
 
@@ -484,7 +520,7 @@ class HSISuperResolutionPlugin(DomainPlugin):
             "degradation": i["degradation"],
             **data["keys"],
             "protocol": data["options"],
-            "conditions": data["protocol"],
+            "conditions": data.get("conditions", data["protocol"]),
         }
         if i["task"] == "fusion":
             cfg.update(

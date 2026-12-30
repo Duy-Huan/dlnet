@@ -25,6 +25,7 @@ from pathlib import Path
 
 import torch
 
+from . import sr_start
 from .zoo import core
 from .zoo.ops_prim import MERGES
 
@@ -518,7 +519,12 @@ def _head(arch, kind, dims) -> Box:
                      f"{out} x {h} x {w}")  # fmt: skip
     if str(mode).startswith("sr"):
         r, (_, h, w) = int(mode[2:]), arch["input"]["dims"]
-        return block(f"conv 3x3 + pixel shuffle x{r}", "+ bicubic upsampling of the input", "head",
+        start = (
+            f"+ {sr_start.words(arch['base'])}"
+            if arch.get("base")
+            else "+ bicubic upsampling of the input"
+        )
+        return block(f"conv 3x3 + pixel shuffle x{r}", start, "head",
                      f"{out} x {h * r} x {w * r}")  # fmt: skip
     if mode == "ensemble":
         return block(

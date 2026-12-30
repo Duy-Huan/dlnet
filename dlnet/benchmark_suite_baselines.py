@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import export, jsonsafe, manifest
+from . import export, jsonsafe, manifest, sr_start
 from .benchmark_suite_spec import bad
 
 OWN = "DLNet's own recipe, no published network"
@@ -60,9 +60,9 @@ def settings(plugin: str, fusion: bool, rows: list) -> list[dict]:
         if not isinstance(given, dict) or given.get("family") not in table:
             what = given.get("family") if isinstance(given, dict) else raw
             raise bad(f"baselines: {what!r} is not one of {', '.join(table)} ({'fusion' if fusion else plugin})")  # fmt: skip
-        extra = sorted(set(given) - {"family", "name", *SIZES})
+        extra = sorted(set(given) - {"family", "name", "base", *SIZES})
         if extra:
-            raise bad(f"baseline {given['family']}: no setting {extra[0]!r}. It takes: name, {', '.join(SIZES)}")  # fmt: skip
+            raise bad(f"baseline {given['family']}: no setting {extra[0]!r}. It takes: name, base, {', '.join(SIZES)}")  # fmt: skip
         row = table[given["family"]]
         drop, wd = row[6:] or (0.0, 0.0)
         cfg = {"width": row[0], "depth": row[1], "lr": row[2], "batch": row[3], "wd": wd, "dropout": drop}  # fmt: skip
@@ -71,13 +71,39 @@ def settings(plugin: str, fusion: bool, rows: list) -> list[dict]:
                 cfg[k] = _size(given["family"], k, given[k])
         changed = sorted(k for k in SIZES if given.get(k) is not None)
         note = row[5] + (f"; {', '.join(changed)} set in the suite file" if changed else "")
-        out.append({"name": str(given.get("name") or given["family"]), "family": given["family"], **cfg,
-                    "source": row[4], "note": note.removeprefix("; ")})  # fmt: skip
+        base = _base(given, plugin, fusion)
+        if base:
+            note += f"; starts from {base['base']}"
+        tag = sr_start.TAG if base.get("base") == sr_start.BACK else ""
+        out.append({"name": str(given.get("name") or given["family"] + tag), "family": given["family"], **cfg,
+                    **base, "source": row[4], "note": note.removeprefix("; ")})  # fmt: skip
     names = [b["name"] for b in out]
     for n in names:
         if Path(n).name != n or names.count(n) > 1 or n in ("", ".", "..", "reference"):
             raise bad(f"baselines: the name {n!r} is used twice or cannot name a folder: give each entry its own `name`")  # fmt: skip
     return out
+
+
+def _base(given: dict, plugin: str, fusion: bool) -> dict:
+    """`{"base": ...}` of an entry that names the image its network starts from, else {} (that of the condition)."""
+    base, who = given.get("base"), f"baseline {given['family']}"
+    if base is None:
+        return {}
+    if base == sr_start.BOTH:
+        raise bad(f"{who}: {sr_start.NO_SEARCH}")
+    if base not in sr_start.CHOICES:
+        raise bad(f"{who}: base {base!r}: bicubic or back-projection")
+    if fusion or plugin != "hsi_sr":
+        raise bad(f"{who}: `base` is for super-resolution from one cube, not for {'fusion' if fusion else plugin}")  # fmt: skip
+    return {"base": base}
+
+
+def start(b: dict, plugin, data: dict) -> dict:
+    """The `base` of the config of a network: that of its entry, else that of the condition; {} is bicubic."""
+    asked = b.get("base") or (data.get("sr_base") or {}).get("choice")
+    if asked != sr_start.BACK:
+        return {}
+    return sr_start.base(data, plugin.back_projection_steps(data))
 
 
 def _size(family: str, key: str, value):
@@ -116,6 +142,8 @@ def config(b: dict, plugin: str, data: dict) -> dict:
 def write(out: Path, b: dict, plugin, data: dict, seed: int, epochs: int) -> None:
     """The package `out` of a baseline: the files of an exported design without its search results."""
     cfg = config(b, plugin.name, data)
+    if base := start(b, plugin, data):
+        cfg["base"] = base
     out.mkdir(parents=True)
     export._write_model_files(out, 1, cfg, plugin, data)
     r = {"cfg": cfg, "val_mean": None, "val_std": None, "epochs": None, "n_seeds": 0}

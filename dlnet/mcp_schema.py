@@ -34,6 +34,7 @@ SR_OPTIONS = (
     "msi_response",
     "wavelengths",
     "msi_noise_snr",
+    "sr_base",
 )  # fmt: skip  - options of hsi_sr and image_restoration that go to the command line as they are
 SR_SENSORS = (
     "ikonos3",
@@ -92,6 +93,9 @@ DATA_ARGS = {
     "msi_response": {**S, "description": "hsi_sr, task fusion: ikonos3 | ikonos4 | worldview2 | worldview3 (they need wavelengths), or a "
                      "file in the workspace with the matrix (channels x bands)"},
     "wavelengths": {**S, "description": "hsi_sr, task fusion: file in the workspace with the wavelength of every band in nm"},
+    "sr_base": {**S, "enum": ["bicubic", "back-projection", "both"], "description": "hsi_sr, image_restoration with task "
+                "super_resolution: the image a network starts from: bicubic (default), iterative back-projection with the known "
+                "blur (often better without noise, can be worse with noise), or both (validation decides)"},
     "msi_noise_snr": {**N, "description": "hsi_sr, task fusion: white noise on the multispectral image, SNR in dB"},
 }  # fmt: skip
 WAIT = {**N, "description": "seconds to wait for the job before returning its id instead of the result "
@@ -542,6 +546,8 @@ TOOLS = [
           "tune": {**B, "default": True, "description": "start: false = no search, each network keeps its recipe's rate"},
           "wd": {"type": "number"}, "batch": I,
           "name": {**S, "description": "start: benchmark name (default: made from the settings, so the same call goes on)"},
+          "sr_base": {**S, "enum": ["bicubic", "back-projection"], "description": "check, start: super-resolution: the image every "
+                      "network starts from (default: each baseline as designed, yours like the first one)"},
           "benchmark": {**S, "description": "show, export, cancel: the benchmark name"}}, [], RW),
     tool("dlnet_predict", "Predict with a trained baseline",
          "Run the package's predict.py on new data (same columns / shape as the training data, labels not "

@@ -882,6 +882,7 @@ PAIRED = ("hsi_sr", "restoration")  # the target is an image: flips and transpos
 
 # how often, and for how long at most, a training step is repeated to predict the time of an epoch
 PROBE_PASSES, PROBE_SECONDS = 5, 2.0
+START_BYTES = 2e9  # images a super-resolution network starts from: kept in memory up to this size
 
 
 class Trainer:
@@ -934,6 +935,10 @@ class Trainer:
             and kind in ("image", "segmentation", *PAIRED)
             and data.get("flips", True)
         )
+        # the module that makes the image a super-resolution network starts from (hsi_sr_ref.BackProjection)
+        self.start = next((m for m in model.modules() if getattr(m, "is_start", False)), None)
+        if self.start is not None and self.start.directed:
+            self.augment = False
         if self.augment and kind not in PAIRED:
             c, h, w = data["shape"][:3]
             self.shift = 0 if kind == "segmentation" else max(1, min(h, w) // 8)
@@ -985,6 +990,29 @@ class Trainer:
             )
             cache[key, str(self.device)] = t.to(self.device) if t.nbytes < free / 2 else t
         return cache[key, str(self.device)]
+
+    def _starts(self, split: str):
+        """What `self.start` makes of the tiles `X<split>`: iterations are slow (50 of them made an epoch 6
+        to 11 times longer), the tiles are always the same, so it is done once per data set. None without
+        such a module, for tiles that change (fresh noise) and above `START_BYTES`."""
+        X = self.data["X" + split]
+        if self.start is None or not isinstance(X, torch.Tensor):
+            return None
+        if 4 * self.data["y" + split].numel() > START_BYTES:
+            return None
+        kept = self.data.setdefault("_start_images", {})
+        key = split, self.start.steps, self.start.degradation
+        if key not in kept:
+            step = self.data.get("eval_batch", 1024)
+            made = [self.start.image(self.batch_of(X, torch.arange(i, min(i + step, len(X))))).cpu()
+                    for i in range(0, len(X), step)]  # fmt: skip
+            kept[key] = torch.cat(made)
+        return kept[key]
+
+    def _keep(self, xb, images) -> None:
+        """The network finds the image of the batch `xb` instead of computing it (`images` None: it computes)."""
+        if self.start is not None:
+            self.start.kept = None if images is None else (xb, images)
 
     def batch_of(self, t, idx):
         """Rows `idx` of `t` (a tensor or a lazy store) on the training device."""
@@ -1048,11 +1076,13 @@ class Trainer:
             if k not in dict(self.model.named_parameters())
         }
         self.model.train()
-        best, spent = float("inf"), 0.0
+        S, best, spent = self._starts("tr"), float("inf"), 0.0
         for _ in range(PROBE_PASSES):
             t0 = self._now()
+            xb = self.batch_of(X, idx)
+            self._keep(xb, None if S is None else self.batch_of(S, idx))
             with self._autocast():
-                loss = self._batch_loss(self.batch_of(X, idx), self.batch_of(y, idx))
+                loss = self._batch_loss(xb, self.batch_of(y, idx))
             loss.backward()
             sec = self._now() - t0
             self.opt.zero_grad(set_to_none=True)
@@ -1060,6 +1090,7 @@ class Trainer:
             spent += sec
             if settled or spent > PROBE_SECONDS:
                 break
+        self._keep(None, None)
         self.model.load_state_dict(buffers, strict=False)
         _set_rng(self, rng)
         return best * math.ceil(len(X) / self.batch)
@@ -1072,7 +1103,7 @@ class Trainer:
 
     def fit(self, epochs: int, scheduler=None):
         t0 = time.time()
-        X, y = self.split("Xtr"), self.split("ytr")
+        X, y, S = self.split("Xtr"), self.split("ytr"), self._starts("tr")
         self.model.train()
         for _ in range(epochs):
             perm = torch.randperm(len(X), generator=self.gen)
@@ -1082,10 +1113,15 @@ class Trainer:
                 b = perm[i : i + self.batch]
                 if len(b) < 2:
                     continue
-                xb, yb = self.batch_of(X, b), self.batch_of(y, b)
+                xb, yb, sb = self.batch_of(X, b), self.batch_of(y, b), None
+                if S is not None:  # goes through the flips together with the target
+                    yb = torch.cat([yb, self.batch_of(S, b)], 1)
                 if self.augment:
                     aug = self._dihedral if self.kind in PAIRED else self._augment
                     xb, yb = aug(xb, yb)
+                if S is not None:
+                    yb, sb = yb.tensor_split(2, 1)
+                self._keep(xb, sb)
                 with self._autocast():
                     loss = self._batch_loss(xb, yb)
                 steps += 1
@@ -1110,6 +1146,7 @@ class Trainer:
                 scheduler.step()
             self.epochs_done += 1
             _spend(1)
+        self._keep(None, None)
         if self.device.type == "cuda":  # pragma: no cover - needs a CUDA GPU (CI has none)
             torch.cuda.synchronize(self.device)  # kernels run asynchronously: time what ran
         self.seconds += time.time() - t0
@@ -1118,10 +1155,15 @@ class Trainer:
     def evaluate(self, split: str) -> dict:
         self.model.eval()
         X = self.split("X" + split)
+        S = self._starts(split)
         outs, step = [], self.data.get("eval_batch", 1024)
         for i in range(0, len(X), step):
+            rows = torch.arange(i, min(i + step, len(X)))
+            xb = self.batch_of(X, rows)
+            self._keep(xb, None if S is None else self.batch_of(S, rows))
             with self._autocast():
-                outs.append(self.model(self.batch_of(X, torch.arange(i, min(i + step, len(X))))))
+                outs.append(self.model(xb))
+        self._keep(None, None)
         out = torch.cat([o.float().cpu() for o in outs])
         d = self.data
         diverged = not torch.isfinite(out).all()

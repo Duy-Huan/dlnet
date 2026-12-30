@@ -8,7 +8,7 @@ const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 /* the options about the data that the server's check (dlnet_profile) takes, next to data, gt and target */
 export const DATA_OPTIONS = [
   "plugin", "task", "x_key", "y_key", "cube_key", "gt_key", "patch", "pca", "split", "train_per_class",
-  "val_per_class", "small_classes", "split_file", "scale", "sr_patch", "degrade", "sr_split", "region_place",
+  "val_per_class", "small_classes", "split_file", "scale", "sr_patch", "sr_base", "degrade", "sr_split", "region_place",
   "test_region", "val_region", "sr_stride", "blur_sigma", "blur_size", "blur_sigma2", "blur_angle",
   "blur_length", "noise", "noise_sigma", "noise_snr", "valid_max", "keep_invalid", "msi_bands",
   "msi_response", "wavelengths", "msi_noise_snr",

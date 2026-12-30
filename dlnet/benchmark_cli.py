@@ -21,7 +21,7 @@ import json
 import sys
 import time
 
-from . import benchmark, benchmark_model, benchmark_stats, service, trials
+from . import benchmark, benchmark_model, benchmark_stats, service, sr_start, trials
 from .cli_util import WORKSPACE_HELP, positive_int, workspace_default
 from .service import ServiceError
 
@@ -76,6 +76,10 @@ def add_parser(sub):
                    "design, yours the rate of the first baseline (or --lr)")  # fmt: skip
     p.add_argument("--wd", type=float, help="weight decay of every network (default: each baseline its own, yours the first baseline's)")  # fmt: skip
     p.add_argument("--batch", type=positive_int, help="batch size of every network")
+    p.add_argument("--sr-base", choices=sr_start.CHOICES,
+                   help="super-resolution: the image every network starts from, bicubic or back-projection (its iterations come "
+                   "from the design, or are chosen on validation); yours gets it as the module `base`. Default: each baseline "
+                   "as it was designed, yours like the first one. `both` is for `dlnet design` only")  # fmt: skip
     p.add_argument("--jobs", type=positive_int, default=1, help="trainings at the same time (a suite on a GPU: always one)")  # fmt: skip
     p.add_argument("--tables", choices=("metric", "scene"), default="metric",
                    help="suite show | export: one table per metric (a column per scene and condition), or one per scene")  # fmt: skip
@@ -206,13 +210,21 @@ def run(args) -> int:
             _out(args, {"benchmarks": rows}, "\n".join(f"{r['id']:<40} {r['status']:<9} {r['decided']}/{r['total']}  {r['data']}" for r in rows) or "no benchmarks yet")  # fmt: skip
         elif act == "check":
             _need(args, "model", "against", "data")
-            res = bs.check(args.model, args.against, args.data, _hparams(args), args.model_arg)
+            res = bs.check(
+                args.model,
+                args.against,
+                args.data,
+                _hparams(args),
+                args.model_arg,
+                sr_base=args.sr_base,
+            )
             _out(args, {"checks": res}, "\n".join(f"{r['model']}: ok, batch {r['batch_shape']} -> output {r['out_shape']}"
                                                  + "".join(f"\n  warning: {w}" for w in r["warnings"]) for r in res))  # fmt: skip
         elif act == "run":
             _need(args, "model", "against", "data")
             g = bs.start(args.model, args.against, args.data, _hparams(args), args.seeds, args.model_arg,
-                         args.lr, not args.no_tune, _grid(args.lr_grid), args.run_name, args.jobs, driver=False)  # fmt: skip
+                         args.lr, not args.no_tune, _grid(args.lr_grid), args.run_name, args.jobs, driver=False,
+                         sr_base=args.sr_base)  # fmt: skip
             if not args.json:
                 print(
                     f"[benchmark] {g['id']}: {len(g['items'])} trainings so far, folder benchmarks/{g['id']}",

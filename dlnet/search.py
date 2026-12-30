@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from . import clock, jsonsafe, paired
+from . import clock, jsonsafe, paired, sr_start
 from .cli_util import EXIT_NO_CANDIDATE, CliError
 from .core import make_trainer, sample_units, samples_of, save_samples
 from .objectives import BOUNDED
@@ -110,7 +110,7 @@ def _open(a, data, build_fn, failures, log=print) -> bool:
 
 
 def _label(cfg) -> str:
-    return f"{cfg['family']} ({cfg.get('origin', 'family')})"
+    return f"{sr_start.name(cfg)} ({cfg.get('origin', 'family')})"
 
 
 def _train_step(a, epochs, failures, log=print) -> bool:

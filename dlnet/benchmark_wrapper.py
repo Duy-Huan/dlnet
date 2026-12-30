@@ -8,7 +8,8 @@ inside the trial process, with the rights of the user.
 
 The network is called `Net(in_dim, out_dim)` (two positional arguments), or with the keyword
 arguments it declares: `in_dim`, `out_dim`, `input_shape` (the shape of ONE sample, a tuple),
-`scale` (super-resolution: the factor of the data) and whatever `--model-arg key=value` gave. `dlnet_preflight` checks one forward and one backward pass on a
+`scale` (super-resolution: the factor of the data), `base` (super-resolution: the module that makes the
+image to start from) and whatever `--model-arg key=value` gave. `dlnet_preflight` checks one forward and one backward pass on a
 real batch and says, for everything that can go wrong, what the file must change.
 """
 
@@ -40,6 +41,17 @@ def _scale() -> dict:
     """`{"scale": factor}` for super-resolution data, else {}."""
     data = json.loads((HERE / "config.yaml").read_text(encoding="utf-8")).get("data") or {}
     return {"scale": data["scale"]} if "scale" in data else {}
+
+
+def _base():
+    """The module whose output a super-resolution network starts from, or None (other data)."""
+    if not (HERE / "sr_base.py").exists():
+        return None
+    from sr_base import BackProjection  # type: ignore[import-not-found]
+
+    b = json.loads((HERE / "config.yaml").read_text(encoding="utf-8"))["arch"].get("base")
+    how = (b["steps"], b["degradation"], b["blur"] or None) if b else ()
+    return BackProjection(_scale()["scale"], *how)
 
 
 def _callable() -> str:
@@ -101,6 +113,9 @@ def _arguments(obj, in_dim: int, out_dim: int, shape) -> tuple[list, dict]:
     known = {"in_dim": in_dim, "out_dim": out_dim, "input_shape": tuple(shape)}
     if "scale" in params:
         known.update(_scale())
+    # another default than None is an argument of your own that has this name
+    if "base" in params and params["base"].default in (None, inspect.Parameter.empty):
+        known.update({"base": b} if (b := _base()) is not None else {})
     has_kw = any(p.kind is p.VAR_KEYWORD for p in params.values())
     unknown = [k for k in given if k not in params and not has_kw]
     if unknown:

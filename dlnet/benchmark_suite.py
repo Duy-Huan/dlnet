@@ -26,7 +26,15 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import benchmark, benchmark_suite_baselines, benchmark_suite_spec, core, export, jsonsafe
+from . import (
+    benchmark,
+    benchmark_suite_baselines,
+    benchmark_suite_spec,
+    core,
+    export,
+    jsonsafe,
+    sr_start,
+)
 from . import benchmark_suite_stats as suite_stats
 from .cli_util import CliError
 from .exp.verdict import MIN_SEEDS as JUDGED_SEEDS
@@ -129,6 +137,7 @@ class Suites:
         out.mkdir(parents=True)
         for b in spec["baselines"]:
             benchmark_suite_baselines.write(out / b["name"], b, plugin, data, spec["split_seed"], spec["epochs"])  # fmt: skip
+        started, lines = self._starts(spec, plugin, data)
         refs = plugin.reference(data) if references else []
         (out / "reference").mkdir()
         kept = {f"{i}.{sp}": st for i, r in enumerate(refs) for sp, st in (r.get("samples") or {}).items()}  # fmt: skip
@@ -143,8 +152,26 @@ class Suites:
         }  # fmt: skip
         (out / "leaderboard.json").write_text(jsonsafe.dumps(board, indent=2), encoding="utf-8")
         i = data["info"]
-        return {"protocol": data.get("protocol") or [], "warnings": data.get("warnings") or [],
+        return {**started, "protocol": lines, "warnings": data.get("warnings") or [],
                 "primary": data["primary"], "n": [i["n_train"], i["n_val"], i["n_test"]]}  # fmt: skip
+
+    @staticmethod
+    def _starts(spec: dict, plugin, data: dict) -> tuple[dict, list[str]]:
+        """`{"base": the start of your networks}` when a network of the cell starts from back-projection, and the
+        conditions of the cell with a line that names those networks."""
+        lines = list(data.get("conditions") or data.get("protocol") or [])
+        rows = {
+            b["name"]: benchmark_suite_baselines.start(b, plugin, data) for b in spec["baselines"]
+        }
+        own = benchmark_suite_baselines.start({}, plugin, data)
+        with_it = [n for n, b in rows.items() if b]
+        if own:
+            with_it.append("your networks that take `base`")
+        if not with_it:
+            return {}, lines
+        used = own or next(b for b in rows.values() if b)
+        text = f"Start of the networks: {', '.join(with_it)} add a correction to {sr_start.text(used)}; the others to bicubic interpolation."
+        return {"base": own}, [*lines, text]
 
     def _designs(self, spec: dict, scene: dict, cell: Path) -> list[str]:
         """The packages of `against` that were designed on the data recipe of this cell; a design of another
@@ -185,7 +212,7 @@ class Suites:
                 try:
                     path = self._data(scene, Path(tmp))
                     row.update(self._build(spec, scene, condition, path, Path(tmp) / name, False))
-                    row["nets"] = self._time_nets(spec, scene, path, Path(tmp) / name)
+                    row["nets"] = self._time_nets(spec, scene, path, Path(tmp) / name, row.pop("base", None))  # fmt: skip
                 except FAILURES as e:
                     row["error"] = str(e)
         problems = [f"{c['cell']}: {c['error']}" for c in cells if c["error"]]
@@ -201,7 +228,7 @@ class Suites:
         trainings = sum(n["trainings"] for c in cells for n in c["nets"])
         return {"suite": spec["name"], "cells": cells, "trainings": trainings, "seconds": total, "problems": problems}  # fmt: skip
 
-    def _time_nets(self, spec: dict, scene: dict, path: Path, cell: Path) -> list[dict]:
+    def _time_nets(self, spec: dict, scene: dict, path: Path, cell: Path, base: dict | None = None) -> list[dict]:  # fmt: skip
         hp = self.bench._absolute(self._hparams(spec, scene))
         first = cell / spec["baselines"][0]["name"]
         rates = 0 if spec["lr"] == "recipe" else len(spec["lr"])
@@ -218,7 +245,7 @@ class Suites:
             out.append(row)
             try:
                 if own:
-                    benchmark.bm.make_package(first, pkg, own[0], own[1], own[2], name)
+                    benchmark.bm.make_package(first, pkg, own[0], own[1], own[2], name, base=base)
                 res = benchmark.bm.preflight(pkg, path, hp, name=name, timed=True)
             except ServiceError as e:
                 row["error"] = str(e)
@@ -348,7 +375,7 @@ class Suites:
             [m["file"] for m in spec["models"]], [self.ws.rel(cell), *self._designs(spec, scene, cell)],
             self.ws.rel(path), self._hparams(spec, scene), spec["seeds"], self._model_args(spec), None, tune,
             spec["lr"] if tune else benchmark.LR_GRID, bench_name, slots, driver=False,
-            min_seeds=benchmark_suite_spec.MIN_SEEDS,
+            min_seeds=benchmark_suite_spec.MIN_SEEDS, own_base=about.get("base"),
         )  # fmt: skip
         self._set(d, name, benchmark=bench_name)
         g = self._follow(g, name)

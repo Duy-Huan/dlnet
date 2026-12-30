@@ -687,7 +687,8 @@ def _add_extra_specs(run: _Run) -> None:
     extra = [space._candidate(sp, zinp[0], zinp[1], data["out_dim"], zinp[2], plugin.zoo_train,
                               rng_x, prof["max_params"], "user_spec")
              for sp in run.extra_specs]  # fmt: skip
-    extra = _apply_cost_model(plugin, data, [c for c in extra if c], args)
+    extra = plugin.with_start([c for c in extra if c], prof, args.seed)
+    extra = _apply_cost_model(plugin, data, extra, args)
     log(f"[extra] {len(extra)} valid architectures from {args.extra_specs}")
     run.cands += extra
 
@@ -719,6 +720,7 @@ def _ask_advisor(run: _Run) -> None:
             n0 = len(run.cands)
             known = {zoo.signature(c["spec"]) for c in run.cands if c.get("spec")}
             run.adv["proposals"] = _new_designs(run.adv["proposals"], known)
+            run.adv["proposals"] = plugin.with_start(run.adv["proposals"], prof, args.seed)
             run.cands += _apply_cost_model(plugin, data, run.adv["proposals"], args)
             run.adv["scores"] = advisor.scores_from_ranking(
                 len(run.cands), run.adv["ranking"] + list(range(n0, len(run.cands)))
@@ -961,7 +963,7 @@ def _breed(run: _Run, population: list, seen: set, g: int):
         )  # fmt: skip
         if a2:
             new = _new_designs(a2["proposals"], seen | {zoo.signature(k["spec"]) for k in kids})
-            kids += new
+            kids += plugin.with_start(new, prof, args.seed + g)
             n_adv = len(new)
             run.adv_log.append({"generation": g, "rationale": a2["rationale"], "proposals": n_adv})
     kids = _apply_cost_model(

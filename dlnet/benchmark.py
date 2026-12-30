@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 
 from . import benchmark_model as bm
-from . import benchmark_stats, core, jsonsafe, study
+from . import benchmark_stats, core, jsonsafe, sr_start, study
 from .export import reference_samples
 from .service import NAME, ServiceError
 from .study_motifs import package_in
@@ -171,7 +171,7 @@ class Benchmarks(study.Studies):
         return {**hp, "gt": str(self.ws.path(hp["gt"], must_exist=True))} if hp.get("gt") else hp
 
     def check(self, models: list[str], against: list[str], data: str, hparams: dict | None = None,
-              model_args: list[str] | None = None) -> list[dict]:  # fmt: skip
+              model_args: list[str] | None = None, sr_base: str | None = None) -> list[dict]:  # fmt: skip
         """The preflight only: build each network of yours and run one forward and backward pass on a
         real batch of `data`. Returns one result per `--model`; raises with what to change."""
         pkgs, _ = self.baselines(against)
@@ -182,12 +182,13 @@ class Benchmarks(study.Studies):
 
         data_path = importers.resolve_path(data_path, workspace=self.ws.root, options=hparams)
         hp = {k: v for k, v in (hparams or {}).items() if k in HP_KEYS and v not in (None, "")}
+        base = sr_start.of_benchmark([c for _, c in pkgs], data_path, sr_base, hp)
         out = []
         with tempfile.TemporaryDirectory(prefix="dlnet-bench-check-") as tmp:
             for i, (f, n) in enumerate(files):
                 pkg = Path(tmp) / f"m{i}"
                 fmap = bm.local_files(f, bm.reserved_names(pkgs[0][0]))
-                bm.make_package(pkgs[0][0], pkg, f, n, args[n], f"{f.name}:{n}", fmap)
+                bm.make_package(pkgs[0][0], pkg, f, n, args[n], f"{f.name}:{n}", fmap, base)
                 name = f"{f.name}:{n}"
                 res = bm.preflight(pkg, data_path, self._absolute(hp), name=name)
                 out.append({"model": name, **res})
@@ -197,9 +198,12 @@ class Benchmarks(study.Studies):
         self, models: list[str], against: list[str], data: str, hparams: dict | None = None,
               seeds: int = DEFAULT_SEEDS, model_args: list[str] | None = None, lr: float | None = None,
               tune: bool = True, grid=LR_GRID, name: str | None = None, slots: int = 1,
-              driver: bool = True, min_seeds: int = MIN_SEEDS) -> dict:  # fmt: skip
+              driver: bool = True, min_seeds: int = MIN_SEEDS, sr_base: str | None = None,
+              own_base: dict | None = None) -> dict:  # fmt: skip
         """Make the benchmark (or find it, when this call was made before) and start training. A cell of a
-        suite may have `min_seeds` = 2: it gets its scores and their spread, and no verdict."""
+        suite may have `min_seeds` = 2: it gets its scores and their spread, and no verdict. `sr_base`: the
+        image every super-resolution network starts from (None: the baselines as they are, yours like
+        the first one); `own_base`: that of yours alone, as the `base` of a config (a cell of a suite)."""
         if seeds < min_seeds:
             raise _bad(f"a paired test needs at least {min_seeds} seeds, not {seeds}")
         if not models:
@@ -231,6 +235,10 @@ class Benchmarks(study.Studies):
                 "against": [(self.ws.rel(p), study.package_digest(p, NOT_USED)) for p, c in pkgs],
                 "classical": [c["name"] for c in classical], "data": data_rel, "hp": hp, "seeds": seeds,
                 "lr": lr, "tune": bool(tune), "grid": grid}  # fmt: skip
+        base = sr_start.of_benchmark([c for _, c in pkgs], data_path, sr_base, hp)
+        for k, v in (("base", base), ("own_base", own_base)):
+            if v is not None:
+                spec[k] = v
         # until 2.19.1: the split and the preprocessing of the baselines were not in the key
         first = {**spec, "against": [(self.ws.rel(p), json.dumps(c.get("arch"), sort_keys=True)) for p, c in pkgs]}  # fmt: skip
         key_nosha, first_nosha = study._sha1(spec), study._sha1(first)
@@ -266,7 +274,7 @@ class Benchmarks(study.Studies):
                 self._resume(d, old, key, name, fmaps)
             else:
                 self._create(d, name, key, key_nosha, files, fmaps, args, pkgs, classical, data_path, data_rel, hp,
-                             seeds, lr, tune, grid, slots, digests)  # fmt: skip
+                             seeds, lr, tune, grid, slots, digests, base, own_base)  # fmt: skip
         if driver:
             self._drive(name)
         return self.get(name)
@@ -313,7 +321,7 @@ class Benchmarks(study.Studies):
         self._retry(d, old)
 
     def _create(self, d, name, key, key_nosha, files, fmaps, args, pkgs, classical, data_path, data_rel, hp, seeds, lr,
-                tune, grid, slots, digests):  # fmt: skip
+                tune, grid, slots, digests, base=None, own_base=None):  # fmt: skip
         shutil.rmtree(
             d, ignore_errors=True
         )  # a folder without state.json is a build that was cut short
@@ -325,16 +333,17 @@ class Benchmarks(study.Studies):
             for i, (f, n) in enumerate(files):
                 nid = "original" if i == 0 else f"m{i + 1}"
                 pkg = d / "nets" / nid
-                user = bm.make_package(ref_pkg, pkg, f, n, args[n], f"{f.name}:{n}", fmaps[i])
+                user = bm.make_package(ref_pkg, pkg, f, n, args[n], f"{f.name}:{n}", fmaps[i],
+                                       base if own_base is None else own_base)  # fmt: skip
                 nets.append({"id": nid, "kind": "yours", "name": f"{f.name}:{n}", "package": self.ws.rel(pkg),
                              "sha256": user["sha256"], "args": args[n], "lr": lr, "lr_how": "fixed (--lr)" if lr else None,
                              "wd": hp.get("wd", arch.get("wd")), "batch": hp.get("batch", arch.get("batch")),
                              "user": user})  # fmt: skip
             for i, (src, cfg) in enumerate(pkgs, 1):
                 pkg = d / "nets" / f"b{i}"
-                bm.make_baseline_package(src, pkg)
+                bm.make_baseline_package(src, pkg, base)
                 a = cfg.get("arch") or {}
-                nets.append({"id": f"b{i}", "kind": "baseline", "name": src.name, "package": self.ws.rel(pkg),
+                nets.append({"id": f"b{i}", "kind": "baseline", "name": sr_start.renamed(src.name, base), "package": self.ws.rel(pkg),
                              "source": self.ws.rel(src), "lr": None, "lr_how": None,
                              "wd": hp.get("wd", a.get("wd")), "batch": hp.get("batch", a.get("batch")),
                              "recipe_lr": a.get("lr")})  # fmt: skip
@@ -375,6 +384,7 @@ class Benchmarks(study.Studies):
                  "slots": max(1, int(slots)), "epochs": hp["epochs"], "grid": list(grid), "tune": tune and not one,
                  "reference": {"name": ref_pkg.name, "package": self.ws.rel(ref_pkg)}, "nets": nets, "items": items,
                  "lr_note": self._lr_note(tune, grid, lr, nets[0]), "metric": METRIC,
+                 **({} if base is None else {"sr_base": base}),
                  "ranked_epochs": None, "original": {"params": nets[0]["params"], "flops": nets[0]["flops"]}}  # fmt: skip
         _write(d / "state.json", state)
 

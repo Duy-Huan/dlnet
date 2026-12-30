@@ -26,7 +26,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from . import latex, paired, study_stats
+from . import latex, paired, sr_start, study_stats
 
 YOURS = {"lower": "better", "higher": "worse", "not distinguishable": "not distinguishable"}
 COMPARED = ("better", "worse", "not distinguishable", "constant difference", "identical scores")
@@ -228,6 +228,16 @@ def headline(name: str, rows: list[dict]) -> list[str]:
     return out or [f"{name}: nothing to compare with."]
 
 
+def _start_note(s: dict) -> list[str]:
+    """What `--sr-base` did (dlnet/sr_start.py)."""
+    if (base := s.get("sr_base")) is None:
+        return []
+    image = sr_start.text(base) if base else "bicubic interpolation of the input"
+    return [
+        f"Start: every baseline adds its correction to {image} (--sr-base), and so does yours when it uses `base`."
+    ]
+
+
 def notes(s: dict, res: dict) -> list[str]:
     seeds = len(res["seeds"])
     out = [
@@ -245,6 +255,7 @@ def notes(s: dict, res: dict) -> list[str]:
             "Weight decay and batch size: each baseline has the value its design searched, yours the value of "
             f"{s['reference']['name']} unless --wd/--batch was given."
         ),
+        *_start_note(s),
         "FLOPs: matrix-multiply and convolution FLOPs of one sample in evaluation mode, counted the same way for every network.",
     ]
     out += _interval_notes(res["rows"])

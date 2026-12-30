@@ -179,13 +179,20 @@ def _last(images: Iterator[torch.Tensor]) -> torch.Tensor:
     return deque(images, maxlen=1)[0]  # the others are not kept
 
 
-def _enlarging(data: dict) -> list[dict]:
+@torch.no_grad()
+def back_projection(data: dict) -> dict:
+    """The row of iterative back-projection; `parameter` is the number of iterations."""
     s, pre = data["scale"], data["preprocess"]
     low = lambda v: hsi_sr_data.degrade(v, s, pre["degradation"], pre["blur"])
     back = lambda x, steps: _last(hsi_sr_ref.back_project(x, s, low, steps))
+    return _row(data, "iterative_back_projection", back, hsi_sr_ref.STEPS)
+
+
+def _enlarging(data: dict, back: Callable) -> list[dict]:
+    s = data["scale"]
     return [_row(data, f"{m}_interpolation", lambda x, v: hsi_sr_data.upsample(x, s, v), [m])
             for m in ("nearest", "bilinear", "bicubic")] + [
-            _row(data, "iterative_back_projection", back, hsi_sr_ref.STEPS)]  # fmt: skip
+            back(data)]  # fmt: skip
 
 
 def _deblurring(data: dict) -> list[dict]:
@@ -213,12 +220,12 @@ def _denoising(data: dict) -> list[dict]:
 
 
 @torch.no_grad()
-def references(data: dict) -> list[dict]:
+def references(data: dict, back: Callable | None = None) -> list[dict]:
     """The rows {"name", "va", "te", "samples", "seconds"}, the best on validation first. `samples`: what the
-    method did on every image, for the paired comparison with a network."""
+    method did on every image, for the paired comparison with a network. `back(data)` gives the row of back-projection when it is made already."""
     task = data["info"]["task"]
     if task == "super_resolution":
-        rows = _enlarging(data)
+        rows = _enlarging(data, back or back_projection)
     else:
         rows = [_row(data, "degraded_input", lambda x, v: x, [None])]
         known = task == "deblurring" and not data["info"]["pairs"]
