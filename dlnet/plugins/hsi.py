@@ -8,7 +8,7 @@ from typing import ClassVar
 
 import numpy as np
 
-from .. import hsi_data, threads, zoo
+from .. import core, hsi_data, threads, zoo
 from ..cli_util import EXIT_DATA, CliError, log
 from ..core import compute_metrics
 from ..profile import capacity_hint, intrinsic_dim_report, rounded, twonn_intrinsic_dim
@@ -46,13 +46,9 @@ ap.add_argument("--wd", type=float, default=cfg["arch"]["wd"], help="weight deca
 ap.add_argument("--batch", type=int, default=cfg["arch"]["batch"], help="batch size")
 a = ap.parse_args()
 
-dc = cfg["data"]
 cube, gt = hsi_data.load(a.data, a.gt, a.cube_key, a.gt_key)
-data = hsi_data.build(
-    cube, gt, split=dc["split"], seed=cfg["split_seed"], patch=dc["patch"], pca=dc["pca"],
-    frac=dc["frac"], block=dc["block"],
-)
-print("data:", {k: v for k, v in data["info"].items() if k != "classes"})
+data = hsi_data.rebuild(cube, gt, cfg)  # the split of the search
+print("data:", {k: v for k, v in data["info"].items() if k not in ("classes", "class_pixels")})
 torch.manual_seed(a.seed)  # BEFORE the weights are made, as the search does: --seed repeats
 model = build_model(cfg["arch"], data["in_dim"], data["out_dim"])
 print(f"params={count_params(model):,} epochs={a.epochs}")
@@ -139,6 +135,73 @@ def _fractions(text: str) -> tuple[float, ...]:
     return frac
 
 
+def _load(args, split_file):
+    """Cube and ground truth; with a split file and no ground truth, how to make one from the maps."""
+    try:
+        return hsi_data.load(args.data, args.gt, args.cube_key, args.gt_key)
+    except ValueError as e:
+        if split_file and not args.gt and "pick the ground truth" in str(e):
+            raise ValueError(
+                f"{e}. --split-file needs the ground truth too; when you have only the two maps, make "
+                "it from them: numpy.save('gt.npy', numpy.maximum(train, test)), then --gt gt.npy"
+            ) from None
+        raise
+
+
+def _split_warnings(d: dict, patch: int) -> list[str]:
+    """What the user must know about the split of `d`, measured on it."""
+    info, mode, out = d["info"], d["split_mode"], []
+    if d["leaky_split"]:  # audit R1: 99.6 % overlap on Indian Pines
+        val, test = (info["overlap"][k] for k in ("val", "test"))
+        out.append(
+            f"{test:.1%} of the test patches and {val:.1%} of the validation patches share input pixels "
+            f"with training patches (--split {mode}, --patch {patch}), so scores are optimistic (spatial "
+            "leakage) and no win is declared. Use --split disjoint for an honest estimate on new ground."
+        )
+    if small := info.get("small_classes"):
+        does = (
+            "only trained on, so the scores say nothing about it"
+            if d["keys"]["small"] == "keep-train"
+            else "left out"
+        )
+        out += [
+            f"class {c['class']} cannot be in training, validation and test without shared pixels: "
+            f"{c['why']}. It is {does} (--small-classes keep-train|drop; a smaller --patch needs less room)"
+            for c in small
+        ]
+    if note := info.get("val_note"):
+        out.append(f"--split-file: {note}. A map `val` in the file fixes them.")
+    if mode in ("block", "disjoint"):  # by the kind of split only, not by a measured correlation
+        out.append(
+            f"With --split {mode} validation and test are different places of the scene, so the validation "
+            "ranking may not transfer to test (places differ in class mix and "
+            "spectra). Check it: repeat the design with another --seed (other places) and trust "
+            "the test margin only if the top-1 stays the same."
+        )
+    if mode == "block":
+        out.append(
+            "--split block draws new test blocks for every extra split, so with several splits (the "
+            "default is 3) test pixels take part in the selection and no win can be declared. Use "
+            "--cv-splits 1, or --split disjoint, whose splits share the test pixels."
+        )
+    return out
+
+
+def _split_table(d: dict) -> list[str]:
+    """The pixels per class and part for leaderboard.md."""
+    info = d["info"]
+    rows = [
+        f"| {c['class']} | {c['train']} | {c['val']} | {c['test']} | {c['left_out']} |"
+        for c in info["class_pixels"]
+    ]
+    return [
+        f"\n## Pixels per class (--split {d['split_mode']})\n",
+        "| class | train | validation | test | left out |\n|---|---|---|---|---|",
+        *rows,
+        f"\nTest patches that share an input pixel with a training patch: {info['overlap']['test']:.1%} (measured).",
+    ]
+
+
 class HSIPlugin(DomainPlugin):
     name = "hsi"
     model_file = HERE / "zoo_model.py"
@@ -148,7 +211,10 @@ class HSIPlugin(DomainPlugin):
     metric_keys = ("accuracy", "balanced_accuracy", "kappa")  # OA, AA, Kappa
     formats = (".mat", ".npy", ".npz")
     tasks = ("classification",)
-    split_unit = "labelled pixel (--split pixel) or spatial block (--split block)"
+    split_unit = (
+        "group of neighbouring pixels of one class (--split disjoint), labelled pixel (--split pixel) "
+        "or spatial block (--split block)"
+    )
 
     def add_arguments(self, parser):
         parser.add_argument("--gt", help="[hsi] ground-truth file (omit if inside --data)")
@@ -157,10 +223,49 @@ class HSIPlugin(DomainPlugin):
         parser.add_argument(
             "--split",
             default="auto",
-            choices=["auto", "pixel", "block"],
-            help="[hsi] split mode (auto: block when --patch > 1, else pixel)",
+            choices=["auto", "disjoint", "pixel", "block"],
+            help="[hsi] how labelled pixels are divided. disjoint: every class in training, validation "
+            "and test, and no two parts share an input pixel (honest on new ground); pixel: at random, "
+            "as many papers do (optimistic when --patch > 1); block: whole square blocks (auto: "
+            "disjoint when --patch > 1, else pixel)",
         )
-        parser.add_argument("--frac", help="[hsi] train,val,test fractions, e.g. 0.1,0.1,0.8")
+        parser.add_argument(
+            "--frac",
+            help="[hsi] train,val,test fractions, e.g. 0.1,0.1,0.8 (default: disjoint 0.25,0.15,0.6; "
+            "pixel 0.1,0.1,0.8; block 0.25,0.1,0.65)",
+        )
+        parser.add_argument(
+            "--train-per-class",
+            type=int,
+            metavar="N",
+            help="[hsi] N training pixels of every class instead of --frac, as most papers report; the "
+            "rest is test (disjoint, pixel). A small class gives at most half of its pixels",
+        )
+        parser.add_argument(
+            "--val-per-class",
+            type=int,
+            metavar="M",
+            help="[hsi] M validation pixels of every class, to pick the network (default: as many as "
+            "--train-per-class; with --split-file: a fifth of the training pixels)",
+        )
+        parser.add_argument(
+            "--small-classes",
+            default="keep-train",
+            choices=["keep-train", "drop"],
+            help="[hsi] --split disjoint: a class that is too small to be in all three parts without "
+            "shared pixels is only trained on (keep-train), or left out of the problem (drop)",
+        )
+        parser.add_argument(
+            "--split-file",
+            metavar="FILE",
+            help="[hsi] use fixed training and test pixels: a .mat or .npz with the maps `train` and "
+            "`test` (and `val`), or two files train.mat,test.mat; class number per pixel, 0 = not used",
+        )
+        parser.add_argument(
+            "--save-split",
+            metavar="FILE",
+            help="[hsi] write the pixels of every part to a .npz or .mat that --split-file reads",
+        )
         parser.add_argument("--patch", type=int, default=9, help="[hsi] odd patch size")
         parser.add_argument(
             "--pca", type=int, default=30, help="[hsi] spectral components (0 = keep all bands)"
@@ -172,14 +277,42 @@ class HSIPlugin(DomainPlugin):
     @staticmethod
     def split_mode(args) -> str:
         """The split actually used. A patch model on a pixel split reads validation / test pixels
-        inside the patches of training pixels (UX-003), so `auto` means block whenever patch > 1."""
+        inside the patches of training pixels (UX-003), so `auto` means disjoint whenever patch > 1."""
+        if getattr(args, "split_file", None):
+            return "file"
         if args.split != "auto":
             return args.split
-        return "block" if args.patch > 1 else "pixel"
+        return "disjoint" if args.patch > 1 else "pixel"
 
     def default_cv_splits(self, args):
-        # A block split leaves only a few validation blocks: one split ranks noisily (agent.md 9.7).
-        return 3 if self.split_mode(args) == "block" else 1
+        # Validation is a few places of the scene: one split ranks noisily (agent.md 9.7).
+        return 3 if self.split_mode(args) in ("disjoint", "block") else 1
+
+    def _checked_counts(self, args) -> tuple[int, int] | None:
+        """(training, validation) pixels per class, or None; refuses options that contradict."""
+        n, m = getattr(args, "train_per_class", None), getattr(args, "val_per_class", None)
+        file, mode = getattr(args, "split_file", None), self.split_mode(args)
+        why = None
+        if file and (args.split != "auto" or n is not None or args.frac):
+            why = "--split-file fixes the training and test pixels: leave out --split, --frac and --train-per-class"
+        elif n is not None and args.frac:
+            why = "--train-per-class and --frac both set the size of the parts: give one of them"
+        elif (n is not None or m is not None) and mode == "block":
+            why = "--train-per-class and --val-per-class need --split disjoint or --split pixel"
+        elif m is not None and n is None and not file:
+            why = "--val-per-class needs --train-per-class too (or --split-file)"
+        elif min(1 if v is None else v for v in (n, m)) < 1:
+            why = "--train-per-class and --val-per-class must be at least 1"
+        save = getattr(args, "save_split", None)
+        for flag in ("data", "gt"):
+            other = getattr(args, flag, None)
+            if save and other and Path(save).resolve() == Path(other).resolve():
+                why = f"--save-split {save} is the file of --{flag}: it would be overwritten, give another name"
+        if why:
+            raise CliError(why, error_id="E-OPTION-VALUE")
+        if n is None:
+            return None if m is None else (0, m)
+        return n, n if m is None else m
 
     def detect(self, path):
         p = str(path).lower()
@@ -205,8 +338,11 @@ class HSIPlugin(DomainPlugin):
                     f"{flag} must be at least {low}, got {value}", error_id="E-OPTION-VALUE"
                 )
         frac = _fractions(args.frac) if args.frac else None
-        cube, gt = hsi_data.load(args.data, args.gt, args.cube_key, args.gt_key)
+        per_class = self._checked_counts(args)
+        split_file, save_split = (getattr(args, k, None) for k in ("split_file", "save_split"))
+        cube, gt = _load(args, split_file)
         try:
+            masks = hsi_data.load_split(split_file, gt) if split_file else None
             d = hsi_data.build(
                 cube,
                 gt,
@@ -216,31 +352,35 @@ class HSIPlugin(DomainPlugin):
                 pca=args.pca,
                 frac=frac,
                 block=args.block_size,
+                per_class=per_class,
+                small=getattr(args, "small_classes", "keep-train"),
+                masks=masks,
             )
         except ValueError as e:  # a split that cannot be used: a message, not a traceback
             raise CliError(f"hsi: {e}", EXIT_DATA, error_id="E-DATA-UNUSABLE") from None
+        if (
+            save_split and core._FIXED_TEST is None
+        ):  # the first split of a design, not the extra ones
+            try:
+                hsi_data.save_split(save_split, d, gt)
+            except (OSError, ValueError) as e:
+                raise CliError(
+                    e if isinstance(e, ValueError) else f"--save-split {save_split}: {e}",
+                    error_id="E-OPTION-VALUE",
+                ) from None
+            print(f"[load] split written to {save_split} (use it again with --split-file)")
         d["info"]["multilinear_rank_99"] = hsi_data.multilinear_rank(cube)
         d["info"]["multilinear_rank_levels"] = {
             str(e): hsi_data.multilinear_rank(cube, energy=e) for e in (0.9, 0.95, 0.99)
         }
         d["info"]["cube_shape"] = list(cube.shape)
         d["keys"] = {"cube_key": args.cube_key, "gt_key": args.gt_key}
-        d["warnings"] = []
-        split_mode = self.split_mode(args)
-        if split_mode == "pixel" and args.patch > 1:  # audit R1: 99.6 % overlap on Indian Pines
-            d["leaky_split"] = True
-            d["warnings"].append(
-                f"--split pixel with --patch {args.patch}: validation/test pixels sit inside the patches of "
-                "training pixels, so scores are optimistic (spatial leakage). Use --split block for an "
-                "honest estimate of performance on new areas."
-            )
-        if split_mode == "block":  # by the kind of split only, not by a measured correlation
-            d["warnings"].append(
-                "With a block split (--split block) validation and test are different spatial blocks, so the validation "
-                "ranking may not transfer to test (different areas can differ in class mix and "
-                "spectra). Check it: repeat the design with another --seed (a different block layout) and trust "
-                "the test margin only if the top-1 stays the same."
-            )
+        d["keys"].update(per_class=per_class, small=getattr(args, "small_classes", "keep-train"))
+        if split_file:
+            d["keys"]["parts"] = hsi_data.pack_parts(d, gt.shape)
+        d["leaky_split"] = max(d["info"]["overlap"].values()) > 0
+        d["warnings"] = _split_warnings(d, args.patch)
+        d["split_md"] = _split_table(d)
         for w in d["warnings"]:
             print(f"[warning] {w}")
         return d
@@ -263,6 +403,11 @@ class HSIPlugin(DomainPlugin):
             "patch": data["patch"],
             "split": data["split_mode"],
             "frac": i["frac"],
+            "class_pixels": i["class_pixels"],
+            "small_classes": i.get("small_classes", []),
+            "validation": i.get("val_note"),
+            "test_patches_sharing_training_pixels": round(i["overlap"]["test"], 4),
+            "val_patches_sharing_training_pixels": round(i["overlap"]["val"], 4),
             "dropped_by_margin": i["n_dropped_by_margin"],
             "pca_energy_kept": round(i["pca_energy_kept"], 4),
             "multilinear_rank_99": i["multilinear_rank_99"],  # (rows, cols, bands), Tucker/HOSVD

@@ -6,7 +6,15 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+### Added
+- **Hyperspectral splits for papers**: `--split disjoint` (every class in training, validation and test, no shared input pixel), `--train-per-class N` / `--val-per-class M`, `--split-file` (fixed train and test maps, for example GRSS Houston) and `--save-split` (the split as a file for other tools and runs), `--small-classes keep-train|drop`. The pixels per class and part are in `profile.json` and `leaderboard.md`, and the leak warning gives the measured share of test patches that share pixels with training patches. New skill `dlnet-hsi-classification`.
+
+### Changed
+- **`hsi` designs with `--patch` > 1 use `--split disjoint` by default** instead of `block`, so their scores cannot be compared with those of older runs; `--split block` gives the old split. Exported packages of older versions keep their split.
+
 ### Fixed
+- **The default `hsi` split no longer leaves classes without training, validation or test pixels (BUG-331)**: it missed 3 to 5 of the 16 classes of Indian Pines and dropped 38 to 70 % of the labelled pixels.
+- **A default `hsi` design can declare a win (BUG-335)**: the extra splits drew new test pixels, so the test scores were always marked as optimistic. The splits now share the test pixels; `--split block` still needs `--cv-splits 1` for that.
 - **Two trainings or sweeps started in the same second (BUG-328)** no longer end in `FileExistsError` when they draw the same id (once in 65536 pairs); the second one gets another id.
 
 ## [2.19.2] - 2026-12-29

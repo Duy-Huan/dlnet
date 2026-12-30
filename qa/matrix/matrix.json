@@ -3231,13 +3231,16 @@
     "cli:design:--recipe",
     "cli:design:--rung-score",
     "cli:design:--rungs",
+    "cli:design:--save-split",
     "cli:design:--scale",
     "cli:design:--scheduler",
     "cli:design:--seed",
     "cli:design:--seed-order",
     "cli:design:--seed-proxies",
     "cli:design:--seeds",
+    "cli:design:--small-classes",
     "cli:design:--split",
+    "cli:design:--split-file",
     "cli:design:--sr-patch",
     "cli:design:--surrogate-weight",
     "cli:design:--target",
@@ -3247,6 +3250,8 @@
     "cli:design:--tolerance",
     "cli:design:--topk",
     "cli:design:--tournament",
+    "cli:design:--train-per-class",
+    "cli:design:--val-per-class",
     "cli:design:--x-key",
     "cli:design:--y-key",
     "cli:design:--zoo",
@@ -3254,7 +3259,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_design DONE ok=76 bad=0"
+    "stdout contains: CLI_design DONE ok=81 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -3272,7 +3277,7 @@
     "lib.py"
    ],
    "tier": "automated",
-   "timeout": 348,
+   "timeout": 363,
    "title": "`dlnet design`: help, every subcommand and option is accepted"
   },
   {
@@ -4013,13 +4018,16 @@
     "cli:plan:--rung-score",
     "cli:plan:--rungs",
     "cli:plan:--save",
+    "cli:plan:--save-split",
     "cli:plan:--scale",
     "cli:plan:--scheduler",
     "cli:plan:--seed",
     "cli:plan:--seed-order",
     "cli:plan:--seed-proxies",
     "cli:plan:--seeds",
+    "cli:plan:--small-classes",
     "cli:plan:--split",
+    "cli:plan:--split-file",
     "cli:plan:--sr-patch",
     "cli:plan:--surrogate-weight",
     "cli:plan:--target",
@@ -4029,6 +4037,8 @@
     "cli:plan:--tolerance",
     "cli:plan:--topk",
     "cli:plan:--tournament",
+    "cli:plan:--train-per-class",
+    "cli:plan:--val-per-class",
     "cli:plan:--x-key",
     "cli:plan:--y-key",
     "cli:plan:--zoo",
@@ -4036,7 +4046,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_plan DONE ok=77 bad=0"
+    "stdout contains: CLI_plan DONE ok=82 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -4054,7 +4064,7 @@
     "lib.py"
    ],
    "tier": "automated",
-   "timeout": 351,
+   "timeout": 366,
    "title": "`dlnet plan`: help, every subcommand and option is accepted"
   },
   {

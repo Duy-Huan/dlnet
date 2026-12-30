@@ -18,7 +18,7 @@ tools: dlnet_profile, dlnet_files, dlnet_write_file, dlnet_candidates, dlnet_fet
 | One long series | `forecasting` | `.npz` with `series`; `--lookback`, `--horizon` | time blocks, in time order with gaps |
 | Audio | `audio` | `.npz`, `wave`, `y`, `recording` | a recording |
 | 3D volumes | `volume` | `.npz`, `vol`, `y`, `subject` | a subject |
-| Hyperspectral labels | `hsi` | `.mat`/`.npy`/`.npz` cube (H,W,bands) + `--gt` | a pixel, or a block with `--split block` |
+| Hyperspectral labels | `hsi` | `.mat`/`.npy`/`.npz` cube (H,W,bands) + `--gt` | a group of neighbouring pixels of one class (`--split disjoint`, the default), a pixel with `--split pixel` |
 | HSI super-resolution | `hsi_sr` | high-resolution cube(s), no labels | a cube (a tile when fewer than 5 cubes) |
 | Graphs | `graph` | `.npz`, `X`, `A`, `y` | a graph |
 | Recommender | `recsys` | `.npz`, `ids`, `y` | an interaction |
@@ -34,7 +34,7 @@ Other array names: `--x-key`, `--y-key`, `--cube-key`, `--gt-key`. A group key f
 ## Leakage rules (do not break them)
 
 - Give the group column when samples share a source: `recording` for audio, `subject` for volumes. Without it each sample counts as its own group and DLNet warns: the test score is then optimistic.
-- Hyperspectral labelled pixels: with `--patch` above 1 the default (`--split auto`) is the block split; `--split pixel` leaks space between neighbouring pixels, so do not use it for an honest number (see `dlnet-read-results-honestly`).
+- Hyperspectral labelled pixels: with `--patch` above 1 the default (`--split auto`) is `disjoint`: every class in all parts, no shared input pixel; `--split pixel` leaks space between neighbouring pixels, so do not use it for an honest number (see `dlnet-hsi-classification`).
 - Forecasting never shuffles: samples are split in time order, and the scaling is fitted on the training part only.
 - Never put test rows in the training file.
 

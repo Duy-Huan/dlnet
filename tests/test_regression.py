@@ -2715,12 +2715,12 @@ def _hsi_args(path, *extra):
     return cli.build_parser().parse_args(["design", "--data", str(path), "--plugin", "hsi", *extra])
 
 
-def test_ux_003_a_patch_model_on_hsi_defaults_to_the_block_split(tmp_path):
+def test_ux_003_a_patch_model_on_hsi_defaults_to_a_split_without_leakage(tmp_path):
     plugin = plugins.get_plugin("hsi")
     path = _hsi_scene(tmp_path)
     d = plugin.prepare(_hsi_args(path, "--patch", "5", "--pca", "6"))
-    assert d["split_mode"] == "block" and not d.get("leaky_split")
-    assert plugin.default_cv_splits(_hsi_args(path, "--patch", "5")) == 3  # block ranks noisily
+    assert d["split_mode"] == "disjoint" and not d.get("leaky_split")
+    assert plugin.default_cv_splits(_hsi_args(path, "--patch", "5")) == 3  # few places rank noisily
     one = plugin.prepare(_hsi_args(path, "--patch", "1", "--pca", "6"))  # no patch, no overlap
     assert one["split_mode"] == "pixel" and not one.get("leaky_split")
 
@@ -3233,14 +3233,16 @@ def test_hsi_block_split_that_leaves_one_class_in_train_is_refused_with_the_clas
 def test_hsi_prepare_turns_a_refused_split_into_a_data_error_not_a_traceback(tmp_path):
     _, _, path = _qa_hsi_scene(tmp_path)
     with pytest.raises(SystemExit) as e:
-        plugins.get_plugin("hsi").prepare(_hsi_args(path, "--patch", "9", "--pca", "8"))
+        plugins.get_plugin("hsi").prepare(
+            _hsi_args(path, "--split", "block", "--patch", "9", "--pca", "8")
+        )
     assert e.value.error_id == "E-DATA-UNUSABLE" and "--block-size" in str(e.value)
 
 
 def test_hsi_plan_and_design_on_the_qa_scene_end_in_a_message_not_a_traceback(tmp_path, capsys):
     _, _, path = _qa_hsi_scene(tmp_path)
     for cmd in ("plan", "design"):
-        argv = [cmd, "--data", str(path), "--plugin", "hsi", "--budget", "20s",
+        argv = [cmd, "--data", str(path), "--plugin", "hsi", "--budget", "20s", "--split", "block",
                 "--out", str(tmp_path / cmd), "--threads", "1"]  # fmt: skip
         try:
             code = cli.main(argv)
@@ -18050,3 +18052,38 @@ def test_bug_328_an_id_that_is_taken_is_not_used_again(tmp_path, monkeypatch):
     second, d2 = trials.new_folder(tmp_path / "trials", "tr")
     assert (first, second) == ("tr-261229-164023-6c5a", "tr-261229-164023-0b1f")
     assert d2.is_dir() and not list(d2.iterdir()) and (d1 / "trial.json").exists()
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_bug_331_the_default_hsi_split_judges_every_class(tmp_path, seed):
+    """Was: the default block split left 2 to 5 of the 14 classes of Botswana without a training pixel."""
+    from scipy.io import loadmat
+
+    found = loadmat(_A6_ROOT / "examples" / "hsi" / "botswana" / "input" / "Botswana_gt.mat")
+    gt = next(v for k, v in found.items() if k[0] != "_").astype(np.int64)
+    cube = np.random.default_rng(0).normal(size=(*gt.shape, 3)).astype(np.float32)
+    np.savez(tmp_path / "scene.npz", cube=cube, gt=gt)
+    d = plugins.get_plugin("hsi").prepare(
+        _hsi_args(tmp_path / "scene.npz", "--patch", "9", "--pca", "0", "--seed", str(seed))
+    )
+    for part in ("tr", "va", "te"):
+        assert set(d["y_raw"][part]) == set(range(14)), part
+    assert d["info"]["n_dropped_by_margin"] < 0.3 * (gt > 0).sum()  # was 46 to 70 %
+
+
+def test_bug_335_the_extra_splits_of_hsi_share_the_test_pixels(tmp_path):
+    """Was: every extra split drew new test pixels, so the test scores of a default design were always
+    marked optimistic and no win could be declared."""
+    from dlnet import design_run
+
+    args = _hsi_args(_hsi_scene(tmp_path), "--patch", "5", "--pca", "6")
+    plugin = plugins.get_plugin("hsi")
+    folds, optimistic = design_run._build_folds(
+        plugin, args, plugin.prepare(args), plugin.default_cv_splits(args)
+    )
+    assert optimistic is False and len(folds) == 3
+    tests = [set(f["split"]["test"].tolist()) for f in folds]
+    assert tests[0] == tests[1] == tests[2]
+    for f in folds:
+        assert not tests[0] & {*f["split"]["train"].tolist(), *f["split"]["val"].tolist()}
+    assert len({tuple(f["split"]["val"].tolist()) for f in folds}) > 1

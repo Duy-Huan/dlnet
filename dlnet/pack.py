@@ -697,6 +697,7 @@ def _replay(board: dict, values: dict) -> dict:
             ("extra_specs", "extra specs were used"),
             ("papers", "paper cards were trained"),
             ("msi_response", "a response file was used"),
+            ("split_file", "a split file was used"),
         ):
             if values.get(key):
                 reasons.append(why + " (not part of the pack)")

@@ -27,7 +27,15 @@ DATA_ARGS = {
     "gt_key": {**S, "description": "hyperspectral: variable name of the ground truth in its file"},
     "patch": {**I, "description": "hyperspectral: spatial patch size (default 9)"},
     "pca": {**I, "description": "hyperspectral: PCA components kept (default 30; 0 = all bands)"},
-    "split": {**S, "enum": ["auto", "pixel", "block"], "description": "hyperspectral: how train / test pixels are separated (auto: block when patch > 1)"},
+    "split": {**S, "enum": ["auto", "disjoint", "pixel", "block"], "description": "hyperspectral: disjoint = every "
+              "class in all parts and no shared input pixel (honest); pixel = random, as many papers do, "
+              "optimistic when patch > 1; block = whole blocks (auto: disjoint when patch > 1, else pixel)"},
+    "train_per_class": {**I, "description": "hyperspectral: training pixels of every class (split disjoint or pixel)"},
+    "val_per_class": {**I, "description": "hyperspectral: validation pixels of every class (default: as train_per_class)"},
+    "small_classes": {**S, "enum": ["keep-train", "drop"], "description": "hyperspectral, split disjoint: a class too "
+                      "small for all three parts is only trained on, or left out"},
+    "split_file": {**S, "description": "hyperspectral: .mat / .npz of the workspace with the maps train and test "
+                   "(and val): class number per pixel, 0 = not used"},
     "scale": {**I, "description": "hsi_sr: upsampling factor (default 2)"},
     "sr_patch": {**I, "description": "hsi_sr: side of a high-resolution tile, a multiple of scale (default 32)"},
     "degrade": {**S, "enum": ["bicubic", "gauss"], "description": "hsi_sr: how the low-resolution input is simulated"},

@@ -781,6 +781,7 @@ def _leaderboard_md(task, data, rows, ref_rows, v, extras) -> list:
     for r in ref_rows:
         ts = _short(r["test"], task)
         md.append(f"| {r['name']} | {r['val']} | {ts} |")
+    md += data.get("split_md") or []
     md.append("\n## Verdict\n")
     close = (f"How close it was: best reference {v['best_reference']}, val margin {v['val_margin']} vs "
              f"noise {v['val_noise']}; test margin {v['test_margin']} vs noise {v['test_noise']}.")  # fmt: skip

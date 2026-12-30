@@ -158,8 +158,11 @@ CUBE_KEY, GT_KEY = {cube_key!r}, {gt_key!r}
 p = use(BASELINES[0])
 dc = p.cfg["data"]
 cube, gt = p.hsi_data.load(DATA, GT, CUBE_KEY, GT_KEY)
-data = p.hsi_data.build(cube, gt, split=dc["split"], seed=p.cfg["split_seed"], patch=dc["patch"],
-                        pca=dc["pca"], frac=dc["frac"], block=dc["block"])
+if hasattr(p.hsi_data, "rebuild"):
+    data = p.hsi_data.rebuild(cube, gt, p.cfg)
+else:  # a package of DLNet before 2.20.0
+    data = p.hsi_data.build(cube, gt, split=dc["split"], seed=p.cfg["split_seed"], patch=dc["patch"],
+                            pca=dc["pca"], frac=dc["frac"], block=dc["block"])
 print("cube", cube.shape, "| classes", len(np.unique(gt[gt > 0])),
       "| train / val / test:", len(data["ytr"]), len(data["yva"]), len(data["yte"]))
 """,

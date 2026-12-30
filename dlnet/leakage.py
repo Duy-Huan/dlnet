@@ -143,8 +143,10 @@ def check(data: dict) -> dict:
         "not by window.",
     )  # fmt: skip
     if out := classes_outside(data):
-        blocks = data.get("split_mode") == "block"  # hyperspectral: whole blocks go to one part
-        hint = "Try a smaller --block-size or another --seed" if blocks else "Collect more of them"
+        hint = {  # hyperspectral: whole blocks / groups of pixels go to one part
+            "block": "Try --split disjoint, a smaller --block-size or another --seed",
+            "disjoint": "Try a smaller --patch",
+        }.get(data.get("split_mode", ""), "Collect more of them")
         some = ", ".join(f"{name} {'/'.join(map(str, n))}" for name, n in list(out.items())[:8])
         _warn(
             data, 1, 1,
