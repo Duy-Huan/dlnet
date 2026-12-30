@@ -18,7 +18,7 @@ from typing import ClassVar
 import numpy as np
 import torch
 
-from .. import restoration_data, zoo
+from .. import importers, restoration_data, zoo
 from ..cli_util import EXIT_DATA, CliError
 from ..zoo import families, space
 from ..zoo.core import OPS
@@ -292,6 +292,8 @@ class ImageRestorationPlugin(DomainPlugin):
         task = getattr(args, "task", "auto") or "auto"
         try:
             clean, degraded, groups = restoration_data.read(args.data, keys)
+            if groups is not None:
+                keys["group_key"] = keys["group_key"] or "photo"
             if task == "auto":
                 if degraded is None:
                     raise CliError(NO_TASK, error_id="E-OPTION-VALUE")
@@ -306,19 +308,17 @@ class ImageRestorationPlugin(DomainPlugin):
                 degradation=None if kernel == "bicubic" and not up else kernel, groups=groups,
                 noise=getattr(args, "noise", None), noise_sigma=getattr(args, "noise_sigma", None), **options)  # fmt: skip
         except ValueError as e:
-            wrong = (
-                {"error_id": "E-OPTION-VALUE"}
-                if "--" in str(e)
-                else {"code": EXIT_DATA, "error_id": "E-DATA-UNUSABLE"}
-            )
-            raise CliError(f"image_restoration: {e}", **wrong) from None
+            msg = f"image_restoration: {e}"
+            if "--" in msg:
+                raise CliError(msg, error_id="E-OPTION-VALUE") from None
+            raise CliError(msg, EXIT_DATA, error_id="E-DATA-UNUSABLE") from None
         d["keys"] = keys
         i = d["info"]
         print(f"[image_restoration] {i['cubes']} image(s) {i['cube_shape']}: train {i['n_train']} patches of {i['patch']} "
               f"px / val {i['n_val']} / test {i['n_test']} of {i['eval_size'][0]} x {i['eval_size'][1]} px")  # fmt: skip
         for line in d["protocol"]:
             print(f"[image_restoration] {line}")
-        d["warnings"] = self._warnings(d, clean)
+        d["warnings"] = importers.import_notes(args.data) + self._warnings(d, clean)
         d["use"] = USE.format(protocol="\n".join(f"- {line}" for line in d["protocol"]))
         return d
 

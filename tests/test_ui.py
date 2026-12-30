@@ -317,7 +317,7 @@ def test_modules_import_only_files_that_exist_and_names_they_export():
 
 def test_one_file_per_page_and_no_inline_app():
     pages = {k for k in _modules() if k.startswith("pages/")}
-    assert {"pages/home.js", "pages/toolbox.js", "pages/examples.js", "pages/settings.js", "pages/runs.js", "pages/run.js", "pages/models.js", "pages/model.js",
+    assert {"pages/home.js", "pages/toolbox.js", "pages/examples.js", "pages/settings.js", "pages/runs.js", "pages/run.js", "pages/models.js", "pages/model.js", "pages/benchmarks.js",
             "pages/lab.js", "pages/jobs.js", "pages/files.js", "pages/connect.js",
             "pages/system.js", "pages/new.js", "pages/workspace.js"} <= pages  # fmt: skip
     assert not (UI / "app.js").exists()
@@ -329,7 +329,7 @@ SECTIONS = ["home", "projects", "editor", "toolbox", "examples", "results"]
 NEW_ROUTES = ("home", "home/new", "projects", "projects/new", "projects/git", "projects/experiments", "projects/worktrees",
               "projects/github", "projects/health", "projects/files", "editor", "toolbox", "toolbox/trials",
               "toolbox/jobs", "toolbox/commands", "examples", "results", "results/run", "results/models",
-              "results/model", "settings", "settings/ai", "settings/system", "settings/workspace")  # fmt: skip
+              "results/model", "results/benchmarks", "results/benchmark", "settings", "settings/ai", "settings/system", "settings/workspace")  # fmt: skip
 OLD_TO_NEW = {"start": "home", "start/new": "home/new", "start/workspace": "settings/workspace",
               "designs": "results", "designs/run": "results/run", "designs/models": "results/models",
               "designs/model": "results/model", "lab": "toolbox/trials", "lab/jobs": "toolbox/jobs",
@@ -718,3 +718,13 @@ def test_first_run_card_resumes_a_job_after_a_reload_and_guides_an_empty_file_li
     )  # one polling loop for a new and a resumed job
     assert "firstrun.no_files" in card and "firstrun.upload_link" in card
     assert "fileSel.disabled" in card  # no file: nothing to pick, the hint says where to upload
+
+
+def test_first_run_card_offers_cubes_and_folders_of_pictures_and_recordings():
+    from dlnet.importers import audio, images
+
+    card = _modules()["pages/first_run.js"]
+    assert "userFiles().then(readable)" in card
+    offered = re.search(r"const FOLDER_EXT = (\[.*?\]);", card).group(1)
+    assert set(json.loads(offered)) <= images._PLAIN_IMAGE_EXTS | audio.WAV_EXTS
+    assert ".tif" in re.search(r"const CUBE_EXT = (\[.*?\]);", card).group(1)

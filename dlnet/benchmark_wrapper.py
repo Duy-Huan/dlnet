@@ -7,8 +7,8 @@ with the one Trainer of DLNet. Self-contained on purpose (PyTorch only, no `dlne
 inside the trial process, with the rights of the user.
 
 The network is called `Net(in_dim, out_dim)` (two positional arguments), or with the keyword
-arguments it declares: `in_dim`, `out_dim`, `input_shape` (the shape of ONE sample, a tuple) and
-whatever `--model-arg key=value` gave. `dlnet_preflight` checks one forward and one backward pass on a
+arguments it declares: `in_dim`, `out_dim`, `input_shape` (the shape of ONE sample, a tuple),
+`scale` (super-resolution: the factor of the data) and whatever `--model-arg key=value` gave. `dlnet_preflight` checks one forward and one backward pass on a
 real batch and says, for everything that can go wrong, what the file must change.
 """
 
@@ -34,6 +34,12 @@ SHAPE_HINT = (
 def _user() -> dict:
     """What the benchmark recorded about your file: file (its name as you wrote it), callable, args, sha256."""
     return json.loads((HERE / "config.yaml").read_text(encoding="utf-8"))["arch"]["user"]
+
+
+def _scale() -> dict:
+    """`{"scale": factor}` for super-resolution data, else {}."""
+    data = json.loads((HERE / "config.yaml").read_text(encoding="utf-8")).get("data") or {}
+    return {"scale": data["scale"]} if "scale" in data else {}
 
 
 def _callable() -> str:
@@ -93,6 +99,8 @@ def _arguments(obj, in_dim: int, out_dim: int, shape) -> tuple[list, dict]:
     params = inspect.signature(obj).parameters
     given = dict(_user().get("args") or {})
     known = {"in_dim": in_dim, "out_dim": out_dim, "input_shape": tuple(shape)}
+    if "scale" in params:
+        known.update(_scale())
     has_kw = any(p.kind is p.VAR_KEYWORD for p in params.values())
     unknown = [k for k in given if k not in params and not has_kw]
     if unknown:
@@ -211,6 +219,11 @@ def preflight(net: nn.Module, tr) -> dict:
                 "forward() ends in softmax (every row is positive and sums to 1): training applies "
                 "cross-entropy to the raw scores itself, so a softmax there is applied twice. Return "
                 "the logits and delete the last softmax", batch_shape=shape)  # fmt: skip
+    if task == "super_resolution" and out.shape != yb.shape:
+        return _fail(
+            f"forward() returned shape {list(out.shape)} for a batch of shape {shape}: the high-resolution "
+            f"tiles are {list(yb.shape)} (batch, bands, height, width). Upsample by the factor `scale`, which "
+            "DLNet passes to a network that declares it", batch_shape=shape)  # fmt: skip
     try:
         loss = tr._batch_loss(xb, yb)
     except Exception as e:  # noqa: BLE001 - your code may raise anything; the message says what

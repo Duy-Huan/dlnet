@@ -82,7 +82,8 @@ def pair_of(names) -> tuple[str, str] | None:
 def read(path, keys: dict):
     """(clean, degraded or None, groups or None) of a training file. .mat and .npy, and any file with
     `cube_key`: cubes, as in hsi_sr. .npz: real pairs (`noisy` or `input`, with `clean` or `target`; or the
-    arrays `x_key` and `y_key`), else the clean images `x_key`, `X` or `clean`."""
+    arrays `x_key` and `y_key`), else the clean images `x_key`, `X` or `clean`. The array `photo`, which
+    `dlnet import` writes when one photo gives several images, is the group unless `group_key` names another."""
     if keys.get("cube_key") or not str(path).lower().endswith(".npz"):
         if keys.get("group_key"):
             raise ValueError("--group-key names an array of an .npz file with X or with real pairs")
@@ -92,6 +93,7 @@ def read(path, keys: dict):
     for k in filter(None, (x, y, g)):
         if k not in arrs:
             raise ValueError(f"{path}: array {k!r} not found (has {sorted(arrs)})")
+    g = g or ("photo" if "photo" in arrs else None)
     pair = (x, y) if x and y else None if x else pair_of(arrs)
     groups = arrs[g] if g else None
     if pair:
@@ -180,6 +182,10 @@ class FreshNoise:
         return self  # noise is drawn on the CPU; the trainer moves the batches
 
     def __getitem__(self, idx):
+        if not len(
+            self.base[idx]
+        ):  # the zero-cost proxies ask for batches a small set does not have
+            return self.base[idx]
         rng, case = np.random.default_rng(int(torch.randint(2**62, (1,)))), json.loads(self.noise)
         return torch.from_numpy(np.stack([D.corrupt(x, rng, case) for x in self.base[idx].numpy()]))
 
@@ -316,9 +322,17 @@ def build(
         at, area, whole = _whole_layout((count, height, width), order, patch, stride, scale, notes)
     else:
         if not given and not D._has_room(height, width, patch, scale, margin, place):
+            room = (p for p in (24, 16, 8) if p < patch and p % scale == 0
+                    and D._has_room(height, width, p, scale, margin, place))  # fmt: skip
+            less = next(room, None)
+            hint = (
+                f", or let `dlnet design` cut smaller patches with --sr-patch {less}"
+                if less
+                else ""
+            )
             raise ValueError(f"{count} image(s) of {height} x {width} pixels: a split of whole images needs at least 5 "
                              "images, and one image has no room for a test region, a validation region and training "
-                             f"patches of {patch} pixels. Give more images, or a smaller --sr-patch")  # fmt: skip
+                             f"patches of {patch} pixels. Give more images{hint}")  # fmt: skip
         stride, whole = stride or max(patch // 2 // scale, 1) * scale, (patch, patch)
         at, area, boxes, _ = D._layout((count, height, width), "region", seed, patch, stride, scale, margin, place,
                                        test_region, val_region)  # fmt: skip
@@ -576,13 +590,19 @@ def _picture(path, pre: dict) -> np.ndarray:
         raise ValueError(
             f"{path}: the network was trained on {pre['bands']} bands, a picture has 1 or 3"
         )
-    a = np.asarray(Image.open(path).convert("L" if pre["bands"] == 1 else "RGB"))
+    im = Image.open(path)
+    if im.mode.startswith("I"):  # 16-bit grey
+        a, top = np.repeat(np.asarray(im)[..., None], pre["bands"], 2), 65535
+        if pre["hi"] > 255:  # trained on such pictures: the values are in the same units
+            return a[None].astype(np.float32)
+    else:
+        a, top = np.asarray(im.convert("L" if pre["bands"] == 1 else "RGB")), 255
     a = a.reshape(1, *a.shape[:2], pre["bands"]).astype(np.float32)
-    return a if pre["hi"] == 255 else a / 255 * pre["hi"] + pre["lo"]
+    return a / top * pre["hi"] + pre["lo"]
 
 
 def is_picture(path) -> bool:
-    return str(path).lower().endswith((".png", ".jpg", ".jpeg", ".bmp"))
+    return str(path).lower().endswith((".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff"))
 
 
 def _batch(a: np.ndarray, bands: int, path) -> np.ndarray:

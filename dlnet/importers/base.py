@@ -282,6 +282,20 @@ def write_origin(
     return dest
 
 
+def read_origin(path: str | Path) -> dict[str, Any]:
+    """`FILE.origin.json` of an imported file; {} for a file of the user."""
+    try:
+        doc = json.loads(origin_path_for(Path(path)).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def import_notes(path: str | Path) -> list[str]:
+    """What the import of a file had to say."""
+    return [str(w) for w in read_origin(path).get("warnings") or []]
+
+
 def source_fingerprint(
     source_path: Path,
     as_kind: str | None,
@@ -329,6 +343,10 @@ def next_command_for(kind: str, out_path: Path, extra_meta: dict[str, Any]) -> s
             argv += ["--gt", str(extra_meta["gt_file"])]
     elif kind == "hsi_sr":
         argv += ["--plugin", "hsi_sr"]
+    elif kind == "image_restoration":
+        argv += ["--plugin", "image_restoration"]
+        if not extra_meta.get("real_pairs"):
+            argv += ["--task", "denoising"]
     elif kind == "forecasting":
         argv += ["--plugin", "forecasting"]
     elif kind == "text":

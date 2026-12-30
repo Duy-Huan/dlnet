@@ -503,7 +503,7 @@ def test_the_generated_notebook_trains_and_reloads_a_diffusion_package(tmp_path,
 
     assert cli.main(_design_argv(tmp_path)) == 0
     out = tmp_path / "o"
-    assert '"hsi_sr_data", "diffusion")' in notebook.baselines.HELPERS  # one package at a time
+    assert '"diffusion")' in notebook.baselines.HELPERS  # one package at a time
     code = notebook.script(out / "baselines.ipynb").replace("EPOCHS = None", "EPOCHS = 2")
     run = tmp_path / "run.py"
     run.write_text(

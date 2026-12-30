@@ -425,3 +425,14 @@ def test_the_audio_plugin_generates_long_networks_with_an_epoch_budget():
     prof = {"shape": [1, 2000], "n_classes": 2, "max_params": 10**6}
     once, again = (get_plugin("audio").generate(prof, 1, 0) for _ in range(2))
     assert once == again and {"gru", "mamba3", "rwkv7"} <= {c["family"] for c in once}
+
+
+def test_the_forest_of_a_forecast_looks_at_a_part_of_very_long_windows():
+    from dlnet.plugins.forecasting import _forest
+
+    asked = lambda *size: (_forest(*size).max_features, _forest(*size).max_samples)
+    assert asked(5000, 96) == (1.0, None)  # as before
+    assert asked(6989, 2000) == (pytest.approx(0.0358, abs=1e-4), None)  # 72 of 2000
+    assert asked(50_000, 2000) == (2000**-0.5, None)
+    assert asked(10_000, 100) == (0.5, None)
+    assert asked(80_000, 24) == (pytest.approx(0.4167, abs=1e-4), 50_000)

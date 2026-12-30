@@ -246,6 +246,18 @@
   "positional": false,
   "what": "option --seeds of `dlnet benchmark`"
  },
+ "cli:benchmark:--tables": {
+  "choices": [
+   "metric",
+   "scene"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --tables of `dlnet benchmark`"
+ },
  "cli:benchmark:--target": {
   "choices": null,
   "flag": false,
@@ -260,7 +272,8 @@
    "tabular",
    "image",
    "hsi",
-   "series"
+   "series",
+   "hsi-sr"
   ],
   "flag": false,
   "group": "cli",
@@ -312,7 +325,8 @@
    "show",
    "export",
    "cancel",
-   "list"
+   "list",
+   "suite"
   ],
   "flag": false,
   "group": "cli",
@@ -329,6 +343,15 @@
   "pos": 1,
   "positional": true,
   "what": "option name of `dlnet benchmark`"
+ },
+ "cli:benchmark:suite": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 2,
+  "positional": true,
+  "what": "option suite of `dlnet benchmark`"
  },
  "cli:chat": {
   "group": "cli",
@@ -2649,6 +2672,7 @@
    "image_classification",
    "image_segmentation",
    "image_reconstruction",
+   "image_restoration",
    "audio",
    "tabular",
    "text",
@@ -5172,6 +5196,15 @@
   "positional": false,
   "what": "option --out of `dlnet start`"
  },
+ "cli:start:--plugin": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --plugin of `dlnet start`"
+ },
  "cli:start:--sample": {
   "choices": [
    "anomaly",
@@ -5207,6 +5240,32 @@
   "pos": null,
   "positional": false,
   "what": "option --target of `dlnet start`"
+ },
+ "cli:start:--task": {
+  "choices": [
+   "classification",
+   "regression",
+   "multilabel",
+   "denoising",
+   "deblurring",
+   "super_resolution",
+   "fusion"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --task of `dlnet start`"
+ },
+ "cli:start:--time": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --time of `dlnet start`"
  },
  "cli:study": {
   "group": "cli",
@@ -6538,8 +6597,11 @@
    "model_arg",
    "name",
    "seeds",
+   "suite",
+   "tables",
    "target",
    "tune",
+   "wait",
    "wd",
    "x_key",
    "y_key"
@@ -7739,6 +7801,10 @@
   "group": "ui",
   "what": "dashboard script js/main.js loads"
  },
+ "ui:asset:js/pages/benchmarks.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/benchmarks.js loads"
+ },
  "ui:asset:js/pages/commands.js": {
   "group": "ui",
   "what": "dashboard script js/pages/commands.js loads"
@@ -8067,6 +8133,14 @@
   "group": "ui",
   "what": "dashboard page #/results"
  },
+ "ui:page:results/benchmark": {
+  "group": "ui",
+  "what": "dashboard page #/results/benchmark"
+ },
+ "ui:page:results/benchmarks": {
+  "group": "ui",
+  "what": "dashboard page #/results/benchmarks"
+ },
  "ui:page:results/model": {
   "group": "ui",
   "what": "dashboard page #/results/model"
@@ -8110,6 +8184,10 @@
  "ui:page:toolbox/trials": {
   "group": "ui",
   "what": "dashboard page #/toolbox/trials"
+ },
+ "ui:state:bench.empty": {
+  "group": "ui",
+  "what": "dashboard state `bench.empty`"
  },
  "ui:state:chat.empty": {
   "group": "ui",

@@ -4360,6 +4360,7 @@ def test_bug_025_every_use_of_sys_executable_is_in_service_or_on_the_list():
         "dlnet/gpuenv.py": "the frozen program names itself as launcher; the rest is `not frozen`",
         "dlnet/handover.py": "the frozen program names itself as launcher of the environment",
         "dlnet/pack_verify.py": "python_cmd/dlnet_cmd: the frozen program runs scripts with run-script",
+        "dlnet/importers/_deps.py": "a pip command in a message; the frozen program gets another message",
     }
     root = P(__file__).resolve().parent.parent / "dlnet"
     users = {
@@ -6121,8 +6122,8 @@ def _bench_workspace(tmp_path, monkeypatch, **board):
     return benchmark.Benchmarks(fake), store
 
 
-def _bench(b, **kw):
-    return b.start(["net.py:Net"], ["runs/r"], "d.csv", {"target": "y"}, seeds=3, grid=(0.01,), slots=9,
+def _bench(b, grid=(0.01,), **kw):
+    return b.start(["net.py:Net"], ["runs/r"], "d.csv", {"target": "y"}, seeds=3, grid=grid, slots=9,
                    name="b", driver=False, **kw)  # fmt: skip
 
 
@@ -6258,11 +6259,11 @@ def test_bug_063_a_failed_benchmark_tries_again_what_did_not_train(tmp_path, mon
     """Was: after a passing cause (disk full, GPU taken) the same command failed at once: the failed
     trainings and "no learning rate of the grid trained" were kept."""
     b, store = _bench_workspace(tmp_path, monkeypatch)
-    _bench(b)
+    _bench(b, grid=(0.01, 0.003))
     first = dict(store)
     for i, t in enumerate(store.values()):  # yours fails, the baseline trains
         t.update(status="failed", error="No space left on device")
-        if i:
+        if i >= 2:
             t.update(status="succeeded", seconds=1.0, epochs_done=2, final={"val": {"score": 0.5}})
     g = b.get("b")
     assert g["status"] == "failed" and next(n for n in g["nets"] if n["id"] == "original")["error"]
@@ -6270,7 +6271,7 @@ def test_bug_063_a_failed_benchmark_tries_again_what_did_not_train(tmp_path, mon
         if t["status"] == "running":
             t["status"] = "cancelled"
     before = set(store)
-    g = _bench(b)
+    g = _bench(b, grid=(0.01, 0.003))
     assert g["status"] == "running" and not any(n.get("error") for n in g["nets"])
     again = [it for it in g["items"] if it["trial"] and it["trial"] not in before]
     assert {(it["variant"], it["phase"]) for it in again} >= {("original", "tune")}
@@ -6921,7 +6922,7 @@ def test_bug_074_an_archive_that_cannot_be_read(tmp_path, capsys):
     err = _design_says(tmp_path / "d.npz", tmp_path, capsys, "--plugin", "image_classification")
     assert "Save numbers or text instead of Python objects" in err
     np.savez(tmp_path / "d.npz", X=np.ones((60, 8)), z=np.ones(3))
-    with pytest.raises(CliError, match=r"cannot tell the data type.* X \(60, 8\), z \(3,\)"):
+    with pytest.raises(CliError, match=r"(?s)cannot tell the data type.* X \(60, 8\), z \(3,\)"):
         plugins.route(str(tmp_path / "d.npz"))
 
 
@@ -18282,6 +18283,35 @@ def test_bug_330_a_benchmark_does_not_call_a_handful_of_samples_better(tmp_path)
     assert row["delta"] > row["noise"] and row["p_adj"] < 0.05  # the seeds agree
     assert row["verdict"] == "not distinguishable"
     assert "validation samples do not confirm" in row["words"]
+
+
+@pytest.mark.regression
+def test_bug_336_a_classification_scene_of_wrapped_numbers_is_named(tmp_path, capsys):
+    """Was: `--plugin hsi` read small negative reflectances stored as 65535, 65534... (KSC) as the
+    largest values of the scene and said nothing; the PCA then follows those pixels. Super-resolution
+    of the same file named them (BUG-333)."""
+    from dlnet import cli
+    from dlnet.plugins import get_plugin
+
+    rng = np.random.default_rng(0)
+    cube = rng.integers(20, 400, (32, 32, 6)).astype(np.int16)
+    cube[rng.random(cube.shape) < 0.01] = -3
+    gt = np.repeat(np.repeat(np.arange(64).reshape(8, 8) % 2 + 1, 4, 0), 4, 1)
+
+    def warnings(stored):
+        np.savez(tmp_path / "s.npz", cube=stored, gt=gt)
+        args = cli.build_parser().parse_args(
+            ["design", "--data", str(tmp_path / "s.npz"), "--plugin", "hsi", "--split", "pixel",
+             "--patch", "1", "--pca", "3", "--cube-key", "cube", "--gt-key", "gt"])  # fmt: skip
+        return " ".join(get_plugin("hsi").prepare(args)["warnings"])
+
+    said = warnings(cube.astype(np.uint16))
+    assert "65533 and more, far from all other values" in said
+    assert "save the cube with cube.astype('int16')" in said
+    assert "save the cube with" in capsys.readouterr().out
+    assert "int16" not in warnings(cube)
+    full = rng.integers(0, 65536, cube.shape).astype(np.uint16)  # a scene that uses all 16 bits
+    assert "int16" not in warnings(full)
 
 
 @pytest.mark.regression

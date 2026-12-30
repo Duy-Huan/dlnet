@@ -286,6 +286,13 @@ def test_one_image_without_room_for_regions_is_refused_with_the_next_step():
         R.build(photos(1, 32), task="denoising", patch=16)
     with pytest.raises(ValueError, match="at least 5 images"):
         R.build(photos(2), task="denoising", patch=16, split="cube")
+    with pytest.raises(
+        ValueError, match="Give more images, or let `dlnet design` .* --sr-patch 24$"
+    ):
+        R.build(photos(1, 80), task="denoising", patch=32)
+    assert R.build(photos(1, 80), task="denoising", patch=24)["info"]["split_by"] == "region"
+    with pytest.raises(ValueError, match="Give more images$"):
+        R.build(photos(1, 20), task="denoising", patch=16)
 
 
 def test_small_images_make_the_patch_smaller_and_large_sets_are_thinned(monkeypatch):
@@ -691,3 +698,9 @@ def test_every_reference_keeps_what_it_did_on_every_image(task):
             assert paired.score(st) == pytest.approx(row[part]["score"], abs=1e-9)
             assert st["unit"] == "group" and len(st["units"]) == len(d["y_raw"][part])
             assert len(np.unique(st["units"])) < len(st["units"])
+
+
+def test_fresh_noise_of_no_image_is_no_image():
+    """The zero-cost proxies ask for batches that a set of a few pictures does not have."""
+    noisy = R.FreshNoise(torch.zeros(3, 1, 8, 8), {"kind": "white", "std": 0.1})
+    assert noisy[torch.arange(0)].shape == (0, 1, 8, 8) and noisy[torch.arange(2)].std() > 0

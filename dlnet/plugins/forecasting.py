@@ -11,6 +11,7 @@ overlapping windows would show the model its own future. The classical reference
 from __future__ import annotations
 
 import argparse
+import math
 
 import numpy as np
 
@@ -69,6 +70,22 @@ class _Persistence(reference.Persistence):
     def predict(self, X):
         out = super().predict(X)
         return out[:, 0] if out.shape[1] == 1 else out
+
+
+FOREST_WINDOWS, FOREST_VALUES = 50_000, 500_000
+
+
+def _forest(windows: int, lags: int):
+    """The random forest on windows of `lags` values. Each split looks at all of them while windows x lags
+    is at most FOREST_VALUES, then at a random part, at least the square root (Breiman's rule for
+    classification); a tree draws at most FOREST_WINDOWS windows. All values of 7000 windows of 2000 took
+    18 minutes before the first training (BUG-337)."""
+    from sklearn.ensemble import RandomForestRegressor
+
+    rows = min(windows, FOREST_WINDOWS)
+    share = min(1.0, max(lags**-0.5, FOREST_VALUES / (rows * lags)))
+    return RandomForestRegressor(100, n_jobs=1, random_state=0, max_features=share,
+                                 max_samples=rows if rows < windows else None)  # fmt: skip
 
 
 class ForecastingPlugin(ArrayPlugin):
@@ -160,7 +177,6 @@ class ForecastingPlugin(ArrayPlugin):
         return p
 
     def reference(self, data):
-        from sklearn.ensemble import RandomForestRegressor
         from sklearn.linear_model import Ridge
 
         pre = data["preprocess"]
@@ -169,7 +185,7 @@ class ForecastingPlugin(ArrayPlugin):
             {
                 "persistence": _Persistence(pre["mean"], pre["std"], pre["horizon"]),
                 "ridge": Ridge(),
-                "random_forest": RandomForestRegressor(100, n_jobs=1, random_state=0),
+                "random_forest": _forest(len(data["Xtr"]), math.prod(data["Xtr"].shape[1:])),
             },
         )
 

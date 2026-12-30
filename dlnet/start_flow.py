@@ -9,7 +9,7 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from . import service, start
+from . import service, start, understood
 
 FIRST_RUN = "first_run"  # the `extra` key of the design job this module submits
 _ACTIVE = ("queued", "running")
@@ -50,10 +50,13 @@ def _plan(ws, body: dict):
 
 
 def profile(app, body: dict) -> dict:
-    """Step 2, the chosen data: its plugin, what it is and means, and the proposed run (step 3)."""
+    """Step 2, the chosen data: its plugin, what it is and means (the words of `dlnet start`), and the
+    proposed run (step 3). `understood` is None for data too large to read while the page waits."""
     path, target, what, plugin, sample = _plan(app.ws, body)
+    f = start.look(path, target, app.ws.root)
+    meaning = [{"title": t, "text": f[k]} for k, t in understood.ROWS] if f else []
     return {"data": app.ws.rel(path), "target": target, "what": what, "plugin": plugin,
-            "sample": sample, "note": start.PLUGIN_NOTE, "meaning": start.plugin_meaning(plugin),
+            "sample": sample, "note": start.PLUGIN_NOTE, "meaning": meaning, "understood": f,
             "proposal": start.proposal(sample, body.get("budget") or None)}  # fmt: skip
 
 

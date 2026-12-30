@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 
 from ..cli_util import EXIT_DATA, CliError, command_line
-from . import _deps
+from . import _deps, pictures
 from .base import Guess, ImportResult, check_ram, format_bytes, value_range_of
 
 HDF5_MAGIC = b"\x89HDF\r\n\x1a\n"
@@ -274,7 +274,8 @@ def read(path: Path, options: dict[str, Any], *, importer_name: str | None = Non
 
     if is_mat73:
         choices["matlab_v73_transpose"] = True
-    if arr.dtype.kind == "f" and not np.isfinite(arr).all():
+    restore = options.get("as_kind") == "image_restoration"  # leaves NaN pixels out by itself
+    if arr.dtype.kind == "f" and not np.isfinite(arr).all() and not restore:
         n_bad = int((~np.isfinite(arr)).sum())
         warnings_list.append(f"{n_bad} non-finite value(s) replaced with 0.0")
         arr = np.nan_to_num(arr, nan=0.0, posinf=0.0, neginf=0.0)
@@ -282,9 +283,13 @@ def read(path: Path, options: dict[str, Any], *, importer_name: str | None = Non
     as_kind = options.get("as_kind")
     extra_meta: dict[str, Any] = {}
     source_files = [path]
-    if gt_arr is not None or as_kind == "hsi" or options.get("gt"):
+    if restore and arr.ndim in (2, 3, 4):
+        kind = "image_restoration"
+        arrays: dict[str, np.ndarray] = {"X": pictures.scene(arr, arr.dtype)}
+        n_samples = len(arrays["X"])
+    elif gt_arr is not None or as_kind == "hsi" or options.get("gt"):
         kind = "hsi"
-        arrays: dict[str, np.ndarray] = {"cube": arr.astype(np.float32, copy=False)}
+        arrays = {"cube": arr.astype(np.float32, copy=False)}
         if gt_arr is not None:
             arrays["gt"] = gt_arr.astype(np.int64, copy=False)
             choices["gt_key"] = gt_key

@@ -42,7 +42,7 @@ The dashboard has a top bar: **Home | Projects | Editor | Toolbox | Examples | R
 | Section | Pages (hash) | What it is for |
 |---|---|---|
 | **Home** | Home `#/home`, More options (the full design form) `#/home/new` | drop data, pick target and budget, press Design; the latest runs |
-| **Home** (first run) | `#/home` | on an empty workspace a First run card: checks, data (sample or file), run with the proposed budget (`/api/start*`, code in `dlnet/start_flow.py` and `dlnet/start.py`); `#/home?firstrun=1` shows it again |
+| **Home** (first run) | `#/home` | on an empty workspace a First run card: checks, data (sample, file or folder of pictures, with what DLNet understood of it), run with the proposed budget (`/api/start*`, code in `dlnet/start_flow.py` and `dlnet/start.py`); `#/home?firstrun=1` shows it again |
 | **Projects** | `#/projects`, New `#/projects/new`, Git & Sync `#/projects/git`, Experiments `#/projects/experiments`, Worktrees `#/projects/worktrees`, GitHub `#/projects/github`, Health `#/projects/health`, Files `#/projects/files` | project repositories, git, GitHub, the workspace files |
 | **Editor** | `#/editor` | VS Code Server in the page (`dlnet ide`) |
 | **Toolbox** | Functions `#/toolbox`, Trials `#/toolbox/trials`, Jobs `#/toolbox/jobs`, Commands `#/toolbox/commands/<command>` | training, sweeps, Google Colab, logs, every CLI command |

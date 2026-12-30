@@ -221,8 +221,9 @@ def read(path: Path, options: dict[str, Any], *, importer_name: str | None = Non
         raise CliError(str(e), EXIT_DATA, error_id="E-DATA-UNUSABLE") from None
 
     warnings_list: list[str] = []
+    restore = options.get("as_kind") == "image_restoration"  # leaves NaN pixels out by itself
     n_nan = int(np.isnan(cube).sum())
-    if n_nan:
+    if n_nan and not restore:
         # HSI plugins require finite cubes; replace ignore pixels with 0 and record mask + warning
         warnings_list.append(
             f"{n_nan} pixel/band value(s) matched data ignore value (replaced with 0.0; valid_mask saved)"
@@ -234,8 +235,10 @@ def read(path: Path, options: dict[str, Any], *, importer_name: str | None = Non
 
     as_kind = options.get("as_kind")
     gt_opt = options.get("gt")
-    kind = "hsi" if (as_kind == "hsi" or gt_opt) else "hsi_sr"
-    arrays: dict[str, np.ndarray] = {("cube" if kind == "hsi" else "hr"): cube}
+    kind = "image_restoration" if restore else "hsi" if (as_kind == "hsi" or gt_opt) else "hsi_sr"
+    arrays: dict[str, np.ndarray] = (
+        {"X": cube[None]} if restore else {("cube" if kind == "hsi" else "hr"): cube}
+    )
     source_files = [data_path, hdr_path]
     extra_meta: dict[str, Any] = {}
     if valid_mask is not None:

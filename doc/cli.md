@@ -60,7 +60,7 @@ read folders of images, masks, WAV audio, Excel, Parquet, text/time-series CSV, 
 | Option | Required | Default | Meaning |
 |---|---|---|---|
 | `path` | yes |  | data file or folder to import |
-| `--as` |  | `auto` | force the target data kind (default: auto-detect from names and headers) (one of: auto, image_classification, image_segmentation, image_reconstruction, audio, tabular, text, forecasting, hsi, hsi_sr, volume) |
+| `--as` |  | `auto` | force the target data kind (default: auto-detect from names and headers) (one of: auto, image_classification, image_segmentation, image_reconstruction, image_restoration, audio, tabular, text, forecasting, hsi, hsi_sr, volume) |
 | `-o`, `--out` |  |  | output .npz or .csv file (default: <name>_imported.npz or .csv in the current folder) |
 | `--check` |  |  | inspect the data and print what was understood without writing any file |
 | `--json` |  |  | print the import summary as JSON on stdout |
@@ -517,11 +517,12 @@ your own network (a plain PyTorch file) against the baselines of a run: same spl
 
 | Option | Required | Default | Meaning |
 |---|---|---|---|
-| `action` |  | `run` | run (default) = train and compare, resumable; check = the preflight only; show \| export \| cancel NAME; list (one of: run, check, show, export, cancel, list) |
-| `name` |  |  | show \| export \| cancel: the benchmark name |
+| `action` |  | `run` | run (default) = train and compare, resumable; check = the preflight only; show \| export \| cancel NAME; list; suite = many scenes and conditions in one table, from a file (one of: run, check, show, export, cancel, list, suite) |
+| `name` |  |  | show \| export \| cancel: the benchmark name; suite: check (read all, estimate the time, train nothing) \| run (resumable) \| show \| export \| list |
+| `suite` |  |  | suite check \| run: the suite file (.yaml or .json); suite show \| export: the name of the suite |
 | `--workspace` |  | `.` | the workspace folder (default: $DLNET_WORKSPACE, else the current folder) |
 | `--json` |  |  | print JSON (for scripts and AI) |
-| `--template` |  |  | print a working network file for this data kind (and the interface it follows), then stop (one of: tabular, image, hsi, series) |
+| `--template` |  |  | print a working network file for this data kind (and the interface it follows), then stop; with `suite`: print a commented suite file (hsi-sr or hsi) (one of: tabular, image, hsi, series, hsi-sr) |
 | `--model` |  |  | your network: a class or function in a plain PyTorch file, called Name(in_dim, out_dim); repeat for several (the first is the one the others are compared with) |
 | `--model-arg` |  |  | an argument your class or function declares, e.g. width=64 |
 | `--against` |  |  | the baselines: a run folder of `dlnet design` (its packages and classical references) or a package; repeat for several; they must share one data recipe |
@@ -537,11 +538,12 @@ your own network (a plain PyTorch file) against the baselines of a run: same spl
 | `--amp` |  |  | precision (one of: auto, off, bf16, fp16) |
 | `--seeds` |  | `5` | seeds per network (default 5, at least 3) |
 | `--lr` |  |  | fix the learning rate of YOUR network (no search for it); the baselines are still searched and the report says so |
-| `--lr-grid` |  | `0.0003,0.001,0.003` | learning rates every network is tried at (validation only, on a tuning seed), comma separated |
+| `--lr-grid` |  | `0.0003,0.001,0.003` | learning rates every network is tried at (validation only, on a tuning seed), comma separated; with one rate nothing is searched, every network trains at it |
 | `--no-tune` |  |  | no learning-rate search: each baseline keeps the rate of its design, yours the rate of the first baseline (or --lr) |
 | `--wd` |  |  | weight decay of every network (default: each baseline its own, yours the first baseline's) |
 | `--batch` |  |  | batch size of every network |
-| `--jobs` |  | `1` | trainings at the same time |
+| `--jobs` |  | `1` | trainings at the same time (a suite on a GPU: always one) |
+| `--tables` |  | `metric` | suite show \| export: one table per metric (a column per scene and condition), or one per scene (one of: metric, scene) |
 | `--run-name` |  |  | benchmark name (default: made from the settings, so the same command goes on) |
 
 ## `dlnet env`
@@ -588,8 +590,11 @@ guided first run: checks, data (yours or a built-in sample), a design, the Top-K
 
 | Option | Required | Default | Meaning |
 |---|---|---|---|
-| `-d`, `--data` |  |  | your data file (omit it to run on a built-in sample) |
-| `-t`, `--target` |  |  | label column of a CSV given with --data |
+| `-d`, `--data` |  |  | your data, a file or a folder (omit it to run on a built-in sample) |
+| `-t`, `--target` |  |  | the column of a table (CSV, Excel, Parquet) to predict |
+| `--plugin` |  | `auto` | read the data as this kind instead of the one found, for example image_restoration (`dlnet plugins` lists them) |
+| `--task` |  |  | what to learn when the data allow several things, for example denoising, or regression for a column of a few whole numbers (one of: classification, regression, multilabel, denoising, deblurring, super_resolution, fusion) |
+| `--time` |  |  | date column of a table: learn from the older rows, test on the newest |
 | `--sample` |  | `tabular` | the built-in sample to run on when --data is not given (default tabular) (one of: anomaly, audio, forecasting, graph, hsi, hsi_sr, image_classification, image_reconstruction, image_restoration, image_segmentation, pointset, recsys, tabular, text, timeseries, video, volume) |
 | `-o`, `--out` |  | `dlnet_start` | folder for the sample data and the run |
 | `-b`, `--budget` |  |  | budget of the run (default: 1m for a sample, 5m for your data) |

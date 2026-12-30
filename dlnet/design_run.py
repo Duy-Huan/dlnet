@@ -35,6 +35,11 @@ REPLAY_FILES = (
 )
 
 
+# called with (plugin, data, profile, path) as soon as a design has read its data: `dlnet start` says what
+# was understood before anything is trained, without reading the data a second time
+ON_DATA: list = []
+
+
 def _shown_path(path) -> str:
     """The data path as reports show it: `~/...` for a file under the home folder, so that a report in a
     public repository does not name the user (the shell reads it all the same)."""
@@ -458,6 +463,8 @@ def _load_and_profile(run: _Run) -> None:
     run.prof = plugin.profile(data)
     shown = {k: v for k, v in run.prof.items() if k not in ("task",)}
     log(f"[profile] {shown}")
+    for tell in ON_DATA:
+        tell(plugin, data, run.prof, args.data)
     run.card = {"n_train": run.prof.get("n_train", 0)}
     if data.get("kind") in ("image", "segmentation") and data["Xtr"].dim() == 4:
         from . import datacard
