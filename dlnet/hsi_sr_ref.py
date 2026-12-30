@@ -23,7 +23,7 @@ from collections.abc import Callable, Iterator
 import torch
 from torch import nn
 
-from .hsi_sr_data import blur_kernel, degrade, filtered, upsample
+from .hsi_sr_data import blocks, blur_kernel, degrade, filtered, inputs, upsample
 
 STEPS = (
     0,
@@ -96,24 +96,25 @@ def iterative_back_projection(
     """A row of the reference table: `metrics(truth, estimate, scale)` of validation and test, with the
     number of iterations that is best on validation (0 is bicubic interpolation). The score rises with
     the iterations and falls once they fit the noise, so the search ends at the first number of `STEPS`
-    that is not better. `record(part, estimate)` adds what the estimate did on every tile (`samples`)."""
+    that is not better. A region is restored in one piece. `record(part, estimate)` adds what the estimate did on every tile (`samples`)."""
     t0, scale, pre = time.time(), data["scale"], data["preprocess"]
 
     def low(x):
         return degrade(x, scale, pre["degradation"], pre["blur"])
 
     def run(part, steps):
-        return back_project(data["X" + part], scale, low, steps)
+        return back_project(inputs(data, part), scale, low, steps)
 
     best, n_best, chosen = None, 0, {}
     for n, x in enumerate(run("va", STEPS[-1])):
         if n in STEPS:
-            m = metrics(data["y_raw"]["va"], x.numpy(), scale)
+            found = blocks(data, "va", x)
+            m = metrics(data["y_raw"]["va"], found, scale)
             if best is not None and m["score"] <= best["score"]:
                 break
-            best, n_best, chosen["va"] = m, n, x.numpy()
+            best, n_best, chosen["va"] = m, n, found
     *_, x = run("te", n_best)
-    chosen["te"] = x.numpy()
+    chosen["te"] = blocks(data, "te", x)
     out = {"name": "iterative_back_projection", "iterations": n_best, "va": best,
            "te": metrics(data["y_raw"]["te"], chosen["te"], scale), "seconds": round(time.time() - t0, 2)}  # fmt: skip
     if record is not None:

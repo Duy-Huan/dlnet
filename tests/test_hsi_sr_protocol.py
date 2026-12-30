@@ -138,7 +138,10 @@ def test_auto_takes_cubes_when_there_are_enough_and_regions_otherwise():
     assert d["info"]["split_by"] == "cube"
     assert set(d["units"]["te"]) == set(d["split"]["test"])  # the cluster is the cube
     old = D.build(many, scale=2, patch=16)
-    assert torch.equal(d["Xte"], old["Xte"]) and torch.equal(d["ytr"], old["ytr"])
+    assert torch.equal(d["yte"], old["yte"]) and torch.equal(d["ytr"], old["ytr"])
+    # the whole cube is made small, not every tile alone: other values at the borders of the tiles only
+    assert torch.equal(d["Xte"][..., 2:-2, 2:-2], old["Xte"][..., 2:-2, 2:-2])
+    assert not torch.equal(d["Xte"], old["Xte"]) and "whole" not in old
     over = build(many, split="cube", stride=8)
     assert over["info"]["n_train"] == 3 * 11 * 7 and over["info"]["n_test"] == old["info"]["n_test"]
 

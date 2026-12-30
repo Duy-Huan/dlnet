@@ -32,6 +32,7 @@ is negative), so metrics are on a [0, 1]-like range: PSNR with peak 1, as in the
 
 from __future__ import annotations
 
+import itertools
 import math
 import re
 
@@ -558,6 +559,35 @@ def _layout(shape, split, seed, patch, stride, scale, margin, place, test, val):
     return {p: allt[o] for p, o in zip(PARTS, order, strict=True)}, area, None, order
 
 
+WHOLE = "+"  # after the name of a part: its images in one piece, not its tiles
+
+
+def _pieces(at: dict, boxes: dict | None, shape, patch: int) -> tuple[dict, dict]:
+    """Where the validation and test images lie that are restored in one piece: ({part: (n, 3) scene, row,
+    column}, {part: (height, width)}). The region of every scene, or the whole cube (without a rest that is
+    smaller than a tile)."""
+    corner, size = {}, {}
+    for p, name in (("va", "val"), ("te", "test")):
+        r, c, h, w = boxes[name] if boxes else (0, 0, *(v // patch * patch for v in shape[1:]))
+        corner[p] = _of_cubes(np.unique(at[p][:, 0]), np.array([[r, c]]))
+        size[p] = (h, w)
+    return corner, size
+
+
+def _msi_whole(chw, corner, size, bad, found, response, lo, hi) -> torch.Tensor:
+    """The multispectral image of whole regions, invalid pixels filled as in the low-resolution image."""
+    out = []
+    h, w = size
+    for i, r, c in corner:
+        img = np.ascontiguousarray((chw[i] - lo) / hi, dtype=np.float32)
+        if found:
+            fill_invalid(img, bad[i])
+        out.append(
+            torch.einsum("mc,chw->mhw", response, torch.from_numpy(img[:, r : r + h, c : c + w]))
+        )
+    return torch.stack(out)
+
+
 def _crop(img: np.ndarray | list, at: np.ndarray, size) -> np.ndarray:
     """(n, C, h, w) patches of the images (N, C, H, W) at the positions (cube, row, column); `size` is the
     side of a square or (h, w)."""
@@ -677,6 +707,20 @@ def _find_invalid(cubes, area, valid_max) -> tuple[dict, np.ndarray, dict | None
         text += (". They look like small negative numbers stored as unsigned 16-bit integers: save the cube with "
                  "cube.astype('int16') and they are ordinary values")  # fmt: skip
     return rule, bad, {**report, "text": text}
+
+
+def fill_invalid(img: np.ndarray, bad: np.ndarray) -> None:
+    """Give the invalid pixels of an image (C, H, W) the spectrum of the nearest valid pixel of their row; a row
+    without one gets the nearest row that has one. No scored block sees such a pixel itself, but the input
+    of a whole region shows it to the network next to the blocks."""
+    rows = np.flatnonzero(~bad.all(1))
+    if not len(rows):
+        img[:] = 0.0
+        return
+    nearest = lambda have, n: have[np.rint(np.interp(np.arange(n), have, np.arange(len(have)))).astype(int)]  # fmt: skip
+    for r in rows[bad[rows].any(1)]:
+        img[:, r] = img[:, r, nearest(np.flatnonzero(~bad[r]), bad.shape[1])]
+    img[:] = img[:, nearest(rows, len(bad))]
 
 
 def _drop_invalid(
@@ -874,9 +918,12 @@ def build(
         )
         split = "cube" if count >= SPLIT_BY_CUBE else "region" if room and not old else "tile"
     region = split == "region"
-    if not region:  # every tile is made small alone and sees only itself
-        reach = margin = 0
-    if region:  # the whole scene is made small: whole low-resolution pixels only
+    whole = region or (split == "cube" and not old)
+    if not whole:  # every tile is made small alone and sees only itself
+        reach = 0
+    if not region:
+        margin = 0
+    if whole:  # the whole scene is made small: whole low-resolution pixels only
         height, width = height // scale * scale, width // scale * scale
         cubes = cubes[:, :height, :width]
     if stride is None:
@@ -899,12 +946,13 @@ def build(
     hi = float(hr["tr"].max()) - lo or 1.0
     y = {p: torch.from_numpy(((x - lo) / hi).astype(np.float32)) for p, x in hr.items()}
     del hr
-    if region:
+    corner, wide = _pieces(at, boxes, (count, height, width), patch) if whole else ({}, {})
+    if whole:
         small = []
         for i in range(count):
             img = np.ascontiguousarray((chw[i] - lo) / hi, dtype=np.float32)
             if found:
-                img[:, bad[i]] = 0.0  # seen by no tile that is left
+                fill_invalid(img, bad[i])
             small.append(
                 degrade(torch.from_numpy(img)[None], scale, degradation, kernel)[0].numpy()
             )
@@ -912,20 +960,23 @@ def build(
             p: torch.from_numpy(_crop(small, at[p] // [1, scale, scale], patch // scale))
             for p in PARTS
         }
+        lr |= {p + WHOLE: torch.from_numpy(_crop(small, corner[p] // [1, scale, scale],
+                                                 [v // scale for v in wide[p]])) for p in corner}  # fmt: skip
     else:
         lr = {p: degrade(x, scale, degradation, kernel) for p, x in y.items()}
 
     def noisy(clean: dict, snr: float, shift: torch.Tensor, tag: int, step: int) -> dict:
-        """`clean` tiles plus one noise field per image (region) or per part of the split."""
+        """`clean` tiles plus one noise field per image (whole scenes) or per part of the split."""
         std, n = _noise_std(clean["tr"], snr, shift, hi), len(shift)
         out = {}
-        for j, p in enumerate(PARTS):
-            if region:
-                fields = [
-                    _white([place, tag, i], (n, height // step, width // step))
-                    for i in range(count)
-                ]
-                z = _crop(fields, at[p] // [1, step, step], clean[p].shape[-1])
+        if whole:
+            fields = [
+                _white([place, tag, i], (n, height // step, width // step)) for i in range(count)
+            ]
+        for j, p in enumerate(clean):
+            if whole:
+                where = corner[p[:2]] if p.endswith(WHOLE) else at[p]
+                z = _crop(fields, where // [1, step, step], tuple(clean[p].shape[2:]))
             else:
                 z = _white([place, tag, j], tuple(clean[p].shape))
             out[p] = clean[p] + std[:, None, None] * torch.from_numpy(z)
@@ -941,7 +992,7 @@ def build(
     info = {"task": task, "cubes": count, "cube_shape": [int(v) for v in cubes.shape[1:]], "split_by": split,
             "patch": patch, "scale": int(scale), "degradation": degradation, "blur": kernel,
             "n_train": len(y["tr"]), "n_val": len(y["va"]), "n_test": len(y["te"]), "stride": stride,
-            "margin": margin, "regions": boxes, "invalid": found,
+            "margin": margin, "regions": boxes, "invalid": found, "whole": whole,
             "noise": {"lr_snr": noise_snr, "msi_snr": msi_noise_snr}, "response": response_name}  # fmt: skip
     d = {
         "task": "super_resolution", "kind": "hsi_sr", "classes": None, "in_dim": in_bands, "out_dim": bands,
@@ -972,9 +1023,17 @@ def build(
         info["msi_bands"] = int(msi_bands)
         r = torch.from_numpy(resp)
         msi = {p: torch.einsum("mc,nchw->nmhw", r, y[p]) for p in PARTS}
+        for p in corner:
+            msi[p + WHOLE] = _msi_whole(chw, corner[p], wide[p], bad, found, r, lo, hi)
         if msi_noise_snr is not None:
             msi = noisy(msi, msi_noise_snr, lo * r.double().sum(1), 2, 1)
-        d["Xlr"] = lr
+        d["Xlr"] = {p: lr[p] for p in PARTS}
+    if whole:
+        low = {p: lr[p + WHOLE] for p in corner}
+        images = {p: torch.cat([upsample(low[p], scale, "bicubic"), msi[p + WHOLE]], 1) if fusion
+                  else low[p] for p in corner}  # fmt: skip
+        _whole(d, (side, side), 1 if fusion else scale, images, corner,
+               dict.fromkeys(corner, (patch, patch)), low)  # fmt: skip
     for k in PARTS:
         d["y" + k] = y[k]
         d["y_raw"][k] = y[k].numpy()
@@ -1008,6 +1067,9 @@ def scale_text(pre: dict) -> str:
     return f"{top} / {pre['hi']:g}"
 
 
+_CUBES = "every method restores a validation or test cube in one piece"
+
+
 def _describe(info: dict, pre: dict, place: int) -> list[str]:
     """The conditions of the experiment in sentences: the leaderboard, the profile and config.yaml carry
     them, and a paper needs them."""
@@ -1015,19 +1077,20 @@ def _describe(info: dict, pre: dict, place: int) -> list[str]:
     box = lambda b: ",".join(map(str, b))
     if info["split_by"] == "region":
         text = (f"Split: fixed regions ({_BOX}), place {place}: test {box(info['regions']['test'])}, validation "
-               f"{box(info['regions']['val'])}{' in each scene' if info['cubes'] > 1 else ''}, scored on tiles of {p} x "
-               f"{p} pixels without overlap; training patches of {p} x {p} with stride {info['stride']} outside both "
+               f"{box(info['regions']['val'])}{' in each scene' if info['cubes'] > 1 else ''}; every method restores a "
+               f"region in one piece, and the scores are taken over its blocks of {p} x {p} pixels; training patches of {p} x {p} with stride {info['stride']} outside both "
                f"regions and a margin of {info['margin']} pixels. The seed does not move them.")  # fmt: skip
     elif info["split_by"] == "cube":
-        text = (f"Split: whole cubes, 60/20/20 at random with the seed; tiles of {p} x {p} pixels, training patches "
-               f"with stride {info['stride']}.")  # fmt: skip
+        text = (f"Split: whole cubes, 60/20/20 at random with the seed; training patches of {p} x {p} pixels with stride "
+               f"{info['stride']}; {_CUBES if info['whole'] else 'tiles restored one by one'}.")  # fmt: skip
     else:
         text = (
-            f"Split: tiles of {p} x {p} pixels of the same scene, 60/20/20 at random with the seed."
+            f"Split: tiles of {p} x {p} pixels of the same scene, 60/20/20 at random with the seed; every tile is "
+            "restored alone, without its neighbours, so the scores are lower than those of a region in one piece."
         )
     out = [text]
     out.append(f"Degradation: {info['degradation']}{kernel_text(info['blur'])}, one value per block of {s} x {s} pixels "
-               f"({'of the whole scene' if info['split_by'] == 'region' else 'of each tile alone'}).")  # fmt: skip
+               f"({'of the whole scene' if info['whole'] else 'of each tile alone'}).")  # fmt: skip
     for key, name in (("lr_snr", "low-resolution cube"), ("msi_snr", "multispectral image")):
         if (snr := info["noise"][key]) is not None:
             out.append(f"Noise: white Gaussian noise of {snr:g} dB SNR per band on the {name} (signal power of the "
@@ -1057,28 +1120,195 @@ def from_config(path: str, cube_key: str | None, dc: dict, seed: int) -> dict:
 # ----------------------------------------------------------------------------- prediction
 
 
+WINDOW = 2**16  # output pixels of the largest window, as many as a batch of 64 tiles of 32 x 32
+
+
 def starts(n: int, t: int) -> list[int]:
-    """Where tiles of `t` pixels with half a tile of overlap start on a side of `n`, the end included."""
+    """Where windows of `t` pixels with half a window of overlap start on a side of `n`, the end included."""
     s = list(range(0, n - t + 1, max(t // 2, 1)))
     return s if s[-1] == n - t else [*s, n - t]
 
 
+def _kept(n: int, t: int) -> list[tuple[int, int, int]]:
+    """(start, first, last + 1) of every window on a side of `n`: the pixels that are taken from it. Two
+    neighbours share their overlap at its middle, so at least a quarter of a window lies between a pixel
+    and the border of its window, unless that is the border of the image."""
+    at = starts(n, t)
+    cuts = [0, *((b + a + t) // 2 for a, b in itertools.pairwise(at)), n]
+    return list(zip(at, cuts[:-1], cuts[1:], strict=True))
+
+
+class Windows:
+    """All windows of `side` (h, w) of the images (N, C, H, W), and their outputs put together again: of every
+    window only the inner part counts, because a network does not see what lies outside. This is `forward_chop`
+    with `shave` of the official code of EDSR (Lim et al., CVPRW 2017), with a quarter of a window as `shave`.
+    One window of the size of the image is the image in one piece."""
+
+    def __init__(self, images: torch.Tensor, side, scale: int):
+        self.shape, self.side, self.scale = images.shape, tuple(side), scale
+        th, tw = self.side
+        self.at = [(i, r, c) for i in range(len(images)) for r in _kept(images.shape[2], th)
+                   for c in _kept(images.shape[3], tw)]  # fmt: skip
+        self.x = torch.stack(
+            [images[i, :, r[0] : r[0] + th, c[0] : c[0] + tw] for i, r, c in self.at]
+        )
+        self.batch = max(1, WINDOW // (th * tw * scale**2))
+
+    def stitch(self, out: torch.Tensor) -> torch.Tensor:
+        """Outputs (windows, C', h * scale, w * scale) -> images (N, C', H * scale, W * scale)."""
+        s, (n, _, h, w) = self.scale, self.shape
+        full = torch.empty(n, out.shape[1], h * s, w * s, dtype=out.dtype)
+        for (i, (r, r0, r1), (c, c0, c1)), o in zip(self.at, out, strict=True):
+            full[i, :, r0 * s : r1 * s, c0 * s : c1 * s] = (
+                o[:, (r0 - r) * s : (r1 - r) * s, (c0 - c) * s : (c1 - c) * s]
+            )  # fmt: skip
+        return full
+
+
+def _sides(size, tile, scale: int) -> list[tuple[int, int]]:
+    """The windows to try, the best first: the image in one piece, the largest whole number of training tiles
+    with at most `WINDOW` output pixels, the training tile."""
+    (h, w), (th, tw) = size, tile
+    most = max(WINDOW // scale**2, th * tw)
+    a = max(min(h, math.isqrt(most)) // th, 1) * th
+    b = max(min(w, most // a) // tw, 1) * tw
+    a = max(min(h, most // b) // th, 1) * th  # what a narrow image leaves goes to its length
+    return list(dict.fromkeys([*([(h, w)] if h * w <= most else []), (a, b), (th, tw)]))
+
+
+def _fit_windows(images: torch.Tensor, tile, scale: int, run) -> tuple[Windows, torch.Tensor]:
+    """(the first windows of `_sides` that the network takes, its outputs for them)."""
+    h, w = images.shape[2:]
+    ph, pw = max(tile[0] - h, 0), max(tile[1] - w, 0)
+    if ph or pw:  # smaller than one tile: replicate the border
+        images = F.pad(images, (0, pw, 0, ph), mode="replicate")
+    *larger, last = _sides(images.shape[2:], tile, scale)
+    for side in larger:
+        windows = Windows(images, side, scale)
+        want = (len(windows.x), side[0] * scale, side[1] * scale)
+        try:
+            out = run(windows)
+        except Exception:  # noqa: BLE001, S112 - a network may refuse another size in any way
+            continue
+        if (len(out), *out.shape[2:]) == want:
+            return windows, out
+    windows = Windows(images, last, scale)
+    return windows, run(windows)
+
+
+def restore(images: torch.Tensor, tile, scale: int, run) -> tuple[torch.Tensor, tuple[int, int]]:
+    """(the output for whole images (N, C, H, W), the side of the windows that were used).
+
+    `run(windows)` gives the outputs of the network for `windows.x`. The network decides: when it takes the
+    image, or large windows, it gets them; one that only takes its training `tile` (it raises an error or
+    returns another size) gets windows of that size."""
+    windows, out = _fit_windows(images, tile, scale, run)
+    h, w = images.shape[2:]
+    return windows.stitch(out)[..., : h * scale, : w * scale], windows.side
+
+
+class Region:
+    """The validation or the test images in one piece: `images` (N, C, h, w) is the input, and `at` (image,
+    row, column in output pixels) with `size` says where the scored blocks lie: the targets of the data
+    dict. Every method restores `images` and is scored on `cut` of the result, so it sees the real
+    neighbours of a block. Nothing outside the region is in `images`."""
+
+    def __init__(self, images: torch.Tensor, tile, scale: int, at: np.ndarray, size, low=None):
+        self.images, self.tile, self.scale = images, tuple(tile), scale
+        self.at, self.size = at, tuple(size)
+        self.low = images if low is None else low  # fusion: the low-resolution cube alone
+
+    def cut(self, out: torch.Tensor) -> torch.Tensor:
+        """The scored blocks (n, C, *size) of the restored images."""
+        h, w = self.size
+        return torch.stack([out[i, :, r : r + h, c : c + w] for i, r, c in self.at])
+
+    def restore(self, run) -> tuple[torch.Tensor, tuple[int, int]]:
+        out, side = restore(self.images, self.tile, self.scale, run)
+        return self.cut(out), side
+
+    def windows_for(self, run) -> tuple[Windows, tuple[int, int]]:
+        """The windows in which `restore` gives the images to the network, and their side."""
+        windows, _ = _fit_windows(self.images, self.tile, self.scale, run)
+        return windows, windows.side
+
+    def middle(self, count: int, side: int) -> tuple[Region, np.ndarray]:
+        """(the middle `side` x `side` output pixels, in whole blocks, of at most `count` images, the numbers of
+        the scored blocks in there): a smaller problem to choose a parameter on. The whole region when no
+        scored block lies in its middle."""
+        some = np.unique(np.linspace(0, len(self.images) - 1, count).astype(int))
+        box = []
+        for n, b in zip(self.images.shape[2:], self.size, strict=True):
+            long = min(max(side // b, 1), n * self.scale // b) * b
+            box.append(((n * self.scale - long) // 2 // b * b, long))
+        (r, h), (c, w) = box
+        i, y, x = self.at.T
+        rows = np.flatnonzero(np.isin(i, some) & (y >= r) & (y < r + h) & (x >= c) & (x < c + w))
+        if not len(rows):
+            return self, np.arange(len(self.at))
+        s = self.scale
+        small = self.images[some, :, r // s : (r + h) // s, c // s : (c + w) // s]
+        at = np.column_stack([np.searchsorted(some, i[rows]), y[rows] - r, x[rows] - c])
+        return Region(small, self.tile, s, at, self.size), rows
+
+    def work(self, side) -> float:
+        """How many training tiles `restore` with windows of `side` is worth."""
+        n, _, *size = self.images.shape
+        for full, w in zip(size, side, strict=True):
+            n *= len(starts(max(full, w), w)) * w
+        return n / (self.tile[0] * self.tile[1])
+
+    def text(self, side) -> str:
+        """How `restore` went, for a reader."""
+        if tuple(side) == tuple(self.images.shape[2:]):
+            return "in one piece"
+        kind = "its training tile" if tuple(side) == self.tile else "large windows"
+        return f"in overlapping windows of {side[0]} x {side[1]} input pixels ({kind}), of which the inner part counts"
+
+
+def _whole(
+    d: dict, tile, scale: int, images: dict, corner: dict, size: dict, low: dict | None = None
+):
+    """`d["whole"]`: a `Region` for validation and test. `images[part]`: one input per scene `corner[part][k]`
+    = (scene, row, column) of its first output pixel; `size`: of the scored blocks."""
+    d["whole"] = {}
+    for p, img in images.items():
+        nr = {int(i): k for k, i in enumerate(corner[p][:, 0])}
+        k = np.array([nr[int(i)] for i in d["tile_at"][p][:, 0]], dtype=np.int64)
+        at = np.column_stack([k, d["tile_at"][p][:, 1:] - corner[p][k, 1:]])
+        d["whole"][p] = Region(img, tile, scale, at, size[p], low and low[p])
+
+
+def inputs(data: dict, part: str) -> torch.Tensor:
+    """What a classical method restores: the low-resolution images of `part` in one piece, or its tiles when
+    the tiles of a scene were dealt at random."""
+    if "whole" in data:
+        return data["whole"][part].low
+    return data["Xlr"][part] if "Xlr" in data else data["X" + part]
+
+
+def blocks(data: dict, part: str, out: torch.Tensor) -> np.ndarray:
+    """The part of the restored `inputs` that is scored, in the order of the targets."""
+    return (data["whole"][part].cut(out) if "whole" in data else out).numpy()
+
+
 class Tiles:
-    """A low-resolution cube cut into overlapping tiles of the training size, for a fully trained
-    network of any kind (also one that only accepts its training tile size). `stitch` averages
-    the overlapping outputs back into one super-resolved cube (H * scale, W * scale, B)."""
+    """A low-resolution cube as input of a trained network. `restore` gives the super-resolved cube (H * scale,
+    W * scale, B): in one piece when the network takes it, else from overlapping windows (`restore` above), the
+    rule by which the validation and test regions are scored. `tiles` are the windows of the training size."""
 
     def __init__(self, cube: np.ndarray, pre: dict):
         if cube.ndim != 3 or cube.shape[2] != pre["bands"]:
             raise ValueError(f"need a cube (H, W, {pre['bands']}), got shape {cube.shape}")
-        self.pre, t, self.shape = pre, pre["tile"], cube.shape[:2]
         x = torch.from_numpy(((cube - pre["lo"]) / pre["hi"]).astype(np.float32)).permute(2, 0, 1)
-        ph, pw = max(t - cube.shape[0], 0), max(t - cube.shape[1], 0)
-        if ph or pw:  # smaller than one tile: replicate the border
-            x = F.pad(x[None], (0, pw, 0, ph), mode="replicate")[0]
-        self.padded = x.shape[1:]
-        self.pos = [(i, j) for i in starts(x.shape[1], t) for j in starts(x.shape[2], t)]
-        self.tiles = torch.stack([x[:, i : i + t, j : j + t] for i, j in self.pos])
+        self._set(x[None], pre, pre["tile"], pre["scale"])
+
+    def _set(self, images: torch.Tensor, pre: dict, tile: int, scale: int):
+        self.pre, self.images, self.tile, self.scale = pre, images, (tile, tile), scale
+        h, w = images.shape[2:]
+        ph, pw = max(tile - h, 0), max(tile - w, 0)
+        full = F.pad(images, (0, pw, 0, ph), mode="replicate") if ph or pw else images
+        self.tiles = Windows(full, self.tile, scale).x
 
     def __len__(self):
         return len(self.tiles)
@@ -1086,22 +1316,28 @@ class Tiles:
     def __getitem__(self, k):
         return self.tiles[k]
 
-    def stitch(self, out: torch.Tensor) -> np.ndarray:
-        s, t = self.pre["scale"], self.pre["tile"] * self.pre["scale"]
-        h, w = self.padded[0] * s, self.padded[1] * s
-        acc = torch.zeros(out.shape[1], h, w)
-        cnt = torch.zeros(1, h, w)
-        for (i, j), o in zip(self.pos, out, strict=True):
-            acc[:, i * s : i * s + t, j * s : j * s + t] += o
-            cnt[:, i * s : i * s + t, j * s : j * s + t] += 1
-        sr = (acc / cnt)[:, : self.shape[0] * s, : self.shape[1] * s]
-        return (sr.permute(1, 2, 0).numpy() * self.pre["hi"] + self.pre["lo"]).astype(np.float32)
+    def restore(self, run) -> np.ndarray:
+        """`run`: the network, or a function of `Windows` (see `restore`)."""
+        out, self.side = restore(self.images, self.tile, self.scale, _runner(run))
+        sr = out[0].permute(1, 2, 0).numpy()
+        return (sr * self.pre["hi"] + self.pre["lo"]).astype(np.float32)
 
 
-class FusionTiles:
-    """A low-resolution cube and its high-resolution MSI cut into overlapping packed tiles
-    [bicubic-upsampled low-resolution tile | MSI tile] of the training size (on the high-resolution
-    grid); `stitch` averages the overlapping outputs into the super-resolved cube (H*s, W*s, B).
+def _runner(run):
+    """A network as the function that `restore` calls."""
+    if not isinstance(run, torch.nn.Module):
+        return run
+
+    def go(windows):
+        with torch.no_grad():
+            return torch.cat([run(xb).float().cpu() for xb in windows.x.split(windows.batch)])
+
+    return go
+
+
+class FusionTiles(Tiles):
+    """A low-resolution cube and its high-resolution MSI as the packed input [bicubic-upsampled
+    low-resolution cube | MSI] on the high-resolution grid; see `Tiles`.
     The MSI is scaled like the training MSI: the response of the scaled cube,
     (msi - lo R 1) / hi = R (x - lo) / hi."""
 
@@ -1119,32 +1355,8 @@ class FusionTiles:
             raise ValueError(f"the MSI must be on the high-resolution grid {(lr.shape[0] * s, lr.shape[1] * s)} "
                              f"(the cube x {s}), got {msi.shape[:2]}")  # fmt: skip
         r = torch.tensor(pre["response"], dtype=torch.float32)
-        x = torch.from_numpy(((lr - pre["lo"]) / pre["hi"]).astype(np.float32)).permute(2, 0, 1)[
-            None
-        ]
+        x = torch.from_numpy(((lr - pre["lo"]) / pre["hi"]).astype(np.float32)).permute(2, 0, 1)
         z = torch.from_numpy(msi.astype(np.float32)).permute(2, 0, 1)
         z = (z - pre["lo"] * r.sum(1)[:, None, None]) / pre["hi"]
-        full = torch.cat([upsample(x, s, "bicubic")[0], z], 0)  # (B + m, H*s, W*s)
-        self.pre, self.shape, t = pre, full.shape[1:], pre["tile"] * s
-        ph, pw = max(t - full.shape[1], 0), max(t - full.shape[2], 0)
-        if ph or pw:  # smaller than one tile: replicate the border
-            full = F.pad(full[None], (0, pw, 0, ph), mode="replicate")[0]
-        self.padded = full.shape[1:]
-        self.pos = [(i, j) for i in starts(full.shape[1], t) for j in starts(full.shape[2], t)]
-        self.tiles = torch.stack([full[:, i : i + t, j : j + t] for i, j in self.pos])
-
-    def __len__(self):
-        return len(self.tiles)
-
-    def __getitem__(self, k):
-        return self.tiles[k]
-
-    def stitch(self, out: torch.Tensor) -> np.ndarray:
-        t = self.pre["tile"] * self.pre["scale"]
-        acc = torch.zeros(out.shape[1], *self.padded)
-        cnt = torch.zeros(1, *self.padded)
-        for (i, j), o in zip(self.pos, out, strict=True):
-            acc[:, i : i + t, j : j + t] += o
-            cnt[:, i : i + t, j : j + t] += 1
-        sr = (acc / cnt)[:, : self.shape[0], : self.shape[1]]
-        return (sr.permute(1, 2, 0).numpy() * self.pre["hi"] + self.pre["lo"]).astype(np.float32)
+        full = torch.cat([upsample(x[None], s, "bicubic"), z[None]], 1)  # (1, B + m, H*s, W*s)
+        self._set(full, pre, pre["tile"] * s, 1)

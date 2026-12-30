@@ -65,7 +65,7 @@ class SmallEDSR(nn.Module):
         nn.init.zeros_(self.tail.bias)  # type: ignore[arg-type]
 
     def fit(self, x: torch.Tensor, score: Callable[[torch.Tensor], Any]) -> None:
-        """Back-projection picks its number of iterations on the validation tiles `x`."""
+        """Back-projection picks its number of iterations on the validation region `x`."""
         if self.slow_start:
             self.start.fit(x, score)  # type: ignore[operator]
 

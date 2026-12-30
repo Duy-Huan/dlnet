@@ -18843,3 +18843,125 @@ def test_bug_352_the_template_does_not_turn_tiles_of_a_motion_blur(tmp_path):
     line = next(x for x in text.splitlines() if x.startswith("DIRECTED"))
     assert '"aniso-gauss"' in line and '"motion"' in line
     assert "scene.degradation not in DIRECTED" in text
+
+
+def _bug_349_scene(h=320, w=96, bands=4):  # regions of 2 x 3 tiles
+    rng = np.random.default_rng(0)
+    yy, xx = np.mgrid[0:h, 0:w]
+    waves = np.stack([np.sin(xx / a + yy / b) for a, b in ((3.1, 5.3), (4.7, 2.9), (7.3, 6.1))])
+    cube = np.einsum("khw,kb->hwb", waves, rng.random((3, bands))) + 0.05 * rng.random(
+        (h, w, bands)
+    )
+    return (cube - cube.min()).astype(np.float32)
+
+
+def _bug_349_net(tile=None, scale=4):
+    """Bicubic interpolation as a network without a choice; `tile`: it refuses every other input side."""
+    import torch
+
+    class Net(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.w = torch.nn.Parameter(torch.zeros(1))
+            self.seen = set()
+
+        def forward(self, x):
+            if tile is not None and x.shape[-2:] != (tile, tile):
+                raise RuntimeError("only the training tile")
+            self.seen.add(tuple(x.shape[-2:]))
+            up = torch.nn.functional.interpolate(
+                x, scale_factor=scale, mode="bicubic", align_corners=False
+            )
+            return up + self.w
+
+    return Net()
+
+
+def _bug_349_truth_and_bicubic(cube, d, part, name):
+    """Without DLNet's evaluation: the scene is made small, the region is cut out and enlarged in one piece."""
+    import torch
+
+    from dlnet import hsi_sr_data as D
+
+    pre, (r, c, h, w) = d["preprocess"], d["info"]["regions"][name]
+    full = torch.from_numpy((cube - pre["lo"]) / pre["hi"]).permute(2, 0, 1)[None].float()
+    low = D.degrade(full, 4, pre["degradation"], pre["blur"])
+    low = low[..., r // 4 : (r + h) // 4, c // 4 : (c + w) // 4]
+    up = torch.nn.functional.interpolate(low, scale_factor=4, mode="bicubic", align_corners=False)
+    return full[..., r : r + h, c : c + w].numpy(), up.numpy()
+
+
+@pytest.mark.parametrize("part", ["va", "te"])
+def test_bug_349_a_region_is_scored_in_one_piece(part):
+    """Was: with fixed regions every 32 x 32 tile of the test region was restored alone, so every method had a
+    wrong border around every tile: 0.2 to 0.3 dB, more than the difference between the networks."""
+    pytest.importorskip("torch")
+    from dlnet import core, plugins
+    from dlnet import hsi_sr_data as D
+
+    cube = _bug_349_scene()
+    d = D.build(cube[None], scale=4, patch=32, degradation="gauss", split="region")
+    truth, up = _bug_349_truth_and_bicubic(cube, d, part, {"va": "val", "te": "test"}[part])
+    assert truth.shape == (1, 4, 64, 96) and len(d["y" + part]) == 6  # every tile has neighbours
+    band = ((truth.astype(np.float64) - up) ** 2).mean((0, 2, 3))
+    want = float(np.mean(-10 * np.log10(band)))
+    rows = {r["name"]: r for r in plugins.get_plugin("hsi_sr").reference(d)}
+    assert rows["bicubic_interpolation"][part]["psnr"] == pytest.approx(want, abs=1e-4)
+    for tile in (None, 8):  # a network of any size, and one that only takes its training tile
+        tr = core.Trainer(_bug_349_net(tile), d, device="cpu")
+        assert tr.evaluate(part)["psnr"] == pytest.approx(want, abs=1e-4), tile
+        st = core.samples_of(tr, part)  # the unit of the paired comparison stays the block
+        assert len(st["se"]) == len(d["y" + part]) == len(st["units"])
+        alone = rows["bicubic_interpolation"]["samples"][part]
+        np.testing.assert_allclose(st["se"], alone["se"], rtol=1e-3)
+
+
+def test_bug_349_the_seams_are_no_worse_than_the_inside():
+    """Was: `predict.py` averaged overlapping tiles with their wrong borders, and the score saw every border."""
+    torch = pytest.importorskip("torch")
+    from dlnet import core
+    from dlnet import hsi_sr_data as D
+
+    cube = _bug_349_scene()
+
+    class Border(torch.nn.Module):  # exact inside, wrong next to the border of what it is given
+        def __init__(self):
+            super().__init__()
+            self.w = torch.nn.Parameter(torch.zeros(1))
+
+        def forward(self, x):
+            assert x.shape[-2:] == (8, 8)
+            out = torch.ones(len(x), x.shape[1], 32, 32)
+            out[..., 8:-8, 8:-8] = 0
+            return out + self.w
+
+    d = D.build(cube[None], scale=4, patch=32, degradation="gauss", split="region")
+    tr = core.Trainer(Border(), d, device="cpu")
+    tr.evaluate("te")
+    _, _, h, w = d["info"]["regions"]["test"]
+    whole = tr.last_pred.reshape(h // 32, w // 32, 4, 32, 32).transpose(2, 0, 3, 1, 4)
+    whole = whole.reshape(4, h, w)
+    assert not whole[:, 8:-8, 8:-8].any()  # the border of the region itself has no neighbours
+    pre = d["preprocess"]
+    t = D.Tiles(np.zeros((h // 4, w // 4, 4), np.float32), pre)
+    again = (t.restore(tr.model) - pre["lo"]) / pre["hi"]
+    np.testing.assert_allclose(again.transpose(2, 0, 1), whole, atol=1e-5)
+
+
+def test_bug_349_restoration_regions_are_scored_in_one_piece():
+    """Was: `image_restoration` with fewer than 5 images had the same fault: its tiles were restored alone."""
+    torch = pytest.importorskip("torch")
+    from dlnet import core, restoration_ref
+    from dlnet import restoration_data as R
+
+    cube = _bug_349_scene()
+    d = R.build(cube[None], task="super_resolution", scale=4, patch=32, degradation="gauss", split="region")  # fmt: skip
+    truth, up = _bug_349_truth_and_bicubic(cube, d, "te", "test")
+    blocks = lambda a: a[0].reshape(4, a.shape[2] // 32, 32, -1, 32).transpose(1, 3, 0, 2, 4).reshape(-1, 4, 32, 32)  # fmt: skip
+    want = R.metrics(blocks(truth), blocks(up), 4)["psnr"]
+    rows = {r["name"]: r for r in restoration_ref.references(d)}
+    assert rows["bicubic_interpolation"]["te"]["psnr"] == pytest.approx(want, abs=1e-4)
+    for tile in (None, 8):
+        tr = core.Trainer(_bug_349_net(tile), d, device="cpu")
+        assert tr.evaluate("te")["psnr"] == pytest.approx(want, abs=1e-4)
+    assert torch.equal(d["yte"], torch.from_numpy(d["y_raw"]["te"]))

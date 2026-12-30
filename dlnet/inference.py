@@ -217,7 +217,7 @@ def prepare_input(meta, cfg, path, msi=None):
         keys = {**keys, "cube_key": None}
     if t == "hsi":
         return _hsi_patches(meta, path, keys)
-    if t == "hsi_sr":  # a LOW-resolution cube, cut into overlapping tiles of the training size
+    if t == "hsi_sr":  # a LOW-resolution cube: in one piece, or in overlapping windows
         import hsi_sr_data
 
         try:
@@ -289,6 +289,21 @@ def diffusion_steps(meta, steps=None) -> int:
     return int(steps)
 
 
+def restore(model, meta, X, device="cpu", seed=0, steps=None):
+    """The restored images: whole when the network takes that size, else from overlapping windows of which
+    the inner part counts, the rule of the validation and test scores (`X.restore`, hsi_sr_data.py)."""
+
+    def run(windows):
+        if meta.get("diffusion"):
+            return sample_tiles(model, meta, windows.x, device, seed, steps, windows.batch)
+        return torch.cat([model(xb.to(device)).float().cpu() for xb in windows.x.split(windows.batch)])  # fmt: skip
+
+    try:
+        return X.restore(run)
+    except (RuntimeError, ValueError) as e:
+        raise SystemExit(f"the model failed on its training size {tuple(X[0].shape)}: {e}") from e
+
+
 def sample_tiles(model, meta, X, device="cpu", seed=0, steps=None, batch=16):
     """Super-resolved tiles of a diffusion package: DDIM sampling (dlnet/diffusion.py) conditioned
     on the bicubic-upsampled low-resolution tiles. The sampler has its own generator: the same
@@ -301,7 +316,7 @@ def sample_tiles(model, meta, X, device="cpu", seed=0, steps=None, batch=16):
     scale, outs = int(meta["preprocess"]["scale"]), []
     for i in range(0, len(X), batch):
         idx = torch.arange(i, min(i + batch, len(X)))
-        xb = (X[idx] if hasattr(X, "map_shape") else X[i : i + batch]).to(device)
+        xb = X[idx].to(device)
         cond = 2 * diffusion.upsample_condition(xb.float(), scale) - 1
         x = diffusion.ddim_sample(
             model, cond, sched, diffusion_steps(meta, steps), gen, **diffusion.sampler_args(cfg)
@@ -320,24 +335,20 @@ def predict(model, meta, X, batch=1024, device="cpu", seed=0, steps=None):
     of original class values; reconstruction: images in the original intensity scale (N, C, H, W);
     hsi: a class map (H, W); hsi_sr: the super-resolved cube (H * scale, W * scale, bands);
     image_restoration: the restored images (N, H * scale, W * scale, C)."""
-    outs = []
-    batch = getattr(X, "batch", batch)  # whole images need smaller batches than samples
-    if meta.get("diffusion"):
-        out = sample_tiles(model, meta, X, device, seed, steps)
-    else:
-        for i in range(0, len(X), batch):
-            idx = torch.arange(i, min(i + batch, len(X)))
-            xb = X[idx] if hasattr(X, "map_shape") else X[i : i + batch]
-            try:
-                outs.append(model(xb.to(device)).float().cpu())
-            except RuntimeError as e:  # most often samples of another size than in training
-                raise SystemExit(
-                    f"the model failed on samples of the shape {tuple(xb.shape[1:])}: {e}"
-                ) from e
-        out = torch.cat(outs)
     task = meta["task"]
-    if task in ("super_resolution", "restoration"):  # the images, put together from their tiles
-        return X.stitch(out)
+    if task in ("super_resolution", "restoration"):
+        return restore(model, meta, X, device, seed, steps)
+    outs = []
+    for i in range(0, len(X), batch):
+        idx = torch.arange(i, min(i + batch, len(X)))
+        xb = X[idx] if hasattr(X, "map_shape") else X[i : i + batch]
+        try:
+            outs.append(model(xb.to(device)).float().cpu())
+        except RuntimeError as e:  # most often samples of another size than in training
+            raise SystemExit(
+                f"the model failed on samples of the shape {tuple(xb.shape[1:])}: {e}"
+            ) from e
+    out = torch.cat(outs)
     if task == "regression":
         return out.squeeze(-1).numpy() * meta["y_std"] + meta["y_mean"]
     if task == "reconstruction":

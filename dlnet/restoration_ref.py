@@ -164,14 +164,21 @@ def _middle(x: torch.Tensor, scale: int):
 def _row(data: dict, name: str, method: Callable, grid) -> dict[str, Any]:
     """One reference: the parameter of `grid` that is best on validation, then both parts."""
     t0, s = time.time(), data["scale"]
-    part, small = _middle(data["Xva"], s)
-    truth = data["y_raw"]["va"][part]
-    best = max(grid, key=lambda v: R.metrics(truth, method(small, v).numpy(), s)["score"])
+    if "whole" in data:  # regions: restored in one piece, scored by their blocks
+        region, rows = data["whole"]["va"].middle(PICK, PICK_SIDE)
+        truth = data["y_raw"]["va"][rows]
+        tried = lambda v: region.cut(method(region.images, v))
+    else:
+        part, small = _middle(data["Xva"], s)
+        truth = data["y_raw"]["va"][part]
+        tried = lambda v: method(small, v)
+    best = max(grid, key=lambda v: R.metrics(truth, tried(v).numpy(), s)["score"])
     res = {"name": name, "parameter": best, "samples": {}}
     for sp in ("va", "te"):
-        out = torch.cat([method(xb, best) for xb in data["X" + sp].split(16)])
-        res[sp] = R.metrics(data["y_raw"][sp], out.numpy(), s)
-        res["samples"][sp] = samples_from(data, sp, out.numpy())
+        out = torch.cat([method(xb, best) for xb in hsi_sr_data.inputs(data, sp).split(16)])
+        found = hsi_sr_data.blocks(data, sp, out)
+        res[sp] = R.metrics(data["y_raw"][sp], found, s)
+        res["samples"][sp] = samples_from(data, sp, found)
     return {**res, "seconds": round(time.time() - t0, 2)}
 
 

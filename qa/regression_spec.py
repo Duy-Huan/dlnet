@@ -1261,6 +1261,10 @@ SPEC: dict[str, tuple[str, object]] = {
         "reason",
         "found by the coverage run before 2.21.0 in dlnet/importers/tables.py; no row on the installed product covers it yet, unit test in test_regression.py",
     ),
+    "BUG-349": (
+        "reason",
+        "the scores of the installed product cannot be compared with a known value on any scene; unit tests against the region in one piece in test_regression.py",
+    ),
     "BUG-350": (
         "reason",
         "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",

@@ -991,19 +991,19 @@ class Trainer:
             cache[key, str(self.device)] = t.to(self.device) if t.nbytes < free / 2 else t
         return cache[key, str(self.device)]
 
-    def _starts(self, split: str):
-        """What `self.start` makes of the tiles `X<split>`: iterations are slow (50 of them made an epoch 6
-        to 11 times longer), the tiles are always the same, so it is done once per data set. None without
-        such a module, for tiles that change (fresh noise) and above `START_BYTES`."""
-        X = self.data["X" + split]
+    def _starts(self, split: str, X=None, step: int = 0):
+        """What `self.start` makes of the inputs `X` (default: the tiles `X<split>`): iterations are slow (50
+        of them made an epoch 6 to 11 times longer), the inputs are always the same, so it is done once per
+        data set. None without such a module, for tiles that change (fresh noise) and above `START_BYTES`."""
+        X = self.data["X" + split] if X is None else X
         if self.start is None or not isinstance(X, torch.Tensor):
             return None
-        if 4 * self.data["y" + split].numel() > START_BYTES:
+        if 4 * X.numel() * self.start.scale**2 > START_BYTES:
             return None
         kept = self.data.setdefault("_start_images", {})
-        key = split, self.start.steps, self.start.degradation
+        key = split, self.start.steps, self.start.degradation, tuple(X.shape)
         if key not in kept:
-            step = self.data.get("eval_batch", 1024)
+            step = step or self.data.get("eval_batch", 1024)
             made = [self.start.image(self.batch_of(X, torch.arange(i, min(i + step, len(X))))).cpu()
                     for i in range(0, len(X), step)]  # fmt: skip
             kept[key] = torch.cat(made)
@@ -1151,12 +1151,9 @@ class Trainer:
             torch.cuda.synchronize(self.device)  # kernels run asynchronously: time what ran
         self.seconds += time.time() - t0
 
-    @torch.no_grad()
-    def evaluate(self, split: str) -> dict:
-        self.model.eval()
-        X = self.split("X" + split)
-        S = self._starts(split)
-        outs, step = [], self.data.get("eval_batch", 1024)
+    def _outputs(self, X, S, step: int) -> torch.Tensor:
+        """What the network makes of the inputs `X` (`S`: the images it starts from, made before)."""
+        outs = []
         for i in range(0, len(X), step):
             rows = torch.arange(i, min(i + step, len(X)))
             xb = self.batch_of(X, rows)
@@ -1164,8 +1161,27 @@ class Trainer:
             with self._autocast():
                 outs.append(self.model(xb))
         self._keep(None, None)
-        out = torch.cat([o.float().cpu() for o in outs])
-        d = self.data
+        return torch.cat([o.float().cpu() for o in outs])
+
+    def _windows(self, split: str, windows) -> torch.Tensor:
+        """The outputs for the windows of a validation or test region (hsi_sr_data.Windows)."""
+        S = self._starts(split, windows.x, windows.batch)
+        return self._outputs(windows.x, S, windows.batch)
+
+    @torch.no_grad()
+    def evaluate(self, split: str) -> dict:
+        """The metrics of a split. When the data has its images in one piece (`data["whole"]`, a
+        hsi_sr_data.Region), the network restores these and the blocks of the targets are cut out of the
+        result: a tile alone would have a wrong border on every side (BUG-349)."""
+        self.model.eval()
+        d, self.scored = self.data, None
+        region = d.get("whole", {}).get(split)
+        if region is None:
+            step = d.get("eval_batch", 1024)
+            out = self._outputs(self.split("X" + split), self._starts(split), step)
+        else:
+            out, side = region.restore(lambda w: self._windows(split, w))
+            self.scored = region.text(side)
         diverged = not torch.isfinite(out).all()
         if diverged:  # only the names of the metrics are used below
             out = torch.zeros_like(out)
@@ -1176,7 +1192,7 @@ class Trainer:
         elif d["task"] == "multilabel":
             pred = (out > 0).numpy().astype(np.int64)
         elif d["task"] == "anomaly":  # reconstruction error of every image
-            pred = ((out - X.float().cpu()) ** 2).flatten(1).mean(1).numpy()
+            pred = ((out - d["X" + split].float().cpu()) ** 2).flatten(1).mean(1).numpy()
         else:
             pred = out.argmax(1).numpy()
         self.last_pred = None if diverged else pred  # `report_final`: the per-class accuracies
@@ -1453,6 +1469,8 @@ def report_final(tr) -> None:
     test = tr.evaluate("te")
     samples["te"] = samples_of(tr, "te")
     per_class["test"] = per_class_recall(tr, "te")
+    if getattr(tr, "scored", None):
+        print("scored: the network restores a validation or test image " + tr.scored)
     print("val :", val)
     print("test:", test)
     track = track_dir()

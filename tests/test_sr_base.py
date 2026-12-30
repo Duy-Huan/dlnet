@@ -150,11 +150,12 @@ def test_the_images_of_fixed_tiles_are_made_once(monkeypatch):
     tr = trained(d, base_of(d))
     assert sum(calls) == len(d["Xtr"])  # two epochs, every tile once
     first = tr.evaluate("va")
-    assert tr.evaluate("va") == first and sum(calls) == len(d["Xtr"]) + len(d["Xva"])
+    region = len(d["whole"]["va"].images)  # in one piece: one image per scene, not one per tile
+    assert tr.evaluate("va") == first and sum(calls) == len(d["Xtr"]) + region
     trained(d, base_of(d))  # another network of the same design
-    assert sum(calls) == len(d["Xtr"]) + len(d["Xva"])
+    assert sum(calls) == len(d["Xtr"]) + region
     trained(d, base_of(d, 3), epochs=1)  # another number of iterations is another image
-    assert sum(calls) == 2 * len(d["Xtr"]) + len(d["Xva"])
+    assert sum(calls) == 2 * len(d["Xtr"]) + region
 
 
 def test_keeping_the_images_does_not_change_the_training(monkeypatch):

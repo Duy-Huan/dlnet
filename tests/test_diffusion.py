@@ -522,7 +522,7 @@ def test_the_probe_forward_times_a_warm_forward(monkeypatch):
     calls = []
     real = tr.model.forward
     monkeypatch.setattr(tr.model, "forward", lambda x: (calls.append(1), real(x))[1])
-    assert tr._probe_forward() > 0 and len(calls) == 2  # one warm-up, one timed
+    assert tr._probe_pass("va") > 0 and len(calls) == 2  # one warm-up, one timed
 
 
 @pytest.mark.parametrize("family", ["dit_sr", "sr3_unet", "ddpm_resnet", "adaln_net"])

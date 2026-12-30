@@ -25,7 +25,7 @@ class Bicubic(nn.Module):
 class BackProjection(nn.Module):
     """Iterative back-projection (Irani and Peleg, CVGIP: Graphical Models and Image Processing 53(3),
     1991; `lib/hsi_sr_ref.py`): it knows the degradation, so it is the fairer opponent of a network
-    trained on that degradation. `fit` picks the number of iterations on the validation tiles."""
+    trained on that degradation. `fit` picks the number of iterations on the validation region."""
 
     steps: torch.Tensor
 

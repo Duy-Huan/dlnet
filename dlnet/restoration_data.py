@@ -45,7 +45,6 @@ MAX_EVAL = (
     2**23
 )  # pixels of a validation or test part (128 images of 256 x 256); more: their middle
 LEVELS = "10,30,50,70"  # of QRNN3D, for every noise but white
-TILE = 256  # a larger image is restored in overlapping tiles of this side
 
 
 # -------------------------------------------------------------------------------------- files
@@ -367,7 +366,7 @@ def build(
     def scaled(a, i):
         img = np.ascontiguousarray((a[i].transpose(2, 0, 1) - lo) / hi, dtype=np.float32)
         if found:
-            img[:, bad[i]] = 0.0  # seen by no tile that is left
+            D.fill_invalid(img, bad[i])
         return img
 
     low: list | np.ndarray
@@ -388,6 +387,11 @@ def build(
         x["base"], x["tr"] = x["tr"], FreshNoise(x["tr"], case)
     for p in ("va", "te"):
         x[p] = torch.from_numpy(D._crop(low, small[p], cut[p]))
+    pieces = {}
+    if not by_image:  # the regions in one piece; whole images are in one piece already
+        corner, wide = D._pieces(at, boxes, (count, height, width), patch)
+        pieces = {p: torch.from_numpy(D._crop(low, corner[p] // [1, scale, scale],
+                                              [v // scale for v in wide[p]])) for p in corner}  # fmt: skip
     del low
     info = {"task": task, "cubes": count, "cube_shape": [height, width, bands], "patch": patch, "scale": int(scale),
             "split_by": "cube" if by_image else "region", "degradation": degradation, "blur": kernel,
@@ -403,7 +407,7 @@ def build(
         "flips": _symmetric(degradation, scale, kernel)
         and (case or {}).get("kind") not in ("stripes", "deadlines", "mixture"),
         "preprocess": {"type": "restoration", "lo": lo, "hi": hi, "scale": int(scale), "bands": bands,
-                       "task": task, "degradation": degradation, "blur": kernel, "noise": case},
+                       "task": task, "degradation": degradation, "blur": kernel, "noise": case, "tile": cut["tr"]},
         "info": info, "tile_at": at,
     }  # fmt: skip
     if rule:
@@ -419,6 +423,8 @@ def build(
     for p in D.PARTS:
         d["X" + p], d["y" + p], d["y_raw"][p] = x[p], torch.from_numpy(y[p]), y[p]
         d["Xnp"][p] = (x.get("base", x[p]) if p == "tr" else x[p]).reshape(len(y[p]), -1).numpy()
+    if pieces:
+        D._whole(d, cut["tr"], int(scale), pieces, corner, sizes)
     d["protocol"] = _describe(info, d["preprocess"], noise_sigma, eight_bit, asked) + notes
     options = {"split": "cube" if by_image else "region", "stride": stride, "place": place, "degradation": degradation,
                "test_region": test_region, "val_region": val_region, "blur": kernel or None, "noise": noise,
@@ -465,8 +471,8 @@ def _describe(info: dict, pre: dict, sigma, eight_bit: bool, asked: int) -> list
     else:
         r = info["regions"]
         text = (f"Split: fixed regions ({D._BOX}), place {info['place']}: test {box(r['test'])}, validation {box(r['val'])}"
-                f"{' in each scene' if info['cubes'] > 1 else ''}, scored on tiles of {p} x {p} pixels without overlap; "
-                f"training patches of {p} x {p} with stride {info['stride']} outside both regions and a margin of "
+                f"{' in each scene' if info['cubes'] > 1 else ''}; every method restores a region in one piece, and the "
+                f"scores are taken over its blocks of {p} x {p} pixels; training patches of {p} x {p} with stride {info['stride']} outside both regions and a margin of "
                 f"{info['margin']} pixels. The seed does not move them.")  # fmt: skip
     out = [f"Task: {info['task'].replace('_', ' ')}.", text]
     if info["degradation"]:
@@ -484,7 +490,7 @@ def _describe(info: dict, pre: dict, sigma, eight_bit: bool, asked: int) -> list
                    f"{left['tr']} training, {left['va']} validation, {left['te']} test.")  # fmt: skip
     out.append(f"Values: {D.scale_text(pre)} ({'8-bit images' if eight_bit else 'from the training patches'}), "
                "so PSNR and SSIM have peak 1 and nothing is clipped.")  # fmt: skip
-    one = "tile" if info["split_by"] == "region" else "image"
+    one = "block" if info["split_by"] == "region" else "image"
     if pre["bands"] > FEW_BANDS:
         how = f"the mean over the bands of the PSNR of each band, for every {one}, then the mean over the {one}s"
     else:
@@ -690,9 +696,9 @@ def score(truth: np.ndarray, restored: np.ndarray, pre: dict) -> dict:
 
 
 class Images:
-    """Images (N, H, W, C) of any size as model input. Up to 256 x 256 pixels an image goes through the
-    network whole; a larger one is cut into tiles of that side with half a tile of overlap, and `stitch`
-    averages the outputs."""
+    """Images (N, H, W, C) of any size as model input. `restore` gives the restored images: in one piece up to
+    `hsi_sr_data.WINDOW` output pixels (256 x 256), larger ones from overlapping windows of which the inner
+    part counts (`hsi_sr_data.restore`, also the rule of the validation and test regions)."""
 
     def __init__(self, images: np.ndarray, pre: dict):
         if images.ndim != 4 or images.shape[3] != pre["bands"]:
@@ -703,34 +709,17 @@ class Images:
         self.x = torch.from_numpy(((images - pre["lo"]) / pre["hi"]).astype(np.float32)).permute(
             0, 3, 1, 2
         )
-        n, _, h, w = self.x.shape
-        self.size = min(h, TILE), min(w, TILE)
-        self.at = [
-            (i, r, c)
-            for i in range(n)
-            for r in D.starts(h, self.size[0])
-            for c in D.starts(w, self.size[1])
-        ]
-        self.batch = max(1, 2**18 // (self.size[0] * self.size[1]))
 
     def __len__(self):
-        return len(self.at)
+        return len(self.x)
 
-    def __getitem__(self, k: slice) -> torch.Tensor:
-        th, tw = self.size
-        return torch.stack([self.x[i, :, r : r + th, c : c + tw] for i, r, c in self.at[k]])
+    def __getitem__(self, k) -> torch.Tensor:
+        return self.x[k]
 
-    def stitch(self, out: torch.Tensor) -> np.ndarray:
-        """(N, H * scale, W * scale, C) in the units of the data."""
-        s = self.pre["scale"]
-        n, _, h, w = self.x.shape
-        th, tw = self.size[0] * s, self.size[1] * s
-        acc, cnt = torch.zeros(n, out.shape[1], h * s, w * s), torch.zeros(1, 1, h * s, w * s)
-        for (i, r, c), o in zip(self.at, out, strict=True):
-            part = np.s_[r * s : r * s + th, c * s : c * s + tw]
-            acc[i][:, part[0], part[1]] += o
-            if i == 0:
-                cnt[0, 0][part] += 1
-        return ((acc / cnt).permute(0, 2, 3, 1).numpy() * self.pre["hi"] + self.pre["lo"]).astype(
+    def restore(self, run) -> np.ndarray:
+        """(N, H * scale, W * scale, C) in the units of the data; `run` as in `hsi_sr_data.restore`."""
+        tile = self.pre["tile"]
+        out, self.side = D.restore(self.x, tile, self.pre["scale"], D._runner(run))
+        return (out.permute(0, 2, 3, 1).numpy() * self.pre["hi"] + self.pre["lo"]).astype(
             np.float32
         )

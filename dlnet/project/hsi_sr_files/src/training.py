@@ -49,14 +49,28 @@ def predict(model: nn.Module, x: torch.Tensor, device: torch.device | str = "cpu
     return torch.cat([model(b.to(device)).cpu() for b in x.split(BATCH)]).numpy()
 
 
+@torch.no_grad()
+def restore(
+    model: nn.Module, scene: Scene, part: str, device: torch.device | str = "cpu"
+) -> np.ndarray:
+    """The estimates of the tiles of a region that is restored in one piece. A network that only takes its
+    training tile gets overlapping windows, of which the inner part counts (`lib/hsi_sr_data.py`)."""
+    model.eval()
+    run = lambda windows: torch.cat(
+        [model(b.to(device)).cpu() for b in windows.x.split(windows.batch)]
+    )
+    return scene.whole[part].restore(run)[0].numpy()
+
+
 def _score(scene: Scene, part: str, estimate: np.ndarray) -> dict[str, float]:
     return scores(scene.y[part].numpy(), estimate, scene.scale)
 
 
 def _choose(model: nn.Module, scene: Scene) -> None:
-    """A method that has something to choose on the validation tiles has a `fit`."""
+    """A method that has something to choose on the validation region has a `fit`."""
     if hasattr(model, "fit"):
-        model.fit(scene.x["va"], lambda e: _score(scene, "va", e.numpy())["psnr"])
+        region = scene.whole["va"]
+        model.fit(region.images, lambda e: _score(scene, "va", region.cut(e).numpy())["psnr"])
 
 
 def references(scene: Scene, parts: tuple[str, ...]) -> dict[str, dict[str, Any]]:
@@ -66,7 +80,7 @@ def references(scene: Scene, parts: tuple[str, ...]) -> dict[str, dict[str, Any]
     for name in REFERENCES:
         model = build_model({"model": {"name": name}}, scene.bands, scene.scale, scene.low)
         _choose(model, scene)
-        found = {part: predict(model, scene.x[part]) for part in parts}
+        found = {part: restore(model, scene, part) for part in parts}
         out[name] = {
             "scores": {part: _score(scene, part, e) for part, e in found.items()},
             "estimates": found,
@@ -133,7 +147,7 @@ class Trainer:
         return float(total) / len(x)
 
     def estimate(self, part: str) -> np.ndarray:
-        return predict(self.model, self.scene.x[part], self.device)
+        return restore(self.model, self.scene, part, self.device)
 
 
 def _mean(rows: list[dict[str, float]], prefix: str) -> dict[str, float]:
@@ -274,7 +288,7 @@ def evaluate(
     for name, scene in scenes.items():
         model = build_model(cfg, scene.bands, scene.scale, scene.low).to(dev)
         model.load_state_dict(weights[name])
-        found[name] = {part: predict(model, scene.x[part], dev) for part in ("va", "te")}
+        found[name] = {part: restore(model, scene, part, dev) for part in ("va", "te")}
         refs[name] = references(scene, ("va", "te"))
     result = _save_scores(run_dir, scenes, found, refs)
     for name, scene in scenes.items():

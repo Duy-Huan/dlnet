@@ -24,13 +24,16 @@ SYNTHETIC = "synthetic"  # the stand-in scene of a new project: its numbers are 
 @dataclass
 class Scene:
     """One scene. `x[part]`: low-resolution tiles (n, bands, h, w); `y[part]`: their targets
-    (n, bands, h * scale, w * scale), both divided by the largest training value."""
+    (n, bands, h * scale, w * scale), both divided by the largest training value. `whole[part]`: the
+    validation or test region in one piece; methods restore it and are scored on its tiles, which so have
+    their real neighbours."""
 
     name: str
     bands: int
     scale: int
     x: dict[str, torch.Tensor]
     y: dict[str, torch.Tensor]
+    whole: dict[str, hsi_sr_data.Region]
     units: dict[str, np.ndarray]  # the independent unit of every tile (here: the tile itself)
     at: dict[str, np.ndarray]  # cube, row and column of every tile
     lo: float
@@ -113,6 +116,7 @@ def load_scenes(root: Path | str, cfg: dict[str, Any], parts: tuple[str, ...]) -
         out[name] = Scene(
             name=name, bands=d["out_dim"], scale=d["scale"],
             x={p: d["X" + p] for p in parts}, y={p: d["y" + p] for p in parts},
+            whole={p: d["whole"][p] for p in parts if p != "tr"},
             units={p: d["units"][p] for p in parts if p != "tr"},
             at={p: d["tile_at"][p] for p in parts}, lo=pre["lo"], hi=pre["hi"],
             degradation=pre["degradation"], blur=pre["blur"], protocol=d["protocol"],
