@@ -203,13 +203,17 @@ class App:
 
     def command(self, name: str, values: dict) -> dict:
         """Run one CLI command (a form of the Commands page) as a job in the workspace."""
+        extra = None
+        if name == "plan" and isinstance(values, dict):  # the plan is read back from its file
+            save = values.get("save") or f"jobs/plan-{secrets.token_hex(8)}.json"
+            values, extra = {**values, "save": save}, {"plan": str(save)}
         line = cli_schema.argv(name, values)
         out = None
         if name in ("design", "unfold", "gan") and values.get("out"):
             with contextlib.suppress(service.ServiceError):
                 out = self.ws.path(str(values["out"]))
         j = self.svc.jobs.submit("cli" if name not in ("design", "plan") else name,
-                                 [*service.python(), *line], cwd=self.ws.root, out=out,
+                                 [*service.python(), *line], cwd=self.ws.root, out=out, extra=extra,
                                  title="dlnet " + " ".join(line)[:160])  # fmt: skip
         return {"job_id": j.id, "argv": ["dlnet", *line]}
 

@@ -18509,7 +18509,6 @@ def test_bug_338_a_plugin_that_was_chosen_is_not_blocked():
     }
     assert "ui.detectFailed && !extra().plugin" in page
     assert 'tool("dlnet_profile", detectArgs())' in page
-    assert "...dataOptions()" in _js("pages/new.js", "function toolArgs()", "const useCli")
     assert "optionForm(advanced, st.extra, onOption)" in page
     d = _en()
     assert "hsi_sr" in d["new.gt_need"] and "pass --gt" not in d["new.gt_need"]
@@ -18686,3 +18685,70 @@ def test_bug_346_small_texts_of_the_dashboard():
     one = form.sub(lambda m: m[2], lead)
     assert "network designed in {r} run:" in one
     assert "networks designed in {r} runs:" in form.sub(lambda m: m[3], lead)
+
+
+# ------------------------------- BUG-350: the estimate on the page was for another run
+
+
+def _page_words(name):
+    return set(re.findall(r'"(\w+)"', re.search(rf"const {name} = \[([^\]]+)\]", _js("pages/new.js"))[1]))  # fmt: skip
+
+
+def test_bug_350_the_estimate_plans_the_command_that_run_starts(ui):
+    """Was: Estimate called the tool `dlnet_plan` with the options about the data only, so `--zoo 2`
+    or `--device cpu` changed the run and not its estimate; a plan started as a command had no
+    result to show."""
+    srv, port = ui
+    ws = srv.app.ws.root
+    rows = "".join(f"{i},{i % 7},{i % 2}\n" for i in range(60))
+    (ws / "data" / "t.csv").write_text("a,b,y\n" + rows)
+    values = {"data": "data/t.csv", "target": "y", "budget": "5ep", "zoo": 2, "per_family": 1}
+    st, b = _ui_post(srv, port, "/api/command", {"command": "plan", "values": values})
+    assert st == 200 and "--zoo=2" in b["argv"], b
+    job = srv.app.svc.call("dlnet_job", {"job_id": b["job_id"], "wait": 120})
+    assert job["ok"] is True, job
+    assert job["plan"]["data"].endswith("t.csv") and job["plan"]["seconds_total"] >= 0
+    # a file the person asked for is used (the form of the Commands page)
+    st, b = _ui_post(srv, port, "/api/command",
+                     {"command": "plan", "values": {**values, "save": "data/p.json"}})  # fmt: skip
+    job = srv.app.svc.call("dlnet_job", {"job_id": b["job_id"], "wait": 120})
+    assert job["ok"] is True and (ws / "data" / "p.json").exists(), job
+    page = _js("pages/new.js")
+    ask = _js("pages/new.js", "async function estimate()", "async function start()")
+    assert '{ command: "plan", values: planValues(planned) }' in ask
+    assert "dlnet_plan" not in page
+    assert ".grid3 > .alert { grid-column: 1 / -1; }" in (_test_ui.UI / "app.css").read_text()
+    # what only writes files is not part of an estimate
+    assert _page_words("OUTPUT_OPTIONS") == {"out", "save_split", "json"}
+
+
+def test_bug_350_options_the_estimate_cannot_use_are_named(tmp_path, monkeypatch, capsys):
+    """The page lists them; the list is every option of `design`, except those of one kind of data,
+    that `dlnet plan` does not read."""
+    csv = tmp_path / "t.csv"
+    csv.write_text("a,b,y\n" + "".join(f"{i},{i % 7},{i % 2}\n" for i in range(60)))
+    read = set()
+
+    class Args(argparse.Namespace):
+        def __getattribute__(self, name):
+            if not name.startswith("_"):
+                read.add(name)
+            return super().__getattribute__(name)
+
+    from dlnet import plan
+
+    line = ["plan", "--data", str(csv), "--target", "y", "--budget", "5ep", "--zoo", "2",
+            "--per-family", "1", "--papers", str(tmp_path)]  # fmt: skip
+    args = Args(**vars(cli.build_parser().parse_args(line)))
+    read.clear()
+    assert plan.run(args) == 0
+    capsys.readouterr()
+    design = next(c for c in _schema.commands() if c["name"] == "design")
+    shared = {o["dest"] for o in design["options"] if not o["group"].startswith("Plugin options")}
+    named = _page_words("NOT_PLANNED")
+    # the cache and the places of the output change no estimate
+    assert named == shared - read - _page_words("OUTPUT_OPTIONS") - {"no_cache"}
+    assert "--evolve" in {o["flag"] for o in design["options"] if o["dest"] in named}
+    ask = _js("pages/new.js", "async function estimate()", "async function start()")
+    assert "notPlanned(design.options, planned)" in ask
+    assert "{list}" in _en()["plan.not_planned"]

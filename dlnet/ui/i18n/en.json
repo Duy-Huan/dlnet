@@ -782,6 +782,7 @@
  "plan.design": "Search and training",
  "plan.epoch": "One epoch",
  "plan.epoch_v": "{s} s median ({lo}-{hi} s)",
+ "plan.not_planned": "Not in this estimate: {list}. The run uses them, so its candidates and its time per candidate can differ from the numbers above.",
  "plan.note": "An estimate from one timed training step per network. Scores are not predicted: only the classical score is measured.",
  "plan.paper": "Paper",
  "plan.papers_time": "Papers, after the search",

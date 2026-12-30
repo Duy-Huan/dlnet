@@ -5,7 +5,7 @@ import { BASIC, BUDGET_RE, autoRunName, cliLine, commands, csvColumns, csvSample
 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
-/* the options about the data that the server's check (dlnet_profile) and the estimate take, next to data, gt and target */
+/* the options about the data that the server's check (dlnet_profile) takes, next to data, gt and target */
 export const DATA_OPTIONS = [
   "plugin", "task", "x_key", "y_key", "cube_key", "gt_key", "patch", "pca", "split", "train_per_class",
   "val_per_class", "small_classes", "split_file", "scale", "sr_patch", "degrade", "sr_split", "region_place",
@@ -13,6 +13,24 @@ export const DATA_OPTIONS = [
   "blur_length", "noise", "noise_sigma", "noise_snr", "valid_max", "keep_invalid", "msi_bands",
   "msi_response", "wavelengths", "msi_noise_snr",
 ];
+
+/* options of design that only write files: an estimate leaves them out */
+const OUTPUT_OPTIONS = ["out", "save_split", "json"];
+/* options of design that `dlnet plan` takes and does not use (dlnet/plan.py); options of one kind of data are all used */
+const NOT_PLANNED = [
+  "cv_splits", "final_share", "evolve", "evolve_pop", "evolve_population", "tournament", "rung_score",
+  "dse", "seed_proxies", "seed_order", "no_proxies", "surrogate_weight", "no_builtin_meta", "meta_store",
+  "extra_specs", "recipe", "hparams", "objective", "goal", "cost", "tolerance", "target_cost",
+  "cost_weight", "context", "advisor", "advisor_cmd", "advisor_weight", "advisor_proposals",
+  "advisor_timeout",
+];
+
+/** The values of `dlnet plan` for a filled form: the command Run starts, without what only writes files. */
+export const planValues = (values) => Object.fromEntries(Object.entries(values).filter(([k]) => !OUTPUT_OPTIONS.includes(k)));
+
+/** The flags that were set and that the estimate cannot take into account. */
+export const notPlanned = (options, values) => options.filter((o) => NOT_PLANNED.includes(o.dest) && values[o.dest] !== undefined)
+  .map((o) => (values[o.dest] === false && o.no_flag) || o.flag);
 
 /** Problems of the form fields, as message keys (null = fine). Pure, so it can be tested on its own. */
 export function validate(v, existing) {
@@ -218,7 +236,7 @@ export async function viewNew(main, _rest, params) {
   }
   function toolArgs() {
     const v = values();
-    const a = { data: v.data, budget: v.budget, topk: v.topk, ...dataOptions() };
+    const a = { data: v.data, budget: v.budget, topk: v.topk };
     if (v.gt) a.gt = v.gt;
     if (v.target) a.target = v.target;
     if (v.papers) { a.papers = v.papers; if (v.paper_recipe) a.paper_recipe = true; }
@@ -231,7 +249,8 @@ export async function viewNew(main, _rest, params) {
     estBtn.disabled = true;
     put(planBox, h("p", { class: "hint" }, t("new.estimating")));
     try {
-      let job = await tool("dlnet_plan", toolArgs());
+      const planned = values();
+      let job = await api("POST", "/api/command", { command: "plan", values: planValues(planned) });
       while (job.ok === null || job.ok === undefined) {
         if (S.view !== "home/new" || mine !== estimating) return;
         put(planBox, h("p", { class: "hint" }, t("new.estimating"), " ", h("span", { class: "mono" }, ((job.log_tail || []).slice(-1)[0] || "").slice(0, 90))));
@@ -239,7 +258,7 @@ export async function viewNew(main, _rest, params) {
         job = await tool("dlnet_job", { job_id: job.job_id, log_lines: 2 });
       }
       if (!job.ok) throw new Error((job.error || "") + " " + (job.log_tail || []).slice(-3).join(" "));
-      put(planBox, renderPlan(job.plan));
+      put(planBox, renderPlan(job.plan, notPlanned(design.options, planned)));
     } catch (e) {
       put(planBox, h("p", { class: "alert bad", role: "alert" }, t("new.plan_failed") + " " + e.message));
     } finally { if (mine === estimating) update(); }
@@ -297,7 +316,7 @@ export async function viewNew(main, _rest, params) {
   update();
   detect();
 }
-function renderPlan(p) {
+function renderPlan(p, unused) {
   const rows = [];
   const tm = p.timing || {};
   rows.push(kv(t("plan.candidates"), t("plan.candidates_v", { valid: p.candidates.valid, gen: p.candidates.generated, fam: p.candidates.families.length })));
@@ -317,6 +336,7 @@ function renderPlan(p) {
         h("td", { class: "u-font-size-12px " + (x.code === "ok" ? "good" : "warn") }, t("plan.status." + (x.code || "fail"), x.detail || {})))))));
   }
   for (const w of p.warnings || []) kids.push(h("p", { class: "warn" }, t("plan.warn." + w.code, w.params || {})));
+  if (unused.length) kids.push(h("p", { class: "warn" }, t("plan.not_planned", { list: unused.join(", ") })));
   kids.push(h("p", { class: "hint" }, t("plan.note")));
   return h("div", {}, kids);
 }
