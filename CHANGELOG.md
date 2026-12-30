@@ -31,6 +31,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - **Auto-routing a CSV with a free-text column and `--target`**: `--plugin auto` now reads a CSV whose main feature is free text as `text` instead of one-hot encoding it as a table, prints a one-line notice saying so, and tells you to pass `--plugin tabular` for the old table reading.
 
 ### Fixed
+- **Designs with a time budget on a GPU train the networks that fit (BUG-353)**: the time of an epoch was predicted from the first training step, in which the GPU still loads its kernels, up to 800 times too much (ConvNeXt on PaviaU: 278 s predicted, 0.33 s measured), so networks were refused and `dlnet plan` answered anything from 33 minutes to 2 hours for the same command. The prediction is now within a factor of 2, and the rule that leaves out slow networks before the search uses speeds measured on a GPU.
 - **The classical references of an `hsi` design no longer eat a short budget (BUG-347)**: the SVM fits run side by side and only the chosen one predicts the test pixels. PaviaU: 13 s instead of 36 s per split on 8 threads, with the same scores.
 - `--date-format` with a pattern that cannot be read names the option and what it takes (BUG-348).
 - **Dashboard, New design: scenes with the labels in a second file (BUG-338)**, as PaviaU, Indian Pines or KSC, can be designed: the matching `*_gt.mat` is found by its name, choosing another one reads the data again, and super-resolution (`--plugin hsi_sr`) needs none. Before, Run stayed disabled for ever.

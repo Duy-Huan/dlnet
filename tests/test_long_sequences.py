@@ -159,7 +159,7 @@ def test_the_seconds_of_an_epoch():
     c = {"flops": 1e9, "loop_steps": 100, "rnn_steps": 1000}
     cpu = 3 * 1e9 * 10 / cost.CPU_FLOPS + 3 * (100 * cost.LOOP_SECONDS + 1000 * cost.RNN_SECONDS)
     assert cost.epoch_seconds(c, 10, 4) == pytest.approx(cpu)
-    gpu = 3 * 1e9 * 10 / cost.GPU_FLOPS + 3 * 100 * cost.LOOP_SECONDS
+    gpu = 3 * 1e9 * 10 / cost.GPU_FLOPS + 3 * 100 * cost.GPU_LOOP_SECONDS
     assert cost.epoch_seconds(c, 10, 4, gpu=True) == pytest.approx(gpu)
     assert cost.epoch_seconds({"family": "not costed"}, 10, 4) == 0
 

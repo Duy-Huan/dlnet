@@ -1261,6 +1261,22 @@ SPEC: dict[str, tuple[str, object]] = {
         "reason",
         "found by the coverage run before 2.21.0 in dlnet/importers/tables.py; no row on the installed product covers it yet, unit test in test_regression.py",
     ),
+    "BUG-350": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
+    "BUG-351": (
+        "reason",
+        "needs a CUDA GPU, which the machines of the matrix do not have; unit test with a kernel on another device in test_regression.py",
+    ),
+    "BUG-352": (
+        "reason",
+        "in the training script of the hsi-sr project template; no row on the installed product trains it with a motion blur, unit test in test_regression.py",
+    ),
+    "BUG-353": (
+        "reason",
+        "needs a CUDA GPU, which the machines of the matrix do not have; the unit test in test_regression.py uses a network whose first step is slow",
+    ),
     "BUG-058": ("rows", ["S8"]),
 }
 

@@ -880,6 +880,10 @@ def to_channels_last(model: nn.Module) -> nn.Module:
 PAIRED = ("hsi_sr", "restoration")  # the target is an image: flips and transposes act on both
 
 
+# how often, and for how long at most, a training step is repeated to predict the time of an epoch
+PROBE_PASSES, PROBE_SECONDS = 5, 2.0
+
+
 class Trainer:
     """Resumable trainer (needed for successive halving)."""
 
@@ -1024,33 +1028,47 @@ class Trainer:
         self.model.load_state_dict(state)
 
     def probe_epoch_seconds(self) -> float:
-        """Seconds one training epoch should take, from one timed forward + backward of a batch.
+        """Seconds one training epoch should take, from timed forward + backward passes of a batch.
 
         Prediction for an untrained candidate on the time budget: FLOPs miss what Python loops
         cost (MambaVision, KAT, xLSTM ran 10-100x slower than their FLOPs said and overran a 90 s
-        budget by 10+ minutes; agent.md 9.10). Weights, buffers, gradients and the RNG are left
-        as they were, so training afterwards is unchanged."""
+        budget by 10+ minutes; agent.md 9.10). The first pass on a GPU also loads and tunes the
+        kernels, up to 800 times the time of the next ones (BUG-353), so passes are repeated until
+        they stop getting faster, for at most `PROBE_SECONDS`. Weights, buffers, gradients and the
+        RNG are left as they were, so training afterwards is unchanged."""
         X, y = self.split("Xtr"), self.split("ytr")
         n = min(self.batch, len(X))
         if n < 2:
             return 0.0
         idx = torch.arange(n)
-        rng = torch.get_rng_state()
+        rng = _get_rng(self)
         buffers = {
             k: v.clone()
             for k, v in self.model.state_dict().items()
             if k not in dict(self.model.named_parameters())
         }
         self.model.train()
-        t0 = time.time()
-        with self._autocast():
-            loss = self._batch_loss(self.batch_of(X, idx), self.batch_of(y, idx))
-        loss.backward()
-        sec = (time.time() - t0) * math.ceil(len(X) / self.batch)
-        self.opt.zero_grad(set_to_none=True)
+        best, spent = float("inf"), 0.0
+        for _ in range(PROBE_PASSES):
+            t0 = self._now()
+            with self._autocast():
+                loss = self._batch_loss(self.batch_of(X, idx), self.batch_of(y, idx))
+            loss.backward()
+            sec = self._now() - t0
+            self.opt.zero_grad(set_to_none=True)
+            settled, best = sec > 0.7 * best, min(best, sec)
+            spent += sec
+            if settled or spent > PROBE_SECONDS:
+                break
         self.model.load_state_dict(buffers, strict=False)
-        torch.set_rng_state(rng)
-        return sec
+        _set_rng(self, rng)
+        return best * math.ceil(len(X) / self.batch)
+
+    def _now(self) -> float:
+        """The time when everything given to the device so far has run (kernels run asynchronously)."""
+        if self.device.type == "cuda":  # pragma: no cover - needs a CUDA GPU
+            torch.cuda.synchronize(self.device)
+        return time.perf_counter()
 
     def fit(self, epochs: int, scheduler=None):
         t0 = time.time()

@@ -84,15 +84,18 @@ class _Attention(TorchFunctionMode):
 
 # Typical speeds of one training step (forward + backward = 3 forward passes): measured on 4 CPU threads
 # 20 to 60 GFLOP/s, and 0.9 to 4 ms per round of a Python loop,
-# 0.24 to 0.66 ms per step of nn.GRU (fast on a GPU). Rough on purpose: they only tell a
-# network that needs minutes per epoch from one that needs seconds.
-CPU_FLOPS, GPU_FLOPS, LOOP_SECONDS, RNN_SECONDS = 5e10, 1e12, 1e-3, 3e-4
+# 0.24 to 0.66 ms per step of nn.GRU (fast on a GPU). On an RTX 3060 (PaviaU, 26 families) ResNet runs at
+# 4.5 TFLOP/s and a round takes 0.17 to 0.6 ms; values five times slower refused networks of 0.4 s per
+# epoch (BUG-353). Rough on purpose: they only tell a network that needs minutes per epoch from one
+# that needs seconds.
+CPU_FLOPS, GPU_FLOPS, LOOP_SECONDS, RNN_SECONDS = 5e10, 5e12, 1e-3, 3e-4
+GPU_LOOP_SECONDS = 2e-4
 
 
 def epoch_seconds(c: dict, n: int, batch: int, gpu: bool = False) -> float:
     """Rough seconds of one training epoch over `n` samples of a candidate with the costs `c`."""
     work = 3 * (c.get("flops") or 0) * n / (GPU_FLOPS if gpu else CPU_FLOPS)
-    rounds = (c.get("loop_steps") or 0) * LOOP_SECONDS
+    rounds = (c.get("loop_steps") or 0) * (GPU_LOOP_SECONDS if gpu else LOOP_SECONDS)
     if not gpu:
         rounds += (c.get("rnn_steps") or 0) * RNN_SECONDS
     return work + math.ceil(n / batch) * rounds

@@ -18752,3 +18752,55 @@ def test_bug_350_options_the_estimate_cannot_use_are_named(tmp_path, monkeypatch
     ask = _js("pages/new.js", "async function estimate()", "async function start()")
     assert "notPlanned(design.options, planned)" in ask
     assert "{list}" in _en()["plan.not_planned"]
+
+
+@pytest.mark.regression
+def test_bug_353_the_first_step_on_a_cold_device_does_not_set_the_time_of_an_epoch(monkeypatch):
+    """Was: an epoch was predicted from the very first training step. On a GPU that step also loads
+    and tunes the kernels: ConvNeXt on PaviaU was predicted at 278 s per epoch and took 0.33 s, so a
+    design with a time budget refused networks that fit. A diffusion trainer also drew other noise
+    after the prediction than without it."""
+    torch = pytest.importorskip("torch")
+    import time
+
+    from dlnet import core
+
+    clock = {"now": 0.0}
+
+    class Net(torch.nn.Module):
+        real = False
+
+        def __init__(self, times):
+            super().__init__()
+            self.f, self.times, self.passes = torch.nn.Linear(4, 2), times, 0
+
+        def forward(self, x):
+            took = self.times[min(self.passes, len(self.times) - 1)]
+            clock["now"] += took
+            time.sleep(took if self.real else 0)
+            self.passes += 1
+            return self.f(x)
+
+    X, y = torch.randn(100, 4), torch.arange(100) % 2
+    data = {"task": "classification", "kind": "tabular", "shape": [4], "out_dim": 2, "in_dim": 4,
+            "primary": "accuracy", "Xtr": X, "ytr": y, "Xva": X, "yva": y, "Xte": X, "yte": y,
+            "y_raw": {}, "classes": [0, 1]}  # fmt: skip
+
+    def probe(*times):
+        net = Net(times)
+        tr = core.Trainer(net, data, batch=10)  # 10 steps per epoch
+        tr.gen.manual_seed(1)
+        before = tr.gen.get_state(), torch.get_rng_state()
+        sec = tr.probe_epoch_seconds()
+        assert torch.equal(before[0], tr.gen.get_state())
+        assert torch.equal(before[1], torch.get_rng_state())
+        return pytest.approx(sec), net.passes
+
+    monkeypatch.setattr(Net, "real", True)
+    assert core.Trainer(Net((0.2, 0.0)), data, batch=10).probe_epoch_seconds() < 1  # was 2 and more
+    monkeypatch.setattr(Net, "real", False)
+    monkeypatch.setattr(core.Trainer, "_now", lambda self: clock["now"])
+    assert probe(1.4, 0.002) == (0.02, 3)  # cold, warm, and one that shows it is settled
+    assert probe(0.5, 0.5) == (5.0, 2)  # a processor: the second step says the same
+    assert probe(9.0) == (90.0, 1)  # a slow network is not run again
+    assert probe(0.64, 0.32, 0.16, 0.08, 0.04, 0.02) == (0.4, 5)  # and there is an end
