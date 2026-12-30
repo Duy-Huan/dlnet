@@ -251,14 +251,15 @@ class Net(nn.Module):
         self.f = nn.Linear(in_dim, out_dim)
     def forward(self, x):
         calls[0] += 1
-        if calls[0] > 6:
+        if calls[0] > 3:
             raise RuntimeError('my own bug at step %d' % calls[0])
         return self.f(x)
 """
 
 
 def test_a_network_that_breaks_during_training_fails_the_benchmark_with_its_own_words(bench):
-    """The preflight passes (it needs three forward passes); the bug shows later, in training."""
+    """The preflight passes (it needs three forward passes); the bug shows later, in training: two
+    epochs are at least four passes, whatever batch size the design of the fixture chose."""
     b, root, _pkg = bench
     (root / "mymodel.py").write_text(COUNTING)
     _start(b, name="breaks")
