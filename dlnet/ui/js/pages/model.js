@@ -1,6 +1,7 @@
 import { api, fileUrl, tool } from "../api.js";
 import { act, copy, crumbs, head, importFromComputer, kv, modal, toast } from "../components.js";
 import { DATA_EXT, bytes, count, ext, fmt, h, isTable, put, t } from "../core.js";
+import { score } from "../scores.js";
 import { csvColumns, guessTarget } from "../forms.js";
 
 export async function viewModel(main, path) {
@@ -80,7 +81,7 @@ export async function viewModel(main, path) {
       h("button", { type: "button", onclick: act(() => api("POST", "/api/reveal", { path: pkg })) }, t("common.reveal"))),
     h("div", { class: "grid3 sunken" },
       kv(t("run.col.params"), count(row.params)), kv(t("models.flops"), count(row.flops)),
-      kv(t("runs.col.val"), row.val === null || row.val === undefined ? "—" : fmt(row.val) + (row.val_std ? " ± " + fmt(row.val_std) : "")),
+      kv(t("runs.col.val"), score(row.val, row)),
       kv(t("runs.col.test"), fmt(row.test)),
       kv(t("models.weights"), has("model.pt") ? t("models.trained") : t("models.not_trained"))),
     h("section", { class: "split" },

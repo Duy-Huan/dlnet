@@ -2,8 +2,8 @@
  * used), the page header with its five tabs, the typed-confirmation dialog and the lane graph SVG. */
 
 import { api } from "../api.js";
-import { ctaLink, dialog, head, pickPath, toast } from "../components.js";
-import { S, h, put, store, t } from "../core.js";
+import { commandBox, ctaLink, dialog, head, pickPath, toast } from "../components.js";
+import { S, commandText, h, put, reload, store, t } from "../core.js";
 
 export const query = (path) => "?path=" + encodeURIComponent(path);
 
@@ -37,6 +37,15 @@ export function shell(main, body, cur) {
 
 export function noProject() {
   return h("div", { class: "empty" }, h("p", {}, t("projects.none")), h("div", { class: "row u-justify-content-center" }, ctaLink("#/projects/new", t("projects.new"), true)));
+}
+
+/** A project without version control, a normal state of a new folder: what the page would show (`what`) and
+ * the commands that start it. DLNet does not run them: `git add -A` takes everything that is in the folder. */
+export function noGit(cur, what) {
+  return h("section", { class: "card", id: "no-git" }, h("h2", {}, t("projects.no_git")), h("p", {}, what), h("p", {}, t("projects.no_git_do")),
+    commandBox(commandText(["cd", cur.path]) + ' && git init -b main && git add -A && git commit -m "start"'),
+    h("p", { class: "hint" }, t("projects.no_git_data")),
+    h("button", { type: "button", class: "gap-top-sm", onclick: () => reload() }, t("projects.no_git_again")));
 }
 
 /** A yes / no dialog; resolves true when the button is pressed. */

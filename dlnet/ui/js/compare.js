@@ -3,6 +3,7 @@
 import { tool } from "./api.js";
 import { dialog, table, toast } from "./components.js";
 import { count, fmt, h, t } from "./core.js";
+import { score } from "./scores.js";
 
 export const MIN_COMPARE = 2;
 export const MAX_COMPARE = 4;
@@ -33,8 +34,10 @@ const shortName = (pkg) => pkg.split("/").slice(-2).join("/");
 
 /** Opens the comparison of `packages` (folders such as runs/demo/top1_cnn). */
 export async function openCompare(packages) {
+  const at = location.hash;
   let r;
   try { r = await tool("dlnet_compare", { packages }); } catch (e) { toast(e.message); return; }
+  if (location.hash !== at) return;  // the page was left while the answer was on its way
   const es = r.entries || [];
   const best = r.best || {};
   const vals = es.map((e) => e.val_mean).filter((v) => v !== null && v !== undefined);
@@ -43,7 +46,7 @@ export async function openCompare(packages) {
   const valCell = (e) => {
     const noise = e.val_noise || 0;
     const tie = top !== null && e.package !== best.val_mean && top - e.val_mean <= noise;
-    return h("span", {}, fmt(e.val_mean, 3), star(e, "val_mean"), e.val_noise ? h("span", { class: "pm" }, " ±" + fmt(e.val_noise, 3)) : null,
+    return h("span", {}, score(e.val_mean, e), star(e, "val_mean"),
       tie ? h("span", { class: "tag" }, t("compare.within_noise")) : null);
   };
   const testOf = (e) => (e.test && typeof e.test === "object" ? e.test.score : null);
@@ -51,7 +54,7 @@ export async function openCompare(packages) {
     [t("compare.rank"), (e) => "#" + (e.rank ?? "—")],
     [t("compare.family"), (e) => e.family || "—"],
     [t("compare.val", { m: r.metric || "" }), valCell],
-    [t("compare.test"), (e) => fmt(testOf(e), 3)],
+    [t("compare.test"), (e) => fmt(testOf(e))],
     [t("compare.params"), (e) => count(e.params) + star(e, "params")],
     [t("compare.flops"), (e) => count(e.flops) + star(e, "flops")],
     [t("compare.epochs"), (e) => e.epochs ?? "—"],

@@ -5,7 +5,7 @@
 import { api } from "../api.js";
 import { act, dialog, empty, toast } from "../components.js";
 import { ago, h, put, t } from "../core.js";
-import { confirmDialog, current, formDialog, laneSvg, loadProjects, noProject, query, shell } from "./project_common.js";
+import { confirmDialog, current, formDialog, laneSvg, loadProjects, noGit, noProject, query, shell } from "./project_common.js";
 
 const post = (route, body) => api("POST", "/api/projects/" + route, body);
 const choices = () => [["mine", t("git.choice_mine")], ["theirs", t("git.choice_theirs")], ["both", t("git.choice_both")], ["both-reversed", t("git.choice_both_reversed")]];
@@ -14,6 +14,7 @@ export async function viewProjectGit(main, rest, params) {
   const rows = await loadProjects();
   const cur = current(rows, params);
   if (!cur) { shell(main, noProject()); return; }
+  if (cur.state === "no_git") { shell(main, noGit(cur, t("projects.no_git_git")), cur); return; }
   const path = cur.path;
   let limit = 40;
   let picked = null;

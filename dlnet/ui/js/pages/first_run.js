@@ -4,7 +4,7 @@
  * Every step shows its state as text (to do / running / done / failed), never by colour alone. */
 
 import { api } from "../api.js";
-import { act } from "../components.js";
+import { act, checkView } from "../components.js";
 import { DATA_EXT, ext, every, h, isTable, put, statusEl, store, t } from "../core.js";
 import { csvColumns, guessTarget, userFiles } from "../forms.js";
 
@@ -52,8 +52,8 @@ export async function firstRunCard(params) {
     m.checks = "running"; drawStates();
     try {
       const r = await api("GET", "/api/start/checks");
-      put(checkBox, ...r.checks.map((c) => h("div", { class: "row" }, CHECK()[c.status], h("span", { class: "u-font-weight-500" }, c.name),
-        h("span", { class: "sub" }, c.detail), c.fix && c.status !== "ok" ? h("span", { class: "hint" }, t("doctor.fix", { fix: c.fix })) : null)));
+      put(checkBox, ...r.checks.map((c) => [c, checkView(c)]).map(([c, v]) => h("div", { class: "row" }, v.missing ? statusEl("empty", t("doctor.not_installed")) : CHECK()[c.status], h("span", { class: "u-font-weight-500" }, c.name),
+        h("span", { class: "sub" }, v.detail), c.fix && c.status !== "ok" ? h("span", { class: "hint" }, v.missing ? t("doctor.optional_fix", { fix: c.fix }) : t("doctor.fix", { fix: c.fix })) : null)));
       m.blocked = r.blocking.length > 0;
       m.checks = m.blocked ? "failed" : "done";
       put(checkState, h("p", { class: m.blocked ? "bad" : "hint" }, m.blocked ? t("firstrun.checks_failed", { names: r.blocking.join(", ") }) : t("firstrun.checks_ok", { verdict: r.verdict })));

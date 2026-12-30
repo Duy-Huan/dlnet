@@ -2,6 +2,7 @@ import { api, fileUrl } from "../api.js";
 import { ROW_CAP, clickRow, ctaLink, empty, head, moreRow, rowLink, table } from "../components.js";
 import { picker } from "../compare.js";
 import { count, fmt, h, put, store, t } from "../core.js";
+import { noiseLegend, score } from "../scores.js";
 
 export async function viewModels(main) {
   const { models } = await api("GET", "/api/models");
@@ -25,7 +26,7 @@ export async function viewModels(main) {
       h("td", {}, rowLink("#/results/model/" + encodeURIComponent(m.run + "/" + m.name), h("span", { class: "mono" }, m.name)), h("span", { class: "sub" }, [m.family, m.task].filter(Boolean).join(" · "))),
       h("td", {}, m.run, h("span", { class: "sub" }, "#" + m.rank)),
       h("td", { class: "r num" }, count(m.params)), h("td", { class: "r num" }, count(m.flops)),
-      h("td", { class: "r num" }, fmt(m.val), m.val_std ? h("span", { class: "pm" }, " ±" + fmt(m.val_std)) : null),
+      h("td", { class: "r num" }, score(m.val, m)),
       h("td", { class: "r num" }, fmt(m.test)),
       h("td", {}, m.trained ? h("span", { class: "tag" }, t("models.trained")) : null))),
       rows.length > cap ? moreRow(9, rows.length - cap, () => { cap += ROW_CAP; draw(); }) : null]
@@ -36,6 +37,7 @@ export async function viewModels(main) {
     head(t("models.title"), t("models.lead", { n: models.length, r: runs.length }), search, runSel, sortSel),
     pick.bar,
     table([{ label: "" }, { label: "" }, { label: t("run.col.design") }, { label: t("models.run") }, { label: t("run.col.params"), r: 1 }, { label: t("models.flops"), r: 1 },
-      { label: t("runs.col.val"), r: 1 }, { label: t("runs.col.test"), r: 1 }, { label: "" }], body, 860));
+      { label: t("runs.col.val"), r: 1 }, { label: t("runs.col.test"), r: 1 }, { label: "" }], body, 860),
+    h("p", { class: "hint" }, noiseLegend(models)));
   draw();
 }

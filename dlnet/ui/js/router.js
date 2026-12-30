@@ -2,7 +2,7 @@
  * unknown hash gets a real "not found" page, and every change of page moves focus to <main> and
  * announces the page title. */
 
-import { ctaLink, head, subnav } from "./components.js";
+import { closeDialogs, ctaLink, head, subnav } from "./components.js";
 import { S, VERSION, clearTimers, h, put, t } from "./core.js";
 import { viewEditor } from "./pages/editor.js";
 import { viewExamples } from "./pages/examples.js";
@@ -144,6 +144,7 @@ export async function route() {
   const changed = lastHash !== null && raw !== lastHash;
   const initial = lastHash === null;
   lastHash = raw;
+  if (changed) closeDialogs();  // a dialog belongs to the page it was opened on
   for (const a of document.querySelectorAll("[data-nav]")) {
     const on = def && a.dataset.nav === def.nav;
     a.classList.toggle("on", !!on);

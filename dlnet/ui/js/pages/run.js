@@ -1,8 +1,9 @@
 import { api, fileUrl, tool } from "../api.js";
-import { act, clickRow, copy, crumbs, head, plotFigure, rowLink, table, toast } from "../components.js";
+import { act, clickRow, copy, crumbs, ctaLink, empty, head, plotFigure, rowLink, table, toast } from "../components.js";
 import { picker } from "../compare.js";
 import { budgetSeconds, optionOf } from "../forms.js";
-import { S, busy, bytes, commandText, count, duration, fmt, h, oneLine, poll, put, statusText, t } from "../core.js";
+import { S, busy, bytes, commandText, count, duration, fmt, h, oneLine, poll, put, reload, statusText, t } from "../core.js";
+import { noiseLegend, score, uneven, verdictKey, verdictLine, vsCell, vsReference } from "../scores.js";
 import { verdictText } from "./runs.js";
 
 /* "Why #1" is fetched once per finished run, not on every poll */
@@ -91,6 +92,13 @@ function pairedList(v) {
     p.test.map((x) => line(t("run.pair.test", { ref: x.reference }), x)));
 }
 
+/** Everything the run warned about, word for word: what the numbers below cannot say. */
+function warningList(warnings) {
+  if (!(warnings || []).length) return null;
+  return h("section", { class: "alert warn gap-bottom", id: "run-warnings" }, h("strong", {}, t("run.warnings")),
+    h("ul", {}, warnings.map((w) => h("li", {}, w))));
+}
+
 /** The gap of ranks 2-3 to #1 against the noise (from leaderboard.json), plus what the explain tool says. */
 function whyCard(b, ex) {
   const rows = b.top_k;
@@ -111,9 +119,9 @@ function whyCard(b, ex) {
   else kids.push(h("p", { class: "hint" }, t("run.why.alone")));
   const cost = [facts.params_order ? t("run.why.params", { o: facts.params_order }) : null, facts.flops_order ? t("run.why.flops", { o: facts.flops_order }) : null].filter(Boolean);
   if (cost.length) kids.push(h("p", { class: "hint" }, cost.join(" · ")));
-  const v = facts.verdict || b.verdict;
+  const v = b.verdict;
   if (v) {
-    kids.push(h("p", { class: v.beats_reference ? "good" : "warn" }, v.beats_reference ? t("run.beats") : t("run.not_beats"),
+    kids.push(h("p", { class: v.beats_reference ? "good" : "warn" }, verdictLine(v),
       " ", t("run.why.margin", { m: fmt(v.val_margin, 4), n: fmt(v.val_noise, 4), ref: v.best_reference || "?" })));
     const list = pairedList(v);
     if (list) kids.push(list);
@@ -137,40 +145,38 @@ function boardTable(b, name, run) {
   const pick = picker();
   const link = (r) => "#/results/model/" + encodeURIComponent(name + "/" + r.name);
   const pkgOf = (r) => (run.path || "runs/" + name) + "/" + r.name;
-  const noiseOf = (r) => (r.val_noise ?? r.val_std);
   const rows = b.top_k.map((r) => {
     const near = r.rank > 1 && r.group === top.group;
     return clickRow(link(r), pick.cell(pkgOf(r), r.name), h("td", { class: "muted" }, r.rank),
       h("td", {}, rowLink(link(r), h("span", { class: "mono" + (r.rank === 1 ? " strong" : "") }, r.name)),
         h("span", { class: "sub" }, [...(r.roles || []).map((x) => t("run.role", { r: x })), near ? t("run.near_top") : null].filter(Boolean).join(" · "))),
       h("td", { class: "r num" }, count(r.params)), h("td", { class: "r num" }, count(r.flops)),
-      h("td", { class: "r num" }, fmt(r.val_mean, 3), r.n_runs > 1 && noiseOf(r) ? h("span", { class: "pm" }, " ±" + fmt(noiseOf(r), 3)) : null,
+      h("td", { class: "r num" }, score(r.val_mean, r),
         r.n_runs === 1 ? h("span", { class: "sub" }, t("run.single_short")) : null),
-      h("td", { class: "r num" }, fmt((r.test || {}).score, 3)), h("td", {}, ""));
+      h("td", { class: "r num" }, fmt((r.test || {}).score)), vsCell(r.vs_top1));
   });
   const ref = bestReference(b);
   if (ref) rows.push(h("tr", { class: "sep" }, h("td", {}, ""), h("td", {}, h("span", { class: "tag" }, t("run.tag.ref"))),
     h("td", {}, ref.name, h("span", { class: "sub" }, t("run.classical"))), h("td", { class: "r num" }, "—"), h("td", { class: "r num" }, "—"),
-    h("td", { class: "r num" }, fmt(ref.val, 3)), h("td", { class: "r num" }, fmt(ref.test, 3)), h("td", {}, "")));
+    h("td", { class: "r num" }, fmt(ref.val)), h("td", { class: "r num" }, fmt(ref.test)), vsCell(vsReference(b.verdict, ref.name))));
   const papers = (b.papers || []).filter((p) => p.common);
   papers.forEach((p, i) => {
     const vs = p.vs_top1 || {};
     rows.push(h("tr", { class: i === 0 ? "sep" : "" }, h("td", {}, ""), h("td", {}, h("span", { class: "tag" }, t("run.tag.paper"))),
       h("td", {}, p.paper || p.name, h("span", { class: "sub" }, t("run.paper_level", { l: p.level || "?" }))),
       h("td", { class: "r num" }, count(p.params)), h("td", { class: "r num" }, "—"),
-      h("td", { class: "r num" }, fmt(p.common.val_mean, 3), p.common.val_std ? h("span", { class: "pm" }, " ±" + fmt(p.common.val_std, 3)) : null),
-      h("td", { class: "r num" }, fmt((p.common.test || {}).score, 3)),
+      h("td", { class: "r num" }, score(p.common.val_mean, p.common)),
+      h("td", { class: "r num" }, fmt((p.common.test || {}).score)),
       h("td", { class: "num small" }, vs.diff === null || vs.diff === undefined ? "—"
-        : (vs.diff >= 0 ? "+" : "") + fmt(vs.diff, 3) + (vs.p_holm === null || vs.p_holm === undefined ? "" : " · p " + fmt(vs.p_holm, 3)),
+        : (vs.diff >= 0 ? "+" : "") + fmt(vs.diff) + (vs.p_holm === null || vs.p_holm === undefined ? "" : " · p " + fmt(vs.p_holm, 3)),
         h("span", { class: "sub" }, verdictText(vs.verdict)))));
   });
   const metric = b.metric || "";
-  const uneven = b.top_k.some((r) => r.val_adjusted !== undefined);
   return h("section", {}, h("h2", {}, t("run.results")), pick.bar,
     table([{ label: "" }, { label: "#" }, { label: t("run.col.design") }, { label: t("run.col.params"), r: 1, tip: t("term.params") }, { label: t("run.col.flops"), r: 1, tip: t("term.flops") },
       { label: t("run.col.val", { m: metric }), r: 1, tip: t("term.val") }, { label: t("run.col.test"), r: 1, tip: t("term.test") }, { label: t("run.col.vs"), tip: t("term.vs") }], rows, 760),
-    h("p", { class: "hint" }, t("run.click_model")), h("p", { class: "hint" }, t("run.legend")),
-    uneven ? h("p", { class: "hint" }, t("run.adjusted", { list: b.top_k.map((r) => r.name + " " + fmt(r.val_adjusted ?? r.val_mean, 3)).join(", ") })) : null,
+    h("p", { class: "hint" }, t("run.click_model")), h("p", { class: "hint" }, t("run.legend"), " ", noiseLegend(b.top_k)),
+    uneven(b.top_k) ? h("p", { class: "hint" }, t("run.adjusted", { list: b.top_k.map((r) => r.name + " " + fmt(r.val_adjusted ?? r.val_mean)).join(", ") })) : null,
     papers.length ? h("p", { class: "hint" }, t("run.papers_note")) : null,
     (b.papers_failed || []).length ? h("p", { class: "hint warn" }, t("run.papers_failed", { n: b.papers_failed.length }) + " " +
       b.papers_failed.map((f) => f.card.split("/").pop() + ": " + f.error).join("; ")) : null);
@@ -210,7 +216,7 @@ export function spaceMap(b) {
 /** The tabs under the ranking: the top-1 design as a diagram, its curves, its confusion matrix, its report and its code.
  * Ranking and Confusion reuse the plot functions of dlnet.toolbox.plot (/api/toolbox/run_plot). A design package does not
  * record curves, and a confusion matrix only when the run holds a confusion.json: those tabs say so and point at Trials. */
-function topTabs(run, design, pkg, svg) {
+function topTabs(run, design, pkg, svg, task) {
   const panel = h("div", { class: "card", role: "tabpanel", tabindex: "0" });
   const text = async (file) => {
     put(panel, h("p", { class: "hint" }, t("common.loading")));
@@ -234,10 +240,10 @@ function topTabs(run, design, pkg, svg) {
       : h("div", { class: "empty" }, t("run.no_diagram")))],
     ["ranking", t("run.tab.ranking"), chart("ranking_bars", () => {})],
     ["curves", t("run.tab.curves"), later(t("run.tab.curves_later"))],
-    ["confusion", t("run.tab.confusion"), chart("confusion_matrix", later(t("run.tab.confusion_later")))],
+    task === "classification" ? ["confusion", t("run.tab.confusion"), chart("confusion_matrix", later(t("run.tab.confusion_later")))] : null,
     ["report", t("run.tab.report"), () => text("report.md")],
     ["code", t("run.tab.code"), () => text("model.py")],
-  ];
+  ].filter(Boolean);
   const bar = h("div", { class: "tabs", role: "tablist", "aria-label": t("run.tab.label", { name: design }) });
   const select = (i, focus) => {
     [...bar.children].forEach((b, j) => { b.classList.toggle("on", i === j); b.setAttribute("aria-selected", i === j ? "true" : "false"); b.tabIndex = i === j ? 0 : -1; });
@@ -253,6 +259,23 @@ function topTabs(run, design, pkg, svg) {
   const box = h("section", {}, h("h2", {}, design), bar, panel);
   select(0);
   return box;
+}
+
+/** The page of a run that has no folder: its job has just started, or it ended before the folder was made,
+ * or the run was deleted (or never existed). `jobs`: the newest first. */
+export function missingRun(name, jobs) {
+  const job = jobs.find((j) => j.out === "runs/" + name) || null;
+  return { job, state: !job ? "gone" : busy(job.status) ? "starting" : "ended" };
+}
+
+const whatIsMissing = async (name) => missingRun(name, (await api("GET", "/api/jobs")).jobs || []);
+
+async function noRunYet(main, name) {
+  const { job, state } = await whatIsMissing(name);
+  const said = { gone: t("run.none_gone", { name }), starting: t("run.none_starting"), ended: t("run.none_ended", { s: job ? statusText(job.status) : "" }) }[state];
+  put(main, crumbs({ label: t("nav.results"), href: "#/results" }, { label: name }), head(name),
+    empty(said, job ? ctaLink("#/toolbox/jobs?id=" + encodeURIComponent(job.job_id), t("run.open_log"), true) : null, ctaLink("#/results", t("notfound.results"))));
+  return state;
 }
 
 export async function viewRun(main, name) {
@@ -279,14 +302,14 @@ export async function viewRun(main, name) {
       const top = b.top_k[0];
       const whyBox = h("div");
       const v = b.verdict || {};
-      kids.push(h("div", { class: "verdict" + (v.beats_reference ? "" : " warn"), role: "note" }, h("strong", {}, t("run.verdict") + " "),
-        v.beats_reference ? t("run.beats") : t("run.not_beats")), boardTable(b, name, run));
+      kids.push(h("div", { class: "verdict" + { beats: "", unclear: " warn", worse: " bad" }[verdictKey(v)], role: "note" }, h("strong", {}, t("run.verdict") + " "),
+        verdictLine(v)), warningList(b.warnings), boardTable(b, name, run));
       loadExplain(name, b, run, whyBox).catch(() => {});
       actions.unshift(h("a", { class: "btn primary", href: "#/results/model/" + encodeURIComponent(name + "/" + top.name) }, t("run.use_best")));
       const files = (d.files || []).filter((f) => f.type === "file");
       const svg = files.find((f) => f.path.endsWith("/architecture.svg") && f.path.includes("/" + top.name + "/"));
       const pkg = (run.path || "runs/" + name) + "/" + top.name;
-      kids.push(spaceMap(b), topTabs(name, top.name, pkg, svg), h("section", {}, h("h2", {}, t("run.files")), h("div", { class: "list" },
+      kids.push(spaceMap(b), topTabs(name, top.name, pkg, svg, b.task), h("section", {}, h("h2", {}, t("run.files")), h("div", { class: "list" },
         files.filter((f) => /\/(leaderboard\.md|results\.tex|baselines\.ipynb)$/.test(f.path) || /\/top\d+_[^/]+\/(model\.py|report\.md|train\.py)$/.test(f.path))
           .slice(0, 14).map((f) => h("a", { class: "item", href: fileUrl(f.path), target: "_blank", rel: "noopener" },
             h("span", { class: "mono", title: f.path }, f.path.split("/").slice(2).join("/")), h("span", { class: "meta" }, bytes(f.bytes))))),
@@ -334,7 +357,17 @@ export async function viewRun(main, name) {
     render(d);
     return busy(now) ? true : "stop";
   }
-  const d0 = await fetchDetail();
+  let d0;
+  try { d0 = await fetchDetail(); } catch (e) {
+    if (e.code !== "E-NOT-FOUND") throw e;
+    if ((await noRunYet(main, name)) === "starting") poll(async () => {
+      const there = await fetchDetail().then(() => true, () => false);
+      if (!there && (await whatIsMissing(name)).state === "starting") return false;
+      reload();
+      return "stop";
+    }, mine, 3000, 6000);
+    return;
+  }
   render(d0);
   if (busy((d0.run || {}).status)) poll(poll1, mine);
 }

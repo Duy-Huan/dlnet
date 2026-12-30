@@ -1,5 +1,5 @@
 import { api, tool } from "../api.js";
-import { act, copy, head, kv, table, toast } from "../components.js";
+import { act, checkView, copy, head, kv, table, toast } from "../components.js";
 import { reopenFirstRun } from "./first_run.js";
 import { bytes, h, put, reload, statusEl, t } from "../core.js";
 
@@ -27,8 +27,8 @@ function doctorCard() {
   const tone = { ok: "ready", warn: "stale", fail: "failed" };
   async function load(offline) {
     const r = await api("GET", "/api/doctor" + (offline ? "?offline=1" : ""));
-    put(box, ...r.checks.map((c) => h("div", { class: "row" }, statusEl(tone[c.status], c.status), h("span", { class: "u-font-weight-500" }, c.name),
-      h("span", { class: "sub" }, c.detail), c.fix ? h("span", { class: "hint" }, t("doctor.fix", { fix: c.fix })) : null)));
+    put(box, ...r.checks.map((c) => [c, checkView(c)]).map(([c, v]) => h("div", { class: "row" }, v.missing ? statusEl("empty", t("doctor.not_installed")) : statusEl(tone[c.status], c.status), h("span", { class: "u-font-weight-500" }, c.name),
+      h("span", { class: "sub" }, v.detail), c.fix ? h("span", { class: "hint" }, v.missing ? t("doctor.optional_fix", { fix: c.fix }) : t("doctor.fix", { fix: c.fix })) : null)));
   }
   load(true).catch((e) => put(box, h("p", { class: "bad" }, e.message)));
   return h("section", { class: "card" }, h("h2", {}, t("doctor.title")), h("p", { class: "hint" }, t("doctor.lead")), box,

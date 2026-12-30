@@ -6,7 +6,7 @@
 import { api } from "../api.js";
 import { act, dialog, empty, table, toast } from "../components.js";
 import { every, fmt, h, put, statusEl, t } from "../core.js";
-import { current, loadProjects, noProject, query, shell } from "./project_common.js";
+import { current, loadProjects, noGit, noProject, query, shell } from "./project_common.js";
 
 const CAP = 4000;  // characters of a job log shown
 
@@ -25,6 +25,7 @@ function bestText(r) {
 export const viewExperiments = async (main, rest, params) => {
   const cur = current(await loadProjects(), params);
   if (!cur) { shell(main, noProject()); return; }
+  if (cur.state === "no_git") { shell(main, noGit(cur, t("projects.no_git_exp")), cur); return; }
   const path = cur.path;
   const reload = () => viewExperiments(main, rest, params);
   const data = await api("GET", "/api/projects/exp" + query(path));

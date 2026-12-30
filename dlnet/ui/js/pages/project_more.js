@@ -4,11 +4,13 @@
 import { api } from "../api.js";
 import { act, empty, kv, table, toast } from "../components.js";
 import { h, t } from "../core.js";
-import { current, formDialog, loadProjects, noProject, query, shell, typedDialog } from "./project_common.js";
+import { current, formDialog, loadProjects, noGit, noProject, query, shell, typedDialog } from "./project_common.js";
 
-async function withProject(main, params, build) {
+/** `what`: the text of the page for a project without version control (what it would show). */
+async function withProject(main, params, build, what) {
   const cur = current(await loadProjects(), params);
   if (!cur) { shell(main, noProject()); return; }
+  if (cur.state === "no_git") { shell(main, noGit(cur, what()), cur); return; }
   CUR = cur;
   await build(cur.path);
 }
@@ -40,7 +42,7 @@ export const viewWorktrees = (main, rest, params) => withProject(main, params, a
       if (f && f.name) { await api("POST", "/api/projects/worktree", { path, op: "add", ...f }); await reload(); }
     }) }, t("wt.add_title"))),
     h("p", { class: "hint" }, t("wt.hint"))]);
-});
+}, () => t("projects.no_git_worktrees"));
 
 export const viewGithub = (main, rest, params) => withProject(main, params, async (path) => {
   const reload = () => viewGithub(main, rest, params);
@@ -69,7 +71,7 @@ export const viewGithub = (main, rest, params) => withProject(main, params, asyn
     h("section", { class: "card" }, list(g.prs, t("gh.prs"), link), list(g.issues, t("gh.issues"), link),
       list(g.releases, t("gh.releases"), (r) => [h("strong", {}, r.tagName), " ", h("span", { class: "muted" }, r.name || "")]),
       g.errors.map((e) => h("p", { class: "hint" }, e)))));
-});
+}, () => t("projects.no_git_github"));
 
 export const viewHealth = (main, rest, params) => withProject(main, params, async (path) => {
   const r = await api("GET", "/api/projects/health" + query(path));
@@ -85,4 +87,4 @@ export const viewHealth = (main, rest, params) => withProject(main, params, asyn
     !c.errors.length && !c.warnings.length ? empty(t("health.clean")) : null,
     h("section", { class: "card u-margin-top-16px" }, h("h2", {}, t("health.config")),
       Object.keys(r.config).length ? Object.entries(r.config).map(([k, v]) => kv(k, String(v))) : h("p", { class: "hint" }, t("health.no_config")))]);
-});
+}, () => t("projects.no_git_health"));

@@ -4,11 +4,20 @@
 import { TOKEN, h, put, reload, t } from "./core.js";
 
 export class ApiError extends Error {
-  constructor(kind, message, detail) {
+  constructor(kind, message, detail, code) {
     super(message);
+    this.code = code;      // the id of dlnet/errors.py ("E-NOT-FOUND"), when the server gave one
     this.kind = kind;      // "auth" | "network" | "server" | "request"
     this.detail = detail || "";
   }
+}
+
+/** What happened and what to do next, as sentences. The next step is left out when it is written for an AI
+ * client (it names a tool of the MCP server), and without "Read the message above". */
+export function sentence(raw, next, id) {
+  if (!next || /`dlnet_\w+/.test(next)) return raw;
+  const step = next.replace(/^Read the message above; /, "");
+  return raw + (/[.!?:]$/.test(raw) ? " " : ". ") + step[0].toUpperCase() + step.slice(1) + (id ? " [" + id + "]" : "");
 }
 
 function banner(kind) {
@@ -45,7 +54,7 @@ export async function api(method, path, body) {
     throw new ApiError("auth", t("error.expired"), raw);
   }
   if (r.status >= 500) throw new ApiError("server", t("error.server"), r.status + " " + raw);
-  throw new ApiError("request", data.next ? raw + " " + data.next + (data.error_id ? " [" + data.error_id + "]" : "") : raw, r.status + " " + raw);
+  throw new ApiError("request", sentence(raw, data.next, data.error_id), r.status + " " + raw, data.error_id);
 }
 
 export const tool = async (name, args) => (await api("POST", "/api/tool/" + name, args || {})).result;

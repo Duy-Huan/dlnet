@@ -1217,6 +1217,42 @@ SPEC: dict[str, tuple[str, object]] = {
         "reason",
         "the time of the stages before the search on the installed product varies with the machine; the unit test in test_regression.py counts the operations",
     ),
+    "BUG-338": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
+    "BUG-339": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
+    "BUG-340": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
+    "BUG-341": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
+    "BUG-342": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
+    "BUG-343": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
+    "BUG-344": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
+    "BUG-345": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
+    "BUG-346": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
     "BUG-347": (
         "reason",
         "the time of the references on the installed product varies with the machine; the unit test in test_regression.py checks that the fits overlap",
